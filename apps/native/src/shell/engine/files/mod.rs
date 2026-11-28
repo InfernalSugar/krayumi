@@ -11,13 +11,13 @@
 //! `$XDG_STATE_HOME/pencilpilot/recovery/<name>-<hash of its path>.ppstudio` (else
 //! `~/.config`, `~/.local/state`), deleted once the project is saved or its changes let go.
 
+#[cfg(test)]
+mod fidelity_tests;
 pub mod load;
 pub mod popup;
 mod recent;
 pub mod save;
 pub mod spec;
-#[cfg(test)]
-mod fidelity_tests;
 #[cfg(test)]
 mod tests;
 

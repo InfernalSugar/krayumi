@@ -129,7 +129,8 @@ fn fx_project() -> Project {
     p.put_drawing("D1", &paper, None).unwrap();
     let masked = |k| Some(gradient_mask(k));
     let draw = |p: &mut Project, name: &str, seed: u32, mask: Option<Vec<u8>>| {
-        p.put_drawing(name, &picture(seed), mask.as_deref()).unwrap();
+        p.put_drawing(name, &picture(seed), mask.as_deref())
+            .unwrap();
     };
     draw(&mut p, "D2", 2, masked(0));
     draw(&mut p, "D3", 3, None);
@@ -272,7 +273,13 @@ fn current_app(p: &Project, frame: u32) -> (Painter, Vec<u8>) {
         };
         assert!(id != 0);
         ids.insert(l.id, id);
-        let mut props = q.layers().iter().find(|x| x.id == id).unwrap().props.clone();
+        let mut props = q
+            .layers()
+            .iter()
+            .find(|x| x.id == id)
+            .unwrap()
+            .props
+            .clone();
         props.name = l.name.clone();
         props.visible = l.visible;
         props.opacity = l.opacity;
@@ -322,6 +329,8 @@ fn opened(path: &Path) -> (Engine, State) {
     let mut e = Engine::new(s.view.doc_w, s.view.doc_h);
     e.tick(&mut s, Instant::now());
     assert!(super::open_path(&mut e, &mut s, path), "{}", s.project.note);
+    // (the picture alone: the onion skin is laid under it apart)
+    s.onion = false;
     (e, s)
 }
 
@@ -358,7 +367,10 @@ fn masks_groups_adjustments_and_styles_look_as_in_the_current_app() {
     // what was read: the masks, the groups, the adjustment layers, the styles
     let painter_layers = e.painter.layers();
     assert_eq!(painter_layers.len(), 11);
-    assert_eq!(painter_layers.iter().filter(|l| l.has_mask()).count(), 2 + 3);
+    assert_eq!(
+        painter_layers.iter().filter(|l| l.has_mask()).count(),
+        2 + 3
+    );
     assert_eq!(
         painter_layers
             .iter()
@@ -410,7 +422,10 @@ fn masks_groups_adjustments_and_styles_look_as_in_the_current_app() {
         let (_, want) = current_app(&plain, frame);
         let (most, n) = diff(&want, &got);
         eprintln!("GPU, frame {frame}: at most {most} a channel ({n} differ)");
-        assert!(most <= 1, "GPU frame {frame}: differs by {most} ({n} channels)");
+        assert!(
+            most <= 1,
+            "GPU frame {frame}: differs by {most} ({n} channels)"
+        );
     }
 }
 
@@ -424,8 +439,12 @@ fn every_kind_of_layer_round_trips_untouched() {
     let mut p = fx_project();
     p.manifest.layers[2].text = Some(r#"{"words":"hello","font":"Inter","size":40}"#.into());
     p.manifest.layers[1].lines = true;
-    p.lines.insert("D2".into(), b"PPL1 strokes as the current app wrote them".to_vec());
-    p.lines.insert("D3".into(), b"PPL1 plain-layer strokes".to_vec());
+    p.lines.insert(
+        "D2".into(),
+        b"PPL1 strokes as the current app wrote them".to_vec(),
+    );
+    p.lines
+        .insert("D3".into(), b"PPL1 plain-layer strokes".to_vec());
     p.save(&path).unwrap();
     let before = Project::open(&path).unwrap();
     let (mut e, mut s) = opened(&path);
@@ -457,7 +476,10 @@ fn every_kind_of_layer_round_trips_untouched() {
         );
     }
     assert_eq!(after.lines, before.lines, "line data kept");
-    assert_eq!(after.manifest.timeline.scenes, before.manifest.timeline.scenes);
+    assert_eq!(
+        after.manifest.timeline.scenes,
+        before.manifest.timeline.scenes
+    );
 }
 
 // ---- editable strokes: never left where the pixels don't follow them ----
@@ -607,7 +629,10 @@ fn lines_project(b: &hokusai::Brush) -> Project {
     }
     p.put_drawing("D1", &paper, None).unwrap();
     // the line layers: drawn from their strokes
-    let ink = [line("a1", 11, wave(50.0, 0.0)), line("a2", 12, wave(90.0, 1.0))];
+    let ink = [
+        line("a1", 11, wave(50.0, 0.0)),
+        line("a2", 12, wave(90.0, 1.0)),
+    ];
     let ink2 = [line("b1", 21, wave(130.0, 2.0))];
     for (name, strokes) in [("D2", &ink[..]), ("D4", &ink2[..])] {
         let id = q.add_line_layer("lines");
@@ -625,7 +650,10 @@ fn lines_project(b: &hokusai::Brush) -> Project {
     q.show_drawings(&[]);
     let d = q.layer_drawing(colour);
     assert!(q.base_cover(d, &all_tiles(W, H)));
-    let strokes = [line("c1", 41, wave(70.0, 0.5)), line("c2", 42, wave(110.0, 1.5))];
+    let strokes = [
+        line("c1", 41, wave(70.0, 0.5)),
+        line("c2", 42, wave(110.0, 1.5)),
+    ];
     assert!(q.lines_begin(colour, &all_tiles(W, H)));
     for s in &strokes {
         q.lines_stroke(b, s.seed, &s.pts, 0);
@@ -673,7 +701,13 @@ fn paint_on(e: &mut Engine, s: &mut State, layer: &str, y: f32) {
     e.tick(s, Instant::now());
     e.down(s, 30.0, y, 0.9, (0.0, 0.0), 0);
     for k in 1..40 {
-        e.moved(30.0 + k as f32 * 6.0, y + (k % 7) as f32, 0.9, (0.0, 0.0), k * 4);
+        e.moved(
+            30.0 + k as f32 * 6.0,
+            y + (k % 7) as f32,
+            0.9,
+            (0.0, 0.0),
+            k * 4,
+        );
     }
     e.up();
     e.tick(s, Instant::now());
@@ -750,7 +784,14 @@ fn painting_over_editable_strokes_never_leaves_strokes_the_pixels_dont_follow() 
     let out = d.join("undone.ppstudio");
     assert!(super::save_to(&mut e, &mut s, &out), "{}", s.project.note);
     let back = Project::open(&out).unwrap();
-    assert!(back.manifest.layers.iter().find(|l| l.name == "Ink").unwrap().lines);
+    assert!(
+        back.manifest
+            .layers
+            .iter()
+            .find(|l| l.name == "Ink")
+            .unwrap()
+            .lines
+    );
     assert_eq!(back.lines, made.lines);
     assert_eq!(strokes_not_followed(&back, &b), Vec::<String>::new());
 }
@@ -838,7 +879,10 @@ fn make_fx_4k() {
     // of its drawings)
     let n = (w * h) as usize;
     let masks: [(&str, Vec<u8>); 3] = [
-        ("Still 3", (0..n).map(|i| ((i as u32 % w) * 255 / w) as u8).collect()),
+        (
+            "Still 3",
+            (0..n).map(|i| ((i as u32 % w) * 255 / w) as u8).collect(),
+        ),
         (
             "Anim 1",
             (0..n)
@@ -849,7 +893,12 @@ fn make_fx_4k() {
                 })
                 .collect(),
         ),
-        ("Still 10", (0..n).map(|i| 255 - ((i as u32 / w) * 255 / h) as u8).collect()),
+        (
+            "Still 10",
+            (0..n)
+                .map(|i| 255 - ((i as u32 / w) * 255 / h) as u8)
+                .collect(),
+        ),
     ];
     for (name, gray) in masks {
         let layer = id_of(&p, name);
@@ -884,58 +933,4 @@ fn make_fx_4k() {
     p.manifest.active_layer = id_of(&p, "Anim 3");
     p.save(Path::new(&to)).unwrap();
     eprintln!("wrote {to}");
-}
-
-fn keep(p: &mut Project, ids: &[u32]) {
-    p.manifest.layers.retain(|l| ids.contains(&l.id));
-    for c in p.manifest.timeline.scenes.iter_mut().flat_map(|s| &mut s.cuts) {
-        c.tracks.retain(|l, _| ids.contains(l));
-    }
-    p.manifest.timeline.frames = ppstudio::Timeline::flatten(&p.manifest.timeline.scenes, &[]);
-    p.manifest.active_layer = ids[0];
-}
-
-#[test]
-fn tmp_bisect_gpu() {
-    let Ok(g) = pencilpilot_gpu::Gpu::new() else { return };
-    let d = dir("bisect");
-    let sets: Vec<Vec<u32>> = vec![vec![2,1]];
-    let variants: Vec<(String, Box<dyn Fn(&mut Project)>)> = sets
-        .into_iter()
-        .map(|ids| (format!("{ids:?}"), Box::new(move |p: &mut Project| keep(p, &ids)) as Box<dyn Fn(&mut Project)>))
-        .collect();
-
-    for (name, f) in variants {
-        let mut p = fx_project();
-        for l in &mut p.manifest.layers { l.style = None; }
-        f(&mut p);
-        let path = d.join("v.ppstudio");
-        p.save(&path).unwrap();
-        let (mut e, mut s) = opened(&path);
-        let mut comp = pencilpilot_gpu::Compositor::new(&g, W, H, brush::srgb_table(), 64 << 20).unwrap();
-        s.frame = 0;
-        e.tick(&mut s, Instant::now());
-        eprintln!("BISECT before: view {:?} shows {:?} active {}", e.frames.gpu.view, e.painter.layers().iter().map(|l| (l.id, e.painter.layer_drawing(l.id), l.has_mask(), l.is_empty())).collect::<Vec<_>>(), e.painter.active_layer());
-        if std::env::var_os("PP_CATCH").is_some() { super::super::frames::catch_up(&mut e, &s); }
-        let _ = super::super::frames::gpu::picture(&mut e, &s, &g, &mut comp);
-        let got = comp.read_back(&g).unwrap();
-        let (_, want) = current_app(&p, 0);
-        let (most, n) = diff(&want, &got);
-        let _ = super::super::frames::gpu::picture(&mut e, &s, &g, &mut comp);
-        let got2 = comp.read_back(&g).unwrap();
-        let cpu = native_cpu(&mut e, &s);
-        let mut tiles = std::collections::BTreeMap::new();
-        for (i, (a, b)) in want.chunks(4).zip(got2.chunks(4)).enumerate() {
-            if (0..3).any(|k| a[k].abs_diff(b[k]) > 1) {
-                let (x, y) = (i as u32 % W, i as u32 / W);
-                *tiles.entry((x / 64, y / 64)).or_insert(0) += 1;
-            }
-        }
-        eprintln!("BISECT tiles {tiles:?}");
-        let mut nomask = p.clone();
-        for dr in nomask.manifest.drawings.values_mut() { dr.mask = None; }
-        let (_, unmasked) = current_app(&nomask, 0);
-        eprintln!("BISECT vs unmasked {:?}; masks in painter {:?}; editing {}", diff(&unmasked, &got2), e.painter.layers().iter().map(|l| (l.id, l.has_mask())).collect::<Vec<_>>(), e.painter.is_editing_mask());
-        eprintln!("BISECT {name}: {most} ({n}) again {:?} gpu-vs-cpu {:?} cpu-vs-ref {:?} px0 {:?} {:?}", diff(&want, &got2), diff(&cpu, &got2), diff(&cpu,&want), &got2[..8], &want[..8]);
-    }
 }

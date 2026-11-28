@@ -393,7 +393,12 @@ fn adjustment_layers_match_the_cpu() {
         }
     }
     check("at half", &mut e, &s, &g, &mut comp);
-    let at = e.painter.layers().iter().position(|l| l.id == ids[1]).unwrap();
+    let at = e
+        .painter
+        .layers()
+        .iter()
+        .position(|l| l.id == ids[1])
+        .unwrap();
     set(&mut e, at, |p| p.clip = true);
     check("clipped", &mut e, &s, &g, &mut comp);
     set(&mut e, at, |p| p.visible = false);
@@ -507,19 +512,4 @@ fn the_painters_own_picture_catches_up_at_rest() {
         .max()
         .unwrap();
     assert!(most <= 1, "the painter's picture differs by {most}");
-}
-
-#[test]
-fn tmp_active_mask() {
-    let Some(g) = gpu() else { return };
-    let (mut e, s) = engine();
-    let act = e.painter.active_layer();
-    let gray: Vec<u8> = (0..W * H).map(|i| ((i % W) * 255 / W) as u8).collect();
-    assert!(e.painter.restore_mask(act, &gray));
-    let mut comp = new_comp(&g);
-    check("active masked, fresh compositor", &mut e, &s, &g, &mut comp);
-    let other = e.painter.layers().iter().find(|l| l.id != act).unwrap().id;
-    assert!(e.painter.restore_mask(other, &gray));
-    let mut comp = new_comp(&g);
-    check("both masked, fresh compositor", &mut e, &s, &g, &mut comp);
 }

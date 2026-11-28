@@ -440,9 +440,9 @@ fn restore_layers<R: Read + Seek + Clone>(
         if !e.painter.remove_layer_silent(was) {
             continue;
         }
-        let id = e
-            .painter
-            .add_adjustment_layer_silent(&l.name, super::spec::colour_adjust(spec), spec);
+        let id =
+            e.painter
+                .add_adjustment_layer_silent(&l.name, super::spec::colour_adjust(spec), spec);
         if id == 0 {
             continue;
         }
@@ -510,7 +510,8 @@ fn restore_layers<R: Read + Seek + Clone>(
                 }
                 made.insert(l.group, gid);
                 if let Some(g) = m.groups.iter().find(|g| g.id == l.group) {
-                    e.painter.set_group(gid, &g.name, g.visible, g.opacity, false);
+                    e.painter
+                        .set_group(gid, &g.name, g.visible, g.opacity, false);
                 }
             }
             Some(&gid) => {

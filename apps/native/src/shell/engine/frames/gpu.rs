@@ -180,8 +180,6 @@ fn is_styled_in(p: &brush::Painter, id: u32) -> bool {
         .any(|l| l.id == id && l.props.style.any() && l.props.adjust.is_none())
 }
 
-
-
 /// An empty cel (the GPU's view of a frame where a layer shows nothing).
 const NOTHING: u64 = u64::MAX;
 
@@ -346,7 +344,10 @@ fn compose(
         comp.forget(id);
     }
     // a styled layer whose style or mask changed: what was styled the old way goes
-    let styled: Vec<bool> = layers.iter().map(|l| is_styled_in(&e.painter, l.id)).collect();
+    let styled: Vec<bool> = layers
+        .iter()
+        .map(|l| is_styled_in(&e.painter, l.id))
+        .collect();
     for (l, st) in layers.iter().zip(&styled) {
         let style = e
             .painter
@@ -495,7 +496,9 @@ fn compose(
                 Some(d) => {
                     let job = job_for(e, l.id);
                     let p = &e.painter;
-                    let tiles = job.map(|j| j.run(p.drawing_tiles_px(d))).unwrap_or_default();
+                    let tiles = job
+                        .map(|j| j.run(p.drawing_tiles_px(d)))
+                        .unwrap_or_default();
                     for (k, px) in &tiles {
                         comp.put_tile(gpu, src, *k, Some(&**px))?;
                     }
@@ -610,18 +613,18 @@ fn compose(
 }
 
 /// A drawing decoded for the GPU (on another thread), with what the store had.
-type WarmedOne = (
-    u32,
-    std::sync::Arc<super::store::Kept>,
-    Up,
-);
+type WarmedOne = (u32, std::sync::Arc<super::store::Kept>, Up);
 
 /// A drawing's tiles going up ahead: as decoded, or styled as its layer shows it (for a
 /// styled layer, then the source is the styled one).
 enum Up {
     Raw(Vec<((i32, i32), brush::DecodedTile)>),
     /// (its layer; styled from the painter's copy: the painter's edit count then)
-    Styled(u32, Option<u64>, Vec<((i32, i32), Box<pencilpilot_gpu::TilePx>)>),
+    Styled(
+        u32,
+        Option<u64>,
+        Vec<((i32, i32), Box<pencilpilot_gpu::TilePx>)>,
+    ),
 }
 
 impl Up {

@@ -457,10 +457,7 @@ impl StyleJob {
         &self,
         tiles: impl IntoIterator<Item = ((i32, i32), &'a TilePixels)>,
     ) -> Vec<((i32, i32), Box<TilePixels>)> {
-        let colour: TileMap = tiles
-            .into_iter()
-            .map(|(k, t)| (k, Box::new(*t)))
-            .collect();
+        let colour: TileMap = tiles.into_iter().map(|(k, t)| (k, Box::new(*t))).collect();
         style::render_all(
             &colour,
             self.mask.as_deref(),
@@ -5428,7 +5425,12 @@ impl Painter {
         if !self.style_kept(i) {
             return None;
         }
-        self.layers[i].styled.as_ref()?.tiles.get(&key).map(|t| &**t)
+        self.layers[i]
+            .styled
+            .as_ref()?
+            .tiles
+            .get(&key)
+            .map(|t| &**t)
     }
 
     /// Whether a layer's kept styled pixels are for its style as it is.
@@ -5436,7 +5438,9 @@ impl Painter {
         let l = &self.layers[i];
         l.props.style.any()
             && l.props.adjust.is_none()
-            && l.styled.as_ref().is_some_and(|st| st.style == l.props.style)
+            && l.styled
+                .as_ref()
+                .is_some_and(|st| st.style == l.props.style)
     }
 
     /// What styling another drawing as layer `id` styles its own takes (its style, a copy
@@ -5449,7 +5453,9 @@ impl Painter {
         }
         Some(StyleJob {
             style: l.props.style,
-            mask: l.mask_surface().map(|m| std::sync::Arc::new(m.tiles.clone())),
+            mask: l
+                .mask_surface()
+                .map(|m| std::sync::Arc::new(m.tiles.clone())),
             width: self.width,
             height: self.height,
         })

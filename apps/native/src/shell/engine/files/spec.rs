@@ -197,7 +197,10 @@ fn map_table(v: &Value) -> Option<[[u8; 3]; 256]> {
         .iter()
         .filter_map(|x| {
             let rgb = hex_rgb(x.get("color")?.as_str()?)?;
-            Some((clamp01(x.get("at").and_then(Value::as_f64).unwrap_or(0.0)), rgb))
+            Some((
+                clamp01(x.get("at").and_then(Value::as_f64).unwrap_or(0.0)),
+                rgb,
+            ))
         })
         .collect();
     if s.is_empty() {
@@ -323,7 +326,9 @@ mod tests {
     #[test]
     fn curves_levels_and_maps_as_the_current_app_makes_them() {
         // a plain line: nothing
-        let a = colour_adjust(r#"{"curves":{"rgb":[[0,0],[1,1]],"r":[[0,0],[1,1]],"g":[[0,0],[1,1]],"b":[[0,0],[1,1]]}}"#);
+        let a = colour_adjust(
+            r#"{"curves":{"rgb":[[0,0],[1,1]],"r":[[0,0],[1,1]],"g":[[0,0],[1,1]],"b":[[0,0],[1,1]]}}"#,
+        );
         assert!(a.tone.is_none());
         // an S-curve on the master: monotone, ends where the points are
         let a = colour_adjust(
@@ -344,7 +349,8 @@ mod tests {
         // (the value the current app's levelsTable gives at 128: (128/255-.25)/.75 → 86)
         assert_eq!(t[0][128], 86);
         // a gradient map black → white is the identity of lightness
-        let a = colour_adjust(r##"{"map":[{"at":0,"color":"#000000"},{"at":1,"color":"#ffffff"}]}"##);
+        let a =
+            colour_adjust(r##"{"map":[{"at":0,"color":"#000000"},{"at":1,"color":"#ffffff"}]}"##);
         let m = a.map.expect("map");
         assert_eq!(m[0], [0, 0, 0]);
         assert_eq!(m[128], [128, 128, 128]);
