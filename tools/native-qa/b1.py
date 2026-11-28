@@ -322,7 +322,7 @@ def scenario_budgets(out):
             m.stop()
         fr_all = sorted((f for f in st["frames"] if f["shownNs"]), key=lambda f: f["shownNs"])
         # scrubbing: step i wants sheet frame (position after the key)
-        pos, lat, missing = 0, [], 0
+        pos, lat, missing, slow = 0, [], 0, []
         for i, (t, key) in enumerate(sent):
             pos = min(n, pos + 1) if key == "Right" else max(0, pos - 1)
             hit = next((f for f in fr_all if f["shownNs"] >= t and f["sheetFrame"] == pos), None)
@@ -330,6 +330,8 @@ def scenario_budgets(out):
                 missing += 1
             else:
                 lat.append((hit["shownNs"] - t) / 1e6)
+                if lat[-1] > 2000 / hz:
+                    slow.append({"step": i, "key": key, "to": pos, "ms": round(lat[-1], 1)})
         # playback (as canvas_window's)
         fr = [f for f in fr_all if tp0 <= f["shownNs"] <= tp1]
         changes, last = [], None
@@ -363,7 +365,7 @@ def scenario_budgets(out):
         res[str(hz)] = {
             "pssMB": {"empty": pss_empty and round(pss_empty / 1024), "open": pss_open and round(pss_open / 1024),
                       "afterDrawing": pss_drawn and round(pss_drawn / 1024)},
-            "scrub": {"steps": len(sent), "neverShown": missing,
+            "scrub": {"steps": len(sent), "neverShown": missing, "slowSteps": slow,
                       "keyToShownMs": lat and {"p50": round(cw.pct(lat, .5), 2), "p99": round(cw.pct(lat, .99), 2),
                                                "max": round(max(lat), 2)},
                       "budgetMs": round(budget, 2)},
@@ -374,7 +376,49 @@ def scenario_budgets(out):
     return res
 
 
+def scenario_studio_line_paint(out):
+    """What the real current app does when a brush stroke lands on a line layer ("Ink") and on
+    a plain layer with editable strokes ("Colour") of the 1080p animation: saved (Ctrl+S),
+    then its file read: the layers' `lines` flags, which drawings' line data changed or went,
+    and `b1-ref strokes` on it (its own strokes redraw what it shows). For comparing with the
+    native app's choice (a line layer painted on is saved plain, its strokes left out)."""
+    p = os.path.join(env_bin("PP_B1_FIXTURES"), "b1-anim-1080.ppstudio")
+    res = {}
+    for layer in ("Ink", "Colour"):
+        s = phase6.Studio(env_bin("PP_STUDIO"), out, f"lp-{layer}", project=p, size="1920x1080")
+        try:
+            s.open()
+            time.sleep(1.0)
+            if not s.pick_layer(layer):
+                res[layer] = {"error": "couldn't pick the layer"}
+                continue
+            time.sleep(0.3)
+            s.pen([[(0.3 + i * 0.004, 0.52 + 0.01 * ((i % 10) / 10), 0.8) for i in range(80)]])
+            time.sleep(1.5)
+            saved = s.save()
+            keep = os.path.join(out, f"studio-painted-{layer}.ppstudio")
+            shutil.copy(saved, keep)
+        finally:
+            s.quit()
+        ma, na = manifest(p)
+        mb, nb = manifest(keep)
+        flag = lambda m: next(l.get("lines", False) for l in m["layers"] if l["name"] == layer)
+        lines_a = {n: c for n, c in na.items() if n.startswith("lines/")}
+        lines_b = {n: c for n, c in nb.items() if n.startswith("lines/")}
+        with zipfile.ZipFile(keep) as z:
+            counts = {n: len(json.loads(z.read(n)[8:8 + int.from_bytes(z.read(n)[4:8], "little")]))
+                      for n in lines_b}
+        st = subprocess.run([env_bin("PP_B1_REF"), "strokes", keep], capture_output=True, text=True)
+        res[layer] = {"linesFlag": [flag(ma), flag(mb)],
+                      "lineDataGone": sorted(set(lines_a) - set(lines_b)),
+                      "lineDataChanged": sorted(n for n in lines_a if n in lines_b and lines_a[n] != lines_b[n]),
+                      "strokesNow": counts,
+                      "redraw": json.loads(st.stdout)["drawings"] if st.returncode == 0 else st.stderr[-300:]}
+    return res
+
+
 SCENARIOS = {
+    "studio-line-paint": scenario_studio_line_paint,
     "budgets": scenario_budgets,
     "studio-pixels": scenario_studio_pixels,
     "studio-resave": scenario_studio_resave,
