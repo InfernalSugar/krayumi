@@ -557,6 +557,7 @@ pub fn new_sized(e: &mut Engine, s: &mut State, w: u32, h: u32) {
         visible: true,
         locked: false,
         kind: 'C',
+        ..Default::default()
     }];
     let mut t = Track::new(0, 'C');
     t.cels.push(Cel::new(0, 1, Mark::None));

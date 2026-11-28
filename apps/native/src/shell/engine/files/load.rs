@@ -252,6 +252,7 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
             visible: l.visible,
             locked: l.locked,
             kind,
+            ..Default::default()
         });
         let mut track = Track::new(0, kind);
         track.opacity = l.opacity.clamp(0.0, 1.0);

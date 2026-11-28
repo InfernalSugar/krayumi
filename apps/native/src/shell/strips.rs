@@ -886,7 +886,9 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             f,
             Quad::rect(badge.x, badge.y, badge.w, badge.h, RAISED).radius(6.0),
         );
-        let bl = text(f, &layer.kind.to_string(), 11.0, 700, ON_DARK);
+        // (an adjustment layer has no drawings: A)
+        let k = if layer.adjust { 'A' } else { layer.kind };
+        let bl = text(f, &k.to_string(), 11.0, 700, ON_DARK);
         text_at(f, &bl, badge.x + (20.0 - bl.width) / 2.0, ny);
 
         // the cels
