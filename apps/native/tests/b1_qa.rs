@@ -777,3 +777,165 @@ fn roundtrip_painted() {
     eprintln!("roundtrip painted: {v}");
     assert!(failed.is_empty(), "{failed:#?}");
 }
+
+/// The GPU's picture against the CPU's (±1) while editing the 1080p animation: strokes on
+/// styled layers (an outer glow, a drop shadow in a faded group), on a masked layer and its
+/// mask, frames changed and changed back (styled pixels kept across a frame's rest), undo and
+/// redo. Two engines get the same edits: one only ever composites on the GPU (as the window
+/// does, every tick), the other only on the CPU. Compared at once and once the frame rests.
+#[test]
+#[ignore]
+fn gpu_follows_edits() {
+    init();
+    let g = match pencilpilot_gpu::Gpu::new() {
+        Ok(g) => g,
+        Err(err) => {
+            eprintln!("skipped: no GPU ({err})");
+            return;
+        }
+    };
+    let Some((project, _)) = fixtures().into_iter().find(|(p, _)| {
+        p.file_name()
+            .is_some_and(|n| n.to_string_lossy() == "b1-anim-1080.ppstudio")
+    }) else {
+        eprintln!("no b1-anim-1080 test project");
+        return;
+    };
+    let (mut ec, mut sc) = open(&project);
+    let (mut eg, mut sg) = open(&project);
+    let (w, h) = (eg.painter.width(), eg.painter.height());
+    let mut comp =
+        pencilpilot_gpu::Compositor::new(&g, w, h, brush::srgb_table(), 512 << 20).unwrap();
+    let d = out_dir();
+    let mut rows = Vec::new();
+    let mut worst_all = 0u8;
+    let mut falls = 0;
+    // the GPU engine's ticks: as the window's, a GPU picture each
+    let gpu_run =
+        |e: &mut Engine, s: &mut State, comp: &mut pencilpilot_gpu::Compositor, ms: u64| -> bool {
+            let t = Instant::now();
+            loop {
+                e.tick(s, Instant::now());
+                let on = matches!(
+                    e.picture_gpu(s, &g, comp),
+                    pencilpilot_native::shell::engine::frames::gpu::Pic::Gpu(_)
+                );
+                if t.elapsed() >= Duration::from_millis(ms) {
+                    return on;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+    type Edit = Box<dyn Fn(&mut Engine, &mut State)>;
+    let k = w as f32 / 1920.0;
+    let pick = |name: &'static str| -> Edit {
+        Box::new(move |_e: &mut Engine, s: &mut State| s.active_layer = layer_at(s, name))
+    };
+    let paint = |x0: f32, x1: f32, y: f32, size: f32| -> Edit {
+        Box::new(move |e: &mut Engine, s: &mut State| {
+            s.tool = Tool::Brush;
+            s.brush = 2;
+            s.brush_size = size * k;
+            let n = 60u32;
+            for i in 0..=n {
+                let ph = match i {
+                    0 => Phase::Down,
+                    i if i == n => Phase::Up,
+                    _ => Phase::Move,
+                };
+                e.pointer(
+                    s,
+                    ph,
+                    Sample {
+                        x: (x0 + (x1 - x0) * i as f32 / n as f32) * k,
+                        y: (y + (i as f32 * 0.3).sin() * 8.0) * k,
+                        pressure: 0.9,
+                        tilt: (0.0, 0.0),
+                        ms: i * 4,
+                    },
+                );
+            }
+        })
+    };
+    let act = |a: Action| -> Edit {
+        Box::new(move |e: &mut Engine, s: &mut State| {
+            e.apply(s, &a);
+        })
+    };
+    let edit_mask = || {
+        act(Action::Other(
+            pencilpilot_native::shell::engine::frames::ops::EDIT_MASK.into(),
+        ))
+    };
+    let steps: Vec<(String, Vec<Edit>)> = vec![
+        ("opened".into(), vec![]),
+        (
+            "stroke on Glow FX (glow + outline)".into(),
+            vec![pick("Glow FX"), paint(1200.0, 1700.0, 300.0, 20.0)],
+        ),
+        (
+            "stroke on Shadowed (shadow, faded group)".into(),
+            vec![pick("Shadowed"), paint(1200.0, 1700.0, 840.0, 20.0)],
+        ),
+        (
+            "stroke on Body (masked, group)".into(),
+            vec![pick("Body"), paint(1200.0, 1700.0, 560.0, 20.0)],
+        ),
+        (
+            "stroke on Body's mask".into(),
+            vec![
+                pick("Body"),
+                edit_mask(),
+                paint(600.0, 1300.0, 480.0, 40.0),
+                edit_mask(),
+            ],
+        ),
+        ("frame 3".into(), vec![act(Action::GoToFrame(3))]),
+        ("frame 6".into(), vec![act(Action::GoToFrame(6))]),
+        ("frame 0".into(), vec![act(Action::GoToFrame(0))]),
+        ("frame 5".into(), vec![act(Action::GoToFrame(5))]),
+        ("frame 0 again".into(), vec![act(Action::GoToFrame(0))]),
+        ("undo".into(), vec![act(Action::Undo)]),
+        ("undo 2".into(), vec![act(Action::Undo)]),
+        ("redo".into(), vec![act(Action::Redo)]),
+    ];
+    for (label, edits) in &steps {
+        for f in edits {
+            f(&mut ec, &mut sc);
+            settle(&mut ec, &mut sc, Duration::from_millis(10), |_, _| false);
+            f(&mut eg, &mut sg);
+            gpu_run(&mut eg, &mut sg, &mut comp, 10);
+        }
+        for (when, wait) in [("now", 1u64), ("rested", 200)] {
+            settle(&mut ec, &mut sc, Duration::from_millis(wait), |_, _| false);
+            let on = gpu_run(&mut eg, &mut sg, &mut comp, wait);
+            falls += usize::from(!on);
+            let gp = comp.read_back(&g).expect("read back");
+            let cpu = shown(&mut ec, &sc);
+            let (worst, over, at) = diff(&gp, &cpu, w);
+            if worst > 1 {
+                let l = label.replace(' ', "-");
+                save_png(&d.join(format!("gpu-edits-{l}-{when}.png")), &gp, w, h);
+                diff_png(
+                    &d.join(format!("gpu-edits-{l}-{when}-diff.png")),
+                    &gp,
+                    &cpu,
+                    w,
+                    h,
+                );
+            }
+            worst_all = worst_all.max(worst);
+            rows.push(
+                json!({"step": label, "when": when, "onGpu": on, "maxDiff": worst,
+                "channelsOver1": over, "worstAt": [at.0, at.1]}),
+            );
+        }
+    }
+    let v = json!({"maxDiff": worst_all, "cpuFallbacks": falls, "steps": rows});
+    std::fs::write(d.join("b1-gpu-edits.json"), v.to_string()).unwrap();
+    eprintln!("gpu follows edits: {v}");
+    assert!(
+        worst_all <= 1,
+        "the GPU's picture differs from the CPU's: {v}"
+    );
+}
