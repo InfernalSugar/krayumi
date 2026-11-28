@@ -15,6 +15,9 @@ pub mod load;
 pub mod popup;
 mod recent;
 pub mod save;
+pub mod spec;
+#[cfg(test)]
+mod fidelity_tests;
 #[cfg(test)]
 mod tests;
 
