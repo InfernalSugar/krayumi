@@ -506,7 +506,6 @@ fn layer_options(s: &State, layer: usize) -> Vec<M> {
             },
             "",
         ),
-        item("Show as outlines", ""),
         M::Sep,
         item("Cel layer: a drawing per exposure", check(l.kind == 'C')),
         item("Static: one drawing all cut long", check(l.kind == 'S')),
@@ -514,8 +513,6 @@ fn layer_options(s: &State, layer: usize) -> Vec<M> {
         item("All on ones", ""),
         item("All on twos", ""),
         item("All on threes", ""),
-        M::Sep,
-        item("Lip sync from a sound…", ""),
     ]
 }
 
@@ -892,7 +889,9 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             f,
             Quad::rect(badge.x, badge.y, badge.w, badge.h, RAISED).radius(6.0),
         );
-        let bl = text(f, &layer.kind.to_string(), 11.0, 700, ON_DARK);
+        // (an adjustment layer has no drawings: A)
+        let k = if layer.adjust { 'A' } else { layer.kind };
+        let bl = text(f, &k.to_string(), 11.0, 700, ON_DARK);
         text_at(f, &bl, badge.x + (20.0 - bl.width) / 2.0, ny);
 
         // the cels
@@ -2486,7 +2485,7 @@ mod tests {
         h.right_click("strips/layer");
         assert!(h.ui.overlay_open());
         let items = layer_options(&h.s, 1);
-        h.pick(&items, r.x, r.y, 5); // head, lock, outlines, sep, cel, static
+        h.pick(&items, r.x, r.y, 4); // head, lock, sep, cel, static
         assert_eq!(h.s.layers[1].kind, 'S');
         assert!(h.settles());
     }

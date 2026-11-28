@@ -60,7 +60,9 @@ pub enum Tool {
     Hand,
 }
 
-/// A layer as the panels and the timeline show it.
+/// A layer as the panels and the timeline show it. The interface may change the name,
+/// eye, lock, blend mode, clipping and alpha lock (they go to the painter, one undo step
+/// each); the rest only says what the layer is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layer {
     pub name: String,
@@ -68,6 +70,54 @@ pub struct Layer {
     pub locked: bool,
     /// 'C': a drawing per exposure (cels); 'S': one drawing all cut long (static)
     pub kind: char,
+    pub blend: brush::Blend,
+    /// clipped to the layer below
+    pub clip: bool,
+    /// paint only where the layer has paint
+    pub alpha_lock: bool,
+    /// it has a mask, and the brush paints on it now
+    pub mask: bool,
+    pub editing_mask: bool,
+    /// its group (0: none; see [`State::groups`])
+    pub group: u32,
+    /// an adjustment layer (no drawings: it changes what's below it)
+    pub adjust: bool,
+    /// a layer style is on (stroke, shadow or glow)
+    pub styled: bool,
+    /// a text layer, a line layer (kept editable in the current app)
+    pub text: bool,
+    pub lines: bool,
+}
+
+impl Default for Layer {
+    fn default() -> Self {
+        Layer {
+            name: String::new(),
+            visible: true,
+            locked: false,
+            kind: 'C',
+            blend: brush::Blend::Normal,
+            clip: false,
+            alpha_lock: false,
+            mask: false,
+            editing_mask: false,
+            group: 0,
+            adjust: false,
+            styled: false,
+            text: false,
+            lines: false,
+        }
+    }
+}
+
+/// A group of layers as the panel shows it (the painter's).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group {
+    pub id: u32,
+    pub name: String,
+    pub visible: bool,
+    /// 0–1
+    pub opacity: f32,
 }
 
 /// A review note pinned to a frame.
@@ -130,6 +180,10 @@ pub struct State {
     pub panel_tab: [usize; 4],
     pub layers: Vec<Layer>,
     pub active_layer: usize,
+    /// the layers' groups (a layer names its own): changes go to the painter
+    pub groups: Vec<Group>,
+    /// the masks' small pictures, by the painter's layer id (the engine makes them)
+    pub mask_thumbs: std::collections::BTreeMap<u32, crate::shell::engine::frames::Thumb>,
     /// the current frame (0-based), the cut's length, its frame rate
     pub frame: u32,
     pub frames: u32,
@@ -222,27 +276,33 @@ impl State {
                     visible: true,
                     locked: false,
                     kind: 'C',
+                    ..Default::default()
                 },
                 Layer {
                     name: "Tie-down".into(),
                     visible: true,
                     locked: false,
                     kind: 'C',
+                    ..Default::default()
                 },
                 Layer {
                     name: "Rough".into(),
                     visible: true,
                     locked: false,
                     kind: 'C',
+                    ..Default::default()
                 },
                 Layer {
                     name: "Background".into(),
                     visible: true,
                     locked: true,
                     kind: 'S',
+                    ..Default::default()
                 },
             ],
             active_layer: 0,
+            groups: Vec::new(),
+            mask_thumbs: Default::default(),
             frame: 14,
             frames: 48,
             fps: 24,
