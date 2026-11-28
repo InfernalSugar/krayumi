@@ -135,7 +135,10 @@ fn mask_refs(
     if !painter.layers().iter().any(|l| l.id == id && l.has_mask()) {
         return None;
     }
-    let (cols, rows) = (w.div_ceil(TILE as u32) as i32, h.div_ceil(TILE as u32) as i32);
+    let (cols, rows) = (
+        w.div_ceil(TILE as u32) as i32,
+        h.div_ceil(TILE as u32) as i32,
+    );
     let mut out = Vec::new();
     for ((x, y), px) in painter.mask_tiles(id) {
         if x < 0 || y < 0 || x >= cols || y >= rows {

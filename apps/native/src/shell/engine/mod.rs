@@ -284,25 +284,33 @@ impl Engine {
         ) {
             frames::catch_up(self, s);
         }
-        match a {
-            Action::Undo => self.painter.undo(),
-            Action::Redo => self.painter.redo(),
+        let edits = self.painter.edits();
+        let done = match a {
+            Action::Undo => return frames::history::undo(self, s),
+            Action::Redo => return frames::history::redo(self, s),
             _ => {
                 if together::apply(self, s, a) {
-                    return true;
+                    true
+                } else {
+                    sound::apply(self, s, a);
+                    files::apply(self, s, a)
+                        || export::apply(self, s, a)
+                        || tools::apply(self, s, a)
+                        || frames::apply(self, s, a)
                 }
-                sound::apply(self, s, a);
-                files::apply(self, s, a)
-                    || export::apply(self, s, a)
-                    || tools::apply(self, s, a)
-                    || frames::apply(self, s, a)
             }
-        }
+        };
+        // a timeline change is an undo step (with the painter's, when the action made one)
+        frames::history::record(self, s, self.painter.edits() != edits);
+        done
     }
 
     /// Once a loop, before drawing: playback and anything else that moves with time.
     /// Returns whether the picture changed.
     pub fn tick(&mut self, s: &mut State, now: std::time::Instant) -> bool {
+        // (changes the interface made in its last pass are steps before anything from the
+        // session comes in)
+        frames::history::record(self, s, false);
         // (first: layers and drawings from the session join before the frames part syncs)
         let t = together::tick(self, s, now);
         let f = files::tick(self, s, now);
@@ -310,6 +318,8 @@ impl Engine {
         let p = frames::tick(self, s, now);
         // (after playback's: it follows the clock playback has just set)
         let n = sound::tick(self, s, now);
+        // (changes the interface made itself: a static layer, a clip moved or muted)
+        frames::history::record(self, s, false);
         p | f | x | n | t
     }
 

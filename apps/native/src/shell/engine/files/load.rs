@@ -252,6 +252,7 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
             visible: l.visible,
             locked: l.locked,
             kind,
+            ..Default::default()
         });
         let mut track = Track::new(0, kind);
         track.opacity = l.opacity.clamp(0.0, 1.0);
@@ -439,9 +440,9 @@ fn restore_layers<R: Read + Seek + Clone>(
         if !e.painter.remove_layer_silent(was) {
             continue;
         }
-        let id = e
-            .painter
-            .add_adjustment_layer_silent(&l.name, super::spec::colour_adjust(spec), spec);
+        let id =
+            e.painter
+                .add_adjustment_layer_silent(&l.name, super::spec::colour_adjust(spec), spec);
         if id == 0 {
             continue;
         }
@@ -509,7 +510,8 @@ fn restore_layers<R: Read + Seek + Clone>(
                 }
                 made.insert(l.group, gid);
                 if let Some(g) = m.groups.iter().find(|g| g.id == l.group) {
-                    e.painter.set_group(gid, &g.name, g.visible, g.opacity, false);
+                    e.painter
+                        .set_group(gid, &g.name, g.visible, g.opacity, false);
                 }
             }
             Some(&gid) => {
