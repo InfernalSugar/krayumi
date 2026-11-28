@@ -32,7 +32,7 @@ mod text;
 pub mod texture;
 pub mod vectorise;
 
-pub use layers::{Blend, LayerProps};
+pub use layers::{Blend, LayerProps, srgb_table};
 use layers::{
     TileSource, composite_pixel_on, json_str, mask_value, merge_pixel, premul_fix15, unpremul_srgb,
 };
@@ -40,6 +40,141 @@ pub use lines::{paint_reach, smudge_reach};
 
 pub(crate) type TileKey = (i32, i32);
 pub(crate) type TileMap = HashMap<TileKey, Box<TilePixels>>;
+
+/// A copy of a layer's tiles: on every core natively (a 1080p layer is 16 MB).
+fn copy_tiles(tiles: &TileMap) -> TileMap {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        tiles.par_iter().map(|(k, t)| (*k, t.clone())).collect()
+    }
+    #[cfg(target_arch = "wasm32")]
+    tiles.clone()
+}
+
+/// A drawing's tiles copied out of a painter ([`Painter::drawing_copy`]), for another.
+pub struct DrawingCopy(TileMap);
+
+impl DrawingCopy {
+    /// No paint.
+    pub fn empty() -> DrawingCopy {
+        DrawingCopy(TileMap::new())
+    }
+
+    /// A drawing's decoded tiles (as a frame store decodes them) as a copy.
+    pub fn from_decoded(tiles: Vec<((i32, i32), DecodedTile)>) -> DrawingCopy {
+        DrawingCopy(tiles.into_iter().map(|(k, t)| (k, t.0)).collect())
+    }
+
+    /// Another part of the same drawing's tiles (see [`Painter::drawing_copy_tiles`]).
+    pub fn absorb(&mut self, other: DrawingCopy) {
+        self.0.extend(other.0);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Bytes its tiles' pixels take.
+    pub fn bytes(&self) -> usize {
+        self.0.len() * std::mem::size_of::<TilePixels>()
+    }
+
+    /// `over` laid on this one with `opacity` and `blend`, as merging a layer down does
+    /// (layers that always show the same drawings, merged once for an export). Its tiles
+    /// are taken where nothing's under them (a bottom layer costs nothing).
+    pub fn merge(&mut self, over: DrawingCopy, opacity: f32, blend: Blend) -> TileBuffers {
+        let plain = opacity >= 1.0 && blend == Blend::Normal;
+        let mut laid = Vec::new();
+        for (k, t) in over.0 {
+            match self.0.get(&k) {
+                None if plain => {
+                    self.0.insert(k, t);
+                }
+                _ => laid.push((k, t)),
+            }
+        }
+        for (k, _) in &laid {
+            self.0.entry(*k).or_insert_with(empty_tile);
+        }
+        let over: HashMap<TileKey, Box<TilePixels>> = laid.into_iter().collect();
+        let lay = |k: &TileKey, t: &mut Box<TilePixels>| {
+            let Some(o) = over.get(k) else { return };
+            for (row, orow) in t.iter_mut().zip(o.iter()) {
+                for (px, op) in row.iter_mut().zip(orow.iter()) {
+                    if op[3] != 0 {
+                        *px = merge_pixel(*px, *op, opacity, blend);
+                    }
+                }
+            }
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use rayon::prelude::*;
+            self.0.par_iter_mut().for_each(|(k, t)| lay(k, t));
+        }
+        #[cfg(target_arch = "wasm32")]
+        self.0.iter_mut().for_each(|(k, t)| lay(k, t));
+        // (the tiles laid on others are free for more copies)
+        TileBuffers(over.into_values().collect())
+    }
+
+    /// Its tiles, as decoded tiles (to encode on another thread, say).
+    pub fn into_decoded(self) -> Vec<((i32, i32), DecodedTile)> {
+        self.0
+            .into_iter()
+            .map(|(k, t)| (k, DecodedTile(t)))
+            .collect()
+    }
+
+    /// Its tiles' memory, for more copies.
+    pub fn into_buffers(self) -> TileBuffers {
+        TileBuffers(self.0.into_values().collect())
+    }
+}
+
+/// Tiles' memory to copy drawings into ([`Painter::drawing_copy_tiles`]): made, and touched,
+/// on one thread so that copying into it on another (the window's) costs no page faults
+/// (with the whole process allocating, a fault can wait milliseconds).
+#[derive(Default)]
+pub struct TileBuffers(Vec<Box<TilePixels>>);
+
+impl TileBuffers {
+    /// `n` tiles, every page of them touched now.
+    pub fn allocate(n: usize) -> TileBuffers {
+        TileBuffers(
+            (0..n)
+                .map(|_| {
+                    let mut t = empty_tile();
+                    let p = t.as_mut_ptr() as *mut u8;
+                    for off in (0..std::mem::size_of::<TilePixels>()).step_by(4096) {
+                        // SAFETY: inside the tile's own allocation
+                        unsafe { std::ptr::write_volatile(p.add(off), 0) };
+                    }
+                    t
+                })
+                .collect(),
+        )
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn append(&mut self, mut other: TileBuffers) {
+        self.0.append(&mut other.0);
+    }
+
+    /// At most `n` of them kept (the rest let go).
+    pub fn truncate(&mut self, n: usize) {
+        self.0.truncate(n);
+    }
+}
+
 /// Tiles as they were before an edit. `None` = the tile did not exist.
 type Snapshot = HashMap<TileKey, Option<Box<TilePixels>>>;
 
@@ -239,6 +374,35 @@ pub struct Rect {
     pub h: u32,
 }
 
+/// What changed in the painter since it last said ([`Painter::take_changes`]).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Changes {
+    /// per layer (id): tiles whose colour pixels changed
+    pub colour: Vec<(u32, Vec<(i32, i32)>)>,
+    /// per layer: tiles whose mask changed
+    pub mask: Vec<(u32, Vec<(i32, i32)>)>,
+    /// tiles changed some other way: any layer's pixels may have changed there
+    pub other: Vec<(i32, i32)>,
+}
+
+/// A layer as the compositor combines it ([`Painter::composite_layers`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LayerComposite {
+    pub id: u32,
+    /// the drawing it shows (0: none yet; its pixels are the layer's own)
+    pub drawing: u32,
+    /// its own opacity times its group's
+    pub opacity: f32,
+    pub blend: Blend,
+    /// shown: its eye, its group's, not left out by the view, opacity above 0
+    pub visible: bool,
+    pub clip: bool,
+    pub has_mask: bool,
+    /// no adjustment, no style, its mask not being painted: just its pixels (through
+    /// its mask), its opacity and its blend mode
+    pub plain: bool,
+}
+
 /// Most layers a drawing can have.
 pub const MAX_LAYERS: usize = 32;
 
@@ -279,6 +443,11 @@ pub struct Group {
 }
 
 impl Layer {
+    /// The group it's in (0: none).
+    pub fn group(&self) -> u32 {
+        self.group
+    }
+
     fn new(id: u32, props: LayerProps) -> Self {
         Self {
             id,
@@ -540,6 +709,9 @@ pub struct Painter {
     /// strokes from other people (shared canvases), drawn alongside the local
     /// one: key → (layer id, brush state). Never in the undo history.
     remote: HashMap<u32, (u32, BrushState)>,
+    /// drawings' tiles changed by recorded edits (strokes, fills, undo…) since last taken,
+    /// when asked to keep track ([`Painter::track_edits`]): what drawing together sends
+    edited: Option<HashMap<u32, HashSet<TileKey>>>,
     width: u32,
     height: u32,
     rgba: Vec<u8>,
@@ -561,6 +733,9 @@ pub struct Painter {
     alpha_lock_stroke: bool,
     /// tiles to recomposite (structural changes); strokes use each surface's own set
     dirty: HashSet<TileKey>,
+    /// tiles a compositor of the app's own took ([`Painter::take_changes`]) that this
+    /// picture (`rgba`) hasn't been composited for yet: `flush` does them too
+    stale: HashSet<TileKey>,
     /// layers the view leaves out (an app's "show one stage"): not part of the document,
     /// never an undo step; they show and take paint as hidden layers do
     view_hidden: HashSet<u32>,
@@ -617,6 +792,7 @@ impl Painter {
             next_group: 1,
             state: BrushState::default(),
             remote: HashMap::new(),
+            edited: None,
             width,
             height,
             rgba: vec![255; (width * height * 4) as usize],
@@ -631,6 +807,7 @@ impl Painter {
             stroke_brush: None,
             alpha_lock_stroke: false,
             dirty: HashSet::new(),
+            stale: HashSet::new(),
             view_hidden: HashSet::new(),
             selection: None,
             adjusting: None,
@@ -2020,6 +2197,7 @@ impl Painter {
     fn push_step(&mut self, mut e: Edit) {
         self.edits += 1;
         self.tag_drawings(&mut e);
+        self.note_edited(&e);
         self.undo.push(e);
         if self.undo.len() > self.undo_limit {
             self.undo.remove(0);
@@ -2879,6 +3057,17 @@ impl Painter {
     /// selection) so they can be moved, scaled, rotated and flipped. Returns
     /// the lifted box `[x0, y0, x1, y1]` (empty if there's nothing to lift).
     pub fn transform_begin(&mut self) -> Vec<f32> {
+        self.transform_lift(true)
+    }
+
+    /// `transform_begin` for pixels shown moving elsewhere (on the GPU): the layer shows
+    /// without them, and they're not drawn back in until `transform_preview` (at commit).
+    /// Much quicker for a large area.
+    pub fn transform_begin_lifted(&mut self) -> Vec<f32> {
+        self.transform_lift(false)
+    }
+
+    fn transform_lift(&mut self, preview: bool) -> Vec<f32> {
         if self.transform.is_some() || self.stroking.is_some() || self.adjusting.is_some() {
             return Vec::new();
         }
@@ -2898,27 +3087,13 @@ impl Painter {
             Some(s) => cx >= 0 && cy >= 0 && cx < w && cy < h && s[(cy * w + cx) as usize] > 0,
         };
         let l = &self.layers[li];
-        let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
-        for (&(tx, ty), tile) in &l.surface.tiles {
-            for (py, row) in tile.iter().enumerate() {
-                for (px, p) in row.iter().enumerate() {
-                    let (cx, cy) = (tx as i64 * ts + px as i64, ty as i64 * ts + py as i64);
-                    if p[3] > 0 && picked(cx, cy) {
-                        x0 = x0.min(cx);
-                        y0 = y0.min(cy);
-                        x1 = x1.max(cx);
-                        y1 = y1.max(cy);
-                    }
-                }
-            }
-        }
-        if x0 > x1 {
+        let Some((x0, y0, x1, y1)) = self.paint_box(li) else {
             return Vec::new();
-        }
+        };
         let (fw, fh) = ((x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize);
         let mut float = vec![[0u16; 4]; fw * fh];
-        let original = l.surface.tiles.clone();
-        let mut base = original.clone();
+        let original = copy_tiles(&l.surface.tiles);
+        let mut base = copy_tiles(&original);
         for (&(tx, ty), tile) in base.iter_mut() {
             for (py, row) in tile.iter_mut().enumerate() {
                 for (px, p) in row.iter_mut().enumerate() {
@@ -2944,12 +3119,133 @@ impl Painter {
             cover: None,
             under: None,
         }));
-        self.transform_preview_h(H_IDENTITY);
+        if preview {
+            self.transform_preview_h(H_IDENTITY);
+        } else {
+            self.transform_show_base();
+        }
         vec![x0 as f32, y0 as f32, (x1 + 1) as f32, (y1 + 1) as f32]
     }
 
     pub fn transforming(&self) -> bool {
         self.transform.is_some()
+    }
+
+    /// The box (x0, y0, x1, y1, inclusive) of the active layer's paint inside the selection
+    /// (all of it without one): what a transform would lift. None when there's nothing to
+    /// lift (nothing painted there, or the layer locked or hidden).
+    pub fn lift_bounds(&self) -> Option<[f32; 4]> {
+        let li = self.index_of(self.active)?;
+        if self.layers[li].props.locked || !self.shown(li) {
+            return None;
+        }
+        let (x0, y0, x1, y1) = self.paint_box(li)?;
+        Some([x0 as f32, y0 as f32, (x1 + 1) as f32, (y1 + 1) as f32])
+    }
+
+    /// The box of layer `li`'s paint inside the selection, inclusive (tiles on every core
+    /// natively).
+    fn paint_box(&self, li: usize) -> Option<(i64, i64, i64, i64)> {
+        let (w, h) = (self.width as i64, self.height as i64);
+        let ts = TILE_SIZE as i64;
+        let sel = self.selection.as_deref();
+        let tile_box = |(&(tx, ty), tile): (&TileKey, &TilePixels)| {
+            let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
+            for (py, row) in tile.iter().enumerate() {
+                for (px, p) in row.iter().enumerate() {
+                    let (cx, cy) = (tx as i64 * ts + px as i64, ty as i64 * ts + py as i64);
+                    let picked = match sel {
+                        None => true,
+                        Some(s) => {
+                            cx >= 0 && cy >= 0 && cx < w && cy < h && s[(cy * w + cx) as usize] > 0
+                        }
+                    };
+                    if p[3] > 0 && picked {
+                        x0 = x0.min(cx);
+                        y0 = y0.min(cy);
+                        x1 = x1.max(cx);
+                        y1 = y1.max(cy);
+                    }
+                }
+            }
+            (x0, y0, x1, y1)
+        };
+        let join = |a: (i64, i64, i64, i64), b: (i64, i64, i64, i64)| {
+            (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))
+        };
+        let none = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
+        let tiles = &self.layers[li].surface.tiles;
+        #[cfg(not(target_arch = "wasm32"))]
+        let b = {
+            use rayon::prelude::*;
+            tiles
+                .par_iter()
+                .map(|(k, t)| tile_box((k, &**t)))
+                .reduce(|| none, join)
+        };
+        #[cfg(target_arch = "wasm32")]
+        let b = tiles
+            .iter()
+            .map(|(k, t)| tile_box((k, &**t)))
+            .fold(none, join);
+        (b.0 <= b.2).then_some(b)
+    }
+
+    /// A transform's lifted pixels as straight-alpha sRGB RGBA8, `w`×`h` from canvas (x, y):
+    /// for showing them moving (on the GPU) without redrawing the layer at every step.
+    pub fn transform_float(&self) -> Option<(Vec<u8>, i64, i64, usize, usize)> {
+        let t = self.transform.as_ref()?;
+        if t.fw == 0 || t.fh == 0 || t.float.len() != t.fw * t.fh {
+            return None;
+        }
+        let mut out = vec![0u8; t.fw * t.fh * 4];
+        let row = |(y, o): (usize, &mut [u8])| {
+            for (x, p) in t.float[y * t.fw..(y + 1) * t.fw].iter().enumerate() {
+                if p[3] == 0 {
+                    continue;
+                }
+                let (c, a) = unpremul_srgb(*p);
+                o[x * 4] = (c[0] * 255.0).round() as u8;
+                o[x * 4 + 1] = (c[1] * 255.0).round() as u8;
+                o[x * 4 + 2] = (c[2] * 255.0).round() as u8;
+                o[x * 4 + 3] = (a * 255.0).round() as u8;
+            }
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use rayon::prelude::*;
+            out.par_chunks_mut(t.fw * 4).enumerate().for_each(row);
+        }
+        #[cfg(target_arch = "wasm32")]
+        out.chunks_mut(t.fw * 4).enumerate().for_each(row);
+        Some((out, t.fx0, t.fy0, t.fw, t.fh))
+    }
+
+    /// While a transform's lifted pixels are shown elsewhere: the layer without them (the
+    /// next `transform_preview` draws them in again).
+    pub fn transform_show_base(&mut self) -> bool {
+        let Some(t) = self.transform.as_mut() else {
+            return false;
+        };
+        let Some(li) = self.layers.iter().position(|l| l.id == t.layer) else {
+            return false;
+        };
+        let tiles = &mut self.layers[li].surface.tiles;
+        // only the lifted box's tiles change
+        let ts = TILE_SIZE as i64;
+        let (tx0, ty0) = (t.fx0.div_euclid(ts), t.fy0.div_euclid(ts));
+        let (tx1, ty1) = (
+            (t.fx0 + t.fw as i64 - 1).div_euclid(ts),
+            (t.fy0 + t.fh as i64 - 1).div_euclid(ts),
+        );
+        let in_box = |&(x, y): &TileKey| {
+            (x as i64) >= tx0 && (x as i64) <= tx1 && (y as i64) >= ty0 && (y as i64) <= ty1
+        };
+        self.dirty.extend(tiles.keys().copied().filter(in_box));
+        *tiles = copy_tiles(&t.base);
+        self.dirty.extend(tiles.keys().copied().filter(in_box));
+        t.last = None;
+        true
     }
 
     // pixel loops index tiles by (row, col) and map them to canvas coordinates
@@ -3138,23 +3434,38 @@ impl Painter {
         // what each piece draws, per canvas pixel of the new area (first piece wins)
         let (nw, nh) = ((now.2 - now.0 + 1) as usize, (now.3 - now.1 + 1) as usize);
         let mut drawn: Vec<Option<[u16; 4]>> = vec![None; nw * nh];
-        for p in &pieces {
-            let b = clip(p.bbox);
-            for cy in b.1..=b.3 {
-                for cx in b.0..=b.2 {
-                    let i = (cy - now.1) as usize * nw + (cx - now.0) as usize;
-                    if drawn[i].is_some() {
+        {
+            // rows are independent: on every core natively (the browser build: one by one)
+            let fill_row = |(ry, row): (usize, &mut [Option<[u16; 4]>])| {
+                let cy = now.1 + ry as i64;
+                for p in &pieces {
+                    let b = clip(p.bbox);
+                    if cy < b.1 || cy > b.3 {
                         continue;
                     }
-                    let Some((sx, sy)) = h_apply(p.inv, cx as f32 + 0.5, cy as f32 + 0.5) else {
-                        continue;
-                    };
-                    if sx < p.src.0 || sy < p.src.1 || sx > p.src.2 || sy > p.src.3 {
-                        continue;
+                    for cx in b.0..=b.2 {
+                        let i = (cx - now.0) as usize;
+                        if row[i].is_some() {
+                            continue;
+                        }
+                        let Some((sx, sy)) = h_apply(p.inv, cx as f32 + 0.5, cy as f32 + 0.5)
+                        else {
+                            continue;
+                        };
+                        if sx < p.src.0 || sy < p.src.1 || sx > p.src.2 || sy > p.src.3 {
+                            continue;
+                        }
+                        row[i] = Some(sample(sx, sy));
                     }
-                    drawn[i] = Some(sample(sx, sy));
                 }
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                use rayon::prelude::*;
+                drawn.par_chunks_mut(nw).enumerate().for_each(fill_row);
             }
+            #[cfg(target_arch = "wasm32")]
+            drawn.chunks_mut(nw).enumerate().for_each(fill_row);
         }
         t.cover = track.then(|| {
             (
@@ -3788,6 +4099,104 @@ impl Painter {
 
     // ---- shared canvases: other people's strokes ----
 
+    /// Keep track of which drawings' tiles recorded edits change (strokes, fills,
+    /// transforms, undo and redo), for [`Painter::take_edited`]; off forgets them.
+    pub fn track_edits(&mut self, on: bool) {
+        self.edited = on.then(HashMap::new);
+    }
+
+    /// The drawings whose colour tiles recorded edits changed since the last call (with
+    /// [`Painter::track_edits`] on), and those tiles. A layer showing no drawing counts
+    /// as drawing 0 (its own pixels).
+    pub fn take_edited(&mut self) -> Vec<(u32, Vec<(i32, i32)>)> {
+        let Some(m) = &mut self.edited else {
+            return Vec::new();
+        };
+        m.drain()
+            .map(|(d, k)| (d, k.into_iter().collect()))
+            .collect()
+    }
+
+    fn note_edited(&mut self, e: &Edit) {
+        if self.edited.is_none() {
+            return;
+        }
+        match e {
+            Edit::Tiles {
+                layer,
+                snap,
+                mask: false,
+                drawing,
+            } => {
+                let d = if *drawing != 0 {
+                    *drawing
+                } else {
+                    self.layers
+                        .iter()
+                        .find(|l| l.id == *layer)
+                        .map_or(0, |l| l.drawing)
+                };
+                if let Some(m) = &mut self.edited {
+                    m.entry(d).or_default().extend(snap.keys().copied());
+                }
+            }
+            Edit::Batch(list) => {
+                for e in list {
+                    self.note_edited(e);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Put tiles decoded ahead into a drawing (others' changes; not an undo step): `set`
+    /// replaces those tiles, `clear` empties those. The drawing may be showing (the layer's
+    /// changed tiles are marked for the picture) or kept. False when it's the drawing the
+    /// local stroke is painting (try again once it ends).
+    pub fn patch_drawing(
+        &mut self,
+        drawing: u32,
+        set: Vec<((i32, i32), DecodedTile)>,
+        clear: &[(i32, i32)],
+    ) -> bool {
+        if drawing == 0 {
+            return false;
+        }
+        if let Some(idx) = self.layers.iter().position(|l| l.drawing == drawing) {
+            if !self.idle() && self.layers[idx].id == self.active {
+                return false;
+            }
+            let l = &mut self.layers[idx];
+            for k in clear {
+                if l.surface.tiles.remove(k).is_some() {
+                    l.surface.dirty.insert(*k);
+                }
+            }
+            for (k, t) in set {
+                l.surface.tiles.insert(k, t.0);
+                l.surface.dirty.insert(k);
+            }
+            self.unstyle(idx);
+            return true;
+        }
+        let Some(tiles) = self.cels.get_mut(&drawing) else {
+            // (a drawing new here: its tiles; nothing to clear in one that has none)
+            if !set.is_empty() {
+                self.next_drawing = self.next_drawing.max(drawing + 1);
+                self.cels
+                    .insert(drawing, set.into_iter().map(|(k, t)| (k, t.0)).collect());
+            }
+            return true;
+        };
+        for k in clear {
+            tiles.remove(k);
+        }
+        for (k, t) in set {
+            tiles.insert(k, t.0);
+        }
+        true
+    }
+
     /// Add a layer without an undo step (e.g. a layer for another person). Returns its id.
     pub fn add_layer_silent(&mut self, name: &str) -> u32 {
         if self.layers.len() >= MAX_LAYERS {
@@ -4168,6 +4577,79 @@ impl Painter {
         }
     }
 
+    /// A copy of a drawing's tiles as they are (no conversion: a memory copy, on every
+    /// core natively), to hand to another painter on another thread (an export renders
+    /// with its own). `None` for an empty or unknown drawing.
+    pub fn drawing_copy(&self, drawing: u32) -> Option<DrawingCopy> {
+        self.drawing_tiles(drawing)
+            .filter(|t| !t.is_empty())
+            .map(|t| DrawingCopy(copy_tiles(t)))
+    }
+
+    /// Where a drawing has tiles (column, row), sorted; none for an unknown drawing. To
+    /// copy a big drawing a part at a time ([`Painter::drawing_copy_tiles`]), or with
+    /// [`Painter::drawing_tile_rgba`] to read one a tile at a time (on many threads at once).
+    pub fn drawing_tile_keys(&self, drawing: u32) -> Vec<(i32, i32)> {
+        let mut k: Vec<(i32, i32)> = self
+            .drawing_tiles(drawing)
+            .map(|t| t.keys().copied().collect())
+            .unwrap_or_default();
+        k.sort_unstable();
+        k
+    }
+
+    /// A copy of some of a drawing's tiles (those it has of `keys`), as
+    /// [`Painter::drawing_copy`] copies them all.
+    /// The copies go into `spare`'s memory while it lasts.
+    pub fn drawing_copy_tiles(
+        &self,
+        drawing: u32,
+        keys: &[(i32, i32)],
+        spare: &mut TileBuffers,
+    ) -> DrawingCopy {
+        let Some(tiles) = self.drawing_tiles(drawing) else {
+            return DrawingCopy::empty();
+        };
+        // (on this thread alone: a part is small, and other threads may be busy)
+        DrawingCopy(
+            keys.iter()
+                .filter_map(|k| {
+                    let t = tiles.get(k)?;
+                    let copy = match spare.0.pop() {
+                        Some(mut b) => {
+                            *b = **t;
+                            b
+                        }
+                        None => t.clone(),
+                    };
+                    Some((*k, copy))
+                })
+                .collect(),
+        )
+    }
+
+    /// A kept drawing taken out (not showing; the export's own painter lets go of what it's
+    /// done with this way, to reuse the memory).
+    pub fn take_drawing_copy(&mut self, drawing: u32) -> Option<DrawingCopy> {
+        self.cels.remove(&drawing).map(DrawingCopy)
+    }
+
+    /// Counts changes to the history (new edits, undo, redo): a drawing copied a part at a
+    /// time is copied again if it moved meanwhile.
+    pub fn edits(&self) -> u64 {
+        self.edits
+    }
+
+    /// Keep a copied drawing here (as one not showing), replacing one with that id. Not
+    /// an undo step; [`Painter::forget_drawing`] lets go of it.
+    pub fn put_drawing_copy(&mut self, drawing: u32, copy: DrawingCopy) {
+        if drawing == 0 {
+            return;
+        }
+        self.next_drawing = self.next_drawing.max(drawing + 1);
+        self.cels.insert(drawing, copy.0);
+    }
+
     /// Whether a drawing has no paint.
     pub fn drawing_empty(&self, drawing: u32) -> bool {
         self.drawing_tiles(drawing).is_none_or(|t| t.is_empty())
@@ -4230,6 +4712,34 @@ impl Painter {
     /// tiles with paint; empty for an unknown drawing.
     pub fn drawing_tiles_packed(&self, drawing: u32) -> Vec<u8> {
         pack_tiles(self.drawing_tiles(drawing))
+    }
+
+    /// A copy of a layer's mask as it is (a memory copy; None: it has none), for another
+    /// painter ([`Painter::put_mask_copy`]).
+    pub fn mask_copy(&self, id: u32) -> Option<DrawingCopy> {
+        self.index_of(id)
+            .and_then(|i| self.layers[i].mask_surface())
+            .map(|m| DrawingCopy(copy_tiles(&m.tiles)))
+    }
+
+    /// Give a layer a copied mask, without an undo step. False if busy or no such layer.
+    pub fn put_mask_copy(&mut self, id: u32, mask: DrawingCopy) -> bool {
+        if !self.idle() {
+            return false;
+        }
+        let Some(idx) = self.index_of(id) else {
+            return false;
+        };
+        self.mark_layer(idx);
+        let l = &mut self.layers[idx];
+        l.set_editing(false);
+        l.mask = Some(UndoSurface {
+            tiles: mask.0,
+            ..UndoSurface::default()
+        });
+        self.unstyle(idx);
+        self.mark_layer(idx);
+        true
     }
 
     /// A layer's mask as packed tiles (as [`Painter::drawing_tiles_packed`]); empty when the
@@ -4330,19 +4840,84 @@ impl Painter {
         self.next_drawing = self.next_drawing.max(drawing + 1);
         if let Some(idx) = self.layers.iter().position(|l| l.drawing == drawing) {
             let l = &mut self.layers[idx];
-            let keys: Vec<TileKey> = l
-                .surface
-                .tiles
-                .keys()
-                .chain(tiles.keys())
-                .copied()
-                .collect();
+            let keys = changed_tiles(&l.surface.tiles, &tiles);
             l.surface.tiles = tiles;
             l.surface.dirty.extend(keys);
         } else {
             self.cels.insert(drawing, tiles);
         }
         true
+    }
+
+    /// Load a drawing from tiles decoded ahead of time ([`decode_tile`], on any thread),
+    /// replacing it if it exists. Not an undo step. False if busy.
+    pub fn put_drawing_decoded(
+        &mut self,
+        drawing: u32,
+        tiles: Vec<((i32, i32), DecodedTile)>,
+    ) -> bool {
+        if drawing == 0 || !self.idle() {
+            return false;
+        }
+        let tiles: TileMap = tiles.into_iter().map(|(k, t)| (k, t.0)).collect();
+        self.next_drawing = self.next_drawing.max(drawing + 1);
+        if let Some(idx) = self.layers.iter().position(|l| l.drawing == drawing) {
+            let l = &mut self.layers[idx];
+            let keys = changed_tiles(&l.surface.tiles, &tiles);
+            l.surface.tiles = tiles;
+            l.surface.dirty.extend(keys);
+        } else {
+            self.cels.insert(drawing, tiles);
+        }
+        true
+    }
+
+    /// One of a drawing's tiles as straight-alpha sRGB RGBA8 (64×64, 16 384 bytes) into
+    /// `out`. False if there's no such tile or nothing in it.
+    pub fn drawing_tile_rgba(&self, drawing: u32, key: (i32, i32), out: &mut [u8]) -> bool {
+        let ts = TILE_SIZE;
+        let Some(px) = self.drawing_tiles(drawing).and_then(|t| t.get(&key)) else {
+            return false;
+        };
+        if out.len() != ts * ts * 4 {
+            return false;
+        }
+        let mut any = false;
+        for (row, line) in px.iter().enumerate() {
+            for (col, p) in line.iter().enumerate() {
+                let i = (row * ts + col) * 4;
+                if p[3] == 0 {
+                    out[i..i + 4].fill(0);
+                    continue;
+                }
+                any = true;
+                let (c, a) = unpremul_srgb(*p);
+                out[i] = (c[0] * 255.0).round() as u8;
+                out[i + 1] = (c[1] * 255.0).round() as u8;
+                out[i + 2] = (c[2] * 255.0).round() as u8;
+                out[i + 3] = (a * 255.0).round() as u8;
+            }
+        }
+        any
+    }
+
+    /// Take a kept drawing (one not showing on any layer) out of the painter, its tiles
+    /// as they are (to keep elsewhere, and put back with [`Painter::put_drawing_decoded`]).
+    /// None if it's showing or unknown.
+    pub fn take_drawing(&mut self, drawing: u32) -> Option<Vec<((i32, i32), DecodedTile)>> {
+        let tiles = self.cels.remove(&drawing)?;
+        Some(
+            tiles
+                .into_iter()
+                .map(|(k, t)| (k, DecodedTile(t)))
+                .collect(),
+        )
+    }
+
+    /// Changes to the history so far (new edits, undo, redo): a different number, the
+    /// layers or drawings may have changed.
+    pub fn history_changes(&self) -> u64 {
+        self.edits
     }
 
     /// Whether the engine holds a drawing's pixels (showing or kept).
@@ -4433,6 +5008,7 @@ impl Painter {
         };
         self.edits += 1;
         let inv = self.apply(e);
+        self.note_edited(&inv);
         self.redo.push(inv);
         true
     }
@@ -4451,6 +5027,7 @@ impl Painter {
         };
         self.edits += 1;
         let inv = self.apply(e);
+        self.note_edited(&inv);
         self.undo.push(inv);
         true
     }
@@ -4575,6 +5152,7 @@ impl Painter {
 
     pub fn flush(&mut self) -> Option<Rect> {
         self.restyle();
+        self.dirty.extend(self.stale.drain());
         for l in &mut self.layers {
             self.dirty.extend(l.surface.dirty.drain());
             if let Some(m) = l.mask.as_mut() {
@@ -4625,6 +5203,149 @@ impl Painter {
 
     pub fn rgba(&self) -> &[u8] {
         &self.rgba
+    }
+
+    // ---- for a compositor of the app's own (the GPU) ----------------------------------
+
+    /// What changed since the last call (or `flush`), for a compositor of the app's own:
+    /// per layer, the tiles whose colour or mask pixels changed; and tiles changed some
+    /// other way (a layer's settings, the order, a transform writing straight into a
+    /// layer's tiles), where any layer's pixels may have changed. This picture (`rgba`)
+    /// is composited for all of them at the next `flush`.
+    pub fn take_changes(&mut self) -> Changes {
+        self.restyle();
+        let mut ch = Changes::default();
+        for l in self.layers.iter_mut() {
+            let surface: Vec<TileKey> = l.surface.dirty.drain().collect();
+            let mask: Vec<TileKey> = l
+                .mask
+                .as_mut()
+                .map(|m| m.dirty.drain().collect())
+                .unwrap_or_default();
+            // (editing the mask, the surface holds the mask)
+            let (colour, mask) = if l.editing_mask {
+                (mask, surface)
+            } else {
+                (surface, mask)
+            };
+            self.stale.extend(colour.iter().chain(&mask).copied());
+            if !colour.is_empty() {
+                ch.colour.push((l.id, colour));
+            }
+            if !mask.is_empty() {
+                ch.mask.push((l.id, mask));
+            }
+        }
+        ch.other = self.dirty.drain().collect();
+        self.stale.extend(ch.other.iter().copied());
+        ch
+    }
+
+    /// Tiles of this picture (`rgba`) not composited yet since a compositor of the app's own
+    /// took their changes ([`Painter::take_changes`]).
+    pub fn stale_tiles(&self) -> usize {
+        self.stale.len()
+    }
+
+    /// Composite up to `most` of those tiles into this picture (on every core natively): it
+    /// catches up a little at a time, while nothing else happens.
+    pub fn flush_some(&mut self, most: usize) {
+        let keys: Vec<TileKey> = self.stale.iter().copied().take(most).collect();
+        for k in &keys {
+            self.stale.remove(k);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let done: Vec<ComposedTile> = {
+            use rayon::prelude::*;
+            keys.par_iter()
+                .filter_map(|&k| self.composite_tile(k))
+                .collect()
+        };
+        #[cfg(target_arch = "wasm32")]
+        let done: Vec<ComposedTile> = keys
+            .iter()
+            .filter_map(|&k| self.composite_tile(k))
+            .collect();
+        let w = self.width as i32;
+        for t in done {
+            let tw = (t.x1 - t.x0) as usize;
+            for (row, y) in (t.y0..t.y1).enumerate() {
+                let dst = ((y * w + t.x0) * 4) as usize;
+                for (i, px) in t.px[row * tw..(row + 1) * tw].iter().enumerate() {
+                    self.rgba[dst + i * 4..dst + i * 4 + 3].copy_from_slice(px);
+                    self.rgba[dst + i * 4 + 3] = 255;
+                }
+            }
+        }
+    }
+
+    /// Each layer as the compositor combines it, bottom first: its group's eye and
+    /// opacity and the view's hidden layers applied, as `flush` does.
+    pub fn composite_layers(&self) -> Vec<LayerComposite> {
+        self.layers
+            .iter()
+            .map(|l| {
+                let (gv, go) = self.group_of(l);
+                let opacity = l.props.opacity * go;
+                LayerComposite {
+                    id: l.id,
+                    drawing: l.drawing,
+                    opacity,
+                    blend: l.props.blend,
+                    visible: l.props.visible
+                        && gv
+                        && opacity > 0.0
+                        && !self.view_hidden.contains(&l.id),
+                    clip: l.props.clip,
+                    has_mask: l.mask.is_some(),
+                    plain: l.props.adjust.is_none() && !l.props.style.any() && !l.editing_mask,
+                }
+            })
+            .collect()
+    }
+
+    /// One of a layer's colour tiles as it composites (premultiplied linear fix15).
+    pub fn layer_tile(&self, id: u32, key: (i32, i32)) -> Option<&TilePixels> {
+        let l = &self.layers[self.index_of(id)?];
+        l.colour().tiles.get(&key).map(|t| &**t)
+    }
+
+    /// A layer's colour tiles.
+    pub fn layer_tiles(&self, id: u32) -> Vec<((i32, i32), &TilePixels)> {
+        self.index_of(id).map_or_else(Vec::new, |i| {
+            self.layers[i]
+                .colour()
+                .tiles
+                .iter()
+                .map(|(k, t)| (*k, &**t))
+                .collect()
+        })
+    }
+
+    /// One of a layer's mask tiles (None: no mask, or nothing painted there).
+    pub fn mask_tile(&self, id: u32, key: (i32, i32)) -> Option<&TilePixels> {
+        let l = &self.layers[self.index_of(id)?];
+        l.mask_surface()?.tiles.get(&key).map(|t| &**t)
+    }
+
+    /// A layer's mask tiles.
+    pub fn mask_tiles(&self, id: u32) -> Vec<((i32, i32), &TilePixels)> {
+        self.index_of(id)
+            .and_then(|i| self.layers[i].mask_surface())
+            .map_or_else(Vec::new, |m| {
+                m.tiles.iter().map(|(k, t)| (*k, &**t)).collect()
+            })
+    }
+
+    /// One of a drawing's tiles, wherever it is here (showing or kept).
+    pub fn drawing_tile(&self, drawing: u32, key: (i32, i32)) -> Option<&TilePixels> {
+        self.drawing_tiles(drawing)?.get(&key).map(|t| &**t)
+    }
+
+    /// A drawing's tiles, wherever it is here (showing or kept).
+    pub fn drawing_tiles_px(&self, drawing: u32) -> Vec<((i32, i32), &TilePixels)> {
+        self.drawing_tiles(drawing)
+            .map_or_else(Vec::new, |m| m.iter().map(|(k, t)| (*k, &**t)).collect())
     }
 
     /// The layer's kept styled pixels match it (nothing changed since `flush`).
@@ -4848,6 +5569,26 @@ impl Painter {
             })
             .collect();
         let (ow, oh) = (w.div_ceil(k), h.div_ceil(k));
+        if k == 1 {
+            // full size: the tiles straight in (no sums: a 4K frame's would be 130 MB)
+            let mut out = vec![255u8; w * h * 4];
+            for t in done {
+                let tw = (t.x1 - t.x0) as usize;
+                for (row, y) in (t.y0..t.y1).enumerate() {
+                    let o = (y as usize * w + t.x0 as usize) * 4;
+                    let dst = &mut out[o..o + tw * 4];
+                    for (d, px) in dst
+                        .as_chunks_mut::<4>()
+                        .0
+                        .iter_mut()
+                        .zip(&t.px[row * tw..(row + 1) * tw])
+                    {
+                        d[..3].copy_from_slice(px);
+                    }
+                }
+            }
+            return out;
+        }
         let mut sum = vec![[0u32; 4]; ow * oh];
         for t in done {
             let tw = (t.x1 - t.x0) as usize;
@@ -5562,6 +6303,126 @@ pub(crate) fn pack_tiles(tiles: Option<&TileMap>) -> Vec<u8> {
     out
 }
 
+/// The tiles a drawing's new pixels change (gone, new, or different): only those are
+/// drawn again. (Someone's stroke arrives as their whole drawing: drawing all of it again
+/// held up the current app's page longer with each stroke, and the next stroke's live
+/// start with it.)
+fn changed_tiles(old: &TileMap, new: &TileMap) -> Vec<TileKey> {
+    old.keys()
+        .filter(|k| !new.contains_key(k))
+        .chain(
+            new.iter()
+                .filter(|(k, px)| old.get(k).is_none_or(|o| o != *px))
+                .map(|(k, _)| k),
+        )
+        .copied()
+        .collect()
+}
+
+/// A tile ready for the painter ([`Painter::put_drawing_decoded`]).
+#[derive(Clone)]
+pub struct DecodedTile(Box<TilePixels>);
+
+impl DecodedTile {
+    /// Bytes in [`DecodedTile::to_bytes`].
+    pub const BYTES: usize = TILE_SIZE * TILE_SIZE * 8;
+
+    /// Its pixels, as the painter keeps them (premultiplied linear fix15).
+    pub fn pixels(&self) -> &TilePixels {
+        &self.0
+    }
+
+    /// The painter's own pixels, as bytes (premultiplied 15-bit, little-endian): kept
+    /// elsewhere and put back with [`DecodedTile::from_bytes`], nothing changes (no
+    /// rounding, unlike going through RGBA8).
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(Self::BYTES);
+        for row in self.0.iter() {
+            for p in row {
+                for c in p {
+                    out.extend_from_slice(&c.to_le_bytes());
+                }
+            }
+        }
+        out
+    }
+
+    /// Back from [`DecodedTile::to_bytes`] (None: the wrong size).
+    pub fn from_bytes(b: &[u8]) -> Option<DecodedTile> {
+        if b.len() != Self::BYTES {
+            return None;
+        }
+        let mut t = empty_tile();
+        let ts = TILE_SIZE;
+        for (k, px) in b.as_chunks::<8>().0.iter().enumerate() {
+            t[k / ts][k % ts] = [
+                u16::from_le_bytes([px[0], px[1]]),
+                u16::from_le_bytes([px[2], px[3]]),
+                u16::from_le_bytes([px[4], px[5]]),
+                u16::from_le_bytes([px[6], px[7]]),
+            ];
+        }
+        Some(DecodedTile(t))
+    }
+}
+
+/// A 64×64 tile of straight-alpha sRGB RGBA8 (16 384 bytes, as the project file keeps
+/// them) made ready for the painter: the slow part of loading a drawing, done on any
+/// thread. None if it's the wrong size or has nothing in it.
+pub fn decode_tile(rgba: &[u8]) -> Option<DecodedTile> {
+    let ts = TILE_SIZE;
+    if rgba.len() != ts * ts * 4 {
+        return None;
+    }
+    let (t, any) = premul_tile(rgba);
+    any.then_some(DecodedTile(t))
+}
+
+/// Straight-alpha sRGB RGBA8 (a whole tile) as the painter keeps it, and whether anything
+/// is in it. (The sRGB curve of each 8-bit value, looked up: the same numbers
+/// [`premul_fix15`] makes, without three `powf` a pixel.)
+fn premul_tile(rgba: &[u8]) -> (Box<TilePixels>, bool) {
+    let ts = TILE_SIZE;
+    static LINEAR: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    let lin = LINEAR.get_or_init(|| {
+        std::array::from_fn(|v| hokusai::color::srgb_to_linear((v as f32 / 255.0).clamp(0.0, 1.0)))
+    });
+    let one = hokusai::fix15::FIX15_ONE as f32;
+    let mut t = empty_tile();
+    let mut any = false;
+    for (k, px) in rgba.as_chunks::<4>().0.iter().enumerate() {
+        if px[3] == 0 {
+            continue;
+        }
+        any = true;
+        let a = (px[3] as f32 / 255.0).clamp(0.0, 1.0);
+        let f = |v: u8| (lin[v as usize] * a * one).round() as u16;
+        t[k / ts][k % ts] = [f(px[0]), f(px[1]), f(px[2]), (a * one).round() as u16];
+    }
+    (t, any)
+}
+
+/// A decoded tile back as straight-alpha sRGB RGBA8 (16 384 bytes into `out`), as the
+/// painter would give it ([`Painter::drawing_tile_rgba`]): what a tile looks like after a
+/// trip through the painter.
+pub fn encode_tile(t: &DecodedTile, out: &mut [u8]) {
+    let ts = TILE_SIZE;
+    for (row, line) in t.0.iter().enumerate() {
+        for (col, p) in line.iter().enumerate() {
+            let i = (row * ts + col) * 4;
+            if p[3] == 0 {
+                out[i..i + 4].fill(0);
+                continue;
+            }
+            let (c, a) = unpremul_srgb(*p);
+            out[i] = (c[0] * 255.0).round() as u8;
+            out[i + 1] = (c[1] * 255.0).round() as u8;
+            out[i + 2] = (c[2] * 255.0).round() as u8;
+            out[i + 3] = (a * 255.0).round() as u8;
+        }
+    }
+}
+
 /// Tiles packed as [`pack_tiles`] makes them, back (None if the bytes don't add up).
 pub(crate) fn unpack_tiles(packed: &[u8]) -> Option<TileMap> {
     let ts = TILE_SIZE;
@@ -5579,17 +6440,67 @@ pub(crate) fn unpack_tiles(packed: &[u8]) -> Option<TileMap> {
         let tx = i32::from_le_bytes(packed[at..at + 4].try_into().unwrap());
         let ty = i32::from_le_bytes(packed[at + 4..at + 8].try_into().unwrap());
         let src = &packed[at + 8..at + 8 + tile_bytes];
-        let mut t = empty_tile();
-        for (k, px) in src.as_chunks::<4>().0.iter().enumerate() {
-            if px[3] == 0 {
-                continue;
-            }
-            let c = [px[0], px[1], px[2]].map(|v| v as f32 / 255.0);
-            t[k / ts][k % ts] = premul_fix15(c, px[3] as f32 / 255.0);
-        }
-        tiles.insert((tx, ty), t);
+        // (the same numbers premul_fix15 makes: see decode_tile_matches_premul_fix15)
+        tiles.insert((tx, ty), premul_tile(src).0);
     }
     Some(tiles)
+}
+
+#[cfg(test)]
+mod decode_tile_tests {
+    use super::*;
+
+    /// The quick decoding gives what premul_fix15 gives, for every value and alpha.
+    #[test]
+    fn decode_tile_matches_premul_fix15() {
+        let mut px = vec![0u8; TILE_SIZE * TILE_SIZE * 4];
+        for a in 0..=255u32 {
+            for (k, p) in px.chunks_mut(4).enumerate() {
+                let v = ((k as u32 * 7 + a) % 256) as u8;
+                p.copy_from_slice(&[v, 255 - v, v / 2, a as u8]);
+            }
+            let Some(t) = decode_tile(&px) else {
+                assert_eq!(a, 0);
+                continue;
+            };
+            for (k, p) in px.chunks(4).enumerate() {
+                let c = [p[0], p[1], p[2]].map(|v| v as f32 / 255.0);
+                let want = premul_fix15(c, p[3] as f32 / 255.0);
+                assert_eq!(t.0[k / TILE_SIZE][k % TILE_SIZE], want, "{p:?}");
+            }
+        }
+    }
+
+    /// Packed tiles (drawing together's, a frame store's) go in as premul_fix15 makes them,
+    /// every value and alpha, empty tiles kept.
+    #[test]
+    fn unpack_tiles_matches_premul_fix15() {
+        let mut packed = Vec::new();
+        packed.extend_from_slice(&256u32.to_le_bytes());
+        for a in 0..=255u32 {
+            packed.extend_from_slice(&(a as i32).to_le_bytes());
+            packed.extend_from_slice(&(-(a as i32)).to_le_bytes());
+            for k in 0..TILE_SIZE * TILE_SIZE {
+                let v = ((k as u32 * 7 + a) % 256) as u8;
+                packed.extend_from_slice(&[v, 255 - v, v / 2, a as u8]);
+            }
+        }
+        let tiles = unpack_tiles(&packed).unwrap();
+        assert_eq!(tiles.len(), 256);
+        for a in 0..=255u32 {
+            let t = &tiles[&(a as i32, -(a as i32))];
+            for k in 0..TILE_SIZE * TILE_SIZE {
+                let v = ((k as u32 * 7 + a) % 256) as u8;
+                let c = [v, 255 - v, v / 2].map(|x| x as f32 / 255.0);
+                let want = if a == 0 {
+                    [0; 4]
+                } else {
+                    premul_fix15(c, a as f32 / 255.0)
+                };
+                assert_eq!(t[k / TILE_SIZE][k % TILE_SIZE], want, "{v} {a}");
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -6191,6 +7102,32 @@ mod tests {
                 assert!(a.get(k) == Some(tile), "{w}×{h} tile {k:?}");
             }
         }
+    }
+
+    #[test]
+    fn putting_a_drawing_again_draws_only_the_tiles_it_changes() {
+        let mut p = Painter::new(256, 640);
+        let layer = p.active_layer();
+        let b = pen();
+        line(&mut p, &b, 30.0);
+        let d = p.layer_drawing(layer);
+        let one = p.drawing_tiles_packed(d);
+        line(&mut p, &b, 500.0);
+        let two = p.drawing_tiles_packed(d);
+        let rows = ink_rows(&p, d);
+        p.flush();
+        // the same pixels again: nothing to draw
+        assert!(p.put_drawing_tiles(d, &two));
+        assert_eq!(p.flush(), None);
+        // the second line gone: only its tiles
+        assert!(p.put_drawing_tiles(d, &one));
+        let r = p.flush().expect("the line's tiles");
+        assert!(r.y >= 448, "{r:?}");
+        // and back (as someone's next stroke comes: their whole drawing, one line more)
+        assert!(p.put_drawing_tiles(d, &two));
+        let r = p.flush().expect("the line's tiles");
+        assert!(r.y >= 448, "the first line isn't drawn again: {r:?}");
+        assert_eq!(ink_rows(&p, d), rows);
     }
 
     #[test]

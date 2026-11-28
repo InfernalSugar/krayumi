@@ -5,7 +5,7 @@ use std::ffi::c_void;
 
 use ash::vk;
 
-use super::{COLOR_RANGE, Ctx, DmabufImage, Error, Gpu, Result};
+use super::{COLOR_RANGE, Canvas, Compositor, Ctx, DmabufImage, Error, Gpu, Result};
 
 /// The atlas is this many pixels a side (RGBA8, premultiplied).
 pub const ATLAS_SIZE: u32 = 2048;
@@ -32,6 +32,44 @@ fn premul(c: [f32; 4]) -> [f32; 4] {
 const NO_CLIP: [f32; 4] = [-1e9, -1e9, 1e9, 1e9];
 
 impl Quad {
+    /// The canvas (the picture given to [`Renderer2d::draw_layered`]), shown over the
+    /// rectangle (x, y, w, h, frame pixels) through `map`: frame pixel → canvas pixel as
+    /// `[a, b, c, d, tx, ty]` (`canvas = (a·x + b·y + tx, c·x + d·y + ty)`). Outside the
+    /// canvas, `outside` shows. `size` is the canvas's size; `sharp` shows its pixels as
+    /// squares (zoomed in) rather than smoothed.
+    pub fn canvas(
+        rect: [f32; 4],
+        map: [f32; 6],
+        size: [f32; 2],
+        outside: [f32; 4],
+        sharp: bool,
+    ) -> Quad {
+        Quad {
+            rect,
+            fill: premul(outside),
+            border_color: [map[4], map[5], size[0], size[1]],
+            uv: [map[0], map[1], map[2], map[3]],
+            params: [0.0, if sharp { 1.0 } else { 0.0 }, 0.0, 4.0],
+            clip: NO_CLIP,
+        }
+    }
+
+    /// A canvas quad showing the second picture (see [`Renderer2d::draw_canvases`]).
+    pub fn second(mut self) -> Quad {
+        self.params[2] = 1.0;
+        self
+    }
+
+    /// Its rectangle (x, y, w, h), for checks.
+    pub fn rect_xywh(&self) -> [f32; 4] {
+        self.rect
+    }
+
+    /// Its fill colour (premultiplied), for checks.
+    pub fn fill_rgba(&self) -> [f32; 4] {
+        self.fill
+    }
+
     /// A filled rectangle (pixels).
     pub fn rect(x: f32, y: f32, w: f32, h: f32, fill: [f32; 4]) -> Quad {
         Quad {
@@ -81,10 +119,45 @@ impl Quad {
             clip: NO_CLIP,
         }
     }
+    /// Scaled by `s` (logical to device pixels): position, size, corners, border, shadow
+    /// and clip.
+    pub fn scaled(mut self, s: f32) -> Quad {
+        for v in &mut self.rect {
+            *v *= s;
+        }
+        if self.params[3] == 4.0 {
+            // a canvas: its map now takes the scaled pixels; its corners scale
+            for v in &mut self.uv {
+                *v /= s;
+            }
+            self.params[0] *= s;
+            if self.clip != NO_CLIP {
+                for v in &mut self.clip {
+                    *v *= s;
+                }
+            }
+            return self;
+        }
+        self.params[0] *= s;
+        self.params[1] *= s;
+        self.params[2] *= s;
+        if self.clip != NO_CLIP {
+            for v in &mut self.clip {
+                *v *= s;
+            }
+        }
+        self
+    }
     /// Moved by (dx, dy), its clip too.
     pub fn moved(mut self, dx: f32, dy: f32) -> Quad {
         self.rect[0] += dx;
         self.rect[1] += dy;
+        if self.params[3] == 4.0 {
+            // a canvas: the same canvas pixel shows (dx, dy) further on
+            let [a, b, c, d] = self.uv;
+            self.border_color[0] -= a * dx + b * dy;
+            self.border_color[1] -= c * dx + d * dy;
+        }
         if self.clip != NO_CLIP {
             self.clip = [
                 self.clip[0] + dx,
@@ -95,6 +168,29 @@ impl Quad {
         }
         self
     }
+    /// A rectangle filled with a gradient from `from` to `to` (straight RGBA), along
+    /// (dx, dy): (1, 0) runs left to right, (0, 1) top to bottom. Takes `radius`, not a
+    /// border or shadow.
+    pub fn gradient(
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        from: [f32; 4],
+        to: [f32; 4],
+        dir: (f32, f32),
+    ) -> Quad {
+        let len = (dir.0 * dir.0 + dir.1 * dir.1).sqrt().max(1e-6);
+        Quad {
+            rect: [x, y, w, h],
+            fill: premul(from),
+            border_color: premul(to),
+            uv: [dir.0 / len, dir.1 / len, 0.0, 0.0],
+            params: [0.0, 0.0, 0.0, 3.0],
+            clip: NO_CLIP,
+        }
+    }
+
     /// Only inside this rectangle (x0, y0, x1, y1).
     pub fn clip(mut self, c: [f32; 4]) -> Quad {
         self.clip = c;
@@ -114,6 +210,8 @@ pub struct Renderer2d {
     atlas: vk::Image,
     atlas_memory: vk::DeviceMemory,
     atlas_view: vk::ImageView,
+    /// what bindings 2 and 3 show: a picture's serial (0: the atlas; u64::MAX: nothing yet)
+    bound_canvas: [u64; 2],
     staging: vk::Buffer,
     staging_memory: vk::DeviceMemory,
     staging_ptr: *mut u8,
@@ -143,6 +241,17 @@ impl Renderer2d {
                 vk::DescriptorSetLayoutBinding::default()
                     .binding(1)
                     .descriptor_type(vk::DescriptorType::SAMPLER)
+                    .descriptor_count(1)
+                    .stage_flags(vk::ShaderStageFlags::FRAGMENT),
+                // the canvas and a second picture (the atlas stands in when there's none)
+                vk::DescriptorSetLayoutBinding::default()
+                    .binding(2)
+                    .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                    .descriptor_count(1)
+                    .stage_flags(vk::ShaderStageFlags::FRAGMENT),
+                vk::DescriptorSetLayoutBinding::default()
+                    .binding(3)
+                    .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
                     .descriptor_count(1)
                     .stage_flags(vk::ShaderStageFlags::FRAGMENT),
             ];
@@ -292,7 +401,7 @@ impl Renderer2d {
             let sizes = [
                 vk::DescriptorPoolSize {
                     ty: vk::DescriptorType::SAMPLED_IMAGE,
-                    descriptor_count: 1,
+                    descriptor_count: 3,
                 },
                 vk::DescriptorPoolSize {
                     ty: vk::DescriptorType::SAMPLER,
@@ -330,6 +439,16 @@ impl Renderer2d {
                         .dst_binding(1)
                         .descriptor_type(vk::DescriptorType::SAMPLER)
                         .image_info(&smp),
+                    vk::WriteDescriptorSet::default()
+                        .dst_set(set)
+                        .dst_binding(2)
+                        .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                        .image_info(&img),
+                    vk::WriteDescriptorSet::default()
+                        .dst_set(set)
+                        .dst_binding(3)
+                        .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                        .image_info(&img),
                 ],
                 &[],
             );
@@ -352,6 +471,7 @@ impl Renderer2d {
                 atlas,
                 atlas_memory,
                 atlas_view,
+                bound_canvas: [0; 2],
                 staging,
                 staging_memory,
                 staging_ptr: staging_ptr as *mut u8,
@@ -391,6 +511,49 @@ impl Renderer2d {
         frame: &DmabufImage,
         clear: [f32; 4],
         quads: &[Quad],
+    ) -> Result<()> {
+        self.draw_layered(gpu, frame, clear, quads, None)
+    }
+
+    /// Draw `quads`, in order, into `frame` over `clear`, with `canvas` (its changes go up
+    /// first) available to [`Quad::canvas`] quads, and hand it to the compositor.
+    pub fn draw_layered(
+        &mut self,
+        gpu: &Gpu,
+        frame: &DmabufImage,
+        clear: [f32; 4],
+        quads: &[Quad],
+        canvas: Option<&mut Canvas>,
+    ) -> Result<()> {
+        self.draw_canvases(gpu, frame, clear, quads, canvas, None)
+    }
+
+    /// [`Renderer2d::draw_layered`] with a second picture, `second`, for
+    /// [`Quad::canvas`] quads marked [`Quad::second`] (e.g. pixels being moved).
+    pub fn draw_canvases(
+        &mut self,
+        gpu: &Gpu,
+        frame: &DmabufImage,
+        clear: [f32; 4],
+        quads: &[Quad],
+        canvas: Option<&mut Canvas>,
+        second: Option<&mut Canvas>,
+    ) -> Result<()> {
+        self.draw_composited(gpu, frame, clear, quads, canvas, second, None)
+    }
+
+    /// [`Renderer2d::draw_canvases`], with the layers composited on the GPU first: what
+    /// `layers` composites goes into `canvas` (after the canvas's own uploads, if any).
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_composited(
+        &mut self,
+        gpu: &Gpu,
+        frame: &DmabufImage,
+        clear: [f32; 4],
+        quads: &[Quad],
+        canvas: Option<&mut Canvas>,
+        second: Option<&mut Canvas>,
+        mut layers: Option<&mut Compositor>,
     ) -> Result<()> {
         if quads.len() > self.capacity {
             let cap = quads.len().next_power_of_two();
@@ -446,6 +609,74 @@ impl Renderer2d {
             .collect();
         let first = !self.atlas_ready;
         self.atlas_ready = true;
+        // the canvas quads sample: bind these pictures (or the atlas, when there's none)
+        // (by serial: a new picture can get a destroyed one's handles back)
+        for (binding, want, serial) in [
+            (
+                2,
+                canvas.as_ref().map_or(self.atlas_view, |c| c.view),
+                canvas.as_ref().map_or(0, |c| c.serial),
+            ),
+            (
+                3,
+                second.as_ref().map_or(self.atlas_view, |c| c.view),
+                second.as_ref().map_or(0, |c| c.serial),
+            ),
+        ] {
+            let bound = &mut self.bound_canvas[binding as usize - 2];
+            if serial == *bound {
+                continue;
+            }
+            let img = [vk::DescriptorImageInfo::default()
+                .image_view(want)
+                .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+            // SAFETY: the set isn't in use (each draw waits for the GPU)
+            unsafe {
+                self.device.update_descriptor_sets(
+                    &[vk::WriteDescriptorSet::default()
+                        .dst_set(self.set)
+                        .dst_binding(binding)
+                        .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                        .image_info(&img)],
+                    &[],
+                )
+            };
+            *bound = serial;
+        }
+        let has_canvas = canvas.is_some();
+        let pictures: Vec<_> = canvas
+            .into_iter()
+            .chain(second)
+            .map(|c| {
+                let regions: Vec<vk::BufferImageCopy> = c
+                    .pending
+                    .drain(..)
+                    .map(|[x, y, w, h]| {
+                        vk::BufferImageCopy::default()
+                            .buffer_offset((y as u64 * c.width as u64 + x as u64) * 4)
+                            .buffer_row_length(c.width)
+                            .image_subresource(super::COLOR_LAYERS)
+                            .image_offset(vk::Offset3D {
+                                x: x as i32,
+                                y: y as i32,
+                                z: 0,
+                            })
+                            .image_extent(vk::Extent3D {
+                                width: w,
+                                height: h,
+                                depth: 1,
+                            })
+                    })
+                    .collect();
+                let was_ready = c.ready;
+                c.ready = true;
+                (c.image, vec![(c.staging, regions)], was_ready)
+            })
+            .collect();
+        let mut pictures = pictures;
+        if !has_canvas {
+            layers = None;
+        }
         let fam = gpu.family;
         let (atlas, staging, pipeline, layout, set, instances) = (
             self.atlas,
@@ -552,14 +783,6 @@ impl Renderer2d {
                     fam,
                 ),
             );
-            let attach = [vk::RenderingAttachmentInfo::default()
-                .image_view(view)
-                .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-                .load_op(vk::AttachmentLoadOp::CLEAR)
-                .store_op(vk::AttachmentStoreOp::STORE)
-                .clear_value(vk::ClearValue {
-                    color: vk::ClearColorValue { float32: clear },
-                })];
             let area = vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },
                 extent: vk::Extent2D {
@@ -567,43 +790,140 @@ impl Renderer2d {
                     height: fh,
                 },
             };
-            d.cmd_begin_rendering(
-                cmd,
-                &vk::RenderingInfo::default()
-                    .render_area(area)
-                    .layer_count(1)
-                    .color_attachments(&attach),
-            );
-            d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pipeline);
-            d.cmd_set_viewport(
-                cmd,
-                0,
-                &[vk::Viewport {
-                    x: 0.0,
-                    y: 0.0,
-                    width: fw as f32,
-                    height: fh as f32,
-                    min_depth: 0.0,
-                    max_depth: 1.0,
-                }],
-            );
-            d.cmd_set_scissor(cmd, 0, &[area]);
-            d.cmd_bind_descriptor_sets(
-                cmd,
-                vk::PipelineBindPoint::GRAPHICS,
-                layout,
-                0,
-                &[set],
-                &[],
-            );
-            let screen = [fw as f32, fh as f32];
-            let bytes = std::slice::from_raw_parts(screen.as_ptr() as *const u8, 8);
-            d.cmd_push_constants(cmd, layout, vk::ShaderStageFlags::VERTEX, 0, bytes);
-            d.cmd_bind_vertex_buffers(cmd, 0, &[instances], &[0]);
-            if !quads.is_empty() {
-                d.cmd_draw(cmd, 4, quads.len() as u32, 0, 0);
+            // a rendering pass drawing quads[from..to]: the first clears, the second keeps
+            let pass = |from: usize, to: usize, load: vk::AttachmentLoadOp| {
+                let attach = [vk::RenderingAttachmentInfo::default()
+                    .image_view(view)
+                    .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+                    .load_op(load)
+                    .store_op(vk::AttachmentStoreOp::STORE)
+                    .clear_value(vk::ClearValue {
+                        color: vk::ClearColorValue { float32: clear },
+                    })];
+                d.cmd_begin_rendering(
+                    cmd,
+                    &vk::RenderingInfo::default()
+                        .render_area(area)
+                        .layer_count(1)
+                        .color_attachments(&attach),
+                );
+                d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pipeline);
+                d.cmd_set_viewport(
+                    cmd,
+                    0,
+                    &[vk::Viewport {
+                        x: 0.0,
+                        y: 0.0,
+                        width: fw as f32,
+                        height: fh as f32,
+                        min_depth: 0.0,
+                        max_depth: 1.0,
+                    }],
+                );
+                d.cmd_set_scissor(cmd, 0, &[area]);
+                d.cmd_bind_descriptor_sets(
+                    cmd,
+                    vk::PipelineBindPoint::GRAPHICS,
+                    layout,
+                    0,
+                    &[set],
+                    &[],
+                );
+                let screen = [fw as f32, fh as f32];
+                let bytes = std::slice::from_raw_parts(screen.as_ptr() as *const u8, 8);
+                d.cmd_push_constants(cmd, layout, vk::ShaderStageFlags::VERTEX, 0, bytes);
+                d.cmd_bind_vertex_buffers(cmd, 0, &[instances], &[0]);
+                if to > from {
+                    d.cmd_draw(cmd, 4, (to - from) as u32, 0, from as u32);
+                }
+                d.cmd_end_rendering(cmd);
+            };
+            // the layers composited on the GPU go into the canvas, after its own changes
+            if let Some(comp) = layers {
+                comp.record(d, cmd);
+                let regions = comp.regions();
+                if !regions.is_empty() {
+                    pictures[0].1.push((comp.out.buffer, regions));
+                }
             }
-            d.cmd_end_rendering(cmd);
+            // the pictures' changes go up, then they're read by the shader
+            for (cimg, copies, was_ready) in &pictures {
+                if copies.iter().all(|c| c.1.is_empty()) && *was_ready {
+                    continue;
+                }
+                let from = if *was_ready {
+                    vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
+                } else {
+                    vk::ImageLayout::UNDEFINED
+                };
+                Gpu::barrier(
+                    d,
+                    cmd,
+                    *cimg,
+                    (
+                        from,
+                        vk::AccessFlags::SHADER_READ,
+                        vk::PipelineStageFlags::FRAGMENT_SHADER,
+                        vk::QUEUE_FAMILY_IGNORED,
+                    ),
+                    (
+                        vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                        vk::AccessFlags::TRANSFER_WRITE,
+                        vk::PipelineStageFlags::TRANSFER,
+                        vk::QUEUE_FAMILY_IGNORED,
+                    ),
+                );
+                for (i, (src, regions)) in copies.iter().enumerate() {
+                    if regions.is_empty() {
+                        continue;
+                    }
+                    if i > 0 {
+                        // (what comes after lands over what came before)
+                        Gpu::barrier(
+                            d,
+                            cmd,
+                            *cimg,
+                            (
+                                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                                vk::AccessFlags::TRANSFER_WRITE,
+                                vk::PipelineStageFlags::TRANSFER,
+                                vk::QUEUE_FAMILY_IGNORED,
+                            ),
+                            (
+                                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                                vk::AccessFlags::TRANSFER_WRITE,
+                                vk::PipelineStageFlags::TRANSFER,
+                                vk::QUEUE_FAMILY_IGNORED,
+                            ),
+                        );
+                    }
+                    d.cmd_copy_buffer_to_image(
+                        cmd,
+                        *src,
+                        *cimg,
+                        vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                        regions,
+                    );
+                }
+                Gpu::barrier(
+                    d,
+                    cmd,
+                    *cimg,
+                    (
+                        vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                        vk::AccessFlags::TRANSFER_WRITE,
+                        vk::PipelineStageFlags::TRANSFER,
+                        vk::QUEUE_FAMILY_IGNORED,
+                    ),
+                    (
+                        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                        vk::AccessFlags::SHADER_READ,
+                        vk::PipelineStageFlags::FRAGMENT_SHADER,
+                        vk::QUEUE_FAMILY_IGNORED,
+                    ),
+                );
+            }
+            pass(0, quads.len(), vk::AttachmentLoadOp::CLEAR);
             Gpu::barrier(
                 d,
                 cmd,
