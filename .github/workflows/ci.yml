@@ -44,6 +44,22 @@ jobs:
       - run: cargo test -p pencilpilot-share -- --ignored --nocapture
         continue-on-error: true
 
+  # The native app is built on Linux first, but its core must stay portable: the engine,
+  # project files, animation, export, sound and drawing together are built and tested on
+  # Windows. (The window, GPU presentation and interface crates join as they're made
+  # portable; only the Wayland window layer stays Linux-only.)
+  native-windows:
+    name: Native core (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: >-
+          cargo test -p pencilpilot-brush -p pencilpilot-ppstudio -p pencilpilot-anim
+          -p pencilpilot-export -p pencilpilot-sound -p pencilpilot-together
+      - run: cargo check -p pencilpilot-gpu -p pencilpilot-share
+
   web:
     runs-on: ubuntu-latest
     steps:
