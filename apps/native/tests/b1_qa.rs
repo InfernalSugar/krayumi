@@ -338,7 +338,14 @@ fn file_diffs(a: &Project, b: &Project, changed: &[String], notes: &mut Vec<Valu
         y2.id = x.id;
         y2.group = x.group;
         if *x != y2 {
-            bad.push(json!({"layer": x.name, "was": serde_json::to_value(x).unwrap(), "now": serde_json::to_value(y).unwrap()}));
+            // a line layer painted on with a brush may become a plain one (noted)
+            let mut y3 = y2.clone();
+            y3.lines = x.lines;
+            if !changed.is_empty() && *x == y3 {
+                notes.push(json!({"layer": x.name, "lines": [x.lines, y.lines]}));
+            } else {
+                bad.push(json!({"layer": x.name, "was": serde_json::to_value(x).unwrap(), "now": serde_json::to_value(y).unwrap()}));
+            }
         }
         let ga = ma.groups.iter().find(|g| g.id == x.group);
         let gb = gid.get(&y.group).copied();
@@ -492,7 +499,11 @@ fn file_diffs(a: &Project, b: &Project, changed: &[String], notes: &mut Vec<Valu
     if a.timelapse != b.timelapse || ma.timelapse != mb.timelapse {
         bad.push(json!({"timelapse": [a.timelapse.len(), b.timelapse.len()]}));
     }
-    if ma.active_layer != 0 && ids.get(&ma.active_layer) != Some(&mb.active_layer) {
+    // (a save after painting has the layer painted on last active)
+    if changed.is_empty()
+        && ma.active_layer != 0
+        && ids.get(&ma.active_layer) != Some(&mb.active_layer)
+    {
         bad.push(json!({"activeLayer": [ma.active_layer, mb.active_layer]}));
     }
     bad
@@ -633,11 +644,36 @@ fn roundtrip_painted() {
         let mut painted = Vec::new();
         for name in targets {
             s.active_layer = layer_at(&s, name);
+            // (a pick in the panel reaches the engine on the next pass, before any pen)
+            settle(&mut e, &mut s, Duration::from_millis(20), |_, _| false);
             let before = shown(&mut e, &s);
+            let layers_before: Vec<(String, Vec<u8>)> = e
+                .painter
+                .layers()
+                .iter()
+                .map(|l| (l.props.name.clone(), e.painter.layer_rgba(l.id)))
+                .collect();
             stroke(&mut e, &mut s, 560.0 * k, 1300.0 * k, 560.0 * k, 24.0 * k);
             let after = shown(&mut e, &s);
             let moved = before != after;
-            painted.push(json!({"layer": name, "pictureChanged": moved}));
+            // which layers' pixels the stroke changed (it should be the one picked)
+            let took: Vec<String> = layers_before
+                .iter()
+                .filter(|(n, px)| {
+                    e.painter
+                        .layers()
+                        .iter()
+                        .find(|l| &l.props.name == n)
+                        .is_some_and(|l| e.painter.layer_rgba(l.id) != *px)
+                })
+                .map(|(n, _)| n.clone())
+                .collect();
+            if took != [name] {
+                failed.push(format!(
+                    "{stem}: a stroke with {name} picked changed the layers {took:?}"
+                ));
+            }
+            painted.push(json!({"layer": name, "pictureChanged": moved, "layersChanged": took}));
             if !moved {
                 failed.push(format!(
                     "{stem}: a stroke on {name} changed nothing on the canvas"
@@ -694,8 +730,17 @@ fn roundtrip_painted() {
             }
         }
         // what the current app shows of the file = what the native app showed
+        // (as the native app shows the file it saved, opened again: what it showed before
+        // saving went through the file's 8 bits since)
         let mut app_vs_native = Value::Null;
         let app_dir = d.join(format!("{stem}-painted-app"));
+        let (before_save, w0) = (native_pic.clone(), e.painter.width());
+        drop(e);
+        let (mut e2, mut s2) = open(&to);
+        go_to(&mut e2, &mut s2, 0);
+        let native_pic = shown(&mut e2, &s2);
+        drop(e2);
+        let (saved_vs_shown, ..) = diff(&before_save, &native_pic, w0);
         if app_frames(&to, &app_dir).is_some() {
             let (x, w, h) = read_png(&app_dir.join("frame-0.png"));
             let (worst, over, at) = diff(&native_pic, &x, w);
@@ -717,8 +762,8 @@ fn roundtrip_painted() {
                     "{stem}: the current app shows the saved file differently (up to {worst})"
                 ));
             }
-            app_vs_native =
-                json!({"maxDiff": worst, "channelsOver1": over, "worstAt": [at.0, at.1]});
+            app_vs_native = json!({"maxDiff": worst, "channelsOver1": over, "worstAt": [at.0, at.1],
+                "nativeBeforeSaveVsReopenedMaxDiff": saved_vs_shown});
         }
         report.push(
             json!({"project": stem, "painted": painted, "drawings": changed, "diffs": diffs,

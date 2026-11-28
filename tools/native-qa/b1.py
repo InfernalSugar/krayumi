@@ -340,10 +340,12 @@ def scenario_budgets(out):
         changes = changes[1:]
         play = {"played": len(changes) >= 10, "changes": len(changes)}
         if len(changes) >= 10:
-            nf = n + 1
+            # (playing loops: the project's loop range, or the cut; a jump back to the first
+            # frame seen is the loop's wrap, one step)
+            lo = min(c[1] for c in changes)
             kk, ks, skips = 0, [0], 0
             for a, b in zip(changes, changes[1:]):
-                step = (b[1] - a[1]) % nf
+                step = b[1] - a[1] if b[1] > a[1] else (1 if b[1] == lo else 99)
                 skips += step != 1
                 kk += step
                 ks.append(kk)
