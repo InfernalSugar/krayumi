@@ -237,6 +237,11 @@ fn op(e: &mut Engine, s: &mut State, name: &str) -> bool {
 }
 
 fn stroke(e: &mut Engine, s: &mut State, y: f32) {
+    stroke_at(e, s, 500.0, y);
+}
+
+/// A stroke from x0 for 900 px across at y (1080p coordinates).
+fn stroke_at(e: &mut Engine, s: &mut State, x0: f32, y: f32) {
     let k = e.painter.width() as f32 / 1920.0;
     s.tool = Tool::Brush;
     s.brush = 2;
@@ -252,7 +257,7 @@ fn stroke(e: &mut Engine, s: &mut State, y: f32) {
             s,
             ph,
             Sample {
-                x: (500.0 + i as f32 * 18.0) * k,
+                x: (x0 + i as f32 * 18.0) * k,
                 y: y * k,
                 pressure: 0.9,
                 tilt: (0.0, 0.0),
@@ -332,18 +337,18 @@ fn steps() -> Vec<Step> {
             }),
         ),
         (
-            "alpha lock on Colour",
+            "alpha lock on Clip base",
             Box::new(|e, s| {
-                let i = at(s, "Colour");
+                let i = at(s, "Clip base");
                 s.layers[i].alpha_lock = true;
                 run(e, s, Duration::from_millis(10));
             }),
         ),
         (
-            "stroke on Colour, alpha locked",
+            "stroke on Clip base, alpha locked",
             Box::new(|e, s| {
-                pick(e, s, "Colour");
-                stroke(e, s, 420.0);
+                pick(e, s, "Clip base");
+                stroke_at(e, s, 1300.0, 450.0);
             }),
         ),
         (
@@ -541,7 +546,7 @@ fn steps() -> Vec<Step> {
             }),
         ),
         (
-            "painted (alpha locked: nothing)",
+            "painted",
             Box::new(|e, s| {
                 stroke(e, s, 500.0);
             }),
@@ -585,8 +590,7 @@ fn one_history() {
         }
         let l = look(&mut e, &mut s);
         let what = differs(looks.last().unwrap(), &l);
-        // (a stroke on a new, empty drawing of an alpha-locked layer paints nothing)
-        if what.is_empty() && name != "painted (alpha locked: nothing)" {
+        if what.is_empty() {
             failed.push(format!("{name}: changed nothing"));
         }
         rows.push(json!({"step": name, "changed": what}));
