@@ -467,6 +467,10 @@ pub struct Project {
     /// line layers' strokes: drawing name (`D<n>`, a key of `manifest.drawings`) → the
     /// app's data for it (its own versioned binary, kept as given)
     pub lines: HashMap<String, Vec<u8>>,
+    /// line data a file written from another ([`Opened::write_from`]) leaves out although
+    /// the other has it: drawings whose pixels changed under their strokes (by drawing
+    /// name)
+    pub lines_left_out: std::collections::BTreeSet<String>,
 }
 
 /// Font files may be this big (each).
@@ -541,6 +545,7 @@ impl Project {
             fonts: HashMap::new(),
             references: HashMap::new(),
             lines: HashMap::new(),
+            lines_left_out: Default::default(),
         }
     }
 
@@ -1133,6 +1138,7 @@ impl Project {
             fonts,
             references,
             lines,
+            lines_left_out: Default::default(),
         };
         p.validate()?;
         Ok(p)

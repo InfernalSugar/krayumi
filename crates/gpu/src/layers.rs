@@ -60,6 +60,59 @@ pub struct GpuLayer {
     pub blend: u32,
     pub visible: bool,
     pub clip: bool,
+    /// an adjustment layer: it has no pixels (its source is ignored); it changes the colours
+    /// of everything below it through its mask and opacity, as [`GpuAdjust`] number this
+    /// (an index into [`Compositor::set_adjusts`]' list)
+    pub adjust: Option<u32>,
+}
+
+/// An adjustment layer's change, as the brush engine's `adjust::colour_op` does it: hue
+/// (degrees), saturation, brightness, contrast, a colour everything takes, curves / levels
+/// (a 0–255 table a channel) and a gradient map (256 colours, dark to light).
+#[derive(Debug, Clone, PartialEq)]
+pub struct GpuAdjust {
+    pub hue: f32,
+    pub saturation: f32,
+    pub brightness: f32,
+    pub contrast: f32,
+    pub recolour: Option<[f32; 3]>,
+    pub tone: Option<[[u8; 256]; 3]>,
+    pub map: Option<[[u8; 3]; 256]>,
+}
+
+/// One adjustment's words in the frame's description (see `shaders/layers.wgsl`): the
+/// numbers, its flags, the colour, then the tables packed four bytes a word.
+const ADJUST_WORDS: usize = 8 + 192 + 192;
+
+impl GpuAdjust {
+    fn write(&self, out: &mut [u32]) {
+        out[0] = self.hue.to_bits();
+        out[1] = self.saturation.to_bits();
+        out[2] = self.brightness.to_bits();
+        out[3] = self.contrast.to_bits();
+        out[4] = self.recolour.is_some() as u32
+            | (self.tone.is_some() as u32) << 1
+            | (self.map.is_some() as u32) << 2;
+        let rc = self.recolour.unwrap_or_default();
+        for k in 0..3 {
+            out[5 + k] = rc[k].to_bits();
+        }
+        let mut pack = |at: usize, bytes: &mut dyn Iterator<Item = u8>| {
+            for (i, b) in bytes.enumerate() {
+                let w = &mut out[at + i / 4];
+                if i % 4 == 0 {
+                    *w = 0;
+                }
+                *w |= (b as u32) << ((i % 4) * 8);
+            }
+        };
+        if let Some(t) = &self.tone {
+            pack(8, &mut t.iter().flatten().copied());
+        }
+        if let Some(m) = &self.map {
+            pack(8 + 192, &mut m.iter().flatten().copied());
+        }
+    }
 }
 
 /// One onion skin entry: a source's lines tinted.
@@ -113,6 +166,8 @@ pub struct Compositor {
     /// the frame's layers and onion skin, and the slots each tile showed with
     layers: Vec<GpuLayer>,
     onion: Vec<OnionLayer>,
+    /// the adjustment layers' changes ([`Compositor::set_adjusts`])
+    adjusts: Vec<GpuAdjust>,
     /// the sources this frame shows (a change to another's tiles needs no compositing)
     in_frame: std::collections::HashSet<u64>,
     shown: Vec<u32>,
@@ -259,12 +314,15 @@ impl Compositor {
         // frame's description and the colour table
         let fixed = picture * 5
             + STAGING_TILES as u64 * TILE_BYTES
-            + (DIRTY_AT + ntiles * (1 + 2 * MAX_LAYERS + MAX_ONION)) as u64 * 4
+            + (DIRTY_AT + ntiles * (1 + 2 * MAX_LAYERS + MAX_ONION) + MAX_LAYERS * ADJUST_WORDS)
+                as u64
+                * 4
             + 32769 * 4;
         let max_slots = (budget.min(heap / 4).saturating_sub(fixed).min(max_range) / TILE_BYTES)
             .max(ntiles as u64) as u32;
         let capacity = (2 * ntiles as u32).clamp(256, max_slots);
-        let frame_words = DIRTY_AT + ntiles * (1 + 2 * MAX_LAYERS + MAX_ONION);
+        let frame_words =
+            DIRTY_AT + ntiles * (1 + 2 * MAX_LAYERS + MAX_ONION) + MAX_LAYERS * ADJUST_WORDS;
         let storage = vk::BufferUsageFlags::STORAGE_BUFFER;
         let atlas = Buf::new(
             gpu,
@@ -378,6 +436,7 @@ impl Compositor {
                 out,
                 layers: Vec::new(),
                 onion: Vec::new(),
+                adjusts: Vec::new(),
                 in_frame: Default::default(),
                 shown: vec![EMPTY - 1; ntiles * (2 * MAX_LAYERS + MAX_ONION)],
                 dirty: vec![true; ntiles],
@@ -734,6 +793,15 @@ impl Compositor {
     /// The prefix: the bottom layers unchanged for a few frames (the background, still
     /// layers under the animation) are kept composited, so a frame change composites only
     /// the layers above them. It's exact: the shader goes on from what it kept.
+    /// The adjustment layers' changes the next frames' layers number ([`GpuLayer::adjust`]).
+    /// A change composites every tile again.
+    pub fn set_adjusts(&mut self, adjusts: &[GpuAdjust]) {
+        if adjusts != self.adjusts.as_slice() {
+            self.adjusts = adjusts.to_vec();
+            self.invalidate_all();
+        }
+    }
+
     pub fn set_frame(&mut self, gpu: &Gpu, layers: &[GpuLayer], onion: &[OnionLayer]) {
         let layers = &layers[..layers.len().min(MAX_LAYERS)];
         let onion = &onion[..onion.len().min(MAX_ONION)];
@@ -747,7 +815,7 @@ impl Compositor {
         }
         self.touched.clear();
         if layers != self.layers.as_slice() || onion != self.onion.as_slice() {
-            let settings = |a: &GpuLayer| (a.opacity, a.blend, a.visible, a.clip);
+            let settings = |a: &GpuLayer| (a.opacity, a.blend, a.visible, a.clip, a.adjust);
             if layers.len() != self.layers.len() {
                 changed = [true; MAX_LAYERS];
                 self.invalidate_all();
@@ -894,7 +962,9 @@ impl Compositor {
             let at = LAYERS_AT + l * 4;
             words[at] = x.opacity.to_bits();
             words[at + 1] = x.blend;
-            words[at + 2] = x.visible as u32 | (x.clip as u32) << 1;
+            words[at + 2] =
+                x.visible as u32 | (x.clip as u32) << 1 | (x.adjust.is_some() as u32) << 2;
+            words[at + 3] = x.adjust.unwrap_or(0);
         }
         for (e, o) in self.onion.iter().enumerate() {
             let at = ONIONS_AT + e * 4;
@@ -906,6 +976,11 @@ impl Compositor {
         // the tables: the slots as `set_frame` left them
         let tables = DIRTY_AT + n;
         words[tables..tables + self.shown.len()].copy_from_slice(&self.shown);
+        // the adjustments, after them
+        let adj = tables + self.shown.len();
+        for (k, a) in self.adjusts.iter().take(MAX_LAYERS).enumerate() {
+            a.write(&mut words[adj + k * ADJUST_WORDS..adj + (k + 1) * ADJUST_WORDS]);
+        }
         self.done = words[DIRTY_AT..DIRTY_AT + nd]
             .iter()
             .map(|t| t & !REBUILD)

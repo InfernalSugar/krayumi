@@ -10,9 +10,11 @@
 //!   another frame, a new drawing in its place) is forgotten where the thumbnails and the
 //!   onion skin learn of it ([`super::Frames::mark`]), and so is a drawing a layer stopped
 //!   showing with changes not yet taken.
-//! - **What stays on the CPU:** adjustment layers, layer styles, a mask being painted, more
-//!   than 32 layers: the painter composites, as before ([`super::picture`]). Exports and
-//!   PNGs are always the CPU's.
+//! - **Adjustment layers** are the shader's too (their change, its tables, through their
+//!   mask and opacity, as the brush engine's `colour_op`).
+//! - **What stays on the CPU:** layer styles, a mask being painted, more than 32 layers:
+//!   the painter composites, as before ([`super::picture`]). Exports and PNGs are always
+//!   the CPU's.
 
 use pencilpilot_gpu::{Compositor, Gpu, GpuLayer, OnionLayer};
 
@@ -49,6 +51,12 @@ pub struct GpuFrames {
     cpu_until: Option<std::time::Instant>,
     /// when the pen or mouse last reached the canvas (catching up waits for a pause)
     pub input_at: Option<std::time::Instant>,
+    /// styled layers: the style each was last composited with, the styled sources made for
+    /// it (forgotten when its style or mask changes), and what styling another of its
+    /// drawings takes
+    styles: std::collections::HashMap<u32, brush::style::LayerStyle>,
+    styled: std::collections::HashMap<u32, std::collections::HashSet<u64>>,
+    jobs: std::collections::HashMap<u32, brush::StyleJob>,
 }
 
 impl GpuFrames {
@@ -139,6 +147,40 @@ fn layer_source(layer: u32) -> u64 {
 fn mask_source(layer: u32) -> u64 {
     2 << 32 | layer as u64
 }
+/// A drawing as a styled layer shows it (its style and mask drawn in), and a styled layer
+/// showing no drawing yet.
+fn styled_source(d: u32) -> u64 {
+    3 << 32 | d as u64
+}
+fn styled_layer_source(layer: u32) -> u64 {
+    4 << 32 | layer as u64
+}
+fn styled_of(drawing: u32, layer: u32) -> u64 {
+    if drawing != 0 {
+        styled_source(drawing)
+    } else {
+        styled_layer_source(layer)
+    }
+}
+
+/// What styling another drawing as layer `layer` does takes (kept while its style and mask
+/// stay as they are).
+fn job_for(e: &mut Engine, layer: u32) -> Option<brush::StyleJob> {
+    if let Some(j) = e.frames.gpu.jobs.get(&layer) {
+        return Some(j.clone());
+    }
+    let j = e.painter.style_job(layer)?;
+    e.frames.gpu.jobs.insert(layer, j.clone());
+    Some(j)
+}
+
+fn is_styled_in(p: &brush::Painter, id: u32) -> bool {
+    p.layers()
+        .iter()
+        .any(|l| l.id == id && l.props.style.any() && l.props.adjust.is_none())
+}
+
+
 
 /// An empty cel (the GPU's view of a frame where a layer shows nothing).
 const NOTHING: u64 = u64::MAX;
@@ -170,15 +212,26 @@ pub(super) fn before_show(e: &mut Engine) {
             .map(|l| source_of(l.drawing, l.id))
     };
     let g = &mut e.frames.gpu;
+    let styled_src = |id: u32| {
+        layers
+            .iter()
+            .find(|l| l.id == id)
+            .map(|l| styled_of(l.drawing, l.id))
+    };
     for (id, _) in &ch.colour {
         g.forget_now.extend(src(*id));
+        g.forget_now.extend(styled_src(*id));
     }
     for (id, _) in &ch.mask {
         g.forget_now.push(mask_source(*id));
+        g.forget_now.extend(styled_src(*id));
     }
     if !ch.other.is_empty() {
         g.forget_now.extend(src(active));
         g.forget_now.push(mask_source(active));
+        // (and styled layers' pixels, made again around what changed)
+        g.forget_now
+            .extend(layers.iter().map(|l| styled_of(l.drawing, l.id)));
         g.other.extend(ch.other);
     }
 }
@@ -194,8 +247,18 @@ pub(super) fn after_show(e: &mut Engine) {
 /// Whether the GPU can composite the painter's layers as they are.
 fn can(e: &Engine) -> bool {
     let layers = e.painter.composite_layers();
+    // (adjustment layers are the shader's too)
+    // (adjustment layers are the shader's too; a styled layer shows its styled pixels)
+    let adjust_only = |i: usize| {
+        e.painter.layers().get(i).is_some_and(|p| {
+            (p.props.adjust.is_some() || p.props.style.any()) && !e.painter.is_editing_mask()
+        })
+    };
     layers.len() <= pencilpilot_gpu::MAX_GPU_LAYERS
-        && layers.iter().all(|l| l.plain)
+        && layers
+            .iter()
+            .enumerate()
+            .all(|(i, l)| l.plain || adjust_only(i))
         && !e.painter.is_editing_mask()
         && std::env::var_os("PENCILPILOT_CPU_LAYERS").is_none()
 }
@@ -276,11 +339,37 @@ fn compose(
             .any(|l| l.drawing != 0 && drawing_source(l.drawing) == id);
         if !showing {
             comp.forget(id);
+            comp.forget(styled_source(id as u32));
         }
     }
     for id in std::mem::take(&mut g.forget_now) {
         comp.forget(id);
     }
+    // a styled layer whose style or mask changed: what was styled the old way goes
+    let styled: Vec<bool> = layers.iter().map(|l| is_styled_in(&e.painter, l.id)).collect();
+    for (l, st) in layers.iter().zip(&styled) {
+        let style = e
+            .painter
+            .layers()
+            .iter()
+            .find(|p| p.id == l.id)
+            .map(|p| p.props.style)
+            .unwrap_or_default();
+        let masked = ch.mask.iter().any(|(id, _)| *id == l.id);
+        let g = &mut e.frames.gpu;
+        if !*st || g.styles.get(&l.id) != Some(&style) || masked {
+            for src in g.styled.remove(&l.id).unwrap_or_default() {
+                comp.forget(src);
+            }
+            g.jobs.remove(&l.id);
+            if *st {
+                g.styles.insert(l.id, style);
+            } else {
+                g.styles.remove(&l.id);
+            }
+        }
+    }
+    let g = &mut e.frames.gpu;
     // each layer's source: what the painter shows, or the GPU's own view of the frame
     let view = g.view.clone().unwrap_or_default();
     let viewed = |l: &brush::LayerComposite| {
@@ -291,7 +380,17 @@ fn compose(
     };
     let now: Vec<(u64, Option<u64>)> = layers
         .iter()
-        .map(|l| {
+        .zip(&styled)
+        .map(|(l, st)| {
+            if *st {
+                // (its mask is in its styled pixels)
+                let src = match viewed(l) {
+                    Some(0) => NOTHING,
+                    Some(d) => styled_source(d),
+                    None => styled_of(l.drawing, l.id),
+                };
+                return (src, None);
+            }
             let src = match viewed(l) {
                 Some(0) => NOTHING,
                 Some(d) => drawing_source(d),
@@ -318,6 +417,9 @@ fn compose(
         let Some(l) = layers.iter().find(|l| l.id == *id) else {
             continue;
         };
+        if is_styled_in(p, l.id) {
+            continue;
+        }
         let src = source_of(l.drawing, l.id);
         if comp.has(src) {
             for &k in keys {
@@ -350,15 +452,62 @@ fn compose(
             }
         }
     }
+    // styled layers showing what the painter shows: their styled pixels made again where
+    // their paint or mask changed (the painter's restyling marks those as changed some other
+    // way)
+    for (l, (src, _)) in layers.iter().zip(&now) {
+        if !is_styled_in(p, l.id) || viewed(l).is_some() || !comp.has(*src) {
+            continue;
+        }
+        let mine = |list: &Vec<(u32, Vec<(i32, i32)>)>| {
+            list.iter()
+                .filter(|(id, _)| *id == l.id)
+                .flat_map(|(_, k)| k.clone())
+                .collect::<Vec<_>>()
+        };
+        let mut keys: Vec<(i32, i32)> = other.clone();
+        keys.extend(mine(&ch.colour));
+        keys.extend(mine(&ch.mask));
+        keys.sort_unstable();
+        keys.dedup();
+        for k in keys {
+            comp.put_tile(gpu, *src, k, p.layer_styled_tile(l.id, k))?;
+        }
+    }
     comp.invalidate(&other);
     // every source this frame shows, there (drawings the painter doesn't have brought in)
     let missing: Vec<u32> = layers
         .iter()
-        .filter_map(viewed)
-        .filter(|&d| d != 0 && !comp.has(drawing_source(d)) && !p.has_drawing(d))
+        .zip(&now)
+        .filter_map(|(l, (src, _))| viewed(l).filter(|_| !comp.has(*src)))
+        .filter(|&d| d != 0 && !p.has_drawing(d))
         .collect();
     if !missing.is_empty() {
         load_drawings(e, &missing);
+    }
+    for (l, (src, _)) in layers.iter().zip(&now) {
+        let src = *src;
+        if src != NOTHING && !comp.has(src) && is_styled_in(&e.painter, l.id) {
+            // a styled layer: its styled pixels (another drawing's styled here, now: going
+            // up ahead styles them before they're wanted)
+            comp.start(src);
+            match viewed(l) {
+                Some(d) => {
+                    let job = job_for(e, l.id);
+                    let p = &e.painter;
+                    let tiles = job.map(|j| j.run(p.drawing_tiles_px(d))).unwrap_or_default();
+                    for (k, px) in &tiles {
+                        comp.put_tile(gpu, src, *k, Some(&**px))?;
+                    }
+                }
+                None => {
+                    for (k, px) in e.painter.layer_styled_tiles(l.id) {
+                        comp.put_tile(gpu, src, k, Some(px))?;
+                    }
+                }
+            }
+            e.frames.gpu.styled.entry(l.id).or_default().insert(src);
+        }
     }
     let p = &e.painter;
     for (l, (src, _)) in layers.iter().zip(&now) {
@@ -416,10 +565,34 @@ fn compose(
             opacity: o,
         });
     }
+    // the adjustment layers' changes, numbered in order
+    let mut adjusts = Vec::new();
+    let adjust_of: Vec<Option<u32>> = e
+        .painter
+        .layers()
+        .iter()
+        .map(|pl| {
+            pl.props.adjust.as_deref().map(|a| {
+                adjusts.push(pencilpilot_gpu::GpuAdjust {
+                    hue: a.hue,
+                    saturation: a.saturation,
+                    brightness: a.brightness,
+                    contrast: a.contrast,
+                    recolour: a.recolour,
+                    tone: a.tone,
+                    map: a.map,
+                });
+                adjusts.len() as u32 - 1
+            })
+        })
+        .collect();
+    comp.set_adjusts(&adjusts);
     let frame: Vec<GpuLayer> = layers
         .iter()
         .zip(&now)
-        .map(|(l, (src, mask))| GpuLayer {
+        .enumerate()
+        .map(|(i, (l, (src, mask)))| GpuLayer {
+            adjust: adjust_of.get(i).copied().flatten(),
             source: *src,
             mask: *mask,
             opacity: l.opacity,
@@ -440,8 +613,25 @@ fn compose(
 type WarmedOne = (
     u32,
     std::sync::Arc<super::store::Kept>,
-    Vec<((i32, i32), brush::DecodedTile)>,
+    Up,
 );
+
+/// A drawing's tiles going up ahead: as decoded, or styled as its layer shows it (for a
+/// styled layer, then the source is the styled one).
+enum Up {
+    Raw(Vec<((i32, i32), brush::DecodedTile)>),
+    /// (its layer; styled from the painter's copy: the painter's edit count then)
+    Styled(u32, Option<u64>, Vec<((i32, i32), Box<pencilpilot_gpu::TilePx>)>),
+}
+
+impl Up {
+    fn len(&self) -> usize {
+        match self {
+            Up::Raw(t) => t.len(),
+            Up::Styled(_, _, t) => t.len(),
+        }
+    }
+}
 type Warmed = Vec<WarmedOne>;
 
 /// Going up ahead: the drawings of the frames around this one (nearest first, the whole cut
@@ -507,14 +697,41 @@ pub fn ahead(
             e.frames.gpu.warm.ready.push_front((d, kept, tiles));
             return true;
         }
-        let src = drawing_source(d);
-        let current = e
-            .frames
-            .store
-            .drawings
-            .get(&d)
-            .is_some_and(|k| std::sync::Arc::ptr_eq(k, &kept));
-        if comp.holds(src) || !current || e.painter.has_drawing(d) {
+        let src = match &tiles {
+            Up::Raw(_) => drawing_source(d),
+            Up::Styled(..) => styled_source(d),
+        };
+        let current = match &tiles {
+            Up::Raw(_) => {
+                e.frames
+                    .store
+                    .drawings
+                    .get(&d)
+                    .is_some_and(|k| std::sync::Arc::ptr_eq(k, &kept))
+                    && !e.painter.has_drawing(d)
+            }
+            // (styled as its layer styles now, from the drawing as it is)
+            Up::Styled(layer, edits, _) => {
+                e.frames.gpu.styles.get(layer).is_some_and(|st| {
+                    e.painter
+                        .layers()
+                        .iter()
+                        .any(|p| p.id == *layer && p.props.style == *st)
+                }) && e.frames.gpu.jobs.contains_key(layer)
+                    && match edits {
+                        Some(n) => e.painter.has_drawing(d) && e.painter.edits() == *n,
+                        None => {
+                            !e.painter.has_drawing(d)
+                                && e.frames
+                                    .store
+                                    .drawings
+                                    .get(&d)
+                                    .is_some_and(|k| std::sync::Arc::ptr_eq(k, &kept))
+                        }
+                    }
+            }
+        };
+        if comp.holds(src) || !current {
             continue;
         }
         if !comp.room(tiles.len()) {
@@ -523,12 +740,20 @@ pub fn ahead(
             return false;
         }
         comp.start(src);
-        for (k, t) in &tiles {
-            if comp.put_tile(gpu, src, *k, Some(t.pixels())).is_err() {
-                comp.forget(src);
-                e.frames.gpu.warm.full = Some(s.frame);
-                return false;
+        let ok = match &tiles {
+            Up::Raw(t) => t
+                .iter()
+                .all(|(k, t)| comp.put_tile(gpu, src, *k, Some(t.pixels())).is_ok()),
+            Up::Styled(layer, _, t) => {
+                e.frames.gpu.styled.entry(*layer).or_default().insert(src);
+                t.iter()
+                    .all(|(k, t)| comp.put_tile(gpu, src, *k, Some(&**t)).is_ok())
             }
+        };
+        if !ok {
+            comp.forget(src);
+            e.frames.gpu.warm.full = Some(s.frame);
+            return false;
         }
     }
     let w = &e.frames.gpu.warm;
@@ -538,6 +763,8 @@ pub fn ahead(
     // the next ones: nearest frames first
     let n = s.frames.max(1);
     let mut want: Vec<u32> = Vec::new();
+    // (drawings of styled layers go up styled, with their layer)
+    let mut styled_want: Vec<(u32, u32)> = Vec::new();
     let mut tiles = 0;
     'frames: for i in 0..n as i64 {
         for k in [i, -i] {
@@ -547,18 +774,32 @@ pub fn ahead(
             let f = (s.frame as i64 + k).rem_euclid(n as i64) as u32;
             for t in &s.sheet.tracks {
                 let d = t.drawing_at(f);
-                if d == 0 || want.contains(&d) || comp.holds(drawing_source(d)) {
+                if d == 0 || want.contains(&d) || styled_want.iter().any(|x| x.0 == d) {
+                    continue;
+                }
+                if is_styled_in(&e.painter, t.layer) {
+                    if comp.holds(styled_source(d)) {
+                        continue;
+                    }
+                    styled_want.push((d, t.layer));
+                    tiles += e.frames.store.tiles_of(d).max(1) * 2;
+                    if want.len() + styled_want.len() >= 16 || tiles >= 1024 {
+                        break 'frames;
+                    }
+                    continue;
+                }
+                if comp.holds(drawing_source(d)) {
                     continue;
                 }
                 want.push(d);
                 tiles += e.frames.store.tiles_of(d).max(1);
-                if want.len() >= 16 || tiles >= 1024 {
+                if want.len() + styled_want.len() >= 16 || tiles >= 1024 {
                     break 'frames;
                 }
             }
         }
     }
-    if want.is_empty() {
+    if want.is_empty() && styled_want.is_empty() {
         e.frames.gpu.warm.done = Some(s.frame);
         return false;
     }
@@ -583,15 +824,60 @@ pub fn ahead(
             jobs.push(j);
         }
     }
-    if jobs.is_empty() {
+    // styled: from the painter's copy or the store's, styled on the other thread
+    type Styling = (
+        u32,
+        u32,
+        brush::StyleJob,
+        Option<super::store::Job>,
+        Vec<((i32, i32), Box<pencilpilot_gpu::TilePx>)>,
+        u64,
+    );
+    let mut styling: Vec<Styling> = Vec::new();
+    for (d, layer) in styled_want {
+        let Some(job) = job_for(e, layer) else {
+            continue;
+        };
+        if e.painter.has_drawing(d) {
+            let copy = e
+                .painter
+                .drawing_tiles_px(d)
+                .into_iter()
+                .map(|(k, t)| (k, Box::new(*t)))
+                .collect();
+            styling.push((d, layer, job, None, copy, e.painter.edits()));
+        } else if let Some(j) = e.frames.store.job(d) {
+            styling.push((d, layer, job, Some(j), Vec::new(), 0));
+        }
+    }
+    if jobs.is_empty() && styling.is_empty() {
         return true;
     }
+    let none = std::sync::Arc::new(super::store::Kept::Raw(Vec::new()));
     let (tx, rx) = std::sync::mpsc::channel();
     super::store::ahead_pool().spawn(move || {
-        let done: Warmed = jobs
+        let mut done: Warmed = jobs
             .iter()
-            .map(|j| (j.d, j.kept().clone(), j.decode()))
+            .map(|j| (j.d, j.kept().clone(), Up::Raw(j.decode())))
             .collect();
+        for (d, layer, job, from, copy, edits) in styling {
+            let (kept, styled, edits) = match from {
+                Some(j) => {
+                    let t = j.decode();
+                    (
+                        j.kept().clone(),
+                        job.run(t.iter().map(|(k, t)| (*k, t.pixels()))),
+                        None,
+                    )
+                }
+                None => (
+                    none.clone(),
+                    job.run(copy.iter().map(|(k, t)| (*k, &**t))),
+                    Some(edits),
+                ),
+            };
+            done.push((d, kept, Up::Styled(layer, edits, styled)));
+        }
         let _ = tx.send(done);
     });
     e.frames.gpu.warm.job = Some(rx);

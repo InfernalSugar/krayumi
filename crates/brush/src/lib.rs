@@ -433,6 +433,46 @@ struct Styled {
     tiles: TileMap,
 }
 
+/// Styling drawings as a layer styles its own ([`Painter::style_job`]), anywhere.
+#[derive(Clone)]
+pub struct StyleJob {
+    pub style: style::LayerStyle,
+    mask: Option<std::sync::Arc<TileMap>>,
+    width: u32,
+    height: u32,
+}
+
+impl std::fmt::Debug for StyleJob {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StyleJob")
+            .field("style", &self.style)
+            .field("masked", &self.mask.is_some())
+            .finish()
+    }
+}
+
+impl StyleJob {
+    /// A drawing's tiles (as decoded, or the painter's) styled: what the layer shows for it.
+    pub fn run<'a>(
+        &self,
+        tiles: impl IntoIterator<Item = ((i32, i32), &'a TilePixels)>,
+    ) -> Vec<((i32, i32), Box<TilePixels>)> {
+        let colour: TileMap = tiles
+            .into_iter()
+            .map(|(k, t)| (k, Box::new(*t)))
+            .collect();
+        style::render_all(
+            &colour,
+            self.mask.as_deref(),
+            &self.style,
+            self.width,
+            self.height,
+        )
+        .into_iter()
+        .collect()
+    }
+}
+
 /// A layer group ("pass-through": its visibility and opacity apply to each of its layers).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
@@ -5367,6 +5407,52 @@ impl Painter {
         } else {
             bake(tiles, mask)
         }
+    }
+
+    /// A styled layer's pixels as it shows them (its style and mask drawn in), for a
+    /// compositor of the app's own: brought up to date by [`Painter::take_changes`] (the
+    /// tiles they changed in come as changed some other way). Empty for a layer without a
+    /// style.
+    pub fn layer_styled_tiles(&self, id: u32) -> Vec<((i32, i32), &TilePixels)> {
+        self.index_of(id)
+            .and_then(|i| self.layers[i].styled.as_ref())
+            .filter(|_| self.index_of(id).is_some_and(|i| self.style_kept(i)))
+            .map_or_else(Vec::new, |st| {
+                st.tiles.iter().map(|(k, t)| (*k, &**t)).collect()
+            })
+    }
+
+    /// One of [`Painter::layer_styled_tiles`].
+    pub fn layer_styled_tile(&self, id: u32, key: (i32, i32)) -> Option<&TilePixels> {
+        let i = self.index_of(id)?;
+        if !self.style_kept(i) {
+            return None;
+        }
+        self.layers[i].styled.as_ref()?.tiles.get(&key).map(|t| &**t)
+    }
+
+    /// Whether a layer's kept styled pixels are for its style as it is.
+    fn style_kept(&self, i: usize) -> bool {
+        let l = &self.layers[i];
+        l.props.style.any()
+            && l.props.adjust.is_none()
+            && l.styled.as_ref().is_some_and(|st| st.style == l.props.style)
+    }
+
+    /// What styling another drawing as layer `id` styles its own takes (its style, a copy
+    /// of its mask): for styling drawings ahead, on another thread. None for a layer
+    /// without a style.
+    pub fn style_job(&self, id: u32) -> Option<StyleJob> {
+        let l = &self.layers[self.index_of(id)?];
+        if !l.props.style.any() || l.props.adjust.is_some() {
+            return None;
+        }
+        Some(StyleJob {
+            style: l.props.style,
+            mask: l.mask_surface().map(|m| std::sync::Arc::new(m.tiles.clone())),
+            width: self.width,
+            height: self.height,
+        })
     }
 
     /// A layer as it shows, at full size (straight-alpha sRGB RGBA8): its mask and

@@ -280,17 +280,126 @@ fn painting_undo_and_a_new_drawing_match_the_cpu() {
 }
 
 #[test]
-fn a_layer_style_goes_back_to_the_cpu() {
+fn layer_styles_match_the_cpu() {
     let Some(g) = gpu() else { return };
     let mut comp = new_comp(&g);
-    let (mut e, s) = engine();
+    let (mut e, mut s) = engine();
     assert!(on_gpu(&mut e, &s, &g, &mut comp));
-    set(&mut e, 0, |p| p.style.stroke.on = true);
-    assert!(e.painter.layers()[0].props.style.any());
-    assert!(!on_gpu(&mut e, &s, &g, &mut comp));
-    assert!(!e.frames.gpu.on);
-    set(&mut e, 0, |p| p.style.stroke.on = false);
-    check("back on the GPU", &mut e, &s, &g, &mut comp);
+    set(&mut e, 0, |p| {
+        p.style.stroke.on = true;
+        p.style.stroke.size = 3.0;
+    });
+    check("an outline", &mut e, &s, &g, &mut comp);
+    set(&mut e, 1, |p| p.style.shadow.on = true);
+    check("and a shadow", &mut e, &s, &g, &mut comp);
+    set(&mut e, 2, |p| {
+        p.style.glow.on = true;
+        p.opacity = 0.6;
+    });
+    check("and a glow", &mut e, &s, &g, &mut comp);
+    // another frame (the styled layers' other drawings styled for it), and back
+    assert!(apply(&mut e, &mut s, &Action::GoToFrame(20)));
+    check("another frame", &mut e, &s, &g, &mut comp);
+    assert!(apply(&mut e, &mut s, &Action::GoToFrame(3)));
+    check("back", &mut e, &s, &g, &mut comp);
+    // a mask on a styled layer, a stroke on one, the style changed and taken off
+    let id = e.painter.layers()[1].id;
+    let gray: Vec<u8> = (0..W * H).map(|i| ((i % W) * 255 / W) as u8).collect();
+    assert!(e.painter.restore_mask(id, &gray));
+    check("a styled layer masked", &mut e, &s, &g, &mut comp);
+    e.painter.set_active_layer(e.painter.layers()[0].id);
+    s.tool = Tool::Brush;
+    e.down(&s, 40.0, 60.0, 0.9, (0.0, 0.0), 0);
+    for i in 1..30 {
+        e.moved(40.0 + i as f32 * 5.0, 60.0, 0.9, (0.0, 0.0), i * 4);
+    }
+    e.up();
+    check("painted on", &mut e, &s, &g, &mut comp);
+    set(&mut e, 0, |p| p.style.stroke.size = 8.0);
+    check("a wider outline", &mut e, &s, &g, &mut comp);
+    for i in 0..3 {
+        set(&mut e, i, |p| p.style = Default::default());
+    }
+    check("no styles", &mut e, &s, &g, &mut comp);
+}
+
+#[test]
+fn adjustment_layers_match_the_cpu() {
+    use brush::adjust::ColourAdjust;
+    let Some(g) = gpu() else { return };
+    let mut comp = new_comp(&g);
+    let (mut e, mut s) = engine();
+    let curve: [u8; 256] = std::array::from_fn(|i| ((i as f32 / 255.0).powf(0.6) * 255.0) as u8);
+    let map: [[u8; 3]; 256] = std::array::from_fn(|i| [i as u8, (255 - i) as u8, (i / 2) as u8]);
+    let cases = [
+        (
+            "hue and saturation",
+            ColourAdjust {
+                hue: 40.0,
+                saturation: 0.4,
+                ..Default::default()
+            },
+        ),
+        (
+            "brightness and contrast",
+            ColourAdjust {
+                brightness: 0.2,
+                contrast: -0.3,
+                ..Default::default()
+            },
+        ),
+        (
+            "stronger contrast",
+            ColourAdjust {
+                contrast: 0.6,
+                ..Default::default()
+            },
+        ),
+        (
+            "curves",
+            ColourAdjust {
+                tone: Some([curve, curve.map(|v| 255 - v), curve]),
+                ..Default::default()
+            },
+        ),
+        (
+            "a gradient map",
+            ColourAdjust {
+                map: Some(map),
+                ..Default::default()
+            },
+        ),
+    ];
+    let mut ids = Vec::new();
+    for (what, a) in cases {
+        let id = e.painter.add_adjustment_layer_silent(what, a, "{}");
+        assert!(id != 0);
+        ids.push(id);
+        // (to the middle of the layers: the layers above it shown unchanged)
+        e.painter.move_layer_silent(id, 2);
+        tick(&mut e, &mut s, Instant::now());
+        check(what, &mut e, &s, &g, &mut comp);
+    }
+    // through a mask, at half, clipped, hidden, on another frame
+    let gray: Vec<u8> = (0..W * H).map(|i| ((i / W) * 255 / H) as u8).collect();
+    // (a mask put back without an edit: the GPU is told, as drawing together tells it)
+    assert!(e.painter.restore_mask(ids[0], &gray));
+    e.frames.gpu.forget_mask(ids[0]);
+    check("masked", &mut e, &s, &g, &mut comp);
+    let n = e.painter.layers().len();
+    for i in 0..n {
+        if e.painter.layers()[i].props.adjust.is_some() {
+            set(&mut e, i, |p| p.opacity = 0.5);
+        }
+    }
+    check("at half", &mut e, &s, &g, &mut comp);
+    let at = e.painter.layers().iter().position(|l| l.id == ids[1]).unwrap();
+    set(&mut e, at, |p| p.clip = true);
+    check("clipped", &mut e, &s, &g, &mut comp);
+    set(&mut e, at, |p| p.visible = false);
+    check("hidden", &mut e, &s, &g, &mut comp);
+    assert!(apply(&mut e, &mut s, &Action::GoToFrame(20)));
+    check("another frame", &mut e, &s, &g, &mut comp);
 }
 
 #[test]
@@ -398,4 +507,19 @@ fn the_painters_own_picture_catches_up_at_rest() {
         .max()
         .unwrap();
     assert!(most <= 1, "the painter's picture differs by {most}");
+}
+
+#[test]
+fn tmp_active_mask() {
+    let Some(g) = gpu() else { return };
+    let (mut e, s) = engine();
+    let act = e.painter.active_layer();
+    let gray: Vec<u8> = (0..W * H).map(|i| ((i % W) * 255 / W) as u8).collect();
+    assert!(e.painter.restore_mask(act, &gray));
+    let mut comp = new_comp(&g);
+    check("active masked, fresh compositor", &mut e, &s, &g, &mut comp);
+    let other = e.painter.layers().iter().find(|l| l.id != act).unwrap().id;
+    assert!(e.painter.restore_mask(other, &gray));
+    let mut comp = new_comp(&g);
+    check("both masked, fresh compositor", &mut e, &s, &g, &mut comp);
 }
