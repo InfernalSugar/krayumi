@@ -16,6 +16,7 @@
 
 mod demo;
 pub mod gpu;
+pub mod history;
 mod onion;
 pub mod sheet;
 pub mod store;
@@ -134,6 +135,8 @@ pub struct Frames {
     /// layers that show others' strokes as they draw them (drawing together): no
     /// drawings, no exposures, left as they are when frames change
     pub previews: std::collections::HashSet<u32>,
+    /// the timeline's undo steps ([`history`])
+    pub undo: history::History,
 }
 
 /// Drawings decoded ahead (on another thread).
@@ -348,6 +351,8 @@ fn sync(e: &mut Engine, s: &mut State) {
                     hold
                 };
                 t.insert_after(s.frame, Cel::new(d, hold, Mark::None));
+                // (one undo step with the stroke that made the drawing)
+                e.frames.undo.join = true;
                 for p in e.frames.asked.chunks_mut(2) {
                     if p[0] == t.layer {
                         p[1] = d;
@@ -431,7 +436,10 @@ fn show(e: &mut Engine, s: &State) -> bool {
 /// shows its drawing for the frame again.
 pub fn sheet_changed(e: &mut Engine, s: &mut State) -> bool {
     sync(e, s);
-    show(e, s)
+    let shown = show(e, s);
+    // (not an undo step: the next one starts from here)
+    history::rebase(e, s);
+    shown
 }
 
 /// The painter shows the frame's drawings now (the GPU may have shown them without it, while
