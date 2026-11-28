@@ -64,10 +64,6 @@ const LAYERS: &str = "M12 3 3 8l9 5 9-5Z M3 13l9 5 9-5";
 /// the onion skin's two circles (the second drawn fainter)
 const ONION_A: &str = "M2.6 12a6 6 0 1 0 12 0a6 6 0 1 0-12 0Z";
 const ONION_B: &str = "M9.4 12a6 6 0 1 0 12 0a6 6 0 1 0-12 0Z";
-const CAMERA: &str =
-    "M5 6h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z M16 10l5-3v10l-5-3Z";
-const PIN: &str = "M12 17v5M8 3h8l-1 6 3 3H6l3-3Z";
-const FLIP: &str = "M5 4h10l4 4v12H5Z M9 4v6l2-1.5L13 10V4";
 const LOOP: &str = "M17 2l4 4-4 4 M3 12V9a3 3 0 0 1 3-3h15 M7 22l-4-4 4-4 M21 12v3a3 3 0 0 1-3 3H3";
 const WAVE: &str = "M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2";
 /// filled shapes, as lines close enough together to fill them
@@ -107,7 +103,6 @@ const TRAYS: [Tray; 6] = [
             opt("Scene 1", CLAP, "1"),
             opt("Scene 2", CLAP, "2"),
             opt("Scene 3", CLAP, "3"),
-            opt("New scene", CLAP, "+"),
         ],
     },
     Tray {
@@ -119,7 +114,6 @@ const TRAYS: [Tray; 6] = [
             opt("Cut 2 · 2.0 s", FILM, "2"),
             opt("Cut 3 · 3.0 s", FILM, "3"),
             opt("Cut 4 · 1.0 s", FILM, "4"),
-            opt("New cut", FILM, "+"),
         ],
     },
     Tray {
@@ -130,8 +124,6 @@ const TRAYS: [Tray; 6] = [
             opt("New drawing", PENCIL_PLUS, ""),
             opt("Duplicate drawing", DUP, ""),
             opt("Blank frame", BLANK, ""),
-            opt("New cut", FILM, "+"),
-            opt("New scene", CLAP, "+"),
         ],
     },
     Tray {
@@ -200,7 +192,6 @@ pub struct StripsState {
     pub onion_range: usize,
     pub play_range: usize,
     pub play_mode: usize,
-    pub camera: bool,
     /// the last frame the review player's scrub asked for (so a drag asks once per frame)
     scrub_last: Option<u32>,
     /// whether a dropdown's menu was open when its button was pressed (that press closes it)
@@ -228,7 +219,6 @@ impl Default for StripsState {
             onion_range: 1,
             play_range: 0,
             play_mode: 1,
-            camera: false,
             scrub_last: None,
             pressed_open: false,
             menu_layer: 0,
@@ -237,6 +227,13 @@ impl Default for StripsState {
             #[cfg(test)]
             hits: Default::default(),
         }
+    }
+}
+
+impl StripsState {
+    /// A sound clip is being dragged (its move becomes an undo step once let go).
+    pub fn dragging_sound(&self) -> bool {
+        self.sound_drag.is_some()
     }
 }
 
@@ -506,7 +503,6 @@ fn layer_options(s: &State, layer: usize) -> Vec<M> {
             },
             "",
         ),
-        item("Show as outlines", ""),
         M::Sep,
         item("Cel layer: a drawing per exposure", check(l.kind == 'C')),
         item("Static: one drawing all cut long", check(l.kind == 'S')),
@@ -514,8 +510,6 @@ fn layer_options(s: &State, layer: usize) -> Vec<M> {
         item("All on ones", ""),
         item("All on twos", ""),
         item("All on threes", ""),
-        M::Sep,
-        item("Lip sync from a sound…", ""),
     ]
 }
 
@@ -1213,12 +1207,6 @@ fn ruler_menu(s: &State, frame: u32) -> Vec<M> {
         item(ops::LOOP_FROM, "In"),
         item(ops::LOOP_TO, "Out"),
         item(ops::CLEAR_LOOP, &range),
-        M::Sep,
-        item("Add a marker", ""),
-        item("Markers…", ""),
-        M::Sep,
-        item("Pin this frame", "light table"),
-        item("Unpin all", ""),
     ]
 }
 
@@ -1241,7 +1229,6 @@ fn frame_menu(s: &State, layer: usize, drawing: usize) -> Vec<M> {
         M::Sep,
         item(ops::COPY_FRAMES, "Alt+C"),
         item(ops::PASTE_FRAMES, "Alt+V"),
-        item("Cycle…", ""),
         item(ops::BOIL, ""),
     ]
 }
@@ -1346,7 +1333,7 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
     let onion_w = dropdown(f, "", None, Some((ONION_A, 16.0)), None, SUN, INK).0;
     let show = show_label(s.strips.show);
     let show_w = dropdown(f, "", None, None, Some(show), RAISED, ON_DARK).0;
-    let view_w = onion_w + show_w + 3.0 * 30.0 + 4.0 * gap;
+    let view_w = onion_w + show_w + gap;
     let loop_w = dropdown(f, "", None, Some((LOOP, 14.0)), None, RAISED, ON_DARK).0;
     let fps = format!("{} fps", s.fps);
     let fps_w = dropdown(f, "", None, None, Some(&fps), RAISED, ON_DARK).0;
@@ -1364,7 +1351,8 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
     let zoom_w = 26.0 + 120.0 + 26.0 + 2.0 * gap;
     let (vx, px, zx) = three(b.x, b.right(), gap, view_w, play_w, zoom_w);
 
-    // view: onion ▾, Show ▾, camera, pin, flip
+    // view: onion ▾, Show ▾ (the camera frame, the light table's pin and Flip come back
+    // with the features)
     let mut x = vx;
     let (onion_bg, onion_fg) = if s.onion {
         (SUN, INK)
@@ -1400,7 +1388,7 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
         open_above(f, "strips/onion-menu", &onion_menu(s), r.x, r.y, strip);
     }
     x += w + gap;
-    let (w, res, r) = dropdown(
+    let (_, res, r) = dropdown(
         f,
         "strips/show",
         Some((x, cy)),
@@ -1411,29 +1399,6 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
     );
     hit(s, "strips/show", r);
     menu_button(f, s, "strips/show-menu", res, &show_items(s), r, strip);
-    x += w + gap;
-    let cam = Rect::new(x, cy - 15.0, 30.0, 30.0);
-    hit(s, "strips/camera", cam);
-    let (cbg, cfg) = if s.strips.camera {
-        (ON_DARK, INK)
-    } else {
-        (RAISED, ON_DARK)
-    };
-    if icon_pad(f, "strips/camera", cam, cbg, CAMERA, 15.0, cfg).clicked {
-        s.strips.camera = !s.strips.camera;
-    }
-    x += 30.0 + gap;
-    let pin = Rect::new(x, cy - 15.0, 30.0, 30.0);
-    hit(s, "strips/pin", pin);
-    if icon_pad(f, "strips/pin", pin, RAISED, PIN, 15.0, ON_DARK).clicked {
-        s.actions.push(Action::Other("Pin this frame".into()));
-    }
-    x += 30.0 + gap;
-    let flip = Rect::new(x, cy - 15.0, 30.0, 30.0);
-    hit(s, "strips/flip", flip);
-    if icon_pad(f, "strips/flip", flip, RAISED, FLIP, 15.0, ON_DARK).clicked {
-        s.actions.push(Action::Other("Flip".into()));
-    }
 
     // playback: previous, Play, next, play options ▾, the frame counter, fps ▾
     let mut x = px;
@@ -2326,18 +2291,8 @@ mod tests {
         // a cel: its first frame (Clean's drawing 2 starts at frame 7)
         h.click("strips/cel/0/1");
         assert_eq!(h.take(), vec![Action::GoToFrame(6)]);
-        // the camera frame, pin and flip
-        h.click("strips/camera");
-        assert!(h.s.strips.camera);
-        h.click("strips/pin");
-        h.click("strips/flip");
-        assert_eq!(
-            h.take(),
-            vec![
-                Action::Other("Pin this frame".into()),
-                Action::Other("Flip".into())
-            ]
-        );
+        // (the camera frame, pin and flip aren't there until they do something)
+        assert!(!h.has("strips/camera") && !h.has("strips/pin") && !h.has("strips/flip"));
         assert!(h.settles());
     }
 
@@ -2486,7 +2441,7 @@ mod tests {
         h.right_click("strips/layer");
         assert!(h.ui.overlay_open());
         let items = layer_options(&h.s, 1);
-        h.pick(&items, r.x, r.y, 5); // head, lock, outlines, sep, cel, static
+        h.pick(&items, r.x, r.y, 4); // head, lock, sep, cel, static
         assert_eq!(h.s.layers[1].kind, 'S');
         assert!(h.settles());
     }
