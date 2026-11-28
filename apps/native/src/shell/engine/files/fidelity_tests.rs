@@ -827,7 +827,8 @@ fn line_data_the_pixels_left_behind_is_left_out() {
 /// groups (five stills at 80 %; the animated layers, one in multiply), masks on three
 /// layers, two adjustment layers (curves under the animation, hue at 70 % on top) and,
 /// unless `PP_FX_NO_STYLES` is set, styles on two layers (an outline on an animated layer,
-/// a drop shadow on a still). `PP_FX_FROM=<layers20-4k.ppstudio> PP_FX_TO=<out>`.
+/// a drop shadow on a still); strokes go on the outlined layer. `PP_FX_FROM=<layers20-4k
+/// .ppstudio> PP_FX_TO=<out>`.
 #[test]
 #[ignore]
 fn make_fx_4k() {
@@ -930,7 +931,9 @@ fn make_fx_4k() {
     p.manifest.layers.insert(at, curves);
     p.manifest.layers.push(hue);
     // (strokes go on the outlined animated layer: the most a stroke costs)
-    p.manifest.active_layer = id_of(&p, "Anim 3");
+    // (`PP_FX_ACTIVE` names another)
+    let active = std::env::var("PP_FX_ACTIVE").unwrap_or_else(|_| "Anim 3".into());
+    p.manifest.active_layer = id_of(&p, &active);
     p.save(Path::new(&to)).unwrap();
     eprintln!("wrote {to}");
 }

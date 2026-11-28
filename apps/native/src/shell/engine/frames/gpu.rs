@@ -227,9 +227,9 @@ pub(super) fn before_show(e: &mut Engine) {
     if !ch.other.is_empty() {
         g.forget_now.extend(src(active));
         g.forget_now.push(mask_source(active));
-        // (and styled layers' pixels, made again around what changed)
-        g.forget_now
-            .extend(layers.iter().map(|l| styled_of(l.drawing, l.id)));
+        // (and its styled pixels; other styled layers' are only restyled, their drawings'
+        // pixels unchanged)
+        g.forget_now.extend(styled_src(active));
         g.other.extend(ch.other);
     }
 }

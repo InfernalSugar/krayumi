@@ -539,3 +539,103 @@ for a mixed session:** the native app never destroys or alters what it doesn't s
 - **Phase 7 parity (not yet):** rejoining a session from the project file (the current app keeps
   it in `extra.share`); drawing on line layers and editing groups natively; layer styles drawn;
   adjustment layers shown; the invite as a QR code.
+
+## Phase 7 batch 1: safe to use (2026-11-29)
+
+Projects from the current app look right here and are never damaged by a save here; the
+layers panel has its basics; timeline edits undo with painting.
+
+- **Projects look right** (`engine/files/load.rs`, `spec.rs`): opening restores every layer as
+  the current app's `restoreLayers` does: blend, alpha lock, clipping, the style (read and
+  kept in range as `layer-style.ts` reads it), masks (each layer's from the drawing it shows
+  on the project's first frame, as the current app's reader takes it), adjustment layers (the
+  file's settings turned into the engine's change as `tone.ts` does: curves, levels, gradient
+  map, hue / saturation, brightness / contrast), text and line layer flags, then groups (the
+  first layer of each starts it, the rest join; pass-through, as there). A test opens a
+  project with all of them (two frames; masks, a 70 % group with multiply, clipped and
+  screen layers, a hidden group, curves, hue and gradient map adjustment layers, an outlined
+  and shadowed layer, a glowing one) and compares the native picture with the current app's
+  (its restore done on the same engine, composited by it): **0 levels apart** on the CPU
+  path, **at most 1** on the GPU path.
+- **On the GPU now:** adjustment layers (the shader does `colour_op`: the change, its tables,
+  through the layer's mask and opacity, clipped; a test checks each kind against the CPU) and
+  styled layers (composited from their styled pixels: the painter's for the drawing it
+  shows, kept up to date as it restyles around strokes; other drawings styled ahead on the
+  going-up-ahead threads, `brush::StyleJob`). Still on the CPU: painting a mask, more than 32
+  layers.
+- **Never damage a file** (`engine/files/save.rs` `stale_lines`): the current app keeps a line
+  layer's strokes and a plain layer's editable strokes (with the pixels under them) beside the
+  pixels, and draws from them again on any line edit. Painting on such a layer here (the
+  engine already turns a line or text layer plain when other paint lands on it, as there)
+  is now written back: a line layer painted on is saved as a plain layer, its strokes left
+  out; a plain layer's strokes go where its drawing changed (they become plain pixels, as
+  the current app bakes them); a line layer whose pixels changed some other way is made
+  plain too. A drawing painted and undone keeps its strokes. The round-trip test makes real
+  strokes with the engine, opens the file here, paints on the line layer and the plain one,
+  saves, and reads the file as the current app does, replaying every stroke it would draw
+  from: none changes a pixel; the old save (strokes kept) would have redrawn both drawings
+  over the new paint. Every other kind of layer, untouched, comes back as the file had it
+  (settings, masks in every drawing of the layer, groups, adjustment settings, styles, text,
+  line data, the cut). Masks edited here are written into every drawing of their layer, in
+  every cut.
+- **Layers panel** (`shell/panel.rs`, `frames/mod.rs` ops): thumbnails (the frame's drawing;
+  the mask's beside it), rename (double-click, F2, menu), duplicate, delete, merge down,
+  visibility, lock, opacity, blend mode, clip to below, alpha lock; masks: add, paint on
+  (click its thumbnail), apply, delete; groups: new, leave, ungroup, rename, eye, opacity,
+  collapse, move, merge, delete; drag to reorder (joins the group it lands in). Each is a
+  painter undo step (a slider drag one step).
+- **Timeline undo** (`frames/history.rs`): exposure changes, holds, marks, static layers, the
+  loop range, sound clip moves / mutes / removes, new / duplicated / removed drawings are
+  steps in the painter's history (its notes), in order with painting; a timeline change
+  made by the same action as a painter step (a duplicated layer's cels, a new drawing
+  started by painting a blank frame) is one step with it. Others' changes (drawing
+  together) aren't steps.
+- **Menu items nothing handled, hidden:** Cycle…, Add a marker, Markers…, Pin this frame,
+  Unpin all, Show as outlines, Lip sync from a sound…, New cut, New scene, the camera, pin
+  and flip buttons.
+- **Measured** (release, headless mutter 1440 × 900, private D-Bus; the 4K × 20 layers project
+  with three full-canvas masks, two groups, two adjustment layers and, "styled", an outline
+  on an animated layer and a drop shadow on a still: `fidelity_tests::make_fx_4k`; 3 runs
+  each, the range; load average 1.6–5 unless said):
+
+  | What | Budget | Styled | Without the styles |
+  |---|---|---|---|
+  | Scrubbing 165 Hz: frame change work p50 / p99 | the display's rate | 1.3–1.5 / 6.4–7.9 ms | 1.5–1.6 / 5.1–5.5 ms |
+  | — key to shown p99; never shown; changes over 1.5 refreshes apart | | 8.1–9.3 ms; 0; 2 of 45 | 7.2–7.5 ms; 0; 1 of 45 |
+  | Scrubbing 60 Hz: key to shown p99; never shown | | 7.6–10.6 ms; 0 | 4.8–8.1 ms; 0 |
+  | Playback 24 fps, 165 / 60 Hz: skipped; worst against its time | 0; 3.03 / 8.33 ms | 0; 2.1–2.3 / 0.8–1.7 ms | 0; 0.9–3.1 / 2.6–3.3 ms |
+  | — first frame; CPU of one core | 0.5 s; 25 % | 49–50 ms; 4 % | 49–50 ms; 4 % |
+  | Memory (PSS) open / playing | 600 MiB (peak 1 GB) | 594–611 MiB | 517–521 MiB |
+  | Pen to screen p99, 165 / 60 Hz, on an unstyled layer | 10.06 / 20.67 ms | 8.5–9.5 / 19.2–50 ms (60 Hz: two of three runs 39–50, missed 3) | 8.5 / 19.1–20.3 ms, 0 missed |
+  | Pen to screen p99, 165 / 60 Hz, **on the outlined layer** | 10.06 / 20.67 ms | **19.5–35.6 / 34–60 ms, 67–148 / 2–33 missed** | — |
+
+  The first styled runs (with the machine loaded by other builds, load average 100–370, and
+  another app instance taking a core) had scrubbing stalls of 0.6–0.8 s at 165 Hz; repeated
+  with the machine quiet they were gone (above). Memory: the three full-canvas masks are
+  ~190 MiB of it.
+- **Chosen (owner may change):**
+  - Painting on a line layer here makes it a plain layer when saved (its strokes left out),
+    as the current app does for other paint on it; plain layers' strokes become plain pixels
+    where their drawing changed (all the drawing's, not stroke by stroke).
+  - A layer's mask comes from the drawing it shows on the project's first frame, as the current
+    app's reader takes it (a layer with no drawing there opens unmasked, as there).
+  - Rarer layer actions are in the row's right-click menu; blend mode is a second menu from it;
+    the panel keeps six buttons; adding a mask goes on to paint it, as in the current app.
+  - Changing frame ends painting a mask (the painter can't show other drawings meanwhile).
+  - Merge down and merge group in an animation merge the drawings on the current frame (the
+    engine's behaviour, as in the current app).
+  - After undoing or redoing a timeline step the frame stays where it is; colour status
+    changes aren't undo steps; undoing an older step brings back the whole timeline as it was
+    (others' later changes too), as in the current app.
+  - A timeline change made by the same action as a painter step undoes with it.
+- **Open:**
+  - Drawing on a styled layer at 4K misses the pen budget (the engine restyles around the
+    stroke on the window's thread every frame); drawing on the project's other layers doesn't.
+    The 60 Hz pen runs on the unstyled layer of the styled project were uneven (two of three
+    over); not explained yet.
+  - The painter's own restyle after a frame rests (it shows the frame's drawings) costs a full
+    restyle of animated styled layers (~60 ms at 4K) on the window's thread.
+  - Not built: editing styles, making or editing adjustment layers, converting text and line
+    layers to pixels, editable line layers themselves; File › Import… still does nothing; the
+    Scene and Cut trays keep their placeholders (the multi-cut model).
+  - Layer edits in a shared session aren't asked of the others first, as the current app asks.
