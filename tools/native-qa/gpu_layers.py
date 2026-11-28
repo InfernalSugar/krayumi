@@ -43,7 +43,9 @@ def vram_mib():
         return None
     with open(VRAM) as f:
         return int(f.read()) / 2**20
-# each project: Right taps through it (its cut, less one), and its cut
+# each project: Right taps through it (its cut, less one), and its cut (a project of the same
+# shape in another folder, e.g. the batch's layers20-4k with masks, groups, adjustment layers
+# and styles: PP_QA_FIXTURES at that folder, PP_QA_ONLY=layers20-4k)
 PROJECTS = {"drawings500": 99, "layers20-4k": 23}
 CUT = {"drawings500": 100, "layers20-4k": 24}
 
