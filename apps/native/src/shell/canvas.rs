@@ -213,6 +213,49 @@ fn pill(s: &State) -> (String, String, &'static str) {
         Tool::Lasso if s.workspace != Workspace::Colour => {
             return ("Lasso select".into(), mode.into(), "Selection settings");
         }
+        Tool::Smudge => {
+            return (
+                format!(
+                    "Smudge · {}",
+                    crate::shell::engine::brushes::name(s.paint_brush())
+                ),
+                format!("strength {}%", (t.smudge_strength * 100.0).round()),
+                "Smudge settings",
+            );
+        }
+        Tool::Clone => {
+            let how = if t.clone_from.is_none() || t.clone_setting {
+                "Alt+click to set the source".to_string()
+            } else {
+                [
+                    t.clone_aligned.then_some("aligned"),
+                    t.clone_all_layers.then_some("all layers"),
+                    t.clone_heal.then_some("heal"),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · ")
+            };
+            return ("Clone".into(), how, "Clone settings");
+        }
+        Tool::Gradient => {
+            return (
+                if t.gradient_radial {
+                    "Radial gradient"
+                } else {
+                    "Linear gradient"
+                }
+                .into(),
+                if t.gradient_end.is_some() {
+                    "to a colour · Shift: 45° steps"
+                } else {
+                    "to see-through · Shift: 45° steps"
+                }
+                .into(),
+                "Gradient settings",
+            );
+        }
         Tool::Liquify => {
             return (
                 "Liquify".into(),

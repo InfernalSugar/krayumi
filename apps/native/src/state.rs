@@ -58,6 +58,12 @@ pub enum Tool {
     Transform,
     /// liquify (K): drags push the pixels around
     Liquify,
+    /// smudge (S): the brush pushes the paint on the layer instead of laying colour
+    Smudge,
+    /// clone / heal (J): the brush copies the picture from a source (Alt+click sets it)
+    Clone,
+    /// gradient (Shift+G): a drag lays a linear or radial gradient
+    Gradient,
     Eyedropper,
     Text,
     Shape,

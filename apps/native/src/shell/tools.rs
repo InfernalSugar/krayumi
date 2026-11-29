@@ -36,6 +36,12 @@ const SELECT: &str = "M4 7V6a2 2 0 0 1 2-2h1 M10 4h4 M17 4h1a2 2 0 0 1 2 2v1 M20
 const WAND: &str = "M4 20 15 9 M13 7l4 4 M18 2v3 M18 9v3 M21 5.5h-3 M15 5.5h-3 M20.2 3.3l-1.6 1.6 M15.8 7.7l-1.4 1.4";
 /// a swirl (liquify)
 const LIQUIFY: &str = "M12 12m-2 0a2 2 0 1 0 4 0a4 4 0 1 0 -8 0a6 6 0 1 0 12 0a8 8 0 1 0 -16 0";
+/// a finger pushing paint (smudge)
+const SMUDGE: &str = "M8 13V5a1.5 1.5 0 0 1 3 0v6 M11 10V4a1.5 1.5 0 0 1 3 0v6 M14 10.5V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-4.6-2.2L3 14.3a1.5 1.5 0 0 1 2.3-1.9L8 15";
+/// a stamp (clone)
+const CLONE: &str = "M9 3h6v6l3 3H6l3-3Z M5 15h14v3H5Z M4 21h16";
+/// a square fading across (gradient)
+const GRADIENT: &str = "M4 4h16v16H4Z M8 4v16 M12 4v16 M16 4v16";
 const TRANSFORM: &str = "M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3";
 const EYEDROPPER: &str = "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z M5 19v-2";
 const EYEDROPPER_SMALL: &str = "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z";
@@ -61,6 +67,9 @@ pub fn tool_info(t: Tool) -> (&'static str, &'static str, &'static str) {
         Tool::Select => ("Select", "M", SELECT),
         Tool::Wand => ("Magic wand", "W", WAND),
         Tool::Liquify => ("Liquify", "K", LIQUIFY),
+        Tool::Smudge => ("Smudge", "S", SMUDGE),
+        Tool::Clone => ("Clone / heal", "J", CLONE),
+        Tool::Gradient => ("Gradient", "Shift+G", GRADIENT),
         Tool::Transform => ("Transform", "V", TRANSFORM),
         Tool::Eyedropper => ("Eyedropper", "I", EYEDROPPER),
         Tool::Text => ("Text", "T", TEXT),
@@ -70,7 +79,7 @@ pub fn tool_info(t: Tool) -> (&'static str, &'static str, &'static str) {
 }
 
 /// Every tool (their keys work in every workspace).
-pub const ALL_TOOLS: [Tool; 12] = [
+pub const ALL_TOOLS: [Tool; 15] = [
     Tool::Brush,
     Tool::Eraser,
     Tool::Fill,
@@ -79,6 +88,9 @@ pub const ALL_TOOLS: [Tool; 12] = [
     Tool::Wand,
     Tool::Transform,
     Tool::Liquify,
+    Tool::Smudge,
+    Tool::Clone,
+    Tool::Gradient,
     Tool::Eyedropper,
     Tool::Text,
     Tool::Shape,
@@ -90,9 +102,12 @@ pub fn rail_tools(w: Workspace) -> &'static [Tool] {
     use Tool::*;
     match w {
         Workspace::Draw => &[
-            Brush, Eraser, Fill, Lasso, Select, Wand, Transform, Liquify, Eyedropper, Text,
+            Brush, Eraser, Smudge, Clone, Fill, Gradient, Lasso, Select, Wand, Transform, Liquify,
+            Eyedropper, Text,
         ],
-        Workspace::Colour => &[Fill, Lasso, Wand, Eyedropper, Brush, Eraser],
+        Workspace::Colour => &[
+            Fill, Lasso, Wand, Gradient, Smudge, Eyedropper, Brush, Eraser,
+        ],
         Workspace::Animate | Workspace::Review => {
             &[Brush, Eraser, Fill, Lasso, Select, Transform, Eyedropper]
         }
@@ -221,6 +236,12 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     for &tool in ALL_TOOLS.iter().filter(|t| !typing && **t != Tool::Shape) {
         let key = tool_info(tool).1;
         if key.len() == 1 && f.take_key(key, false) {
+            s.tool = tool;
+        }
+        // (Shift+G: the gradient)
+        if let Some(k) = key.strip_prefix("Shift+")
+            && f.take_shift_key(k)
+        {
             s.tool = tool;
         }
     }

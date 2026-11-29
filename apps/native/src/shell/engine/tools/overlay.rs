@@ -289,6 +289,35 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             }
             pen.handle(knob, true);
         }
+        // the clone's source: a ring with a cross
+        if s.tool == Tool::Clone
+            && let Some(src) = s.tooling.clone_from
+        {
+            let c = to(src);
+            let ring: Vec<(f32, f32)> = (0..32)
+                .map(|i| {
+                    let a = i as f32 / 32.0 * std::f32::consts::TAU;
+                    (c.0 + 9.0 * a.cos(), c.1 + 9.0 * a.sin())
+                })
+                .collect();
+            pen.path(&ring, true, 1.5, ACCENT, false);
+            pen.line(
+                (c.0 - 13.0, c.1),
+                (c.0 + 13.0, c.1),
+                1.5,
+                ACCENT,
+                false,
+                0.0,
+            );
+            pen.line(
+                (c.0, c.1 - 13.0),
+                (c.0, c.1 + 13.0),
+                1.5,
+                ACCENT,
+                false,
+                0.0,
+            );
+        }
         // Liquify's reach round the pointer
         if s.tool == Tool::Liquify {
             let p = pen.f.pointer();
@@ -521,6 +550,15 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             s.tooling.memo.transform_settings = true;
             false
         }
+        Action::Other(n)
+            if n == "Smudge settings" || n == "Clone settings" || n == "Gradient settings" =>
+        {
+            asked = Some(false);
+            s.tooling.memo.select_settings = false;
+            s.tooling.memo.transform_settings = false;
+            s.tooling.memo.liquify_settings = true;
+            false
+        }
         Action::Other(n) if n == "Liquify settings" => {
             asked = Some(false);
             s.tooling.memo.select_settings = false;
@@ -549,6 +587,13 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         }
     }
     let fill = s.tooling.memo.fill_settings;
+    if s.tooling.memo.liquify_settings
+        && matches!(s.tool, Tool::Smudge | Tool::Clone | Tool::Gradient)
+    {
+        paint_tool_settings(f, x, y, s);
+        s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
+        return;
+    }
     if s.tooling.memo.liquify_settings && s.tool == Tool::Liquify {
         liquify_settings(f, x, y, s);
         s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
@@ -651,6 +696,94 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         }
     });
     s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
+}
+
+/// Smudge's strength, or Clone's source and how it copies (the current app's options).
+fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
+    let w = 300.0;
+    let smudge = s.tool == Tool::Smudge;
+    let h = match s.tool {
+        Tool::Smudge => 130.0,
+        Tool::Gradient => 210.0,
+        _ => 300.0,
+    };
+    f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
+        let t = f.theme();
+        let iw = w - 32.0;
+        let tl = &mut s.tooling;
+        // Gradient: linear or radial; ending see-through or in a colour (the current app's)
+        if s.tool == Tool::Gradient {
+            f.heading("Gradient settings");
+            let mut k = tl.gradient_radial as usize;
+            if f.tabs(
+                "canvas/settings/gradient-kind",
+                &["Linear", "Radial"],
+                &mut k,
+            )
+            .changed
+            {
+                tl.gradient_radial = k == 1;
+            }
+            let mut end = tl.gradient_end.is_some() as usize;
+            if f.tabs(
+                "canvas/settings/gradient-end",
+                &["To see-through", "To a colour"],
+                &mut end,
+            )
+            .changed
+            {
+                // (the current app's end colour to start with)
+                tl.gradient_end =
+                    (end == 1).then_some([0x3d as f32 / 255.0, 0x6b as f32 / 255.0, 1.0]);
+            }
+            return;
+        }
+        if smudge {
+            f.heading("Smudge settings");
+            let l = f.lay_out(
+                &format!("Strength {}%", (tl.smudge_strength * 100.0).round()),
+                &Style::body(13.0, t.ink).weight(600),
+                None,
+            );
+            let r = f.alloc(0.0, l.height);
+            f.put_text(&l, r.x, r.y);
+            let mut v = tl.smudge_strength;
+            if f.slider("canvas/settings/smudge", &mut v, 0.0, 1.0, iw)
+                .changed
+            {
+                tl.smudge_strength = (v * 20.0).round() / 20.0;
+            }
+            return;
+        }
+        f.heading("Clone settings");
+        if f.button(
+            "canvas/settings/clone-source",
+            "Set source",
+            Kind::Secondary,
+        )
+        .clicked
+        {
+            tl.clone_setting = true;
+        }
+        let mut v = tl.clone_aligned;
+        if f.toggle("canvas/settings/clone-aligned", "Aligned", &mut v)
+            .changed
+        {
+            tl.clone_aligned = v;
+        }
+        let mut v = tl.clone_all_layers;
+        if f.toggle("canvas/settings/clone-all", "All layers", &mut v)
+            .changed
+        {
+            tl.clone_all_layers = v;
+        }
+        let mut v = tl.clone_heal;
+        if f.toggle("canvas/settings/clone-heal", "Heal", &mut v)
+            .changed
+        {
+            tl.clone_heal = v;
+        }
+    });
 }
 
 /// Liquify's size and strength (the current app's ranges).

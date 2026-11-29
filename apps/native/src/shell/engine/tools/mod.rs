@@ -179,6 +179,20 @@ pub struct ToolsUi {
     /// Liquify's reach (document px) and how hard it pushes (0.1–1), as the current app's
     pub liquify_size: f32,
     pub liquify_strength: f32,
+    /// Smudge's strength (0–1: a short soft blend to dragging paint a long way)
+    pub smudge_strength: f32,
+    /// Clone: where it copies from (None: not set yet), the next press sets it ("Set
+    /// source"), aligned (later strokes keep the first stroke's offset), what you see or
+    /// this layer, heal (blends the copy's tone into the place)
+    pub clone_from: Option<(f32, f32)>,
+    pub clone_setting: bool,
+    pub clone_aligned: bool,
+    pub clone_all_layers: bool,
+    pub clone_heal: bool,
+    /// Gradient: radial (else linear), and its end in the colour (`gradient_end`, sRGB) or
+    /// see-through (None), as the current app's
+    pub gradient_radial: bool,
+    pub gradient_end: Option<[f32; 3]>,
     /// the interface's own memory (see `overlay`)
     pub memo: overlay::Memo,
     /// the selection tools' settings, as the current app's (`tool-options`): the mode
@@ -217,6 +231,14 @@ impl Default for ToolsUi {
             ctrl: false,
             liquify_size: 60.0,
             liquify_strength: 0.6,
+            smudge_strength: 0.6,
+            clone_from: None,
+            clone_setting: false,
+            clone_aligned: true,
+            clone_all_layers: false,
+            clone_heal: false,
+            gradient_radial: false,
+            gradient_end: None,
             select_mode: 0,
             ellipse: false,
             wand_tolerance: 0.15,
@@ -272,6 +294,11 @@ enum Drag {
     /// liquifying: where the pointer was
     Liquify {
         last: (f32, f32),
+    },
+    /// a gradient dragged from here
+    Gradient {
+        from: (f32, f32),
+        moved: bool,
     },
     Xf {
         grab: Grab,
@@ -599,6 +626,59 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                 if phase == Phase::Up {
                     e.painter.liquify_end();
                     e.tools.drag = Drag::None;
+                }
+            }
+        }
+        // Gradient: a drag lays it, previewed as it goes (Shift: in 45° steps); one undo
+        // step, as the current app's
+        (Tool::Gradient, Phase::Down) => {
+            xf_commit(e, s);
+            if e.painter.adjust_begin() {
+                e.tools.drag = Drag::Gradient {
+                    from: at,
+                    moved: false,
+                };
+            }
+        }
+        (Tool::Gradient, Phase::Move | Phase::Up) => {
+            if let Drag::Gradient { from, moved } = e.tools.drag {
+                let mut to = at;
+                if s.tooling.shift {
+                    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+                    let step = std::f32::consts::FRAC_PI_4;
+                    let a = (dy.atan2(dx) / step).round() * step;
+                    let d = dx.hypot(dy);
+                    to = (from.0 + d * a.cos(), from.1 + d * a.sin());
+                }
+                let moved = moved || (to.0 - from.0).hypot(to.1 - from.1) >= 1.0;
+                if moved {
+                    let c0 = s.colour;
+                    let (c1, a1) = match s.tooling.gradient_end {
+                        Some(c) => (c, opacity(s)),
+                        None => ([c0[0], c0[1], c0[2]], 0.0),
+                    };
+                    e.painter.gradient_preview(brush::adjust::Gradient {
+                        kind: if s.tooling.gradient_radial {
+                            brush::adjust::GradientKind::Radial
+                        } else {
+                            brush::adjust::GradientKind::Linear
+                        },
+                        from,
+                        to,
+                        c0: [c0[0], c0[1], c0[2]],
+                        a0: opacity(s),
+                        c1,
+                        a1,
+                    });
+                }
+                e.tools.drag = Drag::Gradient { from, moved };
+                if phase == Phase::Up {
+                    e.tools.drag = Drag::None;
+                    if moved {
+                        e.painter.adjust_commit();
+                    } else {
+                        e.painter.adjust_cancel();
+                    }
                 }
             }
         }

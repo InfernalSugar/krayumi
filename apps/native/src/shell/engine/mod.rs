@@ -108,6 +108,8 @@ pub struct Engine {
     /// drawing together ([`together`]): nothing runs until Host or Join
     pub together: together::Together,
     lifts: u64,
+    /// Clone, aligned: the first stroke's offset (source − brush), kept for later strokes
+    pub clone_kept: Option<(f32, f32)>,
     /// steady lines: the brush's tip on its string behind the pen
     stab: brushes::stabilizer::Stabilizer,
     /// the input's time of the last point painted (ms)
@@ -127,6 +129,7 @@ impl Engine {
             frames: frames::Frames::default(),
             float: None,
             lifts: 0,
+            clone_kept: None,
             files: files::Files::default(),
             lines: lines::Lines::default(),
             exporter: export::Exporter::default(),
@@ -222,6 +225,20 @@ impl Engine {
         if phase == Phase::Down {
             // (the painter shows the frame's drawings: the GPU may have shown them alone)
             frames::catch_up(self, s);
+        }
+        // Clone: Alt+click (or the press after "Set source") sets where it copies from
+        if phase == Phase::Down
+            && s.tool == Tool::Clone
+            && !self.is_stroking()
+            && (s.tooling.alt || s.tooling.clone_setting)
+        {
+            s.tooling.clone_from = Some((p.x, p.y));
+            s.tooling.clone_setting = false;
+            self.clone_kept = None;
+            return;
+        }
+        if phase == Phase::Up && s.tool == Tool::Clone && !s.tooling.clone_aligned {
+            self.clone_kept = None;
         }
         if Engine::paints(s) || self.is_stroking() {
             // pixels still being moved are put down first (the painter takes no stroke while
@@ -382,6 +399,33 @@ impl Engine {
             eraser,
         );
         tools::tune_brush(&mut b, s);
+        // Smudge pushes the paint on the layer; Clone copies the picture (each the current
+        // app's `smudgeSource` / `cloneBrushSource`: the brush's shape and pressure kept)
+        use hokusai::BrushSetting as B;
+        let mut set = |k: B, v: f32| {
+            let sv = b.get_mut(k);
+            sv.base_value = v;
+            sv.inputs.clear();
+        };
+        match s.tool {
+            Tool::Smudge => {
+                let k = s.tooling.smudge_strength.clamp(0.0, 1.0);
+                set(B::Smudge, 1.0);
+                set(B::SmudgeLength, 0.4 + 0.58 * k);
+                set(B::SmudgeRadiusLog, 0.3);
+                set(B::Eraser, 0.0);
+                set(B::Opaque, 1.0);
+                set(B::OpaqueMultiply, 1.0);
+                set(B::OpaqueLinearize, 0.0);
+            }
+            Tool::Clone => {
+                set(B::Opaque, 1.0);
+                set(B::OpaqueLinearize, 0.0);
+                set(B::Smudge, 0.0);
+                set(B::Eraser, 0.0);
+            }
+            _ => {}
+        }
         Some(b)
     }
 
@@ -394,7 +438,10 @@ impl Engine {
 
     /// Whether the tool paints on the canvas.
     pub fn paints(s: &State) -> bool {
-        matches!(s.tool, Tool::Brush | Tool::Eraser)
+        matches!(
+            s.tool,
+            Tool::Brush | Tool::Eraser | Tool::Smudge | Tool::Clone
+        )
     }
 
     pub fn is_stroking(&self) -> bool {
@@ -404,8 +451,26 @@ impl Engine {
     /// A stroke's sample (canvas pixels; pressure 0–1; tilt −1–1; the input's time in ms).
     pub fn down(&mut self, s: &State, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {
         frames::catch_up(self, s);
+        // Clone: Alt+click (or a press after "Set source") sets where it copies from; a
+        // stroke copies from there (the offset kept for later strokes when aligned)
+        if s.tool == Tool::Clone {
+            let Some(b) = Engine::brush(s) else { return };
+            let Some((dx, dy)) = self.clone_offset(s, (x, y)) else {
+                return;
+            };
+            let t = &s.tooling;
+            if !self
+                .painter
+                .begin_clone_stroke(dx, dy, t.clone_all_layers, t.clone_heal)
+            {
+                return;
+            }
+            self.clone_kept = Some((dx, dy));
+            self.start_stroke(s, b, x, y, pressure, tilt, ms);
+            return;
+        }
         // on a line layer, the Brush paints a line stroke (kept as the current app keeps it)
-        let b = match self.line_brush(s) {
+        let b = match self.line_brush(s).filter(|_| s.tool == Tool::Brush) {
             Some((b, rec)) => {
                 self.lines.recording = Some(rec);
                 b
@@ -417,10 +482,39 @@ impl Engine {
                 b
             }
         };
+        self.start_stroke(s, b, x, y, pressure, tilt, ms);
+    }
+
+    /// Where a clone stroke starting at `at` copies from (source − brush), as the current
+    /// app's `cloneOffset`; None with no source yet.
+    fn clone_offset(&self, s: &State, at: (f32, f32)) -> Option<(f32, f32)> {
+        let from = s.tooling.clone_from?;
+        if s.tooling.clone_aligned
+            && let Some(k) = self.clone_kept
+        {
+            return Some(k);
+        }
+        Some((from.0 - at.0, from.1 - at.1))
+    }
+
+    /// A stroke begun (the painter's stroke started): steady lines, the first point, the
+    /// others told.
+    #[allow(clippy::too_many_arguments)]
+    fn start_stroke(
+        &mut self,
+        s: &State,
+        b: hokusai::Brush,
+        x: f32,
+        y: f32,
+        pressure: f32,
+        tilt: (f32, f32),
+        ms: u32,
+    ) {
         // steady lines: the string's length is set on screen, so it feels the same at any
         // zoom (the current app's)
         let amount = match s.tool {
             Tool::Eraser => s.settings.smoothing.eraser,
+            Tool::Smudge => s.settings.smoothing.smudge,
             _ => s.settings.smoothing.brush,
         };
         self.stab.length = brushes::stabilizer::string_length(amount) / s.view.zoom.max(0.01);

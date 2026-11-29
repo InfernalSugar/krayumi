@@ -1053,3 +1053,137 @@ fn liquify_pushes_the_pixels_in_one_undo_step() {
     e.apply(&mut s, &crate::state::Action::Undo);
     assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), before);
 }
+
+/// A stroke with the current tool along `pts` (through the engine's pointer, as the shell
+/// sends one).
+fn stroke_along(e: &mut Engine, s: &mut State, pts: &[(f32, f32)]) {
+    e.pointer(s, Phase::Down, at(pts[0].0, pts[0].1));
+    for w in pts.windows(2) {
+        for i in 1..=20 {
+            let t = i as f32 / 20.0;
+            e.pointer(
+                s,
+                Phase::Move,
+                Sample {
+                    ms: i * 8,
+                    pressure: 0.8,
+                    ..at(
+                        w[0].0 + (w[1].0 - w[0].0) * t,
+                        w[0].1 + (w[1].1 - w[0].1) * t,
+                    )
+                },
+            );
+        }
+    }
+    let l = pts[pts.len() - 1];
+    e.pointer(s, Phase::Up, at(l.0, l.1));
+    e.painter.flush();
+}
+
+#[test]
+fn smudge_pushes_the_paint_without_laying_colour() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.colour = [0.9, 0.1, 0.1, 1.0];
+    block(&mut e, &mut s, [100.0, 100.0, 160.0, 160.0]);
+    s.colour = [0.1, 0.2, 0.9, 1.0];
+    block(&mut e, &mut s, [160.0, 100.0, 220.0, 160.0]);
+    // (the colour picked is green: a smudge lays none of it)
+    s.colour = [0.1, 0.9, 0.1, 1.0];
+    let before = e.painter.layer_rgba(e.painter.active_layer());
+    s.tool = Tool::Smudge;
+    s.set_brush_px(20.0);
+    stroke_along(&mut e, &mut s, &[(120.0, 130.0), (200.0, 130.0)]);
+    let after = e.painter.layer_rgba(e.painter.active_layer());
+    let w = e.painter.width() as usize;
+    let px = |l: &[u8], x: usize, y: usize| {
+        let i = (y * w + x) * 4;
+        [l[i], l[i + 1], l[i + 2]]
+    };
+    let (b0, b1) = (px(&before, 175, 130), px(&after, 175, 130));
+    assert!(
+        b1[0] > b0[0] + 30,
+        "red dragged into the blue: {b0:?} → {b1:?}"
+    );
+    let green = after
+        .chunks(4)
+        .filter(|p| p[3] > 100 && p[1] > 150 && p[0] < 100 && p[2] < 100)
+        .count();
+    assert_eq!(green, 0, "no green laid down");
+    assert!(e.painter.undo());
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), before);
+}
+
+#[test]
+fn clone_copies_from_its_source_aligned_or_not() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.colour = [0.9, 0.5, 0.1, 1.0];
+    block(&mut e, &mut s, [60.0, 60.0, 120.0, 120.0]);
+    s.tool = Tool::Clone;
+    s.set_brush_px(16.0);
+    // no source yet: nothing painted
+    let before = e.painter.layer_rgba(e.painter.active_layer());
+    stroke_along(&mut e, &mut s, &[(250.0, 90.0), (290.0, 90.0)]);
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), before);
+    // Alt+click sets it; a stroke 180 px to the right copies the block's paint there
+    s.tooling.alt = true;
+    click(&mut e, &mut s, (70.0, 90.0));
+    s.tooling.alt = false;
+    assert_eq!(s.tooling.clone_from, Some((70.0, 90.0)));
+    stroke_along(&mut e, &mut s, &[(250.0, 90.0), (290.0, 90.0)]);
+    let after = e.painter.layer_rgba(e.painter.active_layer());
+    let w = e.painter.width() as usize;
+    let i = (90 * w + 270) * 4;
+    assert!(
+        after[i + 3] > 200 && after[i] > 180 && after[i + 2] < 80,
+        "copied: {:?}",
+        &after[i..i + 4]
+    );
+    // aligned: the next stroke keeps the offset (copies from 180 px left of it)
+    assert_eq!(e.clone_kept, Some((-180.0, 0.0)));
+    s.tooling.clone_aligned = false;
+    stroke_along(&mut e, &mut s, &[(250.0, 200.0), (260.0, 200.0)]);
+    assert_eq!(
+        e.clone_kept, None,
+        "not aligned: each stroke starts at the source"
+    );
+}
+
+#[test]
+fn a_gradient_drag_lays_one_undo_step() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    s.tool = Tool::Gradient;
+    let before = e.painter.layer_rgba(e.painter.active_layer());
+    drag(&mut e, &mut s, (0.0, 150.0), (400.0, 150.0));
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let w = e.painter.width() as usize;
+    let a = |x: usize| l[(150 * w + x) * 4 + 3];
+    // to see-through: solid at the start, fading out along the drag
+    assert!(
+        a(5) > 240 && a(200) > 90 && a(200) < 170 && a(395) < 15,
+        "{} {} {}",
+        a(5),
+        a(200),
+        a(395)
+    );
+    // radial, to a colour: the end colour at the far end
+    assert!(e.painter.undo());
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), before);
+    s.tooling.gradient_radial = true;
+    s.tooling.gradient_end = Some([0.0, 0.0, 1.0]);
+    drag(&mut e, &mut s, (200.0, 150.0), (300.0, 150.0));
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let i = (150 * w + 390) * 4;
+    assert!(
+        l[i + 2] > 200 && l[i] < 40 && l[i + 3] > 240,
+        "{:?}",
+        &l[i..i + 4]
+    );
+    // a click (no drag) lays nothing
+    let now = e.painter.layer_rgba(e.painter.active_layer());
+    click(&mut e, &mut s, (50.0, 50.0));
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), now);
+}
