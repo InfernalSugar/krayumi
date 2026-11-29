@@ -220,7 +220,7 @@ fn onion_skin_tints_the_neighbours_under_the_drawing() {
     stroke(&mut e, &mut s, 100.0); // drawing 3
     go(&mut e, &mut s, 6); // drawing 2: before is 1, after is 3
     s.onion = true;
-    s.strips.onion_range = 0;
+    (s.settings.onion.before, s.settings.onion.after) = (1, 1);
     let px = shown(&mut e, &s);
     let at = |px: &[u8], y: u32| {
         let i = ((y * W + 100) * 4) as usize;
@@ -258,7 +258,7 @@ fn onion_skin_tints_the_neighbours_under_the_drawing() {
     assert_eq!(ink(&px, 95, 105), 0, "no onion without onion skin");
     // the range: 2 before
     s.onion = true;
-    s.strips.onion_range = 1;
+    (s.settings.onion.before, s.settings.onion.after) = (2, 1);
     go(&mut e, &mut s, 14);
     let entries = onion_entries(&s);
     assert_eq!(entries.len() / 3, 3, "two before, one after: {entries:?}");
@@ -836,4 +836,60 @@ fn holding_r_flips_the_drawings_around_and_letting_go_comes_back() {
         s.project.note
     );
     assert_eq!(s.frame, here);
+}
+
+#[test]
+fn the_onion_skin_follows_its_settings() {
+    let (_e, mut s) = plain();
+    s.onion = true;
+    s.frame = 14; // the active layer's third drawing
+    let triples = |s: &State| -> Vec<(u32, u32, u32)> {
+        onion_entries(s)
+            .chunks(3)
+            .map(|c| (c[0], c[1], c[2]))
+            .collect()
+    };
+    let o = &mut s.settings.onion;
+    (o.before, o.after) = (3, 0);
+    let got = triples(&s);
+    assert_eq!(got.len(), 2, "only two drawings before the third: {got:?}");
+    assert!(got.iter().all(|t| t.1 == 0xE0453A), "before: red");
+    assert!(got[0].2 < got[1].2, "farthest first, fainter");
+    // its own colours and strength
+    let o = &mut s.settings.onion;
+    (o.before, o.after) = (0, 1);
+    o.after_colour = "#123456".into();
+    o.opacity = 1.0;
+    let got = triples(&s);
+    assert_eq!(got, [(got[0].0, 0x123456, 255)]);
+    // every visible layer, never a drawing that's showing
+    s.settings.onion.layers = "all".into();
+    let all = triples(&s);
+    assert!(all.len() > 1, "{all:?}");
+    let showing: Vec<u32> = s.sheet.tracks.iter().map(|t| t.drawing_at(14)).collect();
+    assert!(all.iter().all(|t| !showing.contains(&t.0)));
+    // keys and breakdowns only
+    s.settings.onion.layers = "active".into();
+    s.settings.onion.keys_only = true;
+    (s.settings.onion.before, s.settings.onion.after) = (5, 5);
+    let t = &s.sheet.tracks[s.active_layer];
+    for (d, ..) in triples(&s) {
+        let c = t.cels.iter().find(|c| c.drawing == d).unwrap();
+        assert!(
+            matches!(c.mark, Mark::Key | Mark::Breakdown),
+            "{d}: {:?}",
+            c.mark
+        );
+    }
+    // cleaned as the current app cleans it
+    let mut st = crate::settings::Settings::default();
+    st.onion.before = 9;
+    st.onion.opacity = 7.0;
+    st.onion.before_colour = "red".into();
+    st.onion.layers = "some".into();
+    let c = st.clean();
+    assert_eq!(c.onion.before, 5);
+    assert_eq!(c.onion.opacity, 1.0);
+    assert_eq!(c.onion.before_colour, "#e0453a");
+    assert_eq!(c.onion.layers, "active");
 }

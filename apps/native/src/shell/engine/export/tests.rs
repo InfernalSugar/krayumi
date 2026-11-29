@@ -203,6 +203,10 @@ fn png_sequence_matches_the_window() {
             .iter()
             .flat_map(|t| [t.layer, t.drawing_at(frame)])
             .collect();
+        // (the frame's drawings in the painter first: one put away compressed would be left
+        // out of the painter's own render, while the export decodes it)
+        let ds: Vec<u32> = pairs.chunks(2).map(|c| c[1]).collect();
+        crate::shell::engine::frames::load_drawings(&mut e, &ds);
         assert_eq!(px, e.painter.render_frame(&pairs, 2, &[]), "frame {frame}");
     }
     // (the window's copies: measured in release by `export_fixtures`)

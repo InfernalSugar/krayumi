@@ -337,6 +337,8 @@ pub fn dark_theme(s: &crate::settings::Settings, system: Option<bool>) -> bool {
 /// dialog's field), both ways. (`kept`: the settings as last kept, to tell which side
 /// changed.)
 pub fn sync_settings(s: &mut State, kept: &crate::settings::Settings) {
+    // the onion skin on or off (O) is kept as the current app keeps it
+    s.settings.onion.on = s.onion;
     if s.settings.share_name != kept.share_name {
         s.together.name = s.settings.share_name.clone();
     } else {

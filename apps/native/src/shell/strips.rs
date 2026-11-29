@@ -225,12 +225,18 @@ fn trays(s: &State) -> [Tray; 6] {
 
 /// What the grid shows ("Show ▾").
 pub const SHOW: [&str; 3] = ["All", "Keys and breakdowns", "Keys only"];
-/// Onion skin's range ("onion ▾").
-pub const ONION_RANGES: [&str; 3] = [
-    "1 before · 1 after",
-    "2 before · 1 after",
-    "2 before · 2 after",
+/// Onion skin's ranges ("onion ▾"): (label, before, after).
+pub const ONION_RANGES: [(&str, u32, u32); 5] = [
+    ("1 before · 1 after", 1, 1),
+    ("2 before · 1 after", 2, 1),
+    ("2 before · 2 after", 2, 2),
+    ("3 before · 3 after", 3, 3),
+    ("Before only (2)", 2, 0),
 ];
+/// Onion skin's strengths: (label, the nearest drawing's opacity).
+pub const ONION_STRENGTHS: [(&str, f32); 3] = [("Faint", 0.35), ("Normal", 0.6), ("Strong", 0.85)];
+pub const ONION_EVERY_LAYER: &str = "Every layer";
+pub const ONION_KEYS_ONLY: &str = "Keys and breakdowns only";
 pub const PLAY_RANGES: [&str; 2] = ["This cut", "The whole scene"];
 pub const PLAY_MODES: [&str; 3] = ["Once", "Loop", "Ping-pong"];
 pub const FRAME_RATES: [u32; 5] = [12, 24, 25, 30, 60];
@@ -268,7 +274,6 @@ pub struct StripsState {
     /// the grid's horizontal scroll, logical pixels
     pub scroll_x: f32,
     pub show: usize,
-    pub onion_range: usize,
     pub play_range: usize,
     pub play_mode: usize,
     /// the last frame the review player's scrub asked for (so a drag asks once per frame)
@@ -304,7 +309,6 @@ impl Default for StripsState {
             sound_drag: None,
             scroll_x: 0.0,
             show: 0,
-            onion_range: 1,
             play_range: 0,
             play_mode: 1,
             scrub_last: None,
@@ -676,6 +680,7 @@ fn layer_option_picked(s: &mut State, layer: usize, picked: &str) {
 }
 
 fn onion_menu(s: &State) -> Vec<M> {
+    let o = &s.settings.onion;
     let mut v = vec![
         M::Head("Onion skin".into()),
         item(if s.onion { "Turn off" } else { "Turn on" }, "O"),
@@ -684,15 +689,30 @@ fn onion_menu(s: &State) -> Vec<M> {
     v.extend(
         ONION_RANGES
             .iter()
-            .enumerate()
-            .map(|(i, t)| item(t, check(s.strips.onion_range == i))),
+            .map(|(t, b, a)| item(t, check(o.before == *b && o.after == *a))),
     );
+    v.push(M::Sep);
+    v.extend(
+        ONION_STRENGTHS
+            .iter()
+            .map(|(t, x)| item(t, check((o.opacity - x).abs() < 0.01))),
+    );
+    v.push(M::Sep);
+    v.push(item(ONION_EVERY_LAYER, check(o.all_layers())));
+    v.push(item(ONION_KEYS_ONLY, check(o.keys_only)));
     v
 }
 
 fn onion_picked(s: &mut State, picked: &str) {
-    if let Some(i) = ONION_RANGES.iter().position(|t| *t == picked) {
-        s.strips.onion_range = i;
+    let o = &mut s.settings.onion;
+    if let Some((_, b, a)) = ONION_RANGES.iter().find(|(t, ..)| *t == picked) {
+        (o.before, o.after) = (*b, *a);
+    } else if let Some((_, x)) = ONION_STRENGTHS.iter().find(|(t, _)| *t == picked) {
+        o.opacity = *x;
+    } else if picked == ONION_EVERY_LAYER {
+        o.layers = if o.all_layers() { "active" } else { "all" }.into();
+    } else if picked == ONION_KEYS_ONLY {
+        o.keys_only = !o.keys_only;
     } else {
         s.onion = !s.onion;
     }
@@ -2929,7 +2949,10 @@ mod tests {
         assert!(h.ui.overlay_open(), "the onion skin menu opened");
         let items = onion_menu(&h.s);
         h.pick(&items, r.x, r.y, 3); // the head, Turn off, a separator, then the ranges
-        assert_eq!(h.s.strips.onion_range, 0);
+        assert_eq!(
+            (h.s.settings.onion.before, h.s.settings.onion.after),
+            (1, 1)
+        );
         assert!(!h.ui.overlay_open());
 
         let Some(mut h) = H::new(Workspace::Draw) else {

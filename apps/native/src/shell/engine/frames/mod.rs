@@ -824,46 +824,69 @@ pub fn play_range(s: &State) -> (u32, u32) {
     }
 }
 
-/// The drawings before and after the current one on the active layer, for the onion
-/// skin: (drawing, colour, opacity 0–255) triples, farthest first.
+/// The drawings before and after the current one, for the onion skin, as the current app's
+/// `onionEntries` picks them (Settings' onion: how many, how faint, which colours, the active
+/// layer's or every visible layer's, keys and breakdowns only): (drawing, colour, opacity
+/// 0–255) triples, farthest first, never a drawing that's showing.
 pub fn onion_entries(s: &State) -> Vec<u32> {
-    let Some(t) = s.sheet.tracks.get(s.active_layer) else {
-        return Vec::new();
+    use crate::settings::Onion;
+    let o = &s.settings.onion;
+    let (before, after) = (o.before as usize, o.after as usize);
+    let colours = (
+        Onion::rgb(&o.before_colour, ONION_BEFORE),
+        Onion::rgb(&o.after_colour, ONION_AFTER),
+    );
+    let which: Vec<usize> = if o.all_layers() {
+        (0..s.sheet.tracks.len())
+            .filter(|&i| s.sheet.tracks[i].kind == 'C' && s.layers.get(i).is_none_or(|l| l.visible))
+            .collect()
+    } else {
+        vec![s.active_layer]
     };
-    let (before, after) = match s.strips.onion_range {
-        0 => (1, 1),
-        1 => (2, 1),
-        _ => (2, 2),
+    let showing: Vec<u32> = which
+        .iter()
+        .filter_map(|&i| s.sheet.tracks.get(i))
+        .map(|t| t.drawing_at(s.frame))
+        .collect();
+    let fade = |i: usize, n: usize| {
+        ((o.opacity * (1.0 - 0.5 * i as f32 / n.max(1) as f32)) * 255.0).round() as u32
     };
-    let here = t.at(s.frame).map_or(t.cels.len(), |(i, _)| i);
-    let showing = t.drawing_at(s.frame);
-    let pick = |it: &mut dyn Iterator<Item = usize>, n: usize| -> Vec<u32> {
-        let mut v: Vec<u32> = Vec::new();
-        for i in it {
-            let d = t.cels[i].drawing;
-            if d != 0 && d != showing && !v.contains(&d) {
-                v.push(d);
+    let keep = |c: &Cel| !o.keys_only || matches!(c.mark, Mark::Key | Mark::Breakdown);
+    let mut out = Vec::new();
+    let mut seen: Vec<u32> = Vec::new();
+    for &li in &which {
+        let Some(t) = s.sheet.tracks.get(li) else {
+            continue;
+        };
+        let here = t.at(s.frame).map_or(t.cels.len(), |(i, _)| i);
+        let pick = |it: &mut dyn Iterator<Item = usize>, n: usize| -> Vec<u32> {
+            let mut v: Vec<u32> = Vec::new();
+            for i in it {
                 if v.len() == n {
                     break;
                 }
+                let c = &t.cels[i];
+                if c.drawing != 0 && keep(c) && !v.contains(&c.drawing) {
+                    v.push(c.drawing);
+                }
             }
-        }
-        v
-    };
-    let prev = pick(&mut (0..here).rev(), before);
-    let next = pick(&mut (here + 1..t.cels.len()), after);
-    let fade = |i: usize, n: usize| {
-        ((ONION_OPACITY * (1.0 - 0.5 * i as f32 / n.max(1) as f32)) * 255.0).round() as u32
-    };
-    let mut out = Vec::new();
-    for i in (0..prev.len().max(next.len())).rev() {
-        if let Some(&d) = prev.get(i) {
-            out.extend([d, ONION_BEFORE, fade(i, before)]);
-        }
-        if let Some(&d) = next.get(i)
-            && !prev.contains(&d)
-        {
-            out.extend([d, ONION_AFTER, fade(i, after)]);
+            v
+        };
+        let prev = pick(&mut (0..here).rev(), before);
+        let next = pick(&mut (here + 1..t.cels.len()), after);
+        for i in (0..prev.len().max(next.len())).rev() {
+            for (d, colour, n) in [
+                (prev.get(i), colours.0, before),
+                (next.get(i), colours.1, after),
+            ] {
+                if let Some(&d) = d
+                    && !showing.contains(&d)
+                    && !seen.contains(&d)
+                {
+                    seen.push(d);
+                    out.extend([d, colour, fade(i, n)]);
+                }
+            }
         }
     }
     out

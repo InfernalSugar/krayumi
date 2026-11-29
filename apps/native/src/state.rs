@@ -308,6 +308,7 @@ impl State {
         s.view.doc_w = settings.new_width;
         s.view.doc_h = settings.new_height;
         s.together.name = settings.share_name.clone();
+        s.onion = settings.onion.on;
         s.settings = settings;
         s
     }

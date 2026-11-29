@@ -202,8 +202,8 @@ fn scrubbing_with_and_without_onion_skin_matches_the_cpu() {
     let (mut e, mut s) = engine();
     for onion in [false, true] {
         s.onion = onion;
-        for range in [0, 2] {
-            s.strips.onion_range = range;
+        for range in [1, 2] {
+            (s.settings.onion.before, s.settings.onion.after) = (range, range);
             for f in [0, 3, 7, 13, 6, 20, 30, 5, 47, 0] {
                 assert!(apply(&mut e, &mut s, &Action::GoToFrame(f)));
                 check(
