@@ -1,0 +1,11 @@
+hue+sat+bright+contrast median bde3cf68a0d240ee
+blur 8 00d590209530646a
+blur 40 546edc7b5494481c
+curves median d4e9364295b8a325
+sharpen median 5dbb76dbb7425ddf
+motion blur 2d4765f334551e06
+noise median 1b722a4394503ebd
+halftone median dff23a00d2062ea0
+chromatic median 7f9da48a7c1a4ae1
+bloom median e14c6dbc8b7ce1f9
+glitch median 123d6daed5db5245

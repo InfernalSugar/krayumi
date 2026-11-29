@@ -1,0 +1,11 @@
+hue+sat+bright+contrast    median   785.4 ms  max   815.7 ms  bde3cf68a0d240ee
+blur 8                     median  1035.1 ms  max  1044.3 ms  00d590209530646a
+blur 40                    median  1109.4 ms  max  1117.0 ms  546edc7b5494481c
+curves                     median   607.6 ms  max   615.5 ms  d4e9364295b8a325
+sharpen                    median  1251.1 ms  max  1268.8 ms  5dbb76dbb7425ddf
+motion blur 30             median  6323.0 ms  max  9667.2 ms  2d4765f334551e06
+noise                      median   632.8 ms  max   762.0 ms  1b722a4394503ebd
+halftone                   median  3156.3 ms  max  3212.0 ms  dff23a00d2062ea0
+chromatic                  median   686.2 ms  max   713.6 ms  7f9da48a7c1a4ae1
+bloom                      median  1504.7 ms  max  1542.0 ms  e14c6dbc8b7ce1f9
+glitch                     median   300.0 ms  max   311.8 ms  123d6daed5db5245
