@@ -204,15 +204,6 @@ fn settings_change_the_app_and_are_kept() {
         "the tools on the right"
     );
     assert_eq!(a.s.header.layout.mark, before.mark, "the header stays");
-    // Steady lines follows the Brushes panel's slider, and the other way
-    let kept = a.s.settings.clone();
-    a.s.panel.steady = 64.0;
-    crate::shell::sync_settings(&mut a.s, &kept);
-    assert_eq!(a.s.settings.steady_lines, 64.0);
-    let kept = a.s.settings.clone();
-    a.s.settings.steady_lines = 10.0;
-    crate::shell::sync_settings(&mut a.s, &kept);
-    assert_eq!(a.s.panel.steady, 10.0);
 }
 
 #[test]

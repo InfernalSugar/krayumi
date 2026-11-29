@@ -91,7 +91,13 @@ pub struct ProjectSettings {
     pub fps: String,
 }
 
-pub const SECTIONS: [&str; 4] = ["General", "Pen and canvas", "Files", "Drawing together"];
+pub const SECTIONS: [&str; 5] = [
+    "General",
+    "Pen and canvas",
+    "Brushes",
+    "Files",
+    "Drawing together",
+];
 
 /// The windows that are up (drawn last, over everything), filling `win`.
 pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
@@ -307,7 +313,8 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
             f.column_in(body, 10.0, |f| match sw.section {
                 0 => general(f, st),
                 1 => pen(f, st),
-                2 => files_section(f, st, sw),
+                2 => brushes_section(f, st),
+                3 => files_section(f, st, sw),
                 _ => together(f, st),
             });
         },
@@ -459,31 +466,156 @@ fn pen(f: &mut Frame, st: &mut Settings) {
             }
         },
     );
+    use crate::shell::engine::brushes::{FIRMNESS, PEN_FEELS};
     kit::setting(
         f,
-        "Steady lines",
-        "The stroke trails the pen, smoothing its wobble",
+        "Pen feel",
+        "Light: a soft touch already draws strong lines. Firm: press harder.",
         ROW,
         |f, r| {
-            let t = f.theme();
-            let w = (r.w - 64.0).min(300.0);
-            f.row_in(
-                Rect::new(r.x, r.y + (r.h - 28.0) / 2.0, r.w, 28.0),
-                12.0,
-                |f| {
-                    let mut v = st.steady_lines;
-                    if f.slider("settings/steady", &mut v, 0.0, 100.0, w).changed {
-                        st.steady_lines = v.round();
-                    }
-                    let l = f.lay_out(
-                        &format!("{}%", st.steady_lines.round()),
-                        &Style::body(13.0, t.ink).weight(600),
-                        None,
-                    );
-                    let lr = f.alloc(l.width, 28.0);
-                    f.put_text(&l, lr.x, lr.y + (28.0 - l.height) / 2.0);
-                },
+            let names: Vec<&str> = PEN_FEELS.iter().map(|p| p.0).collect();
+            let near = PEN_FEELS
+                .iter()
+                .position(|p| (p.1 - st.pressure_firmness).abs() < 0.05);
+            let mut i = near.unwrap_or(usize::MAX);
+            if kit::choices(f, "settings/pen-feel", r, &names, &mut i) && i < PEN_FEELS.len() {
+                st.pressure_firmness = PEN_FEELS[i].1;
+            }
+        },
+    );
+    slider_row(
+        f,
+        "How hard you press",
+        "Light to firm",
+        "settings/firmness",
+        &mut st.pressure_firmness,
+        FIRMNESS,
+        |v| format!("{v:.2}"),
+    );
+    slider_row(
+        f,
+        "Steady lines: brush",
+        "Wobbles shorter than the string never reach the paper",
+        "settings/steady-brush",
+        &mut st.smoothing.brush,
+        (0.0, 1.0),
+        |v| format!("{}%", (v * 100.0).round()),
+    );
+    slider_row(
+        f,
+        "Steady lines: eraser",
+        "Each painting tool keeps its own",
+        "settings/steady-eraser",
+        &mut st.smoothing.eraser,
+        (0.0, 1.0),
+        |v| format!("{}%", (v * 100.0).round()),
+    );
+}
+
+/// A setting with a slider and its value shown beside.
+fn slider_row(
+    f: &mut Frame,
+    label: &str,
+    hint: &str,
+    name: &str,
+    value: &mut f32,
+    range: (f32, f32),
+    shown: impl Fn(f32) -> String,
+) {
+    kit::setting(f, label, hint, ROW, |f, r| {
+        let t = f.theme();
+        let w = (r.w - 64.0).min(300.0);
+        f.row_in(
+            Rect::new(r.x, r.y + (r.h - 28.0) / 2.0, r.w, 28.0),
+            12.0,
+            |f| {
+                let mut v = *value;
+                if f.slider(name, &mut v, range.0, range.1, w).changed {
+                    // (to two decimals, as the current app's steps)
+                    *value = ((v * 100.0).round() / 100.0).clamp(range.0, range.1);
+                }
+                let l = f.lay_out(&shown(*value), &Style::body(13.0, t.ink).weight(600), None);
+                let lr = f.alloc(l.width, 28.0);
+                f.put_text(&l, lr.x, lr.y + (28.0 - l.height) / 2.0);
+            },
+        );
+    });
+}
+
+fn brushes_section(f: &mut Frame, st: &mut Settings) {
+    use crate::settings::Cursor;
+    use crate::shell::engine::brushes::SIZE_TOPS;
+    kit::setting(
+        f,
+        "Pointer over the canvas",
+        "With the brush and eraser",
+        ROW,
+        |f, r| {
+            let mut i = match st.cursor {
+                Cursor::Outline => 0,
+                Cursor::Crosshair => 1,
+                Cursor::Dot => 2,
+            };
+            if kit::choices(
+                f,
+                "settings/cursor",
+                r,
+                &["Brush outline", "Crosshair", "Dot"],
+                &mut i,
+            ) {
+                st.cursor = [Cursor::Outline, Cursor::Crosshair, Cursor::Dot][i];
+            }
+        },
+    );
+    kit::setting(f, "Keep it showing while drawing", "", ROW, |f, r| {
+        kit::switch(
+            f,
+            "settings/cursor-painting",
+            r,
+            &mut st.cursor_while_painting,
+        );
+    });
+    kit::setting(
+        f,
+        "A small brush shows a crosshair",
+        "Off: a dot",
+        ROW,
+        |f, r| {
+            kit::switch(
+                f,
+                "settings/crosshair-small",
+                r,
+                &mut st.crosshair_when_small,
             );
+        },
+    );
+    kit::setting(
+        f,
+        "Largest brush size",
+        "The size slider and keys stop there",
+        ROW,
+        |f, r| {
+            let names: Vec<String> = SIZE_TOPS
+                .iter()
+                .map(|k| format!("{}%", (k * 100.0).round()))
+                .collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            let mut i = SIZE_TOPS
+                .iter()
+                .position(|v| (*v - st.max_brush_size).abs() < 0.01)
+                .unwrap_or(SIZE_TOPS.len() - 1);
+            if kit::choices(f, "settings/max-size", r, &names, &mut i) {
+                st.max_brush_size = SIZE_TOPS[i];
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Each brush remembers its own size and opacity",
+        "Off: one size for every brush",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/per-brush", r, &mut st.per_brush_size);
         },
     );
 }
@@ -633,10 +765,12 @@ const ABOUT_SIZE: (f32, f32) = (680.0, 640.0);
 pub const CREDITS: &[(&str, &str)] = &[
     (
         "Brushes",
-        "The six brushes built in come from packs released under CC0 (no rights reserved): \
-         2B pencil, Liner, Airbrush and the Eraser from David Revoy’s Brushkit for MyPaint; \
-         the Marker from Aotz, by Anderson Prado; the Rough pencil is PencilPilot’s own, made \
-         from Revoy’s 2B pencil. They paint with a port of the MyPaint brush engine.",
+        "The brushes paint with a port of the MyPaint brush engine. Most come from these \
+         packs, all CC0 (no rights reserved; renamed here): the MyPaint brush pack, by its \
+         artists (the MyPaint team, David Revoy, Brien Dieterle, Guillaume Loussarévian, \
+         Ramón Miranda, Marcelo “Tanda” Cerviño); Aotz, by Anderson Prado; Dirty, by Anna \
+         Timm; Concept Design, by Ramón Miranda (its brush settings). The Animation set and \
+         Hair strands are PencilPilot’s own.",
     ),
     (
         "Fonts",
@@ -1091,8 +1225,14 @@ mod tests {
     #[test]
     fn the_credits_name_each_built_in_brush_and_its_licence() {
         let all: String = CREDITS.iter().map(|(_, t)| *t).collect();
-        for (name, _) in crate::shell::engine::BRUSH_NAMES {
-            assert!(all.contains(name), "{name} isn't credited");
+        // every bundled brush's author (or pack) is credited
+        for b in crate::shell::engine::brushes::BRUSHES {
+            let who = match b.author {
+                "MyPaint Classic" | "MyPaint Experimental" => "MyPaint team",
+                "PencilPilot" => "PencilPilot’s own",
+                a => a,
+            };
+            assert!(all.contains(who), "{} by {} isn't credited", b.id, b.author);
         }
         assert!(all.contains("CC0"));
         assert!(all.contains("FFmpeg"));

@@ -19,7 +19,7 @@ fn plain() -> (Engine, State) {
 
 fn stroke(e: &mut Engine, s: &mut State, y: f32) {
     s.tool = Tool::Brush;
-    s.brush_size = 8.0;
+    s.set_brush_px(8.0);
     e.down(s, 20.0, y, 0.9, (0.0, 0.0), 0);
     for i in 1..50 {
         e.moved(20.0 + i as f32 * 4.0, y, 0.9, (0.0, 0.0), i * 4);
@@ -30,11 +30,11 @@ fn stroke(e: &mut Engine, s: &mut State, y: f32) {
 
 /// Strokes that cover: the Liner, three times over.
 fn dark_stroke(e: &mut Engine, s: &mut State, y: f32) {
-    s.brush = 2;
+    s.brush_id = "deevad-liner".into();
     for _ in 0..3 {
         stroke(e, s, y);
     }
-    s.brush = 0;
+    s.brush_id = "deevad-2b-pencil".into();
 }
 
 fn op(e: &mut Engine, s: &mut State, name: &str) {

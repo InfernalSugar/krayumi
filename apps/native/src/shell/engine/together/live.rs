@@ -9,63 +9,32 @@
 
 use std::collections::HashMap;
 
-use hokusai::BrushSetting;
 use serde_json::{Value, json};
 
-use super::super::{BRUSHES, ERASER, parsed};
+use super::super::brushes;
 
 /// The most points a datagram carries (four numbers each, 96 numbers: the current app's
 /// pieces). A datagram must fit in one packet (about 1200 bytes; a bigger one is dropped).
 pub const POINTS_PER_MESSAGE: usize = 24;
 
-/// A brush's id on the wire: its file's name, as the current app names brushes.
-fn brush_id(name: &str) -> &'static str {
-    match name {
-        "Rough pencil" => "pencilpilot-rough-pencil",
-        "Liner" => "deevad-liner",
-        "Marker" => "aotz-040-marker",
-        "Airbrush" => "deevad-airbrush",
-        _ => "deevad-2b-pencil",
+/// A brush's id on the wire: the library's (one of My brushes: the brush it's based on, as
+/// the current app's `sharedBrushId` sends it: the others haven't got it).
+fn wire_id(id: &str) -> String {
+    if brushes::is_custom(id) {
+        brushes::mine::get(id).map_or_else(|| brushes::DEFAULT_BRUSH.into(), |b| b.base)
+    } else {
+        id.to_string()
     }
-}
-
-/// A brush by its id on the wire (unknown ones paint with the 2B pencil, as in the current
-/// app).
-fn brush_src(id: &str) -> &'static str {
-    let name = match id {
-        "pencilpilot-rough-pencil" => "Rough pencil",
-        "deevad-liner" => "Liner",
-        "aotz-040-marker" => "Marker",
-        "deevad-airbrush" => "Airbrush",
-        "deevad-large-hard-eraser" => return ERASER,
-        _ => "2B pencil",
-    };
-    BRUSHES
-        .iter()
-        .find(|(n, _)| *n == name)
-        .map_or(BRUSHES[0].1, |(_, b)| *b)
-}
-
-/// The brush's own radius (log), as its file has it.
-fn natural_radius(src: &'static str) -> f32 {
-    parsed(src).map_or(1.0, |b| b.get(BrushSetting::Radius).base_value)
 }
 
 /// The style of a stroke starting here (the current app's `begin`): `size` is how much
 /// bigger than the brush's own size it paints (its log radius plus log2 of it).
 pub fn style(s: &crate::state::State) -> Value {
-    let name = s.brushes.get(s.brush).map_or("", String::as_str);
     let eraser = s.tool == crate::state::Tool::Eraser;
-    let src = if eraser {
-        ERASER
-    } else {
-        brush_src(brush_id(name))
-    };
-    let radius = (s.brush_size.max(0.5) / 2.0).ln();
-    let scale = 2f32.powf(radius - natural_radius(src));
+    let scale = super::super::tools::paint_scale(s);
     let [r, g, b, _] = s.colour.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
     json!({
-        "brushId": if eraser { "deevad-large-hard-eraser" } else { brush_id(name) },
+        "brushId": wire_id(s.paint_brush()),
         "color": format!("#{r:02x}{g:02x}{b:02x}"),
         "size": (scale * 1000.0).round() / 1000.0,
         "opacity": super::super::tools::stroke_opacity(s),
@@ -409,27 +378,30 @@ impl LiveIn {
 fn remote_brush(style: Option<&Value>) -> Option<hokusai::Brush> {
     let st = style?;
     let id = st.get("brushId").and_then(Value::as_str).unwrap_or("");
-    let src = brush_src(id);
-    let mut b = parsed(src)?;
-    let natural = b.get(BrushSetting::Radius).base_value;
+    // (unknown ones paint with the 2B pencil, as in the current app)
+    let src = brushes::parsed(id)
+        .filter(|_| !brushes::is_custom(id))
+        .or_else(|| brushes::parsed(brushes::DEFAULT_BRUSH))?;
     let scale = st
         .get("size")
         .and_then(Value::as_f64)
         .filter(|v| v.is_finite())
         .unwrap_or(1.0) as f32;
-    b.get_mut(BrushSetting::Radius).base_value = natural + scale.max(0.05).log2();
     let opacity = st
         .get("opacity")
         .and_then(Value::as_f64)
         .filter(|v| v.is_finite())
         .unwrap_or(1.0) as f32;
-    b.get_mut(BrushSetting::OpaqueMultiply).base_value = opacity.clamp(0.0, 1.0);
     let colour = st.get("color").and_then(Value::as_str).unwrap_or("#16161a");
     let n = u32::from_str_radix(colour.trim_start_matches('#'), 16).unwrap_or(0x16161a);
-    brush::set_brush_rgb(&mut b, (n >> 16) as u8, (n >> 8) as u8, n as u8);
     let eraser = st.get("eraser").and_then(Value::as_bool).unwrap_or(false);
-    b.get_mut(BrushSetting::Eraser).base_value = if eraser { 1.0 } else { 0.0 };
-    Some(b)
+    Some(brushes::setup(
+        &src,
+        scale,
+        opacity,
+        [(n >> 16) as u8, (n >> 8) as u8, n as u8],
+        eraser,
+    ))
 }
 
 #[cfg(test)]

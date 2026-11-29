@@ -256,7 +256,7 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
                 .step_by(4)
                 .map(|p| to(*p))
                 .collect();
-            let width = (s.brush_size * z).clamp(1.5, 200.0);
+            let width = (s.brush_px() * z).clamp(1.5, 200.0);
             let mut col = s.colour;
             col[3] = 0.6;
             pen.path(&pts, false, width, col, false);
@@ -480,22 +480,27 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         } else {
             "Brush settings"
         });
+        use super::super::brushes as br;
         if !fill {
-            label(f, "Size", &format!("{} px", s.brush_size.round()));
-            let mut size = s.brush_size;
-            if f.slider("canvas/settings/size", &mut size, 1.0, 60.0, iw)
+            label(f, "Size", &br::size_text(s.brush_px()));
+            let mut v = br::slider_of(s);
+            let top = s.settings.max_brush_size.log2();
+            if f.slider("canvas/settings/size", &mut v, br::SIZE_MIN.log2(), top, iw)
                 .changed
             {
-                s.brush_size = size.round().max(1.0);
-                if let Some(v) = s.panel.sizes.get_mut(s.brush) {
-                    *v = s.brush_size;
-                }
+                br::set_from_slider(s, v);
             }
         }
         label(f, "Opacity", &format!("{}%", s.panel.opacity.round()));
         let mut op = s.panel.opacity;
-        if f.slider("canvas/settings/opacity", &mut op, 0.0, 100.0, iw)
-            .changed
+        if f.slider(
+            "canvas/settings/opacity",
+            &mut op,
+            br::OPACITY_MIN * 100.0,
+            100.0,
+            iw,
+        )
+        .changed
         {
             s.panel.opacity = op.round();
         }
@@ -508,12 +513,13 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             s.panel.fill_under = under;
             return;
         }
-        label(f, "Steady lines", &format!("{}%", s.panel.steady.round()));
-        let mut st = s.panel.steady;
+        let st = br::smoothing_of(s);
+        label(f, "Steady lines", &format!("{}%", (st * 100.0).round()));
+        let mut st = st * 100.0;
         if f.slider("canvas/settings/steady", &mut st, 0.0, 100.0, iw)
             .changed
         {
-            s.panel.steady = st.round();
+            br::set_smoothing(s, st / 100.0);
         }
         let flip = |list: &mut Vec<Tool>, on: bool| {
             list.retain(|t| *t != pressure_tool);

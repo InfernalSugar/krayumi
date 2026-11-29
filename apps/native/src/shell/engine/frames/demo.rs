@@ -82,8 +82,8 @@ pub fn paint(e: &mut Engine, s: &State, tracks: &[Track]) {
             } else {
                 layer_brush(name)
             };
-            st.brush = st.brushes.iter().position(|b| b == brush).unwrap_or(0);
-            st.brush_size = size;
+            st.brush_id = demo_brush(brush).into();
+            st.set_brush_px(size);
             st.colour = pencilpilot_ui::theme::hex(rgb);
             for line in lines {
                 // samples a few pixels apart, as a hand would give them
@@ -101,5 +101,16 @@ pub fn paint(e: &mut Engine, s: &State, tracks: &[Track]) {
                 e.up();
             }
         }
+    }
+}
+
+/// A demo brush's id in the library, by the name the demo gives it.
+fn demo_brush(name: &str) -> &'static str {
+    match name {
+        "Rough pencil" => "pencilpilot-rough-pencil",
+        "Liner" => "deevad-liner",
+        "Marker" => "aotz-040-marker",
+        "Airbrush" => "deevad-airbrush",
+        _ => "deevad-2b-pencil",
     }
 }

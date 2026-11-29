@@ -249,7 +249,7 @@ fn painting_undo_and_a_new_drawing_match_the_cpu() {
     assert!(apply(&mut e, &mut s, &Action::GoToFrame(8)));
     check("before", &mut e, &s, &g, &mut comp);
     s.tool = Tool::Brush;
-    s.brush_size = 12.0;
+    s.set_brush_px(12.0);
     e.down(&s, 20.0, 30.0, 0.9, (0.0, 0.0), 0);
     for i in 1..40 {
         e.moved(

@@ -334,7 +334,7 @@ mod tests {
 
     fn stroke(e: &mut Engine, s: &mut State, y: f32) {
         s.tool = Tool::Brush;
-        s.brush_size = 8.0;
+        s.set_brush_px(8.0);
         e.down(s, 20.0, y, 0.9, (0.0, 0.0), 0);
         for i in 1..30 {
             e.moved(20.0 + i as f32 * 4.0, y, 0.9, (0.0, 0.0), i * 4);

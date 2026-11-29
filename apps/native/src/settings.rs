@@ -27,6 +27,34 @@ pub enum Wheel {
     Zoom,
 }
 
+/// Steady lines: how much each painting tool's strokes are steadied, 0–1 (the current
+/// app's smoothing, one amount per tool: `pp.app.smoothing`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Smoothing {
+    pub brush: f32,
+    pub eraser: f32,
+    pub smudge: f32,
+}
+
+/// What the pointer shows over the canvas with a painting tool (the current app's cursor).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Cursor {
+    /// the brush's outline, its size and shape
+    #[default]
+    Outline,
+    Crosshair,
+    Dot,
+}
+
+/// A brush's own size and opacity, kept when each brush remembers its own.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct BrushSize {
+    pub size: f32,
+    pub opacity: f32,
+}
+
 /// How often unsaved work is copied for recovery (seconds; 0 = never), as the current app.
 pub const AUTOSAVE_CHOICES: [u32; 5] = [0, 10, 20, 60, 300];
 /// How big everything is, as the current app offers it.
@@ -41,6 +69,9 @@ pub const SIDE_MAX: u32 = 8192;
 pub const FPS_MAX: u32 = 60;
 /// The most recent projects the start page may show (as the current app).
 pub const RECENT_MAX: u32 = 50;
+
+/// How many brushes the picker's Recent keeps.
+pub const RECENT_BRUSHES: usize = 12;
 
 /// The whole-number settings and their ranges: a number given for one is rounded and kept
 /// within its range, as the current app cleans them (a fraction or a negative isn't lost
@@ -71,8 +102,24 @@ pub struct Settings {
     pub zoom_to_pointer: bool,
     /// how far each wheel step zooms (1 = normal)
     pub zoom_speed: f32,
-    /// the brush's line steadying, percent (the Brushes panel's slider, remembered)
-    pub steady_lines: f32,
+    /// Pen feel: how hard the pen has to press (the pressure's curve: below 1 a light touch
+    /// draws strong lines), 0.3–3
+    pub pressure_firmness: f32,
+    /// steady lines, per painting tool
+    pub smoothing: Smoothing,
+    /// the pointer over the canvas; kept while a stroke is drawn; a brush too small to
+    /// outline shows a crosshair (off: a dot)
+    pub cursor: Cursor,
+    pub cursor_while_painting: bool,
+    pub crosshair_when_small: bool,
+    /// the largest size the slider and keys go to (a multiple of the brush's own)
+    pub max_brush_size: f32,
+    /// each brush remembers its own size and opacity
+    pub per_brush_size: bool,
+    pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
+    /// the picker's favourite brushes, and those picked lately (newest first)
+    pub favourite_brushes: Vec<String>,
+    pub recent_brushes: Vec<String>,
     /// how often unsaved work is copied for recovery, seconds (0 = never)
     pub autosave_seconds: u32,
     /// earlier versions kept per project (0 = none)
@@ -104,7 +151,16 @@ impl Default for Settings {
             wheel: Wheel::Scroll,
             zoom_to_pointer: true,
             zoom_speed: 1.0,
-            steady_lines: 30.0,
+            pressure_firmness: 1.0,
+            smoothing: Smoothing::default(),
+            cursor: Cursor::Outline,
+            cursor_while_painting: true,
+            crosshair_when_small: false,
+            max_brush_size: crate::shell::engine::brushes::SIZE_TOP,
+            per_brush_size: false,
+            brush_sizes: Default::default(),
+            favourite_brushes: Vec::new(),
+            recent_brushes: Vec::new(),
             autosave_seconds: 20,
             versions_kept: 20,
             share_name: String::new(),
@@ -138,9 +194,35 @@ impl Settings {
         let finite = |v: f32, f: f32| if v.is_finite() { v } else { f };
         self.ui_scale = nearest(finite(self.ui_scale, d.ui_scale), &UI_SCALES);
         self.zoom_speed = nearest(finite(self.zoom_speed, d.zoom_speed), &ZOOM_SPEEDS);
-        self.steady_lines = finite(self.steady_lines, d.steady_lines)
-            .clamp(0.0, 100.0)
-            .round();
+        use crate::shell::engine::brushes as br;
+        self.pressure_firmness = finite(self.pressure_firmness, d.pressure_firmness)
+            .clamp(br::FIRMNESS.0, br::FIRMNESS.1);
+        for v in [
+            &mut self.smoothing.brush,
+            &mut self.smoothing.eraser,
+            &mut self.smoothing.smudge,
+        ] {
+            *v = finite(*v, 0.0).clamp(0.0, 1.0);
+        }
+        // (an old top of 6.06× is the new top, as the current app moves it)
+        self.max_brush_size = if self.max_brush_size == 6.06 {
+            br::SIZE_TOP
+        } else {
+            finite(self.max_brush_size, d.max_brush_size).clamp(0.5, br::SIZE_TOP)
+        };
+        self.brush_sizes
+            .retain(|k, v| k.len() < 200 && v.size.is_finite() && v.opacity.is_finite());
+        for v in self.brush_sizes.values_mut() {
+            v.size = v.size.clamp(br::SIZE_MIN, br::SIZE_TOP);
+            v.opacity = v.opacity.clamp(br::OPACITY_MIN, 1.0);
+        }
+        let tidy = |l: &mut Vec<String>, n: usize| {
+            let mut seen = std::collections::HashSet::new();
+            l.retain(|id| id.len() < 200 && seen.insert(id.clone()));
+            l.truncate(n);
+        };
+        tidy(&mut self.favourite_brushes, 400);
+        tidy(&mut self.recent_brushes, RECENT_BRUSHES);
         // (as the current app: one of the choices, else the default)
         if !AUTOSAVE_CHOICES.contains(&self.autosave_seconds) {
             self.autosave_seconds = d.autosave_seconds;

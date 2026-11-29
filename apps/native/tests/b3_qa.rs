@@ -247,8 +247,8 @@ fn op(e: &mut Engine, s: &mut State, o: &str, si: usize, ci: usize, arg: &str) {
 fn stroke(e: &mut Engine, s: &mut State, y: f32) {
     let k = e.painter.width() as f32 / 640.0;
     s.tool = Tool::Brush;
-    s.brush = 2;
-    s.brush_size = 8.0 * k;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(8.0 * k);
     let n = 30u32;
     for i in 0..=n {
         let ph = match i {

@@ -311,6 +311,14 @@ impl Ui {
             self.pictures.clear();
             self.shown.clear();
         }
+        // the atlas filled up (many pictures: the brush library's): it starts over, and what
+        // shows now goes in again
+        if self.text.full {
+            self.text.start_over();
+            self.icons.clear();
+            self.pictures.clear();
+            self.shown.clear();
+        }
         self.text.new_pass();
         self.now = Instant::now();
         self.next_at = None;
@@ -827,6 +835,29 @@ impl Frame<'_> {
         if let Some(uv) = uv {
             self.put(Quad::image(r.x, r.y, r.w, r.h, uv, 1.0));
         }
+    }
+
+    /// A picture that never changes under its `key` (a new picture gets a new key): its
+    /// pixels are only read the first time (or after the atlas starts over), so many can
+    /// show every pass at no cost.
+    pub fn picture_kept(&mut self, key: &str, w: u32, h: u32, rgba: &[u8], r: Rect) {
+        if let Some(&(_, w0, h0, Some(uv))) = self.ui.pictures.get(key)
+            && (w0, h0) == (w, h)
+        {
+            self.put(Quad::image(r.x, r.y, r.w, r.h, uv, 1.0));
+            return;
+        }
+        self.picture(key, w, h, rgba, r);
+        // (didn't fit: the atlas starts over next pass, which comes at once)
+        if self.ui.text.full {
+            self.ui.next_at = Some(self.ui.now);
+        }
+    }
+
+    /// Asks for another pass at `at` (or sooner, if one was asked for already): work done
+    /// elsewhere (pictures drawn off the thread) shows then.
+    pub fn again_at(&mut self, at: Instant) {
+        self.ui.next_at = Some(self.ui.next_at.map_or(at, |n| n.min(at)));
     }
 
     /// A square icon button (`size` logical px); `on` shows it picked. Its `label` shows as

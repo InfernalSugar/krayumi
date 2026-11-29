@@ -161,8 +161,8 @@ fn file(e: &mut Engine, s: &mut State, item: &str) -> bool {
 
 fn stroke(e: &mut Engine, s: &mut State, y: f32) {
     s.tool = Tool::Brush;
-    s.brush = 2;
-    s.brush_size = 12.0;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(12.0);
     let w = e.painter.width() as f32;
     for i in 0..=40u32 {
         let ph = match i {
