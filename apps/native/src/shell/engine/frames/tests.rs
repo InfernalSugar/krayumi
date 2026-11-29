@@ -1091,3 +1091,52 @@ fn a_layers_stage_is_set_sorted_and_undone() {
     }
     assert!(s.stages.is_empty(), "{:?}", s.stages);
 }
+
+#[test]
+fn a_stage_view_leaves_layers_out_of_the_canvas_only() {
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    let at = |s: &State, n: &str| s.layers.iter().position(|l| l.name == n).unwrap();
+    let id = |s: &State, n: &str| s.sheet.tracks[at(s, n)].layer;
+    s.stages.insert(id(&s, "Rough"), "rough".into());
+    s.stages.insert(id(&s, "Tie-down"), "tiedown".into());
+    s.stages.insert(id(&s, "Clean"), "clean".into());
+    // (Background has none: it shows in every view)
+    s.stage_view = "final".into();
+    let mut hidden = view_hidden_layers(&s);
+    hidden.sort();
+    let mut want = vec![id(&s, "Rough"), id(&s, "Tie-down")];
+    want.sort();
+    assert_eq!(hidden, want);
+    e.tick(&mut s, Instant::now());
+    let mut seen = e.painter.view_hidden();
+    seen.sort();
+    assert_eq!(seen, want, "the engine leaves them out");
+    assert!(
+        s.layers.iter().all(|l| l.visible),
+        "their eyes don't change"
+    );
+    // a shown layer clipped to a left-out one brings it in
+    let rough = at(&s, "Rough");
+    if rough > 0 {
+        s.layers[rough - 1].clip = true;
+        s.stages.remove(&s.sheet.tracks[rough - 1].layer);
+        assert!(!view_hidden_layers(&s).contains(&id(&s, "Rough")));
+        s.layers[rough - 1].clip = false;
+    }
+    // a view of one stage: a new layer goes in it
+    s.stage_view = "rough".into();
+    assert_eq!(single_stage(&s).as_deref(), Some("rough"));
+    e.apply(&mut s, &Action::NewLayer);
+    e.tick(&mut s, Instant::now());
+    let new = s.sheet.tracks[s.active_layer].layer;
+    assert_eq!(s.stages.get(&new).map(String::as_str), Some("rough"));
+    // custom: picked stages, in order; All: nothing left out
+    s.stage_view = "custom".into();
+    s.view_custom = vec!["clean".into()];
+    assert!(view_hidden_layers(&s).contains(&id(&s, "Rough")));
+    s.stage_view = "all".into();
+    assert!(view_hidden_layers(&s).is_empty());
+    e.tick(&mut s, Instant::now());
+    assert!(e.painter.view_hidden().is_empty());
+}

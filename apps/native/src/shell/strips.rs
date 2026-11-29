@@ -1726,6 +1726,65 @@ fn show_items(s: &State) -> Vec<M> {
     v
 }
 
+/// The stage view's menu: the presets, then stages picked one by one (a custom view).
+fn stage_items(s: &State) -> Vec<M> {
+    let mut v = vec![M::Head("Show on the canvas".into())];
+    v.extend(
+        frames::VIEW_PRESETS
+            .iter()
+            .map(|(id, n, _)| item(n, check(s.stage_view == *id))),
+    );
+    v.push(M::Sep);
+    v.push(M::Head("Or these stages".into()));
+    v.extend(frames::STAGE_NAMES.iter().map(|(k, n)| {
+        item(
+            &stage_layers(n),
+            check(s.stage_view == "custom" && s.view_custom.iter().any(|c| c == k)),
+        )
+    }));
+    v
+}
+
+/// A stage in the custom half of the stage menu ("Rough layers").
+fn stage_layers(n: &str) -> String {
+    match n {
+        "Tone lines" => "Tone-line layers".into(),
+        n => format!("{n} layers"),
+    }
+}
+
+/// A stage view picked: a preset, or a stage put in (or out of) the custom view; the
+/// active layer moved into the view when it's left out.
+fn stage_picked(s: &mut State, p: &str) {
+    if let Some((id, ..)) = frames::VIEW_PRESETS.iter().find(|(_, n, _)| *n == p) {
+        s.stage_view = id.to_string();
+    } else if let Some((k, _)) = frames::STAGE_NAMES
+        .iter()
+        .find(|(_, n)| stage_layers(n) == p)
+    {
+        if s.stage_view != "custom" {
+            s.stage_view = "custom".into();
+            s.view_custom.clear();
+        }
+        if let Some(i) = s.view_custom.iter().position(|c| c == k) {
+            s.view_custom.remove(i);
+        } else {
+            s.view_custom.push(k.to_string());
+        }
+    }
+    let hidden = frames::view_hidden_layers(s);
+    let active = s.sheet.tracks.get(s.active_layer).map(|t| t.layer);
+    if active.is_some_and(|a| hidden.contains(&a))
+        && let Some(i) = s
+            .sheet
+            .tracks
+            .iter()
+            .position(|t| !hidden.contains(&t.layer))
+    {
+        s.active_layer = i;
+    }
+}
+
 fn play_items(s: &State) -> Vec<M> {
     let mut v = vec![M::Head("Play".into())];
     v.extend(
@@ -1770,7 +1829,9 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
     let show = show_label(s.strips.show);
     let show_w = dropdown(f, "", None, None, Some(show), RAISED, ON_DARK).0;
     let cam_w = dropdown(f, "", None, Some((CAMERA, 16.0)), None, RAISED, ON_DARK).0;
-    let view_w = onion_w + show_w + cam_w + 2.0 * gap;
+    let stage = format!("Stage: {}", frames::view_name(s));
+    let stage_w = dropdown(f, "", None, None, Some(&stage), RAISED, ON_DARK).0;
+    let view_w = onion_w + show_w + stage_w + cam_w + 3.0 * gap;
     let loop_w = dropdown(f, "", None, Some((LOOP, 14.0)), None, RAISED, ON_DARK).0;
     let fps = format!("{} fps", s.fps);
     let fps_w = dropdown(f, "", None, None, Some(&fps), RAISED, ON_DARK).0;
@@ -1837,6 +1898,24 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
     hit(s, "strips/show", r);
     menu_button(f, s, "strips/show-menu", res, &show_items(s), r, strip);
     x += show_w + gap;
+    // the stage view (the canvas shows these stages' layers; layers with none always show)
+    let (stage_bg, stage_fg) = if s.stage_view == "all" {
+        (RAISED, ON_DARK)
+    } else {
+        (hex(0x3D6BFF), WHITE)
+    };
+    let (_, res, r) = dropdown(
+        f,
+        "strips/stage",
+        Some((x, cy)),
+        None,
+        Some(&stage),
+        stage_bg,
+        stage_fg,
+    );
+    hit(s, "strips/stage", r);
+    menu_button(f, s, "strips/stage-menu", res, &stage_items(s), r, strip);
+    x += stage_w + gap;
     // the camera: its frame over the canvas on or off; ▾ or a right-click: the cut's camera
     // (the Cut window)
     let shown = s.cuts.show_camera && (s.cuts.open_cut().camera.is_some() || s.cuts.safe_areas);
@@ -1974,6 +2053,9 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
     }
     if let Some(p) = show_menu(f, "strips/show-menu", &show_items(s)) {
         s.strips.show = SHOW.iter().position(|t| *t == p).unwrap_or(0);
+    }
+    if let Some(p) = show_menu(f, "strips/stage-menu", &stage_items(s)) {
+        stage_picked(s, &p);
     }
     if let Some(p) = show_menu(f, "strips/play-menu", &play_items(s)) {
         if let Some(i) = PLAY_RANGES.iter().position(|t| *t == p) {
@@ -2559,6 +2641,7 @@ impl OpenAny for Frame<'_> {
             "strips/ruler-menu",
             "strips/onion-menu",
             "strips/show-menu",
+            "strips/stage-menu",
             "strips/play-menu",
             "strips/fps-menu",
             "strips/layer-pick",
@@ -3094,6 +3177,27 @@ mod tests {
         let items = show_items(&h.s);
         h.pick(&items, r.x, r.y, 3);
         assert_eq!(h.s.strips.show, 2);
+        // Stage ▾: Final (a preset), then the custom view's stages
+        h.click("strips/stage");
+        let r = h.at("strips/stage");
+        let items = stage_items(&h.s);
+        let at = |items: &[M], t: &str| {
+            items
+                .iter()
+                .position(|m| matches!(m, M::Item(x, _) if x == t))
+                .unwrap()
+        };
+        h.pick(&items, r.x, r.y, at(&items, "Final"));
+        assert_eq!(h.s.stage_view, "final");
+        h.click("strips/stage");
+        let items = stage_items(&h.s);
+        h.pick(&items, r.x, r.y, at(&items, "Rough layers"));
+        assert_eq!(h.s.stage_view, "custom");
+        assert_eq!(h.s.view_custom, ["rough"]);
+        h.click("strips/stage");
+        let items = stage_items(&h.s);
+        h.pick(&items, r.x, r.y, at(&items, "All"));
+        assert_eq!(h.s.stage_view, "all");
         // a layer's name: a click picks it, a right-click opens its options
         h.click("strips/layer/2");
         assert_eq!(h.s.active_layer, 2);

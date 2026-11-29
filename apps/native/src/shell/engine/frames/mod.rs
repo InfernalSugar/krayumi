@@ -411,6 +411,8 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
         }
     }
     derive(s);
+    // the stage view: the layers it leaves out (a view: the document doesn't change)
+    e.painter.set_view_hidden(&view_hidden_layers(s));
     let now = Instant::now();
     // 1. what the interface changed
     if e.frames.last.len() == s.layers.len() {
@@ -877,9 +879,15 @@ pub fn onion_entries(s: &State) -> Vec<u32> {
         Onion::rgb(&o.before_colour, ONION_BEFORE),
         Onion::rgb(&o.after_colour, ONION_AFTER),
     );
+    // (a stage view: only its layers' drawings)
+    let left_out = view_hidden_layers(s);
     let which: Vec<usize> = if o.all_layers() {
         (0..s.sheet.tracks.len())
-            .filter(|&i| s.sheet.tracks[i].kind == 'C' && s.layers.get(i).is_none_or(|l| l.visible))
+            .filter(|&i| {
+                s.sheet.tracks[i].kind == 'C'
+                    && s.layers.get(i).is_none_or(|l| l.visible)
+                    && !left_out.contains(&s.sheet.tracks[i].layer)
+            })
             .collect()
     } else {
         vec![s.active_layer]
@@ -1019,6 +1027,10 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             let new = e.painter.add_layer(&format!("Layer {n}"));
             if new != 0 {
                 activate = Some(new);
+                // (a view of one stage: the new layer is in it, as the current app makes it)
+                if let Some(st) = single_stage(s) {
+                    s.stages.insert(new, st);
+                }
             }
             true
         }
@@ -1159,6 +1171,91 @@ pub const STAGE_NAMES: [(&str, &str); 8] = [
     ("shade", "Shading"),
     ("comp", "Compositing"),
 ];
+
+/// The stage views (the current app's `VIEW_PRESETS`): id, name, the stages shown (None:
+/// every layer). Tone lines show while colouring and shading, never in the final picture.
+pub const VIEW_PRESETS: [(&str, &str, Option<&[&str]>); 8] = [
+    ("all", "All", None),
+    ("board", "Storyboard", Some(&["board"])),
+    ("rough", "Rough", Some(&["rough"])),
+    ("tiedown", "Tie-down", Some(&["tiedown"])),
+    ("clean", "Clean-up", Some(&["clean"])),
+    ("colour", "Colour", Some(&["clean", "tone", "flats"])),
+    (
+        "shading",
+        "Shading",
+        Some(&["clean", "tone", "flats", "shade"]),
+    ),
+    ("final", "Final", Some(&["clean", "flats", "shade", "comp"])),
+];
+
+/// The stages the view shows (None: every layer).
+pub fn view_stages(s: &State) -> Option<Vec<String>> {
+    if s.stage_view == "custom" {
+        return Some(
+            ppstudio::STAGES
+                .iter()
+                .filter(|st| s.view_custom.iter().any(|c| c == *st))
+                .map(|st| st.to_string())
+                .collect(),
+        );
+    }
+    VIEW_PRESETS
+        .iter()
+        .find(|(id, ..)| *id == s.stage_view)
+        .and_then(|(_, _, st)| *st)
+        .map(|st| st.iter().map(|x| x.to_string()).collect())
+}
+
+/// The view's name ("Custom" for picked stages).
+pub fn view_name(s: &State) -> &'static str {
+    if s.stage_view == "custom" {
+        return "Custom";
+    }
+    VIEW_PRESETS
+        .iter()
+        .find(|(id, ..)| *id == s.stage_view)
+        .map_or("All", |(_, n, _)| n)
+}
+
+/// The one stage the view shows (a new layer goes in it), if it shows one.
+pub fn single_stage(s: &State) -> Option<String> {
+    view_stages(s)
+        .filter(|v| v.len() == 1)
+        .map(|mut v| v.remove(0))
+}
+
+/// The layers the view leaves out (the painter's ids), as the current app's
+/// `layersInView`: a layer with no stage always shows; a shown layer clipped to one left out
+/// brings that one in (or what's clipped to it wouldn't show).
+pub fn view_hidden_layers(s: &State) -> Vec<u32> {
+    let Some(want) = view_stages(s) else {
+        return Vec::new();
+    };
+    let ids: Vec<u32> = s.sheet.tracks.iter().map(|t| t.layer).collect();
+    // (top first: a layer's clip base is the nearest unclipped layer under it, after it)
+    let mut show: Vec<bool> = ids
+        .iter()
+        .map(|id| s.stages.get(id).is_none_or(|st| want.contains(st)))
+        .collect();
+    for i in 0..ids.len() {
+        if !show[i] || !s.layers.get(i).is_some_and(|l| l.clip) {
+            continue;
+        }
+        let mut b = i + 1;
+        while b < ids.len() && s.layers.get(b).is_some_and(|l| l.clip) {
+            b += 1;
+        }
+        if b < ids.len() {
+            show[b] = true;
+        }
+    }
+    ids.iter()
+        .zip(&show)
+        .filter(|(id, on)| !**on && **id != 0)
+        .map(|(id, _)| *id)
+        .collect()
+}
 
 /// A stage for a layer from its name and kind (the current app's `guessStage`: name
 /// patterns in order — a "Shadow (Lines)" layer is shading —, then a line layer: clean-up,
