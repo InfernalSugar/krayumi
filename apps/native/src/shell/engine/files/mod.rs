@@ -523,6 +523,7 @@ pub(super) fn replace(e: &mut Engine, s: &mut State, painter: Painter) {
     s.view.doc_h = painter.height();
     e.painter = painter;
     e.frames = Default::default();
+    e.lines = Default::default();
     e.tools = Default::default();
     e.float = None;
     e.stroking = None;

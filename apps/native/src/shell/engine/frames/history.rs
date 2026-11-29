@@ -150,20 +150,31 @@ pub fn redo(e: &mut Engine, s: &mut State) -> bool {
 fn step(e: &mut Engine, s: &mut State, redo: bool) -> bool {
     // (a change not recorded yet is a step first, as in the current app)
     record(e, s, false);
-    let note = if redo {
-        e.painter.redo_note()
+    let notes = if redo {
+        e.painter.redo_notes()
     } else {
-        e.painter.undo_note()
+        e.painter.undo_notes()
     };
     let done = if redo {
         e.painter.redo()
     } else {
         e.painter.undo()
     };
-    if !done || note == 0 {
+    if !done {
         return done;
     }
-    let Some((before, after)) = e.frames.undo.notes.get(&note).cloned() else {
+    // line strokes the step held come out of the line data, or go back in
+    for &n in notes
+        .iter()
+        .filter(|n| super::super::lines::Lines::is_note(**n))
+    {
+        e.lines.set_done(n, redo);
+    }
+    let Some((before, after)) = notes
+        .iter()
+        .find_map(|n| e.frames.undo.notes.get(n))
+        .cloned()
+    else {
         return done;
     };
     put(e, s, if redo { &after } else { &before });

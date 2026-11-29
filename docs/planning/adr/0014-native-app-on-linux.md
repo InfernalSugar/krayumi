@@ -593,26 +593,50 @@ layers panel has its basics; timeline edits undo with painting.
 - **Menu items nothing handled, hidden:** Cycle…, Add a marker, Markers…, Pin this frame,
   Unpin all, Show as outlines, Lip sync from a sound…, New cut, New scene, the camera, pin
   and flip buttons.
+- **The budget misses of the first pass, fixed:**
+  - **Pen on a styled layer** (19.5–35.6 / 34–60 ms p99): the frame's work was the engine
+    restyling around the stroke: 3–35 ms a frame for one or two changed tiles. Two causes in
+    `crates/brush` `style.rs`: every pixel looked its tile (and its mask's) up in the layer's
+    map, and a few rows of tiles were styled as one band on one core. Now tiles are looked up
+    once a tile and a short span is styled a row a band, side by side: 3.1 / 17.6 ms (p50 /
+    p99, a 4K stroke, release) → 0.34 / 0.68 ms. The restyled tiles reach the GPU as the
+    painter says them (`Changes::styled`), not every tile changed some other way. The rare
+    slow frame had widened the pacer's margin (5 ms against 2 without styles): it's 2.6–3.1 ms
+    now.
+  - **Resting after scrubbing** no longer styles a styled layer's new drawing whole on the
+    window's thread (~40–60 ms at 4K): with the GPU compositing, the painter leaves it
+    (`Painter::set_defer_restyle`; the GPU has it styled ahead on other threads) and styles
+    only what changes after; its own picture styles the rest when something needs it
+    (`flush`: saving, the eyedropper, a PNG), or at once when the CPU composites again.
+  - **Memory:** ~70 MiB of it was freed tiles held in the allocator's per-thread arenas (the
+    threads decoding and styling ahead free hundreds of tiles a moment after making them).
+    The allocator is kept to two arenas (`crates/window` `memory`, glibc only, set before any
+    thread starts): 594–617 → 535–547 MiB.
+  - **The 60 Hz pen on an unstyled layer of the styled project** (39–50 ms in two of three
+    runs): not found to be the app. Those runs shared the machine with a QA build and another
+    app instance (their load wasn't recorded; the styled-layer runs just before them were at
+    load 7–8). Run again with each run started at load ≤ 2.5, all six are within budget,
+    before the other fixes (19.2–19.4 ms) and after (below), with each frame's own work
+    under 1.7 ms (`--stats` `workNs`) and nothing missed.
 - **Measured** (release, headless mutter 1440 × 900, private D-Bus; the 4K × 20 layers project
-  with three full-canvas masks, two groups, two adjustment layers and, "styled", an outline
-  on an animated layer and a drop shadow on a still: `fidelity_tests::make_fx_4k`; 3 runs
-  each, the range; load average 1.6–5 unless said):
+  with three full-canvas masks, two groups, two adjustment layers and, "styled", an outline on
+  an animated layer and a drop shadow on a still: `fidelity_tests::make_fx_4k`; 3 runs each,
+  each started at load average ≤ 2.5, the range):
 
   | What | Budget | Styled | Without the styles |
   |---|---|---|---|
-  | Scrubbing 165 Hz: frame change work p50 / p99 | the display's rate | 1.3–1.5 / 6.4–7.9 ms | 1.5–1.6 / 5.1–5.5 ms |
-  | — key to shown p99; never shown; changes over 1.5 refreshes apart | | 8.1–9.3 ms; 0; 2 of 45 | 7.2–7.5 ms; 0; 1 of 45 |
-  | Scrubbing 60 Hz: key to shown p99; never shown | | 7.6–10.6 ms; 0 | 4.8–8.1 ms; 0 |
-  | Playback 24 fps, 165 / 60 Hz: skipped; worst against its time | 0; 3.03 / 8.33 ms | 0; 2.1–2.3 / 0.8–1.7 ms | 0; 0.9–3.1 / 2.6–3.3 ms |
-  | — first frame; CPU of one core | 0.5 s; 25 % | 49–50 ms; 4 % | 49–50 ms; 4 % |
-  | Memory (PSS) open / playing | 600 MiB (peak 1 GB) | 594–611 MiB | 517–521 MiB |
-  | Pen to screen p99, 165 / 60 Hz, on an unstyled layer | 10.06 / 20.67 ms | 8.5–9.5 / 19.2–50 ms (60 Hz: two of three runs 39–50, missed 3) | 8.5 / 19.1–20.3 ms, 0 missed |
-  | Pen to screen p99, 165 / 60 Hz, **on the outlined layer** | 10.06 / 20.67 ms | **19.5–35.6 / 34–60 ms, 67–148 / 2–33 missed** | — |
+  | Scrubbing 165 Hz: frame change work p50 / p99 | the display's rate | 1.4–1.5 / 6.7–6.9 ms | 1.6–2.0 / 5.5–5.8 ms |
+  | — key to shown p99; never shown; changes over 1.5 refreshes apart | | 8.0–9.1 ms; 0; 0–2 of 45 | 5.2–7.2 ms; 0; 1 |
+  | Scrubbing 60 Hz: key to shown p99; never shown | | 7.4–8.7 ms; 0 | 3.7–8.5 ms; 0 |
+  | Playback 24 fps, 165 / 60 Hz: skipped; worst against its time | 0; 3.03 / 8.33 ms | 0; 1.3–1.8 / 1.9–2.1 ms | 0; 1.4–1.9 / 2.3–4.1 ms |
+  | — first frame; CPU of one core | 0.5 s; 25 % | 49 ms; 4 % | 49–50 ms; 4 % |
+  | Memory (PSS) open / playing, peak | 600 MiB (peak 1 GB) | 535–547 MiB | 500–510 MiB |
+  | Pen to screen p99 on the outlined layer, 165 / 60 Hz | 10.06 / 20.67 ms | 9.2–10.0 / 19.7–19.9 ms; missed 0–2 / 0 | — |
+  | Pen to screen p99 on an unstyled layer, 165 / 60 Hz | 10.06 / 20.67 ms | 8.5–8.6 / 19.2–19.3 ms; 0 missed | 8.4–8.5 / 19.1–19.3 ms; 0 missed |
 
-  The first styled runs (with the machine loaded by other builds, load average 100–370, and
-  another app instance taking a core) had scrubbing stalls of 0.6–0.8 s at 165 Hz; repeated
-  with the machine quiet they were gone (above). Memory: the three full-canvas masks are
-  ~190 MiB of it.
+  The baseline projects with this build (3 runs): 4K × 20 layers scrubbing work p99 5.4–5.9
+  ms, key to shown p99 3.5–3.8 ms; 500 drawings 4.1–4.6 / 2.4–4.1 ms; playback 0 skipped,
+  worst 0.5–0.6 / 0.1–0.2 ms; PSS 347–352 / 170–171 MiB.
 - **Chosen (owner may change):**
   - Painting on a line layer here makes it a plain layer when saved (its strokes left out),
     as the current app does for other paint on it; plain layers' strokes become plain pixels
@@ -629,12 +653,9 @@ layers panel has its basics; timeline edits undo with painting.
     (others' later changes too), as in the current app.
   - A timeline change made by the same action as a painter step undoes with it.
 - **Open:**
-  - Drawing on a styled layer at 4K misses the pen budget (the engine restyles around the
-    stroke on the window's thread every frame); drawing on the project's other layers doesn't.
-    The 60 Hz pen runs on the unstyled layer of the styled project were uneven (two of three
-    over); not explained yet.
-  - The painter's own restyle after a frame rests (it shows the frame's drawings) costs a full
-    restyle of animated styled layers (~60 ms at 4K) on the window's thread.
+  - Drawing on a styled layer at 4K is within budget but close at 165 Hz (p99 9.2–10.0 ms,
+    0–2 missed frames): the outline is still styled around the stroke on the window's
+    thread.
   - Not built: editing styles, making or editing adjustment layers, converting text and line
     layers to pixels, editable line layers themselves; File › Import… still does nothing; the
     Scene and Cut trays keep their placeholders (the multi-cut model).

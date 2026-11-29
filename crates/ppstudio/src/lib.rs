@@ -411,6 +411,10 @@ pub struct Manifest {
     pub active_layer: u32,
     pub timeline: Timeline,
     pub drawings: BTreeMap<String, Drawing>,
+    /// masks of layers that have no drawings of their own (adjustment layers in an
+    /// animation), by layer id; a drawing's own `mask` is its layer's otherwise
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub layer_masks: BTreeMap<u32, Vec<TileRef>>,
     /// the app's own settings (current brush, colour, view…), kept as given
     #[serde(default)]
     pub extra: serde_json::Value,
@@ -532,6 +536,7 @@ impl Project {
                     palettes: Vec::new(),
                 },
                 drawings: BTreeMap::new(),
+                layer_masks: BTreeMap::new(),
                 extra: serde_json::Value::Null,
                 timelapse: Vec::new(),
                 fonts: Vec::new(),
@@ -739,6 +744,16 @@ impl Project {
         Ok(px)
     }
 
+    /// A layer's mask kept with the layer ([`Manifest::layer_masks`]), as one grey byte a
+    /// canvas pixel.
+    pub fn layer_mask(&self, layer: u32) -> Result<Option<Vec<u8>>> {
+        self.manifest
+            .layer_masks
+            .get(&layer)
+            .map(|m| self.paste(m, 1, 255))
+            .transpose()
+    }
+
     /// A drawing as whole-canvas pixels: RGBA8 (transparent where empty) and its mask.
     pub fn drawing(&self, id: &str) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
         let d = self
@@ -891,6 +906,16 @@ impl Project {
                 }
             }
         }
+        for (layer, refs) in &m.layer_masks {
+            if !m.layers.iter().any(|l| l.id == *layer) {
+                return Err(Error::Invalid(format!("a mask names layer {layer}")));
+            }
+            for r in refs {
+                if !self.tiles.contains_key(&r.hash) {
+                    return Err(Error::Invalid(format!("missing tile {}", r.hash)));
+                }
+            }
+        }
         for d in m.drawings.values() {
             let refs = d.tiles.iter().chain(d.mask.iter().flatten());
             for r in refs {
@@ -925,6 +950,7 @@ impl Project {
             .drawings
             .values()
             .flat_map(|d| d.tiles.iter().chain(d.mask.iter().flatten()))
+            .chain(self.manifest.layer_masks.values().flatten())
             .map(|r| &r.hash)
             .collect();
         used.sort();

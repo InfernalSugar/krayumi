@@ -197,6 +197,9 @@ fn fx_project() -> Project {
     );
     l.push(map);
     p.manifest.layers = l;
+    // the hue adjustment through a mask (kept with the layer: it has no drawings)
+    let refs = p.put_mask(&gradient_mask(2)).unwrap();
+    p.manifest.layer_masks.insert(11, refs);
     p.manifest.groups = vec![
         Group {
             id: 7,
@@ -289,9 +292,11 @@ fn current_app(p: &Project, frame: u32) -> (Painter, Vec<u8>) {
         props.clip = l.clip;
         props.style = spec::layer_style(l.style.as_ref());
         q.set_layer_props(id, props, false);
-        if let Some(d) = first.cels.get(&l.id)
-            && let Some(mask) = p.drawing(d).unwrap().1
-        {
+        let mask = match first.cels.get(&l.id) {
+            Some(d) => p.drawing(d).unwrap().1,
+            None => p.layer_mask(l.id).unwrap(),
+        };
+        if let Some(mask) = mask {
             q.restore_mask(id, &mask);
         }
     }
@@ -367,9 +372,19 @@ fn masks_groups_adjustments_and_styles_look_as_in_the_current_app() {
     // what was read: the masks, the groups, the adjustment layers, the styles
     let painter_layers = e.painter.layers();
     assert_eq!(painter_layers.len(), 11);
+    // (two layers' own, and every adjustment layer's: the hue one's from the file)
     assert_eq!(
         painter_layers.iter().filter(|l| l.has_mask()).count(),
         2 + 3
+    );
+    let hue = painter_layers
+        .iter()
+        .find(|l| l.props.name == "Hue")
+        .unwrap()
+        .id;
+    assert!(
+        !e.painter.mask_tiles(hue).is_empty(),
+        "the adjustment layer's mask read"
     );
     assert_eq!(
         painter_layers
@@ -476,6 +491,12 @@ fn every_kind_of_layer_round_trips_untouched() {
         );
     }
     assert_eq!(after.lines, before.lines, "line data kept");
+    assert!(after.layer_mask(11).unwrap().is_some());
+    assert_eq!(
+        after.layer_mask(11).unwrap(),
+        before.layer_mask(11).unwrap(),
+        "an adjustment layer's mask kept"
+    );
     assert_eq!(
         after.manifest.timeline.scenes,
         before.manifest.timeline.scenes
@@ -487,12 +508,9 @@ fn every_kind_of_layer_round_trips_untouched() {
 use pencilpilot_together::lines::{LineStroke, STRIDE, decode_lines, encode_lines};
 
 fn liner() -> hokusai::Brush {
-    let mut b = hokusai::myb::from_str(include_str!(
-        "../../../../../web/static/brushes/deevad-liner.myb"
-    ))
-    .unwrap();
-    brush::set_brush_rgb(&mut b, 30, 30, 40);
-    b
+    // (as the current app sets a brush up to draw a line stroke: its size, opacity, colour)
+    let src = super::super::brush_by_id("deevad-liner").unwrap();
+    super::super::lines::replay_brush(&src, 1.0, 1.0, [0x1e, 0x1e, 0x28])
 }
 
 /// A wavy line's points as line data keeps them (x, y, pressure, tilt x, tilt y, time).
@@ -540,11 +558,15 @@ fn all_tiles(w: u32, h: u32) -> Vec<i32> {
 /// The strokes replayed into the layer as the current app replays them for any line edit
 /// (`lines_begin`, `lines_stroke` for each, `lines_commit`): how many pixels come out
 /// visibly other than they were (by more than the 8-bit file's rounding).
-fn replay(q: &mut Painter, layer: u32, strokes: &[LineStroke], b: &hokusai::Brush) -> usize {
+fn replay(q: &mut Painter, layer: u32, strokes: &[LineStroke], _b: &hokusai::Brush) -> usize {
     let before = q.layer_rgba(layer);
     assert!(q.lines_begin(layer, &all_tiles(q.width(), q.height())));
     for s in strokes {
-        q.lines_stroke(b, s.seed, &s.pts, 0);
+        let src = super::super::brush_by_id(&s.brush).expect("a brush this app has");
+        let n = u32::from_str_radix(&s.color[1..], 16).unwrap();
+        let rgb = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+        let b = super::super::lines::replay_brush(&src, s.size as f32, s.opacity as f32, rgb);
+        q.lines_stroke(&b, s.seed, &s.pts, 0);
     }
     assert!(q.lines_commit());
     let after = q.layer_rgba(layer);
@@ -634,7 +656,9 @@ fn lines_project(b: &hokusai::Brush) -> Project {
         line("a2", 12, wave(90.0, 1.0)),
     ];
     let ink2 = [line("b1", 21, wave(130.0, 2.0))];
-    for (name, strokes) in [("D2", &ink[..]), ("D4", &ink2[..])] {
+    // (Ink's second drawing, on frame 2: never painted on here)
+    let ink_b = [line("e1", 51, wave(60.0, 2.5))];
+    for (name, strokes) in [("D2", &ink[..]), ("D4", &ink2[..]), ("D5", &ink_b[..])] {
         let id = q.add_line_layer("lines");
         assert!(q.lines_begin(id, &all_tiles(W, H)));
         for s in strokes {
@@ -679,10 +703,10 @@ fn lines_project(b: &hokusai::Brush) -> Project {
         cuts: vec![Cut {
             name: "Cut 1".into(),
             tracks: [
-                (1, vec![ex("D1", 1)]),
-                (2, vec![ex("D2", 1)]),
-                (3, vec![ex("D3", 1)]),
-                (4, vec![ex("D4", 1)]),
+                (1, vec![ex("D1", 2)]),
+                (2, vec![ex("D2", 1), ex("D5", 1)]),
+                (3, vec![ex("D3", 2)]),
+                (4, vec![ex("D4", 2)]),
             ]
             .into(),
             ..Default::default()
@@ -740,15 +764,20 @@ fn painting_over_editable_strokes_never_leaves_strokes_the_pixels_dont_follow() 
     let back = Project::open(&out).unwrap();
     // read as the current app reads it: strokes it would draw from all make the pixels
     assert_eq!(strokes_not_followed(&back, &b), Vec::<String>::new());
-    // the line layer painted on is a plain layer now, its strokes gone (as the current
-    // app's own painting there would leave it); the plain layer's strokes became plain
-    // pixels; the line layer left alone is as it was
+    // the line layer painted on is still one, the brush stroke its third editable stroke
+    // (as the current app's own painting there leaves it); the plain layer's strokes became
+    // plain pixels where it was painted; the line layer left alone is as it was
     let lay = |n: &str| back.manifest.layers.iter().find(|l| l.name == n).unwrap();
-    assert!(!lay("Ink").lines);
+    assert!(lay("Ink").lines);
     assert!(lay("Ink 2").lines);
-    assert!(!back.lines.contains_key("D2"));
+    let ink = decode_lines(&back.lines["D2"]).unwrap();
+    assert_eq!(ink.len(), 3);
+    assert_eq!(ink[..2], decode_lines(&made.lines["D2"]).unwrap()[..]);
+    assert_eq!(ink[2].brush, "deevad-2b-pencil");
     assert!(!back.lines.contains_key("D3"));
     assert_eq!(back.lines["D4"], made.lines["D4"]);
+    // a drawing of the painted layer that wasn't painted keeps its line data as it was
+    assert_eq!(back.lines["D5"], made.lines["D5"]);
     // the pixels the native app showed are the file's
     for (n, px) in &shown {
         let got = back.drawing(n).unwrap().0;
@@ -764,15 +793,38 @@ fn painting_over_editable_strokes_never_leaves_strokes_the_pixels_dont_follow() 
     // what the old saving did (the strokes kept as they were) damages the file: the
     // current app would draw them over the new paint
     let mut old = back.clone();
-    old.manifest
-        .layers
-        .iter_mut()
-        .find(|l| l.name == "Ink")
-        .unwrap()
-        .lines = true;
     old.lines.insert("D2".into(), made.lines["D2"].clone());
     old.lines.insert("D3".into(), made.lines["D3"].clone());
     assert_eq!(strokes_not_followed(&old, &b), vec!["D2", "D3"]);
+
+    // other paint on the line layer (the Eraser here: not a line stroke) makes it a plain
+    // layer, as the current app asks to; only its painted drawing loses its strokes
+    let (mut e, mut s) = opened(&path);
+    let i = s.layers.iter().position(|l| l.name == "Ink").unwrap();
+    s.active_layer = i;
+    s.tool = crate::state::Tool::Eraser;
+    e.tick(&mut s, Instant::now());
+    e.down(&s, 40.0, 50.0, 0.9, (0.0, 0.0), 0);
+    for k in 1..30 {
+        e.moved(40.0 + k as f32 * 6.0, 52.0, 0.9, (0.0, 0.0), k * 4);
+    }
+    e.up();
+    e.tick(&mut s, Instant::now());
+    let out = d.join("erased.ppstudio");
+    assert!(super::save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let back = Project::open(&out).unwrap();
+    assert!(
+        !back
+            .manifest
+            .layers
+            .iter()
+            .find(|l| l.name == "Ink")
+            .unwrap()
+            .lines
+    );
+    assert!(!back.lines.contains_key("D2"));
+    assert_eq!(back.lines["D5"], made.lines["D5"]);
+    assert_eq!(strokes_not_followed(&back, &b), Vec::<String>::new());
 
     // painted and undone: nothing changed, the strokes stay editable
     let (mut e, mut s) = opened(&path);
@@ -797,15 +849,14 @@ fn painting_over_editable_strokes_never_leaves_strokes_the_pixels_dont_follow() 
 }
 
 /// A line layer whose pixels changed without the painter knowing it's one (from someone
-/// else, drawing together) is made a plain layer when saved; a plain layer's strokes go
-/// only where its drawing changed.
+/// else, drawing together) is made a plain layer when saved; only drawings that changed lose
+/// their line data, every other drawing keeps it.
 #[test]
 fn line_data_the_pixels_left_behind_is_left_out() {
     use std::collections::HashSet;
     let mut layers = vec![layer(1, "A"), layer(2, "B"), layer(3, "C")];
     layers[0].lines = true;
     layers[1].lines = true;
-    let base = layers.clone();
     let on: HashMap<u32, HashSet<String>> = [
         (1, ["D1".to_string(), "D2".to_string()].into()),
         (2, ["D3".to_string()].into()),
@@ -813,13 +864,13 @@ fn line_data_the_pixels_left_behind_is_left_out() {
     ]
     .into();
     let changed: HashSet<String> = ["D2".to_string(), "D5".to_string()].into();
-    let out = super::save::stale_lines(&mut layers, &base, &on, &changed);
+    let out = super::save::stale_lines(&mut layers, &on, &changed);
     assert!(!layers[0].lines, "changed: no longer a line layer");
     assert!(layers[1].lines, "unchanged: still one");
     assert_eq!(
         out.into_iter().collect::<Vec<_>>(),
-        ["D1", "D2", "D5"],
-        "all of A's line data, and C's changed drawing's"
+        ["D2", "D5"],
+        "only the changed drawings' line data"
     );
 }
 
