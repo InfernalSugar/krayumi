@@ -1514,7 +1514,7 @@ fn sheet(f: &mut Frame, body: Rect, s: &mut State) {
         let ry = y + r as f32 * SHEET_ROW;
         let current = fr == s.frame;
         // every 12th frame (a half second at 24) a line, as on paper
-        if fr % 12 == 0 && fr > 0 {
+        if fr.is_multiple_of(12) && fr > 0 {
             f.put(Quad::rect(body.x, ry, body.w, 1.0, alpha(t.ink, 0.25)));
         }
         if current {

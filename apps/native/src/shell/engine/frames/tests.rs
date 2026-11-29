@@ -980,7 +980,7 @@ fn the_exposure_sheet_writes_drawings_and_notes() {
         Some("Hey!")
     );
     act(&mut e, &mut s, format!("{}action 4 ", ops::SET_NOTE));
-    assert!(s.cuts.open_cut().action.get(&4).is_none());
+    assert!(!s.cuts.open_cut().action.contains_key(&4));
     // all undoable, back to the start
     for _ in 0..8 {
         e.apply(&mut s, &Action::Undo);
