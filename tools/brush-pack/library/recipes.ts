@@ -92,8 +92,12 @@ export interface Spec {
 	/** squash (1 round, 3 flat nib) and angle in degrees */
 	ratio?: number;
 	angle?: number;
-	/** the dab turns with the stroke's direction */
+	/** the dab turns with the stroke's direction (as a line: 0–180°, so a picture that
+	 * points one way flips on curves; `followFull` for those) */
 	follow?: boolean;
+	/** the dab turns with the stroke's heading, all the way round (0–360°): for pictures
+	 * that point one way (flames, arrows, fringes, lashes) */
+	followFull?: boolean;
 	/** each dab turned at random (for scattered tips: set a tip picture) */
 	spin?: boolean;
 	/** steadier line (0 none … 3 very smooth) */
@@ -151,7 +155,7 @@ export function brush(s: Spec): BrushDef {
 	if (s.scatter) set.offset_by_random = [s.scatter];
 	// (a tip picture turns only with an oval dab: 1.02 is oval enough and looks round)
 	if (s.ratio || s.spin || s.follow) set.elliptical_dab_ratio = [s.ratio ?? 1.02];
-	if (s.follow) set.elliptical_dab_angle = [s.angle ?? 90, { direction: [[0, 0], [180, 180]] }];
+	if (s.follow && !s.followFull) set.elliptical_dab_angle = [s.angle ?? 90, { direction: [[0, 0], [180, 180]] }];
 	else if (s.spin) set.elliptical_dab_angle = [0, { random: [[0, -180], [1, 180]] }];
 	else if (s.angle !== undefined) set.elliptical_dab_angle = [s.angle];
 	if (s.smoothing) set.slow_tracking = [s.smoothing];
@@ -171,7 +175,9 @@ export function brush(s: Spec): BrushDef {
 		base: BASES[base],
 		description: s.description,
 		set,
-		...(s.texture ? { texture: s.texture } : {})
+		...(s.texture || s.followFull
+			? { texture: { ...s.texture, ...(s.followFull ? { heading: s.angle ?? 0 } : {}) } }
+			: {})
 	};
 }
 

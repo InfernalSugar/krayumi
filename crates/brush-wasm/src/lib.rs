@@ -530,6 +530,14 @@ impl PaintCanvas {
 
     /// Paint the next strokes as stamps: one dab of the brush's tip picture where the
     /// stroke starts, at the brush's size; a drag sizes and turns it.
+    #[wasm_bindgen(js_name = setTipHeading)]
+    /// Turn the next strokes' tip pictures with the pen's heading, all the way round,
+    /// `offset` degrees off it (0: the picture's left–right along the stroke); NaN: off.
+    pub fn set_tip_heading(&mut self, offset: f32) {
+        self.inner
+            .set_tip_heading(Some(offset).filter(|o| o.is_finite()));
+    }
+
     #[wasm_bindgen(js_name = setStamp)]
     pub fn set_stamp(&mut self, on: bool) {
         self.inner.set_stamp(on);

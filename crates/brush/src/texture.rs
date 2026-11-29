@@ -107,6 +107,9 @@ pub struct DabStyle {
     /// a stamp (see `Painter::set_stamp`): the tip turns with the dab even when it's
     /// round, and fits inside the dab's circle so none of the picture is cut off
     pub stamp: bool,
+    /// the tip turns with the pen's heading (0–360°, so a picture that points one way
+    /// keeps pointing ahead): its angle from the heading, in degrees
+    pub heading: Option<f32>,
 }
 
 /// A small integer hash → 0–1 (the dual brush's stamp positions).
@@ -142,12 +145,23 @@ impl DabStyle {
     }
 
     /// How much of the dab's paint lands at canvas point (x, y): 0–1.
-    pub fn factor(&self, dab: &Dab, stamps: &[(f32, f32, f32)], x: f32, y: f32) -> f32 {
+    /// `heading`: where the pen is going (radians), for a tip that turns with it.
+    pub fn factor(
+        &self,
+        dab: &Dab,
+        stamps: &[(f32, f32, f32)],
+        heading: Option<f32>,
+        x: f32,
+        y: f32,
+    ) -> f32 {
         let mut f = 1.0;
         if let Some(tip) = &self.tip {
             // round brushes still carry an angle (90° by default); it only means
-            // something for oval dabs, so only those turn the tip
-            let a = if dab.aspect_ratio > 1.01 || self.stamp {
+            // something for oval dabs, so only those turn the tip. (MyPaint folds a
+            // dab's angle into 180°: the pen's heading is the way round it can't tell.)
+            let a = if let (Some(off), Some(h)) = (self.heading, heading) {
+                h + off.to_radians()
+            } else if dab.aspect_ratio > 1.01 || self.stamp {
                 dab.angle.to_radians()
             } else {
                 0.0
@@ -233,8 +247,8 @@ mod tests {
             ..Default::default()
         };
         let d = dab(0.0, 0.0, 5.0);
-        assert!(s.factor(&d, &[], 5.0, 5.0) < 0.01);
-        assert!(s.factor(&d, &[], 15.0, 5.0) > 0.99);
+        assert!(s.factor(&d, &[], None, 5.0, 5.0) < 0.01);
+        assert!(s.factor(&d, &[], None, 15.0, 5.0) > 0.99);
     }
 
     #[test]
@@ -252,17 +266,17 @@ mod tests {
             ..Default::default()
         };
         let mut d = dab(50.0, 50.0, 10.0);
-        assert!(s.factor(&d, &[], 44.0, 50.0) > 0.9, "left");
-        assert!(s.factor(&d, &[], 56.0, 50.0) < 0.1, "right");
-        assert_eq!(s.factor(&d, &[], 80.0, 50.0), 0.0, "outside the dab");
+        assert!(s.factor(&d, &[], None, 44.0, 50.0) > 0.9, "left");
+        assert!(s.factor(&d, &[], None, 56.0, 50.0) < 0.1, "right");
+        assert_eq!(s.factor(&d, &[], None, 80.0, 50.0), 0.0, "outside the dab");
         d.angle = 180.0;
         assert!(
-            s.factor(&d, &[], 56.0, 50.0) < 0.1,
+            s.factor(&d, &[], None, 56.0, 50.0) < 0.1,
             "a round dab's angle is ignored"
         );
         d.aspect_ratio = 2.0;
         assert!(
-            s.factor(&d, &[], 56.0, 50.0) > 0.9,
+            s.factor(&d, &[], None, 56.0, 50.0) > 0.9,
             "an oval one turns the tip"
         );
     }
@@ -288,6 +302,6 @@ mod tests {
         }
         // paint only on (or next to) a stamp
         let (sx, sy, _) = st[0];
-        assert!(s.factor(&d, &st, sx, sy) > 0.9);
+        assert!(s.factor(&d, &st, None, sx, sy) > 0.9);
     }
 }

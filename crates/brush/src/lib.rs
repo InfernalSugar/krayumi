@@ -212,6 +212,8 @@ pub struct UndoSurface {
     taper: Option<strands::Taper>,
     /// a textured dab's pixels before it (kept to save allocating one a dab)
     dab_before: Vec<[u16; 4]>,
+    /// where the pen drawing these dabs is heading (radians; see `DabStyle::heading`)
+    heading: Option<f32>,
 }
 
 impl UndoSurface {
@@ -364,7 +366,13 @@ impl TiledSurface for UndoSurface {
                         if *p == b {
                             continue;
                         }
-                        let f = style.factor(dab, &stamps, x as f32 + 0.5, y as f32 + 0.5);
+                        let f = style.factor(
+                            dab,
+                            &stamps,
+                            self.heading,
+                            x as f32 + 0.5,
+                            y as f32 + 0.5,
+                        );
                         if f < 0.999 {
                             *p = lerp_px(b, *p, f);
                         }
@@ -607,6 +615,7 @@ impl Clone for UndoSurface {
             probe: None,
             taper: None,
             dab_before: Vec::new(),
+            heading: None,
         }
     }
 }
@@ -829,6 +838,10 @@ pub struct Painter {
     wash: Option<wash::Wash>,
     /// the next strokes are stamps (see `set_stamp`)
     stamp: bool,
+    /// tips turn with the pen's heading, this many degrees off it (see `set_tip_heading`)
+    tip_heading: Option<f32>,
+    /// the current stroke's last point, per pen (the stroke, then its symmetry copies)
+    pen_last: Vec<PenLast>,
     /// the current stamp stroke's first point
     stamp_from: Option<(f32, f32)>,
     /// grain / tip pictures by id (see `set_texture`)
@@ -898,6 +911,8 @@ impl Painter {
             wash: None,
             stamp: false,
             stamp_from: None,
+            tip_heading: None,
+            pen_last: Vec::new(),
             textures: HashMap::new(),
             style: None,
             adjust_layer_before: None,
@@ -962,6 +977,7 @@ impl Painter {
                 count: dual_count.clamp(1, 12),
             }),
             stamp: false,
+            heading: None,
         };
         self.style = (!style.is_plain()).then(|| std::sync::Arc::new(style));
     }
@@ -997,6 +1013,13 @@ impl Painter {
 
     pub fn stamp(&self) -> bool {
         self.stamp
+    }
+
+    /// Turn the next strokes' tip pictures with the pen's heading, all the way round
+    /// (`offset` degrees off it: 0 lays the picture's left–right along the stroke), so
+    /// a picture that points one way keeps pointing ahead. None: as the dab's angle.
+    pub fn set_tip_heading(&mut self, offset: Option<f32>) {
+        self.tip_heading = offset.filter(|o| o.is_finite());
     }
 
     /// The strands the next strokes are painted in (None: plain strokes).
@@ -2107,7 +2130,16 @@ impl Painter {
         }
         let l = &mut self.layers[idx];
         l.surface.recording = Some(Snapshot::new());
-        l.surface.style = self.style.clone();
+        l.surface.style = match self.tip_heading {
+            Some(off) => {
+                let mut st = self.style.as_deref().cloned().unwrap_or_default();
+                st.heading = Some(off);
+                Some(std::sync::Arc::new(st))
+            }
+            None => self.style.clone(),
+        };
+        l.surface.heading = None;
+        self.pen_last.clear();
         let (id, alpha_lock) = (l.id, l.props.alpha_lock);
         self.state.reset();
         let copies = self.symmetry.map_or(0, |sym| sym.copies(0.0, 0.0).len());
@@ -2173,6 +2205,10 @@ impl Painter {
         }
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
+            let turns = self.tip_heading.is_some();
+            if turns {
+                l.surface.heading = pen_heading(&mut self.pen_last, 0, x, y);
+            }
             if !self.strand_pens.is_empty() {
                 let copies = self.symmetry.map(|s| s.copies(x, y)).unwrap_or_default();
                 let mut pens = self.strand_pens.iter_mut();
@@ -2180,7 +2216,10 @@ impl Painter {
                     let p = [x, y, pressure, xtilt, ytilt, dtime as f32];
                     pen.stroke_to(b, &mut l.surface, &p);
                 }
-                for (pen, (mx, my)) in pens.zip(copies) {
+                for (k, (pen, (mx, my))) in pens.zip(copies).enumerate() {
+                    if turns {
+                        l.surface.heading = pen_heading(&mut self.pen_last, k + 1, mx, my);
+                    }
                     let p = [mx, my, pressure, 0.0, 0.0, dtime as f32];
                     pen.stroke_to(b, &mut l.surface, &p);
                 }
@@ -2197,7 +2236,12 @@ impl Painter {
                 );
             }
             if let Some(sym) = self.symmetry.filter(|_| self.strand_pens.is_empty()) {
-                for (st, (mx, my)) in self.sym_states.iter_mut().zip(sym.copies(x, y)) {
+                for (k, (st, (mx, my))) in
+                    self.sym_states.iter_mut().zip(sym.copies(x, y)).enumerate()
+                {
+                    if turns {
+                        l.surface.heading = pen_heading(&mut self.pen_last, k + 1, mx, my);
+                    }
                     b.stroke_to(st, &mut l.surface, mx, my, pressure, 0.0, 0.0, dtime);
                 }
             }
@@ -6558,6 +6602,31 @@ fn grow_mask(m: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
         }
     }
     b
+}
+
+/// A pen's last point and heading (see `pen_heading`).
+type PenLast = Option<(f32, f32, Option<f32>)>;
+
+/// Pen `k`'s heading after moving to (x, y): the direction from its last point, once
+/// it has moved far enough to tell (before that, the heading it had).
+fn pen_heading(pens: &mut Vec<PenLast>, k: usize, x: f32, y: f32) -> Option<f32> {
+    if pens.len() <= k {
+        pens.resize(k + 1, None);
+    }
+    match pens[k] {
+        None => {
+            pens[k] = Some((x, y, None));
+            None
+        }
+        Some((px, py, h)) => {
+            if (x - px).hypot(y - py) < 0.75 {
+                return h;
+            }
+            let h = Some((y - py).atan2(x - px));
+            pens[k] = Some((x, y, h));
+            h
+        }
+    }
 }
 
 /// A stamp's first point and where the drag is now.

@@ -20,7 +20,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism, loadavg } from 'node:os';
 import { join } from 'node:path';
-import { BRUSHES, engine, library, makeMyb, pictures, preview, settingsOf, sizeFactor, style } from './engine.mjs';
+import { BRUSHES, bandsAlone, engine, library, makeMyb, pictures, preview, settingsOf, sizeFactor, style } from './engine.mjs';
 
 export const BUDGET = { frameP99: 4, lift: 100, ready: 6 };
 /** previews closer than this (their difference as a share of their ink, 0–1) are twins */
@@ -130,16 +130,19 @@ function measure(e, b, src, pic) {
 	}
 }
 
-/** a preview made grey (full size: grain and texture count), to compare brushes by how they look */
-function thumb(px, n = 128) {
-	const out = new Float32Array(n * n);
-	const k = 128 / n;
-	for (let y = 0; y < 128; y++)
-		for (let x = 0; x < 128; x++) {
-			const i = (y * 128 + x) * 4;
-			out[Math.floor(y / k) * n + Math.floor(x / k)] += 255 - (px[i] + px[i + 1] + px[i + 2]) / 3;
-		}
-	return out.map((v) => v / (k * k));
+/**
+ * What a brush's preview shows, grey and full size (grain and texture count): the ink on
+ * paper, or for a blender or eraser (drawn over bands) what it changed in them.
+ */
+function thumb(px, bare) {
+	const out = new Float32Array(128 * 128);
+	for (let i = 0; i < out.length; i++) {
+		const j = i * 4;
+		out[i] = px.bands
+			? (Math.abs(px[j] - bare[j]) + Math.abs(px[j + 1] - bare[j + 1]) + Math.abs(px[j + 2] - bare[j + 2])) / 3
+			: 255 - (px[j] + px[j + 1] + px[j + 2]) / 3;
+	}
+	return out;
 }
 
 async function main() {
@@ -156,6 +159,7 @@ async function main() {
 	if (list.length && !noTiming) measure(e, list[0], list[0].src, pic);
 
 	const rows = [];
+	const bare = bandsAlone(e);
 	const busy = loadavg()[0] / availableParallelism();
 	if (busy > 0.25 && !noTiming)
 		console.warn(
@@ -174,7 +178,7 @@ async function main() {
 		if (m.ready > BUDGET.ready) fails.push(`ready ${m.ready.toFixed(1)} ms`);
 		const paints = !prev.bands;
 		if (!paints && !b.set?.eraser && !b.set?.smudge && !b.free) fails.push('paints nothing');
-		rows.push({ id: b.id, name: b.name, pack: b.pack ?? null, free: !!b.free, ...m, paints, fails, thumb: thumb(prev) });
+		rows.push({ id: b.id, name: b.name, pack: b.pack ?? null, free: !!b.free, ...m, paints, fails, bands: !paints, thumb: thumb(prev, bare) });
 		process.stdout.write(fails.length && !b.free ? 'x' : '.');
 	}
 	process.stdout.write('\n');
@@ -185,6 +189,8 @@ async function main() {
 	const closest = [];
 	for (let i = 0; i < lib2.length; i++)
 		for (let j = i + 1; j < lib2.length; j++) {
+			// (ink on paper and changes to bands aren't alike to begin with)
+			if (lib2[i].bands !== lib2[j].bands) continue;
 			const [a, b] = [lib2[i].thumb, lib2[j].thumb];
 			// the difference as a share of the ink in both (faint brushes are mostly
 			// paper: a plain average would call them all alike)

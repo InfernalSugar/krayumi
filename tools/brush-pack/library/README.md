@@ -65,7 +65,8 @@ own scatter) and `spray` (dots). The spec takes:
 | `spacing` | dabs per radius: 4 is a smooth line, 1 is beaded, 0.3 is scattered far apart |
 | `scatter` | how far dabs stray from the line, in radii |
 | `ratio`, `angle` | squash the dab (1 round, 3–7 a nib) and turn it, in degrees |
-| `follow` | the dab turns with the stroke; with a tip picture, `angle: 0` lays the picture's left–right along the stroke |
+| `follow` | the dab turns with the stroke as a line (0–180°): fine for symmetric pictures (dashes, nibs). With a tip picture, `angle: 0` lays the picture's left–right along the stroke |
+| `followFull` | the tip picture turns with the pen's heading all the way round (0–360°), so pictures that point one way (flames, arrows, leaves on a vine, fringe, lashes, chevrons) keep pointing ahead; `angle` is its offset from the heading (0: left–right along the stroke, pointing ahead) |
 | `spin` | every dab turned at random (scattered leaves, confetti) |
 | `smoothing` 0–3 | steadier lines |
 | `smudge` 0–1 | drags the colour under it (blenders) |
@@ -82,6 +83,12 @@ own scatter) and `spray` (dots). The spec takes:
 - `strands: {count 2–24, spread, wobble, taper}`: one stroke paints a bundle of thin lines (hair, fur, grass).
 - `wash: {edge, bleed, granulation}`, each 0–1: the stroke settles as watercolour when the pen lifts.
 - `stamp: true`: each tap puts down the tip picture once, whole. Dragging sizes and turns it.
+- `heading`: the tip turns with the pen's heading (set by `followFull`).
+
+Tips from the first packs:
+- The `pencil` base is strong per dab (`opaque_linearize` 0): set `opaque_linearize` to about 0.45 for lighter grades.
+- Tips that cover only part of the dab come out faint with the round recipe's linearize of 0.9: set it to about 0.35.
+- Thin tips that follow the stroke need dense spacing (around 7) to avoid a ladder pattern.
 
 `stamp(pack, slug, name, tip, size?)` is a ready-made stamp brush.
 
@@ -125,6 +132,9 @@ size and at 3× it:
 | switching to the brush | **≤ 6 ms** |
 | paints on bare paper (blenders and erasers excepted) | yes |
 | twin of another brush (preview difference / ink) | **≥ 0.10** |
+
+Blenders and erasers (which leave nothing on bare paper) are previewed over coloured bands
+and compared by what they change in them, only with each other.
 
 The machine is shared, and other programs make timings noisy, so aim for **≤ 3 ms** in
 your own runs. What costs time:

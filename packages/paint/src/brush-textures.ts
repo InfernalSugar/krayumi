@@ -34,6 +34,11 @@ export interface BrushTexture {
 	wash?: BrushWash | null;
 	/** each stroke puts down one picture (the tip) where it starts: a stamp */
 	stamp?: boolean;
+	/**
+	 * the tip picture turns with the pen's heading, all the way round, this many degrees
+	 * off it (0: its left–right along the stroke): for pictures that point one way
+	 */
+	heading?: number | null;
 }
 
 /**
@@ -522,6 +527,7 @@ export function addBrushDefaults(entries: { id: string; texture?: unknown }[]) {
 		set('strands', readStrands(t.strands));
 		set('wash', readWash(t.wash));
 		if (t.stamp === true) d.stamp = true;
+		set('heading', num(t.heading, -360, 360));
 		BRUSH_DEFAULTS[e.id] = d;
 	}
 }
@@ -550,6 +556,7 @@ export function brushTexture(brushId: string): BrushTexture {
 	if (wash) t.wash = wash;
 	else delete t.wash;
 	if (t.stamp !== true) delete t.stamp;
+	if (typeof t.heading !== 'number' || !Number.isFinite(t.heading)) delete t.heading;
 	return t;
 }
 
@@ -562,7 +569,8 @@ export function setBrushTexture(brushId: string, t: BrushTexture | null) {
 			...t,
 			strands: strandsOn(t) ? t.strands : null,
 			wash: readWash(t.wash) ?? null,
-			stamp: stampOn(t)
+			stamp: stampOn(t),
+			heading: typeof t.heading === 'number' && Number.isFinite(t.heading) ? t.heading : null
 		};
 	else delete all[brushId];
 	settings = all;
@@ -636,17 +644,20 @@ interface TexturedCanvas {
 	setStrands(count: number, spread: number, wobble: number, taper: number): void;
 	setWash(edge: number, bleed: number, granulation: number): void;
 	setStamp(on: boolean): void;
+	setTipHeading(offset: number): void;
 }
 
 /** Strand the engine canvas's next strokes as `t` says (none: one line a stroke). */
 /** Watercolour and stamps for the next strokes (as `t` says; none: plain strokes). */
 export function settleStrokes(
-	paint: Pick<TexturedCanvas, 'setWash' | 'setStamp'>,
+	paint: Pick<TexturedCanvas, 'setWash' | 'setStamp' | 'setTipHeading'>,
 	t?: BrushTexture | null
 ) {
 	const w = readWash(t?.wash);
 	paint.setWash(w?.edge ?? 0, w?.bleed ?? 0, w?.granulation ?? 0);
 	paint.setStamp(stampOn(t));
+	const h = t?.heading;
+	paint.setTipHeading(typeof h === 'number' && Number.isFinite(h) ? h : NaN);
 }
 
 export function strandStrokes(paint: Pick<TexturedCanvas, 'setStrands'>, t?: BrushTexture | null) {

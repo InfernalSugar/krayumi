@@ -238,6 +238,7 @@ export function style(paint, t, pic, ids) {
 	const w = t.wash;
 	paint.setWash(w?.edge ?? 0, w?.bleed ?? 0, w?.granulation ?? 0);
 	paint.setStamp(t.stamp === true);
+	paint.setTipHeading(typeof t.heading === 'number' ? t.heading : NaN);
 }
 
 /** the brush's settings with the defaults filled in */
@@ -247,6 +248,36 @@ export const settingsOf = (b) => ({ ...NO_TEXTURE, ...b.texture });
 export function sizeFactor(brush, f) {
 	brush.setSizeScale(1);
 	brush.setSizeScale(2 ** Math.log(f));
+}
+
+/** three coloured bands across `paint`: what blenders and erasers are shown on */
+function drawBands(e, paint, W, H) {
+	const band = new e.PaintBrush(readFileSync(join(BRUSHES, 'deevad-liner.myb'), 'utf8'));
+	band.setOpacity(1);
+	sizeFactor(band, (H * 0.09) / band.radius());
+	for (const [k, c] of [
+		[0.25, [216, 96, 74]],
+		[0.5, [74, 127, 216]],
+		[0.75, [232, 192, 74]]
+	]) {
+		band.setColor(...c);
+		paint.beginStroke();
+		for (let i = 0; i <= 40; i++) paint.strokeTo(band, -10 + (i / 40) * (W + 20), H * k, 1, 0, 0, 0.012);
+		paint.endStroke(band);
+	}
+	band.free();
+}
+
+/** the bare bands, `W` × `H` RGBA (a blender's or eraser's preview minus this is what it did) */
+export function bandsAlone(e, W = 128, H = 128) {
+	const paint = new e.PaintCanvas(W, H);
+	try {
+		drawBands(e, paint, W, H);
+		paint.flush();
+		return new Uint8Array(e.memory.buffer, paint.rgbaPtr(), W * H * 4).slice();
+	} finally {
+		paint.free();
+	}
 }
 
 /**
@@ -259,22 +290,7 @@ export function preview(e, b, src, pic, { W = 128, H = 128, colour = [22, 22, 26
 		const brush = new e.PaintBrush(src);
 		const paint = new e.PaintCanvas(W, H);
 		try {
-			if (bands) {
-				const band = new e.PaintBrush(readFileSync(join(BRUSHES, 'deevad-liner.myb'), 'utf8'));
-				band.setOpacity(1);
-				sizeFactor(band, (H * 0.09) / band.radius());
-				for (const [k, c] of [
-					[0.25, [216, 96, 74]],
-					[0.5, [74, 127, 216]],
-					[0.75, [232, 192, 74]]
-				]) {
-					band.setColor(...c);
-					paint.beginStroke();
-					for (let i = 0; i <= 40; i++) paint.strokeTo(band, -10 + (i / 40) * (W + 20), H * k, 1, 0, 0, 0.012);
-					paint.endStroke(band);
-				}
-				band.free();
-			}
+			if (bands) drawBands(e, paint, W, H);
 			brush.setColor(...colour);
 			brush.setOpacity(1);
 			style(paint, t, pic, new Map());

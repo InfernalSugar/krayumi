@@ -59,7 +59,8 @@ describe('strands', () => {
 			setTexture: () => true,
 			setDabStyle: () => {},
 			setWash: () => {},
-			setStamp: () => {}
+			setStamp: () => {},
+			setTipHeading: () => {}
 		};
 		strandStrokes(engine, {
 			...NO_TEXTURE,
@@ -99,7 +100,8 @@ describe('strands', () => {
 			setTexture: () => true,
 			setDabStyle: () => {},
 			setWash: (...a: number[]) => void calls.push(['wash', ...a]),
-			setStamp: (on: boolean) => void calls.push(['stamp', on])
+			setStamp: (on: boolean) => void calls.push(['stamp', on]),
+			setTipHeading: () => {}
 		};
 		const wet = { ...NO_TEXTURE, wash: { edge: 0.6, bleed: 0.2, granulation: 0.1 } };
 		styleStrokes(engine, wet, new Map());
