@@ -119,7 +119,7 @@ mod tests {
 
     #[test]
     fn each_save_keeps_the_file_it_replaces_newest_first() {
-        let d = std::env::temp_dir().join(format!("pp-versions-{}", std::process::id()));
+        let d = crate::paths::test_root().join("versions-check");
         crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(d.join("home")));
         let project = d.join("Ember.ppstudio");
         std::fs::create_dir_all(&d).unwrap();

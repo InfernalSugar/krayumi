@@ -7,7 +7,7 @@ pub use crate::paths::TEST_HOME;
 pub use crate::paths::{config_dir, state_dir};
 
 /// The most recent files kept (Settings says how many the start page shows).
-pub const MAX: usize = 30;
+pub const MAX: usize = crate::settings::RECENT_MAX as usize;
 
 /// The list's file.
 pub fn file() -> PathBuf {

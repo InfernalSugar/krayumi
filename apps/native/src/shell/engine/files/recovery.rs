@@ -74,6 +74,26 @@ pub fn discard(copy: &Path) {
     let _ = std::fs::remove_file(copy);
 }
 
+/// Deletes copies whose writing never finished (`….saving`: the app stopped mid-write),
+/// once they're a few minutes old (another run may be writing one now).
+pub fn clear_unfinished() {
+    let Ok(rd) = std::fs::read_dir(dir()) else {
+        return;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|d| d > std::time::Duration::from_secs(300));
+        if p.extension().is_some_and(|x| x == "saving") && old {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 /// Every copy left, newest first, with its details (call it off the window's thread).
 pub fn list() -> Vec<Listed> {
     list_in(&dir())
@@ -115,7 +135,7 @@ mod tests {
 
     #[test]
     fn every_copy_is_listed_with_the_project_it_is_of() {
-        let d = std::env::temp_dir().join(format!("pp-recovery-{}", std::process::id()));
+        let d = crate::paths::test_root().join("recovery-check");
         crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(d.join("home")));
         std::fs::create_dir_all(dir()).unwrap();
         let project = d.join("Ember.ppstudio");
@@ -140,6 +160,19 @@ mod tests {
         assert_eq!((new.name.as_str(), new.stale), ("Untitled", false));
         discard(&a);
         assert_eq!(list().len(), 1);
+        // a copy whose writing stopped half way: gone once it's old
+        let part = dir().join("Walk-0123.ppstudio.saving");
+        std::fs::write(&part, b"half").unwrap();
+        clear_unfinished();
+        assert!(part.exists(), "a fresh one may still be being written");
+        let f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&part)
+            .unwrap();
+        f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(600))
+            .unwrap();
+        clear_unfinished();
+        assert!(!part.exists());
         assert!(!a.with_extension("path").exists());
         let _ = std::fs::remove_dir_all(&d);
         crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);

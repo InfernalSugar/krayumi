@@ -799,6 +799,9 @@ fn open_file(e: &mut Engine, s: &mut State, path: &Path, listed: bool) -> bool {
                 );
             }
             s.project.recovery = None;
+            // (the interface's layers as the painter has them, before they're noted as saved:
+            // blend, masks, groups, styles… come back from it on its first tick)
+            super::frames::tick(e, s, Instant::now());
             mark_saved(e, s);
             if listed {
                 s.project.recent = recent::add(path);
@@ -842,10 +845,16 @@ fn write_in_background(
     settle(e, s);
     let mut doc = std::mem::take(&mut e.files.doc);
     let made = save::project(e, s, &mut doc);
-    // (the painter's own picture catches up with what the GPU composited)
-    super::frames::catch_up(e, s);
-    e.painter.flush();
-    let thumb = save::thumbnail(e);
+    // the thumbnail: the painter's own picture caught up with what the GPU composited (the
+    // first time after opening a big project, tens of ms). A recovery copy of a project with
+    // a file keeps that file's thumbnail instead, so writing it never holds the window up.
+    let thumb = if recovery && doc.source.is_some() {
+        None
+    } else {
+        super::frames::catch_up(e, s);
+        e.painter.flush();
+        Some(save::thumbnail(e))
+    };
     let source = doc.source.take();
     e.files.doc = doc;
     let (mut p, times) = match made {
@@ -862,7 +871,9 @@ fn write_in_background(
     let kept = s.settings.versions_kept as usize;
     let vdir = versions::dir(&to);
     std::thread::spawn(move || {
-        p.thumbnail = save::png(&thumb);
+        if let Some(t) = &thumb {
+            p.thumbnail = save::png(t);
+        }
         let mut source = source;
         // (the file this save replaces is kept as a version first)
         if !recovery && let Err(err) = versions::keep_in(&vdir, &to, kept) {
@@ -1094,6 +1105,7 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     if !e.files.started {
         e.files.started = true;
         s.project.recent = recent::load();
+        recovery::clear_unfinished();
         // changes not saved last time, kept in recovery copies: offered (the start page
         // lists them all when it shows; otherwise a question)
         let found = if offers_recovery() && !s.home.shown {

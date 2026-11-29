@@ -39,6 +39,20 @@ pub const VERSIONS_MAX: u32 = 100;
 pub const SIDE_MIN: u32 = 64;
 pub const SIDE_MAX: u32 = 8192;
 pub const FPS_MAX: u32 = 60;
+/// The most recent projects the start page may show (as the current app).
+pub const RECENT_MAX: u32 = 50;
+
+/// The whole-number settings and their ranges: a number given for one is rounded and kept
+/// within its range, as the current app cleans them (a fraction or a negative isn't lost
+/// to the default).
+const WHOLE: [(&str, f64, f64); 6] = [
+    ("versionsKept", 0.0, VERSIONS_MAX as f64),
+    ("newWidth", SIDE_MIN as f64, SIDE_MAX as f64),
+    ("newHeight", SIDE_MIN as f64, SIDE_MAX as f64),
+    ("newFps", 1.0, FPS_MAX as f64),
+    ("recentCount", 0.0, RECENT_MAX as f64),
+    ("autosaveSeconds", 0.0, 3600.0),
+];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -127,12 +141,15 @@ impl Settings {
         self.steady_lines = finite(self.steady_lines, d.steady_lines)
             .clamp(0.0, 100.0)
             .round();
-        self.autosave_seconds = nearest(self.autosave_seconds, &AUTOSAVE_CHOICES);
+        // (as the current app: one of the choices, else the default)
+        if !AUTOSAVE_CHOICES.contains(&self.autosave_seconds) {
+            self.autosave_seconds = d.autosave_seconds;
+        }
         self.versions_kept = self.versions_kept.min(VERSIONS_MAX);
         self.new_width = self.new_width.clamp(SIDE_MIN, SIDE_MAX);
         self.new_height = self.new_height.clamp(SIDE_MIN, SIDE_MAX);
         self.new_fps = self.new_fps.clamp(1, FPS_MAX);
-        self.recent_count = self.recent_count.min(30);
+        self.recent_count = self.recent_count.min(RECENT_MAX);
         self.share_name = self.share_name.trim().chars().take(40).collect();
         self
     }
@@ -147,7 +164,13 @@ impl Settings {
         };
         let mut v = serde_json::to_value(Settings::default()).unwrap_or_default();
         if let serde_json::Value::Object(base) = &mut v {
-            for (k, x) in map {
+            for (k, mut x) in map {
+                if let Some((_, lo, hi)) = WHOLE.iter().find(|(n, ..)| *n == k)
+                    && let Some(v) = x.as_f64()
+                    && v.is_finite()
+                {
+                    x = serde_json::Value::from(v.round().clamp(*lo, *hi) as u32);
+                }
                 if let Some(slot) = base.get_mut(&k) {
                     let was = std::mem::replace(slot, x);
                     // (kept only if the whole still reads)
@@ -174,11 +197,30 @@ pub fn file() -> std::path::PathBuf {
     crate::paths::config_dir().join("settings.json")
 }
 
-/// The settings as kept (the defaults if there's no file yet).
+/// The settings as kept (the defaults if there's no file yet). A file that can't be read
+/// as settings at all (damaged) is kept beside as `settings.json.damaged-<time>` first, so
+/// the next change written over it loses nothing.
 pub fn load() -> Settings {
-    std::fs::read_to_string(file())
-        .map(|t| Settings::parse(&t))
-        .unwrap_or_default()
+    let f = file();
+    let Ok(bytes) = std::fs::read(&f) else {
+        return Settings::default();
+    };
+    let readable = std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok())
+        .is_some_and(|v| v.is_object());
+    if !readable && !bytes.is_empty() {
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let mut aside = f.as_os_str().to_owned();
+        aside.push(format!(".damaged-{t}"));
+        if let Err(e) = std::fs::copy(&f, std::path::PathBuf::from(&aside)) {
+            eprintln!("pencilpilot: a damaged settings file couldn't be kept aside ({e})");
+        }
+        return Settings::default();
+    }
+    Settings::parse(&String::from_utf8_lossy(&bytes))
 }
 
 /// The newest settings waiting to be written, and whether a writer is running.
@@ -289,10 +331,21 @@ mod tests {
         );
         assert_eq!(s.ui_scale, 1.25);
         assert_eq!(s.versions_kept, VERSIONS_MAX);
-        assert_eq!(s.autosave_seconds, 20);
+        assert_eq!(
+            s.autosave_seconds, 20,
+            "not one of the choices: the default"
+        );
         assert_eq!(s.theme, Theme::Dark);
         assert!(!s.left_handed, "a value of the wrong kind is dropped");
         assert_eq!((s.new_width, s.new_fps), (SIDE_MIN, 1));
+        let c = Settings::parse(
+            r#"{"versionsKept": -5, "newWidth": 1000.6, "recentCount": 40, "newHeight": 2e9}"#,
+        );
+        assert_eq!(
+            (c.versions_kept, c.new_width, c.recent_count, c.new_height),
+            (0, 1001, 40, SIDE_MAX)
+        );
+        assert_eq!(Settings::parse(r#"{"versionsKept": 3.4}"#).versions_kept, 3);
         assert_eq!(s.share_name, "Ana");
         assert_eq!(s.zoom_speed, 1.0);
     }
@@ -319,6 +372,31 @@ mod tests {
             assert!(j.contains(name), "{name} in {j}");
         }
         assert_eq!(Settings::parse(&j), s);
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_aside() {
+        let d = std::env::temp_dir().join(format!("pp-settings-damaged-{}", std::process::id()));
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(d.clone()));
+        std::fs::create_dir_all(crate::paths::config_dir()).unwrap();
+        std::fs::write(file(), b"{\"theme\": \"dark\", \"vers").unwrap();
+        assert_eq!(load(), Settings::default());
+        let aside: Vec<_> = std::fs::read_dir(crate::paths::config_dir())
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("settings.json.damaged-")
+            })
+            .collect();
+        assert_eq!(aside.len(), 1);
+        assert_eq!(
+            std::fs::read(aside[0].path()).unwrap(),
+            b"{\"theme\": \"dark\", \"vers"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
     }
 
     #[test]

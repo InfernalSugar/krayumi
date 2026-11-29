@@ -99,7 +99,7 @@ fn init() {
 /// by an earlier check is offered at start and holds up the File menu until answered).
 fn fresh() -> (Engine, State) {
     init();
-    let _ = std::fs::remove_dir_all(out_dir().join("state/pencilpilot/recovery"));
+    let _ = std::fs::remove_dir_all(out_dir().join("state/app.pencilpilot.native/recovery"));
     fresh_keep()
 }
 
@@ -1130,16 +1130,17 @@ fn autosave_recovery_copy() {
     save_json("files-autosave.json", &format!("{{{}}}", res.join(",")));
 }
 
-/// Recent files: newest first, no duplicates, at most ten, gone files left out; Open recent
-/// opens one.
+/// Recent files: newest first, no duplicates, at most fifty (the start page shows as many as
+/// Settings says), gone files left out; Open recent opens one.
 #[test]
 #[ignore = "QA suite: tools/native-qa/run.sh"]
 fn recent_files() {
     let dir = need_fixtures!();
     let (mut e, mut s) = fresh();
-    let _ = std::fs::remove_file(out_dir().join("config/pencilpilot/recent"));
+    let _ = std::fs::remove_file(out_dir().join("config/app.pencilpilot.native/recent"));
     let mut paths = Vec::new();
-    for k in 0..12 {
+    let n = files::recent::MAX + 2;
+    for k in 0..n {
         let p = out_dir().join(format!("recent-{k}.ppstudio"));
         std::fs::copy(dir.join("empty.ppstudio"), &p).unwrap();
         paths.push(p.canonicalize().unwrap());
@@ -1148,16 +1149,17 @@ fn recent_files() {
         open(&mut e, &mut s, p);
     }
     open(&mut e, &mut s, &paths[5]);
-    let want: Vec<_> = [5, 11, 10, 9, 8, 7, 6, 4, 3, 2]
-        .iter()
-        .map(|&k| paths[k].clone())
+    let want: Vec<_> = std::iter::once(5)
+        .chain((0..n).rev().filter(|&k| k != 5))
+        .take(files::recent::MAX)
+        .map(|k| paths[k].clone())
         .collect();
-    assert_eq!(s.project.recent, want, "newest first, no duplicates, ten");
+    assert_eq!(s.project.recent, want, "newest first, no duplicates, fifty");
     // a fresh engine reads them back; a deleted one is left out
-    std::fs::remove_file(&paths[11]).unwrap();
+    std::fs::remove_file(&paths[n - 1]).unwrap();
     let (mut e2, mut s2) = fresh();
     e2.tick(&mut s2, Instant::now());
-    assert!(!s2.project.recent.contains(&paths[11]));
+    assert!(!s2.project.recent.contains(&paths[n - 1]));
     assert_eq!(s2.project.recent[0], paths[5]);
     // Open recent
     let id = s2.doc_id;

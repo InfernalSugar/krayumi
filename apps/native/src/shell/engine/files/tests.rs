@@ -12,9 +12,7 @@ use super::*;
 use crate::state::State;
 
 fn dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir()
-        .join(format!("pp-files-{}", std::process::id()))
-        .join(name);
+    let d = crate::paths::test_root().join("files").join(name);
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -651,23 +649,21 @@ fn save_first_saves_then_opens() {
 }
 
 #[test]
-fn recent_files_newest_first_thirty_at_most() {
+fn recent_files_newest_first_fifty_at_most() {
     let d = dir("recent");
     let mut last = Vec::new();
-    for i in 0..32 {
+    for i in 0..recent::MAX + 2 {
         let p = d.join(format!("p{i}.ppstudio"));
         std::fs::write(&p, b"x").unwrap();
         last = recent::add(&p);
     }
     assert_eq!(last.len(), recent::MAX);
-    let last: Vec<PathBuf> = last
-        .into_iter()
-        .filter(|p| !p.ends_with("p0.ppstudio") && !p.ends_with("p1.ppstudio"))
-        .collect();
-    assert!(last[0].ends_with("p31.ppstudio"));
+    let newest = format!("p{}.ppstudio", recent::MAX + 1);
+    let next = format!("p{}.ppstudio", recent::MAX);
+    assert!(last[0].ends_with(&newest));
     // (other checks add files too, in parallel: just that ours are in order)
     let at = |v: &[PathBuf], n: &str| v.iter().position(|x| x.ends_with(n));
-    assert!(at(&last, "p31.ppstudio") < at(&last, "p30.ppstudio"));
+    assert!(at(&last, &newest) < at(&last, &next));
     let p = d.join("p5.ppstudio");
     let v = recent::add(&p);
     assert!(v[0].ends_with("p5.ppstudio"));

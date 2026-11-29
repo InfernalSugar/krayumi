@@ -396,10 +396,11 @@ fn recovery_card(f: &mut Frame, r: Rect, s: &mut State, data: &HomeData) {
     let n = data.recovery.len();
     kit::put_line(
         f,
-        &format!(
-            "PencilPilot closed before {} saved. A copy of each was kept.",
-            if n == 1 { "this was" } else { "these were" }
-        ),
+        if n == 1 {
+            "PencilPilot closed before this was saved. A copy was kept."
+        } else {
+            "PencilPilot closed before these were saved. A copy of each was kept."
+        },
         r.x,
         r.y + 44.0,
         14.0,

@@ -26,9 +26,7 @@ struct App {
 }
 
 fn home_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir()
-        .join(format!("pp-screens-{}", std::process::id()))
-        .join(name);
+    let d = crate::paths::test_root().join("screens").join(name);
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(d.clone()));

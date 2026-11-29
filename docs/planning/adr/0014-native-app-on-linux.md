@@ -765,7 +765,8 @@ The minimum for a Linux beta, and the GPU and interface crates portable to Windo
 - **Its own app id** (`paths.rs`): `app.pencilpilot.native` for the window and its folders
   (Linux `$XDG_CONFIG_HOME/app.pencilpilot.native`, `$XDG_STATE_HOME/app.pencilpilot.native`;
   Windows `%APPDATA%`, `%LOCALAPPDATA%`; macOS Application Support). Drawing together's key is
-  still read from the current app's folder (the same member). `PENCILPILOT_HOME` puts all of it
+  still read from the current app's folder (the same member); when there's none yet, it's made
+  there, so this computer is the same member in both apps (intended, the lead decided). `PENCILPILOT_HOME` puts all of it
   in one folder (checks); unit tests use a folder of their own.
 - **About and licences**: About (version, credits: the six built-in brushes are all CC0 —
   David Revoy's Brushkit, Aotz by Anderson Prado, the Rough pencil derived from Revoy's 2B; the
@@ -794,10 +795,14 @@ The minimum for a Linux beta, and the GPU and interface crates portable to Windo
   | Startup to the first frame, warm: the start page (5 runs) | under 200 ms | 25–26 ms (the first run 89 ms) |
   | — the demo project, as checks start (5 runs) | | 53–54 ms |
   | Memory (PSS) on the start page, 2 s after starting (3 runs) | under 150 MiB | 49–51 MiB |
-  | A recovery copy of the 4K × 20 layers project: the window's part (3 runs of 5 copies) | | 6.0–6.5 ms; the first after opening 51–52 ms |
-  | — written on its own thread after that | | 63–75 ms |
+  | A recovery copy of the 4K × 20 layers project: the window's part (3 runs of 5 copies) | | 4.1–4.6 ms, the first after opening too |
+  | — written on its own thread after that | | 59–75 ms |
+  | — QA's pen steps with a copy at the pen's up (3 rounds) | a frame | 5.3–7.5 ms (without: 2.0–2.2 ms) |
 
-  A copy is never written during a stroke, a move or a transform. Cold startup wasn't measured
+  A copy is never written during a stroke, a move or a transform. Its window part is the
+  changed tiles read from the painter; a copy of a project with a file keeps that file's
+  thumbnail rather than making one (making one first had the painter composite its whole
+  picture: 42–52 ms the first time after opening a 4K project, found by QA). Cold startup wasn't measured
   (dropping the page cache would have disturbed the QA run sharing the machine).
 - **Left out of Settings, and why** (the current app's other preferences): the keymap
   (rebinding isn't built: drawing.md §1); workspaces, the panels' layout and the reference
@@ -832,13 +837,27 @@ The minimum for a Linux beta, and the GPU and interface crates portable to Windo
     offers the newer ones.
   - The beta's id `app.pencilpilot.native`; the folders from batch 1 (`~/.config/pencilpilot`,
     `~/.local/state/pencilpilot`) aren't carried over (only tests used them).
-  - Import places the picture fitted to the canvas, in its middle, on a new layer named after
+  - Import places the picture at its own size (fitted to the canvas only when bigger, as
+    the native app did; the current app differs), in its middle, on a new layer named after
     the file, ready to move (as a paste); Project settings changes the frame rate only.
   - Checks (`--quit-after`, `--stats`) start on the demo project and never read or write
     settings or the window's size; `--start-page` starts them on the start page.
-- **Open:**
-  - The first recovery copy after opening a big project takes 51 ms on the window's thread
-    (the painter's picture catching up with what the GPU composited); later ones 6 ms.
+- **Found by QA, fixed:**
+  - **A project made by the current app opened "unsaved"** (from batch 1 on: Quit, New and Open
+    asked "Save first?" of an untouched project, and a recovery copy followed): its state was
+    noted as saved before the painter's layers came back to the interface (blend, clipping,
+    masks, adjustment layers, styles, text, groups: the first tick sets them). Opening now
+    takes them first. QA's `an_untouched_project_has_nothing_unsaved` passes on its b1
+    fixtures and the baseline's 4K project.
+  - A damaged `settings.json` (not JSON, not an object) is kept beside as
+    `settings.json.damaged-<time>` before the defaults are used, so the next change loses
+    nothing.
+  - Settings are cleaned as the current app cleans them: whole numbers rounded and kept in
+    range (`versionsKept` −5 → 0, 3.4 → 3; `newWidth` 1000.6 → 1001), `autosaveSeconds` one of
+    its choices or the default (45 → 20), up to 50 recent projects.
+  - Recovery copies whose writing never finished (`….saving`, older than 5 minutes) are deleted
+    at start; the start page says "A copy was kept" for one; the unit tests' folders go when
+    their process ends.
   - The theme "as the system" asks the portal once at start; a change while running isn't
     followed. Windows and macOS don't ask yet (light).
   - The app crate itself (`apps/native`) isn't built for Windows: `crates/window` is Wayland

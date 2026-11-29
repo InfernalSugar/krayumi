@@ -34,12 +34,29 @@ fn override_home() -> Option<PathBuf> {
         if let Some(d) = TEST_HOME.with(|h| h.borrow().clone()) {
             return Some(d);
         }
-        Some(std::env::temp_dir().join(format!("pencilpilot-test-{}", std::process::id())))
+        Some(test_root())
     }
     #[cfg(not(test))]
     std::env::var_os("PENCILPILOT_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
+}
+
+/// The folder a test process keeps its files in (and the checks' own folders under it),
+/// removed when the process ends.
+#[cfg(test)]
+pub fn test_root() -> PathBuf {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    extern "C" fn remove() {
+        let _ = std::fs::remove_dir_all(
+            std::env::temp_dir().join(format!("pencilpilot-test-{}", std::process::id())),
+        );
+    }
+    ONCE.call_once(|| {
+        // SAFETY: a plain function with no arguments, run once as the process exits
+        unsafe { libc::atexit(remove) };
+    });
+    std::env::temp_dir().join(format!("pencilpilot-test-{}", std::process::id()))
 }
 
 fn var(name: &str) -> Option<PathBuf> {
