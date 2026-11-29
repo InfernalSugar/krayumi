@@ -5,6 +5,7 @@
 // The free brushes (the MyPaint pack and the rest, which have no pack) stay as they are.
 //
 //   node tools/brush-pack/library/build.mjs                 build everything into the app
+//   node tools/brush-pack/library/build.mjs --check          CI: are the app's files what the packs make?
 //   node tools/brush-pack/library/build.mjs --only a,b --sheet DIR
 //       only look: contact sheets of packs a and b (DIR/<pack>.png), nothing written to the app
 //
@@ -23,6 +24,7 @@ const opt = (k) => {
 };
 const only = opt('--only')?.split(',');
 const sheet = opt('--sheet');
+const check = args.includes('--check');
 
 /** contact sheets: each pack's brushes, drawn, with their names */
 async function sheets(lib, dir) {
@@ -129,7 +131,26 @@ function build(lib) {
 }
 
 const lib = await library(only);
-if (sheet) await sheets(lib, sheet);
+if (check) {
+	// each brush's file and manifest entry as a build would write them
+	const manifest = JSON.parse(readFileSync(join(BRUSHES, 'manifest.json'), 'utf8'));
+	const stale = [];
+	for (const b of lib.brushes) {
+		const f = join(BRUSHES, `${b.id}.myb`);
+		const want = JSON.stringify(makeMyb(b)) + '\n';
+		if (!existsSync(f) || readFileSync(f, 'utf8') !== want) stale.push(`${b.id}.myb`);
+		const m = manifest.brushes.find((x) => x.id === b.id);
+		if (!m || m.pack !== b.pack || m.name !== b.name || JSON.stringify(m.texture) !== JSON.stringify(b.texture))
+			stale.push(`manifest: ${b.id}`);
+	}
+	const ours = new Set(lib.brushes.map((b) => b.id));
+	for (const m of manifest.brushes) if (m.pack && !ours.has(m.id)) stale.push(`manifest: ${m.id} (no longer in a pack)`);
+	if (stale.length) {
+		console.error(`the brush library's files are out of date (run tools/brush-pack/library/build.mjs):\n  ${stale.slice(0, 20).join('\n  ')}`);
+		process.exit(1);
+	}
+	console.log(`${lib.brushes.length} library brushes: files up to date`);
+} else if (sheet) await sheets(lib, sheet);
 else if (only) throw new Error('--only without --sheet: build everything (no --only) to write the app');
 else build(lib);
 if (!existsSync(BRUSHES)) throw new Error('no brush folder');

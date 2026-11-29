@@ -147,3 +147,6 @@ node tools/brush-pack/library/qa.mjs --only botanical,celestial                 
 
 Only the lead runs the full build (`build.mjs` with no `--only`), which writes the app's
 files and the manifest.
+
+Picture names are shown in the brush editor ("Grain: Linen weave"), so each picture's
+`name` must be unique too. The tools stop with an error naming the clash.

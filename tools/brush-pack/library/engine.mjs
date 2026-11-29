@@ -47,6 +47,8 @@ export const NO_TEXTURE = {
 };
 
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+/** the pictures packages/paint draws itself (brush-textures.ts) */
+const DRAWN_NAMES = ['Paper', 'Canvas', 'Grit', 'Hatching', 'Sponge', 'Chalk', 'Flat nib', 'Speckles'];
 
 /**
  * The library, checked: every pack and brush id well-formed and unique, every brush
@@ -63,9 +65,17 @@ export async function library(only) {
 		if (t.id.startsWith('pic-')) throw new Error(`texture ${t.id}: pic- is for the picture packs`);
 		textures.set(t.id, t);
 	}
-	const pics = new Set(
-		JSON.parse(readFileSync(join(BRUSHES, 'textures/manifest.json'), 'utf8')).map((e) => e.id)
+	const picList = JSON.parse(readFileSync(join(BRUSHES, 'textures/manifest.json'), 'utf8'));
+	const pics = new Set(picList.map((e) => e.id));
+	// picture names are what the brush editor shows ("Grain: Paper"): one picture a name
+	const picNames = new Map(
+		[...DRAWN_NAMES, ...picList.map((e) => e.name)].map((n) => [n.toLowerCase(), 'the app'])
 	);
+	for (const t of textures.values()) {
+		const n = t.name.toLowerCase();
+		if (picNames.has(n)) throw new Error(`picture name "${t.name}" (${t.id}) is taken by ${picNames.get(n)}`);
+		picNames.set(n, t.id);
+	}
 	const ids = new Set();
 	const names = new Map();
 	const brushes = [];

@@ -12,6 +12,8 @@
 //
 //   node tools/brush-pack/library/qa.mjs [--only pack,pack] [--free] [--json FILE] [--strict]
 //       [--repeat N]   (each brush timed N times, the best kept: 3)
+//       [--no-timing]  (CI: ink, twins, names and pictures only; budgets are checked on the
+//                       reference machine, tools/baseline/BUDGETS.md)
 //
 // --free also times the free brushes (for information: the budgets bind the library).
 // --strict: exit 1 when a library brush misses a budget, or has a twin.
@@ -38,6 +40,8 @@ const only = opt('--only')?.split(',');
 const jsonOut = opt('--json');
 const strict = args.includes('--strict');
 const withFree = args.includes('--free');
+/** CI: no timings (shared runners can't judge milliseconds), the other checks only */
+const noTiming = args.includes('--no-timing');
 /** each brush is timed this many times and its best kept (other programs' bursts aside) */
 const repeat = Number(opt('--repeat') ?? 3);
 
@@ -149,16 +153,18 @@ async function main() {
 			list.push({ ...b, free: true, src: readFileSync(join(BRUSHES, `${b.id}.myb`), 'utf8') });
 	}
 	// warm the engine up (the first strokes run slower while WASM compiles)
-	if (list.length) measure(e, list[0], list[0].src, pic);
+	if (list.length && !noTiming) measure(e, list[0], list[0].src, pic);
 
 	const rows = [];
 	const busy = loadavg()[0] / availableParallelism();
-	if (busy > 0.25)
+	if (busy > 0.25 && !noTiming)
 		console.warn(
 			`(the machine is busy: load ${loadavg()[0].toFixed(1)} on ${availableParallelism()} threads; timings are the best of ${repeat})`
 		);
 	for (const b of list) {
-		const runs = Array.from({ length: repeat }, () => measure(e, b, b.src, pic));
+		const runs = noTiming
+			? [{ ready: 0, size: 0, frameP50: 0, frameP99: 0, frameMax: 0, lift: 0 }]
+			: Array.from({ length: repeat }, () => measure(e, b, b.src, pic));
 		const best = (k) => Math.min(...runs.map((r) => r[k]));
 		const m = { ...runs[0], ready: best('ready'), frameP50: best('frameP50'), frameP99: best('frameP99'), frameMax: best('frameMax'), lift: best('lift') };
 		const prev = preview(e, b, b.src, pic);
