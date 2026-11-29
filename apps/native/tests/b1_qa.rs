@@ -369,6 +369,17 @@ fn file_diffs(a: &Project, b: &Project, changed: &[String], notes: &mut Vec<Valu
             match (fa.cels.get(la), fb.cels.get(lb)) {
                 (Some(x), Some(y)) => pairs.push((x.clone(), y.clone())),
                 (None, None) => {}
+                // an adjustment layer's cel (no pixels, its mask) may come back as its mask
+                // kept with the layer (`layerMasks`), as the current app saves it now
+                (Some(x), None) if ma.layers.iter().any(|l| l.id == *la && l.adjust.is_some()) => {
+                    let (rgba, mask) = a.drawing(x).unwrap();
+                    let now = b.layer_mask(*lb).unwrap();
+                    if rgba.iter().any(|&v| v != 0) || mask != now {
+                        bad.push(json!({"adjustmentMask": [la, x, mask.is_some(), now.is_some()]}));
+                    } else {
+                        notes.push(json!({"adjustmentCelToLayerMask": [la, x]}));
+                    }
+                }
                 (x, y) => bad.push(json!({"frame0": [la, x, y]})),
             }
         }
