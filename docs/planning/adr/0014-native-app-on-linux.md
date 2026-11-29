@@ -1236,23 +1236,6 @@ Every brush the current app ships, set up and fed exactly as the current app doe
   liner) stay darker, because overlapping dabs build up. Exactly 40 % for every brush needs the
   stroke painted whole and then laid down at the slider's opacity (a stroke buffer in the
   shared engine): open.
-- **QA gate (2026-11-29, `native/b4-qa-work`):** library, search, favourites, sizes, pen feel,
-  steady lines, imports (39 files, every format), startup, the new engine against the published
-  crate (312 of 312 identical) and the parallel path against the serial one (120 pictures
-  byte-identical) all pass. Found:
-  - **Heavy brushes fell ever further behind in the window** (Surface sketch 1.8 s p99 at a
-    500 Hz test pen): every queued sample was painted before the frame was shown. Now, once a
-    read of the input has spent 8 ms painting, a stroke move with another just after it is
-    left to that one (the brush lays its dabs along the way), so the pen stays a frame or two
-    from the screen (`PAINT_BUDGET`, `stroke_move`).
-  - **A tap paints a dot** (the current app paints nothing for 298 of 312 brushes: a brush lays
-    down nothing without moving). Kept on purpose: a tap that leaves a mark is what people
-    expect of a pen.
-  - The default pencil at 165 Hz, 4K × 20 layers: p99 12.4 ms on a busy machine (10.5 quiet)
-    against 10.06; marginal.
-  - Missing settings: `defaultBrush` (the brush a new canvas starts with) and
-    `brushFollowsZoom`. The native search also covers My brushes, and there's a Recent tab
-    (harmless).
 - **Not built (left for later):** the brush editor (`BrushCreator.svelte`: shape, stroke,
   pressure and colour settings, the test pad, textures and strands; `mine::apply_tweaks` and
   `tweaks_of` are ready for it), the bundled picture textures and the drawn grains
