@@ -54,6 +54,28 @@ impl Quad {
         }
     }
 
+    /// A piece of the second picture (the pixels being moved) shown through a projective
+    /// map: over `rect` (frame pixels, the piece's bounds on screen), frame pixel → its
+    /// pixel as `h` (row-major 3×3: `(h0·x + h1·y + h2, h3·x + h4·y + h5) / (h6·x + h7·y +
+    /// h8)`), only its pixels inside `src` (x0, y0, x1, y1) shown. `size` is the picture's
+    /// size. Distort is one piece, a warp many.
+    pub fn second_projective(
+        rect: [f32; 4],
+        h: [f32; 9],
+        src: [f32; 4],
+        size: [f32; 2],
+        sharp: bool,
+    ) -> Quad {
+        Quad {
+            rect,
+            fill: src,
+            border_color: [h[2], h[5], size[0], size[1]],
+            uv: [h[0], h[1], h[3], h[4]],
+            params: [0.0, if sharp { 1.0 } else { 0.0 }, 1.0, 5.0],
+            clip: [h[6], h[7], h[8], 0.0],
+        }
+    }
+
     /// A canvas quad showing the second picture (see [`Renderer2d::draw_canvases`]).
     pub fn second(mut self) -> Quad {
         self.params[2] = 1.0;

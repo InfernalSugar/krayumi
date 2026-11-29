@@ -54,8 +54,21 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
         )
         .radius(24.0),
     );
-    // pixels being moved, over the document (the GPU moves them; nothing is redrawn)
+    // pixels being moved, over the document (the GPU moves them; nothing is redrawn):
+    // distorted or warped, in projective pieces
     if let Some(mv) = s.moving
+        && mv.shape != crate::shell::view::MoveShape::Plain
+    {
+        for (rect, h, src) in v.moving_pieces(inner, r, &mv) {
+            f.put(Quad::second_projective(
+                rect,
+                h,
+                src,
+                [mv.w as f32, mv.h as f32],
+                v.zoom >= 2.0,
+            ));
+        }
+    } else if let Some(mv) = s.moving
         && let Some(map) = v.moving_affine(inner, 1.0, &mv)
     {
         f.put(
@@ -199,6 +212,27 @@ fn pill(s: &State) -> (String, String, &'static str) {
         }
         Tool::Lasso if s.workspace != Workspace::Colour => {
             return ("Lasso select".into(), mode.into(), "Selection settings");
+        }
+        Tool::Liquify => {
+            return (
+                "Liquify".into(),
+                format!(
+                    "size {} · strength {}%",
+                    t.liquify_size.round(),
+                    (t.liquify_strength * 100.0).round()
+                ),
+                "Liquify settings",
+            );
+        }
+        Tool::Transform => {
+            use crate::shell::view::MoveShape;
+            let how = match t.transform.map(|b| b.shape) {
+                Some(MoveShape::Distort(_)) => "Distort: drag a corner",
+                Some(MoveShape::Warp(_)) => "Warp: drag the grid's points",
+                Some(MoveShape::Plain) => "Move, scale, turn · Ctrl+drag a corner: distort",
+                None => "Nothing to move",
+            };
+            return ("Transform".into(), how.into(), "Transform settings");
         }
         _ => {}
     }

@@ -593,6 +593,67 @@ pub fn read_picture(path: &Path, w: u32, h: u32) -> Imported {
     Ok((stem(path), rgba.width(), rgba.height(), rgba.into_raw()))
 }
 
+/// A picture's file imported as a new layer, as File › Import… imports one (read off the
+/// window's thread).
+pub fn import_path(e: &mut Engine, path: PathBuf) {
+    let (w, h) = (e.painter.width(), e.painter.height());
+    e.files.importing = Some(listing::Pending::start(move || read_picture(&path, w, h)));
+}
+
+/// A picture pasted from the system's clipboard (its file's bytes) imported as a new layer
+/// named "Pasted picture", as the current app's paste of one.
+pub fn import_bytes(e: &mut Engine, bytes: Vec<u8>) {
+    let (w, h) = (e.painter.width(), e.painter.height());
+    e.files.importing = Some(listing::Pending::start(move || {
+        let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
+        let img = if img.width() > w || img.height() > h {
+            img.resize(w, h, image::imageops::FilterType::Triangle)
+        } else {
+            img
+        };
+        let rgba = img.to_rgba8();
+        Ok((
+            "Pasted picture".to_string(),
+            rgba.width(),
+            rgba.height(),
+            rgba.into_raw(),
+        ))
+    }));
+}
+
+/// Files dropped on the window: a project opens ("Save first?" as Open asks), a picture
+/// comes in as a new layer, brush files go to My brushes. Whether any was taken.
+pub fn dropped(e: &mut Engine, s: &mut State, paths: Vec<PathBuf>) -> bool {
+    let ext = |p: &PathBuf| {
+        p.extension()
+            .map(|x| x.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default()
+    };
+    let mut any = false;
+    if let Some(p) = paths.iter().find(|p| ext(p) == "ppstudio") {
+        s.project.note.clear();
+        first(e, s, Then::OpenPath(p.clone()));
+        return true;
+    }
+    if let Some(p) = paths
+        .iter()
+        .find(|p| ["png", "jpg", "jpeg", "webp"].contains(&ext(p).as_str()))
+    {
+        import_path(e, p.clone());
+        any = true;
+    }
+    let brushes: Vec<PathBuf> = paths
+        .iter()
+        .filter(|p| ["myb", "abr", "brush", "brushset"].contains(&ext(p).as_str()))
+        .cloned()
+        .collect();
+    if !brushes.is_empty() {
+        crate::shell::brushes_ui::import_paths(s, brushes);
+        any = true;
+    }
+    any
+}
+
 /// File › Versions… (the open project's version history).
 pub const VERSIONS: &str = "Versions…";
 

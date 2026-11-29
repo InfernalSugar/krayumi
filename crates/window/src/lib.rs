@@ -335,6 +335,8 @@ impl Window {
         }
         st.frame_due = true;
         let _ = gpu;
+        let wake = clipboard::Wake::new().map_err(wl)?;
+        st.clip.waker = Some(wake.waker());
         Ok(Window {
             conn,
             queue,
@@ -355,7 +357,7 @@ impl Window {
             frames: 0,
             slot_size: (0, 0),
             data,
-            wake: clipboard::Wake::new().map_err(wl)?,
+            wake,
         })
     }
 
@@ -415,6 +417,20 @@ impl Window {
     pub fn request_paste(&mut self) -> bool {
         let w = self.wake.waker();
         let ok = clipboard::request(&mut self.st, w);
+        let _ = self.conn.flush();
+        ok
+    }
+
+    /// Whether the system's clipboard holds another app's picture (a paste takes it).
+    pub fn clipboard_has_picture(&self) -> bool {
+        clipboard::has_picture(&self.st)
+    }
+
+    /// Asks for the clipboard's picture: it comes as [`InputEvent::PastePicture`] (false:
+    /// there's none).
+    pub fn request_picture(&mut self) -> bool {
+        let w = self.wake.waker();
+        let ok = clipboard::request_picture(&mut self.st, w);
         let _ = self.conn.flush();
         ok
     }
@@ -571,6 +587,31 @@ impl Window {
     pub fn take_input(&mut self) -> Vec<InputEvent> {
         if let Ok(mut a) = self.st.clip.arrived.lock() {
             self.st.input.extend(a.drain(..).map(InputEvent::Paste));
+        }
+        if let Ok(mut p) = self.st.clip.pictures.lock() {
+            self.st
+                .input
+                .extend(p.drain(..).map(InputEvent::PastePicture));
+        }
+        let dropped: Vec<_> = self
+            .st
+            .clip
+            .dropped
+            .lock()
+            .map(|mut d| d.drain(..).collect())
+            .unwrap_or_default();
+        if !dropped.is_empty() {
+            // (the drops are done: their offers finished)
+            for o in self.st.clip.dropping.drain(..) {
+                o.finish();
+                o.destroy();
+            }
+            let _ = self.conn.flush();
+            for (paths, x, y) in dropped {
+                if !paths.is_empty() {
+                    self.st.input.push(InputEvent::Dropped { paths, x, y });
+                }
+            }
         }
         std::mem::take(&mut self.st.input)
     }

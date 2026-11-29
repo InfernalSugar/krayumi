@@ -237,6 +237,7 @@ fn sync_moving(
         w: f.w,
         h: f.h,
         m: f.m,
+        shape: f.shape,
     });
     let moved = now != s.moving;
     s.moving = now;
@@ -915,7 +916,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             } else if pressed && !middle && engine_here(x, y, &s, &ui) {
                                 if let Some(e) = &mut eng {
                                     let p = sample(&s, x, y, 0.5, (0.0, 0.0), time_ms);
-                                    (s.tooling.shift, s.tooling.alt) = (shift, alt);
+                                    (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
+                                        (shift, alt, ctrl);
                                     e.pointer(&mut s, engine::Phase::Down, p);
                                     drew = true;
                                     drag = Drag::Engine;
@@ -1123,6 +1125,16 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 win.request_paste();
                                 continue;
                             }
+                            // Ctrl+V with another app's picture on the clipboard: it's pasted
+                            // as a new layer (as the current app's paste)
+                            if k.mods.ctrl
+                                && !k.mods.shift
+                                && k.name.eq_ignore_ascii_case("v")
+                                && win.clipboard_has_picture()
+                                && win.request_picture()
+                            {
+                                continue;
+                            }
                             if k.mods.ctrl && k.name.eq_ignore_ascii_case("z") {
                                 s.actions.push(if k.mods.shift {
                                     Action::Redo
@@ -1137,6 +1149,19 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 shift: k.mods.shift,
                                 alt: k.mods.alt,
                             });
+                        }
+                        InputEvent::PastePicture(bytes) => {
+                            if let Some(e) = &mut eng {
+                                engine::files::import_bytes(e, bytes);
+                            }
+                        }
+                        InputEvent::Dropped { paths, .. } => {
+                            if let Some(e) = &mut eng
+                                && !engine::files::dropped(e, &mut s, paths)
+                            {
+                                s.project.note =
+                                    "Drop a picture, a project or brush files here.".into();
+                            }
                         }
                         InputEvent::Paste(text) => {
                             // (one line: a code or a name)

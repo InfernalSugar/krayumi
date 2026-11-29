@@ -81,6 +81,7 @@ impl Shell {
             w: f.w,
             h: f.h,
             m: f.m,
+            shape: f.shape,
         });
     }
 

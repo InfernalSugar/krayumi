@@ -34,6 +34,8 @@ const SELECT: &str = "M4 7V6a2 2 0 0 1 2-2h1 M10 4h4 M17 4h1a2 2 0 0 1 2 2v1 M20
      M20 17v1a2 2 0 0 1-2 2h-1 M14 20h-4 M7 20H6a2 2 0 0 1-2-2v-1 M4 14v-4";
 /// a wand with a spark at its tip
 const WAND: &str = "M4 20 15 9 M13 7l4 4 M18 2v3 M18 9v3 M21 5.5h-3 M15 5.5h-3 M20.2 3.3l-1.6 1.6 M15.8 7.7l-1.4 1.4";
+/// a swirl (liquify)
+const LIQUIFY: &str = "M12 12m-2 0a2 2 0 1 0 4 0a4 4 0 1 0 -8 0a6 6 0 1 0 12 0a8 8 0 1 0 -16 0";
 const TRANSFORM: &str = "M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3";
 const EYEDROPPER: &str = "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z M5 19v-2";
 const EYEDROPPER_SMALL: &str = "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z";
@@ -58,6 +60,7 @@ pub fn tool_info(t: Tool) -> (&'static str, &'static str, &'static str) {
         Tool::Lasso => ("Lasso fill", "F", LASSO),
         Tool::Select => ("Select", "M", SELECT),
         Tool::Wand => ("Magic wand", "W", WAND),
+        Tool::Liquify => ("Liquify", "K", LIQUIFY),
         Tool::Transform => ("Transform", "V", TRANSFORM),
         Tool::Eyedropper => ("Eyedropper", "I", EYEDROPPER),
         Tool::Text => ("Text", "T", TEXT),
@@ -67,7 +70,7 @@ pub fn tool_info(t: Tool) -> (&'static str, &'static str, &'static str) {
 }
 
 /// Every tool (their keys work in every workspace).
-pub const ALL_TOOLS: [Tool; 11] = [
+pub const ALL_TOOLS: [Tool; 12] = [
     Tool::Brush,
     Tool::Eraser,
     Tool::Fill,
@@ -75,6 +78,7 @@ pub const ALL_TOOLS: [Tool; 11] = [
     Tool::Select,
     Tool::Wand,
     Tool::Transform,
+    Tool::Liquify,
     Tool::Eyedropper,
     Tool::Text,
     Tool::Shape,
@@ -86,7 +90,7 @@ pub fn rail_tools(w: Workspace) -> &'static [Tool] {
     use Tool::*;
     match w {
         Workspace::Draw => &[
-            Brush, Eraser, Fill, Lasso, Select, Wand, Transform, Eyedropper, Text,
+            Brush, Eraser, Fill, Lasso, Select, Wand, Transform, Liquify, Eyedropper, Text,
         ],
         Workspace::Colour => &[Fill, Lasso, Wand, Eyedropper, Brush, Eraser],
         Workspace::Animate | Workspace::Review => {

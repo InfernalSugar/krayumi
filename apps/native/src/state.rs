@@ -56,6 +56,8 @@ pub enum Tool {
     /// the magic wand (W): a click selects the area of a similar colour
     Wand,
     Transform,
+    /// liquify (K): drags push the pixels around
+    Liquify,
     Eyedropper,
     Text,
     Shape,

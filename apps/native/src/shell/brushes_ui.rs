@@ -568,6 +568,20 @@ fn start_import(s: &mut State) {
 
 /// The import's dialog answered: the file is read off the window's thread; once read, the
 /// first brush is picked and My brushes shows.
+/// Brush files (dropped on the window) imported as Import… imports one, off the window's
+/// thread.
+pub fn import_paths(s: &mut State, paths: Vec<std::path::PathBuf>) {
+    let slot: Importing = Arc::new(Mutex::new(None));
+    let out = slot.clone();
+    std::thread::spawn(move || {
+        let r = br::import::import_files(&paths);
+        if let Ok(mut o) = out.lock() {
+            *o = Some(r);
+        }
+    });
+    s.panel.picker.importing = Some(slot);
+}
+
 fn poll_import(s: &mut State) {
     let answer = s
         .panel

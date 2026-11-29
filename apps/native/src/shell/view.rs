@@ -5,6 +5,7 @@
 //! where F mirrors x when flipped. Screen positions are the interface's logical pixels;
 //! document positions are the document's pixels.
 
+use crate::shell::engine::tools::geom::H;
 use pencilpilot_ui::ui::Rect;
 
 /// The document's size when none is open (an HD cut).
@@ -182,9 +183,78 @@ pub struct Moving {
     pub h: u32,
     /// document → document: `dest = (a·x + c·y + e, b·x + d·y + f)` as `[a, b, c, d, e, f]`
     pub m: [f32; 6],
+    /// distorted or warped instead (then `m` isn't used)
+    pub shape: MoveShape,
+}
+
+/// How lifted pixels are taken, beyond moving, scaling and turning them.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum MoveShape {
+    #[default]
+    Plain,
+    /// the box's corners anywhere (top left, top right, bottom right, bottom left; document
+    /// pixels): perspective, skew
+    Distort([(f32, f32); 4]),
+    /// a 4×4 grid of points (row by row, document pixels) bending the box smoothly
+    Warp([(f32, f32); 16]),
 }
 
 impl View {
+    /// For the GPU: a distorted or warped move as pieces, each its rectangle on screen
+    /// (inside `card`, frame pixels), frame pixel → its own pixel (projective), and its part
+    /// of the moving pixels. Empty for a plain move.
+    pub fn moving_pieces(
+        &self,
+        card: Rect,
+        clip: Rect,
+        mv: &Moving,
+    ) -> Vec<([f32; 4], H, [f32; 4])> {
+        use crate::shell::engine::tools::geom as g;
+        let (w, h) = (mv.w as f32, mv.h as f32);
+        // the moving pixels' own pixels, and where (document) each piece's corners land
+        let cells: Vec<g::Cell> = match mv.shape {
+            MoveShape::Plain => return Vec::new(),
+            MoveShape::Distort(q) => vec![([0.0, 0.0, w, h], q)],
+            MoveShape::Warp(ctrl) => g::warp_cells(
+                [0.0, 0.0, w, h],
+                &g::mesh_nodes(&ctrl, g::WARP_N),
+                g::WARP_N,
+            ),
+        };
+        let [a, b, c, d, tx, ty] = self.inverse_affine(card, 1.0);
+        // frame → document, and back
+        let view = [a, b, tx, c, d, ty, 0.0, 0.0, 1.0];
+        let Some(to_frame) = g::h_invert(view) else {
+            return Vec::new();
+        };
+        let mut out = Vec::with_capacity(cells.len());
+        for (src, q) in cells {
+            let piece = g::box_to_quad(src, q);
+            let Some(back) = g::h_invert(piece) else {
+                continue;
+            };
+            // its corners on screen: the rectangle drawn (inside the card)
+            let pts: Vec<(f32, f32)> = q
+                .iter()
+                .filter_map(|p| g::h_apply(to_frame, p.0, p.1))
+                .collect();
+            if pts.len() < 4 {
+                continue;
+            }
+            let x0 = pts.iter().map(|p| p.0).fold(f32::MAX, f32::min).floor() - 1.0;
+            let y0 = pts.iter().map(|p| p.1).fold(f32::MAX, f32::min).floor() - 1.0;
+            let x1 = pts.iter().map(|p| p.0).fold(f32::MIN, f32::max).ceil() + 1.0;
+            let y1 = pts.iter().map(|p| p.1).fold(f32::MIN, f32::max).ceil() + 1.0;
+            let (x0, y0) = (x0.max(clip.x), y0.max(clip.y));
+            let (x1, y1) = (x1.min(clip.right()), y1.min(clip.bottom()));
+            if x1 <= x0 || y1 <= y0 {
+                continue;
+            }
+            out.push(([x0, y0, x1 - x0, y1 - y0], g::h_mul(back, view), src));
+        }
+        out
+    }
+
     /// For the GPU: frame pixel → the moving pixels' own pixel (as [`View::inverse_affine`]);
     /// None when the move can't be undone (squashed flat).
     pub fn moving_affine(&self, card: Rect, scale: f32, mv: &Moving) -> Option<[f32; 6]> {
@@ -305,6 +375,7 @@ mod tests {
             w: 200,
             h: 100,
             m: [c, s, -s, c, 30.0, -20.0],
+            shape: MoveShape::Plain,
         };
         let scale = 1.5;
         let map = v.moving_affine(CARD, scale, &mv).unwrap();
@@ -318,5 +389,70 @@ mod tests {
             map[2] * x + map[3] * y + map[5],
         );
         assert!(near(got, (20.0, 20.0)), "{got:?}");
+    }
+
+    /// A distort whose corners are where a plain move puts them shows the same pixels: the
+    /// GPU's projective pieces agree with its plain map.
+    #[test]
+    fn a_distort_of_a_plain_move_is_the_plain_move() {
+        let mut v = View {
+            doc_w: 800,
+            doc_h: 600,
+            ..View::default()
+        };
+        let card = Rect::new(10.0, 20.0, 1000.0, 700.0);
+        v.reset(card);
+        let (c, s) = (0.3f32.cos(), 0.3f32.sin());
+        let m = [c, s, -s, c, 30.0, -20.0];
+        let plain = Moving {
+            at: (100.0, 50.0),
+            w: 200,
+            h: 100,
+            m,
+            shape: MoveShape::Plain,
+        };
+        let ap = |x: f32, y: f32| (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
+        let q = [
+            ap(100.0, 50.0),
+            ap(300.0, 50.0),
+            ap(300.0, 150.0),
+            ap(100.0, 150.0),
+        ];
+        // (the pieces' own pixels are the moving pixels', from 0)
+        let distorted = Moving {
+            shape: MoveShape::Distort(q),
+            ..plain
+        };
+        let map = v.moving_affine(card, 1.0, &plain).unwrap();
+        let pieces = v.moving_pieces(card, card, &distorted);
+        assert_eq!(pieces.len(), 1);
+        let (rect, h, src) = pieces[0];
+        assert_eq!(src, [0.0, 0.0, 200.0, 100.0]);
+        let mut checked = 0;
+        for (fx, fy) in [(0.3, 0.4), (0.5, 0.5), (0.7, 0.6), (0.45, 0.35)] {
+            let (x, y) = (rect[0] + rect[2] * fx, rect[1] + rect[3] * fy);
+            let a = (
+                map[0] * x + map[1] * y + map[4],
+                map[2] * x + map[3] * y + map[5],
+            );
+            let w = h[6] * x + h[7] * y + h[8];
+            let b = (
+                (h[0] * x + h[1] * y + h[2]) / w,
+                (h[3] * x + h[4] * y + h[5]) / w,
+            );
+            assert!(
+                (a.0 - b.0).abs() < 0.05 && (a.1 - b.1).abs() < 0.05,
+                "{a:?} vs {b:?}"
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 4);
+        // a warp of an even grid: 144 pieces, together the same picture
+        let grid = crate::shell::engine::tools::geom::even_grid([100.0, 50.0, 300.0, 150.0], m);
+        let warped = Moving {
+            shape: MoveShape::Warp(grid),
+            ..plain
+        };
+        assert_eq!(v.moving_pieces(card, card, &warped).len(), 144);
     }
 }

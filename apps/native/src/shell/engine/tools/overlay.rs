@@ -46,6 +46,10 @@ pub struct Memo {
     fill_settings: bool,
     /// the settings pop-up is the selection tools'
     select_settings: bool,
+    /// the settings pop-up is the Transform tool's
+    transform_settings: bool,
+    /// the settings pop-up is Liquify's
+    liquify_settings: bool,
     /// the point-by-point lasso's op (as the press that started it had it)
     pub poly_op: u8,
     /// a transform was asked for since the Transform tool was picked
@@ -233,7 +237,39 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             pen.path(&pts, false, 1.5, DARK, true);
         }
         // the transform's box, its handles and the turning handle
-        if let Some(b) = s.tooling.transform {
+        // a distort: its quad and its four corners; a warp: its grid's lines (as the current
+        // app's `meshLines`) and its 16 points
+        if let Some(b) = s.tooling.transform
+            && b.shape != crate::shell::view::MoveShape::Plain
+        {
+            use crate::shell::view::MoveShape;
+            match b.shape {
+                MoveShape::Distort(q) => {
+                    let c: Vec<(f32, f32)> = q.iter().map(|p| to(*p)).collect();
+                    pen.path(&c, true, 1.5, ACCENT, false);
+                    for p in c {
+                        pen.handle(p, false);
+                    }
+                }
+                MoveShape::Warp(g) => {
+                    use super::geom::patch_point;
+                    for k in [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0] {
+                        let row: Vec<(f32, f32)> = (0..=24)
+                            .map(|i| to(patch_point(&g, i as f32 / 24.0, k)))
+                            .collect();
+                        let col: Vec<(f32, f32)> = (0..=24)
+                            .map(|i| to(patch_point(&g, k, i as f32 / 24.0)))
+                            .collect();
+                        pen.path(&row, false, 1.2, ACCENT, false);
+                        pen.path(&col, false, 1.2, ACCENT, false);
+                    }
+                    for p in g {
+                        pen.handle(to(p), false);
+                    }
+                }
+                MoveShape::Plain => {}
+            }
+        } else if let Some(b) = s.tooling.transform {
             let c: Vec<(f32, f32)> = b.corners().iter().map(|p| to(*p)).collect();
             pen.path(&c, true, 1.5, ACCENT, false);
             let top = to(b.point(0, -1));
@@ -252,6 +288,20 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
                 pen.handle(to(b.point(u, vv)), false);
             }
             pen.handle(knob, true);
+        }
+        // Liquify's reach round the pointer
+        if s.tool == Tool::Liquify {
+            let p = pen.f.pointer();
+            if card.contains(p.x, p.y) {
+                let r = s.tooling.liquify_size * z;
+                let ring: Vec<(f32, f32)> = (0..64)
+                    .map(|i| {
+                        let a = i as f32 / 64.0 * std::f32::consts::TAU;
+                        (p.x + r * a.cos(), p.y + r * a.sin())
+                    })
+                    .collect();
+                pen.path(&ring, true, 1.5, ACCENT, false);
+            }
         }
         // a shape being dragged out: its line, as wide as the brush
         if let Some([a, b]) = s.tooling.shape {
@@ -414,6 +464,7 @@ fn keys(f: &mut Frame, s: &mut State) {
         ("v", true, if shift_v { "Paste in place" } else { "Paste" }),
         ("a", true, "Select all"),
         ("d", true, "Deselect"),
+        ("j", true, "Copy to a new layer"),
     ] {
         if f.take_key(key, ctrl) {
             push(s, action);
@@ -460,11 +511,27 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         Action::Other(n) if n == "Selection settings" => {
             asked = Some(false);
             s.tooling.memo.select_settings = true;
+            s.tooling.memo.transform_settings = false;
+            s.tooling.memo.liquify_settings = false;
+            false
+        }
+        Action::Other(n) if n == "Transform settings" => {
+            asked = Some(false);
+            s.tooling.memo.select_settings = false;
+            s.tooling.memo.transform_settings = true;
+            false
+        }
+        Action::Other(n) if n == "Liquify settings" => {
+            asked = Some(false);
+            s.tooling.memo.select_settings = false;
+            s.tooling.memo.transform_settings = false;
+            s.tooling.memo.liquify_settings = true;
             false
         }
         Action::Other(n) if n == "Brush settings" || n == "Fill settings" => {
             asked = Some(n == "Fill settings");
             s.tooling.memo.select_settings = false;
+            s.tooling.memo.transform_settings = false;
             false
         }
         Action::Other(n) if n.ends_with(": Tool settings…") => {
@@ -482,6 +549,16 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         }
     }
     let fill = s.tooling.memo.fill_settings;
+    if s.tooling.memo.liquify_settings && s.tool == Tool::Liquify {
+        liquify_settings(f, x, y, s);
+        s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
+        return;
+    }
+    if s.tooling.memo.transform_settings {
+        transform_settings(f, x, y, s);
+        s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
+        return;
+    }
     if s.tooling.memo.select_settings {
         selection_settings(f, x, y, s);
         s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
@@ -574,6 +651,98 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         }
     });
     s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
+}
+
+/// Liquify's size and strength (the current app's ranges).
+fn liquify_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
+    let w = 300.0;
+    f.popup_at(SETTINGS, Rect::new(x, y, w, 190.0), 22.0, 16.0, 1.0, |f| {
+        let t = f.theme();
+        let iw = w - 32.0;
+        let label = |f: &mut Frame, text: &str, value: &str| {
+            let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
+            let vl = f.lay_out(value, &Style::body(13.0, subtle()).weight(600), None);
+            let r = f.alloc(0.0, l.height);
+            f.put_text(&l, r.x, r.y);
+            f.put_text(&vl, r.right() - vl.width, r.y);
+        };
+        f.heading("Liquify settings");
+        let tl = &mut s.tooling;
+        label(f, "Size", &format!("{}", tl.liquify_size.round()));
+        let mut v = tl.liquify_size;
+        if f.slider("canvas/settings/liquify-size", &mut v, 10.0, 200.0, iw)
+            .changed
+        {
+            tl.liquify_size = (v / 2.0).round() * 2.0;
+        }
+        label(
+            f,
+            "Strength",
+            &format!("{}%", (tl.liquify_strength * 100.0).round()),
+        );
+        let mut v = tl.liquify_strength;
+        if f.slider("canvas/settings/liquify-strength", &mut v, 0.1, 1.0, iw)
+            .changed
+        {
+            tl.liquify_strength = (v / 0.05).round() * 0.05;
+        }
+    });
+}
+
+/// The Transform tool's buttons (the current app's transform options): a quarter turn, the
+/// flips, Distort and Warp, Reset, and keep or let go.
+fn transform_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
+    use crate::shell::view::MoveShape;
+    let w = 300.0;
+    let shape = s.tooling.transform.map(|b| b.shape);
+    f.popup_at(SETTINGS, Rect::new(x, y, w, 430.0), 22.0, 16.0, 1.0, |f| {
+        f.heading("Transform");
+        let push = |s: &mut State, a: &str| s.actions.push(Action::Other(a.into()));
+        for (name, label, kind) in [
+            ("turn", "Turn 90°", Kind::Secondary),
+            ("flip-h", "Flip horizontally", Kind::Secondary),
+            ("flip-v", "Flip vertically", Kind::Secondary),
+            (
+                "distort",
+                "Distort (corners on their own)",
+                if matches!(shape, Some(MoveShape::Distort(_))) {
+                    Kind::Primary
+                } else {
+                    Kind::Secondary
+                },
+            ),
+            (
+                "warp",
+                "Warp (a 4×4 grid)",
+                if matches!(shape, Some(MoveShape::Warp(_))) {
+                    Kind::Primary
+                } else {
+                    Kind::Secondary
+                },
+            ),
+            ("reset", "Reset", Kind::Secondary),
+            ("done", "Done", Kind::Primary),
+            ("cancel", "Cancel", Kind::Ghost),
+        ] {
+            if f.button(&format!("canvas/settings/xf-{name}"), label, kind)
+                .clicked
+            {
+                push(
+                    s,
+                    match name {
+                        "turn" => "Transform: turn 90",
+                        "flip-h" => "Flip horizontally",
+                        "flip-v" => "Flip vertically",
+                        "distort" => "Transform: distort",
+                        "warp" => "Transform: warp",
+                        "reset" => "Transform: reset",
+                        "done" => "Transform: commit",
+                        _ => "Escape",
+                    },
+                );
+            }
+        }
+    });
 }
 
 /// The selection tools' settings (the current app's selection options): the mode, the

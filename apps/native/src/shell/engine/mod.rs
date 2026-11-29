@@ -40,6 +40,8 @@ pub struct Float {
     /// where it goes: document → document, `dest = (a·x + c·y + e, b·x + d·y + f)` as
     /// `[a, b, c, d, e, f]` (the painter's `transform_preview`'s matrix)
     pub m: [f32; 6],
+    /// distorted or warped instead of `m`
+    pub shape: crate::shell::view::MoveShape,
     /// which lift this is (a new one each [`Engine::float_begin`]: the shell uploads `rgba`
     /// once per lift)
     pub lift: u64,
@@ -169,6 +171,7 @@ impl Engine {
             h: h as u32,
             at: (x as f32, y as f32),
             m: IDENTITY,
+            shape: Default::default(),
             lift: self.lifts,
         });
         true
@@ -185,6 +188,7 @@ impl Engine {
             h,
             at,
             m: IDENTITY,
+            shape: Default::default(),
             lift: self.lifts,
         });
     }

@@ -8,6 +8,10 @@
 //           border_color: tx ty, then the canvas's size), `fill` outside it; params.y = 1
 //           shows canvas pixels as squares; params.z = 1 shows the second picture (2 + a:
 //           it at opacity a). The pictures are straight RGBA.
+//   kind 5: as kind 4 through a projective map (a distorted or warped piece of the second
+//           picture): canvas = (a·x + b·y + tx, c·x + d·y + ty) / (g·x + h·y + i), with
+//           g h i in clip.xyz (it isn't clipped), and only canvas pixels inside fill's
+//           (x0, y0, x1, y1) shown (nothing outside: a warp's cells meet edge to edge)
 // Colours are premultiplied; blending is "over".
 
 struct Push {
@@ -75,10 +79,32 @@ fn round_box(p: vec2<f32>, half_size: vec2<f32>, r: f32) -> f32 {
 
 @fragment
 fn fs(i: Out) -> @location(0) vec4<f32> {
+    let kind = i.params.w;
+    if (kind == 5.0) {
+        let q = i.clip.x * i.px.x + i.clip.y * i.px.y + i.clip.z;
+        if (q <= 0.0) {
+            discard;
+        }
+        let c = vec2<f32>(
+            i.map.x * i.px.x + i.map.y * i.px.y + i.map_t.x,
+            i.map.z * i.px.x + i.map.w * i.px.y + i.map_t.y,
+        ) / q;
+        let b = i.fill;
+        if (c.x < b.x || c.y < b.y || c.x >= b.z || c.y >= b.w) {
+            discard;
+        }
+        let size = i.map_t.zw;
+        var t: vec4<f32>;
+        if (i.params.y == 1.0) {
+            t = textureLoad(second, vec2<i32>(floor(c)), 0);
+        } else {
+            t = textureSampleLevel(second, samp, c / size, 0.0);
+        }
+        return vec4<f32>(t.rgb * t.a, t.a);
+    }
     if (i.px.x < i.clip.x || i.px.y < i.clip.y || i.px.x >= i.clip.z || i.px.y >= i.clip.w) {
         discard;
     }
-    let kind = i.params.w;
     if (kind == 4.0) {
         let size = i.map_t.zw;
         let c = vec2<f32>(

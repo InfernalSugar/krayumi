@@ -15,6 +15,7 @@ pub mod geom;
 pub mod overlay;
 pub mod text;
 
+use crate::shell::view::MoveShape;
 use brush::{Symmetry, SymmetryMode};
 use hokusai::{BrushInput, BrushSetting};
 
@@ -86,6 +87,8 @@ impl Sym {
 pub struct XfBox {
     pub rect: [f32; 4],
     pub m: Affine,
+    /// distorted (its corners anywhere) or warped (a 4×4 grid), instead of `m`
+    pub shape: MoveShape,
 }
 
 impl XfBox {
@@ -171,6 +174,11 @@ pub struct ToolsUi {
     /// one axis; Alt takes away from the selection
     pub shift: bool,
     pub alt: bool,
+    /// Ctrl held at the press (a transform's corner dragged on its own: Distort)
+    pub ctrl: bool,
+    /// Liquify's reach (document px) and how hard it pushes (0.1–1), as the current app's
+    pub liquify_size: f32,
+    pub liquify_strength: f32,
     /// the interface's own memory (see `overlay`)
     pub memo: overlay::Memo,
     /// the selection tools' settings, as the current app's (`tool-options`): the mode
@@ -206,6 +214,9 @@ impl Default for ToolsUi {
             timelapse: false,
             has_clip: false,
             shift: false,
+            ctrl: false,
+            liquify_size: 60.0,
+            liquify_strength: 0.6,
             select_mode: 0,
             ellipse: false,
             wand_tolerance: 0.15,
@@ -258,10 +269,15 @@ enum Drag {
     Lasso {
         op: u8,
     },
+    /// liquifying: where the pointer was
+    Liquify {
+        last: (f32, f32),
+    },
     Xf {
         grab: Grab,
         from: (f32, f32),
         m0: Affine,
+        shape0: MoveShape,
     },
     Shape {
         from: (f32, f32),
@@ -277,6 +293,11 @@ enum Grab {
     /// a corner or an edge's middle: (u, v) ∈ {−1, 0, 1}²
     Scale(i32, i32),
     Rotate,
+    /// distorting: a corner on its own (0–3); warping: a grid point (0–15); either: the
+    /// whole shape moved
+    Corner(usize),
+    Point(usize),
+    Whole,
 }
 
 /// What these tools keep between events (a lasso's points, a transform in progress…).
@@ -492,20 +513,93 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             if !xf_begin(e, s) {
                 return;
             }
-            let Some(b) = s.tooling.transform else { return };
+            let Some(mut b) = s.tooling.transform else {
+                return;
+            };
+            let reach = HANDLE_REACH / s.view.zoom.max(1e-3);
+            let near = |q: (f32, f32)| (q.0 - at.0).hypot(q.1 - at.1) <= reach;
+            // Ctrl+drag a corner: distorting from here (as the current app's)
+            if b.shape == MoveShape::Plain && s.tooling.ctrl && b.corners().iter().any(|c| near(*c))
+            {
+                b.shape = MoveShape::Distort(b.corners());
+                xf_set_shape(e, s, b.shape);
+            }
+            let grab = match b.shape {
+                MoveShape::Plain => grab_at(&b, at, s.view.zoom),
+                MoveShape::Distort(q) => (0..4)
+                    .find(|&k| near(q[k]))
+                    .map_or(Grab::Whole, Grab::Corner),
+                MoveShape::Warp(g) => (0..16)
+                    .min_by(|&a, &c| {
+                        let d = |p: (f32, f32)| (p.0 - at.0).hypot(p.1 - at.1);
+                        d(g[a]).total_cmp(&d(g[c]))
+                    })
+                    .filter(|&k| near(g[k]))
+                    .map_or(Grab::Whole, Grab::Point),
+            };
             e.tools.drag = Drag::Xf {
-                grab: grab_at(&b, at, s.view.zoom),
+                grab,
                 from: at,
                 m0: b.m,
+                shape0: b.shape,
             };
         }
         (Tool::Transform, Phase::Move | Phase::Up) => {
-            if let Drag::Xf { grab, from, m0 } = e.tools.drag {
-                let m = drag_map(s, grab, from, m0, at);
-                xf_set(e, s, m);
+            if let Drag::Xf {
+                grab,
+                from,
+                m0,
+                shape0,
+            } = e.tools.drag
+            {
+                let (dx, dy) = (at.0 - from.0, at.1 - from.1);
+                let moved = |p: (f32, f32)| (p.0 + dx, p.1 + dy);
+                match (grab, shape0) {
+                    (Grab::Corner(k), MoveShape::Distort(mut q)) => {
+                        q[k] = moved(q[k]);
+                        if geom::usable_quad(&q) {
+                            xf_set_shape(e, s, MoveShape::Distort(q));
+                        }
+                    }
+                    (Grab::Point(k), MoveShape::Warp(mut g)) => {
+                        g[k] = moved(g[k]);
+                        xf_set_shape(e, s, MoveShape::Warp(g));
+                    }
+                    (Grab::Whole, MoveShape::Distort(q)) => {
+                        xf_set_shape(e, s, MoveShape::Distort(q.map(moved)));
+                    }
+                    (Grab::Whole, MoveShape::Warp(g)) => {
+                        xf_set_shape(e, s, MoveShape::Warp(g.map(moved)));
+                    }
+                    _ => {
+                        let m = drag_map(s, grab, from, m0, at);
+                        xf_set(e, s, m);
+                    }
+                }
             }
             if phase == Phase::Up {
                 e.tools.drag = Drag::None;
+            }
+        }
+        // Liquify: each move pushes the pixels by how far the pointer went (one undo step a
+        // drag, as the current app's)
+        (Tool::Liquify, Phase::Down) => {
+            if e.painter.liquify_begin() {
+                e.tools.drag = Drag::Liquify { last: at };
+            }
+        }
+        (Tool::Liquify, Phase::Move | Phase::Up) => {
+            if let Drag::Liquify { last } = e.tools.drag {
+                let (r, k) = (s.tooling.liquify_size, s.tooling.liquify_strength);
+                if at != last {
+                    e.painter
+                        .liquify_push(last.0, last.1, at.0 - last.0, at.1 - last.1, r, k);
+                }
+                e.tools.drag = Drag::Liquify { last: at };
+                if phase == Phase::Up {
+                    e.painter.liquify_end();
+                    e.tools.drag = Drag::None;
+                }
             }
         }
         (Tool::Shape, Phase::Down) => {
@@ -622,12 +716,30 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             xf_commit(e, s);
             e.painter.erase_mask(&vec![255; w * h]);
         }
-        // Paste: the copy floats where it was copied from, ready to move, and goes in
-        // when kept; Paste in place puts it straight in
+        // Paste: a new layer ("Pasted"), the copy floating on it where it was copied from,
+        // ready to move (the current app's `pasteCopied`); Paste in place puts it straight
+        // into the active layer
         "Paste" => {
-            if paste_floating(e, s) {
-                s.tool = Tool::Transform;
-                s.tooling.memo.transform_asked = true;
+            if e.tools.clip.is_some() {
+                xf_commit(e, s);
+                text_commit(e, s);
+                new_named_layer(e, s, "Pasted");
+                if paste_floating(e, s) {
+                    s.tool = Tool::Transform;
+                    s.tooling.memo.transform_asked = true;
+                }
+            }
+        }
+        // Ctrl+J: what's selected (or the whole layer) copied to a new layer, ready to move
+        "Copy to a new layer" => {
+            xf_commit(e, s);
+            if copy(e, s) {
+                s.tooling.has_clip = true;
+                new_named_layer(e, s, "Pasted");
+                if paste_floating(e, s) {
+                    s.tool = Tool::Transform;
+                    s.tooling.memo.transform_asked = true;
+                }
             }
         }
         "Paste in place" => {
@@ -643,6 +755,78 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             xf_show(e, s);
         }
         "Transform: commit" => xf_commit(e, s),
+        // a quarter turn about the middle (the current app's Turn 90°)
+        "Transform: turn 90" => {
+            if !xf_begin(e, s) {
+                return true;
+            }
+            let Some(b) = s.tooling.transform else {
+                return true;
+            };
+            let turn = |c: (f32, f32), p: (f32, f32)| (c.0 - (p.1 - c.1), c.1 + (p.0 - c.0));
+            match b.shape {
+                MoveShape::Plain => {
+                    let c = b.point(0, 0);
+                    let m = geom::compose(
+                        geom::rotate_about(c.0, c.1, std::f32::consts::FRAC_PI_2),
+                        b.m,
+                    );
+                    xf_set(e, s, m);
+                }
+                MoveShape::Distort(q) => {
+                    let c = (
+                        q.iter().map(|p| p.0).sum::<f32>() / 4.0,
+                        q.iter().map(|p| p.1).sum::<f32>() / 4.0,
+                    );
+                    xf_set_shape(e, s, MoveShape::Distort(q.map(|p| turn(c, p))));
+                }
+                MoveShape::Warp(g) => {
+                    let c = (
+                        g.iter().map(|p| p.0).sum::<f32>() / 16.0,
+                        g.iter().map(|p| p.1).sum::<f32>() / 16.0,
+                    );
+                    xf_set_shape(e, s, MoveShape::Warp(g.map(|p| turn(c, p))));
+                }
+            }
+        }
+        // back to where it was lifted, as it was (the current app's Reset)
+        "Transform: reset" => {
+            if s.tooling.transform.is_some() {
+                xf_set(e, s, geom::IDENTITY);
+                xf_set_shape(e, s, MoveShape::Plain);
+            }
+        }
+        // its corners on their own, or a 4×4 grid bending it (each from how it's placed now)
+        "Transform: distort" | "Transform: warp" => {
+            if !xf_begin(e, s) {
+                return true;
+            }
+            let Some(b) = s.tooling.transform else {
+                return true;
+            };
+            let corners = match b.shape {
+                MoveShape::Plain => b.corners(),
+                MoveShape::Distort(q) => q,
+                MoveShape::Warp(g) => [g[0], g[3], g[15], g[12]],
+            };
+            let shape = if name == "Transform: distort" {
+                MoveShape::Distort(corners)
+            } else {
+                match b.shape {
+                    MoveShape::Warp(g) => MoveShape::Warp(g),
+                    _ => {
+                        // an even grid over the (distorted) box
+                        let h = geom::box_to_quad(b.rect, corners);
+                        let mut g = geom::even_grid(b.rect, geom::IDENTITY);
+                        for p in &mut g {
+                            *p = geom::h_apply(h, p.0, p.1).unwrap_or(*p);
+                        }
+                        MoveShape::Warp(g)
+                    }
+                }
+            };
+            xf_set_shape(e, s, shape);
+        }
         "Transform: cancel" => xf_cancel(e, s),
         "Guides" | "Grid" => s.tooling.grid = !s.tooling.grid,
         "Snap to guides" => s.tooling.snap = !s.tooling.snap,
@@ -974,14 +1158,7 @@ fn paste(e: &mut Engine, s: &mut State) -> bool {
 pub fn import_picture(e: &mut Engine, s: &mut State, name: &str, w: u32, h: u32, rgba: Vec<u8>) {
     xf_commit(e, s);
     text_commit(e, s);
-    super::frames::apply(e, s, &Action::NewLayer);
-    let id = e.painter.active_layer();
-    if let Some(l) = e.painter.layers().iter().find(|l| l.id == id) {
-        let mut p = l.props.clone();
-        p.name = name.to_string();
-        e.painter.set_layer_props(id, p, false);
-    }
-    super::frames::sync(e, s);
+    new_named_layer(e, s, name);
     let (cw, ch) = (e.painter.width() as f32, e.painter.height() as f32);
     let (x, y) = (
         ((cw - w as f32) / 2.0).round(),
@@ -992,9 +1169,22 @@ pub fn import_picture(e: &mut Engine, s: &mut State, name: &str, w: u32, h: u32,
     s.tooling.transform = Some(XfBox {
         rect: [x, y, x + w as f32, y + h as f32],
         m: geom::IDENTITY,
+        shape: MoveShape::Plain,
     });
     s.tool = Tool::Transform;
     s.tooling.memo.transform_asked = true;
+}
+
+/// A new layer above the active one, named `name`, made the active one.
+fn new_named_layer(e: &mut Engine, s: &mut State, name: &str) {
+    super::frames::apply(e, s, &Action::NewLayer);
+    let id = e.painter.active_layer();
+    if let Some(l) = e.painter.layers().iter().find(|l| l.id == id) {
+        let mut p = l.props.clone();
+        p.name = name.to_string();
+        e.painter.set_layer_props(id, p, false);
+    }
+    super::frames::sync(e, s);
 }
 
 /// Floats the clipboard where it was copied from (the layer unchanged until it's kept).
@@ -1010,7 +1200,122 @@ fn paste_floating(e: &mut Engine, s: &mut State) -> bool {
     s.tooling.transform = Some(XfBox {
         rect: [x, y, x + c.w as f32, y + c.h as f32],
         m: geom::IDENTITY,
+        shape: MoveShape::Plain,
     });
+    true
+}
+
+/// Draws floating pasted pixels into the active layer distorted or warped (bilinear, one undo
+/// step), each piece through its projective map, and selects them there.
+fn put_float_shaped(e: &mut Engine, f: &super::Float, shape: MoveShape) -> bool {
+    let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
+    let (fw, fh) = (f.w as f32, f.h as f32);
+    let cells = match shape {
+        MoveShape::Plain => return put_float(e, f),
+        MoveShape::Distort(q) => vec![([0.0, 0.0, fw, fh], q)],
+        MoveShape::Warp(g) => geom::warp_cells(
+            [0.0, 0.0, fw, fh],
+            &geom::mesh_nodes(&g, geom::WARP_N),
+            geom::WARP_N,
+        ),
+    };
+    let mut layer = e.painter.layer_rgba(e.painter.active_layer());
+    if layer.len() != w * h * 4 {
+        return false;
+    }
+    let (iw, ih) = (f.w as i64, f.h as i64);
+    let get = |x: i64, y: i64| -> [f32; 4] {
+        if x < 0 || y < 0 || x >= iw || y >= ih {
+            return [0.0; 4];
+        }
+        let i = ((y * iw + x) * 4) as usize;
+        let a = f.rgba[i + 3] as f32 / 255.0;
+        [
+            f.rgba[i] as f32 * a,
+            f.rgba[i + 1] as f32 * a,
+            f.rgba[i + 2] as f32 * a,
+            a,
+        ]
+    };
+    let mut mask = vec![0u8; w * h];
+    for (src, q) in cells {
+        let Some(inv) = geom::h_invert(geom::box_to_quad(src, q)) else {
+            continue;
+        };
+        let x0 = q
+            .iter()
+            .map(|p| p.0)
+            .fold(f32::MAX, f32::min)
+            .floor()
+            .max(0.0) as usize;
+        let y0 = q
+            .iter()
+            .map(|p| p.1)
+            .fold(f32::MAX, f32::min)
+            .floor()
+            .max(0.0) as usize;
+        let x1 = (q
+            .iter()
+            .map(|p| p.0)
+            .fold(f32::MIN, f32::max)
+            .ceil()
+            .max(0.0) as usize)
+            .min(w);
+        let y1 = (q
+            .iter()
+            .map(|p| p.1)
+            .fold(f32::MIN, f32::max)
+            .ceil()
+            .max(0.0) as usize)
+            .min(h);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                if mask[y * w + x] != 0 {
+                    continue;
+                }
+                let Some((u, v)) = geom::h_apply(inv, x as f32 + 0.5, y as f32 + 0.5) else {
+                    continue;
+                };
+                // (only this piece's own pixels: the next piece draws its own)
+                if u < src[0] || v < src[1] || u >= src[2] || v >= src[3] {
+                    continue;
+                }
+                let (u, v) = (u - 0.5, v - 0.5);
+                let (iu, iv) = (u.floor(), v.floor());
+                let (tu, tv) = (u - iu, v - iv);
+                let (iu, iv) = (iu as i64, iv as i64);
+                let (p00, p10, p01, p11) = (
+                    get(iu, iv),
+                    get(iu + 1, iv),
+                    get(iu, iv + 1),
+                    get(iu + 1, iv + 1),
+                );
+                let mut p = [0f32; 4];
+                for k in 0..4 {
+                    p[k] = p00[k] * (1.0 - tu) * (1.0 - tv)
+                        + p10[k] * tu * (1.0 - tv)
+                        + p01[k] * (1.0 - tu) * tv
+                        + p11[k] * tu * tv;
+                }
+                if p[3] <= 1.0 / 255.0 {
+                    continue;
+                }
+                let top = [
+                    (p[0] / p[3]).round().clamp(0.0, 255.0) as u8,
+                    (p[1] / p[3]).round().clamp(0.0, 255.0) as u8,
+                    (p[2] / p[3]).round().clamp(0.0, 255.0) as u8,
+                    (p[3] * 255.0).round() as u8,
+                ];
+                let i = y * w + x;
+                over(&mut layer[i * 4..i * 4 + 4], &top);
+                mask[i] = 255;
+            }
+        }
+    }
+    if !put_layer(e, &layer) {
+        return false;
+    }
+    e.painter.set_selection(&mask, 0);
     true
 }
 
@@ -1135,6 +1440,7 @@ fn xf_begin(e: &mut Engine, s: &mut State) -> bool {
     s.tooling.transform = Some(XfBox {
         rect: [b[0], b[1], b[2], b[3]],
         m: geom::IDENTITY,
+        shape: MoveShape::Plain,
     });
     true
 }
@@ -1151,7 +1457,18 @@ fn xf_show(e: &mut Engine, s: &mut State) {
         s.tooling.transform = Some(XfBox {
             rect,
             m: geom::IDENTITY,
+            shape: MoveShape::Plain,
         });
+    }
+}
+
+/// The transform is distorted or warped as `shape` now (the GPU shows it in pieces).
+fn xf_set_shape(e: &mut Engine, s: &mut State, shape: MoveShape) {
+    if let Some(f) = &mut e.float {
+        f.shape = shape;
+    }
+    if let Some(b) = &mut s.tooling.transform {
+        b.shape = shape;
     }
 }
 
@@ -1165,7 +1482,11 @@ fn xf_set(e: &mut Engine, s: &mut State, m: Affine) {
 
 /// Keeps the transform (one undo step); the selection follows the pixels.
 fn xf_commit(e: &mut Engine, s: &mut State) {
-    if s.tooling.transform.take().is_none() {
+    let Some(b) = s.tooling.transform.take() else {
+        return;
+    };
+    if b.shape != MoveShape::Plain {
+        xf_commit_shaped(e, s, b);
         return;
     }
     if std::mem::take(&mut e.tools.pasting) {
@@ -1181,15 +1502,54 @@ fn xf_commit(e: &mut Engine, s: &mut State) {
     refresh_selection(e, s);
 }
 
+/// Keeps a distorted or warped transform (one undo step), drawn by the painter with the
+/// projective map or the warp's mesh, as the current app draws them. A paste is put down
+/// first and lifted again (its layer is a new one: only the paste is on it).
+fn xf_commit_shaped(e: &mut Engine, s: &mut State, b: XfBox) {
+    let pasted = std::mem::take(&mut e.tools.pasting);
+    let Some(f) = e.float.take() else {
+        return;
+    };
+    if pasted {
+        // (a paste: drawn onto its layer in its pieces, one step)
+        put_float_shaped(e, &f, b.shape);
+        e.tools.drag = Drag::None;
+        refresh_selection(e, s);
+        return;
+    }
+    let ok = match b.shape {
+        MoveShape::Distort(q) => e.painter.transform_preview_h(geom::box_to_quad(b.rect, q)),
+        MoveShape::Warp(g) => {
+            let nodes: Vec<f32> = geom::mesh_nodes(&g, geom::WARP_N)
+                .iter()
+                .flat_map(|p| [p.0, p.1])
+                .collect();
+            e.painter
+                .transform_preview_mesh(&nodes, geom::WARP_N, geom::WARP_N)
+        }
+        MoveShape::Plain => false,
+    };
+    if ok {
+        e.painter.transform_commit();
+    } else {
+        e.painter.transform_cancel();
+    }
+    e.tools.drag = Drag::None;
+    refresh_selection(e, s);
+}
+
 fn xf_cancel(e: &mut Engine, s: &mut State) {
     if s.tooling.transform.take().is_none() {
         return;
     }
     if std::mem::take(&mut e.tools.pasting) {
-        // a paste let go of: nothing was put down
-        e.float = None;
+        // a paste's move let go of: it goes down where it was pasted, on its layer (as the
+        // current app's, whose pasted layer has the pixels from the start)
+        if let Some(mut f) = e.float.take() {
+            f.m = geom::IDENTITY;
+            put_float(e, &f);
+        }
         e.tools.drag = Drag::None;
-        e.painter.deselect();
         refresh_selection(e, s);
         return;
     }
@@ -1234,8 +1594,11 @@ fn drag_map(s: &State, grab: Grab, from: (f32, f32), m0: Affine, to: (f32, f32))
     let b = XfBox {
         rect: b.rect,
         m: m0,
+        shape: MoveShape::Plain,
     };
     match grab {
+        // (a distort's or a warp's handles move their points, not the map)
+        Grab::Corner(_) | Grab::Point(_) | Grab::Whole => m0,
         Grab::Move => {
             let to = if s.tooling.shift {
                 // along one axis

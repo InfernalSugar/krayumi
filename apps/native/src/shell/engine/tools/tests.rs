@@ -679,6 +679,7 @@ fn clear_then_undo_and_paste_restore_the_exact_layer() {
 #[test]
 fn a_pasted_copy_moves_on_its_own_and_undo_takes_only_it() {
     let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
     block(&mut e, &mut s, [40.0, 40.0, 120.0, 100.0]);
     let original = e.painter.layer_rgba(e.painter.active_layer());
     let source = painted(&e, [40, 40, 120, 100]);
@@ -686,40 +687,48 @@ fn a_pasted_copy_moves_on_its_own_and_undo_takes_only_it() {
     s.tool = Tool::Select;
     drag(&mut e, &mut s, (30.0, 30.0), (130.0, 110.0));
     other(&mut e, &mut s, "Copy");
+    let base = e.painter.active_layer();
     other(&mut e, &mut s, "Paste");
-    // the copy moves; the original stays
+    // (as the current app's: on a new layer of its own)
+    let pasted = e.painter.active_layer();
+    assert_ne!(pasted, base);
+    // the copy moves; the original layer stays as it was
     drag(&mut e, &mut s, (80.0, 70.0), (280.0, 170.0));
-    assert_eq!(
-        painted(&e, [40, 40, 120, 100]),
-        source,
-        "the original stays while moving"
-    );
     other(&mut e, &mut s, "Transform: commit");
-    assert_eq!(
-        painted(&e, [40, 40, 120, 100]),
-        source,
-        "the original stays"
-    );
+    let differ = |a: &[u8], b: &[u8]| {
+        a.chunks(4)
+            .zip(b.chunks(4))
+            .filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > 2))
+            .count()
+    };
+    let changed = differ(&e.painter.layer_rgba(base), &original);
+    assert_eq!(changed, 0, "the original layer stays");
     let copy = painted(&e, [240, 140, 320, 200]);
     assert!(
         (copy as i64 - source as i64).abs() <= source as i64 / 50,
         "{copy} vs {source}"
     );
-    // undo takes only the pasted copy
+    assert_eq!(
+        painted(&e, [40, 40, 120, 100]),
+        0,
+        "moved off its first place"
+    );
+    // undo takes only the pasted copy (its layer stays, empty)
     assert!(e.painter.undo());
-    assert_eq!(painted(&e, [240, 140, 320, 200]), 0);
-    let now = e.painter.layer_rgba(e.painter.active_layer());
-    let diff = original
-        .chunks(4)
-        .zip(now.chunks(4))
-        .filter(|(a, b)| (a[3] as i32 - b[3] as i32).abs() > 2)
-        .count();
-    assert_eq!(diff, 0, "the layer as it was before the paste");
-    // Escape lets go of a paste without putting it down
+    assert_eq!(e.painter.active_layer(), pasted);
+    assert_eq!(painted(&e, [0, 0, 400, 300]), 0);
+    assert_eq!(differ(&e.painter.layer_rgba(base), &original), 0);
+    let _ = all;
+    // Escape lets go of the paste's move: it's put down where it was pasted, on its own
+    // layer (the current app's pasted layer has the pixels from the start)
     other(&mut e, &mut s, "Paste");
     other(&mut e, &mut s, "Escape");
     assert!(e.float.is_none() && s.tooling.transform.is_none());
-    assert_eq!(painted(&e, [0, 0, 400, 300]), all);
+    let back = painted(&e, [40, 40, 120, 100]);
+    assert!(
+        (back as i64 - source as i64).abs() <= source as i64 / 50,
+        "{back} vs {source}"
+    );
     // and a brush stroke while it floats puts it down first (the engine's rule)
     other(&mut e, &mut s, "Paste");
     s.tool = Tool::Brush;
@@ -835,7 +844,10 @@ fn feather_grow_shrink_invert_layer_contents_and_colour() {
     other(&mut e, &mut s, "Deselect");
     other(&mut e, &mut s, "Select layer contents");
     let lc = selected(&e);
-    assert!(lc > 3400 && lc < 4000, "the block (60 × 60, soft edges): {lc}");
+    assert!(
+        lc > 3400 && lc < 4000,
+        "the block (60 × 60, soft edges): {lc}"
+    );
     other(&mut e, &mut s, "Deselect");
     other(&mut e, &mut s, "Select colour");
     let c = selected(&e) as i64;
@@ -869,4 +881,175 @@ fn the_lasso_goes_point_by_point_after_a_click() {
     other(&mut e, &mut s, "Escape");
     assert!(!s.tooling.poly && s.tooling.lasso.is_empty());
     assert!(e.painter.has_selection(), "the selection stays");
+}
+
+/// The active layer's painted box (alpha > 128): x0, y0, x1, y1 (exclusive).
+fn ink_on(e: &Engine) -> Option<[u32; 4]> {
+    let w = e.painter.width();
+    let h = e.painter.height();
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for y in 0..h {
+        for x in 0..w {
+            if l[((y * w + x) * 4 + 3) as usize] > 128 {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x + 1);
+                y1 = y1.max(y + 1);
+            }
+        }
+    }
+    (x0 != u32::MAX).then_some([x0, y0, x1, y1])
+}
+
+#[test]
+fn paste_and_copy_to_a_new_layer_make_pasted_layers() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    block(&mut e, &mut s, [40.0, 40.0, 100.0, 80.0]);
+    let base = e.painter.active_layer();
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (30.0, 30.0), (110.0, 90.0));
+    other(&mut e, &mut s, "Copy");
+    let n = e.painter.layers().len();
+    other(&mut e, &mut s, "Paste");
+    assert_eq!(e.painter.layers().len(), n + 1, "a new layer");
+    let pasted = e.painter.active_layer();
+    assert_ne!(pasted, base);
+    assert_eq!(
+        e.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == pasted)
+            .unwrap()
+            .props
+            .name,
+        "Pasted"
+    );
+    assert_eq!(s.tool, Tool::Transform);
+    other(&mut e, &mut s, "Transform: commit");
+    let b = ink_on(&e).unwrap();
+    assert!(b[0] <= 42 && b[2] >= 98, "where it was copied from: {b:?}");
+    // Ctrl+J: the base layer's selection to another new layer
+    e.painter.set_active_layer(base);
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (30.0, 30.0), (110.0, 90.0));
+    other(&mut e, &mut s, "Copy to a new layer");
+    assert_eq!(e.painter.layers().len(), n + 2);
+    other(&mut e, &mut s, "Transform: commit");
+    assert!(ink_on(&e).is_some());
+}
+
+#[test]
+fn turn_reset_distort_and_warp() {
+    let (mut e, mut s) = engine();
+    block(&mut e, &mut s, [100.0, 100.0, 180.0, 140.0]);
+    let before = ink_on(&e).unwrap();
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (90.0, 90.0), (190.0, 150.0));
+    s.tool = Tool::Transform;
+    other(&mut e, &mut s, "Transform");
+    // a quarter turn: the 80 × 40 block stands 40 × 80
+    other(&mut e, &mut s, "Transform: turn 90");
+    other(&mut e, &mut s, "Transform: commit");
+    let b = ink_on(&e).unwrap();
+    let (w, h) = (b[2] - b[0], b[3] - b[1]);
+    assert!(w < h, "turned: {b:?} (was {before:?})");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(ink_on(&e).unwrap(), before, "one undo step");
+    // reset: back where it was
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (90.0, 90.0), (190.0, 150.0));
+    s.tool = Tool::Transform;
+    other(&mut e, &mut s, "Transform");
+    other(&mut e, &mut s, "Transform: turn 90");
+    other(&mut e, &mut s, "Transform: reset");
+    other(&mut e, &mut s, "Transform: commit");
+    assert_eq!(ink_on(&e).unwrap(), before);
+    // distort: the box's right side squeezed to half its height
+    let ink_before = painted(&e, [0, 0, 400, 300]);
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (90.0, 90.0), (190.0, 150.0));
+    s.tool = Tool::Transform;
+    other(&mut e, &mut s, "Transform");
+    other(&mut e, &mut s, "Transform: distort");
+    let Some(xb) = s.tooling.transform else {
+        panic!("a box")
+    };
+    let crate::shell::view::MoveShape::Distort(q) = xb.shape else {
+        panic!("{:?}", xb.shape)
+    };
+    let mid = (q[1].1 + q[2].1) / 2.0;
+    let q2 = [q[0], (q[1].0, mid - 10.0), (q[2].0, mid + 10.0), q[3]];
+    e.float.as_mut().unwrap().shape = crate::shell::view::MoveShape::Distort(q2);
+    s.tooling.transform.as_mut().unwrap().shape = crate::shell::view::MoveShape::Distort(q2);
+    other(&mut e, &mut s, "Transform: commit");
+    let ink_after = painted(&e, [0, 0, 400, 300]);
+    assert!(
+        ink_after < ink_before * 9 / 10 && ink_after > ink_before / 2,
+        "a trapezoid's ink: {ink_after} of {ink_before}"
+    );
+    assert!(s.tooling.transform.is_none() && e.float.is_none());
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(ink_on(&e).unwrap(), before, "one undo step");
+    // warp, an even grid: the same picture; a point moved: not
+    let layer = e.painter.layer_rgba(e.painter.active_layer());
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (90.0, 90.0), (190.0, 150.0));
+    s.tool = Tool::Transform;
+    other(&mut e, &mut s, "Transform");
+    other(&mut e, &mut s, "Transform: warp");
+    other(&mut e, &mut s, "Transform: commit");
+    let same = e.painter.layer_rgba(e.painter.active_layer());
+    let differ = layer
+        .chunks(4)
+        .zip(same.chunks(4))
+        .filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 8))
+        .count();
+    assert!(
+        differ < 60,
+        "an even warp keeps the picture: {differ} pixels differ"
+    );
+}
+
+#[test]
+fn a_pasted_picture_distorted_comes_off_in_one_undo() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    let rgba = vec![200u8; 40 * 30 * 4];
+    super::import_picture(&mut e, &mut s, "Pasted picture", 40, 30, rgba);
+    let layer = e.painter.active_layer();
+    other(&mut e, &mut s, "Transform: distort");
+    other(&mut e, &mut s, "Transform: commit");
+    assert!(ink_on(&e).is_some(), "it went down");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(e.painter.active_layer(), layer);
+    assert!(
+        ink_on(&e).is_none(),
+        "one undo takes the picture off its layer"
+    );
+}
+
+#[test]
+fn liquify_pushes_the_pixels_in_one_undo_step() {
+    let (mut e, mut s) = engine();
+    block(&mut e, &mut s, [100.0, 100.0, 160.0, 160.0]);
+    let before = e.painter.layer_rgba(e.painter.active_layer());
+    s.tool = Tool::Liquify;
+    s.tooling.liquify_size = 30.0;
+    drag(&mut e, &mut s, (130.0, 130.0), (190.0, 130.0));
+    let after = e.painter.layer_rgba(e.painter.active_layer());
+    let moved = before
+        .chunks(4)
+        .zip(after.chunks(4))
+        .filter(|(a, b)| a[3].abs_diff(b[3]) > 40)
+        .count();
+    assert!(moved > 200, "pushed: {moved} pixels changed");
+    // paint pushed out past the block's right edge
+    let w = e.painter.width();
+    let a = |x: u32, y: u32| after[((y * w + x) * 4 + 3) as usize];
+    assert!(a(170, 130) > 100, "pushed to the right");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), before);
 }
