@@ -15,8 +15,8 @@ use pencilpilot_ui::theme::alpha;
 use pencilpilot_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::files::{self, listing, recent, recovery};
-use crate::shell::kit::{self, subtle};
 use crate::shell::kit::well as well_fill;
+use crate::shell::kit::{self, subtle};
 use crate::state::{Action, State};
 
 /// A new project's template (the current app's, `lib/project.ts` `TEMPLATES`).
@@ -227,7 +227,11 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         20.0,
         t.on_coral,
     );
-    let name = f.lay_out("PencilPilot", &Style::display(24.0, t.ink).weight(800), None);
+    let name = f.lay_out(
+        "PencilPilot",
+        &Style::display(24.0, t.ink).weight(800),
+        None,
+    );
     f.put_text(&name, top.x + 56.0, cy - name.height / 2.0);
     let mut x = top.right();
     let open_w = kit::pill_width(f, "Open…");
@@ -306,8 +310,8 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     };
     let tiles_new = TEMPLATES.len() + 2;
     let (new_cols, _) = new_grid(w - 2.0 * PAD);
-    let new_h = PAD * 2.0 + 36.0 + 16.0 + tiles_new.div_ceil(new_cols) as f32 * (TILE_H + 12.0)
-        - 12.0;
+    let new_h =
+        PAD * 2.0 + 36.0 + 16.0 + tiles_new.div_ceil(new_cols) as f32 * (TILE_H + 12.0) - 12.0;
     let shown_recent: Vec<&listing::Listed> = data
         .recent
         .iter()
@@ -366,9 +370,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     if max > 0.0 {
         let bar_h = (view.h * view.h / content_h).max(24.0);
         let by = view.y + (view.h - bar_h) * off / max;
-        f.put(
-            Quad::rect(win.right() - 10.0, by, 4.0, bar_h, alpha(t.ink, 0.25)).radius(2.0),
-        );
+        f.put(Quad::rect(win.right() - 10.0, by, 4.0, bar_h, alpha(t.ink, 0.25)).radius(2.0));
     }
 }
 
@@ -422,7 +424,16 @@ fn recovery_card(f: &mut Frame, r: Rect, s: &mut State, data: &HomeData) {
         if item.stale {
             d.push_str(" · older than the saved project");
         }
-        kit::put_line(f, &d, tx, row.y + 34.0, 13.0, subtle(), 500, Some(row.w - 360.0));
+        kit::put_line(
+            f,
+            &d,
+            tx,
+            row.y + 34.0,
+            13.0,
+            subtle(),
+            500,
+            Some(row.w - 360.0),
+        );
         let dw = kit::pill_width(f, "Discard");
         let rw = kit::pill_width(f, "Recover");
         let dx = row.right() - dw;
@@ -530,9 +541,14 @@ fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
     };
     for (i, tp) in TEMPLATES.iter().enumerate() {
         let (w, h) = (tp.width, tp.height);
-        if tile(f, &format!("home/new/{i}"), at(i), tp.name, tp.note, |f, well| {
-            shape(f, well.x + well.w / 2.0, well.y + well.h / 2.0, w, h, 44.0)
-        }) {
+        if tile(
+            f,
+            &format!("home/new/{i}"),
+            at(i),
+            tp.name,
+            tp.note,
+            |f, well| shape(f, well.x + well.w / 2.0, well.y + well.h / 2.0, w, h, 44.0),
+        ) {
             s.actions.push(tp.action());
         }
     }
@@ -573,8 +589,9 @@ fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
     ) {
         // (a new HD canvas, then the session's dialog: Host, or Join with a code)
         s.actions.push(TEMPLATES[0].action());
-        s.actions
-            .push(Action::Other(crate::shell::engine::together::ops::OPEN.into()));
+        s.actions.push(Action::Other(
+            crate::shell::engine::together::ops::OPEN.into(),
+        ));
     }
 }
 
@@ -631,7 +648,11 @@ fn recent_card(
         if !item.found {
             f.put(Quad::rect(well.x, well.y, well.w, well.h, alpha(t.card, 0.6)).radius(14.0));
         }
-        let ink = if item.found { t.ink } else { alpha(t.ink, 0.45) };
+        let ink = if item.found {
+            t.ink
+        } else {
+            alpha(t.ink, 0.45)
+        };
         kit::put_line(
             f,
             &item.name,
@@ -644,11 +665,14 @@ fn recent_card(
         );
         let d = if item.found {
             // (size and when: one line)
-            [item.size.map(|(w, h)| format!("{w} × {h}")), item.modified.map(|m| listing::ago(m, now))]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" · ")
+            [
+                item.size.map(|(w, h)| format!("{w} × {h}")),
+                item.modified.map(|m| listing::ago(m, now)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ")
         } else {
             "Moved or deleted".into()
         };

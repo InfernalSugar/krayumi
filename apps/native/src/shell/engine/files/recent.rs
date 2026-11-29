@@ -2,9 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-pub use crate::paths::{config_dir, state_dir};
 #[cfg(test)]
 pub use crate::paths::TEST_HOME;
+pub use crate::paths::{config_dir, state_dir};
 
 /// The most recent files kept (Settings says how many the start page shows).
 pub const MAX: usize = 30;

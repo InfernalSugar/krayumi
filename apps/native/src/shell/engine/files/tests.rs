@@ -660,7 +660,10 @@ fn recent_files_newest_first_thirty_at_most() {
         last = recent::add(&p);
     }
     assert_eq!(last.len(), recent::MAX);
-    let last: Vec<PathBuf> = last.into_iter().filter(|p| !p.ends_with("p0.ppstudio") && !p.ends_with("p1.ppstudio")).collect();
+    let last: Vec<PathBuf> = last
+        .into_iter()
+        .filter(|p| !p.ends_with("p0.ppstudio") && !p.ends_with("p1.ppstudio"))
+        .collect();
     assert!(last[0].ends_with("p31.ppstudio"));
     // (other checks add files too, in parallel: just that ours are in order)
     let at = |v: &[PathBuf], n: &str| v.iter().position(|x| x.ends_with(n));
@@ -705,7 +708,10 @@ fn a_recovery_copy_every_twenty_seconds() {
     let at = next_tick_at(&e, &s).unwrap();
     e.tick(&mut s, at + Duration::from_millis(1));
     wait_for_save(&mut e, &mut s);
-    assert_eq!(std::fs::metadata(&rec).unwrap().modified().unwrap(), written);
+    assert_eq!(
+        std::fs::metadata(&rec).unwrap().modified().unwrap(),
+        written
+    );
     assert!(s.project.unsaved, "a recovery copy isn't a save");
     assert!(rec.starts_with(recent::state_dir().join("recovery")));
     assert_eq!(
@@ -762,11 +768,17 @@ fn versions_kept_listed_and_opened() {
     let oldest = listed[2].path.clone();
     e.apply(
         &mut s,
-        &Action::File(format!("{OPEN_VERSION}{}", listed[0].path.to_string_lossy())),
+        &Action::File(format!(
+            "{OPEN_VERSION}{}",
+            listed[0].path.to_string_lossy()
+        )),
     );
     assert_eq!(s.project.path.as_deref(), Some(path.as_path()));
     assert_eq!(s.project.name, "chase");
-    assert!(s.project.unsaved, "a version opens with its changes unsaved");
+    assert!(
+        s.project.unsaved,
+        "a version opens with its changes unsaved"
+    );
     assert_eq!(s.sheet.tracks[0].cels[0].hold, 3);
     // only so many kept
     s.settings.versions_kept = 2;
@@ -775,7 +787,7 @@ fn versions_kept_listed_and_opened() {
     let v = versions::list(&path);
     assert_eq!(v.len(), 2);
     assert!(!oldest.exists());
-    assert_eq!(Project::open(&path).unwrap().manifest.layers.len() > 0, true);
+    assert!(!Project::open(&path).unwrap().manifest.layers.is_empty());
     recent::TEST_HOME.with(|h| *h.borrow_mut() = None);
 }
 
@@ -1272,4 +1284,43 @@ fn too_many_layers_are_said() {
         s.project.note
     );
     assert_eq!(s.project.subtitle("Cut 1"), s.project.note);
+}
+
+/// The window's part of a recovery copy (the project made, the changed tiles read) on a big
+/// project: `PP_FX_4K=<layers20-4k.ppstudio> cargo test --release -p pencilpilot-native
+/// recovery_copy_window_part -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement: PP_FX_4K names the project"]
+fn recovery_copy_window_part() {
+    let Ok(src) = std::env::var("PP_FX_4K") else {
+        return;
+    };
+    let d = dir("measure");
+    let path = d.join("big.ppstudio");
+    std::fs::copy(&src, &path).unwrap();
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path));
+    e.tick(&mut s, Instant::now());
+    s.active_layer = 0;
+    s.frame = 0;
+    let mut ms = Vec::new();
+    for hold in [2, 3, 1, 2, 3] {
+        // (a layer whose first drawing can be held longer)
+        for i in 0..s.layers.len() {
+            s.active_layer = i;
+            e.apply(&mut s, &Action::Other(format!("Hold on {hold}s")));
+            e.tick(&mut s, Instant::now());
+            if s.project.unsaved {
+                break;
+            }
+        }
+        assert!(s.project.unsaved);
+        let at = next_tick_at(&e, &s).unwrap();
+        e.tick(&mut s, at + Duration::from_millis(1));
+        wait_for_save(&mut e, &mut s);
+        let t = e.files.last_save.as_ref().expect("a copy written");
+        ms.push((t.window_ms, t.write_ms));
+        // (the copy isn't a save: changes stay unsaved; the next round changes again)
+    }
+    eprintln!("recovery copy, window part / written after (ms): {ms:?}");
 }

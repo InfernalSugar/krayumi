@@ -9,8 +9,8 @@ use pencilpilot_ui::theme::alpha;
 use pencilpilot_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::settings::{
-    AUTOSAVE_CHOICES, FPS_MAX, SIDE_MAX, SIDE_MIN, Settings, Theme, UI_SCALES, VERSIONS_MAX,
-    Wheel, ZOOM_SPEEDS,
+    AUTOSAVE_CHOICES, FPS_MAX, SIDE_MAX, SIDE_MIN, Settings, Theme, UI_SCALES, VERSIONS_MAX, Wheel,
+    ZOOM_SPEEDS,
 };
 use crate::shell::engine::files::{self, listing};
 use crate::shell::home::{TEMPLATES, new_action};
@@ -109,7 +109,11 @@ fn new_project(f: &mut Frame, win: Rect, s: &mut State) {
     let mut was = s.dialogs.new_project.was;
     let mut picked: Option<Action> = None;
     let np = &mut s.dialogs.new_project;
-    let h = if np.custom { NEW_SIZE.1 + 118.0 } else { NEW_SIZE.1 };
+    let h = if np.custom {
+        NEW_SIZE.1 + 118.0
+    } else {
+        NEW_SIZE.1
+    };
     kit::modal(
         f,
         "dialog/new",
@@ -163,8 +167,26 @@ fn new_project(f: &mut Frame, win: Rect, s: &mut State) {
                         ("Custom", "Any size and frame rate")
                     }
                 };
-                kit::put_line(f, name, r.x + 14.0, r.y + 60.0, 14.0, t.ink, 700, Some(r.w - 28.0));
-                kit::put_line(f, note, r.x + 14.0, r.y + 80.0, 12.0, subtle(), 500, Some(r.w - 28.0));
+                kit::put_line(
+                    f,
+                    name,
+                    r.x + 14.0,
+                    r.y + 60.0,
+                    14.0,
+                    t.ink,
+                    700,
+                    Some(r.w - 28.0),
+                );
+                kit::put_line(
+                    f,
+                    note,
+                    r.x + 14.0,
+                    r.y + 80.0,
+                    12.0,
+                    subtle(),
+                    500,
+                    Some(r.w - 28.0),
+                );
                 if res.clicked {
                     match TEMPLATES.get(i) {
                         Some(tp) => picked = Some(tp.action()),
@@ -189,8 +211,14 @@ fn new_project(f: &mut Frame, win: Rect, s: &mut State) {
                 }
                 let ok = np.parsed();
                 let cr = Rect::new(row.right() - 108.0, row.y + 22.0, 108.0, 44.0);
-                if kit::pill(f, "dialog/new/create", cr, "Create", Kind::Primary, ok.is_some())
-                    && let Some((w, h, fps)) = ok
+                if kit::pill(
+                    f,
+                    "dialog/new/create",
+                    cr,
+                    "Create",
+                    Kind::Primary,
+                    ok.is_some(),
+                ) && let Some((w, h, fps)) = ok
                 {
                     picked = Some(new_action(w, h, fps));
                 }
@@ -262,7 +290,14 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                 }
             }
             let ar = Rect::new(nav.x, nav.bottom() - 44.0, nav.w, 44.0);
-            if kit::pill(f, "dialog/settings/about", ar, "About PencilPilot", Kind::Ghost, true) {
+            if kit::pill(
+                f,
+                "dialog/settings/about",
+                ar,
+                "About PencilPilot",
+                Kind::Ghost,
+                true,
+            ) {
                 about = true;
             }
             let body = Rect::new(nav.right() + 28.0, area.y, area.w - nav.w - 28.0, area.h);
@@ -290,22 +325,22 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
 const ROW: f32 = 52.0;
 
 fn general(f: &mut Frame, st: &mut Settings) {
-    kit::setting(
-        f,
-        "Theme",
-        "The paper stays white",
-        ROW,
-        |f, r| {
-            let mut i = match st.theme {
-                Theme::Light => 0,
-                Theme::Dark => 1,
-                Theme::System => 2,
-            };
-            if kit::choices(f, "settings/theme", r, &["Light", "Dark", "As the system"], &mut i) {
-                st.theme = [Theme::Light, Theme::Dark, Theme::System][i];
-            }
-        },
-    );
+    kit::setting(f, "Theme", "The paper stays white", ROW, |f, r| {
+        let mut i = match st.theme {
+            Theme::Light => 0,
+            Theme::Dark => 1,
+            Theme::System => 2,
+        };
+        if kit::choices(
+            f,
+            "settings/theme",
+            r,
+            &["Light", "Dark", "As the system"],
+            &mut i,
+        ) {
+            st.theme = [Theme::Light, Theme::Dark, Theme::System][i];
+        }
+    });
     kit::setting(f, "Size of everything", "", ROW, |f, r| {
         let names = ["80%", "90%", "100%", "110%", "125%", "150%"];
         let mut i = UI_SCALES
@@ -325,9 +360,15 @@ fn general(f: &mut Frame, st: &mut Settings) {
             kit::switch(f, "settings/left", r, &mut st.left_handed);
         },
     );
-    kit::setting(f, "Tooltips", "Notes when the pointer rests on a button", ROW, |f, r| {
-        kit::switch(f, "settings/tooltips", r, &mut st.tooltips);
-    });
+    kit::setting(
+        f,
+        "Tooltips",
+        "Notes when the pointer rests on a button",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/tooltips", r, &mut st.tooltips);
+        },
+    );
     kit::setting(
         f,
         "Ask “Save first?”",
@@ -349,17 +390,23 @@ fn general(f: &mut Frame, st: &mut Settings) {
     kit::setting(f, "Open the last project at start", "", ROW, |f, r| {
         kit::switch(f, "settings/reopen", r, &mut st.reopen_last);
     });
-    kit::setting(f, "Recent projects shown", "On the start page", ROW, |f, r| {
-        let counts = [0u32, 6, 12, 24, 30];
-        let names = ["None", "6", "12", "24", "30"];
-        let mut i = counts
-            .iter()
-            .position(|c| *c == st.recent_count)
-            .unwrap_or(2);
-        if kit::choices(f, "settings/recent", r, &names, &mut i) {
-            st.recent_count = counts[i];
-        }
-    });
+    kit::setting(
+        f,
+        "Recent projects shown",
+        "On the start page",
+        ROW,
+        |f, r| {
+            let counts = [0u32, 6, 12, 24, 30];
+            let names = ["None", "6", "12", "24", "30"];
+            let mut i = counts
+                .iter()
+                .position(|c| *c == st.recent_count)
+                .unwrap_or(2);
+            if kit::choices(f, "settings/recent", r, &names, &mut i) {
+                st.recent_count = counts[i];
+            }
+        },
+    );
 }
 
 fn pen(f: &mut Frame, st: &mut Settings) {
@@ -384,19 +431,31 @@ fn pen(f: &mut Frame, st: &mut Settings) {
             }
         },
     );
-    kit::setting(f, "Zoom towards the pointer", "Off: towards the middle", ROW, |f, r| {
-        kit::switch(f, "settings/zoom-pointer", r, &mut st.zoom_to_pointer);
-    });
-    kit::setting(f, "Zoom speed", "How far each wheel step zooms", ROW, |f, r| {
-        let names = ["Slowest", "Slow", "Normal", "Fast", "Fastest"];
-        let mut i = ZOOM_SPEEDS
-            .iter()
-            .position(|v| *v == st.zoom_speed)
-            .unwrap_or(2);
-        if kit::choices(f, "settings/zoom-speed", r, &names, &mut i) {
-            st.zoom_speed = ZOOM_SPEEDS[i];
-        }
-    });
+    kit::setting(
+        f,
+        "Zoom towards the pointer",
+        "Off: towards the middle",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/zoom-pointer", r, &mut st.zoom_to_pointer);
+        },
+    );
+    kit::setting(
+        f,
+        "Zoom speed",
+        "How far each wheel step zooms",
+        ROW,
+        |f, r| {
+            let names = ["Slowest", "Slow", "Normal", "Fast", "Fastest"];
+            let mut i = ZOOM_SPEEDS
+                .iter()
+                .position(|v| *v == st.zoom_speed)
+                .unwrap_or(2);
+            if kit::choices(f, "settings/zoom-speed", r, &names, &mut i) {
+                st.zoom_speed = ZOOM_SPEEDS[i];
+            }
+        },
+    );
     kit::setting(
         f,
         "Steady lines",
@@ -405,19 +464,23 @@ fn pen(f: &mut Frame, st: &mut Settings) {
         |f, r| {
             let t = f.theme();
             let w = (r.w - 64.0).min(300.0);
-            f.row_in(Rect::new(r.x, r.y + (r.h - 28.0) / 2.0, r.w, 28.0), 12.0, |f| {
-                let mut v = st.steady_lines;
-                if f.slider("settings/steady", &mut v, 0.0, 100.0, w).changed {
-                    st.steady_lines = v.round();
-                }
-                let l = f.lay_out(
-                    &format!("{}%", st.steady_lines.round()),
-                    &Style::body(13.0, t.ink).weight(600),
-                    None,
-                );
-                let lr = f.alloc(l.width, 28.0);
-                f.put_text(&l, lr.x, lr.y + (28.0 - l.height) / 2.0);
-            });
+            f.row_in(
+                Rect::new(r.x, r.y + (r.h - 28.0) / 2.0, r.w, 28.0),
+                12.0,
+                |f| {
+                    let mut v = st.steady_lines;
+                    if f.slider("settings/steady", &mut v, 0.0, 100.0, w).changed {
+                        st.steady_lines = v.round();
+                    }
+                    let l = f.lay_out(
+                        &format!("{}%", st.steady_lines.round()),
+                        &Style::body(13.0, t.ink).weight(600),
+                        None,
+                    );
+                    let lr = f.alloc(l.width, 28.0);
+                    f.put_text(&l, lr.x, lr.y + (28.0 - l.height) / 2.0);
+                },
+            );
         },
     );
 }
@@ -447,22 +510,25 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
         ROW,
         |f, r| {
             let w = (r.w - 64.0).min(300.0);
-            f.row_in(Rect::new(r.x, r.y + (r.h - 28.0) / 2.0, r.w, 28.0), 12.0, |f| {
-                let mut v = st.versions_kept as f32;
-                if f
-                    .slider("settings/versions", &mut v, 0.0, VERSIONS_MAX as f32, w)
-                    .changed
-                {
-                    st.versions_kept = v.round() as u32;
-                }
-                let text = match st.versions_kept {
-                    0 => "None".to_string(),
-                    n => n.to_string(),
-                };
-                let l = f.lay_out(&text, &Style::body(13.0, t.ink).weight(600), None);
-                let lr = f.alloc(l.width, 28.0);
-                f.put_text(&l, lr.x, lr.y + (28.0 - l.height) / 2.0);
-            });
+            f.row_in(
+                Rect::new(r.x, r.y + (r.h - 28.0) / 2.0, r.w, 28.0),
+                12.0,
+                |f| {
+                    let mut v = st.versions_kept as f32;
+                    if f.slider("settings/versions", &mut v, 0.0, VERSIONS_MAX as f32, w)
+                        .changed
+                    {
+                        st.versions_kept = v.round() as u32;
+                    }
+                    let text = match st.versions_kept {
+                        0 => "None".to_string(),
+                        n => n.to_string(),
+                    };
+                    let l = f.lay_out(&text, &Style::body(13.0, t.ink).weight(600), None);
+                    let lr = f.alloc(l.width, 28.0);
+                    f.put_text(&l, lr.x, lr.y + (28.0 - l.height) / 2.0);
+                },
+            );
         },
     );
     // new projects: three fields, kept once they're right
@@ -488,9 +554,12 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
             }
         },
     );
-    if let Some((w, h, fps)) =
-        files::parse_size(&format!("{}x{}@{}", fields[0].trim(), fields[1].trim(), fields[2].trim()))
-    {
+    if let Some((w, h, fps)) = files::parse_size(&format!(
+        "{}x{}@{}",
+        fields[0].trim(),
+        fields[1].trim(),
+        fields[2].trim()
+    )) {
         (st.new_width, st.new_height, st.new_fps) = (w, h, fps);
     } else {
         kit::text(
@@ -507,7 +576,13 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
         ("Settings and recent projects", crate::paths::config_dir()),
         ("Recovery copies and versions", crate::paths::state_dir()),
     ] {
-        kit::text(f, &format!("{what}: {}", dir.display()), 12.0, subtle(), 500);
+        kit::text(
+            f,
+            &format!("{what}: {}", dir.display()),
+            12.0,
+            subtle(),
+            500,
+        );
     }
 }
 
@@ -520,15 +595,18 @@ fn together(f: &mut Frame, st: &mut Settings) {
         ROW,
         |f, r| {
             let w = r.w.min(320.0);
-            f.column_in(Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, w, 44.0), 0.0, |f| {
-                let mut name = st.share_name.clone();
-                if f
-                    .text_field("settings/share-name", &mut name, "Your name", w)
-                    .changed
-                {
-                    st.share_name = name.chars().take(40).collect();
-                }
-            });
+            f.column_in(
+                Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, w, 44.0),
+                0.0,
+                |f| {
+                    let mut name = st.share_name.clone();
+                    if f.text_field("settings/share-name", &mut name, "Your name", w)
+                        .changed
+                    {
+                        st.share_name = name.chars().take(40).collect();
+                    }
+                },
+            );
         },
     );
     kit::text(
@@ -606,7 +684,16 @@ fn about(f: &mut Frame, win: Rect, s: &mut State) {
                 20.0,
                 t.on_coral,
             );
-            kit::put_line(f, "PencilPilot", row.x + 60.0, row.y + 6.0, 20.0, t.ink, 800, None);
+            kit::put_line(
+                f,
+                "PencilPilot",
+                row.x + 60.0,
+                row.y + 6.0,
+                20.0,
+                t.ink,
+                800,
+                None,
+            );
             kit::put_line(
                 f,
                 &format!("Version {} · beta, native", env!("CARGO_PKG_VERSION")),
@@ -640,7 +727,13 @@ fn about(f: &mut Frame, win: Rect, s: &mut State) {
                 subtle(),
                 500,
             );
-            if kit::button(f, "dialog/about/licences", "Licences", Kind::Secondary, true) {
+            if kit::button(
+                f,
+                "dialog/about/licences",
+                "Licences",
+                Kind::Secondary,
+                true,
+            ) {
                 a.licences = true;
             }
         },
@@ -692,9 +785,7 @@ fn notices_view(f: &mut Frame, view: Rect) {
     if max > 0.0 {
         let bar_h = (view.h * view.h / content).max(24.0);
         let by = view.y + (view.h - bar_h) * off / max;
-        f.put(
-            Quad::rect(view.right() - 8.0, by, 4.0, bar_h, alpha(t.ink, 0.25)).radius(2.0),
-        );
+        f.put(Quad::rect(view.right() - 8.0, by, 4.0, bar_h, alpha(t.ink, 0.25)).radius(2.0));
     }
 }
 
@@ -770,7 +861,16 @@ fn versions(f: &mut Frame, win: Rect, s: &mut State) {
                 let when = v
                     .modified
                     .map_or_else(String::new, |m| listing::ago(m, now));
-                kit::put_line(f, &when, row.x + 104.0, row.y + 10.0, 15.0, t.ink, 700, None);
+                kit::put_line(
+                    f,
+                    &when,
+                    row.x + 104.0,
+                    row.y + 10.0,
+                    15.0,
+                    t.ink,
+                    700,
+                    None,
+                );
                 let mut d = vec![listing::bytes(v.bytes)];
                 if let Some((w, h)) = v.size {
                     d.insert(0, format!("{w} × {h}"));
@@ -852,7 +952,16 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
                 "Its size changes with Canvas size, still to come",
                 ROW,
                 |f, r| {
-                    kit::put_line(f, &format!("{w} × {h} px"), r.x, r.y + 16.0, 14.0, t.ink, 600, None);
+                    kit::put_line(
+                        f,
+                        &format!("{w} × {h} px"),
+                        r.x,
+                        r.y + 16.0,
+                        14.0,
+                        t.ink,
+                        600,
+                        None,
+                    );
                 },
             );
             kit::setting(f, "Frames a second", "", ROW, |f, r| {
@@ -867,14 +976,19 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
                 }
             });
             kit::setting(f, "Or any rate", "1–60", ROW, |f, r| {
-                f.column_in(Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, 96.0, 44.0), 0.0, |f| {
-                    if f.text_field("project/fps-field", &mut p.fps, "", 96.0).changed
-                        && let Ok(v) = p.fps.trim().parse::<u32>()
-                        && (1..=FPS_MAX).contains(&v)
-                    {
-                        fps = v;
-                    }
-                });
+                f.column_in(
+                    Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, 96.0, 44.0),
+                    0.0,
+                    |f| {
+                        if f.text_field("project/fps-field", &mut p.fps, "", 96.0)
+                            .changed
+                            && let Ok(v) = p.fps.trim().parse::<u32>()
+                            && (1..=FPS_MAX).contains(&v)
+                        {
+                            fps = v;
+                        }
+                    },
+                );
             });
             if sharing {
                 kit::text(

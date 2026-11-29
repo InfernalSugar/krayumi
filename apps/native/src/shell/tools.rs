@@ -489,9 +489,7 @@ fn popup(f: &mut Frame, rail: Rect, sw: Rect, s: &mut State) -> PopupLayout {
         l.eyedropper = Rect::new(ix + iw - 44.0, cy, 44.0, 44.0);
         let e = l.eyedropper;
         let res = f.interact(id("tools/colours/eyedropper"), e);
-        let bg = if res.held {
-            pressed()
-        } else if res.hovered {
+        let bg = if res.held || res.hovered {
             pressed()
         } else {
             tablist()
