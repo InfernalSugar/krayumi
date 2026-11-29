@@ -5,7 +5,7 @@
 //! The view's maths needs nothing and runs everywhere. The rest paints a full document or needs
 //! a GPU (Vulkan), so it is ignored by a plain `cargo test`; run it with
 //! `tools/native-qa/run.sh` or
-//! `cargo test --release -p pencilpilot-native --test canvas_qa -- --include-ignored --test-threads 1`.
+//! `cargo test --release -p krayumi-native --test canvas_qa -- --include-ignored --test-threads 1`.
 //!
 //! `PP_QA_OUT` = a folder for the measurements (JSON) and pictures (PNG) the tests save.
 
@@ -14,12 +14,12 @@
 use std::f32::consts::TAU;
 use std::time::Instant;
 
-use pencilpilot_gpu::{Error, Gpu, Renderer2d};
-use pencilpilot_native::shell::engine::{Engine, Phase, Sample};
-use pencilpilot_native::shell::view::View;
-use pencilpilot_native::shell::{self, layout};
-use pencilpilot_native::state::{State, Tool, Workspace};
-use pencilpilot_ui::ui::{Key, Rect, Ui};
+use krayumi_gpu::{Error, Gpu, Renderer2d};
+use krayumi_native::shell::engine::{Engine, Phase, Sample};
+use krayumi_native::shell::view::View;
+use krayumi_native::shell::{self, layout};
+use krayumi_native::state::{State, Tool, Workspace};
+use krayumi_ui::ui::{Key, Rect, Ui};
 
 const W: f32 = 1440.0;
 const H: f32 = 900.0;
@@ -538,7 +538,7 @@ fn the_views_keys_do_what_they_say() {
     assert!(
         h.s.actions
             .iter()
-            .all(|a| !matches!(a, pencilpilot_native::state::Action::Undo))
+            .all(|a| !matches!(a, krayumi_native::state::Action::Undo))
     );
     save_json("view-keys.json", &format!("{log:?}"));
 }

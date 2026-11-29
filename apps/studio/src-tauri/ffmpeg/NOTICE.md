@@ -1,8 +1,8 @@
-# FFmpeg in PencilPilot
+# FFmpeg in Krayumi
 
-PencilPilot's installers include **FFmpeg**, a separate program the app runs to write
+Krayumi's installers include **FFmpeg**, a separate program the app runs to write
 video exports (MP4, ProRes, WebM). It is installed next to the app as
-`pencilpilot-ffmpeg`. PencilPilot sends it picture frames through a pipe; the two are
+`krayumi-ffmpeg`. Krayumi sends it picture frames through a pipe; the two are
 separate programs.
 
 FFmpeg is free software, © the FFmpeg developers (https://ffmpeg.org). These builds are

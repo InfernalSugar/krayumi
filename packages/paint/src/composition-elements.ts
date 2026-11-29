@@ -488,7 +488,7 @@ export const MAX_IN_FILE = 50;
 export function compositionFile(defs: Omit<CompositionDef, 'id'>[]): string {
 	return JSON.stringify(
 		{
-			kind: 'pencilpilot-composition',
+			kind: 'krayumi-composition',
 			version: 1,
 			compositions: defs.map(({ name, color, opacity, elements }) => ({
 				name,

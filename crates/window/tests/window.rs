@@ -3,14 +3,14 @@
 //!
 //!   mutter --headless --no-x11 --wayland-display pp-bench-win \
 //!     --virtual-monitor 1920x1080@165 --virtual-monitor 1920x1080@60 &
-//!   PP_WL_LIVE=pp-bench-win cargo test -p pencilpilot-window -- --nocapture --test-threads 1
+//!   PP_WL_LIVE=pp-bench-win cargo test -p krayumi-window -- --nocapture --test-threads 1
 
 #![cfg(target_os = "linux")]
 
 use std::time::{Duration, Instant};
 
-use pencilpilot_gpu::Gpu;
-use pencilpilot_window::{Presented, Window};
+use krayumi_gpu::Gpu;
+use krayumi_window::{Presented, Window};
 
 fn live() -> bool {
     match std::env::var("PP_WL_LIVE") {
@@ -66,7 +66,7 @@ fn it_draws_at_the_monitors_rate() {
         return;
     }
     let gpu = Gpu::new().unwrap();
-    let mut win = Window::new(&gpu, "PencilPilot window test").unwrap();
+    let mut win = Window::new(&gpu, "Krayumi window test").unwrap();
     let shown = run(&mut win, &gpu, 2.0);
     let (fps, hz) = rate(&shown);
     eprintln!(
@@ -84,7 +84,7 @@ fn it_follows_the_monitor_it_is_on() {
         return;
     }
     let gpu = Gpu::new().unwrap();
-    let mut win = Window::new(&gpu, "PencilPilot window test").unwrap();
+    let mut win = Window::new(&gpu, "Krayumi window test").unwrap();
     run(&mut win, &gpu, 0.3);
     let monitors = win.all_outputs();
     eprintln!(
@@ -135,7 +135,7 @@ fn maximising_resizes_the_frames() {
         return;
     }
     let gpu = Gpu::new().unwrap();
-    let mut win = Window::new(&gpu, "PencilPilot window test").unwrap();
+    let mut win = Window::new(&gpu, "Krayumi window test").unwrap();
     run(&mut win, &gpu, 0.3);
     let before = win.size();
     win.set_maximized(true);

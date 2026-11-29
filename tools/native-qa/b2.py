@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phase 7 batch 2 ("A real app") QA: the windowed app on a headless mutter.
 
-    python3 -I tools/native-qa/b2.py <pencilpilot binary> <out-dir> [scenario ...]
+    python3 -I tools/native-qa/b2.py <krayumi binary> <out-dir> [scenario ...]
 
 Scenarios (default: all):
 - `startup`: from launch to the first frame on the start page, with an empty home (a first
@@ -23,8 +23,8 @@ recent list's, the crash runs'; the biggest is the "4K" one). Without any, `star
 the empty home only and `crash` is skipped.
 
 Nothing shows on a real screen and nothing reaches a speaker or the network: its own D-Bus
-session, a headless mutter, no DISPLAY / WAYLAND_DISPLAY, PENCILPILOT_NO_SYSTEM_WINDOWS,
-PENCILPILOT_NO_SOUND, PENCILPILOT_RELAY=off; the app's folders always in a temp folder.
+session, a headless mutter, no DISPLAY / WAYLAND_DISPLAY, KRAYUMI_NO_SYSTEM_WINDOWS,
+KRAYUMI_NO_SOUND, KRAYUMI_RELAY=off; the app's folders always in a temp folder.
 """
 
 import hashlib
@@ -46,18 +46,18 @@ import canvas_window as cw  # noqa: E402  (Mutter, Input)
 cw.KEYSYM.setdefault("comma", 0x2C)
 
 QUIET = {
-    "PENCILPILOT_NO_SYSTEM_WINDOWS": "1",
-    "PENCILPILOT_NO_SOUND": "1",
-    "PENCILPILOT_RELAY": "off",
-    "PENCILPILOT_DIALOG_ANSWER": "",
+    "KRAYUMI_NO_SYSTEM_WINDOWS": "1",
+    "KRAYUMI_NO_SOUND": "1",
+    "KRAYUMI_RELAY": "off",
+    "KRAYUMI_DIALOG_ANSWER": "",
 }
 
 
 def app_env(mutter, home=None, extra=None, plain_home=None):
-    """The app's environment: its folders in `home` (PENCILPILOT_HOME), or with
+    """The app's environment: its folders in `home` (KRAYUMI_HOME), or with
     `plain_home` no override, HOME and the XDG folders there."""
     env = {k: v for k, v in os.environ.items()
-           if k not in ("DISPLAY", "WAYLAND_DISPLAY", "PENCILPILOT_HOME", "XDG_CONFIG_HOME",
+           if k not in ("DISPLAY", "WAYLAND_DISPLAY", "KRAYUMI_HOME", "XDG_CONFIG_HOME",
                         "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME")}
     env.update(QUIET)
     if mutter is not None:
@@ -65,7 +65,7 @@ def app_env(mutter, home=None, extra=None, plain_home=None):
     if plain_home:
         env["HOME"] = plain_home
     else:
-        env["PENCILPILOT_HOME"] = home
+        env["KRAYUMI_HOME"] = home
         # (and the rest in the temp folder too, should the override be missed)
         env["HOME"] = os.path.join(home, "..", "decoy-home")
         env["XDG_CONFIG_HOME"] = os.path.join(home, "..", "decoy-config")
@@ -301,7 +301,7 @@ def scenario_appdirs(binary, out):
     base = os.path.join(out, "appdirs")
     shutil.rmtree(base, ignore_errors=True)
     homed = os.path.join(base, "home")
-    studio = os.path.join(homed, ".local", "share", "app.pencilpilot.studio")
+    studio = os.path.join(homed, ".local", "share", "app.krayumi.studio")
     os.makedirs(os.path.join(studio, "share"))
     os.makedirs(os.path.join(studio, "recovery"))
     os.makedirs(os.path.join(studio, "versions", "0123456789abcdef"))
@@ -347,10 +347,10 @@ def scenario_appdirs(binary, out):
     allf = sorted(tree(homed))
     res["currentAppFolderUnchanged"] = before == after
     res["currentAppChanges"] = sorted(set(after.items()) ^ set(before.items()))
-    res["nativeWrote"] = [f for f in allf if not f.startswith(".local/share/app.pencilpilot.studio")
+    res["nativeWrote"] = [f for f in allf if not f.startswith(".local/share/app.krayumi.studio")
                           and not f.startswith(".cache/")]
     res["cacheFiles"] = len([f for f in allf if f.startswith(".cache/")])
-    native_ok = all("app.pencilpilot.native" in f for f in res["nativeWrote"])
+    native_ok = all("app.krayumi.native" in f for f in res["nativeWrote"])
     res["pass"] = res["currentAppFolderUnchanged"] and native_ok
     return res
 

@@ -595,7 +595,7 @@ fn the_demo_paints_its_drawings() {
 }
 
 #[test]
-#[ignore = "timing, release: cargo test --release -p pencilpilot-native -- --ignored onion_timing --nocapture"]
+#[ignore = "timing, release: cargo test --release -p krayumi-native -- --ignored onion_timing --nocapture"]
 fn onion_timing() {
     let mut s = State::demo();
     let mut e = Engine::new(1920, 1080);
@@ -631,7 +631,7 @@ fn onion_timing() {
 /// tick and a picture per input sample). Prints tick's p50/p99 and the picture after each
 /// stroke ends.
 #[test]
-#[ignore = "timing, release: cargo test --release -p pencilpilot-native -- --ignored stroke_timing --nocapture"]
+#[ignore = "timing, release: cargo test --release -p krayumi-native -- --ignored stroke_timing --nocapture"]
 fn stroke_timing() {
     let mut s = State::demo();
     s.onion = true;

@@ -1,12 +1,12 @@
 <script lang="ts">
 	/**
 	 * The engine benchmark as WebAssembly: the same workload as
-	 * `cargo run --release -p pencilpilot-brush --example bench` (native), so the two can
+	 * `cargo run --release -p krayumi-brush --example bench` (native), so the two can
 	 * be compared, plus the round trip to the app's Rust side when it runs in the app.
 	 * Results show as JSON in the page (and go to the app's log, in the app).
 	 */
 	import { onMount } from 'svelte';
-	import { loadEngine, PaintBrush, PaintCanvas } from '@pencilpilot/paint/brushes';
+	import { loadEngine, PaintBrush, PaintCanvas } from '@krayumi/paint/brushes';
 	import { isTauri } from '@tauri-apps/api/core';
 
 	const W = 1920;

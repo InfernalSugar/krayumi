@@ -3,15 +3,15 @@
 //! through the library against the current app's behaviour (`apps/studio`).
 //!
 //! Every folder the app would write (config, state, data) points into a temp folder:
-//! `PENCILPILOT_HOME`, and `HOME` / `XDG_*` too, so nothing can reach the real ones even
+//! `KRAYUMI_HOME`, and `HOME` / `XDG_*` too, so nothing can reach the real ones even
 //! if the override were ignored. The tests share that environment, so each takes a lock.
 //!
 //! ```sh
 //! # the light ones (no engine): what CI runs
-//! cargo test -p pencilpilot-native --test b2_qa
+//! cargo test -p krayumi-native --test b2_qa
 //! # everything (engines at up to 4K; a few minutes):
 //! env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
-//!   cargo test --release -p pencilpilot-native --test b2_qa -- --include-ignored
+//!   cargo test --release -p krayumi-native --test b2_qa -- --include-ignored
 //! ```
 //!
 //! `PP_QA_OUT` = a folder to keep the measurements (`b2-*.json`) in.
@@ -22,11 +22,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use pencilpilot_native::paths;
-use pencilpilot_native::settings::{self, Settings};
-use pencilpilot_native::shell::engine::{Engine, Phase, Sample, files};
-use pencilpilot_native::shell::{self, home};
-use pencilpilot_native::state::{Action, State, Tool};
+use krayumi_native::paths;
+use krayumi_native::settings::{self, Settings};
+use krayumi_native::shell::engine::{Engine, Phase, Sample, files};
+use krayumi_native::shell::{self, home};
+use krayumi_native::state::{Action, State, Tool};
 use ppstudio::Project;
 
 // ------------------------------------------------------------------------------------------
@@ -40,13 +40,13 @@ fn out_dir() -> PathBuf {
     d
 }
 
-/// The app's folders (`PENCILPILOT_HOME`).
+/// The app's folders (`KRAYUMI_HOME`).
 fn home_dir() -> PathBuf {
     out_dir().join("home")
 }
 
 /// Where `HOME` and `XDG_*` point: nothing of the app's may appear here while
-/// `PENCILPILOT_HOME` is set (checked by `the_override_holds_everything`).
+/// `KRAYUMI_HOME` is set (checked by `the_override_holds_everything`).
 fn decoy() -> PathBuf {
     out_dir().join("decoy")
 }
@@ -68,16 +68,16 @@ fn init() -> MutexGuard<'static, ()> {
         let d = decoy();
         // (every test holds LOCK: nothing else reads the environment meanwhile)
         unsafe {
-            std::env::set_var("PENCILPILOT_HOME", home_dir());
+            std::env::set_var("KRAYUMI_HOME", home_dir());
             std::env::set_var("HOME", d.join("home"));
             std::env::set_var("XDG_CONFIG_HOME", d.join("config"));
             std::env::set_var("XDG_STATE_HOME", d.join("state"));
             std::env::set_var("XDG_DATA_HOME", d.join("data"));
             std::env::set_var("XDG_CACHE_HOME", d.join("cache"));
-            std::env::set_var("PENCILPILOT_NO_SYSTEM_WINDOWS", "1");
-            std::env::set_var("PENCILPILOT_NO_SOUND", "1");
-            std::env::set_var("PENCILPILOT_RELAY", "off");
-            std::env::set_var("PENCILPILOT_DIALOG_ANSWER", "");
+            std::env::set_var("KRAYUMI_NO_SYSTEM_WINDOWS", "1");
+            std::env::set_var("KRAYUMI_NO_SOUND", "1");
+            std::env::set_var("KRAYUMI_RELAY", "off");
+            std::env::set_var("KRAYUMI_DIALOG_ANSWER", "");
         }
     });
     g
@@ -91,7 +91,7 @@ fn wipe_home() {
 fn answer(p: Option<&Path>) {
     unsafe {
         std::env::set_var(
-            "PENCILPILOT_DIALOG_ANSWER",
+            "KRAYUMI_DIALOG_ANSWER",
             p.map(|p| p.as_os_str().to_owned()).unwrap_or_default(),
         )
     };
@@ -380,7 +380,7 @@ fn studio_defaults() -> serde_json::Map<String, serde_json::Value> {
 // ------------------------------------------------------------------------------------------
 // light checks (no engine): CI runs these
 
-/// Every folder the app uses is under `PENCILPILOT_HOME`; the app id is its own; the
+/// Every folder the app uses is under `KRAYUMI_HOME`; the app id is its own; the
 /// current app's folder is only named for the drawing-together key.
 #[test]
 fn the_override_holds_everything() {
@@ -395,9 +395,9 @@ fn the_override_holds_everything() {
     assert!(files::recovery::dir().starts_with(home_dir()));
     assert!(files::versions::dir(Path::new("/x/a.ppstudio")).starts_with(home_dir()));
     assert_ne!(paths::APP_ID, paths::CURRENT_APP_ID);
-    assert_eq!(paths::CURRENT_APP_ID, "app.pencilpilot.studio");
+    assert_eq!(paths::CURRENT_APP_ID, "app.krayumi.studio");
     assert!(
-        paths::APP_ID.starts_with("app.pencilpilot."),
+        paths::APP_ID.starts_with("app.krayumi."),
         "{}",
         paths::APP_ID
     );
@@ -408,7 +408,7 @@ fn the_override_holds_everything() {
         Some(
             decoy()
                 .join("data")
-                .join("app.pencilpilot.studio")
+                .join("app.krayumi.studio")
                 .join("share")
         )
     );
@@ -821,7 +821,7 @@ fn reopen_last() {
 #[test]
 fn about_lists_the_licences() {
     let _g = init();
-    use pencilpilot_native::shell::dialogs::{CREDITS, NOTICES, notice_count};
+    use krayumi_native::shell::dialogs::{CREDITS, NOTICES, notice_count};
     assert!(notice_count() > 50, "{} crates", notice_count());
     let credits: String = CREDITS.iter().map(|(h, t)| format!("{h} {t} ")).collect();
     for pack in ["MyPaint brush pack", "Aotz", "Dirty", "Concept Design"] {

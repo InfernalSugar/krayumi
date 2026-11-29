@@ -87,7 +87,7 @@ export function exportText(opts: {
 }): [string, string][] {
 	if (!opts.on) return [];
 	const out: [string, string][] = [
-		['Software', `PencilPilot${opts.version ? ` ${opts.version}` : ''}`]
+		['Software', `Krayumi${opts.version ? ` ${opts.version}` : ''}`]
 	];
 	const author = opts.author.trim();
 	if (author) out.push(['Author', author]);

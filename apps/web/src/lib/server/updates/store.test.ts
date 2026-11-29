@@ -31,9 +31,9 @@ async function release(version: string, body = `app ${version}`) {
 		{
 			version,
 			notes: `What's new in ${version}`,
-			files: [{ name: `PencilPilot_${version}.AppImage`, sha256: b.sha256 }],
+			files: [{ name: `Krayumi_${version}.AppImage`, sha256: b.sha256 }],
 			platforms: {
-				'linux-x86_64': { file: `PencilPilot_${version}.AppImage`, signature: 'sig' }
+				'linux-x86_64': { file: `Krayumi_${version}.AppImage`, signature: 'sig' }
 			}
 		},
 		2
@@ -90,18 +90,18 @@ describe('publishing', () => {
 		await release('0.2.0');
 		const r = await currentRelease(dir);
 		expect(r?.version).toBe('0.2.0');
-		expect(updaterManifest(r!, 'https://pencilpilot.app')).toEqual({
+		expect(updaterManifest(r!, 'https://krayumi.com')).toEqual({
 			version: '0.2.0',
 			notes: "What's new in 0.2.0",
 			pub_date: r!.pub_date,
 			platforms: {
 				'linux-x86_64': {
 					signature: 'sig',
-					url: 'https://pencilpilot.app/updates/download/0.2.0/PencilPilot_0.2.0.AppImage'
+					url: 'https://krayumi.com/updates/download/0.2.0/Krayumi_0.2.0.AppImage'
 				}
 			}
 		});
-		expect((await releaseFile(dir, '0.2.0', 'PencilPilot_0.2.0.AppImage'))?.file.size).toBe(9);
+		expect((await releaseFile(dir, '0.2.0', 'Krayumi_0.2.0.AppImage'))?.file.size).toBe(9);
 	});
 
 	it('publishing an older version again rolls back to it', async () => {
@@ -144,7 +144,7 @@ describe('the orphan sweep', () => {
 		await release('0.2.0');
 		await release('0.3.0');
 		// keep 2: 0.3.0 and 0.2.0; 0.1.0 and its installer go
-		expect(await releaseFile(dir, '0.1.0', 'PencilPilot_0.1.0.AppImage')).toBeNull();
+		expect(await releaseFile(dir, '0.1.0', 'Krayumi_0.1.0.AppImage')).toBeNull();
 		expect((await readdir(join(dir, 'releases'))).sort()).toEqual(['0.2.0.json', '0.3.0.json']);
 		expect((await readdir(join(dir, 'blobs'))).sort()).toEqual(
 			[sha('app 0.2.0'), sha('app 0.3.0')].sort()
@@ -215,9 +215,9 @@ describe('over HTTP', () => {
 			body: JSON.stringify({
 				version: '0.2.0',
 				notes: 'n',
-				files: [{ name: 'PencilPilot_0.2.0_x64-setup.exe', sha256: sha('installer') }],
+				files: [{ name: 'Krayumi_0.2.0_x64-setup.exe', sha256: sha('installer') }],
 				platforms: {
-					'windows-x86_64': { file: 'PencilPilot_0.2.0_x64-setup.exe', signature: 'sig' }
+					'windows-x86_64': { file: 'Krayumi_0.2.0_x64-setup.exe', signature: 'sig' }
 				}
 			})
 		});
@@ -243,9 +243,9 @@ describe('over HTTP', () => {
 			body: JSON.stringify({
 				version: '0.9.0-beta.1',
 				notes: 'n',
-				files: [{ name: 'PencilPilot_0.9.0-beta.1.AppImage', sha256: sha('native') }],
+				files: [{ name: 'Krayumi_0.9.0-beta.1.AppImage', sha256: sha('native') }],
 				platforms: {
-					'linux-x86_64': { file: 'PencilPilot_0.9.0-beta.1.AppImage', signature: 'sig' }
+					'linux-x86_64': { file: 'Krayumi_0.9.0-beta.1.AppImage', signature: 'sig' }
 				}
 			})
 		});
@@ -260,8 +260,7 @@ describe('over HTTP', () => {
 		expect(rel.files[0].url).toContain('/updates/native-beta/download/');
 		expect((await fetch(`${base}/updates/latest.json`)).status).toBe(404);
 		expect(
-			(await fetch(`${base}/updates/download/0.9.0-beta.1/PencilPilot_0.9.0-beta.1.AppImage`))
-				.status
+			(await fetch(`${base}/updates/download/0.9.0-beta.1/Krayumi_0.9.0-beta.1.AppImage`)).status
 		).toBe(404);
 		// a name that isn't a channel is nothing
 		expect((await fetch(`${base}/updates/nightly/latest.json`)).status).toBe(404);

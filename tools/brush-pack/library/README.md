@@ -1,6 +1,6 @@
-# PencilPilot brush library
+# Krayumi brush library
 
-PencilPilot's own brushes, sold later in themed packs (the 312 free brushes are not part of
+Krayumi's own brushes, sold later in themed packs (the 312 free brushes are not part of
 it). Each pack is one TypeScript file in `packs/` that describes its brushes and draws any
 pictures they need from maths. `build.mjs` turns the packs into the app's brush files, and
 `qa.mjs` draws every brush with the real paint engine and checks it against the budgets.

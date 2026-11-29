@@ -3598,7 +3598,7 @@ test('composition creator: a guide of your own, previewed live, saved, placed on
 
 	// import a file of two
 	const file = {
-		kind: 'pencilpilot-composition',
+		kind: 'krayumi-composition',
 		version: 1,
 		compositions: [
 			{

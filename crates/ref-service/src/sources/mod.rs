@@ -28,8 +28,7 @@ use crate::model::PHOTO_ONLY;
 
 /// User agent for every API and image request. Wikimedia and the Art
 /// Institute ask clients to say who they are.
-pub const USER_AGENT: &str =
-    "pencilpilot-ref-service (+https://github.com/InfernalSugar/pencilpilot)";
+pub const USER_AGENT: &str = "krayumi-ref-service (+https://github.com/InfernalSugar/krayumi)";
 
 /// Search results are cached this long (Pixabay requires 24 h; the others
 /// just save calls).

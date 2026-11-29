@@ -1,5 +1,5 @@
 [package]
-name = "pencilpilot-sound"
+name = "krayumi-sound"
 description = "A project's sounds: decoded once, waveforms, played in step with the picture, mixed for export"
 edition.workspace = true
 license.workspace = true

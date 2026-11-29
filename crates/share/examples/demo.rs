@@ -1,16 +1,16 @@
 //! Try drawing together without a second person:
 //!
-//!     cargo run -p pencilpilot-share --example demo            # host: prints a code
-//!     cargo run -p pencilpilot-share --example demo -- pp1-…   # join that code
+//!     cargo run -p krayumi-share --example demo            # host: prints a code
+//!     cargo run -p krayumi-share --example demo -- pp1-…   # join that code
 //!
 //! It moves a cursor in a circle around (500, 400), hands an app that joins an empty project
 //! (so the app gets going), and prints what the others do, briefly (an edit's kind, layer
 //! and number of tiles, not its pixels). Paste the printed code into the app's
-//! **Draw together → Join**. `PENCILPILOT_RELAY=off` keeps it on this network.
+//! **Draw together → Join**. `KRAYUMI_RELAY=off` keeps it on this network.
 
 use std::time::Duration;
 
-use pencilpilot_share::{Event, Identity, Invite, Relays, Session};
+use krayumi_share::{Event, Identity, Invite, Relays, Session};
 use serde_json::{Value, json};
 
 /// An edit, in a line.
@@ -44,7 +44,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
             .init();
     }
-    let relays = match std::env::var("PENCILPILOT_RELAY").as_deref() {
+    let relays = match std::env::var("KRAYUMI_RELAY").as_deref() {
         Ok("off") => Relays::Off,
         _ => Relays::Iroh,
     };

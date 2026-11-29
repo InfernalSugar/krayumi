@@ -11,20 +11,20 @@
 
 use std::sync::{Arc, Mutex};
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::Style;
-use pencilpilot_ui::theme::alpha;
-use pencilpilot_ui::ui::{Frame, Kind, Rect, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::dialog::{self, Ask, Asked};
 use crate::shell::engine::brushes::{self as br, mine, preview};
 use crate::state::{State, Tool};
 
 fn paper() -> [f32; 4] {
-    pencilpilot_ui::theme::current().paper
+    krayumi_ui::theme::current().paper
 }
 fn subtle() -> [f32; 4] {
-    pencilpilot_ui::theme::current().subtle
+    krayumi_ui::theme::current().subtle
 }
 
 /// The category menu's name, and the brush menu's.

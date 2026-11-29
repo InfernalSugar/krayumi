@@ -14,7 +14,7 @@
 //!   /tmp/claude-1000/q9/cf-scenes3 /tmp/claude-1000/q9/fx/scenes3.ppstudio
 //! PP_B3_FIXTURES=/tmp/claude-1000/q9/fx PP_B3_CUTFRAMES=/tmp/claude-1000/q9/cf-scenes3 \
 //!   PP_QA_OUT=/tmp/claude-1000/q9/out env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
-//!   cargo test --release -p pencilpilot-native --test b3_cuts_qa -- --include-ignored --test-threads 1
+//!   cargo test --release -p krayumi-native --test b3_cuts_qa -- --include-ignored --test-threads 1
 //! ```
 //!
 //! `memory_long4k` measures the process: run it alone (`--exact memory_long4k`).
@@ -27,9 +27,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use pencilpilot_native::shell::engine::frames::cuts::ops;
-use pencilpilot_native::shell::engine::{Engine, Phase, Sample, files};
-use pencilpilot_native::state::{Action, State, Tool};
+use krayumi_native::shell::engine::frames::cuts::ops;
+use krayumi_native::shell::engine::{Engine, Phase, Sample, files};
+use krayumi_native::state::{Action, State, Tool};
 use ppstudio::Project;
 use serde_json::{Value, json};
 
@@ -47,10 +47,10 @@ fn init() {
         let d = out_dir();
         // (the tests run on one thread: --test-threads 1)
         unsafe {
-            std::env::set_var("PENCILPILOT_HOME", d.join("home"));
-            std::env::set_var("PENCILPILOT_NO_SYSTEM_WINDOWS", "1");
-            std::env::set_var("PENCILPILOT_NO_SOUND", "1");
-            std::env::set_var("PENCILPILOT_RELAY", "off");
+            std::env::set_var("KRAYUMI_HOME", d.join("home"));
+            std::env::set_var("KRAYUMI_NO_SYSTEM_WINDOWS", "1");
+            std::env::set_var("KRAYUMI_NO_SOUND", "1");
+            std::env::set_var("KRAYUMI_RELAY", "off");
         }
     });
 }
@@ -215,7 +215,7 @@ fn model(s: &State) -> Value {
     )
 }
 
-fn clip(c: &pencilpilot_native::shell::engine::sound::SoundClip) -> Value {
+fn clip(c: &krayumi_native::shell::engine::sound::SoundClip) -> Value {
     json!([c.name, c.file, c.start, c.gain, c.muted])
 }
 
@@ -965,7 +965,7 @@ fn memory_long4k() {
 fn answer(p: Option<&Path>) {
     unsafe {
         std::env::set_var(
-            "PENCILPILOT_DIALOG_ANSWER",
+            "KRAYUMI_DIALOG_ANSWER",
             p.map(|p| p.as_os_str().to_owned()).unwrap_or_default(),
         )
     };
@@ -976,12 +976,12 @@ fn answer(p: Option<&Path>) {
 fn export(
     e: &mut Engine,
     s: &mut State,
-    format: pencilpilot_native::shell::engine::export::Format,
+    format: krayumi_native::shell::engine::export::Format,
     scope: usize,
     size: usize,
     path: &Path,
 ) -> Result<f64, String> {
-    use pencilpilot_native::shell::engine::export::{Status, ops as xops};
+    use krayumi_native::shell::engine::export::{Status, ops as xops};
     e.apply(s, &Action::File("Export…".into()));
     let t = Instant::now();
     while s.export.videos.is_none() {
@@ -1021,7 +1021,7 @@ fn export(
 #[test]
 #[ignore = "needs PP_B3_FIXTURES and PP_B3_NATIVE_EXPORTS; then b3_studio.py native-export"]
 fn exports_of_every_range() {
-    use pencilpilot_native::shell::engine::export::{Format, SIZES};
+    use krayumi_native::shell::engine::export::{Format, SIZES};
     let Some(root) = std::env::var_os("PP_B3_NATIVE_EXPORTS").map(PathBuf::from) else {
         return;
     };
@@ -1096,7 +1096,7 @@ fn exports_of_every_range() {
 #[test]
 #[ignore = "needs PP_B3_FIXTURES; run at load <= 3"]
 fn play_scene_from_its_first_frame() {
-    use pencilpilot_native::shell::engine::frames::play_frame;
+    use krayumi_native::shell::engine::frames::play_frame;
     let p = match std::env::var_os("PP_B3_PLAY_PROJECT") {
         Some(p) => PathBuf::from(p),
         None => match fixture("long4k") {

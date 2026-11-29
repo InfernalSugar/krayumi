@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The baseline: measures the current app (Tauri + WebKitGTK) on this machine, off-screen.
 //
-//   node tools/baseline/run.mjs --app <pencilpilot-studio binary> --projects <dir> --out <report.json>
+//   node tools/baseline/run.mjs --app <krayumi-studio binary> --projects <dir> --out <report.json>
 //        [--quick] [--cold] [--display pp-bench-0]
 //
 // The app runs on a headless Wayland display (mutter --headless, on the real GPU), so no
@@ -251,11 +251,11 @@ class App {
 		// (WebKit's caches, in the cache folder, stay, so later starts are warm)
 		const data = path.join(dataHome, 'data');
 		fs.rmSync(data, { recursive: true, force: true });
-		fs.mkdirSync(path.join(data, 'app.pencilpilot.studio'), { recursive: true });
+		fs.mkdirSync(path.join(data, 'app.krayumi.studio'), { recursive: true });
 		// the projects to open are on the home screen's Recent list, opened from there as a
 		// person would (a page reload instead would race the app's frame store)
 		fs.writeFileSync(
-			path.join(data, 'app.pencilpilot.studio', 'recent.json'),
+			path.join(data, 'app.krayumi.studio', 'recent.json'),
 			JSON.stringify(recent)
 		);
 		const t0 = performance.now();

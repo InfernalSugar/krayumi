@@ -64,7 +64,7 @@
   {
    "id": "pencilpilot-rough-pencil",
    "name": "Rough pencil",
-   "author": "PencilPilot",
+   "author": "Krayumi",
    "category": "animation",
    "preview": true,
    "sha256": "d4feb6cc3fef18c20974d6e7e9c444f2940fe580d053796ac624b02f1073b5ec",
@@ -73,7 +73,7 @@
   {
    "id": "pencilpilot-tie-down-pencil",
    "name": "Tie-down pencil",
-   "author": "PencilPilot",
+   "author": "Krayumi",
    "category": "animation",
    "preview": true,
    "sha256": "4509988e14bcf1cf7f19fc572787981b3c98f06a315ff527877ee6c186feee69",
@@ -82,7 +82,7 @@
   {
    "id": "pencilpilot-clean-up-pen",
    "name": "Clean-up pen",
-   "author": "PencilPilot",
+   "author": "Krayumi",
    "category": "animation",
    "preview": true,
    "sha256": "42be8056ca91f8614ba42f4de605d42de611233d913bcc577aa0aebae1ee4a8f",
@@ -91,7 +91,7 @@
   {
    "id": "pencilpilot-mapping-pen",
    "name": "Mapping pen",
-   "author": "PencilPilot",
+   "author": "Krayumi",
    "category": "animation",
    "preview": true,
    "sha256": "ae6d0ca6587dac745216fdd348b61b0e2ce5cc4df086daa6c4fed7c1360c6c89",
@@ -100,7 +100,7 @@
   {
    "id": "pencilpilot-tone-line",
    "name": "Tone line",
-   "author": "PencilPilot",
+   "author": "Krayumi",
    "category": "animation",
    "preview": true,
    "sha256": "c34f19c8a0a428d50df0c20ed2b9870e8bd36b77b6e8401956f3004a4426ef2c",
@@ -109,7 +109,7 @@
   {
    "id": "pencilpilot-cel-marker",
    "name": "Cel marker",
-   "author": "PencilPilot",
+   "author": "Krayumi",
    "category": "animation",
    "preview": true,
    "sha256": "6e30596b23840fad0722576271482f748aa278aa8e37e9c0ea9eceb0cb36d1e4",
@@ -118,7 +118,7 @@
   {
    "id": "pencilpilot-soft-shade",
    "name": "Soft shade",
-   "author": "PencilPilot",
+   "author": "Krayumi",
    "category": "animation",
    "preview": true,
    "sha256": "2867f41b392bb579615735cc09d51e9c98e35bc53ec1bf96e72d98164c6284b5",
@@ -1558,7 +1558,7 @@
   {
    "id": "pencilpilot-hair-strands",
    "name": "Hair strands",
-   "author": "PencilPilot",
+   "author": "Krayumi",
    "category": "inks",
    "preview": true,
    "sha256": "27e7bf4598d541efec9d61154a0c168be0db193e656867ce9de3fe89e0c0da06",

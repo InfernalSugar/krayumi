@@ -10,7 +10,7 @@
 //       only look: contact sheets of packs a and b (DIR/<pack>.png), nothing written to the app
 //
 // After `pnpm wasm:brush`, with Node ≥ 23 (it runs the TypeScript packs as they are) and,
-// for --sheet, ImageMagick (`magick`). Run it after build.mjs, pencilpilot.mjs and
+// for --sheet, ImageMagick (`magick`). Run it after build.mjs, krayumi.mjs and
 // packs.mjs in tools/brush-pack (build.mjs there starts the pack folder afresh).
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -105,7 +105,7 @@ function build(lib) {
 		...lib.brushes.map((b) => ({
 			id: b.id,
 			name: b.name,
-			author: 'PencilPilot',
+			author: 'Krayumi',
 			category: b.pack,
 			pack: b.pack,
 			preview: false,

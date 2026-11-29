@@ -6,7 +6,7 @@
 //! They need a GPU (Vulkan), so they're ignored by a plain `cargo test`:
 //!
 //! ```sh
-//! PENCILPILOT_HOME=<empty temp dir> PP_QA_OUT=<out> cargo test --release -p pencilpilot-native \
+//! KRAYUMI_HOME=<empty temp dir> PP_QA_OUT=<out> cargo test --release -p krayumi-native \
 //!   --test b4_brush_ui_qa -- --include-ignored --test-threads 1
 //! ```
 //!
@@ -15,11 +15,11 @@
 
 #![cfg(target_os = "linux")]
 
-use pencilpilot_gpu::{Error, Gpu, Renderer2d};
-use pencilpilot_native::shell::engine::brushes;
-use pencilpilot_native::shell::{self, layout};
-use pencilpilot_native::state::{State, Workspace};
-use pencilpilot_ui::ui::{Key, Ui};
+use krayumi_gpu::{Error, Gpu, Renderer2d};
+use krayumi_native::shell::engine::brushes;
+use krayumi_native::shell::{self, layout};
+use krayumi_native::state::{State, Workspace};
+use krayumi_ui::ui::{Key, Ui};
 
 const W: f32 = 1280.0;
 const H: f32 = 800.0;
@@ -158,16 +158,16 @@ fn save(name: &str, v: &serde_json::Value) {
 }
 
 fn home_is_temporary() {
-    let home = std::env::var_os("PENCILPILOT_HOME").expect("PENCILPILOT_HOME: an empty temp dir");
+    let home = std::env::var_os("KRAYUMI_HOME").expect("KRAYUMI_HOME: an empty temp dir");
     assert!(
         scratch_home(std::path::Path::new(&home)),
-        "a scratch PENCILPILOT_HOME"
+        "a scratch KRAYUMI_HOME"
     );
 }
 
 /// Search, then the first brush found: where they are, for the windowed runs.
 #[test]
-#[ignore = "needs a GPU and an empty PENCILPILOT_HOME"]
+#[ignore = "needs a GPU and an empty KRAYUMI_HOME"]
 fn where_to_click() {
     home_is_temporary();
     let Some(mut h) = Harness::new() else { return };
@@ -226,7 +226,7 @@ fn where_to_click() {
 
 /// `]` and `[` as the current app: ×1.25 and ÷1.25, kept to two decimals, ¼× to the largest.
 #[test]
-#[ignore = "needs a GPU and an empty PENCILPILOT_HOME"]
+#[ignore = "needs a GPU and an empty KRAYUMI_HOME"]
 fn size_keys_step_as_the_current_app() {
     home_is_temporary();
     let Some(mut h) = Harness::new() else { return };
@@ -274,7 +274,7 @@ fn size_keys_step_as_the_current_app() {
 
 /// The star keeps a favourite; Favourites lists it; Recent has what was picked.
 #[test]
-#[ignore = "needs a GPU and an empty PENCILPILOT_HOME"]
+#[ignore = "needs a GPU and an empty KRAYUMI_HOME"]
 fn the_star_and_picking_change_favourites_and_recent() {
     home_is_temporary();
     let Some(mut h) = Harness::new() else { return };
@@ -298,7 +298,7 @@ fn the_star_and_picking_change_favourites_and_recent() {
     );
 }
 
-/// A PENCILPILOT_HOME made for the run: under /tmp or a `target/` folder, never the user's own.
+/// A KRAYUMI_HOME made for the run: under /tmp or a `target/` folder, never the user's own.
 fn scratch_home(p: &std::path::Path) -> bool {
     p.starts_with("/tmp") || p.components().any(|c| c.as_os_str() == "target")
 }

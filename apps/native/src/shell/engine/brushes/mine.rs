@@ -162,7 +162,7 @@ fn keep(files: Vec<(PathBuf, Vec<u8>)>) {
     std::thread::spawn(move || {
         for (p, b) in files {
             if let Err(e) = crate::paths::write_atomic(&p, &b) {
-                eprintln!("pencilpilot: My brushes not kept ({e})");
+                eprintln!("krayumi: My brushes not kept ({e})");
             }
         }
     });

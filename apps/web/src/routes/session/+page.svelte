@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 	import { currentSession, timeLabel } from '#lib/timed.js';
 	import { gradable, gradeSubmission, recordGraded } from '#lib/grade-submission.js';
 	import { imageUrl, titleOf } from '#lib/references.js';
@@ -48,7 +48,7 @@
 	);
 </script>
 
-<svelte:head><title>Gesture session · PencilPilot</title></svelte:head>
+<svelte:head><title>Gesture session · Krayumi</title></svelte:head>
 
 <div class="pp-page">
 	<span class="pp-eyebrow">

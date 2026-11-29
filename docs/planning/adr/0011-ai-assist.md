@@ -1,4 +1,4 @@
-# ADR-0011 — AI assistance in the PencilPilot app
+# ADR-0011 — AI assistance in the Krayumi app
 
 **Status:** Accepted (2026-11-21). Applies to the app only. The website keeps
 ADR-0002 (no AI grading or critique) and ADR-0009 (AI only to vet reference pictures).

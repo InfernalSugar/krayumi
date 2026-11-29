@@ -1,6 +1,6 @@
 [Unit]
-Description=PencilPilot relay (iroh-relay): introduces drawing-together apps
-Documentation=https://github.com/InfernalSugar/pencilpilot/tree/dev/deploy/relay
+Description=Krayumi relay (iroh-relay): introduces drawing-together apps
+Documentation=https://github.com/InfernalSugar/krayumi/tree/dev/deploy/relay
 After=network-online.target
 Wants=network-online.target
 

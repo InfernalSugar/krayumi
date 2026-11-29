@@ -5,10 +5,10 @@
 //!
 //! Ctrl+E opens it too (as File › Export…).
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::Style;
-use pencilpilot_ui::theme::alpha;
-use pencilpilot_ui::ui::{Frame, Kind, Rect};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::export::{
     FORMATS, Format, SIZES, Status, format_name, ops, out_size, range,
@@ -18,7 +18,7 @@ use crate::state::{Action, State};
 
 // (the theme's colours: light or dark, as Settings says)
 fn subtle() -> [f32; 4] {
-    pencilpilot_ui::theme::current().subtle
+    krayumi_ui::theme::current().subtle
 }
 
 const NAME: &str = "export/dialog";
@@ -412,7 +412,7 @@ mod tests {
 
     /// The dialog in each of its states, drawn off-screen (no window): `PP_SHOTS` = where.
     #[test]
-    #[ignore = "pictures: PP_SHOTS=dir cargo test -p pencilpilot-native -- --ignored export_dialog_pictures"]
+    #[ignore = "pictures: PP_SHOTS=dir cargo test -p krayumi-native -- --ignored export_dialog_pictures"]
     fn export_dialog_pictures() {
         let dir = std::env::var("PP_SHOTS").expect("PP_SHOTS");
         let base = || {

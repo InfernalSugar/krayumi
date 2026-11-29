@@ -6,11 +6,11 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use pencilpilot_together::js;
-use pencilpilot_together::lines::{LineStroke, STRIDE};
-use pencilpilot_together::timeline::Palette;
-use pencilpilot_together::timeline::{Cut, Exposure, Scene, Timeline};
-use pencilpilot_together::{
+use krayumi_together::js;
+use krayumi_together::lines::{LineStroke, STRIDE};
+use krayumi_together::timeline::Palette;
+use krayumi_together::timeline::{Cut, Exposure, Scene, Timeline};
+use krayumi_together::{
     CanvasPort, GroupSettings, LayerPatch, LayerStyle, Look, Out, PortGroup, PortLayer, Strokes,
     TILE_BYTES, TileMap, Together, pack, unpack,
 };

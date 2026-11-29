@@ -6,7 +6,7 @@
 //!
 //! ```sh
 //! PP_QA_PEER_CMDS=<commands file> PP_QA_PEER_LOG=<log> \
-//!   cargo test --release -p pencilpilot-native --test phase6_peer_qa -- --include-ignored
+//!   cargo test --release -p krayumi-native --test phase6_peer_qa -- --include-ignored
 //! ```
 //!
 //! Commands, one JSON per line, read as the file grows (the script appends to it):
@@ -21,13 +21,13 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use pencilpilot_native::shell::engine::together::net::Start;
-use pencilpilot_native::shell::engine::{Engine, Phase, Sample, files};
-use pencilpilot_native::state::{Action, State, Tool, Workspace};
+use krayumi_native::shell::engine::together::net::Start;
+use krayumi_native::shell::engine::{Engine, Phase, Sample, files};
+use krayumi_native::state::{Action, State, Tool, Workspace};
 use serde_json::{Value, json};
 
 fn now_ns() -> u64 {
-    pencilpilot_window::clock::now_ns()
+    krayumi_window::clock::now_ns()
 }
 
 struct Peer {
@@ -218,7 +218,7 @@ fn native_peer() {
             "say" => {
                 p.s.together.chat_text = c["text"].as_str().unwrap_or("").into();
                 p.s.actions.push(Action::Other(
-                    pencilpilot_native::shell::engine::together::ops::SAY.into(),
+                    krayumi_native::shell::engine::together::ops::SAY.into(),
                 ));
                 p.run_for(Duration::from_millis(20));
                 say(json!({"cmd": cmd}));

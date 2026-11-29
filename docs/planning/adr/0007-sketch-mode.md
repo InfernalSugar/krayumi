@@ -113,7 +113,7 @@ silhouette. This is less precise, but it can't be thrown off by hairy lines.
 - Scores in sketch mode are kept apart from finished-drawing scores on the
   progress page, as with timed modes.
 
-## Results (synthetic benchmark, `cargo test -p pencilpilot-grader sketch_mode`)
+## Results (synthetic benchmark, `cargo test -p krayumi-grader sketch_mode`)
 
 A box-and-circle subject drawn as a rough sketch: every line is made of 4–5
 scratchy passes about 4 px apart that overshoot the ends, plus guide lines.

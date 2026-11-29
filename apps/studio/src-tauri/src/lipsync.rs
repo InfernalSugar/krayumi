@@ -4,7 +4,7 @@
 //!
 //! Rhubarb ships with the installers (`scripts/fetch-rhubarb.mjs`), in the app's
 //! resources as `rhubarb/rhubarb` beside its speech models (`rhubarb/res/sphinx`, which it
-//! finds next to itself). When running from source, `PENCILPILOT_RHUBARB`, a fetched copy
+//! finds next to itself). When running from source, `KRAYUMI_RHUBARB`, a fetched copy
 //! in `src-tauri/rhubarb` or one on the PATH is used.
 
 use std::io::{BufRead, BufReader, Read};
@@ -20,10 +20,10 @@ const EXE: &str = if cfg!(windows) {
     "rhubarb"
 };
 
-/// Where Rhubarb is: given by `PENCILPILOT_RHUBARB`, in the app's resources, fetched
+/// Where Rhubarb is: given by `KRAYUMI_RHUBARB`, in the app's resources, fetched
 /// into the source tree, or on the PATH.
 pub fn find(resources: Option<&Path>) -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("PENCILPILOT_RHUBARB").map(PathBuf::from)
+    if let Some(p) = std::env::var_os("KRAYUMI_RHUBARB").map(PathBuf::from)
         && p.is_file()
     {
         return Some(p);
@@ -279,11 +279,11 @@ mod tests {
     }
 
     /// Rhubarb itself on a made-up recording: runs where it's installed (CI fetches it
-    /// and sets `PENCILPILOT_RHUBARB`).
+    /// and sets `KRAYUMI_RHUBARB`).
     #[test]
     fn rhubarb_listens_to_a_recording() {
-        let Some(exe) = std::env::var_os("PENCILPILOT_RHUBARB").map(PathBuf::from) else {
-            eprintln!("PENCILPILOT_RHUBARB isn't set: skipped");
+        let Some(exe) = std::env::var_os("KRAYUMI_RHUBARB").map(PathBuf::from) else {
+            eprintln!("KRAYUMI_RHUBARB isn't set: skipped");
             return;
         };
         // a second and a half of vowel-ish bursts (two tones) with pauses, 16 kHz mono

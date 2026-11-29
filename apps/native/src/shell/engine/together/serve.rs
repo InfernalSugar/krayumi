@@ -16,8 +16,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use pencilpilot_together::timeline::{AudioClip, Camera, Cut, Exposure, Marker, Scene};
-use pencilpilot_together::{GroupSettings, LayerPatch, Look, PortGroup, PortLayer, Timeline};
+use krayumi_together::timeline::{AudioClip, Camera, Cut, Exposure, Marker, Scene};
+use krayumi_together::{GroupSettings, LayerPatch, Look, PortGroup, PortLayer, Timeline};
 
 use super::super::Engine;
 use super::super::frames::store::Kept;
@@ -252,7 +252,7 @@ fn timeline_built(e: &Engine, s: &State) -> Timeline {
 /// the file has them, to go to joiners as they are), stages, palettes. None when the
 /// project has no file.
 fn from_file(e: &mut Engine, s: &State) -> Option<Timeline> {
-    use pencilpilot_together::timeline::{MouthChart, Palette, PaletteColour};
+    use krayumi_together::timeline::{MouthChart, Palette, PaletteColour};
     let m = e.files.doc.base.clone()?;
     // file layer → painter layer
     let pl: HashMap<u32, u32> = e
@@ -989,7 +989,7 @@ fn put(
             from: st.from,
             tiles: n,
             received_ns: st.received_ns,
-            applied_ns: pencilpilot_window::clock::now_ns(),
+            applied_ns: krayumi_window::clock::now_ns(),
             sent_ns: st.sent_ns,
         });
     }

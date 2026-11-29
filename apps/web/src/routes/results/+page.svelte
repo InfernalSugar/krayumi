@@ -3,8 +3,8 @@
 	import { dev } from '$app/env';
 	import { setScore } from '#lib/history.js';
 	import { page } from '$app/state';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 	import OverlayViewer, { type OverlayMode } from '#lib/results/OverlayViewer.svelte';
 	import ScoreReveal from '#lib/results/ScoreReveal.svelte';
 	import { loadSubmission, saveSubmission, type Submission } from '#lib/submission.js';
@@ -316,7 +316,7 @@
 	const pct = (v: number) => `${Math.round(v * 100)}%`;
 </script>
 
-<svelte:head><title>Results · PencilPilot</title></svelte:head>
+<svelte:head><title>Results · Krayumi</title></svelte:head>
 
 <div class="pp-page">
 	{#if loaded && !sub}

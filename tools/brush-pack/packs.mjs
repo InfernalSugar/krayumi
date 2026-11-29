@@ -9,7 +9,7 @@
 //   in its readme; the rest of that pack (its previews) is CC-BY 3.0, so previews here
 //   are drawn anew.
 //
-// Each brush gets a PencilPilot name and category, and a preview drawn by the paint
+// Each brush gets a Krayumi name and category, and a preview drawn by the paint
 // engine. The old MyPaint text format (Concept Design's "version 2") is converted.
 //
 // Usage: node tools/brush-pack/packs.mjs <sources>
@@ -18,7 +18,7 @@
 //   <sources>/cd/CD_concept/*.myb   (Concept.Design.zip from mypaint-brushes' releases)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { engine, preview } from './pencilpilot.mjs';
+import { engine, preview } from './krayumi.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const OUT = join(ROOT, 'apps/web/static/brushes');

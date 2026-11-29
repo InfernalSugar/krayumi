@@ -5,12 +5,7 @@
 	 * more room, or a crop) or the drawing resized with it. A small picture shows the new
 	 * frame against the old one. Every frame of every layer changes, in one undo step.
 	 */
-	import {
-		CANVAS_PRESETS,
-		presetOf,
-		sizeNote,
-		type CanvasSize
-	} from '@pencilpilot/paint/canvas-size';
+	import { CANVAS_PRESETS, presetOf, sizeNote, type CanvasSize } from '@krayumi/paint/canvas-size';
 	import {
 		ANCHORS,
 		DEFAULT_PPI,

@@ -33,7 +33,7 @@ impl Identity {
             let key: [u8; 32] = bytes
                 .as_slice()
                 .try_into()
-                .map_err(|_| err(format!("{} isn't a PencilPilot key", path.display())))?;
+                .map_err(|_| err(format!("{} isn't a Krayumi key", path.display())))?;
             return Ok(Self {
                 secret: SecretKey::from_bytes(&key),
             });

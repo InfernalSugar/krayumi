@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// PencilPilot's own brushes: the Animation set. Each one starts from a MyPaint brush in
+// Krayumi's own brushes: the Animation set. Each one starts from a MyPaint brush in
 // the pack and changes what its job needs. Writes its .myb, a preview drawn with the
 // real paint engine, and its place in the manifest (the names in names.mjs too).
 //
-// Usage: node tools/brush-pack/pencilpilot.mjs   (after `pnpm wasm:brush`)
+// Usage: node tools/brush-pack/krayumi.mjs   (after `pnpm wasm:brush`)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
@@ -139,7 +139,7 @@ function makeMyb(b) {
 		myb.settings[k] = { base_value: value, inputs: inputs ?? {} };
 	}
 	myb.description = `${b.name}: ${b.description}`;
-	myb.notes = `PencilPilot Animation set, from ${b.base} (CC0).`;
+	myb.notes = `Krayumi Animation set, from ${b.base} (CC0).`;
 	myb.parent_brush_name = '';
 	return myb;
 }
@@ -279,7 +279,7 @@ async function main() {
 		...ANIMATION.map((b) => ({
 			id: b.id,
 			name: b.name,
-			author: 'PencilPilot',
+			author: 'Krayumi',
 			category: 'animation',
 			preview: true
 		})),

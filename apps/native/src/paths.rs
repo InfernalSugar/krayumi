@@ -10,15 +10,20 @@
 //! | [`config_dir`]: settings, recent projects | `$XDG_CONFIG_HOME/<id>` (`~/.config`) | `%APPDATA%\<id>` | `~/Library/Application Support/<id>` |
 //! | [`state_dir`]: recovery copies, versions, the window's size | `$XDG_STATE_HOME/<id>` (`~/.local/state`) | `%LOCALAPPDATA%\<id>` | `~/Library/Application Support/<id>/state` |
 //!
-//! `PENCILPILOT_HOME`, when set, holds both instead (`config/`, `state/`): for checks and
+//! `KRAYUMI_HOME`, when set, holds both instead (`config/`, `state/`): for checks and
 //! tests, which never touch the real folders. Unit tests use a folder of their own anyway.
 
 use std::path::PathBuf;
 
 /// The native app's id: its folders, and the window's app id (the desktop entry's name).
-pub const APP_ID: &str = "app.pencilpilot.native";
+pub const APP_ID: &str = "app.krayumi.native";
 /// The current app's (Tauri's identifier: its data folder's name).
-pub const CURRENT_APP_ID: &str = "app.pencilpilot.studio";
+pub const CURRENT_APP_ID: &str = "app.krayumi.studio";
+/// The ids from before the app was called Krayumi (PencilPilot): their folders are moved to
+/// the new ones the first time the app starts ([`move_old_folders`]), so nothing is lost.
+pub const LEGACY_APP_ID: &str = "app.pencilpilot.native";
+/// (the current app's, before the rename: read when its folder hasn't been moved yet)
+pub const LEGACY_CURRENT_APP_ID: &str = "app.pencilpilot.studio";
 
 #[cfg(test)]
 thread_local! {
@@ -37,7 +42,7 @@ fn override_home() -> Option<PathBuf> {
         Some(test_root())
     }
     #[cfg(not(test))]
-    std::env::var_os("PENCILPILOT_HOME")
+    std::env::var_os("KRAYUMI_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
 }
@@ -49,14 +54,14 @@ pub fn test_root() -> PathBuf {
     static ONCE: std::sync::Once = std::sync::Once::new();
     extern "C" fn remove() {
         let _ = std::fs::remove_dir_all(
-            std::env::temp_dir().join(format!("pencilpilot-test-{}", std::process::id())),
+            std::env::temp_dir().join(format!("krayumi-test-{}", std::process::id())),
         );
     }
     ONCE.call_once(|| {
         // SAFETY: a plain function with no arguments, run once as the process exits
         unsafe { libc::atexit(remove) };
     });
-    std::env::temp_dir().join(format!("pencilpilot-test-{}", std::process::id()))
+    std::env::temp_dir().join(format!("krayumi-test-{}", std::process::id()))
 }
 
 fn var(name: &str) -> Option<PathBuf> {
@@ -93,7 +98,43 @@ pub fn current_app_data_dir() -> Option<PathBuf> {
     if let Some(h) = override_home() {
         return Some(h.join("current-app"));
     }
-    current_app_base().map(|b| b.join(CURRENT_APP_ID))
+    let base = current_app_base()?;
+    let now = base.join(CURRENT_APP_ID);
+    let before = base.join(LEGACY_CURRENT_APP_ID);
+    Some(if !now.exists() && before.is_dir() {
+        before
+    } else {
+        now
+    })
+}
+
+/// Moves the folders from before the rename (PencilPilot's) to the new ones, once: only
+/// when the new one isn't there yet, so it never overwrites anything. Run at start, before
+/// anything reads or writes them. (Checks and tests, with their own home, are left alone.)
+pub fn move_old_folders() {
+    if override_home().is_some() {
+        return;
+    }
+    for now in [system_config().join(APP_ID), system_state()] {
+        move_old_folder(&now);
+    }
+}
+
+fn move_old_folder(now: &std::path::Path) {
+    if now.file_name().is_none_or(|n| n != APP_ID) {
+        return;
+    }
+    let before = now.with_file_name(LEGACY_APP_ID);
+    if now.exists() || !before.is_dir() {
+        return;
+    }
+    if let Err(e) = std::fs::rename(&before, now) {
+        eprintln!(
+            "krayumi: couldn't move {} to {} ({e})",
+            before.display(),
+            now.display()
+        );
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -190,6 +231,25 @@ mod tests {
         assert_eq!(std::fs::read(&f).unwrap(), b"{}");
         let _ = std::fs::remove_dir_all(&d);
         TEST_HOME.with(|h| *h.borrow_mut() = None);
+    }
+
+    #[test]
+    fn the_old_folders_move_to_the_new_names_once() {
+        let d = std::env::temp_dir().join(format!("pp-move-{}", std::process::id()));
+        let now = d.join(APP_ID);
+        let before = d.join(LEGACY_APP_ID);
+        std::fs::create_dir_all(&before).unwrap();
+        std::fs::write(before.join("settings.json"), b"{}").unwrap();
+        move_old_folder(&now);
+        assert_eq!(std::fs::read(now.join("settings.json")).unwrap(), b"{}");
+        assert!(!before.exists());
+        // (never over a new one)
+        std::fs::create_dir_all(&before).unwrap();
+        std::fs::write(before.join("settings.json"), b"old").unwrap();
+        move_old_folder(&now);
+        assert_eq!(std::fs::read(now.join("settings.json")).unwrap(), b"{}");
+        assert!(before.exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

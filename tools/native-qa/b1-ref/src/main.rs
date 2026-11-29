@@ -1130,7 +1130,7 @@ fn make(w: u32, h: u32, anim: bool) -> Made {
     // ---- the file, as the current app writes it ----
     let layers = layers_of(&m.c);
     let groups: Vec<ppstudio::Group> = serde_json::from_str(&m.c.groups_json()).unwrap();
-    let mut p = Project::new("PencilPilot 0.1.0", "2026-11-29T00:00:00Z", w, h, 24);
+    let mut p = Project::new("Krayumi 0.1.0", "2026-11-29T00:00:00Z", w, h, 24);
     let mask_of = |c: &PaintCanvas, l: &Value| -> Option<Vec<u8>> {
         if l["mask"].as_bool() != Some(true) {
             return None;

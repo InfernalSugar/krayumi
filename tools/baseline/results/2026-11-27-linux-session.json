@@ -1,7 +1,7 @@
 {
   "when": "2026-11-27T08:57:47.459Z",
   "app": {
-    "binary": "apps/studio/src-tauri/target/release/pencilpilot-studio (dev at 9ec79d6 + the export hook)",
+    "binary": "apps/studio/src-tauri/target/release/krayumi-studio (dev at 9ec79d6 + the export hook)",
     "sizeMB": 21.7
   },
   "machine": {

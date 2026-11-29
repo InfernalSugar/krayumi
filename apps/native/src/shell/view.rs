@@ -5,7 +5,7 @@
 //! where F mirrors x when flipped. Screen positions are the interface's logical pixels;
 //! document positions are the document's pixels.
 
-use pencilpilot_ui::ui::Rect;
+use krayumi_ui::ui::Rect;
 
 /// The document's size when none is open (an HD cut).
 pub const DOC_W: u32 = 1920;

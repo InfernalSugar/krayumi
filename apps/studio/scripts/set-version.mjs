@@ -22,4 +22,4 @@ const cargoPath = join(tauri, 'Cargo.toml');
 const cargo = readFileSync(cargoPath, 'utf8');
 writeFileSync(cargoPath, cargo.replace(/^version = "[^"]*"/m, `version = "${version}"`));
 
-console.log(`PencilPilot is now ${version}: commit, build, then release it as v${version}`);
+console.log(`Krayumi is now ${version}: commit, build, then release it as v${version}`);

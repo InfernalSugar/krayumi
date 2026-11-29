@@ -1299,7 +1299,7 @@ test('save: a PNG picture and a layered Photoshop file', async ({ page }) => {
 		page.waitForEvent('download'),
 		page.getByRole('button', { name: /PNG picture/ }).click()
 	]);
-	expect(png.suggestedFilename()).toMatch(/^pencilpilot-.*\.png$/);
+	expect(png.suggestedFilename()).toMatch(/^krayumi-.*\.png$/);
 	const pngBytes = Buffer.concat(await (await png.createReadStream()).toArray());
 	expect(pngBytes.subarray(1, 4).toString()).toBe('PNG');
 

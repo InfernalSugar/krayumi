@@ -2,7 +2,7 @@
 //! plus a summary (for calibrating thresholds).
 //!
 //! ```sh
-//! cargo run --release -p pencilpilot-ref-filters --example scan -- \
+//! cargo run --release -p krayumi-ref-filters --example scan -- \
 //!     apps/web/static/references [crates/ref-filters/models/open_nsfw.onnx]
 //! ```
 

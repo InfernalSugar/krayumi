@@ -9,12 +9,12 @@
 //! - **Playback** follows the picture's clock (`frames::Frames::play_clock`): when Play shows
 //!   its first frame, at what rate, over which frames, in which mode. The mixer works out
 //!   which sample is heard when, so sound and picture stay together (see
-//!   `pencilpilot_sound::player`).
+//!   `krayumi_sound::player`).
 //! - **No sound out of the speakers in tests and checks:** the system's output is only opened
 //!   for a normal start of the app ([`allow_sound`], from `main.rs`), and never with
-//!   `PENCILPILOT_NO_SOUND` or `PENCILPILOT_NO_SYSTEM_WINDOWS` set. Otherwise a silent output
+//!   `KRAYUMI_NO_SOUND` or `KRAYUMI_NO_SYSTEM_WINDOWS` set. Otherwise a silent output
 //!   (no device at all) plays, recording what it played for `--stats`.
-//!   `PENCILPILOT_SOUND_DEVICE` picks a device (cpal's id, e.g. `alsa:null`); in a check only
+//!   `KRAYUMI_SOUND_DEVICE` picks a device (cpal's id, e.g. `alsa:null`); in a check only
 //!   `alsa:null` (ALSA's own silent device) is taken.
 
 #[cfg(test)]
@@ -26,8 +26,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use pencilpilot_sound::player::{Clock, Cmd, Mode, Output, Player, Rec, Started, Voice};
-use pencilpilot_sound::{Pcm, RATE, frame_sample, mix};
+use krayumi_sound::player::{Clock, Cmd, Mode, Output, Player, Rec, Started, Voice};
+use krayumi_sound::{Pcm, RATE, frame_sample, mix};
 
 use super::Engine;
 use crate::state::{Action, State};
@@ -46,17 +46,17 @@ fn env_set(k: &str) -> bool {
 
 /// Where the sound goes.
 pub fn output() -> Output {
-    let device = std::env::var("PENCILPILOT_SOUND_DEVICE").ok();
+    let device = std::env::var("KRAYUMI_SOUND_DEVICE").ok();
     let allowed = SOUND.load(Ordering::Relaxed)
-        && !env_set("PENCILPILOT_NO_SOUND")
-        && !env_set("PENCILPILOT_NO_SYSTEM_WINDOWS");
+        && !env_set("KRAYUMI_NO_SOUND")
+        && !env_set("KRAYUMI_NO_SYSTEM_WINDOWS");
     if allowed {
         return Output::Device(device.filter(|d| !d.is_empty()));
     }
     if device.as_deref() == Some("alsa:null") {
         return Output::Device(device);
     }
-    // the silent output: PENCILPILOT_NULL_SOUND = "period,latency ms,drift ppm"
+    // the silent output: KRAYUMI_NULL_SOUND = "period,latency ms,drift ppm"
     let mut o = Output::null();
     if let (
         Ok(v),
@@ -66,7 +66,7 @@ pub fn output() -> Output {
             drift,
             ..
         },
-    ) = (std::env::var("PENCILPILOT_NULL_SOUND"), &mut o)
+    ) = (std::env::var("KRAYUMI_NULL_SOUND"), &mut o)
     {
         let f: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
         if let Some(p) = f.first() {
@@ -243,7 +243,7 @@ impl ExportSound {
         use std::sync::atomic::AtomicU32;
         static N: AtomicU32 = AtomicU32::new(0);
         let path = std::env::temp_dir().join(format!(
-            "pencilpilot-export-{}-{}.wav",
+            "krayumi-export-{}-{}.wav",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
         ));
@@ -366,7 +366,7 @@ impl Sounds {
     pub fn stats_json(&mut self, cut_start: i64, fps: u32) -> String {
         self.drain();
         let base_i = Instant::now();
-        let base_ns = pencilpilot_window::clock::now_ns();
+        let base_ns = krayumi_window::clock::now_ns();
         let ns = |t: Instant| -> i128 {
             base_ns as i128 - (base_i.saturating_duration_since(t).as_nanos() as i128)
                 + (t.saturating_duration_since(base_i).as_nanos() as i128)
@@ -425,7 +425,7 @@ impl Sounds {
         if !matches!(self.sent, Sent::Play(..)) || self.shown.len() >= 256 {
             return;
         }
-        let now_ns = pencilpilot_window::clock::now_ns();
+        let now_ns = krayumi_window::clock::now_ns();
         let now = Instant::now();
         let at = if at_ns <= now_ns {
             now.checked_sub(Duration::from_nanos(now_ns - at_ns))
@@ -537,7 +537,7 @@ fn decode_files(e: &mut Engine, s: &State, files: Vec<String>) {
         .name("sound-decode".into())
         .spawn(move || {
             lower_priority();
-            let ffmpeg = pencilpilot_export::find_ffmpeg();
+            let ffmpeg = krayumi_export::find_ffmpeg();
             let mut opened = path.as_ref().and_then(|p| {
                 let f = std::fs::File::open(p).ok()?;
                 ppstudio::Opened::read(std::io::BufReader::new(f)).ok()
@@ -552,12 +552,12 @@ fn decode_files(e: &mut Engine, s: &State, files: Vec<String>) {
                 let ext = name.rsplit_once('.').map_or("", |(_, x)| x).to_string();
                 let r = match bytes {
                     Some(b) => {
-                        pencilpilot_sound::decode::decode(&b, &ext, ffmpeg.as_deref()).map(Arc::new)
+                        krayumi_sound::decode::decode(&b, &ext, ffmpeg.as_deref()).map(Arc::new)
                     }
                     None => Err("the sound file isn't in the project".into()),
                 };
                 if let Ok(p) = &r {
-                    let _ = tx.send((name.clone(), fps, pencilpilot_sound::peaks::peaks(p, fps)));
+                    let _ = tx.send((name.clone(), fps, krayumi_sound::peaks::peaks(p, fps)));
                 } else {
                     let _ = tx.send((name.clone(), fps, Vec::new()));
                 }
@@ -588,7 +588,7 @@ fn make_peaks(e: &mut Engine, file: &str, fps: u32, pcm: Arc<Pcm>) {
     let _ = std::thread::Builder::new()
         .name("sound-peaks".into())
         .spawn(move || {
-            let _ = tx.send((name, fps, pencilpilot_sound::peaks::peaks(&pcm, fps)));
+            let _ = tx.send((name, fps, krayumi_sound::peaks::peaks(&pcm, fps)));
         });
 }
 

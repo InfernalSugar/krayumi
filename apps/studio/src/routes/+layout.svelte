@@ -1,5 +1,5 @@
 <script lang="ts">
-	import '@pencilpilot/ui/theme.css';
+	import '@krayumi/ui/theme.css';
 	import { onMount } from 'svelte';
 	import { applyLook } from '#lib/appearance.js';
 	import { isDark, keepSoon, loadSettings, settings } from '#lib/settings.svelte.js';

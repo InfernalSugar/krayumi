@@ -1,6 +1,6 @@
 [package]
-name = "pencilpilot-brush-wasm"
-description = "JavaScript bindings for the PencilPilot painting engine (pencilpilot-brush), for the browser"
+name = "krayumi-brush-wasm"
+description = "JavaScript bindings for the Krayumi painting engine (krayumi-brush), for the browser"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -11,7 +11,7 @@ crate-type = ["cdylib", "rlib"]
 name = "brush_wasm"
 
 [dependencies]
-pencilpilot-brush = { path = "../brush" }
+krayumi-brush = { path = "../brush" }
 hokusai = { version = "0.3", default-features = false, features = ["myb-json"] }
 wasm-bindgen = "0.2"
 # tiles from drawing together inflated here (faster than the browser's stream, a tile at a time)

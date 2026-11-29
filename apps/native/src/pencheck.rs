@@ -1,11 +1,11 @@
-//! The pen check (Phase 1): `pencilpilot --pen-check`. Draw with the pen (or the mouse); the app measures
+//! The pen check (Phase 1): `krayumi --pen-check`. Draw with the pen (or the mouse); the app measures
 //! how long each pen reading takes to reach the screen.
 //!
-//!   pencilpilot                     draw; a line a second says how it's doing
-//!   pencilpilot --replay 10         a recorded 240 Hz pen stroke, again and again, for 10 s
-//!   pencilpilot --report out.json   on closing, the measurements as JSON
-//!   pencilpilot --save out.ppm      on closing, the picture (to check what was drawn)
-//!   pencilpilot --draw-at-once      draw as soon as the compositor asks (for comparison)
+//!   krayumi                     draw; a line a second says how it's doing
+//!   krayumi --replay 10         a recorded 240 Hz pen stroke, again and again, for 10 s
+//!   krayumi --report out.json   on closing, the measurements as JSON
+//!   krayumi --save out.ppm      on closing, the picture (to check what was drawn)
+//!   krayumi --draw-at-once      draw as soon as the compositor asks (for comparison)
 //!
 //! **Drawing late:** a frame is drawn just before the compositor needs it for the next
 //! refresh (predicted from when the last frames were shown), so it carries the newest pen
@@ -26,8 +26,8 @@ use std::time::Instant;
 
 use brush::{Painter, set_brush_rgb};
 use hokusai::BrushSetting;
-use pencilpilot_gpu::{Canvas, Gpu};
-use pencilpilot_window::{InputEvent, PenPhase, PointerEvent, Window, clock};
+use krayumi_gpu::{Canvas, Gpu};
+use krayumi_window::{InputEvent, PenPhase, PointerEvent, Window, clock};
 
 /// The screen around the canvas (the site's ink).
 const AROUND: [f32; 4] = [22.0 / 255.0, 22.0 / 255.0, 26.0 / 255.0, 1.0];
@@ -115,11 +115,11 @@ fn pct(v: &[f64], p: f64) -> f64 {
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args = args();
     let gpu = Gpu::new()?;
-    let mut win = Window::new(&gpu, "PencilPilot")?;
+    let mut win = Window::new(&gpu, "Krayumi")?;
     let (w, h) = win.size();
     let scale = win.scale() as f32;
     eprintln!(
-        "PencilPilot (native, Phase 1): {} · canvas {w}×{h} at ×{scale}",
+        "Krayumi (native, Phase 1): {} · canvas {w}×{h} at ×{scale}",
         gpu.info.name
     );
 

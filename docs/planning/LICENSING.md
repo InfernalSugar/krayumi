@@ -38,7 +38,7 @@ Never commit API keys. Use `.env` locally (git-ignored) and GitHub Actions secre
 The pack's build scripts are GPL-2+ and are **not** vendored. Regenerate the brush folder with
 `node tools/brush-pack/build.mjs <extracted mypaint-brushes v2.0.2>`.
 
-**Studio sets** (`studio-*` brushes, `packages/paint/src/studio-sets.ts`): PencilPilot's own
+**Studio sets** (`studio-*` brushes, `packages/paint/src/studio-sets.ts`): Krayumi's own
 brushes in the styles of popular iPad brush packs (watercolour washes, gouache, dry media,
 lettering, shaders, stamps). They are **remade from scratch, not copied**: each is a CC0 brush
 from the pack above with new settings, using textures already in the app (credited above and in

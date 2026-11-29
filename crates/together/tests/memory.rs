@@ -2,13 +2,13 @@
 //! joiner's, against their pixels (what together.ts, and this crate before, kept), and how
 //! long each side takes. Ignored by default (it needs the file):
 //!
-//!   PP_TOGETHER_PROJECT=…/layers20-4k.ppstudio cargo test --release -p pencilpilot-together \
+//!   PP_TOGETHER_PROJECT=…/layers20-4k.ppstudio cargo test --release -p krayumi-together \
 //!     --test memory -- --ignored --nocapture
 
 mod common;
 
 use common::{A, B, FakeCanvas, FakeSession};
-use pencilpilot_together::CanvasPort;
+use krayumi_together::CanvasPort;
 
 #[test]
 #[ignore]
@@ -34,7 +34,7 @@ fn a_big_projects_tiles_kept_small() {
             let d = match seen.iter().position(|x| *x == dname) {
                 Some(_) if seen.last() == Some(&dname) => {
                     if let Some(e) = track.last_mut() {
-                        let e: &mut pencilpilot_together::timeline::Exposure = e;
+                        let e: &mut krayumi_together::timeline::Exposure = e;
                         e.length += fr.hold;
                     }
                     continue;
@@ -57,7 +57,7 @@ fn a_big_projects_tiles_kept_small() {
                     d
                 }
             };
-            track.push(pencilpilot_together::timeline::Exposure {
+            track.push(krayumi_together::timeline::Exposure {
                 drawing: d,
                 length: fr.hold,
             });

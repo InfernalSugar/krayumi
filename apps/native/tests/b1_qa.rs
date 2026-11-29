@@ -10,7 +10,7 @@
 //! target/b1-ref/release/b1-ref make /tmp/claude-1000/q7/fx      # (CARGO_TARGET_DIR=target/b1-ref)
 //! PP_B1_FIXTURES=/tmp/claude-1000/q7/fx PP_B1_REF=target/b1-ref/release/b1-ref \
 //!   env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
-//!   cargo test --release -p pencilpilot-native --test b1_qa -- --include-ignored --test-threads 1
+//!   cargo test --release -p krayumi-native --test b1_qa -- --include-ignored --test-threads 1
 //! ```
 //!
 //! - `pixels_cpu` / `pixels_gpu`: every frame of every test project opened through File ▸
@@ -35,8 +35,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use pencilpilot_native::shell::engine::{Engine, Phase, Sample, files};
-use pencilpilot_native::state::{Action, State, Tool};
+use krayumi_native::shell::engine::{Engine, Phase, Sample, files};
+use krayumi_native::state::{Action, State, Tool};
 use ppstudio::Project;
 use serde_json::{Value, json};
 
@@ -56,9 +56,9 @@ fn init() {
         unsafe {
             std::env::set_var("XDG_CONFIG_HOME", d.join("config"));
             std::env::set_var("XDG_STATE_HOME", d.join("state"));
-            std::env::set_var("PENCILPILOT_NO_SYSTEM_WINDOWS", "1");
-            std::env::set_var("PENCILPILOT_NO_SOUND", "1");
-            std::env::set_var("PENCILPILOT_RELAY", "off");
+            std::env::set_var("KRAYUMI_NO_SYSTEM_WINDOWS", "1");
+            std::env::set_var("KRAYUMI_NO_SOUND", "1");
+            std::env::set_var("KRAYUMI_RELAY", "off");
         }
     });
 }
@@ -86,7 +86,7 @@ fn fixtures() -> Vec<(PathBuf, PathBuf)> {
 fn answer(p: Option<&Path>) {
     unsafe {
         std::env::set_var(
-            "PENCILPILOT_DIALOG_ANSWER",
+            "KRAYUMI_DIALOG_ANSWER",
             p.map(|p| p.as_os_str().to_owned()).unwrap_or_default(),
         )
     };
@@ -269,14 +269,14 @@ fn pixels_cpu() {
 #[ignore]
 fn pixels_gpu() {
     init();
-    let g = match pencilpilot_gpu::Gpu::new() {
+    let g = match krayumi_gpu::Gpu::new() {
         Ok(g) => g,
         Err(err) => {
             eprintln!("skipped: no GPU ({err})");
             return;
         }
     };
-    let mut comp: Option<(u32, u32, pencilpilot_gpu::Compositor)> = None;
+    let mut comp: Option<(u32, u32, krayumi_gpu::Compositor)> = None;
     let mut fallbacks = 0;
     pixels("pixels-gpu", |e, s| {
         let (w, h) = (e.painter.width(), e.painter.height());
@@ -284,13 +284,12 @@ fn pixels_gpu() {
             comp = Some((
                 w,
                 h,
-                pencilpilot_gpu::Compositor::new(&g, w, h, brush::srgb_table(), 512 << 20).unwrap(),
+                krayumi_gpu::Compositor::new(&g, w, h, brush::srgb_table(), 512 << 20).unwrap(),
             ));
         }
         let c = &mut comp.as_mut().unwrap().2;
         e.tick(s, Instant::now());
-        if let pencilpilot_native::shell::engine::frames::gpu::Pic::Cpu(_) = e.picture_gpu(s, &g, c)
-        {
+        if let krayumi_native::shell::engine::frames::gpu::Pic::Cpu(_) = e.picture_gpu(s, &g, c) {
             fallbacks += 1;
         }
         Some(c.read_back(&g).expect("read back"))
@@ -798,7 +797,7 @@ fn roundtrip_painted() {
 #[ignore]
 fn gpu_follows_edits() {
     init();
-    let g = match pencilpilot_gpu::Gpu::new() {
+    let g = match krayumi_gpu::Gpu::new() {
         Ok(g) => g,
         Err(err) => {
             eprintln!("skipped: no GPU ({err})");
@@ -815,21 +814,20 @@ fn gpu_follows_edits() {
     let (mut ec, mut sc) = open(&project);
     let (mut eg, mut sg) = open(&project);
     let (w, h) = (eg.painter.width(), eg.painter.height());
-    let mut comp =
-        pencilpilot_gpu::Compositor::new(&g, w, h, brush::srgb_table(), 512 << 20).unwrap();
+    let mut comp = krayumi_gpu::Compositor::new(&g, w, h, brush::srgb_table(), 512 << 20).unwrap();
     let d = out_dir();
     let mut rows = Vec::new();
     let mut worst_all = 0u8;
     let mut falls = 0;
     // the GPU engine's ticks: as the window's, a GPU picture each
     let gpu_run =
-        |e: &mut Engine, s: &mut State, comp: &mut pencilpilot_gpu::Compositor, ms: u64| -> bool {
+        |e: &mut Engine, s: &mut State, comp: &mut krayumi_gpu::Compositor, ms: u64| -> bool {
             let t = Instant::now();
             loop {
                 e.tick(s, Instant::now());
                 let on = matches!(
                     e.picture_gpu(s, &g, comp),
-                    pencilpilot_native::shell::engine::frames::gpu::Pic::Gpu(_)
+                    krayumi_native::shell::engine::frames::gpu::Pic::Gpu(_)
                 );
                 if t.elapsed() >= Duration::from_millis(ms) {
                     return on;
@@ -875,7 +873,7 @@ fn gpu_follows_edits() {
     };
     let edit_mask = || {
         act(Action::Other(
-            pencilpilot_native::shell::engine::frames::ops::EDIT_MASK.into(),
+            krayumi_native::shell::engine::frames::ops::EDIT_MASK.into(),
         ))
     };
     let steps: Vec<(String, Vec<Edit>)> = vec![
