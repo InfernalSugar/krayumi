@@ -396,8 +396,22 @@ fn collect_dab_mask(
         return;
     }
     let inv_r2 = 1.0 / (radius * radius);
+    // (PencilPilot: a round dab without the sub-pixel path visits only the pixels within a
+    // pixel of its circle on each row — outside it rr > 1 and the mask is 0, as before)
+    let round = aspect == 1.0 && r_aa_start < 0.0;
+    entries.reserve(((x1 - x0 + 1) * (y1 - y0 + 1)) as usize);
     for yp in y0..=y1 {
-        for xp in x0..=x1 {
+        let (xa, xb) = if round {
+            let dy = yp as f32 + 0.5 - yl;
+            let half = (radius * radius - dy * dy).max(0.0).sqrt();
+            (
+                ((xl - 0.5 - half).floor() as i32 - 1).max(x0),
+                ((xl - 0.5 + half).ceil() as i32 + 1).min(x1),
+            )
+        } else {
+            (x0, x1)
+        };
+        for xp in xa..=xb {
             let rr = if r_aa_start >= 0.0 {
                 rr_at_aa(
                     xp as f32, yp as f32, xl, yl, aspect, cs, sn, inv_r2, r_aa_start,
@@ -918,6 +932,19 @@ pub fn reset_get_color_rng() {
     C_RAND_STATE.with(|s| s.set(1));
 }
 
+/// (PencilPilot) [`c_rand`]'s state, taken out of the thread-local once for a whole sample
+/// and put back after: the same numbers in the same order, without a thread-local access
+/// for every pixel.
+#[inline]
+fn c_rand_take() -> u64 {
+    C_RAND_STATE.with(|s| s.get())
+}
+
+#[inline]
+fn c_rand_put(state: u64) {
+    C_RAND_STATE.with(|s| s.set(state));
+}
+
 fn c_rand() -> i32 {
     C_RAND_STATE.with(|s| {
         let mut ctx = s.get();
@@ -933,6 +960,190 @@ fn c_rand() -> i32 {
         s.set(x as u64);
         (x % (C_RAND_MAX as i64 + 1)) as i32
     })
+}
+
+/// Park–Miller's multiplier and modulus (libc `rand_r`'s generator, [`c_rand`]).
+const PM_A: u64 = 16807;
+const PM_M: u64 = 0x7fff_ffff;
+
+/// One generator step, `state · PM_A mod PM_M`, with the Mersenne modulus folded rather than
+/// divided (the same number).
+#[inline]
+fn pm_step(state: u64) -> u64 {
+    let p = state * PM_A;
+    let r = (p & PM_M) + (p >> 31);
+    if r >= PM_M { r - PM_M } else { r }
+}
+
+/// `PM_A^k · state mod PM_M`: where the generator is `k` calls later (square and multiply).
+fn pm_jump(state: u64, mut k: u64) -> u64 {
+    let (mut base, mut acc) = (PM_A, 1u64);
+    while k > 0 {
+        if k & 1 == 1 {
+            acc = acc * base % PM_M;
+        }
+        base = base * base % PM_M;
+        k >>= 1;
+    }
+    acc * state % PM_M
+}
+
+/// (PencilPilot) The pixels the pigment sampler takes when it samples sparsely (radius ≥ 3),
+/// with their masks, in the order the reference visits them — the same pixels, the same
+/// `c_rand` calls, the same generator state after. A tile's pixels with a mask form one
+/// unbroken run on each row (the mask falls off with the distance from the centre); each
+/// run's ends are found exactly, so how many generator calls a tile makes is known before it
+/// is swept (every masked pixel but those where its counter is 0), each tile starts from its
+/// own place in the sequence (jumped to), and the tiles are swept side by side. Only sampled
+/// pixels get their mask worked out.
+fn pigment_samples<S: TiledSurface + ?Sized>(
+    surface: &S,
+    x: f32,
+    y: f32,
+    radius: f32,
+    (tx0, tx1, ty0, ty1): (i32, i32, i32, i32),
+    interval: u32,
+    threshold: i32,
+) -> Vec<([u16; 4], u32)> {
+    const HARDNESS: f32 = 0.5;
+    let inv_r2 = 1.0 / (radius * radius);
+    let r_fringe = radius + 1.0;
+    let mask_at = |xl: f32, yl: f32, xp: i32, yp: i32| -> u32 {
+        let rr = rr_at(xp as f32, yp as f32, xl, yl, 1.0, 1.0, 0.0, inv_r2);
+        let opa = if rr > 1.0 { 0.0 } else { opa_at(rr, HARDNESS) };
+        (opa * FIX15_ONE as f32) as u32
+    };
+    // each tile's rows' runs, as (row, first, last)
+    let keys: Vec<(i32, i32)> = (ty0..=ty1)
+        .flat_map(|ty| (tx0..=tx1).map(move |tx| (tx, ty)))
+        .collect();
+    let runs_of = |&(tx, ty): &(i32, i32)| -> Vec<(i32, i32, i32)> {
+        let xl = x - (tx * TILE_SIZE as i32) as f32;
+        let yl = y - (ty * TILE_SIZE as i32) as f32;
+        let x0 = ((xl - r_fringe).floor() as i32).max(0);
+        let y0 = ((yl - r_fringe).floor() as i32).max(0);
+        let x1 = ((xl + r_fringe).floor() as i32).min(TILE_SIZE as i32 - 1);
+        let y1 = ((yl + r_fringe).floor() as i32).min(TILE_SIZE as i32 - 1);
+        let mut out = Vec::new();
+        if x0 > x1 || y0 > y1 {
+            return out;
+        }
+        for yp in y0..=y1 {
+            // (outside the circle the mask is 0: start the exact search a pixel outside it)
+            let dy = yp as f32 + 0.5 - yl;
+            let half = (radius * radius - dy * dy).max(0.0).sqrt();
+            let mut a = ((xl - 0.5 - half).floor() as i32 - 1).max(x0);
+            let hi = ((xl - 0.5 + half).ceil() as i32 + 1).min(x1);
+            while a <= hi && mask_at(xl, yl, a, yp) == 0 {
+                a += 1;
+            }
+            if a > hi {
+                continue;
+            }
+            let mut b = hi;
+            while mask_at(xl, yl, b, yp) == 0 {
+                b -= 1;
+            }
+            out.push((yp, a, b));
+        }
+        out
+    };
+    // (side by side only when there are enough tiles to be worth it)
+    let wide = keys.len() >= 4;
+    #[cfg(feature = "parallel")]
+    let runs: Vec<Vec<(i32, i32, i32)>> = if wide {
+        use rayon::prelude::*;
+        keys.par_iter().map(runs_of).collect()
+    } else {
+        keys.iter().map(runs_of).collect()
+    };
+    #[cfg(not(feature = "parallel"))]
+    let runs: Vec<Vec<(i32, i32, i32)>> = keys.iter().map(runs_of).collect();
+    // each tile's generator calls: every masked pixel but those where its counter is 0
+    let calls: Vec<u64> = runs
+        .iter()
+        .map(|r| {
+            let n: u64 = r.iter().map(|&(_, a, b)| (b - a + 1) as u64).sum();
+            n - n.div_ceil(interval as u64)
+        })
+        .collect();
+    let mut state = c_rand_take();
+    if state == 0 {
+        // (`c_rand`'s first call takes this seed in place of 0)
+        state = 123459876;
+    }
+    let mut starts = Vec::with_capacity(keys.len());
+    let mut done = 0u64;
+    for c in &calls {
+        starts.push(pm_jump(state, done));
+        done += c;
+    }
+    let sweep = |i: usize| -> Vec<([u16; 4], u32)> {
+        let (tx, ty) = keys[i];
+        let xl = x - (tx * TILE_SIZE as i32) as f32;
+        let yl = y - (ty * TILE_SIZE as i32) as f32;
+        let tile = surface.tile_lookup(tx, ty);
+        let mut rng = starts[i];
+        let mut counter = 0u32;
+        let mut out = Vec::new();
+        for &(yp, a, b) in &runs[i] {
+            for xp in a..=b {
+                let sampled = counter == 0 || {
+                    rng = pm_step(rng);
+                    (rng as i64) < threshold as i64
+                };
+                if sampled {
+                    let mask = mask_at(xl, yl, xp, yp);
+                    let p = tile.map(|t| t[yp as usize][xp as usize]).unwrap_or([0; 4]);
+                    out.push((p, mask));
+                }
+                counter = (counter + 1) % interval;
+            }
+        }
+        out
+    };
+    #[cfg(feature = "parallel")]
+    let per_tile: Vec<Vec<([u16; 4], u32)>> = if !wide {
+        (0..keys.len()).map(sweep).collect()
+    } else {
+        use rayon::prelude::*;
+        // (tiles are read-only here; `S` needn't be `Sync`: only `tile_lookup`'s results are
+        // shared, looked up first)
+        let tiles: Vec<Option<&TilePixels>> =
+            keys.iter().map(|&(tx, ty)| surface.tile_lookup(tx, ty)).collect();
+        (0..keys.len())
+            .into_par_iter()
+            .map(|i| {
+                let (tx, ty) = keys[i];
+                let xl = x - (tx * TILE_SIZE as i32) as f32;
+                let yl = y - (ty * TILE_SIZE as i32) as f32;
+                let mut rng = starts[i];
+                let mut counter = 0u32;
+                let mut out = Vec::new();
+                for &(yp, a, b) in &runs[i] {
+                    for xp in a..=b {
+                        let sampled = counter == 0 || {
+                            rng = pm_step(rng);
+                            (rng as i64) < threshold as i64
+                        };
+                        if sampled {
+                            let mask = mask_at(xl, yl, xp, yp);
+                            let p = tiles[i]
+                                .map(|t| t[yp as usize][xp as usize])
+                                .unwrap_or([0; 4]);
+                            out.push((p, mask));
+                        }
+                        counter = (counter + 1) % interval;
+                    }
+                }
+                out
+            })
+            .collect()
+    };
+    #[cfg(not(feature = "parallel"))]
+    let per_tile: Vec<Vec<([u16; 4], u32)>> = (0..keys.len()).map(sweep).collect();
+    c_rand_put(pm_jump(state, done));
+    per_tile.into_iter().flatten().collect()
 }
 
 /// The per-tile pixel sweep shared by both get_color flavours — mirrors
@@ -1114,6 +1325,9 @@ pub fn get_color_pigment_default<S: TiledSurface + ?Sized>(
     };
     let random_sample_rate = 1.0_f32 / (7.0 * radius);
     let random_sample_threshold = (random_sample_rate * C_RAND_MAX as f32) as i32;
+    // (PencilPilot: the sparse sweep, the generator held locally — radius ≥ 3 so the mask
+    // never takes the sub-pixel path)
+    let fast = sample_interval > 1 && radius >= 24.0;
 
     let mut sum_weight = 0.0_f32;
     let mut sum_a = 0.0_f32;
@@ -1123,50 +1337,68 @@ pub fn get_color_pigment_default<S: TiledSurface + ?Sized>(
     let mut avg_spectral = rgb_to_spectral(0.0, 0.0, 0.0);
     let mut avg_rgb = [0.0_f32; 3];
 
-    for ty in ty0..=ty1 {
-        for tx in tx0..=tx1 {
-            let tile_opt = surface.tile_lookup(tx, ty);
-            // Rolling counter — a fresh one per tile, like the local in
-            // get_color_pixels_accumulate. Advances only over non-zero
-            // mask entries (zeros are RLE-skipped in the reference).
-            let mut interval_counter: u32 = 0;
-            for_each_mask_pixel(x, y, radius, tx, ty, |lx, ly, mask| {
-                let sampled = interval_counter == 0
-                    || (sample_interval > 1 && c_rand() < random_sample_threshold);
-                if sampled {
-                    let p = tile_opt.map(|t| t[ly][lx]).unwrap_or([0, 0, 0, 0]);
-                    let pa = p[3] as u32;
-                    let a = mask as f32 * pa as f32 / (1u32 << 30) as f32;
-                    let alpha_sums = a + sum_a;
-                    sum_weight += mask as f32 / FIX15_ONE as f32;
-                    let (mut fac_a, mut fac_b) = (1.0_f32, 1.0_f32);
-                    if alpha_sums > 0.0 {
-                        fac_a = a / alpha_sums;
-                        fac_b = 1.0 - fac_a;
+    // one sample into the running mix (the pixel, straight from the tile, and its mask)
+    let mut sample = |p: [u16; 4], mask: u32| {
+        let pa = p[3] as u32;
+        let a = mask as f32 * pa as f32 / (1u32 << 30) as f32;
+        let alpha_sums = a + sum_a;
+        sum_weight += mask as f32 / FIX15_ONE as f32;
+        let (mut fac_a, mut fac_b) = (1.0_f32, 1.0_f32);
+        if alpha_sums > 0.0 {
+            fac_a = a / alpha_sums;
+            fac_b = 1.0 - fac_a;
+        }
+        if paint > 0.0 && pa > 0 {
+            let spectral = rgb_to_spectral(
+                p[0] as f32 / pa as f32,
+                p[1] as f32 / pa as f32,
+                p[2] as f32 / pa as f32,
+            );
+            for i in 0..10 {
+                avg_spectral[i] = fastpow(spectral[i], fac_a) * fastpow(avg_spectral[i], fac_b);
+            }
+        }
+        if paint < 1.0 && pa > 0 {
+            for i in 0..3 {
+                avg_rgb[i] = p[i] as f32 * fac_a / pa as f32 + avg_rgb[i] * fac_b;
+            }
+        }
+        sum_a += a;
+    };
+    if fast {
+        // (PencilPilot) which pixels are sampled, tile by tile side by side, then mixed in
+        // the same order as before
+        for (p, mask) in pigment_samples(
+            surface,
+            x,
+            y,
+            radius,
+            (tx0, tx1, ty0, ty1),
+            sample_interval,
+            random_sample_threshold,
+        ) {
+            sample(p, mask);
+        }
+    } else {
+        for ty in ty0..=ty1 {
+            for tx in tx0..=tx1 {
+                let tile_opt = surface.tile_lookup(tx, ty);
+                // Rolling counter — a fresh one per tile, like the local in
+                // get_color_pixels_accumulate. Advances only over non-zero
+                // mask entries (zeros are RLE-skipped in the reference).
+                let mut interval_counter: u32 = 0;
+                for_each_mask_pixel(x, y, radius, tx, ty, |lx, ly, mask| {
+                    let sampled = interval_counter == 0
+                        || (sample_interval > 1 && c_rand() < random_sample_threshold);
+                    if sampled {
+                        let p = tile_opt.map(|t| t[ly][lx]).unwrap_or([0, 0, 0, 0]);
+                        sample(p, mask);
                     }
-                    if paint > 0.0 && pa > 0 {
-                        let spectral = rgb_to_spectral(
-                            p[0] as f32 / pa as f32,
-                            p[1] as f32 / pa as f32,
-                            p[2] as f32 / pa as f32,
-                        );
-                        for i in 0..10 {
-                            avg_spectral[i] =
-                                fastpow(spectral[i], fac_a) * fastpow(avg_spectral[i], fac_b);
-                        }
-                    }
-                    if paint < 1.0 && pa > 0 {
-                        for i in 0..3 {
-                            avg_rgb[i] = p[i] as f32 * fac_a / pa as f32 + avg_rgb[i] * fac_b;
-                        }
-                    }
-                    sum_a += a;
-                }
-                interval_counter = (interval_counter + 1) % sample_interval;
-            });
+                    interval_counter = (interval_counter + 1) % sample_interval;
+                });
+            }
         }
     }
-
     if sum_weight <= 0.0 {
         return RgbaF32::TRANSPARENT;
     }

@@ -1166,18 +1166,33 @@ Every brush the current app ships, set up and fed exactly as the current app doe
   Brushes tab showing, costs about 1 ms more at 60 Hz than Animate in this run's noise).
 - **Heavy brushes, made faster without changing a pixel (2026-11-30):** the engine core is now
   PencilPilot's copy of the published `hokusai-core` 0.3.0 (`third_party/hokusai-core`, through
-  `[patch.crates-io]`; its `PENCILPILOT.md` lists the changes): the pigment blends remember a
-  pixel's result within a dab; a dab's tiles are masked and blended side by side on every core
-  when it covers four or more; the legacy colour sampler sums its tiles side by side. Every
-  bundled brush paints exactly what the published crate paints (`crates/brush/tests/
-  engine_pixels.rs`, fingerprints from the published crate; the WebAssembly build, single-
-  threaded, gets the same blend memo). A fast stroke on a 4K canvas, p99 of a 165 Hz frame's
-  samples (`crates/brush/examples/heavy_brushes.rs`, 3 runs): Oil brush 405 → 82–110 ms,
-  Surface sketch 25 → 5, Wet line 15 → 3, Dirty knife 17 → 9, Fur 7 → 3–4; Gouache (~12) and
-  Water diffuser (~10–14) unchanged — many small dabs, and the pigment colour sampler keeps
-  a running mix in order (with libc-style random sampling), which can't be split without
-  changing pixels. Still over the frame: Oil brush (its pigment sampling, ~2/3 of what's
-  left), Gouache, Water diffuser, Dirty knife at 60 Hz.
+  `[patch.crates-io]`; its `PENCILPILOT.md` lists every change): a blend memo in the pigment
+  blends; a dab's tiles masked and blended side by side on every core; a round dab's mask only
+  within its circle; the legacy colour sampler summed tile by tile in parallel; the pigment
+  colour sampler (the Oil brush's main cost: libmypaint draws a random number for every pixel
+  of a ~340 px sample) swept tile by tile in parallel from jumped-to places in the same
+  Park–Miller sequence. Every bundled brush paints exactly what the published crate paints
+  (`crates/brush/tests/engine_pixels.rs`, fingerprints from the published crate; the
+  WebAssembly build, single-threaded, shares the non-parallel speed-ups). A fast stroke on a
+  4K canvas, p99 ms of a 165 Hz frame's samples (`crates/brush/examples/heavy_brushes.rs`,
+  3 runs, load ≤ 6):
+
+  | Brush | Before | After |
+  |---|---|---|
+  | Oil brush | 405 | 20–27 |
+  | Surface sketch | 25 | 4–5 |
+  | Wet line | 15 | 3–4 |
+  | Dirty knife | 17 | 9–10 |
+  | Water diffuser | 11–14 | 7–8 |
+  | Fur | 7 | 3–5 |
+  | Gouache | 12 | 12–15 |
+
+  **Why the Oil brush is still over a 165 Hz frame:** its dabs are spaced by its small base
+  radius (5.88 a radius of ~5.5 px) but grow with speed to ~340 px, so a fast stroke lays a
+  ~360 000-pixel dab, and samples as many pixels, about every pixel the pen moves — what its
+  author made, and what the current app does too (single-threaded: 405 ms). Matching it
+  exactly costs the work of those pixels; the next step, if wanted, is painting off the
+  window's thread with the stroke shown as it lands.
 - **Screenshots** (`--render brushes`, `brushes-paint`, `brushes-search`,
   `brushes-favourites`, `settings-pen`, `settings-brushes`; the brushes' pictures are waited
   for), in `tools/native-qa/evidence/b4/`.
