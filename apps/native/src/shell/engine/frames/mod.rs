@@ -69,6 +69,11 @@ pub mod ops {
     pub const FLIP_END: &str = "Flip end";
     /// this frame pinned to the light table (its drawings in blue under everything), or off
     pub const PIN: &str = "Pin this frame";
+    /// the active layer's production stage: this, then one of `ppstudio::STAGES` (or
+    /// "none")
+    pub const SET_STAGE: &str = "Stage: ";
+    /// every layer with no stage put in one from its name (the current app's `guessStage`)
+    pub const SORT_STAGES: &str = "Sort layers into stages";
     pub const UNPIN: &str = "Unpin this frame";
     pub const UNPIN_ALL: &str = "Unpin all";
     /// a sync marker on this frame of the scene, or off it again (Shift+M; the ruler's
@@ -1021,6 +1026,38 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             start_flip(e, s, name == ops::FLIP_KEYS);
             true
         }
+        Action::Other(name) if name.starts_with(ops::SET_STAGE) => {
+            let st = name.strip_prefix(ops::SET_STAGE).unwrap_or("");
+            let Some(id) = s.sheet.tracks.get(s.active_layer).map(|t| t.layer) else {
+                return false;
+            };
+            if ppstudio::STAGES.contains(&st) {
+                s.stages.insert(id, st.to_string());
+            } else {
+                s.stages.remove(&id);
+            }
+            true
+        }
+        Action::Other(name) if name == ops::SORT_STAGES => {
+            for (i, t) in s.sheet.tracks.iter().enumerate() {
+                if s.stages.contains_key(&t.layer) {
+                    continue;
+                }
+                let Some(l) = s.layers.get(i) else {
+                    continue;
+                };
+                let lines = e
+                    .painter
+                    .layers()
+                    .iter()
+                    .find(|p| p.id == t.layer)
+                    .is_some_and(|p| p.props.lines);
+                if let Some(st) = guess_stage(&l.name, lines, l.adjust, t.kind == 'S') {
+                    s.stages.insert(t.layer, st.to_string());
+                }
+            }
+            true
+        }
         Action::Other(name) if name == ops::PIN || name == ops::UNPIN || name == ops::UNPIN_ALL => {
             let here = (s.cuts.scene, s.cuts.cut);
             if s.pins_in != here {
@@ -1109,6 +1146,100 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     }
     show(e, s);
     true
+}
+
+/// The stages, in order, with their names (the current app's `STAGE_LABELS`).
+pub const STAGE_NAMES: [(&str, &str); 8] = [
+    ("board", "Storyboard"),
+    ("rough", "Rough"),
+    ("tiedown", "Tie-down"),
+    ("clean", "Clean-up"),
+    ("tone", "Tone lines"),
+    ("flats", "Colour"),
+    ("shade", "Shading"),
+    ("comp", "Compositing"),
+];
+
+/// A stage for a layer from its name and kind (the current app's `guessStage`: name
+/// patterns in order — a "Shadow (Lines)" layer is shading —, then a line layer: clean-up,
+/// an adjustment or static layer: compositing). None: no good guess.
+pub fn guess_stage(name: &str, lines: bool, adjust: bool, is_static: bool) -> Option<&'static str> {
+    let words: Vec<String> = name
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect();
+    let has = |w: &[&str]| words.iter().any(|x| w.contains(&x.as_str()));
+    let pair = |a: &str, b: &[&str]| {
+        words
+            .windows(2)
+            .any(|p| p[0] == a && b.contains(&p[1].as_str()))
+    };
+    let joined = words.join(" ");
+    let rules: [(&str, bool); 8] = [
+        (
+            "board",
+            has(&["storyboard", "storyboards", "board", "boards"])
+                || pair("story", &["board", "boards"]),
+        ),
+        (
+            "rough",
+            has(&[
+                "rough", "roughs", "sketch", "sketches", "guide", "guides", "picture", "pictures",
+            ]),
+        ),
+        (
+            "tiedown",
+            has(&["tiedown", "tiedowns"])
+                || pair("tie", &["down", "downs"])
+                || joined.contains("tie-down"),
+        ),
+        (
+            "tone",
+            pair("tone", &["line", "lines"]) || has(&["toneline", "tonelines"]),
+        ),
+        (
+            "shade",
+            has(&[
+                "shadow",
+                "shadows",
+                "shade",
+                "shades",
+                "shading",
+                "highlight",
+                "highlights",
+                "rim",
+                "tone",
+                "tones",
+            ]),
+        ),
+        (
+            "flats",
+            has(&["colour", "colours", "color", "colors", "flat", "flats"]),
+        ),
+        (
+            "comp",
+            has(&["bg", "background", "backgrounds", "comp", "compositing"]),
+        ),
+        (
+            "clean",
+            has(&[
+                "line", "lines", "lineart", "ink", "inks", "inking", "clean", "cleanup",
+            ]) || pair("line", &["art"])
+                || pair("clean", &["up"]),
+        ),
+    ];
+    if let Some((st, _)) = rules.iter().find(|(_, on)| *on) {
+        return Some(st);
+    }
+    if lines {
+        return Some("clean");
+    }
+    if adjust || is_static {
+        return Some("comp");
+    }
+    None
 }
 
 /// A sync marker on `frame` of this cut (placed by scene frame, as the current app's

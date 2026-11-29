@@ -29,6 +29,8 @@ pub struct Snap {
     tracks: BTreeMap<u32, (char, Vec<Cel>)>,
     loop_range: Option<(u32, u32)>,
     clips: Vec<SoundClip>,
+    /// each layer's production stage
+    stages: BTreeMap<u32, String>,
     /// every scene and cut (the open one's slot out of date: `tracks` are its), which was
     /// open, and the model's edits then
     scenes: std::sync::Arc<Vec<super::cuts::SceneData>>,
@@ -40,6 +42,7 @@ impl Snap {
     /// The same timeline (a clip's waveform arriving isn't a change).
     fn same(&self, o: &Snap) -> bool {
         self.tracks == o.tracks
+            && self.stages == o.stages
             && self.rev == o.rev
             && self.loop_range == o.loop_range
             && self.clips.len() == o.clips.len()
@@ -83,6 +86,7 @@ fn snap(e: &Engine, s: &State) -> Snap {
         tracks,
         loop_range: s.sheet.loop_range,
         clips: s.sound.clips.clone(),
+        stages: s.stages.clone(),
         scenes: s.cuts.scenes.clone(),
         at: (s.cuts.scene, s.cuts.cut),
         rev: s.cuts.rev,
@@ -259,6 +263,7 @@ fn put(e: &mut Engine, s: &mut State, to: &Snap) {
         }
     }
     s.sheet.loop_range = to.loop_range;
+    s.stages = to.stages.clone();
     // the clips as they were (their waveforms, made since, kept)
     let mut clips = to.clips.clone();
     for c in &mut clips {

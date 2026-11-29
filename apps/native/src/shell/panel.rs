@@ -48,6 +48,7 @@ const NOTE_MENU: &str = "panel/note-menu";
 const LAYER_MENU: &str = "panel/layer-menu";
 const GROUP_MENU: &str = "panel/group-menu";
 const BLEND_MENU: &str = "panel/blend-menu";
+const STAGE_MENU: &str = "panel/stage-menu";
 
 /// Where something was drawn this pass, for tests to aim at (nothing outside tests).
 macro_rules! hit {
@@ -1923,6 +1924,18 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 format!("Blend mode: {}…", blend_name(l.blend)),
                 String::new(),
             ));
+            let stage = s
+                .sheet
+                .tracks
+                .get(i)
+                .and_then(|t| s.stages.get(&t.layer))
+                .and_then(|st| {
+                    crate::shell::engine::frames::STAGE_NAMES
+                        .iter()
+                        .find(|(k, _)| k == st)
+                })
+                .map_or("none", |(_, n)| *n);
+            items.push((format!("Stage: {stage}…"), String::new()));
             if i + 1 < n {
                 items.push(("Clip to below".into(), tick(l.clip)));
             }
@@ -1963,6 +1976,19 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 items.extend(it(&[("-", ""), ("Delete group", "")]));
             }
             Some((format!("Group · {}", g.name), items))
+        }
+        STAGE_MENU => {
+            let l = s.layers.get(i)?;
+            let now = s.sheet.tracks.get(i).and_then(|t| s.stages.get(&t.layer));
+            let tick = |on: bool| if on { "✓" } else { "" }.to_string();
+            let mut items: Vec<(String, String)> = crate::shell::engine::frames::STAGE_NAMES
+                .iter()
+                .map(|(k, n)| (n.to_string(), tick(now.is_some_and(|x| x == k))))
+                .collect();
+            items.push(("No stage (every view)".into(), tick(now.is_none())));
+            items.push(("-".into(), String::new()));
+            items.push(("Sort layers into stages".into(), String::new()));
+            Some((format!("Stage · {}", l.name), items))
         }
         BLEND_MENU => {
             let l = s.layers.get(i)?;
@@ -2010,6 +2036,17 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
         }
         return;
     }
+    if name == STAGE_MENU {
+        use crate::shell::engine::frames::STAGE_NAMES;
+        if item == ops::SORT_STAGES {
+            op(s, ops::SORT_STAGES);
+        } else if let Some((k, _)) = STAGE_NAMES.iter().find(|(_, n)| *n == item) {
+            op(s, &format!("{}{k}", ops::SET_STAGE));
+        } else if item.starts_with("No stage") {
+            op(s, &format!("{}none", ops::SET_STAGE));
+        }
+        return;
+    }
     match item {
         "Rename…" => {
             if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {
@@ -2027,6 +2064,20 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
         "New group" => op(s, ops::NEW_GROUP),
         "Leave group" => op(s, ops::LEAVE_GROUP),
         "Delete layer" => op(s, ops::DELETE_LAYER),
+        st if st.starts_with("Stage:") => {
+            // the stages, where this menu was
+            let p = f.pointer();
+            s.panel.menu_for = i;
+            let sc = s.panel.screen;
+            let (w, h) = (220.0, 12.0 + 26.0 + 32.0 * 10.0 + 9.0);
+            let x = p.x.min(sc.right() - 8.0 - w).max(sc.x);
+            let y = p.y.min(sc.bottom() - 8.0 - h).max(sc.y);
+            f.open(STAGE_MENU, x, y);
+            #[cfg(test)]
+            {
+                s.panel.menu_at = Rect::new(x, y, w, h);
+            }
+        }
         b if b.starts_with("Blend mode") => {
             // the blend modes, where this menu was
             let p = f.pointer();
@@ -2098,7 +2149,14 @@ fn context_menu(f: &mut Frame, s: &mut State, name: &str, r: Rect, i: usize, con
 fn menus(f: &mut Frame, s: &mut State) {
     let i = s.panel.menu_for;
     crate::shell::brushes_ui::brush_menu(f, s);
-    for name in [COLOUR_MENU, NOTE_MENU, LAYER_MENU, GROUP_MENU, BLEND_MENU] {
+    for name in [
+        COLOUR_MENU,
+        NOTE_MENU,
+        LAYER_MENU,
+        GROUP_MENU,
+        BLEND_MENU,
+        STAGE_MENU,
+    ] {
         if !f.is_open(name) {
             continue;
         }
@@ -2120,7 +2178,7 @@ fn menus(f: &mut Frame, s: &mut State) {
         }) else {
             continue;
         };
-        if [LAYER_MENU, GROUP_MENU, BLEND_MENU].contains(&name) {
+        if [LAYER_MENU, GROUP_MENU, BLEND_MENU, STAGE_MENU].contains(&name) {
             layer_menu_picked(f, s, name, i, &item);
         } else if name == NOTE_MENU && item.starts_with("Jump to frame") {
             s.panel.note = Some(i);
@@ -2741,6 +2799,7 @@ mod tests {
             "Merge down",
             "-",
             "Blend mode: Multiply…",
+            "Stage: none…",
             "Clip to below",
             "Alpha lock",
         ];

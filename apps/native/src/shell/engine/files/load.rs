@@ -360,6 +360,14 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
     let layer_ids = restore_layers(e, s, &m, &o, &file_ids);
     // every scene and cut, by the painter's layer ids
     let painter_of: HashMap<u32, u32> = layer_ids.iter().map(|(p, f)| (*f, *p)).collect();
+    // each layer's production stage, by the painter's ids
+    s.stages = m
+        .timeline
+        .layer_stages
+        .iter()
+        .filter_map(|(f, st)| Some((*painter_of.get(&f.parse::<u32>().ok()?)?, st.clone())))
+        .filter(|(_, st)| ppstudio::STAGES.contains(&st.as_str()))
+        .collect();
     let model: Vec<SceneData> = scenes
         .iter()
         .enumerate()

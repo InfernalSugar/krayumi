@@ -1017,3 +1017,77 @@ fn pinned_frames_show_on_the_light_table_in_blue() {
     assert!(apply(&mut e, &mut s, &Action::Other(ops::UNPIN_ALL.into())));
     assert!(s.pins.is_empty());
 }
+
+#[test]
+fn stages_are_guessed_from_names_as_the_current_app_guesses() {
+    let by = |n: &str| guess_stage(n, false, false, false);
+    for (name, want) in [
+        ("Storyboard", Some("board")),
+        ("Board 2", Some("board")),
+        ("Rough", Some("rough")),
+        ("sketch", Some("rough")),
+        ("Guide lines", Some("rough")),
+        ("Picture 1", Some("rough")),
+        ("Tie-down", Some("tiedown")),
+        ("Tiedown", Some("tiedown")),
+        ("Lines", Some("clean")),
+        ("Ink", Some("clean")),
+        ("Line art", Some("clean")),
+        ("Clean-up", Some("clean")),
+        ("Colour (Lines)", Some("flats")),
+        ("Color", Some("flats")),
+        ("Flats", Some("flats")),
+        ("Shadow (Lines)", Some("shade")),
+        ("Shade", Some("shade")),
+        ("Highlight", Some("shade")),
+        ("Rim light", Some("shade")),
+        ("Tone", Some("shade")),
+        ("Tones", Some("shade")),
+        ("Tone lines (Lines)", Some("tone")),
+        ("BG", Some("comp")),
+        ("Background", Some("comp")),
+        ("Layer 1", None),
+        ("Toby", None),
+    ] {
+        assert_eq!(by(name), want, "{name}");
+    }
+    assert_eq!(guess_stage("Layer 2", true, false, false), Some("clean"));
+    assert_eq!(guess_stage("Curves", false, true, false), Some("comp"));
+    assert_eq!(guess_stage("Layer 3", false, false, true), Some("comp"));
+    assert_eq!(
+        guess_stage("Rough", true, false, false),
+        Some("rough"),
+        "a name wins"
+    );
+}
+
+#[test]
+fn a_layers_stage_is_set_sorted_and_undone() {
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    let act = |e: &mut Engine, s: &mut State, a: String| {
+        e.apply(s, &Action::Other(a));
+        e.tick(s, Instant::now());
+    };
+    let id0 = s.sheet.tracks[0].layer;
+    act(&mut e, &mut s, format!("{}shade", ops::SET_STAGE));
+    assert_eq!(s.stages.get(&id0).map(String::as_str), Some("shade"));
+    // sorted from the names (Clean, Tie-down, Rough, Background): the one set stays
+    act(&mut e, &mut s, ops::SORT_STAGES.into());
+    let by_name = |s: &State, n: &str| {
+        let i = s.layers.iter().position(|l| l.name == n).unwrap();
+        s.stages.get(&s.sheet.tracks[i].layer).cloned()
+    };
+    assert_eq!(s.stages.get(&id0).map(String::as_str), Some("shade"));
+    assert_eq!(by_name(&s, "Tie-down").as_deref(), Some("tiedown"));
+    assert_eq!(by_name(&s, "Rough").as_deref(), Some("rough"));
+    assert_eq!(by_name(&s, "Background").as_deref(), Some("comp"));
+    // none; each step undone
+    act(&mut e, &mut s, format!("{}none", ops::SET_STAGE));
+    assert!(!s.stages.contains_key(&id0));
+    for _ in 0..3 {
+        e.apply(&mut s, &Action::Undo);
+        e.tick(&mut s, Instant::now());
+    }
+    assert!(s.stages.is_empty(), "{:?}", s.stages);
+}

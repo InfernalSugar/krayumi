@@ -198,6 +198,9 @@ pub struct State {
     /// current app keeps them: another cut lets them go)
     pub pins: Vec<u32>,
     pub pins_in: (usize, usize),
+    /// each layer's production stage (the painter's layer id → one of
+    /// `ppstudio::STAGES`); a layer with none belongs to every stage
+    pub stages: std::collections::BTreeMap<u32, String>,
     /// the timeline's frame width (its zoom), logical pixels
     pub frame_width: f32,
     /// drawings in this cut on the active layer (for the Draw workspace's strip)
@@ -387,6 +390,7 @@ impl State {
             onion: true,
             pins: Vec::new(),
             pins_in: (0, 0),
+            stages: Default::default(),
             frame_width: 22.0,
             // (as the sheet has them: Clean's six drawings, frame 15 on drawing 3)
             drawings: 6,
