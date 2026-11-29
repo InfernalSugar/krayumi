@@ -1164,6 +1164,20 @@ Every brush the current app ships, set up and fed exactly as the current app doe
   this batch. The pencil itself is at its budget's edge on this project (as before this
   batch: dev measured the same way 9.1–10.3 / 20.0–21.3; the Draw workspace, with the
   Brushes tab showing, costs about 1 ms more at 60 Hz than Animate in this run's noise).
+- **Heavy brushes, made faster without changing a pixel (2026-11-30):** the engine core is now
+  PencilPilot's copy of the published `hokusai-core` 0.3.0 (`third_party/hokusai-core`, through
+  `[patch.crates-io]`; its `PENCILPILOT.md` lists the changes): the pigment blends remember a
+  pixel's result within a dab; a dab's tiles are masked and blended side by side on every core
+  when it covers four or more; the legacy colour sampler sums its tiles side by side. Every
+  bundled brush paints exactly what the published crate paints (`crates/brush/tests/
+  engine_pixels.rs`, fingerprints from the published crate; the WebAssembly build, single-
+  threaded, gets the same blend memo). A fast stroke on a 4K canvas, p99 of a 165 Hz frame's
+  samples (`crates/brush/examples/heavy_brushes.rs`, 3 runs): Oil brush 405 → 82–110 ms,
+  Surface sketch 25 → 5, Wet line 15 → 3, Dirty knife 17 → 9, Fur 7 → 3–4; Gouache (~12) and
+  Water diffuser (~10–14) unchanged — many small dabs, and the pigment colour sampler keeps
+  a running mix in order (with libc-style random sampling), which can't be split without
+  changing pixels. Still over the frame: Oil brush (its pigment sampling, ~2/3 of what's
+  left), Gouache, Water diffuser, Dirty knife at 60 Hz.
 - **Screenshots** (`--render brushes`, `brushes-paint`, `brushes-search`,
   `brushes-favourites`, `settings-pen`, `settings-brushes`; the brushes' pictures are waited
   for), in `tools/native-qa/evidence/b4/`.
