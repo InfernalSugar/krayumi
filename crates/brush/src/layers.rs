@@ -146,7 +146,10 @@ pub fn unpremul_srgb(p: [u16; 4]) -> ([f32; 3], f32) {
         return ([0.0; 3], 0.0);
     }
     let t = lut();
-    let ch = |c: u16| t[((c as u32 * fix15::FIX15_ONE) / a).min(fix15::FIX15_ONE) as usize];
+    // c × ONE / a, floored: one division a pixel, not three (f64 is exact enough that
+    // the guard, far under 1/a, never moves the floor)
+    let inv = fix15::FIX15_ONE as f64 / a as f64;
+    let ch = |c: u16| t[((c as f64 * inv + 1e-9) as u32).min(fix15::FIX15_ONE) as usize];
     (
         [ch(p[0]), ch(p[1]), ch(p[2])],
         a as f32 / fix15::FIX15_ONE as f32,

@@ -4,9 +4,6 @@
  * come from imported brushes (.abr, .brush / .brushset) or any image, and are
  * kept in this browser. Each brush remembers its own texture settings.
  */
-import { halftoneGrains } from './halftones';
-import { stampShapes } from './stamp-shapes';
-import { STUDIO_DEFAULTS } from './studio-sets';
 
 export interface Texture {
 	id: string;
@@ -37,6 +34,11 @@ export interface BrushTexture {
 	wash?: BrushWash | null;
 	/** each stroke puts down one picture (the tip) where it starts: a stamp */
 	stamp?: boolean;
+	/**
+	 * the tip picture turns with the pen's heading, all the way round, this many degrees
+	 * off it (0: its left–right along the stroke): for pictures that point one way
+	 */
+	heading?: number | null;
 }
 
 /**
@@ -143,7 +145,6 @@ export const textureOn = (t: BrushTexture | null | undefined) =>
 
 /** Built-in brushes that come with settings of these kinds (until changed on this device). */
 export const BRUSH_DEFAULTS: Record<string, Partial<BrushTexture>> = {
-	...STUDIO_DEFAULTS,
 	'pencilpilot-hair-strands': {
 		strands: { count: 6, spread: 24, wobble: 0.3, taper: 0.7 }
 	}
@@ -303,10 +304,7 @@ function drawnTextures(): Texture[] {
 		{ id: 'grain-sponge', name: 'Sponge', kind: 'grain', w: N, h: N, px: sponge() },
 		{ id: 'tip-chalk', name: 'Chalk', kind: 'tip', w: 64, h: 64, px: chalkTip() },
 		{ id: 'tip-flat', name: 'Flat nib', kind: 'tip', w: 64, h: 64, px: flatTip() },
-		{ id: 'tip-speckle', name: 'Speckles', kind: 'tip', w: 64, h: 64, px: speckleTip() },
-		...halftoneGrains().map((t): Texture => ({ ...t, kind: 'grain' })),
-		// (each drawn when first used)
-		...stampShapes().map((t): Texture => Object.assign(t, { kind: 'tip' as const }))
+		{ id: 'tip-speckle', name: 'Speckles', kind: 'tip', w: 64, h: 64, px: speckleTip() }
 	];
 	return builtIns;
 }
@@ -329,7 +327,8 @@ export function readPictureList(raw: unknown): PictureEntry[] {
 		const ok =
 			e &&
 			typeof e.id === 'string' &&
-			e.id.startsWith('pic-') &&
+			/^[a-z0-9]+(-[a-z0-9]+)*$/.test(e.id) &&
+			e.id.length <= 60 &&
 			typeof e.name === 'string' &&
 			(e.kind === 'grain' || e.kind === 'tip') &&
 			typeof e.file === 'string' &&
@@ -367,9 +366,46 @@ async function greyOf(blob: Blob, w: number, h: number): Promise<Uint8Array | nu
 	}
 }
 
+/**
+ * The brush library's pictures (tools/brush-pack/library: stamps, grains and tips drawn
+ * from maths), listed in /brushes/gen; each is fetched the first time a brush uses it,
+ * or when the texture picker opens (`loadAllPictures`): there are hundreds.
+ */
+let genList: PictureEntry[] = [];
+const genLoaded = new Map<string, Texture>();
+const genLoading = new Map<string, Promise<void>>();
+let fetchGen: typeof fetch = (...a) => fetch(...a);
+
+function loadGen(e: PictureEntry): Promise<void> {
+	let p = genLoading.get(e.id);
+	if (!p) {
+		p = (async () => {
+			const res = await fetchGen(`/brushes/gen/${e.file}`);
+			const px = res.ok ? await greyOf(await res.blob(), e.w, e.h) : null;
+			if (!px) return;
+			genLoaded.set(e.id, { id: e.id, name: e.name, kind: e.kind, w: e.w, h: e.h, px });
+			for (const l of listeners) l();
+		})().catch(() => {
+			/* not now (offline, say): asked for again next time */
+			genLoading.delete(e.id);
+		});
+		genLoading.set(e.id, p);
+	}
+	return p;
+}
+
+/** Fetch every library picture (the texture picker lists them all). */
+export async function loadAllPictures(): Promise<void> {
+	await loadPictureTextures();
+	await Promise.all(genList.map(loadGen));
+}
+
 /** Load the app's picture textures (once): from /brushes/textures, as the brushes are. */
 export function loadPictureTextures(fetcher: typeof fetch = fetch): Promise<void> {
 	picturesLoad ??= (async () => {
+		fetchGen = fetcher;
+		const g = await fetcher('/brushes/gen/manifest.json').catch(() => null);
+		if (g?.ok) genList = readPictureList(await g.json());
 		const r = await fetcher('/brushes/textures/manifest.json');
 		if (!r.ok) return;
 		const out: Texture[] = [];
@@ -448,9 +484,53 @@ export function deleteTexture(id: string) {
 	for (const l of listeners) l();
 }
 
-export const allTextures = () => [...builtInTextures(), ...savedTextures()];
-export const textureById = (id: string | null) =>
-	id ? allTextures().find((t) => t.id === id) : undefined;
+export const allTextures = () => [...builtInTextures(), ...genLoaded.values(), ...savedTextures()];
+
+/**
+ * A texture by id; a library picture not fetched yet starts loading (and is undefined
+ * until it's in: `onTextures` listeners hear when).
+ */
+export function textureById(id: string | null): Texture | undefined {
+	if (!id) return undefined;
+	const t = allTextures().find((x) => x.id === id);
+	if (t) return t;
+	const e = genList.find((x) => x.id === id);
+	if (e) void loadGen(e);
+	else if (!picturesLoad && typeof document !== 'undefined')
+		void loadPictureTextures().then(() => {
+			const later = genList.find((x) => x.id === id);
+			if (later) void loadGen(later);
+		});
+	return undefined;
+}
+
+/** Built-in brushes' own settings from the brush manifest (the library's packs). */
+export function addBrushDefaults(entries: { id: string; texture?: unknown }[]) {
+	for (const e of entries) {
+		const t = e.texture as Partial<BrushTexture> | undefined;
+		if (!t || typeof t !== 'object' || BRUSH_DEFAULTS[e.id]) continue;
+		const id = (x: unknown) => (typeof x === 'string' && x.length <= 120 ? x : null);
+		const num = (x: unknown, lo: number, hi: number) =>
+			typeof x === 'number' && Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : undefined;
+		const d: Partial<BrushTexture> = {};
+		if (t.grain !== undefined) d.grain = id(t.grain);
+		if (t.tip !== undefined) d.tip = id(t.tip);
+		if (t.dual !== undefined) d.dual = id(t.dual);
+		const set = <K extends keyof BrushTexture>(k: K, v: BrushTexture[K] | undefined) => {
+			if (v !== undefined) d[k] = v;
+		};
+		set('grainScale', num(t.grainScale, 0.05, 8));
+		set('grainStrength', num(t.grainStrength, 0, 1));
+		set('dualSize', num(t.dualSize, 0.05, 2));
+		set('dualScatter', num(t.dualScatter, 0, 2));
+		set('dualCount', num(t.dualCount, 1, 12));
+		set('strands', readStrands(t.strands));
+		set('wash', readWash(t.wash));
+		if (t.stamp === true) d.stamp = true;
+		set('heading', num(t.heading, -360, 360));
+		BRUSH_DEFAULTS[e.id] = d;
+	}
+}
 
 // ---- per-brush settings ----
 
@@ -476,6 +556,7 @@ export function brushTexture(brushId: string): BrushTexture {
 	if (wash) t.wash = wash;
 	else delete t.wash;
 	if (t.stamp !== true) delete t.stamp;
+	if (typeof t.heading !== 'number' || !Number.isFinite(t.heading)) delete t.heading;
 	return t;
 }
 
@@ -488,7 +569,8 @@ export function setBrushTexture(brushId: string, t: BrushTexture | null) {
 			...t,
 			strands: strandsOn(t) ? t.strands : null,
 			wash: readWash(t.wash) ?? null,
-			stamp: stampOn(t)
+			stamp: stampOn(t),
+			heading: typeof t.heading === 'number' && Number.isFinite(t.heading) ? t.heading : null
 		};
 	else delete all[brushId];
 	settings = all;
@@ -562,17 +644,20 @@ interface TexturedCanvas {
 	setStrands(count: number, spread: number, wobble: number, taper: number): void;
 	setWash(edge: number, bleed: number, granulation: number): void;
 	setStamp(on: boolean): void;
+	setTipHeading(offset: number): void;
 }
 
 /** Strand the engine canvas's next strokes as `t` says (none: one line a stroke). */
 /** Watercolour and stamps for the next strokes (as `t` says; none: plain strokes). */
 export function settleStrokes(
-	paint: Pick<TexturedCanvas, 'setWash' | 'setStamp'>,
+	paint: Pick<TexturedCanvas, 'setWash' | 'setStamp' | 'setTipHeading'>,
 	t?: BrushTexture | null
 ) {
 	const w = readWash(t?.wash);
 	paint.setWash(w?.edge ?? 0, w?.bleed ?? 0, w?.granulation ?? 0);
 	paint.setStamp(stampOn(t));
+	const h = t?.heading;
+	paint.setTipHeading(typeof h === 'number' && Number.isFinite(h) ? h : NaN);
 }
 
 export function strandStrokes(paint: Pick<TexturedCanvas, 'setStrands'>, t?: BrushTexture | null) {

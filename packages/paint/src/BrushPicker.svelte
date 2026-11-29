@@ -77,6 +77,7 @@
 		{ id: 'mine', name: `My brushes${mine.length ? ` (${mine.length})` : ''}` },
 		...manifest.categories
 	]);
+	const packTabs = $derived(manifest.categories.filter((c) => c.pack));
 	const builtIn = (id: string) => manifest.brushes.find((b) => b.id === id);
 	const selectedName = $derived(
 		isCustom(selected)
@@ -144,9 +145,16 @@
 				disabled={!!query}
 				title={query ? 'Searching every category' : 'Brush category'}
 			>
-				{#each tabs as t (t.id)}
+				{#each tabs.filter((t) => !('pack' in t && t.pack)) as t (t.id)}
 					<option value={t.id}>{t.name}</option>
 				{/each}
+				{#if packTabs.length}
+					<optgroup label="Brush packs">
+						{#each packTabs as t (t.id)}
+							<option value={t.id}>{t.name}</option>
+						{/each}
+					</optgroup>
+				{/if}
 			</select>
 		</label>
 		<label class="search">

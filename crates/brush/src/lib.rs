@@ -210,6 +210,10 @@ pub struct UndoSurface {
     probe: Option<Vec<f32>>,
     /// a strand tapering (see [`strands`]): its dabs drawn smaller and lighter
     taper: Option<strands::Taper>,
+    /// a textured dab's pixels before it (kept to save allocating one a dab)
+    dab_before: Vec<[u16; 4]>,
+    /// where the pen drawing these dabs is heading (radians; see `DabStyle::heading`)
+    heading: Option<f32>,
 }
 
 impl UndoSurface {
@@ -317,42 +321,66 @@ impl TiledSurface for UndoSurface {
         let r = dab.radius + 2.0;
         let (x0, y0) = ((dab.x - r).floor() as i64, (dab.y - r).floor() as i64);
         let (x1, y1) = ((dab.x + r).ceil() as i64, (dab.y + r).ceil() as i64);
-        let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
+        let w = (x1 - x0) as usize;
         let ts = TILE_SIZE as i64;
-        let px_at = |s: &Self, x: i64, y: i64| -> [u16; 4] {
-            s.tiles
-                .get(&(x.div_euclid(ts) as i32, y.div_euclid(ts) as i32))
-                .map_or([0; 4], |t| {
-                    t[y.rem_euclid(ts) as usize][x.rem_euclid(ts) as usize]
-                })
-        };
-        let mut before = Vec::with_capacity(w * h);
-        for y in y0..y1 {
-            for x in x0..x1 {
-                before.push(px_at(self, x, y));
+        // the tiles the dab covers, each looked up once (not once a pixel): the pixels
+        // under the dab before it, then its change at each scaled by the texture
+        let (tx0, ty0) = (x0.div_euclid(ts), y0.div_euclid(ts));
+        let (tx1, ty1) = ((x1 - 1).div_euclid(ts), (y1 - 1).div_euclid(ts));
+        let mut before = std::mem::take(&mut self.dab_before);
+        before.clear();
+        before.resize(w * (y1 - y0) as usize, [0; 4]);
+        for ty in ty0..=ty1 {
+            for tx in tx0..=tx1 {
+                let Some(t) = self.tiles.get(&(tx as i32, ty as i32)) else {
+                    continue;
+                };
+                let (ya, yb) = ((ty * ts).max(y0), ((ty + 1) * ts).min(y1));
+                let (xa, xb) = ((tx * ts).max(x0), ((tx + 1) * ts).min(x1));
+                for y in ya..yb {
+                    let row = &t[(y - ty * ts) as usize];
+                    let at = (y - y0) as usize * w;
+                    before[at + (xa - x0) as usize..at + (xb - x0) as usize]
+                        .copy_from_slice(&row[(xa - tx * ts) as usize..(xb - tx * ts) as usize]);
+                }
             }
         }
         if !hokusai::brushmodes::draw_dab_default(self, dab) {
+            self.dab_before = before;
             return false;
         }
         let stamps = style.stamps(dab);
-        for y in y0..y1 {
-            for x in x0..x1 {
-                let key = (x.div_euclid(ts) as i32, y.div_euclid(ts) as i32);
-                let Some(tile) = self.tiles.get_mut(&key) else {
+        for ty in ty0..=ty1 {
+            for tx in tx0..=tx1 {
+                let Some(tile) = self.tiles.get_mut(&(tx as i32, ty as i32)) else {
                     continue;
                 };
-                let p = &mut tile[y.rem_euclid(ts) as usize][x.rem_euclid(ts) as usize];
-                let b = before[(y - y0) as usize * w + (x - x0) as usize];
-                if *p == b {
-                    continue;
-                }
-                let f = style.factor(dab, &stamps, x as f32 + 0.5, y as f32 + 0.5);
-                if f < 0.999 {
-                    *p = lerp_px(b, *p, f);
+                let (ya, yb) = ((ty * ts).max(y0), ((ty + 1) * ts).min(y1));
+                let (xa, xb) = ((tx * ts).max(x0), ((tx + 1) * ts).min(x1));
+                for y in ya..yb {
+                    let row = &mut tile[(y - ty * ts) as usize];
+                    let at = (y - y0) as usize * w;
+                    for x in xa..xb {
+                        let p = &mut row[(x - tx * ts) as usize];
+                        let b = before[at + (x - x0) as usize];
+                        if *p == b {
+                            continue;
+                        }
+                        let f = style.factor(
+                            dab,
+                            &stamps,
+                            self.heading,
+                            x as f32 + 0.5,
+                            y as f32 + 0.5,
+                        );
+                        if f < 0.999 {
+                            *p = lerp_px(b, *p, f);
+                        }
+                    }
                 }
             }
         }
+        self.dab_before = before;
         true
     }
 }
@@ -586,6 +614,8 @@ impl Clone for UndoSurface {
             dab_no: 0,
             probe: None,
             taper: None,
+            dab_before: Vec::new(),
+            heading: None,
         }
     }
 }
@@ -808,6 +838,10 @@ pub struct Painter {
     wash: Option<wash::Wash>,
     /// the next strokes are stamps (see `set_stamp`)
     stamp: bool,
+    /// tips turn with the pen's heading, this many degrees off it (see `set_tip_heading`)
+    tip_heading: Option<f32>,
+    /// the current stroke's last point, per pen (the stroke, then its symmetry copies)
+    pen_last: Vec<PenLast>,
     /// the current stamp stroke's first point
     stamp_from: Option<(f32, f32)>,
     /// grain / tip pictures by id (see `set_texture`)
@@ -877,6 +911,8 @@ impl Painter {
             wash: None,
             stamp: false,
             stamp_from: None,
+            tip_heading: None,
+            pen_last: Vec::new(),
             textures: HashMap::new(),
             style: None,
             adjust_layer_before: None,
@@ -941,6 +977,7 @@ impl Painter {
                 count: dual_count.clamp(1, 12),
             }),
             stamp: false,
+            heading: None,
         };
         self.style = (!style.is_plain()).then(|| std::sync::Arc::new(style));
     }
@@ -957,6 +994,9 @@ impl Painter {
     /// redraws couldn't do it the same way).
     pub fn set_wash(&mut self, edge: f32, bleed: f32, granulation: f32) {
         self.wash = wash::Wash::new(edge, bleed, granulation);
+        if self.wash.is_some() {
+            wash::warm();
+        }
     }
 
     /// The wash the next strokes settle with (None: they don't).
@@ -973,6 +1013,13 @@ impl Painter {
 
     pub fn stamp(&self) -> bool {
         self.stamp
+    }
+
+    /// Turn the next strokes' tip pictures with the pen's heading, all the way round
+    /// (`offset` degrees off it: 0 lays the picture's left–right along the stroke), so
+    /// a picture that points one way keeps pointing ahead. None: as the dab's angle.
+    pub fn set_tip_heading(&mut self, offset: Option<f32>) {
+        self.tip_heading = offset.filter(|o| o.is_finite());
     }
 
     /// The strands the next strokes are painted in (None: plain strokes).
@@ -2083,7 +2130,16 @@ impl Painter {
         }
         let l = &mut self.layers[idx];
         l.surface.recording = Some(Snapshot::new());
-        l.surface.style = self.style.clone();
+        l.surface.style = match self.tip_heading {
+            Some(off) => {
+                let mut st = self.style.as_deref().cloned().unwrap_or_default();
+                st.heading = Some(off);
+                Some(std::sync::Arc::new(st))
+            }
+            None => self.style.clone(),
+        };
+        l.surface.heading = None;
+        self.pen_last.clear();
         let (id, alpha_lock) = (l.id, l.props.alpha_lock);
         self.state.reset();
         let copies = self.symmetry.map_or(0, |sym| sym.copies(0.0, 0.0).len());
@@ -2149,6 +2205,10 @@ impl Painter {
         }
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
+            let turns = self.tip_heading.is_some();
+            if turns {
+                l.surface.heading = pen_heading(&mut self.pen_last, 0, x, y);
+            }
             if !self.strand_pens.is_empty() {
                 let copies = self.symmetry.map(|s| s.copies(x, y)).unwrap_or_default();
                 let mut pens = self.strand_pens.iter_mut();
@@ -2156,7 +2216,10 @@ impl Painter {
                     let p = [x, y, pressure, xtilt, ytilt, dtime as f32];
                     pen.stroke_to(b, &mut l.surface, &p);
                 }
-                for (pen, (mx, my)) in pens.zip(copies) {
+                for (k, (pen, (mx, my))) in pens.zip(copies).enumerate() {
+                    if turns {
+                        l.surface.heading = pen_heading(&mut self.pen_last, k + 1, mx, my);
+                    }
                     let p = [mx, my, pressure, 0.0, 0.0, dtime as f32];
                     pen.stroke_to(b, &mut l.surface, &p);
                 }
@@ -2173,7 +2236,12 @@ impl Painter {
                 );
             }
             if let Some(sym) = self.symmetry.filter(|_| self.strand_pens.is_empty()) {
-                for (st, (mx, my)) in self.sym_states.iter_mut().zip(sym.copies(x, y)) {
+                for (k, (st, (mx, my))) in
+                    self.sym_states.iter_mut().zip(sym.copies(x, y)).enumerate()
+                {
+                    if turns {
+                        l.surface.heading = pen_heading(&mut self.pen_last, k + 1, mx, my);
+                    }
                     b.stroke_to(st, &mut l.surface, mx, my, pressure, 0.0, 0.0, dtime);
                 }
             }
@@ -5293,12 +5361,45 @@ impl Painter {
             .iter()
             .all(|s| s.tile.is_none() && s.adjust.is_none());
         let mut px = Vec::with_capacity(((px1 - cx0) * (py1 - cy0)) as usize);
+        let paper8 = paper_rgb.map(|v| (v * 255.0).round() as u8);
+        // the usual case while drawing: one plain layer over the paper (what
+        // `composite_pixel_on` does for it, without its per-pixel generality)
+        let plain = match sources.as_slice() {
+            [s] if s.adjust.is_none()
+                && s.mask.is_none()
+                && !s.clip
+                && s.visible
+                && s.blend == Blend::Normal =>
+            {
+                s.tile.map(|t| (t, s.opacity))
+            }
+            _ => None,
+        };
         for y in cy0..py1 {
+            let row = (y - py0) as usize;
+            if let Some((t, op)) = plain {
+                for x in cx0..px1 {
+                    let p = t[row][(x - px0) as usize];
+                    px.push(if p[3] == 0 {
+                        paper8
+                    } else {
+                        let (c, a) = unpremul_srgb(p);
+                        let a = a * op;
+                        let mut o = [0u8; 3];
+                        for i in 0..3 {
+                            let v = paper_rgb[i] + (c[i] - paper_rgb[i]) * a;
+                            o[i] = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                        }
+                        o
+                    });
+                }
+                continue;
+            }
             for x in cx0..px1 {
                 px.push(if paper {
-                    paper_rgb.map(|v| (v * 255.0).round() as u8)
+                    paper8
                 } else {
-                    composite_pixel_on(&sources, (y - py0) as usize, (x - px0) as usize, paper_rgb)
+                    composite_pixel_on(&sources, row, (x - px0) as usize, paper_rgb)
                 });
             }
         }
@@ -6501,6 +6602,31 @@ fn grow_mask(m: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
         }
     }
     b
+}
+
+/// A pen's last point and heading (see `pen_heading`).
+type PenLast = Option<(f32, f32, Option<f32>)>;
+
+/// Pen `k`'s heading after moving to (x, y): the direction from its last point, once
+/// it has moved far enough to tell (before that, the heading it had).
+fn pen_heading(pens: &mut Vec<PenLast>, k: usize, x: f32, y: f32) -> Option<f32> {
+    if pens.len() <= k {
+        pens.resize(k + 1, None);
+    }
+    match pens[k] {
+        None => {
+            pens[k] = Some((x, y, None));
+            None
+        }
+        Some((px, py, h)) => {
+            if (x - px).hypot(y - py) < 0.75 {
+                return h;
+            }
+            let h = Some((y - py).atan2(x - px));
+            pens[k] = Some((x, y, h));
+            h
+        }
+    }
 }
 
 /// A stamp's first point and where the drag is now.

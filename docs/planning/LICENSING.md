@@ -45,4 +45,12 @@ from the pack above with new settings, using textures already in the app (credit
 About) or pictures drawn from maths in `stamp-shapes.ts` and `halftones.ts`. No brush file,
 shape or grain picture from Procreate, Brusher or any paid brush shop is used. A person's own
 `.brush`/`.brushset` files can still be imported for their own use (kept in their browser, never
-shipped). Regenerate with `node tools/brush-pack/studio-sets.mjs` (last, after the other scripts).
+shipped).
+
+**Brush library** (`tools/brush-pack/library`, 1,499 brushes in 45 packs including the Studio
+sets; the brushes the app will sell in packs): the same rules. Every brush is a CC0 MyPaint
+brush with new settings. Every picture it uses (895 tips, stamps and grains in
+`apps/web/static/brushes/gen/`) is either drawn from maths in its pack's file or one of the
+credited picture textures above. No letters, logos, characters or brand names. Regenerate with
+`node tools/brush-pack/library/build.mjs` (last, after the other scripts); CI checks that the
+files are up to date.

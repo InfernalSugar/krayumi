@@ -55,3 +55,29 @@ test('Studio sets: a watercolour wash settles with a bleed; a stamp is one pictu
 	await page.keyboard.press('Control+z');
 	await expect.poll(() => inked(page, [0.4, 0.6, 0.6, 0.9])).toBe(0);
 });
+
+test('brush packs: listed apart from the free brushes; a pack brush draws with its own pictures', async ({
+	page
+}) => {
+	await page.goto('/draw');
+	await expect(canvas(page)).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
+	await page.getByRole('tab', { name: /^Brushes/ }).click();
+	const menu = page.getByLabel('Brush category');
+	// the packs sit under their own heading in the category menu
+	const packs = menu.locator('optgroup[label="Brush packs"] option');
+	expect(await packs.count()).toBeGreaterThan(5);
+	await expect(
+		menu.locator('optgroup[label="Brush packs"] option', { hasText: 'Stamps' })
+	).toHaveCount(1);
+	await menu.selectOption({ label: 'Stamps' });
+	await expect(page.locator('button.brush')).toHaveCount(16);
+	// a stamp's picture is one of the library's (fetched when first used)
+	const pics = page.waitForResponse((r) => r.url().includes('/brushes/gen/') && r.ok());
+	await page.locator('button.brush', { hasText: 'Heart stamp' }).click();
+	await pics;
+	const b = (await canvas(page).boundingBox())!;
+	await page.mouse.move(b.x + b.width * 0.5, b.y + b.height * 0.5);
+	await page.mouse.down();
+	await page.mouse.up();
+	await expect.poll(() => inked(page, [0.4, 0.4, 0.6, 0.6])).toBeGreaterThan(30);
+});

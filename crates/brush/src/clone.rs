@@ -158,7 +158,7 @@ pub(crate) fn clone_dab(s: &mut UndoSurface, dab: &Dab, src: &CloneSource) -> bo
                 }
                 let mut a = p[3] as f32 / 32768.0;
                 if let Some(st) = &style {
-                    a *= st.factor(dab, &stamps, x as f32 + 0.5, y as f32 + 0.5);
+                    a *= st.factor(dab, &stamps, s.heading, x as f32 + 0.5, y as f32 + 0.5);
                     if a <= 0.0 {
                         continue;
                     }

@@ -54,7 +54,7 @@ impl Wash {
 }
 
 /// The most grid cells a wash's blurs work on (a bigger stroke gets a coarser grid).
-const MAX_CELLS: usize = 1_200_000;
+const MAX_CELLS: usize = 400_000;
 const FULL: f32 = 32768.0;
 
 fn hash(x: i32, y: i32, seed: u32) -> f32 {
@@ -69,15 +69,73 @@ fn hash(x: i32, y: i32, seed: u32) -> f32 {
     (h & 0xff_ffff) as f32 / 0xff_ffff as f32
 }
 
-/// Smooth value noise, 0–1, with cells `cell` canvas px across (fixed to the canvas).
-fn noise(x: f32, y: f32, cell: f32, seed: u32) -> f32 {
-    let (fx, fy) = (x / cell, y / cell);
-    let (x0, y0) = (fx.floor(), fy.floor());
-    let fade = |t: f32| t * t * (3.0 - 2.0 * t);
-    let (tx, ty) = (fade(fx - x0), fade(fy - y0));
-    let (x0, y0) = (x0 as i32, y0 as i32);
-    let top = hash(x0, y0, seed) * (1.0 - tx) + hash(x0 + 1, y0, seed) * tx;
-    let bot = hash(x0, y0 + 1, seed) * (1.0 - tx) + hash(x0 + 1, y0 + 1, seed) * tx;
+/// A 256 × 256 repeating table of smooth noise made of two layers `cells_a` and
+/// `cells_b` cells across (each a whole number, so it tiles), mixed `mix` : 1 − `mix`.
+fn table(cells_a: i32, cells_b: i32, mix: f32, seed: u32) -> Vec<f32> {
+    // one layer: its lattice of random values (hashed once each), then smoothly
+    // interpolated at every table pixel
+    let layer = |cells: i32, seed: u32| -> Vec<f32> {
+        let lattice: Vec<f32> = (0..cells * cells)
+            .map(|i| hash(i % cells, i / cells, seed))
+            .collect();
+        let g =
+            |i: i32, j: i32| lattice[(j.rem_euclid(cells) * cells + i.rem_euclid(cells)) as usize];
+        let k = cells as f32 / 256.0;
+        let fade = |t: f32| t * t * (3.0 - 2.0 * t);
+        let mut out = vec![0.0f32; 256 * 256];
+        for y in 0..256 {
+            let fy = y as f32 * k;
+            let (y0, ty) = (fy.floor() as i32, fade(fy - fy.floor()));
+            for x in 0..256 {
+                let fx = x as f32 * k;
+                let (x0, tx) = (fx.floor() as i32, fade(fx - fx.floor()));
+                let top = g(x0, y0) * (1.0 - tx) + g(x0 + 1, y0) * tx;
+                let bot = g(x0, y0 + 1) * (1.0 - tx) + g(x0 + 1, y0 + 1) * tx;
+                out[y * 256 + x] = top * (1.0 - ty) + bot * ty;
+            }
+        }
+        out
+    };
+    let (a, b) = (layer(cells_a, seed), layer(cells_b, seed + 1));
+    a.iter()
+        .zip(&b)
+        .map(|(a, b)| mix * a + (1.0 - mix) * b)
+        .collect()
+}
+
+/// granulation at each canvas pixel (repeating every 256 px): fine specks over
+/// coarser patches, with contrast (most of the paper takes the pigment)
+fn grains() -> &'static [f32] {
+    static T: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        table(80, 28, 0.4, 11)
+            .into_iter()
+            .map(|n| ((n - 0.35) * 1.8).clamp(0.0, 1.0))
+            .collect()
+    })
+}
+
+/// the bloom's outline noise: a 256-px repeating table, features ~32 px (sampled
+/// scaled to the brush)
+fn blooms() -> &'static [f32] {
+    static T: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    T.get_or_init(|| table(8, 26, 0.7, 21))
+}
+
+/// Make the noise tables now (when a watercolour brush is chosen), not on the first
+/// stroke's lift.
+pub fn warm() {
+    let _ = (grains(), blooms());
+}
+
+/// bilinear sample of a 256-px repeating table at (x, y)
+fn sample256(t: &[f32], x: f32, y: f32) -> f32 {
+    let (x0, y0) = (x.floor(), y.floor());
+    let (tx, ty) = (x - x0, y - y0);
+    let (x0, y0) = (x0 as i64, y0 as i64);
+    let at = |i: i64, j: i64| t[((j & 255) * 256 + (i & 255)) as usize];
+    let top = at(x0, y0) * (1.0 - tx) + at(x0 + 1, y0) * tx;
+    let bot = at(x0, y0 + 1) * (1.0 - tx) + at(x0 + 1, y0 + 1) * tx;
     top * (1.0 - ty) + bot * ty
 }
 
@@ -129,32 +187,10 @@ fn smooth(a: f32, b: f32, v: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// A grid of `w` × `h` cells, `s` canvas px each, from canvas px (`x0`, `y0`).
+/// A grid of `w` × `h` cells over the stroke (each `cell` canvas px a side).
 struct Grid {
-    x0: i64,
-    y0: i64,
-    s: usize,
     w: usize,
     h: usize,
-}
-
-impl Grid {
-    /// bilinear sample of `buf` at canvas pixel (x, y)'s centre
-    fn sample(&self, buf: &[f32], x: i64, y: i64) -> f32 {
-        let gx = ((x - self.x0) as f32 + 0.5) / self.s as f32 - 0.5;
-        let gy = ((y - self.y0) as f32 + 0.5) / self.s as f32 - 0.5;
-        let (fx, fy) = (gx.floor(), gy.floor());
-        let (tx, ty) = (gx - fx, gy - fy);
-        let at = |cx: i64, cy: i64| {
-            let cx = cx.clamp(0, self.w as i64 - 1) as usize;
-            let cy = cy.clamp(0, self.h as i64 - 1) as usize;
-            buf[cy * self.w + cx]
-        };
-        let (cx, cy) = (fx as i64, fy as i64);
-        let top = at(cx, cy) * (1.0 - tx) + at(cx + 1, cy) * tx;
-        let bot = at(cx, cy + 1) * (1.0 - tx) + at(cx + 1, cy + 1) * tx;
-        top * (1.0 - ty) + bot * ty
-    }
 }
 
 /// How much of the stroke's paint stays at a pixel: the middle of the wash `1 - edge`,
@@ -164,14 +200,13 @@ fn keep(w: &Wash, cov: f32, around: f32, x: i64, y: i64) -> f32 {
     if w.edge > 0.0 && cov > 1e-5 {
         // `around` is the coverage blurred over the rim's width: near the rim it is
         // well under the pixel's own, deep inside the same
-        let rim = (2.0 * (1.0 - around / cov)).clamp(0.0, 1.0).powf(1.6);
+        let t = (2.0 * (1.0 - around / cov)).clamp(0.0, 1.0);
+        // (t^1.5: the rim's strength falling off inwards)
+        let rim = t * t.sqrt();
         f -= w.edge * (1.0 - rim);
     }
     if w.granulation > 0.0 {
-        let (fx, fy) = (x as f32, y as f32);
-        let n = 0.4 * noise(fx, fy, 3.2, 11) + 0.6 * noise(fx, fy, 9.0, 12);
-        // (contrast: most of the paper takes the pigment, the low spots don't)
-        let n = ((n - 0.35) * 1.8).clamp(0.0, 1.0);
+        let n = grains()[((y & 255) * 256 + (x & 255)) as usize];
         f *= 1.0 - 0.6 * w.granulation * n;
     }
     f
@@ -206,14 +241,13 @@ pub(crate) fn settle(s: &mut UndoSurface, w: Wash, radius: f32, keep_alpha: bool
         (ty1 as i64 + 1) * ts + margin,
     );
     let (pw, ph) = ((x1 - x0) as usize, (y1 - y0) as usize);
-    let mut cell = ((edge_w.min(bleed_w.max(edge_w))) / 3.0).floor().max(1.0) as usize;
+    // (at least 2 px: a thin brush's long stroke would otherwise mean a grid as big as
+    // the stroke's whole box, and a slow lift)
+    let mut cell = ((edge_w.min(bleed_w.max(edge_w))) / 3.0).floor().max(2.0) as usize;
     while pw.div_ceil(cell) * ph.div_ceil(cell) > MAX_CELLS {
         cell += 1;
     }
     let g = Grid {
-        x0,
-        y0,
-        s: cell,
         w: pw.div_ceil(cell),
         h: ph.div_ceil(cell),
     };
@@ -313,6 +347,29 @@ pub(crate) fn settle(s: &mut UndoSurface, w: Wash, radius: f32, keep_alpha: bool
         keys.extend(near.into_iter().filter(reached));
     }
     let mut out: Vec<(TileKey, Box<TilePixels>)> = Vec::new();
+    // the grids are read row by row: per tile its columns' cells and weights once, per
+    // pixel row each grid's row blended once, so a pixel costs a lerp a grid
+    let mut cols = [(0usize, 0usize, 0.0f32); TILE_SIZE];
+    let fields: Vec<&[f32]> = if bleeds {
+        vec![
+            &around,
+            &spread_cov,
+            &spread[0],
+            &spread[1],
+            &spread[2],
+            &spread[3],
+        ]
+    } else {
+        vec![&around]
+    };
+    let mut rows: Vec<Vec<f32>> = vec![Vec::new(); fields.len()];
+    let cell_of = |v: i64, origin: i64, n: usize| {
+        let gv = ((v - origin) as f32 + 0.5) / cell as f32 - 0.5;
+        let f = gv.floor();
+        let i0 = (f as i64).clamp(0, n as i64 - 1) as usize;
+        let i1 = (f as i64 + 1).clamp(0, n as i64 - 1) as usize;
+        (i0, i1, gv - f)
+    };
     for key in keys {
         let old = before.get(&key);
         let painted = old.is_some();
@@ -324,10 +381,33 @@ pub(crate) fn settle(s: &mut UndoSurface, w: Wash, radius: f32, keep_alpha: bool
         let mut tile: Box<TilePixels> =
             Box::new(now.copied().unwrap_or([[[0; 4]; TILE_SIZE]; TILE_SIZE]));
         let mut changed = false;
+        let (tx0, ty0) = (key.0 as i64 * ts, key.1 as i64 * ts);
+        for (px, c) in cols.iter_mut().enumerate() {
+            *c = cell_of(tx0 + px as i64, x0, g.w);
+        }
+        let cmin = cols[0].0;
+        let span = cols[TILE_SIZE - 1].1 - cmin + 1;
         for py in 0..TILE_SIZE {
+            let y = ty0 + py as i64;
+            if y < y0 || y >= y1 {
+                continue;
+            }
+            let (j0, j1, ty) = cell_of(y, y0, g.h);
+            for (f, row) in fields.iter().zip(rows.iter_mut()) {
+                row.clear();
+                row.extend(
+                    (cmin..cmin + span)
+                        .map(|i| f[j0 * g.w + i] * (1.0 - ty) + f[j1 * g.w + i] * ty),
+                );
+            }
+            let at = |r: usize, px: usize| {
+                let (i0, i1, t) = cols[px];
+                let row = &rows[r];
+                row[i0 - cmin] * (1.0 - t) + row[i1 - cmin] * t
+            };
             for px in 0..TILE_SIZE {
-                let (x, y) = (key.0 as i64 * ts + px as i64, key.1 as i64 * ts + py as i64);
-                if x < x0 || y < y0 || x >= x1 || y >= y1 {
+                let x = tx0 + px as i64;
+                if x < x0 || x >= x1 {
                     continue;
                 }
                 let b = px_of(&old, px, py);
@@ -339,18 +419,18 @@ pub(crate) fn settle(s: &mut UndoSurface, w: Wash, radius: f32, keep_alpha: bool
                 let c = cover(&d);
                 let mut o = [0.0f32; 4];
                 if c > 0.0 {
-                    let f = keep(&w, c, g.sample(&around, x, y), x, y);
+                    let f = keep(&w, c, at(0, px), x, y);
                     o = d.map(|v| v * f);
                 }
                 if bleeds {
-                    let sc = g.sample(&spread_cov, x, y);
-                    if sc > 1e-4 && peak > 0.0 {
+                    let sc = at(1, px);
+                    // (the outline is never under 0.055 of the peak: nothing to do below)
+                    if sc > peak * 0.05 && peak > 0.0 {
                         // how much of the stroke's paint has crept this far; the bloom
                         // ends, unevenly, where that drops under its outline
                         let q = sc / peak;
-                        let (fx, fy) = (x as f32, y as f32);
-                        let n = 0.7 * noise(fx, fy, bloom_cell, 21)
-                            + 0.3 * noise(fx, fy, bloom_cell * 0.3, 22);
+                        let k = 32.0 / bloom_cell;
+                        let n = sample256(blooms(), x as f32 * k, y as f32 * k);
                         let outline = 0.08 + 0.3 * n * (1.0 - 0.6 * w.bleed);
                         let inside = smooth(outline - 0.025, outline + 0.025, q);
                         if inside > 0.0 {
@@ -361,7 +441,7 @@ pub(crate) fn settle(s: &mut UndoSurface, w: Wash, radius: f32, keep_alpha: bool
                             // two join without a seam)
                             let k = inside * (1.0 - smooth(0.8, 1.0, cover(&o) / level));
                             for (ch, v) in o.iter_mut().enumerate() {
-                                let t = g.sample(&spread[ch], x, y) * level / sc;
+                                let t = at(2 + ch, px) * level / sc;
                                 *v += (t - *v) * k;
                             }
                         }
@@ -427,11 +507,19 @@ mod tests {
     }
 
     #[test]
-    fn noise_is_fixed_to_the_canvas() {
-        assert_eq!(noise(13.0, 7.0, 3.0, 1), noise(13.0, 7.0, 3.0, 1));
-        for i in 0..50 {
-            let v = noise(i as f32 * 1.7, i as f32 * 0.3, 2.5, 4);
-            assert!((0.0..=1.0).contains(&v));
-        }
+    fn noise_tables_repeat_without_seams() {
+        let t = blooms();
+        // the table's last column runs on into its first
+        let edge: f32 = (0..256)
+            .map(|y| (t[y * 256 + 255] - t[y * 256]).abs())
+            .sum::<f32>()
+            / 256.0;
+        let inner: f32 = (0..256)
+            .map(|y| (t[y * 256 + 128] - t[y * 256 + 127]).abs())
+            .sum::<f32>()
+            / 256.0;
+        assert!(edge < inner * 3.0 + 0.01, "seam {edge} vs {inner}");
+        assert!(grains().iter().all(|v| (0.0..=1.0).contains(v)));
+        assert_eq!(sample256(t, 3.0, 4.0), sample256(t, 259.0, 260.0));
     }
 }

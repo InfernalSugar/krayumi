@@ -41,9 +41,9 @@ fn every_brush_in_the_pack_loads_and_paints() {
         count += 1;
     }
     assert_eq!(
-        count, 362,
-        "expected the full mypaint-brushes v2.0.2 pack, Hair strands, the Animation set (7), \
-         Aotz (43), Dirty (49), Concept Design (16) and the Studio sets (50)"
+        count, 1811,
+        "expected the 312 free brushes (the mypaint-brushes v2.0.2 pack, Hair strands, the \
+         Animation set, Aotz, Dirty and Concept Design) and the brush library's 1499"
     );
     // Smudge/blend/eraser brushes leave nothing on a blank canvas; the rest must paint.
     assert!(
