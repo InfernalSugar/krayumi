@@ -18,6 +18,7 @@ fn load(id: &str) -> hokusai::Brush {
 /// returns the p99 and max ms of 3-sample (165 Hz frame) groups and the stroke end
 fn bench(id: &str) -> (f64, f64, f64) {
     let b = load(id);
+    let flush = std::env::var_os("FLUSH").is_some();
     let mut p = Painter::new(3840, 2160);
     let mut base = load("deevad-2b-pencil");
     brush::set_brush_rgb(&mut base, 120, 130, 140);
@@ -43,9 +44,24 @@ fn bench(id: &str) -> (f64, f64, f64) {
             0.002,
         );
         if i % 3 == 2 {
+            // (FLUSH: composited each frame, as the window does)
+            if flush {
+                p.flush();
+            }
             groups.push(t0.elapsed().as_secs_f64() * 1e3);
             t0 = Instant::now();
         }
+    }
+    // the cost over the stroke, by thirds (it should stay flat)
+    if std::env::var_os("THIRDS").is_some() {
+        let n = groups.len() / 3;
+        let mean = |g: &[f64]| g.iter().sum::<f64>() / g.len().max(1) as f64;
+        println!(
+            "  {id} thirds: {:.1} / {:.1} / {:.1} ms a frame",
+            mean(&groups[..n]),
+            mean(&groups[n..2 * n]),
+            mean(&groups[2 * n..])
+        );
     }
     let e = Instant::now();
     p.end_stroke(&b);

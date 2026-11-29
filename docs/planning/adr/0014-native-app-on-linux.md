@@ -1236,6 +1236,33 @@ Every brush the current app ships, set up and fed exactly as the current app doe
   liner) stay darker, because overlapping dabs build up. Exactly 40 % for every brush needs the
   stroke painted whole and then laid down at the slider's opacity (a stroke buffer in the
   shared engine): open.
+- **QA gate (2026-11-30, `native/b4-qa-work`):** passed:
+  - the library, search, favourites, sizes, pen feel and steady lines;
+  - imports: 39 files in every format;
+  - startup;
+  - the new engine against the published crate (312 of 312 identical);
+  - the parallel path against the serial one (120 pictures byte-identical).
+
+  Found:
+  - **Heavy brushes in the window: delay steady, but over budget.** At a quiet load (4),
+    Surface sketch at 165 Hz with QA's test stroke (about 5,000 px a second, which makes its
+    dabs huge) gives pen to screen p99 74.5 ms, level over the stroke (60 / 75 / 65 ms by
+    third). Of a slow frame's time, the engine's dabs take 17–36 ms; the GPU takes under
+    1 ms and the interface pass 0.3 ms. The 1.8 s growth first measured came from builds
+    competing for the cores the engine's dab work is split over (load 3–16).
+  - **Merging queued moves was tried and taken out.** A merged move is a longer, faster
+    segment, and these brushes' dabs grow with speed: one could cost seconds, and strokes came
+    out about 12 % fatter and overshot the path. Open: making heavy brushes cheaper at speed
+    without changing their pixels.
+  - **A tap paints a dot.** The current app paints nothing for 298 of 312 brushes, because a
+    brush lays down nothing without moving. Kept on purpose: a tap that leaves a mark is what
+    people expect of a pen.
+  - **The default pencil at 165 Hz, 4K × 20 layers:** p99 9.9 ms against 10.06 (one run of
+    three at 12.5 ms).
+  - **Missing settings:** `defaultBrush` (the brush a new canvas starts with) and
+    `brushFollowsZoom`.
+  - **Harmless differences:** the native search also covers My brushes, and there's a Recent
+    tab.
 - **Not built (left for later):** the brush editor (`BrushCreator.svelte`: shape, stroke,
   pressure and colour settings, the test pad, textures and strands; `mine::apply_tweaks` and
   `tweaks_of` are ready for it), the bundled picture textures and the drawn grains

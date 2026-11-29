@@ -19,6 +19,8 @@ pub mod lines;
 pub mod sound;
 pub mod together;
 pub mod tools;
+#[cfg(test)]
+mod stroke_probe;
 
 use brush::Painter;
 use hokusai::BrushSetting;
