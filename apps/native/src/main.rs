@@ -4,7 +4,9 @@
 //!   pencilpilot --help | --version               this text, or the version (no window)
 //!   pencilpilot path.ppstudio                    …with that project open
 //!   pencilpilot --render animate --out a.png     a workspace drawn off-screen, as PNG
-//!               [--size 1440x900] [--scale 1]    (no window anywhere: for checks)
+//!               [--size 1440x900] [--scale 1]    (no window anywhere: for checks); or the
+//!                                                app's own windows: home (the start page),
+//!                                                new, settings, about, licences
 //!   pencilpilot --pen-check [--replay 10] …      Phase 1's pen check (see pencheck.rs)
 //!   pencilpilot --quit-after 5 --stats s.json    the app, closing after 5 s and saving how
 //!                                                it ran (startup, each frame: its input,
@@ -14,6 +16,8 @@
 //!               [--host] [--join pp1-…]          …hosting a session (the invite printed to
 //!               [--name Ana]                     stdout) or joining one, as Ana: checks
 //!                                                only (no relay: the same machine or network)
+//!               [--start-page]                   …on the start page (checks otherwise start
+//!                                                on the demo project)
 
 mod pencheck;
 
@@ -32,7 +36,7 @@ const WITH_VALUE: &[&str] = &[
     "--join",
     "--name",
 ];
-const ON_THEIR_OWN: &[&str] = &["--host"];
+const ON_THEIR_OWN: &[&str] = &["--host", "--start-page"];
 
 /// What's wrong with the command line, if anything: an option the app doesn't know, one
 /// missing its value, or an argument that isn't a project. (Anything unknown stops here,
@@ -99,9 +103,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::process::exit(2);
     }
     if let Some(ws) = val("--render") {
-        let mut s = state::State::demo();
-        s.workspace = state::Workspace::parse(&ws)
-            .ok_or_else(|| format!("no workspace {ws}: animate, draw, colour or review"))?;
+        let mut s = match shell::screen_state(&ws) {
+            Some(s) => s,
+            None => {
+                let mut s = state::State::demo();
+                s.workspace = state::Workspace::parse(&ws).ok_or_else(|| {
+                    format!(
+                        "no workspace or window {ws}: animate, draw, colour, review, home, \
+                         new, settings, about or licences"
+                    )
+                })?;
+                s
+            }
+        };
         let (w, h) = val("--size")
             .and_then(|v| {
                 v.split_once('x')
@@ -144,6 +158,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         open: a.iter().find(|x| x.ends_with(".ppstudio")).cloned(),
         together,
         name: val("--name"),
+        start_page: a.iter().any(|x| x == "--start-page"),
     })
 }
 

@@ -49,6 +49,29 @@ pub fn system_windows_allowed() -> bool {
         && std::env::var_os("PENCILPILOT_NO_SYSTEM_WINDOWS").is_none()
 }
 
+/// Whether the system prefers a dark look (the desktop portal's `color-scheme`: 1 is dark),
+/// or None when it can't say. Asked only where the app may reach the system (a normal
+/// start: a check's private bus could start a portal), on the calling thread: call it off
+/// the window's.
+pub fn prefers_dark() -> Option<bool> {
+    if !system_windows_allowed() {
+        return None;
+    }
+    let conn = zbus::blocking::Connection::session().ok()?;
+    let settings = zbus::blocking::Proxy::new(
+        &conn,
+        "org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.Settings",
+    )
+    .ok()?;
+    let v: zbus::zvariant::OwnedValue = settings
+        .call("ReadOne", &("org.freedesktop.appearance", "color-scheme"))
+        .ok()?;
+    let n = u32::try_from(v).ok()?;
+    Some(n == 1)
+}
+
 /// Opens the dialog (on another thread) and returns at once.
 pub fn ask(a: Ask) -> Asked {
     let (tx, rx) = mpsc::channel();

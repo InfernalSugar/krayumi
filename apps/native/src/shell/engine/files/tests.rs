@@ -651,19 +651,20 @@ fn save_first_saves_then_opens() {
 }
 
 #[test]
-fn recent_files_newest_first_ten_at_most() {
+fn recent_files_newest_first_thirty_at_most() {
     let d = dir("recent");
     let mut last = Vec::new();
-    for i in 0..12 {
+    for i in 0..32 {
         let p = d.join(format!("p{i}.ppstudio"));
         std::fs::write(&p, b"x").unwrap();
         last = recent::add(&p);
     }
-    assert_eq!(last.len(), 10);
-    assert!(last[0].ends_with("p11.ppstudio"));
+    assert_eq!(last.len(), recent::MAX);
+    let last: Vec<PathBuf> = last.into_iter().filter(|p| !p.ends_with("p0.ppstudio") && !p.ends_with("p1.ppstudio")).collect();
+    assert!(last[0].ends_with("p31.ppstudio"));
     // (other checks add files too, in parallel: just that ours are in order)
     let at = |v: &[PathBuf], n: &str| v.iter().position(|x| x.ends_with(n));
-    assert!(at(&last, "p11.ppstudio") < at(&last, "p10.ppstudio"));
+    assert!(at(&last, "p31.ppstudio") < at(&last, "p30.ppstudio"));
     let p = d.join("p5.ppstudio");
     let v = recent::add(&p);
     assert!(v[0].ends_with("p5.ppstudio"));
@@ -675,10 +676,11 @@ fn recent_files_newest_first_ten_at_most() {
     assert!(recent::config_dir().join("recent").is_file());
 }
 
-/// Two minutes after an unsaved change, a recovery copy (not over the project's file) that
-/// opens as the project with the change; saving lets it go.
+/// 20 s after an unsaved change (Settings' default), a recovery copy (not over the
+/// project's file) that opens as the project with the change; saving lets it go. Nothing
+/// new since the last copy: none written; Settings' "never": none at all.
 #[test]
-fn a_recovery_copy_every_two_minutes() {
+fn a_recovery_copy_every_twenty_seconds() {
     let d = dir("recovery");
     let path = d.join("chase.ppstudio");
     web_project(&path);
@@ -692,10 +694,18 @@ fn a_recovery_copy_every_two_minutes() {
     e.tick(&mut s, Instant::now());
     assert!(s.project.unsaved);
     let at = next_tick_at(&e, &s).unwrap();
-    assert!(at > Instant::now() + Duration::from_secs(100), "not yet");
+    assert!(at > Instant::now() + Duration::from_secs(18), "not yet");
+    assert!(at < Instant::now() + Duration::from_secs(21));
     e.tick(&mut s, at + Duration::from_millis(1));
     wait_for_save(&mut e, &mut s);
     let rec = s.project.recovery.clone().expect("a recovery copy");
+    let written = std::fs::metadata(&rec).unwrap().modified().unwrap();
+    // nothing changed since: the next time comes, and no copy is written
+    std::thread::sleep(Duration::from_millis(20));
+    let at = next_tick_at(&e, &s).unwrap();
+    e.tick(&mut s, at + Duration::from_millis(1));
+    wait_for_save(&mut e, &mut s);
+    assert_eq!(std::fs::metadata(&rec).unwrap().modified().unwrap(), written);
     assert!(s.project.unsaved, "a recovery copy isn't a save");
     assert!(rec.starts_with(recent::state_dir().join("recovery")));
     assert_eq!(
@@ -706,9 +716,94 @@ fn a_recovery_copy_every_two_minutes() {
     let (mut e2, mut s2) = engine();
     assert!(open_path(&mut e2, &mut s2, &rec));
     assert_eq!(s2.sheet.tracks[0].cels[0].hold, 3, "the change is in it");
-    assert!(next_tick_at(&e, &s).unwrap() > Instant::now() + Duration::from_secs(100));
+    assert!(next_tick_at(&e, &s).unwrap() > Instant::now() + Duration::from_secs(18));
     assert!(save_to(&mut e, &mut s, &path));
     assert!(!rec.exists(), "saved: the recovery copy goes");
+    // never (Settings): no copy, nothing to wake for
+    s.settings.autosave_seconds = 0;
+    e.apply(&mut s, &Action::Other("Hold on 2s".into()));
+    e.tick(&mut s, Instant::now());
+    assert!(s.project.unsaved);
+    assert!(next_tick_at(&e, &s).is_none_or(|t| t > Instant::now() + Duration::from_secs(3600)));
+    e.tick(&mut s, Instant::now() + Duration::from_secs(600));
+    wait_for_save(&mut e, &mut s);
+    assert!(s.project.recovery.is_none());
+}
+
+/// Each save keeps the file it replaces (Settings: how many); a version opens as the
+/// project, its changes unsaved, and saving it keeps the one it replaces in turn.
+#[test]
+fn versions_kept_listed_and_opened() {
+    let d = dir("versions");
+    recent::TEST_HOME.with(|h| *h.borrow_mut() = Some(d.join("home")));
+    let path = d.join("chase.ppstudio");
+    web_project(&path);
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path));
+    e.tick(&mut s, Instant::now());
+    s.active_layer = 0;
+    s.frame = 0;
+    for hold in [2, 3, 1] {
+        e.apply(&mut s, &Action::Other(format!("Hold on {hold}s")));
+        e.tick(&mut s, Instant::now());
+        e.apply(&mut s, &Action::File(SAVE.into()));
+        wait_for_save(&mut e, &mut s);
+        assert!(!s.project.unsaved);
+    }
+    let v = versions::list(&path);
+    assert_eq!(v.len(), 3, "the web's file, then holds 2 and 3");
+    assert_eq!(s.sheet.tracks[0].cels[0].hold, 1);
+    assert!(v.iter().all(|x| x.size.is_some()));
+    // the newest version is the save before the last: hold 3
+    e.apply(&mut s, &Action::File(VERSIONS.into()));
+    assert!(s.project.versions_open);
+    let listed = s.project.versions_loading.as_ref().unwrap().wait();
+    assert_eq!(listed.len(), 3);
+    let oldest = listed[2].path.clone();
+    e.apply(
+        &mut s,
+        &Action::File(format!("{OPEN_VERSION}{}", listed[0].path.to_string_lossy())),
+    );
+    assert_eq!(s.project.path.as_deref(), Some(path.as_path()));
+    assert_eq!(s.project.name, "chase");
+    assert!(s.project.unsaved, "a version opens with its changes unsaved");
+    assert_eq!(s.sheet.tracks[0].cels[0].hold, 3);
+    // only so many kept
+    s.settings.versions_kept = 2;
+    e.apply(&mut s, &Action::File(SAVE.into()));
+    wait_for_save(&mut e, &mut s);
+    let v = versions::list(&path);
+    assert_eq!(v.len(), 2);
+    assert!(!oldest.exists());
+    assert_eq!(Project::open(&path).unwrap().manifest.layers.len() > 0, true);
+    recent::TEST_HOME.with(|h| *h.borrow_mut() = None);
+}
+
+/// Settings' "Ask Save first?" off: New with unsaved changes asks nothing, and the changes
+/// are kept in a recovery copy, offered at the next start.
+#[test]
+fn not_asking_keeps_a_recovery_copy() {
+    let d = dir("no-ask");
+    let path = d.join("chase.ppstudio");
+    web_project(&path);
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path));
+    e.tick(&mut s, Instant::now());
+    s.settings.ask_to_save = false;
+    s.active_layer = 0;
+    s.frame = 0;
+    e.apply(&mut s, &Action::Other("Hold on 3s".into()));
+    e.tick(&mut s, Instant::now());
+    assert!(s.project.unsaved);
+    let copy = recovery_path(&s);
+    e.apply(&mut s, &Action::File(NEW.into()));
+    assert!(s.project.asking.is_none(), "nothing asked");
+    assert_eq!(s.project.name, "Untitled");
+    assert!(copy.is_file(), "the changes kept");
+    assert_eq!(recovery::of(&copy).as_deref(), Some(path.as_path()));
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &copy));
+    assert_eq!(s2.sheet.tracks[0].cels[0].hold, 3);
 }
 
 #[test]

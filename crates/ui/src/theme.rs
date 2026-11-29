@@ -16,8 +16,10 @@ pub const fn alpha(c: [f32; 4], a: f32) -> [f32; 4] {
     [c[0], c[1], c[2], a]
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Theme {
+    /// the dark theme (the canvas's page stays white either way)
+    pub dark_mode: bool,
     /// the page behind everything
     pub paper: [f32; 4],
     pub ink: [f32; 4],
@@ -36,6 +38,21 @@ pub struct Theme {
     pub on_dark_muted: [f32; 4],
     /// keys, onion skin on
     pub highlight: [f32; 4],
+    /// text and icons on an ink fill (a picked tab)
+    pub on_ink: [f32; 4],
+    /// quiet fills: the tab lists, wells, hovered buttons; pressed ones
+    pub tablist: [f32; 4],
+    pub pressed: [f32; 4],
+    /// quiet text (details, notes), labels, what can't be used now
+    pub subtle: [f32; 4],
+    pub label: [f32; 4],
+    pub disabled: [f32; 4],
+    /// Draw together's button
+    pub lilac: [f32; 4],
+    /// around the page in the canvas's card
+    pub desk: [f32; 4],
+    /// a picked note
+    pub note: [f32; 4],
     pub card_radius: f32,
     pub control_radius: f32,
     pub control_height: f32,
@@ -49,6 +66,16 @@ pub struct Theme {
 impl Default for Theme {
     fn default() -> Self {
         Theme {
+            dark_mode: false,
+            on_ink: hex(0xF6F4EF),
+            tablist: hex(0xEFECE4),
+            pressed: hex(0xE4E0D6),
+            subtle: hex(0x5E5D63),
+            label: hex(0x44434A),
+            disabled: hex(0xA9A8AE),
+            lilac: hex(0xD9D2FF),
+            desk: hex(0xECE9E2),
+            note: hex(0xFFF4D1),
             paper: hex(0xF6F4EF),
             ink: hex(0x16161A),
             card: hex(0xFFFFFF),
@@ -72,4 +99,47 @@ impl Default for Theme {
             heading: 28.0,
         }
     }
+}
+
+impl Theme {
+    /// The dark theme: the paper and the cards go dark, the ink light; coral, the timeline's
+    /// dark card and the canvas's white page stay as they are.
+    pub fn dark() -> Theme {
+        Theme {
+            dark_mode: true,
+            paper: hex(0x121215),
+            ink: hex(0xF2F1EE),
+            card: hex(0x1E1E23),
+            line: hex(0x34343C),
+            muted: hex(0xA9A8AE),
+            on_ink: hex(0x16161A),
+            tablist: hex(0x2A2A31),
+            pressed: hex(0x3A3A43),
+            subtle: hex(0xA9A8AE),
+            label: hex(0xC9C8CD),
+            disabled: hex(0x5E5D63),
+            lilac: hex(0x453C78),
+            desk: hex(0x17171B),
+            note: hex(0x3A3420),
+            dark: hex(0x0E0E11),
+            ..Theme::default()
+        }
+    }
+
+    /// The light or the dark theme.
+    pub fn of(dark: bool) -> Theme {
+        if dark { Theme::dark() } else { Theme::default() }
+    }
+}
+
+static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The theme the interface is drawn in now (for colours named outside a pass's [`Theme`]).
+pub fn current() -> Theme {
+    Theme::of(DARK.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// The interface is drawn dark from now on, or light.
+pub fn set_dark(dark: bool) {
+    DARK.store(dark, std::sync::atomic::Ordering::Relaxed);
 }

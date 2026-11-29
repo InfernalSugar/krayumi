@@ -227,6 +227,13 @@ pub struct State {
     pub sound: crate::shell::engine::sound::SoundUi,
     /// drawing together: the session, its members, chat (`shell/engine/together`)
     pub together: crate::shell::engine::together::TogetherUi,
+    /// the settings (`crate::settings`): the shell keeps them when they change
+    pub settings: crate::settings::Settings,
+    /// the start page (`shell/home.rs`): showing, its lists
+    pub home: crate::shell::home::HomeUi,
+    /// the app's own windows over the shell: New project, Settings, About, Project
+    /// settings… (`shell/dialogs.rs`)
+    pub dialogs: crate::shell::dialogs::DialogsUi,
     /// each shell piece's own state (each defined in its piece's file)
     pub header: crate::shell::header::HeaderState,
     pub tools: crate::shell::tools::ToolsState,
@@ -235,6 +242,48 @@ pub struct State {
 }
 
 impl State {
+    /// What the app starts on: the start page, over an empty project (one layer, one empty
+    /// drawing; Settings' new-project size), with `settings` applied.
+    pub fn start(settings: crate::settings::Settings) -> State {
+        let mut s = State::blank(settings);
+        s.home.show();
+        s
+    }
+
+    /// An empty project ("Untitled": one layer, one empty drawing, the default palette,
+    /// Settings' frame rate), as File › New makes it.
+    pub fn blank(settings: crate::settings::Settings) -> State {
+        use crate::shell::engine::frames::{Cel, Mark, Sheet, Track};
+        let mut s = State::demo();
+        s.layers = vec![Layer {
+            name: "Layer 1".into(),
+            ..Default::default()
+        }];
+        let mut t = Track::new(0, 'C');
+        t.cels.push(Cel::new(0, 1, Mark::None));
+        s.sheet = Sheet {
+            tracks: vec![t],
+            ..Default::default()
+        };
+        s.sound = Default::default();
+        s.frames = 1;
+        s.frame = 0;
+        s.fps = settings.new_fps;
+        s.active_layer = 0;
+        s.cut_name = "Cut 1".into();
+        (s.palette_name, s.palette) = crate::shell::engine::files::default_palette();
+        s.notes.clear();
+        s.to_colour.clear();
+        (s.drawings, s.drawing) = (1, 0);
+        s.project.name = "Untitled".into();
+        s.view.doc_w = settings.new_width;
+        s.view.doc_h = settings.new_height;
+        s.panel.steady = settings.steady_lines;
+        s.together.name = settings.share_name.clone();
+        s.settings = settings;
+        s
+    }
+
     /// The design's example project (the artboards' content), for the shell before a real
     /// project is open and for screenshots.
     pub fn demo() -> State {
@@ -350,6 +399,9 @@ impl State {
             sheet: crate::shell::engine::frames::Sheet::demo(),
             sound: crate::shell::engine::sound::SoundUi::demo(),
             together: Default::default(),
+            settings: Default::default(),
+            home: Default::default(),
+            dialogs: Default::default(),
             header: Default::default(),
             tools: Default::default(),
             panel: Default::default(),

@@ -175,6 +175,8 @@ pub struct Ui {
     now: Instant,
     /// when the system's fonts joined (the pass that took them lays all text out again)
     pub fonts_joined: Option<Instant>,
+    /// the little notes that show when the pointer rests on a button (off: none show)
+    pub tooltips: bool,
 }
 
 impl Default for Ui {
@@ -206,6 +208,7 @@ impl Ui {
             last_input: Instant::now(),
             now: Instant::now(),
             fonts_joined: None,
+            tooltips: true,
         }
     }
 
@@ -870,6 +873,9 @@ impl Frame<'_> {
 
     /// A tooltip under `anchor`, once the pointer has rested on `owner` a moment.
     pub fn tooltip(&mut self, owner: Id, text: &str, anchor: Rect) {
+        if !self.ui.tooltips {
+            return;
+        }
         let Some((h, since)) = self.ui.hover else {
             // the hover starts this pass: the tooltip is due after the delay
             self.ui.next_at = Some(self.ui.now + TOOLTIP_DELAY);
@@ -1209,6 +1215,11 @@ impl Frame<'_> {
     }
 
     // ---- menus and pop-ups ----
+
+    /// Is any menu or pop-up open?
+    pub fn any_open(&self) -> bool {
+        self.ui.open.is_some()
+    }
 
     /// Is the menu or pop-up called `name` open?
     pub fn is_open(&self, name: &str) -> bool {

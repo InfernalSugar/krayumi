@@ -147,14 +147,8 @@ pub fn share_dir() -> Option<std::path::PathBuf> {
     if let Some(d) = std::env::var_os("PENCILPILOT_SHARE_DIR") {
         return Some(d.into());
     }
-    // (Tauri's app data dir on Linux: $XDG_DATA_HOME, else ~/.local/share, then the id)
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| {
-            std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".local/share"))
-        })?;
-    Some(base.join("app.pencilpilot.studio").join("share"))
+    // (the current app's data folder, wherever the system keeps it: `crate::paths`)
+    Some(crate::paths::current_app_data_dir()?.join("share"))
 }
 
 /// This computer's key (`PENCILPILOT_SHARE_PROFILE` picks another, to try two apps on one
