@@ -1,0 +1,146 @@
+//! How long an Adjust or filter preview takes on a full 4K layer (the whole layer painted),
+//! each recomputed from the original as a slider moves.
+//!   cargo run --release -p pencilpilot-brush --example adjust_cost
+use std::time::Instant;
+
+use brush::Painter;
+use brush::adjust::ColourAdjust;
+use brush::filters::Filter;
+
+fn main() {
+    let mut p = Painter::new(3840, 2160);
+    // the whole layer painted
+    let rgba: Vec<u8> = (0..3840 * 2160)
+        .flat_map(|i| {
+            let (x, y) = (i % 3840, i / 3840);
+            [(x % 256) as u8, (y % 256) as u8, ((x + y) % 256) as u8, 255]
+        })
+        .collect();
+    let id = p.add_image_layer("Picture", &rgba);
+    p.set_active_layer(id);
+    let none = ColourAdjust {
+        hue: 0.0,
+        saturation: 0.0,
+        brightness: 0.0,
+        contrast: 0.0,
+        blur: 0.0,
+        recolour: None,
+        tone: None,
+        map: None,
+    };
+    type Case = (&'static str, Box<dyn Fn(&mut Painter)>);
+    let cases: Vec<Case> = vec![
+        (
+            "hue+sat+bright+contrast",
+            Box::new(move |p| {
+                p.adjust_preview(ColourAdjust {
+                    hue: 30.0,
+                    saturation: 0.3,
+                    brightness: 0.1,
+                    contrast: 0.2,
+                    ..none
+                })
+            }),
+        ),
+        (
+            "blur 8",
+            Box::new(move |p| p.adjust_preview(ColourAdjust { blur: 8.0, ..none })),
+        ),
+        (
+            "blur 40",
+            Box::new(move |p| p.adjust_preview(ColourAdjust { blur: 40.0, ..none })),
+        ),
+        (
+            "curves",
+            Box::new(move |p| {
+                p.adjust_preview(ColourAdjust {
+                    tone: Some([[128u8; 256]; 3]),
+                    ..none
+                })
+            }),
+        ),
+        (
+            "sharpen",
+            Box::new(|p| {
+                p.filter_preview(Filter::Sharpen {
+                    amount: 1.0,
+                    radius: 2.0,
+                })
+            }),
+        ),
+        (
+            "motion blur 30",
+            Box::new(|p| {
+                p.filter_preview(Filter::MotionBlur {
+                    angle: 20.0,
+                    distance: 30.0,
+                })
+            }),
+        ),
+        (
+            "noise",
+            Box::new(|p| {
+                p.filter_preview(Filter::Noise {
+                    amount: 0.3,
+                    mono: true,
+                    seed: 1,
+                })
+            }),
+        ),
+        (
+            "halftone",
+            Box::new(|p| {
+                p.filter_preview(Filter::Halftone {
+                    size: 8.0,
+                    mono: false,
+                })
+            }),
+        ),
+        (
+            "chromatic",
+            Box::new(|p| p.filter_preview(Filter::Chromatic { amount: 6.0 })),
+        ),
+        (
+            "bloom",
+            Box::new(|p| {
+                p.filter_preview(Filter::Bloom {
+                    threshold: 0.6,
+                    size: 20.0,
+                    strength: 1.0,
+                })
+            }),
+        ),
+        (
+            "glitch",
+            Box::new(|p| {
+                p.filter_preview(Filter::Glitch {
+                    amount: 0.5,
+                    block: 16.0,
+                    seed: 3,
+                })
+            }),
+        ),
+    ];
+    for (name, f) in cases {
+        assert!(p.adjust_begin());
+        let mut times = Vec::new();
+        for _ in 0..5 {
+            let t = Instant::now();
+            f(&mut p);
+            times.push(t.elapsed().as_secs_f64() * 1e3);
+        }
+        // (a fingerprint of what it made: the same before and after a speed-up)
+        p.flush();
+        let px = p.layer_rgba(id);
+        let mut hash: u64 = 0xcbf29ce484222325;
+        for b in &px {
+            hash = (hash ^ *b as u64).wrapping_mul(0x100000001b3);
+        }
+        p.adjust_cancel();
+        times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        println!(
+            "{name:26} median {:7.1} ms  max {:7.1} ms  {hash:016x}",
+            times[2], times[4]
+        );
+    }
+}

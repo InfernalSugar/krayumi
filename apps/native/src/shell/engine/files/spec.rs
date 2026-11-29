@@ -45,7 +45,7 @@ fn clean_curve(pts: &[Pt]) -> Vec<Pt> {
 }
 
 /// `curveTable`: a monotone cubic through the points, as 256 values.
-fn curve_table(pts: &[Pt]) -> [u8; 256] {
+pub(crate) fn curve_table(pts: &[Pt]) -> [u8; 256] {
     let p = clean_curve(pts);
     let n = p.len();
     let mut dx = Vec::new();

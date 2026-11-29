@@ -4,6 +4,7 @@
 //! Each piece lives in its own file and has one job: draw itself in its region from the
 //! [`State`], change the state, and push [`crate::state::Action`]s.
 
+pub mod adjust_ui;
 pub mod brushes_ui;
 pub mod canvas;
 pub mod dialog;
@@ -54,7 +55,10 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         s.view.reset(canvas);
     }
     let mark = f.mark();
+    // (the Adjust panel's keys before the canvas tools': Escape puts the adjustment back)
+    adjust_ui::keys(f, s);
     canvas::overlays(f, r.canvas, s);
+    adjust_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
     panel::build(f, r.panel, s);
     strips::build(f, r.strip, s);
@@ -74,7 +78,7 @@ pub fn screen_state(name: &str) -> Option<State> {
     let mut s = match name {
         "home" => State::start(settings),
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
-        | "update" => {
+        | "update" | "adjust" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -120,6 +124,19 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.dialogs.settings.section = if name == "settings-pen" { 1 } else { 2 };
         }
         "about" => s.dialogs.about.open = true,
+        // the Adjust panel, on Curves
+        "adjust" => {
+            s.adjust = Some(crate::shell::engine::adjust::AdjustUi {
+                kind: 1,
+                curves: [
+                    vec![(0.0, 0.0), (0.3, 0.2), (0.7, 0.85), (1.0, 1.0)],
+                    vec![(0.0, 0.0), (1.0, 1.0)],
+                    vec![(0.0, 0.0), (1.0, 1.0)],
+                    vec![(0.0, 0.0), (1.0, 1.0)],
+                ],
+                ..Default::default()
+            });
+        }
         // the update's corner card, a new version offered
         "update" => {
             s.update.can_install = true;

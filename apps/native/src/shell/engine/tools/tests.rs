@@ -1417,3 +1417,109 @@ fn move_guides_drags_their_points() {
     );
     assert_ne!(e.painter.layer_rgba(e.painter.active_layer()), before);
 }
+
+/// Ticks until the Adjust panel's preview has caught up with its settings.
+fn adjust_settle(e: &mut Engine, s: &mut State) {
+    let t = std::time::Instant::now();
+    loop {
+        e.tick(s, std::time::Instant::now());
+        if !crate::shell::engine::adjust::busy(e) {
+            e.tick(s, std::time::Instant::now());
+            if !crate::shell::engine::adjust::busy(e) {
+                break;
+            }
+        }
+        assert!(t.elapsed().as_secs() < 20, "the preview never came");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn adjust_previews_off_the_thread_applies_and_cancels() {
+    use crate::shell::engine::adjust::{APPLY, CANCEL, OPEN};
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.colour = [0.9, 0.1, 0.1, 1.0];
+    block(&mut e, &mut s, [50.0, 50.0, 150.0, 150.0]);
+    let id = e.painter.active_layer();
+    let before = e.painter.layer_rgba(id);
+    let w = e.painter.width() as usize;
+    let at = |l: &[u8]| {
+        let i = (100 * w + 100) * 4;
+        [l[i], l[i + 1], l[i + 2]]
+    };
+    // a hue turn: red goes towards green, previewed on the layer
+    other(&mut e, &mut s, OPEN);
+    assert!(s.adjust.is_some());
+    s.adjust.as_mut().unwrap().hue = 120.0;
+    adjust_settle(&mut e, &mut s);
+    let shown = e.painter.layer_rgba(id);
+    assert!(
+        at(&shown)[1] > at(&shown)[0],
+        "turned towards green: {:?}",
+        at(&shown)
+    );
+    // the same as the painter's own preview
+    let (mut e2, mut s2) = engine();
+    e2.tick(&mut s2, std::time::Instant::now());
+    s2.colour = [0.9, 0.1, 0.1, 1.0];
+    block(&mut e2, &mut s2, [50.0, 50.0, 150.0, 150.0]);
+    assert!(e2.painter.adjust_begin());
+    e2.painter.adjust_preview(brush::adjust::ColourAdjust {
+        hue: 120.0,
+        ..Default::default()
+    });
+    assert_eq!(e2.painter.layer_rgba(e2.painter.active_layer()), shown);
+    // Apply: one undo step
+    other(&mut e, &mut s, APPLY);
+    assert!(s.adjust.is_none());
+    assert_eq!(e.painter.layer_rgba(id), shown);
+    assert!(e.painter.undo());
+    assert_eq!(e.painter.layer_rgba(id), before);
+    // Cancel puts it back
+    other(&mut e, &mut s, OPEN);
+    s.adjust.as_mut().unwrap().brightness = -0.8;
+    adjust_settle(&mut e, &mut s);
+    assert_ne!(e.painter.layer_rgba(id), before);
+    other(&mut e, &mut s, CANCEL);
+    assert_eq!(e.painter.layer_rgba(id), before);
+    // a filter, and curves (a darkening curve)
+    other(&mut e, &mut s, OPEN);
+    {
+        let ui = s.adjust.as_mut().unwrap();
+        ui.kind = 4;
+        ui.filter = 1;
+        ui.fa = [0.0, 30.0, 0.0];
+    }
+    adjust_settle(&mut e, &mut s);
+    let smeared = e.painter.layer_rgba(id);
+    let edge = |l: &[u8]| l[(100 * w + 160) * 4 + 3];
+    assert!(
+        edge(&smeared) > edge(&before),
+        "the motion blur smeared past the edge"
+    );
+    {
+        let ui = s.adjust.as_mut().unwrap();
+        ui.kind = 1;
+        ui.curves[0] = vec![(0.0, 0.0), (1.0, 0.4)];
+    }
+    adjust_settle(&mut e, &mut s);
+    let dark = e.painter.layer_rgba(id);
+    assert!(at(&dark)[0] < at(&before)[0], "darker: {:?}", at(&dark));
+    other(&mut e, &mut s, APPLY);
+    assert_eq!(e.painter.layer_rgba(id), dark, "kept as previewed");
+    // a locked layer can't be adjusted
+    let mut p = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == id)
+        .unwrap()
+        .props
+        .clone();
+    p.locked = true;
+    e.painter.set_layer_props(id, p, false);
+    other(&mut e, &mut s, OPEN);
+    assert!(s.adjust.is_none());
+    assert!(s.project.note.contains("can't be adjusted"));
+}

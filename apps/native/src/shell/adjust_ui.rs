@@ -1,0 +1,392 @@
+//! The Adjust panel (Ctrl+U), as the current app's: a card over the canvas's right side
+//! (not a pop-up: the canvas stays in view, its preview changing as the sliders move) with
+//! the kinds as tabs, each kind's settings, and Apply / Cancel.
+
+use pencilpilot_gpu::Quad;
+use pencilpilot_ui::text::Style;
+use pencilpilot_ui::theme::alpha;
+use pencilpilot_ui::ui::{Frame, Kind, Rect, id};
+
+use crate::shell::engine::adjust::{
+    self, APPLY, AdjustUi, CANCEL, FILTERS, KINDS, MAPS, OPEN, filter_info,
+};
+use crate::shell::kit;
+use crate::state::{Action, State};
+
+const W: f32 = 460.0;
+const PAD: f32 = 18.0;
+const CURVE: f32 = 220.0;
+
+/// Ctrl+U opens or closes it; while it's open Enter keeps it, Escape puts it back.
+pub fn keys(f: &mut Frame, s: &mut State) {
+    if f.typing() {
+        return;
+    }
+    if f.take_key("u", true) {
+        s.actions.push(Action::Other(OPEN.into()));
+    }
+    if s.adjust.is_some() {
+        if f.take_key("Return", false) || f.take_key("KP_Enter", false) {
+            s.actions.push(Action::Other(APPLY.into()));
+        }
+        if f.take_key("Escape", false) {
+            s.actions.push(Action::Other(CANCEL.into()));
+        }
+    }
+}
+
+/// The panel, at the canvas card's right side.
+pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
+    let Some(mut ui) = s.adjust.clone() else {
+        return;
+    };
+    let h = height(&ui);
+    let rect = Rect::new(card.right() - W - 16.0, card.y + 70.0, W, h);
+    let mut actions = Vec::new();
+    let colour = s.colour;
+    f.overlay(|f| {
+        let t = f.theme();
+        f.block(rect);
+        f.put(
+            Quad::rect(
+                rect.x + 2.0,
+                rect.y + 8.0,
+                rect.w,
+                rect.h,
+                alpha(t.ink, 0.14),
+            )
+            .radius(22.0)
+            .shadow(18.0),
+        );
+        f.put(
+            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
+                .radius(22.0)
+                .border(1.0, t.line),
+        );
+        f.column_in(rect.inset(PAD), 10.0, |f| {
+            body(f, &mut ui, colour, &mut actions);
+        });
+    });
+    s.adjust = Some(ui);
+    s.actions.extend(actions);
+}
+
+fn height(ui: &AdjustUi) -> f32 {
+    // (each row and the 10 px between rows)
+    let rows: &[f32] = match ui.kind {
+        0 => &[42.0, 42.0, 42.0, 42.0, 42.0, 36.0],
+        1 => &[44.0, CURVE, 4.0, 34.0],
+        2 => &[42.0, 42.0, 42.0, 42.0, 42.0],
+        3 => &[44.0, 44.0, 44.0, 44.0, 44.0],
+        _ => &[44.0, 44.0, 42.0, 42.0, 42.0, 44.0],
+    };
+    let body: f32 = rows.iter().map(|r| r + 10.0).sum();
+    // heading, the kinds, the body, a gap, Apply / Cancel
+    PAD * 2.0 + 34.0 + 10.0 + 44.0 + 10.0 + body + 6.0 + 10.0 + 44.0
+}
+
+fn label(f: &mut Frame, text: &str, value: &str) {
+    let t = f.theme();
+    let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
+    let vl = f.lay_out(value, &Style::body(13.0, kit::subtle()).weight(600), None);
+    let r = f.alloc(0.0, l.height);
+    f.put_text(&l, r.x, r.y);
+    f.put_text(&vl, r.right() - vl.width, r.y);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn slider(
+    f: &mut Frame,
+    name: &str,
+    text: &str,
+    v: &mut f32,
+    min: f32,
+    max: f32,
+    scale: f32,
+    unit: &str,
+) {
+    let iw = W - 2.0 * PAD;
+    label(f, text, &format!("{}{unit}", (*v * scale).round()));
+    let mut x = *v;
+    if f.slider(&format!("adjust/{name}"), &mut x, min, max, iw)
+        .changed
+    {
+        *v = x;
+    }
+}
+
+fn body(f: &mut Frame, ui: &mut AdjustUi, colour: [f32; 4], actions: &mut Vec<Action>) {
+    f.heading("Adjust the layer");
+    let mut k = ui.kind;
+    if f.tabs("adjust/kind", &KINDS, &mut k).changed {
+        ui.kind = k;
+    }
+    match ui.kind {
+        0 => {
+            slider(f, "hue", "Hue", &mut ui.hue, -180.0, 180.0, 1.0, "°");
+            slider(
+                f,
+                "saturation",
+                "Saturation",
+                &mut ui.saturation,
+                -1.0,
+                1.0,
+                100.0,
+                "%",
+            );
+            slider(
+                f,
+                "brightness",
+                "Brightness",
+                &mut ui.brightness,
+                -1.0,
+                1.0,
+                100.0,
+                "%",
+            );
+            slider(
+                f,
+                "contrast",
+                "Contrast",
+                &mut ui.contrast,
+                -1.0,
+                1.0,
+                100.0,
+                "%",
+            );
+            slider(f, "blur", "Blur", &mut ui.blur, 0.0, 40.0, 1.0, " px");
+            let mut rc = ui.recolour;
+            if f.toggle(
+                "adjust/recolour",
+                "Recolour with the colour picked",
+                &mut rc,
+            )
+            .changed
+            {
+                ui.recolour = rc;
+            }
+            let _ = colour;
+        }
+        1 => {
+            let mut ch = ui.channel;
+            if f.tabs("adjust/channel", &["RGB", "Red", "Green", "Blue"], &mut ch)
+                .changed
+            {
+                ui.channel = ch;
+            }
+            curve_editor(f, ui);
+            f.alloc(0.0, 4.0);
+            kit::text(
+                f,
+                "Drag a point; click to add one; drag one off the box to take it away.",
+                12.0,
+                kit::subtle(),
+                500,
+            );
+        }
+        2 => {
+            let names = [
+                "Input black",
+                "Input white",
+                "Midtones",
+                "Output black",
+                "Output white",
+            ];
+            for (i, n) in names.iter().enumerate() {
+                let (min, max, scale, unit) = if i == 2 {
+                    (0.1, 9.99, 100.0, "%")
+                } else {
+                    (0.0, 1.0, 100.0, "%")
+                };
+                let mut v = ui.levels[i];
+                slider(f, &format!("levels-{i}"), n, &mut v, min, max, scale, unit);
+                ui.levels[i] = v;
+            }
+        }
+        3 => {
+            for (i, (_, name, _)) in MAPS.iter().enumerate() {
+                let on = ui.map == Some(i);
+                if f.button(
+                    &format!("adjust/map-{i}"),
+                    name,
+                    if on { Kind::Primary } else { Kind::Secondary },
+                )
+                .clicked
+                {
+                    ui.map = if on { None } else { Some(i) };
+                }
+            }
+        }
+        _ => {
+            let names: Vec<&str> = FILTERS.iter().map(|(_, n)| *n).collect();
+            let mut i = ui.filter;
+            // (two rows of tabs: the first four, then the rest)
+            let mut first = if i < 4 { i } else { usize::MAX };
+            if f.tabs("adjust/filter-a", &names[..4], &mut first).changed {
+                i = first;
+            }
+            let mut second = if i >= 4 { i - 4 } else { usize::MAX };
+            if f.tabs("adjust/filter-b", &names[4..], &mut second).changed {
+                i = second + 4;
+            }
+            if i != ui.filter {
+                ui.filter = i;
+                ui.fa = filter_info(FILTERS[i].0).1;
+            }
+            let (sliders, _, mono, seeded) = filter_info(FILTERS[ui.filter].0);
+            for (k, name, min, max, scale, unit) in sliders {
+                let mut v = ui.fa[k];
+                slider(
+                    f,
+                    &format!("filter-{k}"),
+                    name,
+                    &mut v,
+                    min,
+                    max,
+                    scale,
+                    unit,
+                );
+                ui.fa[k] = v;
+            }
+            if mono {
+                let mut m = ui.mono;
+                if f.toggle("adjust/mono", "Grey", &mut m).changed {
+                    ui.mono = m;
+                }
+            }
+            if seeded
+                && f.button("adjust/seed", "Another pattern", Kind::Secondary)
+                    .clicked
+            {
+                ui.seed = ui.seed % 9973 + 1;
+            }
+        }
+    }
+    f.alloc(0.0, 6.0);
+    let row = f.alloc(0.0, 44.0);
+    let wa = kit::pill_width(f, "Apply");
+    if kit::pill(
+        f,
+        "adjust/apply",
+        Rect::new(row.x, row.y, wa, 44.0),
+        "Apply",
+        Kind::Primary,
+        true,
+    ) {
+        actions.push(Action::Other(APPLY.into()));
+    }
+    let wc = kit::pill_width(f, "Cancel");
+    if kit::pill(
+        f,
+        "adjust/cancel",
+        Rect::new(row.x + wa + 10.0, row.y, wc, 44.0),
+        "Cancel",
+        Kind::Secondary,
+        true,
+    ) {
+        actions.push(Action::Other(CANCEL.into()));
+    }
+}
+
+/// The curve of the channel being edited: its points dragged, added by a click, taken away
+/// by dragging off the box (the ends stay); the curve drawn as the engine applies it.
+fn curve_editor(f: &mut Frame, ui: &mut AdjustUi) {
+    let t = f.theme();
+    let r = f.alloc(CURVE, CURVE);
+    let r = Rect::new(r.x, r.y, CURVE, CURVE);
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, t.tablist).radius(8.0));
+    for k in 1..4 {
+        let v = k as f32 / 4.0;
+        f.put(Quad::rect(r.x + r.w * v, r.y, 1.0, r.h, alpha(t.ink, 0.1)));
+        f.put(Quad::rect(r.x, r.y + r.h * v, r.w, 1.0, alpha(t.ink, 0.1)));
+    }
+    let ch = ui.channel.min(3);
+    let to_screen = |p: (f32, f32)| (r.x + p.0 * r.w, r.bottom() - p.1 * r.h);
+    let to_curve = |x: f32, y: f32| {
+        (
+            ((x - r.x) / r.w).clamp(0.0, 1.0),
+            ((r.bottom() - y) / r.h).clamp(0.0, 1.0),
+        )
+    };
+    let res = f.interact(id("adjust/curve"), r);
+    let p = f.pointer();
+    if res.held && p.pressed && ui.curve_drag.is_none() {
+        // a point under the press, or a new one
+        let pts = &ui.curves[ch];
+        let hit = pts.iter().position(|q| {
+            let s = to_screen(*q);
+            (s.0 - p.x).hypot(s.1 - p.y) <= 10.0
+        });
+        let i = match hit {
+            Some(i) => i,
+            None => {
+                let c = to_curve(p.x, p.y);
+                let pts = &mut ui.curves[ch];
+                let at = pts.iter().position(|q| q.0 > c.0).unwrap_or(pts.len());
+                pts.insert(at, c);
+                at
+            }
+        };
+        ui.curve_drag = Some(i);
+    } else if res.held
+        && let Some(i) = ui.curve_drag
+    {
+        let pts = &mut ui.curves[ch];
+        let n = pts.len();
+        if i < n {
+            let outside = !r.inset(-24.0).contains(p.x, p.y);
+            if outside && i > 0 && i + 1 < n {
+                // dragged off: taken away
+                pts.remove(i);
+                ui.curve_drag = None;
+            } else {
+                let mut c = to_curve(p.x, p.y);
+                // (between its neighbours; the ends stay at the box's sides)
+                let lo = if i == 0 { 0.0 } else { pts[i - 1].0 + 0.004 };
+                let hi = if i + 1 == n {
+                    1.0
+                } else {
+                    pts[i + 1].0 - 0.004
+                };
+                c.0 = if i == 0 {
+                    0.0
+                } else if i + 1 == n {
+                    1.0
+                } else {
+                    c.0.clamp(lo, hi)
+                };
+                pts[i] = c;
+            }
+        }
+    } else if !res.held {
+        ui.curve_drag = None;
+    }
+    // the curve, as the engine applies it
+    let col = match ch {
+        1 => pencilpilot_ui::theme::hex(0xE0453A),
+        2 => pencilpilot_ui::theme::hex(0x22A05A),
+        3 => pencilpilot_ui::theme::hex(0x3D6BFF),
+        _ => t.ink,
+    };
+    let table = adjust::curve_points(&ui.curves[ch]);
+    for (i, w) in table.windows(2).enumerate() {
+        let (x0, y0) = to_screen((i as f32 / 255.0, w[0]));
+        let (_, y1) = to_screen(((i + 1) as f32 / 255.0, w[1]));
+        let (top, bottom) = (y0.min(y1), y0.max(y1));
+        f.put(Quad::rect(
+            x0,
+            top - 1.0,
+            r.w / 255.0 + 0.5,
+            bottom - top + 2.0,
+            col,
+        ));
+    }
+    for q in &ui.curves[ch] {
+        let (x, y) = to_screen(*q);
+        f.put(
+            Quad::rect(x - 5.0, y - 5.0, 10.0, 10.0, t.card)
+                .radius(5.0)
+                .border(2.0, col),
+        );
+    }
+}

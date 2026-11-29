@@ -11,6 +11,7 @@
 //!
 //! Positions here are the document's pixels (the shell maps the screen through the view).
 
+pub mod adjust;
 pub mod brushes;
 pub mod export;
 pub mod files;
@@ -127,6 +128,8 @@ pub struct Engine {
     pub clone_kept: Option<(f32, f32)>,
     /// a path stroked (the Pen's): no steady lines, it's already the line
     no_steady: bool,
+    /// Adjust the layer: its preview being worked out
+    pub adjusting: adjust::Adjusting,
     /// the stroke kept to a guide: the ruler's line or a drawing assist direction
     keep: Keep,
     /// steady lines: the brush's tip on its string behind the pen
@@ -150,6 +153,7 @@ impl Engine {
             lifts: 0,
             clone_kept: None,
             no_steady: false,
+            adjusting: Default::default(),
             keep: Keep::Free,
             files: files::Files::default(),
             lines: lines::Lines::default(),
@@ -326,7 +330,9 @@ impl Engine {
                     true
                 } else {
                     sound::apply(self, s, a);
-                    files::apply(self, s, a)
+                    let adjusted = matches!(a, Action::Other(n) if adjust::apply(self, s, n));
+                    adjusted
+                        || files::apply(self, s, a)
                         || export::apply(self, s, a)
                         || tools::apply(self, s, a)
                         || frames::apply(self, s, a)
@@ -356,17 +362,19 @@ impl Engine {
         let f = files::tick(self, s, now);
         let x = export::tick(self, s, now);
         let p = frames::tick(self, s, now);
+        let a = adjust::tick(self, s);
         // (after playback's: it follows the clock playback has just set)
         let n = sound::tick(self, s, now);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         frames::history::record(self, s, false);
-        p | f | x | n | t
+        p | f | x | n | t | a
     }
 
     /// When [`Engine::tick`] next has something to do (the shell sleeps until then).
     pub fn next_tick_at(&self, s: &State) -> Option<std::time::Instant> {
         [
             frames::next_tick_at(self, s),
+            adjust::next_tick_at(self, s),
             files::next_tick_at(self, s),
             export::next_tick_at(self, s),
             sound::next_tick_at(self, s),
