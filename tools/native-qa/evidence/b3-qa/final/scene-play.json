@@ -1,0 +1,449 @@
+{
+ "loadBefore": 4.40673828125,
+ "scenes3-165": {
+  "runs": [
+   {
+    "played": true,
+    "hz": 165,
+    "sceneFrames": 49,
+    "shown": 238,
+    "expected": 238,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 237
+    },
+    "maxFrameSeen": 48,
+    "windowToSecondFrameMs": 24.0,
+    "offScheduleMs": {
+     "p50": 0.03,
+     "max": 0.45
+    },
+    "halfRefreshMs": 3.03,
+    "pssMiB": 136,
+    "pass": true,
+    "load": 3.72900390625
+   },
+   {
+    "played": true,
+    "hz": 165,
+    "sceneFrames": 49,
+    "shown": 238,
+    "expected": 238,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 237
+    },
+    "maxFrameSeen": 48,
+    "windowToSecondFrameMs": 48.2,
+    "offScheduleMs": {
+     "p50": 0.03,
+     "max": 0.45
+    },
+    "halfRefreshMs": 3.03,
+    "pssMiB": 132,
+    "pass": true,
+    "load": 2.982421875
+   },
+   {
+    "played": true,
+    "hz": 165,
+    "sceneFrames": 49,
+    "shown": 238,
+    "expected": 238,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 237
+    },
+    "maxFrameSeen": 48,
+    "windowToSecondFrameMs": 48.2,
+    "offScheduleMs": {
+     "p50": 0.03,
+     "max": 0.5
+    },
+    "halfRefreshMs": 3.03,
+    "pssMiB": 145,
+    "pass": true,
+    "load": 2.67041015625
+   }
+  ],
+  "pass": true
+ },
+ "scenes3-60": {
+  "runs": [
+   {
+    "played": true,
+    "hz": 60,
+    "sceneFrames": 49,
+    "shown": 238,
+    "expected": 238,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 237
+    },
+    "maxFrameSeen": 48,
+    "windowToSecondFrameMs": 49.8,
+    "offScheduleMs": {
+     "p50": 0.03,
+     "max": 1.06
+    },
+    "halfRefreshMs": 8.33,
+    "pssMiB": 132,
+    "pass": true,
+    "load": 2.232421875
+   },
+   {
+    "played": true,
+    "hz": 60,
+    "sceneFrames": 49,
+    "shown": 238,
+    "expected": 238,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 237
+    },
+    "maxFrameSeen": 48,
+    "windowToSecondFrameMs": 49.8,
+    "offScheduleMs": {
+     "p50": 0.03,
+     "max": 1.37
+    },
+    "halfRefreshMs": 8.33,
+    "pssMiB": 145,
+    "pass": true,
+    "load": 1.888671875
+   },
+   {
+    "played": true,
+    "hz": 60,
+    "sceneFrames": 49,
+    "shown": 238,
+    "expected": 238,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 237
+    },
+    "maxFrameSeen": 48,
+    "windowToSecondFrameMs": 49.8,
+    "offScheduleMs": {
+     "p50": 0.03,
+     "max": 1.18
+    },
+    "halfRefreshMs": 8.33,
+    "pssMiB": 140,
+    "pass": true,
+    "load": 2.55419921875
+   }
+  ],
+  "pass": true
+ },
+ "long4k-165": {
+  "runs": [
+   {
+    "played": true,
+    "hz": 165,
+    "sceneFrames": 156,
+    "shown": 270,
+    "expected": 270,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 269
+    },
+    "maxFrameSeen": 155,
+    "windowToSecondFrameMs": 6462.7,
+    "offScheduleMs": {
+     "p50": 0.03,
+     "max": 0.95
+    },
+    "halfRefreshMs": 3.03,
+    "pssMiB": 440,
+    "pass": true,
+    "load": 1.82861328125
+   },
+   {
+    "played": true,
+    "hz": 165,
+    "sceneFrames": 156,
+    "shown": 271,
+    "expected": 271,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 270
+    },
+    "maxFrameSeen": 155,
+    "windowToSecondFrameMs": 6466.8,
+    "offScheduleMs": {
+     "p50": 0.03,
+     "max": 0.89
+    },
+    "halfRefreshMs": 3.03,
+    "pssMiB": 448,
+    "pass": true,
+    "load": 1.4697265625
+   },
+   {
+    "played": true,
+    "hz": 165,
+    "sceneFrames": 156,
+    "shown": 270,
+    "expected": 270,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 269
+    },
+    "maxFrameSeen": 155,
+    "windowToSecondFrameMs": 6465.7,
+    "offScheduleMs": {
+     "p50": 0.03,
+     "max": 0.72
+    },
+    "halfRefreshMs": 3.03,
+    "pssMiB": 434,
+    "pass": true,
+    "load": 1.3466796875
+   }
+  ],
+  "pass": true
+ },
+ "long4k-60": {
+  "runs": [
+   {
+    "played": true,
+    "hz": 60,
+    "sceneFrames": 156,
+    "shown": 270,
+    "expected": 270,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 269
+    },
+    "maxFrameSeen": 155,
+    "windowToSecondFrameMs": 6466.5,
+    "offScheduleMs": {
+     "p50": 0.03,
+     "max": 0.7
+    },
+    "halfRefreshMs": 8.33,
+    "pssMiB": 462,
+    "pass": true,
+    "load": 1.11767578125
+   },
+   {
+    "played": true,
+    "hz": 60,
+    "sceneFrames": 156,
+    "shown": 270,
+    "expected": 270,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 269
+    },
+    "maxFrameSeen": 155,
+    "windowToSecondFrameMs": 6464.7,
+    "offScheduleMs": {
+     "p50": 0.04,
+     "max": 0.77
+    },
+    "halfRefreshMs": 8.33,
+    "pssMiB": 433,
+    "pass": true,
+    "load": 1.20947265625
+   },
+   {
+    "played": true,
+    "hz": 60,
+    "sceneFrames": 156,
+    "shown": 270,
+    "expected": 270,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 269
+    },
+    "maxFrameSeen": 155,
+    "windowToSecondFrameMs": 6466.6,
+    "offScheduleMs": {
+     "p50": 0.08,
+     "max": 8.84
+    },
+    "halfRefreshMs": 8.33,
+    "pssMiB": 447,
+    "pass": false,
+    "load": 2.44970703125
+   }
+  ],
+  "pass": false
+ },
+ "dissolves4k-165": {
+  "runs": [
+   {
+    "played": true,
+    "hz": 165,
+    "sceneFrames": 156,
+    "shown": 258,
+    "expected": 258,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 257
+    },
+    "maxFrameSeen": 155,
+    "windowToSecondFrameMs": 6369.3,
+    "offScheduleMs": {
+     "p50": 0.84,
+     "max": 11.33
+    },
+    "halfRefreshMs": 3.03,
+    "pssMiB": 431,
+    "pass": false,
+    "load": 7.0458984375
+   },
+   {
+    "played": true,
+    "hz": 165,
+    "sceneFrames": 156,
+    "shown": 263,
+    "expected": 263,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 262
+    },
+    "maxFrameSeen": 155,
+    "windowToSecondFrameMs": 6399.2,
+    "offScheduleMs": {
+     "p50": 0.04,
+     "max": 1.5
+    },
+    "halfRefreshMs": 3.03,
+    "pssMiB": 451,
+    "pass": true,
+    "load": 5.73681640625
+   },
+   {
+    "played": true,
+    "hz": 165,
+    "sceneFrames": 156,
+    "shown": 270,
+    "expected": 270,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 269
+    },
+    "maxFrameSeen": 155,
+    "windowToSecondFrameMs": 6467.3,
+    "offScheduleMs": {
+     "p50": 0.04,
+     "max": 1.03
+    },
+    "halfRefreshMs": 3.03,
+    "pssMiB": 462,
+    "pass": true,
+    "load": 4.107421875
+   }
+  ],
+  "pass": false
+ },
+ "dissolves4k-60": {
+  "runs": [
+   {
+    "played": true,
+    "hz": 60,
+    "sceneFrames": 156,
+    "shown": 270,
+    "expected": 270,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 269
+    },
+    "maxFrameSeen": 155,
+    "windowToSecondFrameMs": 6467.3,
+    "offScheduleMs": {
+     "p50": 0.03,
+     "max": 1.18
+    },
+    "halfRefreshMs": 8.33,
+    "pssMiB": 456,
+    "pass": true,
+    "load": 3.2646484375
+   },
+   {
+    "played": true,
+    "hz": 60,
+    "sceneFrames": 156,
+    "shown": 270,
+    "expected": 270,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 269
+    },
+    "maxFrameSeen": 155,
+    "windowToSecondFrameMs": 6466.0,
+    "offScheduleMs": {
+     "p50": 0.03,
+     "max": 1.32
+    },
+    "halfRefreshMs": 8.33,
+    "pssMiB": 455,
+    "pass": true,
+    "load": 2.4794921875
+   },
+   {
+    "played": true,
+    "hz": 60,
+    "sceneFrames": 156,
+    "shown": 270,
+    "expected": 270,
+    "skipped": 0,
+    "repeated": 0,
+    "jumps": [],
+    "stepCounts": {
+     "1": 269
+    },
+    "maxFrameSeen": 155,
+    "windowToSecondFrameMs": 6468.2,
+    "offScheduleMs": {
+     "p50": 0.04,
+     "max": 1.19
+    },
+    "halfRefreshMs": 8.33,
+    "pssMiB": 461,
+    "pass": true,
+    "load": 2.0302734375
+   }
+  ],
+  "pass": true
+ },
+ "pass": false,
+ "secs": 307.7
+}
