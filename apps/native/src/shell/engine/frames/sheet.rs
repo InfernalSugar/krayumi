@@ -411,6 +411,30 @@ impl Track {
         })
     }
 
+    /// `drawing` (0: an empty cel) exposed from `frame`, as the exposure sheet writes it (the
+    /// current app's `setKey`): over the rest of the exposure that was there; past the
+    /// end, blank frames up to it and the drawing for one frame.
+    pub fn set_key(&mut self, frame: u32, drawing: u32) {
+        let mut f = self.spell(0);
+        let fi = frame as usize;
+        if fi >= f.len() {
+            f.resize(fi, (0, Mark::None));
+            f.push((drawing, Mark::None));
+        } else {
+            let old = f[fi].0;
+            let end = self
+                .at(frame)
+                .map_or(fi + 1, |(i, start)| (start + self.cels[i].hold) as usize);
+            let mark = f[fi].1;
+            let mut k = fi;
+            while k < end && f[k].0 == old {
+                f[k] = (drawing, if drawing == old { mark } else { Mark::None });
+                k += 1;
+            }
+        }
+        self.unspell(&f);
+    }
+
     /// The longest hold (the current app's `HOLD_MAX`).
     pub const HOLD_MAX: u32 = 999;
 
@@ -713,6 +737,20 @@ mod tests {
         b.move_cel(2, 4);
         let got: Vec<(u32, u32)> = b.cels.iter().map(|c| (c.drawing, c.hold)).collect();
         assert_eq!(got, [(1, 1), (0, 3), (3, 1), (2, 1)]);
+    }
+
+    #[test]
+    fn the_exposure_sheet_writes_a_key_over_the_rest_of_the_hold() {
+        // A×2, B, C×2: 2 written on A's second frame takes the rest of A
+        let mut a = abc();
+        a.set_key(1, 2);
+        assert_eq!(drawings(&a), [1, 2, 2, 3, 3]);
+        // an empty cel on C's first frame: C's two frames blank, then trimmed off the end
+        a.set_key(3, 0);
+        assert_eq!(drawings(&a), [1, 2, 2]);
+        // past the end: blanks, then the drawing for one frame
+        a.set_key(6, 4);
+        assert_eq!(drawings(&a), [1, 2, 2, 0, 0, 0, 4]);
     }
 
     #[test]

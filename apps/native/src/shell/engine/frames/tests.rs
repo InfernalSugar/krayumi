@@ -937,3 +937,55 @@ fn sync_markers_go_on_scene_frames_and_come_off_again() {
     act(&mut e, &mut s, Action::Undo);
     assert!(at(&s).is_empty(), "{:?}", at(&s));
 }
+
+#[test]
+fn the_exposure_sheet_writes_drawings_and_notes() {
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    let act = |e: &mut Engine, s: &mut State, a: String| {
+        e.apply(s, &Action::Other(a));
+        e.tick(s, Instant::now());
+    };
+    let start = s.sheet.tracks[0].cels.clone();
+    let n = s.sheet.tracks[0].drawing_numbers().len();
+    // drawing 1 written on frame 3: over the rest of what was there
+    act(&mut e, &mut s, format!("{}3 1", ops::SET_KEY));
+    let first = start[0].drawing;
+    assert_eq!(s.sheet.tracks[0].drawing_at(3), first);
+    assert_eq!(s.frame, 3);
+    // the next number: a new, empty drawing
+    act(&mut e, &mut s, format!("{}8 {}", ops::SET_KEY, n + 1));
+    let d = s.sheet.tracks[0].drawing_at(8);
+    assert!(!start.iter().any(|c| c.drawing == d), "a new drawing");
+    // one it doesn't know: nothing
+    let before = s.sheet.tracks[0].cels.clone();
+    act(&mut e, &mut s, format!("{}9 {}", ops::SET_KEY, n + 5));
+    assert_eq!(s.sheet.tracks[0].cels, before);
+    // x: an empty cel
+    act(&mut e, &mut s, format!("{}0 x", ops::SET_KEY));
+    assert_eq!(s.sheet.tracks[0].drawing_at(0), 0);
+    // notes in this cut's action and dialogue columns, and off again
+    act(
+        &mut e,
+        &mut s,
+        format!("{}action 4 She jumps", ops::SET_NOTE),
+    );
+    act(&mut e, &mut s, format!("{}dialogue 4 Hey!", ops::SET_NOTE));
+    assert_eq!(
+        s.cuts.open_cut().action.get(&4).map(String::as_str),
+        Some("She jumps")
+    );
+    assert_eq!(
+        s.cuts.open_cut().dialogue.get(&4).map(String::as_str),
+        Some("Hey!")
+    );
+    act(&mut e, &mut s, format!("{}action 4 ", ops::SET_NOTE));
+    assert!(s.cuts.open_cut().action.get(&4).is_none());
+    // all undoable, back to the start
+    for _ in 0..8 {
+        e.apply(&mut s, &Action::Undo);
+        e.tick(&mut s, Instant::now());
+    }
+    assert_eq!(s.sheet.tracks[0].cels, start);
+    assert!(s.cuts.open_cut().dialogue.is_empty());
+}

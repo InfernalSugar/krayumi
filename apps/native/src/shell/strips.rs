@@ -1639,7 +1639,7 @@ fn frame_menu(s: &State, layer: usize, drawing: usize) -> Vec<M> {
     ]
 }
 
-fn ellipsize(s: &str, n: usize) -> String {
+pub(crate) fn ellipsize(s: &str, n: usize) -> String {
     if s.chars().count() <= n {
         s.to_string()
     } else {

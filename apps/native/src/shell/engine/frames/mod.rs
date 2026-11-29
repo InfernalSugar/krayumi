@@ -77,6 +77,13 @@ pub mod ops {
     pub const MARKER_ADD: &str = "Add a marker now";
     /// the playhead to a marker: this, then its scene frame
     pub const MARKER_GO: &str = "Go to marker: ";
+    /// (the exposure sheet) on the active layer, from frame `f`, drawing number `n` (the
+    /// layer's numbering; one more than it has: a new drawing) or `x` (an empty cel):
+    /// this, then "f n"
+    pub const SET_KEY: &str = "Set key: ";
+    /// (the exposure sheet) a note on frame `f` of this cut: this, then "action f text" or
+    /// "dialogue f text" (no text: none)
+    pub const SET_NOTE: &str = "Set note: ";
     pub const BOIL: &str = "Boil…";
     pub const ALL_ON: [&str; 3] = ["All on ones", "All on twos", "All on threes"];
     pub const DELETE_LAYER: &str = "Delete layer";
@@ -998,6 +1005,31 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             derive(s);
             true
         }
+        Action::Other(name) if name.starts_with(ops::SET_NOTE) => {
+            let rest = name.strip_prefix(ops::SET_NOTE).unwrap_or("");
+            let mut it = rest.splitn(3, ' ');
+            let (Some(col), Some(f)) = (it.next(), it.next().and_then(|x| x.parse::<u32>().ok()))
+            else {
+                return false;
+            };
+            let text = it.next().unwrap_or("").trim().to_string();
+            let (si, ci) = (s.cuts.scene, s.cuts.cut);
+            let scenes = s.cuts.edit();
+            let Some(c) = scenes.get_mut(si).and_then(|sc| sc.cuts.get_mut(ci)) else {
+                return false;
+            };
+            let map = if col == "dialogue" {
+                &mut c.dialogue
+            } else {
+                &mut c.action
+            };
+            if text.is_empty() {
+                map.remove(&f);
+            } else {
+                map.insert(f, text);
+            }
+            true
+        }
         Action::Other(name) if name == ops::FLIP_END => {
             if let Some(f) = e.frames.flip.take() {
                 s.frame = f.origin;
@@ -1296,6 +1328,40 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
                 },
             ));
             s.frame = at;
+        }
+        n if n.starts_with(ops::SET_KEY) => {
+            let rest = n.strip_prefix(ops::SET_KEY)?;
+            let mut it = rest.split(' ');
+            let f: u32 = it.next()?.parse().ok()?;
+            let what = it.next()?;
+            let numbers = t.drawing_numbers();
+            let drawing = if what.eq_ignore_ascii_case("x") {
+                0
+            } else {
+                let n: usize = what.parse().ok()?;
+                match numbers.iter().find(|(_, k)| **k == n) {
+                    Some((d, _)) => *d,
+                    // the next number: a new, empty drawing
+                    None if n == numbers.len() + 1 => {
+                        let d = e.painter.new_drawing();
+                        if d == 0 {
+                            return Some(None);
+                        }
+                        e.frames.mark(d);
+                        d
+                    }
+                    None => return Some(None),
+                }
+            };
+            let t = s.sheet.tracks.get_mut(li)?;
+            if t.kind == 'S' {
+                if drawing != 0 {
+                    t.set_static_drawing(drawing);
+                }
+            } else {
+                t.set_key(f, drawing);
+            }
+            s.frame = f;
         }
         n if n.starts_with(ops::SET_HOLD) || n.starts_with(ops::MOVE_CEL) => {
             let set = n.starts_with(ops::SET_HOLD);
