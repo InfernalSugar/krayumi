@@ -239,6 +239,22 @@ pub const ZOOM_MIN: f32 = 8.0;
 pub const ZOOM_MAX: f32 = 44.0;
 pub const ZOOM_STEP: f32 = 6.0;
 
+/// A cel being dragged, as the current app's timeline drags one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct CelDrag {
+    layer: usize,
+    cel: usize,
+    /// by its right edge: its hold; else its place
+    hold: bool,
+    x0: f32,
+    hold0: u32,
+    /// frames moved so far
+    by: i64,
+}
+
+/// How near a cel's right edge (logical px) a press drags its hold.
+const EDGE: f32 = 6.0;
+
 /// This piece's own state (anything it needs that the rest of the app doesn't).
 #[derive(Debug, Clone)]
 pub struct StripsState {
@@ -270,6 +286,10 @@ pub struct StripsState {
     /// the frames picked with Shift+click on a layer (its index): the frame tools work on
     /// them (copy, paste, duplicate, reverse, cycle)
     pub range: Option<(usize, frames::FrameRange)>,
+    /// a cel being dragged: its hold (by its right edge) or its place
+    cel_drag: Option<CelDrag>,
+    /// the ruler being dragged along (scrubbing)
+    scrubbing: bool,
     /// where the widgets went in the last pass (for the tests)
     #[cfg(test)]
     hits: std::collections::HashMap<String, Rect>,
@@ -294,6 +314,8 @@ impl Default for StripsState {
             menu_drawing: 0,
             menu_frame: 0,
             range: None,
+            cel_drag: None,
+            scrubbing: false,
             #[cfg(test)]
             hits: Default::default(),
         }
@@ -304,6 +326,11 @@ impl StripsState {
     /// A sound clip is being dragged (its move becomes an undo step once let go).
     pub fn dragging_sound(&self) -> bool {
         self.sound_drag.is_some()
+    }
+
+    /// A cel is being dragged (its hold or place: one undo step once let go).
+    pub fn dragging_cel(&self) -> bool {
+        self.cel_drag.is_some()
     }
 }
 
@@ -917,7 +944,19 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     hit(s, "strips/ruler", ruler);
     let res = act(f, id("strips/ruler"), ruler);
     let under = ((p.x - left) / cw).floor().max(0.0) as u32;
-    if res.clicked {
+    if res.held && p.pressed {
+        s.strips.scrubbing = true;
+    }
+    if s.strips.scrubbing {
+        // dragging along the frame numbers: the frame under the pointer, as it changes
+        let to = under.min(s.frames.saturating_sub(1));
+        if to != s.frame {
+            go_to(s, to);
+        }
+        if !p.down {
+            s.strips.scrubbing = false;
+        }
+    } else if res.clicked {
         go_to(s, under.min(s.frames.saturating_sub(1)));
     }
     if res.context {
@@ -1130,7 +1169,37 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             } else if visible.w >= ll.width + 8.0 {
                 text_at(f, &ll, tx, ny);
             }
-            if res.clicked {
+            // a press on a cel (not a static layer's) starts a drag: by its right edge its
+            // hold, elsewhere its place
+            if res.held && f.pointer().pressed && layer.kind == 'C' && !f.mods().shift {
+                let hold_edge = f.pointer().x >= cr.right() - EDGE;
+                s.strips.cel_drag = Some(CelDrag {
+                    layer: li,
+                    cel: n,
+                    hold: hold_edge && !blank,
+                    x0: f.pointer().x,
+                    hold0: hold,
+                    by: 0,
+                });
+            }
+            // (its right edge, as a grip, while the pointer is near it)
+            if res.hovered && !blank && layer.kind == 'C' && f.pointer().x >= cr.right() - EDGE {
+                put(
+                    f,
+                    Quad::rect(
+                        cr.right() - 3.0,
+                        cr.y + 4.0,
+                        2.0,
+                        cr.h - 8.0,
+                        alpha(ON_DARK, 0.7),
+                    )
+                    .radius(1.0)
+                    .clip(clip),
+                );
+            }
+            // (a drag that moved isn't a click)
+            let dragged = s.strips.cel_drag.is_some_and(|d| d.by != 0);
+            if res.clicked && !dragged {
                 // the frame under the pointer, in this cel
                 let at = start
                     + (((f.pointer().x - cr.x) / cw).floor().max(0.0) as u32)
@@ -1164,6 +1233,37 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             }
         }
     }
+    // a cel being dragged: its hold follows the pointer; its place is dropped on letting go
+    if let Some(mut d) = s.strips.cel_drag {
+        let p = f.pointer();
+        let by = ((p.x - d.x0) / cw).round() as i64;
+        if by != d.by {
+            d.by = by;
+            if d.hold {
+                let h = (d.hold0 as i64 + by).clamp(1, frames::Track::HOLD_MAX as i64);
+                s.active_layer = d.layer;
+                s.actions
+                    .push(Action::Other(format!("{}{} {h}", ops::SET_HOLD, d.cel)));
+            }
+            s.strips.cel_drag = Some(d);
+        }
+        if !p.down {
+            s.strips.cel_drag = None;
+            if !d.hold
+                && d.by != 0
+                && let Some(t) = s.sheet.tracks.get(d.layer)
+                && d.cel < t.cels.len()
+            {
+                let to = t.drop_place(d.cel, d.by);
+                if to != d.cel {
+                    s.active_layer = d.layer;
+                    s.actions
+                        .push(Action::Other(format!("{}{} {to}", ops::MOVE_CEL, d.cel)));
+                }
+            }
+        }
+    }
+
     // the sound: a row a clip
     let y = sound_rows(f, s, g, rh, left, clip, (fx, cw));
     // the playhead, over the ruler and every row
@@ -2574,6 +2674,81 @@ mod tests {
         h.s.strips.range = Some((1, frames::FrameRange { from: 0, to: 3 }));
         key(&mut h, "Escape", false, false);
         assert_eq!(h.s.strips.range, None);
+    }
+
+    #[test]
+    fn cels_are_dragged_by_their_edge_or_whole_and_the_ruler_scrubs() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        // layer 1's second drawing: its right edge dragged two frames right
+        let r = h.at("strips/cel/1/1");
+        let hold0 = spans(&h.s, 1)[1].1;
+        let cw = h.s.frame_width.clamp(ZOOM_MIN, ZOOM_MAX);
+        let y = r.y + r.h / 2.0;
+        h.ui.pointer_moved(r.right() - 2.0, y);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.take();
+        h.ui.pointer_moved(r.right() - 2.0 + 2.0 * cw, y);
+        h.pass();
+        assert!(h.s.strips.dragging_cel());
+        assert_eq!(
+            h.take(),
+            vec![Action::Other(format!("{}1 {}", ops::SET_HOLD, hold0 + 2))],
+            "held two frames longer, live"
+        );
+        h.ui.pointer_button(false);
+        h.pass();
+        assert!(!h.s.strips.dragging_cel());
+        assert!(
+            h.take().is_empty(),
+            "letting go of a hold drag asks for nothing more"
+        );
+        // the same cel by its middle, back past the first one's middle: dropped before it
+        let r = h.at("strips/cel/1/1");
+        let x = r.x + r.w / 2.0;
+        let first = spans(&h.s, 1)[0].1 as f32;
+        h.ui.pointer_moved(x, y);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.ui.pointer_moved(x - (first / 2.0 + 2.0) * cw - r.w / 2.0, y);
+        h.pass();
+        h.take();
+        h.ui.pointer_button(false);
+        h.pass();
+        assert_eq!(
+            h.take(),
+            vec![Action::Other(format!("{}1 0", ops::MOVE_CEL))]
+        );
+        // a press and let go without moving is still a click (to the cel's first frame)
+        h.click("strips/cel/1/2");
+        assert!(h.take().iter().any(|a| matches!(a, Action::GoToFrame(_))));
+        // the ruler: dragged along, the frame follows
+        let r = h.at("strips/ruler");
+        let left = r.x;
+        h.ui.pointer_moved(left + 3.5 * cw, r.y + r.h / 2.0);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.take();
+        for k in [5.5, 9.5, 12.5] {
+            h.ui.pointer_moved(left + k * cw, r.y + r.h / 2.0);
+            h.pass();
+        }
+        h.ui.pointer_button(false);
+        h.pass();
+        let frames: Vec<u32> = h
+            .take()
+            .into_iter()
+            .filter_map(|a| match a {
+                Action::GoToFrame(f) => Some(f),
+                _ => None,
+            })
+            .collect();
+        assert!(frames.len() >= 2, "{frames:?}");
     }
 
     #[test]

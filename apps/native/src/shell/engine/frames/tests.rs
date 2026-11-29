@@ -748,3 +748,33 @@ fn picked_frames_copy_paste_duplicate_reverse_and_cycle() {
     assert_eq!(spelled(&s), start, "back where it began");
     assert_eq!(undos, 4, "reverse, paste, cycle, duplicate: a step each");
 }
+
+#[test]
+fn a_dragged_hold_or_cel_changes_the_sheet_and_undoes() {
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    let start = s.sheet.tracks[0].cels.clone();
+    let hold = start[1].hold;
+    e.apply(
+        &mut s,
+        &Action::Other(format!("{}1 {}", ops::SET_HOLD, hold + 3)),
+    );
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.sheet.tracks[0].cels[1].hold, hold + 3);
+    // the second cel moved first: the playhead on it
+    e.apply(&mut s, &Action::Other(format!("{}1 0", ops::MOVE_CEL)));
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.sheet.tracks[0].cels[0].drawing, start[1].drawing);
+    assert_eq!(s.frame, 0);
+    e.apply(&mut s, &Action::Undo);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.sheet.tracks[0].cels[0].drawing, start[0].drawing);
+    e.apply(&mut s, &Action::Undo);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.sheet.tracks[0].cels, start);
+    // never past the longest hold, never under one
+    e.apply(&mut s, &Action::Other(format!("{}1 5000", ops::SET_HOLD)));
+    assert_eq!(s.sheet.tracks[0].cels[1].hold, Track::HOLD_MAX);
+    e.apply(&mut s, &Action::Other(format!("{}1 0", ops::SET_HOLD)));
+    assert_eq!(s.sheet.tracks[0].cels[1].hold, 1);
+}

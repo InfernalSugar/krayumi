@@ -58,6 +58,10 @@ pub mod ops {
     pub const CYCLE: [&str; 3] = ["Cycle ×1", "Cycle ×2", "Cycle ×3"];
     /// the picked frames back and forth once more (A B C B A B C)
     pub const CYCLE_BACK: &str = "Back and forth";
+    /// (a drag) the active layer's cel `i` held `n` frames: this, then "i n"
+    pub const SET_HOLD: &str = "Set hold: ";
+    /// (a drag) the active layer's cel `i` moved to place `to`: this, then "i to"
+    pub const MOVE_CEL: &str = "Move cel: ";
     pub const BOIL: &str = "Boil…";
     pub const ALL_ON: [&str; 3] = ["All on ones", "All on twos", "All on threes"];
     pub const DELETE_LAYER: &str = "Delete layer";
@@ -1092,6 +1096,21 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
                 },
             ));
             s.frame = at;
+        }
+        n if n.starts_with(ops::SET_HOLD) || n.starts_with(ops::MOVE_CEL) => {
+            let set = n.starts_with(ops::SET_HOLD);
+            let rest = n.strip_prefix(if set { ops::SET_HOLD } else { ops::MOVE_CEL })?;
+            let mut it = rest.split(' ').filter_map(|x| x.parse::<usize>().ok());
+            let (i, v) = (it.next()?, it.next()?);
+            if t.kind == 'S' || i >= t.cels.len() {
+                return Some(None);
+            }
+            if set {
+                t.cels[i].hold = (v as u32).clamp(1, Track::HOLD_MAX);
+            } else {
+                t.move_cel(i, v);
+                s.frame = t.start_of(v.min(t.cels.len().saturating_sub(1)));
+            }
         }
         n if ops::CYCLE.contains(&n) || n == ops::CYCLE_BACK => {
             let r = range?;

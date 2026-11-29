@@ -411,6 +411,49 @@ impl Track {
         })
     }
 
+    /// The longest hold (the current app's `HOLD_MAX`).
+    pub const HOLD_MAX: u32 = 999;
+
+    /// Cel `i` moved to place `to` in the order (dragged), blanks side by side made one.
+    pub fn move_cel(&mut self, i: usize, to: usize) {
+        if i == to || i >= self.cels.len() {
+            return;
+        }
+        let c = self.cels.remove(i);
+        self.cels.insert(to.min(self.cels.len()), c);
+        let mut k = self.cels.len();
+        while k > 1 {
+            k -= 1;
+            if self.cels[k].drawing == 0 && self.cels[k - 1].drawing == 0 {
+                let h = self.cels[k].hold;
+                self.cels[k - 1].hold += h;
+                self.cels.remove(k);
+            }
+        }
+    }
+
+    /// Where cel `i` dragged `by` frames lands in the order, as the current app drops it:
+    /// before or after the exposure the frame it reached is in, by which half.
+    pub fn drop_place(&self, i: usize, by: i64) -> usize {
+        let n = self.cels.len();
+        if n == 0 {
+            return 0;
+        }
+        let target = (self.start_of(i) as i64 + by).max(0) as u32;
+        let at = self.at(target);
+        let mut to = at.map_or(n - 1, |(k, _)| k);
+        if let Some((k, start)) = at {
+            let half = start as f32 + self.cels[k].hold as f32 / 2.0;
+            if to > i && (target as f32) < half {
+                to -= 1;
+            }
+            if to < i && (target as f32) >= half {
+                to += 1;
+            }
+        }
+        to.min(n - 1)
+    }
+
     /// The exposures in the opposite order.
     pub fn reverse(&mut self) {
         self.cels.reverse();
@@ -649,6 +692,27 @@ mod tests {
         let mut e = t(&[]);
         e.cycle_frames(range(0, 3), 3, false);
         assert!(e.cels.is_empty());
+    }
+
+    #[test]
+    fn a_dragged_cel_lands_as_in_the_current_app() {
+        // A×2, B, C×2: B dragged 2 frames right lands after C
+        let mut a = abc();
+        assert_eq!(a.drop_place(1, 2), 2);
+        a.move_cel(1, 2);
+        assert_eq!(drawings(&a), [1, 1, 3, 3, 2]);
+        // A dragged 1 frame right (into B's first half): stays
+        let a = abc();
+        assert_eq!(a.drop_place(0, 1), 0);
+        // C dragged far left lands first
+        let mut a = abc();
+        a.move_cel(2, a.drop_place(2, -9));
+        assert_eq!(drawings(&a), [3, 3, 1, 1, 2]);
+        // blanks meeting become one
+        let mut b = t(&[(1, 1), (0, 2), (2, 1), (0, 1), (3, 1)]);
+        b.move_cel(2, 4);
+        let got: Vec<(u32, u32)> = b.cels.iter().map(|c| (c.drawing, c.hold)).collect();
+        assert_eq!(got, [(1, 1), (0, 3), (3, 1), (2, 1)]);
     }
 
     #[test]

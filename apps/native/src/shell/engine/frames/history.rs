@@ -94,6 +94,7 @@ fn settled(e: &Engine, s: &State) -> bool {
     e.frames.ready
         && !e.is_stroking()
         && !s.strips.dragging_sound()
+        && !s.strips.dragging_cel()
         && s.sheet.tracks.iter().all(|t| t.layer != 0)
 }
 
