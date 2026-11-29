@@ -17,7 +17,7 @@
 //!   cargo test --release -p pencilpilot-native --test b4_brush_gate_qa -- --include-ignored --test-threads 1
 //! ```
 //!
-//! `PENCILPILOT_HOME` must be an empty temporary folder: the import and favourites tests
+//! `PENCILPILOT_HOME` must be an empty scratch folder (under /tmp or a `target/` folder): the import and favourites tests
 //! write My brushes and settings there (never the user's).
 
 #![cfg(target_os = "linux")]
@@ -659,7 +659,7 @@ fn fx() -> PathBuf {
 fn imports_read_and_draw_as_in_the_current_app() {
     let home = std::env::var_os("PENCILPILOT_HOME").expect("PENCILPILOT_HOME: an empty temp dir");
     assert!(
-        PathBuf::from(&home).starts_with("/tmp"),
+        scratch_home(&PathBuf::from(&home)),
         "a temporary PENCILPILOT_HOME"
     );
     let rep: Value = serde_json::from_str(
@@ -783,7 +783,7 @@ fn imports_read_and_draw_as_in_the_current_app() {
 fn favourites_recent_and_sizes_are_kept() {
     let home = std::env::var_os("PENCILPILOT_HOME").expect("PENCILPILOT_HOME: an empty temp dir");
     assert!(
-        PathBuf::from(&home).starts_with("/tmp"),
+        scratch_home(&PathBuf::from(&home)),
         "a temporary PENCILPILOT_HOME"
     );
     use pencilpilot_native::settings;
@@ -839,4 +839,9 @@ fn favourites_recent_and_sizes_are_kept() {
         "b4q-kept.json",
         &serde_json::json!({"favourites": back.favourite_brushes, "recent": back.recent_brushes}),
     );
+}
+
+/// A PENCILPILOT_HOME made for the run: under /tmp or a `target/` folder, never the user's own.
+fn scratch_home(p: &std::path::Path) -> bool {
+    p.starts_with("/tmp") || p.components().any(|c| c.as_os_str() == "target")
 }

@@ -154,8 +154,8 @@ fn save(name: &str, v: &serde_json::Value) {
 fn home_is_temporary() {
     let home = std::env::var_os("PENCILPILOT_HOME").expect("PENCILPILOT_HOME: an empty temp dir");
     assert!(
-        std::path::Path::new(&home).starts_with("/tmp"),
-        "a temporary PENCILPILOT_HOME"
+        scratch_home(std::path::Path::new(&home)),
+        "a scratch PENCILPILOT_HOME"
     );
 }
 
@@ -275,4 +275,9 @@ fn the_star_and_picking_change_favourites_and_recent() {
         Some(&h.s.brush_id),
         "{r}"
     );
+}
+
+/// A PENCILPILOT_HOME made for the run: under /tmp or a `target/` folder, never the user's own.
+fn scratch_home(p: &std::path::Path) -> bool {
+    p.starts_with("/tmp") || p.components().any(|c| c.as_os_str() == "target")
 }
