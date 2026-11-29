@@ -52,7 +52,7 @@ export const GET: RequestHandler = ({ locals }) => {
 	return new Response(body, {
 		headers: {
 			'content-type': 'application/json',
-			'content-disposition': 'attachment; filename="pencilpilot-data.json"'
+			'content-disposition': 'attachment; filename="krayumi-data.json"'
 		}
 	});
 };

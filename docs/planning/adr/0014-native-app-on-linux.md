@@ -80,9 +80,9 @@ Each step is its own PR, with tests that need no window on the screen.
    - **Tests:** recorded sequences cover a whole stroke, the eraser and buttons, leaving while
      touching, a tap within one moment, and pointer moments and scrolls. A US keymap types "a",
      "!" with Shift, and nothing for Ctrl+A.
-   - **The real pen:** `cargo run --release -p pencilpilot-window --example pen` opens a window
+   - **The real pen:** `cargo run --release -p krayumi-window --example pen` opens a window
      that darkens with pressure and prints what the pen reports.
-5. The first canvas (`apps/native`, the `pencilpilot` binary; done, waiting on the owner's check):
+5. The first canvas (`apps/native`, the `krayumi` binary; done, waiting on the owner's check):
    - **How it draws:** the brush engine paints from the pen (or mouse). The changed rectangle goes
      up to a canvas image kept on the GPU (`crates/gpu` `Canvas`), and each frame copies the canvas
      into the image the compositor shows.
@@ -139,7 +139,7 @@ Each step is its own PR, with tests that need no window on the screen.
      - 25.6 MB PSS (budget under 150 MB empty; today's app 419 MB);
      - 3 frames drawn in 6 s with no input, all at startup (the first frame, a settling pass,
        and the system fonts joining), and none after.
-   - **Screenshots:** `pencilpilot --render <workspace> --out x.png` draws any workspace off-screen,
+   - **Screenshots:** `krayumi --render <workspace> --out x.png` draws any workspace off-screen,
      so checks need no window.
 
 ## Phase 2 step 4: the canvas and its tools (2026-11-27)
@@ -360,7 +360,7 @@ Each step is its own PR, with tests that need no window on the screen.
     after another, gain, mute, negative starts, sample-exact (tests), written to a WAV a second
     at a time on the export's thread; MP4 gets AAC, WebM Opus.
   - **No sound in tests and checks:** the system's output opens only for a normal start;
-    `PENCILPILOT_NO_SOUND`, `PENCILPILOT_NO_SYSTEM_WINDOWS`, `--stats` and `--quit-after` play to
+    `KRAYUMI_NO_SOUND`, `KRAYUMI_NO_SYSTEM_WINDOWS`, `--stats` and `--quit-after` play to
     a silent output (no device) that records what it played. Only ALSA's `null` device was
     opened to prove the device path.
 - **PSD export** (`crates/export` `psd`): the export dialog's PSD writes the frame showing with
@@ -458,9 +458,9 @@ for a mixed session:** the native app never destroys or alters what it doesn't s
 - **Losing touch:** a session lost (closed under it) or split (this app took over alone while
   others were there) is told, and the native app goes back once to whoever of it is online, or
   hosts it again. Leaving keeps the session to rejoin within the app's run.
-- **Identity:** the current app's key file (`$XDG_DATA_HOME/app.pencilpilot.studio/share/key`).
+- **Identity:** the current app's key file (`$XDG_DATA_HOME/app.krayumi.studio/share/key`).
   **Checks never use a relay**; `--host` / `--join <code>` / `--name` start a session without the
-  interface, for checks only; `PENCILPILOT_WIRE_LOG` writes what this app sends (no pixels).
+  interface, for checks only; `KRAYUMI_WIRE_LOG` writes what this app sends (no pixels).
 - **Measured** (release, native ↔ native on loopback, each on a headless mutter and D-Bus of
   its own; 3 runs, load average 2.4–3.6 except the 8-member runs, whose 16 processes load the
   machine themselves to 4–11):
@@ -762,11 +762,11 @@ The minimum for a Linux beta, and the GPU and interface crates portable to Windo
   per project, one per document never saved (keyed by the run and the document, so two such
   survive). All are offered on the start page; started on a project instead, a question offers
   them (one: Open / Discard; several: Show them).
-- **Its own app id** (`paths.rs`): `app.pencilpilot.native` for the window and its folders
-  (Linux `$XDG_CONFIG_HOME/app.pencilpilot.native`, `$XDG_STATE_HOME/app.pencilpilot.native`;
+- **Its own app id** (`paths.rs`): `app.krayumi.native` for the window and its folders
+  (Linux `$XDG_CONFIG_HOME/app.krayumi.native`, `$XDG_STATE_HOME/app.krayumi.native`;
   Windows `%APPDATA%`, `%LOCALAPPDATA%`; macOS Application Support). Drawing together's key is
   still read from the current app's folder (the same member); when there's none yet, it's made
-  there, so this computer is the same member in both apps (intended, the lead decided). `PENCILPILOT_HOME` puts all of it
+  there, so this computer is the same member in both apps (intended, the lead decided). `KRAYUMI_HOME` puts all of it
   in one folder (checks); unit tests use a folder of their own.
 - **About and licences**: About (version, credits: the six built-in brushes are all CC0 —
   David Revoy's Brushkit, Aotz by Anderson Prado, the Rough pencil derived from Revoy's 2B; the
@@ -816,7 +816,7 @@ The minimum for a Linux beta, and the GPU and interface crates portable to Windo
   the projects folder (the portal's dialog isn't given a start folder yet); export format,
   quality and credits (the dialog has no quality, its format is remembered as used); ask before
   deleting one of My brushes (no My brushes); our own relay (a check-only variable here,
-  `PENCILPILOT_RELAY`); updates (no self-update yet).
+  `KRAYUMI_RELAY`); updates (no self-update yet).
 - **Chosen (owner may change):**
   - The start page is the app's home, in the design's language (the design has none): unsaved
     work first, then New (eight tiles in a row), then Recent, as the current app orders them.
@@ -824,7 +824,7 @@ The minimum for a Linux beta, and the GPU and interface crates portable to Windo
   - New project is a window from File › New… and Ctrl+N; the start page's tiles make a project
     at once, as the current app's home does.
   - Settings is one window (General, Pen and canvas, Files, Drawing together), from the start
-    page, File › Settings… and Ctrl+,; About is its own window (File › About PencilPilot, the
+    page, File › Settings… and Ctrl+,; About is its own window (File › About Krayumi, the
     start page, Settings).
   - The dark theme is this app's own (the design has only light): the paper and cards dark,
     coral kept, the canvas's page white, the timeline as it was.
@@ -835,8 +835,8 @@ The minimum for a Linux beta, and the GPU and interface crates portable to Windo
   - Recovery copies: one per project and one per unsaved new document; all offered on the start
     page, those older than their project's file marked so; started on a project, a question
     offers the newer ones.
-  - The beta's id `app.pencilpilot.native`; the folders from batch 1 (`~/.config/pencilpilot`,
-    `~/.local/state/pencilpilot`) aren't carried over (only tests used them).
+  - The beta's id `app.krayumi.native`; the folders from batch 1 (`~/.config/krayumi`,
+    `~/.local/state/krayumi`) aren't carried over (only tests used them).
   - Import places the picture at its own size (fitted to the canvas only when bigger, as
     the native app did; the current app differs), in its middle, on a new layer named after
     the file, ready to move (as a paste); Project settings changes the frame rate only.
@@ -923,7 +923,7 @@ Every scene and cut is the native app's now, not only the one the file had open.
 - **Not hidden any more:** New cut, New scene, the camera button (pin and flip stay hidden).
 - **Round trip with the real current app** (`apps/native/tests/b3_qa.rs`
   `round_trip_in_every_cut`, `tools/native-qa/b3.py`; the current app built from dev with
-  batch 1's QA, `pencilpilot-studio`, on its own headless mutter; evidence in
+  batch 1's QA, `krayumi-studio`, on its own headless mutter; evidence in
   `tools/native-qa/evidence/b3/round-trip.json`): a project with three scenes (Opening: Wide,
   Close, Reverse; Chase: A, B; Ending: Last), cameras (16:9, 4:3, 1:1 and none), a flash and
   two dissolves, action and dialogue notes, a sound clip, markers, a static layer and a mark.
@@ -954,7 +954,7 @@ Every scene and cut is the native app's now, not only the one the file had open.
   - **Found while measuring, fixed:** playing the whole scene kept every drawing it had shown on
     the GPU up to the compositor's 920 MiB (PSS 1.18 GB on this machine); leaving a cut now lets
     its drawings go there (those the next cut shows stay), and the drawings ahead go up ahead
-    round the scene's loop too: 440 MiB. A play started by the check's `PENCILPILOT_PLAY` before
+    round the scene's loop too: 440 MiB. A play started by the check's `KRAYUMI_PLAY` before
     the project's cuts were known played its first cut only; it starts again once they are.
 
 - **Chosen (owner may change):**
@@ -1165,8 +1165,8 @@ Every brush the current app ships, set up and fed exactly as the current app doe
   batch: dev measured the same way 9.1–10.3 / 20.0–21.3; the Draw workspace, with the
   Brushes tab showing, costs about 1 ms more at 60 Hz than Animate in this run's noise).
 - **Heavy brushes, made faster without changing a pixel (2026-11-30):** the engine core is now
-  PencilPilot's copy of the published `hokusai-core` 0.3.0 (`third_party/hokusai-core`, through
-  `[patch.crates-io]`; its `PENCILPILOT.md` lists every change): a blend memo in the pigment
+  Krayumi's copy of the published `hokusai-core` 0.3.0 (`third_party/hokusai-core`, through
+  `[patch.crates-io]`; its `KRAYUMI.md` lists every change): a blend memo in the pigment
   blends; a dab's tiles masked and blended side by side on every core; a round dab's mask only
   within its circle; the legacy colour sampler summed tile by tile in parallel; the pigment
   colour sampler (the Oil brush's main cost: libmypaint draws a random number for every pixel
@@ -1201,7 +1201,7 @@ Every brush the current app ships, set up and fed exactly as the current app doe
   notes say "License: CC0 / Public domain"), Dirty (49: its readme's CC0 waiver; the notes of
   every file say CC0), Concept Design (16: its brush settings CC0 by its readme's exception,
   the notes say so; its CC-BY previews aren't used — pictures are drawn by the engine), and
-  PencilPilot's own 8. About's credits now name the packs and their artists (a test checks
+  Krayumi's own 8. About's credits now name the packs and their artists (a test checks
   every bundled brush's author is credited). No picture texture is bundled (the current
   app's paper and tip pictures, some CC-BY 3.0, wait for the brush editor).
 - **Portability:** the library, picker, imports, stabilizer and settings are plain Rust;

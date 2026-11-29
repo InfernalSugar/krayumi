@@ -2,13 +2,13 @@
 //! sending strokes and cursors like the app does, measuring how long every stroke takes to
 //! reach everyone and how much the host has to send.
 //!
-//! cargo run --release -p pencilpilot-share --example stress -- [sizes] [secs] [stroke KB] [strokes/s]
-//! e.g. cargo run --release -p pencilpilot-share --example stress -- 2,4,8,16 20 40 1
+//! cargo run --release -p krayumi-share --example stress -- [sizes] [secs] [stroke KB] [strokes/s]
+//! e.g. cargo run --release -p krayumi-share --example stress -- 2,4,8,16 20 40 1
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use pencilpilot_share::{Event, Identity, Invite, Relays, Session};
+use krayumi_share::{Event, Identity, Invite, Relays, Session};
 use rand::Rng;
 use serde_json::json;
 

@@ -7,20 +7,20 @@
 //! What it changes lives in [`State::together`]; its buttons push the together part's
 //! actions ([`ops`]), which the engine carries out.
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::Style;
-use pencilpilot_ui::theme::alpha;
-use pencilpilot_ui::ui::{Frame, Kind, Rect, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::together::{Row, member_colour, ops};
 use crate::state::{Action, State};
 
 // (the theme's colours: light or dark, as Settings says)
 fn lilac() -> [f32; 4] {
-    pencilpilot_ui::theme::current().lilac
+    krayumi_ui::theme::current().lilac
 }
 fn subtle() -> [f32; 4] {
-    pencilpilot_ui::theme::current().subtle
+    krayumi_ui::theme::current().subtle
 }
 
 const NAME: &str = "together/dialog";
@@ -517,20 +517,20 @@ mod tests {
     use crate::shell::engine::together::{Access, ChatLine, CursorView, net::Info};
     use crate::state::Workspace;
 
-    fn member(id: char, name: &str) -> pencilpilot_share::Member {
-        let key = pencilpilot_share::SecretKey::generate();
+    fn member(id: char, name: &str) -> krayumi_share::Member {
+        let key = krayumi_share::SecretKey::generate();
         let _ = id;
-        pencilpilot_share::Member {
+        krayumi_share::Member {
             id: key.public().to_string(),
             name: name.into(),
-            addr: pencilpilot_share::EndpointAddr::new(key.public()),
+            addr: krayumi_share::EndpointAddr::new(key.public()),
         }
     }
 
     /// The dialog, the chat and cursors in their states, drawn off-screen (no window):
     /// `PP_SHOTS` = where.
     #[test]
-    #[ignore = "pictures: PP_SHOTS=dir cargo test -p pencilpilot-native -- --ignored together_pictures"]
+    #[ignore = "pictures: PP_SHOTS=dir cargo test -p krayumi-native -- --ignored together_pictures"]
     fn together_pictures() {
         let dir = std::env::var("PP_SHOTS").expect("PP_SHOTS");
         let base = || {

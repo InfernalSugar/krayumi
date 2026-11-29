@@ -1,7 +1,7 @@
 //! Where the shell's regions go, from the window's size and the workspace (the design's
 //! FullApp artboard at 1440 × 900: 16 px around, 12 px between regions).
 
-use pencilpilot_ui::ui::Rect;
+use krayumi_ui::ui::Rect;
 
 use crate::state::Workspace;
 

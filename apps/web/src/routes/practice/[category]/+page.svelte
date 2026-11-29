@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
 	import { TIERS, filtered, inCategory, tierOf } from '#lib/references.js';
 	import { topicsFor } from '#lib/topics.js';
 	import { recommendedTier } from '#lib/progress.js';
@@ -57,7 +57,7 @@
 		`/draw?category=${category.id}${topic ? `&topic=${topic}` : ''}&tier=${tier}${timing}${style === 'sketch' ? '&mode=sketch' : ''}`;
 </script>
 
-<svelte:head><title>{category.name} · PencilPilot</title></svelte:head>
+<svelte:head><title>{category.name} · Krayumi</title></svelte:head>
 
 <div class="pp-page">
 	<div class="top">

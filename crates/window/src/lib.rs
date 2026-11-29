@@ -10,9 +10,9 @@
 //!   the output it reached, so the window follows the monitor it's on.
 //!
 //! ```no_run
-//! # use pencilpilot_gpu::Gpu; use pencilpilot_window::Window;
+//! # use krayumi_gpu::Gpu; use krayumi_window::Window;
 //! let gpu = Gpu::new()?;
-//! let mut win = Window::new(&gpu, "PencilPilot")?;
+//! let mut win = Window::new(&gpu, "Krayumi")?;
 //! while win.is_open() {
 //!     if !win.wants_frame() {
 //!         win.wait()?; // until the compositor wants a frame (or something else happens)
@@ -38,7 +38,7 @@ pub mod pace;
 use std::collections::{HashMap, HashSet};
 use std::os::fd::AsFd;
 
-use pencilpilot_gpu::{DRM_FORMAT_XRGB8888, DmabufImage, Gpu};
+use krayumi_gpu::{DRM_FORMAT_XRGB8888, DmabufImage, Gpu};
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_output, wl_registry, wl_surface,
@@ -80,7 +80,7 @@ pub enum Error {
     Wayland(String),
     /// the compositor lacks something the window needs
     Missing(&'static str),
-    Gpu(pencilpilot_gpu::Error),
+    Gpu(krayumi_gpu::Error),
 }
 
 impl std::fmt::Display for Error {
@@ -95,8 +95,8 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-impl From<pencilpilot_gpu::Error> for Error {
-    fn from(e: pencilpilot_gpu::Error) -> Self {
+impl From<krayumi_gpu::Error> for Error {
+    fn from(e: krayumi_gpu::Error) -> Self {
         Error::Gpu(e)
     }
 }
@@ -230,8 +230,8 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Options {
-            title: "PencilPilot".into(),
-            app_id: "app.pencilpilot.native".into(),
+            title: "Krayumi".into(),
+            app_id: "app.krayumi.native".into(),
             size: (1280, 800),
             maximized: false,
         }

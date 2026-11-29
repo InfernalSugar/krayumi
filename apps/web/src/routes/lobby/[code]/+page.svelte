@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 	import { getTicket, LobbyClient } from '#lib/lobby/client.js';
 	import WaitingRoom from '#lib/lobby/WaitingRoom.svelte';
 	import FreeDraw from '#lib/lobby/FreeDraw.svelte';
@@ -86,7 +86,7 @@
 	});
 </script>
 
-<svelte:head><title>Lobby {code} · PencilPilot</title></svelte:head>
+<svelte:head><title>Lobby {code} · Krayumi</title></svelte:head>
 
 {#if lobby && lobby.phase === 'free'}
 	<FreeDraw bind:this={free} {lobby} {you} {send} reconnecting={conn !== 'open'} />

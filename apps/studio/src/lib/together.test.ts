@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_STYLE, type LayerStyle } from '@pencilpilot/paint/layer-style';
+import { NO_STYLE, type LayerStyle } from '@krayumi/paint/layer-style';
 import {
 	decodeTile,
 	diffTiles,
@@ -15,7 +15,7 @@ import {
 	type TileMap
 } from './together';
 import { followTiming, newTimeline, setStage, type Timeline } from './timeline';
-import { STRIDE, transformStroke, type LineStroke } from '@pencilpilot/paint/lines';
+import { STRIDE, transformStroke, type LineStroke } from '@krayumi/paint/lines';
 import {
 	applyLineEdit,
 	fromShared,

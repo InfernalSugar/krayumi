@@ -1,9 +1,9 @@
 //! The canvas card: the white card the drawing sits in, and what's drawn over the drawing
 //! (the design's pill and corner chip, review note pins) and its right-click menu.
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::Style;
-use pencilpilot_ui::ui::{Frame, Rect, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::ui::{Frame, Rect, id};
 
 use crate::shell::engine::frames::cuts::Camera;
 use crate::shell::view::View;
@@ -11,19 +11,19 @@ use crate::state::{Action, State, Workspace};
 
 // (the theme's colours: light or dark, as Settings says)
 fn desk() -> [f32; 4] {
-    pencilpilot_ui::theme::current().desk
+    krayumi_ui::theme::current().desk
 }
 fn label() -> [f32; 4] {
-    pencilpilot_ui::theme::current().label
+    krayumi_ui::theme::current().label
 }
 fn paper() -> [f32; 4] {
-    pencilpilot_ui::theme::current().paper
+    krayumi_ui::theme::current().paper
 }
 fn subtle() -> [f32; 4] {
-    pencilpilot_ui::theme::current().subtle
+    krayumi_ui::theme::current().subtle
 }
 fn tablist() -> [f32; 4] {
-    pencilpilot_ui::theme::current().tablist
+    krayumi_ui::theme::current().tablist
 }
 
 const MENU: &str = "canvas/menu";

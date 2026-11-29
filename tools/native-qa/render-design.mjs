@@ -17,7 +17,7 @@ if (!project || !runtime || !out) {
 }
 const here = path.dirname(new URL(import.meta.url).pathname);
 const pwDir = process.env.PLAYWRIGHT_DIR
-  ?? path.resolve(here, '../../../pencilpilot/apps/studio/node_modules');
+  ?? path.resolve(here, '../../../pencilpilot/apps/studio/node_modules' /* LEGACY_ (the checkout's folder keeps its name) */);
 const require = createRequire(path.join(pwDir, 'x.js'));
 const { chromium } = require('@playwright/test');
 

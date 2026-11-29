@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ease, liveSchedule, liveSteps, runs, strokesOfFrame } from './film';
-import type { Stroke } from '@pencilpilot/paint/strokes';
+import type { Stroke } from '@krayumi/paint/strokes';
 
 const stroke = (layer: number, ts: number[], drawing?: number): Stroke => ({
 	brushId: 'pen',

@@ -4,7 +4,7 @@
     python3 -I tools/native-qa/compare.py <design-dir> <native-dir> <out-dir>
 
 <design-dir> holds design-<ws>.png and design-<ws>.json (from render-design.mjs);
-<native-dir> holds native-<ws>.png (from `pencilpilot --render <ws>`). For each workspace it
+<native-dir> holds native-<ws>.png (from `krayumi --render <ws>`). For each workspace it
 writes <out-dir>/<ws>-side.png (design | native | difference), <out-dir>/<ws>-diff.png, and
 all measurements to <out-dir>/compare.json and <out-dir>/compare.md.
 

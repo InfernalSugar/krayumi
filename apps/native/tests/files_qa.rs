@@ -1,6 +1,6 @@
 //! QA for projects on disk (Phase 2 step 5): Open, Save, Save as, New, unsaved changes,
 //! autosave and recent files, through the engine and the File menu's actions, with the
-//! system's file dialog answered by `PENCILPILOT_DIALOG_ANSWER`.
+//! system's file dialog answered by `KRAYUMI_DIALOG_ANSWER`.
 //!
 //! - Open: each test project comes in at its size, with its layers (names, visibility, lock,
 //!   opacity), sheet, fps and pixels: the composite of several frames against the same frames
@@ -13,11 +13,11 @@
 //! - New, the unsaved marker, autosave, recent files.
 //!
 //! The system's own windows (file dialog, file manager) never open: every dialog is answered
-//! by `PENCILPILOT_DIALOG_ANSWER` (empty: cancelled) and `PENCILPILOT_NO_SYSTEM_WINDOWS` is
+//! by `KRAYUMI_DIALOG_ANSWER` (empty: cancelled) and `KRAYUMI_NO_SYSTEM_WINDOWS` is
 //! set. Run it inside `env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- …` (as run.sh does).
 //!
 //! Ignored by a plain `cargo test`; run with `tools/native-qa/run.sh` or
-//! `cargo test --release -p pencilpilot-native --test files_qa -- --include-ignored --test-threads 1`.
+//! `cargo test --release -p krayumi-native --test files_qa -- --include-ignored --test-threads 1`.
 //! `PP_QA_FIXTURES` = the folder with `empty.ppstudio`, `layers20-4k.ppstudio` and
 //! `drawings500.ppstudio` (`tools/baseline/fixtures.py`); without it the tests skip.
 //! `PP_QA_OUT` = a folder for the measurements (JSON) and saved files.
@@ -28,8 +28,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use pencilpilot_native::shell::engine::{Engine, Phase, Sample, files};
-use pencilpilot_native::state::{Action, State, Tool};
+use krayumi_native::shell::engine::{Engine, Phase, Sample, files};
+use krayumi_native::state::{Action, State, Tool};
 use ppstudio::Project;
 
 // ------------------------------------------------------------------------------------------
@@ -72,7 +72,7 @@ fn answer(p: Option<&Path>) {
     // (the tests run on one thread: --test-threads 1)
     unsafe {
         std::env::set_var(
-            "PENCILPILOT_DIALOG_ANSWER",
+            "KRAYUMI_DIALOG_ANSWER",
             p.map(|p| p.as_os_str().to_owned()).unwrap_or_default(),
         )
     };
@@ -87,9 +87,9 @@ fn init() {
             std::env::set_var("XDG_CONFIG_HOME", d.join("config"));
             std::env::set_var("XDG_STATE_HOME", d.join("state"));
             // never the system's own windows: a dialog not answered here is cancelled
-            std::env::set_var("PENCILPILOT_NO_SYSTEM_WINDOWS", "1");
-            if std::env::var_os("PENCILPILOT_DIALOG_ANSWER").is_none() {
-                std::env::set_var("PENCILPILOT_DIALOG_ANSWER", "");
+            std::env::set_var("KRAYUMI_NO_SYSTEM_WINDOWS", "1");
+            if std::env::var_os("KRAYUMI_DIALOG_ANSWER").is_none() {
+                std::env::set_var("KRAYUMI_DIALOG_ANSWER", "");
             }
         }
     });
@@ -99,7 +99,7 @@ fn init() {
 /// by an earlier check is offered at start and holds up the File menu until answered).
 fn fresh() -> (Engine, State) {
     init();
-    let _ = std::fs::remove_dir_all(out_dir().join("state/app.pencilpilot.native/recovery"));
+    let _ = std::fs::remove_dir_all(out_dir().join("state/app.krayumi.native/recovery"));
     fresh_keep()
 }
 
@@ -1137,7 +1137,7 @@ fn autosave_recovery_copy() {
 fn recent_files() {
     let dir = need_fixtures!();
     let (mut e, mut s) = fresh();
-    let _ = std::fs::remove_file(out_dir().join("config/app.pencilpilot.native/recent"));
+    let _ = std::fs::remove_file(out_dir().join("config/app.krayumi.native/recent"));
     let mut paths = Vec::new();
     let n = files::recent::MAX + 2;
     for k in 0..n {

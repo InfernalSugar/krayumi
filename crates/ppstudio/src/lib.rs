@@ -1,4 +1,4 @@
-//! The PencilPilot project file, `.ppstudio` (format version 1).
+//! The Krayumi project file, `.ppstudio` (format version 1).
 //!
 //! A zip archive (see `FORMAT.md` next to this crate for the full description):
 //!
@@ -51,7 +51,7 @@ pub enum Error {
     Json(serde_json::Error),
     /// Not a project file, or damaged.
     Invalid(String),
-    /// Made by a newer PencilPilot.
+    /// Made by a newer Krayumi.
     TooNew(u32),
 }
 
@@ -59,12 +59,12 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Io(e) => write!(f, "{e}"),
-            Error::Zip(e) => write!(f, "not a PencilPilot project (zip: {e})"),
+            Error::Zip(e) => write!(f, "not a Krayumi project (zip: {e})"),
             Error::Json(e) => write!(f, "damaged project (manifest: {e})"),
             Error::Invalid(why) => write!(f, "damaged project: {why}"),
             Error::TooNew(v) => write!(
                 f,
-                "this project was made by a newer PencilPilot (format {v}); update the app to open it"
+                "this project was made by a newer Krayumi (format {v}); update the app to open it"
             ),
         }
     }
@@ -397,7 +397,7 @@ pub struct Drawing {
 pub struct Manifest {
     pub format: String,
     pub version: u32,
-    /// what wrote it, e.g. "PencilPilot 0.1.0"
+    /// what wrote it, e.g. "Krayumi 0.1.0"
     pub app: String,
     /// RFC 3339 times, given by the app
     pub created: String,
@@ -770,7 +770,7 @@ impl Project {
     fn validate(&self) -> Result<()> {
         let m = &self.manifest;
         if m.format != FORMAT {
-            return Err(Error::Invalid("not a PencilPilot project".into()));
+            return Err(Error::Invalid("not a Krayumi project".into()));
         }
         if m.version > VERSION {
             return Err(Error::TooNew(m.version));
@@ -1029,9 +1029,9 @@ impl Project {
     pub fn read<R: Read + Seek>(r: R) -> Result<Self> {
         let mut z = zip::ZipArchive::new(r)?;
         let manifest: Manifest = {
-            let f = z.by_name("manifest.json").map_err(|_| {
-                Error::Invalid("not a PencilPilot project (no manifest.json)".into())
-            })?;
+            let f = z
+                .by_name("manifest.json")
+                .map_err(|_| Error::Invalid("not a Krayumi project (no manifest.json)".into()))?;
             serde_json::from_reader(f.take(64 << 20))?
         };
         if manifest.format == FORMAT && manifest.version > VERSION {
@@ -1188,13 +1188,13 @@ impl Project {
     pub fn peek(path: &Path) -> Result<(Manifest, Option<Vec<u8>>)> {
         let mut z = zip::ZipArchive::new(std::io::BufReader::new(fs::File::open(path)?))?;
         let manifest: Manifest = {
-            let f = z.by_name("manifest.json").map_err(|_| {
-                Error::Invalid("not a PencilPilot project (no manifest.json)".into())
-            })?;
+            let f = z
+                .by_name("manifest.json")
+                .map_err(|_| Error::Invalid("not a Krayumi project (no manifest.json)".into()))?;
             serde_json::from_reader(f.take(64 << 20))?
         };
         if manifest.format != FORMAT {
-            return Err(Error::Invalid("not a PencilPilot project".into()));
+            return Err(Error::Invalid("not a Krayumi project".into()));
         }
         if manifest.version > VERSION {
             return Err(Error::TooNew(manifest.version));

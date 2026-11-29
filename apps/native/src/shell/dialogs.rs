@@ -3,10 +3,10 @@
 //! frame rates), Settings, About (version, credits, the licences of what's built in),
 //! Versions (File › Versions…) and Project settings.
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::Style;
-use pencilpilot_ui::theme::alpha;
-use pencilpilot_ui::ui::{Frame, Kind, Rect, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::settings::{
     AUTOSAVE_CHOICES, FPS_MAX, SIDE_MAX, SIDE_MIN, Settings, Theme, UI_SCALES, VERSIONS_MAX, Wheel,
@@ -303,7 +303,7 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                 f,
                 "dialog/settings/about",
                 ar,
-                "About PencilPilot",
+                "About Krayumi",
                 Kind::Ghost,
                 true,
             ) {
@@ -770,7 +770,7 @@ pub const CREDITS: &[(&str, &str)] = &[
          artists (the MyPaint team, David Revoy, Brien Dieterle, Guillaume Loussarévian, \
          Ramón Miranda, Marcelo “Tanda” Cerviño); Aotz, by Anderson Prado; Dirty, by Anna \
          Timm; Concept Design, by Ramón Miranda (its brush settings). The Animation set and \
-         Hair strands are PencilPilot’s own.",
+         Hair strands are Krayumi’s own.",
     ),
     (
         "Fonts",
@@ -779,7 +779,7 @@ pub const CREDITS: &[(&str, &str)] = &[
     (
         "Video",
         "Video export uses the FFmpeg installed on this computer. It isn’t part of \
-         PencilPilot: its own licence applies (LGPL or GPL, as it was built).",
+         Krayumi: its own licence applies (LGPL or GPL, as it was built).",
     ),
 ];
 
@@ -799,7 +799,7 @@ fn about(f: &mut Frame, win: Rect, s: &mut State) {
         if a.licences {
             "Licences"
         } else {
-            "About PencilPilot"
+            "About Krayumi"
         },
         |f| {
             let t = f.theme();
@@ -825,7 +825,7 @@ fn about(f: &mut Frame, win: Rect, s: &mut State) {
             );
             kit::put_line(
                 f,
-                "PencilPilot",
+                "Krayumi",
                 row.x + 60.0,
                 row.y + 6.0,
                 20.0,
@@ -1192,7 +1192,7 @@ mod tests {
             .args([
                 "tree",
                 "-p",
-                "pencilpilot-native",
+                "krayumi-native",
                 "-e",
                 "normal",
                 "--target",
@@ -1219,7 +1219,7 @@ mod tests {
                     let mut w = l.split_whitespace();
                     let name = w.next()?;
                     let v = w.next()?.strip_prefix('v')?;
-                    (!name.starts_with("pencilpilot-")).then(|| (name.to_string(), v.to_string()))
+                    (!name.starts_with("krayumi-")).then(|| (name.to_string(), v.to_string()))
                 })
                 .collect(),
         )
@@ -1258,7 +1258,7 @@ mod tests {
         for b in crate::shell::engine::brushes::BRUSHES {
             let who = match b.author {
                 "MyPaint Classic" | "MyPaint Experimental" => "MyPaint team",
-                "PencilPilot" => "PencilPilot’s own",
+                "Krayumi" => "Krayumi’s own",
                 a => a,
             };
             assert!(all.contains(who), "{} by {} isn't credited", b.id, b.author);

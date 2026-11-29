@@ -1,4 +1,4 @@
-# PencilPilot's own relay (iroh-relay 1.5), for drawing together. See README.md.
+# Krayumi's own relay (iroh-relay 1.5), for drawing together. See README.md.
 #
 # It only introduces members' apps to each other and carries traffic for the few that
 # can't connect directly. Everything it carries is encrypted end to end; it stores nothing.

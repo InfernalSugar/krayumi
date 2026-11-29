@@ -2,15 +2,15 @@
 	import { resolve } from '$app/paths';
 	/**
 	 * The drawing studio, in the app: the website's studio (same layout, tools and panels,
-	 * from @pencilpilot/paint) without the website's practice parts, plus projects:
+	 * from @krayumi/paint) without the website's practice parts, plus projects:
 	 * Ctrl+S saves (.ppstudio), Ctrl+Shift+S saves as, Ctrl+O opens.
 	 */
-	import Studio from '@pencilpilot/paint/Studio.svelte';
-	import ToolRail, { ALL_TOOLS, type ToolId } from '@pencilpilot/paint/ToolRail.svelte';
-	import ToolOptionsBar from '@pencilpilot/paint/ToolOptionsBar.svelte';
-	import QuickMenu, { type QuickAction } from '@pencilpilot/paint/QuickMenu.svelte';
-	import TimelapsePlayer from '@pencilpilot/paint/TimelapsePlayer.svelte';
-	import { ToolOptions } from '@pencilpilot/paint/tool-options.svelte.js';
+	import Studio from '@krayumi/paint/Studio.svelte';
+	import ToolRail, { ALL_TOOLS, type ToolId } from '@krayumi/paint/ToolRail.svelte';
+	import ToolOptionsBar from '@krayumi/paint/ToolOptionsBar.svelte';
+	import QuickMenu, { type QuickAction } from '@krayumi/paint/QuickMenu.svelte';
+	import TimelapsePlayer from '@krayumi/paint/TimelapsePlayer.svelte';
+	import { ToolOptions } from '@krayumi/paint/tool-options.svelte.js';
 	import {
 		compositionOn,
 		drawingGuide,
@@ -19,31 +19,31 @@
 		gridLines,
 		readGuides,
 		type GuideSettings
-	} from '@pencilpilot/paint/guides';
-	import { smoothTool, type SmoothTool } from '@pencilpilot/paint/stabilizer';
-	import { deflateTiles, inflateTiles } from '@pencilpilot/paint/inflate';
+	} from '@krayumi/paint/guides';
+	import { smoothTool, type SmoothTool } from '@krayumi/paint/stabilizer';
+	import { deflateTiles, inflateTiles } from '@krayumi/paint/inflate';
 	import PaintCanvas, {
 		BLANK_STATUS,
 		type CanvasStatus,
 		type GroupSettings,
 		type LayerSettings,
 		type LiveEvent
-	} from '@pencilpilot/paint/PaintCanvas.svelte';
-	import LayersPanel from '@pencilpilot/paint/LayersPanel.svelte';
-	import BrushPicker from '@pencilpilot/paint/BrushPicker.svelte';
-	import BrushTexturePanel from '@pencilpilot/paint/BrushTexturePanel.svelte';
-	import ColorPanel from '@pencilpilot/paint/ColorPanel.svelte';
-	import HistoryPanel from '@pencilpilot/paint/HistoryPanel.svelte';
-	import Swatches from '@pencilpilot/paint/Swatches.svelte';
-	import { brushTexture, onTextures, textureOn } from '@pencilpilot/paint/brush-textures';
-	import { addFont, fontsUsed, parseText } from '@pencilpilot/paint/text';
+	} from '@krayumi/paint/PaintCanvas.svelte';
+	import LayersPanel from '@krayumi/paint/LayersPanel.svelte';
+	import BrushPicker from '@krayumi/paint/BrushPicker.svelte';
+	import BrushTexturePanel from '@krayumi/paint/BrushTexturePanel.svelte';
+	import ColorPanel from '@krayumi/paint/ColorPanel.svelte';
+	import HistoryPanel from '@krayumi/paint/HistoryPanel.svelte';
+	import Swatches from '@krayumi/paint/Swatches.svelte';
+	import { brushTexture, onTextures, textureOn } from '@krayumi/paint/brush-textures';
+	import { addFont, fontsUsed, parseText } from '@krayumi/paint/text';
 	import {
 		brushLabel,
 		DEFAULT_BRUSH,
 		loadManifest,
 		type BrushManifest
-	} from '@pencilpilot/paint/brushes';
-	import Logo from '@pencilpilot/ui/Logo.svelte';
+	} from '@krayumi/paint/brushes';
+	import Logo from '@krayumi/ui/Logo.svelte';
 	import { onMount, tick, untrack } from 'svelte';
 	import { isTauri } from '@tauri-apps/api/core';
 	import {
@@ -73,7 +73,7 @@
 	} from '#lib/settings.svelte.js';
 	import WorkspaceDialog from '#lib/WorkspaceDialog.svelte';
 	import { exportText, tagPng } from '#lib/png-meta.js';
-	import type { ViewPrefs } from '@pencilpilot/paint/view-prefs';
+	import type { ViewPrefs } from '@krayumi/paint/view-prefs';
 	import { actionFor, comboOf, showKey, type ActionId } from '#lib/shortcuts.js';
 	import { page } from '$app/state';
 	import VersionsMenu from '#lib/VersionsMenu.svelte';
@@ -144,8 +144,8 @@
 		strokesOfFrame,
 		type FilmSettings
 	} from '#lib/film.js';
-	import { filmPlan } from '@pencilpilot/paint/timelapse';
-	import type { Stroke } from '@pencilpilot/paint/strokes';
+	import { filmPlan } from '@krayumi/paint/timelapse';
+	import type { Stroke } from '@krayumi/paint/strokes';
 	import {
 		LIPSYNC_DEFAULTS,
 		autoChart,
@@ -3058,7 +3058,7 @@
 		busy = 'opening';
 		fileNote = '';
 		try {
-			const { readPsd } = await import('@pencilpilot/paint/psd-read');
+			const { readPsd } = await import('@krayumi/paint/psd-read');
 			const r = await readPsd(new Uint8Array(await file.arrayBuffer()));
 			const big = tooBig(r.width, r.height);
 			if (big) throw new Error(big);
@@ -3095,7 +3095,7 @@
 			} else {
 				const doc = canvas.exportLayered();
 				if (!doc) throw new Error('nothing to export');
-				const { writePsd } = await import('@pencilpilot/paint/psd');
+				const { writePsd } = await import('@krayumi/paint/psd');
 				bytes = writePsd(doc);
 			}
 			await writeExport(target, bytes);
@@ -3605,7 +3605,7 @@
 				new Uint8Array(await (await off.convertToBlob({ type: 'image/png' })).arrayBuffer()),
 				text
 			);
-		const { writePsd } = await import('@pencilpilot/paint/psd');
+		const { writePsd } = await import('@krayumi/paint/psd');
 		let n = 0;
 		let last = '';
 		try {

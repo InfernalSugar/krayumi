@@ -82,7 +82,7 @@ pub fn member_colour(id: &str) -> [f32; 4] {
     for u in id.encode_utf16() {
         h = h.wrapping_mul(31).wrapping_add(u as u32);
     }
-    pencilpilot_ui::theme::hex(C[(h % 8) as usize])
+    krayumi_ui::theme::hex(C[(h % 8) as usize])
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -250,7 +250,7 @@ pub struct Stats {
 pub struct Together {
     net: Option<net::Net>,
     /// wakes the window when the session has something (set by the shell)
-    pub waker: Option<pencilpilot_window::Waker>,
+    pub waker: Option<krayumi_window::Waker>,
     /// a check: no relays (loopback only), and `--stats` times on the wire
     pub offline: bool,
     pub stats_on: bool,
@@ -259,7 +259,7 @@ pub struct Together {
     /// print the invite to stdout once hosting (`--host`)
     pub print_invite: bool,
     /// this computer's key, when not the one kept on disk (tests)
-    pub identity: Option<pencilpilot_share::Identity>,
+    pub identity: Option<krayumi_share::Identity>,
     pub(crate) me: String,
     /// the shared state as the session's thread last told it
     pub(crate) view: net::SharedView,
@@ -292,7 +292,7 @@ pub struct Together {
 }
 
 fn now_ns() -> u64 {
-    pencilpilot_window::clock::now_ns()
+    krayumi_window::clock::now_ns()
 }
 
 impl Together {
@@ -1021,7 +1021,7 @@ fn presence(e: &mut Engine, s: &mut State, from: String, body: Value, at_ns: u64
         }
         return false;
     }
-    if let Some((x, y)) = pencilpilot_together::chat::cursor(&body) {
+    if let Some((x, y)) = krayumi_together::chat::cursor(&body) {
         e.together
             .cursors
             .insert(from, (x as f32, y as f32, Instant::now()));

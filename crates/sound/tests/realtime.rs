@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use pencilpilot_sound::Pcm;
-use pencilpilot_sound::player::{Clock, Cmd, Mode, Voice, channel};
+use krayumi_sound::Pcm;
+use krayumi_sound::player::{Clock, Cmd, Mode, Voice, channel};
 
 struct Counting;
 
@@ -72,7 +72,7 @@ fn rendering_neither_allocates_nor_frees() {
     };
     let mut buf = vec![0f32; 480 * 2];
     let mut n = 0u32;
-    let mut render = |mixer: &mut pencilpilot_sound::player::Mixer| {
+    let mut render = |mixer: &mut krayumi_sound::player::Mixer| {
         n += 1;
         WATCH.with(|w| w.set(true));
         mixer.render(

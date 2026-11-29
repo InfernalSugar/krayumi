@@ -7,8 +7,8 @@
 //! language, the rarer actions in right-click menus as the design does elsewhere. What they
 //! change goes to the engine as named actions (`engine/frames/cuts.rs` `ops`).
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::ui::{Frame, Kind, Rect};
+use krayumi_gpu::Quad;
+use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::frames::cuts::{self, ASPECTS, Camera, TRANSITIONS, ops};
 use crate::shell::kit;
@@ -433,7 +433,7 @@ pub fn camera_arg(c: Option<Camera>) -> String {
 
 // ---- the camera over the canvas ----
 
-const FRAME: [f32; 4] = pencilpilot_ui::theme::hex(0x3D6BFF);
+const FRAME: [f32; 4] = krayumi_ui::theme::hex(0x3D6BFF);
 const SAFE: [f32; 4] = [0.24, 0.42, 1.0, 0.55];
 const OUTSIDE: [f32; 4] = [22.0 / 255.0, 22.0 / 255.0, 26.0 / 255.0, 0.32];
 

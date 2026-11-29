@@ -35,12 +35,12 @@ Scenarios of `run` (default: all; environment below):
   frame's pixels against `b1-ref frames` of that file, and the file re-saved by it compared
   with the native save (nothing dropped).
 
-Environment: PP_STUDIO (the current app's `pencilpilot-studio`, built from dev), PP_PPSTUDIO
+Environment: PP_STUDIO (the current app's `krayumi-studio`, built from dev), PP_PPSTUDIO
 (`ppstudio` CLI, default target/release/ppstudio), PP_B1_REF (for `studio-reads`).
 
 Nothing shows on a real screen and nothing reaches a speaker or the network: every app on a
 headless mutter on its own D-Bus session (phase6.py's), no DISPLAY / WAYLAND_DISPLAY, sound
-servers pointed nowhere, PENCILPILOT_NO_SYSTEM_WINDOWS / NO_SOUND, relays off.
+servers pointed nowhere, KRAYUMI_NO_SYSTEM_WINDOWS / NO_SOUND, relays off.
 """
 
 import base64
@@ -853,8 +853,8 @@ def play_scene_once(binary, out, tag, project, hz, secs, scene_len):
     shutil.rmtree(home, ignore_errors=True)
     try:
         app = cw.App(binary, m, out, tag, secs + 4, "animate", args=(project,),
-                     env={**phase6.NOWHERE, "PENCILPILOT_HOME": home,
-                          "PENCILPILOT_PLAY": "1", "PENCILPILOT_PLAY_SCENE": "1"})
+                     env={**phase6.NOWHERE, "KRAYUMI_HOME": home,
+                          "KRAYUMI_PLAY": "1", "KRAYUMI_PLAY_SCENE": "1"})
         time.sleep(secs + 1)
         pss = app.pss_kib()
         st = app.wait()
@@ -874,7 +874,7 @@ def play_scene_once(binary, out, tag, project, hz, secs, scene_len):
     if starts and fr:
         first_wait = round((ch[starts[0]][0] - fr[0]["shownNs"]) / 1e6, 1)
     # Play to the scene's second frame on screen, from the window's first frame (the project
-    # opens, then PENCILPILOT_PLAY plays it: the dissolves' held pictures are made first)
+    # opens, then KRAYUMI_PLAY plays it: the dissolves' held pictures are made first)
     one = next((c[0] for c in ch if c[1] == 1), None)
     first_wait = round((one - fr[0]["shownNs"]) / 1e6, 1) if one and fr else None
     if len(starts) < 2:
@@ -907,8 +907,8 @@ def play_scene_once(binary, out, tag, project, hz, secs, scene_len):
 
 
 def scenario_scene_play(out):
-    """The whole scene playing in the native app's window (PENCILPILOT_PLAY with
-    PENCILPILOT_PLAY_SCENE: the opened project's open scene, looping) on a headless mutter at
+    """The whole scene playing in the native app's window (KRAYUMI_PLAY with
+    KRAYUMI_PLAY_SCENE: the opened project's open scene, looping) on a headless mutter at
     165 and 60 Hz, 3 runs each: every scene frame shown once a loop, in order (the scene's
     length from the current app's code), each at its time (t0 + n / 24) within half a
     refresh; scenes3's Opening (its 3 cuts, a flash, a dissolve, cameras) and long4k's first

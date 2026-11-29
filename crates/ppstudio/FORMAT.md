@@ -1,7 +1,7 @@
 # The `.ppstudio` project file, version 1
 
-A PencilPilot project is a standard **zip** file, so any zip tool can look inside.
-This crate (`pencilpilot-ppstudio`) reads and writes it.
+A Krayumi project is a standard **zip** file, so any zip tool can look inside.
+This crate (`krayumi-ppstudio`) reads and writes it.
 
 | Entry | Compression | What |
 |---|---|---|
@@ -21,7 +21,7 @@ This crate (`pencilpilot-ppstudio`) reads and writes it.
 {
   "format": "ppstudio",          // always this
   "version": 1,                  // a reader refuses versions newer than it knows
-  "app": "PencilPilot 0.1.0",    // what wrote the file
+  "app": "Krayumi 0.1.0",    // what wrote the file
   "created": "2026-11-21T09:30:00Z",
   "modified": "2026-11-21T10:05:12Z",
   "canvas": { "width": 1920, "height": 1080 },   // 1–8192 a side

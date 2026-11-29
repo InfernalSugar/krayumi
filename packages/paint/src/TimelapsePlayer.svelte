@@ -81,7 +81,7 @@
 			const { blob, ext } = await recordFilm(film.frames.slice(), fps, (p) => (saving = p));
 			const a = document.createElement('a');
 			a.href = URL.createObjectURL(blob);
-			a.download = `pencilpilot-timelapse.${ext}`;
+			a.download = `krayumi-timelapse.${ext}`;
 			a.click();
 			setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
 			note = `Saved (${ext.toUpperCase()}).`;

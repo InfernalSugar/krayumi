@@ -4,7 +4,7 @@ name: Native release
 # rebuild): Actions → Native release → Run workflow, with that run's id. The tag must be
 # native-v<the native app's version> (apps/native/Cargo.toml). It makes a GitHub pre-release
 # and, ticked, offers it to the installed native betas: the website's native-beta channel
-# (pencilpilot.app/updates/native-beta), never the current app's updates. The run must have
+# (krayumi.com/updates/native-beta), never the current app's updates. The run must have
 # been signed (TAURI_SIGNING_PRIVATE_KEY); the upload uses the UPDATES_TOKEN secret.
 
 on:
@@ -42,7 +42,8 @@ jobs:
           case "$sha" in success\ *) ;; *) echo "That run didn't succeed: $sha"; exit 1;; esac
           sha=${sha#success }
           echo "SHA=$sha" >> "$GITHUB_ENV"
-          gh run download "${{ inputs.run_id }}" -n PencilPilot-native-Linux -D dl
+          gh run download "${{ inputs.run_id }}" -n Krayumi-native-Linux -D dl \
+            || gh run download "${{ inputs.run_id }}" -n PencilPilot-native-Linux -D dl
           # the version the app says must be the tag's
           version=$(gh api "repos/$GH_REPO/contents/apps/native/Cargo.toml?ref=$sha" --jq .content | base64 -d \
             | sed -n 's/^version = "\(.*\)"$/\1/p' | head -1)
@@ -61,7 +62,7 @@ jobs:
       - name: Publish
         run: |
           cat > notes.md <<'NOTES'
-          The native beta of PencilPilot for Linux: the app rebuilt from scratch, fast on big canvases. It installs beside the current app.
+          The native beta of Krayumi for Linux: the app rebuilt from scratch, fast on big canvases. It installs beside the current app.
 
           **Which file?** The `.AppImage` runs anywhere (make it executable, then open it) and updates itself; or the `.deb` (Ubuntu, Debian, Mint).
 
@@ -76,12 +77,12 @@ jobs:
             gh release edit "$tag" --target "$SHA" --prerelease --notes-file notes.md
           else
             gh release create "$tag" out/* --target "$SHA" --prerelease \
-              --title "PencilPilot native beta $VERSION" --notes-file notes.md
+              --title "Krayumi native beta $VERSION" --notes-file notes.md
           fi
       - name: Offer it to the installed native betas (the website)
         if: inputs.website
         env:
-          UPDATES_URL: ${{ vars.UPDATES_URL || 'https://pencilpilot.app' }}
+          UPDATES_URL: ${{ vars.UPDATES_URL || 'https://krayumi.com' }}
           WHATS_NEW: ${{ inputs.whats_new }}
         run: |
           if [ -n "$WHATS_NEW" ]; then printf '%s\n' "$WHATS_NEW" > whats-new.txt; else echo "Fixes and improvements." > whats-new.txt; fi

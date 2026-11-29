@@ -1,6 +1,6 @@
 [package]
-name = "pencilpilot-ppstudio"
-description = "The PencilPilot project file (.ppstudio): read and write, with tiled, deduplicated pixels"
+name = "krayumi-ppstudio"
+description = "The Krayumi project file (.ppstudio): read and write, with tiled, deduplicated pixels"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

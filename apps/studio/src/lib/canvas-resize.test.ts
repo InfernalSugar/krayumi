@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { defaultGuides } from '@pencilpilot/paint/guides';
+import { defaultGuides } from '@krayumi/paint/guides';
 import {
 	ANCHORS,
 	ENGINE_MOST,

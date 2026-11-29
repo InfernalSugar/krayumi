@@ -1,5 +1,5 @@
 /**
- * Updates from the website (pencilpilot.app/updates/latest.json, signed: the app installs
+ * Updates from the website (krayumi.com/updates/latest.json, signed: the app installs
  * only what the release key signed). Looks shortly after the app starts and every few
  * hours while it runs, unless Settings says not to; a new version is offered in a corner
  * card (UpdatePrompt), never installed without asking. Installing goes through the open

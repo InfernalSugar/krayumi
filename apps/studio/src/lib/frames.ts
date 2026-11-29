@@ -14,7 +14,7 @@
  * Packets (crates/anim): u32 drawings, then per drawing u32 id, u32 tiles, then per
  * tile i32 x, i32 y and 64×64 RGBA8. The engine packs one drawing as `u32 tiles, …`.
  */
-import type PaintCanvas from '@pencilpilot/paint/PaintCanvas.svelte';
+import type PaintCanvas from '@krayumi/paint/PaintCanvas.svelte';
 
 type Canvas = ReturnType<typeof PaintCanvas>;
 

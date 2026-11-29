@@ -8,16 +8,16 @@ mod common;
 use std::collections::{BTreeMap, HashMap};
 
 use common::{normalise, timeline_json};
-use pencilpilot_together::chat::{chat_body, chat_text, clean_invite, member_colour};
-use pencilpilot_together::js::{from_base64, to_base64};
-use pencilpilot_together::lines::{
+use krayumi_together::chat::{chat_body, chat_text, clean_invite, member_colour};
+use krayumi_together::js::{from_base64, to_base64};
+use krayumi_together::lines::{
     apply_line_edit, decode_lines, diff_lines, encode_lines, line_edits, split_base, with_base,
 };
-use pencilpilot_together::timeline::{
+use krayumi_together::timeline::{
     AudioClip, Camera, Cut, Exposure, Marker, MouthChart, Palette, PaletteColour, Scene, Timeline,
     from_shared, to_shared,
 };
-use pencilpilot_together::{Edit, decode_tile, encode_tile, parse_edit};
+use krayumi_together::{Edit, decode_tile, encode_tile, parse_edit};
 use serde_json::{Value, json};
 
 fn pure() -> Value {

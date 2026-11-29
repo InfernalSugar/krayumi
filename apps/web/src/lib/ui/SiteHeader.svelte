@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import Logo from '@pencilpilot/ui/Logo.svelte';
+	import Logo from '@krayumi/ui/Logo.svelte';
 
 	let {
 		user,
@@ -21,9 +21,9 @@
 </script>
 
 <header class="header">
-	<a class="brand" href="/" aria-label="PencilPilot home">
+	<a class="brand" href="/" aria-label="Krayumi home">
 		<Logo />
-		<span>PencilPilot</span>
+		<span>Krayumi</span>
 	</a>
 	<nav aria-label="Main">
 		{#each links as l (l.href)}

@@ -13,7 +13,7 @@
 //!
 //! ```sh
 //! PP_B1_FIXTURES=/tmp/claude-1000/q7/fx env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
-//!   cargo test --release -p pencilpilot-native --test b1_undo_qa -- --include-ignored --test-threads 1
+//!   cargo test --release -p krayumi-native --test b1_undo_qa -- --include-ignored --test-threads 1
 //! ```
 //! (the test projects: tools/native-qa/b1-ref, `b1-ref make`; `b1-anim-1080` is used.)
 //! `PP_QA_OUT` = a folder for `b1-undo.json`.
@@ -24,9 +24,9 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use pencilpilot_native::shell::engine::frames::ops;
-use pencilpilot_native::shell::engine::{Engine, Phase, Sample, files};
-use pencilpilot_native::state::{Action, State, Tool};
+use krayumi_native::shell::engine::frames::ops;
+use krayumi_native::shell::engine::{Engine, Phase, Sample, files};
+use krayumi_native::state::{Action, State, Tool};
 use ppstudio::Project;
 use serde_json::{Value, json};
 
@@ -44,16 +44,16 @@ fn init() {
     unsafe {
         std::env::set_var("XDG_CONFIG_HOME", d.join("config"));
         std::env::set_var("XDG_STATE_HOME", d.join("state"));
-        std::env::set_var("PENCILPILOT_NO_SYSTEM_WINDOWS", "1");
-        std::env::set_var("PENCILPILOT_NO_SOUND", "1");
-        std::env::set_var("PENCILPILOT_RELAY", "off");
+        std::env::set_var("KRAYUMI_NO_SYSTEM_WINDOWS", "1");
+        std::env::set_var("KRAYUMI_NO_SOUND", "1");
+        std::env::set_var("KRAYUMI_RELAY", "off");
     }
 }
 
 fn answer(p: Option<&Path>) {
     unsafe {
         std::env::set_var(
-            "PENCILPILOT_DIALOG_ANSWER",
+            "KRAYUMI_DIALOG_ANSWER",
             p.map(|p| p.as_os_str().to_owned()).unwrap_or_default(),
         )
     };

@@ -1,6 +1,6 @@
 // Clearer names for the MyPaint pack's brushes, by id (the id never changes, so
 // projects and "My brushes" that use a brush keep working). build.mjs and
-// pencilpilot.mjs both apply them.
+// krayumi.mjs both apply them.
 
 /**
  * Brushes whose names clash with another author's get that author's short name (the
@@ -56,5 +56,5 @@ export const RENAMES = { ...BY, ...TIDY };
 /** A brush's shown name: its clearer name when it has one. */
 export const nameOf = (id, name) => RENAMES[id] ?? name;
 
-/** Categories of PencilPilot's own brushes that the MyPaint pack has none of (shown first). */
+/** Categories of Krayumi's own brushes that the MyPaint pack has none of (shown first). */
 export const OWN_CATEGORIES = [['animation', 'Animation']];

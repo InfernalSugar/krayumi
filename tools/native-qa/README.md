@@ -30,7 +30,7 @@ They are `#[ignore]`d, so a plain `cargo test` (and CI, which has no GPU) skips 
 with:
 
 ```sh
-cargo test --release -p pencilpilot-native --test shell_qa -- --include-ignored --test-threads 1
+cargo test --release -p krayumi-native --test shell_qa -- --include-ignored --test-threads 1
 ```
 
 They don't hard-code where each piece puts its widgets. Each test clicks across a region (a
@@ -79,8 +79,8 @@ Two budget checks run through the library:
 | `canvas_window.py` | The app in a window on its own headless mutter, driven through RemoteDesktop. It reads the app's `--stats` (each frame's oldest input, when it was handed over, when it was shown, the view, the state) and `--save-doc`. Scenarios: `view` (a real stroke at about 305 %, turned 30°, flipped, lands under the pointer; panning, zooming and turning paint nothing), `latency` (pen to screen and the rate while drawing at 165 and 60 Hz), `viewfps` (the rate while panning and zooming), `idle`, `memory` (PSS over 600 strokes, then undo), `playback` (24 fps against each frame's time), `transform` (Select and Transform on about 1400 × 930 of strokes: key to the frame shown for the lift and the commit, the rate and pen to screen while dragging). |
 
 ```sh
-cargo test --release -p pencilpilot-native --test canvas_qa -- --include-ignored --test-threads 1
-python3 -I tools/native-qa/canvas_window.py target/release/pencilpilot target/native-qa/canvas-window [scenario …]
+cargo test --release -p krayumi-native --test canvas_qa -- --include-ignored --test-threads 1
+python3 -I tools/native-qa/canvas_window.py target/release/krayumi target/native-qa/canvas-window [scenario …]
 ```
 
 Measuring notes:
@@ -105,15 +105,15 @@ Measuring notes:
 
 | File | What it does |
 |---|---|
-| `../../apps/native/tests/files_qa.rs` | Through the engine and the File menu's actions, the file dialog answered by `PENCILPILOT_DIALOG_ANSWER`: each test project opens at its size with its layers (names, order, visibility, lock, opacity; also a copy with them varied), fps, length, and pixels (the composite of 5 frames and every layer's drawing against the file's, as `ppstudio render` composites them); open time warm and cold (`PP_QA_DROP_CACHES`); PSS after opening (`pss_after_open`, one project per process with `PP_QA_PSS`); Save as → reopen (the same drawings and sheet, and what today's app needs of a file: `from_project`'s rules); Save after a stroke (time, which drawings changed); unsaved marker and Save first?; the recovery copy (time given to `tick`); recent files; damaged files; the ticks after an open. |
+| `../../apps/native/tests/files_qa.rs` | Through the engine and the File menu's actions, the file dialog answered by `KRAYUMI_DIALOG_ANSWER`: each test project opens at its size with its layers (names, order, visibility, lock, opacity; also a copy with them varied), fps, length, and pixels (the composite of 5 frames and every layer's drawing against the file's, as `ppstudio render` composites them); open time warm and cold (`PP_QA_DROP_CACHES`); PSS after opening (`pss_after_open`, one project per process with `PP_QA_PSS`); Save as → reopen (the same drawings and sheet, and what today's app needs of a file: `from_project`'s rules); Save after a stroke (time, which drawings changed); unsaved marker and Save first?; the recovery copy (time given to `tick`); recent files; damaged files; the ticks after an open. |
 | `../../apps/native/tests/export_qa.rs` | Each format (MP4, WebM, GIF, PNG) from 500 drawings and 20 layers at 4K, through the export dialog's actions with the engine ticked as the window ticks it: time a frame, the peak PSS of the process and FFmpeg, the longest tick; transparency and the sizes offered; Cancel (FFmpeg gone, nothing left behind, exporting again); an FFmpeg that fails part way or can't encode; no FFmpeg (`ffmpeg_missing`, run with it hidden by `bwrap`); where the dialog's buttons are (`export_button_position`, for the windowed runs). |
 | `export_check.py` | An export against the project's frames (`ppstudio render … --every`): videos decoded back with FFmpeg (codec, size, frame rate, frame count, duration, PSNR and mean difference per frame); GIFs frame by frame at each frame's time (a held frame is one longer GIF frame); PNG sequences exactly; `treemem`: a process tree's peak PSS. |
-| `canvas_window.py` | `open-cli` (`pencilpilot <project>`: launch to the first shown frame with it, cold and warm, PSS), `open-menu` (Ctrl+O to shown), `export-window` (the rate, pen to screen and idle frames while and after exporting, 165 and 60 Hz), `quit` (Ctrl+Q closes at once when nothing is unsaved, stays up asking after a stroke), `export-memory` (the whole app's peak PSS, FFmpeg included, while exporting MP4 from both projects), `scrub` (Right/Left taps one display frame apart through an opened project: key to shown, how often the shown frame changes, the frame it ends on). The app's recent files and recovery copies go to the run's folder. |
+| `canvas_window.py` | `open-cli` (`krayumi <project>`: launch to the first shown frame with it, cold and warm, PSS), `open-menu` (Ctrl+O to shown), `export-window` (the rate, pen to screen and idle frames while and after exporting, 165 and 60 Hz), `quit` (Ctrl+Q closes at once when nothing is unsaved, stays up asking after a stroke), `export-memory` (the whole app's peak PSS, FFmpeg included, while exporting MP4 from both projects), `scrub` (Right/Left taps one display frame apart through an opened project: key to shown, how often the shown frame changes, the frame it ends on). The app's recent files and recovery copies go to the run's folder. |
 
 Measuring notes:
 - Recent files and recovery copies always go to the QA folder (`XDG_CONFIG_HOME`, `XDG_STATE_HOME`), never the user's.
-- The system's own windows never open: everything runs on a private D-Bus session with no display (`run.sh` restarts itself in one; `canvas_window.py` runs in its own), with `PENCILPILOT_NO_SYSTEM_WINDOWS=1`, and every dialog is answered by `PENCILPILOT_DIALOG_ANSWER` (empty: cancelled). Show in folder is never pressed.
-- One `PENCILPILOT_DIALOG_ANSWER` answers every dialog, so the windowed export opens a copy of the project and the export's answer is that copy's name (the export swaps the extension).
+- The system's own windows never open: everything runs on a private D-Bus session with no display (`run.sh` restarts itself in one; `canvas_window.py` runs in its own), with `KRAYUMI_NO_SYSTEM_WINDOWS=1`, and every dialog is answered by `KRAYUMI_DIALOG_ANSWER` (empty: cancelled). Show in folder is never pressed.
+- One `KRAYUMI_DIALOG_ANSWER` answers every dialog, so the windowed export opens a copy of the project and the export's answer is that copy's name (the export swaps the extension).
 - PSS in the library tests is the test process: a project's memory is measured one per process.
 - Plain FFmpeg on the reference frames (libx264 CRF 18, yuv420p) gives 40.4 dB (500 drawings) and 35.0 dB (20 layers at 4K) at worst: an export near those adds no loss of its own.
 
@@ -123,7 +123,7 @@ The gate: the current app and the native app share one live session, both ways.
 
 | File | What it does |
 |---|---|
-| `phase6.py` | The scenarios below, every app on a headless mutter of its own, on a private D-Bus session that starts no services (no portal, no notifications), sound servers pointed nowhere, no relays (`PENCILPILOT_RELAY=off` in the current app, `Relays::Off` in the native app and `qa_peer`). |
+| `phase6.py` | The scenarios below, every app on a headless mutter of its own, on a private D-Bus session that starts no services (no portal, no notifications), sound servers pointed nowhere, no relays (`KRAYUMI_RELAY=off` in the current app, `Relays::Off` in the native app and `qa_peer`). |
 | `../../crates/share/examples/qa_peer.rs` | A scripted member: hosts or joins over the session's own protocol, logs every event with its CLOCK_MONOTONIC arrival, sends what the script says (unknown kinds, AI-made content, many members, a snapshot request). |
 | `together_oracle.mjs` | The current app's `together.ts`, bundled as is, as the oracle for the native port: a seeded generator of edits (well made and broken), and what `parseEdit` and `Shared.apply` make of each. |
 
@@ -136,9 +136,9 @@ baseline counts it). A thin peer running `together.ts` in node was the other cho
 app was preferred because it exercises the canvas, the frame store and `share.rs` as shipped.
 
 ```sh
-PP_STUDIO=apps/studio/src-tauri/target/release/pencilpilot-studio \
+PP_STUDIO=apps/studio/src-tauri/target/release/krayumi-studio \
 PP_PEER=target/release/examples/qa_peer PP_PROJECTS=<fixtures.py's folder> \
-PP_NATIVE=target/release/pencilpilot \
+PP_NATIVE=target/release/krayumi \
 python3 -I tools/native-qa/phase6.py /tmp/claude-1000/q6/run [scenario …]
 ```
 

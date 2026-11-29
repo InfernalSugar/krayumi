@@ -134,10 +134,10 @@ checks alone. Decoding is not included.
 ## Calibration
 
 ```sh
-cargo run --release -p pencilpilot-ref-filters --example scan -- \
+cargo run --release -p krayumi-ref-filters --example scan -- \
     apps/web/static/references crates/ref-filters/models/open_nsfw.onnx
 REF_SAMPLES_DIR=$PWD/apps/web/static/references \
-    cargo test --release -p pencilpilot-ref-filters --test samples -- --nocapture
+    cargo test --release -p krayumi-ref-filters --test samples -- --nocapture
 ```
 
 Results on the 159 approved samples: 0 blank, 0 too_faint, 0 too_busy,
@@ -186,7 +186,7 @@ Calibrate with:
 
 ```sh
 # list.tsv: id <TAB> category <TAB> topic <TAB> image path
-cargo run --release -p pencilpilot-ref-filters --example sort_scan -- \
+cargo run --release -p krayumi-ref-filters --example sort_scan -- \
     crates/ref-filters/models/clip-vit-b32 content/topics.json list.tsv
 ```
 

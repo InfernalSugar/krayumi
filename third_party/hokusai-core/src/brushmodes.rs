@@ -310,7 +310,7 @@ pub fn draw_dab_default<S: TiledSurface + ?Sized>(surface: &mut S, dab: &Dab) ->
         }
     };
 
-    // (PencilPilot: each tile's mask first, then the tiles' blends — on every core when there
+    // (Krayumi: each tile's mask first, then the tiles' blends — on every core when there
     // are several and the surface can hand them out together. Tiles don't share pixels, so
     // the result is the same as one after another.)
     let keys: Vec<(i32, i32)> = (ty0..=ty1)
@@ -396,7 +396,7 @@ fn collect_dab_mask(
         return;
     }
     let inv_r2 = 1.0 / (radius * radius);
-    // (PencilPilot: a round dab without the sub-pixel path visits only the pixels within a
+    // (Krayumi: a round dab without the sub-pixel path visits only the pixels within a
     // pixel of its circle on each row — outside it rr > 1 and the mask is 0, as before)
     let round = aspect == 1.0 && r_aa_start < 0.0;
     entries.reserve(((x1 - x0 + 1) * (y1 - y0 + 1)) as usize);
@@ -668,7 +668,7 @@ fn blend_posterize(
 /// A small direct-mapped memo for the pigment blends: within one call the result for a
 /// pixel is a pure function of its four channels and the dab's opacity at it (`opa_a`), so
 /// pixels that repeat — a flat canvas, a dab's solid middle — reuse the first answer
-/// exactly. (Added for PencilPilot: the spectral mix is ~20 `pow`s a pixel.)
+/// exactly. (Added for Krayumi: the spectral mix is ~20 `pow`s a pixel.)
 struct PaintMemo {
     keys: [(u64, u32); 1024],
     vals: [[u16; 4]; 1024],
@@ -932,7 +932,7 @@ pub fn reset_get_color_rng() {
     C_RAND_STATE.with(|s| s.set(1));
 }
 
-/// (PencilPilot) [`c_rand`]'s state, taken out of the thread-local once for a whole sample
+/// (Krayumi) [`c_rand`]'s state, taken out of the thread-local once for a whole sample
 /// and put back after: the same numbers in the same order, without a thread-local access
 /// for every pixel.
 #[inline]
@@ -988,7 +988,7 @@ fn pm_jump(state: u64, mut k: u64) -> u64 {
     acc * state % PM_M
 }
 
-/// (PencilPilot) The pixels the pigment sampler takes when it samples sparsely (radius ≥ 3),
+/// (Krayumi) The pixels the pigment sampler takes when it samples sparsely (radius ≥ 3),
 /// with their masks, in the order the reference visits them — the same pixels, the same
 /// `c_rand` calls, the same generator state after. A tile's pixels with a mask form one
 /// unbroken run on each row (the mask falls off with the distance from the centre); each
@@ -1225,7 +1225,7 @@ pub fn get_color_default<S: TiledSurface + ?Sized>(
     let mut sum_b = 0.0_f32;
     let mut sum_a = 0.0_f32;
 
-    // Per-tile u32 accumulators, like get_color_pixels_legacy. (PencilPilot: the tiles are
+    // Per-tile u32 accumulators, like get_color_pixels_legacy. (Krayumi: the tiles are
     // summed side by side when there are several — each tile's u32 sums don't depend on the
     // others — then added into the floats in the same order as before: the same result.)
     let tiles: Vec<(i32, i32)> = (ty0..=ty1)
@@ -1326,7 +1326,7 @@ pub fn get_color_pigment_default<S: TiledSurface + ?Sized>(
     };
     let random_sample_rate = 1.0_f32 / (7.0 * radius);
     let random_sample_threshold = (random_sample_rate * C_RAND_MAX as f32) as i32;
-    // (PencilPilot: the sparse sweep, the generator held locally — radius ≥ 3 so the mask
+    // (Krayumi: the sparse sweep, the generator held locally — radius ≥ 3 so the mask
     // never takes the sub-pixel path)
     let fast = sample_interval > 1 && radius >= 24.0;
 
@@ -1367,7 +1367,7 @@ pub fn get_color_pigment_default<S: TiledSurface + ?Sized>(
         sum_a += a;
     };
     if fast {
-        // (PencilPilot) which pixels are sampled, tile by tile side by side, then mixed in
+        // (Krayumi) which pixels are sampled, tile by tile side by side, then mixed in
         // the same order as before
         for (p, mask) in pigment_samples(
             surface,

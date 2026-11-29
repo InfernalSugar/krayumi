@@ -2,8 +2,8 @@
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 	import { syncNow } from '#lib/sync.js';
 	import type { PageProps } from './$types';
 
@@ -21,7 +21,7 @@
 	const since = $derived(new Date(data.account.created).toLocaleDateString());
 </script>
 
-<svelte:head><title>Account · PencilPilot</title></svelte:head>
+<svelte:head><title>Account · Krayumi</title></svelte:head>
 
 <div class="pp-page">
 	<span class="pp-eyebrow">Account</span>

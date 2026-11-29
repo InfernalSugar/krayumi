@@ -4,7 +4,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { deflateSync, inflateSync } from 'node:zlib';
-import { engine, png } from '../pencilpilot.mjs';
+import { engine, png } from '../krayumi.mjs';
 
 export const ROOT = resolve(import.meta.dirname, '../../..');
 export const BRUSHES = join(ROOT, 'apps/web/static/brushes');
@@ -206,7 +206,7 @@ export function makeMyb(b, notes) {
 		myb.settings[k] = { base_value: value, inputs: inputs ?? {} };
 	}
 	myb.description = `${b.name}: ${b.description}`;
-	myb.notes = notes ?? `PencilPilot brush library, from ${b.base} (CC0).`;
+	myb.notes = notes ?? `Krayumi brush library, from ${b.base} (CC0).`;
 	myb.parent_brush_name = '';
 	return myb;
 }

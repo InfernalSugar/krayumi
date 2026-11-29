@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Tile from '@pencilpilot/ui/Tile.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
 
 	const pages = [
 		{
@@ -22,7 +22,7 @@
 	];
 </script>
 
-<svelte:head><title>Dev tools · PencilPilot (dev)</title></svelte:head>
+<svelte:head><title>Dev tools · Krayumi (dev)</title></svelte:head>
 
 <div class="pp-page">
 	<span class="pp-eyebrow">Dev only</span>

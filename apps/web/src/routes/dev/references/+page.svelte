@@ -6,7 +6,7 @@
 	let { data }: PageProps = $props();
 </script>
 
-<svelte:head><title>Review references · PencilPilot (dev)</title></svelte:head>
+<svelte:head><title>Review references · Krayumi (dev)</title></svelte:head>
 
 <div class="pp-page">
 	<span class="pp-eyebrow"><a href="/dev">Dev tools</a> · ADR-0003</span>

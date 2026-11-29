@@ -4,7 +4,7 @@ transitions through the real current app and the native app.
 
     python3 -I tools/native-qa/b3.py <out-dir>
 
-Environment: PP_STUDIO (the current app, `pencilpilot-studio`), PP_B3_FILES (the folder
+Environment: PP_STUDIO (the current app, `krayumi-studio`), PP_B3_FILES (the folder
 `apps/native/tests/b3_qa.rs round_trip_in_every_cut` wrote with PP_B3_OUT: the project as the
 current app writes it, `b3-scenes.ppstudio`, and the native app's save of it after editing
 every cut, `b3-native-saved.ppstudio`).

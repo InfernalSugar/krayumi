@@ -86,7 +86,7 @@ test('the replay can be saved as a video', async ({ page }) => {
 		page.waitForEvent('download', { timeout: 30_000 }),
 		page.getByRole('button', { name: 'Save video' }).click()
 	]);
-	expect(video.suggestedFilename()).toMatch(/^pencilpilot-replay-.*\.(mp4|webm)$/);
+	expect(video.suggestedFilename()).toMatch(/^krayumi-replay-.*\.(mp4|webm)$/);
 	const bytes = Buffer.concat(await (await video.createReadStream()).toArray());
 	expect(bytes.length).toBeGreaterThan(1000);
 	await expect(page.getByRole('button', { name: 'Save video' })).toBeEnabled();

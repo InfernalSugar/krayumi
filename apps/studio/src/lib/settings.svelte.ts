@@ -4,10 +4,10 @@
  * the app's data folder (`settings.json`, via the Rust side, which also reads
  * `versionsKept`, `frameMemoryMb` and `framesFolder`); in a plain browser (tests,
  * previews) in localStorage. The pen's pressure curve keeps its own place
- * (`@pencilpilot/paint/pressure`), shared with the website's studio.
+ * (`@krayumi/paint/pressure`), shared with the website's studio.
  */
-import type { StudioLayout } from '@pencilpilot/paint/Studio.svelte';
-import type { CursorStyle, Unit } from '@pencilpilot/paint/view-prefs';
+import type { StudioLayout } from '@krayumi/paint/Studio.svelte';
+import type { CursorStyle, Unit } from '@krayumi/paint/view-prefs';
 import type { ExportFormat } from './exporting';
 import { cleanOnion, ONION_DEFAULTS, type OnionSettings } from './onion';
 import { loadKeymap, type Keymap } from './shortcuts';

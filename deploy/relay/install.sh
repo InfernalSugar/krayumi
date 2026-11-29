@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Set up PencilPilot's relay on a fresh Ubuntu/Debian VPS (e.g. Hostinger KVM 1 or 2).
+# Set up Krayumi's relay on a fresh Ubuntu/Debian VPS (e.g. Hostinger KVM 1 or 2).
 #
 #   sudo ./install.sh relay.yourdomain.com you@yourdomain.com
 #

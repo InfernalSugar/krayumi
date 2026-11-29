@@ -1,7 +1,7 @@
 //! Zero-shot match pictures against prompts with the CLIP sorter model.
 //!
 //! ```sh
-//! cargo run --release -p pencilpilot-ref-filters --example clip_probe -- \
+//! cargo run --release -p krayumi-ref-filters --example clip_probe -- \
 //!     crates/ref-filters/models/clip-vit-b32 pic1.jpg pic2.jpg -- "a photo of a cat" "a cartoon dog"
 //! ```
 

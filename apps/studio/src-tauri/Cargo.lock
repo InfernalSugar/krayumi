@@ -2540,6 +2540,70 @@ dependencies = [
 ]
 
 [[package]]
+name = "krayumi-anim"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "krayumi-ppstudio",
+]
+
+[[package]]
+name = "krayumi-export"
+version = "0.1.0"
+dependencies = [
+ "gif",
+ "libc",
+ "png",
+ "serde",
+]
+
+[[package]]
+name = "krayumi-ppstudio"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "serde",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
+name = "krayumi-share"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "bytes",
+ "data-encoding",
+ "iroh",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "krayumi-studio"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "gif",
+ "krayumi-anim",
+ "krayumi-export",
+ "krayumi-ppstudio",
+ "krayumi-share",
+ "png",
+ "qrcode",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-process",
+ "tauri-plugin-updater",
+ "tokio",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3477,70 +3541,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6305423e0e7738146434843d1694d621cce767262b2a86910beab705e4493d9"
 dependencies = [
  "base64ct",
-]
-
-[[package]]
-name = "pencilpilot-anim"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "pencilpilot-ppstudio",
-]
-
-[[package]]
-name = "pencilpilot-export"
-version = "0.1.0"
-dependencies = [
- "gif",
- "libc",
- "png",
- "serde",
-]
-
-[[package]]
-name = "pencilpilot-ppstudio"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "serde",
- "serde_json",
- "zip",
-]
-
-[[package]]
-name = "pencilpilot-share"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "bytes",
- "data-encoding",
- "iroh",
- "rand 0.9.5",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "pencilpilot-studio"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "gif",
- "pencilpilot-anim",
- "pencilpilot-export",
- "pencilpilot-ppstudio",
- "pencilpilot-share",
- "png",
- "qrcode",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-process",
- "tauri-plugin-updater",
- "tokio",
 ]
 
 [[package]]

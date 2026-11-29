@@ -1,32 +1,32 @@
 //! The header: the mark and the project's title, the File and View menus, the workspace
 //! tabs, Undo and Redo, Draw together and Export (the design's FullApp header).
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::{Laid, Style};
-use pencilpilot_ui::theme::alpha;
-use pencilpilot_ui::ui::{Frame, Rect, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::{Laid, Style};
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Rect, id};
 
 use crate::shell::engine::files;
 use crate::state::{Action, State, Workspace};
 
 // (the theme's colours: light or dark, as Settings says)
 fn disabled() -> [f32; 4] {
-    pencilpilot_ui::theme::current().disabled
+    krayumi_ui::theme::current().disabled
 }
 fn tab_off() -> [f32; 4] {
-    pencilpilot_ui::theme::current().label
+    krayumi_ui::theme::current().label
 }
 fn lilac() -> [f32; 4] {
-    pencilpilot_ui::theme::current().lilac
+    krayumi_ui::theme::current().lilac
 }
 fn pressed() -> [f32; 4] {
-    pencilpilot_ui::theme::current().pressed
+    krayumi_ui::theme::current().pressed
 }
 fn subtle() -> [f32; 4] {
-    pencilpilot_ui::theme::current().subtle
+    krayumi_ui::theme::current().subtle
 }
 fn tablist() -> [f32; 4] {
-    pencilpilot_ui::theme::current().tablist
+    krayumi_ui::theme::current().tablist
 }
 
 /// The mark's pencil, Undo's and Redo's arrows.
@@ -53,7 +53,7 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     ("", ""),
     ("Project settings…", ""),
     ("Settings…", "Ctrl+,"),
-    ("About PencilPilot", ""),
+    ("About Krayumi", ""),
     ("", ""),
     ("Start page", ""),
     ("Quit", "Ctrl+Q"),
@@ -62,7 +62,7 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
 /// The File menu's items the shell carries out itself (its own windows), not the engine.
 pub const NEW_DIALOG: &str = "New…";
 pub const SETTINGS: &str = "Settings…";
-pub const ABOUT: &str = "About PencilPilot";
+pub const ABOUT: &str = "About Krayumi";
 pub const PROJECT_SETTINGS: &str = "Project settings…";
 pub const START_PAGE: &str = "Start page";
 
@@ -427,8 +427,8 @@ pub(crate) fn mix(a: [f32; 4], b: [f32; 4], k: f32) -> [f32; 4] {
 /// file's tests and the tool column's).
 #[cfg(test)]
 pub(crate) mod harness {
-    use pencilpilot_gpu::{DmabufImage, Error, Gpu, Quad, Renderer2d};
-    use pencilpilot_ui::ui::{Key, Rect, Ui};
+    use krayumi_gpu::{DmabufImage, Error, Gpu, Quad, Renderer2d};
+    use krayumi_ui::ui::{Key, Rect, Ui};
 
     use crate::shell::layout;
     use crate::state::State;
@@ -619,7 +619,7 @@ mod tests {
     }
 
     fn ctrl(h: &mut Harness, name: &str, shift: bool) {
-        h.ui.key(pencilpilot_ui::ui::Key {
+        h.ui.key(krayumi_ui::ui::Key {
             name: name.into(),
             text: None,
             ctrl: true,
@@ -689,7 +689,7 @@ mod tests {
     }
 
     fn save_first() -> files::Question {
-        use pencilpilot_ui::ui::Kind;
+        use krayumi_ui::ui::Kind;
         files::Question {
             title: "Save the changes to Ember first?".into(),
             detail: "Your changes are lost if you don’t save them.".into(),

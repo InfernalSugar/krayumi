@@ -1,7 +1,7 @@
 //! Every bundled brush paints exactly what the published engine (hokusai-core 0.3.0) paints:
-//! PencilPilot's copy in `third_party/hokusai-core` is faster, not different.
+//! Krayumi's copy in `third_party/hokusai-core` is faster, not different.
 //! `fixtures/engine_fingerprints.txt` was made with the published crate (see
-//! `third_party/hokusai-core/PENCILPILOT.md`); each brush is painted twice in a row, in name
+//! `third_party/hokusai-core/KRAYUMI.md`); each brush is painted twice in a row, in name
 //! order, on one thread, as it was then (brushes that sample colour at random paint the two
 //! differently, the same way each time).
 

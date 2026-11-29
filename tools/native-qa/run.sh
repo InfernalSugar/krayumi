@@ -21,8 +21,8 @@ set -uo pipefail
 # Everything runs on a private D-Bus session with no display: the system's own windows (the
 # file dialog through the desktop portal, the file manager) can never reach a real screen.
 if [ -z "${PP_QA_PRIVATE_BUS:-}" ]; then
-  exec env -u DISPLAY -u WAYLAND_DISPLAY PP_QA_PRIVATE_BUS=1 PENCILPILOT_NO_SYSTEM_WINDOWS=1 \
-    PENCILPILOT_DIALOG_ANSWER= dbus-run-session -- "$0" "$@"
+  exec env -u DISPLAY -u WAYLAND_DISPLAY PP_QA_PRIVATE_BUS=1 KRAYUMI_NO_SYSTEM_WINDOWS=1 \
+    KRAYUMI_DIALOG_ANSWER= dbus-run-session -- "$0" "$@"
 fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
 here="$root/tools/native-qa"
@@ -31,8 +31,8 @@ mkdir -p "$out/native" "$out/design" "$out/compare" "$out/frames"
 cd "$root"
 
 echo "== build"
-cargo build --release -p pencilpilot-native 2>&1 | tail -1
-bin="${CARGO_TARGET_DIR:-$root/target}/release/pencilpilot"
+cargo build --release -p krayumi-native 2>&1 | tail -1
+bin="${CARGO_TARGET_DIR:-$root/target}/release/krayumi"
 
 echo "== native renders"
 for ws in animate draw colour review; do
@@ -52,7 +52,7 @@ if [ "${SKIP_TESTS:-0}" != 1 ]; then
   echo "== interaction tests"
   rm -f "$out/sweeps.log"
   PP_QA_LOG="$out/sweeps.log" PP_SAVE="$out/frames" \
-    cargo test --release -p pencilpilot-native --test shell_qa -- --include-ignored --test-threads 1 \
+    cargo test --release -p krayumi-native --test shell_qa -- --include-ignored --test-threads 1 \
     >"$out/tests.txt" 2>&1
   grep -E "^test |test result" "$out/tests.txt"
 fi
@@ -65,7 +65,7 @@ fi
 if [ "${SKIP_CANVAS:-0}" != 1 ]; then
   echo "== the canvas (step 4): library tests"
   PP_QA_OUT="$out/canvas" \
-    cargo test --release --no-fail-fast -p pencilpilot-native --test canvas_qa --test canvas_tools_qa --test canvas_frames_qa -- --include-ignored --test-threads 1 \
+    cargo test --release --no-fail-fast -p krayumi-native --test canvas_qa --test canvas_tools_qa --test canvas_frames_qa -- --include-ignored --test-threads 1 \
     >"$out/canvas-tests.txt" 2>&1
   grep -E "^test |test result" "$out/canvas-tests.txt"
   if [ "${SKIP_HEADLESS:-0}" != 1 ]; then
@@ -81,19 +81,19 @@ if [ "${SKIP_FILES:-0}" != 1 ]; then
   refs="$out/refs"
   [ -f "$fx/drawings500.ppstudio" ] || python3 tools/baseline/fixtures.py "$fx"
   cli="${CARGO_TARGET_DIR:-$root/target}/release/ppstudio"
-  [ -x "$cli" ] || cargo build -q --release -p pencilpilot-ppstudio-cli
+  [ -x "$cli" ] || cargo build -q --release -p krayumi-ppstudio-cli
   for n in empty layers20-4k drawings500; do
     [ -f "$refs/$n/0001.png" ] || "$cli" render "$fx/$n.ppstudio" "$refs/$n" --every >/dev/null
   done
   PP_QA_FIXTURES="$fx" PP_QA_REFS="$refs" PP_QA_OUT="$out/files" \
     PP_QA_DROP_CACHES="${DROP_CACHES:-}" \
-    cargo test --release --no-fail-fast -p pencilpilot-native --test files_qa --test export_qa -- --include-ignored --test-threads 1 \
+    cargo test --release --no-fail-fast -p krayumi-native --test files_qa --test export_qa -- --include-ignored --test-threads 1 \
     >"$out/files-tests.txt" 2>&1
   grep -E "^test |test result" "$out/files-tests.txt"
   # one project per process for memory
   for n in empty layers20-4k drawings500; do
     PP_QA_PSS=$n PP_QA_FIXTURES="$fx" PP_QA_OUT="$out/files" \
-      cargo test -q --release -p pencilpilot-native --test files_qa pss_after_open -- --include-ignored >/dev/null 2>&1
+      cargo test -q --release -p krayumi-native --test files_qa pss_after_open -- --include-ignored >/dev/null 2>&1
   done
   # no FFmpeg: hidden from the test in a mount namespace
   if command -v bwrap >/dev/null; then

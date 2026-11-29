@@ -6,7 +6,7 @@
 //!
 //! Ignored by a plain `cargo test`; run inside `env -u DISPLAY -u WAYLAND_DISPLAY
 //! dbus-run-session -- …` with
-//! `PP_QA_FIXTURES=<phase4.py fixtures dir> PP_QA_OUT=<dir> cargo test --release -p pencilpilot-native --test phase4_export_qa -- --include-ignored --test-threads 1`,
+//! `PP_QA_FIXTURES=<phase4.py fixtures dir> PP_QA_OUT=<dir> cargo test --release -p krayumi-native --test phase4_export_qa -- --include-ignored --test-threads 1`,
 //! then `python3 -I tools/native-qa/phase4.py audio-check <video> <fixtures> sound --cut S,C`
 //! on the videos and `psd_check.py` on the PSD (as `PP_QA_OUT/README` lists).
 
@@ -15,9 +15,9 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use pencilpilot_native::shell::engine::export::{Format, Status, ops};
-use pencilpilot_native::shell::engine::{Engine, files};
-use pencilpilot_native::state::{Action, State};
+use krayumi_native::shell::engine::export::{Format, Status, ops};
+use krayumi_native::shell::engine::{Engine, files};
+use krayumi_native::state::{Action, State};
 
 fn out_dir() -> PathBuf {
     let d = std::env::var_os("PP_QA_OUT")
@@ -41,8 +41,8 @@ fn init() {
         unsafe {
             std::env::set_var("XDG_CONFIG_HOME", d.join("config"));
             std::env::set_var("XDG_STATE_HOME", d.join("state"));
-            std::env::set_var("PENCILPILOT_NO_SYSTEM_WINDOWS", "1");
-            std::env::set_var("PENCILPILOT_NO_SOUND", "1");
+            std::env::set_var("KRAYUMI_NO_SYSTEM_WINDOWS", "1");
+            std::env::set_var("KRAYUMI_NO_SOUND", "1");
         }
     });
 }
@@ -50,7 +50,7 @@ fn init() {
 fn answer(p: Option<&Path>) {
     unsafe {
         std::env::set_var(
-            "PENCILPILOT_DIALOG_ANSWER",
+            "KRAYUMI_DIALOG_ANSWER",
             p.map(|p| p.as_os_str().to_owned()).unwrap_or_default(),
         )
     };

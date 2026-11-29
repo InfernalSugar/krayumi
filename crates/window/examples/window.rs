@@ -1,9 +1,9 @@
 //! A window that changes colour every frame and prints its frame rate each second:
-//! `cargo run --release -p pencilpilot-window --example window` (opens on your screen).
+//! `cargo run --release -p krayumi-window --example window` (opens on your screen).
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let gpu = pencilpilot_gpu::Gpu::new()?;
-    let mut win = pencilpilot_window::Window::new(&gpu, "PencilPilot")?;
+    let gpu = krayumi_gpu::Gpu::new()?;
+    let mut win = krayumi_window::Window::new(&gpu, "Krayumi")?;
     println!("{}", gpu.info.name);
     let (mut n, mut shown, mut t0) = (0u32, 0usize, std::time::Instant::now());
     while win.is_open() {

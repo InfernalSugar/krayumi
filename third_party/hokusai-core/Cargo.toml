@@ -43,7 +43,7 @@ repository = "https://github.com/reearth/hokusai"
 default = ["std"]
 spectral = []
 std = []
-# PencilPilot: big samples summed tile by tile on every core (same result)
+# Krayumi: big samples summed tile by tile on every core (same result)
 parallel = ["dep:rayon", "std"]
 
 [lib]

@@ -1,8 +1,8 @@
 //! How long the GPU takes to composite a 4K picture of 20 layers (for tuning the shader).
 //! Ignored by default (needs a GPU):
-//! `cargo test --release -p pencilpilot-gpu --test layers_speed -- --ignored --nocapture`
+//! `cargo test --release -p krayumi-gpu --test layers_speed -- --ignored --nocapture`
 
-use pencilpilot_gpu::{Compositor, Gpu, GpuLayer, TilePx};
+use krayumi_gpu::{Compositor, Gpu, GpuLayer, TilePx};
 
 #[test]
 #[ignore]

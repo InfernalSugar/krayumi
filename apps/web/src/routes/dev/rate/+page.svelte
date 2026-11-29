@@ -56,7 +56,7 @@
 </script>
 
 <svelte:window onkeydown={onkey} />
-<svelte:head><title>Rate drawings · PencilPilot (dev)</title></svelte:head>
+<svelte:head><title>Rate drawings · Krayumi (dev)</title></svelte:head>
 
 <div class="pp-page">
 	<span class="pp-eyebrow">Dev only · teach the grader</span>

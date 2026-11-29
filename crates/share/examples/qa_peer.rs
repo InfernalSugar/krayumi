@@ -5,8 +5,8 @@
 //! up to the script, which is how it sends kinds an app doesn't know, AI-made content, a
 //! snapshot request, chat, cursors and live strokes.
 //!
-//! cargo run --release -p pencilpilot-share --example qa_peer -- host <name> <log.jsonl>
-//! cargo run --release -p pencilpilot-share --example qa_peer -- join <invite> <name> <log.jsonl>
+//! cargo run --release -p krayumi-share --example qa_peer -- host <name> <log.jsonl>
+//! cargo run --release -p krayumi-share --example qa_peer -- join <invite> <name> <log.jsonl>
 //!
 //! stdout: one JSON line `{"ready":…,"invite":…,"me":…,"members":[…]}`, then one line per
 //! `members` command. The log: one JSON line per event, `t` its arrival in CLOCK_MONOTONIC
@@ -21,7 +21,7 @@
 use std::io::{BufRead, Write};
 use std::time::{Duration, Instant};
 
-use pencilpilot_share::{Event, Identity, Invite, Relays, Session};
+use krayumi_share::{Event, Identity, Invite, Relays, Session};
 use serde_json::{Value, json};
 
 /// CLOCK_MONOTONIC now, in ns (std's `Instant` is that clock on Linux; its debug form

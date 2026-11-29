@@ -2,7 +2,7 @@
     "comment": "MyPaint brush file",
     "group": "",
     "description": "Clean-up pen: A G-pen for clean-up and inking: solid black from the first touch, thin at light pressure and swelling as you press, so lines taper at both ends.",
-    "notes": "PencilPilot Animation set, from deevad-liner (CC0).",
+    "notes": "Krayumi Animation set, from deevad-liner (CC0).",
     "parent_brush_name": "",
     "settings": {
         "anti_aliasing": {
