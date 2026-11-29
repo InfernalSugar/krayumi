@@ -428,5 +428,14 @@ fn the_pills_button_opens_the_brush_settings_and_they_change_the_brush() {
     // the brush then paints see-through
     let mut b = Engine::brush(&sh.s).unwrap();
     tune_brush(&mut b, &sh.s);
-    assert!(b.get(hokusai::BrushSetting::OpaqueMultiply).base_value < 0.1);
+    // (the slider scales the brush's own opacity: brush::set_opacity)
+    let natural = Engine::brush(&{
+        let mut s = sh.s.clone();
+        s.panel.opacity = 100.0;
+        s
+    })
+    .unwrap()
+    .get(hokusai::BrushSetting::Opaque)
+    .base_value;
+    assert!(b.get(hokusai::BrushSetting::Opaque).base_value < natural * 0.1);
 }

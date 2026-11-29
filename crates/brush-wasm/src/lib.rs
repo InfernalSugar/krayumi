@@ -11,6 +11,8 @@ pub struct PaintBrush {
     inner: Brush,
     /// The brush's own radius (log2 px) so size changes are relative to it.
     natural_radius: f32,
+    /// The brush's own `opaque` setting, which the opacity slider scales.
+    natural_opaque: hokusai::SettingValue,
 }
 
 #[wasm_bindgen]
@@ -33,9 +35,11 @@ impl PaintBrush {
     pub fn new(myb_json: &str) -> Result<PaintBrush, JsError> {
         let inner = hokusai::myb::from_str(myb_json).map_err(|e| JsError::new(&e.to_string()))?;
         let natural_radius = inner.get(BrushSetting::Radius).base_value;
+        let natural_opaque = inner.get(BrushSetting::Opaque).clone();
         Ok(Self {
             inner,
             natural_radius,
+            natural_opaque,
         })
     }
 
@@ -55,7 +59,7 @@ impl PaintBrush {
     /// Opacity multiplier 0–1.
     #[wasm_bindgen(js_name = setOpacity)]
     pub fn set_opacity(&mut self, opacity: f32) {
-        self.inner.get_mut(BrushSetting::OpaqueMultiply).base_value = opacity.clamp(0.0, 1.0);
+        brush::set_opacity(&mut self.inner, &self.natural_opaque, opacity);
     }
 
     /// The brush's base radius in canvas pixels at its current size (for the

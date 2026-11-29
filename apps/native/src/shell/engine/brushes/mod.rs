@@ -123,7 +123,7 @@ pub fn setup(
     let mut b = src.clone();
     let natural = b.get(BrushSetting::Radius).base_value;
     b.get_mut(BrushSetting::Radius).base_value = natural + scale.max(0.05).log2();
-    b.get_mut(BrushSetting::OpaqueMultiply).base_value = opacity.clamp(0.0, 1.0);
+    brush::set_opacity(&mut b, src.get(BrushSetting::Opaque), opacity);
     set_brush_rgb(&mut b, rgb[0], rgb[1], rgb[2]);
     b.get_mut(BrushSetting::Eraser).base_value = if eraser { 1.0 } else { 0.0 };
     b
@@ -499,7 +499,10 @@ mod tests {
         let natural = src.get(BrushSetting::Radius).base_value;
         let b = setup(&src, 4.0, 0.5, [10, 20, 30], true);
         assert!((b.get(BrushSetting::Radius).base_value - (natural + 2.0)).abs() < 1e-6);
-        assert_eq!(b.get(BrushSetting::OpaqueMultiply).base_value, 0.5);
+        // the slider scales the brush's own opacity (brush::set_opacity)
+        assert_eq!(b.get(BrushSetting::OpaqueMultiply).base_value, 1.0);
+        let o = src.get(BrushSetting::Opaque).base_value;
+        assert!((b.get(BrushSetting::Opaque).base_value - 0.5 * o).abs() < 1e-6);
         assert_eq!(b.get(BrushSetting::Eraser).base_value, 1.0);
         // the hair brush paints strands until changed; others don't
         assert!(texture(HAIR).strands_on());
