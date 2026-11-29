@@ -49,8 +49,12 @@ pub struct GpuFrames {
     pub catching_up: bool,
     /// the GPU couldn't make a frame: the CPU does until then
     cpu_until: Option<std::time::Instant>,
-    /// when the pen or mouse last reached the canvas (catching up waits for a pause)
+    /// when the pen or mouse last reached the canvas, or a key went to another frame
+    /// (catching up waits for a pause)
     pub input_at: Option<std::time::Instant>,
+    /// tiles of the painter's own picture composited a tick while it catches up: as many as
+    /// take about [`CATCH_UP_MS`] (a tile of many layers with adjustments costs more)
+    pub catch_up_tiles: usize,
     /// styled layers: the style each was last composited with, the styled sources made for
     /// it (forgotten when its style or mask changes), and what styling another of its
     /// drawings takes
@@ -77,6 +81,28 @@ const BACK_OFF: std::time::Duration = std::time::Duration::from_secs(3);
 /// of the window's thread: a press landing behind it waits no longer than that).
 pub const CATCH_UP_TILES: usize = 32;
 
+/// What a tick of the painter's catching up may take of the window's thread.
+pub const CATCH_UP_MS: f64 = 0.8;
+
+/// The painter's own picture catches up a little: about [`CATCH_UP_MS`] of tiles, the count
+/// following what the last took.
+pub fn catch_up_some(e: &mut Engine) {
+    let g = &mut e.frames.gpu;
+    if g.catch_up_tiles == 0 {
+        g.catch_up_tiles = CATCH_UP_TILES;
+    }
+    let n = g.catch_up_tiles;
+    let t = std::time::Instant::now();
+    e.painter.flush_some(n);
+    let ms = t.elapsed().as_secs_f64() * 1e3;
+    let g = &mut e.frames.gpu;
+    if ms > CATCH_UP_MS * 1.5 {
+        g.catch_up_tiles = (n / 2).max(1);
+    } else if ms < CATCH_UP_MS / 2.0 {
+        g.catch_up_tiles = (n * 2).min(4 * CATCH_UP_TILES);
+    }
+}
+
 /// Whether the painter's own picture is to catch up now: the GPU makes the picture, the
 /// frame rests (not playing, not scrubbing, no stroke) and tiles are left.
 pub fn painter_behind(e: &Engine, s: &State) -> bool {
@@ -85,6 +111,7 @@ pub fn painter_behind(e: &Engine, s: &State) -> bool {
         && e.frames.gpu.view.is_none()
         && !e.is_stroking()
         && e.painter.stale_tiles() > 0
+        && !e.painter.styles_pending()
         && e.frames
             .gpu
             .input_at
@@ -112,8 +139,12 @@ pub fn quiet_at(e: &Engine) -> std::time::Instant {
 /// When the painter's own picture is next to catch up (see [`painter_behind`]).
 pub fn catch_up_at(e: &Engine, s: &State) -> Option<std::time::Instant> {
     let g = &e.frames.gpu;
-    let waiting =
-        g.on && !s.playing && g.view.is_none() && !e.is_stroking() && e.painter.stale_tiles() > 0;
+    let waiting = g.on
+        && !s.playing
+        && g.view.is_none()
+        && !e.is_stroking()
+        && e.painter.stale_tiles() > 0
+        && !e.painter.styles_pending();
     let now = std::time::Instant::now();
     waiting.then(|| {
         (now + std::time::Duration::from_millis(8)).max(g.input_at.map_or(now, |t| t + INPUT_QUIET))
@@ -289,6 +320,7 @@ pub fn picture<'a>(e: &'a mut Engine, s: &State, gpu: &Gpu, comp: &mut Composito
 }
 
 fn cpu<'a>(e: &'a mut Engine, s: &State) -> Pic<'a> {
+    e.painter.set_defer_restyle(false);
     if e.frames.gpu.on {
         e.frames.gpu.on = false;
         super::catch_up(e, s);
@@ -318,6 +350,10 @@ fn compose(
         };
     }
     comp.begin_frame();
+    // (a styled layer showing another drawing isn't styled whole on this thread: the GPU
+    // has it styled ahead, on other threads; the painter's own picture is behind for it
+    // until something needs that, which flushes it)
+    e.painter.set_defer_restyle(true);
     let ch = e.painter.take_changes();
     let layers = e.painter.composite_layers();
     let active = e.painter.active_layer();
@@ -453,26 +489,16 @@ fn compose(
             }
         }
     }
-    // styled layers showing what the painter shows: their styled pixels made again where
-    // their paint or mask changed (the painter's restyling marks those as changed some other
-    // way)
+    // styled layers showing what the painter shows: the styled tiles the painter made again
+    // (around a stroke, a mask change)
     for (l, (src, _)) in layers.iter().zip(&now) {
         if !is_styled_in(p, l.id) || viewed(l).is_some() || !comp.has(*src) {
             continue;
         }
-        let mine = |list: &Vec<(u32, Vec<(i32, i32)>)>| {
-            list.iter()
-                .filter(|(id, _)| *id == l.id)
-                .flat_map(|(_, k)| k.clone())
-                .collect::<Vec<_>>()
-        };
-        let mut keys: Vec<(i32, i32)> = other.clone();
-        keys.extend(mine(&ch.colour));
-        keys.extend(mine(&ch.mask));
-        keys.sort_unstable();
-        keys.dedup();
-        for k in keys {
-            comp.put_tile(gpu, *src, k, p.layer_styled_tile(l.id, k))?;
+        for (_, keys) in ch.styled.iter().filter(|(id, _)| *id == l.id) {
+            for &k in keys {
+                comp.put_tile(gpu, *src, k, p.layer_styled_tile(l.id, k))?;
+            }
         }
     }
     comp.invalidate(&other);
@@ -492,7 +518,10 @@ fn compose(
             // a styled layer: its styled pixels (another drawing's styled here, now: going
             // up ahead styles them before they're wanted)
             comp.start(src);
-            match viewed(l) {
+            // (the painter's own styled pixels are left to the threads styling ahead: from
+            // them only once they're there)
+            let pending = e.painter.style_pending(l.id);
+            match viewed(l).or(pending.then_some(l.drawing)) {
                 Some(d) => {
                     let job = job_for(e, l.id);
                     let p = &e.painter;

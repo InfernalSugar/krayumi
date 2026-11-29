@@ -76,6 +76,8 @@ This crate (`pencilpilot-ppstudio`) reads and writes it.
       "mask":  [ { "x": 0, "y": 0, "hash": "51ab…" } ]   // only when the layer has a mask
     }
   },
+  "layerMasks": {                // optional: masks of layers with no drawings of their own
+    "14": [ { "x": 0, "y": 0, "hash": "77c0…" } ] },  // (adjustment layers), by layer id
   "extra": { },                  // the app's own settings (brush, colour…), kept as given
   "timelapse": [ 1795279000000, 1795279004200 ], // optional: when each timelapse picture was taken (ms since 1970)
   "fonts": [ { "family": "My Hand", "file": "5e0c….ttf" } ],  // optional: font files text layers use

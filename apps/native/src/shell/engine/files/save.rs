@@ -172,37 +172,27 @@ fn mask_refs(
 }
 
 /// Editable strokes (the current app's line data, `lines/<drawing>`) that no longer match
-/// their drawing's pixels, so the current app mustn't draw from them again; their drawings'
-/// names, to be left out of the file. As the current app does when other paint lands on
-/// strokes: a line layer painted on otherwise becomes a plain layer (its strokes go: the
-/// painter already cleared `lines`, and a layer whose pixels changed some other way is made
-/// plain here too); a plain layer's strokes kept over its pixels become plain pixels where
-/// its drawing changed.
+/// their drawing's pixels, so the current app mustn't draw from them again: the names of
+/// the drawings whose pixels changed here, to be left out of the file. Every other drawing's
+/// line data stays as the file had it, byte for byte. A line layer one of whose drawings
+/// changed becomes a plain layer (the painter already makes it one when paint lands on it;
+/// one whose pixels changed some other way is made plain here): the current app draws a line
+/// layer's drawings from their strokes, and this app doesn't record strokes as line data. A
+/// plain layer's editable strokes become plain pixels where its drawing changed (the current
+/// app bakes strokes other paint lands on).
 pub fn stale_lines(
     layers: &mut [Layer],
-    base: &[Layer],
     on_layer: &HashMap<u32, HashSet<String>>,
     changed: &HashSet<String>,
 ) -> std::collections::BTreeSet<String> {
-    let mut out = std::collections::BTreeSet::new();
     let none = HashSet::new();
     for l in layers {
         let names = on_layer.get(&l.id).unwrap_or(&none);
         if l.lines && names.iter().any(|n| changed.contains(n)) {
             l.lines = false;
         }
-        if l.lines {
-            continue;
-        }
-        let was_lines = base.iter().any(|b| b.id == l.id && b.lines);
-        out.extend(
-            names
-                .iter()
-                .filter(|n| was_lines || changed.contains(*n))
-                .cloned(),
-        );
     }
-    out
+    changed.iter().cloned().collect()
 }
 
 /// The project as a file's contents (pixels the old file has left out: see
@@ -339,11 +329,13 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
     }
     let cut_name = s.cut_name.clone();
     let mut scenes = m.timeline.scenes.clone();
+    // a still (a file with no scenes, one frame) stays one, as the current app writes them
+    let still = !doc.had_scenes && s.frames <= 1 && e.together.view.ids.is_empty();
     if !doc.had_scenes || scenes.is_empty() {
         scenes = vec![new_scene(&doc.scene_name, Cut::default())];
         doc.scene = 0;
         doc.cut = 0;
-        doc.had_scenes = true;
+        doc.had_scenes = !still;
     }
     let cut: &mut Cut = scenes
         .get_mut(doc.scene)
@@ -537,9 +529,16 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
     // current app writes it: the mask is the layer's)
     let source_has = |h: &str| doc.source.as_ref().is_some_and(|o| o.has_tile(h));
     let mut masks: HashMap<u32, Option<Vec<TileRef>>> = HashMap::new();
+    m.layer_masks.clear();
     for pl in e.painter.layers() {
-        if pl.props.adjust.is_none() {
-            let refs = mask_refs(&e.painter, pl.id, w, h, &mut p, &source_has);
+        let refs = mask_refs(&e.painter, pl.id, w, h, &mut p, &source_has);
+        if pl.props.adjust.is_some() {
+            // an adjustment layer has no drawings: its mask is kept with it (an empty one, as
+            // every adjustment layer starts with, isn't written)
+            if let Some(r) = refs.filter(|r| !r.is_empty()) {
+                m.layer_masks.insert(fid(pl.id), r);
+            }
+        } else {
             masks.insert(fid(pl.id), refs);
         }
     }
@@ -733,13 +732,16 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
             }
         }
     }
-    // editable strokes the pixels no longer follow (see [`stale_lines`])
-    let changed: HashSet<String> = drawings
+    // editable strokes the pixels no longer follow (see [`stale_lines`]): drawings changed
+    // since they were read, and new ones with paint
+    let mut changed: HashSet<String> = drawings
         .iter()
         .filter_map(|(d, _)| {
             let name = name_of(*d);
             let now = &m.drawings.get(&name)?.tiles;
-            let was = store.origin.get(d)?;
+            let Some(was) = store.origin.get(d) else {
+                return (!now.is_empty()).then_some(name);
+            };
             let was: HashSet<(u32, u32, &str)> = was
                 .iter()
                 .filter(|(x, y, _)| on(*x, *y))
@@ -750,7 +752,75 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
             (was != now).then_some(name)
         })
         .collect();
-    p.lines_left_out = stale_lines(&mut m.layers, &base.layers, &on_layer, &changed);
+    // ...but a line layer's drawing changed only by line strokes painted here stays a line
+    // drawing: its line data is the file's and those strokes after it
+    for (d, layer) in &drawings {
+        let name = name_of(*d);
+        let added = e.lines.done(*d);
+        let line_layer = e
+            .painter
+            .layers()
+            .iter()
+            .any(|l| l.id == *layer && l.props.lines);
+        if !changed.contains(&name) || added.is_empty() || !line_layer {
+            continue;
+        }
+        let from_file = store.origin.contains_key(d);
+        let old: Vec<u8> = match doc.source.as_mut() {
+            Some(src) if from_file && src.has(&format!("lines/{name}")) => {
+                match src.entry(&format!("lines/{name}"), ppstudio::LINES_MAX) {
+                    Ok(b) => b,
+                    Err(_) => continue,
+                }
+            }
+            _ => Vec::new(),
+        };
+        let mut strokes = if old.is_empty() {
+            Vec::new()
+        } else {
+            match pencilpilot_together::lines::decode_lines(&old) {
+                Ok(v) => v,
+                Err(_) => continue,
+            }
+        };
+        if !from_file && !old.is_empty() {
+            continue;
+        }
+        strokes.extend(added.iter().map(|s| (*s).clone()));
+        // (drawn again here where it can be: it must make what the drawing shows)
+        let refs: Vec<&pencilpilot_together::lines::LineStroke> = strokes.iter().collect();
+        let px = if e.painter.has_drawing(*d) {
+            e.painter.drawing_rgba(*d)
+        } else {
+            // (put away: from the store's copy)
+            let mut px = vec![0u8; (w * h) as usize * 4];
+            let mut t = vec![0u8; TILE * TILE * 4];
+            for ((tx, ty), dt) in store.decode(*d).unwrap_or_default() {
+                brush::encode_tile(&dt, &mut t);
+                for row in 0..TILE {
+                    let y = ty as usize * TILE + row;
+                    let x0 = tx as usize * TILE;
+                    if tx < 0 || ty < 0 || y >= h as usize || x0 >= w as usize {
+                        continue;
+                    }
+                    let n = TILE.min(w as usize - x0);
+                    let dst = (y * w as usize + x0) * 4;
+                    px[dst..dst + n * 4].copy_from_slice(&t[row * TILE * 4..(row * TILE + n) * 4]);
+                }
+            }
+            px
+        };
+        match super::super::lines::replays(&refs, &px, w, h) {
+            Some(true) => {}
+            // (strokes this app can't draw: from the file, trusted; its own always can be)
+            None if from_file => {}
+            _ => continue,
+        }
+        changed.remove(&name);
+        p.lines
+            .insert(name, pencilpilot_together::lines::encode_lines(&strokes));
+    }
+    p.lines_left_out = stale_lines(&mut m.layers, &on_layer, &changed);
     // the mask tiles kept must be written too: copied from the old file
     m.timeline
         .drawing_kinds
@@ -765,6 +835,25 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
     m.timeline.frames = ppstudio::Timeline::flatten(&scenes, &m.timeline.static_layers);
     if m.timeline.frames.is_empty() {
         m.timeline.frames = vec![Default::default()];
+    }
+    if still {
+        // one frame, no scenes; an adjustment layer's mask in a drawing of its own there (as
+        // the current app keeps a still's: `L<layer>`)
+        m.timeline.frames.truncate(1);
+        m.timeline.frames[0].hold = 1;
+        for (layer, refs) in std::mem::take(&mut m.layer_masks) {
+            let name = format!("L{layer}");
+            m.drawings.insert(
+                name.clone(),
+                Drawing {
+                    tiles: Vec::new(),
+                    mask: Some(refs),
+                },
+            );
+            m.timeline.frames[0].cels.insert(layer, name);
+        }
+        m.timeline.static_layers.clear();
+        scenes.clear();
     }
     m.timeline.scenes = scenes;
 

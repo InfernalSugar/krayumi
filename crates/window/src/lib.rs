@@ -32,6 +32,7 @@ pub mod clipboard;
 pub mod clock;
 pub mod input;
 mod keyboard;
+pub mod memory;
 pub mod pace;
 
 use std::collections::{HashMap, HashSet};

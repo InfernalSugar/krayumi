@@ -383,6 +383,8 @@ pub struct Changes {
     pub mask: Vec<(u32, Vec<(i32, i32)>)>,
     /// tiles changed some other way: any layer's pixels may have changed there
     pub other: Vec<(i32, i32)>,
+    /// per styled layer: tiles of its styled pixels made again (or gone)
+    pub styled: Vec<(u32, Vec<(i32, i32)>)>,
 }
 
 /// A layer as the compositor combines it ([`Painter::composite_layers`]).
@@ -431,6 +433,11 @@ pub struct Layer {
 struct Styled {
     style: style::LayerStyle,
     tiles: TileMap,
+    /// the drawing they're for
+    drawing: u32,
+    /// not styled whole here ([`Painter::set_defer_restyle`]): only what changed since is
+    /// in `tiles`
+    pending: bool,
 }
 
 /// Styling drawings as a layer styles its own ([`Painter::style_job`]), anywhere.
@@ -770,6 +777,10 @@ pub struct Painter {
     alpha_lock_stroke: bool,
     /// tiles to recomposite (structural changes); strokes use each surface's own set
     dirty: HashSet<TileKey>,
+    /// styled layers' styled tiles made again since the last `take_changes`
+    styled_changes: Vec<(u32, Vec<TileKey>)>,
+    /// a layer showing another drawing isn't styled whole here: the app does it elsewhere
+    defer_restyle: bool,
     /// tiles a compositor of the app's own took ([`Painter::take_changes`]) that this
     /// picture (`rgba`) hasn't been composited for yet: `flush` does them too
     stale: HashSet<TileKey>,
@@ -844,6 +855,8 @@ impl Painter {
             stroke_brush: None,
             alpha_lock_stroke: false,
             dirty: HashSet::new(),
+            styled_changes: Vec::new(),
+            defer_restyle: false,
             stale: HashSet::new(),
             view_hidden: HashSet::new(),
             selection: None,
@@ -1033,7 +1046,20 @@ impl Painter {
             }
             let colour = &l.colour().tiles;
             let mask = l.mask_surface().map(|m| &m.tiles);
-            let kept = l.styled.as_ref().is_some_and(|st| st.style == style);
+            let same_style = l.styled.as_ref().is_some_and(|st| st.style == style);
+            let kept = same_style && l.styled.as_ref().is_some_and(|st| st.drawing == l.drawing);
+            // another drawing showing, styled elsewhere (on other threads): left to the app
+            if same_style && !kept && self.defer_restyle {
+                let drawing = l.drawing;
+                self.unstyle(i);
+                self.layers[i].styled = Some(Box::new(Styled {
+                    style,
+                    tiles: TileMap::new(),
+                    drawing,
+                    pending: true,
+                }));
+                continue;
+            }
             let mut changed: Vec<TileKey> = l.surface.dirty.iter().copied().collect();
             if let Some(m) = &l.mask {
                 changed.extend(m.dirty.iter().copied());
@@ -1069,22 +1095,36 @@ impl Painter {
             if !kept {
                 self.unstyle(i);
             }
+            let drawing = self.layers[i].drawing;
+            let id = self.layers[i].id;
             let st = self.layers[i].styled.get_or_insert_with(|| {
                 Box::new(Styled {
                     style,
                     tiles: TileMap::new(),
+                    drawing,
+                    pending: false,
                 })
             });
+            st.drawing = drawing;
+            let mut made: Vec<TileKey> = Vec::new();
             if let Some((x0, y0, x1, y1)) = span {
                 let inside = |&(x, y): &TileKey| x >= x0 && x <= x1 && y >= y0 && y <= y1;
                 let gone: Vec<TileKey> = st.tiles.keys().filter(|k| inside(k)).copied().collect();
                 for k in gone {
                     st.tiles.remove(&k);
-                    self.dirty.insert(k);
+                    made.push(k);
                 }
             }
-            self.dirty.extend(fresh.keys().copied());
+            made.extend(fresh.keys().copied());
+            // (an app compositing styled pixels of its own takes them from `Changes::styled`;
+            // this picture composites them later)
+            if self.defer_restyle {
+                self.stale.extend(made.iter().copied());
+            } else {
+                self.dirty.extend(made.iter().copied());
+            }
             st.tiles.extend(fresh);
+            self.styled_changes.push((id, made));
         }
     }
 
@@ -2633,6 +2673,15 @@ impl Painter {
         }
         self.push_undo(Edit::Note(id));
         true
+    }
+
+    /// Every note of the step the next undo / redo goes back over (steps joined together
+    /// can hold several).
+    pub fn undo_notes(&self) -> Vec<u32> {
+        self.undo.last().map_or_else(Vec::new, edit_notes)
+    }
+    pub fn redo_notes(&self) -> Vec<u32> {
+        self.redo.last().map_or_else(Vec::new, edit_notes)
     }
 
     /// The app's step the next undo / redo goes back over (0: none).
@@ -5188,7 +5237,9 @@ impl Painter {
     }
 
     pub fn flush(&mut self) -> Option<Rect> {
+        self.finish_styles();
         self.restyle();
+        self.styled_changes.clear();
         self.dirty.extend(self.stale.drain());
         for l in &mut self.layers {
             self.dirty.extend(l.surface.dirty.drain());
@@ -5275,6 +5326,7 @@ impl Painter {
         }
         ch.other = self.dirty.drain().collect();
         self.stale.extend(ch.other.iter().copied());
+        ch.styled = std::mem::take(&mut self.styled_changes);
         ch
     }
 
@@ -5287,6 +5339,10 @@ impl Painter {
     /// Composite up to `most` of those tiles into this picture (on every core natively): it
     /// catches up a little at a time, while nothing else happens.
     pub fn flush_some(&mut self, most: usize) {
+        // (its styled layers are being styled elsewhere: their pixels come first)
+        if self.styles_pending() {
+            return;
+        }
         let keys: Vec<TileKey> = self.stale.iter().copied().take(most).collect();
         for k in &keys {
             self.stale.remove(k);
@@ -5389,7 +5445,7 @@ impl Painter {
     fn style_fresh(&self, l: &Layer) -> bool {
         l.styled
             .as_ref()
-            .is_some_and(|st| st.style == l.props.style)
+            .is_some_and(|st| st.style == l.props.style && !st.pending)
             && l.surface.dirty.is_empty()
             && l.mask.as_ref().is_none_or(|m| m.dirty.is_empty())
             && self.transform.is_none()
@@ -5413,6 +5469,7 @@ impl Painter {
     pub fn layer_styled_tiles(&self, id: u32) -> Vec<((i32, i32), &TilePixels)> {
         self.index_of(id)
             .and_then(|i| self.layers[i].styled.as_ref())
+            .filter(|st| !st.pending)
             .filter(|_| self.index_of(id).is_some_and(|i| self.style_kept(i)))
             .map_or_else(Vec::new, |st| {
                 st.tiles.iter().map(|(k, t)| (*k, &**t)).collect()
@@ -5441,6 +5498,53 @@ impl Painter {
             && l.styled
                 .as_ref()
                 .is_some_and(|st| st.style == l.props.style)
+    }
+
+    /// Don't style a layer whole here when it shows another drawing: an app compositing
+    /// with styled pixels of its own (made ahead on other threads, [`Painter::style_job`])
+    /// needs only what changes after, which is styled here as before (and said in
+    /// [`Changes::styled`]). This picture (`rgba`) is behind for those layers until `flush`,
+    /// which styles them whole first ([`Painter::flush_some`] waits for that). Off: styled
+    /// here, at once.
+    pub fn set_defer_restyle(&mut self, on: bool) {
+        self.defer_restyle = on;
+        if !on {
+            self.finish_styles();
+        }
+    }
+
+    /// Whether a layer's styled pixels are left to the app now
+    /// ([`Painter::set_defer_restyle`]).
+    pub fn style_pending(&self, id: u32) -> bool {
+        self.index_of(id)
+            .and_then(|i| self.layers[i].styled.as_ref())
+            .is_some_and(|st| st.pending)
+    }
+
+    /// Whether any is.
+    pub fn styles_pending(&self) -> bool {
+        self.layers
+            .iter()
+            .any(|l| l.styled.as_ref().is_some_and(|st| st.pending))
+    }
+
+    /// Style here, now, whatever is left to the app.
+    fn finish_styles(&mut self) {
+        for i in 0..self.layers.len() {
+            let l = &self.layers[i];
+            if !l.styled.as_ref().is_some_and(|st| st.pending) {
+                continue;
+            }
+            let fresh = self.styled_tiles(l, &l.colour().tiles);
+            let keys: Vec<TileKey> = fresh.keys().copied().collect();
+            let id = l.id;
+            if let Some(st) = self.layers[i].styled.as_mut() {
+                st.tiles = fresh;
+                st.pending = false;
+            }
+            self.dirty.extend(keys.iter().copied());
+            self.styled_changes.push((id, keys));
+        }
     }
 
     /// What styling another drawing as layer `id` styles its own takes (its style, a copy
@@ -5894,6 +5998,14 @@ fn swap_tiles(tiles: &mut TileMap, snap: Snapshot) -> Snapshot {
 }
 
 /// The drawing an undo step changes (the first one, for a batch; 0 for none).
+fn edit_notes(e: &Edit) -> Vec<u32> {
+    match e {
+        Edit::Note(id) => vec![*id],
+        Edit::Batch(list) => list.iter().flat_map(edit_notes).collect(),
+        _ => Vec::new(),
+    }
+}
+
 fn edit_note(e: &Edit) -> u32 {
     match e {
         Edit::Note(id) => *id,
@@ -9048,5 +9160,53 @@ mod tests {
         assert_eq!((h, s, v), (0.0, 1.0, 1.0));
         let (h, _, _) = rgb_to_hsv(0.0, 0.0, 1.0);
         assert!((h - 2.0 / 3.0).abs() < 1e-6);
+    }
+
+    /// With restyling left to the app, a styled layer showing another drawing isn't styled
+    /// whole here; what changes after is (and said); `flush` styles the rest first, and the
+    /// picture is the one styled at once.
+    #[test]
+    fn deferred_restyling_ends_as_styling_at_once() {
+        let make = |defer: bool| {
+            let mut p = Painter::new(256, 128);
+            let id = p.layers()[0].id;
+            let mut fat = pen();
+            fat.get_mut(BrushSetting::Radius).base_value = 2.5;
+            line(&mut p, &fat, 40.0);
+            let first = p.layer_drawing(id);
+            let mut props = p.layers()[0].props.clone();
+            props.style.stroke.on = true;
+            props.style.stroke.size = 3.0;
+            p.set_layer_props(id, props, false);
+            let _ = p.take_changes();
+            let second = p.new_drawing();
+            assert!(p.show_drawings(&[id, second]));
+            line(&mut p, &fat, 90.0);
+            let _ = p.take_changes();
+            p.set_defer_restyle(defer);
+            assert!(p.show_drawings(&[id, first]));
+            let ch = p.take_changes();
+            (p, id, ch)
+        };
+        let (mut p, id, ch) = make(true);
+        assert!(p.style_pending(id));
+        assert!(
+            ch.styled.iter().all(|(_, k)| k.is_empty()),
+            "nothing styled whole"
+        );
+        assert!(p.layer_styled_tiles(id).is_empty());
+        // a stroke after: styled around it, and said
+        let mut fat = pen();
+        fat.get_mut(BrushSetting::Radius).base_value = 2.5;
+        line(&mut p, &fat, 100.0);
+        let ch = p.take_changes();
+        assert!(ch.styled.iter().any(|(l, k)| *l == id && !k.is_empty()));
+        assert!(p.layer_styled_tile(id, (1, 1)).is_some());
+        p.flush();
+        assert!(!p.style_pending(id));
+        let (mut q, _, _) = make(false);
+        line(&mut q, &fat, 100.0);
+        q.flush();
+        assert_eq!(p.rgba(), q.rgba());
     }
 }

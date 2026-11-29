@@ -463,6 +463,10 @@ fn playback_advances_at_the_frame_rate_and_loops() {
     s.sheet.loop_range = Some((4, 6));
     apply(&mut e, &mut s, &Action::Play);
     tick(&mut e, &mut s, at(3000));
+    // (the frame showing, outside the range, stays until the clock has started: then the
+    // range's first frame, on its time)
+    assert_eq!(s.frame, 47);
+    tick(&mut e, &mut s, at(3000));
     let mut seen = vec![s.frame];
     for k in 1..7 {
         tick(&mut e, &mut s, at(3000 + k * 1000 / 24 + 1));

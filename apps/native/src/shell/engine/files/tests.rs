@@ -467,9 +467,18 @@ fn a_still_opens_as_one_cut() {
     let out = d.join("out.ppstudio");
     assert!(save_to(&mut e, &mut s, &out));
     let back = Project::open(&out).unwrap();
-    assert_eq!(back.manifest.timeline.scenes.len(), 1);
+    // (saved as a still again, as the current app writes one: one frame, no scenes)
+    assert!(back.manifest.timeline.scenes.is_empty());
+    assert_eq!(back.manifest.timeline.frames.len(), 1);
+    assert_eq!(back.manifest.timeline.frames[0].cels.len(), 2);
     assert_eq!(back.manifest.drawings.len(), 2);
     assert!(back.manifest.drawings.keys().all(|k| k.starts_with('D')));
+    // and opens as it was
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    let top2 = s2.sheet.tracks[0].drawing_at(0);
+    let (c, a) = drawing_diff(&p.drawing("L7").unwrap().0, &e2.drawing_rgba(top2));
+    assert!(c <= 1 && a <= 1);
 }
 
 #[test]

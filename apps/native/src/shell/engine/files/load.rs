@@ -411,7 +411,8 @@ fn mask_pixels<R: Read + Seek + Clone>(
 /// The file's layer settings put on the painter's layers (made from the state, top first,
 /// in `file_ids`' order), as the current app restores them (`restoreLayers`): blend,
 /// alpha lock, clipping, style, text and lines, masks (each layer's from the drawing it
-/// shows on the project's first frame, as the current app reads it), adjustment layers,
+/// shows on the project's first frame, as the current app reads it, else kept with the
+/// layer: an adjustment layer's in an animation), adjustment layers,
 /// then groups (the first layer of each starts it, the rest join). Returns the painter
 /// → file layer ids.
 fn restore_layers<R: Read + Seek + Clone>(
@@ -473,17 +474,20 @@ fn restore_layers<R: Read + Seek + Clone>(
         p.clip = l.clip;
         p.style = super::spec::layer_style(l.style.as_ref());
         e.painter.set_layer_props(t.layer, p, false);
-        if l.adjust.is_some() {
-            continue;
-        }
+        // (an adjustment layer's too: from its cel on the first frame, as a still keeps it, or
+        // kept with the layer, as an animation does)
         let mask = first
             .and_then(|f| f.cels.get(&fid))
             .and_then(|d| m.drawings.get(d))
-            .and_then(|d| d.mask.as_ref());
+            .and_then(|d| d.mask.as_ref())
+            .or_else(|| m.layer_masks.get(&fid));
         if let Some(refs) = mask
             && let Some(gray) = mask_pixels(o, refs, w, h)
         {
             e.painter.restore_mask(t.layer, &gray);
+        }
+        if l.adjust.is_some() {
+            continue;
         }
         if let Some(text) = &l.text {
             e.painter.set_text_silent(t.layer, text);
