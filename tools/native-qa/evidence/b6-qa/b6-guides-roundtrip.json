@@ -1,0 +1,69 @@
+{
+  "assist_names": [
+    [
+      "Clean"
+    ],
+    [
+      "Clean"
+    ]
+  ],
+  "extra_assistLayers": [
+    4
+  ],
+  "extra_guides": {
+    "composition": {
+      "flipX": true,
+      "flipY": false,
+      "offset": [
+        0.10000000149011612,
+        -0.05000000074505806
+      ],
+      "preset": "spiral",
+      "scale": 0.800000011920929
+    },
+    "grid": {
+      "kind": "isometric",
+      "on": true,
+      "size": 37.0
+    },
+    "perspective": {
+      "points": 3,
+      "vps": [
+        [
+          60.000003814697266,
+          120.0
+        ],
+        [
+          340.0,
+          120.0
+        ],
+        [
+          123.5,
+          777.25
+        ]
+      ]
+    },
+    "ruler": {
+      "a": [
+        12.0,
+        34.0
+      ],
+      "b": [
+        356.0,
+        250.5
+      ],
+      "on": true
+    },
+    "symmetry": {
+      "c": [
+        180.0,
+        120.0
+      ],
+      "mode": "radial",
+      "n": 8.0
+    }
+  },
+  "file": "/home/infernalsugar/Drive/Projects/pp-b6-qa/target/b6qa/out/b6-guides.ppstudio",
+  "file_reads_back_the_same": true,
+  "opened_same": true
+}

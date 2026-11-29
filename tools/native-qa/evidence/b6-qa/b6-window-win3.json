@@ -1,0 +1,46 @@
+{
+ "liquify4k": {
+  "tool": "Liquify",
+  "drag": {
+   "rate": {
+    "framesShown": 25,
+    "busyIntervals": 23,
+    "fps": 165.0,
+    "intervalMs": {
+     "p50": 6.05,
+     "p99": 6.28,
+     "max": 6.28
+    },
+    "missed": 0,
+    "stallsMs": [
+     2373.1
+    ]
+   },
+   "latency": {
+    "fromReceivedMs": {
+     "n": 25,
+     "p50": 8.77,
+     "p99": 2376.08,
+     "max": 2376.08
+    },
+    "fromEventTimeMs": {
+     "n": 25,
+     "p50": 9.29,
+     "p99": 2376.57,
+     "max": 2376.57
+    },
+    "fromHandedToCompositorMs": {
+     "n": 25,
+     "p50": 3.1,
+     "p99": 5.17,
+     "max": 5.17
+    }
+   },
+   "frames": 25
+  },
+  "framesWithInputAfterPenUp": 1,
+  "lastInputFrameAfterPenUpMs": 15.7,
+  "load": "7.74 5.52 4.49 9/1928 1284640",
+  "seconds": 21.5
+ }
+}
