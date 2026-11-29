@@ -60,6 +60,12 @@ impl Quad {
         self
     }
 
+    /// A canvas quad showing the second picture at `opacity` (0–1), over what's under it.
+    pub fn second_faded(mut self, opacity: f32) -> Quad {
+        self.params[2] = 2.0 + opacity.clamp(0.0, 1.0);
+        self
+    }
+
     /// Its rectangle (x, y, w, h), for checks.
     pub fn rect_xywh(&self) -> [f32; 4] {
         self.rect

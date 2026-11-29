@@ -1,0 +1,41 @@
+{
+ "studio-resave": {
+  "diffs": [],
+  "pass": true,
+  "scenes": [
+   "Opening",
+   "Chase",
+   "Ending"
+  ],
+  "cuts": [
+   "Wide \u00b7 0.5 s",
+   "Close \u00b7 0.5 s",
+   "Reverse \u00b7 0.5 s"
+  ]
+ },
+ "native-vs-project": {
+  "diffs": [],
+  "pass": true,
+  "painted": [
+   "D10",
+   "D14",
+   "D18",
+   "D2",
+   "D22",
+   "D6"
+  ]
+ },
+ "studio-of-native": {
+  "diffs": [],
+  "pass": true,
+  "scenes": [
+   "Opening",
+   "Chase",
+   "Ending"
+  ],
+  "cuts": [
+   "Last \u00b7 0.5 s"
+  ]
+ },
+ "pass": true
+}

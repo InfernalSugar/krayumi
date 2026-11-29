@@ -29,12 +29,18 @@ pub struct Snap {
     tracks: BTreeMap<u32, (char, Vec<Cel>)>,
     loop_range: Option<(u32, u32)>,
     clips: Vec<SoundClip>,
+    /// every scene and cut (the open one's slot out of date: `tracks` are its), which was
+    /// open, and the model's edits then
+    scenes: std::sync::Arc<Vec<super::cuts::SceneData>>,
+    at: (usize, usize),
+    rev: u64,
 }
 
 impl Snap {
     /// The same timeline (a clip's waveform arriving isn't a change).
     fn same(&self, o: &Snap) -> bool {
         self.tracks == o.tracks
+            && self.rev == o.rev
             && self.loop_range == o.loop_range
             && self.clips.len() == o.clips.len()
             && self
@@ -77,6 +83,9 @@ fn snap(e: &Engine, s: &State) -> Snap {
         tracks,
         loop_range: s.sheet.loop_range,
         clips: s.sound.clips.clone(),
+        scenes: s.cuts.scenes.clone(),
+        at: (s.cuts.scene, s.cuts.cut),
+        rev: s.cuts.rev,
     }
 }
 
@@ -181,8 +190,53 @@ fn step(e: &mut Engine, s: &mut State, redo: bool) -> bool {
     true
 }
 
-/// The timeline put back as `to` has it.
+/// The timeline put back as `to` has it. The cut open stays open (if it's still there), as
+/// in the current app: a step from another cut changes that cut.
 fn put(e: &mut Engine, s: &mut State, to: &Snap) {
+    let here = (s.cuts.scene, s.cuts.cut);
+    let elsewhere = to.at != here || to.rev != s.cuts.rev;
+    let mut to = to.clone();
+    if elsewhere {
+        // the scenes as they were, the step's cut's tracks in its slot; then the cut open
+        // here put in the sheet from them
+        let mut scenes = (*to.scenes).clone();
+        if let Some(c) = scenes
+            .get_mut(to.at.0)
+            .and_then(|sc| sc.cuts.get_mut(to.at.1))
+        {
+            c.tracks = to
+                .tracks
+                .iter()
+                .filter(|(_, (k, cels))| *k == 'S' || !cels.is_empty())
+                .map(|(l, (_, cels))| (*l, cels.clone()))
+                .collect();
+        }
+        // (the open scene's clips: the step's if it was in this scene, else as they are)
+        if to.at.0 != here.0 {
+            if let Some(sc) = scenes.get_mut(to.at.0) {
+                sc.audio = to.clips.clone();
+            }
+            to.clips = s.sound.clips.clone();
+        }
+        s.cuts.scenes = std::sync::Arc::new(scenes);
+        s.cuts.rev = to.rev;
+        s.cuts.clamp();
+        if (s.cuts.scene, s.cuts.cut) != here || here.0 != to.at.0 {
+            // (the scene open went: the one now open brings its clips)
+            if s.cuts.scene != here.0 {
+                to.clips = s.cuts.scenes[s.cuts.scene].audio.clone();
+            }
+        }
+        let open = s.cuts.open_cut().clone();
+        for (l, (kind, _)) in to.tracks.clone() {
+            to.tracks
+                .insert(l, (kind, open.tracks.get(&l).cloned().unwrap_or_default()));
+        }
+        for (l, cels) in &open.tracks {
+            to.tracks.entry(*l).or_insert(('C', cels.clone()));
+        }
+    }
+    let to = &to;
     let set = |t: &mut super::Track| match to.tracks.get(&t.layer) {
         Some((kind, cels)) => {
             t.kind = *kind;
@@ -221,7 +275,13 @@ fn put(e: &mut Engine, s: &mut State, to: &Snap) {
         }
     }
     s.sound.clips = clips;
+    if elsewhere {
+        let n = super::cuts::cut_len(s.cuts.open_cut(), &super::cuts::statics(s));
+        s.frames = n;
+        super::super::sound::scene_changed(e, s);
+    }
     derive(s);
+    super::cuts::refresh(s);
     // each layer shows what the timeline has there now: a drawing a stroke started on a
     // blank frame isn't held for the sheet any more
     let p = &e.painter;

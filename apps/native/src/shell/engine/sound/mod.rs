@@ -191,6 +191,10 @@ impl Slot {
     }
 }
 
+/// A part of an export's sound: its clips (decoded or being decoded, where they start,
+/// their gain), the scene frame it starts from, how many frames.
+pub type ExportPart = (Vec<(Arc<Slot>, i64, f32)>, i64, u32);
+
 /// What the export takes to mix the sound: the clips (their files being decoded or decoded),
 /// from which scene frame, for how many frames, at what rate.
 #[derive(Clone)]
@@ -199,29 +203,40 @@ pub struct ExportSound {
     pub from: i64,
     pub frames: u32,
     pub fps: u32,
+    /// the parts after it, one after another (an export of every scene: each scene's own
+    /// clips, from its start)
+    pub more: Vec<ExportPart>,
 }
 
 impl ExportSound {
     /// Writes the mix to a WAV file in the temporary folder (on the export's thread: it waits
     /// for files still being decoded). None when nothing is heard.
     pub fn write_wav(&self) -> Result<Option<PathBuf>, String> {
-        let clips: Vec<mix::Clip> = self
-            .clips
-            .iter()
-            .filter_map(|(slot, start, gain)| {
-                slot.wait().ok().map(|pcm| mix::Clip {
-                    pcm,
-                    start: *start,
-                    gain: *gain,
-                    muted: false,
+        let decoded = |clips: &[(Arc<Slot>, i64, f32)]| -> Vec<mix::Clip> {
+            clips
+                .iter()
+                .filter_map(|(slot, start, gain)| {
+                    slot.wait().ok().map(|pcm| mix::Clip {
+                        pcm,
+                        start: *start,
+                        gain: *gain,
+                        muted: false,
+                    })
                 })
+                .collect()
+        };
+        let all: Vec<(Vec<mix::Clip>, i64, u32)> =
+            std::iter::once((decoded(&self.clips), self.from, self.frames))
+                .chain(self.more.iter().map(|(c, f, n)| (decoded(c), *f, *n)))
+                .collect();
+        let parts: Vec<mix::Part> = all
+            .iter()
+            .map(|(clips, from, frames)| mix::Part {
+                clips,
+                from: *from,
+                frames: *frames,
             })
             .collect();
-        let parts = [mix::Part {
-            clips: &clips,
-            from: self.from,
-            frames: self.frames,
-        }];
         if !mix::audible(&parts) {
             return Ok(None);
         }
@@ -461,19 +476,33 @@ impl Sounds {
     }
 }
 
-/// The open scene's clips and where the open cut starts in it, from the file as opened.
-fn scene_clips(e: &Engine) -> Option<(Vec<ppstudio::AudioClip>, i64)> {
-    let doc = &e.files.doc;
-    let base = doc.base.as_ref()?;
-    let scene = base.timeline.scenes.get(doc.scene)?;
-    let statics = &base.timeline.static_layers;
-    let start: i64 = scene
-        .cuts
+/// The open scene's clips (the model's, as the file had them) and where the open cut starts
+/// in it, for a project from a file.
+fn scene_clips(e: &Engine, s: &State) -> Option<(Vec<SoundClip>, i64)> {
+    e.files.doc.base.as_ref()?;
+    let sc = s.cuts.scenes.get(s.cuts.scene)?;
+    Some((
+        sc.audio.clone(),
+        super::frames::cuts::cut_start(s, s.cuts.scene, s.cuts.cut),
+    ))
+}
+
+/// Another scene open (its clips in [`State::sound`]): their files decoded (those not yet),
+/// the output made ready.
+pub fn scene_changed(e: &mut Engine, s: &mut State) {
+    let mut missing: Vec<String> = s
+        .sound
+        .clips
         .iter()
-        .take(doc.cut)
-        .map(|c| c.length(statics) as i64)
-        .sum();
-    Some((scene.audio.clone(), start))
+        .map(|c| c.file.clone())
+        .filter(|f| !f.is_empty() && !e.sound.cache.contains_key(f))
+        .collect();
+    missing.sort();
+    missing.dedup();
+    decode_files(e, s, missing);
+    if s.sound.clips.iter().any(|c| !c.file.is_empty()) {
+        e.sound.player().prepare();
+    }
 }
 
 /// Decodes the files not decoded yet, on a thread of their own, from the project's file (or
@@ -599,22 +628,10 @@ pub fn load_doc(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     let mut changed = false;
     e.sound.doc = Some(s.doc_id);
     e.sound.frame = s.frame;
-    match scene_clips(e) {
+    match scene_clips(e, s) {
         Some((clips, cut_start)) => {
             s.sound = SoundUi {
-                clips: clips
-                    .into_iter()
-                    .map(|c| SoundClip {
-                        name: c.name,
-                        file: c.file,
-                        start: c.start,
-                        gain: c.gain,
-                        muted: c.muted,
-                        frames: 0,
-                        peaks: Arc::default(),
-                        failed: None,
-                    })
-                    .collect(),
+                clips,
                 cut_start,
                 from_file: true,
             };
@@ -627,7 +644,14 @@ pub fn load_doc(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         }
         None => {}
     }
-    let used: HashSet<String> = s.sound.clips.iter().map(|c| c.file.clone()).collect();
+    // (every scene's files are kept decoded: going to another scene needn't wait)
+    let used: HashSet<String> = s
+        .sound
+        .clips
+        .iter()
+        .chain(s.cuts.scenes.iter().flat_map(|sc| sc.audio.iter()))
+        .map(|c| c.file.clone())
+        .collect();
     e.sound.cache.retain(|f, _| used.contains(f));
     let missing: Vec<String> = used
         .into_iter()
@@ -698,7 +722,14 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     let want = if s.playing
         && let Some((t0, from, at)) = e.frames.play_clock()
     {
-        let (a, b) = super::frames::play_range(s);
+        // (the whole scene playing: its frames are the clock's, from the scene's start)
+        let (a, b, cut_start) = match e.frames.scene_play_len() {
+            Some(n) => (0, n.saturating_sub(1), 0),
+            None => {
+                let (a, b) = super::frames::play_range(s);
+                (a, b, s.sound.cut_start)
+            }
+        };
         let clock = Clock {
             t0,
             from,
@@ -709,7 +740,7 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 2 => Mode::PingPong,
                 _ => Mode::Loop,
             },
-            cut_start: s.sound.cut_start,
+            cut_start,
             shift: 0.0,
         };
         // a new play: the frames shown before it say nothing about it
@@ -811,19 +842,57 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
     at.into_iter().min()
 }
 
-/// The sound an export of cut frames `first..=last` mixes (None: nothing to hear).
-pub fn for_export(e: &Engine, s: &State, first: u32, last: u32) -> Option<ExportSound> {
-    let clips: Vec<(Arc<Slot>, i64, f32)> = s
-        .sound
-        .clips
+/// The clips of a scene an export mixes (the open scene's as the timeline has them).
+fn export_clips(e: &Engine, s: &State, si: usize) -> Vec<(Arc<Slot>, i64, f32)> {
+    let clips = if si == s.cuts.scene {
+        &s.sound.clips
+    } else {
+        match s.cuts.scenes.get(si) {
+            Some(sc) => &sc.audio,
+            None => return Vec::new(),
+        }
+    };
+    clips
         .iter()
         .filter(|c| !c.muted && c.gain > 0.0)
         .filter_map(|c| Some((e.sound.cache.get(&c.file)?.clone(), c.start, c.gain)))
-        .collect();
+        .collect()
+}
+
+/// The sound an export of cut frames `first..=last` mixes (None: nothing to hear).
+pub fn for_export(e: &Engine, s: &State, first: u32, last: u32) -> Option<ExportSound> {
+    let clips = export_clips(e, s, s.cuts.scene);
     (!clips.is_empty()).then(|| ExportSound {
         clips,
         from: s.sound.cut_start + first as i64,
         frames: last + 1 - first,
         fps: s.fps.max(1),
+        more: Vec::new(),
+    })
+}
+
+/// The sound an export of whole scenes mixes, one after another (each from its start, its
+/// frames as long as the scene). None: nothing to hear.
+pub fn for_export_scenes(e: &Engine, s: &State, scenes: &[usize]) -> Option<ExportSound> {
+    let mut parts: Vec<ExportPart> = scenes
+        .iter()
+        .map(|&si| {
+            (
+                export_clips(e, s, si),
+                0,
+                super::frames::cuts::scene_len(s, si),
+            )
+        })
+        .collect();
+    if parts.iter().all(|p| p.0.is_empty()) {
+        return None;
+    }
+    let (clips, from, frames) = parts.remove(0);
+    Some(ExportSound {
+        clips,
+        from,
+        frames,
+        fps: s.fps.max(1),
+        more: parts,
     })
 }

@@ -5,6 +5,8 @@ use pencilpilot_gpu::Quad;
 use pencilpilot_ui::text::Style;
 use pencilpilot_ui::ui::{Frame, Rect, id};
 
+use crate::shell::engine::frames::cuts::Camera;
+use crate::shell::view::View;
 use crate::state::{Action, State, Workspace};
 
 // (the theme's colours: light or dark, as Settings says)
@@ -35,6 +37,11 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
     f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(24.0));
     let inner = r.inset(12.0);
     s.view.follow(inner);
+    // playing through a camera: only what's inside it shows, fitted to the card
+    if let Some((v, cam)) = play_view(s, inner) {
+        played(f, r, inner, s, v, cam);
+        return inner;
+    }
     let v = s.view;
     // the whole card shows the view (the desk round the document), its corners rounded
     f.put(
@@ -64,6 +71,95 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
         );
     }
     inner
+}
+
+/// While playing, the view that fits the camera in the card (upright, unflipped), and the
+/// camera: the whole scene playing (every cut through its camera, the whole canvas for a cut
+/// with none), or this cut when it has a camera. None: the view as it is.
+pub fn play_view(s: &State, inner: Rect) -> Option<(View, Camera)> {
+    if !s.playing {
+        return None;
+    }
+    let cam = match &s.cuts.fx {
+        Some(fx) => fx.camera,
+        None => {
+            let c = s.cuts.open_cut().camera?;
+            Camera::of(Some(c), s.view.doc_w, s.view.doc_h)
+        }
+    };
+    let margin = 24.0;
+    let zoom = ((inner.w - 2.0 * margin).max(1.0) / cam.w as f32)
+        .min((inner.h - 2.0 * margin).max(1.0) / cam.h as f32);
+    let v = View {
+        zoom,
+        angle: 0.0,
+        flip: false,
+        pan: (
+            (s.view.doc_w as f32 / 2.0 - (cam.x + cam.w / 2.0) as f32) * zoom,
+            (s.view.doc_h as f32 / 2.0 - (cam.y + cam.h / 2.0) as f32) * zoom,
+        ),
+        fitted: false,
+        ..s.view
+    };
+    Some((v, cam))
+}
+
+/// The frame playing through its camera: the desk round it, the camera's part of the canvas,
+/// and over it a transition's darkening, white or held picture (a dissolve).
+fn played(f: &mut Frame, r: Rect, inner: Rect, s: &State, v: View, cam: Camera) {
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, desk()).radius(24.0));
+    let a = v.to_screen(inner, cam.x as f32, cam.y as f32);
+    let b = v.to_screen(inner, (cam.x + cam.w) as f32, (cam.y + cam.h) as f32);
+    let rr = [a.0, a.1, b.0 - a.0, b.1 - a.1];
+    f.put(Quad::canvas(
+        rr,
+        v.inverse_affine(inner, 1.0),
+        [v.doc_w as f32, v.doc_h as f32],
+        desk(),
+        v.zoom >= 2.0,
+    ));
+    let Some(fx) = &s.cuts.fx else {
+        return;
+    };
+    if let Some((held, alpha)) = &fx.held {
+        // the held frame through its own camera, fitted in this one's place
+        let hc = held.camera;
+        let ([x, y, w, h], _) = hc.place((rr[2] as f64, rr[3] as f64));
+        let (x, y) = (x + rr[0] as f64, y + rr[1] as f64);
+        let kx = held.w as f64 / v.doc_w as f64;
+        let ky = held.h as f64 / v.doc_h as f64;
+        let (sx, sy) = (hc.w / w, hc.h / h);
+        let map = [
+            (sx * kx) as f32,
+            0.0,
+            0.0,
+            (sy * ky) as f32,
+            ((hc.x - x * sx) * kx) as f32,
+            ((hc.y - y * sy) * ky) as f32,
+        ];
+        f.put(
+            Quad::canvas(
+                [x as f32, y as f32, w as f32, h as f32],
+                map,
+                [held.w as f32, held.h as f32],
+                [0.0; 4],
+                false,
+            )
+            .second_faded(*alpha),
+        );
+    }
+    if let Some(d) = fx.dim {
+        f.put(Quad::rect(
+            rr[0],
+            rr[1],
+            rr[2],
+            rr[3],
+            [0.0, 0.0, 0.0, 1.0 - d],
+        ));
+    }
+    if let Some(w) = fx.white {
+        f.put(Quad::rect(rr[0], rr[1], rr[2], rr[3], [1.0, 1.0, 1.0, w]));
+    }
 }
 
 /// What the pill says in each workspace: its title, its line, its button's name.
@@ -200,7 +296,9 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     }
     // right-click: the canvas menu; in Review, what to do with the frame being reviewed
     f.context_area(MENU, card);
-    // the tools' overlays, the selection's menu (instead of this one inside it), their keys
+    // the open cut's camera, then the tools' overlays, the selection's menu (instead of this
+    // one inside it), their keys
+    crate::shell::scenes_ui::overlay(f, card, card.inset(12.0), s);
     crate::shell::engine::tools::overlay::draw(f, card, s);
     let review = s.workspace == Workspace::Review;
     let hints = s.tooling.clone();

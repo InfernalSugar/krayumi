@@ -64,6 +64,16 @@ pub struct GpuFrames {
 }
 
 impl GpuFrames {
+    /// Drawings not wanted on the GPU any more (a cut the whole scene's play has left): let
+    /// go before the next frame, so only the cuts around the one playing are held.
+    pub fn let_go(&mut self, drawings: impl Iterator<Item = u32>) {
+        for d in drawings {
+            self.forget_now.push(drawing_source(d));
+            self.forget_now.push(styled_source(d));
+        }
+        self.warm.done = None;
+    }
+
     /// A layer's mask changed from outside (drawing together): the GPU's copy goes up again.
     pub fn forget_mask(&mut self, layer: u32) {
         self.forget_now.push(mask_source(layer));
@@ -798,6 +808,42 @@ pub fn ahead(
     // (drawings of styled layers go up styled, with their layer)
     let mut styled_want: Vec<(u32, u32)> = Vec::new();
     let mut tiles = 0;
+    // the whole scene playing: the next frames of the scene first, into the next cut too (its
+    // drawings up before its first frame is due)
+    if let (Some(fx), Some(sc)) = (
+        &s.cuts.fx,
+        e.frames.play.as_ref().and_then(|p| p.scene.clone()),
+    ) {
+        let open = (s.cuts.scene, s.cuts.cut);
+        // (looping: round to the scene's start)
+        let wraps = s.strips.play_mode == 1;
+        for k in 1..=24usize {
+            let i = fx.index as usize + k;
+            let i = if wraps { i % sc.len().max(1) } else { i };
+            let Some(o) = sc.get(i) else {
+                break;
+            };
+            let (live, held) = super::live_of(o);
+            let _ = held;
+            if (live.0, live.1) == open {
+                continue;
+            }
+            let pairs = super::cuts::pairs_at(s, live);
+            for (l, d) in pairs.chunks(2).map(|c| (c[0], c[1])) {
+                if d == 0 || want.contains(&d) || is_styled_in(&e.painter, l) {
+                    continue;
+                }
+                if comp.holds(drawing_source(d)) {
+                    continue;
+                }
+                want.push(d);
+                tiles += e.frames.store.tiles_of(d).max(1);
+            }
+            if want.len() >= 16 || tiles >= 1024 {
+                break;
+            }
+        }
+    }
     'frames: for i in 0..n as i64 {
         for k in [i, -i] {
             if k == -i && i == 0 {

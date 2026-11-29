@@ -223,6 +223,9 @@ pub struct State {
     pub export_progress: Option<(u32, u32)>,
     /// the cut's exposure sheet (`shell/engine/frames.rs`)
     pub sheet: crate::shell::engine::frames::Sheet,
+    /// every scene and cut; the open one's tracks are the sheet's
+    /// (`shell/engine/frames/cuts.rs`)
+    pub cuts: crate::shell::engine::frames::cuts::Cuts,
     /// the scene's sound: its clips on the timeline (`shell/engine/sound`)
     pub sound: crate::shell::engine::sound::SoundUi,
     /// drawing together: the session, its members, chat (`shell/engine/together`)
@@ -271,6 +274,7 @@ impl State {
         s.fps = settings.new_fps;
         s.active_layer = 0;
         s.cut_name = "Cut 1".into();
+        s.cuts = Default::default();
         (s.palette_name, s.palette) = crate::shell::engine::files::default_palette();
         s.notes.clear();
         s.to_colour.clear();
@@ -397,6 +401,7 @@ impl State {
             doc_id: 0,
             quit_now: false,
             sheet: crate::shell::engine::frames::Sheet::demo(),
+            cuts: crate::shell::engine::frames::cuts::Cuts::demo(),
             sound: crate::shell::engine::sound::SoundUi::demo(),
             together: Default::default(),
             settings: Default::default(),
