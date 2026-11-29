@@ -109,7 +109,7 @@ const CASES = [
 	{ name: 'heavy', w: 256, h: 192, scale: 0.25, opacity: 1, rgb: [0x10, 0x80, 0x40], firmness: 1.8, smoothing: 1, zoom: 0.5, eraser: false, pts: wiggle },
 	{ name: 'erase', w: 256, h: 192, scale: 1.5, opacity: 0.8, rgb: [0, 0, 0], firmness: 1, smoothing: 0.2, zoom: 1.5, eraser: true, pts: wiggle },
 	{ name: 'tap', w: 128, h: 96, scale: 2, opacity: 1, rgb: [0x20, 0x20, 0x20], firmness: 1, smoothing: 0.2, zoom: 1, eraser: false, pts: tap },
-	{ name: 'top', w: 640, h: 400, scale: 64, opacity: 1, rgb: [0x30, 0x30, 0x60], firmness: 1, smoothing: 0, zoom: 1, eraser: false, pts: wiggle, only: sample }
+	{ name: 'top', w: 640, h: 400, scale: 64, opacity: 1, rgb: [0x30, 0x30, 0x60], firmness: 1, smoothing: 0, zoom: 1, eraser: false, pts: wiggle, only: process.env.PP_B4Q_TOP_ALL ? undefined : sample }
 ];
 
 function setUp(id, scale, opacity, rgb, eraser) {
