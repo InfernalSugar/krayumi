@@ -17,7 +17,9 @@
 //
 // --free also times the free brushes (for information: the budgets bind the library).
 // --strict: exit 1 when a library brush misses a budget, or has a twin.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { availableParallelism, loadavg } from 'node:os';
 import { join } from 'node:path';
 import { BRUSHES, bandsAlone, engine, library, makeMyb, pictures, preview, settingsOf, sizeFactor, style } from './engine.mjs';
@@ -42,6 +44,10 @@ const strict = args.includes('--strict');
 const withFree = args.includes('--free');
 /** CI: no timings (shared runners can't judge milliseconds), the other checks only */
 const noTiming = args.includes('--no-timing');
+/** (internal) one pack's timings, in a process of its own */
+const child = args.includes('--child');
+/** timings measured by the per-pack processes, by brush id */
+const timed = new Map();
 /** each brush is timed this many times and its best kept (other programs' bursts aside) */
 const repeat = Number(opt('--repeat') ?? 3);
 
@@ -148,6 +154,31 @@ function thumb(px, bare) {
 async function main() {
 	const e = await engine();
 	const lib = await library(only);
+	// Timings: each pack in a fresh process of its own (one long run slows down as it
+	// goes, and the packs timed last miss budgets they meet on their own); the other
+	// checks below run here, across all of them at once.
+	const packIds = [...new Set(lib.brushes.map((b) => b.pack))].filter(Boolean);
+	let perPack = false;
+	if (!noTiming && !child && packIds.length > 1) {
+		const dir = mkdtempSync(join(tmpdir(), 'brush-qa-'));
+		try {
+			for (const [i, id] of packIds.entries()) {
+				const out = join(dir, `${id}.json`);
+				const r = spawnSync(
+					process.execPath,
+					[import.meta.filename, '--only', id, '--child', '--repeat', String(repeat), '--json', out],
+					{ stdio: ['ignore', 'ignore', 'inherit'] }
+				);
+				if (r.status !== 0 && r.status !== 1) throw new Error(`timing ${id} failed`);
+				for (const row of JSON.parse(readFileSync(out, 'utf8')).rows) timed.set(row.id, row);
+				process.stdout.write(`\r(timed ${i + 1}/${packIds.length} packs)`);
+			}
+			process.stdout.write('\n');
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+		perPack = true;
+	}
 	const pic = pictures(lib);
 	const list = lib.brushes.map((b) => ({ ...b, src: JSON.stringify(makeMyb(b)) }));
 	if (withFree) {
@@ -156,7 +187,7 @@ async function main() {
 			list.push({ ...b, free: true, src: readFileSync(join(BRUSHES, `${b.id}.myb`), 'utf8') });
 	}
 	// warm the engine up (the first strokes run slower while WASM compiles)
-	if (list.length && !noTiming) measure(e, list[0], list[0].src, pic);
+	if (list.length && !noTiming && (!perPack || withFree)) measure(e, list[0], list[0].src, pic);
 
 	const rows = [];
 	const bare = bandsAlone(e);
@@ -166,9 +197,12 @@ async function main() {
 			`(the machine is busy: load ${loadavg()[0].toFixed(1)} on ${availableParallelism()} threads; timings are the best of ${repeat})`
 		);
 	for (const b of list) {
-		const runs = noTiming
-			? [{ ready: 0, size: 0, frameP50: 0, frameP99: 0, frameMax: 0, lift: 0 }]
-			: Array.from({ length: repeat }, () => measure(e, b, b.src, pic));
+		const t = timed.get(b.id);
+		const runs = t
+			? [t]
+			: noTiming || (perPack && !b.free)
+				? [{ ready: 0, size: 0, frameP50: 0, frameP99: 0, frameMax: 0, lift: 0 }]
+				: Array.from({ length: repeat }, () => measure(e, b, b.src, pic));
 		const best = (k) => Math.min(...runs.map((r) => r[k]));
 		const m = { ...runs[0], ready: best('ready'), frameP50: best('frameP50'), frameP99: best('frameP99'), frameMax: best('frameMax'), lift: best('lift') };
 		const prev = preview(e, b, b.src, pic);
