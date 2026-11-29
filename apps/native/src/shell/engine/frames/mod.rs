@@ -67,6 +67,16 @@ pub mod ops {
     pub const FLIP_KEYS: &str = "Flip keys";
     /// R let go: back to where the flip started
     pub const FLIP_END: &str = "Flip end";
+    /// a sync marker on this frame of the scene, or off it again (Shift+M; the ruler's
+    /// menu says which)
+    pub const MARKER: &str = "Add a marker";
+    pub const MARKER_OFF: &str = "Remove the marker";
+    /// the list of this cut's markers, to go to one
+    pub const MARKERS: &str = "Markers…";
+    /// (while playing: tapping to the sound only adds)
+    pub const MARKER_ADD: &str = "Add a marker now";
+    /// the playhead to a marker: this, then its scene frame
+    pub const MARKER_GO: &str = "Go to marker: ";
     pub const BOIL: &str = "Boil…";
     pub const ALL_ON: [&str; 3] = ["All on ones", "All on twos", "All on threes"];
     pub const DELETE_LAYER: &str = "Delete layer";
@@ -969,6 +979,25 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             start_flip(e, s, name == ops::FLIP_KEYS);
             true
         }
+        Action::Other(name)
+            if name == ops::MARKER || name == ops::MARKER_OFF || name == ops::MARKER_ADD =>
+        {
+            toggle_marker(s, s.frame, name == ops::MARKER_ADD);
+            true
+        }
+        Action::Other(name) if name.starts_with(ops::MARKER_GO) => {
+            let Some(at) = name
+                .strip_prefix(ops::MARKER_GO)
+                .and_then(|x| x.parse::<i64>().ok())
+            else {
+                return false;
+            };
+            let start = cuts::cut_start(s, s.cuts.scene, s.cuts.cut);
+            let f = (at - start).clamp(0, s.frames.saturating_sub(1) as i64);
+            s.frame = f as u32;
+            derive(s);
+            true
+        }
         Action::Other(name) if name == ops::FLIP_END => {
             if let Some(f) = e.frames.flip.take() {
                 s.frame = f.origin;
@@ -998,6 +1027,50 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     }
     show(e, s);
     true
+}
+
+/// A sync marker on `frame` of this cut (placed by scene frame, as the current app's
+/// `toggleMarker`): put there, or taken off if one is (never taken off when `add_only`).
+/// Returns whether one is there now.
+pub fn toggle_marker(s: &mut State, frame: u32, add_only: bool) -> bool {
+    let at = cuts::cut_start(s, s.cuts.scene, s.cuts.cut) + frame as i64;
+    let Ok(at) = u32::try_from(at) else {
+        return false;
+    };
+    let si = s.cuts.scene;
+    let has = s.cuts.open_scene().markers.iter().any(|m| m.frame == at);
+    if has && add_only {
+        return true;
+    }
+    let scenes = s.cuts.edit();
+    let Some(sc) = scenes.get_mut(si) else {
+        return false;
+    };
+    if has {
+        sc.markers.retain(|m| m.frame != at);
+        false
+    } else {
+        sc.markers.push(ppstudio::Marker {
+            frame: at,
+            label: String::new(),
+        });
+        sc.markers.sort_by_key(|m| m.frame);
+        true
+    }
+}
+
+/// This cut's markers: (frame in the cut, label), in order.
+pub fn cut_markers(s: &State) -> Vec<(u32, String)> {
+    let start = cuts::cut_start(s, s.cuts.scene, s.cuts.cut);
+    s.cuts
+        .open_scene()
+        .markers
+        .iter()
+        .filter_map(|m| {
+            let f = m.frame as i64 - start;
+            (f >= 0 && f < s.frames as i64).then(|| (f as u32, m.label.clone()))
+        })
+        .collect()
 }
 
 /// Starts flipping (not while playing): the drawings around this frame on the active layer,

@@ -893,3 +893,47 @@ fn the_onion_skin_follows_its_settings() {
     assert_eq!(c.onion.before_colour, "#e0453a");
     assert_eq!(c.onion.layers, "active");
 }
+
+#[test]
+fn sync_markers_go_on_scene_frames_and_come_off_again() {
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    let act = |e: &mut Engine, s: &mut State, a: Action| {
+        e.apply(s, &a);
+        e.tick(s, Instant::now());
+    };
+    act(&mut e, &mut s, Action::GoToFrame(5));
+    act(&mut e, &mut s, Action::Other(ops::MARKER.into()));
+    act(&mut e, &mut s, Action::GoToFrame(9));
+    // tapped while playing: only adds (twice is still one)
+    act(&mut e, &mut s, Action::Other(ops::MARKER_ADD.into()));
+    act(&mut e, &mut s, Action::Other(ops::MARKER_ADD.into()));
+    let at = |s: &State| -> Vec<u32> { cut_markers(s).into_iter().map(|m| m.0).collect() };
+    assert_eq!(at(&s), [5, 9]);
+    // placed by the scene's frame: the cut's start counts
+    let start = cuts::cut_start(&s, s.cuts.scene, s.cuts.cut);
+    assert_eq!(
+        s.cuts
+            .open_scene()
+            .markers
+            .iter()
+            .map(|m| m.frame as i64)
+            .collect::<Vec<_>>(),
+        [start + 5, start + 9]
+    );
+    // off again; going to one
+    act(&mut e, &mut s, Action::Other(ops::MARKER_OFF.into()));
+    assert_eq!(at(&s), [5]);
+    act(
+        &mut e,
+        &mut s,
+        Action::Other(format!("{}{}", ops::MARKER_GO, start + 5)),
+    );
+    assert_eq!(s.frame, 5);
+    // each one an undo step
+    act(&mut e, &mut s, Action::Undo);
+    assert_eq!(at(&s), [5, 9]);
+    act(&mut e, &mut s, Action::Undo);
+    act(&mut e, &mut s, Action::Undo);
+    assert!(at(&s).is_empty(), "{:?}", at(&s));
+}

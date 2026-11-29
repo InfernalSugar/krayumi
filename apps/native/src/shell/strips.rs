@@ -378,6 +378,18 @@ fn keys(f: &mut Frame, s: &mut State) {
         s.actions
             .push(Action::Other(frames::ops::DUPLICATE_FRAMES.into()));
     }
+    // Shift+M: a sync marker on this frame, or off it (while playing: tapped to the sound,
+    // only added)
+    if f.take_shift_key("m") {
+        s.actions.push(Action::Other(
+            if s.playing {
+                frames::ops::MARKER_ADD
+            } else {
+                frames::ops::MARKER
+            }
+            .into(),
+        ));
+    }
     // Shift+K: the drawing here marked key → breakdown → in-between → none (the current
     // app's `markKind`)
     if f.take_shift_key("k") {
@@ -1011,6 +1023,20 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             Quad::rect(x, g.y + RULER_H - 4.0, (b + 1 - a) as f32 * cw, 4.0, SUN).clip(clip),
         );
     }
+    // the sync markers on this cut's frames (and their labels)
+    for (fr, label) in frames::cut_markers(s) {
+        let x = left + fr as f32 * cw;
+        put(
+            f,
+            Quad::rect(x, g.y + 2.0, 2.0, RULER_H - 4.0, CORAL)
+                .radius(1.0)
+                .clip(clip),
+        );
+        if !label.is_empty() {
+            let l = text(f, &ellipsize(&label, 18), 9.0, 600, CORAL);
+            text_at(f, &l, x + 4.0, g.y + 7.0);
+        }
+    }
     for k in first..last {
         let fnum = k + 1;
         let cx = left + k as f32 * cw;
@@ -1335,8 +1361,31 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     }
     let items = ruler_menu(s, s.strips.menu_frame);
     if let Some(p) = show_menu(f, "strips/ruler-menu", &items) {
-        go_to(s, s.strips.menu_frame);
-        s.actions.push(Action::Other(p));
+        if p == ops::MARKERS {
+            let at = f.pointer();
+            open_above(
+                f,
+                "strips/markers-menu",
+                &markers_menu(s),
+                at.x,
+                at.y,
+                strip,
+            );
+        } else {
+            go_to(s, s.strips.menu_frame);
+            s.actions.push(Action::Other(p));
+        }
+    }
+    let items = markers_menu(s);
+    if let Some(p) = show_menu(f, "strips/markers-menu", &items) {
+        let list = frames::cut_markers(s);
+        if let Some(i) = items[1..]
+            .iter()
+            .position(|m| matches!(m, M::Item(t, _) if *t == p))
+            && let Some((fr, _)) = list.get(i)
+        {
+            go_to(s, *fr);
+        }
     }
 }
 
@@ -1521,12 +1570,36 @@ fn ruler_menu(s: &State, frame: u32) -> Vec<M> {
         Some((a, b)) => format!("Frames {}–{} ×", a + 1, b + 1),
         None => String::new(),
     };
-    vec![
+    let marked = frames::cut_markers(s).iter().any(|(f, _)| *f == frame);
+    let mut v = vec![
         M::Head(format!("Frame {}", frame + 1)),
         item(ops::LOOP_FROM, "In"),
         item(ops::LOOP_TO, "Out"),
         item(ops::CLEAR_LOOP, &range),
-    ]
+        M::Sep,
+        item(
+            if marked { ops::MARKER_OFF } else { ops::MARKER },
+            "Shift+M",
+        ),
+    ];
+    if !frames::cut_markers(s).is_empty() {
+        v.push(item(ops::MARKERS, ""));
+    }
+    v
+}
+
+/// This cut's markers, to go to one: "Frame n" (and its label) each.
+fn markers_menu(s: &State) -> Vec<M> {
+    let mut v = vec![M::Head("Markers".into())];
+    for (f, label) in frames::cut_markers(s) {
+        let t = if label.is_empty() {
+            format!("Frame {}", f + 1)
+        } else {
+            format!("Frame {} · {label}", f + 1)
+        };
+        v.push(item(&t, ""));
+    }
+    v
 }
 
 fn frame_menu(s: &State, layer: usize, drawing: usize) -> Vec<M> {
@@ -2724,6 +2797,10 @@ mod tests {
             };
             assert_eq!(h.take(), vec![Action::Other(want.into())]);
         }
+        // Shift+M: a marker here
+        h.take();
+        key(&mut h, "M", true, false);
+        assert_eq!(h.take(), vec![Action::Other(ops::MARKER.into())]);
         // Escape lets the picked frames go
         h.s.strips.range = Some((1, frames::FrameRange { from: 0, to: 3 }));
         key(&mut h, "Escape", false, false);
