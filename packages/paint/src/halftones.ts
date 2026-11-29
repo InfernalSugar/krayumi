@@ -49,8 +49,8 @@ let made: HalftoneGrain[] | null = null;
 
 export function halftoneGrains(): HalftoneGrain[] {
 	made ??= [
-		{ id: 'grain-halftone-dots', name: 'Halftone dots', w: N, h: N, px: dots(4.2) },
-		{ id: 'grain-halftone-lines', name: 'Halftone lines', w: N, h: N, px: lines(3) }
+		{ id: 'grain-halftone-dots', name: 'Screentone dots', w: N, h: N, px: dots(4.2) },
+		{ id: 'grain-halftone-lines', name: 'Screentone lines', w: N, h: N, px: lines(3) }
 	];
 	return made;
 }
