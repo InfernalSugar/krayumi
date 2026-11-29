@@ -510,7 +510,7 @@ fn canvas_menu_settings_symmetry_and_hints() {
     let (mut e, mut s) = engine();
     assert_eq!(s.tooling.menu_hint("Symmetry").unwrap(), "Off ›");
     other(&mut e, &mut s, "Symmetry");
-    assert_eq!(s.tooling.symmetry, Sym::Vertical);
+    assert_eq!(s.tooling.symmetry(), Sym::Vertical);
     // a stroke on the left is mirrored on the right
     s.brush_id = "deevad-liner".into();
     s.set_brush_px(8.0);
@@ -521,15 +521,17 @@ fn canvas_menu_settings_symmetry_and_hints() {
     e.up();
     assert!(painted(&e, [300, 140, 370, 160]) > 100, "mirrored");
     other(&mut e, &mut s, "Symmetry: Off");
-    assert_eq!(s.tooling.symmetry, Sym::Off);
-    for item in ["Guides", "Snap to guides", "Record timelapse"] {
+    assert_eq!(s.tooling.symmetry(), Sym::Off);
+    for item in ["Grid", "Snap to guides", "Record timelapse"] {
         let before = s.tooling.menu_hint(item);
         assert!(other(&mut e, &mut s, item));
         assert_ne!(s.tooling.menu_hint(item), before, "{item}");
     }
-    assert!(s.tooling.grid && !s.tooling.snap && s.tooling.timelapse);
-    // snapping to the grid
+    assert!(s.tooling.grid() && !s.tooling.snap && s.tooling.timelapse);
+    // snapping to the grid (64 px here; the current app's default is an eighth of the
+    // canvas's shorter side)
     s.tooling.snap = true;
+    s.tooling.guides.grid.size = 64.0;
     s.view.zoom = 1.0;
     s.tool = Tool::Select;
     drag(&mut e, &mut s, (62.0, 66.0), (125.0, 131.0));
@@ -1280,4 +1282,138 @@ fn measure_reads_length_and_angle() {
     assert!((m[1].1 - 200.0).abs() < 0.01, "flat: {m:?}");
     let (t, ..) = crate::shell::canvas::pill_of(&s);
     assert_eq!(t, "Measure");
+}
+
+/// A wobbly brush stroke from `a` to `b` (through the engine, as the pen sends one).
+fn wobbly(e: &mut Engine, s: &mut State, a: (f32, f32), b: (f32, f32)) {
+    s.tool = Tool::Brush;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(6.0);
+    e.pointer(s, Phase::Down, at(a.0, a.1));
+    for i in 1..=40 {
+        let t = i as f32 / 40.0;
+        let wob = (t * 20.0).sin() * 8.0;
+        e.pointer(
+            s,
+            Phase::Move,
+            Sample {
+                ms: i * 8,
+                pressure: 0.9,
+                ..at(a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t + wob)
+            },
+        );
+    }
+    e.pointer(s, Phase::Up, at(b.0, b.1));
+    e.painter.flush();
+}
+
+#[test]
+fn guides_hold_strokes_radial_symmetry_and_a_moved_centre() {
+    let (mut e, mut s) = engine();
+    s.tooling.guides_for = (e.painter.width(), e.painter.height());
+    let blank = e.painter.layer_rgba(e.painter.active_layer());
+    let ink_rows = |e: &Engine, x0: u32, x1: u32| {
+        let w = e.painter.width();
+        let l = e.painter.layer_rgba(e.painter.active_layer());
+        (0..e.painter.height())
+            .filter(|&y| (x0..x1).any(|x| l[((y * w + x) * 4 + 3) as usize] > 128))
+            .count()
+    };
+    // the ruler: a wobbly stroke started by it runs straight along it
+    let g = &mut s.tooling.guides;
+    g.ruler = super::guides::Ruler {
+        on: true,
+        a: [50.0, 100.0],
+        b: [350.0, 100.0],
+    };
+    s.view.zoom = 1.0;
+    wobbly(&mut e, &mut s, (80.0, 104.0), (300.0, 104.0));
+    let rows = ink_rows(&e, 100, 280);
+    assert!(rows <= 10, "straight along the ruler: {rows} rows");
+    assert!(e.painter.undo());
+    s.tooling.guides.ruler.on = false;
+    // drawing assist on a layer with a square grid: the stroke keeps across
+    s.tooling.guides.grid.on = true;
+    s.tooling.assist.push(e.painter.active_layer());
+    wobbly(&mut e, &mut s, (80.0, 200.0), (300.0, 206.0));
+    let rows = ink_rows(&e, 120, 280);
+    assert!(rows <= 10, "kept across: {rows} rows");
+    assert!(e.painter.undo());
+    s.tooling.assist.clear();
+    s.tooling.guides.grid.on = false;
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), blank);
+    // radial symmetry, 4 copies round (200, 150): a stroke right of the centre shows above,
+    // left and below it too
+    s.tooling.guides.symmetry = super::guides::Symmetry {
+        mode: "radial".into(),
+        n: 4.0,
+        c: [200.0, 150.0],
+    };
+    let l0 = e.painter.layer_rgba(e.painter.active_layer());
+    s.tool = Tool::Brush;
+    e.pointer(&mut s, Phase::Down, at(240.0, 150.0));
+    for i in 1..=10 {
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            Sample {
+                ms: i * 8,
+                ..at(240.0 + i as f32 * 3.0, 150.0)
+            },
+        );
+    }
+    e.pointer(&mut s, Phase::Up, at(270.0, 150.0));
+    e.painter.flush();
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let w = e.painter.width() as usize;
+    let a = |x: usize, y: usize| l[(y * w + x) * 4 + 3];
+    assert!(a(255, 150) > 100 && a(145, 150) > 100, "right and left");
+    assert!(a(200, 95) > 100 && a(200, 205) > 100, "above and below");
+    assert!(e.painter.undo());
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), l0);
+    // a vertical mirror about a moved centre (x = 100)
+    s.tooling.guides.symmetry = super::guides::Symmetry {
+        mode: "vertical".into(),
+        n: 6.0,
+        c: [100.0, 150.0],
+    };
+    wobbly(&mut e, &mut s, (130.0, 250.0), (170.0, 250.0));
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let mirrored = (40..60).any(|x| (240..262).any(|y| l[(y * w + x) * 4 + 3] > 128));
+    assert!(mirrored, "mirrored about x = 100");
+}
+
+#[test]
+fn move_guides_drags_their_points() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.view.zoom = 1.0;
+    let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+    // (the guides fitted to this document first, as opening it does)
+    super::sync_guides(&mut e, &mut s);
+    s.tooling.guides = super::guides::with_perspective(&s.tooling.guides, 1, w, h);
+    let vp = s.tooling.guides.perspective.vps[0];
+    let before = e.painter.layer_rgba(e.painter.active_layer());
+    s.tooling.move_guides = true;
+    s.tool = Tool::Brush;
+    drag(&mut e, &mut s, (vp[0], vp[1]), (vp[0] + 50.0, vp[1] - 30.0));
+    assert_eq!(
+        s.tooling.guides.perspective.vps[0],
+        [vp[0] + 50.0, vp[1] - 30.0]
+    );
+    assert_eq!(
+        e.painter.layer_rgba(e.painter.active_layer()),
+        before,
+        "nothing painted"
+    );
+    // off: the brush paints there
+    s.tooling.move_guides = false;
+    s.set_brush_px(10.0);
+    drag(
+        &mut e,
+        &mut s,
+        (vp[0] + 50.0, vp[1] - 30.0),
+        (vp[0] + 90.0, vp[1] - 30.0),
+    );
+    assert_ne!(e.painter.layer_rgba(e.painter.active_layer()), before);
 }

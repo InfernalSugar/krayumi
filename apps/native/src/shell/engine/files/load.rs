@@ -368,6 +368,26 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
         .filter_map(|(f, st)| Some((*painter_of.get(&f.parse::<u32>().ok()?)?, st.clone())))
         .filter(|(_, st)| ppstudio::STAGES.contains(&st.as_str()))
         .collect();
+    // the project's own guides (the current app's `extra.guides`), and the layers whose
+    // strokes keep to them (`extra.assistLayers`, by the file's ids)
+    if let Some(g) = m
+        .extra
+        .get("guides")
+        .and_then(super::super::tools::guides::read_guides)
+    {
+        s.tooling.guides = g;
+        s.tooling.guides_for = (e.painter.width(), e.painter.height());
+    }
+    s.tooling.assist = m
+        .extra
+        .get("assistLayers")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| painter_of.get(&(v.as_u64()? as u32)).copied())
+                .collect()
+        })
+        .unwrap_or_default();
     let model: Vec<SceneData> = scenes
         .iter()
         .enumerate()

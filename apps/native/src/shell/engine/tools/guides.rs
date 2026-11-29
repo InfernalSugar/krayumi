@@ -1,0 +1,904 @@
+//! Drawing guides, as the current app's `guides.ts`: a grid (square or isometric), perspective
+//! (1, 2 or 3 vanishing points), a ruler, symmetry (mirrors or N copies about a centre that
+//! can move) and a composition overlay, plus the drawing assist that keeps a stroke on a
+//! guide's direction. Positions are document pixels. A project keeps its own
+//! (`extra.guides`, the current app's shape), so they read the same in either app.
+
+use serde::{Deserialize, Serialize};
+
+pub type Pt = [f32; 2];
+pub type Seg = [f32; 4];
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Grid {
+    pub on: bool,
+    /// "square" or "isometric"
+    pub kind: String,
+    pub size: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Perspective {
+    /// 0: off
+    pub points: u8,
+    /// the vanishing points (the first `points` are used)
+    pub vps: Vec<Pt>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ruler {
+    pub on: bool,
+    pub a: Pt,
+    pub b: Pt,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Symmetry {
+    /// "off", "vertical", "horizontal", "quadrant" or "radial"
+    pub mode: String,
+    /// radial: how many copies (2–24)
+    pub n: f32,
+    pub c: Pt,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Composition {
+    /// one of [`COMPOSITIONS`], or "custom" (a guide of one's own, kept as it came)
+    pub preset: String,
+    pub flip_x: bool,
+    pub flip_y: bool,
+    #[serde(default)]
+    pub offset: Option<Pt>,
+    #[serde(default)]
+    pub scale: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Guides {
+    pub grid: Grid,
+    pub perspective: Perspective,
+    pub ruler: Ruler,
+    pub symmetry: Symmetry,
+    pub composition: Composition,
+}
+
+pub const COMPOSITIONS: [&str; 9] = [
+    "off",
+    "thirds",
+    "phi",
+    "spiral",
+    "triangles",
+    "diagonals",
+    "cross",
+    "armature",
+    "safe",
+];
+pub const SYMMETRY_MODES: [&str; 5] = ["off", "vertical", "horizontal", "quadrant", "radial"];
+/// how small or big a composition guide can be made (of the canvas's size)
+pub const MIN_SCALE: f32 = 0.1;
+pub const MAX_SCALE: f32 = 4.0;
+/// the golden cut
+pub const PHI_CUT: f32 = 0.618_034;
+
+pub fn no_composition() -> Composition {
+    Composition {
+        preset: "off".into(),
+        flip_x: false,
+        flip_y: false,
+        offset: Some([0.0, 0.0]),
+        scale: Some(1.0),
+        custom: None,
+    }
+}
+
+/// The guides a new canvas starts with: all off, every point in the middle.
+pub fn default_guides(w: f32, h: f32) -> Guides {
+    Guides {
+        grid: Grid {
+            on: false,
+            kind: "square".into(),
+            size: (w.min(h) / 8.0).round(),
+        },
+        perspective: Perspective {
+            points: 0,
+            vps: vp_layout(1, w, h),
+        },
+        ruler: Ruler {
+            on: false,
+            a: [w * 0.2, h * 0.5],
+            b: [w * 0.8, h * 0.5],
+        },
+        symmetry: Symmetry {
+            mode: "off".into(),
+            n: 6.0,
+            c: [w / 2.0, h / 2.0],
+        },
+        composition: no_composition(),
+    }
+}
+
+/// Where the vanishing points start: 1-point in the middle; 2-point either side; 3-point
+/// adds one just inside the bottom edge.
+pub fn vp_layout(points: u8, w: f32, h: f32) -> Vec<Pt> {
+    vec![
+        if points >= 2 {
+            [w * 0.15, h * 0.4]
+        } else {
+            [w * 0.5, h * 0.4]
+        },
+        [w * 0.85, h * 0.4],
+        [w * 0.5, h * 0.9],
+    ]
+}
+
+/// Where 3-point's third point used to start (below the canvas): still counts as not moved.
+fn old_layout(w: f32, h: f32) -> Vec<Pt> {
+    vec![[w * 0.15, h * 0.4], [w * 0.85, h * 0.4], [w * 0.5, h * 1.6]]
+}
+
+/// A handle for a point off the canvas: pinned to its edge (`inset` inside) on the line
+/// from the middle, with the direction it lies in. None when it's on the canvas.
+pub fn edge_pin(p: Pt, w: f32, h: f32, inset: f32) -> Option<(Pt, f32)> {
+    if p[0] >= 0.0 && p[0] <= w && p[1] >= 0.0 && p[1] <= h {
+        return None;
+    }
+    let (cx, cy) = (w / 2.0, h / 2.0);
+    let (dx, dy) = (p[0] - cx, p[1] - cy);
+    let (hx, hy) = ((w / 2.0 - inset).max(0.0), (h / 2.0 - inset).max(0.0));
+    let t = (if dx != 0.0 {
+        hx / dx.abs()
+    } else {
+        f32::INFINITY
+    })
+    .min(if dy != 0.0 {
+        hy / dy.abs()
+    } else {
+        f32::INFINITY
+    });
+    Some(([cx + dx * t, cy + dy * t], dy.atan2(dx)))
+}
+
+/// The same guides with every point back in its centred place.
+pub fn centred(g: &Guides, w: f32, h: f32) -> Guides {
+    let d = default_guides(w, h);
+    Guides {
+        grid: g.grid.clone(),
+        perspective: Perspective {
+            points: g.perspective.points,
+            vps: vp_layout(g.perspective.points, w, h),
+        },
+        ruler: Ruler {
+            on: g.ruler.on,
+            ..d.ruler
+        },
+        symmetry: Symmetry {
+            c: d.symmetry.c,
+            ..g.symmetry.clone()
+        },
+        composition: g.composition.clone(),
+    }
+}
+
+/// Switching perspective: points still where the old mode put them move to the new mode's.
+pub fn with_perspective(g: &Guides, points: u8, w: f32, h: f32) -> Guides {
+    let near = |a: &[Pt], b: &[Pt]| {
+        a.len() == b.len()
+            && a.iter()
+                .zip(b)
+                .all(|(p, q)| (p[0] - q[0]).hypot(p[1] - q[1]) < 1.0)
+    };
+    let vps = &g.perspective.vps;
+    let untouched = near(vps, &vp_layout(g.perspective.points, w, h))
+        || near(vps, &vp_layout(if points > 0 { 1 } else { 2 }, w, h))
+        || near(vps, &old_layout(w, h));
+    let mut out = g.clone();
+    out.perspective = Perspective {
+        points,
+        vps: if untouched {
+            vp_layout(points, w, h)
+        } else {
+            vps.clone()
+        },
+    };
+    out
+}
+
+/// Guides from a project, checked (None: anything missing or not a number).
+pub fn read_guides(v: &serde_json::Value) -> Option<Guides> {
+    let mut g: Guides = serde_json::from_value(serde_json::json!({
+        "grid": v.get("grid")?,
+        "perspective": v.get("perspective")?,
+        "ruler": v.get("ruler")?,
+        "symmetry": v.get("symmetry")?,
+        "composition": v.get("composition").cloned().unwrap_or(serde_json::Value::Null),
+    }))
+    .or_else(|_| {
+        // (a project from before composition guides: none)
+        serde_json::from_value::<Guides>(serde_json::json!({
+            "grid": v.get("grid"),
+            "perspective": v.get("perspective"),
+            "ruler": v.get("ruler"),
+            "symmetry": v.get("symmetry"),
+            "composition": serde_json::to_value(no_composition()).ok(),
+        }))
+    })
+    .ok()?;
+    let ok = (g.grid.kind == "square" || g.grid.kind == "isometric")
+        && g.grid.size > 0.0
+        && g.perspective.points <= 3
+        && g.perspective.vps.len() == 3
+        && SYMMETRY_MODES.contains(&g.symmetry.mode.as_str())
+        && [g.ruler.a, g.ruler.b, g.symmetry.c]
+            .iter()
+            .chain(g.perspective.vps.iter())
+            .all(|p| p.iter().all(|v| v.is_finite()));
+    if !ok {
+        return None;
+    }
+    g.composition = read_composition(v.get("composition"));
+    Some(g)
+}
+
+/// A saved composition overlay (anything odd: off), its place held to sensible limits.
+pub fn read_composition(v: Option<&serde_json::Value>) -> Composition {
+    let Some(c) = v.and_then(|v| serde_json::from_value::<Composition>(v.clone()).ok()) else {
+        return no_composition();
+    };
+    let custom_ok = c.preset == "custom" && c.custom.as_ref().is_some_and(|x| x.is_object());
+    if !COMPOSITIONS.contains(&c.preset.as_str()) && !custom_ok {
+        return no_composition();
+    }
+    let o = c.offset.unwrap_or([0.0, 0.0]);
+    let num = |v: f32, a: f32, b: f32, d: f32| if v.is_finite() { v.clamp(a, b) } else { d };
+    Composition {
+        offset: Some([num(o[0], -1.0, 1.0, 0.0), num(o[1], -1.0, 1.0, 0.0)]),
+        scale: Some(num(c.scale.unwrap_or(1.0), MIN_SCALE, MAX_SCALE, 1.0)),
+        ..c
+    }
+}
+
+pub fn symmetry_on(g: &Guides) -> bool {
+    g.symmetry.mode != "off"
+}
+
+pub fn composition_on(g: &Guides) -> bool {
+    g.composition.preset != "off"
+        && (g.composition.preset != "custom" || g.composition.custom.is_some())
+}
+
+/// The symmetry axes to draw (long lines through the centre; radial: its spokes).
+pub fn symmetry_axes(g: &Guides, w: f32, h: f32) -> Vec<Seg> {
+    if !symmetry_on(g) {
+        return Vec::new();
+    }
+    let [cx, cy] = g.symmetry.c;
+    let far = 2.0 * w.hypot(h);
+    let at = |a: f32| {
+        [
+            cx - a.cos() * far,
+            cy - a.sin() * far,
+            cx + a.cos() * far,
+            cy + a.sin() * far,
+        ]
+    };
+    use std::f32::consts::{FRAC_PI_2, TAU};
+    match g.symmetry.mode.as_str() {
+        "vertical" => vec![at(FRAC_PI_2)],
+        "horizontal" => vec![at(0.0)],
+        "quadrant" => vec![at(0.0), at(FRAC_PI_2)],
+        _ => {
+            let n = g.symmetry.n.clamp(2.0, 24.0) as usize;
+            (0..n)
+                .map(|k| {
+                    let a = k as f32 / n as f32 * TAU - FRAC_PI_2;
+                    [cx, cy, cx + a.cos() * far, cy + a.sin() * far]
+                })
+                .collect()
+        }
+    }
+}
+
+const ISO_X: f32 = 0.866_025_4; // cos 30°
+const ISO_Y: f32 = 0.5; // sin 30°
+
+/// Unit directions a stroke starting at `p` may snap to on a layer with drawing assist: a
+/// square grid's across and down, an isometric grid's three axes, and the lines to the
+/// vanishing points (one point: flat sides too; two point: verticals stay vertical).
+pub fn snap_directions(g: &Guides, p: Pt) -> Vec<Pt> {
+    let mut out: Vec<Pt> = Vec::new();
+    if g.grid.on && g.grid.kind == "square" {
+        out.extend([[1.0, 0.0], [0.0, 1.0]]);
+    }
+    if g.grid.on && g.grid.kind == "isometric" {
+        out.extend([[0.0, 1.0], [ISO_X, -ISO_Y], [ISO_X, ISO_Y]]);
+    }
+    let n = g.perspective.points as usize;
+    if n > 0 {
+        for vp in g.perspective.vps.iter().take(n) {
+            let (dx, dy) = (vp[0] - p[0], vp[1] - p[1]);
+            let l = dx.hypot(dy);
+            if l > 1.0 {
+                out.push([dx / l, dy / l]);
+            }
+        }
+        if n == 1 {
+            out.extend([[1.0, 0.0], [0.0, 1.0]]);
+        }
+        if n == 2 {
+            out.push([0.0, 1.0]);
+        }
+    }
+    let mut uniq: Vec<Pt> = Vec::new();
+    for u in out {
+        if !uniq.contains(&u) {
+            uniq.push(u);
+        }
+    }
+    uniq
+}
+
+/// The direction (of `dirs`, either way along it) closest to the movement `d`.
+pub fn closest_direction(dirs: &[Pt], d: Pt) -> Option<Pt> {
+    let l = d[0].hypot(d[1]);
+    if dirs.is_empty() || l == 0.0 {
+        return None;
+    }
+    let mut best = None;
+    let mut best_dot = -1.0;
+    for u in dirs {
+        let dot = ((u[0] * d[0] + u[1] * d[1]) / l).abs();
+        if dot > best_dot {
+            best = Some(*u);
+            best_dot = dot;
+        }
+    }
+    best
+}
+
+/// `p` projected onto the line through `origin` along unit `u`.
+pub fn project(origin: Pt, u: Pt, p: Pt) -> Pt {
+    let t = (p[0] - origin[0]) * u[0] + (p[1] - origin[1]) * u[1];
+    [origin[0] + t * u[0], origin[1] + t * u[1]]
+}
+
+/// If `p` is within `reach` of the ruler, the ruler's line (a point on it, its direction).
+pub fn ruler_line(g: &Guides, p: Pt, reach: f32) -> Option<(Pt, Pt)> {
+    if !g.ruler.on {
+        return None;
+    }
+    let (a, b) = (g.ruler.a, g.ruler.b);
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let l = dx.hypot(dy);
+    if l < 1.0 {
+        return None;
+    }
+    let u = [dx / l, dy / l];
+    let t = (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1];
+    if t < -reach || t > l + reach {
+        return None;
+    }
+    let foot = [a[0] + t * u[0], a[1] + t * u[1]];
+    ((p[0] - foot[0]).hypot(p[1] - foot[1]) <= reach).then_some((foot, u))
+}
+
+/// an isometric grid's distance between crossings along its upright lines
+fn iso_step(s: f32) -> f32 {
+    s / ISO_X
+}
+
+/// The grid's lines covering the canvas.
+pub fn grid_lines(g: &Guides, w: f32, h: f32) -> Vec<Seg> {
+    let s = g.grid.size.max(4.0);
+    let mut out = Vec::new();
+    let mut x = s;
+    while x < w {
+        out.push([x, 0.0, x, h]);
+        x += s;
+    }
+    if g.grid.kind == "square" {
+        let mut y = s;
+        while y < h {
+            out.push([0.0, y, w, y]);
+            y += s;
+        }
+        return out;
+    }
+    // isometric: lines at ±30° through the same points as `snap_to_grid`
+    let k = (std::f32::consts::PI / 6.0).tan();
+    let d = iso_step(s);
+    let mut n = 0;
+    while n as f32 * d <= h + w * k {
+        out.push([0.0, n as f32 * d, w, n as f32 * d - w * k]);
+        n += 1;
+    }
+    let mut n = ((-w * k) / d).ceil() as i64;
+    while n as f32 * d <= h {
+        out.push([0.0, n as f32 * d, w, n as f32 * d + w * k]);
+        n += 1;
+    }
+    out
+}
+
+/// The grid crossing nearest `p` (with the grid off, `p` itself).
+pub fn snap_to_grid(g: &Guides, p: Pt) -> Pt {
+    if !g.grid.on {
+        return p;
+    }
+    let s = g.grid.size.max(4.0);
+    if g.grid.kind == "square" {
+        return [(p[0] / s).round() * s, (p[1] / s).round() * s];
+    }
+    let d = iso_step(s);
+    let mut best = p;
+    let mut bd = f32::INFINITY;
+    for m in [(p[0] / s).floor(), (p[0] / s).floor() + 1.0] {
+        let q = [m * s, ((p[1] / d - m / 2.0).round() + m / 2.0) * d];
+        let dist = (q[0] - p[0]).hypot(q[1] - p[1]);
+        if dist < bd {
+            best = q;
+            bd = dist;
+        }
+    }
+    best
+}
+
+/// Rays from a vanishing point, for drawing perspective.
+pub fn perspective_rays(vp: Pt, w: f32, h: f32, n: usize) -> Vec<Seg> {
+    let far = 2.0 * w.hypot(h);
+    (0..n)
+        .map(|i| {
+            let a = i as f32 / n as f32 * std::f32::consts::TAU;
+            [vp[0], vp[1], vp[0] + a.cos() * far, vp[1] + a.sin() * far]
+        })
+        .collect()
+}
+
+/// The rectangle a composition guide fills on a w × h canvas: x, y, width, height.
+pub fn composition_frame(c: &Composition, w: f32, h: f32) -> [f32; 4] {
+    let s = c.scale.unwrap_or(1.0);
+    let [ox, oy] = c.offset.unwrap_or([0.0, 0.0]);
+    let (fw, fh) = (w * s, h * s);
+    [w * (0.5 + ox) - fw / 2.0, h * (0.5 + oy) - fh / 2.0, fw, fh]
+}
+
+/// A composition guide's lines as polylines (arcs drawn as points along them), placed and
+/// flipped on a w × h canvas. A guide of one's own is kept in the project but not drawn
+/// here yet.
+pub fn composition_lines(c: &Composition, w: f32, h: f32) -> Vec<Vec<Pt>> {
+    let [x, y, fw, fh] = composition_frame(c, w, h);
+    let (lines, arcs) = preset_shapes(&c.preset, fw, fh);
+    let place = |p: Pt| {
+        let px = if c.flip_x { fw - p[0] } else { p[0] };
+        let py = if c.flip_y { fh - p[1] } else { p[1] };
+        [x + px, y + py]
+    };
+    let mut out: Vec<Vec<Pt>> = lines
+        .iter()
+        .map(|l| vec![place([l[0], l[1]]), place([l[2], l[3]])])
+        .collect();
+    for a in arcs {
+        out.push(a.iter().map(|p| place(*p)).collect());
+    }
+    out
+}
+
+/// A quarter of an ellipse from `from` to `to` (radii rx, ry), clockwise on screen, as
+/// points along it.
+fn quarter(from: Pt, to: Pt, rx: f32, ry: f32) -> Vec<Pt> {
+    // its centre is one of the two corners the ends make; clockwise picks which
+    let pick = |c: Pt| {
+        let a0 = ((from[1] - c[1]) / ry).atan2((from[0] - c[0]) / rx);
+        let a1 = ((to[1] - c[1]) / ry).atan2((to[0] - c[0]) / rx);
+        let mut d = a1 - a0;
+        while d <= -std::f32::consts::PI {
+            d += std::f32::consts::TAU;
+        }
+        while d > std::f32::consts::PI {
+            d -= std::f32::consts::TAU;
+        }
+        (c, a0, d)
+    };
+    let (c, a0, d) = [pick([to[0], from[1]]), pick([from[0], to[1]])]
+        .into_iter()
+        .find(|(_, _, d)| *d > 0.0)
+        .unwrap_or(pick([to[0], from[1]]));
+    (0..=16)
+        .map(|i| {
+            let a = a0 + d * i as f32 / 16.0;
+            [c[0] + rx * a.cos(), c[1] + ry * a.sin()]
+        })
+        .collect()
+}
+
+/// A built-in guide's lines (and the spiral's arcs) for a w × h frame.
+fn preset_shapes(preset: &str, w: f32, h: f32) -> (Vec<Seg>, Vec<Vec<Pt>>) {
+    let mut lines: Vec<Seg> = Vec::new();
+    let mut arcs: Vec<Vec<Pt>> = Vec::new();
+    let across = |lines: &mut Vec<Seg>, k: f32| lines.push([w * k, 0.0, w * k, h]);
+    let down = |lines: &mut Vec<Seg>, k: f32| lines.push([0.0, h * k, w, h * k]);
+    match preset {
+        "thirds" => {
+            for k in [1.0 / 3.0, 2.0 / 3.0] {
+                across(&mut lines, k);
+                down(&mut lines, k);
+            }
+        }
+        "phi" => {
+            for k in [1.0 - PHI_CUT, PHI_CUT] {
+                across(&mut lines, k);
+                down(&mut lines, k);
+            }
+        }
+        "cross" => {
+            across(&mut lines, 0.5);
+            down(&mut lines, 0.5);
+            lines.extend([[0.0, 0.0, w, h], [w, 0.0, 0.0, h]]);
+        }
+        "diagonals" => {
+            let m = w.min(h);
+            lines.extend([
+                [0.0, 0.0, m, m],
+                [w, 0.0, w - m, m],
+                [0.0, h, m, h - m],
+                [w, h, w - m, h - m],
+            ]);
+        }
+        "armature" => {
+            let (mx, my) = (w / 2.0, h / 2.0);
+            lines.extend([
+                [0.0, 0.0, w, h],
+                [w, 0.0, 0.0, h],
+                [mx, 0.0, w, my],
+                [w, my, mx, h],
+                [mx, h, 0.0, my],
+                [0.0, my, mx, 0.0],
+                [0.0, 0.0, w, my],
+                [0.0, 0.0, mx, h],
+                [w, 0.0, 0.0, my],
+                [w, 0.0, mx, h],
+                [0.0, h, w, my],
+                [0.0, h, mx, 0.0],
+                [w, h, 0.0, my],
+                [w, h, mx, 0.0],
+            ]);
+        }
+        "safe" => {
+            for k in [0.05, 0.1] {
+                let (x0, y0, x1, y1) = (w * k, h * k, w * (1.0 - k), h * (1.0 - k));
+                lines.extend([
+                    [x0, y0, x1, y0],
+                    [x1, y0, x1, y1],
+                    [x1, y1, x0, y1],
+                    [x0, y1, x0, y0],
+                ]);
+            }
+        }
+        "triangles" => {
+            let foot = |p: Pt| {
+                let t = (p[0] * w + p[1] * h) / (w * w + h * h);
+                [t * w, t * h]
+            };
+            let (a, b) = (foot([w, 0.0]), foot([0.0, h]));
+            lines.extend([[0.0, 0.0, w, h], [w, 0.0, a[0], a[1]], [0.0, h, b[0], b[1]]]);
+        }
+        "spiral" => {
+            // the golden rectangles cut in turn, a quarter turn of the spiral in each
+            let (mut x, mut y, mut rw, mut rh) = (0.0, 0.0, w, h);
+            let mut side = if w >= h { 0 } else { 1 };
+            for _ in 0..24 {
+                if rw <= 1.0 || rh <= 1.0 {
+                    break;
+                }
+                let s = PHI_CUT;
+                match side {
+                    0 => {
+                        let pw = rw * s;
+                        arcs.push(quarter([x, y + rh], [x + pw, y], pw, rh));
+                        lines.push([x + pw, y, x + pw, y + rh]);
+                        x += pw;
+                        rw -= pw;
+                    }
+                    1 => {
+                        let ph = rh * s;
+                        arcs.push(quarter([x, y], [x + rw, y + ph], rw, ph));
+                        lines.push([x, y + ph, x + rw, y + ph]);
+                        y += ph;
+                        rh -= ph;
+                    }
+                    2 => {
+                        let pw = rw * s;
+                        arcs.push(quarter([x + rw, y], [x + rw - pw, y + rh], pw, rh));
+                        lines.push([x + rw - pw, y, x + rw - pw, y + rh]);
+                        rw -= pw;
+                    }
+                    _ => {
+                        let ph = rh * s;
+                        arcs.push(quarter([x + rw, y + rh], [x, y + rh - ph], rw, ph));
+                        lines.push([x, y + rh - ph, x + rw, y + rh - ph]);
+                        rh -= ph;
+                    }
+                }
+                side = (side + 1) % 4;
+            }
+        }
+        _ => {}
+    }
+    (lines, arcs)
+}
+
+// ---- rulers (the current app's `view-prefs.ts`) ----
+
+/// Canvas pixels in one unit ("px", "in", "cm").
+pub fn unit_px(unit: &str, ppi: f32) -> f32 {
+    match unit {
+        "in" => ppi,
+        "cm" => ppi / 2.54,
+        _ => 1.0,
+    }
+}
+
+/// A length for people: "1920 px", "16.26 cm", "6.4 in".
+pub fn show_length(px: f32, unit: &str, ppi: f32) -> String {
+    if unit == "px" {
+        return format!("{} px", px.round());
+    }
+    let v = px / unit_px(unit, ppi);
+    let s = if v < 10.0 {
+        format!("{v:.2}")
+    } else {
+        format!("{v:.1}")
+    };
+    let s = s.trim_end_matches('0').trim_end_matches('.').to_string();
+    format!("{s} {unit}")
+}
+
+/// A ruler's ticks: where (screen px along it) and, numbered ones, their label. Canvas
+/// pixel 0 is at `origin`, one canvas pixel is `scale` screen px (negative: mirrored); the
+/// numbers in `unit`, at least `gap` apart on a 1-2-5 step, plain ticks between.
+pub fn ruler_ticks(
+    origin: f32,
+    scale: f32,
+    length: f32,
+    unit: &str,
+    ppi: f32,
+    gap: f32,
+) -> Vec<(f32, Option<String>)> {
+    let per = unit_px(unit, ppi) * scale.abs();
+    if !(per > 0.0 && per.is_finite()) || length <= 0.0 {
+        return Vec::new();
+    }
+    let mut step = 10f32.powf((gap / per).log10().floor());
+    for m in [1.0, 2.0, 5.0, 10.0] {
+        if step * m * per >= gap {
+            step *= m;
+            break;
+        }
+    }
+    let sub = if format!("{step}").starts_with('2') {
+        4
+    } else {
+        5
+    };
+    let minor = step / sub as f32;
+    let sign = if scale < 0.0 { -1.0 } else { 1.0 };
+    let a = (0.0 - origin) / per * sign;
+    let b = (length - origin) / per * sign;
+    let (lo, hi) = (a.min(b), a.max(b));
+    let first = (lo / minor).ceil() as i64;
+    let last = (hi / minor).floor() as i64;
+    if last - first > 2000 {
+        return Vec::new();
+    }
+    let decimals = (-(step.log10() + 1e-6).floor()).max(0.0) as usize;
+    (first..=last)
+        .map(|i| {
+            let v = i as f32 * minor;
+            let at = origin + v * per * sign;
+            let label = (i % sub as i64 == 0)
+                .then(|| format!("{:.*}", decimals, (v / step).round() * step));
+            (at, label)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // (the current app's guides.test.ts)
+
+    #[test]
+    fn perspective_assist_offers_lines_to_the_vanishing_points() {
+        let mut g = default_guides(1000.0, 800.0);
+        g.perspective = Perspective {
+            points: 1,
+            vps: vec![[500.0, 300.0], [0.0, 0.0], [0.0, 0.0]],
+        };
+        let dirs = snap_directions(&g, [100.0, 300.0]);
+        assert_eq!(dirs.len(), 2, "{dirs:?}");
+        assert!((dirs[0][0] - 1.0).abs() < 1e-5, "straight to the VP");
+        assert_eq!(closest_direction(&dirs, [10.0, 1.0]), Some(dirs[0]));
+        assert_eq!(closest_direction(&dirs, [1.0, 10.0]), Some([0.0, 1.0]));
+    }
+
+    #[test]
+    fn assist_on_grids_keeps_strokes_on_their_axes() {
+        let mut g = default_guides(1000.0, 800.0);
+        assert!(snap_directions(&g, [100.0, 200.0]).is_empty(), "no guide");
+        g.grid.on = true;
+        let dirs = snap_directions(&g, [100.0, 200.0]);
+        assert_eq!(dirs, [[1.0, 0.0], [0.0, 1.0]]);
+        assert_eq!(closest_direction(&dirs, [10.0, -3.0]), Some([1.0, 0.0]));
+        assert_eq!(closest_direction(&dirs, [-2.0, -10.0]), Some([0.0, 1.0]));
+        assert_eq!(
+            project([100.0, 200.0], [1.0, 0.0], [150.0, 204.0]),
+            [150.0, 200.0]
+        );
+        g.grid.kind = "isometric".into();
+        let dirs = snap_directions(&g, [100.0, 200.0]);
+        assert_eq!(dirs.len(), 3);
+        let angle = |d: Pt| {
+            let u = closest_direction(&dirs, d).unwrap();
+            let a = u[1].atan2(u[0]).to_degrees().round() as i32;
+            if a > 90 { a - 180 } else { a }
+        };
+        assert_eq!(angle([1.0, 12.0]), 90);
+        assert_eq!(angle([10.0, -5.0]), -30);
+        assert_eq!(angle([10.0, 7.0]), 30);
+        assert_eq!(angle([-10.0, 5.0]), -30);
+    }
+
+    #[test]
+    fn the_ruler_within_reach_and_the_grids_drawn() {
+        let mut g = default_guides(1000.0, 800.0);
+        g.ruler = Ruler {
+            on: true,
+            a: [200.0, 300.0],
+            b: [700.0, 300.0],
+        };
+        let (o, u) = ruler_line(&g, [400.0, 310.0], 20.0).unwrap();
+        assert_eq!((o, u), ([400.0, 300.0], [1.0, 0.0]));
+        assert!(ruler_line(&g, [400.0, 360.0], 20.0).is_none());
+        assert!(ruler_line(&g, [760.0, 300.0], 20.0).is_none());
+        g.grid = Grid {
+            on: true,
+            kind: "square".into(),
+            size: 100.0,
+        };
+        assert_eq!(grid_lines(&g, 800.0, 600.0).len(), 7 + 5);
+        g.grid.kind = "isometric".into();
+        assert!(grid_lines(&g, 800.0, 600.0).len() > 20);
+        // a grid crossing is on its lines
+        let s = snap_to_grid(&g, [333.0, 222.0]);
+        assert!((s[0] / 100.0 - (s[0] / 100.0).round()).abs() < 1e-4);
+    }
+
+    #[test]
+    fn start_centred_and_centre_guides_puts_points_back() {
+        let g = default_guides(1000.0, 800.0);
+        assert_eq!(g.symmetry.c, [500.0, 400.0]);
+        assert_eq!(g.perspective.vps[0], [500.0, 320.0]);
+        let two = vp_layout(2, 1000.0, 800.0);
+        assert!((two[0][0] + two[1][0] - 1000.0).abs() < 1e-3);
+        assert_eq!(two[0][1], two[1][1]);
+        let mut moved = with_perspective(&g, 2, 1000.0, 800.0);
+        moved.symmetry = Symmetry {
+            mode: "vertical".into(),
+            n: 6.0,
+            c: [120.0, 80.0],
+        };
+        moved.perspective.vps[0] = [10.0, 10.0];
+        let c = centred(&moved, 1000.0, 800.0);
+        assert_eq!(c.symmetry.c, [500.0, 400.0]);
+        assert_eq!(c.symmetry.mode, "vertical");
+        assert_eq!(c.perspective.points, 2);
+        assert_eq!(c.perspective.vps, vp_layout(2, 1000.0, 800.0));
+        // moved points stay when switching perspective
+        assert_eq!(
+            with_perspective(&moved, 3, 1000.0, 800.0).perspective.vps,
+            moved.perspective.vps
+        );
+        // the old start below the canvas is laid out again
+        let mut old = g.clone();
+        old.perspective = Perspective {
+            points: 3,
+            vps: old_layout(1000.0, 800.0),
+        };
+        assert_eq!(
+            with_perspective(&old, 3, 1000.0, 800.0).perspective.vps,
+            vp_layout(3, 1000.0, 800.0)
+        );
+    }
+
+    #[test]
+    fn read_back_from_a_project_only_when_whole() {
+        let g = default_guides(1000.0, 800.0);
+        let v = serde_json::to_value(&g).unwrap();
+        assert_eq!(read_guides(&v), Some(g.clone()));
+        let mut bad = v.clone();
+        bad["symmetry"]["mode"] = "sideways".into();
+        assert_eq!(read_guides(&bad), None);
+        let mut bad = v.clone();
+        bad["ruler"]["a"] = serde_json::json!([0, "x"]);
+        assert_eq!(read_guides(&bad), None);
+        assert_eq!(read_guides(&serde_json::Value::Null), None);
+        // a project from before composition guides: none
+        let mut old = v.clone();
+        old.as_object_mut().unwrap().remove("composition");
+        assert_eq!(read_guides(&old).unwrap().composition.preset, "off");
+    }
+
+    #[test]
+    fn a_point_off_the_canvas_gets_a_handle_on_its_edge() {
+        let (pin, a) = edge_pin([500.0, 2000.0], 1000.0, 800.0, 10.0).unwrap();
+        assert!((pin[0] - 500.0).abs() < 1e-3 && (pin[1] - 790.0).abs() < 1e-3);
+        assert!((a - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+        assert!(edge_pin([10.0, 10.0], 1000.0, 800.0, 0.0).is_none());
+        for p in vp_layout(3, 1000.0, 800.0) {
+            assert!(
+                edge_pin(p, 1000.0, 800.0, 0.0).is_none(),
+                "{p:?} on the canvas"
+            );
+        }
+    }
+
+    #[test]
+    fn rulers_count_in_their_units() {
+        assert_eq!(show_length(1920.4, "px", 300.0), "1920 px");
+        // (one decimal from 10 on, as the current app's `toFixed`)
+        assert_eq!(show_length(1920.0, "cm", 300.0), "16.3 cm");
+        assert_eq!(show_length(900.0, "cm", 300.0), "7.62 cm");
+        assert_eq!(show_length(1920.0, "in", 300.0), "6.4 in");
+        // at 100 %: numbers every 100 px (60 px apart at least), 5 ticks between
+        let t = ruler_ticks(0.0, 1.0, 1000.0, "px", 300.0, 60.0);
+        let labels: Vec<&str> = t.iter().filter_map(|(_, l)| l.as_deref()).collect();
+        assert_eq!(&labels[..3], ["0", "100", "200"]);
+        assert_eq!(t[1].0, 20.0);
+        // zoomed out to a quarter: every 500 px
+        let t = ruler_ticks(0.0, 0.25, 1000.0, "px", 300.0, 60.0);
+        let labels: Vec<&str> = t.iter().filter_map(|(_, l)| l.as_deref()).collect();
+        assert_eq!(labels[1], "500");
+        // mirrored: the numbers count the other way
+        let t = ruler_ticks(1000.0, -1.0, 1000.0, "px", 300.0, 60.0);
+        assert!(
+            t.iter()
+                .any(|(at, l)| *at == 900.0 && l.as_deref() == Some("100"))
+        );
+    }
+
+    #[test]
+    fn composition_guides_fill_their_frame() {
+        let mut c = no_composition();
+        c.preset = "thirds".into();
+        let l = composition_lines(&c, 900.0, 600.0);
+        assert_eq!(l.len(), 4);
+        assert!(l.iter().any(|p| (p[0][0] - 300.0).abs() < 1e-3));
+        c.preset = "spiral".into();
+        let s = composition_lines(&c, 1618.0, 1000.0);
+        // the first quarter turn starts at the bottom left and reaches the first cut's top
+        let first_arc = s.iter().find(|p| p.len() > 2).unwrap();
+        assert!((first_arc[0][0] - 0.0).abs() < 1.0 && (first_arc[0][1] - 1000.0).abs() < 1.0);
+        let end = first_arc[first_arc.len() - 1];
+        assert!(
+            (end[0] - 1000.0).abs() < 2.0 && end[1].abs() < 1.0,
+            "{end:?}"
+        );
+        // placed: half size in the middle
+        c.preset = "cross".into();
+        c.scale = Some(0.5);
+        assert_eq!(
+            composition_frame(&c, 800.0, 600.0),
+            [200.0, 150.0, 400.0, 300.0]
+        );
+        assert!(
+            read_composition(Some(
+                &serde_json::json!({"preset": "nope", "flipX": false, "flipY": false})
+            ))
+            .preset
+                == "off"
+        );
+    }
+}

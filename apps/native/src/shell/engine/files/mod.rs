@@ -390,9 +390,11 @@ pub fn notes_from(extra: &serde_json::Value) -> Vec<Note> {
 pub fn fresh_tooling(t: &super::tools::ToolsUi) -> super::tools::ToolsUi {
     super::tools::ToolsUi {
         shape_kind: t.shape_kind,
-        grid: t.grid,
+        // (the guides that were on, put back in the middle of the new document, as the
+        // current app's; an opened project brings its own)
+        guides: t.guides.clone(),
+        guides_for: (0, 0),
         snap: t.snap,
-        symmetry: t.symmetry,
         timelapse: t.timelapse,
         ..Default::default()
     }

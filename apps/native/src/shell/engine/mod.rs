@@ -47,6 +47,21 @@ pub struct Float {
     pub lift: u64,
 }
 
+/// A stroke held to a guide.
+#[derive(Debug, Clone, Default)]
+enum Keep {
+    #[default]
+    Free,
+    /// along the line through `origin` in direction `u`
+    Along { origin: [f32; 2], u: [f32; 2] },
+    /// drawing assist: the direction (of `dirs`) its first `after` pixels go nearest
+    Deciding {
+        origin: [f32; 2],
+        dirs: Vec<[f32; 2]>,
+        after: f32,
+    },
+}
+
 pub const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 /// Where a stroke started, and whether it has moved since.
@@ -112,6 +127,8 @@ pub struct Engine {
     pub clone_kept: Option<(f32, f32)>,
     /// a path stroked (the Pen's): no steady lines, it's already the line
     no_steady: bool,
+    /// the stroke kept to a guide: the ruler's line or a drawing assist direction
+    keep: Keep,
     /// steady lines: the brush's tip on its string behind the pen
     stab: brushes::stabilizer::Stabilizer,
     /// the input's time of the last point painted (ms)
@@ -133,6 +150,7 @@ impl Engine {
             lifts: 0,
             clone_kept: None,
             no_steady: false,
+            keep: Keep::Free,
             files: files::Files::default(),
             lines: lines::Lines::default(),
             exporter: export::Exporter::default(),
@@ -228,6 +246,13 @@ impl Engine {
         if phase == Phase::Down {
             // (the painter shows the frame's drawings: the GPU may have shown them alone)
             frames::catch_up(self, s);
+        }
+        if phase == Phase::Down && !self.is_stroking() {
+            tools::sync_guides(self, s);
+        }
+        // Move guides: a press on a guide's point drags it, whatever the tool
+        if !self.is_stroking() && tools::guide_pointer(self, s, phase, (p.x, p.y)) {
+            return;
         }
         // Clone: Alt+click (or the press after "Set source") sets where it copies from
         if phase == Phase::Down
@@ -454,6 +479,14 @@ impl Engine {
     /// A stroke's sample (canvas pixels; pressure 0–1; tilt −1–1; the input's time in ms).
     pub fn down(&mut self, s: &State, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {
         frames::catch_up(self, s);
+        self.keep = self.keep_for(s, x, y);
+        let (x, y) = match &self.keep {
+            Keep::Along { origin, u } => {
+                let q = tools::guides::project(*origin, *u, [x, y]);
+                (q[0], q[1])
+            }
+            _ => (x, y),
+        };
         // Clone: Alt+click (or a press after "Set source") sets where it copies from; a
         // stroke copies from there (the offset kept for later strokes when aligned)
         if s.tool == Tool::Clone {
@@ -499,10 +532,63 @@ impl Engine {
         self.no_steady = true;
         self.down(&st, x, y, p, (0.0, 0.0), 0);
         self.no_steady = false;
+        // (the path is the line: no guide holds it)
+        self.keep = Keep::Free;
         for (i, &(x, y, p)) in pts.iter().enumerate().skip(1) {
             self.moved(x, y, p, (0.0, 0.0), i as u32 * 8);
         }
         self.up();
+    }
+
+    /// A stroke's points held to a guide, as the current app holds them: started next to the
+    /// ruler, along it; on a layer with drawing assist, along the guide direction its first
+    /// few pixels go nearest.
+    fn keep_for(&self, s: &State, x: f32, y: f32) -> Keep {
+        use tools::guides as gd;
+        let g = &s.tooling.guides;
+        let reach = 24.0 / s.view.zoom.max(1e-3);
+        if let Some((origin, u)) = gd::ruler_line(g, [x, y], reach) {
+            return Keep::Along { origin, u };
+        }
+        let layer = self.painter.active_layer();
+        if s.tooling.assist.contains(&layer) {
+            let dirs = gd::snap_directions(g, [x, y]);
+            if !dirs.is_empty() {
+                return Keep::Deciding {
+                    origin: [x, y],
+                    dirs,
+                    after: 6.0 / s.view.zoom.max(1e-3),
+                };
+            }
+        }
+        Keep::Free
+    }
+
+    /// A point of the stroke held to its guide (None: not yet: still deciding which way).
+    fn kept(&mut self, x: f32, y: f32) -> Option<(f32, f32)> {
+        use tools::guides as gd;
+        match &self.keep {
+            Keep::Free => Some((x, y)),
+            Keep::Along { origin, u } => {
+                let q = gd::project(*origin, *u, [x, y]);
+                Some((q[0], q[1]))
+            }
+            Keep::Deciding {
+                origin,
+                dirs,
+                after,
+            } => {
+                let d = [x - origin[0], y - origin[1]];
+                if d[0].hypot(d[1]) < *after {
+                    return None;
+                }
+                let origin = *origin;
+                let u = gd::closest_direction(dirs, d)?;
+                self.keep = Keep::Along { origin, u };
+                let q = gd::project(origin, u, [x, y]);
+                Some((q[0], q[1]))
+            }
+        }
     }
 
     /// Where a clone stroke starting at `at` copies from (source − brush), as the current
@@ -560,6 +646,13 @@ impl Engine {
     }
 
     pub fn moved(&mut self, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {
+        if self.stroking.is_none() {
+            return;
+        }
+        // (held to its guide; still deciding which way: not drawn yet)
+        let Some((x, y)) = self.kept(x, y) else {
+            return;
+        };
         let Some(b) = self.stroking.take() else {
             return;
         };
@@ -608,7 +701,7 @@ impl Engine {
     /// On a line layer with the Brush (no symmetry, not its mask): the brush set up as the
     /// current app replays a line stroke, the stroke begun (seeded), and its record.
     fn line_brush(&mut self, s: &State) -> Option<(hokusai::Brush, lines::Recording)> {
-        if s.tool != Tool::Brush || s.tooling.symmetry != tools::Sym::Off {
+        if s.tool != Tool::Brush || s.tooling.symmetry() != tools::Sym::Off {
             return None;
         }
         let layer = self.painter.active_layer();

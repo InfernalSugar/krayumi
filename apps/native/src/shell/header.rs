@@ -79,6 +79,7 @@ pub const VIEW_ITEMS: &[(&str, &str)] = &[
     ("Reset view", ""),
     ("", ""),
     ("Onion skin", "O"),
+    ("Rulers", ""),
     ("Full screen", "F11"),
 ];
 
@@ -325,12 +326,15 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         }
     }
     let onion = s.onion;
+    let rulers = s.settings.rulers;
     let picked = f.menu(VIEW_MENU, |m| {
         for (text, hint) in VIEW_ITEMS {
             if text.is_empty() {
                 m.separator();
             } else if *text == "Onion skin" {
                 m.item(text, if onion { "✓" } else { "" });
+            } else if *text == "Rulers" {
+                m.item(text, if rulers { "✓" } else { "" });
             } else {
                 m.item(text, hint);
             }
@@ -338,6 +342,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     });
     match picked.as_deref() {
         Some("Onion skin") => s.onion = !s.onion,
+        Some("Rulers") => s.settings.rulers = !s.settings.rulers,
         Some(FULL_SCREEN) => s.actions.push(Action::Other(FULL_SCREEN.into())),
         // (the canvas's own menu's items, carried out there: `canvas::view_item`)
         Some(item) => s.header.view_item = Some(item.to_string()),

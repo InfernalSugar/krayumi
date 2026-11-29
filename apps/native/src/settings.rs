@@ -183,6 +183,10 @@ pub struct Settings {
     pub left_handed: bool,
     /// the little notes that show when the pointer rests on a button
     pub tooltips: bool,
+    /// rulers along the canvas, in `units` ("px", "in", "cm"; `ppi` pixels an inch)
+    pub rulers: bool,
+    pub units: String,
+    pub ppi: f32,
     /// look for new versions on the website (the current app's `checkUpdates`)
     pub check_updates: bool,
     /// a version the person chose to skip ("": none)
@@ -241,6 +245,9 @@ impl Default for Settings {
             ui_scale: 1.0,
             left_handed: false,
             tooltips: true,
+            rulers: false,
+            units: "px".into(),
+            ppi: 300.0,
             check_updates: true,
             skip_version: String::new(),
             pen_pressure: true,
@@ -288,6 +295,12 @@ impl Settings {
     /// Every value within what the app takes (a hand-edited or older file).
     pub fn clean(mut self) -> Settings {
         let d = Settings::default();
+        if !["px", "in", "cm"].contains(&self.units.as_str()) {
+            self.units = "px".into();
+        }
+        if !(self.ppi.is_finite() && self.ppi > 0.0) {
+            self.ppi = d.ppi;
+        }
         // (as the current app: at most 64 characters)
         self.skip_version = self.skip_version.chars().take(64).collect();
         let finite = |v: f32, f: f32| if v.is_finite() { v } else { f };

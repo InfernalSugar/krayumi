@@ -740,18 +740,20 @@ fn the_canvas_menus_items_do_what_they_say() {
     );
     d.act("Deselect");
     // Guides, Snap, Symmetry change their state and the hint
-    let g = d.s.tooling.grid;
-    d.act("Guides");
-    assert_ne!(d.s.tooling.grid, g);
+    let g = d.s.tooling.grid();
+    d.act("Grid");
+    assert_ne!(d.s.tooling.grid(), g);
     d.act("Snap to guides");
     d.act("Symmetry");
-    assert_eq!(d.s.tooling.symmetry.name(), "Vertical");
+    assert_eq!(d.s.tooling.symmetry().name(), "Vertical");
     // symmetry: a stroke on the left paints its mirror on the right
     d.tool(Tool::Brush).line((300.0, 800.0), (400.0, 800.0));
     assert!(d.inked([1520, 790, 1620, 810]) > 200, "the mirror stroke");
     d.act("Symmetry: Off");
     // Select (marquee) snaps to the grid when the grid shows and snap is on
-    d.s.tooling.grid = true;
+    // (the current app's grid is an eighth of the canvas's shorter side: 64 px here)
+    d.s.tooling.guides.grid.on = true;
+    d.s.tooling.guides.grid.size = 64.0;
     d.s.tooling.snap = true;
     d.tool(Tool::Select).line((131.0, 131.0), (253.0, 250.0));
     assert_eq!(

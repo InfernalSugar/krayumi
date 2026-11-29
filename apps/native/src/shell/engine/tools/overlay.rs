@@ -12,7 +12,7 @@ use pencilpilot_ui::text::Style;
 use pencilpilot_ui::theme::hex;
 use pencilpilot_ui::ui::{Frame, Kind, Rect};
 
-use super::{GRID, ROTATE_ARM, Sym, shape_points};
+use super::{ROTATE_ARM, shape_points};
 use crate::state::{Action, State, Tool};
 
 // (the theme's colours: light or dark, as Settings says)
@@ -50,6 +50,8 @@ pub struct Memo {
     transform_settings: bool,
     /// the settings pop-up is Liquify's
     liquify_settings: bool,
+    /// the settings pop-up is the guides'
+    guides_settings: bool,
     /// the point-by-point lasso's op (as the press that started it had it)
     pub poly_op: u8,
     /// a transform was asked for since the Transform tool was picked
@@ -184,41 +186,50 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
     let z = v.zoom;
     {
         let mut pen = Pen { f, clip };
-        // the grid
-        if s.tooling.grid {
+        // the guides: the grid, perspective's rays, the ruler, symmetry's axes, the
+        // composition overlay; their points when they can be moved
+        {
+            use super::guides as gd;
+            let g = &s.tooling.guides;
             let (w, h) = (v.doc_w as f32, v.doc_h as f32);
-            let mut x = GRID;
-            while x < w {
-                pen.line(to((x, 0.0)), to((x, h)), 1.0, GUIDE, false, 0.0);
-                x += GRID;
+            let seg = |pen: &mut Pen, l: [f32; 4], width: f32, col: [f32; 4]| {
+                pen.line(to((l[0], l[1])), to((l[2], l[3])), width, col, false, 0.0);
+            };
+            if g.grid.on {
+                for l in gd::grid_lines(g, w, h) {
+                    seg(&mut pen, l, 1.0, GUIDE);
+                }
             }
-            let mut y = GRID;
-            while y < h {
-                pen.line(to((0.0, y)), to((w, y)), 1.0, GUIDE, false, 0.0);
-                y += GRID;
+            let faint = [GUIDE[0], GUIDE[1], GUIDE[2], GUIDE[3] * 0.6];
+            for vp in g.perspective.vps.iter().take(g.perspective.points as usize) {
+                for l in gd::perspective_rays(*vp, w, h, 28) {
+                    seg(&mut pen, l, 1.0, faint);
+                }
             }
-        }
-        // symmetry's mirror lines
-        let (w, h) = (v.doc_w as f32, v.doc_h as f32);
-        if matches!(s.tooling.symmetry, Sym::Vertical | Sym::Both) {
-            pen.line(
-                to((w / 2.0, 0.0)),
-                to((w / 2.0, h)),
-                1.5,
-                SYM_LINE,
-                false,
-                0.0,
-            );
-        }
-        if matches!(s.tooling.symmetry, Sym::Horizontal | Sym::Both) {
-            pen.line(
-                to((0.0, h / 2.0)),
-                to((w, h / 2.0)),
-                1.5,
-                SYM_LINE,
-                false,
-                0.0,
-            );
+            if g.ruler.on {
+                seg(
+                    &mut pen,
+                    [g.ruler.a[0], g.ruler.a[1], g.ruler.b[0], g.ruler.b[1]],
+                    2.0,
+                    SYM_LINE,
+                );
+            }
+            for l in gd::symmetry_axes(g, w, h) {
+                seg(&mut pen, l, 1.5, SYM_LINE);
+            }
+            if gd::composition_on(g) {
+                for line in gd::composition_lines(&g.composition, w, h) {
+                    let pts: Vec<(f32, f32)> = line.iter().map(|p| to((p[0], p[1]))).collect();
+                    pen.path(&pts, false, 1.2, GUIDE, false);
+                }
+            }
+            // Move guides: their points, as handles (one off the canvas pinned to its edge)
+            if s.tooling.move_guides {
+                for p in super::guide_handles(g).into_iter().map(|(_, p)| p) {
+                    let p = gd::edge_pin(p, w, h, 12.0).map_or(p, |(at, _)| at);
+                    pen.handle(to((p[0], p[1])), true);
+                }
+            }
         }
         // the selection's edge (not while it's being transformed: the box shows then)
         if s.tooling.transform.is_none() {
@@ -593,6 +604,14 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             s.tooling.memo.liquify_settings = false;
             false
         }
+        Action::Other(n) if n == "Guides settings" => {
+            asked = Some(false);
+            s.tooling.memo.select_settings = false;
+            s.tooling.memo.transform_settings = false;
+            s.tooling.memo.liquify_settings = false;
+            s.tooling.memo.guides_settings = true;
+            false
+        }
         Action::Other(n) if n == "Transform settings" => {
             asked = Some(false);
             s.tooling.memo.select_settings = false;
@@ -651,6 +670,14 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     }
     if s.tooling.memo.liquify_settings && s.tool == Tool::Liquify {
         liquify_settings(f, x, y, s);
+        s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
+        return;
+    }
+    if s.tooling.memo.guides_settings && asked.is_none() && !was_open {
+        s.tooling.memo.guides_settings = false;
+    }
+    if s.tooling.memo.guides_settings {
+        guides_settings(f, x, y, s);
         s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
         return;
     }
@@ -862,6 +889,168 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             .changed
         {
             tl.clone_heal = v;
+        }
+    });
+}
+
+/// The guides (the current app's Guides row): the grid, perspective, the ruler, symmetry,
+/// a composition overlay; moving their points; drawing assist on this layer.
+fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
+    use super::Sym;
+    use super::guides as gd;
+    let w = 340.0;
+    let layer = s.sheet.tracks.get(s.active_layer).map_or(0, |t| t.layer);
+    let size = s.tooling.guides_for;
+    f.popup_at(SETTINGS, Rect::new(x, y, w, 690.0), 22.0, 16.0, 1.0, |f| {
+        let t = f.theme();
+        let iw = w - 32.0;
+        let label = |f: &mut Frame, text: &str, value: &str| {
+            let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
+            let vl = f.lay_out(value, &Style::body(13.0, subtle()).weight(600), None);
+            let r = f.alloc(0.0, l.height);
+            f.put_text(&l, r.x, r.y);
+            f.put_text(&vl, r.right() - vl.width, r.y);
+        };
+        f.heading("Guides");
+        let tl = &mut s.tooling;
+        // the grid
+        let mut on = tl.guides.grid.on;
+        if f.toggle("canvas/guides/grid", "Grid", &mut on).changed {
+            tl.guides.grid.on = on;
+        }
+        let mut kind = (tl.guides.grid.kind == "isometric") as usize;
+        if f.tabs(
+            "canvas/guides/grid-kind",
+            &["Square", "Isometric"],
+            &mut kind,
+        )
+        .changed
+        {
+            tl.guides.grid.kind = if kind == 1 { "isometric" } else { "square" }.into();
+        }
+        label(
+            f,
+            "Grid size",
+            &format!("{} px", tl.guides.grid.size.round()),
+        );
+        let mut v = tl.guides.grid.size;
+        if f.slider("canvas/guides/grid-size", &mut v, 8.0, 512.0, iw)
+            .changed
+        {
+            tl.guides.grid.size = v.round();
+        }
+        // perspective
+        label(f, "Perspective", "");
+        let mut pts = tl.guides.perspective.points as usize;
+        if f.tabs(
+            "canvas/guides/perspective",
+            &["Off", "1-point", "2-point", "3-point"],
+            &mut pts,
+        )
+        .changed
+        {
+            tl.guides = gd::with_perspective(&tl.guides, pts as u8, size.0 as f32, size.1 as f32);
+        }
+        let mut on = tl.guides.ruler.on;
+        if f.toggle(
+            "canvas/guides/ruler",
+            "Ruler (strokes started by it run along it)",
+            &mut on,
+        )
+        .changed
+        {
+            tl.guides.ruler.on = on;
+        }
+        // symmetry
+        label(f, "Symmetry", "");
+        let mut sym = Sym::ALL
+            .iter()
+            .position(|x| *x == tl.symmetry())
+            .unwrap_or(0);
+        if f.tabs(
+            "canvas/guides/symmetry",
+            &["Off", "Vertical", "Horizontal", "Both", "Radial"],
+            &mut sym,
+        )
+        .changed
+        {
+            tl.guides.symmetry.mode = Sym::ALL[sym].mode().into();
+        }
+        if tl.symmetry() == Sym::Radial {
+            label(f, "Copies", &format!("{}", tl.guides.symmetry.n.round()));
+            let mut v = tl.guides.symmetry.n;
+            if f.slider("canvas/guides/copies", &mut v, 2.0, 24.0, iw)
+                .changed
+            {
+                tl.guides.symmetry.n = v.round();
+            }
+        }
+        // composition: the next preset each press, flipped either way
+        let names = [
+            ("off", "Off"),
+            ("thirds", "Thirds"),
+            ("phi", "Golden ratio"),
+            ("spiral", "Golden spiral"),
+            ("triangles", "Triangles"),
+            ("diagonals", "Diagonals"),
+            ("cross", "Cross"),
+            ("armature", "Armature"),
+            ("safe", "Safe areas"),
+        ];
+        let now = names
+            .iter()
+            .position(|(k, _)| *k == tl.guides.composition.preset)
+            .unwrap_or(0);
+        if f.button(
+            "canvas/guides/composition",
+            &format!("Composition: {} ›", names[now].1),
+            Kind::Secondary,
+        )
+        .clicked
+        {
+            tl.guides.composition.preset = names[(now + 1) % names.len()].0.into();
+        }
+        let mut fx = tl.guides.composition.flip_x;
+        if f.toggle("canvas/guides/flip-x", "Flip across", &mut fx)
+            .changed
+        {
+            tl.guides.composition.flip_x = fx;
+        }
+        let mut fy = tl.guides.composition.flip_y;
+        if f.toggle("canvas/guides/flip-y", "Flip down", &mut fy)
+            .changed
+        {
+            tl.guides.composition.flip_y = fy;
+        }
+        // moving them; drawing assist on this layer
+        let mut mv = tl.move_guides;
+        if f.toggle(
+            "canvas/guides/move",
+            "Move guides (drag their points)",
+            &mut mv,
+        )
+        .changed
+        {
+            tl.move_guides = mv;
+        }
+        let mut assist = tl.assist.contains(&layer);
+        if f.toggle(
+            "canvas/guides/assist",
+            "Guide snap on this layer",
+            &mut assist,
+        )
+        .changed
+            && layer != 0
+        {
+            tl.assist.retain(|l| *l != layer);
+            if assist {
+                tl.assist.push(layer);
+            }
+        }
+        if f.button("canvas/guides/centre", "Centre guides", Kind::Secondary)
+            .clicked
+        {
+            s.actions.push(Action::Other("Guides: centre".into()));
         }
     });
 }

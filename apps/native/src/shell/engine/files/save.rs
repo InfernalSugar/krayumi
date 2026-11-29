@@ -838,6 +838,23 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         Some((a, b)) => extra.insert("loop".into(), json!([a, b])),
         None => extra.remove("loop"),
     };
+    // the guides, as the current app keeps them with the project; the layers with drawing
+    // assist (by the file's ids; none: left out, as the current app leaves them)
+    if let Ok(g) = serde_json::to_value(&s.tooling.guides) {
+        extra.insert("guides".into(), g);
+    }
+    let assisted: Vec<u32> = s
+        .tooling
+        .assist
+        .iter()
+        .map(|p| fid(*p))
+        .filter(|f| *f != 0 && here.contains(f))
+        .collect();
+    if assisted.is_empty() {
+        extra.remove("assistLayers");
+    } else {
+        extra.insert("assistLayers".into(), json!(assisted));
+    }
     if !s.notes.is_empty() || extra.contains_key("notes") {
         extra.insert("notes".into(), super::notes_json(&s.notes));
     }

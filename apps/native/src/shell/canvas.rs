@@ -175,6 +175,47 @@ fn played(f: &mut Frame, r: Rect, inner: Rect, s: &State, v: View, cam: Camera) 
     }
 }
 
+/// The rulers: a strip along the card's top and left, numbered in Settings' units.
+fn rulers(f: &mut Frame, card: Rect, s: &State) {
+    use crate::shell::engine::tools::guides::ruler_ticks;
+    let t = f.theme();
+    let inner = card.inset(12.0);
+    let v = s.view;
+    let (x0, y0) = v.to_screen(inner, 0.0, 0.0);
+    let (x1, y1) = v.to_screen(inner, 1.0, 1.0);
+    let (sx, sy) = (x1 - x0, y1 - y0);
+    const W: f32 = 20.0;
+    let (unit, ppi) = (s.settings.units.as_str(), s.settings.ppi);
+    let bg = pencilpilot_ui::theme::alpha(t.card, 0.92);
+    f.put(Quad::rect(inner.x, inner.y, inner.w, W, bg));
+    f.put(Quad::rect(inner.x, inner.y, W, inner.h, bg));
+    let ink = pencilpilot_ui::theme::alpha(t.ink, 0.7);
+    for (at, label) in ruler_ticks(x0 - inner.x, sx, inner.w, unit, ppi, 60.0) {
+        let x = inner.x + at;
+        if x < inner.x + W {
+            continue;
+        }
+        let h = if label.is_some() { W * 0.6 } else { W * 0.3 };
+        f.put(Quad::rect(x, inner.y + W - h, 1.0, h, ink));
+        if let Some(l) = label {
+            let lt = f.lay_out(&l, &Style::body(10.0, ink).weight(600), None);
+            f.put_text(&lt, x + 3.0, inner.y + 1.0);
+        }
+    }
+    for (at, label) in ruler_ticks(y0 - inner.y, sy, inner.h, unit, ppi, 60.0) {
+        let y = inner.y + at;
+        if y < inner.y + W {
+            continue;
+        }
+        let w = if label.is_some() { W * 0.6 } else { W * 0.3 };
+        f.put(Quad::rect(inner.x + W - w, y, w, 1.0, ink));
+        if let Some(l) = label {
+            let lt = f.lay_out(&l, &Style::body(10.0, ink).weight(600), None);
+            f.put_text(&lt, inner.x + 2.0, y + 2.0);
+        }
+    }
+}
+
 /// What the pill says (for the checks).
 #[cfg(test)]
 pub fn pill_of(s: &State) -> (String, String, &'static str) {
@@ -354,6 +395,10 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     if let Some(item) = s.header.view_item.take() {
         view_item(s, card, &item);
     }
+    // rulers along the top and the left (while the view isn't turned), in Settings' units
+    if s.settings.rulers && s.view.angle.abs() < 1e-4 {
+        rulers(f, card, s);
+    }
     // the pill
     let (title, line, button) = pill(s);
     let tl = f.lay_out(&title, &Style::display(15.0, t.ink).weight(600), None);
@@ -481,6 +526,12 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     if let Some(item) = picked
         && !view_item(s, card, &item)
     {
+        // (Guides: their settings, under the pill)
+        let item = if item == "Guides" {
+            "Guides settings".to_string()
+        } else {
+            item
+        };
         s.actions.push(Action::Other(item));
     }
     // the brush's size keys (not while typing): ] bigger, [ smaller (×1.25, as the current

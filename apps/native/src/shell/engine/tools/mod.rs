@@ -12,6 +12,7 @@
 //! engine: it changes [`ToolsUi`] and pushes [`Action::Other`]s, carried out here.
 
 pub mod geom;
+pub mod guides;
 pub mod overlay;
 pub mod pen;
 pub mod text;
@@ -24,8 +25,7 @@ use super::{Engine, Phase, Sample};
 use crate::state::{Action, State, Tool, Workspace};
 use geom::Affine;
 
-/// The grid's spacing (document pixels), and how near (screen pixels) a point snaps to it.
-pub const GRID: f32 = 64.0;
+/// How near (screen pixels) a point snaps to the grid.
 const SNAP_PX: f32 = 8.0;
 /// Handles: how near (screen pixels) a press must be to take one; the turning handle's
 /// distance above the box (screen pixels).
@@ -66,20 +66,45 @@ pub enum Sym {
     Vertical,
     Horizontal,
     Both,
+    /// N copies turned evenly round the centre
+    Radial,
 }
 
 impl Sym {
-    pub const ALL: [Sym; 4] = [Sym::Off, Sym::Vertical, Sym::Horizontal, Sym::Both];
+    pub const ALL: [Sym; 5] = [
+        Sym::Off,
+        Sym::Vertical,
+        Sym::Horizontal,
+        Sym::Both,
+        Sym::Radial,
+    ];
     pub fn name(self) -> &'static str {
         match self {
             Sym::Off => "Off",
             Sym::Vertical => "Vertical",
             Sym::Horizontal => "Horizontal",
             Sym::Both => "Both",
+            Sym::Radial => "Radial",
         }
     }
     pub fn next(self) -> Sym {
-        Sym::ALL[(Sym::ALL.iter().position(|s| *s == self).unwrap_or(0) + 1) % 4]
+        Sym::ALL[(Sym::ALL.iter().position(|s| *s == self).unwrap_or(0) + 1) % Sym::ALL.len()]
+    }
+    /// The guides' mode for it (the current app's names).
+    pub fn mode(self) -> &'static str {
+        match self {
+            Sym::Off => "off",
+            Sym::Vertical => "vertical",
+            Sym::Horizontal => "horizontal",
+            Sym::Both => "quadrant",
+            Sym::Radial => "radial",
+        }
+    }
+    pub fn of_mode(mode: &str) -> Sym {
+        Sym::ALL
+            .into_iter()
+            .find(|s| s.mode() == mode)
+            .unwrap_or(Sym::Off)
     }
 }
 
@@ -162,10 +187,15 @@ pub struct ToolsUi {
     pub shape: Option<[(f32, f32); 2]>,
     pub shape_kind: ShapeKind,
     pub text: Option<TextUi>,
-    /// the canvas menu's settings
-    pub grid: bool,
+    /// the drawing guides (grid, perspective, ruler, symmetry, composition: the current
+    /// app's), for a document this size; Move guides (a press on a guide's point drags it);
+    /// the layers whose strokes keep to the guides' directions (drawing assist), by id
+    pub guides: guides::Guides,
+    pub guides_for: (u32, u32),
+    pub move_guides: bool,
+    pub assist: Vec<u32>,
+    /// strokes and points snap to the grid's crossings when it shows
     pub snap: bool,
-    pub symmetry: Sym,
     /// (only remembered for now: nothing records yet)
     pub timelapse: bool,
     /// something is on the clipboard
@@ -228,9 +258,11 @@ impl Default for ToolsUi {
             shape: None,
             shape_kind: ShapeKind::default(),
             text: None,
-            grid: false,
+            guides: guides::default_guides(1920.0, 1080.0),
+            guides_for: (0, 0),
+            move_guides: false,
+            assist: Vec::new(),
             snap: true,
-            symmetry: Sym::Off,
             timelapse: false,
             has_clip: false,
             shift: false,
@@ -264,10 +296,46 @@ impl Default for ToolsUi {
 
 impl ToolsUi {
     /// The hint the canvas menu shows beside `item` (its state), if it has one.
+    /// Symmetry as the canvas menu names it.
+    pub fn symmetry(&self) -> Sym {
+        Sym::of_mode(&self.guides.symmetry.mode)
+    }
+
+    /// Whether the grid shows.
+    pub fn grid(&self) -> bool {
+        self.guides.grid.on
+    }
+
     pub fn menu_hint(&self, item: &str) -> Option<String> {
         Some(match item {
-            "Guides" => format!("Grid {} ›", if self.grid { "on" } else { "off" }),
-            "Symmetry" => format!("{} ›", self.symmetry.name()),
+            "Guides" => {
+                let g = &self.guides;
+                let on: Vec<String> = [
+                    g.grid.on.then(|| {
+                        if g.grid.kind == "isometric" {
+                            "Isometric grid".to_string()
+                        } else {
+                            "Grid".to_string()
+                        }
+                    }),
+                    (g.perspective.points > 0).then(|| format!("{}-point", g.perspective.points)),
+                    g.ruler.on.then(|| "Ruler".to_string()),
+                    guides::composition_on(g).then(|| "Composition".to_string()),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                format!(
+                    "{} ›",
+                    if on.is_empty() {
+                        "Off".into()
+                    } else {
+                        on.join(" · ")
+                    }
+                )
+            }
+            "Symmetry" => format!("{} ›", self.symmetry().name()),
+            "Grid" => if self.guides.grid.on { "✓" } else { "" }.into(),
             "Snap to guides" => if self.snap { "✓" } else { "" }.into(),
             "Record timelapse" => if self.timelapse { "● on" } else { "●" }.into(),
             _ => return None,
@@ -306,6 +374,8 @@ enum Drag {
     },
     /// a line being measured
     Measure,
+    /// a guide's point dragged (Move guides)
+    Guide(GuideHandle),
     /// a pen path's anchor or handle dragged
     Pen {
         index: usize,
@@ -437,22 +507,41 @@ fn opacity(s: &State) -> f32 {
     (s.panel.opacity / 100.0).clamp(super::brushes::OPACITY_MIN, 1.0)
 }
 
-/// A point snapped to the grid's lines (when the grid shows and snapping is on).
+/// A point snapped to the grid's crossings (when the grid shows and snapping is on), each
+/// way on its own for a square grid.
 fn snap(s: &State, p: (f32, f32)) -> (f32, f32) {
-    if !(s.tooling.grid && s.tooling.snap) {
+    let g = &s.tooling.guides;
+    if !(g.grid.on && s.tooling.snap) {
         return p;
     }
     let reach = SNAP_PX / s.view.zoom.max(1e-3);
-    let one = |v: f32| {
-        let g = (v / GRID).round() * GRID;
-        if (g - v).abs() <= reach { g } else { v }
-    };
-    (one(p.0), one(p.1))
+    let c = guides::snap_to_grid(g, [p.0, p.1]);
+    if g.grid.kind == "square" {
+        let one = |v: f32, gv: f32| if (gv - v).abs() <= reach { gv } else { v };
+        return (one(p.0, c[0]), one(p.1, c[1]));
+    }
+    if (c[0] - p.0).hypot(c[1] - p.1) <= reach {
+        (c[0], c[1])
+    } else {
+        p
+    }
 }
 
 /// Keeps the tools' state in step with the painter (an undo while transforming or
 /// typing cancels those).
+/// The guides are the document's size (a new one: the ones last on, in its middle; an
+/// opened one has its own), and the painter's symmetry follows them (before any stroke).
+pub fn sync_guides(e: &mut Engine, s: &mut State) {
+    let size = (e.painter.width(), e.painter.height());
+    if s.tooling.guides_for != size {
+        s.tooling.guides = guides::centred(&s.tooling.guides, size.0 as f32, size.1 as f32);
+        s.tooling.guides_for = size;
+    }
+    painter_symmetry(e, s);
+}
+
 fn sync(e: &mut Engine, s: &mut State) {
+    sync_guides(e, s);
     if s.tooling.transform.is_some() && !e.painter.transforming() && !e.tools.pasting {
         e.float = None;
         e.tools.drag = Drag::None;
@@ -1075,10 +1164,15 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             xf_set_shape(e, s, shape);
         }
         "Transform: cancel" => xf_cancel(e, s),
-        "Guides" | "Grid" => s.tooling.grid = !s.tooling.grid,
+        "Grid" => s.tooling.guides.grid.on = !s.tooling.guides.grid.on,
+        // the guides put back in the middle (which are on kept)
+        "Guides: centre" => {
+            let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+            s.tooling.guides = guides::centred(&s.tooling.guides, w, h);
+        }
         "Snap to guides" => s.tooling.snap = !s.tooling.snap,
         "Record timelapse" => s.tooling.timelapse = !s.tooling.timelapse,
-        "Symmetry" => set_symmetry(e, s, s.tooling.symmetry.next()),
+        "Symmetry" => set_symmetry(e, s, s.tooling.symmetry().next()),
         "Shape: next" => s.tooling.shape_kind = s.tooling.shape_kind.next(),
         "Text: changed" => text_update(e, s),
         "Text: commit" => text_commit(e, s),
@@ -1919,18 +2013,102 @@ fn flip(e: &mut Engine, s: &mut State, horizontally: bool) {
 // ---- symmetry ----
 
 fn set_symmetry(e: &mut Engine, s: &mut State, sym: Sym) {
-    s.tooling.symmetry = sym;
-    let mode = match sym {
+    s.tooling.guides.symmetry.mode = sym.mode().into();
+    painter_symmetry(e, s);
+}
+
+/// A guide's point that can be dragged (Move guides).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GuideHandle {
+    Vp(usize),
+    RulerA,
+    RulerB,
+    Centre,
+}
+
+/// The guides' points that can be moved, for those that are on.
+pub fn guide_handles(g: &guides::Guides) -> Vec<(GuideHandle, guides::Pt)> {
+    let mut out = Vec::new();
+    for (i, p) in g
+        .perspective
+        .vps
+        .iter()
+        .enumerate()
+        .take(g.perspective.points as usize)
+    {
+        out.push((GuideHandle::Vp(i), *p));
+    }
+    if g.ruler.on {
+        out.push((GuideHandle::RulerA, g.ruler.a));
+        out.push((GuideHandle::RulerB, g.ruler.b));
+    }
+    if guides::symmetry_on(g) {
+        out.push((GuideHandle::Centre, g.symmetry.c));
+    }
+    out
+}
+
+/// Move guides: a press on a guide's point drags it (whatever the tool); its moves and its
+/// release. Whether the press was the guides'.
+pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32)) -> bool {
+    match phase {
+        Phase::Down => {
+            if !s.tooling.move_guides {
+                return false;
+            }
+            let reach = HANDLE_REACH / s.view.zoom.max(1e-3);
+            let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+            let hit = guide_handles(&s.tooling.guides).into_iter().find(|(_, q)| {
+                // (a point off the canvas is taken by its handle on the edge)
+                let q = guides::edge_pin(*q, w, h, 12.0 / s.view.zoom.max(1e-3))
+                    .map_or(*q, |(at, _)| at);
+                (q[0] - p.0).hypot(q[1] - p.1) <= reach
+            });
+            let Some((handle, _)) = hit else {
+                return false;
+            };
+            e.tools.drag = Drag::Guide(handle);
+            true
+        }
+        Phase::Move | Phase::Up => {
+            let Drag::Guide(handle) = e.tools.drag else {
+                return false;
+            };
+            let g = &mut s.tooling.guides;
+            let to = [p.0, p.1];
+            match handle {
+                GuideHandle::Vp(i) => {
+                    if let Some(v) = g.perspective.vps.get_mut(i) {
+                        *v = to;
+                    }
+                }
+                GuideHandle::RulerA => g.ruler.a = to,
+                GuideHandle::RulerB => g.ruler.b = to,
+                GuideHandle::Centre => g.symmetry.c = to,
+            }
+            if phase == Phase::Up {
+                e.tools.drag = Drag::None;
+            }
+            painter_symmetry(e, s);
+            true
+        }
+    }
+}
+
+/// The painter's symmetry as the guides have it (its mode, copies and centre).
+fn painter_symmetry(e: &mut Engine, s: &State) {
+    let g = &s.tooling.guides.symmetry;
+    let mode = match s.tooling.symmetry() {
         Sym::Off => None,
         Sym::Vertical => Some(SymmetryMode::Vertical),
         Sym::Horizontal => Some(SymmetryMode::Horizontal),
         Sym::Both => Some(SymmetryMode::Quadrant),
+        Sym::Radial => Some(SymmetryMode::Radial(g.n.clamp(2.0, 24.0) as u32)),
     };
-    let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
     e.painter.set_symmetry(mode.map(|mode| Symmetry {
         mode,
-        cx: w / 2.0,
-        cy: h / 2.0,
+        cx: g.c[0],
+        cy: g.c[1],
     }));
 }
 
