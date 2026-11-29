@@ -1734,19 +1734,35 @@ fn stage_items(s: &State) -> Vec<M> {
             .iter()
             .map(|(id, n, _)| item(n, check(s.stage_view == *id))),
     );
+    // (only the stages the project's layers are in)
+    let used: Vec<&(&str, &str)> = frames::STAGE_NAMES
+        .iter()
+        .filter(|(k, _)| s.stages.values().any(|x| x == k))
+        .collect();
+    if used.is_empty() {
+        return v;
+    }
     v.push(M::Sep);
     v.push(M::Head("Or these stages".into()));
-    v.extend(frames::STAGE_NAMES.iter().map(|(k, n)| {
+    v.extend(used.iter().map(|(k, n)| {
         item(
             &stage_layers(n),
             check(s.stage_view == "custom" && s.view_custom.iter().any(|c| c == k)),
         )
     }));
-    // the light table: a stage left out of the view, faintly under it
+    // the light table: a stage the view leaves out, faintly under it
+    let wanted = frames::view_stages(s);
+    let under: Vec<&&(&str, &str)> = used
+        .iter()
+        .filter(|(k, _)| wanted.as_ref().is_some_and(|w| !w.iter().any(|x| x == k)))
+        .collect();
+    if under.is_empty() && s.table_stage.is_none() {
+        return v;
+    }
     v.push(M::Sep);
     v.push(M::Head("Light table under the view".into()));
     v.push(item(TABLE_OFF, check(s.table_stage.is_none())));
-    v.extend(frames::STAGE_NAMES.iter().map(|(k, n)| {
+    v.extend(under.iter().map(|(k, n)| {
         item(
             &format!("{TABLE_UNDER}{n}"),
             check(s.table_stage.as_deref() == Some(*k)),
@@ -3219,6 +3235,13 @@ mod tests {
         h.pick(&items, r.x, r.y, 3);
         assert_eq!(h.s.strips.show, 2);
         // Stage ▾: Final (a preset), then the custom view's stages
+        // (the harness has no engine: the layers given ids)
+        for (i, t) in h.s.sheet.tracks.iter_mut().enumerate() {
+            t.layer = 100 + i as u32;
+        }
+        let (l0, l1) = (h.s.sheet.tracks[0].layer, h.s.sheet.tracks[1].layer);
+        h.s.stages.insert(l0, "rough".into());
+        h.s.stages.insert(l1, "clean".into());
         h.click("strips/stage");
         let r = h.at("strips/stage");
         let items = stage_items(&h.s);
@@ -3226,16 +3249,38 @@ mod tests {
             items
                 .iter()
                 .position(|m| matches!(m, M::Item(x, _) if x == t))
-                .unwrap()
+                .unwrap_or_else(|| panic!("{t} in {items:?}"))
         };
         h.pick(&items, r.x, r.y, at(&items, "Final"));
         assert_eq!(h.s.stage_view, "final");
+        h.pass();
         h.click("strips/stage");
+        let r = h.at("strips/stage");
         let items = stage_items(&h.s);
         h.pick(&items, r.x, r.y, at(&items, "Rough layers"));
         assert_eq!(h.s.stage_view, "custom");
         assert_eq!(h.s.view_custom, ["rough"]);
+        // the light table: the roughs under a clean-up view
+        h.pass();
         h.click("strips/stage");
+        let r = h.at("strips/stage");
+        let items = stage_items(&h.s);
+        h.pick(&items, r.x, r.y, at(&items, "Clean-up"));
+        h.pass();
+        h.click("strips/stage");
+        let r = h.at("strips/stage");
+        let items = stage_items(&h.s);
+        h.pick(&items, r.x, r.y, at(&items, "Under: Rough"));
+        assert_eq!(h.s.table_stage.as_deref(), Some("rough"));
+        h.pass();
+        h.click("strips/stage");
+        let r = h.at("strips/stage");
+        let items = stage_items(&h.s);
+        h.pick(&items, r.x, r.y, at(&items, "Light table at 25%"));
+        assert_eq!(h.s.table_opacity, 0.25);
+        h.pass();
+        h.click("strips/stage");
+        let r = h.at("strips/stage");
         let items = stage_items(&h.s);
         h.pick(&items, r.x, r.y, at(&items, "All"));
         assert_eq!(h.s.stage_view, "all");
