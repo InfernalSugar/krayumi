@@ -507,7 +507,15 @@ def pen_run(cw, binary, out, tag, hz, project, settings=None, query=None, where=
             nxt = next((f for f in shown if f["drawnNs"] > u), None)
             if nxt:
                 ends.append(round((nxt["shownNs"] - u) / 1e6, 2))
+        # does it fall further behind as it goes? pen to screen (from the event time) per third
+        thirds = []
+        for j in range(3):
+            a, b = t0 + (t1 - t0) * j / 3, t0 + (t1 - t0) * (j + 1) / 3
+            part = [f for f in inputs if a <= f["receivedNs"] < b]
+            lat = cw.latency(part)["fromEventTimeMs"] if part else None
+            thirds.append(lat and lat["p99"])
         return {"hz": hz, "strokes": k, "rate": cw.rate(fr, hz), "latency": cw.latency(inputs),
+                "p99ByThird": thirds,
                 "strokeEndMs": {"p50": cw.pct(ends, 0.5), "p99": cw.pct(ends, 0.99), "max": max(ends) if ends else None},
                 "budgetMs": round(1000 / hz + 4, 2), "brush": (st.get("state") or {}).get("brush")}
     finally:
@@ -522,7 +530,8 @@ def med(runs, f):
 def summarise(runs):
     return {"runs": runs, "penP99": med(runs, lambda r: r["latency"]["fromEventTimeMs"] and r["latency"]["fromEventTimeMs"]["p99"]),
             "missed": med(runs, lambda r: r["rate"].get("missed")),
-            "strokeEndP99": med(runs, lambda r: r["strokeEndMs"]["p99"])}
+            "strokeEndP99": med(runs, lambda r: r["strokeEndMs"]["p99"]),
+            "p99ByThird": [r.get("p99ByThird") for r in runs]}
 
 
 def window(binary, out, scenarios):
