@@ -10,7 +10,7 @@
 use pencilpilot_gpu::Quad;
 use pencilpilot_ui::text::Style;
 use pencilpilot_ui::theme::hex;
-use pencilpilot_ui::ui::{Frame, Rect};
+use pencilpilot_ui::ui::{Frame, Kind, Rect};
 
 use super::{GRID, ROTATE_ARM, Sym, shape_points};
 use crate::state::{Action, State, Tool};
@@ -44,6 +44,10 @@ pub struct Memo {
     settings_was_open: bool,
     /// the settings pop-up is the Fill's
     fill_settings: bool,
+    /// the settings pop-up is the selection tools'
+    select_settings: bool,
+    /// the point-by-point lasso's op (as the press that started it had it)
+    pub poly_op: u8,
     /// a transform was asked for since the Transform tool was picked
     pub(super) transform_asked: bool,
     /// the rest of a press of Ctrl+Shift+V (the toolkit's Ctrl keys don't tell Shift)
@@ -338,6 +342,12 @@ fn selection_menu(f: &mut Frame, card: Rect, s: &mut State) {
         m.item("Flip horizontally", "");
         m.item("Flip vertically", "");
         m.separator();
+        m.item("Invert selection", "Ctrl+Shift+I");
+        m.item("Feather selection", "");
+        m.item("Grow selection", "");
+        m.item("Shrink selection", "");
+        m.item("Select layer contents", "");
+        m.separator();
         m.item("Fill selection", "G");
         m.danger("Clear", "Del");
     });
@@ -409,6 +419,14 @@ fn keys(f: &mut Frame, s: &mut State) {
             push(s, action);
         }
     }
+    // Ctrl+Shift+I: the selection inverted (as the current app's)
+    if f.take_ctrl_shift_key("i") {
+        push(s, "Invert selection");
+    }
+    // Enter: a lasso clicked point by point closes
+    if s.tooling.poly && (f.take_key("Return", false) || f.take_key("KP_Enter", false)) {
+        push(s, "Lasso: close");
+    }
     let selected = s.tooling.selection.is_some();
     if (f.take_key("Delete", false) || (selected && f.take_key("BackSpace", false))) && selected {
         push(s, "Clear");
@@ -439,8 +457,14 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     let was_open = s.tooling.memo.settings_was_open;
     let mut asked = None;
     s.actions.retain(|a| match a {
+        Action::Other(n) if n == "Selection settings" => {
+            asked = Some(false);
+            s.tooling.memo.select_settings = true;
+            false
+        }
         Action::Other(n) if n == "Brush settings" || n == "Fill settings" => {
             asked = Some(n == "Fill settings");
+            s.tooling.memo.select_settings = false;
             false
         }
         Action::Other(n) if n.ends_with(": Tool settings…") => {
@@ -458,6 +482,11 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         }
     }
     let fill = s.tooling.memo.fill_settings;
+    if s.tooling.memo.select_settings {
+        selection_settings(f, x, y, s);
+        s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
+        return;
+    }
     let pressure_tool = if matches!(s.tool, Tool::Eraser) {
         Tool::Eraser
     } else {
@@ -545,6 +574,108 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         }
     });
     s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
+}
+
+/// The selection tools' settings (the current app's selection options): the mode, the
+/// Select tool's shape, the magic wand's tolerance, Colour range and All layers, and what
+/// feather and grow do.
+fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
+    let w = 320.0;
+    let wand = s.tool == Tool::Wand;
+    let h = if wand { 470.0 } else { 380.0 };
+    f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
+        let t = f.theme();
+        let iw = w - 32.0;
+        let label = |f: &mut Frame, text: &str, value: &str| {
+            let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
+            let vl = f.lay_out(value, &Style::body(13.0, subtle()).weight(600), None);
+            let r = f.alloc(0.0, l.height);
+            f.put_text(&l, r.x, r.y);
+            f.put_text(&vl, r.right() - vl.width, r.y);
+        };
+        f.heading("Selection settings");
+        let tl = &mut s.tooling;
+        let mut mode = tl.select_mode as usize;
+        if f.tabs(
+            "canvas/settings/select-mode",
+            &["New", "Add", "Subtract", "Intersect"],
+            &mut mode,
+        )
+        .changed
+        {
+            tl.select_mode = mode as u8;
+        }
+        if s.tool == Tool::Select {
+            let mut shape = tl.ellipse as usize;
+            if f.tabs(
+                "canvas/settings/select-shape",
+                &["Rectangle", "Ellipse"],
+                &mut shape,
+            )
+            .changed
+            {
+                tl.ellipse = shape == 1;
+            }
+        }
+        if wand {
+            label(
+                f,
+                "Tolerance",
+                &format!("{}%", (tl.wand_tolerance * 100.0).round()),
+            );
+            let mut v = tl.wand_tolerance;
+            if f.slider("canvas/settings/wand-tolerance", &mut v, 0.0, 0.6, iw)
+                .changed
+            {
+                tl.wand_tolerance = (v / 0.02).round() * 0.02;
+            }
+            let mut range = !tl.wand_contiguous;
+            if f.toggle("canvas/settings/wand-range", "Colour range", &mut range)
+                .changed
+            {
+                tl.wand_contiguous = !range;
+            }
+            let mut all = tl.wand_all_layers;
+            if f.toggle("canvas/settings/wand-all", "All layers", &mut all)
+                .changed
+            {
+                tl.wand_all_layers = all;
+            }
+        }
+        label(f, "Feather", &format!("{} px", tl.feather_px.round()));
+        let mut v = tl.feather_px;
+        if f.slider("canvas/settings/feather", &mut v, 2.0, 80.0, iw)
+            .changed
+        {
+            tl.feather_px = v.round();
+        }
+        label(f, "Grow / shrink", &format!("{} px", tl.grow_px.round()));
+        let mut v = tl.grow_px;
+        if f.slider("canvas/settings/grow", &mut v, 1.0, 100.0, iw)
+            .changed
+        {
+            tl.grow_px = v.round();
+        }
+        if f.button(
+            "canvas/settings/select-colour",
+            "Select colour",
+            Kind::Secondary,
+        )
+        .clicked
+        {
+            s.actions.push(Action::Other("Select colour".into()));
+        }
+        if f.button(
+            "canvas/settings/layer-contents",
+            "Layer contents",
+            Kind::Secondary,
+        )
+        .clicked
+        {
+            s.actions
+                .push(Action::Other("Select layer contents".into()));
+        }
+    });
 }
 
 #[cfg(test)]

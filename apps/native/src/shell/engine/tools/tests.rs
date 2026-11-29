@@ -728,3 +728,145 @@ fn a_pasted_copy_moves_on_its_own_and_undo_takes_only_it() {
     assert!(e.float.is_none());
     assert!(painted(&e, [40, 40, 120, 100]) >= source);
 }
+
+fn selected(e: &Engine) -> usize {
+    e.painter
+        .selection_mask()
+        .iter()
+        .filter(|&&v| v > 127)
+        .count()
+}
+
+#[test]
+fn ellipses_intersect_and_shift_keeps_a_new_box_square() {
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Select;
+    // an ellipse: about π·a·b, its box's corners left out
+    s.tooling.ellipse = true;
+    drag(&mut e, &mut s, (100.0, 50.0), (300.0, 150.0));
+    let n = selected(&e);
+    let want = std::f32::consts::PI * 100.0 * 50.0;
+    assert!((n as f32 - want).abs() < want * 0.02, "{n} vs {want}");
+    let m = e.painter.selection_mask();
+    assert_eq!(m[(52 * 400 + 102) as usize], 0, "a corner isn't selected");
+    // Shift with no selection: a square box (the longer side)
+    other(&mut e, &mut s, "Deselect");
+    s.tooling.ellipse = false;
+    s.tooling.shift = true;
+    drag(&mut e, &mut s, (10.0, 10.0), (110.0, 50.0));
+    s.tooling.shift = false;
+    assert_eq!(s.tooling.selection, Some([10.0, 10.0, 110.0, 110.0]));
+    assert_eq!(selected(&e), 100 * 100);
+    // Shift+Alt intersects; so does the Intersect mode
+    s.tooling.shift = true;
+    s.tooling.alt = true;
+    drag(&mut e, &mut s, (60.0, 60.0), (200.0, 200.0));
+    s.tooling.shift = false;
+    s.tooling.alt = false;
+    assert_eq!(selected(&e), 50 * 50);
+    s.tooling.select_mode = 3;
+    drag(&mut e, &mut s, (60.0, 60.0), (85.0, 200.0));
+    assert_eq!(selected(&e), 25 * 50);
+    // the mode New again: a fresh one
+    s.tooling.select_mode = 0;
+    drag(&mut e, &mut s, (0.0, 0.0), (10.0, 10.0));
+    assert_eq!(selected(&e), 100);
+}
+
+#[test]
+fn the_magic_wand_selects_an_area_or_every_similar_colour() {
+    let (mut e, mut s) = engine();
+    s.colour = [0.9, 0.1, 0.1, 1.0];
+    block(&mut e, &mut s, [20.0, 20.0, 80.0, 80.0]);
+    block(&mut e, &mut s, [200.0, 150.0, 260.0, 210.0]);
+    s.tool = Tool::Wand;
+    s.tooling.wand_all_layers = false;
+    click(&mut e, &mut s, (50.0, 50.0));
+    let one = selected(&e);
+    assert!(one > 2500 && one < 4000, "one block: {one}");
+    let m = e.painter.selection_mask();
+    assert_eq!(m[(180 * 400 + 230) as usize], 0, "not the other block");
+    // Colour range: both blocks, joined up or not
+    s.tooling.wand_contiguous = false;
+    click(&mut e, &mut s, (50.0, 50.0));
+    let both = selected(&e);
+    assert!(both > one * 2 - 200, "both blocks: {both} vs {one}");
+    // the pill says so
+    let (title, line, button) = crate::shell::canvas::pill_of(&s);
+    assert_eq!(
+        (title.as_str(), line.as_str(), button),
+        (
+            "Magic wand",
+            "New · 15% · colour range",
+            "Selection settings"
+        )
+    );
+}
+
+#[test]
+fn feather_grow_shrink_invert_layer_contents_and_colour() {
+    let (mut e, mut s) = engine();
+    s.colour = [0.1, 0.2, 0.9, 1.0];
+    block(&mut e, &mut s, [100.0, 100.0, 160.0, 160.0]);
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (50.0, 50.0), (150.0, 150.0));
+    assert_eq!(selected(&e), 10000);
+    // grow by 4 (all round), shrink back
+    other(&mut e, &mut s, "Grow selection");
+    let g = selected(&e);
+    assert!(
+        (10000 + 4 * 400..10000 + 4 * 400 + 200).contains(&g),
+        "grown: {g}"
+    );
+    other(&mut e, &mut s, "Shrink selection");
+    let back = selected(&e) as i64;
+    assert!((back - 10000).abs() < 150, "shrunk back: {back}");
+    // feathered: soft at the edge, the middle still selected
+    other(&mut e, &mut s, "Feather selection");
+    let m = e.painter.selection_mask();
+    let edge = m[(100 * 400 + 50) as usize];
+    assert!(edge > 0 && edge < 255, "soft edge: {edge}");
+    assert_eq!(m[(100 * 400 + 100) as usize], 255);
+    // inverted: the rest
+    other(&mut e, &mut s, "Select all");
+    other(&mut e, &mut s, "Invert selection");
+    assert!(!e.painter.has_selection() || selected(&e) == 0);
+    // the layer's contents; the colour wherever it is
+    other(&mut e, &mut s, "Deselect");
+    other(&mut e, &mut s, "Select layer contents");
+    let lc = selected(&e);
+    assert!(lc > 3400 && lc < 4000, "the block (60 × 60, soft edges): {lc}");
+    other(&mut e, &mut s, "Deselect");
+    other(&mut e, &mut s, "Select colour");
+    let c = selected(&e) as i64;
+    assert!((c - lc as i64).abs() < 400, "the colour: {c} vs {lc}");
+    // (each an undo step's worth? selections aren't undone here, as in the current app)
+}
+
+#[test]
+fn the_lasso_goes_point_by_point_after_a_click() {
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Lasso;
+    click(&mut e, &mut s, (100.0, 100.0));
+    assert!(s.tooling.poly, "a click starts the point-by-point lasso");
+    click(&mut e, &mut s, (200.0, 100.0));
+    click(&mut e, &mut s, (100.0, 200.0));
+    assert_eq!(s.tooling.lasso.len(), 3);
+    assert!(!e.painter.has_selection());
+    // the first point again closes it: a triangle
+    click(&mut e, &mut s, (102.0, 101.0));
+    assert!(!s.tooling.poly);
+    let t = selected(&e);
+    assert!((4800..=5200).contains(&t), "a triangle: {t}");
+    // Enter closes too; Escape lets it go without touching the selection
+    click(&mut e, &mut s, (10.0, 10.0));
+    click(&mut e, &mut s, (60.0, 10.0));
+    click(&mut e, &mut s, (10.0, 60.0));
+    other(&mut e, &mut s, "Lasso: close");
+    assert!(selected(&e) < 1400 && selected(&e) > 1100);
+    click(&mut e, &mut s, (300.0, 200.0));
+    click(&mut e, &mut s, (350.0, 200.0));
+    other(&mut e, &mut s, "Escape");
+    assert!(!s.tooling.poly && s.tooling.lasso.is_empty());
+    assert!(e.painter.has_selection(), "the selection stays");
+}

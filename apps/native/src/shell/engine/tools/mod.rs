@@ -173,6 +173,20 @@ pub struct ToolsUi {
     pub alt: bool,
     /// the interface's own memory (see `overlay`)
     pub memo: overlay::Memo,
+    /// the selection tools' settings, as the current app's (`tool-options`): the mode
+    /// (0 new, 1 add, 2 take away, 3 intersect), the Select tool's ellipse, the magic wand's
+    /// tolerance (0–0.6), joined-up area or every similar colour, what you see or this layer;
+    /// feather and grow by (px)
+    pub select_mode: u8,
+    pub ellipse: bool,
+    pub wand_tolerance: f32,
+    pub wand_contiguous: bool,
+    pub wand_all_layers: bool,
+    pub feather_px: f32,
+    pub grow_px: f32,
+    /// the lasso clicked point by point (each click a corner; the first point or Enter
+    /// closes it)
+    pub poly: bool,
 }
 
 impl Default for ToolsUi {
@@ -192,6 +206,14 @@ impl Default for ToolsUi {
             timelapse: false,
             has_clip: false,
             shift: false,
+            select_mode: 0,
+            ellipse: false,
+            wand_tolerance: 0.15,
+            wand_contiguous: true,
+            wand_all_layers: true,
+            feather_px: 16.0,
+            grow_px: 4.0,
+            poly: false,
             alt: false,
             memo: overlay::Memo::default(),
         }
@@ -230,6 +252,8 @@ enum Drag {
     Marquee {
         from: (f32, f32),
         op: u8,
+        /// Shift with no selection yet: kept square (round)
+        square: bool,
     },
     Lasso {
         op: u8,
@@ -276,15 +300,43 @@ impl std::fmt::Debug for Tools {
     }
 }
 
-/// The selection op the held keys make: 0 replace, 1 add (Shift), 2 take away (Alt).
+/// The selection op, as the current app's `opOf`: Shift+Alt intersect, Shift add, Alt take
+/// away, else the mode the settings say.
 fn op(s: &State) -> u8 {
-    if s.tooling.alt {
-        2
-    } else if s.tooling.shift {
-        1
-    } else {
-        0
+    match (s.tooling.shift, s.tooling.alt) {
+        (true, true) => 3,
+        (true, false) => 1,
+        (false, true) => 2,
+        _ => s.tooling.select_mode.min(3),
     }
+}
+
+/// A box from `from` to `to`, square when `square` (the longer side, towards `to`).
+fn boxed(from: (f32, f32), to: (f32, f32), square: bool) -> [f32; 4] {
+    if !square {
+        return [from.0, from.1, to.0, to.1];
+    }
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let d = dx.abs().max(dy.abs());
+    [
+        from.0,
+        from.1,
+        from.0 + d.copysign(dx),
+        from.1 + d.copysign(dy),
+    ]
+}
+
+/// An ellipse inside a box, as a polygon fine enough to fill smoothly.
+fn ellipse_points(r: [f32; 4]) -> Vec<(f32, f32)> {
+    let (cx, cy) = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
+    let (rx, ry) = (((r[2] - r[0]) / 2.0).abs(), ((r[3] - r[1]) / 2.0).abs());
+    let n = ((rx + ry) * 0.6).clamp(24.0, 720.0) as usize;
+    (0..n)
+        .map(|i| {
+            let a = i as f32 / n as f32 * std::f32::consts::TAU;
+            (cx + rx * a.cos(), cy + ry * a.sin())
+        })
+        .collect()
 }
 
 /// The colour as the painter takes it.
@@ -354,22 +406,58 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
         (Tool::Eyedropper, Phase::Move) if matches!(e.tools.drag, Drag::Pick) => pick(e, s, at),
         (Tool::Select, Phase::Down) => {
             let from = snap(s, at);
-            e.tools.drag = Drag::Marquee { from, op: op(s) };
+            // (Shift at the press adds to a selection; with none yet, it just shapes the box)
+            let square = s.tooling.shift && !s.tooling.alt && s.tooling.selection.is_none();
+            let op = if square {
+                s.tooling.select_mode.min(3)
+            } else {
+                op(s)
+            };
+            e.tools.drag = Drag::Marquee { from, op, square };
             s.tooling.marquee = Some([from.0, from.1, from.0, from.1]);
         }
         (Tool::Select, Phase::Move) => {
-            if let Drag::Marquee { from, .. } = e.tools.drag {
-                let to = snap(s, at);
-                s.tooling.marquee = Some([from.0, from.1, to.0, to.1]);
+            if let Drag::Marquee { from, square, .. } = e.tools.drag {
+                s.tooling.marquee = Some(boxed(from, snap(s, at), square));
             }
         }
         (Tool::Select, Phase::Up) => {
-            if let Drag::Marquee { from, op } = std::mem::take(&mut e.tools.drag) {
-                let to = snap(s, at);
+            if let Drag::Marquee { from, op, square } = std::mem::take(&mut e.tools.drag) {
+                let r = boxed(from, snap(s, at), square);
                 s.tooling.marquee = None;
-                select_rect(e, s, [from.0, from.1, to.0, to.1], op);
+                if s.tooling.ellipse && (r[2] - r[0]).abs() >= 1.0 && (r[3] - r[1]).abs() >= 1.0 {
+                    select_polygon(e, s, &ellipse_points(r), op);
+                } else {
+                    select_rect(e, s, r, op);
+                }
             }
         }
+        (Tool::Wand, Phase::Down) => {
+            if at.0 >= 0.0 && at.1 >= 0.0 {
+                let (x, y) = (at.0 as u32, at.1 as u32);
+                let t = &s.tooling;
+                let (tol, all, op) = (t.wand_tolerance, t.wand_all_layers, op(s));
+                let done = if t.wand_contiguous {
+                    e.painter.select_wand(x, y, tol, all, op)
+                } else {
+                    e.painter.select_colour_range(x, y, tol, all, op)
+                };
+                if done {
+                    refresh_selection(e, s);
+                }
+            }
+        }
+        // point by point: each click a corner; the first point again closes it
+        (Tool::Lasso, Phase::Down) if s.tooling.poly => {
+            let near = 10.0 / s.view.zoom.max(1e-3);
+            let first = s.tooling.lasso.first().copied().unwrap_or(at);
+            if s.tooling.lasso.len() >= 3 && (at.0 - first.0).hypot(at.1 - first.1) <= near {
+                lasso_close(e, s);
+            } else {
+                s.tooling.lasso.push(at);
+            }
+        }
+        (Tool::Lasso, Phase::Move | Phase::Up) if s.tooling.poly => {}
         (Tool::Lasso, Phase::Down) => {
             e.tools.drag = Drag::Lasso { op: op(s) };
             s.tooling.lasso = vec![at];
@@ -386,6 +474,15 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
         }
         (Tool::Lasso, Phase::Up) => {
             if let Drag::Lasso { op } = std::mem::take(&mut e.tools.drag) {
+                // a click, not a drag: the lasso goes point by point from here
+                let first = s.tooling.lasso.first().copied().unwrap_or(at);
+                let still = 3.0 / s.view.zoom.max(1e-3);
+                if s.tooling.lasso.len() <= 2 && (at.0 - first.0).hypot(at.1 - first.1) <= still {
+                    s.tooling.lasso = vec![first];
+                    s.tooling.poly = true;
+                    s.tooling.memo.poly_op = op;
+                    return;
+                }
                 s.tooling.lasso.push(at);
                 let pts = std::mem::take(&mut s.tooling.lasso);
                 lasso_done(e, s, &pts, op);
@@ -474,6 +571,43 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             e.painter.invert_selection();
             refresh_selection(e, s);
         }
+        // the selection's edge softened, or the selection bigger or smaller all round (by
+        // the settings' amounts)
+        "Feather selection" => {
+            xf_commit(e, s);
+            if e.painter.feather_selection(s.tooling.feather_px) {
+                refresh_selection(e, s);
+            }
+        }
+        "Grow selection" | "Shrink selection" => {
+            xf_commit(e, s);
+            let px = s.tooling.grow_px.round() as i32;
+            e.painter
+                .grow_selection(if name == "Grow selection" { px } else { -px });
+            refresh_selection(e, s);
+        }
+        // what's on the active layer (or on layer n of the sheet, from Layers' Ctrl+click)
+        n if n == "Select layer contents" || n.starts_with("Select layer contents: ") => {
+            xf_commit(e, s);
+            let id = n
+                .strip_prefix("Select layer contents: ")
+                .and_then(|i| i.parse::<usize>().ok())
+                .and_then(|i| s.sheet.tracks.get(i))
+                .map_or(e.painter.active_layer(), |t| t.layer);
+            if e.painter.select_layer(id, op(s)) {
+                refresh_selection(e, s);
+            }
+        }
+        // the colour wherever it is (the wand's tolerance and layers)
+        "Select colour" => {
+            xf_commit(e, s);
+            let (tol, all) = (s.tooling.wand_tolerance, s.tooling.wand_all_layers);
+            if e.painter.select_colour(rgb(s), tol, all, op(s)) {
+                refresh_selection(e, s);
+            }
+        }
+        // the point-by-point lasso closed (Enter)
+        "Lasso: close" => lasso_close(e, s),
         "Copy" => {
             xf_commit(e, s);
             copy(e, s);
@@ -528,6 +662,10 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 e.tools.drag = Drag::None;
                 s.tooling.marquee = None;
                 s.tooling.lasso.clear();
+                // (a lasso being clicked point by point: only it goes)
+                if std::mem::take(&mut s.tooling.poly) {
+                    return true;
+                }
                 s.tooling.shape = None;
                 e.painter.deselect();
                 refresh_selection(e, s);
@@ -680,6 +818,27 @@ fn select_rect(e: &mut Engine, s: &mut State, r: [f32; 4], op: u8) {
     }
     e.painter.set_selection(&mask, op);
     refresh_selection(e, s);
+}
+
+/// A polygon (an ellipse's) made the selection, by `op`.
+fn select_polygon(e: &mut Engine, s: &mut State, pts: &[(f32, f32)], op: u8) {
+    let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
+    let (mask, any) = geom::fill_polygon(pts, w, h);
+    if !any && op != 0 {
+        return;
+    }
+    e.painter.set_selection(&mask, op);
+    refresh_selection(e, s);
+}
+
+/// The point-by-point lasso closed: its corners, as a lasso drawn.
+fn lasso_close(e: &mut Engine, s: &mut State) {
+    s.tooling.poly = false;
+    let pts = std::mem::take(&mut s.tooling.lasso);
+    if pts.len() >= 3 {
+        let op = s.tooling.memo.poly_op;
+        lasso_done(e, s, &pts, op);
+    }
 }
 
 fn lasso_done(e: &mut Engine, s: &mut State, pts: &[(f32, f32)], op: u8) {

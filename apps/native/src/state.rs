@@ -53,6 +53,8 @@ pub enum Tool {
     Fill,
     Lasso,
     Select,
+    /// the magic wand (W): a click selects the area of a similar colour
+    Wand,
     Transform,
     Eyedropper,
     Text,

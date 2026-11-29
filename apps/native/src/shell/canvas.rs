@@ -7,7 +7,7 @@ use pencilpilot_ui::ui::{Frame, Rect, id};
 
 use crate::shell::engine::frames::cuts::Camera;
 use crate::shell::view::View;
-use crate::state::{Action, State, Workspace};
+use crate::state::{Action, State, Tool, Workspace};
 
 // (the theme's colours: light or dark, as Settings says)
 fn desk() -> [f32; 4] {
@@ -162,8 +162,46 @@ fn played(f: &mut Frame, r: Rect, inner: Rect, s: &State, v: View, cam: Camera) 
     }
 }
 
+/// What the pill says (for the checks).
+#[cfg(test)]
+pub fn pill_of(s: &State) -> (String, String, &'static str) {
+    pill(s)
+}
+
 /// What the pill says in each workspace: its title, its line, its button's name.
 fn pill(s: &State) -> (String, String, &'static str) {
+    // the selection tools: which, and how they select
+    let t = &s.tooling;
+    let mode = ["New", "Add", "Subtract", "Intersect"][t.select_mode.min(3) as usize];
+    match s.tool {
+        Tool::Select => {
+            let shape = if t.ellipse {
+                "Ellipse select"
+            } else {
+                "Rectangle select"
+            };
+            return (shape.into(), mode.into(), "Selection settings");
+        }
+        Tool::Wand => {
+            return (
+                "Magic wand".into(),
+                format!(
+                    "{mode} · {}%{}",
+                    (t.wand_tolerance * 100.0).round(),
+                    if t.wand_contiguous {
+                        ""
+                    } else {
+                        " · colour range"
+                    }
+                ),
+                "Selection settings",
+            );
+        }
+        Tool::Lasso if s.workspace != Workspace::Colour => {
+            return ("Lasso select".into(), mode.into(), "Selection settings");
+        }
+        _ => {}
+    }
     match s.workspace {
         Workspace::Colour => (
             format!("Fill: {}", s.colour_name),

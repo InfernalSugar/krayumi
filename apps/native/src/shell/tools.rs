@@ -32,6 +32,8 @@ const LASSO: &str = "M7 18c-3-1-4-4-3-7 2-5 10-7 14-4 3 2 2 6-2 8-3 1-6 1-8 0 M7
 /// dashes, so here are the dashes themselves.
 const SELECT: &str = "M4 7V6a2 2 0 0 1 2-2h1 M10 4h4 M17 4h1a2 2 0 0 1 2 2v1 M20 10v4 \
      M20 17v1a2 2 0 0 1-2 2h-1 M14 20h-4 M7 20H6a2 2 0 0 1-2-2v-1 M4 14v-4";
+/// a wand with a spark at its tip
+const WAND: &str = "M4 20 15 9 M13 7l4 4 M18 2v3 M18 9v3 M21 5.5h-3 M15 5.5h-3 M20.2 3.3l-1.6 1.6 M15.8 7.7l-1.4 1.4";
 const TRANSFORM: &str = "M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3";
 const EYEDROPPER: &str = "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z M5 19v-2";
 const EYEDROPPER_SMALL: &str = "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z";
@@ -55,6 +57,7 @@ pub fn tool_info(t: Tool) -> (&'static str, &'static str, &'static str) {
         Tool::Fill => ("Fill", "G", FILL),
         Tool::Lasso => ("Lasso fill", "F", LASSO),
         Tool::Select => ("Select", "M", SELECT),
+        Tool::Wand => ("Magic wand", "W", WAND),
         Tool::Transform => ("Transform", "V", TRANSFORM),
         Tool::Eyedropper => ("Eyedropper", "I", EYEDROPPER),
         Tool::Text => ("Text", "T", TEXT),
@@ -63,14 +66,29 @@ pub fn tool_info(t: Tool) -> (&'static str, &'static str, &'static str) {
     }
 }
 
+/// Every tool (their keys work in every workspace).
+pub const ALL_TOOLS: [Tool; 11] = [
+    Tool::Brush,
+    Tool::Eraser,
+    Tool::Fill,
+    Tool::Lasso,
+    Tool::Select,
+    Tool::Wand,
+    Tool::Transform,
+    Tool::Eyedropper,
+    Tool::Text,
+    Tool::Shape,
+    Tool::Hand,
+];
+
 /// The tools each workspace's column shows, top to bottom (the design's tools data).
 pub fn rail_tools(w: Workspace) -> &'static [Tool] {
     use Tool::*;
     match w {
         Workspace::Draw => &[
-            Brush, Eraser, Fill, Lasso, Select, Transform, Eyedropper, Text,
+            Brush, Eraser, Fill, Lasso, Select, Wand, Transform, Eyedropper, Text,
         ],
-        Workspace::Colour => &[Fill, Lasso, Eyedropper, Brush, Eraser],
+        Workspace::Colour => &[Fill, Lasso, Wand, Eyedropper, Brush, Eraser],
         Workspace::Animate | Workspace::Review => {
             &[Brush, Eraser, Fill, Lasso, Select, Transform, Eyedropper]
         }
@@ -194,7 +212,9 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     // the tools' keys (not while a text field has the keyboard, nor while text is typed on
     // the canvas: typing never switches tools)
     let typing = f.typing() || s.tooling.text.is_some();
-    for &tool in shown.iter().filter(|_| !typing) {
+    // (every tool's key works, on the rail or not, as the current app's)
+    // (U is the Shape tool's own: again, it changes the kind)
+    for &tool in ALL_TOOLS.iter().filter(|t| !typing && **t != Tool::Shape) {
         let key = tool_info(tool).1;
         if key.len() == 1 && f.take_key(key, false) {
             s.tool = tool;
@@ -763,12 +783,13 @@ mod tests {
         h.key("b", Some("b"));
         h.pass();
         assert_eq!(h.s.tool, Tool::Brush, "B picks the brush");
-        // a tool the workspace doesn't show isn't picked by its key
+        // a tool the workspace doesn't show is picked by its key too (the current app's
+        // "their keys work either way")
         h.s.workspace = Workspace::Colour;
         h.pass();
         h.key("v", Some("v"));
         h.pass();
-        assert_ne!(h.s.tool, Tool::Transform, "Colour has no Transform");
+        assert_eq!(h.s.tool, Tool::Transform, "V picks Transform in Colour too");
         assert!(h.idle());
     }
 

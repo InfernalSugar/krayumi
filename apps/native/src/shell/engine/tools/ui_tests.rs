@@ -269,6 +269,12 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
         "Flip horizontally",
         "Flip vertically",
         "-",
+        "Invert selection",
+        "Feather selection",
+        "Grow selection",
+        "Shrink selection",
+        "Select layer contents",
+        "-",
         "Fill selection",
         "Clear",
     ];

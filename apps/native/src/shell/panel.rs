@@ -1247,7 +1247,12 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
         d.moving = true;
     }
     let moved = s.panel.drag.is_some_and(|d| d.layer == lid && d.moving) || s.panel.drag_ended;
-    if res.clicked && !moved {
+    // Ctrl+click: what's on the layer selected (the current app's Ctrl+click on its picture),
+    // the active layer kept
+    if res.clicked && !moved && f.mods().ctrl {
+        s.actions
+            .push(Action::Other(format!("Select layer contents: {i}")));
+    } else if res.clicked && !moved {
         let again = s
             .panel
             .last_click
