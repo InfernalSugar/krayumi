@@ -1,0 +1,2873 @@
+{
+ "source": "mypaint-brushes v2.0.2 (https://github.com/mypaint/mypaint-brushes)",
+ "categories": [
+  {
+   "id": "animation",
+   "name": "Animation"
+  },
+  {
+   "id": "pencils",
+   "name": "Pencils"
+  },
+  {
+   "id": "inks",
+   "name": "Inks & pens"
+  },
+  {
+   "id": "markers",
+   "name": "Markers"
+  },
+  {
+   "id": "charcoal",
+   "name": "Charcoal & pastel"
+  },
+  {
+   "id": "airbrush",
+   "name": "Airbrush & soft"
+  },
+  {
+   "id": "paint",
+   "name": "Paint"
+  },
+  {
+   "id": "watercolour",
+   "name": "Watercolour"
+  },
+  {
+   "id": "blend",
+   "name": "Blend & smudge"
+  },
+  {
+   "id": "fx",
+   "name": "Texture & FX"
+  },
+  {
+   "id": "erasers",
+   "name": "Erasers"
+  }
+ ],
+ "count": 312,
+ "perCategory": {
+  "animation": 7,
+  "pencils": 25,
+  "inks": 45,
+  "markers": 25,
+  "charcoal": 14,
+  "airbrush": 16,
+  "paint": 55,
+  "watercolour": 25,
+  "blend": 27,
+  "fx": 58,
+  "erasers": 15
+ },
+ "brushes": [
+  {
+   "id": "pencilpilot-rough-pencil",
+   "name": "Rough pencil",
+   "author": "PencilPilot",
+   "category": "animation",
+   "preview": true,
+   "sha256": "d4feb6cc3fef18c20974d6e7e9c444f2940fe580d053796ac624b02f1073b5ec",
+   "bytes": 5588
+  },
+  {
+   "id": "pencilpilot-tie-down-pencil",
+   "name": "Tie-down pencil",
+   "author": "PencilPilot",
+   "category": "animation",
+   "preview": true,
+   "sha256": "4509988e14bcf1cf7f19fc572787981b3c98f06a315ff527877ee6c186feee69",
+   "bytes": 5566
+  },
+  {
+   "id": "pencilpilot-clean-up-pen",
+   "name": "Clean-up pen",
+   "author": "PencilPilot",
+   "category": "animation",
+   "preview": true,
+   "sha256": "42be8056ca91f8614ba42f4de605d42de611233d913bcc577aa0aebae1ee4a8f",
+   "bytes": 5249
+  },
+  {
+   "id": "pencilpilot-mapping-pen",
+   "name": "Mapping pen",
+   "author": "PencilPilot",
+   "category": "animation",
+   "preview": true,
+   "sha256": "ae6d0ca6587dac745216fdd348b61b0e2ce5cc4df086daa6c4fed7c1360c6c89",
+   "bytes": 5120
+  },
+  {
+   "id": "pencilpilot-tone-line",
+   "name": "Tone line",
+   "author": "PencilPilot",
+   "category": "animation",
+   "preview": true,
+   "sha256": "c34f19c8a0a428d50df0c20ed2b9870e8bd36b77b6e8401956f3004a4426ef2c",
+   "bytes": 4784
+  },
+  {
+   "id": "pencilpilot-cel-marker",
+   "name": "Cel marker",
+   "author": "PencilPilot",
+   "category": "animation",
+   "preview": true,
+   "sha256": "6e30596b23840fad0722576271482f748aa278aa8e37e9c0ea9eceb0cb36d1e4",
+   "bytes": 4755
+  },
+  {
+   "id": "pencilpilot-soft-shade",
+   "name": "Soft shade",
+   "author": "PencilPilot",
+   "category": "animation",
+   "preview": true,
+   "sha256": "2867f41b392bb579615735cc09d51e9c98e35bc53ec1bf96e72d98164c6284b5",
+   "bytes": 5633
+  },
+  {
+   "id": "classic-blend-paint",
+   "name": "Blend+paint",
+   "author": "MyPaint Classic",
+   "category": "blend",
+   "preview": true,
+   "sha256": "068c902f4b6938cb54ae00e728442e737f86f3f9574fc28ef76df39cae2115dc",
+   "bytes": 4817
+  },
+  {
+   "id": "classic-blending-knife",
+   "name": "Blending knife",
+   "author": "MyPaint Classic",
+   "category": "blend",
+   "preview": true,
+   "sha256": "8de0d9441b9b7a9586cc9bc3e14c9ddf63706945f60bdcf2d0efbe91223a17c1",
+   "bytes": 6738
+  },
+  {
+   "id": "classic-blur",
+   "name": "Blur",
+   "author": "MyPaint Classic",
+   "category": "blend",
+   "preview": true,
+   "sha256": "19c68006837988b435f11861673c084b38875ecafda8ad039df32e97d357b6e3",
+   "bytes": 5636
+  },
+  {
+   "id": "classic-brush",
+   "name": "Brush (Classic)",
+   "author": "MyPaint Classic",
+   "category": "paint",
+   "preview": true,
+   "sha256": "19b354e458b65aedce6d26f0bea6ab23f2920309b340d608bdfc3bde2e103f33",
+   "bytes": 6039
+  },
+  {
+   "id": "classic-bulk",
+   "name": "Bulk",
+   "author": "MyPaint Classic",
+   "category": "markers",
+   "preview": true,
+   "sha256": "5c839a1c96a54eb975619945a615db7b478bb47cfa1a10457db0090c036d2fd8",
+   "bytes": 5097
+  },
+  {
+   "id": "classic-calligraphy",
+   "name": "Calligraphy",
+   "author": "MyPaint Classic",
+   "category": "inks",
+   "preview": true,
+   "sha256": "f2c3ae4cefa541bf98b8215fef86cf1da7146af1613e97b3eb269614aa385cb1",
+   "bytes": 6119
+  },
+  {
+   "id": "classic-charcoal",
+   "name": "Charcoal",
+   "author": "MyPaint Classic",
+   "category": "charcoal",
+   "preview": true,
+   "sha256": "c166706ab5eee26370ccbd547793ed696ebceaa988375037fdf2bf738dc059bc",
+   "bytes": 5163
+  },
+  {
+   "id": "classic-coarse-bulk-1",
+   "name": "Coarse bulk 1",
+   "author": "MyPaint Classic",
+   "category": "markers",
+   "preview": true,
+   "sha256": "c0f04d0e74b0212fe114a69be3256f53531cedeff5b3152eaebe53be875c16e5",
+   "bytes": 4861
+  },
+  {
+   "id": "classic-coarse-bulk-2",
+   "name": "Coarse bulk 2",
+   "author": "MyPaint Classic",
+   "category": "markers",
+   "preview": true,
+   "sha256": "4ee6444292718c21afa27e282a79c1c8f240dd5613e8b7107616ce074b23b7ba",
+   "bytes": 5126
+  },
+  {
+   "id": "classic-coarse-bulk-3",
+   "name": "Coarse bulk 3",
+   "author": "MyPaint Classic",
+   "category": "markers",
+   "preview": true,
+   "sha256": "9b76ad490d1568ae3e71f4e195db32970b825af7311b43a9d666f9e622b43e76",
+   "bytes": 4620
+  },
+  {
+   "id": "classic-dry-brush",
+   "name": "Dry brush",
+   "author": "MyPaint Classic",
+   "category": "paint",
+   "preview": true,
+   "sha256": "40a086c37e0ac42deecafdd7ad1609bd3f3f61a770957cdf5d35dfc05cb3d6c0",
+   "bytes": 5654
+  },
+  {
+   "id": "classic-imp-blending",
+   "name": "Imp blending",
+   "author": "MyPaint Classic",
+   "category": "blend",
+   "preview": true,
+   "sha256": "1be449f5857d0296733a7f97e9a5b723035a65141bc17fc20b4e667388a3bc05",
+   "bytes": 9125
+  },
+  {
+   "id": "classic-imp-details",
+   "name": "Imp details",
+   "author": "MyPaint Classic",
+   "category": "paint",
+   "preview": true,
+   "sha256": "fb75a2d84ded408d49c532968310abb87d352d66f0e099445e7ac1e514d5441a",
+   "bytes": 10165
+  },
+  {
+   "id": "classic-impressionism",
+   "name": "Impressionism",
+   "author": "MyPaint Classic",
+   "category": "paint",
+   "preview": true,
+   "sha256": "1f43d9d859cfb6e45c3fb8ebcd093e5462d0d33d03ae7b19f29dfd5368a369e9",
+   "bytes": 9659
+  },
+  {
+   "id": "classic-ink-blot",
+   "name": "Ink blot",
+   "author": "MyPaint Classic",
+   "category": "inks",
+   "preview": true,
+   "sha256": "74c2ab0bef6f4ea353020db70469f6bdabd2646e5eb93a2d1725d8b9bf7dbe61",
+   "bytes": 5120
+  },
+  {
+   "id": "classic-ink-eraser",
+   "name": "Ink eraser",
+   "author": "MyPaint Classic",
+   "category": "erasers",
+   "preview": true,
+   "sha256": "01fb9414f84350f6140b11a06461f76f87953c46a2c964575836b0abf1d625d9",
+   "bytes": 6114
+  },
+  {
+   "id": "classic-kabura",
+   "name": "Kabura",
+   "author": "MyPaint Classic",
+   "category": "inks",
+   "preview": true,
+   "sha256": "223de86584a1dd3f34f7af87843663ec698395ae13c7bb4996c741a6fee038c6",
+   "bytes": 6807
+  },
+  {
+   "id": "classic-knife",
+   "name": "Knife (Classic)",
+   "author": "MyPaint Classic",
+   "category": "paint",
+   "preview": true,
+   "sha256": "1497afe19af648f9f3e60e80276dded3ba5d1653a3292e1477c4b8ffddf8f5c0",
+   "bytes": 4883
+  },
+  {
+   "id": "classic-long-grass",
+   "name": "Long grass",
+   "author": "MyPaint Classic",
+   "category": "fx",
+   "preview": true,
+   "sha256": "a0ec051669bb675a6c89e3e6964d561de5fdba811e41c812fe7a35f42cddc34f",
+   "bytes": 9102
+  },
+  {
+   "id": "classic-marker-fat",
+   "name": "Marker fat",
+   "author": "MyPaint Classic",
+   "category": "markers",
+   "preview": true,
+   "sha256": "987fe526b4ca628fa0783ac858e1b08bfd81d260740c0f5f7349fc2693ee06d2",
+   "bytes": 5783
+  },
+  {
+   "id": "classic-marker-small",
+   "name": "Marker small",
+   "author": "MyPaint Classic",
+   "category": "markers",
+   "preview": true,
+   "sha256": "02e80756c8fa3659cd3a845f8f1a6954d297f7d3e83de0b4351d0a4a7f187d77",
+   "bytes": 5782
+  },
+  {
+   "id": "classic-modelling",
+   "name": "Modelling",
+   "author": "MyPaint Classic",
+   "category": "paint",
+   "preview": true,
+   "sha256": "10b61df819c958572d065953bd00956d32e053b0423c7e5181fe89203fe67736",
+   "bytes": 6957
+  },
+  {
+   "id": "classic-modelling2",
+   "name": "Modelling 2",
+   "author": "MyPaint Classic",
+   "category": "paint",
+   "preview": true,
+   "sha256": "4b8ababa1b888b485c691995974b9319e4115a9b5fa60fdf6ccb9058745ff761",
+   "bytes": 10041
+  },
+  {
+   "id": "classic-pen",
+   "name": "Pen (Classic)",
+   "author": "MyPaint Classic",
+   "category": "inks",
+   "preview": true,
+   "sha256": "ec6416a14a02dfc78c9552b171017e8a62f8828c5cb474edfa504af02ba69326",
+   "bytes": 6107
+  },
+  {
+   "id": "classic-pencil",
+   "name": "Pencil",
+   "author": "MyPaint Classic",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "e8bb0fe34db1da2ab54cd4e6bf8a73094fa35c8f29ccfe67d6a45cee8bfd3c3b",
+   "bytes": 5143
+  },
+  {
+   "id": "classic-pointy-ink",
+   "name": "Pointy ink",
+   "author": "MyPaint Classic",
+   "category": "inks",
+   "preview": true,
+   "sha256": "f3986af79c479680888747d44f98273c87a2fbf9ff5c83877ab273542d5951e1",
+   "bytes": 6855
+  },
+  {
+   "id": "classic-puantilism",
+   "name": "Pointillism",
+   "author": "MyPaint Classic",
+   "category": "paint",
+   "preview": true,
+   "sha256": "d96858c1c79e08d8e28003cfa1ddbebee25aaabf2f6d7667277056a397350509",
+   "bytes": 8508
+  },
+  {
+   "id": "classic-puantilism2",
+   "name": "Pointillism 2",
+   "author": "MyPaint Classic",
+   "category": "paint",
+   "preview": true,
+   "sha256": "3ae7dc91580f513fc22e119f50431de815dce100c71721ee2e4d7b6ee935fc08",
+   "bytes": 9422
+  },
+  {
+   "id": "classic-rounded",
+   "name": "Rounded",
+   "author": "MyPaint Classic",
+   "category": "paint",
+   "preview": true,
+   "sha256": "28aae29d3290377918aa3ef2fef3cdb312ecf6f5717afb3fd41930d86f7adc26",
+   "bytes": 5372
+  },
+  {
+   "id": "classic-short-grass",
+   "name": "Short grass",
+   "author": "MyPaint Classic",
+   "category": "fx",
+   "preview": true,
+   "sha256": "91685a66bb18679df61463858f82b12d99fcc8368bfbbdfed30fa2dd2ed6da42",
+   "bytes": 7087
+  },
+  {
+   "id": "classic-slow-ink",
+   "name": "Slow ink",
+   "author": "MyPaint Classic",
+   "category": "inks",
+   "preview": true,
+   "sha256": "2bd661188c3541e767223f0c8e26737d561cb5a68a47198e6134bd3ae34a8976",
+   "bytes": 6118
+  },
+  {
+   "id": "classic-smudge-paint",
+   "name": "Smudge+paint",
+   "author": "MyPaint Classic",
+   "category": "blend",
+   "preview": true,
+   "sha256": "e6cea83b9f6f75af2075b0f23d9731d28df185e7bbfedac68cca1542fa38f1ed",
+   "bytes": 6713
+  },
+  {
+   "id": "classic-smudge",
+   "name": "Smudge",
+   "author": "MyPaint Classic",
+   "category": "blend",
+   "preview": true,
+   "sha256": "effc5bd93babf3e4ecee4c1bac8c8207d9d5254ed30ebd627375aeb4e8b4b793",
+   "bytes": 5382
+  },
+  {
+   "id": "classic-textured-ink",
+   "name": "Textured ink",
+   "author": "MyPaint Classic",
+   "category": "inks",
+   "preview": true,
+   "sha256": "04b3e2dba51bdd0c68c5e8070a6988971487e8c2676577e4fa9b59502c35da3b",
+   "bytes": 5784
+  },
+  {
+   "id": "classic-wet-knife",
+   "name": "Wet knife",
+   "author": "MyPaint Classic",
+   "category": "paint",
+   "preview": true,
+   "sha256": "c3ce9d47dcf3c1ba34ff54d8f1a66cfd8fc258085e0532001ce7ce2a3bfd56ae",
+   "bytes": 5380
+  },
+  {
+   "id": "deevad-2b-pencil",
+   "name": "2B pencil",
+   "author": "David Revoy",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "1f005ae3a461cc37862d2342daae394a48707fe3078db69607c4e92b023d7e78",
+   "bytes": 5829
+  },
+  {
+   "id": "deevad-4h-pencil",
+   "name": "4H pencil",
+   "author": "David Revoy",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "9c01bb1d0c8def0f033c4af66fcc9e07f640316e0d30428224b03549e2a14473",
+   "bytes": 5819
+  },
+  {
+   "id": "deevad-airbrush",
+   "name": "Airbrush (Revoy)",
+   "author": "David Revoy",
+   "category": "airbrush",
+   "preview": true,
+   "sha256": "1f59be0dabb390c7d44940412f6652cd010180c0840dc834980e6745a275c3db",
+   "bytes": 5907
+  },
+  {
+   "id": "deevad-ballpen",
+   "name": "Ballpen",
+   "author": "David Revoy",
+   "category": "inks",
+   "preview": true,
+   "sha256": "587ad7f7c8fe2a9ec724dd8e77cbd949182a388bd2f02b27802408a0ac0d4f36",
+   "bytes": 5918
+  },
+  {
+   "id": "deevad-basic-digital-brush",
+   "name": "Basic digital brush",
+   "author": "David Revoy",
+   "category": "paint",
+   "preview": true,
+   "sha256": "697a7b30f293965df305cda1ce3fbf9ec9b9df67dc71dc9a575f16e2a866eacb",
+   "bytes": 6994
+  },
+  {
+   "id": "deevad-basic-digital-brush-smudging",
+   "name": "Basic digital brush smudging",
+   "author": "David Revoy",
+   "category": "paint",
+   "preview": true,
+   "sha256": "6355023adee01c64ad4bf83915a9bada833d3f48a51843374f63440951c11ef5",
+   "bytes": 6580
+  },
+  {
+   "id": "deevad-basic-digital-knife",
+   "name": "Basic digital knife",
+   "author": "David Revoy",
+   "category": "paint",
+   "preview": true,
+   "sha256": "4ad667f52c929b5e201f57af690b8c8280e5d6ea35c9d33e5d4b164ce5769b57",
+   "bytes": 7031
+  },
+  {
+   "id": "deevad-basic-digital-knife-smudging",
+   "name": "Basic digital knife smudging",
+   "author": "David Revoy",
+   "category": "paint",
+   "preview": true,
+   "sha256": "09a39b4740904ee4b7634374f82cf3eef9d2d9f0111cd4df7be16ec089c7e7f6",
+   "bytes": 6300
+  },
+  {
+   "id": "deevad-blending",
+   "name": "Blending",
+   "author": "David Revoy",
+   "category": "blend",
+   "preview": true,
+   "sha256": "c0d958b497f3ab78b4c337a7e99a1271b96a8625982bf0a9321bf7dffbde432e",
+   "bytes": 5626
+  },
+  {
+   "id": "deevad-brush",
+   "name": "Brush (Revoy)",
+   "author": "David Revoy",
+   "category": "paint",
+   "preview": true,
+   "sha256": "d476f4962555ba28c591e1c5b9b11bb99a871befe529208e1c5d048ff92ef2da",
+   "bytes": 5887
+  },
+  {
+   "id": "deevad-chalk",
+   "name": "Chalk",
+   "author": "David Revoy",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "6a0b8b05ded513d76696fdf202cba8c644be393d61811ce0c4f0593c10628007",
+   "bytes": 6586
+  },
+  {
+   "id": "deevad-detail-brush-large",
+   "name": "Detail brush large",
+   "author": "David Revoy",
+   "category": "paint",
+   "preview": true,
+   "sha256": "088c33bb7460687fa28d3452088c3868f7684c14338e6facedbda59bdf5d3e81",
+   "bytes": 6133
+  },
+  {
+   "id": "deevad-detail-brush-large-glazing",
+   "name": "Detail brush large glazing",
+   "author": "David Revoy",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "483416457a4eb3c1d0f4afe33a8fe933a8dccb0fc8e9516244b722b59a0ce6d3",
+   "bytes": 6152
+  },
+  {
+   "id": "deevad-detail-brush-thin",
+   "name": "Detail brush thin",
+   "author": "David Revoy",
+   "category": "paint",
+   "preview": true,
+   "sha256": "7c93344c3065baad25be48c59dda17262807523966c56086148326f4e9da40f1",
+   "bytes": 6162
+  },
+  {
+   "id": "deevad-detail-brush-thin-glazing",
+   "name": "Detail brush thin glazing",
+   "author": "David Revoy",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "f5dbca769e16a3342a6165c7ed90d66d295ac83c4f49491b56c03c3e285d5a97",
+   "bytes": 6125
+  },
+  {
+   "id": "deevad-fill",
+   "name": "Fill (Revoy)",
+   "author": "David Revoy",
+   "category": "markers",
+   "preview": true,
+   "sha256": "61838e7f0a228d07debb43e100a2086f90a746484b4840eb633a4ff32badcaca",
+   "bytes": 5639
+  },
+  {
+   "id": "deevad-grainy-blending",
+   "name": "Grainy blending",
+   "author": "David Revoy",
+   "category": "blend",
+   "preview": true,
+   "sha256": "d88412f67c910ce13bb6a99160c692014b8f47dd437e75956dffa93511db0a05",
+   "bytes": 5197
+  },
+  {
+   "id": "deevad-kneaded-eraser",
+   "name": "Kneaded eraser",
+   "author": "David Revoy",
+   "category": "erasers",
+   "preview": true,
+   "sha256": "4c4a4eb5a4860670c359053ccd1e5a865d1354eaabcd09b5e4938316ccf2e201",
+   "bytes": 6086
+  },
+  {
+   "id": "deevad-kneaded-eraser-large",
+   "name": "Kneaded eraser large",
+   "author": "David Revoy",
+   "category": "erasers",
+   "preview": true,
+   "sha256": "8316c153b4c9d0fd7f421d4c06f463e748e0d3434ed3582680965bf92a86d39b",
+   "bytes": 6096
+  },
+  {
+   "id": "deevad-large-hard-eraser",
+   "name": "Large hard eraser",
+   "author": "David Revoy",
+   "category": "erasers",
+   "preview": true,
+   "sha256": "49a6f491687d581f12b173ba2a080e7e59b3e32084d0df28478bbc7c8af07943",
+   "bytes": 5691
+  },
+  {
+   "id": "deevad-large-watercolor-fringe",
+   "name": "Large watercolor fringe",
+   "author": "David Revoy",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "37a76733b1a0b944069f818769a729fd16652e400eccea621f49c0c794c38163",
+   "bytes": 5896
+  },
+  {
+   "id": "deevad-liner",
+   "name": "Liner",
+   "author": "David Revoy",
+   "category": "inks",
+   "preview": true,
+   "sha256": "2271a2e168235f2c62ee73eeadbbb48db43af2fc30f314950e65128a7a5c3b6f",
+   "bytes": 5126
+  },
+  {
+   "id": "deevad-only-water-fringe",
+   "name": "Only water fringe",
+   "author": "David Revoy",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "35be13f4a820042a93730f64daa08810b64da95523a87b930b7e4d9012313a3a",
+   "bytes": 5885
+  },
+  {
+   "id": "deevad-pen-note",
+   "name": "Pen note",
+   "author": "David Revoy",
+   "category": "inks",
+   "preview": true,
+   "sha256": "1ac9545d9cc9a6a1a103bcc4fd928e146908408eed1b33efaf599c0fd389d885",
+   "bytes": 6351
+  },
+  {
+   "id": "deevad-pen",
+   "name": "Pen",
+   "author": "David Revoy",
+   "category": "inks",
+   "preview": true,
+   "sha256": "1e45fd00043d2dce7989e1e51e69fb08d6e26223fbfd6303d752d3452a6de596",
+   "bytes": 6110
+  },
+  {
+   "id": "deevad-rigger-brush",
+   "name": "Rigger brush",
+   "author": "David Revoy",
+   "category": "inks",
+   "preview": true,
+   "sha256": "89035f73d900d73d5b99bbf49fbfc4dc762ee6e8098e9782d66cecf3e13bbad9",
+   "bytes": 6099
+  },
+  {
+   "id": "deevad-rigger-brush-thin",
+   "name": "Rigger brush thin",
+   "author": "David Revoy",
+   "category": "inks",
+   "preview": true,
+   "sha256": "d0bb0bef3b0f4a6bbc9cb8df85527e885532e0481ef9792fe5ca42c76ba6b458",
+   "bytes": 6132
+  },
+  {
+   "id": "deevad-rough",
+   "name": "Rough",
+   "author": "David Revoy",
+   "category": "charcoal",
+   "preview": true,
+   "sha256": "654dbfa8e35c712be7c6a28c80536e958a436f1ff1962ab57887d2d031ae7617",
+   "bytes": 6171
+  },
+  {
+   "id": "deevad-soft-dip-pen",
+   "name": "Soft dip pen",
+   "author": "David Revoy",
+   "category": "inks",
+   "preview": true,
+   "sha256": "b21e147bac629976cdae88e40bfb583cadcf5255a21a47612e2c1ed960322221",
+   "bytes": 6877
+  },
+  {
+   "id": "deevad-sponge-smudging",
+   "name": "Sponge smudging",
+   "author": "David Revoy",
+   "category": "fx",
+   "preview": true,
+   "sha256": "3e3fa132f9425cd12e351f22f10e8688cdcdde2f23b250becdc52be9a22e597d",
+   "bytes": 6571
+  },
+  {
+   "id": "deevad-spray",
+   "name": "Spray",
+   "author": "David Revoy",
+   "category": "airbrush",
+   "preview": true,
+   "sha256": "63167aea21988795362d6a59de3b92230c19fa2fb14f5ffdc5c7f48cf3e98b7b",
+   "bytes": 5924
+  },
+  {
+   "id": "deevad-spray2",
+   "name": "Spray 2",
+   "author": "David Revoy",
+   "category": "airbrush",
+   "preview": true,
+   "sha256": "20bfa745594ae7c100b56ce40cfe233a10efc76abadc017a34f4d15c45eeed58",
+   "bytes": 6230
+  },
+  {
+   "id": "deevad-thin-hard-eraser",
+   "name": "Thin hard eraser",
+   "author": "David Revoy",
+   "category": "erasers",
+   "preview": true,
+   "sha256": "694e1c81bbddadcf1d2f9efd0e45e6c0005553c453e5ce4e40a11adc9bc017b4",
+   "bytes": 5694
+  },
+  {
+   "id": "deevad-thin-watercolor",
+   "name": "Thin watercolor",
+   "author": "David Revoy",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "52e1cef60cd727205bee3dd2da03f2252cea15e06b70fa4bf3146c344e58b0e5",
+   "bytes": 6382
+  },
+  {
+   "id": "deevad-watercolor-expressive",
+   "name": "Watercolor expressive",
+   "author": "David Revoy",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "302532c3f2c6d034563478d73676777ae607015063b32af62ce3de15f854d02e",
+   "bytes": 8431
+  },
+  {
+   "id": "deevad-watercolor-glazing",
+   "name": "Watercolor glazing",
+   "author": "David Revoy",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "628575b585324e4b4cdbb8232048c34254524951aff8d442441864137a49809f",
+   "bytes": 6651
+  },
+  {
+   "id": "dieterle-8b-pencil-1",
+   "name": "8B pencil",
+   "author": "Brien Dieterle",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "29e2f7b7bfe2cd5a046f8801ac1a4579a7f4eae61cbca3cfcaf0e3907254f1bf",
+   "bytes": 15224
+  },
+  {
+   "id": "dieterle-blender",
+   "name": "Blender",
+   "author": "Brien Dieterle",
+   "category": "blend",
+   "preview": true,
+   "sha256": "69f9b3a9b0cd2b24019e1b4d94cd09ce05dd6e06a011aca7e0ff6a8dee92f2e7",
+   "bytes": 20787
+  },
+  {
+   "id": "dieterle-dissolver",
+   "name": "Dissolver",
+   "author": "Brien Dieterle",
+   "category": "blend",
+   "preview": true,
+   "sha256": "27dd3a81d8ae86c04f9dcf36518472c62ffb27b593fa7ba4dcaf3f735015b87d",
+   "bytes": 20629
+  },
+  {
+   "id": "dieterle-eraser",
+   "name": "Eraser",
+   "author": "Brien Dieterle",
+   "category": "erasers",
+   "preview": true,
+   "sha256": "56fa927065f3d0e0ba08788fcef33f6d5465307eb56fa2baa16d9f8a78339f87",
+   "bytes": 20633
+  },
+  {
+   "id": "dieterle-fan-1",
+   "name": "Fan",
+   "author": "Brien Dieterle",
+   "category": "paint",
+   "preview": true,
+   "sha256": "6b4d1bec655ecfecbdb6bd3f065b510aba521eda0bfc02193783fe9b93c68d90",
+   "bytes": 25666
+  },
+  {
+   "id": "dieterle-flat2-1",
+   "name": "Flat 2",
+   "author": "Brien Dieterle",
+   "category": "paint",
+   "preview": true,
+   "sha256": "79402a36c1ae065172bcede033cae5d2175e7d39752f5796de38d859d2ef1145",
+   "bytes": 19637
+  },
+  {
+   "id": "dieterle-flight-feathers",
+   "name": "Flight Feathers",
+   "author": "Brien Dieterle",
+   "category": "fx",
+   "preview": true,
+   "sha256": "0df30f4a57a777ffffc730173740bdb530664cf765f60464b465189544b6f508",
+   "bytes": 18941
+  },
+  {
+   "id": "dieterle-fount-offset-1",
+   "name": "Fount offset",
+   "author": "Brien Dieterle",
+   "category": "fx",
+   "preview": true,
+   "sha256": "79545ca02044562ec196cd5199973457587cf4feb2e632978dcb3377e5a6576e",
+   "bytes": 20027
+  },
+  {
+   "id": "dieterle-fountain-sf-1",
+   "name": "Fountain SF",
+   "author": "Brien Dieterle",
+   "category": "inks",
+   "preview": true,
+   "sha256": "d1d331f395048a6d0e666b825644b598b34675b1c8429cfc189fe5d85e9691db",
+   "bytes": 20799
+  },
+  {
+   "id": "dieterle-halftone-1",
+   "name": "Halftone",
+   "author": "Brien Dieterle",
+   "category": "fx",
+   "preview": true,
+   "sha256": "ac7f2938bf1b54ea49ffbcdee76b8e52324629348eeb4874923cfe66222408d2",
+   "bytes": 21371
+  },
+  {
+   "id": "dieterle-halftonecmy-1",
+   "name": "Halftone CMY",
+   "author": "Brien Dieterle",
+   "category": "fx",
+   "preview": true,
+   "sha256": "6435f676842c99716519eb7dcceee1badf348846b8b8011ad4a641aff6bb9dcd",
+   "bytes": 22444
+  },
+  {
+   "id": "dieterle-pencil-left-handed",
+   "name": "Pencil Left Handed",
+   "author": "Brien Dieterle",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "e1bca4391c4c16b432782eed3bb7026af10c8bb60d9dc0f1629a2e9ad27c493d",
+   "bytes": 13917
+  },
+  {
+   "id": "dieterle-posterizer",
+   "name": "Posterizer",
+   "author": "Brien Dieterle",
+   "category": "fx",
+   "preview": true,
+   "sha256": "683884ba63964fd99d13c488da27374faaeaeb8e1f8aafea6452c6bd1bd204d4",
+   "bytes": 20790
+  },
+  {
+   "id": "dieterle-round-1",
+   "name": "Round (Dieterle)",
+   "author": "Brien Dieterle",
+   "category": "paint",
+   "preview": true,
+   "sha256": "a1d8e36d5f12261c4ecda502f4f86e365c9566180ca43287dbf899518d04bdc2",
+   "bytes": 23195
+  },
+  {
+   "id": "dieterle-splash",
+   "name": "Splash",
+   "author": "Brien Dieterle",
+   "category": "fx",
+   "preview": true,
+   "sha256": "cb7bf6bd14274289401adda664282140f8fc4e3fd76bada856f504809700988a",
+   "bytes": 21896
+  },
+  {
+   "id": "dieterle-tail-feathers",
+   "name": "Tail Feathers",
+   "author": "Brien Dieterle",
+   "category": "fx",
+   "preview": true,
+   "sha256": "eddf9bdef3a5eb61967c2f3d9bd81acd99ac214be0a130bb9b242f07795b470a",
+   "bytes": 17148
+  },
+  {
+   "id": "dieterle-tail-feathers2",
+   "name": "Tail feathers 2",
+   "author": "Brien Dieterle",
+   "category": "fx",
+   "preview": true,
+   "sha256": "bfb32c937c430903ce083d323acb53ec0fc3c475c0f08dc59dce4b29daa2f7d3",
+   "bytes": 19133
+  },
+  {
+   "id": "dieterle-wateryflatbrush",
+   "name": "WateryFlatbrush",
+   "author": "Brien Dieterle",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "c6ebcbeff40ce51861850034d4e8fd5dfd35df29b3ce69b4ebd1607ab15cfad2",
+   "bytes": 24527
+  },
+  {
+   "id": "dieterle-arrow-1",
+   "name": "Arrow",
+   "author": "Brien Dieterle",
+   "category": "fx",
+   "preview": true,
+   "sha256": "fb01fbba4f43ec94deb47547171a066e7fce9c1f4a1a11903c3093b1e9b49053",
+   "bytes": 9517
+  },
+  {
+   "id": "experimental-1pixel",
+   "name": "1pixel",
+   "author": "MyPaint Experimental",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "b74d164e6b2637e692bae52e1138b71b5ceeeab044baa3af5840f53d1114bf52",
+   "bytes": 6885
+  },
+  {
+   "id": "experimental-dna-brush",
+   "name": "DNA brush",
+   "author": "MyPaint Experimental",
+   "category": "fx",
+   "preview": true,
+   "sha256": "ed3fd2adb9a77bbefa4657d898b3220c889d082e2ab0027d183104947682198b",
+   "bytes": 6953
+  },
+  {
+   "id": "experimental-basic",
+   "name": "Basic",
+   "author": "MyPaint Experimental",
+   "category": "paint",
+   "preview": true,
+   "sha256": "76e37d5524e294f9703f9f71163e68a5c626208f7b901ef5ff785c0ab48f7555",
+   "bytes": 4594
+  },
+  {
+   "id": "experimental-bubble",
+   "name": "Bubble",
+   "author": "MyPaint Experimental",
+   "category": "fx",
+   "preview": true,
+   "sha256": "e4e3ebca39939d831702591e148b9053f3282ecb363f9e65e6172e9c1ca576f6",
+   "bytes": 7898
+  },
+  {
+   "id": "experimental-fur",
+   "name": "Fur",
+   "author": "MyPaint Experimental",
+   "category": "fx",
+   "preview": true,
+   "sha256": "ee3304adfe868786034ac55ba0535145bf849290cc8330a6ee428e50dda5e86f",
+   "bytes": 9924
+  },
+  {
+   "id": "experimental-glow",
+   "name": "Glow",
+   "author": "MyPaint Experimental",
+   "category": "airbrush",
+   "preview": true,
+   "sha256": "3002de8b323b6574949d964378fadcc188bf80bb536d55ce08d9380db3fe49ac",
+   "bytes": 6132
+  },
+  {
+   "id": "experimental-hard-blot",
+   "name": "Hard blot",
+   "author": "MyPaint Experimental",
+   "category": "inks",
+   "preview": true,
+   "sha256": "5e96b9be1673d90e53dcbb2550309274c432964f148b9b9cb6b39238e8384769",
+   "bytes": 4592
+  },
+  {
+   "id": "experimental-hard-sting",
+   "name": "Hard sting",
+   "author": "MyPaint Experimental",
+   "category": "inks",
+   "preview": true,
+   "sha256": "c579e4653a7cc307c3bf257a7826a6f708ea81c07b10895a862a5a56afc2cb85",
+   "bytes": 6545
+  },
+  {
+   "id": "experimental-irregular-ink",
+   "name": "Irregular ink",
+   "author": "MyPaint Experimental",
+   "category": "inks",
+   "preview": true,
+   "sha256": "aa0e44aa14aa2443ac8f7794f2922ac6a63463169a3670f775e5aaee0e4eaf9a",
+   "bytes": 6660
+  },
+  {
+   "id": "experimental-leaves",
+   "name": "Leaves",
+   "author": "MyPaint Experimental",
+   "category": "fx",
+   "preview": true,
+   "sha256": "4e3030bdbcd4eb5e8354888b7992fb815665ab5f17ce24f07d22e30175dd0c54",
+   "bytes": 8099
+  },
+  {
+   "id": "experimental-particules-3",
+   "name": "Particles 3",
+   "author": "MyPaint Experimental",
+   "category": "fx",
+   "preview": true,
+   "sha256": "acb713648241c44f10369c627fff5b8b49fe70f27483b6a239e8ebf4e757dd4a",
+   "bytes": 8124
+  },
+  {
+   "id": "experimental-particules-eraser",
+   "name": "Particles eraser",
+   "author": "MyPaint Experimental",
+   "category": "erasers",
+   "preview": true,
+   "sha256": "bf1138b8e7bdf25d6cc111474895fdd7953520d4068001d375f49270bae7465c",
+   "bytes": 6692
+  },
+  {
+   "id": "experimental-pick-and-drag",
+   "name": "Pick and drag",
+   "author": "MyPaint Experimental",
+   "category": "blend",
+   "preview": true,
+   "sha256": "9f2abf75ac6460cf308fb7d37de68cfbfc718ce9a504650c5a907c832ee75f0c",
+   "bytes": 7315
+  },
+  {
+   "id": "experimental-pixel-hardink",
+   "name": "Pixel hardink",
+   "author": "MyPaint Experimental",
+   "category": "inks",
+   "preview": true,
+   "sha256": "88b73d9c7c485aeb28c411ce6849df373e9d7f88fd90e3bf3184128a616d4537",
+   "bytes": 7062
+  },
+  {
+   "id": "experimental-pixelblocking",
+   "name": "Pixelblocking",
+   "author": "MyPaint Experimental",
+   "category": "fx",
+   "preview": true,
+   "sha256": "9284305277e3bb117c7a88a14fb5ee4907213369e859fd1a7a2b6657be0aca0a",
+   "bytes": 6402
+  },
+  {
+   "id": "experimental-sewing",
+   "name": "Sewing",
+   "author": "MyPaint Experimental",
+   "category": "fx",
+   "preview": true,
+   "sha256": "9a2cc5c530a36dd0ba131a9c8942228a6c6ae2aa8aeb351e1c8966cfa248b468",
+   "bytes": 6120
+  },
+  {
+   "id": "experimental-small-blot",
+   "name": "Small blot",
+   "author": "MyPaint Experimental",
+   "category": "inks",
+   "preview": true,
+   "sha256": "7a0e3f2741ab8259776b475559d1f8fd68bfae7156d11f886e0cc78e16384fbb",
+   "bytes": 5120
+  },
+  {
+   "id": "experimental-soft",
+   "name": "Soft",
+   "author": "MyPaint Experimental",
+   "category": "airbrush",
+   "preview": true,
+   "sha256": "da9343f2b2f99e8d16fc2d740653e549ea6cc26dc634cd9a71ed7b09f1c49597",
+   "bytes": 5841
+  },
+  {
+   "id": "experimental-soft-irregular",
+   "name": "Soft irregular",
+   "author": "MyPaint Experimental",
+   "category": "airbrush",
+   "preview": true,
+   "sha256": "805ed4a620ec198a999720b2489f570fecbce60d2df1844138834a6e4a585a18",
+   "bytes": 6426
+  },
+  {
+   "id": "experimental-spaced-blot",
+   "name": "Spaced blot",
+   "author": "MyPaint Experimental",
+   "category": "inks",
+   "preview": true,
+   "sha256": "775cd49613f3852e8915fe1b672c8609fc284e0ae4425dff34f7db8eef1ff18e",
+   "bytes": 5640
+  },
+  {
+   "id": "experimental-speed-blot",
+   "name": "Speed blot",
+   "author": "MyPaint Experimental",
+   "category": "inks",
+   "preview": true,
+   "sha256": "2c50e2f9ed9e99a84a6c9de3e82c814da15b1e9845cd3f3228b778829779cb4f",
+   "bytes": 5130
+  },
+  {
+   "id": "experimental-subtle-pencil",
+   "name": "Subtle pencil",
+   "author": "MyPaint Experimental",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "5c0e10456ff896ddfd768b0f4c09b163c7e582e4726b4869044cc5fa911b54c4",
+   "bytes": 6920
+  },
+  {
+   "id": "experimental-track",
+   "name": "Track",
+   "author": "MyPaint Experimental",
+   "category": "fx",
+   "preview": true,
+   "sha256": "cc752af4598515da26d952978b6add7fc316244e5901b43cef877217a0a1a66c",
+   "bytes": 5092
+  },
+  {
+   "id": "kaerhon-v1-airbrush-a",
+   "name": "Airbrush (Kaerhon)",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "airbrush",
+   "preview": true,
+   "sha256": "57cd60a8e45100c5ebc1d95a81f0efe2832c6630d29cc0e2ffa75ba585e9364a",
+   "bytes": 5840
+  },
+  {
+   "id": "kaerhon-v1-dirty-transparent-sk",
+   "name": "Dirty Transparent",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "charcoal",
+   "preview": true,
+   "sha256": "c9fd5d9f2e6e883b7a3935ffbc5c09ebcdd339eed735da2da4bc21122d671a95",
+   "bytes": 6241
+  },
+  {
+   "id": "kaerhon-v1-sketcher2-sk",
+   "name": "Sketcher 2",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "94adc5a6ed5d0ed97fac8053f7f659e7151a93af4a0f1ecb6abbb2efaddf9d1c",
+   "bytes": 8104
+  },
+  {
+   "id": "kaerhon-v1-smear-sm",
+   "name": "Smear (Kaerhon)",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "blend",
+   "preview": true,
+   "sha256": "6d21a6e0d1217e7c1b8cf1eae4b47998f3b2bd42a16a41a485f4ee0b38675342",
+   "bytes": 6557
+  },
+  {
+   "id": "kaerhon-v1-airbruch-press-a",
+   "name": "Airbrush press",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "airbrush",
+   "preview": true,
+   "sha256": "c269d23950b7034f2db19c3c7700006a661aaa87b4206fb99945c69b67229f8a",
+   "bytes": 6112
+  },
+  {
+   "id": "kaerhon-v1-airsmudge-a",
+   "name": "Air smudge",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "blend",
+   "preview": true,
+   "sha256": "39d14b28f9fb506d74ac2669617752cf816a3e8d7e6f100bccbc8ab05e39bb17",
+   "bytes": 6475
+  },
+  {
+   "id": "kaerhon-v1-airsmudgeultimate-sk",
+   "name": "Air smudge ultimate",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "blend",
+   "preview": true,
+   "sha256": "96d6b487b6b491d79ce4d94e2d2dc7fa973268ca0883c54f7c832d5b3b63b461",
+   "bytes": 7355
+  },
+  {
+   "id": "kaerhon-v1-classic-sk",
+   "name": "Classic",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "paint",
+   "preview": true,
+   "sha256": "a22d5404907e48650d4d0ce2caae7d78ef38aed7915d9e2105b9e7a0021f62a0",
+   "bytes": 6849
+  },
+  {
+   "id": "kaerhon-v1-classicroundblock-static-c",
+   "name": "Round block (static)",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "markers",
+   "preview": true,
+   "sha256": "1376f38007ae27ae9e53fb05190b1a457e1857eadccc850cf76804b181cff026",
+   "bytes": 6636
+  },
+  {
+   "id": "kaerhon-v1-extreme-round-l",
+   "name": "Extreme round",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "paint",
+   "preview": true,
+   "sha256": "084cc528d0865c144b0866161c18f7e9b766c16bc18bb4cf2983ce0acae01747",
+   "bytes": 6724
+  },
+  {
+   "id": "kaerhon-v1-fill-c",
+   "name": "Fill (Kaerhon)",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "markers",
+   "preview": true,
+   "sha256": "3bc7d677fa11fbc48db5a7a516f2d5011d6310ca4cf572aad99e84ebf119d0dd",
+   "bytes": 5828
+  },
+  {
+   "id": "kaerhon-v1-flat-bar-l",
+   "name": "Flat bar",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "markers",
+   "preview": true,
+   "sha256": "1d1baecdf02ceee7b0af63bda2e7c8d12f63a380fb86ea8b5bd9ac4de0bee43b",
+   "bytes": 6945
+  },
+  {
+   "id": "kaerhon-v1-ink-slowline-s",
+   "name": "Ink slowline",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "inks",
+   "preview": true,
+   "sha256": "5e42d192ac44da020e6380266abf8dc6fa1f402435ca3fcd38bacc93eb667461",
+   "bytes": 6635
+  },
+  {
+   "id": "kaerhon-v1-ink-slow-s",
+   "name": "Ink slow",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "inks",
+   "preview": true,
+   "sha256": "cecbf82cd0293cf2d6265f471b47af5a571f8d41df9d60d1a69f16eec039c2fd",
+   "bytes": 6907
+  },
+  {
+   "id": "kaerhon-v1-inkster-l",
+   "name": "Inkster",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "inks",
+   "preview": true,
+   "sha256": "149052b630e105fbbdd14bd34483281b675a5c4ce5095a9743c989d70caf5dd7",
+   "bytes": 6834
+  },
+  {
+   "id": "kaerhon-v1-paint-barrr-sm",
+   "name": "Paint bar",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "paint",
+   "preview": true,
+   "sha256": "9e3672ef8380d08b53f1f7cf43f9c1d8a2ae625d5c4fe2c9c35131b91d1cd77b",
+   "bytes": 6604
+  },
+  {
+   "id": "kaerhon-v1-paint-radius-2-sm",
+   "name": "Paint radius 2",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "paint",
+   "preview": true,
+   "sha256": "b44f74019c643b5b69dc7a3a1f15e5c79a418da0001513b668cc46ed91de5363",
+   "bytes": 7180
+  },
+  {
+   "id": "kaerhon-v1-paint-sm",
+   "name": "Paint",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "paint",
+   "preview": true,
+   "sha256": "f64d81681bd01f4e7ff07d14a20aa8c4b8df1d40c11c5690d86d898e70023f62",
+   "bytes": 6870
+  },
+  {
+   "id": "kaerhon-v1-smudge-ink-0-7-sm",
+   "name": "Smudge ink",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "blend",
+   "preview": true,
+   "sha256": "55fda8ffc675b945481fe3af9a192dc1b28df82e071df02809022e90852a972b",
+   "bytes": 6281
+  },
+  {
+   "id": "kaerhon-v1-wet-paint-sm",
+   "name": "Wet paint",
+   "author": "Guillaume Loussar\u00e9vian",
+   "category": "paint",
+   "preview": true,
+   "sha256": "3cf824edb18bc25e3c92f78fccd52cd6b3491bd40ad5404ff14a3277828d13d3",
+   "bytes": 6302
+  },
+  {
+   "id": "ramon-100pct-opaque",
+   "name": "100% Opaque",
+   "author": "Ram\u00f3n Miranda",
+   "category": "markers",
+   "preview": true,
+   "sha256": "c9a190ab32a4ef761974de365982c7f3d310c12779b0a06785d6ca4721d05140",
+   "bytes": 4830
+  },
+  {
+   "id": "ramon-2b-pencil",
+   "name": "2B pencil (Ram\u00f3n)",
+   "author": "Ram\u00f3n Miranda",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "86af806369d96adb2731e729073a8a93e2022678aa8771e5bf68af135306b130",
+   "bytes": 5621
+  },
+  {
+   "id": "ramon-b-pencil",
+   "name": "B pencil",
+   "author": "Ram\u00f3n Miranda",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "5e91d427ac494ca2fae34553b25e3a5ea573c23419cbd6c2b6c73f8e5c64934c",
+   "bytes": 6202
+  },
+  {
+   "id": "ramon-beamlight",
+   "name": "Beamlight",
+   "author": "Ram\u00f3n Miranda",
+   "category": "airbrush",
+   "preview": true,
+   "sha256": "b114178cfd4236a32821bf1f3f047d343222f993455df61b46d3235d9cb3e079",
+   "bytes": 5936
+  },
+  {
+   "id": "ramon-bigairbrush",
+   "name": "Big airbrush",
+   "author": "Ram\u00f3n Miranda",
+   "category": "airbrush",
+   "preview": true,
+   "sha256": "fcc46357748ae844d76d3db8e336d193daa42f418659e907ba5eae9d76069a76",
+   "bytes": 5112
+  },
+  {
+   "id": "ramon-blur-fast",
+   "name": "Blur Fast",
+   "author": "Ram\u00f3n Miranda",
+   "category": "blend",
+   "preview": true,
+   "sha256": "431ba243d2cd3587f70d920ab5a6b43a532c3578b30efe59f5ff6df5c67193e2",
+   "bytes": 4879
+  },
+  {
+   "id": "ramon-classic-paint",
+   "name": "Classic Paint",
+   "author": "Ram\u00f3n Miranda",
+   "category": "paint",
+   "preview": true,
+   "sha256": "7eff2d418e360b13c4b8c8d34ce5fc22c00ddc424a58c20f523da72a5ceffaba",
+   "bytes": 6747
+  },
+  {
+   "id": "ramon-clouds",
+   "name": "Clouds",
+   "author": "Ram\u00f3n Miranda",
+   "category": "airbrush",
+   "preview": true,
+   "sha256": "36d21393d4185735b8ef85d226da4afb2511f21e56b8f1b7a7726cdfafeae931",
+   "bytes": 7058
+  },
+  {
+   "id": "ramon-delayed",
+   "name": "Delayed",
+   "author": "Ram\u00f3n Miranda",
+   "category": "fx",
+   "preview": true,
+   "sha256": "ff7a366601f6d88cb2d70f428ab8a3122879f7aa8a96f8e9916a4df36c049b6f",
+   "bytes": 6145
+  },
+  {
+   "id": "ramon-dirty-noise",
+   "name": "Dirty Noise",
+   "author": "Ram\u00f3n Miranda",
+   "category": "charcoal",
+   "preview": true,
+   "sha256": "f875ce813746227bc67663bea9ca7a6660c9b2f02f77e9bf09f0a8bae155ee3b",
+   "bytes": 7360
+  },
+  {
+   "id": "ramon-glow-airbrush",
+   "name": "Glow Airbrush",
+   "author": "Ram\u00f3n Miranda",
+   "category": "airbrush",
+   "preview": true,
+   "sha256": "35d76e83a107d09868d68b56f082fa27e0eada44b17df24f1e9cac080d8467c3",
+   "bytes": 6503
+  },
+  {
+   "id": "ramon-grain",
+   "name": "Grain",
+   "author": "Ram\u00f3n Miranda",
+   "category": "charcoal",
+   "preview": true,
+   "sha256": "9da0965e5ef94b8dbab13a6e14e84fe1e08f6460ae7d1dc8933b9508b9e1a3cc",
+   "bytes": 5639
+  },
+  {
+   "id": "ramon-hard-eraser",
+   "name": "Hard Eraser",
+   "author": "Ram\u00f3n Miranda",
+   "category": "erasers",
+   "preview": true,
+   "sha256": "8df6f37e7928b2836185c1b108bf22f88e2528359dd44e277bee7a1ba0878eeb",
+   "bytes": 6190
+  },
+  {
+   "id": "ramon-knife",
+   "name": "Knife (Ram\u00f3n)",
+   "author": "Ram\u00f3n Miranda",
+   "category": "paint",
+   "preview": true,
+   "sha256": "2f5b98f04ca1e40810991e44cd894b4bf8f0c82e7727ce89db568ad492b4c972",
+   "bytes": 5643
+  },
+  {
+   "id": "ramon-marker",
+   "name": "Marker",
+   "author": "Ram\u00f3n Miranda",
+   "category": "markers",
+   "preview": true,
+   "sha256": "bc8127663714dc01d2527c5c1ecb6df0ed1432eb0b43fae15f3d2a14afd3ff5b",
+   "bytes": 8112
+  },
+  {
+   "id": "ramon-p-shade",
+   "name": "P. Shade",
+   "author": "Ram\u00f3n Miranda",
+   "category": "charcoal",
+   "preview": true,
+   "sha256": "180bc4f6c801a4c94798a91495f2cd96fb849a838637aa1a40d9c4973e5f1556",
+   "bytes": 5936
+  },
+  {
+   "id": "ramon-pastel-1",
+   "name": "Pastel 1",
+   "author": "Ram\u00f3n Miranda",
+   "category": "charcoal",
+   "preview": true,
+   "sha256": "1e12cd90debdd328c564f8312384a2d3635670776cdb34d57eca580d45f1bf99",
+   "bytes": 6645
+  },
+  {
+   "id": "ramon-pen",
+   "name": "Pen (Ram\u00f3n)",
+   "author": "Ram\u00f3n Miranda",
+   "category": "inks",
+   "preview": true,
+   "sha256": "62eb66edb6d2a927167419b577dd093415d57e3a519d3e60a81c40eb4185aa30",
+   "bytes": 5478
+  },
+  {
+   "id": "ramon-penbrush",
+   "name": "PenBrush",
+   "author": "Ram\u00f3n Miranda",
+   "category": "inks",
+   "preview": true,
+   "sha256": "4b5d92cf6cd801ce91cee5890f87ec735172a5668f84388c888abe8a1437ec36",
+   "bytes": 6036
+  },
+  {
+   "id": "ramon-rs-blendop",
+   "name": "RS blendOP",
+   "author": "Ram\u00f3n Miranda",
+   "category": "blend",
+   "preview": true,
+   "sha256": "5f9222264144d0abe385106f2d5309276c135ee59633cfba4ef705e063294240",
+   "bytes": 7135
+  },
+  {
+   "id": "ramon-round",
+   "name": "Round (Ram\u00f3n)",
+   "author": "Ram\u00f3n Miranda",
+   "category": "paint",
+   "preview": true,
+   "sha256": "ab9b8547b6624ae61c24b7bb073338604c4b375d48c214ed9a9d9677211ede4b",
+   "bytes": 6647
+  },
+  {
+   "id": "ramon-round-bl",
+   "name": "Round block",
+   "author": "Ram\u00f3n Miranda",
+   "category": "markers",
+   "preview": true,
+   "sha256": "c326612356c6c3b93bbadbb20413a67abdeee8fdb1f6e7830bd34a3cf2fed7f1",
+   "bytes": 7225
+  },
+  {
+   "id": "ramon-sketch-1",
+   "name": "Sketch 1",
+   "author": "Ram\u00f3n Miranda",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "b45b8e065c4ca9fd77ca1e8d7c051bfe78a388d3c3a00f46e70c5f9f869c9247",
+   "bytes": 5334
+  },
+  {
+   "id": "ramon-smear",
+   "name": "Smear (Ram\u00f3n)",
+   "author": "Ram\u00f3n Miranda",
+   "category": "blend",
+   "preview": true,
+   "sha256": "ed45b77a7ae4a204a8fcd1781a9dcace4422388ea7360fcbe5c661a19be33b9d",
+   "bytes": 5878
+  },
+  {
+   "id": "ramon-soft-eraser",
+   "name": "Soft Eraser",
+   "author": "Ram\u00f3n Miranda",
+   "category": "erasers",
+   "preview": true,
+   "sha256": "a32d3e92433999410445e40d3c6076547b288e62737ad2419a60c3e1ace34d74",
+   "bytes": 4997
+  },
+  {
+   "id": "ramon-thin-pen",
+   "name": "Thin Pen",
+   "author": "Ram\u00f3n Miranda",
+   "category": "inks",
+   "preview": true,
+   "sha256": "0d56e90e4f6ddfaef605af8b52c265b7334aa52a7cc663322c1225b026fa6bff",
+   "bytes": 6480
+  },
+  {
+   "id": "pencilpilot-hair-strands",
+   "name": "Hair strands",
+   "author": "PencilPilot",
+   "category": "inks",
+   "preview": true,
+   "sha256": "27e7bf4598d541efec9d61154a0c168be0db193e656867ce9de3fe89e0c0da06",
+   "bytes": 5313
+  },
+  {
+   "id": "ramon-wet-direction",
+   "name": "Wet direction",
+   "author": "Ram\u00f3n Miranda",
+   "category": "paint",
+   "preview": true,
+   "sha256": "3db9297d906d1912e3eec72e5d23e64fe64ef1d35861893eb1f7b2d37551be2f",
+   "bytes": 5426
+  },
+  {
+   "id": "ramon-wet-round",
+   "name": "Wet round",
+   "author": "Ram\u00f3n Miranda",
+   "category": "paint",
+   "preview": true,
+   "sha256": "cdd5cacce2f52695278bcc7b3e5c952f2d24904758ea628fc98ad113b7d44b51",
+   "bytes": 5993
+  },
+  {
+   "id": "tanda-acrylic-03-only-water",
+   "name": "Acrylic 03 only water",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "8dc72ed123f3b75dab69719c7c173417a787b74976c67b4bd3b2f9be9051c27f",
+   "bytes": 7300
+  },
+  {
+   "id": "tanda-acrylic-03-paint",
+   "name": "Acrylic 03 paint",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "paint",
+   "preview": true,
+   "sha256": "aa22eb4ef2a646c0f436584df92576387fed4c4a181495608459265659063ee7",
+   "bytes": 7178
+  },
+  {
+   "id": "tanda-acrylic-03-with-water",
+   "name": "Acrylic 03 with water",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "dcc96d11c4958a36f11be5d113eb2876eac3c352cfa421b6c793c2c1eeb8fca3",
+   "bytes": 6178
+  },
+  {
+   "id": "tanda-acrylic-04-only-water",
+   "name": "Acrylic 04 only water",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "26cfe5ea0993b4580d44bd2025a490faaf9afd892384ef6b8b2d85b576367087",
+   "bytes": 7508
+  },
+  {
+   "id": "tanda-acrylic-04-paint",
+   "name": "Acrylic 04 paint",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "paint",
+   "preview": true,
+   "sha256": "e4c5cd1e644b5fe80cfc17d9e7dcfb5c7acbd654a618502e5a8c56a13e68d45f",
+   "bytes": 6553
+  },
+  {
+   "id": "tanda-acrylic-04-with-water",
+   "name": "Acrylic 04 with water",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "6ce715fe2b04d262f47334c50838a897bf51fd99d40bd654052179b5606b02b7",
+   "bytes": 6643
+  },
+  {
+   "id": "tanda-acrylic-05-only-water",
+   "name": "Acrylic 05 only water",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "97cfe6d33a7bb44ab5b7c328db9803508fd3c95ebddcd3b56323544c4492afad",
+   "bytes": 5909
+  },
+  {
+   "id": "tanda-acrylic-05-paint",
+   "name": "Acrylic 05 paint",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "paint",
+   "preview": true,
+   "sha256": "449fdf71bebd5e4c8ea95266d765309ec77cfa9ea0d5759d401ce83b911f9cfd",
+   "bytes": 5904
+  },
+  {
+   "id": "tanda-acrylic-05-with-water",
+   "name": "Acrylic 05 with water",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "917d43628141f5471ed98d43aa691fc992fe2e85bce1f4ba1e650868a6d521b1",
+   "bytes": 5953
+  },
+  {
+   "id": "tanda-charcoal-01",
+   "name": "Charcoal 01",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "charcoal",
+   "preview": true,
+   "sha256": "cc84adc53a83eecdc8bf639b15ea039dd56cb534185a4a863c91d589adfb7428",
+   "bytes": 6310
+  },
+  {
+   "id": "tanda-charcoal-03",
+   "name": "Charcoal 03",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "charcoal",
+   "preview": true,
+   "sha256": "8b6a1f82d73abba26393b527ef5600b9823497671021f34a0fcdbc56fb306f1c",
+   "bytes": 6520
+  },
+  {
+   "id": "tanda-charcoal-04",
+   "name": "Charcoal 04",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "charcoal",
+   "preview": true,
+   "sha256": "aa76385939897b472c2f7f93ae7be2b0104dbd87ec2eb7b80fde956d63752a53",
+   "bytes": 6255
+  },
+  {
+   "id": "tanda-charcoal-blur1",
+   "name": "Charcoal blur",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "blend",
+   "preview": true,
+   "sha256": "78522101cd990a2f4cabda133dbcb5fc28114b4a90049436792a68adc536346d",
+   "bytes": 5626
+  },
+  {
+   "id": "tanda-marker-01",
+   "name": "Marker 01",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "markers",
+   "preview": true,
+   "sha256": "cc3123667a6920e0c3db3274487b71dd88d3bc9990505bf6fe1a9e1dedb22557",
+   "bytes": 5514
+  },
+  {
+   "id": "tanda-marker-05",
+   "name": "Marker 05",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "markers",
+   "preview": true,
+   "sha256": "9f835ab972ef868fef0f83afaa865b5199fd3a36a2e804c77cbae263eb0816aa",
+   "bytes": 5676
+  },
+  {
+   "id": "tanda-oil-01-clean",
+   "name": "Oil 01 clean",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "paint",
+   "preview": true,
+   "sha256": "0818c1a4c283c21131f495ab3d97ee951c41a6ee87ddbeb45e82c39b4aa18f75",
+   "bytes": 6762
+  },
+  {
+   "id": "tanda-oil-01-paint",
+   "name": "Oil 01 paint",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "paint",
+   "preview": true,
+   "sha256": "ce90c7f7b34298b66aa552f0a1625dce6d8ac228cf19e54ca02a66db240cc041",
+   "bytes": 7395
+  },
+  {
+   "id": "tanda-oil-03-clean",
+   "name": "Oil 03 clean",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "paint",
+   "preview": true,
+   "sha256": "81a03b39caa5432cf205394dae4a77288daa2e5baf9af0d179a544c90f321527",
+   "bytes": 7023
+  },
+  {
+   "id": "tanda-oil-03-paint",
+   "name": "Oil 03 paint",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "paint",
+   "preview": true,
+   "sha256": "f86fb4ecd2c715f4300869ada217417217621b9652f0dc1075f07b828fdc7185",
+   "bytes": 7813
+  },
+  {
+   "id": "tanda-oil-06-clean",
+   "name": "Oil 06 clean",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "paint",
+   "preview": true,
+   "sha256": "5d9e2930ebfb1d41d3803185d64031e2f626ab96db4ca11dd922424dc9407e7a",
+   "bytes": 5893
+  },
+  {
+   "id": "tanda-oil-06-paint",
+   "name": "Oil 06 paint",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "paint",
+   "preview": true,
+   "sha256": "797561102c3627854afce8c43731dca851365d4e4afedaa0a894b6b209e4c8a0",
+   "bytes": 6269
+  },
+  {
+   "id": "tanda-oil-mop",
+   "name": "Oil mop",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "blend",
+   "preview": true,
+   "sha256": "41e6fd3f60a67b0f96888681de8413625e2422eacb8b776163f95cbe77a0aeff",
+   "bytes": 6562
+  },
+  {
+   "id": "tanda-pencil-2b",
+   "name": "Pencil 2B",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "57548f1abe4f5e4320ded68797fee2c2892d30f82c5ea187ff4a99b5481e9d26",
+   "bytes": 5538
+  },
+  {
+   "id": "tanda-pencil-8b",
+   "name": "Pencil 8B",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "c2ed05a0cb92346ff93f6511ae8253c827e060d5503cf1ab5874da415894bbb2",
+   "bytes": 5787
+  },
+  {
+   "id": "tanda-splatter-02",
+   "name": "Splatter 02",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "fx",
+   "preview": true,
+   "sha256": "ac2310dbfca644bd407d427ced2f25896c04cf1de3b704d4c0ca7d8b32fb34be",
+   "bytes": 4883
+  },
+  {
+   "id": "tanda-splatter-04",
+   "name": "Splatter 04",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "fx",
+   "preview": true,
+   "sha256": "b8b2b59f18dc02f1ad4640e74306b2147004747b1f14417dd203555fa03189c3",
+   "bytes": 6073
+  },
+  {
+   "id": "tanda-texture-03",
+   "name": "Texture 03",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "fx",
+   "preview": true,
+   "sha256": "e4819ecb86a15bf174df9406a0265f416ab24173ae4e7673d888c92a9227999d",
+   "bytes": 5401
+  },
+  {
+   "id": "tanda-texture-06",
+   "name": "Texture 06",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "fx",
+   "preview": true,
+   "sha256": "0ac645e7bece3fcb5d5e7e28695b6fafc88de6a0d565db1ff435428c49e22882",
+   "bytes": 5921
+  },
+  {
+   "id": "tanda-texture-12",
+   "name": "Texture 12",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "fx",
+   "preview": true,
+   "sha256": "553d0b8289617aa2403eb07e68d2e742df2d0c28f2800058e4d7e0789ea3fbdc",
+   "bytes": 5949
+  },
+  {
+   "id": "tanda-water-01",
+   "name": "Water 01",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "36a8671d60e7b83f5e4dfeeee975f4088e8c1084432f0b5c8f79ca3ced791756",
+   "bytes": 5639
+  },
+  {
+   "id": "tanda-water-02",
+   "name": "Water 02",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "86e01ef5a717f89a42b5aaa867a401c942210fbad3654d40109791d891cf6b63",
+   "bytes": 4838
+  },
+  {
+   "id": "tanda-water-05",
+   "name": "Water 05",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "d8260be76e37f99c7ef5e5bf212df42ce5148d81156a6dab97be12bbc140a88f",
+   "bytes": 4836
+  },
+  {
+   "id": "tanda-water-06",
+   "name": "Water 06",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "22cabd6cdf1e8788e0873f51399084a546d9d453771d98403dfa6b814b6bf951",
+   "bytes": 7851
+  },
+  {
+   "id": "tanda-watercolor-02-paint",
+   "name": "Watercolor 02 paint",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "39a26cacb43e2419bd5db4846071d32a53039c6ce97d23c2b147f53dc70341e5",
+   "bytes": 8276
+  },
+  {
+   "id": "tanda-watercolor-02-water",
+   "name": "Watercolor 02 water",
+   "author": "Marcelo \u201cTanda\u201d Cervi\u00f1o",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "b83363418aee53b2b9c0f74e3c5f25419a5ba37fa5b403d6572611f18e790daa",
+   "bytes": 7251
+  },
+  {
+   "id": "aotz-001-sketch",
+   "name": "Sketch pencil",
+   "author": "Anderson Prado",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "ba55153427158594b0bc56cb27a978a706e20b048d16c89885cc665c2c6d72d4",
+   "bytes": 7404
+  },
+  {
+   "id": "aotz-002-sketch-b",
+   "name": "Sketch pencil B",
+   "author": "Anderson Prado",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "9462c476205c7b952b129ed72c9e86a2c654a1c9a393e9e45abcd33dd37a2951",
+   "bytes": 7408
+  },
+  {
+   "id": "aotz-003-sketch-6b",
+   "name": "Soft sketch pencil 6B",
+   "author": "Anderson Prado",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "d17f55520ae7c82724d7e5c58c0e4ae27cba9d65d32d77a11e55133f96993abb",
+   "bytes": 7656
+  },
+  {
+   "id": "aotz-004-sketch-f",
+   "name": "Fine sketch pencil F",
+   "author": "Anderson Prado",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "84d145e9007d197251c23f046ff9136e6efa01959f8b1a56a90a23de3be43cb0",
+   "bytes": 6928
+  },
+  {
+   "id": "aotz-005-ink",
+   "name": "Brush pen",
+   "author": "Anderson Prado",
+   "category": "inks",
+   "preview": true,
+   "sha256": "41cbd3ddc8fb780e4f77af07ac9d55ffc99f60f98c30e9e915057adcc5bb5fce",
+   "bytes": 7330
+  },
+  {
+   "id": "aotz-006-ink-maru",
+   "name": "Round nib",
+   "author": "Anderson Prado",
+   "category": "inks",
+   "preview": true,
+   "sha256": "ccb9b7c4af139cd06acfb5b2f8e19622a7f88f27254204624b5ca84b88382826",
+   "bytes": 7363
+  },
+  {
+   "id": "aotz-007-ink-gpen",
+   "name": "G nib",
+   "author": "Anderson Prado",
+   "category": "inks",
+   "preview": true,
+   "sha256": "750235f2a78668831a54000597e096c10f930cea6fed1bf313ce7d1ccd1b734c",
+   "bytes": 7356
+  },
+  {
+   "id": "aotz-008-ink-pen-rough",
+   "name": "Rough nib",
+   "author": "Anderson Prado",
+   "category": "inks",
+   "preview": true,
+   "sha256": "4ba7496c4a65e722c7fc7b7c9316f9211c6a32e4bae250d41dcb3f11063359b0",
+   "bytes": 7368
+  },
+  {
+   "id": "aotz-009-fill",
+   "name": "Flat fill",
+   "author": "Anderson Prado",
+   "category": "markers",
+   "preview": true,
+   "sha256": "524f70b7a28ed1719fd295b2d9d1acc15ab0ebdec5989f038bcd0f4a26a1068b",
+   "bytes": 7297
+  },
+  {
+   "id": "aotz-010-paint",
+   "name": "Concept brush",
+   "author": "Anderson Prado",
+   "category": "paint",
+   "preview": true,
+   "sha256": "7c653a312282de087b8696e94fad59b08dd53033ded5070f701a2654e4cfbdba",
+   "bytes": 8310
+  },
+  {
+   "id": "aotz-011-oilbrush",
+   "name": "Oil brush",
+   "author": "Anderson Prado",
+   "category": "paint",
+   "preview": true,
+   "sha256": "71f40a627fede76dc8cfb270d99ae16f914abd733136cf115af49f3955dd6b5f",
+   "bytes": 10117
+  },
+  {
+   "id": "aotz-014-impasto",
+   "name": "Impasto",
+   "author": "Anderson Prado",
+   "category": "paint",
+   "preview": true,
+   "sha256": "ad70f6f2c0a21b4bb6e18fec2de2d1b1c65e40a62ae99fe92ea9c8298524482c",
+   "bytes": 23900
+  },
+  {
+   "id": "aotz-016-gouache",
+   "name": "Gouache",
+   "author": "Anderson Prado",
+   "category": "paint",
+   "preview": true,
+   "sha256": "57ce815c8bbac7cf6191c2016fb7e84f69d155450bbc9113926d209ec99fbe67",
+   "bytes": 8208
+  },
+  {
+   "id": "aotz-018-airbrush",
+   "name": "Soft airbrush",
+   "author": "Anderson Prado",
+   "category": "airbrush",
+   "preview": true,
+   "sha256": "83f08d8dfb6735fa750887090d578df9633fc46e185ee5bf7dc11c1eb609ac42",
+   "bytes": 7044
+  },
+  {
+   "id": "aotz-020-water",
+   "name": "Water diffuser",
+   "author": "Anderson Prado",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "b35b718e2a6b60176da50c988c84c028e9e0c0462ba41e7d6829256f1efa8f9b",
+   "bytes": 11461
+  },
+  {
+   "id": "aotz-028-splatter",
+   "name": "Splatter",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "eaec5ec34bcd77c48126409aadf38db81233e8ee19cf5d46c835118715b0ef58",
+   "bytes": 18521
+  },
+  {
+   "id": "aotz-038-crayon",
+   "name": "Crayon",
+   "author": "Anderson Prado",
+   "category": "charcoal",
+   "preview": true,
+   "sha256": "b47c159227b224081d7f91fd0040e5d4b484a90fe79723a8ce8eccb77f7fb64a",
+   "bytes": 7506
+  },
+  {
+   "id": "aotz-039-chalk",
+   "name": "Chalk stick",
+   "author": "Anderson Prado",
+   "category": "charcoal",
+   "preview": true,
+   "sha256": "ddc531107e2501e0e5a9d58886ebccb7d536a6f94bfb73112f738a8cee66e33a",
+   "bytes": 9461
+  },
+  {
+   "id": "aotz-040-marker",
+   "name": "Quick marker",
+   "author": "Anderson Prado",
+   "category": "markers",
+   "preview": true,
+   "sha256": "d76e60d8195eb1dc33a15cfb478c385b0114cd75d0f714ffb542cc59fa960330",
+   "bytes": 6735
+  },
+  {
+   "id": "aotz-041-hatch",
+   "name": "Hatching",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "293ea3306063b3ab4356120e45c68ecf119478bf58471c31f0ea369246c7a417",
+   "bytes": 6764
+  },
+  {
+   "id": "aotz-042-hatch-rough",
+   "name": "Rough hatching",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "8e76db623fd1b7a36b570ecaec2e15571370fd8aa3ac7d1aaa53697d9cf9a2d5",
+   "bytes": 7724
+  },
+  {
+   "id": "aotz-043-hatch-mesh",
+   "name": "Cross-hatching mesh",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "01a86771fb2ae9a8752ec1cb5e27b528d3421474a4b38fb6584364f3bdc1907e",
+   "bytes": 7039
+  },
+  {
+   "id": "aotz-044-hatch-sparse",
+   "name": "Sparse hatching",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "f79ef2aa44f2c394f8fb716538fe7588858d280b3de04369ac0938d701d6a966",
+   "bytes": 8263
+  },
+  {
+   "id": "aotz-045-stipple",
+   "name": "Stipple",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "60b5ba319f61c783ed91c80631925b210696ed875d5b041f9525300e3e7d8e45",
+   "bytes": 7773
+  },
+  {
+   "id": "aotz-046-rake",
+   "name": "Rake",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "5dc1fa5d20ca448c0dbe20606c08285cd5922510d5d80d84d215c58c20d5a578",
+   "bytes": 7550
+  },
+  {
+   "id": "aotz-050-clouds",
+   "name": "Cloud puffs",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "2c424467c833e9e1be9b780b42f52c6f8daa34dadee33ef222278c187d03fb7b",
+   "bytes": 7929
+  },
+  {
+   "id": "aotz-051-grass",
+   "name": "Grass tufts",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "c09803f5d317c54001774f6c17fcfd52eb469d5a461c63e7ac325d4c8b48930e",
+   "bytes": 9916
+  },
+  {
+   "id": "aotz-052-leaves",
+   "name": "Foliage",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "bfb4e95efa3a17aaf57b5babfb78998bc0e5ac51305a81d529f3e696bdc25ea9",
+   "bytes": 8662
+  },
+  {
+   "id": "aotz-053-meadown",
+   "name": "Meadow",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "0d76aaa6934a10214bc7878f46c5aae4fde7712e0d41861f65cd66d9e9bd270f",
+   "bytes": 8315
+  },
+  {
+   "id": "aotz-054-blossom",
+   "name": "Blossom",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "e7235f8e91b897fa1de3ba1fe7b36a12444d039ca01959ade1911de41a610899",
+   "bytes": 17959
+  },
+  {
+   "id": "aotz-058-fur",
+   "name": "Fur strokes",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "33ce371076cf4cd298b060cf296f9b5ac6a01ae5fad2bc33274e6b3f734e3254",
+   "bytes": 8630
+  },
+  {
+   "id": "aotz-059-fur2",
+   "name": "Fur strokes 2",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "4288f355c4c070703ec7a1127f81f10d7e5cd407d6dbb56888efd1f2a056f2f4",
+   "bytes": 8636
+  },
+  {
+   "id": "aotz-060-texture-ground",
+   "name": "Ground texture",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "1e7abca78210a3c7ba676dff7c60282c61e089723bfbc8d2586723ca73a506c9",
+   "bytes": 8750
+  },
+  {
+   "id": "aotz-061-texture-stone",
+   "name": "Stone texture",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "1ccc85132ae73aac31065bd09253fd9ef65a5e4898d77317aa820302a5c4ac61",
+   "bytes": 8390
+  },
+  {
+   "id": "aotz-063-texture-sand",
+   "name": "Sand texture",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "1d18d34df51cf509e4bb8c812e10d9db2445a7fb8e1fed53b0e6a1b08eddfdec",
+   "bytes": 7784
+  },
+  {
+   "id": "aotz-065-texture-water",
+   "name": "Water texture",
+   "author": "Anderson Prado",
+   "category": "fx",
+   "preview": true,
+   "sha256": "361d597df5ef0e99f4040cc3b61c0252504fa7fa2a615e176a210fe367aa5d82",
+   "bytes": 10635
+  },
+  {
+   "id": "aotz-070-surface-broad",
+   "name": "Broad surface",
+   "author": "Anderson Prado",
+   "category": "paint",
+   "preview": true,
+   "sha256": "95a88883fc78c00b27304eb16366e52c00e380d7d14562b511cd512e5442655c",
+   "bytes": 7511
+  },
+  {
+   "id": "aotz-073-surface-sketch",
+   "name": "Surface sketch",
+   "author": "Anderson Prado",
+   "category": "paint",
+   "preview": true,
+   "sha256": "7678603482425dca78139a474ed2b749de491c12d5fad905c8dbe22f271671eb",
+   "bytes": 7534
+  },
+  {
+   "id": "aotz-074-surface-sketch2",
+   "name": "Surface sketch 2",
+   "author": "Anderson Prado",
+   "category": "paint",
+   "preview": true,
+   "sha256": "bfd06317063632b42df557b4571a8885f1bfa8387682228058d2241e24ba9e5d",
+   "bytes": 7538
+  },
+  {
+   "id": "aotz-090-smear",
+   "name": "Smear blender",
+   "author": "Anderson Prado",
+   "category": "blend",
+   "preview": true,
+   "sha256": "f6e8e9a69b9b92b0f7bcb4b423e14cc45592456eeb1135c30d3384d45628a2e0",
+   "bytes": 5445
+  },
+  {
+   "id": "aotz-095-grainy-blend",
+   "name": "Grainy blender",
+   "author": "Anderson Prado",
+   "category": "blend",
+   "preview": true,
+   "sha256": "522562bc273d2bb75591436d6967949167004fc9d4c0aced555b6c8d7382b405",
+   "bytes": 7764
+  },
+  {
+   "id": "aotz-098-kneaded-eraser",
+   "name": "Soft kneaded eraser",
+   "author": "Anderson Prado",
+   "category": "erasers",
+   "preview": true,
+   "sha256": "c695d33d8278fc36eadf37d1ef50008be74283428d6b2e3627cc50f87d2b850e",
+   "bytes": 6907
+  },
+  {
+   "id": "aotz-099-eraser",
+   "name": "Clean eraser",
+   "author": "Anderson Prado",
+   "category": "erasers",
+   "preview": true,
+   "sha256": "ccda2ec66bdfa5784858239d6536fa6fe8f07cb7c19d19d40503141c591960aa",
+   "bytes": 7302
+  },
+  {
+   "id": "dirty-bleeding-ink",
+   "name": "Bleeding ink",
+   "author": "Anna Timm",
+   "category": "inks",
+   "preview": true,
+   "sha256": "6f8f3760cf1a59a4a74c5f2081cece378299e2507514581446ee31a1eba597b3",
+   "bytes": 8162
+  },
+  {
+   "id": "dirty-blocky-eraser",
+   "name": "Blocky eraser",
+   "author": "Anna Timm",
+   "category": "erasers",
+   "preview": true,
+   "sha256": "d018767f886c16ba7a2c6d2dfeab95e33b6fa1b52c24a714d86c0b1d35878aaf",
+   "bytes": 7699
+  },
+  {
+   "id": "dirty-blotchy-airbrush-1",
+   "name": "Blotchy airbrush 1",
+   "author": "Anna Timm",
+   "category": "airbrush",
+   "preview": true,
+   "sha256": "fce0c9f00c329c57df49a952c2103e1751f2cb36d5c77fd2a6029280b3950ed4",
+   "bytes": 7810
+  },
+  {
+   "id": "dirty-blotchy-airbrush-2",
+   "name": "Blotchy airbrush 2",
+   "author": "Anna Timm",
+   "category": "airbrush",
+   "preview": true,
+   "sha256": "c9edec2896db4a00ac89dcc8b840af0c122cb2256ae683d9773a390e4665944c",
+   "bytes": 8922
+  },
+  {
+   "id": "dirty-blotchy-airbrush-3",
+   "name": "Blotchy airbrush 3",
+   "author": "Anna Timm",
+   "category": "airbrush",
+   "preview": true,
+   "sha256": "bfa40f090fa23ef71409026a36fd1ef00da61cc310b9bea970d5b4b06ffb59c4",
+   "bytes": 8164
+  },
+  {
+   "id": "dirty-broken-line",
+   "name": "Broken line",
+   "author": "Anna Timm",
+   "category": "inks",
+   "preview": true,
+   "sha256": "63ee579f8e2b5195068fa31b9007eae659578c15607e72e445666dc376cadab7",
+   "bytes": 28191
+  },
+  {
+   "id": "dirty-calligraphy-sketch",
+   "name": "Calligraphic sketch",
+   "author": "Anna Timm",
+   "category": "inks",
+   "preview": true,
+   "sha256": "12821976faf143e8f843e6ffe9b44bd45195399376012ead213fa91305e57802",
+   "bytes": 7397
+  },
+  {
+   "id": "dirty-calligraphy-sketch-2",
+   "name": "Calligraphic sketch 2",
+   "author": "Anna Timm",
+   "category": "inks",
+   "preview": true,
+   "sha256": "38126ca1300e93ffbdce245df708d5a88db252d162294a6f65a06f06494e04b0",
+   "bytes": 7744
+  },
+  {
+   "id": "dirty-censored",
+   "name": "Mosaic",
+   "author": "Anna Timm",
+   "category": "fx",
+   "preview": true,
+   "sha256": "c695fc212d8668e096eef125fb6d90fc9dbe9142b1ea8dec430617b24acd1769",
+   "bytes": 5448
+  },
+  {
+   "id": "dirty-chalk-chunks",
+   "name": "Chalk chunks",
+   "author": "Anna Timm",
+   "category": "charcoal",
+   "preview": true,
+   "sha256": "acd70d20cdfab89b9f4da6c457fae94033fb405a5bf89a7fdbe9919a5621c1f4",
+   "bytes": 8066
+  },
+  {
+   "id": "dirty-chosshatch-layers",
+   "name": "Layered crosshatch",
+   "author": "Anna Timm",
+   "category": "fx",
+   "preview": true,
+   "sha256": "850d7823578e05a4e3ae5fe0a91293d8869a5adabfe1c37115ccbf681ce0d545",
+   "bytes": 10377
+  },
+  {
+   "id": "dirty-crosshatch-blender",
+   "name": "Crosshatch blender",
+   "author": "Anna Timm",
+   "category": "blend",
+   "preview": true,
+   "sha256": "ddffe28da3a928c93b7e8c391ff7993d382b404a4453441474871c44ba033d9f",
+   "bytes": 8882
+  },
+  {
+   "id": "dirty-dirty-brush",
+   "name": "Dirty brush",
+   "author": "Anna Timm",
+   "category": "paint",
+   "preview": true,
+   "sha256": "cf36a16df60007bfd88cc114debb02a3852d288b2bf2eb2b261204ee5e6ef05a",
+   "bytes": 9500
+  },
+  {
+   "id": "dirty-dirty-knife",
+   "name": "Dirty knife",
+   "author": "Anna Timm",
+   "category": "paint",
+   "preview": true,
+   "sha256": "17c5dfb6c3dc3e005eacf215db46886027c34444d6e3c9c8489599f81e08f293",
+   "bytes": 9751
+  },
+  {
+   "id": "dirty-dirty-pencil",
+   "name": "Dirty pencil",
+   "author": "Anna Timm",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "31c5d12b59f77b65f8abd2840bca390c955be573f4c2179432560c596fd915a4",
+   "bytes": 9749
+  },
+  {
+   "id": "dirty-dry-bristles",
+   "name": "Dry bristles",
+   "author": "Anna Timm",
+   "category": "paint",
+   "preview": true,
+   "sha256": "ca5f0cc7611b482a06728e385fc406cb1cbd8052239fc0ae08019a59d35eb97e",
+   "bytes": 9481
+  },
+  {
+   "id": "dirty-dry-brush-blender",
+   "name": "Dry brush blender",
+   "author": "Anna Timm",
+   "category": "blend",
+   "preview": true,
+   "sha256": "154342c7cfe559550d6235a0bfd9e197defc1024b56bdc75edab43c7d01ef2ad",
+   "bytes": 7897
+  },
+  {
+   "id": "dirty-finesketch",
+   "name": "Fine sketch",
+   "author": "Anna Timm",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "d076a4a09abb273f4bac10c97eb47c86bd3c55f950e34e26a871f32dabbfcbe5",
+   "bytes": 9278
+  },
+  {
+   "id": "dirty-fx-4-liner",
+   "name": "Four-line liner",
+   "author": "Anna Timm",
+   "category": "fx",
+   "preview": true,
+   "sha256": "e62f197a2d840d920427f6d47ebe63df55ca8ebde69c28fac370ab38b2ff5c38",
+   "bytes": 9869
+  },
+  {
+   "id": "dirty-fx-crossline",
+   "name": "Cross line",
+   "author": "Anna Timm",
+   "category": "fx",
+   "preview": true,
+   "sha256": "934a449c1681d317aa0dbf90dc99bdc83d8c3cb06b47860b59af4b0a016ad41a",
+   "bytes": 6487
+  },
+  {
+   "id": "dirty-fx-dashes",
+   "name": "Dashes",
+   "author": "Anna Timm",
+   "category": "fx",
+   "preview": true,
+   "sha256": "5bc0eaecf77d66cc6f7d9b5966ebdbf2146df70cec1520efc23e6b9ac8cb2d15",
+   "bytes": 9047
+  },
+  {
+   "id": "dirty-fx-wet-line",
+   "name": "Wet line",
+   "author": "Anna Timm",
+   "category": "fx",
+   "preview": true,
+   "sha256": "10e1c569b58818dc34b277776dba22817fa9a22634b1279fc6d30be557281c8e",
+   "bytes": 7956
+  },
+  {
+   "id": "dirty-fx-zigzag",
+   "name": "Zigzag",
+   "author": "Anna Timm",
+   "category": "fx",
+   "preview": true,
+   "sha256": "fac8cb6657b9e3b08722c05abe84866df2c5ed4f40ec5d36ac9f951bf707d281",
+   "bytes": 6951
+  },
+  {
+   "id": "dirty-hairline",
+   "name": "Hairline",
+   "author": "Anna Timm",
+   "category": "inks",
+   "preview": true,
+   "sha256": "64251bdf8e7a6be6d9da2d67f17c4c41823c3f3925f88828dc56418d28ee3d87",
+   "bytes": 8062
+  },
+  {
+   "id": "dirty-hairy-brush",
+   "name": "Hairy brush",
+   "author": "Anna Timm",
+   "category": "paint",
+   "preview": true,
+   "sha256": "be266e7ca5109993d06bd48bee5611e0452181dc2296591d2a57e2bd64e5146e",
+   "bytes": 11623
+  },
+  {
+   "id": "dirty-inker-01",
+   "name": "Inker 1",
+   "author": "Anna Timm",
+   "category": "inks",
+   "preview": true,
+   "sha256": "6c4fde1065877d199d2695a680425d37a67f3f6b69430ef5302552b7caf6fb3b",
+   "bytes": 5768
+  },
+  {
+   "id": "dirty-inker-02",
+   "name": "Inker 2",
+   "author": "Anna Timm",
+   "category": "inks",
+   "preview": true,
+   "sha256": "11600095f917616b5c5d84ff45509f5044d09d211777b4caca3ffbfa7ba9c5d8",
+   "bytes": 5758
+  },
+  {
+   "id": "dirty-nervous-crosshatch",
+   "name": "Nervous crosshatch",
+   "author": "Anna Timm",
+   "category": "fx",
+   "preview": true,
+   "sha256": "f4fe118a8907e44abe8cd72b46346256e3af4206ef33bfed22e620da879e4fe3",
+   "bytes": 8925
+  },
+  {
+   "id": "dirty-noisy-ballpoint",
+   "name": "Noisy ballpoint",
+   "author": "Anna Timm",
+   "category": "inks",
+   "preview": true,
+   "sha256": "dbf25636ed5a329b81bbfdb0a22159bd2935cb8d31f8ea56175d016ac9c9b682",
+   "bytes": 9295
+  },
+  {
+   "id": "dirty-noisy-colorize",
+   "name": "Noisy tint",
+   "author": "Anna Timm",
+   "category": "fx",
+   "preview": true,
+   "sha256": "26dff0582344ed6b4f69313e06a1035be4eb31100e8561f55155cb5c3181c287",
+   "bytes": 7150
+  },
+  {
+   "id": "dirty-pigment-pusher",
+   "name": "Pigment pusher",
+   "author": "Anna Timm",
+   "category": "blend",
+   "preview": true,
+   "sha256": "027374a1df77b49e4460c338b581e51e012aea056c5911311325bc91da23df80",
+   "bytes": 9507
+  },
+  {
+   "id": "dirty-pixlpointl",
+   "name": "Pixel pointillism",
+   "author": "Anna Timm",
+   "category": "fx",
+   "preview": true,
+   "sha256": "a5913f1ac6d54d9b4d69676f2cb1c6949a5134be4956d5247b0eeae6880729b3",
+   "bytes": 13546
+  },
+  {
+   "id": "dirty-pointiline",
+   "name": "Dotted line",
+   "author": "Anna Timm",
+   "category": "fx",
+   "preview": true,
+   "sha256": "531db365c3a71548928bf0e7a94500ec4be00cfe9fb84691942ccf6ebdb10fc2",
+   "bytes": 12144
+  },
+  {
+   "id": "dirty-pointilism",
+   "name": "Dot pointillism",
+   "author": "Anna Timm",
+   "category": "fx",
+   "preview": true,
+   "sha256": "c06e5d1dbf689374bb82d9b2dfd3f8f6027f0406a0a2b07ce28a26c53c64ee50",
+   "bytes": 12564
+  },
+  {
+   "id": "dirty-rough-blender",
+   "name": "Rough blender",
+   "author": "Anna Timm",
+   "category": "blend",
+   "preview": true,
+   "sha256": "99434dea0a7c5023c6dba8903f48c516fdf5c03915df16e346e56f3ec72af261",
+   "bytes": 12019
+  },
+  {
+   "id": "dirty-rough-coal",
+   "name": "Rough charcoal",
+   "author": "Anna Timm",
+   "category": "charcoal",
+   "preview": true,
+   "sha256": "df400f882dd87889525e0154c7b973a1a1d7acdaa45122728907d5f6e17a2477",
+   "bytes": 11986
+  },
+  {
+   "id": "dirty-rough-pencil",
+   "name": "Rough graphite",
+   "author": "Anna Timm",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "f96b2f2b30256fbb454e425e3ca368d0d965170916e8846517f1e3baf0593ffa",
+   "bytes": 9601
+  },
+  {
+   "id": "dirty-silverpoint",
+   "name": "Silverpoint",
+   "author": "Anna Timm",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "0e047dff19b0efb2069cfd042c8b705af1a43d3c2482df41ebfe5357070d8320",
+   "bytes": 7247
+  },
+  {
+   "id": "dirty-slowpointilism",
+   "name": "Slow pointillism",
+   "author": "Anna Timm",
+   "category": "fx",
+   "preview": true,
+   "sha256": "346ad0446950d071c1d7c067b37f1daa6ae703da2a67fee6ba9baf7437ac1a4d",
+   "bytes": 12574
+  },
+  {
+   "id": "dirty-smearaser",
+   "name": "Smear eraser",
+   "author": "Anna Timm",
+   "category": "erasers",
+   "preview": true,
+   "sha256": "0ce00903be3589de87d9882db366a4568c0edc9ca2667f1fdb276d2da3260325",
+   "bytes": 7688
+  },
+  {
+   "id": "dirty-smudgy-fingers",
+   "name": "Smudgy fingers",
+   "author": "Anna Timm",
+   "category": "blend",
+   "preview": true,
+   "sha256": "1cdd164c1749ce7ad5c6b2298636565b3e49cf8a665879e1576bffb00e9606e4",
+   "bytes": 8177
+  },
+  {
+   "id": "dirty-softfine",
+   "name": "Soft fine pencil",
+   "author": "Anna Timm",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "6586a6d9fb22bef16f761df1255ba624af70c22086564aa8e483a22d9df5ea05",
+   "bytes": 13106
+  },
+  {
+   "id": "dirty-solid-eraser",
+   "name": "Solid eraser",
+   "author": "Anna Timm",
+   "category": "erasers",
+   "preview": true,
+   "sha256": "eca637ee0ba48c167df992a2347feff494669d1b4e692c2fa0d32f45fcb3f6bd",
+   "bytes": 7040
+  },
+  {
+   "id": "dirty-spit",
+   "name": "Spatter",
+   "author": "Anna Timm",
+   "category": "fx",
+   "preview": true,
+   "sha256": "b9860c493767898ca27c69ae792af0a822edfda8ca62b470db2fc3f22de71f14",
+   "bytes": 16847
+  },
+  {
+   "id": "dirty-thinbrush",
+   "name": "Thin brush",
+   "author": "Anna Timm",
+   "category": "paint",
+   "preview": true,
+   "sha256": "aaeb4d54357223f5644fdfbde426001fc25468dc790e04dac583d7c5635626fc",
+   "bytes": 12780
+  },
+  {
+   "id": "dirty-water-dabs",
+   "name": "Water dabs",
+   "author": "Anna Timm",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "a04d9901a8d7a4d15521f358e8fa9ba8d2f269a99dbaaefb02f439da7043de34",
+   "bytes": 9747
+  },
+  {
+   "id": "dirty-water-line",
+   "name": "Water line",
+   "author": "Anna Timm",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "99c0cfde794c557978d8d82531aec2714f64d08c4954616baf75fdeb411a121f",
+   "bytes": 8926
+  },
+  {
+   "id": "dirty-wet-blops",
+   "name": "Wet blobs",
+   "author": "Anna Timm",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "311391e9ee607deac921ab7b9f4bab2611993155368cc34b4ab29ad8ffa9fddf",
+   "bytes": 11731
+  },
+  {
+   "id": "dirty-wet-crosshatch",
+   "name": "Wet crosshatch",
+   "author": "Anna Timm",
+   "category": "watercolour",
+   "preview": true,
+   "sha256": "1f7813ae67a7ff70bf0965e86dd32f29a477c66b8691fd3da3d4b1a76e235eb4",
+   "bytes": 11561
+  },
+  {
+   "id": "cd-draw-1",
+   "name": "Concept pencil 1",
+   "author": "Ram\u00f3n Miranda",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "3e317a983ef33813a5dd6d8a318134cd616cbd7e4db1744f23c84d28ed7eaace",
+   "bytes": 7311
+  },
+  {
+   "id": "cd-draw-2",
+   "name": "Concept pencil 2",
+   "author": "Ram\u00f3n Miranda",
+   "category": "pencils",
+   "preview": true,
+   "sha256": "23fa5acd75de623a4f62e3b99449b2a2725ad3ef13620d33f844f45ba3cd7a2d",
+   "bytes": 5788
+  },
+  {
+   "id": "cd-04-pen",
+   "name": "Fineliner 0.4",
+   "author": "Ram\u00f3n Miranda",
+   "category": "inks",
+   "preview": true,
+   "sha256": "43e0b4ff507ea0967d67922524b76f756cdb73dff13db1f0b4cd2421e246041f",
+   "bytes": 5778
+  },
+  {
+   "id": "cd-08-pen",
+   "name": "Fineliner 0.8",
+   "author": "Ram\u00f3n Miranda",
+   "category": "inks",
+   "preview": true,
+   "sha256": "e45edede69c134785562d4831819256fdc67e7d4c60befcdf15d8eb7e5575159",
+   "bytes": 5789
+  },
+  {
+   "id": "cd-inkbrush-and-eraser",
+   "name": "Ink brush",
+   "author": "Ram\u00f3n Miranda",
+   "category": "inks",
+   "preview": true,
+   "sha256": "032b5da80d2576eb38ec13a8ac0274cec4d8952079e25c787393a9223ede6034",
+   "bytes": 7032
+  },
+  {
+   "id": "cd-penbrush",
+   "name": "Pen brush",
+   "author": "Ram\u00f3n Miranda",
+   "category": "inks",
+   "preview": true,
+   "sha256": "2b2f501869d1a763739ca87672d7c545cc4a2ae3dfa10ad0d58fff4a7739b7d4",
+   "bytes": 5743
+  },
+  {
+   "id": "cd-light-marker",
+   "name": "Light marker",
+   "author": "Ram\u00f3n Miranda",
+   "category": "markers",
+   "preview": true,
+   "sha256": "6e9f15d40bcdf50180da1e62cb5d3611d4d6403e33ffe774d13ce85fbb138708",
+   "bytes": 5323
+  },
+  {
+   "id": "cd-medium-marker",
+   "name": "Medium marker",
+   "author": "Ram\u00f3n Miranda",
+   "category": "markers",
+   "preview": true,
+   "sha256": "149156b8129b06101fa278477703cc53245838608a11b7431d9bd87e992e439d",
+   "bytes": 5318
+  },
+  {
+   "id": "cd-dark-marker",
+   "name": "Dark marker",
+   "author": "Ram\u00f3n Miranda",
+   "category": "markers",
+   "preview": true,
+   "sha256": "1ef36746152ff03b425b1400a50a0619f4b6e9d7a46f70fe2bb1fee5bb693f24",
+   "bytes": 4950
+  },
+  {
+   "id": "cd-blender-marker",
+   "name": "Marker blender",
+   "author": "Ram\u00f3n Miranda",
+   "category": "markers",
+   "preview": true,
+   "sha256": "d359cca17b4137d4a8942d251e30edfb0f1b0f80b5d71b75b501a13235e2a2e1",
+   "bytes": 5846
+  },
+  {
+   "id": "cd-permanent-black",
+   "name": "Permanent marker",
+   "author": "Ram\u00f3n Miranda",
+   "category": "markers",
+   "preview": true,
+   "sha256": "681b68ee5d0a9dab3acd79a932820e4ba0548f555e3de67495ef3ee0ea870fcf",
+   "bytes": 6040
+  },
+  {
+   "id": "cd-text-marker",
+   "name": "Highlighter",
+   "author": "Ram\u00f3n Miranda",
+   "category": "markers",
+   "preview": true,
+   "sha256": "8d133994775740cb0935ac3a520930d59142009526fb880f75b8adb4814bf1b7",
+   "bytes": 5888
+  },
+  {
+   "id": "cd-wide-small",
+   "name": "Wide marker small",
+   "author": "Ram\u00f3n Miranda",
+   "category": "markers",
+   "preview": true,
+   "sha256": "d270ed829ee1c4c12e7121892fadafb6191b50aa0317d1ba9a406f1999f9f76e",
+   "bytes": 5584
+  },
+  {
+   "id": "cd-wide-big",
+   "name": "Wide marker large",
+   "author": "Ram\u00f3n Miranda",
+   "category": "markers",
+   "preview": true,
+   "sha256": "d000595da30bc93c8349b4c45f7a9660eddbea78fb87de1510cd702b71674754",
+   "bytes": 5324
+  },
+  {
+   "id": "cd-big-bg",
+   "name": "Big background brush",
+   "author": "Ram\u00f3n Miranda",
+   "category": "paint",
+   "preview": true,
+   "sha256": "d177d74be7f945dd9a4d57089f5170a2b11d1084caf2fe6293d37d0619c43fe1",
+   "bytes": 5600
+  },
+  {
+   "id": "cd-eraser",
+   "name": "Concept eraser",
+   "author": "Ram\u00f3n Miranda",
+   "category": "erasers",
+   "preview": true,
+   "sha256": "63fb8544ea7533c19d1f0f9d04a7caa37cd5ac940bfdae65fffddc39aa23974f",
+   "bytes": 5571
+  }
+ ]
+}
