@@ -571,7 +571,7 @@ fn compose(
             }
         }
     }
-    let entries = if s.onion && !s.playing {
+    let entries = if super::overlays_on(s) {
         onion_entries(s)
     } else {
         Vec::new()

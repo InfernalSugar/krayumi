@@ -67,6 +67,10 @@ pub mod ops {
     pub const FLIP_KEYS: &str = "Flip keys";
     /// R let go: back to where the flip started
     pub const FLIP_END: &str = "Flip end";
+    /// this frame pinned to the light table (its drawings in blue under everything), or off
+    pub const PIN: &str = "Pin this frame";
+    pub const UNPIN: &str = "Unpin this frame";
+    pub const UNPIN_ALL: &str = "Unpin all";
     /// a sync marker on this frame of the scene, or off it again (Shift+M; the ruler's
     /// menu says which)
     pub const MARKER: &str = "Add a marker";
@@ -119,6 +123,22 @@ pub mod ops {
 
 /// Onion skin's colours (before, after) and the nearest one's opacity.
 const ONION_BEFORE: u32 = 0xE0453A;
+/// the light table's pinned frames (the current app's `PIN_COLOUR`)
+const PIN_COLOUR: u32 = 0x3D6BFF;
+
+/// The frames pinned to the light table in the open cut (none in another cut's).
+pub fn light_table(s: &State) -> &[u32] {
+    if s.pins_in == (s.cuts.scene, s.cuts.cut) {
+        &s.pins
+    } else {
+        &[]
+    }
+}
+
+/// Whether the onion skin or the light table shows anything over the canvas.
+pub fn overlays_on(s: &State) -> bool {
+    (s.onion || !light_table(s).is_empty()) && !s.playing
+}
 const ONION_AFTER: u32 = 0x22A05A;
 /// An opacity drag is one undo step: it's recorded once the slider rests this long.
 const OPACITY_SETTLES: Duration = Duration::from_millis(300);
@@ -687,7 +707,7 @@ fn wanted(e: &Engine, s: &State) -> std::collections::HashSet<u32> {
     let mut keep: std::collections::HashSet<u32> =
         e.painter.history_drawings().into_iter().collect();
     keep.extend(e.frames.asked.chunks(2).map(|p| p[1]));
-    if s.onion && !s.playing {
+    if overlays_on(s) {
         keep.extend(onion_entries(s).chunks(3).map(|e| e[0]));
     }
     keep.extend(neighbours(e, s));
@@ -870,6 +890,21 @@ pub fn onion_entries(s: &State) -> Vec<u32> {
     let keep = |c: &Cel| !o.keys_only || matches!(c.mark, Mark::Key | Mark::Breakdown);
     let mut out = Vec::new();
     let mut seen: Vec<u32> = Vec::new();
+    // the light table underneath everything: the pinned frames' drawings, in blue
+    for &pf in light_table(s) {
+        for &li in &which {
+            if let Some(t) = s.sheet.tracks.get(li) {
+                let d = t.drawing_at(pf);
+                if d != 0 && !showing.contains(&d) && !seen.contains(&d) {
+                    seen.push(d);
+                    out.extend([d, PIN_COLOUR, (o.opacity * 255.0).round() as u32]);
+                }
+            }
+        }
+    }
+    if !s.onion {
+        return out;
+    }
     for &li in &which {
         let Some(t) = s.sheet.tracks.get(li) else {
             continue;
@@ -984,6 +1019,21 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         }
         Action::Other(name) if name == ops::FLIP || name == ops::FLIP_KEYS => {
             start_flip(e, s, name == ops::FLIP_KEYS);
+            true
+        }
+        Action::Other(name) if name == ops::PIN || name == ops::UNPIN || name == ops::UNPIN_ALL => {
+            let here = (s.cuts.scene, s.cuts.cut);
+            if s.pins_in != here {
+                s.pins.clear();
+                s.pins_in = here;
+            }
+            if name == ops::UNPIN_ALL {
+                s.pins.clear();
+            } else if let Some(i) = s.pins.iter().position(|&f| f == s.frame) {
+                s.pins.remove(i);
+            } else {
+                s.pins.push(s.frame);
+            }
             true
         }
         Action::Other(name)
@@ -2122,7 +2172,7 @@ pub fn picture<'a>(e: &'a mut Engine, s: &State) -> Option<(&'a [u8], [u32; 4])>
     f.showed = false;
     let whole = [0, 0, w, h];
     let full = std::mem::take(&mut f.full);
-    let entries = if s.onion && !s.playing {
+    let entries = if overlays_on(s) {
         onion_entries(s)
     } else {
         Vec::new()

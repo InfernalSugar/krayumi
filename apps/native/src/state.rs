@@ -194,6 +194,10 @@ pub struct State {
     pub fps: u32,
     pub playing: bool,
     pub onion: bool,
+    /// frames pinned to the light table, and the scene and cut they're in (a view's, as the
+    /// current app keeps them: another cut lets them go)
+    pub pins: Vec<u32>,
+    pub pins_in: (usize, usize),
     /// the timeline's frame width (its zoom), logical pixels
     pub frame_width: f32,
     /// drawings in this cut on the active layer (for the Draw workspace's strip)
@@ -381,6 +385,8 @@ impl State {
             fps: 24,
             playing: false,
             onion: true,
+            pins: Vec::new(),
+            pins_in: (0, 0),
             frame_width: 22.0,
             // (as the sheet has them: Clean's six drawings, frame 15 on drawing 3)
             drawings: 6,

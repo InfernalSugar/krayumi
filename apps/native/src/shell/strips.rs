@@ -1023,6 +1023,22 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             Quad::rect(x, g.y + RULER_H - 4.0, (b + 1 - a) as f32 * cw, 4.0, SUN).clip(clip),
         );
     }
+    // the frames pinned to the light table: blue, at the ruler's foot
+    for &fr in frames::light_table(s) {
+        let x = left + fr as f32 * cw;
+        put(
+            f,
+            Quad::rect(
+                x + 2.0,
+                g.y + RULER_H - 7.0,
+                (cw - 4.0).max(2.0),
+                4.0,
+                hex(0x3D6BFF),
+            )
+            .radius(2.0)
+            .clip(clip),
+        );
+    }
     // the sync markers on this cut's frames (and their labels)
     for (fr, label) in frames::cut_markers(s) {
         let x = left + fr as f32 * cw;
@@ -1584,6 +1600,20 @@ fn ruler_menu(s: &State, frame: u32) -> Vec<M> {
     ];
     if !frames::cut_markers(s).is_empty() {
         v.push(item(ops::MARKERS, ""));
+    }
+    // the light table
+    v.push(M::Sep);
+    let pins = frames::light_table(s);
+    v.push(item(
+        if pins.contains(&frame) {
+            ops::UNPIN
+        } else {
+            ops::PIN
+        },
+        "",
+    ));
+    if !pins.is_empty() {
+        v.push(item(ops::UNPIN_ALL, &pins.len().to_string()));
     }
     v
 }

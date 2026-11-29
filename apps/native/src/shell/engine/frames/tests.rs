@@ -989,3 +989,31 @@ fn the_exposure_sheet_writes_drawings_and_notes() {
     assert_eq!(s.sheet.tracks[0].cels, start);
     assert!(s.cuts.open_cut().dialogue.is_empty());
 }
+
+#[test]
+fn pinned_frames_show_on_the_light_table_in_blue() {
+    let (mut e, mut s) = plain();
+    s.onion = false;
+    go(&mut e, &mut s, 0);
+    assert!(onion_entries(&s).is_empty(), "nothing over the canvas");
+    // frame 13 pinned (drawing 3), then back to frame 1
+    go(&mut e, &mut s, 12);
+    assert!(apply(&mut e, &mut s, &Action::Other(ops::PIN.into())));
+    go(&mut e, &mut s, 0);
+    let ent = onion_entries(&s);
+    let d3 = s.sheet.tracks[s.active_layer].drawing_at(12);
+    assert_eq!(
+        ent,
+        [d3, PIN_COLOUR, 153],
+        "blue, even with the onion skin off"
+    );
+    // on the pinned frame itself: nothing (it's showing)
+    go(&mut e, &mut s, 12);
+    assert!(onion_entries(&s).is_empty());
+    // another cut lets the pins go; unpin all
+    s.pins_in = (9, 9);
+    assert!(light_table(&s).is_empty());
+    s.pins_in = (s.cuts.scene, s.cuts.cut);
+    assert!(apply(&mut e, &mut s, &Action::Other(ops::UNPIN_ALL.into())));
+    assert!(s.pins.is_empty());
+}
