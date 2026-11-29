@@ -97,6 +97,9 @@ struct Play {
     from: u32,
     fps: u32,
     n: u64,
+    /// the frame showing at Play is outside the loop range: the range's first frame, shown
+    /// once the clock starts (the frame showing holds till then, as it does for the sound)
+    jump: Option<u32>,
 }
 
 /// What playback and the drawings keep between frames.
@@ -1222,14 +1225,13 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         let (a, b) = play_range(s);
         match &mut e.frames.play {
             None => {
-                if !(a..=b).contains(&s.frame) {
-                    s.frame = a;
-                }
+                let jump = (!(a..=b).contains(&s.frame)).then_some(a);
                 e.frames.play = Some(Play {
                     t0: now,
-                    from: s.frame,
+                    from: jump.unwrap_or(s.frame),
                     fps: s.fps,
                     n: 0,
+                    jump,
                 });
             }
             Some(p) => {
@@ -1239,11 +1241,18 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                         from: s.frame,
                         fps: s.fps,
                         n: 0,
+                        jump: None,
                     };
+                }
+                // (once the clock's start is known: the sound may still move it)
+                if p.jump.is_some() && now >= p.t0 && !e.sound.starting() {
+                    s.frame = p.jump.take().unwrap_or(s.frame);
+                    derive(s);
                 }
                 let n = (now.saturating_duration_since(p.t0).as_secs_f64() * p.fps.max(1) as f64)
                     .floor() as u64;
-                if n != p.n {
+                // (nothing moves on before the first frame shows)
+                if n != p.n && p.jump.is_none() {
                     p.n = n;
                     let (f, stop) = play_position(p.from, n, a, b, s.strips.play_mode);
                     s.frame = f;
@@ -1406,7 +1415,7 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     // once the frame rests (for what reads it: the eyedropper, a fill of what's seen, the
     // file's thumbnail)
     if gpu::painter_behind(e, s) {
-        e.painter.flush_some(gpu::CATCH_UP_TILES);
+        gpu::catch_up_some(e);
     }
     // (more asked for once this frame is drawn, not while: their decoding would slow it)
     prefetch(e, s, !shown);

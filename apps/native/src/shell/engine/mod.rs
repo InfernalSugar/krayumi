@@ -302,6 +302,10 @@ impl Engine {
                 | Action::Stop
         ) {
             frames::catch_up(self, s);
+        } else if !matches!(a, Action::Play | Action::Stop) {
+            // (going from frame to frame is input too: the painter's own catching up and the
+            // thumbnails wait until it rests, as they wait for the pen)
+            self.frames.gpu.input_at = Some(std::time::Instant::now());
         }
         let edits = self.painter.edits();
         let done = match a {

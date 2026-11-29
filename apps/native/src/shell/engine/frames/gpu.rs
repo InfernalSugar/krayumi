@@ -49,8 +49,12 @@ pub struct GpuFrames {
     pub catching_up: bool,
     /// the GPU couldn't make a frame: the CPU does until then
     cpu_until: Option<std::time::Instant>,
-    /// when the pen or mouse last reached the canvas (catching up waits for a pause)
+    /// when the pen or mouse last reached the canvas, or a key went to another frame
+    /// (catching up waits for a pause)
     pub input_at: Option<std::time::Instant>,
+    /// tiles of the painter's own picture composited a tick while it catches up: as many as
+    /// take about [`CATCH_UP_MS`] (a tile of many layers with adjustments costs more)
+    pub catch_up_tiles: usize,
     /// styled layers: the style each was last composited with, the styled sources made for
     /// it (forgotten when its style or mask changes), and what styling another of its
     /// drawings takes
@@ -76,6 +80,28 @@ const BACK_OFF: std::time::Duration = std::time::Duration::from_secs(3);
 /// Tiles of the painter's own picture composited a tick while it catches up (about 0.8 ms
 /// of the window's thread: a press landing behind it waits no longer than that).
 pub const CATCH_UP_TILES: usize = 32;
+
+/// What a tick of the painter's catching up may take of the window's thread.
+pub const CATCH_UP_MS: f64 = 0.8;
+
+/// The painter's own picture catches up a little: about [`CATCH_UP_MS`] of tiles, the count
+/// following what the last took.
+pub fn catch_up_some(e: &mut Engine) {
+    let g = &mut e.frames.gpu;
+    if g.catch_up_tiles == 0 {
+        g.catch_up_tiles = CATCH_UP_TILES;
+    }
+    let n = g.catch_up_tiles;
+    let t = std::time::Instant::now();
+    e.painter.flush_some(n);
+    let ms = t.elapsed().as_secs_f64() * 1e3;
+    let g = &mut e.frames.gpu;
+    if ms > CATCH_UP_MS * 1.5 {
+        g.catch_up_tiles = (n / 2).max(1);
+    } else if ms < CATCH_UP_MS / 2.0 {
+        g.catch_up_tiles = (n * 2).min(4 * CATCH_UP_TILES);
+    }
+}
 
 /// Whether the painter's own picture is to catch up now: the GPU makes the picture, the
 /// frame rests (not playing, not scrubbing, no stroke) and tiles are left.
