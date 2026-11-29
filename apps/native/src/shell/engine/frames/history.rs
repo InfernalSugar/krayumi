@@ -29,6 +29,8 @@ pub struct Snap {
     tracks: BTreeMap<u32, (char, Vec<Cel>)>,
     loop_range: Option<(u32, u32)>,
     clips: Vec<SoundClip>,
+    /// each layer's production stage
+    stages: BTreeMap<u32, String>,
     /// every scene and cut (the open one's slot out of date: `tracks` are its), which was
     /// open, and the model's edits then
     scenes: std::sync::Arc<Vec<super::cuts::SceneData>>,
@@ -40,6 +42,7 @@ impl Snap {
     /// The same timeline (a clip's waveform arriving isn't a change).
     fn same(&self, o: &Snap) -> bool {
         self.tracks == o.tracks
+            && self.stages == o.stages
             && self.rev == o.rev
             && self.loop_range == o.loop_range
             && self.clips.len() == o.clips.len()
@@ -83,6 +86,7 @@ fn snap(e: &Engine, s: &State) -> Snap {
         tracks,
         loop_range: s.sheet.loop_range,
         clips: s.sound.clips.clone(),
+        stages: s.stages.clone(),
         scenes: s.cuts.scenes.clone(),
         at: (s.cuts.scene, s.cuts.cut),
         rev: s.cuts.rev,
@@ -94,6 +98,7 @@ fn settled(e: &Engine, s: &State) -> bool {
     e.frames.ready
         && !e.is_stroking()
         && !s.strips.dragging_sound()
+        && !s.strips.dragging_cel()
         && s.sheet.tracks.iter().all(|t| t.layer != 0)
 }
 
@@ -258,6 +263,7 @@ fn put(e: &mut Engine, s: &mut State, to: &Snap) {
         }
     }
     s.sheet.loop_range = to.loop_range;
+    s.stages = to.stages.clone();
     // the clips as they were (their waveforms, made since, kept)
     let mut clips = to.clips.clone();
     for c in &mut clips {
@@ -582,13 +588,15 @@ mod tests {
         act(&mut e, &mut s, Action::GoToFrame(20));
         let before = s.sheet.tracks[0].cels.clone();
         op(&mut e, &mut s, ops::PASTE_FRAMES);
-        assert_eq!(s.sheet.tracks[0].cels.len(), before.len() + 1);
+        // (in before frame 20, as the current app pastes: the hold there is split around it)
+        let pasted = s.sheet.tracks[0].cels.clone();
+        assert_eq!(pasted.len(), before.len() + 2);
         act(&mut e, &mut s, Action::GoToFrame(0));
         op(&mut e, &mut s, ops::BOIL);
         let boiled = s.sheet.tracks[0].cels.clone();
-        assert!(boiled.len() > before.len() + 1);
+        assert!(boiled.len() > pasted.len());
         assert!(undo(&mut e, &mut s));
-        assert_eq!(s.sheet.tracks[0].cels.len(), before.len() + 1);
+        assert_eq!(s.sheet.tracks[0].cels, pasted);
         assert!(undo(&mut e, &mut s));
         assert_eq!(s.sheet.tracks[0].cels, before);
         assert!(painted(&e), "the stroke is a step of its own, before them");

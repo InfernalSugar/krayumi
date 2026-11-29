@@ -135,6 +135,7 @@ impl Harness {
             text: None,
             ctrl: false,
             shift: false,
+            alt: false,
         });
         self.pass();
         // (since step 4 the canvas tools ask for "Escape" too; the window carries out and
@@ -156,6 +157,7 @@ impl Harness {
             text: Some(text.into()),
             ctrl: false,
             shift: false,
+            alt: false,
         });
         self.input_pass()
     }

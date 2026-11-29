@@ -59,6 +59,15 @@ pub struct Key {
     pub text: Option<String>,
     pub ctrl: bool,
     pub shift: bool,
+    pub alt: bool,
+}
+
+/// The modifier keys held down (for a click: Shift+click picks from here to there…).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Held {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
 }
 
 /// What happened to a widget this pass.
@@ -154,6 +163,8 @@ pub struct Ui {
     /// logical → device pixels
     pub scale: f32,
     pointer: Pointer,
+    /// the modifier keys held down
+    mods: Held,
     keys: Vec<Key>,
     held: Option<Id>,
     focus: Option<Id>,
@@ -193,6 +204,7 @@ impl Ui {
             scale,
             pointer: Pointer::default(),
             keys: Vec::new(),
+            mods: Held::default(),
             held: None,
             focus: None,
             escaped: false,
@@ -250,6 +262,11 @@ impl Ui {
     pub fn key(&mut self, k: Key) {
         self.last_input = Instant::now();
         self.keys.push(k);
+    }
+
+    /// The modifier keys now held down.
+    pub fn set_mods(&mut self, h: Held) {
+        self.mods = h;
     }
 
     /// A text field has the keyboard (shortcuts should leave letters alone).
@@ -486,8 +503,33 @@ impl Frame<'_> {
             .ui
             .keys
             .iter()
-            .position(|k| k.name.eq_ignore_ascii_case(name) && k.ctrl == ctrl);
+            .position(|k| k.name.eq_ignore_ascii_case(name) && k.ctrl == ctrl && !k.alt);
         i.map(|i| self.ui.keys.remove(i)).is_some()
+    }
+
+    /// As [`Self::take_key`], with Alt held (and not Ctrl).
+    pub fn take_alt_key(&mut self, name: &str) -> bool {
+        let i = self
+            .ui
+            .keys
+            .iter()
+            .position(|k| k.name.eq_ignore_ascii_case(name) && k.alt && !k.ctrl);
+        i.map(|i| self.ui.keys.remove(i)).is_some()
+    }
+
+    /// As [`Self::take_key`], with Shift held (and neither Ctrl nor Alt).
+    pub fn take_shift_key(&mut self, name: &str) -> bool {
+        let i = self
+            .ui
+            .keys
+            .iter()
+            .position(|k| k.name.eq_ignore_ascii_case(name) && k.shift && !k.ctrl && !k.alt);
+        i.map(|i| self.ui.keys.remove(i)).is_some()
+    }
+
+    /// The modifier keys held down now.
+    pub fn mods(&self) -> Held {
+        self.ui.mods
     }
 
     /// Draw with `build` above everything (as menus and pop-ups are). Mark the area it

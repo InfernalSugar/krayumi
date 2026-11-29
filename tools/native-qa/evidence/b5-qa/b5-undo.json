@@ -1,0 +1,159 @@
+{
+ "load": "3.70 4.56 5.44 1/2306 986135\n",
+ "pass": true,
+ "rows": [
+  {
+   "action": "paste",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  },
+  {
+   "action": "duplicate",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  },
+  {
+   "action": "reverse",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  },
+  {
+   "action": "cycle \u00d72",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  },
+  {
+   "action": "back and forth",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  },
+  {
+   "action": "hold (edge drag)",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  },
+  {
+   "action": "move cel (body drag)",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  },
+  {
+   "action": "mark (Shift+K)",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  },
+  {
+   "action": "marker (Shift+M)",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  },
+  {
+   "action": "sheet key",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  },
+  {
+   "action": "sheet empty (X)",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  },
+  {
+   "action": "sheet new number",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  },
+  {
+   "action": "sheet note",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  },
+  {
+   "action": "stage",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  },
+  {
+   "action": "sort into stages",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  },
+  {
+   "action": "new layer from this",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  },
+  {
+   "action": "new layer in a one-stage view",
+   "changed": true,
+   "pass": true,
+   "redo": true,
+   "undo_px": true,
+   "undo_to_start": true,
+   "undo_to_stroke": true
+  }
+ ]
+}

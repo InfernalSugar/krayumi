@@ -1,0 +1,72 @@
+{
+ "file": {
+  "action": {
+   "2": "Bob looks up"
+  },
+  "dialogue": {
+   "5": "Hello"
+  },
+  "layerStages": {
+   "1": "comp",
+   "2": "rough",
+   "3": "tiedown",
+   "4": "clean"
+  },
+  "markers": [
+   {
+    "frame": 5
+   }
+  ]
+ },
+ "holds": [
+  [
+   1,
+   9
+  ],
+  [
+   2,
+   6
+  ],
+  [
+   3,
+   6
+  ],
+  [
+   4,
+   6
+  ],
+  [
+   5,
+   8
+  ],
+  [
+   6,
+   16
+  ]
+ ],
+ "holds_opened": [
+  9,
+  6,
+  6,
+  6,
+  8,
+  16
+ ],
+ "markers_opened": [
+  5
+ ],
+ "notes_opened": "({2: \"Bob looks up\"}, {5: \"Hello\"})",
+ "pass": true,
+ "stages_opened": {
+  "Background": "comp",
+  "Clean": "clean",
+  "Rough": "rough",
+  "Tie-down": "tiedown"
+ },
+ "stages_saved": {
+  "Background": "comp",
+  "Clean": "clean",
+  "Rough": "rough",
+  "Tie-down": "tiedown"
+ }
+}

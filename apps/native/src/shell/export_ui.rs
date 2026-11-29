@@ -261,6 +261,15 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         s.export.scope = tabs[which].1;
         s.export.loop_only = tabs[which].2;
     }
+    // the layers, by stage (when the layers have stages)
+    if !s.stages.is_empty() && s.export.format != Format::Psd {
+        small(f, "Layers", subtle(), 16.0);
+        use crate::shell::engine::export::SHOWS;
+        let mut show = s.export.show.min(SHOWS.len() - 1);
+        if f.tabs("export/show", &SHOWS, &mut show).changed {
+            s.export.show = show;
+        }
+    }
     // the size (the first cut's camera's: the document's when it has none)
     small(f, "Size", subtle(), 16.0);
     let names: Vec<&str> = SIZES.iter().map(|z| z.0).collect();

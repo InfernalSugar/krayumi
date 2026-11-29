@@ -1,0 +1,4062 @@
+{
+ "cases": 4000,
+ "differ": 716,
+ "examples": [
+  {
+   "current": [
+    {
+     "hidden": [
+      1,
+      2,
+      5
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      4,
+      5
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      2
+     ],
+     "label": "Shading"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 6,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 7,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      5,
+      6,
+      7
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      6,
+      7
+     ],
+     "label": "Shading"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "shade",
+    "2": "clean",
+    "4": "board",
+    "5": "shade"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      1,
+      3,
+      4
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      2
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      4
+     ],
+     "label": "Colour"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 6,
+     "visible": false
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5,
+      6
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      5,
+      6
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      4,
+      5,
+      6
+     ],
+     "label": "Colour"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "flats",
+    "2": "tiedown",
+    "3": "tone",
+    "4": "tone"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      7
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      6,
+      7
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      6,
+      7
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      2
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 6,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 7,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      7
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      5
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "clean",
+    "2": "rough",
+    "3": "comp",
+    "6": "board",
+    "7": "comp"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      2
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 4,
+     "visible": false
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      4
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      4
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "clean",
+    "2": "clean",
+    "3": "comp"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      3
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      1
+     ],
+     "label": "Colour"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": false
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      2,
+      3
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      1,
+      2
+     ],
+     "label": "Colour"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "tone",
+    "3": "flats"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      5
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3
+     ],
+     "label": "Shading"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      5
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 3,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      4,
+      5
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "label": "Shading"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "clean",
+    "2": "comp",
+    "3": "clean",
+    "5": "shade"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [],
+     "label": "Tone lines"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 2,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      2
+     ],
+     "label": "Tone lines"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "tone"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [],
+     "label": "Storyboard"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      2
+     ],
+     "label": "Storyboard"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "board"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      4
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      2
+     ],
+     "label": "Colour"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": true,
+     "clip": false,
+     "id": 6,
+     "visible": false
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5,
+      6
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      5,
+      6
+     ],
+     "label": "Colour"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "2": "board",
+    "4": "flats"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      1,
+      2,
+      7,
+      8
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      5,
+      8
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      5,
+      7
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      5,
+      7,
+      8
+     ],
+     "label": "Colour"
+    },
+    {
+     "hidden": [
+      2,
+      5,
+      7,
+      8
+     ],
+     "label": "Shading"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 6,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 7,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 8,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      6,
+      7,
+      8
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      8
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+     ],
+     "label": "Colour"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+     ],
+     "label": "Shading"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "shade",
+    "2": "flats",
+    "5": "rough",
+    "7": "tiedown",
+    "8": "clean"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      2,
+      3
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      3,
+      4
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      4
+     ],
+     "label": "Colour"
+    },
+    {
+     "hidden": [
+      2,
+      4
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": true,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 6,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      6
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      6
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      6
+     ],
+     "label": "Colour"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      6
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "2": "tone",
+    "3": "comp",
+    "4": "rough",
+    "5": "flats"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      2
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      2
+     ],
+     "label": "Colour"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": true,
+     "clip": true,
+     "id": 2,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 5,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      2,
+      4,
+      5
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      4,
+      5
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      5
+     ],
+     "label": "Colour"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "board",
+    "2": "tiedown",
+    "3": "flats"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [],
+     "label": "Storyboard"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 2,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      2
+     ],
+     "label": "Storyboard"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "board"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      1,
+      3,
+      5,
+      6,
+      7,
+      8
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      6,
+      7,
+      8
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      8
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      5,
+      6,
+      7
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      5,
+      6,
+      7,
+      8
+     ],
+     "label": "Colour"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      5,
+      6,
+      7,
+      8
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": true,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 6,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 7,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 8,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 9,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      6,
+      7,
+      8,
+      9
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      8,
+      9
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      9
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     "label": "Colour"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "flats",
+    "2": "board",
+    "3": "comp",
+    "5": "tiedown",
+    "6": "clean",
+    "7": "clean",
+    "8": "tone"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      1,
+      4
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      4,
+      6
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      6
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      1,
+      4,
+      6
+     ],
+     "label": "Shading"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": true,
+     "clip": false,
+     "id": 6,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      3,
+      4,
+      5,
+      6
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      5,
+      6
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5,
+      6
+     ],
+     "label": "Shading"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "tiedown",
+    "2": "shade",
+    "4": "tone",
+    "6": "rough"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      2,
+      5,
+      6,
+      7
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      2,
+      5,
+      7,
+      8,
+      9
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      2,
+      6,
+      7,
+      9
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      2,
+      5,
+      6,
+      8,
+      9
+     ],
+     "label": "Shading"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 5,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 6,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 7,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 8,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 9,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      5,
+      6,
+      7
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      5,
+      7,
+      8,
+      9
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      6,
+      7,
+      9
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      5,
+      6,
+      8,
+      9
+     ],
+     "label": "Shading"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "2": "clean",
+    "3": "board",
+    "5": "tiedown",
+    "6": "rough",
+    "7": "shade",
+    "8": "tiedown",
+    "9": "board"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      1,
+      2
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      1,
+      5
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      2,
+      5
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": false
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      4,
+      5
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "comp",
+    "2": "tone",
+    "5": "rough"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      3
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      2
+     ],
+     "label": "Colour"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      3
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      2
+     ],
+     "label": "Colour"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "2": "board",
+    "3": "flats"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      5
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5
+     ],
+     "label": "Colour"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      5
+     ],
+     "label": "Shading"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      4,
+      5
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 6,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      6
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      5,
+      6
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5,
+      6
+     ],
+     "label": "Colour"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      5,
+      6
+     ],
+     "label": "Shading"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      4,
+      5,
+      6
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "comp",
+    "2": "flats",
+    "3": "shade",
+    "4": "clean",
+    "5": "rough"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      6
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      4,
+      6,
+      7
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      7
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      3,
+      6,
+      7
+     ],
+     "label": "Shading"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": true,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 6,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 7,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 8,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      8
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      5,
+      6,
+      7,
+      8
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      7,
+      8
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      5,
+      6,
+      7,
+      8
+     ],
+     "label": "Shading"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "shade",
+    "3": "tiedown",
+    "4": "shade",
+    "6": "tone",
+    "7": "board"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      1,
+      2,
+      5,
+      6
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      5,
+      6,
+      7
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      2,
+      7
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": true,
+     "clip": true,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 6,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 7,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      4,
+      7
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "comp",
+    "2": "tone",
+    "5": "comp",
+    "6": "comp",
+    "7": "tiedown"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      3,
+      5
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      4,
+      5,
+      6
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      3,
+      4,
+      6
+     ],
+     "label": "Tone lines"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 2,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 3,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 6,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      2,
+      3,
+      5
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      2,
+      4,
+      5,
+      6
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      4,
+      6
+     ],
+     "label": "Tone lines"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "tone",
+    "3": "tiedown",
+    "4": "board",
+    "5": "tone",
+    "6": "board"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      2,
+      4,
+      5
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      3,
+      4
+     ],
+     "label": "Shading"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      5
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      5
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4
+     ],
+     "label": "Shading"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      5
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "2": "shade",
+    "3": "clean",
+    "4": "comp",
+    "5": "shade"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      2
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      3
+     ],
+     "label": "Tie-down"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": true,
+     "clip": false,
+     "id": 3,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      3
+     ],
+     "label": "Tie-down"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "2": "tiedown",
+    "3": "board"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      3
+     ],
+     "label": "Colour"
+    },
+    {
+     "hidden": [
+      1
+     ],
+     "label": "Shading"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": true,
+     "clip": true,
+     "id": 3,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      3,
+      4
+     ],
+     "label": "Colour"
+    },
+    {
+     "hidden": [
+      1,
+      4
+     ],
+     "label": "Shading"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "flats",
+    "2": "flats",
+    "3": "shade"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      5,
+      7
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      4,
+      5
+     ],
+     "label": "Colour"
+    },
+    {
+     "hidden": [
+      4,
+      7
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 6,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 7,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      5,
+      6,
+      7
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ],
+     "label": "Colour"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      6,
+      7
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "4": "clean",
+    "5": "comp",
+    "7": "flats"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      4
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      3
+     ],
+     "label": "Clean-up"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": false
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2,
+      4
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3
+     ],
+     "label": "Clean-up"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "3": "tiedown",
+    "4": "clean"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      3,
+      4,
+      6,
+      7
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      4,
+      6,
+      8
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      3,
+      5,
+      6,
+      7,
+      8
+     ],
+     "label": "Colour"
+    },
+    {
+     "hidden": [
+      3,
+      4,
+      7,
+      8
+     ],
+     "label": "Shading"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 6,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 7,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 8,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      6,
+      7
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      6,
+      8
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      5,
+      6,
+      7,
+      8
+     ],
+     "label": "Colour"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      7,
+      8
+     ],
+     "label": "Shading"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "3": "clean",
+    "4": "flats",
+    "5": "tiedown",
+    "6": "shade",
+    "7": "clean",
+    "8": "tiedown"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [],
+     "label": "Tone lines"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 2,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      2
+     ],
+     "label": "Tone lines"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "tone"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      2,
+      4,
+      6
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      3,
+      4,
+      6,
+      8,
+      9
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      8,
+      9
+     ],
+     "label": "Colour"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": true,
+     "clip": true,
+     "id": 2,
+     "visible": false
+    },
+    {
+     "adjust": true,
+     "clip": true,
+     "id": 3,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 6,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 7,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 8,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 9,
+     "visible": false
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      2,
+      4,
+      5,
+      6,
+      7
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      5,
+      7,
+      8,
+      9
+     ],
+     "label": "Colour"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "tiedown",
+    "2": "tone",
+    "3": "tiedown",
+    "4": "flats",
+    "6": "flats",
+    "8": "tiedown",
+    "9": "tiedown"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      1,
+      4
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      2
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      2,
+      4
+     ],
+     "label": "Colour"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      3,
+      4
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      4
+     ],
+     "label": "Colour"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "flats",
+    "2": "board",
+    "4": "rough"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      3,
+      7
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      5
+     ],
+     "label": "Shading"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": true,
+     "clip": false,
+     "id": 6,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 7,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 8,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      2,
+      3,
+      4,
+      6,
+      7,
+      8
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      5,
+      6,
+      8
+     ],
+     "label": "Shading"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "clean",
+    "3": "shade",
+    "5": "clean",
+    "7": "shade"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      5
+     ],
+     "label": "Tone lines"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 3,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": false
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      3,
+      4
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5
+     ],
+     "label": "Tone lines"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "2": "tone",
+    "5": "rough"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      7,
+      8
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      3
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      3,
+      7,
+      8
+     ],
+     "label": "Shading"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 6,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 7,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 8,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      4,
+      5,
+      6,
+      7,
+      8
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5,
+      6
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+     ],
+     "label": "Shading"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "2": "shade",
+    "3": "tiedown",
+    "7": "clean",
+    "8": "clean"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      1
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      2
+     ],
+     "label": "Tone lines"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      3,
+      4
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      4
+     ],
+     "label": "Tone lines"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "tone",
+    "2": "clean"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      5,
+      9
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      5,
+      9
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5,
+      9
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      9
+     ],
+     "label": "Shading"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      4,
+      5
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 4,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 6,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 7,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 8,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 9,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      6,
+      7,
+      8,
+      9
+     ],
+     "label": "Shading"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "comp",
+    "2": "tone",
+    "3": "board",
+    "4": "rough",
+    "5": "shade",
+    "9": "comp"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      1,
+      3
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      3
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": true,
+     "clip": false,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 6,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 7,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 8,
+     "visible": false
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      6,
+      8
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      4,
+      6,
+      8
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      2,
+      3,
+      4,
+      6,
+      8
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "comp",
+    "3": "tone",
+    "5": "comp",
+    "7": "clean"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      1,
+      3,
+      5
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      5,
+      6
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      3,
+      5,
+      6
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      6
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      5,
+      6
+     ],
+     "label": "Shading"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 4,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 6,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      4,
+      5,
+      6
+     ],
+     "label": "Rough"
+    },
+    {
+     "hidden": [
+      3,
+      4,
+      5,
+      6
+     ],
+     "label": "Clean-up"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      6
+     ],
+     "label": "Tone lines"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      4,
+      5,
+      6
+     ],
+     "label": "Shading"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "clean",
+    "2": "shade",
+    "3": "rough",
+    "5": "tone",
+    "6": "board"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      2
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      2,
+      3
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      3
+     ],
+     "label": "Clean-up"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 2,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": true,
+     "clip": false,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": true,
+     "clip": true,
+     "id": 5,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      1,
+      2,
+      5
+     ],
+     "label": "Storyboard"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      5
+     ],
+     "label": "Tie-down"
+    },
+    {
+     "hidden": [
+      1,
+      3,
+      5
+     ],
+     "label": "Clean-up"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "2": "clean",
+    "3": "board",
+    "4": "tiedown"
+   }
+  },
+  {
+   "current": [
+    {
+     "hidden": [
+      6,
+      7
+     ],
+     "label": "Colour"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      7
+     ],
+     "label": "Shading"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      6
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "layers": [
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 1,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 2,
+     "visible": false
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 3,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 4,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": true,
+     "id": 5,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 6,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 7,
+     "visible": true
+    },
+    {
+     "adjust": false,
+     "clip": false,
+     "id": 8,
+     "visible": true
+    }
+   ],
+   "native": [
+    {
+     "hidden": [
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+     ],
+     "label": "Colour"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      7,
+      8
+     ],
+     "label": "Shading"
+    },
+    {
+     "hidden": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      8
+     ],
+     "label": "Compositing"
+    }
+   ],
+   "show": "each",
+   "stages": {
+    "1": "flats",
+    "2": "flats",
+    "6": "shade",
+    "7": "comp"
+   }
+  }
+ ],
+ "kind": "passes"
+}

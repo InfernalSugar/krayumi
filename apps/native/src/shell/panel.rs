@@ -48,6 +48,7 @@ const NOTE_MENU: &str = "panel/note-menu";
 const LAYER_MENU: &str = "panel/layer-menu";
 const GROUP_MENU: &str = "panel/group-menu";
 const BLEND_MENU: &str = "panel/blend-menu";
+const STAGE_MENU: &str = "panel/stage-menu";
 
 /// Where something was drawn this pass, for tests to aim at (nothing outside tests).
 macro_rules! hit {
@@ -75,6 +76,8 @@ pub struct PanelState {
     pub note: Option<usize>,
     /// the note being typed
     pub draft: String,
+    /// the exposure sheet (Animate's Sheet tab)
+    pub sheet: Sheet,
     /// what the open right-click menu is for (a brush, colour, note or layer index, a
     /// group's id)
     menu_for: usize,
@@ -114,6 +117,7 @@ impl Default for PanelState {
             fill_under: true,
             note: None,
             draft: String::new(),
+            sheet: Sheet::default(),
             menu_for: 0,
             group: None,
             collapsed: Vec::new(),
@@ -140,6 +144,32 @@ pub enum Content {
     Brushes,
     Layers,
     Notes,
+    /// the exposure sheet
+    Sheet,
+}
+
+/// The exposure sheet's column picked: the action or dialogue notes, or a layer (its index).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SheetCol {
+    #[default]
+    Action,
+    Dialogue,
+    Layer(usize),
+}
+
+/// The exposure sheet's own state.
+#[derive(Debug, Clone, Default)]
+pub struct Sheet {
+    /// the column picked (the row is the current frame); None until a cell is clicked
+    pub col: Option<SheetCol>,
+    /// a drawing number being typed
+    pub typed: String,
+    /// the first row shown
+    pub top: u32,
+    /// the note being written in the picked note cell
+    pub note: String,
+    /// what the sheet says (a number it doesn't know)
+    pub message: String,
 }
 
 /// The panel's tabs in a workspace (none in Review).
@@ -150,7 +180,13 @@ pub fn tabs_for(w: Workspace) -> &'static [(&'static str, Content)] {
             ("Colour", Content::Colour),
             ("Layer", Content::Layers),
         ],
-        Workspace::Animate | Workspace::Colour => &[
+        Workspace::Animate => &[
+            ("Colour", Content::Colour),
+            ("Brushes", Content::Brushes),
+            ("Layer", Content::Layers),
+            ("Sheet", Content::Sheet),
+        ],
+        Workspace::Colour => &[
             ("Colour", Content::Colour),
             ("Brushes", Content::Brushes),
             ("Layer", Content::Layers),
@@ -192,6 +228,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         Content::Brushes => brushes(f, body, s),
         Content::Layers => layers(f, body, s),
         Content::Notes => notes(f, body, s),
+        Content::Sheet => sheet(f, body, s),
     }
     menus(f, s);
 }
@@ -1400,6 +1437,348 @@ fn picked_note(s: &State) -> Option<usize> {
         .or_else(|| s.notes.iter().position(|n| n.frame == s.frame))
 }
 
+// ---- the exposure sheet (Animate's Sheet tab) ----
+
+const SHEET_ROW: f32 = 22.0;
+
+/// The exposure sheet, as the current app's `XSheet`: the cut read down the page, a row a
+/// frame, the action and dialogue notes, then each layer (top first); a drawing's number
+/// where it starts, a line while it's held, × an empty cel. Click a cell; type a drawing
+/// number (Enter or ↓ on to the next frame; the layer's next number: a new drawing), X or
+/// Delete for an empty cel; the arrows move. A note cell's text goes in at the foot.
+fn sheet(f: &mut Frame, body: Rect, s: &mut State) {
+    use crate::shell::engine::frames::ops;
+    let t = f.theme();
+    let mut y = body.y;
+    let len = s.frames;
+    let rows = (len + 24).max(48);
+    y += heading(
+        f,
+        body.x,
+        y,
+        body.w,
+        "Exposure sheet",
+        &format!("{len} frames"),
+    ) + 8.0;
+
+    // the columns: frame number, action, dialogue, each drawn layer top first
+    let layers: Vec<usize> = (0..s.sheet.tracks.len())
+        .filter(|&i| s.layers.get(i).is_none_or(|l| !l.adjust))
+        .collect();
+    let fw = 34.0;
+    let lw = 40.0;
+    let note_w = ((body.w - fw - lw * layers.len() as f32) / 2.0).max(48.0);
+    let mut cols: Vec<(SheetCol, f32, String)> = vec![
+        (SheetCol::Action, note_w, "Action".into()),
+        (SheetCol::Dialogue, note_w, "Dialogue".into()),
+    ];
+    for &i in &layers {
+        let name = s.layers.get(i).map_or(String::new(), |l| l.name.clone());
+        cols.push((SheetCol::Layer(i), lw, name));
+    }
+    // the header row
+    let mut x = body.x + fw;
+    for (_, w, name) in &cols {
+        let l = f.lay_out(
+            &crate::shell::strips::ellipsize(name, ((*w / 7.0) as usize).max(3)),
+            &Style::body(11.0, subtle()).weight(700),
+            None,
+        );
+        f.put_text(&l, x + 4.0, y + (SHEET_ROW - l.height) / 2.0);
+        x += w;
+    }
+    y += SHEET_ROW;
+    // the foot: a note cell's text, or what the sheet says
+    let foot_h = t.control_height;
+    let foot_y = body.bottom() - foot_h;
+    let grid_h = (foot_y - 8.0 - y).max(SHEET_ROW);
+    let visible = ((grid_h / SHEET_ROW) as u32).max(1);
+    // keep the current frame in sight
+    let st = &mut s.panel.sheet;
+    if s.frame < st.top {
+        st.top = s.frame;
+    } else if s.frame >= st.top + visible {
+        st.top = s.frame + 1 - visible;
+    }
+    // the wheel over the grid scrolls it
+    let grid = Rect::new(body.x, y, body.w, grid_h);
+    let p = f.pointer();
+    if grid.contains(p.x, p.y) && p.scroll != 0.0 {
+        let by = (p.scroll / SHEET_ROW).round() as i64;
+        st.top = (st.top as i64 + by).clamp(0, rows.saturating_sub(visible) as i64) as u32;
+    }
+    let top = st.top;
+    let picked = st.col;
+    let cut = s.cuts.open_cut().clone();
+    for r in 0..visible.min(rows - top.min(rows)) {
+        let fr = top + r;
+        let ry = y + r as f32 * SHEET_ROW;
+        let current = fr == s.frame;
+        // every 12th frame (a half second at 24) a line, as on paper
+        if fr.is_multiple_of(12) && fr > 0 {
+            f.put(Quad::rect(body.x, ry, body.w, 1.0, alpha(t.ink, 0.25)));
+        }
+        if current {
+            f.put(Quad::rect(
+                body.x,
+                ry,
+                body.w,
+                SHEET_ROW,
+                alpha(t.coral, 0.12),
+            ));
+        }
+        let shade = if fr >= len { subtle() } else { t.ink };
+        let n = f.lay_out(&(fr + 1).to_string(), &Style::body(11.0, shade), None);
+        f.put_text(
+            &n,
+            body.x + fw - 6.0 - n.width,
+            ry + (SHEET_ROW - n.height) / 2.0,
+        );
+        let mut x = body.x + fw;
+        for (c, w, _) in &cols {
+            let cell = Rect::new(x, ry, *w, SHEET_ROW);
+            x += w;
+            let name = format!("panel/sheet/{fr}/{}", sheet_col_key(*c));
+            hit!(s, cell, "sheet {fr} {}", sheet_col_key(*c));
+            let res = f.interact(id(&name), cell);
+            if current && picked == Some(*c) {
+                f.put(
+                    Quad::rect(cell.x, cell.y, cell.w, cell.h, alpha(t.coral, 0.0))
+                        .radius(4.0)
+                        .border(1.5, t.coral),
+                );
+            }
+            let (text, held) = match c {
+                SheetCol::Action => (cut.action.get(&fr).cloned().unwrap_or_default(), false),
+                SheetCol::Dialogue => (cut.dialogue.get(&fr).cloned().unwrap_or_default(), false),
+                SheetCol::Layer(i) => sheet_cell(s, *i, fr),
+            };
+            if held {
+                f.put(Quad::rect(
+                    cell.x + cell.w / 2.0 - 0.75,
+                    cell.y,
+                    1.5,
+                    cell.h,
+                    alpha(t.ink, 0.5),
+                ));
+            } else if !text.is_empty() {
+                let l = f.lay_out(
+                    &crate::shell::strips::ellipsize(&text, ((*w / 6.5) as usize).max(2)),
+                    &Style::body(12.0, t.ink).weight(if matches!(c, SheetCol::Layer(_)) {
+                        700
+                    } else {
+                        400
+                    }),
+                    None,
+                );
+                let lx = if matches!(c, SheetCol::Layer(_)) {
+                    cell.x + (cell.w - l.width) / 2.0
+                } else {
+                    cell.x + 4.0
+                };
+                f.put_text(&l, lx, cell.y + (cell.h - l.height) / 2.0);
+            }
+            if res.clicked {
+                let st = &mut s.panel.sheet;
+                st.col = Some(*c);
+                st.typed.clear();
+                st.message.clear();
+                st.note = text.clone();
+                if let SheetCol::Layer(i) = c {
+                    s.active_layer = *i;
+                }
+                s.frame = fr;
+                s.actions.push(Action::GoToFrame(fr));
+                crate::shell::engine::frames::derive(s);
+            }
+        }
+    }
+
+    // the foot: a note cell's field, else what's typed or said
+    let col = s.panel.sheet.col;
+    match col {
+        Some(c @ (SheetCol::Action | SheetCol::Dialogue)) => {
+            let label = if c == SheetCol::Action {
+                "action"
+            } else {
+                "dialogue"
+            };
+            let bw = 64.0;
+            let mut draft = std::mem::take(&mut s.panel.sheet.note);
+            f.row_in(Rect::new(body.x, foot_y, body.w, foot_h), 6.0, |f| {
+                f.text_field(
+                    "panel/sheet-note",
+                    &mut draft,
+                    "A note on this frame",
+                    body.w - bw - 6.0,
+                );
+            });
+            let br = Rect::new(body.right() - bw, foot_y, bw, foot_h);
+            hit!(s, br, "sheet write");
+            if dark_button(f, "panel/sheet-write", br, "Write") {
+                s.actions.push(Action::Other(format!(
+                    "{}{label} {} {}",
+                    ops::SET_NOTE,
+                    s.frame,
+                    draft.trim()
+                )));
+            }
+            s.panel.sheet.note = draft;
+        }
+        _ => {
+            let st = &s.panel.sheet;
+            let say = if !st.message.is_empty() {
+                st.message.clone()
+            } else if !st.typed.is_empty() {
+                format!("Drawing {} · Enter to write it", st.typed)
+            } else if col.is_some() {
+                "Type a drawing number, or X for an empty cel".into()
+            } else {
+                "Click a cell to write on the sheet".into()
+            };
+            let l = f.lay_out(&say, &Style::body(12.0, subtle()).weight(600), None);
+            f.put_text(&l, body.x, foot_y + (foot_h - l.height) / 2.0);
+        }
+    }
+
+    // its keys, while a layer cell is picked (not while typing in a field)
+    if let Some(SheetCol::Layer(li)) = col
+        && !f.typing()
+    {
+        for d in 0..10 {
+            if f.take_key(&d.to_string(), false) && s.panel.sheet.typed.len() < 4 {
+                s.panel.sheet.typed.push(char::from(b'0' + d as u8));
+            }
+        }
+        // X, Delete, or Backspace with nothing typed: an empty cel, and on to the next frame
+        // (as the current app's sheet)
+        let mut write: Option<String> = None;
+        let mut emptied = false;
+        if f.take_key("BackSpace", false) && s.panel.sheet.typed.pop().is_none() {
+            emptied = true;
+        }
+        if f.take_key("x", false) || f.take_key("Delete", false) {
+            emptied = true;
+        }
+        if emptied {
+            s.panel.sheet.typed.clear();
+            write = Some("x".into());
+        }
+        let enter = f.take_key("Return", false);
+        let down = f.take_key("Down", false);
+        if (enter || down) && !s.panel.sheet.typed.is_empty() {
+            let w = std::mem::take(&mut s.panel.sheet.typed);
+            // ("0" alone: an empty cel)
+            write = Some(if w.trim_start_matches('0').is_empty() {
+                "x".into()
+            } else {
+                w
+            });
+        }
+        // (a number it can't write keeps the sheet on this frame)
+        let mut refused = false;
+        if let Some(w) = write {
+            let numbers = s
+                .sheet
+                .tracks
+                .get(li)
+                .map(|t| t.drawing_numbers())
+                .unwrap_or_default();
+            let known = numbers.len();
+            let ok = w == "x" || w.parse::<usize>().is_ok_and(|n| n >= 1 && n <= known + 1);
+            if ok {
+                s.panel.sheet.message.clear();
+                s.actions
+                    .push(Action::Other(format!("{}{} {w}", ops::SET_KEY, s.frame)));
+            } else {
+                refused = true;
+                let name = s.layers.get(li).map_or("", |l| l.name.as_str());
+                s.panel.sheet.message = if known > 0 {
+                    format!(
+                        "{name} has drawings 1–{known} here. Type {} for a new one.",
+                        known + 1
+                    )
+                } else {
+                    format!("Type 1 for {name}'s first drawing.")
+                };
+            }
+        }
+        // the arrows move about the sheet (Enter / ↓ after writing: on to the next frame)
+        let step = |s: &mut State, df: i64| {
+            let f2 = (s.frame as i64 + df).clamp(0, rows as i64 - 1) as u32;
+            s.frame = f2;
+            s.actions.push(Action::GoToFrame(f2));
+            crate::shell::engine::frames::derive(s);
+        };
+        if (enter || down || emptied) && !refused {
+            step(s, 1);
+        }
+        if f.take_key("Up", false) {
+            step(s, -1);
+        }
+        let pos = layers.iter().position(|&i| i == li);
+        if f.take_key("Left", false) {
+            let c = match pos {
+                Some(0) | None => SheetCol::Dialogue,
+                Some(k) => SheetCol::Layer(layers[k - 1]),
+            };
+            s.panel.sheet.col = Some(c);
+            if let SheetCol::Layer(i) = c {
+                s.active_layer = i;
+            }
+        }
+        if f.take_key("Right", false)
+            && let Some(k) = pos
+            && k + 1 < layers.len()
+        {
+            s.panel.sheet.col = Some(SheetCol::Layer(layers[k + 1]));
+            s.active_layer = layers[k + 1];
+        }
+        if f.take_key("Escape", false) {
+            s.panel.sheet.col = None;
+            s.panel.sheet.typed.clear();
+        }
+    }
+}
+
+fn sheet_col_key(c: SheetCol) -> String {
+    match c {
+        SheetCol::Action => "action".into(),
+        SheetCol::Dialogue => "dialogue".into(),
+        SheetCol::Layer(i) => format!("layer{i}"),
+    }
+}
+
+/// What a layer's cell shows on a frame: its text (a drawing's number where it starts, ×
+/// an empty cel, S a static layer's first frame) and whether it's a held frame (a line).
+fn sheet_cell(s: &State, li: usize, fr: u32) -> (String, bool) {
+    let Some(t) = s.sheet.tracks.get(li) else {
+        return (String::new(), false);
+    };
+    if t.kind == 'S' {
+        if fr >= s.frames || t.static_drawing() == 0 {
+            return (String::new(), false);
+        }
+        return if fr == 0 {
+            ("S".into(), false)
+        } else {
+            (String::new(), true)
+        };
+    }
+    let Some((i, start)) = t.at(fr) else {
+        return (String::new(), false);
+    };
+    let d = t.cels[i].drawing;
+    if start != fr {
+        return (String::new(), d != 0);
+    }
+    if d == 0 {
+        return ("×".into(), false);
+    }
+    let n = t.drawing_numbers().get(&d).copied();
+    (n.map_or("?".into(), |n| n.to_string()), false)
+}
+
 fn notes(f: &mut Frame, body: Rect, s: &mut State) {
     let t = f.theme();
     let mut y = body.y;
@@ -1558,6 +1937,22 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 format!("Blend mode: {}…", blend_name(l.blend)),
                 String::new(),
             ));
+            let stage = s
+                .sheet
+                .tracks
+                .get(i)
+                .and_then(|t| s.stages.get(&t.layer))
+                .and_then(|st| {
+                    crate::shell::engine::frames::STAGE_NAMES
+                        .iter()
+                        .find(|(k, _)| k == st)
+                })
+                .map_or("none", |(_, n)| *n);
+            items.push((format!("Stage: {stage}…"), String::new()));
+            // a layer to trace this one on, in each later stage
+            for st in crate::shell::engine::frames::trace_stages_of(s, i) {
+                items.push((crate::shell::engine::frames::trace_item(st), String::new()));
+            }
             if i + 1 < n {
                 items.push(("Clip to below".into(), tick(l.clip)));
             }
@@ -1598,6 +1993,19 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 items.extend(it(&[("-", ""), ("Delete group", "")]));
             }
             Some((format!("Group · {}", g.name), items))
+        }
+        STAGE_MENU => {
+            let l = s.layers.get(i)?;
+            let now = s.sheet.tracks.get(i).and_then(|t| s.stages.get(&t.layer));
+            let tick = |on: bool| if on { "✓" } else { "" }.to_string();
+            let mut items: Vec<(String, String)> = crate::shell::engine::frames::STAGE_NAMES
+                .iter()
+                .map(|(k, n)| (n.to_string(), tick(now.is_some_and(|x| x == k))))
+                .collect();
+            items.push(("No stage (every view)".into(), tick(now.is_none())));
+            items.push(("-".into(), String::new()));
+            items.push(("Sort layers into stages".into(), String::new()));
+            Some((format!("Stage · {}", l.name), items))
         }
         BLEND_MENU => {
             let l = s.layers.get(i)?;
@@ -1645,6 +2053,17 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
         }
         return;
     }
+    if name == STAGE_MENU {
+        use crate::shell::engine::frames::STAGE_NAMES;
+        if item == ops::SORT_STAGES {
+            op(s, ops::SORT_STAGES);
+        } else if let Some((k, _)) = STAGE_NAMES.iter().find(|(_, n)| *n == item) {
+            op(s, &format!("{}{k}", ops::SET_STAGE));
+        } else if item.starts_with("No stage") {
+            op(s, &format!("{}none", ops::SET_STAGE));
+        }
+        return;
+    }
     match item {
         "Rename…" => {
             if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {
@@ -1652,6 +2071,12 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
             }
         }
         "Duplicate" => op(s, ops::DUPLICATE_LAYER),
+        t if t.starts_with("New ") && t.ends_with(" layer from this") => {
+            use crate::shell::engine::frames::{STAGE_NAMES, trace_item};
+            if let Some((k, _)) = STAGE_NAMES.iter().find(|(k, _)| trace_item(k) == t) {
+                op(s, &format!("{}{k}", ops::TRACE));
+            }
+        }
         "Merge down" => op(s, ops::MERGE_DOWN),
         "Clip to below" => s.layers[i].clip = !s.layers[i].clip,
         "Alpha lock" => s.layers[i].alpha_lock = !s.layers[i].alpha_lock,
@@ -1662,6 +2087,20 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
         "New group" => op(s, ops::NEW_GROUP),
         "Leave group" => op(s, ops::LEAVE_GROUP),
         "Delete layer" => op(s, ops::DELETE_LAYER),
+        st if st.starts_with("Stage:") => {
+            // the stages, where this menu was
+            let p = f.pointer();
+            s.panel.menu_for = i;
+            let sc = s.panel.screen;
+            let (w, h) = (220.0, 12.0 + 26.0 + 32.0 * 10.0 + 9.0);
+            let x = p.x.min(sc.right() - 8.0 - w).max(sc.x);
+            let y = p.y.min(sc.bottom() - 8.0 - h).max(sc.y);
+            f.open(STAGE_MENU, x, y);
+            #[cfg(test)]
+            {
+                s.panel.menu_at = Rect::new(x, y, w, h);
+            }
+        }
         b if b.starts_with("Blend mode") => {
             // the blend modes, where this menu was
             let p = f.pointer();
@@ -1733,7 +2172,14 @@ fn context_menu(f: &mut Frame, s: &mut State, name: &str, r: Rect, i: usize, con
 fn menus(f: &mut Frame, s: &mut State) {
     let i = s.panel.menu_for;
     crate::shell::brushes_ui::brush_menu(f, s);
-    for name in [COLOUR_MENU, NOTE_MENU, LAYER_MENU, GROUP_MENU, BLEND_MENU] {
+    for name in [
+        COLOUR_MENU,
+        NOTE_MENU,
+        LAYER_MENU,
+        GROUP_MENU,
+        BLEND_MENU,
+        STAGE_MENU,
+    ] {
         if !f.is_open(name) {
             continue;
         }
@@ -1755,7 +2201,7 @@ fn menus(f: &mut Frame, s: &mut State) {
         }) else {
             continue;
         };
-        if [LAYER_MENU, GROUP_MENU, BLEND_MENU].contains(&name) {
+        if [LAYER_MENU, GROUP_MENU, BLEND_MENU, STAGE_MENU].contains(&name) {
             layer_menu_picked(f, s, name, i, &item);
         } else if name == NOTE_MENU && item.starts_with("Jump to frame") {
             s.panel.note = Some(i);
@@ -1938,7 +2384,10 @@ mod tests {
     fn tabs_follow_the_workspace() {
         let names = |w| tabs_for(w).iter().map(|t| t.0).collect::<Vec<_>>();
         assert_eq!(names(Workspace::Draw), ["Brushes", "Colour", "Layer"]);
-        assert_eq!(names(Workspace::Animate), ["Colour", "Brushes", "Layer"]);
+        assert_eq!(
+            names(Workspace::Animate),
+            ["Colour", "Brushes", "Layer", "Sheet"]
+        );
         assert_eq!(names(Workspace::Colour), ["Colour", "Brushes", "Layer"]);
         assert!(names(Workspace::Review).is_empty());
         let mut s = State::demo();
@@ -2140,6 +2589,7 @@ mod tests {
                 text: Some(c.into()),
                 ctrl: false,
                 shift: false,
+                alt: false,
             });
         }
         h.pass();
@@ -2258,12 +2708,71 @@ mod tests {
         Some(h)
     }
 
+    #[test]
+    fn the_sheet_tab_writes_numbers_and_notes() {
+        use crate::shell::engine::frames::ops;
+        let Some(mut h) = harness(Workspace::Animate) else {
+            return;
+        };
+        h.s.panel_tab[Workspace::Animate.index()] = 3;
+        h.pass();
+        assert_eq!(content(&h.s), Content::Sheet);
+        h.save("sheet");
+        // a layer's cell on frame 5: that frame, that layer
+        h.click("sheet 4 layer1");
+        assert_eq!(h.s.frame, 4);
+        assert_eq!(h.s.active_layer, 1);
+        assert_eq!(h.s.panel.sheet.col, Some(SheetCol::Layer(1)));
+        h.s.actions.clear();
+        // 2, Enter: drawing 2 written there, on to the next frame
+        key(&mut h, "2", Some("2"));
+        key(&mut h, "Return", None);
+        assert_eq!(
+            h.s.actions,
+            vec![other(&format!("{}4 2", ops::SET_KEY)), Action::GoToFrame(5)]
+        );
+        h.s.actions.clear();
+        // a number it doesn't have (nor the next one): said, nothing written
+        key(&mut h, "9", Some("9"));
+        key(&mut h, "9", Some("9"));
+        key(&mut h, "Return", None);
+        assert!(
+            h.s.panel.sheet.message.contains("Type"),
+            "{}",
+            h.s.panel.sheet.message
+        );
+        assert!(
+            !h.s.actions
+                .iter()
+                .any(|a| matches!(a, Action::Other(n) if n.starts_with(ops::SET_KEY)))
+        );
+        // X: an empty cel
+        h.s.actions.clear();
+        key(&mut h, "x", Some("x"));
+        assert!(
+            h.s.actions
+                .contains(&other(&format!("{}5 x", ops::SET_KEY)))
+        );
+        // the action column: its text at the foot, Write
+        h.click("sheet 2 action");
+        assert_eq!(h.s.panel.sheet.col, Some(SheetCol::Action));
+        h.s.panel.sheet.note = "She jumps".into();
+        h.pass();
+        h.s.actions.clear();
+        h.click("sheet write");
+        assert!(
+            h.s.actions
+                .contains(&other(&format!("{}action 2 She jumps", ops::SET_NOTE)))
+        );
+    }
+
     fn key(h: &mut Harness, name: &str, text: Option<&str>) {
         h.ui.key(pencilpilot_ui::ui::Key {
             name: name.into(),
             text: text.map(str::to_string),
             ctrl: false,
             shift: false,
+            alt: false,
         });
         h.pass();
     }
@@ -2313,6 +2822,8 @@ mod tests {
             "Merge down",
             "-",
             "Blend mode: Multiply…",
+            "Stage: none…",
+            "New layer from this",
             "Clip to below",
             "Alpha lock",
         ];

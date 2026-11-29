@@ -1320,3 +1320,33 @@ fn recovery_copy_window_part() {
     }
     eprintln!("recovery copy, window part / written after (ms): {ms:?}");
 }
+
+/// A layer's production stage goes into the file (the current app's `layerStages`) and
+/// comes back with it.
+#[test]
+fn stages_are_saved_and_opened_again() {
+    use crate::shell::engine::frames::ops;
+    let d = dir("stages");
+    let (mut e, mut s) = engine();
+    s.active_layer = 1;
+    e.apply(&mut s, &Action::Other(format!("{}tiedown", ops::SET_STAGE)));
+    let name = s.layers[1].name.clone();
+    let out = d.join("staged.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = ppstudio::Project::open(&out).unwrap();
+    assert_eq!(
+        p.manifest
+            .timeline
+            .layer_stages
+            .values()
+            .cloned()
+            .collect::<Vec<_>>(),
+        ["tiedown"]
+    );
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    let i = s2.layers.iter().position(|l| l.name == name).unwrap();
+    let id = s2.sheet.tracks[i].layer;
+    assert_eq!(s2.stages.get(&id).map(String::as_str), Some("tiedown"));
+    assert_eq!(s2.stages.len(), 1);
+}

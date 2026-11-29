@@ -203,6 +203,10 @@ fn png_sequence_matches_the_window() {
             .iter()
             .flat_map(|t| [t.layer, t.drawing_at(frame)])
             .collect();
+        // (the frame's drawings in the painter first: one put away compressed would be left
+        // out of the painter's own render, while the export decodes it)
+        let ds: Vec<u32> = pairs.chunks(2).map(|c| c[1]).collect();
+        crate::shell::engine::frames::load_drawings(&mut e, &ds);
         assert_eq!(px, e.painter.render_frame(&pairs, 2, &[]), "frame {frame}");
     }
     // (the window's copies: measured in release by `export_fixtures`)
@@ -784,5 +788,64 @@ fn psd_of_the_frame_showing() {
             assert_eq!(flat[c * w * h + i], px[c], "pixel {i}, channel {c}");
         }
     }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// By stage: Final leaves the roughs out as a shut eye would; each stage is a file of its
+/// own, named for it.
+#[test]
+fn exports_by_stage() {
+    let (mut e, mut s) = demo();
+    s.export.format = Format::Png;
+    s.export.transparent = true;
+    s.sheet.loop_range = Some((0, 0));
+    s.export.loop_only = true;
+    let cels: Vec<usize> = (0..s.sheet.tracks.len())
+        .filter(|&i| s.sheet.tracks[i].kind == 'C' && s.sheet.tracks[i].drawing_at(0) != 0)
+        .collect();
+    assert!(cels.len() >= 2, "two drawn layers");
+    let (a, b) = (cels[0], cels[1]);
+    let one = |e: &mut Engine, s: &mut State, name: &str| -> Vec<u8> {
+        let d = tmp(name);
+        start(e, s, d.join("x.png"));
+        run_out(e, s, Duration::from_secs(60));
+        assert!(
+            matches!(s.export.status, Status::Done(_)),
+            "{:?}",
+            s.export.status
+        );
+        let px = read_png(&d.join("x_0001.png")).2;
+        let _ = std::fs::remove_dir_all(d);
+        px
+    };
+    let every = one(&mut e, &mut s, "st-all");
+    // the first layer's eye shut: what Final should give with it a rough
+    s.layers[a].visible = false;
+    e.tick(&mut s, Instant::now());
+    let shut = one(&mut e, &mut s, "st-shut");
+    assert_ne!(every, shut, "the layer shows");
+    s.layers[a].visible = true;
+    e.tick(&mut s, Instant::now());
+    s.stages.insert(s.sheet.tracks[a].layer, "rough".into());
+    s.export.show = 1;
+    assert_eq!(one(&mut e, &mut s, "st-final"), shut, "Final: no roughs");
+    // each stage: a file for the roughs and one for the clean-ups
+    s.stages.insert(s.sheet.tracks[b].layer, "clean".into());
+    s.export.show = SHOW_EACH;
+    let d = tmp("st-each");
+    start(&mut e, &mut s, d.join("x.png"));
+    run_out(&mut e, &mut s, Duration::from_secs(60));
+    // (the second pass starts when the first is done)
+    for _ in 0..3 {
+        if s.export.pass_now.is_none() {
+            break;
+        }
+        run_out(&mut e, &mut s, Duration::from_secs(60));
+    }
+    assert!(s.export.pass_now.is_none() && s.export.passes.is_empty());
+    let rough = read_png(&d.join("x_Rough_0001.png")).2;
+    let clean = read_png(&d.join("x_Clean-up_0001.png")).2;
+    // (each file: its stage's layers and those with no stage, as the current app's)
+    assert_ne!(rough, clean);
     let _ = std::fs::remove_dir_all(d);
 }

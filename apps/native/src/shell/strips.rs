@@ -225,12 +225,18 @@ fn trays(s: &State) -> [Tray; 6] {
 
 /// What the grid shows ("Show ▾").
 pub const SHOW: [&str; 3] = ["All", "Keys and breakdowns", "Keys only"];
-/// Onion skin's range ("onion ▾").
-pub const ONION_RANGES: [&str; 3] = [
-    "1 before · 1 after",
-    "2 before · 1 after",
-    "2 before · 2 after",
+/// Onion skin's ranges ("onion ▾"): (label, before, after).
+pub const ONION_RANGES: [(&str, u32, u32); 5] = [
+    ("1 before · 1 after", 1, 1),
+    ("2 before · 1 after", 2, 1),
+    ("2 before · 2 after", 2, 2),
+    ("3 before · 3 after", 3, 3),
+    ("Before only (2)", 2, 0),
 ];
+/// Onion skin's strengths: (label, the nearest drawing's opacity).
+pub const ONION_STRENGTHS: [(&str, f32); 3] = [("Faint", 0.35), ("Normal", 0.6), ("Strong", 0.85)];
+pub const ONION_EVERY_LAYER: &str = "Every layer";
+pub const ONION_KEYS_ONLY: &str = "Keys and breakdowns only";
 pub const PLAY_RANGES: [&str; 2] = ["This cut", "The whole scene"];
 pub const PLAY_MODES: [&str; 3] = ["Once", "Loop", "Ping-pong"];
 pub const FRAME_RATES: [u32; 5] = [12, 24, 25, 30, 60];
@@ -238,6 +244,22 @@ pub const FRAME_RATES: [u32; 5] = [12, 24, 25, 30, 60];
 pub const ZOOM_MIN: f32 = 8.0;
 pub const ZOOM_MAX: f32 = 44.0;
 pub const ZOOM_STEP: f32 = 6.0;
+
+/// A cel being dragged, as the current app's timeline drags one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct CelDrag {
+    layer: usize,
+    cel: usize,
+    /// by its right edge: its hold; else its place
+    hold: bool,
+    x0: f32,
+    hold0: u32,
+    /// frames moved so far
+    by: i64,
+}
+
+/// How near a cel's right edge (logical px) a press drags its hold.
+const EDGE: f32 = 6.0;
 
 /// This piece's own state (anything it needs that the rest of the app doesn't).
 #[derive(Debug, Clone)]
@@ -252,7 +274,6 @@ pub struct StripsState {
     /// the grid's horizontal scroll, logical pixels
     pub scroll_x: f32,
     pub show: usize,
-    pub onion_range: usize,
     pub play_range: usize,
     pub play_mode: usize,
     /// the last frame the review player's scrub asked for (so a drag asks once per frame)
@@ -267,6 +288,13 @@ pub struct StripsState {
     menu_drawing: usize,
     /// the frame the ruler's right-click menu is about
     menu_frame: u32,
+    /// the frames picked with Shift+click on a layer (its index): the frame tools work on
+    /// them (copy, paste, duplicate, reverse, cycle)
+    pub range: Option<(usize, frames::FrameRange)>,
+    /// a cel being dragged: its hold (by its right edge) or its place
+    cel_drag: Option<CelDrag>,
+    /// the ruler being dragged along (scrubbing)
+    scrubbing: bool,
     /// where the widgets went in the last pass (for the tests)
     #[cfg(test)]
     hits: std::collections::HashMap<String, Rect>,
@@ -281,7 +309,6 @@ impl Default for StripsState {
             sound_drag: None,
             scroll_x: 0.0,
             show: 0,
-            onion_range: 1,
             play_range: 0,
             play_mode: 1,
             scrub_last: None,
@@ -290,6 +317,9 @@ impl Default for StripsState {
             menu_cut: (0, 0, false),
             menu_drawing: 0,
             menu_frame: 0,
+            range: None,
+            cel_drag: None,
+            scrubbing: false,
             #[cfg(test)]
             hits: Default::default(),
         }
@@ -300,6 +330,11 @@ impl StripsState {
     /// A sound clip is being dragged (its move becomes an undo step once let go).
     pub fn dragging_sound(&self) -> bool {
         self.sound_drag.is_some()
+    }
+
+    /// A cel is being dragged (its hold or place: one undo step once let go).
+    pub fn dragging_cel(&self) -> bool {
+        self.cel_drag.is_some()
     }
 }
 
@@ -329,6 +364,54 @@ fn keys(f: &mut Frame, s: &mut State) {
     }
     if f.take_key("o", false) {
         s.onion = !s.onion;
+    }
+    // the frame tools, on the picked frames (or the cel under the playhead)
+    if f.take_alt_key("c") {
+        s.actions
+            .push(Action::Other(frames::ops::COPY_FRAMES.into()));
+    }
+    if f.take_alt_key("v") {
+        s.actions
+            .push(Action::Other(frames::ops::PASTE_FRAMES.into()));
+    }
+    if f.take_shift_key("d") {
+        s.actions
+            .push(Action::Other(frames::ops::DUPLICATE_FRAMES.into()));
+    }
+    // Shift+M: a sync marker on this frame, or off it (while playing: tapped to the sound,
+    // only added)
+    if f.take_shift_key("m") {
+        s.actions.push(Action::Other(
+            if s.playing {
+                frames::ops::MARKER_ADD
+            } else {
+                frames::ops::MARKER
+            }
+            .into(),
+        ));
+    }
+    // Shift+K: the drawing here marked key → breakdown → in-between → none (the current
+    // app's `markKind`)
+    if f.take_shift_key("k") {
+        let mark = s
+            .sheet
+            .tracks
+            .get(s.active_layer)
+            .and_then(|t| t.at(s.frame).map(|(i, _)| t.cels[i]))
+            .filter(|c| c.drawing != 0)
+            .map(|c| c.mark);
+        if let Some(m) = mark {
+            let next = match m {
+                Mark::None => frames::ops::KEY,
+                Mark::Key => frames::ops::BREAKDOWN,
+                Mark::Breakdown => frames::ops::IN_BETWEEN,
+                Mark::InBetween => frames::ops::CLEAR_MARK,
+            };
+            s.actions.push(Action::Other(next.into()));
+        }
+    }
+    if s.strips.range.is_some() && f.take_key("Escape", false) {
+        s.strips.range = None;
     }
     // (every press since the last pass: quick presses each step, none is lost)
     while f.take_key("Left", false) {
@@ -487,6 +570,7 @@ fn three(x0: f32, x1: f32, gap: f32, a: f32, b: f32, c: f32) -> (f32, f32, f32) 
 
 // ---- menus (dark, opened above what they're for: the strip is at the window's foot) ----
 
+#[derive(Debug)]
 enum M {
     Head(String),
     Item(String, String),
@@ -608,6 +692,7 @@ fn layer_option_picked(s: &mut State, layer: usize, picked: &str) {
 }
 
 fn onion_menu(s: &State) -> Vec<M> {
+    let o = &s.settings.onion;
     let mut v = vec![
         M::Head("Onion skin".into()),
         item(if s.onion { "Turn off" } else { "Turn on" }, "O"),
@@ -616,15 +701,30 @@ fn onion_menu(s: &State) -> Vec<M> {
     v.extend(
         ONION_RANGES
             .iter()
-            .enumerate()
-            .map(|(i, t)| item(t, check(s.strips.onion_range == i))),
+            .map(|(t, b, a)| item(t, check(o.before == *b && o.after == *a))),
     );
+    v.push(M::Sep);
+    v.extend(
+        ONION_STRENGTHS
+            .iter()
+            .map(|(t, x)| item(t, check((o.opacity - x).abs() < 0.01))),
+    );
+    v.push(M::Sep);
+    v.push(item(ONION_EVERY_LAYER, check(o.all_layers())));
+    v.push(item(ONION_KEYS_ONLY, check(o.keys_only)));
     v
 }
 
 fn onion_picked(s: &mut State, picked: &str) {
-    if let Some(i) = ONION_RANGES.iter().position(|t| *t == picked) {
-        s.strips.onion_range = i;
+    let o = &mut s.settings.onion;
+    if let Some((_, b, a)) = ONION_RANGES.iter().find(|(t, ..)| *t == picked) {
+        (o.before, o.after) = (*b, *a);
+    } else if let Some((_, x)) = ONION_STRENGTHS.iter().find(|(t, _)| *t == picked) {
+        o.opacity = *x;
+    } else if picked == ONION_EVERY_LAYER {
+        o.layers = if o.all_layers() { "active" } else { "all" }.into();
+    } else if picked == ONION_KEYS_ONLY {
+        o.keys_only = !o.keys_only;
     } else {
         s.onion = !s.onion;
     }
@@ -896,7 +996,19 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     hit(s, "strips/ruler", ruler);
     let res = act(f, id("strips/ruler"), ruler);
     let under = ((p.x - left) / cw).floor().max(0.0) as u32;
-    if res.clicked {
+    if res.held && p.pressed {
+        s.strips.scrubbing = true;
+    }
+    if s.strips.scrubbing {
+        // dragging along the frame numbers: the frame under the pointer, as it changes
+        let to = under.min(s.frames.saturating_sub(1));
+        if to != s.frame {
+            go_to(s, to);
+        }
+        if !p.down {
+            s.strips.scrubbing = false;
+        }
+    } else if res.clicked {
         go_to(s, under.min(s.frames.saturating_sub(1)));
     }
     if res.context {
@@ -910,6 +1022,36 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             f,
             Quad::rect(x, g.y + RULER_H - 4.0, (b + 1 - a) as f32 * cw, 4.0, SUN).clip(clip),
         );
+    }
+    // the frames pinned to the light table: blue, at the ruler's foot
+    for &fr in frames::light_table(s) {
+        let x = left + fr as f32 * cw;
+        put(
+            f,
+            Quad::rect(
+                x + 2.0,
+                g.y + RULER_H - 7.0,
+                (cw - 4.0).max(2.0),
+                4.0,
+                hex(0x3D6BFF),
+            )
+            .radius(2.0)
+            .clip(clip),
+        );
+    }
+    // the sync markers on this cut's frames (and their labels)
+    for (fr, label) in frames::cut_markers(s) {
+        let x = left + fr as f32 * cw;
+        put(
+            f,
+            Quad::rect(x, g.y + 2.0, 2.0, RULER_H - 4.0, CORAL)
+                .radius(1.0)
+                .clip(clip),
+        );
+        if !label.is_empty() {
+            let l = text(f, &ellipsize(&label, 18), 9.0, 600, CORAL);
+            text_at(f, &l, x + 4.0, g.y + 7.0);
+        }
     }
     for k in first..last {
         let fnum = k + 1;
@@ -1011,6 +1153,21 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         let bl = text(f, &k.to_string(), 11.0, 700, ON_DARK);
         text_at(f, &bl, badge.x + (20.0 - bl.width) / 2.0, ny);
 
+        // the picked frames (Shift+click), under the cels
+        if let Some((rl, r)) = s.strips.range
+            && rl == li
+        {
+            let r = r.clean();
+            let rx = left + r.from as f32 * cw;
+            put(
+                f,
+                Quad::rect(rx, ny - 13.0, r.len() as f32 * cw, 26.0, alpha(CORAL, 0.22))
+                    .radius(6.0)
+                    .border(1.5, alpha(CORAL, 0.9))
+                    .clip(clip),
+            );
+        }
+
         // the cels
         let numbers = s
             .sheet
@@ -1094,11 +1251,62 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             } else if visible.w >= ll.width + 8.0 {
                 text_at(f, &ll, tx, ny);
             }
-            if res.clicked {
-                s.active_layer = li;
-                go_to(s, start.min(s.frames.saturating_sub(1)));
+            // a press on a cel (not a static layer's) starts a drag: by its right edge its
+            // hold, elsewhere its place
+            if res.held && f.pointer().pressed && layer.kind == 'C' && !f.mods().shift {
+                let hold_edge = f.pointer().x >= cr.right() - EDGE;
+                s.strips.cel_drag = Some(CelDrag {
+                    layer: li,
+                    cel: n,
+                    hold: hold_edge && !blank,
+                    x0: f.pointer().x,
+                    hold0: hold,
+                    by: 0,
+                });
+            }
+            // (its right edge, as a grip, while the pointer is near it)
+            if res.hovered && !blank && layer.kind == 'C' && f.pointer().x >= cr.right() - EDGE {
+                put(
+                    f,
+                    Quad::rect(
+                        cr.right() - 3.0,
+                        cr.y + 4.0,
+                        2.0,
+                        cr.h - 8.0,
+                        alpha(ON_DARK, 0.7),
+                    )
+                    .radius(1.0)
+                    .clip(clip),
+                );
+            }
+            // (a drag that moved isn't a click)
+            let dragged = s.strips.cel_drag.is_some_and(|d| d.by != 0);
+            if res.clicked && !dragged {
+                // the frame under the pointer, in this cel
+                let at = start
+                    + (((f.pointer().x - cr.x) / cw).floor().max(0.0) as u32)
+                        .min(hold.saturating_sub(1));
+                if f.mods().shift {
+                    // from the range's start (or the playhead) to here
+                    let from = match s.strips.range {
+                        Some((l, r)) if l == li => r.from,
+                        _ => s.frame,
+                    };
+                    s.strips.range = Some((li, frames::FrameRange { from, to: at }));
+                    s.active_layer = li;
+                } else {
+                    s.strips.range = None;
+                    s.active_layer = li;
+                    go_to(s, start.min(s.frames.saturating_sub(1)));
+                }
             }
             if res.context {
+                // a right-click outside the picked frames is about that cel alone
+                if s.strips.range.is_some_and(|(l, r)| {
+                    l != li || !(start..start + hold).any(|fr| r.contains(fr))
+                }) {
+                    s.strips.range = None;
+                }
                 s.active_layer = li;
                 s.strips.menu_layer = li;
                 s.strips.menu_drawing = n;
@@ -1107,6 +1315,37 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             }
         }
     }
+    // a cel being dragged: its hold follows the pointer; its place is dropped on letting go
+    if let Some(mut d) = s.strips.cel_drag {
+        let p = f.pointer();
+        let by = ((p.x - d.x0) / cw).round() as i64;
+        if by != d.by {
+            d.by = by;
+            if d.hold {
+                let h = (d.hold0 as i64 + by).clamp(1, frames::Track::HOLD_MAX as i64);
+                s.active_layer = d.layer;
+                s.actions
+                    .push(Action::Other(format!("{}{} {h}", ops::SET_HOLD, d.cel)));
+            }
+            s.strips.cel_drag = Some(d);
+        }
+        if !p.down {
+            s.strips.cel_drag = None;
+            if !d.hold
+                && d.by != 0
+                && let Some(t) = s.sheet.tracks.get(d.layer)
+                && d.cel < t.cels.len()
+            {
+                let to = t.drop_place(d.cel, d.by);
+                if to != d.cel {
+                    s.active_layer = d.layer;
+                    s.actions
+                        .push(Action::Other(format!("{}{} {to}", ops::MOVE_CEL, d.cel)));
+                }
+            }
+        }
+    }
+
     // the sound: a row a clip
     let y = sound_rows(f, s, g, rh, left, clip, (fx, cw));
     // the playhead, over the ruler and every row
@@ -1138,8 +1377,31 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     }
     let items = ruler_menu(s, s.strips.menu_frame);
     if let Some(p) = show_menu(f, "strips/ruler-menu", &items) {
-        go_to(s, s.strips.menu_frame);
-        s.actions.push(Action::Other(p));
+        if p == ops::MARKERS {
+            let at = f.pointer();
+            open_above(
+                f,
+                "strips/markers-menu",
+                &markers_menu(s),
+                at.x,
+                at.y,
+                strip,
+            );
+        } else {
+            go_to(s, s.strips.menu_frame);
+            s.actions.push(Action::Other(p));
+        }
+    }
+    let items = markers_menu(s);
+    if let Some(p) = show_menu(f, "strips/markers-menu", &items) {
+        let list = frames::cut_markers(s);
+        if let Some(i) = items[1..]
+            .iter()
+            .position(|m| matches!(m, M::Item(t, _) if *t == p))
+            && let Some((fr, _)) = list.get(i)
+        {
+            go_to(s, *fr);
+        }
     }
 }
 
@@ -1324,12 +1586,50 @@ fn ruler_menu(s: &State, frame: u32) -> Vec<M> {
         Some((a, b)) => format!("Frames {}–{} ×", a + 1, b + 1),
         None => String::new(),
     };
-    vec![
+    let marked = frames::cut_markers(s).iter().any(|(f, _)| *f == frame);
+    let mut v = vec![
         M::Head(format!("Frame {}", frame + 1)),
         item(ops::LOOP_FROM, "In"),
         item(ops::LOOP_TO, "Out"),
         item(ops::CLEAR_LOOP, &range),
-    ]
+        M::Sep,
+        item(
+            if marked { ops::MARKER_OFF } else { ops::MARKER },
+            "Shift+M",
+        ),
+    ];
+    if !frames::cut_markers(s).is_empty() {
+        v.push(item(ops::MARKERS, ""));
+    }
+    // the light table
+    v.push(M::Sep);
+    let pins = frames::light_table(s);
+    v.push(item(
+        if pins.contains(&frame) {
+            ops::UNPIN
+        } else {
+            ops::PIN
+        },
+        "",
+    ));
+    if !pins.is_empty() {
+        v.push(item(ops::UNPIN_ALL, &pins.len().to_string()));
+    }
+    v
+}
+
+/// This cut's markers, to go to one: "Frame n" (and its label) each.
+fn markers_menu(s: &State) -> Vec<M> {
+    let mut v = vec![M::Head("Markers".into())];
+    for (f, label) in frames::cut_markers(s) {
+        let t = if label.is_empty() {
+            format!("Frame {}", f + 1)
+        } else {
+            format!("Frame {} · {label}", f + 1)
+        };
+        v.push(item(&t, ""));
+    }
+    v
 }
 
 fn frame_menu(s: &State, layer: usize, drawing: usize) -> Vec<M> {
@@ -1343,6 +1643,14 @@ fn frame_menu(s: &State, layer: usize, drawing: usize) -> Vec<M> {
         }
         _ => format!("Static · {name}"),
     };
+    // with frames picked (Shift+click) on this layer, the frame tools work on them
+    let head = match s.strips.range {
+        Some((l, r)) if l == layer => {
+            let r = r.clean();
+            format!("Frames {}–{} · {name}", r.from + 1, r.to + 1)
+        }
+        _ => head,
+    };
     vec![
         M::Head(head),
         item(ops::REMOVE_DRAWING, "⌫"),
@@ -1351,11 +1659,17 @@ fn frame_menu(s: &State, layer: usize, drawing: usize) -> Vec<M> {
         M::Sep,
         item(ops::COPY_FRAMES, "Alt+C"),
         item(ops::PASTE_FRAMES, "Alt+V"),
+        item(ops::DUPLICATE_FRAMES, "Shift+D"),
+        item(ops::REVERSE, ""),
+        item(ops::CYCLE[0], ""),
+        item(ops::CYCLE[1], ""),
+        item(ops::CYCLE[2], ""),
+        item(ops::CYCLE_BACK, ""),
         item(ops::BOIL, ""),
     ]
 }
 
-fn ellipsize(s: &str, n: usize) -> String {
+pub(crate) fn ellipsize(s: &str, n: usize) -> String {
     if s.chars().count() <= n {
         s.to_string()
     } else {
@@ -1412,6 +1726,123 @@ fn show_items(s: &State) -> Vec<M> {
     v
 }
 
+/// The stage view's menu: the presets, then stages picked one by one (a custom view).
+fn stage_items(s: &State) -> Vec<M> {
+    let mut v = vec![M::Head("Show on the canvas".into())];
+    v.extend(
+        frames::VIEW_PRESETS
+            .iter()
+            .map(|(id, n, _)| item(n, check(s.stage_view == *id))),
+    );
+    // (only the stages the project's layers are in)
+    let used: Vec<&(&str, &str)> = frames::STAGE_NAMES
+        .iter()
+        .filter(|(k, _)| s.stages.values().any(|x| x == k))
+        .collect();
+    if used.is_empty() {
+        return v;
+    }
+    v.push(M::Sep);
+    v.push(M::Head("Or these stages".into()));
+    v.extend(used.iter().map(|(k, n)| {
+        item(
+            &stage_layers(n),
+            check(s.stage_view == "custom" && s.view_custom.iter().any(|c| c == k)),
+        )
+    }));
+    // the light table: a stage the view leaves out, faintly under it
+    let wanted = frames::view_stages(s);
+    let under: Vec<&&(&str, &str)> = used
+        .iter()
+        .filter(|(k, _)| wanted.as_ref().is_some_and(|w| !w.iter().any(|x| x == k)))
+        .collect();
+    if under.is_empty() && s.table_stage.is_none() {
+        return v;
+    }
+    v.push(M::Sep);
+    v.push(M::Head("Light table under the view".into()));
+    v.push(item(TABLE_OFF, check(s.table_stage.is_none())));
+    v.extend(under.iter().map(|(k, n)| {
+        item(
+            &format!("{TABLE_UNDER}{n}"),
+            check(s.table_stage.as_deref() == Some(*k)),
+        )
+    }));
+    if s.table_stage.is_some() {
+        v.extend(TABLE_OPACITIES.iter().map(|o| {
+            item(
+                &format!("{TABLE_AT}{}%", (o * 100.0).round()),
+                check((s.table_opacity - o).abs() < 0.01),
+            )
+        }));
+    }
+    v
+}
+
+const TABLE_OFF: &str = "No light table";
+const TABLE_UNDER: &str = "Under: ";
+const TABLE_AT: &str = "Light table at ";
+const TABLE_OPACITIES: [f32; 4] = [0.25, 0.5, 0.75, 1.0];
+
+/// A stage in the custom half of the stage menu ("Rough layers").
+fn stage_layers(n: &str) -> String {
+    match n {
+        "Tone lines" => "Tone-line layers".into(),
+        n => format!("{n} layers"),
+    }
+}
+
+/// A stage view picked: a preset, or a stage put in (or out of) the custom view; the
+/// active layer moved into the view when it's left out.
+fn stage_picked(s: &mut State, p: &str) {
+    if p == TABLE_OFF {
+        s.table_stage = None;
+        return;
+    }
+    if let Some(n) = p.strip_prefix(TABLE_UNDER) {
+        s.table_stage = frames::STAGE_NAMES
+            .iter()
+            .find(|(_, x)| *x == n)
+            .map(|(k, _)| k.to_string());
+        return;
+    }
+    if let Some(o) = p
+        .strip_prefix(TABLE_AT)
+        .and_then(|o| o.trim_end_matches('%').parse::<f32>().ok())
+    {
+        s.table_opacity = (o / 100.0).clamp(0.05, 1.0);
+        return;
+    }
+    if let Some((id, ..)) = frames::VIEW_PRESETS.iter().find(|(_, n, _)| *n == p) {
+        s.stage_view = id.to_string();
+    } else if let Some((k, _)) = frames::STAGE_NAMES
+        .iter()
+        .find(|(_, n)| stage_layers(n) == p)
+    {
+        if s.stage_view != "custom" {
+            // (from what the view shows now, as the current app's ticks)
+            s.view_custom = frames::view_stages(s)
+                .unwrap_or_else(|| ppstudio::STAGES.iter().map(|x| x.to_string()).collect());
+            s.stage_view = "custom".into();
+        }
+        if let Some(i) = s.view_custom.iter().position(|c| c == k) {
+            s.view_custom.remove(i);
+        } else {
+            s.view_custom.push(k.to_string());
+        }
+    }
+    let hidden = frames::view_hidden_layers(s);
+    let active = s.sheet.tracks.get(s.active_layer).map(|t| t.layer);
+    if active.is_some_and(|a| hidden.contains(&a))
+        // (the top paint layer it shows: not an adjustment layer)
+        && let Some(i) = (0..s.sheet.tracks.len()).find(|&i| {
+            !hidden.contains(&s.sheet.tracks[i].layer) && !s.layers.get(i).is_some_and(|l| l.adjust)
+        })
+    {
+        s.active_layer = i;
+    }
+}
+
 fn play_items(s: &State) -> Vec<M> {
     let mut v = vec![M::Head("Play".into())];
     v.extend(
@@ -1456,7 +1887,9 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
     let show = show_label(s.strips.show);
     let show_w = dropdown(f, "", None, None, Some(show), RAISED, ON_DARK).0;
     let cam_w = dropdown(f, "", None, Some((CAMERA, 16.0)), None, RAISED, ON_DARK).0;
-    let view_w = onion_w + show_w + cam_w + 2.0 * gap;
+    let stage = format!("Stage: {}", frames::view_name(s));
+    let stage_w = dropdown(f, "", None, None, Some(&stage), RAISED, ON_DARK).0;
+    let view_w = onion_w + show_w + stage_w + cam_w + 3.0 * gap;
     let loop_w = dropdown(f, "", None, Some((LOOP, 14.0)), None, RAISED, ON_DARK).0;
     let fps = format!("{} fps", s.fps);
     let fps_w = dropdown(f, "", None, None, Some(&fps), RAISED, ON_DARK).0;
@@ -1523,6 +1956,24 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
     hit(s, "strips/show", r);
     menu_button(f, s, "strips/show-menu", res, &show_items(s), r, strip);
     x += show_w + gap;
+    // the stage view (the canvas shows these stages' layers; layers with none always show)
+    let (stage_bg, stage_fg) = if s.stage_view == "all" {
+        (RAISED, ON_DARK)
+    } else {
+        (hex(0x3D6BFF), WHITE)
+    };
+    let (_, res, r) = dropdown(
+        f,
+        "strips/stage",
+        Some((x, cy)),
+        None,
+        Some(&stage),
+        stage_bg,
+        stage_fg,
+    );
+    hit(s, "strips/stage", r);
+    menu_button(f, s, "strips/stage-menu", res, &stage_items(s), r, strip);
+    x += stage_w + gap;
     // the camera: its frame over the canvas on or off; ▾ or a right-click: the cut's camera
     // (the Cut window)
     let shown = s.cuts.show_camera && (s.cuts.open_cut().camera.is_some() || s.cuts.safe_areas);
@@ -1660,6 +2111,9 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
     }
     if let Some(p) = show_menu(f, "strips/show-menu", &show_items(s)) {
         s.strips.show = SHOW.iter().position(|t| *t == p).unwrap_or(0);
+    }
+    if let Some(p) = show_menu(f, "strips/stage-menu", &stage_items(s)) {
+        stage_picked(s, &p);
     }
     if let Some(p) = show_menu(f, "strips/play-menu", &play_items(s)) {
         if let Some(i) = PLAY_RANGES.iter().position(|t| *t == p) {
@@ -2245,6 +2699,7 @@ impl OpenAny for Frame<'_> {
             "strips/ruler-menu",
             "strips/onion-menu",
             "strips/show-menu",
+            "strips/stage-menu",
             "strips/play-menu",
             "strips/fps-menu",
             "strips/layer-pick",
@@ -2424,6 +2879,181 @@ mod tests {
     }
 
     #[test]
+    fn shift_click_picks_frames_and_the_frame_keys_ask_for_their_tools() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        // a plain click on a cel: no range
+        h.click("strips/cel/1/0");
+        assert_eq!(h.s.strips.range, None);
+        let from = h.s.frame;
+        // Shift+click on a later cel: from the playhead to the frame clicked
+        h.ui.set_mods(pencilpilot_ui::ui::Held {
+            shift: true,
+            ..Default::default()
+        });
+        let r = h.at("strips/cel/1/2");
+        h.click_at(r.x + 2.0, r.y + r.h / 2.0);
+        h.ui.set_mods(Default::default());
+        let (layer, picked) = h.s.strips.range.expect("picked");
+        assert_eq!(layer, 1);
+        assert_eq!(picked.from, from);
+        assert!(picked.to > picked.from, "{picked:?}");
+        h.take();
+        // the cel menu says so; the frame tools are there
+        h.right_click("strips/cel/1/2");
+        let items = frame_menu(&h.s, 1, 2);
+        assert!(
+            matches!(&items[0], M::Head(t) if t.starts_with("Frames ")),
+            "{:?}",
+            items[0]
+        );
+        for name in [
+            ops::DUPLICATE_FRAMES,
+            ops::REVERSE,
+            ops::CYCLE[0],
+            ops::CYCLE_BACK,
+        ] {
+            assert!(
+                items
+                    .iter()
+                    .any(|m| matches!(m, M::Item(n, ..) if n == name)),
+                "{name} in the menu"
+            );
+        }
+        h.ui.pointer_moved(4.0, 4.0);
+        h.ui.key(pencilpilot_ui::ui::Key {
+            name: "Escape".into(),
+            text: None,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        });
+        h.pass();
+        h.pass();
+        // Alt+C, Alt+V, Shift+D
+        let key = |h: &mut H, name: &str, shift: bool, alt: bool| {
+            h.ui.key(pencilpilot_ui::ui::Key {
+                name: name.into(),
+                text: None,
+                ctrl: false,
+                shift,
+                alt,
+            });
+            h.pass();
+        };
+        h.take();
+        key(&mut h, "c", false, true);
+        key(&mut h, "v", false, true);
+        key(&mut h, "D", true, false);
+        assert_eq!(
+            h.take(),
+            vec![
+                Action::Other(ops::COPY_FRAMES.into()),
+                Action::Other(ops::PASTE_FRAMES.into()),
+                Action::Other(ops::DUPLICATE_FRAMES.into()),
+            ]
+        );
+        // Shift+K: the next mark for the drawing here
+        let here = h.s.sheet.tracks[h.s.active_layer]
+            .at(h.s.frame)
+            .map(|(i, _)| h.s.sheet.tracks[h.s.active_layer].cels[i]);
+        key(&mut h, "K", true, false);
+        if let Some(c) = here.filter(|c| c.drawing != 0) {
+            let want = match c.mark {
+                Mark::None => ops::KEY,
+                Mark::Key => ops::BREAKDOWN,
+                Mark::Breakdown => ops::IN_BETWEEN,
+                Mark::InBetween => ops::CLEAR_MARK,
+            };
+            assert_eq!(h.take(), vec![Action::Other(want.into())]);
+        }
+        // Shift+M: a marker here
+        h.take();
+        key(&mut h, "M", true, false);
+        assert_eq!(h.take(), vec![Action::Other(ops::MARKER.into())]);
+        // Escape lets the picked frames go
+        h.s.strips.range = Some((1, frames::FrameRange { from: 0, to: 3 }));
+        key(&mut h, "Escape", false, false);
+        assert_eq!(h.s.strips.range, None);
+    }
+
+    #[test]
+    fn cels_are_dragged_by_their_edge_or_whole_and_the_ruler_scrubs() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        // layer 1's second drawing: its right edge dragged two frames right
+        let r = h.at("strips/cel/1/1");
+        let hold0 = spans(&h.s, 1)[1].1;
+        let cw = h.s.frame_width.clamp(ZOOM_MIN, ZOOM_MAX);
+        let y = r.y + r.h / 2.0;
+        h.ui.pointer_moved(r.right() - 2.0, y);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.take();
+        h.ui.pointer_moved(r.right() - 2.0 + 2.0 * cw, y);
+        h.pass();
+        assert!(h.s.strips.dragging_cel());
+        assert_eq!(
+            h.take(),
+            vec![Action::Other(format!("{}1 {}", ops::SET_HOLD, hold0 + 2))],
+            "held two frames longer, live"
+        );
+        h.ui.pointer_button(false);
+        h.pass();
+        assert!(!h.s.strips.dragging_cel());
+        assert!(
+            h.take().is_empty(),
+            "letting go of a hold drag asks for nothing more"
+        );
+        // the same cel by its middle, back past the first one's middle: dropped before it
+        let r = h.at("strips/cel/1/1");
+        let x = r.x + r.w / 2.0;
+        let first = spans(&h.s, 1)[0].1 as f32;
+        h.ui.pointer_moved(x, y);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.ui.pointer_moved(x - (first / 2.0 + 2.0) * cw - r.w / 2.0, y);
+        h.pass();
+        h.take();
+        h.ui.pointer_button(false);
+        h.pass();
+        assert_eq!(
+            h.take(),
+            vec![Action::Other(format!("{}1 0", ops::MOVE_CEL))]
+        );
+        // a press and let go without moving is still a click (to the cel's first frame)
+        h.click("strips/cel/1/2");
+        assert!(h.take().iter().any(|a| matches!(a, Action::GoToFrame(_))));
+        // the ruler: dragged along, the frame follows
+        let r = h.at("strips/ruler");
+        let left = r.x;
+        h.ui.pointer_moved(left + 3.5 * cw, r.y + r.h / 2.0);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.take();
+        for k in [5.5, 9.5, 12.5] {
+            h.ui.pointer_moved(left + k * cw, r.y + r.h / 2.0);
+            h.pass();
+        }
+        h.ui.pointer_button(false);
+        h.pass();
+        let frames: Vec<u32> = h
+            .take()
+            .into_iter()
+            .filter_map(|a| match a {
+                Action::GoToFrame(f) => Some(f),
+                _ => None,
+            })
+            .collect();
+        assert!(frames.len() >= 2, "{frames:?}");
+    }
+
+    #[test]
     fn the_scene_and_cut_trays_list_and_switch_them() {
         use crate::shell::engine::frames::cuts::ops as cops;
         let Some(mut h) = H::new(Workspace::Animate) else {
@@ -2567,7 +3197,10 @@ mod tests {
         assert!(h.ui.overlay_open(), "the onion skin menu opened");
         let items = onion_menu(&h.s);
         h.pick(&items, r.x, r.y, 3); // the head, Turn off, a separator, then the ranges
-        assert_eq!(h.s.strips.onion_range, 0);
+        assert_eq!(
+            (h.s.settings.onion.before, h.s.settings.onion.after),
+            (1, 1)
+        );
         assert!(!h.ui.overlay_open());
 
         let Some(mut h) = H::new(Workspace::Draw) else {
@@ -2602,6 +3235,60 @@ mod tests {
         let items = show_items(&h.s);
         h.pick(&items, r.x, r.y, 3);
         assert_eq!(h.s.strips.show, 2);
+        // Stage ▾: Final (a preset), then the custom view's stages
+        // (the harness has no engine: the layers given ids)
+        for (i, t) in h.s.sheet.tracks.iter_mut().enumerate() {
+            t.layer = 100 + i as u32;
+        }
+        let (l0, l1) = (h.s.sheet.tracks[0].layer, h.s.sheet.tracks[1].layer);
+        h.s.stages.insert(l0, "rough".into());
+        h.s.stages.insert(l1, "clean".into());
+        h.click("strips/stage");
+        let r = h.at("strips/stage");
+        let items = stage_items(&h.s);
+        let at = |items: &[M], t: &str| {
+            items
+                .iter()
+                .position(|m| matches!(m, M::Item(x, _) if x == t))
+                .unwrap_or_else(|| panic!("{t} in {items:?}"))
+        };
+        h.pick(&items, r.x, r.y, at(&items, "Final"));
+        assert_eq!(h.s.stage_view, "final");
+        h.pass();
+        h.click("strips/stage");
+        let r = h.at("strips/stage");
+        let items = stage_items(&h.s);
+        h.pick(&items, r.x, r.y, at(&items, "Rough layers"));
+        assert_eq!(h.s.stage_view, "custom");
+        // (ticked from Final: its stages and the roughs, as the current app's)
+        assert_eq!(
+            h.s.view_custom,
+            ["clean", "flats", "shade", "comp", "rough"]
+        );
+        // the light table: the roughs under a clean-up view
+        h.pass();
+        h.click("strips/stage");
+        let r = h.at("strips/stage");
+        let items = stage_items(&h.s);
+        h.pick(&items, r.x, r.y, at(&items, "Clean-up"));
+        h.pass();
+        h.click("strips/stage");
+        let r = h.at("strips/stage");
+        let items = stage_items(&h.s);
+        h.pick(&items, r.x, r.y, at(&items, "Under: Rough"));
+        assert_eq!(h.s.table_stage.as_deref(), Some("rough"));
+        h.pass();
+        h.click("strips/stage");
+        let r = h.at("strips/stage");
+        let items = stage_items(&h.s);
+        h.pick(&items, r.x, r.y, at(&items, "Light table at 25%"));
+        assert_eq!(h.s.table_opacity, 0.25);
+        h.pass();
+        h.click("strips/stage");
+        let r = h.at("strips/stage");
+        let items = stage_items(&h.s);
+        h.pick(&items, r.x, r.y, at(&items, "All"));
+        assert_eq!(h.s.stage_view, "all");
         // a layer's name: a click picks it, a right-click opens its options
         h.click("strips/layer/2");
         assert_eq!(h.s.active_layer, 2);
@@ -2824,6 +3511,7 @@ mod tests {
                 text: None,
                 ctrl: false,
                 shift: false,
+                alt: false,
             });
             h.pass();
         };

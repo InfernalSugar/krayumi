@@ -1,0 +1,171 @@
+{
+ "canvas_shows": [
+  true,
+  true,
+  true,
+  false
+ ],
+ "pass": false,
+ "rows": [
+  {
+   "current_app": [
+    true,
+    true,
+    true,
+    false
+   ],
+   "file": "/home/infernalsugar/Drive/Projects/pp-b5-qa/target/b5qa/out/b5-export/every/walk_0001.png",
+   "layers": [
+    "Clean",
+    "Tie-down",
+    "Rough",
+    "Background"
+   ],
+   "light_table_pixels": 0,
+   "native": [
+    true,
+    true,
+    true,
+    false
+   ],
+   "same": true,
+   "show": "every"
+  },
+  {
+   "files_written": 48,
+   "names": [
+    "walk_0001.png",
+    "walk_0002.png",
+    "walk_0003.png",
+    "walk_0004.png"
+   ],
+   "show": "every"
+  },
+  {
+   "current_app": [
+    true,
+    false,
+    true,
+    false
+   ],
+   "file": "/home/infernalsugar/Drive/Projects/pp-b5-qa/target/b5qa/out/b5-export/final/walk_0001.png",
+   "layers": [
+    "Clean",
+    "Tie-down",
+    "Rough",
+    "Background"
+   ],
+   "light_table_pixels": 0,
+   "native": [
+    true,
+    false,
+    true,
+    false
+   ],
+   "same": true,
+   "show": "final"
+  },
+  {
+   "files_written": 48,
+   "names": [
+    "walk_0001.png",
+    "walk_0002.png",
+    "walk_0003.png",
+    "walk_0004.png"
+   ],
+   "show": "final"
+  },
+  {
+   "current_app": [
+    false,
+    true,
+    true,
+    false
+   ],
+   "file": "/home/infernalsugar/Drive/Projects/pp-b5-qa/target/b5qa/out/b5-export/view/walk_0001.png",
+   "layers": [
+    "Clean",
+    "Tie-down",
+    "Rough",
+    "Background"
+   ],
+   "light_table_pixels": 0,
+   "native": [
+    false,
+    true,
+    true,
+    false
+   ],
+   "same": true,
+   "show": "view"
+  },
+  {
+   "files_written": 48,
+   "names": [
+    "walk_0001.png",
+    "walk_0002.png",
+    "walk_0003.png",
+    "walk_0004.png"
+   ],
+   "show": "view"
+  },
+  {
+   "current_app": [
+    false,
+    true,
+    true,
+    false
+   ],
+   "file": "/home/infernalsugar/Drive/Projects/pp-b5-qa/target/b5qa/out/b5-export/each/walk_Tie-down_0001.png",
+   "layers": [
+    "Clean",
+    "Tie-down",
+    "Rough",
+    "Background"
+   ],
+   "light_table_pixels": 0,
+   "native": [
+    false,
+    true,
+    false,
+    false
+   ],
+   "same": false,
+   "show": "each"
+  },
+  {
+   "current_app": [
+    true,
+    false,
+    true,
+    false
+   ],
+   "file": "/home/infernalsugar/Drive/Projects/pp-b5-qa/target/b5qa/out/b5-export/each/walk_Clean-up_0001.png",
+   "layers": [
+    "Clean",
+    "Tie-down",
+    "Rough",
+    "Background"
+   ],
+   "light_table_pixels": 0,
+   "native": [
+    true,
+    false,
+    false,
+    false
+   ],
+   "same": false,
+   "show": "each"
+  },
+  {
+   "files_written": 96,
+   "names": [
+    "walk_Clean-up_0001.png",
+    "walk_Clean-up_0002.png",
+    "walk_Clean-up_0003.png",
+    "walk_Clean-up_0004.png"
+   ],
+   "show": "each"
+  }
+ ]
+}

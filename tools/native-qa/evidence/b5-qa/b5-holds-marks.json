@@ -1,0 +1,15 @@
+{
+ "cycled_drawing_marks_after_key_on_second": [
+  "None",
+  "Key"
+ ],
+ "hold_0": 1,
+ "hold_1500": 999,
+ "pass": true,
+ "shift_k": [
+  "Key",
+  "Breakdown",
+  "InBetween",
+  "None"
+ ]
+}

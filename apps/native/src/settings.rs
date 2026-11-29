@@ -37,6 +37,94 @@ pub struct Smoothing {
     pub smudge: f32,
 }
 
+/// The onion skin (the current app's `OnionSettings`, under `onion`): the drawings before
+/// and after, how faint, in what colours, on which layers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "serde_json::Value")]
+pub struct Onion {
+    pub on: bool,
+    /// drawings shown before and after (0–5)
+    pub before: u32,
+    pub after: u32,
+    /// the nearest one's opacity (0.05–1); farther ones fade
+    pub opacity: f32,
+    pub before_colour: String,
+    pub after_colour: String,
+    /// "active": the active layer's drawings; "all": every layer's
+    pub layers: String,
+    /// only keys and breakdowns (the drawings an in-between is drawn from)
+    pub keys_only: bool,
+}
+
+impl Default for Onion {
+    fn default() -> Onion {
+        Onion {
+            on: false,
+            before: 1,
+            after: 1,
+            opacity: 0.6,
+            before_colour: "#e0453a".into(),
+            after_colour: "#22a05a".into(),
+            layers: "active".into(),
+            keys_only: false,
+        }
+    }
+}
+
+/// Read as the current app's `cleanOnion` reads it: each field on its own (a number out of
+/// range clamped, before and after rounded), anything else its default.
+impl From<serde_json::Value> for Onion {
+    fn from(v: serde_json::Value) -> Onion {
+        let d = Onion::default();
+        let n = |k: &str, d: f64, lo: f64, hi: f64| {
+            v.get(k)
+                .and_then(|x| x.as_f64())
+                .filter(|x| x.is_finite())
+                .map_or(d, |x| x.clamp(lo, hi))
+        };
+        let colour = |k: &str, d: &str| {
+            v.get(k)
+                .and_then(|x| x.as_str())
+                .filter(|c| {
+                    c.len() == 7
+                        && c.starts_with('#')
+                        && c[1..].bytes().all(|b| b.is_ascii_hexdigit())
+                })
+                .map_or(d.to_string(), str::to_string)
+        };
+        Onion {
+            on: v.get("on").and_then(|x| x.as_bool()).unwrap_or(d.on),
+            // (JavaScript's Math.round: a half rounds up)
+            before: (n("before", d.before as f64, 0.0, 5.0) + 0.5).floor() as u32,
+            after: (n("after", d.after as f64, 0.0, 5.0) + 0.5).floor() as u32,
+            opacity: n("opacity", d.opacity as f64, 0.05, 1.0) as f32,
+            before_colour: colour("beforeColour", &d.before_colour),
+            after_colour: colour("afterColour", &d.after_colour),
+            layers: if v.get("layers").and_then(|x| x.as_str()) == Some("all") {
+                "all".into()
+            } else {
+                "active".into()
+            },
+            keys_only: v.get("keysOnly").and_then(|x| x.as_bool()) == Some(true),
+        }
+    }
+}
+
+impl Onion {
+    /// A colour setting as 0xRRGGBB (its default when it isn't `#rrggbb`).
+    pub fn rgb(text: &str, default: u32) -> u32 {
+        text.strip_prefix('#')
+            .filter(|h| h.len() == 6)
+            .and_then(|h| u32::from_str_radix(h, 16).ok())
+            .unwrap_or(default)
+    }
+
+    /// Every layer's drawings, not the active one's alone.
+    pub fn all_layers(&self) -> bool {
+        self.layers == "all"
+    }
+}
+
 /// What the pointer shows over the canvas with a painting tool (the current app's cursor).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -111,6 +199,8 @@ pub struct Settings {
     pub pressure_firmness: f32,
     /// steady lines, per painting tool
     pub smoothing: Smoothing,
+    /// the onion skin
+    pub onion: Onion,
     /// the pointer over the canvas; kept while a stroke is drawn; a brush too small to
     /// outline shows a crosshair (off: a dot)
     pub cursor: Cursor,
@@ -159,6 +249,7 @@ impl Default for Settings {
             zoom_speed: 1.0,
             pressure_firmness: 1.0,
             smoothing: Smoothing::default(),
+            onion: Onion::default(),
             cursor: Cursor::Outline,
             cursor_while_painting: true,
             crosshair_when_small: false,
@@ -211,6 +302,21 @@ impl Settings {
             &mut self.smoothing.smudge,
         ] {
             *v = finite(*v, 0.0).clamp(0.0, 1.0);
+        }
+        // the onion skin, as the current app's `cleanOnion`
+        let o = &mut self.onion;
+        o.before = o.before.min(5);
+        o.after = o.after.min(5);
+        o.opacity = finite(o.opacity, 0.6).clamp(0.05, 1.0);
+        let hex = |c: &str| c.len() == 7 && Onion::rgb(c, u32::MAX) != u32::MAX;
+        if !hex(&o.before_colour) {
+            o.before_colour = Onion::default().before_colour;
+        }
+        if !hex(&o.after_colour) {
+            o.after_colour = Onion::default().after_colour;
+        }
+        if o.layers != "all" {
+            o.layers = "active".into();
         }
         // (an old top of 6.06× is the new top, as the current app moves it)
         self.max_brush_size = if self.max_brush_size == 6.06 {

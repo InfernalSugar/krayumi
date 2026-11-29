@@ -200,12 +200,15 @@ fn corner(s: &State) -> String {
         }
         Workspace::Draw | Workspace::Animate if s.onion => {
             // as the engine shows it (frames::onion_entries)
-            let (before, after) = match s.strips.onion_range {
-                0 => (1, 1),
-                1 => (2, 1),
-                _ => (2, 2),
-            };
-            format!("Onion skin: {before} before · {after} after")
+            let o = &s.settings.onion;
+            let mut t = format!("Onion skin: {} before · {} after", o.before, o.after);
+            if o.all_layers() {
+                t.push_str(" · every layer");
+            }
+            if o.keys_only {
+                t.push_str(" · keys");
+            }
+            t
         }
         _ => "Onion skin off".into(),
     }

@@ -1,0 +1,327 @@
+{
+ "cases": 3000,
+ "differ": 436,
+ "examples": [
+  {
+   "adjust": true,
+   "current": "comp",
+   "lines": false,
+   "name": "Tiedown_tone",
+   "native": "tiedown",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "comp",
+   "lines": false,
+   "name": "down/Clean up_tie_down-background",
+   "native": "tiedown",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": false,
+   "name": "downs#tie-highlight) tone line (Tones)",
+   "native": "tone",
+   "static": true
+  },
+  {
+   "adjust": false,
+   "current": "comp",
+   "lines": true,
+   "name": "Sketches_Line art2 (compositing)",
+   "native": "rough",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": false,
+   "name": "highlight tiedowns\u00fcber",
+   "native": "shade",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": null,
+   "lines": false,
+   "name": "Storyboard_background (tonelinebg",
+   "native": "board",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "clean",
+   "lines": true,
+   "name": "tie_down#sky",
+   "native": "tiedown",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "comp",
+   "lines": false,
+   "name": "\u00f1/bg#tie_down",
+   "native": "tiedown",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tone",
+   "lines": false,
+   "name": "story board_downs-toneline",
+   "native": "board",
+   "static": true
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": false,
+   "name": "compositing  line  shading) tie",
+   "native": "shade",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": null,
+   "lines": false,
+   "name": "tie_guides) guide_bg",
+   "native": "rough",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "rough",
+   "lines": false,
+   "name": "Layer  caf\u00e9picture Tones (sky)",
+   "native": "shade",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": null,
+   "lines": false,
+   "name": "ink_BG_sky",
+   "native": "comp",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "rough",
+   "lines": false,
+   "name": "rough\u00e9 (comp)",
+   "native": "comp",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": null,
+   "lines": false,
+   "name": "BG_sky) 2",
+   "native": "comp",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": false,
+   "name": "tie",
+   "native": null,
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": false,
+   "name": "Tie/walk#Bob",
+   "native": "comp",
+   "static": true
+  },
+  {
+   "adjust": false,
+   "current": "clean",
+   "lines": true,
+   "name": "Lines/BG_sky",
+   "native": "comp",
+   "static": true
+  },
+  {
+   "adjust": false,
+   "current": null,
+   "lines": false,
+   "name": "tie_down",
+   "native": "tiedown",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": null,
+   "lines": false,
+   "name": "\u00e9_BG_skyFlats",
+   "native": "comp",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "clean",
+   "lines": true,
+   "name": "Cleanup_\u00f1  caf\u00e9 (BG_sky",
+   "native": "comp",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": false,
+   "name": "Sketches_ink (tie-down#walk",
+   "native": "rough",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "shade",
+   "lines": false,
+   "name": "Tones#ROUGHS_Storyboard  comp",
+   "native": "board",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "clean",
+   "lines": true,
+   "name": "compositing_\u00fcber",
+   "native": "comp",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": false,
+   "name": "Tie",
+   "native": null,
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": null,
+   "lines": false,
+   "name": "compositingBoards_Tiedown",
+   "native": "tiedown",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": false,
+   "name": "Tie  bg.colour.\u00e9 (caf\u00e9)",
+   "native": "flats",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "shade",
+   "lines": false,
+   "name": "Tone lines_caf\u00e9  Shadows_walk",
+   "native": "tone",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": false,
+   "name": " tie/Layer line ",
+   "native": "clean",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "clean",
+   "lines": false,
+   "name": "Layertiedowns (Cleanup (BG_sky)",
+   "native": "comp",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "clean",
+   "lines": false,
+   "name": "ink-Storyboard_tone line",
+   "native": "board",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": true,
+   "name": "Tie/sketchSketches",
+   "native": "clean",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": false,
+   "name": "Tie ()",
+   "native": null,
+   "static": false
+  },
+  {
+   "adjust": true,
+   "current": "comp",
+   "lines": false,
+   "name": "sketch_downs",
+   "native": "rough",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": false,
+   "name": "inks shadow  Layer#tie",
+   "native": "shade",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": false,
+   "name": "BG) tie) color (shade)",
+   "native": "shade",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": false,
+   "name": "tone-Tie (comp (Stra\u00dfe)",
+   "native": "shade",
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": false,
+   "name": "tie",
+   "native": null,
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": false,
+   "name": "tie-downrough) walkcolor",
+   "native": null,
+   "static": false
+  },
+  {
+   "adjust": false,
+   "current": "tiedown",
+   "lines": false,
+   "name": "lines3/shading  tie",
+   "native": "shade",
+   "static": false
+  }
+ ],
+ "kind": "guess"
+}

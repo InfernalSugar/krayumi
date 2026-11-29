@@ -375,9 +375,15 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
     (doc.scene, doc.cut) = (s.cuts.scene, s.cuts.cut);
     doc.had_scenes = true;
     m.timeline.static_layers = statics;
-    m.timeline
-        .layer_stages
-        .retain(|l, _| l.parse::<u32>().is_ok_and(|id| here.contains(&id)));
+    // each layer's production stage, as the state has them (by the file's layer ids)
+    m.timeline.layer_stages = s
+        .stages
+        .iter()
+        .filter_map(|(p, st)| {
+            let f = fid(*p);
+            (f != 0 && here.contains(&f)).then(|| (f.to_string(), st.clone()))
+        })
+        .collect();
     m.timeline.mouth_charts.retain(|c| here.contains(&c.layer));
 
     // ---- drawing together: the session's whole timeline (every scene and cut, as everyone

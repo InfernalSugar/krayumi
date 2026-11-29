@@ -194,6 +194,21 @@ pub struct State {
     pub fps: u32,
     pub playing: bool,
     pub onion: bool,
+    /// frames pinned to the light table, and the scene and cut they're in (a view's, as the
+    /// current app keeps them: another cut lets them go)
+    pub pins: Vec<u32>,
+    pub pins_in: (usize, usize),
+    /// each layer's production stage (the painter's layer id → one of
+    /// `ppstudio::STAGES`); a layer with none belongs to every stage
+    pub stages: std::collections::BTreeMap<u32, String>,
+    /// what the canvas shows by stage (a view, never the document): "all", one of
+    /// `frames::VIEW_PRESETS`' ids, or "custom" (`view_custom`'s stages)
+    pub stage_view: String,
+    pub view_custom: Vec<String>,
+    /// the stage light table: a stage's drawings faintly under the view (None: off), at
+    /// this opacity (0.05–1), in non-photo blue (a view: never exported)
+    pub table_stage: Option<String>,
+    pub table_opacity: f32,
     /// the update offered, its download (the corner card)
     pub update: crate::shell::update_ui::UpdateUi,
     /// the timeline's frame width (its zoom), logical pixels
@@ -310,6 +325,7 @@ impl State {
         s.view.doc_w = settings.new_width;
         s.view.doc_h = settings.new_height;
         s.together.name = settings.share_name.clone();
+        s.onion = settings.onion.on;
         s.settings = settings;
         s
     }
@@ -382,6 +398,13 @@ impl State {
             fps: 24,
             playing: false,
             onion: true,
+            pins: Vec::new(),
+            pins_in: (0, 0),
+            stages: Default::default(),
+            stage_view: "all".into(),
+            view_custom: Vec::new(),
+            table_stage: None,
+            table_opacity: 0.5,
             update: Default::default(),
             frame_width: 22.0,
             // (as the sheet has them: Clean's six drawings, frame 15 on drawing 3)
