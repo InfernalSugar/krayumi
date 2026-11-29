@@ -102,7 +102,9 @@ fn main() {
     let only = std::env::var("ONLY").ok();
     let hash_only = std::env::var_os("HASH_ONLY").is_some();
     for id in heavy {
-        if hash_only { break; }
+        if hash_only {
+            break;
+        }
         if only.as_deref().is_some_and(|o| o != id) {
             continue;
         }

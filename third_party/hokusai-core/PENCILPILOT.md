@@ -14,10 +14,19 @@ crate):
 - `brushmodes.rs`: the legacy colour sampler sums its tiles side by side (feature
   `parallel`), then adds them in the same order as before.
 - `lib.rs`: `HOKUSAI_TRACE_DABS` / `HOKUSAI_TRACE_INPUTS` are read once, not for every dab.
+- `brushmodes.rs`: a round dab's mask visits only the pixels within a pixel of its circle on
+  each row (outside it the mask is 0, as before).
+- `brushmodes.rs` (`pigment_samples`): the pigment colour sampler, for samples of radius 24
+  and up, finds each row's run of masked pixels exactly, so it knows how many `c_rand` calls
+  each tile makes before sweeping it; each tile starts from its own place in the Park–Miller
+  sequence (jumped to by square-and-multiply) and the tiles are swept side by side, the
+  generator stepped with the Mersenne modulus folded (the same numbers); only sampled
+  pixels get a mask; the samples are then mixed in the reference's order, and the
+  generator is left where the reference leaves it.
 
 Measured (`cargo run --release -p pencilpilot-brush --example heavy_brushes`, a fast stroke
-on a 4K canvas, p99 of a 165 Hz frame's samples): the Oil brush 405 → 85 ms, Surface sketch
-25 → 5, Wet line 15 → 3, Dirty knife 17 → 9, Fur 7 → 4; Gouache and Water diffuser about
-the same (many small dabs, colour sampling that has to stay in order).
+on a 4K canvas, p99 of a 165 Hz frame's samples, 3 runs, load ≤ 6): the Oil brush 405 →
+20–27 ms, Surface sketch 25 → 4–5, Wet line 15 → 3–4, Dirty knife 17 → 9–10, Water diffuser
+11–14 → 7–8, Fur 7 → 3–5; Gouache about the same (12–15: many small dabs).
 
 The WebAssembly build (the current app) uses the same copy without `parallel`.
