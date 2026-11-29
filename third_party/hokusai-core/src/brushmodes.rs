@@ -1049,6 +1049,7 @@ fn pigment_samples<S: TiledSurface + ?Sized>(
         out
     };
     // (side by side only when there are enough tiles to be worth it)
+    #[cfg(feature = "parallel")]
     let wide = keys.len() >= 4;
     #[cfg(feature = "parallel")]
     let runs: Vec<Vec<(i32, i32, i32)>> = if wide {
