@@ -349,6 +349,9 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
             ((v as f32).clamp(super::super::brushes::OPACITY_MIN, 1.0) * 100.0).round();
     }
     s.notes = super::notes_from(extra);
+    if std::env::var_os("PENCILPILOT_BRUSH").is_some() {
+        super::super::brushes::check_override(s);
+    }
     super::super::frames::derive(s);
     // frames sets the painter's layers up from the state (its first tick)
     super::super::frames::tick(e, s, std::time::Instant::now());

@@ -70,9 +70,36 @@ pub fn screen_state(name: &str) -> Option<State> {
     let settings = crate::settings::load();
     let mut s = match name {
         "home" => State::start(settings),
-        "new" | "settings" | "about" | "licences" => {
+        "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes" => {
             let mut s = State::demo();
             s.settings = settings;
+            s
+        }
+        n if n.starts_with("brushes") => {
+            // the Draw workspace's Brushes tab: a category, a search, Favourites
+            let mut s = State::demo();
+            s.settings = settings;
+            s.workspace = crate::state::Workspace::Draw;
+            let p = &mut s.panel.picker;
+            match n {
+                "brushes-paint" => p.category = "paint".into(),
+                "brushes-search" => p.query = "ink".into(),
+                "brushes-favourites" => {
+                    p.category = "favourites".into();
+                    s.settings.favourite_brushes = [
+                        "deevad-2b-pencil",
+                        "pencilpilot-clean-up-pen",
+                        "aotz-040-marker",
+                        "deevad-airbrush",
+                        "pencilpilot-hair-strands",
+                        "aotz-011-oilbrush",
+                    ]
+                    .map(String::from)
+                    .into();
+                }
+                "brushes" => {}
+                _ => return None,
+            }
             s
         }
         _ => return None,
@@ -84,6 +111,10 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.dialogs.new_project.custom = true;
         }
         "settings" => s.dialogs.settings.open = true,
+        "settings-pen" | "settings-brushes" => {
+            s.dialogs.settings.open = true;
+            s.dialogs.settings.section = if name == "settings-pen" { 1 } else { 2 };
+        }
         "about" => s.dialogs.about.open = true,
         "licences" => {
             s.dialogs.about.open = true;
@@ -123,7 +154,18 @@ pub fn render_png(
     ui.pass(&mut r, w, h, |f| {
         (mark, canvas_rect) = build(f, s, w, h);
     });
-    // settled: what every piece shows after the first pass's changes
+    // settled: what every piece shows after the first pass's changes (and the brushes'
+    // pictures, drawn off the thread, once they're in)
+    let t0 = std::time::Instant::now();
+    loop {
+        ui.pass(&mut r, w, h, |f| {
+            (mark, canvas_rect) = build(f, s, w, h);
+        });
+        if !engine::brushes::preview::pending() || t0.elapsed().as_secs() > 60 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
     ui.pass(&mut r, w, h, |f| {
         (mark, canvas_rect) = build(f, s, w, h);
     });
@@ -445,6 +487,9 @@ pub fn first_state(opts: &RunOptions, check: bool) -> State {
     };
     if let Some(w) = opts.workspace {
         s.workspace = w;
+    }
+    if check {
+        engine::brushes::check_override(&mut s);
     }
     s
 }

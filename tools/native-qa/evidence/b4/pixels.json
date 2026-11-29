@@ -1,0 +1,29 @@
+[
+  {
+    "appPathAsEngine": 312,
+    "brushes": 312,
+    "buildsAgree": 299,
+    "case": "plain",
+    "identical": 202,
+    "withinOne": 299,
+    "worstWhereBuildsAgree": 1
+  },
+  {
+    "appPathAsEngine": 312,
+    "brushes": 312,
+    "buildsAgree": 297,
+    "case": "tuned",
+    "identical": 58,
+    "withinOne": 297,
+    "worstWhereBuildsAgree": 1
+  },
+  {
+    "appPathAsEngine": 312,
+    "brushes": 312,
+    "buildsAgree": 304,
+    "case": "eraser",
+    "identical": 253,
+    "withinOne": 304,
+    "worstWhereBuildsAgree": 1
+  }
+]

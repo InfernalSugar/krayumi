@@ -660,8 +660,8 @@ fn recent_files_newest_first_fifty_at_most() {
     assert_eq!(last.len(), recent::MAX);
     let newest = format!("p{}.ppstudio", recent::MAX + 1);
     let next = format!("p{}.ppstudio", recent::MAX);
-    assert!(last[0].ends_with(&newest));
-    // (other checks add files too, in parallel: just that ours are in order)
+    // (other checks add files too, in parallel: just that ours are there, in order)
+    assert!(last.iter().any(|x| x.ends_with(&newest)));
     let at = |v: &[PathBuf], n: &str| v.iter().position(|x| x.ends_with(n));
     assert!(at(&last, &newest) < at(&last, &next));
     let p = d.join("p5.ppstudio");

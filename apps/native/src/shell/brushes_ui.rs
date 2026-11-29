@@ -511,17 +511,15 @@ pub fn menu_picked(s: &mut State, bid: &str, item: &str) {
             s.panel.picker.draft = br::name(bid);
             s.panel.picker.focus = true;
         }
-        "Delete" => {
-            if mine::delete(bid) {
-                s.settings.favourite_brushes.retain(|x| x != bid);
-                s.settings.recent_brushes.retain(|x| x != bid);
-                s.settings.brush_sizes.remove(bid);
-                if s.brush_id == bid {
-                    s.brush_id = br::DEFAULT_BRUSH.into();
-                }
-                if s.eraser_id == bid {
-                    s.eraser_id = br::DEFAULT_ERASER.into();
-                }
+        "Delete" if mine::delete(bid) => {
+            s.settings.favourite_brushes.retain(|x| x != bid);
+            s.settings.recent_brushes.retain(|x| x != bid);
+            s.settings.brush_sizes.remove(bid);
+            if s.brush_id == bid {
+                s.brush_id = br::DEFAULT_BRUSH.into();
+            }
+            if s.eraser_id == bid {
+                s.eraser_id = br::DEFAULT_ERASER.into();
             }
         }
         _ => {}

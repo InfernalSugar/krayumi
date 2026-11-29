@@ -138,10 +138,26 @@ pub fn radius(b: &hokusai::Brush) -> f32 {
         .clamp(0.2, 1000.0)
 }
 
+/// Brush `id`'s own radius (its file's log radius), kept once known: asked every frame (the
+/// size shown, the outline), without parsing or copying the brush.
+pub fn natural_radius(id: &str) -> Option<f32> {
+    type Cache = Mutex<HashMap<String, (u64, f32)>>;
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    let gen_ = if is_custom(id) { mine::generation() } else { 0 };
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(&(g, r)) = cache.lock().ok()?.get(id)
+        && g == gen_
+    {
+        return Some(r);
+    }
+    let r = parsed(id)?.get(BrushSetting::Radius).base_value;
+    cache.lock().ok()?.insert(id.to_string(), (gen_, r));
+    Some(r)
+}
+
 /// How wide brush `id` paints at `scale` (document pixels; 0 for no such brush).
 pub fn diameter(id: &str, scale: f32) -> f32 {
-    parsed(id).map_or(0.0, |b| {
-        let natural = b.get(BrushSetting::Radius).base_value;
+    natural_radius(id).map_or(0.0, |natural| {
         2.0 * (natural + scale.max(0.05).log2()).exp().clamp(0.2, 1000.0)
     })
 }
@@ -313,6 +329,100 @@ pub fn search(q: &str) -> Vec<&'static Bundled> {
         .collect()
 }
 
+// ---- picking, sizing (what the interface changes) ----
+
+use crate::state::{State, Tool};
+
+/// Picks brush `id` for the current tool (the Eraser's own with the Eraser): it goes first
+/// in Recent; with "each brush remembers its own size and opacity", the old one's are kept
+/// and the new one's come back (the current app's `pp.app.brushSizes`).
+pub fn pick(s: &mut State, id: &str) {
+    if !exists(id) {
+        return;
+    }
+    let was = s.paint_brush().to_string();
+    if was != id && s.settings.per_brush_size {
+        let kept = crate::settings::BrushSize {
+            size: s.brush_scale,
+            opacity: s.panel.opacity / 100.0,
+        };
+        s.settings.brush_sizes.insert(was.clone(), kept);
+        if let Some(mine) = s.settings.brush_sizes.get(id).copied() {
+            s.brush_scale = mine.size;
+            s.panel.opacity = (mine.opacity * 100.0).round();
+        }
+    }
+    if s.tool == Tool::Eraser {
+        s.eraser_id = id.to_string();
+    } else {
+        s.brush_id = id.to_string();
+    }
+    let r = &mut s.settings.recent_brushes;
+    r.retain(|x| x != id);
+    r.insert(0, id.to_string());
+    r.truncate(crate::settings::RECENT_BRUSHES);
+}
+
+/// Whether brush `id` is a favourite; [`toggle_favourite`] makes it one or not.
+pub fn is_favourite(s: &State, id: &str) -> bool {
+    s.settings.favourite_brushes.iter().any(|f| f == id)
+}
+
+pub fn toggle_favourite(s: &mut State, id: &str) {
+    let f = &mut s.settings.favourite_brushes;
+    match f.iter().position(|x| x == id) {
+        Some(i) => {
+            f.remove(i);
+        }
+        None => f.push(id.to_string()),
+    }
+}
+
+/// The size slider's value: log2 of the size (the current app's, ¼× to the largest).
+pub fn slider_of(s: &State) -> f32 {
+    s.brush_scale
+        .min(s.settings.max_brush_size)
+        .max(SIZE_MIN)
+        .log2()
+}
+
+/// The size from the slider's value (kept to two decimals, as the current app).
+pub fn set_from_slider(s: &mut State, v: f32) {
+    s.brush_scale =
+        ((2f32.powf(v) * 100.0).round() / 100.0).clamp(SIZE_MIN, s.settings.max_brush_size);
+}
+
+/// The current tool's steady lines (0–1): the Brush's, or the Eraser's.
+pub fn smoothing_of(s: &State) -> f32 {
+    match s.tool {
+        Tool::Eraser => s.settings.smoothing.eraser,
+        _ => s.settings.smoothing.brush,
+    }
+}
+
+pub fn set_smoothing(s: &mut State, v: f32) {
+    let v = ((v * 100.0).round() / 100.0).clamp(0.0, 1.0);
+    match s.tool {
+        Tool::Eraser => s.settings.smoothing.eraser = v,
+        _ => s.settings.smoothing.brush = v,
+    }
+}
+
+/// Checks only: `PENCILPILOT_BRUSH` (a brush's id) is the brush to paint with, at the size
+/// `PENCILPILOT_BRUSH_SIZE` (a multiple of its own) when given, whatever the project says.
+pub fn check_override(s: &mut State) {
+    if let Ok(id) = std::env::var("PENCILPILOT_BRUSH")
+        && exists(&id)
+    {
+        s.brush_id = id;
+        s.brush_scale = std::env::var("PENCILPILOT_BRUSH_SIZE")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+            .filter(|v| v.is_finite())
+            .map_or(1.0, |v| v.clamp(SIZE_MIN, SIZE_TOP));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -394,84 +504,5 @@ mod tests {
         // the hair brush paints strands until changed; others don't
         assert!(texture(HAIR).strands_on());
         assert!(!texture(DEFAULT_BRUSH).on());
-    }
-}
-
-// ---- picking, sizing (what the interface changes) ----
-
-use crate::state::{State, Tool};
-
-/// Picks brush `id` for the current tool (the Eraser's own with the Eraser): it goes first
-/// in Recent; with "each brush remembers its own size and opacity", the old one's are kept
-/// and the new one's come back (the current app's `pp.app.brushSizes`).
-pub fn pick(s: &mut State, id: &str) {
-    if !exists(id) {
-        return;
-    }
-    let was = s.paint_brush().to_string();
-    if was != id && s.settings.per_brush_size {
-        let kept = crate::settings::BrushSize {
-            size: s.brush_scale,
-            opacity: s.panel.opacity / 100.0,
-        };
-        s.settings.brush_sizes.insert(was.clone(), kept);
-        if let Some(mine) = s.settings.brush_sizes.get(id).copied() {
-            s.brush_scale = mine.size;
-            s.panel.opacity = (mine.opacity * 100.0).round();
-        }
-    }
-    if s.tool == Tool::Eraser {
-        s.eraser_id = id.to_string();
-    } else {
-        s.brush_id = id.to_string();
-    }
-    let r = &mut s.settings.recent_brushes;
-    r.retain(|x| x != id);
-    r.insert(0, id.to_string());
-    r.truncate(crate::settings::RECENT_BRUSHES);
-}
-
-/// Whether brush `id` is a favourite; [`toggle_favourite`] makes it one or not.
-pub fn is_favourite(s: &State, id: &str) -> bool {
-    s.settings.favourite_brushes.iter().any(|f| f == id)
-}
-
-pub fn toggle_favourite(s: &mut State, id: &str) {
-    let f = &mut s.settings.favourite_brushes;
-    match f.iter().position(|x| x == id) {
-        Some(i) => {
-            f.remove(i);
-        }
-        None => f.push(id.to_string()),
-    }
-}
-
-/// The size slider's value: log2 of the size (the current app's, ¼× to the largest).
-pub fn slider_of(s: &State) -> f32 {
-    s.brush_scale
-        .min(s.settings.max_brush_size)
-        .max(SIZE_MIN)
-        .log2()
-}
-
-/// The size from the slider's value (kept to two decimals, as the current app).
-pub fn set_from_slider(s: &mut State, v: f32) {
-    s.brush_scale =
-        ((2f32.powf(v) * 100.0).round() / 100.0).clamp(SIZE_MIN, s.settings.max_brush_size);
-}
-
-/// The current tool's steady lines (0–1): the Brush's, or the Eraser's.
-pub fn smoothing_of(s: &State) -> f32 {
-    match s.tool {
-        Tool::Eraser => s.settings.smoothing.eraser,
-        _ => s.settings.smoothing.brush,
-    }
-}
-
-pub fn set_smoothing(s: &mut State, v: f32) {
-    let v = ((v * 100.0).round() / 100.0).clamp(0.0, 1.0);
-    match s.tool {
-        Tool::Eraser => s.settings.smoothing.eraser = v,
-        _ => s.settings.smoothing.brush = v,
     }
 }
