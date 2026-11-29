@@ -837,6 +837,97 @@ def scenario_studio_reads(out):
 
 
 # ------------------------------------------------------------------------------------------
+# the whole scene playing in the native app's window
+
+def scene_lengths(project):
+    """Each scene's length in frames, by the current app's code (the oracle)."""
+    r = subprocess.run(["node", os.path.join(HERE, "b3_oracle.mjs"), project], capture_output=True, text=True, check=True)
+    o = json.loads(r.stdout)
+    return [sum(x) for x in o["lengths"]]
+
+
+def play_scene_once(binary, out, tag, project, hz, secs, scene_len):
+    import canvas_window as cw
+    m = cw.Mutter(out, hz)
+    home = os.path.join(out, f"home-{tag}")
+    shutil.rmtree(home, ignore_errors=True)
+    try:
+        app = cw.App(binary, m, out, tag, secs + 4, "animate", args=(project,),
+                     env={**phase6.NOWHERE, "PENCILPILOT_HOME": home,
+                          "PENCILPILOT_PLAY": "1", "PENCILPILOT_PLAY_SCENE": "1"})
+        time.sleep(secs + 1)
+        pss = app.pss_kib()
+        st = app.wait()
+    finally:
+        m.stop()
+        shutil.rmtree(home, ignore_errors=True)
+    fr = sorted((f for f in st["frames"] if f["shownNs"]), key=lambda f: f["shownNs"])
+    ch, last = [], None
+    for f in fr:
+        if f["sheetFrame"] != last:
+            ch.append((f["shownNs"], f["sheetFrame"]))
+            last = f["sheetFrame"]
+    # from the second time the scene starts (the first loop's start may wait for the
+    # dissolves' pictures): whole loops after that
+    starts = [i for i, c in enumerate(ch) if c[1] == 0]
+    first_wait = None
+    if starts and fr:
+        first_wait = round((ch[starts[0]][0] - fr[0]["shownNs"]) / 1e6, 1)
+    if len(starts) < 2:
+        return {"played": False, "changes": len(ch), "starts": len(starts), "frames": [c[1] for c in ch][:60]}
+    ch = ch[starts[1]:]
+    steps, skipped, repeated, wrong = {}, 0, 0, []
+    k, ks = 0, [0]
+    for a, b in zip(ch, ch[1:]):
+        d = (b[1] - a[1]) % scene_len
+        steps[d] = steps.get(d, 0) + 1
+        if d == 0:
+            repeated += 1
+        elif d > 1:
+            skipped += d - 1
+            wrong.append([a[1], b[1]])
+        k += d
+        ks.append(k)
+    per = 1e9 / FPS
+    offs = sorted(c[0] - kk * per for c, kk in zip(ch, ks))
+    t0 = offs[len(offs) // 2]
+    err = [abs(c[0] - (t0 + kk * per)) / 1e6 for c, kk in zip(ch, ks)]
+    half = 500 / hz
+    span = (ch[-1][0] - ch[0][0]) / 1e9
+    return {"played": True, "hz": hz, "sceneFrames": scene_len, "shown": len(ch), "expected": round(span * FPS) + 1,
+            "skipped": skipped, "repeated": repeated, "jumps": wrong[:10], "stepCounts": {str(a): b for a, b in steps.items()},
+            "maxFrameSeen": max(c[1] for c in ch), "firstLoopStartMs": first_wait,
+            "offScheduleMs": {"p50": round(sorted(err)[len(err) // 2], 2), "max": round(max(err), 2)},
+            "halfRefreshMs": round(half, 2), "pssMiB": round((pss or 0) / 1024),
+            "pass": skipped == 0 and repeated == 0 and max(err) <= half + 0.5 and max(c[1] for c in ch) == scene_len - 1}
+
+
+def scenario_scene_play(out):
+    """The whole scene playing in the native app's window (PENCILPILOT_PLAY with
+    PENCILPILOT_PLAY_SCENE: the opened project's open scene, looping) on a headless mutter at
+    165 and 60 Hz, 3 runs each: every scene frame shown once a loop, in order (the scene's
+    length from the current app's code), each at its time (t0 + n / 24) within half a
+    refresh; scenes3's Opening (its 3 cuts, a flash, a dissolve, cameras) and long4k's first
+    scene (4K × 20, 6 cuts). Load average must be <= 3 (said in the result)."""
+    binary = env_bin("PP_NATIVE")
+    fx = env_bin("PP_B3_FIXTURES")
+    res = {"loadBefore": os.getloadavg()[0]}
+    runs = int(os.environ.get("PP_QA_RUNS", "3"))
+    for name, secs in (("scenes3", 8), ("long4k", 14)):
+        proj = os.path.join(fx, f"{name}.ppstudio")
+        n = scene_lengths(proj)[0]
+        for hz in (165, 60):
+            rows = []
+            for i in range(runs):
+                r = play_scene_once(binary, out, f"play-{name}-{hz}-{i}", proj, hz, secs, n)
+                r["load"] = os.getloadavg()[0]
+                rows.append(r)
+            res[f"{name}-{hz}"] = {"runs": rows, "pass": all(r.get("pass") for r in rows)}
+    res["pass"] = all(v["pass"] for k, v in res.items() if isinstance(v, dict))
+    return res
+
+
+# ------------------------------------------------------------------------------------------
 # drawing together across cuts
 
 def structure(path):
@@ -844,10 +935,16 @@ def structure(path):
     transitions, notes, sound and markers, and each cut's tracks by layer name (drawings
     by content)."""
     v = timeline_view(path)
-    return {"scenes": v["scenes"], "static": v["static"], "frames": v["frames"]}
+    # (a track with nothing on it is the same as none; a static layer's one drawing however
+    # long it's held: compared apart, `staticLengths`)
+    for sc in v["scenes"]:
+        for c in sc["cuts"]:
+            c["tracks"] = {k: ([{"drawing": next((e["drawing"] for e in t if e["drawing"]), None)}] if k in v["static"] else t)
+                           for k, t in c["tracks"].items() if any(e["drawing"] for e in t)}
+    return {"scenes": v["scenes"], "static": v["static"]}
 
 
-def scenario_together_cuts(out):
+def together_cuts(out, native_hosts):
     """The native app (its engine as a member, phase6_peer_qa's `native_peer`:
     PP_NATIVE_PEER) hosts scenes3; the real current app joins and makes a layer of its own.
     The native app goes to Opening › Close and draws on Char; the current app goes to
@@ -857,21 +954,34 @@ def scenario_together_cuts(out):
     project had them."""
     fx = env_bin("PP_B3_FIXTURES")
     res = {"load": phase6.load()}
-    a = phase6.NativePeer(env_bin("PP_NATIVE_PEER"), out, "tc")
+    tag = "tc" if native_hosts else "ts"
+    a = phase6.NativePeer(env_bin("PP_NATIVE_PEER"), out, tag)
     s = None
     try:
         proj = os.path.join(a.home, "scenes3.ppstudio")
         shutil.copy(os.path.join(fx, "scenes3.ppstudio"), proj)
-        res["open"] = a.do(cmd="open", path=proj)
-        info = a.do(cmd="host", name="Nat")["state"]["info"]
-        s = phase6.Studio(env_bin("PP_STUDIO"), out, "tc", project=os.path.join(env_bin("PP_PROJECTS"), "tiny.ppstudio"),
-                          name="Stu")
-        s.open()
-        s.join(info["invite"])
+        if native_hosts:
+            res["open"] = a.do(cmd="open", path=proj)
+            info = a.do(cmd="host", name="Nat")["state"]["info"]
+            s = phase6.Studio(env_bin("PP_STUDIO"), out, tag,
+                              project=os.path.join(env_bin("PP_PROJECTS"), "tiny.ppstudio"), name="Stu")
+            s.open()
+            s.join(info["invite"])
+        else:
+            s = phase6.Studio(env_bin("PP_STUDIO"), out, tag, project=proj, name="Stu")
+            s.open()
+            info = s.host()
+            res["open"] = a.do(cmd="open", path=os.path.join(env_bin("PP_PROJECTS"), "tiny.ppstudio"))
+            res["join"] = a.do(cmd="join", code=info["invite"], name="Nat")["state"]["synced"]
         time.sleep(3.0)
         res["studioScenes"] = s.js("return [...document.querySelector('select[aria-label=\"Scene\"]').options].map((o) => o.textContent.trim());")
         st = a.state()
-        char = phase6.layer_index(st, name="Char")
+        if native_hosts:
+            char = phase6.layer_index(st, name="Char")
+        else:
+            # (the host's layers are the current app's: the native app draws on its own)
+            a.do(cmd="new_layer")
+            char = None
         a.do(cmd="op", op="Cut op: go 0 1")
         a.do(cmd="wait", ms=200)
         a.do(cmd="stroke", y=300, x0=400, x1=1200, layer=char)
@@ -892,7 +1002,7 @@ def scenario_together_cuts(out):
         p_n = os.path.join(a.home, "native-saved.ppstudio")
         res["nativeSave"] = a.do(cmd="save", path=p_n)
         try:
-            p_s = studio_save_as(s, os.path.join(out, "tc-studio-saved.ppstudio"))
+            p_s = studio_save_as(s, os.path.join(out, f"{tag}-studio-saved.ppstudio"))
         except TimeoutError as e:
             res["studioSave"] = str(e)
             res["studioSounds"] = s.js("return window.__q6.ev.filter((e) => e.k === 'sound').length;")
@@ -923,6 +1033,16 @@ def scenario_together_cuts(out):
             s.quit()
         a.quit()
     return res
+
+
+def scenario_together_cuts(out):
+    """together_cuts with the native app hosting."""
+    return together_cuts(out, True)
+
+
+def scenario_together_cuts_studio_hosts(out):
+    """together_cuts with the current app hosting (the native app joins)."""
+    return together_cuts(out, False)
 
 
 # ------------------------------------------------------------------------------------------
