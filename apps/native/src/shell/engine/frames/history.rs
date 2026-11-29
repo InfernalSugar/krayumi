@@ -582,13 +582,15 @@ mod tests {
         act(&mut e, &mut s, Action::GoToFrame(20));
         let before = s.sheet.tracks[0].cels.clone();
         op(&mut e, &mut s, ops::PASTE_FRAMES);
-        assert_eq!(s.sheet.tracks[0].cels.len(), before.len() + 1);
+        // (in before frame 20, as the current app pastes: the hold there is split around it)
+        let pasted = s.sheet.tracks[0].cels.clone();
+        assert_eq!(pasted.len(), before.len() + 2);
         act(&mut e, &mut s, Action::GoToFrame(0));
         op(&mut e, &mut s, ops::BOIL);
         let boiled = s.sheet.tracks[0].cels.clone();
-        assert!(boiled.len() > before.len() + 1);
+        assert!(boiled.len() > pasted.len());
         assert!(undo(&mut e, &mut s));
-        assert_eq!(s.sheet.tracks[0].cels.len(), before.len() + 1);
+        assert_eq!(s.sheet.tracks[0].cels, pasted);
         assert!(undo(&mut e, &mut s));
         assert_eq!(s.sheet.tracks[0].cels, before);
         assert!(painted(&e), "the stroke is a step of its own, before them");

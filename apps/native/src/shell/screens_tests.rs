@@ -93,6 +93,7 @@ impl App {
             text: text.map(Into::into),
             ctrl,
             shift: false,
+            alt: false,
         });
         self.pass();
         self.pass();

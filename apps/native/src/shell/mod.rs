@@ -1023,6 +1023,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 text: k.text.clone(),
                                 ctrl: k.mods.ctrl,
                                 shift: k.mods.shift,
+                                alt: k.mods.alt,
                             });
                         }
                         InputEvent::Paste(text) => {
@@ -1034,6 +1035,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                     text: Some(line.to_string()),
                                     ctrl: false,
                                     shift: false,
+                                    alt: false,
                                 });
                             }
                         }
@@ -1135,6 +1137,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         if s.playing {
             ui.active();
         }
+        // (the modifier keys held, for clicks: Shift+click picks a range of frames…)
+        ui.set_mods(pencilpilot_ui::ui::Held { shift, ctrl, alt });
         let pass_from = pencilpilot_window::clock::now_ns();
         let first = ui.pass(&mut r, w, h, |f| {
             (mark, canvas_rect) = build(f, &mut s, w, h);

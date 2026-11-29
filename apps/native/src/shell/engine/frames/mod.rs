@@ -28,7 +28,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub use sheet::{Cel, Mark, Sheet, Thumb, Track, derive};
+pub use sheet::{Cel, FrameRange, Mark, Sheet, Thumb, Track, derive};
 
 use super::Engine;
 use crate::state::{Action, Layer, State};
@@ -52,6 +52,12 @@ pub mod ops {
     pub const HOLD_SHORTER: &str = "Hold shorter";
     pub const COPY_FRAMES: &str = "Copy frames";
     pub const PASTE_FRAMES: &str = "Paste frames";
+    /// the picked frames (or the cel under the playhead) again right after, as new drawings
+    pub const DUPLICATE_FRAMES: &str = "Duplicate frames";
+    /// the picked frames repeated (the same drawings) once, twice or three times more
+    pub const CYCLE: [&str; 3] = ["Cycle ×1", "Cycle ×2", "Cycle ×3"];
+    /// the picked frames back and forth once more (A B C B A B C)
+    pub const CYCLE_BACK: &str = "Back and forth";
     pub const BOIL: &str = "Boil…";
     pub const ALL_ON: [&str; 3] = ["All on ones", "All on twos", "All on threes"];
     pub const DELETE_LAYER: &str = "Delete layer";
@@ -149,7 +155,8 @@ pub struct Frames {
     /// the painter's history as last seen (undo / redo change drawings)
     history: (bool, bool, u32, u32),
     /// copied cels and the layer they're from
-    clipboard: Option<(u32, Vec<Cel>)>,
+    /// frames copied (the drawing and mark on each) and the layer they're from
+    clipboard: Option<(u32, Vec<(u32, Mark)>)>,
     /// a drawing painted on since the last tick
     painted: Option<u32>,
     /// what the last tick saw (when it's all the same and nothing is due, a tick does
@@ -961,8 +968,16 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
     let li = s.active_layer;
     let hold = s.strips.picked[3] as u32 + 1;
     let cut = s.frames;
+    // the frames the tools work on: those picked on this layer, else the cel under the
+    // playhead
+    let picked = s
+        .strips
+        .range
+        .filter(|(l, _)| *l == li)
+        .map(|(_, r)| r.clean());
     let t = s.sheet.tracks.get_mut(li)?;
     let at = t.at(frame);
+    let range = picked.or_else(|| t.exposure_range(frame));
     let cur = t.drawing_at(frame);
     let mark = |t: &mut Track, m| {
         t.set_mark(frame, m);
@@ -1001,32 +1016,93 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
         ops::EXTEND_HOLD => {
             t.extend_hold(frame, cut);
         }
-        ops::REVERSE => t.reverse(),
+        // the picked frames, else the whole layer (as before)
+        ops::REVERSE => match picked {
+            Some(r) => t.reverse_frames(r),
+            None => t.reverse(),
+        },
         ops::REMOVE_DRAWING => {
             if let Some((i, _)) = at {
                 t.cels.remove(i);
             }
         }
         ops::COPY_FRAMES => {
-            if let Some((i, _)) = at {
-                e.frames.clipboard = Some((id, vec![t.cels[i]]));
-            }
+            let r = range?;
+            e.frames.clipboard = Some((id, t.copy_frames(r)));
         }
         ops::PASTE_FRAMES => {
-            let (from, cels) = e.frames.clipboard.clone()?;
-            let ds: Vec<u32> = cels.iter().map(|c| c.drawing).collect();
+            // in before the playhead's frame, as the current app pastes (the same drawings)
+            let (from, mut clip) = e.frames.clipboard.clone()?;
+            let ds: Vec<u32> = clip.iter().map(|c| c.0).collect();
             load_drawings(e, &ds);
-            let mut f = frame;
-            for mut c in cels {
-                // a drawing shows on one layer only: another layer gets copies
-                if from != id && c.drawing != 0 {
-                    c.drawing = e.painter.copy_drawing(c.drawing);
-                    e.frames.mark(c.drawing);
+            if from != id {
+                // a drawing shows on one layer only: another layer gets copies (each once)
+                let mut made = HashMap::new();
+                for c in &mut clip {
+                    if c.0 != 0 {
+                        c.0 = *made.entry(c.0).or_insert_with(|| {
+                            let d = e.painter.copy_drawing(c.0);
+                            e.frames.mark(d);
+                            d
+                        });
+                    }
                 }
-                let t = s.sheet.tracks.get_mut(li)?;
-                f = t.insert_after(f, c);
             }
-            s.frame = f;
+            let t = s.sheet.tracks.get_mut(li)?;
+            if t.kind == 'S' {
+                return Some(None);
+            }
+            t.paste_frames(frame, &clip);
+            s.strips.range = Some((
+                li,
+                FrameRange {
+                    from: frame,
+                    to: frame + clip.len() as u32 - 1,
+                },
+            ));
+        }
+        ops::DUPLICATE_FRAMES => {
+            let r = range?;
+            if t.kind == 'S' {
+                return Some(None);
+            }
+            let ds: Vec<u32> = t.copy_frames(r).iter().map(|c| c.0).collect();
+            load_drawings(e, &ds);
+            let t = s.sheet.tracks.get_mut(li)?;
+            let mut made = Vec::new();
+            let at = t.duplicate_frames(r, |d| {
+                let n = e.painter.copy_drawing(d);
+                if n != 0 {
+                    made.push((d, n));
+                }
+                n
+            });
+            for (d, n) in made {
+                e.frames.mark(n);
+                if let Some(st) = s.sheet.status.get(&d).copied() {
+                    s.sheet.status.insert(n, st);
+                }
+            }
+            let len = r.len();
+            s.strips.range = Some((
+                li,
+                FrameRange {
+                    from: at,
+                    to: at + len - 1,
+                },
+            ));
+            s.frame = at;
+        }
+        n if ops::CYCLE.contains(&n) || n == ops::CYCLE_BACK => {
+            let r = range?;
+            if t.kind == 'S' {
+                return Some(None);
+            }
+            let times = ops::CYCLE
+                .iter()
+                .position(|x| *x == n)
+                .map_or(1, |i| i as u32 + 1);
+            t.cycle_frames(r, times, n == ops::CYCLE_BACK);
         }
         ops::BOIL => {
             let (i, _) = at?;

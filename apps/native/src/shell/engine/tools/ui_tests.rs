@@ -139,6 +139,7 @@ impl Shell {
             text: text.map(Into::into),
             ctrl,
             shift,
+            alt: false,
         });
         self.pass();
     }

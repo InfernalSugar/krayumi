@@ -2140,6 +2140,7 @@ mod tests {
                 text: Some(c.into()),
                 ctrl: false,
                 shift: false,
+                alt: false,
             });
         }
         h.pass();
@@ -2264,6 +2265,7 @@ mod tests {
             text: text.map(str::to_string),
             ctrl: false,
             shift: false,
+            alt: false,
         });
         h.pass();
     }

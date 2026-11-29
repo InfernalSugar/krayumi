@@ -431,6 +431,7 @@ impl Harness {
             text: Some(text.into()),
             ctrl: false,
             shift: false,
+            alt: false,
         });
         self.input_pass();
     }

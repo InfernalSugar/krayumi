@@ -517,6 +517,7 @@ pub(crate) mod harness {
                 text: text.map(Into::into),
                 ctrl: false,
                 shift: false,
+                alt: false,
             });
         }
 
@@ -623,6 +624,7 @@ mod tests {
             text: None,
             ctrl: true,
             shift,
+            alt: false,
         });
         h.pass();
     }

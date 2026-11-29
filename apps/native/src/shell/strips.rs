@@ -267,6 +267,9 @@ pub struct StripsState {
     menu_drawing: usize,
     /// the frame the ruler's right-click menu is about
     menu_frame: u32,
+    /// the frames picked with Shift+click on a layer (its index): the frame tools work on
+    /// them (copy, paste, duplicate, reverse, cycle)
+    pub range: Option<(usize, frames::FrameRange)>,
     /// where the widgets went in the last pass (for the tests)
     #[cfg(test)]
     hits: std::collections::HashMap<String, Rect>,
@@ -290,6 +293,7 @@ impl Default for StripsState {
             menu_cut: (0, 0, false),
             menu_drawing: 0,
             menu_frame: 0,
+            range: None,
             #[cfg(test)]
             hits: Default::default(),
         }
@@ -329,6 +333,22 @@ fn keys(f: &mut Frame, s: &mut State) {
     }
     if f.take_key("o", false) {
         s.onion = !s.onion;
+    }
+    // the frame tools, on the picked frames (or the cel under the playhead)
+    if f.take_alt_key("c") {
+        s.actions
+            .push(Action::Other(frames::ops::COPY_FRAMES.into()));
+    }
+    if f.take_alt_key("v") {
+        s.actions
+            .push(Action::Other(frames::ops::PASTE_FRAMES.into()));
+    }
+    if f.take_shift_key("d") {
+        s.actions
+            .push(Action::Other(frames::ops::DUPLICATE_FRAMES.into()));
+    }
+    if s.strips.range.is_some() && f.take_key("Escape", false) {
+        s.strips.range = None;
     }
     // (every press since the last pass: quick presses each step, none is lost)
     while f.take_key("Left", false) {
@@ -487,6 +507,7 @@ fn three(x0: f32, x1: f32, gap: f32, a: f32, b: f32, c: f32) -> (f32, f32, f32) 
 
 // ---- menus (dark, opened above what they're for: the strip is at the window's foot) ----
 
+#[derive(Debug)]
 enum M {
     Head(String),
     Item(String, String),
@@ -1011,6 +1032,21 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         let bl = text(f, &k.to_string(), 11.0, 700, ON_DARK);
         text_at(f, &bl, badge.x + (20.0 - bl.width) / 2.0, ny);
 
+        // the picked frames (Shift+click), under the cels
+        if let Some((rl, r)) = s.strips.range
+            && rl == li
+        {
+            let r = r.clean();
+            let rx = left + r.from as f32 * cw;
+            put(
+                f,
+                Quad::rect(rx, ny - 13.0, r.len() as f32 * cw, 26.0, alpha(CORAL, 0.22))
+                    .radius(6.0)
+                    .border(1.5, alpha(CORAL, 0.9))
+                    .clip(clip),
+            );
+        }
+
         // the cels
         let numbers = s
             .sheet
@@ -1095,10 +1131,31 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                 text_at(f, &ll, tx, ny);
             }
             if res.clicked {
-                s.active_layer = li;
-                go_to(s, start.min(s.frames.saturating_sub(1)));
+                // the frame under the pointer, in this cel
+                let at = start
+                    + (((f.pointer().x - cr.x) / cw).floor().max(0.0) as u32)
+                        .min(hold.saturating_sub(1));
+                if f.mods().shift {
+                    // from the range's start (or the playhead) to here
+                    let from = match s.strips.range {
+                        Some((l, r)) if l == li => r.from,
+                        _ => s.frame,
+                    };
+                    s.strips.range = Some((li, frames::FrameRange { from, to: at }));
+                    s.active_layer = li;
+                } else {
+                    s.strips.range = None;
+                    s.active_layer = li;
+                    go_to(s, start.min(s.frames.saturating_sub(1)));
+                }
             }
             if res.context {
+                // a right-click outside the picked frames is about that cel alone
+                if s.strips.range.is_some_and(|(l, r)| {
+                    l != li || !(start..start + hold).any(|fr| r.contains(fr))
+                }) {
+                    s.strips.range = None;
+                }
                 s.active_layer = li;
                 s.strips.menu_layer = li;
                 s.strips.menu_drawing = n;
@@ -1343,6 +1400,14 @@ fn frame_menu(s: &State, layer: usize, drawing: usize) -> Vec<M> {
         }
         _ => format!("Static · {name}"),
     };
+    // with frames picked (Shift+click) on this layer, the frame tools work on them
+    let head = match s.strips.range {
+        Some((l, r)) if l == layer => {
+            let r = r.clean();
+            format!("Frames {}–{} · {name}", r.from + 1, r.to + 1)
+        }
+        _ => head,
+    };
     vec![
         M::Head(head),
         item(ops::REMOVE_DRAWING, "⌫"),
@@ -1351,6 +1416,12 @@ fn frame_menu(s: &State, layer: usize, drawing: usize) -> Vec<M> {
         M::Sep,
         item(ops::COPY_FRAMES, "Alt+C"),
         item(ops::PASTE_FRAMES, "Alt+V"),
+        item(ops::DUPLICATE_FRAMES, "Shift+D"),
+        item(ops::REVERSE, ""),
+        item(ops::CYCLE[0], ""),
+        item(ops::CYCLE[1], ""),
+        item(ops::CYCLE[2], ""),
+        item(ops::CYCLE_BACK, ""),
         item(ops::BOIL, ""),
     ]
 }
@@ -2424,6 +2495,88 @@ mod tests {
     }
 
     #[test]
+    fn shift_click_picks_frames_and_the_frame_keys_ask_for_their_tools() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        // a plain click on a cel: no range
+        h.click("strips/cel/1/0");
+        assert_eq!(h.s.strips.range, None);
+        let from = h.s.frame;
+        // Shift+click on a later cel: from the playhead to the frame clicked
+        h.ui.set_mods(pencilpilot_ui::ui::Held {
+            shift: true,
+            ..Default::default()
+        });
+        let r = h.at("strips/cel/1/2");
+        h.click_at(r.x + 2.0, r.y + r.h / 2.0);
+        h.ui.set_mods(Default::default());
+        let (layer, picked) = h.s.strips.range.expect("picked");
+        assert_eq!(layer, 1);
+        assert_eq!(picked.from, from);
+        assert!(picked.to > picked.from, "{picked:?}");
+        h.take();
+        // the cel menu says so; the frame tools are there
+        h.right_click("strips/cel/1/2");
+        let items = frame_menu(&h.s, 1, 2);
+        assert!(
+            matches!(&items[0], M::Head(t) if t.starts_with("Frames ")),
+            "{:?}",
+            items[0]
+        );
+        for name in [
+            ops::DUPLICATE_FRAMES,
+            ops::REVERSE,
+            ops::CYCLE[0],
+            ops::CYCLE_BACK,
+        ] {
+            assert!(
+                items
+                    .iter()
+                    .any(|m| matches!(m, M::Item(n, ..) if n == name)),
+                "{name} in the menu"
+            );
+        }
+        h.ui.pointer_moved(4.0, 4.0);
+        h.ui.key(pencilpilot_ui::ui::Key {
+            name: "Escape".into(),
+            text: None,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        });
+        h.pass();
+        h.pass();
+        // Alt+C, Alt+V, Shift+D
+        let key = |h: &mut H, name: &str, shift: bool, alt: bool| {
+            h.ui.key(pencilpilot_ui::ui::Key {
+                name: name.into(),
+                text: None,
+                ctrl: false,
+                shift,
+                alt,
+            });
+            h.pass();
+        };
+        h.take();
+        key(&mut h, "c", false, true);
+        key(&mut h, "v", false, true);
+        key(&mut h, "D", true, false);
+        assert_eq!(
+            h.take(),
+            vec![
+                Action::Other(ops::COPY_FRAMES.into()),
+                Action::Other(ops::PASTE_FRAMES.into()),
+                Action::Other(ops::DUPLICATE_FRAMES.into()),
+            ]
+        );
+        // Escape lets the picked frames go
+        h.s.strips.range = Some((1, frames::FrameRange { from: 0, to: 3 }));
+        key(&mut h, "Escape", false, false);
+        assert_eq!(h.s.strips.range, None);
+    }
+
+    #[test]
     fn the_scene_and_cut_trays_list_and_switch_them() {
         use crate::shell::engine::frames::cuts::ops as cops;
         let Some(mut h) = H::new(Workspace::Animate) else {
@@ -2824,6 +2977,7 @@ mod tests {
                 text: None,
                 ctrl: false,
                 shift: false,
+                alt: false,
             });
             h.pass();
         };

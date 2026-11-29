@@ -125,6 +125,7 @@ impl Harness {
             text: text.map(String::from),
             ctrl,
             shift,
+            alt: false,
         });
         self.passes();
     }

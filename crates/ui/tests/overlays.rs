@@ -22,6 +22,7 @@ fn key(name: &str, text: Option<&str>) -> Key {
         text: text.map(Into::into),
         ctrl: false,
         shift: false,
+        alt: false,
     }
 }
 

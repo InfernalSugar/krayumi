@@ -380,19 +380,20 @@ fn hold_mark_and_frame_edits_change_the_sheet() {
     op(&mut e, &mut s, ops::COPY_FRAMES);
     s.active_layer = 1;
     op(&mut e, &mut s, ops::PASTE_FRAMES);
+    // (in before the playhead's frame, as the current app pastes)
     assert_eq!(s.sheet.tracks[1].cels.len(), 4);
-    let pasted = s.sheet.tracks[1].cels[1].drawing;
-    assert!(!s.sheet.tracks[0].drawings().contains(&pasted));
+    let pasted = s.sheet.tracks[1].cels[0];
+    assert!(!s.sheet.tracks[0].drawings().contains(&pasted.drawing));
     // the loop range
     go(&mut e, &mut s, 4);
     op(&mut e, &mut s, ops::LOOP_FROM);
     go(&mut e, &mut s, 9);
     op(&mut e, &mut s, ops::LOOP_TO);
     assert_eq!(s.sheet.loop_range, Some((4, 9)));
-    // previous and next drawing on the active layer (Tie-down: 1–12, the paste, …)
+    // previous and next drawing on the active layer (Tie-down: the paste, then 1–12, …)
     go(&mut e, &mut s, 0);
     assert!(apply(&mut e, &mut s, &Action::NextDrawing));
-    assert_eq!(s.frame, 12);
+    assert_eq!(s.frame, pasted.hold);
     assert!(apply(&mut e, &mut s, &Action::PreviousDrawing));
     assert_eq!(s.frame, 0);
 }
@@ -680,4 +681,70 @@ fn stroke_timing() {
         p(&mut after, 0.5),
         p(&mut after, 1.0)
     );
+}
+
+#[test]
+fn picked_frames_copy_paste_duplicate_reverse_and_cycle() {
+    let (mut e, mut s) = plain();
+    // (through the engine, as the window does: its steps go into the undo history)
+    fn eact(e: &mut Engine, s: &mut State, a: Action) {
+        e.apply(s, &a);
+        e.tick(s, Instant::now());
+    }
+    fn eop(e: &mut Engine, s: &mut State, name: &str) {
+        eact(e, s, Action::Other(name.into()));
+    }
+    let spelled = |s: &State| -> Vec<u32> {
+        s.sheet.tracks[0]
+            .spell(0)
+            .into_iter()
+            .map(|f| f.0)
+            .collect()
+    };
+    // (the history starts from the timeline as the engine first sees it, as on opening)
+    e.tick(&mut s, Instant::now());
+    let start = spelled(&s);
+    assert_eq!(&start[..12], [1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]);
+    // frames 5–8 picked: the end of drawing 1, the start of drawing 2
+    s.strips.range = Some((0, FrameRange { from: 4, to: 7 }));
+    eop(&mut e, &mut s, ops::REVERSE);
+    assert_eq!(&spelled(&s)[..12], [1, 1, 1, 1, 2, 2, 1, 1, 2, 2, 2, 2]);
+    // copy them, paste in before frame 1: the same drawings
+    eop(&mut e, &mut s, ops::COPY_FRAMES);
+    s.strips.range = None;
+    eact(&mut e, &mut s, Action::GoToFrame(0));
+    eop(&mut e, &mut s, ops::PASTE_FRAMES);
+    assert_eq!(&spelled(&s)[..8], [2, 2, 1, 1, 1, 1, 1, 1]);
+    assert_eq!(
+        s.strips.range,
+        Some((0, FrameRange { from: 0, to: 3 })),
+        "the paste is picked"
+    );
+    // cycle the pasted frames twice more
+    eop(&mut e, &mut s, ops::CYCLE[1]);
+    assert_eq!(
+        &spelled(&s)[..14],
+        [2, 2, 1, 1, 2, 2, 1, 1, 2, 2, 1, 1, 1, 1]
+    );
+    // duplicate them: new drawings, after them
+    s.strips.range = Some((0, FrameRange { from: 0, to: 3 }));
+    let before = s.sheet.tracks[0].drawings();
+    eop(&mut e, &mut s, ops::DUPLICATE_FRAMES);
+    let f = spelled(&s);
+    assert_eq!(&f[..4], [2, 2, 1, 1]);
+    assert!(
+        f[4] != 2 && f[6] != 1 && f[4] != f[6],
+        "two new drawings: {:?}",
+        &f[..8]
+    );
+    assert!(!before.contains(&f[4]) && !before.contains(&f[6]));
+    assert_eq!(s.frame, 4, "the playhead on the copy");
+    // every one of those an undo step of its own
+    let mut undos = 0;
+    while spelled(&s) != start && undos < 10 {
+        eact(&mut e, &mut s, Action::Undo);
+        undos += 1;
+    }
+    assert_eq!(spelled(&s), start, "back where it began");
+    assert_eq!(undos, 4, "reverse, paste, cycle, duplicate: a step each");
 }
