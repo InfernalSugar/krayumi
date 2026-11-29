@@ -89,9 +89,10 @@ fn same(a: &mut App, b: &mut App, what: &str) {
         }
         assert!(
             t.elapsed() < Duration::from_secs(10),
-            "{what}: {n} pixels differ, the first at {first:?}; frames {} / {}",
+            "{what}: {n} pixels differ, the first at {first:?}; frames {} / {}{}",
             a.s.frame,
-            b.s.frame
+            b.s.frame,
+            state_of(&[&*a, &*b])
         );
         a.tick();
         b.tick();
@@ -99,11 +100,50 @@ fn same(a: &mut App, b: &mut App, what: &str) {
     }
 }
 
+/// What each app has, for a failure's message: its frame, each layer's cels (drawing:hold)
+/// and whether its painter has the drawings' pixels, and the edits it took in and sent.
+fn state_of(apps: &[&App]) -> String {
+    let mut out = String::new();
+    for (k, a) in apps.iter().enumerate() {
+        let st = &a.e.together.stats;
+        let edits: Vec<String> = st
+            .edits
+            .iter()
+            .map(|e| format!("{}({} tiles)", e.kind, e.tiles))
+            .collect();
+        out.push_str(&format!(
+            "\n  app {k}: frame {}, synced {}, live sent {}, tiles sent {}, edits in [{}]",
+            a.s.frame,
+            a.e.together.synced(),
+            st.live_sent,
+            st.tiles_sent,
+            edits.join(" ")
+        ));
+        for (i, t) in a.s.sheet.tracks.iter().enumerate() {
+            let cels: Vec<String> = t
+                .cels
+                .iter()
+                .map(|c| {
+                    let have = c.drawing == 0 || a.e.painter.has_drawing(c.drawing);
+                    format!("{}:{}{}", c.drawing, c.hold, if have { "" } else { "?" })
+                })
+                .collect();
+            let name = a.s.layers.get(i).map_or("", |l| l.name.as_str());
+            out.push_str(&format!("\n    {name} #{}: {}", t.layer, cels.join(" ")));
+        }
+    }
+    out
+}
+
 /// Ticks the apps until `done` (or panics after `secs`).
 fn until(apps: &mut [&mut App], secs: u64, what: &str, done: impl Fn(&[&mut App]) -> bool) {
     let t = Instant::now();
     while !done(apps) {
-        assert!(t.elapsed() < Duration::from_secs(secs), "timed out: {what}");
+        assert!(
+            t.elapsed() < Duration::from_secs(secs),
+            "timed out: {what}{}",
+            state_of(&apps.iter().map(|a| &**a).collect::<Vec<_>>())
+        );
         for a in apps.iter_mut() {
             a.tick();
         }
