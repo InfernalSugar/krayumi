@@ -95,6 +95,10 @@ pub struct Settings {
     pub left_handed: bool,
     /// the little notes that show when the pointer rests on a button
     pub tooltips: bool,
+    /// look for new versions on the website (the current app's `checkUpdates`)
+    pub check_updates: bool,
+    /// a version the person chose to skip ("": none)
+    pub skip_version: String,
     /// use the pen's pressure and tilt (off: every stroke at a steady medium pressure)
     pub pen_pressure: bool,
     pub wheel: Wheel,
@@ -147,6 +151,8 @@ impl Default for Settings {
             ui_scale: 1.0,
             left_handed: false,
             tooltips: true,
+            check_updates: true,
+            skip_version: String::new(),
             pen_pressure: true,
             wheel: Wheel::Scroll,
             zoom_to_pointer: true,
@@ -191,6 +197,8 @@ impl Settings {
     /// Every value within what the app takes (a hand-edited or older file).
     pub fn clean(mut self) -> Settings {
         let d = Settings::default();
+        // (as the current app: at most 64 characters)
+        self.skip_version = self.skip_version.chars().take(64).collect();
         let finite = |v: f32, f: f32| if v.is_finite() { v } else { f };
         self.ui_scale = nearest(finite(self.ui_scale, d.ui_scale), &UI_SCALES);
         self.zoom_speed = nearest(finite(self.zoom_speed, d.zoom_speed), &ZOOM_SPEEDS);
