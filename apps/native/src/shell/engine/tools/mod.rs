@@ -14,6 +14,7 @@
 pub mod colour;
 pub mod geom;
 pub mod guides;
+pub mod lines_tool;
 pub mod overlay;
 pub mod pen;
 pub mod text;
@@ -267,6 +268,13 @@ pub struct ToolsUi {
     /// presses fill with it (while the tool it began with stays)
     pub dropped: Option<colour::Dropped>,
     pub drop_continue: Option<([f32; 4], Tool)>,
+    /// Select line: the picked strokes, the box being dragged out; the eraser on a line
+    /// layer takes whole lines (else it stays as an erase mark)
+    pub line_sel: Option<lines_tool::LineSel>,
+    pub line_marquee: Option<[f32; 4]>,
+    pub line_eraser_whole: bool,
+    /// what the canvas draws for the picked strokes (the engine's)
+    pub line_view: Option<lines_tool::LineView>,
 }
 
 impl Default for ToolsUi {
@@ -322,6 +330,10 @@ impl Default for ToolsUi {
             fill_live: None,
             dropped: None,
             drop_continue: None,
+            line_sel: None,
+            line_marquee: None,
+            line_eraser_whole: false,
+            line_view: None,
             alt: false,
             memo: overlay::Memo::default(),
         }
@@ -462,6 +474,8 @@ pub struct Tools {
     pasting: bool,
     /// a press taken by "Continue filling" (its moves and letting go are too)
     pub drop_press: bool,
+    /// the Select line tool's press, a live change, the strokes copied
+    pub lines: lines_tool::LineTool,
 }
 
 impl std::fmt::Debug for Tools {
@@ -956,6 +970,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             }
         }
         // Measure: a drag's length and angle (Shift: in 15° steps), kept until the next
+        (Tool::Lines, _) => lines_tool::pointer(e, s, phase, at),
         (Tool::Measure, Phase::Down) => {
             s.tooling.measure = Some([at, at]);
             e.tools.drag = Drag::Measure;
@@ -1076,6 +1091,9 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         // the point-by-point lasso closed (Enter)
         "Lasso: close" => lasso_close(e, s),
         "Set up colour layers" => colour::setup_colour(e, s),
+        n if n.starts_with("Lines: ") => {
+            lines_tool::apply(e, s, n);
+        }
         n if n.starts_with("Colour drop: ") => {
             colour::drop_action(e, s, n);
         }
@@ -1140,6 +1158,26 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             }
         }
         "Pen: clear" => s.tooling.pen = pen::PenPath::default(),
+        // strokes picked with Select line: copied (cut) as strokes
+        "Copy" | "Cut" if s.tooling.line_sel.is_some() => {
+            lines_tool::apply(
+                e,
+                s,
+                if name == "Copy" {
+                    "Lines: copy"
+                } else {
+                    "Lines: cut"
+                },
+            );
+        }
+        // strokes copied, on a line layer with Select line: pasted as strokes
+        "Paste"
+            if s.tool == Tool::Lines
+                && !e.tools.lines.copied.is_empty()
+                && lines_tool::is_line_layer(e, e.painter.active_layer()) =>
+        {
+            lines_tool::apply(e, s, "Lines: paste");
+        }
         "Copy" => {
             xf_commit(e, s);
             copy(e, s);

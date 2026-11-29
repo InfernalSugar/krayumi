@@ -1434,3 +1434,22 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
         .flatten()
         .min()
 }
+
+/// A drawing's line strokes as the open file has them (none: not from the file, or no
+/// line data), read from it now.
+pub fn file_strokes(e: &mut Engine, drawing: u32) -> Vec<pencilpilot_together::lines::LineStroke> {
+    if !e.frames.store.origin.contains_key(&drawing) {
+        return Vec::new();
+    }
+    let name = format!("lines/{}", load::name_of(drawing));
+    let Some(src) = e.files.doc.source.as_mut() else {
+        return Vec::new();
+    };
+    if !src.has(&name) {
+        return Vec::new();
+    }
+    src.entry(&name, ppstudio::LINES_MAX)
+        .ok()
+        .and_then(|b| super::lines::split(&b).map(|(v, _)| v))
+        .unwrap_or_default()
+}

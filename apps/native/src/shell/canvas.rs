@@ -291,6 +291,18 @@ fn pill(s: &State) -> (String, String, &'static str) {
             };
             return ("Clone".into(), how, "Clone settings");
         }
+        Tool::Lines => {
+            let n = t.line_sel.as_ref().map_or(0, |x| x.ids.len());
+            let how = if n == 0 {
+                "Tap a line, or drag a box · Shift: add".to_string()
+            } else {
+                format!(
+                    "{n} line{} picked · drag to move, corners to scale",
+                    if n == 1 { "" } else { "s" }
+                )
+            };
+            return ("Select line".into(), how, "Select line settings");
+        }
         Tool::Measure => {
             let how = t
                 .measure

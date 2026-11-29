@@ -703,10 +703,21 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         // (a plain layer's drawing with editable strokes no other paint landed on: its strokes
         // and the pixels under them, as the painter keeps them)
         let plain = !line_layer && e.lines.plain.contains(d) && !e.lines.tainted.contains(d);
-        if !changed.contains(&name) || added.is_empty() || !(line_layer || plain) {
+        // (a drawing whose strokes were edited here: its whole list, as it is now)
+        let edited = e.lines.store.get(d).cloned();
+        if !changed.contains(&name)
+            || (added.is_empty() && edited.is_none())
+            || !(line_layer || plain)
+        {
             continue;
         }
         let from_file = store.origin.contains_key(d);
+        if let Some(list) = edited.filter(|_| line_layer) {
+            changed.remove(&name);
+            p.lines
+                .insert(name, super::super::lines::encode(&list, None));
+            continue;
+        }
         let old: Vec<u8> = match doc.source.as_mut() {
             Some(src) if from_file && src.has(&format!("lines/{name}")) => {
                 match src.entry(&format!("lines/{name}"), ppstudio::LINES_MAX) {

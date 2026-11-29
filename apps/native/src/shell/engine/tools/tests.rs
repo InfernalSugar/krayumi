@@ -1874,3 +1874,212 @@ fn a_dropped_colour_fills_spreads_and_carries_on() {
     other(&mut e, &mut s, "Colour drop: done");
     assert!(s.tooling.drop_continue.is_none());
 }
+
+// ---- line layers: Select line, the line eraser ----
+
+/// A line layer with three horizontal strokes (y = 60, 120, 180) painted on it.
+fn line_layer() -> (Engine, State, u32) {
+    let (mut e, mut s) = sheet_engine();
+    s.workspace = crate::state::Workspace::Draw;
+    e.apply(&mut s, &Action::NewLayer);
+    let line = e.painter.active_layer();
+    assert!(e.painter.set_lines_silent(line, true));
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Brush;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(8.0);
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    for y in [60.0, 120.0, 180.0] {
+        e.down(&s, 50.0, y, 1.0, (0.0, 0.0), 0);
+        for i in 1..=50 {
+            e.moved(50.0 + i as f32 * 4.0, y, 1.0, (0.0, 0.0), i * 8);
+        }
+        e.up();
+    }
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(lines_tool::strokes_of(&mut e, line).len(), 3);
+    (e, s, line)
+}
+
+#[test]
+fn select_line_picks_moves_and_undoes() {
+    let (mut e, mut s, line) = line_layer();
+    s.tool = Tool::Lines;
+    let before = e.painter.layer_rgba(line);
+    // a tap picks the stroke under it; a drag moves it, one step
+    drag(&mut e, &mut s, (150.0, 120.0), (150.0, 150.0));
+    let sel = s.tooling.line_sel.clone().expect("picked");
+    assert_eq!(sel.ids.len(), 1);
+    e.tick(&mut s, std::time::Instant::now());
+    let list = lines_tool::strokes_of(&mut e, line);
+    let moved = list.iter().find(|x| x.id == sel.ids[0]).unwrap();
+    assert!((moved.pts[1] - 150.0).abs() < 0.5, "{}", moved.pts[1]);
+    assert_eq!(layer_alpha(&e, line, 150, 120), 0, "gone from where it was");
+    assert!(layer_alpha(&e, line, 150, 150) > 200, "drawn where it went");
+    assert!(layer_alpha(&e, line, 150, 60) > 200, "the others stay");
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert_eq!(e.painter.layer_rgba(line), before, "undo: as it was");
+    assert!((lines_tool::strokes_of(&mut e, line)[1].pts[1] - 120.0).abs() < 0.5);
+    assert!(e.apply(&mut s, &Action::Redo));
+    assert!(layer_alpha(&e, line, 150, 150) > 200);
+    // a box picks two; the arrows nudge them, Delete takes them away
+    s.tooling.line_sel = None;
+    drag(&mut e, &mut s, (20.0, 40.0), (300.0, 160.0));
+    assert_eq!(s.tooling.line_sel.as_ref().map(|x| x.ids.len()), Some(2));
+    other(&mut e, &mut s, "Lines: nudge 0 10");
+    assert!(layer_alpha(&e, line, 150, 70) > 200);
+    other(&mut e, &mut s, "Lines: delete");
+    assert_eq!(lines_tool::strokes_of(&mut e, line).len(), 1);
+    assert_eq!(layer_alpha(&e, line, 150, 70), 0);
+    assert!(layer_alpha(&e, line, 150, 180) > 200, "the third stays");
+    // copy and paste: the copies a little further on, picked
+    drag(&mut e, &mut s, (150.0, 180.0), (150.0, 180.0));
+    other(&mut e, &mut s, "Lines: copy");
+    other(&mut e, &mut s, "Lines: paste");
+    let list = lines_tool::strokes_of(&mut e, line);
+    assert_eq!(list.len(), 2);
+    assert!(
+        (list[1].pts[1] - 192.0).abs() < 0.5,
+        "12 px on: {}",
+        list[1].pts[1]
+    );
+    assert_eq!(
+        s.tooling.line_sel.as_ref().unwrap().ids,
+        [list[1].id.clone()]
+    );
+}
+
+#[test]
+fn picked_lines_take_the_colour_and_scale_from_a_corner() {
+    let (mut e, mut s, line) = line_layer();
+    s.tool = Tool::Lines;
+    click(&mut e, &mut s, (150.0, 60.0));
+    e.tick(&mut s, std::time::Instant::now());
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    e.tick(&mut s, std::time::Instant::now());
+    let l = e.painter.layer_rgba(line);
+    let i = (60 * 400 + 150) * 4;
+    assert!(l[i] > 200 && l[i + 1] < 40, "red now: {:?}", &l[i..i + 4]);
+    assert_eq!(lines_tool::strokes_of(&mut e, line)[0].color, "#ff0000");
+    // the corner handle: scaled from the opposite corner (two picked: a box with height)
+    s.tooling.line_sel = None;
+    drag(&mut e, &mut s, (20.0, 40.0), (300.0, 140.0));
+    e.tick(&mut s, std::time::Instant::now());
+    let b = lines_tool::sel_box(&mut e, &s).unwrap();
+    let h = lines_tool::transform_handles(b, s.view.zoom.max(1e-3));
+    drag(&mut e, &mut s, h[2], (h[2].0 - (b[2] - b[0]) / 2.0, h[2].1));
+    let x = &lines_tool::strokes_of(&mut e, line)[0];
+    let xs: Vec<f32> = x.pts.chunks(6).map(|p| p[0]).collect();
+    let w =
+        xs.iter().cloned().fold(f32::MIN, f32::max) - xs.iter().cloned().fold(f32::MAX, f32::min);
+    assert!((w - (b[2] - b[0]) / 2.0).abs() < 12.0, "half as wide: {w}");
+}
+
+#[test]
+fn the_eraser_on_a_line_layer_takes_whole_lines_or_leaves_a_mark() {
+    let (mut e, mut s, line) = line_layer();
+    s.tool = Tool::Eraser;
+    s.eraser_id = "deevad-liner".into();
+    s.set_brush_px(10.0);
+    // whole lines: the strokes it crosses go, the others come back whole
+    s.tooling.line_eraser_whole = true;
+    e.down(&s, 100.0, 40.0, 1.0, (0.0, 0.0), 0);
+    for i in 1..=20 {
+        e.moved(100.0, 40.0 + i as f32 * 5.0, 1.0, (0.0, 0.0), i * 8);
+    }
+    e.up();
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(
+        lines_tool::strokes_of(&mut e, line).len(),
+        1,
+        "two crossed, gone"
+    );
+    assert_eq!(layer_alpha(&e, line, 200, 60), 0);
+    assert!(
+        layer_alpha(&e, line, 100, 180) > 200,
+        "the one not crossed stays whole"
+    );
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert_eq!(
+        lines_tool::strokes_of(&mut e, line).len(),
+        3,
+        "one undo brings them back"
+    );
+    assert!(layer_alpha(&e, line, 200, 60) > 200);
+    // normal: an erase mark over them; they stay three, the gap stays
+    s.tooling.line_eraser_whole = false;
+    e.down(&s, 100.0, 40.0, 1.0, (0.0, 0.0), 0);
+    for i in 1..=20 {
+        e.moved(100.0, 40.0 + i as f32 * 5.0, 1.0, (0.0, 0.0), i * 8);
+    }
+    e.up();
+    e.tick(&mut s, std::time::Instant::now());
+    let list = lines_tool::strokes_of(&mut e, line);
+    assert_eq!(list.len(), 4);
+    assert!(list[3].erase);
+    assert_eq!(layer_alpha(&e, line, 100, 60), 0, "erased there");
+    assert!(layer_alpha(&e, line, 200, 60) > 200);
+    // moved, the mark goes with the stroke
+    s.tool = Tool::Lines;
+    drag(&mut e, &mut s, (200.0, 60.0), (200.0, 90.0));
+    assert_eq!(layer_alpha(&e, line, 100, 90), 0, "the gap moved along");
+    assert!(layer_alpha(&e, line, 200, 90) > 200);
+}
+
+/// Moving 2,000 picked strokes: each move under a frame at 165 Hz, done within 100 ms
+/// of letting go (run in release: `--release -- --ignored lines_drag_timing`).
+#[test]
+#[ignore]
+fn lines_drag_timing() {
+    let (mut e, mut s) = sheet_engine();
+    e.apply(&mut s, &Action::NewLayer);
+    let line = e.painter.active_layer();
+    assert!(e.painter.set_lines_silent(line, true));
+    e.tick(&mut s, std::time::Instant::now());
+    // 2,000 short strokes over a 1920×1080 document's worth (here 400×300: crowded)
+    let mut list = Vec::new();
+    for k in 0..2000u32 {
+        let (x, y) = ((k % 50) as f32 * 7.0 + 20.0, (k / 50) as f32 * 6.5 + 20.0);
+        let mut st = crate::shell::engine::lines::new_stroke(
+            format!("t{k}"),
+            "deevad-liner",
+            [0, 0, 0],
+            1.0,
+            1.0,
+            4.0,
+            k,
+        );
+        for i in 0..12 {
+            st.pts
+                .extend([x + i as f32 * 0.5, y + (i % 3) as f32, 0.8, 0.0, 0.0, 0.008]);
+        }
+        list.push(st);
+    }
+    assert!(lines_tool::edit(&mut e, line, list.clone()));
+    s.tool = Tool::Lines;
+    s.tooling.line_sel = Some(lines_tool::LineSel {
+        layer: line,
+        drawing: e.painter.layer_drawing(line),
+        ids: list.iter().map(|x| x.id.clone()).collect(),
+    });
+    let t = std::time::Instant::now();
+    e.pointer(&mut s, Phase::Down, at(200.0, 150.0));
+    let mut worst = 0.0f64;
+    for i in 1..=60 {
+        let t0 = std::time::Instant::now();
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            at(200.0 + i as f32, 150.0 + i as f32 * 0.5),
+        );
+        worst = worst.max(t0.elapsed().as_secs_f64() * 1e3);
+    }
+    let t1 = std::time::Instant::now();
+    e.pointer(&mut s, Phase::Up, at(260.0, 180.0));
+    let up = t1.elapsed().as_secs_f64() * 1e3;
+    eprintln!(
+        "2000 strokes: press+60 moves {:.0} ms, worst move {worst:.2} ms, let go {up:.1} ms",
+        t1.duration_since(t).as_secs_f64() * 1e3
+    );
+    assert!(lines_tool::strokes_of(&mut e, line)[0].pts[0] > 70.0);
+}

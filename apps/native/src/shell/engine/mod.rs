@@ -17,6 +17,7 @@ pub mod export;
 pub mod files;
 pub mod frames;
 pub mod lines;
+pub mod lines_geom;
 pub mod sound;
 #[cfg(test)]
 mod stroke_probe;
@@ -383,6 +384,7 @@ impl Engine {
         let p = frames::tick(self, s, now);
         let a = adjust::tick(self, s);
         tools::keep_fill(self, s);
+        tools::lines_tool::tick(self, s);
         // a colour drop's Spread slider goes after a while
         if s.tooling.dropped.is_some_and(|d| now >= d.until) {
             s.tooling.dropped = None;
@@ -538,8 +540,12 @@ impl Engine {
             self.start_stroke(s, b, x, y, pressure, tilt, ms);
             return;
         }
-        // on a line layer, the Brush paints a line stroke (kept as the current app keeps it)
-        let b = match self.line_brush(s).filter(|_| s.tool == Tool::Brush) {
+        // on a line layer, the Brush paints a line stroke (kept as the current app keeps it),
+        // and the Eraser an erase mark (or takes whole lines)
+        let b = match self
+            .line_brush(s)
+            .filter(|_| matches!(s.tool, Tool::Brush | Tool::Eraser))
+        {
             Some((b, rec)) => {
                 self.lines.recording = Some(rec);
                 b
@@ -734,11 +740,16 @@ impl Engine {
     /// On a line layer with the Brush (no symmetry, not its mask): the brush set up as the
     /// current app replays a line stroke, the stroke begun (seeded), and its record.
     fn line_brush(&mut self, s: &State) -> Option<(hokusai::Brush, lines::Recording)> {
-        if s.tool != Tool::Brush || s.tooling.symmetry() != tools::Sym::Off {
+        let eraser = s.tool == Tool::Eraser;
+        if !(s.tool == Tool::Brush || eraser) || s.tooling.symmetry() != tools::Sym::Off {
             return None;
         }
         let layer = self.painter.active_layer();
         let pl = self.painter.layers().iter().find(|l| l.id == layer)?;
+        // (the eraser makes marks on line layers only)
+        if eraser && !pl.props.lines {
+            return None;
+        }
         // (a line layer; or a plain layer's drawing whose strokes are editable, as the
         // current app keeps them there: not alpha-locked, no selection)
         let drawing = self.painter.layer_drawing(layer);
@@ -750,7 +761,7 @@ impl Engine {
         if !editable || pl.props.locked || self.painter.is_editing_mask() {
             return None;
         }
-        let id = s.brush_id.as_str();
+        let id = s.paint_brush();
         let src = brush_by_id(id)?;
         let size = tools::paint_scale(s);
         let opacity = tools::stroke_opacity(s);
@@ -758,7 +769,10 @@ impl Engine {
             let [r, g, b, _] = s.colour.map(|c| (c * 255.0).round() as u8);
             [r, g, b]
         };
-        let b = lines::replay_brush(&src, size, opacity, rgb);
+        let mut b = lines::replay_brush(&src, size, opacity, rgb);
+        if eraser {
+            b.get_mut(BrushSetting::Eraser).base_value = 1.0;
+        }
         self.lifts = self.lifts.wrapping_add(1);
         let seed = (std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -777,7 +791,15 @@ impl Engine {
             seed,
         );
         stroke.smudge = src.get(BrushSetting::Smudge).base_value > 0.0;
-        Some((b, lines::Recording { stroke, layer }))
+        stroke.erase = eraser;
+        Some((
+            b,
+            lines::Recording {
+                stroke,
+                layer,
+                eraser: eraser.then_some(s.tooling.line_eraser_whole),
+            },
+        ))
     }
 
     pub fn up(&mut self) {
@@ -800,7 +822,13 @@ impl Engine {
             self.painter.end_stroke(&b);
             // a line stroke: its record kept with the drawing, its step noted (undo takes it
             // out of the line data)
-            if let Some(layer) = self.lines.recording.as_ref().map(|r| r.layer) {
+            if let Some(r) = self
+                .lines
+                .recording
+                .take_if(|r| r.eraser.is_some() && !r.stroke.pts.is_empty())
+            {
+                tools::lines_tool::erased(self, r.layer, r.stroke, r.eraser == Some(true));
+            } else if let Some(layer) = self.lines.recording.as_ref().map(|r| r.layer) {
                 let note = self.lines.finish(self.painter.layer_drawing(layer));
                 if note != 0 && self.painter.push_note(note) {
                     self.painter.join_last_edits();

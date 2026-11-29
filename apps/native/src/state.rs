@@ -68,6 +68,8 @@ pub enum Tool {
     Pen,
     /// measure: a drag shows its length and angle
     Measure,
+    /// select line (Shift+V): a line layer's strokes picked, moved, scaled, turned
+    Lines,
     Eyedropper,
     Text,
     Shape,

@@ -250,6 +250,32 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             let pts: Vec<(f32, f32)> = s.tooling.lasso.iter().map(|p| to(*p)).collect();
             pen.path(&pts, false, 1.5, DARK, true);
         }
+        // Select line: the box being dragged out; the picked strokes' paths, their box
+        // with its corners and turn handle, the one stroke's points
+        if let Some([x0, y0, x1, y1]) = s.tooling.line_marquee {
+            let pts = [to((x0, y0)), to((x1, y0)), to((x1, y1)), to((x0, y1))];
+            pen.path(&pts, true, 1.5, DARK, true);
+        }
+        if let Some(v) = &s.tooling.line_view {
+            for p in &v.paths {
+                let pts: Vec<(f32, f32)> = p.iter().map(|q| to(*q)).collect();
+                pen.path(&pts, false, 1.5, ACCENT, false);
+            }
+            if let Some(b) = v.b {
+                let h = super::lines_tool::transform_handles(b, z);
+                let corners: Vec<(f32, f32)> = h[..4].iter().map(|q| to(*q)).collect();
+                pen.path(&corners, true, 1.0, ACCENT, true);
+                let top = to(((h[0].0 + h[1].0) / 2.0, h[0].1));
+                pen.line(top, to(h[4]), 1.0, ACCENT, false, 0.0);
+                for q in &corners {
+                    pen.handle(*q, false);
+                }
+                pen.handle(to(h[4]), true);
+            }
+            for q in &v.points {
+                pen.handle(to(*q), true);
+            }
+        }
         // the transform's box, its handles and the turning handle
         // a distort: its quad and its four corners; a warp: its grid's lines (as the current
         // app's `meshLines`) and its 16 points
@@ -574,6 +600,30 @@ fn keys(f: &mut Frame, s: &mut State) {
     if s.tooling.poly && f.take_key("BackSpace", false) {
         push(s, "Lasso: back");
     }
+    // strokes picked: Delete, the arrows (Shift: 10 px), Escape lets them go
+    if s.tooling.line_sel.is_some() {
+        if f.take_key("Delete", false) || f.take_key("BackSpace", false) {
+            push(s, "Lines: delete");
+        }
+        let step = if f.keys().iter().any(|k| k.shift) {
+            10.0
+        } else {
+            1.0
+        };
+        for (k, dx, dy) in [
+            ("Left", -1.0, 0.0),
+            ("Right", 1.0, 0.0),
+            ("Up", 0.0, -1.0),
+            ("Down", 0.0, 1.0),
+        ] {
+            if f.take_key(k, false) {
+                push(s, &format!("Lines: nudge {} {}", dx * step, dy * step));
+            }
+        }
+        if f.take_key("Escape", false) {
+            push(s, "Lines: deselect");
+        }
+    }
     let selected = s.tooling.selection.is_some();
     if (f.take_key("Delete", false) || (selected && f.take_key("BackSpace", false))) && selected {
         push(s, "Clear");
@@ -630,7 +680,8 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
                 || n == "Clone settings"
                 || n == "Gradient settings"
                 || n == "Pen path settings"
-                || n == "Lasso fill settings" =>
+                || n == "Lasso fill settings"
+                || n == "Select line settings" =>
         {
             asked = Some(false);
             s.tooling.memo.select_settings = false;
@@ -669,7 +720,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     if s.tooling.memo.liquify_settings
         && matches!(
             s.tool,
-            Tool::Smudge | Tool::Clone | Tool::Gradient | Tool::Pen | Tool::Lasso
+            Tool::Smudge | Tool::Clone | Tool::Gradient | Tool::Pen | Tool::Lasso | Tool::Lines
         )
     {
         paint_tool_settings(f, x, y, s);
@@ -704,10 +755,12 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     } else {
         Tool::Brush
     };
+    // (the eraser on a line layer: whole lines or not)
+    let on_lines = s.tool == Tool::Eraser && s.layers.get(s.active_layer).is_some_and(|l| l.lines);
     let h = if fill {
         228.0 + 170.0 + 40.0 + if s.tooling.fill_ref != 0 { 40.0 } else { 0.0 }
     } else {
-        330.0
+        330.0 + if on_lines { 40.0 } else { 0.0 }
     };
     let w = 300.0;
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
@@ -830,6 +883,18 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             }
             return;
         }
+        if on_lines {
+            let mut whole = s.tooling.line_eraser_whole;
+            if f.toggle(
+                "canvas/settings/line-eraser",
+                "Erase whole lines",
+                &mut whole,
+            )
+            .changed
+            {
+                s.tooling.line_eraser_whole = whole;
+            }
+        }
         let st = br::smoothing_of(s);
         label(f, "Steady lines", &format!("{}%", (st * 100.0).round()));
         let mut st = st * 100.0;
@@ -873,12 +938,37 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         Tool::Pen => 320.0,
         Tool::Gradient => 210.0,
         Tool::Lasso => 250.0,
+        Tool::Lines => 300.0,
         _ => 300.0,
     };
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
         let tl = &mut s.tooling;
+        // Select line: the picked strokes deleted, copied, pasted, let go
+        if s.tool == Tool::Lines {
+            f.heading("Select line");
+            for (name, label, act) in [
+                ("lines-delete", "Delete", "Lines: delete"),
+                ("lines-copy", "Copy", "Lines: copy"),
+                ("lines-paste", "Paste", "Lines: paste"),
+                ("lines-deselect", "Deselect", "Lines: deselect"),
+            ] {
+                if f.button(&format!("canvas/settings/{name}"), label, Kind::Secondary)
+                    .clicked
+                {
+                    s.actions.push(Action::Other(act.into()));
+                }
+            }
+            crate::shell::kit::text(
+                f,
+                "The colour, size, opacity and brush you choose go to the picked lines. Arrows nudge them, Delete takes them away.",
+                12.0,
+                subtle(),
+                500,
+            );
+            return;
+        }
         // the lasso fill: fill or cut out, smoothing, hard edges (the current app's)
         if s.tool == Tool::Lasso {
             f.heading("Lasso fill");
