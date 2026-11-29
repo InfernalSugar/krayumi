@@ -543,7 +543,7 @@ export const STUDIO_BRUSHES: StudioBrush[] = [
 		name: 'Noise shader',
 		category: 'studio-texture',
 		base: 'deevad-airbrush',
-		description: 'Shading made of coarse noise: the grainy look of riso prints and retro posters.',
+		description: 'Shading made of coarse noise: the grainy look of cheap screen prints and retro posters.',
 		set: { dabs_per_actual_radius: [3.5], color_h: [0], color_s: [0], opaque: [0.85], radius_logarithmic: [px(30)] },
 		texture: { grain: 'pic-kr-hard-grain', grainScale: 0.7, grainStrength: 1 }
 	},
