@@ -671,8 +671,9 @@ mod tests {
         // read back as the editor's settings: as given
         let back = tweaks_of(&out);
         assert!((back["size"].as_f64().unwrap() - 10.0).abs() < 1e-4);
+        // (the current app reads its own curve back: [0, −1.2p] → [1, 0.4p] spans 1.6p)
         assert!(
-            (back["pressureSize"].as_f64().unwrap() - 1.0).abs() < 1e-6,
+            (back["pressureSize"].as_f64().unwrap() - 0.5).abs() < 1e-6,
             "{back:?}"
         );
         assert!((back["opacity"].as_f64().unwrap() - 0.8).abs() < 1e-6);

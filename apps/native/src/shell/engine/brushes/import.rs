@@ -278,7 +278,7 @@ pub fn parse_abr(bytes: &[u8], name: &str) -> R<Vec<Imported>> {
         if key == b"samp" {
             while r.pos + 4 < end {
                 let mut len = r.u32()? as usize;
-                while len % 4 != 0 {
+                while !len.is_multiple_of(4) {
                     len += 1;
                 }
                 let item_end = r.pos + len;

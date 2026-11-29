@@ -110,7 +110,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 s.workspace = state::Workspace::parse(&ws).ok_or_else(|| {
                     format!(
                         "no workspace or window {ws}: animate, draw, colour, review, home, \
-                         new, settings, about or licences"
+                         new, settings, settings-pen, settings-brushes, about, licences, brushes, \
+                         brushes-paint, brushes-search or brushes-favourites"
                     )
                 })?;
                 s

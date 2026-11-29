@@ -263,8 +263,8 @@ fn frames_of(
             let t = i as f32 / n as f32;
             (
                 600.0 + t * 2400.0,
-                y + (t * 6.283).sin() * 120.0,
-                0.25 + 0.7 * (t * 3.1416).sin(),
+                y + (t * std::f32::consts::TAU).sin() * 120.0,
+                0.25 + 0.7 * (t * std::f32::consts::PI).sin(),
                 i * 2,
             )
         })

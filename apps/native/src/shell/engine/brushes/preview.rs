@@ -90,6 +90,11 @@ pub fn take_new() -> (bool, bool) {
     (any, !p.asked.is_empty())
 }
 
+/// Whether pictures asked for are still being drawn.
+pub fn pending() -> bool {
+    previews().lock().is_ok_and(|p| !p.asked.is_empty())
+}
+
 fn worker(jobs: Receiver<Job>, back: Sender<(String, Vec<u8>)>) {
     // (behind the window and the pen)
     #[cfg(unix)]

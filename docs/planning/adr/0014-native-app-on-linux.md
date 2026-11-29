@@ -1037,3 +1037,173 @@ Every scene and cut is the native app's now, not only the one the file had open.
 - **Open:**
   - Going to another cut was measured on the CPU's path in the library (the GPU's path is
     measured as whole-scene playback, where each cut change is a frame like any other).
+
+## Phase 7 batch 4: brushes (2026-11-29)
+
+Every brush the current app ships, set up and fed exactly as the current app does it.
+
+- **The brush library** (`shell/engine/brushes`, `build.rs`): the 312 bundled brushes in their
+  11 categories, read from `apps/web/static/brushes/manifest.json` at build time and compiled
+  in (3 MB of `.myb` text; the binary is 28 MB). Nothing is read or parsed at start: a brush
+  is parsed the first time it paints or is drawn as a picture, then kept.
+- **The picker** (the Brushes tab, `shell/brushes_ui.rs`): a category menu (Favourites,
+  Recent, My brushes, then the eleven), a search over every brush's name and author ("Search
+  312 brushes…"), a grid of the brushes, each a stroke drawn with it by the engine as the
+  current app's `BrushPreview` draws one (`brushes/preview.rs`: off the window's thread, only
+  for the tiles on screen, kept in memory and on disk in the state folder's
+  `brush-previews/`), a star for Favourites, a right-click menu (favourite, Duplicate into My
+  brushes; mine also Rename… and Delete), Import brushes…. Favourites, the last 12 brushes
+  picked and each brush's own size are kept in Settings (`favouriteBrushes`,
+  `recentBrushes`, `brushSizes`). The atlas starts over when the pictures fill it
+  (`crates/ui`: `Text::start_over`, `Frame::picture_kept`, which doesn't hash a kept
+  picture's pixels every pass).
+- **Brushes set up as the current app sets them up** (`brushes::setup`: `setSizeScale`,
+  `setOpacity`, `setColor`, `setEraser`): the size is the current app's (a multiple of the
+  brush's own, `radius = file + log2(size)`), the opacity is `opaque_multiply` (no longer a
+  multiplier with linearizing), no steady lines put into the brush's slow tracking. Project
+  files keep `brushId`, `size` (the multiple) and `opacity` as the current app keeps them.
+  Hair strands paints strands (its built-in texture setting). Drawing together sends and
+  receives the same style (one of My brushes goes as the brush it's based on, as
+  `sharedBrushId`).
+- **Size and handling:** ¼× to Settings' largest (6400 % by default; the current app's
+  choices: 100, 200, 400, 606, 1600, 3200, 6400 %) on a log slider shown in pixels (the panel
+  and the canvas's pop-up); `[` and `]` (×1.25, two decimals); Ctrl+Alt+drag and
+  Alt+right-drag resize (`size × e^(dx/120)`), the outline staying where the drag began. One
+  size for every brush unless Settings › Brushes › "Each brush remembers its own size and
+  opacity" (the current app's `perBrushSize`, off by default). The opacity slider runs from 5
+  to 100 %.
+- **The brush's outline** (`shell/canvas.rs` `cursor_quads`): a ring the brush's radius on
+  screen (dark outside, light in, a dot at its middle), a crosshair or a dot as Settings says
+  (the current app's `cursor`, `cursorWhilePainting`, `crosshairWhenSmall`; a brush under
+  3 px on screen shows a dot or crosshair). It's drawn over the interface at the pointer's
+  newest position when the frame is drawn, after the late read of the pen's samples, so it
+  follows the pen in the same frame; a pointer moving over the canvas with nothing else to
+  draw is a frame. The system's arrow is hidden while it shows (`crates/window`
+  `set_cursor_hidden`: `wl_pointer.set_cursor` / the tablet tool's with no surface; brought
+  back through `wp_cursor_shape_v1`, and never hidden where the compositor hasn't it).
+- **Pen feel** (Settings › Pen and canvas): the current app's curve, `pressure^firmness`
+  (Light touch 0.55, Normal 1, Heavy hand 1.8, and a 0.3–3 slider), on the pen's pressure
+  before anything sees it (a mouse stays at 0.5). Kept as `pressureFirmness`.
+- **Steady lines** as the current app's model: the pulled string (`brushes/stabilizer.rs`,
+  `stabilizer.ts` ported, worked out in f64 as it is there), one amount per tool (brush,
+  eraser; the smudge's is kept for when there's a Smudge tool), 0 by default, the string
+  `80 · amount^1.5` screen pixels; the tip catches up at pen-up. Kept as `smoothing`
+  (`steadyLines` is gone). The panel's and the pop-up's slider are the current tool's.
+- **The Eraser** erases with a brush of its own, picked from the library while the Eraser is
+  the tool (the Large hard eraser to start with), set up with `setEraser(true)`.
+- **My brushes and imports** (`brushes/mine.rs`, `brushes/import.rs`): kept in the config
+  folder in the current app's shape (`my-brushes.json`: id, name, base, tweaks, source;
+  pictures in `brush-textures/` as grey PNGs; `brush-texture-settings.json`), the current
+  app's `applyTweaks` / `tweaksOf` ported. Import brushes… reads `.myb`, `.abr` (versions
+  1, 2, 6–10: sampled tips, PackBits), `.brush` / `.brushset` (zip, Shape and Grain
+  pictures), PNG / JPEG / WebP (a picture tip), up to 40 brushes a file, off the window's
+  thread, as `brush-import.ts` does; each becomes one of My brushes with its picture tip and
+  grain, the first is picked. Textured brushes paint through the engine's `set_texture` /
+  `set_dab_style` (`brushes::style`, the current app's `styleStrokes`).
+- **Pixels against the current app** (`apps/native/tests/b4_brushes.rs`
+  `every_brush_paints_as_in_the_current_app`; the reference from
+  `tools/native-qa/b4_brushes.mjs`: the engine's WebAssembly build that the current app
+  loads, fed by the current app's own `stabilizer.ts` and `pressure.ts`, each brush on a
+  fresh instance): a coral base stroke, then each brush's scripted stroke over it, in three
+  cases: plain (size 1×, opacity 100 %), tuned (2.5×, 60 %, steady lines 50 %, Light touch)
+  and as the Eraser (1.5×). Evidence: `tools/native-qa/evidence/b4/pixels.json`.
+
+  | Case | The native app's path = the engine's native build | Within ±1 of the current app (identical) | Where the engine's two builds agree: worst |
+  |---|---|---|---|
+  | plain | 312 of 312 | 299 (202) | 1 level |
+  | tuned | 312 of 312 | 297 (58) | 1 level |
+  | eraser | 312 of 312 | 304 (253) | 1 level |
+
+  The brushes outside ±1 (13 in the plain case: Fur, DNA brush, WateryFlatbrush, the Tanda
+  oils, Aotz oil brush, fur, fur 2, hatch mesh, surface sketch 2, Dirty's crosshatch blender
+  and nervous crosshatch) differ between the engine's **own two builds**, not the native
+  app's path: the same Rust, compiled natively and to WebAssembly, rounds `exp`, `pow`,
+  `sin`… differently in the last bit (WebAssembly's maths library is its own, natively the
+  system's), and brushes with random, direction, speed or smudging inputs carry that along
+  the stroke. Matching them would need the engine (hokusai) to do its maths the same way on
+  both (e.g. the `libm` crate everywhere): a change to the shared engine, left for the
+  owner (it would change what every platform's current app paints too).
+- **Found:** the engine's colour sampling for smudging (`hokusai::brushmodes::c_rand`) draws
+  from a per-thread random sequence that's never reset between strokes, so a smudging
+  brush's stroke depends on every smudge stroke before it in the session, in both apps (the
+  test runs each brush on a thread / instance of its own). And the native app had "pressure
+  changes opacity" off by default (every brush's own opacity dynamics dropped); it's on now,
+  as the current app paints.
+- **Heavy brushes** (`measure_every_brush_at_4k`: the baseline's 4K × 20 layers project,
+  every bundled brush at its own size, a 0.6 s stroke across 2 400 px with the pen's
+  samples 2 ms apart, the engine's work for each display frame's samples and the GPU
+  compositor's picture; release, three runs at load ≤ 3; all rows in
+  `evidence/b4/brush-work-*.json`): the median brush's frame costs 0.35 ms at 165 Hz
+  (0.7 at 60), 9 in 10 under 1.7 ms (4.3); its stroke's end 0.13 ms (9 in 10 under 0.5). In the window
+  (`tools/native-qa/b4_window.py`, headless mutter, 3 runs, the pointer every 2 ms):
+
+  | Brush | Engine work per frame p99, 165 / 60 Hz (ms) | Pen to screen p99 in the window, 165 Hz (budget 10.06) | 60 Hz (budget 20.67) |
+  |---|---|---|---|
+  | 2B pencil | 0.3 / 0.3 | 10.0–10.3 (dev before this batch: 9.1–10.3) | 21.7–22.2 (dev: 20.0–21.3; in Animate 20.1–20.2) |
+  | Clean-up pen | 0.3 / 0.4 | 10.2–10.3 | 20.9–22.0 |
+  | Airbrush press (`kaerhon-v1-airbruch-press-a`) | 2.3 / 11.3 | 10.2–10.5 | 21.9–22.4 |
+  | Coarse bulk (`classic-coarse-bulk-1`) | 3.0 / 4.8 | 12.1–12.3 | 22.7–22.9 |
+  | WateryFlatbrush | 3.3 / 4.9 | 12.4–12.5 | 22.5–22.8 |
+  | Concept brush (`aotz-010-paint`) | 6.5 / 18.3 | 12.4–12.5 | 22.0–23.0 |
+  | Fur (`experimental-fur`) | 7.9 / 17.7 | 70–138 (5–7 missed) | 352–909 |
+
+  **Over budget** (engine work alone more than the frame can take; slowest first, p99 ms a
+  frame at 165 / 60 Hz, three runs): Oil brush 961–1 876 / 2 976–3 018 (its stroke's end
+  6–61 ms), Surface sketch 65 / 105, Wet line 16 / 29, Dirty knife 14 / 29, Water diffuser 12 / 36, Gouache 12 / 27,
+  Blocky eraser 9 / 21, Fur 8 / 18, Concept brush 6.5 / 18, Surface sketch 2, Meadow, Sparse
+  hatching, Grainy blender, Concept eraser, WateryFlatbrush, Broad surface (3.2–5.7 / 5–16);
+  every brush whose frame work passes about 1 ms at 165 Hz adds to pen to screen. Where the
+  time goes (the Oil brush, profiled): 66 % the engine's pigment blending
+  (`hokusai_core::brushmodes::blend_normal_and_eraser_paint`: a spectral conversion and 20
+  `pow`s per pixel), 17 % its stroke, 9 % its dab masks. These brushes grow with speed
+  (`speed1`/`speed2` inputs: the Oil brush's dabs reach ~200 px at a fast stroke at 4K), so
+  the cost is per pixel per dab. **Not made to fit in this batch:** the work is in the shared
+  engine (`hokusai`, outside `crates/brush`) and making it fit without changing a pixel needs
+  either its pigment blend spread over the tiles a dab touches (every core; same output) or
+  painting off the window's thread with the stroke shown as it lands; both are larger than
+  this batch. The pencil itself is at its budget's edge on this project (as before this
+  batch: dev measured the same way 9.1–10.3 / 20.0–21.3; the Draw workspace, with the
+  Brushes tab showing, costs about 1 ms more at 60 Hz than Animate in this run's noise).
+- **Screenshots** (`--render brushes`, `brushes-paint`, `brushes-search`,
+  `brushes-favourites`, `settings-pen`, `settings-brushes`; the brushes' pictures are waited
+  for), in `tools/native-qa/evidence/b4/`.
+- **Licences checked:** every bundled brush (312): the MyPaint brush pack v2.0.2 (196, CC0-1.0
+  per its `Licenses.dep5`, as `docs/planning/LICENSING.md` records), Aotz (43: each file's
+  notes say "License: CC0 / Public domain"), Dirty (49: its readme's CC0 waiver; the notes of
+  every file say CC0), Concept Design (16: its brush settings CC0 by its readme's exception,
+  the notes say so; its CC-BY previews aren't used — pictures are drawn by the engine), and
+  PencilPilot's own 8. About's credits now name the packs and their artists (a test checks
+  every bundled brush's author is credited). No picture texture is bundled (the current
+  app's paper and tip pictures, some CC-BY 3.0, wait for the brush editor).
+- **Portability:** the library, picker, imports, stabilizer and settings are plain Rust;
+  hiding the arrow is in `crates/window` (Wayland). The GPU and interface crates check for
+  Windows.
+- **Chosen (owner may change):**
+  - The picker lives in the side panel's Brushes tab (3 columns at its width), Pen feel in
+    Settings › Pen and canvas (the current app shows it under the picker), the cursor, largest
+    size and per-brush size in a new Settings › Brushes section.
+  - Design question 7: steady lines are per tool, as the current app (brush, eraser), and the
+    current app's pulled string replaces the native slow tracking; 0 % to start, as the
+    current app.
+  - Design question 8: the slider covers the whole range (¼× to 6400 %), on a log scale, shown
+    in pixels, as the current app.
+  - Design question 15: the Eraser keeps a brush of its own from the library (any brush,
+    erasing); picking an Erasers-category brush with the Brush paints with it, as the current
+    app does.
+  - One size for every brush unless Settings says each keeps its own (the current app's
+    default; the native app kept one per brush before).
+  - "Pressure changes opacity" is on for the Brush and the Eraser (it was off).
+  - My brushes' menu has no "Edit brush…" or "Export brush…" (no editor yet); Duplicate makes
+    one of My brushes from any brush.
+- **Open question for the owner, in both apps:** the opacity slider sets a brush's
+  `opaque_multiply` base (the current app's `setOpacity`), and most bundled brushes also map
+  pressure onto `opaque_multiply` (the liner: +1 from 1.5 % pressure up). The two add, so above
+  the lightest touch the slider barely changes what such a brush paints. The native app matches
+  the current app pixel for pixel; making the slider scale the brush's opacity instead would
+  change both apps' output.
+- **Not built (left for later):** the brush editor (`BrushCreator.svelte`: shape, stroke,
+  pressure and colour settings, the test pad, textures and strands; `mine::apply_tweaks` and
+  `tweaks_of` are ready for it), the bundled picture textures and the drawn grains
+  (`brush-textures.ts`) that its texture picker needs, Export brush…, the Smudge tool's own
+  steady lines in the interface, "the brush keeps its size on screen when zooming", heavy
+  brushes within budget (above), the engine's maths matched across its builds (above).
