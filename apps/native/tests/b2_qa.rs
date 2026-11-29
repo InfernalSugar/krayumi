@@ -1128,8 +1128,8 @@ fn versions_written_off_the_window_thread() {
     };
     assert_eq!(
         files::versions::list(&p).len(),
-        3,
-        "the three saves with versions on"
+        6,
+        "the six saves with versions on (two a round)"
     );
     // the window's part and the pen's steps: no worse with versions on (± 30 % or 5 ms)
     for f in ["menuMs", "p95", "max"] {
@@ -1648,4 +1648,154 @@ fn project_settings_frame_rate_is_saved() {
     })
     .unwrap();
     assert_eq!(s2.fps, 12);
+}
+
+/// The first recovery copy after a project opens (its drawings are read in on the window's
+/// thread then), with the pen drawing: each pen step's time (pointer + tick + picture)
+/// around it, against the same steps with no copy due. `PP_B2_BIG` = the project (else a
+/// generated 4K one with eight layers).
+#[test]
+#[ignore = "QA: a 4K project (see the top of this file)"]
+fn recovery_copy_while_drawing() {
+    let _g = init();
+    wipe_home();
+    let p = out_dir().join("rec-4k.ppstudio");
+    match std::env::var_os("PP_B2_BIG") {
+        Some(src) => {
+            std::fs::copy(src, &p).unwrap();
+        }
+        None => {
+            let (mut e, mut s) = new_project(3840, 2160, 24);
+            for l in 0..8 {
+                if l > 0 {
+                    e.apply(&mut s, &Action::NewLayer);
+                    ticks(&mut e, &mut s, 2);
+                }
+                for k in 0..6 {
+                    stroke(&mut e, &mut s, 100.0 + (l * 6 + k) as f32 * 40.0);
+                }
+            }
+            save_as(&mut e, &mut s, &p);
+        }
+    }
+    let mut res = serde_json::Map::new();
+    for (round, copy_due) in [
+        (0, true),
+        (1, false),
+        (2, true),
+        (3, false),
+        (4, true),
+        (5, false),
+    ] {
+        wipe_home();
+        let (mut e, mut s) = start(Settings::default());
+        let id = s.doc_id;
+        s.project.startup = Some(p.clone());
+        settle(&mut e, &mut s, Duration::from_secs(120), |_, s| {
+            s.doc_id != id
+        })
+        .unwrap();
+        ticks(&mut e, &mut s, 3);
+        let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+        // the pen down, 4 ms apart; the copy falls due 30 steps in
+        s.tool = Tool::Brush;
+        let start_at = Instant::now();
+        let mut steps = Vec::new();
+        let mut copy_step = None;
+        let shift = if copy_due {
+            Duration::from_secs(25)
+        } else {
+            Duration::ZERO
+        };
+        for i in 0..250u32 {
+            let ph = match i {
+                0 => Phase::Down,
+                249 => Phase::Up,
+                _ => Phase::Move,
+            };
+            let t1 = Instant::now();
+            e.pointer(
+                &mut s,
+                ph,
+                Sample {
+                    x: w * 0.1 + (i % 200) as f32 * w * 0.004,
+                    y: h * 0.5 + (i / 200) as f32 * 30.0,
+                    pressure: 0.7,
+                    tilt: (0.0, 0.0),
+                    ms: i * 4,
+                },
+            );
+            // (the clock jumps 25 s ahead at step 30: the copy is due)
+            let now = if i >= 30 {
+                Instant::now() + shift
+            } else {
+                Instant::now()
+            };
+            e.tick(&mut s, now);
+            let _ = e.picture(&s);
+            steps.push(t1.elapsed().as_secs_f64() * 1e3);
+            if copy_step.is_none() && s.project.recovery.is_some() {
+                copy_step = Some(i);
+            }
+            std::thread::sleep(Duration::from_millis(4));
+        }
+        // the copy after the pen's up (the stroke done: the tick writes it)
+        let t2 = Instant::now();
+        let mut after = Vec::new();
+        for _ in 0..60 {
+            let t1 = Instant::now();
+            e.tick(&mut s, Instant::now() + shift);
+            let _ = e.picture(&s);
+            after.push(t1.elapsed().as_secs_f64() * 1e3);
+            std::thread::sleep(Duration::from_millis(4));
+        }
+        let wrote = copy_due
+            && settle(&mut e, &mut s, Duration::from_secs(60), |_, s| {
+                s.project.recovery.is_some()
+            })
+            .is_some();
+        let mut sorted = steps.clone();
+        sorted.sort_by(f64::total_cmp);
+        let mx = |v: &[f64]| v.iter().cloned().fold(0.0, f64::max);
+        res.insert(
+            format!("round{round}-{}", if copy_due { "copy" } else { "none" }),
+            serde_json::json!({
+                "penP50": sorted[sorted.len() / 2],
+                "penP95": sorted[sorted.len() * 95 / 100],
+                "penMax": mx(&steps),
+                "penSlowestStep": steps.iter().position(|&x| x == mx(&steps)),
+                "penOver8ms": steps.iter().enumerate().filter(|(_, x)| **x > 8.0).map(|(i, x)| format!("{i}:{x:.1}")).collect::<Vec<_>>(),
+                "afterUpMax": mx(&after),
+                "afterUpSlowest": after.iter().position(|&x| x == mx(&after)),
+                "copyWritten": wrote,
+                "copyStep": copy_step,
+                "totalS": start_at.elapsed().as_secs_f64(),
+                "sinceUpMs": t2.elapsed().as_secs_f64() * 1e3,
+            }),
+        );
+    }
+    let v = serde_json::Value::Object(res.clone());
+    save_json("b2-recovery-thread.json", &v);
+    eprintln!("{}", serde_json::to_string_pretty(&v).unwrap());
+    // the window's loop during the copy: within a frame at 60 Hz
+    let worst = res
+        .iter()
+        .filter(|(k, _)| k.ends_with("copy"))
+        .map(|(_, r)| {
+            r["afterUpMax"]
+                .as_f64()
+                .unwrap()
+                .max(r["penMax"].as_f64().unwrap())
+        })
+        .fold(0.0, f64::max);
+    assert!(
+        res.iter()
+            .filter(|(k, _)| k.ends_with("copy"))
+            .all(|(_, r)| r["copyWritten"] == true),
+        "a copy each time"
+    );
+    assert!(
+        worst < 16.7,
+        "the window's loop held up {worst:.1} ms by the recovery copy"
+    );
 }
