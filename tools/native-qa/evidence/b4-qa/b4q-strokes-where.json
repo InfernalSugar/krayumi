@@ -1,6 +1,6 @@
 {
   "appPathDiffers": 0,
-  "engineBuildDiffers": 54,
+  "engineBuildDiffers": 53,
   "rows": [
     {
       "case": "pen",
@@ -245,8 +245,8 @@
     {
       "case": "light",
       "directVsCurrentApp": [
-        13,
-        1547
+        6,
+        967
       ],
       "id": "dieterle-dissolver",
       "nativeVsDirect": [
@@ -257,8 +257,8 @@
     {
       "case": "light",
       "directVsCurrentApp": [
-        4,
-        5
+        10,
+        6
       ],
       "id": "dieterle-flight-feathers",
       "nativeVsDirect": [
@@ -269,8 +269,8 @@
     {
       "case": "light",
       "directVsCurrentApp": [
-        3,
-        22
+        2,
+        2
       ],
       "id": "dieterle-round-1",
       "nativeVsDirect": [
@@ -281,8 +281,8 @@
     {
       "case": "light",
       "directVsCurrentApp": [
-        13,
-        25
+        12,
+        21
       ],
       "id": "dieterle-wateryflatbrush",
       "nativeVsDirect": [
@@ -293,8 +293,8 @@
     {
       "case": "light",
       "directVsCurrentApp": [
-        129,
-        134071
+        95,
+        135968
       ],
       "id": "experimental-fur",
       "nativeVsDirect": [
@@ -305,20 +305,8 @@
     {
       "case": "light",
       "directVsCurrentApp": [
-        5,
-        40
-      ],
-      "id": "tanda-oil-01-paint",
-      "nativeVsDirect": [
-        0,
-        0
-      ]
-    },
-    {
-      "case": "light",
-      "directVsCurrentApp": [
-        24,
-        11167
+        6,
+        24
       ],
       "id": "aotz-011-oilbrush",
       "nativeVsDirect": [
@@ -329,8 +317,8 @@
     {
       "case": "light",
       "directVsCurrentApp": [
-        6,
-        8625
+        5,
+        6567
       ],
       "id": "aotz-014-impasto",
       "nativeVsDirect": [
@@ -342,19 +330,7 @@
       "case": "light",
       "directVsCurrentApp": [
         2,
-        1
-      ],
-      "id": "aotz-044-hatch-sparse",
-      "nativeVsDirect": [
-        0,
-        0
-      ]
-    },
-    {
-      "case": "light",
-      "directVsCurrentApp": [
-        3,
-        2355
+        796
       ],
       "id": "aotz-058-fur",
       "nativeVsDirect": [
@@ -365,8 +341,8 @@
     {
       "case": "light",
       "directVsCurrentApp": [
-        3,
-        1336
+        2,
+        784
       ],
       "id": "aotz-059-fur2",
       "nativeVsDirect": [
@@ -377,20 +353,20 @@
     {
       "case": "light",
       "directVsCurrentApp": [
-        192,
-        33968
+        131,
+        37177
       ],
       "id": "dirty-crosshatch-blender",
       "nativeVsDirect": [
-        1,
+        0,
         0
       ]
     },
     {
       "case": "light",
       "directVsCurrentApp": [
-        85,
-        15130
+        34,
+        18249
       ],
       "id": "dirty-nervous-crosshatch",
       "nativeVsDirect": [
@@ -497,8 +473,20 @@
     {
       "case": "erase",
       "directVsCurrentApp": [
-        102,
-        90
+        23,
+        37
+      ],
+      "id": "dieterle-dissolver",
+      "nativeVsDirect": [
+        0,
+        0
+      ]
+    },
+    {
+      "case": "erase",
+      "directVsCurrentApp": [
+        82,
+        89
       ],
       "id": "dieterle-eraser",
       "nativeVsDirect": [
@@ -510,7 +498,7 @@
       "case": "erase",
       "directVsCurrentApp": [
         27,
-        60
+        64
       ],
       "id": "dieterle-wateryflatbrush",
       "nativeVsDirect": [
@@ -521,8 +509,8 @@
     {
       "case": "erase",
       "directVsCurrentApp": [
-        119,
-        10507
+        101,
+        10350
       ],
       "id": "experimental-fur",
       "nativeVsDirect": [
@@ -534,7 +522,7 @@
       "case": "erase",
       "directVsCurrentApp": [
         208,
-        2524
+        2521
       ],
       "id": "tanda-oil-01-clean",
       "nativeVsDirect": [
@@ -546,7 +534,7 @@
       "case": "erase",
       "directVsCurrentApp": [
         208,
-        2689
+        2670
       ],
       "id": "tanda-oil-01-paint",
       "nativeVsDirect": [
@@ -558,7 +546,7 @@
       "case": "erase",
       "directVsCurrentApp": [
         208,
-        2131
+        2121
       ],
       "id": "tanda-oil-03-clean",
       "nativeVsDirect": [
@@ -570,7 +558,7 @@
       "case": "erase",
       "directVsCurrentApp": [
         208,
-        2131
+        2121
       ],
       "id": "tanda-oil-03-paint",
       "nativeVsDirect": [
@@ -581,8 +569,8 @@
     {
       "case": "erase",
       "directVsCurrentApp": [
-        204,
-        2590
+        138,
+        4539
       ],
       "id": "tanda-texture-06",
       "nativeVsDirect": [
@@ -617,8 +605,8 @@
     {
       "case": "erase",
       "directVsCurrentApp": [
-        50,
-        483
+        33,
+        471
       ],
       "id": "dirty-blocky-eraser",
       "nativeVsDirect": [
@@ -629,8 +617,8 @@
     {
       "case": "erase",
       "directVsCurrentApp": [
-        182,
-        5220
+        155,
+        5775
       ],
       "id": "dirty-crosshatch-blender",
       "nativeVsDirect": [
@@ -641,8 +629,8 @@
     {
       "case": "erase",
       "directVsCurrentApp": [
-        206,
-        8126
+        184,
+        9110
       ],
       "id": "dirty-nervous-crosshatch",
       "nativeVsDirect": [

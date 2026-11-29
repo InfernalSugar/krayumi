@@ -111,75 +111,65 @@
     {
       "brushes": 312,
       "case": "light",
-      "failed": 13,
+      "failed": 11,
       "failures": [
         {
-          "channelsOver1": 1545,
+          "channelsOver1": 952,
           "id": "dieterle-dissolver",
-          "maxDiff": 13
-        },
-        {
-          "channelsOver1": 5,
-          "id": "dieterle-flight-feathers",
-          "maxDiff": 4
-        },
-        {
-          "channelsOver1": 22,
-          "id": "dieterle-round-1",
-          "maxDiff": 3
-        },
-        {
-          "channelsOver1": 25,
-          "id": "dieterle-wateryflatbrush",
-          "maxDiff": 13
-        },
-        {
-          "channelsOver1": 134074,
-          "id": "experimental-fur",
-          "maxDiff": 129
-        },
-        {
-          "channelsOver1": 40,
-          "id": "tanda-oil-01-paint",
-          "maxDiff": 5
-        },
-        {
-          "channelsOver1": 11167,
-          "id": "aotz-011-oilbrush",
-          "maxDiff": 24
-        },
-        {
-          "channelsOver1": 8625,
-          "id": "aotz-014-impasto",
           "maxDiff": 6
         },
         {
-          "channelsOver1": 1,
-          "id": "aotz-044-hatch-sparse",
+          "channelsOver1": 6,
+          "id": "dieterle-flight-feathers",
+          "maxDiff": 10
+        },
+        {
+          "channelsOver1": 2,
+          "id": "dieterle-round-1",
           "maxDiff": 2
         },
         {
-          "channelsOver1": 2355,
+          "channelsOver1": 21,
+          "id": "dieterle-wateryflatbrush",
+          "maxDiff": 12
+        },
+        {
+          "channelsOver1": 135962,
+          "id": "experimental-fur",
+          "maxDiff": 95
+        },
+        {
+          "channelsOver1": 24,
+          "id": "aotz-011-oilbrush",
+          "maxDiff": 6
+        },
+        {
+          "channelsOver1": 6567,
+          "id": "aotz-014-impasto",
+          "maxDiff": 5
+        },
+        {
+          "channelsOver1": 796,
           "id": "aotz-058-fur",
-          "maxDiff": 3
+          "maxDiff": 2
         },
         {
-          "channelsOver1": 1336,
+          "channelsOver1": 784,
           "id": "aotz-059-fur2",
-          "maxDiff": 3
+          "maxDiff": 2
         },
         {
-          "channelsOver1": 33968,
+          "channelsOver1": 37177,
           "id": "dirty-crosshatch-blender",
-          "maxDiff": 192
+          "maxDiff": 131
         },
         {
-          "channelsOver1": 15130,
+          "channelsOver1": 18249,
           "id": "dirty-nervous-crosshatch",
-          "maxDiff": 85
+          "maxDiff": 34
         }
       ],
-      "worst": 192
+      "worst": 131
     },
     {
       "brushes": 312,
@@ -232,47 +222,52 @@
     {
       "brushes": 312,
       "case": "erase",
-      "failed": 13,
+      "failed": 14,
       "failures": [
         {
-          "channelsOver1": 90,
-          "id": "dieterle-eraser",
-          "maxDiff": 102
+          "channelsOver1": 37,
+          "id": "dieterle-dissolver",
+          "maxDiff": 23
         },
         {
-          "channelsOver1": 60,
+          "channelsOver1": 89,
+          "id": "dieterle-eraser",
+          "maxDiff": 82
+        },
+        {
+          "channelsOver1": 64,
           "id": "dieterle-wateryflatbrush",
           "maxDiff": 27
         },
         {
-          "channelsOver1": 10507,
+          "channelsOver1": 10350,
           "id": "experimental-fur",
-          "maxDiff": 119
+          "maxDiff": 101
         },
         {
-          "channelsOver1": 2524,
+          "channelsOver1": 2521,
           "id": "tanda-oil-01-clean",
           "maxDiff": 208
         },
         {
-          "channelsOver1": 2689,
+          "channelsOver1": 2670,
           "id": "tanda-oil-01-paint",
           "maxDiff": 208
         },
         {
-          "channelsOver1": 2131,
+          "channelsOver1": 2121,
           "id": "tanda-oil-03-clean",
           "maxDiff": 208
         },
         {
-          "channelsOver1": 2131,
+          "channelsOver1": 2121,
           "id": "tanda-oil-03-paint",
           "maxDiff": 208
         },
         {
-          "channelsOver1": 2590,
+          "channelsOver1": 4539,
           "id": "tanda-texture-06",
-          "maxDiff": 204
+          "maxDiff": 138
         },
         {
           "channelsOver1": 5668,
@@ -285,19 +280,19 @@
           "maxDiff": 208
         },
         {
-          "channelsOver1": 483,
+          "channelsOver1": 471,
           "id": "dirty-blocky-eraser",
-          "maxDiff": 50
+          "maxDiff": 33
         },
         {
-          "channelsOver1": 5220,
+          "channelsOver1": 5775,
           "id": "dirty-crosshatch-blender",
-          "maxDiff": 182
+          "maxDiff": 155
         },
         {
-          "channelsOver1": 8126,
+          "channelsOver1": 9110,
           "id": "dirty-nervous-crosshatch",
-          "maxDiff": 206
+          "maxDiff": 184
         }
       ],
       "worst": 208
@@ -310,6 +305,6 @@
       "worst": 1
     }
   ],
-  "failedTotal": 54,
+  "failedTotal": 53,
   "lift": "Same"
 }

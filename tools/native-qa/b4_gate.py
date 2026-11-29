@@ -439,7 +439,7 @@ def app_env(home):
             "PENCILPILOT_RELAY": "off"}
 
 
-TYPE = {c: ord(c) for c in "abcdefghijklmnopqrstuvwxyz0123456789"}
+TYPE = {c: ord(c) for c in "abcdefghijklmnopqrstuvwxyz0123456789 "}
 
 
 def pick_brush(cw, inp, where, query):
@@ -591,7 +591,8 @@ def window(binary, out, scenarios):
             parts = sc.split("-")
             hz = int(parts[1])
             settings = {"cursor": "dot"} if "dot" in parts else {"cursor": "outline"}
-            q = next((p for p in parts[2:] if p not in ("dot", "outline")), None)
+            # (a query's spaces written as _: pen-165-oil_brush)
+            q = next((p.replace("_", " ") for p in parts[2:] if p not in ("dot", "outline")), None)
             runs = [pen_run(cw, binary, out, f"{sc}-{i}", hz, project, settings, q, where) for i in range(n)]
             r = summarise(runs)
             r["budgetMs"] = round(1000 / hz + 4, 2)

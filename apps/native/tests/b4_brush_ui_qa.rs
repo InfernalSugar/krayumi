@@ -94,7 +94,12 @@ impl Harness {
     fn typed(&mut self, text: &str) {
         for c in text.chars() {
             let t = c.to_string();
-            self.key(&t, Some(&t));
+            let name = if c == ' ' {
+                "space".to_string()
+            } else {
+                t.clone()
+            };
+            self.key(&name, Some(&t));
         }
     }
 
@@ -172,7 +177,22 @@ fn where_to_click() {
     h.key("Escape", None);
     let mut found = Vec::new();
     for q in [
-        "oil", "impasto", "fur", "water", "airbrush", "2b", "knife", "dirty", "splatter", "liner",
+        "oil",
+        "impasto",
+        "fur",
+        "water",
+        "airbrush",
+        "2b",
+        "knife",
+        "dirty",
+        "splatter",
+        "liner",
+        "oil brush",
+        "surface sketch",
+        "wet line",
+        "dirty knife",
+        "gouache",
+        "diffuser",
     ] {
         h.s = {
             let mut s = State::demo();

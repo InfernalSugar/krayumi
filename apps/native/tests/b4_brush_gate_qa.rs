@@ -544,7 +544,7 @@ fn direct(c: &Case, id: &str) -> Vec<u8> {
     let mut b = hokusai::myb::from_str(&src).unwrap();
     let natural = b.get(BrushSetting::Radius).base_value;
     b.get_mut(BrushSetting::Radius).base_value = natural + c.scale.max(0.05).log2();
-    b.get_mut(BrushSetting::OpaqueMultiply).base_value = c.opacity.clamp(0.0, 1.0);
+    slider_opacity(&mut b, c.opacity);
     brush::set_brush_rgb(&mut b, c.rgb[0], c.rgb[1], c.rgb[2]);
     b.get_mut(BrushSetting::Eraser).base_value = if c.eraser { 1.0 } else { 0.0 };
     let p = &mut e.painter;
@@ -645,6 +645,165 @@ fn strokes_repeat_exactly() {
         rows.is_empty(),
         "{} strokes paint differently each time",
         rows.len()
+    );
+}
+
+/// The opacity slider as the owner decided it (both apps, `brush::set_opacity`), written out
+/// here: `opaque_multiply` at 1 (what 100 % always gave), the brush's own `opaque` (its base
+/// and every input curve's outputs) scaled by the slider.
+fn slider_opacity(b: &mut hokusai::Brush, opacity: f32) {
+    let k = opacity.clamp(0.0, 1.0);
+    b.get_mut(BrushSetting::OpaqueMultiply).base_value = 1.0;
+    let o = b.get_mut(BrushSetting::Opaque);
+    o.base_value *= k;
+    for m in &mut o.inputs {
+        for p in &mut m.points {
+            p.1 *= k;
+        }
+    }
+    for pts in o.unknown_inputs.values_mut() {
+        for p in pts.iter_mut() {
+            p.1 *= k;
+        }
+    }
+}
+
+/// One stroke on a blank canvas through the Engine (the app's own path) at `opacity`.
+fn blank_stroke(id: &str, opacity: f32) -> Vec<u8> {
+    let c = Case {
+        name: "blank".into(),
+        w: 256,
+        h: 160,
+        scale: 1.0,
+        opacity,
+        rgb: [0x16, 0x16, 0x1a],
+        firmness: 1.0,
+        smoothing: 0.0,
+        zoom: 1.0,
+        eraser: false,
+        brushes: vec![],
+        samples: (0..=60)
+            .map(|i| {
+                let t = i as f32 / 60.0;
+                [
+                    24.0 + t * 208.0,
+                    80.0 + (t * 6.0).sin() * 36.0,
+                    0.3 + 0.6 * t,
+                    0.0,
+                    0.0,
+                    (1000 + i * 8) as f32,
+                ]
+            })
+            .collect(),
+    };
+    let mut s = state_for(&c, id);
+    s.settings.smoothing.brush = 0.0;
+    let mut e = Engine::new(c.w, c.h);
+    hokusai::brushmodes::reset_get_color_rng();
+    for (i, p) in c.samples.iter().enumerate() {
+        let smp = Sample {
+            x: p[0],
+            y: p[1],
+            pressure: p[2],
+            tilt: (0.0, 0.0),
+            ms: p[5] as u32,
+        };
+        e.pointer(&mut s, if i == 0 { Phase::Down } else { Phase::Move }, smp);
+    }
+    let l = c.samples.last().unwrap();
+    let up = Sample {
+        x: l[0],
+        y: l[1],
+        pressure: l[2],
+        tilt: (0.0, 0.0),
+        ms: l[5] as u32,
+    };
+    e.pointer(&mut s, Phase::Up, up);
+    e.painter.flush();
+    e.painter.rgba().to_vec()
+}
+
+/// The same stroke on a blank painter with the brush set up as dev set it up (the slider on
+/// `opaque_multiply`): at 100 % the new slider must paint exactly that.
+fn blank_stroke_dev(id: &str) -> Vec<u8> {
+    let src = std::fs::read_to_string(web_brushes().join(format!("{id}.myb"))).unwrap();
+    let mut b = hokusai::myb::from_str(&src).unwrap();
+    b.get_mut(BrushSetting::OpaqueMultiply).base_value = 1.0;
+    brush::set_brush_rgb(&mut b, 0x16, 0x16, 0x1a);
+    b.get_mut(BrushSetting::Eraser).base_value = 0.0;
+    let mut e = Engine::new(256, 160);
+    hokusai::brushmodes::reset_get_color_rng();
+    let p = &mut e.painter;
+    if id == "pencilpilot-hair-strands" {
+        p.set_strands(6, 24.0, 0.3, 0.7);
+    } else {
+        p.set_strands(0, 0.0, 0.0, 0.0);
+    }
+    p.set_dab_style(0, 1.0, 0.0, 0, 0, 0.0, 0.0, 1);
+    p.begin_stroke();
+    let mut last = 1000.0f64;
+    for i in 0..=60 {
+        let t = i as f32 / 60.0;
+        let ms = (1000 + i * 8) as f64;
+        let dt = (ms - last) / 1000.0;
+        last = ms;
+        p.stroke_to(
+            &b,
+            24.0 + t * 208.0,
+            80.0 + (t * 6.0).sin() * 36.0,
+            0.3 + 0.6 * t,
+            0.0,
+            0.0,
+            dt,
+        );
+    }
+    p.end_stroke(&b);
+    p.flush();
+    p.rgba().to_vec()
+}
+
+/// How much paint: how dark the stroke left the picture (the painter's picture is over
+/// white paper, so alpha is always full: the red channel's darkening, as
+/// crates/brush/tests/opacity.rs measures it).
+fn coverage(px: &[u8]) -> u64 {
+    px.chunks(4).map(|c| 255 - c[0] as u64).sum()
+}
+
+#[test]
+#[ignore = "every brush twice: run with the others (release)"]
+fn full_opacity_paints_as_dev_and_forty_percent_about_that_dark() {
+    let mut differ = Vec::new();
+    let mut ratios = Vec::new();
+    let mut odd = Vec::new();
+    for b in BRUSHES {
+        let full = blank_stroke(b.id, 1.0);
+        let (d, over) = diff(&full, &blank_stroke_dev(b.id));
+        if d > 0 {
+            differ.push(serde_json::json!({"id": b.id, "maxDiff": d, "over1": over}));
+        }
+        let c100 = coverage(&full);
+        if c100 < 2000 {
+            continue; // (erasers, smudgers: nothing on a blank canvas)
+        }
+        let r = coverage(&blank_stroke(b.id, 0.4)) as f64 / c100 as f64;
+        ratios.push(r);
+        if !(0.2..=0.7).contains(&r) {
+            odd.push(serde_json::json!({"id": b.id, "ratio": (r * 1000.0).round() / 1000.0}));
+        }
+    }
+    ratios.sort_by(f64::total_cmp);
+    let q = |p: f64| ratios[((ratios.len() - 1) as f64 * p).round() as usize];
+    let r = serde_json::json!({"fullDiffersFromDev": differ, "painting": ratios.len(),
+        "ratio40": {"p10": q(0.1), "median": q(0.5), "p90": q(0.9)}, "outside0.2to0.7": odd});
+    save("b4q-opacity.json", &r);
+    assert!(
+        differ.is_empty(),
+        "at 100 % some brushes paint otherwise than dev: {differ:?}"
+    );
+    let m = q(0.5);
+    assert!(
+        (0.38..=0.52).contains(&m),
+        "at 40 % the typical brush paints {m:.2} as much"
     );
 }
 
