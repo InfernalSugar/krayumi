@@ -55,6 +55,8 @@ pub const CONFIRM_DISCARD: &str = "Save first: Don't save";
 pub const CONFIRM_CANCEL: &str = "Save first: Cancel";
 /// The File menu's Quit (Ctrl+Q), and the window's close button.
 pub const QUIT: &str = "Quit";
+/// closing to start a new version (an update): "Save first?" as quitting asks
+pub const RESTART: &str = "Restart to update";
 /// "Recover your unsaved changes?"'s answers.
 pub const RECOVER_OPEN: &str = "Recovery: Open";
 pub const RECOVER_DISCARD: &str = "Recovery: Discard";
@@ -138,6 +140,8 @@ pub enum Then {
     /// a version of the open project
     OpenVersion(PathBuf),
     Quit,
+    /// quitting for an update (the new version starts as this one leaves)
+    Restart,
 }
 
 /// What the file dialog was asked for.
@@ -518,11 +522,20 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         }
         CONFIRM_CANCEL => {
             s.project.asking = None;
+            // (an update's restart put off too)
+            if e.files.then == Some(Then::Restart) {
+                s.update.restarting = false;
+            }
             e.files.then = None;
         }
         QUIT => {
             if s.project.asking.is_none() {
                 first(e, s, Then::Quit);
+            }
+        }
+        RESTART => {
+            if s.project.asking.is_none() {
+                first(e, s, Then::Restart);
             }
         }
         RECOVER_OPEN => {
@@ -595,7 +608,9 @@ fn first(e: &mut Engine, s: &mut State, then: Then) {
         return;
     }
     if s.project.unsaved {
-        let title = if then == Then::Quit {
+        let title = if then == Then::Restart {
+            format!("Save the changes to {} before updating?", s.project.name)
+        } else if then == Then::Quit {
             format!("Save the changes to {} before quitting?", s.project.name)
         } else {
             format!("Save the changes to {} first?", s.project.name)
@@ -672,6 +687,11 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
         // (a save still being written finishes first)
         Then::Quit => match &mut e.files.saving {
             Some(sv) if sv.then.is_none() => sv.then = Some(Then::Quit),
+            Some(_) => {}
+            None => s.quit_now = true,
+        },
+        Then::Restart => match &mut e.files.saving {
+            Some(sv) if sv.then.is_none() => sv.then = Some(Then::Restart),
             Some(_) => {}
             None => s.quit_now = true,
         },

@@ -59,6 +59,20 @@ releases plus the current one, and deletes the other releases and every file non
 kept ones names. It also deletes uploads that stalled for more than an hour, and files
 uploaded but never published after 6 hours.
 
+## Channels: the native beta
+
+The native app's beta has its own channel, `native-beta`, with the same routes under
+`/updates/native-beta/` (`latest.json`, `release.json`, downloads, the upload API). Its
+releases and files are kept apart, in `<UPDATES_DIR>/channels/native-beta`, and swept the
+same way. The current app never reads it.
+
+- **Build:** the **Native app** workflow builds the AppImage and the `.deb` on every push to
+  `dev`, signed with the same release key.
+- **Publish:** Actions → **Native release** → Run workflow, with that run's id and the tag
+  `native-v<version>` (the version in `apps/native/Cargo.toml`). By hand:
+  `publish-update.mjs --channel native-beta --version 0.1.0-beta.1 <folder>`.
+- **Its public key** is the same one, in `apps/native/src/update.rs` (`PUBLIC_KEY`).
+
 ## Keys (keep them safe)
 
 - `~/.tauri/pencilpilot-updater.key` (+ `.password`): the private key every update is

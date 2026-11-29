@@ -9,13 +9,17 @@
  *   POST /updates/api/releases     (token)        publish a release naming uploaded files
  *   POST /updates/api/sweep        (token)        run the orphan sweep now
  *
+ * A channel has the same routes under its name (`/updates/native-beta/latest.json`, …), with
+ * its own releases and files (in <UPDATES_DIR>/channels/<name>): the native app's beta is
+ * offered there, never to the current app (which reads the routes above).
+ *
  * The token is UPDATES_TOKEN (the Release workflow has the same one as a secret); without
  * it the upload API is off. Files live in UPDATES_DIR (default <repo>/data/updates).
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
 	SHA256,
 	UpdateError,
@@ -51,6 +55,27 @@ export function updatesConfig(env: NodeJS.ProcessEnv = process.env): UpdatesConf
 }
 
 const PREFIX = '/updates/';
+
+/** The channels besides the main one (the current app's). */
+export const CHANNELS = ['native-beta'] as const;
+
+/** A request's channel: its config (the channel's own folder) and the path as the main one has it. */
+function channelOf(
+	cfg: UpdatesConfig,
+	path: string
+): { cfg: UpdatesConfig; path: string; prefix: string } {
+	const m = /^\/updates\/([a-z0-9-]+)(\/.*)$/.exec(path);
+	if (m && (CHANNELS as readonly string[]).includes(m[1])) {
+		return {
+			cfg: { ...cfg, dir: channelDir(cfg, m[1]) },
+			path: `/updates${m[2]}`,
+			prefix: `/updates/${m[1]}`
+		};
+	}
+	return { cfg, path, prefix: '/updates' };
+}
+
+export const channelDir = (cfg: UpdatesConfig, name: string) => join(cfg.dir, 'channels', name);
 
 function send(res: ServerResponse, status: number, body: unknown, headers = {}) {
 	const text = typeof body === 'string' ? body : JSON.stringify(body);
@@ -93,7 +118,8 @@ async function readJson(req: IncomingMessage, max: number): Promise<unknown> {
 	}
 }
 
-async function route(req: IncomingMessage, res: ServerResponse, cfg: UpdatesConfig, path: string) {
+async function route(req: IncomingMessage, res: ServerResponse, main: UpdatesConfig, full: string) {
+	const { cfg, path, prefix } = channelOf(main, full);
 	const method = req.method ?? 'GET';
 	const read = method === 'GET' || method === 'HEAD';
 
@@ -101,7 +127,7 @@ async function route(req: IncomingMessage, res: ServerResponse, cfg: UpdatesConf
 		const r = await currentRelease(cfg.dir);
 		if (!r) return send(res, 404, 'No release yet');
 		// a short cache: a new release reaches everyone within minutes
-		return send(res, 200, updaterManifest(r, origin(req, cfg)), {
+		return send(res, 200, updaterManifest(r, origin(req, cfg), prefix), {
 			'Cache-Control': 'public, max-age=300'
 		});
 	}
@@ -118,7 +144,7 @@ async function route(req: IncomingMessage, res: ServerResponse, cfg: UpdatesConf
 				pub_date: r.pub_date,
 				files: r.files.map((f) => ({
 					...f,
-					url: `${base}/updates/download/${r.version}/${encodeURIComponent(f.name)}`
+					url: `${base}${prefix}/download/${r.version}/${encodeURIComponent(f.name)}`
 				}))
 			},
 			{ 'Cache-Control': 'public, max-age=300' }
@@ -193,13 +219,19 @@ export function createUpdatesHandler(cfg: UpdatesConfig = updatesConfig()) {
 
 /** The sweep every hour too (an upload that never got its release, a crash mid-publish). */
 export function startSweeping(cfg: UpdatesConfig = updatesConfig()) {
+	// the main releases and every channel's
+	const dirs = [cfg.dir, ...CHANNELS.map((c) => channelDir(cfg, c))];
 	const run = () =>
-		sweep(cfg.dir, { keep: cfg.keep })
-			.then((r) => {
-				const n = r.releases.length + r.blobs.length + r.parts.length;
-				if (n) console.log(`updates: swept ${JSON.stringify(r)}`);
-			})
-			.catch((e) => console.error('updates: sweep failed', e));
+		Promise.all(
+			dirs.map((dir) =>
+				sweep(dir, { keep: cfg.keep })
+					.then((r) => {
+						const n = r.releases.length + r.blobs.length + r.parts.length;
+						if (n) console.log(`updates: swept ${dir}: ${JSON.stringify(r)}`);
+					})
+					.catch((e) => console.error(`updates: sweep of ${dir} failed`, e))
+			)
+		);
 	void run();
 	const t = setInterval(run, 3600_000);
 	t.unref();

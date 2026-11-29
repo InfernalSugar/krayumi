@@ -759,7 +759,7 @@ fn together(f: &mut Frame, st: &mut Settings) {
 /// The licences of everything built into the app (generated: `tools/licences/notices.sh`).
 pub const NOTICES: &str = include_str!("../../licences/third-party.txt");
 
-const ABOUT_SIZE: (f32, f32) = (680.0, 640.0);
+const ABOUT_SIZE: (f32, f32) = (680.0, 700.0);
 
 /// The credits, a paragraph each: (heading, text).
 pub const CREDITS: &[(&str, &str)] = &[
@@ -787,6 +787,8 @@ fn about(f: &mut Frame, win: Rect, s: &mut State) {
     let mut open = s.dialogs.about.open;
     let mut was = s.dialogs.about.was;
     let a = &mut s.dialogs.about;
+    let check_updates = &mut s.settings.check_updates;
+    let update = &mut s.update;
     kit::modal(
         f,
         "dialog/about",
@@ -864,14 +866,41 @@ fn about(f: &mut Frame, win: Rect, s: &mut State) {
                 subtle(),
                 500,
             );
-            if kit::button(
+            // updates from the website (the current app's switch and Check now), and the
+            // licences, side by side under it
+            f.alloc(0.0, 2.0);
+            f.toggle(
+                "dialog/about/check-updates",
+                "Tell me when there's a new version",
+                &mut *check_updates,
+            );
+            let row = f.alloc(0.0, 44.0);
+            let w1 = kit::pill_width(f, "Check now");
+            let b1 = Rect::new(row.x, row.y, w1, 44.0);
+            if kit::pill(
+                f,
+                "dialog/about/check-now",
+                b1,
+                "Check now",
+                Kind::Secondary,
+                true,
+            ) {
+                update.asks.push(crate::shell::update_ui::UpdateAsk::Check);
+            }
+            let w2 = kit::pill_width(f, "Licences");
+            let b2 = Rect::new(b1.right() + 10.0, row.y, w2, 44.0);
+            if kit::pill(
                 f,
                 "dialog/about/licences",
+                b2,
                 "Licences",
                 Kind::Secondary,
                 true,
             ) {
                 a.licences = true;
+            }
+            if let Some(line) = &update.checked {
+                kit::text(f, line, 13.0, subtle(), 500);
             }
         },
     );

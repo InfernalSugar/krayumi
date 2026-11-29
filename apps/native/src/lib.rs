@@ -5,3 +5,4 @@ pub mod paths;
 pub mod settings;
 pub mod shell;
 pub mod state;
+pub mod update;
