@@ -4,6 +4,9 @@
  * come from imported brushes (.abr, .brush / .brushset) or any image, and are
  * kept in this browser. Each brush remembers its own texture settings.
  */
+import { halftoneGrains } from './halftones';
+import { stampShapes } from './stamp-shapes';
+import { STUDIO_DEFAULTS } from './studio-sets';
 
 export interface Texture {
 	id: string;
@@ -140,6 +143,7 @@ export const textureOn = (t: BrushTexture | null | undefined) =>
 
 /** Built-in brushes that come with settings of these kinds (until changed on this device). */
 export const BRUSH_DEFAULTS: Record<string, Partial<BrushTexture>> = {
+	...STUDIO_DEFAULTS,
 	'pencilpilot-hair-strands': {
 		strands: { count: 6, spread: 24, wobble: 0.3, taper: 0.7 }
 	}
@@ -299,7 +303,10 @@ function drawnTextures(): Texture[] {
 		{ id: 'grain-sponge', name: 'Sponge', kind: 'grain', w: N, h: N, px: sponge() },
 		{ id: 'tip-chalk', name: 'Chalk', kind: 'tip', w: 64, h: 64, px: chalkTip() },
 		{ id: 'tip-flat', name: 'Flat nib', kind: 'tip', w: 64, h: 64, px: flatTip() },
-		{ id: 'tip-speckle', name: 'Speckles', kind: 'tip', w: 64, h: 64, px: speckleTip() }
+		{ id: 'tip-speckle', name: 'Speckles', kind: 'tip', w: 64, h: 64, px: speckleTip() },
+		...halftoneGrains().map((t): Texture => ({ ...t, kind: 'grain' })),
+		// (each drawn when first used)
+		...stampShapes().map((t): Texture => Object.assign(t, { kind: 'tip' as const }))
 	];
 	return builtIns;
 }
