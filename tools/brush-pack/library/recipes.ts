@@ -182,12 +182,22 @@ export function brush(s: Spec): BrushDef {
 }
 
 /** A stamp: one whole picture per tap (press and drag to size and turn it). */
-export function stamp(pack: string, slug: string, name: string, tip: string, size = 24): BrushDef {
+export function stamp(
+	pack: string,
+	slug: string,
+	name: string,
+	tip: string,
+	size = 24,
+	description?: string
+): BrushDef {
+	const thing = name.replace(/ stamp$/i, '').toLowerCase();
+	const a = /^[aeiou]/.test(thing) ? 'an' : 'a';
 	return brush({
 		pack,
 		slug,
 		name,
-		description: `Tap to put down a ${name.replace(/ stamp$/i, '').toLowerCase()}; press and drag to make it bigger and turn it.`,
+		description:
+			description ?? `Tap to put down ${a} ${thing}; press and drag to make it bigger and turn it.`,
 		size,
 		hardness: 1,
 		texture: { tip, stamp: true }

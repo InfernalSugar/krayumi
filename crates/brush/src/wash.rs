@@ -54,7 +54,7 @@ impl Wash {
 }
 
 /// The most grid cells a wash's blurs work on (a bigger stroke gets a coarser grid).
-const MAX_CELLS: usize = 1_200_000;
+const MAX_CELLS: usize = 400_000;
 const FULL: f32 = 32768.0;
 
 fn hash(x: i32, y: i32, seed: u32) -> f32 {
@@ -241,7 +241,9 @@ pub(crate) fn settle(s: &mut UndoSurface, w: Wash, radius: f32, keep_alpha: bool
         (ty1 as i64 + 1) * ts + margin,
     );
     let (pw, ph) = ((x1 - x0) as usize, (y1 - y0) as usize);
-    let mut cell = ((edge_w.min(bleed_w.max(edge_w))) / 3.0).floor().max(1.0) as usize;
+    // (at least 2 px: a thin brush's long stroke would otherwise mean a grid as big as
+    // the stroke's whole box, and a slow lift)
+    let mut cell = ((edge_w.min(bleed_w.max(edge_w))) / 3.0).floor().max(2.0) as usize;
     while pw.div_ceil(cell) * ph.div_ceil(cell) > MAX_CELLS {
         cell += 1;
     }
