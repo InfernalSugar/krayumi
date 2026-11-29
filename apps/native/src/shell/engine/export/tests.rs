@@ -845,9 +845,7 @@ fn exports_by_stage() {
     assert!(s.export.pass_now.is_none() && s.export.passes.is_empty());
     let rough = read_png(&d.join("x_Rough_0001.png")).2;
     let clean = read_png(&d.join("x_Clean-up_0001.png")).2;
+    // (each file: its stage's layers and those with no stage, as the current app's)
     assert_ne!(rough, clean);
-    // (each file holds its stage's layers alone: see-through elsewhere)
-    assert!(rough.chunks(4).any(|p| p[3] == 0));
-    assert!(clean.chunks(4).any(|p| p[3] == 0));
     let _ = std::fs::remove_dir_all(d);
 }

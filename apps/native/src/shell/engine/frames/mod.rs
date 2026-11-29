@@ -76,7 +76,7 @@ pub mod ops {
     pub const SORT_STAGES: &str = "Sort layers into stages";
     /// a layer in the next stage just above the active one, its drawings empty and timed as
     /// the active one's in every cut (the current app's `traceLayer`)
-    pub const TRACE: &str = "New layer from this";
+    pub const TRACE: &str = "New layer from this: ";
     pub const UNPIN: &str = "Unpin this frame";
     pub const UNPIN_ALL: &str = "Unpin all";
     /// a sync marker on this frame of the scene, or off it again (Shift+M; the ruler's
@@ -434,6 +434,13 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
         }
     }
     derive(s);
+    // the light table's pins are the open cut's: another scene or cut lets them go (as the
+    // current app's; coming back doesn't bring them back)
+    let here = (s.cuts.scene, s.cuts.cut);
+    if s.pins_in != here {
+        s.pins.clear();
+        s.pins_in = here;
+    }
     // the stage view: the layers it leaves out (a view: the document doesn't change)
     e.painter.set_view_hidden(&view_hidden_layers(s));
     let now = Instant::now();
@@ -902,19 +909,18 @@ pub fn onion_entries(s: &State) -> Vec<u32> {
         Onion::rgb(&o.before_colour, ONION_BEFORE),
         Onion::rgb(&o.after_colour, ONION_AFTER),
     );
-    // (a stage view: only its layers' drawings)
+    // the layers in the view (a stage view's: their eyes don't count, as the current app's
+    // `viewLayerIds`), bottom first, static layers left out (the same drawing on every
+    // frame: nothing to onion)
     let left_out = view_hidden_layers(s);
-    let which: Vec<usize> = if o.all_layers() {
-        (0..s.sheet.tracks.len())
-            .filter(|&i| {
-                s.sheet.tracks[i].kind == 'C'
-                    && s.layers.get(i).is_none_or(|l| l.visible)
-                    && !left_out.contains(&s.sheet.tracks[i].layer)
-            })
-            .collect()
-    } else {
-        vec![s.active_layer]
-    };
+    let which: Vec<usize> = (0..s.sheet.tracks.len())
+        .rev()
+        .filter(|&i| {
+            s.sheet.tracks[i].kind == 'C'
+                && !left_out.contains(&s.sheet.tracks[i].layer)
+                && (o.all_layers() || i == s.active_layer)
+        })
+        .collect();
     let showing: Vec<u32> = which
         .iter()
         .filter_map(|&i| s.sheet.tracks.get(i))
@@ -964,8 +970,9 @@ pub fn onion_entries(s: &State) -> Vec<u32> {
                 if v.len() == n {
                     break;
                 }
+                // (a drawing seen again counts too, as the current app's `neighbours`)
                 let c = &t.cels[i];
-                if c.drawing != 0 && keep(c) && !v.contains(&c.drawing) {
+                if c.drawing != 0 && keep(c) {
                     v.push(c.drawing);
                 }
             }
@@ -1315,29 +1322,34 @@ pub fn trace_name(name: &str, stage: &str) -> String {
         .iter()
         .find(|(k, _)| *k == stage)
         .map_or(stage, |(_, n)| n);
+    // (the current app's STAGE_WORD: one of these, whole)
     let word = |w: &str| {
-        let w = w.trim().to_lowercase();
-        let w = w.as_str();
-        let squash: String = w.chars().filter(|c| !matches!(c, ' ' | '-')).collect();
-        matches!(
-            squash.as_str(),
-            "storyboard"
-                | "storyboards"
-                | "board"
-                | "boards"
-                | "rough"
-                | "roughs"
-                | "sketch"
-                | "sketches"
-                | "tiedown"
-                | "tiedowns"
-                | "clean"
-                | "cleanup"
-                | "line"
-                | "lines"
-                | "ink"
-                | "inks"
-        )
+        const WORDS: [&str; 22] = [
+            "storyboard",
+            "storyboards",
+            "story board",
+            "story boards",
+            "board",
+            "boards",
+            "rough",
+            "roughs",
+            "sketch",
+            "sketches",
+            "tiedown",
+            "tiedowns",
+            "tie down",
+            "tie downs",
+            "tie-down",
+            "tie-downs",
+            "clean",
+            "line",
+            "lines",
+            "ink",
+            "inks",
+            "cleanup",
+        ];
+        let w = w.trim_end().to_ascii_lowercase();
+        WORDS.contains(&w.as_str()) || ["clean up", "clean-up", "clean- up"].contains(&w.as_str())
     };
     let n = name.trim();
     if let Some(open) = n.find('(')
@@ -1357,10 +1369,10 @@ pub fn trace_name(name: &str, stage: &str) -> String {
 
 /// A layer to trace the active one on: in the next stage, just above it, its drawings new
 /// and empty, timed as the active layer's in every cut. Its id, or None.
-fn trace_layer(e: &mut Engine, s: &mut State, id: u32) -> Option<u32> {
+fn trace_layer(e: &mut Engine, s: &mut State, id: u32, stage: &str) -> Option<u32> {
     let li = s.active_layer;
     let src = s.sheet.tracks.get(li)?.clone();
-    let stage = *trace_stages(s.stages.get(&id).map(String::as_str)).first()?;
+    let stage = *trace_stages_of(s, li).iter().find(|x| **x == stage)?;
     let name = trace_name(&s.layers.get(li)?.name, stage);
     let new = e.painter.add_layer(&name);
     if new == 0 {
@@ -1410,51 +1422,88 @@ fn trace_layer(e: &mut Engine, s: &mut State, id: u32) -> Option<u32> {
     }
     e.frames.graveyard.insert(new, nt);
     s.stages.insert(new, stage.to_string());
+    // a view that would leave it out: the new layer's stage's view instead (the current
+    // app's `oneStageView`), so it isn't drawn on unseen
+    if view_stages(s).is_some_and(|w| !w.iter().any(|x| x == stage)) {
+        if VIEW_PRESETS.iter().any(|(id, ..)| *id == stage) {
+            s.stage_view = stage.to_string();
+        } else {
+            s.stage_view = "custom".into();
+            s.view_custom = vec![stage.to_string()];
+        }
+    }
     Some(new)
+}
+
+/// The stages a layer to trace layer `i` on can go in: after its stage, or the one its
+/// name suggests (the current app's `traceStagesOf`); none for an adjustment layer.
+pub fn trace_stages_of(s: &State, i: usize) -> Vec<&'static str> {
+    let (Some(l), Some(t)) = (s.layers.get(i), s.sheet.tracks.get(i)) else {
+        return Vec::new();
+    };
+    if l.adjust {
+        return Vec::new();
+    }
+    let st = s
+        .stages
+        .get(&t.layer)
+        .map(String::as_str)
+        .or_else(|| guess_stage(&l.name, l.lines, l.adjust, t.kind == 'S'));
+    trace_stages(st)
+}
+
+/// The layer menu's item for a stage traced into ("New Tie-down layer from this").
+pub fn trace_item(stage: &str) -> String {
+    let n = STAGE_NAMES
+        .iter()
+        .find(|(k, _)| *k == stage)
+        .map_or(stage, |(_, n)| n);
+    format!("New {n} layer from this")
 }
 
 /// A stage for a layer from its name and kind (the current app's `guessStage`: name
 /// patterns in order — a "Shadow (Lines)" layer is shading —, then a line layer: clean-up,
 /// an adjustment or static layer: compositing). None: no good guess.
 pub fn guess_stage(name: &str, lines: bool, adjust: bool, is_static: bool) -> Option<&'static str> {
-    let words: Vec<String> = name
-        .to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(str::to_string)
-        .collect();
-    let has = |w: &[&str]| words.iter().any(|x| w.contains(&x.as_str()));
-    let pair = |a: &str, b: &[&str]| {
-        words
-            .windows(2)
-            .any(|p| p[0] == a && b.contains(&p[1].as_str()))
-    };
-    let joined = words.join(" ");
-    let rules: [(&str, bool); 8] = [
+    // each of the current app's patterns spelled out (they're finite), tried as its regexes
+    // are: anywhere in the name, between word boundaries as JavaScript's `\b` has them
+    let rules: [(&str, &[&str]); 8] = [
         (
             "board",
-            has(&["storyboard", "storyboards", "board", "boards"])
-                || pair("story", &["board", "boards"]),
+            &[
+                "board",
+                "boards",
+                "story board",
+                "story boards",
+                "storyboard",
+                "storyboards",
+            ],
         ),
         (
             "rough",
-            has(&[
+            &[
                 "rough", "roughs", "sketch", "sketches", "guide", "guides", "picture", "pictures",
-            ]),
+            ],
         ),
         (
             "tiedown",
-            has(&["tiedown", "tiedowns"])
-                || pair("tie", &["down", "downs"])
-                || joined.contains("tie-down"),
+            &[
+                "tie",
+                "tie down",
+                "tie downs",
+                "tie-down",
+                "tie-downs",
+                "tiedown",
+                "tiedowns",
+            ],
         ),
         (
             "tone",
-            pair("tone", &["line", "lines"]) || has(&["toneline", "tonelines"]),
+            &["tone line", "tone lines", "toneline", "tonelines"],
         ),
         (
             "shade",
-            has(&[
+            &[
                 "shadow",
                 "shadows",
                 "shade",
@@ -1465,25 +1514,39 @@ pub fn guess_stage(name: &str, lines: bool, adjust: bool, is_static: bool) -> Op
                 "rim",
                 "tone",
                 "tones",
-            ]),
+            ],
         ),
         (
             "flats",
-            has(&["colour", "colours", "color", "colors", "flat", "flats"]),
+            &["color", "colors", "colour", "colours", "flat", "flats"],
         ),
         (
             "comp",
-            has(&["bg", "background", "backgrounds", "comp", "compositing"]),
+            &["bg", "background", "backgrounds", "comp", "compositing"],
         ),
         (
             "clean",
-            has(&[
-                "line", "lines", "lineart", "ink", "inks", "inking", "clean", "cleanup",
-            ]) || pair("line", &["art"])
-                || pair("clean", &["up"]),
+            &[
+                "line",
+                "lines",
+                "line art",
+                "lineart",
+                "ink",
+                "inks",
+                "inking",
+                "clean",
+                "cleanup",
+                "clean up",
+                "clean-up",
+                "clean- up",
+            ],
         ),
     ];
-    if let Some((st, _)) = rules.iter().find(|(_, on)| *on) {
+    let name: Vec<char> = name.chars().collect();
+    if let Some((st, _)) = rules
+        .iter()
+        .find(|(_, words)| words.iter().any(|w| has_word(&name, w)))
+    {
         return Some(st);
     }
     if lines {
@@ -1493,6 +1556,23 @@ pub fn guess_stage(name: &str, lines: bool, adjust: bool, is_static: bool) -> Op
         return Some("comp");
     }
     None
+}
+
+/// Whether `word` is in `name` between word boundaries, as JavaScript's case-insensitive
+/// `\b…\b` finds it (a word character: an ASCII letter or digit, or `_`). A pattern ending
+/// in a space or a dash (`tie[ -]?`) needs no boundary after it.
+fn has_word(name: &[char], word: &str) -> bool {
+    let w: Vec<char> = word.chars().collect();
+    let wordy = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    (0..name.len()).any(|i| {
+        i + w.len() <= name.len()
+            && (i == 0 || !wordy(name[i - 1]))
+            && name[i..i + w.len()]
+                .iter()
+                .zip(&w)
+                .all(|(a, b)| a.to_ascii_lowercase() == *b)
+            && (i + w.len() == name.len() || !wordy(name[i + w.len()]))
+    })
 }
 
 /// A sync marker on `frame` of this cut (placed by scene frame, as the current app's
@@ -1634,8 +1714,8 @@ fn new_cel(s: &mut State, cel: Cel) -> bool {
 /// The named actions. None: not one of them; Some(layer): done, and that layer is to be
 /// made active (if any).
 fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u32>> {
-    if name == ops::TRACE {
-        return Some(trace_layer(e, s, id));
+    if let Some(st) = name.strip_prefix(ops::TRACE) {
+        return Some(trace_layer(e, s, id, st));
     }
     let frame = s.frame;
     let li = s.active_layer;

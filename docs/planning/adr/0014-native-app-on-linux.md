@@ -1326,6 +1326,28 @@ against the current app's own test cases where it has them.
     cut.
   - **Export by stage.** Every layer, Final, what the view shows, or each stage as its own
     file (`x_Rough.png`), one after another.
+- **QA gate (2026-11-30, `native/b5-qa-work`):** the current app's own `frametools.ts`,
+  `timeline.ts`, `stages.ts`, `onion.ts` and `exporting.ts` were run on about 3000 cases
+  each, against the native functions (`b5_oracle_qa`), and the engine was driven as the
+  window drives it (`b5_engine_qa`). Native saves were opened and saved again by the real
+  current app. The undo steps, round trips, flip, markers, sheet, stage views and the
+  4K timings pass; scrubbing's CPU work stays under 0.3 ms p99 with every view and onion
+  setting. Fixed from what it found:
+  - "Each stage" exports keep the layers with no stage.
+  - The onion skin counts a drawing seen again, takes layers bottom first, and takes the
+    view's layers whatever their eyes.
+  - `guess_stage` matches the current app's patterns with JavaScript's word boundaries
+    (`_` is part of a word; "Tie" is a tie-down).
+  - A cel dragged leaves no empty cel at the end.
+  - Pins go on any scene or cut change.
+  - New layer from this offers each later stage, guesses an unstaged layer's stage from
+    its name, and switches a view that would hide the new layer to its stage.
+  - The onion settings are cleaned field by field; X, Delete and Backspace empty a sheet
+    cel and move on (and "0" empties it); a custom view starts from what the view shows.
+
+  Differences kept (notes for later): frame tools on the active layer only (the current
+  app has "every layer" too); marks per cel rather than per drawing; a flip ends on R
+  only; the stage light table's choices (stages left out, four opacities, always tinted).
 - **Not built (left for later):**
   - **Remembering the views.** The stage view and the light table are not yet kept with the
     project; the current app keeps them in the project's settings.

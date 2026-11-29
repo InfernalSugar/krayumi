@@ -454,6 +454,10 @@ impl Track {
                 self.cels.remove(k);
             }
         }
+        // (and none left at the end, as the current app's `merge`)
+        while self.cels.last().is_some_and(|c| c.drawing == 0) {
+            self.cels.pop();
+        }
     }
 
     /// Where cel `i` dragged `by` frames lands in the order, as the current app drops it:

@@ -40,7 +40,7 @@ pub struct Smoothing {
 /// The onion skin (the current app's `OnionSettings`, under `onion`): the drawings before
 /// and after, how faint, in what colours, on which layers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", from = "serde_json::Value")]
 pub struct Onion {
     pub on: bool,
     /// drawings shown before and after (0–5)
@@ -67,6 +67,45 @@ impl Default for Onion {
             after_colour: "#22a05a".into(),
             layers: "active".into(),
             keys_only: false,
+        }
+    }
+}
+
+/// Read as the current app's `cleanOnion` reads it: each field on its own (a number out of
+/// range clamped, before and after rounded), anything else its default.
+impl From<serde_json::Value> for Onion {
+    fn from(v: serde_json::Value) -> Onion {
+        let d = Onion::default();
+        let n = |k: &str, d: f64, lo: f64, hi: f64| {
+            v.get(k)
+                .and_then(|x| x.as_f64())
+                .filter(|x| x.is_finite())
+                .map_or(d, |x| x.clamp(lo, hi))
+        };
+        let colour = |k: &str, d: &str| {
+            v.get(k)
+                .and_then(|x| x.as_str())
+                .filter(|c| {
+                    c.len() == 7
+                        && c.starts_with('#')
+                        && c[1..].bytes().all(|b| b.is_ascii_hexdigit())
+                })
+                .map_or(d.to_string(), str::to_string)
+        };
+        Onion {
+            on: v.get("on").and_then(|x| x.as_bool()).unwrap_or(d.on),
+            // (JavaScript's Math.round: a half rounds up)
+            before: (n("before", d.before as f64, 0.0, 5.0) + 0.5).floor() as u32,
+            after: (n("after", d.after as f64, 0.0, 5.0) + 0.5).floor() as u32,
+            opacity: n("opacity", d.opacity as f64, 0.05, 1.0) as f32,
+            before_colour: colour("beforeColour", &d.before_colour),
+            after_colour: colour("afterColour", &d.after_colour),
+            layers: if v.get("layers").and_then(|x| x.as_str()) == Some("all") {
+                "all".into()
+            } else {
+                "active".into()
+            },
+            keys_only: v.get("keysOnly").and_then(|x| x.as_bool()) == Some(true),
         }
     }
 }

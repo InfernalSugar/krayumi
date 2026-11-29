@@ -1198,7 +1198,7 @@ fn a_new_layer_from_this_is_timed_as_it_with_new_empty_drawings() {
     let src = s.sheet.tracks[rough].clone();
     s.stages.insert(src.layer, "rough".into());
     let n = s.layers.len();
-    e.apply(&mut s, &Action::Other(ops::TRACE.into()));
+    e.apply(&mut s, &Action::Other(format!("{}tiedown", ops::TRACE)));
     e.tick(&mut s, Instant::now());
     assert_eq!(s.layers.len(), n + 1);
     // just above, active, in the next stage

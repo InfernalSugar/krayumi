@@ -1820,8 +1820,10 @@ fn stage_picked(s: &mut State, p: &str) {
         .find(|(_, n)| stage_layers(n) == p)
     {
         if s.stage_view != "custom" {
+            // (from what the view shows now, as the current app's ticks)
+            s.view_custom = frames::view_stages(s)
+                .unwrap_or_else(|| ppstudio::STAGES.iter().map(|x| x.to_string()).collect());
             s.stage_view = "custom".into();
-            s.view_custom.clear();
         }
         if let Some(i) = s.view_custom.iter().position(|c| c == k) {
             s.view_custom.remove(i);
@@ -1832,11 +1834,10 @@ fn stage_picked(s: &mut State, p: &str) {
     let hidden = frames::view_hidden_layers(s);
     let active = s.sheet.tracks.get(s.active_layer).map(|t| t.layer);
     if active.is_some_and(|a| hidden.contains(&a))
-        && let Some(i) = s
-            .sheet
-            .tracks
-            .iter()
-            .position(|t| !hidden.contains(&t.layer))
+        // (the top paint layer it shows: not an adjustment layer)
+        && let Some(i) = (0..s.sheet.tracks.len()).find(|&i| {
+            !hidden.contains(&s.sheet.tracks[i].layer) && !s.layers.get(i).is_some_and(|l| l.adjust)
+        })
     {
         s.active_layer = i;
     }
@@ -3259,7 +3260,11 @@ mod tests {
         let items = stage_items(&h.s);
         h.pick(&items, r.x, r.y, at(&items, "Rough layers"));
         assert_eq!(h.s.stage_view, "custom");
-        assert_eq!(h.s.view_custom, ["rough"]);
+        // (ticked from Final: its stages and the roughs, as the current app's)
+        assert_eq!(
+            h.s.view_custom,
+            ["clean", "flats", "shade", "comp", "rough"]
+        );
         // the light table: the roughs under a clean-up view
         h.pass();
         h.click("strips/stage");

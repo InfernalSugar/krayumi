@@ -120,6 +120,14 @@ fn act(e: &mut Engine, s: &mut State, a: Action) -> bool {
 }
 
 fn other(e: &mut Engine, s: &mut State, name: &str) -> bool {
+    // (New layer from this: the first stage it offers, as the menu's first item)
+    if name == ops::TRACE {
+        let st = frames::trace_stages_of(s, s.active_layer)
+            .first()
+            .copied()
+            .unwrap_or("");
+        return act(e, s, Action::Other(format!("{}{st}", ops::TRACE)));
+    }
     act(e, s, Action::Other(name.to_string()))
 }
 

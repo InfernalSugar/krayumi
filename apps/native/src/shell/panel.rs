@@ -50,10 +50,6 @@ const GROUP_MENU: &str = "panel/group-menu";
 const BLEND_MENU: &str = "panel/blend-menu";
 const STAGE_MENU: &str = "panel/stage-menu";
 
-fn ops_trace() -> &'static str {
-    crate::shell::engine::frames::ops::TRACE
-}
-
 /// Where something was drawn this pass, for tests to aim at (nothing outside tests).
 macro_rules! hit {
     ($s:expr, $r:expr, $($name:tt)*) => {{
@@ -1654,17 +1650,30 @@ fn sheet(f: &mut Frame, body: Rect, s: &mut State) {
                 s.panel.sheet.typed.push(char::from(b'0' + d as u8));
             }
         }
-        if f.take_key("BackSpace", false) {
-            s.panel.sheet.typed.pop();
-        }
+        // X, Delete, or Backspace with nothing typed: an empty cel, and on to the next frame
+        // (as the current app's sheet)
         let mut write: Option<String> = None;
+        let mut emptied = false;
+        if f.take_key("BackSpace", false) && s.panel.sheet.typed.pop().is_none() {
+            emptied = true;
+        }
         if f.take_key("x", false) || f.take_key("Delete", false) {
+            emptied = true;
+        }
+        if emptied {
+            s.panel.sheet.typed.clear();
             write = Some("x".into());
         }
         let enter = f.take_key("Return", false);
         let down = f.take_key("Down", false);
         if (enter || down) && !s.panel.sheet.typed.is_empty() {
-            write = Some(std::mem::take(&mut s.panel.sheet.typed));
+            let w = std::mem::take(&mut s.panel.sheet.typed);
+            // ("0" alone: an empty cel)
+            write = Some(if w.trim_start_matches('0').is_empty() {
+                "x".into()
+            } else {
+                w
+            });
         }
         // (a number it can't write keeps the sheet on this frame)
         let mut refused = false;
@@ -1701,7 +1710,7 @@ fn sheet(f: &mut Frame, body: Rect, s: &mut State) {
             s.actions.push(Action::GoToFrame(f2));
             crate::shell::engine::frames::derive(s);
         };
-        if (enter || down) && !refused {
+        if (enter || down || emptied) && !refused {
             step(s, 1);
         }
         if f.take_key("Up", false) {
@@ -1940,18 +1949,9 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 })
                 .map_or("none", |(_, n)| *n);
             items.push((format!("Stage: {stage}…"), String::new()));
-            // (a layer to trace this one on, in the next stage)
-            if !l.adjust
-                && !crate::shell::engine::frames::trace_stages(
-                    s.sheet
-                        .tracks
-                        .get(i)
-                        .and_then(|t| s.stages.get(&t.layer))
-                        .map(String::as_str),
-                )
-                .is_empty()
-            {
-                items.push((ops_trace().into(), String::new()));
+            // a layer to trace this one on, in each later stage
+            for st in crate::shell::engine::frames::trace_stages_of(s, i) {
+                items.push((crate::shell::engine::frames::trace_item(st), String::new()));
             }
             if i + 1 < n {
                 items.push(("Clip to below".into(), tick(l.clip)));
@@ -2071,7 +2071,12 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
             }
         }
         "Duplicate" => op(s, ops::DUPLICATE_LAYER),
-        ops::TRACE => op(s, ops::TRACE),
+        t if t.starts_with("New ") && t.ends_with(" layer from this") => {
+            use crate::shell::engine::frames::{STAGE_NAMES, trace_item};
+            if let Some((k, _)) = STAGE_NAMES.iter().find(|(k, _)| trace_item(k) == t) {
+                op(s, &format!("{}{k}", ops::TRACE));
+            }
+        }
         "Merge down" => op(s, ops::MERGE_DOWN),
         "Clip to below" => s.layers[i].clip = !s.layers[i].clip,
         "Alpha lock" => s.layers[i].alpha_lock = !s.layers[i].alpha_lock,

@@ -370,14 +370,12 @@ fn native_passes(s: &State, show: &str) -> Vec<(Option<String>, Vec<u32>)> {
                 return vec![(None, Vec::new())];
             }
             used.iter()
+                // (the export's own: pencilpilot_native's `hidden_for`)
                 .map(|(k, n)| {
-                    let mut h = hidden_by_stages(s, &[k.to_string()]);
-                    h.extend(
-                        s.sheet
-                            .tracks
-                            .iter()
-                            .map(|t| t.layer)
-                            .filter(|id| !s.stages.contains_key(id)),
+                    let h = pencilpilot_native::shell::engine::export::hidden_for(
+                        s,
+                        pencilpilot_native::shell::engine::export::SHOW_EACH,
+                        Some(k),
                     );
                     (Some(n.to_string()), h)
                 })

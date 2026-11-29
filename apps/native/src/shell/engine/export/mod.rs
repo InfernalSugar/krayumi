@@ -223,8 +223,15 @@ pub fn stage_file(path: &std::path::Path, label: &str) -> PathBuf {
 
 /// The layers this export (or its pass) leaves out.
 fn left_out(s: &State) -> Vec<u32> {
+    hidden_for(s, s.export.show, s.export.pass_now.as_deref())
+}
+
+/// The layers an export leaves out by stage ([`SHOWS`]: `show`; "Each stage": the pass's
+/// `stage`), as the current app's `exportPasses` with `layersInView`: layers with no stage
+/// always go out.
+pub fn hidden_for(s: &State, show: usize, stage: Option<&str>) -> Vec<u32> {
     use crate::shell::engine::frames;
-    match s.export.show {
+    match show {
         1 => {
             let fin = frames::VIEW_PRESETS
                 .iter()
@@ -234,18 +241,8 @@ fn left_out(s: &State) -> Vec<u32> {
             frames::hidden_by_stages(s, &fin.iter().map(|x| x.to_string()).collect::<Vec<_>>())
         }
         2 => frames::view_hidden_layers(s),
-        SHOW_EACH => match &s.export.pass_now {
-            Some(st) => frames::hidden_by_stages(s, std::slice::from_ref(st))
-                .into_iter()
-                // (each stage's file: its layers alone, not those with no stage)
-                .chain(
-                    s.sheet
-                        .tracks
-                        .iter()
-                        .map(|t| t.layer)
-                        .filter(|id| !s.stages.contains_key(id)),
-                )
-                .collect(),
+        SHOW_EACH => match stage {
+            Some(st) => frames::hidden_by_stages(s, &[st.to_string()]),
             None => Vec::new(),
         },
         _ => Vec::new(),
