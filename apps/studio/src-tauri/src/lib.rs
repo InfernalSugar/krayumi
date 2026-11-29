@@ -5,9 +5,9 @@
 //! history ([`store`]), drawing together peer to peer ([`share`]), exports, and later the native engine (crates/brush) and the
 //! animation core (crates/anim).
 
-mod old_name;
 mod export;
 mod lipsync;
+mod old_name;
 mod project;
 mod share;
 mod store;

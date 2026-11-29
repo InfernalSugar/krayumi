@@ -39,6 +39,7 @@ git ls-files | grep -i pencilpilot | grep -v '^apps/web/static/brushes/pencilpil
 done
 # (the shorter name changes how some lines wrap)
 cargo fmt --all
+(cd apps/studio/src-tauri && cargo fmt)
 for d in apps/web apps/studio packages/paint packages/ui; do (cd "$d" && npx prettier --write . >/dev/null); done
 echo "renamed; left on purpose:"
 git grep -I -n -i 'pencil[ _-]\?pilot' -- . ':!tools/rebrand/rename.sh' ':!docs/REBRAND.md' ':!apps/web/static/brushes/*.myb' | cut -c1-140 | head -60

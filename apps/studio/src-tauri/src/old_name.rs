@@ -96,7 +96,10 @@ mod tests {
         std::fs::create_dir_all(d.join(LEGACY_IDENTIFIER).join("share")).unwrap();
         std::fs::write(d.join(LEGACY_IDENTIFIER).join("share/key"), b"k").unwrap();
         move_folder(&d);
-        assert_eq!(std::fs::read(d.join(IDENTIFIER).join("share/key")).unwrap(), b"k");
+        assert_eq!(
+            std::fs::read(d.join(IDENTIFIER).join("share/key")).unwrap(),
+            b"k"
+        );
         assert!(!d.join(LEGACY_IDENTIFIER).exists());
         std::fs::create_dir_all(d.join(LEGACY_IDENTIFIER)).unwrap();
         std::fs::write(d.join(LEGACY_IDENTIFIER).join("x"), b"old").unwrap();

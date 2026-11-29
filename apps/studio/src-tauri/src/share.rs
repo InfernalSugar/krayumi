@@ -325,9 +325,7 @@ mod tests {
         let me = Member {
             id: "me".into(),
             name: "Me".into(),
-            addr: krayumi_share::EndpointAddr::new(
-                krayumi_share::SecretKey::generate().public(),
-            ),
+            addr: krayumi_share::EndpointAddr::new(krayumi_share::SecretKey::generate().public()),
         };
         *sharing.0.lock().await = Some(Live {
             info: std::sync::Arc::new(std::sync::Mutex::new(Info {
