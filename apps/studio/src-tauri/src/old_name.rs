@@ -57,24 +57,40 @@ fn bases() -> Vec<PathBuf> {
         b.push(home.join("Library/Caches"));
         b.push(home.join("Library/WebKit"));
     }
+    // (Tauri's own folders are always absolute: a relative one isn't one of them)
+    b.retain(|p| p.is_absolute());
     b.dedup();
     b
 }
 
-/// Moves `base/<old id>` to `base/<new id>`, only when the new one isn't there yet (so it
-/// never overwrites anything).
+/// Moves `base/<old id>` to `base/<new id>` ([`move_into`]).
 fn move_folder(base: &Path) {
-    let before = base.join(LEGACY_IDENTIFIER);
-    let now = base.join(IDENTIFIER);
-    if now.exists() || !before.is_dir() {
+    move_into(&base.join(LEGACY_IDENTIFIER), &base.join(IDENTIFIER));
+}
+
+/// Moves `before` to `now`: whole when `now` isn't there yet, else (or when that fails, as
+/// it can on Windows while a file in it is open) each thing in it that `now` doesn't have
+/// yet, so a move that was cut short finishes on a later start. Never over anything.
+fn move_into(before: &Path, now: &Path) {
+    if !before.is_dir() {
         return;
     }
-    if let Err(e) = std::fs::rename(&before, &now) {
-        eprintln!(
-            "krayumi: couldn't move {} to {} ({e})",
-            before.display(),
-            now.display()
-        );
+    if !now.exists() && std::fs::rename(before, now).is_ok() {
+        return;
+    }
+    let _ = std::fs::create_dir_all(now);
+    let Ok(entries) = std::fs::read_dir(before) else {
+        return;
+    };
+    let mut left = false;
+    for e in entries.flatten() {
+        let to = now.join(e.file_name());
+        if to.exists() || std::fs::rename(e.path(), &to).is_err() {
+            left = true;
+        }
+    }
+    if !left {
+        let _ = std::fs::remove_dir(before);
     }
 }
 
@@ -91,7 +107,7 @@ mod tests {
     }
 
     #[test]
-    fn old_folders_move_once_and_never_over_new_ones() {
+    fn old_folders_move_and_never_over_new_ones() {
         let d = std::env::temp_dir().join(format!("kr-old-name-{}", std::process::id()));
         std::fs::create_dir_all(d.join(LEGACY_IDENTIFIER).join("share")).unwrap();
         std::fs::write(d.join(LEGACY_IDENTIFIER).join("share/key"), b"k").unwrap();
@@ -104,7 +120,15 @@ mod tests {
         std::fs::create_dir_all(d.join(LEGACY_IDENTIFIER)).unwrap();
         std::fs::write(d.join(LEGACY_IDENTIFIER).join("x"), b"old").unwrap();
         move_folder(&d);
-        assert!(!d.join(IDENTIFIER).join("x").exists());
+        assert_eq!(std::fs::read(d.join(IDENTIFIER).join("x")).unwrap(), b"old");
+        // (what the new folder has already is never replaced)
+        std::fs::create_dir_all(d.join(LEGACY_IDENTIFIER).join("share")).unwrap();
+        std::fs::write(d.join(LEGACY_IDENTIFIER).join("share/key"), b"old").unwrap();
+        move_folder(&d);
+        assert_eq!(
+            std::fs::read(d.join(IDENTIFIER).join("share/key")).unwrap(),
+            b"k"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 }

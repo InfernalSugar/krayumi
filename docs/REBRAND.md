@@ -31,12 +31,17 @@ shared, so they keep the old name:
 - **The site's database:** `data/pencilpilot.db` (with `-wal`, `-shm`) becomes
   `data/krayumi.db` when there's no new one (`apps/web/src/lib/server/db.ts`).
 
-Nothing is ever moved over a folder or file that already has the new name.
+Nothing is ever moved over a folder or file that already has the new name. If a move is cut
+short (on Windows a file can be in use), what's left comes over on a later start.
+
+Recorded results (`tools/baseline/results/`, `tools/native-qa/evidence/`) keep the old name:
+they record what was measured then.
 
 ## What changes for people
 
 - Installed apps from before the rename looked for updates at `pencilpilot.app`, which was
   never ours: they won't be offered this one, so Krayumi is installed fresh (Linux AppImage
   or .deb, Windows installer). On Windows the old "PencilPilot" entry stays in Apps until it's
-  uninstalled; its files are already moved.
+  uninstalled; its files are already moved, so if it's opened again it starts empty, with a
+  new drawing-together key (others see it as a different person). Uninstall it instead.
 - Desktop entries, the Linux package (`krayumi-beta`) and the binaries are new names.

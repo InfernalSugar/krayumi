@@ -1,6 +1,6 @@
-   Compiling krayumi-native v0.1.0 (/home/infernalsugar/Drive/Projects/pp-shell-qa-run/apps/native)
+   Compiling pencilpilot-native v0.1.0 (/home/infernalsugar/Drive/Projects/pp-shell-qa-run/apps/native)
     Finished `release` profile [optimized] target(s) in 18.69s
-     Running tests/shell_qa.rs (target/release/build/krayumi-native/ccd5243f7a9f3783/out/shell_qa-ccd5243f7a9f3783)
+     Running tests/shell_qa.rs (target/release/build/pencilpilot-native/ccd5243f7a9f3783/out/shell_qa-ccd5243f7a9f3783)
 
 running 19 tests
 test a_click_shows_complete_on_the_next_frame ... ok
@@ -158,4 +158,4 @@ failures:
 
 test result: FAILED. 15 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 323.51s
 
-error: test failed, to rerun pass `-p krayumi-native --test shell_qa`
+error: test failed, to rerun pass `-p pencilpilot-native --test shell_qa`

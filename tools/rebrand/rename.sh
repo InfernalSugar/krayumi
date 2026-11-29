@@ -13,6 +13,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 git grep -I -l -i -E 'pencil[ _-]?pilot' -- . ':!tools/rebrand/rename.sh' ':!docs/REBRAND.md' \
+    ':!tools/baseline/results' ':!tools/native-qa/evidence' \
   | while IFS= read -r f; do
   perl -0777 -i -pe '
     my @keep;

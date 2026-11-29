@@ -50,7 +50,8 @@ jobs:
           case "$sha" in success\ *) ;; *) echo "That run didn't succeed: $sha"; exit 1;; esac
           echo "SHA=${sha#success }" >> "$GITHUB_ENV"
           for s in ${{ inputs.systems }}; do
-            gh run download "${{ inputs.run_id }}" -n "Krayumi-$s" -D "dl/$s"
+            gh run download "${{ inputs.run_id }}" -n "Krayumi-$s" -D "dl/$s" \
+              || gh run download "${{ inputs.run_id }}" -n "PencilPilot-$s" -D "dl/$s"
           done
           if [ "${{ inputs.website }}" = true ]; then
             # the updater offers what the manifest says; an app that installs it must say the same

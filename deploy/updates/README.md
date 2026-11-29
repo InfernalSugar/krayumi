@@ -75,7 +75,7 @@ same way. The current app never reads it.
 
 ## Keys (keep them safe)
 
-- `~/.tauri/krayumi-updater.key` (+ `.password`): the private key every update is
+- `~/.tauri/pencilpilot-updater.key` (+ `.password`; the files keep their name from before the rename): the private key every update is
   signed with. Its public half is in `apps/studio/src-tauri/tauri.conf.json`. **Back it up.**
   Without it, installed apps can't be sent updates any more. If it leaks, someone with
   access to the website could ship an update.

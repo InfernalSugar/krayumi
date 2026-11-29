@@ -42,7 +42,8 @@ jobs:
           case "$sha" in success\ *) ;; *) echo "That run didn't succeed: $sha"; exit 1;; esac
           sha=${sha#success }
           echo "SHA=$sha" >> "$GITHUB_ENV"
-          gh run download "${{ inputs.run_id }}" -n Krayumi-native-Linux -D dl
+          gh run download "${{ inputs.run_id }}" -n Krayumi-native-Linux -D dl \
+            || gh run download "${{ inputs.run_id }}" -n PencilPilot-native-Linux -D dl
           # the version the app says must be the tag's
           version=$(gh api "repos/$GH_REPO/contents/apps/native/Cargo.toml?ref=$sha" --jq .content | base64 -d \
             | sed -n 's/^version = "\(.*\)"$/\1/p' | head -1)

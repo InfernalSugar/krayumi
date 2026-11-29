@@ -13,7 +13,7 @@
 //! `KRAYUMI_HOME`, when set, holds both instead (`config/`, `state/`): for checks and
 //! tests, which never touch the real folders. Unit tests use a folder of their own anyway.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The native app's id: its folders, and the window's app id (the desktop entry's name).
 pub const APP_ID: &str = "app.krayumi.native";
@@ -120,20 +120,36 @@ pub fn move_old_folders() {
     }
 }
 
-fn move_old_folder(now: &std::path::Path) {
+fn move_old_folder(now: &Path) {
     if now.file_name().is_none_or(|n| n != APP_ID) {
         return;
     }
-    let before = now.with_file_name(LEGACY_APP_ID);
-    if now.exists() || !before.is_dir() {
+    move_into(&now.with_file_name(LEGACY_APP_ID), now);
+}
+
+/// Moves `before` to `now`: whole when `now` isn't there yet, else (or when that fails, as
+/// it can on Windows while a file in it is open) each thing in it that `now` doesn't have
+/// yet, so a move that was cut short finishes on a later start. Never over anything.
+fn move_into(before: &Path, now: &Path) {
+    if !before.is_dir() {
         return;
     }
-    if let Err(e) = std::fs::rename(&before, now) {
-        eprintln!(
-            "krayumi: couldn't move {} to {} ({e})",
-            before.display(),
-            now.display()
-        );
+    if !now.exists() && std::fs::rename(before, now).is_ok() {
+        return;
+    }
+    let _ = std::fs::create_dir_all(now);
+    let Ok(entries) = std::fs::read_dir(before) else {
+        return;
+    };
+    let mut left = false;
+    for e in entries.flatten() {
+        let to = now.join(e.file_name());
+        if to.exists() || std::fs::rename(e.path(), &to).is_err() {
+            left = true;
+        }
+    }
+    if !left {
+        let _ = std::fs::remove_dir(before);
     }
 }
 
@@ -234,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn the_old_folders_move_to_the_new_names_once() {
+    fn the_old_folders_move_to_the_new_names() {
         let d = std::env::temp_dir().join(format!("pp-move-{}", std::process::id()));
         let now = d.join(APP_ID);
         let before = d.join(LEGACY_APP_ID);
@@ -249,6 +265,10 @@ mod tests {
         move_old_folder(&now);
         assert_eq!(std::fs::read(now.join("settings.json")).unwrap(), b"{}");
         assert!(before.exists());
+        // (a move cut short finishes later: what the new one lacks comes over)
+        std::fs::write(before.join("recent"), b"r").unwrap();
+        move_old_folder(&now);
+        assert_eq!(std::fs::read(now.join("recent")).unwrap(), b"r");
         let _ = std::fs::remove_dir_all(&d);
     }
 

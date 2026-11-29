@@ -1,7 +1,7 @@
 {
   "when": "2026-11-27T08:15:42.072Z",
   "app": {
-    "binary": "apps/studio/src-tauri/target/release/krayumi-studio (dev at 28bb303 + #350)",
+    "binary": "apps/studio/src-tauri/target/release/pencilpilot-studio (dev at 28bb303 + #350)",
     "sizeMB": 21.7
   },
   "machine": {
@@ -31,7 +31,7 @@
       "coldMs": 872.21,
       "homePssMB": 308.08,
       "processes": [
-        "krayumi-stu",
+        "pencilpilot-stu",
         "bwrap",
         "bwrap",
         "glycin-svg",
