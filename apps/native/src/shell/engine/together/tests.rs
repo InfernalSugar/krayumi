@@ -593,3 +593,59 @@ fn a_host_sends_its_projects_sound_files() {
     });
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A layer's production stage goes to the others, and back.
+#[test]
+fn stages_are_shared() {
+    use crate::shell::engine::frames::ops;
+    let (mut host, mut guest) = host_and_guest();
+    settle(&mut [&mut host, &mut guest], 300);
+    // the host's first layer (a shared one) in the roughs
+    host.s.active_layer = 0;
+    let lid = host
+        .e
+        .together
+        .lid_of(host.s.sheet.tracks[0].layer)
+        .cloned()
+        .unwrap();
+    host.s
+        .actions
+        .push(Action::Other(format!("{}rough", ops::SET_STAGE)));
+    let on_guest = |g: &App| {
+        g.e.together
+            .view
+            .ids
+            .iter()
+            .find(|(l, _)| *l == lid)
+            .map(|(_, id)| *id)
+    };
+    until(
+        &mut [&mut host, &mut guest],
+        20,
+        "the stage on the guest",
+        |a| {
+            on_guest(a[1])
+                .is_some_and(|id| a[1].s.stages.get(&id).map(String::as_str) == Some("rough"))
+        },
+    );
+    // the guest takes it out of any stage: the host has none for it either
+    let gid = on_guest(&guest).unwrap();
+    guest.s.active_layer = guest
+        .s
+        .sheet
+        .tracks
+        .iter()
+        .position(|t| t.layer == gid)
+        .unwrap();
+    guest
+        .s
+        .actions
+        .push(Action::Other(format!("{}none", ops::SET_STAGE)));
+    let hid = host.s.sheet.tracks[0].layer;
+    until(
+        &mut [&mut host, &mut guest],
+        20,
+        "no stage on the host",
+        |a| !a[0].s.stages.contains_key(&hid),
+    );
+}

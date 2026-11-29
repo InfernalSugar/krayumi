@@ -57,6 +57,8 @@ pub fn sheet_sig(e: &Engine, s: &State) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (s.cuts.rev, s.cuts.scene, s.cuts.cut).hash(&mut h);
+    // (a layer's stage is the timeline's too)
+    s.stages.hash(&mut h);
     for t in &s.sheet.tracks {
         if e.frames.previews.contains(&t.layer) {
             continue;
@@ -214,6 +216,15 @@ fn timeline_built(e: &Engine, s: &State) -> Timeline {
             tl.statics.push(t.layer);
         } else if t.kind != 'S' && st {
             tl.statics.retain(|l| *l != t.layer);
+        }
+        // its production stage, as this app has it
+        match s.stages.get(&t.layer) {
+            Some(st) => {
+                tl.stages.insert(t.layer, st.clone());
+            }
+            None => {
+                tl.stages.remove(&t.layer);
+            }
         }
     }
     for c in model.iter().flat_map(|sc| &sc.cuts) {
@@ -488,6 +499,13 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
             l.kind = t.kind;
         }
     }
+    // the layers' stages, as the session has them
+    s.stages = tl
+        .stages
+        .iter()
+        .filter(|(_, st)| ppstudio::STAGES.contains(&st.as_str()))
+        .map(|(l, st)| (*l, st.clone()))
+        .collect();
     e.together.win.full_tl = Some(tl);
     let n = super::super::frames::cuts::cut_len(
         s.cuts.open_cut(),
