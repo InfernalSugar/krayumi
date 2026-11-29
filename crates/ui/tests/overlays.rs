@@ -1,9 +1,7 @@
 //! Menus, right-click menus, text fields, scrolling, icons and tooltips with simulated
 //! input. Skips without Vulkan. `PP_SAVE` = a folder for the picture.
 
-#![cfg(target_os = "linux")]
-
-use pencilpilot_gpu::{DmabufImage, Error, Gpu, Renderer2d};
+use pencilpilot_gpu::{Error, FrameImage, Gpu, Renderer2d};
 use pencilpilot_ui::ui::{Frame, Key, Kind, Rect, Ui};
 
 const PLAY: &str = "M7 4v16l13-8Z";
@@ -177,7 +175,7 @@ fn overlays_take_the_pointer_and_close_as_they_should() {
     pass(&mut ui, &mut app);
     assert!(ui.overlay_open());
     if let Ok(dir) = std::env::var("PP_SAVE") {
-        let frame = DmabufImage::new(&gpu, w as u32, h as u32, &[]).unwrap();
+        let frame = FrameImage::offscreen(&gpu, w as u32, h as u32).unwrap();
         r.draw(&gpu, &frame, ui.theme.paper, ui.shown()).unwrap();
         let px = gpu.read_back(&frame).unwrap();
         let mut ppm = format!("P6\n{} {}\n255\n", frame.width, frame.height).into_bytes();
