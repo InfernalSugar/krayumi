@@ -413,6 +413,196 @@ def studio_one(binary, out, bid, pts, real_dump):
             s.quit()
 
 
+# ---- the native app in a window: pen budgets, the outline, startup, memory ----
+
+def wait_quiet(limit=3.0, secs=600):
+    """Timing only at load 3 or less (another agent builds on this machine)."""
+    t = time.monotonic()
+    while os.getloadavg()[0] > limit and time.monotonic() - t < secs:
+        time.sleep(5)
+    return os.getloadavg()[0]
+
+
+def home_with(out, tag, settings):
+    """A PENCILPILOT_HOME of the run's own, with these settings."""
+    h = os.path.join(out, f"home-{tag}")
+    import shutil
+    shutil.rmtree(h, ignore_errors=True)
+    os.makedirs(os.path.join(h, "config"))
+    if settings:
+        json.dump(settings, open(os.path.join(h, "config", "settings.json"), "w"))
+    return h
+
+
+def app_env(home):
+    return {"PENCILPILOT_HOME": home, "PENCILPILOT_NO_SYSTEM_WINDOWS": "1", "PENCILPILOT_NO_SOUND": "1",
+            "PENCILPILOT_RELAY": "off"}
+
+
+TYPE = {c: ord(c) for c in "abcdefghijklmnopqrstuvwxyz0123456789"}
+
+
+def pick_brush(cw, inp, where, query):
+    """The Brushes tab (Draw): the search, the query typed, the first brush it finds."""
+    inp.to(*where["search"])
+    inp.button(cw.BTN_LEFT, True)
+    time.sleep(0.03)
+    inp.button(cw.BTN_LEFT, False)
+    time.sleep(0.2)
+    for c in query:
+        k = inp.dbus.UInt32(TYPE[c])
+        inp.s.NotifyKeyboardKeysym(k, True)
+        inp.s.NotifyKeyboardKeysym(k, False)
+        time.sleep(0.05)
+    inp.key("Escape")
+    time.sleep(0.6)  # (its pictures are drawn off the window's thread)
+    at = next(p["at"] for p in where["picks"] if p["query"] == query)
+    inp.to(*at)
+    inp.button(cw.BTN_LEFT, True)
+    time.sleep(0.03)
+    inp.button(cw.BTN_LEFT, False)
+    time.sleep(0.5)
+
+
+def pen_run(cw, binary, out, tag, hz, project, settings=None, query=None, where=None, secs=4.0):
+    """Strokes over the canvas for `secs` (the pointer every 2 ms), the project open, the brush
+    picked by `query`: the rate, pen to screen, and each stroke's end (the button up to the
+    first frame shown after it)."""
+    home = home_with(out, tag, settings)
+    m = cw.Mutter(out, hz)
+    try:
+        app = cw.App(binary, m, out, tag, secs + 14, "draw", args=[project] if project else [],
+                     env=app_env(home))
+        time.sleep(4.0)
+        inp = cw.Input()
+        if query:
+            pick_brush(cw, inp, where, query)
+        ups = []
+        t0 = cw.mono_ns()
+        k = 0
+        while (cw.mono_ns() - t0) < secs * 1e9:
+            y = 180 + (k % 25) * 16
+            pts = cw.line((150, y), (820, y + 50), 200)
+            inp.to(*pts[0])
+            time.sleep(0.02)
+            inp.button(cw.BTN_LEFT, True)
+            for p in pts[1:]:
+                time.sleep(0.002)
+                inp.to(*p)
+            time.sleep(0.002)
+            ups.append(cw.mono_ns())
+            inp.button(cw.BTN_LEFT, False)
+            time.sleep(0.03)
+            k += 1
+        t1 = cw.mono_ns()
+        time.sleep(0.5)
+        inp.stop()
+        st = app.wait()
+        fr = cw.frame_numbers(st, t0, t1 + 400_000_000)
+        inputs = sorted((f for f in fr if f["events"] and f["shownNs"]), key=lambda f: f["shownNs"])
+        shown = sorted((f for f in st["frames"] if f["shownNs"]), key=lambda f: f["drawnNs"])
+        ends = []
+        for u in ups:
+            nxt = next((f for f in shown if f["drawnNs"] > u), None)
+            if nxt:
+                ends.append(round((nxt["shownNs"] - u) / 1e6, 2))
+        return {"hz": hz, "strokes": k, "rate": cw.rate(fr, hz), "latency": cw.latency(inputs),
+                "strokeEndMs": {"p50": cw.pct(ends, 0.5), "p99": cw.pct(ends, 0.99), "max": max(ends) if ends else None},
+                "budgetMs": round(1000 / hz + 4, 2), "brush": (st.get("state") or {}).get("brush")}
+    finally:
+        m.stop()
+
+
+def med(runs, f):
+    v = sorted(x for x in (f(r) for r in runs) if x is not None)
+    return {"median": v[len(v) // 2], "spread": [v[0], v[-1]]} if v else None
+
+
+def summarise(runs):
+    return {"runs": runs, "penP99": med(runs, lambda r: r["latency"]["fromEventTimeMs"] and r["latency"]["fromEventTimeMs"]["p99"]),
+            "missed": med(runs, lambda r: r["rate"].get("missed")),
+            "strokeEndP99": med(runs, lambda r: r["strokeEndMs"]["p99"])}
+
+
+def window(binary, out, scenarios):
+    sys.path.insert(0, HERE)
+    import canvas_window as cw
+    os.makedirs(out, exist_ok=True)
+    project = os.environ.get("PP_B4Q_PROJECT")
+    where = json.load(open(os.environ["PP_B4Q_WHERE"])) if os.environ.get("PP_B4Q_WHERE") else None
+    n = int(os.environ.get("PP_B4Q_RUNS", "3"))
+    res = {}
+    path = os.path.join(out, "b4q-window.json")
+    if os.path.exists(path):
+        res = json.load(open(path))
+    for sc in scenarios:
+        load = wait_quiet()
+        if sc == "startup":
+            runs = []
+            for i in range(n):
+                home = home_with(out, f"start{i}", None)
+                m = cw.Mutter(out, 165)
+                try:
+                    app = cw.App(binary, m, out, f"start{i}", 3, "draw", env=app_env(home))
+                    time.sleep(2.0)
+                    pss = app.pss_kib()
+                    st = app.wait()
+                    runs.append({"startupMs": st.get("startupToFirstFrameMs"), "pssMiB": pss and round(pss / 1024, 1)})
+                finally:
+                    m.stop()
+            r = {"runs": runs, "startup": med(runs, lambda r: r["startupMs"]), "pss": med(runs, lambda r: r["pssMiB"]),
+                 "budgetMs": 200}
+        elif sc == "library-memory":
+            # PSS at rest, then with every brush's picture drawn (a search finding them all,
+            # the grid scrolled to its end)
+            runs = []
+            for i in range(n):
+                home = home_with(out, f"libmem{i}", None)
+                m = cw.Mutter(out, 165)
+                try:
+                    app = cw.App(binary, m, out, f"libmem{i}", 40, "draw", env=app_env(home))
+                    time.sleep(3.0)
+                    rest = app.pss_kib()
+                    inp = cw.Input()
+                    inp.to(*where["search"])
+                    inp.button(cw.BTN_LEFT, True)
+                    inp.button(cw.BTN_LEFT, False)
+                    time.sleep(0.2)
+                    k = inp.dbus.UInt32(TYPE["e"])
+                    inp.s.NotifyKeyboardKeysym(k, True)
+                    inp.s.NotifyKeyboardKeysym(k, False)
+                    inp.key("Escape")
+                    inp.to(1100, 400)
+                    for _ in range(120):
+                        inp.scroll(3)
+                        time.sleep(0.12)
+                    time.sleep(2.0)
+                    full = app.pss_kib()
+                    inp.stop()
+                    app.p.send_signal(15)
+                    app.p.wait()
+                    runs.append({"restMiB": round(rest / 1024, 1), "allPicturesMiB": round(full / 1024, 1),
+                                 "addedMiB": round((full - rest) / 1024, 1)})
+                finally:
+                    m.stop()
+            r = {"runs": runs, "added": med(runs, lambda r: r["addedMiB"])}
+        elif sc.startswith("pen"):
+            # pen-<hz>[-dot][-<query>]: the 4K × 20 layers project, the outline (or a dot)
+            parts = sc.split("-")
+            hz = int(parts[1])
+            settings = {"cursor": "dot"} if "dot" in parts else {"cursor": "outline"}
+            q = next((p for p in parts[2:] if p not in ("dot", "outline")), None)
+            runs = [pen_run(cw, binary, out, f"{sc}-{i}", hz, project, settings, q, where) for i in range(n)]
+            r = summarise(runs)
+            r["budgetMs"] = round(1000 / hz + 4, 2)
+        else:
+            raise SystemExit(f"no scenario {sc}")
+        r["loadBefore"] = round(load, 2)
+        res[sc] = r
+        json.dump(res, open(path, "w"), indent=1)
+        print(sc, json.dumps({k: v for k, v in r.items() if k != "runs"}), flush=True)
+
+
 def main():
     if len(sys.argv) < 3:
         print(__doc__)
@@ -424,6 +614,13 @@ def main():
         fixtures(arg)
     elif cmd == "studio":
         studio(arg)
+    elif cmd == "window":
+        if os.environ.get("PP_B4Q_INNER") != "1":
+            env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
+            env["PP_B4Q_INNER"] = "1"
+            os.execvpe("dbus-run-session", ["dbus-run-session", "--", sys.executable, "-I",
+                                            os.path.realpath(__file__)] + sys.argv[1:], env)
+        window(os.path.realpath(arg), os.path.realpath(sys.argv[3]), sys.argv[4:])
     else:
         import b4_window  # noqa: F401  (later)
         raise SystemExit(f"unknown command {cmd}")
