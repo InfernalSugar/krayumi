@@ -1,0 +1,261 @@
+{
+ "load": [
+  "1.34",
+  "2.53",
+  "2.47"
+ ],
+ "open": {
+  "cmd": "open",
+  "layers": 1,
+  "ok": true,
+  "t": 322890172914858
+ },
+ "join": true,
+ "studioScenes": [
+  "Opening",
+  "Chase",
+  "End"
+ ],
+ "nativeSave": {
+  "cmd": "save",
+  "ok": true,
+  "t": 322904432669398
+ },
+ "structureDiffs": [
+  "/scenes[0]/cuts[0]/tracks/Ink: missing",
+  "/scenes[0]/cuts[0]/tracks/Nat (drawing now): added",
+  "/scenes[0]/cuts[1]/tracks/Nat\u2019s layer[0]/drawing: \"Tf670a020\" vs \"Tbba67dcc\"",
+  "/scenes[2]/cuts[0]/tracks/Nat\u2019s layer[0]/drawing: \"Tc6b5c2b6\" vs \"T452839cd\""
+ ],
+ "sameStructure": false,
+ "sharedLayers": [
+  "BG",
+  "Char",
+  "FX",
+  "Nat\u2019s layer",
+  "Paper",
+  "Stu\u2019s layer"
+ ],
+ "pixels": {
+  "layersA": [
+   "Paper",
+   "BG",
+   "Char",
+   "FX",
+   "Nat\u2019s layer",
+   "Nat\u2019s layer",
+   "Nat (drawing now)",
+   "Stu\u2019s layer"
+  ],
+  "layersB": [
+   "Ink",
+   "Paper",
+   "BG",
+   "Char",
+   "FX",
+   "Nat\u2019s layer",
+   "Nat\u2019s layer",
+   "Stu\u2019s layer"
+  ],
+  "canvas": [
+   {
+    "width": 1920,
+    "height": 1080
+   },
+   {
+    "width": 1920,
+    "height": 1080
+   }
+  ],
+  "layers": {
+   "BG": {
+    "frames": [
+     104,
+     104
+    ],
+    "differ": [],
+    "sameName": [
+     1,
+     1
+    ],
+    "tiles": 1295,
+    "equal": true,
+    "samePremul1": true
+   },
+   "Char": {
+    "frames": [
+     104,
+     104
+    ],
+    "differ": [],
+    "sameName": [
+     1,
+     1
+    ],
+    "tiles": 6505,
+    "equal": true,
+    "samePremul1": true
+   },
+   "FX": {
+    "frames": [
+     56,
+     56
+    ],
+    "differ": [],
+    "sameName": [
+     1,
+     1
+    ],
+    "tiles": 1936,
+    "equal": true,
+    "samePremul1": true
+   },
+   "Nat\u2019s layer": {
+    "frames": [
+     48,
+     48
+    ],
+    "differ": [
+     {
+      "frame": 12,
+      "equal": false,
+      "tiles": [
+       13,
+       13
+      ],
+      "onlyFirst": [],
+      "onlySecond": [],
+      "differ": 13,
+      "maxChannelDiff": 5,
+      "maxAlphaDiff": 0,
+      "maxPremulDiff": 1,
+      "samePremul1": true
+     },
+     {
+      "frame": 13,
+      "equal": false,
+      "tiles": [
+       13,
+       13
+      ],
+      "onlyFirst": [],
+      "onlySecond": [],
+      "differ": 13,
+      "maxChannelDiff": 5,
+      "maxAlphaDiff": 0,
+      "maxPremulDiff": 1,
+      "samePremul1": true
+     },
+     {
+      "frame": 24,
+      "equal": false,
+      "tiles": [
+       40,
+       40
+      ],
+      "onlyFirst": [],
+      "onlySecond": [],
+      "differ": 40,
+      "maxChannelDiff": 5,
+      "maxAlphaDiff": 0,
+      "maxPremulDiff": 1,
+      "samePremul1": true
+     },
+     {
+      "frame": 25,
+      "equal": false,
+      "tiles": [
+       40,
+       40
+      ],
+      "onlyFirst": [],
+      "onlySecond": [],
+      "differ": 40,
+      "maxChannelDiff": 5,
+      "maxAlphaDiff": 0,
+      "maxPremulDiff": 1,
+      "samePremul1": true
+     }
+    ],
+    "sameName": [
+     2,
+     2
+    ],
+    "tiles": 106,
+    "equal": false,
+    "samePremul1": true
+   },
+   "Paper": {
+    "frames": [
+     104,
+     104
+    ],
+    "differ": [],
+    "sameName": [
+     1,
+     1
+    ],
+    "tiles": 4080,
+    "equal": true,
+    "samePremul1": true
+   },
+   "Stu\u2019s layer": {
+    "frames": [
+     5,
+     5
+    ],
+    "differ": [],
+    "sameName": [
+     1,
+     1
+    ],
+    "tiles": 42,
+    "equal": true,
+    "samePremul1": true
+   }
+  },
+  "equal": false,
+  "samePremul1": true
+ },
+ "changedCuts": [
+  [
+   0,
+   0,
+   "Wide",
+   [
+    "/tracks/Ink: added",
+    "/tracks/Nat\u2019s layer: added"
+   ]
+  ],
+  [
+   0,
+   1,
+   "Close",
+   [
+    "/tracks/Nat\u2019s layer: added"
+   ]
+  ],
+  [
+   1,
+   1,
+   "Jump",
+   [
+    "/tracks/FX: added",
+    "/tracks/Nat\u2019s layer: added",
+    "/tracks/Stu\u2019s layer: added"
+   ]
+  ],
+  [
+   2,
+   0,
+   "Fade",
+   [
+    "/tracks/Nat\u2019s layer: added",
+    "/transition: \"dissolve\" vs \"flash\""
+   ]
+  ]
+ ],
+ "onlyDrawnCutsChanged": false,
+ "pass": false,
+ "secs": 21.4
+}
