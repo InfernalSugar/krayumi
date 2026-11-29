@@ -12,11 +12,13 @@
 	import {
 		brushTexture,
 		DEFAULT_STRANDS,
+		DEFAULT_WASH,
 		NO_TEXTURE,
 		setBrushTexture,
 		STRANDS_MAX,
 		STRANDS_SPREAD,
 		type BrushStrands,
+		type BrushWash,
 		type BrushTexture
 	} from './brush-textures';
 	import {
@@ -150,7 +152,7 @@
 	const GROUPS: {
 		id: string;
 		label: string;
-		rows: (Slider | 'follow' | 'textures' | 'strands')[];
+		rows: (Slider | 'follow' | 'textures' | 'strands' | 'wash' | 'stamp')[];
 	}[] = [
 		{
 			id: 'shape',
@@ -365,8 +367,51 @@
 			]
 		},
 		{ id: 'grain', label: 'Grain and tip picture', rows: ['textures'] },
-		{ id: 'strands', label: 'Strands', rows: ['strands'] }
+		{ id: 'strands', label: 'Strands', rows: ['strands'] },
+		{ id: 'wash', label: 'Watercolour', rows: ['wash'] },
+		{ id: 'stamp', label: 'Stamp', rows: ['stamp'] }
 	];
+
+	// ---- watercolour: how a stroke settles when the pen lifts ----
+
+	const WASH_SLIDERS: {
+		key: keyof BrushWash;
+		label: string;
+		left: string;
+		right: string;
+		hint: string;
+	}[] = [
+		{
+			key: 'edge',
+			label: 'Wet edge',
+			left: 'Even',
+			right: 'Strong rim',
+			hint: 'The middle of the stroke dries paler and the edge stays dark.'
+		},
+		{
+			key: 'bleed',
+			label: 'Bleed',
+			left: 'None',
+			right: 'Far',
+			hint: 'Paint creeps out past the stroke in soft, uneven blooms.'
+		},
+		{
+			key: 'granulation',
+			label: 'Granulation',
+			left: 'Smooth',
+			right: 'Speckled',
+			hint: 'The pigment settles unevenly into the paper.'
+		}
+	];
+	/** the wash settings shown (the last ones used while it's off) */
+	let washShown = $state<BrushWash>(
+		untrack(() => (tex.wash ? { ...tex.wash } : { ...DEFAULT_WASH }))
+	);
+	const washOnNow = $derived(!!tex.wash);
+	function setWash(on: boolean, patch: Partial<BrushWash> = {}) {
+		washShown = { ...washShown, ...patch };
+		tex = { ...tex, wash: on ? { ...washShown } : null };
+	}
 
 	// ---- strands: one stroke, a bundle of thin lines ----
 
@@ -539,6 +584,60 @@
 								</label>
 							{:else if row === 'textures'}
 								<TexturePicker value={tex} onchange={(v) => (tex = v)} />
+							{:else if row === 'wash'}
+								<p class="hint intro">
+									Strokes settle like watercolour when you lift the pen. Settling happens once, so
+									these strokes stay plain pixels (they can't be moved as lines).
+								</p>
+								<label class="check">
+									<input
+										type="checkbox"
+										checked={washOnNow}
+										onchange={(e) => setWash(e.currentTarget.checked)}
+									/>
+									<span>Settle as watercolour</span>
+								</label>
+								{#each WASH_SLIDERS as s (s.key)}
+									<label class="row" class:off={!washOnNow}>
+										<span class="lbl">
+											{s.label}
+											<b>{pct(washShown[s.key])}</b>
+										</span>
+										<span class="ends">
+											<span>{s.left}</span>
+											<input
+												type="range"
+												min="0"
+												max="1"
+												step="0.01"
+												value={washShown[s.key]}
+												disabled={!washOnNow}
+												aria-label="Watercolour {s.label.toLowerCase()}"
+												oninput={(e) => setWash(true, { [s.key]: +e.currentTarget.value })}
+											/>
+											<span>{s.right}</span>
+										</span>
+										<small>{s.hint}</small>
+									</label>
+								{/each}
+							{:else if row === 'stamp'}
+								<p class="hint intro">
+									Each tap puts down the tip picture once, whole: leaves, stars, flowers. Drag while
+									you press to make it bigger and turn it.
+								</p>
+								<label class="check">
+									<input
+										type="checkbox"
+										checked={tex.stamp === true}
+										onchange={(e) => (tex = { ...tex, stamp: e.currentTarget.checked })}
+									/>
+									<span>Use as a stamp</span>
+								</label>
+								{#if tex.stamp && !tex.tip}
+									<small class="hint">
+										Pick a tip picture under "Grain and tip picture": without one, a stamp is a dot.
+									</small>
+								{/if}
 							{:else if row === 'strands'}
 								<p class="hint intro">
 									One stroke draws a bundle of thin lines that follow it: quick hair, fur and grass.

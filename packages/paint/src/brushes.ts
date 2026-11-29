@@ -1,4 +1,5 @@
 import init, { PaintBrush, PaintCanvas } from 'pencilpilot-brush-wasm';
+import { addBrushDefaults } from './brush-textures';
 import { applyTweaks, customBrush, isCustom } from './custom-brushes';
 
 export interface BrushInfo {
@@ -7,13 +8,26 @@ export interface BrushInfo {
 	author: string;
 	category: string;
 	preview: boolean;
+	/** the library pack it's in (none: a free brush) */
+	pack?: string;
+	/** its own texture, watercolour and stamp settings (see brush-textures.ts) */
+	texture?: unknown;
+}
+
+export interface PackInfo {
+	id: string;
+	name: string;
+	description: string;
+	brushes: number;
 }
 
 export interface BrushManifest {
 	source: string;
 	license: string;
-	categories: { id: string; name: string }[];
+	/** `pack`: a library pack's category (listed apart from the free ones) */
+	categories: { id: string; name: string; pack?: boolean }[];
 	brushes: BrushInfo[];
+	packs?: PackInfo[];
 }
 
 let engine: Promise<WebAssembly.Memory> | undefined;
@@ -27,9 +41,11 @@ export function loadEngine(): Promise<WebAssembly.Memory> {
 let manifest: Promise<BrushManifest> | undefined;
 
 export function loadManifest(fetcher: typeof fetch = fetch): Promise<BrushManifest> {
-	manifest ??= fetcher('/brushes/manifest.json').then((r) => {
+	manifest ??= fetcher('/brushes/manifest.json').then(async (r) => {
 		if (!r.ok) throw new Error(`brush manifest: HTTP ${r.status}`);
-		return r.json();
+		const m: BrushManifest = await r.json();
+		addBrushDefaults(m.brushes);
+		return m;
 	});
 	return manifest;
 }
