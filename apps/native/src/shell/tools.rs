@@ -242,15 +242,17 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     let typing = f.typing() || s.tooling.text.is_some();
     // (every tool's key works, on the rail or not, as the current app's)
     // (U is the Shape tool's own: again, it changes the kind)
+    // (Shift+ keys first: a plain key's check doesn't tell Shift, so G would take Shift+G)
+    for &tool in ALL_TOOLS.iter().filter(|t| !typing && **t != Tool::Shape) {
+        if let Some(k) = tool_info(tool).1.strip_prefix("Shift+")
+            && f.take_shift_key(k)
+        {
+            s.tool = tool;
+        }
+    }
     for &tool in ALL_TOOLS.iter().filter(|t| !typing && **t != Tool::Shape) {
         let key = tool_info(tool).1;
         if key.len() == 1 && f.take_key(key, false) {
-            s.tool = tool;
-        }
-        // (Shift+G: the gradient)
-        if let Some(k) = key.strip_prefix("Shift+")
-            && f.take_shift_key(k)
-        {
             s.tool = tool;
         }
     }

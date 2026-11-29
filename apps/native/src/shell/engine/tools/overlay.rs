@@ -127,7 +127,23 @@ impl Pen<'_, '_> {
             }
             return phase;
         }
-        // any other way: dots, a pixel and a half apart
+        // solid at an angle: one line quad, cut to what shows
+        if !dashed {
+            if let Some((p, q)) = clip_segment(a, b, self.clip, width) {
+                self.f.put(Quad::segment(p, q, width, c).clip(self.clip));
+            }
+            return phase + len;
+        }
+        // dashed at an angle: dots, a pixel and a half apart (only along what shows)
+        let Some((p, q)) = clip_segment(a, b, self.clip, width) else {
+            return phase + len;
+        };
+        let skipped = (p.0 - a.0).hypot(p.1 - a.1);
+        let rest = len - skipped - (b.0 - q.0).hypot(b.1 - q.1);
+        let (a, len, phase) = (p, rest.max(0.0), phase + skipped);
+        if len < 1e-3 {
+            return phase + (b.0 - a.0).hypot(b.1 - a.1);
+        }
         let step = 1.5f32.min(width.max(1.0));
         let n = (len / step).ceil() as usize;
         for i in 0..=n {
@@ -160,6 +176,44 @@ impl Pen<'_, '_> {
             .border(1.5, ACCENT);
         self.f.put(q.clip(self.clip));
     }
+}
+
+/// The part of segment ab inside `clip` (x0, y0, x1, y1, grown by `pad`), if any
+/// (Liang–Barsky).
+fn clip_segment(
+    a: (f32, f32),
+    b: (f32, f32),
+    clip: [f32; 4],
+    pad: f32,
+) -> Option<((f32, f32), (f32, f32))> {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let (mut t0, mut t1) = (0.0f32, 1.0f32);
+    for (p, q) in [
+        (-dx, a.0 - (clip[0] - pad)),
+        (dx, clip[2] + pad - a.0),
+        (-dy, a.1 - (clip[1] - pad)),
+        (dy, clip[3] + pad - a.1),
+    ] {
+        if p.abs() < 1e-9 {
+            if q < 0.0 {
+                return None;
+            }
+            continue;
+        }
+        let r = q / p;
+        if p < 0.0 {
+            t0 = t0.max(r);
+        } else {
+            t1 = t1.min(r);
+        }
+        if t0 > t1 {
+            return None;
+        }
+    }
+    Some((
+        (a.0 + dx * t0, a.1 + dy * t0),
+        (a.0 + dx * t1, a.1 + dy * t1),
+    ))
 }
 
 /// Whether document point `p` is inside the outline's loops (even-odd).

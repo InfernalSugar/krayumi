@@ -3971,6 +3971,9 @@ impl Painter {
             return;
         }
         let ts = TILE_SIZE as i64;
+        // (the tiles changed go to the layer's own changes, as a stroke's do: a GPU copy of
+        // the layer takes just them, not the whole layer again)
+        let mut changed: Vec<TileKey> = Vec::new();
         let tiles = &mut self.layers[li].surface.tiles;
         // read the area first, so every pixel samples the same (old) picture
         let (bw, bh) = ((x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize);
@@ -4043,9 +4046,12 @@ impl Painter {
                 let key = (cx.div_euclid(ts) as i32, cy.div_euclid(ts) as i32);
                 let t = tiles.entry(key).or_insert_with(empty_tile);
                 t[cy.rem_euclid(ts) as usize][cx.rem_euclid(ts) as usize] = v;
-                self.dirty.insert(key);
+                if changed.last() != Some(&key) {
+                    changed.push(key);
+                }
             }
         }
+        self.layers[li].surface.dirty.extend(changed);
     }
 
     /// Finish the liquify stroke: one undo step (false if nothing changed).

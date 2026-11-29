@@ -220,6 +220,22 @@ impl Quad {
     }
 
     /// Only inside this rectangle (x0, y0, x1, y1).
+    /// A line from `a` to `b` (frame pixels), `width` wide, its edges smoothed: one quad
+    /// for a line at any angle.
+    pub fn segment(a: (f32, f32), b: (f32, f32), width: f32, color: [f32; 4]) -> Quad {
+        let pad = width / 2.0 + 1.0;
+        let (x0, y0) = (a.0.min(b.0) - pad, a.1.min(b.1) - pad);
+        let (x1, y1) = (a.0.max(b.0) + pad, a.1.max(b.1) + pad);
+        Quad {
+            rect: [x0, y0, x1 - x0, y1 - y0],
+            fill: premul(color),
+            border_color: [0.0; 4],
+            uv: [a.0, a.1, b.0, b.1],
+            params: [width, 0.0, 0.0, 6.0],
+            clip: NO_CLIP,
+        }
+    }
+
     pub fn clip(mut self, c: [f32; 4]) -> Quad {
         self.clip = c;
         self

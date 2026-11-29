@@ -78,7 +78,7 @@ pub fn screen_state(name: &str) -> Option<State> {
     let mut s = match name {
         "home" => State::start(settings),
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
-        | "update" | "adjust" => {
+        | "update" | "adjust" | "guides" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -124,6 +124,15 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.dialogs.settings.section = if name == "settings-pen" { 1 } else { 2 };
         }
         "about" => s.dialogs.about.open = true,
+        // radial symmetry of 8 about a moved centre, a 2-point perspective, thirds
+        "guides" => {
+            let g = &mut s.tooling.guides;
+            g.symmetry.mode = "radial".into();
+            g.symmetry.n = 8.0;
+            g.symmetry.c = [700.0, 400.0];
+            g.composition.preset = "thirds".into();
+            s.tooling.guides_for = (1920, 1080);
+        }
         // the Adjust panel, on Curves
         "adjust" => {
             s.adjust = Some(crate::shell::engine::adjust::AdjustUi {

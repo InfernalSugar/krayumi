@@ -12,6 +12,8 @@
 //           picture): canvas = (a·x + b·y + tx, c·x + d·y + ty) / (g·x + h·y + i), with
 //           g h i in clip.xyz (it isn't clipped), and only canvas pixels inside fill's
 //           (x0, y0, x1, y1) shown (nothing outside: a warp's cells meet edge to edge)
+//   kind 6: a line from (uv.x, uv.y) to (uv.z, uv.w), params.x wide, in the fill colour,
+//           its edges smoothed (the quad covers its bounds)
 // Colours are premultiplied; blending is "over".
 
 struct Push {
@@ -104,6 +106,13 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
     }
     if (i.px.x < i.clip.x || i.px.y < i.clip.y || i.px.x >= i.clip.z || i.px.y >= i.clip.w) {
         discard;
+    }
+    if (kind == 6.0) {
+        let a = i.map.xy;
+        let ab = i.map.zw - a;
+        let t = clamp(dot(i.px - a, ab) / max(dot(ab, ab), 0.0001), 0.0, 1.0);
+        let d = length(i.px - a - ab * t) - i.params.x * 0.5;
+        return i.fill * clamp(0.5 - d, 0.0, 1.0);
     }
     if (kind == 4.0) {
         let size = i.map_t.zw;
