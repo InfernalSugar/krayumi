@@ -4,7 +4,8 @@ description = "PencilPilot as a native app (the rebuild): for now, Phase 1's can
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-version.workspace = true
+# the native beta's own version (its releases are tagged native-v<this>)
+version = "0.1.0-beta.1"
 
 [[bin]]
 name = "pencilpilot"

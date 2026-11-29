@@ -3568,7 +3568,7 @@ dependencies = [
 
 [[package]]
 name = "pencilpilot-native"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "blake3",
  "cosmic-text",
