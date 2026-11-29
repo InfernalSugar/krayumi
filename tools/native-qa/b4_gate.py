@@ -546,7 +546,7 @@ def window(binary, out, scenarios):
     if os.path.exists(path):
         res = json.load(open(path))
     for sc in scenarios:
-        load = wait_quiet()
+        load = wait_quiet(float(os.environ.get("PP_B4Q_LOAD_LIMIT", "3")))
         if sc == "startup":
             runs = []
             for i in range(n):
