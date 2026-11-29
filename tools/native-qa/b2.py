@@ -43,6 +43,8 @@ sys.path.insert(0, HERE)
 
 import canvas_window as cw  # noqa: E402  (Mutter, Input)
 
+cw.KEYSYM.setdefault("comma", 0x2C)
+
 QUIET = {
     "PENCILPILOT_NO_SYSTEM_WINDOWS": "1",
     "PENCILPILOT_NO_SOUND": "1",
@@ -353,7 +355,66 @@ def scenario_appdirs(binary, out):
     return res
 
 
-SCENARIOS = {"startup": scenario_startup, "crash": scenario_crash, "appdirs": scenario_appdirs}
+def scenario_settings(binary, out):
+    """A real run (no check flags: settings are read and kept): a project opened, Ctrl+,
+    opens Settings, Left-handed clicked, Ctrl+Q; settings.json and window.json are written.
+    A second real run reads them and keeps them (Ctrl+Q again)."""
+    projects = fixtures()
+    if not projects:
+        return {"skipped": "set PP_QA_FIXTURES"}
+    res = {}
+    home = os.path.join(out, "home-settings")
+    shutil.rmtree(home, ignore_errors=True)
+    work = os.path.join(out, "settings-project.ppstudio")
+    shutil.copy(min(projects, key=os.path.getsize), work)
+    cfg = os.path.join(home, "config", "settings.json")
+    win = os.path.join(home, "state", "window.json")
+    m = cw.Mutter(out, 60)
+    try:
+        for k in range(2):
+            p = subprocess.Popen([binary, work], env=app_env(m, home),
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            time.sleep(3.0)
+            inp = cw.Input()
+            if k == 0:
+                inp.key("Control_L", True)
+                inp.key("comma")
+                inp.key("Control_L", False)
+                time.sleep(0.6)
+                # Settings (980 x 640) in the middle of the 1280 x 800 window: General's
+                # Left-handed switch at (526, 226) inside it
+                inp.to(150 + 526, 80 + 226)
+                time.sleep(0.1)
+                inp.button(cw.BTN_LEFT, True)
+                time.sleep(0.05)
+                inp.button(cw.BTN_LEFT, False)
+                time.sleep(0.6)
+                inp.key("Escape")
+                time.sleep(0.3)
+            inp.key("Control_L", True)
+            inp.key("q")
+            inp.key("Control_L", False)
+            inp.stop()
+            try:
+                p.wait(timeout=20)
+                exited = p.returncode
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+                exited = "didn't quit"
+            s = json.load(open(cfg)) if os.path.exists(cfg) else None
+            res[f"run{k}"] = {"exit": exited,
+                              "leftHanded": s and s.get("leftHanded"),
+                              "settingsFile": os.path.exists(cfg),
+                              "window": json.load(open(win)) if os.path.exists(win) else None}
+    finally:
+        m.stop()
+    res["pass"] = all(res[f"run{k}"]["leftHanded"] is True for k in range(2))
+    return res
+
+
+SCENARIOS = {"startup": scenario_startup, "crash": scenario_crash, "appdirs": scenario_appdirs,
+             "settings": scenario_settings}
 
 
 def main():
