@@ -740,6 +740,75 @@ def cut_frames(project, dst):
     return done
 
 
+def studio_cut_pixels(out, project, tag, cuts=None):
+    """`project` opened in the real current app; each cut chosen in its Scene / Cut menus and
+    every frame stepped to (Next frame): its canvas against `b1-ref frames` of that cut. Then
+    a layer's eye off and on and Ctrl+S: what it saved against `project` (nothing dropped)."""
+    import b1
+    ref_dir = os.path.join(out, f"{tag}-refs")
+    shutil.rmtree(ref_dir, ignore_errors=True)
+    lens = cut_frames(project, ref_dir)
+    s = phase6.Studio(env_bin("PP_STUDIO"), out, tag, project=project)
+    res = {"cuts": {}}
+    got = os.path.join(out, f"{tag}-got")
+    try:
+        s.open(600)
+        scenes = s.js("return [...document.querySelector('select[aria-label=\"Scene\"]').options].map((o) => o.textContent.trim());")
+        for key, n in lens.items():
+            if cuts and key not in cuts:
+                continue
+            si, ci = (int(x) for x in key[1:].split("c"))
+            studio_pick(s, "Scene", scenes[si])
+            names = s.js("return [...document.querySelector('select[aria-label=\"Cut\"]').options].map((o) => o.textContent.trim());")
+            studio_pick(s, "Cut", names[ci])
+            shutil.rmtree(got, ignore_errors=True)
+            os.makedirs(got)
+            length = s.js("const b = document.querySelector('[data-testid=\"frame\"]'); return b && b.parentElement.textContent;")
+            for f in range(n):
+                if f:
+                    s.js("document.querySelector('button[aria-label=\"Next frame\"]').click(); return true;")
+                    s.until(b1.FRAME_AT, 30, f + 1)
+                time.sleep(0.25)
+                px, w, h = b1.settled(s)
+                open(os.path.join(got, f"frame-{f}.rgba"), "wb").write(px)
+            r = subprocess.run([env_bin("PP_B1_REF"), "cmp", os.path.join(ref_dir, key), got], capture_output=True, text=True)
+            row = json.loads(r.stdout) if r.returncode == 0 else {"error": r.stderr[-400:]}
+            row = {"maxDiff": row.get("maxDiff"), "frames": n, "shows": length, "error": row.get("error"),
+                   "bad": [x for x in row.get("frames", []) if x.get("maxDiff", 0) > 1 or "size" in x or "missing" in x][:5]}
+            row["pass"] = row["maxDiff"] is not None and row["maxDiff"] <= 1
+            res["cuts"][key] = row
+        eye = ("const b = [...document.querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === arguments[0]);"
+               " b?.click(); return !!b;")
+        layer = s.layer_names()[0] if s.layer_names() else None
+        if layer and s.js(eye, f"Hide {layer}"):
+            time.sleep(0.3)
+            s.js(eye, f"Show {layer}")
+            time.sleep(0.5)
+            resaved = os.path.join(out, f"{tag}-studio-resaved.ppstudio")
+            shutil.copy(s.save(), resaved)
+            d = diff(timeline_view(project), timeline_view(resaved))
+            res["resave"] = {"diffs": d[:30], "pass": not d}
+    finally:
+        s.quit()
+        shutil.rmtree(got, ignore_errors=True)
+    res["pass"] = all(v["pass"] for v in res["cuts"].values()) and res.get("resave", {}).get("pass", False)
+    return res
+
+
+def scenario_studio_cuts(out):
+    """The reference itself checked: scenes3's cuts in the real current app against `b1-ref`."""
+    return studio_cut_pixels(out, os.path.join(env_bin("PP_B3_FIXTURES"), "scenes3.ppstudio"), "sc")
+
+
+def scenario_studio_reads(out):
+    """Projects the native app saved (PP_B3_NATIVE_SAVED, ':'-separated) in the real current app."""
+    res = {}
+    for i, p in enumerate(x for x in os.environ.get("PP_B3_NATIVE_SAVED", "").split(":") if x):
+        res[os.path.basename(p)] = studio_cut_pixels(out, p, f"nr{i}")
+    res["pass"] = bool(res) and all(v["pass"] for v in res.values() if isinstance(v, dict))
+    return res
+
+
 # ------------------------------------------------------------------------------------------
 # drawing together across cuts
 
