@@ -324,6 +324,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let mut drag = Drag::None;
     let (mut space, mut shift, mut alt) = (false, false, false);
     let deadline = quit_after.map(|s| started + std::time::Duration::from_secs_f64(s));
+    // when the last frame was handed over, and the planned start last slept until
+    let mut handed_at = 0u64;
+    let mut slept_for: Option<u64> = None;
     while win.is_open() && deadline.is_none_or(|d| std::time::Instant::now() < d) {
         // playback goes by when frames are shown: a frame started now shows after about
         // `show_delay`; half a refresh more picks the refresh nearest each frame's time.
@@ -725,12 +728,23 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             && now < p.draw_at
         {
             win.wait_until(p.draw_at)?;
+            slept_for = Some(p.draw_at);
             continue;
         }
-        // (from when it was meant to start: waking late under load counts too)
+        // (from when it was meant to start, if it slept till then: waking late under load counts
+        // too; a frame drawn because input came after its planned start counts from now: from
+        // the planned start, scrubbing at 60 Hz (keys at any moment) had counted most of a
+        // refresh, the margin had grown to it, and the pen's first strokes after were drawn a
+        // refresh early)
         let woke = pencilpilot_window::clock::now_ns();
         let asked = win.frame_asked_at();
-        let work_from = plan.map_or(woke, |p| p.draw_at.min(woke));
+        let work_from = match plan {
+            // (slept until it was due: waking late counts)
+            Some(p) if slept_for == Some(p.draw_at) => p.draw_at.max(handed_at).min(woke),
+            // (drawn now because input came after the planned start: from now)
+            _ => woke,
+        };
+        slept_for = None;
         let (lw, lh) = win.logical_size();
         ui.scale = win.scale() as f32;
         let (w, h) = (lw as f32, lh as f32);
@@ -908,6 +922,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         }
         last_sheet_frame = s.frame;
         let frame = win.present()?;
+        handed_at = pencilpilot_window::clock::now_ns();
         (view_moved, drew) = (false, false);
 
         let work_ns = pencilpilot_window::clock::now_ns()

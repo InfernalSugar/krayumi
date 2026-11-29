@@ -329,13 +329,12 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
     }
     let cut_name = s.cut_name.clone();
     let mut scenes = m.timeline.scenes.clone();
-    // a still (a file with no scenes, one frame) stays one, as the current app writes them
-    let still = !doc.had_scenes && s.frames <= 1 && e.together.view.ids.is_empty();
+    // (a file with no scenes is saved with one, as the current app saves it: an animation)
     if !doc.had_scenes || scenes.is_empty() {
         scenes = vec![new_scene(&doc.scene_name, Cut::default())];
         doc.scene = 0;
         doc.cut = 0;
-        doc.had_scenes = !still;
+        doc.had_scenes = true;
     }
     let cut: &mut Cut = scenes
         .get_mut(doc.scene)
@@ -762,7 +761,10 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
             .layers()
             .iter()
             .any(|l| l.id == *layer && l.props.lines);
-        if !changed.contains(&name) || added.is_empty() || !line_layer {
+        // (a plain layer's drawing with editable strokes no other paint landed on: its strokes
+        // and the pixels under them, as the painter keeps them)
+        let plain = !line_layer && e.lines.plain.contains(d) && !e.lines.tainted.contains(d);
+        if !changed.contains(&name) || added.is_empty() || !(line_layer || plain) {
             continue;
         }
         let from_file = store.origin.contains_key(d);
@@ -778,15 +780,22 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         let mut strokes = if old.is_empty() {
             Vec::new()
         } else {
-            match pencilpilot_together::lines::decode_lines(&old) {
-                Ok(v) => v,
-                Err(_) => continue,
+            match super::super::lines::split(&old) {
+                Some((v, _)) => v,
+                None => continue,
             }
         };
         if !from_file && !old.is_empty() {
             continue;
         }
         strokes.extend(added.iter().map(|s| (*s).clone()));
+        if plain {
+            changed.remove(&name);
+            let base = e.painter.base_packed(*d);
+            p.lines
+                .insert(name, super::super::lines::encode(&strokes, Some(&base)));
+            continue;
+        }
         // (drawn again here where it can be: it must make what the drawing shows)
         let refs: Vec<&pencilpilot_together::lines::LineStroke> = strokes.iter().collect();
         let px = if e.painter.has_drawing(*d) {
@@ -818,7 +827,7 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         }
         changed.remove(&name);
         p.lines
-            .insert(name, pencilpilot_together::lines::encode_lines(&strokes));
+            .insert(name, super::super::lines::encode(&strokes, None));
     }
     p.lines_left_out = stale_lines(&mut m.layers, &on_layer, &changed);
     // the mask tiles kept must be written too: copied from the old file
@@ -835,25 +844,6 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
     m.timeline.frames = ppstudio::Timeline::flatten(&scenes, &m.timeline.static_layers);
     if m.timeline.frames.is_empty() {
         m.timeline.frames = vec![Default::default()];
-    }
-    if still {
-        // one frame, no scenes; an adjustment layer's mask in a drawing of its own there (as
-        // the current app keeps a still's: `L<layer>`)
-        m.timeline.frames.truncate(1);
-        m.timeline.frames[0].hold = 1;
-        for (layer, refs) in std::mem::take(&mut m.layer_masks) {
-            let name = format!("L{layer}");
-            m.drawings.insert(
-                name.clone(),
-                Drawing {
-                    tiles: Vec::new(),
-                    mask: Some(refs),
-                },
-            );
-            m.timeline.frames[0].cels.insert(layer, name);
-        }
-        m.timeline.static_layers.clear();
-        scenes.clear();
     }
     m.timeline.scenes = scenes;
 
@@ -896,12 +886,17 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         .filter(|(d, _)| ours.contains(&name_of(**d)))
         .map(|(d, st)| (name_of(*d), json!(status_name(*st))))
         .collect();
-    extra.insert("colourStatus".into(), serde_json::Value::Object(status));
+    // (empty ones aren't added: only a file that had them keeps them, emptied)
+    if !status.is_empty() || extra.contains_key("colourStatus") {
+        extra.insert("colourStatus".into(), serde_json::Value::Object(status));
+    }
     match s.sheet.loop_range {
         Some((a, b)) => extra.insert("loop".into(), json!([a, b])),
         None => extra.remove("loop"),
     };
-    extra.insert("notes".into(), super::notes_json(&s.notes));
+    if !s.notes.is_empty() || extra.contains_key("notes") {
+        extra.insert("notes".into(), super::notes_json(&s.notes));
+    }
     m.extra = serde_json::Value::Object(extra);
 
     p.manifest = m;

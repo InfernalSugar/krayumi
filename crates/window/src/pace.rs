@@ -5,7 +5,7 @@
 //! - the time a frame takes to make (from starting it to handing it over), its 95th
 //!   percentile over the last 64 frames, plus some slack;
 //! - the slack starts at 1 ms; a frame that misses its refresh adds 1 ms (up to half a frame);
-//!   50 on time take 0.1 ms off (down to 1 ms);
+//!   50 on time take 0.1 ms off (down to 1 ms, and never under a tenth of a refresh);
 //! - three misses within a second: frames are drawn as soon as the compositor asks for half
 //!   a second (a busy machine), then late again;
 //! - when making a frame takes more than three quarters of one, it's drawn at once.
@@ -87,9 +87,11 @@ impl Pacer {
         w[((w.len() - 1) * 95) / 100]
     }
 
-    /// How long before the refresh a frame is started, ns.
+    /// How long before the refresh a frame is started, ns: the work and the slack, and at
+    /// least a tenth of a refresh of slack (at 60 Hz, 1.7 ms: the GPU's part of a frame, after
+    /// it's handed over, isn't in the work, and a 60 Hz miss costs 17 ms).
     pub fn margin_ns(&self) -> u64 {
-        self.work_ns() + self.slack_ns
+        self.work_ns() + self.slack_ns.max(self.refresh_ns as u64 / 10)
     }
 
     /// When the next frame should be drawn, from `now`; None: now (no refresh known yet,

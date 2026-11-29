@@ -765,8 +765,9 @@ fn painting_over_editable_strokes_never_leaves_strokes_the_pixels_dont_follow() 
     // read as the current app reads it: strokes it would draw from all make the pixels
     assert_eq!(strokes_not_followed(&back, &b), Vec::<String>::new());
     // the line layer painted on is still one, the brush stroke its third editable stroke
-    // (as the current app's own painting there leaves it); the plain layer's strokes became
-    // plain pixels where it was painted; the line layer left alone is as it was
+    // (as the current app's own painting there leaves it); on the plain layer the brush
+    // stroke is its third editable stroke too, the pixels under it kept with the others'; the
+    // line layer left alone is as it was
     let lay = |n: &str| back.manifest.layers.iter().find(|l| l.name == n).unwrap();
     assert!(lay("Ink").lines);
     assert!(lay("Ink 2").lines);
@@ -774,7 +775,9 @@ fn painting_over_editable_strokes_never_leaves_strokes_the_pixels_dont_follow() 
     assert_eq!(ink.len(), 3);
     assert_eq!(ink[..2], decode_lines(&made.lines["D2"]).unwrap()[..]);
     assert_eq!(ink[2].brush, "deevad-2b-pencil");
-    assert!(!back.lines.contains_key("D3"));
+    let (colour, base) = super::super::lines::split(&back.lines["D3"]).unwrap();
+    assert_eq!(colour.len(), 3);
+    assert!(base.is_some_and(|b| !b.is_empty()));
     assert_eq!(back.lines["D4"], made.lines["D4"]);
     // a drawing of the painted layer that wasn't painted keeps its line data as it was
     assert_eq!(back.lines["D5"], made.lines["D5"]);
@@ -798,18 +801,21 @@ fn painting_over_editable_strokes_never_leaves_strokes_the_pixels_dont_follow() 
     assert_eq!(strokes_not_followed(&old, &b), vec!["D2", "D3"]);
 
     // other paint on the line layer (the Eraser here: not a line stroke) makes it a plain
-    // layer, as the current app asks to; only its painted drawing loses its strokes
+    // layer, as the current app asks to; only its painted drawing loses its strokes; on the
+    // plain layer, other paint makes its editable strokes plain pixels
     let (mut e, mut s) = opened(&path);
-    let i = s.layers.iter().position(|l| l.name == "Ink").unwrap();
-    s.active_layer = i;
-    s.tool = crate::state::Tool::Eraser;
-    e.tick(&mut s, Instant::now());
-    e.down(&s, 40.0, 50.0, 0.9, (0.0, 0.0), 0);
-    for k in 1..30 {
-        e.moved(40.0 + k as f32 * 6.0, 52.0, 0.9, (0.0, 0.0), k * 4);
+    for (name, y) in [("Ink", 50.0), ("Colour", 70.0)] {
+        let i = s.layers.iter().position(|l| l.name == name).unwrap();
+        s.active_layer = i;
+        s.tool = crate::state::Tool::Eraser;
+        e.tick(&mut s, Instant::now());
+        e.down(&s, 40.0, y, 0.9, (0.0, 0.0), 0);
+        for k in 1..30 {
+            e.moved(40.0 + k as f32 * 6.0, y + 2.0, 0.9, (0.0, 0.0), k * 4);
+        }
+        e.up();
+        e.tick(&mut s, Instant::now());
     }
-    e.up();
-    e.tick(&mut s, Instant::now());
     let out = d.join("erased.ppstudio");
     assert!(super::save_to(&mut e, &mut s, &out), "{}", s.project.note);
     let back = Project::open(&out).unwrap();
@@ -823,6 +829,7 @@ fn painting_over_editable_strokes_never_leaves_strokes_the_pixels_dont_follow() 
             .lines
     );
     assert!(!back.lines.contains_key("D2"));
+    assert!(!back.lines.contains_key("D3"));
     assert_eq!(back.lines["D5"], made.lines["D5"]);
     assert_eq!(strokes_not_followed(&back, &b), Vec::<String>::new());
 

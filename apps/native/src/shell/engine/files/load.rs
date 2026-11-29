@@ -354,6 +354,28 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
     // the painter's ids for the file's layers (top first), and what the sheet doesn't hold:
     // as the current app restores them (its `restoreLayers`)
     let layer_ids = restore_layers(e, s, &m, &o, &file_ids);
+    // plain layers' editable strokes: the pixels under them back in the painter, so a brush
+    // stroke there is one more editable stroke and other paint makes them plain pixels, as
+    // in the current app
+    let mut o = o;
+    for ((fid, name), id) in &ids {
+        let plain = m
+            .layers
+            .iter()
+            .any(|l| l.id == *fid && !l.lines && l.adjust.is_none());
+        let entry = format!("lines/{name}");
+        if !plain || !o.has(&entry) {
+            continue;
+        }
+        let Ok(bytes) = o.entry(&entry, ppstudio::LINES_MAX) else {
+            continue;
+        };
+        if let Some((_, Some(base))) = super::super::lines::split(&bytes)
+            && e.painter.put_base_packed(*id, base)
+        {
+            e.lines.plain.insert(*id);
+        }
+    }
     e.painter.clear_history();
     times.setup_ms = t.elapsed().as_secs_f64() * 1e3;
 
