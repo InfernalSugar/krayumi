@@ -209,6 +209,8 @@ pub struct State {
     /// this opacity (0.05–1), in non-photo blue (a view: never exported)
     pub table_stage: Option<String>,
     pub table_opacity: f32,
+    /// the update offered, its download (the corner card)
+    pub update: crate::shell::update_ui::UpdateUi,
     /// the timeline's frame width (its zoom), logical pixels
     pub frame_width: f32,
     /// drawings in this cut on the active layer (for the Draw workspace's strip)
@@ -403,6 +405,7 @@ impl State {
             view_custom: Vec::new(),
             table_stage: None,
             table_opacity: 0.5,
+            update: Default::default(),
             frame_width: 22.0,
             // (as the sheet has them: Clean's six drawings, frame 15 on drawing 3)
             drawings: 6,

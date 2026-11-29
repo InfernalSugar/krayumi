@@ -5585,6 +5585,27 @@ SOFTWARE.
 
 ## MIT License (MIT)
 
+- ureq-proto 0.7.1 (https://github.com/algesten/ureq-proto)
+
+Copyright 2022 Martin Algesten
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software
+and associated documentation files (the "Software"), to deal in the Software without
+restriction, including without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
+BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## MIT License (MIT)
+
 - n0-future 0.3.2 (https://github.com/n0-computer/n0-future)
 
 Copyright 2023 N0, INC.
@@ -5959,6 +5980,32 @@ SOFTWARE.
 
 ## MIT License (MIT)
 
+- ureq 3.5.2 (https://github.com/algesten/ureq)
+
+MIT License
+
+Copyright (c) 2019 Martin Algesten
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## MIT License (MIT)
+
 - strum 0.28.0 (https://github.com/Peternator7/strum)
 - strum_macros 0.28.0 (https://github.com/Peternator7/strum)
 
@@ -6297,11 +6344,11 @@ SOFTWARE.
 
 ## MIT License (MIT)
 
+- hokusai-core 0.3.0 (https://github.com/reearth/hokusai)
 - dasp_sample 0.11.0 (https://github.com/rustaudio/sample.git)
 - enum-assoc 1.4.2 (https://github.com/Eolu/enum-assoc)
 - harfrust 0.5.2 (https://github.com/harfbuzz/harfrust)
 - hokusai-brush 0.3.0 (https://github.com/reearth/hokusai)
-- hokusai-core 0.3.0 (https://github.com/reearth/hokusai)
 - hokusai 0.3.0 (https://github.com/reearth/hokusai)
 - iroh-base 1.5.0 (https://github.com/n0-computer/iroh)
 - iroh-dns 1.5.0 (https://github.com/n0-computer/iroh)
@@ -6309,6 +6356,7 @@ SOFTWARE.
 - iroh-relay 1.5.0 (https://github.com/n0-computer/iroh)
 - iroh 1.5.0 (https://github.com/n0-computer/iroh)
 - libm 0.2.16 (https://github.com/rust-lang/compiler-builtins)
+- minisign-verify 0.2.5 (https://github.com/jedisct1/rust-minisign-verify)
 - n0-error-macros 1.0.3 (https://github.com/n0-computer/n0-error)
 - netlink-packet-core 0.9.0 (https://github.com/rust-netlink/netlink-packet-core)
 - netlink-proto 0.13.0 (https://github.com/rust-netlink/netlink-proto)
@@ -6728,6 +6776,7 @@ DEALINGS IN THE SOFTWARE.
 - thiserror 2.0.21 (https://github.com/dtolnay/thiserror)
 - typed-path 0.13.0 (https://github.com/chipsenkbeil/typed-path)
 - unicode-ident 1.0.27 (https://github.com/dtolnay/unicode-ident)
+- utf8-zero 0.8.1 (https://github.com/algesten/utf8-zero)
 - zmij 1.0.23 (https://github.com/dtolnay/zmij)
 - zvariant_utils 4.2.0 (https://github.com/z-galaxy/zbus/)
 

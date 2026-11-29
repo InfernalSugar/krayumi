@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=PencilPilot (beta)
+GenericName=Drawing and animation
+Comment=Draw and animate frame by frame (the native beta)
+Exec=pencilpilot-beta %f
+Icon=app.pencilpilot.native
+Terminal=false
+Categories=Graphics;2DGraphics;RasterGraphics;
+Keywords=draw;paint;animation;frame;sketch;
+StartupWMClass=app.pencilpilot.native

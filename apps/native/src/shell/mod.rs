@@ -21,6 +21,7 @@ mod screens_tests;
 pub mod strips;
 pub mod together_ui;
 pub mod tools;
+pub mod update_ui;
 pub mod view;
 
 use pencilpilot_gpu::{Canvas, Compositor, FrameImage, Gpu, Renderer2d};
@@ -38,6 +39,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         home::build(f, win, s);
         dialogs::build(f, win, s);
         files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
+        update_ui::card(f, win, s);
         return (f.mark(), Rect::default());
     }
     let r = layout::regions_for(width, height, s.workspace, s.settings.left_handed);
@@ -59,6 +61,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     export_ui::build(f, s);
     together_ui::build(f, s);
     dialogs::build(f, win, s);
+    update_ui::card(f, win, s);
     (mark, canvas)
 }
 
@@ -70,7 +73,8 @@ pub fn screen_state(name: &str) -> Option<State> {
     let settings = crate::settings::load();
     let mut s = match name {
         "home" => State::start(settings),
-        "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes" => {
+        "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
+        | "update" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -116,6 +120,19 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.dialogs.settings.section = if name == "settings-pen" { 1 } else { 2 };
         }
         "about" => s.dialogs.about.open = true,
+        // the update's corner card, a new version offered
+        "update" => {
+            s.update.can_install = true;
+            s.update.notes = true;
+            s.update.now = crate::update::Stage::Offered(crate::update::Offer {
+                version: "0.9.0-beta.2".into(),
+                notes: "Faster heavy brushes. The timeline's frame tools.".into(),
+                package: Some(crate::update::Package {
+                    signature: String::new(),
+                    url: String::new(),
+                }),
+            });
+        }
         "licences" => {
             s.dialogs.about.open = true;
             s.dialogs.about.licences = true;
@@ -254,6 +271,56 @@ fn sync_held(
         None => {}
     }
     Ok(())
+}
+
+/// What the update's card (or About) asked, carried out.
+fn carry_out_update(s: &mut State, u: &mut crate::update::Updater, ask: update_ui::UpdateAsk) {
+    use crate::update::Stage;
+    use update_ui::UpdateAsk::*;
+    match ask {
+        Check => {
+            s.update.checked = Some("Looking…".into());
+            u.check(&s.settings.skip_version, true);
+        }
+        Install => {
+            let offer = match &s.update.now {
+                Stage::Offered(o) => Some(o.clone()),
+                Stage::Failed { offer, .. } => offer.clone(),
+                _ => None,
+            };
+            if let Some(o) = offer {
+                s.update.now = Stage::Downloading {
+                    offer: o.clone(),
+                    got: 0,
+                    total: None,
+                };
+                u.install(o);
+            }
+        }
+        Download => {
+            // the website's page, in the browser (never in a check)
+            if std::env::var_os("PENCILPILOT_NO_SYSTEM_WINDOWS").is_none() {
+                let _ = std::process::Command::new("xdg-open")
+                    .arg("https://pencilpilot.app/download")
+                    .spawn();
+            }
+            s.update.hidden = true;
+        }
+        Later => s.update.hidden = true,
+        Skip => {
+            if let Stage::Offered(o) = &s.update.now {
+                s.settings.skip_version = o.version.clone();
+            }
+            s.update.now = Stage::None;
+        }
+        Restart => {
+            s.update.restarting = true;
+            // "Save first?" as quitting asks; the app closes (and the new one starts) once
+            // it's answered
+            s.actions
+                .push(crate::state::Action::File(engine::files::RESTART.into()));
+        }
+    }
 }
 
 /// The layers' compositor on the GPU for a `w` × `h` document (none if the GPU can't make
@@ -562,6 +629,15 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     )?;
     // the close button asks (unsaved changes): the app closes when it's ready
     win.ask_before_closing();
+    // updates from the website (not a development build, not a check; PENCILPILOT_UPDATES_URL
+    // points it at another site)
+    let mut updater = {
+        let url = std::env::var("PENCILPILOT_UPDATES_URL").ok();
+        (!check && (crate::update::Updater::wanted() || url.is_some())).then(|| {
+            crate::update::Updater::start(url.unwrap_or(crate::update::CHANNEL_URL.into()))
+        })
+    };
+    s.update.can_install = crate::update::appimage().is_some();
     let mut r = Renderer2d::new(&gpu)?;
     let mut ui = Ui::new(win.scale() as f32 * s.settings.ui_scale);
     // the theme: as Settings says, or as the system is (asked off this thread; light
@@ -683,7 +759,15 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                     t
                 }
             });
-            let next = [ui.next_pass_at(), deadline, tick]
+            // (the updater's look or download under way: its answer read soon)
+            let updates = updater.as_ref().and_then(|u| {
+                if u.waiting() {
+                    Some(std::time::Instant::now() + std::time::Duration::from_millis(250))
+                } else {
+                    u.next_at()
+                }
+            });
+            let next = [ui.next_pass_at(), deadline, tick, updates]
                 .into_iter()
                 .flatten()
                 .min();
@@ -1201,6 +1285,24 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(text) = s.together.copy_out.take() {
             win.set_clipboard(&text);
         }
+        // updates: the timer's look, what the updater's thread found, what the card asked
+        if let Some(u) = &mut updater {
+            u.tick(s.settings.check_updates, &s.settings.skip_version);
+            for h in u.heard() {
+                update_ui::heard(&mut s, h);
+                dirty = true;
+            }
+            for ask in std::mem::take(&mut s.update.asks) {
+                dirty = true;
+                carry_out_update(&mut s, u, ask);
+            }
+        } else {
+            for ask in std::mem::take(&mut s.update.asks) {
+                if ask == update_ui::UpdateAsk::Check {
+                    s.update.checked = Some("This build doesn't look for updates.".into());
+                }
+            }
+        }
         // the settings: what the interface keeps in its own places follows them, and a
         // change is kept (checks never write them)
         sync_settings(&mut s, &kept);
@@ -1213,6 +1315,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         }
         if std::mem::take(&mut s.quit_now) {
             win.close();
+            // (closing to start the new version: it starts as this one leaves)
+            if s.update.restarting {
+                crate::update::start_new();
+            }
             break;
         }
         if let Some(e) = &mut eng {

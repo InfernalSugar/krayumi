@@ -1,0 +1,92 @@
+name: Native release
+
+# Publishes the native app's beta from packages the Native app workflow already built (no
+# rebuild): Actions → Native release → Run workflow, with that run's id. The tag must be
+# native-v<the native app's version> (apps/native/Cargo.toml). It makes a GitHub pre-release
+# and, ticked, offers it to the installed native betas: the website's native-beta channel
+# (pencilpilot.app/updates/native-beta), never the current app's updates. The run must have
+# been signed (TAURI_SIGNING_PRIVATE_KEY); the upload uses the UPDATES_TOKEN secret.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The Native app workflow run whose packages to publish
+        required: true
+      tag:
+        description: The release's tag (native-v<version>, e.g. native-v0.1.0-beta.1)
+        required: true
+      website:
+        description: Also offer it to the installed native betas (the website's native-beta channel)
+        type: boolean
+        default: true
+      whats_new:
+        description: What's new, as the app shows it
+        default: ''
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      UPDATES_TOKEN: ${{ secrets.UPDATES_TOKEN }}
+    steps:
+      - name: Fetch the packages
+        run: |
+          sha=$(gh api "repos/$GH_REPO/actions/runs/${{ inputs.run_id }}" --jq '.conclusion + " " + .head_sha')
+          case "$sha" in success\ *) ;; *) echo "That run didn't succeed: $sha"; exit 1;; esac
+          sha=${sha#success }
+          echo "SHA=$sha" >> "$GITHUB_ENV"
+          gh run download "${{ inputs.run_id }}" -n PencilPilot-native-Linux -D dl
+          # the version the app says must be the tag's
+          version=$(gh api "repos/$GH_REPO/contents/apps/native/Cargo.toml?ref=$sha" --jq .content | base64 -d \
+            | sed -n 's/^version = "\(.*\)"$/\1/p' | head -1)
+          if [ "${{ inputs.tag }}" != "native-v$version" ]; then
+            echo "::error::The native app at that build is $version, so the tag must be native-v$version"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [ "${{ inputs.website }}" = true ]; then
+            [ -n "$UPDATES_TOKEN" ] || { echo "::error::Set the UPDATES_TOKEN secret (or untick 'website')"; exit 1; }
+            ls dl/*.AppImage.sig >/dev/null 2>&1 || { echo "::error::That run wasn't signed (TAURI_SIGNING_PRIVATE_KEY)"; exit 1; }
+          fi
+          mkdir out
+          mv dl/*.AppImage dl/*.deb out/
+          (cd out && sha256sum * > SHA256SUMS.txt && ls -la)
+      - name: Publish
+        run: |
+          cat > notes.md <<'NOTES'
+          The native beta of PencilPilot for Linux: the app rebuilt from scratch, fast on big canvases. It installs beside the current app.
+
+          **Which file?** The `.AppImage` runs anywhere (make it executable, then open it) and updates itself; or the `.deb` (Ubuntu, Debian, Mint).
+
+          It needs a Wayland desktop and Vulkan graphics. Video export uses the FFmpeg installed on your computer.
+
+          This is a beta: save often, and tell us what breaks.
+          NOTES
+          tag="${{ inputs.tag }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$SHA" -F force=true
+            gh release upload "$tag" out/* --clobber
+            gh release edit "$tag" --target "$SHA" --prerelease --notes-file notes.md
+          else
+            gh release create "$tag" out/* --target "$SHA" --prerelease \
+              --title "PencilPilot native beta $VERSION" --notes-file notes.md
+          fi
+      - name: Offer it to the installed native betas (the website)
+        if: inputs.website
+        env:
+          UPDATES_URL: ${{ vars.UPDATES_URL || 'https://pencilpilot.app' }}
+          WHATS_NEW: ${{ inputs.whats_new }}
+        run: |
+          if [ -n "$WHATS_NEW" ]; then printf '%s\n' "$WHATS_NEW" > whats-new.txt; else echo "Fixes and improvements." > whats-new.txt; fi
+          mkdir web
+          cp out/*.AppImage out/*.deb out/SHA256SUMS.txt web/
+          cp dl/*.sig web/
+          gh api "repos/$GH_REPO/contents/apps/web/scripts/publish-update.mjs?ref=$SHA" --jq .content | base64 -d > publish-update.mjs
+          node publish-update.mjs --channel native-beta --version "$VERSION" --notes whats-new.txt web
