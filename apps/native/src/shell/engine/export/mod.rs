@@ -170,8 +170,8 @@ fn is_video(f: Format) -> bool {
     matches!(f, Format::Mp4 | Format::Webm | Format::Prores)
 }
 
-/// The output size for a [`SIZES`] choice of a `w` × `h` document (videos: even sides,
-/// as their colour format needs).
+/// The output size for a [`SIZES`] choice of a `w` × `h` camera (videos: even sides, as
+/// their colour format needs, rounded down as the current app rounds them).
 pub fn out_size(choice: usize, w: u32, h: u32, video: bool) -> (u32, u32) {
     let (ow, oh) = match SIZES.get(choice).map_or(0, |s| s.1) {
         0 => (w, h),
@@ -181,7 +181,8 @@ pub fn out_size(choice: usize, w: u32, h: u32, video: bool) -> (u32, u32) {
             (ow, tall)
         }
     };
-    let even = |v: u32| if video { (v + 1) & !1 } else { v };
+    // (even for a video, rounded down, as the current app's `outputSize`; at least 2)
+    let even = |v: u32| if video { (v & !1).max(2) } else { v };
     (even(ow.max(1)), even(oh.max(1)))
 }
 
@@ -654,7 +655,17 @@ fn static_runs(layers: &[worker::LayerSetup], plan: &Plan) -> Vec<Vec<u32>> {
     for l in layers {
         let p = &l.props;
         let d = shows(first, l.id);
-        let still = d.is_some() && plan.frames.iter().all(|f| shows(f, l.id) == d);
+        // (a frame laid over another, a dissolve's, counts too)
+        let over_shows = |f: &PlanFrame| {
+            f.fx.over
+                .as_ref()
+                .is_none_or(|(p, _, _)| p.chunks(2).find(|c| c[0] == l.id).map(|c| c[1]) == d)
+        };
+        let still = d.is_some()
+            && plan
+                .frames
+                .iter()
+                .all(|f| shows(f, l.id) == d && over_shows(f));
         if still
             && p.blend == brush::Blend::Normal
             && p.adjust.is_none()

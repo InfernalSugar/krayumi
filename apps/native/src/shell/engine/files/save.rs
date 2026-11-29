@@ -284,7 +284,6 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
 
     // ---- every scene and cut: each layer's exposures (the open cut's the sheet's) ----
     let previews = &e.frames.previews;
-    let is_static = |p: u32| s.sheet.tracks.iter().any(|t| t.layer == p && t.kind == 'S');
     let adjust = |p: u32| {
         e.painter
             .layers()
@@ -312,19 +311,18 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
     for sc in &model {
         let mut cuts = Vec::new();
         for c in &sc.cuts {
-            let len = super::super::frames::cuts::cut_len(c, &is_static);
             let mut tracks: BTreeMap<u32, Vec<Exposure>> = BTreeMap::new();
             for (p, cels) in &c.tracks {
                 let layer = fid(*p);
                 if layer == 0 || !here.contains(&layer) || previews.contains(p) {
                     continue;
                 }
-                let st = is_static(*p);
                 let mut ex: Vec<Exposure> = Vec::new();
                 for cel in cels {
+                    // (a static layer's exposures as they are: it shows its first drawing)
                     ex.push(Exposure {
                         drawing: (cel.drawing != 0).then(|| name_of(cel.drawing)),
-                        length: if st { len } else { cel.hold.max(1) },
+                        length: cel.hold.max(1),
                     });
                     if cel.drawing != 0 {
                         if seen.insert(cel.drawing) {

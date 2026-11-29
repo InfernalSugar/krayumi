@@ -632,6 +632,16 @@ fn onion_picked(s: &mut State, picked: &str) {
 
 /// A layer's cels from the exposure sheet: (first frame, hold, mark, drawing) each.
 fn spans(s: &State, layer: usize) -> Vec<(u32, u32, Mark, u32)> {
+    // a static layer: its drawing all cut long
+    if let Some(t) = s.sheet.tracks.get(layer).filter(|t| t.kind == 'S') {
+        let d = t.static_drawing();
+        let mark = t
+            .cels
+            .iter()
+            .find(|c| c.drawing == d)
+            .map_or(Mark::None, |c| c.mark);
+        return vec![(0, s.frames.max(1), mark, d)];
+    }
     s.sheet
         .tracks
         .get(layer)

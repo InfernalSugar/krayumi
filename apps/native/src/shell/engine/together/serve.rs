@@ -131,7 +131,6 @@ fn timeline_built(e: &Engine, s: &State) -> Timeline {
     let model = s.cuts.with_sheet(&s.sheet);
     let previews = &e.frames.previews;
     let was = std::mem::take(&mut tl.scenes);
-    let is_static = |p: u32| s.sheet.tracks.iter().any(|t| t.layer == p && t.kind == 'S');
     for (si, sc) in model.iter().enumerate() {
         let prev = was.get(si);
         let clips = if si == s.cuts.scene {
@@ -170,7 +169,6 @@ fn timeline_built(e: &Engine, s: &State) -> Timeline {
         };
         for (ci, c) in sc.cuts.iter().enumerate() {
             let pc = prev.and_then(|p| p.cuts.get(ci));
-            let len = super::super::frames::cuts::cut_len(c, &is_static);
             let mut cut = Cut {
                 id: c.id,
                 name: c.name.clone(),
@@ -189,7 +187,7 @@ fn timeline_built(e: &Engine, s: &State) -> Timeline {
                 if previews.contains(p) {
                     continue;
                 }
-                let mut ex: Vec<Exposure> = cels
+                let ex: Vec<Exposure> = cels
                     .iter()
                     .map(|c| Exposure {
                         drawing: c.drawing,
@@ -197,16 +195,6 @@ fn timeline_built(e: &Engine, s: &State) -> Timeline {
                     })
                     .collect();
                 let had = pc.and_then(|pc| pc.tracks.get(p));
-                if is_static(*p) && ex.len() == 1 {
-                    // a static layer's one drawing shows all cut long here: the session's own
-                    // length for it stays
-                    match had {
-                        Some(w) if w.len() == 1 && w[0].drawing == ex[0].drawing => {
-                            ex = w.clone();
-                        }
-                        _ => ex[0].length = len,
-                    }
-                }
                 // (nothing on it, and the session has no track for it: none)
                 if ex.is_empty() && had.is_none() {
                     continue;
@@ -782,6 +770,26 @@ pub fn serve(e: &mut Engine, s: &mut State, r: Req) -> Resp {
             Resp::Unit
         }
         Req::Doc => Resp::Doc(e.painter.width(), e.painter.height(), s.frame),
+        Req::Sound(file) => {
+            // the project's own sound file (as its file keeps it), with its clip's name
+            let name = s
+                .sound
+                .clips
+                .iter()
+                .chain(s.cuts.scenes.iter().flat_map(|sc| sc.audio.iter()))
+                .find(|c| c.file == file)
+                .map(|c| c.name.clone())
+                .unwrap_or_else(|| "Sound".into());
+            let bytes = e.together.win.sounds.get(&file).cloned().or_else(|| {
+                let entry = format!("audio/{file}");
+                let src = e.files.doc.source.as_mut()?;
+                if !src.has(&entry) {
+                    return None;
+                }
+                src.entry(&entry, ppstudio::AUDIO_MAX).ok().map(Arc::new)
+            });
+            Resp::Sound(bytes.map(|b| (b, name)))
+        }
         Req::PutSound(file, bytes) => {
             e.together.win.sounds.insert(file, bytes);
             Resp::Unit

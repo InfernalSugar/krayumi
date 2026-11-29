@@ -353,9 +353,17 @@ fn the_whole_scene_plays_cut_after_cut_with_its_transitions() {
     s.strips.play_range = 1;
     s.strips.play_mode = 0;
     e.apply(&mut s, &Action::Play);
-    let t0 = Instant::now();
-    e.tick(&mut s, t0);
+    e.tick(&mut s, Instant::now());
     assert_eq!((s.cuts.cut, s.frame), (0, 0), "from the scene's start");
+    // (the clock starts once the first frame's drawings are in)
+    let (t0, _, _) = e.frames.play_clock().unwrap();
+    // (the dissolve's two held frames are made on another thread meanwhile)
+    let wait = Instant::now();
+    while e.frames.held.len() < 2 && wait.elapsed() < std::time::Duration::from_secs(10) {
+        e.tick(&mut s, t0);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(e.frames.held.len(), 2);
     let at = |n: u64| t0 + std::time::Duration::from_micros(n * 1_000_000 / 24 + 100);
     let mut seen = Vec::new();
     for n in 1..68u64 {

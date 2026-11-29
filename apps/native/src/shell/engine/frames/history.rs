@@ -211,22 +211,15 @@ fn put(e: &mut Engine, s: &mut State, to: &Snap) {
                 .map(|(l, (_, cels))| (*l, cels.clone()))
                 .collect();
         }
-        // (the open scene's clips: the step's if it was in this scene, else as they are)
-        if to.at.0 != here.0 {
-            if let Some(sc) = scenes.get_mut(to.at.0) {
-                sc.audio = to.clips.clone();
-            }
-            to.clips = s.sound.clips.clone();
+        // (the step's clips were its open scene's; every other scene's are in the scenes)
+        if let Some(sc) = scenes.get_mut(to.at.0) {
+            sc.audio = to.clips.clone();
         }
         s.cuts.scenes = std::sync::Arc::new(scenes);
         s.cuts.rev = to.rev;
         s.cuts.clamp();
-        if (s.cuts.scene, s.cuts.cut) != here || here.0 != to.at.0 {
-            // (the scene open went: the one now open brings its clips)
-            if s.cuts.scene != here.0 {
-                to.clips = s.cuts.scenes[s.cuts.scene].audio.clone();
-            }
-        }
+        // the scene open now brings its clips
+        to.clips = s.cuts.open_scene().audio.clone();
         let open = s.cuts.open_cut().clone();
         for (l, (kind, _)) in to.tracks.clone() {
             to.tracks
@@ -290,6 +283,11 @@ fn put(e: &mut Engine, s: &mut State, to: &Snap) {
     }
     sync(e, s);
     show(e, s);
+    if elsewhere {
+        // (the scenes changed: what another cut had decoded goes, its memory back)
+        super::trim(e, s);
+        super::held::give_back();
+    }
     e.frames.undo.base = Some(snap(e, s));
 }
 

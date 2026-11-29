@@ -96,6 +96,8 @@ pub enum Req {
     Doc,
     /// a sound file the session sent (kept to save with the project)
     PutSound(String, Arc<Vec<u8>>),
+    /// a sound file of the project (to send to the others), and the clip's name
+    Sound(String),
 }
 
 /// A drawing's tiles as the window has them.
@@ -119,6 +121,7 @@ pub enum Resp {
     Timeline(Timeline),
     Ids(Vec<u32>),
     Doc(u32, u32, u32),
+    Sound(Option<(Arc<Vec<u8>>, String)>),
 }
 
 /// A question and where its answer goes.
@@ -424,7 +427,14 @@ impl CanvasPort for RemotePort {
         }
     }
     fn sound(&self, file: &str) -> Option<(Arc<Vec<u8>>, String)> {
-        self.sounds.get(file).cloned()
+        // (from the others, or the project's own: its file has it)
+        if let Some(s) = self.sounds.get(file) {
+            return Some(s.clone());
+        }
+        match self.call(Req::Sound(file.into())) {
+            Some(Resp::Sound(s)) => s,
+            _ => None,
+        }
     }
     fn put_sound(&mut self, file: &str, bytes: Vec<u8>, name: &str) {
         let b = Arc::new(bytes);

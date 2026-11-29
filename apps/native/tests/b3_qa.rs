@@ -384,10 +384,6 @@ fn round_trip_in_every_cut() {
                     assert_eq!(ta.len(), tb.len());
                     assert_eq!(tb.last().unwrap().length, ta.last().unwrap().length + 1);
                     assert_eq!(ta[..2], tb[..2]);
-                } else if a.static_layers.contains(l) {
-                    // (a static layer shows its drawing all cut long: as long as the cut is)
-                    assert_eq!(ta[0].drawing, tb[0].drawing, "{} layer {l}", ca.name);
-                    assert_eq!(tb[0].length, cb.length(&b.static_layers));
                 } else {
                     assert_eq!(ta, tb, "{} layer {l}", ca.name);
                 }
@@ -669,4 +665,29 @@ fn measure_scene_play_memory() {
             );
         }
     }
+}
+
+/// A scene of a project (PP_B3_SCENE_EXPORT=<project>:<scene>) exported as PNGs into
+/// PP_B3_OUT, to look at.
+#[test]
+#[ignore]
+fn export_a_scene_as_pngs() {
+    init();
+    let Some(v) = std::env::var_os("PP_B3_SCENE_EXPORT") else {
+        return;
+    };
+    let v = v.to_string_lossy().to_string();
+    let (path, si) = v.rsplit_once(':').unwrap();
+    let si: usize = si.parse().unwrap();
+    let (mut e, mut s) = open(Path::new(path));
+    op(&mut e, &mut s, ops::GO, si, 0, "");
+    s.export.format = pencilpilot_native::shell::engine::export::Format::Png;
+    s.export.scope = 1;
+    let out = out_dir().join(format!("scene{si}.png"));
+    pencilpilot_native::shell::engine::export::start(&mut e, &mut s, out);
+    let t = Instant::now();
+    while s.export.busy() && t.elapsed() < Duration::from_secs(300) {
+        run(&mut e, &mut s, Duration::from_millis(20));
+    }
+    println!("{:?}", s.export.status);
 }

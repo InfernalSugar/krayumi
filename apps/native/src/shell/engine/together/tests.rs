@@ -513,3 +513,83 @@ fn taking_over_alone_goes_looking_at_once() {
         .unwrap_or_default();
     assert!(note.contains("Lost touch"), "told: {note}");
 }
+
+/// A host sharing a project from its file sends the scenes' sound files with it (a joiner
+/// can save them: the current app's host sends them too).
+#[test]
+fn a_host_sends_its_projects_sound_files() {
+    // a project with a sound clip, in a file
+    let dir = std::env::temp_dir().join(format!("pp-together-sound-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("sound.ppstudio");
+    let mut p = ppstudio::Project::new("test", "2026-11-29T00:00:00Z", 320, 180, 24);
+    p.manifest.layers.push(ppstudio::Layer {
+        id: 1,
+        name: "Ink".into(),
+        visible: true,
+        opacity: 1.0,
+        blend: "normal".into(),
+        locked: false,
+        alpha_lock: false,
+        clip: false,
+        imported: false,
+        group: 0,
+        adjust: None,
+        style: None,
+        text: None,
+        lines: false,
+    });
+    let wav: Vec<u8> = (0..4000u32).map(|i| (i % 251) as u8).collect();
+    let file = p.put_audio(&wav, "wav").unwrap();
+    p.manifest.timeline.scenes = vec![ppstudio::Scene {
+        name: "Scene 1".into(),
+        cuts: vec![ppstudio::Cut {
+            name: "Cut 1".into(),
+            ..Default::default()
+        }],
+        audio: vec![ppstudio::AudioClip {
+            name: "Line".into(),
+            file: file.clone(),
+            start: 0,
+            gain: 1.0,
+            muted: false,
+        }],
+        ..Default::default()
+    }];
+    p.save(&path).unwrap();
+    // asked of the window as the session asks: the file's bytes and the clip's name
+    let mut host = App::new("Ana");
+    assert!(crate::shell::engine::files::open_path(
+        &mut host.e,
+        &mut host.s,
+        &path
+    ));
+    host.tick();
+    match super::serve::serve(
+        &mut host.e,
+        &mut host.s,
+        super::port::Req::Sound(file.clone()),
+    ) {
+        super::port::Resp::Sound(Some((b, name))) => {
+            assert_eq!(*b, wav);
+            assert_eq!(name, "Line");
+        }
+        _ => panic!("no sound file from the project"),
+    }
+    // and through a session: the joiner has it
+    host.e.together.auto = Some(Start::Host);
+    until(&mut [&mut host], 20, "hosting", |a| {
+        a[0].s.together.info.is_some() && a[0].e.together.synced()
+    });
+    let code = host.s.together.info.as_ref().unwrap().invite.clone();
+    let mut guest = App::new("Ben");
+    guest.e.together.auto = Some(Start::Join(code));
+    until(&mut [&mut host, &mut guest], 30, "the sound file", |a| {
+        a[1].e
+            .together
+            .win
+            .sounds()
+            .any(|(f, b)| *f == file && **b == wav)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}

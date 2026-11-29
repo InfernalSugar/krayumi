@@ -261,7 +261,7 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
         });
         let mut track = Track::new(0, kind);
         track.opacity = l.opacity.clamp(0.0, 1.0);
-        track.cels = cels_of(cut.tracks.get(&l.id), l.id, kind, &ids, kinds);
+        track.cels = cels_of(cut.tracks.get(&l.id), l.id, &ids, kinds);
         tracks.push(track);
         file_ids.push(l.id);
     }
@@ -342,7 +342,6 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
     let layer_ids = restore_layers(e, s, &m, &o, &file_ids);
     // every scene and cut, by the painter's layer ids
     let painter_of: HashMap<u32, u32> = layer_ids.iter().map(|(p, f)| (*f, *p)).collect();
-    let is_static = |fl: u32| statics.contains(&fl);
     let model: Vec<SceneData> = scenes
         .iter()
         .enumerate()
@@ -361,8 +360,7 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
                         .iter()
                         .filter_map(|(fl, ex)| {
                             let p = *painter_of.get(fl)?;
-                            let kind = if is_static(*fl) { 'S' } else { 'C' };
-                            Some((p, cels_of(Some(ex), *fl, kind, &ids, kinds)))
+                            Some((p, cels_of(Some(ex), *fl, &ids, kinds)))
                         })
                         // (an adjustment layer has no drawings)
                         .filter(|(p, _)| {
@@ -471,16 +469,15 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
     ))
 }
 
-/// A file track's cels in painter drawing ids (marks from the file's kinds); a static
-/// layer's: one cel, its first drawing.
+/// A file track's cels in painter drawing ids (marks from the file's kinds), as the file
+/// has them (a static layer's too: it shows its first drawing).
 fn cels_of(
     ex: Option<&Vec<Exposure>>,
     layer: u32,
-    kind: char,
     ids: &HashMap<(u32, String), u32>,
     kinds: &BTreeMap<String, String>,
 ) -> Vec<Cel> {
-    let mut cels: Vec<Cel> = ex
+    let cels: Vec<Cel> = ex
         .into_iter()
         .flatten()
         .map(|x| {
@@ -497,10 +494,6 @@ fn cels_of(
             Cel::new(d, x.length.max(1), mark)
         })
         .collect();
-    if kind == 'S' {
-        let first = cels.iter().find(|c| c.drawing != 0).copied();
-        cels = vec![first.map_or(Cel::new(0, 1, Mark::None), |c| Cel { hold: 1, ..c })];
-    }
     cels
 }
 

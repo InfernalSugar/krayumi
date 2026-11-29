@@ -99,8 +99,6 @@ def main():
     if list(ta) != list(tb):
         diffs.append({"cuts": [list(ta), list(tb)]})
     painted = set()
-    names = {l["id"]: l["name"] for l in ma["layers"]}
-    statics = {names[i] for i in ma["timeline"].get("staticLayers", [])}
     for k in ta:
         a, b = ta[k], tb.get(k, {})
         for layer in a:
@@ -111,10 +109,6 @@ def main():
                 if not ok:
                     diffs.append({"cut": k, "Ink": [ea, eb]})
                 painted.add(ea[0]["drawing"])
-            elif layer in statics:
-                # (a static layer shows its drawing all cut long: as long as the cut is)
-                if [x["drawing"] for x in a[layer]][:1] != [x["drawing"] for x in b.get(layer, [])][:1]:
-                    diffs.append({"cut": k, layer: [a[layer], b.get(layer)]})
             elif a[layer] != b.get(layer):
                 diffs.append({"cut": k, layer: [a[layer], b.get(layer)]})
     for k in ("staticLayers", "drawingKinds", "fps"):

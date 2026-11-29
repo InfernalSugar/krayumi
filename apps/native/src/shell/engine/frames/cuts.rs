@@ -263,7 +263,8 @@ impl Cuts {
 
     /// The sheet's tracks written into the open cut's slot (static layers' one cel too).
     pub fn park(&mut self, sheet: &Sheet) {
-        let tracks = sheet_tracks(sheet);
+        let had = &self.scenes[self.scene].cuts[self.cut].tracks;
+        let tracks = sheet_tracks(sheet, had);
         let (sc, c) = (self.scene, self.cut);
         if self.scenes[sc].cuts[c].tracks != tracks {
             self.keep()[sc].cuts[c].tracks = tracks;
@@ -282,7 +283,8 @@ impl Cuts {
     /// cut's tracks the sheet's.
     pub fn with_sheet(&self, sheet: &Sheet) -> Vec<SceneData> {
         let mut v = (*self.scenes).clone();
-        v[self.scene].cuts[self.cut].tracks = sheet_tracks(sheet);
+        let had = &self.scenes[self.scene].cuts[self.cut].tracks;
+        v[self.scene].cuts[self.cut].tracks = sheet_tracks(sheet, had);
         v
     }
 
@@ -292,13 +294,14 @@ impl Cuts {
     }
 }
 
-/// The sheet's tracks by layer (every layer made: an empty one is kept empty, as the
-/// current app keeps a layer's track once the cut has shown it).
-fn sheet_tracks(sheet: &Sheet) -> BTreeMap<u32, Vec<Cel>> {
+/// The sheet's tracks by layer: those with cels, and those the cut had (emptied); a layer
+/// the cut had no track for and that has nothing on it gets none (as the current app makes a
+/// track only when something's put on it).
+fn sheet_tracks(sheet: &Sheet, had: &BTreeMap<u32, Vec<Cel>>) -> BTreeMap<u32, Vec<Cel>> {
     sheet
         .tracks
         .iter()
-        .filter(|t| t.layer != 0)
+        .filter(|t| t.layer != 0 && (!t.cels.is_empty() || had.contains_key(&t.layer)))
         .map(|t| (t.layer, t.cels.clone()))
         .collect()
 }
@@ -513,11 +516,7 @@ pub fn pairs_at(s: &State, (si, ci, f): Source) -> Vec<u32> {
         .filter(|t| t.layer != 0)
         .flat_map(|t| {
             let d = if open {
-                if t.kind == 'S' {
-                    t.cels.first().map_or(0, |c| c.drawing)
-                } else {
-                    t.drawing_at(f)
-                }
+                t.drawing_at(f)
             } else {
                 let cels = cut.and_then(|c| c.tracks.get(&t.layer));
                 match cels {
@@ -619,11 +618,7 @@ pub fn go(e: &mut Engine, s: &mut State, si: usize, ci: usize, frame: u32) -> bo
     let was_saved = super::super::files::is_clean(e, s);
     s.cuts.park(&s.sheet);
     let scene_changes = si != s.cuts.scene;
-    if scene_changes {
-        let clips = std::mem::take(&mut s.sound.clips);
-        let old = s.cuts.scene;
-        s.cuts.keep()[old].audio = clips;
-    }
+    stash_sound(s);
     s.cuts.scene = si;
     s.cuts.cut = ci;
     let cuts = s.cuts.clone();
@@ -637,8 +632,7 @@ pub fn go(e: &mut Engine, s: &mut State, si: usize, ci: usize, frame: u32) -> bo
         }
     }
     if scene_changes {
-        s.sound.clips = s.cuts.scenes[si].audio.clone();
-        super::super::sound::scene_changed(e, s);
+        load_sound(e, s);
     }
     // the cut's length from its tracks (an empty cut: one frame)
     let n = cut_len(s.cuts.open_cut(), &statics(s));
@@ -669,6 +663,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> Option<bool> {
     super::history::record(e, s, false);
     super::catch_up(e, s);
     s.cuts.park(&s.sheet);
+    stash_sound(s);
     let (w, h) = (s.view.doc_w, s.view.doc_h);
     let static_layers: Vec<u32> = s
         .sheet
@@ -736,9 +731,6 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> Option<bool> {
         }
         ops::DUPLICATE_SCENE => {
             let mut copy = s.cuts.scenes[si].clone();
-            if si == s.cuts.scene {
-                copy.audio = s.sound.clips.clone();
-            }
             for c in &mut copy.cuts {
                 copy_drawings(e, s, c);
             }
@@ -769,16 +761,6 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> Option<bool> {
                 o if o == si => (si.min(s.cuts.scenes.len() - 1), 0),
                 _ => to,
             };
-            if s.cuts.scene == si {
-                // (the scene open went: its clips with it)
-                s.sound.clips.clear();
-                s.cuts.scene = to.0;
-                s.cuts.cut = to.1;
-                s.sound.clips = s.cuts.scenes[to.0].audio.clone();
-                let cuts = s.cuts.clone();
-                cuts.unpark(&mut s.sheet);
-                super::super::sound::scene_changed(e, s);
-            }
         }
         ops::MOVE => {
             let by: i64 = arg.parse().unwrap_or(0);
@@ -858,15 +840,9 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> Option<bool> {
     let was = (s.cuts.scene, s.cuts.cut);
     s.cuts.scene = to.0.min(s.cuts.scenes.len() - 1);
     s.cuts.cut = to.1.min(s.cuts.scenes[s.cuts.scene].cuts.len() - 1);
-    // (a scene moved is the same scene: its clips stay the sound's)
-    if was.0 != s.cuts.scene && op != ops::DELETE_SCENE && op != ops::MOVE_SCENE {
-        let clips = std::mem::take(&mut s.sound.clips);
-        if let Some(sc) = s.cuts.keep().get_mut(was.0) {
-            sc.audio = clips;
-        }
-        s.sound.clips = s.cuts.scenes[s.cuts.scene].audio.clone();
-        super::super::sound::scene_changed(e, s);
-    }
+    // the sound of the scene open now (every scene's was kept in the model first, so a
+    // scene put in or taken out before it doesn't move it)
+    load_sound(e, s);
     let cuts = s.cuts.clone();
     cuts.unpark(&mut s.sheet);
     let n = cut_len(s.cuts.open_cut(), &statics(s));
@@ -878,7 +854,35 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> Option<bool> {
     refresh(s);
     super::sync(e, s);
     super::show(e, s);
+    // (what the cut left had decoded goes now, and its memory back to the system: a cut's
+    // action is rare, and its drawings can be big)
+    super::trim(e, s);
+    super::held::give_back();
     Some(true)
+}
+
+/// The open scene's sound (as the timeline has it: moved, muted) kept in the model, before
+/// the scenes change.
+pub fn stash_sound(s: &mut State) {
+    let sc = s.cuts.scene;
+    if s.cuts
+        .scenes
+        .get(sc)
+        .is_some_and(|x| x.audio != s.sound.clips)
+    {
+        let clips = s.sound.clips.clone();
+        s.cuts.keep()[sc].audio = clips;
+    }
+}
+
+/// The sound becomes the open scene's (from the model), its files decoded if need be.
+pub fn load_sound(e: &mut Engine, s: &mut State) {
+    let clips = s.cuts.open_scene().audio.clone();
+    if clips != s.sound.clips {
+        s.sound.clips = clips;
+    }
+    s.sound.cut_start = cut_start(s, s.cuts.scene, s.cuts.cut);
+    super::super::sound::scene_changed(e, s);
 }
 
 /// A copy's name: "Cut 1 copy", "Cut 1 copy 2"…
@@ -916,11 +920,11 @@ fn copy_drawings(e: &mut Engine, s: &mut State, cut: &mut CutData) {
     }
 }
 
-/// A new drawing with `d`'s pixels.
+/// A new drawing with `d`'s pixels, kept compressed (never decoded in the painter for it):
+/// sharing what the store keeps of `d` (the same bytes until one changes), or, for a drawing
+/// changed since it was kept, a copy packed at once.
 fn copy_drawing(e: &mut Engine, d: u32) -> u32 {
-    if !e.painter.has_drawing(d)
-        && let Some(k) = e.frames.store.drawings.get(&d).cloned()
-    {
+    if let Some(k) = e.frames.store.drawings.get(&d).cloned() {
         let n = e.painter.new_drawing();
         e.painter.forget_drawing(n);
         e.frames.store.drawings.insert(n, k);
@@ -929,10 +933,17 @@ fn copy_drawing(e: &mut Engine, d: u32) -> u32 {
         }
         return n;
     }
-    super::load_drawings(e, &[d]);
-    let n = e.painter.copy_drawing(d);
-    e.frames.mark(n);
-    n
+    if !e.painter.has_drawing(d) {
+        // (nothing kept of it: an empty drawing)
+        return e.painter.new_drawing();
+    }
+    let c = e.painter.copy_drawing(d);
+    if let Some(t) = e.painter.take_drawing(c) {
+        let kept = std::sync::Arc::new(super::store::Store::pack(t));
+        e.frames.store.drawings.insert(c, kept);
+    }
+    e.frames.mark(c);
+    c
 }
 
 /// A cut made `n` frames long: longer, the cels that reach its end are held longer (or a

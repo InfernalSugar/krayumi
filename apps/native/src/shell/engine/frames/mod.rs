@@ -17,6 +17,7 @@
 pub mod cuts;
 mod demo;
 pub mod gpu;
+mod held;
 pub mod history;
 mod onion;
 pub mod sheet;
@@ -172,8 +173,10 @@ pub struct Frames {
     pub previews: std::collections::HashSet<u32>,
     /// the timeline's undo steps ([`history`])
     pub undo: history::History,
-    /// the pictures a dissolve holds while the whole scene plays, by the frame they are
+    /// the pictures a dissolve holds while the whole scene plays, by the frame they are, and
+    /// those being made
     pub held: HashMap<cuts::Source, Arc<cuts::HeldPic>>,
+    held_making: Option<held::Making>,
 }
 
 /// Drawings decoded ahead (on another thread).
@@ -461,7 +464,12 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
                 } else {
                     hold
                 };
-                t.insert_after(s.frame, Cel::new(d, hold, Mark::None));
+                if t.kind == 'S' {
+                    // (a static layer's drawing, in place of its first)
+                    t.set_static_drawing(d);
+                } else {
+                    t.insert_after(s.frame, Cel::new(d, hold, Mark::None));
+                }
                 // (one undo step with the stroke that made the drawing)
                 e.frames.undo.join = true;
                 for p in e.frames.asked.chunks_mut(2) {
@@ -938,9 +946,7 @@ fn new_cel(s: &mut State, cel: Cel) -> bool {
         return false;
     };
     if t.kind == 'S' {
-        if let Some(c) = t.cels.first_mut() {
-            c.drawing = cel.drawing;
-        }
+        t.set_static_drawing(cel.drawing);
         return true;
     }
     s.frame = t.insert_after(s.frame, cel);
@@ -1469,14 +1475,22 @@ fn play_tick(e: &mut Engine, s: &mut State, now: Instant) {
         });
         if let Some(sc) = &scene {
             // (from the scene's start, as the current app plays it; the pictures dissolves
-            // hold made first)
+            // hold are made meanwhile on another thread)
             prepare_held(e, s, sc);
             let (si, ci, f) = sc[0].src;
             cuts::go(e, s, si, ci, f);
             s.frame = f;
             derive(s);
+            // the first frame's drawings in before the clock starts (it shows on time, and
+            // the frames after it follow from then)
+            let first: Vec<u32> = cuts::pairs_at(s, (si, ci, f))
+                .chunks(2)
+                .map(|c| c[1])
+                .collect();
+            load_drawings(e, &first);
+            let start = now.max(Instant::now());
             e.frames.play = Some(Play {
-                t0: now,
+                t0: start,
                 from: 0,
                 fps: s.fps,
                 n: 0,
@@ -1498,6 +1512,7 @@ fn play_tick(e: &mut Engine, s: &mut State, now: Instant) {
         });
         return;
     }
+    take_held(e);
     let Some(p) = e.frames.play.as_mut() else {
         return;
     };
@@ -1543,6 +1558,8 @@ fn play_tick(e: &mut Engine, s: &mut State, now: Instant) {
                 let now: std::collections::HashSet<u32> =
                     s.sheet.tracks.iter().flat_map(|t| t.drawings()).collect();
                 e.frames.gpu.let_go(left.difference(&now).copied());
+                // (and out of the painter: what it decoded of the cut left)
+                trim(e, s);
             }
             s.frame = f;
             derive(s);
@@ -1584,48 +1601,39 @@ pub fn live_of(o: &cuts::OutFrame) -> (cuts::Source, Option<(cuts::Source, f32)>
     }
 }
 
-/// The longest side of a picture a dissolve holds (it's shown fitted to the canvas card).
-const HELD_SIDE: u32 = 1280;
-
-/// The pictures a scene's dissolves hold, made before it plays (each a frame of a cut,
-/// composited small).
+/// The frames the scene's dissolves hold: those not made yet are made off the window's
+/// thread, in the order playback needs them ([`held`]); they show once there.
 fn prepare_held(e: &mut Engine, s: &State, sc: &[cuts::OutFrame]) {
-    let mut want: Vec<cuts::Source> = sc
-        .iter()
-        .filter_map(|o| live_of(o).1.map(|h| h.0))
-        .collect();
-    want.sort_unstable();
-    want.dedup();
-    e.frames.held.retain(|k, _| want.contains(k));
-    let (w, h) = (e.painter.width(), e.painter.height());
-    let k = w.max(h).div_ceil(HELD_SIDE).max(1);
-    for src in want {
-        if e.frames.held.contains_key(&src) {
-            continue;
+    let mut want: Vec<cuts::Source> = Vec::new();
+    for o in sc {
+        if let Some((src, _)) = live_of(o).1
+            && !want.contains(&src)
+        {
+            want.push(src);
         }
-        let pairs = cuts::pairs_at(s, src);
-        let ds: Vec<u32> = pairs.chunks(2).map(|p| p[1]).collect();
-        load_drawings(e, &ds);
-        let px = e.painter.render_frame(&pairs, k, &[]);
-        let (pw, ph) = e.painter.frame_size(k);
-        e.frames.held.insert(
-            src,
-            Arc::new(cuts::HeldPic {
-                key: held_key(src, e.painter.edits()),
-                w: pw,
-                h: ph,
-                rgba: px,
-                camera: cuts::camera_of(s, src.0, src.1),
-            }),
-        );
     }
+    e.frames.held.retain(|k, _| want.contains(k));
+    want.retain(|k| !e.frames.held.contains_key(k));
+    e.frames.held_making = held::start(e, s, want);
 }
 
-fn held_key((a, b, c): cuts::Source, edits: u64) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    (a, b, c, edits).hash(&mut h);
-    h.finish()
+/// Held frames made meanwhile come in.
+fn take_held(e: &mut Engine) {
+    let Some(m) = &e.frames.held_making else {
+        return;
+    };
+    loop {
+        match m.rx.try_recv() {
+            Ok((src, pic)) => {
+                e.frames.held.insert(src, pic);
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => break,
+            Err(_) => {
+                e.frames.held_making = None;
+                break;
+            }
+        }
+    }
 }
 
 /// The transition's effect on the frame playing (for the canvas card to draw over it).
