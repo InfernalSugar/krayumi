@@ -2,8 +2,8 @@
 """Phase 7 batch 3 ("Scenes and cuts") QA: test projects made and checked by the real
 current app, and the native app's scenes, cuts, cameras, transitions and sound against it.
 
-    python3 -I tools/native-qa/b3.py fixtures <out-dir>
-    python3 -I tools/native-qa/b3.py run <out-dir> [scenario ...]
+    python3 -I tools/native-qa/b3_studio.py fixtures <out-dir>
+    python3 -I tools/native-qa/b3_studio.py run <out-dir> [scenario ...]
 
 `fixtures` writes the test projects (fixed seeds) into <out-dir>: each is built with
 `ppstudio build` (the format's own writer), given its cameras, then opened in the REAL
@@ -895,7 +895,7 @@ def scenario_together_cuts(out):
             p_s = studio_save_as(s, os.path.join(out, "tc-studio-saved.ppstudio"))
         except TimeoutError as e:
             res["studioSave"] = str(e)
-            res["studioSounds"] = s.js("return window.__q6.ev.filter((e) => e.body && e.body.k === 'sound').length;")
+            res["studioSounds"] = s.js("return window.__q6.ev.filter((e) => e.k === 'sound').length;")
             res["pass"] = False
             return res
         sn, ss = structure(p_n), structure(p_s)
@@ -944,7 +944,7 @@ def main():
         fixtures(out)
         return
     if cmd == "cutframes":
-        # b3.py cutframes <out-dir> <project>
+        # b3_studio.py cutframes <out-dir> <project>
         print(json.dumps(cut_frames(sys.argv[3], out)))
         return
     if cmd != "run":
