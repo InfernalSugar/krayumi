@@ -31,6 +31,7 @@ pub mod style;
 mod text;
 pub mod texture;
 pub mod vectorise;
+pub mod wash;
 
 pub use layers::{Blend, LayerProps, srgb_table};
 use layers::{
@@ -803,6 +804,12 @@ pub struct Painter {
     strands: Option<strands::Strands>,
     /// the current stroke in strands: the stroke, then its symmetry copies (empty: plain)
     strand_pens: Vec<strands::StrandPen>,
+    /// how the next strokes settle as watercolour (see `set_wash`; None: they don't)
+    wash: Option<wash::Wash>,
+    /// the next strokes are stamps (see `set_stamp`)
+    stamp: bool,
+    /// the current stamp stroke's first point
+    stamp_from: Option<(f32, f32)>,
     /// grain / tip pictures by id (see `set_texture`)
     textures: HashMap<u32, std::sync::Arc<texture::Gray>>,
     /// how the next strokes are textured (see `set_dab_style`)
@@ -867,6 +874,9 @@ impl Painter {
             sym_states: Vec::new(),
             strands: None,
             strand_pens: Vec::new(),
+            wash: None,
+            stamp: false,
+            stamp_from: None,
             textures: HashMap::new(),
             style: None,
             adjust_layer_before: None,
@@ -930,6 +940,7 @@ impl Painter {
                 scatter: dual_scatter.clamp(0.0, 2.0),
                 count: dual_count.clamp(1, 12),
             }),
+            stamp: false,
         };
         self.style = (!style.is_plain()).then(|| std::sync::Arc::new(style));
     }
@@ -939,6 +950,29 @@ impl Painter {
     /// `wobble` and `taper` 0–1.
     pub fn set_strands(&mut self, count: u32, spread: f32, wobble: f32, taper: f32) {
         self.strands = strands::Strands::new(count, spread, wobble, taper);
+    }
+
+    /// Settle the next strokes as watercolour (see [`wash`]): wet edge, bleed and
+    /// granulation, each 0–1 (all 0: plain strokes). Line strokes don't settle (their
+    /// redraws couldn't do it the same way).
+    pub fn set_wash(&mut self, edge: f32, bleed: f32, granulation: f32) {
+        self.wash = wash::Wash::new(edge, bleed, granulation);
+    }
+
+    /// The wash the next strokes settle with (None: they don't).
+    pub fn wash(&self) -> Option<wash::Wash> {
+        self.wash
+    }
+
+    /// Paint the next strokes as stamps: a stroke puts down one dab (the brush's tip
+    /// picture, whole) where it starts, at the brush's size; dragging sizes it (to the
+    /// drag's length) and turns it (to the drag's direction). Not for line strokes.
+    pub fn set_stamp(&mut self, on: bool) {
+        self.stamp = on;
+    }
+
+    pub fn stamp(&self) -> bool {
+        self.stamp
     }
 
     /// The strands the next strokes are painted in (None: plain strokes).
@@ -2058,6 +2092,7 @@ impl Painter {
         self.stroking = Some(id);
         self.stroke_brush = None;
         self.alpha_lock_stroke = alpha_lock;
+        self.stamp_from = None;
         true
     }
 
@@ -2088,6 +2123,30 @@ impl Painter {
         let id = self.stroking.unwrap_or(0);
         self.locked_copy(brush);
         let b = self.stroke_brush.as_ref().unwrap_or(brush);
+        if self.stamp && !self.line_stroke {
+            let first = self.stamp_from.is_none();
+            let from = *self.stamp_from.get_or_insert((x, y));
+            let copies: Vec<StampDrag> = self
+                .symmetry
+                .map(|s| {
+                    s.copies(from.0, from.1)
+                        .into_iter()
+                        .zip(s.copies(x, y))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
+                l.surface.touched.clear();
+                if first {
+                    let mut st = self.style.as_deref().cloned().unwrap_or_default();
+                    st.stamp = true;
+                    l.surface.style = Some(std::sync::Arc::new(st));
+                }
+                stamp_dabs(&mut l.surface, b, from, (x, y), &copies);
+            }
+            self.clip_to_selection(id);
+            return;
+        }
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
             if !self.strand_pens.is_empty() {
@@ -2179,9 +2238,16 @@ impl Painter {
         self.locked_copy(brush);
         let b = self.stroke_brush.take();
         let b = b.as_ref().unwrap_or(brush);
+        let stamped = self.stamp_from.take().is_some();
+        let wash = self.wash.filter(|_| {
+            !self.line_stroke && !stamped && b.get(BrushSetting::Eraser).base_value < 0.5
+        });
+        let keep_alpha = self.alpha_lock_stroke || b.get(BrushSetting::LockAlpha).base_value > 0.5;
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
-            if self.strand_pens.is_empty() {
+            if stamped {
+                // (one dab, already down)
+            } else if self.strand_pens.is_empty() {
                 b.finish_stroke(&mut self.state, &mut l.surface);
                 for st in self.sym_states.iter_mut() {
                     b.finish_stroke(st, &mut l.surface);
@@ -2189,6 +2255,14 @@ impl Painter {
             }
             for pen in self.strand_pens.iter_mut() {
                 pen.finish(b, &mut l.surface);
+            }
+            if let Some(w) = wash {
+                let radius = b
+                    .get(BrushSetting::Radius)
+                    .base_value
+                    .exp()
+                    .clamp(0.2, 1000.0);
+                wash::settle(&mut l.surface, w, radius, keep_alpha);
             }
         }
         self.sym_states.clear();
@@ -2248,6 +2322,7 @@ impl Painter {
         }
         self.state.reset();
         self.strand_pens.clear();
+        self.stamp_from = None;
         self.stroke_brush = None;
         self.alpha_lock_stroke = false;
         self.line_stroke = false;
@@ -6426,6 +6501,61 @@ fn grow_mask(m: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
         }
     }
     b
+}
+
+/// A stamp's first point and where the drag is now.
+type StampDrag = ((f32, f32), (f32, f32));
+
+/// A stamp stroke so far: the stroke's pixels as they were, then one dab of `brush`
+/// from `from` (sized and turned by the drag to `to`), and one for each symmetry copy.
+fn stamp_dabs(
+    s: &mut UndoSurface,
+    brush: &Brush,
+    from: (f32, f32),
+    to: (f32, f32),
+    copies: &[StampDrag],
+) {
+    if let Some(rec) = s.recording.clone() {
+        s.swap_in(rec);
+    }
+    let get = |k: BrushSetting| brush.get(k).base_value;
+    let r0 = get(BrushSetting::Radius).exp().clamp(0.2, 1000.0);
+    let color = hokusai::color::hsv_to_rgb(hokusai::color::Hsv {
+        h: get(BrushSetting::ColorH),
+        s: get(BrushSetting::ColorS),
+        v: get(BrushSetting::ColorV),
+    });
+    let dab_at = |from: (f32, f32), to: (f32, f32)| {
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        let drag = dx.hypot(dy);
+        // (a tap, or a pen that wobbled a little: the brush's own size, upright)
+        let (radius, angle) = if drag > (r0 * 0.3).max(4.0) {
+            (drag.min(2000.0), dy.atan2(dx).to_degrees())
+        } else {
+            (r0, 0.0)
+        };
+        hokusai::Dab {
+            x: from.0,
+            y: from.1,
+            radius,
+            color,
+            opaque: get(BrushSetting::Opaque).clamp(0.0, 1.0),
+            hardness: 1.0,
+            alpha_eraser: 1.0 - get(BrushSetting::Eraser).clamp(0.0, 1.0),
+            aspect_ratio: 1.0,
+            angle,
+            lock_alpha: get(BrushSetting::LockAlpha).clamp(0.0, 1.0),
+            colorize: 0.0,
+            posterize: 0.0,
+            posterize_num: 1.0,
+            paint: 0.0,
+            anti_aliasing: 1.0,
+        }
+    };
+    s.draw_dab(&dab_at(from, to));
+    for &(f, t) in copies {
+        s.draw_dab(&dab_at(f, t));
+    }
 }
 
 /// Set a brush's base colour from sRGB 0–255 (converted to HSV, as MyPaint stores it).

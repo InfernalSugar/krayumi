@@ -86,6 +86,9 @@ pub struct DabStyle {
     pub grain: Option<Grain>,
     pub tip: Option<std::sync::Arc<Gray>>,
     pub dual: Option<Dual>,
+    /// a stamp (see `Painter::set_stamp`): the tip turns with the dab even when it's
+    /// round, and fits inside the dab's circle so none of the picture is cut off
+    pub stamp: bool,
 }
 
 /// A small integer hash → 0–1 (the dual brush's stamp positions).
@@ -126,14 +129,19 @@ impl DabStyle {
         if let Some(tip) = &self.tip {
             // round brushes still carry an angle (90° by default); it only means
             // something for oval dabs, so only those turn the tip
-            let a = if dab.aspect_ratio > 1.01 {
+            let a = if dab.aspect_ratio > 1.01 || self.stamp {
                 dab.angle.to_radians()
             } else {
                 0.0
             };
             let (cs, sn) = (a.cos(), a.sin());
             let (dx, dy) = (x - dab.x, y - dab.y);
-            let r = dab.radius.max(0.1);
+            let r = dab.radius.max(0.1)
+                / if self.stamp {
+                    std::f32::consts::SQRT_2
+                } else {
+                    1.0
+                };
             let u = (dx * cs + dy * sn) / r;
             let v = (-dx * sn + dy * cs) * dab.aspect_ratio.max(1.0) / r;
             f *= tip.clamp((u + 1.0) / 2.0, (v + 1.0) / 2.0);
