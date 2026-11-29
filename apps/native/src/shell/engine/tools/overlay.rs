@@ -40,6 +40,9 @@ const DASH: f32 = 5.0;
 /// The interface's own memory between passes.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Memo {
+    /// the lasso: when its last click was (ms, a double-click closes it), Alt as it began
+    pub lasso_click: u32,
+    pub lasso_alt: bool,
     /// the settings pop-up was open in the last pass (a click on the pill then closes it)
     settings_was_open: bool,
     /// the settings pop-up is the Fill's
@@ -563,9 +566,13 @@ fn keys(f: &mut Frame, s: &mut State) {
             push(s, "Pen: clear");
         }
     }
-    // Enter: a lasso clicked point by point closes
+    // Enter: a lasso clicked point by point closes; Backspace takes back its last corner
+    // (or the freehand run that led to it)
     if s.tooling.poly && (f.take_key("Return", false) || f.take_key("KP_Enter", false)) {
         push(s, "Lasso: close");
+    }
+    if s.tooling.poly && f.take_key("BackSpace", false) {
+        push(s, "Lasso: back");
     }
     let selected = s.tooling.selection.is_some();
     if (f.take_key("Delete", false) || (selected && f.take_key("BackSpace", false))) && selected {
@@ -622,7 +629,8 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             if n == "Smudge settings"
                 || n == "Clone settings"
                 || n == "Gradient settings"
-                || n == "Pen path settings" =>
+                || n == "Pen path settings"
+                || n == "Lasso fill settings" =>
         {
             asked = Some(false);
             s.tooling.memo.select_settings = false;
@@ -661,7 +669,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     if s.tooling.memo.liquify_settings
         && matches!(
             s.tool,
-            Tool::Smudge | Tool::Clone | Tool::Gradient | Tool::Pen
+            Tool::Smudge | Tool::Clone | Tool::Gradient | Tool::Pen | Tool::Lasso
         )
     {
         paint_tool_settings(f, x, y, s);
@@ -696,7 +704,11 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     } else {
         Tool::Brush
     };
-    let h = if fill { 228.0 } else { 330.0 };
+    let h = if fill {
+        228.0 + 170.0 + 40.0 + if s.tooling.fill_ref != 0 { 40.0 } else { 0.0 }
+    } else {
+        330.0
+    };
     let w = 300.0;
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
@@ -744,6 +756,78 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             let mut under = s.panel.fill_under;
             f.toggle("canvas/settings/under", "Fill under the lines", &mut under);
             s.panel.fill_under = under;
+            let tl = &mut s.tooling;
+            label(
+                f,
+                "Tolerance",
+                &format!("{}%", (tl.fill_tolerance * 100.0).round()),
+            );
+            let mut v = tl.fill_tolerance;
+            if f.slider("canvas/settings/fill-tolerance", &mut v, 0.0, 0.6, iw)
+                .changed
+            {
+                tl.fill_tolerance = (v / 0.02).round() * 0.02;
+            }
+            let mut all = tl.fill_all_layers;
+            if f.toggle("canvas/settings/fill-all", "Sample all layers", &mut all)
+                .changed
+            {
+                tl.fill_all_layers = all;
+            }
+            // lines from: what you see (this layer), or a line-art layer's lines (a click:
+            // the next one, top layer first)
+            let first = if tl.fill_all_layers {
+                "What you see"
+            } else {
+                "This layer"
+            };
+            let choices: Vec<(u32, String)> = std::iter::once((0, first.to_string()))
+                .chain(
+                    s.layers
+                        .iter()
+                        .zip(&s.sheet.tracks)
+                        .map(|(l, t)| (t.layer, format!("Reference: {}", l.name))),
+                )
+                .collect();
+            let at = choices.iter().position(|c| c.0 == tl.fill_ref).unwrap_or(0);
+            label(f, "Lines from", "");
+            if f.button(
+                "canvas/settings/fill-ref",
+                &format!("{} ›", choices[at].1),
+                if at == 0 {
+                    Kind::Secondary
+                } else {
+                    Kind::Primary
+                },
+            )
+            .clicked
+            {
+                tl.fill_ref = choices[(at + 1) % choices.len()].0;
+                if tl.fill_ref == 0 {
+                    tl.fill_across = false;
+                }
+            }
+            if tl.fill_ref != 0 {
+                let mut across = tl.fill_across;
+                if f.toggle(
+                    "canvas/settings/fill-across",
+                    "Carry to next frames",
+                    &mut across,
+                )
+                .changed
+                {
+                    tl.fill_across = across;
+                }
+            }
+            if f.button(
+                "canvas/settings/setup-colour",
+                "Set up colour layers",
+                Kind::Secondary,
+            )
+            .clicked
+            {
+                s.actions.push(Action::Other("Set up colour layers".into()));
+            }
             return;
         }
         let st = br::smoothing_of(s);
@@ -788,12 +872,49 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         Tool::Smudge => 130.0,
         Tool::Pen => 320.0,
         Tool::Gradient => 210.0,
+        Tool::Lasso => 250.0,
         _ => 300.0,
     };
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
         let tl = &mut s.tooling;
+        // the lasso fill: fill or cut out, smoothing, hard edges (the current app's)
+        if s.tool == Tool::Lasso {
+            f.heading("Lasso fill");
+            let mut mode = tl.lasso_erase as usize;
+            if f.tabs("canvas/settings/lasso-mode", &["Fill", "Erase"], &mut mode)
+                .changed
+            {
+                tl.lasso_erase = mode == 1;
+            }
+            let l = f.lay_out("Smoothing", &Style::body(13.0, t.ink).weight(600), None);
+            let pct = format!("{}%", (tl.lasso_smoothing * 100.0).round());
+            let vl = f.lay_out(&pct, &Style::body(13.0, subtle()).weight(600), None);
+            let r = f.alloc(0.0, l.height);
+            f.put_text(&l, r.x, r.y);
+            f.put_text(&vl, r.right() - vl.width, r.y);
+            let mut v = tl.lasso_smoothing;
+            if f.slider("canvas/settings/lasso-smooth", &mut v, 0.0, 1.0, iw)
+                .changed
+            {
+                tl.lasso_smoothing = (v / 0.05).round() * 0.05;
+            }
+            let mut hard = tl.lasso_hard;
+            if f.toggle("canvas/settings/lasso-hard", "Hard edges", &mut hard)
+                .changed
+            {
+                tl.lasso_hard = hard;
+            }
+            crate::shell::kit::text(
+                f,
+                "Drag to draw, click for straight edges (click the first point, double-click or press Enter to close). Hold Alt to cut instead.",
+                12.0,
+                subtle(),
+                500,
+            );
+            return;
+        }
         // the Pen's path: stroked with the brush (tapered or even), filled, a point taken
         // back, or let go (the current app's buttons)
         if s.tool == Tool::Pen {
@@ -1153,7 +1274,7 @@ fn transform_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
 fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let w = 320.0;
     let wand = s.tool == Tool::Wand;
-    let h = if wand { 470.0 } else { 380.0 };
+    let h = if wand { 516.0 } else { 426.0 };
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
@@ -1245,6 +1366,13 @@ fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         {
             s.actions
                 .push(Action::Other("Select layer contents".into()));
+        }
+        // each selection fills with the colour as it's made (the current app's)
+        let mut fill = s.tooling.select_fill;
+        if f.toggle("canvas/settings/select-fill", "Colour fill", &mut fill)
+            .changed
+        {
+            s.tooling.select_fill = fill;
         }
     });
 }

@@ -786,25 +786,29 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
     }
     m.timeline.scenes = scenes;
 
-    // ---- the palette: the first of the file's, the native app's one ----
-    let pal = Palette {
-        name: s.palette_name.chars().take(40).collect(),
-        colours: s
-            .palette
-            .iter()
-            .take(64)
-            .map(|(n, c)| PaletteColour {
-                name: n.chars().take(40).collect(),
-                hex: colour_hex(*c),
-            })
-            .collect(),
-    };
-    let default = super::default_palette();
-    let unchanged_default = (s.palette_name.clone(), s.palette.clone()) == default;
-    match m.timeline.palettes.first_mut() {
-        Some(first) => *first = pal,
-        None if !unchanged_default => m.timeline.palettes.push(pal),
-        None => {}
+    // ---- the palettes (the native app's default one alone, unchanged, isn't written) ----
+    let mut all = s.palettes.clone();
+    if all.is_empty() {
+        all.push((s.palette_name.clone(), s.palette.clone()));
+    }
+    let unchanged_default = all.len() == 1 && all[0] == super::default_palette();
+    let pals: Vec<Palette> = all
+        .iter()
+        .take(crate::shell::palettes::MAX_PALETTES)
+        .map(|(name, cs)| Palette {
+            name: name.chars().take(40).collect(),
+            colours: cs
+                .iter()
+                .take(crate::shell::palettes::MAX_COLOURS)
+                .map(|(n, c)| PaletteColour {
+                    name: n.chars().take(40).collect(),
+                    hex: colour_hex(*c),
+                })
+                .collect(),
+        })
+        .collect();
+    if !(unchanged_default && m.timeline.palettes.is_empty()) {
+        m.timeline.palettes = pals;
     }
 
     // ---- what the app keeps for itself (the web app's keys, and the native app's) ----

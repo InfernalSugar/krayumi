@@ -1,0 +1,408 @@
+//! Character palettes, as the current app's (`palettes.ts`, `PalettePanel.svelte`): a
+//! project's named palettes of named colours (up to 32 × 64), each change an undo step (the
+//! timeline's: they're kept in it); a palette from a model sheet's flat colours; and colour
+//! harmonies (`harmony.ts`) for the colour panel.
+
+use crate::state::State;
+
+pub const MAX_PALETTES: usize = 32;
+pub const MAX_COLOURS: usize = 64;
+const NAME_MAX: usize = 40;
+
+/// A palette: its name and its named colours.
+pub type NamedPalette = (String, Vec<(String, [f32; 4])>);
+
+fn clean(name: &str, fallback: &str) -> String {
+    let n: String = name.trim().chars().take(NAME_MAX).collect();
+    if n.is_empty() {
+        fallback.to_string()
+    } else {
+        n
+    }
+}
+
+/// The palette shown (`s.palette`, `s.palette_name`) is the one picked of `s.palettes`.
+pub fn show(s: &mut State) {
+    if s.palettes.is_empty() {
+        s.palettes.push((s.palette_name.clone(), s.palette.clone()));
+    }
+    s.palette_at = s.palette_at.min(s.palettes.len() - 1);
+    let (n, c) = s.palettes[s.palette_at].clone();
+    s.palette_name = n;
+    s.palette = c;
+}
+
+fn opaque(c: [f32; 4]) -> [f32; 4] {
+    let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() / 255.0;
+    [q(c[0]), q(c[1]), q(c[2]), 1.0]
+}
+
+/// A palette action (the panel's, an `Action::Other` name). Whether `name` was one.
+pub fn apply(s: &mut State, name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("Palette: ") else {
+        return false;
+    };
+    if s.palettes.is_empty() {
+        show(s);
+    }
+    let i = s.palette_at.min(s.palettes.len() - 1);
+    let (cmd, arg) = rest.split_once(' ').unwrap_or((rest, ""));
+    let j: usize = arg
+        .split(' ')
+        .next()
+        .and_then(|a| a.parse().ok())
+        .unwrap_or(usize::MAX);
+    match cmd {
+        // the colour painted with, added ("Colour n")
+        "add" => {
+            let p = &mut s.palettes[i].1;
+            if p.len() < MAX_COLOURS {
+                let n = format!("Colour {}", p.len() + 1);
+                p.push((n.clone(), opaque(s.colour)));
+                s.colour_name = n;
+            }
+        }
+        // a colour made the one painted with
+        "set" => {
+            if let Some(c) = s.palettes[i].1.get_mut(j) {
+                c.1 = opaque(s.colour);
+                s.colour_name = c.0.clone();
+            }
+        }
+        "remove" => {
+            if j < s.palettes[i].1.len() {
+                s.palettes[i].1.remove(j);
+            }
+        }
+        // "rename j name"
+        "rename" => {
+            let new = arg.split_once(' ').map_or("", |x| x.1);
+            if let Some(c) = s.palettes[i].1.get_mut(j) {
+                let was = c.0.clone();
+                c.0 = clean(new, &c.0);
+                if s.colour_name == was {
+                    s.colour_name = c.0.clone();
+                }
+            }
+        }
+        "rename-palette" => {
+            let p = &mut s.palettes[i];
+            p.0 = clean(arg, &p.0);
+        }
+        "new" => {
+            if s.palettes.len() < MAX_PALETTES {
+                let n = s.palettes.len() + 1;
+                s.palettes
+                    .push((clean(arg, &format!("Palette {n}")), Vec::new()));
+                s.palette_at = s.palettes.len() - 1;
+            }
+        }
+        "delete" => {
+            // (the last one goes empty rather than away: there's always one to show)
+            if s.palettes.len() > 1 {
+                s.palettes.remove(i);
+                s.palette_at = i.saturating_sub(1);
+            } else {
+                s.palettes[0].1.clear();
+            }
+        }
+        "next" | "previous" => {
+            let n = s.palettes.len();
+            s.palette_at = if cmd == "next" {
+                (i + 1) % n
+            } else {
+                (i + n - 1) % n
+            };
+        }
+        _ => return false,
+    }
+    show(s);
+    true
+}
+
+/// A new palette of these colours (from a model sheet).
+pub fn add_from(s: &mut State, name: &str, colours: &[[u8; 3]]) -> bool {
+    if s.palettes.is_empty() {
+        show(s);
+    }
+    if s.palettes.len() >= MAX_PALETTES || colours.is_empty() {
+        return false;
+    }
+    let cs = colours
+        .iter()
+        .take(MAX_COLOURS)
+        .enumerate()
+        .map(|(k, c)| {
+            (
+                format!("Colour {}", k + 1),
+                [
+                    c[0] as f32 / 255.0,
+                    c[1] as f32 / 255.0,
+                    c[2] as f32 / 255.0,
+                    1.0,
+                ],
+            )
+        })
+        .collect();
+    s.palettes.push((clean(name, "Model sheet"), cs));
+    s.palette_at = s.palettes.len() - 1;
+    show(s);
+    true
+}
+
+/// The flat colours of a picture (a model sheet), most used first: the paper (near white),
+/// the lines (near black) and edges (unlike their neighbours) left out; close colours count
+/// as one; colours covering less than `min_share` of the rest dropped. At most `max`.
+pub fn flat_colours(rgba: &[u8], w: usize, h: usize, max: usize, min_share: f64) -> Vec<[u8; 3]> {
+    let at = |x: usize, y: usize| (y * w + x) * 4;
+    let near = |i: usize, j: usize| {
+        (rgba[i] as i32 - rgba[j] as i32).abs()
+            + (rgba[i + 1] as i32 - rgba[j + 1] as i32).abs()
+            + (rgba[i + 2] as i32 - rgba[j + 2] as i32).abs()
+            <= 24
+    };
+    // (in the order first seen, as a JS Map keeps them)
+    let mut order: Vec<u32> = Vec::new();
+    let mut sums: std::collections::HashMap<u32, [f64; 4]> = Default::default();
+    let mut kept = 0u64;
+    for y in 1..h.saturating_sub(1) {
+        for x in 1..w.saturating_sub(1) {
+            let i = at(x, y);
+            if rgba[i + 3] < 128 {
+                continue;
+            }
+            let (r, g, b) = (rgba[i], rgba[i + 1], rgba[i + 2]);
+            let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+            if lo > 235 || hi < 45 {
+                continue;
+            }
+            let like = [at(x - 1, y), at(x + 1, y), at(x, y - 1), at(x, y + 1)]
+                .iter()
+                .filter(|&&j| near(i, j))
+                .count();
+            if like < 4 {
+                continue;
+            }
+            let key = ((r as u32 >> 3) << 10) | ((g as u32 >> 3) << 5) | (b as u32 >> 3);
+            let s = sums.entry(key).or_insert_with(|| {
+                order.push(key);
+                [0.0; 4]
+            });
+            s[0] += r as f64;
+            s[1] += g as f64;
+            s[2] += b as f64;
+            s[3] += 1.0;
+            kept += 1;
+        }
+    }
+    if kept == 0 {
+        return Vec::new();
+    }
+    let mut buckets: Vec<[f64; 4]> = order.iter().map(|k| sums[k]).collect();
+    // (a stable sort, biggest first, as JS sorts)
+    buckets.sort_by(|a, b| b[3].total_cmp(&a[3]));
+    let mut used = vec![false; buckets.len()];
+    let mut out: Vec<([u8; 3], f64)> = Vec::new();
+    for a in 0..buckets.len() {
+        if out.len() >= max {
+            break;
+        }
+        if used[a] {
+            continue;
+        }
+        let [r0, g0, b0, n0] = buckets[a];
+        let c0 = [r0 / n0, g0 / n0, b0 / n0];
+        let mut sum = [r0, g0, b0];
+        let mut n = n0;
+        for b in a + 1..buckets.len() {
+            if used[b] {
+                continue;
+            }
+            let [r, g, bl, k] = buckets[b];
+            let d = ((r / k - c0[0]).powi(2) + (g / k - c0[1]).powi(2) + (bl / k - c0[2]).powi(2))
+                .sqrt();
+            if d > 28.0 {
+                continue;
+            }
+            used[b] = true;
+            sum[0] += r;
+            sum[1] += g;
+            sum[2] += bl;
+            n += k;
+        }
+        if n / (kept as f64) < min_share {
+            continue;
+        }
+        // (JS Math.round: halves up)
+        let round = |v: f64| (v + 0.5).floor().clamp(0.0, 255.0) as u8;
+        out.push(([round(sum[0] / n), round(sum[1] / n), round(sum[2] / n)], n));
+    }
+    out.sort_by(|a, b| b.1.total_cmp(&a.1));
+    out.into_iter().map(|c| c.0).collect()
+}
+
+/// The harmonies (id, name, hint), as the current app's `HARMONIES`.
+pub const HARMONIES: [(&str, &str, &str); 5] = [
+    (
+        "complementary",
+        "Complementary",
+        "the opposite hue: strong contrast",
+    ),
+    ("analogous", "Analogous", "the neighbours: calm and natural"),
+    ("triadic", "Triadic", "three hues evenly spaced: lively"),
+    (
+        "split",
+        "Split",
+        "the two hues beside the opposite: contrast, softer",
+    ),
+    (
+        "shades",
+        "Shades",
+        "the same hue lighter and darker: for shading",
+    ),
+];
+
+fn to_hsv(c: [u8; 3]) -> [f64; 3] {
+    let [r, g, b] = c.map(|v| v as f64 / 255.0);
+    let max = r.max(g).max(b);
+    let d = max - r.min(g).min(b);
+    let mut h = 0.0;
+    if d != 0.0 {
+        h = if max == r {
+            ((g - b) / d) % 6.0
+        } else if max == g {
+            (b - r) / d + 2.0
+        } else {
+            (r - g) / d + 4.0
+        };
+    }
+    [
+        (h * 60.0 + 360.0) % 360.0,
+        if max != 0.0 { d / max } else { 0.0 },
+        max,
+    ]
+}
+
+fn to_rgb(h: f64, s: f64, v: f64) -> [u8; 3] {
+    let h = ((h % 360.0) + 360.0) % 360.0;
+    let c = v * s;
+    let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
+    let m = v - c;
+    let (r, g, b) = if h < 60.0 {
+        (c, x, 0.0)
+    } else if h < 120.0 {
+        (x, c, 0.0)
+    } else if h < 180.0 {
+        (0.0, c, x)
+    } else if h < 240.0 {
+        (0.0, x, c)
+    } else if h < 300.0 {
+        (x, 0.0, c)
+    } else {
+        (c, 0.0, x)
+    };
+    [r, g, b].map(|u| ((u + m) * 255.0 + 0.5).floor() as u8)
+}
+
+/// The colour first, then the colours that go with it (no repeats).
+pub fn harmony(c: [u8; 3], kind: &str) -> Vec<[u8; 3]> {
+    let [h, s, v] = to_hsv(c);
+    let hue = |dh: f64| to_rgb(h + dh, s, v);
+    let more = match kind {
+        "complementary" => vec![hue(180.0)],
+        "analogous" => vec![hue(-30.0), hue(30.0)],
+        "triadic" => vec![hue(120.0), hue(240.0)],
+        "split" => vec![hue(150.0), hue(210.0)],
+        _ => vec![
+            to_rgb(h, s * 0.35, (v + (1.0 - v) * 0.7).min(1.0)),
+            to_rgb(h, s * 0.7, (v + (1.0 - v) * 0.35).min(1.0)),
+            to_rgb(h, (s * 1.05).min(1.0), v * 0.65),
+            to_rgb(h, (s * 1.1).min(1.0), v * 0.35),
+        ],
+    };
+    let mut out = vec![c];
+    for m in more {
+        if !out.contains(&m) {
+            out.push(m);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn harmonies_as_the_current_app() {
+        // (harmony.test.ts)
+        let hx = |c: [u8; 3]| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+        let h = |c, k| harmony(c, k).into_iter().map(hx).collect::<Vec<_>>();
+        assert_eq!(h([255, 0, 0], "complementary"), ["#ff0000", "#00ffff"]);
+        assert_eq!(h([255, 0, 0], "triadic"), ["#ff0000", "#00ff00", "#0000ff"]);
+        assert_eq!(
+            h([255, 0, 0], "analogous"),
+            ["#ff0000", "#ff0080", "#ff8000"]
+        );
+        assert_eq!(h([128, 128, 128], "complementary"), ["#808080"]);
+        assert_eq!(h([255, 0, 0], "shades").len(), 5);
+    }
+
+    #[test]
+    fn edits_and_limits() {
+        let mut s = State::demo();
+        s.palettes.clear();
+        show(&mut s);
+        let n = s.palette.len();
+        s.colour = [0.1, 0.2, 0.3, 1.0];
+        assert!(apply(&mut s, "Palette: add"));
+        assert_eq!(s.palette.len(), n + 1);
+        assert_eq!(s.palette[n].0, format!("Colour {}", n + 1));
+        assert!(apply(&mut s, &format!("Palette: rename {n} Skin shadow")));
+        assert_eq!(s.palette[n].0, "Skin shadow");
+        s.colour = [1.0, 0.0, 0.0, 1.0];
+        assert!(apply(&mut s, &format!("Palette: set {n}")));
+        assert_eq!(s.palette[n].1, [1.0, 0.0, 0.0, 1.0]);
+        assert!(apply(&mut s, &format!("Palette: remove {n}")));
+        assert_eq!(s.palette.len(), n);
+        assert!(apply(&mut s, "Palette: new Hero"));
+        assert_eq!(
+            (s.palette_name.as_str(), s.palette.len(), s.palette_at),
+            ("Hero", 0, 1)
+        );
+        assert!(apply(&mut s, "Palette: next"));
+        assert_eq!(s.palette_at, 0);
+        assert!(apply(&mut s, "Palette: previous"));
+        assert!(apply(&mut s, "Palette: rename-palette   "));
+        assert_eq!(s.palette_name, "Hero", "an empty name changes nothing");
+        assert!(apply(&mut s, "Palette: delete"));
+        assert_eq!(s.palettes.len(), 1);
+        for _ in 0..40 {
+            apply(&mut s, "Palette: new");
+        }
+        assert_eq!(s.palettes.len(), MAX_PALETTES);
+        assert!(!apply(&mut s, "Palette: nothing"));
+    }
+
+    #[test]
+    fn flat_colours_leave_out_paper_lines_and_edges() {
+        // a 40×20 sheet: white paper, a red half and a blue half, a black line between
+        let (w, h) = (40, 20);
+        let mut px = vec![255u8; w * h * 4];
+        for y in 2..18 {
+            for x in 2..38 {
+                let c: [u8; 3] = if x < 19 {
+                    [200, 40, 40]
+                } else if x > 20 {
+                    [40, 60, 200]
+                } else {
+                    [0, 0, 0]
+                };
+                px[(y * w + x) * 4..(y * w + x) * 4 + 3].copy_from_slice(&c);
+            }
+        }
+        let c = flat_colours(&px, w, h, 12, 0.004);
+        assert_eq!(c.len(), 2, "{c:?}");
+        assert!(c.contains(&[200, 40, 40]) && c.contains(&[40, 60, 200]));
+    }
+}

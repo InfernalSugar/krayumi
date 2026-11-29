@@ -1523,3 +1523,354 @@ fn adjust_previews_off_the_thread_applies_and_cancels() {
     assert!(s.adjust.is_none());
     assert!(s.project.note.contains("can't be adjusted"));
 }
+
+// ---- batch 7: the fill's options, the lasso fill's, colour fill, colour flow ----
+
+/// The demo's sheet with its drawings empty (Clean: drawings on frames 1–6, 7–12…).
+fn sheet_engine() -> (Engine, State) {
+    let mut s = State::demo();
+    s.sheet.demo = false;
+    s.frame = 0;
+    s.onion = false;
+    s.workspace = crate::state::Workspace::Colour;
+    let mut e = Engine::new(400, 300);
+    e.tick(&mut s, std::time::Instant::now());
+    (e, s)
+}
+
+fn go_to(e: &mut Engine, s: &mut State, f: u32) {
+    assert!(e.apply(s, &Action::GoToFrame(f)));
+    crate::shell::engine::frames::picture(e, s);
+}
+
+fn layer_alpha(e: &Engine, id: u32, x: u32, y: u32) -> u8 {
+    let w = e.painter.width();
+    e.painter.layer_rgba(id)[((y * w + x) * 4 + 3) as usize]
+}
+
+#[test]
+fn fill_tolerance_and_this_layer_only() {
+    let (mut e, mut s) = sheet_engine();
+    // a ring on the lines' layer, then a new layer to colour on
+    ring(&mut e, &mut s, [100.0, 100.0, 200.0, 200.0]);
+    let lines = e.painter.active_layer();
+    e.apply(&mut s, &Action::NewLayer);
+    let col = e.painter.active_layer();
+    assert_ne!(col, lines);
+    s.tool = Tool::Fill;
+    // this layer only: it's empty, so the whole layer fills
+    s.tooling.fill_all_layers = false;
+    click(&mut e, &mut s, (150.0, 150.0));
+    assert!(layer_alpha(&e, col, 20, 20) > 200, "everything filled");
+    assert!(e.painter.undo());
+    // what you see: only inside the ring
+    s.tooling.fill_all_layers = true;
+    click(&mut e, &mut s, (150.0, 150.0));
+    assert!(layer_alpha(&e, col, 150, 150) > 200);
+    assert_eq!(layer_alpha(&e, col, 20, 20), 0);
+    assert!(e.painter.undo());
+    // the lines from the reference layer, with what you see ignored (a block over it all on
+    // another layer doesn't stop it)
+    s.tooling.fill_ref = lines;
+    e.apply(&mut s, &Action::NewLayer);
+    block(&mut e, &mut s, [0.0, 0.0, 60.0, 300.0]);
+    colour::activate(&mut e, &mut s, col);
+    s.tool = Tool::Fill;
+    s.tooling.fill_across = false;
+    click(&mut e, &mut s, (150.0, 150.0));
+    assert!(layer_alpha(&e, col, 150, 150) > 200);
+    assert_eq!(
+        layer_alpha(&e, col, 20, 20),
+        0,
+        "inside the reference's lines"
+    );
+}
+
+#[test]
+fn lasso_fill_erases_smooths_and_places_corners() {
+    let (mut e, mut s) = engine();
+    s.workspace = crate::state::Workspace::Colour;
+    block(&mut e, &mut s, [40.0, 40.0, 200.0, 200.0]);
+    let id = e.painter.active_layer();
+    s.tool = Tool::Lasso;
+    // Erase mode cuts the shape out
+    s.tooling.lasso_erase = true;
+    drag(&mut e, &mut s, (60.0, 60.0), (120.0, 60.0));
+    e.pointer(&mut s, Phase::Down, at(60.0, 60.0));
+    for p in [(120.0, 60.0), (120.0, 120.0), (60.0, 120.0)] {
+        e.pointer(&mut s, Phase::Move, at(p.0, p.1));
+    }
+    e.pointer(&mut s, Phase::Up, at(60.0, 120.0));
+    assert_eq!(layer_alpha(&e, id, 90, 90), 0, "cut out");
+    assert!(layer_alpha(&e, id, 150, 150) > 200);
+    // Alt as it ends flips it back to a fill
+    s.tooling.alt = true;
+    e.pointer(&mut s, Phase::Down, at(70.0, 70.0));
+    for p in [(110.0, 70.0), (110.0, 110.0), (70.0, 110.0)] {
+        e.pointer(&mut s, Phase::Move, at(p.0, p.1));
+    }
+    e.pointer(&mut s, Phase::Up, at(70.0, 110.0));
+    s.tooling.alt = false;
+    assert!(layer_alpha(&e, id, 90, 90) > 200, "filled again");
+    // point by point: a click starts it, clicks place corners, Backspace takes one back,
+    // Enter closes; the edges soft unless Hard edges
+    s.tooling.lasso_erase = false;
+    let (mut e, mut s) = engine();
+    s.workspace = crate::state::Workspace::Colour;
+    s.tool = Tool::Lasso;
+    let id = e.painter.active_layer();
+    let before = e.painter.layer_rgba(id);
+    let mut ms = 0;
+    let mut tap = |e: &mut Engine, s: &mut State, p: (f32, f32)| {
+        ms += 1000;
+        let mut a = at(p.0, p.1);
+        a.ms = ms;
+        e.pointer(s, Phase::Down, a);
+        e.pointer(s, Phase::Up, a);
+    };
+    tap(&mut e, &mut s, (250.5, 50.5));
+    assert!(s.tooling.poly);
+    for p in [(350.5, 50.5), (300.0, 280.0), (350.5, 150.5)] {
+        tap(&mut e, &mut s, p);
+    }
+    other(&mut e, &mut s, "Lasso: back");
+    assert_eq!(s.tooling.lasso.len(), 3);
+    tap(&mut e, &mut s, (250.5, 150.5));
+    other(&mut e, &mut s, "Lasso: close");
+    let l = e.painter.layer_rgba(id);
+    let a = |l: &[u8], x: usize, y: usize| l[(y * 400 + x) * 4 + 3];
+    assert!(a(&l, 300, 100) > 200 && a(&l, 380, 200) == a(&before, 380, 200));
+    // a soft edge on the slanted side (the square's edges sit on pixel middles)
+    assert!(
+        a(&l, 250, 100) > 0 && a(&l, 250, 100) < 255,
+        "{}",
+        a(&l, 250, 100)
+    );
+}
+
+#[test]
+fn colour_fill_fills_each_selection_and_follows_the_colour() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    let id = e.painter.active_layer();
+    s.tool = Tool::Select;
+    s.tooling.select_fill = true;
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    drag(&mut e, &mut s, (300.0, 200.0), (380.0, 280.0));
+    let rgba = |e: &Engine| {
+        let l = e.painter.layer_rgba(id);
+        let i = (240 * 400 + 340) * 4;
+        [l[i], l[i + 1], l[i + 2], l[i + 3]]
+    };
+    assert_eq!(rgba(&e), [255, 0, 0, 255]);
+    // another colour: the fill changes, still one step
+    s.colour = [0.0, 0.0, 1.0, 1.0];
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(rgba(&e), [0, 0, 255, 255]);
+    assert!(e.painter.undo());
+    assert_eq!(rgba(&e)[3], 0, "one undo takes it all");
+    // Alt+click with the brush picks the colour
+    assert!(e.painter.redo());
+    s.tool = Tool::Brush;
+    s.colour = [0.0, 1.0, 0.0, 1.0];
+    s.tooling.alt = true;
+    click(&mut e, &mut s, (340.0, 240.0));
+    s.tooling.alt = false;
+    assert!(s.colour[2] > 0.9 && s.colour[1] < 0.1, "{:?}", s.colour);
+}
+
+#[test]
+fn a_fill_on_a_line_layer_goes_under_it_and_colour_layers_set_up() {
+    let (mut e, mut s) = sheet_engine();
+    e.apply(&mut s, &Action::NewLayer);
+    let line = e.painter.active_layer();
+    let mut p = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == line)
+        .unwrap()
+        .props
+        .clone();
+    p.name = "Ink".into();
+    e.painter.set_layer_props(line, p, false);
+    assert!(e.painter.set_lines_silent(line, true));
+    // (the ring painted on the line layer as pixels: the fill reads them)
+    ring(&mut e, &mut s, [100.0, 100.0, 200.0, 200.0]);
+    e.tick(&mut s, std::time::Instant::now());
+    let n = e.painter.layers().len();
+    s.tool = Tool::Fill;
+    // a plain layer right under the lines: the colour goes there
+    let below = {
+        let ls = e.painter.layers();
+        ls[ls.iter().position(|l| l.id == line).unwrap() - 1].id
+    };
+    click(&mut e, &mut s, (150.0, 150.0));
+    assert_eq!(e.painter.layers().len(), n);
+    assert!(layer_alpha(&e, below, 150, 150) > 200);
+    assert_eq!(layer_alpha(&e, line, 150, 150), 0);
+    assert!(e.painter.undo());
+    // locked: a new Colour layer under the lines takes it
+    let mut p = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == below)
+        .unwrap()
+        .props
+        .clone();
+    p.locked = true;
+    e.painter.set_layer_props(below, p, false);
+    e.tick(&mut s, std::time::Instant::now());
+    colour::activate(&mut e, &mut s, line);
+    let edits = e.painter.edits();
+    click(&mut e, &mut s, (150.0, 150.0));
+    let ls = e.painter.layers();
+    assert_eq!(ls.len(), n + 1, "a Colour layer made");
+    let at = ls.iter().position(|l| l.id == line).unwrap();
+    let colour = ls[at - 1].id;
+    assert_eq!(ls[at - 1].props.name, "Colour");
+    assert_eq!(
+        e.painter.active_layer(),
+        line,
+        "the lines stay the ones drawn on"
+    );
+    assert!(layer_alpha(&e, colour, 150, 150) > 200);
+    assert_eq!(layer_alpha(&e, colour, 20, 20), 0);
+    let _ = edits;
+    assert!(e.painter.undo());
+    assert_eq!(
+        e.painter.layers().len(),
+        n,
+        "one undo takes the layer and its fill"
+    );
+    // Set up colour layers on the lines
+    let n = e.painter.layers().len();
+    other(&mut e, &mut s, "Set up colour layers");
+    let ls = e.painter.layers();
+    assert_eq!(ls.len(), n + 4);
+    let names: Vec<&str> = ls.iter().map(|l| l.props.name.as_str()).collect();
+    let i = names.iter().position(|n| *n == "Ink").unwrap();
+    assert_eq!(
+        names[i - 3..=i + 1],
+        [
+            "Colour (Ink)",
+            "Shadow (Ink)",
+            "Highlight (Ink)",
+            "Ink",
+            "Tone lines (Ink)"
+        ]
+    );
+    assert!(ls[i - 2].props.clip && ls[i - 2].props.blend == brush::Blend::Multiply);
+    assert!(ls[i - 1].props.clip && ls[i - 1].props.blend == brush::Blend::Screen);
+    assert_eq!(
+        s.stages.get(&ls[i - 3].id).map(String::as_str),
+        Some("flats")
+    );
+    assert_eq!(
+        s.stages.get(&ls[i + 1].id).map(String::as_str),
+        Some("tone")
+    );
+    assert_eq!(s.stages.get(&line).map(String::as_str), Some("clean"));
+    assert_eq!(e.painter.active_layer(), ls[i - 3].id);
+    assert_eq!((s.tool, s.tooling.fill_ref), (Tool::Fill, line));
+    // one undo takes it all
+    e.tick(&mut s, std::time::Instant::now());
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert_eq!(e.painter.layers().len(), n);
+}
+
+#[test]
+fn a_fill_carries_through_the_next_frames() {
+    let (mut e, mut s) = sheet_engine();
+    let clean = s.sheet.tracks[0].layer;
+    // the lines: a ring on drawing 1 (frames 1–6), the same ring moved on drawing 2 (7–12)
+    colour::activate(&mut e, &mut s, clean);
+    ring(&mut e, &mut s, [100.0, 100.0, 200.0, 200.0]);
+    e.tick(&mut s, std::time::Instant::now());
+    go_to(&mut e, &mut s, 6);
+    ring(&mut e, &mut s, [120.0, 110.0, 220.0, 210.0]);
+    e.tick(&mut s, std::time::Instant::now());
+    go_to(&mut e, &mut s, 0);
+    // colour on a new layer, its lines from Clean, carried on
+    e.apply(&mut s, &Action::NewLayer);
+    let col = e.painter.active_layer();
+    let ci = s.sheet.tracks.iter().position(|t| t.layer == col).unwrap();
+    s.tool = Tool::Fill;
+    s.tooling.fill_ref = clean;
+    s.tooling.fill_across = true;
+    s.colour = [0.2, 0.6, 0.9, 1.0];
+    let ls = e.painter.edits();
+    click(&mut e, &mut s, (150.0, 150.0));
+    e.tick(&mut s, std::time::Instant::now());
+    let t = &s.sheet.tracks[ci];
+    let (d0, d1) = (t.drawing_at(0), t.drawing_at(6));
+    assert!(
+        d0 != 0 && d1 != 0 && d0 != d1,
+        "a colour drawing for each line drawing"
+    );
+    assert_eq!(t.drawing_at(5), d0, "held as the lines");
+    let a = |e: &mut Engine, d: u32, x: usize, y: usize| e.drawing_rgba(d)[(y * 400 + x) * 4 + 3];
+    assert!(a(&mut e, d1, 205, 200) > 200, "the moved ring's inside");
+    assert_eq!(a(&mut e, d1, 110, 105), 0, "outside the moved ring");
+    assert!(
+        s.project.note.starts_with("Filled on"),
+        "{}",
+        s.project.note
+    );
+    // one undo: the fills and the colour drawings' timing
+    let _ = ls;
+    assert!(e.apply(&mut s, &Action::Undo));
+    let t = &s.sheet.tracks[ci];
+    assert_eq!(t.drawing_at(6), 0, "the timing undone too: {:?}", t.cels);
+    assert_eq!(t.drawing_at(0), 0, "{:?}", t.cels);
+}
+
+#[test]
+fn a_dropped_colour_fills_spreads_and_carries_on() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    let id = e.painter.active_layer();
+    // a soft grey square on white: a low spread stops at it, a high one goes over it
+    e.apply(&mut s, &Action::NewLayer);
+    s.colour = [0.85, 0.85, 0.85, 1.0];
+    block(&mut e, &mut s, [100.0, 100.0, 200.0, 200.0]);
+    let _ = id;
+    e.apply(&mut s, &Action::NewLayer);
+    let col = e.painter.active_layer();
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    s.tooling.fill_tolerance = 0.02;
+    other(&mut e, &mut s, "Colour drop: 1 0 0 1 20 20");
+    assert!(layer_alpha(&e, col, 20, 20) > 200, "filled where dropped");
+    assert_eq!(layer_alpha(&e, col, 150, 150), 0, "not over the grey");
+    assert_eq!(
+        s.colour,
+        [0.0, 0.0, 0.0, 1.0],
+        "the colour painted with stays"
+    );
+    assert!(s.tooling.dropped.is_some());
+    other(&mut e, &mut s, "Colour drop: spread 0.4");
+    assert!(layer_alpha(&e, col, 150, 150) > 200, "spread over the grey");
+    assert!(e.painter.undo());
+    assert_eq!(
+        layer_alpha(&e, col, 20, 20),
+        0,
+        "the drop and its spread: one step"
+    );
+    // Continue filling: a press fills with the dropped colour, until Done
+    other(&mut e, &mut s, "Colour drop: 0 0 1 1 20 20");
+    other(&mut e, &mut s, "Colour drop: continue");
+    assert!(s.tooling.drop_continue.is_some() && s.tooling.dropped.is_none());
+    s.tool = Tool::Brush;
+    s.tooling.drop_continue = s.tooling.drop_continue.map(|(c, _)| (c, Tool::Brush));
+    click(&mut e, &mut s, (150.0, 150.0));
+    let l = e.painter.layer_rgba(col);
+    let i = (150 * 400 + 150) * 4;
+    assert_eq!(
+        &l[i..i + 4],
+        &[0, 0, 255, 255],
+        "a press fills, the brush doesn't paint"
+    );
+    other(&mut e, &mut s, "Colour drop: done");
+    assert!(s.tooling.drop_continue.is_none());
+}

@@ -307,17 +307,27 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
         .position(|&id| id == m.active_layer)
         .unwrap_or(0);
     s.cut_name = cut.name.clone();
-    match m.timeline.palettes.first() {
-        Some(p) => {
-            s.palette_name = p.name.clone();
-            s.palette = p
+    // every palette (the first one shown)
+    s.palettes = m
+        .timeline
+        .palettes
+        .iter()
+        .take(crate::shell::palettes::MAX_PALETTES)
+        .map(|p| {
+            let cs = p
                 .colours
                 .iter()
+                .take(crate::shell::palettes::MAX_COLOURS)
                 .filter_map(|c| Some((c.name.clone(), hex_colour(&c.hex)?)))
                 .collect();
-        }
-        None => (s.palette_name, s.palette) = super::default_palette(),
+            (p.name.clone(), cs)
+        })
+        .collect();
+    if s.palettes.is_empty() {
+        s.palettes.push(super::default_palette());
     }
+    s.palette_at = 0;
+    crate::shell::palettes::show(s);
     if let Some(c) = extra
         .get("color")
         .and_then(|v| v.as_str())

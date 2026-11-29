@@ -11,6 +11,7 @@
 //! Positions are the document's pixels. The interface ([`overlay`]) never touches the
 //! engine: it changes [`ToolsUi`] and pushes [`Action::Other`]s, carried out here.
 
+pub mod colour;
 pub mod geom;
 pub mod guides;
 pub mod overlay;
@@ -245,6 +246,27 @@ pub struct ToolsUi {
     /// the lasso clicked point by point (each click a corner; the first point or Enter
     /// closes it)
     pub poly: bool,
+    /// which of the lasso's points are corners (clicked: straight edges meet there)
+    pub lasso_corner: Vec<bool>,
+    /// the lasso fill: cut the shape out instead (Alt flips it), smoothing of its freehand
+    /// parts (0–1), hard edges
+    pub lasso_erase: bool,
+    pub lasso_smoothing: f32,
+    pub lasso_hard: bool,
+    /// the Fill: tolerance (0–0.6), what you see or this layer, the lines from another
+    /// layer (0: none), carried on through the next frames
+    pub fill_tolerance: f32,
+    pub fill_all_layers: bool,
+    pub fill_ref: u32,
+    pub fill_across: bool,
+    /// colour fill: each selection fills with the colour as it's made
+    pub select_fill: bool,
+    /// the last colour fill can still change (its colour, opacity)
+    pub fill_live: Option<([u8; 3], f32)>,
+    /// a colour dropped on the drawing, its spread still adjustable; "Continue filling":
+    /// presses fill with it (while the tool it began with stays)
+    pub dropped: Option<colour::Dropped>,
+    pub drop_continue: Option<([f32; 4], Tool)>,
 }
 
 impl Default for ToolsUi {
@@ -288,6 +310,18 @@ impl Default for ToolsUi {
             feather_px: 16.0,
             grow_px: 4.0,
             poly: false,
+            lasso_corner: Vec::new(),
+            lasso_erase: false,
+            lasso_smoothing: 0.0,
+            lasso_hard: false,
+            fill_tolerance: 0.12,
+            fill_all_layers: true,
+            fill_ref: 0,
+            fill_across: false,
+            select_fill: false,
+            fill_live: None,
+            dropped: None,
+            drop_continue: None,
             alt: false,
             memo: overlay::Memo::default(),
         }
@@ -368,6 +402,8 @@ enum Drag {
     Lasso {
         op: u8,
     },
+    /// a freehand run dragged while a lasso is placed point by point
+    LassoRun,
     /// liquifying: where the pointer was
     Liquify {
         last: (f32, f32),
@@ -424,6 +460,8 @@ pub struct Tools {
     text_base: Option<Vec<u8>>,
     /// the floating pixels are a paste (on no layer until kept), not lifted
     pasting: bool,
+    /// a press taken by "Continue filling" (its moves and letting go are too)
+    pub drop_press: bool,
 }
 
 impl std::fmt::Debug for Tools {
@@ -493,7 +531,7 @@ fn ellipse_points(r: [f32; 4]) -> Vec<(f32, f32)> {
 }
 
 /// The colour as the painter takes it.
-fn rgb(s: &State) -> [u8; 3] {
+pub(super) fn rgb(s: &State) -> [u8; 3] {
     let [r, g, b, _] = s.colour.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
     [r, g, b]
 }
@@ -503,7 +541,7 @@ pub fn stroke_opacity(s: &State) -> f32 {
     opacity(s)
 }
 
-fn opacity(s: &State) -> f32 {
+pub(super) fn opacity(s: &State) -> f32 {
     (s.panel.opacity / 100.0).clamp(super::brushes::OPACITY_MIN, 1.0)
 }
 
@@ -569,7 +607,22 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
     }
     match (s.tool, phase) {
         (Tool::Fill, Phase::Down) => {
-            fill_at(e, s, at);
+            let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+            if at.0 < 0.0 || at.1 < 0.0 || at.0 >= w || at.1 >= h {
+                return;
+            }
+            let on_lines = e
+                .painter
+                .layers()
+                .iter()
+                .any(|l| l.id == e.painter.active_layer() && l.props.lines)
+                && !e.painter.is_editing_mask();
+            let xy = (at.0 as u32, at.1 as u32);
+            if on_lines {
+                colour::fill_under_lines(e, s, xy);
+            } else if fill_at(e, s, at) && s.tooling.fill_ref != 0 {
+                colour::carry(e, s, xy);
+            }
         }
         (Tool::Eyedropper, Phase::Down) => {
             e.tools.drag = Drag::Pick;
@@ -615,7 +668,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                     e.painter.select_colour_range(x, y, tol, all, op)
                 };
                 if done {
-                    refresh_selection(e, s);
+                    selected(e, s, op);
                 }
             }
         }
@@ -623,16 +676,47 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
         (Tool::Lasso, Phase::Down) if s.tooling.poly => {
             let near = 10.0 / s.view.zoom.max(1e-3);
             let first = s.tooling.lasso.first().copied().unwrap_or(at);
-            if s.tooling.lasso.len() >= 3 && (at.0 - first.0).hypot(at.1 - first.1) <= near {
+            // (a double-click closes it too)
+            let twice = p.ms.saturating_sub(s.tooling.memo.lasso_click) < 400
+                && s.tooling
+                    .lasso
+                    .last()
+                    .is_some_and(|l| (at.0 - l.0).hypot(at.1 - l.1) <= near);
+            s.tooling.memo.lasso_click = p.ms;
+            if (s.tooling.lasso.len() >= 3 && (at.0 - first.0).hypot(at.1 - first.1) <= near)
+                || (twice && s.tooling.lasso.len() >= 3)
+            {
                 lasso_close(e, s);
             } else {
                 s.tooling.lasso.push(at);
+                s.tooling.lasso_corner.push(true);
+                e.tools.drag = Drag::LassoRun;
             }
         }
-        (Tool::Lasso, Phase::Move | Phase::Up) if s.tooling.poly => {}
+        // a drag while placing it: a freehand run, its end a corner
+        (Tool::Lasso, Phase::Move) if s.tooling.poly => {
+            if matches!(e.tools.drag, Drag::LassoRun) {
+                let last = s.tooling.lasso.last().copied().unwrap_or(at);
+                let step = (1.0 / s.view.zoom.max(1e-3)).max(1.0);
+                if (at.0 - last.0).hypot(at.1 - last.1) >= step.max(4.0 / s.view.zoom.max(1e-3)) {
+                    s.tooling.lasso.push(at);
+                    s.tooling.lasso_corner.push(false);
+                }
+            }
+        }
+        (Tool::Lasso, Phase::Up) if s.tooling.poly => {
+            if matches!(std::mem::take(&mut e.tools.drag), Drag::LassoRun)
+                && let Some(c) = s.tooling.lasso_corner.last_mut()
+            {
+                *c = true;
+            }
+        }
         (Tool::Lasso, Phase::Down) => {
             e.tools.drag = Drag::Lasso { op: op(s) };
             s.tooling.lasso = vec![at];
+            s.tooling.lasso_corner = vec![false];
+            s.tooling.memo.lasso_alt = s.tooling.alt;
+            s.tooling.memo.lasso_click = p.ms;
         }
         (Tool::Lasso, Phase::Move) => {
             if matches!(e.tools.drag, Drag::Lasso { .. }) {
@@ -641,6 +725,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                 let step = (1.0 / s.view.zoom.max(1e-3)).max(1.0);
                 if (at.0 - last.0).hypot(at.1 - last.1) >= step {
                     s.tooling.lasso.push(at);
+                    s.tooling.lasso_corner.push(false);
                 }
             }
         }
@@ -651,11 +736,13 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                 let still = 3.0 / s.view.zoom.max(1e-3);
                 if s.tooling.lasso.len() <= 2 && (at.0 - first.0).hypot(at.1 - first.1) <= still {
                     s.tooling.lasso = vec![first];
+                    s.tooling.lasso_corner = vec![true];
                     s.tooling.poly = true;
                     s.tooling.memo.poly_op = op;
                     return;
                 }
                 s.tooling.lasso.push(at);
+                s.tooling.lasso_corner.push(false);
                 let pts = std::mem::take(&mut s.tooling.lasso);
                 lasso_done(e, s, &pts, op);
             }
@@ -988,6 +1075,21 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         }
         // the point-by-point lasso closed (Enter)
         "Lasso: close" => lasso_close(e, s),
+        "Set up colour layers" => colour::setup_colour(e, s),
+        n if n.starts_with("Colour drop: ") => {
+            colour::drop_action(e, s, n);
+        }
+        "Lasso: back" => {
+            let t = &mut s.tooling;
+            geom::lasso_back(&mut t.lasso, &mut t.lasso_corner);
+            if t.lasso.len() <= 1 && t.lasso_corner.first() != Some(&true) {
+                t.lasso.clear();
+            }
+            if t.lasso.is_empty() {
+                t.poly = false;
+                t.lasso_corner.clear();
+            }
+        }
         // the Pen's path drawn with the brush (one stroke, one undo step), filled with the
         // colour, a point taken back, or let go
         "Pen: stroke" => {
@@ -1276,7 +1378,7 @@ pub fn paint_scale(s: &State) -> f32 {
 
 // ---- fill and eyedropper ----
 
-fn fill_at(e: &mut Engine, s: &State, at: (f32, f32)) -> bool {
+pub(super) fn fill_at(e: &mut Engine, s: &State, at: (f32, f32)) -> bool {
     let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
     if at.0 < 0.0 || at.1 < 0.0 || at.0 >= w || at.1 >= h {
         return false;
@@ -1284,15 +1386,26 @@ fn fill_at(e: &mut Engine, s: &State, at: (f32, f32)) -> bool {
     // the design's "close gaps 4 px"; "fill under the lines" tucks the paint 2 px under them
     let gap = if s.panel.close_gaps { 4 } else { 0 };
     let grow = if s.panel.fill_under { 2 } else { 0 };
-    e.painter.fill(
+    let t = &s.tooling;
+    // (a reference layer that's gone stops counting)
+    let reference: Vec<u32> = e
+        .painter
+        .layers()
+        .iter()
+        .any(|l| l.id == t.fill_ref)
+        .then_some(t.fill_ref)
+        .into_iter()
+        .collect();
+    e.painter.fill_from(
         at.0 as u32,
         at.1 as u32,
         rgb(s),
         opacity(s),
-        0.12,
-        true,
+        t.fill_tolerance,
+        t.fill_all_layers,
         grow,
         gap,
+        &reference,
     )
 }
 
@@ -1315,6 +1428,68 @@ fn pick(e: &mut Engine, s: &mut State, at: (f32, f32)) {
 }
 
 // ---- the selection ----
+
+/// A selection made with a selection tool (`op` as made): with colour fill on, it fills
+/// (added to, taken from or crossed with the last fill's selection: that fill changes).
+fn selected(e: &mut Engine, s: &mut State, op: u8) {
+    refresh_selection(e, s);
+    if !s.tooling.select_fill {
+        return;
+    }
+    let (c, o) = (rgb(s), opacity(s));
+    if op != 0 && s.tooling.fill_live.is_some() && e.painter.selection_fill_live() {
+        e.painter.refill_selection(c, o);
+        s.tooling.fill_live = Some((c, o));
+    } else if e.painter.fill_selection(c, o) {
+        s.tooling.fill_live = Some((c, o));
+    }
+}
+
+/// Each frame: another colour while the colour fill can still change changes it too;
+/// colour fill off, or another tool, keeps the fill as it is.
+pub fn keep_fill(e: &mut Engine, s: &mut State) {
+    let Some(was) = s.tooling.fill_live else {
+        return;
+    };
+    let selecting = matches!(s.tool, Tool::Select | Tool::Wand | Tool::Eyedropper)
+        || (s.tool == Tool::Lasso && s.workspace != Workspace::Colour);
+    if !s.tooling.select_fill || !selecting || !e.painter.selection_fill_live() {
+        s.tooling.fill_live = None;
+        return;
+    }
+    let now = (rgb(s), opacity(s));
+    if now != was && e.painter.refill_selection(now.0, now.1) {
+        s.tooling.fill_live = Some(now);
+    }
+}
+
+/// Alt+click with a painting tool (or the Fill) picks the colour, as the current app's;
+/// a drag goes on picking. Whether the pointer was taken.
+pub fn alt_pick(e: &mut Engine, s: &mut State, phase: Phase, at: (f32, f32)) -> bool {
+    let picking = matches!(e.tools.drag, Drag::Pick) && s.tool != Tool::Eyedropper;
+    match phase {
+        Phase::Down
+            if s.tooling.alt
+                && matches!(
+                    s.tool,
+                    Tool::Brush | Tool::Eraser | Tool::Fill | Tool::Smudge | Tool::Gradient
+                ) =>
+        {
+            e.tools.drag = Drag::Pick;
+            pick(e, s, at);
+            true
+        }
+        Phase::Move if picking => {
+            pick(e, s, at);
+            true
+        }
+        Phase::Up if picking => {
+            e.tools.drag = Drag::None;
+            true
+        }
+        _ => false,
+    }
+}
 
 /// The outline and box the interface shows follow the painter's selection.
 fn refresh_selection(e: &Engine, s: &mut State) {
@@ -1342,7 +1517,7 @@ fn select_rect(e: &mut Engine, s: &mut State, r: [f32; 4], op: u8) {
         return;
     }
     e.painter.set_selection(&mask, op);
-    refresh_selection(e, s);
+    selected(e, s, op);
 }
 
 /// A polygon (an ellipse's) made the selection, by `op`.
@@ -1353,7 +1528,7 @@ fn select_polygon(e: &mut Engine, s: &mut State, pts: &[(f32, f32)], op: u8) {
         return;
     }
     e.painter.set_selection(&mask, op);
-    refresh_selection(e, s);
+    selected(e, s, op);
 }
 
 /// The point-by-point lasso closed: its corners, as a lasso drawn.
@@ -1364,23 +1539,42 @@ fn lasso_close(e: &mut Engine, s: &mut State) {
         let op = s.tooling.memo.poly_op;
         lasso_done(e, s, &pts, op);
     }
+    s.tooling.lasso_corner.clear();
 }
 
 fn lasso_done(e: &mut Engine, s: &mut State, pts: &[(f32, f32)], op: u8) {
     let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
-    let (mask, any) = geom::fill_polygon(pts, w, h);
-    // the Colour workspace's lasso fills; elsewhere it selects
+    let corner = std::mem::take(&mut s.tooling.lasso_corner);
+    // the Colour workspace's lasso fills (or cuts out: Alt as it began or ends flips it),
+    // smoothed, with the symmetry's copies; elsewhere it selects
     if s.workspace == Workspace::Colour {
-        if any {
-            e.painter.fill_mask(&mask, rgb(s), opacity(s));
+        let t = &s.tooling;
+        let radius = t.lasso_smoothing * 40.0 / s.view.zoom.max(0.01);
+        let outline = geom::lasso_outline(pts, &corner, radius);
+        let mut shapes = vec![outline.clone()];
+        if let Some(sym) = symmetry_of(s) {
+            let at: Vec<Vec<(f32, f32)>> = outline.iter().map(|p| sym.copies(p.0, p.1)).collect();
+            for k in 0..at.first().map_or(0, |c| c.len()) {
+                shapes.push(at.iter().map(|c| c[k]).collect());
+            }
         }
+        let (mask, any) = geom::coverage(&shapes, w, h, t.lasso_hard);
+        if any {
+            if t.lasso_erase != (t.alt || t.memo.lasso_alt) {
+                e.painter.erase_mask(&mask);
+            } else {
+                e.painter.fill_mask(&mask, rgb(s), opacity(s));
+            }
+        }
+        s.tooling.memo.lasso_alt = false;
         return;
     }
+    let (mask, any) = geom::fill_polygon(pts, w, h);
     if !any && op != 0 {
         return;
     }
     e.painter.set_selection(&mask, op);
-    refresh_selection(e, s);
+    selected(e, s, op);
 }
 
 // ---- the clipboard ----
@@ -1517,7 +1711,7 @@ pub fn import_picture(e: &mut Engine, s: &mut State, name: &str, w: u32, h: u32,
 }
 
 /// A new layer above the active one, named `name`, made the active one.
-fn new_named_layer(e: &mut Engine, s: &mut State, name: &str) {
+pub(super) fn new_named_layer(e: &mut Engine, s: &mut State, name: &str) {
     super::frames::apply(e, s, &Action::NewLayer);
     let id = e.painter.active_layer();
     if let Some(l) = e.painter.layers().iter().find(|l| l.id == id) {
@@ -2097,6 +2291,11 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
 
 /// The painter's symmetry as the guides have it (its mode, copies and centre).
 fn painter_symmetry(e: &mut Engine, s: &State) {
+    e.painter.set_symmetry(symmetry_of(s));
+}
+
+/// The symmetry the guides set, as the painter takes it.
+fn symmetry_of(s: &State) -> Option<Symmetry> {
     let g = &s.tooling.guides.symmetry;
     let mode = match s.tooling.symmetry() {
         Sym::Off => None,
@@ -2105,11 +2304,11 @@ fn painter_symmetry(e: &mut Engine, s: &State) {
         Sym::Both => Some(SymmetryMode::Quadrant),
         Sym::Radial => Some(SymmetryMode::Radial(g.n.clamp(2.0, 24.0) as u32)),
     };
-    e.painter.set_symmetry(mode.map(|mode| Symmetry {
+    mode.map(|mode| Symmetry {
         mode,
         cx: g.c[0],
         cy: g.c[1],
-    }));
+    })
 }
 
 // ---- shapes ----

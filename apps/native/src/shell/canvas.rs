@@ -254,6 +254,17 @@ fn pill(s: &State) -> (String, String, &'static str) {
         Tool::Lasso if s.workspace != Workspace::Colour => {
             return ("Lasso select".into(), mode.into(), "Selection settings");
         }
+        Tool::Lasso => {
+            let how = if t.lasso_erase { "erase" } else { "fill" };
+            let more = [
+                (t.lasso_smoothing > 0.0)
+                    .then(|| format!("smoothing {}%", (t.lasso_smoothing * 100.0).round())),
+                t.lasso_hard.then(|| "hard edges".to_string()),
+            ];
+            let mut how = vec![how.to_string()];
+            how.extend(more.into_iter().flatten());
+            return ("Lasso fill".into(), how.join(" · "), "Lasso fill settings");
+        }
         Tool::Smudge => {
             return (
                 format!(
@@ -491,6 +502,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     // one inside it), their keys
     crate::shell::scenes_ui::overlay(f, card, card.inset(12.0), s);
     crate::shell::engine::tools::overlay::draw(f, card, s);
+    drop_card(f, card, s);
     let review = s.workspace == Workspace::Review;
     let hints = s.tooling.clone();
     let hint = |item: &str, fallback: &str| {
@@ -660,4 +672,92 @@ pub fn cursor_quads(
     out.into_iter()
         .map(|q| q.clip(clip).scaled(scale))
         .collect()
+}
+
+/// After a colour drop: Spread (how far the colour goes: it fills again as it moves),
+/// Continue filling (presses fill with it), Done; while continuing, a note with Done.
+fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
+    use pencilpilot_ui::ui::Kind;
+    let t = f.theme();
+    if let Some((c, _)) = s.tooling.drop_continue {
+        let r = Rect::new(
+            card.x + (card.w - 300.0) / 2.0,
+            card.bottom() - 70.0,
+            300.0,
+            52.0,
+        );
+        f.overlay(|f| {
+            f.block(r);
+            f.put(
+                Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                    .radius(26.0)
+                    .shadow(12.0),
+            );
+            f.put(Quad::rect(r.x + 12.0, r.y + 12.0, 28.0, 28.0, c).radius(14.0));
+            let l = f.lay_out("Tap to fill", &Style::body(13.0, t.ink).weight(600), None);
+            f.put_text(&l, r.x + 50.0, r.y + (r.h - l.height) / 2.0);
+            f.row_in(
+                Rect::new(r.right() - 96.0, r.y + 4.0, 88.0, 44.0),
+                0.0,
+                |f| {
+                    if f.button("canvas/drop-done", "Done", Kind::Secondary)
+                        .clicked
+                    {
+                        s.actions.push(Action::Other("Colour drop: done".into()));
+                    }
+                },
+            );
+        });
+        return;
+    }
+    let Some(d) = s.tooling.dropped else {
+        return;
+    };
+    let (sx, sy) = s.view.to_screen(card.inset(12.0), d.at.0, d.at.1);
+    let (w, h) = (260.0, 132.0);
+    let r = Rect::new(
+        (sx - w / 2.0).clamp(card.x + 8.0, card.right() - w - 8.0),
+        (sy + 18.0).clamp(card.y + 8.0, card.bottom() - h - 8.0),
+        w,
+        h,
+    );
+    let mut tol = d.tol;
+    let mut act = None;
+    f.overlay(|f| {
+        f.block(r);
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                .radius(18.0)
+                .border(1.0, t.line)
+                .shadow(14.0),
+        );
+        f.column_in(r.inset(14.0), 8.0, |f| {
+            let l = f.lay_out(
+                &format!("Spread {}%", (tol * 100.0).round()),
+                &Style::body(13.0, t.ink).weight(600),
+                None,
+            );
+            let row = f.alloc(0.0, l.height);
+            f.put_text(&l, row.x, row.y);
+            f.slider("canvas/drop-spread", &mut tol, 0.0, 0.6, w - 28.0);
+            f.row(8.0, |f| {
+                if f.button("canvas/drop-continue", "Continue filling", Kind::Secondary)
+                    .clicked
+                {
+                    act = Some("Colour drop: continue");
+                }
+                if f.button("canvas/drop-ok", "✓", Kind::Primary).clicked {
+                    act = Some("Colour drop: done");
+                }
+            });
+        });
+    });
+    if (tol - d.tol).abs() > 1e-3 {
+        let tol = (tol / 0.02).round() * 0.02;
+        s.actions
+            .push(Action::Other(format!("Colour drop: spread {tol}")));
+    }
+    if let Some(a) = act {
+        s.actions.push(Action::Other(a.into()));
+    }
 }

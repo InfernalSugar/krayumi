@@ -150,7 +150,15 @@ enum Asking {
     Open,
     SaveAs(Option<Then>),
     Import,
+    /// a model sheet whose flat colours make a palette
+    PalettePicture,
 }
+
+/// A model sheet read for its flat colours: its name and the colours, or why not.
+type FlatColours = Result<(String, Vec<[u8; 3]>), String>;
+
+/// The panel's "Palette from a picture…": a model sheet's flat colours as a new palette.
+pub const PALETTE_PICTURE: &str = "Palette: from picture";
 
 /// The sheet and settings as last saved (unsaved changes: they differ, or the painter's
 /// history moved).
@@ -220,6 +228,8 @@ pub struct Files {
     offer: Option<(PathBuf, Option<PathBuf>)>,
     /// a picture being read for Import (off the thread)
     importing: Option<listing::Pending<Imported>>,
+    /// a model sheet being read for its flat colours (its name, the colours)
+    palette_reading: Option<listing::Pending<FlatColours>>,
 }
 
 /// A save being written on another thread.
@@ -491,6 +501,22 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         SAVE_AS => {
             s.project.note.clear();
             ask_save_as(e, s, None);
+        }
+        PALETTE_PICTURE => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "A palette from a picture's flat colours (a model sheet)".into(),
+                    save: false,
+                    name: None,
+                    filters: vec![(
+                        "Pictures".into(),
+                        ["*.png", "*.jpg", "*.jpeg", "*.webp"]
+                            .map(String::from)
+                            .to_vec(),
+                    )],
+                });
+                e.files.dialog = Some((Asking::PalettePicture, a));
+            }
         }
         IMPORT => {
             s.project.note.clear();
@@ -1288,6 +1314,15 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 let (w, h) = (e.painter.width(), e.painter.height());
                 e.files.importing = Some(listing::Pending::start(move || read_picture(&p, w, h)));
             }
+            (Asking::PalettePicture, Some(p)) => {
+                e.files.palette_reading = Some(listing::Pending::start(move || {
+                    let (name, w, h, rgba) = read_picture(&p, 4096, 4096)?;
+                    let c = crate::shell::palettes::flat_colours(
+                        &rgba, w as usize, h as usize, 12, 0.004,
+                    );
+                    Ok((name, c))
+                }));
+            }
             (Asking::SaveAs(then), Some(mut p)) => {
                 if p.extension().is_none_or(|x| x != "ppstudio") {
                     p.as_mut_os_string().push(".ppstudio");
@@ -1339,6 +1374,18 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         }
         changed = true;
     }
+    // a model sheet's flat colours: a new palette
+    if let Some(r) = e.files.palette_reading.as_ref().and_then(|p| p.take()) {
+        e.files.palette_reading = None;
+        s.project.note = match r {
+            Ok((name, c)) if crate::shell::palettes::add_from(s, &name, &c) => {
+                format!("A palette of {} colours from {name}", c.len())
+            }
+            Ok(_) => "No flat colours found in that picture (or 32 palettes already).".into(),
+            Err(err) => format!("Couldn’t read that picture: {err}"),
+        };
+        changed = true;
+    }
     // File › Versions…'s list, read
     if let Some(v) = s.project.versions_loading.as_ref().and_then(|p| p.take()) {
         s.project.versions = Some(v);
@@ -1377,9 +1424,11 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
         .as_ref()
         .map(|_| now + Duration::from_millis(10));
     // (a list being read off the thread: picked up soon after)
-    let loading =
-        (s.project.versions_loading.is_some() || s.home.loading() || e.files.importing.is_some())
-            .then(|| now + Duration::from_millis(20));
+    let loading = (s.project.versions_loading.is_some()
+        || s.home.loading()
+        || e.files.importing.is_some()
+        || e.files.palette_reading.is_some())
+    .then(|| now + Duration::from_millis(20));
     [dialog, saving, autosave_at(e, s), loading]
         .into_iter()
         .flatten()

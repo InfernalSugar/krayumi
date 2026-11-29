@@ -258,6 +258,24 @@ impl Engine {
         if !self.is_stroking() && tools::guide_pointer(self, s, phase, (p.x, p.y)) {
             return;
         }
+        // Alt+click with a painting tool: the eyedropper
+        if !self.is_stroking() && tools::alt_pick(self, s, phase, (p.x, p.y)) {
+            return;
+        }
+        // after a colour drop's "Continue filling": a press fills with it
+        if phase == Phase::Down
+            && !self.is_stroking()
+            && tools::colour::drop_continue(self, s, (p.x, p.y))
+        {
+            self.tools.drop_press = true;
+            return;
+        }
+        if phase != Phase::Down && self.tools.drop_press {
+            if phase == Phase::Up {
+                self.tools.drop_press = false;
+            }
+            return;
+        }
         // Clone: Alt+click (or the press after "Set source") sets where it copies from
         if phase == Phase::Down
             && s.tool == Tool::Clone
@@ -332,6 +350,7 @@ impl Engine {
                     sound::apply(self, s, a);
                     let adjusted = matches!(a, Action::Other(n) if adjust::apply(self, s, n));
                     adjusted
+                        || matches!(a, Action::Other(n) if crate::shell::palettes::apply(s, n))
                         || files::apply(self, s, a)
                         || export::apply(self, s, a)
                         || tools::apply(self, s, a)
@@ -363,6 +382,11 @@ impl Engine {
         let x = export::tick(self, s, now);
         let p = frames::tick(self, s, now);
         let a = adjust::tick(self, s);
+        tools::keep_fill(self, s);
+        // a colour drop's Spread slider goes after a while
+        if s.tooling.dropped.is_some_and(|d| now >= d.until) {
+            s.tooling.dropped = None;
+        }
         // (after playback's: it follows the clock playback has just set)
         let n = sound::tick(self, s, now);
         // (changes the interface made itself: a static layer, a clip moved or muted)
@@ -375,6 +399,7 @@ impl Engine {
         [
             frames::next_tick_at(self, s),
             adjust::next_tick_at(self, s),
+            s.tooling.dropped.map(|d| d.until),
             files::next_tick_at(self, s),
             export::next_tick_at(self, s),
             sound::next_tick_at(self, s),
