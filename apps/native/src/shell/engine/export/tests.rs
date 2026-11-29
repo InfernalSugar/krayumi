@@ -100,15 +100,18 @@ fn sizes_ranges_and_the_plan() {
         vec![
             PlanFrame {
                 pairs: vec![7, 1, 9, 3],
-                repeat: 2
+                repeat: 2,
+                ..Default::default()
             },
             PlanFrame {
                 pairs: vec![7, 0, 9, 3],
-                repeat: 1
+                repeat: 1,
+                ..Default::default()
             },
             PlanFrame {
                 pairs: vec![7, 2, 9, 3],
-                repeat: 3
+                repeat: 3,
+                ..Default::default()
             },
         ]
     );

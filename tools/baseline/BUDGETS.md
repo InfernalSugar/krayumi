@@ -40,6 +40,8 @@ display runs at 165 fps.
 | **Wait before the first frame** | 6.8 s (20 layers at 4K); 9.6 s (500 drawings) | **Under 0.5 s** |
 | **Skipped frames** | 25 of 361 (20 layers at 4K) | **0** |
 | **Timing** | | Each frame shows on the display frame nearest its time, so 24 fps on 165 Hz doesn't drift; with variable refresh on, exactly on time |
+| **Going to another cut** (added with Phase 7 batch 3) | | **Its first frame shown in under 100 ms** (20 layers at 4K) |
+| **Playing the whole scene** (added with Phase 7 batch 3) | | **As playback:** 0 skipped across the cuts, each frame on the display frame nearest its time |
 
 ## Memory
 

@@ -6,8 +6,8 @@
 //           along the direction in uv.xy (1, 0: left to right; 0, 1: top to bottom)
 //   kind 4: the canvas, through a map from frame pixels to canvas pixels (uv: a b c d;
 //           border_color: tx ty, then the canvas's size), `fill` outside it; params.y = 1
-//           shows canvas pixels as squares; params.z = 1 shows the second picture. The
-//           pictures are straight RGBA.
+//           shows canvas pixels as squares; params.z = 1 shows the second picture (2 + a:
+//           it at opacity a). The pictures are straight RGBA.
 // Colours are premultiplied; blending is "over".
 
 struct Push {
@@ -91,7 +91,9 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
             return i.fill * cover;
         }
         var t: vec4<f32>;
-        if (i.params.z == 1.0) {
+        // (the second picture faded: params.z = 2 + its opacity)
+        let fade = select(1.0, clamp(i.params.z - 2.0, 0.0, 1.0), i.params.z >= 2.0);
+        if (i.params.z >= 1.0) {
             if (i.params.y == 1.0) {
                 t = textureLoad(second, vec2<i32>(floor(c)), 0);
             } else {
@@ -102,7 +104,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         } else {
             t = textureSampleLevel(canvas, samp, c / size, 0.0);
         }
-        return vec4<f32>(t.rgb * t.a, t.a) * cover;
+        return vec4<f32>(t.rgb * t.a, t.a) * cover * fade;
     }
     if (kind == 1.0) {
         return i.fill * textureSampleLevel(atlas, samp, i.uv, 0.0).a;

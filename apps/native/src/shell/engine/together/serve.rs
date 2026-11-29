@@ -2,9 +2,10 @@
 //! between frames: each is quick (layers made, moved, drawings swapped in, tiles patched,
 //! the timeline put in); anything heavy was done on the other thread.
 //!
-//! - **The timeline:** the session's is kept whole as it came ([`Window::full_tl`]); the cut
-//!   this app shows (the first) is the sheet's, and only its tracks are read back from here,
-//!   so every scene, cut, marker, sound clip and note it doesn't show goes round unchanged.
+//! - **The timeline:** every scene and cut is the app's own ([`State::cuts`]: the open cut
+//!   the sheet's), edited here in any cut and put in from the session whole; what the session
+//!   has besides (mouth charts, stages, palettes, a clip's own id) is kept as it came
+//!   ([`Window::full_tl`]), so what this app doesn't edit goes round unchanged.
 //! - **Looks:** a layer's look as the session set it is kept, and given back with only what
 //!   can change here (its eye, opacity, blend where this app has it), so a blend mode or
 //!   style this app doesn't have is never rewritten.
@@ -15,7 +16,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use pencilpilot_together::timeline::{Cut, Exposure, Scene};
+use pencilpilot_together::timeline::{AudioClip, Camera, Cut, Exposure, Marker, Scene};
 use pencilpilot_together::{GroupSettings, LayerPatch, Look, PortGroup, PortLayer, Timeline};
 
 use super::super::Engine;
@@ -36,8 +37,6 @@ pub struct Window {
     masks: HashMap<u32, Vec<u8>>,
     /// the sheet as it was after the last timeline put in or sent (to tell a change here)
     pub sheet_sig: u64,
-    /// the scene and cut this app shows (the sheet), in the session's timeline
-    pub shown: (usize, usize),
     /// sound files the session has sent (to save with the project)
     sounds: HashMap<String, Arc<Vec<u8>>>,
 }
@@ -57,11 +56,13 @@ impl Window {
 pub fn sheet_sig(e: &Engine, s: &State) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
+    (s.cuts.rev, s.cuts.scene, s.cuts.cut).hash(&mut h);
     for t in &s.sheet.tracks {
         if e.frames.previews.contains(&t.layer) {
             continue;
         }
         (t.layer, t.kind).hash(&mut h);
+        // (an edit of the scenes and cuts, going to another: the timeline changed too)
         for c in &t.cels {
             (c.drawing, c.hold, c.mark as u8).hash(&mut h);
         }
@@ -89,16 +90,13 @@ fn mark_of(k: &str) -> super::super::frames::Mark {
     }
 }
 
-/// The timeline as the session sees this app's: the session's, with the cut this app
-/// shows read from the sheet.
-/// Hosting a project from its file: the session's timeline is the whole of its, every
-/// scene and cut.
+/// Hosting a project from its file: what the session's timeline has besides its scenes
+/// (mouth charts, stages, palettes) from the file, in this app's ids.
 fn ensure_full(e: &mut Engine, s: &State) {
     if e.together.win.full_tl.is_none()
-        && let Some((tl, shown)) = from_file(e, s)
+        && let Some(tl) = from_file(e, s)
     {
         e.together.win.full_tl = Some(tl);
-        e.together.win.shown = shown;
     }
 }
 
@@ -113,67 +111,136 @@ fn timeline_of(e: &mut Engine, s: &State) -> Timeline {
     timeline_built(e, s)
 }
 
+/// Whether the session's clips are the model's (then they're given back as they came: ids,
+/// fractions of a frame).
+fn same_clips(a: &[AudioClip], b: &[crate::shell::engine::sound::SoundClip]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| {
+            x.name == y.name
+                && x.file == y.file
+                && x.start.round() as i64 == y.start
+                && (x.gain as f32 - y.gain).abs() < 1e-6
+                && x.muted == y.muted
+        })
+}
+
+/// The timeline as the session sees this app's: every scene and cut (the open one the
+/// sheet's), with what the session has besides kept as it came.
 fn timeline_built(e: &Engine, s: &State) -> Timeline {
     let mut tl = e.together.win.full_tl.clone().unwrap_or_default();
-    let (si, ci) = e.together.win.shown;
-    while tl.scenes.len() <= si {
-        let n = tl.scenes.len() as u32 + 1;
-        tl.scenes.push(Scene {
-            id: n,
-            name: s.project.scene.clone(),
-            ..Default::default()
-        });
+    let model = s.cuts.with_sheet(&s.sheet);
+    let previews = &e.frames.previews;
+    let was = std::mem::take(&mut tl.scenes);
+    let is_static = |p: u32| s.sheet.tracks.iter().any(|t| t.layer == p && t.kind == 'S');
+    for (si, sc) in model.iter().enumerate() {
+        let prev = was.get(si);
+        let clips = if si == s.cuts.scene {
+            &s.sound.clips
+        } else {
+            &sc.audio
+        };
+        let audio = match prev {
+            Some(p) if same_clips(&p.audio, clips) => p.audio.clone(),
+            _ => clips
+                .iter()
+                .enumerate()
+                .map(|(k, c)| AudioClip {
+                    id: k as u32 + 1,
+                    name: c.name.clone(),
+                    file: c.file.clone(),
+                    start: c.start as f64,
+                    gain: c.gain as f64,
+                    muted: c.muted,
+                })
+                .collect(),
+        };
+        let mut scene = Scene {
+            id: sc.id,
+            name: sc.name.clone(),
+            cuts: Vec::new(),
+            audio,
+            markers: sc
+                .markers
+                .iter()
+                .map(|m| Marker {
+                    frame: m.frame,
+                    label: m.label.clone(),
+                })
+                .collect(),
+        };
+        for (ci, c) in sc.cuts.iter().enumerate() {
+            let pc = prev.and_then(|p| p.cuts.get(ci));
+            let len = super::super::frames::cuts::cut_len(c, &is_static);
+            let mut cut = Cut {
+                id: c.id,
+                name: c.name.clone(),
+                camera: c.camera.map(|k| Camera {
+                    x: k.x,
+                    y: k.y,
+                    width: k.w,
+                    height: k.h,
+                }),
+                action: c.action.clone(),
+                dialogue: c.dialogue.clone(),
+                transition: c.transition.clone(),
+                ..Default::default()
+            };
+            for (p, cels) in &c.tracks {
+                if previews.contains(p) {
+                    continue;
+                }
+                let mut ex: Vec<Exposure> = cels
+                    .iter()
+                    .map(|c| Exposure {
+                        drawing: c.drawing,
+                        length: c.hold.max(1),
+                    })
+                    .collect();
+                let had = pc.and_then(|pc| pc.tracks.get(p));
+                if is_static(*p) && ex.len() == 1 {
+                    // a static layer's one drawing shows all cut long here: the session's own
+                    // length for it stays
+                    match had {
+                        Some(w) if w.len() == 1 && w[0].drawing == ex[0].drawing => {
+                            ex = w.clone();
+                        }
+                        _ => ex[0].length = len,
+                    }
+                }
+                // (nothing on it, and the session has no track for it: none)
+                if ex.is_empty() && had.is_none() {
+                    continue;
+                }
+                cut.tracks.insert(*p, ex);
+            }
+            scene.cuts.push(cut);
+        }
+        tl.scenes.push(scene);
     }
-    while tl.scenes[si].cuts.len() <= ci {
-        let n = tl.scenes[si].cuts.len() as u32 + 1;
-        tl.scenes[si].cuts.push(Cut {
-            id: n,
-            name: s.cut_name.clone(),
-            ..Default::default()
-        });
-    }
-    let cut = &mut tl.scenes[si].cuts[ci];
     for t in &s.sheet.tracks {
-        if t.layer == 0 || e.frames.previews.contains(&t.layer) {
+        if t.layer == 0 || previews.contains(&t.layer) {
             continue;
         }
-        let ex: Vec<Exposure> = t
-            .cels
-            .iter()
-            .map(|c| Exposure {
-                drawing: c.drawing,
-                length: c.hold.max(1),
-            })
-            .collect();
-        // a static layer's one drawing shows all cut long here: the session's own length
-        // for it stays
-        let keep = t.kind == 'S'
-            && ex.len() == 1
-            && cut
-                .tracks
-                .get(&t.layer)
-                .is_some_and(|w| w.len() == 1 && w[0].drawing == ex[0].drawing);
-        // (nothing on it, and the session has no track for it: none)
-        let none = ex.is_empty() && !cut.tracks.contains_key(&t.layer);
-        if !keep && !none {
-            cut.tracks.insert(t.layer, ex);
-        }
-        let is_static = tl.statics.contains(&t.layer);
-        if t.kind == 'S' && !is_static {
+        let st = tl.statics.contains(&t.layer);
+        if t.kind == 'S' && !st {
             tl.statics.push(t.layer);
-        } else if t.kind != 'S' && is_static {
+        } else if t.kind != 'S' && st {
             tl.statics.retain(|l| *l != t.layer);
         }
-        for c in &t.cels {
-            if c.drawing == 0 {
+    }
+    for c in model.iter().flat_map(|sc| &sc.cuts) {
+        for (p, cels) in &c.tracks {
+            if previews.contains(p) {
                 continue;
             }
-            match mark_name(c.mark) {
-                Some(k) => {
-                    tl.kinds.insert(c.drawing, k.to_string());
-                }
-                None => {
-                    tl.kinds.remove(&c.drawing);
+            for c in cels.iter().filter(|c| c.drawing != 0) {
+                match mark_name(c.mark) {
+                    Some(k) => {
+                        tl.kinds.insert(c.drawing, k.to_string());
+                    }
+                    None => {
+                        tl.kinds.remove(&c.drawing);
+                    }
                 }
             }
         }
@@ -181,19 +248,13 @@ fn timeline_built(e: &Engine, s: &State) -> Timeline {
     tl
 }
 
-/// A project's whole timeline as its file has it (every scene and cut), in this app's ids:
-/// the drawings of the cuts it doesn't show are given ids here and kept as the file has
-/// them (to go to joiners as they are). None when the project has no file, or no scenes.
-fn from_file(e: &mut Engine, s: &State) -> Option<(Timeline, (usize, usize))> {
-    use pencilpilot_together::timeline::{
-        AudioClip, Camera, Marker, MouthChart, Palette, PaletteColour,
-    };
+/// What a project's file has besides its scenes (they're the model's: [`timeline_built`]),
+/// in this app's ids: mouth charts (their drawings not in any cut given ids here and kept as
+/// the file has them, to go to joiners as they are), stages, palettes. None when the
+/// project has no file.
+fn from_file(e: &mut Engine, s: &State) -> Option<Timeline> {
+    use pencilpilot_together::timeline::{MouthChart, Palette, PaletteColour};
     let m = e.files.doc.base.clone()?;
-    if m.timeline.scenes.is_empty() {
-        return None;
-    }
-    let (si, ci) = (e.files.doc.scene, e.files.doc.cut);
-    let open = m.timeline.scenes.get(si)?.cuts.get(ci)?.clone();
     // file layer → painter layer
     let pl: HashMap<u32, u32> = e
         .files
@@ -202,25 +263,7 @@ fn from_file(e: &mut Engine, s: &State) -> Option<(Timeline, (usize, usize))> {
         .iter()
         .map(|(p, f)| (*f, *p))
         .collect();
-    // the open cut's drawings: their names → the painter's ids (the sheet, in order)
-    let mut ids: HashMap<(u32, String), u32> = HashMap::new();
-    for (fl, ex) in &open.tracks {
-        let Some(p) = pl.get(fl) else { continue };
-        let Some(t) = s.sheet.tracks.iter().find(|t| t.layer == *p) else {
-            continue;
-        };
-        let named: Vec<&String> = ex.iter().filter_map(|x| x.drawing.as_ref()).collect();
-        let drawn: Vec<u32> = t
-            .cels
-            .iter()
-            .map(|c| c.drawing)
-            .filter(|d| *d != 0)
-            .collect();
-        for (n, d) in named.iter().zip(&drawn) {
-            ids.entry((*fl, (*n).clone())).or_insert(*d);
-        }
-    }
-    // the rest: new ids, kept as the file has them
+    let mut ids = e.files.doc.drawing_ids.clone();
     let mut need: Vec<String> = Vec::new();
     let mut id_for = |e: &mut Engine, fl: u32, name: &str| -> u32 {
         if let Some(d) = ids.get(&(fl, name.to_string())) {
@@ -230,6 +273,7 @@ fn from_file(e: &mut Engine, s: &State) -> Option<(Timeline, (usize, usize))> {
             return 0;
         };
         let d = e.painter.new_drawing();
+        e.painter.forget_drawing(d);
         let refs: Vec<(i32, i32, String)> = dr
             .tiles
             .iter()
@@ -243,70 +287,16 @@ fn from_file(e: &mut Engine, s: &State) -> Option<(Timeline, (usize, usize))> {
         ids.insert((fl, name.to_string()), d);
         d
     };
-    let mut tl = Timeline::default();
-    for (i, sc) in m.timeline.scenes.iter().enumerate() {
-        let mut scene = Scene {
-            id: i as u32 + 1,
-            name: sc.name.clone(),
-            cuts: Vec::new(),
-            audio: sc
-                .audio
-                .iter()
-                .enumerate()
-                .map(|(k, a)| AudioClip {
-                    id: k as u32 + 1,
-                    name: a.name.clone(),
-                    file: a.file.clone(),
-                    start: a.start as f64,
-                    gain: a.gain as f64,
-                    muted: a.muted,
-                })
-                .collect(),
-            markers: sc
-                .markers
-                .iter()
-                .map(|x| Marker {
-                    frame: x.frame,
-                    label: x.label.clone(),
-                })
-                .collect(),
-        };
-        for (j, c) in sc.cuts.iter().enumerate() {
-            let mut cut = Cut {
-                id: j as u32 + 1,
-                name: c.name.clone(),
-                camera: c.camera.map(|k| Camera {
-                    x: k.x,
-                    y: k.y,
-                    width: k.width,
-                    height: k.height,
-                }),
-                action: c.action.clone(),
-                dialogue: c.dialogue.clone(),
-                transition: c.transition.clone(),
-                ..Default::default()
-            };
-            for (fl, ex) in &c.tracks {
-                let Some(p) = pl.get(fl) else { continue };
-                let v: Vec<Exposure> = ex
-                    .iter()
-                    .map(|x| Exposure {
-                        drawing: x.drawing.as_deref().map_or(0, |n| id_for(e, *fl, n)),
-                        length: x.length.max(1),
-                    })
-                    .collect();
-                cut.tracks.insert(*p, v);
-            }
-            scene.cuts.push(cut);
-        }
-        tl.scenes.push(scene);
-    }
-    tl.statics = m
+    let statics = m
         .timeline
         .static_layers
         .iter()
         .filter_map(|f| pl.get(f).copied())
         .collect();
+    let mut tl = Timeline {
+        statics,
+        ..Default::default()
+    };
     tl.mouths = m
         .timeline
         .mouth_charts
@@ -370,50 +360,154 @@ fn from_file(e: &mut Engine, s: &State) -> Option<(Timeline, (usize, usize))> {
             }
         }
     }
-    Some((tl, (si, ci)))
+    Some(tl)
 }
 
-/// The session's timeline put in: kept whole; the cut this app shows goes to the sheet.
+/// The session's timeline put in: every scene and cut into the model (this app's own layers
+/// keep their tracks where the session has none), the cut open here (still there) into the
+/// sheet; the rest kept whole as it came.
 fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
+    use super::super::frames::cuts::{Camera as Cam, CutData, SceneData};
+    use super::super::frames::{Cel, Mark};
+    use crate::shell::engine::sound::SoundClip;
     super::super::frames::catch_up(e, s);
     let shared: std::collections::HashSet<u32> =
         e.together.view.ids.iter().map(|(_, v)| *v).collect();
-    let (si, ci) = e.together.win.shown;
-    if let Some(cut) = tl.scenes.get(si).and_then(|sc| sc.cuts.get(ci)) {
-        let none = Vec::new();
-        for t in s.sheet.tracks.iter_mut() {
-            // (a shared layer the cut has no track for has nothing on it; this app's own
-            // keep theirs)
-            let ex = match cut.tracks.get(&t.layer) {
-                Some(ex) => ex,
-                None if shared.contains(&t.layer) => &none,
-                None => continue,
-            };
-            t.cels = ex
+    let old = s.cuts.with_sheet(&s.sheet);
+    let mark = |d: u32| tl.kinds.get(&d).map_or(Mark::None, |k| mark_of(k));
+    let mut scenes: Vec<SceneData> = Vec::new();
+    for (si, sc) in tl.scenes.iter().enumerate() {
+        let mut cuts = Vec::new();
+        for (ci, c) in sc.cuts.iter().enumerate() {
+            let mut tracks: std::collections::BTreeMap<u32, Vec<Cel>> = c
+                .tracks
                 .iter()
-                .take(5000)
-                .map(|x| {
-                    let mark = tl
-                        .kinds
-                        .get(&x.drawing)
-                        .map_or(super::super::frames::Mark::None, |k| mark_of(k));
-                    super::super::frames::Cel::new(x.drawing, x.length.clamp(1, 999), mark)
+                .map(|(p, ex)| {
+                    let cels = ex
+                        .iter()
+                        .take(5000)
+                        .map(|x| Cel::new(x.drawing, x.length.clamp(1, 999), mark(x.drawing)))
+                        .collect();
+                    (*p, cels)
                 })
                 .collect();
+            // (this app's own layers keep theirs)
+            if let Some(oc) = old.get(si).and_then(|o| o.cuts.get(ci)) {
+                for (p, cels) in &oc.tracks {
+                    if !shared.contains(p) && !tracks.contains_key(p) {
+                        tracks.insert(*p, cels.clone());
+                    }
+                }
+            }
+            cuts.push(CutData {
+                id: c.id,
+                name: c.name.clone(),
+                tracks,
+                camera: c.camera.map(|k| Cam {
+                    x: k.x,
+                    y: k.y,
+                    w: k.width,
+                    h: k.height,
+                }),
+                transition: c.transition.clone(),
+                action: c.action.clone(),
+                dialogue: c.dialogue.clone(),
+            });
+        }
+        if cuts.is_empty() {
+            cuts.push(CutData {
+                id: 1,
+                name: "Cut 1".into(),
+                ..Default::default()
+            });
+        }
+        // the clips (their waveforms, made already, kept)
+        let have: Vec<&SoundClip> = s
+            .sound
+            .clips
+            .iter()
+            .chain(old.iter().flat_map(|o| o.audio.iter()))
+            .collect();
+        let audio = sc
+            .audio
+            .iter()
+            .map(|a| {
+                let mut c = SoundClip {
+                    name: a.name.clone(),
+                    file: a.file.clone(),
+                    start: a.start.round() as i64,
+                    gain: (a.gain as f32).clamp(0.0, 16.0),
+                    muted: a.muted,
+                    frames: 0,
+                    peaks: Default::default(),
+                    failed: None,
+                };
+                if let Some(h) = have.iter().find(|h| h.file == c.file) {
+                    c.frames = h.frames;
+                    c.peaks = h.peaks.clone();
+                    c.failed = h.failed.clone();
+                }
+                c
+            })
+            .collect();
+        scenes.push(SceneData {
+            id: sc.id,
+            name: sc.name.clone(),
+            cuts,
+            audio,
+            markers: sc
+                .markers
+                .iter()
+                .map(|m| ppstudio::Marker {
+                    frame: m.frame,
+                    label: m.label.clone(),
+                })
+                .collect(),
+        });
+    }
+    if scenes.is_empty() {
+        // (a session's timeline always has a scene: one with none keeps this app's)
+        scenes = old;
+    }
+    let was_scene = s.cuts.scene;
+    if e.together.win.full_tl.is_none() {
+        // (the first timeline of a session this app didn't start from its file: its first
+        // cut open)
+        s.cuts.scene = 0;
+        s.cuts.cut = 0;
+    }
+    s.cuts.scenes = Arc::new(scenes);
+    s.cuts.rev += 1;
+    s.cuts.clamp();
+    if s.sound.from_file || !s.cuts.open_scene().audio.is_empty() || was_scene != s.cuts.scene {
+        s.sound.clips = s.cuts.open_scene().audio.clone();
+        s.sound.from_file = true;
+        super::super::sound::scene_changed(e, s);
+    }
+    let cuts = s.cuts.clone();
+    cuts.unpark(&mut s.sheet);
+    for t in s.sheet.tracks.iter_mut() {
+        if shared.contains(&t.layer) || tl.statics.contains(&t.layer) {
             t.kind = if tl.statics.contains(&t.layer) {
                 'S'
             } else {
                 'C'
             };
         }
-        for (i, t) in s.sheet.tracks.iter().enumerate() {
-            if let Some(l) = s.layers.get_mut(i) {
-                l.kind = t.kind;
-            }
+    }
+    for (i, t) in s.sheet.tracks.iter().enumerate() {
+        if let Some(l) = s.layers.get_mut(i) {
+            l.kind = t.kind;
         }
     }
     e.together.win.full_tl = Some(tl);
+    let n = super::super::frames::cuts::cut_len(
+        s.cuts.open_cut(),
+        &super::super::frames::cuts::statics(s),
+    );
+    s.frames = n;
     super::super::frames::derive(s);
+    super::super::frames::cuts::refresh(s);
     super::super::frames::sheet_changed(e, s);
     e.together.win.sheet_sig = sheet_sig(e, s);
 }
@@ -653,15 +747,16 @@ pub fn serve(e: &mut Engine, s: &mut State, r: Req) -> Resp {
                 .filter(|t| t.layer == id)
                 .flat_map(|t| t.drawings())
                 .collect();
-            if let Some(tl) = &e.together.win.full_tl {
-                for sc in &tl.scenes {
-                    for c in &sc.cuts {
-                        for x in c.tracks.get(&id).into_iter().flatten() {
-                            if x.drawing != 0 {
-                                v.push(x.drawing);
-                            }
-                        }
+            for c in s.cuts.scenes.iter().flat_map(|sc| &sc.cuts) {
+                for x in c.tracks.get(&id).into_iter().flatten() {
+                    if x.drawing != 0 {
+                        v.push(x.drawing);
                     }
+                }
+            }
+            if let Some(tl) = &e.together.win.full_tl {
+                for m in tl.mouths.iter().filter(|m| m.layer == id) {
+                    v.extend(m.shapes.values().copied().filter(|d| *d != 0));
                 }
             }
             v.sort_unstable();
@@ -747,13 +842,23 @@ fn layer_of_drawing(e: &Engine, s: &State, d: u32) -> Option<u32> {
     {
         return Some(t.layer);
     }
-    let tl = e.together.win.full_tl.as_ref()?;
-    tl.scenes.iter().flat_map(|sc| &sc.cuts).find_map(|c| {
-        c.tracks
-            .iter()
-            .find(|(_, ex)| ex.iter().any(|x| x.drawing == d))
-            .map(|(l, _)| *l)
-    })
+    s.cuts
+        .scenes
+        .iter()
+        .flat_map(|sc| &sc.cuts)
+        .find_map(|c| {
+            c.tracks
+                .iter()
+                .find(|(_, ex)| ex.iter().any(|x| x.drawing == d))
+                .map(|(l, _)| *l)
+        })
+        .or_else(|| {
+            let tl = e.together.win.full_tl.as_ref()?;
+            tl.mouths
+                .iter()
+                .find(|m| m.shapes.values().any(|x| *x == d))
+                .map(|m| m.layer)
+        })
 }
 
 /// Moves a layer right above / below `reference` (0: where it is) and into a group.
