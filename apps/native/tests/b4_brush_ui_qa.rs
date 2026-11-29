@@ -87,6 +87,7 @@ impl Harness {
             text: text.map(Into::into),
             ctrl: false,
             shift: false,
+            alt: false,
         });
         self.settle();
     }
