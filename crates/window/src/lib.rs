@@ -44,6 +44,9 @@ use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_output, wl_registry, wl_surface,
 };
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop};
+use wayland_protocols::wp::cursor_shape::v1::client::{
+    wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1,
+};
 use wayland_protocols::wp::fractional_scale::v1::client::{
     wp_fractional_scale_manager_v1, wp_fractional_scale_v1,
 };
@@ -168,6 +171,13 @@ struct State {
     pens: HashMap<ObjectId, PenGatherer>,
     /// the system's clipboard
     clip: clipboard::Clip,
+    /// the pointer's arrow over the window: hidden (the app draws its own), and what's
+    /// needed to hide it and bring it back (the serials of the pointer's and the pens'
+    /// last entering; the cursor-shape manager, where the compositor has one)
+    cursor_hidden: bool,
+    pointer_serial: Option<u32>,
+    pen_serials: HashMap<ObjectId, (zwp_tablet_tool_v2::ZwpTabletToolV2, u32)>,
+    shapes: Option<wp_cursor_shape_manager_v1::WpCursorShapeManagerV1>,
 }
 
 struct Slot {
@@ -270,6 +280,9 @@ impl Window {
         if let (Some(seat), Some(t)) = (&seat, &tablets) {
             t.get_tablet_seat(seat, &qh, ());
         }
+        // the pointer's arrow back after hiding it (where the compositor offers shapes)
+        let shapes: Option<wp_cursor_shape_manager_v1::WpCursorShapeManagerV1> =
+            globals.bind(&qh, 1..=1, ()).ok();
         // the clipboard (copying an invite, pasting one)
         let data: Option<wayland_client::protocol::wl_data_device_manager::WlDataDeviceManager> =
             globals.bind(&qh, 1..=3, ()).ok();
@@ -279,6 +292,7 @@ impl Window {
             open: true,
             scale120: 120,
             own_size: (opts.size.0.max(1), opts.size.1.max(1)),
+            shapes,
             ..Default::default()
         };
         for g in globals.contents().clone_list() {
@@ -423,6 +437,36 @@ impl Window {
     /// From now on, the window's close button (or the compositor's close) only asks:
     /// [`Window::take_close_request`] says so, and the app calls [`Window::close`] when it's
     /// ready (e.g. after asking to save). Without this, closing closes at once.
+    /// Hides the pointer's arrow (and the pens') over the window, or brings it back: the app
+    /// draws its own (the brush's outline). Bringing it back needs the compositor's cursor
+    /// shapes; without them it stays as it is (shown).
+    pub fn set_cursor_hidden(&mut self, hidden: bool) {
+        let st = &mut self.st;
+        if st.cursor_hidden == hidden || (hidden && st.shapes.is_none()) {
+            return;
+        }
+        st.cursor_hidden = hidden;
+        if let (Some(p), Some(serial)) = (&st.pointer, st.pointer_serial) {
+            if hidden {
+                p.set_cursor(serial, None, 0, 0);
+            } else if let Some(m) = &st.shapes {
+                let d = m.get_pointer(p, &self.qh, ());
+                d.set_shape(serial, wp_cursor_shape_device_v1::Shape::Default);
+                d.destroy();
+            }
+        }
+        for (tool, serial) in st.pen_serials.values() {
+            if hidden {
+                tool.set_cursor(*serial, None, 0, 0);
+            } else if let Some(m) = &st.shapes {
+                let d = m.get_tablet_tool_v2(tool, &self.qh, ());
+                d.set_shape(*serial, wp_cursor_shape_device_v1::Shape::Default);
+                d.destroy();
+            }
+        }
+        let _ = self.conn.flush();
+    }
+
     pub fn ask_before_closing(&mut self) {
         self.st.close_asks = true;
     }
@@ -682,6 +726,8 @@ delegate_noop!(State: ignore wp_viewport::WpViewport);
 delegate_noop!(State: ignore wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1);
 delegate_noop!(State: ignore zxdg_decoration_manager_v1::ZxdgDecorationManagerV1);
 delegate_noop!(State: ignore zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1);
+delegate_noop!(State: ignore wp_cursor_shape_manager_v1::WpCursorShapeManagerV1);
+delegate_noop!(State: ignore wp_cursor_shape_device_v1::WpCursorShapeDeviceV1);
 
 impl Dispatch<xdg_wm_base::XdgWmBase, ()> for State {
     fn event(
@@ -984,6 +1030,10 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
                 ..
             } => {
                 s.clip.serial = serial;
+                s.pointer_serial = Some(serial);
+                if s.cursor_hidden {
+                    p.set_cursor(serial, None, 0, 0);
+                }
                 PointerPiece::Enter(surface_x, surface_y)
             }
             E::Leave { .. } => PointerPiece::Leave,
@@ -1182,7 +1232,13 @@ impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for State {
                 hardware_serial_hi,
                 hardware_serial_lo,
             } => PenPiece::Serial(((hardware_serial_hi as u64) << 32) | hardware_serial_lo as u64),
-            E::ProximityIn { .. } => PenPiece::ProximityIn,
+            E::ProximityIn { serial, .. } => {
+                if s.cursor_hidden {
+                    tool.set_cursor(serial, None, 0, 0);
+                }
+                s.pen_serials.insert(tool.id(), (tool.clone(), serial));
+                PenPiece::ProximityIn
+            }
             E::ProximityOut => PenPiece::ProximityOut,
             E::Down { serial } => {
                 s.clip.serial = serial;
@@ -1199,6 +1255,7 @@ impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for State {
             }
             E::Frame { time } => PenPiece::Frame(time),
             E::Removed => {
+                s.pen_serials.remove(&tool.id());
                 s.pens.remove(&tool.id());
                 return;
             }

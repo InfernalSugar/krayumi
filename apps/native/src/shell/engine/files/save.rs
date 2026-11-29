@@ -811,7 +811,12 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
     extra.insert("cut".into(), json!(doc.cut));
     extra.insert("frame".into(), json!(s.frame));
     extra.insert("color".into(), json!(colour_hex(s.colour)));
-    extra.insert("size".into(), json!(s.brush_size));
+    extra.insert("brushId".into(), json!(s.brush_id));
+    extra.insert("size".into(), json!(s.brush_scale));
+    extra.insert(
+        "opacity".into(),
+        json!(super::super::tools::stroke_opacity(s)),
+    );
     let status: serde_json::Map<String, serde_json::Value> = s
         .sheet
         .status

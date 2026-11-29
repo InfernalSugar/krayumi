@@ -917,8 +917,8 @@ fn painting_right_after_scrubbing_at_4k() {
     let d7 = s.sheet.tracks[s.active_layer].drawing_at(7);
     let (b7, b5) = (e.painter.drawing_rgba(d7), e.painter.drawing_rgba(d5));
     s.tool = Tool::Brush;
-    s.brush = 2;
-    s.brush_size = 30.0;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(30.0);
     let t = Instant::now();
     for i in 0..=40u32 {
         let ph = match i {

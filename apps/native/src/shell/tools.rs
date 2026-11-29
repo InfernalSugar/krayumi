@@ -144,7 +144,8 @@ impl Default for ToolsState {
             seen: None,
             hidden: Vec::new(),
             pressure_size: vec![Tool::Brush, Tool::Eraser],
-            pressure_opacity: Vec::new(),
+            // (on, as the current app: each brush's own pressure dynamics, opacity too)
+            pressure_opacity: vec![Tool::Brush, Tool::Eraser],
             menu_tool: None,
             open_at_press: false,
             was_open: false,
@@ -807,7 +808,10 @@ mod tests {
         // padding 6, the head 26, two items, a separator, then the pressure items
         let opacity_y = py + 6.0 + 26.0 + 64.0 + 9.0 + 32.0 + 16.0;
         h.click(px + 60.0, opacity_y);
-        assert!(h.s.tools.pressure_opacity.contains(&Tool::Brush));
+        assert!(
+            !h.s.tools.pressure_opacity.contains(&Tool::Brush),
+            "flipped off"
+        );
         assert!(!h.ui.overlay_open());
 
         h.right_click(px, py);

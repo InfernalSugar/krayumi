@@ -322,7 +322,7 @@ fn a_web_project_opens_as_it_was_saved() {
     assert_eq!(s.palette_name, "Fox");
     assert_eq!(s.palette.len(), 2);
     assert_eq!(s.colour_name, "Fur");
-    assert_eq!(s.brush_size, 9.0);
+    assert_eq!(s.brush_scale, 9.0);
     assert!(s.notes.is_empty(), "the demo's notes are gone");
     assert!(!s.sheet.demo);
     assert!(!s.project.unsaved);
@@ -519,7 +519,7 @@ fn edits_are_unsaved_until_saved() {
     s.active_layer = 0;
     s.frame = 0;
     s.tool = crate::state::Tool::Brush;
-    s.brush_size = 6.0;
+    s.set_brush_px(6.0);
     e.tick(&mut s, Instant::now());
     let _ = e.picture(&s);
     stroke(&mut e, &s, 10.0, 10.0);

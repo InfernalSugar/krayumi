@@ -56,8 +56,8 @@ fn go(e: &mut Engine, s: &mut State, f: u32) {
 
 fn stroke(e: &mut Engine, s: &mut State, y: f32) {
     s.tool = Tool::Brush;
-    s.brush = 2;
-    s.brush_size = 10.0;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(10.0);
     for i in 0..=60 {
         let ph = match i {
             0 => Phase::Down,

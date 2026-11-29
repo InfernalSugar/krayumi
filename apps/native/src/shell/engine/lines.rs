@@ -131,14 +131,6 @@ pub fn replay_brush(src: &hokusai::Brush, size: f32, opacity: f32, rgb: [u8; 3])
     b
 }
 
-/// The size (against the brush file's own, as line data keeps it) for a stroke `px` across.
-pub fn size_for(src: &hokusai::Brush, px: f32) -> f32 {
-    let natural = src.get(BrushSetting::Radius).base_value;
-    // the native app's size: px across as a log radius (natural log, as the brush files have
-    // it); the current app's scale is a power of two over the file's radius
-    2f32.powf((px.max(0.5) / 2.0).ln() - natural)
-}
-
 /// `#rrggbb`.
 pub fn hex(rgb: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
