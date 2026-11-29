@@ -331,6 +331,13 @@ impl Engine {
     /// Once a loop, before drawing: playback and anything else that moves with time.
     /// Returns whether the picture changed.
     pub fn tick(&mut self, s: &mut State, now: std::time::Instant) -> bool {
+        // other paint landed on editable strokes of plain layers: they'll be plain pixels
+        let t = self.painter.take_tainted();
+        let mut at = 0;
+        while at + 1 < t.len() {
+            self.lines.tainted.insert(t[at] as u32);
+            at += 2 + 2 * t[at + 1].max(0) as usize;
+        }
         // (changes the interface made in its last pass are steps before anything from the
         // session comes in)
         frames::history::record(self, s, false);
@@ -501,7 +508,15 @@ impl Engine {
         }
         let layer = self.painter.active_layer();
         let pl = self.painter.layers().iter().find(|l| l.id == layer)?;
-        if !pl.props.lines || pl.props.locked || self.painter.is_editing_mask() {
+        // (a line layer; or a plain layer's drawing whose strokes are editable, as the
+        // current app keeps them there: not alpha-locked, no selection)
+        let drawing = self.painter.layer_drawing(layer);
+        let editable = pl.props.lines
+            || (self.lines.plain.contains(&drawing)
+                && !self.lines.tainted.contains(&drawing)
+                && !pl.props.alpha_lock
+                && !self.painter.has_selection());
+        if !editable || pl.props.locked || self.painter.is_editing_mask() {
             return None;
         }
         let name = s.brushes.get(s.brush)?;

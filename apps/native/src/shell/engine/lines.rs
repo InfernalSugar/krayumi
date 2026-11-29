@@ -40,6 +40,11 @@ pub struct Lines {
     pub added: HashMap<u32, Vec<Added>>,
     pub recording: Option<Recording>,
     next: u32,
+    /// drawings of plain layers whose strokes the file keeps editable (their bases in the
+    /// painter): a brush stroke there is one more editable stroke, as in the current app
+    pub plain: std::collections::HashSet<u32>,
+    /// of those, drawings other paint landed on (their strokes become plain pixels)
+    pub tainted: std::collections::HashSet<u32>,
 }
 
 impl Lines {
@@ -212,4 +217,37 @@ pub fn replays(strokes: &[&LineStroke], rgba: &[u8], w: u32, h: u32) -> Option<b
         a[3].abs_diff(b[3]) <= 2
             && ((a[3] < 16 && b[3] < 16) || (0..3).all(|k| a[k].abs_diff(b[k]) <= 2))
     }))
+}
+
+/// A drawing's line data split as the current app splits it: the strokes' part, and a plain
+/// layer's base after it ("PPB1", a u32 length, the engine's packing of the pixels under the
+/// strokes). None when it isn't line data.
+pub fn split(bytes: &[u8]) -> Option<(Vec<LineStroke>, Option<&[u8]>)> {
+    let strokes = pencilpilot_together::lines::decode_lines(bytes).ok()?;
+    let head = 8 + u32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?) as usize;
+    let end = head
+        + (4 - head % 4) % 4
+        + strokes
+            .iter()
+            .flat_map(|s| std::iter::once(&s.pts).chain(s.clip.iter().map(|c| &c.pts)))
+            .map(|p| p.len() / 6 * 6 * 4)
+            .sum::<usize>();
+    if bytes.len() < end + 8 || &bytes[end..end + 4] != b"PPB1" {
+        return Some((strokes, None));
+    }
+    let n = u32::from_le_bytes(bytes[end + 4..end + 8].try_into().ok()?) as usize;
+    let base = bytes.get(end + 8..end + 8 + n)?;
+    Some((strokes, Some(base)))
+}
+
+/// Line data as the current app writes it: the strokes, and for a plain layer's drawing the
+/// pixels under them after ("PPB1", u32 length, the engine's packing).
+pub fn encode(strokes: &[LineStroke], base: Option<&[u8]>) -> Vec<u8> {
+    let mut out = pencilpilot_together::lines::encode_lines(strokes);
+    if let Some(b) = base {
+        out.extend_from_slice(b"PPB1");
+        out.extend_from_slice(&(b.len() as u32).to_le_bytes());
+        out.extend_from_slice(b);
+    }
+    out
 }

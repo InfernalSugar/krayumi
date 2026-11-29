@@ -467,10 +467,8 @@ fn a_still_opens_as_one_cut() {
     let out = d.join("out.ppstudio");
     assert!(save_to(&mut e, &mut s, &out));
     let back = Project::open(&out).unwrap();
-    // (saved as a still again, as the current app writes one: one frame, no scenes)
-    assert!(back.manifest.timeline.scenes.is_empty());
-    assert_eq!(back.manifest.timeline.frames.len(), 1);
-    assert_eq!(back.manifest.timeline.frames[0].cels.len(), 2);
+    // (saved with one scene, as the current app saves a project that had none)
+    assert_eq!(back.manifest.timeline.scenes.len(), 1);
     assert_eq!(back.manifest.drawings.len(), 2);
     assert!(back.manifest.drawings.keys().all(|k| k.starts_with('D')));
     // and opens as it was
