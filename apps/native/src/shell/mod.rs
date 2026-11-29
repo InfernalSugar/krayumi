@@ -4,6 +4,7 @@
 //! Each piece lives in its own file and has one job: draw itself in its region from the
 //! [`State`], change the state, and push [`crate::state::Action`]s.
 
+pub mod brushes_ui;
 pub mod canvas;
 pub mod dialog;
 pub mod dialogs;
@@ -69,9 +70,36 @@ pub fn screen_state(name: &str) -> Option<State> {
     let settings = crate::settings::load();
     let mut s = match name {
         "home" => State::start(settings),
-        "new" | "settings" | "about" | "licences" => {
+        "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes" => {
             let mut s = State::demo();
             s.settings = settings;
+            s
+        }
+        n if n.starts_with("brushes") => {
+            // the Draw workspace's Brushes tab: a category, a search, Favourites
+            let mut s = State::demo();
+            s.settings = settings;
+            s.workspace = crate::state::Workspace::Draw;
+            let p = &mut s.panel.picker;
+            match n {
+                "brushes-paint" => p.category = "paint".into(),
+                "brushes-search" => p.query = "ink".into(),
+                "brushes-favourites" => {
+                    p.category = "favourites".into();
+                    s.settings.favourite_brushes = [
+                        "deevad-2b-pencil",
+                        "pencilpilot-clean-up-pen",
+                        "aotz-040-marker",
+                        "deevad-airbrush",
+                        "pencilpilot-hair-strands",
+                        "aotz-011-oilbrush",
+                    ]
+                    .map(String::from)
+                    .into();
+                }
+                "brushes" => {}
+                _ => return None,
+            }
             s
         }
         _ => return None,
@@ -83,6 +111,10 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.dialogs.new_project.custom = true;
         }
         "settings" => s.dialogs.settings.open = true,
+        "settings-pen" | "settings-brushes" => {
+            s.dialogs.settings.open = true;
+            s.dialogs.settings.section = if name == "settings-pen" { 1 } else { 2 };
+        }
         "about" => s.dialogs.about.open = true,
         "licences" => {
             s.dialogs.about.open = true;
@@ -122,7 +154,18 @@ pub fn render_png(
     ui.pass(&mut r, w, h, |f| {
         (mark, canvas_rect) = build(f, s, w, h);
     });
-    // settled: what every piece shows after the first pass's changes
+    // settled: what every piece shows after the first pass's changes (and the brushes'
+    // pictures, drawn off the thread, once they're in)
+    let t0 = std::time::Instant::now();
+    loop {
+        ui.pass(&mut r, w, h, |f| {
+            (mark, canvas_rect) = build(f, s, w, h);
+        });
+        if !engine::brushes::preview::pending() || t0.elapsed().as_secs() > 60 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
     ui.pass(&mut r, w, h, |f| {
         (mark, canvas_rect) = build(f, s, w, h);
     });
@@ -290,15 +333,10 @@ pub fn dark_theme(s: &crate::settings::Settings, system: Option<bool>) -> bool {
     }
 }
 
-/// Settings the interface keeps in its own places: Steady lines (the Brushes panel's
-/// slider) and the name others see (the Draw together dialog's field), both ways.
-/// (`kept`: the settings as last kept, to tell which side changed.)
+/// Settings the interface keeps in its own places: the name others see (the Draw together
+/// dialog's field), both ways. (`kept`: the settings as last kept, to tell which side
+/// changed.)
 pub fn sync_settings(s: &mut State, kept: &crate::settings::Settings) {
-    if s.settings.steady_lines != kept.steady_lines {
-        s.panel.steady = s.settings.steady_lines;
-    } else if s.panel.steady != s.settings.steady_lines {
-        s.settings.steady_lines = s.panel.steady.clamp(0.0, 100.0).round();
-    }
     if s.settings.share_name != kept.share_name {
         s.together.name = s.settings.share_name.clone();
     } else {
@@ -306,6 +344,21 @@ pub fn sync_settings(s: &mut State, kept: &crate::settings::Settings) {
         if !name.is_empty() && name != s.settings.share_name {
             s.settings.share_name = name.chars().take(40).collect();
         }
+    }
+}
+
+/// The interface's quads with the brush's outline over them (none: as they are).
+fn with_cursor(
+    shown: &[pencilpilot_gpu::Quad],
+    cursor: Vec<pencilpilot_gpu::Quad>,
+) -> std::borrow::Cow<'_, [pencilpilot_gpu::Quad]> {
+    if cursor.is_empty() {
+        std::borrow::Cow::Borrowed(shown)
+    } else {
+        let mut v = Vec::with_capacity(shown.len() + cursor.len());
+        v.extend_from_slice(shown);
+        v.extend(cursor);
+        std::borrow::Cow::Owned(v)
     }
 }
 
@@ -319,6 +372,9 @@ enum Drag {
     Pan(f32, f32),
     /// turning the view: the pointer's angle about the card's centre
     Rotate(f32),
+    /// sizing the brush (Ctrl+Alt+drag, Alt+right-drag): where the pointer was pressed
+    /// (screen, logical) and the size then
+    Size(f32, f32, f32),
 }
 
 /// Whether a press on the canvas moves the view rather than using the tool.
@@ -432,6 +488,9 @@ pub fn first_state(opts: &RunOptions, check: bool) -> State {
     if let Some(w) = opts.workspace {
         s.workspace = w;
     }
+    if check {
+        engine::brushes::check_override(&mut s);
+    }
     s
 }
 
@@ -544,6 +603,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     // what a held button or pen is doing; Space and Shift held
     let mut drag = Drag::None;
     let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
+    // where the pointer (or the pen) is over the window, for the brush's outline: drawn in
+    // the frame with the newest input; moved since the last frame
+    let mut cursor_at: Option<(f32, f32)> = None;
+    let mut cursor_moved = false;
     let deadline = quit_after.map(|s| started + std::time::Duration::from_secs_f64(s));
     // when the last frame was handed over, and the planned start last slept until
     let mut handed_at = 0u64;
@@ -691,7 +754,16 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                     match ev {
                         InputEvent::Pointer(PointerEvent::Move { x, y, time_ms }) => {
                             pointer_at(&mut s, x, y);
+                            cursor_at = Some((x as f32, y as f32));
+                            cursor_moved = true;
                             match drag {
+                                Drag::Size(x0, _, from) => {
+                                    s.brush_scale = engine::brushes::size_dragged(
+                                        from,
+                                        x as f32 - x0,
+                                        s.settings.max_brush_size,
+                                    );
+                                }
                                 Drag::Engine => {
                                     if let Some(e) = &mut eng {
                                         let p = sample(&s, x, y, 0.5, (0.0, 0.0), time_ms);
@@ -715,10 +787,14 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             }
                         }
                         InputEvent::Pointer(PointerEvent::Enter { x, y }) => {
+                            cursor_at = Some((x as f32, y as f32));
+                            cursor_moved = true;
                             ui.pointer_moved(x as f32, y as f32)
                         }
                         InputEvent::Pointer(PointerEvent::Leave) => {
                             s.together.pointer = None;
+                            cursor_at = None;
+                            cursor_moved = true;
                             ui.pointer_left()
                         }
                         InputEvent::Pointer(PointerEvent::Button {
@@ -729,7 +805,18 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             time_ms,
                         }) => {
                             let middle = button == 0x112;
-                            if pressed && view_here(x, y, &ui) && (middle || moves_view(&s, space))
+                            if pressed
+                                && !middle
+                                && ctrl
+                                && alt
+                                && engine::Engine::paints(&s)
+                                && engine_here(x, y, &s, &ui)
+                            {
+                                // Ctrl+Alt+drag: the brush's size, watching its outline
+                                drag = Drag::Size(x as f32, y as f32, s.brush_scale);
+                            } else if pressed
+                                && view_here(x, y, &ui)
+                                && (middle || moves_view(&s, space))
                             {
                                 drag = if shift && !middle {
                                     let c = (cr.x + cr.w / 2.0, cr.y + cr.h / 2.0);
@@ -760,13 +847,24 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                         }
                         InputEvent::Pointer(PointerEvent::Button {
                             button: 0x111,
-                            pressed: true,
+                            pressed,
                             x,
                             y,
                             ..
                         }) => {
-                            ui.pointer_moved(x as f32, y as f32);
-                            ui.pointer_context();
+                            if pressed
+                                && alt
+                                && engine::Engine::paints(&s)
+                                && engine_here(x, y, &s, &ui)
+                            {
+                                // Alt + right-drag: the brush's size, as Ctrl+Alt + drag
+                                drag = Drag::Size(x as f32, y as f32, s.brush_scale);
+                            } else if !pressed && matches!(drag, Drag::Size(..)) {
+                                drag = Drag::None;
+                            } else if pressed {
+                                ui.pointer_moved(x as f32, y as f32);
+                                ui.pointer_context();
+                            }
                         }
                         InputEvent::Pointer(PointerEvent::Scroll {
                             dx,
@@ -802,17 +900,31 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                         InputEvent::Pen(p) => {
                             let (x, y) = (p.sample.x, p.sample.y);
                             pointer_at(&mut s, x, y);
+                            cursor_at =
+                                (p.phase != PenPhase::Leave).then_some((x as f32, y as f32));
+                            cursor_moved = true;
                             // (Settings: the pen's pressure and tilt can be left out)
+                            // (through Pen feel's curve, as the current app's `pressureOf`)
                             let (tilt, pressure) = if s.settings.pen_pressure {
                                 (
                                     (p.sample.tilt_x / 90.0, p.sample.tilt_y / 90.0),
-                                    p.sample.pressure,
+                                    engine::brushes::pressure_curve(
+                                        p.sample.pressure,
+                                        s.settings.pressure_firmness,
+                                    ),
                                 )
                             } else {
                                 ((0.0, 0.0), 0.5)
                             };
                             let down = p.phase == PenPhase::Down && p.buttons == 0;
-                            if down && view_here(x, y, &ui) && moves_view(&s, space) {
+                            if down
+                                && ctrl
+                                && alt
+                                && engine::Engine::paints(&s)
+                                && engine_here(x, y, &s, &ui)
+                            {
+                                drag = Drag::Size(x as f32, y as f32, s.brush_scale);
+                            } else if down && view_here(x, y, &ui) && moves_view(&s, space) {
                                 drag = Drag::Pan(x as f32, y as f32);
                             } else if down && engine_here(x, y, &s, &ui) {
                                 drag = Drag::Engine;
@@ -851,6 +963,17 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                     drag = Drag::None
                                 }
                                 (Drag::Pan(..), PenPhase::Down) => {}
+                                (Drag::Size(x0, _, from), PenPhase::Move) => {
+                                    s.brush_scale = engine::brushes::size_dragged(
+                                        from,
+                                        x as f32 - x0,
+                                        s.settings.max_brush_size,
+                                    );
+                                }
+                                (Drag::Size(..), PenPhase::Up | PenPhase::Leave) => {
+                                    drag = Drag::None
+                                }
+                                (Drag::Size(..), PenPhase::Down) => {}
                                 _ => {
                                     // the interface: the pen's side button right-clicks
                                     ui.pointer_moved(x as f32, y as f32);
@@ -1127,7 +1250,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             // the interface (the view's quad) catches up next pass
             dirty = true;
         }
-        if changed.is_none() && !new_canvas && !canvas_dirty && !resized {
+        // (the brush's outline moving is something to show)
+        let outline =
+            std::mem::take(&mut cursor_moved) && canvas::wants_cursor(&s, canvas_rect, cursor_at);
+        if changed.is_none() && !new_canvas && !canvas_dirty && !resized && !outline {
             // input that had nothing to show (the pointer moving over the canvas before a
             // stroke) is done with: the next frame's input is what it shows (not counted
             // from the hover before the press, nor making the pacer think it came late)
@@ -1151,6 +1277,25 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                 resized_now |= re;
             }
         }
+        // the brush's outline where the pointer is now (the newest input), and the system's
+        // arrow hidden while it shows
+        let outline_at = match drag {
+            Drag::Size(x, y, _) => Some((x, y)),
+            _ => cursor_at,
+        };
+        let over_ui = cursor_at.is_some_and(|(x, y)| ui.over_overlay(x, y));
+        let outline_quads = canvas::cursor_quads(
+            &s,
+            canvas_rect,
+            outline_at,
+            drag == Drag::Engine,
+            space || over_ui,
+            ui.scale,
+        );
+        win.set_cursor_hidden(
+            !outline_quads.is_empty()
+                || (drag == Drag::Engine && canvas::wants_cursor(&s, canvas_rect, outline_at)),
+        );
         let gpu_from = pencilpilot_window::clock::now_ns();
         let img = win.acquire(&gpu)?;
         let on_gpu = eng.as_ref().is_some_and(|e| e.frames.gpu.on);
@@ -1163,7 +1308,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             &gpu,
             img,
             ui.theme.paper,
-            ui.shown(),
+            &with_cursor(ui.shown(), outline_quads),
             canvas.as_mut(),
             second,
             comp.as_mut().filter(|_| on_gpu),

@@ -173,9 +173,13 @@ pub struct State {
     pub palette: Vec<(String, [f32; 4])>,
     /// the cut being worked on
     pub cut_name: String,
-    pub brushes: Vec<String>,
-    pub brush: usize,
-    pub brush_size: f32,
+    /// the Brush's brush and the Eraser's (ids in the brush library: `shell/engine/brushes`)
+    pub brush_id: String,
+    pub eraser_id: String,
+    /// the size, as a multiple of the brush's own (the current app's size: 1 = as the brush
+    /// is made, ¼ to 64)
+    pub brush_scale: f32,
+
     /// the side panel's tab, per workspace
     pub panel_tab: [usize; 4],
     pub layers: Vec<Layer>,
@@ -245,6 +249,27 @@ pub struct State {
 }
 
 impl State {
+    /// The brush the current tool paints with (the Eraser's own; the Brush's otherwise).
+    pub fn paint_brush(&self) -> &str {
+        if self.tool == Tool::Eraser {
+            &self.eraser_id
+        } else {
+            &self.brush_id
+        }
+    }
+
+    /// How wide the current brush paints at its size (document pixels).
+    pub fn brush_px(&self) -> f32 {
+        crate::shell::engine::brushes::diameter(self.paint_brush(), self.brush_scale)
+    }
+
+    /// Sets the size so the current brush paints `px` across (checks and tests).
+    pub fn set_brush_px(&mut self, px: f32) {
+        let natural = crate::shell::engine::brushes::parsed(self.paint_brush())
+            .map_or(0.0, |b| b.get(hokusai::BrushSetting::Radius).base_value);
+        self.brush_scale = 2f32.powf((px.max(0.5) / 2.0).ln() - natural);
+    }
+
     /// What the app starts on: the start page, over an empty project (one layer, one empty
     /// drawing; Settings' new-project size), with `settings` applied.
     pub fn start(settings: crate::settings::Settings) -> State {
@@ -282,7 +307,6 @@ impl State {
         s.project.name = "Untitled".into();
         s.view.doc_w = settings.new_width;
         s.view.doc_h = settings.new_height;
-        s.panel.steady = settings.steady_lines;
         s.together.name = settings.share_name.clone();
         s.settings = settings;
         s
@@ -313,15 +337,10 @@ impl State {
                 ("Brick".into(), hex(0xA8432C)),
                 ("Night".into(), hex(0x2A2F4A)),
             ],
-            brushes: vec![
-                "2B pencil".into(),
-                "Rough pencil".into(),
-                "Liner".into(),
-                "Marker".into(),
-                "Airbrush".into(),
-            ],
-            brush: 0,
-            brush_size: 6.0,
+            brush_id: crate::shell::engine::brushes::DEFAULT_BRUSH.into(),
+            eraser_id: crate::shell::engine::brushes::DEFAULT_ERASER.into(),
+            brush_scale: 1.0,
+
             panel_tab: [0; 4],
             layers: vec![
                 Layer {

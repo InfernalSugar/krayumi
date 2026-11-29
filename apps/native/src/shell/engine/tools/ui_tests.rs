@@ -221,8 +221,8 @@ impl Shell {
     fn scribble(&mut self, cx: f32, cy: f32, r: f32) {
         let tool = self.s.tool;
         self.s.tool = Tool::Brush;
-        self.s.brush = 3; // Marker
-        self.s.brush_size = 24.0;
+        self.s.brush_id = "aotz-040-marker".into(); // Marker
+        self.s.set_brush_px(24.0);
         for k in 0..6 {
             let rr = r * (1.0 - k as f32 * 0.14);
             let pts: Vec<(f32, f32)> = (0..=120)
@@ -417,9 +417,9 @@ fn the_pills_button_opens_the_brush_settings_and_they_change_the_brush() {
             found = true;
             break;
         }
-        if sh.s.brush_size != 6.0 {
+        if sh.s.brush_scale != 1.0 {
             // that was the size slider
-            sh.s.brush_size = 6.0;
+            sh.s.brush_scale = 1.0;
         }
     }
     assert!(found, "a slider in the pop-up sets the opacity");
@@ -428,5 +428,14 @@ fn the_pills_button_opens_the_brush_settings_and_they_change_the_brush() {
     // the brush then paints see-through
     let mut b = Engine::brush(&sh.s).unwrap();
     tune_brush(&mut b, &sh.s);
-    assert!(b.get(hokusai::BrushSetting::OpaqueMultiply).base_value < 0.1);
+    // (the slider scales the brush's own opacity: brush::set_opacity)
+    let natural = Engine::brush(&{
+        let mut s = sh.s.clone();
+        s.panel.opacity = 100.0;
+        s
+    })
+    .unwrap()
+    .get(hokusai::BrushSetting::Opaque)
+    .base_value;
+    assert!(b.get(hokusai::BrushSetting::Opaque).base_value < natural * 0.1);
 }

@@ -176,10 +176,14 @@ fn pill(s: &State) -> (String, String, &'static str) {
             "Review settings",
         ),
         _ => {
-            let brush = s.brushes.get(s.brush).cloned().unwrap_or_default();
+            let brush = crate::shell::engine::brushes::name(s.paint_brush());
             (
                 brush,
-                format!("{} px · 100%", s.brush_size.round()),
+                format!(
+                    "{} · {}%",
+                    crate::shell::engine::brushes::size_text(s.brush_px()),
+                    s.panel.opacity.round()
+                ),
                 "Brush settings",
             )
         }
@@ -337,6 +341,16 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     {
         s.actions.push(Action::Other(item));
     }
+    // the brush's size keys (not while typing): ] bigger, [ smaller (×1.25, as the current
+    // app)
+    if !f.typing() {
+        use crate::shell::engine::brushes as br;
+        for (key, bigger) in [("bracketright", true), ("bracketleft", false)] {
+            if f.take_key(key, false) {
+                s.brush_scale = br::size_step(s.brush_scale, bigger, s.settings.max_brush_size);
+            }
+        }
+    }
     // the view's keys (not while typing): 0 fits, 1 is 100 %, H flips, + and − zoom
     if !f.typing() {
         for (key, item) in [
@@ -371,4 +385,86 @@ pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+// ---- the brush's outline ----
+
+/// Whether the pointer at `at` (logical) shows the brush's outline over the canvas.
+pub fn wants_cursor(s: &State, card: Rect, at: Option<(f32, f32)>) -> bool {
+    at.is_some_and(|(x, y)| card.contains(x, y))
+        && crate::shell::engine::Engine::paints(s)
+        && s.workspace != Workspace::Review
+        && !s.home.shown
+}
+
+/// The brush's outline at `at` (logical): its size on screen and shape (a ring, dark
+/// outside and light in, with a dot at its middle), a crosshair or a dot as Settings says,
+/// kept inside the card; none while a stroke is drawn unless Settings keeps it. In device
+/// pixels (`scale`), drawn over the interface in the frame that has the newest input, so it
+/// keeps up with the pen at no cost to it.
+pub fn cursor_quads(
+    s: &State,
+    card: Rect,
+    at: Option<(f32, f32)>,
+    stroking: bool,
+    hidden: bool,
+    scale: f32,
+) -> Vec<Quad> {
+    use crate::settings::Cursor;
+    let Some((cx, cy)) = at else {
+        return Vec::new();
+    };
+    if hidden || !wants_cursor(s, card, at) || (stroking && !s.settings.cursor_while_painting) {
+        return Vec::new();
+    }
+    // (the radius the brush paints at, as the current app's outline: `PaintBrush::radius`)
+    let r = s.brush_px() / 2.0 * s.view.zoom;
+    let small = r < 3.0;
+    let look = match s.settings.cursor {
+        Cursor::Outline if small => {
+            if s.settings.crosshair_when_small {
+                Cursor::Crosshair
+            } else {
+                Cursor::Dot
+            }
+        }
+        c => c,
+    };
+    let clip = [card.x, card.y, card.right(), card.bottom()];
+    let dark = [0.09, 0.09, 0.1, 0.7];
+    let light = [1.0, 1.0, 1.0, 0.9];
+    let mut out = Vec::new();
+    let ring = |r: f32, w: f32, c: [f32; 4]| {
+        Quad::rect(cx - r, cy - r, 2.0 * r, 2.0 * r, [0.0; 4])
+            .radius(r)
+            .border(w, c)
+    };
+    match look {
+        Cursor::Outline => {
+            // (a ring at most as big as the card can show)
+            let r = r.min(card.w.max(card.h) * 2.0);
+            out.push(ring(r + 1.0, 2.0, dark));
+            out.push(ring(r, 1.0, light));
+            out.push(ring(1.5, 1.5, dark));
+        }
+        Cursor::Crosshair => {
+            let (g, l) = (3.0, 10.0);
+            for (x, y, w, h) in [
+                (cx - l, cy - 0.5, l - g, 1.0),
+                (cx + g, cy - 0.5, l - g, 1.0),
+                (cx - 0.5, cy - l, 1.0, l - g),
+                (cx - 0.5, cy + g, 1.0, l - g),
+            ] {
+                out.push(Quad::rect(x - 1.0, y - 1.0, w + 2.0, h + 2.0, dark));
+                out.push(Quad::rect(x, y, w, h, light));
+            }
+        }
+        Cursor::Dot => {
+            out.push(ring(2.5, 2.5, light));
+            out.push(ring(1.5, 1.5, dark));
+        }
+    }
+    out.into_iter()
+        .map(|q| q.clip(clip).scaled(scale))
+        .collect()
 }

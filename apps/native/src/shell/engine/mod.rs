@@ -11,15 +11,18 @@
 //!
 //! Positions here are the document's pixels (the shell maps the screen through the view).
 
+pub mod brushes;
 pub mod export;
 pub mod files;
 pub mod frames;
 pub mod lines;
 pub mod sound;
+#[cfg(test)]
+mod stroke_probe;
 pub mod together;
 pub mod tools;
 
-use brush::{Painter, set_brush_rgb};
+use brush::Painter;
 use hokusai::BrushSetting;
 
 use crate::state::{Action, State, Tool};
@@ -40,20 +43,6 @@ pub struct Float {
     /// which lift this is (a new one each [`Engine::float_begin`]: the shell uploads `rgba`
     /// once per lift)
     pub lift: u64,
-}
-
-/// A brush file, parsed once (parsing takes milliseconds: not at every stroke's start).
-fn parsed(src: &'static str) -> Option<hokusai::Brush> {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<HashMap<usize, hokusai::Brush>>> = OnceLock::new();
-    let mut cache = CACHE.get_or_init(Default::default).lock().ok()?;
-    if let Some(b) = cache.get(&(src.as_ptr() as usize)) {
-        return Some(b.clone());
-    }
-    let b = hokusai::myb::from_str(src).ok()?;
-    cache.insert(src.as_ptr() as usize, b.clone());
-    Some(b)
 }
 
 pub const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -89,58 +78,10 @@ pub enum Phase {
     Up,
 }
 
-/// The six brushes compiled in (the five listed and the Eraser's), by name and file: what
-/// About credits (all CC0, `apps/web/static/brushes/manifest.json`).
-pub const BRUSH_NAMES: [(&str, &str); 6] = [
-    ("2B pencil", "deevad-2b-pencil"),
-    ("Rough pencil", "pencilpilot-rough-pencil"),
-    ("Liner", "deevad-liner"),
-    ("Marker", "aotz-040-marker"),
-    ("Airbrush", "deevad-airbrush"),
-    ("Eraser", "deevad-large-hard-eraser"),
-];
-
-/// The brushes the interface lists, by name, and their files.
-const BRUSHES: &[(&str, &str)] = &[
-    (
-        "2B pencil",
-        include_str!("../../../../web/static/brushes/deevad-2b-pencil.myb"),
-    ),
-    (
-        "Rough pencil",
-        include_str!("../../../../web/static/brushes/pencilpilot-rough-pencil.myb"),
-    ),
-    (
-        "Liner",
-        include_str!("../../../../web/static/brushes/deevad-liner.myb"),
-    ),
-    (
-        "Marker",
-        include_str!("../../../../web/static/brushes/aotz-040-marker.myb"),
-    ),
-    (
-        "Airbrush",
-        include_str!("../../../../web/static/brushes/deevad-airbrush.myb"),
-    ),
-];
-
-/// Each listed brush's id in the current app's library (its file's name), for line strokes.
-const BRUSH_IDS: &[(&str, &str)] = &[
-    ("2B pencil", "deevad-2b-pencil"),
-    ("Rough pencil", "pencilpilot-rough-pencil"),
-    ("Liner", "deevad-liner"),
-    ("Marker", "aotz-040-marker"),
-    ("Airbrush", "deevad-airbrush"),
-];
-
-/// A brush file by its id in the current app's library (those this app has).
+/// A brush by its id in the library (the current app's ids), parsed once.
 pub fn brush_by_id(id: &str) -> Option<hokusai::Brush> {
-    let name = BRUSH_IDS.iter().find(|(_, i)| *i == id)?.0;
-    parsed(BRUSHES.iter().find(|(n, _)| *n == name)?.1)
+    brushes::parsed(id)
 }
-
-/// The Eraser tool's brush: solid, so it erases cleanly (a grainy brush only thins paint).
-const ERASER: &str = include_str!("../../../../web/static/brushes/deevad-large-hard-eraser.myb");
 
 pub struct Engine {
     pub painter: Painter,
@@ -165,6 +106,12 @@ pub struct Engine {
     /// drawing together ([`together`]): nothing runs until Host or Join
     pub together: together::Together,
     lifts: u64,
+    /// steady lines: the brush's tip on its string behind the pen
+    stab: brushes::stabilizer::Stabilizer,
+    /// the input's time of the last point painted (ms)
+    painted_ms: Option<u32>,
+    /// the pictures (tips, grains) the painter has, by their ids
+    tex_ids: std::collections::HashMap<String, u32>,
 }
 
 impl Engine {
@@ -183,6 +130,9 @@ impl Engine {
             exporter: export::Exporter::default(),
             sound: sound::Sounds::default(),
             together: together::Together::default(),
+            stab: Default::default(),
+            painted_ms: None,
+            tex_ids: Default::default(),
         }
     }
 
@@ -407,29 +357,35 @@ impl Engine {
         frames::gpu::ahead(self, s, gpu, comp, budget)
     }
 
-    /// The brush to paint with now: the picked one, in the picked colour and size, erasing
-    /// with the Eraser tool.
+    /// The brush to paint with now: the picked one (the Eraser's own with the Eraser), in
+    /// the picked colour, size and opacity, set up as the current app sets it up.
     fn brush(s: &State) -> Option<hokusai::Brush> {
-        let name = s.brushes.get(s.brush)?;
-        let src = if s.tool == Tool::Eraser {
-            ERASER
-        } else {
-            BRUSHES
-                .iter()
-                .find(|(n, _)| n == name)
-                .map(|(_, b)| *b)
-                .unwrap_or(BRUSHES[0].1)
-        };
-        let mut b = parsed(src)?;
+        let eraser = s.tool == Tool::Eraser;
+        let id = s.paint_brush();
+        let src = brushes::parsed(id).or_else(|| {
+            brushes::parsed(if eraser {
+                brushes::DEFAULT_ERASER
+            } else {
+                brushes::DEFAULT_BRUSH
+            })
+        })?;
         let [r, g, bl, _] = s.colour.map(|c| (c * 255.0).round() as u8);
-        set_brush_rgb(&mut b, r, g, bl);
-        // the size: brush_size px across, as a log radius
-        b.get_mut(BrushSetting::Radius).base_value = (s.brush_size.max(0.5) / 2.0).ln();
-        if s.tool == Tool::Eraser {
-            b.get_mut(BrushSetting::Eraser).base_value = 1.0;
-        }
+        let mut b = brushes::setup(
+            &src,
+            tools::paint_scale(s),
+            tools::stroke_opacity(s),
+            [r, g, bl],
+            eraser,
+        );
         tools::tune_brush(&mut b, s);
         Some(b)
+    }
+
+    /// The painter's next strokes textured as the current brush is (strands, a picture tip,
+    /// grain), before a stroke starts.
+    fn style_strokes(&mut self, s: &State) {
+        let t = brushes::texture(s.paint_brush());
+        brushes::style(&mut self.painter, &t, &mut self.tex_ids);
     }
 
     /// Whether the tool paints on the canvas.
@@ -452,11 +408,23 @@ impl Engine {
             }
             None => {
                 let Some(b) = Engine::brush(s) else { return };
+                self.style_strokes(s);
                 self.painter.begin_stroke();
                 b
             }
         };
-        self.stroke_point(&b, x, y, pressure, tilt, 0.004);
+        // steady lines: the string's length is set on screen, so it feels the same at any
+        // zoom (the current app's)
+        let amount = match s.tool {
+            Tool::Eraser => s.settings.smoothing.eraser,
+            _ => s.settings.smoothing.brush,
+        };
+        self.stab.length = brushes::stabilizer::string_length(amount) / s.view.zoom.max(0.01);
+        self.stab.reset(None);
+        self.painted_ms = Some(ms);
+        if let Some(tip) = self.stab.push(x, y, pressure) {
+            self.stroke_point(&b, tip.x, tip.y, tip.p, tilt, 0.0);
+        }
         together::stroke_begins(self, s);
         self.together.live_out.point(x, y, pressure, 4.0);
         together::send_live_now(self);
@@ -467,7 +435,7 @@ impl Engine {
             y,
             pressure,
             tilt,
-            size: s.brush_size,
+            size: s.brush_px(),
             moved: false,
         });
     }
@@ -476,18 +444,25 @@ impl Engine {
         let Some(b) = self.stroking.take() else {
             return;
         };
-        let dt = self.last_ms.map_or(0.004, |l| {
-            (ms.wrapping_sub(l) as f64 / 1000.0).clamp(0.0005, 0.1)
-        });
         self.last_ms = Some(ms);
         if let Some(t) = &mut self.tap
             && ((x - t.x).abs() > 0.5 || (y - t.y).abs() > 0.5)
         {
             t.moved = true;
         }
-        self.stroke_point(&b, x, y, pressure, tilt, dt);
+        // (the string still slack: nothing painted yet)
+        if let Some(tip) = self.stab.push(x, y, pressure) {
+            // the time since the last point painted, as the current app counts it
+            let dt = self
+                .painted_ms
+                .map_or(0.0, |l| (ms.wrapping_sub(l) as i32).max(0) as f64 / 1000.0);
+            self.painted_ms = Some(ms);
+            self.stroke_point(&b, tip.x, tip.y, tip.p, tilt, dt);
+            self.together
+                .live_out
+                .point(tip.x, tip.y, tip.p, dt * 1000.0);
+        }
         self.stroking = Some(b);
-        self.together.live_out.point(x, y, pressure, dt * 1000.0);
     }
 
     /// A point of the stroke, kept with a line stroke's (its time as line data keeps it).
@@ -530,10 +505,9 @@ impl Engine {
         if !editable || pl.props.locked || self.painter.is_editing_mask() {
             return None;
         }
-        let name = s.brushes.get(s.brush)?;
-        let id = BRUSH_IDS.iter().find(|(n, _)| n == name)?.1;
+        let id = s.brush_id.as_str();
         let src = brush_by_id(id)?;
-        let size = lines::size_for(&src, s.brush_size);
+        let size = tools::paint_scale(s);
         let opacity = tools::stroke_opacity(s);
         let rgb = {
             let [r, g, b, _] = s.colour.map(|c| (c * 255.0).round() as u8);
@@ -554,7 +528,7 @@ impl Engine {
             rgb,
             size,
             opacity,
-            s.brush_size,
+            brushes::diameter(id, size),
             seed,
         );
         stroke.smudge = src.get(BrushSetting::Smudge).base_value > 0.0;
@@ -563,6 +537,11 @@ impl Engine {
 
     pub fn up(&mut self) {
         if let Some(b) = self.stroking.take() {
+            // steady lines: the line carries on to where the pen stopped
+            for q in self.stab.catch_up(4.0) {
+                self.stroke_point(&b, q.x, q.y, q.p, (0.0, 0.0), 0.004);
+                self.together.live_out.point(q.x, q.y, q.p, 4.0);
+            }
             // a tap: a dot where it landed (a brush lays down nothing without moving), a
             // little there and back
             if let Some(t) = self.tap
@@ -632,7 +611,7 @@ mod tests {
         );
         // the eraser takes it away
         s.tool = Tool::Eraser;
-        s.brush_size = 20.0;
+        s.set_brush_px(20.0);
         stroke(&mut e, &s, 30.0);
         let left = ink(&e, 20, 40);
         assert!(left < painted / 4, "the eraser removed it ({left} px left)");
@@ -645,10 +624,10 @@ mod tests {
         );
         // a bigger brush paints a wider line
         s.tool = Tool::Brush;
-        s.brush_size = 4.0;
+        s.set_brush_px(4.0);
         stroke(&mut e, &s, 60.0);
         let thin = ink(&e, 45, 75);
-        s.brush_size = 16.0;
+        s.set_brush_px(16.0);
         let mut e2 = Engine::new(240, 80);
         stroke(&mut e2, &s, 60.0);
         assert!(ink(&e2, 45, 75) > thin * 2, "16 px paints wider than 4 px");
@@ -770,7 +749,7 @@ mod tests {
     fn a_tap_paints_a_dot() {
         let mut s = State::demo();
         for size in [4.0, 12.0, 40.0] {
-            s.brush_size = size;
+            s.set_brush_px(size);
             let mut e = Engine::new(200, 200);
             e.down(&s, 100.0, 100.0, 0.8, (0.0, 0.0), 0);
             e.up();
@@ -853,7 +832,7 @@ mod stroke_end_timing {
     fn a_brush_is_parsed_once() {
         let s = State::demo();
         let t = std::time::Instant::now();
-        let _ = hokusai::myb::from_str(BRUSHES[0].1).unwrap();
+        let _ = hokusai::myb::from_str(brushes::BRUSHES[0].myb).unwrap();
         let parse = t.elapsed();
         let _ = Engine::brush(&s).unwrap();
         let t = std::time::Instant::now();

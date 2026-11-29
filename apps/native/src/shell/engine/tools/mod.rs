@@ -299,7 +299,7 @@ pub fn stroke_opacity(s: &State) -> f32 {
 }
 
 fn opacity(s: &State) -> f32 {
-    (s.panel.opacity / 100.0).clamp(0.0, 1.0)
+    (s.panel.opacity / 100.0).clamp(super::brushes::OPACITY_MIN, 1.0)
 }
 
 /// A point snapped to the grid's lines (when the grid shows and snapping is on).
@@ -589,13 +589,10 @@ fn drop_pressure(b: &mut hokusai::Brush, setting: BrushSetting) {
     v.base_value += add;
 }
 
-/// The brush settings (opacity, steady lines, what the pen's pressure changes) put into
-/// brush `b` for the current tool. [`Engine::brush`] should call it on the brush it makes.
+/// What the pen's pressure changes, put into brush `b` for the current tool (the size and
+/// opacity toggles: off, the brush ignores the pressure there). [`Engine::brush`] calls it
+/// on the brush it sets up.
 pub fn tune_brush(b: &mut hokusai::Brush, s: &State) {
-    // steady lines: the stroke trails the pen, smoothing its wobble (0–4)
-    let steady = (s.panel.steady / 100.0).clamp(0.0, 1.0) * 4.0;
-    let st = b.get_mut(BrushSetting::SlowTracking);
-    st.base_value = st.base_value.max(steady);
     if !s.tools.pressure_size.contains(&s.tool) {
         drop_pressure(b, BrushSetting::Radius);
     }
@@ -603,22 +600,15 @@ pub fn tune_brush(b: &mut hokusai::Brush, s: &State) {
         drop_pressure(b, BrushSetting::Opaque);
         drop_pressure(b, BrushSetting::OpaqueMultiply);
     }
-    // the opacity multiplies the dabs' (as the web app's slider does): `opaque` itself is
-    // often more than 1 and clipped, so it goes on `opaque_multiply`
-    let op = opacity(s);
-    if op < 1.0 {
-        // dabs overlap many times over: without this a see-through dab still builds up
-        // to solid ink within one stroke
-        let lin = b.get_mut(BrushSetting::OpaqueLinearize);
-        lin.base_value = lin.base_value.max(0.9);
-        let v = b.get_mut(BrushSetting::OpaqueMultiply);
-        v.base_value *= op;
-        for m in &mut v.inputs {
-            for p in &mut m.points {
-                p.1 *= op;
-            }
-        }
-    }
+}
+
+/// The size the brush paints at: as picked, no bigger than Settings' largest (the current
+/// app's `paintSize`).
+pub fn paint_scale(s: &State) -> f32 {
+    s.brush_scale.clamp(
+        super::brushes::SIZE_MIN,
+        s.settings.max_brush_size.max(super::brushes::SIZE_MIN),
+    )
 }
 
 // ---- fill and eyedropper ----
@@ -1267,7 +1257,7 @@ fn draw_shape(
 
 /// The text's size from the brush's (document pixels).
 fn text_size(s: &State) -> f32 {
-    (s.brush_size * 8.0).clamp(16.0, 512.0)
+    (s.brush_px() * 8.0).clamp(16.0, 512.0)
 }
 
 fn text_start(e: &mut Engine, s: &mut State, at: (f32, f32)) {

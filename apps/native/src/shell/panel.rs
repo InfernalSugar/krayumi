@@ -43,7 +43,6 @@ const CHECK: &str = "M5 12.5l4.5 4.5L19 7.5";
 const LOCK: &str = "M6 11h12v9H6Z M8.5 11V8a3.5 3.5 0 0 1 7 0v3";
 
 /// The right-click menus' names.
-const BRUSH_MENU: &str = "panel/brush-menu";
 const COLOUR_MENU: &str = "panel/colour-menu";
 const NOTE_MENU: &str = "panel/note-menu";
 const LAYER_MENU: &str = "panel/layer-menu";
@@ -63,11 +62,10 @@ macro_rules! hit {
 /// This piece's own state (anything it needs that the rest of the app doesn't).
 #[derive(Debug, Clone)]
 pub struct PanelState {
-    /// each brush's size (the picked one's is `State::brush_size`)
-    pub sizes: Vec<f32>,
-    /// the brush's opacity and line steadying, percent
+    /// the brush's opacity, percent
     pub opacity: f32,
-    pub steady: f32,
+    /// the brush library's picker (`shell/brushes_ui.rs`)
+    pub picker: crate::shell::brushes_ui::Picker,
     /// the colour field's hue, degrees (kept while the colour is a grey, which has none)
     pub hue: f32,
     /// the Colour workspace's fill options
@@ -108,9 +106,8 @@ pub struct PanelState {
 impl Default for PanelState {
     fn default() -> Self {
         PanelState {
-            sizes: Vec::new(),
             opacity: 100.0,
-            steady: 30.0,
+            picker: Default::default(),
             // the coral of the design's field
             hue: rgb_to_hsv(hex(0xE8492F))[0],
             close_gaps: true,
@@ -293,6 +290,7 @@ fn slider(
     value: &mut f32,
     min: f32,
     max: f32,
+    step: f32,
 ) -> bool {
     let t = f.theme();
     let l = f.lay_out(label, &Style::body(13.0, t.ink).weight(600), None);
@@ -305,7 +303,7 @@ fn slider(
     let k = 16.0;
     if res.held {
         let u = ((f.pointer().x - track.x - k / 2.0) / (track.w - k)).clamp(0.0, 1.0);
-        let nv = (min + u * (max - min)).round();
+        let nv = ((min + u * (max - min)) / step).round() * step;
         if nv != *value {
             *value = nv;
             changed = true;
@@ -598,103 +596,34 @@ fn named_palette(f: &mut Frame, body: Rect, s: &mut State) {
 
 // ---- Brushes ----
 
-/// How a brush's preview stroke looks (its width and opacity), from its name.
-fn brush_look(name: &str) -> (f32, f32) {
-    let n = name.to_lowercase();
-    if n.contains("air") {
-        (9.0, 0.35)
-    } else if n.contains("marker") {
-        (6.0, 0.9)
-    } else if n.contains("liner") || n.contains("ink") {
-        (3.0, 1.0)
-    } else if n.contains("rough") {
-        (2.5, 0.6)
-    } else {
-        (2.0, 0.85)
-    }
-}
-
-/// A brush's starting size, from its name.
-fn brush_size(name: &str) -> f32 {
-    let n = name.to_lowercase();
-    if n.contains("air") {
-        40.0
-    } else if n.contains("marker") {
-        18.0
-    } else if n.contains("liner") || n.contains("ink") {
-        6.0
-    } else if n.contains("rough") {
-        10.0
-    } else {
-        12.0
-    }
-}
-
-/// The design's preview stroke (a wave in a 64 × 20 box), stamped as round dots.
-fn brush_stroke(f: &mut Frame, x: f32, y: f32, width: f32, color: [f32; 4]) {
-    // "M2 14 C16 2 28 18 40 8 S58 6 62 10"
-    let curves: [[(f32, f32); 4]; 2] = [
-        [(2.0, 14.0), (16.0, 2.0), (28.0, 18.0), (40.0, 8.0)],
-        [(40.0, 8.0), (52.0, -2.0), (58.0, 6.0), (62.0, 10.0)],
-    ];
-    let step = (width * 0.3).max(0.75);
-    let d = width;
-    for c in curves {
-        let len: f32 = (0..3)
-            .map(|i| (c[i + 1].0 - c[i].0).hypot(c[i + 1].1 - c[i].1))
-            .sum();
-        let n = (len / step).ceil() as usize;
-        for k in 0..=n {
-            let u = k as f32 / n as f32;
-            let v = 1.0 - u;
-            let b = [v * v * v, 3.0 * v * v * u, 3.0 * v * u * u, u * u * u];
-            let px: f32 = (0..4).map(|i| b[i] * c[i].0).sum();
-            let py: f32 = (0..4).map(|i| b[i] * c[i].1).sum();
-            f.put(Quad::rect(x + px - d / 2.0, y + py - d / 2.0, d, d, color).radius(d / 2.0));
-        }
-    }
-}
-
 fn brushes(f: &mut Frame, body: Rect, s: &mut State) {
-    let t = f.theme();
-    let n = s.brushes.len();
-    if s.panel.sizes.len() != n {
-        s.panel.sizes = s.brushes.iter().map(|b| brush_size(b)).collect();
-    }
-    if s.brush < n {
-        s.panel.sizes[s.brush] = s.brush_size;
-    }
-    // from the foot: the hint, then the three sliders
+    use crate::shell::engine::brushes as br;
+    // from the foot: the hint, then the three sliders, then the library above them
     let foot = footer(
         f,
         body,
         "Guides, symmetry and snapping are a right-click on the canvas away.",
     );
     let sh = slider_height(f);
-    let (row_h, gap) = (48.0, 4.0);
-    let list_h = n as f32 * (row_h + gap) - gap;
-    // the sliders right under the list (the list scrolls when they'd meet the hint)
-    let room = foot - GAP - 3.0 * sh - 2.0 * GAP - GAP - body.y;
-    let list_h = list_h.min(room).max(0.0);
-    let sliders_y = body.y + list_h + GAP;
+    let sliders_y = foot - GAP - 3.0 * sh - 2.0 * GAP;
     let at = |k: f32| Rect::new(body.x, sliders_y + k * (sh + GAP), body.w, sh);
+    crate::shell::brushes_ui::library(f, body, sliders_y - GAP, s);
     hit!(s, at(0.0), "size");
-    let mut size = s.brush_size;
-    let shown = format!("{} px", size.round());
+    // the size: log2 of a multiple of the brush's own, shown in pixels (the current app's)
+    let mut v = br::slider_of(s);
+    let top = s.settings.max_brush_size.log2();
     if slider(
         f,
         "panel/size",
         at(0.0),
         "Size",
-        &shown,
-        &mut size,
-        1.0,
-        60.0,
+        &br::size_text(s.brush_px()),
+        &mut v,
+        br::SIZE_MIN.log2(),
+        top,
+        0.05,
     ) {
-        s.brush_size = size;
-        if s.brush < n {
-            s.panel.sizes[s.brush] = size;
-        }
+        br::set_from_slider(s, v);
     }
     let mut op = s.panel.opacity;
     let shown = format!("{}%", op.round());
@@ -705,73 +634,30 @@ fn brushes(f: &mut Frame, body: Rect, s: &mut State) {
         "Opacity",
         &shown,
         &mut op,
-        0.0,
+        br::OPACITY_MIN * 100.0,
         100.0,
+        5.0,
     );
     s.panel.opacity = op;
-    let mut st = s.panel.steady;
+    let mut st = br::smoothing_of(s) * 100.0;
     let shown = format!("{}%", st.round());
-    slider(
+    if slider(
         f,
         "panel/steady",
         at(2.0),
-        "Steady lines",
+        if s.tool == crate::state::Tool::Eraser {
+            "Steady lines (eraser)"
+        } else {
+            "Steady lines"
+        },
         &shown,
         &mut st,
         0.0,
         100.0,
-    );
-    s.panel.steady = st;
-
-    let area = Rect::new(body.x, body.y, body.w, list_h);
-    list(
-        f,
-        "panel/brushes",
-        area,
-        |_, _| n as f32 * (row_h + gap) - gap,
-        |f, r| {
-            for i in 0..n {
-                let br = Rect::new(r.x, r.y + i as f32 * (row_h + gap), r.w, row_h);
-                hit!(s, br, "brush/{i}");
-                let res = f.interact(id(&format!("panel/brush/{i}")), br);
-                context_menu(f, s, BRUSH_MENU, br, i, res.context);
-                if res.clicked && s.brush != i {
-                    s.brush = i;
-                    s.brush_size = s.panel.sizes[i];
-                }
-                let on = s.brush == i;
-                let bg = if on {
-                    paper()
-                } else if res.hovered {
-                    mix(t.card, paper(), 0.6)
-                } else {
-                    t.card
-                };
-                if bg != t.card {
-                    f.put(Quad::rect(br.x, br.y, br.w, br.h, bg).radius(12.0));
-                }
-                let (w, op) = brush_look(&s.brushes[i]);
-                brush_stroke(f, br.x + 12.0, br.y + 14.0, w, mix(bg, t.ink, op));
-                let size = f.lay_out(
-                    &format!("{} px", s.panel.sizes[i].round()),
-                    &Style::body(12.0, subtle()),
-                    None,
-                );
-                let name_x = br.x + 12.0 + 64.0 + 12.0;
-                let l = f.lay_out(
-                    &s.brushes[i],
-                    &Style::body(13.0, t.ink).weight(600),
-                    Some(br.right() - 12.0 - size.width - 12.0 - name_x),
-                );
-                f.put_text(&l, name_x, br.y + (row_h - l.height) / 2.0);
-                f.put_text(
-                    &size,
-                    br.right() - 12.0 - size.width,
-                    br.y + (row_h - size.height) / 2.0,
-                );
-            }
-        },
-    );
+        5.0,
+    ) {
+        br::set_smoothing(s, st / 100.0);
+    }
 }
 
 // ---- Layers ----
@@ -1092,6 +978,7 @@ fn layers(f: &mut Frame, body: Rect, s: &mut State) {
             &mut v,
             0.0,
             100.0,
+            1.0,
         ) {
             s.groups[gi].opacity = v / 100.0;
         }
@@ -1108,6 +995,7 @@ fn layers(f: &mut Frame, body: Rect, s: &mut State) {
             &mut v,
             0.0,
             100.0,
+            1.0,
         ) && let Some(tr) = s.sheet.tracks.get_mut(active)
         {
             tr.opacity = v / 100.0;
@@ -1632,19 +1520,6 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             .collect()
     };
     match name {
-        BRUSH_MENU => Some((
-            s.brushes.get(i)?.clone(),
-            it(&[
-                ("Edit brush…", ""),
-                ("Duplicate", ""),
-                ("Rename…", ""),
-                ("-", ""),
-                ("Add to favourites", "☆"),
-                ("Export brush…", ""),
-                ("-", ""),
-                ("Delete", ""),
-            ]),
-        )),
         COLOUR_MENU => {
             let (name, c) = s.palette.get(i)?;
             Some((
@@ -1857,14 +1732,8 @@ fn context_menu(f: &mut Frame, s: &mut State, name: &str, r: Rect, i: usize, con
 
 fn menus(f: &mut Frame, s: &mut State) {
     let i = s.panel.menu_for;
-    for name in [
-        BRUSH_MENU,
-        COLOUR_MENU,
-        NOTE_MENU,
-        LAYER_MENU,
-        GROUP_MENU,
-        BLEND_MENU,
-    ] {
+    crate::shell::brushes_ui::brush_menu(f, s);
+    for name in [COLOUR_MENU, NOTE_MENU, LAYER_MENU, GROUP_MENU, BLEND_MENU] {
         if !f.is_open(name) {
             continue;
         }
@@ -1893,7 +1762,6 @@ fn menus(f: &mut Frame, s: &mut State) {
             s.actions.push(Action::GoToFrame(s.notes[i].frame));
         } else {
             let what = match name {
-                BRUSH_MENU => s.brushes[i].clone(),
                 COLOUR_MENU => s.palette[i].0.clone(),
                 _ => format!("note {}", i + 1),
             };
@@ -2017,12 +1885,18 @@ mod tests {
                 .panel
                 .hits
                 .iter()
+                .chain(&self.s.panel.picker.hits)
                 .find(|(n, _)| n == name)
                 .unwrap_or_else(|| panic!("{name} isn't drawn"))
                 .1
         }
         fn shown(&self, name: &str) -> bool {
-            self.s.panel.hits.iter().any(|(n, _)| n == name)
+            self.s
+                .panel
+                .hits
+                .iter()
+                .chain(&self.s.panel.picker.hits)
+                .any(|(n, _)| n == name)
         }
         fn click_at(&mut self, x: f32, y: f32) {
             self.ui.pointer_moved(x, y);
@@ -2100,10 +1974,13 @@ mod tests {
             !h.pass(),
             "the pointer over nothing that reacts: nothing drawn"
         );
-        assert!(h.shown("field") && !h.shown("brush/0"));
+        assert!(h.shown("field") && !h.shown("brush/deevad-2b-pencil"));
         h.click("tab/1");
         assert_eq!(h.s.panel_tab[Workspace::Animate.index()], 1);
-        assert!(h.shown("brush/0"), "Brushes shows its brushes");
+        assert!(
+            h.shown("brush/deevad-2b-pencil"),
+            "Brushes shows its brushes"
+        );
         assert!(!h.shown("field"));
         h.click("tab/2");
         assert!(h.shown("layer/0"), "Layer shows the layers");
@@ -2120,14 +1997,32 @@ mod tests {
 
     #[test]
     fn a_brush_picks_and_the_size_follows() {
+        use crate::shell::engine::brushes as br;
         let Some(mut h) = harness(Workspace::Draw) else {
             return;
         };
-        assert_eq!(h.s.brush, 0);
-        h.click("brush/3");
-        assert_eq!(h.s.brush, 3, "Marker picked");
-        assert_eq!(h.s.brush_size, 18.0, "its size");
-        // drag the size slider to its end
+        assert_eq!(h.s.brush_id, br::DEFAULT_BRUSH);
+        // the picked brush's category shows: every pencil in it
+        assert_eq!(h.s.panel.picker.category, "pencils");
+        let pencils = br::in_category("pencils").count();
+        assert!(
+            h.s.panel.picker.hits.len() >= 8.min(pencils),
+            "the grid shows pencils"
+        );
+        h.save("panel-brushes");
+        // a search finds brushes in every category
+        h.s.panel.picker.query = "quick marker".into();
+        h.pass();
+        h.pass();
+        assert!(
+            h.shown("brush/aotz-040-marker"),
+            "the search found the Quick marker"
+        );
+        h.click("brush/aotz-040-marker");
+        assert_eq!(h.s.brush_id, "aotz-040-marker", "Quick marker picked");
+        assert_eq!(h.s.settings.recent_brushes[0], "aotz-040-marker");
+        assert_eq!(h.s.brush_scale, 1.0, "one size for every brush");
+        // drag the size slider to its end: the largest size
         let r = h.at("size");
         let y = r.bottom() - 10.0;
         h.ui.pointer_moved(r.x + 20.0, y);
@@ -2138,12 +2033,64 @@ mod tests {
         h.pass();
         h.ui.pointer_button(false);
         h.pass();
-        assert_eq!(h.s.brush_size, 60.0);
-        // and the brush keeps it
-        h.click("brush/0");
-        assert_eq!(h.s.brush_size, 6.0, "the pencil's own size");
-        h.click("brush/3");
-        assert_eq!(h.s.brush_size, 60.0);
+        assert_eq!(h.s.brush_scale, br::SIZE_TOP);
+        // with each brush remembering its own size, the pencil comes back at its own
+        h.s.settings.per_brush_size = true;
+        h.s.panel.picker.query = "2B".into();
+        h.pass();
+        h.pass();
+        h.click("brush/deevad-2b-pencil");
+        assert_eq!(h.s.brush_scale, br::SIZE_TOP, "nothing kept for it yet");
+        h.s.brush_scale = 2.0;
+        h.s.panel.picker.query = "quick marker".into();
+        h.pass();
+        h.pass();
+        h.click("brush/aotz-040-marker");
+        assert_eq!(h.s.brush_scale, br::SIZE_TOP, "the marker's own");
+        h.s.panel.picker.query = "2B".into();
+        h.pass();
+        h.pass();
+        h.click("brush/deevad-2b-pencil");
+        assert_eq!(h.s.brush_scale, 2.0, "the pencil's own");
+        // the Eraser picks its own brush
+        h.s.tool = crate::state::Tool::Eraser;
+        h.s.panel.picker.query = "thin hard".into();
+        h.pass();
+        h.pass();
+        h.click("brush/deevad-thin-hard-eraser");
+        assert_eq!(h.s.eraser_id, "deevad-thin-hard-eraser");
+        assert_eq!(h.s.brush_id, "deevad-2b-pencil");
+    }
+
+    #[test]
+    fn categories_favourites_and_recent() {
+        use crate::shell::engine::brushes as br;
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        // the category menu
+        let b = h.ui.overlay_open();
+        assert!(!b);
+        h.s.panel.picker.category = "inks".into();
+        h.pass();
+        h.pass();
+        let inks: Vec<_> = br::in_category("inks").take(3).map(|b| b.id).collect();
+        assert!(h.shown(&format!("brush/{}", inks[0])));
+        assert!(!h.shown("brush/deevad-2b-pencil"));
+        // the star keeps one in Favourites
+        let r = h.at(&format!("brush/{}", inks[1]));
+        h.click_at(r.x + 54.0, r.y + 10.0);
+        assert!(br::is_favourite(&h.s, inks[1]), "starred");
+        assert_eq!(h.s.brush_id, br::DEFAULT_BRUSH, "the star doesn't pick it");
+        h.s.panel.picker.category = "favourites".into();
+        h.pass();
+        h.pass();
+        assert_eq!(h.s.panel.picker.hits.len(), 1, "only the favourite shows");
+        h.click(&format!("brush/{}", inks[1]));
+        h.s.panel.picker.category = "recent".into();
+        h.pass();
+        h.pass();
+        assert!(h.shown(&format!("brush/{}", inks[1])), "and in Recent");
     }
 
     #[test]
@@ -2208,21 +2155,21 @@ mod tests {
         let Some(mut h) = harness(Workspace::Draw) else {
             return;
         };
-        // a brush: Duplicate
-        h.right_click("brush/1");
+        // a brush: Add to favourites
+        h.right_click("brush/deevad-4h-pencil");
         assert!(h.ui.overlay_open(), "the brush's menu opened");
         h.save("panel-brush-menu");
-        let m = h.s.panel.menu_at;
-        assert!(m.right() <= W, "the menu stays in the window: {m:?}");
-        let items = ["Edit brush…", "Duplicate"];
-        h.click_at(m.x + 30.0, entry_y(m.y, &items, "Duplicate"));
+        let (mx, my) = h.s.panel.picker.menu_at;
+        assert!(mx + 160.0 <= W, "the menu stays in the window: {mx}");
+        let items = crate::shell::brushes_ui::menu_items(&h.s, "deevad-4h-pencil");
+        assert_eq!(items, ["Add to favourites", "Duplicate"]);
+        h.click_at(mx + 30.0, entry_y(my, &items, "Add to favourites"));
         assert!(!h.ui.overlay_open(), "picking closed it");
+        assert_eq!(h.s.settings.favourite_brushes, ["deevad-4h-pencil"]);
         assert_eq!(
-            h.s.actions,
-            [Action::Other("Duplicate (Rough pencil)".into())]
+            h.s.brush_id, "deevad-2b-pencil",
+            "nothing under the menu was picked"
         );
-        assert_eq!(h.s.brush, 0, "nothing under the menu was picked");
-        h.s.actions.clear();
 
         // a palette colour: Lock this colour
         h.click("tab/1");

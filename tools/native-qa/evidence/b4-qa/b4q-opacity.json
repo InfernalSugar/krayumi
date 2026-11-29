@@ -1,0 +1,351 @@
+{
+  "fullDiffersFromDev": [],
+  "outside0.2to0.7": [
+    {
+      "id": "pencilpilot-clean-up-pen",
+      "ratio": 0.842
+    },
+    {
+      "id": "pencilpilot-mapping-pen",
+      "ratio": 0.743
+    },
+    {
+      "id": "pencilpilot-tone-line",
+      "ratio": 0.835
+    },
+    {
+      "id": "pencilpilot-cel-marker",
+      "ratio": 0.853
+    },
+    {
+      "id": "classic-brush",
+      "ratio": 0.778
+    },
+    {
+      "id": "classic-coarse-bulk-2",
+      "ratio": 0.189
+    },
+    {
+      "id": "classic-coarse-bulk-3",
+      "ratio": 0.115
+    },
+    {
+      "id": "classic-imp-details",
+      "ratio": 0.103
+    },
+    {
+      "id": "classic-impressionism",
+      "ratio": 0.087
+    },
+    {
+      "id": "classic-ink-blot",
+      "ratio": 0.128
+    },
+    {
+      "id": "classic-puantilism",
+      "ratio": 0.18
+    },
+    {
+      "id": "classic-textured-ink",
+      "ratio": 0.862
+    },
+    {
+      "id": "deevad-basic-digital-knife-smudging",
+      "ratio": 0.756
+    },
+    {
+      "id": "deevad-brush",
+      "ratio": 0.793
+    },
+    {
+      "id": "deevad-fill",
+      "ratio": 0.91
+    },
+    {
+      "id": "deevad-large-hard-eraser",
+      "ratio": 0.91
+    },
+    {
+      "id": "deevad-large-watercolor-fringe",
+      "ratio": 0.158
+    },
+    {
+      "id": "deevad-liner",
+      "ratio": 0.77
+    },
+    {
+      "id": "deevad-spray2",
+      "ratio": 0.867
+    },
+    {
+      "id": "deevad-thin-hard-eraser",
+      "ratio": 0.787
+    },
+    {
+      "id": "deevad-thin-watercolor",
+      "ratio": 0.067
+    },
+    {
+      "id": "deevad-watercolor-expressive",
+      "ratio": 1.0
+    },
+    {
+      "id": "deevad-watercolor-glazing",
+      "ratio": 0.121
+    },
+    {
+      "id": "dieterle-fount-offset-1",
+      "ratio": 0.799
+    },
+    {
+      "id": "dieterle-fountain-sf-1",
+      "ratio": 0.818
+    },
+    {
+      "id": "dieterle-wateryflatbrush",
+      "ratio": 0.85
+    },
+    {
+      "id": "dieterle-arrow-1",
+      "ratio": 0.836
+    },
+    {
+      "id": "experimental-hard-blot",
+      "ratio": 0.101
+    },
+    {
+      "id": "experimental-hard-sting",
+      "ratio": 0.728
+    },
+    {
+      "id": "experimental-irregular-ink",
+      "ratio": 0.712
+    },
+    {
+      "id": "experimental-particules-eraser",
+      "ratio": 0.167
+    },
+    {
+      "id": "experimental-pixelblocking",
+      "ratio": 0.803
+    },
+    {
+      "id": "kaerhon-v1-smear-sm",
+      "ratio": 0.763
+    },
+    {
+      "id": "kaerhon-v1-extreme-round-l",
+      "ratio": 0.941
+    },
+    {
+      "id": "kaerhon-v1-fill-c",
+      "ratio": 0.924
+    },
+    {
+      "id": "kaerhon-v1-flat-bar-l",
+      "ratio": 0.974
+    },
+    {
+      "id": "kaerhon-v1-inkster-l",
+      "ratio": 0.777
+    },
+    {
+      "id": "kaerhon-v1-paint-barrr-sm",
+      "ratio": 0.846
+    },
+    {
+      "id": "kaerhon-v1-paint-radius-2-sm",
+      "ratio": 0.715
+    },
+    {
+      "id": "kaerhon-v1-paint-sm",
+      "ratio": 0.799
+    },
+    {
+      "id": "kaerhon-v1-smudge-ink-0-7-sm",
+      "ratio": 0.866
+    },
+    {
+      "id": "ramon-100pct-opaque",
+      "ratio": 0.899
+    },
+    {
+      "id": "ramon-delayed",
+      "ratio": 0.972
+    },
+    {
+      "id": "ramon-hard-eraser",
+      "ratio": 0.911
+    },
+    {
+      "id": "ramon-pastel-1",
+      "ratio": 0.128
+    },
+    {
+      "id": "ramon-penbrush",
+      "ratio": 0.91
+    },
+    {
+      "id": "ramon-round-bl",
+      "ratio": 0.188
+    },
+    {
+      "id": "ramon-sketch-1",
+      "ratio": 0.177
+    },
+    {
+      "id": "ramon-soft-eraser",
+      "ratio": 0.746
+    },
+    {
+      "id": "ramon-wet-direction",
+      "ratio": 0.194
+    },
+    {
+      "id": "tanda-acrylic-03-with-water",
+      "ratio": 0.131
+    },
+    {
+      "id": "tanda-texture-03",
+      "ratio": 0.158
+    },
+    {
+      "id": "tanda-texture-12",
+      "ratio": 0.15
+    },
+    {
+      "id": "tanda-watercolor-02-paint",
+      "ratio": 0.169
+    },
+    {
+      "id": "aotz-007-ink-gpen",
+      "ratio": 0.813
+    },
+    {
+      "id": "aotz-008-ink-pen-rough",
+      "ratio": 0.763
+    },
+    {
+      "id": "aotz-009-fill",
+      "ratio": 0.909
+    },
+    {
+      "id": "aotz-014-impasto",
+      "ratio": 0.871
+    },
+    {
+      "id": "aotz-040-marker",
+      "ratio": 0.948
+    },
+    {
+      "id": "aotz-045-stipple",
+      "ratio": 0.743
+    },
+    {
+      "id": "aotz-060-texture-ground",
+      "ratio": 0.106
+    },
+    {
+      "id": "aotz-061-texture-stone",
+      "ratio": 0.168
+    },
+    {
+      "id": "aotz-070-surface-broad",
+      "ratio": 1.0
+    },
+    {
+      "id": "aotz-099-eraser",
+      "ratio": 0.909
+    },
+    {
+      "id": "dirty-broken-line",
+      "ratio": 0.99
+    },
+    {
+      "id": "dirty-calligraphy-sketch",
+      "ratio": 0.735
+    },
+    {
+      "id": "dirty-dry-bristles",
+      "ratio": 0.146
+    },
+    {
+      "id": "dirty-finesketch",
+      "ratio": 0.807
+    },
+    {
+      "id": "dirty-fx-wet-line",
+      "ratio": 0.179
+    },
+    {
+      "id": "dirty-hairy-brush",
+      "ratio": 0.2
+    },
+    {
+      "id": "dirty-inker-02",
+      "ratio": 0.189
+    },
+    {
+      "id": "dirty-pixlpointl",
+      "ratio": 0.98
+    },
+    {
+      "id": "dirty-pointiline",
+      "ratio": 0.919
+    },
+    {
+      "id": "dirty-pointilism",
+      "ratio": 0.946
+    },
+    {
+      "id": "dirty-slowpointilism",
+      "ratio": 0.948
+    },
+    {
+      "id": "dirty-solid-eraser",
+      "ratio": 0.178
+    },
+    {
+      "id": "dirty-spit",
+      "ratio": 0.96
+    },
+    {
+      "id": "dirty-water-line",
+      "ratio": 0.149
+    },
+    {
+      "id": "cd-inkbrush-and-eraser",
+      "ratio": 1.0
+    },
+    {
+      "id": "cd-penbrush",
+      "ratio": 0.879
+    },
+    {
+      "id": "cd-medium-marker",
+      "ratio": 1.0
+    },
+    {
+      "id": "cd-dark-marker",
+      "ratio": 0.708
+    },
+    {
+      "id": "cd-wide-small",
+      "ratio": 0.134
+    },
+    {
+      "id": "cd-big-bg",
+      "ratio": 0.177
+    },
+    {
+      "id": "cd-eraser",
+      "ratio": 1.0
+    }
+  ],
+  "painting": 267,
+  "ratio40": {
+    "median": 0.43608744127578913,
+    "p10": 0.19358627193813413,
+    "p90": 0.8621986524502578
+  }
+}

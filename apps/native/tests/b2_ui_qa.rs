@@ -500,14 +500,16 @@ fn settings_window_reaches_every_setting() {
         .keys()
         .cloned()
         .collect();
-    // (typed in: the share name, the new-project size; the brush's steadying lives in the
-    // Brushes panel)
+    // (typed in: the share name, the new-project size; the brush picker keeps the
+    // favourites, the recent brushes and each brush's own size)
     let typed: BTreeSet<String> = [
         "shareName",
         "newWidth",
         "newHeight",
         "newFps",
-        "steadyLines",
+        "favouriteBrushes",
+        "recentBrushes",
+        "brushSizes",
     ]
     .map(String::from)
     .into();

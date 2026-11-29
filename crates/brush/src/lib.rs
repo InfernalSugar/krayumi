@@ -37,7 +37,7 @@ pub use layers::{Blend, LayerProps, srgb_table};
 use layers::{
     TileSource, composite_pixel_on, json_str, mask_value, merge_pixel, premul_fix15, unpremul_srgb,
 };
-pub use lines::{paint_reach, smudge_reach};
+pub use lines::{paint_reach, set_opacity, smudge_reach};
 
 pub(crate) type TileKey = (i32, i32);
 pub(crate) type TileMap = HashMap<TileKey, Box<TilePixels>>;
@@ -248,6 +248,28 @@ impl TiledSurface for UndoSurface {
     }
 
     fn tile_request_end(&mut self, _tx: i32, _ty: i32) {}
+
+    fn tiles_request_many(&mut self, keys: &[(i32, i32)]) -> Option<Vec<&mut TilePixels>> {
+        for &k in keys {
+            self.remember(k);
+            self.dirty.insert(k);
+            self.touched.insert(k);
+            self.tiles.entry(k).or_insert_with(empty_tile);
+        }
+        // every tile is boxed and the keys are distinct: one `&mut` to each, none moved or
+        // removed while they're held (the surface stays borrowed)
+        let mut seen = HashSet::with_capacity(keys.len());
+        if !keys.iter().all(|k| seen.insert(*k)) {
+            return None;
+        }
+        let ptrs: Vec<*mut TilePixels> = keys
+            .iter()
+            .map(|k| &mut **self.tiles.get_mut(k).expect("just made") as *mut TilePixels)
+            .collect();
+        // SAFETY: distinct keys → distinct boxes; `self` is mutably borrowed for the
+        // returned references' lifetime, so the map can't change under them.
+        Some(ptrs.into_iter().map(|p| unsafe { &mut *p }).collect())
+    }
 
     fn tile_lookup(&self, tx: i32, ty: i32) -> Option<&TilePixels> {
         self.tiles.get(&(tx, ty)).map(|b| &**b)

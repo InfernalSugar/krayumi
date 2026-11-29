@@ -322,7 +322,7 @@ fn a_web_project_opens_as_it_was_saved() {
     assert_eq!(s.palette_name, "Fox");
     assert_eq!(s.palette.len(), 2);
     assert_eq!(s.colour_name, "Fur");
-    assert_eq!(s.brush_size, 9.0);
+    assert_eq!(s.brush_scale, 9.0);
     assert!(s.notes.is_empty(), "the demo's notes are gone");
     assert!(!s.sheet.demo);
     assert!(!s.project.unsaved);
@@ -519,7 +519,7 @@ fn edits_are_unsaved_until_saved() {
     s.active_layer = 0;
     s.frame = 0;
     s.tool = crate::state::Tool::Brush;
-    s.brush_size = 6.0;
+    s.set_brush_px(6.0);
     e.tick(&mut s, Instant::now());
     let _ = e.picture(&s);
     stroke(&mut e, &s, 10.0, 10.0);
@@ -660,8 +660,8 @@ fn recent_files_newest_first_fifty_at_most() {
     assert_eq!(last.len(), recent::MAX);
     let newest = format!("p{}.ppstudio", recent::MAX + 1);
     let next = format!("p{}.ppstudio", recent::MAX);
-    assert!(last[0].ends_with(&newest));
-    // (other checks add files too, in parallel: just that ours are in order)
+    // (other checks add files too, in parallel: just that ours are there, in order)
+    assert!(last.iter().any(|x| x.ends_with(&newest)));
     let at = |v: &[PathBuf], n: &str| v.iter().position(|x| x.ends_with(n));
     assert!(at(&last, &newest) < at(&last, &next));
     let p = d.join("p5.ppstudio");

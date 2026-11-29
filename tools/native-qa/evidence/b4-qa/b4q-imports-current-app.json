@@ -1,0 +1,1351 @@
+{
+ "w": 256,
+ "h": 192,
+ "files": [
+  {
+   "kind": "good",
+   "file": "A name far longer than thirty characters for sure.myb",
+   "brushes": [
+    {
+     "name": "A name far longer than thirty",
+     "myb": "9e1ca422f7cee03e79f254c82d6fd65c54e148ad11966a3601d6ce94d5c4d55f",
+     "rgba": "good-A_name_far_longer_than_thirty_characters_for_sure.myb-0.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "good",
+   "file": "Fifty tips.abr",
+   "brushes": [
+    {
+     "name": "Fifty tips 1",
+     "myb": null,
+     "tip": {
+      "w": 8,
+      "h": 9,
+      "sha": "de19531ae6b8f9888fc45c5e2a4f813afe4b3a4eb7834f5ebccc3933a82ad588",
+      "px": "good-Fifty_tips.abr-0.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-0.rgba"
+    },
+    {
+     "name": "Fifty tips 2",
+     "myb": null,
+     "tip": {
+      "w": 9,
+      "h": 9,
+      "sha": "2c47be8a1d1eff6b52e2206934727c8a57371da6db3fb84c61e7b64ca730ea53",
+      "px": "good-Fifty_tips.abr-1.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-1.rgba"
+    },
+    {
+     "name": "Fifty tips 3",
+     "myb": null,
+     "tip": {
+      "w": 10,
+      "h": 9,
+      "sha": "616b61587f2832c9fdcb18078bc23020154652c25fd9400dcb74bea5563c8699",
+      "px": "good-Fifty_tips.abr-2.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-2.rgba"
+    },
+    {
+     "name": "Fifty tips 4",
+     "myb": null,
+     "tip": {
+      "w": 11,
+      "h": 9,
+      "sha": "56f51de79c3675fe15040c70325d5e2267d7a345442047f88daa256b34dca60e",
+      "px": "good-Fifty_tips.abr-3.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-3.rgba"
+    },
+    {
+     "name": "Fifty tips 5",
+     "myb": null,
+     "tip": {
+      "w": 12,
+      "h": 9,
+      "sha": "38a519aa50503a60c9ad1ef6e2080992f2c44527f578389ac5932fb648a6678c",
+      "px": "good-Fifty_tips.abr-4.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-4.rgba"
+    },
+    {
+     "name": "Fifty tips 6",
+     "myb": null,
+     "tip": {
+      "w": 8,
+      "h": 9,
+      "sha": "045b3bc215860eb511c35c50d5e01839d1c8c8eb6d1d05ec7cc8bbcac07cd5d1",
+      "px": "good-Fifty_tips.abr-5.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-5.rgba"
+    },
+    {
+     "name": "Fifty tips 7",
+     "myb": null,
+     "tip": {
+      "w": 9,
+      "h": 9,
+      "sha": "32805f05f11710fa4af7a700659dfa22e820f2218211322d8a43ba0910891fce",
+      "px": "good-Fifty_tips.abr-6.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-6.rgba"
+    },
+    {
+     "name": "Fifty tips 8",
+     "myb": null,
+     "tip": {
+      "w": 10,
+      "h": 9,
+      "sha": "6bbe030d1382765b0e5fc2bdede83c4355b0cb74c21bd00b49fd10e8875e2c58",
+      "px": "good-Fifty_tips.abr-7.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-7.rgba"
+    },
+    {
+     "name": "Fifty tips 9",
+     "myb": null,
+     "tip": {
+      "w": 11,
+      "h": 9,
+      "sha": "bd71591bfd85f7006160ab1246a72d3dcb403d6f436ff62d3b6fec0b784058df",
+      "px": "good-Fifty_tips.abr-8.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-8.rgba"
+    },
+    {
+     "name": "Fifty tips 10",
+     "myb": null,
+     "tip": {
+      "w": 12,
+      "h": 9,
+      "sha": "3d9c7a72065fae4e33ac9617fce6cc90bffbdb53af6a32b210c2c1239988e5c8",
+      "px": "good-Fifty_tips.abr-9.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-9.rgba"
+    },
+    {
+     "name": "Fifty tips 11",
+     "myb": null,
+     "tip": {
+      "w": 8,
+      "h": 9,
+      "sha": "754861f7547016857e7c6f05a0605e6648f5673c23be71422e56b2a5c48e5f97",
+      "px": "good-Fifty_tips.abr-10.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-10.rgba"
+    },
+    {
+     "name": "Fifty tips 12",
+     "myb": null,
+     "tip": {
+      "w": 9,
+      "h": 9,
+      "sha": "162559b36fa5134c1856dccc947c630da613c28d5367130e675565ed8c96f33d",
+      "px": "good-Fifty_tips.abr-11.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-11.rgba"
+    },
+    {
+     "name": "Fifty tips 13",
+     "myb": null,
+     "tip": {
+      "w": 10,
+      "h": 9,
+      "sha": "a1fdd8a1bec530ef26e6cf93514182859be441317cbab82324f82b0d088e7fd9",
+      "px": "good-Fifty_tips.abr-12.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-12.rgba"
+    },
+    {
+     "name": "Fifty tips 14",
+     "myb": null,
+     "tip": {
+      "w": 11,
+      "h": 9,
+      "sha": "b1b720a899f9286dc04caca5d2bdf3336ccced6b72c2227ade875b00d7aadc63",
+      "px": "good-Fifty_tips.abr-13.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-13.rgba"
+    },
+    {
+     "name": "Fifty tips 15",
+     "myb": null,
+     "tip": {
+      "w": 12,
+      "h": 9,
+      "sha": "72cd0bda91678acf087c6ac586087a0818afb203404a057cf467ca27390478be",
+      "px": "good-Fifty_tips.abr-14.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-14.rgba"
+    },
+    {
+     "name": "Fifty tips 16",
+     "myb": null,
+     "tip": {
+      "w": 8,
+      "h": 9,
+      "sha": "821e2f7ff9c547fabd34349fbe0892da1a42e9e4f4ae56775861396a0f23e50a",
+      "px": "good-Fifty_tips.abr-15.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-15.rgba"
+    },
+    {
+     "name": "Fifty tips 17",
+     "myb": null,
+     "tip": {
+      "w": 9,
+      "h": 9,
+      "sha": "c01244febeba4e8a615a47a5eefdd8bf5d16b819eef69772749f21a51d9dc830",
+      "px": "good-Fifty_tips.abr-16.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-16.rgba"
+    },
+    {
+     "name": "Fifty tips 18",
+     "myb": null,
+     "tip": {
+      "w": 10,
+      "h": 9,
+      "sha": "447304407d8b0a75eae9c0258bc346656644bc228dd51b461d1ac420fd016e51",
+      "px": "good-Fifty_tips.abr-17.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-17.rgba"
+    },
+    {
+     "name": "Fifty tips 19",
+     "myb": null,
+     "tip": {
+      "w": 11,
+      "h": 9,
+      "sha": "19e9a695278f855afeb4155e29e27b0a1b9a727add9589cc5c8b966d818e9e83",
+      "px": "good-Fifty_tips.abr-18.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-18.rgba"
+    },
+    {
+     "name": "Fifty tips 20",
+     "myb": null,
+     "tip": {
+      "w": 12,
+      "h": 9,
+      "sha": "ab3241db2dac920d2686580df7fafd5bff6f324dcd545e55ac7ebd711de57256",
+      "px": "good-Fifty_tips.abr-19.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-19.rgba"
+    },
+    {
+     "name": "Fifty tips 21",
+     "myb": null,
+     "tip": {
+      "w": 8,
+      "h": 9,
+      "sha": "9c4fb054fc9a42e3d739a313c1fd6e78543b5f39cae36f41c95805c1a7e553e9",
+      "px": "good-Fifty_tips.abr-20.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-20.rgba"
+    },
+    {
+     "name": "Fifty tips 22",
+     "myb": null,
+     "tip": {
+      "w": 9,
+      "h": 9,
+      "sha": "eba4bd5d03f36dc5ac1ac22b341122afcf44d9541260ac79ceb63a4deaf88a2c",
+      "px": "good-Fifty_tips.abr-21.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-21.rgba"
+    },
+    {
+     "name": "Fifty tips 23",
+     "myb": null,
+     "tip": {
+      "w": 10,
+      "h": 9,
+      "sha": "90e95737b6576a1e12fe91cadceb9f4c596281621b0c161807909251913c7380",
+      "px": "good-Fifty_tips.abr-22.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-22.rgba"
+    },
+    {
+     "name": "Fifty tips 24",
+     "myb": null,
+     "tip": {
+      "w": 11,
+      "h": 9,
+      "sha": "943824f05519e24e6253e5e0051f5dc294809be1a54929bf18ad88e4328e5db9",
+      "px": "good-Fifty_tips.abr-23.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-23.rgba"
+    },
+    {
+     "name": "Fifty tips 25",
+     "myb": null,
+     "tip": {
+      "w": 12,
+      "h": 9,
+      "sha": "ffa1db75ab0ec9f781ac600151ca467be882ce6fc50391f8656219d7e311cc6c",
+      "px": "good-Fifty_tips.abr-24.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-24.rgba"
+    },
+    {
+     "name": "Fifty tips 26",
+     "myb": null,
+     "tip": {
+      "w": 8,
+      "h": 9,
+      "sha": "a09dce31edd750f158bbc0afbb202ba8515159088baf32a802364c690bdc37e7",
+      "px": "good-Fifty_tips.abr-25.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-25.rgba"
+    },
+    {
+     "name": "Fifty tips 27",
+     "myb": null,
+     "tip": {
+      "w": 9,
+      "h": 9,
+      "sha": "db2fa793a03ae2ff5ecc78435be5bc43dcda44e74d19fddbcadc6df3fd06277d",
+      "px": "good-Fifty_tips.abr-26.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-26.rgba"
+    },
+    {
+     "name": "Fifty tips 28",
+     "myb": null,
+     "tip": {
+      "w": 10,
+      "h": 9,
+      "sha": "bb5b04cff2206a3baa91755f6d27a374e44d420dff5756b18d906372edeb19a7",
+      "px": "good-Fifty_tips.abr-27.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-27.rgba"
+    },
+    {
+     "name": "Fifty tips 29",
+     "myb": null,
+     "tip": {
+      "w": 11,
+      "h": 9,
+      "sha": "19cf287c8892d0d828397d410e882c943562d7961c1e35e56aba207af08d0d9a",
+      "px": "good-Fifty_tips.abr-28.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-28.rgba"
+    },
+    {
+     "name": "Fifty tips 30",
+     "myb": null,
+     "tip": {
+      "w": 12,
+      "h": 9,
+      "sha": "12cc7b560955fa64cd62e4ad0bbc96fb026f7e3c672ffbc7e94e0bbdbf2759d1",
+      "px": "good-Fifty_tips.abr-29.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-29.rgba"
+    },
+    {
+     "name": "Fifty tips 31",
+     "myb": null,
+     "tip": {
+      "w": 8,
+      "h": 9,
+      "sha": "361bf4ea676512ba154a49794ef27abafa890f05d83e3486dce514983d250b9c",
+      "px": "good-Fifty_tips.abr-30.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-30.rgba"
+    },
+    {
+     "name": "Fifty tips 32",
+     "myb": null,
+     "tip": {
+      "w": 9,
+      "h": 9,
+      "sha": "35c371c19b8c6038c1dbc3884b072bf95ece6a09333e849c6e3a527dfe38ae79",
+      "px": "good-Fifty_tips.abr-31.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-31.rgba"
+    },
+    {
+     "name": "Fifty tips 33",
+     "myb": null,
+     "tip": {
+      "w": 10,
+      "h": 9,
+      "sha": "998a76064871563fa97b47dd82584a09f4e1a6670bb8205d7b31c22d70df193c",
+      "px": "good-Fifty_tips.abr-32.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-32.rgba"
+    },
+    {
+     "name": "Fifty tips 34",
+     "myb": null,
+     "tip": {
+      "w": 11,
+      "h": 9,
+      "sha": "150005b9ce69920160074781291251664df9d01ae821997228663e63eb949ef3",
+      "px": "good-Fifty_tips.abr-33.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-33.rgba"
+    },
+    {
+     "name": "Fifty tips 35",
+     "myb": null,
+     "tip": {
+      "w": 12,
+      "h": 9,
+      "sha": "80a1d9b337f6e9f91fbea4781595a1df9871bf058171b95165cebbede0c41f0a",
+      "px": "good-Fifty_tips.abr-34.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-34.rgba"
+    },
+    {
+     "name": "Fifty tips 36",
+     "myb": null,
+     "tip": {
+      "w": 8,
+      "h": 9,
+      "sha": "3baf11e459844f4114e0328487f77f5ce9a9f1e4ccc40bb1c019f8d7979d3df5",
+      "px": "good-Fifty_tips.abr-35.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-35.rgba"
+    },
+    {
+     "name": "Fifty tips 37",
+     "myb": null,
+     "tip": {
+      "w": 9,
+      "h": 9,
+      "sha": "4f2571cdbeffebce34c0931894f49cc65e9bf4edfa09ed086a14ab3942c4ee8e",
+      "px": "good-Fifty_tips.abr-36.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-36.rgba"
+    },
+    {
+     "name": "Fifty tips 38",
+     "myb": null,
+     "tip": {
+      "w": 10,
+      "h": 9,
+      "sha": "6c53c57df6362803fdf1cc6b3c43c01bb8233d442f0516c5960b722a322fb42f",
+      "px": "good-Fifty_tips.abr-37.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-37.rgba"
+    },
+    {
+     "name": "Fifty tips 39",
+     "myb": null,
+     "tip": {
+      "w": 11,
+      "h": 9,
+      "sha": "2787bd0fc5704f4e576f85bf8bf0669de96fc72dd3de3a2f9603cdcab1ea0f39",
+      "px": "good-Fifty_tips.abr-38.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-38.rgba"
+    },
+    {
+     "name": "Fifty tips 40",
+     "myb": null,
+     "tip": {
+      "w": 12,
+      "h": 9,
+      "sha": "43e6324447797b95a4544aad000cf428232ebdb984791afd46fe3890b560da99",
+      "px": "good-Fifty_tips.abr-39.tip"
+     },
+     "rgba": "good-Fifty_tips.abr-39.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "good",
+   "file": "Forty five.brushset",
+   "brushes": [
+    {
+     "name": "Forty five 1",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "4649f7d0589a94f0427cb194ed39e5e8618507f20f953bf7330a428f0caf741e",
+      "px": "good-Forty_five.brushset-0.tip"
+     },
+     "rgba": "good-Forty_five.brushset-0.rgba"
+    },
+    {
+     "name": "Forty five 2",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "daf88c7b5f476d17f1a08ae1d10a9078cf85f9f7a1d0562dd7645057580d3d7a",
+      "px": "good-Forty_five.brushset-1.tip"
+     },
+     "rgba": "good-Forty_five.brushset-1.rgba"
+    },
+    {
+     "name": "Forty five 3",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "c7e1255bf2b7032a31cdb039e123ff69388229711ca35e3cdb8becb4abfc74d6",
+      "px": "good-Forty_five.brushset-2.tip"
+     },
+     "rgba": "good-Forty_five.brushset-2.rgba"
+    },
+    {
+     "name": "Forty five 4",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "d77f28f21d801b51f564d185e382bc4cc8d358e3903978e61a046010e50b3535",
+      "px": "good-Forty_five.brushset-3.tip"
+     },
+     "rgba": "good-Forty_five.brushset-3.rgba"
+    },
+    {
+     "name": "Forty five 5",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "66a8b8cf59ae7e9c2d9921bc589e874304de8c308ec7ad4c1f6c2459d1e4bbc3",
+      "px": "good-Forty_five.brushset-4.tip"
+     },
+     "rgba": "good-Forty_five.brushset-4.rgba"
+    },
+    {
+     "name": "Forty five 6",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "d8613688207699ee404cf198cbc12b53ea1c1723ca188c6d8833b0a4158de063",
+      "px": "good-Forty_five.brushset-5.tip"
+     },
+     "rgba": "good-Forty_five.brushset-5.rgba"
+    },
+    {
+     "name": "Forty five 7",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "a268ec60cc5ed18e22e7d4d7e204f581535a0ac4d43e3f7d8ef1d882eb34171f",
+      "px": "good-Forty_five.brushset-6.tip"
+     },
+     "rgba": "good-Forty_five.brushset-6.rgba"
+    },
+    {
+     "name": "Forty five 8",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "f660f8e50ef3adb6187cef83c6b09a9250e7d97c4b50ce5233810c97dfbc8701",
+      "px": "good-Forty_five.brushset-7.tip"
+     },
+     "rgba": "good-Forty_five.brushset-7.rgba"
+    },
+    {
+     "name": "Forty five 9",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "d43406e42a0c54e3faff3fa0be2d027ef6170c8f75da66fe834f6e0ace88e1e3",
+      "px": "good-Forty_five.brushset-8.tip"
+     },
+     "rgba": "good-Forty_five.brushset-8.rgba"
+    },
+    {
+     "name": "Forty five 10",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "5c438537f87798db0f317b8c876d426bb33ce04164e2d72f79f01658648e4c39",
+      "px": "good-Forty_five.brushset-9.tip"
+     },
+     "rgba": "good-Forty_five.brushset-9.rgba"
+    },
+    {
+     "name": "Forty five 11",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "c839d11077a7cac3eac292900b69df4f1dc75239abb8d579bec238b21146211a",
+      "px": "good-Forty_five.brushset-10.tip"
+     },
+     "rgba": "good-Forty_five.brushset-10.rgba"
+    },
+    {
+     "name": "Forty five 12",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "f23b744f1299bfc69540afca70b26cb327db61832519b750f2b3040c0779bb17",
+      "px": "good-Forty_five.brushset-11.tip"
+     },
+     "rgba": "good-Forty_five.brushset-11.rgba"
+    },
+    {
+     "name": "Forty five 13",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "6f44ec24495f4ae869418b88c794b81a106758b4eb97b4414672f0c8516b50e5",
+      "px": "good-Forty_five.brushset-12.tip"
+     },
+     "rgba": "good-Forty_five.brushset-12.rgba"
+    },
+    {
+     "name": "Forty five 14",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "e0def7230fa5e0baef29a0505b36f30c7b30c0e1c29de6e0efb6654bc213bdb1",
+      "px": "good-Forty_five.brushset-13.tip"
+     },
+     "rgba": "good-Forty_five.brushset-13.rgba"
+    },
+    {
+     "name": "Forty five 15",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "759b262241f391ee80b20b0e2d509ff3a4c9de2f6519a56ad7d1fe230e48d6e6",
+      "px": "good-Forty_five.brushset-14.tip"
+     },
+     "rgba": "good-Forty_five.brushset-14.rgba"
+    },
+    {
+     "name": "Forty five 16",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "fdb8637e63d88cf02af125d9fb35aa85016b72512b00240815da9b6dd1209b5c",
+      "px": "good-Forty_five.brushset-15.tip"
+     },
+     "rgba": "good-Forty_five.brushset-15.rgba"
+    },
+    {
+     "name": "Forty five 17",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "a2a267ad0144b11bd5bad68445ba21304fc76879a6d8c4f24de6a49352bf9287",
+      "px": "good-Forty_five.brushset-16.tip"
+     },
+     "rgba": "good-Forty_five.brushset-16.rgba"
+    },
+    {
+     "name": "Forty five 18",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "61d88bfc754159d0db6caca263915d28df09ba4ef595f4ebfc51b07730ba7c7f",
+      "px": "good-Forty_five.brushset-17.tip"
+     },
+     "rgba": "good-Forty_five.brushset-17.rgba"
+    },
+    {
+     "name": "Forty five 19",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "5a05c5a35ddb1e9fc8d37f1e8f3d1b35e6b1a0db134f0912645939fc1add8a46",
+      "px": "good-Forty_five.brushset-18.tip"
+     },
+     "rgba": "good-Forty_five.brushset-18.rgba"
+    },
+    {
+     "name": "Forty five 20",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "6311028046d006d1a8ee0f2c65f1bed4611968320635efffacc22fea6d9fa418",
+      "px": "good-Forty_five.brushset-19.tip"
+     },
+     "rgba": "good-Forty_five.brushset-19.rgba"
+    },
+    {
+     "name": "Forty five 21",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "b48db2177331e8707907c86fccddac57237ac7b6720b0f6efa9beef12aa16b5a",
+      "px": "good-Forty_five.brushset-20.tip"
+     },
+     "rgba": "good-Forty_five.brushset-20.rgba"
+    },
+    {
+     "name": "Forty five 22",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "cd6d5f62f804084f91d92767bcd11493c0d9b50901dd8d0100fb5e29f6831bd6",
+      "px": "good-Forty_five.brushset-21.tip"
+     },
+     "rgba": "good-Forty_five.brushset-21.rgba"
+    },
+    {
+     "name": "Forty five 23",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "417959b4558fc40a6916ca110b82e16109c9ac4b8821ad80b8fdee2bd4e75f80",
+      "px": "good-Forty_five.brushset-22.tip"
+     },
+     "rgba": "good-Forty_five.brushset-22.rgba"
+    },
+    {
+     "name": "Forty five 24",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "c786abe5b6a6aa4aba1061aa27de75dd39da944989335fe59950c96b26308679",
+      "px": "good-Forty_five.brushset-23.tip"
+     },
+     "rgba": "good-Forty_five.brushset-23.rgba"
+    },
+    {
+     "name": "Forty five 25",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "eac05b039c6309090b1b649aa232f00b8d01bfb4097c28fd6703448d1515061c",
+      "px": "good-Forty_five.brushset-24.tip"
+     },
+     "rgba": "good-Forty_five.brushset-24.rgba"
+    },
+    {
+     "name": "Forty five 26",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "3c0b4d6a6bbeee33daf6c1d8ece881370d8df6b67dd8d3e1ca30734d5282c39b",
+      "px": "good-Forty_five.brushset-25.tip"
+     },
+     "rgba": "good-Forty_five.brushset-25.rgba"
+    },
+    {
+     "name": "Forty five 27",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "a456ad733249095570aaeab03feb0d84ee8f84ea939fddd04e3d66bcf2c37bd1",
+      "px": "good-Forty_five.brushset-26.tip"
+     },
+     "rgba": "good-Forty_five.brushset-26.rgba"
+    },
+    {
+     "name": "Forty five 28",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "a0627f76f5165e9be08ab43970e3c6eccbd782665b19e794dc6bb7dcc110c244",
+      "px": "good-Forty_five.brushset-27.tip"
+     },
+     "rgba": "good-Forty_five.brushset-27.rgba"
+    },
+    {
+     "name": "Forty five 29",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "5159f9f405e83a37b76f10b72d8e06b9b43208a80b04a94ab3db1b7aebb58c48",
+      "px": "good-Forty_five.brushset-28.tip"
+     },
+     "rgba": "good-Forty_five.brushset-28.rgba"
+    },
+    {
+     "name": "Forty five 30",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "de04a0138c08a209fe504f37ebb339332afca3c8451f4352ca4dcc0d5826cee3",
+      "px": "good-Forty_five.brushset-29.tip"
+     },
+     "rgba": "good-Forty_five.brushset-29.rgba"
+    },
+    {
+     "name": "Forty five 31",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "594dd58e19558f849316b6f58e20790714fc7325fc70421827f10536c6d630f6",
+      "px": "good-Forty_five.brushset-30.tip"
+     },
+     "rgba": "good-Forty_five.brushset-30.rgba"
+    },
+    {
+     "name": "Forty five 32",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "f9b10b5a30994d39e074bb6ba54e909fd7f1301a5e172928921c333760a4edef",
+      "px": "good-Forty_five.brushset-31.tip"
+     },
+     "rgba": "good-Forty_five.brushset-31.rgba"
+    },
+    {
+     "name": "Forty five 33",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "259deb795e4aad4c61b59f6794e4975e280f4f954be4059f457a4344ffd21b44",
+      "px": "good-Forty_five.brushset-32.tip"
+     },
+     "rgba": "good-Forty_five.brushset-32.rgba"
+    },
+    {
+     "name": "Forty five 34",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "73b8d825b30b71ccc541cf6829e08515c68fe7c5363f1adf563a6848b02252b5",
+      "px": "good-Forty_five.brushset-33.tip"
+     },
+     "rgba": "good-Forty_five.brushset-33.rgba"
+    },
+    {
+     "name": "Forty five 35",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "0e7d30f7d4ff66e12f037984e5f83ca5ac61b364ba740d6b8e8fdf7d1839b02d",
+      "px": "good-Forty_five.brushset-34.tip"
+     },
+     "rgba": "good-Forty_five.brushset-34.rgba"
+    },
+    {
+     "name": "Forty five 36",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "dc2cf79f6d235ef2239f7b000c9268a744486ef5b50f71682787785cef9c7678",
+      "px": "good-Forty_five.brushset-35.tip"
+     },
+     "rgba": "good-Forty_five.brushset-35.rgba"
+    },
+    {
+     "name": "Forty five 37",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "b20dfc6106345c0db68c90e6bc575db1ee618b189d2f794277a2238ec99fed31",
+      "px": "good-Forty_five.brushset-36.tip"
+     },
+     "rgba": "good-Forty_five.brushset-36.rgba"
+    },
+    {
+     "name": "Forty five 38",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "1ac771a45b51e02e8ae64a6eb9110802cf6590e0e9c1fb354e14f2e6a12c8571",
+      "px": "good-Forty_five.brushset-37.tip"
+     },
+     "rgba": "good-Forty_five.brushset-37.rgba"
+    },
+    {
+     "name": "Forty five 39",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "9653e7c07b7dea7217679fcfa25fa6968af975fd3ab7c03f433ee8fecad643a9",
+      "px": "good-Forty_five.brushset-38.tip"
+     },
+     "rgba": "good-Forty_five.brushset-38.rgba"
+    },
+    {
+     "name": "Forty five 40",
+     "myb": null,
+     "tip": {
+      "w": 16,
+      "h": 16,
+      "sha": "da2c1677a9b650336d511c4d25e9b149a6b10a7a17967aa65e5f1bd050078dab",
+      "px": "good-Forty_five.brushset-39.tip"
+     },
+     "rgba": "good-Forty_five.brushset-39.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "good",
+   "file": "Huge tip.abr",
+   "brushes": [
+    {
+     "name": "Huge tip 1",
+     "myb": null,
+     "tip": {
+      "w": 256,
+      "h": 171,
+      "sha": "0608113c3de06984e07847286cd82165057ca587a30489ae7f2b763fe8883796",
+      "px": "good-Huge_tip.abr-0.tip"
+     },
+     "rgba": "good-Huge_tip.abr-0.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "good",
+   "file": "Inky liner.myb",
+   "brushes": [
+    {
+     "name": "Inky liner",
+     "myb": "93444095821678e6e3351e9cfe7e0a472ee263108816db0856675b6ca265fba4",
+     "rgba": "good-Inky_liner.myb-0.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "good",
+   "file": "Named tips.abr",
+   "brushes": [
+    {
+     "name": "Named tips 1",
+     "myb": null,
+     "tip": {
+      "w": 24,
+      "h": 20,
+      "sha": "702c4d4e5c7c6bce4b2729b57475ea9cc06d001ce37571dd7259146070ac65c1",
+      "px": "good-Named_tips.abr-0.tip"
+     },
+     "rgba": "good-Named_tips.abr-0.rgba"
+    },
+    {
+     "name": "Named tips 2",
+     "myb": null,
+     "tip": {
+      "w": 40,
+      "h": 33,
+      "sha": "c8658cec382d5f17f9aef7ab8796dbada0e66ae83c82758a7390e427be75e354",
+      "px": "good-Named_tips.abr-1.tip"
+     },
+     "rgba": "good-Named_tips.abr-1.rgba"
+    },
+    {
+     "name": "Named tips 3",
+     "myb": null,
+     "tip": {
+      "w": 17,
+      "h": 31,
+      "sha": "a9b5ca8e02a8e7ac1117fb6448ac766851a33dba76630d7c53f093b1bfce2d37",
+      "px": "good-Named_tips.abr-2.tip"
+     },
+     "rgba": "good-Named_tips.abr-2.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "good",
+   "file": "Old tips.abr",
+   "brushes": [
+    {
+     "name": "Old tips 1",
+     "myb": null,
+     "tip": {
+      "w": 24,
+      "h": 20,
+      "sha": "702c4d4e5c7c6bce4b2729b57475ea9cc06d001ce37571dd7259146070ac65c1",
+      "px": "good-Old_tips.abr-0.tip"
+     },
+     "rgba": "good-Old_tips.abr-0.rgba"
+    },
+    {
+     "name": "Old tips 2",
+     "myb": null,
+     "tip": {
+      "w": 40,
+      "h": 33,
+      "sha": "c8658cec382d5f17f9aef7ab8796dbada0e66ae83c82758a7390e427be75e354",
+      "px": "good-Old_tips.abr-1.tip"
+     },
+     "rgba": "good-Old_tips.abr-1.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "good",
+   "file": "One brush.brush",
+   "brushes": [
+    {
+     "name": "One brush",
+     "myb": null,
+     "tip": {
+      "w": 64,
+      "h": 64,
+      "sha": "ce09c06b80522d5ff6f94743524d103667ca62abfcd217489f5c5c4e277041f4",
+      "px": "good-One_brush.brush-0.tip"
+     },
+     "grain": {
+      "w": 96,
+      "h": 96,
+      "sha": "4d19af597a4ea260b347262c05ee9e405a37b8693c7d6fd80bb4ac963a45989a",
+      "px": "good-One_brush.brush-0.grain"
+     },
+     "rgba": "good-One_brush.brush-0.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "good",
+   "file": "Photoshop six.abr",
+   "brushes": [
+    {
+     "name": "Photoshop six 1",
+     "myb": null,
+     "tip": {
+      "w": 40,
+      "h": 33,
+      "sha": "c8658cec382d5f17f9aef7ab8796dbada0e66ae83c82758a7390e427be75e354",
+      "px": "good-Photoshop_six.abr-0.tip"
+     },
+     "rgba": "good-Photoshop_six.abr-0.rgba"
+    },
+    {
+     "name": "Photoshop six 2",
+     "myb": null,
+     "tip": {
+      "w": 24,
+      "h": 20,
+      "sha": "702c4d4e5c7c6bce4b2729b57475ea9cc06d001ce37571dd7259146070ac65c1",
+      "px": "good-Photoshop_six.abr-1.tip"
+     },
+     "rgba": "good-Photoshop_six.abr-1.rgba"
+    },
+    {
+     "name": "Photoshop six 3",
+     "myb": null,
+     "tip": {
+      "w": 17,
+      "h": 31,
+      "sha": "a9b5ca8e02a8e7ac1117fb6448ac766851a33dba76630d7c53f093b1bfce2d37",
+      "px": "good-Photoshop_six.abr-2.tip"
+     },
+     "rgba": "good-Photoshop_six.abr-2.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "good",
+   "file": "Shape only stored.brush",
+   "brushes": [
+    {
+     "name": "Shape only stored",
+     "myb": null,
+     "tip": {
+      "w": 64,
+      "h": 64,
+      "sha": "ce09c06b80522d5ff6f94743524d103667ca62abfcd217489f5c5c4e277041f4",
+      "px": "good-Shape_only_stored.brush-0.tip"
+     },
+     "rgba": "good-Shape_only_stored.brush-0.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "good",
+   "file": "Six short.abr",
+   "brushes": [
+    {
+     "name": "Six short 1",
+     "myb": null,
+     "tip": {
+      "w": 24,
+      "h": 20,
+      "sha": "702c4d4e5c7c6bce4b2729b57475ea9cc06d001ce37571dd7259146070ac65c1",
+      "px": "good-Six_short.abr-0.tip"
+     },
+     "rgba": "good-Six_short.abr-0.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "good",
+   "file": "Three set.brushset",
+   "brushes": [
+    {
+     "name": "Three set 1",
+     "myb": null,
+     "tip": {
+      "w": 48,
+      "h": 48,
+      "sha": "97552e4725012eb8185b374e65b5064f504bbe8b1ce7502800cd262f172dba8f",
+      "px": "good-Three_set.brushset-0.tip"
+     },
+     "grain": {
+      "w": 96,
+      "h": 96,
+      "sha": "4d19af597a4ea260b347262c05ee9e405a37b8693c7d6fd80bb4ac963a45989a",
+      "px": "good-Three_set.brushset-0.grain"
+     },
+     "rgba": "good-Three_set.brushset-0.rgba"
+    },
+    {
+     "name": "Three set 2",
+     "myb": null,
+     "tip": {
+      "w": 56,
+      "h": 48,
+      "sha": "226fbf4c078fe2ad26b54521dc8ff856814d8bcec83e642b7e8592810a2a691d",
+      "px": "good-Three_set.brushset-1.tip"
+     },
+     "rgba": "good-Three_set.brushset-1.rgba"
+    },
+    {
+     "name": "Three set 3",
+     "myb": null,
+     "tip": {
+      "w": 64,
+      "h": 48,
+      "sha": "58fc86ee462a7391b6833d7391cd86dc6e408ebffb55a770381baf14f35f2e71",
+      "px": "good-Three_set.brushset-2.tip"
+     },
+     "grain": {
+      "w": 96,
+      "h": 96,
+      "sha": "4d19af597a4ea260b347262c05ee9e405a37b8693c7d6fd80bb4ac963a45989a",
+      "px": "good-Three_set.brushset-2.grain"
+     },
+     "rgba": "good-Three_set.brushset-2.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "good",
+   "file": "alpha tip.png",
+   "brushes": [
+    {
+     "name": "alpha tip",
+     "myb": null,
+     "tip": {
+      "w": 50,
+      "h": 40,
+      "sha": "9808fe5ab40a231bce4bd663b2916503bb0ee7665b3cd74d98647cc26d5b58e8",
+      "px": "good-alpha_tip.png-0.tip"
+     },
+     "rgba": "good-alpha_tip.png-0.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "good",
+   "file": "dark on white.png",
+   "brushes": [
+    {
+     "name": "dark on white",
+     "myb": null,
+     "tip": {
+      "w": 30,
+      "h": 30,
+      "sha": "df6014f7bf1986e533d7882279840cd6241a7fe22e22989b7625e548211ac6be",
+      "px": "good-dark_on_white.png-0.tip"
+     },
+     "rgba": "good-dark_on_white.png-0.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "good",
+   "file": "grey tip.png",
+   "brushes": [
+    {
+     "name": "grey tip",
+     "myb": null,
+     "tip": {
+      "w": 20,
+      "h": 20,
+      "sha": "034d8a5de682d8e61631f2e0cf2b14cdfe7d843a0d6b15f57b0000c87a8ca6bf",
+      "px": "good-grey_tip.png-0.tip"
+     },
+     "rgba": "good-grey_tip.png-0.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "good",
+   "file": "soft air.myb",
+   "brushes": [
+    {
+     "name": "soft air",
+     "myb": "9e1ca422f7cee03e79f254c82d6fd65c54e148ad11966a3601d6ce94d5c4d55f",
+     "rgba": "good-soft_air.myb-0.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "bad",
+   "file": "bad png.brush",
+   "error": "bad png.brush: The source image cannot be decoded."
+  },
+  {
+   "kind": "bad",
+   "file": "binary.myb",
+   "error": "binary.myb: Unexpected token '\u0000', \"\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\"... is not valid JSON"
+  },
+  {
+   "kind": "bad",
+   "file": "count lies.abr",
+   "error": "count lies.abr: no picture tips inside"
+  },
+  {
+   "kind": "bad",
+   "file": "cut one.abr",
+   "error": "cut one.abr: the file ends early"
+  },
+  {
+   "kind": "bad",
+   "file": "cut six.abr",
+   "brushes": [
+    {
+     "name": "cut six 1",
+     "myb": null,
+     "tip": {
+      "w": 40,
+      "h": 33,
+      "sha": "c8658cec382d5f17f9aef7ab8796dbada0e66ae83c82758a7390e427be75e354",
+      "px": "bad-cut_six.abr-0.tip"
+     },
+     "rgba": "bad-cut_six.abr-0.rgba"
+    },
+    {
+     "name": "cut six 2",
+     "myb": null,
+     "tip": {
+      "w": 24,
+      "h": 20,
+      "sha": "702c4d4e5c7c6bce4b2729b57475ea9cc06d001ce37571dd7259146070ac65c1",
+      "px": "bad-cut_six.abr-1.tip"
+     },
+     "rgba": "bad-cut_six.abr-1.rgba"
+    }
+   ]
+  },
+  {
+   "kind": "bad",
+   "file": "cut zip.brush",
+   "error": "cut zip.brush: not a zip file"
+  },
+  {
+   "kind": "bad",
+   "file": "empty.abr",
+   "error": "empty.abr: the file ends early"
+  },
+  {
+   "kind": "bad",
+   "file": "empty.myb",
+   "error": "empty.myb: Unexpected end of JSON input"
+  },
+  {
+   "kind": "bad",
+   "file": "half.myb",
+   "error": "half.myb: Unterminated string in JSON at position 2505 (line 96 column 16)"
+  },
+  {
+   "kind": "bad",
+   "file": "huge bounds.abr",
+   "error": "huge bounds.abr: the file ends early"
+  },
+  {
+   "kind": "bad",
+   "file": "no pictures.brush",
+   "error": "no pictures.brush: no brush pictures inside"
+  },
+  {
+   "kind": "bad",
+   "file": "no settings.myb",
+   "error": "no settings.myb: not a MyPaint brush (no settings)"
+  },
+  {
+   "kind": "bad",
+   "file": "no tips.abr",
+   "error": "no tips.abr: no picture tips inside"
+  },
+  {
+   "kind": "bad",
+   "file": "not a zip.brush",
+   "error": "not a zip.brush: not a zip file"
+  },
+  {
+   "kind": "bad",
+   "file": "not json.myb",
+   "error": "not json.myb: Unexpected token 'v', \"version 2\n\"... is not valid JSON"
+  },
+  {
+   "kind": "bad",
+   "file": "one byte.abr",
+   "error": "one byte.abr: the file ends early"
+  },
+  {
+   "kind": "bad",
+   "file": "only quicklook.brushset",
+   "error": "only quicklook.brushset: no brush pictures inside"
+  },
+  {
+   "kind": "bad",
+   "file": "settings array.myb",
+   "error": "settings array.myb: not a MyPaint brush (no settings)"
+  },
+  {
+   "kind": "bad",
+   "file": "text.png",
+   "error": "text.png: The source image cannot be decoded."
+  },
+  {
+   "kind": "bad",
+   "file": "unknown.kpp",
+   "error": "unknown.kpp: use a .myb, .abr, .brush, .brushset or a picture"
+  },
+  {
+   "kind": "bad",
+   "file": "version eleven.abr",
+   "error": "version eleven.abr: Photoshop brush version 11 isn't supported"
+  },
+  {
+   "kind": "bad",
+   "file": "version five.abr",
+   "error": "version five.abr: Photoshop brush version 5 isn't supported"
+  },
+  {
+   "kind": "bad",
+   "file": "zip bomb.brush",
+   "error": "zip bomb.brush: The source image cannot be decoded."
+  }
+ ]
+}

@@ -14,4 +14,6 @@ hokusai = { version = "0.3", default-features = false, features = ["myb-json"] }
 
 # compositing runs on every core natively (the browser build stays single-threaded)
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# (the engine's colour sampling on every core, natively; the same pixels)
+hokusai-core = { version = "0.3", features = ["parallel"] }
 rayon = "1"

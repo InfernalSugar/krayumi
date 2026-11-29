@@ -1,0 +1,2773 @@
+{
+ "startup": {
+  "runs": [
+   {
+    "startupMs": 173.4,
+    "pssMiB": 51.6
+   },
+   {
+    "startupMs": 109.1,
+    "pssMiB": 54.0
+   },
+   {
+    "startupMs": 63.2,
+    "pssMiB": 55.2
+   }
+  ],
+  "startup": {
+   "median": 109.1,
+   "spread": [
+    63.2,
+    173.4
+   ]
+  },
+  "pss": {
+   "median": 54.0,
+   "spread": [
+    51.6,
+    55.2
+   ]
+  },
+  "budgetMs": 200,
+  "loadBefore": 10.68
+ },
+ "pen-165": {
+  "runs": [
+   {
+    "hz": 165,
+    "strokes": 9,
+    "rate": {
+     "framesShown": 686,
+     "busyIntervals": 656,
+     "fps": 164.6,
+     "intervalMs": {
+      "p50": 6.06,
+      "p99": 6.51,
+      "max": 10.52
+     },
+     "missed": 1,
+     "stallsMs": [
+      12.7
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 686,
+      "p50": 9.61,
+      "p99": 11.27,
+      "max": 12.94
+     },
+     "fromEventTimeMs": {
+      "n": 686,
+      "p50": 10.29,
+      "p99": 12.41,
+      "max": 13.83
+     },
+     "fromHandedToCompositorMs": {
+      "n": 686,
+      "p50": 4.19,
+      "p99": 5.23,
+      "max": 5.95
+     }
+    },
+    "strokeEndMs": {
+     "p50": 5.66,
+     "p99": 10.05,
+     "max": 10.05
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 9,
+    "rate": {
+     "framesShown": 681,
+     "busyIntervals": 654,
+     "fps": 164.9,
+     "intervalMs": {
+      "p50": 6.06,
+      "p99": 6.2,
+      "max": 9.1
+     },
+     "missed": 1,
+     "stallsMs": []
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 681,
+      "p50": 9.34,
+      "p99": 11.28,
+      "max": 11.37
+     },
+     "fromEventTimeMs": {
+      "n": 681,
+      "p50": 9.94,
+      "p99": 12.38,
+      "max": 12.51
+     },
+     "fromHandedToCompositorMs": {
+      "n": 681,
+      "p50": 3.47,
+      "p99": 5.22,
+      "max": 6.43
+     }
+    },
+    "strokeEndMs": {
+     "p50": 8.09,
+     "p99": 9.4,
+     "max": 9.4
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 619,
+     "busyIntervals": 597,
+     "fps": 165.0,
+     "intervalMs": {
+      "p50": 6.06,
+      "p99": 6.49,
+      "max": 6.9
+     },
+     "missed": 0,
+     "stallsMs": []
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 619,
+      "p50": 10.23,
+      "p99": 11.26,
+      "max": 11.96
+     },
+     "fromEventTimeMs": {
+      "n": 619,
+      "p50": 10.8,
+      "p99": 12.41,
+      "max": 12.83
+     },
+     "fromHandedToCompositorMs": {
+      "n": 619,
+      "p50": 4.58,
+      "p99": 5.41,
+      "max": 5.82
+     }
+    },
+    "strokeEndMs": {
+     "p50": 8.86,
+     "p99": 10.94,
+     "max": 10.94
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   }
+  ],
+  "penP99": {
+   "median": 12.41,
+   "spread": [
+    12.38,
+    12.41
+   ]
+  },
+  "missed": {
+   "median": 1,
+   "spread": [
+    0,
+    1
+   ]
+  },
+  "strokeEndP99": {
+   "median": 10.05,
+   "spread": [
+    9.4,
+    10.94
+   ]
+  },
+  "budgetMs": 10.06,
+  "loadBefore": 4.41
+ },
+ "pen-60": {
+  "runs": [
+   {
+    "hz": 60,
+    "strokes": 9,
+    "rate": {
+     "framesShown": 257,
+     "busyIntervals": 237,
+     "fps": 60.0,
+     "intervalMs": {
+      "p50": 16.67,
+      "p99": 17.04,
+      "max": 17.32
+     },
+     "missed": 0,
+     "stallsMs": []
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 257,
+      "p50": 19.5,
+      "p99": 20.45,
+      "max": 20.74
+     },
+     "fromEventTimeMs": {
+      "n": 257,
+      "p50": 20.05,
+      "p99": 21.54,
+      "max": 21.84
+     },
+     "fromHandedToCompositorMs": {
+      "n": 257,
+      "p50": 3.32,
+      "p99": 3.9,
+      "max": 15.57
+     }
+    },
+    "strokeEndMs": {
+     "p50": 6.97,
+     "p99": 18.12,
+     "max": 18.12
+    },
+    "budgetMs": 20.67,
+    "brush": null
+   },
+   {
+    "hz": 60,
+    "strokes": 9,
+    "rate": {
+     "framesShown": 262,
+     "busyIntervals": 241,
+     "fps": 60.0,
+     "intervalMs": {
+      "p50": 16.66,
+      "p99": 17.14,
+      "max": 17.54
+     },
+     "missed": 0,
+     "stallsMs": []
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 262,
+      "p50": 19.55,
+      "p99": 20.71,
+      "max": 21.15
+     },
+     "fromEventTimeMs": {
+      "n": 262,
+      "p50": 20.09,
+      "p99": 21.85,
+      "max": 22.38
+     },
+     "fromHandedToCompositorMs": {
+      "n": 262,
+      "p50": 3.43,
+      "p99": 4.16,
+      "max": 15.88
+     }
+    },
+    "strokeEndMs": {
+     "p50": 12.63,
+     "p99": 19.34,
+     "max": 19.34
+    },
+    "budgetMs": 20.67,
+    "brush": null
+   },
+   {
+    "hz": 60,
+    "strokes": 9,
+    "rate": {
+     "framesShown": 262,
+     "busyIntervals": 239,
+     "fps": 60.0,
+     "intervalMs": {
+      "p50": 16.67,
+      "p99": 17.17,
+      "max": 17.59
+     },
+     "missed": 0,
+     "stallsMs": []
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 262,
+      "p50": 19.5,
+      "p99": 20.58,
+      "max": 20.66
+     },
+     "fromEventTimeMs": {
+      "n": 262,
+      "p50": 19.95,
+      "p99": 21.5,
+      "max": 21.62
+     },
+     "fromHandedToCompositorMs": {
+      "n": 262,
+      "p50": 3.34,
+      "p99": 4.1,
+      "max": 15.58
+     }
+    },
+    "strokeEndMs": {
+     "p50": 15.08,
+     "p99": 19.79,
+     "max": 19.79
+    },
+    "budgetMs": 20.67,
+    "brush": null
+   }
+  ],
+  "penP99": {
+   "median": 21.54,
+   "spread": [
+    21.5,
+    21.85
+   ]
+  },
+  "missed": {
+   "median": 0,
+   "spread": [
+    0,
+    0
+   ]
+  },
+  "strokeEndP99": {
+   "median": 19.34,
+   "spread": [
+    18.12,
+    19.79
+   ]
+  },
+  "budgetMs": 20.67,
+  "loadBefore": 2.94
+ },
+ "pen-165-dot": {
+  "runs": [
+   {
+    "hz": 165,
+    "strokes": 9,
+    "rate": {
+     "framesShown": 677,
+     "busyIntervals": 646,
+     "fps": 165.0,
+     "intervalMs": {
+      "p50": 6.06,
+      "p99": 6.16,
+      "max": 6.68
+     },
+     "missed": 0,
+     "stallsMs": []
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 677,
+      "p50": 7.56,
+      "p99": 8.71,
+      "max": 8.9
+     },
+     "fromEventTimeMs": {
+      "n": 677,
+      "p50": 8.07,
+      "p99": 9.67,
+      "max": 9.88
+     },
+     "fromHandedToCompositorMs": {
+      "n": 677,
+      "p50": 1.94,
+      "p99": 2.75,
+      "max": 4.67
+     }
+    },
+    "strokeEndMs": {
+     "p50": 3.94,
+     "p99": 8.51,
+     "max": 8.51
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 624,
+     "busyIntervals": 600,
+     "fps": 165.0,
+     "intervalMs": {
+      "p50": 6.06,
+      "p99": 6.59,
+      "max": 7.8
+     },
+     "missed": 0,
+     "stallsMs": []
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 623,
+      "p50": 10.17,
+      "p99": 11.29,
+      "max": 11.57
+     },
+     "fromEventTimeMs": {
+      "n": 623,
+      "p50": 10.77,
+      "p99": 12.41,
+      "max": 12.54
+     },
+     "fromHandedToCompositorMs": {
+      "n": 623,
+      "p50": 4.46,
+      "p99": 5.39,
+      "max": 6.64
+     }
+    },
+    "strokeEndMs": {
+     "p50": 6.88,
+     "p99": 8.61,
+     "max": 8.61
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 614,
+     "busyIntervals": 579,
+     "fps": 164.0,
+     "intervalMs": {
+      "p50": 6.06,
+      "p99": 7.36,
+      "max": 10.81
+     },
+     "missed": 4,
+     "stallsMs": [
+      12.5,
+      12.8
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 614,
+      "p50": 7.89,
+      "p99": 9.35,
+      "max": 13.01
+     },
+     "fromEventTimeMs": {
+      "n": 614,
+      "p50": 8.47,
+      "p99": 10.29,
+      "max": 14.19
+     },
+     "fromHandedToCompositorMs": {
+      "n": 614,
+      "p50": 2.24,
+      "p99": 3.32,
+      "max": 4.72
+     }
+    },
+    "strokeEndMs": {
+     "p50": 6.25,
+     "p99": 8.71,
+     "max": 8.71
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   }
+  ],
+  "penP99": {
+   "median": 10.29,
+   "spread": [
+    9.67,
+    12.41
+   ]
+  },
+  "missed": {
+   "median": 0,
+   "spread": [
+    0,
+    4
+   ]
+  },
+  "strokeEndP99": {
+   "median": 8.61,
+   "spread": [
+    8.51,
+    8.71
+   ]
+  },
+  "budgetMs": 10.06,
+  "loadBefore": 2.92
+ },
+ "pen-60-dot": {
+  "runs": [
+   {
+    "hz": 60,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 232,
+     "busyIntervals": 214,
+     "fps": 60.0,
+     "intervalMs": {
+      "p50": 16.67,
+      "p99": 17.16,
+      "max": 17.99
+     },
+     "missed": 0,
+     "stallsMs": []
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 232,
+      "p50": 19.68,
+      "p99": 20.77,
+      "max": 20.83
+     },
+     "fromEventTimeMs": {
+      "n": 232,
+      "p50": 20.22,
+      "p99": 21.77,
+      "max": 21.86
+     },
+     "fromHandedToCompositorMs": {
+      "n": 232,
+      "p50": 3.47,
+      "p99": 4.25,
+      "max": 15.77
+     }
+    },
+    "strokeEndMs": {
+     "p50": 11.2,
+     "p99": 17.05,
+     "max": 17.05
+    },
+    "budgetMs": 20.67,
+    "brush": null
+   },
+   {
+    "hz": 60,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 243,
+     "busyIntervals": 222,
+     "fps": 60.0,
+     "intervalMs": {
+      "p50": 16.67,
+      "p99": 18.04,
+      "max": 21.38
+     },
+     "missed": 0,
+     "stallsMs": []
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 243,
+      "p50": 21.08,
+      "p99": 23.28,
+      "max": 23.41
+     },
+     "fromEventTimeMs": {
+      "n": 243,
+      "p50": 21.71,
+      "p99": 24.01,
+      "max": 24.97
+     },
+     "fromHandedToCompositorMs": {
+      "n": 243,
+      "p50": 4.82,
+      "p99": 6.25,
+      "max": 15.19
+     }
+    },
+    "strokeEndMs": {
+     "p50": 12.99,
+     "p99": 18.77,
+     "max": 18.77
+    },
+    "budgetMs": 20.67,
+    "brush": null
+   },
+   {
+    "hz": 60,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 256,
+     "busyIntervals": 238,
+     "fps": 60.0,
+     "intervalMs": {
+      "p50": 16.67,
+      "p99": 17.65,
+      "max": 18.21
+     },
+     "missed": 0,
+     "stallsMs": []
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 256,
+      "p50": 21.11,
+      "p99": 22.95,
+      "max": 23.38
+     },
+     "fromEventTimeMs": {
+      "n": 256,
+      "p50": 22.06,
+      "p99": 24.02,
+      "max": 24.18
+     },
+     "fromHandedToCompositorMs": {
+      "n": 256,
+      "p50": 4.93,
+      "p99": 6.57,
+      "max": 15.1
+     }
+    },
+    "strokeEndMs": {
+     "p50": 19.12,
+     "p99": 21.66,
+     "max": 21.66
+    },
+    "budgetMs": 20.67,
+    "brush": null
+   }
+  ],
+  "penP99": {
+   "median": 24.01,
+   "spread": [
+    21.77,
+    24.02
+   ]
+  },
+  "missed": {
+   "median": 0,
+   "spread": [
+    0,
+    0
+   ]
+  },
+  "strokeEndP99": {
+   "median": 18.77,
+   "spread": [
+    17.05,
+    21.66
+   ]
+  },
+  "budgetMs": 20.67,
+  "loadBefore": 16.37
+ },
+ "pen-165-oil_brush": {
+  "runs": [
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 9,
+     "busyIntervals": 6,
+     "fps": 39.1,
+     "intervalMs": {
+      "p50": 6.14,
+      "p99": 109.86,
+      "max": 109.86
+     },
+     "missed": 2,
+     "stallsMs": [
+      17.7,
+      109.8
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 9,
+      "p50": 10.2,
+      "p99": 110.1,
+      "max": 110.1
+     },
+     "fromEventTimeMs": {
+      "n": 9,
+      "p50": 10.38,
+      "p99": 116.65,
+      "max": 116.65
+     },
+     "fromHandedToCompositorMs": {
+      "n": 9,
+      "p50": 3.66,
+      "p99": 5.22,
+      "max": 5.22
+     }
+    },
+    "strokeEndMs": {
+     "p50": null,
+     "p99": null,
+     "max": null
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 7,
+     "busyIntervals": 4,
+     "fps": 73.9,
+     "intervalMs": {
+      "p50": 17.31,
+      "p99": 24.57,
+      "max": 24.57
+     },
+     "missed": 2,
+     "stallsMs": [
+      19.0,
+      24.5
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 7,
+      "p50": 8.6,
+      "p99": 24.84,
+      "max": 24.84
+     },
+     "fromEventTimeMs": {
+      "n": 7,
+      "p50": 9.18,
+      "p99": 29.06,
+      "max": 29.06
+     },
+     "fromHandedToCompositorMs": {
+      "n": 7,
+      "p50": 2.05,
+      "p99": 5.14,
+      "max": 5.14
+     }
+    },
+    "strokeEndMs": {
+     "p50": null,
+     "p99": null,
+     "max": null
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 8,
+     "busyIntervals": 5,
+     "fps": 16.0,
+     "intervalMs": {
+      "p50": 11.61,
+      "p99": 267.58,
+      "max": 267.58
+     },
+     "missed": 4,
+     "stallsMs": [
+      14.4,
+      17.3,
+      267.5
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 8,
+      "p50": 9.62,
+      "p99": 267.86,
+      "max": 267.86
+     },
+     "fromEventTimeMs": {
+      "n": 8,
+      "p50": 10.22,
+      "p99": 275.03,
+      "max": 275.03
+     },
+     "fromHandedToCompositorMs": {
+      "n": 8,
+      "p50": 0.32,
+      "p99": 5.51,
+      "max": 5.51
+     }
+    },
+    "strokeEndMs": {
+     "p50": null,
+     "p99": null,
+     "max": null
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   }
+  ],
+  "penP99": {
+   "median": 116.65,
+   "spread": [
+    29.06,
+    275.03
+   ]
+  },
+  "missed": {
+   "median": 2,
+   "spread": [
+    2,
+    4
+   ]
+  },
+  "strokeEndP99": null,
+  "budgetMs": 10.06,
+  "loadBefore": 4.01
+ },
+ "pen-165-surface_sketch": {
+  "runs": [
+   {
+    "hz": 165,
+    "strokes": 7,
+    "rate": {
+     "framesShown": 13,
+     "busyIntervals": 9,
+     "fps": 2.1,
+     "intervalMs": {
+      "p50": 303.37,
+      "p99": 1397.48,
+      "max": 1397.48
+     },
+     "missed": 8,
+     "stallsMs": [
+      12.7,
+      18.8,
+      25.5,
+      59.9,
+      250.0,
+      303.4,
+      422.0,
+      743.6,
+      1178.2,
+      1397.3
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 13,
+      "p50": 60.14,
+      "p99": 1397.61,
+      "max": 1397.61
+     },
+     "fromEventTimeMs": {
+      "n": 13,
+      "p50": 60.86,
+      "p99": 1833.99,
+      "max": 1833.99
+     },
+     "fromHandedToCompositorMs": {
+      "n": 13,
+      "p50": 0.31,
+      "p99": 5.3,
+      "max": 5.3
+     }
+    },
+    "strokeEndMs": {
+     "p50": 338.54,
+     "p99": 935.97,
+     "max": 935.97
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 7,
+    "rate": {
+     "framesShown": 15,
+     "busyIntervals": 13,
+     "fps": 3.9,
+     "intervalMs": {
+      "p50": 17.73,
+      "p99": 1394.32,
+      "max": 1394.32
+     },
+     "missed": 9,
+     "stallsMs": [
+      13.3,
+      17.7,
+      25.1,
+      15.6,
+      104.4,
+      278.3,
+      487.9,
+      981.7,
+      1394.2
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 15,
+      "p50": 15.92,
+      "p99": 1394.46,
+      "max": 1394.46
+     },
+     "fromEventTimeMs": {
+      "n": 15,
+      "p50": 18.66,
+      "p99": 1783.24,
+      "max": 1783.24
+     },
+     "fromHandedToCompositorMs": {
+      "n": 15,
+      "p50": 0.32,
+      "p99": 5.68,
+      "max": 5.68
+     }
+    },
+    "strokeEndMs": {
+     "p50": 698.93,
+     "p99": 1272.05,
+     "max": 1272.05
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 7,
+    "rate": {
+     "framesShown": 11,
+     "busyIntervals": 9,
+     "fps": 2.4,
+     "intervalMs": {
+      "p50": 123.8,
+      "p99": 1451.24,
+      "max": 1451.24
+     },
+     "missed": 8,
+     "stallsMs": [
+      13.8,
+      19.6,
+      46.2,
+      123.7,
+      361.1,
+      639.8,
+      1022.8,
+      1451.1
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 11,
+      "p50": 46.49,
+      "p99": 1451.35,
+      "max": 1451.35
+     },
+     "fromEventTimeMs": {
+      "n": 11,
+      "p50": 53.89,
+      "p99": 1837.96,
+      "max": 1837.96
+     },
+     "fromHandedToCompositorMs": {
+      "n": 11,
+      "p50": 0.31,
+      "p99": 5.29,
+      "max": 5.29
+     }
+    },
+    "strokeEndMs": {
+     "p50": 558.91,
+     "p99": 1428.94,
+     "max": 1428.94
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   }
+  ],
+  "penP99": {
+   "median": 1833.99,
+   "spread": [
+    1783.24,
+    1837.96
+   ]
+  },
+  "missed": {
+   "median": 8,
+   "spread": [
+    8,
+    9
+   ]
+  },
+  "strokeEndP99": {
+   "median": 1272.05,
+   "spread": [
+    935.97,
+    1428.94
+   ]
+  },
+  "budgetMs": 10.06,
+  "loadBefore": 3.0
+ },
+ "pen-165-wet_line": {
+  "runs": [
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 29,
+     "busyIntervals": 27,
+     "fps": 6.2,
+     "intervalMs": {
+      "p50": 106.35,
+      "p99": 367.91,
+      "max": 367.91
+     },
+     "missed": 25,
+     "stallsMs": [
+      16.8,
+      21.0,
+      32.6,
+      51.8,
+      81.2,
+      97.4,
+      124.5,
+      100.5,
+      20.3,
+      31.5,
+      62.6,
+      106.4,
+      237.1,
+      254.2,
+      346.9,
+      299.6,
+      358.0,
+      367.5,
+      218.1,
+      320.6,
+      205.0,
+      309.9,
+      228.8,
+      320.5,
+      104.6
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 29,
+      "p50": 104.87,
+      "p99": 368.12,
+      "max": 368.12
+     },
+     "fromEventTimeMs": {
+      "n": 29,
+      "p50": 154.16,
+      "p99": 471.97,
+      "max": 471.97
+     },
+     "fromHandedToCompositorMs": {
+      "n": 29,
+      "p50": 0.33,
+      "p99": 5.42,
+      "max": 5.42
+     }
+    },
+    "strokeEndMs": {
+     "p50": 66.06,
+     "p99": 251.54,
+     "max": 251.54
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 31,
+     "busyIntervals": 28,
+     "fps": 6.5,
+     "intervalMs": {
+      "p50": 123.55,
+      "p99": 371.13,
+      "max": 371.13
+     },
+     "missed": 26,
+     "stallsMs": [
+      13.1,
+      16.4,
+      28.8,
+      47.1,
+      69.6,
+      86.4,
+      92.7,
+      145.6,
+      58.6,
+      35.6,
+      61.4,
+      106.3,
+      238.2,
+      123.5,
+      83.8,
+      259.3,
+      183.3,
+      184.1,
+      318.5,
+      288.8,
+      337.7,
+      333.8,
+      312.0,
+      371.3,
+      214.0,
+      313.6
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 30,
+      "p50": 93.04,
+      "p99": 371.62,
+      "max": 371.62
+     },
+     "fromEventTimeMs": {
+      "n": 30,
+      "p50": 120.83,
+      "p99": 473.16,
+      "max": 473.16
+     },
+     "fromHandedToCompositorMs": {
+      "n": 30,
+      "p50": 0.33,
+      "p99": 5.14,
+      "max": 5.14
+     }
+    },
+    "strokeEndMs": {
+     "p50": 122.06,
+     "p99": 296.4,
+     "max": 296.4
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 20,
+     "busyIntervals": 18,
+     "fps": 4.0,
+     "intervalMs": {
+      "p50": 161.52,
+      "p99": 617.54,
+      "max": 617.54
+     },
+     "missed": 16,
+     "stallsMs": [
+      16.7,
+      24.0,
+      53.5,
+      100.8,
+      161.3,
+      189.5,
+      30.6,
+      63.2,
+      175.3,
+      386.4,
+      487.0,
+      545.2,
+      619.9,
+      558.5,
+      609.2,
+      443.5
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 20,
+      "p50": 161.79,
+      "p99": 620.26,
+      "max": 620.26
+     },
+     "fromEventTimeMs": {
+      "n": 20,
+      "p50": 199.74,
+      "p99": 826.21,
+      "max": 826.21
+     },
+     "fromHandedToCompositorMs": {
+      "n": 20,
+      "p50": 0.33,
+      "p99": 5.4,
+      "max": 5.4
+     }
+    },
+    "strokeEndMs": {
+     "p50": 241.23,
+     "p99": 329.81,
+     "max": 329.81
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   }
+  ],
+  "penP99": {
+   "median": 473.16,
+   "spread": [
+    471.97,
+    826.21
+   ]
+  },
+  "missed": {
+   "median": 25,
+   "spread": [
+    16,
+    26
+   ]
+  },
+  "strokeEndP99": {
+   "median": 296.4,
+   "spread": [
+    251.54,
+    329.81
+   ]
+  },
+  "budgetMs": 10.06,
+  "loadBefore": 2.98
+ },
+ "pen-165-dirty_knife": {
+  "runs": [
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 51,
+     "busyIntervals": 48,
+     "fps": 11.7,
+     "intervalMs": {
+      "p50": 80.44,
+      "p99": 221.17,
+      "max": 221.17
+     },
+     "missed": 42,
+     "stallsMs": [
+      24.6,
+      31.1,
+      44.5,
+      54.7,
+      58.3,
+      91.8,
+      126.2,
+      64.7,
+      16.3,
+      22.7,
+      24.3,
+      51.4,
+      93.1,
+      146.3,
+      144.2,
+      16.7,
+      37.0,
+      69.6,
+      132.5,
+      182.7,
+      185.9,
+      142.0,
+      158.1,
+      106.9,
+      40.3,
+      88.8,
+      87.1,
+      79.0,
+      89.1,
+      109.4,
+      14.4,
+      27.5,
+      52.4,
+      80.4,
+      153.8,
+      191.8,
+      132.2,
+      175.2,
+      221.2,
+      204.7,
+      213.8,
+      92.1
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 51,
+      "p50": 69.84,
+      "p99": 221.41,
+      "max": 221.41
+     },
+     "fromEventTimeMs": {
+      "n": 51,
+      "p50": 96.03,
+      "p99": 293.11,
+      "max": 293.11
+     },
+     "fromHandedToCompositorMs": {
+      "n": 51,
+      "p50": 0.29,
+      "p99": 5.21,
+      "max": 5.21
+     }
+    },
+    "strokeEndMs": {
+     "p50": 68.47,
+     "p99": 167.96,
+     "max": 167.96
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 59,
+     "busyIntervals": 51,
+     "fps": 12.6,
+     "intervalMs": {
+      "p50": 79.26,
+      "p99": 172.25,
+      "max": 172.25
+     },
+     "missed": 50,
+     "stallsMs": [
+      20.0,
+      26.0,
+      38.8,
+      51.4,
+      53.9,
+      79.2,
+      100.4,
+      112.5,
+      14.1,
+      17.8,
+      18.6,
+      34.2,
+      64.9,
+      100.7,
+      121.5,
+      116.2,
+      12.5,
+      41.9,
+      74.4,
+      128.3,
+      172.2,
+      163.1,
+      132.7,
+      154.6,
+      149.0,
+      35.7,
+      65.0,
+      96.8,
+      87.6,
+      82.2,
+      117.3,
+      14.6,
+      20.2,
+      38.0,
+      65.6,
+      116.9,
+      157.6,
+      110.3,
+      40.2,
+      44.0,
+      64.8,
+      97.4,
+      108.8,
+      154.2,
+      33.1,
+      60.6,
+      95.0,
+      91.5,
+      97.1,
+      133.4
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 58,
+      "p50": 65.21,
+      "p99": 163.33,
+      "max": 172.52
+     },
+     "fromEventTimeMs": {
+      "n": 58,
+      "p50": 79.68,
+      "p99": 222.86,
+      "max": 234.97
+     },
+     "fromHandedToCompositorMs": {
+      "n": 58,
+      "p50": 0.29,
+      "p99": 5.17,
+      "max": 5.37
+     }
+    },
+    "strokeEndMs": {
+     "p50": 60.98,
+     "p99": 138.4,
+     "max": 138.4
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 57,
+     "busyIntervals": 49,
+     "fps": 12.2,
+     "intervalMs": {
+      "p50": 75.16,
+      "p99": 204.92,
+      "max": 204.92
+     },
+     "missed": 49,
+     "stallsMs": [
+      18.7,
+      26.7,
+      41.9,
+      44.4,
+      51.4,
+      67.6,
+      96.4,
+      120.1,
+      30.9,
+      17.9,
+      22.1,
+      27.0,
+      50.9,
+      75.2,
+      122.1,
+      135.5,
+      39.4,
+      30.8,
+      40.8,
+      92.0,
+      140.9,
+      204.8,
+      108.2,
+      114.6,
+      132.6,
+      163.0,
+      62.5,
+      92.9,
+      80.6,
+      69.3,
+      65.9,
+      72.1,
+      31.4,
+      21.8,
+      31.4,
+      48.6,
+      80.8,
+      133.5,
+      165.2,
+      78.3,
+      57.0,
+      85.9,
+      125.3,
+      130.1,
+      129.2,
+      147.9,
+      146.7,
+      144.8,
+      13.4
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 57,
+      "p50": 66.22,
+      "p99": 165.54,
+      "max": 205.17
+     },
+     "fromEventTimeMs": {
+      "n": 57,
+      "p50": 88.08,
+      "p99": 211.83,
+      "max": 256.06
+     },
+     "fromHandedToCompositorMs": {
+      "n": 57,
+      "p50": 0.29,
+      "p99": 4.81,
+      "max": 5.14
+     }
+    },
+    "strokeEndMs": {
+     "p50": 45.99,
+     "p99": 123.78,
+     "max": 123.78
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   }
+  ],
+  "penP99": {
+   "median": 222.86,
+   "spread": [
+    211.83,
+    293.11
+   ]
+  },
+  "missed": {
+   "median": 49,
+   "spread": [
+    42,
+    50
+   ]
+  },
+  "strokeEndP99": {
+   "median": 138.4,
+   "spread": [
+    123.78,
+    167.96
+   ]
+  },
+  "budgetMs": 10.06,
+  "loadBefore": 2.97
+ },
+ "pen-165-fur": {
+  "runs": [
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 135,
+     "busyIntervals": 131,
+     "fps": 32.1,
+     "intervalMs": {
+      "p50": 15.16,
+      "p99": 178.9,
+      "max": 203.37
+     },
+     "missed": 95,
+     "stallsMs": [
+      12.4,
+      13.0,
+      14.5,
+      13.7,
+      22.1,
+      29.5,
+      31.9,
+      40.2,
+      79.3,
+      105.0,
+      12.6,
+      12.5,
+      12.6,
+      15.9,
+      14.9,
+      17.6,
+      15.8,
+      17.8,
+      22.9,
+      26.9,
+      30.5,
+      46.4,
+      117.5,
+      163.2,
+      23.7,
+      14.8,
+      15.4,
+      21.3,
+      22.8,
+      23.7,
+      40.1,
+      75.2,
+      176.1,
+      109.7,
+      24.4,
+      24.1,
+      25.6,
+      19.6,
+      38.4,
+      81.3,
+      171.7,
+      49.2,
+      13.1,
+      18.1,
+      15.9,
+      13.5,
+      15.7,
+      16.1,
+      20.7,
+      22.6,
+      46.2,
+      86.6,
+      203.4,
+      15.5,
+      14.3,
+      13.6,
+      16.6,
+      19.4,
+      28.2,
+      32.9,
+      60.2,
+      89.3,
+      177.5,
+      12.8,
+      13.1,
+      13.9,
+      13.6,
+      15.8,
+      13.6,
+      17.1,
+      18.2,
+      32.9,
+      62.9,
+      95.7,
+      178.9,
+      13.9,
+      17.1,
+      15.1,
+      20.4,
+      19.7,
+      25.0,
+      49.3,
+      67.9,
+      153.5,
+      83.4
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 135,
+      "p50": 15.0,
+      "p99": 179.2,
+      "max": 203.64
+     },
+     "fromEventTimeMs": {
+      "n": 135,
+      "p50": 20.3,
+      "p99": 215.04,
+      "max": 239.76
+     },
+     "fromHandedToCompositorMs": {
+      "n": 135,
+      "p50": 0.3,
+      "p99": 4.63,
+      "max": 5.31
+     }
+    },
+    "strokeEndMs": {
+     "p50": 86.79,
+     "p99": 148.58,
+     "max": 148.58
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 126,
+     "busyIntervals": 122,
+     "fps": 29.9,
+     "intervalMs": {
+      "p50": 15.84,
+      "p99": 174.04,
+      "max": 204.78
+     },
+     "missed": 94,
+     "stallsMs": [
+      12.6,
+      13.5,
+      15.3,
+      14.2,
+      14.0,
+      21.1,
+      19.2,
+      28.8,
+      34.7,
+      60.2,
+      134.6,
+      12.8,
+      13.1,
+      16.0,
+      17.6,
+      18.8,
+      18.8,
+      20.2,
+      25.2,
+      28.8,
+      47.1,
+      118.3,
+      150.7,
+      23.2,
+      15.3,
+      16.7,
+      14.4,
+      16.3,
+      18.5,
+      22.8,
+      34.3,
+      64.9,
+      131.7,
+      174.0,
+      30.5,
+      20.6,
+      21.4,
+      35.1,
+      55.8,
+      117.1,
+      152.9,
+      15.9,
+      16.3,
+      13.6,
+      26.2,
+      25.6,
+      25.6,
+      32.8,
+      53.2,
+      93.6,
+      204.7,
+      47.9,
+      23.8,
+      26.8,
+      18.8,
+      35.6,
+      70.1,
+      126.7,
+      127.8,
+      12.7,
+      15.6,
+      13.8,
+      14.4,
+      13.2,
+      22.3,
+      31.3,
+      41.8,
+      69.1,
+      162.9,
+      84.9,
+      13.9,
+      13.7,
+      16.3,
+      15.7,
+      18.0,
+      26.6,
+      20.0,
+      52.4,
+      96.2,
+      170.9
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 125,
+      "p50": 15.94,
+      "p99": 174.32,
+      "max": 205.02
+     },
+     "fromEventTimeMs": {
+      "n": 125,
+      "p50": 21.36,
+      "p99": 232.42,
+      "max": 244.51
+     },
+     "fromHandedToCompositorMs": {
+      "n": 125,
+      "p50": 0.29,
+      "p99": 5.07,
+      "max": 5.3
+     }
+    },
+    "strokeEndMs": {
+     "p50": 102.69,
+     "p99": 168.04,
+     "max": 168.04
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 132,
+     "busyIntervals": 128,
+     "fps": 31.3,
+     "intervalMs": {
+      "p50": 16.33,
+      "p99": 192.91,
+      "max": 214.72
+     },
+     "missed": 101,
+     "stallsMs": [
+      15.7,
+      13.0,
+      13.2,
+      12.6,
+      18.4,
+      19.7,
+      24.0,
+      26.6,
+      35.6,
+      62.8,
+      131.6,
+      12.5,
+      13.0,
+      12.1,
+      14.1,
+      15.2,
+      14.5,
+      21.0,
+      20.5,
+      27.3,
+      32.4,
+      52.0,
+      142.8,
+      75.9,
+      12.8,
+      14.1,
+      15.8,
+      15.9,
+      15.1,
+      19.2,
+      18.6,
+      24.6,
+      34.3,
+      69.4,
+      155.8,
+      61.9,
+      14.8,
+      13.5,
+      17.3,
+      22.4,
+      21.8,
+      25.6,
+      38.4,
+      70.5,
+      183.5,
+      66.8,
+      13.2,
+      18.1,
+      16.7,
+      19.2,
+      21.7,
+      21.1,
+      19.0,
+      27.5,
+      61.9,
+      121.0,
+      137.2,
+      16.3,
+      15.0,
+      15.7,
+      15.2,
+      18.5,
+      20.8,
+      20.0,
+      23.6,
+      38.8,
+      66.1,
+      127.0,
+      171.9,
+      31.9,
+      19.3,
+      19.1,
+      18.4,
+      31.6,
+      59.1,
+      98.0,
+      214.6,
+      47.2,
+      24.5,
+      20.7,
+      31.7,
+      48.6,
+      83.0,
+      192.7,
+      20.2
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 132,
+      "p50": 16.1,
+      "p99": 193.21,
+      "max": 214.96
+     },
+     "fromEventTimeMs": {
+      "n": 132,
+      "p50": 21.35,
+      "p99": 227.44,
+      "max": 255.69
+     },
+     "fromHandedToCompositorMs": {
+      "n": 132,
+      "p50": 0.29,
+      "p99": 4.82,
+      "max": 5.43
+     }
+    },
+    "strokeEndMs": {
+     "p50": 81.03,
+     "p99": 151.97,
+     "max": 151.97
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   }
+  ],
+  "penP99": {
+   "median": 227.44,
+   "spread": [
+    215.04,
+    232.42
+   ]
+  },
+  "missed": {
+   "median": 95,
+   "spread": [
+    94,
+    101
+   ]
+  },
+  "strokeEndP99": {
+   "median": 151.97,
+   "spread": [
+    148.58,
+    168.04
+   ]
+  },
+  "budgetMs": 10.06,
+  "loadBefore": 2.94
+ },
+ "pen-165-gouache": {
+  "runs": [
+   {
+    "hz": 165,
+    "strokes": 9,
+    "rate": {
+     "framesShown": 5,
+     "busyIntervals": 3,
+     "fps": 0.6,
+     "intervalMs": {
+      "p50": 1458.61,
+      "p99": 3063.44,
+      "max": 3063.44
+     },
+     "missed": 3,
+     "stallsMs": [
+      16.9,
+      173.4,
+      1458.3,
+      3063.3
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 5,
+      "p50": 173.62,
+      "p99": 3063.63,
+      "max": 3063.63
+     },
+     "fromEventTimeMs": {
+      "n": 5,
+      "p50": 182.96,
+      "p99": 3861.01,
+      "max": 3861.01
+     },
+     "fromHandedToCompositorMs": {
+      "n": 5,
+      "p50": 0.31,
+      "p99": 5.13,
+      "max": 5.13
+     }
+    },
+    "strokeEndMs": {
+     "p50": 1204.01,
+     "p99": 2778.24,
+     "max": 2778.24
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 4,
+     "busyIntervals": 2,
+     "fps": 0.6,
+     "intervalMs": {
+      "p50": 460.25,
+      "p99": 2696.22,
+      "max": 2696.22
+     },
+     "missed": 2,
+     "stallsMs": [
+      29.3,
+      460.2,
+      2691.0
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 4,
+      "p50": 460.53,
+      "p99": 2696.37,
+      "max": 2696.37
+     },
+     "fromEventTimeMs": {
+      "n": 4,
+      "p50": 479.37,
+      "p99": 2987.6,
+      "max": 2987.6
+     },
+     "fromHandedToCompositorMs": {
+      "n": 4,
+      "p50": 5.35,
+      "p99": 5.38,
+      "max": 5.38
+     }
+    },
+    "strokeEndMs": {
+     "p50": 1727.57,
+     "p99": 2234.63,
+     "max": 2234.63
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 4,
+     "busyIntervals": 2,
+     "fps": 0.6,
+     "intervalMs": {
+      "p50": 514.57,
+      "p99": 2743.09,
+      "max": 2743.09
+     },
+     "missed": 2,
+     "stallsMs": [
+      30.4,
+      514.5,
+      2737.9
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 4,
+      "p50": 514.8,
+      "p99": 2743.18,
+      "max": 2743.18
+     },
+     "fromEventTimeMs": {
+      "n": 4,
+      "p50": 534.87,
+      "p99": 3063.96,
+      "max": 3063.96
+     },
+     "fromHandedToCompositorMs": {
+      "n": 4,
+      "p50": 5.28,
+      "p99": 5.47,
+      "max": 5.47
+     }
+    },
+    "strokeEndMs": {
+     "p50": 1471.77,
+     "p99": 2338.19,
+     "max": 2338.19
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   }
+  ],
+  "penP99": {
+   "median": 3063.96,
+   "spread": [
+    2987.6,
+    3861.01
+   ]
+  },
+  "missed": {
+   "median": 2,
+   "spread": [
+    2,
+    3
+   ]
+  },
+  "strokeEndP99": {
+   "median": 2338.19,
+   "spread": [
+    2234.63,
+    2778.24
+   ]
+  },
+  "budgetMs": 10.06,
+  "loadBefore": 3.0
+ },
+ "pen-165-diffuser": {
+  "runs": [
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 44,
+     "busyIntervals": 38,
+     "fps": 11.1,
+     "intervalMs": {
+      "p50": 48.95,
+      "p99": 905.79,
+      "max": 905.79
+     },
+     "missed": 32,
+     "stallsMs": [
+      13.9,
+      41.7,
+      41.9,
+      33.2,
+      21.4,
+      22.2,
+      32.3,
+      42.9,
+      48.9,
+      70.8,
+      98.4,
+      19.8,
+      79.4,
+      70.2,
+      75.7,
+      92.6,
+      135.1,
+      15.1,
+      35.4,
+      65.1,
+      63.2,
+      65.6,
+      71.4,
+      158.3,
+      88.0,
+      113.9,
+      116.9,
+      207.7,
+      228.8,
+      289.3,
+      905.8
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 44,
+      "p50": 42.2,
+      "p99": 906.04,
+      "max": 906.04
+     },
+     "fromEventTimeMs": {
+      "n": 44,
+      "p50": 58.79,
+      "p99": 1029.69,
+      "max": 1029.69
+     },
+     "fromHandedToCompositorMs": {
+      "n": 44,
+      "p50": 0.29,
+      "p99": 5.21,
+      "max": 5.21
+     }
+    },
+    "strokeEndMs": {
+     "p50": 50.23,
+     "p99": 1425.51,
+     "max": 1425.51
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 42,
+     "busyIntervals": 36,
+     "fps": 9.7,
+     "intervalMs": {
+      "p50": 68.15,
+      "p99": 1130.23,
+      "max": 1130.23
+     },
+     "missed": 32,
+     "stallsMs": [
+      15.8,
+      43.7,
+      39.4,
+      34.4,
+      31.3,
+      36.1,
+      39.5,
+      40.1,
+      46.8,
+      70.9,
+      79.7,
+      41.1,
+      83.3,
+      79.7,
+      84.6,
+      120.6,
+      75.5,
+      16.7,
+      66.0,
+      68.1,
+      77.6,
+      85.7,
+      121.9,
+      148.9,
+      148.8,
+      156.7,
+      161.3,
+      209.9,
+      328.3,
+      1130.1
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 41,
+      "p50": 44.0,
+      "p99": 1130.41,
+      "max": 1130.41
+     },
+     "fromEventTimeMs": {
+      "n": 41,
+      "p50": 56.04,
+      "p99": 1305.09,
+      "max": 1305.09
+     },
+     "fromHandedToCompositorMs": {
+      "n": 41,
+      "p50": 0.28,
+      "p99": 5.36,
+      "max": 5.36
+     }
+    },
+    "strokeEndMs": {
+     "p50": 146.62,
+     "p99": 949.42,
+     "max": 949.42
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   },
+   {
+    "hz": 165,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 41,
+     "busyIntervals": 35,
+     "fps": 10.3,
+     "intervalMs": {
+      "p50": 69.96,
+      "p99": 839.58,
+      "max": 839.58
+     },
+     "missed": 32,
+     "stallsMs": [
+      14.4,
+      33.9,
+      48.8,
+      46.1,
+      39.3,
+      48.6,
+      55.5,
+      73.4,
+      105.3,
+      27.6,
+      30.9,
+      83.4,
+      67.8,
+      68.1,
+      74.6,
+      124.0,
+      40.4,
+      34.6,
+      73.0,
+      69.8,
+      78.4,
+      90.2,
+      145.1,
+      40.6,
+      97.7,
+      89.6,
+      92.5,
+      117.9,
+      160.4,
+      180.5,
+      288.1,
+      839.5
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 41,
+      "p50": 55.79,
+      "p99": 839.78,
+      "max": 839.78
+     },
+     "fromEventTimeMs": {
+      "n": 41,
+      "p50": 90.47,
+      "p99": 997.51,
+      "max": 997.51
+     },
+     "fromHandedToCompositorMs": {
+      "n": 41,
+      "p50": 0.29,
+      "p99": 5.27,
+      "max": 5.27
+     }
+    },
+    "strokeEndMs": {
+     "p50": 143.48,
+     "p99": 1428.44,
+     "max": 1428.44
+    },
+    "budgetMs": 10.06,
+    "brush": null
+   }
+  ],
+  "penP99": {
+   "median": 1029.69,
+   "spread": [
+    997.51,
+    1305.09
+   ]
+  },
+  "missed": {
+   "median": 32,
+   "spread": [
+    32,
+    32
+   ]
+  },
+  "strokeEndP99": {
+   "median": 1425.51,
+   "spread": [
+    949.42,
+    1428.44
+   ]
+  },
+  "budgetMs": 10.06,
+  "loadBefore": 2.89
+ },
+ "pen-60-oil_brush": {
+  "runs": [
+   {
+    "hz": 60,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 5,
+     "busyIntervals": 3,
+     "fps": 15.8,
+     "intervalMs": {
+      "p50": 24.72,
+      "p99": 148.5,
+      "max": 148.5
+     },
+     "missed": 1,
+     "stallsMs": [
+      148.4
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 5,
+      "p50": 20.97,
+      "p99": 148.76,
+      "max": 148.76
+     },
+     "fromEventTimeMs": {
+      "n": 5,
+      "p50": 22.02,
+      "p99": 157.24,
+      "max": 157.24
+     },
+     "fromHandedToCompositorMs": {
+      "n": 5,
+      "p50": 3.14,
+      "p99": 16.0,
+      "max": 16.0
+     }
+    },
+    "strokeEndMs": {
+     "p50": null,
+     "p99": null,
+     "max": null
+    },
+    "budgetMs": 20.67,
+    "brush": null
+   },
+   {
+    "hz": 60,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 5,
+     "busyIntervals": 3,
+     "fps": 8.1,
+     "intervalMs": {
+      "p50": 23.73,
+      "p99": 329.66,
+      "max": 329.66
+     },
+     "missed": 1,
+     "stallsMs": [
+      329.9
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 5,
+      "p50": 20.93,
+      "p99": 330.3,
+      "max": 330.3
+     },
+     "fromEventTimeMs": {
+      "n": 5,
+      "p50": 21.96,
+      "p99": 340.35,
+      "max": 340.35
+     },
+     "fromHandedToCompositorMs": {
+      "n": 5,
+      "p50": 0.67,
+      "p99": 16.08,
+      "max": 16.08
+     }
+    },
+    "strokeEndMs": {
+     "p50": null,
+     "p99": null,
+     "max": null
+    },
+    "budgetMs": 20.67,
+    "brush": null
+   },
+   {
+    "hz": 60,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 5,
+     "busyIntervals": 3,
+     "fps": 7.5,
+     "intervalMs": {
+      "p50": 24.86,
+      "p99": 356.34,
+      "max": 356.34
+     },
+     "missed": 1,
+     "stallsMs": [
+      356.4
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 5,
+      "p50": 20.95,
+      "p99": 356.66,
+      "max": 356.66
+     },
+     "fromEventTimeMs": {
+      "n": 5,
+      "p50": 21.53,
+      "p99": 364.73,
+      "max": 364.73
+     },
+     "fromHandedToCompositorMs": {
+      "n": 5,
+      "p50": 1.9,
+      "p99": 16.04,
+      "max": 16.04
+     }
+    },
+    "strokeEndMs": {
+     "p50": null,
+     "p99": null,
+     "max": null
+    },
+    "budgetMs": 20.67,
+    "brush": null
+   }
+  ],
+  "penP99": {
+   "median": 340.35,
+   "spread": [
+    157.24,
+    364.73
+   ]
+  },
+  "missed": {
+   "median": 1,
+   "spread": [
+    1,
+    1
+   ]
+  },
+  "strokeEndP99": null,
+  "budgetMs": 20.67,
+  "loadBefore": 2.9
+ },
+ "pen-60-fur": {
+  "runs": [
+   {
+    "hz": 60,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 94,
+     "busyIntervals": 92,
+     "fps": 22.5,
+     "intervalMs": {
+      "p50": 21.16,
+      "p99": 203.06,
+      "max": 204.38
+     },
+     "missed": 38,
+     "stallsMs": [
+      36.1,
+      37.3,
+      34.0,
+      56.5,
+      164.2,
+      78.2,
+      46.4,
+      129.7,
+      160.8,
+      37.0,
+      74.5,
+      170.1,
+      90.0,
+      36.6,
+      75.8,
+      171.6,
+      59.7,
+      52.8,
+      78.0,
+      204.3,
+      99.9,
+      34.1,
+      50.7,
+      88.0,
+      198.3,
+      56.5,
+      91.5,
+      203.1,
+      35.2,
+      59.8,
+      113.7,
+      129.8
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 94,
+      "p50": 22.85,
+      "p99": 203.34,
+      "max": 204.64
+     },
+     "fromEventTimeMs": {
+      "n": 94,
+      "p50": 28.28,
+      "p99": 236.37,
+      "max": 240.28
+     },
+     "fromHandedToCompositorMs": {
+      "n": 94,
+      "p50": 0.32,
+      "p99": 8.87,
+      "max": 16.1
+     }
+    },
+    "strokeEndMs": {
+     "p50": 99.74,
+     "p99": 152.97,
+     "max": 152.97
+    },
+    "budgetMs": 20.67,
+    "brush": null
+   },
+   {
+    "hz": 60,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 97,
+     "busyIntervals": 94,
+     "fps": 22.9,
+     "intervalMs": {
+      "p50": 19.21,
+      "p99": 190.27,
+      "max": 216.33
+     },
+     "missed": 40,
+     "stallsMs": [
+      37.2,
+      40.5,
+      35.0,
+      67.9,
+      134.3,
+      35.3,
+      40.4,
+      113.0,
+      125.5,
+      46.0,
+      95.9,
+      216.3,
+      42.8,
+      60.7,
+      113.8,
+      145.8,
+      47.6,
+      91.7,
+      190.2,
+      100.1,
+      40.3,
+      71.9,
+      147.5,
+      180.6,
+      34.0,
+      50.3,
+      77.8,
+      160.0,
+      56.1,
+      58.9,
+      99.4,
+      184.2
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 96,
+      "p50": 25.55,
+      "p99": 190.58,
+      "max": 216.57
+     },
+     "fromEventTimeMs": {
+      "n": 96,
+      "p50": 29.91,
+      "p99": 243.91,
+      "max": 256.75
+     },
+     "fromHandedToCompositorMs": {
+      "n": 96,
+      "p50": 0.34,
+      "p99": 14.71,
+      "max": 15.88
+     }
+    },
+    "strokeEndMs": {
+     "p50": 94.31,
+     "p99": 176.32,
+     "max": 176.32
+    },
+    "budgetMs": 20.67,
+    "brush": null
+   },
+   {
+    "hz": 60,
+    "strokes": 8,
+    "rate": {
+     "framesShown": 102,
+     "busyIntervals": 99,
+     "fps": 24.1,
+     "intervalMs": {
+      "p50": 18.37,
+      "p99": 196.61,
+      "max": 201.37
+     },
+     "missed": 38,
+     "stallsMs": [
+      33.9,
+      40.6,
+      45.5,
+      113.4,
+      60.6,
+      55.1,
+      147.1,
+      76.2,
+      59.0,
+      141.8,
+      179.4,
+      55.1,
+      106.8,
+      164.1,
+      38.4,
+      75.7,
+      173.2,
+      71.9,
+      49.9,
+      77.2,
+      196.6,
+      104.7,
+      44.2,
+      55.2,
+      104.8,
+      139.1,
+      54.7,
+      93.5,
+      201.3
+     ]
+    },
+    "latency": {
+     "fromReceivedMs": {
+      "n": 101,
+      "p50": 23.46,
+      "p99": 196.91,
+      "max": 201.68
+     },
+     "fromEventTimeMs": {
+      "n": 101,
+      "p50": 28.18,
+      "p99": 239.33,
+      "max": 240.26
+     },
+     "fromHandedToCompositorMs": {
+      "n": 101,
+      "p50": 0.39,
+      "p99": 15.1,
+      "max": 15.92
+     }
+    },
+    "strokeEndMs": {
+     "p50": 86.48,
+     "p99": 166.63,
+     "max": 166.63
+    },
+    "budgetMs": 20.67,
+    "brush": null
+   }
+  ],
+  "penP99": {
+   "median": 239.33,
+   "spread": [
+    236.37,
+    243.91
+   ]
+  },
+  "missed": {
+   "median": 38,
+   "spread": [
+    38,
+    40
+   ]
+  },
+  "strokeEndP99": {
+   "median": 166.63,
+   "spread": [
+    152.97,
+    176.32
+   ]
+  },
+  "budgetMs": 20.67,
+  "loadBefore": 2.96
+ }
+}

@@ -129,6 +129,8 @@ pub struct Text {
     /// same style isn't shaped again while it stays on screen
     laid: HashMap<LaidKey, Laid>,
     laid_before: HashMap<LaidKey, Laid>,
+    /// something didn't fit in the atlas: it starts over next pass ([`Text::start_over`])
+    pub full: bool,
 }
 
 /// What a layout depends on: the text, the style (floats by their bits), the wrap width.
@@ -193,7 +195,17 @@ impl Text {
             pending: None,
             laid: HashMap::new(),
             laid_before: HashMap::new(),
+            full: false,
         }
+    }
+
+    /// Empties the atlas (every glyph and picture is put in again as it's next used).
+    pub fn start_over(&mut self) {
+        self.shelves = Shelves::default();
+        self.glyphs.clear();
+        self.laid.clear();
+        self.laid_before.clear();
+        self.full = false;
     }
 
     /// Take the system's fonts once they've loaded. True when they just did: text laid out
@@ -314,7 +326,10 @@ impl Text {
     /// coordinates. (The atlas starts over when the system's fonts join: pictures put
     /// before then are put again.)
     pub fn place(&mut self, r: &mut Renderer2d, w: u32, h: u32, rgba: &[u8]) -> Option<[f32; 4]> {
-        let (x, y) = self.shelves.place(w, h)?;
+        let Some((x, y)) = self.shelves.place(w, h) else {
+            self.full = true;
+            return None;
+        };
         r.atlas_put(x, y, w, h, rgba);
         let s = ATLAS_SIZE as f32;
         Some([
@@ -368,7 +383,10 @@ impl Text {
                     // (never asked for: whole-pixel masks are)
                     SwashContent::SubpixelMask => return None,
                 };
-                let (x, y) = self.shelves.place(w, h)?;
+                let Some((x, y)) = self.shelves.place(w, h) else {
+                    self.full = true;
+                    return None;
+                };
                 r.atlas_put(x, y, w, h, &rgba);
                 Some(Slot {
                     x,

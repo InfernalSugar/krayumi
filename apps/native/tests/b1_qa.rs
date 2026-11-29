@@ -609,8 +609,8 @@ fn layer_at(s: &State, name: &str) -> usize {
 /// A brush stroke across (x0, y) → (x1, y) on the active layer, canvas pixels.
 fn stroke(e: &mut Engine, s: &mut State, x0: f32, x1: f32, y: f32, size: f32) {
     s.tool = Tool::Brush;
-    s.brush = 2;
-    s.brush_size = size;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(size);
     let n = 60u32;
     for i in 0..=n {
         let ph = match i {
@@ -845,8 +845,8 @@ fn gpu_follows_edits() {
     let paint = |x0: f32, x1: f32, y: f32, size: f32| -> Edit {
         Box::new(move |e: &mut Engine, s: &mut State| {
             s.tool = Tool::Brush;
-            s.brush = 2;
-            s.brush_size = size * k;
+            s.brush_id = "deevad-liner".into();
+            s.set_brush_px(size * k);
             let n = 60u32;
             for i in 0..=n {
                 let ph = match i {

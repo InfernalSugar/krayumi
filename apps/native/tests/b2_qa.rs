@@ -161,8 +161,8 @@ fn file(e: &mut Engine, s: &mut State, item: &str) -> bool {
 
 fn stroke(e: &mut Engine, s: &mut State, y: f32) {
     s.tool = Tool::Brush;
-    s.brush = 2;
-    s.brush_size = 12.0;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(12.0);
     let w = e.painter.width() as f32;
     for i in 0..=40u32 {
         let ph = match i {
@@ -625,7 +625,12 @@ fn settings_persist() {
         wheel: settings::Wheel::Zoom,
         zoom_to_pointer: false,
         zoom_speed: 1.5,
-        steady_lines: 55.0,
+        smoothing: settings::Smoothing {
+            brush: 0.55,
+            eraser: 0.2,
+            smudge: 0.0,
+        },
+        pressure_firmness: 1.8,
         autosave_seconds: 60,
         versions_kept: 5,
         share_name: "Ana".into(),
@@ -636,6 +641,7 @@ fn settings_persist() {
         new_fps: 12,
         reopen_last: true,
         recent_count: 6,
+        ..Default::default()
     };
     settings::save(&s);
     settings::flush();
@@ -818,8 +824,8 @@ fn about_lists_the_licences() {
     use pencilpilot_native::shell::dialogs::{CREDITS, NOTICES, notice_count};
     assert!(notice_count() > 50, "{} crates", notice_count());
     let credits: String = CREDITS.iter().map(|(h, t)| format!("{h} {t} ")).collect();
-    for (name, _) in shell::engine::BRUSH_NAMES {
-        assert!(credits.contains(name), "{name}");
+    for pack in ["MyPaint brush pack", "Aotz", "Dirty", "Concept Design"] {
+        assert!(credits.contains(pack), "{pack}");
     }
     for w in ["CC0", "FFmpeg", "MyPaint", "OFL", "Revoy"] {
         assert!(credits.contains(w) || NOTICES.contains(w), "{w}");

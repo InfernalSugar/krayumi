@@ -330,10 +330,28 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
             .find(|(_, p)| colour_hex(*p) == colour_hex(c))
             .map_or_else(|| colour_hex(c), |(n, _)| n.clone());
     }
-    if let Some(v) = extra.get("size").and_then(|v| v.as_f64()) {
-        s.brush_size = (v as f32).clamp(0.5, 2000.0);
+    // the brush, its size (a multiple of its own) and opacity, as the current app keeps them
+    if let Some(id) = extra.get("brushId").and_then(|v| v.as_str())
+        && super::super::brushes::exists(id)
+    {
+        s.brush_id = id.to_string();
+    }
+    if let Some(v) = extra.get("size").and_then(|v| v.as_f64())
+        && v.is_finite()
+    {
+        use super::super::brushes::{SIZE_MIN, SIZE_TOP};
+        s.brush_scale = (v as f32).clamp(SIZE_MIN, SIZE_TOP);
+    }
+    if let Some(v) = extra.get("opacity").and_then(|v| v.as_f64())
+        && v.is_finite()
+    {
+        s.panel.opacity =
+            ((v as f32).clamp(super::super::brushes::OPACITY_MIN, 1.0) * 100.0).round();
     }
     s.notes = super::notes_from(extra);
+    if std::env::var_os("PENCILPILOT_BRUSH").is_some() {
+        super::super::brushes::check_override(s);
+    }
     super::super::frames::derive(s);
     // frames sets the painter's layers up from the state (its first tick)
     super::super::frames::tick(e, s, std::time::Instant::now());
