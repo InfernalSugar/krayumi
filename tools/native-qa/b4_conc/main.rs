@@ -1,5 +1,5 @@
 //! Batch 4 QA: the engine's parallel dab path against the serial one, through the same
-//! scenario. Built twice (`tools/native-qa/b4_gate.py conc`): once with crates/brush as the
+//! scenario. Built twice (`python3 -I tools/native-qa/b4_gate.py conc target/q10/conc`): once with crates/brush as the
 //! app builds it (hokusai-core `parallel`: a dab's tiles blended on every core), once with a
 //! copy of it without that feature (the serial path, as the browser build runs). Heavy brushes
 //! at sizes whose dabs cover many tiles; plain, with radial symmetry, inside an elliptical

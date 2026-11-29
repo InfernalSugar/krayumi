@@ -5,6 +5,7 @@
     python3 -I tools/native-qa/b4_gate.py fixtures <dir>
     python3 -I tools/native-qa/b4_gate.py window <pencilpilot> <out-dir> [scenario ...]
     python3 -I tools/native-qa/b4_gate.py studio <out-dir>        (PP_STUDIO: the current app)
+    python3 -I tools/native-qa/b4_gate.py conc <work-dir under target/>
 
 - `manifest`: every brush the current app ships (`apps/web/static/brushes/manifest.json`, the
   list `brushes.ts` loads): ids, names, authors, categories, in order, with each file's hash.
@@ -604,6 +605,45 @@ def window(binary, out, scenarios):
         print(sc, json.dumps({k: v for k, v in r.items() if k != "runs"}), flush=True)
 
 
+# ---- the engine's parallel dab path against the serial one ----
+
+def conc(work):
+    """tools/native-qa/b4_conc/main.rs built twice in `work` (under target/: two small cargo
+    workspaces): with crates/brush as the app builds it (hokusai-core `parallel`) and with a
+    copy of crates/brush without that feature (the serial path). Every picture compared."""
+    import shutil
+    import subprocess
+    work = os.path.realpath(work)
+    shutil.rmtree(work, ignore_errors=True)
+    patch = f'[patch.crates-io]\nhokusai-core = {{ path = "{ROOT}/third_party/hokusai-core" }}\n'
+    os.makedirs(os.path.join(work, "ser", "brush"))
+    shutil.copytree(os.path.join(ROOT, "crates", "brush", "src"), os.path.join(work, "ser", "brush", "src"))
+    open(os.path.join(work, "ser", "brush", "Cargo.toml"), "w").write(
+        '[package]\nname = "pencilpilot-brush"\nversion = "0.1.0"\nedition = "2024"\n[lib]\nname = "brush"\n'
+        '[dependencies]\nhokusai = { version = "0.3", default-features = false, features = ["myb-json"] }\n'
+        'hokusai-core = { version = "0.3" }\nrayon = "1"\n')
+    for v, members, dep in (("ser", '["brush", "run"]', '{ path = "../brush" }'),
+                            ("par", '["run"]', f'{{ path = "{ROOT}/crates/brush" }}')):
+        os.makedirs(os.path.join(work, v, "run", "src"), exist_ok=True)
+        open(os.path.join(work, v, "Cargo.toml"), "w").write(
+            f'[workspace]\nmembers = {members}\nresolver = "3"\n{patch}')
+        open(os.path.join(work, v, "run", "Cargo.toml"), "w").write(
+            f'[package]\nname = "conc-run"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\n'
+            f'pencilpilot-brush = {dep}\nhokusai = {{ version = "0.3", default-features = false, features = ["myb-json"] }}\n')
+        shutil.copy(os.path.join(HERE, "b4_conc", "main.rs"), os.path.join(work, v, "run", "src", "main.rs"))
+        shutil.copy(os.path.join(ROOT, "Cargo.lock"), os.path.join(work, v, "Cargo.lock"))
+        subprocess.run(["cargo", "build", "--release", "--offline"], cwd=os.path.join(work, v), check=True,
+                       env={**os.environ, "CARGO_BUILD_JOBS": os.environ.get("CARGO_BUILD_JOBS", "4")})
+        subprocess.run([os.path.join(work, v, "target", "release", "conc-run"), BRUSHES,
+                        os.path.join(work, "out-" + v)], check=True)
+    names = sorted(os.listdir(os.path.join(work, "out-ser")))
+    differ = [n for n in names if open(os.path.join(work, "out-ser", n), "rb").read()
+              != open(os.path.join(work, "out-par", n), "rb").read()]
+    print(json.dumps({"pictures": len(names), "parallelDiffersFromSerial": differ}))
+    shutil.rmtree(os.path.join(work, "out-ser"))
+    shutil.rmtree(os.path.join(work, "out-par"))
+
+
 def main():
     if len(sys.argv) < 3:
         print(__doc__)
@@ -615,6 +655,8 @@ def main():
         fixtures(arg)
     elif cmd == "studio":
         studio(arg)
+    elif cmd == "conc":
+        conc(arg)
     elif cmd == "window":
         if os.environ.get("PP_B4Q_INNER") != "1":
             env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
