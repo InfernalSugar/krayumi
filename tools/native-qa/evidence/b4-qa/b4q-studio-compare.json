@@ -1,0 +1,405 @@
+[
+ {
+  "id": "pencilpilot-clean-up-pen",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 7331,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "pencilpilot-mapping-pen",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 5002,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "pencilpilot-rough-pencil",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 8008,
+  "worst": 80,
+  "over": 7869,
+  "seedDependent": true
+ },
+ {
+  "id": "experimental-1pixel",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 1418,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "experimental-subtle-pencil",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 14314,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "classic-pencil",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 4961,
+  "worst": 63,
+  "over": 4603,
+  "seedDependent": true
+ },
+ {
+  "id": "classic-calligraphy",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 11465,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "classic-kabura",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 9859,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "classic-ink-blot",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 99670,
+  "worst": 207,
+  "over": 87673,
+  "seedDependent": true
+ },
+ {
+  "id": "classic-bulk",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 95692,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "classic-marker-fat",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 18853,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "classic-coarse-bulk-1",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 202003,
+  "worst": 193,
+  "over": 170553,
+  "seedDependent": true
+ },
+ {
+  "id": "deevad-rough",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 11909,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "kaerhon-v1-dirty-transparent-sk",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 17685,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "classic-charcoal",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 10859,
+  "worst": 198,
+  "over": 11616,
+  "seedDependent": true
+ },
+ {
+  "id": "deevad-airbrush",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 270002,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "experimental-glow",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 26353,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "deevad-spray",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 28830,
+  "worst": 233,
+  "over": 46991,
+  "seedDependent": true
+ },
+ {
+  "id": "classic-brush",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 22426,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "classic-knife",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 47332,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "classic-dry-brush",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 12121,
+  "worst": 207,
+  "over": 12828,
+  "seedDependent": true
+ },
+ {
+  "id": "deevad-detail-brush-large-glazing",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 14536,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "deevad-detail-brush-thin-glazing",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 7863,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "deevad-large-watercolor-fringe",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 106324,
+  "worst": 111,
+  "over": 105991,
+  "seedDependent": true
+ },
+ {
+  "id": "classic-blend-paint",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 35130,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "dieterle-arrow-1",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 8512,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "experimental-pixelblocking",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 17187,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "classic-long-grass",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 42792,
+  "worst": 225,
+  "over": 59057,
+  "seedDependent": true
+ },
+ {
+  "id": "classic-ink-eraser",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 27007,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "deevad-kneaded-eraser",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 12326,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ },
+ {
+  "id": "dieterle-eraser",
+  "picked": [
+   "Brush (B)",
+   "Snap shapes: hold at the end of a stroke to snap it to a line, circle or rectangle",
+   "Hold this drawing for 1 frame (on ones)",
+   "Hide"
+  ],
+  "painted": 0,
+  "worst": 0,
+  "over": 0,
+  "seedDependent": false
+ }
+]

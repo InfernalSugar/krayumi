@@ -1,0 +1,8 @@
+{
+ "what": "tools/native-qa/b4_conc/main.rs built twice: crates/brush as the app builds it (hokusai-core feature parallel: tiles_request_many + rayon) and a copy without it (serial). 1600x1200, a coral base, then each brush at 4x size (dabs over many tiles): plain, radial symmetry (6), an elliptical selection, both; undo, redo.",
+ "brushes": ["aotz-011-oilbrush", "aotz-073-surface-sketch", "dirty-fx-wet-line", "dirty-dirty-knife", "experimental-fur", "aotz-016-gouache", "aotz-020-water", "deevad-2b-pencil", "classic-blending-knife", "deevad-airbrush"],
+ "pictures": 120,
+ "parallelDiffersFromSerial": 0,
+ "redoDiffersFromStroke": {"serial": 0, "parallel": 0},
+ "selectionRespected": "oil, fur: 0 pixels changed outside the ellipse; symmetry and selection cases each change a different area"
+}

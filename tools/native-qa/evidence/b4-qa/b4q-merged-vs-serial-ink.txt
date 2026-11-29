@@ -1,0 +1,5 @@
+pen-165-oil_brush-0 ink px serial 1202546 merged 1351271 IoU 0.865 merged-near-serial d=4/16/48: [0.892, 0.917, 0.972] serial-near-merged: [1.0, 1.0, 1.0] bbox serial (np.int64(89), np.int64(0), np.int64(3839), np.int64(472)) merged (np.int64(90), np.int64(0), np.int64(3839), np.int64(516))
+pen-165-oil_brush-1 ink px serial 1158964 merged 1271993 IoU 0.879 merged-near-serial d=4/16/48: [0.922, 0.959, 0.997] serial-near-merged: [0.999, 1.0, 1.0] bbox serial (np.int64(92), np.int64(0), np.int64(3839), np.int64(476)) merged (np.int64(91), np.int64(0), np.int64(3839), np.int64(480))
+pen-165-surface_sketch-0 ink px serial 3870483 merged 3563411 IoU 0.917 merged-near-serial d=4/16/48: [0.999, 1.0, 1.0] serial-near-merged: [0.926, 0.942, 0.973] bbox serial (np.int64(0), np.int64(0), np.int64(3839), np.int64(1205)) merged (np.int64(26), np.int64(0), np.int64(3830), np.int64(1097))
+
+[exited with code 0]
