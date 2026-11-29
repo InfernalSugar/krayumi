@@ -778,3 +778,62 @@ fn a_dragged_hold_or_cel_changes_the_sheet_and_undoes() {
     e.apply(&mut s, &Action::Other(format!("{}1 0", ops::SET_HOLD)));
     assert_eq!(s.sheet.tracks[0].cels[1].hold, 1);
 }
+
+#[test]
+fn holding_r_flips_the_drawings_around_and_letting_go_comes_back() {
+    let (mut e, mut s) = plain();
+    let starts: Vec<u32> = s.sheet.tracks[0]
+        .spans()
+        .into_iter()
+        .filter(|(_, c)| c.drawing != 0)
+        .map(|(a, _)| a)
+        .collect();
+    assert!(starts.len() >= 5, "{starts:?}");
+    // inside the third drawing: the two before and two after it, back and forth
+    let here = starts[2] + 1;
+    go(&mut e, &mut s, here);
+    let t0 = Instant::now();
+    assert!(apply(&mut e, &mut s, &Action::Other(ops::FLIP.into())));
+    assert_eq!(s.frame, starts[0], "the first of them at once");
+    let mut seen = vec![s.frame];
+    for k in 1..=8 {
+        tick(&mut e, &mut s, t0 + Duration::from_millis(125 * k + 1));
+        seen.push(s.frame);
+    }
+    let want: Vec<u32> = [0, 1, 2, 3, 4, 3, 2, 1, 0]
+        .iter()
+        .map(|&i| starts[i])
+        .collect();
+    assert_eq!(seen, want, "8 a second, back and forth");
+    assert!(
+        next_tick_at(&e, &s).is_some(),
+        "it keeps ticking while held"
+    );
+    assert!(apply(&mut e, &mut s, &Action::Other(ops::FLIP_END.into())));
+    assert_eq!(s.frame, here, "back where it started");
+    // Shift+R: the keys and breakdowns
+    let marked: Vec<u32> = s.sheet.tracks[0]
+        .spans()
+        .into_iter()
+        .filter(|(_, c)| matches!(c.mark, Mark::Key | Mark::Breakdown))
+        .map(|(a, _)| a)
+        .collect();
+    assert!(apply(&mut e, &mut s, &Action::Other(ops::FLIP_KEYS.into())));
+    assert!(marked.contains(&s.frame), "{} in {marked:?}", s.frame);
+    assert!(apply(&mut e, &mut s, &Action::Other(ops::FLIP_END.into())));
+    // nothing to flip: said so, nothing moves
+    s.active_layer = s
+        .sheet
+        .tracks
+        .iter()
+        .position(|t| t.drawings().is_empty())
+        .unwrap_or(0);
+    s.sheet.tracks[s.active_layer].cels.clear();
+    assert!(apply(&mut e, &mut s, &Action::Other(ops::FLIP.into())));
+    assert!(
+        s.project.note.starts_with("Nothing to flip"),
+        "{}",
+        s.project.note
+    );
+    assert_eq!(s.frame, here);
+}

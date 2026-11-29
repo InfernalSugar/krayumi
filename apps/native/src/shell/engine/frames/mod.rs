@@ -62,6 +62,11 @@ pub mod ops {
     pub const SET_HOLD: &str = "Set hold: ";
     /// (a drag) the active layer's cel `i` moved to place `to`: this, then "i to"
     pub const MOVE_CEL: &str = "Move cel: ";
+    /// R held: the drawings around this frame roll by; Shift+R: the keys and breakdowns
+    pub const FLIP: &str = "Flip";
+    pub const FLIP_KEYS: &str = "Flip keys";
+    /// R let go: back to where the flip started
+    pub const FLIP_END: &str = "Flip end";
     pub const BOIL: &str = "Boil…";
     pub const ALL_ON: [&str; 3] = ["All on ones", "All on twos", "All on threes"];
     pub const DELETE_LAYER: &str = "Delete layer";
@@ -117,9 +122,35 @@ struct Play {
     scene: Option<Arc<Vec<cuts::OutFrame>>>,
 }
 
+/// Flipping, as animators flip paper: while R is held the drawings around the frame roll
+/// by, back and forth (Shift+R: the cut's keys and breakdowns); let go, it's back.
+#[derive(Debug, Clone)]
+struct Flip {
+    /// where it started (and goes back to)
+    origin: u32,
+    frames: Vec<u32>,
+    step: usize,
+    next: Instant,
+}
+
+/// Frames a second while flipping (the current app's `FLIP_FPS`).
+const FLIP_FPS: u64 = 8;
+
+/// Which of `n` frames shows at step `i` of a flip: back and forth (0 1 2 1 0 1 …).
+fn flip_index(i: usize, n: usize) -> usize {
+    if n <= 1 {
+        return 0;
+    }
+    let period = 2 * (n - 1);
+    let k = i % period;
+    if k < n { k } else { period - k }
+}
+
 /// What playback and the drawings keep between frames.
 #[derive(Debug, Default)]
 pub struct Frames {
+    /// a flip going on (R held)
+    flip: Option<Flip>,
     ready: bool,
     /// the painter's layers made at the start (top first), until the state has their ids
     boot: Vec<u32>,
@@ -912,6 +943,17 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             }
             true
         }
+        Action::Other(name) if name == ops::FLIP || name == ops::FLIP_KEYS => {
+            start_flip(e, s, name == ops::FLIP_KEYS);
+            true
+        }
+        Action::Other(name) if name == ops::FLIP_END => {
+            if let Some(f) = e.frames.flip.take() {
+                s.frame = f.origin;
+                derive(s);
+            }
+            true
+        }
         Action::Other(name) => match other(e, s, name, id) {
             Some(new) => {
                 activate = new;
@@ -934,6 +976,69 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     }
     show(e, s);
     true
+}
+
+/// Starts flipping (not while playing): the drawings around this frame on the active layer,
+/// two changes before and after it; or the cut's keys and breakdowns on the visible layers.
+fn start_flip(e: &mut Engine, s: &mut State, keys: bool) {
+    if e.frames.flip.is_some() || s.playing {
+        return;
+    }
+    let starts_of = |t: &Track, want: &dyn Fn(&Cel) -> bool| -> Vec<u32> {
+        t.spans()
+            .into_iter()
+            .filter(|(_, c)| c.drawing != 0 && want(c))
+            .map(|(a, _)| a)
+            .collect()
+    };
+    let mut frames: Vec<u32> = if keys {
+        let mut all: Vec<u32> = s
+            .sheet
+            .tracks
+            .iter()
+            .zip(&s.layers)
+            .filter(|(t, l)| t.kind == 'C' && l.visible)
+            .flat_map(|(t, _)| {
+                starts_of(t, &|c: &Cel| matches!(c.mark, Mark::Key | Mark::Breakdown))
+            })
+            .collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    } else {
+        let starts = s
+            .sheet
+            .tracks
+            .get(s.active_layer)
+            .filter(|t| t.kind == 'C')
+            .map(|t| starts_of(t, &|_: &Cel| true))
+            .unwrap_or_default();
+        // the drawings around this frame: two changes before and after it (the current app's
+        // `rollFrames`)
+        let here = starts.iter().rposition(|&a| a <= s.frame);
+        match here {
+            None => starts.into_iter().take(3).collect(),
+            Some(h) => starts[h.saturating_sub(2)..(h + 3).min(starts.len())].to_vec(),
+        }
+    };
+    frames.retain(|&f| f < s.frames.max(1));
+    if frames.len() < 2 {
+        s.project.note = if keys {
+            "Mark keys or breakdowns first (Shift+K) to flip through them.".into()
+        } else {
+            "Nothing to flip: draw a drawing or two more.".into()
+        };
+        return;
+    }
+    let first = frames[0];
+    e.frames.flip = Some(Flip {
+        origin: s.frame,
+        frames,
+        step: 1,
+        next: Instant::now() + Duration::from_millis(1000 / FLIP_FPS),
+    });
+    s.frame = first;
+    derive(s);
 }
 
 /// How long a new drawing is held, as the web app's New drawing has it: as long as the
@@ -1347,6 +1452,19 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     );
     ensure(e, s);
     let mut changed = false;
+    // flipping: the next drawing, every 1/8 s
+    if let Some(f) = &mut e.frames.flip
+        && now >= f.next
+    {
+        let to = f.frames[flip_index(f.step, f.frames.len())];
+        f.step += 1;
+        f.next += Duration::from_millis(1000 / FLIP_FPS);
+        if f.next < now {
+            f.next = now + Duration::from_millis(1000 / FLIP_FPS);
+        }
+        s.frame = to;
+        derive(s);
+    }
     // playback
     if s.playing {
         play_tick(e, s, now);
@@ -1534,6 +1652,7 @@ fn idle(e: &Engine, s: &State) -> bool {
         && f.trim_at.is_none()
         && !f.ahead_due
         && !s.playing
+        && f.flip.is_none()
         && f.play.is_none()
         && f.opacity.is_none()
         && f.group_opacity.is_none()
@@ -1777,6 +1896,9 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
             Some(p) => p.t0 + Duration::from_secs_f64((p.n + 1) as f64 / p.fps.max(1) as f64),
             None => now,
         });
+    }
+    if let Some(fl) = &f.flip {
+        at.push(fl.next);
     }
     if let Some((_, _, t)) = &f.opacity {
         at.push(*t + OPACITY_SETTLES);

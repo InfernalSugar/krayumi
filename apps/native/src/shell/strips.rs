@@ -374,6 +374,26 @@ fn keys(f: &mut Frame, s: &mut State) {
         s.actions
             .push(Action::Other(frames::ops::DUPLICATE_FRAMES.into()));
     }
+    // Shift+K: the drawing here marked key → breakdown → in-between → none (the current
+    // app's `markKind`)
+    if f.take_shift_key("k") {
+        let mark = s
+            .sheet
+            .tracks
+            .get(s.active_layer)
+            .and_then(|t| t.at(s.frame).map(|(i, _)| t.cels[i]))
+            .filter(|c| c.drawing != 0)
+            .map(|c| c.mark);
+        if let Some(m) = mark {
+            let next = match m {
+                Mark::None => frames::ops::KEY,
+                Mark::Key => frames::ops::BREAKDOWN,
+                Mark::Breakdown => frames::ops::IN_BETWEEN,
+                Mark::InBetween => frames::ops::CLEAR_MARK,
+            };
+            s.actions.push(Action::Other(next.into()));
+        }
+    }
     if s.strips.range.is_some() && f.take_key("Escape", false) {
         s.strips.range = None;
     }
@@ -2670,6 +2690,20 @@ mod tests {
                 Action::Other(ops::DUPLICATE_FRAMES.into()),
             ]
         );
+        // Shift+K: the next mark for the drawing here
+        let here = h.s.sheet.tracks[h.s.active_layer]
+            .at(h.s.frame)
+            .map(|(i, _)| h.s.sheet.tracks[h.s.active_layer].cels[i]);
+        key(&mut h, "K", true, false);
+        if let Some(c) = here.filter(|c| c.drawing != 0) {
+            let want = match c.mark {
+                Mark::None => ops::KEY,
+                Mark::Key => ops::BREAKDOWN,
+                Mark::Breakdown => ops::IN_BETWEEN,
+                Mark::InBetween => ops::CLEAR_MARK,
+            };
+            assert_eq!(h.take(), vec![Action::Other(want.into())]);
+        }
         // Escape lets the picked frames go
         h.s.strips.range = Some((1, frames::FrameRange { from: 0, to: 3 }));
         key(&mut h, "Escape", false, false);

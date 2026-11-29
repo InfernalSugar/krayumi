@@ -603,6 +603,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     // what a held button or pen is doing; Space and Shift held
     let mut drag = Drag::None;
     let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
+    // R held: flipping (let go: back)
+    let mut flip_held = false;
     // where the pointer (or the pen) is over the window, for the brush's outline: drawn in
     // the frame with the newest input; moved since the last frame
     let mut cursor_at: Option<(f32, f32)> = None;
@@ -1001,6 +1003,30 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             }
                             if k.name.starts_with("Control") {
                                 ctrl = k.pressed;
+                            }
+                            // flipping, as animators flip paper: R held (Shift+R: the keys and
+                            // breakdowns); let go, back (not while typing, not with Ctrl or Alt)
+                            if k.name.eq_ignore_ascii_case("r")
+                                && !ui.typing()
+                                && !k.mods.ctrl
+                                && !k.mods.alt
+                            {
+                                if k.pressed && !flip_held {
+                                    flip_held = true;
+                                    s.actions.push(Action::Other(
+                                        if k.mods.shift {
+                                            engine::frames::ops::FLIP_KEYS
+                                        } else {
+                                            engine::frames::ops::FLIP
+                                        }
+                                        .into(),
+                                    ));
+                                } else if !k.pressed && flip_held {
+                                    flip_held = false;
+                                    s.actions
+                                        .push(Action::Other(engine::frames::ops::FLIP_END.into()));
+                                }
+                                continue;
                             }
                             if !k.pressed {
                                 continue;
