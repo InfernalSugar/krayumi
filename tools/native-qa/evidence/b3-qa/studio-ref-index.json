@@ -1,0 +1,906 @@
+{
+ "scenes3-s0c0-cut": {
+  "PNG sequence": {
+   "files": 12,
+   "secs": 2.0,
+   "spec": {
+    "total": 12,
+    "height": 1080,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.png",
+    "width": 1920,
+    "frames": 6,
+    "format": "png",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:00.211Z"
+     ]
+    ]
+   },
+   "mix": false
+  },
+  "MP4 video": {
+   "files": 1,
+   "secs": 2.1,
+   "spec": {
+    "total": 12,
+    "height": 1080,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.mp4",
+    "width": 1920,
+    "frames": 6,
+    "format": "mp4",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:02.181Z"
+     ]
+    ]
+   },
+   "mix": true
+  }
+ },
+ "scenes3-s0c1-cut": {
+  "PNG sequence": {
+   "files": 7,
+   "secs": 2.0,
+   "spec": {
+    "total": 7,
+    "height": 540,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.png",
+    "width": 960,
+    "frames": 7,
+    "format": "png",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:05.062Z"
+     ]
+    ]
+   },
+   "mix": false
+  },
+  "MP4 video": {
+   "files": 1,
+   "secs": 2.0,
+   "spec": {
+    "total": 7,
+    "height": 540,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.mp4",
+    "width": 960,
+    "frames": 7,
+    "format": "mp4",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:07.028Z"
+     ]
+    ]
+   },
+   "mix": true
+  }
+ },
+ "scenes3-s0c2-cut": {
+  "PNG sequence": {
+   "files": 30,
+   "secs": 2.2,
+   "spec": {
+    "total": 30,
+    "height": 720,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.png",
+    "width": 1280,
+    "frames": 10,
+    "format": "png",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:09.815Z"
+     ]
+    ]
+   },
+   "mix": false
+  },
+  "MP4 video": {
+   "files": 1,
+   "secs": 2.3,
+   "spec": {
+    "total": 30,
+    "height": 720,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.mp4",
+    "width": 1280,
+    "frames": 10,
+    "format": "mp4",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:12.002Z"
+     ]
+    ]
+   },
+   "mix": true
+  }
+ },
+ "scenes3-s1c0-cut": {
+  "PNG sequence": {
+   "files": 16,
+   "secs": 2.0,
+   "spec": {
+    "total": 16,
+    "height": 1080,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.png",
+    "width": 1080,
+    "frames": 8,
+    "format": "png",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:15.115Z"
+     ]
+    ]
+   },
+   "mix": false
+  },
+  "MP4 video": {
+   "files": 1,
+   "secs": 2.1,
+   "spec": {
+    "total": 16,
+    "height": 1080,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.mp4",
+    "width": 1080,
+    "frames": 8,
+    "format": "mp4",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:17.150Z"
+     ]
+    ]
+   },
+   "mix": true
+  }
+ },
+ "scenes3-s1c1-cut": {
+  "PNG sequence": {
+   "files": 5,
+   "secs": 2.0,
+   "spec": {
+    "total": 5,
+    "height": 360,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.png",
+    "width": 640,
+    "frames": 5,
+    "format": "png",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:20.040Z"
+     ]
+    ]
+   },
+   "mix": false
+  },
+  "MP4 video": {
+   "files": 1,
+   "secs": 2.0,
+   "spec": {
+    "total": 5,
+    "height": 360,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.mp4",
+    "width": 640,
+    "frames": 5,
+    "format": "mp4",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:22.006Z"
+     ]
+    ]
+   },
+   "mix": true
+  }
+ },
+ "scenes3-s1c2-cut": {
+  "PNG sequence": {
+   "files": 9,
+   "secs": 2.0,
+   "spec": {
+    "total": 9,
+    "height": 844,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.png",
+    "width": 1501,
+    "frames": 3,
+    "format": "png",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:24.777Z"
+     ]
+    ]
+   },
+   "mix": false
+  },
+  "MP4 video": {
+   "files": 1,
+   "secs": 2.0,
+   "spec": {
+    "total": 9,
+    "height": 844,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.mp4",
+    "width": 1500,
+    "frames": 3,
+    "format": "mp4",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:26.752Z"
+     ]
+    ]
+   },
+   "mix": true
+  }
+ },
+ "scenes3-s1c3-cut": {
+  "PNG sequence": {
+   "files": 1,
+   "secs": 2.0,
+   "spec": {
+    "total": 1,
+    "height": 1080,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.png",
+    "width": 1920,
+    "frames": 1,
+    "format": "png",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:29.522Z"
+     ]
+    ]
+   },
+   "mix": false
+  },
+  "MP4 video": {
+   "files": 1,
+   "secs": 2.0,
+   "spec": {
+    "total": 1,
+    "height": 1080,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.mp4",
+    "width": 1920,
+    "frames": 1,
+    "format": "mp4",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:31.486Z"
+     ]
+    ]
+   },
+   "mix": true
+  }
+ },
+ "scenes3-s2c0-cut": {
+  "PNG sequence": {
+   "files": 24,
+   "secs": 2.1,
+   "spec": {
+    "total": 24,
+    "height": 1080,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.png",
+    "width": 1440,
+    "frames": 8,
+    "format": "png",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:34.260Z"
+     ]
+    ]
+   },
+   "mix": false
+  },
+  "MP4 video": {
+   "files": 1,
+   "secs": 2.2,
+   "spec": {
+    "total": 24,
+    "height": 1080,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.mp4",
+    "width": 1440,
+    "frames": 8,
+    "format": "mp4",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:36.334Z"
+     ]
+    ]
+   },
+   "mix": false
+  }
+ },
+ "scenes3-s2c1-cut": {
+  "PNG sequence": {
+   "error": "no export dialog (the Export button did nothing)"
+  },
+  "MP4 video": {
+   "error": "no export dialog (the Export button did nothing)"
+  }
+ },
+ "scenes3-s0-scene": {
+  "PNG sequence": {
+   "files": 49,
+   "secs": 3.4,
+   "spec": {
+    "total": 49,
+    "height": 1080,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.png",
+    "width": 1920,
+    "frames": 29,
+    "format": "png",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:27:59.821Z"
+     ]
+    ]
+   },
+   "mix": false
+  },
+  "MP4 video": {
+   "files": 1,
+   "secs": 4.4,
+   "spec": {
+    "total": 49,
+    "height": 1080,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.mp4",
+    "width": 1920,
+    "frames": 29,
+    "format": "mp4",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:28:03.479Z"
+     ]
+    ]
+   },
+   "mix": true
+  }
+ },
+ "scenes3-s1-scene": {
+  "PNG sequence": {
+   "files": 31,
+   "secs": 2.7,
+   "spec": {
+    "total": 31,
+    "height": 1080,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.png",
+    "width": 1080,
+    "frames": 24,
+    "format": "png",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:28:08.245Z"
+     ]
+    ]
+   },
+   "mix": false
+  },
+  "MP4 video": {
+   "files": 1,
+   "secs": 2.9,
+   "spec": {
+    "total": 31,
+    "height": 1080,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.mp4",
+    "width": 1080,
+    "frames": 24,
+    "format": "mp4",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:28:10.917Z"
+     ]
+    ]
+   },
+   "mix": true
+  }
+ },
+ "scenes3-s2-scene": {
+  "PNG sequence": {
+   "files": 25,
+   "secs": 2.2,
+   "spec": {
+    "total": 25,
+    "height": 1080,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.png",
+    "width": 1440,
+    "frames": 13,
+    "format": "png",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:28:14.244Z"
+     ]
+    ]
+   },
+   "mix": false
+  },
+  "MP4 video": {
+   "files": 1,
+   "secs": 2.5,
+   "spec": {
+    "total": 25,
+    "height": 1080,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.mp4",
+    "width": 1440,
+    "frames": 13,
+    "format": "mp4",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:28:16.428Z"
+     ]
+    ]
+   },
+   "mix": false
+  }
+ },
+ "scenes3-s0-all": {
+  "PNG sequence": {
+   "files": 105,
+   "secs": 6.1,
+   "spec": {
+    "total": 105,
+    "height": 1080,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.png",
+    "width": 1920,
+    "frames": 70,
+    "format": "png",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:28:19.298Z"
+     ]
+    ]
+   },
+   "mix": false
+  },
+  "MP4 video": {
+   "files": 1,
+   "secs": 7.0,
+   "spec": {
+    "total": 105,
+    "height": 1080,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-scenes3/exports/scenes3.mp4",
+    "width": 1920,
+    "frames": 70,
+    "format": "mp4",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:28:25.427Z"
+     ]
+    ]
+   },
+   "mix": true
+  }
+ },
+ "long4k-s0-scene": {
+  "PNG sequence": {
+   "files": 156,
+   "secs": 40.2,
+   "spec": {
+    "total": 156,
+    "height": 540,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-long4k/exports/long4k.png",
+    "width": 960,
+    "frames": 98,
+    "format": "png",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:28:40.961Z"
+     ]
+    ]
+   },
+   "mix": false
+  },
+  "MP4 video": {
+   "files": 1,
+   "secs": 39.0,
+   "spec": {
+    "total": 156,
+    "height": 540,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-long4k/exports/long4k.mp4",
+    "width": 960,
+    "frames": 98,
+    "format": "mp4",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:29:21.228Z"
+     ]
+    ]
+   },
+   "mix": true
+  }
+ },
+ "long4k-s0-all": {
+  "PNG sequence": {
+   "files": 274,
+   "secs": 67.0,
+   "spec": {
+    "total": 274,
+    "height": 540,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-long4k/exports/long4k.png",
+    "width": 960,
+    "frames": 167,
+    "format": "png",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:30:00.536Z"
+     ]
+    ]
+   },
+   "mix": false
+  },
+  "MP4 video": {
+   "files": 1,
+   "secs": 76.7,
+   "spec": {
+    "total": 274,
+    "height": 540,
+    "fps": 24,
+    "transparent": false,
+    "path": "/tmp/claude-1000/q9/r/studio-ref-long4k/exports/long4k.mp4",
+    "width": 960,
+    "frames": 167,
+    "format": "mp4",
+    "once": false,
+    "quality": "best",
+    "meta": [
+     [
+      "Software",
+      "PencilPilot"
+     ],
+     [
+      "Author",
+      "Studio"
+     ],
+     [
+      "Creation Time",
+      "2026-11-29T05:31:07.655Z"
+     ]
+    ]
+   },
+   "mix": true
+  }
+ }
+}
