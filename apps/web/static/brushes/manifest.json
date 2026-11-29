@@ -7,6 +7,30 @@
 			"name": "Animation"
 		},
 		{
+			"id": "studio-watercolour",
+			"name": "Watercolour washes"
+		},
+		{
+			"id": "studio-gouache",
+			"name": "Gouache & acrylic"
+		},
+		{
+			"id": "studio-dry",
+			"name": "Charcoal, pastel & crayon"
+		},
+		{
+			"id": "studio-lettering",
+			"name": "Lettering"
+		},
+		{
+			"id": "studio-texture",
+			"name": "Texture & shading"
+		},
+		{
+			"id": "studio-stamps",
+			"name": "Stamps"
+		},
+		{
 			"id": "pencils",
 			"name": "Pencils"
 		},
@@ -95,6 +119,356 @@
 			"name": "Soft shade",
 			"author": "PencilPilot",
 			"category": "animation",
+			"preview": true
+		},
+		{
+			"id": "studio-wet-wash",
+			"name": "Wet wash",
+			"author": "PencilPilot",
+			"category": "studio-watercolour",
+			"preview": true
+		},
+		{
+			"id": "studio-round-watercolour",
+			"name": "Round watercolour",
+			"author": "PencilPilot",
+			"category": "studio-watercolour",
+			"preview": true
+		},
+		{
+			"id": "studio-flat-wash",
+			"name": "Flat wash",
+			"author": "PencilPilot",
+			"category": "studio-watercolour",
+			"preview": true
+		},
+		{
+			"id": "studio-bleeding-wash",
+			"name": "Bleeding wash",
+			"author": "PencilPilot",
+			"category": "studio-watercolour",
+			"preview": true
+		},
+		{
+			"id": "studio-granulating-wash",
+			"name": "Granulating wash",
+			"author": "PencilPilot",
+			"category": "studio-watercolour",
+			"preview": true
+		},
+		{
+			"id": "studio-dry-brush-watercolour",
+			"name": "Dry-brush watercolour",
+			"author": "PencilPilot",
+			"category": "studio-watercolour",
+			"preview": true
+		},
+		{
+			"id": "studio-watercolour-glaze",
+			"name": "Watercolour glaze",
+			"author": "PencilPilot",
+			"category": "studio-watercolour",
+			"preview": true
+		},
+		{
+			"id": "studio-wet-in-wet",
+			"name": "Wet-in-wet bloom",
+			"author": "PencilPilot",
+			"category": "studio-watercolour",
+			"preview": true
+		},
+		{
+			"id": "studio-detail-watercolour",
+			"name": "Detail watercolour",
+			"author": "PencilPilot",
+			"category": "studio-watercolour",
+			"preview": true
+		},
+		{
+			"id": "studio-gouache-flat",
+			"name": "Gouache flat",
+			"author": "PencilPilot",
+			"category": "studio-gouache",
+			"preview": true
+		},
+		{
+			"id": "studio-dry-gouache",
+			"name": "Dry gouache",
+			"author": "PencilPilot",
+			"category": "studio-gouache",
+			"preview": true
+		},
+		{
+			"id": "studio-acrylic-bristle",
+			"name": "Acrylic bristle",
+			"author": "PencilPilot",
+			"category": "studio-gouache",
+			"preview": true
+		},
+		{
+			"id": "studio-palette-knife",
+			"name": "Palette knife",
+			"author": "PencilPilot",
+			"category": "studio-gouache",
+			"preview": true
+		},
+		{
+			"id": "studio-vine-charcoal",
+			"name": "Vine charcoal",
+			"author": "PencilPilot",
+			"category": "studio-dry",
+			"preview": true
+		},
+		{
+			"id": "studio-compressed-charcoal",
+			"name": "Compressed charcoal",
+			"author": "PencilPilot",
+			"category": "studio-dry",
+			"preview": true
+		},
+		{
+			"id": "studio-soft-pastel",
+			"name": "Soft pastel",
+			"author": "PencilPilot",
+			"category": "studio-dry",
+			"preview": true
+		},
+		{
+			"id": "studio-oil-pastel",
+			"name": "Oil pastel",
+			"author": "PencilPilot",
+			"category": "studio-dry",
+			"preview": true
+		},
+		{
+			"id": "studio-wax-crayon",
+			"name": "Wax crayon",
+			"author": "PencilPilot",
+			"category": "studio-dry",
+			"preview": true
+		},
+		{
+			"id": "studio-conte",
+			"name": "Conté stick",
+			"author": "PencilPilot",
+			"category": "studio-dry",
+			"preview": true
+		},
+		{
+			"id": "studio-graphite-stick",
+			"name": "Graphite stick",
+			"author": "PencilPilot",
+			"category": "studio-dry",
+			"preview": true
+		},
+		{
+			"id": "studio-monoline",
+			"name": "Monoline",
+			"author": "PencilPilot",
+			"category": "studio-lettering",
+			"preview": true
+		},
+		{
+			"id": "studio-brush-lettering",
+			"name": "Brush lettering",
+			"author": "PencilPilot",
+			"category": "studio-lettering",
+			"preview": true
+		},
+		{
+			"id": "studio-chisel-calligraphy",
+			"name": "Chisel calligraphy",
+			"author": "PencilPilot",
+			"category": "studio-lettering",
+			"preview": true
+		},
+		{
+			"id": "studio-pointed-nib",
+			"name": "Pointed nib",
+			"author": "PencilPilot",
+			"category": "studio-lettering",
+			"preview": true
+		},
+		{
+			"id": "studio-dry-ink-brush",
+			"name": "Dry ink brush",
+			"author": "PencilPilot",
+			"category": "studio-lettering",
+			"preview": true
+		},
+		{
+			"id": "studio-marker-lettering",
+			"name": "Marker lettering",
+			"author": "PencilPilot",
+			"category": "studio-lettering",
+			"preview": true
+		},
+		{
+			"id": "studio-grainy-shader",
+			"name": "Grainy shader",
+			"author": "PencilPilot",
+			"category": "studio-texture",
+			"preview": true
+		},
+		{
+			"id": "studio-noise-shader",
+			"name": "Noise shader",
+			"author": "PencilPilot",
+			"category": "studio-texture",
+			"preview": true
+		},
+		{
+			"id": "studio-halftone-shader",
+			"name": "Halftone shader",
+			"author": "PencilPilot",
+			"category": "studio-texture",
+			"preview": true
+		},
+		{
+			"id": "studio-halftone-lines",
+			"name": "Halftone lines",
+			"author": "PencilPilot",
+			"category": "studio-texture",
+			"preview": true
+		},
+		{
+			"id": "studio-hatching-shader",
+			"name": "Hatching shader",
+			"author": "PencilPilot",
+			"category": "studio-texture",
+			"preview": true
+		},
+		{
+			"id": "studio-spray-paint",
+			"name": "Spray paint",
+			"author": "PencilPilot",
+			"category": "studio-texture",
+			"preview": true
+		},
+		{
+			"id": "studio-spatter",
+			"name": "Paint spatter",
+			"author": "PencilPilot",
+			"category": "studio-texture",
+			"preview": true
+		},
+		{
+			"id": "studio-stipple",
+			"name": "Stipple dots",
+			"author": "PencilPilot",
+			"category": "studio-texture",
+			"preview": true
+		},
+		{
+			"id": "studio-stamp-leaf",
+			"name": "Leaf stamp",
+			"author": "PencilPilot",
+			"category": "studio-stamps",
+			"preview": true
+		},
+		{
+			"id": "studio-stamp-star",
+			"name": "Star stamp",
+			"author": "PencilPilot",
+			"category": "studio-stamps",
+			"preview": true
+		},
+		{
+			"id": "studio-stamp-sparkle",
+			"name": "Sparkle stamp",
+			"author": "PencilPilot",
+			"category": "studio-stamps",
+			"preview": true
+		},
+		{
+			"id": "studio-stamp-heart",
+			"name": "Heart stamp",
+			"author": "PencilPilot",
+			"category": "studio-stamps",
+			"preview": true
+		},
+		{
+			"id": "studio-stamp-flower",
+			"name": "Flower stamp",
+			"author": "PencilPilot",
+			"category": "studio-stamps",
+			"preview": true
+		},
+		{
+			"id": "studio-stamp-daisy",
+			"name": "Daisy stamp",
+			"author": "PencilPilot",
+			"category": "studio-stamps",
+			"preview": true
+		},
+		{
+			"id": "studio-stamp-cloud",
+			"name": "Cloud stamp",
+			"author": "PencilPilot",
+			"category": "studio-stamps",
+			"preview": true
+		},
+		{
+			"id": "studio-stamp-grass",
+			"name": "Grass tuft stamp",
+			"author": "PencilPilot",
+			"category": "studio-stamps",
+			"preview": true
+		},
+		{
+			"id": "studio-stamp-drop",
+			"name": "Raindrop stamp",
+			"author": "PencilPilot",
+			"category": "studio-stamps",
+			"preview": true
+		},
+		{
+			"id": "studio-stamp-splat",
+			"name": "Splat stamp",
+			"author": "PencilPilot",
+			"category": "studio-stamps",
+			"preview": true
+		},
+		{
+			"id": "studio-stamp-pine",
+			"name": "Pine tree stamp",
+			"author": "PencilPilot",
+			"category": "studio-stamps",
+			"preview": true
+		},
+		{
+			"id": "studio-stamp-moon",
+			"name": "Moon stamp",
+			"author": "PencilPilot",
+			"category": "studio-stamps",
+			"preview": true
+		},
+		{
+			"id": "studio-stamp-bubble",
+			"name": "Bubble stamp",
+			"author": "PencilPilot",
+			"category": "studio-stamps",
+			"preview": true
+		},
+		{
+			"id": "studio-stamp-paw",
+			"name": "Paw print stamp",
+			"author": "PencilPilot",
+			"category": "studio-stamps",
+			"preview": true
+		},
+		{
+			"id": "studio-stamp-snowflake",
+			"name": "Snowflake stamp",
+			"author": "PencilPilot",
+			"category": "studio-stamps",
+			"preview": true
+		},
+		{
+			"id": "studio-stamp-butterfly",
+			"name": "Butterfly stamp",
+			"author": "PencilPilot",
+			"category": "studio-stamps",
 			"preview": true
 		},
 		{

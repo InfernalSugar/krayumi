@@ -1,0 +1,136 @@
+//! Watercolour washes and stamps, through the Painter as the app uses them.
+
+use brush::{Painter, set_brush_rgb};
+use hokusai::{Brush, BrushSetting};
+
+const W: u32 = 200;
+const H: u32 = 120;
+
+/// a hard round brush of radius `r` px, black
+fn round(r: f32, opaque: f32) -> Brush {
+    let mut b = Brush::new();
+    b.get_mut(BrushSetting::Radius).base_value = r.ln();
+    b.get_mut(BrushSetting::Opaque).base_value = opaque;
+    b.get_mut(BrushSetting::Hardness).base_value = 0.9;
+    b.get_mut(BrushSetting::DabsPerActualRadius).base_value = 3.0;
+    set_brush_rgb(&mut b, 20, 40, 160);
+    b
+}
+
+/// a horizontal stroke across the middle
+fn stroke(p: &mut Painter, b: &Brush) {
+    p.begin_stroke();
+    for i in 0..=60 {
+        p.stroke_to(b, 30.0 + i as f32 * 2.3, 60.0, 1.0, 0.0, 0.0, 0.01);
+    }
+    p.end_stroke(b);
+}
+
+fn alpha(p: &Painter, x: u32, y: u32) -> u8 {
+    let id = p.layers()[0].id;
+    p.layer_rgba(id)[((y * W + x) * 4 + 3) as usize]
+}
+
+#[test]
+fn a_wet_edge_leaves_the_rim_darker_than_the_middle() {
+    let b = round(16.0, 0.8);
+    let mut plain = Painter::new(W, H);
+    stroke(&mut plain, &b);
+    let mut wet = Painter::new(W, H);
+    wet.set_wash(0.7, 0.0, 0.0);
+    stroke(&mut wet, &b);
+    let (mid, rim) = ((100, 60), (100, 60 - 14));
+    let plain_mid = alpha(&plain, mid.0, mid.1);
+    assert!(plain_mid > 150, "the plain stroke is strong: {plain_mid}");
+    let (m, r) = (alpha(&wet, mid.0, mid.1), alpha(&wet, rim.0, rim.1));
+    assert!(
+        (m as u32) < plain_mid as u32 * 3 / 4,
+        "the middle dries paler: {m} vs {plain_mid}"
+    );
+    assert!(r > m, "the rim stays darker than the middle: {r} vs {m}");
+    assert_eq!(alpha(&wet, 100, 5), 0, "nothing far away");
+}
+
+#[test]
+fn bleeding_paint_creeps_past_the_stroke_and_undoes_in_one_step() {
+    let b = round(10.0, 0.9);
+    let mut plain = Painter::new(W, H);
+    stroke(&mut plain, &b);
+    let mut wet = Painter::new(W, H);
+    wet.set_wash(0.0, 1.0, 0.0);
+    stroke(&mut wet, &b);
+    // a little past the plain stroke's edge (radius 10)
+    let mut plain_out = 0u32;
+    let mut wet_out = 0u32;
+    for x in 40..170 {
+        for y in [60 - 14, 60 + 14] {
+            plain_out += alpha(&plain, x, y) as u32;
+            wet_out += alpha(&wet, x, y) as u32;
+        }
+    }
+    assert!(
+        wet_out > plain_out + 500,
+        "paint bled out: {wet_out} vs {plain_out}"
+    );
+    assert!(wet.undo());
+    assert!(wet.is_blank(), "one undo step takes all of it away");
+}
+
+#[test]
+fn granulation_speckles_an_even_wash() {
+    let b = round(16.0, 1.0);
+    let mut p = Painter::new(W, H);
+    p.set_wash(0.0, 0.0, 1.0);
+    stroke(&mut p, &b);
+    let row: Vec<u8> = (60..140).map(|x| alpha(&p, x, 60)).collect();
+    let (lo, hi) = (*row.iter().min().unwrap(), *row.iter().max().unwrap());
+    assert!(hi as i32 - lo as i32 > 40, "speckled: {lo}..{hi}");
+}
+
+#[test]
+fn erasers_and_plain_strokes_do_not_settle() {
+    let b = round(12.0, 1.0);
+    let mut a = Painter::new(W, H);
+    stroke(&mut a, &b);
+    let mut c = Painter::new(W, H);
+    c.set_wash(0.0, 0.0, 0.0);
+    assert!(c.wash().is_none());
+    stroke(&mut c, &b);
+    let id = a.layers()[0].id;
+    assert_eq!(a.layer_rgba(id), c.layer_rgba(c.layers()[0].id));
+}
+
+#[test]
+fn a_stamp_is_one_dab_where_the_stroke_starts() {
+    let b = round(12.0, 1.0);
+    let mut p = Painter::new(W, H);
+    p.set_stamp(true);
+    // a tap that wobbles a pixel or two: the brush's own size, at the first point
+    p.begin_stroke();
+    for (x, y) in [(60.0, 60.0), (61.0, 60.5), (61.5, 61.0)] {
+        p.stroke_to(&b, x, y, 1.0, 0.0, 0.0, 0.01);
+    }
+    p.end_stroke(&b);
+    assert!(alpha(&p, 60, 60) > 200, "the stamp is down");
+    assert!(alpha(&p, 60, 60 + 10) > 100, "brush-sized");
+    assert_eq!(alpha(&p, 60, 60 + 20), 0, "no bigger");
+    assert_eq!(alpha(&p, 90, 60), 0, "and not a line");
+}
+
+#[test]
+fn dragging_a_stamp_sizes_it_and_only_the_last_size_stays() {
+    let b = round(6.0, 1.0);
+    let mut p = Painter::new(W, H);
+    p.set_stamp(true);
+    p.begin_stroke();
+    for i in 0..=40 {
+        p.stroke_to(&b, 100.0 + i as f32, 60.0, 1.0, 0.0, 0.0, 0.01);
+    }
+    p.end_stroke(&b);
+    // dragged 40 px: a dab of radius 40 around the first point
+    assert!(alpha(&p, 100, 60 - 30) > 100, "as big as the drag");
+    assert!(alpha(&p, 100 - 30, 60) > 100, "around the first point");
+    assert_eq!(alpha(&p, 100, 60 - 50), 0, "no bigger");
+    assert!(p.undo());
+    assert!(p.is_blank());
+}
