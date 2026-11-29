@@ -205,6 +205,10 @@ pub struct State {
     /// `frames::VIEW_PRESETS`' ids, or "custom" (`view_custom`'s stages)
     pub stage_view: String,
     pub view_custom: Vec<String>,
+    /// the stage light table: a stage's drawings faintly under the view (None: off), at
+    /// this opacity (0.05–1), in non-photo blue (a view: never exported)
+    pub table_stage: Option<String>,
+    pub table_opacity: f32,
     /// the timeline's frame width (its zoom), logical pixels
     pub frame_width: f32,
     /// drawings in this cut on the active layer (for the Draw workspace's strip)
@@ -397,6 +401,8 @@ impl State {
             stages: Default::default(),
             stage_view: "all".into(),
             view_custom: Vec::new(),
+            table_stage: None,
+            table_opacity: 0.5,
             frame_width: 22.0,
             // (as the sheet has them: Clean's six drawings, frame 15 on drawing 3)
             drawings: 6,

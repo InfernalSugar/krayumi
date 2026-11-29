@@ -1742,8 +1742,31 @@ fn stage_items(s: &State) -> Vec<M> {
             check(s.stage_view == "custom" && s.view_custom.iter().any(|c| c == k)),
         )
     }));
+    // the light table: a stage left out of the view, faintly under it
+    v.push(M::Sep);
+    v.push(M::Head("Light table under the view".into()));
+    v.push(item(TABLE_OFF, check(s.table_stage.is_none())));
+    v.extend(frames::STAGE_NAMES.iter().map(|(k, n)| {
+        item(
+            &format!("{TABLE_UNDER}{n}"),
+            check(s.table_stage.as_deref() == Some(*k)),
+        )
+    }));
+    if s.table_stage.is_some() {
+        v.extend(TABLE_OPACITIES.iter().map(|o| {
+            item(
+                &format!("{TABLE_AT}{}%", (o * 100.0).round()),
+                check((s.table_opacity - o).abs() < 0.01),
+            )
+        }));
+    }
     v
 }
+
+const TABLE_OFF: &str = "No light table";
+const TABLE_UNDER: &str = "Under: ";
+const TABLE_AT: &str = "Light table at ";
+const TABLE_OPACITIES: [f32; 4] = [0.25, 0.5, 0.75, 1.0];
 
 /// A stage in the custom half of the stage menu ("Rough layers").
 fn stage_layers(n: &str) -> String {
@@ -1756,6 +1779,24 @@ fn stage_layers(n: &str) -> String {
 /// A stage view picked: a preset, or a stage put in (or out of) the custom view; the
 /// active layer moved into the view when it's left out.
 fn stage_picked(s: &mut State, p: &str) {
+    if p == TABLE_OFF {
+        s.table_stage = None;
+        return;
+    }
+    if let Some(n) = p.strip_prefix(TABLE_UNDER) {
+        s.table_stage = frames::STAGE_NAMES
+            .iter()
+            .find(|(_, x)| *x == n)
+            .map(|(k, _)| k.to_string());
+        return;
+    }
+    if let Some(o) = p
+        .strip_prefix(TABLE_AT)
+        .and_then(|o| o.trim_end_matches('%').parse::<f32>().ok())
+    {
+        s.table_opacity = (o / 100.0).clamp(0.05, 1.0);
+        return;
+    }
     if let Some((id, ..)) = frames::VIEW_PRESETS.iter().find(|(_, n, _)| *n == p) {
         s.stage_view = id.to_string();
     } else if let Some((k, _)) = frames::STAGE_NAMES

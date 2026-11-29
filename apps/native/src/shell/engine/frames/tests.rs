@@ -1140,3 +1140,30 @@ fn a_stage_view_leaves_layers_out_of_the_canvas_only() {
     e.tick(&mut s, Instant::now());
     assert!(e.painter.view_hidden().is_empty());
 }
+
+#[test]
+fn the_stage_light_table_shows_a_left_out_stage_in_blue() {
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    s.onion = false;
+    let at = |s: &State, n: &str| s.layers.iter().position(|l| l.name == n).unwrap();
+    let rough = at(&s, "Rough");
+    let rid = s.sheet.tracks[rough].layer;
+    s.stages.insert(rid, "rough".into());
+    s.stages
+        .insert(s.sheet.tracks[at(&s, "Clean")].layer, "clean".into());
+    s.table_stage = Some("rough".into());
+    // in All, the roughs show already: nothing under
+    assert!(table_layers(&s).is_empty());
+    assert!(onion_entries(&s).is_empty());
+    // Clean-up: the roughs under it, faint and blue
+    s.stage_view = "clean".into();
+    assert_eq!(table_layers(&s), [rough]);
+    let d = s.sheet.tracks[rough].drawing_at(s.frame);
+    assert!(overlays_on(&s));
+    assert_ne!(d, 0, "the rough has a drawing here");
+    assert_eq!(onion_entries(&s), [d, NON_PHOTO_BLUE, 128]);
+    // its eye shut: not on the light table either
+    s.layers[rough].visible = false;
+    assert!(table_layers(&s).is_empty());
+}

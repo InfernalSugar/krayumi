@@ -140,9 +140,29 @@ pub fn light_table(s: &State) -> &[u32] {
     }
 }
 
-/// Whether the onion skin or the light table shows anything over the canvas.
+/// Whether the onion skin or a light table shows anything over the canvas.
 pub fn overlays_on(s: &State) -> bool {
-    (s.onion || !light_table(s).is_empty()) && !s.playing
+    (s.onion || !light_table(s).is_empty() || !table_layers(s).is_empty()) && !s.playing
+}
+
+/// Non-photo blue: the pencil colour a camera (or a scanner) doesn't see.
+const NON_PHOTO_BLUE: u32 = 0xA4DDED;
+
+/// The layers the stage light table shows (top first): the paint layers in its stage whose
+/// eye is open, but not ones the view shows already (the current app's `lightTableLayers`).
+pub fn table_layers(s: &State) -> Vec<usize> {
+    let Some(st) = &s.table_stage else {
+        return Vec::new();
+    };
+    let left_out = view_hidden_layers(s);
+    (0..s.sheet.tracks.len())
+        .filter(|&i| {
+            let id = s.sheet.tracks[i].layer;
+            s.layers.get(i).is_some_and(|l| l.visible && !l.adjust)
+                && s.stages.get(&id) == Some(st)
+                && left_out.contains(&id)
+        })
+        .collect()
 }
 const ONION_AFTER: u32 = 0x22A05A;
 /// An opacity drag is one undo step: it's recorded once the slider rests this long.
@@ -913,6 +933,18 @@ pub fn onion_entries(s: &State) -> Vec<u32> {
                     out.extend([d, PIN_COLOUR, (o.opacity * 255.0).round() as u32]);
                 }
             }
+        }
+    }
+    // the stage light table, over the pinned frames: its layers' drawings on this frame
+    for li in table_layers(s) {
+        let d = s.sheet.tracks[li].drawing_at(s.frame);
+        if d != 0 && !seen.contains(&d) {
+            seen.push(d);
+            out.extend([
+                d,
+                NON_PHOTO_BLUE,
+                (s.table_opacity.clamp(0.05, 1.0) * 255.0).round() as u32,
+            ]);
         }
     }
     if !s.onion {
