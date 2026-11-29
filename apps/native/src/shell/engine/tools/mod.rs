@@ -819,6 +819,35 @@ fn paste(e: &mut Engine, s: &mut State) -> bool {
     true
 }
 
+/// File › Import…: a new layer named `name` above the active one, and the picture (straight
+/// RGBA8, `w` × `h`) floating on it in the middle of the canvas, ready to move and scale
+/// with the Transform tool (Enter keeps it), as a paste is.
+pub fn import_picture(e: &mut Engine, s: &mut State, name: &str, w: u32, h: u32, rgba: Vec<u8>) {
+    xf_commit(e, s);
+    text_commit(e, s);
+    super::frames::apply(e, s, &Action::NewLayer);
+    let id = e.painter.active_layer();
+    if let Some(l) = e.painter.layers().iter().find(|l| l.id == id) {
+        let mut p = l.props.clone();
+        p.name = name.to_string();
+        e.painter.set_layer_props(id, p, false);
+    }
+    super::frames::sync(e, s);
+    let (cw, ch) = (e.painter.width() as f32, e.painter.height() as f32);
+    let (x, y) = (
+        ((cw - w as f32) / 2.0).round(),
+        ((ch - h as f32) / 2.0).round(),
+    );
+    e.float_pixels(rgba, w, h, (x, y));
+    e.tools.pasting = true;
+    s.tooling.transform = Some(XfBox {
+        rect: [x, y, x + w as f32, y + h as f32],
+        m: geom::IDENTITY,
+    });
+    s.tool = Tool::Transform;
+    s.tooling.memo.transform_asked = true;
+}
+
 /// Floats the clipboard where it was copied from (the layer unchanged until it's kept).
 fn paste_floating(e: &mut Engine, s: &mut State) -> bool {
     xf_commit(e, s);

@@ -9,6 +9,20 @@ use pencilpilot_ui::ui::{Frame, Rect, id};
 
 use crate::state::{Action, State, Tool, Workspace};
 
+// (the theme's colours: light or dark, as Settings says)
+fn label() -> [f32; 4] {
+    pencilpilot_ui::theme::current().label
+}
+fn pressed() -> [f32; 4] {
+    pencilpilot_ui::theme::current().pressed
+}
+fn subtle() -> [f32; 4] {
+    pencilpilot_ui::theme::current().subtle
+}
+fn tablist() -> [f32; 4] {
+    pencilpilot_ui::theme::current().tablist
+}
+
 // the design's line icons (24 × 24)
 const BRUSH: &str = "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z";
 const ERASER: &str = "m7 21-4-4L14 6l5 5-8 10Z M22 21H7";
@@ -32,10 +46,6 @@ const RAIL_MENU: &str = "tools/rail";
 // the design's colours that the theme doesn't name
 const RAISED_HOVER: [f32; 4] = hex(0x3A3A42);
 const SWATCH_RING: [f32; 4] = hex(0xFFD84D);
-const POPUP_LINE: [f32; 4] = hex(0xE4E0D6);
-const SUBTLE: [f32; 4] = hex(0x5E5D63);
-const LABEL: [f32; 4] = hex(0x44434A);
-const QUIET: [f32; 4] = hex(0xEFECE4);
 
 /// A tool's name (with its shortcut, as the design's tooltips), shortcut and icon.
 pub fn tool_info(t: Tool) -> (&'static str, &'static str, &'static str) {
@@ -387,7 +397,7 @@ fn popup(f: &mut Frame, rail: Rect, sw: Rect, s: &mut State) -> PopupLayout {
         f.put(
             Quad::rect(x, y, POPUP_W, h, t.card)
                 .radius(22.0)
-                .border(1.0, POPUP_LINE),
+                .border(1.0, pressed()),
         );
         let ix = x + 16.0;
         let iw = POPUP_W - 32.0;
@@ -418,7 +428,7 @@ fn popup(f: &mut Frame, rail: Rect, sw: Rect, s: &mut State) -> PopupLayout {
         cy += 170.0 + 12.0;
 
         // hue
-        small_label(f, "Hue", ix, cy, LABEL);
+        small_label(f, "Hue", ix, cy, label());
         cy += 16.0 + 4.0;
         l.hue = Rect::new(ix, cy, iw, 20.0);
         let res = f.interact(id("tools/colours/hue"), l.hue);
@@ -479,12 +489,10 @@ fn popup(f: &mut Frame, rail: Rect, sw: Rect, s: &mut State) -> PopupLayout {
         l.eyedropper = Rect::new(ix + iw - 44.0, cy, 44.0, 44.0);
         let e = l.eyedropper;
         let res = f.interact(id("tools/colours/eyedropper"), e);
-        let bg = if res.held {
-            POPUP_LINE
-        } else if res.hovered {
-            hex(0xE7E3D9)
+        let bg = if res.held || res.hovered {
+            pressed()
         } else {
-            QUIET
+            tablist()
         };
         f.put(Quad::rect(e.x, e.y, e.w, e.h, bg).radius(12.0));
         f.icon(EYEDROPPER_SMALL, e.x + 13.0, e.y + 13.0, 18.0, t.ink);
@@ -502,7 +510,7 @@ fn popup(f: &mut Frame, rail: Rect, sw: Rect, s: &mut State) -> PopupLayout {
         cy += 44.0 + 12.0;
 
         // recent colours
-        small_label(f, "Recent", ix, cy, SUBTLE);
+        small_label(f, "Recent", ix, cy, subtle());
         cy += 16.0 + 8.0;
         let recent = s.tools.recent.clone();
         for (i, (name, c)) in recent.iter().enumerate().take(PER_ROW) {
@@ -523,7 +531,7 @@ fn popup(f: &mut Frame, rail: Rect, sw: Rect, s: &mut State) -> PopupLayout {
         cy += CHIP + 12.0;
 
         // the palette
-        small_label(f, "Palette", ix, cy, SUBTLE);
+        small_label(f, "Palette", ix, cy, subtle());
         cy += 16.0 + 8.0;
         let palette = s.palette.clone();
         for (i, (name, c)) in palette.iter().enumerate() {
@@ -556,7 +564,7 @@ fn chip(f: &mut Frame, name: &str, r: Rect, c: [f32; 4], label: &str, on: bool) 
     let t = f.theme();
     let res = f.interact(id(name), r);
     if on || res.hovered {
-        let ring = if on { SWATCH_RING } else { POPUP_LINE };
+        let ring = if on { SWATCH_RING } else { pressed() };
         f.put(
             Quad::rect(r.x - 4.0, r.y - 4.0, r.w + 8.0, r.h + 8.0, [0.0; 4])
                 .radius(r.w)

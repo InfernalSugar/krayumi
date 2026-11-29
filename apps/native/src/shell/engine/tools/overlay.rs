@@ -15,6 +15,17 @@ use pencilpilot_ui::ui::{Frame, Rect};
 use super::{GRID, ROTATE_ARM, Sym, shape_points};
 use crate::state::{Action, State, Tool};
 
+// (the theme's colours: light or dark, as Settings says)
+fn label() -> [f32; 4] {
+    pencilpilot_ui::theme::current().label
+}
+fn paper() -> [f32; 4] {
+    pencilpilot_ui::theme::current().paper
+}
+fn subtle() -> [f32; 4] {
+    pencilpilot_ui::theme::current().subtle
+}
+
 pub const SELECTION_MENU: &str = "canvas/selection";
 pub const SETTINGS: &str = "canvas/brush-settings";
 
@@ -270,10 +281,10 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
     // the Shape tool's kind, in a chip at the card's foot
     if s.tool == Tool::Shape {
         let text = format!("Shape: {} · U changes it", s.tooling.shape_kind.name());
-        let l = f.lay_out(&text, &Style::body(13.0, hex(0x44434A)).weight(600), None);
+        let l = f.lay_out(&text, &Style::body(13.0, label()).weight(600), None);
         let (w, h) = (l.width + 28.0, l.height + 16.0);
         let (x, y) = (card.x + 16.0, card.bottom() - 14.0 - h);
-        f.put(Quad::rect(x, y, w, h, hex(0xF6F4EF)).radius(h / 2.0));
+        f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
         f.put_text(&l, x + 14.0, y + 8.0);
     }
 
@@ -458,7 +469,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         let t = f.theme();
         let label = |f: &mut Frame, text: &str, value: &str| {
             let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
-            let vl = f.lay_out(value, &Style::body(13.0, hex(0x5E5D63)).weight(600), None);
+            let vl = f.lay_out(value, &Style::body(13.0, subtle()).weight(600), None);
             let r = f.alloc(0.0, l.height);
             f.put_text(&l, r.x, r.y);
             f.put_text(&vl, r.right() - vl.width, r.y);

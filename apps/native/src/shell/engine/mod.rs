@@ -89,6 +89,17 @@ pub enum Phase {
     Up,
 }
 
+/// The six brushes compiled in (the five listed and the Eraser's), by name and file: what
+/// About credits (all CC0, `apps/web/static/brushes/manifest.json`).
+pub const BRUSH_NAMES: [(&str, &str); 6] = [
+    ("2B pencil", "deevad-2b-pencil"),
+    ("Rough pencil", "pencilpilot-rough-pencil"),
+    ("Liner", "deevad-liner"),
+    ("Marker", "aotz-040-marker"),
+    ("Airbrush", "deevad-airbrush"),
+    ("Eraser", "deevad-large-hard-eraser"),
+];
+
 /// The brushes the interface lists, by name, and their files.
 const BRUSHES: &[(&str, &str)] = &[
     (

@@ -1,0 +1,377 @@
+//! The app's own windows driven as a person would (the whole shell, simulated input, the
+//! engine carrying out what they ask): the start page, New project, Settings, About, the
+//! View menu. Skips without Vulkan. Every check keeps to a folder of its own.
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use pencilpilot_gpu::{Error, Gpu, Renderer2d};
+use pencilpilot_ui::ui::{Key, Rect, Ui};
+
+use crate::shell::engine::{Engine, files};
+use crate::shell::{build, home};
+use crate::state::{Action, State};
+
+const W: f32 = 1440.0;
+const H: f32 = 900.0;
+
+/// (the renderer goes before the GPU it was made on: fields drop in order)
+struct App {
+    r: Renderer2d,
+    ui: Ui,
+    s: State,
+    e: Engine,
+    _gpu: Gpu,
+    canvas: Rect,
+}
+
+fn home_dir(name: &str) -> PathBuf {
+    let d = crate::paths::test_root().join("screens").join(name);
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(d.clone()));
+    d
+}
+
+impl App {
+    fn new(s: State) -> Option<App> {
+        let gpu = match Gpu::new() {
+            Ok(g) => g,
+            Err(e @ (Error::NoLoader(_) | Error::NoDevice(_))) => {
+                eprintln!("skipped: {e}");
+                return None;
+            }
+            Err(e) => panic!("{e}"),
+        };
+        let r = Renderer2d::new(&gpu).unwrap();
+        let mut ui = Ui::new(1.0);
+        ui.text.wait_for_fonts();
+        let mut s = s;
+        let mut e = Engine::new(s.view.doc_w, s.view.doc_h);
+        e.tick(&mut s, Instant::now());
+        s.home.wait();
+        let mut a = App {
+            r,
+            ui,
+            s,
+            e,
+            _gpu: gpu,
+            canvas: Rect::default(),
+        };
+        a.pass();
+        Some(a)
+    }
+
+    /// One pass of the shell, then what it asked for carried out (as the window does).
+    fn pass(&mut self) {
+        let s = &mut self.s;
+        let mut canvas = Rect::default();
+        self.ui.pass(&mut self.r, W, H, |f| {
+            (_, canvas) = build(f, s, W, H);
+        });
+        self.canvas = canvas;
+        for a in std::mem::take(&mut self.s.actions) {
+            self.e.apply(&mut self.s, &a);
+        }
+        self.e.tick(&mut self.s, Instant::now());
+        self.s.home.wait();
+    }
+
+    fn click(&mut self, x: f32, y: f32) {
+        self.ui.pointer_moved(x, y);
+        self.pass();
+        self.ui.pointer_button(true);
+        self.pass();
+        self.ui.pointer_button(false);
+        self.pass();
+        self.pass();
+    }
+
+    fn key(&mut self, name: &str, text: Option<&str>, ctrl: bool) {
+        self.ui.key(Key {
+            name: name.into(),
+            text: text.map(Into::into),
+            ctrl,
+            shift: false,
+        });
+        self.pass();
+        self.pass();
+    }
+}
+
+/// Where the start page's New tile `i` is (as `home::build` lays them out at W).
+fn new_tile(i: usize) -> (f32, f32) {
+    // (one row of eight at 1440: the page is 1160 wide, 28 padding, 12 apart)
+    let w = 1160.0 - 56.0;
+    let tw = (w - 7.0 * 12.0) / 8.0;
+    let x0 = (W - 1160.0) / 2.0 + 28.0;
+    (
+        x0 + i as f32 * (tw + 12.0) + tw / 2.0,
+        88.0 + 28.0 + 52.0 + 40.0,
+    )
+}
+
+#[test]
+fn the_app_starts_on_the_start_page_and_a_template_makes_a_project() {
+    let _d = home_dir("template");
+    let Some(mut a) = App::new(State::start(Default::default())) else {
+        return;
+    };
+    assert!(a.s.home.shown, "the start page, never the demo");
+    assert_eq!(a.s.project.name, "Untitled");
+    assert_eq!(a.s.layers.len(), 1);
+    assert!(!a.s.sheet.demo);
+    // Square: 1080 × 1080 at 12 fps
+    let (x, y) = new_tile(2);
+    a.click(x, y);
+    assert!(!a.s.home.shown, "a new project leaves the start page");
+    assert_eq!((a.e.painter.width(), a.e.painter.height()), (1080, 1080));
+    assert_eq!(a.s.fps, 12);
+    assert!(!a.s.project.unsaved);
+    // the studio's view fits the new canvas in its card
+    assert!(a.canvas.w > 100.0);
+    assert!(a.s.view.zoom > 0.0 && a.s.view.zoom < 1.0);
+    // the mark brings the start page back, the project still open behind it
+    let mark = a.s.header.layout.mark;
+    a.click(mark.x + 20.0, mark.y + 20.0);
+    assert!(a.s.home.shown && a.s.home.from_studio);
+    assert_eq!(a.e.painter.width(), 1080);
+}
+
+#[test]
+fn new_project_takes_any_size_and_frame_rate() {
+    let _d = home_dir("custom");
+    let Some(mut a) = App::new(State::start(Default::default())) else {
+        return;
+    };
+    // Custom opens New project on its fields
+    let (x, y) = new_tile(6);
+    a.click(x, y);
+    assert!(a.s.dialogs.new_project.open && a.s.dialogs.new_project.custom);
+    a.s.dialogs.new_project.width = "640".into();
+    a.s.dialogs.new_project.height = "48".into();
+    a.pass();
+    a.key("Return", None, false);
+    assert!(
+        a.s.home.shown && a.s.dialogs.new_project.open,
+        "a side under 64 px isn't made"
+    );
+    a.s.dialogs.new_project.height = "480".into();
+    a.s.dialogs.new_project.fps = "15".into();
+    a.pass();
+    a.key("Return", None, false);
+    assert!(!a.s.dialogs.new_project.open && !a.s.home.shown);
+    assert_eq!(
+        (a.e.painter.width(), a.e.painter.height(), a.s.fps),
+        (640, 480, 15)
+    );
+    // Ctrl+N in the studio: the same window
+    a.key("n", None, true);
+    assert!(a.s.dialogs.new_project.open);
+    a.key("Escape", None, false);
+    assert!(!a.s.dialogs.new_project.open, "Escape puts it away");
+}
+
+#[test]
+fn settings_change_the_app_and_are_kept() {
+    let d = home_dir("settings");
+    let Some(mut a) = App::new(State::blank(Default::default())) else {
+        return;
+    };
+    a.key("comma", None, true);
+    assert!(a.s.dialogs.settings.open, "Ctrl+, opens Settings");
+    // Left-handed: the third row's switch
+    let win = Rect::new(0.0, 0.0, W, H);
+    let c = crate::shell::kit::modal_content(win, (980.0, 640.0));
+    let body_x = c.x + 196.0 + 28.0;
+    let lw = ((c.w - 196.0 - 28.0) * 0.42).min(236.0);
+    let row_y = |i: usize| c.y + i as f32 * (52.0 + 10.0) + 26.0;
+    let before = a.s.header.layout;
+    a.click(body_x + lw + 16.0 + 22.0, row_y(2));
+    assert!(a.s.settings.left_handed);
+    // kept (the shell writes it when it changes; here, as it would)
+    crate::settings::save(&a.s.settings);
+    crate::settings::flush();
+    assert!(crate::settings::load().left_handed);
+    assert!(crate::settings::file().starts_with(&d));
+    a.key("Escape", None, false);
+    assert!(!a.s.dialogs.settings.open);
+    a.pass();
+    let r = crate::shell::layout::regions_for(W, H, a.s.workspace, true);
+    assert!(a.canvas.x > r.panel.right(), "the panel on the left");
+    assert!(
+        a.canvas.right() < r.tools.unwrap().x,
+        "the tools on the right"
+    );
+    assert_eq!(a.s.header.layout.mark, before.mark, "the header stays");
+    // Steady lines follows the Brushes panel's slider, and the other way
+    let kept = a.s.settings.clone();
+    a.s.panel.steady = 64.0;
+    crate::shell::sync_settings(&mut a.s, &kept);
+    assert_eq!(a.s.settings.steady_lines, 64.0);
+    let kept = a.s.settings.clone();
+    a.s.settings.steady_lines = 10.0;
+    crate::shell::sync_settings(&mut a.s, &kept);
+    assert_eq!(a.s.panel.steady, 10.0);
+}
+
+#[test]
+fn about_shows_the_credits_and_every_licence() {
+    let _d = home_dir("about");
+    let Some(mut a) = App::new(State::start(Default::default())) else {
+        return;
+    };
+    // the start page's About
+    a.s.dialogs.about.open = true;
+    a.pass();
+    a.pass();
+    assert!(a.s.dialogs.about.open);
+    a.s.dialogs.about.licences = true;
+    a.pass();
+    // scrolled to the end: the fonts' licences are the last thing
+    let c = crate::shell::kit::modal_content(Rect::new(0.0, 0.0, W, H), (680.0, 640.0));
+    a.ui.pointer_moved(c.x + 100.0, c.y + 200.0);
+    a.ui.scrolled(1e7);
+    a.pass();
+    a.pass();
+    assert!(a.s.dialogs.about.open);
+    a.key("Escape", None, false);
+    assert!(!a.s.dialogs.about.open && !a.s.dialogs.about.licences);
+    assert!(crate::shell::dialogs::notice_count() > 300);
+}
+
+#[test]
+fn recent_projects_open_and_leave_the_list_from_the_start_page() {
+    let d = home_dir("recent");
+    let p = d.join("Kept.ppstudio");
+    {
+        let (mut e, mut s) = {
+            let mut s = State::blank(Default::default());
+            let mut e = Engine::new(s.view.doc_w, s.view.doc_h);
+            e.tick(&mut s, Instant::now());
+            (e, s)
+        };
+        assert!(files::save_to(&mut e, &mut s, &p));
+    }
+    let Some(mut a) = App::new(State::start(Default::default())) else {
+        return;
+    };
+    let data = a.s.home.data.clone().unwrap();
+    assert_eq!(data.recent.len(), 1);
+    assert!(data.recent[0].thumb.is_some(), "with its thumbnail");
+    assert_eq!(data.recent[0].size, Some((1920, 1080)));
+    let (path, tile) = a.s.home.tiles[0].clone();
+    assert_eq!(path, std::fs::canonicalize(&p).unwrap());
+    // × takes it off the list (the file stays)
+    a.ui.pointer_moved(tile.x + 20.0, tile.y + 20.0);
+    a.pass();
+    a.click(tile.right() - 26.0, tile.y + 30.0);
+    assert!(a.s.home.data.as_ref().unwrap().recent.is_empty());
+    assert!(p.is_file());
+    // opened from the list
+    files::recent::add(&p);
+    a.s.home.reload();
+    a.pass();
+    a.pass();
+    let (_, tile) = a.s.home.tiles[0];
+    a.click(tile.x + 60.0, tile.y + 60.0);
+    assert!(!a.s.home.shown);
+    assert_eq!(a.s.project.name, "Kept");
+}
+
+#[test]
+fn every_copy_left_is_offered_on_the_start_page() {
+    let d = home_dir("offered");
+    // two projects left unsaved: one never saved, one with a file
+    std::fs::create_dir_all(files::recovery::dir()).unwrap();
+    for (name, path) in [("Untitled", None), ("Walk", Some(d.join("Walk.ppstudio")))] {
+        let mut s = State::blank(Default::default());
+        let mut e = Engine::new(s.view.doc_w, s.view.doc_h);
+        e.tick(&mut s, Instant::now());
+        if let Some(p) = &path {
+            assert!(files::save_to(&mut e, &mut s, p));
+        }
+        s.project.name = name.into();
+        let copy = files::recovery_path(&s);
+        assert!(files::save_to(&mut e, &mut s, &copy));
+        files::recovery::note(&copy, path.as_deref());
+    }
+    let Some(mut a) = App::new(State::start(Default::default())) else {
+        return;
+    };
+    let rec = a.s.home.data.clone().unwrap().recovery;
+    assert_eq!(rec.len(), 2, "{rec:?}");
+    assert!(
+        a.s.project.asking.is_none(),
+        "the start page offers them, no question"
+    );
+    // Recover the one of Walk: it's Walk, unsaved
+    let i = rec.iter().position(|r| r.of.is_some()).unwrap();
+    a.e.apply(
+        &mut a.s,
+        &Action::File(format!(
+            "{}{}",
+            files::RECOVER_OPEN_PATH,
+            rec[i].path.to_string_lossy()
+        )),
+    );
+    assert!(!a.s.home.shown);
+    assert_eq!(a.s.project.name, "Walk");
+    assert!(a.s.project.unsaved);
+    // the other, discarded from the start page
+    a.s.home.show();
+    a.s.home.wait();
+    a.e.apply(
+        &mut a.s,
+        &Action::File(format!(
+            "{}{}",
+            files::RECOVER_DISCARD_PATH,
+            rec[1 - i].path.to_string_lossy()
+        )),
+    );
+    a.s.home.wait();
+    assert_eq!(a.s.home.data.as_ref().unwrap().recovery.len(), 1);
+}
+
+#[test]
+fn the_view_menu_works_the_canvas() {
+    let _d = home_dir("view");
+    let Some(mut a) = App::new(State::blank(Default::default())) else {
+        return;
+    };
+    a.s.header.view_item = Some("Fit to window".into());
+    a.pass();
+    let fit = a.s.view.zoom;
+    a.s.header.view_item = Some("Zoom in".into());
+    a.pass();
+    assert!((a.s.view.zoom - fit * 1.25).abs() < 1e-3);
+    a.s.header.view_item = Some("Fit to window".into());
+    a.pass();
+    assert!((a.s.view.zoom - fit).abs() < 1e-3);
+    a.s.header.view_item = Some("Actual size".into());
+    a.pass();
+    assert_eq!(a.s.view.zoom, 1.0);
+}
+
+#[test]
+fn templates_are_the_current_apps() {
+    let sizes: Vec<_> = home::TEMPLATES
+        .iter()
+        .map(|t| (t.width, t.height, t.fps))
+        .collect();
+    assert_eq!(
+        sizes,
+        [
+            (1920, 1080, 24),
+            (3840, 2160, 24),
+            (1080, 1080, 12),
+            (1080, 1920, 24),
+            (1280, 720, 12),
+            (2480, 3508, 24)
+        ]
+    );
+    assert_eq!(
+        home::TEMPLATES[2].action(),
+        Action::File(format!("{}1080x1080@12", files::NEW_SIZED))
+    );
+}

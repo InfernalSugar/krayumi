@@ -1,0 +1,721 @@
+//! The start page: what the app opens on (never a demo project). New (the current app's
+//! templates, Custom, Draw together), unsaved work found (every recovery copy: Recover or
+//! Discard), Recent (thumbnails, size, layers, when; moved or deleted ones say so; × takes
+//! one off the list), Open…, Settings. The header's mark brings it back from the studio
+//! (the project stays open behind it).
+//!
+//! The design has no start page; this one is made in its language (white 28 px cards on
+//! the paper, the coral main action), laid out as the current app's home.
+
+use std::path::PathBuf;
+
+use pencilpilot_gpu::Quad;
+use pencilpilot_ui::text::Style;
+use pencilpilot_ui::theme::alpha;
+use pencilpilot_ui::ui::{Frame, Kind, Rect, id};
+
+use crate::shell::engine::files::{self, listing, recent, recovery};
+use crate::shell::kit::well as well_fill;
+use crate::shell::kit::{self, subtle};
+use crate::state::{Action, State};
+
+/// A new project's template (the current app's, `lib/project.ts` `TEMPLATES`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Template {
+    pub name: &'static str,
+    pub note: &'static str,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+}
+
+pub const TEMPLATES: [Template; 6] = [
+    Template {
+        name: "HD video",
+        note: "1920 × 1080 · 24 fps",
+        width: 1920,
+        height: 1080,
+        fps: 24,
+    },
+    Template {
+        name: "4K video",
+        note: "3840 × 2160 · 24 fps",
+        width: 3840,
+        height: 2160,
+        fps: 24,
+    },
+    Template {
+        name: "Square",
+        note: "1080 × 1080 · 12 fps",
+        width: 1080,
+        height: 1080,
+        fps: 12,
+    },
+    Template {
+        name: "Vertical",
+        note: "1080 × 1920 · 24 fps, for phones",
+        width: 1080,
+        height: 1920,
+        fps: 24,
+    },
+    Template {
+        name: "Storyboard",
+        note: "1280 × 720 · 12 fps",
+        width: 1280,
+        height: 720,
+        fps: 12,
+    },
+    Template {
+        name: "Illustration",
+        note: "A4 at 300 dpi · 2480 × 3508",
+        width: 2480,
+        height: 3508,
+        fps: 24,
+    },
+];
+
+impl Template {
+    /// The action that makes it.
+    pub fn action(&self) -> Action {
+        new_action(self.width, self.height, self.fps)
+    }
+}
+
+/// The action for a new project `w` × `h` at `fps`.
+pub fn new_action(w: u32, h: u32, fps: u32) -> Action {
+    Action::File(format!("{}{w}x{h}@{fps}", files::NEW_SIZED))
+}
+
+/// What the start page lists, read off the window's thread.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct HomeData {
+    pub recent: Vec<listing::Listed>,
+    pub recovery: Vec<listing::Listed>,
+}
+
+impl HomeData {
+    /// Everything the start page lists (each file's manifest and thumbnail only), from the
+    /// recent list's file and the recovery folder.
+    pub fn read(recent_file: &std::path::Path, recovery_dir: &std::path::Path) -> HomeData {
+        HomeData {
+            recent: recent::load_all_from(recent_file)
+                .into_iter()
+                .map(|p| {
+                    let name = listing::stem(&p);
+                    listing::peek(&p, name)
+                })
+                .collect(),
+            recovery: recovery::list_in(recovery_dir),
+        }
+    }
+}
+
+/// The start page's state (in [`State::home`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct HomeUi {
+    pub shown: bool,
+    /// shown from the studio (a project is open behind it: "Back" goes to it)
+    pub from_studio: bool,
+    /// the studio's view is to be fitted to its card again (the start page put away)
+    pub fit_view: bool,
+    pub data: Option<HomeData>,
+    loading: Option<listing::Pending<HomeData>>,
+    /// where the Recent tiles were drawn (for checks)
+    pub tiles: Vec<(PathBuf, Rect)>,
+}
+
+impl HomeUi {
+    pub fn show(&mut self) {
+        self.shown = true;
+        self.reload();
+    }
+
+    /// From the studio (the header's mark).
+    pub fn show_from_studio(&mut self) {
+        self.show();
+        self.from_studio = true;
+    }
+
+    pub fn hide(&mut self) {
+        if self.shown {
+            self.fit_view = true;
+        }
+        self.shown = false;
+        self.from_studio = false;
+    }
+
+    /// Reads the lists again (off the thread), when it's showing.
+    pub fn reload(&mut self) {
+        if self.shown {
+            let (f, d) = (recent::file(), recovery::dir());
+            self.loading = Some(listing::Pending::start(move || HomeData::read(&f, &d)));
+        }
+    }
+
+    pub fn loading(&self) -> bool {
+        self.loading.is_some()
+    }
+
+    /// Takes the lists once read; whether they came.
+    pub fn poll(&mut self) -> bool {
+        match self.loading.as_ref().and_then(|p| p.take()) {
+            Some(d) => {
+                self.data = Some(d);
+                self.loading = None;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Waits for the lists (screenshots, checks).
+    pub fn wait(&mut self) {
+        if let Some(p) = self.loading.take() {
+            self.data = Some(p.wait());
+        }
+    }
+}
+
+const MAX_W: f32 = 1160.0;
+const PAD: f32 = 28.0;
+/// a template's tile, a recent project's tile
+const TILE_H: f32 = 148.0;
+
+/// New's tiles a row, and how wide each is, in `inner` (all eight in a row when they fit,
+/// else four, two, one: rows of the same count).
+fn new_grid(inner: f32) -> (usize, f32) {
+    let n = TEMPLATES.len() + 2;
+    for cols in [n, n / 2, 2, 1] {
+        let w = (inner - (cols - 1) as f32 * 12.0) / cols as f32;
+        if w >= 120.0 || cols == 1 {
+            return (cols, w);
+        }
+    }
+    (1, inner)
+}
+const RECENT: (f32, f32) = (206.0, 180.0);
+
+/// The start page, filling `win` (when it shows).
+pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
+    s.home.poll();
+    let t = f.theme();
+    // its keys: New, Open, Quit, Settings
+    if !f.typing() {
+        if f.take_key("n", true) {
+            s.dialogs.new_project.show(&s.settings);
+        }
+        if f.take_key("o", true) {
+            s.actions.push(Action::File(files::OPEN.into()));
+        }
+        if f.take_key("q", true) {
+            s.actions.push(Action::File(files::QUIT.into()));
+        }
+        if f.take_key("comma", true) {
+            s.dialogs.settings.open = true;
+        }
+    }
+    let x0 = win.x + ((win.w - MAX_W) / 2.0).max(16.0);
+    let w = (win.w - 32.0).min(MAX_W);
+    // ---- the top: the mark and the name; Back, Settings, Open… ----
+    let top = Rect::new(x0, win.y + 16.0, w, 56.0);
+    let cy = top.y + top.h / 2.0;
+    f.put(Quad::rect(top.x, cy - 22.0, 44.0, 44.0, t.coral).radius(14.0));
+    f.icon(
+        crate::shell::header::PENCIL,
+        top.x + 12.0,
+        cy - 10.0,
+        20.0,
+        t.on_coral,
+    );
+    let name = f.lay_out(
+        "PencilPilot",
+        &Style::display(24.0, t.ink).weight(800),
+        None,
+    );
+    f.put_text(&name, top.x + 56.0, cy - name.height / 2.0);
+    let mut x = top.right();
+    let open_w = kit::pill_width(f, "Open…");
+    x -= open_w;
+    if kit::pill(
+        f,
+        "home/open",
+        Rect::new(x, cy - 22.0, open_w, 44.0),
+        "Open…",
+        Kind::Primary,
+        true,
+    ) {
+        s.actions.push(Action::File(files::OPEN.into()));
+    }
+    let set_w = kit::pill_width(f, "Settings");
+    x -= set_w + 8.0;
+    if kit::pill(
+        f,
+        "home/settings",
+        Rect::new(x, cy - 22.0, set_w, 44.0),
+        "Settings",
+        Kind::Secondary,
+        true,
+    ) {
+        s.dialogs.settings.open = true;
+    }
+    let about_w = kit::pill_width(f, "About");
+    x -= about_w + 8.0;
+    if kit::pill(
+        f,
+        "home/about",
+        Rect::new(x, cy - 22.0, about_w, 44.0),
+        "About",
+        Kind::Ghost,
+        true,
+    ) {
+        s.dialogs.about.open = true;
+    }
+    if s.home.from_studio {
+        let back = format!("Back to {}", s.project.name);
+        let bw = kit::pill_width(f, &back);
+        x -= bw + 8.0;
+        if kit::pill(
+            f,
+            "home/back",
+            Rect::new(x, cy - 22.0, bw, 44.0),
+            &back,
+            Kind::Ghost,
+            true,
+        ) {
+            s.home.hide();
+        }
+    }
+    // what went wrong last (a project that didn't open)
+    let mut y = top.bottom() + 16.0;
+    if !s.project.note.is_empty() {
+        let l = f.lay_out(
+            &s.project.note,
+            &Style::body(13.0, t.coral).weight(600),
+            Some(w),
+        );
+        f.put_text(&l, x0, y);
+        y += l.height + 12.0;
+    }
+
+    // ---- the cards, scrolling when they're taller than the window ----
+    let data = s.home.data.clone().unwrap_or_default();
+    let per_row = |tile: f32| (((w - 2.0 * PAD + 12.0) / (tile + 12.0)).floor() as usize).max(1);
+    // (Recent's tiles share the row's width out)
+    let recent_w = |cols: usize| (w - 2.0 * PAD - (cols - 1) as f32 * 12.0) / cols as f32;
+    let rec_rows = data.recovery.len();
+    let recovery_h = if rec_rows > 0 {
+        PAD * 2.0 + 36.0 + 8.0 + 20.0 + 16.0 + rec_rows as f32 * 76.0
+    } else {
+        0.0
+    };
+    let tiles_new = TEMPLATES.len() + 2;
+    let (new_cols, _) = new_grid(w - 2.0 * PAD);
+    let new_h =
+        PAD * 2.0 + 36.0 + 16.0 + tiles_new.div_ceil(new_cols) as f32 * (TILE_H + 12.0) - 12.0;
+    let shown_recent: Vec<&listing::Listed> = data
+        .recent
+        .iter()
+        .take(s.settings.recent_count as usize)
+        .collect();
+    let recent_h = if s.settings.recent_count == 0 {
+        0.0
+    } else if shown_recent.is_empty() {
+        PAD * 2.0 + 36.0 + 16.0 + 20.0
+    } else {
+        PAD * 2.0
+            + 36.0
+            + 16.0
+            + shown_recent.len().div_ceil(per_row(RECENT.0)) as f32 * (RECENT.1 + 12.0)
+            - 12.0
+    };
+    let gaps = [recovery_h, new_h, recent_h]
+        .iter()
+        .filter(|h| **h > 0.0)
+        .count()
+        .saturating_sub(1) as f32
+        * 16.0;
+    let content_h = recovery_h + new_h + recent_h + gaps + 16.0;
+    let view = Rect::new(x0, y, w, (win.bottom() - y).max(0.0));
+    let key = "home/scroll";
+    let max = (content_h - view.h).max(0.0);
+    let mut off = f.value(key, 0.0).clamp(0.0, max);
+    let p = f.pointer();
+    if p.scroll != 0.0 && view.contains(p.x, p.y) && !f.any_open() {
+        off = (off + p.scroll).clamp(0.0, max);
+    }
+    f.set_value(key, off);
+    let start = f.here();
+    let mut cy = view.y - off;
+    s.home.tiles.clear();
+    if recovery_h > 0.0 {
+        card(f, Rect::new(x0, cy, w, recovery_h));
+        recovery_card(f, Rect::new(x0, cy, w, recovery_h).inset(PAD), s, &data);
+        cy += recovery_h + 16.0;
+    }
+    card(f, Rect::new(x0, cy, w, new_h));
+    new_card(f, Rect::new(x0, cy, w, new_h).inset(PAD), s);
+    cy += new_h + 16.0;
+    if recent_h > 0.0 {
+        card(f, Rect::new(x0, cy, w, recent_h));
+        recent_card(
+            f,
+            Rect::new(x0, cy, w, recent_h).inset(PAD),
+            s,
+            &shown_recent,
+            (per_row(RECENT.0), recent_w(per_row(RECENT.0))),
+            view,
+        );
+    }
+    f.clip_from(start, Rect::new(win.x, view.y, win.w, view.h));
+    if max > 0.0 {
+        let bar_h = (view.h * view.h / content_h).max(24.0);
+        let by = view.y + (view.h - bar_h) * off / max;
+        f.put(Quad::rect(win.right() - 10.0, by, 4.0, bar_h, alpha(t.ink, 0.25)).radius(2.0));
+    }
+}
+
+fn card(f: &mut Frame, r: Rect) {
+    let t = f.theme();
+    f.put(
+        Quad::rect(r.x + 2.0, r.y + 6.0, r.w, r.h, alpha(t.ink, 0.06))
+            .radius(t.card_radius)
+            .shadow(14.0),
+    );
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(t.card_radius));
+}
+
+fn heading(f: &mut Frame, r: Rect, text: &str) {
+    let t = f.theme();
+    let l = f.lay_out(text, &Style::display(24.0, t.ink).weight(800), None);
+    f.put_text(&l, r.x, r.y + (36.0 - l.height) / 2.0);
+}
+
+fn recovery_card(f: &mut Frame, r: Rect, s: &mut State, data: &HomeData) {
+    let t = f.theme();
+    heading(f, r, "Unsaved work was found");
+    let n = data.recovery.len();
+    kit::put_line(
+        f,
+        if n == 1 {
+            "PencilPilot closed before this was saved. A copy was kept."
+        } else {
+            "PencilPilot closed before these were saved. A copy of each was kept."
+        },
+        r.x,
+        r.y + 44.0,
+        14.0,
+        subtle(),
+        500,
+        Some(r.w),
+    );
+    let now = std::time::SystemTime::now();
+    let mut y = r.y + 36.0 + 8.0 + 20.0 + 16.0;
+    for (i, item) in data.recovery.iter().enumerate() {
+        let row = Rect::new(r.x, y, r.w, 64.0);
+        kit::thumb(
+            f,
+            &format!("home/recovery/{}", item.path.display()),
+            Rect::new(row.x, row.y, 88.0, 64.0),
+            item.thumb.as_ref(),
+            12.0,
+        );
+        let tx = row.x + 104.0;
+        kit::put_line(f, &item.name, tx, row.y + 10.0, 15.0, t.ink, 700, None);
+        let mut d = item.details(now);
+        if item.stale {
+            d.push_str(" · older than the saved project");
+        }
+        kit::put_line(
+            f,
+            &d,
+            tx,
+            row.y + 34.0,
+            13.0,
+            subtle(),
+            500,
+            Some(row.w - 360.0),
+        );
+        let dw = kit::pill_width(f, "Discard");
+        let rw = kit::pill_width(f, "Recover");
+        let dx = row.right() - dw;
+        let rx = dx - 8.0 - rw;
+        let p = item.path.to_string_lossy();
+        if kit::pill(
+            f,
+            &format!("home/recover/{i}"),
+            Rect::new(rx, row.y + 10.0, rw, 44.0),
+            "Recover",
+            Kind::Primary,
+            true,
+        ) {
+            s.actions
+                .push(Action::File(format!("{}{p}", files::RECOVER_OPEN_PATH)));
+        }
+        if kit::pill(
+            f,
+            &format!("home/discard/{i}"),
+            Rect::new(dx, row.y + 10.0, dw, 44.0),
+            "Discard",
+            Kind::Ghost,
+            true,
+        ) {
+            s.actions
+                .push(Action::File(format!("{}{p}", files::RECOVER_DISCARD_PATH)));
+        }
+        y += 76.0;
+    }
+}
+
+/// A template's shape, scaled into a `box_` square.
+fn shape(f: &mut Frame, cx: f32, cy: f32, w: u32, h: u32, box_: f32) {
+    let t = f.theme();
+    let k = box_ / w.max(h) as f32;
+    let (sw, sh) = (w as f32 * k, h as f32 * k);
+    f.put(
+        Quad::rect(cx - sw / 2.0, cy - sh / 2.0, sw, sh, t.card)
+            .radius(3.0)
+            .border(2.0, t.ink),
+    );
+}
+
+/// A tile (New's): its picture's well, a name and a note; true when clicked.
+fn tile(
+    f: &mut Frame,
+    name: &str,
+    r: Rect,
+    title: &str,
+    note: &str,
+    picture: impl FnOnce(&mut Frame, Rect),
+) -> bool {
+    let t = f.theme();
+    let res = f.interact(id(name), r);
+    let bg = if res.held {
+        crate::shell::header::mix(t.card, t.ink, 0.08)
+    } else if res.hovered {
+        crate::shell::header::mix(t.card, t.ink, 0.04)
+    } else {
+        t.card
+    };
+    f.put(
+        Quad::rect(r.x, r.y, r.w, r.h, bg)
+            .radius(20.0)
+            .border(1.0, t.line),
+    );
+    let well = Rect::new(r.x + 10.0, r.y + 10.0, r.w - 20.0, 72.0);
+    f.put(Quad::rect(well.x, well.y, well.w, well.h, well_fill()).radius(14.0));
+    picture(f, well);
+    kit::put_line(
+        f,
+        title,
+        r.x + 14.0,
+        well.bottom() + 10.0,
+        14.0,
+        t.ink,
+        700,
+        Some(r.w - 28.0),
+    );
+    kit::put_line(
+        f,
+        note,
+        r.x + 14.0,
+        well.bottom() + 30.0,
+        12.0,
+        subtle(),
+        500,
+        Some(r.w - 28.0),
+    );
+    res.clicked
+}
+
+fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
+    let t = f.theme();
+    heading(f, r, "New");
+    let y0 = r.y + 36.0 + 16.0;
+    let (per_row, tw) = new_grid(r.w);
+    let at = |i: usize| {
+        Rect::new(
+            r.x + (i % per_row) as f32 * (tw + 12.0),
+            y0 + (i / per_row) as f32 * (TILE_H + 12.0),
+            tw,
+            TILE_H,
+        )
+    };
+    for (i, tp) in TEMPLATES.iter().enumerate() {
+        let (w, h) = (tp.width, tp.height);
+        if tile(
+            f,
+            &format!("home/new/{i}"),
+            at(i),
+            tp.name,
+            tp.note,
+            |f, well| shape(f, well.x + well.w / 2.0, well.y + well.h / 2.0, w, h, 44.0),
+        ) {
+            s.actions.push(tp.action());
+        }
+    }
+    let n = TEMPLATES.len();
+    if tile(
+        f,
+        "home/new/custom",
+        at(n),
+        "Custom",
+        "Any size and frame rate",
+        |f, well| {
+            let l = f.lay_out("+", &Style::display(32.0, t.ink).weight(700), None);
+            f.put_text(
+                &l,
+                well.x + (well.w - l.width) / 2.0,
+                well.y + (well.h - l.height) / 2.0,
+            );
+        },
+    ) {
+        s.dialogs.new_project.show(&s.settings);
+        s.dialogs.new_project.custom = true;
+    }
+    if tile(
+        f,
+        "home/new/together",
+        at(n + 1),
+        "Draw together",
+        "Host a session, or join one",
+        |f, well| {
+            f.icon(
+                "M9 11a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z M3.5 19a5.5 5.5 0 0 1 11 0 M17 8v6M14 11h6",
+                well.x + well.w / 2.0 - 16.0,
+                well.y + well.h / 2.0 - 16.0,
+                32.0,
+                t.ink,
+            )
+        },
+    ) {
+        // (a new HD canvas, then the session's dialog: Host, or Join with a code)
+        s.actions.push(TEMPLATES[0].action());
+        s.actions.push(Action::Other(
+            crate::shell::engine::together::ops::OPEN.into(),
+        ));
+    }
+}
+
+fn recent_card(
+    f: &mut Frame,
+    r: Rect,
+    s: &mut State,
+    items: &[&listing::Listed],
+    (per_row, tile_w): (usize, f32),
+    view: Rect,
+) {
+    let t = f.theme();
+    heading(f, r, "Recent");
+    let y0 = r.y + 36.0 + 16.0;
+    if items.is_empty() {
+        let msg = if s.home.data.is_none() {
+            "…"
+        } else {
+            "Projects you open or save show here."
+        };
+        kit::put_line(f, msg, r.x, y0, 14.0, subtle(), 500, None);
+        return;
+    }
+    let now = std::time::SystemTime::now();
+    for (i, item) in items.iter().enumerate() {
+        let tr = Rect::new(
+            r.x + (i % per_row) as f32 * (tile_w + 12.0),
+            y0 + (i / per_row) as f32 * (RECENT.1 + 12.0),
+            tile_w,
+            RECENT.1,
+        );
+        s.home.tiles.push((item.path.clone(), tr));
+        let res = f.interact(id(&format!("home/recent/{i}")), tr);
+        // (only the part of the page in view takes the pointer)
+        let inside = view.contains(f.pointer().x, f.pointer().y);
+        let bg = if item.found && res.hovered && inside {
+            crate::shell::header::mix(t.card, t.ink, if res.held { 0.08 } else { 0.04 })
+        } else {
+            t.card
+        };
+        f.put(
+            Quad::rect(tr.x, tr.y, tr.w, tr.h, bg)
+                .radius(20.0)
+                .border(1.0, t.line),
+        );
+        let well = Rect::new(tr.x + 10.0, tr.y + 10.0, tr.w - 20.0, 116.0);
+        kit::thumb(
+            f,
+            &format!("home/recent/{}", item.path.display()),
+            well,
+            item.thumb.as_ref(),
+            14.0,
+        );
+        if !item.found {
+            f.put(Quad::rect(well.x, well.y, well.w, well.h, alpha(t.card, 0.6)).radius(14.0));
+        }
+        let ink = if item.found {
+            t.ink
+        } else {
+            alpha(t.ink, 0.45)
+        };
+        kit::put_line(
+            f,
+            &item.name,
+            tr.x + 14.0,
+            well.bottom() + 10.0,
+            14.0,
+            ink,
+            700,
+            Some(tr.w - 28.0),
+        );
+        let d = if item.found {
+            // (size and when: one line)
+            [
+                item.size.map(|(w, h)| format!("{w} × {h}")),
+                item.modified.map(|m| listing::ago(m, now)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ")
+        } else {
+            "Moved or deleted".into()
+        };
+        kit::put_line(
+            f,
+            &d,
+            tr.x + 14.0,
+            well.bottom() + 32.0,
+            12.0,
+            subtle(),
+            500,
+            Some(tr.w - 28.0),
+        );
+        // × takes it off the list (the file stays)
+        let x = Rect::new(tr.right() - 40.0, tr.y + 16.0, 28.0, 28.0);
+        let xr = f.interact(id(&format!("home/forget/{i}")), x);
+        if (res.hovered || xr.hovered || !item.found) && inside {
+            f.put(
+                Quad::rect(x.x, x.y, x.w, x.h, if xr.hovered { t.line } else { t.card })
+                    .radius(14.0),
+            );
+            f.icon("M7 7l10 10M17 7 7 17", x.x + 5.0, x.y + 5.0, 18.0, t.ink);
+            if xr.hovered {
+                f.tooltip(
+                    id(&format!("home/forget/{i}")),
+                    "Remove from the list (the file stays)",
+                    x,
+                );
+            }
+        }
+        if xr.clicked && inside {
+            s.actions.push(Action::File(format!(
+                "{}{}",
+                files::FORGET_RECENT,
+                item.path.to_string_lossy()
+            )));
+        } else if res.clicked && item.found && inside {
+            s.actions.push(Action::File(format!(
+                "{}{}",
+                files::OPEN_RECENT,
+                item.path.to_string_lossy()
+            )));
+        }
+    }
+}

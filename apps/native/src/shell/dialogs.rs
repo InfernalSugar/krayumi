@@ -1,0 +1,1111 @@
+//! The app's own windows, each a modal card over the window (the design has none of them:
+//! they're made in its language): New project (the current app's templates, Custom sizes and
+//! frame rates), Settings, About (version, credits, the licences of what's built in),
+//! Versions (File › Versions…) and Project settings.
+
+use pencilpilot_gpu::Quad;
+use pencilpilot_ui::text::Style;
+use pencilpilot_ui::theme::alpha;
+use pencilpilot_ui::ui::{Frame, Kind, Rect, id};
+
+use crate::settings::{
+    AUTOSAVE_CHOICES, FPS_MAX, SIDE_MAX, SIDE_MIN, Settings, Theme, UI_SCALES, VERSIONS_MAX, Wheel,
+    ZOOM_SPEEDS,
+};
+use crate::shell::engine::files::{self, listing};
+use crate::shell::home::{TEMPLATES, new_action};
+use crate::shell::kit::{self, subtle, well};
+use crate::state::{Action, State};
+
+/// Every window's state (in [`State::dialogs`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DialogsUi {
+    pub new_project: NewProject,
+    pub settings: SettingsWin,
+    pub about: About,
+    pub project: ProjectSettings,
+    /// File › Versions… showed at the last pass
+    pub versions_was: bool,
+}
+
+/// The New project window.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NewProject {
+    pub open: bool,
+    was: bool,
+    /// Custom's fields showing
+    pub custom: bool,
+    pub width: String,
+    pub height: String,
+    pub fps: String,
+}
+
+impl NewProject {
+    /// Opened, Custom's fields on Settings' new-project size.
+    pub fn show(&mut self, s: &Settings) {
+        self.open = true;
+        self.custom = false;
+        self.width = s.new_width.to_string();
+        self.height = s.new_height.to_string();
+        self.fps = s.new_fps.to_string();
+    }
+
+    /// Custom's size and rate, if they're within what a project takes.
+    pub fn parsed(&self) -> Option<(u32, u32, u32)> {
+        files::parse_size(&format!(
+            "{}x{}@{}",
+            self.width.trim(),
+            self.height.trim(),
+            self.fps.trim()
+        ))
+    }
+}
+
+/// The Settings window.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SettingsWin {
+    pub open: bool,
+    was: bool,
+    /// the section showing (see [`SECTIONS`])
+    pub section: usize,
+    /// the new-project fields being typed
+    fields: Option<[String; 3]>,
+}
+
+/// The About window.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct About {
+    pub open: bool,
+    was: bool,
+    /// the licences showing (rather than the credits)
+    pub licences: bool,
+}
+
+/// The Project settings window.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ProjectSettings {
+    pub open: bool,
+    was: bool,
+    pub fps: String,
+}
+
+pub const SECTIONS: [&str; 4] = ["General", "Pen and canvas", "Files", "Drawing together"];
+
+/// The windows that are up (drawn last, over everything), filling `win`.
+pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
+    new_project(f, win, s);
+    settings(f, win, s);
+    about(f, win, s);
+    versions(f, win, s);
+    project_settings(f, win, s);
+}
+
+// ---- New project ----
+
+const NEW_SIZE: (f32, f32) = (640.0, 468.0);
+
+fn new_project(f: &mut Frame, win: Rect, s: &mut State) {
+    let mut open = s.dialogs.new_project.open;
+    let mut was = s.dialogs.new_project.was;
+    let mut picked: Option<Action> = None;
+    let np = &mut s.dialogs.new_project;
+    let h = if np.custom {
+        NEW_SIZE.1 + 118.0
+    } else {
+        NEW_SIZE.1
+    };
+    kit::modal(
+        f,
+        "dialog/new",
+        &mut open,
+        &mut was,
+        win,
+        (NEW_SIZE.0, h),
+        "New project",
+        |f| {
+            let t = f.theme();
+            let area = f.remaining();
+            let (cols, tw, th) = (3usize, (area.w - 24.0) / 3.0, 108.0);
+            let rows = (TEMPLATES.len() + 1).div_ceil(cols);
+            let grid = f.alloc(0.0, rows as f32 * (th + 12.0) - 12.0);
+            for i in 0..=TEMPLATES.len() {
+                let r = Rect::new(
+                    grid.x + (i % cols) as f32 * (tw + 12.0),
+                    grid.y + (i / cols) as f32 * (th + 12.0),
+                    tw,
+                    th,
+                );
+                let res = f.interact(id(&format!("dialog/new/{i}")), r);
+                let on = i == TEMPLATES.len() && np.custom;
+                let bg = if on || res.held {
+                    well()
+                } else if res.hovered {
+                    crate::shell::header::mix(t.card, t.ink, 0.04)
+                } else {
+                    t.card
+                };
+                f.put(
+                    Quad::rect(r.x, r.y, r.w, r.h, bg)
+                        .radius(18.0)
+                        .border(if on { 2.0 } else { 1.0 }, if on { t.ink } else { t.line }),
+                );
+                let (name, note) = match TEMPLATES.get(i) {
+                    Some(tp) => {
+                        let k = 36.0 / tp.width.max(tp.height) as f32;
+                        let (sw, sh) = (tp.width as f32 * k, tp.height as f32 * k);
+                        let (cx, cy) = (r.x + 14.0 + 18.0, r.y + 14.0 + 18.0);
+                        f.put(
+                            Quad::rect(cx - sw / 2.0, cy - sh / 2.0, sw, sh, t.card)
+                                .radius(3.0)
+                                .border(2.0, t.ink),
+                        );
+                        (tp.name, tp.note)
+                    }
+                    None => {
+                        let l = f.lay_out("+", &Style::display(28.0, t.ink).weight(700), None);
+                        f.put_text(&l, r.x + 22.0, r.y + 14.0 + (36.0 - l.height) / 2.0);
+                        ("Custom", "Any size and frame rate")
+                    }
+                };
+                kit::put_line(
+                    f,
+                    name,
+                    r.x + 14.0,
+                    r.y + 60.0,
+                    14.0,
+                    t.ink,
+                    700,
+                    Some(r.w - 28.0),
+                );
+                kit::put_line(
+                    f,
+                    note,
+                    r.x + 14.0,
+                    r.y + 80.0,
+                    12.0,
+                    subtle(),
+                    500,
+                    Some(r.w - 28.0),
+                );
+                if res.clicked {
+                    match TEMPLATES.get(i) {
+                        Some(tp) => picked = Some(tp.action()),
+                        None => np.custom = !np.custom,
+                    }
+                }
+            }
+            if np.custom {
+                let row = f.alloc(0.0, 72.0);
+                let fw = (row.w - 2.0 * 12.0 - 120.0) / 3.0;
+                let fields: [(&str, &mut String); 3] = [
+                    ("Width (px)", &mut np.width),
+                    ("Height (px)", &mut np.height),
+                    ("Frames a second", &mut np.fps),
+                ];
+                for (k, (label, v)) in fields.into_iter().enumerate() {
+                    let x = row.x + k as f32 * (fw + 12.0);
+                    kit::put_line(f, label, x, row.y, 12.0, subtle(), 600, None);
+                    f.column_in(Rect::new(x, row.y + 22.0, fw, 44.0), 0.0, |f| {
+                        f.text_field(&format!("dialog/new/field/{k}"), v, "", fw);
+                    });
+                }
+                let ok = np.parsed();
+                let cr = Rect::new(row.right() - 108.0, row.y + 22.0, 108.0, 44.0);
+                if kit::pill(
+                    f,
+                    "dialog/new/create",
+                    cr,
+                    "Create",
+                    Kind::Primary,
+                    ok.is_some(),
+                ) && let Some((w, h, fps)) = ok
+                {
+                    picked = Some(new_action(w, h, fps));
+                }
+                // Enter in a field creates it too
+                if ok.is_some() && f.take_key("Return", false) {
+                    let (w, h, fps) = ok.unwrap_or_default();
+                    picked = Some(new_action(w, h, fps));
+                }
+                let why = if ok.is_some() {
+                    String::new()
+                } else {
+                    format!("Sides {SIDE_MIN}–{SIDE_MAX} px, 1–{FPS_MAX} frames a second.")
+                };
+                kit::text(f, &why, 12.0, t.coral, 600);
+            }
+        },
+    );
+    if picked.is_some() {
+        open = false;
+        was = false;
+        f.close();
+        f.unfocus();
+    }
+    s.dialogs.new_project.open = open;
+    s.dialogs.new_project.was = was;
+    if let Some(a) = picked {
+        s.actions.push(a);
+    }
+}
+
+// ---- Settings ----
+
+const SETTINGS_SIZE: (f32, f32) = (980.0, 640.0);
+
+fn settings(f: &mut Frame, win: Rect, s: &mut State) {
+    let mut open = s.dialogs.settings.open;
+    let mut was = s.dialogs.settings.was;
+    let mut about = false;
+    let st = &mut s.settings;
+    let sw = &mut s.dialogs.settings;
+    kit::modal(
+        f,
+        "dialog/settings",
+        &mut open,
+        &mut was,
+        win,
+        SETTINGS_SIZE,
+        "Settings",
+        |f| {
+            let t = f.theme();
+            let area = f.remaining();
+            // the sections, down the left
+            let nav = Rect::new(area.x, area.y, 196.0, area.h);
+            for (i, name) in SECTIONS.iter().enumerate() {
+                let r = Rect::new(nav.x, nav.y + i as f32 * 48.0, nav.w, 44.0);
+                let res = f.interact(id(&format!("dialog/settings/section/{i}")), r);
+                let on = sw.section == i;
+                let (bg, fg) = if on {
+                    (t.ink, t.on_ink)
+                } else if res.hovered {
+                    (well(), t.ink)
+                } else {
+                    (alpha(t.card, 0.0), t.ink)
+                };
+                f.put(Quad::rect(r.x, r.y, r.w, r.h, bg).radius(14.0));
+                kit::put_line(f, name, r.x + 16.0, r.y + 12.0, 14.0, fg, 600, None);
+                if res.clicked {
+                    sw.section = i;
+                }
+            }
+            let ar = Rect::new(nav.x, nav.bottom() - 44.0, nav.w, 44.0);
+            if kit::pill(
+                f,
+                "dialog/settings/about",
+                ar,
+                "About PencilPilot",
+                Kind::Ghost,
+                true,
+            ) {
+                about = true;
+            }
+            let body = Rect::new(nav.right() + 28.0, area.y, area.w - nav.w - 28.0, area.h);
+            f.column_in(body, 10.0, |f| match sw.section {
+                0 => general(f, st),
+                1 => pen(f, st),
+                2 => files_section(f, st, sw),
+                _ => together(f, st),
+            });
+        },
+    );
+    if about {
+        open = false;
+        was = false;
+        f.close();
+        s.dialogs.about.open = true;
+    }
+    if !open {
+        s.dialogs.settings.fields = None;
+    }
+    s.dialogs.settings.open = open;
+    s.dialogs.settings.was = was;
+}
+
+const ROW: f32 = 52.0;
+
+fn general(f: &mut Frame, st: &mut Settings) {
+    kit::setting(f, "Theme", "The paper stays white", ROW, |f, r| {
+        let mut i = match st.theme {
+            Theme::Light => 0,
+            Theme::Dark => 1,
+            Theme::System => 2,
+        };
+        if kit::choices(
+            f,
+            "settings/theme",
+            r,
+            &["Light", "Dark", "As the system"],
+            &mut i,
+        ) {
+            st.theme = [Theme::Light, Theme::Dark, Theme::System][i];
+        }
+    });
+    kit::setting(f, "Size of everything", "", ROW, |f, r| {
+        let names = ["80%", "90%", "100%", "110%", "125%", "150%"];
+        let mut i = UI_SCALES
+            .iter()
+            .position(|v| *v == st.ui_scale)
+            .unwrap_or(2);
+        if kit::choices(f, "settings/scale", r, &names, &mut i) {
+            st.ui_scale = UI_SCALES[i];
+        }
+    });
+    kit::setting(
+        f,
+        "Left-handed",
+        "Tools on the right, the panels on the left",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/left", r, &mut st.left_handed);
+        },
+    );
+    kit::setting(
+        f,
+        "Tooltips",
+        "Notes when the pointer rests on a button",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/tooltips", r, &mut st.tooltips);
+        },
+    );
+    kit::setting(
+        f,
+        "Ask “Save first?”",
+        "Off: unsaved work is kept in a recovery copy",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/ask", r, &mut st.ask_to_save);
+        },
+    );
+    kit::setting(
+        f,
+        "Sound when stepping",
+        "A snippet of the sound plays frame by frame",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/scrub", r, &mut st.scrub_sound);
+        },
+    );
+    kit::setting(f, "Open the last project at start", "", ROW, |f, r| {
+        kit::switch(f, "settings/reopen", r, &mut st.reopen_last);
+    });
+    kit::setting(
+        f,
+        "Recent projects shown",
+        "On the start page",
+        ROW,
+        |f, r| {
+            let counts = [0u32, 6, 12, 24, 30];
+            let names = ["None", "6", "12", "24", "30"];
+            let mut i = counts
+                .iter()
+                .position(|c| *c == st.recent_count)
+                .unwrap_or(2);
+            if kit::choices(f, "settings/recent", r, &names, &mut i) {
+                st.recent_count = counts[i];
+            }
+        },
+    );
+}
+
+fn pen(f: &mut Frame, st: &mut Settings) {
+    kit::setting(
+        f,
+        "Pen pressure and tilt",
+        "Off: every stroke at a steady medium pressure",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/pressure", r, &mut st.pen_pressure);
+        },
+    );
+    kit::setting(
+        f,
+        "Scroll wheel",
+        "Over the canvas (Ctrl and the wheel zoom either way)",
+        ROW,
+        |f, r| {
+            let mut i = (st.wheel == Wheel::Zoom) as usize;
+            if kit::choices(f, "settings/wheel", r, &["Moves the view", "Zooms"], &mut i) {
+                st.wheel = [Wheel::Scroll, Wheel::Zoom][i];
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Zoom towards the pointer",
+        "Off: towards the middle",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/zoom-pointer", r, &mut st.zoom_to_pointer);
+        },
+    );
+    kit::setting(
+        f,
+        "Zoom speed",
+        "How far each wheel step zooms",
+        ROW,
+        |f, r| {
+            let names = ["Slowest", "Slow", "Normal", "Fast", "Fastest"];
+            let mut i = ZOOM_SPEEDS
+                .iter()
+                .position(|v| *v == st.zoom_speed)
+                .unwrap_or(2);
+            if kit::choices(f, "settings/zoom-speed", r, &names, &mut i) {
+                st.zoom_speed = ZOOM_SPEEDS[i];
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Steady lines",
+        "The stroke trails the pen, smoothing its wobble",
+        ROW,
+        |f, r| {
+            let t = f.theme();
+            let w = (r.w - 64.0).min(300.0);
+            f.row_in(
+                Rect::new(r.x, r.y + (r.h - 28.0) / 2.0, r.w, 28.0),
+                12.0,
+                |f| {
+                    let mut v = st.steady_lines;
+                    if f.slider("settings/steady", &mut v, 0.0, 100.0, w).changed {
+                        st.steady_lines = v.round();
+                    }
+                    let l = f.lay_out(
+                        &format!("{}%", st.steady_lines.round()),
+                        &Style::body(13.0, t.ink).weight(600),
+                        None,
+                    );
+                    let lr = f.alloc(l.width, 28.0);
+                    f.put_text(&l, lr.x, lr.y + (28.0 - l.height) / 2.0);
+                },
+            );
+        },
+    );
+}
+
+fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
+    let t = f.theme();
+    kit::setting(
+        f,
+        "Recovery copy",
+        "How often unsaved work is copied, to recover after a crash",
+        ROW,
+        |f, r| {
+            let names = ["Never", "10 s", "20 s", "1 min", "5 min"];
+            let mut i = AUTOSAVE_CHOICES
+                .iter()
+                .position(|v| *v == st.autosave_seconds)
+                .unwrap_or(2);
+            if kit::choices(f, "settings/autosave", r, &names, &mut i) {
+                st.autosave_seconds = AUTOSAVE_CHOICES[i];
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Versions kept",
+        "Each save keeps the file it replaces (File › Versions…)",
+        ROW,
+        |f, r| {
+            let w = (r.w - 64.0).min(300.0);
+            f.row_in(
+                Rect::new(r.x, r.y + (r.h - 28.0) / 2.0, r.w, 28.0),
+                12.0,
+                |f| {
+                    let mut v = st.versions_kept as f32;
+                    if f.slider("settings/versions", &mut v, 0.0, VERSIONS_MAX as f32, w)
+                        .changed
+                    {
+                        st.versions_kept = v.round() as u32;
+                    }
+                    let text = match st.versions_kept {
+                        0 => "None".to_string(),
+                        n => n.to_string(),
+                    };
+                    let l = f.lay_out(&text, &Style::body(13.0, t.ink).weight(600), None);
+                    let lr = f.alloc(l.width, 28.0);
+                    f.put_text(&l, lr.x, lr.y + (28.0 - l.height) / 2.0);
+                },
+            );
+        },
+    );
+    // new projects: three fields, kept once they're right
+    let fields = sw.fields.get_or_insert_with(|| {
+        [
+            st.new_width.to_string(),
+            st.new_height.to_string(),
+            st.new_fps.to_string(),
+        ]
+    });
+    kit::setting(
+        f,
+        "New projects",
+        "Width × height (px) and frames a second",
+        ROW,
+        |f, r| {
+            let fw = ((r.w - 2.0 * 8.0) / 3.0).min(96.0);
+            for (k, v) in fields.iter_mut().enumerate() {
+                let x = r.x + k as f32 * (fw + 8.0);
+                f.column_in(Rect::new(x, r.y + (r.h - 44.0) / 2.0, fw, 44.0), 0.0, |f| {
+                    f.text_field(&format!("settings/new/{k}"), v, "", fw);
+                });
+            }
+        },
+    );
+    if let Some((w, h, fps)) = files::parse_size(&format!(
+        "{}x{}@{}",
+        fields[0].trim(),
+        fields[1].trim(),
+        fields[2].trim()
+    )) {
+        (st.new_width, st.new_height, st.new_fps) = (w, h, fps);
+    } else {
+        kit::text(
+            f,
+            &format!("Sides {SIDE_MIN}–{SIDE_MAX} px, 1–{FPS_MAX} frames a second."),
+            12.0,
+            t.coral,
+            600,
+        );
+    }
+    f.alloc(0.0, 6.0);
+    kit::text(f, "Where the app keeps its files", 14.0, t.ink, 600);
+    for (what, dir) in [
+        ("Settings and recent projects", crate::paths::config_dir()),
+        ("Recovery copies and versions", crate::paths::state_dir()),
+    ] {
+        kit::text(
+            f,
+            &format!("{what}: {}", dir.display()),
+            12.0,
+            subtle(),
+            500,
+        );
+    }
+}
+
+fn together(f: &mut Frame, st: &mut Settings) {
+    let t = f.theme();
+    kit::setting(
+        f,
+        "Your name",
+        "What the others see when you draw together",
+        ROW,
+        |f, r| {
+            let w = r.w.min(320.0);
+            f.column_in(
+                Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, w, 44.0),
+                0.0,
+                |f| {
+                    let mut name = st.share_name.clone();
+                    if f.text_field("settings/share-name", &mut name, "Your name", w)
+                        .changed
+                    {
+                        st.share_name = name.chars().take(40).collect();
+                    }
+                },
+            );
+        },
+    );
+    kit::text(
+        f,
+        "This computer is the same member as in the current app: the others still know you.",
+        12.0,
+        subtle(),
+        500,
+    );
+    let _ = t;
+}
+
+// ---- About and the licences ----
+
+/// The licences of everything built into the app (generated: `tools/licences/notices.sh`).
+pub const NOTICES: &str = include_str!("../../licences/third-party.txt");
+
+const ABOUT_SIZE: (f32, f32) = (680.0, 640.0);
+
+/// The credits, a paragraph each: (heading, text).
+pub const CREDITS: &[(&str, &str)] = &[
+    (
+        "Brushes",
+        "The six brushes built in come from packs released under CC0 (no rights reserved): \
+         2B pencil, Liner, Airbrush and the Eraser from David Revoy’s Brushkit for MyPaint; \
+         the Marker from Aotz, by Anderson Prado; the Rough pencil is PencilPilot’s own, made \
+         from Revoy’s 2B pencil. They paint with a port of the MyPaint brush engine.",
+    ),
+    (
+        "Fonts",
+        "Bricolage Grotesque and Inter, under the SIL Open Font License 1.1.",
+    ),
+    (
+        "Video",
+        "Video export uses the FFmpeg installed on this computer. It isn’t part of \
+         PencilPilot: its own licence applies (LGPL or GPL, as it was built).",
+    ),
+];
+
+fn about(f: &mut Frame, win: Rect, s: &mut State) {
+    let mut open = s.dialogs.about.open;
+    let mut was = s.dialogs.about.was;
+    let a = &mut s.dialogs.about;
+    kit::modal(
+        f,
+        "dialog/about",
+        &mut open,
+        &mut was,
+        win,
+        ABOUT_SIZE,
+        if a.licences {
+            "Licences"
+        } else {
+            "About PencilPilot"
+        },
+        |f| {
+            let t = f.theme();
+            if a.licences {
+                let area = f.remaining();
+                let back = Rect::new(area.x, area.y, kit::pill_width(f, "Back"), 44.0);
+                if kit::pill(f, "dialog/about/back", back, "Back", Kind::Secondary, true) {
+                    a.licences = false;
+                }
+                f.alloc(0.0, 44.0);
+                let view = f.remaining();
+                notices_view(f, view);
+                return;
+            }
+            let row = f.alloc(0.0, 56.0);
+            f.put(Quad::rect(row.x, row.y + 6.0, 44.0, 44.0, t.coral).radius(14.0));
+            f.icon(
+                crate::shell::header::PENCIL,
+                row.x + 12.0,
+                row.y + 18.0,
+                20.0,
+                t.on_coral,
+            );
+            kit::put_line(
+                f,
+                "PencilPilot",
+                row.x + 60.0,
+                row.y + 6.0,
+                20.0,
+                t.ink,
+                800,
+                None,
+            );
+            kit::put_line(
+                f,
+                &format!("Version {} · beta, native", env!("CARGO_PKG_VERSION")),
+                row.x + 60.0,
+                row.y + 32.0,
+                13.0,
+                subtle(),
+                600,
+                None,
+            );
+            kit::text(
+                f,
+                "A drawing and frame-by-frame animation app.",
+                14.0,
+                t.ink,
+                500,
+            );
+            for (h, body) in CREDITS {
+                f.alloc(0.0, 2.0);
+                kit::text(f, h, 14.0, t.ink, 700);
+                kit::text(f, body, 13.0, subtle(), 500);
+            }
+            f.alloc(0.0, 2.0);
+            kit::text(
+                f,
+                &format!(
+                    "Built from {} open-source Rust crates. Their licences come with the app.",
+                    notice_count()
+                ),
+                13.0,
+                subtle(),
+                500,
+            );
+            if kit::button(
+                f,
+                "dialog/about/licences",
+                "Licences",
+                Kind::Secondary,
+                true,
+            ) {
+                a.licences = true;
+            }
+        },
+    );
+    if !open {
+        s.dialogs.about.licences = false;
+    }
+    s.dialogs.about.open = open;
+    s.dialogs.about.was = was;
+}
+
+/// How many crates the notices name.
+pub fn notice_count() -> usize {
+    NOTICES
+        .lines()
+        .filter(|l| l.starts_with("- ") && l.contains(" (") && l.ends_with(')'))
+        .count()
+}
+
+/// The notices, scrolled; only the lines in view are laid out.
+fn notices_view(f: &mut Frame, view: Rect) {
+    let t = f.theme();
+    const LINE: f32 = 17.0;
+    let lines: Vec<&str> = NOTICES.lines().collect();
+    let content = lines.len() as f32 * LINE;
+    let key = "dialog/about/notices";
+    let max = (content - view.h).max(0.0);
+    let mut off = f.value(key, 0.0).clamp(0.0, max);
+    let p = f.pointer();
+    if p.scroll != 0.0 && view.contains(p.x, p.y) {
+        off = (off + p.scroll).clamp(0.0, max);
+    }
+    f.set_value(key, off);
+    f.put(Quad::rect(view.x, view.y, view.w, view.h, well()).radius(14.0));
+    let start = f.here();
+    let first = (off / LINE).floor() as usize;
+    let last = (((off + view.h) / LINE).ceil() as usize + 1).min(lines.len());
+    for (i, l) in lines.iter().enumerate().take(last).skip(first) {
+        let y = view.y + 8.0 + i as f32 * LINE - off;
+        let (size, weight, color) = if l.starts_with("## ") || l.starts_with("# ") {
+            (13.0, 700, t.ink)
+        } else {
+            (12.0, 500, subtle())
+        };
+        let text = l.trim_start_matches('#').trim_start();
+        kit::put_line(f, text, view.x + 14.0, y, size, color, weight, None);
+    }
+    f.clip_from(start, view.inset(4.0));
+    if max > 0.0 {
+        let bar_h = (view.h * view.h / content).max(24.0);
+        let by = view.y + (view.h - bar_h) * off / max;
+        f.put(Quad::rect(view.right() - 8.0, by, 4.0, bar_h, alpha(t.ink, 0.25)).radius(2.0));
+    }
+}
+
+// ---- Versions (File › Versions…) ----
+
+const VERSIONS_SIZE: (f32, f32) = (620.0, 600.0);
+
+fn versions(f: &mut Frame, win: Rect, s: &mut State) {
+    let mut open = s.project.versions_open;
+    let mut was = s.dialogs.versions_was;
+    let mut picked = None;
+    let list = s.project.versions.clone();
+    let name = s.project.name.clone();
+    let kept = s.settings.versions_kept;
+    kit::modal(
+        f,
+        "dialog/versions",
+        &mut open,
+        &mut was,
+        win,
+        VERSIONS_SIZE,
+        "Versions",
+        |f| {
+            let t = f.theme();
+            kit::text(
+                f,
+                &format!(
+                    "Each save of {name} keeps the file it replaces ({}). One opens as {name}, \
+                     its changes unsaved.",
+                    match kept {
+                        0 => "none are kept now: Settings › Files".to_string(),
+                        n => format!("the newest {n}"),
+                    }
+                ),
+                13.0,
+                subtle(),
+                500,
+            );
+            let Some(list) = list else {
+                kit::text(f, "…", 14.0, subtle(), 500);
+                return;
+            };
+            if list.is_empty() {
+                kit::text(f, "No earlier versions yet.", 14.0, t.ink, 600);
+                return;
+            }
+            let view = f.remaining();
+            const ROW_H: f32 = 76.0;
+            let content = list.len() as f32 * ROW_H;
+            let key = "dialog/versions/scroll";
+            let max = (content - view.h).max(0.0);
+            let mut off = f.value(key, 0.0).clamp(0.0, max);
+            let p = f.pointer();
+            if p.scroll != 0.0 && view.contains(p.x, p.y) {
+                off = (off + p.scroll).clamp(0.0, max);
+            }
+            f.set_value(key, off);
+            let start = f.here();
+            let now = std::time::SystemTime::now();
+            for (i, v) in list.iter().enumerate() {
+                let y = view.y + i as f32 * ROW_H - off;
+                if y + ROW_H < view.y || y > view.bottom() {
+                    continue;
+                }
+                let row = Rect::new(view.x, y, view.w, 64.0);
+                kit::thumb(
+                    f,
+                    &format!("versions/{}", v.path.display()),
+                    Rect::new(row.x, row.y, 88.0, 64.0),
+                    v.thumb.as_ref(),
+                    12.0,
+                );
+                let when = v
+                    .modified
+                    .map_or_else(String::new, |m| listing::ago(m, now));
+                kit::put_line(
+                    f,
+                    &when,
+                    row.x + 104.0,
+                    row.y + 10.0,
+                    15.0,
+                    t.ink,
+                    700,
+                    None,
+                );
+                let mut d = vec![listing::bytes(v.bytes)];
+                if let Some((w, h)) = v.size {
+                    d.insert(0, format!("{w} × {h}"));
+                }
+                kit::put_line(
+                    f,
+                    &d.join(" · "),
+                    row.x + 104.0,
+                    row.y + 34.0,
+                    13.0,
+                    subtle(),
+                    500,
+                    None,
+                );
+                let ow = kit::pill_width(f, "Open");
+                let inside = view.contains(f.pointer().x, f.pointer().y);
+                if kit::pill(
+                    f,
+                    &format!("dialog/versions/{i}"),
+                    Rect::new(row.right() - ow, row.y + 10.0, ow, 44.0),
+                    "Open",
+                    Kind::Secondary,
+                    true,
+                ) && inside
+                {
+                    picked = Some(v.path.clone());
+                }
+            }
+            f.clip_from(start, view);
+        },
+    );
+    if picked.is_some() {
+        open = false;
+        was = false;
+        f.close();
+    }
+    s.project.versions_open = open;
+    s.dialogs.versions_was = was;
+    if let Some(p) = picked {
+        s.actions.push(Action::File(format!(
+            "{}{}",
+            files::OPEN_VERSION,
+            p.to_string_lossy()
+        )));
+    }
+}
+
+// ---- Project settings ----
+
+const PROJECT_SIZE: (f32, f32) = (560.0, 380.0);
+
+/// File › Project settings…'s frame rates offered as buttons.
+const RATES: [u32; 6] = [8, 12, 15, 24, 25, 30];
+
+fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
+    let mut open = s.dialogs.project.open;
+    let mut was = s.dialogs.project.was;
+    let (w, h) = (s.view.doc_w, s.view.doc_h);
+    let name = s.project.name.clone();
+    let mut fps = s.fps;
+    let sharing = s.together.live();
+    let p = &mut s.dialogs.project;
+    kit::modal(
+        f,
+        "dialog/project",
+        &mut open,
+        &mut was,
+        win,
+        PROJECT_SIZE,
+        "Project settings",
+        |f| {
+            let t = f.theme();
+            kit::setting(f, "Project", "", ROW, |f, r| {
+                kit::put_line(f, &name, r.x, r.y + 16.0, 14.0, t.ink, 600, None);
+            });
+            kit::setting(
+                f,
+                "Canvas",
+                "Its size changes with Canvas size, still to come",
+                ROW,
+                |f, r| {
+                    kit::put_line(
+                        f,
+                        &format!("{w} × {h} px"),
+                        r.x,
+                        r.y + 16.0,
+                        14.0,
+                        t.ink,
+                        600,
+                        None,
+                    );
+                },
+            );
+            kit::setting(f, "Frames a second", "", ROW, |f, r| {
+                let names: Vec<String> = RATES.iter().map(|r| r.to_string()).collect();
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                let mut i = RATES.iter().position(|r| *r == fps).unwrap_or(usize::MAX);
+                let mut picked = i;
+                if kit::choices(f, "project/fps", r, &names, &mut picked) && picked != i {
+                    i = picked;
+                    fps = RATES[i];
+                    p.fps = fps.to_string();
+                }
+            });
+            kit::setting(f, "Or any rate", "1–60", ROW, |f, r| {
+                f.column_in(
+                    Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, 96.0, 44.0),
+                    0.0,
+                    |f| {
+                        if f.text_field("project/fps-field", &mut p.fps, "", 96.0)
+                            .changed
+                            && let Ok(v) = p.fps.trim().parse::<u32>()
+                            && (1..=FPS_MAX).contains(&v)
+                        {
+                            fps = v;
+                        }
+                    },
+                );
+            });
+            if sharing {
+                kit::text(
+                    f,
+                    "Drawing together: the others see the new rate as you change it.",
+                    12.0,
+                    subtle(),
+                    500,
+                );
+            }
+        },
+    );
+    s.dialogs.project.open = open;
+    s.dialogs.project.was = was;
+    if fps != s.fps {
+        s.fps = fps;
+    }
+}
+
+/// Opens Project settings on the project's own values.
+pub fn open_project_settings(s: &mut State) {
+    s.dialogs.project.open = true;
+    s.dialogs.project.fps = s.fps.to_string();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every crate built into the app (what `cargo tree` says the Linux build has, its
+    /// normal dependencies, not the workspace's own), by name and version.
+    fn built_in() -> Option<std::collections::BTreeSet<(String, String)>> {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let out = std::process::Command::new(env!("CARGO"))
+            .args([
+                "tree",
+                "-p",
+                "pencilpilot-native",
+                "-e",
+                "normal",
+                "--target",
+                "x86_64-unknown-linux-gnu",
+                "--prefix",
+                "none",
+                "--offline",
+                "--locked",
+                "-f",
+                "{p}",
+            ])
+            .current_dir(root)
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        Some(
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                // (the workspace's own crates have a path: "(/…)")
+                .filter(|l| !l.contains("(/"))
+                .filter_map(|l| {
+                    let mut w = l.split_whitespace();
+                    let name = w.next()?;
+                    let v = w.next()?.strip_prefix('v')?;
+                    (!name.starts_with("pencilpilot-")).then(|| (name.to_string(), v.to_string()))
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn the_notices_name_every_crate_built_in() {
+        let listed: std::collections::BTreeSet<(String, String)> = NOTICES
+            .lines()
+            .filter_map(|l| {
+                let rest = l.strip_prefix("- ")?;
+                let (name, rest) = rest.split_once(' ')?;
+                let (version, _) = rest.split_once(" (")?;
+                Some((name.to_string(), version.to_string()))
+            })
+            .collect();
+        let Some(built) = built_in() else {
+            eprintln!("skipped: cargo metadata didn't run (offline, crates not downloaded)");
+            return;
+        };
+        let missing: Vec<_> = built.difference(&listed).collect();
+        assert!(
+            missing.is_empty(),
+            "not in apps/native/licences/third-party.txt (run tools/licences/notices.sh): {missing:?}"
+        );
+        assert!(notice_count() >= built.len());
+        for font in ["Bricolage Grotesque", "Inter"] {
+            assert!(NOTICES.contains(&format!("## The font {font} (OFL-1.1)")));
+        }
+    }
+
+    #[test]
+    fn the_credits_name_each_built_in_brush_and_its_licence() {
+        let all: String = CREDITS.iter().map(|(_, t)| *t).collect();
+        for (name, _) in crate::shell::engine::BRUSH_NAMES {
+            assert!(all.contains(name), "{name} isn't credited");
+        }
+        assert!(all.contains("CC0"));
+        assert!(all.contains("FFmpeg"));
+    }
+
+    #[test]
+    fn new_projects_take_the_current_apps_sizes() {
+        let mut np = NewProject::default();
+        np.show(&Settings::default());
+        assert_eq!(np.parsed(), Some((1920, 1080, 24)));
+        np.width = "63".into();
+        assert_eq!(np.parsed(), None);
+        np.width = "8192".into();
+        np.fps = "61".into();
+        assert_eq!(np.parsed(), None);
+        np.fps = " 60 ".into();
+        assert_eq!(np.parsed(), Some((8192, 1080, 60)));
+    }
+}

@@ -1,43 +1,16 @@
-//! Recent files (`$XDG_CONFIG_HOME/pencilpilot/recent`: a path a line, newest first) and
-//! where the app keeps its state (`$XDG_STATE_HOME/pencilpilot`).
+//! Recent files (`recent` in the config folder: a path a line, newest first).
 
 use std::path::{Path, PathBuf};
 
-/// The most recent files kept.
-pub const MAX: usize = 10;
-
 #[cfg(test)]
-thread_local! {
-    /// (checks: a folder of a check's own, instead of the one all share)
-    pub static TEST_HOME: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
-}
+pub use crate::paths::TEST_HOME;
+pub use crate::paths::{config_dir, state_dir};
 
-fn home_dir(var: &str, fallback: &str) -> PathBuf {
-    #[cfg(test)]
-    {
-        // (checks never touch the real ones)
-        let _ = (var, fallback);
-        if let Some(d) = TEST_HOME.with(|h| h.borrow().clone()) {
-            return d;
-        }
-        std::env::temp_dir().join(format!("pencilpilot-test-{}", std::process::id()))
-    }
-    #[cfg(not(test))]
-    match std::env::var_os(var) {
-        Some(v) if !v.is_empty() => PathBuf::from(v),
-        _ => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(fallback),
-    }
-}
+/// The most recent files kept (Settings says how many the start page shows).
+pub const MAX: usize = crate::settings::RECENT_MAX as usize;
 
-pub fn config_dir() -> PathBuf {
-    home_dir("XDG_CONFIG_HOME", ".config").join("pencilpilot")
-}
-
-pub fn state_dir() -> PathBuf {
-    home_dir("XDG_STATE_HOME", ".local/state").join("pencilpilot")
-}
-
-fn file() -> PathBuf {
+/// The list's file.
+pub fn file() -> PathBuf {
     config_dir().join("recent")
 }
 
@@ -57,10 +30,10 @@ pub fn load() -> Vec<PathBuf> {
     v
 }
 
-/// `path` first in the list (saved); the list.
+/// `path` first in the list (saved); the list (of those still there).
 pub fn add(path: &Path) -> Vec<PathBuf> {
     let p = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let mut v = load();
+    let mut v = load_all();
     v.retain(|x| *x != p);
     v.insert(0, p);
     v.truncate(MAX);
@@ -68,13 +41,39 @@ pub fn add(path: &Path) -> Vec<PathBuf> {
         .iter()
         .map(|p| format!("{}\n", p.to_string_lossy()))
         .collect();
-    let f = file();
-    if let Some(d) = f.parent() {
-        let _ = std::fs::create_dir_all(d);
+    let _ = crate::paths::write_atomic(&file(), text.as_bytes());
+    load()
+}
+
+/// `path` taken off the list (the file stays); the list.
+pub fn remove(path: &Path) -> Vec<PathBuf> {
+    let mut v = load_all();
+    v.retain(|x| x != path);
+    let text: String = v
+        .iter()
+        .map(|p| format!("{}\n", p.to_string_lossy()))
+        .collect();
+    let _ = crate::paths::write_atomic(&file(), text.as_bytes());
+    load()
+}
+
+/// Every path on the list, there or not (the start page says which have gone).
+pub fn load_all() -> Vec<PathBuf> {
+    load_all_from(&file())
+}
+
+/// [`load_all`] from the list's file (another thread reads it so).
+pub fn load_all_from(file: &Path) -> Vec<PathBuf> {
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return Vec::new();
+    };
+    let mut v: Vec<PathBuf> = Vec::new();
+    for l in text.lines().filter(|l| !l.trim().is_empty()) {
+        let p = PathBuf::from(l);
+        if !v.contains(&p) {
+            v.push(p);
+        }
     }
-    let tmp = f.with_extension("saving");
-    if std::fs::write(&tmp, text).is_ok() {
-        let _ = std::fs::rename(&tmp, &f);
-    }
+    v.truncate(MAX);
     v
 }

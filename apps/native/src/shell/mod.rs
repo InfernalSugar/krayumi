@@ -6,31 +6,49 @@
 
 pub mod canvas;
 pub mod dialog;
+pub mod dialogs;
 pub mod engine;
 pub mod export_ui;
 pub mod header;
+pub mod home;
+pub mod kit;
 pub mod layout;
 pub mod panel;
+#[cfg(test)]
+mod screens_tests;
 pub mod strips;
 pub mod together_ui;
 pub mod tools;
 pub mod view;
 
-use pencilpilot_gpu::{Canvas, Compositor, DmabufImage, Gpu, Renderer2d};
+use pencilpilot_gpu::{Canvas, Compositor, FrameImage, Gpu, Renderer2d};
 use pencilpilot_ui::ui::{Frame, Rect, Ui};
 
+use crate::shell::engine::files;
 use crate::state::State;
 
 /// One pass of the whole shell. Returns the quad index the canvas goes in front of, and the
 /// canvas's rectangle (logical pixels) inside its card.
 pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, Rect) {
-    let r = layout::regions(width, height, s.workspace);
+    let win = Rect::new(0.0, 0.0, width, height);
+    if s.home.shown {
+        // the start page instead of the studio (the project stays open behind it)
+        home::build(f, win, s);
+        dialogs::build(f, win, s);
+        files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
+        return (f.mark(), Rect::default());
+    }
+    let r = layout::regions_for(width, height, s.workspace, s.settings.left_handed);
     header::build(f, r.header, s);
     if let Some(tr) = r.tools {
         tools::build(f, tr, s);
     }
     // the canvas's card; the drawing goes in front of it, the rest in front of the drawing
     let canvas = canvas::card(f, r.canvas, s);
+    if std::mem::take(&mut s.home.fit_view) {
+        // (back from the start page: the project fills its card)
+        s.view.reset(canvas);
+    }
     let mark = f.mark();
     canvas::overlays(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
@@ -38,7 +56,40 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     strips::build(f, r.strip, s);
     export_ui::build(f, s);
     together_ui::build(f, s);
+    dialogs::build(f, win, s);
     (mark, canvas)
+}
+
+/// The state for one of the app's own windows, by name (`--render home`, `new`,
+/// `settings`, `about`, `licences`), as a screenshot shows it: the start page with what it
+/// lists (the folders `PENCILPILOT_HOME` names, for screenshots), or the studio on the
+/// demo project with the window up. None for any other name.
+pub fn screen_state(name: &str) -> Option<State> {
+    let settings = crate::settings::load();
+    let mut s = match name {
+        "home" => State::start(settings),
+        "new" | "settings" | "about" | "licences" => {
+            let mut s = State::demo();
+            s.settings = settings;
+            s
+        }
+        _ => return None,
+    };
+    s.home.wait();
+    match name {
+        "new" => {
+            s.dialogs.new_project.show(&s.settings);
+            s.dialogs.new_project.custom = true;
+        }
+        "settings" => s.dialogs.settings.open = true,
+        "about" => s.dialogs.about.open = true,
+        "licences" => {
+            s.dialogs.about.open = true;
+            s.dialogs.about.licences = true;
+        }
+        _ => {}
+    }
+    Some(s)
 }
 
 /// The shell drawn off-screen at `width` × `height` (logical) and `scale`, as PNG: for
@@ -53,6 +104,9 @@ pub fn render_png(
     let gpu = Gpu::new()?;
     let mut r = Renderer2d::new(&gpu)?;
     let mut ui = Ui::new(scale);
+    let dark = dark_theme(&s.settings, None);
+    pencilpilot_ui::theme::set_dark(dark);
+    ui.theme = pencilpilot_ui::theme::Theme::of(dark);
     ui.text.wait_for_fonts();
     let (w, h) = (width as f32, height as f32);
     let mut mark = 0;
@@ -60,6 +114,10 @@ pub fn render_png(
     let mut e = engine::Engine::new(s.view.doc_w, s.view.doc_h);
     // the engine sets up the layers, drawings and thumbnails on its first tick
     e.tick(s, std::time::Instant::now());
+    // (a picture of a screen asks nothing: no recovery offered over it)
+    if !s.home.shown {
+        s.project.asking = None;
+    }
     ui.pass(&mut r, w, h, |f| {
         (mark, canvas_rect) = build(f, s, w, h);
     });
@@ -69,7 +127,7 @@ pub fn render_png(
     });
     let quads = ui.shown().to_vec();
     let (fw, fh) = ((w * scale).round() as u32, (h * scale).round() as u32);
-    let frame = DmabufImage::new(&gpu, fw, fh, &[])?;
+    let frame = FrameImage::offscreen(&gpu, fw, fh)?;
     // the document, as the engine shows it
     let mut canvas = Canvas::new(&gpu, s.view.doc_w, s.view.doc_h)?;
     match e.picture(s) {
@@ -201,6 +259,35 @@ fn upload_picture(
     }
 }
 
+/// Whether the interface is dark: Settings' theme, or as the system is (`system`: what it
+/// says, when known).
+pub fn dark_theme(s: &crate::settings::Settings, system: Option<bool>) -> bool {
+    match s.theme {
+        crate::settings::Theme::Light => false,
+        crate::settings::Theme::Dark => true,
+        crate::settings::Theme::System => system.unwrap_or(false),
+    }
+}
+
+/// Settings the interface keeps in its own places: Steady lines (the Brushes panel's
+/// slider) and the name others see (the Draw together dialog's field), both ways.
+/// (`kept`: the settings as last kept, to tell which side changed.)
+pub fn sync_settings(s: &mut State, kept: &crate::settings::Settings) {
+    if s.settings.steady_lines != kept.steady_lines {
+        s.panel.steady = s.settings.steady_lines;
+    } else if s.panel.steady != s.settings.steady_lines {
+        s.settings.steady_lines = s.panel.steady.clamp(0.0, 100.0).round();
+    }
+    if s.settings.share_name != kept.share_name {
+        s.together.name = s.settings.share_name.clone();
+    } else {
+        let name = s.together.name.trim();
+        if !name.is_empty() && name != s.settings.share_name {
+            s.settings.share_name = name.chars().take(40).collect();
+        }
+    }
+}
+
 /// What a held mouse button or pen is doing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Drag {
@@ -235,6 +322,96 @@ pub struct RunOptions {
     pub together: Option<engine::together::net::Start>,
     /// the name others see in a session
     pub name: Option<String>,
+    /// a check that starts on the start page (checks otherwise start on the demo project)
+    pub start_page: bool,
+}
+
+/// A pointer event moved from the window's logical pixels into the interface's (Settings'
+/// size of everything: the interface is laid out `k` times as big).
+fn to_shell(ev: pencilpilot_window::InputEvent, k: f64) -> pencilpilot_window::InputEvent {
+    use pencilpilot_window::{InputEvent, PointerEvent};
+    if k == 1.0 {
+        return ev;
+    }
+    match ev {
+        InputEvent::Pointer(PointerEvent::Move { x, y, time_ms }) => {
+            InputEvent::Pointer(PointerEvent::Move {
+                x: x / k,
+                y: y / k,
+                time_ms,
+            })
+        }
+        InputEvent::Pointer(PointerEvent::Enter { x, y }) => {
+            InputEvent::Pointer(PointerEvent::Enter { x: x / k, y: y / k })
+        }
+        InputEvent::Pointer(PointerEvent::Button {
+            button,
+            pressed,
+            x,
+            y,
+            time_ms,
+        }) => InputEvent::Pointer(PointerEvent::Button {
+            button,
+            pressed,
+            x: x / k,
+            y: y / k,
+            time_ms,
+        }),
+        InputEvent::Pointer(PointerEvent::Scroll {
+            dx,
+            dy,
+            wheel,
+            x,
+            y,
+            time_ms,
+        }) => InputEvent::Pointer(PointerEvent::Scroll {
+            dx,
+            dy,
+            wheel,
+            x: x / k,
+            y: y / k,
+            time_ms,
+        }),
+        InputEvent::Pen(mut p) => {
+            p.sample.x /= k;
+            p.sample.y /= k;
+            InputEvent::Pen(p)
+        }
+        other => other,
+    }
+}
+
+/// The state a run starts with: the start page (or the last project, if Settings says so),
+/// a project named on the command line, or for checks the demo project as before.
+pub fn first_state(opts: &RunOptions, check: bool) -> State {
+    let settings = if check {
+        // (checks run on the defaults: what's measured doesn't follow someone's settings)
+        crate::settings::Settings::default()
+    } else {
+        crate::settings::load()
+    };
+    let mut s = if let Some(p) = &opts.open {
+        let mut s = State::blank(settings);
+        s.project.startup = Some(std::path::PathBuf::from(p));
+        s
+    } else if check && !opts.start_page {
+        let mut s = State::demo();
+        s.settings = settings;
+        s
+    } else if settings.reopen_last
+        && !check
+        && let Some(last) = files::recent::load().into_iter().next()
+    {
+        let mut s = State::blank(settings);
+        s.project.startup = Some(last);
+        s
+    } else {
+        State::start(settings)
+    };
+    if let Some(w) = opts.workspace {
+        s.workspace = w;
+    }
+    s
 }
 
 /// A frame drawn, for `--stats`.
@@ -283,17 +460,38 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let started = std::time::Instant::now();
     let mut first_shown: Option<f64> = None;
     let (mut presented, mut drawn) = (0u64, 0u64);
+    let check = quit_after.is_some() || stats.is_some();
+    let mut s = first_state(&opts, check);
+    // (the start page's lists are read meanwhile, off this thread)
     let gpu = Gpu::new()?;
-    let mut win = Window::new(&gpu, "PencilPilot")?;
+    // the window's size as it last closed (checks: the default, as before)
+    let place = (!check)
+        .then(crate::settings::WindowPlace::load)
+        .flatten()
+        .unwrap_or_default();
+    let mut win = Window::open(
+        &gpu,
+        pencilpilot_window::Options {
+            title: "PencilPilot".into(),
+            app_id: crate::paths::APP_ID.into(),
+            size: (place.width, place.height),
+            maximized: place.maximized,
+        },
+    )?;
     // the close button asks (unsaved changes): the app closes when it's ready
     win.ask_before_closing();
     let mut r = Renderer2d::new(&gpu)?;
-    let mut ui = Ui::new(win.scale() as f32);
-    let mut s = State::demo();
-    s.project.startup = opts.open.as_ref().map(std::path::PathBuf::from);
-    if let Some(w) = opts.workspace {
-        s.workspace = w;
-    }
+    let mut ui = Ui::new(win.scale() as f32 * s.settings.ui_scale);
+    // the theme: as Settings says, or as the system is (asked off this thread; light
+    // until it answers)
+    let system_dark = engine::files::listing::Pending::start(dialog::prefers_dark);
+    let mut system: Option<bool> = None;
+    let mut dark = dark_theme(&s.settings, system);
+    pencilpilot_ui::theme::set_dark(dark);
+    ui.theme = pencilpilot_ui::theme::Theme::of(dark);
+    // the settings as last kept (a change is kept, and applied, at once)
+    let mut kept = s.settings.clone();
+    let mut full_screen = false;
     let mut canvas: Option<Canvas> = None;
     // how long the last frames playback moved on took to make, ns
     let mut play_work: std::collections::VecDeque<u64> = std::collections::VecDeque::new();
@@ -322,7 +520,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let (mut dirty, mut canvas_dirty) = (true, false);
     // what a held button or pen is doing; Space and Shift held
     let mut drag = Drag::None;
-    let (mut space, mut shift, mut alt) = (false, false, false);
+    let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
     let deadline = quit_after.map(|s| started + std::time::Duration::from_secs_f64(s));
     // when the last frame was handed over, and the planned start last slept until
     let mut handed_at = 0u64;
@@ -416,6 +614,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         macro_rules! read_input {
             () => {
                 for ev in win.take_input() {
+                    let ev = to_shell(ev, s.settings.ui_scale as f64);
                     dirty = true;
                     let t = match &ev {
                         InputEvent::Pointer(
@@ -547,14 +746,30 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             ui.pointer_context();
                         }
                         InputEvent::Pointer(PointerEvent::Scroll {
-                            dy, x, y, wheel, ..
+                            dx,
+                            dy,
+                            x,
+                            y,
+                            wheel,
+                            ..
                         }) => {
-                            // over the drawing the wheel zooms (Ctrl too: a touchpad's pinch); the
-                            // interface's scroll areas take it everywhere else
+                            // over the drawing the wheel moves the view, or zooms (Settings;
+                            // Ctrl zooms either way: a touchpad's pinch too); the interface's
+                            // scroll areas take it everywhere else
                             if view_here(x, y, &ui) {
-                                let steps = if wheel { dy / 10.0 } else { dy / 40.0 };
-                                let factor = 1.2f32.powf(-steps as f32);
-                                s.view.zoom_at(cr, (x as f32, y as f32), factor);
+                                let set = &s.settings;
+                                if set.wheel == crate::settings::Wheel::Zoom || ctrl {
+                                    let steps = if wheel { dy / 10.0 } else { dy / 40.0 };
+                                    let factor = 1.2f32.powf(-steps as f32 * set.zoom_speed);
+                                    let at = if set.zoom_to_pointer {
+                                        (x as f32, y as f32)
+                                    } else {
+                                        (cr.x + cr.w / 2.0, cr.y + cr.h / 2.0)
+                                    };
+                                    s.view.zoom_at(cr, at, factor);
+                                } else {
+                                    s.view.pan_by(-dx as f32, -dy as f32);
+                                }
                                 view_moved = true;
                             } else {
                                 ui.pointer_moved(x as f32, y as f32);
@@ -564,7 +779,15 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                         InputEvent::Pen(p) => {
                             let (x, y) = (p.sample.x, p.sample.y);
                             pointer_at(&mut s, x, y);
-                            let tilt = (p.sample.tilt_x / 90.0, p.sample.tilt_y / 90.0);
+                            // (Settings: the pen's pressure and tilt can be left out)
+                            let (tilt, pressure) = if s.settings.pen_pressure {
+                                (
+                                    (p.sample.tilt_x / 90.0, p.sample.tilt_y / 90.0),
+                                    p.sample.pressure,
+                                )
+                            } else {
+                                ((0.0, 0.0), 0.5)
+                            };
                             let down = p.phase == PenPhase::Down && p.buttons == 0;
                             if down && view_here(x, y, &ui) && moves_view(&s, space) {
                                 drag = Drag::Pan(x as f32, y as f32);
@@ -585,8 +808,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                             PenPhase::Move => engine::Phase::Move,
                                             _ => engine::Phase::Up,
                                         };
-                                        let smp =
-                                            sample(&s, x, y, p.sample.pressure, tilt, p.time_ms);
+                                        let smp = sample(&s, x, y, pressure, tilt, p.time_ms);
                                         if phase == engine::Phase::Down {
                                             (s.tooling.shift, s.tooling.alt) = (shift, alt);
                                         }
@@ -630,6 +852,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             }
                             if k.name.starts_with("Alt") {
                                 alt = k.pressed;
+                            }
+                            if k.name.starts_with("Control") {
+                                ctrl = k.pressed;
                             }
                             if !k.pressed {
                                 continue;
@@ -746,8 +971,19 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         };
         slept_for = None;
         let (lw, lh) = win.logical_size();
-        ui.scale = win.scale() as f32;
-        let (w, h) = (lw as f32, lh as f32);
+        // (Settings' size of everything: laid out smaller, drawn bigger)
+        let k = s.settings.ui_scale;
+        ui.scale = win.scale() as f32 * k;
+        ui.tooltips = s.settings.tooltips;
+        if let Some(d) = system_dark.take() {
+            system = d;
+        }
+        if dark_theme(&s.settings, system) != dark {
+            dark = !dark;
+            pencilpilot_ui::theme::set_dark(dark);
+            ui.theme = pencilpilot_ui::theme::Theme::of(dark);
+        }
+        let (w, h) = (lw as f32 / k, lh as f32 / k);
         // playing counts as busy: the system's fonts joining (every text laid out and drawn
         // again, ~70 ms at 4K × 20 layers) waits until it stops
         if s.playing {
@@ -766,6 +1002,11 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         }
         let acted = !s.actions.is_empty();
         for a in std::mem::take(&mut s.actions) {
+            if a == Action::Other(header::FULL_SCREEN.into()) {
+                full_screen = !(full_screen || win.fullscreen());
+                win.set_fullscreen(full_screen.then_some(None));
+                continue;
+            }
             let quit = a == Action::File("Quit".into());
             let handled = match &mut eng {
                 Some(e) => e.apply(&mut s, &a),
@@ -781,6 +1022,16 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         }
         if let Some(text) = s.together.copy_out.take() {
             win.set_clipboard(&text);
+        }
+        // the settings: what the interface keeps in its own places follows them, and a
+        // change is kept (checks never write them)
+        sync_settings(&mut s, &kept);
+        if s.settings != kept {
+            if !check {
+                crate::settings::save(&s.settings);
+            }
+            kept = s.settings.clone();
+            dirty = true;
         }
         if std::mem::take(&mut s.quit_now) {
             win.close();
@@ -956,6 +1207,19 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             at_once,
             due_ns,
         });
+    }
+    // the window's size, for the next start; the settings, written
+    if !check {
+        let (lw, lh) = win.logical_size();
+        if !win.fullscreen() {
+            crate::settings::WindowPlace {
+                width: lw,
+                height: lh,
+                maximized: win.maximized(),
+            }
+            .save();
+        }
+        crate::settings::flush();
     }
     // (a session in progress ends: the others see this app leave)
     // (each remote edit's shown time: the first frame drawn after it went in)

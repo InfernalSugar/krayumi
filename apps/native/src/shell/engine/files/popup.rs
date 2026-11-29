@@ -92,7 +92,13 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     let title_w = f
         .lay_out(&q.title, &Style::display(20.0, t.ink).weight(800), None)
         .width;
-    let w = (row + 48.0).max(title_w + 56.0).clamp(440.0, r.w - 32.0);
+    let detail_w = f
+        .lay_out(&q.detail, &Style::body(t.text, t.ink), None)
+        .width;
+    let w = (row + 48.0)
+        .max(title_w + 56.0)
+        .max(detail_w + 56.0)
+        .clamp(440.0, r.w - 32.0);
     let h = 168.0;
     let card = Rect::new(r.x + (r.w - w) / 2.0, r.y + r.h * 0.3, w, h);
     let mut rects = Vec::new();

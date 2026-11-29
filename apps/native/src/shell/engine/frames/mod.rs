@@ -295,7 +295,7 @@ fn history(e: &Engine) -> (bool, bool, u32, u32) {
 /// The interface's layer changes go to the painter, then the painter's layers (as undo
 /// leaves them) come back to the interface, and drawings started on blank frames join the
 /// sheet.
-fn sync(e: &mut Engine, s: &mut State) {
+pub(crate) fn sync(e: &mut Engine, s: &mut State) {
     for (i, t) in s.sheet.tracks.iter_mut().enumerate() {
         if t.layer == 0
             && let Some(&id) = e.frames.boot.get(i)

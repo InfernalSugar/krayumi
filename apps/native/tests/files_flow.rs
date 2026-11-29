@@ -124,7 +124,7 @@ fn open_save_as_and_cancel_through_the_dialog() {
     assert_eq!(back.manifest.layers.len(), 1);
 
     // the recent files, newest first, in the config folder
-    let recent = std::fs::read_to_string(dir.join("config/pencilpilot/recent")).unwrap();
+    let recent = std::fs::read_to_string(dir.join("config/app.pencilpilot.native/recent")).unwrap();
     let lines: Vec<&str> = recent.lines().collect();
     assert!(lines[0].ends_with("fresh.ppstudio"), "{lines:?}");
     assert!(lines[1].ends_with("walk two.ppstudio"));
