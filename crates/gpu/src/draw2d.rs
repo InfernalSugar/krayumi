@@ -5,7 +5,7 @@ use std::ffi::c_void;
 
 use ash::vk;
 
-use super::{COLOR_RANGE, Canvas, Compositor, Ctx, DmabufImage, Error, Gpu, Result};
+use super::{COLOR_RANGE, Canvas, Compositor, Ctx, Error, FrameImage, Gpu, Result};
 
 /// The atlas is this many pixels a side (RGBA8, premultiplied).
 pub const ATLAS_SIZE: u32 = 2048;
@@ -508,7 +508,7 @@ impl Renderer2d {
     pub fn draw(
         &mut self,
         gpu: &Gpu,
-        frame: &DmabufImage,
+        frame: &FrameImage,
         clear: [f32; 4],
         quads: &[Quad],
     ) -> Result<()> {
@@ -520,7 +520,7 @@ impl Renderer2d {
     pub fn draw_layered(
         &mut self,
         gpu: &Gpu,
-        frame: &DmabufImage,
+        frame: &FrameImage,
         clear: [f32; 4],
         quads: &[Quad],
         canvas: Option<&mut Canvas>,
@@ -533,7 +533,7 @@ impl Renderer2d {
     pub fn draw_canvases(
         &mut self,
         gpu: &Gpu,
-        frame: &DmabufImage,
+        frame: &FrameImage,
         clear: [f32; 4],
         quads: &[Quad],
         canvas: Option<&mut Canvas>,
@@ -548,7 +548,7 @@ impl Renderer2d {
     pub fn draw_composited(
         &mut self,
         gpu: &Gpu,
-        frame: &DmabufImage,
+        frame: &FrameImage,
         clear: [f32; 4],
         quads: &[Quad],
         canvas: Option<&mut Canvas>,
@@ -774,7 +774,7 @@ impl Renderer2d {
                     vk::ImageLayout::UNDEFINED,
                     vk::AccessFlags::empty(),
                     vk::PipelineStageFlags::TOP_OF_PIPE,
-                    vk::QUEUE_FAMILY_FOREIGN_EXT,
+                    frame.peer(fam),
                 ),
                 (
                     vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
@@ -938,7 +938,7 @@ impl Renderer2d {
                     vk::ImageLayout::GENERAL,
                     vk::AccessFlags::empty(),
                     vk::PipelineStageFlags::BOTTOM_OF_PIPE,
-                    vk::QUEUE_FAMILY_FOREIGN_EXT,
+                    frame.peer(fam),
                 ),
             );
         });

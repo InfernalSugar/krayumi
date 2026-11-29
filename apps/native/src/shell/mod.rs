@@ -16,7 +16,7 @@ pub mod together_ui;
 pub mod tools;
 pub mod view;
 
-use pencilpilot_gpu::{Canvas, Compositor, DmabufImage, Gpu, Renderer2d};
+use pencilpilot_gpu::{Canvas, Compositor, FrameImage, Gpu, Renderer2d};
 use pencilpilot_ui::ui::{Frame, Rect, Ui};
 
 use crate::state::State;
@@ -69,7 +69,7 @@ pub fn render_png(
     });
     let quads = ui.shown().to_vec();
     let (fw, fh) = ((w * scale).round() as u32, (h * scale).round() as u32);
-    let frame = DmabufImage::new(&gpu, fw, fh, &[])?;
+    let frame = FrameImage::offscreen(&gpu, fw, fh)?;
     // the document, as the engine shows it
     let mut canvas = Canvas::new(&gpu, s.view.doc_w, s.view.doc_h)?;
     match e.picture(s) {

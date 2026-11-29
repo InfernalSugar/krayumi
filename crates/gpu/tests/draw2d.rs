@@ -1,9 +1,7 @@
 //! The interface renderer on the GPU: shapes, borders, shadows and atlas pictures land where
 //! and how they should. Skips without Vulkan. `PP_SAVE` = a folder to save the picture in.
 
-#![cfg(target_os = "linux")]
-
-use pencilpilot_gpu::{DmabufImage, Error, Gpu, Quad, Renderer2d};
+use pencilpilot_gpu::{Error, FrameImage, Gpu, Quad, Renderer2d};
 
 const PAPER: [f32; 4] = [246.0 / 255.0, 244.0 / 255.0, 239.0 / 255.0, 1.0];
 const INK: [f32; 4] = [22.0 / 255.0, 22.0 / 255.0, 26.0 / 255.0, 1.0];
@@ -25,7 +23,7 @@ fn gpu() -> Option<Gpu> {
 fn shapes_land_where_they_should() {
     let Some(gpu) = gpu() else { return };
     let (w, h) = (400u32, 240u32);
-    let frame = DmabufImage::new(&gpu, w, h, &[]).unwrap();
+    let frame = FrameImage::offscreen(&gpu, w, h).unwrap();
     let mut r = Renderer2d::new(&gpu).unwrap();
     // a 2×2 picture in the atlas: coral, ink / white, transparent
     r.atlas_put(
@@ -124,7 +122,7 @@ fn the_canvas_sits_between_the_layers() {
     use pencilpilot_gpu::Canvas;
     let Some(gpu) = gpu() else { return };
     let (w, h) = (300u32, 200u32);
-    let frame = DmabufImage::new(&gpu, w, h, &[]).unwrap();
+    let frame = FrameImage::offscreen(&gpu, w, h).unwrap();
     let mut r = Renderer2d::new(&gpu).unwrap();
     // a 100×60 canvas: ink, with a coral square from (10, 10)
     let (cw, ch) = (100u32, 60u32);
@@ -174,7 +172,7 @@ fn the_canvas_sits_between_the_layers() {
 fn gradients_run_the_way_they_are_told() {
     let Some(gpu) = gpu() else { return };
     let (w, h) = (200u32, 100u32);
-    let frame = DmabufImage::new(&gpu, w, h, &[]).unwrap();
+    let frame = FrameImage::offscreen(&gpu, w, h).unwrap();
     let mut r = Renderer2d::new(&gpu).unwrap();
     let clear = [0.0, 0.0, 0.0, 0.0];
     let quads = [
@@ -223,7 +221,7 @@ fn the_canvas_shows_through_a_view() {
     use pencilpilot_gpu::Canvas;
     let Some(gpu) = gpu() else { return };
     let (w, h) = (200u32, 100u32);
-    let frame = DmabufImage::new(&gpu, w, h, &[]).unwrap();
+    let frame = FrameImage::offscreen(&gpu, w, h).unwrap();
     let mut r = Renderer2d::new(&gpu).unwrap();
     // a 20×10 canvas: its left half coral, its right half ink
     let (cw, ch) = (20u32, 10u32);
@@ -284,7 +282,7 @@ fn a_second_picture_moves_over_the_canvas() {
     use pencilpilot_gpu::Canvas;
     let Some(gpu) = gpu() else { return };
     let (w, h) = (100u32, 50u32);
-    let frame = DmabufImage::new(&gpu, w, h, &[]).unwrap();
+    let frame = FrameImage::offscreen(&gpu, w, h).unwrap();
     let mut r = Renderer2d::new(&gpu).unwrap();
     // the canvas: ink all over
     let mut canvas = Canvas::new(&gpu, w, h).unwrap();
@@ -353,7 +351,7 @@ fn a_new_canvas_replaces_a_dropped_one() {
     use pencilpilot_gpu::Canvas;
     let Some(gpu) = gpu() else { return };
     let (w, h) = (40u32, 20u32);
-    let frame = DmabufImage::new(&gpu, w, h, &[]).unwrap();
+    let frame = FrameImage::offscreen(&gpu, w, h).unwrap();
     let mut r = Renderer2d::new(&gpu).unwrap();
     let rounds = [
         ([232u8, 73, 47], 40u32),

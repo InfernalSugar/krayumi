@@ -1,9 +1,7 @@
 //! Widgets with simulated input: they react, and nothing is drawn unless something looks
 //! different. Skips without Vulkan. `PP_SAVE` = a folder for the picture.
 
-#![cfg(target_os = "linux")]
-
-use pencilpilot_gpu::{DmabufImage, Error, Gpu, Renderer2d};
+use pencilpilot_gpu::{Error, FrameImage, Gpu, Renderer2d};
 use pencilpilot_ui::ui::{Frame, Kind, Rect, Ui};
 
 #[derive(Default)]
@@ -113,7 +111,7 @@ fn widgets_react_and_idle_draws_nothing() {
     ui.pointer_moved(505.0, 350.0);
     let quads = pass(&mut ui, &mut app).or(last).expect("something to show");
 
-    let frame = DmabufImage::new(&gpu, (w * scale) as u32, (h * scale) as u32, &[]).unwrap();
+    let frame = FrameImage::offscreen(&gpu, (w * scale) as u32, (h * scale) as u32).unwrap();
     r.draw(&gpu, &frame, ui.theme.paper, &quads).unwrap();
     if let Ok(dir) = std::env::var("PP_SAVE") {
         let px = gpu.read_back(&frame).unwrap();
