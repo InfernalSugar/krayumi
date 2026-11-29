@@ -239,6 +239,23 @@ fn pill(s: &State) -> (String, String, &'static str) {
             };
             return ("Clone".into(), how, "Clone settings");
         }
+        Tool::Measure => {
+            let how = t
+                .measure
+                .map(crate::shell::engine::tools::measure_text)
+                .unwrap_or_else(|| "Drag to measure · Shift: 15° steps".into());
+            // (no settings: no button)
+            return ("Measure".into(), how, "");
+        }
+        Tool::Pen => {
+            let n = t.pen.anchors.len();
+            let how = match n {
+                0 => "Click for corners, drag for curves".to_string(),
+                _ if t.pen.closed => format!("{n} points, closed · Enter: stroke"),
+                _ => format!("{n} point{} · Enter: stroke", if n == 1 { "" } else { "s" }),
+            };
+            return ("Pen path".into(), how, "Pen path settings");
+        }
         Tool::Gradient => {
             return (
                 if t.gradient_radial {
@@ -342,24 +359,31 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     let tl = f.lay_out(&title, &Style::display(15.0, t.ink).weight(600), None);
     let ll = f.lay_out(&line, &Style::body(13.0, subtle()).weight(600), None);
     let h = 44.0;
-    let w = 14.0 + tl.width + 8.0 + ll.width + 8.0 + 32.0 + 8.0;
+    let has_button = !button.is_empty();
+    let w = 14.0 + tl.width + 8.0 + ll.width + if has_button { 8.0 + 32.0 + 8.0 } else { 14.0 };
     let (x, y) = (card.x + 16.0, card.y + 14.0);
     f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
     f.put_text(&tl, x + 14.0, y + (h - tl.height) / 2.0);
     f.put_text(&ll, x + 14.0 + tl.width + 8.0, y + (h - ll.height) / 2.0);
     let b = Rect::new(x + w - 8.0 - 32.0, y + 6.0, 32.0, 32.0);
-    let res = f.interact(id("canvas/pill"), b);
-    f.put(
-        Quad::rect(
-            b.x,
-            b.y,
-            b.w,
-            b.h,
-            if res.hovered { tablist() } else { t.card },
-        )
-        .radius(16.0),
-    );
-    f.icon_stroked(SETTINGS, b.x + 7.0, b.y + 7.0, 18.0, t.ink, 2.2);
+    let res = if has_button {
+        f.interact(id("canvas/pill"), b)
+    } else {
+        Default::default()
+    };
+    if has_button {
+        f.put(
+            Quad::rect(
+                b.x,
+                b.y,
+                b.w,
+                b.h,
+                if res.hovered { tablist() } else { t.card },
+            )
+            .radius(16.0),
+        );
+        f.icon_stroked(SETTINGS, b.x + 7.0, b.y + 7.0, 18.0, t.ink, 2.2);
+    }
     if res.clicked {
         s.actions.push(Action::Other(button.into()));
     }

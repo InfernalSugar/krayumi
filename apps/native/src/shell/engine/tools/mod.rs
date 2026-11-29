@@ -13,6 +13,7 @@
 
 pub mod geom;
 pub mod overlay;
+pub mod pen;
 pub mod text;
 
 use crate::shell::view::MoveShape;
@@ -193,6 +194,11 @@ pub struct ToolsUi {
     /// see-through (None), as the current app's
     pub gradient_radial: bool,
     pub gradient_end: Option<[f32; 3]>,
+    /// the Pen's path being made, and whether its stroke tapers at the ends
+    pub pen: pen::PenPath,
+    pub pen_taper: bool,
+    /// the last line measured (from, to; document px)
+    pub measure: Option<[(f32, f32); 2]>,
     /// the interface's own memory (see `overlay`)
     pub memo: overlay::Memo,
     /// the selection tools' settings, as the current app's (`tool-options`): the mode
@@ -239,6 +245,9 @@ impl Default for ToolsUi {
             clone_heal: false,
             gradient_radial: false,
             gradient_end: None,
+            pen: pen::PenPath::default(),
+            pen_taper: true,
+            measure: None,
             select_mode: 0,
             ellipse: false,
             wand_tolerance: 0.15,
@@ -294,6 +303,14 @@ enum Drag {
     /// liquifying: where the pointer was
     Liquify {
         last: (f32, f32),
+    },
+    /// a line being measured
+    Measure,
+    /// a pen path's anchor or handle dragged
+    Pen {
+        index: usize,
+        part: pen::Part,
+        broken: bool,
     },
     /// a gradient dragged from here
     Gradient {
@@ -372,6 +389,24 @@ fn boxed(from: (f32, f32), to: (f32, f32), square: bool) -> [f32; 4] {
         from.0 + d.copysign(dx),
         from.1 + d.copysign(dy),
     ]
+}
+
+/// What a measured line reads, as the current app's: its length in pixels and its angle
+/// (0–180°, counter-clockwise from the right, as a protractor reads).
+pub fn measure_text(m: [(f32, f32); 2]) -> String {
+    let [(ax, ay), (bx, by)] = m;
+    let len = (bx - ax).hypot(by - ay);
+    let deg = ((-(by - ay)).atan2(bx - ax).to_degrees() % 180.0 + 180.0) % 180.0;
+    format!("{} px · {}°", len.round(), deg.round() as i32 % 180)
+}
+
+/// `to` turned onto the nearest `deg`-degree step round `from`.
+fn snap_angle(from: (f32, f32), to: (f32, f32), deg: f32) -> (f32, f32) {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let step = deg.to_radians();
+    let a = (dy.atan2(dx) / step).round() * step;
+    let d = dx.hypot(dy);
+    (from.0 + d * a.cos(), from.1 + d * a.sin())
 }
 
 /// An ellipse inside a box, as a polygon fine enough to fill smoothly.
@@ -682,6 +717,88 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                 }
             }
         }
+        // the Pen: a press on a point or handle drags it (the first point again closes the
+        // path); elsewhere a new corner, its handles pulled out by dragging
+        (Tool::Pen, Phase::Down) => {
+            let r = 10.0 / s.view.zoom.max(1e-3);
+            let (shift, alt) = (s.tooling.shift, s.tooling.alt);
+            let path = &mut s.tooling.pen;
+            if let Some((index, part)) = pen::hit_path(path, at, r) {
+                if index == 0 && part == pen::Part::P && !path.closed && path.anchors.len() > 2 {
+                    path.closed = true;
+                    e.tools.drag = Drag::Pen {
+                        index: 0,
+                        part: pen::Part::Out,
+                        broken: false,
+                    };
+                } else {
+                    e.tools.drag = Drag::Pen {
+                        index,
+                        part,
+                        broken: alt,
+                    };
+                }
+                return;
+            }
+            if path.closed {
+                *path = pen::PenPath::default();
+            }
+            // Shift: in 15° steps from the point before
+            let p = match path.anchors.last() {
+                Some(l) if shift => snap_angle(l.p, at, 15.0),
+                _ => at,
+            };
+            path.anchors.push(pen::corner(p));
+            e.tools.drag = Drag::Pen {
+                index: path.anchors.len() - 1,
+                part: pen::Part::Out,
+                broken: false,
+            };
+        }
+        (Tool::Pen, Phase::Move | Phase::Up) => {
+            if let Drag::Pen {
+                index,
+                part,
+                broken,
+            } = e.tools.drag
+            {
+                let shift = s.tooling.shift;
+                let path = &mut s.tooling.pen;
+                // (a click: the new point stays a corner)
+                let p0 = path.anchors.get(index).map(|a| a.p).unwrap_or(at);
+                if part != pen::Part::Out || (at.0 - p0.0).hypot(at.1 - p0.1) >= 2.0 {
+                    let to = if shift && part != pen::Part::P {
+                        snap_angle(p0, at, 15.0)
+                    } else {
+                        at
+                    };
+                    pen::drag_part(path, index, part, to, broken);
+                }
+                if phase == Phase::Up {
+                    e.tools.drag = Drag::None;
+                }
+            }
+        }
+        // Measure: a drag's length and angle (Shift: in 15° steps), kept until the next
+        (Tool::Measure, Phase::Down) => {
+            s.tooling.measure = Some([at, at]);
+            e.tools.drag = Drag::Measure;
+        }
+        (Tool::Measure, Phase::Move | Phase::Up) => {
+            if matches!(e.tools.drag, Drag::Measure)
+                && let Some([from, _]) = s.tooling.measure
+            {
+                let to = if s.tooling.shift {
+                    snap_angle(from, at, 15.0)
+                } else {
+                    at
+                };
+                s.tooling.measure = Some([from, to]);
+                if phase == Phase::Up {
+                    e.tools.drag = Drag::None;
+                }
+            }
+        }
         (Tool::Shape, Phase::Down) => {
             let from = snap(s, at);
             e.tools.drag = Drag::Shape {
@@ -782,6 +899,56 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         }
         // the point-by-point lasso closed (Enter)
         "Lasso: close" => lasso_close(e, s),
+        // the Pen's path drawn with the brush (one stroke, one undo step), filled with the
+        // colour, a point taken back, or let go
+        "Pen: stroke" => {
+            let path = s.tooling.pen.clone();
+            if path.anchors.len() < 2 {
+                return true;
+            }
+            let pts = pen::sample_path(&path, 2.0);
+            let n = pts.len();
+            let samples: Vec<(f32, f32, f32)> = pts
+                .iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    (
+                        p.0,
+                        p.1,
+                        pen::pressure_at(i, n, s.tooling.pen_taper, path.closed),
+                    )
+                })
+                .collect();
+            e.path_stroke(s, &samples);
+            s.tooling.pen = pen::PenPath::default();
+        }
+        "Pen: fill" => {
+            let path = s.tooling.pen.clone();
+            if path.anchors.len() < 3 {
+                return true;
+            }
+            let pts = pen::sample_path(
+                &pen::PenPath {
+                    closed: true,
+                    ..path
+                },
+                1.5,
+            );
+            let (mask, any) = geom::fill_polygon(&pts, w, h);
+            if any {
+                e.painter.fill_mask(&mask, rgb(s), opacity(s));
+            }
+            s.tooling.pen = pen::PenPath::default();
+        }
+        "Pen: back" => {
+            let path = &mut s.tooling.pen;
+            if path.closed {
+                path.closed = false;
+            } else {
+                path.anchors.pop();
+            }
+        }
+        "Pen: clear" => s.tooling.pen = pen::PenPath::default(),
         "Copy" => {
             xf_commit(e, s);
             copy(e, s);

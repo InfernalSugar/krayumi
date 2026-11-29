@@ -42,6 +42,10 @@ const SMUDGE: &str = "M8 13V5a1.5 1.5 0 0 1 3 0v6 M11 10V4a1.5 1.5 0 0 1 3 0v6 M
 const CLONE: &str = "M9 3h6v6l3 3H6l3-3Z M5 15h14v3H5Z M4 21h16";
 /// a square fading across (gradient)
 const GRADIENT: &str = "M4 4h16v16H4Z M8 4v16 M12 4v16 M16 4v16";
+/// a pen nib (pen path)
+const PEN: &str = "M12 19l7-7 3 3-7 7-3-3Z M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5Z M2 2l7.6 7.6 M11 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z";
+/// a ruler (measure)
+const MEASURE: &str = "M3 17 17 3l4 4L7 21Z M7 13l2 2 M10 10l2 2 M13 7l2 2";
 const TRANSFORM: &str = "M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3";
 const EYEDROPPER: &str = "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z M5 19v-2";
 const EYEDROPPER_SMALL: &str = "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z";
@@ -70,6 +74,9 @@ pub fn tool_info(t: Tool) -> (&'static str, &'static str, &'static str) {
         Tool::Smudge => ("Smudge", "S", SMUDGE),
         Tool::Clone => ("Clone / heal", "J", CLONE),
         Tool::Gradient => ("Gradient", "Shift+G", GRADIENT),
+        Tool::Pen => ("Pen path", "P", PEN),
+        // (the current app's U is Measure; here U is the Shape tool's, so Measure has none)
+        Tool::Measure => ("Measure", "", MEASURE),
         Tool::Transform => ("Transform", "V", TRANSFORM),
         Tool::Eyedropper => ("Eyedropper", "I", EYEDROPPER),
         Tool::Text => ("Text", "T", TEXT),
@@ -79,7 +86,7 @@ pub fn tool_info(t: Tool) -> (&'static str, &'static str, &'static str) {
 }
 
 /// Every tool (their keys work in every workspace).
-pub const ALL_TOOLS: [Tool; 15] = [
+pub const ALL_TOOLS: [Tool; 17] = [
     Tool::Brush,
     Tool::Eraser,
     Tool::Fill,
@@ -91,6 +98,8 @@ pub const ALL_TOOLS: [Tool; 15] = [
     Tool::Smudge,
     Tool::Clone,
     Tool::Gradient,
+    Tool::Pen,
+    Tool::Measure,
     Tool::Eyedropper,
     Tool::Text,
     Tool::Shape,
@@ -102,8 +111,8 @@ pub fn rail_tools(w: Workspace) -> &'static [Tool] {
     use Tool::*;
     match w {
         Workspace::Draw => &[
-            Brush, Eraser, Smudge, Clone, Fill, Gradient, Lasso, Select, Wand, Transform, Liquify,
-            Eyedropper, Text,
+            Brush, Eraser, Smudge, Clone, Pen, Fill, Gradient, Lasso, Select, Wand, Transform,
+            Liquify, Measure, Eyedropper, Text,
         ],
         Workspace::Colour => &[
             Fill, Lasso, Wand, Gradient, Smudge, Eyedropper, Brush, Eraser,

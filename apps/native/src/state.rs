@@ -64,6 +64,10 @@ pub enum Tool {
     Clone,
     /// gradient (Shift+G): a drag lays a linear or radial gradient
     Gradient,
+    /// pen path (P): corners and smooth handles, then stroked with the brush or filled
+    Pen,
+    /// measure: a drag shows its length and angle
+    Measure,
     Eyedropper,
     Text,
     Shape,

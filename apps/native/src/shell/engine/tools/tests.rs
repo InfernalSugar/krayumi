@@ -1187,3 +1187,97 @@ fn a_gradient_drag_lays_one_undo_step() {
     click(&mut e, &mut s, (50.0, 50.0));
     assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), now);
 }
+
+#[test]
+fn the_pen_draws_a_path_strokes_and_fills_it() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Pen;
+    s.colour = [0.1, 0.1, 0.1, 1.0];
+    // (the demo's drawing is on the layer: changes are counted from it)
+    let base = e.painter.layer_rgba(e.painter.active_layer());
+    let changed = |e: &Engine| {
+        e.painter
+            .layer_rgba(e.painter.active_layer())
+            .chunks(4)
+            .zip(base.chunks(4))
+            .filter(|(a, b)| a[3].abs_diff(b[3]) > 128)
+            .count()
+    };
+    // three corners, the first again closes it
+    for p in [
+        (100.0, 100.0),
+        (300.0, 100.0),
+        (200.0, 250.0),
+        (100.0, 100.0),
+    ] {
+        click(&mut e, &mut s, p);
+    }
+    assert_eq!(s.tooling.pen.anchors.len(), 3);
+    assert!(s.tooling.pen.closed);
+    other(&mut e, &mut s, "Pen: fill");
+    let filled = changed(&e);
+    let tri = 200.0 * 150.0 / 2.0;
+    assert!(
+        (filled as f32 - tri).abs() < tri * 0.08,
+        "{filled} vs {tri}"
+    );
+    assert!(
+        s.tooling.pen.anchors.is_empty(),
+        "the path goes when it's used"
+    );
+    assert!(e.painter.undo());
+    assert_eq!(changed(&e), 0, "the fill undone");
+    // a curve: drag out of the first point, then stroke it (one undo step)
+    drag(&mut e, &mut s, (50.0, 30.0), (50.0, 100.0));
+    click(&mut e, &mut s, (350.0, 30.0));
+    assert_ne!(s.tooling.pen.anchors[0].hout, s.tooling.pen.anchors[0].p);
+    other(&mut e, &mut s, "Pen: back");
+    assert_eq!(s.tooling.pen.anchors.len(), 1, "a point taken back");
+    click(&mut e, &mut s, (350.0, 30.0));
+    s.set_brush_px(6.0);
+    other(&mut e, &mut s, "Pen: stroke");
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let w = e.painter.width() as usize;
+    // it bends: below the straight line between its ends
+    let below = (55..120)
+        .filter(|&y| {
+            (100..300).any(|x| l[(y * w + x) * 4 + 3] > 128 && base[(y * w + x) * 4 + 3] < 128)
+        })
+        .count();
+    assert!(
+        below >= 4,
+        "the curve dips (about 30 px for a 70 px handle): {below} rows"
+    );
+    assert!(e.painter.undo());
+    assert_eq!(changed(&e), 0, "one undo step");
+}
+
+#[test]
+fn measure_reads_length_and_angle() {
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Measure;
+    drag(&mut e, &mut s, (100.0, 200.0), (130.0, 160.0));
+    assert_eq!(s.tooling.measure, Some([(100.0, 200.0), (130.0, 160.0)]));
+    // 30, 40: 50 px, up and to the right at 53°
+    assert_eq!(
+        super::measure_text(s.tooling.measure.unwrap()),
+        "50 px · 53°"
+    );
+    assert_eq!(
+        super::measure_text([(0.0, 0.0), (-10.0, 0.0)]),
+        "10 px · 0°"
+    );
+    assert_eq!(
+        super::measure_text([(0.0, 0.0), (0.0, 10.0)]),
+        "10 px · 90°"
+    );
+    // Shift: 15° steps
+    s.tooling.shift = true;
+    drag(&mut e, &mut s, (100.0, 200.0), (200.0, 195.0));
+    s.tooling.shift = false;
+    let m = s.tooling.measure.unwrap();
+    assert!((m[1].1 - 200.0).abs() < 0.01, "flat: {m:?}");
+    let (t, ..) = crate::shell::canvas::pill_of(&s);
+    assert_eq!(t, "Measure");
+}

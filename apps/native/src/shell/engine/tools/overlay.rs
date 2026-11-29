@@ -289,6 +289,42 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             }
             pen.handle(knob, true);
         }
+        // a measured line and what it reads
+        if s.tool == Tool::Measure
+            && let Some(m) = s.tooling.measure
+        {
+            let (a, b) = (to(m[0]), to(m[1]));
+            pen.line(a, b, 2.0, ACCENT, false, 0.0);
+            pen.handle(a, false);
+            pen.handle(b, false);
+            let text = super::measure_text(m);
+            let l = pen
+                .f
+                .lay_out(&text, &Style::body(13.0, paper()).weight(700), None);
+            let (x, y) = (b.0 + 12.0, b.1 + 10.0);
+            pen.f.put(
+                Quad::rect(x - 6.0, y - 4.0, l.width + 12.0, l.height + 8.0, label()).radius(8.0),
+            );
+            pen.f.put_text(&l, x, y);
+        }
+        // the Pen's path: the curve, its points, and the handles pulled out of them
+        if !s.tooling.pen.anchors.is_empty() {
+            let path = &s.tooling.pen;
+            let pts: Vec<(f32, f32)> = super::pen::sample_path(path, 3.0 / z.max(1e-3))
+                .iter()
+                .map(|p| to(*p))
+                .collect();
+            pen.path(&pts, false, 1.5, ACCENT, false);
+            for a in &path.anchors {
+                for h in [a.hin, a.hout] {
+                    if h != a.p {
+                        pen.line(to(a.p), to(h), 1.0, ACCENT, false, 0.0);
+                        pen.handle(to(h), true);
+                    }
+                }
+                pen.handle(to(a.p), false);
+            }
+        }
         // the clone's source: a ring with a cross
         if s.tool == Tool::Clone
             && let Some(src) = s.tooling.clone_from
@@ -503,6 +539,19 @@ fn keys(f: &mut Frame, s: &mut State) {
     if f.take_ctrl_shift_key("i") {
         push(s, "Invert selection");
     }
+    // the Pen: Backspace takes back a point (as the current app's), Enter strokes the path,
+    // Escape lets it go
+    if s.tool == Tool::Pen && !s.tooling.pen.anchors.is_empty() {
+        if f.take_key("BackSpace", false) {
+            push(s, "Pen: back");
+        }
+        if f.take_key("Return", false) || f.take_key("KP_Enter", false) {
+            push(s, "Pen: stroke");
+        }
+        if f.take_key("Escape", false) {
+            push(s, "Pen: clear");
+        }
+    }
     // Enter: a lasso clicked point by point closes
     if s.tooling.poly && (f.take_key("Return", false) || f.take_key("KP_Enter", false)) {
         push(s, "Lasso: close");
@@ -551,7 +600,10 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             false
         }
         Action::Other(n)
-            if n == "Smudge settings" || n == "Clone settings" || n == "Gradient settings" =>
+            if n == "Smudge settings"
+                || n == "Clone settings"
+                || n == "Gradient settings"
+                || n == "Pen path settings" =>
         {
             asked = Some(false);
             s.tooling.memo.select_settings = false;
@@ -588,7 +640,10 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     }
     let fill = s.tooling.memo.fill_settings;
     if s.tooling.memo.liquify_settings
-        && matches!(s.tool, Tool::Smudge | Tool::Clone | Tool::Gradient)
+        && matches!(
+            s.tool,
+            Tool::Smudge | Tool::Clone | Tool::Gradient | Tool::Pen
+        )
     {
         paint_tool_settings(f, x, y, s);
         s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
@@ -704,6 +759,7 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let smudge = s.tool == Tool::Smudge;
     let h = match s.tool {
         Tool::Smudge => 130.0,
+        Tool::Pen => 320.0,
         Tool::Gradient => 210.0,
         _ => 300.0,
     };
@@ -711,6 +767,30 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         let t = f.theme();
         let iw = w - 32.0;
         let tl = &mut s.tooling;
+        // the Pen's path: stroked with the brush (tapered or even), filled, a point taken
+        // back, or let go (the current app's buttons)
+        if s.tool == Tool::Pen {
+            f.heading("Pen path");
+            let mut taper = tl.pen_taper;
+            if f.toggle("canvas/settings/pen-taper", "Taper the ends", &mut taper)
+                .changed
+            {
+                tl.pen_taper = taper;
+            }
+            for (name, label, act) in [
+                ("pen-stroke", "Stroke with the brush", "Pen: stroke"),
+                ("pen-fill", "Fill", "Pen: fill"),
+                ("pen-back", "Take back a point", "Pen: back"),
+                ("pen-clear", "Clear", "Pen: clear"),
+            ] {
+                if f.button(&format!("canvas/settings/{name}"), label, Kind::Secondary)
+                    .clicked
+                {
+                    s.actions.push(Action::Other(act.into()));
+                }
+            }
+            return;
+        }
         // Gradient: linear or radial; ending see-through or in a colour (the current app's)
         if s.tool == Tool::Gradient {
             f.heading("Gradient settings");

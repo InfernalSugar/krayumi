@@ -110,6 +110,8 @@ pub struct Engine {
     lifts: u64,
     /// Clone, aligned: the first stroke's offset (source − brush), kept for later strokes
     pub clone_kept: Option<(f32, f32)>,
+    /// a path stroked (the Pen's): no steady lines, it's already the line
+    no_steady: bool,
     /// steady lines: the brush's tip on its string behind the pen
     stab: brushes::stabilizer::Stabilizer,
     /// the input's time of the last point painted (ms)
@@ -130,6 +132,7 @@ impl Engine {
             float: None,
             lifts: 0,
             clone_kept: None,
+            no_steady: false,
             files: files::Files::default(),
             lines: lines::Lines::default(),
             exporter: export::Exporter::default(),
@@ -485,6 +488,23 @@ impl Engine {
         self.start_stroke(s, b, x, y, pressure, tilt, ms);
     }
 
+    /// A stroke with the brush along `pts` (x, y, pressure: the Pen's path), one undo step,
+    /// as a stroke drawn is (on a line layer, a line).
+    pub fn path_stroke(&mut self, s: &State, pts: &[(f32, f32, f32)]) {
+        let Some(&(x, y, p)) = pts.first() else {
+            return;
+        };
+        let mut st = s.clone();
+        st.tool = Tool::Brush;
+        self.no_steady = true;
+        self.down(&st, x, y, p, (0.0, 0.0), 0);
+        self.no_steady = false;
+        for (i, &(x, y, p)) in pts.iter().enumerate().skip(1) {
+            self.moved(x, y, p, (0.0, 0.0), i as u32 * 8);
+        }
+        self.up();
+    }
+
     /// Where a clone stroke starting at `at` copies from (source − brush), as the current
     /// app's `cloneOffset`; None with no source yet.
     fn clone_offset(&self, s: &State, at: (f32, f32)) -> Option<(f32, f32)> {
@@ -513,6 +533,7 @@ impl Engine {
         // steady lines: the string's length is set on screen, so it feels the same at any
         // zoom (the current app's)
         let amount = match s.tool {
+            _ if self.no_steady => 0.0,
             Tool::Eraser => s.settings.smoothing.eraser,
             Tool::Smudge => s.settings.smoothing.smudge,
             _ => s.settings.smoothing.brush,
