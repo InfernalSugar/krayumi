@@ -1,7 +1,7 @@
 // The brush library's tooling, shared by build.mjs and qa.mjs: the paint engine (WASM,
 // as the website runs it), the library's packs and pictures, a brush's settings applied
 // to a canvas, and pictures in and out of PNG.
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { engine, png } from '../pencilpilot.mjs';
@@ -10,8 +10,29 @@ export const ROOT = resolve(import.meta.dirname, '../../..');
 export const BRUSHES = join(ROOT, 'apps/web/static/brushes');
 export { engine, png };
 
-const { ALL_PACKS } = await import('./packs/index.ts');
+const { ORDER } = await import('./packs/index.ts');
 const { SHARED_TEXTURES } = await import('./textures.ts');
+const PACK_DIR = join(import.meta.dirname, 'packs');
+
+/**
+ * The packs, from their files (packs/<id>.ts; studio.ts has six). `only`: just the files
+ * of those packs (one pack's mistakes don't stop another's runs).
+ */
+async function loadPacks(only) {
+	const files = readdirSync(PACK_DIR).filter((f) => f.endsWith('.ts') && f !== 'index.ts');
+	const out = [];
+	for (const f of files) {
+		const id = f.slice(0, -3);
+		if (only && f !== 'studio.ts' && !only.includes(id)) continue;
+		const { PACKS } = await import(join(PACK_DIR, f));
+		if (!Array.isArray(PACKS)) throw new Error(`${f}: export PACKS (an array of packs)`);
+		if (f !== 'studio.ts' && (PACKS.length !== 1 || PACKS[0].id !== id))
+			throw new Error(`${f}: one pack, with the id "${id}"`);
+		out.push(...PACKS);
+	}
+	const rank = (p) => (p.id.startsWith('studio-') ? -1 : ORDER.includes(p.id) ? ORDER.indexOf(p.id) : ORDER.length);
+	return out.sort((a, b) => rank(a) - rank(b) || (rank(a) === ORDER.length ? a.id.localeCompare(b.id) : 0));
+}
 
 /** as NO_TEXTURE in packages/paint/src/brush-textures.ts */
 export const NO_TEXTURE = {
@@ -31,7 +52,8 @@ const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
  * The library, checked: every pack and brush id well-formed and unique, every brush
  * named once, every picture a brush uses known. `only`: just these packs' brushes.
  */
-export function library(only) {
+export async function library(only) {
+	const ALL_PACKS = await loadPacks(only);
 	const packs = ALL_PACKS.filter((p) => !only || only.includes(p.id));
 	if (only) for (const id of only) if (!packs.some((p) => p.id === id)) throw new Error(`no pack ${id}`);
 	const textures = new Map();

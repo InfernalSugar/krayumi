@@ -52,11 +52,12 @@ async function sheets(lib, dir) {
 		const files = [];
 		for (const t of p.textures) {
 			const f = join(tmp, `${t.id}.png`);
-			writeFileSync(f, encodeGrey(t.size, t.size, pic(t.id).px));
+			// (ink on paper: 255 = paint shows dark)
+			writeFileSync(f, encodeGrey(t.size, t.size, pic(t.id).px.map((v) => 255 - v)));
 			files.push('-label', `${t.id} (${t.kind})`, f);
 		}
 		const out = join(dir, `${p.id}-pictures.png`);
-		execFileSync('magick', ['montage', ...files, '-negate', '-tile', '8x', '-geometry', '128x128+4+4', '-pointsize', '10', out]);
+		execFileSync('magick', ['montage', ...files, '-tile', '8x', '-geometry', '128x128+4+4', '-pointsize', '10', out]);
 		rmSync(tmp, { recursive: true });
 		console.log(out);
 	}
@@ -127,7 +128,7 @@ function build(lib) {
 	);
 }
 
-const lib = library(only);
+const lib = await library(only);
 if (sheet) await sheets(lib, sheet);
 else if (only) throw new Error('--only without --sheet: build everything (no --only) to write the app');
 else build(lib);

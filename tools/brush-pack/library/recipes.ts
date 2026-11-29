@@ -149,7 +149,8 @@ export function brush(s: Spec): BrushDef {
 			set.opaque_multiply = [0, press([0, 0], [0.02, 1 - s.opacityPressure], [1, 1])];
 	}
 	if (s.scatter) set.offset_by_random = [s.scatter];
-	if (s.ratio || s.spin) set.elliptical_dab_ratio = [s.ratio ?? 1.02];
+	// (a tip picture turns only with an oval dab: 1.02 is oval enough and looks round)
+	if (s.ratio || s.spin || s.follow) set.elliptical_dab_ratio = [s.ratio ?? 1.02];
 	if (s.follow) set.elliptical_dab_angle = [s.angle ?? 90, { direction: [[0, 0], [180, 180]] }];
 	else if (s.spin) set.elliptical_dab_angle = [0, { random: [[0, -180], [1, 180]] }];
 	else if (s.angle !== undefined) set.elliptical_dab_angle = [s.angle];

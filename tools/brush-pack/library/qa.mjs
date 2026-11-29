@@ -140,7 +140,7 @@ function thumb(px, n = 128) {
 
 async function main() {
 	const e = await engine();
-	const lib = library(only);
+	const lib = await library(only);
 	const pic = pictures(lib);
 	const list = lib.brushes.map((b) => ({ ...b, src: JSON.stringify(makeMyb(b)) }));
 	if (withFree) {
