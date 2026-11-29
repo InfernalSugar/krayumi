@@ -39,6 +39,26 @@ pub struct Regions {
 }
 
 pub fn regions(width: f32, height: f32, w: Workspace) -> Regions {
+    regions_for(width, height, w, false)
+}
+
+/// The regions, left-handed (Settings): the tool column on the right, the panel on the left
+/// (the design's artboards mirrored; the header and the strip stay as they are).
+pub fn regions_for(width: f32, height: f32, w: Workspace, left_handed: bool) -> Regions {
+    let r = right_handed(width, height, w);
+    if !left_handed {
+        return r;
+    }
+    let flip = |x: Rect| Rect::new(width - x.x - x.w, x.y, x.w, x.h);
+    Regions {
+        tools: r.tools.map(flip),
+        canvas: flip(r.canvas),
+        panel: flip(r.panel),
+        ..r
+    }
+}
+
+fn right_handed(width: f32, height: f32, w: Workspace) -> Regions {
     let inner = Rect::new(
         MARGIN,
         MARGIN,
@@ -66,6 +86,21 @@ pub fn regions(width: f32, height: f32, w: Workspace) -> Regions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn left_handed_mirrors_the_tools_and_the_panel() {
+        let r = regions(1440.0, 900.0, Workspace::Draw);
+        let l = regions_for(1440.0, 900.0, Workspace::Draw, true);
+        assert_eq!(l.header, r.header);
+        assert_eq!(l.strip, r.strip);
+        let (lt, rt) = (l.tools.unwrap(), r.tools.unwrap());
+        assert_eq!(lt.right(), 1440.0 - MARGIN);
+        assert_eq!(rt.x, MARGIN);
+        assert_eq!(l.panel.x, MARGIN);
+        assert_eq!((l.canvas.w, l.canvas.h), (r.canvas.w, r.canvas.h));
+        assert!(l.panel.right() + GAP <= l.canvas.x + 0.01);
+        assert!(l.canvas.right() + GAP <= lt.x + 0.01);
+    }
 
     #[test]
     fn regions_fill_the_window_without_overlapping() {

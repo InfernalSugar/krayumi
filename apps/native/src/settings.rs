@@ -1,0 +1,349 @@
+//! The app's settings: kept in `settings.json` in the config folder ([`crate::paths`]),
+//! read once at start and written off the window's thread whenever one changes.
+//!
+//! Only the preferences for what the native app does are here. They keep the current app's
+//! names (`settings.json` there), so its settings can be carried over at the switch.
+//! Anything missing or out of range falls back to its default.
+
+use serde::{Deserialize, Serialize};
+
+/// Light, dark, or as the system is set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Light,
+    Dark,
+    System,
+}
+
+/// What the plain scroll wheel does over the canvas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Wheel {
+    /// moves the view (Ctrl and the wheel zoom), as the current app
+    #[default]
+    Scroll,
+    Zoom,
+}
+
+/// How often unsaved work is copied for recovery (seconds; 0 = never), as the current app.
+pub const AUTOSAVE_CHOICES: [u32; 5] = [0, 10, 20, 60, 300];
+/// How big everything is, as the current app offers it.
+pub const UI_SCALES: [f32; 6] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5];
+/// How far each wheel step zooms.
+pub const ZOOM_SPEEDS: [f32; 5] = [0.5, 0.75, 1.0, 1.5, 2.0];
+/// The most versions anyone can ask for (as the current app).
+pub const VERSIONS_MAX: u32 = 100;
+/// New projects' sides (as the paint engine takes them) and frame rates.
+pub const SIDE_MIN: u32 = 64;
+pub const SIDE_MAX: u32 = 8192;
+pub const FPS_MAX: u32 = 60;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub theme: Theme,
+    /// how big everything is (1 = as designed)
+    pub ui_scale: f32,
+    /// the tool column on the right, the panels on the left
+    pub left_handed: bool,
+    /// the little notes that show when the pointer rests on a button
+    pub tooltips: bool,
+    /// use the pen's pressure and tilt (off: every stroke at a steady medium pressure)
+    pub pen_pressure: bool,
+    pub wheel: Wheel,
+    /// zoom towards the pointer (off: towards the middle of the view)
+    pub zoom_to_pointer: bool,
+    /// how far each wheel step zooms (1 = normal)
+    pub zoom_speed: f32,
+    /// the brush's line steadying, percent (the Brushes panel's slider, remembered)
+    pub steady_lines: f32,
+    /// how often unsaved work is copied for recovery, seconds (0 = never)
+    pub autosave_seconds: u32,
+    /// earlier versions kept per project (0 = none)
+    pub versions_kept: u32,
+    /// the name others see when drawing together
+    pub share_name: String,
+    /// a snippet of the sound plays when stepping through frames
+    pub scrub_sound: bool,
+    /// ask "Save first?" when unsaved work would be left (off: a recovery copy is kept)
+    pub ask_to_save: bool,
+    /// new projects (the New dialog's Custom starts with these)
+    pub new_width: u32,
+    pub new_height: u32,
+    pub new_fps: u32,
+    /// open the last project when the app starts
+    pub reopen_last: bool,
+    /// recent projects on the start page
+    pub recent_count: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            theme: Theme::Light,
+            ui_scale: 1.0,
+            left_handed: false,
+            tooltips: true,
+            pen_pressure: true,
+            wheel: Wheel::Scroll,
+            zoom_to_pointer: true,
+            zoom_speed: 1.0,
+            steady_lines: 30.0,
+            autosave_seconds: 20,
+            versions_kept: 20,
+            share_name: String::new(),
+            scrub_sound: true,
+            ask_to_save: true,
+            new_width: 1920,
+            new_height: 1080,
+            new_fps: 24,
+            reopen_last: false,
+            recent_count: 12,
+        }
+    }
+}
+
+/// The nearest of `choices` to `v`.
+fn nearest<T: Copy + Into<f64>>(v: T, choices: &[T]) -> T {
+    let x: f64 = v.into();
+    *choices
+        .iter()
+        .min_by(|a, b| {
+            let (a, b): (f64, f64) = ((**a).into(), (**b).into());
+            (a - x).abs().total_cmp(&(b - x).abs())
+        })
+        .unwrap_or(&v)
+}
+
+impl Settings {
+    /// Every value within what the app takes (a hand-edited or older file).
+    pub fn clean(mut self) -> Settings {
+        let d = Settings::default();
+        let finite = |v: f32, f: f32| if v.is_finite() { v } else { f };
+        self.ui_scale = nearest(finite(self.ui_scale, d.ui_scale), &UI_SCALES);
+        self.zoom_speed = nearest(finite(self.zoom_speed, d.zoom_speed), &ZOOM_SPEEDS);
+        self.steady_lines = finite(self.steady_lines, d.steady_lines)
+            .clamp(0.0, 100.0)
+            .round();
+        self.autosave_seconds = nearest(self.autosave_seconds, &AUTOSAVE_CHOICES);
+        self.versions_kept = self.versions_kept.min(VERSIONS_MAX);
+        self.new_width = self.new_width.clamp(SIDE_MIN, SIDE_MAX);
+        self.new_height = self.new_height.clamp(SIDE_MIN, SIDE_MAX);
+        self.new_fps = self.new_fps.clamp(1, FPS_MAX);
+        self.recent_count = self.recent_count.min(30);
+        self.share_name = self.share_name.trim().chars().take(40).collect();
+        self
+    }
+
+    /// The settings in `text` (settings.json), cleaned; the defaults for anything it lacks
+    /// or that isn't JSON.
+    pub fn parse(text: &str) -> Settings {
+        // (a value of the wrong kind drops only that value: each is read on its own)
+        let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(text)
+        else {
+            return Settings::default();
+        };
+        let mut v = serde_json::to_value(Settings::default()).unwrap_or_default();
+        if let serde_json::Value::Object(base) = &mut v {
+            for (k, x) in map {
+                if let Some(slot) = base.get_mut(&k) {
+                    let was = std::mem::replace(slot, x);
+                    // (kept only if the whole still reads)
+                    if serde_json::from_value::<Settings>(serde_json::Value::Object(base.clone()))
+                        .is_err()
+                    {
+                        base.insert(k, was);
+                    }
+                }
+            }
+        }
+        serde_json::from_value::<Settings>(v)
+            .unwrap_or_default()
+            .clean()
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_default()
+    }
+}
+
+/// Where they're kept.
+pub fn file() -> std::path::PathBuf {
+    crate::paths::config_dir().join("settings.json")
+}
+
+/// The settings as kept (the defaults if there's no file yet).
+pub fn load() -> Settings {
+    std::fs::read_to_string(file())
+        .map(|t| Settings::parse(&t))
+        .unwrap_or_default()
+}
+
+/// The newest settings waiting to be written, and whether a writer is running.
+static PENDING: std::sync::Mutex<Option<(std::path::PathBuf, String)>> =
+    std::sync::Mutex::new(None);
+static WRITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Keeps `s`, on another thread (the newest wins when several come quickly).
+pub fn save(s: &Settings) {
+    save_to(file(), s.to_json());
+}
+
+fn save_to(path: std::path::PathBuf, json: String) {
+    use std::sync::atomic::Ordering;
+    if let Ok(mut p) = PENDING.lock() {
+        *p = Some((path, json));
+    }
+    if WRITING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    std::thread::spawn(|| {
+        loop {
+            let next = PENDING.lock().ok().and_then(|mut p| p.take());
+            match next {
+                Some((path, json)) => {
+                    if let Err(e) = crate::paths::write_atomic(&path, json.as_bytes()) {
+                        eprintln!("pencilpilot: settings not kept ({e})");
+                    }
+                }
+                None => {
+                    WRITING.store(false, Ordering::Release);
+                    // (one may have come between the take and the store)
+                    if PENDING.lock().is_ok_and(|p| p.is_none())
+                        || WRITING.swap(true, Ordering::AcqRel)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// Waits until the settings asked to be kept are written (quitting, checks).
+pub fn flush() {
+    for _ in 0..500 {
+        if !WRITING.load(std::sync::atomic::Ordering::Acquire)
+            && PENDING.lock().is_ok_and(|p| p.is_none())
+        {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+/// The window's size when it last closed, and whether it was maximized (kept beside the
+/// settings, in the state folder: the compositor places the window, so there's no place to
+/// keep on Wayland).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WindowPlace {
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
+}
+
+impl Default for WindowPlace {
+    fn default() -> Self {
+        WindowPlace {
+            width: 1280,
+            height: 800,
+            maximized: false,
+        }
+    }
+}
+
+impl WindowPlace {
+    fn file() -> std::path::PathBuf {
+        crate::paths::state_dir().join("window.json")
+    }
+
+    pub fn load() -> Option<WindowPlace> {
+        let t = std::fs::read_to_string(Self::file()).ok()?;
+        let w: WindowPlace = serde_json::from_str(&t).ok()?;
+        (w.width >= 320 && w.height >= 240 && w.width <= 16384 && w.height <= 16384).then_some(w)
+    }
+
+    /// Kept (at once: it's written as the app closes).
+    pub fn save(&self) {
+        if let Ok(j) = serde_json::to_string(self) {
+            let _ = crate::paths::write_atomic(&Self::file(), j.as_bytes());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_and_wrong_values_fall_back() {
+        assert_eq!(Settings::parse(""), Settings::default());
+        assert_eq!(Settings::parse("[1, 2]"), Settings::default());
+        let s = Settings::parse(
+            r#"{"uiScale": 1.3, "versionsKept": 500, "autosaveSeconds": 25, "theme": "dark",
+                "leftHanded": "yes", "newWidth": 10, "newFps": 0, "shareName": "  Ana  ",
+                "someOtherAppSetting": {"x": 1}, "zoomSpeed": null}"#,
+        );
+        assert_eq!(s.ui_scale, 1.25);
+        assert_eq!(s.versions_kept, VERSIONS_MAX);
+        assert_eq!(s.autosave_seconds, 20);
+        assert_eq!(s.theme, Theme::Dark);
+        assert!(!s.left_handed, "a value of the wrong kind is dropped");
+        assert_eq!((s.new_width, s.new_fps), (SIDE_MIN, 1));
+        assert_eq!(s.share_name, "Ana");
+        assert_eq!(s.zoom_speed, 1.0);
+    }
+
+    #[test]
+    fn they_read_back_as_written_and_keep_the_current_apps_names() {
+        let s = Settings {
+            theme: Theme::System,
+            left_handed: true,
+            versions_kept: 5,
+            share_name: "Rin".into(),
+            wheel: Wheel::Zoom,
+            ..Default::default()
+        };
+        let j = s.to_json();
+        for name in [
+            "\"theme\": \"system\"",
+            "\"leftHanded\": true",
+            "\"versionsKept\": 5",
+            "\"shareName\": \"Rin\"",
+            "\"wheel\": \"zoom\"",
+            "\"autosaveSeconds\": 20",
+        ] {
+            assert!(j.contains(name), "{name} in {j}");
+        }
+        assert_eq!(Settings::parse(&j), s);
+    }
+
+    #[test]
+    fn kept_off_the_thread_in_a_folder_of_its_own() {
+        let d = std::env::temp_dir().join(format!("pp-settings-{}", std::process::id()));
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(d.clone()));
+        let f = file();
+        assert!(f.starts_with(&d));
+        let s = Settings {
+            ui_scale: 1.5,
+            ..Default::default()
+        };
+        for k in [0.8, 0.9, 1.5] {
+            save_to(f.clone(), Settings { ui_scale: k, ..s.clone() }.to_json());
+        }
+        flush();
+        assert_eq!(load().ui_scale, 1.5, "the newest is kept");
+        WindowPlace {
+            width: 1500,
+            height: 900,
+            maximized: true,
+        }
+        .save();
+        assert_eq!(WindowPlace::load().map(|w| (w.width, w.maximized)), Some((1500, true)));
+        let _ = std::fs::remove_dir_all(&d);
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
+    }
+}

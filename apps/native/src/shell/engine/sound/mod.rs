@@ -759,8 +759,8 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 e.sound.sent = Sent::Nothing;
                 e.sound.pause_at = Some(now + KEEP_OPEN);
             }
-            // scrubbing: a snippet of the frame moved to
-            if s.frame != e.sound.frame && !s.playing && audible {
+            // scrubbing: a snippet of the frame moved to (unless Settings says not)
+            if s.frame != e.sound.frame && !s.playing && audible && s.settings.scrub_sound {
                 let (vs, _) = voices(e, s);
                 if !vs.is_empty() {
                     let at = frame_sample(s.sound.cut_start + s.frame as i64, fps);

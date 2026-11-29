@@ -4,20 +4,24 @@
 //! - [`load`]: a file into the engine; [`save`]: the engine into a file (only changed
 //!   tiles encoded, the rest copied from the file as stored);
 //! - this file: the File menu's actions, the system's file dialog, "Save first?", whether
-//!   there are unsaved changes, the recovery copy every two minutes, recent files.
+//!   there are unsaved changes, the recovery copy (every 20 s unless Settings says
+//!   otherwise), recent files;
+//! - [`recovery`]: the recovery copies, all offered at the next start; [`versions`]: the
+//!   file a save replaces, kept; [`listing`]: projects listed with their thumbnails.
 //!
-//! Where things go: the recent files in `$XDG_CONFIG_HOME/pencilpilot/recent` (one path a
-//! line, newest first); the recovery copy in
-//! `$XDG_STATE_HOME/pencilpilot/recovery/<name>-<hash of its path>.ppstudio` (else
-//! `~/.config`, `~/.local/state`), deleted once the project is saved or its changes let go.
+//! Where things go ([`crate::paths`]): the recent files in the config folder (`recent`: one
+//! path a line, newest first); recovery copies and versions in the state folder.
 
 #[cfg(test)]
 mod fidelity_tests;
+pub mod listing;
 pub mod load;
 pub mod popup;
-mod recent;
+pub mod recent;
+pub mod recovery;
 pub mod save;
 pub mod spec;
+pub mod versions;
 #[cfg(test)]
 mod tests;
 
@@ -36,7 +40,10 @@ use crate::shell::dialog::{self, Ask, Asked};
 use crate::state::{Action, ColourStatus, Layer, Note, State};
 
 /// The File menu's items this part carries out (the header pushes them as [`Action::File`]).
+/// A new project of the default size (Settings' new-project size and frame rate).
 pub const NEW: &str = "New…";
+/// A new project of a size: this, then `<width>x<height>@<fps>` (the New dialog's).
+pub const NEW_SIZED: &str = "New: ";
 pub const OPEN: &str = "Open…";
 pub const SAVE: &str = "Save";
 pub const SAVE_AS: &str = "Save as…";
@@ -52,10 +59,24 @@ pub const QUIT: &str = "Quit";
 pub const RECOVER_OPEN: &str = "Recovery: Open";
 pub const RECOVER_DISCARD: &str = "Recovery: Discard";
 pub const RECOVER_LATER: &str = "Recovery: Later";
+/// The start page's: a recovery copy opened or deleted, by its path (this, then the path).
+pub const RECOVER_OPEN_PATH: &str = "Recovery: Open: ";
+pub const RECOVER_DISCARD_PATH: &str = "Recovery: Discard: ";
+/// "Unsaved work was found" (several copies): the start page shows them.
+pub const RECOVER_SHOW: &str = "Recovery: Show";
+/// A version opened (as the project, its changes unsaved): this, then its path.
+pub const OPEN_VERSION: &str = "Open version: ";
+/// A recent project taken off the list (the file stays): this, then its path.
+pub const FORGET_RECENT: &str = "Forget recent: ";
 
 /// A recovery copy is written this long after the first unsaved change, and again as long
-/// after each.
-pub const AUTOSAVE: Duration = Duration::from_secs(120);
+/// after each, unless Settings says otherwise (as the current app: 20 s).
+pub const AUTOSAVE: Duration = Duration::from_secs(20);
+
+/// How often recovery copies are written, as Settings says (none: never).
+pub fn autosave_every(s: &State) -> Option<Duration> {
+    (s.settings.autosave_seconds > 0).then(|| Duration::from_secs(s.settings.autosave_seconds as u64))
+}
 
 const FILTER: &str = "PencilPilot project";
 
@@ -104,8 +125,14 @@ impl std::fmt::Debug for Doc {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Then {
     New,
+    /// width, height, frames a second
+    NewSized(u32, u32, u32),
     Open,
     OpenPath(PathBuf),
+    /// a recovery copy
+    Recover(PathBuf),
+    /// a version of the open project
+    OpenVersion(PathBuf),
     Quit,
 }
 
@@ -114,6 +141,7 @@ pub enum Then {
 enum Asking {
     Open,
     SaveAs(Option<Then>),
+    Import,
 }
 
 /// The sheet and settings as last saved (unsaved changes: they differ, or the painter's
@@ -166,6 +194,9 @@ pub struct Files {
     /// when changes were first left unsaved, and the last recovery copy
     unsaved_since: Option<Instant>,
     autosaved: Option<Instant>,
+    /// the history count and the sheet the last recovery copy had (none written since a
+    /// change: the next is written; the same: skipped)
+    autosaved_as: Option<(u64, Snapshot)>,
     /// the recent files were read
     started: bool,
     /// how the last open and save went (for checks)
@@ -176,6 +207,8 @@ pub struct Files {
     queued: Option<(PathBuf, Option<Then>)>,
     /// a recovery copy offered, and the file it's a copy of (none: never saved)
     offer: Option<(PathBuf, Option<PathBuf>)>,
+    /// a picture being read for Import (off the thread)
+    importing: Option<listing::Pending<Imported>>,
 }
 
 /// A save being written on another thread.
@@ -238,6 +271,10 @@ pub struct ProjectUi {
     pub startup: Option<PathBuf>,
     /// where the question's buttons are, when it shows (in its `buttons` order)
     pub ask_buttons: Vec<Rect>,
+    /// File › Versions…: showing, and the open project's versions (read off the thread)
+    pub versions_open: bool,
+    pub versions: Option<Vec<listing::Listed>>,
+    pub versions_loading: Option<listing::Pending<Vec<listing::Listed>>>,
 }
 
 impl Default for ProjectUi {
@@ -255,6 +292,9 @@ impl Default for ProjectUi {
             startup: None,
             ask_buttons: Vec::new(),
             saving: false,
+            versions_open: false,
+            versions: None,
+            versions_loading: None,
         }
     }
 }
@@ -376,6 +416,52 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             s.project.note.clear();
             first(e, s, Then::New);
         }
+        x if x.starts_with(NEW_SIZED) => {
+            s.project.note.clear();
+            let Some((w, h, fps)) = parse_size(&x[NEW_SIZED.len()..]) else {
+                return true;
+            };
+            first(e, s, Then::NewSized(w, h, fps));
+        }
+        x if x.starts_with(RECOVER_OPEN_PATH) => {
+            s.project.note.clear();
+            first(
+                e,
+                s,
+                Then::Recover(PathBuf::from(&x[RECOVER_OPEN_PATH.len()..])),
+            );
+        }
+        x if x.starts_with(RECOVER_DISCARD_PATH) => {
+            recovery::discard(Path::new(&x[RECOVER_DISCARD_PATH.len()..]));
+            s.home.reload();
+        }
+        x if x.starts_with(OPEN_VERSION) => {
+            s.project.note.clear();
+            s.project.versions_open = false;
+            first(
+                e,
+                s,
+                Then::OpenVersion(PathBuf::from(&x[OPEN_VERSION.len()..])),
+            );
+        }
+        x if x.starts_with(FORGET_RECENT) => {
+            s.project.recent = recent::remove(Path::new(&x[FORGET_RECENT.len()..]));
+            s.home.reload();
+        }
+        VERSIONS => {
+            if let Some(p) = s.project.path.clone() {
+                s.project.versions_open = true;
+                s.project.versions = None;
+                let d = versions::dir(&p);
+                s.project.versions_loading =
+                    Some(listing::Pending::start(move || versions::list_in(&d, &p)));
+            }
+        }
+        RECOVER_SHOW => {
+            s.project.asking = None;
+            e.files.offer = None;
+            s.home.show();
+        }
         OPEN => {
             s.project.note.clear();
             first(e, s, Then::Open);
@@ -392,6 +478,23 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         SAVE_AS => {
             s.project.note.clear();
             ask_save_as(e, s, None);
+        }
+        IMPORT => {
+            s.project.note.clear();
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "Import a picture as a new layer".into(),
+                    save: false,
+                    name: None,
+                    filters: vec![(
+                        "Pictures".into(),
+                        ["*.png", "*.jpg", "*.jpeg", "*.webp"]
+                            .map(String::from)
+                            .to_vec(),
+                    )],
+                });
+                e.files.dialog = Some((Asking::Import, a));
+            }
         }
         CONFIRM_SAVE => {
             s.project.asking = None;
@@ -424,8 +527,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         RECOVER_DISCARD => {
             s.project.asking = None;
             if let Some((rec, _)) = e.files.offer.take() {
-                let _ = std::fs::remove_file(rec.with_extension("path"));
-                let _ = std::fs::remove_file(rec);
+                recovery::discard(&rec);
             }
         }
         RECOVER_LATER => {
@@ -437,9 +539,52 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     true
 }
 
-/// `then`, asking "Save first?" when there are unsaved changes.
+/// `<width>x<height>@<fps>`, each within what a new project takes.
+pub fn parse_size(t: &str) -> Option<(u32, u32, u32)> {
+    use crate::settings::{FPS_MAX, SIDE_MAX, SIDE_MIN};
+    let (size, fps) = t.split_once('@')?;
+    let (w, h) = size.split_once('x')?;
+    let (w, h, fps): (u32, u32, u32) = (w.parse().ok()?, h.parse().ok()?, fps.parse().ok()?);
+    let side = SIDE_MIN..=SIDE_MAX;
+    (side.contains(&w) && side.contains(&h) && (1..=FPS_MAX).contains(&fps)).then_some((w, h, fps))
+}
+
+/// File › Import… (Ctrl+I): a picture (PNG, JPEG, WebP) as a new layer, ready to move.
+pub const IMPORT: &str = "Import…";
+
+/// A picture read for File › Import…: its name and pixels (straight RGBA8), or why not.
+type Imported = Result<(String, u32, u32, Vec<u8>), String>;
+
+/// Reads a picture for Import (off the window's thread), made to fit `w` × `h` if it's
+/// bigger (as the current app places a picture).
+pub fn read_picture(path: &Path, w: u32, h: u32) -> Imported {
+    let img = image::ImageReader::open(path)
+        .map_err(|e| e.to_string())?
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?
+        .decode()
+        .map_err(|e| e.to_string())?;
+    let img = if img.width() > w || img.height() > h {
+        img.resize(w, h, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let rgba = img.to_rgba8();
+    Ok((stem(path), rgba.width(), rgba.height(), rgba.into_raw()))
+}
+
+/// File › Versions… (the open project's version history).
+pub const VERSIONS: &str = "Versions…";
+
+/// `then`, asking "Save first?" when there are unsaved changes (unless Settings says not
+/// to ask: then the changes are kept in a recovery copy, offered at the next start).
 fn first(e: &mut Engine, s: &mut State, then: Then) {
     if e.files.dialog.is_some() || s.project.asking.is_some() {
+        return;
+    }
+    if s.project.unsaved && !s.settings.ask_to_save {
+        keep_unsaved(e, s);
+        carry_out(e, s, then);
         return;
     }
     if s.project.unsaved {
@@ -464,10 +609,44 @@ fn first(e: &mut Engine, s: &mut State, then: Then) {
     }
 }
 
+/// Unsaved changes left without asking (Settings): kept in a recovery copy, written before
+/// anything else replaces the document (a quit waits for it).
+fn keep_unsaved(e: &mut Engine, s: &mut State) {
+    if e.files.saving.is_some() {
+        // (one being written finishes first)
+        wait_for_save(e, s);
+    }
+    autosave(e, s);
+    // (written: the copy is left for the next start, not dropped with the document)
+    take_written(e, s, Some(Duration::from_secs(60)));
+    s.project.recovery = None;
+}
+
 fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
     match then {
-        Then::New => new(e, s),
+        Then::New => {
+            new(e, s);
+            s.home.hide();
+        }
+        Then::NewSized(w, h, fps) => {
+            new_sized(e, s, w, h);
+            s.fps = fps;
+            mark_saved(e, s);
+            s.home.hide();
+        }
+        Then::Recover(rec) => {
+            let of = recovery::of(&rec);
+            if recover(e, s, &rec, of) {
+                s.home.hide();
+            }
+        }
+        Then::OpenVersion(v) => {
+            if let Some(project) = s.project.path.clone() {
+                open_version(e, s, &v, &project);
+            }
+        }
         Then::Open => {
+            // (the start page stays until a project opens)
             if e.files.dialog.is_none() {
                 let a = dialog::ask(Ask {
                     title: "Open a project".into(),
@@ -479,7 +658,9 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
             }
         }
         Then::OpenPath(p) => {
-            open_path(e, s, &p);
+            if open_path(e, s, &p) {
+                s.home.hide();
+            }
         }
         // (a save still being written finishes first)
         Then::Quit => match &mut e.files.saving {
@@ -542,12 +723,21 @@ fn mark_saved(e: &mut Engine, s: &mut State) {
     e.files.saved = Some(Snapshot::of(s));
     e.files.unsaved_since = None;
     e.files.autosaved = None;
+    e.files.autosaved_as = None;
     s.project.unsaved = false;
 }
 
-/// A new, empty project: 1920 × 1080, 24 fps, one layer, one empty cel.
+/// A new, empty project of Settings' new-project size and frame rate (1920 × 1080, 24 fps
+/// unless changed), one layer, one empty cel.
 pub fn new(e: &mut Engine, s: &mut State) {
-    new_sized(e, s, 1920, 1080);
+    let (w, h, fps) = (
+        s.settings.new_width,
+        s.settings.new_height,
+        s.settings.new_fps,
+    );
+    new_sized(e, s, w, h);
+    s.fps = fps;
+    mark_saved(e, s);
 }
 
 /// A new, empty project `w` × `h` (joining a shared project opens one of its size).
@@ -668,14 +858,19 @@ fn write_in_background(
     let (tx, rx) = std::sync::mpsc::channel();
     let to = path.to_path_buf();
     let original = s.project.path.clone();
+    let kept = s.settings.versions_kept as usize;
+    let vdir = versions::dir(&to);
     std::thread::spawn(move || {
         p.thumbnail = save::png(&thumb);
         let mut source = source;
+        // (the file this save replaces is kept as a version first)
+        if !recovery && let Err(err) = versions::keep_in(&vdir, &to, kept) {
+            eprintln!("pencilpilot: no version kept of {} ({err})", to.display());
+        }
         let result = p.save_from(&to, source.as_mut()).map_err(|e| e.to_string());
         if recovery {
             // (which file it's a copy of: for offering it at the next start)
-            let of = original.map(|p| p.to_string_lossy().into_owned());
-            let _ = std::fs::write(to.with_extension("path"), of.unwrap_or_default());
+            recovery::note(&to, original.as_deref());
         }
         // saved: the next save copies from the new file
         let source = match (&result, recovery) {
@@ -799,32 +994,16 @@ pub fn save_to(e: &mut Engine, s: &mut State, path: &Path) -> bool {
     take_written(e, s, Some(Duration::from_secs(600))).unwrap_or(false)
 }
 
-/// Where the open project's recovery copy goes.
+/// Where the open project's recovery copy goes (the one it has, if any).
 pub fn recovery_path(s: &State) -> PathBuf {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    s.project.path.hash(&mut h);
-    let name: String = s
-        .project
-        .name
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    recent::state_dir()
-        .join("recovery")
-        .join(format!("{name}-{:016x}.ppstudio", h.finish()))
+    s.project.recovery.clone().unwrap_or_else(|| {
+        recovery::path_for(&s.project.name, s.project.path.as_deref(), s.doc_id)
+    })
 }
 
 fn drop_recovery(s: &mut State) {
     if let Some(p) = s.project.recovery.take() {
-        let _ = std::fs::remove_file(p.with_extension("path"));
-        let _ = std::fs::remove_file(p);
+        recovery::discard(&p);
     }
 }
 
@@ -850,11 +1029,14 @@ fn autosave(e: &mut Engine, s: &mut State) {
     write_in_background(e, s, &path, None, true);
 }
 
-/// The newest recovery copy newer than its file (or of a project never saved), to offer.
-fn find_recovery() -> Option<(PathBuf, Option<PathBuf>)> {
-    let dir = recent::state_dir().join("recovery");
+/// The recovery copies newer than their files (or of projects never saved), newest first:
+/// offered at the start when the start page isn't showing (it lists every copy).
+fn find_recovery() -> Vec<(PathBuf, Option<PathBuf>)> {
+    let Ok(rd) = std::fs::read_dir(recovery::dir()) else {
+        return Vec::new();
+    };
     let mut found: Vec<(std::time::SystemTime, PathBuf, Option<PathBuf>)> = Vec::new();
-    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+    for entry in rd.flatten() {
         let rec = entry.path();
         if rec.extension().is_none_or(|x| x != "ppstudio") {
             continue;
@@ -862,10 +1044,7 @@ fn find_recovery() -> Option<(PathBuf, Option<PathBuf>)> {
         let Ok(when) = entry.metadata().and_then(|m| m.modified()) else {
             continue;
         };
-        let of = std::fs::read_to_string(rec.with_extension("path"))
-            .ok()
-            .filter(|p| !p.trim().is_empty())
-            .map(|p| PathBuf::from(p.trim()));
+        let of = recovery::of(&rec);
         let newer = match &of {
             Some(p) => std::fs::metadata(p)
                 .and_then(|m| m.modified())
@@ -876,19 +1055,32 @@ fn find_recovery() -> Option<(PathBuf, Option<PathBuf>)> {
             found.push((when, rec, of));
         }
     }
-    found.sort_by_key(|(t, ..)| *t);
-    found.pop().map(|(_, r, o)| (r, o))
+    found.sort_by_key(|(t, ..)| std::cmp::Reverse(*t));
+    found.into_iter().map(|(_, r, o)| (r, o)).collect()
 }
 
 /// Opens a recovery copy as the project it's a copy of, its changes unsaved (a save goes
 /// to that project's file; the copy goes once saved).
-fn recover(e: &mut Engine, s: &mut State, rec: &Path, of: Option<PathBuf>) {
+fn recover(e: &mut Engine, s: &mut State, rec: &Path, of: Option<PathBuf>) -> bool {
     if !open_file(e, s, rec, false) {
-        return;
+        return false;
     }
     s.project.name = of.as_deref().map_or_else(|| "Untitled".into(), stem);
     s.project.path = of;
     s.project.recovery = Some(rec.to_path_buf());
+    s.project.unsaved = true;
+    e.files.unsaved_since = Some(Instant::now());
+    true
+}
+
+/// Opens a version of `project` as that project, its changes unsaved (Save writes it over
+/// the project's file, which is kept as a version in turn), as the current app does.
+fn open_version(e: &mut Engine, s: &mut State, version: &Path, project: &Path) {
+    if !open_file(e, s, version, false) {
+        return;
+    }
+    s.project.name = stem(project);
+    s.project.path = Some(project.to_path_buf());
     s.project.unsaved = true;
     e.files.unsaved_since = Some(Instant::now());
 }
@@ -900,10 +1092,16 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     if !e.files.started {
         e.files.started = true;
         s.project.recent = recent::load();
-        // changes not saved last time, kept in a recovery copy: offered
-        if let Some((rec, of)) = find_recovery().filter(|_| offers_recovery()) {
+        // changes not saved last time, kept in recovery copies: offered (the start page
+        // lists them all when it shows; otherwise a question)
+        let found = if offers_recovery() && !s.home.shown {
+            find_recovery()
+        } else {
+            Vec::new()
+        };
+        if let [(rec, of)] = found.as_slice() {
             let name = of.as_deref().map_or_else(|| "Untitled".into(), stem);
-            let when = std::fs::metadata(&rec)
+            let when = std::fs::metadata(rec)
                 .and_then(|m| m.modified())
                 .ok()
                 .and_then(|t| t.elapsed().ok())
@@ -928,7 +1126,20 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 ],
                 dismiss: RECOVER_LATER.into(),
             });
-            e.files.offer = Some((rec, of));
+            e.files.offer = Some((rec.clone(), of.clone()));
+        } else if found.len() > 1 {
+            s.project.asking = Some(Question {
+                title: "Unsaved work was found".into(),
+                detail: format!(
+                    "{} projects closed before they were saved. Their copies are kept.",
+                    found.len()
+                ),
+                buttons: vec![
+                    ("Show them".into(), RECOVER_SHOW.into(), Kind::Primary),
+                    ("Later".into(), RECOVER_LATER.into(), Kind::Secondary),
+                ],
+                dismiss: RECOVER_LATER.into(),
+            });
         }
         changed = true;
     }
@@ -937,7 +1148,9 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         changed = true;
     }
     if let Some(p) = s.project.startup.take() {
-        open_path(e, s, &p);
+        if open_path(e, s, &p) {
+            s.home.hide();
+        }
         changed = true;
     }
     // the file dialog answered
@@ -946,7 +1159,13 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     {
         match (what, ans) {
             (Asking::Open, Some(p)) => {
-                open_path(e, s, &p);
+                if open_path(e, s, &p) {
+                    s.home.hide();
+                }
+            }
+            (Asking::Import, Some(p)) => {
+                let (w, h) = (e.painter.width(), e.painter.height());
+                e.files.importing = Some(listing::Pending::start(move || read_picture(&p, w, h)));
             }
             (Asking::SaveAs(then), Some(mut p)) => {
                 if p.extension().is_none_or(|x| x != "ppstudio") {
@@ -973,7 +1192,7 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         e.files.unsaved_since = Some(Instant::now());
         changed = true;
     }
-    // the recovery copy
+    // the recovery copy (not again when nothing changed since the last)
     if let Some(at) = autosave_at(e, s)
         && now >= at
         && e.files.saving.is_none()
@@ -981,8 +1200,29 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         && e.float.is_none()
         && !e.painter.transforming()
     {
-        autosave(e, s);
+        let now_as = (e.painter.history_changes(), Snapshot::of(s));
+        if e.files.autosaved_as.as_ref() != Some(&now_as) || s.project.recovery.is_none() {
+            autosave(e, s);
+            e.files.autosaved_as = Some(now_as);
+        }
         e.files.autosaved = Some(Instant::now());
+    }
+    // a picture read for Import: a new layer, the picture floating on it, ready to move
+    if let Some(r) = e.files.importing.as_ref().and_then(|p| p.take()) {
+        e.files.importing = None;
+        match r {
+            Ok((name, w, h, rgba)) => {
+                super::tools::import_picture(e, s, &name, w, h, rgba);
+            }
+            Err(err) => s.project.note = format!("Couldn’t import that picture: {err}"),
+        }
+        changed = true;
+    }
+    // File › Versions…'s list, read
+    if let Some(v) = s.project.versions_loading.as_ref().and_then(|p| p.take()) {
+        s.project.versions = Some(v);
+        s.project.versions_loading = None;
+        changed = true;
     }
     changed
 }
@@ -991,11 +1231,12 @@ fn autosave_at(e: &Engine, s: &State) -> Option<Instant> {
     if !s.project.unsaved {
         return None;
     }
+    let every = autosave_every(s)?;
     let from = match (e.files.unsaved_since, e.files.autosaved) {
         (Some(a), Some(b)) => a.max(b),
         (a, b) => a.or(b)?,
     };
-    Some(from + AUTOSAVE)
+    Some(from + every)
 }
 
 /// When [`tick`] next has something to do (a dialog's answer, autosave).
@@ -1014,7 +1255,12 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
         .saving
         .as_ref()
         .map(|_| now + Duration::from_millis(10));
-    [dialog, saving, autosave_at(e, s)]
+    // (a list being read off the thread: picked up soon after)
+    let loading = (s.project.versions_loading.is_some()
+        || s.home.loading()
+        || e.files.importing.is_some())
+        .then(|| now + Duration::from_millis(20));
+    [dialog, saving, autosave_at(e, s), loading]
         .into_iter()
         .flatten()
         .min()

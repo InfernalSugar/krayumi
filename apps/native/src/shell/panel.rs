@@ -16,15 +16,27 @@ use pencilpilot_ui::ui::{Frame, Rect, id};
 use crate::shell::engine::frames::Thumb;
 use crate::state::{Action, Note, State, Workspace};
 
+// (the theme's colours: light or dark, as Settings says)
+fn tab_fg() -> [f32; 4] {
+    pencilpilot_ui::theme::current().label
+}
+fn note() -> [f32; 4] {
+    pencilpilot_ui::theme::current().note
+}
+fn paper() -> [f32; 4] {
+    pencilpilot_ui::theme::current().paper
+}
+fn subtle() -> [f32; 4] {
+    pencilpilot_ui::theme::current().subtle
+}
+fn tablist() -> [f32; 4] {
+    pencilpilot_ui::theme::current().tablist
+}
+
 /// The card's padding and the gap between its parts.
 const PAD: f32 = 16.0;
 const GAP: f32 = 14.0;
-const TABS_BG: [f32; 4] = hex(0xEFECE4);
-const TAB_FG: [f32; 4] = hex(0x44434A);
-const MUTED: [f32; 4] = hex(0x5E5D63);
 /// a picked row's fill (a brush, a named colour, a layer, a note)
-const PICKED: [f32; 4] = hex(0xF6F4EF);
-const NOTE_PICKED: [f32; 4] = hex(0xFFF4D1);
 const RING: [f32; 4] = hex(0xFFD84D);
 const CHECK_OFF: [f32; 4] = hex(0x8C8B92);
 const CHECK: &str = "M5 12.5l4.5 4.5L19 7.5";
@@ -191,7 +203,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
 
 fn tab_bar(f: &mut Frame, r: Rect, tabs: &[(&str, Content)], picked: &mut usize, s: &mut State) {
     let t = f.theme();
-    f.put(Quad::rect(r.x, r.y, r.w, r.h, TABS_BG).radius(14.0));
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, tablist()).radius(14.0));
     let n = tabs.len() as f32;
     let w = (r.w - 8.0 - 4.0 * (n - 1.0)) / n;
     for (i, (label, _)) in tabs.iter().enumerate() {
@@ -207,7 +219,7 @@ fn tab_bar(f: &mut Frame, r: Rect, tabs: &[(&str, Content)], picked: &mut usize,
         } else if res.hovered {
             f.put(Quad::rect(tr.x, tr.y, tr.w, tr.h, alpha(t.card, 0.5)).radius(10.0));
         }
-        let fg = if on { t.ink } else { TAB_FG };
+        let fg = if on { t.ink } else { tab_fg() };
         let laid = f.lay_out(label, &Style::body(13.0, fg).weight(600), None);
         f.put_text(
             &laid,
@@ -223,7 +235,7 @@ fn tab_bar(f: &mut Frame, r: Rect, tabs: &[(&str, Content)], picked: &mut usize,
 fn heading(f: &mut Frame, x: f32, y: f32, w: f32, text: &str, note: &str) -> f32 {
     let t = f.theme();
     let h = f.lay_out(text, &Style::display(17.0, t.ink), None);
-    let n = f.lay_out(note, &Style::body(12.0, MUTED).weight(600), None);
+    let n = f.lay_out(note, &Style::body(12.0, subtle()).weight(600), None);
     let height = h.height.max(n.height);
     f.put_text(&h, x, y + height - h.height);
     // the note's baseline near the heading's
@@ -237,7 +249,7 @@ fn count(n: usize, one: &str) -> String {
 
 /// A quiet line at the foot of the panel; returns where it starts.
 fn footer(f: &mut Frame, body: Rect, text: &str) -> f32 {
-    let mut st = Style::body(12.0, MUTED);
+    let mut st = Style::body(12.0, subtle());
     st.line_height = 1.5;
     let laid = f.lay_out(text, &st, Some(body.w));
     let y = body.bottom() - laid.height;
@@ -284,7 +296,7 @@ fn slider(
 ) -> bool {
     let t = f.theme();
     let l = f.lay_out(label, &Style::body(13.0, t.ink).weight(600), None);
-    let v = f.lay_out(shown, &Style::body(13.0, MUTED).weight(600), None);
+    let v = f.lay_out(shown, &Style::body(13.0, subtle()).weight(600), None);
     f.put_text(&l, r.x, r.y);
     f.put_text(&v, r.right() - v.width, r.y);
     let track = Rect::new(r.x, r.y + l.height + 6.0, r.w, 20.0);
@@ -354,7 +366,7 @@ fn dark_button(f: &mut Frame, name: &str, r: Rect, text: &str) -> bool {
         t.ink
     };
     f.put(Quad::rect(r.x, r.y, r.w, r.h, fill).radius(10.0));
-    let l = f.lay_out(text, &Style::body(13.0, t.on_dark).weight(600), None);
+    let l = f.lay_out(text, &Style::body(13.0, t.on_ink).weight(600), None);
     f.put_text(
         &l,
         r.x + (r.w - l.width) / 2.0,
@@ -563,9 +575,9 @@ fn named_palette(f: &mut Frame, body: Rect, s: &mut State) {
                 let (cname, c) = &s.palette[i];
                 let on = *cname == s.colour_name && *c == s.colour;
                 if on {
-                    f.put(Quad::rect(sr.x, sr.y, sr.w, sr.h, PICKED).radius(12.0));
+                    f.put(Quad::rect(sr.x, sr.y, sr.w, sr.h, paper()).radius(12.0));
                 } else if res.hovered {
-                    f.put(Quad::rect(sr.x, sr.y, sr.w, sr.h, alpha(PICKED, 0.6)).radius(12.0));
+                    f.put(Quad::rect(sr.x, sr.y, sr.w, sr.h, alpha(paper(), 0.6)).radius(12.0));
                 }
                 let d = 26.0;
                 f.put(
@@ -729,9 +741,9 @@ fn brushes(f: &mut Frame, body: Rect, s: &mut State) {
                 }
                 let on = s.brush == i;
                 let bg = if on {
-                    PICKED
+                    paper()
                 } else if res.hovered {
-                    mix(t.card, PICKED, 0.6)
+                    mix(t.card, paper(), 0.6)
                 } else {
                     t.card
                 };
@@ -742,7 +754,7 @@ fn brushes(f: &mut Frame, body: Rect, s: &mut State) {
                 brush_stroke(f, br.x + 12.0, br.y + 14.0, w, mix(bg, t.ink, op));
                 let size = f.lay_out(
                     &format!("{} px", s.panel.sizes[i].round()),
-                    &Style::body(12.0, MUTED),
+                    &Style::body(12.0, subtle()),
                     None,
                 );
                 let name_x = br.x + 12.0 + 64.0 + 12.0;
@@ -1207,9 +1219,9 @@ fn group_row(f: &mut Frame, s: &mut State, g: u32, gr: Rect) {
     context_menu(f, s, GROUP_MENU, gr, g as usize, res.context);
     let picked = s.panel.group == Some(g);
     if picked {
-        f.put(Quad::rect(gr.x, gr.y, gr.w, gr.h, PICKED).radius(10.0));
+        f.put(Quad::rect(gr.x, gr.y, gr.w, gr.h, paper()).radius(10.0));
     } else if res.hovered {
-        f.put(Quad::rect(gr.x, gr.y, gr.w, gr.h, alpha(PICKED, 0.6)).radius(10.0));
+        f.put(Quad::rect(gr.x, gr.y, gr.w, gr.h, alpha(paper(), 0.6)).radius(10.0));
     }
     let grp = s.groups[gi].clone();
     // the fold
@@ -1266,13 +1278,13 @@ fn group_row(f: &mut Frame, s: &mut State, g: u32, gr: Rect) {
         rename_field(f, s, Renaming::Group(g), name_r);
         return;
     }
-    let ink = if grp.visible { t.ink } else { MUTED };
+    let ink = if grp.visible { t.ink } else { subtle() };
     let name = f.lay_out(&grp.name, &Style::body(13.0, ink).weight(700), None);
     f.put_text(&name, tx, gr.y + (gr.h - name.height) / 2.0);
     if grp.opacity < 0.995 {
         let o = f.lay_out(
             &format!("{}%", (grp.opacity * 100.0).round()),
-            &Style::body(12.0, MUTED),
+            &Style::body(12.0, subtle()),
             None,
         );
         f.put_text(&o, eye.x - 6.0 - o.width, gr.y + (gr.h - o.height) / 2.0);
@@ -1328,9 +1340,9 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     }
     let on = s.active_layer == i && s.panel.group.is_none();
     let fill = if on {
-        PICKED
+        paper()
     } else if res.hovered {
-        alpha(PICKED, 0.6)
+        alpha(paper(), 0.6)
     } else {
         [0.0; 4]
     };
@@ -1346,7 +1358,7 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     }
     let mut x = lr.x + 8.0;
     if layer.clip {
-        let a = f.lay_out("↳", &Style::body(14.0, MUTED).weight(700), None);
+        let a = f.lay_out("↳", &Style::body(14.0, subtle()).weight(700), None);
         f.put_text(&a, x, lr.y + (lr.h - a.height) / 2.0);
         x += 16.0;
     }
@@ -1418,10 +1430,10 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
             Rect::new(tx, lr.y + (lr.h - 34.0) / 2.0, text_w, 34.0),
         );
     } else {
-        let ink = if layer.visible { t.ink } else { MUTED };
+        let ink = if layer.visible { t.ink } else { subtle() };
         // (one line each, cut at the lock)
         let name = f.lay_out(&layer.name, &Style::body(13.0, ink).weight(600), None);
-        let sub = f.lay_out(&layer_note(s, i), &Style::body(12.0, MUTED), None);
+        let sub = f.lay_out(&layer_note(s, i), &Style::body(12.0, subtle()), None);
         let ty = lr.y + (lr.h - name.height - sub.height) / 2.0;
         let first = f.here();
         f.put_text(&name, tx, ty);
@@ -1479,7 +1491,7 @@ fn note_text(f: &mut Frame, n: &Note, w: f32) -> (Laid, Laid, Laid) {
     let who = f.lay_out(&n.author, &Style::body(12.0, t.ink).weight(700), None);
     let at = f.lay_out(
         &format!(" · frame {}", n.frame + 1),
-        &Style::body(12.0, MUTED).weight(600),
+        &Style::body(12.0, subtle()).weight(600),
         None,
     );
     let mut st = Style::body(13.0, t.ink);
@@ -1512,7 +1524,7 @@ fn notes(f: &mut Frame, body: Rect, s: &mut State) {
     let row_y = body.bottom() - row_h;
     let lab = f.lay_out(
         &format!("Add a note at frame {}", s.frame + 1),
-        &Style::body(12.0, MUTED).weight(600),
+        &Style::body(12.0, subtle()).weight(600),
         None,
     );
     let lab_y = row_y - 6.0 - lab.height;
@@ -1580,11 +1592,11 @@ fn notes(f: &mut Frame, body: Rect, s: &mut State) {
                 }
                 let on = picked == Some(i) || res.clicked;
                 let bg = if on {
-                    NOTE_PICKED
+                    note()
                 } else if res.hovered {
-                    mix(PICKED, t.line, 0.4)
+                    mix(paper(), t.line, 0.4)
                 } else {
-                    PICKED
+                    paper()
                 };
                 f.put(Quad::rect(nr.x, nr.y, nr.w, nr.h, bg).radius(14.0));
                 // the author's colour, with the note's number

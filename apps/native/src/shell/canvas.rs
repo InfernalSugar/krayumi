@@ -3,18 +3,32 @@
 
 use pencilpilot_gpu::Quad;
 use pencilpilot_ui::text::Style;
-use pencilpilot_ui::theme::hex;
 use pencilpilot_ui::ui::{Frame, Rect, id};
 
 use crate::state::{Action, State, Workspace};
 
+// (the theme's colours: light or dark, as Settings says)
+fn desk() -> [f32; 4] {
+    pencilpilot_ui::theme::current().desk
+}
+fn label() -> [f32; 4] {
+    pencilpilot_ui::theme::current().label
+}
+fn paper() -> [f32; 4] {
+    pencilpilot_ui::theme::current().paper
+}
+fn subtle() -> [f32; 4] {
+    pencilpilot_ui::theme::current().subtle
+}
+fn tablist() -> [f32; 4] {
+    pencilpilot_ui::theme::current().tablist
+}
+
 const MENU: &str = "canvas/menu";
 const SETTINGS: &str =
     "M4 7h10M18 7h2M4 17h4M12 17h8M16 5a2 2 0 1 0 0.01 0ZM10 15a2 2 0 1 0 0.01 0Z";
-const CHIP: [f32; 4] = hex(0xF6F4EF);
 
 /// Around the document when it doesn't fill the card.
-const DESK: [f32; 4] = hex(0xECE9E2);
 
 /// The card and the document in it, through the view. Returns the document's area (the
 /// card inside its edge), where the view is measured from.
@@ -30,7 +44,7 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
             [r.x, r.y, r.w, r.h],
             v.inverse_affine(inner, 1.0),
             [v.doc_w as f32, v.doc_h as f32],
-            DESK,
+            desk(),
             v.zoom >= 2.0,
         )
         .radius(24.0),
@@ -103,14 +117,18 @@ fn corner(s: &State) -> String {
 /// and the right-click menu.
 pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     let t = f.theme();
+    // the header's View menu: its view items are this card's
+    if let Some(item) = s.header.view_item.take() {
+        view_item(s, card, &item);
+    }
     // the pill
     let (title, line, button) = pill(s);
     let tl = f.lay_out(&title, &Style::display(15.0, t.ink).weight(600), None);
-    let ll = f.lay_out(&line, &Style::body(13.0, hex(0x5E5D63)).weight(600), None);
+    let ll = f.lay_out(&line, &Style::body(13.0, subtle()).weight(600), None);
     let h = 44.0;
     let w = 14.0 + tl.width + 8.0 + ll.width + 8.0 + 32.0 + 8.0;
     let (x, y) = (card.x + 16.0, card.y + 14.0);
-    f.put(Quad::rect(x, y, w, h, CHIP).radius(h / 2.0));
+    f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
     f.put_text(&tl, x + 14.0, y + (h - tl.height) / 2.0);
     f.put_text(&ll, x + 14.0 + tl.width + 8.0, y + (h - ll.height) / 2.0);
     let b = Rect::new(x + w - 8.0 - 32.0, y + 6.0, 32.0, 32.0);
@@ -121,7 +139,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             b.y,
             b.w,
             b.h,
-            if res.hovered { hex(0xEFECE4) } else { t.card },
+            if res.hovered { tablist() } else { t.card },
         )
         .radius(16.0),
     );
@@ -135,12 +153,12 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     // the corner chip
     let cl = f.lay_out(
         &corner(s),
-        &Style::body(13.0, hex(0x44434A)).weight(600),
+        &Style::body(13.0, label()).weight(600),
         None,
     );
     let (cw, ch) = (cl.width + 28.0, cl.height + 16.0);
     let cx = card.right() - 16.0 - cw;
-    f.put(Quad::rect(cx, card.y + 14.0, cw, ch, CHIP).radius(ch / 2.0));
+    f.put(Quad::rect(cx, card.y + 14.0, cw, ch, paper()).radius(ch / 2.0));
     f.put_text(&cl, cx + 14.0, card.y + 22.0);
     // review: pins for the notes on this frame, where they were left (spread over the card)
     if s.workspace == Workspace::Review {
@@ -251,7 +269,7 @@ pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
     let c = (card.x + card.w / 2.0, card.y + card.h / 2.0);
     let card = card.inset(12.0);
     match item {
-        "Reset view" => s.view.reset(card),
+        "Reset view" | "Fit to window" => s.view.reset(card),
         "Actual size" => s.view.set_zoom(card, 1.0),
         "Flip view" => s.view.flip_view(card),
         "Zoom in" => s.view.zoom_at(card, c, 1.25),

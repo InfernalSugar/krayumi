@@ -134,6 +134,11 @@ struct State {
     close_asked: bool,
     /// the size the compositor asked for (logical pixels; 0: ours to choose)
     asked: (i32, i32),
+    /// the size we choose when it's ours to (logical pixels)
+    own_size: (u32, u32),
+    /// the compositor has it maximized, full screen
+    maximized: bool,
+    fullscreen: bool,
     configured: bool,
     /// a configure to ack before the next commit
     ack: Option<u32>,
@@ -200,9 +205,44 @@ pub struct Window {
     wake: clipboard::Wake,
 }
 
+/// How a window opens.
+#[derive(Debug, Clone)]
+pub struct Options {
+    pub title: String,
+    /// the app's id (its desktop entry's name: the dock groups windows by it)
+    pub app_id: String,
+    /// its size (logical pixels) when the compositor leaves it to the app
+    pub size: (u32, u32),
+    /// opened maximized
+    pub maximized: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            title: "PencilPilot".into(),
+            app_id: "app.pencilpilot.native".into(),
+            size: (1280, 800),
+            maximized: false,
+        }
+    }
+}
+
 impl Window {
     /// Open a window on the display in `WAYLAND_DISPLAY`.
     pub fn new(gpu: &Gpu, title: &str) -> Result<Window> {
+        Window::open(
+            gpu,
+            Options {
+                title: title.into(),
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Open a window as `opts` says, on the display in `WAYLAND_DISPLAY`.
+    pub fn open(gpu: &Gpu, opts: Options) -> Result<Window> {
+        let title = opts.title.as_str();
         let conn = Connection::connect_to_env().map_err(wl)?;
         let (globals, mut queue) = registry_queue_init::<State>(&conn).map_err(wl)?;
         let qh = queue.handle();
@@ -238,6 +278,7 @@ impl Window {
         let mut st = State {
             open: true,
             scale120: 120,
+            own_size: (opts.size.0.max(1), opts.size.1.max(1)),
             ..Default::default()
         };
         for g in globals.contents().clone_list() {
@@ -257,7 +298,10 @@ impl Window {
         let xdg = wm.get_xdg_surface(&surface, &qh, ());
         let top = xdg.get_toplevel(&qh, ());
         top.set_title(title.into());
-        top.set_app_id("app.pencilpilot.studio".into());
+        top.set_app_id(opts.app_id.clone());
+        if opts.maximized {
+            top.set_maximized();
+        }
         if let Some(d) = &decorations {
             // the compositor draws the frame, where it draws frames (Hyprland draws none)
             let deco = d.get_toplevel_decoration(&top, &qh, ());
@@ -408,9 +452,18 @@ impl Window {
     pub fn logical_size(&self) -> (u32, u32) {
         let (w, h) = self.st.asked;
         (
-            if w > 0 { w as u32 } else { 1280 },
-            if h > 0 { h as u32 } else { 800 },
+            if w > 0 { w as u32 } else { self.st.own_size.0 },
+            if h > 0 { h as u32 } else { self.st.own_size.1 },
         )
+    }
+
+    /// Whether the compositor has the window maximized, and full screen.
+    pub fn maximized(&self) -> bool {
+        self.st.maximized
+    }
+
+    pub fn fullscreen(&self) -> bool {
+        self.st.fullscreen
     }
 
     /// The scale from logical to device pixels (1.0, 1.25, 2.0…).
@@ -677,7 +730,21 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         match e {
-            xdg_toplevel::Event::Configure { width, height, .. } => s.asked = (width, height),
+            xdg_toplevel::Event::Configure {
+                width,
+                height,
+                states,
+            } => {
+                s.asked = (width, height);
+                // (each state a u32, native-endian)
+                let has = |want: xdg_toplevel::State| {
+                    states
+                        .chunks_exact(4)
+                        .any(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]]) == want as u32)
+                };
+                s.maximized = has(xdg_toplevel::State::Maximized);
+                s.fullscreen = has(xdg_toplevel::State::Fullscreen);
+            }
             xdg_toplevel::Event::Close if s.close_asks => s.close_asked = true,
             xdg_toplevel::Event::Close => s.open = false,
             _ => {}

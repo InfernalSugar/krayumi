@@ -7,7 +7,7 @@
 
 use pencilpilot_gpu::Quad;
 use pencilpilot_ui::text::Style;
-use pencilpilot_ui::theme::{alpha, hex};
+use pencilpilot_ui::theme::alpha;
 use pencilpilot_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::export::{
@@ -15,13 +15,17 @@ use crate::shell::engine::export::{
 };
 use crate::state::{Action, State};
 
+// (the theme's colours: light or dark, as Settings says)
+fn subtle() -> [f32; 4] {
+    pencilpilot_ui::theme::current().subtle
+}
+
 const NAME: &str = "export/dialog";
 const WIDTH: f32 = 440.0;
 /// the card while exporting and once done
 const CARD_WIDTH: f32 = 320.0;
 const PAD: f32 = 18.0;
 const GAP: f32 = 12.0;
-const SUBTLE: [f32; 4] = hex(0x5E5D63);
 
 /// The dialog, when it's up (and Ctrl+E). Drawn last, above everything.
 pub fn build(f: &mut Frame, s: &mut State) {
@@ -122,7 +126,7 @@ fn height(f: &mut Frame, s: &State) -> f32 {
         Status::Done(p) => {
             let inner = CARD_WIDTH - 2.0 * PAD;
             let lines = |f: &mut Frame, t: &str| {
-                f.lay_out(t, &Style::body(13.0, SUBTLE).weight(600), Some(inner))
+                f.lay_out(t, &Style::body(13.0, subtle()).weight(600), Some(inner))
                     .height
             };
             let name = p
@@ -136,7 +140,7 @@ fn height(f: &mut Frame, s: &State) -> f32 {
             vec![28.0, a, b, 44.0]
         }
         Status::Failed(m) => {
-            let l = f.lay_out(m, &Style::body(13.0, SUBTLE), Some(WIDTH - 2.0 * PAD));
+            let l = f.lay_out(m, &Style::body(13.0, subtle()), Some(WIDTH - 2.0 * PAD));
             vec![28.0, l.height, 44.0]
         }
         _ if x.format == Format::Psd => {
@@ -190,7 +194,7 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     let t = f.theme();
     title(f, "Export");
     // the format: the ones that can be written here
-    small(f, "Format", SUBTLE, 16.0);
+    small(f, "Format", subtle(), 16.0);
     let offered: Vec<Format> = FORMATS
         .into_iter()
         .filter(|fm| s.export.available(*fm) || s.export.videos.is_none())
@@ -205,7 +209,7 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     }
     if s.export.format == Format::Psd {
         // the frame showing, at the document's size, with its layers
-        small(f, "This frame", SUBTLE, 16.0);
+        small(f, "This frame", subtle(), 16.0);
         small(
             f,
             &format!(
@@ -218,14 +222,14 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             16.0,
         );
         if let Some(n) = note(&s.export) {
-            small(f, n, SUBTLE, 16.0);
+            small(f, n, subtle(), 16.0);
         }
         buttons(f, s, actions);
         return;
     }
     // the frames: the cut, or the loop range
     let (first, last) = range(s, true);
-    small(f, "Frames", SUBTLE, 16.0);
+    small(f, "Frames", subtle(), 16.0);
     let cut = format!("Whole cut · {}", s.frames);
     let mut items = vec![cut.as_str()];
     let looped = format!("Loop range · {}–{}", first + 1, last + 1);
@@ -239,7 +243,7 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         s.export.loop_only = which == 1;
     }
     // the size
-    small(f, "Size", SUBTLE, 16.0);
+    small(f, "Size", subtle(), 16.0);
     let names: Vec<&str> = SIZES.iter().map(|z| z.0).collect();
     let mut size = s.export.size.min(SIZES.len() - 1);
     if f.tabs("export/size", &names, &mut size).changed {
@@ -263,7 +267,7 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         }
     }
     if let Some(n) = note(&s.export) {
-        small(f, n, SUBTLE, 16.0);
+        small(f, n, subtle(), 16.0);
     }
     buttons(f, s, actions);
 }
@@ -327,7 +331,7 @@ fn done(f: &mut Frame, p: &std::path::Path, actions: &mut Vec<Action>) {
         .parent()
         .map_or_else(String::new, |d| d.display().to_string());
     small(f, &format!("Exported to {name}"), t.ink, 18.0);
-    small(f, &dir, alpha(SUBTLE, 0.9), 16.0);
+    small(f, &dir, alpha(subtle(), 0.9), 16.0);
     f.row(44.0, |f| {
         f.then_right();
         if f.button("export/done", "Done", Kind::Primary).clicked {
@@ -343,7 +347,7 @@ fn done(f: &mut Frame, p: &std::path::Path, actions: &mut Vec<Action>) {
 
 fn failed(f: &mut Frame, m: &str, actions: &mut Vec<Action>) {
     title(f, "Couldn't export");
-    small(f, m, SUBTLE, 16.0);
+    small(f, m, subtle(), 16.0);
     f.row(44.0, |f| {
         f.then_right();
         if f.button("export/fail-back", "Back", Kind::Primary).clicked {
