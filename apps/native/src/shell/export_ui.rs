@@ -13,6 +13,7 @@ use pencilpilot_ui::ui::{Frame, Kind, Rect};
 use crate::shell::engine::export::{
     FORMATS, Format, SIZES, Status, format_name, ops, out_size, range,
 };
+use crate::shell::engine::frames::cuts;
 use crate::state::{Action, State};
 
 // (the theme's colours: light or dark, as Settings says)
@@ -227,22 +228,40 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         buttons(f, s, actions);
         return;
     }
-    // the frames: the cut, or the loop range
+    // the frames: the cut, the loop range, the scene, every scene
     let (first, last) = range(s, true);
     small(f, "Frames", subtle(), 16.0);
+    let scene_n = cuts::scene_len(s, s.cuts.scene);
+    let all_n: u32 = (0..s.cuts.scenes.len())
+        .map(|i| cuts::scene_len(s, i))
+        .sum();
     let cut = format!("Whole cut · {}", s.frames);
-    let mut items = vec![cut.as_str()];
     let looped = format!("Loop range · {}–{}", first + 1, last + 1);
+    let scene = format!("Scene · {scene_n}");
+    let all = format!("Everything · {all_n}");
+    // (tab → (scope, loop only))
+    let mut tabs: Vec<(&str, usize, bool)> = vec![(cut.as_str(), 0, false)];
     if s.sheet.loop_range.is_some() {
-        items.push(&looped);
+        tabs.push((&looped, 0, true));
     } else {
         s.export.loop_only = false;
     }
-    let mut which = s.export.loop_only as usize;
-    if f.tabs("export/range", &items, &mut which).changed {
-        s.export.loop_only = which == 1;
+    tabs.push((&scene, 1, false));
+    if s.cuts.scenes.len() > 1 {
+        tabs.push((&all, 2, false));
+    } else if s.export.scope == 2 {
+        s.export.scope = 1;
     }
-    // the size
+    let items: Vec<&str> = tabs.iter().map(|t| t.0).collect();
+    let mut which = tabs
+        .iter()
+        .position(|t| t.1 == s.export.scope && (t.1 != 0 || t.2 == s.export.loop_only))
+        .unwrap_or(0);
+    if f.tabs("export/range", &items, &mut which).changed {
+        s.export.scope = tabs[which].1;
+        s.export.loop_only = tabs[which].2;
+    }
+    // the size (the first cut's camera's: the document's when it has none)
     small(f, "Size", subtle(), 16.0);
     let names: Vec<&str> = SIZES.iter().map(|z| z.0).collect();
     let mut size = s.export.size.min(SIZES.len() - 1);
@@ -250,11 +269,29 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         s.export.size = size;
     }
     let video = matches!(s.export.format, Format::Mp4 | Format::Webm);
-    let (w, h) = out_size(s.export.size, s.view.doc_w, s.view.doc_h, video);
-    let (a, b) = range(s, s.export.loop_only);
+    let first_cut = match s.export.scope {
+        2 => (0, 0),
+        1 => (s.cuts.scene, 0),
+        _ => (s.cuts.scene, s.cuts.cut),
+    };
+    let cam = cuts::camera_of(s, first_cut.0, first_cut.1);
+    let (w, h) = out_size(
+        s.export.size,
+        cam.w.round() as u32,
+        cam.h.round() as u32,
+        video,
+    );
+    let n = match s.export.scope {
+        1 => scene_n,
+        2 => all_n,
+        _ => {
+            let (a, b) = range(s, s.export.loop_only);
+            b - a + 1
+        }
+    };
     small(
         f,
-        &format!("{w} × {h} · {} fps · {} frames", s.fps, b - a + 1),
+        &format!("{w} × {h} · {} fps · {n} frames", s.fps),
         t.ink,
         16.0,
     );

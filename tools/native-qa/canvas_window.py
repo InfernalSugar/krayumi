@@ -1024,7 +1024,75 @@ def scenario_export_memory(binary, out):
     return res
 
 
+def scenario_scene_playback(binary, out):
+    """Phase 7 batch 3: the whole scene played (PENCILPILOT_PLAY with PENCILPILOT_PLAY_SCENE,
+    looping) from the project PP_B3_PROJECT (its cuts, cameras and transitions), for 12 s at
+    165 Hz and 60 Hz: the scene's frames shown a second, skipped or repeated, and when each
+    shows against its time (t0 + n / 24; within half a refresh), across every cut change; the
+    first frame's wait after the project opened (PENCILPILOT_PLAY plays it once it's set up);
+    PSS memory at the end."""
+    project = os.environ["PP_B3_PROJECT"]
+    res = {}
+    for hz in [int(x) for x in os.environ.get("PP_HZS", "165,60").split(",")]:
+        m = Mutter(out, hz)
+        try:
+            app = App(binary, m, out, f"scene-playback-{hz}", 14, "animate", args=(project,),
+                      env={"PENCILPILOT_PLAY": "1", "PENCILPILOT_PLAY_SCENE": "1"})
+            time.sleep(13.0)
+            pss = app.pss_kib()
+            st = app.wait()
+            fr = sorted((f for f in st["frames"] if f["shownNs"]), key=lambda f: f["shownNs"])
+            changes, last = [], None
+            for f in fr:
+                if f["sheetFrame"] != last:
+                    changes.append((f["shownNs"], f["sheetFrame"]))
+                    last = f["sheetFrame"]
+            # (the frames before the project opened and played: from its first frame on)
+            first = next((i for i, c in enumerate(changes) if c[1] == 0), None)
+            if first is None or len(changes) - first < 20:
+                res[str(hz)] = {"played": False, "changes": len(changes)}
+                continue
+            # (its first may be the frame the project opened on, before the play began); the
+            # first frame's wait after the window's first frame; then from a second in (the
+            # project still settling: its first tiles going up)
+            first_wait = (changes[first + 1][0] - fr[0]["shownNs"]) / 1e6 if first + 1 < len(changes) else None
+            t_in = changes[first][0] + 1e9
+            changes = [c for c in changes[first + 1:] if c[0] >= t_in]
+            if len(changes) < 20:
+                res[str(hz)] = {"played": False, "changes": len(changes)}
+                continue
+            n_frames = max(c[1] for c in changes) + 1
+            k, ks, skips = 0, [0], 0
+            for a, b in zip(changes, changes[1:]):
+                step = (b[1] - a[1]) % n_frames
+                if step != 1:
+                    skips += 1
+                k += step
+                ks.append(k)
+            offs = sorted(c[0] - kk * 1e9 / 24 for c, kk in zip(changes, ks))
+            t_start = offs[len(offs) // 2]
+            err = [(c[0] - (t_start + kk * 1e9 / 24)) / 1e6 for c, kk in zip(changes, ks)]
+            # (the first change: the scene's first frame; its wait after the window's first)
+            half = 500 / hz
+            span = (changes[-1][0] - changes[0][0]) / 1e9
+            res[str(hz)] = {
+                "played": True, "sceneFrames": n_frames, "shown": len(changes),
+                "firstFrameAfterWindowMs": round(first_wait, 1) if first_wait else None,
+                "framesPerSecond": round((len(changes) - 1) / span, 3),
+                "skippedOrRepeated": skips,
+                "offScheduleMs": {"p50": round(pct([abs(e) for e in err], .5), 2),
+                                  "max": round(max(abs(e) for e in err), 2)},
+                "halfRefreshMs": round(half, 2),
+                "pssMiB": round((pss or 0) / 1024),
+                "pass": skips == 0 and max(abs(e) for e in err) <= half + 0.5,
+            }
+        finally:
+            m.stop()
+    return res
+
+
 SCENARIOS = {
+    "scene-playback": scenario_scene_playback,
     "view": scenario_view, "latency": scenario_latency, "viewfps": scenario_viewfps,
     "idle": scenario_idle, "memory": scenario_memory, "playback": scenario_playback,
     "transform": scenario_transform, "turn": scenario_turn,

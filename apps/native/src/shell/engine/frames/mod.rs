@@ -14,8 +14,10 @@
 //! - [`gpu`]: the picture composited on the GPU (each drawing's tiles kept there), the
 //!   painter's own picture ([`picture`]) where the GPU can't.
 
+pub mod cuts;
 mod demo;
 pub mod gpu;
+mod held;
 pub mod history;
 mod onion;
 pub mod sheet;
@@ -91,7 +93,7 @@ const ONION_OPACITY: f32 = 0.6;
 const OPACITY_SETTLES: Duration = Duration::from_millis(300);
 
 /// Playback: from when and which frame, at what rate, and how many frames on.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Play {
     t0: Instant,
     from: u32,
@@ -100,6 +102,9 @@ struct Play {
     /// the frame showing at Play is outside the loop range: the range's first frame, shown
     /// once the clock starts (the frame showing holds till then, as it does for the sound)
     jump: Option<u32>,
+    /// playing the whole scene: its output frames (cut after cut, with the transitions);
+    /// `from` and the position are indices into them
+    scene: Option<Arc<Vec<cuts::OutFrame>>>,
 }
 
 /// What playback and the drawings keep between frames.
@@ -168,6 +173,10 @@ pub struct Frames {
     pub previews: std::collections::HashSet<u32>,
     /// the timeline's undo steps ([`history`])
     pub undo: history::History,
+    /// the pictures a dissolve holds while the whole scene plays, by the frame they are, and
+    /// those being made
+    pub held: HashMap<cuts::Source, Arc<cuts::HeldPic>>,
+    held_making: Option<held::Making>,
 }
 
 /// Drawings decoded ahead (on another thread).
@@ -178,7 +187,18 @@ impl Frames {
     /// shown frames' time: ticks run that far ahead), `from`, and the rate; None while not
     /// playing (or before the first tick of a play).
     pub fn play_clock(&self) -> Option<(Instant, u32, u32)> {
-        self.play.map(|p| (p.t0, p.from, p.fps))
+        self.play.as_ref().map(|p| (p.t0, p.from, p.fps))
+    }
+
+    /// Playback starts again at the next tick (its cuts changed under it).
+    pub fn restart_play(&mut self) {
+        self.play = None;
+    }
+
+    /// Playing the whole scene: its length in frames (the clock counts scene frames then).
+    pub fn scene_play_len(&self) -> Option<u32> {
+        let sc = self.play.as_ref()?.scene.as_ref()?;
+        Some(sc.len() as u32)
     }
 
     /// A play that hasn't moved on yet starts its clock at `t0` instead, when that's later
@@ -275,8 +295,12 @@ fn ensure(e: &mut Engine, s: &mut State) {
     if !e.frames.ready {
         setup(e, s);
         if std::env::var_os("PENCILPILOT_PLAY").is_some() {
-            // (for checks: play from the start, on a headless display)
+            // (for checks: play from the start, on a headless display; the whole scene with
+            // PENCILPILOT_PLAY_SCENE)
             s.playing = true;
+            if std::env::var_os("PENCILPILOT_PLAY_SCENE").is_some() {
+                s.strips.play_range = 1;
+            }
         }
     }
     sync(e, s);
@@ -440,7 +464,12 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
                 } else {
                     hold
                 };
-                t.insert_after(s.frame, Cel::new(d, hold, Mark::None));
+                if t.kind == 'S' {
+                    // (a static layer's drawing, in place of its first)
+                    t.set_static_drawing(d);
+                } else {
+                    t.insert_after(s.frame, Cel::new(d, hold, Mark::None));
+                }
                 // (one undo step with the stroke that made the drawing)
                 e.frames.undo.join = true;
                 for p in e.frames.asked.chunks_mut(2) {
@@ -802,6 +831,11 @@ pub fn onion_entries(s: &State) -> Vec<u32> {
 /// may have changed.
 pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     ensure(e, s);
+    if let Action::Other(name) = a
+        && let Some(done) = cuts::apply(e, s, name)
+    {
+        return done;
+    }
     let frame = s.frame;
     let li = s.active_layer;
     let id = s.sheet.tracks.get(li).map_or(0, |t| t.layer);
@@ -814,7 +848,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         }
         Action::Play => {
             let (a0, b) = play_range(s);
-            if s.strips.play_mode == 0 && s.frame >= b {
+            if s.strips.play_mode == 0 && s.frame >= b && s.strips.play_range == 0 {
                 s.frame = a0;
             }
             s.playing = true;
@@ -912,9 +946,7 @@ fn new_cel(s: &mut State, cel: Cel) -> bool {
         return false;
     };
     if t.kind == 'S' {
-        if let Some(c) = t.cels.first_mut() {
-            c.drawing = cel.drawing;
-        }
+        t.set_static_drawing(cel.drawing);
         return true;
     }
     s.frame = t.insert_after(s.frame, cel);
@@ -1222,50 +1254,10 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     let mut changed = false;
     // playback
     if s.playing {
-        let (a, b) = play_range(s);
-        match &mut e.frames.play {
-            None => {
-                let jump = (!(a..=b).contains(&s.frame)).then_some(a);
-                e.frames.play = Some(Play {
-                    t0: now,
-                    from: jump.unwrap_or(s.frame),
-                    fps: s.fps,
-                    n: 0,
-                    jump,
-                });
-            }
-            Some(p) => {
-                if p.fps != s.fps {
-                    *p = Play {
-                        t0: now,
-                        from: s.frame,
-                        fps: s.fps,
-                        n: 0,
-                        jump: None,
-                    };
-                }
-                // (once the clock's start is known: the sound may still move it)
-                if p.jump.is_some() && now >= p.t0 && !e.sound.starting() {
-                    s.frame = p.jump.take().unwrap_or(s.frame);
-                    derive(s);
-                }
-                let n = (now.saturating_duration_since(p.t0).as_secs_f64() * p.fps.max(1) as f64)
-                    .floor() as u64;
-                // (nothing moves on before the first frame shows)
-                if n != p.n && p.jump.is_none() {
-                    p.n = n;
-                    let (f, stop) = play_position(p.from, n, a, b, s.strips.play_mode);
-                    s.frame = f;
-                    if stop {
-                        s.playing = false;
-                        e.frames.play = None;
-                    }
-                    derive(s);
-                }
-            }
-        }
+        play_tick(e, s, now);
     } else {
         e.frames.play = None;
+        s.cuts.fx = None;
     }
     // an opacity drag that rested: one undo step
     if let Some((_, _, at)) = &e.frames.opacity
@@ -1469,10 +1461,211 @@ fn idle(e: &Engine, s: &State) -> bool {
             .any(|p| p[1] == 0 && e.painter.layer_drawing(p[0]) != 0)
 }
 
+/// Playback moves the frame on time: this cut (or its loop range), or the whole scene cut
+/// after cut with the transitions (the timeline follows along, as in the current app).
+fn play_tick(e: &mut Engine, s: &mut State, now: Instant) {
+    if e.frames.play.is_none() {
+        let scene = (s.strips.play_range == 1).then(|| {
+            let si = s.cuts.scene;
+            Arc::new(cuts::out_frames(
+                &cuts::scene_cuts(s, si),
+                &|a, b| cuts::transition_of(s, a, b),
+                s.fps.max(1),
+            ))
+        });
+        if let Some(sc) = &scene {
+            // (from the scene's start, as the current app plays it; the pictures dissolves
+            // hold are made meanwhile on another thread)
+            prepare_held(e, s, sc);
+            let (si, ci, f) = sc[0].src;
+            cuts::go(e, s, si, ci, f);
+            s.frame = f;
+            derive(s);
+            // the first frame's drawings in before the clock starts (it shows on time, and
+            // the frames after it follow from then)
+            let first: Vec<u32> = cuts::pairs_at(s, (si, ci, f))
+                .chunks(2)
+                .map(|c| c[1])
+                .collect();
+            load_drawings(e, &first);
+            let start = now.max(Instant::now());
+            e.frames.play = Some(Play {
+                t0: start,
+                from: 0,
+                fps: s.fps,
+                n: 0,
+                jump: None,
+                scene: scene.clone(),
+            });
+            scene_fx(e, s, 0);
+            return;
+        }
+        let (a, b) = play_range(s);
+        let jump = (!(a..=b).contains(&s.frame)).then_some(a);
+        e.frames.play = Some(Play {
+            t0: now,
+            from: jump.unwrap_or(s.frame),
+            fps: s.fps,
+            n: 0,
+            jump,
+            scene: None,
+        });
+        return;
+    }
+    take_held(e);
+    let Some(p) = e.frames.play.as_mut() else {
+        return;
+    };
+    if p.fps != s.fps {
+        // (another rate: the clock starts again from here)
+        let from = match &p.scene {
+            Some(_) => play_index(p),
+            None => s.frame,
+        };
+        *p = Play {
+            t0: now,
+            from,
+            fps: s.fps,
+            n: 0,
+            jump: None,
+            scene: p.scene.clone(),
+        };
+    }
+    // (once the clock's start is known: the sound may still move it)
+    if p.jump.is_some() && now >= p.t0 && !e.sound.starting() {
+        s.frame = p.jump.take().unwrap_or(s.frame);
+        derive(s);
+    }
+    let n =
+        (now.saturating_duration_since(p.t0).as_secs_f64() * p.fps.max(1) as f64).floor() as u64;
+    // (nothing moves on before the first frame shows)
+    if n == p.n || p.jump.is_some() {
+        return;
+    }
+    p.n = n;
+    match p.scene.clone() {
+        Some(sc) => {
+            let last = sc.len() as u32 - 1;
+            let (i, stop) = play_position(p.from, n, 0, last, s.strips.play_mode);
+            let (live, _) = live_of(&sc[i as usize]);
+            let (si, ci, f) = live;
+            if (si, ci) != (s.cuts.scene, s.cuts.cut) {
+                // (the cut left: its drawings off the GPU, but those the next cut shows; the
+                // cuts ahead go up ahead as it plays)
+                let left: std::collections::HashSet<u32> =
+                    s.sheet.tracks.iter().flat_map(|t| t.drawings()).collect();
+                cuts::go(e, s, si, ci, f);
+                let now: std::collections::HashSet<u32> =
+                    s.sheet.tracks.iter().flat_map(|t| t.drawings()).collect();
+                e.frames.gpu.let_go(left.difference(&now).copied());
+                // (and out of the painter: what it decoded of the cut left)
+                trim(e, s);
+            }
+            s.frame = f;
+            derive(s);
+            scene_fx(e, s, i);
+            if stop {
+                s.playing = false;
+                e.frames.play = None;
+                s.cuts.fx = None;
+            }
+        }
+        None => {
+            let (a, b) = play_range(s);
+            let (f, stop) = play_position(p.from, n, a, b, s.strips.play_mode);
+            s.frame = f;
+            if stop {
+                s.playing = false;
+                e.frames.play = None;
+            }
+            derive(s);
+        }
+    }
+}
+
+/// Where a scene's play is now (an index into its frames).
+fn play_index(p: &Play) -> u32 {
+    let len = p.scene.as_ref().map_or(1, |s| s.len() as u32);
+    play_position(p.from, p.n, 0, len.saturating_sub(1), 1).0
+}
+
+/// What the canvas shows live for an output frame, and the picture held over it with its
+/// opacity: before a dissolve's cut, the outgoing cut live and the next cut's first frame
+/// held over it; after, the incoming cut live and the outgoing cut's last frame held over it
+/// (fading out: the same blend).
+pub fn live_of(o: &cuts::OutFrame) -> (cuts::Source, Option<(cuts::Source, f32)>) {
+    match o.over {
+        Some((over, a)) if o.held_under => (over, Some((o.src, 1.0 - a))),
+        Some((over, a)) => (o.src, Some((over, a))),
+        None => (o.src, None),
+    }
+}
+
+/// The frames the scene's dissolves hold: those not made yet are made off the window's
+/// thread, in the order playback needs them ([`held`]); they show once there.
+fn prepare_held(e: &mut Engine, s: &State, sc: &[cuts::OutFrame]) {
+    let mut want: Vec<cuts::Source> = Vec::new();
+    for o in sc {
+        if let Some((src, _)) = live_of(o).1
+            && !want.contains(&src)
+        {
+            want.push(src);
+        }
+    }
+    e.frames.held.retain(|k, _| want.contains(k));
+    want.retain(|k| !e.frames.held.contains_key(k));
+    e.frames.held_making = held::start(e, s, want);
+}
+
+/// Held frames made meanwhile come in.
+fn take_held(e: &mut Engine) {
+    let Some(m) = &e.frames.held_making else {
+        return;
+    };
+    loop {
+        match m.rx.try_recv() {
+            Ok((src, pic)) => {
+                e.frames.held.insert(src, pic);
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => break,
+            Err(_) => {
+                e.frames.held_making = None;
+                break;
+            }
+        }
+    }
+}
+
+/// The transition's effect on the frame playing (for the canvas card to draw over it).
+fn scene_fx(e: &Engine, s: &mut State, i: u32) {
+    let Some(sc) = e.frames.play.as_ref().and_then(|p| p.scene.clone()) else {
+        s.cuts.fx = None;
+        return;
+    };
+    let o = sc[i as usize];
+    let (live, held) = live_of(&o);
+    s.cuts.fx = Some(cuts::PlayFx {
+        index: i,
+        camera: cuts::camera_of(s, live.0, live.1),
+        dim: o.dim,
+        white: o.white,
+        held: held.and_then(|(src, a)| Some((e.frames.held.get(&src)?.clone(), a))),
+    });
+}
+
+/// The frame playback shows, as the clock counts it: the cut's frame, or while the whole
+/// scene plays, the scene's.
+pub fn play_frame(e: &Engine, s: &State) -> u32 {
+    match &s.cuts.fx {
+        Some(fx) if e.frames.play.as_ref().is_some_and(|p| p.scene.is_some()) => fx.index,
+        _ => s.frame,
+    }
+}
+
 /// When the frame playback shows now is due, on the timeline [`tick`] is given (when it
 /// should be on screen); None when not playing.
 pub fn play_due(e: &Engine) -> Option<Instant> {
-    let p = e.frames.play?;
+    let p = e.frames.play.as_ref()?;
     Some(p.t0 + Duration::from_secs_f64(p.n as f64 / p.fps.max(1) as f64))
 }
 
@@ -1485,7 +1678,7 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
     }
     let mut at: Vec<Instant> = Vec::new();
     if s.playing {
-        at.push(match f.play {
+        at.push(match &f.play {
             Some(p) => p.t0 + Duration::from_secs_f64((p.n + 1) as f64 / p.fps.max(1) as f64),
             None => now,
         });

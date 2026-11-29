@@ -863,3 +863,177 @@ The minimum for a Linux beta, and the GPU and interface crates portable to Windo
   - The app crate itself (`apps/native`) isn't built for Windows: `crates/window` is Wayland
     only; `paths.rs` already knows Windows' and macOS's folders.
   - Canvas size (Project settings) waits for drawing.md §15.
+
+## Phase 7 batch 3: scenes and cuts (2026-11-29)
+
+Every scene and cut is the native app's now, not only the one the file had open.
+
+- **The multi-cut model** (`engine/frames/cuts.rs`, `State::cuts`): every scene and cut in
+  memory, as the current app's `Timeline` has them (each layer's cels by the painter's layer
+  id, the camera, the transition into the next cut, the action and dialogue notes; a scene's
+  sound clips and markers). The open cut's tracks are the sheet's, as before; going to
+  another cut writes the sheet back into its slot and puts the other cut's cels in the sheet.
+  Opening a project gives every drawing of every cut a painter id and keeps it compressed as
+  the file has it (only the drawings showing are decoded), so switching moves cels, not
+  pixels; the picture follows the next frame as scrubbing does (on the GPU: each layer's
+  drawing goes up as for any frame change).
+- **The Scene and Cut trays** (`shell/strips.rs`) list every scene and every cut of the open
+  scene (each cut with its length in seconds, as the current app's picker), and a New scene /
+  New cut option at their end. A right-click on a tray or one of its scenes or cuts opens its
+  menu (`shell/scenes_ui.rs`): go to it, Cut settings…, rename, duplicate, a new one after it,
+  move earlier / later, delete, and the transition into the next cut. **The Cut window**
+  (Cut settings…, the timeline's camera button's ▾ or right-click): its name, its length in
+  frames, the transition (Cut, White flash, Dissolve), the camera (Whole canvas, 16:9, 4:3,
+  1:1, 2.39:1, 9:16, X · Y · W · H, zoom in / out about its centre), the camera frame shown and
+  its safe areas. **The Scene window**: its name.
+- **Every edit is an undo step** (`frames/history.rs`): the timeline's step keeps the scenes
+  (shared, copied on write: a step costs a pointer) and which cut was open; undoing a step
+  made in another cut changes that cut and leaves the open one open, as the current app's
+  `putTimeline` does. Going to another cut isn't a step, nor an unsaved change.
+- **Save and open** (`files/load.rs`, `files/save.rs`): every scene and cut is written from the
+  model (cameras, transitions, notes, sound clips and markers as the file had them unless
+  edited); a drawing unchanged since it was read keeps the file's tiles. The open scene and cut
+  are kept in `extra` as before.
+- **Drawing together** (`together/serve.rs`): the session's timeline is the model now, every
+  cut edited for real in any cut; what the session has besides (mouth charts, stages,
+  palettes, a clip's own id) still goes round as it came. Joining opens the session's first
+  cut.
+- **The camera** (`shell/scenes_ui.rs` `overlay`, `shell/canvas.rs` `play_view`): the open
+  cut's camera drawn over the canvas (outside it dimmed when the view isn't turned; its frame;
+  the safe areas, action 90 % and title 80 %, with the centre's cross), hidden while playing.
+  Playing shows only what's inside the camera, fitted to the card (the whole scene: every cut
+  through its own camera, the whole canvas for a cut with none).
+- **Play the whole scene** (the play options' "The whole scene"; `frames/mod.rs` `play_tick`):
+  from the scene's start, cut after cut, the timeline following along; the transitions as the
+  current app's `outputFrames` lays them, in place (the scene keeps its length): a white flash
+  (the outgoing shot darkened over its last 3 frames, then white over the next's first 3) and
+  a dissolve (an eased half second about the cut). A dissolve's held frames are made off the
+  window's thread when Play is pressed (`frames/held.rs`: a painter of its own, at most 1280 px
+  across, in the order playback needs them; the clock starts once the scene's first frame's
+  drawings are in) and shown over the live one on the GPU (the quad shader's second picture, faded: `Quad::second_faded`). The
+  sound plays along on the scene's clock (scene frames from 0), as the current app plays the
+  scene's clips. The drawings of the next cut go up to the GPU ahead while the cut before
+  plays (`gpu::ahead` looks along the scene's frames).
+- **Export** (`export/mod.rs`, `export/worker.rs`, `shell/export_ui.rs`): the cut (or its loop
+  range), the scene, or everything, each cut through its camera, fitted into the first cut's
+  camera's size (scaled by the size chosen; bars round a cut framed another shape, white or
+  clear), with the flash and dissolve made as playback makes them, and the sound of every
+  scene in turn (`sound::for_export_scenes`). Frames with no camera and no transition go the
+  old way (FFmpeg scales a video).
+- **Not hidden any more:** New cut, New scene, the camera button (pin and flip stay hidden).
+- **Round trip with the real current app** (`apps/native/tests/b3_qa.rs`
+  `round_trip_in_every_cut`, `tools/native-qa/b3.py`; the current app built from dev with
+  batch 1's QA, `pencilpilot-studio`, on its own headless mutter; evidence in
+  `tools/native-qa/evidence/b3/round-trip.json`): a project with three scenes (Opening: Wide,
+  Close, Reverse; Chase: A, B; Ending: Last), cameras (16:9, 4:3, 1:1 and none), a flash and
+  two dissolves, action and dialogue notes, a sound clip, markers, a static layer and a mark.
+  1. The current app opens it and saves it: nothing it had is lost (the project is one it
+     writes).
+  2. The native app opens it, goes to every cut, paints a stroke on its first Ink drawing and
+     holds its last Ink drawing a frame longer, and saves: every scene, cut, camera,
+     transition, note, sound clip and file, marker, static layer and mark as it was; the six
+     painted drawings changed and no other; each Ink track one frame longer at its end (the
+     static layer as long as its cut).
+  3. The current app opens the native app's file and saves it: nothing lost.
+- **Measured** (release; 3 runs, each started at load average ≤ 2.3; headless mutter at
+  1440 × 900, private D-Bus; the 4K project: 20 layers in 6 cuts of 24 frames, every layer a
+  drawing on twos, cuts framed whole / 80 % / 4:3 in turn, into the next with a dissolve, a
+  flash, a hard cut: `b3_qa::make_wide`; the drawings are small shapes, about 30 tiles each):
+
+  | What | Budget | Measured |
+  |---|---|---|
+  | Going to another cut, 4K × 20: the sheet swapped and the frame composited (the CPU's path; the GPU shows it as any frame change) | under 100 ms | p50 17.8–18.0, max 18.6–18.7 ms (18 switches a run) |
+  | The whole scene playing, 165 Hz: skipped; worst against its time | 0; 3.03 ms | 0 of 301–304; 0.7–1.3 ms |
+  | — 60 Hz | 0; 8.33 ms | 0 of 304; 2.4–3.2 ms |
+  | — Play to its first frame (the dissolves' held frames made first) | 0.5 s | 247–248 ms |
+  | — memory (PSS) while playing | 600 MiB (peak 1 GB) | 439–441 MiB |
+  | A scene's export, MP4, 4K × 20, 144 frames through three cameras, 2 dissolves, 2 flashes | 100 ms a 4K frame; peak under 1 GB | 75.6–76.2 ms a frame (10.9–11.0 s); the app's peak 841–880 MiB (FFmpeg's own aside) |
+  | — the scenes project at 1080p (36 frames, sound) | 30 ms a 1080p frame | 27.5–28 ms a frame (0.99–1.01 s, the start included); peak 160–196 MiB |
+  | A long project open: 4K, 20 layers, 30 cuts, 7 200 drawings; then every cut gone to | 600 MiB (peak 1 GB) | 239 MiB open; 324 MiB after every cut |
+
+  - **Found while measuring, fixed:** playing the whole scene kept every drawing it had shown on
+    the GPU up to the compositor's 920 MiB (PSS 1.18 GB on this machine); leaving a cut now lets
+    its drawings go there (those the next cut shows stay), and the drawings ahead go up ahead
+    round the scene's loop too: 440 MiB. A play started by the check's `PENCILPILOT_PLAY` before
+    the project's cuts were known played its first cut only; it starts again once they are.
+
+- **Chosen (owner may change):**
+  - Design question 2: the Scene and Cut trays list every scene and cut (a number each, the
+    name and length in its tooltip) and end with a New option; everything else about a scene
+    or cut is in its right-click menu and the Cut window. A project with dozens of cuts gets a
+    long tray.
+  - The camera is set with the Cut window's shapes, numbers and zoom (as the current app), not
+    dragged on the canvas (design question 10).
+  - A duplicated cut (and scene) gets its own copies of the drawings (the current app has no
+    duplicate); the copy goes after the original and opens.
+  - A cut's length is set in frames: longer holds the cels that reach its end longer (an empty
+    cut gets a blank on the active layer); shorter cuts what's past the end.
+  - Going to a cut opens it on frame 0, as the current app's pickers do; New cut / New scene
+    open the new one; deleting the open cut opens the one after it (else before).
+  - The whole scene plays from its start (as the current app), in the play mode chosen (once,
+    loop, ping-pong over the scene); the loop range is the cut's only.
+  - The camera frame's being shown and the safe areas are the view's (kept for the session, not
+    in the project), as the current app keeps them in its own settings.
+- **Found by QA, fixed** (QA's `apps/native/tests/b3_cuts_qa.rs`, `tools/native-qa/b3_studio.py`
+  and `b3_oracle.mjs`, with the real current app's own fixtures `scenes3` and `long4k`;
+  evidence in `tools/native-qa/evidence/b3-fixes/`; 3 runs each at load ≤ 2.4):
+  - **Static layers lost their exposures** (data loss): the "one cel per cut" choice is gone.
+    A static layer keeps its track as the file has it (a layer made static after it was
+    animated keeps every exposure), shows its first drawing all cut long (`Track::drawing_at`,
+    as the current app's `staticDrawing`), and a drawing started on it goes in place of its
+    first (`setStaticDrawing`). No track is rewritten unless it's edited: a cut that had no
+    track for a layer gets none. `static_layers_keep_their_exposures` and
+    `edits_in_several_cuts_round_trip` pass (the untouched cuts' tracks and 18 drawings as the
+    file had them).
+  - **Sound on the wrong scene after a scene action** (New scene before the open one,
+    Duplicate scene, the undo of Duplicate or Delete scene): the open scene's clips were put
+    back by index after the scenes had moved. Now every scene's clips are kept in the model
+    before any scene or cut action and the open scene's are read back from it after; an undo
+    puts the step's clips in its own scene. `scenes_keep_their_sound` (9 cases, in memory and
+    in the file) and `every_action_undoes_and_redoes` pass.
+  - **Play skipped a scene's first frames** (long4k: to frame 7; a dissolve at every cut: to
+    frame 19): the dissolves' held frames were made on the window's thread while the clock
+    ran. They're made off it now (`frames/held.rs`), and the clock starts once the first
+    frame's drawings are in. Play to its first frame 18.8–18.9 ms (long4k) and 23.9–24.4 ms
+    (every cut dissolving), first frame 0, none skipped (`play_scene_from_its_first_frame`).
+  - **Scaled cameras in scene and everything exports differed** (up to 42 / 165 / 70 levels at
+    line edges): each frame is now rendered as small as the current app renders it
+    (`floor(1 / scale)`, per cut), its camera's part drawn into `placeCamera`'s rectangle with
+    the fractional source and destination it uses, smoothed with a Catmull-Rom cubic on
+    premultiplied colour (what WebKit's canvas does for "high" quality), the rectangle's edges
+    antialiased; dissolves, darkening and white blended in 8 bits as a canvas does. Against
+    the current app's own PNG exports of `scenes3` (`b3_studio.py native-export`): every cut
+    0 levels apart; scenes and everything at most **2** (mean under 0.5) in the dissolve and
+    flash frames between scaled cuts (11 of 49, 4 of 31, 17 of 105 frames over 1); End's
+    scene 0. The last level or two is the canvas's own rounding in the blends, not matched.
+  - **A dissolve into a cut with no tracks** showed the cut before's static layers: the
+    export merged layers that look the same all through, but a dissolve's second frame
+    wasn't counted. It is now; End › Fade → Empty fades to white paper, 0 levels apart.
+  - **An odd-width camera's MP4** (Land, 1500.5 px): sides are rounded, then made even by
+    rounding down, as `outputSize` (1500, was 1502).
+  - **A native host didn't send the scenes' sound files**: the session asks the window for a
+    sound it hasn't (`port::Req::Sound`), which answers from the project's file; a joiner gets
+    them as from the current app's host (`a_host_sends_its_projects_sound_files`).
+  - **Memory:** a duplicated cut's drawings share what the store keeps of the originals (a
+    drawing changed since is copied and packed at once): five duplicates of long4k's cuts
+    and their undos no longer grow it. Cut and scene actions and their undos let go of what
+    the cut left had decoded and give the freed memory back to the system (glibc's
+    `malloc_trim`), as the held-frames thread does when it's done. `memory_long4k` (run with
+    the app's two allocator arenas, `MALLOC_ARENA_MAX=2`): opened 398–403, every frame of
+    every cut 491–514, after the duplicates and undos 417–420 MiB (was 1 485). The whole scene
+    playing in the window, long4k: PSS **436–457 MiB** (165 and 60 Hz; was 666–679), every
+    cut dissolving 445–467 MiB (was 845–852); 0 skipped, worst against its time 0.9–2.1 ms
+    at 165 Hz, 1.7–3.0 ms at 60 Hz.
+  - Going to another cut at 4K (QA's `switching_cuts_at_4k`, long4k): median 45, max 56 ms.
+- **Chosen (owner may change), from the fixes:** a static layer keeps every exposure and
+  shows its first drawing (as the current app); the timeline shows it as one cel all cut long.
+- **Not built (said here so it isn't assumed):** dragging the camera on the canvas; camera
+  moves (neither app has them); a cut's own frame rate (the project has one); the X-sheet's
+  action and dialogue columns (the notes are kept and go round, not edited: animation.md §3);
+  markers on the ruler (kept, not shown: §7); copying a scene to another project.
+- **Portability:** the model, the trays, the Cut window, the export's framing and transitions
+  are plain Rust; the GPU part is a shader parameter (`Quad::second_faded`). The GPU and
+  interface crates still check for Windows.
+- **Open:**
+  - Going to another cut was measured on the CPU's path in the library (the GPU's path is
+    measured as whole-scene playback, where each cut change is a frame like any other).

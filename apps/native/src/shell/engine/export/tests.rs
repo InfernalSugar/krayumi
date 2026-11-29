@@ -62,7 +62,11 @@ fn read_png(p: &Path) -> (u32, u32, Vec<u8>) {
 fn sizes_ranges_and_the_plan() {
     assert_eq!(out_size(0, 1920, 1080, true), (1920, 1080));
     assert_eq!(out_size(1, 1921, 1081, false), (961, 541));
-    assert_eq!(out_size(1, 1921, 1081, true), (962, 542));
+    assert_eq!(
+        out_size(1, 1921, 1081, true),
+        (960, 540),
+        "even, rounded down"
+    );
     assert_eq!(out_size(3, 3840, 2160, true), (1920, 1080));
     assert_eq!(out_size(4, 1920, 1080, true), (3840, 2160));
     assert_eq!(out_size(2, 1000, 1000, true), (720, 720));
@@ -100,15 +104,18 @@ fn sizes_ranges_and_the_plan() {
         vec![
             PlanFrame {
                 pairs: vec![7, 1, 9, 3],
-                repeat: 2
+                repeat: 2,
+                ..Default::default()
             },
             PlanFrame {
                 pairs: vec![7, 0, 9, 3],
-                repeat: 1
+                repeat: 1,
+                ..Default::default()
             },
             PlanFrame {
                 pairs: vec![7, 2, 9, 3],
-                repeat: 3
+                repeat: 3,
+                ..Default::default()
             },
         ]
     );

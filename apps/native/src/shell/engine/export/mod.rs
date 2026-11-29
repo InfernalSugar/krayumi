@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 pub use pencilpilot_export::Format;
 
 use super::Engine;
+use super::frames::cuts;
 use crate::shell::dialog;
 use crate::state::{Action, State};
 
@@ -104,6 +105,9 @@ pub struct ExportUi {
     pub videos: Option<Vec<Format>>,
     /// the loop range rather than the whole cut
     pub loop_only: bool,
+    /// what goes out: this cut (or its loop range), this scene, or every scene
+    /// ([`SCOPES`])
+    pub scope: usize,
     /// in [`SIZES`]
     pub size: usize,
     /// PNG and GIF: keep the transparency (no white behind)
@@ -120,6 +124,7 @@ impl Default for ExportUi {
             format: Format::Mp4,
             videos: None,
             loop_only: false,
+            scope: 0,
             size: 0,
             transparent: false,
             status: Status::Idle,
@@ -165,8 +170,8 @@ fn is_video(f: Format) -> bool {
     matches!(f, Format::Mp4 | Format::Webm | Format::Prores)
 }
 
-/// The output size for a [`SIZES`] choice of a `w` × `h` document (videos: even sides,
-/// as their colour format needs).
+/// The output size for a [`SIZES`] choice of a `w` × `h` camera (videos: even sides, as
+/// their colour format needs, rounded down as the current app rounds them).
 pub fn out_size(choice: usize, w: u32, h: u32, video: bool) -> (u32, u32) {
     let (ow, oh) = match SIZES.get(choice).map_or(0, |s| s.1) {
         0 => (w, h),
@@ -176,9 +181,14 @@ pub fn out_size(choice: usize, w: u32, h: u32, video: bool) -> (u32, u32) {
             (ow, tall)
         }
     };
-    let even = |v: u32| if video { (v + 1) & !1 } else { v };
+    // (even for a video, rounded down, as the current app's `outputSize`; at least 2)
+    let even = |v: u32| if video { (v & !1).max(2) } else { v };
     (even(ow.max(1)), even(oh.max(1)))
 }
+
+/// What an export covers: this cut (or its loop range), the scene open, every scene (each
+/// cut through its camera, with the transitions between them).
+pub const SCOPES: [&str; 3] = ["Cut", "Scene", "Everything"];
 
 /// The frames an export goes over (first, last; 0-based): the loop range, or the cut.
 pub fn range(s: &State, loop_only: bool) -> (u32, u32) {
@@ -189,12 +199,31 @@ pub fn range(s: &State, loop_only: bool) -> (u32, u32) {
     }
 }
 
+/// A transition's effect on a frame: darkened, whitened, or another frame laid over it
+/// (`cuts::OutFrame`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Fx {
+    pub dim: Option<f32>,
+    pub white: Option<f32>,
+    /// the frame over it: its pairs, its camera (an index into [`Plan::cameras`]), opacity
+    pub over: Option<(Vec<u32>, usize, f32)>,
+}
+
+impl Fx {
+    pub fn none(&self) -> bool {
+        self.dim.is_none() && self.white.is_none() && self.over.is_none()
+    }
+}
+
 /// One frame to write: each layer's drawing (painter layer id, drawing id; flattened, as
-/// [`brush::Painter::render_frame`] takes them), held for `repeat` output frames.
-#[derive(Debug, Clone, PartialEq)]
+/// [`brush::Painter::render_frame`] takes them), held for `repeat` output frames, through a
+/// camera ([`Plan::cameras`]), with a transition's effect.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct PlanFrame {
     pub pairs: Vec<u32>,
     pub repeat: u32,
+    pub cam: usize,
+    pub fx: Fx,
 }
 
 /// The frames an export writes (the same frames following each other made one held
@@ -203,49 +232,101 @@ pub struct PlanFrame {
 pub struct Plan {
     pub frames: Vec<PlanFrame>,
     pub spans: HashMap<u32, (usize, usize)>,
+    /// each cut's camera (x, y, w, h), as the frames name them
+    pub cameras: Vec<[f64; 4]>,
 }
 
 impl Plan {
+    /// The open cut's frames `first..=last`, through its camera.
     pub fn new(s: &State, first: u32, last: u32) -> Plan {
-        // each track's drawing on each frame, from its cels in one pass
-        let n = (last + 1).saturating_sub(first) as usize;
-        let tracks: Vec<(u32, Vec<u32>)> = s
-            .sheet
-            .tracks
-            .iter()
-            .filter(|t| t.layer != 0)
-            .map(|t| {
-                let mut v = vec![0u32; n];
-                for (at, c) in t.spans() {
-                    let a = at.max(first);
-                    let b = (at + c.hold).min(last + 1);
-                    for f in a..b {
-                        v[(f - first) as usize] = c.drawing;
-                    }
-                }
-                (t.layer, v)
-            })
+        let (si, ci) = (s.cuts.scene, s.cuts.cut);
+        let frames: Vec<cuts::OutFrame> = (first..=last)
+            .map(|f| cuts::OutFrame::plain((si, ci, f)))
             .collect();
+        Plan::of(s, &frames)
+    }
+
+    /// Output frames of any cuts (`cuts::out_frames`).
+    pub fn of(s: &State, out: &[cuts::OutFrame]) -> Plan {
+        let mut cameras: Vec<[f64; 4]> = Vec::new();
+        let mut cam_of = |si: usize, ci: usize| {
+            let c = cuts::camera_of(s, si, ci);
+            let c = [c.x, c.y, c.w, c.h];
+            match cameras.iter().position(|x| *x == c) {
+                Some(i) => i,
+                None => {
+                    cameras.push(c);
+                    cameras.len() - 1
+                }
+            }
+        };
+        // (each cut's drawings on each of its frames, read once a cut)
+        let mut cache: HashMap<cuts::Source, Vec<u32>> = HashMap::new();
+        let mut pairs_of = |src: cuts::Source| {
+            cache
+                .entry(src)
+                .or_insert_with(|| cuts::pairs_at(s, src))
+                .clone()
+        };
         let mut frames: Vec<PlanFrame> = Vec::new();
-        for f in 0..n {
-            let pairs: Vec<u32> = tracks.iter().flat_map(|(l, v)| [*l, v[f]]).collect();
+        for o in out {
+            let (si, ci, _) = o.src;
+            let f = PlanFrame {
+                pairs: pairs_of(o.src),
+                repeat: 1,
+                cam: cam_of(si, ci),
+                fx: Fx {
+                    dim: o.dim,
+                    white: o.white,
+                    over: o
+                        .over
+                        .map(|(src, a)| (pairs_of(src), cam_of(src.0, src.1), a)),
+                },
+            };
             match frames.last_mut() {
-                Some(p) if p.pairs == pairs => p.repeat += 1,
-                _ => frames.push(PlanFrame { pairs, repeat: 1 }),
+                Some(p) if p.pairs == f.pairs && p.cam == f.cam && p.fx == f.fx => p.repeat += 1,
+                _ => frames.push(f),
             }
         }
         let mut spans: HashMap<u32, (usize, usize)> = HashMap::new();
         for (i, p) in frames.iter().enumerate() {
-            for d in p.pairs.chunks(2).map(|c| c[1]).filter(|d| *d != 0) {
+            for d in p.drawings() {
                 spans.entry(d).and_modify(|s| s.1 = i).or_insert((i, i));
             }
         }
-        Plan { frames, spans }
+        Plan {
+            frames,
+            spans,
+            cameras,
+        }
     }
 
     /// Output frames in all.
     pub fn total(&self) -> u32 {
         self.frames.iter().map(|f| f.repeat).sum()
+    }
+
+    /// Whether frames are cut out of the canvas (a camera, or several), or have a
+    /// transition: the renderer frames each one itself then.
+    pub fn framed(&self, doc: (u32, u32)) -> bool {
+        let whole = [0.0, 0.0, doc.0 as f64, doc.1 as f64];
+        self.cameras.iter().any(|c| *c != whole) || self.frames.iter().any(|f| !f.fx.none())
+    }
+}
+
+impl PlanFrame {
+    /// The drawings it shows (its own, and the one over it), none blank.
+    pub fn drawings(&self) -> impl Iterator<Item = u32> + '_ {
+        self.pairs
+            .chunks(2)
+            .map(|c| c[1])
+            .chain(
+                self.fx
+                    .over
+                    .iter()
+                    .flat_map(|(p, _, _)| p.chunks(2).map(|c| c[1])),
+            )
+            .filter(|d| *d != 0)
     }
 }
 
@@ -358,7 +439,12 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 });
             } else if !s.export.busy() {
                 let f = s.export.format;
-                let name = format!("{}.{}", file_stem(&s.cut_name), f.extension());
+                let stem = match s.export.scope {
+                    1 => s.cuts.open_scene().name.clone(),
+                    2 => s.project.name.clone(),
+                    _ => s.cut_name.clone(),
+                };
+                let name = format!("{}.{}", file_stem(&stem), f.extension());
                 let label = match f {
                     Format::Png => "PNG images".to_string(),
                     _ => format!("{} file", format_name(f)),
@@ -447,7 +533,7 @@ fn show_in_folder(p: &std::path::Path) {
 }
 
 /// Starts writing to `path` what the dialog asks for.
-pub(crate) fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
+pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
     if s.export.format == Format::Psd {
         let mut path = path;
         if path
@@ -463,9 +549,36 @@ pub(crate) fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
     }
     let x = &s.export;
     let (first, last) = range(s, x.loop_only);
-    let plan = Plan::new(s, first, last);
+    let (plan, sound_scenes) = match x.scope {
+        1 | 2 => {
+            let scenes: Vec<usize> = if x.scope == 1 {
+                vec![s.cuts.scene]
+            } else {
+                (0..s.cuts.scenes.len()).collect()
+            };
+            let cs: Vec<(usize, usize, u32, u32)> = scenes
+                .iter()
+                .flat_map(|&si| cuts::scene_cuts(s, si))
+                .collect();
+            let out = cuts::out_frames(&cs, &|a, b| cuts::transition_of(s, a, b), s.fps.max(1));
+            (Plan::of(s, &out), Some(scenes))
+        }
+        _ => (Plan::new(s, first, last), None),
+    };
+    let x = &s.export;
     let (dw, dh) = (e.painter.width(), e.painter.height());
-    let out = out_size(x.size, dw, dh, is_video(x.format));
+    // the size: the first cut's camera's (the document's when it has none), as chosen
+    let base = plan
+        .cameras
+        .first()
+        .copied()
+        .unwrap_or([0.0, 0.0, dw as f64, dh as f64]);
+    let (bw, bh) = (
+        base[2].round().max(1.0) as u32,
+        base[3].round().max(1.0) as u32,
+    );
+    let out = out_size(x.size, bw, bh, is_video(x.format));
+    let framed = plan.framed((dw, dh));
     let layers: Vec<worker::LayerSetup> = e
         .painter
         .layers()
@@ -492,8 +605,16 @@ pub(crate) fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         lean: true,
         // a video: the sound of the same frames
         sound: is_video(x.format)
-            .then(|| crate::shell::engine::sound::for_export(e, s, first, last))
+            .then(|| match &sound_scenes {
+                Some(sc) => crate::shell::engine::sound::for_export_scenes(e, s, sc),
+                None => crate::shell::engine::sound::for_export(e, s, first, last),
+            })
             .flatten(),
+        cameras: if framed {
+            plan.cameras.clone()
+        } else {
+            Vec::new()
+        },
     };
     let total = job.total;
     let (tx, shared, done) = worker::spawn(job);
@@ -534,7 +655,17 @@ fn static_runs(layers: &[worker::LayerSetup], plan: &Plan) -> Vec<Vec<u32>> {
     for l in layers {
         let p = &l.props;
         let d = shows(first, l.id);
-        let still = d.is_some() && plan.frames.iter().all(|f| shows(f, l.id) == d);
+        // (a frame laid over another, a dissolve's, counts too)
+        let over_shows = |f: &PlanFrame| {
+            f.fx.over
+                .as_ref()
+                .is_none_or(|(p, _, _)| p.chunks(2).find(|c| c[0] == l.id).map(|c| c[1]) == d)
+        };
+        let still = d.is_some()
+            && plan
+                .frames
+                .iter()
+                .all(|f| shows(f, l.id) == d && over_shows(f));
         if still
             && p.blend == brush::Blend::Normal
             && p.adjust.is_none()
@@ -581,9 +712,13 @@ fn feed(e: &mut Engine) {
                     }
                 }
             }
-            for c in r.plan.frames[i].pairs.chunks(2) {
+            let f = &r.plan.frames[i];
+            let over = f.fx.over.iter().flat_map(|(p, _, _)| p.chunks(2));
+            let mut asked: Vec<u32> = Vec::new();
+            for c in f.pairs.chunks(2).chain(over) {
                 let merged = r.runs.iter().flatten().any(|l| *l == c[0]);
-                if c[1] != 0 && !merged && r.plan.spans[&c[1]].0 == i {
+                if c[1] != 0 && !merged && r.plan.spans[&c[1]].0 == i && !asked.contains(&c[1]) {
+                    asked.push(c[1]);
                     r.pending.push_back(Item::Copy(c[1], None));
                 }
             }
@@ -666,16 +801,16 @@ fn feed(e: &mut Engine) {
             }
             Item::Frame(i) => {
                 let f = &r.plan.frames[i];
-                let forget = f
-                    .pairs
-                    .chunks(2)
-                    .map(|c| c[1])
-                    .filter(|d| *d != 0 && r.plan.spans[d].1 == i)
-                    .collect();
+                let mut forget: Vec<u32> =
+                    f.drawings().filter(|d| r.plan.spans[d].1 == i).collect();
+                forget.sort_unstable();
+                forget.dedup();
                 worker::Msg::Frame {
                     pairs: f.pairs.clone(),
                     repeat: f.repeat,
                     forget,
+                    cam: f.cam,
+                    fx: f.fx.clone(),
                 }
             }
         };

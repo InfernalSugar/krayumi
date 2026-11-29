@@ -54,6 +54,9 @@ const CLEAR: &str = "M6 6l12 12 M18 6 6 18";
 const FRAMES: &str = "M3 6h5v12H3Z M9.5 6h5v12h-5Z M16 6h5v12h-5Z";
 const EXTEND: &str = "M4 12h16 M16 8l4 4-4 4 M4 7v10";
 const REVERSE: &str = "M4 9h13l-3-3 M20 15H7l3 3";
+/// a film camera
+const CAMERA: &str =
+    "M3 8h12v9H3Z M15 11l6-3v9l-6-3 M6 8a2.5 2.5 0 1 1 0.01 0Z M11 8a2.5 2.5 0 1 1 0.01 0Z";
 const CHEVRON_RIGHT: &str = "M9 6l6 6-6 6";
 const CHEVRON_LEFT: &str = "M15 6l-6 6 6 6";
 const CHEVRON_DOWN: &str = "M6 9l6 6 6-6";
@@ -75,9 +78,11 @@ const MOUNTAIN: &str = "M1.7 18.9 9.4 8.6l4.3 5.1 2.6-2.6 6 7.7Z M2.7 17.5H21.2 
 // ---- the trays ----
 
 struct TrayOption {
-    label: &'static str,
+    label: String,
     icon: &'static str,
-    tag: &'static str,
+    tag: String,
+    /// what picking it does (None: its label, as a named action)
+    action: Option<Action>,
 }
 
 struct Tray {
@@ -85,80 +90,138 @@ struct Tray {
     right: bool,
     /// coral (the New tray)
     accent: bool,
-    options: &'static [TrayOption],
+    options: Vec<TrayOption>,
+    /// the option showing on its trigger
+    current: usize,
 }
 
-const fn opt(label: &'static str, icon: &'static str, tag: &'static str) -> TrayOption {
-    TrayOption { label, icon, tag }
+fn opt(label: &str, icon: &'static str, tag: &str) -> TrayOption {
+    TrayOption {
+        label: label.into(),
+        icon,
+        tag: tag.into(),
+        action: None,
+    }
 }
 
-/// The timeline's icon trays, as the design has them: two on the left (where you are),
-/// four on the right (drawing).
-const TRAYS: [Tray; 6] = [
-    Tray {
-        name: "Scene",
-        right: false,
-        accent: false,
-        options: &[
-            opt("Scene 1", CLAP, "1"),
-            opt("Scene 2", CLAP, "2"),
-            opt("Scene 3", CLAP, "3"),
-        ],
-    },
-    Tray {
-        name: "Cut",
-        right: false,
-        accent: false,
-        options: &[
-            opt("Cut 1 · 1.5 s", FILM, "1"),
-            opt("Cut 2 · 2.0 s", FILM, "2"),
-            opt("Cut 3 · 3.0 s", FILM, "3"),
-            opt("Cut 4 · 1.0 s", FILM, "4"),
-        ],
-    },
-    Tray {
-        name: "New",
-        right: true,
-        accent: true,
-        options: &[
-            opt("New drawing", PENCIL_PLUS, ""),
-            opt("Duplicate drawing", DUP, ""),
-            opt("Blank frame", BLANK, ""),
-        ],
-    },
-    Tray {
-        name: "Hold",
-        right: true,
-        accent: false,
-        options: &[
-            opt("Hold on 1s", CLOCK, "1s"),
-            opt("Hold on 2s", CLOCK, "2s"),
-            opt("Hold on 3s", CLOCK, "3s"),
-        ],
-    },
-    Tray {
-        name: "Mark frame",
-        right: true,
-        accent: false,
-        options: &[
-            opt("Key", KEY, "K"),
-            opt("Breakdown", DIAMOND, "B"),
-            opt("In-between", DOT, ""),
-            opt("Clear mark", CLEAR, ""),
-        ],
-    },
-    Tray {
-        name: "Frames",
-        right: true,
-        accent: false,
-        options: &[
-            opt("Insert frame", FRAMES, "+"),
-            opt("Remove frame", FRAMES, "−"),
-            opt("Extend hold", EXTEND, ""),
-            opt("Reverse frames", REVERSE, ""),
-        ],
-    },
-];
+/// A cut's name in the Cut tray: its name and length in seconds (as the current app's
+/// picker: "Cut 1 · 1.5 s").
+pub fn cut_label(s: &State, si: usize, ci: usize) -> String {
+    let c = &s.cuts.scenes[si].cuts[ci];
+    let secs = frames::cuts::len_of(s, si, ci) as f32 / s.fps.max(1) as f32;
+    format!("{} · {secs:.1} s", c.name)
+}
+
+/// The timeline's icon trays, as the design has them: two on the left (where you are: every
+/// scene, every cut of this one, and a new one), four on the right (drawing).
+fn trays(s: &State) -> [Tray; 6] {
+    use frames::cuts::ops as cops;
+    let (sc, ct) = (s.cuts.scene, s.cuts.cut);
+    let mut scenes: Vec<TrayOption> = s
+        .cuts
+        .scenes
+        .iter()
+        .enumerate()
+        .map(|(i, x)| TrayOption {
+            label: x.name.clone(),
+            icon: CLAP,
+            tag: (i + 1).to_string(),
+            action: Some(Action::Other(cops::name(cops::GO, i, 0, ""))),
+        })
+        .collect();
+    scenes.push(TrayOption {
+        label: "New scene".into(),
+        icon: PLUS,
+        tag: String::new(),
+        action: Some(Action::Other(cops::name(cops::NEW_SCENE, sc, ct, ""))),
+    });
+    let mut cuts: Vec<TrayOption> = (0..s.cuts.scenes[sc].cuts.len())
+        .map(|i| TrayOption {
+            label: cut_label(s, sc, i),
+            icon: FILM,
+            tag: (i + 1).to_string(),
+            action: Some(Action::Other(cops::name(cops::GO, sc, i, ""))),
+        })
+        .collect();
+    cuts.push(TrayOption {
+        label: "New cut".into(),
+        icon: PLUS,
+        tag: String::new(),
+        action: Some(Action::Other(cops::name(cops::NEW_CUT, sc, ct, ""))),
+    });
+    let fixed = |name, right, accent, options: Vec<TrayOption>, i: usize| Tray {
+        name,
+        right,
+        accent,
+        current: s.strips.picked[i].min(options.len() - 1),
+        options,
+    };
+    [
+        Tray {
+            name: "Scene",
+            right: false,
+            accent: false,
+            options: scenes,
+            current: sc,
+        },
+        Tray {
+            name: "Cut",
+            right: false,
+            accent: false,
+            options: cuts,
+            current: ct,
+        },
+        fixed(
+            "New",
+            true,
+            true,
+            vec![
+                TrayOption {
+                    action: Some(Action::NewDrawing),
+                    ..opt("New drawing", PENCIL_PLUS, "")
+                },
+                opt("Duplicate drawing", DUP, ""),
+                opt("Blank frame", BLANK, ""),
+            ],
+            2,
+        ),
+        fixed(
+            "Hold",
+            true,
+            false,
+            vec![
+                opt("Hold on 1s", CLOCK, "1s"),
+                opt("Hold on 2s", CLOCK, "2s"),
+                opt("Hold on 3s", CLOCK, "3s"),
+            ],
+            3,
+        ),
+        fixed(
+            "Mark frame",
+            true,
+            false,
+            vec![
+                opt("Key", KEY, "K"),
+                opt("Breakdown", DIAMOND, "B"),
+                opt("In-between", DOT, ""),
+                opt("Clear mark", CLEAR, ""),
+            ],
+            4,
+        ),
+        fixed(
+            "Frames",
+            true,
+            false,
+            vec![
+                opt("Insert frame", FRAMES, "+"),
+                opt("Remove frame", FRAMES, "−"),
+                opt("Extend hold", EXTEND, ""),
+                opt("Reverse frames", REVERSE, ""),
+            ],
+            5,
+        ),
+    ]
+}
 
 /// What the grid shows ("Show ▾").
 pub const SHOW: [&str; 3] = ["All", "Keys and breakdowns", "Keys only"];
@@ -198,6 +261,8 @@ pub struct StripsState {
     pressed_open: bool,
     /// the layer a right-click menu is about
     menu_layer: usize,
+    /// the scene and cut a right-click menu is about (and whether it's the scene's)
+    pub menu_cut: (usize, usize, bool),
     /// the drawing a right-click menu is about
     menu_drawing: usize,
     /// the frame the ruler's right-click menu is about
@@ -222,6 +287,7 @@ impl Default for StripsState {
             scrub_last: None,
             pressed_open: false,
             menu_layer: 0,
+            menu_cut: (0, 0, false),
             menu_drawing: 0,
             menu_frame: 0,
             #[cfg(test)]
@@ -427,6 +493,17 @@ enum M {
     Sep,
 }
 
+impl From<crate::shell::scenes_ui::Item> for M {
+    fn from(i: crate::shell::scenes_ui::Item) -> M {
+        use crate::shell::scenes_ui::Item;
+        match i {
+            Item::Head(t) => M::Head(t),
+            Item::Item(t, h) => M::Item(t, h),
+            Item::Sep => M::Sep,
+        }
+    }
+}
+
 fn item(t: &str, hint: &str) -> M {
     M::Item(t.into(), hint.into())
 }
@@ -555,6 +632,16 @@ fn onion_picked(s: &mut State, picked: &str) {
 
 /// A layer's cels from the exposure sheet: (first frame, hold, mark, drawing) each.
 fn spans(s: &State, layer: usize) -> Vec<(u32, u32, Mark, u32)> {
+    // a static layer: its drawing all cut long
+    if let Some(t) = s.sheet.tracks.get(layer).filter(|t| t.kind == 'S') {
+        let d = t.static_drawing();
+        let mark = t
+            .cels
+            .iter()
+            .find(|c| c.drawing == d)
+            .map_or(Mark::None, |c| c.mark);
+        return vec![(0, s.frames.max(1), mark, d)];
+    }
     s.sheet
         .tracks
         .get(layer)
@@ -597,21 +684,20 @@ const TRIGGER_H: f32 = 34.0;
 
 fn tray_trigger_w(f: &mut Frame, t: &Tray, cur: &TrayOption) -> (f32, Option<Laid>) {
     let fg = if t.accent { WHITE } else { ON_DARK };
-    let tag = (!cur.tag.is_empty()).then(|| text(f, cur.tag, 11.0, 700, fg));
+    let tag = (!cur.tag.is_empty()).then(|| text(f, &cur.tag, 11.0, 700, fg));
     let w = 8.0 + 18.0 + tag.as_ref().map_or(0.0, |l| 3.0 + l.width) + 3.0 + 12.0 + 6.0;
     (w, tag)
 }
 
 fn tray_option_w(f: &mut Frame, o: &TrayOption, fg: [f32; 4]) -> (f32, Option<Laid>) {
-    let tag = (!o.tag.is_empty()).then(|| text(f, o.tag, 11.0, 700, fg));
+    let tag = (!o.tag.is_empty()).then(|| text(f, &o.tag, 11.0, 700, fg));
     let w = (6.0 + 18.0 + tag.as_ref().map_or(0.0, |l| 2.0 + l.width) + 6.0).max(34.0);
     (w, tag)
 }
 
 /// A tray's width: its trigger, and its options when open (2 px around).
-fn tray_w(f: &mut Frame, s: &State, i: usize) -> f32 {
-    let t = &TRAYS[i];
-    let cur = &t.options[s.strips.picked[i].min(t.options.len() - 1)];
+fn tray_w(f: &mut Frame, s: &State, t: &Tray, i: usize) -> f32 {
+    let cur = &t.options[t.current];
     let (mut w, _) = tray_trigger_w(f, t, cur);
     if s.strips.open_tray == Some(i) {
         w += 4.0;
@@ -624,10 +710,11 @@ fn tray_w(f: &mut Frame, s: &State, i: usize) -> f32 {
 
 /// One tray at `x`: its trigger (the current option's icon and ›), and, when open, every
 /// option beside it. Picking one does it, makes it the tray's icon and folds the tray back.
-fn tray(f: &mut Frame, s: &mut State, i: usize, x: f32, cy: f32) {
-    let t = &TRAYS[i];
+/// A right-click on the Scene or Cut tray's trigger or one of its scenes or cuts opens that
+/// one's menu.
+fn tray(f: &mut Frame, s: &mut State, t: &Tray, i: usize, x: f32, cy: f32, strip: Rect) {
     let open = s.strips.open_tray == Some(i);
-    let w = tray_w(f, s, i);
+    let w = tray_w(f, s, t, i);
     let wrap = Rect::new(x, cy - TRIGGER_H / 2.0 - 2.0, w, TRIGGER_H + 4.0);
     if open {
         put(
@@ -635,7 +722,7 @@ fn tray(f: &mut Frame, s: &mut State, i: usize, x: f32, cy: f32) {
             Quad::rect(wrap.x, wrap.y, wrap.w, wrap.h, TRAY_OPEN).radius(12.0),
         );
     }
-    let cur = &t.options[s.strips.picked[i].min(t.options.len() - 1)];
+    let cur = &t.options[t.current];
     let (tw, tag) = tray_trigger_w(f, t, cur);
     let tr = Rect::new(x + 2.0, cy - TRIGGER_H / 2.0, tw, TRIGGER_H);
     let (bg, fg) = match (t.accent, open) {
@@ -667,13 +754,32 @@ fn tray(f: &mut Frame, s: &mut State, i: usize, x: f32, cy: f32) {
     if res.clicked {
         s.strips.open_tray = if open { None } else { Some(i) };
     }
+    let where_menu = |s: &mut State, f: &mut Frame, k: usize, r: Rect| {
+        let (sc, ct) = (s.cuts.scene, s.cuts.cut);
+        let about = if i == 0 { (k, 0, true) } else { (sc, k, false) };
+        if i <= 1
+            && k < if i == 0 {
+                s.cuts.scenes.len()
+            } else {
+                s.cuts.scenes[sc].cuts.len()
+            }
+        {
+            s.strips.menu_cut = about;
+            let _ = ct;
+            let items = crate::shell::scenes_ui::menu_items(s, about);
+            let items: Vec<M> = items.into_iter().map(M::from).collect();
+            open_above(f, crate::shell::scenes_ui::MENU, &items, r.x, r.y, strip);
+        }
+    };
+    if res.context {
+        where_menu(s, f, t.current, tr);
+    }
     if !open {
         return;
     }
     let mut ox = tr.right() + 4.0;
-    let current = s.strips.picked[i];
     for (k, o) in t.options.iter().enumerate() {
-        let on = k == current;
+        let on = k == t.current;
         let fg = if on { INK } else { ON_DARK };
         let (ow, tag) = tray_option_w(f, o, fg);
         let r = Rect::new(ox, cy - TRIGGER_H / 2.0, ow, TRIGGER_H);
@@ -694,14 +800,19 @@ fn tray(f: &mut Frame, s: &mut State, i: usize, x: f32, cy: f32) {
             text_at(f, l, cx, cy);
         }
         if res.hovered {
-            tooltip(f, id(&oname), o.label, r);
+            tooltip(f, id(&oname), &o.label, r);
+        }
+        if res.context {
+            where_menu(s, f, k, r);
         }
         if res.clicked {
-            s.strips.picked[i] = k;
+            if i > 1 {
+                s.strips.picked[i] = k;
+            }
             s.strips.open_tray = None;
-            s.actions.push(match o.label {
-                "New drawing" => Action::NewDrawing,
-                label => Action::Other(label.to_string()),
+            s.actions.push(match &o.action {
+                Some(a) => a.clone(),
+                None => Action::Other(o.label.clone()),
             });
         }
         ox += ow + 2.0;
@@ -713,17 +824,26 @@ fn timeline(f: &mut Frame, r: Rect, s: &mut State) {
     // the "where you are and drawing" row: two trays on the left, four on the right
     let cy = r.y + 8.0 + 19.0;
     let mut x = x0;
-    for i in (0..TRAYS.len()).filter(|i| !TRAYS[*i].right) {
-        let w = tray_w(f, s, i);
-        tray(f, s, i, x, cy);
+    let all = trays(s);
+    for (i, t) in all.iter().enumerate().filter(|(_, t)| !t.right) {
+        let w = tray_w(f, s, t, i);
+        tray(f, s, t, i, x, cy, r);
         x += w + 6.0;
     }
-    let right: Vec<usize> = (0..TRAYS.len()).filter(|i| TRAYS[*i].right).collect();
-    let widths: Vec<f32> = right.iter().map(|i| tray_w(f, s, *i)).collect();
+    let right: Vec<usize> = (0..all.len()).filter(|i| all[*i].right).collect();
+    let widths: Vec<f32> = right.iter().map(|i| tray_w(f, s, &all[*i], *i)).collect();
     let mut x = x1 - widths.iter().sum::<f32>() - 6.0 * (right.len() as f32 - 1.0);
     for (i, w) in right.into_iter().zip(widths) {
-        tray(f, s, i, x, cy);
+        tray(f, s, &all[i], i, x, cy, r);
         x += w + 6.0;
+    }
+    // a scene's or cut's menu (a right-click on its tray)
+    let items: Vec<M> = crate::shell::scenes_ui::menu_items(s, s.strips.menu_cut)
+        .into_iter()
+        .map(M::from)
+        .collect();
+    if let Some(p) = show_menu(f, crate::shell::scenes_ui::MENU, &items) {
+        crate::shell::scenes_ui::menu_picked(s, s.strips.menu_cut, &p);
     }
 
     // the grid
@@ -1335,7 +1455,8 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
     let onion_w = dropdown(f, "", None, Some((ONION_A, 16.0)), None, SUN, INK).0;
     let show = show_label(s.strips.show);
     let show_w = dropdown(f, "", None, None, Some(show), RAISED, ON_DARK).0;
-    let view_w = onion_w + show_w + gap;
+    let cam_w = dropdown(f, "", None, Some((CAMERA, 16.0)), None, RAISED, ON_DARK).0;
+    let view_w = onion_w + show_w + cam_w + 2.0 * gap;
     let loop_w = dropdown(f, "", None, Some((LOOP, 14.0)), None, RAISED, ON_DARK).0;
     let fps = format!("{} fps", s.fps);
     let fps_w = dropdown(f, "", None, None, Some(&fps), RAISED, ON_DARK).0;
@@ -1353,8 +1474,8 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
     let zoom_w = 26.0 + 120.0 + 26.0 + 2.0 * gap;
     let (vx, px, zx) = three(b.x, b.right(), gap, view_w, play_w, zoom_w);
 
-    // view: onion ▾, Show ▾ (the camera frame, the light table's pin and Flip come back
-    // with the features)
+    // view: onion ▾, Show ▾, the camera ▾ (the light table's pin and Flip come back with
+    // the features)
     let mut x = vx;
     let (onion_bg, onion_fg) = if s.onion {
         (SUN, INK)
@@ -1401,6 +1522,39 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
     );
     hit(s, "strips/show", r);
     menu_button(f, s, "strips/show-menu", res, &show_items(s), r, strip);
+    x += show_w + gap;
+    // the camera: its frame over the canvas on or off; ▾ or a right-click: the cut's camera
+    // (the Cut window)
+    let shown = s.cuts.show_camera && (s.cuts.open_cut().camera.is_some() || s.cuts.safe_areas);
+    let (cam_bg, cam_fg) = if shown {
+        (hex(0x3D6BFF), WHITE)
+    } else {
+        (RAISED, ON_DARK)
+    };
+    let (_, res, r) = dropdown(
+        f,
+        "strips/camera",
+        Some((x, cy)),
+        Some((CAMERA, 16.0)),
+        None,
+        cam_bg,
+        cam_fg,
+    );
+    hit(s, "strips/camera", r);
+    if res.hovered {
+        tooltip(
+            f,
+            id("strips/camera"),
+            "Camera: the part of the canvas this cut shows (playback shows only that)",
+            r,
+        );
+    }
+    let on_chevron = f.pointer().x >= r.right() - 18.0;
+    if (res.clicked && on_chevron) || res.context {
+        crate::shell::scenes_ui::open_cut_settings(s);
+    } else if res.clicked {
+        s.cuts.show_camera = !s.cuts.show_camera;
+    }
 
     // playback: previous, Play, next, play options ▾, the frame counter, fps ▾
     let mut x = px;
@@ -1765,8 +1919,7 @@ fn to_colour(f: &mut Frame, r: Rect, s: &mut State) {
         .layers
         .get(s.active_layer)
         .map_or(String::new(), |l| l.name.clone());
-    let cut = TRAYS[1].options[s.strips.picked[1]].label;
-    let cut = cut.split(" · ").next().unwrap_or(cut);
+    let cut = s.cut_name.clone();
     let title = text(f, &format!("{cut} · {layer} layer"), 13.0, 700, ON_DARK);
     text_at(f, &title, x0, cy);
     let total = s.to_colour.len();
@@ -2231,14 +2384,14 @@ mod tests {
             return;
         };
         assert_eq!(h.s.strips.open_tray, None);
-        assert!(!h.has("strips/tray/Scene/Scene 2"), "closed: no options");
+        assert!(!h.has("strips/tray/Scene/New scene"), "closed: no options");
         h.click("strips/tray/Scene");
         assert_eq!(h.s.strips.open_tray, Some(0), "the icon opened its tray");
-        assert!(h.has("strips/tray/Scene/Scene 2"), "its options show");
+        assert!(h.has("strips/tray/Scene/New scene"), "its options show");
         // another tray: the first folds back
         h.click("strips/tray/Hold");
         assert_eq!(h.s.strips.open_tray, Some(3), "only one tray at a time");
-        assert!(!h.has("strips/tray/Scene/Scene 2"));
+        assert!(!h.has("strips/tray/Scene/New scene"));
         assert!(h.has("strips/tray/Hold/Hold on 1s"));
         h.save("strips-tray-open");
         // picking: it's done, it becomes the tray's icon, the tray folds back
@@ -2271,6 +2424,59 @@ mod tests {
     }
 
     #[test]
+    fn the_scene_and_cut_trays_list_and_switch_them() {
+        use crate::shell::engine::frames::cuts::ops as cops;
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        // the demo: Scene 1, with Cut 1 and Cut 2 (open)
+        h.click("strips/tray/Cut");
+        assert!(h.has("strips/tray/Cut/New cut"));
+        let one = cut_label(&h.s, 0, 0);
+        assert!(one.starts_with("Cut 1 · "), "{one}");
+        assert!(h.has(&format!("strips/tray/Cut/{one}")));
+        h.click(&format!("strips/tray/Cut/{one}"));
+        assert_eq!(
+            h.take(),
+            vec![Action::Other(cops::name(cops::GO, 0, 0, ""))]
+        );
+        h.click("strips/tray/Cut");
+        h.click("strips/tray/Cut/New cut");
+        assert_eq!(
+            h.take(),
+            vec![Action::Other(cops::name(cops::NEW_CUT, 0, 1, ""))]
+        );
+        h.click("strips/tray/Scene");
+        h.click("strips/tray/Scene/New scene");
+        assert_eq!(
+            h.take(),
+            vec![Action::Other(cops::name(cops::NEW_SCENE, 0, 1, ""))]
+        );
+        // a right-click on the Cut tray: the cut's menu; Delete cut asks the engine
+        h.right_click("strips/tray/Cut");
+        let items = crate::shell::scenes_ui::menu_items(&h.s, h.s.strips.menu_cut);
+        assert!(matches!(&items[0], crate::shell::scenes_ui::Item::Head(t) if t == "Cut 2"));
+        crate::shell::scenes_ui::menu_picked(&mut h.s, (0, 1, false), "Delete cut");
+        crate::shell::scenes_ui::menu_picked(&mut h.s, (0, 1, false), "→ Dissolve");
+        assert_eq!(
+            h.take(),
+            vec![
+                Action::Other(cops::name(cops::DELETE, 0, 1, "")),
+                Action::Other(cops::name(cops::TRANSITION, 0, 1, "dissolve")),
+            ]
+        );
+        // Cut settings… opens the Cut window on it
+        crate::shell::scenes_ui::menu_picked(&mut h.s, (0, 1, false), "Cut settings…");
+        assert!(h.s.dialogs.cut.open);
+        assert_eq!(h.s.dialogs.cut.name, "Cut 2");
+        assert_eq!(h.s.dialogs.cut.length, "48");
+        // the camera button: its frame on and off
+        let was = h.s.cuts.show_camera;
+        h.click_at(h.at("strips/camera").x + 6.0, h.at("strips/camera").y + 6.0);
+        assert_eq!(h.s.cuts.show_camera, !was);
+    }
+
+    #[test]
     fn play_and_the_frame_buttons_push_their_actions() {
         let Some(mut h) = H::new(Workspace::Animate) else {
             return;
@@ -2293,8 +2499,9 @@ mod tests {
         // a cel: its first frame (Clean's drawing 2 starts at frame 7)
         h.click("strips/cel/0/1");
         assert_eq!(h.take(), vec![Action::GoToFrame(6)]);
-        // (the camera frame, pin and flip aren't there until they do something)
-        assert!(!h.has("strips/camera") && !h.has("strips/pin") && !h.has("strips/flip"));
+        // (pin and flip aren't there until they do something; the camera is)
+        assert!(!h.has("strips/pin") && !h.has("strips/flip"));
+        assert!(h.has("strips/camera"));
         assert!(h.settles());
     }
 

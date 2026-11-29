@@ -1,0 +1,166 @@
+{
+ "rt-scenes3-saved.ppstudio": {
+  "cuts": {
+   "s0c0": {
+    "maxDiff": 0,
+    "frames": 12,
+    "shows": "Frame 1 of 12 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   },
+   "s0c1": {
+    "maxDiff": 0,
+    "frames": 7,
+    "shows": "Frame 1 of 7 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   },
+   "s0c2": {
+    "maxDiff": 0,
+    "frames": 33,
+    "shows": "Frame 1 of 33 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   },
+   "s1c0": {
+    "maxDiff": 0,
+    "frames": 16,
+    "shows": "Frame 1 of 16 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   },
+   "s1c1": {
+    "maxDiff": 0,
+    "frames": 5,
+    "shows": "Frame 1 of 5 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   },
+   "s1c2": {
+    "maxDiff": 0,
+    "frames": 9,
+    "shows": "Frame 1 of 9 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   },
+   "s1c3": {
+    "maxDiff": 0,
+    "frames": 1,
+    "shows": "Frame 1 of 1 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   },
+   "s2c0": {
+    "maxDiff": 0,
+    "frames": 24,
+    "shows": "Frame 1 of 24 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   },
+   "s2c1": {
+    "maxDiff": 0,
+    "frames": 1,
+    "shows": "Frame 1 of 1 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   }
+  },
+  "resave": {
+   "diffs": [],
+   "pass": true
+  },
+  "pass": true
+ },
+ "static-extra-saved.ppstudio": {
+  "cuts": {
+   "s0c0": {
+    "maxDiff": 0,
+    "frames": 12,
+    "shows": "Frame 1 of 12 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   },
+   "s0c1": {
+    "maxDiff": 0,
+    "frames": 7,
+    "shows": "Frame 1 of 7 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   },
+   "s0c2": {
+    "maxDiff": 0,
+    "frames": 30,
+    "shows": "Frame 1 of 30 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   },
+   "s1c0": {
+    "maxDiff": 0,
+    "frames": 16,
+    "shows": "Frame 1 of 16 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   },
+   "s1c1": {
+    "maxDiff": 0,
+    "frames": 5,
+    "shows": "Frame 1 of 5 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   },
+   "s1c2": {
+    "maxDiff": 0,
+    "frames": 9,
+    "shows": "Frame 1 of 9 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   },
+   "s1c3": {
+    "maxDiff": 0,
+    "frames": 1,
+    "shows": "Frame 1 of 1 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   },
+   "s2c0": {
+    "maxDiff": 0,
+    "frames": 24,
+    "shows": "Frame 1 of 24 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   },
+   "s2c1": {
+    "maxDiff": 0,
+    "frames": 1,
+    "shows": "Frame 1 of 1 0+00",
+    "error": null,
+    "bad": [],
+    "pass": true
+   }
+  },
+  "resave": {
+   "diffs": [],
+   "pass": true
+  },
+  "pass": true
+ },
+ "pass": true,
+ "secs": 265.7
+}

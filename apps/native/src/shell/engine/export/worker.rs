@@ -44,6 +44,10 @@ pub struct Job {
     pub lean: bool,
     /// a video's sound: mixed to a WAV file before the video starts (on the writer's thread)
     pub sound: Option<crate::shell::engine::sound::ExportSound>,
+    /// each cut's camera (x, y, w, h), when frames are cut out of the canvas or have a
+    /// transition (empty: every frame the whole document): the renderer frames each one at
+    /// the file's size then
+    pub cameras: Vec<[f64; 4]>,
 }
 
 /// From the window to the renderer, in order.
@@ -58,6 +62,9 @@ pub enum Msg {
         pairs: Vec<u32>,
         repeat: u32,
         forget: Vec<u32>,
+        /// its camera (an index into [`Job::cameras`]) and a transition's effect
+        cam: usize,
+        fx: super::Fx,
     },
     /// no more frames (or cancelled)
     End,
@@ -204,7 +211,17 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
     // it renders at
     let (dw, dh) = job.doc;
     let (ow, oh) = job.out;
-    let k = if ow > 0 && dw % ow == 0 && dh % oh.max(1) == 0 && dw / ow == dh / oh.max(1) {
+    let framed = !job.cameras.is_empty();
+    let k = if framed {
+        // (the most the painter may shrink every camera's frame and still have the file's
+        // pixels: each frame is cut out and fitted after)
+        job.cameras
+            .iter()
+            .map(|c| ((c[2] / ow.max(1) as f64).min(c[3] / oh.max(1) as f64)).floor() as u32)
+            .min()
+            .unwrap_or(1)
+            .max(1)
+    } else if ow > 0 && dw % ow == 0 && dh % oh.max(1) == 0 && dw / ow == dh / oh.max(1) {
         (dw / ow).max(1)
     } else {
         1
@@ -212,13 +229,13 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
     let rendered_size = (dw.div_ceil(k), dh.div_ceil(k));
     let video = matches!(job.format, Format::Mp4 | Format::Webm | Format::Prores);
     // videos are scaled by FFmpeg; the others here
-    let resize_to = (!video && rendered_size != job.out).then_some(job.out);
+    let resize_to = (!video && rendered_size != job.out && !framed).then_some(job.out);
     let spec = pencilpilot_export::Spec {
         format: job.format,
         path: job.path.to_string_lossy().into_owned(),
         width: ow,
         height: oh,
-        input: (video && rendered_size != job.out).then_some(rendered_size),
+        input: (video && rendered_size != job.out && !framed).then_some(rendered_size),
         fps: job.fps,
         transparent: job.transparent,
         frames: job.frames,
@@ -235,6 +252,8 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
     let sh = shared.clone();
     let transparent = job.transparent;
     let (layers, runs) = (job.layers, job.runs);
+    let cameras = job.cameras;
+    let out_size = job.out;
     std::thread::Builder::new()
         .name("export-render".into())
         .spawn(move || {
@@ -260,6 +279,7 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
                 video,
                 layers,
                 runs,
+                (&cameras, out_size),
             );
             sh.rendered_all.store(true, Ordering::Relaxed);
             let _ = out_tx.send(Out::Done(stats, err));
@@ -306,6 +326,7 @@ fn render(
     yuv: bool,
     layers: Vec<LayerSetup>,
     runs: Vec<Vec<u32>>,
+    (cameras, out_size): (&[[f64; 4]], (u32, u32)),
 ) -> (Stats, Option<String>) {
     let mut st = Stats::default();
     let mut p = Painter::new(dw, dh);
@@ -390,32 +411,66 @@ fn render(
                 pairs,
                 repeat,
                 forget,
+                cam,
+                fx,
             } => {
                 let t = Instant::now();
-                let pairs: Vec<u32> = pairs
-                    .chunks(2)
-                    .filter_map(|c| {
-                        let l = *ids.get(&c[0])?;
-                        match run_of(c[0]) {
-                            None => Some([l, c[1]]),
-                            Some(r) if runs[r][0] == c[0] => Some([l, merged_id(r)]),
-                            // (hidden: its paint is in the run's bottom layer)
-                            Some(_) => None,
+                let local = |pairs: &[u32]| -> Vec<u32> {
+                    pairs
+                        .chunks(2)
+                        .filter_map(|c| {
+                            let l = *ids.get(&c[0])?;
+                            match run_of(c[0]) {
+                                None => Some([l, c[1]]),
+                                Some(r) if runs[r][0] == c[0] => Some([l, merged_id(r)]),
+                                // (hidden: its paint is in the run's bottom layer)
+                                Some(_) => None,
+                            }
+                        })
+                        .flatten()
+                        .collect()
+                };
+                let painter = &p;
+                let render = |pairs: &[u32], k: u32| {
+                    let pairs = local(pairs);
+                    on(pool, || {
+                        if transparent {
+                            painter.render_frame_alpha(&pairs, k, &[])
+                        } else {
+                            painter.render_frame(&pairs, k, &[])
                         }
                     })
-                    .flatten()
-                    .collect();
-                let painter = &p;
-                let mut px = on(pool, || {
-                    if transparent {
-                        painter.render_frame_alpha(&pairs, k, &[])
-                    } else {
-                        painter.render_frame(&pairs, k, &[])
+                };
+                let mut px;
+                if cameras.is_empty() {
+                    px = render(&pairs, k);
+                    if let Some((ow, oh)) = resize_to {
+                        px = on(pool, || resize::resize(&px, rw, rh, ow, oh));
                     }
-                });
-                if let Some((ow, oh)) = resize_to {
-                    px = on(pool, || resize::resize(&px, rw, rh, ow, oh));
+                } else {
+                    // through the camera, fitted in the file's frame (each rendered as small as
+                    // the current app renders it: `floor(1 / scale)` times); a transition over
+                    let frame = |pairs: &[u32], cam: usize| {
+                        let c = cameras[cam.min(cameras.len() - 1)];
+                        let kf = frame_shrink(c, out_size);
+                        let src = render(pairs, kf);
+                        let size = painter.frame_size(kf);
+                        on(pool, || {
+                            framed_frame(&src, size, kf, c, out_size, transparent)
+                        })
+                    };
+                    px = frame(&pairs, cam);
+                    if let Some((op, oc, a)) = &fx.over {
+                        let b = frame(op, *oc);
+                        blend(&mut px, &b, *a);
+                    }
+                    effects(&mut px, fx.dim, fx.white);
                 }
+                let (rw, rh) = if cameras.is_empty() {
+                    (rw, rh)
+                } else {
+                    out_size
+                };
                 if yuv {
                     // (a third of the bytes through the pipe and in FFmpeg's queues)
                     px = on(pool, || to_yuv(&px, rw, rh));
@@ -436,6 +491,199 @@ fn render(
                 }
             }
             Msg::End => return (st, None),
+        }
+    }
+}
+
+/// How many times smaller a frame through camera `c` is rendered for an output `out` big:
+/// `max(1, floor(1 / scale))`, as the current app's export (`placeCamera`'s scale).
+pub fn frame_shrink(c: [f64; 4], (ow, oh): (u32, u32)) -> u32 {
+    let k = (ow as f64 / c[2]).min(oh as f64 / c[3]);
+    ((1.0 / k).floor() as u32).max(1)
+}
+
+/// Catmull-Rom's weights for the four taps around a sample `t` (0–1) past the second.
+fn catmull_rom(t: f64) -> [f64; 4] {
+    let (t2, t3) = (t * t, t * t * t);
+    [
+        (-t3 + 2.0 * t2 - t) / 2.0,
+        (3.0 * t3 - 5.0 * t2 + 2.0) / 2.0,
+        (-3.0 * t3 + 4.0 * t2 + t) / 2.0,
+        (t3 - t2) / 2.0,
+    ]
+}
+
+/// A frame rendered whole (`size`, the document shrunk `k` times) cut to a camera (document
+/// pixels) and drawn into `out` as the current app's export draws it (`drawImage` of the
+/// camera's part, fractional, into `placeCamera`'s rectangle, fractional, smoothed "high":
+/// a Catmull-Rom cubic on premultiplied colour, the rectangle's edges antialiased by how much
+/// of each pixel they cover), over white (or clear when transparent).
+pub fn framed_frame(
+    px: &[u8],
+    (rw, rh): (u32, u32),
+    k: u32,
+    cam: [f64; 4],
+    (ow, oh): (u32, u32),
+    transparent: bool,
+) -> Vec<u8> {
+    use rayon::prelude::*;
+    let k = k.max(1) as f64;
+    let (sx, sy, sw, sh) = (cam[0] / k, cam[1] / k, cam[2] / k, cam[3] / k);
+    let place = super::super::frames::cuts::Camera {
+        x: cam[0],
+        y: cam[1],
+        w: cam[2],
+        h: cam[3],
+    }
+    .place((ow as f64, oh as f64))
+    .0;
+    let [ax, ay, aw, ah] = place;
+    let bar: [u8; 4] = if transparent { [0; 4] } else { [255; 4] };
+    let mut out: Vec<u8> = bar.repeat((ow * oh) as usize);
+    // the taps stay inside the camera's part of the picture (as drawing a part of a picture
+    // samples only it)
+    let (x0, x1) = (
+        sx.floor().max(0.0) as i64,
+        ((sx + sw).ceil() as i64).min(rw as i64) - 1,
+    );
+    let (y0, y1) = (
+        sy.floor().max(0.0) as i64,
+        ((sy + sh).ceil() as i64).min(rh as i64) - 1,
+    );
+    let premul = |x: i64, y: i64| -> [f64; 4] {
+        let x = x.clamp(x0, x1) as usize;
+        let y = y.clamp(y0, y1) as usize;
+        let i = (y * rw as usize + x) * 4;
+        let a = px[i + 3] as f64 / 255.0;
+        [
+            px[i] as f64 / 255.0 * a,
+            px[i + 1] as f64 / 255.0 * a,
+            px[i + 2] as f64 / 255.0 * a,
+            a,
+        ]
+    };
+    let (fx, fy) = (sw / aw, sh / ah);
+    let identity = (fx - 1.0).abs() < 1e-9
+        && (fy - 1.0).abs() < 1e-9
+        && (ax - ax.round()).abs() < 1e-9
+        && (ay - ay.round()).abs() < 1e-9
+        && (sx - sx.round()).abs() < 1e-9
+        && (sy - sy.round()).abs() < 1e-9;
+    let overlap = |p: f64, a: f64, len: f64| ((p + 1.0).min(a + len) - p.max(a)).clamp(0.0, 1.0);
+    out.par_chunks_mut(ow as usize * 4)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let cy = overlap(y as f64, ay, ah);
+            if cy <= 0.0 {
+                return;
+            }
+            let v = sy + (y as f64 + 0.5 - ay) * fy - 0.5;
+            let (vy, ty) = (v.floor(), v - v.floor());
+            let wy = catmull_rom(ty);
+            for x in 0..ow as usize {
+                let cx = overlap(x as f64, ax, aw);
+                if cx <= 0.0 {
+                    continue;
+                }
+                let mut c = [0.0f64; 4];
+                if identity {
+                    c = premul(
+                        (sx + x as f64 - ax).round() as i64,
+                        (sy + y as f64 - ay).round() as i64,
+                    );
+                } else {
+                    let u = sx + (x as f64 + 0.5 - ax) * fx - 0.5;
+                    let (ux, tx) = (u.floor(), u - u.floor());
+                    let wx = catmull_rom(tx);
+                    for (j, wyj) in wy.iter().enumerate() {
+                        for (i, wxi) in wx.iter().enumerate() {
+                            let p = premul(ux as i64 - 1 + i as i64, vy as i64 - 1 + j as i64);
+                            let w = wxi * wyj;
+                            for ch in 0..4 {
+                                c[ch] += p[ch] * w;
+                            }
+                        }
+                    }
+                    c[3] = c[3].clamp(0.0, 1.0);
+                    for ch in 0..3 {
+                        c[ch] = c[ch].clamp(0.0, c[3]);
+                    }
+                }
+                // over what's there (white or clear), by how much of the pixel it covers
+                let cov = cx * cy;
+                let o = &mut row[x * 4..x * 4 + 4];
+                let da = o[3] as f64 / 255.0;
+                let d = [
+                    o[0] as f64 / 255.0 * da,
+                    o[1] as f64 / 255.0 * da,
+                    o[2] as f64 / 255.0 * da,
+                    da,
+                ];
+                let mut r = [0.0; 4];
+                for ch in 0..4 {
+                    r[ch] = c[ch] * cov + d[ch] * (1.0 - c[3] * cov);
+                }
+                let a = r[3];
+                for ch in 0..3 {
+                    o[ch] = if a > 0.0 {
+                        ((r[ch] / a).clamp(0.0, 1.0) * 255.0).round() as u8
+                    } else {
+                        0
+                    };
+                }
+                o[3] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+        });
+    out
+}
+
+/// An opacity as a canvas takes it: in 256ths (`globalAlpha`, a fill's alpha: 8 bits).
+fn alpha8(a: f32) -> u32 {
+    (a.clamp(0.0, 1.0) * 255.0).round() as u32
+}
+
+/// x / 255, rounded.
+fn div255(x: u32) -> u32 {
+    let x = x + 128;
+    (x + (x >> 8)) >> 8
+}
+
+/// `b` laid over `a` at `alpha` (a dissolve: the two blended, as a canvas draws a picture at
+/// a `globalAlpha`: in 8 bits).
+pub fn blend(a: &mut [u8], b: &[u8], alpha: f32) {
+    let t = alpha8(alpha);
+    for (x, y) in a.iter_mut().zip(b) {
+        // (the picture scaled by the alpha, then what's under by what's left: two steps)
+        *x = (div255(*y as u32 * t) + div255(*x as u32 * (255 - t))).min(255) as u8;
+    }
+}
+
+/// A flash's darkening (brightness `dim`) and white over the frame (as the current app fills
+/// black at 1 − dim where there's picture, then white, over it: each in 8 bits).
+pub fn effects(px: &mut [u8], dim: Option<f32>, white: Option<f32>) {
+    if dim.is_none() && white.is_none() {
+        return;
+    }
+    let k = dim.map(|d| alpha8(1.0 - d));
+    let w = white.map(alpha8);
+    for p in px.chunks_mut(4) {
+        if let Some(k) = k {
+            // black over, where there's picture (its alpha stays)
+            for c in &mut p[..3] {
+                *c = div255(*c as u32 * (255 - k)) as u8;
+            }
+        }
+        if let Some(w) = w {
+            let a = p[3] as u32;
+            // white over: premultiplied, then back
+            let a2 = a + div255((255 - a) * w);
+            for c in &mut p[..3] {
+                let pm = div255(*c as u32 * a);
+                // (white scaled by its alpha, then what's under by what's left: two steps)
+                let pm2 = div255(255 * w) + div255(pm * (255 - w));
+                *c = (pm2 * 255 + a2 / 2).checked_div(a2).unwrap_or(0).min(255) as u8;
+            }
+            p[3] = a2.min(255) as u8;
         }
     }
 }

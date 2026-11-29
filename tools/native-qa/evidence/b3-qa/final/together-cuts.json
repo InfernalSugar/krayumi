@@ -1,0 +1,194 @@
+{
+ "load": [
+  "1.58",
+  "2.66",
+  "2.51"
+ ],
+ "open": {
+  "cmd": "open",
+  "layers": 4,
+  "ok": true,
+  "t": 322866923945737
+ },
+ "studioScenes": [
+  "Opening",
+  "Chase",
+  "End"
+ ],
+ "nativeSave": {
+  "cmd": "save",
+  "ok": true,
+  "t": 322882725054632
+ },
+ "structureDiffs": [
+  "/scenes[0]/cuts[0]/tracks/Ink: added",
+  "/scenes[0]/cuts[0]/tracks/Nat (drawing now): added",
+  "/scenes[0]/cuts[1]/tracks/Char[0]/drawing: \"Tcc646881\" vs \"Tc0e41321\""
+ ],
+ "sameStructure": false,
+ "sharedLayers": [
+  "BG",
+  "Char",
+  "FX",
+  "Paper",
+  "Stu\u2019s layer"
+ ],
+ "pixels": {
+  "layersA": [
+   "Ink",
+   "Paper",
+   "BG",
+   "Char",
+   "FX",
+   "Stu\u2019s layer",
+   "Nat (drawing now)",
+   "Stu\u2019s layer"
+  ],
+  "layersB": [
+   "Paper",
+   "BG",
+   "Char",
+   "FX",
+   "Stu\u2019s layer",
+   "Stu\u2019s layer"
+  ],
+  "canvas": [
+   {
+    "width": 1920,
+    "height": 1080
+   },
+   {
+    "width": 1920,
+    "height": 1080
+   }
+  ],
+  "layers": {
+   "BG": {
+    "frames": [
+     104,
+     104
+    ],
+    "differ": [],
+    "sameName": [
+     1,
+     1
+    ],
+    "tiles": 1295,
+    "equal": true,
+    "samePremul1": true
+   },
+   "Char": {
+    "frames": [
+     104,
+     104
+    ],
+    "differ": [
+     {
+      "frame": 12,
+      "equal": false,
+      "tiles": [
+       97,
+       97
+      ],
+      "onlyFirst": [],
+      "onlySecond": [],
+      "differ": 1,
+      "maxChannelDiff": 1,
+      "maxAlphaDiff": 0,
+      "maxPremulDiff": 0,
+      "samePremul1": true
+     }
+    ],
+    "sameName": [
+     1,
+     1
+    ],
+    "tiles": 6515,
+    "equal": false,
+    "samePremul1": true
+   },
+   "FX": {
+    "frames": [
+     56,
+     56
+    ],
+    "differ": [],
+    "sameName": [
+     1,
+     1
+    ],
+    "tiles": 1936,
+    "equal": true,
+    "samePremul1": true
+   },
+   "Paper": {
+    "frames": [
+     104,
+     104
+    ],
+    "differ": [],
+    "sameName": [
+     1,
+     1
+    ],
+    "tiles": 4080,
+    "equal": true,
+    "samePremul1": true
+   },
+   "Stu\u2019s layer": {
+    "frames": [
+     5,
+     5
+    ],
+    "differ": [],
+    "sameName": [
+     2,
+     2
+    ],
+    "tiles": 42,
+    "equal": true,
+    "samePremul1": true
+   }
+  },
+  "equal": false,
+  "samePremul1": true
+ },
+ "changedCuts": [
+  [
+   0,
+   0,
+   "Wide",
+   [
+    "/tracks/Stu\u2019s layer: added"
+   ]
+  ],
+  [
+   0,
+   1,
+   "Close",
+   [
+    "/tracks/Char[0]/drawing: \"T5cd3b2ab\" vs \"Tcc646881\""
+   ]
+  ],
+  [
+   1,
+   1,
+   "Jump",
+   [
+    "/tracks/FX: added",
+    "/tracks/Stu\u2019s layer: added"
+   ]
+  ],
+  [
+   2,
+   0,
+   "Fade",
+   [
+    "/transition: \"dissolve\" vs \"flash\""
+   ]
+  ]
+ ],
+ "onlyDrawnCutsChanged": false,
+ "pass": false,
+ "secs": 21.0
+}

@@ -385,8 +385,8 @@ fn round_trip_keeps_everything() {
         (&want[&2], &want[&3]),
         "the open cut's exposures (the file's layer ids, D names, as the web app's)"
     );
-    // (a static layer's one drawing, held all cut long)
-    assert_eq!(got[&1], vec![ex(Some("D1"), 9)]);
+    // (a static layer's track as the file had it: it shows its drawing all cut long)
+    assert_eq!(got[&1], want[&1]);
     assert_eq!(m.timeline.static_layers, vec![1]);
     assert_eq!(m.timeline.drawing_kinds, om.timeline.drawing_kinds);
     assert_eq!(m.timeline.layer_stages, om.timeline.layer_stages);

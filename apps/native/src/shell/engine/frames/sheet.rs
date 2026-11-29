@@ -4,7 +4,8 @@
 //!
 //! A track's cels follow each other from frame 1 with no gaps: an empty exposure is a cel
 //! with drawing 0 (a blank frame). Frames after a track's last cel show nothing on it. The
-//! cut is as long as its longest cel layer; a static layer is one cel all cut long.
+//! cut is as long as its longest cel layer; a static layer shows its first drawing all cut long
+//! (its other exposures kept, as the current app keeps them).
 
 use std::collections::BTreeMap;
 
@@ -97,9 +98,33 @@ impl Track {
         None
     }
 
-    /// The drawing exposed on `frame` (0: none).
+    /// The drawing exposed on `frame` (0: none). A static layer shows its first drawing all
+    /// cut long (`staticDrawing`: its other exposures are kept, as the current app keeps them).
     pub fn drawing_at(&self, frame: u32) -> u32 {
+        if self.kind == 'S' {
+            return self.static_drawing();
+        }
         self.at(frame).map_or(0, |(i, _)| self.cels[i].drawing)
+    }
+
+    /// A static layer's drawing: its first (0: none yet).
+    pub fn static_drawing(&self) -> u32 {
+        self.cels
+            .iter()
+            .find(|c| c.drawing != 0)
+            .map_or(0, |c| c.drawing)
+    }
+
+    /// Gives a static layer its drawing for the cut, in place of its first one (none yet: on
+    /// the exposure of frame 0), as the current app's `setStaticDrawing`.
+    pub fn set_static_drawing(&mut self, d: u32) {
+        if let Some(c) = self.cels.iter_mut().find(|c| c.drawing != 0) {
+            c.drawing = d;
+        } else if let Some(c) = self.cels.first_mut() {
+            c.drawing = d;
+        } else {
+            self.cels.push(Cel::new(d, 1, Mark::None));
+        }
     }
 
     /// The drawings in the order they first show (no blanks, each once).
@@ -249,20 +274,6 @@ impl Track {
         self.cels[i].mark = mark;
         true
     }
-
-    /// One drawing all cut long (a static layer): the one on `frame`, else the first.
-    pub fn make_static(&mut self, frame: u32, cut: u32) {
-        let d = match self.drawing_at(frame) {
-            0 => self.drawings().first().copied().unwrap_or(0),
-            d => d,
-        };
-        let mark = self
-            .cels
-            .iter()
-            .find(|c| c.drawing == d)
-            .map_or(Mark::None, |c| c.mark);
-        self.cels = vec![Cel::new(d, cut.max(1), mark)];
-    }
 }
 
 /// A drawing's small picture for the strips (straight RGBA8, `w` × `h`).
@@ -355,14 +366,10 @@ pub fn derive(s: &mut State) {
         s.sheet.tracks.push(Track::new(0, kind));
     }
     s.sheet.tracks.truncate(n);
-    // the cut: its longest cel layer (a cut with none keeps its length)
+    // the cut: its longest cel layer (a cut with none keeps its length); a layer made static
+    // keeps its exposures (it shows its first drawing all cut long)
     for (l, t) in s.layers.iter().zip(s.sheet.tracks.iter_mut()) {
-        if l.kind != t.kind {
-            if l.kind == 'S' {
-                t.make_static(s.frame, s.frames);
-            }
-            t.kind = l.kind;
-        }
+        t.kind = l.kind;
     }
     let longest = s
         .sheet
@@ -376,12 +383,6 @@ pub fn derive(s: &mut State) {
         s.frames = longest;
     }
     s.frames = s.frames.max(1);
-    for t in s.sheet.tracks.iter_mut().filter(|t| t.kind == 'S') {
-        if t.cels.len() != 1 {
-            t.make_static(s.frame, s.frames);
-        }
-        t.cels[0].hold = s.frames;
-    }
     s.frame = s.frame.min(s.frames - 1);
     s.active_layer = s.active_layer.min(n.saturating_sub(1));
     let Some(t) = s.sheet.tracks.get(s.active_layer) else {
@@ -482,15 +483,21 @@ mod tests {
         assert_eq!(s.drawings, 6, "Clean's six drawings");
         assert_eq!(s.drawing, 2, "frame 15 is Clean's drawing 3");
         assert_eq!(s.to_colour.len(), 6);
-        // a longer Clean makes the cut longer, and the static Background follows
+        // a longer Clean makes the cut longer; the static Background's track stays as it is
         s.sheet.tracks[0].set_hold(0, 10);
         derive(&mut s);
         assert_eq!(s.frames, 52);
-        assert_eq!(s.sheet.tracks[3].cels[0].hold, 52);
-        // static: one drawing
+        assert_eq!(s.sheet.tracks[3].cels[0].hold, 48);
+        assert_eq!(s.sheet.tracks[3].drawing_at(51), 14, "shown all cut long");
+        // static: its exposures kept, its first drawing shown on every frame
+        let was = s.sheet.tracks[1].cels.clone();
         s.layers[1].kind = 'S';
         derive(&mut s);
-        assert_eq!(s.sheet.tracks[1].cels.len(), 1);
-        assert_eq!(s.sheet.tracks[1].cels[0].drawing, 8, "the one on frame 15");
+        assert_eq!(s.sheet.tracks[1].cels, was);
+        assert_eq!(s.sheet.tracks[1].drawing_at(40), 7, "its first drawing");
+        // made a cel layer again: it animates as it did
+        s.layers[1].kind = 'C';
+        derive(&mut s);
+        assert_eq!(s.sheet.tracks[1].drawing_at(40), 9);
     }
 }

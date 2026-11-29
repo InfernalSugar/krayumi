@@ -14,7 +14,7 @@ use rayon::prelude::*;
 
 use super::super::Engine;
 use super::Doc;
-use super::load::{colour_hex, mark_name, name_of, new_scene, status_name};
+use super::load::{colour_hex, mark_name, name_of, status_name};
 use crate::state::State;
 
 /// How saving went (ms, tiles), for checks.
@@ -282,84 +282,99 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         .get(s.active_layer)
         .map_or(0, |t| fid(t.layer));
 
-    // ---- the open cut: each layer's exposures ----
-    let mut tracks: BTreeMap<u32, Vec<Exposure>> = BTreeMap::new();
-    let mut statics = Vec::new();
-    // painter drawing → (its file layer, the painter layer it's on)
-    let mut drawings: Vec<(u32, u32)> = Vec::new();
-    let mut kinds: BTreeMap<String, String> = BTreeMap::new();
-    for t in &s.sheet.tracks {
-        let layer = fid(t.layer);
-        if layer == 0 || !here.contains(&layer) {
-            continue;
-        }
-        if t.kind == 'S' {
-            statics.push(layer);
-        }
-        let mut ex: Vec<Exposure> = Vec::new();
-        for c in &t.cels {
-            let hold = if t.kind == 'S' {
-                s.frames.max(1)
-            } else {
-                c.hold.max(1)
-            };
-            ex.push(Exposure {
-                drawing: (c.drawing != 0).then(|| name_of(c.drawing)),
-                length: hold,
-            });
-            if c.drawing != 0 {
-                if !drawings.iter().any(|(d, _)| *d == c.drawing) {
-                    drawings.push((c.drawing, t.layer));
-                }
-                if let Some(k) = mark_name(c.mark) {
-                    kinds.entry(name_of(c.drawing)).or_insert_with(|| k.into());
-                }
-            }
-        }
-        // (an adjustment layer has no drawings: no track, as the current app writes it)
-        let adjust = e
-            .painter
+    // ---- every scene and cut: each layer's exposures (the open cut's the sheet's) ----
+    let previews = &e.frames.previews;
+    let adjust = |p: u32| {
+        e.painter
             .layers()
             .iter()
-            .any(|p| p.id == t.layer && p.props.adjust.is_some());
-        if ex.is_empty() && adjust {
-            continue;
-        }
-        tracks.insert(layer, ex);
-    }
-    let cut_name = s.cut_name.clone();
-    let mut scenes = m.timeline.scenes.clone();
-    // (a file with no scenes is saved with one, as the current app saves it: an animation)
-    if !doc.had_scenes || scenes.is_empty() {
-        scenes = vec![new_scene(&doc.scene_name, Cut::default())];
-        doc.scene = 0;
-        doc.cut = 0;
-        doc.had_scenes = true;
-    }
-    let cut: &mut Cut = scenes
-        .get_mut(doc.scene)
-        .and_then(|sc| sc.cuts.get_mut(doc.cut))
-        .ok_or("the open cut isn't in the project")?;
-    cut.name = cut_name;
-    cut.tracks = tracks;
-    // the scene's sound as the timeline has it (clips moved, muted)
-    if s.sound.from_file
-        && let Some(sc) = scenes.get_mut(doc.scene)
-    {
-        sc.audio = s.sound.file_clips();
-    }
-    // the other cuts: only layers that are still there
-    for c in scenes.iter_mut().flat_map(|sc| sc.cuts.iter_mut()) {
-        c.tracks.retain(|l, _| here.contains(l));
-    }
-    m.timeline.static_layers = base
-        .timeline
-        .static_layers
+            .any(|l| l.id == p && l.props.adjust.is_some())
+    };
+    let statics: Vec<u32> = s
+        .sheet
+        .tracks
         .iter()
-        .copied()
-        .filter(|l| here.contains(l) && !s.sheet.tracks.iter().any(|t| fid(t.layer) == *l))
-        .chain(statics)
+        .filter(|t| t.kind == 'S' && !previews.contains(&t.layer))
+        .map(|t| fid(t.layer))
+        .filter(|l| *l != 0 && here.contains(l))
         .collect();
+    let mut model = s.cuts.with_sheet(&s.sheet);
+    // (the open scene's sound as the timeline has it: clips moved, muted)
+    if s.sound.from_file {
+        model[s.cuts.scene].audio = s.sound.clips.clone();
+    }
+    // painter drawing → the painter layer it's on
+    let mut drawings: Vec<(u32, u32)> = Vec::new();
+    let mut seen: HashSet<u32> = HashSet::new();
+    let mut kinds: BTreeMap<String, String> = BTreeMap::new();
+    let mut scenes: Vec<ppstudio::Scene> = Vec::new();
+    for sc in &model {
+        let mut cuts = Vec::new();
+        for c in &sc.cuts {
+            let mut tracks: BTreeMap<u32, Vec<Exposure>> = BTreeMap::new();
+            for (p, cels) in &c.tracks {
+                let layer = fid(*p);
+                if layer == 0 || !here.contains(&layer) || previews.contains(p) {
+                    continue;
+                }
+                let mut ex: Vec<Exposure> = Vec::new();
+                for cel in cels {
+                    // (a static layer's exposures as they are: it shows its first drawing)
+                    ex.push(Exposure {
+                        drawing: (cel.drawing != 0).then(|| name_of(cel.drawing)),
+                        length: cel.hold.max(1),
+                    });
+                    if cel.drawing != 0 {
+                        if seen.insert(cel.drawing) {
+                            drawings.push((cel.drawing, *p));
+                        }
+                        if let Some(k) = mark_name(cel.mark) {
+                            kinds
+                                .entry(name_of(cel.drawing))
+                                .or_insert_with(|| k.into());
+                        }
+                    }
+                }
+                // (an adjustment layer has no drawings: no track, as the current app writes it)
+                if ex.is_empty() && adjust(*p) {
+                    continue;
+                }
+                tracks.insert(layer, ex);
+            }
+            cuts.push(Cut {
+                name: c.name.clone(),
+                tracks,
+                camera: c.camera.map(|k| ppstudio::Camera {
+                    x: k.x,
+                    y: k.y,
+                    width: k.w,
+                    height: k.h,
+                }),
+                action: c.action.clone(),
+                dialogue: c.dialogue.clone(),
+                transition: c.transition.clone(),
+            });
+        }
+        scenes.push(ppstudio::Scene {
+            name: sc.name.clone(),
+            cuts,
+            audio: sc
+                .audio
+                .iter()
+                .map(|c| ppstudio::AudioClip {
+                    name: c.name.clone(),
+                    file: c.file.clone(),
+                    start: c.start,
+                    gain: c.gain,
+                    muted: c.muted,
+                })
+                .collect(),
+            markers: sc.markers.clone(),
+        });
+    }
+    (doc.scene, doc.cut) = (s.cuts.scene, s.cuts.cut);
+    doc.had_scenes = true;
+    m.timeline.static_layers = statics;
     m.timeline
         .layer_stages
         .retain(|l, _| l.parse::<u32>().is_ok_and(|id| here.contains(&id)));
@@ -374,68 +389,6 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
                 drawings.push((d, p));
             }
         };
-        scenes = tl
-            .scenes
-            .iter()
-            .map(|sc| ppstudio::Scene {
-                name: sc.name.clone(),
-                cuts: sc
-                    .cuts
-                    .iter()
-                    .map(|c| Cut {
-                        name: c.name.clone(),
-                        tracks: c
-                            .tracks
-                            .iter()
-                            .filter_map(|(p, ex)| {
-                                let l = lay(*p)?;
-                                let v = ex
-                                    .iter()
-                                    .map(|x| {
-                                        add(x.drawing, *p, &mut drawings);
-                                        Exposure {
-                                            drawing: (x.drawing != 0).then(|| name_of(x.drawing)),
-                                            length: x.length.max(1),
-                                        }
-                                    })
-                                    .collect();
-                                Some((l, v))
-                            })
-                            .collect(),
-                        camera: c.camera.map(|k| ppstudio::Camera {
-                            x: k.x,
-                            y: k.y,
-                            width: k.width,
-                            height: k.height,
-                        }),
-                        action: c.action.clone(),
-                        dialogue: c.dialogue.clone(),
-                        transition: c.transition.clone(),
-                    })
-                    .collect(),
-                audio: sc
-                    .audio
-                    .iter()
-                    .map(|a| ppstudio::AudioClip {
-                        name: a.name.clone(),
-                        file: a.file.clone(),
-                        start: a.start.round() as i64,
-                        gain: a.gain as f32,
-                        muted: a.muted,
-                    })
-                    .collect(),
-                markers: sc
-                    .markers
-                    .iter()
-                    .map(|x| ppstudio::Marker {
-                        frame: x.frame,
-                        label: x.label.clone(),
-                    })
-                    .collect(),
-            })
-            .collect();
-        (doc.scene, doc.cut) = e.together.win.shown;
-        doc.had_scenes = true;
         // sound files the session sent go in the file; a clip whose file this app hasn't
         // (nor the file before) can't be written, and is left out
         for (f, b) in e.together.win.sounds() {
@@ -451,13 +404,6 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         for sc in &mut scenes {
             sc.audio.retain(|a| has(&a.file));
         }
-        m.timeline.static_layers = tl.statics.iter().filter_map(|p| lay(*p)).collect();
-        kinds = tl
-            .kinds
-            .iter()
-            .filter(|(d, _)| drawings.iter().any(|(x, _)| x == *d))
-            .map(|(d, k)| (name_of(*d), k.clone()))
-            .collect();
         m.timeline.mouth_charts = tl
             .mouths
             .iter()
@@ -498,22 +444,9 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
             .collect();
     }
 
-    // ---- drawings: the open cut's from the painter, the rest as the file had them ----
+    // ---- drawings: every cut's from the painter or as kept; a mouth chart's not in any
+    // cut as the file had them ----
     let mut keep: HashSet<String> = HashSet::new();
-    for (i, c) in scenes.iter().flat_map(|sc| &sc.cuts).enumerate() {
-        let open = scenes
-            .iter()
-            .take(doc.scene)
-            .map(|sc| sc.cuts.len())
-            .sum::<usize>()
-            + doc.cut;
-        if i == open {
-            continue;
-        }
-        for t in c.tracks.values() {
-            keep.extend(t.iter().filter_map(|x| x.drawing.clone()));
-        }
-    }
     for c in &m.timeline.mouth_charts {
         keep.extend(c.shapes.values().cloned());
     }

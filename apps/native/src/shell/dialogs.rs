@@ -24,6 +24,8 @@ pub struct DialogsUi {
     pub settings: SettingsWin,
     pub about: About,
     pub project: ProjectSettings,
+    /// a cut's or scene's window (`shell/scenes_ui.rs`)
+    pub cut: crate::shell::scenes_ui::CutWin,
     /// File › Versions… showed at the last pass
     pub versions_was: bool,
 }
@@ -98,6 +100,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     about(f, win, s);
     versions(f, win, s);
     project_settings(f, win, s);
+    crate::shell::scenes_ui::window(f, win, s);
 }
 
 // ---- New project ----

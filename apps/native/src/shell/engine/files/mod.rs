@@ -96,6 +96,8 @@ pub struct Doc {
     pub had_scenes: bool,
     /// the painter's layer ids → the file's
     pub layer_ids: HashMap<u32, u32>,
+    /// (file layer, the file's drawing name) → the painter's drawing id, as opened
+    pub drawing_ids: HashMap<(u32, String), u32>,
 }
 
 impl Default for Doc {
@@ -108,6 +110,7 @@ impl Default for Doc {
             scene_name: "Scene 1".into(),
             had_scenes: false,
             layer_ids: HashMap::new(),
+            drawing_ids: HashMap::new(),
         }
     }
 }
@@ -159,6 +162,8 @@ struct Snapshot {
     cut: String,
     /// the sound's clips (moved, muted)
     sound: Vec<(String, String, i64, u32, bool)>,
+    /// the scenes and cuts (their edits: going to another cut isn't one)
+    cuts: u64,
 }
 
 impl Snapshot {
@@ -178,6 +183,7 @@ impl Snapshot {
             notes: s.notes.clone(),
             cut: s.cut_name.clone(),
             sound: s.sound.clips.iter().map(|c| c.key()).collect(),
+            cuts: s.cuts.rev,
         }
     }
 }
@@ -716,6 +722,23 @@ pub(super) fn replace(e: &mut Engine, s: &mut State, painter: Painter) {
     s.doc_id = s.doc_id.wrapping_add(1);
 }
 
+/// Whether nothing is unsaved now (as last saved, or opened).
+pub fn is_clean(e: &Engine, s: &State) -> bool {
+    !s.project.unsaved
+        && e.files
+            .saved
+            .as_ref()
+            .is_some_and(|v| *v == Snapshot::of(s))
+        && e.painter.history_changes() == e.files.saved_edits
+}
+
+/// Going to another cut isn't a change: the sheet as it is now counts as saved (when it
+/// was before).
+pub fn mark_clean(e: &mut Engine, s: &State) {
+    e.files.saved = Some(Snapshot::of(s));
+    e.files.saved_edits = e.painter.history_changes();
+}
+
 /// What's open now is what's saved.
 fn mark_saved(e: &mut Engine, s: &mut State) {
     // (a document just opened or made: its sound's clips first, as they're saved)
@@ -762,6 +785,7 @@ pub fn new_sized(e: &mut Engine, s: &mut State, w: u32, h: u32) {
     s.fps = 24;
     s.active_layer = 0;
     s.cut_name = "Cut 1".into();
+    s.cuts = Default::default();
     (s.palette_name, s.palette) = default_palette();
     s.notes.clear();
     super::frames::derive(s);

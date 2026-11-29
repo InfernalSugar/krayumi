@@ -14,6 +14,7 @@ pub mod home;
 pub mod kit;
 pub mod layout;
 pub mod panel;
+pub mod scenes_ui;
 #[cfg(test)]
 mod screens_tests;
 pub mod strips;
@@ -190,6 +191,26 @@ fn sync_moving(
         (None, None) => {}
     }
     Ok(moved)
+}
+
+/// The picture a dissolve holds while the whole scene plays, on the GPU (made again when
+/// another is held; let go when none is).
+fn sync_held(
+    gpu: &Gpu,
+    s: &State,
+    tex: &mut Option<(Canvas, u64)>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    match s.cuts.fx.as_ref().and_then(|fx| fx.held.as_ref()) {
+        Some((h, _)) if tex.as_ref().is_some_and(|(_, k)| *k == h.key) => {}
+        Some((h, _)) => {
+            let mut c = Canvas::new(gpu, h.w.max(1), h.h.max(1))?;
+            c.upload_all(&h.rgba);
+            *tex = Some((c, h.key));
+        }
+        None if !s.playing => *tex = None,
+        None => {}
+    }
+    Ok(())
 }
 
 /// The layers' compositor on the GPU for a `w` × `h` document (none if the GPU can't make
@@ -512,6 +533,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let mut plan: Option<pencilpilot_window::pace::Plan> = None;
     // the moving pixels' picture, and which lift it holds
     let mut float_tex: Option<(Canvas, u64)> = None;
+    // the picture a dissolve holds while the whole scene plays (the second picture then)
+    let mut held_tex: Option<(Canvas, u64)> = None;
     let (mut oldest_input, mut events): (Option<(u32, u64)>, u32) = (None, 0);
     let mut eng: Option<engine::Engine> = None;
     let mut mark = 0;
@@ -1131,17 +1154,26 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         let gpu_from = pencilpilot_window::clock::now_ns();
         let img = win.acquire(&gpu)?;
         let on_gpu = eng.as_ref().is_some_and(|e| e.frames.gpu.on);
+        sync_held(&gpu, &s, &mut held_tex)?;
+        let second = match float_tex.as_mut() {
+            Some((c, _)) => Some(c),
+            None => held_tex.as_mut().map(|(c, _)| c),
+        };
         r.draw_composited(
             &gpu,
             img,
             ui.theme.paper,
             ui.shown(),
             canvas.as_mut(),
-            float_tex.as_mut().map(|(c, _)| c),
+            second,
             comp.as_mut().filter(|_| on_gpu),
         )?;
         // playback: a new frame drawn at once is handed over when due (it was made ahead)
-        let moved_on = s.playing && s.frame != last_sheet_frame;
+        // (the frame as playback's clock counts it: the scene's while the whole scene plays)
+        let play_frame = eng
+            .as_ref()
+            .map_or(s.frame, |e| engine::frames::play_frame(e, &s));
+        let moved_on = s.playing && play_frame != last_sheet_frame;
         let at_once = plan.is_none();
         let mut due_ns = None;
         // how long the frame was held back once made (not part of making it)
@@ -1171,7 +1203,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         if !s.playing {
             play_work.clear();
         }
-        last_sheet_frame = s.frame;
+        last_sheet_frame = play_frame;
         let frame = win.present()?;
         handed_at = pencilpilot_window::clock::now_ns();
         (view_moved, drew) = (false, false);
@@ -1191,7 +1223,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             input: oldest_input.take(),
             events: std::mem::take(&mut events),
             drawn_ns: pencilpilot_window::clock::now_ns(),
-            sheet_frame: s.frame,
+            sheet_frame: play_frame,
             work_ns,
             gpu_ns: pencilpilot_window::clock::now_ns()
                 .saturating_sub(gpu_from)
