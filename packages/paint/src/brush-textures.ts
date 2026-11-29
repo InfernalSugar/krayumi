@@ -30,7 +30,45 @@ export interface BrushTexture {
 	dualCount: number;
 	/** one stroke paints a bundle of thin strands (none: one line) */
 	strands?: BrushStrands | null;
+	/** strokes settle as watercolour when the pen lifts (none: they don't) */
+	wash?: BrushWash | null;
+	/** each stroke puts down one picture (the tip) where it starts: a stamp */
+	stamp?: boolean;
 }
+
+/**
+ * Watercolour (see the engine's `wash` module), each 0–1: how much paler the middle of
+ * a stroke dries than its rim, how far paint bleeds out past it, how speckled the
+ * pigment settles.
+ */
+export interface BrushWash {
+	edge: number;
+	bleed: number;
+	granulation: number;
+}
+
+export const DEFAULT_WASH: BrushWash = { edge: 0.5, bleed: 0.3, granulation: 0.2 };
+
+/** Wash settings checked and clamped (from a file or storage); none when they change nothing. */
+export function readWash(v: unknown): BrushWash | undefined {
+	const w = v as BrushWash;
+	if (!w || typeof w !== 'object') return undefined;
+	const out = {
+		edge: clampTo(w.edge, 0, 1, 0),
+		bleed: clampTo(w.bleed, 0, 1, 0),
+		granulation: clampTo(w.granulation, 0, 1, 0)
+	};
+	return out.edge >= 0.01 || out.bleed >= 0.01 || out.granulation >= 0.01 ? out : undefined;
+}
+
+export const washOn = (t: BrushTexture | null | undefined) => !!readWash(t?.wash);
+export const stampOn = (t: BrushTexture | null | undefined) => t?.stamp === true;
+
+/**
+ * Whether strokes with `t` must stay plain pixels: a wash settles over the whole stroke
+ * and a stamp is one picture, which redrawing a few tiles of a stroke couldn't repeat.
+ */
+export const paintsPixelsOnly = (t: BrushTexture | null | undefined) => washOn(t) || stampOn(t);
 
 /**
  * Strands (see the engine's `strands` module): one stroke paints `count` thin,
@@ -92,7 +130,13 @@ export const NO_TEXTURE: BrushTexture = {
 
 /** whether `t` changes how strokes look at all (grain, a tip, a dual brush or strands) */
 export const textureOn = (t: BrushTexture | null | undefined) =>
-	!!t && (!!(t.grain && t.grainStrength > 0) || !!t.tip || !!t.dual || strandsOn(t));
+	!!t &&
+	(!!(t.grain && t.grainStrength > 0) ||
+		!!t.tip ||
+		!!t.dual ||
+		strandsOn(t) ||
+		washOn(t) ||
+		stampOn(t));
 
 /** Built-in brushes that come with settings of these kinds (until changed on this device). */
 export const BRUSH_DEFAULTS: Record<string, Partial<BrushTexture>> = {
@@ -421,6 +465,10 @@ export function brushTexture(brushId: string): BrushTexture {
 	const strands = readStrands(t.strands);
 	if (strands) t.strands = strands;
 	else delete t.strands;
+	const wash = readWash(t.wash);
+	if (wash) t.wash = wash;
+	else delete t.wash;
+	if (t.stamp !== true) delete t.stamp;
 	return t;
 }
 
@@ -429,7 +477,12 @@ export function setBrushTexture(brushId: string, t: BrushTexture | null) {
 	const all = { ...allSettings() };
 	// (a built-in brush's own settings switched off are kept as off)
 	if (t && (textureOn(t) || BRUSH_DEFAULTS[brushId]))
-		all[brushId] = { ...t, strands: strandsOn(t) ? t.strands : null };
+		all[brushId] = {
+			...t,
+			strands: strandsOn(t) ? t.strands : null,
+			wash: readWash(t.wash) ?? null,
+			stamp: stampOn(t)
+		};
 	else delete all[brushId];
 	settings = all;
 	try {
@@ -500,9 +553,21 @@ interface TexturedCanvas {
 		dualCount: number
 	): void;
 	setStrands(count: number, spread: number, wobble: number, taper: number): void;
+	setWash(edge: number, bleed: number, granulation: number): void;
+	setStamp(on: boolean): void;
 }
 
 /** Strand the engine canvas's next strokes as `t` says (none: one line a stroke). */
+/** Watercolour and stamps for the next strokes (as `t` says; none: plain strokes). */
+export function settleStrokes(
+	paint: Pick<TexturedCanvas, 'setWash' | 'setStamp'>,
+	t?: BrushTexture | null
+) {
+	const w = readWash(t?.wash);
+	paint.setWash(w?.edge ?? 0, w?.bleed ?? 0, w?.granulation ?? 0);
+	paint.setStamp(stampOn(t));
+}
+
 export function strandStrokes(paint: Pick<TexturedCanvas, 'setStrands'>, t?: BrushTexture | null) {
 	const s = strandsOn(t) ? t!.strands! : null;
 	if (!s) return paint.setStrands(0, 0, 0, 0);
@@ -530,6 +595,7 @@ export function styleStrokes(
 		return n;
 	};
 	strandStrokes(paint, t);
+	settleStrokes(paint, t);
 	if (!t || !textureOn(t)) return paint.setDabStyle(0, 1, 0, 0, 0, 0, 0, 1);
 	paint.setDabStyle(
 		engineId(t.grain),

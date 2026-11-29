@@ -7,6 +7,8 @@ import {
 	brushTexture,
 	readPictureList,
 	readStrands,
+	readWash,
+	paintsPixelsOnly,
 	setBrushTexture,
 	strandStrokes,
 	strandsOn,
@@ -55,7 +57,9 @@ describe('strands', () => {
 		const engine = {
 			setStrands: (...a: number[]) => void calls.push(a),
 			setTexture: () => true,
-			setDabStyle: () => {}
+			setDabStyle: () => {},
+			setWash: () => {},
+			setStamp: () => {}
 		};
 		strandStrokes(engine, {
 			...NO_TEXTURE,
@@ -74,6 +78,44 @@ describe('strands', () => {
 			[3, 2, 0, 0],
 			[0, 0, 0, 0]
 		]);
+	});
+
+	it('reads watercolour settings, clamped, and none when they change nothing', () => {
+		expect(readWash({ edge: 2, bleed: 0.5, granulation: -1 })).toEqual({
+			edge: 1,
+			bleed: 0.5,
+			granulation: 0
+		});
+		expect(readWash({ edge: 0, bleed: 0, granulation: 0 })).toBeUndefined();
+		expect(readWash('wet')).toBeUndefined();
+		expect(textureOn({ ...NO_TEXTURE, wash: { edge: 0.4, bleed: 0, granulation: 0 } })).toBe(true);
+		expect(textureOn({ ...NO_TEXTURE, stamp: true })).toBe(true);
+	});
+
+	it('gives the engine its wash and stamp, and keeps those strokes as pixels', () => {
+		const calls: unknown[][] = [];
+		const engine = {
+			setStrands: () => {},
+			setTexture: () => true,
+			setDabStyle: () => {},
+			setWash: (...a: number[]) => void calls.push(['wash', ...a]),
+			setStamp: (on: boolean) => void calls.push(['stamp', on])
+		};
+		const wet = { ...NO_TEXTURE, wash: { edge: 0.6, bleed: 0.2, granulation: 0.1 } };
+		styleStrokes(engine, wet, new Map());
+		styleStrokes(engine, { ...NO_TEXTURE, stamp: true }, new Map());
+		styleStrokes(engine, null, new Map());
+		expect(calls).toEqual([
+			['wash', 0.6, 0.2, 0.1],
+			['stamp', false],
+			['wash', 0, 0, 0],
+			['stamp', true],
+			['wash', 0, 0, 0],
+			['stamp', false]
+		]);
+		expect(paintsPixelsOnly(wet)).toBe(true);
+		expect(paintsPixelsOnly({ ...NO_TEXTURE, stamp: true })).toBe(true);
+		expect(paintsPixelsOnly(NO_TEXTURE)).toBe(false);
 	});
 
 	it('comes with the Hair strands brush, and stays as it’s changed', () => {
