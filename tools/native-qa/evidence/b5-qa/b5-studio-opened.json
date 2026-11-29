@@ -1,0 +1,21 @@
+{
+ "holds": [
+  9,
+  6,
+  6,
+  6,
+  8,
+  16
+ ],
+ "markers": [
+  5
+ ],
+ "notes": "(Some(\"Bob looks up\"), Some(\"Hello\"))",
+ "pass": true,
+ "stages": {
+  "Background": "comp",
+  "Clean": "clean",
+  "Rough": "rough",
+  "Tie-down": "tiedown"
+ }
+}

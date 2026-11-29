@@ -1,0 +1,13 @@
+{
+ "cases": 3009,
+ "differ": 1,
+ "examples": [
+  {
+   "current": "Shading (ink-)",
+   "name": " ink- ",
+   "native": "Shading",
+   "stage": "shade"
+  }
+ ],
+ "kind": "trace"
+}

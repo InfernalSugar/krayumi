@@ -1,0 +1,113 @@
+{
+ "add_only_while_playing": true,
+ "go_to": 7,
+ "pass": true,
+ "rows": [
+  {
+   "current_app": [
+    4
+   ],
+   "cut": 1,
+   "frame": 3,
+   "markers": [
+    4
+   ],
+   "ruler_ok": true,
+   "scene_frame": 4,
+   "this_cut": "[(3, \"\")]"
+  },
+  {
+   "current_app": [
+    4,
+    49
+   ],
+   "cut": 2,
+   "frame": 0,
+   "markers": [
+    4,
+    49
+   ],
+   "ruler_ok": true,
+   "scene_frame": 49,
+   "this_cut": "[(0, \"\")]"
+  },
+  {
+   "current_app": [
+    0,
+    4,
+    49
+   ],
+   "cut": 0,
+   "frame": 0,
+   "markers": [
+    0,
+    4,
+    49
+   ],
+   "ruler_ok": true,
+   "scene_frame": 0,
+   "this_cut": "[(0, \"\")]"
+  },
+  {
+   "current_app": [
+    0,
+    4,
+    8,
+    49
+   ],
+   "cut": 1,
+   "frame": 7,
+   "markers": [
+    0,
+    4,
+    8,
+    49
+   ],
+   "ruler_ok": true,
+   "scene_frame": 8,
+   "this_cut": "[(3, \"\"), (7, \"\")]"
+  },
+  {
+   "current_app": [
+    0,
+    8,
+    49
+   ],
+   "cut": 1,
+   "frame": 3,
+   "markers": [
+    0,
+    8,
+    49
+   ],
+   "ruler_ok": true,
+   "scene_frame": 4,
+   "this_cut": "[(7, \"\")]"
+  },
+  {
+   "current_app": [
+    0,
+    8
+   ],
+   "cut": 2,
+   "frame": 0,
+   "markers": [
+    0,
+    8
+   ],
+   "ruler_ok": true,
+   "scene_frame": 49,
+   "this_cut": "[]"
+  }
+ ],
+ "starts": [
+  0,
+  1,
+  49
+ ],
+ "undone": [
+  0,
+  8,
+  49
+ ]
+}

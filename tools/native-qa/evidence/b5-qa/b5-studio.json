@@ -1,0 +1,183 @@
+{
+ "native_file": "/home/infernalsugar/Drive/Projects/pp-b5-qa/target/b5qa/studio/native-saved.ppstudio",
+ "shown_text_has_stage": true,
+ "studio_file": "/home/infernalsugar/Drive/Projects/pp-b5-qa/target/b5qa/studio/b5-studio.saved.ppstudio",
+ "native": {
+  "layerStages": {
+   "Background": "comp",
+   "Rough": "rough",
+   "Tie-down": "tiedown",
+   "Clean": "clean"
+  },
+  "scenes": [
+   {
+    "name": "Scene 1",
+    "markers": [
+     5
+    ],
+    "cuts": [
+     {
+      "name": "Cut 1",
+      "holds": {},
+      "empties": {},
+      "action": {},
+      "dialogue": {}
+     },
+     {
+      "name": "Cut 2",
+      "holds": {
+       "Background": [
+        48
+       ],
+       "Rough": [
+        12,
+        12,
+        12,
+        12
+       ],
+       "Tie-down": [
+        12,
+        12,
+        24
+       ],
+       "Clean": [
+        9,
+        6,
+        6,
+        6,
+        8,
+        16
+       ]
+      },
+      "empties": {
+       "Background": [
+        false
+       ],
+       "Rough": [
+        false,
+        false,
+        false,
+        false
+       ],
+       "Tie-down": [
+        false,
+        false,
+        false
+       ],
+       "Clean": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+       ]
+      },
+      "action": {
+       "2": "Bob looks up"
+      },
+      "dialogue": {
+       "5": "Hello"
+      }
+     }
+    ]
+   }
+  ],
+  "layers": [
+   "Background",
+   "Rough",
+   "Tie-down",
+   "Clean"
+  ]
+ },
+ "current_app": {
+  "layerStages": {
+   "Background": "comp",
+   "Rough": "rough",
+   "Tie-down": "tiedown",
+   "Clean": "clean"
+  },
+  "scenes": [
+   {
+    "name": "Scene 1",
+    "markers": [
+     5
+    ],
+    "cuts": [
+     {
+      "name": "Cut 1",
+      "holds": {},
+      "empties": {},
+      "action": {},
+      "dialogue": {}
+     },
+     {
+      "name": "Cut 2",
+      "holds": {
+       "Background": [
+        48
+       ],
+       "Rough": [
+        12,
+        12,
+        12,
+        12
+       ],
+       "Tie-down": [
+        12,
+        12,
+        24
+       ],
+       "Clean": [
+        9,
+        6,
+        6,
+        6,
+        8,
+        16
+       ]
+      },
+      "empties": {
+       "Background": [
+        false
+       ],
+       "Rough": [
+        false,
+        false,
+        false,
+        false
+       ],
+       "Tie-down": [
+        false,
+        false,
+        false
+       ],
+       "Clean": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+       ]
+      },
+      "action": {
+       "2": "Bob looks up"
+      },
+      "dialogue": {
+       "5": "Hello"
+      }
+     }
+    ]
+   }
+  ],
+  "layers": [
+   "Background",
+   "Rough",
+   "Tie-down",
+   "Clean"
+  ]
+ },
+ "differences": [],
+ "pass": true
+}

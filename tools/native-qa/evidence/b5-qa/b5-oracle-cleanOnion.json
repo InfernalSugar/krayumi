@@ -1,0 +1,86 @@
+{
+ "cases": 10,
+ "differ": 3,
+ "examples": [
+  {
+   "current": {
+    "after": 0,
+    "afterColour": "#22a05a",
+    "before": 5,
+    "beforeColour": "#e0453a",
+    "keysOnly": false,
+    "layers": "active",
+    "on": false,
+    "opacity": 1
+   },
+   "native": {
+    "after": 1,
+    "afterColour": "#22a05a",
+    "before": 1,
+    "beforeColour": "#e0453a",
+    "keysOnly": false,
+    "layers": "active",
+    "on": false,
+    "opacity": 0.6000000238418579
+   },
+   "raw": {
+    "after": -2,
+    "before": 9,
+    "opacity": 7
+   }
+  },
+  {
+   "current": {
+    "after": 1,
+    "afterColour": "#22a05a",
+    "before": 1,
+    "beforeColour": "#e0453a",
+    "keysOnly": false,
+    "layers": "all",
+    "on": false,
+    "opacity": 0.6
+   },
+   "native": {
+    "after": 1,
+    "afterColour": "#22a05a",
+    "before": 1,
+    "beforeColour": "#e0453a",
+    "keysOnly": false,
+    "layers": "active",
+    "on": false,
+    "opacity": 0.6000000238418579
+   },
+   "raw": {
+    "layers": "all",
+    "opacity": "x"
+   }
+  },
+  {
+   "current": {
+    "after": 3,
+    "afterColour": "#22a05a",
+    "before": 3,
+    "beforeColour": "#e0453a",
+    "keysOnly": false,
+    "layers": "active",
+    "on": false,
+    "opacity": 0.6
+   },
+   "native": {
+    "after": 1,
+    "afterColour": "#22a05a",
+    "before": 1,
+    "beforeColour": "#e0453a",
+    "keysOnly": false,
+    "layers": "active",
+    "on": false,
+    "opacity": 0.6000000238418579
+   },
+   "raw": {
+    "after": 3.4,
+    "before": 2.6
+   }
+  }
+ ],
+ "kind": "cleanOnion"
+}
