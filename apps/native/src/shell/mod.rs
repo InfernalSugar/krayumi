@@ -405,6 +405,20 @@ pub struct RunOptions {
 
 /// A pointer event moved from the window's logical pixels into the interface's (Settings'
 /// size of everything: the interface is laid out `k` times as big).
+/// How long one read of the input may spend painting before moves of the stroke are merged
+/// (about half a 60 Hz frame: the rest is for showing it).
+const PAINT_BUDGET: std::time::Duration = std::time::Duration::from_millis(8);
+
+/// A move of a stroke, and from what (1: the mouse, 2: a pen), for merging moves.
+fn stroke_move(ev: &pencilpilot_window::InputEvent) -> Option<u8> {
+    use pencilpilot_window::{InputEvent, PenPhase, PointerEvent};
+    match ev {
+        InputEvent::Pointer(PointerEvent::Move { .. }) => Some(1),
+        InputEvent::Pen(p) if p.phase == PenPhase::Move => Some(2),
+        _ => None,
+    }
+}
+
 fn to_shell(ev: pencilpilot_window::InputEvent, k: f64) -> pencilpilot_window::InputEvent {
     use pencilpilot_window::{InputEvent, PointerEvent};
     if k == 1.0 {
@@ -699,8 +713,21 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         // (a macro: it's read again just before drawing, below)
         macro_rules! read_input {
             () => {
-                for ev in win.take_input() {
-                    let ev = to_shell(ev, s.settings.ui_scale as f64);
+                let evs = win.take_input();
+                let painting_from = std::time::Instant::now();
+                for (ei, ev) in evs.iter().enumerate() {
+                    // behind with a stroke (a heavy brush, a fast pen): once this read's
+                    // painting budget is spent, a move with another just after it is left to
+                    // that one (the brush lays its dabs along the way there), so the pen
+                    // stays a frame or two from the screen rather than falling ever behind
+                    if matches!(drag, Drag::Engine)
+                        && painting_from.elapsed() > PAINT_BUDGET
+                        && stroke_move(ev)
+                            .is_some_and(|k| evs.get(ei + 1).and_then(stroke_move) == Some(k))
+                    {
+                        continue;
+                    }
+                    let ev = to_shell(ev.clone(), s.settings.ui_scale as f64);
                     dirty = true;
                     let t = match &ev {
                         InputEvent::Pointer(
