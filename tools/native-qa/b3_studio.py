@@ -873,6 +873,10 @@ def play_scene_once(binary, out, tag, project, hz, secs, scene_len):
     first_wait = None
     if starts and fr:
         first_wait = round((ch[starts[0]][0] - fr[0]["shownNs"]) / 1e6, 1)
+    # Play to the scene's second frame on screen, from the window's first frame (the project
+    # opens, then PENCILPILOT_PLAY plays it: the dissolves' held pictures are made first)
+    one = next((c[0] for c in ch if c[1] == 1), None)
+    first_wait = round((one - fr[0]["shownNs"]) / 1e6, 1) if one and fr else None
     if len(starts) < 2:
         return {"played": False, "changes": len(ch), "starts": len(starts), "frames": [c[1] for c in ch][:60]}
     ch = ch[starts[1]:]
@@ -896,7 +900,7 @@ def play_scene_once(binary, out, tag, project, hz, secs, scene_len):
     span = (ch[-1][0] - ch[0][0]) / 1e9
     return {"played": True, "hz": hz, "sceneFrames": scene_len, "shown": len(ch), "expected": round(span * FPS) + 1,
             "skipped": skipped, "repeated": repeated, "jumps": wrong[:10], "stepCounts": {str(a): b for a, b in steps.items()},
-            "maxFrameSeen": max(c[1] for c in ch), "firstLoopStartMs": first_wait,
+            "maxFrameSeen": max(c[1] for c in ch), "windowToSecondFrameMs": first_wait,
             "offScheduleMs": {"p50": round(sorted(err)[len(err) // 2], 2), "max": round(max(err), 2)},
             "halfRefreshMs": round(half, 2), "pssMiB": round((pss or 0) / 1024),
             "pass": skipped == 0 and repeated == 0 and max(err) <= half + 0.5 and max(c[1] for c in ch) == scene_len - 1}
@@ -913,8 +917,10 @@ def scenario_scene_play(out):
     fx = env_bin("PP_B3_FIXTURES")
     res = {"loadBefore": os.getloadavg()[0]}
     runs = int(os.environ.get("PP_QA_RUNS", "3"))
-    for name, secs in (("scenes3", 8), ("long4k", 14)):
-        proj = os.path.join(fx, f"{name}.ppstudio")
+    plays = [("scenes3", 8), ("long4k", 14)] + [(p, 14) for p in os.environ.get("PP_B3_PLAY_MORE", "").split(":") if p]
+    for name, secs in plays:
+        proj = name if name.endswith(".ppstudio") else os.path.join(fx, f"{name}.ppstudio")
+        name = os.path.basename(name).removesuffix(".ppstudio")
         n = scene_lengths(proj)[0]
         for hz in (165, 60):
             rows = []

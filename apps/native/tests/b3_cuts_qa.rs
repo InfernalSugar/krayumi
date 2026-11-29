@@ -356,7 +356,7 @@ fn every_scene_and_cut_opens() {
 #[ignore = "needs PP_B3_FIXTURES and PP_B3_CUTFRAMES"]
 fn every_cut_shows_its_drawings() {
     let (Some(p), Some(refs)) = (
-        fixture("scenes3"),
+        fixture(&std::env::var("PP_B3_PIXELS_FIXTURE").unwrap_or_else(|_| "scenes3".into())),
         std::env::var_os("PP_B3_CUTFRAMES").map(PathBuf::from),
     ) else {
         return;
@@ -1086,5 +1086,96 @@ fn exports_of_every_range() {
             .all(|r| r["png"].as_str().unwrap().starts_with("Ok")
                 && r["mp4"].as_str().unwrap().starts_with("Ok")),
         "{rows:#?}"
+    );
+}
+
+/// Play (the whole scene) pressed on a scene with dissolves, as the window's loop runs it
+/// (a pass every 1/165 s): which scene frames are shown in the first second, and how long
+/// Play takes to its first frame. `PP_B3_PLAY_PROJECT` (default long4k; e.g. a copy with
+/// every cut dissolving). None of the scene's first frames may be skipped.
+#[test]
+#[ignore = "needs PP_B3_FIXTURES; run at load <= 3"]
+fn play_scene_from_its_first_frame() {
+    use pencilpilot_native::shell::engine::frames::play_frame;
+    let p = match std::env::var_os("PP_B3_PLAY_PROJECT") {
+        Some(p) => PathBuf::from(p),
+        None => match fixture("long4k") {
+            Some(p) => p,
+            None => return,
+        },
+    };
+    let (mut e, mut s, _) = open(&p, "play-first");
+    s.strips.play_range = 1;
+    settle(&mut e, &mut s, Duration::from_millis(500), |_, _| false);
+    let t = Instant::now();
+    e.apply(&mut s, &Action::Play);
+    let mut seen: Vec<(f64, u32)> = Vec::new();
+    let mut first_pass_ms = None;
+    while t.elapsed() < Duration::from_millis(1500) {
+        let p0 = Instant::now();
+        e.tick(&mut s, Instant::now());
+        let _ = e.picture(&s);
+        if first_pass_ms.is_none() {
+            first_pass_ms = Some(p0.elapsed().as_secs_f64() * 1e3);
+        }
+        let f = play_frame(&e, &s);
+        if seen.last().is_none_or(|x| x.1 != f) {
+            seen.push((t.elapsed().as_secs_f64() * 1e3, f));
+        }
+        std::thread::sleep(Duration::from_micros(6060).saturating_sub(p0.elapsed()));
+    }
+    e.apply(&mut s, &Action::Stop);
+    let frames: Vec<u32> = seen.iter().map(|x| x.1).collect();
+    let skipped: u32 = frames
+        .windows(2)
+        .map(|w| w[1].saturating_sub(w[0]).saturating_sub(1))
+        .sum();
+    let r = json!({"project": p, "firstPassMs": first_pass_ms, "firstShown": seen.first(),
+                   "secondShownMs": seen.get(1).map(|x| x.0), "skippedAtStart": frames.first().copied().unwrap_or(0),
+                   "skippedAfter": skipped, "seen": seen.iter().take(40).collect::<Vec<_>>()});
+    report("play-first", &r);
+    assert!(
+        frames.first() == Some(&0) && skipped == 0,
+        "frames skipped when the scene starts: {r}"
+    );
+}
+
+/// A static layer whose track has more than one exposure (the current app keeps them: a
+/// layer made static after it was animated; `static-extra`, from `b3_studio.py`, saved by the
+/// real current app): every cut gone to, saved as a copy: the track as the file had it.
+#[test]
+#[ignore = "needs PP_B3_FIXTURES with static-extra.ppstudio"]
+fn static_layers_keep_their_exposures() {
+    let Some(p) = fixture("static-extra") else {
+        return;
+    };
+    let (mut e, mut s, _) = open(&p, "static-extra");
+    let n: Vec<usize> = s.cuts.scenes.iter().map(|sc| sc.cuts.len()).collect();
+    for (si, k) in n.iter().enumerate() {
+        for ci in 0..*k {
+            go(&mut e, &mut s, si, ci);
+        }
+    }
+    go(&mut e, &mut s, 0, 0);
+    let saved = out_dir().join("static-extra-saved.ppstudio");
+    save_as(&mut e, &mut s, &saved);
+    let (a, b) = (manifest(&p), manifest(&saved));
+    let mut bad = Vec::new();
+    for l in a["timeline"]["staticLayers"].as_array().unwrap() {
+        let l = l.to_string();
+        for (si, sc) in file_scenes(&a).iter().enumerate() {
+            for (ci, c) in sc["cuts"].as_array().unwrap().iter().enumerate() {
+                let was = &c["tracks"][&l];
+                let now = &b["timeline"]["scenes"][si]["cuts"][ci]["tracks"][&l];
+                if was != now {
+                    bad.push(json!({"layer": l, "cut": [si, ci], "was": was, "now": now}));
+                }
+            }
+        }
+    }
+    report("static-extra", &json!({"bad": bad}));
+    assert!(
+        bad.is_empty(),
+        "a static layer's exposures changed: {bad:#?}"
     );
 }
