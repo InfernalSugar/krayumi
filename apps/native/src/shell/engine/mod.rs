@@ -17,6 +17,8 @@ pub mod files;
 pub mod frames;
 pub mod lines;
 pub mod sound;
+#[cfg(test)]
+mod stroke_probe;
 pub mod together;
 pub mod tools;
 

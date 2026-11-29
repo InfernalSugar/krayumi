@@ -31,16 +31,34 @@ impl Gray {
     }
 
     /// Bilinear sample at texel (x, y), repeating the picture.
+    #[inline]
     pub fn wrap(&self, x: f32, y: f32) -> f32 {
-        let (w, h) = (self.w as i64, self.h as i64);
         let (fx, fy) = (x - 0.5, y - 0.5);
         let (x0, y0) = (fx.floor(), fy.floor());
         let (tx, ty) = (fx - x0, fy - y0);
         let (x0, y0) = (x0 as i64, y0 as i64);
-        let s = |x: i64, y: i64| self.at(x.rem_euclid(w), y.rem_euclid(h));
-        let top = s(x0, y0) * (1.0 - tx) + s(x0 + 1, y0) * tx;
-        let bottom = s(x0, y0 + 1) * (1.0 - tx) + s(x0 + 1, y0 + 1) * tx;
-        top * (1.0 - ty) + bottom * ty
+        let (w, h) = (self.w as i64, self.h as i64);
+        // (grains are 128 or 256 px: wrapping is a mask, not a division)
+        let (xa, xb, ya, yb) = if self.w.is_power_of_two() && self.h.is_power_of_two() {
+            (
+                x0 & (w - 1),
+                (x0 + 1) & (w - 1),
+                y0 & (h - 1),
+                (y0 + 1) & (h - 1),
+            )
+        } else {
+            (
+                x0.rem_euclid(w),
+                (x0 + 1).rem_euclid(w),
+                y0.rem_euclid(h),
+                (y0 + 1).rem_euclid(h),
+            )
+        };
+        let (ra, rb) = (ya as usize * self.w as usize, yb as usize * self.w as usize);
+        let p = |i: usize| self.px[i] as f32;
+        let top = p(ra + xa as usize) * (1.0 - tx) + p(ra + xb as usize) * tx;
+        let bot = p(rb + xa as usize) * (1.0 - tx) + p(rb + xb as usize) * tx;
+        (top * (1.0 - ty) + bot * ty) * (1.0 / 255.0)
     }
 
     /// Bilinear sample at (u, v) in 0–1 over the whole picture; 0 outside.
@@ -86,6 +104,12 @@ pub struct DabStyle {
     pub grain: Option<Grain>,
     pub tip: Option<std::sync::Arc<Gray>>,
     pub dual: Option<Dual>,
+    /// a stamp (see `Painter::set_stamp`): the tip turns with the dab even when it's
+    /// round, and fits inside the dab's circle so none of the picture is cut off
+    pub stamp: bool,
+    /// the tip turns with the pen's heading (0–360°, so a picture that points one way
+    /// keeps pointing ahead): its angle from the heading, in degrees
+    pub heading: Option<f32>,
 }
 
 /// A small integer hash → 0–1 (the dual brush's stamp positions).
@@ -121,19 +145,35 @@ impl DabStyle {
     }
 
     /// How much of the dab's paint lands at canvas point (x, y): 0–1.
-    pub fn factor(&self, dab: &Dab, stamps: &[(f32, f32, f32)], x: f32, y: f32) -> f32 {
+    /// `heading`: where the pen is going (radians), for a tip that turns with it.
+    pub fn factor(
+        &self,
+        dab: &Dab,
+        stamps: &[(f32, f32, f32)],
+        heading: Option<f32>,
+        x: f32,
+        y: f32,
+    ) -> f32 {
         let mut f = 1.0;
         if let Some(tip) = &self.tip {
             // round brushes still carry an angle (90° by default); it only means
-            // something for oval dabs, so only those turn the tip
-            let a = if dab.aspect_ratio > 1.01 {
+            // something for oval dabs, so only those turn the tip. (MyPaint folds a
+            // dab's angle into 180°: the pen's heading is the way round it can't tell.)
+            let a = if let (Some(off), Some(h)) = (self.heading, heading) {
+                h + off.to_radians()
+            } else if dab.aspect_ratio > 1.01 || self.stamp {
                 dab.angle.to_radians()
             } else {
                 0.0
             };
             let (cs, sn) = (a.cos(), a.sin());
             let (dx, dy) = (x - dab.x, y - dab.y);
-            let r = dab.radius.max(0.1);
+            let r = dab.radius.max(0.1)
+                / if self.stamp {
+                    std::f32::consts::SQRT_2
+                } else {
+                    1.0
+                };
             let u = (dx * cs + dy * sn) / r;
             let v = (-dx * sn + dy * cs) * dab.aspect_ratio.max(1.0) / r;
             f *= tip.clamp((u + 1.0) / 2.0, (v + 1.0) / 2.0);
@@ -207,8 +247,8 @@ mod tests {
             ..Default::default()
         };
         let d = dab(0.0, 0.0, 5.0);
-        assert!(s.factor(&d, &[], 5.0, 5.0) < 0.01);
-        assert!(s.factor(&d, &[], 15.0, 5.0) > 0.99);
+        assert!(s.factor(&d, &[], None, 5.0, 5.0) < 0.01);
+        assert!(s.factor(&d, &[], None, 15.0, 5.0) > 0.99);
     }
 
     #[test]
@@ -226,17 +266,17 @@ mod tests {
             ..Default::default()
         };
         let mut d = dab(50.0, 50.0, 10.0);
-        assert!(s.factor(&d, &[], 44.0, 50.0) > 0.9, "left");
-        assert!(s.factor(&d, &[], 56.0, 50.0) < 0.1, "right");
-        assert_eq!(s.factor(&d, &[], 80.0, 50.0), 0.0, "outside the dab");
+        assert!(s.factor(&d, &[], None, 44.0, 50.0) > 0.9, "left");
+        assert!(s.factor(&d, &[], None, 56.0, 50.0) < 0.1, "right");
+        assert_eq!(s.factor(&d, &[], None, 80.0, 50.0), 0.0, "outside the dab");
         d.angle = 180.0;
         assert!(
-            s.factor(&d, &[], 56.0, 50.0) < 0.1,
+            s.factor(&d, &[], None, 56.0, 50.0) < 0.1,
             "a round dab's angle is ignored"
         );
         d.aspect_ratio = 2.0;
         assert!(
-            s.factor(&d, &[], 56.0, 50.0) > 0.9,
+            s.factor(&d, &[], None, 56.0, 50.0) > 0.9,
             "an oval one turns the tip"
         );
     }
@@ -262,6 +302,6 @@ mod tests {
         }
         // paint only on (or next to) a stamp
         let (sx, sy, _) = st[0];
-        assert!(s.factor(&d, &st, sx, sy) > 0.9);
+        assert!(s.factor(&d, &st, None, sx, sy) > 0.9);
     }
 }

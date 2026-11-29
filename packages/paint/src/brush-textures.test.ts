@@ -7,6 +7,8 @@ import {
 	brushTexture,
 	readPictureList,
 	readStrands,
+	readWash,
+	paintsPixelsOnly,
 	setBrushTexture,
 	strandStrokes,
 	strandsOn,
@@ -55,7 +57,10 @@ describe('strands', () => {
 		const engine = {
 			setStrands: (...a: number[]) => void calls.push(a),
 			setTexture: () => true,
-			setDabStyle: () => {}
+			setDabStyle: () => {},
+			setWash: () => {},
+			setStamp: () => {},
+			setTipHeading: () => {}
 		};
 		strandStrokes(engine, {
 			...NO_TEXTURE,
@@ -74,6 +79,45 @@ describe('strands', () => {
 			[3, 2, 0, 0],
 			[0, 0, 0, 0]
 		]);
+	});
+
+	it('reads watercolour settings, clamped, and none when they change nothing', () => {
+		expect(readWash({ edge: 2, bleed: 0.5, granulation: -1 })).toEqual({
+			edge: 1,
+			bleed: 0.5,
+			granulation: 0
+		});
+		expect(readWash({ edge: 0, bleed: 0, granulation: 0 })).toBeUndefined();
+		expect(readWash('wet')).toBeUndefined();
+		expect(textureOn({ ...NO_TEXTURE, wash: { edge: 0.4, bleed: 0, granulation: 0 } })).toBe(true);
+		expect(textureOn({ ...NO_TEXTURE, stamp: true })).toBe(true);
+	});
+
+	it('gives the engine its wash and stamp, and keeps those strokes as pixels', () => {
+		const calls: unknown[][] = [];
+		const engine = {
+			setStrands: () => {},
+			setTexture: () => true,
+			setDabStyle: () => {},
+			setWash: (...a: number[]) => void calls.push(['wash', ...a]),
+			setStamp: (on: boolean) => void calls.push(['stamp', on]),
+			setTipHeading: () => {}
+		};
+		const wet = { ...NO_TEXTURE, wash: { edge: 0.6, bleed: 0.2, granulation: 0.1 } };
+		styleStrokes(engine, wet, new Map());
+		styleStrokes(engine, { ...NO_TEXTURE, stamp: true }, new Map());
+		styleStrokes(engine, null, new Map());
+		expect(calls).toEqual([
+			['wash', 0.6, 0.2, 0.1],
+			['stamp', false],
+			['wash', 0, 0, 0],
+			['stamp', true],
+			['wash', 0, 0, 0],
+			['stamp', false]
+		]);
+		expect(paintsPixelsOnly(wet)).toBe(true);
+		expect(paintsPixelsOnly({ ...NO_TEXTURE, stamp: true })).toBe(true);
+		expect(paintsPixelsOnly(NO_TEXTURE)).toBe(false);
 	});
 
 	it('comes with the Hair strands brush, and stays as it’s changed', () => {
@@ -116,7 +160,7 @@ describe('picture textures that come with the app', () => {
 		expect(
 			readPictureList([
 				good,
-				{ ...good, id: 'kr-tip-rake' },
+				{ ...good, id: 'Kr tip/rake' },
 				{ ...good, kind: 'stamp' },
 				{ ...good, file: '../secret.png' },
 				{ ...good, w: 0 },
@@ -125,6 +169,18 @@ describe('picture textures that come with the app', () => {
 			])
 		).toEqual([good]);
 		expect(readPictureList({})).toEqual([]);
+	});
+
+	it('the brush library’s pictures are all usable, their files there and the sizes they say', async () => {
+		const { readFileSync } = await import('node:fs');
+		const dir = new URL('../../../apps/web/static/brushes/gen/', import.meta.url);
+		const raw = JSON.parse(readFileSync(new URL('manifest.json', dir), 'utf8'));
+		const list = readPictureList(raw);
+		expect(list).toHaveLength(raw.length);
+		for (const e of list) {
+			const png = readFileSync(new URL(e.file, dir));
+			expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([e.w, e.h]);
+		}
 	});
 
 	it('the list the tool made is all usable, its files there and the sizes they say', async () => {

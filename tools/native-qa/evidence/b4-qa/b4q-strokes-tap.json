@@ -1,0 +1,1504 @@
+{
+  "cases": [
+    {
+      "brushes": 312,
+      "case": "tap",
+      "failed": 298,
+      "failures": [
+        {
+          "channelsOver1": 248,
+          "id": "pencilpilot-rough-pencil",
+          "maxDiff": 34
+        },
+        {
+          "channelsOver1": 177,
+          "id": "pencilpilot-tie-down-pencil",
+          "maxDiff": 112
+        },
+        {
+          "channelsOver1": 403,
+          "id": "pencilpilot-clean-up-pen",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 120,
+          "id": "pencilpilot-mapping-pen",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 192,
+          "id": "pencilpilot-tone-line",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 10555,
+          "id": "pencilpilot-cel-marker",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 36661,
+          "id": "pencilpilot-soft-shade",
+          "maxDiff": 104
+        },
+        {
+          "channelsOver1": 19842,
+          "id": "classic-blend-paint",
+          "maxDiff": 105
+        },
+        {
+          "channelsOver1": 24846,
+          "id": "classic-blending-knife",
+          "maxDiff": 185
+        },
+        {
+          "channelsOver1": 12944,
+          "id": "classic-blur",
+          "maxDiff": 128
+        },
+        {
+          "channelsOver1": 991,
+          "id": "classic-brush",
+          "maxDiff": 150
+        },
+        {
+          "channelsOver1": 36864,
+          "id": "classic-bulk",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 2207,
+          "id": "classic-calligraphy",
+          "maxDiff": 222
+        },
+        {
+          "channelsOver1": 236,
+          "id": "classic-charcoal",
+          "maxDiff": 128
+        },
+        {
+          "channelsOver1": 16920,
+          "id": "classic-coarse-bulk-1",
+          "maxDiff": 127
+        },
+        {
+          "channelsOver1": 29535,
+          "id": "classic-coarse-bulk-3",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 674,
+          "id": "classic-dry-brush",
+          "maxDiff": 196
+        },
+        {
+          "channelsOver1": 10380,
+          "id": "classic-imp-blending",
+          "maxDiff": 188
+        },
+        {
+          "channelsOver1": 5062,
+          "id": "classic-imp-details",
+          "maxDiff": 174
+        },
+        {
+          "channelsOver1": 9096,
+          "id": "classic-impressionism",
+          "maxDiff": 177
+        },
+        {
+          "channelsOver1": 24545,
+          "id": "classic-ink-blot",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 9719,
+          "id": "classic-ink-eraser",
+          "maxDiff": 222
+        },
+        {
+          "channelsOver1": 621,
+          "id": "classic-kabura",
+          "maxDiff": 213
+        },
+        {
+          "channelsOver1": 17719,
+          "id": "classic-knife",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 7959,
+          "id": "classic-long-grass",
+          "maxDiff": 145
+        },
+        {
+          "channelsOver1": 1485,
+          "id": "classic-marker-fat",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 97,
+          "id": "classic-marker-small",
+          "maxDiff": 192
+        },
+        {
+          "channelsOver1": 1145,
+          "id": "classic-modelling",
+          "maxDiff": 192
+        },
+        {
+          "channelsOver1": 100,
+          "id": "classic-modelling2",
+          "maxDiff": 135
+        },
+        {
+          "channelsOver1": 812,
+          "id": "classic-pen",
+          "maxDiff": 221
+        },
+        {
+          "channelsOver1": 106,
+          "id": "classic-pencil",
+          "maxDiff": 107
+        },
+        {
+          "channelsOver1": 13483,
+          "id": "classic-pointy-ink",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 11735,
+          "id": "classic-puantilism",
+          "maxDiff": 208
+        },
+        {
+          "channelsOver1": 13259,
+          "id": "classic-puantilism2",
+          "maxDiff": 171
+        },
+        {
+          "channelsOver1": 36864,
+          "id": "classic-rounded",
+          "maxDiff": 184
+        },
+        {
+          "channelsOver1": 9558,
+          "id": "classic-short-grass",
+          "maxDiff": 255
+        },
+        {
+          "channelsOver1": 5735,
+          "id": "classic-smudge-paint",
+          "maxDiff": 176
+        },
+        {
+          "channelsOver1": 2582,
+          "id": "classic-smudge",
+          "maxDiff": 148
+        },
+        {
+          "channelsOver1": 1469,
+          "id": "classic-textured-ink",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 5587,
+          "id": "classic-wet-knife",
+          "maxDiff": 117
+        },
+        {
+          "channelsOver1": 354,
+          "id": "deevad-2b-pencil",
+          "maxDiff": 50
+        },
+        {
+          "channelsOver1": 231,
+          "id": "deevad-4h-pencil",
+          "maxDiff": 14
+        },
+        {
+          "channelsOver1": 36864,
+          "id": "deevad-airbrush",
+          "maxDiff": 144
+        },
+        {
+          "channelsOver1": 567,
+          "id": "deevad-ballpen",
+          "maxDiff": 98
+        },
+        {
+          "channelsOver1": 35835,
+          "id": "deevad-basic-digital-brush",
+          "maxDiff": 73
+        },
+        {
+          "channelsOver1": 33874,
+          "id": "deevad-basic-digital-brush-smudging",
+          "maxDiff": 107
+        },
+        {
+          "channelsOver1": 13059,
+          "id": "deevad-basic-digital-knife",
+          "maxDiff": 78
+        },
+        {
+          "channelsOver1": 18186,
+          "id": "deevad-basic-digital-knife-smudging",
+          "maxDiff": 117
+        },
+        {
+          "channelsOver1": 34159,
+          "id": "deevad-blending",
+          "maxDiff": 153
+        },
+        {
+          "channelsOver1": 5605,
+          "id": "deevad-brush",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 386,
+          "id": "deevad-chalk",
+          "maxDiff": 149
+        },
+        {
+          "channelsOver1": 2999,
+          "id": "deevad-detail-brush-large",
+          "maxDiff": 95
+        },
+        {
+          "channelsOver1": 2779,
+          "id": "deevad-detail-brush-large-glazing",
+          "maxDiff": 34
+        },
+        {
+          "channelsOver1": 594,
+          "id": "deevad-detail-brush-thin",
+          "maxDiff": 52
+        },
+        {
+          "channelsOver1": 560,
+          "id": "deevad-detail-brush-thin-glazing",
+          "maxDiff": 20
+        },
+        {
+          "channelsOver1": 32808,
+          "id": "deevad-fill",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 5788,
+          "id": "deevad-grainy-blending",
+          "maxDiff": 163
+        },
+        {
+          "channelsOver1": 1637,
+          "id": "deevad-kneaded-eraser",
+          "maxDiff": 86
+        },
+        {
+          "channelsOver1": 36864,
+          "id": "deevad-kneaded-eraser-large",
+          "maxDiff": 108
+        },
+        {
+          "channelsOver1": 36864,
+          "id": "deevad-large-hard-eraser",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 36827,
+          "id": "deevad-large-watercolor-fringe",
+          "maxDiff": 138
+        },
+        {
+          "channelsOver1": 610,
+          "id": "deevad-liner",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 35718,
+          "id": "deevad-only-water-fringe",
+          "maxDiff": 184
+        },
+        {
+          "channelsOver1": 451,
+          "id": "deevad-pen-note",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 294,
+          "id": "deevad-pen",
+          "maxDiff": 43
+        },
+        {
+          "channelsOver1": 558,
+          "id": "deevad-rigger-brush",
+          "maxDiff": 137
+        },
+        {
+          "channelsOver1": 305,
+          "id": "deevad-rigger-brush-thin",
+          "maxDiff": 112
+        },
+        {
+          "channelsOver1": 783,
+          "id": "deevad-rough",
+          "maxDiff": 10
+        },
+        {
+          "channelsOver1": 621,
+          "id": "deevad-soft-dip-pen",
+          "maxDiff": 213
+        },
+        {
+          "channelsOver1": 30307,
+          "id": "deevad-sponge-smudging",
+          "maxDiff": 180
+        },
+        {
+          "channelsOver1": 18542,
+          "id": "deevad-spray",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 8885,
+          "id": "deevad-spray2",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 1272,
+          "id": "deevad-thin-hard-eraser",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 4517,
+          "id": "deevad-thin-watercolor",
+          "maxDiff": 143
+        },
+        {
+          "channelsOver1": 27759,
+          "id": "deevad-watercolor-expressive",
+          "maxDiff": 172
+        },
+        {
+          "channelsOver1": 25119,
+          "id": "deevad-watercolor-glazing",
+          "maxDiff": 140
+        },
+        {
+          "channelsOver1": 219,
+          "id": "dieterle-8b-pencil-1",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 1031,
+          "id": "dieterle-blender",
+          "maxDiff": 207
+        },
+        {
+          "channelsOver1": 738,
+          "id": "dieterle-dissolver",
+          "maxDiff": 104
+        },
+        {
+          "channelsOver1": 2720,
+          "id": "dieterle-fan-1",
+          "maxDiff": 213
+        },
+        {
+          "channelsOver1": 3781,
+          "id": "dieterle-flat2-1",
+          "maxDiff": 112
+        },
+        {
+          "channelsOver1": 1183,
+          "id": "dieterle-flight-feathers",
+          "maxDiff": 136
+        },
+        {
+          "channelsOver1": 314,
+          "id": "dieterle-fount-offset-1",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 306,
+          "id": "dieterle-fountain-sf-1",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 2897,
+          "id": "dieterle-halftone-1",
+          "maxDiff": 98
+        },
+        {
+          "channelsOver1": 471,
+          "id": "dieterle-halftonecmy-1",
+          "maxDiff": 172
+        },
+        {
+          "channelsOver1": 465,
+          "id": "dieterle-pencil-left-handed",
+          "maxDiff": 199
+        },
+        {
+          "channelsOver1": 90,
+          "id": "dieterle-posterizer",
+          "maxDiff": 20
+        },
+        {
+          "channelsOver1": 8413,
+          "id": "dieterle-round-1",
+          "maxDiff": 215
+        },
+        {
+          "channelsOver1": 182,
+          "id": "dieterle-splash",
+          "maxDiff": 132
+        },
+        {
+          "channelsOver1": 3099,
+          "id": "dieterle-tail-feathers",
+          "maxDiff": 227
+        },
+        {
+          "channelsOver1": 284,
+          "id": "dieterle-tail-feathers2",
+          "maxDiff": 128
+        },
+        {
+          "channelsOver1": 1953,
+          "id": "dieterle-wateryflatbrush",
+          "maxDiff": 219
+        },
+        {
+          "channelsOver1": 237,
+          "id": "dieterle-arrow-1",
+          "maxDiff": 106
+        },
+        {
+          "channelsOver1": 27,
+          "id": "experimental-1pixel",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 6254,
+          "id": "experimental-basic",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 37,
+          "id": "experimental-bubble",
+          "maxDiff": 45
+        },
+        {
+          "channelsOver1": 2584,
+          "id": "experimental-fur",
+          "maxDiff": 127
+        },
+        {
+          "channelsOver1": 9439,
+          "id": "experimental-glow",
+          "maxDiff": 170
+        },
+        {
+          "channelsOver1": 4346,
+          "id": "experimental-hard-blot",
+          "maxDiff": 199
+        },
+        {
+          "channelsOver1": 3483,
+          "id": "experimental-hard-sting",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 3859,
+          "id": "experimental-irregular-ink",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 4070,
+          "id": "experimental-leaves",
+          "maxDiff": 255
+        },
+        {
+          "channelsOver1": 6512,
+          "id": "experimental-particules-3",
+          "maxDiff": 157
+        },
+        {
+          "channelsOver1": 804,
+          "id": "experimental-particules-eraser",
+          "maxDiff": 255
+        },
+        {
+          "channelsOver1": 22048,
+          "id": "experimental-pick-and-drag",
+          "maxDiff": 56
+        },
+        {
+          "channelsOver1": 51,
+          "id": "experimental-pixel-hardink",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 3939,
+          "id": "experimental-pixelblocking",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 565,
+          "id": "experimental-sewing",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 733,
+          "id": "experimental-small-blot",
+          "maxDiff": 111
+        },
+        {
+          "channelsOver1": 6585,
+          "id": "experimental-soft",
+          "maxDiff": 147
+        },
+        {
+          "channelsOver1": 288,
+          "id": "experimental-soft-irregular",
+          "maxDiff": 221
+        },
+        {
+          "channelsOver1": 2366,
+          "id": "experimental-spaced-blot",
+          "maxDiff": 222
+        },
+        {
+          "channelsOver1": 734,
+          "id": "experimental-speed-blot",
+          "maxDiff": 219
+        },
+        {
+          "channelsOver1": 482,
+          "id": "experimental-subtle-pencil",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 508,
+          "id": "experimental-track",
+          "maxDiff": 16
+        },
+        {
+          "channelsOver1": 36864,
+          "id": "kaerhon-v1-airbrush-a",
+          "maxDiff": 138
+        },
+        {
+          "channelsOver1": 294,
+          "id": "kaerhon-v1-dirty-transparent-sk",
+          "maxDiff": 18
+        },
+        {
+          "channelsOver1": 1209,
+          "id": "kaerhon-v1-sketcher2-sk",
+          "maxDiff": 209
+        },
+        {
+          "channelsOver1": 5369,
+          "id": "kaerhon-v1-smear-sm",
+          "maxDiff": 133
+        },
+        {
+          "channelsOver1": 36864,
+          "id": "kaerhon-v1-airbruch-press-a",
+          "maxDiff": 181
+        },
+        {
+          "channelsOver1": 26467,
+          "id": "kaerhon-v1-airsmudge-a",
+          "maxDiff": 204
+        },
+        {
+          "channelsOver1": 9860,
+          "id": "kaerhon-v1-airsmudgeultimate-sk",
+          "maxDiff": 116
+        },
+        {
+          "channelsOver1": 3996,
+          "id": "kaerhon-v1-classic-sk",
+          "maxDiff": 183
+        },
+        {
+          "channelsOver1": 36864,
+          "id": "kaerhon-v1-classicroundblock-static-c",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 4684,
+          "id": "kaerhon-v1-extreme-round-l",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 35295,
+          "id": "kaerhon-v1-fill-c",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 663,
+          "id": "kaerhon-v1-flat-bar-l",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 215,
+          "id": "kaerhon-v1-ink-slowline-s",
+          "maxDiff": 198
+        },
+        {
+          "channelsOver1": 2242,
+          "id": "kaerhon-v1-ink-slow-s",
+          "maxDiff": 199
+        },
+        {
+          "channelsOver1": 1147,
+          "id": "kaerhon-v1-inkster-l",
+          "maxDiff": 215
+        },
+        {
+          "channelsOver1": 22457,
+          "id": "kaerhon-v1-paint-barrr-sm",
+          "maxDiff": 172
+        },
+        {
+          "channelsOver1": 12580,
+          "id": "kaerhon-v1-paint-radius-2-sm",
+          "maxDiff": 185
+        },
+        {
+          "channelsOver1": 35513,
+          "id": "kaerhon-v1-paint-sm",
+          "maxDiff": 126
+        },
+        {
+          "channelsOver1": 2150,
+          "id": "kaerhon-v1-smudge-ink-0-7-sm",
+          "maxDiff": 129
+        },
+        {
+          "channelsOver1": 3476,
+          "id": "kaerhon-v1-wet-paint-sm",
+          "maxDiff": 179
+        },
+        {
+          "channelsOver1": 34002,
+          "id": "ramon-100pct-opaque",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 315,
+          "id": "ramon-2b-pencil",
+          "maxDiff": 137
+        },
+        {
+          "channelsOver1": 379,
+          "id": "ramon-b-pencil",
+          "maxDiff": 132
+        },
+        {
+          "channelsOver1": 9209,
+          "id": "ramon-beamlight",
+          "maxDiff": 169
+        },
+        {
+          "channelsOver1": 36864,
+          "id": "ramon-bigairbrush",
+          "maxDiff": 174
+        },
+        {
+          "channelsOver1": 27765,
+          "id": "ramon-blur-fast",
+          "maxDiff": 157
+        },
+        {
+          "channelsOver1": 14051,
+          "id": "ramon-classic-paint",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 36864,
+          "id": "ramon-clouds",
+          "maxDiff": 114
+        },
+        {
+          "channelsOver1": 960,
+          "id": "ramon-delayed",
+          "maxDiff": 216
+        },
+        {
+          "channelsOver1": 141,
+          "id": "ramon-dirty-noise",
+          "maxDiff": 118
+        },
+        {
+          "channelsOver1": 36859,
+          "id": "ramon-glow-airbrush",
+          "maxDiff": 87
+        },
+        {
+          "channelsOver1": 9344,
+          "id": "ramon-grain",
+          "maxDiff": 157
+        },
+        {
+          "channelsOver1": 17908,
+          "id": "ramon-hard-eraser",
+          "maxDiff": 222
+        },
+        {
+          "channelsOver1": 21044,
+          "id": "ramon-knife",
+          "maxDiff": 204
+        },
+        {
+          "channelsOver1": 9807,
+          "id": "ramon-marker",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 133,
+          "id": "ramon-p-shade",
+          "maxDiff": 110
+        },
+        {
+          "channelsOver1": 3515,
+          "id": "ramon-pastel-1",
+          "maxDiff": 193
+        },
+        {
+          "channelsOver1": 1108,
+          "id": "ramon-pen",
+          "maxDiff": 218
+        },
+        {
+          "channelsOver1": 1739,
+          "id": "ramon-penbrush",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 9383,
+          "id": "ramon-rs-blendop",
+          "maxDiff": 173
+        },
+        {
+          "channelsOver1": 16893,
+          "id": "ramon-round",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 36575,
+          "id": "ramon-round-bl",
+          "maxDiff": 134
+        },
+        {
+          "channelsOver1": 2612,
+          "id": "ramon-sketch-1",
+          "maxDiff": 185
+        },
+        {
+          "channelsOver1": 36500,
+          "id": "ramon-smear",
+          "maxDiff": 185
+        },
+        {
+          "channelsOver1": 36864,
+          "id": "ramon-soft-eraser",
+          "maxDiff": 214
+        },
+        {
+          "channelsOver1": 608,
+          "id": "ramon-thin-pen",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 19972,
+          "id": "ramon-wet-direction",
+          "maxDiff": 140
+        },
+        {
+          "channelsOver1": 36210,
+          "id": "ramon-wet-round",
+          "maxDiff": 219
+        },
+        {
+          "channelsOver1": 10047,
+          "id": "tanda-acrylic-03-only-water",
+          "maxDiff": 154
+        },
+        {
+          "channelsOver1": 6266,
+          "id": "tanda-acrylic-03-paint",
+          "maxDiff": 246
+        },
+        {
+          "channelsOver1": 9492,
+          "id": "tanda-acrylic-03-with-water",
+          "maxDiff": 153
+        },
+        {
+          "channelsOver1": 26236,
+          "id": "tanda-acrylic-04-only-water",
+          "maxDiff": 177
+        },
+        {
+          "channelsOver1": 6879,
+          "id": "tanda-acrylic-04-paint",
+          "maxDiff": 241
+        },
+        {
+          "channelsOver1": 5687,
+          "id": "tanda-acrylic-04-with-water",
+          "maxDiff": 178
+        },
+        {
+          "channelsOver1": 973,
+          "id": "tanda-acrylic-05-only-water",
+          "maxDiff": 14
+        },
+        {
+          "channelsOver1": 2790,
+          "id": "tanda-acrylic-05-paint",
+          "maxDiff": 49
+        },
+        {
+          "channelsOver1": 1256,
+          "id": "tanda-acrylic-05-with-water",
+          "maxDiff": 198
+        },
+        {
+          "channelsOver1": 147,
+          "id": "tanda-charcoal-01",
+          "maxDiff": 71
+        },
+        {
+          "channelsOver1": 447,
+          "id": "tanda-charcoal-03",
+          "maxDiff": 184
+        },
+        {
+          "channelsOver1": 2119,
+          "id": "tanda-charcoal-04",
+          "maxDiff": 130
+        },
+        {
+          "channelsOver1": 2385,
+          "id": "tanda-charcoal-blur1",
+          "maxDiff": 29
+        },
+        {
+          "channelsOver1": 272,
+          "id": "tanda-marker-01",
+          "maxDiff": 165
+        },
+        {
+          "channelsOver1": 3350,
+          "id": "tanda-marker-05",
+          "maxDiff": 158
+        },
+        {
+          "channelsOver1": 9078,
+          "id": "tanda-oil-01-clean",
+          "maxDiff": 118
+        },
+        {
+          "channelsOver1": 9280,
+          "id": "tanda-oil-01-paint",
+          "maxDiff": 220
+        },
+        {
+          "channelsOver1": 12461,
+          "id": "tanda-oil-03-clean",
+          "maxDiff": 168
+        },
+        {
+          "channelsOver1": 11958,
+          "id": "tanda-oil-03-paint",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 2430,
+          "id": "tanda-oil-06-clean",
+          "maxDiff": 32
+        },
+        {
+          "channelsOver1": 2590,
+          "id": "tanda-oil-06-paint",
+          "maxDiff": 48
+        },
+        {
+          "channelsOver1": 14291,
+          "id": "tanda-oil-mop",
+          "maxDiff": 89
+        },
+        {
+          "channelsOver1": 157,
+          "id": "tanda-pencil-2b",
+          "maxDiff": 71
+        },
+        {
+          "channelsOver1": 147,
+          "id": "tanda-pencil-8b",
+          "maxDiff": 116
+        },
+        {
+          "channelsOver1": 5723,
+          "id": "tanda-texture-03",
+          "maxDiff": 255
+        },
+        {
+          "channelsOver1": 27298,
+          "id": "tanda-texture-06",
+          "maxDiff": 225
+        },
+        {
+          "channelsOver1": 3636,
+          "id": "tanda-texture-12",
+          "maxDiff": 254
+        },
+        {
+          "channelsOver1": 18,
+          "id": "tanda-water-01",
+          "maxDiff": 28
+        },
+        {
+          "channelsOver1": 11083,
+          "id": "tanda-water-05",
+          "maxDiff": 100
+        },
+        {
+          "channelsOver1": 24937,
+          "id": "tanda-water-06",
+          "maxDiff": 201
+        },
+        {
+          "channelsOver1": 5190,
+          "id": "tanda-watercolor-02-paint",
+          "maxDiff": 133
+        },
+        {
+          "channelsOver1": 14373,
+          "id": "tanda-watercolor-02-water",
+          "maxDiff": 164
+        },
+        {
+          "channelsOver1": 189,
+          "id": "aotz-001-sketch",
+          "maxDiff": 46
+        },
+        {
+          "channelsOver1": 214,
+          "id": "aotz-002-sketch-b",
+          "maxDiff": 95
+        },
+        {
+          "channelsOver1": 183,
+          "id": "aotz-003-sketch-6b",
+          "maxDiff": 168
+        },
+        {
+          "channelsOver1": 313,
+          "id": "aotz-004-sketch-f",
+          "maxDiff": 12
+        },
+        {
+          "channelsOver1": 429,
+          "id": "aotz-007-ink-gpen",
+          "maxDiff": 118
+        },
+        {
+          "channelsOver1": 206,
+          "id": "aotz-008-ink-pen-rough",
+          "maxDiff": 118
+        },
+        {
+          "channelsOver1": 36864,
+          "id": "aotz-009-fill",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 27118,
+          "id": "aotz-010-paint",
+          "maxDiff": 172
+        },
+        {
+          "channelsOver1": 1458,
+          "id": "aotz-011-oilbrush",
+          "maxDiff": 172
+        },
+        {
+          "channelsOver1": 1452,
+          "id": "aotz-014-impasto",
+          "maxDiff": 115
+        },
+        {
+          "channelsOver1": 20674,
+          "id": "aotz-016-gouache",
+          "maxDiff": 117
+        },
+        {
+          "channelsOver1": 36864,
+          "id": "aotz-018-airbrush",
+          "maxDiff": 165
+        },
+        {
+          "channelsOver1": 23038,
+          "id": "aotz-020-water",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 603,
+          "id": "aotz-028-splatter",
+          "maxDiff": 171
+        },
+        {
+          "channelsOver1": 122,
+          "id": "aotz-038-crayon",
+          "maxDiff": 192
+        },
+        {
+          "channelsOver1": 1246,
+          "id": "aotz-039-chalk",
+          "maxDiff": 216
+        },
+        {
+          "channelsOver1": 8340,
+          "id": "aotz-040-marker",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 10901,
+          "id": "aotz-041-hatch",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 25461,
+          "id": "aotz-042-hatch-rough",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 21660,
+          "id": "aotz-043-hatch-mesh",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 4621,
+          "id": "aotz-044-hatch-sparse",
+          "maxDiff": 48
+        },
+        {
+          "channelsOver1": 127,
+          "id": "aotz-045-stipple",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 1842,
+          "id": "aotz-046-rake",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 23050,
+          "id": "aotz-050-clouds",
+          "maxDiff": 77
+        },
+        {
+          "channelsOver1": 6681,
+          "id": "aotz-051-grass",
+          "maxDiff": 154
+        },
+        {
+          "channelsOver1": 6431,
+          "id": "aotz-052-leaves",
+          "maxDiff": 116
+        },
+        {
+          "channelsOver1": 33815,
+          "id": "aotz-053-meadown",
+          "maxDiff": 145
+        },
+        {
+          "channelsOver1": 120,
+          "id": "aotz-054-blossom",
+          "maxDiff": 139
+        },
+        {
+          "channelsOver1": 8412,
+          "id": "aotz-058-fur",
+          "maxDiff": 157
+        },
+        {
+          "channelsOver1": 6743,
+          "id": "aotz-059-fur2",
+          "maxDiff": 173
+        },
+        {
+          "channelsOver1": 13563,
+          "id": "aotz-060-texture-ground",
+          "maxDiff": 157
+        },
+        {
+          "channelsOver1": 35559,
+          "id": "aotz-061-texture-stone",
+          "maxDiff": 152
+        },
+        {
+          "channelsOver1": 459,
+          "id": "aotz-063-texture-sand",
+          "maxDiff": 152
+        },
+        {
+          "channelsOver1": 36862,
+          "id": "aotz-070-surface-broad",
+          "maxDiff": 160
+        },
+        {
+          "channelsOver1": 10509,
+          "id": "aotz-073-surface-sketch",
+          "maxDiff": 129
+        },
+        {
+          "channelsOver1": 46,
+          "id": "aotz-074-surface-sketch2",
+          "maxDiff": 102
+        },
+        {
+          "channelsOver1": 8265,
+          "id": "aotz-090-smear",
+          "maxDiff": 201
+        },
+        {
+          "channelsOver1": 6071,
+          "id": "aotz-095-grainy-blend",
+          "maxDiff": 75
+        },
+        {
+          "channelsOver1": 13250,
+          "id": "aotz-098-kneaded-eraser",
+          "maxDiff": 123
+        },
+        {
+          "channelsOver1": 36864,
+          "id": "aotz-099-eraser",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 59,
+          "id": "dirty-bleeding-ink",
+          "maxDiff": 103
+        },
+        {
+          "channelsOver1": 11680,
+          "id": "dirty-blocky-eraser",
+          "maxDiff": 204
+        },
+        {
+          "channelsOver1": 34752,
+          "id": "dirty-blotchy-airbrush-1",
+          "maxDiff": 25
+        },
+        {
+          "channelsOver1": 36851,
+          "id": "dirty-blotchy-airbrush-2",
+          "maxDiff": 206
+        },
+        {
+          "channelsOver1": 1070,
+          "id": "dirty-blotchy-airbrush-3",
+          "maxDiff": 22
+        },
+        {
+          "channelsOver1": 2725,
+          "id": "dirty-calligraphy-sketch",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 1628,
+          "id": "dirty-calligraphy-sketch-2",
+          "maxDiff": 193
+        },
+        {
+          "channelsOver1": 4671,
+          "id": "dirty-censored",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 1450,
+          "id": "dirty-chalk-chunks",
+          "maxDiff": 218
+        },
+        {
+          "channelsOver1": 2036,
+          "id": "dirty-chosshatch-layers",
+          "maxDiff": 214
+        },
+        {
+          "channelsOver1": 19947,
+          "id": "dirty-crosshatch-blender",
+          "maxDiff": 153
+        },
+        {
+          "channelsOver1": 18873,
+          "id": "dirty-dirty-brush",
+          "maxDiff": 164
+        },
+        {
+          "channelsOver1": 36333,
+          "id": "dirty-dirty-knife",
+          "maxDiff": 211
+        },
+        {
+          "channelsOver1": 394,
+          "id": "dirty-dirty-pencil",
+          "maxDiff": 181
+        },
+        {
+          "channelsOver1": 10398,
+          "id": "dirty-dry-bristles",
+          "maxDiff": 222
+        },
+        {
+          "channelsOver1": 2572,
+          "id": "dirty-dry-brush-blender",
+          "maxDiff": 69
+        },
+        {
+          "channelsOver1": 48,
+          "id": "dirty-finesketch",
+          "maxDiff": 159
+        },
+        {
+          "channelsOver1": 435,
+          "id": "dirty-fx-4-liner",
+          "maxDiff": 148
+        },
+        {
+          "channelsOver1": 1660,
+          "id": "dirty-fx-crossline",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 3265,
+          "id": "dirty-fx-dashes",
+          "maxDiff": 255
+        },
+        {
+          "channelsOver1": 36860,
+          "id": "dirty-fx-wet-line",
+          "maxDiff": 115
+        },
+        {
+          "channelsOver1": 2783,
+          "id": "dirty-fx-zigzag",
+          "maxDiff": 250
+        },
+        {
+          "channelsOver1": 18,
+          "id": "dirty-hairline",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 8331,
+          "id": "dirty-hairy-brush",
+          "maxDiff": 221
+        },
+        {
+          "channelsOver1": 189,
+          "id": "dirty-inker-01",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 113,
+          "id": "dirty-inker-02",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 24247,
+          "id": "dirty-nervous-crosshatch",
+          "maxDiff": 238
+        },
+        {
+          "channelsOver1": 174,
+          "id": "dirty-noisy-ballpoint",
+          "maxDiff": 178
+        },
+        {
+          "channelsOver1": 1303,
+          "id": "dirty-noisy-colorize",
+          "maxDiff": 31
+        },
+        {
+          "channelsOver1": 6154,
+          "id": "dirty-pigment-pusher",
+          "maxDiff": 203
+        },
+        {
+          "channelsOver1": 9,
+          "id": "dirty-pixlpointl",
+          "maxDiff": 112
+        },
+        {
+          "channelsOver1": 342,
+          "id": "dirty-pointilism",
+          "maxDiff": 223
+        },
+        {
+          "channelsOver1": 507,
+          "id": "dirty-rough-blender",
+          "maxDiff": 20
+        },
+        {
+          "channelsOver1": 2081,
+          "id": "dirty-rough-coal",
+          "maxDiff": 187
+        },
+        {
+          "channelsOver1": 214,
+          "id": "dirty-rough-pencil",
+          "maxDiff": 161
+        },
+        {
+          "channelsOver1": 197,
+          "id": "dirty-silverpoint",
+          "maxDiff": 138
+        },
+        {
+          "channelsOver1": 4140,
+          "id": "dirty-smearaser",
+          "maxDiff": 131
+        },
+        {
+          "channelsOver1": 5678,
+          "id": "dirty-smudgy-fingers",
+          "maxDiff": 121
+        },
+        {
+          "channelsOver1": 224,
+          "id": "dirty-softfine",
+          "maxDiff": 50
+        },
+        {
+          "channelsOver1": 7149,
+          "id": "dirty-solid-eraser",
+          "maxDiff": 216
+        },
+        {
+          "channelsOver1": 8254,
+          "id": "dirty-spit",
+          "maxDiff": 118
+        },
+        {
+          "channelsOver1": 1399,
+          "id": "dirty-thinbrush",
+          "maxDiff": 73
+        },
+        {
+          "channelsOver1": 15142,
+          "id": "dirty-water-dabs",
+          "maxDiff": 196
+        },
+        {
+          "channelsOver1": 604,
+          "id": "dirty-water-line",
+          "maxDiff": 197
+        },
+        {
+          "channelsOver1": 26844,
+          "id": "dirty-wet-blops",
+          "maxDiff": 168
+        },
+        {
+          "channelsOver1": 13227,
+          "id": "dirty-wet-crosshatch",
+          "maxDiff": 216
+        },
+        {
+          "channelsOver1": 8516,
+          "id": "cd-draw-1",
+          "maxDiff": 205
+        },
+        {
+          "channelsOver1": 30713,
+          "id": "cd-draw-2",
+          "maxDiff": 178
+        },
+        {
+          "channelsOver1": 282,
+          "id": "cd-04-pen",
+          "maxDiff": 196
+        },
+        {
+          "channelsOver1": 710,
+          "id": "cd-08-pen",
+          "maxDiff": 199
+        },
+        {
+          "channelsOver1": 14087,
+          "id": "cd-inkbrush-and-eraser",
+          "maxDiff": 141
+        },
+        {
+          "channelsOver1": 1178,
+          "id": "cd-penbrush",
+          "maxDiff": 216
+        },
+        {
+          "channelsOver1": 7694,
+          "id": "cd-light-marker",
+          "maxDiff": 135
+        },
+        {
+          "channelsOver1": 7686,
+          "id": "cd-medium-marker",
+          "maxDiff": 123
+        },
+        {
+          "channelsOver1": 4085,
+          "id": "cd-dark-marker",
+          "maxDiff": 199
+        },
+        {
+          "channelsOver1": 11641,
+          "id": "cd-blender-marker",
+          "maxDiff": 141
+        },
+        {
+          "channelsOver1": 10900,
+          "id": "cd-permanent-black",
+          "maxDiff": 222
+        },
+        {
+          "channelsOver1": 2784,
+          "id": "cd-text-marker",
+          "maxDiff": 200
+        },
+        {
+          "channelsOver1": 36861,
+          "id": "cd-wide-small",
+          "maxDiff": 153
+        },
+        {
+          "channelsOver1": 36863,
+          "id": "cd-wide-big",
+          "maxDiff": 164
+        },
+        {
+          "channelsOver1": 36862,
+          "id": "cd-big-bg",
+          "maxDiff": 112
+        },
+        {
+          "channelsOver1": 20424,
+          "id": "cd-eraser",
+          "maxDiff": 124
+        }
+      ],
+      "worst": 255
+    }
+  ],
+  "failedTotal": 298,
+  "lift": "Same"
+}

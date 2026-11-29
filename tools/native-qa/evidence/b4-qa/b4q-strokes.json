@@ -1,0 +1,310 @@
+{
+  "cases": [
+    {
+      "brushes": 312,
+      "case": "pen",
+      "failed": 20,
+      "failures": [
+        {
+          "channelsOver1": 12,
+          "id": "dieterle-flight-feathers",
+          "maxDiff": 30
+        },
+        {
+          "channelsOver1": 3,
+          "id": "dieterle-tail-feathers2",
+          "maxDiff": 8
+        },
+        {
+          "channelsOver1": 194,
+          "id": "dieterle-wateryflatbrush",
+          "maxDiff": 31
+        },
+        {
+          "channelsOver1": 90,
+          "id": "experimental-dna-brush",
+          "maxDiff": 25
+        },
+        {
+          "channelsOver1": 54858,
+          "id": "experimental-fur",
+          "maxDiff": 165
+        },
+        {
+          "channelsOver1": 1214,
+          "id": "tanda-oil-01-clean",
+          "maxDiff": 77
+        },
+        {
+          "channelsOver1": 119,
+          "id": "tanda-oil-01-paint",
+          "maxDiff": 19
+        },
+        {
+          "channelsOver1": 6,
+          "id": "tanda-oil-03-clean",
+          "maxDiff": 5
+        },
+        {
+          "channelsOver1": 33,
+          "id": "tanda-oil-03-paint",
+          "maxDiff": 7
+        },
+        {
+          "channelsOver1": 30325,
+          "id": "tanda-texture-06",
+          "maxDiff": 255
+        },
+        {
+          "channelsOver1": 2276,
+          "id": "aotz-010-paint",
+          "maxDiff": 36
+        },
+        {
+          "channelsOver1": 4083,
+          "id": "aotz-011-oilbrush",
+          "maxDiff": 8
+        },
+        {
+          "channelsOver1": 9235,
+          "id": "aotz-014-impasto",
+          "maxDiff": 19
+        },
+        {
+          "channelsOver1": 1294,
+          "id": "aotz-020-water",
+          "maxDiff": 4
+        },
+        {
+          "channelsOver1": 365,
+          "id": "aotz-054-blossom",
+          "maxDiff": 8
+        },
+        {
+          "channelsOver1": 7709,
+          "id": "aotz-058-fur",
+          "maxDiff": 18
+        },
+        {
+          "channelsOver1": 3477,
+          "id": "aotz-059-fur2",
+          "maxDiff": 18
+        },
+        {
+          "channelsOver1": 1164,
+          "id": "aotz-074-surface-sketch2",
+          "maxDiff": 8
+        },
+        {
+          "channelsOver1": 18954,
+          "id": "dirty-crosshatch-blender",
+          "maxDiff": 118
+        },
+        {
+          "channelsOver1": 22416,
+          "id": "dirty-nervous-crosshatch",
+          "maxDiff": 220
+        }
+      ],
+      "worst": 255
+    },
+    {
+      "brushes": 312,
+      "case": "light",
+      "failed": 11,
+      "failures": [
+        {
+          "channelsOver1": 952,
+          "id": "dieterle-dissolver",
+          "maxDiff": 6
+        },
+        {
+          "channelsOver1": 6,
+          "id": "dieterle-flight-feathers",
+          "maxDiff": 10
+        },
+        {
+          "channelsOver1": 2,
+          "id": "dieterle-round-1",
+          "maxDiff": 2
+        },
+        {
+          "channelsOver1": 21,
+          "id": "dieterle-wateryflatbrush",
+          "maxDiff": 12
+        },
+        {
+          "channelsOver1": 135962,
+          "id": "experimental-fur",
+          "maxDiff": 95
+        },
+        {
+          "channelsOver1": 24,
+          "id": "aotz-011-oilbrush",
+          "maxDiff": 6
+        },
+        {
+          "channelsOver1": 6567,
+          "id": "aotz-014-impasto",
+          "maxDiff": 5
+        },
+        {
+          "channelsOver1": 796,
+          "id": "aotz-058-fur",
+          "maxDiff": 2
+        },
+        {
+          "channelsOver1": 784,
+          "id": "aotz-059-fur2",
+          "maxDiff": 2
+        },
+        {
+          "channelsOver1": 37177,
+          "id": "dirty-crosshatch-blender",
+          "maxDiff": 131
+        },
+        {
+          "channelsOver1": 18249,
+          "id": "dirty-nervous-crosshatch",
+          "maxDiff": 34
+        }
+      ],
+      "worst": 131
+    },
+    {
+      "brushes": 312,
+      "case": "heavy",
+      "failed": 8,
+      "failures": [
+        {
+          "channelsOver1": 2677,
+          "id": "dieterle-wateryflatbrush",
+          "maxDiff": 40
+        },
+        {
+          "channelsOver1": 5,
+          "id": "experimental-soft-irregular",
+          "maxDiff": 3
+        },
+        {
+          "channelsOver1": 5475,
+          "id": "tanda-texture-06",
+          "maxDiff": 228
+        },
+        {
+          "channelsOver1": 216,
+          "id": "aotz-058-fur",
+          "maxDiff": 9
+        },
+        {
+          "channelsOver1": 132,
+          "id": "aotz-059-fur2",
+          "maxDiff": 11
+        },
+        {
+          "channelsOver1": 1114,
+          "id": "dirty-dirty-knife",
+          "maxDiff": 29
+        },
+        {
+          "channelsOver1": 1,
+          "id": "dirty-fx-4-liner",
+          "maxDiff": 2
+        },
+        {
+          "channelsOver1": 810,
+          "id": "dirty-fx-dashes",
+          "maxDiff": 182
+        }
+      ],
+      "worst": 228
+    },
+    {
+      "brushes": 312,
+      "case": "erase",
+      "failed": 14,
+      "failures": [
+        {
+          "channelsOver1": 37,
+          "id": "dieterle-dissolver",
+          "maxDiff": 23
+        },
+        {
+          "channelsOver1": 89,
+          "id": "dieterle-eraser",
+          "maxDiff": 82
+        },
+        {
+          "channelsOver1": 64,
+          "id": "dieterle-wateryflatbrush",
+          "maxDiff": 27
+        },
+        {
+          "channelsOver1": 10350,
+          "id": "experimental-fur",
+          "maxDiff": 101
+        },
+        {
+          "channelsOver1": 2521,
+          "id": "tanda-oil-01-clean",
+          "maxDiff": 208
+        },
+        {
+          "channelsOver1": 2670,
+          "id": "tanda-oil-01-paint",
+          "maxDiff": 208
+        },
+        {
+          "channelsOver1": 2121,
+          "id": "tanda-oil-03-clean",
+          "maxDiff": 208
+        },
+        {
+          "channelsOver1": 2121,
+          "id": "tanda-oil-03-paint",
+          "maxDiff": 208
+        },
+        {
+          "channelsOver1": 4539,
+          "id": "tanda-texture-06",
+          "maxDiff": 138
+        },
+        {
+          "channelsOver1": 5668,
+          "id": "aotz-058-fur",
+          "maxDiff": 208
+        },
+        {
+          "channelsOver1": 5668,
+          "id": "aotz-059-fur2",
+          "maxDiff": 208
+        },
+        {
+          "channelsOver1": 471,
+          "id": "dirty-blocky-eraser",
+          "maxDiff": 33
+        },
+        {
+          "channelsOver1": 5775,
+          "id": "dirty-crosshatch-blender",
+          "maxDiff": 155
+        },
+        {
+          "channelsOver1": 9110,
+          "id": "dirty-nervous-crosshatch",
+          "maxDiff": 184
+        }
+      ],
+      "worst": 208
+    },
+    {
+      "brushes": 22,
+      "case": "top",
+      "failed": 0,
+      "failures": [],
+      "worst": 1
+    }
+  ],
+  "failedTotal": 53,
+  "lift": "Same"
+}

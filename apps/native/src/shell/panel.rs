@@ -2455,7 +2455,7 @@ mod tests {
         );
         h.save("panel-brushes");
         // a search finds brushes in every category
-        h.s.panel.picker.query = "marker".into();
+        h.s.panel.picker.query = "quick marker".into();
         h.pass();
         h.pass();
         assert!(

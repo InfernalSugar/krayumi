@@ -524,6 +524,29 @@ impl PaintCanvas {
         self.inner.set_strands(count, spread, wobble, taper);
     }
 
+    /// Settle the next strokes as watercolour: wet edge (the middle dries paler than the
+    /// rim), bleed (paint creeps out past the stroke) and granulation (speckled
+    /// pigment), each 0–1; all 0 for plain strokes. Not for line strokes.
+    #[wasm_bindgen(js_name = setWash)]
+    pub fn set_wash(&mut self, edge: f32, bleed: f32, granulation: f32) {
+        self.inner.set_wash(edge, bleed, granulation);
+    }
+
+    /// Paint the next strokes as stamps: one dab of the brush's tip picture where the
+    /// stroke starts, at the brush's size; a drag sizes and turns it.
+    #[wasm_bindgen(js_name = setTipHeading)]
+    /// Turn the next strokes' tip pictures with the pen's heading, all the way round,
+    /// `offset` degrees off it (0: the picture's left–right along the stroke); NaN: off.
+    pub fn set_tip_heading(&mut self, offset: f32) {
+        self.inner
+            .set_tip_heading(Some(offset).filter(|o| o.is_finite()));
+    }
+
+    #[wasm_bindgen(js_name = setStamp)]
+    pub fn set_stamp(&mut self, on: bool) {
+        self.inner.set_stamp(on);
+    }
+
     /// Preview a gradient from (x0, y0) to (x1, y1), colours sRGB 0–1 with alpha.
     #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = gradientPreview)]
