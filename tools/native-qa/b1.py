@@ -275,6 +275,20 @@ def scenario_budgets(out):
     n = sum(f.get("hold", 1) for f in json.loads(zipfile.ZipFile(project).read("manifest.json"))["timeline"]["frames"]) - 1
     for hz in (165, 60):
         shutil.copy(project, copy)
+        # where the canvas is in the window (the app's --stats): strokes stay well inside the
+        # document shown in it (the canvas card's middle; a 16:9 document fits its height)
+        m = cw.Mutter(out, hz)
+        try:
+            probe = cw.App(binary, m, out, f"b1-probe-{hz}", 2, "animate",
+                           env={"PENCILPILOT_NO_SOUND": "1", "PENCILPILOT_RELAY": "off", **phase6.NOWHERE})
+            cx, cy, cw_, ch = probe.wait()["canvasRect"]
+        finally:
+            m.stop()
+        mid = (cx + cw_ / 2, cy + ch / 2)
+        half_w = min(cw_, ch * 16 / 9) * 0.35
+        half_h = ch * 0.35
+        res.setdefault("strokeArea", [round(mid[0] - half_w), round(mid[1] - half_h),
+                                      round(mid[0] + half_w), round(mid[1] + half_h)])
         m = cw.Mutter(out, hz)
         try:
             app = cw.App(binary, m, out, f"b1-budget-{hz}", 30, "animate",
@@ -282,7 +296,7 @@ def scenario_budgets(out):
                               "PENCILPILOT_RELAY": "off", **phase6.NOWHERE})
             time.sleep(1.8)
             inp = cw.Input()
-            inp.to(560, 330)
+            inp.to(*mid)
             pss_empty = app.pss_kib()
             inp.key("Control_L", True); inp.key("o"); inp.key("Control_L", False)
             time.sleep(4.0)
@@ -309,9 +323,10 @@ def scenario_budgets(out):
             # drawing
             td0 = cw.mono_ns()
             k = 0
+            x0, y0, x1, y1 = res["strokeArea"]
             while cw.mono_ns() - td0 < 4e9:
-                y = 200 + (k % 25) * 16
-                inp.drag(cw.line((220, y), (880, y + 40), 200), 0.002)
+                y = y0 + (k % 25) * (y1 - y0 - 20) / 25
+                inp.drag(cw.line((x0, y), (x1, y + 20), 200), 0.002)
                 k += 1
             td1 = cw.mono_ns()
             time.sleep(0.5)

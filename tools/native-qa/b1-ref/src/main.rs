@@ -1198,6 +1198,21 @@ fn make(w: u32, h: u32, anim: bool) -> Made {
             }
             cut_tracks.insert(id, ex);
         }
+        // adjustment layers have no drawings: a mask of theirs is kept with the layer
+        // (`layerMasks`, as to_project writes it since Phase 7 batch 1)
+        for l in &layers {
+            if l["adjust"].is_null() {
+                continue;
+            }
+            if let Some(mk) = mask_of(&m.c, l) {
+                let refs = p.put_mask(&mk).unwrap();
+                if !refs.is_empty() {
+                    p.manifest
+                        .layer_masks
+                        .insert(l["id"].as_u64().unwrap() as u32, refs);
+                }
+            }
+        }
         let wav = tiny_wav();
         let file = p.put_audio(&wav, "wav").unwrap();
         let scenes = vec![Scene {
@@ -1318,7 +1333,9 @@ fn open_as_app(p: &Project) -> OpenedApp {
                 let (r, mk) = p.drawing(d).unwrap();
                 (if anim { zeros.clone() } else { r }, mk)
             }
-            None => (zeros.clone(), None),
+            // (a layer with no drawing there: an adjustment layer's mask is kept with the
+            // layer, `layerMasks`, as from_project reads it)
+            None => (zeros.clone(), p.layer_mask(l.id).unwrap_or(None)),
         };
         let id = if let Some(spec) = &l.adjust {
             let a = &adj[ai];
