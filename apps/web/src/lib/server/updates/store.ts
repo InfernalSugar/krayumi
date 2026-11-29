@@ -236,12 +236,13 @@ export async function releaseFile(
 }
 
 /** The updater's manifest (Tauri's "static JSON" format), download links under `base`. */
-export function updaterManifest(r: Release, base: string) {
+/** Tauri's updater manifest for a release, its links under `prefix` (a channel's own). */
+export function updaterManifest(r: Release, base: string, prefix = '/updates') {
 	const platforms: Record<string, { signature: string; url: string }> = {};
 	for (const [key, p] of Object.entries(r.platforms)) {
 		platforms[key] = {
 			signature: p.signature,
-			url: `${base}/updates/download/${r.version}/${encodeURIComponent(p.file)}`
+			url: `${base}${prefix}/download/${r.version}/${encodeURIComponent(p.file)}`
 		};
 	}
 	return { version: r.version, notes: r.notes, pub_date: r.pub_date, platforms };

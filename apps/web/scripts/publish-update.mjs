@@ -20,11 +20,20 @@ const { values, positionals } = parseArgs({
 		version: { type: 'string' },
 		notes: { type: 'string' },
 		arch: { type: 'string', default: '' },
+		// a channel of its own (native-beta: the native app's beta), not the main releases
+		channel: { type: 'string', default: '' },
 		'dry-run': { type: 'boolean', default: false }
 	},
 	allowPositionals: true
 });
-const base = (process.env.UPDATES_URL ?? '').replace(/\/+$/, '');
+const site = (process.env.UPDATES_URL ?? '').replace(/\/+$/, '');
+if (values.channel && !/^[a-z0-9-]+$/.test(values.channel)) {
+	console.error(`a channel's name: ${values.channel}`);
+	process.exit(2);
+}
+// (the API under the channel's routes when there is one)
+const updates = `${site}/updates${values.channel ? `/${values.channel}` : ''}`;
+const base = site;
 const token = process.env.UPDATES_TOKEN ?? '';
 const [folder] = positionals;
 if (!values.version || !folder || (!values['dry-run'] && (!base || !token))) {
@@ -93,7 +102,7 @@ for (const path of files) {
 		`${values['dry-run'] ? 'would upload' : 'uploading'} ${name} (${(size / 1048576).toFixed(1)} MB)`
 	);
 	if (!values['dry-run']) {
-		const r = await fetch(`${base}/updates/api/blobs`, {
+		const r = await fetch(`${updates}/api/blobs`, {
 			method: 'PUT',
 			headers: {
 				Authorization: `Bearer ${token}`,
@@ -122,10 +131,10 @@ if (!Object.keys(release.platforms).length)
 console.log(`platforms: ${Object.keys(release.platforms).sort().join(', ')}`);
 if (values['dry-run']) process.exit(0);
 
-const r = await fetch(`${base}/updates/api/releases`, {
+const r = await fetch(`${updates}/api/releases`, {
 	method: 'POST',
 	headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
 	body: JSON.stringify(release)
 });
 if (!r.ok) throw new Error(`publishing: ${r.status} ${await r.text()}`);
-console.log(`published ${values.version}: ${base}/updates/latest.json`);
+console.log(`published ${values.version}: ${updates}/latest.json`);

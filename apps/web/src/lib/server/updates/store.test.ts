@@ -229,6 +229,44 @@ describe('over HTTP', () => {
 		expect((await fetch(`${base}/elsewhere`)).status).toBe(418);
 	});
 
+	it("keeps the native beta's releases apart, on their own channel", async () => {
+		const ch = `${base}/updates/native-beta`;
+		const put = await fetch(`${ch}/api/blobs`, {
+			method: 'PUT',
+			headers: { ...auth, 'X-Sha256': sha('native') },
+			body: 'native'
+		});
+		expect(put.status).toBe(200);
+		const pub = await fetch(`${ch}/api/releases`, {
+			method: 'POST',
+			headers: auth,
+			body: JSON.stringify({
+				version: '0.9.0-beta.1',
+				notes: 'n',
+				files: [{ name: 'PencilPilot_0.9.0-beta.1.AppImage', sha256: sha('native') }],
+				platforms: {
+					'linux-x86_64': { file: 'PencilPilot_0.9.0-beta.1.AppImage', signature: 'sig' }
+				}
+			})
+		});
+		expect(pub.status).toBe(200);
+		// the channel offers it, its link under the channel; the main releases don't
+		const latest = await (await fetch(`${ch}/latest.json`)).json();
+		expect(latest.version).toBe('0.9.0-beta.1');
+		const url = latest.platforms['linux-x86_64'].url;
+		expect(url).toContain('/updates/native-beta/download/0.9.0-beta.1/');
+		expect(await (await fetch(url)).text()).toBe('native');
+		const rel = await (await fetch(`${ch}/release.json`)).json();
+		expect(rel.files[0].url).toContain('/updates/native-beta/download/');
+		expect((await fetch(`${base}/updates/latest.json`)).status).toBe(404);
+		expect(
+			(await fetch(`${base}/updates/download/0.9.0-beta.1/PencilPilot_0.9.0-beta.1.AppImage`))
+				.status
+		).toBe(404);
+		// a name that isn't a channel is nothing
+		expect((await fetch(`${base}/updates/nightly/latest.json`)).status).toBe(404);
+	});
+
 	it('turns away uploads without the token', async () => {
 		const r = await fetch(`${base}/updates/api/blobs`, { method: 'PUT', body: 'x' });
 		expect(r.status).toBe(401);
