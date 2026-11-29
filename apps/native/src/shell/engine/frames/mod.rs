@@ -103,7 +103,6 @@ pub mod ops {
 /// Onion skin's colours (before, after) and the nearest one's opacity.
 const ONION_BEFORE: u32 = 0xE0453A;
 const ONION_AFTER: u32 = 0x22A05A;
-const ONION_OPACITY: f32 = 0.6;
 /// An opacity drag is one undo step: it's recorded once the slider rests this long.
 const OPACITY_SETTLES: Duration = Duration::from_millis(300);
 
