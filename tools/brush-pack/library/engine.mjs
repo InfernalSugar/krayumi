@@ -1,0 +1,300 @@
+// The brush library's tooling, shared by build.mjs and qa.mjs: the paint engine (WASM,
+// as the website runs it), the library's packs and pictures, a brush's settings applied
+// to a canvas, and pictures in and out of PNG.
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { deflateSync, inflateSync } from 'node:zlib';
+import { engine, png } from '../pencilpilot.mjs';
+
+export const ROOT = resolve(import.meta.dirname, '../../..');
+export const BRUSHES = join(ROOT, 'apps/web/static/brushes');
+export { engine, png };
+
+const { ALL_PACKS } = await import('./packs/index.ts');
+const { SHARED_TEXTURES } = await import('./textures.ts');
+
+/** as NO_TEXTURE in packages/paint/src/brush-textures.ts */
+export const NO_TEXTURE = {
+	grain: null,
+	grainScale: 1,
+	grainStrength: 0.7,
+	tip: null,
+	dual: null,
+	dualSize: 0.35,
+	dualScatter: 0.8,
+	dualCount: 3
+};
+
+const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/**
+ * The library, checked: every pack and brush id well-formed and unique, every brush
+ * named once, every picture a brush uses known. `only`: just these packs' brushes.
+ */
+export function library(only) {
+	const packs = ALL_PACKS.filter((p) => !only || only.includes(p.id));
+	if (only) for (const id of only) if (!packs.some((p) => p.id === id)) throw new Error(`no pack ${id}`);
+	const textures = new Map();
+	for (const t of [...SHARED_TEXTURES, ...ALL_PACKS.flatMap((p) => p.textures ?? [])]) {
+		if (!ID.test(t.id)) throw new Error(`texture id ${t.id}: a-z 0-9 -`);
+		if (textures.has(t.id)) throw new Error(`texture ${t.id} defined twice`);
+		if (t.id.startsWith('pic-')) throw new Error(`texture ${t.id}: pic- is for the picture packs`);
+		textures.set(t.id, t);
+	}
+	const pics = new Set(
+		JSON.parse(readFileSync(join(BRUSHES, 'textures/manifest.json'), 'utf8')).map((e) => e.id)
+	);
+	const ids = new Set();
+	const names = new Map();
+	const brushes = [];
+	for (const p of ALL_PACKS) {
+		if (!ID.test(p.id)) throw new Error(`pack id ${p.id}: a-z 0-9 -`);
+		for (const b of p.brushes) {
+			if (!ID.test(b.id)) throw new Error(`brush id ${b.id}: a-z 0-9 -`);
+			if (!p.id.startsWith('studio-') && !b.id.startsWith(`${p.id}-`))
+				throw new Error(`${b.id}: ids in pack ${p.id} start "${p.id}-"`);
+			if (ids.has(b.id)) throw new Error(`brush ${b.id} twice`);
+			ids.add(b.id);
+			const n = b.name.toLowerCase();
+			if (names.has(n)) throw new Error(`"${b.name}" is the name of ${names.get(n)} and ${b.id}`);
+			names.set(n, b.id);
+			for (const k of ['grain', 'tip', 'dual']) {
+				const t = b.texture?.[k];
+				if (t && !textures.has(t) && !pics.has(t)) throw new Error(`${b.id}: no picture ${t}`);
+			}
+			if (!only || only.includes(p.id)) brushes.push({ ...b, pack: p.id });
+		}
+	}
+	return { packs, allPacks: ALL_PACKS, brushes, textures, pics };
+}
+
+/** an 8-bit grey PNG: its pixels */
+export function greyPng(buf) {
+	let pos = 8;
+	let w = 0;
+	let h = 0;
+	const idat = [];
+	while (pos < buf.length) {
+		const len = buf.readUInt32BE(pos);
+		const type = buf.toString('ascii', pos + 4, pos + 8);
+		const data = buf.subarray(pos + 8, pos + 8 + len);
+		if (type === 'IHDR') {
+			[w, h] = [data.readUInt32BE(0), data.readUInt32BE(4)];
+			if (data[8] !== 8 || data[9] !== 0 || data[12] !== 0) throw new Error('not 8-bit grey');
+		} else if (type === 'IDAT') idat.push(data);
+		pos += 12 + len;
+	}
+	const raw = inflateSync(Buffer.concat(idat));
+	const px = new Uint8Array(w * h);
+	for (let y = 0; y < h; y++) {
+		const f = raw[y * (w + 1)];
+		for (let x = 0; x < w; x++) {
+			const r = raw[y * (w + 1) + 1 + x];
+			const a = x > 0 ? px[y * w + x - 1] : 0;
+			const b = y > 0 ? px[(y - 1) * w + x] : 0;
+			const c = x > 0 && y > 0 ? px[(y - 1) * w + x - 1] : 0;
+			const p = a + b - c;
+			const [pa, pb, pc] = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - c)];
+			const pred = [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][f];
+			px[y * w + x] = (r + pred) & 255;
+		}
+	}
+	return { w, h, px };
+}
+
+const CRC = Array.from({ length: 256 }, (_, n) => {
+	let c = n;
+	for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+	return c >>> 0;
+});
+function chunk(type, data) {
+	const t = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+	let c = 0xffffffff;
+	for (const x of t) c = CRC[(c ^ x) & 0xff] ^ (c >>> 8);
+	const len = Buffer.alloc(4);
+	len.writeUInt32BE(data.length);
+	const sum = Buffer.alloc(4);
+	sum.writeUInt32BE((c ^ 0xffffffff) >>> 0);
+	return Buffer.concat([len, t, sum]);
+}
+
+/** grey pixels → an 8-bit grey PNG (each row filtered "up", which suits noise and shapes) */
+export function encodeGrey(w, h, px) {
+	const raw = Buffer.alloc((w + 1) * h);
+	for (let y = 0; y < h; y++) {
+		raw[y * (w + 1)] = y ? 2 : 0;
+		for (let x = 0; x < w; x++)
+			raw[y * (w + 1) + 1 + x] = y ? (px[y * w + x] - px[(y - 1) * w + x]) & 255 : px[x];
+	}
+	const ihdr = Buffer.alloc(13);
+	ihdr.writeUInt32BE(w, 0);
+	ihdr.writeUInt32BE(h, 4);
+	ihdr.set([8, 0, 0, 0, 0], 8);
+	return Buffer.concat([
+		Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+		chunk('IHDR', ihdr),
+		chunk('IDAT', deflateSync(raw, { level: 9 })),
+		chunk('IEND', Buffer.alloc(0))
+	]);
+}
+
+/** Pictures by id, drawn or read once: the library's and the app's picture textures. */
+export function pictures(lib) {
+	const cache = new Map();
+	const files = new Map(
+		JSON.parse(readFileSync(join(BRUSHES, 'textures/manifest.json'), 'utf8')).map((e) => [
+			e.id,
+			e.file
+		])
+	);
+	return (id) => {
+		if (cache.has(id)) return cache.get(id);
+		let p;
+		const def = lib.textures.get(id);
+		if (def) {
+			const px = def.draw();
+			if (px.length !== def.size * def.size) throw new Error(`${id}: picture is not ${def.size}²`);
+			p = { w: def.size, h: def.size, px };
+		} else if (files.has(id)) p = greyPng(readFileSync(join(BRUSHES, 'textures', files.get(id))));
+		else throw new Error(`no picture ${id}`);
+		cache.set(id, p);
+		return p;
+	};
+}
+
+/** a brush's .myb: its base with the brush's settings (settings MyPaint has but the base lacks are added) */
+const EXTRA = new Set(['snap_to_pixel', 'posterize', 'posterize_num', 'paint_mode', 'pressure_gain_log']);
+const bases = new Map();
+export function makeMyb(b, notes) {
+	if (!bases.has(b.base)) bases.set(b.base, readFileSync(join(BRUSHES, `${b.base}.myb`), 'utf8'));
+	const myb = JSON.parse(bases.get(b.base));
+	for (const [k, [value, inputs]] of Object.entries(b.set)) {
+		if (!myb.settings[k] && !EXTRA.has(k)) throw new Error(`${b.id}: no setting ${k}`);
+		if (!Number.isFinite(value)) throw new Error(`${b.id}: ${k} is not a number`);
+		myb.settings[k] = { base_value: value, inputs: inputs ?? {} };
+	}
+	myb.description = `${b.name}: ${b.description}`;
+	myb.notes = notes ?? `PencilPilot brush library, from ${b.base} (CC0).`;
+	myb.parent_brush_name = '';
+	return myb;
+}
+
+/** apply brush settings `t` (merged over NO_TEXTURE) to `paint`'s next strokes */
+export function style(paint, t, pic, ids) {
+	const id = (name) => {
+		if (!name) return 0;
+		if (!ids.has(name)) {
+			const p = pic(name);
+			ids.set(name, ids.size + 1);
+			paint.setTexture(ids.get(name), p.w, p.h, p.px);
+		}
+		return ids.get(name);
+	};
+	paint.setDabStyle(
+		id(t.grain),
+		t.grainScale,
+		t.grain ? t.grainStrength : 0,
+		id(t.tip),
+		id(t.dual),
+		t.dualSize,
+		t.dualScatter,
+		t.dualCount
+	);
+	const s = t.strands;
+	if (s && s.count >= 2) paint.setStrands(s.count, s.spread, s.wobble, s.taper);
+	else paint.setStrands(0, 0, 0, 0);
+	const w = t.wash;
+	paint.setWash(w?.edge ?? 0, w?.bleed ?? 0, w?.granulation ?? 0);
+	paint.setStamp(t.stamp === true);
+}
+
+/** the brush's settings with the defaults filled in */
+export const settingsOf = (b) => ({ ...NO_TEXTURE, ...b.texture });
+
+/** set `brush` to a size factor (the engine's size scale is log2 onto a natural-log radius) */
+export function sizeFactor(brush, f) {
+	brush.setSizeScale(1);
+	brush.setSizeScale(2 ** Math.log(f));
+}
+
+/**
+ * A brush's picture, `W` × `H` RGBA: an S stroke (light → firm → light) at a size that
+ * fits, or a few taps for a stamp; blenders and erasers over coloured bands.
+ */
+export function preview(e, b, src, pic, { W = 128, H = 128, colour = [22, 22, 26] } = {}) {
+	const t = settingsOf(b);
+	const draw = (bands) => {
+		const brush = new e.PaintBrush(src);
+		const paint = new e.PaintCanvas(W, H);
+		try {
+			if (bands) {
+				const band = new e.PaintBrush(readFileSync(join(BRUSHES, 'deevad-liner.myb'), 'utf8'));
+				band.setOpacity(1);
+				sizeFactor(band, (H * 0.09) / band.radius());
+				for (const [k, c] of [
+					[0.25, [216, 96, 74]],
+					[0.5, [74, 127, 216]],
+					[0.75, [232, 192, 74]]
+				]) {
+					band.setColor(...c);
+					paint.beginStroke();
+					for (let i = 0; i <= 40; i++) paint.strokeTo(band, -10 + (i / 40) * (W + 20), H * k, 1, 0, 0, 0.012);
+					paint.endStroke(band);
+				}
+				band.free();
+			}
+			brush.setColor(...colour);
+			brush.setOpacity(1);
+			style(paint, t, pic, new Map());
+			if (t.stamp) {
+				for (const [x, y, size, a] of [
+					[0.27, 0.3, 0.17, -0.4],
+					[0.7, 0.36, 0.23, 0.3],
+					[0.38, 0.75, 0.2, 0.2]
+				]) {
+					paint.beginStroke();
+					for (let i = 0; i <= 6; i++) {
+						const d = (size * W * i) / 6;
+						paint.strokeTo(brush, x * W + Math.cos(a) * d, y * H + Math.sin(a) * d, 1, 0, 0, 0.01);
+					}
+					paint.endStroke(brush);
+				}
+			} else {
+				const s = t.strands && t.strands.count >= 2 ? 1 + t.strands.spread * 0.5 : 1;
+				sizeFactor(brush, Math.min(1, (H * 0.13) / (brush.radius() * s)));
+				const r = Math.min(H * 0.25, brush.radius() * 1.5 * s);
+				const m = 14 + r;
+				paint.beginStroke();
+				for (let i = 0; i <= 90; i++) {
+					const k = i / 90;
+					paint.strokeTo(
+						brush,
+						m + k * (W - 2 * m) + Math.sin(k * Math.PI * 2) * W * 0.12,
+						H - m - k * (H - 2 * m),
+						0.08 + 0.92 * Math.sin(k * Math.PI),
+						0,
+						0,
+						0.012
+					);
+				}
+				paint.endStroke(brush);
+			}
+			paint.flush();
+			return new Uint8Array(e.memory.buffer, paint.rgbaPtr(), W * H * 4).slice();
+		} finally {
+			paint.free();
+			brush.free();
+		}
+	};
+	let px = draw(false);
+	let ink = 0;
+	// (the canvas starts as white paper: ink is what isn't)
+	for (let i = 0; i < px.length; i += 4)
+		if (px[i + 3] > 24 && Math.min(px[i], px[i + 1], px[i + 2]) < 235) ink++;
+	if (ink < 40) {
+		px = draw(true);
+		// (it leaves nothing on bare paper: a blender or an eraser)
+		px.bands = true;
+	}
+	return px;
+}

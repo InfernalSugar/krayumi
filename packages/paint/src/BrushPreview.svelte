@@ -4,7 +4,13 @@
 	 * back. It draws as the canvas does (designed size, full opacity, its texture).
 	 */
 	import { brushFromSource, loadEngine, PaintCanvas } from './brushes';
-	import { stampOn, strandsOn, styleStrokes, type BrushTexture } from './brush-textures';
+	import {
+		onTextures,
+		stampOn,
+		strandsOn,
+		styleStrokes,
+		type BrushTexture
+	} from './brush-textures';
 
 	let {
 		myb,
@@ -93,7 +99,11 @@
 	}
 
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	// (drawn again when a library picture the brush uses arrives)
+	let pictures = $state(0);
+	$effect(() => onTextures(() => pictures++));
 	$effect(() => {
+		void pictures;
 		const args = [
 			myb,
 			texture ? $state.snapshot(texture) : null,

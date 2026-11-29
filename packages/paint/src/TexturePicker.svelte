@@ -6,6 +6,7 @@
 	import {
 		allTextures,
 		onTextures,
+		loadAllPictures,
 		saveTexture,
 		type BrushTexture,
 		type Texture
@@ -23,6 +24,8 @@
 
 	let version = $state(0);
 	$effect(() => onTextures(() => version++));
+	// (the brush library's pictures load when first used: here, all of them)
+	$effect(() => void loadAllPictures());
 	const textures = $derived.by(() => {
 		void version;
 		return allTextures();

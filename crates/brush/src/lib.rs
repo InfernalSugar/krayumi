@@ -210,6 +210,8 @@ pub struct UndoSurface {
     probe: Option<Vec<f32>>,
     /// a strand tapering (see [`strands`]): its dabs drawn smaller and lighter
     taper: Option<strands::Taper>,
+    /// a textured dab's pixels before it (kept to save allocating one a dab)
+    dab_before: Vec<[u16; 4]>,
 }
 
 impl UndoSurface {
@@ -317,42 +319,60 @@ impl TiledSurface for UndoSurface {
         let r = dab.radius + 2.0;
         let (x0, y0) = ((dab.x - r).floor() as i64, (dab.y - r).floor() as i64);
         let (x1, y1) = ((dab.x + r).ceil() as i64, (dab.y + r).ceil() as i64);
-        let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
+        let w = (x1 - x0) as usize;
         let ts = TILE_SIZE as i64;
-        let px_at = |s: &Self, x: i64, y: i64| -> [u16; 4] {
-            s.tiles
-                .get(&(x.div_euclid(ts) as i32, y.div_euclid(ts) as i32))
-                .map_or([0; 4], |t| {
-                    t[y.rem_euclid(ts) as usize][x.rem_euclid(ts) as usize]
-                })
-        };
-        let mut before = Vec::with_capacity(w * h);
-        for y in y0..y1 {
-            for x in x0..x1 {
-                before.push(px_at(self, x, y));
+        // the tiles the dab covers, each looked up once (not once a pixel): the pixels
+        // under the dab before it, then its change at each scaled by the texture
+        let (tx0, ty0) = (x0.div_euclid(ts), y0.div_euclid(ts));
+        let (tx1, ty1) = ((x1 - 1).div_euclid(ts), (y1 - 1).div_euclid(ts));
+        let mut before = std::mem::take(&mut self.dab_before);
+        before.clear();
+        before.resize(w * (y1 - y0) as usize, [0; 4]);
+        for ty in ty0..=ty1 {
+            for tx in tx0..=tx1 {
+                let Some(t) = self.tiles.get(&(tx as i32, ty as i32)) else {
+                    continue;
+                };
+                let (ya, yb) = ((ty * ts).max(y0), ((ty + 1) * ts).min(y1));
+                let (xa, xb) = ((tx * ts).max(x0), ((tx + 1) * ts).min(x1));
+                for y in ya..yb {
+                    let row = &t[(y - ty * ts) as usize];
+                    let at = (y - y0) as usize * w;
+                    before[at + (xa - x0) as usize..at + (xb - x0) as usize]
+                        .copy_from_slice(&row[(xa - tx * ts) as usize..(xb - tx * ts) as usize]);
+                }
             }
         }
         if !hokusai::brushmodes::draw_dab_default(self, dab) {
+            self.dab_before = before;
             return false;
         }
         let stamps = style.stamps(dab);
-        for y in y0..y1 {
-            for x in x0..x1 {
-                let key = (x.div_euclid(ts) as i32, y.div_euclid(ts) as i32);
-                let Some(tile) = self.tiles.get_mut(&key) else {
+        for ty in ty0..=ty1 {
+            for tx in tx0..=tx1 {
+                let Some(tile) = self.tiles.get_mut(&(tx as i32, ty as i32)) else {
                     continue;
                 };
-                let p = &mut tile[y.rem_euclid(ts) as usize][x.rem_euclid(ts) as usize];
-                let b = before[(y - y0) as usize * w + (x - x0) as usize];
-                if *p == b {
-                    continue;
-                }
-                let f = style.factor(dab, &stamps, x as f32 + 0.5, y as f32 + 0.5);
-                if f < 0.999 {
-                    *p = lerp_px(b, *p, f);
+                let (ya, yb) = ((ty * ts).max(y0), ((ty + 1) * ts).min(y1));
+                let (xa, xb) = ((tx * ts).max(x0), ((tx + 1) * ts).min(x1));
+                for y in ya..yb {
+                    let row = &mut tile[(y - ty * ts) as usize];
+                    let at = (y - y0) as usize * w;
+                    for x in xa..xb {
+                        let p = &mut row[(x - tx * ts) as usize];
+                        let b = before[at + (x - x0) as usize];
+                        if *p == b {
+                            continue;
+                        }
+                        let f = style.factor(dab, &stamps, x as f32 + 0.5, y as f32 + 0.5);
+                        if f < 0.999 {
+                            *p = lerp_px(b, *p, f);
+                        }
+                    }
                 }
             }
         }
+        self.dab_before = before;
         true
     }
 }
@@ -586,6 +606,7 @@ impl Clone for UndoSurface {
             dab_no: 0,
             probe: None,
             taper: None,
+            dab_before: Vec::new(),
         }
     }
 }
@@ -957,6 +978,9 @@ impl Painter {
     /// redraws couldn't do it the same way).
     pub fn set_wash(&mut self, edge: f32, bleed: f32, granulation: f32) {
         self.wash = wash::Wash::new(edge, bleed, granulation);
+        if self.wash.is_some() {
+            wash::warm();
+        }
     }
 
     /// The wash the next strokes settle with (None: they don't).
@@ -5293,12 +5317,45 @@ impl Painter {
             .iter()
             .all(|s| s.tile.is_none() && s.adjust.is_none());
         let mut px = Vec::with_capacity(((px1 - cx0) * (py1 - cy0)) as usize);
+        let paper8 = paper_rgb.map(|v| (v * 255.0).round() as u8);
+        // the usual case while drawing: one plain layer over the paper (what
+        // `composite_pixel_on` does for it, without its per-pixel generality)
+        let plain = match sources.as_slice() {
+            [s] if s.adjust.is_none()
+                && s.mask.is_none()
+                && !s.clip
+                && s.visible
+                && s.blend == Blend::Normal =>
+            {
+                s.tile.map(|t| (t, s.opacity))
+            }
+            _ => None,
+        };
         for y in cy0..py1 {
+            let row = (y - py0) as usize;
+            if let Some((t, op)) = plain {
+                for x in cx0..px1 {
+                    let p = t[row][(x - px0) as usize];
+                    px.push(if p[3] == 0 {
+                        paper8
+                    } else {
+                        let (c, a) = unpremul_srgb(p);
+                        let a = a * op;
+                        let mut o = [0u8; 3];
+                        for i in 0..3 {
+                            let v = paper_rgb[i] + (c[i] - paper_rgb[i]) * a;
+                            o[i] = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                        }
+                        o
+                    });
+                }
+                continue;
+            }
             for x in cx0..px1 {
                 px.push(if paper {
-                    paper_rgb.map(|v| (v * 255.0).round() as u8)
+                    paper8
                 } else {
-                    composite_pixel_on(&sources, (y - py0) as usize, (x - px0) as usize, paper_rgb)
+                    composite_pixel_on(&sources, row, (x - px0) as usize, paper_rgb)
                 });
             }
         }

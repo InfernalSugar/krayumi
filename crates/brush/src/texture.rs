@@ -31,16 +31,34 @@ impl Gray {
     }
 
     /// Bilinear sample at texel (x, y), repeating the picture.
+    #[inline]
     pub fn wrap(&self, x: f32, y: f32) -> f32 {
-        let (w, h) = (self.w as i64, self.h as i64);
         let (fx, fy) = (x - 0.5, y - 0.5);
         let (x0, y0) = (fx.floor(), fy.floor());
         let (tx, ty) = (fx - x0, fy - y0);
         let (x0, y0) = (x0 as i64, y0 as i64);
-        let s = |x: i64, y: i64| self.at(x.rem_euclid(w), y.rem_euclid(h));
-        let top = s(x0, y0) * (1.0 - tx) + s(x0 + 1, y0) * tx;
-        let bottom = s(x0, y0 + 1) * (1.0 - tx) + s(x0 + 1, y0 + 1) * tx;
-        top * (1.0 - ty) + bottom * ty
+        let (w, h) = (self.w as i64, self.h as i64);
+        // (grains are 128 or 256 px: wrapping is a mask, not a division)
+        let (xa, xb, ya, yb) = if self.w.is_power_of_two() && self.h.is_power_of_two() {
+            (
+                x0 & (w - 1),
+                (x0 + 1) & (w - 1),
+                y0 & (h - 1),
+                (y0 + 1) & (h - 1),
+            )
+        } else {
+            (
+                x0.rem_euclid(w),
+                (x0 + 1).rem_euclid(w),
+                y0.rem_euclid(h),
+                (y0 + 1).rem_euclid(h),
+            )
+        };
+        let (ra, rb) = (ya as usize * self.w as usize, yb as usize * self.w as usize);
+        let p = |i: usize| self.px[i] as f32;
+        let top = p(ra + xa as usize) * (1.0 - tx) + p(ra + xb as usize) * tx;
+        let bot = p(rb + xa as usize) * (1.0 - tx) + p(rb + xb as usize) * tx;
+        (top * (1.0 - ty) + bot * ty) * (1.0 / 255.0)
     }
 
     /// Bilinear sample at (u, v) in 0–1 over the whole picture; 0 outside.

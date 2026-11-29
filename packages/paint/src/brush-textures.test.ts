@@ -158,7 +158,7 @@ describe('picture textures that come with the app', () => {
 		expect(
 			readPictureList([
 				good,
-				{ ...good, id: 'kr-tip-rake' },
+				{ ...good, id: 'Kr tip/rake' },
 				{ ...good, kind: 'stamp' },
 				{ ...good, file: '../secret.png' },
 				{ ...good, w: 0 },
@@ -167,6 +167,18 @@ describe('picture textures that come with the app', () => {
 			])
 		).toEqual([good]);
 		expect(readPictureList({})).toEqual([]);
+	});
+
+	it('the brush library’s pictures are all usable, their files there and the sizes they say', async () => {
+		const { readFileSync } = await import('node:fs');
+		const dir = new URL('../../../apps/web/static/brushes/gen/', import.meta.url);
+		const raw = JSON.parse(readFileSync(new URL('manifest.json', dir), 'utf8'));
+		const list = readPictureList(raw);
+		expect(list).toHaveLength(raw.length);
+		for (const e of list) {
+			const png = readFileSync(new URL(e.file, dir));
+			expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([e.w, e.h]);
+		}
 	});
 
 	it('the list the tool made is all usable, its files there and the sizes they say', async () => {

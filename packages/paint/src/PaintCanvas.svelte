@@ -210,6 +210,7 @@
 		strandsReach,
 		strandStrokes,
 		settleStrokes,
+		onTextures,
 		paintsPixelsOnly,
 		textureById,
 		type BrushTexture
@@ -1323,6 +1324,13 @@
 		if (!ready || !paint) return;
 		untrack(() => setDabStyle(t));
 	});
+	// a library picture the brush uses arrived (they load when first asked for)
+	$effect(() =>
+		onTextures(() => {
+			// (a stroke under way keeps the style it started with: the engine copies it)
+			if (ready && paint) setDabStyle(brushTexture);
+		})
+	);
 
 	// ---- view: zoom, pan, rotate, mirror (only how it's shown, never the drawing) ----
 

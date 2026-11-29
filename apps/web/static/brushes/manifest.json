@@ -7,30 +7,6 @@
 			"name": "Animation"
 		},
 		{
-			"id": "studio-watercolour",
-			"name": "Watercolour washes"
-		},
-		{
-			"id": "studio-gouache",
-			"name": "Gouache & acrylic"
-		},
-		{
-			"id": "studio-dry",
-			"name": "Charcoal, pastel & crayon"
-		},
-		{
-			"id": "studio-lettering",
-			"name": "Lettering"
-		},
-		{
-			"id": "studio-texture",
-			"name": "Texture & shading"
-		},
-		{
-			"id": "studio-stamps",
-			"name": "Stamps"
-		},
-		{
 			"id": "pencils",
 			"name": "Pencils"
 		},
@@ -69,6 +45,36 @@
 		{
 			"id": "erasers",
 			"name": "Erasers"
+		},
+		{
+			"id": "studio-watercolour",
+			"name": "Watercolour washes",
+			"pack": true
+		},
+		{
+			"id": "studio-gouache",
+			"name": "Gouache & acrylic",
+			"pack": true
+		},
+		{
+			"id": "studio-dry",
+			"name": "Charcoal, pastel & crayon",
+			"pack": true
+		},
+		{
+			"id": "studio-lettering",
+			"name": "Lettering",
+			"pack": true
+		},
+		{
+			"id": "studio-texture",
+			"name": "Texture & shading",
+			"pack": true
+		},
+		{
+			"id": "studio-stamps",
+			"name": "Stamps",
+			"pack": true
 		}
 	],
 	"brushes": [
@@ -126,350 +132,656 @@
 			"name": "Wet wash",
 			"author": "PencilPilot",
 			"category": "studio-watercolour",
-			"preview": true
+			"pack": "studio-watercolour",
+			"preview": false,
+			"texture": {
+				"grain": "pic-acg-paper-5",
+				"grainScale": 1.5,
+				"grainStrength": 0.3,
+				"wash": {
+					"edge": 0.55,
+					"bleed": 0.25,
+					"granulation": 0.25
+				}
+			}
 		},
 		{
 			"id": "studio-round-watercolour",
 			"name": "Round watercolour",
 			"author": "PencilPilot",
 			"category": "studio-watercolour",
-			"preview": true
+			"pack": "studio-watercolour",
+			"preview": false,
+			"texture": {
+				"grain": "pic-acg-paper-5",
+				"grainScale": 1.5,
+				"grainStrength": 0.3,
+				"wash": {
+					"edge": 0.45,
+					"bleed": 0.12,
+					"granulation": 0.2
+				}
+			}
 		},
 		{
 			"id": "studio-flat-wash",
 			"name": "Flat wash",
 			"author": "PencilPilot",
 			"category": "studio-watercolour",
-			"preview": true
+			"pack": "studio-watercolour",
+			"preview": false,
+			"texture": {
+				"grain": "pic-acg-paper-5",
+				"grainScale": 1.5,
+				"grainStrength": 0.3,
+				"wash": {
+					"edge": 0.4,
+					"bleed": 0.08,
+					"granulation": 0.15
+				}
+			}
 		},
 		{
 			"id": "studio-bleeding-wash",
 			"name": "Bleeding wash",
 			"author": "PencilPilot",
 			"category": "studio-watercolour",
-			"preview": true
+			"pack": "studio-watercolour",
+			"preview": false,
+			"texture": {
+				"grain": "pic-acg-paper-5",
+				"grainScale": 1.5,
+				"grainStrength": 0.3,
+				"wash": {
+					"edge": 0.35,
+					"bleed": 0.85,
+					"granulation": 0.2
+				}
+			}
 		},
 		{
 			"id": "studio-granulating-wash",
 			"name": "Granulating wash",
 			"author": "PencilPilot",
 			"category": "studio-watercolour",
-			"preview": true
+			"pack": "studio-watercolour",
+			"preview": false,
+			"texture": {
+				"grain": "pic-oga-paper-2",
+				"grainScale": 1.2,
+				"grainStrength": 0.4,
+				"wash": {
+					"edge": 0.3,
+					"bleed": 0.2,
+					"granulation": 0.9
+				}
+			}
 		},
 		{
 			"id": "studio-dry-brush-watercolour",
 			"name": "Dry-brush watercolour",
 			"author": "PencilPilot",
 			"category": "studio-watercolour",
-			"preview": true
+			"pack": "studio-watercolour",
+			"preview": false,
+			"texture": {
+				"grain": "pic-acg-paper-5",
+				"grainScale": 1,
+				"grainStrength": 0.7,
+				"wash": {
+					"edge": 0.3,
+					"bleed": 0,
+					"granulation": 0.3
+				},
+				"tip": "pic-kr-tip-bristles"
+			}
 		},
 		{
 			"id": "studio-watercolour-glaze",
 			"name": "Watercolour glaze",
 			"author": "PencilPilot",
 			"category": "studio-watercolour",
-			"preview": true
+			"pack": "studio-watercolour",
+			"preview": false,
+			"texture": {
+				"grain": "pic-acg-paper-5",
+				"grainScale": 1.5,
+				"grainStrength": 0.3,
+				"wash": {
+					"edge": 0.65,
+					"bleed": 0,
+					"granulation": 0.1
+				}
+			}
 		},
 		{
 			"id": "studio-wet-in-wet",
 			"name": "Wet-in-wet bloom",
 			"author": "PencilPilot",
 			"category": "studio-watercolour",
-			"preview": true
+			"pack": "studio-watercolour",
+			"preview": false,
+			"texture": {
+				"grain": "pic-acg-paper-5",
+				"grainScale": 1.5,
+				"grainStrength": 0.3,
+				"wash": {
+					"edge": 0.2,
+					"bleed": 1,
+					"granulation": 0.3
+				}
+			}
 		},
 		{
 			"id": "studio-detail-watercolour",
 			"name": "Detail watercolour",
 			"author": "PencilPilot",
 			"category": "studio-watercolour",
-			"preview": true
+			"pack": "studio-watercolour",
+			"preview": false,
+			"texture": {
+				"grain": "pic-acg-paper-5",
+				"grainScale": 1.5,
+				"grainStrength": 0.3,
+				"wash": {
+					"edge": 0.35,
+					"bleed": 0.05,
+					"granulation": 0.1
+				}
+			}
 		},
 		{
 			"id": "studio-gouache-flat",
 			"name": "Gouache flat",
 			"author": "PencilPilot",
 			"category": "studio-gouache",
-			"preview": true
+			"pack": "studio-gouache",
+			"preview": false,
+			"texture": {
+				"grain": "pic-kr-canvas",
+				"grainScale": 1,
+				"grainStrength": 0.3
+			}
 		},
 		{
 			"id": "studio-dry-gouache",
 			"name": "Dry gouache",
 			"author": "PencilPilot",
 			"category": "studio-gouache",
-			"preview": true
+			"pack": "studio-gouache",
+			"preview": false,
+			"texture": {
+				"tip": "pic-kr-tip-bristles",
+				"grain": "pic-kr-rough-paper",
+				"grainScale": 1,
+				"grainStrength": 0.55
+			}
 		},
 		{
 			"id": "studio-acrylic-bristle",
 			"name": "Acrylic bristle",
 			"author": "PencilPilot",
 			"category": "studio-gouache",
-			"preview": true
+			"pack": "studio-gouache",
+			"preview": false,
+			"texture": {
+				"tip": "pic-kr-tip-oil",
+				"dual": "pic-kr-tip-rake",
+				"dualSize": 0.7,
+				"dualScatter": 0.2,
+				"dualCount": 2
+			}
 		},
 		{
 			"id": "studio-palette-knife",
 			"name": "Palette knife",
 			"author": "PencilPilot",
 			"category": "studio-gouache",
-			"preview": true
+			"pack": "studio-gouache",
+			"preview": false,
+			"texture": {
+				"grain": "pic-kr-rough-canvas",
+				"grainScale": 1,
+				"grainStrength": 0.5
+			}
 		},
 		{
 			"id": "studio-vine-charcoal",
 			"name": "Vine charcoal",
 			"author": "PencilPilot",
 			"category": "studio-dry",
-			"preview": true
+			"pack": "studio-dry",
+			"preview": false,
+			"texture": {
+				"grain": "pic-kr-paper-c-grain",
+				"grainScale": 1.2,
+				"grainStrength": 0.85,
+				"tip": "pic-kr-tip-chalk-sparse"
+			}
 		},
 		{
 			"id": "studio-compressed-charcoal",
 			"name": "Compressed charcoal",
 			"author": "PencilPilot",
 			"category": "studio-dry",
-			"preview": true
+			"pack": "studio-dry",
+			"preview": false,
+			"texture": {
+				"grain": "pic-kr-rough-paper",
+				"grainScale": 1,
+				"grainStrength": 0.6,
+				"tip": "pic-kr-tip-chalk-hard"
+			}
 		},
 		{
 			"id": "studio-soft-pastel",
 			"name": "Soft pastel",
 			"author": "PencilPilot",
 			"category": "studio-dry",
-			"preview": true
+			"pack": "studio-dry",
+			"preview": false,
+			"texture": {
+				"grain": "pic-acg-paper-6",
+				"grainScale": 1.3,
+				"grainStrength": 0.75,
+				"tip": "pic-kr-tip-chalk"
+			}
 		},
 		{
 			"id": "studio-oil-pastel",
 			"name": "Oil pastel",
 			"author": "PencilPilot",
 			"category": "studio-dry",
-			"preview": true
+			"pack": "studio-dry",
+			"preview": false,
+			"texture": {
+				"grain": "pic-kr-hard-grain",
+				"grainScale": 1,
+				"grainStrength": 0.55,
+				"tip": "pic-kr-tip-chalk-hard"
+			}
 		},
 		{
 			"id": "studio-wax-crayon",
 			"name": "Wax crayon",
 			"author": "PencilPilot",
 			"category": "studio-dry",
-			"preview": true
+			"pack": "studio-dry",
+			"preview": false,
+			"texture": {
+				"grain": "pic-oga-paper-4",
+				"grainScale": 0.9,
+				"grainStrength": 0.85
+			}
 		},
 		{
 			"id": "studio-conte",
 			"name": "Conté stick",
 			"author": "PencilPilot",
 			"category": "studio-dry",
-			"preview": true
+			"pack": "studio-dry",
+			"preview": false,
+			"texture": {
+				"grain": "pic-kr-paper-torchon",
+				"grainScale": 1,
+				"grainStrength": 0.7
+			}
 		},
 		{
 			"id": "studio-graphite-stick",
 			"name": "Graphite stick",
 			"author": "PencilPilot",
 			"category": "studio-dry",
-			"preview": true
+			"pack": "studio-dry",
+			"preview": false,
+			"texture": {
+				"grain": "pic-kr-paper-default",
+				"grainScale": 1,
+				"grainStrength": 0.5
+			}
 		},
 		{
 			"id": "studio-monoline",
 			"name": "Monoline",
 			"author": "PencilPilot",
 			"category": "studio-lettering",
-			"preview": true
+			"pack": "studio-lettering",
+			"preview": false
 		},
 		{
 			"id": "studio-brush-lettering",
 			"name": "Brush lettering",
 			"author": "PencilPilot",
 			"category": "studio-lettering",
-			"preview": true
+			"pack": "studio-lettering",
+			"preview": false
 		},
 		{
 			"id": "studio-chisel-calligraphy",
 			"name": "Chisel calligraphy",
 			"author": "PencilPilot",
 			"category": "studio-lettering",
-			"preview": true
+			"pack": "studio-lettering",
+			"preview": false
 		},
 		{
 			"id": "studio-pointed-nib",
 			"name": "Pointed nib",
 			"author": "PencilPilot",
 			"category": "studio-lettering",
-			"preview": true
+			"pack": "studio-lettering",
+			"preview": false
 		},
 		{
 			"id": "studio-dry-ink-brush",
 			"name": "Dry ink brush",
 			"author": "PencilPilot",
 			"category": "studio-lettering",
-			"preview": true
+			"pack": "studio-lettering",
+			"preview": false,
+			"texture": {
+				"tip": "pic-kr-tip-bristles",
+				"grain": "pic-kr-rough-paper",
+				"grainScale": 1,
+				"grainStrength": 0.3
+			}
 		},
 		{
 			"id": "studio-marker-lettering",
 			"name": "Marker lettering",
 			"author": "PencilPilot",
 			"category": "studio-lettering",
-			"preview": true
+			"pack": "studio-lettering",
+			"preview": false
 		},
 		{
 			"id": "studio-grainy-shader",
 			"name": "Grainy shader",
 			"author": "PencilPilot",
 			"category": "studio-texture",
-			"preview": true
+			"pack": "studio-texture",
+			"preview": false,
+			"texture": {
+				"grain": "pic-kr-sand",
+				"grainScale": 0.8,
+				"grainStrength": 0.85
+			}
 		},
 		{
 			"id": "studio-noise-shader",
 			"name": "Noise shader",
 			"author": "PencilPilot",
 			"category": "studio-texture",
-			"preview": true
+			"pack": "studio-texture",
+			"preview": false,
+			"texture": {
+				"grain": "pic-kr-hard-grain",
+				"grainScale": 0.7,
+				"grainStrength": 1
+			}
 		},
 		{
 			"id": "studio-halftone-shader",
 			"name": "Halftone shader",
 			"author": "PencilPilot",
 			"category": "studio-texture",
-			"preview": true
+			"pack": "studio-texture",
+			"preview": false,
+			"texture": {
+				"grain": "grain-halftone-dots",
+				"grainScale": 0.6,
+				"grainStrength": 1
+			}
 		},
 		{
 			"id": "studio-halftone-lines",
 			"name": "Halftone lines",
 			"author": "PencilPilot",
 			"category": "studio-texture",
-			"preview": true
+			"pack": "studio-texture",
+			"preview": false,
+			"texture": {
+				"grain": "grain-halftone-lines",
+				"grainScale": 0.6,
+				"grainStrength": 1
+			}
 		},
 		{
 			"id": "studio-hatching-shader",
 			"name": "Hatching shader",
 			"author": "PencilPilot",
 			"category": "studio-texture",
-			"preview": true
+			"pack": "studio-texture",
+			"preview": false,
+			"texture": {
+				"grain": "pic-kr-crosshatch",
+				"grainScale": 0.8,
+				"grainStrength": 1
+			}
 		},
 		{
 			"id": "studio-spray-paint",
 			"name": "Spray paint",
 			"author": "PencilPilot",
 			"category": "studio-texture",
-			"preview": true
+			"pack": "studio-texture",
+			"preview": false,
+			"texture": {
+				"grain": "pic-kr-sand",
+				"grainScale": 1.8,
+				"grainStrength": 1
+			}
 		},
 		{
 			"id": "studio-spatter",
 			"name": "Paint spatter",
 			"author": "PencilPilot",
 			"category": "studio-texture",
-			"preview": true
+			"pack": "studio-texture",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-splat"
+			}
 		},
 		{
 			"id": "studio-stipple",
 			"name": "Stipple dots",
 			"author": "PencilPilot",
 			"category": "studio-texture",
-			"preview": true
+			"pack": "studio-texture",
+			"preview": false
 		},
 		{
 			"id": "studio-stamp-leaf",
 			"name": "Leaf stamp",
 			"author": "PencilPilot",
 			"category": "studio-stamps",
-			"preview": true
+			"pack": "studio-stamps",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-leaf",
+				"stamp": true
+			}
 		},
 		{
 			"id": "studio-stamp-star",
 			"name": "Star stamp",
 			"author": "PencilPilot",
 			"category": "studio-stamps",
-			"preview": true
+			"pack": "studio-stamps",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-star",
+				"stamp": true
+			}
 		},
 		{
 			"id": "studio-stamp-sparkle",
 			"name": "Sparkle stamp",
 			"author": "PencilPilot",
 			"category": "studio-stamps",
-			"preview": true
+			"pack": "studio-stamps",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-sparkle",
+				"stamp": true
+			}
 		},
 		{
 			"id": "studio-stamp-heart",
 			"name": "Heart stamp",
 			"author": "PencilPilot",
 			"category": "studio-stamps",
-			"preview": true
+			"pack": "studio-stamps",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-heart",
+				"stamp": true
+			}
 		},
 		{
 			"id": "studio-stamp-flower",
 			"name": "Flower stamp",
 			"author": "PencilPilot",
 			"category": "studio-stamps",
-			"preview": true
+			"pack": "studio-stamps",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-flower",
+				"stamp": true
+			}
 		},
 		{
 			"id": "studio-stamp-daisy",
 			"name": "Daisy stamp",
 			"author": "PencilPilot",
 			"category": "studio-stamps",
-			"preview": true
+			"pack": "studio-stamps",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-daisy",
+				"stamp": true
+			}
 		},
 		{
 			"id": "studio-stamp-cloud",
 			"name": "Cloud stamp",
 			"author": "PencilPilot",
 			"category": "studio-stamps",
-			"preview": true
+			"pack": "studio-stamps",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-cloud",
+				"stamp": true
+			}
 		},
 		{
 			"id": "studio-stamp-grass",
 			"name": "Grass tuft stamp",
 			"author": "PencilPilot",
 			"category": "studio-stamps",
-			"preview": true
+			"pack": "studio-stamps",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-grass",
+				"stamp": true
+			}
 		},
 		{
 			"id": "studio-stamp-drop",
 			"name": "Raindrop stamp",
 			"author": "PencilPilot",
 			"category": "studio-stamps",
-			"preview": true
+			"pack": "studio-stamps",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-drop",
+				"stamp": true
+			}
 		},
 		{
 			"id": "studio-stamp-splat",
 			"name": "Splat stamp",
 			"author": "PencilPilot",
 			"category": "studio-stamps",
-			"preview": true
+			"pack": "studio-stamps",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-splat",
+				"stamp": true
+			}
 		},
 		{
 			"id": "studio-stamp-pine",
 			"name": "Pine tree stamp",
 			"author": "PencilPilot",
 			"category": "studio-stamps",
-			"preview": true
+			"pack": "studio-stamps",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-pine",
+				"stamp": true
+			}
 		},
 		{
 			"id": "studio-stamp-moon",
 			"name": "Moon stamp",
 			"author": "PencilPilot",
 			"category": "studio-stamps",
-			"preview": true
+			"pack": "studio-stamps",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-moon",
+				"stamp": true
+			}
 		},
 		{
 			"id": "studio-stamp-bubble",
 			"name": "Bubble stamp",
 			"author": "PencilPilot",
 			"category": "studio-stamps",
-			"preview": true
+			"pack": "studio-stamps",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-bubble",
+				"stamp": true
+			}
 		},
 		{
 			"id": "studio-stamp-paw",
 			"name": "Paw print stamp",
 			"author": "PencilPilot",
 			"category": "studio-stamps",
-			"preview": true
+			"pack": "studio-stamps",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-paw",
+				"stamp": true
+			}
 		},
 		{
 			"id": "studio-stamp-snowflake",
 			"name": "Snowflake stamp",
 			"author": "PencilPilot",
 			"category": "studio-stamps",
-			"preview": true
+			"pack": "studio-stamps",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-snowflake",
+				"stamp": true
+			}
 		},
 		{
 			"id": "studio-stamp-butterfly",
 			"name": "Butterfly stamp",
 			"author": "PencilPilot",
 			"category": "studio-stamps",
-			"preview": true
+			"pack": "studio-stamps",
+			"preview": false,
+			"texture": {
+				"tip": "tip-stamp-butterfly",
+				"stamp": true
+			}
 		},
 		{
 			"id": "classic-blend-paint",
@@ -2605,6 +2917,44 @@
 			"author": "Ramón Miranda",
 			"category": "erasers",
 			"preview": true
+		}
+	],
+	"packs": [
+		{
+			"id": "studio-watercolour",
+			"name": "Watercolour washes",
+			"description": "Watercolour that dries like the real thing: pale middles, dark rims, blooms and granulation.",
+			"brushes": 9
+		},
+		{
+			"id": "studio-gouache",
+			"name": "Gouache & acrylic",
+			"description": "Opaque, matte paint: flat gouache, dry brush, bristles and the palette knife.",
+			"brushes": 4
+		},
+		{
+			"id": "studio-dry",
+			"name": "Charcoal, pastel & crayon",
+			"description": "Charcoal, pastel, crayon and graphite that catch the paper’s grain.",
+			"brushes": 7
+		},
+		{
+			"id": "studio-lettering",
+			"name": "Lettering",
+			"description": "Monoline, brush lettering, chisel and pointed nibs for hand lettering.",
+			"brushes": 6
+		},
+		{
+			"id": "studio-texture",
+			"name": "Texture & shading",
+			"description": "Grainy and noisy shaders, screentones, hatching, spray, spatter and stipple.",
+			"brushes": 8
+		},
+		{
+			"id": "studio-stamps",
+			"name": "Stamps",
+			"description": "Sixteen everyday stamps: tap to place, drag to size and turn.",
+			"brushes": 16
 		}
 	]
 }
