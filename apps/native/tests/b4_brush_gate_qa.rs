@@ -70,7 +70,7 @@ fn the_library_is_every_brush_the_current_app_ships() {
         "categories, in the current app's order"
     );
     let list = m["brushes"].as_array().unwrap();
-    assert_eq!(list.len(), 312);
+    assert!(list.len() >= 312, "the free brushes at least");
     assert_eq!(
         BRUSHES.len(),
         list.len(),

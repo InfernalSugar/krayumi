@@ -429,8 +429,14 @@ mod tests {
 
     #[test]
     fn the_library_is_the_current_apps() {
-        assert_eq!(BRUSHES.len(), 312);
-        assert_eq!(CATEGORIES.len(), 11);
+        // (as many as the current app's manifest lists: its free brushes and its packs)
+        let m: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../web/static/brushes/manifest.json"
+        ))
+        .unwrap();
+        assert_eq!(BRUSHES.len(), m["brushes"].as_array().unwrap().len());
+        assert_eq!(CATEGORIES.len(), m["categories"].as_array().unwrap().len());
+        assert!(BRUSHES.len() >= 312);
         assert_eq!(CATEGORIES[0], ("animation", "Animation"));
         // every brush in one of the categories, every category with brushes
         for b in BRUSHES {
@@ -444,7 +450,7 @@ mod tests {
         assert_eq!(bundled(DEFAULT_ERASER).unwrap().category, "erasers");
         // ids are unique
         let ids: std::collections::HashSet<_> = BRUSHES.iter().map(|b| b.id).collect();
-        assert_eq!(ids.len(), 312);
+        assert_eq!(ids.len(), BRUSHES.len());
     }
 
     #[test]

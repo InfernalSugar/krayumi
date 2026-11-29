@@ -24,7 +24,12 @@ fn stroke_probe() {
             s.project.note
         );
         e.tick(&mut s, Instant::now());
-        eprintln!("{} layers, {}×{}", s.layers.len(), e.painter.width(), e.painter.height());
+        eprintln!(
+            "{} layers, {}×{}",
+            s.layers.len(),
+            e.painter.width(),
+            e.painter.height()
+        );
     }
     let gpu = pencilpilot_gpu::Gpu::new().expect("a GPU");
     let mut comp =
@@ -36,7 +41,10 @@ fn stroke_probe() {
     e.tick(&mut s, Instant::now());
     // QA's strokes: one after another, 200 points 2 ms apart, ~2000 px each, the pen
     // lifted between
-    let strokes: u32 = std::env::var("STROKES").ok().and_then(|v| v.parse().ok()).unwrap_or(12);
+    let strokes: u32 = std::env::var("STROKES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(12);
     let (mut paint, mut tick, mut pic) = (Vec::new(), Vec::new(), Vec::new());
     let mut ups = Vec::new();
     let mut ms = 0u32;
@@ -80,7 +88,9 @@ fn stroke_probe() {
     }
     eprintln!(
         "pen lifts (ms): {:?}",
-        ups.iter().map(|d| (d.as_secs_f64() * 1e3).round()).collect::<Vec<_>>()
+        ups.iter()
+            .map(|d| (d.as_secs_f64() * 1e3).round())
+            .collect::<Vec<_>>()
     );
     let stroking = e.is_stroking();
     let layer = e.painter.active_layer();
@@ -93,7 +103,12 @@ fn stroke_probe() {
     let third = |v: &[Duration]| {
         let k = v.len() / 3;
         let m = |g: &[Duration]| g.iter().sum::<Duration>().as_secs_f64() * 1e3 / g.len() as f64;
-        format!("{:.1} / {:.1} / {:.1}", m(&v[..k]), m(&v[k..2 * k]), m(&v[2 * k..]))
+        format!(
+            "{:.1} / {:.1} / {:.1}",
+            m(&v[..k]),
+            m(&v[k..2 * k]),
+            m(&v[2 * k..])
+        )
     };
     eprintln!(
         "{id}: painting {} ms, tick {} ms, picture {} ms a frame",

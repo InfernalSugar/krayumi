@@ -17,10 +17,10 @@ pub mod files;
 pub mod frames;
 pub mod lines;
 pub mod sound;
-pub mod together;
-pub mod tools;
 #[cfg(test)]
 mod stroke_probe;
+pub mod together;
+pub mod tools;
 
 use brush::Painter;
 use hokusai::BrushSetting;
