@@ -707,6 +707,124 @@ def scenario_native_export(out):
 
 
 # ------------------------------------------------------------------------------------------
+# each cut's frames as the current app draws them (b1-ref, one cut at a time)
+
+def with_extra(src, dst, **extra):
+    with zipfile.ZipFile(src) as zi, zipfile.ZipFile(dst, "w") as zo:
+        for item in zi.infolist():
+            data = zi.read(item.filename)
+            if item.filename == "manifest.json":
+                m = json.loads(data)
+                m.setdefault("extra", {}).update(extra)
+                data = json.dumps(m).encode()
+            zo.writestr(item, data)
+
+
+def cut_frames(project, dst):
+    """`b1-ref frames` of every cut (the project opened on it, as the current app opens a
+    project on the cut it was saved on): <dst>/s<scene>c<cut>/frame-<n>.png."""
+    ref = env_bin("PP_B1_REF")
+    with zipfile.ZipFile(project) as z:
+        m = json.loads(z.read("manifest.json"))
+    os.makedirs(dst, exist_ok=True)
+    tmp = os.path.join(dst, "one-cut.ppstudio")
+    done = {}
+    for si, sc in enumerate(m["timeline"]["scenes"]):
+        for ci in range(len(sc["cuts"])):
+            with_extra(project, tmp, scene=si, cut=ci)
+            d = os.path.join(dst, f"s{si}c{ci}")
+            r = subprocess.run([ref, "frames", tmp, d], capture_output=True, text=True)
+            done[f"s{si}c{ci}"] = json.loads(r.stdout)["frames"] if r.returncode == 0 else r.stderr[-300:]
+    os.remove(tmp)
+    json.dump(done, open(os.path.join(dst, "cuts.json"), "w"))
+    return done
+
+
+# ------------------------------------------------------------------------------------------
+# drawing together across cuts
+
+def structure(path):
+    """A project's scenes and cuts as the session should agree on them: names, cameras,
+    transitions, notes, sound and markers, and each cut's tracks by layer name (drawings
+    by content)."""
+    v = timeline_view(path)
+    return {"scenes": v["scenes"], "static": v["static"], "frames": v["frames"]}
+
+
+def scenario_together_cuts(out):
+    """The native app (its engine as a member, phase6_peer_qa's `native_peer`:
+    PP_NATIVE_PEER) hosts scenes3; the real current app joins and makes a layer of its own.
+    The native app goes to Opening › Close and draws on Char; the current app goes to
+    Chase › Jump and draws on its layer; then the native app goes to End › Fade, draws, and
+    sets that cut's transition to a flash. Both save: every scene and cut, every track and
+    every layer's pixels must be the same in both files, and the cuts nobody drew on as the
+    project had them."""
+    fx = env_bin("PP_B3_FIXTURES")
+    res = {"load": phase6.load()}
+    a = phase6.NativePeer(env_bin("PP_NATIVE_PEER"), out, "tc")
+    s = None
+    try:
+        proj = os.path.join(a.home, "scenes3.ppstudio")
+        shutil.copy(os.path.join(fx, "scenes3.ppstudio"), proj)
+        res["open"] = a.do(cmd="open", path=proj)
+        info = a.do(cmd="host", name="Nat")["state"]["info"]
+        s = phase6.Studio(env_bin("PP_STUDIO"), out, "tc", project=os.path.join(env_bin("PP_PROJECTS"), "tiny.ppstudio"),
+                          name="Stu")
+        s.open()
+        s.join(info["invite"])
+        time.sleep(3.0)
+        res["studioScenes"] = s.js("return [...document.querySelector('select[aria-label=\"Scene\"]').options].map((o) => o.textContent.trim());")
+        st = a.state()
+        char = phase6.layer_index(st, name="Char")
+        a.do(cmd="op", op="Cut op: go 0 1")
+        a.do(cmd="wait", ms=200)
+        a.do(cmd="stroke", y=300, x0=400, x1=1200, layer=char)
+        a.do(cmd="wait", ms=1500)
+        # the current app: a layer of its own, in Chase › Jump
+        s.js("document.querySelector('button[title=\"New layer\"]').click(); return true;")
+        time.sleep(1.0)
+        studio_pick(s, "Scene", "Chase")
+        cuts = s.js("return [...document.querySelector('select[aria-label=\"Cut\"]').options].map((o) => o.textContent.trim());")
+        studio_pick(s, "Cut", cuts[1])
+        s.pen([phase6.wave(i, y0=0.5) for i in range(2)])
+        time.sleep(2.0)
+        a.do(cmd="op", op="Cut op: go 2 0")
+        a.do(cmd="wait", ms=200)
+        a.do(cmd="stroke", y=700, x0=300, x1=1500, layer=char)
+        a.do(cmd="op", op="Cut op: transition 2 0 flash")
+        a.do(cmd="wait", ms=3000)
+        p_n = os.path.join(a.home, "native-saved.ppstudio")
+        res["nativeSave"] = a.do(cmd="save", path=p_n)
+        p_s = os.path.join(out, "tc-studio-saved.ppstudio")
+        shutil.copy(s.save(), p_s)
+        sn, ss = structure(p_n), structure(p_s)
+        # (the layers: the same names in both; the current app's own is "Layer 1"-like)
+        d = diff(sn, ss)
+        res["structureDiffs"] = d[:30]
+        res["sameStructure"] = not d
+        names = sorted(set(phase6.project_pixels(p_n)[0]) & set(phase6.project_pixels(p_s)[0]))
+        res["sharedLayers"] = names
+        res["pixels"] = phase6.compare_projects(p_s, p_n, names)
+        # what changed against the project: the drawn cuts (and the flash) only
+        base = structure(os.path.join(fx, "scenes3.ppstudio"))
+        changed = []
+        for si, sc in enumerate(sn["scenes"]):
+            for ci, c in enumerate(sc["cuts"]):
+                b = base["scenes"][si]["cuts"][ci] if si < len(base["scenes"]) and ci < len(base["scenes"][si]["cuts"]) else None
+                if b != c:
+                    changed.append([si, ci, c["name"], diff(b, c)[:6]])
+        res["changedCuts"] = changed
+        res["onlyDrawnCutsChanged"] = sorted((x[0], x[1]) for x in changed) == [(0, 1), (1, 1), (2, 0)]
+        res["pass"] = res["sameStructure"] and res["onlyDrawnCutsChanged"] and \
+            res["pixels"]["samePremul1"] and len(names) >= 4
+    finally:
+        if s:
+            s.quit()
+        a.quit()
+    return res
+
+
+# ------------------------------------------------------------------------------------------
 
 def main():
     if len(sys.argv) < 3:
@@ -723,6 +841,10 @@ def main():
     sys.argv = sys.argv[1:]
     if cmd == "fixtures":
         fixtures(out)
+        return
+    if cmd == "cutframes":
+        # b3.py cutframes <out-dir> <project>
+        print(json.dumps(cut_frames(sys.argv[3], out)))
         return
     if cmd != "run":
         sys.exit(__doc__)
