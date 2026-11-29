@@ -539,3 +539,184 @@ for a mixed session:** the native app never destroys or alters what it doesn't s
 - **Phase 7 parity (not yet):** rejoining a session from the project file (the current app keeps
   it in `extra.share`); drawing on line layers and editing groups natively; layer styles drawn;
   adjustment layers shown; the invite as a QR code.
+
+## Phase 7 batch 1: safe to use (2026-11-29)
+
+Projects from the current app look right here and are never damaged by a save here; the
+layers panel has its basics; timeline edits undo with painting.
+
+- **Projects look right** (`engine/files/load.rs`, `spec.rs`): opening restores every layer as
+  the current app's `restoreLayers` does: blend, alpha lock, clipping, the style (read and
+  kept in range as `layer-style.ts` reads it), masks (each layer's from the drawing it shows
+  on the project's first frame, as the current app's reader takes it), adjustment layers (the
+  file's settings turned into the engine's change as `tone.ts` does: curves, levels, gradient
+  map, hue / saturation, brightness / contrast), text and line layer flags, then groups (the
+  first layer of each starts it, the rest join; pass-through, as there). A test opens a
+  project with all of them (two frames; masks, a 70 % group with multiply, clipped and
+  screen layers, a hidden group, curves, hue and gradient map adjustment layers, an outlined
+  and shadowed layer, a glowing one) and compares the native picture with the current app's
+  (its restore done on the same engine, composited by it): **0 levels apart** on the CPU
+  path, **at most 1** on the GPU path.
+- **On the GPU now:** adjustment layers (the shader does `colour_op`: the change, its tables,
+  through the layer's mask and opacity, clipped; a test checks each kind against the CPU) and
+  styled layers (composited from their styled pixels: the painter's for the drawing it
+  shows, kept up to date as it restyles around strokes; other drawings styled ahead on the
+  going-up-ahead threads, `brush::StyleJob`). Still on the CPU: painting a mask, more than 32
+  layers.
+- **Never damage a file** (`engine/files/save.rs` `stale_lines`, `engine/lines.rs`): the
+  current app keeps a line layer's strokes and a plain layer's editable strokes (with the
+  pixels under them) beside the pixels, and draws from them again on any line edit.
+  - **A brush stroke on a line layer is kept as a line stroke**, as the current app keeps it:
+    painted with the brush as the current app sets one up to replay a stroke (the brush
+    file's own pressure and smoothing; size, opacity, colour as it sets them; no symmetry), its
+    brush state seeded, its points kept; saving adds it to the drawing's line data, so the
+    layer stays a line layer. Each is a painter step with a note of its own: undo takes it out
+    of the line data, redo puts it back. Before saving, a new drawing's strokes are drawn again
+    here and must make its pixels (otherwise it's treated as other paint).
+  - **Other paint on a line layer** (the Eraser, a fill, a transform: the engine makes the
+    layer plain then, as the current app asks to) saves the layer as a plain one; only the
+    drawings whose pixels changed lose their line data, every other drawing's is kept byte
+    for byte.
+  - **A plain layer's editable strokes** (the file keeps them with the pixels under them):
+    opening puts those pixels back in the painter, so a brush stroke there (not alpha-locked,
+    no selection, as in the current app) is one more editable stroke, the pixels it went
+    over joining them, as the engine does it; saving writes the strokes and those pixels.
+    Other paint that lands on the strokes makes all that drawing's strokes plain pixels.
+  - The round-trip test makes real strokes with the engine, opens the file here, paints on
+    the line layer and the plain one, saves, and reads the file as the current app does,
+    replaying every stroke it would draw from: none changes a pixel; the line layer's new
+    stroke is its third; the old save (strokes kept as they were) would have redrawn both
+    drawings over the new paint; painting and undoing leaves the line data as it was. Every
+    other kind of layer, untouched, comes back as the file had it (settings, masks in every
+    drawing of the layer, groups, adjustment settings and masks, styles, text, line data, the
+    cut). Masks edited here are written into every drawing of their layer, in every cut.
+  - **Adjustment layers' masks:** read from the layer's cel on the first frame (a still keeps
+    them so) or, in an animation, from a new optional part of the file, `layerMasks` (by layer
+    id: an adjustment layer has no drawings to keep one in; `crates/ppstudio` `FORMAT.md`);
+    written back the same way (a project without scenes is saved with one, as the current
+    app saves it). The current app's writer dropped an adjustment layer's mask in every animation; it now writes
+    and reads `layerMasks` too (`apps/studio/src-tauri/src/project.rs`, with a test).
+- **Layers panel** (`shell/panel.rs`, `frames/mod.rs` ops): thumbnails (the frame's drawing;
+  the mask's beside it), rename (double-click, F2, menu), duplicate, delete, merge down,
+  visibility, lock, opacity, blend mode, clip to below, alpha lock; masks: add, paint on
+  (click its thumbnail), apply, delete; groups: new, leave, ungroup, rename, eye, opacity,
+  collapse, move, merge, delete; drag to reorder (joins the group it lands in). Each is a
+  painter undo step (a slider drag one step).
+- **Timeline undo** (`frames/history.rs`): exposure changes, holds, marks, static layers, the
+  loop range, sound clip moves / mutes / removes, new / duplicated / removed drawings are
+  steps in the painter's history (its notes), in order with painting; a timeline change
+  made by the same action as a painter step (a duplicated layer's cels, a new drawing
+  started by painting a blank frame) is one step with it. Others' changes (drawing
+  together) aren't steps.
+- **Menu items nothing handled, hidden:** Cycle…, Add a marker, Markers…, Pin this frame,
+  Unpin all, Show as outlines, Lip sync from a sound…, New cut, New scene, the camera, pin
+  and flip buttons.
+- **The budget misses of the first pass, fixed:**
+  - **Pen on a styled layer** (19.5–35.6 / 34–60 ms p99): the frame's work was the engine
+    restyling around the stroke: 3–35 ms a frame for one or two changed tiles. Two causes in
+    `crates/brush` `style.rs`: every pixel looked its tile (and its mask's) up in the layer's
+    map, and a few rows of tiles were styled as one band on one core. Now tiles are looked up
+    once a tile and a short span is styled a row a band, side by side: 3.1 / 17.6 ms (p50 /
+    p99, a 4K stroke, release) → 0.34 / 0.68 ms. The restyled tiles reach the GPU as the
+    painter says them (`Changes::styled`), not every tile changed some other way. The rare
+    slow frame had widened the pacer's margin (5 ms against 2 without styles): it's 2.6–3.1 ms
+    now.
+  - **Resting after scrubbing** no longer styles a styled layer's new drawing whole on the
+    window's thread (~40–60 ms at 4K): with the GPU compositing, the painter leaves it
+    (`Painter::set_defer_restyle`; the GPU has it styled ahead on other threads) and styles
+    only what changes after; its own picture styles the rest when something needs it
+    (`flush`: saving, the eyedropper, a PNG), or at once when the CPU composites again.
+  - **Memory:** ~70 MiB of it was freed tiles held in the allocator's per-thread arenas (the
+    threads decoding and styling ahead free hundreds of tiles a moment after making them).
+    The allocator is kept to two arenas (`crates/window` `memory`, glibc only, set before any
+    thread starts): 594–617 → 535–547 MiB.
+  - **The 60 Hz pen on an unstyled layer of the styled project** (39–50 ms in two of three
+    runs): not found to be the app. Those runs shared the machine with a QA build and another
+    app instance (their load wasn't recorded; the styled-layer runs just before them were at
+    load 7–8). Run again with each run started at load ≤ 2.5, all six are within budget,
+    before the other fixes (19.2–19.4 ms) and after (below), with each frame's own work
+    under 1.7 ms (`--stats` `workNs`) and nothing missed.
+- **Measured** (release, headless mutter 1440 × 900, private D-Bus; the 4K × 20 layers project
+  with three full-canvas masks, two groups, two adjustment layers and, "styled", an outline on
+  an animated layer and a drop shadow on a still: `fidelity_tests::make_fx_4k`; 3 runs each,
+  each started at load average ≤ 2.5, the range):
+
+  | What | Budget | Styled | Without the styles |
+  |---|---|---|---|
+  | Scrubbing 165 Hz: frame change work p50 / p99 | the display's rate | 1.4–1.5 / 6.7–6.9 ms | 1.6–2.0 / 5.5–5.8 ms |
+  | — key to shown p99; never shown; changes over 1.5 refreshes apart | | 8.0–9.1 ms; 0; 0–2 of 45 | 5.2–7.2 ms; 0; 1 |
+  | Scrubbing 60 Hz: key to shown p99; never shown | | 7.4–8.7 ms; 0 | 3.7–8.5 ms; 0 |
+  | Playback 24 fps, 165 / 60 Hz: skipped; worst against its time | 0; 3.03 / 8.33 ms | 0; 1.3–1.8 / 1.9–2.1 ms | 0; 1.4–1.9 / 2.3–4.1 ms |
+  | — first frame; CPU of one core | 0.5 s; 25 % | 49 ms; 4 % | 49–50 ms; 4 % |
+  | Memory (PSS) open / playing, peak | 600 MiB (peak 1 GB) | 535–547 MiB | 500–510 MiB |
+  | Pen to screen p99 on the outlined layer, 165 / 60 Hz | 10.06 / 20.67 ms | 9.2–10.0 / 19.7–19.9 ms; missed 0–2 / 0 | — |
+  | Pen to screen p99 on an unstyled layer, 165 / 60 Hz | 10.06 / 20.67 ms | 8.5–8.6 / 19.2–19.3 ms; 0 missed | 8.4–8.5 / 19.1–19.3 ms; 0 missed |
+
+  The baseline projects with this build (3 runs): 4K × 20 layers scrubbing work p99 5.4–5.9
+  ms, key to shown p99 3.5–3.8 ms; 500 drawings 4.1–4.6 / 2.4–4.1 ms; playback 0 skipped,
+  worst 0.5–0.6 / 0.1–0.2 ms; PSS 347–352 / 170–171 MiB.
+- **Found by QA against the real current app, fixed** (QA's `tools/native-qa/b1.py budgets`
+  on its 4K test project `b1-anim-2160`: 23 layers with every kind, sound, a loop range;
+  3 runs each started at load ≤ 2.5):
+  - **A scrub step stalled 366 ms at 165 Hz** (the same step every run: the second key after a
+    0.3 s pause). After any 80 ms rest the painter's own picture caught up 32 tiles a tick,
+    and with 23 layers and adjustments those took 4–5 ms; two such ticks between keys made
+    the window take two keys in one frame, so a frame was never shown. Going from frame to
+    frame now counts as input (the painter's catching up and the thumbnails wait for 0.4 s
+    of rest, as they do for the pen), and the tiles a tick follow what they cost (about 0.8
+    ms). Key to shown p99 now **2.7–3.2 ms** (165 Hz) / **2.7–2.8 ms** (60 Hz), no slow
+    step, none never shown.
+  - **Playback's first frame came 14 ms early** (165 Hz; QA's fit: 13.8–19.6 ms off): playing
+    from a frame outside the loop range jumped to the range's first frame at once, before the
+    play's clock had moved to when its sound could be heard. The jump now waits for the clock
+    (the frame showing holds, as it does for the sound), and the pass Play starts in uses the
+    lead playing frames are made with. Worst against the schedule now **0.1–1.9 ms** (165 Hz)
+    / **0.5–0.6 ms** (60 Hz), none skipped.
+  - **Pen to screen after scrubbing** (QA, strokes inside the canvas on its project's active
+    plain layer: p99 11.0–11.6 ms at 165 Hz, 32.9–33.2 ms at 60 Hz, the first second or so of
+    drawing a refresh late). The pacer's margin (how long before the refresh a frame starts)
+    follows the 95th percentile of recent frames' work, counted from each frame's planned
+    start. A key during scrubbing comes at any moment and its frame is drawn at once, often
+    well after the start planned for that refresh: counted from there, the frames "took" most
+    of a refresh, the margin grew past three quarters of one (60 Hz), frames were drawn as
+    soon as the compositor asked, and the pen's first strokes after it showed a refresh late,
+    until 64 frames had pushed those out. A frame now counts from its planned start only when
+    the window slept until then; otherwise from when it started (`shell/mod.rs`); and the
+    slack is at least a tenth of a refresh (1.7 ms at 60 Hz: the GPU's part of a frame comes
+    after it's handed over). Now, on QA's project, its plain layer with editable strokes, QA's
+    harness (load average 0.4–1.4): **8.8–9.8 ms at 165 Hz** (0–1 missed), **20.4, 26.4,
+    20.5 ms at 60 Hz** (budget 20.67). The run over had two refreshes missed, each the frame
+    just after a stroke ended, with no long frame or tick to show for it: not found yet (open).
+    (The earlier note here, that QA's strokes partly missed the canvas, was true of that run
+    but wasn't the cause.)
+  - Memory with the project open: 364–368 MiB.
+- **Chosen (owner may change):**
+  - Brush strokes on a line layer are kept as line strokes; Eraser strokes there (the current
+    app's line eraser cuts strokes into pieces) and strokes with symmetry are other paint, which
+    makes the layer plain, as other tools do in the current app. Other paint on a plain
+    layer's editable strokes makes all that drawing's strokes plain pixels (the current app
+    bakes only those under it and older ones sharing their tiles).
+  - An adjustment layer's mask in an animation is kept in the file's new `layerMasks`; the
+    current app's reader before this change doesn't know it (it opens such a mask as none, as
+    it saved them).
+  - A layer's mask comes from the drawing it shows on the project's first frame, as the current
+    app's reader takes it (a layer with no drawing there opens unmasked, as there).
+  - Rarer layer actions are in the row's right-click menu; blend mode is a second menu from it;
+    the panel keeps six buttons; adding a mask goes on to paint it, as in the current app.
+  - Changing frame ends painting a mask (the painter can't show other drawings meanwhile).
+  - Merge down and merge group in an animation merge the drawings on the current frame (the
+    engine's behaviour, as in the current app).
+  - After undoing or redoing a timeline step the frame stays where it is; colour status
+    changes aren't undo steps; undoing an older step brings back the whole timeline as it was
+    (others' later changes too), as in the current app.
+  - A timeline change made by the same action as a painter step undoes with it.
+- **Open:**
+  - The 60 Hz pen on QA's project: one run in three over budget (26.4 ms p99), from a
+    refresh missed just after a stroke ends now and then.
+  - Drawing on a styled layer at 4K is within budget but close at 165 Hz (p99 9.2–10.0 ms,
+    0–2 missed frames): the outline is still styled around the stroke on the window's
+    thread.
+  - Not built: editing styles, making or editing adjustment layers, converting text and line
+    layers to pixels, making new line layers, the Select line tool and the line eraser; File › Import… still does nothing; the
+    Scene and Cut trays keep their placeholders (the multi-cut model).
+  - Layer edits in a shared session aren't asked of the others first, as the current app asks.

@@ -11,10 +11,13 @@
 //! `$XDG_STATE_HOME/pencilpilot/recovery/<name>-<hash of its path>.ppstudio` (else
 //! `~/.config`, `~/.local/state`), deleted once the project is saved or its changes let go.
 
+#[cfg(test)]
+mod fidelity_tests;
 pub mod load;
 pub mod popup;
 mod recent;
 pub mod save;
+pub mod spec;
 #[cfg(test)]
 mod tests;
 
@@ -520,6 +523,7 @@ pub(super) fn replace(e: &mut Engine, s: &mut State, painter: Painter) {
     s.view.doc_h = painter.height();
     e.painter = painter;
     e.frames = Default::default();
+    e.lines = Default::default();
     e.tools = Default::default();
     e.float = None;
     e.stroking = None;
@@ -554,6 +558,7 @@ pub fn new_sized(e: &mut Engine, s: &mut State, w: u32, h: u32) {
         visible: true,
         locked: false,
         kind: 'C',
+        ..Default::default()
     }];
     let mut t = Track::new(0, 'C');
     t.cels.push(Cel::new(0, 1, Mark::None));

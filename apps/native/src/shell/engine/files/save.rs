@@ -121,6 +121,80 @@ fn new_layer(id: u32) -> Layer {
     }
 }
 
+/// A layer's mask as the file keeps it (64 × 64 grey tiles, 255 = shown, all-shown tiles
+/// left out), as the current app reads it from the engine (`maskThumbnail` at full size);
+/// None without a mask. Tiles new to the file go into `p`.
+fn mask_refs(
+    painter: &brush::Painter,
+    id: u32,
+    w: u32,
+    h: u32,
+    p: &mut Project,
+    known: &dyn Fn(&str) -> bool,
+) -> Option<Vec<TileRef>> {
+    if !painter.layers().iter().any(|l| l.id == id && l.has_mask()) {
+        return None;
+    }
+    let (cols, rows) = (
+        w.div_ceil(TILE as u32) as i32,
+        h.div_ceil(TILE as u32) as i32,
+    );
+    let mut out = Vec::new();
+    for ((x, y), px) in painter.mask_tiles(id) {
+        if x < 0 || y < 0 || x >= cols || y >= rows {
+            continue;
+        }
+        let mut tile = vec![255u8; TILE * TILE];
+        let (x0, y0) = (x as usize * TILE, y as usize * TILE);
+        let wn = (w as usize - x0).min(TILE);
+        let hn = (h as usize - y0).min(TILE);
+        for row in 0..hn {
+            for col in 0..wn {
+                let v = brush::layers::mask_value(px[row][col]);
+                tile[row * TILE + col] = (v * 255.0).round() as u8;
+            }
+        }
+        if tile.iter().all(|&v| v == 255) {
+            continue;
+        }
+        let hash = ppstudio::tile_hash(&tile);
+        if !known(&hash) {
+            p.tiles.entry(hash.clone()).or_insert(tile);
+        }
+        out.push(TileRef {
+            x: x as u32,
+            y: y as u32,
+            hash,
+        });
+    }
+    out.sort_by_key(|r| (r.y, r.x));
+    Some(out)
+}
+
+/// Editable strokes (the current app's line data, `lines/<drawing>`) that no longer match
+/// their drawing's pixels, so the current app mustn't draw from them again: the names of
+/// the drawings whose pixels changed here, to be left out of the file. Every other drawing's
+/// line data stays as the file had it, byte for byte. A line layer one of whose drawings
+/// changed becomes a plain layer (the painter already makes it one when paint lands on it;
+/// one whose pixels changed some other way is made plain here): the current app draws a line
+/// layer's drawings from their strokes, and this app doesn't record strokes as line data. A
+/// plain layer's editable strokes become plain pixels where its drawing changed (the current
+/// app bakes strokes other paint lands on).
+pub fn stale_lines(
+    layers: &mut [Layer],
+    on_layer: &HashMap<u32, HashSet<String>>,
+    changed: &HashSet<String>,
+) -> std::collections::BTreeSet<String> {
+    let none = HashSet::new();
+    for l in layers {
+        let names = on_layer.get(&l.id).unwrap_or(&none);
+        if l.lines && names.iter().any(|n| changed.contains(n)) {
+            l.lines = false;
+        }
+    }
+    changed.iter().cloned().collect()
+}
+
 /// The project as a file's contents (pixels the old file has left out: see
 /// [`Project::write_from`]). Updates `doc`'s painter → file layer ids for new layers.
 pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTimes), String> {
@@ -172,14 +246,23 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
             l.blend = pl.props.blend.as_str().into();
             l.alpha_lock = pl.props.alpha_lock;
             l.clip = pl.props.clip;
-            // (drawing together: the session's groups, as the painter keeps them)
-            if !e.together.view.ids.is_empty() {
-                l.group = pl.group();
+            l.group = pl.group();
+            // what the painter keeps of the current app's own (an adjustment's settings, a
+            // style, a text or line layer: painting on those makes them plain layers)
+            l.adjust = pl
+                .props
+                .adjust
+                .is_some()
+                .then(|| pl.props.adjust_spec.clone());
+            if super::spec::layer_style(l.style.as_ref()) != pl.props.style {
+                l.style = super::spec::style_json(&pl.props.style);
             }
+            l.text = (!pl.props.text.is_empty()).then(|| pl.props.text.clone());
+            l.lines = pl.props.lines;
             l
         })
         .collect();
-    if !e.together.view.ids.is_empty() {
+    {
         m.groups = e
             .painter
             .groups()
@@ -233,10 +316,20 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
                 }
             }
         }
+        // (an adjustment layer has no drawings: no track, as the current app writes it)
+        let adjust = e
+            .painter
+            .layers()
+            .iter()
+            .any(|p| p.id == t.layer && p.props.adjust.is_some());
+        if ex.is_empty() && adjust {
+            continue;
+        }
         tracks.insert(layer, ex);
     }
     let cut_name = s.cut_name.clone();
     let mut scenes = m.timeline.scenes.clone();
+    // (a file with no scenes is saved with one, as the current app saves it: an animation)
     if !doc.had_scenes || scenes.is_empty() {
         scenes = vec![new_scene(&doc.scene_name, Cut::default())];
         doc.scene = 0;
@@ -431,21 +524,23 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         .filter(|(n, _)| keep.contains(*n) && !ours.contains(*n))
         .map(|(n, d)| (n.clone(), d.clone()))
         .collect();
-    // the layer masks the file had (the native app doesn't edit them: kept)
-    let mask_of = |name: &str, layer: u32| -> Option<Vec<TileRef>> {
-        if let Some(d) = base.drawings.get(name) {
-            return d.mask.clone();
+    // each layer's mask, as the painter has it, in every drawing of the layer (as the
+    // current app writes it: the mask is the layer's)
+    let source_has = |h: &str| doc.source.as_ref().is_some_and(|o| o.has_tile(h));
+    let mut masks: HashMap<u32, Option<Vec<TileRef>>> = HashMap::new();
+    m.layer_masks.clear();
+    for pl in e.painter.layers() {
+        let refs = mask_refs(&e.painter, pl.id, w, h, &mut p, &source_has);
+        if pl.props.adjust.is_some() {
+            // an adjustment layer has no drawings: its mask is kept with it (an empty one, as
+            // every adjustment layer starts with, isn't written)
+            if let Some(r) = refs.filter(|r| !r.is_empty()) {
+                m.layer_masks.insert(fid(pl.id), r);
+            }
+        } else {
+            masks.insert(fid(pl.id), refs);
         }
-        let fl = fid(layer);
-        base.timeline
-            .scenes
-            .iter()
-            .flat_map(|sc| &sc.cuts)
-            .filter_map(|c| c.tracks.get(&fl))
-            .flatten()
-            .filter_map(|x| x.drawing.as_ref())
-            .find_map(|n| base.drawings.get(n).and_then(|d| d.mask.clone()))
-    };
+    }
     // every drawing's tiles, named on every core: a drawing kept as the file has it
     // (unchanged since read) keeps its tiles; one changed here is read from the painter
     // (or from where it was put away: the painter's own pixels, compressed)
@@ -603,10 +698,138 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         let mut tiles = refs.remove(d).unwrap_or_default();
         tiles.sort_by_key(|r| (r.y, r.x));
         let name = name_of(*d);
-        let mask = mask_of(&name, *layer);
+        let mask = masks.get(&fid(*layer)).cloned().flatten();
         m.drawings.insert(name, Drawing { tiles, mask });
     }
     times.tiles_ms = t0.elapsed().as_secs_f64() * 1e3;
+    // each file layer's drawings, in every cut (and its mouth chart)
+    let mut on_layer: HashMap<u32, HashSet<String>> = HashMap::new();
+    for c in scenes.iter().flat_map(|sc| &sc.cuts) {
+        for (l, t) in &c.tracks {
+            on_layer
+                .entry(*l)
+                .or_default()
+                .extend(t.iter().filter_map(|x| x.drawing.clone()));
+        }
+    }
+    for c in &m.timeline.mouth_charts {
+        on_layer
+            .entry(c.layer)
+            .or_default()
+            .extend(c.shapes.values().cloned());
+    }
+    // drawings kept as the file had them get their layer's mask as it is now
+    for (l, names) in &on_layer {
+        let Some(mask) = masks.get(l) else {
+            continue;
+        };
+        for n in names {
+            if !ours.contains(n)
+                && let Some(d) = m.drawings.get_mut(n)
+            {
+                d.mask = mask.clone();
+            }
+        }
+    }
+    // editable strokes the pixels no longer follow (see [`stale_lines`]): drawings changed
+    // since they were read, and new ones with paint
+    let mut changed: HashSet<String> = drawings
+        .iter()
+        .filter_map(|(d, _)| {
+            let name = name_of(*d);
+            let now = &m.drawings.get(&name)?.tiles;
+            let Some(was) = store.origin.get(d) else {
+                return (!now.is_empty()).then_some(name);
+            };
+            let was: HashSet<(u32, u32, &str)> = was
+                .iter()
+                .filter(|(x, y, _)| on(*x, *y))
+                .map(|(x, y, h)| (*x as u32, *y as u32, h.as_str()))
+                .collect();
+            let now: HashSet<(u32, u32, &str)> =
+                now.iter().map(|r| (r.x, r.y, r.hash.as_str())).collect();
+            (was != now).then_some(name)
+        })
+        .collect();
+    // ...but a line layer's drawing changed only by line strokes painted here stays a line
+    // drawing: its line data is the file's and those strokes after it
+    for (d, layer) in &drawings {
+        let name = name_of(*d);
+        let added = e.lines.done(*d);
+        let line_layer = e
+            .painter
+            .layers()
+            .iter()
+            .any(|l| l.id == *layer && l.props.lines);
+        // (a plain layer's drawing with editable strokes no other paint landed on: its strokes
+        // and the pixels under them, as the painter keeps them)
+        let plain = !line_layer && e.lines.plain.contains(d) && !e.lines.tainted.contains(d);
+        if !changed.contains(&name) || added.is_empty() || !(line_layer || plain) {
+            continue;
+        }
+        let from_file = store.origin.contains_key(d);
+        let old: Vec<u8> = match doc.source.as_mut() {
+            Some(src) if from_file && src.has(&format!("lines/{name}")) => {
+                match src.entry(&format!("lines/{name}"), ppstudio::LINES_MAX) {
+                    Ok(b) => b,
+                    Err(_) => continue,
+                }
+            }
+            _ => Vec::new(),
+        };
+        let mut strokes = if old.is_empty() {
+            Vec::new()
+        } else {
+            match super::super::lines::split(&old) {
+                Some((v, _)) => v,
+                None => continue,
+            }
+        };
+        if !from_file && !old.is_empty() {
+            continue;
+        }
+        strokes.extend(added.iter().map(|s| (*s).clone()));
+        if plain {
+            changed.remove(&name);
+            let base = e.painter.base_packed(*d);
+            p.lines
+                .insert(name, super::super::lines::encode(&strokes, Some(&base)));
+            continue;
+        }
+        // (drawn again here where it can be: it must make what the drawing shows)
+        let refs: Vec<&pencilpilot_together::lines::LineStroke> = strokes.iter().collect();
+        let px = if e.painter.has_drawing(*d) {
+            e.painter.drawing_rgba(*d)
+        } else {
+            // (put away: from the store's copy)
+            let mut px = vec![0u8; (w * h) as usize * 4];
+            let mut t = vec![0u8; TILE * TILE * 4];
+            for ((tx, ty), dt) in store.decode(*d).unwrap_or_default() {
+                brush::encode_tile(&dt, &mut t);
+                for row in 0..TILE {
+                    let y = ty as usize * TILE + row;
+                    let x0 = tx as usize * TILE;
+                    if tx < 0 || ty < 0 || y >= h as usize || x0 >= w as usize {
+                        continue;
+                    }
+                    let n = TILE.min(w as usize - x0);
+                    let dst = (y * w as usize + x0) * 4;
+                    px[dst..dst + n * 4].copy_from_slice(&t[row * TILE * 4..(row * TILE + n) * 4]);
+                }
+            }
+            px
+        };
+        match super::super::lines::replays(&refs, &px, w, h) {
+            Some(true) => {}
+            // (strokes this app can't draw: from the file, trusted; its own always can be)
+            None if from_file => {}
+            _ => continue,
+        }
+        changed.remove(&name);
+        p.lines
+            .insert(name, super::super::lines::encode(&strokes, None));
+    }
+    p.lines_left_out = stale_lines(&mut m.layers, &on_layer, &changed);
     // the mask tiles kept must be written too: copied from the old file
     m.timeline
         .drawing_kinds
@@ -663,12 +886,17 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         .filter(|(d, _)| ours.contains(&name_of(**d)))
         .map(|(d, st)| (name_of(*d), json!(status_name(*st))))
         .collect();
-    extra.insert("colourStatus".into(), serde_json::Value::Object(status));
+    // (empty ones aren't added: only a file that had them keeps them, emptied)
+    if !status.is_empty() || extra.contains_key("colourStatus") {
+        extra.insert("colourStatus".into(), serde_json::Value::Object(status));
+    }
     match s.sheet.loop_range {
         Some((a, b)) => extra.insert("loop".into(), json!([a, b])),
         None => extra.remove("loop"),
     };
-    extra.insert("notes".into(), super::notes_json(&s.notes));
+    if !s.notes.is_empty() || extra.contains_key("notes") {
+        extra.insert("notes".into(), super::notes_json(&s.notes));
+    }
     m.extra = serde_json::Value::Object(extra);
 
     p.manifest = m;

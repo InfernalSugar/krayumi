@@ -326,6 +326,12 @@ pub fn snippet_len(fps: u32) -> u32 {
 }
 
 impl Sounds {
+    /// A play's sound is starting: when it can first be heard isn't known yet (the play's
+    /// clock may still move to then).
+    pub fn starting(&self) -> bool {
+        self.starting.is_some()
+    }
+
     /// The decoded file, if it is.
     pub fn slot(&self, file: &str) -> Option<&Arc<Slot>> {
         self.cache.get(file)

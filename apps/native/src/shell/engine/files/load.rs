@@ -7,6 +7,7 @@ use std::io::{Read, Seek};
 use std::path::Path;
 
 use brush::{Blend, Painter};
+use ppstudio::TileRef;
 use ppstudio::{Cut, Exposure, Manifest, Opened, Scene};
 use rayon::prelude::*;
 
@@ -251,6 +252,7 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
             visible: l.visible,
             locked: l.locked,
             kind,
+            ..Default::default()
         });
         let mut track = Track::new(0, kind);
         track.opacity = l.opacity.clamp(0.0, 1.0);
@@ -349,19 +351,29 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
     super::super::frames::derive(s);
     // frames sets the painter's layers up from the state (its first tick)
     super::super::frames::tick(e, s, std::time::Instant::now());
-    // the painter's ids for the file's layers (top first), and what the sheet doesn't hold
-    let mut layer_ids = HashMap::new();
-    for (i, t) in s.sheet.tracks.iter().enumerate() {
-        let fid = file_ids[i];
-        layer_ids.insert(t.layer, fid);
-        if let Some(l) = m.layers.iter().find(|l| l.id == fid)
-            && let Some(pl) = e.painter.layers().iter().find(|p| p.id == t.layer)
+    // the painter's ids for the file's layers (top first), and what the sheet doesn't hold:
+    // as the current app restores them (its `restoreLayers`)
+    let layer_ids = restore_layers(e, s, &m, &o, &file_ids);
+    // plain layers' editable strokes: the pixels under them back in the painter, so a brush
+    // stroke there is one more editable stroke and other paint makes them plain pixels, as
+    // in the current app
+    let mut o = o;
+    for ((fid, name), id) in &ids {
+        let plain = m
+            .layers
+            .iter()
+            .any(|l| l.id == *fid && !l.lines && l.adjust.is_none());
+        let entry = format!("lines/{name}");
+        if !plain || !o.has(&entry) {
+            continue;
+        }
+        let Ok(bytes) = o.entry(&entry, ppstudio::LINES_MAX) else {
+            continue;
+        };
+        if let Some((_, Some(base))) = super::super::lines::split(&bytes)
+            && e.painter.put_base_packed(*id, base)
         {
-            let mut p = pl.props.clone();
-            p.blend = Blend::parse(&l.blend).unwrap_or(p.blend);
-            p.alpha_lock = l.alpha_lock;
-            p.clip = l.clip;
-            e.painter.set_layer_props(t.layer, p, false);
+            e.lines.plain.insert(*id);
         }
     }
     e.painter.clear_history();
@@ -386,6 +398,156 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
         },
         times,
     ))
+}
+
+/// A layer mask from the file's tiles (one grey byte a canvas pixel, 255 = shown), as the
+/// current app pastes it; None when a tile can't be read.
+fn mask_pixels<R: Read + Seek + Clone>(
+    o: &ppstudio::Opened<R>,
+    refs: &[TileRef],
+    w: u32,
+    h: u32,
+) -> Option<Vec<u8>> {
+    let (w, h) = (w as usize, h as usize);
+    const T: usize = 64;
+    let mut px = vec![255u8; w * h];
+    let mut tiles = o.tiles();
+    for r in refs {
+        let (x0, y0) = (r.x as usize * T, r.y as usize * T);
+        if x0 >= w || y0 >= h {
+            continue;
+        }
+        let tile = tiles.tile(&r.hash).ok()?;
+        if tile.len() != T * T {
+            return None;
+        }
+        let n = T.min(w - x0);
+        for row in 0..T.min(h - y0) {
+            let dst = (y0 + row) * w + x0;
+            px[dst..dst + n].copy_from_slice(&tile[row * T..row * T + n]);
+        }
+    }
+    Some(px)
+}
+
+/// The file's layer settings put on the painter's layers (made from the state, top first,
+/// in `file_ids`' order), as the current app restores them (`restoreLayers`): blend,
+/// alpha lock, clipping, style, text and lines, masks (each layer's from the drawing it
+/// shows on the project's first frame, as the current app reads it, else kept with the
+/// layer: an adjustment layer's in an animation), adjustment layers,
+/// then groups (the first layer of each starts it, the rest join). Returns the painter
+/// → file layer ids.
+fn restore_layers<R: Read + Seek + Clone>(
+    e: &mut Engine,
+    s: &mut State,
+    m: &Manifest,
+    o: &ppstudio::Opened<R>,
+    file_ids: &[u32],
+) -> HashMap<u32, u32> {
+    let (w, h) = (m.canvas.width, m.canvas.height);
+    let first = m.timeline.frames.first();
+    // adjustment layers: the painter's plain layer in its place becomes one (it has no
+    // drawings: its track is empty)
+    for (i, fid) in file_ids.iter().enumerate() {
+        let Some(l) = m.layers.iter().find(|l| l.id == *fid) else {
+            continue;
+        };
+        let Some(spec) = &l.adjust else {
+            continue;
+        };
+        let was = s.sheet.tracks[i].layer;
+        let Some(at) = e.painter.layers().iter().position(|p| p.id == was) else {
+            continue;
+        };
+        let active = e.painter.active_layer() == was;
+        if !e.painter.remove_layer_silent(was) {
+            continue;
+        }
+        let id =
+            e.painter
+                .add_adjustment_layer_silent(&l.name, super::spec::colour_adjust(spec), spec);
+        if id == 0 {
+            continue;
+        }
+        e.painter.move_layer_silent(id, at);
+        if active {
+            e.painter.set_active_layer(id);
+        }
+        s.sheet.tracks[i].layer = id;
+        s.sheet.tracks[i].cels.clear();
+    }
+    let mut layer_ids = HashMap::new();
+    for (i, t) in s.sheet.tracks.iter().enumerate() {
+        let fid = file_ids[i];
+        layer_ids.insert(t.layer, fid);
+        let Some(l) = m.layers.iter().find(|l| l.id == fid) else {
+            continue;
+        };
+        let Some(pl) = e.painter.layers().iter().find(|p| p.id == t.layer) else {
+            continue;
+        };
+        let mut p = pl.props.clone();
+        p.name = l.name.clone();
+        p.visible = l.visible;
+        p.locked = l.locked;
+        p.opacity = l.opacity.clamp(0.0, 1.0);
+        p.blend = Blend::parse(&l.blend).unwrap_or(p.blend);
+        p.alpha_lock = l.alpha_lock;
+        p.clip = l.clip;
+        p.style = super::spec::layer_style(l.style.as_ref());
+        e.painter.set_layer_props(t.layer, p, false);
+        // (an adjustment layer's too: from its cel on the first frame, as a still keeps it, or
+        // kept with the layer, as an animation does)
+        let mask = first
+            .and_then(|f| f.cels.get(&fid))
+            .and_then(|d| m.drawings.get(d))
+            .and_then(|d| d.mask.as_ref())
+            .or_else(|| m.layer_masks.get(&fid));
+        if let Some(refs) = mask
+            && let Some(gray) = mask_pixels(o, refs, w, h)
+        {
+            e.painter.restore_mask(t.layer, &gray);
+        }
+        if l.adjust.is_some() {
+            continue;
+        }
+        if let Some(text) = &l.text {
+            e.painter.set_text_silent(t.layer, text);
+        }
+        if l.lines {
+            e.painter.set_lines_silent(t.layer, true);
+        }
+    }
+    // groups, bottom first
+    let mut made: HashMap<u32, u32> = HashMap::new();
+    for (i, fid) in file_ids.iter().enumerate().rev() {
+        let Some(l) = m.layers.iter().find(|l| l.id == *fid) else {
+            continue;
+        };
+        if l.group == 0 {
+            continue;
+        }
+        let id = s.sheet.tracks[i].layer;
+        match made.get(&l.group) {
+            None => {
+                let gid = e.painter.add_group(id);
+                if gid == 0 {
+                    continue;
+                }
+                made.insert(l.group, gid);
+                if let Some(g) = m.groups.iter().find(|g| g.id == l.group) {
+                    e.painter
+                        .set_group(gid, &g.name, g.visible, g.opacity, false);
+                }
+            }
+            Some(&gid) => {
+                if let Some(at) = e.painter.layers().iter().position(|p| p.id == id) {
+                    e.painter.move_layer_to(id, at, gid);
+                }
+            }
+        }
+    }
+    layer_ids
 }
 
 /// A scene as the file keeps it, for one with none yet.

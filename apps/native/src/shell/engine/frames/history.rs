@@ -1,0 +1,555 @@
+//! Undo for the timeline: each change to the exposures (holds, marks, frames put in or taken
+//! out, static layers, new and removed drawings, the loop range, the sound clips) is a step
+//! in the painter's own history, in order with the strokes, as the current app keeps them.
+//!
+//! The painter holds a note for each step ([`brush::Painter::push_note`]); this keeps what
+//! the timeline was before and after it. A change is found by comparing the timeline with
+//! how it was at the last step, after each action and each tick (so edits the interface
+//! makes itself, a static layer or a muted clip, are found too), and not while a stroke or a
+//! clip's drag is going on. A change that comes with a painter step of its own (a stroke
+//! that started a drawing on a blank frame, a duplicated layer's copy of its exposures) is
+//! the same step. Undo and redo put the timeline back as it was; the frame stays where it
+//! is (as in the current app).
+
+use std::collections::BTreeMap;
+
+use super::super::Engine;
+use super::{Cel, derive, show, sync};
+use crate::shell::engine::sound::SoundClip;
+use crate::state::State;
+
+/// The most steps kept (the painter's history is shorter: older notes are let go).
+const MOST: usize = 2000;
+
+/// The timeline as an undo step keeps it.
+#[derive(Debug, Clone)]
+pub struct Snap {
+    /// each layer's kind and cels by the painter's layer id (layers gone too: an undo may
+    /// bring them back); a cel layer with no cels isn't kept
+    tracks: BTreeMap<u32, (char, Vec<Cel>)>,
+    loop_range: Option<(u32, u32)>,
+    clips: Vec<SoundClip>,
+}
+
+impl Snap {
+    /// The same timeline (a clip's waveform arriving isn't a change).
+    fn same(&self, o: &Snap) -> bool {
+        self.tracks == o.tracks
+            && self.loop_range == o.loop_range
+            && self.clips.len() == o.clips.len()
+            && self
+                .clips
+                .iter()
+                .zip(&o.clips)
+                .all(|(a, b)| a.key() == b.key())
+    }
+}
+
+/// The timeline's undo steps ([`super::Frames::undo`]).
+#[derive(Debug, Default)]
+pub struct History {
+    /// the timeline as of its last step (None: not known yet)
+    base: Option<Snap>,
+    /// the document it's for (`State::doc_id`)
+    doc: u32,
+    /// note id → the timeline before and after it
+    notes: BTreeMap<u32, (Snap, Snap)>,
+    next: u32,
+    /// the next change goes with the painter's last step
+    pub join: bool,
+}
+
+fn snap(e: &Engine, s: &State) -> Snap {
+    let keep = |kind: char, cels: &[Cel]| kind == 'S' || !cels.is_empty();
+    let mut tracks = BTreeMap::new();
+    for (id, t) in &e.frames.graveyard {
+        if keep(t.kind, &t.cels) {
+            tracks.insert(*id, (t.kind, t.cels.clone()));
+        }
+    }
+    for t in &s.sheet.tracks {
+        tracks.remove(&t.layer);
+        if keep(t.kind, &t.cels) {
+            tracks.insert(t.layer, (t.kind, t.cels.clone()));
+        }
+    }
+    Snap {
+        tracks,
+        loop_range: s.sheet.loop_range,
+        clips: s.sound.clips.clone(),
+    }
+}
+
+/// Whether the timeline can be read now: set up, no stroke, no clip being dragged.
+fn settled(e: &Engine, s: &State) -> bool {
+    e.frames.ready
+        && !e.is_stroking()
+        && !s.strips.dragging_sound()
+        && s.sheet.tracks.iter().all(|t| t.layer != 0)
+}
+
+/// If the timeline changed since its last step, the change becomes a step (with the
+/// painter's last step when `join`, or when one is due to join).
+pub fn record(e: &mut Engine, s: &State, join: bool) {
+    if !settled(e, s) {
+        return;
+    }
+    let now = snap(e, s);
+    let h = &mut e.frames.undo;
+    let join = std::mem::take(&mut h.join) || join;
+    if h.doc != s.doc_id || h.base.is_none() {
+        // another document: its timeline is where its history starts
+        h.doc = s.doc_id;
+        h.notes.clear();
+        h.base = Some(now);
+        return;
+    }
+    let base = h.base.as_ref().expect("known");
+    if base.same(&now) {
+        return;
+    }
+    h.next += 1;
+    let id = h.next;
+    if !e.painter.push_note(id) {
+        // (the painter takes no step now: tried again later)
+        e.frames.undo.next -= 1;
+        return;
+    }
+    if join {
+        e.painter.join_last_edits();
+    }
+    let h = &mut e.frames.undo;
+    let before = h.base.replace(now.clone()).expect("known");
+    h.notes.insert(id, (before, now));
+    while h.notes.len() > MOST {
+        h.notes.pop_first();
+    }
+}
+
+/// The timeline as it is now is where the next step starts from (it changed from outside:
+/// drawing together).
+pub fn rebase(e: &mut Engine, s: &State) {
+    if settled(e, s) {
+        let now = snap(e, s);
+        let h = &mut e.frames.undo;
+        h.doc = s.doc_id;
+        h.base = Some(now);
+    }
+}
+
+/// Undo: the painter's last step, and the timeline as it was before it if it was one of
+/// the timeline's. Whether anything was undone.
+pub fn undo(e: &mut Engine, s: &mut State) -> bool {
+    step(e, s, false)
+}
+
+pub fn redo(e: &mut Engine, s: &mut State) -> bool {
+    step(e, s, true)
+}
+
+fn step(e: &mut Engine, s: &mut State, redo: bool) -> bool {
+    // (a change not recorded yet is a step first, as in the current app)
+    record(e, s, false);
+    let notes = if redo {
+        e.painter.redo_notes()
+    } else {
+        e.painter.undo_notes()
+    };
+    let done = if redo {
+        e.painter.redo()
+    } else {
+        e.painter.undo()
+    };
+    if !done {
+        return done;
+    }
+    // line strokes the step held come out of the line data, or go back in
+    for &n in notes
+        .iter()
+        .filter(|n| super::super::lines::Lines::is_note(**n))
+    {
+        e.lines.set_done(n, redo);
+    }
+    let Some((before, after)) = notes
+        .iter()
+        .find_map(|n| e.frames.undo.notes.get(n))
+        .cloned()
+    else {
+        return done;
+    };
+    put(e, s, if redo { &after } else { &before });
+    true
+}
+
+/// The timeline put back as `to` has it.
+fn put(e: &mut Engine, s: &mut State, to: &Snap) {
+    let set = |t: &mut super::Track| match to.tracks.get(&t.layer) {
+        Some((kind, cels)) => {
+            t.kind = *kind;
+            t.cels = cels.clone();
+        }
+        None => {
+            t.kind = 'C';
+            t.cels.clear();
+        }
+    };
+    for t in &mut s.sheet.tracks {
+        set(t);
+    }
+    for (l, t) in s.layers.iter_mut().zip(&s.sheet.tracks) {
+        l.kind = t.kind;
+    }
+    let live: Vec<u32> = s.sheet.tracks.iter().map(|t| t.layer).collect();
+    for t in e.frames.graveyard.values_mut() {
+        set(t);
+    }
+    for (id, (kind, cels)) in &to.tracks {
+        if !live.contains(id) && !e.frames.graveyard.contains_key(id) {
+            let mut t = super::Track::new(*id, *kind);
+            t.cels = cels.clone();
+            e.frames.graveyard.insert(*id, t);
+        }
+    }
+    s.sheet.loop_range = to.loop_range;
+    // the clips as they were (their waveforms, made since, kept)
+    let mut clips = to.clips.clone();
+    for c in &mut clips {
+        if let Some(now) = s.sound.clips.iter().find(|n| n.file == c.file) {
+            c.frames = now.frames;
+            c.peaks = now.peaks.clone();
+            c.failed = now.failed.clone();
+        }
+    }
+    s.sound.clips = clips;
+    derive(s);
+    // each layer shows what the timeline has there now: a drawing a stroke started on a
+    // blank frame isn't held for the sheet any more
+    let p = &e.painter;
+    for pair in e.frames.asked.chunks_mut(2) {
+        pair[1] = p.layer_drawing(pair[0]);
+    }
+    sync(e, s);
+    show(e, s);
+    e.frames.undo.base = Some(snap(e, s));
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::super::{Mark, ops};
+    use crate::shell::engine::Engine;
+    use crate::state::{Action, State, Tool};
+
+    /// The demo's sheet on a small document, its drawings empty (Clean: drawings 1–6 held
+    /// 6, 6, 6, 6, 8, 16 frames).
+    fn plain() -> (Engine, State) {
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        s.frame = 0;
+        s.onion = false;
+        let mut e = Engine::new(256, 128);
+        e.tick(&mut s, Instant::now());
+        (e, s)
+    }
+
+    fn act(e: &mut Engine, s: &mut State, a: Action) {
+        e.apply(s, &a);
+        e.tick(s, Instant::now());
+    }
+
+    fn op(e: &mut Engine, s: &mut State, name: &str) {
+        act(e, s, Action::Other(name.into()));
+    }
+
+    fn undo(e: &mut Engine, s: &mut State) -> bool {
+        let done = e.apply(s, &Action::Undo);
+        e.tick(s, Instant::now());
+        done
+    }
+
+    fn redo(e: &mut Engine, s: &mut State) -> bool {
+        let done = e.apply(s, &Action::Redo);
+        e.tick(s, Instant::now());
+        done
+    }
+
+    fn stroke(e: &mut Engine, s: &mut State, y: f32) {
+        s.tool = Tool::Brush;
+        s.brush_size = 8.0;
+        e.down(s, 20.0, y, 0.9, (0.0, 0.0), 0);
+        for i in 1..30 {
+            e.moved(20.0 + i as f32 * 4.0, y, 0.9, (0.0, 0.0), i * 4);
+        }
+        e.up();
+        e.tick(s, Instant::now());
+    }
+
+    fn holds(s: &State, layer: usize) -> Vec<u32> {
+        s.sheet.tracks[layer].cels.iter().map(|c| c.hold).collect()
+    }
+
+    /// Paint (anything not white) on the active layer's drawing showing.
+    fn painted(e: &Engine) -> bool {
+        let d = e.painter.layer_drawing(e.painter.active_layer());
+        d != 0 && !e.painter.drawing_empty(d)
+    }
+
+    #[test]
+    fn setting_up_and_moving_about_are_no_steps() {
+        let (mut e, mut s) = plain();
+        act(&mut e, &mut s, Action::GoToFrame(9));
+        act(&mut e, &mut s, Action::NextFrame);
+        act(&mut e, &mut s, Action::NewLayer);
+        assert_eq!(
+            e.painter.undo_note(),
+            0,
+            "a new layer is the painter's step only"
+        );
+        assert!(undo(&mut e, &mut s));
+        assert!(!e.painter.can_undo(), "nothing else to undo");
+    }
+
+    #[test]
+    fn holds_and_frames_undo_and_redo() {
+        let (mut e, mut s) = plain();
+        let start = holds(&s, 0);
+        for (name, at) in [
+            (ops::HOLD[2], 0),
+            (ops::HOLD_LONGER, 0),
+            (ops::INSERT_FRAME, 6),
+            (ops::REMOVE_FRAME, 6),
+            (ops::EXTEND_HOLD, 0),
+            (ops::REVERSE, 0),
+            (ops::REMOVE_DRAWING, 6),
+            (ops::ALL_ON[1], 0),
+            (ops::BLANK_FRAME, 0),
+        ] {
+            act(&mut e, &mut s, Action::GoToFrame(at));
+            let before = s.sheet.tracks[0].cels.clone();
+            op(&mut e, &mut s, name);
+            let after = s.sheet.tracks[0].cels.clone();
+            assert_ne!(before, after, "{name} changes the cels");
+            assert!(
+                e.painter.can_undo() && e.painter.undo_note() != 0,
+                "{name} is a step"
+            );
+            assert!(undo(&mut e, &mut s));
+            assert_eq!(s.sheet.tracks[0].cels, before, "{name} undone");
+            assert!(redo(&mut e, &mut s));
+            assert_eq!(s.sheet.tracks[0].cels, after, "{name} redone");
+        }
+        // all of them undone, in order
+        while e.painter.can_undo() {
+            undo(&mut e, &mut s);
+        }
+        assert_eq!(holds(&s, 0), start);
+        assert_eq!(s.frames, 48, "the cut's length follows");
+    }
+
+    #[test]
+    fn marks_loop_range_and_static_layers() {
+        let (mut e, mut s) = plain();
+        act(&mut e, &mut s, Action::GoToFrame(6));
+        op(&mut e, &mut s, ops::KEY);
+        assert_eq!(s.sheet.tracks[0].cels[1].mark, Mark::Key);
+        op(&mut e, &mut s, ops::LOOP_FROM);
+        act(&mut e, &mut s, Action::GoToFrame(20));
+        op(&mut e, &mut s, ops::LOOP_TO);
+        assert_eq!(s.sheet.loop_range, Some((6, 20)));
+        // the layer menu's static switch is made by the interface itself
+        s.layers[1].kind = 'S';
+        e.tick(&mut s, Instant::now());
+        assert_eq!(s.sheet.tracks[1].kind, 'S');
+        let static_cels = s.sheet.tracks[1].cels.clone();
+        assert!(undo(&mut e, &mut s));
+        assert_eq!(s.sheet.tracks[1].kind, 'C');
+        assert_eq!(s.layers[1].kind, 'C');
+        assert_eq!(holds(&s, 1), [12, 12, 24]);
+        assert!(undo(&mut e, &mut s));
+        assert_eq!(s.sheet.loop_range, Some((6, 47)));
+        assert!(undo(&mut e, &mut s));
+        assert_eq!(s.sheet.loop_range, None);
+        assert!(undo(&mut e, &mut s));
+        assert_eq!(s.sheet.tracks[0].cels[1].mark, Mark::None);
+        assert_eq!(s.frame, 20, "the frame stays where it is");
+        for _ in 0..4 {
+            assert!(redo(&mut e, &mut s));
+        }
+        assert_eq!(s.sheet.tracks[0].cels[1].mark, Mark::Key);
+        assert_eq!(s.sheet.loop_range, Some((6, 20)));
+        assert_eq!(s.sheet.tracks[1].cels, static_cels);
+        assert_eq!(s.layers[1].kind, 'S');
+    }
+
+    #[test]
+    fn strokes_and_timeline_steps_undo_in_order() {
+        let (mut e, mut s) = plain();
+        stroke(&mut e, &mut s, 30.0);
+        op(&mut e, &mut s, ops::HOLD[0]);
+        stroke(&mut e, &mut s, 90.0);
+        let after = holds(&s, 0);
+        assert_eq!(after[0], 1);
+        // the second stroke first
+        assert!(undo(&mut e, &mut s));
+        assert!(painted(&e), "the first stroke is still there");
+        assert_eq!(holds(&s, 0), after, "the hold isn't undone yet");
+        // then the hold
+        assert!(undo(&mut e, &mut s));
+        assert_eq!(holds(&s, 0)[0], 6);
+        assert!(painted(&e));
+        // then the first stroke
+        assert!(undo(&mut e, &mut s));
+        assert!(!painted(&e));
+        assert!(!e.painter.can_undo());
+        // and all again
+        for _ in 0..3 {
+            assert!(redo(&mut e, &mut s));
+        }
+        assert_eq!(holds(&s, 0), after);
+        assert!(painted(&e));
+    }
+
+    #[test]
+    fn a_new_edit_drops_what_was_undone() {
+        let (mut e, mut s) = plain();
+        op(&mut e, &mut s, ops::HOLD[2]);
+        assert!(undo(&mut e, &mut s));
+        assert!(e.painter.can_redo());
+        op(&mut e, &mut s, ops::BREAKDOWN);
+        assert!(!e.painter.can_redo(), "redo is gone");
+        assert!(!redo(&mut e, &mut s));
+        assert_eq!(s.sheet.tracks[0].cels[0].mark, Mark::Breakdown);
+        assert_eq!(holds(&s, 0)[0], 6);
+    }
+
+    #[test]
+    fn painting_a_blank_frame_and_its_new_drawing_are_one_step() {
+        let (mut e, mut s) = plain();
+        op(&mut e, &mut s, ops::BLANK_FRAME);
+        let blank = s.sheet.tracks[0].cels.clone();
+        let f = s.frame;
+        assert_eq!(s.sheet.tracks[0].drawing_at(f), 0, "on the blank");
+        stroke(&mut e, &mut s, 30.0);
+        let d = s.sheet.tracks[0].drawing_at(f);
+        assert_ne!(d, 0, "the stroke started a drawing there");
+        assert!(painted(&e));
+        // one undo: the stroke and its drawing on the timeline
+        assert!(undo(&mut e, &mut s));
+        assert_eq!(s.sheet.tracks[0].cels, blank);
+        assert!(!painted(&e));
+        // a tick doesn't put it back
+        e.tick(&mut s, Instant::now());
+        assert_eq!(s.sheet.tracks[0].cels, blank);
+        // the next undo is the blank frame
+        assert!(undo(&mut e, &mut s));
+        assert_eq!(holds(&s, 0), [6, 6, 6, 6, 8, 16]);
+        // redone, both
+        assert!(redo(&mut e, &mut s));
+        assert_eq!(s.sheet.tracks[0].cels, blank);
+        assert!(redo(&mut e, &mut s));
+        assert_eq!(s.sheet.tracks[0].drawing_at(f), d);
+        assert!(painted(&e), "its pixels back with it");
+    }
+
+    #[test]
+    fn new_duplicated_and_removed_drawings() {
+        let (mut e, mut s) = plain();
+        let start = s.sheet.tracks[0].cels.clone();
+        act(&mut e, &mut s, Action::NewDrawing);
+        assert_eq!(s.sheet.tracks[0].cels.len(), 7);
+        op(&mut e, &mut s, ops::DUPLICATE_DRAWING);
+        assert_eq!(s.sheet.tracks[0].cels.len(), 8);
+        op(&mut e, &mut s, ops::REMOVE_DRAWING);
+        assert_eq!(s.sheet.tracks[0].cels.len(), 7);
+        for n in [8, 7, 6] {
+            assert!(undo(&mut e, &mut s));
+            assert_eq!(s.sheet.tracks[0].cels.len(), n);
+        }
+        assert_eq!(s.sheet.tracks[0].cels, start);
+    }
+
+    #[test]
+    fn a_duplicated_layer_is_one_step_with_its_exposures() {
+        let (mut e, mut s) = plain();
+        op(&mut e, &mut s, ops::DUPLICATE_LAYER);
+        assert_eq!(s.layers.len(), 5);
+        assert_eq!(s.sheet.tracks[0].cels.len(), 6, "the copy has the cels");
+        assert!(undo(&mut e, &mut s));
+        assert_eq!(s.layers.len(), 4);
+        assert!(!e.painter.can_undo(), "one step");
+        assert!(redo(&mut e, &mut s));
+        assert_eq!(s.layers.len(), 5);
+        assert_eq!(s.sheet.tracks[0].cels.len(), 6);
+        // a deleted layer comes back with its cels
+        op(&mut e, &mut s, ops::DELETE_LAYER);
+        assert_eq!(s.layers.len(), 4);
+        assert!(undo(&mut e, &mut s));
+        assert_eq!(s.layers.len(), 5);
+        assert_eq!(s.sheet.tracks[0].cels.len(), 6);
+    }
+
+    #[test]
+    fn sound_clips_moved_muted_and_removed() {
+        let (mut e, mut s) = plain();
+        assert_eq!(s.sound.clips[0].start, 6);
+        // moved, moved again, muted, removed: a step each
+        s.sound.clips[0].start = 9;
+        e.tick(&mut s, Instant::now());
+        s.sound.clips[0].start = 11;
+        e.tick(&mut s, Instant::now());
+        s.sound.clips[0].muted = true;
+        e.tick(&mut s, Instant::now());
+        s.sound.clips.remove(0);
+        e.tick(&mut s, Instant::now());
+        assert!(undo(&mut e, &mut s));
+        assert_eq!(s.sound.clips.len(), 1, "removed, back");
+        assert!(s.sound.clips[0].muted);
+        assert!(undo(&mut e, &mut s));
+        assert!(!s.sound.clips[0].muted);
+        assert_eq!(s.sound.clips[0].start, 11);
+        assert!(undo(&mut e, &mut s));
+        assert_eq!(s.sound.clips[0].start, 9);
+        assert!(undo(&mut e, &mut s));
+        assert_eq!(s.sound.clips[0].start, 6);
+        assert!(redo(&mut e, &mut s));
+        assert_eq!(s.sound.clips[0].start, 9);
+    }
+
+    #[test]
+    fn copy_paste_and_boil() {
+        let (mut e, mut s) = plain();
+        stroke(&mut e, &mut s, 30.0);
+        op(&mut e, &mut s, ops::COPY_FRAMES);
+        act(&mut e, &mut s, Action::GoToFrame(20));
+        let before = s.sheet.tracks[0].cels.clone();
+        op(&mut e, &mut s, ops::PASTE_FRAMES);
+        assert_eq!(s.sheet.tracks[0].cels.len(), before.len() + 1);
+        act(&mut e, &mut s, Action::GoToFrame(0));
+        op(&mut e, &mut s, ops::BOIL);
+        let boiled = s.sheet.tracks[0].cels.clone();
+        assert!(boiled.len() > before.len() + 1);
+        assert!(undo(&mut e, &mut s));
+        assert_eq!(s.sheet.tracks[0].cels.len(), before.len() + 1);
+        assert!(undo(&mut e, &mut s));
+        assert_eq!(s.sheet.tracks[0].cels, before);
+        assert!(painted(&e), "the stroke is a step of its own, before them");
+        assert!(redo(&mut e, &mut s) && redo(&mut e, &mut s));
+        assert_eq!(s.sheet.tracks[0].cels, boiled);
+    }
+
+    #[test]
+    fn a_change_from_outside_is_no_step() {
+        let (mut e, mut s) = plain();
+        // (someone's timeline put in, as drawing together does)
+        s.sheet.tracks[0].cels[0].hold = 9;
+        super::super::sheet_changed(&mut e, &mut s);
+        e.tick(&mut s, Instant::now());
+        assert!(!e.painter.can_undo());
+        assert_eq!(holds(&s, 0)[0], 9);
+        // a change of this app's own after it is a step, back to theirs
+        op(&mut e, &mut s, ops::HOLD[0]);
+        assert!(undo(&mut e, &mut s));
+        assert_eq!(holds(&s, 0)[0], 9);
+    }
+}

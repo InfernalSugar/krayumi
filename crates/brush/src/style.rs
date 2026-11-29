@@ -3,11 +3,11 @@
 //! tiles that show in its place; the canvas keeps them per layer and redraws
 //! only around what changed (see `Painter::flush`).
 
-use hokusai::TILE_SIZE;
 use hokusai::tile::empty_tile;
+use hokusai::{TILE_SIZE, TilePixels};
 
+use crate::TileMap;
 use crate::layers::{mask_value, premul_fix15, unpremul_srgb};
-use crate::{TileKey, TileMap};
 
 /// Where a stroke sits on the paint's edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -344,18 +344,12 @@ fn distance(seed: &[bool], w: usize, h: usize) -> Vec<f32> {
     d
 }
 
-/// A layer pixel with its mask applied (premultiplied, so every channel scales).
-fn masked(
-    colour: &TileMap,
-    mask: Option<&TileMap>,
-    key: TileKey,
-    row: usize,
-    col: usize,
-) -> [u16; 4] {
-    let Some(p) = colour.get(&key).map(|t| t[row][col]) else {
-        return [0; 4];
-    };
-    match mask.and_then(|m| m.get(&key)) {
+/// A layer pixel with its mask applied (premultiplied, so every channel scales), from tiles
+/// looked up once a tile (not once a pixel: that was most of a small restyle's time).
+#[inline]
+fn masked_px(t: &TilePixels, m: Option<&TilePixels>, row: usize, col: usize) -> [u16; 4] {
+    let p = t[row][col];
+    match m {
         Some(m) if p[3] > 0 => {
             let v = mask_value(m[row][col]);
             p.map(|c| (c as f32 * v).round() as u16)
@@ -377,7 +371,9 @@ pub fn render(
     }
     // rows of tiles a few at a time: the padding stays small next to each band
     let pad = style.reach();
-    let band = ((2 * pad + TS - 1) / TS).max(4) as i32;
+    // (a few rows, as around a stroke: a row a band, so they're styled side by side)
+    let rows = (ty1 - ty0 + 1) as i64;
+    let band = ((2 * pad + TS - 1) / TS).max(if rows <= 8 { 1 } else { 4 }) as i32;
     let bands: Vec<(i32, i32)> = (ty0..=ty1)
         .step_by(band as usize)
         .map(|y| (y, (y + band - 1).min(ty1)))
@@ -445,9 +441,10 @@ fn render_band(
     for ty in (wy0.div_euclid(TS))..=((wy0 + wh as i64 - 1).div_euclid(TS)) {
         for tx in (wx0.div_euclid(TS))..=((wx0 + ww as i64 - 1).div_euclid(TS)) {
             let key = (tx as i32, ty as i32);
-            if !colour.contains_key(&key) {
+            let Some(ct) = colour.get(&key) else {
                 continue;
-            }
+            };
+            let mt = mask.and_then(|m| m.get(&key)).map(|t| &**t);
             for py in 0..TILE_SIZE {
                 let y = ty * TS + py as i64 - wy0;
                 if y < 0 || y >= wh as i64 {
@@ -458,7 +455,7 @@ fn render_band(
                     if x < 0 || x >= ww as i64 {
                         continue;
                     }
-                    let a = masked(colour, mask, key, py, px)[3] as f32 / 32768.0;
+                    let a = masked_px(ct, mt, py, px)[3] as f32 / 32768.0;
                     any |= a > 0.0;
                     alpha[y as usize * ww + x as usize] = a;
                 }
@@ -522,10 +519,12 @@ fn render_band(
             let key = (tx, ty);
             let mut t = empty_tile();
             let mut any = false;
+            let ct = colour.get(&key).map(|t| &**t);
+            let mt = mask.and_then(|m| m.get(&key)).map(|t| &**t);
             for py in 0..TILE_SIZE {
                 for px in 0..TILE_SIZE {
                     let (x, y) = (tx as i64 * TS + px as i64, ty as i64 * TS + py as i64);
-                    let p = masked(colour, mask, key, py, px);
+                    let p = ct.map_or([0; 4], |ct| masked_px(ct, mt, py, px));
                     let ao = at(&over, x, y);
                     if p[3] >= 32768 && ao <= 0.0 {
                         // solid paint, nothing on it: as it was

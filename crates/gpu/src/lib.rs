@@ -51,7 +51,8 @@ mod draw2d;
 mod layers;
 pub use draw2d::{ATLAS_SIZE, Quad, Renderer2d};
 pub use layers::{
-    Compositor, GpuLayer, MAX_LAYERS as MAX_GPU_LAYERS, OnionLayer, TILE_BYTES, TilePx, tile_hash,
+    Compositor, GpuAdjust, GpuLayer, MAX_LAYERS as MAX_GPU_LAYERS, OnionLayer, TILE_BYTES, TilePx,
+    tile_hash,
 };
 
 const DEVICE_EXTENSIONS: &[&CStr] = &[

@@ -104,6 +104,94 @@ fn mix_one(m: u32, cb: f32, cs: f32) -> f32 {
     }
 }
 
+// Rust's f32 `rem_euclid` (a remainder never negative)
+fn rem_euclid(x: f32, m: f32) -> f32 {
+    let r = x - m * trunc(x / m);
+    if r < 0.0 {
+        return r + m;
+    }
+    return r;
+}
+
+// byte i of the adjustment's words from word `at` on
+fn byte_at(at: u32, i: u32) -> f32 {
+    return f32((w(at + i / 4u) >> ((i % 4u) * 8u)) & 255u);
+}
+
+// a 0-255 table read at v (0-1), between entries (the brush engine's `lut_at`)
+fn lut_at(at: u32, stride: u32, k: u32, v: f32) -> f32 {
+    let f = clamp(v, 0.0, 1.0) * 255.0;
+    let i = u32(floor(f));
+    let t = f - trunc(f);
+    let j = min(i + 1u, 255u);
+    return (byte_at(at, i * stride + k) * (1.0 - t) + byte_at(at, j * stride + k) * t) / 255.0;
+}
+
+// an adjustment layer's change of one colour (sRGB 0-1), as the brush engine's
+// `adjust::colour_op` makes it; the adjustment's words start at `at`
+fn colour_op(at: u32, c0: vec3<f32>) -> vec3<f32> {
+    var c = c0;
+    let hue = bitcast<f32>(w(at));
+    let sat = bitcast<f32>(w(at + 1u));
+    let bright = bitcast<f32>(w(at + 2u));
+    let contrast = bitcast<f32>(w(at + 3u));
+    let flags = w(at + 4u);
+    if (flags & 1u) != 0u {
+        c = vec3<f32>(bitcast<f32>(w(at + 5u)), bitcast<f32>(w(at + 6u)), bitcast<f32>(w(at + 7u)));
+    }
+    if hue != 0.0 || sat != 0.0 {
+        // rgb -> hsv
+        let mx = max(max(c.x, c.y), c.z);
+        let d = mx - min(min(c.x, c.y), c.z);
+        var h = 0.0;
+        if d == 0.0 {
+            h = 0.0;
+        } else if mx == c.x {
+            h = rem_euclid((c.y - c.z) / d, 6.0) / 6.0;
+        } else if mx == c.y {
+            h = ((c.z - c.x) / d + 2.0) / 6.0;
+        } else {
+            h = ((c.x - c.y) / d + 4.0) / 6.0;
+        }
+        var s = 0.0;
+        if mx != 0.0 {
+            s = d / mx;
+        }
+        let v = mx;
+        // the change, then back
+        h = h + hue / 360.0;
+        s = clamp(s * (1.0 + sat), 0.0, 1.0);
+        var o = vec3<f32>(0.0);
+        let ns = vec3<f32>(5.0, 3.0, 1.0);
+        for (var k = 0u; k < 3u; k++) {
+            let q = rem_euclid(ns[k] + h * 6.0, 6.0);
+            o[k] = v - v * s * clamp(min(q, 4.0 - q), 0.0, 1.0);
+        }
+        c = o;
+    }
+    if bright != 0.0 {
+        c = c + vec3<f32>(bright * 0.5);
+    }
+    if contrast != 0.0 {
+        var f = 1.0 + contrast;
+        if contrast >= 0.0 {
+            f = 1.0 / (1.0 - min(contrast, 0.95));
+        }
+        c = (c - vec3<f32>(0.5)) * f + vec3<f32>(0.5);
+    }
+    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    if (flags & 2u) != 0u {
+        // curves / levels: R, G, B tables one after the other
+        c = vec3<f32>(lut_at(at + 8u, 1u, 0u, c.x), lut_at(at + 8u + 64u, 1u, 0u, c.y), lut_at(at + 8u + 128u, 1u, 0u, c.z));
+    }
+    if (flags & 4u) != 0u {
+        // the gradient map: 256 colours, three bytes each
+        let l = clamp(0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z, 0.0, 1.0);
+        c = vec3<f32>(lut_at(at + 200u, 3u, 0u, l), lut_at(at + 200u, 3u, 1u, l), lut_at(at + 200u, 3u, 2u, l));
+    }
+    return c;
+}
+
 // round(v * 255) for v in 0..=1, as Rust's `round` (half away from zero)
 fn to8(v: f32) -> u32 {
     return u32(floor(v * 255.0 + 0.5));
@@ -128,6 +216,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
     let colour_table = DIRTY + nt;
     let mask_table = colour_table + 32u * nt;
     let onion_table = mask_table + 32u * nt;
+    let adjust_table = onion_table + 4u * nt;
 
     var dst = vec3<f32>(1.0, 1.0, 1.0);
     // the alpha of the nearest unclipped layer: what clipped layers above it show through
@@ -153,6 +242,23 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
         let flags = w(LAYERS + l * 4u + 2u);
         let visible = (flags & 1u) != 0u;
         let clip = (flags & 2u) != 0u;
+        if (flags & 4u) != 0u {
+            // an adjustment layer: everything below changed, through its mask and opacity
+            let ms = w(mask_table + l * nt + t);
+            var m = 1.0;
+            if ms != EMPTY {
+                m = mask_value(px(ms, i));
+            }
+            var a = opacity * m;
+            if clip {
+                a *= base;
+            }
+            if visible && a > 0.0 {
+                let c = colour_op(adjust_table + w(LAYERS + l * 4u + 3u) * 392u, dst);
+                dst += (c - dst) * a;
+            }
+            continue;
+        }
         let slot = w(colour_table + l * nt + t);
         if slot == EMPTY {
             if !clip {

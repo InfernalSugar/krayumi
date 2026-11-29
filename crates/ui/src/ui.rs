@@ -157,6 +157,8 @@ pub struct Ui {
     keys: Vec<Key>,
     held: Option<Id>,
     focus: Option<Id>,
+    /// Escape took the focus away this pass (a field left without its change)
+    escaped: bool,
     editing: Editing,
     values: HashMap<Id, f32>,
     open: Option<Open>,
@@ -191,6 +193,7 @@ impl Ui {
             keys: Vec::new(),
             held: None,
             focus: None,
+            escaped: false,
             editing: Editing::default(),
             values: HashMap::new(),
             open: None,
@@ -309,11 +312,13 @@ impl Ui {
         self.now = Instant::now();
         self.next_at = None;
         // Escape closes what's open
+        self.escaped = false;
         if self.keys.iter().any(|k| k.name == "Escape") {
             if self.open.take().is_some() {
                 self.keys.retain(|k| k.name != "Escape");
             } else if self.focus.take().is_some() {
                 self.keys.retain(|k| k.name != "Escape");
+                self.escaped = true;
             }
         }
         let open_before = self.open;
@@ -991,6 +996,24 @@ impl Frame<'_> {
             x += w;
         }
         res
+    }
+
+    /// Give the text field `name` the keyboard (as a click on it would), the caret at byte
+    /// `caret` of its text.
+    pub fn focus(&mut self, name: &str, caret: usize) {
+        self.ui.focus = Some(id(name));
+        self.ui.editing.caret = caret;
+    }
+
+    /// Take the keyboard from whichever text field has it.
+    pub fn unfocus(&mut self) {
+        self.ui.focus = None;
+    }
+
+    /// Whether Escape took the keyboard from a text field this pass (its change is to be
+    /// let go of).
+    pub fn escaped(&self) -> bool {
+        self.ui.escaped
     }
 
     /// A one-line text field, `w` wide. Clicking it focuses it; typing edits `value`

@@ -323,6 +323,7 @@ impl Project {
             .drawings
             .values()
             .flat_map(|d| d.tiles.iter().chain(d.mask.iter().flatten()))
+            .chain(self.manifest.layer_masks.values().flatten())
             .map(|r| &r.hash)
             .collect();
         used.sort();
@@ -366,9 +367,10 @@ impl Project {
             .filter(|name| {
                 lines_name_ok(name)
                     && (self.lines.contains_key(*name)
-                        || from
-                            .as_deref()
-                            .is_some_and(|f| f.has(&format!("lines/{name}"))))
+                        || (!self.lines_left_out.contains(*name)
+                            && from
+                                .as_deref()
+                                .is_some_and(|f| f.has(&format!("lines/{name}")))))
             })
             .collect();
         lines.sort();
@@ -534,6 +536,53 @@ mod tests {
             q2.write_from::<_, Cursor<Vec<u8>>>(Cursor::new(Vec::new()), None)
                 .is_err()
         );
+    }
+
+    /// Line data left out on purpose (its drawing's pixels changed under its strokes) isn't
+    /// copied from the old file; the rest still is.
+    #[test]
+    fn line_data_can_be_left_out() {
+        let mut p = project();
+        p.lines.insert("D2".into(), b"more lines".to_vec());
+        let mut buf = Cursor::new(Vec::new());
+        p.write(&mut buf).unwrap();
+        let mut o = Opened::read(Cursor::new(buf.into_inner())).unwrap();
+        let mut q = Project::new("test", "now", 150, 100, 24);
+        q.manifest = o.manifest.clone();
+        q.lines_left_out.insert("D1".into());
+        let mut out = Cursor::new(Vec::new());
+        q.write_from(&mut out, Some(&mut o)).unwrap();
+        let back = Project::read(Cursor::new(out.into_inner())).unwrap();
+        assert!(!back.lines.contains_key("D1"));
+        assert_eq!(back.lines["D2"], b"more lines");
+    }
+
+    /// A mask kept with its layer (an adjustment layer's, in an animation) is written, read
+    /// back and copied over by a save from the old file.
+    #[test]
+    fn layer_masks_round_trip() {
+        let mut p = project();
+        let gray: Vec<u8> = (0..150 * 100).map(|i| (i % 150) as u8).collect();
+        let refs = p.put_mask(&gray).unwrap();
+        p.manifest.layer_masks.insert(1, refs);
+        let mut buf = Cursor::new(Vec::new());
+        p.write(&mut buf).unwrap();
+        let bytes = buf.into_inner();
+        let back = Project::read(Cursor::new(bytes.clone())).unwrap();
+        assert_eq!(back.layer_mask(1).unwrap().unwrap(), gray);
+        let mut o = Opened::read(Cursor::new(bytes)).unwrap();
+        let mut q = Project::new("test", "now", 150, 100, 24);
+        q.manifest = o.manifest.clone();
+        let mut out = Cursor::new(Vec::new());
+        q.write_from(&mut out, Some(&mut o)).unwrap();
+        let again = Project::read(Cursor::new(out.into_inner())).unwrap();
+        assert_eq!(again.layer_mask(1).unwrap().unwrap(), gray);
+        // a mask naming no layer: refused
+        p.manifest.layer_masks.insert(99, Vec::new());
+        assert!(p.write(Cursor::new(Vec::new())).is_ok());
+        let mut buf = Cursor::new(Vec::new());
+        p.write(&mut buf).unwrap();
+        assert!(Project::read(Cursor::new(buf.into_inner())).is_err());
     }
 
     #[test]

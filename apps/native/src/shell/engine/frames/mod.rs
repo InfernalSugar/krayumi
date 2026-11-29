@@ -16,6 +16,7 @@
 
 mod demo;
 pub mod gpu;
+pub mod history;
 mod onion;
 pub mod sheet;
 pub mod store;
@@ -58,6 +59,28 @@ pub mod ops {
     pub const LOOP_FROM: &str = "Loop from here";
     pub const LOOP_TO: &str = "Loop to here";
     pub const CLEAR_LOOP: &str = "Clear the loop range";
+    // the active layer (the layers panel)
+    pub const MERGE_DOWN: &str = "Merge down";
+    pub const ADD_MASK: &str = "Add mask";
+    /// paint on the mask, or on the colour again (a toggle)
+    pub const EDIT_MASK: &str = "Edit mask";
+    pub const APPLY_MASK: &str = "Apply mask";
+    pub const DELETE_MASK: &str = "Delete mask";
+    pub const NEW_GROUP: &str = "New group";
+    pub const LEAVE_GROUP: &str = "Leave group";
+    /// a group's: this, then the group's id
+    pub const UNGROUP: &str = "Ungroup: ";
+    pub const MERGE_GROUP: &str = "Merge group: ";
+    pub const DELETE_GROUP: &str = "Delete group: ";
+    pub const GROUP_UP: &str = "Move group up: ";
+    pub const GROUP_DOWN: &str = "Move group down: ";
+    /// a layer dragged in the list: this, then "<layer id> <index from the bottom> <group>"
+    pub const MOVE_LAYER_TO: &str = "Move layer to: ";
+
+    /// A named action for group `gid` (`op` one of the group ops above).
+    pub fn group_op(op: &str, gid: u32) -> String {
+        format!("{op}{gid}")
+    }
 }
 
 /// Onion skin's colours (before, after) and the nearest one's opacity.
@@ -74,6 +97,9 @@ struct Play {
     from: u32,
     fps: u32,
     n: u64,
+    /// the frame showing at Play is outside the loop range: the range's first frame, shown
+    /// once the clock starts (the frame showing holds till then, as it does for the sound)
+    jump: Option<u32>,
 }
 
 /// What playback and the drawings keep between frames.
@@ -100,6 +126,12 @@ pub struct Frames {
     play: Option<Play>,
     /// an opacity change not recorded yet: the layer, its settings before, when last moved
     opacity: Option<(u32, brush::LayerProps, Instant)>,
+    /// the groups as the interface had them after the last sync, and a group's opacity
+    /// drag not recorded yet (the group as it was, when last moved)
+    last_groups: Vec<crate::state::Group>,
+    group_opacity: Option<(crate::state::Group, Instant)>,
+    /// the painter's history count when the masks' thumbnails were last made
+    masks_seen: Option<(u64, usize)>,
     /// drawings whose thumbnails are out of date
     stale: BTreeSet<u32>,
     /// a thumbnail being made on another thread (a drawing kept out of the painter): which,
@@ -134,6 +166,8 @@ pub struct Frames {
     /// layers that show others' strokes as they draw them (drawing together): no
     /// drawings, no exposures, left as they are when frames change
     pub previews: std::collections::HashSet<u32>,
+    /// the timeline's undo steps ([`history`])
+    pub undo: history::History,
 }
 
 /// Drawings decoded ahead (on another thread).
@@ -281,10 +315,19 @@ fn sync(e: &mut Engine, s: &mut State) {
             let mut p = pl.props.clone();
             let (was, was_opacity) = &e.frames.last[i];
             let l = &s.layers[i];
-            if l.visible != was.visible || l.locked != was.locked || l.name != was.name {
+            if l.visible != was.visible
+                || l.locked != was.locked
+                || l.name != was.name
+                || l.blend != was.blend
+                || l.clip != was.clip
+                || l.alpha_lock != was.alpha_lock
+            {
                 p.visible = l.visible;
                 p.locked = l.locked;
                 p.name = l.name.clone();
+                p.blend = l.blend;
+                p.clip = l.clip;
+                p.alpha_lock = l.alpha_lock;
                 e.painter.set_layer_props(id, p.clone(), true);
             }
             let o = s.sheet.tracks[i].opacity.clamp(0.0, 1.0);
@@ -303,11 +346,40 @@ fn sync(e: &mut Engine, s: &mut State) {
             }
         }
     }
+    // the groups: a name or eye is one undo step; an opacity drag one once it rests
+    if e.frames.last_groups.len() == s.groups.len() {
+        for (g, was) in s.groups.iter().zip(&e.frames.last_groups) {
+            if g == was || g.id != was.id {
+                continue;
+            }
+            if g.name != was.name || g.visible != was.visible {
+                e.painter
+                    .set_group(g.id, &g.name, g.visible, was.opacity, true);
+            }
+            if (g.opacity - was.opacity).abs() > 1e-4 {
+                let before = match e.frames.group_opacity.take() {
+                    Some((b, _)) if b.id == g.id => b,
+                    Some((b, _)) => {
+                        e.painter.commit_group(b.id, &b.name, b.visible, b.opacity);
+                        was.clone()
+                    }
+                    None => was.clone(),
+                };
+                e.painter
+                    .set_group(g.id, &g.name, g.visible, g.opacity, false);
+                e.frames.group_opacity = Some((before, now));
+            }
+        }
+    }
     // 2. the painter's layers, top first
     let active_id = s.sheet.tracks.get(s.active_layer).map(|t| t.layer);
     let mut old: HashMap<u32, Track> = s.sheet.tracks.drain(..).map(|t| (t.layer, t)).collect();
     let mut tracks = Vec::new();
     let mut layers = Vec::new();
+    let editing = e
+        .painter
+        .is_editing_mask()
+        .then(|| e.painter.active_layer());
     for pl in e.painter.layers().iter().rev() {
         let mut t = old
             .remove(&pl.id)
@@ -319,6 +391,16 @@ fn sync(e: &mut Engine, s: &mut State) {
             visible: pl.props.visible,
             locked: pl.props.locked,
             kind: t.kind,
+            blend: pl.props.blend,
+            clip: pl.props.clip,
+            alpha_lock: pl.props.alpha_lock,
+            mask: pl.has_mask(),
+            editing_mask: editing == Some(pl.id),
+            group: pl.group(),
+            adjust: pl.props.adjust.is_some(),
+            styled: pl.props.style.any(),
+            text: !pl.props.text.is_empty(),
+            lines: pl.props.lines,
         });
         tracks.push(t);
     }
@@ -327,6 +409,17 @@ fn sync(e: &mut Engine, s: &mut State) {
         .extend(old.into_iter().filter(|(id, _)| *id != 0));
     s.sheet.tracks = tracks;
     s.layers = layers;
+    s.groups = e
+        .painter
+        .groups()
+        .iter()
+        .map(|g| crate::state::Group {
+            id: g.id,
+            name: g.name.clone(),
+            visible: g.visible,
+            opacity: g.opacity,
+        })
+        .collect();
     s.active_layer = active_id
         .and_then(|a| s.sheet.tracks.iter().position(|t| t.layer == a))
         .unwrap_or(s.active_layer.min(s.layers.len().saturating_sub(1)));
@@ -348,6 +441,8 @@ fn sync(e: &mut Engine, s: &mut State) {
                     hold
                 };
                 t.insert_after(s.frame, Cel::new(d, hold, Mark::None));
+                // (one undo step with the stroke that made the drawing)
+                e.frames.undo.join = true;
                 for p in e.frames.asked.chunks_mut(2) {
                     if p[0] == t.layer {
                         p[1] = d;
@@ -364,6 +459,7 @@ fn sync(e: &mut Engine, s: &mut State) {
         .cloned()
         .zip(s.sheet.tracks.iter().map(|t| t.opacity))
         .collect();
+    e.frames.last_groups = s.groups.clone();
 }
 
 /// Each layer shows its drawing exposed on the current frame. Whether the painter changed.
@@ -389,6 +485,12 @@ fn show(e: &mut Engine, s: &State) -> bool {
     let need = pairs
         .chunks(2)
         .any(|p| e.painter.layer_drawing(p[0]) != p[1]);
+    // (another frame: painting on a mask ends, as the painter shows other drawings only
+    // then)
+    if need && e.painter.is_editing_mask() {
+        let a = e.painter.active_layer();
+        e.painter.set_mask_editing(a, false);
+    }
     if !need {
         e.frames.asked = pairs;
         // (back on what the painter shows: the GPU's own view of the frame goes)
@@ -431,7 +533,10 @@ fn show(e: &mut Engine, s: &State) -> bool {
 /// shows its drawing for the frame again.
 pub fn sheet_changed(e: &mut Engine, s: &mut State) -> bool {
     sync(e, s);
-    show(e, s)
+    let shown = show(e, s);
+    // (not an undo step: the next one starts from here)
+    history::rebase(e, s);
+    shown
 }
 
 /// The painter shows the frame's drawings now (the GPU may have shown them without it, while
@@ -959,13 +1064,120 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
             return Some(Some(copy));
         }
         ops::LAYER_UP | ops::LAYER_DOWN => {
-            let at = e.painter.layers().iter().position(|l| l.id == id)?;
+            // (as the current app: it takes the group of the layer it passes)
+            let layers = e.painter.layers();
+            let at = layers.iter().position(|l| l.id == id)?;
             let to = if name == ops::LAYER_UP {
                 at + 1
             } else {
                 at.checked_sub(1)?
             };
-            e.painter.move_layer(id, to);
+            let passed = layers.get(to)?.group();
+            e.painter.move_layer_to(id, to, passed);
+        }
+        ops::MERGE_DOWN => {
+            // (the drawing below changes: its thumbnail and GPU copy are made again)
+            let at = e.painter.layers().iter().position(|l| l.id == id)?;
+            let below = e.painter.layers().get(at.checked_sub(1)?)?.id;
+            let d = e.painter.layer_drawing(below);
+            if e.painter.merge_down(id) {
+                let d = if d != 0 {
+                    d
+                } else {
+                    e.painter.layer_drawing(below)
+                };
+                if d != 0 {
+                    e.frames.mark(d);
+                }
+                return Some(Some(below));
+            }
+        }
+        ops::ADD_MASK => {
+            // (as the current app: the brush goes to the new mask)
+            if e.painter.add_mask(id) {
+                e.painter.set_mask_editing(id, true);
+            }
+        }
+        ops::EDIT_MASK => {
+            let on = !(e.painter.is_editing_mask() && e.painter.active_layer() == id);
+            e.painter.set_mask_editing(id, on);
+        }
+        ops::APPLY_MASK => {
+            let d = e.painter.layer_drawing(id);
+            if e.painter.apply_mask(id) && d != 0 {
+                e.frames.mark(d);
+            }
+        }
+        ops::DELETE_MASK => {
+            e.painter.delete_mask(id);
+        }
+        ops::NEW_GROUP => {
+            e.painter.add_group(id);
+        }
+        ops::LEAVE_GROUP => {
+            // it lands just above the group
+            let layers = e.painter.layers();
+            let at = layers.iter().position(|l| l.id == id)?;
+            let g = layers[at].group();
+            if g == 0 {
+                return Some(None);
+            }
+            let mut top = at;
+            while layers.get(top + 1).is_some_and(|l| l.group() == g) {
+                top += 1;
+            }
+            e.painter.move_layer_to(id, top, 0);
+        }
+        n if n.starts_with(ops::MOVE_LAYER_TO) => {
+            let v: Vec<u32> = n[ops::MOVE_LAYER_TO.len()..]
+                .split(' ')
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            let [layer, to, group] = v[..] else {
+                return Some(None);
+            };
+            e.painter.move_layer_to(layer, to as usize, group);
+        }
+        n if [
+            ops::UNGROUP,
+            ops::MERGE_GROUP,
+            ops::DELETE_GROUP,
+            ops::GROUP_UP,
+            ops::GROUP_DOWN,
+        ]
+        .iter()
+        .any(|op| n.starts_with(op)) =>
+        {
+            let (op, gid) = [
+                ops::UNGROUP,
+                ops::MERGE_GROUP,
+                ops::DELETE_GROUP,
+                ops::GROUP_UP,
+                ops::GROUP_DOWN,
+            ]
+            .iter()
+            .find_map(|op| Some((*op, n.strip_prefix(op)?.parse::<u32>().ok()?)))?;
+            match op {
+                ops::UNGROUP => {
+                    e.painter.ungroup(gid);
+                }
+                ops::MERGE_GROUP => {
+                    let into = e.painter.merge_group(gid);
+                    if into != 0 {
+                        let d = e.painter.layer_drawing(into);
+                        if d != 0 {
+                            e.frames.mark(d);
+                        }
+                        return Some(Some(into));
+                    }
+                }
+                ops::DELETE_GROUP => {
+                    e.painter.delete_group(gid);
+                }
+                _ => {
+                    e.painter.move_group(gid, op == ops::GROUP_UP);
+                }
+            }
         }
         ops::LOOP_FROM => {
             let b = s.sheet.loop_range.map_or(cut - 1, |r| r.1).max(frame);
@@ -980,6 +1192,17 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
     }
     derive(s);
     Some(None)
+}
+
+/// What the masks' thumbnails were made from: the painter's history and its layers.
+fn masks_key(e: &Engine) -> (u64, usize) {
+    (e.painter.history_changes(), e.painter.layers().len())
+}
+
+/// Whether the masks' thumbnails are to be made again.
+fn masks_due(e: &Engine, s: &State) -> bool {
+    e.frames.masks_seen != Some(masks_key(e))
+        && (!s.mask_thumbs.is_empty() || e.painter.layers().iter().any(|l| l.has_mask()))
 }
 
 /// Playback and the rest that moves with time. Returns whether the interface changed.
@@ -1002,14 +1225,13 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         let (a, b) = play_range(s);
         match &mut e.frames.play {
             None => {
-                if !(a..=b).contains(&s.frame) {
-                    s.frame = a;
-                }
+                let jump = (!(a..=b).contains(&s.frame)).then_some(a);
                 e.frames.play = Some(Play {
                     t0: now,
-                    from: s.frame,
+                    from: jump.unwrap_or(s.frame),
                     fps: s.fps,
                     n: 0,
+                    jump,
                 });
             }
             Some(p) => {
@@ -1019,11 +1241,18 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                         from: s.frame,
                         fps: s.fps,
                         n: 0,
+                        jump: None,
                     };
+                }
+                // (once the clock's start is known: the sound may still move it)
+                if p.jump.is_some() && now >= p.t0 && !e.sound.starting() {
+                    s.frame = p.jump.take().unwrap_or(s.frame);
+                    derive(s);
                 }
                 let n = (now.saturating_duration_since(p.t0).as_secs_f64() * p.fps.max(1) as f64)
                     .floor() as u64;
-                if n != p.n {
+                // (nothing moves on before the first frame shows)
+                if n != p.n && p.jump.is_none() {
                     p.n = n;
                     let (f, stop) = play_position(p.from, n, a, b, s.strips.play_mode);
                     s.frame = f;
@@ -1044,6 +1273,12 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         && let Some((id, b, _)) = e.frames.opacity.take()
     {
         e.painter.commit_layer_props(id, b);
+    }
+    if let Some((_, at)) = &e.frames.group_opacity
+        && now >= *at + OPACITY_SETTLES
+        && let Some((b, _)) = e.frames.group_opacity.take()
+    {
+        e.painter.commit_group(b.id, &b.name, b.visible, b.opacity);
     }
     // an edit: the drawing's kept copy is out of date
     let hc = e.painter.history_changes();
@@ -1138,6 +1373,32 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
             }
         }
     }
+    // the masks' small pictures, once the pen rests (each samples the mask: not between
+    // strokes)
+    if masks_due(e, s) && !s.playing && gpu::pen_quiet(e) {
+        e.frames.masks_seen = Some(masks_key(e));
+        let masks: std::collections::BTreeMap<u32, Thumb> = e
+            .painter
+            .layers()
+            .iter()
+            .filter(|l| l.has_mask() && l.props.adjust.is_none())
+            .map(|l| {
+                let px = e.painter.mask_thumbnail(l.id, thumbs::TW, thumbs::TH);
+                (
+                    l.id,
+                    Thumb {
+                        w: thumbs::TW,
+                        h: thumbs::TH,
+                        px,
+                    },
+                )
+            })
+            .collect();
+        if masks != s.mask_thumbs {
+            s.mask_thumbs = masks;
+            changed = true;
+        }
+    }
     e.frames.seen = (s.frame, s.active_layer, e.painter.layers().len());
     // the frame rested (not playing): the painter shows its drawings too
     if !s.playing
@@ -1154,7 +1415,7 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     // once the frame rests (for what reads it: the eyedropper, a fill of what's seen, the
     // file's thumbnail)
     if gpu::painter_behind(e, s) {
-        e.painter.flush_some(gpu::CATCH_UP_TILES);
+        gpu::catch_up_some(e);
     }
     // (more asked for once this frame is drawn, not while: their decoding would slow it)
     prefetch(e, s, !shown);
@@ -1188,6 +1449,9 @@ fn idle(e: &Engine, s: &State) -> bool {
         && !s.playing
         && f.play.is_none()
         && f.opacity.is_none()
+        && f.group_opacity.is_none()
+        && !masks_due(e, s)
+        && f.last_groups == s.groups
         && f.painted.is_none()
         && f.stale.is_empty()
         && f.thumb_going.is_none()
@@ -1228,6 +1492,12 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
     }
     if let Some((_, _, t)) = &f.opacity {
         at.push(*t + OPACITY_SETTLES);
+    }
+    if let Some((_, t)) = &f.group_opacity {
+        at.push(*t + OPACITY_SETTLES);
+    }
+    if masks_due(e, s) && !s.playing {
+        at.push(gpu::quiet_at(e));
     }
     // decoding ahead: its results are picked up at the next tick; while playing that's the next
     // frame's own (no extra wakes between frames), otherwise every few milliseconds
@@ -1318,3 +1588,6 @@ pub fn picture<'a>(e: &'a mut Engine, s: &State) -> Option<(&'a [u8], [u32; 4])>
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod layer_tests;

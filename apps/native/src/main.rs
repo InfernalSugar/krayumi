@@ -72,6 +72,10 @@ fn usage() -> String {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // (before any thread starts: what the threads decoding and styling ahead free is kept
+    // for everyone, not held thread by thread)
+    #[cfg(target_os = "linux")]
+    pencilpilot_window::memory::share_freed_memory();
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.iter().any(|x| x == "--help" || x == "-h") {
         println!("{}", usage());

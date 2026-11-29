@@ -14,6 +14,7 @@
 pub mod export;
 pub mod files;
 pub mod frames;
+pub mod lines;
 pub mod sound;
 pub mod together;
 pub mod tools;
@@ -112,6 +113,21 @@ const BRUSHES: &[(&str, &str)] = &[
     ),
 ];
 
+/// Each listed brush's id in the current app's library (its file's name), for line strokes.
+const BRUSH_IDS: &[(&str, &str)] = &[
+    ("2B pencil", "deevad-2b-pencil"),
+    ("Rough pencil", "pencilpilot-rough-pencil"),
+    ("Liner", "deevad-liner"),
+    ("Marker", "aotz-040-marker"),
+    ("Airbrush", "deevad-airbrush"),
+];
+
+/// A brush file by its id in the current app's library (those this app has).
+pub fn brush_by_id(id: &str) -> Option<hokusai::Brush> {
+    let name = BRUSH_IDS.iter().find(|(_, i)| *i == id)?.0;
+    parsed(BRUSHES.iter().find(|(n, _)| *n == name)?.1)
+}
+
 /// The Eraser tool's brush: solid, so it erases cleanly (a grainy brush only thins paint).
 const ERASER: &str = include_str!("../../../../web/static/brushes/deevad-large-hard-eraser.myb");
 
@@ -129,6 +145,8 @@ pub struct Engine {
     pub float: Option<Float>,
     /// the open project on disk ([`files`])
     pub files: files::Files,
+    /// strokes on line layers kept as line data ([`lines`])
+    pub lines: lines::Lines,
     /// an export in progress ([`export`])
     pub exporter: export::Exporter,
     /// the scene's sound ([`sound`])
@@ -150,6 +168,7 @@ impl Engine {
             float: None,
             lifts: 0,
             files: files::Files::default(),
+            lines: lines::Lines::default(),
             exporter: export::Exporter::default(),
             sound: sound::Sounds::default(),
             together: together::Together::default(),
@@ -283,26 +302,45 @@ impl Engine {
                 | Action::Stop
         ) {
             frames::catch_up(self, s);
+        } else if !matches!(a, Action::Play | Action::Stop) {
+            // (going from frame to frame is input too: the painter's own catching up and the
+            // thumbnails wait until it rests, as they wait for the pen)
+            self.frames.gpu.input_at = Some(std::time::Instant::now());
         }
-        match a {
-            Action::Undo => self.painter.undo(),
-            Action::Redo => self.painter.redo(),
+        let edits = self.painter.edits();
+        let done = match a {
+            Action::Undo => return frames::history::undo(self, s),
+            Action::Redo => return frames::history::redo(self, s),
             _ => {
                 if together::apply(self, s, a) {
-                    return true;
+                    true
+                } else {
+                    sound::apply(self, s, a);
+                    files::apply(self, s, a)
+                        || export::apply(self, s, a)
+                        || tools::apply(self, s, a)
+                        || frames::apply(self, s, a)
                 }
-                sound::apply(self, s, a);
-                files::apply(self, s, a)
-                    || export::apply(self, s, a)
-                    || tools::apply(self, s, a)
-                    || frames::apply(self, s, a)
             }
-        }
+        };
+        // a timeline change is an undo step (with the painter's, when the action made one)
+        frames::history::record(self, s, self.painter.edits() != edits);
+        done
     }
 
     /// Once a loop, before drawing: playback and anything else that moves with time.
     /// Returns whether the picture changed.
     pub fn tick(&mut self, s: &mut State, now: std::time::Instant) -> bool {
+        // other paint landed on editable strokes of plain layers: they'll be plain pixels
+        let t = self.painter.take_tainted();
+        let mut at = 0;
+        while at + 1 < t.len() {
+            self.lines.tainted.insert(t[at] as u32);
+            at += 2 + 2 * t[at + 1].max(0) as usize;
+        }
+        // (changes the interface made in its last pass are steps before anything from the
+        // session comes in)
+        frames::history::record(self, s, false);
         // (first: layers and drawings from the session join before the frames part syncs)
         let t = together::tick(self, s, now);
         let f = files::tick(self, s, now);
@@ -310,6 +348,8 @@ impl Engine {
         let p = frames::tick(self, s, now);
         // (after playback's: it follows the clock playback has just set)
         let n = sound::tick(self, s, now);
+        // (changes the interface made itself: a static layer, a clip moved or muted)
+        frames::history::record(self, s, false);
         p | f | x | n | t
     }
 
@@ -393,10 +433,19 @@ impl Engine {
     /// A stroke's sample (canvas pixels; pressure 0–1; tilt −1–1; the input's time in ms).
     pub fn down(&mut self, s: &State, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {
         frames::catch_up(self, s);
-        let Some(b) = Engine::brush(s) else { return };
-        self.painter.begin_stroke();
-        self.painter
-            .stroke_to(&b, x, y, pressure, tilt.0, tilt.1, 0.004);
+        // on a line layer, the Brush paints a line stroke (kept as the current app keeps it)
+        let b = match self.line_brush(s) {
+            Some((b, rec)) => {
+                self.lines.recording = Some(rec);
+                b
+            }
+            None => {
+                let Some(b) = Engine::brush(s) else { return };
+                self.painter.begin_stroke();
+                b
+            }
+        };
+        self.stroke_point(&b, x, y, pressure, tilt, 0.004);
         together::stroke_begins(self, s);
         self.together.live_out.point(x, y, pressure, 4.0);
         together::send_live_now(self);
@@ -413,7 +462,9 @@ impl Engine {
     }
 
     pub fn moved(&mut self, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {
-        let Some(b) = &self.stroking else { return };
+        let Some(b) = self.stroking.take() else {
+            return;
+        };
         let dt = self.last_ms.map_or(0.004, |l| {
             (ms.wrapping_sub(l) as f64 / 1000.0).clamp(0.0005, 0.1)
         });
@@ -423,9 +474,80 @@ impl Engine {
         {
             t.moved = true;
         }
-        self.painter
-            .stroke_to(b, x, y, pressure, tilt.0, tilt.1, dt);
+        self.stroke_point(&b, x, y, pressure, tilt, dt);
+        self.stroking = Some(b);
         self.together.live_out.point(x, y, pressure, dt * 1000.0);
+    }
+
+    /// A point of the stroke, kept with a line stroke's (its time as line data keeps it).
+    fn stroke_point(
+        &mut self,
+        b: &hokusai::Brush,
+        x: f32,
+        y: f32,
+        p: f32,
+        tilt: (f32, f32),
+        dt: f64,
+    ) {
+        match &mut self.lines.recording {
+            Some(r) => {
+                let dt = dt as f32;
+                r.stroke.pts.extend([x, y, p, tilt.0, tilt.1, dt]);
+                self.painter
+                    .stroke_to(b, x, y, p, tilt.0, tilt.1, dt as f64);
+            }
+            None => self.painter.stroke_to(b, x, y, p, tilt.0, tilt.1, dt),
+        }
+    }
+
+    /// On a line layer with the Brush (no symmetry, not its mask): the brush set up as the
+    /// current app replays a line stroke, the stroke begun (seeded), and its record.
+    fn line_brush(&mut self, s: &State) -> Option<(hokusai::Brush, lines::Recording)> {
+        if s.tool != Tool::Brush || s.tooling.symmetry != tools::Sym::Off {
+            return None;
+        }
+        let layer = self.painter.active_layer();
+        let pl = self.painter.layers().iter().find(|l| l.id == layer)?;
+        // (a line layer; or a plain layer's drawing whose strokes are editable, as the
+        // current app keeps them there: not alpha-locked, no selection)
+        let drawing = self.painter.layer_drawing(layer);
+        let editable = pl.props.lines
+            || (self.lines.plain.contains(&drawing)
+                && !self.lines.tainted.contains(&drawing)
+                && !pl.props.alpha_lock
+                && !self.painter.has_selection());
+        if !editable || pl.props.locked || self.painter.is_editing_mask() {
+            return None;
+        }
+        let name = s.brushes.get(s.brush)?;
+        let id = BRUSH_IDS.iter().find(|(n, _)| n == name)?.1;
+        let src = brush_by_id(id)?;
+        let size = lines::size_for(&src, s.brush_size);
+        let opacity = tools::stroke_opacity(s);
+        let rgb = {
+            let [r, g, b, _] = s.colour.map(|c| (c * 255.0).round() as u8);
+            [r, g, b]
+        };
+        let b = lines::replay_brush(&src, size, opacity, rgb);
+        self.lifts = self.lifts.wrapping_add(1);
+        let seed = (std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos()))
+            ^ self.lifts.wrapping_mul(2_654_435_761) as u32;
+        if !self.painter.begin_line_stroke(seed) {
+            return None;
+        }
+        let mut stroke = lines::new_stroke(
+            lines::stroke_id(self.lifts as u32),
+            id,
+            rgb,
+            size,
+            opacity,
+            s.brush_size,
+            seed,
+        );
+        stroke.smudge = src.get(BrushSetting::Smudge).base_value > 0.0;
+        Some((b, lines::Recording { stroke, layer }))
     }
 
     pub fn up(&mut self) {
@@ -437,18 +559,18 @@ impl Engine {
             {
                 let d = (t.size / 4.0).max(0.6);
                 for (dx, dy) in [(d, 0.0), (-d, d * 0.5), (0.0, 0.0)] {
-                    self.painter.stroke_to(
-                        &b,
-                        t.x + dx,
-                        t.y + dy,
-                        t.pressure,
-                        t.tilt.0,
-                        t.tilt.1,
-                        0.01,
-                    );
+                    self.stroke_point(&b, t.x + dx, t.y + dy, t.pressure, t.tilt, 0.01);
                 }
             }
             self.painter.end_stroke(&b);
+            // a line stroke: its record kept with the drawing, its step noted (undo takes it
+            // out of the line data)
+            if let Some(layer) = self.lines.recording.as_ref().map(|r| r.layer) {
+                let note = self.lines.finish(self.painter.layer_drawing(layer));
+                if note != 0 && self.painter.push_note(note) {
+                    self.painter.join_last_edits();
+                }
+            }
             self.together.live_out.end(false);
             self.together.live_out.on = false;
             together::stroke_ended(self);

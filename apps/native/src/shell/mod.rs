@@ -324,6 +324,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let mut drag = Drag::None;
     let (mut space, mut shift, mut alt) = (false, false, false);
     let deadline = quit_after.map(|s| started + std::time::Duration::from_secs_f64(s));
+    // when the last frame was handed over, and the planned start last slept until
+    let mut handed_at = 0u64;
+    let mut slept_for: Option<u64> = None;
     while win.is_open() && deadline.is_none_or(|d| std::time::Instant::now() < d) {
         // playback goes by when frames are shown: a frame started now shows after about
         // `show_delay`; half a refresh more picks the refresh nearest each frame's time.
@@ -333,28 +336,35 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         // at a moment shows at the first refresh after the compositor's own delay, on
         // average that delay and half a refresh later, which is what's measured; handed
         // over that long before its time it shows on the refresh nearest its time)
-        let lead_ns = match (s.playing, shown_delay.len()) {
-            (true, n) if n > 0 => shown_delay.iter().sum::<u64>() / n as u64,
-            // (nothing measured yet: half a refresh, the delay with no compositor latency)
-            (true, _) => pacer.refresh_ns() / 2,
-            (false, _) => {
-                pacer.show_delay_ns(pencilpilot_window::clock::now_ns()) + pacer.refresh_ns() / 2
-            }
+        // (the lead for playing or not: worked out again in the pass Play starts in, so the
+        // play's clock and its first frame go by the lead its frames are made with)
+        let leads = |playing: bool| {
+            let lead_ns = match (playing, shown_delay.len()) {
+                (true, n) if n > 0 => shown_delay.iter().sum::<u64>() / n as u64,
+                // (nothing measured yet: half a refresh, the delay with no compositor latency)
+                (true, _) => pacer.refresh_ns() / 2,
+                (false, _) => {
+                    pacer.show_delay_ns(pencilpilot_window::clock::now_ns())
+                        + pacer.refresh_ns() / 2
+                }
+            };
+            let lead_shown = std::time::Duration::from_nanos(lead_ns);
+            let ahead = if playing {
+                // (the slowest recent one and half again: a busy GPU makes some slower; at
+                // most 20 ms, half a frame of a 24 fps cut)
+                // (the 90th percentile of the recent ones: one hitch mustn't hold every frame
+                // after it back by 20 ms)
+                let mut w: Vec<u64> = play_work.iter().copied().collect();
+                w.sort_unstable();
+                let most = w.get(w.len() * 9 / 10).copied().unwrap_or(2_000_000);
+                std::time::Duration::from_nanos((most * 3 / 2 + 500_000).min(20_000_000))
+            } else {
+                std::time::Duration::ZERO
+            };
+            (lead_shown, lead_shown + ahead)
         };
-        let lead_shown = std::time::Duration::from_nanos(lead_ns);
-        let ahead = if s.playing {
-            // (the slowest recent one and half again: a busy GPU makes some slower; at most
-            // 20 ms, half a frame of a 24 fps cut)
-            // (the 90th percentile of the recent ones: one hitch mustn't hold every frame
-            // after it back by 20 ms)
-            let mut w: Vec<u64> = play_work.iter().copied().collect();
-            w.sort_unstable();
-            let most = w.get(w.len() * 9 / 10).copied().unwrap_or(2_000_000);
-            std::time::Duration::from_nanos((most * 3 / 2 + 500_000).min(20_000_000))
-        } else {
-            std::time::Duration::ZERO
-        };
-        let lead = lead_shown + ahead;
+        let was_playing = s.playing;
+        let (mut lead_shown, mut lead) = leads(s.playing);
         if !win.wants_frame() || !(dirty || canvas_dirty) {
             // nothing to draw: the drawings of the frames around go up to the GPU meanwhile
             // (not while input comes in: scrubbing, drawing; playing, until the next frame)
@@ -667,6 +677,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             dirty |= sync_moving(&gpu, e, &mut s, &mut float_tex)?;
         }
         // time: playback
+        if s.playing != was_playing {
+            (lead_shown, lead) = leads(s.playing);
+        }
         if let Some(e) = &mut eng
             && e.tick(&mut s, std::time::Instant::now() + lead)
         {
@@ -715,12 +728,23 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             && now < p.draw_at
         {
             win.wait_until(p.draw_at)?;
+            slept_for = Some(p.draw_at);
             continue;
         }
-        // (from when it was meant to start: waking late under load counts too)
+        // (from when it was meant to start, if it slept till then: waking late under load counts
+        // too; a frame drawn because input came after its planned start counts from now: from
+        // the planned start, scrubbing at 60 Hz (keys at any moment) had counted most of a
+        // refresh, the margin had grown to it, and the pen's first strokes after were drawn a
+        // refresh early)
         let woke = pencilpilot_window::clock::now_ns();
         let asked = win.frame_asked_at();
-        let work_from = plan.map_or(woke, |p| p.draw_at.min(woke));
+        let work_from = match plan {
+            // (slept until it was due: waking late counts)
+            Some(p) if slept_for == Some(p.draw_at) => p.draw_at.max(handed_at).min(woke),
+            // (drawn now because input came after the planned start: from now)
+            _ => woke,
+        };
+        slept_for = None;
         let (lw, lh) = win.logical_size();
         ui.scale = win.scale() as f32;
         let (w, h) = (lw as f32, lh as f32);
@@ -898,6 +922,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         }
         last_sheet_frame = s.frame;
         let frame = win.present()?;
+        handed_at = pencilpilot_window::clock::now_ns();
         (view_moved, drew) = (false, false);
 
         let work_ns = pencilpilot_window::clock::now_ns()

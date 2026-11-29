@@ -1,0 +1,253 @@
+//! Strokes on a line layer kept as the current app keeps them: editable strokes (its line
+//! data, `lines/<drawing>` in the file), so a line layer stays one. The current app draws a
+//! line layer's drawings from their strokes on every line edit, so a stroke painted here must
+//! be one it can draw again exactly: it's painted with the brush as the current app sets one
+//! up to replay a stroke (the brush file's own pressure and smoothing; size, opacity and colour
+//! as it sets them), its brush state seeded, and its points (x, y, pressure, tilt, time) kept.
+//!
+//! Each stroke is a step of the painter's history with a note of its own, so undo and redo
+//! take it out of the line data and put it back. Saving adds the strokes still done to what
+//! the file had for the drawing ([`Engine`]'s `files::save`).
+
+use std::collections::HashMap;
+
+use brush::set_brush_rgb;
+use hokusai::BrushSetting;
+use pencilpilot_together::lines::LineStroke;
+
+/// Notes this keeps in the painter's history are numbered from here (the timeline's are small).
+const NOTE_BASE: u32 = 0x4000_0000;
+
+/// A stroke painted here, its note, and whether it's done (not undone).
+#[derive(Debug, Clone)]
+pub struct Added {
+    pub stroke: LineStroke,
+    pub note: u32,
+    pub done: bool,
+}
+
+/// A stroke being painted on a line layer.
+#[derive(Debug, Clone)]
+pub struct Recording {
+    pub stroke: LineStroke,
+    /// the layer it's on
+    pub layer: u32,
+}
+
+/// Line strokes painted here, by drawing.
+#[derive(Debug, Default)]
+pub struct Lines {
+    pub added: HashMap<u32, Vec<Added>>,
+    pub recording: Option<Recording>,
+    next: u32,
+    /// drawings of plain layers whose strokes the file keeps editable (their bases in the
+    /// painter): a brush stroke there is one more editable stroke, as in the current app
+    pub plain: std::collections::HashSet<u32>,
+    /// of those, drawings other paint landed on (their strokes become plain pixels)
+    pub tainted: std::collections::HashSet<u32>,
+}
+
+impl Lines {
+    /// A new note's number, and a stroke id no other app's can be (strokes from several apps
+    /// mix in a shared drawing).
+    fn next(&mut self) -> u32 {
+        self.next += 1;
+        NOTE_BASE + self.next
+    }
+
+    pub fn is_note(note: u32) -> bool {
+        note >= NOTE_BASE
+    }
+
+    /// The stroke being recorded is done, on `drawing`: its note (0 when there's none).
+    pub fn finish(&mut self, drawing: u32) -> u32 {
+        let Some(r) = self.recording.take() else {
+            return 0;
+        };
+        if drawing == 0 || r.stroke.pts.is_empty() {
+            return 0;
+        }
+        let note = self.next();
+        self.added.entry(drawing).or_default().push(Added {
+            stroke: r.stroke,
+            note,
+            done: true,
+        });
+        note
+    }
+
+    /// Undo (`done` false) or redo of the step with `note`.
+    pub fn set_done(&mut self, note: u32, done: bool) {
+        for a in self.added.values_mut().flatten() {
+            if a.note == note {
+                a.done = done;
+            }
+        }
+    }
+
+    /// The strokes painted here on `drawing` that are done, in order.
+    pub fn done(&self, drawing: u32) -> Vec<&LineStroke> {
+        self.added
+            .get(&drawing)
+            .into_iter()
+            .flatten()
+            .filter(|a| a.done)
+            .map(|a| &a.stroke)
+            .collect()
+    }
+}
+
+/// A line stroke's id: unique to this app's run (a base-36 count and the time it started).
+pub fn stroke_id(n: u32) -> String {
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    format!("n{}~{}", base36(t), base36(n as u64))
+}
+
+fn base36(mut v: u64) -> String {
+    const D: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut out = Vec::new();
+    loop {
+        out.push(D[(v % 36) as usize]);
+        v /= 36;
+        if v == 0 {
+            break;
+        }
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// The brush a line stroke is painted (and replayed) with, as the current app sets one up to
+/// replay it (`setSizeScale`, `setOpacity`, `setColor`): `src` the brush file, `size` its
+/// size against the file's own, `opacity` 0–1, `rgb` its colour.
+pub fn replay_brush(src: &hokusai::Brush, size: f32, opacity: f32, rgb: [u8; 3]) -> hokusai::Brush {
+    let mut b = src.clone();
+    let natural = b.get(BrushSetting::Radius).base_value;
+    b.get_mut(BrushSetting::Radius).base_value = natural + size.max(0.05).log2();
+    b.get_mut(BrushSetting::OpaqueMultiply).base_value = opacity.clamp(0.0, 1.0);
+    set_brush_rgb(&mut b, rgb[0], rgb[1], rgb[2]);
+    b
+}
+
+/// The size (against the brush file's own, as line data keeps it) for a stroke `px` across.
+pub fn size_for(src: &hokusai::Brush, px: f32) -> f32 {
+    let natural = src.get(BrushSetting::Radius).base_value;
+    // the native app's size: px across as a log radius (natural log, as the brush files have
+    // it); the current app's scale is a power of two over the file's radius
+    2f32.powf((px.max(0.5) / 2.0).ln() - natural)
+}
+
+/// `#rrggbb`.
+pub fn hex(rgb: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
+}
+
+/// A new stroke's record (no points yet).
+pub fn new_stroke(
+    id: String,
+    brush: &str,
+    rgb: [u8; 3],
+    size: f32,
+    opacity: f32,
+    px: f32,
+    seed: u32,
+) -> LineStroke {
+    LineStroke {
+        id,
+        pts: Vec::new(),
+        brush: brush.into(),
+        color: hex(rgb),
+        size: size as f64,
+        opacity: opacity as f64,
+        radius: (px / 2.0).clamp(0.0, 5000.0) as f64,
+        seed,
+        texture: None,
+        shape: None,
+        link: None,
+        reach: None,
+        smudge: false,
+        erase: false,
+        span: None,
+        dabs: None,
+        clip: Vec::new(),
+    }
+}
+
+/// Whether `strokes`, drawn again as the current app draws a line layer's drawing (from
+/// nothing, in order), make `rgba` (straight RGBA8, `w`×`h`), within the file's rounding.
+/// None when one can't be drawn here (a brush this app hasn't, a texture, a cut piece).
+pub fn replays(strokes: &[&LineStroke], rgba: &[u8], w: u32, h: u32) -> Option<bool> {
+    let mut brushes = Vec::new();
+    for s in strokes {
+        if s.texture.is_some() || s.dabs.is_some() || s.span.is_some() || !s.clip.is_empty() {
+            return None;
+        }
+        let src = super::brush_by_id(&s.brush)?;
+        let n = u32::from_str_radix(s.color.trim_start_matches('#'), 16).ok()?;
+        let rgb = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+        let mut b = replay_brush(&src, s.size as f32, s.opacity as f32, rgb);
+        if s.erase {
+            b.get_mut(BrushSetting::Eraser).base_value = 1.0;
+        }
+        brushes.push(b);
+    }
+    let mut p = brush::Painter::new(w, h);
+    let id = p.layers()[0].id;
+    p.set_lines_silent(id, true);
+    let mut tiles = Vec::new();
+    for y in 0..h.div_ceil(64) as i32 {
+        for x in 0..w.div_ceil(64) as i32 {
+            tiles.extend([x, y]);
+        }
+    }
+    if !p.lines_begin(id, &tiles) {
+        return None;
+    }
+    for (s, b) in strokes.iter().zip(&brushes) {
+        p.lines_stroke(b, s.seed, &s.pts, 0);
+    }
+    p.lines_commit();
+    let got = p.layer_rgba(id);
+    if got.len() != rgba.len() {
+        return Some(false);
+    }
+    Some(got.chunks(4).zip(rgba.chunks(4)).all(|(a, b)| {
+        a[3].abs_diff(b[3]) <= 2
+            && ((a[3] < 16 && b[3] < 16) || (0..3).all(|k| a[k].abs_diff(b[k]) <= 2))
+    }))
+}
+
+/// A drawing's line data split as the current app splits it: the strokes' part, and a plain
+/// layer's base after it ("PPB1", a u32 length, the engine's packing of the pixels under the
+/// strokes). None when it isn't line data.
+pub fn split(bytes: &[u8]) -> Option<(Vec<LineStroke>, Option<&[u8]>)> {
+    let strokes = pencilpilot_together::lines::decode_lines(bytes).ok()?;
+    let head = 8 + u32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?) as usize;
+    let end = head
+        + (4 - head % 4) % 4
+        + strokes
+            .iter()
+            .flat_map(|s| std::iter::once(&s.pts).chain(s.clip.iter().map(|c| &c.pts)))
+            .map(|p| p.len() / 6 * 6 * 4)
+            .sum::<usize>();
+    if bytes.len() < end + 8 || &bytes[end..end + 4] != b"PPB1" {
+        return Some((strokes, None));
+    }
+    let n = u32::from_le_bytes(bytes[end + 4..end + 8].try_into().ok()?) as usize;
+    let base = bytes.get(end + 8..end + 8 + n)?;
+    Some((strokes, Some(base)))
+}
+
+/// Line data as the current app writes it: the strokes, and for a plain layer's drawing the
+/// pixels under them after ("PPB1", u32 length, the engine's packing).
+pub fn encode(strokes: &[LineStroke], base: Option<&[u8]>) -> Vec<u8> {
+    let mut out = pencilpilot_together::lines::encode_lines(strokes);
+    if let Some(b) = base {
+        out.extend_from_slice(b"PPB1");
+        out.extend_from_slice(&(b.len() as u32).to_le_bytes());
+        out.extend_from_slice(b);
+    }
+    out
+}
