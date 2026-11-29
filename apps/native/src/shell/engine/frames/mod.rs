@@ -74,6 +74,9 @@ pub mod ops {
     pub const SET_STAGE: &str = "Stage: ";
     /// every layer with no stage put in one from its name (the current app's `guessStage`)
     pub const SORT_STAGES: &str = "Sort layers into stages";
+    /// a layer in the next stage just above the active one, its drawings empty and timed as
+    /// the active one's in every cut (the current app's `traceLayer`)
+    pub const TRACE: &str = "New layer from this";
     pub const UNPIN: &str = "Unpin this frame";
     pub const UNPIN_ALL: &str = "Unpin all";
     /// a sync marker on this frame of the scene, or off it again (Shift+M; the ruler's
@@ -1289,6 +1292,122 @@ pub fn view_hidden_layers(s: &State) -> Vec<u32> {
         .collect()
 }
 
+/// The stages drawn over the one before, in order.
+const TRACED: [&str; 3] = ["rough", "tiedown", "clean"];
+
+/// The stages a layer traced over one in `stage` can go in: those after it (none counts as
+/// a rough; a storyboard's: all of them), as the current app's `traceStages`.
+pub fn trace_stages(stage: Option<&str>) -> Vec<&'static str> {
+    let at = |x: &str| ppstudio::STAGES.iter().position(|s| *s == x).unwrap_or(0);
+    let from = at(stage.unwrap_or("rough"));
+    TRACED.into_iter().filter(|s| at(s) > from).collect()
+}
+
+/// A traced layer's name, as the current app's `traceName`: "Rough (Bob)" → "Clean-up
+/// (Bob)", "Bob" → "Clean-up (Bob)", "Rough" → "Clean-up".
+pub fn trace_name(name: &str, stage: &str) -> String {
+    let label = STAGE_NAMES
+        .iter()
+        .find(|(k, _)| *k == stage)
+        .map_or(stage, |(_, n)| n);
+    let word = |w: &str| {
+        let w = w.trim().to_lowercase();
+        let w = w.as_str();
+        let squash: String = w.chars().filter(|c| !matches!(c, ' ' | '-')).collect();
+        matches!(
+            squash.as_str(),
+            "storyboard"
+                | "storyboards"
+                | "board"
+                | "boards"
+                | "rough"
+                | "roughs"
+                | "sketch"
+                | "sketches"
+                | "tiedown"
+                | "tiedowns"
+                | "clean"
+                | "cleanup"
+                | "line"
+                | "lines"
+                | "ink"
+                | "inks"
+        )
+    };
+    let n = name.trim();
+    if let Some(open) = n.find('(')
+        && n.ends_with(')')
+        && open + 1 < n.len() - 1
+    {
+        let (head, inner) = (&n[..open], &n[open + 1..n.len() - 1]);
+        if word(head) {
+            return format!("{label} ({inner})");
+        }
+    }
+    if n.is_empty() || word(n) {
+        return label.to_string();
+    }
+    format!("{label} ({n})")
+}
+
+/// A layer to trace the active one on: in the next stage, just above it, its drawings new
+/// and empty, timed as the active layer's in every cut. Its id, or None.
+fn trace_layer(e: &mut Engine, s: &mut State, id: u32) -> Option<u32> {
+    let li = s.active_layer;
+    let src = s.sheet.tracks.get(li)?.clone();
+    let stage = *trace_stages(s.stages.get(&id).map(String::as_str)).first()?;
+    let name = trace_name(&s.layers.get(li)?.name, stage);
+    let new = e.painter.add_layer(&name);
+    if new == 0 {
+        return None;
+    }
+    // one new drawing for each of the source's (the same one where it's exposed again)
+    let mut made: HashMap<u32, u32> = HashMap::new();
+    let mut follow = |e: &mut Engine, cels: &[Cel]| -> Vec<Cel> {
+        cels.iter()
+            .map(|c| {
+                let mut c = *c;
+                if c.drawing != 0 {
+                    c.drawing = *made
+                        .entry(c.drawing)
+                        .or_insert_with(|| e.painter.new_drawing());
+                }
+                c
+            })
+            .collect()
+    };
+    let mut nt = src.clone();
+    nt.cels = follow(e, &src.cels);
+    nt.layer = new;
+    // every other cut where the source has cels
+    let here = (s.cuts.scene, s.cuts.cut);
+    let mut others = Vec::new();
+    for (si, sc) in s.cuts.scenes.iter().enumerate() {
+        for (ci, c) in sc.cuts.iter().enumerate() {
+            if (si, ci) != here
+                && let Some(cels) = c.tracks.get(&id)
+            {
+                others.push((si, ci, cels.clone()));
+            }
+        }
+    }
+    let mut put = Vec::new();
+    for (si, ci, cels) in others {
+        put.push((si, ci, follow(e, &cels)));
+    }
+    if !put.is_empty() {
+        let scenes = s.cuts.edit();
+        for (si, ci, cels) in put {
+            if let Some(c) = scenes.get_mut(si).and_then(|sc| sc.cuts.get_mut(ci)) {
+                c.tracks.insert(new, cels);
+            }
+        }
+    }
+    e.frames.graveyard.insert(new, nt);
+    s.stages.insert(new, stage.to_string());
+    Some(new)
+}
+
 /// A stage for a layer from its name and kind (the current app's `guessStage`: name
 /// patterns in order — a "Shadow (Lines)" layer is shading —, then a line layer: clean-up,
 /// an adjustment or static layer: compositing). None: no good guess.
@@ -1510,6 +1629,9 @@ fn new_cel(s: &mut State, cel: Cel) -> bool {
 /// The named actions. None: not one of them; Some(layer): done, and that layer is to be
 /// made active (if any).
 fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u32>> {
+    if name == ops::TRACE {
+        return Some(trace_layer(e, s, id));
+    }
     let frame = s.frame;
     let li = s.active_layer;
     let hold = s.strips.picked[3] as u32 + 1;

@@ -50,6 +50,10 @@ const GROUP_MENU: &str = "panel/group-menu";
 const BLEND_MENU: &str = "panel/blend-menu";
 const STAGE_MENU: &str = "panel/stage-menu";
 
+fn ops_trace() -> &'static str {
+    crate::shell::engine::frames::ops::TRACE
+}
+
 /// Where something was drawn this pass, for tests to aim at (nothing outside tests).
 macro_rules! hit {
     ($s:expr, $r:expr, $($name:tt)*) => {{
@@ -1936,6 +1940,19 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 })
                 .map_or("none", |(_, n)| *n);
             items.push((format!("Stage: {stage}…"), String::new()));
+            // (a layer to trace this one on, in the next stage)
+            if !l.adjust
+                && !crate::shell::engine::frames::trace_stages(
+                    s.sheet
+                        .tracks
+                        .get(i)
+                        .and_then(|t| s.stages.get(&t.layer))
+                        .map(String::as_str),
+                )
+                .is_empty()
+            {
+                items.push((ops_trace().into(), String::new()));
+            }
             if i + 1 < n {
                 items.push(("Clip to below".into(), tick(l.clip)));
             }
@@ -2054,6 +2071,7 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
             }
         }
         "Duplicate" => op(s, ops::DUPLICATE_LAYER),
+        ops::TRACE => op(s, ops::TRACE),
         "Merge down" => op(s, ops::MERGE_DOWN),
         "Clip to below" => s.layers[i].clip = !s.layers[i].clip,
         "Alpha lock" => s.layers[i].alpha_lock = !s.layers[i].alpha_lock,
@@ -2800,6 +2818,7 @@ mod tests {
             "-",
             "Blend mode: Multiply…",
             "Stage: none…",
+            "New layer from this",
             "Clip to below",
             "Alpha lock",
         ];

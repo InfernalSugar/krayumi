@@ -1167,3 +1167,69 @@ fn the_stage_light_table_shows_a_left_out_stage_in_blue() {
     s.layers[rough].visible = false;
     assert!(table_layers(&s).is_empty());
 }
+
+#[test]
+fn traced_layers_are_named_and_staged_as_the_current_app_does() {
+    assert_eq!(trace_stages(Some("rough")), ["tiedown", "clean"]);
+    assert_eq!(trace_stages(None), ["tiedown", "clean"]);
+    assert_eq!(trace_stages(Some("tiedown")), ["clean"]);
+    assert_eq!(trace_stages(Some("board")), ["rough", "tiedown", "clean"]);
+    assert!(trace_stages(Some("clean")).is_empty());
+    assert!(trace_stages(Some("flats")).is_empty());
+    for (from, st, want) in [
+        ("Rough (Bob)", "clean", "Clean-up (Bob)"),
+        ("Tie-down (Bob)", "clean", "Clean-up (Bob)"),
+        ("Sketch  (Bob walk)", "tiedown", "Tie-down (Bob walk)"),
+        ("Bob", "clean", "Clean-up (Bob)"),
+        ("Rough", "tiedown", "Tie-down"),
+        ("Bob (left)", "clean", "Clean-up (Bob (left))"),
+        ("  ", "clean", "Clean-up"),
+    ] {
+        assert_eq!(trace_name(from, st), want, "{from}");
+    }
+}
+
+#[test]
+fn a_new_layer_from_this_is_timed_as_it_with_new_empty_drawings() {
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    let rough = s.layers.iter().position(|l| l.name == "Rough").unwrap();
+    s.active_layer = rough;
+    let src = s.sheet.tracks[rough].clone();
+    s.stages.insert(src.layer, "rough".into());
+    let n = s.layers.len();
+    e.apply(&mut s, &Action::Other(ops::TRACE.into()));
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.layers.len(), n + 1);
+    // just above, active, in the next stage
+    let li = s.active_layer;
+    assert_eq!(s.layers[li].name, "Tie-down");
+    assert_eq!(
+        s.sheet.tracks[li + 1].layer,
+        src.layer,
+        "right above the rough"
+    );
+    let t = &s.sheet.tracks[li];
+    assert_eq!(s.stages.get(&t.layer).map(String::as_str), Some("tiedown"));
+    // the same holds and marks; new drawings, one for each of the rough's
+    assert_eq!(t.cels.len(), src.cels.len());
+    let mut pairs = std::collections::HashMap::new();
+    for (a, b) in src.cels.iter().zip(&t.cels) {
+        assert_eq!((a.hold, a.mark), (b.hold, b.mark));
+        assert_eq!(a.drawing == 0, b.drawing == 0);
+        if a.drawing != 0 {
+            assert_ne!(a.drawing, b.drawing);
+            assert_eq!(*pairs.entry(a.drawing).or_insert(b.drawing), b.drawing);
+        }
+    }
+    // empty
+    e.apply(&mut s, &Action::GoToFrame(0));
+    e.tick(&mut s, Instant::now());
+    let tl = s.sheet.tracks[li].layer;
+    assert!(e.painter.layer_tiles(tl).is_empty(), "an empty drawing");
+    // undone: gone, stage and all
+    e.apply(&mut s, &Action::Undo);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.layers.len(), n);
+    assert!(!s.stages.contains_key(&tl));
+}
