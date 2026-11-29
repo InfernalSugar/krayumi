@@ -1195,12 +1195,18 @@ Every brush the current app ships, set up and fed exactly as the current app doe
   - "Pressure changes opacity" is on for the Brush and the Eraser (it was off).
   - My brushes' menu has no "Edit brush…" or "Export brush…" (no editor yet); Duplicate makes
     one of My brushes from any brush.
-- **Open question for the owner, in both apps:** the opacity slider sets a brush's
-  `opaque_multiply` base (the current app's `setOpacity`), and most bundled brushes also map
-  pressure onto `opaque_multiply` (the liner: +1 from 1.5 % pressure up). The two add, so above
-  the lightest touch the slider barely changes what such a brush paints. The native app matches
-  the current app pixel for pixel; making the slider scale the brush's opacity instead would
-  change both apps' output.
+- **The opacity slider, changed in both apps (the owner's decision, 2026-11-30):** it used to
+  set a brush's `opaque_multiply` base, which most bundled brushes' pressure curves add to (the
+  liner: +1 from 1.5 % pressure up), so above the lightest touch it barely changed anything.
+  Now `brush::set_opacity` (shared: the native app's `setup` and the WebAssembly
+  `PaintBrush.setOpacity`) puts `opaque_multiply`'s base at 1 — what the slider at 100 % always
+  gave, so **100 % paints exactly as before** (checked for every brush that repeats itself) —
+  and scales the brush's own `opaque` (its base and every input curve) by the slider. Measured
+  over the 257 bundled brushes that paint (`crates/brush/tests/opacity.rs`): at 40 % the
+  typical brush paints 44 % as dark (p10 19 %, p90 85 %); brushes whose dabs overlap most (the
+  liner) stay darker, because overlapping dabs build up. Exactly 40 % for every brush needs the
+  stroke painted whole and then laid down at the slider's opacity (a stroke buffer in the
+  shared engine): open.
 - **Not built (left for later):** the brush editor (`BrushCreator.svelte`: shape, stroke,
   pressure and colour settings, the test pad, textures and strands; `mine::apply_tweaks` and
   `tweaks_of` are ready for it), the bundled picture textures and the drawn grains
