@@ -1242,3 +1242,67 @@ Every brush the current app ships, set up and fed exactly as the current app doe
   (`brush-textures.ts`) that its texture picker needs, Export brush…, the Smudge tool's own
   steady lines in the interface, "the brush keeps its size on screen when zooming", heavy
   brushes within budget (above), the engine's maths matched across its builds (above).
+
+## Phase 7 batch 5: the timeline and production stages (2026-11-29)
+
+Batch 5 brings the timeline's frame tools, the onion skin, the light table, markers, the
+exposure sheet and production stages to the current app's behaviour. Each piece is ported
+from the current app's own code (`frametools.ts`, `stages.ts`, the timeline panel) and tested
+against the current app's own test cases where it has them.
+
+- **Frames:**
+  - **Picking frames.** Shift+click picks a range of frames on a layer, drawn in coral; Esc
+    lets go of it.
+  - **Frame tools.** Copy, paste, duplicate, reverse and cycle work on the range (cycle has
+    ×1–×3 and back-and-forth). Paste goes in before the playhead's frame, as in the current
+    app, and reuses the same drawings. Duplicate makes new copies.
+  - **Shortcuts.** Alt+C, Alt+V, Shift+D, and Shift+K (which cycles a drawing's mark).
+  - **Dragging cels.** A cel's right edge is dragged to change its hold (1–999) as you drag.
+    A cel dragged by its body is dropped before or after the exposure it reaches. Dragging
+    along the frame numbers scrubs. Each drag is one undo step.
+  - **Flipping.** Hold R to flip through the drawings around this one at 8 a second
+    (Shift+R: keys and breakdowns only).
+- **Onion skin:**
+  - 0–5 drawings before and after, its strength and colours;
+  - the active layer or every visible layer;
+  - keys and breakdowns only;
+  - kept in Settings (`onion`), with the current app's keys and defaults.
+- **Light table:** frames pinned from the ruler's menu show their drawings in blue
+  (`#3d6bff`) under everything, even with the onion skin off. Pins belong to the open cut, as
+  in the current app.
+- **Sync markers:**
+  - Shift+M on the scene's frame (while playing, only added);
+  - shown on the ruler with their labels;
+  - the ruler's menu adds or removes one and goes to them;
+  - each an undo step.
+- **Exposure sheet:** Animate's Sheet tab reads the cut down the page:
+  - columns for action, dialogue and each layer;
+  - a drawing's number where it starts, a line while it's held, × for an empty cel;
+  - typing a number sets the key (the next free number makes a new drawing), and X or Delete
+    empties a cel;
+  - notes are written at the foot.
+- **Production stages:** the owner's design applies (one canvas; a stage view is a view
+  only):
+  - **A stage per layer.** Set from the layer's menu. "Sort layers into stages" guesses them
+    from the names, with the same answers as the current app's tests.
+  - **Kept and shared.** Stages are saved as `layerStages`, can be undone, and are shared
+    while drawing together.
+  - **Viewing by stage.** The timeline's Stage menu shows All, a preset, or picked stages,
+    through the painter's view filter. That covers the canvas, playback (the GPU's
+    `composite_layers`) and the onion skin. Layers with no stage always show, and a shown
+    clipped layer brings in its base. A new layer made in a one-stage view goes in that
+    stage, and the active layer moves into the view.
+  - **The stage light table.** A stage the view leaves out can be shown faintly under it, in
+    non-photo blue (25–100 %). It reuses the onion skin's tinted pass, and is never exported.
+  - **New layer from this.** It makes a layer in the next stage, right above, named as the
+    current app names it. Its drawings are new and empty, timed as the source's in every
+    cut.
+  - **Export by stage.** Every layer, Final, what the view shows, or each stage as its own
+    file (`x_Rough.png`), one after another.
+- **Not built (left for later):**
+  - **Remembering the views.** The stage view and the light table are not yet kept with the
+    project; the current app keeps them in the project's settings.
+  - **Boil settings.** Variants, step and amount: native boils with fixed values.
+  - **Marker labels.** They can't be edited yet.
+  - **Pins while drawing together.** Native pins are this app's own; the current app's are
+    as well.
