@@ -30,7 +30,9 @@ pub const FILTERS: [(&str, &str); 7] = [
     ("glitch", "Glitch"),
 ];
 /// The gradient maps (id, name, stops: at, colour), as the current app's `MAP_PRESETS`.
-pub const MAPS: [(&str, &str, &[(f32, &str)]); 5] = [
+/// A gradient map: id, name, its stops (where 0–1, colour).
+pub type MapPreset = (&'static str, &'static str, &'static [(f32, &'static str)]);
+pub const MAPS: [MapPreset; 5] = [
     (
         "mono",
         "Black & white",
@@ -169,7 +171,7 @@ impl Default for AdjustUi {
 /// What a preview is worked out from: a colour adjustment, or a filter.
 #[derive(Debug, Clone, PartialEq)]
 enum Work {
-    Colour(ColourAdjust),
+    Colour(Box<ColourAdjust>),
     Filter(Filter),
 }
 
@@ -217,7 +219,7 @@ impl AdjustUi {
         if self.kind == 0 && self.recolour {
             a.recolour = Some([colour[0], colour[1], colour[2]]);
         }
-        Work::Colour(a)
+        Work::Colour(Box::new(a))
     }
 }
 
