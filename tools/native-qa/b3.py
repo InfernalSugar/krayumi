@@ -432,6 +432,10 @@ window.fetch = async (input, init) => {
   const url = String(input && input.url || input);
   if (url.startsWith('ipc:') || url.includes('ipc.localhost')) {
     window.__b3.urls.push(url.slice(-40));
+    // Save as's dialog answered (never shown): the path set in window.__b3.saveAs
+    if (window.__b3.saveAs && /plugin%3Adialog%7Csave$|plugin:dialog\|save$/.test(url))
+      return new Response(JSON.stringify(window.__b3.saveAs),
+        { headers: { 'Tauri-Response': 'ok', 'Content-Type': 'application/json' } });
     const body = init && init.body;
     if (url.endsWith('/export_audio') && body) {
       const u = body instanceof Uint8Array ? body : new Uint8Array(body.buffer || body);
@@ -486,6 +490,29 @@ return true;
 """
 
 
+def studio_save_as(s, path, secs=30):
+    """Ctrl+S with Save as's dialog answered by `path` (a joined project has no file)."""
+    s.js(AUDIO_HOOK)
+    s.js("window.__b3.saveAs = arguments[0]; return true;", path)
+    own = s.project
+    before = os.stat(own).st_mtime_ns if own and os.path.exists(own) else None
+    s.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 's', code: 'KeyS', ctrlKey: true, bubbles: true})); return true;")
+    t = time.monotonic()
+    while time.monotonic() - t < secs:
+        # (a project joined keeps the file the app had open: saved there)
+        if before is not None and os.stat(own).st_mtime_ns != before:
+            time.sleep(0.5)
+            shutil.copy(own, path)
+            return path
+        if os.path.exists(path) and time.monotonic() - t > 1.0:
+            time.sleep(0.5)
+            return path
+        time.sleep(0.1)
+    urls = s.js("return window.__b3.urls.slice(-8);")
+    note = s.js("return document.body.innerText.match(/Couldn.t save[^\\n]*|Saved[^\\n]*/)?.[0] || null;")
+    raise TimeoutError(f"the current app didn't save to {path}: {urls} {note}")
+
+
 def studio_pick(s, label, text):
     r = s.js(PICK, label, text)
     if r is not True:
@@ -530,14 +557,14 @@ RANGES = {"cut": "This cut", "scene": "This scene", "all": "Everything"}
 
 def ref_jobs(fixture):
     """(scene, cut, range) exports per fixture: every cut of scenes3, each scene, everything;
-    long4k: everything (and its first scene), at a quarter size."""
+    long4k: everything, at half size."""
     if fixture == "scenes3":
         cuts = [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (1, 3), (2, 0), (2, 1)]
         jobs = [(si, ci, "cut") for si, ci in cuts]
         jobs += [(si, 0, "scene") for si in range(3)]
         jobs += [(0, 0, "all")]
         return jobs, None
-    return [(0, 0, "scene"), (0, 0, "all")], "Quarter"
+    return [(0, 0, "all")], "Half"
 
 
 def scenario_studio_ref(out):
@@ -864,8 +891,13 @@ def scenario_together_cuts(out):
         a.do(cmd="wait", ms=3000)
         p_n = os.path.join(a.home, "native-saved.ppstudio")
         res["nativeSave"] = a.do(cmd="save", path=p_n)
-        p_s = os.path.join(out, "tc-studio-saved.ppstudio")
-        shutil.copy(s.save(), p_s)
+        try:
+            p_s = studio_save_as(s, os.path.join(out, "tc-studio-saved.ppstudio"))
+        except TimeoutError as e:
+            res["studioSave"] = str(e)
+            res["studioSounds"] = s.js("return window.__q6.ev.filter((e) => e.body && e.body.k === 'sound').length;")
+            res["pass"] = False
+            return res
         sn, ss = structure(p_n), structure(p_s)
         # (the layers: the same names in both; the current app's own is "Layer 1"-like)
         d = diff(sn, ss)
