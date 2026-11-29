@@ -112,6 +112,13 @@ pub struct ExportUi {
     pub size: usize,
     /// PNG and GIF: keep the transparency (no white behind)
     pub transparent: bool,
+    /// which layers go out, by stage ([`SHOWS`])
+    pub show: usize,
+    /// "Each stage": the stages of the pass being made, the passes still to make (a label
+    /// for the file's name and the stage), and the path they're named from
+    pub pass_now: Option<String>,
+    pub passes: Vec<(String, String)>,
+    pub pass_base: Option<PathBuf>,
     pub status: Status,
     /// (the dialog's own: it was up in the last pass)
     pub was_open: bool,
@@ -127,6 +134,10 @@ impl Default for ExportUi {
             scope: 0,
             size: 0,
             transparent: false,
+            show: 0,
+            pass_now: None,
+            passes: Vec::new(),
+            pass_base: None,
             status: Status::Idle,
             was_open: false,
         }
@@ -184,6 +195,61 @@ pub fn out_size(choice: usize, w: u32, h: u32, video: bool) -> (u32, u32) {
     // (even for a video, rounded down, as the current app's `outputSize`; at least 2)
     let even = |v: u32| if video { (v & !1).max(2) } else { v };
     (even(ow.max(1)), even(oh.max(1)))
+}
+
+/// Which layers an export takes, by stage (the current app's `ExportShow`): every layer
+/// (whose eye is open), the final picture (no storyboard, rough, tie-down or tone lines),
+/// what the view shows, or each stage that has layers as a file of its own.
+pub const SHOWS: [&str; 4] = ["Every layer", "Final", "As the view shows", "Each stage"];
+pub const SHOW_EACH: usize = 3;
+
+/// A stage's pass as a file of its own: `Walk cycle.mp4` → `Walk cycle_Rough.mp4` (the
+/// current app's `stageFile`).
+pub fn stage_file(path: &std::path::Path, label: &str) -> PathBuf {
+    let safe: String = label
+        .chars()
+        .map(|c| if "\\/:*?\"<>|".contains(c) { '-' } else { c })
+        .collect();
+    let stem = path
+        .file_stem()
+        .map(|x| x.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let name = match path.extension() {
+        Some(x) => format!("{stem}_{}.{}", safe.trim(), x.to_string_lossy()),
+        None => format!("{stem}_{}", safe.trim()),
+    };
+    path.with_file_name(name)
+}
+
+/// The layers this export (or its pass) leaves out.
+fn left_out(s: &State) -> Vec<u32> {
+    use crate::shell::engine::frames;
+    match s.export.show {
+        1 => {
+            let fin = frames::VIEW_PRESETS
+                .iter()
+                .find(|(id, ..)| *id == "final")
+                .and_then(|p| p.2)
+                .unwrap_or(&[]);
+            frames::hidden_by_stages(s, &fin.iter().map(|x| x.to_string()).collect::<Vec<_>>())
+        }
+        2 => frames::view_hidden_layers(s),
+        SHOW_EACH => match &s.export.pass_now {
+            Some(st) => frames::hidden_by_stages(s, std::slice::from_ref(st))
+                .into_iter()
+                // (each stage's file: its layers alone, not those with no stage)
+                .chain(
+                    s.sheet
+                        .tracks
+                        .iter()
+                        .map(|t| t.layer)
+                        .filter(|id| !s.stages.contains_key(id)),
+                )
+                .collect(),
+            None => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
 }
 
 /// What an export covers: this cut (or its loop range), the scene open, every scene (each
@@ -547,6 +613,22 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         s.export_progress = Some((0, 1));
         return;
     }
+    // each stage: a file for each stage that has layers, one after another
+    let mut path = path;
+    if s.export.show == SHOW_EACH && s.export.pass_now.is_none() {
+        let used: Vec<(String, String)> = crate::shell::engine::frames::STAGE_NAMES
+            .iter()
+            .filter(|(k, _)| s.stages.values().any(|x| x == k))
+            .map(|(k, n)| (n.to_string(), k.to_string()))
+            .collect();
+        if let Some(((label, st), rest)) = used.split_first() {
+            s.export.pass_base = Some(path.clone());
+            path = stage_file(&path, label);
+            s.export.pass_now = Some(st.clone());
+            s.export.passes = rest.to_vec();
+        }
+    }
+    let hidden = left_out(s);
     let x = &s.export;
     let (first, last) = range(s, x.loop_only);
     let (plan, sound_scenes) = match x.scope {
@@ -585,7 +667,12 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         .iter()
         .map(|l| worker::LayerSetup {
             id: l.id,
-            props: l.props.clone(),
+            props: {
+                let mut p = l.props.clone();
+                // (by stage: these layers left out, as hidden ones are)
+                p.visible &= !hidden.contains(&l.id);
+                p
+            },
             mask: e.painter.mask_copy(l.id),
         })
         .collect();
@@ -900,6 +987,22 @@ fn tick_(e: &mut Engine, s: &mut State) -> bool {
             s.export_progress = None;
             e.exporter.run = None;
             e.exporter.last = Some(out);
+            // each stage: the next one's file, or the passes over
+            let next = matches!(s.export.status, Status::Done(_))
+                .then(|| s.export.passes.first().cloned())
+                .flatten();
+            match (next, s.export.pass_base.clone()) {
+                (Some((label, st)), Some(base)) => {
+                    s.export.passes.remove(0);
+                    s.export.pass_now = Some(st);
+                    start(e, s, stage_file(&base, &label));
+                }
+                _ => {
+                    s.export.pass_now = None;
+                    s.export.passes.clear();
+                    s.export.pass_base = None;
+                }
+            }
         }
     }
     s.export != before || s.export_progress != progress

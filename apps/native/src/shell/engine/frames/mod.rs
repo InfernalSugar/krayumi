@@ -1264,9 +1264,14 @@ pub fn single_stage(s: &State) -> Option<String> {
 /// `layersInView`: a layer with no stage always shows; a shown layer clipped to one left out
 /// brings that one in (or what's clipped to it wouldn't show).
 pub fn view_hidden_layers(s: &State) -> Vec<u32> {
-    let Some(want) = view_stages(s) else {
-        return Vec::new();
-    };
+    match view_stages(s) {
+        Some(want) => hidden_by_stages(s, &want),
+        None => Vec::new(),
+    }
+}
+
+/// The layers a view of these stages leaves out (as [`view_hidden_layers`]).
+pub fn hidden_by_stages(s: &State, want: &[String]) -> Vec<u32> {
     let ids: Vec<u32> = s.sheet.tracks.iter().map(|t| t.layer).collect();
     // (top first: a layer's clip base is the nearest unclipped layer under it, after it)
     let mut show: Vec<bool> = ids
