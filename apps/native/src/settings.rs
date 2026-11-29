@@ -332,7 +332,14 @@ mod tests {
             ..Default::default()
         };
         for k in [0.8, 0.9, 1.5] {
-            save_to(f.clone(), Settings { ui_scale: k, ..s.clone() }.to_json());
+            save_to(
+                f.clone(),
+                Settings {
+                    ui_scale: k,
+                    ..s.clone()
+                }
+                .to_json(),
+            );
         }
         flush();
         assert_eq!(load().ui_scale, 1.5, "the newest is kept");
@@ -342,7 +349,10 @@ mod tests {
             maximized: true,
         }
         .save();
-        assert_eq!(WindowPlace::load().map(|w| (w.width, w.maximized)), Some((1500, true)));
+        assert_eq!(
+            WindowPlace::load().map(|w| (w.width, w.maximized)),
+            Some((1500, true))
+        );
         let _ = std::fs::remove_dir_all(&d);
         crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
     }

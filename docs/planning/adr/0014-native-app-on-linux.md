@@ -720,3 +720,127 @@ layers panel has its basics; timeline edits undo with painting.
     layers to pixels, making new line layers, the Select line tool and the line eraser; File › Import… still does nothing; the
     Scene and Cut trays keep their placeholders (the multi-cut model).
   - Layer edits in a shared session aren't asked of the others first, as the current app asks.
+
+## Phase 7 batch 2: a real app (2026-11-29)
+
+The minimum for a Linux beta, and the GPU and interface crates portable to Windows.
+
+- **No demo on launch: a start page** (`shell/home.rs`). The app opens on it (in the design's
+  language: the design has none): unsaved work found (every recovery copy, thumbnail, size,
+  layers, when; Recover or Discard), New (the current app's six templates, Custom, Draw
+  together: a new HD canvas and the session's dialog), Recent (thumbnails, size, when; "Moved or
+  deleted"; × takes one off the list, the file stays), About, Settings, Open…. Its lists are
+  read off the window's thread (each file's manifest and thumbnail only). The header's mark
+  (and File › Start page) brings it back over the open project ("Back to …"). A project named
+  on the command line, or the last one when Settings says so, opens instead. Checks
+  (`--quit-after`, `--stats`) still start on the demo unless `--start-page`, so the harnesses
+  keep working. `--render home|new|settings|about|licences` draws them for screenshots.
+- **File › New… (Ctrl+N): New project** (`shell/dialogs.rs`): the templates and Custom (64–8192 px
+  a side, 1–60 fps; Settings' new-project size to start with).
+- **Settings** (`settings.rs`, `shell/dialogs.rs`; File › Settings…, Ctrl+,, the start page):
+  `settings.json` in the config folder, the current app's names, read once, written off the
+  thread when one changes, anything wrong falling back to its default. General: theme (light,
+  dark, as the system: the portal's `color-scheme`, asked off the thread and only on a normal
+  start), size of everything (80–150 %), left-handed (the tool column and the panel swap sides),
+  tooltips, ask "Save first?" (off: a recovery copy is kept instead), the sound snippet when
+  stepping, open the last project at start, recent projects shown. Pen and canvas: pressure and
+  tilt, the scroll wheel (moves the view, as the current app, or zooms; Ctrl zooms either way),
+  zoom towards the pointer, zoom speed, steady lines (the Brushes panel's slider, both ways).
+  Files: recovery copy interval, versions kept, new-project size and rate, where the files are.
+  Drawing together: your name (the dialog's field, both ways). The window's size and whether
+  it's maximized are kept in the state folder (Wayland gives no position to keep).
+- **The dark theme** (`crates/ui` `Theme::dark`): the shell's light pieces take their colours
+  from the theme now (the timeline and the tool column were dark already; the canvas's page
+  stays white).
+- **Versions** (`engine/files/versions.rs`): before a save replaces a file, the file is copied
+  aside on the save's own thread, the newest 20 kept (Settings: 0–100), in the current app's
+  layout (`versions/<16 hex of BLAKE3(path)>/v<ms>.ppstudio`, `path.txt`) so each project's
+  history carries on at the switch. File › Versions… lists them (thumbnail, when, size); one
+  opens as the project with its changes unsaved.
+- **Recovery** (`engine/files/recovery.rs`): a copy every 20 s while there are unsaved changes
+  (Settings: never, 10 s, 20 s, 1 min, 5 min), not again when nothing changed since the last; one
+  per project, one per document never saved (keyed by the run and the document, so two such
+  survive). All are offered on the start page; started on a project instead, a question offers
+  them (one: Open / Discard; several: Show them).
+- **Its own app id** (`paths.rs`): `app.pencilpilot.native` for the window and its folders
+  (Linux `$XDG_CONFIG_HOME/app.pencilpilot.native`, `$XDG_STATE_HOME/app.pencilpilot.native`;
+  Windows `%APPDATA%`, `%LOCALAPPDATA%`; macOS Application Support). Drawing together's key is
+  still read from the current app's folder (the same member). `PENCILPILOT_HOME` puts all of it
+  in one folder (checks); unit tests use a folder of their own.
+- **About and licences**: About (version, credits: the six built-in brushes are all CC0 —
+  David Revoy's Brushkit, Aotz by Anderson Prado, the Rough pencil derived from Revoy's 2B; the
+  fonts under OFL 1.1; FFmpeg is the system's, its own licence). Licences lists every crate built
+  in with its licence's text and the fonts' OFL: `apps/native/licences/third-party.txt`, made
+  by `tools/licences/notices.sh` (cargo-about, offline) and checked by a test against
+  `cargo tree` (388 crates for Linux today).
+- **Menus:** File › Import… (Ctrl+I): a PNG, JPEG or WebP as a new layer named after it,
+  fitted to the canvas, floating in its middle with the Transform tool (Enter keeps it).
+  File › Project settings…: the frame rate (the canvas size is shown; changing it is
+  drawing.md §15's Canvas size, not built). The View menu's items work the canvas (Zoom in /
+  out, Fit, Actual size, Rotate, Flip, Onion skin); Full screen and F11 work; R is no longer
+  shown for Rotate view.
+- **Portability:** `crates/gpu` builds on Windows: the dmabuf presentation (`DmabufImage`, its
+  device extensions, the DRM node) is `gpu::dmabuf`, Linux only; the device, renderer and
+  compositor draw into a `FrameImage` (off-screen on any system; a dmabuf derefs to one).
+  `crates/ui` builds as it is. Both are tested in CI's "Native core (Windows)" job (the GPU
+  tests skip without Vulkan); checked here with `cargo check --target x86_64-pc-windows-gnu`.
+  `crates/window` stays the Linux layer; the app's own crate isn't built for Windows yet.
+- **Measured** (release, headless mutter 1440 × 900 at 165 Hz, private D-Bus, load average
+  2.3–2.5; screenshots of the start page, New project, Settings, About and Licences, light and
+  dark, from `--render`):
+
+  | What | Budget | Measured |
+  |---|---|---|
+  | Startup to the first frame, warm: the start page (5 runs) | under 200 ms | 25–26 ms (the first run 89 ms) |
+  | — the demo project, as checks start (5 runs) | | 53–54 ms |
+  | Memory (PSS) on the start page, 2 s after starting (3 runs) | under 150 MiB | 49–51 MiB |
+  | A recovery copy of the 4K × 20 layers project: the window's part (3 runs of 5 copies) | | 6.0–6.5 ms; the first after opening 51–52 ms |
+  | — written on its own thread after that | | 63–75 ms |
+
+  A copy is never written during a stroke, a move or a transform. Cold startup wasn't measured
+  (dropping the page cache would have disturbed the QA run sharing the machine).
+- **Left out of Settings, and why** (the current app's other preferences): the keymap
+  (rebinding isn't built: drawing.md §1); workspaces, the panels' layout and the reference
+  pictures' place (a different model here: animation.md §10, drawing.md §16); accent colour,
+  the colour around the canvas, the checkerboard (no such drawing here yet); cursor, brush
+  (size follows zoom, largest size, a size per brush, the default brush), rulers, units and
+  ppi, smooth zoom, the selection's tint and marching ants, grid size and colours, guide colour,
+  the onion skin's defaults (each its own feature in drawing.md / animation.md, not built or
+  without these options); undo steps, editable strokes, hold to pick, frame memory and its folder
+  (the engine has no such limits to set); touch (fingers, tap gestures: no touch input here);
+  the projects folder (the portal's dialog isn't given a start folder yet); export format,
+  quality and credits (the dialog has no quality, its format is remembered as used); ask before
+  deleting one of My brushes (no My brushes); our own relay (a check-only variable here,
+  `PENCILPILOT_RELAY`); updates (no self-update yet).
+- **Chosen (owner may change):**
+  - The start page is the app's home, in the design's language (the design has none): unsaved
+    work first, then New (eight tiles in a row), then Recent, as the current app orders them.
+    The header's mark opens it over the open project, with "Back to …".
+  - New project is a window from File › New… and Ctrl+N; the start page's tiles make a project
+    at once, as the current app's home does.
+  - Settings is one window (General, Pen and canvas, Files, Drawing together), from the start
+    page, File › Settings… and Ctrl+,; About is its own window (File › About PencilPilot, the
+    start page, Settings).
+  - The dark theme is this app's own (the design has only light): the paper and cards dark,
+    coral kept, the canvas's page white, the timeline as it was.
+  - The scroll wheel over the canvas moves the view by default, as in the current app (it
+    zoomed here before); Ctrl and the wheel zoom.
+  - Versions keep the current app's folder layout, in the state folder; File › Versions… is
+    shown only for a project with a file.
+  - Recovery copies: one per project and one per unsaved new document; all offered on the start
+    page, those older than their project's file marked so; started on a project, a question
+    offers the newer ones.
+  - The beta's id `app.pencilpilot.native`; the folders from batch 1 (`~/.config/pencilpilot`,
+    `~/.local/state/pencilpilot`) aren't carried over (only tests used them).
+  - Import places the picture fitted to the canvas, in its middle, on a new layer named after
+    the file, ready to move (as a paste); Project settings changes the frame rate only.
+  - Checks (`--quit-after`, `--stats`) start on the demo project and never read or write
+    settings or the window's size; `--start-page` starts them on the start page.
+- **Open:**
+  - The first recovery copy after opening a big project takes 51 ms on the window's thread
+    (the painter's picture catching up with what the GPU composited); later ones 6 ms.
+  - The theme "as the system" asks the portal once at start; a change while running isn't
+    followed. Windows and macOS don't ask yet (light).
+  - The app crate itself (`apps/native`) isn't built for Windows: `crates/window` is Wayland
+    only; `paths.rs` already knows Windows' and macOS's folders.
+  - Canvas size (Project settings) waits for drawing.md §15.

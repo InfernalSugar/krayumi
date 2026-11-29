@@ -739,8 +739,10 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for State {
                 // (each state a u32, native-endian)
                 let has = |want: xdg_toplevel::State| {
                     states
-                        .chunks_exact(4)
-                        .any(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]]) == want as u32)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .any(|c| u32::from_ne_bytes(*c) == want as u32)
                 };
                 s.maximized = has(xdg_toplevel::State::Maximized);
                 s.fullscreen = has(xdg_toplevel::State::Fullscreen);

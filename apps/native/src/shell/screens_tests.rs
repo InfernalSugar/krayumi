@@ -107,7 +107,10 @@ fn new_tile(i: usize) -> (f32, f32) {
     let w = 1160.0 - 56.0;
     let tw = (w - 7.0 * 12.0) / 8.0;
     let x0 = (W - 1160.0) / 2.0 + 28.0;
-    (x0 + i as f32 * (tw + 12.0) + tw / 2.0, 88.0 + 28.0 + 52.0 + 40.0)
+    (
+        x0 + i as f32 * (tw + 12.0) + tw / 2.0,
+        88.0 + 28.0 + 52.0 + 40.0,
+    )
 }
 
 #[test]
@@ -160,7 +163,10 @@ fn new_project_takes_any_size_and_frame_rate() {
     a.pass();
     a.key("Return", None, false);
     assert!(!a.s.dialogs.new_project.open && !a.s.home.shown);
-    assert_eq!((a.e.painter.width(), a.e.painter.height(), a.s.fps), (640, 480, 15));
+    assert_eq!(
+        (a.e.painter.width(), a.e.painter.height(), a.s.fps),
+        (640, 480, 15)
+    );
     // Ctrl+N in the studio: the same window
     a.key("n", None, true);
     assert!(a.s.dialogs.new_project.open);
@@ -195,7 +201,10 @@ fn settings_change_the_app_and_are_kept() {
     a.pass();
     let r = crate::shell::layout::regions_for(W, H, a.s.workspace, true);
     assert!(a.canvas.x > r.panel.right(), "the panel on the left");
-    assert!(a.canvas.right() < r.tools.unwrap().x, "the tools on the right");
+    assert!(
+        a.canvas.right() < r.tools.unwrap().x,
+        "the tools on the right"
+    );
     assert_eq!(a.s.header.layout.mark, before.mark, "the header stays");
     // Steady lines follows the Brushes panel's slider, and the other way
     let kept = a.s.settings.clone();
@@ -277,10 +286,7 @@ fn every_copy_left_is_offered_on_the_start_page() {
     let d = home_dir("offered");
     // two projects left unsaved: one never saved, one with a file
     std::fs::create_dir_all(files::recovery::dir()).unwrap();
-    for (name, path) in [
-        ("Untitled", None),
-        ("Walk", Some(d.join("Walk.ppstudio"))),
-    ] {
+    for (name, path) in [("Untitled", None), ("Walk", Some(d.join("Walk.ppstudio")))] {
         let mut s = State::blank(Default::default());
         let mut e = Engine::new(s.view.doc_w, s.view.doc_h);
         e.tick(&mut s, Instant::now());
@@ -297,7 +303,10 @@ fn every_copy_left_is_offered_on_the_start_page() {
     };
     let rec = a.s.home.data.clone().unwrap().recovery;
     assert_eq!(rec.len(), 2, "{rec:?}");
-    assert!(a.s.project.asking.is_none(), "the start page offers them, no question");
+    assert!(
+        a.s.project.asking.is_none(),
+        "the start page offers them, no question"
+    );
     // Recover the one of Walk: it's Walk, unsaved
     let i = rec.iter().position(|r| r.of.is_some()).unwrap();
     a.e.apply(

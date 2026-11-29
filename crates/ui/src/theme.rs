@@ -128,7 +128,11 @@ impl Theme {
 
     /// The light or the dark theme.
     pub fn of(dark: bool) -> Theme {
-        if dark { Theme::dark() } else { Theme::default() }
+        if dark {
+            Theme::dark()
+        } else {
+            Theme::default()
+        }
     }
 }
 

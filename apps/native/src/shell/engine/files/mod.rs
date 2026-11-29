@@ -21,9 +21,9 @@ pub mod recent;
 pub mod recovery;
 pub mod save;
 pub mod spec;
-pub mod versions;
 #[cfg(test)]
 mod tests;
+pub mod versions;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -75,7 +75,8 @@ pub const AUTOSAVE: Duration = Duration::from_secs(20);
 
 /// How often recovery copies are written, as Settings says (none: never).
 pub fn autosave_every(s: &State) -> Option<Duration> {
-    (s.settings.autosave_seconds > 0).then(|| Duration::from_secs(s.settings.autosave_seconds as u64))
+    (s.settings.autosave_seconds > 0)
+        .then(|| Duration::from_secs(s.settings.autosave_seconds as u64))
 }
 
 const FILTER: &str = "PencilPilot project";
@@ -996,9 +997,10 @@ pub fn save_to(e: &mut Engine, s: &mut State, path: &Path) -> bool {
 
 /// Where the open project's recovery copy goes (the one it has, if any).
 pub fn recovery_path(s: &State) -> PathBuf {
-    s.project.recovery.clone().unwrap_or_else(|| {
-        recovery::path_for(&s.project.name, s.project.path.as_deref(), s.doc_id)
-    })
+    s.project
+        .recovery
+        .clone()
+        .unwrap_or_else(|| recovery::path_for(&s.project.name, s.project.path.as_deref(), s.doc_id))
 }
 
 fn drop_recovery(s: &mut State) {
@@ -1256,10 +1258,9 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
         .as_ref()
         .map(|_| now + Duration::from_millis(10));
     // (a list being read off the thread: picked up soon after)
-    let loading = (s.project.versions_loading.is_some()
-        || s.home.loading()
-        || e.files.importing.is_some())
-        .then(|| now + Duration::from_millis(20));
+    let loading =
+        (s.project.versions_loading.is_some() || s.home.loading() || e.files.importing.is_some())
+            .then(|| now + Duration::from_millis(20));
     [dialog, saving, autosave_at(e, s), loading]
         .into_iter()
         .flatten()

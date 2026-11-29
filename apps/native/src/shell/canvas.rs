@@ -28,8 +28,6 @@ const MENU: &str = "canvas/menu";
 const SETTINGS: &str =
     "M4 7h10M18 7h2M4 17h4M12 17h8M16 5a2 2 0 1 0 0.01 0ZM10 15a2 2 0 1 0 0.01 0Z";
 
-/// Around the document when it doesn't fill the card.
-
 /// The card and the document in it, through the view. Returns the document's area (the
 /// card inside its edge), where the view is measured from.
 pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
@@ -151,11 +149,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         f.tooltip(id("canvas/pill"), button, b);
     }
     // the corner chip
-    let cl = f.lay_out(
-        &corner(s),
-        &Style::body(13.0, label()).weight(600),
-        None,
-    );
+    let cl = f.lay_out(&corner(s), &Style::body(13.0, label()).weight(600), None);
     let (cw, ch) = (cl.width + 28.0, cl.height + 16.0);
     let cx = card.right() - 16.0 - cw;
     f.put(Quad::rect(cx, card.y + 14.0, cw, ch, paper()).radius(ch / 2.0));

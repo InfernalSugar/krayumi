@@ -93,6 +93,7 @@ pub fn text_height(f: &mut Frame, text: &str, size: f32, weight: u16, width: f32
 }
 
 /// Text at a place (one line), returning its width.
+#[allow(clippy::too_many_arguments)]
 pub fn put_line(
     f: &mut Frame,
     text: &str,
@@ -146,9 +147,13 @@ pub fn choices(f: &mut Frame, name: &str, r: Rect, items: &[&str], picked: &mut 
 /// A switch at `r` (left-aligned): true when flipped.
 pub fn switch(f: &mut Frame, name: &str, r: Rect, on: &mut bool) -> bool {
     let mut changed = false;
-    f.row_in(Rect::new(r.x, r.y + (r.h - 26.0) / 2.0, 44.0, 26.0), 0.0, |f| {
-        changed = f.toggle(name, "", on).changed;
-    });
+    f.row_in(
+        Rect::new(r.x, r.y + (r.h - 26.0) / 2.0, 44.0, 26.0),
+        0.0,
+        |f| {
+            changed = f.toggle(name, "", on).changed;
+        },
+    );
     changed
 }
 

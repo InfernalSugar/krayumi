@@ -746,7 +746,12 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             ui.pointer_context();
                         }
                         InputEvent::Pointer(PointerEvent::Scroll {
-                            dx, dy, x, y, wheel, ..
+                            dx,
+                            dy,
+                            x,
+                            y,
+                            wheel,
+                            ..
                         }) => {
                             // over the drawing the wheel moves the view, or zooms (Settings;
                             // Ctrl zooms either way: a touchpad's pinch too); the interface's
@@ -776,7 +781,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             pointer_at(&mut s, x, y);
                             // (Settings: the pen's pressure and tilt can be left out)
                             let (tilt, pressure) = if s.settings.pen_pressure {
-                                ((p.sample.tilt_x / 90.0, p.sample.tilt_y / 90.0), p.sample.pressure)
+                                (
+                                    (p.sample.tilt_x / 90.0, p.sample.tilt_y / 90.0),
+                                    p.sample.pressure,
+                                )
                             } else {
                                 ((0.0, 0.0), 0.5)
                             };

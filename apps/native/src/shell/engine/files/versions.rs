@@ -124,7 +124,10 @@ mod tests {
         let project = d.join("Ember.ppstudio");
         std::fs::create_dir_all(&d).unwrap();
         keep(&project, 20).unwrap();
-        assert!(list(&project).is_empty(), "nothing to keep before the first save");
+        assert!(
+            list(&project).is_empty(),
+            "nothing to keep before the first save"
+        );
         for i in 0..5u8 {
             std::fs::write(&project, [i; 8]).unwrap();
             keep(&project, 3).unwrap();
