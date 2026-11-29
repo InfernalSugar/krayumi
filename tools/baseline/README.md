@@ -21,7 +21,7 @@ pnpm wasm:brush && (cd apps/studio && pnpm tauri build --no-bundle)
 # the test projects (the same every time)
 python3 tools/baseline/fixtures.py target/baseline/projects
 # the measurements (about 6 minutes; --quick for about 2)
-node tools/baseline/run.mjs --app apps/studio/src-tauri/target/release/pencilpilot-studio \
+node tools/baseline/run.mjs --app apps/studio/src-tauri/target/release/krayumi-studio \
   --projects target/baseline/projects --out target/baseline/report.json [--cold]
 ```
 

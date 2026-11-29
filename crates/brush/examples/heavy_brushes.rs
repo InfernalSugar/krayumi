@@ -1,6 +1,6 @@
 //! (bench) the heaviest brushes on a 4K canvas: a fast stroke, its cost per display frame's
 //! worth of pen samples; and a hash of what every brush paints (to prove a speed-up changes
-//! no pixel). `cargo run --release -p pencilpilot-brush --example heavy_brushes [hashes.txt]`
+//! no pixel). `cargo run --release -p krayumi-brush --example heavy_brushes [hashes.txt]`
 use brush::Painter;
 use std::fs;
 use std::time::Instant;

@@ -77,14 +77,16 @@ const pretty = (s) =>
 		.trim()
 		.replace(/^./, (c) => c.toUpperCase());
 
-// PencilPilot's own brushes (pencilpilot-*, made by pencilpilot.mjs) stay as they are
+// Krayumi's own brushes (made by krayumi.mjs, and Hair strands) stay as they are. Their ids
+// keep the name from before the rename, as saved projects use them (docs/REBRAND.md).
+const LEGACY_OWN_PREFIX = 'pencilpilot-';
 const own = existsSync(join(out, 'manifest.json'))
 	? JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8')).brushes.filter((b) =>
-			b.id.startsWith('pencilpilot-')
+			b.id.startsWith(LEGACY_OWN_PREFIX)
 		)
 	: [];
 mkdirSync(out, { recursive: true });
-for (const f of readdirSync(out)) if (!f.startsWith('pencilpilot-')) rmSync(join(out, f));
+for (const f of readdirSync(out)) if (!f.startsWith(LEGACY_OWN_PREFIX)) rmSync(join(out, f));
 
 const list = [];
 for (const [set, author] of Object.entries(SETS)) {

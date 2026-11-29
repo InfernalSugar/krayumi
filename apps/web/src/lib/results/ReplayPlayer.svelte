@@ -3,7 +3,7 @@
 	import { Replayer, findMoments, timeline, type Timeline } from '../replay';
 	import { toGray } from '../grader';
 	import type { Submission } from '../submission';
-	import type { Stroke } from '@pencilpilot/paint/strokes';
+	import type { Stroke } from '@krayumi/paint/strokes';
 
 	let {
 		sub,
@@ -151,7 +151,7 @@
 		const a = document.createElement('a');
 		a.href = URL.createObjectURL(blob);
 		const ext = type.includes('mp4') ? 'mp4' : 'webm';
-		a.download = `pencilpilot-replay-${new Date().toISOString().slice(0, 10)}.${ext}`;
+		a.download = `krayumi-replay-${new Date().toISOString().slice(0, 10)}.${ext}`;
 		a.click();
 		setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
 	}

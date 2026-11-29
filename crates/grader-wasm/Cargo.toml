@@ -1,5 +1,5 @@
 [package]
-name = "pencilpilot-grader-wasm"
+name = "krayumi-grader-wasm"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -9,8 +9,8 @@ version.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-pencilpilot-grader = { path = "../grader" }
-pencilpilot-feedback = { path = "../feedback" }
+krayumi-grader = { path = "../grader" }
+krayumi-feedback = { path = "../feedback" }
 wasm-bindgen = "0.2"
 serde-wasm-bindgen = "0.6"
 serde = "1"

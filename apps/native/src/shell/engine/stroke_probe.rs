@@ -1,6 +1,6 @@
 //! A heavy brush's long stroke through the engine, a tick every frame as the window ticks:
 //! where each frame's time goes, by thirds of the stroke (it should stay flat).
-//! `cargo test --release -p pencilpilot-native --lib stroke_probe -- --ignored --nocapture`
+//! `cargo test --release -p krayumi-native --lib stroke_probe -- --ignored --nocapture`
 
 use std::time::{Duration, Instant};
 
@@ -31,10 +31,9 @@ fn stroke_probe() {
             e.painter.height()
         );
     }
-    let gpu = pencilpilot_gpu::Gpu::new().expect("a GPU");
-    let mut comp =
-        pencilpilot_gpu::Compositor::new(&gpu, 3840, 2160, brush::srgb_table(), 920 << 20)
-            .expect("compositor");
+    let gpu = krayumi_gpu::Gpu::new().expect("a GPU");
+    let mut comp = krayumi_gpu::Compositor::new(&gpu, 3840, 2160, brush::srgb_table(), 920 << 20)
+        .expect("compositor");
     let _ = e.picture_gpu(&s, &gpu, &mut comp);
     s.tool = Tool::Brush;
     s.brush_id = id.clone();

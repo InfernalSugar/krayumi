@@ -132,7 +132,8 @@ const COMMON = new Set([
 	'iloveyou',
 	'11111111',
 	'abcdefgh',
-	'pencilpilot',
+	'krayumi',
+	'pencilpilot', // LEGACY_ (the name before)
 	'drawing123'
 ]);
 

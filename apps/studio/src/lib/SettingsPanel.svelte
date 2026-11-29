@@ -26,7 +26,7 @@
 	 */
 	import { resolve } from '$app/paths';
 	import { isTauri } from '@tauri-apps/api/core';
-	import PenFeel from '@pencilpilot/paint/PenFeel.svelte';
+	import PenFeel from '@krayumi/paint/PenFeel.svelte';
 	import { onMount, tick } from 'svelte';
 	import {
 		AUTOSAVE_CHOICES,
@@ -446,9 +446,9 @@
 				</p>
 			{:else if section === 'about'}
 				<h2>About</h2>
-				<p>PencilPilot: a drawing and frame-by-frame animation app.</p>
+				<p>Krayumi: a drawing and frame-by-frame animation app.</p>
 				<h3>Updates</h3>
-				{#if version}<p>This is PencilPilot {version}.</p>{/if}
+				{#if version}<p>This is Krayumi {version}.</p>{/if}
 				<label class="row">
 					<input type="checkbox" bind:checked={settings.checkUpdates} />
 					<span>Tell me when there’s a new version</span>
@@ -465,14 +465,14 @@
 					<span class="hint" aria-live="polite">
 						{#if checked === 'looking'}Looking…
 						{:else if checked === 'latest'}You have the newest version.
-						{:else if checked === 'error'}Couldn’t reach pencilpilot.app. Try again later.
-						{:else if checked === 'new' && updates.now.stage !== 'none'}PencilPilot
+						{:else if checked === 'error'}Couldn’t reach krayumi.com. Try again later.
+						{:else if checked === 'new' && updates.now.stage !== 'none'}Krayumi
 							{updates.now.version} is ready to install (see the corner).{/if}
 					</span>
 				</div>
 				<p class="hint">
-					Updates come from pencilpilot.app, signed, so the app installs only real PencilPilot
-					releases. It asks before installing, and saves your project first.
+					Updates come from krayumi.com, signed, so the app installs only real Krayumi releases. It
+					asks before installing, and saves your project first.
 				</p>
 				<h3>Credits</h3>
 				<p class="credit">

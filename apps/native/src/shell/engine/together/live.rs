@@ -93,7 +93,7 @@ impl LiveOut {
         }
         let r1 = |v: f32| (v as f64 * 10.0).round() / 10.0;
         if self.stamp && self.pts.is_empty() {
-            self.first_ns = Some(pencilpilot_window::clock::now_ns());
+            self.first_ns = Some(krayumi_window::clock::now_ns());
         }
         self.pts.extend([
             r1(x),

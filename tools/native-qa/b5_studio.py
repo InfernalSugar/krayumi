@@ -4,7 +4,7 @@ cel holds) opened in the REAL current app and saved again by it, both files comp
 current app's save is then opened by the native app (`b5_engine_qa`'s
 `opens_the_current_app_save`, PP_B5_STUDIO_SAVED).
 
-    PP_STUDIO=…/pencilpilot-studio python3 -I tools/native-qa/b5_studio.py <native.ppstudio> <out-dir>
+    PP_STUDIO=…/krayumi-studio python3 -I tools/native-qa/b5_studio.py <native.ppstudio> <out-dir>
 
 Writes <out-dir>/b5-studio.json and <out-dir>/b5-studio.saved.ppstudio. Everything runs on a
 headless mutter on its own D-Bus session (phase6.py's), nothing on a real screen, no sound,

@@ -47,13 +47,13 @@ function read(png: Uint8Array) {
 describe('PNG tags', () => {
 	it('say sRGB and carry the text, before the pixels', () => {
 		const out = tagPng(tinyPng(), [
-			['Software', 'PencilPilot'],
+			['Software', 'Krayumi'],
 			['Author', 'Zoë'],
 			['Credits', 'Ana, 李']
 		]);
 		expect(chunkTypes(out)).toEqual(['IHDR', 'sRGB', 'tEXt', 'tEXt', 'tEXt', 'IDAT', 'IEND']);
 		expect(read(out)).toEqual([
-			['Software', 'PencilPilot'],
+			['Software', 'Krayumi'],
 			['Author', 'Zoë'],
 			['Credits', 'Ana, ?']
 		]);
@@ -72,7 +72,7 @@ describe('PNG tags', () => {
 		expect(
 			exportText({ on: true, version: '0.1', author: 'Ana', with: ['Ana', 'Bo'], when })
 		).toEqual([
-			['Software', 'PencilPilot 0.1'],
+			['Software', 'Krayumi 0.1'],
 			['Author', 'Ana'],
 			['Credits', 'Drawn together by Ana, Bo'],
 			['Creation Time', '2026-11-23T10:00:00.000Z']

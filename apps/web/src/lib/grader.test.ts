@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { initSync, grade, defaultWeights, feedback } from 'pencilpilot-grader-wasm';
+import { initSync, grade, defaultWeights, feedback } from 'krayumi-grader-wasm';
 import { gradeImages, humanize, measurement, toGray, type Feedback, type Grade } from './grader';
 
 describe('toGray', () => {
@@ -18,7 +18,7 @@ describe('grader wasm', () => {
 	beforeAll(() => {
 		// In node there is no fetch for the .wasm URL: load the bytes directly.
 		const require = createRequire(import.meta.url);
-		const wasm = require.resolve('pencilpilot-grader-wasm/grader_bg.wasm');
+		const wasm = require.resolve('krayumi-grader-wasm/grader_bg.wasm');
 		initSync({ module: readFileSync(wasm) });
 	});
 

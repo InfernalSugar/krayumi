@@ -4,7 +4,7 @@
 
 ## Decision
 - Website: **SvelteKit** (TypeScript, Svelte 5 runes) in `apps/web`.
-- Grading and feedback logic: **Rust** in `crates/`, compiled to **WebAssembly** with wasm-pack and loaded by the site as the `pencilpilot-grader-wasm` workspace package.
+- Grading and feedback logic: **Rust** in `crates/`, compiled to **WebAssembly** with wasm-pack and loaded by the site as the `krayumi-grader-wasm` workspace package.
 - Monorepo: pnpm workspace + cargo workspace.
 
 ## Why

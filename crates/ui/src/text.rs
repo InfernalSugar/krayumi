@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use cosmic_text::{
     Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent, Weight,
 };
-use pencilpilot_gpu::{ATLAS_SIZE, Quad, Renderer2d};
+use krayumi_gpu::{ATLAS_SIZE, Quad, Renderer2d};
 
 const INTER: &[u8] = include_bytes!("../fonts/Inter.ttf");
 const BRICOLAGE: &[u8] = include_bytes!("../fonts/BricolageGrotesque.ttf");

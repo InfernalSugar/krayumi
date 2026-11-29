@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use pencilpilot_sound::decode::wav_i16;
+use krayumi_sound::decode::wav_i16;
 use ppstudio::{AudioClip, Cut, Exposure, Layer, Project, Scene};
 
 use super::*;
@@ -67,7 +67,7 @@ fn sound_project(path: &Path) {
 /// The same with the open cut's two drawings held `hold` frames each, `music` seconds of
 /// music, at a size.
 fn sound_project_of(path: &Path, hold: u32, music_secs: usize, (w, h): (u32, u32)) {
-    let mut p = Project::new("PencilPilot 0.1.0", "2026-11-28T10:00:00Z", w, h, 24);
+    let mut p = Project::new("Krayumi 0.1.0", "2026-11-28T10:00:00Z", w, h, 24);
     p.manifest.layers = vec![layer(1, "Ink")];
     for (i, d) in ["D1", "D2", "D3"].iter().enumerate() {
         let mut px = vec![0u8; (w * h * 4) as usize];
@@ -318,10 +318,10 @@ fn scrubbing_plays_a_snippet() {
 /// length, and its samples against the mix.
 #[test]
 fn videos_get_the_scenes_sound() {
-    let Some(ff) = pencilpilot_export::find_ffmpeg() else {
+    let Some(ff) = krayumi_export::find_ffmpeg() else {
         return;
     };
-    let formats = pencilpilot_export::video_formats(&ff);
+    let formats = krayumi_export::video_formats(&ff);
     let d = dir("export");
     let path = d.join("a.ppstudio");
     sound_project(&path);
@@ -433,7 +433,7 @@ fn check_sound(ff: &Path, out: &Path, e: &Engine, s: &State, codec: &str) -> (f6
 /// The windowed check's project (`tools/native-qa/sound_window.py`): a cut of 1500 frames at
 /// 24 fps (62.5 s) under 65 s of music, at 1920 × 1080. `PP_SOUND_FIXTURE` = where.
 #[test]
-#[ignore = "a fixture: PP_SOUND_FIXTURE=x.ppstudio cargo test -p pencilpilot-native -- --ignored sound_fixture"]
+#[ignore = "a fixture: PP_SOUND_FIXTURE=x.ppstudio cargo test -p krayumi-native -- --ignored sound_fixture"]
 fn sound_fixture() {
     let p = PathBuf::from(std::env::var("PP_SOUND_FIXTURE").expect("PP_SOUND_FIXTURE"));
     // (`PP_SOUND_SIZE` = 3840x2160: another size)
@@ -452,12 +452,12 @@ fn sound_fixture() {
 /// length). `PP_SOUND_FIXTURE` = the fixture (see `sound_fixture`), `PP_SOUND_OUT` = where
 /// the videos go.
 #[test]
-#[ignore = "memory: PP_SOUND_FIXTURE=… cargo test --release -p pencilpilot-native -- --ignored export_with_sound_memory --nocapture"]
+#[ignore = "memory: PP_SOUND_FIXTURE=… cargo test --release -p krayumi-native -- --ignored export_with_sound_memory --nocapture"]
 fn export_with_sound_memory() {
     use std::process::Command;
     let fixture = PathBuf::from(std::env::var("PP_SOUND_FIXTURE").expect("PP_SOUND_FIXTURE"));
     let out = PathBuf::from(std::env::var("PP_SOUND_OUT").unwrap_or_else(|_| "/tmp".into()));
-    let ff = pencilpilot_export::find_ffmpeg().expect("ffmpeg");
+    let ff = krayumi_export::find_ffmpeg().expect("ffmpeg");
     let (mut e, mut s) = opened(&fixture);
     // (`PP_SOUND_MUTE`: the same without sound, to compare)
     let muted = std::env::var_os("PP_SOUND_MUTE").is_some();
@@ -534,7 +534,7 @@ fn export_with_sound_memory() {
 /// The timeline with the test project's sound (its rows, waveforms, the muted clip), drawn
 /// off-screen: `PP_SHOTS` = where.
 #[test]
-#[ignore = "a picture: PP_SHOTS=dir cargo test -p pencilpilot-native -- --ignored sound_rows_picture"]
+#[ignore = "a picture: PP_SHOTS=dir cargo test -p krayumi-native -- --ignored sound_rows_picture"]
 fn sound_rows_picture() {
     let shots = std::env::var("PP_SHOTS").expect("PP_SHOTS");
     let d = dir("picture");

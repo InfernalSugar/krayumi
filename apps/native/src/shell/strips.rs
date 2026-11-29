@@ -9,10 +9,10 @@
 //! The grid is read-only here; editing it is the timeline's next step. Nothing animates:
 //! trays open and fold back at once, so an idle strip draws nothing.
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::{Laid, Style};
-use pencilpilot_ui::theme::{alpha, hex};
-use pencilpilot_ui::ui::{Frame, Rect, Response, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::{Laid, Style};
+use krayumi_ui::theme::{alpha, hex};
+use krayumi_ui::ui::{Frame, Rect, Response, id};
 
 use crate::shell::engine::frames::{self, Mark, Thumb, ops};
 use crate::state::{Action, ColourStatus, State, Workspace};
@@ -2715,8 +2715,8 @@ impl OpenAny for Frame<'_> {
 mod tests {
     use super::*;
     use crate::shell::layout;
-    use pencilpilot_gpu::{Error, Gpu, Renderer2d};
-    use pencilpilot_ui::ui::Ui;
+    use krayumi_gpu::{Error, Gpu, Renderer2d};
+    use krayumi_ui::ui::Ui;
 
     /// The strip alone, at the design's 1440 × 900, with simulated input.
     struct H {
@@ -2813,7 +2813,7 @@ mod tests {
             let Ok(dir) = std::env::var("PP_SAVE") else {
                 return;
             };
-            let frame = pencilpilot_gpu::DmabufImage::new(&self._gpu, 1440, 900, &[]).unwrap();
+            let frame = krayumi_gpu::DmabufImage::new(&self._gpu, 1440, 900, &[]).unwrap();
             self.r
                 .draw(&self._gpu, &frame, self.ui.theme.paper, self.ui.shown())
                 .unwrap();
@@ -2888,7 +2888,7 @@ mod tests {
         assert_eq!(h.s.strips.range, None);
         let from = h.s.frame;
         // Shift+click on a later cel: from the playhead to the frame clicked
-        h.ui.set_mods(pencilpilot_ui::ui::Held {
+        h.ui.set_mods(krayumi_ui::ui::Held {
             shift: true,
             ..Default::default()
         });
@@ -2922,7 +2922,7 @@ mod tests {
             );
         }
         h.ui.pointer_moved(4.0, 4.0);
-        h.ui.key(pencilpilot_ui::ui::Key {
+        h.ui.key(krayumi_ui::ui::Key {
             name: "Escape".into(),
             text: None,
             ctrl: false,
@@ -2933,7 +2933,7 @@ mod tests {
         h.pass();
         // Alt+C, Alt+V, Shift+D
         let key = |h: &mut H, name: &str, shift: bool, alt: bool| {
-            h.ui.key(pencilpilot_ui::ui::Key {
+            h.ui.key(krayumi_ui::ui::Key {
                 name: name.into(),
                 text: None,
                 ctrl: false,
@@ -3506,7 +3506,7 @@ mod tests {
         assert_eq!(h.s.sheet.loop_range, Some((20, 48)));
         // keys: N a new drawing, → the next frame, Enter plays
         let key = |h: &mut H, name: &str| {
-            h.ui.key(pencilpilot_ui::ui::Key {
+            h.ui.key(krayumi_ui::ui::Key {
                 name: name.into(),
                 text: None,
                 ctrl: false,

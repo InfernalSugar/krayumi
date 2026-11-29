@@ -10,10 +10,10 @@ importers:
 
   apps/studio:
     dependencies:
-      '@pencilpilot/paint':
+      '@krayumi/paint':
         specifier: workspace:*
         version: link:../../packages/paint
-      '@pencilpilot/ui':
+      '@krayumi/ui':
         specifier: workspace:*
         version: link:../../packages/ui
       '@tauri-apps/api':
@@ -28,7 +28,7 @@ importers:
       '@tauri-apps/plugin-updater':
         specifier: ^2.14.1
         version: 2.14.1
-      pencilpilot-brush-wasm:
+      krayumi-brush-wasm:
         specifier: workspace:*
         version: link:../../crates/brush-wasm/pkg
     devDependencies:
@@ -92,6 +92,12 @@ importers:
 
   apps/web:
     dependencies:
+      '@krayumi/paint':
+        specifier: workspace:*
+        version: link:../../packages/paint
+      '@krayumi/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       '@node-rs/argon2':
         specifier: ^2.2.2
         version: 2.2.2
@@ -101,27 +107,21 @@ importers:
       '@oslojs/encoding':
         specifier: ^1.1.0
         version: 1.1.0
-      '@pencilpilot/paint':
-        specifier: workspace:*
-        version: link:../../packages/paint
-      '@pencilpilot/ui':
-        specifier: workspace:*
-        version: link:../../packages/ui
       arctic:
         specifier: ^3.7.0
         version: 3.7.0
       better-sqlite3:
         specifier: ^13.2.0
         version: 13.2.0
+      krayumi-brush-wasm:
+        specifier: workspace:*
+        version: link:../../crates/brush-wasm/pkg
+      krayumi-grader-wasm:
+        specifier: workspace:*
+        version: link:../../crates/grader-wasm/pkg
       marked:
         specifier: ^18.2.1
         version: 18.2.1
-      pencilpilot-brush-wasm:
-        specifier: workspace:*
-        version: link:../../crates/brush-wasm/pkg
-      pencilpilot-grader-wasm:
-        specifier: workspace:*
-        version: link:../../crates/grader-wasm/pkg
       ws:
         specifier: ^8.23.0
         version: 8.23.0
@@ -199,7 +199,7 @@ importers:
 
   packages/paint:
     dependencies:
-      pencilpilot-brush-wasm:
+      krayumi-brush-wasm:
         specifier: workspace:*
         version: link:../../crates/brush-wasm/pkg
     devDependencies:

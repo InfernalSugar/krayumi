@@ -5,16 +5,16 @@ mod common;
 use std::sync::Arc;
 
 use common::*;
-use pencilpilot_together::edit::{StyleStroke, TileSet};
-use pencilpilot_together::lines::{
+use krayumi_together::edit::{StyleStroke, TileSet};
+use krayumi_together::lines::{
     LineStroke, apply_line_edit, line_edits, read_line_edit, split_base, stroke_from_share,
     stroke_to_share, with_base,
 };
-use pencilpilot_together::shared::Ask;
-use pencilpilot_together::timeline::{
+use krayumi_together::shared::Ask;
+use krayumi_together::timeline::{
     AudioClip, Palette, PaletteColour, Timeline, from_shared, to_shared,
 };
-use pencilpilot_together::{
+use krayumi_together::{
     CanvasPort, Edit, GroupSettings, LayerStyle, Look, SavedMember, SavedShare, Shared,
     StrokePosition, TILE_BYTES, TileMap, Why, decode_tile, diff_tiles, encode_tile, pack,
     parse_edit, unpack,
@@ -310,7 +310,7 @@ fn shares_the_hosts_drawing_with_a_joiner_then_each_draws_on_their_own_layer() {
         .take_notices()
         .into_iter()
         .filter_map(|n| match n {
-            pencilpilot_together::Notice::Tiles { from } => Some(from),
+            krayumi_together::Notice::Tiles { from } => Some(from),
             _ => None,
         })
         .collect();
@@ -328,7 +328,7 @@ fn notes(s: &mut FakeSession, who: &str) -> Vec<String> {
         .take_notices()
         .into_iter()
         .filter_map(|n| match n {
-            pencilpilot_together::Notice::Note(t) => Some(t),
+            krayumi_together::Notice::Note(t) => Some(t),
             _ => None,
         })
         .collect()
@@ -602,11 +602,11 @@ fn shares_the_timeline_and_every_frames_drawing() {
         hc.tl.scenes[0].cuts[0].tracks.insert(
             ball,
             vec![
-                pencilpilot_together::timeline::Exposure {
+                krayumi_together::timeline::Exposure {
                     drawing: d1,
                     length: 2,
                 },
-                pencilpilot_together::timeline::Exposure {
+                krayumi_together::timeline::Exposure {
                     drawing: d2,
                     length: 2,
                 },
@@ -674,7 +674,7 @@ fn shares_the_timeline_and_every_frames_drawing() {
 
 #[test]
 fn shares_a_layer_made_from_another_above_it_timed_as_it_in_its_stage() {
-    use pencilpilot_together::timeline::Exposure;
+    use krayumi_together::timeline::Exposure;
     let mut s = hosted(&["Rough", "Sky"], |hc| {
         let rough = hc.by_name("Rough").id;
         let (d1, d2) = (hc.new_drawing(), hc.new_drawing());
@@ -1525,7 +1525,7 @@ fn are_put_in_the_order_the_session_numbered_them_not_as_each_finishes() {
 
 #[test]
 fn two_new_drawings_started_at_once_both_stay_on_the_timeline() {
-    use pencilpilot_together::timeline::Exposure;
+    use krayumi_together::timeline::Exposure;
     let mut s = hosted(&["Layer 1"], |_| {});
     join(&mut s, B, "Bo", FakeCanvas::new(&["Layer 1"]));
     let nl = {
@@ -1612,7 +1612,7 @@ fn takes_a_snapshots_tiles_that_come_after_its_end_for_drawings_it_has_nothing_o
     let lid = s.t(A).lid_of(1).unwrap();
     let layers = s.t(A).shared.snapshot().0;
     let mut bc = FakeCanvas::new(&[]);
-    let mut bo = pencilpilot_together::Together::with_start(B, "Bo", 0);
+    let mut bo = krayumi_together::Together::with_start(B, "Bo", 0);
     bo.start_join(&mut bc, A);
     bo.on_direct(
         &mut bc,
@@ -1728,7 +1728,7 @@ fn strokes_put_in_another_order_none_changed_end_in_that_order_everywhere() {
 #[test]
 fn a_snapshot_with_odd_parts_still_joins_what_isnt_a_layer_is_left_out() {
     let mut bc = FakeCanvas::new(&[]);
-    let mut bo = pencilpilot_together::Together::with_start(B, "Bo", 0);
+    let mut bo = krayumi_together::Together::with_start(B, "Bo", 0);
     bo.start_join(&mut bc, A);
     bo.on_direct(&mut bc, A, &json!({
         "k": "snap.begin",
@@ -1767,7 +1767,7 @@ fn names_never_keep_half_a_character() {
 
 #[test]
 fn clears_go_in_edits_every_app_takes_however_many() {
-    use pencilpilot_together::tile_parts;
+    use krayumi_together::tile_parts;
     let set: Vec<u32> = (0..50).collect();
     let clear: Vec<u32> = (0..300).collect();
     let parts: Vec<(usize, usize)> = tile_parts(&set, &clear)

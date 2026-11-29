@@ -1,4 +1,4 @@
-//! Exporting the frame showing as a Photoshop file (`pencilpilot_export::psd`): its layers
+//! Exporting the frame showing as a Photoshop file (`krayumi_export::psd`): its layers
 //! as the document has them (names, opacity, blend, visibility, clipping, masks, groups) and
 //! the flattened picture, as the current app's "Photoshop file (.psd)".
 //!
@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 
 use brush::{DrawingCopy, LayerProps, Painter};
-use pencilpilot_export::psd::{LayerPixels, PsdItem, PsdLayer, write_psd};
+use krayumi_export::psd::{LayerPixels, PsdItem, PsdLayer, write_psd};
 
 use super::super::Engine;
 

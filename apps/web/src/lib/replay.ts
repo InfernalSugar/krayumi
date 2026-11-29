@@ -8,8 +8,8 @@ import {
 	loadEngine,
 	PaintCanvas,
 	type PaintBrush
-} from '@pencilpilot/paint/brushes';
-import type { Stroke } from '@pencilpilot/paint/strokes';
+} from '@krayumi/paint/brushes';
+import type { Stroke } from '@krayumi/paint/strokes';
 
 export interface ReplayLayer {
 	id: number;

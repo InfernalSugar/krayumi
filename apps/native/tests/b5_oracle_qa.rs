@@ -9,7 +9,7 @@
 //! node tools/native-qa/b5_oracle.mjs 3000 > target/b5qa/oracle.json
 //! PP_B5_ORACLE=target/b5qa/oracle.json PP_QA_OUT=target/b5qa/out \
 //!   env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
-//!   cargo test --release -p pencilpilot-native --test b5_oracle_qa -- --include-ignored
+//!   cargo test --release -p krayumi-native --test b5_oracle_qa -- --include-ignored
 //! ```
 //!
 //! Each test counts its cases and the ones that differ (the first few written out, and all
@@ -20,13 +20,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use pencilpilot_native::settings::Settings;
-use pencilpilot_native::shell::engine::export::stage_file;
-use pencilpilot_native::shell::engine::frames::{
+use krayumi_native::settings::Settings;
+use krayumi_native::shell::engine::export::stage_file;
+use krayumi_native::shell::engine::frames::{
     self, Cel, FrameRange, Mark, Track, guess_stage, hidden_by_stages, single_stage, table_layers,
     trace_name, trace_stages, view_hidden_layers, view_name, view_stages,
 };
-use pencilpilot_native::state::{Layer, State};
+use krayumi_native::state::{Layer, State};
 use serde_json::{Value, json};
 
 fn oracle() -> Option<&'static Value> {
@@ -370,11 +370,11 @@ fn native_passes(s: &State, show: &str) -> Vec<(Option<String>, Vec<u32>)> {
                 return vec![(None, Vec::new())];
             }
             used.iter()
-                // (the export's own: pencilpilot_native's `hidden_for`)
+                // (the export's own: krayumi_native's `hidden_for`)
                 .map(|(k, n)| {
-                    let h = pencilpilot_native::shell::engine::export::hidden_for(
+                    let h = krayumi_native::shell::engine::export::hidden_for(
                         s,
-                        pencilpilot_native::shell::engine::export::SHOW_EACH,
+                        krayumi_native::shell::engine::export::SHOW_EACH,
                         Some(k),
                     );
                     (Some(n.to_string()), h)

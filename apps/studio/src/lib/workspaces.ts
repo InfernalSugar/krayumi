@@ -4,8 +4,8 @@
  * canvas and drawing; switching only rearranges the room. Changes to the layout go to
  * the workspace in use, so each comes back as it was left.
  */
-import type { StudioLayout } from '@pencilpilot/paint/Studio.svelte';
-import type { ToolId } from '@pencilpilot/paint/ToolRail.svelte';
+import type { StudioLayout } from '@krayumi/paint/Studio.svelte';
+import type { ToolId } from '@krayumi/paint/ToolRail.svelte';
 
 export interface Workspace {
 	id: string;

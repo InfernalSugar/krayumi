@@ -1,5 +1,5 @@
 [package]
-name = "pencilpilot-gpu"
+name = "krayumi-gpu"
 description = "The native app's GPU: a Vulkan device (through ash), the interface's renderer and the layers' compositor; on Linux, images exported as dmabufs the compositor shows directly"
 edition.workspace = true
 license.workspace = true

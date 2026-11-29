@@ -10,7 +10,7 @@
 	 * the action and dialogue columns. The arrow keys move around.
 	 */
 	import { untrack } from 'svelte';
-	import type { LayerInfo } from '@pencilpilot/paint/PaintCanvas.svelte';
+	import type { LayerInfo } from '@krayumi/paint/PaintCanvas.svelte';
 	import {
 		cutLength,
 		drawingNumbers,

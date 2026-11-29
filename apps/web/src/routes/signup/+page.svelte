@@ -2,7 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import AuthCard from '#lib/ui/AuthCard.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 	import GoogleButton from '#lib/ui/GoogleButton.svelte';
 	import type { PageProps } from './$types';
 
@@ -11,7 +11,7 @@
 	let busy = $state(false);
 </script>
 
-<svelte:head><title>Create an account · PencilPilot</title></svelte:head>
+<svelte:head><title>Create an account · Krayumi</title></svelte:head>
 
 <AuthCard eyebrow="Free account" title="Save your progress">
 	{#if page.data.googleEnabled}

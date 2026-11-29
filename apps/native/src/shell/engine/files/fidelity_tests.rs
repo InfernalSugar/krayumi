@@ -121,7 +121,7 @@ fn ex(d: &str, length: u32) -> Exposure {
 /// layer (stroke and drop shadow), a hue / saturation adjustment, a glowing layer at
 /// 80 %, a gradient map at half. Two frames: the second changes the animated layers.
 fn fx_project() -> Project {
-    let mut p = Project::new("PencilPilot 0.1.0", "2026-11-01T10:00:00Z", W, H, 12);
+    let mut p = Project::new("Krayumi 0.1.0", "2026-11-01T10:00:00Z", W, H, 12);
     let mut paper = vec![0u8; (W * H * 4) as usize];
     for px in paper.chunks_mut(4) {
         px.copy_from_slice(&[246, 244, 239, 255]);
@@ -419,12 +419,11 @@ fn masks_groups_adjustments_and_styles_look_as_in_the_current_app() {
     let path2 = d.join("plain.ppstudio");
     plain.save(&path2).unwrap();
     let (mut e, mut s) = opened(&path2);
-    let Ok(g) = pencilpilot_gpu::Gpu::new() else {
+    let Ok(g) = krayumi_gpu::Gpu::new() else {
         eprintln!("skipped the GPU's part: no GPU");
         return;
     };
-    let mut comp =
-        pencilpilot_gpu::Compositor::new(&g, W, H, brush::srgb_table(), 64 << 20).unwrap();
+    let mut comp = krayumi_gpu::Compositor::new(&g, W, H, brush::srgb_table(), 64 << 20).unwrap();
     for frame in [0, 1, 0] {
         s.frame = frame;
         e.tick(&mut s, Instant::now());
@@ -505,7 +504,7 @@ fn every_kind_of_layer_round_trips_untouched() {
 
 // ---- editable strokes: never left where the pixels don't follow them ----
 
-use pencilpilot_together::lines::{LineStroke, STRIDE, decode_lines, encode_lines};
+use krayumi_together::lines::{LineStroke, STRIDE, decode_lines, encode_lines};
 
 fn liner() -> hokusai::Brush {
     // (as the current app sets a brush up to draw a line stroke: its size, opacity, colour)
@@ -644,7 +643,7 @@ fn strokes_not_followed(p: &Project, b: &hokusai::Brush) -> Vec<String> {
 fn lines_project(b: &hokusai::Brush) -> Project {
     let mut q = Painter::new(W, H);
     let first = q.layers()[0].id;
-    let mut p = Project::new("PencilPilot 0.1.0", "2026-11-01T10:00:00Z", W, H, 12);
+    let mut p = Project::new("Krayumi 0.1.0", "2026-11-01T10:00:00Z", W, H, 12);
     let mut paper = vec![0u8; (W * H * 4) as usize];
     for px in paper.chunks_mut(4) {
         px.copy_from_slice(&[250, 250, 245, 255]);

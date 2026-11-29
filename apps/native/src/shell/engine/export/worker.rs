@@ -40,7 +40,7 @@ pub struct Job {
     /// layers merged into one before the first frame (each run bottom first: see
     /// `static_runs`); their drawings come as [`Msg::Merge`]
     pub runs: Vec<Vec<u32>>,
-    /// MP4: x264 with less memory (see `pencilpilot_export::Spec::lean`)
+    /// MP4: x264 with less memory (see `krayumi_export::Spec::lean`)
     pub lean: bool,
     /// a video's sound: mixed to a WAV file before the video starts (on the writer's thread)
     pub sound: Option<crate::shell::engine::sound::ExportSound>,
@@ -230,7 +230,7 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
     let video = matches!(job.format, Format::Mp4 | Format::Webm | Format::Prores);
     // videos are scaled by FFmpeg; the others here
     let resize_to = (!video && rendered_size != job.out && !framed).then_some(job.out);
-    let spec = pencilpilot_export::Spec {
+    let spec = krayumi_export::Spec {
         format: job.format,
         path: job.path.to_string_lossy().into_owned(),
         width: ow,
@@ -243,7 +243,7 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
         once: false,
         audio: None,
         quality: Default::default(),
-        meta: vec![("Software".into(), "PencilPilot".into())],
+        meta: vec![("Software".into(), "Krayumi".into())],
         lean: job.lean,
         yuv: video,
         background: true,
@@ -694,7 +694,7 @@ fn lower_priority() {
     #[cfg(target_os = "linux")]
     // SAFETY: plain system call; on Linux it changes the calling thread only
     unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, 0, pencilpilot_export::BACKGROUND_NICE);
+        libc::setpriority(libc::PRIO_PROCESS, 0, krayumi_export::BACKGROUND_NICE);
     }
 }
 
@@ -703,16 +703,14 @@ fn to_yuv(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
     use rayon::prelude::*;
     let (wu, hu) = (w as usize, h as usize);
     let cw = wu.div_ceil(2);
-    let mut out = vec![0u8; pencilpilot_export::yuv420_len(w, h)];
+    let mut out = vec![0u8; krayumi_export::yuv420_len(w, h)];
     let (ys, uv) = out.split_at_mut(wu * hu);
     let (us, vs) = uv.split_at_mut(cw * hu.div_ceil(2));
     ys.par_chunks_mut(2 * wu)
         .zip(us.par_chunks_mut(cw))
         .zip(vs.par_chunks_mut(cw))
         .enumerate()
-        .for_each(|(pair, ((y, u), v))| {
-            pencilpilot_export::yuv420_row_pair(rgba, w, h, pair, y, u, v)
-        });
+        .for_each(|(pair, ((y, u), v))| krayumi_export::yuv420_row_pair(rgba, w, h, pair, y, u, v));
     out
 }
 
@@ -726,12 +724,12 @@ fn on<T: Send>(pool: Option<&rayon::ThreadPool>, f: impl FnOnce() -> T + Send) -
 
 /// The writer: the file, from the frames as they're rendered.
 fn write(
-    spec: pencilpilot_export::Spec,
+    spec: krayumi_export::Spec,
     rx: &mpsc::Receiver<Out>,
     sh: &Shared,
 ) -> (Result<PathBuf, String>, Stats) {
     let wav = spec.audio.clone();
-    let mut job = match pencilpilot_export::Job::begin(spec) {
+    let mut job = match krayumi_export::Job::begin(spec) {
         Ok(j) => j,
         Err(e) => {
             if let Some(w) = wav {

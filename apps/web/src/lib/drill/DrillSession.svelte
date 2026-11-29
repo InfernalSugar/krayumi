@@ -2,14 +2,11 @@
 	import { onMount } from 'svelte';
 	import { warmGrader } from '../grader';
 	import { page } from '$app/state';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
-	import PaintCanvas, {
-		type CanvasStatus,
-		BLANK_STATUS
-	} from '@pencilpilot/paint/PaintCanvas.svelte';
-	import Studio from '@pencilpilot/paint/Studio.svelte';
-	import ToolRail from '@pencilpilot/paint/ToolRail.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
+	import PaintCanvas, { type CanvasStatus, BLANK_STATUS } from '@krayumi/paint/PaintCanvas.svelte';
+	import Studio from '@krayumi/paint/Studio.svelte';
+	import ToolRail from '@krayumi/paint/ToolRail.svelte';
 	import {
 		DRILL_BRUSHES,
 		SKILL_NAMES,
@@ -185,7 +182,7 @@
 </script>
 
 <svelte:window onkeydown={onkey} />
-<svelte:head><title>{drill.name} · Drills · PencilPilot</title></svelte:head>
+<svelte:head><title>{drill.name} · Drills · Krayumi</title></svelte:head>
 
 {#if phase === 'done'}
 	<div class="pp-page">

@@ -2,7 +2,7 @@
 # Idle, startup, memory and frame rate of the windowed app, on a headless mutter only (no
 # window on any real screen).
 #
-#   tools/native-qa/headless.sh <pencilpilot binary> <out-dir>
+#   tools/native-qa/headless.sh <krayumi binary> <out-dir>
 #
 # DROP_CACHES: a command that drops the page cache (it needs root, e.g.
 # `sudo sh -c "echo 3 > /proc/sys/vm/drop_caches"`); when set, a cold start is measured too.

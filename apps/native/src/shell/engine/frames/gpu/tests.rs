@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use pencilpilot_gpu::{Compositor, Gpu};
+use krayumi_gpu::{Compositor, Gpu};
 
 use super::super::{apply, picture, tick};
 use super::REST;

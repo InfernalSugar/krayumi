@@ -1,24 +1,21 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
-	import PaintCanvas, {
-		BLANK_STATUS,
-		type CanvasStatus
-	} from '@pencilpilot/paint/PaintCanvas.svelte';
-	import RefViewer from '@pencilpilot/paint/RefViewer.svelte';
-	import Studio from '@pencilpilot/paint/Studio.svelte';
-	import ToolRail from '@pencilpilot/paint/ToolRail.svelte';
-	import Swatches from '@pencilpilot/paint/Swatches.svelte';
-	import BrushPicker from '@pencilpilot/paint/BrushPicker.svelte';
-	import ColorPanel from '@pencilpilot/paint/ColorPanel.svelte';
-	import LayersPanel from '@pencilpilot/paint/LayersPanel.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
+	import PaintCanvas, { BLANK_STATUS, type CanvasStatus } from '@krayumi/paint/PaintCanvas.svelte';
+	import RefViewer from '@krayumi/paint/RefViewer.svelte';
+	import Studio from '@krayumi/paint/Studio.svelte';
+	import ToolRail from '@krayumi/paint/ToolRail.svelte';
+	import Swatches from '@krayumi/paint/Swatches.svelte';
+	import BrushPicker from '@krayumi/paint/BrushPicker.svelte';
+	import ColorPanel from '@krayumi/paint/ColorPanel.svelte';
+	import LayersPanel from '@krayumi/paint/LayersPanel.svelte';
 	import {
 		DEFAULT_BRUSH,
 		brushLabel,
 		loadManifest,
 		type BrushManifest
-	} from '@pencilpilot/paint/brushes';
+	} from '@krayumi/paint/brushes';
 	import { gradeImages, toGray, type GradeCategory } from '../grader';
 	import { referencePixels } from '../references';
 	import { clockOf } from '../timed';

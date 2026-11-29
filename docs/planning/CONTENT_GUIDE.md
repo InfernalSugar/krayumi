@@ -38,7 +38,7 @@ Content is embedded at build time, so run `pnpm wasm` after editing.
 - Rules on linked measurements must not overlap either: `smoothness = exp(−curvature_jitter ÷ 0.35)`
   and `speed_consistency = exp(−speed_cv)`.
 - `lesson` and `drill` must be ids from the M8 plan (`docs/planning/M8_CONTENT_PLAN.md`).
-- `cargo test -p pencilpilot-feedback` checks all of this: one rule per (measurement, category,
+- `cargo test -p krayumi-feedback` checks all of this: one rule per (measurement, category,
   value), bands without gaps, links, tip length and placeholders, and per-category sample drawings.
 
 ## Tips (`content/feedback/tips.toml`)

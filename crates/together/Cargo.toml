@@ -1,5 +1,5 @@
 [package]
-name = "pencilpilot-together"
+name = "krayumi-together"
 version = "0.1.0"
 edition.workspace = true
 description = "Drawing together, the drawing side: shared layers, who may draw on each, and their pixels kept the same in every app (wire-compatible with the studio's together.ts)"
@@ -17,7 +17,7 @@ flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 
 [dev-dependencies]
 # a real session between two apps on this computer (no relay: loopback only)
-pencilpilot-share = { path = "../share" }
+krayumi-share = { path = "../share" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 # (the memory measure reads a real project: tests/memory.rs)
-pencilpilot-ppstudio = { path = "../ppstudio" }
+krayumi-ppstudio = { path = "../ppstudio" }

@@ -6,7 +6,7 @@
 //! ```sh
 //! crates/ref-filters/fetch-model.sh
 //! REF_SAMPLES_DIR=$PWD/apps/web/static/references \
-//!     cargo test --release -p pencilpilot-ref-filters --test samples -- --nocapture
+//!     cargo test --release -p krayumi-ref-filters --test samples -- --nocapture
 //! ```
 
 use std::path::{Path, PathBuf};

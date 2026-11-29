@@ -1,6 +1,6 @@
 # App updates (self-update from the website)
 
-The installed app checks `https://pencilpilot.app/updates/latest.json` 20 seconds after it
+The installed app checks `https://krayumi.com/updates/latest.json` 20 seconds after it
 starts and every 6 hours (Settings → About → "Tell me when there's a new version"). A new
 version is offered in a corner card: **Update**, **Later** or **Skip this version**. Update
 downloads it, checks its signature, asks "Save before updating?" if a project has changes,
@@ -30,7 +30,7 @@ disk, past SvelteKit's 512 KB body limit). Set:
 | ---------------- | ----------------------------------------------------------------- |
 | `UPDATES_TOKEN`  | the upload token, the same as the repo's `UPDATES_TOKEN` secret   |
 | `UPDATES_DIR`    | where updates live on disk (default `<repo>/data/updates`)        |
-| `UPDATES_ORIGIN` | `https://pencilpilot.app`, for download links (or `ORIGIN`)       |
+| `UPDATES_ORIGIN` | `https://krayumi.com`, for download links (or `ORIGIN`)       |
 | `UPDATES_KEEP`   | releases kept by the orphan sweep (default 3)                     |
 
 Behind nginx, let large uploads through and don't buffer them:
@@ -75,9 +75,9 @@ same way. The current app never reads it.
 
 ## Keys (keep them safe)
 
-- `~/.tauri/pencilpilot-updater.key` (+ `.password`): the private key every update is
+- `~/.tauri/pencilpilot-updater.key` (+ `.password`; the files keep their name from before the rename): the private key every update is
   signed with. Its public half is in `apps/studio/src-tauri/tauri.conf.json`. **Back it up.**
   Without it, installed apps can't be sent updates any more. If it leaks, someone with
   access to the website could ship an update.
 - Repo secrets: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`,
-  `UPDATES_TOKEN`. Optional repo variable `UPDATES_URL` (default `https://pencilpilot.app`).
+  `UPDATES_TOKEN`. Optional repo variable `UPDATES_URL` (default `https://krayumi.com`).

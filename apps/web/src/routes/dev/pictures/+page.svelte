@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
 	import { TIERS, tierName } from '#lib/references.js';
 	import {
 		DEFAULT_FILTERS,
@@ -292,7 +292,7 @@
 	});
 </script>
 
-<svelte:head><title>Review live pictures · PencilPilot (dev)</title></svelte:head>
+<svelte:head><title>Review live pictures · Krayumi (dev)</title></svelte:head>
 <svelte:window onkeydown={onKey} />
 
 <div class="pp-page">

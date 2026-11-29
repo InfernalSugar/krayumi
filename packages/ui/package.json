@@ -1,9 +1,9 @@
 {
-	"name": "@pencilpilot/ui",
+	"name": "@krayumi/ui",
 	"version": "0.0.1",
 	"private": true,
 	"type": "module",
-	"description": "PencilPilot design system: theme (Studio Pop, Bento) and basic components, shared by the website and the app",
+	"description": "Krayumi design system: theme (Studio Pop, Bento) and basic components, shared by the website and the app",
 	"exports": {
 		"./theme.css": "./src/theme.css",
 		"./*.svelte": "./src/*.svelte",

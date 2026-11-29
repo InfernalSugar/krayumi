@@ -1256,7 +1256,7 @@ mod own_relay {
 }
 
 /// Over the internet, through iroh's public relays (needs a connection; not run in CI):
-/// `cargo test -p pencilpilot-share -- --ignored`
+/// `cargo test -p krayumi-share -- --ignored`
 #[cfg(test)]
 mod online {
     use super::*;

@@ -270,8 +270,8 @@ fn gif_at_another_size() {
 /// settings.
 #[test]
 fn cancel_removes_the_partial_file() {
-    if pencilpilot_export::find_ffmpeg()
-        .is_none_or(|f| !pencilpilot_export::video_formats(&f).contains(&Format::Mp4))
+    if krayumi_export::find_ffmpeg()
+        .is_none_or(|f| !krayumi_export::video_formats(&f).contains(&Format::Mp4))
     {
         return;
     }
@@ -298,10 +298,10 @@ fn cancel_removes_the_partial_file() {
 /// and the pictures (within H.264's loss).
 #[test]
 fn mp4_decodes_back_to_the_window_frames() {
-    let Some(ff) = pencilpilot_export::find_ffmpeg() else {
+    let Some(ff) = krayumi_export::find_ffmpeg() else {
         return;
     };
-    if !pencilpilot_export::video_formats(&ff).contains(&Format::Mp4) {
+    if !krayumi_export::video_formats(&ff).contains(&Format::Mp4) {
         return;
     }
     let (mut e, mut s) = demo();
@@ -431,13 +431,13 @@ fn memory() -> (u64, u64) {
 /// The budgets' export measurement: each fixture to MP4 at its size, timed, with memory and
 /// a decode check. `PP_FIXTURES` = the fixtures' folder; `PP_EXPORT_OUT` = where the files
 /// and the numbers go. FFmpeg's own peak goes through a wrapper that samples it
-/// (`PENCILPILOT_FFMPEG`, see the report).
+/// (`KRAYUMI_FFMPEG`, see the report).
 #[test]
-#[ignore = "timing: PP_FIXTURES=… cargo test --release -p pencilpilot-native -- --ignored export_fixtures --nocapture"]
+#[ignore = "timing: PP_FIXTURES=… cargo test --release -p krayumi-native -- --ignored export_fixtures --nocapture"]
 fn export_fixtures() {
     let dir = PathBuf::from(std::env::var("PP_FIXTURES").expect("PP_FIXTURES"));
     let out = PathBuf::from(std::env::var("PP_EXPORT_OUT").unwrap_or_else(|_| "/tmp".into()));
-    let ff = pencilpilot_export::find_ffmpeg().expect("ffmpeg");
+    let ff = krayumi_export::find_ffmpeg().expect("ffmpeg");
     let real_ff = std::env::var("PP_REAL_FFMPEG")
         .map(PathBuf::from)
         .unwrap_or(ff.clone());
@@ -675,7 +675,7 @@ fn still_layers_are_merged_and_look_the_same() {
 /// Both fixtures, opened as File › Open opens them (drawings put away compressed), exported
 /// as PNGs: every frame is exactly the window's own render of it.
 #[test]
-#[ignore = "PP_FIXTURES=… cargo test --release -p pencilpilot-native -- --ignored fixtures_png_exact"]
+#[ignore = "PP_FIXTURES=… cargo test --release -p krayumi-native -- --ignored fixtures_png_exact"]
 fn fixtures_png_exact() {
     let dir = PathBuf::from(std::env::var("PP_FIXTURES").expect("PP_FIXTURES"));
     for (name, last) in [("drawings500", 23), ("layers20-4k", 23)] {

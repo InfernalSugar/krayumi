@@ -6,7 +6,7 @@
 ## Context
 
 The grader is maths only (ADR-0002) and can't tell everything a person can.
-We want human opinions without turning PencilPilot into a social network that
+We want human opinions without turning Krayumi into a social network that
 needs comment moderation.
 
 ## Decision

@@ -1,8 +1,8 @@
 //! Widgets with simulated input: they react, and nothing is drawn unless something looks
 //! different. Skips without Vulkan. `PP_SAVE` = a folder for the picture.
 
-use pencilpilot_gpu::{Error, FrameImage, Gpu, Renderer2d};
-use pencilpilot_ui::ui::{Frame, Kind, Rect, Ui};
+use krayumi_gpu::{Error, FrameImage, Gpu, Renderer2d};
+use krayumi_ui::ui::{Frame, Kind, Rect, Ui};
 
 #[derive(Default)]
 struct App {
@@ -148,7 +148,7 @@ fn a_click_shows_complete_in_its_own_pass() {
     };
     ui.pass(&mut r, 200.0, 60.0, |f| build(f, &mut picked));
     // lit buttons are ink-filled squares; count them
-    let lit = |q: &[pencilpilot_gpu::Quad], ui: &Ui| {
+    let lit = |q: &[krayumi_gpu::Quad], ui: &Ui| {
         let ink = ui.theme.ink;
         q.iter()
             .filter(|q| q.fill_rgba() == [ink[0], ink[1], ink[2], 1.0] && q.rect_xywh()[2] == 34.0)

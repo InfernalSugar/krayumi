@@ -15,12 +15,12 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 
 use common::{FakeCanvas, base_pack, normalise, stroke, tile, timeline_json};
-use pencilpilot_together::js::{self, to_base64};
-use pencilpilot_together::lines::{LineStroke, encode_lines};
-use pencilpilot_together::timeline::{
+use krayumi_together::js::{self, to_base64};
+use krayumi_together::lines::{LineStroke, encode_lines};
+use krayumi_together::timeline::{
     AudioClip, Camera, Cut, Exposure, Marker, MouthChart, Scene, Timeline,
 };
-use pencilpilot_together::{
+use krayumi_together::{
     CanvasPort, GroupSettings, LayerStyle, Notice, Out, SavedMember, SavedShare, TileMap, Together,
 };
 use serde_json::{Map, Value, json};
@@ -661,7 +661,7 @@ fn canvas(r: &mut Real, what: &str, st: &Value) {
             r.c.tl.stages.insert(id, s(&st["stage"]).into());
         }
         "palettes" => {
-            r.c.tl.palettes = pencilpilot_together::timeline::read_palettes(Some(&st["list"]))
+            r.c.tl.palettes = krayumi_together::timeline::read_palettes(Some(&st["list"]))
         }
         "markers" => {
             r.c.tl.scenes[0].markers = st["list"]

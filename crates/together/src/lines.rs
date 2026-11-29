@@ -1,4 +1,4 @@
-//! Line strokes (`@pencilpilot/paint/lines`) as drawing together carries them: the
+//! Line strokes (`@krayumi/paint/lines`) as drawing together carries them: the
 //! binary form ("PPL1"/"PPL2": u32 JSON length, the strokes' settings as JSON, padding to
 //! 4 bytes, every stroke's points as little-endian f32), byte for byte as lines.ts writes
 //! it; the diff between two lists of strokes and its patch; and the `lines` edits.

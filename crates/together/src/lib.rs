@@ -25,7 +25,7 @@
 //!
 //! No networking here, and no canvas: [`Together`] takes the canvas as a [`CanvasPort`]
 //! on each call and queues what to send ([`Out`]) for the app to pass to
-//! `pencilpilot_share::Session`.
+//! `krayumi_share::Session`.
 //!
 //! ```text
 //! session event              →  Together                      →  the app

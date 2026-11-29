@@ -6,14 +6,14 @@ members = ["crates/grader", "crates/grader-wasm", "crates/feedback", "crates/bru
 [workspace.package]
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/InfernalSugar/pencilpilot"
+repository = "https://github.com/InfernalSugar/krayumi"
 version = "0.1.0"
 
 [profile.release]
 opt-level = "s"
 lto = true
 
-# hokusai-core with PencilPilot's speed-ups (third_party/hokusai-core/PENCILPILOT.md):
+# hokusai-core with Krayumi's speed-ups (third_party/hokusai-core/KRAYUMI.md):
 # same output, pixel for pixel
 [patch.crates-io]
 hokusai-core = { path = "third_party/hokusai-core" }

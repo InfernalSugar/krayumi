@@ -66,7 +66,7 @@ def build(spec: dict, name: str, out: Path) -> None:
     spec_path.write_text(json.dumps(spec))
     target = out / f"{name}.ppstudio"
     subprocess.run(
-        ["cargo", "run", "-q", "--release", "-p", "pencilpilot-ppstudio-cli", "--", "build", str(spec_path), str(target)],
+        ["cargo", "run", "-q", "--release", "-p", "krayumi-ppstudio-cli", "--", "build", str(spec_path), str(target)],
         check=True,
         stdout=subprocess.DEVNULL,
     )

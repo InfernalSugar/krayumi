@@ -204,6 +204,6 @@ fn lower_priority() {
     #[cfg(target_os = "linux")]
     // SAFETY: plain system call; on Linux it changes the calling thread only
     unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, 0, pencilpilot_export::BACKGROUND_NICE);
+        libc::setpriority(libc::PRIO_PROCESS, 0, krayumi_export::BACKGROUND_NICE);
     }
 }

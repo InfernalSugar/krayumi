@@ -201,7 +201,7 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
     let mut times = SaveTimes::default();
     let (w, h) = (e.painter.width(), e.painter.height());
     let now = now_rfc3339();
-    let app = format!("PencilPilot {}", env!("CARGO_PKG_VERSION"));
+    let app = format!("Krayumi {}", env!("CARGO_PKG_VERSION"));
     let mut p = Project::new(&app, &now, w, h, s.fps.max(1));
     let base: Manifest = match &doc.base {
         Some(b) => b.clone(),
@@ -736,7 +736,7 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
             continue;
         }
         // (drawn again here where it can be: it must make what the drawing shows)
-        let refs: Vec<&pencilpilot_together::lines::LineStroke> = strokes.iter().collect();
+        let refs: Vec<&krayumi_together::lines::LineStroke> = strokes.iter().collect();
         let px = if e.painter.has_drawing(*d) {
             e.painter.drawing_rgba(*d)
         } else {

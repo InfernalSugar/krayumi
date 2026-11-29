@@ -128,4 +128,4 @@ export {
 	NO_TRANSFORM,
 	placedPixels,
 	type TraceTransform
-} from '@pencilpilot/paint/trace';
+} from '@krayumi/paint/trace';
