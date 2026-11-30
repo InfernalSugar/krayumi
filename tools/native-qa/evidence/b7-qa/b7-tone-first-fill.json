@@ -1,0 +1,15 @@
+{
+  "flats_left_right_alpha": [
+    255,
+    255
+  ],
+  "pass": false,
+  "shadow_left_right_alpha": [
+    255,
+    255
+  ],
+  "stages": {
+    "shadow": "shade",
+    "tone": "tone"
+  }
+}

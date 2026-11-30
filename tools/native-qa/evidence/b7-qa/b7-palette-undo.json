@@ -1,0 +1,42 @@
+{
+  "Palette: add": {
+    "changed": true,
+    "redo": true,
+    "undo": true
+  },
+  "Palette: add (again)": {
+    "changed": true,
+    "redo": true,
+    "undo": true
+  },
+  "Palette: delete": {
+    "changed": true,
+    "redo": true,
+    "undo": true
+  },
+  "Palette: new Hero": {
+    "changed": true,
+    "redo": true,
+    "undo": true
+  },
+  "Palette: remove 0": {
+    "changed": true,
+    "redo": true,
+    "undo": true
+  },
+  "Palette: rename 0 Skin": {
+    "changed": true,
+    "redo": true,
+    "undo": true
+  },
+  "Palette: rename-palette Villain": {
+    "changed": true,
+    "redo": true,
+    "undo": true
+  },
+  "Palette: set 0": {
+    "changed": true,
+    "redo": true,
+    "undo": true
+  }
+}

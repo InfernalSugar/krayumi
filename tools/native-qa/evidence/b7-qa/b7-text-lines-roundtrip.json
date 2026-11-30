@@ -1,0 +1,91 @@
+{
+  "json_after_move": "{\"text\":\"Hello there,\\nKrayumi\",\"font\":\"sans-serif\",\"size\":64.0,\"color\":\"#1a1a1a\",\"bold\":true,\"italic\":false,\"align\":\"left\",\"lineHeight\":1.2,\"letterSpacing\":2.0,\"x\":90.0,\"y\":172.0,\"width\":0.0,\"rotate\":10.0}",
+  "json_before": "{\"text\":\"Hello there,\\nKrayumi\",\"font\":\"sans-serif\",\"size\":64.0,\"color\":\"#1a1a1a\",\"bold\":true,\"italic\":false,\"align\":\"left\",\"lineHeight\":1.2,\"letterSpacing\":2.0,\"x\":60.0,\"y\":162.0,\"width\":0.0,\"rotate\":10.0}",
+  "keys_as_current_app": true,
+  "line_px_alpha_diff_max": 0,
+  "line_px_differ": 146,
+  "line_px_max_channel_diff": 5,
+  "lines_layers": 1,
+  "manifest_text_layers": [
+    "{\"text\":\"Hello there,\\nKrayumi\",\"font\":\"sans-serif\",\"size\":64.0,\"color\":\"#1a1a1a\",\"bold\":true,\"italic\":false,\"align\":\"left\",\"lineHeight\":1.2,\"letterSpacing\":2.0,\"x\":90.0,\"y\":172.0,\"width\":0.0,\"rotate\":10.0}"
+  ],
+  "moved_x_by": 30.0,
+  "redo_back": true,
+  "reopened": {
+    "line_px_same": false,
+    "strokes_same": false,
+    "text_px_same": true,
+    "text_same": true
+  },
+  "reopened_by_click": true,
+  "stroke_counts": [
+    5,
+    5
+  ],
+  "stroke_diffs": [
+    {
+      "color": [
+        "#1a1a1a",
+        "#1a1a1a"
+      ],
+      "id": [
+        "nmx2lmzta~2",
+        "nmx2lmzta~2"
+      ],
+      "n": [
+        240,
+        240
+      ],
+      "opacity": [
+        1.0,
+        1.0
+      ],
+      "pts_differ": 0,
+      "radius": [
+        3.0,
+        3.0
+      ],
+      "seed": [
+        797331337,
+        797331337
+      ],
+      "size": [
+        1.2299607992172241,
+        1.229960799217224
+      ]
+    },
+    {
+      "color": [
+        "#1a1a1a",
+        "#1a1a1a"
+      ],
+      "id": [
+        "nmx2lmzta~3",
+        "nmx2lmzta~3"
+      ],
+      "n": [
+        240,
+        240
+      ],
+      "opacity": [
+        1.0,
+        1.0
+      ],
+      "pts_differ": 0,
+      "radius": [
+        4.5,
+        4.5
+      ],
+      "seed": [
+        3377764663,
+        3377764663
+      ],
+      "size": [
+        1.6291025876998901,
+        1.62910258769989
+      ]
+    }
+  ],
+  "text_layer_made": true,
+  "undo_takes_it": true
+}

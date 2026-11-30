@@ -1,0 +1,85 @@
+{
+ "linelayer": {
+  "strokes": 9,
+  "rate": {
+   "framesShown": 667,
+   "busyIntervals": 642,
+   "fps": 165.0,
+   "intervalMs": {
+    "p50": 6.06,
+    "p99": 6.12,
+    "max": 6.14
+   },
+   "missed": 0,
+   "stallsMs": []
+  },
+  "latency": {
+   "fromReceivedMs": {
+    "n": 667,
+    "p50": 7.58,
+    "p99": 9.03,
+    "max": 9.09
+   },
+   "fromEventTimeMs": {
+    "n": 667,
+    "p50": 8.13,
+    "p99": 9.78,
+    "max": 10.02
+   },
+   "fromHandedToCompositorMs": {
+    "n": 667,
+    "p50": 2.45,
+    "p99": 3.09,
+    "max": 5.72
+   }
+  },
+  "budgetMs": 10.06,
+  "pass": true,
+  "tool": "Brush",
+  "doc": [
+   1920,
+   1080
+  ],
+  "pacer": {
+   "drawingLate": true,
+   "marginMs": 2.41,
+   "framesLate": 2,
+   "coolDowns": 0
+  },
+  "load": "0.79 2.89 3.83 1/1874 1421072",
+  "seconds": 11.0
+ },
+ "lines2000": {
+  "tool": "Lines",
+  "boxFrom": [
+   129.61561544,
+   185.50624463999998
+  ],
+  "boxTo": [
+   901.88438456,
+   618.49375536
+  ],
+  "pressAt": [
+   285.5234318,
+   268.7109342
+  ],
+  "drag": {
+   "rate": {
+    "framesShown": 0
+   },
+   "latency": {
+    "fromReceivedMs": null,
+    "fromEventTimeMs": null,
+    "fromHandedToCompositorMs": null
+   },
+   "frames": 0
+  },
+  "lastInputFrameAfterPenUpMs": 14682.8,
+  "state": {
+   "tool": "Lines"
+  },
+  "load": "2.13 2.68 3.66 1/1807 1421528",
+  "seconds": 32.9,
+  "note": "second run (press on the first stroke): one frame held 19.6 s with 406 pointer events; the first run pressed beside the strokes (a box), not a drag of them"
+ }
+}
