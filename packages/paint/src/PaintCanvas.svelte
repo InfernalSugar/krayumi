@@ -212,6 +212,7 @@
 		settleStrokes,
 		onTextures,
 		paintsPixelsOnly,
+		stampOn,
 		textureById,
 		type BrushTexture
 	} from './brush-textures';
@@ -712,6 +713,60 @@
 			linePts.push(x, y, p, tx, ty, dt);
 		}
 		paint!.strokeTo(brush!, x, y, p, tx, ty, dt);
+		if (stampOn(brushTexture)) showStamp();
+	}
+
+	// ---- a stamp being dragged: shown, not painted (it goes down once, when the pen lifts) ----
+	let stampEl = $state<HTMLCanvasElement>();
+	let stampRaf = 0;
+	let stampShown = false;
+	/** the tip picture, coloured, as an image to draw (made again when either changes) */
+	let stampPic: { key: string; img: HTMLCanvasElement } | null = null;
+	function stampImage(): HTMLCanvasElement | null {
+		const t = textureById(brushTexture?.tip ?? null);
+		if (!t) return null;
+		const key = `${t.id} ${color}`;
+		if (stampPic?.key === key) return stampPic.img;
+		const img = document.createElement('canvas');
+		[img.width, img.height] = [t.w, t.h];
+		const g = img.getContext('2d')!;
+		const d = g.createImageData(t.w, t.h);
+		const n = parseInt(color.slice(1), 16) || 0;
+		for (let i = 0; i < t.px.length; i++) {
+			d.data.set([(n >> 16) & 255, (n >> 8) & 255, n & 255, t.px[i]], i * 4);
+		}
+		g.putImageData(d, 0, 0);
+		stampPic = { key, img };
+		return img;
+	}
+	/** once a frame: where the stamp will go, faint (with its symmetry copies) */
+	function showStamp() {
+		if (stampRaf) return;
+		stampRaf = requestAnimationFrame(() => {
+			stampRaf = 0;
+			const g = stampEl?.getContext('2d');
+			if (!g || !paint || !brush) return;
+			g.clearRect(0, 0, width, height);
+			const at = paint.stampPreview(brush);
+			const img = at.length ? stampImage() : null;
+			stampShown = at.length > 0;
+			if (!img) return;
+			g.globalAlpha = 0.55;
+			for (let i = 0; i + 3 < at.length; i += 4) {
+				const [x, y, r, a] = [at[i], at[i + 1], at[i + 2], at[i + 3]];
+				g.save();
+				g.translate(x, y);
+				g.rotate((a * Math.PI) / 180);
+				g.drawImage(img, -r, -r, 2 * r, 2 * r);
+				g.restore();
+			}
+		});
+	}
+	function hideStamp() {
+		cancelAnimationFrame(stampRaf);
+		stampRaf = 0;
+		if (stampShown) stampEl?.getContext('2d')?.clearRect(0, 0, width, height);
+		stampShown = false;
 	}
 
 	/** start the stroke again (a QuickShape snapped): a line stroke keeps its seed */
@@ -913,6 +968,7 @@
 				t
 			});
 		}
+		hideStamp();
 		paint.endStroke(brush);
 		log.add(stroke);
 		log.labelLast('Shape');
@@ -3087,6 +3143,7 @@
 			});
 		});
 		const line = asLine ? finishLineStroke(null) : null;
+		hideStamp();
 		paint.endStroke(brush);
 		const effect = line ? lines.added(layer, line.strokes, strokeLimit()) : undefined;
 		changed(
@@ -4686,6 +4743,7 @@
 		editShape = snapped && !onlive && !maskStroke ? snappedShape : null;
 		const lineLayer = current.layer ?? 0;
 		const line = linePts ? finishLineStroke(snapped ? snappedShape : null) : null;
+		hideStamp();
 		paint.endStroke(brush);
 		/** a plain layer's stroke kept editable: its part of the step */
 		let kept: ReturnType<typeof lines.added> = undefined;
@@ -4746,6 +4804,7 @@
 		if (locked && current && paint && brush) {
 			const layer = current.layer ?? 0;
 			const line = linePts ? finishLineStroke(null) : null;
+			hideStamp();
 			paint.endStroke(brush);
 			const effect = !line
 				? null
@@ -5931,6 +5990,7 @@
 		></canvas>
 		<canvas class="sel-tint" bind:this={tintEl} {width} {height} aria-hidden="true"></canvas>
 		<canvas class="ants" bind:this={antsEl} {width} {height} aria-hidden="true"></canvas>
+		<canvas class="stamp-ghost" bind:this={stampEl} {width} {height} aria-hidden="true"></canvas>
 		{#if guides && (guideGrid.length || guideRays.length || guides.ruler.on || guideAxes.length || guideComp)}
 			{@const hr = 8 / Math.max(0.01, fit * zoom)}
 			<svg
@@ -6832,6 +6892,7 @@
 	}
 	.ants,
 	.sel-tint,
+	.stamp-ghost,
 	.marquee {
 		position: absolute;
 		inset: 0;
@@ -6841,7 +6902,8 @@
 	}
 	/* an overlay: it must never hide the drawing (the plain canvas rule paints paper white) */
 	canvas.ants,
-	canvas.sel-tint {
+	canvas.sel-tint,
+	canvas.stamp-ghost {
 		background: transparent;
 	}
 	.shape-bar {
