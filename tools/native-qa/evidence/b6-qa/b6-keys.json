@@ -1,0 +1,503 @@
+{
+  "differ": [
+    {
+      "got": "Fill",
+      "key": "Shift+g",
+      "want": "Gradient",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Fill",
+      "key": "Shift+g",
+      "want": "Gradient",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Fill",
+      "key": "Shift+g",
+      "want": "Gradient",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Eraser",
+      "key": "b",
+      "want": "Brush",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "e",
+      "want": "Eraser",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "g",
+      "want": "Fill",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "f",
+      "want": "Lasso",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "m",
+      "want": "Select",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "w",
+      "want": "Wand",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "v",
+      "want": "Transform",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "k",
+      "want": "Liquify",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "s",
+      "want": "Smudge",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "j",
+      "want": "Clone",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "Shift+g",
+      "want": "Gradient",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "p",
+      "want": "Pen",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "i",
+      "want": "Eyedropper",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "t",
+      "want": "Text",
+      "workspace": "Review"
+    }
+  ],
+  "shortcuts": {
+    "Ctrl+J": [
+      "Other(\"Copy to a new layer\")"
+    ],
+    "Ctrl+Shift+I": [
+      "File(\"Import…\")"
+    ],
+    "Ctrl+U": [
+      "Other(\"Adjust the layer\")"
+    ]
+  },
+  "tools": [
+    {
+      "got": "Brush",
+      "key": "b",
+      "want": "Brush",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Eraser",
+      "key": "e",
+      "want": "Eraser",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Fill",
+      "key": "g",
+      "want": "Fill",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Lasso",
+      "key": "f",
+      "want": "Lasso",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Select",
+      "key": "m",
+      "want": "Select",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Wand",
+      "key": "w",
+      "want": "Wand",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Transform",
+      "key": "v",
+      "want": "Transform",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Liquify",
+      "key": "k",
+      "want": "Liquify",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Smudge",
+      "key": "s",
+      "want": "Smudge",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Clone",
+      "key": "j",
+      "want": "Clone",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Fill",
+      "key": "Shift+g",
+      "want": "Gradient",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Pen",
+      "key": "p",
+      "want": "Pen",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Eyedropper",
+      "key": "i",
+      "want": "Eyedropper",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Text",
+      "key": "t",
+      "want": "Text",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Shape",
+      "key": "u",
+      "want": "Shape",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Lasso",
+      "key": "l",
+      "want": "Lasso select (current app)",
+      "workspace": "Draw"
+    },
+    {
+      "got": "Brush",
+      "key": "b",
+      "want": "Brush",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Eraser",
+      "key": "e",
+      "want": "Eraser",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Fill",
+      "key": "g",
+      "want": "Fill",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Lasso",
+      "key": "f",
+      "want": "Lasso",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Select",
+      "key": "m",
+      "want": "Select",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Wand",
+      "key": "w",
+      "want": "Wand",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Transform",
+      "key": "v",
+      "want": "Transform",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Liquify",
+      "key": "k",
+      "want": "Liquify",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Smudge",
+      "key": "s",
+      "want": "Smudge",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Clone",
+      "key": "j",
+      "want": "Clone",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Fill",
+      "key": "Shift+g",
+      "want": "Gradient",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Pen",
+      "key": "p",
+      "want": "Pen",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Eyedropper",
+      "key": "i",
+      "want": "Eyedropper",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Text",
+      "key": "t",
+      "want": "Text",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Shape",
+      "key": "u",
+      "want": "Shape",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Lasso",
+      "key": "l",
+      "want": "Lasso select (current app)",
+      "workspace": "Colour"
+    },
+    {
+      "got": "Brush",
+      "key": "b",
+      "want": "Brush",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Eraser",
+      "key": "e",
+      "want": "Eraser",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Fill",
+      "key": "g",
+      "want": "Fill",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Lasso",
+      "key": "f",
+      "want": "Lasso",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Select",
+      "key": "m",
+      "want": "Select",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Wand",
+      "key": "w",
+      "want": "Wand",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Transform",
+      "key": "v",
+      "want": "Transform",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Liquify",
+      "key": "k",
+      "want": "Liquify",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Smudge",
+      "key": "s",
+      "want": "Smudge",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Clone",
+      "key": "j",
+      "want": "Clone",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Fill",
+      "key": "Shift+g",
+      "want": "Gradient",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Pen",
+      "key": "p",
+      "want": "Pen",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Eyedropper",
+      "key": "i",
+      "want": "Eyedropper",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Text",
+      "key": "t",
+      "want": "Text",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Shape",
+      "key": "u",
+      "want": "Shape",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Lasso",
+      "key": "l",
+      "want": "Lasso select (current app)",
+      "workspace": "Animate"
+    },
+    {
+      "got": "Eraser",
+      "key": "b",
+      "want": "Brush",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "e",
+      "want": "Eraser",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "g",
+      "want": "Fill",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "f",
+      "want": "Lasso",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "m",
+      "want": "Select",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "w",
+      "want": "Wand",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "v",
+      "want": "Transform",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "k",
+      "want": "Liquify",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "s",
+      "want": "Smudge",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "j",
+      "want": "Clone",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "Shift+g",
+      "want": "Gradient",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "p",
+      "want": "Pen",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "i",
+      "want": "Eyedropper",
+      "workspace": "Review"
+    },
+    {
+      "got": "Brush",
+      "key": "t",
+      "want": "Text",
+      "workspace": "Review"
+    },
+    {
+      "got": "Shape",
+      "key": "u",
+      "want": "Shape",
+      "workspace": "Review"
+    },
+    {
+      "got": "Lasso",
+      "key": "l",
+      "want": "Lasso select (current app)",
+      "workspace": "Review"
+    }
+  ]
+}

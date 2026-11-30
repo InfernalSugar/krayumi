@@ -1,0 +1,51 @@
+{
+  "liquify": {
+    "flush_ms": 0.0,
+    "load": "6.80 7.35 5.39 1/1855 1260014",
+    "per_move_ms": {
+      "max": 4.661,
+      "n": 120,
+      "p50": 4.537,
+      "p99": 4.659
+    }
+  },
+  "load_before": "7.30 7.45 5.42 1/1900 1260002",
+  "selection_ms": {
+    "Feather selection": 146.32,
+    "Grow selection": 155.37,
+    "Invert selection": 24.91,
+    "Select colour": 68.61,
+    "Select layer contents": 86.11,
+    "Shrink selection": 161.25,
+    "wand_all_layers": 94.1,
+    "wand_area": 303.32,
+    "wand_colour_range": 134.01
+  },
+  "transform": {
+    "distort": {
+      "commit_ms": 582.77,
+      "is_distort": true,
+      "per_move_with_frame_ms": {
+        "max": 4.551,
+        "n": 120,
+        "p50": 0.077,
+        "p99": 0.128
+      },
+      "undo_ms": 5.84
+    },
+    "gpu": true,
+    "lift_ms": 2.58,
+    "load": "6.80 7.35 5.39 2/1855 1260017",
+    "warp": {
+      "commit_ms": 580.99,
+      "enter_ms": 123.15,
+      "is_warp": true,
+      "per_move_with_frame_ms": {
+        "max": 0.129,
+        "n": 120,
+        "p50": 0.076,
+        "p99": 0.107
+      }
+    }
+  }
+}

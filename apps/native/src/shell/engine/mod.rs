@@ -11,6 +11,7 @@
 //!
 //! Positions here are the document's pixels (the shell maps the screen through the view).
 
+pub mod adjust;
 pub mod brushes;
 pub mod export;
 pub mod files;
@@ -40,9 +41,32 @@ pub struct Float {
     /// where it goes: document → document, `dest = (a·x + c·y + e, b·x + d·y + f)` as
     /// `[a, b, c, d, e, f]` (the painter's `transform_preview`'s matrix)
     pub m: [f32; 6],
+    /// distorted or warped instead of `m`
+    pub shape: crate::shell::view::MoveShape,
     /// which lift this is (a new one each [`Engine::float_begin`]: the shell uploads `rgba`
     /// once per lift)
     pub lift: u64,
+}
+
+/// A point held back while a stroke's direction is decided: x, y, pressure, tilt, ms.
+type Held = (f32, f32, f32, (f32, f32), u32);
+
+/// A stroke held to a guide.
+#[derive(Debug, Clone, Default)]
+enum Keep {
+    #[default]
+    Free,
+    /// along the line through `origin` in direction `u`
+    Along { origin: [f32; 2], u: [f32; 2] },
+    /// drawing assist (or Shift: straight): the direction (of `dirs`) its first `after`
+    /// pixels go nearest; its points till then held back (drawn along it once it's known,
+    /// or as they were if the stroke ends first)
+    Deciding {
+        origin: [f32; 2],
+        dirs: Vec<[f32; 2]>,
+        after: f32,
+        held: Vec<Held>,
+    },
 }
 
 pub const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -106,6 +130,14 @@ pub struct Engine {
     /// drawing together ([`together`]): nothing runs until Host or Join
     pub together: together::Together,
     lifts: u64,
+    /// Clone, aligned: the first stroke's offset (source − brush), kept for later strokes
+    pub clone_kept: Option<(f32, f32)>,
+    /// a path stroked (the Pen's): no steady lines, it's already the line
+    no_steady: bool,
+    /// Adjust the layer: its preview being worked out
+    pub adjusting: adjust::Adjusting,
+    /// the stroke kept to a guide: the ruler's line or a drawing assist direction
+    keep: Keep,
     /// steady lines: the brush's tip on its string behind the pen
     stab: brushes::stabilizer::Stabilizer,
     /// the input's time of the last point painted (ms)
@@ -125,6 +157,10 @@ impl Engine {
             frames: frames::Frames::default(),
             float: None,
             lifts: 0,
+            clone_kept: None,
+            no_steady: false,
+            adjusting: Default::default(),
+            keep: Keep::Free,
             files: files::Files::default(),
             lines: lines::Lines::default(),
             exporter: export::Exporter::default(),
@@ -169,6 +205,7 @@ impl Engine {
             h: h as u32,
             at: (x as f32, y as f32),
             m: IDENTITY,
+            shape: Default::default(),
             lift: self.lifts,
         });
         true
@@ -185,6 +222,7 @@ impl Engine {
             h,
             at,
             m: IDENTITY,
+            shape: Default::default(),
             lift: self.lifts,
         });
     }
@@ -218,6 +256,27 @@ impl Engine {
         if phase == Phase::Down {
             // (the painter shows the frame's drawings: the GPU may have shown them alone)
             frames::catch_up(self, s);
+        }
+        if phase == Phase::Down && !self.is_stroking() {
+            tools::sync_guides(self, s);
+        }
+        // Move guides: a press on a guide's point drags it, whatever the tool
+        if !self.is_stroking() && tools::guide_pointer(self, s, phase, (p.x, p.y)) {
+            return;
+        }
+        // Clone: Alt+click (or the press after "Set source") sets where it copies from
+        if phase == Phase::Down
+            && s.tool == Tool::Clone
+            && !self.is_stroking()
+            && (s.tooling.alt || s.tooling.clone_setting)
+        {
+            s.tooling.clone_from = Some((p.x, p.y));
+            s.tooling.clone_setting = false;
+            self.clone_kept = None;
+            return;
+        }
+        if phase == Phase::Up && s.tool == Tool::Clone && !s.tooling.clone_aligned {
+            self.clone_kept = None;
         }
         if Engine::paints(s) || self.is_stroking() {
             // pixels still being moved are put down first (the painter takes no stroke while
@@ -277,7 +336,9 @@ impl Engine {
                     true
                 } else {
                     sound::apply(self, s, a);
-                    files::apply(self, s, a)
+                    let adjusted = matches!(a, Action::Other(n) if adjust::apply(self, s, n));
+                    adjusted
+                        || files::apply(self, s, a)
                         || export::apply(self, s, a)
                         || tools::apply(self, s, a)
                         || frames::apply(self, s, a)
@@ -307,17 +368,19 @@ impl Engine {
         let f = files::tick(self, s, now);
         let x = export::tick(self, s, now);
         let p = frames::tick(self, s, now);
+        let a = adjust::tick(self, s);
         // (after playback's: it follows the clock playback has just set)
         let n = sound::tick(self, s, now);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         frames::history::record(self, s, false);
-        p | f | x | n | t
+        p | f | x | n | t | a
     }
 
     /// When [`Engine::tick`] next has something to do (the shell sleeps until then).
     pub fn next_tick_at(&self, s: &State) -> Option<std::time::Instant> {
         [
             frames::next_tick_at(self, s),
+            adjust::next_tick_at(self, s),
             files::next_tick_at(self, s),
             export::next_tick_at(self, s),
             sound::next_tick_at(self, s),
@@ -378,6 +441,33 @@ impl Engine {
             eraser,
         );
         tools::tune_brush(&mut b, s);
+        // Smudge pushes the paint on the layer; Clone copies the picture (each the current
+        // app's `smudgeSource` / `cloneBrushSource`: the brush's shape and pressure kept)
+        use hokusai::BrushSetting as B;
+        let mut set = |k: B, v: f32| {
+            let sv = b.get_mut(k);
+            sv.base_value = v;
+            sv.inputs.clear();
+        };
+        match s.tool {
+            Tool::Smudge => {
+                let k = s.tooling.smudge_strength.clamp(0.0, 1.0);
+                set(B::Smudge, 1.0);
+                set(B::SmudgeLength, 0.4 + 0.58 * k);
+                set(B::SmudgeRadiusLog, 0.3);
+                set(B::Eraser, 0.0);
+                set(B::Opaque, 1.0);
+                set(B::OpaqueMultiply, 1.0);
+                set(B::OpaqueLinearize, 0.0);
+            }
+            Tool::Clone => {
+                set(B::Opaque, 1.0);
+                set(B::OpaqueLinearize, 0.0);
+                set(B::Smudge, 0.0);
+                set(B::Eraser, 0.0);
+            }
+            _ => {}
+        }
         Some(b)
     }
 
@@ -390,7 +480,10 @@ impl Engine {
 
     /// Whether the tool paints on the canvas.
     pub fn paints(s: &State) -> bool {
-        matches!(s.tool, Tool::Brush | Tool::Eraser)
+        matches!(
+            s.tool,
+            Tool::Brush | Tool::Eraser | Tool::Smudge | Tool::Clone
+        )
     }
 
     pub fn is_stroking(&self) -> bool {
@@ -400,8 +493,36 @@ impl Engine {
     /// A stroke's sample (canvas pixels; pressure 0–1; tilt −1–1; the input's time in ms).
     pub fn down(&mut self, s: &State, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {
         frames::catch_up(self, s);
+        self.keep = self.keep_for(s, x, y);
+        let (x, y) = match &self.keep {
+            Keep::Along { origin, u } => {
+                let q = tools::guides::project(*origin, *u, [x, y]);
+                (q[0], q[1])
+            }
+            // (Shift with the grid on: the stroke starts on a grid crossing)
+            Keep::Deciding { origin, .. } => (origin[0], origin[1]),
+            _ => (x, y),
+        };
+        // Clone: Alt+click (or a press after "Set source") sets where it copies from; a
+        // stroke copies from there (the offset kept for later strokes when aligned)
+        if s.tool == Tool::Clone {
+            let Some(b) = Engine::brush(s) else { return };
+            let Some((dx, dy)) = self.clone_offset(s, (x, y)) else {
+                return;
+            };
+            let t = &s.tooling;
+            if !self
+                .painter
+                .begin_clone_stroke(dx, dy, t.clone_all_layers, t.clone_heal)
+            {
+                return;
+            }
+            self.clone_kept = Some((dx, dy));
+            self.start_stroke(s, b, x, y, pressure, tilt, ms);
+            return;
+        }
         // on a line layer, the Brush paints a line stroke (kept as the current app keeps it)
-        let b = match self.line_brush(s) {
+        let b = match self.line_brush(s).filter(|_| s.tool == Tool::Brush) {
             Some((b, rec)) => {
                 self.lines.recording = Some(rec);
                 b
@@ -413,10 +534,155 @@ impl Engine {
                 b
             }
         };
+        self.start_stroke(s, b, x, y, pressure, tilt, ms);
+    }
+
+    /// A stroke with the brush along `pts` (x, y, pressure: the Pen's path), one undo step,
+    /// as a stroke drawn is (on a line layer, a line).
+    pub fn path_stroke(&mut self, s: &State, pts: &[(f32, f32, f32)]) {
+        let Some(&(x, y, p)) = pts.first() else {
+            return;
+        };
+        let mut st = s.clone();
+        st.tool = Tool::Brush;
+        self.no_steady = true;
+        self.down(&st, x, y, p, (0.0, 0.0), 0);
+        self.no_steady = false;
+        // (the path is the line: no guide holds it)
+        self.keep = Keep::Free;
+        for (i, &(x, y, p)) in pts.iter().enumerate().skip(1) {
+            self.moved(x, y, p, (0.0, 0.0), i as u32 * 8);
+        }
+        self.up();
+    }
+
+    /// A stroke's points held to a guide, as the current app holds them: started next to the
+    /// ruler, along it; on a layer with drawing assist, along the guide direction its first
+    /// few pixels go nearest.
+    fn keep_for(&self, s: &State, x: f32, y: f32) -> Keep {
+        use tools::guides as gd;
+        let g = &s.tooling.guides;
+        let reach = 24.0 / s.view.zoom.max(1e-3);
+        if let Some((origin, u)) = gd::ruler_line(g, [x, y], reach) {
+            return Keep::Along { origin, u };
+        }
+        // (the current app decides once the stroke has gone 20 screen px)
+        let after = 20.0 / s.view.zoom.max(1e-3);
+        // Shift + drag: straight, across, down or at 45° (from a grid crossing, grid on)
+        if s.tooling.shift && matches!(s.tool, Tool::Brush | Tool::Eraser | Tool::Smudge) {
+            let origin = if g.grid.on {
+                gd::snap_to_grid(g, [x, y])
+            } else {
+                [x, y]
+            };
+            return Keep::Deciding {
+                origin,
+                dirs: gd::STRAIGHT_DIRS.to_vec(),
+                after,
+                held: Vec::new(),
+            };
+        }
+        let layer = self.painter.active_layer();
+        if s.tooling.assist.contains(&layer) {
+            let dirs = gd::snap_directions(g, [x, y]);
+            if !dirs.is_empty() {
+                return Keep::Deciding {
+                    origin: [x, y],
+                    dirs,
+                    after,
+                    held: Vec::new(),
+                };
+            }
+        }
+        Keep::Free
+    }
+
+    /// A point of the stroke held to its guide (None: not yet: still deciding which way).
+    fn kept(&mut self, x: f32, y: f32) -> Option<(f32, f32)> {
+        use tools::guides as gd;
+        match &self.keep {
+            Keep::Free => Some((x, y)),
+            Keep::Along { origin, u } => {
+                let q = gd::project(*origin, *u, [x, y]);
+                Some((q[0], q[1]))
+            }
+            Keep::Deciding { .. } => None,
+        }
+    }
+
+    /// While deciding: the point held back, and once the stroke has gone far enough the
+    /// direction chosen and the held points drawn along it. Whether it's still deciding.
+    fn decide(&mut self, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) -> bool {
+        use tools::guides as gd;
+        let Keep::Deciding {
+            origin,
+            dirs,
+            after,
+            held,
+        } = &mut self.keep
+        else {
+            return false;
+        };
+        held.push((x, y, pressure, tilt, ms));
+        let d = [x - origin[0], y - origin[1]];
+        if d[0].hypot(d[1]) <= *after {
+            return true;
+        }
+        let origin = *origin;
+        let u = gd::closest_direction(dirs, d);
+        let held = std::mem::take(held);
+        self.keep = match u {
+            Some(u) => Keep::Along { origin, u },
+            None => Keep::Free,
+        };
+        for (x, y, p, t, ms) in held {
+            self.moved(x, y, p, t, ms);
+        }
+        true
+    }
+
+    /// The points held back while deciding, drawn as they were (a short stroke).
+    fn release_held(&mut self) {
+        if let Keep::Deciding { held, .. } = &mut self.keep {
+            let held = std::mem::take(held);
+            self.keep = Keep::Free;
+            for (x, y, p, t, ms) in held {
+                self.moved(x, y, p, t, ms);
+            }
+        }
+    }
+
+    /// Where a clone stroke starting at `at` copies from (source − brush), as the current
+    /// app's `cloneOffset`; None with no source yet.
+    fn clone_offset(&self, s: &State, at: (f32, f32)) -> Option<(f32, f32)> {
+        let from = s.tooling.clone_from?;
+        if s.tooling.clone_aligned
+            && let Some(k) = self.clone_kept
+        {
+            return Some(k);
+        }
+        Some((from.0 - at.0, from.1 - at.1))
+    }
+
+    /// A stroke begun (the painter's stroke started): steady lines, the first point, the
+    /// others told.
+    #[allow(clippy::too_many_arguments)]
+    fn start_stroke(
+        &mut self,
+        s: &State,
+        b: hokusai::Brush,
+        x: f32,
+        y: f32,
+        pressure: f32,
+        tilt: (f32, f32),
+        ms: u32,
+    ) {
         // steady lines: the string's length is set on screen, so it feels the same at any
         // zoom (the current app's)
         let amount = match s.tool {
+            _ if self.no_steady => 0.0,
             Tool::Eraser => s.settings.smoothing.eraser,
+            Tool::Smudge => s.settings.smoothing.smudge,
             _ => s.settings.smoothing.brush,
         };
         self.stab.length = brushes::stabilizer::string_length(amount) / s.view.zoom.max(0.01);
@@ -441,6 +707,16 @@ impl Engine {
     }
 
     pub fn moved(&mut self, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {
+        if self.stroking.is_none() {
+            return;
+        }
+        // (still deciding which way: held back)
+        if self.decide(x, y, pressure, tilt, ms) {
+            return;
+        }
+        let Some((x, y)) = self.kept(x, y) else {
+            return;
+        };
         let Some(b) = self.stroking.take() else {
             return;
         };
@@ -489,7 +765,7 @@ impl Engine {
     /// On a line layer with the Brush (no symmetry, not its mask): the brush set up as the
     /// current app replays a line stroke, the stroke begun (seeded), and its record.
     fn line_brush(&mut self, s: &State) -> Option<(hokusai::Brush, lines::Recording)> {
-        if s.tool != Tool::Brush || s.tooling.symmetry != tools::Sym::Off {
+        if s.tool != Tool::Brush || s.tooling.symmetry() != tools::Sym::Off {
             return None;
         }
         let layer = self.painter.active_layer();
@@ -536,6 +812,10 @@ impl Engine {
     }
 
     pub fn up(&mut self) {
+        // (a short stroke that never chose a direction: drawn as it went)
+        if self.stroking.is_some() {
+            self.release_held();
+        }
         if let Some(b) = self.stroking.take() {
             // steady lines: the line carries on to where the pen stopped
             for q in self.stab.catch_up(4.0) {

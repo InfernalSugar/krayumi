@@ -12,9 +12,12 @@
 //! engine: it changes [`ToolsUi`] and pushes [`Action::Other`]s, carried out here.
 
 pub mod geom;
+pub mod guides;
 pub mod overlay;
+pub mod pen;
 pub mod text;
 
+use crate::shell::view::MoveShape;
 use brush::{Symmetry, SymmetryMode};
 use hokusai::{BrushInput, BrushSetting};
 
@@ -22,8 +25,7 @@ use super::{Engine, Phase, Sample};
 use crate::state::{Action, State, Tool, Workspace};
 use geom::Affine;
 
-/// The grid's spacing (document pixels), and how near (screen pixels) a point snaps to it.
-pub const GRID: f32 = 64.0;
+/// How near (screen pixels) a point snaps to the grid.
 const SNAP_PX: f32 = 8.0;
 /// Handles: how near (screen pixels) a press must be to take one; the turning handle's
 /// distance above the box (screen pixels).
@@ -64,20 +66,45 @@ pub enum Sym {
     Vertical,
     Horizontal,
     Both,
+    /// N copies turned evenly round the centre
+    Radial,
 }
 
 impl Sym {
-    pub const ALL: [Sym; 4] = [Sym::Off, Sym::Vertical, Sym::Horizontal, Sym::Both];
+    pub const ALL: [Sym; 5] = [
+        Sym::Off,
+        Sym::Vertical,
+        Sym::Horizontal,
+        Sym::Both,
+        Sym::Radial,
+    ];
     pub fn name(self) -> &'static str {
         match self {
             Sym::Off => "Off",
             Sym::Vertical => "Vertical",
             Sym::Horizontal => "Horizontal",
             Sym::Both => "Both",
+            Sym::Radial => "Radial",
         }
     }
     pub fn next(self) -> Sym {
-        Sym::ALL[(Sym::ALL.iter().position(|s| *s == self).unwrap_or(0) + 1) % 4]
+        Sym::ALL[(Sym::ALL.iter().position(|s| *s == self).unwrap_or(0) + 1) % Sym::ALL.len()]
+    }
+    /// The guides' mode for it (the current app's names).
+    pub fn mode(self) -> &'static str {
+        match self {
+            Sym::Off => "off",
+            Sym::Vertical => "vertical",
+            Sym::Horizontal => "horizontal",
+            Sym::Both => "quadrant",
+            Sym::Radial => "radial",
+        }
+    }
+    pub fn of_mode(mode: &str) -> Sym {
+        Sym::ALL
+            .into_iter()
+            .find(|s| s.mode() == mode)
+            .unwrap_or(Sym::Off)
     }
 }
 
@@ -86,6 +113,8 @@ impl Sym {
 pub struct XfBox {
     pub rect: [f32; 4],
     pub m: Affine,
+    /// distorted (its corners anywhere) or warped (a 4×4 grid), instead of `m`
+    pub shape: MoveShape,
 }
 
 impl XfBox {
@@ -158,10 +187,15 @@ pub struct ToolsUi {
     pub shape: Option<[(f32, f32); 2]>,
     pub shape_kind: ShapeKind,
     pub text: Option<TextUi>,
-    /// the canvas menu's settings
-    pub grid: bool,
+    /// the drawing guides (grid, perspective, ruler, symmetry, composition: the current
+    /// app's), for a document this size; Move guides (a press on a guide's point drags it);
+    /// the layers whose strokes keep to the guides' directions (drawing assist), by id
+    pub guides: guides::Guides,
+    pub guides_for: (u32, u32),
+    pub move_guides: bool,
+    pub assist: Vec<u32>,
+    /// strokes and points snap to the grid's crossings when it shows
     pub snap: bool,
-    pub symmetry: Sym,
     /// (only remembered for now: nothing records yet)
     pub timelapse: bool,
     /// something is on the clipboard
@@ -171,8 +205,49 @@ pub struct ToolsUi {
     /// one axis; Alt takes away from the selection
     pub shift: bool,
     pub alt: bool,
+    /// Ctrl held at the press (a transform's corner dragged on its own: Distort)
+    pub ctrl: bool,
+    /// Liquify's reach (document px) and how hard it pushes (0.1–1), as the current app's
+    pub liquify_size: f32,
+    /// where a Liquify drag is (document px): its circle follows it (the window doesn't
+    /// move the interface's pointer during a drag)
+    pub liquify_at: Option<(f32, f32)>,
+    pub liquify_strength: f32,
+    /// Smudge's strength (0–1: a short soft blend to dragging paint a long way)
+    pub smudge_strength: f32,
+    /// Clone: where it copies from (None: not set yet), the next press sets it ("Set
+    /// source"), aligned (later strokes keep the first stroke's offset), what you see or
+    /// this layer, heal (blends the copy's tone into the place)
+    pub clone_from: Option<(f32, f32)>,
+    pub clone_setting: bool,
+    pub clone_aligned: bool,
+    pub clone_all_layers: bool,
+    pub clone_heal: bool,
+    /// Gradient: radial (else linear), and its end in the colour (`gradient_end`, sRGB) or
+    /// see-through (None), as the current app's
+    pub gradient_radial: bool,
+    pub gradient_end: Option<[f32; 3]>,
+    /// the Pen's path being made, and whether its stroke tapers at the ends
+    pub pen: pen::PenPath,
+    pub pen_taper: bool,
+    /// the last line measured (from, to; document px)
+    pub measure: Option<[(f32, f32); 2]>,
     /// the interface's own memory (see `overlay`)
     pub memo: overlay::Memo,
+    /// the selection tools' settings, as the current app's (`tool-options`): the mode
+    /// (0 new, 1 add, 2 take away, 3 intersect), the Select tool's ellipse, the magic wand's
+    /// tolerance (0–0.6), joined-up area or every similar colour, what you see or this layer;
+    /// feather and grow by (px)
+    pub select_mode: u8,
+    pub ellipse: bool,
+    pub wand_tolerance: f32,
+    pub wand_contiguous: bool,
+    pub wand_all_layers: bool,
+    pub feather_px: f32,
+    pub grow_px: f32,
+    /// the lasso clicked point by point (each click a corner; the first point or Enter
+    /// closes it)
+    pub poly: bool,
 }
 
 impl Default for ToolsUi {
@@ -186,12 +261,37 @@ impl Default for ToolsUi {
             shape: None,
             shape_kind: ShapeKind::default(),
             text: None,
-            grid: false,
+            guides: guides::default_guides(1920.0, 1080.0),
+            guides_for: (0, 0),
+            move_guides: false,
+            assist: Vec::new(),
             snap: true,
-            symmetry: Sym::Off,
             timelapse: false,
             has_clip: false,
             shift: false,
+            ctrl: false,
+            liquify_size: 60.0,
+            liquify_at: None,
+            liquify_strength: 0.6,
+            smudge_strength: 0.6,
+            clone_from: None,
+            clone_setting: false,
+            clone_aligned: true,
+            clone_all_layers: false,
+            clone_heal: false,
+            gradient_radial: false,
+            gradient_end: None,
+            pen: pen::PenPath::default(),
+            pen_taper: true,
+            measure: None,
+            select_mode: 0,
+            ellipse: false,
+            wand_tolerance: 0.15,
+            wand_contiguous: true,
+            wand_all_layers: true,
+            feather_px: 16.0,
+            grow_px: 4.0,
+            poly: false,
             alt: false,
             memo: overlay::Memo::default(),
         }
@@ -200,10 +300,46 @@ impl Default for ToolsUi {
 
 impl ToolsUi {
     /// The hint the canvas menu shows beside `item` (its state), if it has one.
+    /// Symmetry as the canvas menu names it.
+    pub fn symmetry(&self) -> Sym {
+        Sym::of_mode(&self.guides.symmetry.mode)
+    }
+
+    /// Whether the grid shows.
+    pub fn grid(&self) -> bool {
+        self.guides.grid.on
+    }
+
     pub fn menu_hint(&self, item: &str) -> Option<String> {
         Some(match item {
-            "Guides" => format!("Grid {} ›", if self.grid { "on" } else { "off" }),
-            "Symmetry" => format!("{} ›", self.symmetry.name()),
+            "Guides" => {
+                let g = &self.guides;
+                let on: Vec<String> = [
+                    g.grid.on.then(|| {
+                        if g.grid.kind == "isometric" {
+                            "Isometric grid".to_string()
+                        } else {
+                            "Grid".to_string()
+                        }
+                    }),
+                    (g.perspective.points > 0).then(|| format!("{}-point", g.perspective.points)),
+                    g.ruler.on.then(|| "Ruler".to_string()),
+                    guides::composition_on(g).then(|| "Composition".to_string()),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                format!(
+                    "{} ›",
+                    if on.is_empty() {
+                        "Off".into()
+                    } else {
+                        on.join(" · ")
+                    }
+                )
+            }
+            "Symmetry" => format!("{} ›", self.symmetry().name()),
+            "Grid" => if self.guides.grid.on { "✓" } else { "" }.into(),
             "Snap to guides" => if self.snap { "✓" } else { "" }.into(),
             "Record timelapse" => if self.timelapse { "● on" } else { "●" }.into(),
             _ => return None,
@@ -230,14 +366,36 @@ enum Drag {
     Marquee {
         from: (f32, f32),
         op: u8,
+        /// Shift with no selection yet: kept square (round)
+        square: bool,
     },
     Lasso {
         op: u8,
+    },
+    /// liquifying: where the pointer was
+    Liquify {
+        last: (f32, f32),
+    },
+    /// a line being measured
+    Measure,
+    /// a guide's point dragged (Move guides)
+    Guide(GuideHandle),
+    /// a pen path's anchor or handle dragged
+    Pen {
+        index: usize,
+        part: pen::Part,
+        broken: bool,
+    },
+    /// a gradient dragged from here
+    Gradient {
+        from: (f32, f32),
+        moved: bool,
     },
     Xf {
         grab: Grab,
         from: (f32, f32),
         m0: Affine,
+        shape0: MoveShape,
     },
     Shape {
         from: (f32, f32),
@@ -253,6 +411,11 @@ enum Grab {
     /// a corner or an edge's middle: (u, v) ∈ {−1, 0, 1}²
     Scale(i32, i32),
     Rotate,
+    /// distorting: a corner on its own (0–3); warping: a grid point (0–15); either: the
+    /// whole shape moved
+    Corner(usize),
+    Point(usize),
+    Whole,
 }
 
 /// What these tools keep between events (a lasso's points, a transform in progress…).
@@ -276,15 +439,61 @@ impl std::fmt::Debug for Tools {
     }
 }
 
-/// The selection op the held keys make: 0 replace, 1 add (Shift), 2 take away (Alt).
+/// The selection op, as the current app's `opOf`: Shift+Alt intersect, Shift add, Alt take
+/// away, else the mode the settings say.
 fn op(s: &State) -> u8 {
-    if s.tooling.alt {
-        2
-    } else if s.tooling.shift {
-        1
-    } else {
-        0
+    match (s.tooling.shift, s.tooling.alt) {
+        (true, true) => 3,
+        (true, false) => 1,
+        (false, true) => 2,
+        _ => s.tooling.select_mode.min(3),
     }
+}
+
+/// A box from `from` to `to`, square when `square` (the longer side, towards `to`).
+fn boxed(from: (f32, f32), to: (f32, f32), square: bool) -> [f32; 4] {
+    if !square {
+        return [from.0, from.1, to.0, to.1];
+    }
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let d = dx.abs().max(dy.abs());
+    [
+        from.0,
+        from.1,
+        from.0 + d.copysign(dx),
+        from.1 + d.copysign(dy),
+    ]
+}
+
+/// What a measured line reads, as the current app's: its length in pixels and its angle
+/// (0–180°, counter-clockwise from the right, as a protractor reads).
+pub fn measure_text(m: [(f32, f32); 2]) -> String {
+    let [(ax, ay), (bx, by)] = m;
+    let len = (bx - ax).hypot(by - ay);
+    let deg = ((-(by - ay)).atan2(bx - ax).to_degrees() % 180.0 + 180.0) % 180.0;
+    format!("{} px · {}°", len.round(), deg.round() as i32 % 180)
+}
+
+/// `to` turned onto the nearest `deg`-degree step round `from`.
+fn snap_angle(from: (f32, f32), to: (f32, f32), deg: f32) -> (f32, f32) {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let step = deg.to_radians();
+    let a = (dy.atan2(dx) / step).round() * step;
+    let d = dx.hypot(dy);
+    (from.0 + d * a.cos(), from.1 + d * a.sin())
+}
+
+/// An ellipse inside a box, as a polygon fine enough to fill smoothly.
+fn ellipse_points(r: [f32; 4]) -> Vec<(f32, f32)> {
+    let (cx, cy) = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
+    let (rx, ry) = (((r[2] - r[0]) / 2.0).abs(), ((r[3] - r[1]) / 2.0).abs());
+    let n = ((rx + ry) * 0.6).clamp(24.0, 720.0) as usize;
+    (0..n)
+        .map(|i| {
+            let a = i as f32 / n as f32 * std::f32::consts::TAU;
+            (cx + rx * a.cos(), cy + ry * a.sin())
+        })
+        .collect()
 }
 
 /// The colour as the painter takes it.
@@ -302,22 +511,41 @@ fn opacity(s: &State) -> f32 {
     (s.panel.opacity / 100.0).clamp(super::brushes::OPACITY_MIN, 1.0)
 }
 
-/// A point snapped to the grid's lines (when the grid shows and snapping is on).
+/// A point snapped to the grid's crossings (when the grid shows and snapping is on), each
+/// way on its own for a square grid.
 fn snap(s: &State, p: (f32, f32)) -> (f32, f32) {
-    if !(s.tooling.grid && s.tooling.snap) {
+    let g = &s.tooling.guides;
+    if !(g.grid.on && s.tooling.snap) {
         return p;
     }
     let reach = SNAP_PX / s.view.zoom.max(1e-3);
-    let one = |v: f32| {
-        let g = (v / GRID).round() * GRID;
-        if (g - v).abs() <= reach { g } else { v }
-    };
-    (one(p.0), one(p.1))
+    let c = guides::snap_to_grid(g, [p.0, p.1]);
+    if g.grid.kind == "square" {
+        let one = |v: f32, gv: f32| if (gv - v).abs() <= reach { gv } else { v };
+        return (one(p.0, c[0]), one(p.1, c[1]));
+    }
+    if (c[0] - p.0).hypot(c[1] - p.1) <= reach {
+        (c[0], c[1])
+    } else {
+        p
+    }
 }
 
 /// Keeps the tools' state in step with the painter (an undo while transforming or
 /// typing cancels those).
+/// The guides are the document's size (a new one: the ones last on, in its middle; an
+/// opened one has its own), and the painter's symmetry follows them (before any stroke).
+pub fn sync_guides(e: &mut Engine, s: &mut State) {
+    let size = (e.painter.width(), e.painter.height());
+    if s.tooling.guides_for != size {
+        s.tooling.guides = guides::centred(&s.tooling.guides, size.0 as f32, size.1 as f32);
+        s.tooling.guides_for = size;
+    }
+    painter_symmetry(e, s);
+}
+
 fn sync(e: &mut Engine, s: &mut State) {
+    sync_guides(e, s);
     if s.tooling.transform.is_some() && !e.painter.transforming() && !e.tools.pasting {
         e.float = None;
         e.tools.drag = Drag::None;
@@ -354,22 +582,58 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
         (Tool::Eyedropper, Phase::Move) if matches!(e.tools.drag, Drag::Pick) => pick(e, s, at),
         (Tool::Select, Phase::Down) => {
             let from = snap(s, at);
-            e.tools.drag = Drag::Marquee { from, op: op(s) };
+            // (Shift at the press adds to a selection; with none yet, it just shapes the box)
+            let square = s.tooling.shift && !s.tooling.alt && s.tooling.selection.is_none();
+            let op = if square {
+                s.tooling.select_mode.min(3)
+            } else {
+                op(s)
+            };
+            e.tools.drag = Drag::Marquee { from, op, square };
             s.tooling.marquee = Some([from.0, from.1, from.0, from.1]);
         }
         (Tool::Select, Phase::Move) => {
-            if let Drag::Marquee { from, .. } = e.tools.drag {
-                let to = snap(s, at);
-                s.tooling.marquee = Some([from.0, from.1, to.0, to.1]);
+            if let Drag::Marquee { from, square, .. } = e.tools.drag {
+                s.tooling.marquee = Some(boxed(from, snap(s, at), square));
             }
         }
         (Tool::Select, Phase::Up) => {
-            if let Drag::Marquee { from, op } = std::mem::take(&mut e.tools.drag) {
-                let to = snap(s, at);
+            if let Drag::Marquee { from, op, square } = std::mem::take(&mut e.tools.drag) {
+                let r = boxed(from, snap(s, at), square);
                 s.tooling.marquee = None;
-                select_rect(e, s, [from.0, from.1, to.0, to.1], op);
+                if s.tooling.ellipse && (r[2] - r[0]).abs() >= 1.0 && (r[3] - r[1]).abs() >= 1.0 {
+                    select_polygon(e, s, &ellipse_points(r), op);
+                } else {
+                    select_rect(e, s, r, op);
+                }
             }
         }
+        (Tool::Wand, Phase::Down) => {
+            if at.0 >= 0.0 && at.1 >= 0.0 {
+                let (x, y) = (at.0 as u32, at.1 as u32);
+                let t = &s.tooling;
+                let (tol, all, op) = (t.wand_tolerance, t.wand_all_layers, op(s));
+                let done = if t.wand_contiguous {
+                    e.painter.select_wand(x, y, tol, all, op)
+                } else {
+                    e.painter.select_colour_range(x, y, tol, all, op)
+                };
+                if done {
+                    refresh_selection(e, s);
+                }
+            }
+        }
+        // point by point: each click a corner; the first point again closes it
+        (Tool::Lasso, Phase::Down) if s.tooling.poly => {
+            let near = 10.0 / s.view.zoom.max(1e-3);
+            let first = s.tooling.lasso.first().copied().unwrap_or(at);
+            if s.tooling.lasso.len() >= 3 && (at.0 - first.0).hypot(at.1 - first.1) <= near {
+                lasso_close(e, s);
+            } else {
+                s.tooling.lasso.push(at);
+            }
+        }
+        (Tool::Lasso, Phase::Move | Phase::Up) if s.tooling.poly => {}
         (Tool::Lasso, Phase::Down) => {
             e.tools.drag = Drag::Lasso { op: op(s) };
             s.tooling.lasso = vec![at];
@@ -386,6 +650,15 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
         }
         (Tool::Lasso, Phase::Up) => {
             if let Drag::Lasso { op } = std::mem::take(&mut e.tools.drag) {
+                // a click, not a drag: the lasso goes point by point from here
+                let first = s.tooling.lasso.first().copied().unwrap_or(at);
+                let still = 3.0 / s.view.zoom.max(1e-3);
+                if s.tooling.lasso.len() <= 2 && (at.0 - first.0).hypot(at.1 - first.1) <= still {
+                    s.tooling.lasso = vec![first];
+                    s.tooling.poly = true;
+                    s.tooling.memo.poly_op = op;
+                    return;
+                }
                 s.tooling.lasso.push(at);
                 let pts = std::mem::take(&mut s.tooling.lasso);
                 lasso_done(e, s, &pts, op);
@@ -395,20 +668,231 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             if !xf_begin(e, s) {
                 return;
             }
-            let Some(b) = s.tooling.transform else { return };
+            let Some(mut b) = s.tooling.transform else {
+                return;
+            };
+            let reach = HANDLE_REACH / s.view.zoom.max(1e-3);
+            let near = |q: (f32, f32)| (q.0 - at.0).hypot(q.1 - at.1) <= reach;
+            // Ctrl+drag a corner: distorting from here (as the current app's)
+            if b.shape == MoveShape::Plain && s.tooling.ctrl && b.corners().iter().any(|c| near(*c))
+            {
+                b.shape = MoveShape::Distort(b.corners());
+                xf_set_shape(e, s, b.shape);
+            }
+            let grab = match b.shape {
+                MoveShape::Plain => grab_at(&b, at, s.view.zoom),
+                MoveShape::Distort(q) => (0..4)
+                    .find(|&k| near(q[k]))
+                    .map_or(Grab::Whole, Grab::Corner),
+                MoveShape::Warp(g) => (0..16)
+                    .min_by(|&a, &c| {
+                        let d = |p: (f32, f32)| (p.0 - at.0).hypot(p.1 - at.1);
+                        d(g[a]).total_cmp(&d(g[c]))
+                    })
+                    .filter(|&k| near(g[k]))
+                    .map_or(Grab::Whole, Grab::Point),
+            };
             e.tools.drag = Drag::Xf {
-                grab: grab_at(&b, at, s.view.zoom),
+                grab,
                 from: at,
                 m0: b.m,
+                shape0: b.shape,
             };
         }
         (Tool::Transform, Phase::Move | Phase::Up) => {
-            if let Drag::Xf { grab, from, m0 } = e.tools.drag {
-                let m = drag_map(s, grab, from, m0, at);
-                xf_set(e, s, m);
+            if let Drag::Xf {
+                grab,
+                from,
+                m0,
+                shape0,
+            } = e.tools.drag
+            {
+                let (dx, dy) = (at.0 - from.0, at.1 - from.1);
+                let moved = |p: (f32, f32)| (p.0 + dx, p.1 + dy);
+                match (grab, shape0) {
+                    (Grab::Corner(k), MoveShape::Distort(mut q)) => {
+                        q[k] = moved(q[k]);
+                        if geom::usable_quad(&q) {
+                            xf_set_shape(e, s, MoveShape::Distort(q));
+                        }
+                    }
+                    (Grab::Point(k), MoveShape::Warp(mut g)) => {
+                        g[k] = moved(g[k]);
+                        xf_set_shape(e, s, MoveShape::Warp(g));
+                    }
+                    (Grab::Whole, MoveShape::Distort(q)) => {
+                        xf_set_shape(e, s, MoveShape::Distort(q.map(moved)));
+                    }
+                    (Grab::Whole, MoveShape::Warp(g)) => {
+                        xf_set_shape(e, s, MoveShape::Warp(g.map(moved)));
+                    }
+                    _ => {
+                        let m = drag_map(s, grab, from, m0, at);
+                        xf_set(e, s, m);
+                    }
+                }
             }
             if phase == Phase::Up {
                 e.tools.drag = Drag::None;
+            }
+        }
+        // Liquify: each move pushes the pixels by how far the pointer went (one undo step a
+        // drag, as the current app's)
+        (Tool::Liquify, Phase::Down) => {
+            if e.painter.liquify_begin() {
+                e.tools.drag = Drag::Liquify { last: at };
+                s.tooling.liquify_at = Some(at);
+            }
+        }
+        (Tool::Liquify, Phase::Move | Phase::Up) => {
+            if let Drag::Liquify { last } = e.tools.drag {
+                let (r, k) = (s.tooling.liquify_size, s.tooling.liquify_strength);
+                if at != last {
+                    e.painter
+                        .liquify_push(last.0, last.1, at.0 - last.0, at.1 - last.1, r, k);
+                }
+                e.tools.drag = Drag::Liquify { last: at };
+                s.tooling.liquify_at = Some(at);
+                if phase == Phase::Up {
+                    e.painter.liquify_end();
+                    e.tools.drag = Drag::None;
+                    s.tooling.liquify_at = None;
+                }
+            }
+        }
+        // Gradient: a drag lays it, previewed as it goes (Shift: in 45° steps); one undo
+        // step, as the current app's
+        (Tool::Gradient, Phase::Down) => {
+            xf_commit(e, s);
+            if e.painter.adjust_begin() {
+                e.tools.drag = Drag::Gradient {
+                    from: at,
+                    moved: false,
+                };
+            }
+        }
+        (Tool::Gradient, Phase::Move | Phase::Up) => {
+            if let Drag::Gradient { from, moved } = e.tools.drag {
+                let mut to = at;
+                if s.tooling.shift {
+                    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+                    let step = std::f32::consts::FRAC_PI_4;
+                    let a = (dy.atan2(dx) / step).round() * step;
+                    let d = dx.hypot(dy);
+                    to = (from.0 + d * a.cos(), from.1 + d * a.sin());
+                }
+                let moved = moved || (to.0 - from.0).hypot(to.1 - from.1) >= 1.0;
+                if moved {
+                    let c0 = s.colour;
+                    let (c1, a1) = match s.tooling.gradient_end {
+                        Some(c) => (c, opacity(s)),
+                        None => ([c0[0], c0[1], c0[2]], 0.0),
+                    };
+                    e.painter.gradient_preview(brush::adjust::Gradient {
+                        kind: if s.tooling.gradient_radial {
+                            brush::adjust::GradientKind::Radial
+                        } else {
+                            brush::adjust::GradientKind::Linear
+                        },
+                        from,
+                        to,
+                        c0: [c0[0], c0[1], c0[2]],
+                        a0: opacity(s),
+                        c1,
+                        a1,
+                    });
+                }
+                e.tools.drag = Drag::Gradient { from, moved };
+                if phase == Phase::Up {
+                    e.tools.drag = Drag::None;
+                    if moved {
+                        e.painter.adjust_commit();
+                    } else {
+                        e.painter.adjust_cancel();
+                    }
+                }
+            }
+        }
+        // the Pen: a press on a point or handle drags it (the first point again closes the
+        // path); elsewhere a new corner, its handles pulled out by dragging
+        (Tool::Pen, Phase::Down) => {
+            let r = 10.0 / s.view.zoom.max(1e-3);
+            let (shift, alt) = (s.tooling.shift, s.tooling.alt);
+            let path = &mut s.tooling.pen;
+            if let Some((index, part)) = pen::hit_path(path, at, r) {
+                if index == 0 && part == pen::Part::P && !path.closed && path.anchors.len() > 2 {
+                    path.closed = true;
+                    e.tools.drag = Drag::Pen {
+                        index: 0,
+                        part: pen::Part::Out,
+                        broken: false,
+                    };
+                } else {
+                    e.tools.drag = Drag::Pen {
+                        index,
+                        part,
+                        broken: alt,
+                    };
+                }
+                return;
+            }
+            if path.closed {
+                *path = pen::PenPath::default();
+            }
+            // Shift: in 15° steps from the point before
+            let p = match path.anchors.last() {
+                Some(l) if shift => snap_angle(l.p, at, 15.0),
+                _ => at,
+            };
+            path.anchors.push(pen::corner(p));
+            e.tools.drag = Drag::Pen {
+                index: path.anchors.len() - 1,
+                part: pen::Part::Out,
+                broken: false,
+            };
+        }
+        (Tool::Pen, Phase::Move | Phase::Up) => {
+            if let Drag::Pen {
+                index,
+                part,
+                broken,
+            } = e.tools.drag
+            {
+                let shift = s.tooling.shift;
+                let path = &mut s.tooling.pen;
+                // (a click: the new point stays a corner)
+                let p0 = path.anchors.get(index).map(|a| a.p).unwrap_or(at);
+                if part != pen::Part::Out || (at.0 - p0.0).hypot(at.1 - p0.1) >= 2.0 {
+                    let to = if shift && part != pen::Part::P {
+                        snap_angle(p0, at, 15.0)
+                    } else {
+                        at
+                    };
+                    pen::drag_part(path, index, part, to, broken);
+                }
+                if phase == Phase::Up {
+                    e.tools.drag = Drag::None;
+                }
+            }
+        }
+        // Measure: a drag's length and angle (Shift: in 15° steps), kept until the next
+        (Tool::Measure, Phase::Down) => {
+            s.tooling.measure = Some([at, at]);
+            e.tools.drag = Drag::Measure;
+        }
+        (Tool::Measure, Phase::Move | Phase::Up) => {
+            if matches!(e.tools.drag, Drag::Measure)
+                && let Some([from, _]) = s.tooling.measure
+            {
+                let to = if s.tooling.shift {
+                    snap_angle(from, at, 15.0)
+                } else {
+                    at
+                };
+                s.tooling.measure = Some([from, to]);
+                if phase == Phase::Up {
+                    e.tools.drag = Drag::None;
+                }
             }
         }
         (Tool::Shape, Phase::Down) => {
@@ -474,6 +958,93 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             e.painter.invert_selection();
             refresh_selection(e, s);
         }
+        // the selection's edge softened, or the selection bigger or smaller all round (by
+        // the settings' amounts)
+        "Feather selection" => {
+            xf_commit(e, s);
+            if e.painter.feather_selection(s.tooling.feather_px) {
+                refresh_selection(e, s);
+            }
+        }
+        "Grow selection" | "Shrink selection" => {
+            xf_commit(e, s);
+            let px = s.tooling.grow_px.round() as i32;
+            e.painter
+                .grow_selection(if name == "Grow selection" { px } else { -px });
+            refresh_selection(e, s);
+        }
+        // what's on the active layer (or on layer n of the sheet, from Layers' Ctrl+click)
+        n if n == "Select layer contents" || n.starts_with("Select layer contents: ") => {
+            xf_commit(e, s);
+            let id = n
+                .strip_prefix("Select layer contents: ")
+                .and_then(|i| i.parse::<usize>().ok())
+                .and_then(|i| s.sheet.tracks.get(i))
+                .map_or(e.painter.active_layer(), |t| t.layer);
+            if e.painter.select_layer(id, op(s)) {
+                refresh_selection(e, s);
+            }
+        }
+        // the colour wherever it is (the wand's tolerance and layers)
+        "Select colour" => {
+            xf_commit(e, s);
+            let (tol, all) = (s.tooling.wand_tolerance, s.tooling.wand_all_layers);
+            if e.painter.select_colour(rgb(s), tol, all, op(s)) {
+                refresh_selection(e, s);
+            }
+        }
+        // the point-by-point lasso closed (Enter)
+        "Lasso: close" => lasso_close(e, s),
+        // the Pen's path drawn with the brush (one stroke, one undo step), filled with the
+        // colour, a point taken back, or let go
+        "Pen: stroke" => {
+            let path = s.tooling.pen.clone();
+            if path.anchors.len() < 2 {
+                return true;
+            }
+            let pts = pen::sample_path(&path, 2.0);
+            let n = pts.len();
+            let samples: Vec<(f32, f32, f32)> = pts
+                .iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    (
+                        p.0,
+                        p.1,
+                        pen::pressure_at(i, n, s.tooling.pen_taper, path.closed),
+                    )
+                })
+                .collect();
+            e.path_stroke(s, &samples);
+            s.tooling.pen = pen::PenPath::default();
+        }
+        "Pen: fill" => {
+            let path = s.tooling.pen.clone();
+            if path.anchors.len() < 3 {
+                return true;
+            }
+            let pts = pen::sample_path(
+                &pen::PenPath {
+                    closed: true,
+                    ..path
+                },
+                1.5,
+            );
+            let (mask, any) = geom::fill_polygon(&pts, w, h);
+            if any {
+                e.painter.fill_mask(&mask, rgb(s), opacity(s));
+            }
+            s.tooling.pen = pen::PenPath::default();
+        }
+        "Pen: back" => {
+            let path = &mut s.tooling.pen;
+            if path.closed {
+                path.closed = false;
+            } else {
+                path.anchors.pop();
+            }
+        }
+        "Pen: clear" => s.tooling.pen = pen::PenPath::default(),
         "Copy" => {
             xf_commit(e, s);
             copy(e, s);
@@ -488,12 +1059,30 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             xf_commit(e, s);
             e.painter.erase_mask(&vec![255; w * h]);
         }
-        // Paste: the copy floats where it was copied from, ready to move, and goes in
-        // when kept; Paste in place puts it straight in
+        // Paste: a new layer ("Pasted"), the copy floating on it where it was copied from,
+        // ready to move (the current app's `pasteCopied`); Paste in place puts it straight
+        // into the active layer
         "Paste" => {
-            if paste_floating(e, s) {
-                s.tool = Tool::Transform;
-                s.tooling.memo.transform_asked = true;
+            if e.tools.clip.is_some() {
+                xf_commit(e, s);
+                text_commit(e, s);
+                new_named_layer(e, s, "Pasted");
+                if paste_floating(e, s) {
+                    s.tool = Tool::Transform;
+                    s.tooling.memo.transform_asked = true;
+                }
+            }
+        }
+        // Ctrl+J: what's selected (or the whole layer) copied to a new layer, ready to move
+        "Copy to a new layer" => {
+            xf_commit(e, s);
+            if copy(e, s) {
+                s.tooling.has_clip = true;
+                new_named_layer(e, s, "Pasted");
+                if paste_floating(e, s) {
+                    s.tool = Tool::Transform;
+                    s.tooling.memo.transform_asked = true;
+                }
             }
         }
         "Paste in place" => {
@@ -509,11 +1098,88 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             xf_show(e, s);
         }
         "Transform: commit" => xf_commit(e, s),
+        // a quarter turn about the middle (the current app's Turn 90°)
+        "Transform: turn 90" => {
+            if !xf_begin(e, s) {
+                return true;
+            }
+            let Some(b) = s.tooling.transform else {
+                return true;
+            };
+            let turn = |c: (f32, f32), p: (f32, f32)| (c.0 - (p.1 - c.1), c.1 + (p.0 - c.0));
+            match b.shape {
+                MoveShape::Plain => {
+                    let c = b.point(0, 0);
+                    let m = geom::compose(
+                        geom::rotate_about(c.0, c.1, std::f32::consts::FRAC_PI_2),
+                        b.m,
+                    );
+                    xf_set(e, s, m);
+                }
+                MoveShape::Distort(q) => {
+                    let c = (
+                        q.iter().map(|p| p.0).sum::<f32>() / 4.0,
+                        q.iter().map(|p| p.1).sum::<f32>() / 4.0,
+                    );
+                    xf_set_shape(e, s, MoveShape::Distort(q.map(|p| turn(c, p))));
+                }
+                MoveShape::Warp(g) => {
+                    let c = (
+                        g.iter().map(|p| p.0).sum::<f32>() / 16.0,
+                        g.iter().map(|p| p.1).sum::<f32>() / 16.0,
+                    );
+                    xf_set_shape(e, s, MoveShape::Warp(g.map(|p| turn(c, p))));
+                }
+            }
+        }
+        // back to where it was lifted, as it was (the current app's Reset)
+        "Transform: reset" => {
+            if s.tooling.transform.is_some() {
+                xf_set(e, s, geom::IDENTITY);
+                xf_set_shape(e, s, MoveShape::Plain);
+            }
+        }
+        // its corners on their own, or a 4×4 grid bending it (each from how it's placed now)
+        "Transform: distort" | "Transform: warp" => {
+            if !xf_begin(e, s) {
+                return true;
+            }
+            let Some(b) = s.tooling.transform else {
+                return true;
+            };
+            let corners = match b.shape {
+                MoveShape::Plain => b.corners(),
+                MoveShape::Distort(q) => q,
+                MoveShape::Warp(g) => [g[0], g[3], g[15], g[12]],
+            };
+            let shape = if name == "Transform: distort" {
+                MoveShape::Distort(corners)
+            } else {
+                match b.shape {
+                    MoveShape::Warp(g) => MoveShape::Warp(g),
+                    _ => {
+                        // an even grid over the (distorted) box
+                        let h = geom::box_to_quad(b.rect, corners);
+                        let mut g = geom::even_grid(b.rect, geom::IDENTITY);
+                        for p in &mut g {
+                            *p = geom::h_apply(h, p.0, p.1).unwrap_or(*p);
+                        }
+                        MoveShape::Warp(g)
+                    }
+                }
+            };
+            xf_set_shape(e, s, shape);
+        }
         "Transform: cancel" => xf_cancel(e, s),
-        "Guides" | "Grid" => s.tooling.grid = !s.tooling.grid,
+        "Grid" => s.tooling.guides.grid.on = !s.tooling.guides.grid.on,
+        // the guides put back in the middle (which are on kept)
+        "Guides: centre" => {
+            let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+            s.tooling.guides = guides::centred(&s.tooling.guides, w, h);
+        }
         "Snap to guides" => s.tooling.snap = !s.tooling.snap,
         "Record timelapse" => s.tooling.timelapse = !s.tooling.timelapse,
-        "Symmetry" => set_symmetry(e, s, s.tooling.symmetry.next()),
+        "Symmetry" => set_symmetry(e, s, s.tooling.symmetry().next()),
         "Shape: next" => s.tooling.shape_kind = s.tooling.shape_kind.next(),
         "Text: changed" => text_update(e, s),
         "Text: commit" => text_commit(e, s),
@@ -528,6 +1194,10 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 e.tools.drag = Drag::None;
                 s.tooling.marquee = None;
                 s.tooling.lasso.clear();
+                // (a lasso being clicked point by point: only it goes)
+                if std::mem::take(&mut s.tooling.poly) {
+                    return true;
+                }
                 s.tooling.shape = None;
                 e.painter.deselect();
                 refresh_selection(e, s);
@@ -682,6 +1352,27 @@ fn select_rect(e: &mut Engine, s: &mut State, r: [f32; 4], op: u8) {
     refresh_selection(e, s);
 }
 
+/// A polygon (an ellipse's) made the selection, by `op`.
+fn select_polygon(e: &mut Engine, s: &mut State, pts: &[(f32, f32)], op: u8) {
+    let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
+    let (mask, any) = geom::fill_polygon(pts, w, h);
+    if !any && op != 0 {
+        return;
+    }
+    e.painter.set_selection(&mask, op);
+    refresh_selection(e, s);
+}
+
+/// The point-by-point lasso closed: its corners, as a lasso drawn.
+fn lasso_close(e: &mut Engine, s: &mut State) {
+    s.tooling.poly = false;
+    let pts = std::mem::take(&mut s.tooling.lasso);
+    if pts.len() >= 3 {
+        let op = s.tooling.memo.poly_op;
+        lasso_done(e, s, &pts, op);
+    }
+}
+
 fn lasso_done(e: &mut Engine, s: &mut State, pts: &[(f32, f32)], op: u8) {
     let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
     let (mask, any) = geom::fill_polygon(pts, w, h);
@@ -815,14 +1506,7 @@ fn paste(e: &mut Engine, s: &mut State) -> bool {
 pub fn import_picture(e: &mut Engine, s: &mut State, name: &str, w: u32, h: u32, rgba: Vec<u8>) {
     xf_commit(e, s);
     text_commit(e, s);
-    super::frames::apply(e, s, &Action::NewLayer);
-    let id = e.painter.active_layer();
-    if let Some(l) = e.painter.layers().iter().find(|l| l.id == id) {
-        let mut p = l.props.clone();
-        p.name = name.to_string();
-        e.painter.set_layer_props(id, p, false);
-    }
-    super::frames::sync(e, s);
+    new_named_layer(e, s, name);
     let (cw, ch) = (e.painter.width() as f32, e.painter.height() as f32);
     let (x, y) = (
         ((cw - w as f32) / 2.0).round(),
@@ -833,9 +1517,22 @@ pub fn import_picture(e: &mut Engine, s: &mut State, name: &str, w: u32, h: u32,
     s.tooling.transform = Some(XfBox {
         rect: [x, y, x + w as f32, y + h as f32],
         m: geom::IDENTITY,
+        shape: MoveShape::Plain,
     });
     s.tool = Tool::Transform;
     s.tooling.memo.transform_asked = true;
+}
+
+/// A new layer above the active one, named `name`, made the active one.
+fn new_named_layer(e: &mut Engine, s: &mut State, name: &str) {
+    super::frames::apply(e, s, &Action::NewLayer);
+    let id = e.painter.active_layer();
+    if let Some(l) = e.painter.layers().iter().find(|l| l.id == id) {
+        let mut p = l.props.clone();
+        p.name = name.to_string();
+        e.painter.set_layer_props(id, p, false);
+    }
+    super::frames::sync(e, s);
 }
 
 /// Floats the clipboard where it was copied from (the layer unchanged until it's kept).
@@ -851,7 +1548,122 @@ fn paste_floating(e: &mut Engine, s: &mut State) -> bool {
     s.tooling.transform = Some(XfBox {
         rect: [x, y, x + c.w as f32, y + c.h as f32],
         m: geom::IDENTITY,
+        shape: MoveShape::Plain,
     });
+    true
+}
+
+/// Draws floating pasted pixels into the active layer distorted or warped (bilinear, one undo
+/// step), each piece through its projective map, and selects them there.
+fn put_float_shaped(e: &mut Engine, f: &super::Float, shape: MoveShape) -> bool {
+    let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
+    let (fw, fh) = (f.w as f32, f.h as f32);
+    let cells = match shape {
+        MoveShape::Plain => return put_float(e, f),
+        MoveShape::Distort(q) => vec![([0.0, 0.0, fw, fh], q)],
+        MoveShape::Warp(g) => geom::warp_cells(
+            [0.0, 0.0, fw, fh],
+            &geom::mesh_nodes(&g, geom::WARP_N),
+            geom::WARP_N,
+        ),
+    };
+    let mut layer = e.painter.layer_rgba(e.painter.active_layer());
+    if layer.len() != w * h * 4 {
+        return false;
+    }
+    let (iw, ih) = (f.w as i64, f.h as i64);
+    let get = |x: i64, y: i64| -> [f32; 4] {
+        if x < 0 || y < 0 || x >= iw || y >= ih {
+            return [0.0; 4];
+        }
+        let i = ((y * iw + x) * 4) as usize;
+        let a = f.rgba[i + 3] as f32 / 255.0;
+        [
+            f.rgba[i] as f32 * a,
+            f.rgba[i + 1] as f32 * a,
+            f.rgba[i + 2] as f32 * a,
+            a,
+        ]
+    };
+    let mut mask = vec![0u8; w * h];
+    for (src, q) in cells {
+        let Some(inv) = geom::h_invert(geom::box_to_quad(src, q)) else {
+            continue;
+        };
+        let x0 = q
+            .iter()
+            .map(|p| p.0)
+            .fold(f32::MAX, f32::min)
+            .floor()
+            .max(0.0) as usize;
+        let y0 = q
+            .iter()
+            .map(|p| p.1)
+            .fold(f32::MAX, f32::min)
+            .floor()
+            .max(0.0) as usize;
+        let x1 = (q
+            .iter()
+            .map(|p| p.0)
+            .fold(f32::MIN, f32::max)
+            .ceil()
+            .max(0.0) as usize)
+            .min(w);
+        let y1 = (q
+            .iter()
+            .map(|p| p.1)
+            .fold(f32::MIN, f32::max)
+            .ceil()
+            .max(0.0) as usize)
+            .min(h);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                if mask[y * w + x] != 0 {
+                    continue;
+                }
+                let Some((u, v)) = geom::h_apply(inv, x as f32 + 0.5, y as f32 + 0.5) else {
+                    continue;
+                };
+                // (only this piece's own pixels: the next piece draws its own)
+                if u < src[0] || v < src[1] || u >= src[2] || v >= src[3] {
+                    continue;
+                }
+                let (u, v) = (u - 0.5, v - 0.5);
+                let (iu, iv) = (u.floor(), v.floor());
+                let (tu, tv) = (u - iu, v - iv);
+                let (iu, iv) = (iu as i64, iv as i64);
+                let (p00, p10, p01, p11) = (
+                    get(iu, iv),
+                    get(iu + 1, iv),
+                    get(iu, iv + 1),
+                    get(iu + 1, iv + 1),
+                );
+                let mut p = [0f32; 4];
+                for k in 0..4 {
+                    p[k] = p00[k] * (1.0 - tu) * (1.0 - tv)
+                        + p10[k] * tu * (1.0 - tv)
+                        + p01[k] * (1.0 - tu) * tv
+                        + p11[k] * tu * tv;
+                }
+                if p[3] <= 1.0 / 255.0 {
+                    continue;
+                }
+                let top = [
+                    (p[0] / p[3]).round().clamp(0.0, 255.0) as u8,
+                    (p[1] / p[3]).round().clamp(0.0, 255.0) as u8,
+                    (p[2] / p[3]).round().clamp(0.0, 255.0) as u8,
+                    (p[3] * 255.0).round() as u8,
+                ];
+                let i = y * w + x;
+                over(&mut layer[i * 4..i * 4 + 4], &top);
+                mask[i] = 255;
+            }
+        }
+    }
+    if !put_layer(e, &layer) {
+        return false;
+    }
+    e.painter.set_selection(&mask, 0);
     true
 }
 
@@ -976,6 +1788,7 @@ fn xf_begin(e: &mut Engine, s: &mut State) -> bool {
     s.tooling.transform = Some(XfBox {
         rect: [b[0], b[1], b[2], b[3]],
         m: geom::IDENTITY,
+        shape: MoveShape::Plain,
     });
     true
 }
@@ -992,7 +1805,18 @@ fn xf_show(e: &mut Engine, s: &mut State) {
         s.tooling.transform = Some(XfBox {
             rect,
             m: geom::IDENTITY,
+            shape: MoveShape::Plain,
         });
+    }
+}
+
+/// The transform is distorted or warped as `shape` now (the GPU shows it in pieces).
+fn xf_set_shape(e: &mut Engine, s: &mut State, shape: MoveShape) {
+    if let Some(f) = &mut e.float {
+        f.shape = shape;
+    }
+    if let Some(b) = &mut s.tooling.transform {
+        b.shape = shape;
     }
 }
 
@@ -1006,7 +1830,11 @@ fn xf_set(e: &mut Engine, s: &mut State, m: Affine) {
 
 /// Keeps the transform (one undo step); the selection follows the pixels.
 fn xf_commit(e: &mut Engine, s: &mut State) {
-    if s.tooling.transform.take().is_none() {
+    let Some(b) = s.tooling.transform.take() else {
+        return;
+    };
+    if b.shape != MoveShape::Plain {
+        xf_commit_shaped(e, s, b);
         return;
     }
     if std::mem::take(&mut e.tools.pasting) {
@@ -1022,15 +1850,54 @@ fn xf_commit(e: &mut Engine, s: &mut State) {
     refresh_selection(e, s);
 }
 
+/// Keeps a distorted or warped transform (one undo step), drawn by the painter with the
+/// projective map or the warp's mesh, as the current app draws them. A paste is put down
+/// first and lifted again (its layer is a new one: only the paste is on it).
+fn xf_commit_shaped(e: &mut Engine, s: &mut State, b: XfBox) {
+    let pasted = std::mem::take(&mut e.tools.pasting);
+    let Some(f) = e.float.take() else {
+        return;
+    };
+    if pasted {
+        // (a paste: drawn onto its layer in its pieces, one step)
+        put_float_shaped(e, &f, b.shape);
+        e.tools.drag = Drag::None;
+        refresh_selection(e, s);
+        return;
+    }
+    let ok = match b.shape {
+        MoveShape::Distort(q) => e.painter.transform_preview_h(geom::box_to_quad(b.rect, q)),
+        MoveShape::Warp(g) => {
+            let nodes: Vec<f32> = geom::mesh_nodes(&g, geom::WARP_N)
+                .iter()
+                .flat_map(|p| [p.0, p.1])
+                .collect();
+            e.painter
+                .transform_preview_mesh(&nodes, geom::WARP_N, geom::WARP_N)
+        }
+        MoveShape::Plain => false,
+    };
+    if ok {
+        e.painter.transform_commit();
+    } else {
+        e.painter.transform_cancel();
+    }
+    e.tools.drag = Drag::None;
+    refresh_selection(e, s);
+}
+
 fn xf_cancel(e: &mut Engine, s: &mut State) {
     if s.tooling.transform.take().is_none() {
         return;
     }
     if std::mem::take(&mut e.tools.pasting) {
-        // a paste let go of: nothing was put down
-        e.float = None;
+        // a paste's move let go of: it goes down where it was pasted, on its layer (as the
+        // current app's, whose pasted layer has the pixels from the start)
+        if let Some(mut f) = e.float.take() {
+            f.m = geom::IDENTITY;
+            put_float(e, &f);
+        }
         e.tools.drag = Drag::None;
-        e.painter.deselect();
         refresh_selection(e, s);
         return;
     }
@@ -1075,8 +1942,11 @@ fn drag_map(s: &State, grab: Grab, from: (f32, f32), m0: Affine, to: (f32, f32))
     let b = XfBox {
         rect: b.rect,
         m: m0,
+        shape: MoveShape::Plain,
     };
     match grab {
+        // (a distort's or a warp's handles move their points, not the map)
+        Grab::Corner(_) | Grab::Point(_) | Grab::Whole => m0,
         Grab::Move => {
             let to = if s.tooling.shift {
                 // along one axis
@@ -1150,18 +2020,102 @@ fn flip(e: &mut Engine, s: &mut State, horizontally: bool) {
 // ---- symmetry ----
 
 fn set_symmetry(e: &mut Engine, s: &mut State, sym: Sym) {
-    s.tooling.symmetry = sym;
-    let mode = match sym {
+    s.tooling.guides.symmetry.mode = sym.mode().into();
+    painter_symmetry(e, s);
+}
+
+/// A guide's point that can be dragged (Move guides).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GuideHandle {
+    Vp(usize),
+    RulerA,
+    RulerB,
+    Centre,
+}
+
+/// The guides' points that can be moved, for those that are on.
+pub fn guide_handles(g: &guides::Guides) -> Vec<(GuideHandle, guides::Pt)> {
+    let mut out = Vec::new();
+    for (i, p) in g
+        .perspective
+        .vps
+        .iter()
+        .enumerate()
+        .take(g.perspective.points as usize)
+    {
+        out.push((GuideHandle::Vp(i), *p));
+    }
+    if g.ruler.on {
+        out.push((GuideHandle::RulerA, g.ruler.a));
+        out.push((GuideHandle::RulerB, g.ruler.b));
+    }
+    if guides::symmetry_on(g) {
+        out.push((GuideHandle::Centre, g.symmetry.c));
+    }
+    out
+}
+
+/// Move guides: a press on a guide's point drags it (whatever the tool); its moves and its
+/// release. Whether the press was the guides'.
+pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32)) -> bool {
+    match phase {
+        Phase::Down => {
+            if !s.tooling.move_guides {
+                return false;
+            }
+            let reach = HANDLE_REACH / s.view.zoom.max(1e-3);
+            let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+            let hit = guide_handles(&s.tooling.guides).into_iter().find(|(_, q)| {
+                // (a point off the canvas is taken by its handle on the edge)
+                let q = guides::edge_pin(*q, w, h, 12.0 / s.view.zoom.max(1e-3))
+                    .map_or(*q, |(at, _)| at);
+                (q[0] - p.0).hypot(q[1] - p.1) <= reach
+            });
+            let Some((handle, _)) = hit else {
+                return false;
+            };
+            e.tools.drag = Drag::Guide(handle);
+            true
+        }
+        Phase::Move | Phase::Up => {
+            let Drag::Guide(handle) = e.tools.drag else {
+                return false;
+            };
+            let g = &mut s.tooling.guides;
+            let to = [p.0, p.1];
+            match handle {
+                GuideHandle::Vp(i) => {
+                    if let Some(v) = g.perspective.vps.get_mut(i) {
+                        *v = to;
+                    }
+                }
+                GuideHandle::RulerA => g.ruler.a = to,
+                GuideHandle::RulerB => g.ruler.b = to,
+                GuideHandle::Centre => g.symmetry.c = to,
+            }
+            if phase == Phase::Up {
+                e.tools.drag = Drag::None;
+            }
+            painter_symmetry(e, s);
+            true
+        }
+    }
+}
+
+/// The painter's symmetry as the guides have it (its mode, copies and centre).
+fn painter_symmetry(e: &mut Engine, s: &State) {
+    let g = &s.tooling.guides.symmetry;
+    let mode = match s.tooling.symmetry() {
         Sym::Off => None,
         Sym::Vertical => Some(SymmetryMode::Vertical),
         Sym::Horizontal => Some(SymmetryMode::Horizontal),
         Sym::Both => Some(SymmetryMode::Quadrant),
+        Sym::Radial => Some(SymmetryMode::Radial(g.n.clamp(2.0, 24.0) as u32)),
     };
-    let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
     e.painter.set_symmetry(mode.map(|mode| Symmetry {
         mode,
-        cx: w / 2.0,
-        cy: h / 2.0,
+        cx: g.c[0],
+        cy: g.c[1],
     }));
 }
 

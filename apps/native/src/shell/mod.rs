@@ -4,6 +4,7 @@
 //! Each piece lives in its own file and has one job: draw itself in its region from the
 //! [`State`], change the state, and push [`crate::state::Action`]s.
 
+pub mod adjust_ui;
 pub mod brushes_ui;
 pub mod canvas;
 pub mod dialog;
@@ -54,7 +55,10 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         s.view.reset(canvas);
     }
     let mark = f.mark();
+    // (the Adjust panel's keys before the canvas tools': Escape puts the adjustment back)
+    adjust_ui::keys(f, s);
     canvas::overlays(f, r.canvas, s);
+    adjust_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
     panel::build(f, r.panel, s);
     strips::build(f, r.strip, s);
@@ -74,7 +78,7 @@ pub fn screen_state(name: &str) -> Option<State> {
     let mut s = match name {
         "home" => State::start(settings),
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
-        | "update" => {
+        | "update" | "adjust" | "guides" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -120,6 +124,28 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.dialogs.settings.section = if name == "settings-pen" { 1 } else { 2 };
         }
         "about" => s.dialogs.about.open = true,
+        // radial symmetry of 8 about a moved centre, a 2-point perspective, thirds
+        "guides" => {
+            let g = &mut s.tooling.guides;
+            g.symmetry.mode = "radial".into();
+            g.symmetry.n = 8.0;
+            g.symmetry.c = [700.0, 400.0];
+            g.composition.preset = "thirds".into();
+            s.tooling.guides_for = (1920, 1080);
+        }
+        // the Adjust panel, on Curves
+        "adjust" => {
+            s.adjust = Some(crate::shell::engine::adjust::AdjustUi {
+                kind: 1,
+                curves: [
+                    vec![(0.0, 0.0), (0.3, 0.2), (0.7, 0.85), (1.0, 1.0)],
+                    vec![(0.0, 0.0), (1.0, 1.0)],
+                    vec![(0.0, 0.0), (1.0, 1.0)],
+                    vec![(0.0, 0.0), (1.0, 1.0)],
+                ],
+                ..Default::default()
+            });
+        }
         // the update's corner card, a new version offered
         "update" => {
             s.update.can_install = true;
@@ -237,6 +263,7 @@ fn sync_moving(
         w: f.w,
         h: f.h,
         m: f.m,
+        shape: f.shape,
     });
     let moved = now != s.moving;
     s.moving = now;
@@ -913,7 +940,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             } else if pressed && !middle && engine_here(x, y, &s, &ui) {
                                 if let Some(e) = &mut eng {
                                     let p = sample(&s, x, y, 0.5, (0.0, 0.0), time_ms);
-                                    (s.tooling.shift, s.tooling.alt) = (shift, alt);
+                                    (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
+                                        (shift, alt, ctrl);
                                     e.pointer(&mut s, engine::Phase::Down, p);
                                     drew = true;
                                     drag = Drag::Engine;
@@ -1121,6 +1149,16 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 win.request_paste();
                                 continue;
                             }
+                            // Ctrl+V with another app's picture on the clipboard: it's pasted
+                            // as a new layer (as the current app's paste)
+                            if k.mods.ctrl
+                                && !k.mods.shift
+                                && k.name.eq_ignore_ascii_case("v")
+                                && win.clipboard_has_picture()
+                                && win.request_picture()
+                            {
+                                continue;
+                            }
                             if k.mods.ctrl && k.name.eq_ignore_ascii_case("z") {
                                 s.actions.push(if k.mods.shift {
                                     Action::Redo
@@ -1135,6 +1173,19 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 shift: k.mods.shift,
                                 alt: k.mods.alt,
                             });
+                        }
+                        InputEvent::PastePicture(bytes) => {
+                            if let Some(e) = &mut eng {
+                                engine::files::import_bytes(e, bytes);
+                            }
+                        }
+                        InputEvent::Dropped { paths, .. } => {
+                            if let Some(e) = &mut eng
+                                && !engine::files::dropped(e, &mut s, paths)
+                            {
+                                s.project.note =
+                                    "Drop a picture, a project or brush files here.".into();
+                            }
                         }
                         InputEvent::Paste(text) => {
                             // (one line: a code or a name)

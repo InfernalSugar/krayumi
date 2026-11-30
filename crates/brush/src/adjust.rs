@@ -156,6 +156,116 @@ fn lut_at(t: &[u8; 256], v: f32) -> f32 {
     (t[i] as f32 * (1.0 - k) + t[j] as f32 * k) / 255.0
 }
 
+/// The layer's pixels as floats into `px` (a picture `w` wide whose top left is canvas
+/// (x0, y0); rows it doesn't reach stay as they are): row by row, natively on every core.
+pub(crate) fn load_rows(orig: &TileMap, x0: i64, y0: i64, w: usize, px: &mut [[f32; 4]]) {
+    let row = |(ry, out): (usize, &mut [[f32; 4]])| {
+        let y = y0 + ry as i64;
+        let (ty, py) = (y.div_euclid(TS), y.rem_euclid(TS) as usize);
+        let x1 = x0 + w as i64;
+        let mut tx = x0.div_euclid(TS);
+        while tx * TS < x1 {
+            if let Some(t) = orig.get(&(tx as i32, ty as i32)) {
+                for (pxi, p) in t[py].iter().enumerate() {
+                    let x = tx * TS + pxi as i64;
+                    if x >= x0 && x < x1 {
+                        out[(x - x0) as usize] = p.map(|v| v as f32);
+                    }
+                }
+            }
+            tx += 1;
+        }
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        px.par_chunks_mut(w).enumerate().for_each(row);
+    }
+    #[cfg(target_arch = "wasm32")]
+    px.chunks_mut(w).enumerate().for_each(row);
+}
+
+/// Three box blurs (≈ Gaussian) of radius `r` over a `w` × `h` float picture, in place: each
+/// pass along every row, then down every column (each line on its own: natively on every
+/// core, the same sums in the same order, so the same pixels as one core makes).
+#[allow(clippy::needless_range_loop)]
+pub(crate) fn box_blur3(buf: &mut [[f32; 4]], w: usize, h: usize, r: usize) {
+    if w == 0 || h == 0 {
+        return;
+    }
+    let k = 1.0 / (2 * r + 1) as f32;
+    // one line (`n` long, its i-th pixel at `get(i)`), blurred into `tmp`
+    fn line(n: usize, r: usize, k: f32, get: impl Fn(usize) -> [f32; 4], tmp: &mut [[f32; 4]]) {
+        let mut sum = [0f32; 4];
+        for i in 0..=r.min(n - 1) {
+            let p = get(i);
+            for c in 0..4 {
+                sum[c] += p[c];
+            }
+        }
+        for i in 0..n {
+            tmp[i] = sum.map(|v| v * k);
+            if i + r + 1 < n {
+                let p = get(i + r + 1);
+                for c in 0..4 {
+                    sum[c] += p[c];
+                }
+            }
+            if i >= r {
+                let p = get(i - r);
+                for c in 0..4 {
+                    sum[c] -= p[c];
+                }
+            }
+        }
+    }
+    for _ in 0..3 {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use rayon::prelude::*;
+            buf.par_chunks_mut(w).for_each_init(
+                || vec![[0f32; 4]; w],
+                |tmp, row| {
+                    line(w, r, k, |i| row[i], tmp);
+                    row.copy_from_slice(&tmp[..w]);
+                },
+            );
+            // (columns: each written by one thread only)
+            struct Shared(*mut [f32; 4]);
+            unsafe impl Sync for Shared {}
+            unsafe impl Send for Shared {}
+            let base = Shared(buf.as_mut_ptr());
+            let base = &base;
+            (0..w).into_par_iter().for_each_init(
+                || vec![[0f32; 4]; h],
+                |tmp, x| {
+                    // SAFETY: column x is read and written by this call alone, inside the buffer
+                    let at = |y: usize| unsafe { *base.0.add(y * w + x) };
+                    line(h, r, k, at, tmp);
+                    for (y, v) in tmp.iter().enumerate().take(h) {
+                        unsafe { *base.0.add(y * w + x) = *v };
+                    }
+                },
+            );
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut tmp = vec![[0f32; 4]; w.max(h)];
+            for y in 0..h {
+                let row = &mut buf[y * w..(y + 1) * w];
+                line(w, r, k, |i| row[i], &mut tmp);
+                row.copy_from_slice(&tmp[..w]);
+            }
+            for x in 0..w {
+                line(h, r, k, |y| buf[y * w + x], &mut tmp);
+                for y in 0..h {
+                    buf[y * w + x] = tmp[y];
+                }
+            }
+        }
+    }
+}
+
 /// Three box blurs (≈ Gaussian) of the premultiplied layer, over the area the
 /// paint can spread to.
 #[allow(clippy::needless_range_loop)]
@@ -179,103 +289,44 @@ fn blur_map(orig: &TileMap, radius: f32, w: u32, h: u32) -> TileMap {
     }
     let (rw, rh) = ((x1 - x0) as usize, (y1 - y0) as usize);
     let mut buf = vec![[0f32; 4]; rw * rh];
-    for (&(tx, ty), t) in orig {
+    load_rows(orig, x0, y0, rw, &mut buf);
+    box_blur3(&mut buf, rw, rh, r as usize);
+    let keys: Vec<(i64, i64)> = ((y0 / TS)..=((y1 - 1) / TS))
+        .flat_map(|ty| ((x0 / TS)..=((x1 - 1) / TS)).map(move |tx| (tx, ty)))
+        .collect();
+    let buf = &buf;
+    let one = |(tx, ty): (i64, i64)| {
+        let mut t = empty_tile();
+        let mut any = false;
         for py in 0..TILE_SIZE {
             for px in 0..TILE_SIZE {
-                let (x, y) = (tx as i64 * TS + px as i64, ty as i64 * TS + py as i64);
+                let (x, y) = (tx * TS + px as i64, ty * TS + py as i64);
                 if x >= x0 && x < x1 && y >= y0 && y < y1 {
-                    let p = t[py][px];
-                    buf[(y - y0) as usize * rw + (x - x0) as usize] =
-                        [p[0] as f32, p[1] as f32, p[2] as f32, p[3] as f32];
+                    let v = buf[(y - y0) as usize * rw + (x - x0) as usize];
+                    let a = v[3].round().clamp(0.0, 32768.0) as u16;
+                    if a > 0 {
+                        any = true;
+                        // premultiplied: colour never exceeds alpha
+                        t[py][px] = [
+                            (v[0].round() as u16).min(a),
+                            (v[1].round() as u16).min(a),
+                            (v[2].round() as u16).min(a),
+                            a,
+                        ];
+                    }
                 }
             }
         }
+        any.then_some(((tx as i32, ty as i32), t))
+    };
+    // (each tile on its own: natively on every core)
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        keys.into_par_iter().filter_map(one).collect()
     }
-    let mut tmp = vec![[0f32; 4]; rw.max(rh)];
-    let k = 1.0 / (2 * r + 1) as f32;
-    for _ in 0..3 {
-        // rows
-        for y in 0..rh {
-            let row = &mut buf[y * rw..(y + 1) * rw];
-            let mut sum = [0f32; 4];
-            for x in 0..=(r as usize).min(rw - 1) {
-                for c in 0..4 {
-                    sum[c] += row[x][c];
-                }
-            }
-            for x in 0..rw {
-                tmp[x] = sum.map(|v| v * k);
-                let add = x + r as usize + 1;
-                if add < rw {
-                    for c in 0..4 {
-                        sum[c] += row[add][c];
-                    }
-                }
-                if x >= r as usize {
-                    for c in 0..4 {
-                        sum[c] -= row[x - r as usize][c];
-                    }
-                }
-            }
-            row.copy_from_slice(&tmp[..rw]);
-        }
-        // columns
-        for x in 0..rw {
-            let mut sum = [0f32; 4];
-            for y in 0..=(r as usize).min(rh - 1) {
-                for c in 0..4 {
-                    sum[c] += buf[y * rw + x][c];
-                }
-            }
-            for y in 0..rh {
-                tmp[y] = sum.map(|v| v * k);
-                let add = y + r as usize + 1;
-                if add < rh {
-                    for c in 0..4 {
-                        sum[c] += buf[add * rw + x][c];
-                    }
-                }
-                if y >= r as usize {
-                    for c in 0..4 {
-                        sum[c] -= buf[(y - r as usize) * rw + x][c];
-                    }
-                }
-            }
-            for y in 0..rh {
-                buf[y * rw + x] = tmp[y];
-            }
-        }
-    }
-    let mut out = TileMap::new();
-    for ty in (y0 / TS)..=((y1 - 1) / TS) {
-        for tx in (x0 / TS)..=((x1 - 1) / TS) {
-            let mut t = empty_tile();
-            let mut any = false;
-            for py in 0..TILE_SIZE {
-                for px in 0..TILE_SIZE {
-                    let (x, y) = (tx * TS + px as i64, ty * TS + py as i64);
-                    if x >= x0 && x < x1 && y >= y0 && y < y1 {
-                        let v = buf[(y - y0) as usize * rw + (x - x0) as usize];
-                        let a = v[3].round().clamp(0.0, 32768.0) as u16;
-                        if a > 0 {
-                            any = true;
-                            // premultiplied: colour never exceeds alpha
-                            t[py][px] = [
-                                (v[0].round() as u16).min(a),
-                                (v[1].round() as u16).min(a),
-                                (v[2].round() as u16).min(a),
-                                a,
-                            ];
-                        }
-                    }
-                }
-            }
-            if any {
-                out.insert((tx as i32, ty as i32), t);
-            }
-        }
-    }
-    out
+    #[cfg(target_arch = "wasm32")]
+    keys.into_iter().filter_map(one).collect()
 }
 
 /// Run `f(x, y, original pixel, new pixel) → pixel` over `keys`; tiles that end up
@@ -285,10 +336,10 @@ pub(crate) fn finish(
     src: &TileMap,
     keys: impl Iterator<Item = TileKey>,
     area: &Area<'_>,
-    f: impl Fn(i64, i64, [u16; 4]) -> [u16; 4],
+    f: impl Fn(i64, i64, [u16; 4]) -> [u16; 4] + Sync,
 ) -> TileMap {
-    let mut out = TileMap::new();
-    for key in keys {
+    // each tile on its own (natively on every core): from the original's and the source's
+    let one = |key: TileKey| -> Option<(TileKey, Box<crate::TilePixels>)> {
         let o = orig.get(&key);
         let s = src.get(&key);
         let mut t = empty_tile();
@@ -312,25 +363,28 @@ pub(crate) fn finish(
                 t[py][px] = p;
             }
         }
-        if any {
-            out.insert(key, t);
-        }
+        any.then_some((key, t))
+    };
+    let keys: Vec<TileKey> = keys.collect();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        keys.into_par_iter().filter_map(one).collect()
     }
-    out
+    #[cfg(target_arch = "wasm32")]
+    keys.into_iter().filter_map(one).collect()
 }
 
 /// The layer with `a` applied.
 pub fn adjust_tiles(orig: &TileMap, a: &ColourAdjust, area: &Area<'_>) -> TileMap {
-    let src = if a.blur >= 1.0 {
-        blur_map(orig, a.blur, area.width, area.height)
-    } else {
-        orig.clone()
-    };
+    // (read from the original as it is when there's no blur: no copy of the layer)
+    let blurred = (a.blur >= 1.0).then(|| blur_map(orig, a.blur, area.width, area.height));
+    let src = blurred.as_ref().unwrap_or(orig);
     let colour = a.recolours();
     let mut keys: Vec<TileKey> = src.keys().chain(orig.keys()).copied().collect();
     keys.sort_unstable();
     keys.dedup();
-    finish(orig, &src, keys.into_iter(), area, |_, _, p| {
+    finish(orig, src, keys.into_iter(), area, |_, _, p| {
         if !colour || p[3] == 0 {
             return p;
         }

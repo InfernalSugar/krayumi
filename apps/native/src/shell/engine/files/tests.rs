@@ -418,7 +418,12 @@ fn round_trip_keeps_everything() {
     assert_eq!(m.extra["scene"], 1);
     assert_eq!(m.extra["cut"], 1);
     assert_eq!(m.extra["color"], "#d2691e");
-    assert_eq!(m.extra["guides"], serde_json::json!([1, 2]));
+    // (the guides are the app's own now: written as the current app keeps them)
+    assert!(
+        m.extra["guides"]["grid"].is_object(),
+        "{}",
+        m.extra["guides"]
+    );
     // every drawing the scenes show is an app drawing ("D<n>") with pixels
     for c in m.timeline.scenes.iter().flat_map(|s| &s.cuts) {
         for t in c.tracks.values() {
@@ -1349,4 +1354,38 @@ fn stages_are_saved_and_opened_again() {
     let id = s2.sheet.tracks[i].layer;
     assert_eq!(s2.stages.get(&id).map(String::as_str), Some("tiedown"));
     assert_eq!(s2.stages.len(), 1);
+}
+
+/// The guides and drawing assist go into the file as the current app keeps them
+/// (`extra.guides`, `extra.assistLayers`) and come back with it.
+#[test]
+fn guides_are_saved_and_opened_again() {
+    let d = dir("guides");
+    let (mut e, mut s) = engine();
+    let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+    let mut g = crate::shell::engine::tools::guides::with_perspective(&s.tooling.guides, 2, w, h);
+    g.grid.on = true;
+    g.grid.kind = "isometric".into();
+    g.symmetry.mode = "radial".into();
+    g.symmetry.n = 8.0;
+    g.composition.preset = "spiral".into();
+    g.perspective.vps[0] = [12.0, 34.0];
+    s.tooling.guides = g.clone();
+    s.tooling.guides_for = (e.painter.width(), e.painter.height());
+    let layer = s.sheet.tracks[1].layer;
+    let name = s.layers[1].name.clone();
+    s.tooling.assist = vec![layer];
+    let out = d.join("guided.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = ppstudio::Project::open(&out).unwrap();
+    assert_eq!(p.manifest.extra["guides"]["grid"]["kind"], "isometric");
+    assert_eq!(
+        p.manifest.extra["assistLayers"].as_array().map(|a| a.len()),
+        Some(1)
+    );
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    assert_eq!(s2.tooling.guides, g);
+    let i = s2.layers.iter().position(|l| l.name == name).unwrap();
+    assert_eq!(s2.tooling.assist, vec![s2.sheet.tracks[i].layer]);
 }

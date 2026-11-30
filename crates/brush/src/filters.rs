@@ -141,20 +141,7 @@ impl Buf {
         }
         let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
         let mut px = vec![[0f32; 4]; w * h];
-        for (&(tx, ty), t) in orig {
-            for (py, row) in t.iter().enumerate() {
-                let y = ty as i64 * TS + py as i64;
-                if y < y0 || y >= y1 {
-                    continue;
-                }
-                for (pxi, p) in row.iter().enumerate() {
-                    let x = tx as i64 * TS + pxi as i64;
-                    if x >= x0 && x < x1 {
-                        px[(y - y0) as usize * w + (x - x0) as usize] = p.map(|v| v as f32);
-                    }
-                }
-            }
-        }
+        crate::adjust::load_rows(orig, x0, y0, w, &mut px);
         Some(Buf { x0, y0, w, h, px })
     }
 
@@ -183,95 +170,55 @@ impl Buf {
     }
 
     /// A new picture over the same box: `f(x, y)` for each pixel.
-    fn map(&self, f: impl Fn(i64, i64) -> [f32; 4]) -> Buf {
-        let mut px = Vec::with_capacity(self.px.len());
-        for y in 0..self.h {
-            for x in 0..self.w {
-                px.push(f(self.x0 + x as i64, self.y0 + y as i64));
+    fn map(&self, f: impl Fn(i64, i64) -> [f32; 4] + Sync) -> Buf {
+        let mut px = vec![[0f32; 4]; self.px.len()];
+        let row = |(y, out): (usize, &mut [[f32; 4]])| {
+            for (x, p) in out.iter_mut().enumerate() {
+                *p = f(self.x0 + x as i64, self.y0 + y as i64);
             }
+        };
+        // (each row on its own: natively on every core)
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use rayon::prelude::*;
+            px.par_chunks_mut(self.w).enumerate().for_each(row);
         }
+        #[cfg(target_arch = "wasm32")]
+        px.chunks_mut(self.w).enumerate().for_each(row);
         Buf { px, ..*self }
     }
 
     /// Three box blurs (≈ Gaussian) of radius `r` px, in place.
-    #[allow(clippy::needless_range_loop)]
     fn blur(&mut self, r: usize) {
-        let (w, h) = (self.w, self.h);
-        let mut tmp = vec![[0f32; 4]; w.max(h)];
-        let k = 1.0 / (2 * r + 1) as f32;
-        let buf = &mut self.px;
-        for _ in 0..3 {
-            for y in 0..h {
-                let row = &mut buf[y * w..(y + 1) * w];
-                let mut sum = [0f32; 4];
-                for x in 0..=r.min(w - 1) {
-                    for c in 0..4 {
-                        sum[c] += row[x][c];
-                    }
-                }
-                for x in 0..w {
-                    tmp[x] = sum.map(|v| v * k);
-                    if x + r + 1 < w {
-                        for c in 0..4 {
-                            sum[c] += row[x + r + 1][c];
-                        }
-                    }
-                    if x >= r {
-                        for c in 0..4 {
-                            sum[c] -= row[x - r][c];
-                        }
-                    }
-                }
-                row.copy_from_slice(&tmp[..w]);
-            }
-            for x in 0..w {
-                let mut sum = [0f32; 4];
-                for y in 0..=r.min(h - 1) {
-                    for c in 0..4 {
-                        sum[c] += buf[y * w + x][c];
-                    }
-                }
-                for y in 0..h {
-                    tmp[y] = sum.map(|v| v * k);
-                    if y + r + 1 < h {
-                        for c in 0..4 {
-                            sum[c] += buf[(y + r + 1) * w + x][c];
-                        }
-                    }
-                    if y >= r {
-                        for c in 0..4 {
-                            sum[c] -= buf[(y - r) * w + x][c];
-                        }
-                    }
-                }
-                for y in 0..h {
-                    buf[y * w + x] = tmp[y];
-                }
-            }
-        }
+        crate::adjust::box_blur3(&mut self.px, self.w, self.h, r);
     }
 
     /// Back to tiles (empty ones left out).
     fn tiles(&self) -> TileMap {
-        let mut out = TileMap::new();
         let (x1, y1) = (self.x0 + self.w as i64, self.y0 + self.h as i64);
-        for ty in (self.y0 / TS)..=((y1 - 1) / TS) {
-            for tx in (self.x0 / TS)..=((x1 - 1) / TS) {
-                let mut t = empty_tile();
-                let mut any = false;
-                for (py, row) in t.iter_mut().enumerate() {
-                    for (pxi, p) in row.iter_mut().enumerate() {
-                        let v = self.at(tx * TS + pxi as i64, ty * TS + py as i64);
-                        *p = to_px(v);
-                        any |= p[3] > 0;
-                    }
-                }
-                if any {
-                    out.insert((tx as i32, ty as i32), t);
+        let keys: Vec<(i64, i64)> = ((self.y0 / TS)..=((y1 - 1) / TS))
+            .flat_map(|ty| ((self.x0 / TS)..=((x1 - 1) / TS)).map(move |tx| (tx, ty)))
+            .collect();
+        let one = |(tx, ty): (i64, i64)| {
+            let mut t = empty_tile();
+            let mut any = false;
+            for (py, row) in t.iter_mut().enumerate() {
+                for (pxi, p) in row.iter_mut().enumerate() {
+                    let v = self.at(tx * TS + pxi as i64, ty * TS + py as i64);
+                    *p = to_px(v);
+                    any |= p[3] > 0;
                 }
             }
+            any.then_some(((tx as i32, ty as i32), t))
+        };
+        // (each tile on its own: natively on every core)
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use rayon::prelude::*;
+            keys.into_par_iter().filter_map(one).collect()
         }
-        out
+        #[cfg(target_arch = "wasm32")]
+        keys.into_iter().filter_map(one).collect()
     }
 }
 

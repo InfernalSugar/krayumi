@@ -1,0 +1,47 @@
+{
+  "colour_then_filter": {
+    "applied_differs_from_before_px": 5217,
+    "pass": true,
+    "undo_differs_from_before_px": 0,
+    "undone_vs_each_preview_px": [
+      7790,
+      5217
+    ]
+  },
+  "filter_then_colour": {
+    "applied_differs_from_before_px": 7790,
+    "pass": true,
+    "undo_differs_from_before_px": 0,
+    "undone_vs_each_preview_px": [
+      5217,
+      7790
+    ]
+  },
+  "one_preview": {
+    "applied_differs_from_before_px": 7790,
+    "pass": true,
+    "undo_differs_from_before_px": 0,
+    "undone_vs_each_preview_px": [
+      7790
+    ]
+  },
+  "three_kinds": {
+    "applied_differs_from_before_px": 7796,
+    "pass": true,
+    "undo_differs_from_before_px": 0,
+    "undone_vs_each_preview_px": [
+      7793,
+      7793,
+      7796
+    ]
+  },
+  "two_previews_same_kind": {
+    "applied_differs_from_before_px": 13251,
+    "pass": true,
+    "undo_differs_from_before_px": 0,
+    "undone_vs_each_preview_px": [
+      7790,
+      13251
+    ]
+  }
+}

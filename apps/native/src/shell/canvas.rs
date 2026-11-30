@@ -7,7 +7,7 @@ use krayumi_ui::ui::{Frame, Rect, id};
 
 use crate::shell::engine::frames::cuts::Camera;
 use crate::shell::view::View;
-use crate::state::{Action, State, Workspace};
+use crate::state::{Action, State, Tool, Workspace};
 
 // (the theme's colours: light or dark, as Settings says)
 fn desk() -> [f32; 4] {
@@ -54,8 +54,21 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
         )
         .radius(24.0),
     );
-    // pixels being moved, over the document (the GPU moves them; nothing is redrawn)
+    // pixels being moved, over the document (the GPU moves them; nothing is redrawn):
+    // distorted or warped, in projective pieces
     if let Some(mv) = s.moving
+        && mv.shape != crate::shell::view::MoveShape::Plain
+    {
+        for (rect, h, src) in v.moving_pieces(inner, r, &mv) {
+            f.put(Quad::second_projective(
+                rect,
+                h,
+                src,
+                [mv.w as f32, mv.h as f32],
+                v.zoom >= 2.0,
+            ));
+        }
+    } else if let Some(mv) = s.moving
         && let Some(map) = v.moving_affine(inner, 1.0, &mv)
     {
         f.put(
@@ -162,8 +175,168 @@ fn played(f: &mut Frame, r: Rect, inner: Rect, s: &State, v: View, cam: Camera) 
     }
 }
 
+/// The rulers: a strip along the card's top and left, numbered in Settings' units.
+fn rulers(f: &mut Frame, card: Rect, s: &State) {
+    use crate::shell::engine::tools::guides::ruler_ticks;
+    let t = f.theme();
+    let inner = card.inset(12.0);
+    let v = s.view;
+    let (x0, y0) = v.to_screen(inner, 0.0, 0.0);
+    let (x1, y1) = v.to_screen(inner, 1.0, 1.0);
+    let (sx, sy) = (x1 - x0, y1 - y0);
+    const W: f32 = 20.0;
+    let (unit, ppi) = (s.settings.units.as_str(), s.settings.ppi);
+    let bg = krayumi_ui::theme::alpha(t.card, 0.92);
+    f.put(Quad::rect(inner.x, inner.y, inner.w, W, bg));
+    f.put(Quad::rect(inner.x, inner.y, W, inner.h, bg));
+    let ink = krayumi_ui::theme::alpha(t.ink, 0.7);
+    for (at, label) in ruler_ticks(x0 - inner.x, sx, inner.w, unit, ppi, 60.0) {
+        let x = inner.x + at;
+        if x < inner.x + W {
+            continue;
+        }
+        let h = if label.is_some() { W * 0.6 } else { W * 0.3 };
+        f.put(Quad::rect(x, inner.y + W - h, 1.0, h, ink));
+        if let Some(l) = label {
+            let lt = f.lay_out(&l, &Style::body(10.0, ink).weight(600), None);
+            f.put_text(&lt, x + 3.0, inner.y + 1.0);
+        }
+    }
+    for (at, label) in ruler_ticks(y0 - inner.y, sy, inner.h, unit, ppi, 60.0) {
+        let y = inner.y + at;
+        if y < inner.y + W {
+            continue;
+        }
+        let w = if label.is_some() { W * 0.6 } else { W * 0.3 };
+        f.put(Quad::rect(inner.x + W - w, y, w, 1.0, ink));
+        if let Some(l) = label {
+            let lt = f.lay_out(&l, &Style::body(10.0, ink).weight(600), None);
+            f.put_text(&lt, inner.x + 2.0, y + 2.0);
+        }
+    }
+}
+
+/// What the pill says (for the checks).
+#[cfg(test)]
+pub fn pill_of(s: &State) -> (String, String, &'static str) {
+    pill(s)
+}
+
 /// What the pill says in each workspace: its title, its line, its button's name.
 fn pill(s: &State) -> (String, String, &'static str) {
+    // the selection tools: which, and how they select
+    let t = &s.tooling;
+    let mode = ["New", "Add", "Subtract", "Intersect"][t.select_mode.min(3) as usize];
+    match s.tool {
+        Tool::Select => {
+            let shape = if t.ellipse {
+                "Ellipse select"
+            } else {
+                "Rectangle select"
+            };
+            return (shape.into(), mode.into(), "Selection settings");
+        }
+        Tool::Wand => {
+            return (
+                "Magic wand".into(),
+                format!(
+                    "{mode} · {}%{}",
+                    (t.wand_tolerance * 100.0).round(),
+                    if t.wand_contiguous {
+                        ""
+                    } else {
+                        " · colour range"
+                    }
+                ),
+                "Selection settings",
+            );
+        }
+        Tool::Lasso if s.workspace != Workspace::Colour => {
+            return ("Lasso select".into(), mode.into(), "Selection settings");
+        }
+        Tool::Smudge => {
+            return (
+                format!(
+                    "Smudge · {}",
+                    crate::shell::engine::brushes::name(s.paint_brush())
+                ),
+                format!("strength {}%", (t.smudge_strength * 100.0).round()),
+                "Smudge settings",
+            );
+        }
+        Tool::Clone => {
+            let how = if t.clone_from.is_none() || t.clone_setting {
+                "Alt+click to set the source".to_string()
+            } else {
+                [
+                    t.clone_aligned.then_some("aligned"),
+                    t.clone_all_layers.then_some("all layers"),
+                    t.clone_heal.then_some("heal"),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · ")
+            };
+            return ("Clone".into(), how, "Clone settings");
+        }
+        Tool::Measure => {
+            let how = t
+                .measure
+                .map(crate::shell::engine::tools::measure_text)
+                .unwrap_or_else(|| "Drag to measure · Shift: 15° steps".into());
+            // (no settings: no button)
+            return ("Measure".into(), how, "");
+        }
+        Tool::Pen => {
+            let n = t.pen.anchors.len();
+            let how = match n {
+                0 => "Click for corners, drag for curves".to_string(),
+                _ if t.pen.closed => format!("{n} points, closed · Enter: stroke"),
+                _ => format!("{n} point{} · Enter: stroke", if n == 1 { "" } else { "s" }),
+            };
+            return ("Pen path".into(), how, "Pen path settings");
+        }
+        Tool::Gradient => {
+            return (
+                if t.gradient_radial {
+                    "Radial gradient"
+                } else {
+                    "Linear gradient"
+                }
+                .into(),
+                if t.gradient_end.is_some() {
+                    "to a colour · Shift: 45° steps"
+                } else {
+                    "to see-through · Shift: 45° steps"
+                }
+                .into(),
+                "Gradient settings",
+            );
+        }
+        Tool::Liquify => {
+            return (
+                "Liquify".into(),
+                format!(
+                    "size {} · strength {}%",
+                    t.liquify_size.round(),
+                    (t.liquify_strength * 100.0).round()
+                ),
+                "Liquify settings",
+            );
+        }
+        Tool::Transform => {
+            use crate::shell::view::MoveShape;
+            let how = match t.transform.map(|b| b.shape) {
+                Some(MoveShape::Distort(_)) => "Distort: drag a corner",
+                Some(MoveShape::Warp(_)) => "Warp: drag the grid's points",
+                Some(MoveShape::Plain) => "Move, scale, turn · Ctrl+drag a corner: distort",
+                None => "Nothing to move",
+            };
+            return ("Transform".into(), how.into(), "Transform settings");
+        }
+        _ => {}
+    }
     match s.workspace {
         Workspace::Colour => (
             format!("Fill: {}", s.colour_name),
@@ -222,29 +395,40 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     if let Some(item) = s.header.view_item.take() {
         view_item(s, card, &item);
     }
+    // rulers along the top and the left (while the view isn't turned), in Settings' units
+    if s.settings.rulers && s.view.angle.abs() < 1e-4 {
+        rulers(f, card, s);
+    }
     // the pill
     let (title, line, button) = pill(s);
     let tl = f.lay_out(&title, &Style::display(15.0, t.ink).weight(600), None);
     let ll = f.lay_out(&line, &Style::body(13.0, subtle()).weight(600), None);
     let h = 44.0;
-    let w = 14.0 + tl.width + 8.0 + ll.width + 8.0 + 32.0 + 8.0;
+    let has_button = !button.is_empty();
+    let w = 14.0 + tl.width + 8.0 + ll.width + if has_button { 8.0 + 32.0 + 8.0 } else { 14.0 };
     let (x, y) = (card.x + 16.0, card.y + 14.0);
     f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
     f.put_text(&tl, x + 14.0, y + (h - tl.height) / 2.0);
     f.put_text(&ll, x + 14.0 + tl.width + 8.0, y + (h - ll.height) / 2.0);
     let b = Rect::new(x + w - 8.0 - 32.0, y + 6.0, 32.0, 32.0);
-    let res = f.interact(id("canvas/pill"), b);
-    f.put(
-        Quad::rect(
-            b.x,
-            b.y,
-            b.w,
-            b.h,
-            if res.hovered { tablist() } else { t.card },
-        )
-        .radius(16.0),
-    );
-    f.icon_stroked(SETTINGS, b.x + 7.0, b.y + 7.0, 18.0, t.ink, 2.2);
+    let res = if has_button {
+        f.interact(id("canvas/pill"), b)
+    } else {
+        Default::default()
+    };
+    if has_button {
+        f.put(
+            Quad::rect(
+                b.x,
+                b.y,
+                b.w,
+                b.h,
+                if res.hovered { tablist() } else { t.card },
+            )
+            .radius(16.0),
+        );
+        f.icon_stroked(SETTINGS, b.x + 7.0, b.y + 7.0, 18.0, t.ink, 2.2);
+    }
     if res.clicked {
         s.actions.push(Action::Other(button.into()));
     }
@@ -342,6 +526,12 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     if let Some(item) = picked
         && !view_item(s, card, &item)
     {
+        // (Guides: their settings, under the pill)
+        let item = if item == "Guides" {
+            "Guides settings".to_string()
+        } else {
+            item
+        };
         s.actions.push(Action::Other(item));
     }
     // the brush's size keys (not while typing): ] bigger, [ smaller (×1.25, as the current

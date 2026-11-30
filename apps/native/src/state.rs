@@ -53,7 +53,21 @@ pub enum Tool {
     Fill,
     Lasso,
     Select,
+    /// the magic wand (W): a click selects the area of a similar colour
+    Wand,
     Transform,
+    /// liquify (K): drags push the pixels around
+    Liquify,
+    /// smudge (S): the brush pushes the paint on the layer instead of laying colour
+    Smudge,
+    /// clone / heal (J): the brush copies the picture from a source (Alt+click sets it)
+    Clone,
+    /// gradient (Shift+G): a drag lays a linear or radial gradient
+    Gradient,
+    /// pen path (P): corners and smooth handles, then stroked with the brush or filled
+    Pen,
+    /// measure: a drag shows its length and angle
+    Measure,
     Eyedropper,
     Text,
     Shape,
@@ -209,6 +223,8 @@ pub struct State {
     /// this opacity (0.05–1), in non-photo blue (a view: never exported)
     pub table_stage: Option<String>,
     pub table_opacity: f32,
+    /// Adjust the layer (Ctrl+U): the panel's settings while it's open
+    pub adjust: Option<crate::shell::engine::adjust::AdjustUi>,
     /// the update offered, its download (the corner card)
     pub update: crate::shell::update_ui::UpdateUi,
     /// the timeline's frame width (its zoom), logical pixels
@@ -406,6 +422,7 @@ impl State {
             table_stage: None,
             table_opacity: 0.5,
             update: Default::default(),
+            adjust: None,
             frame_width: 22.0,
             // (as the sheet has them: Clean's six drawings, frame 15 on drawing 3)
             drawings: 6,
