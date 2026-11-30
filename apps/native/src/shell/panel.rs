@@ -158,6 +158,8 @@ pub enum Content {
     Sheet,
     /// the reference pictures
     Reference,
+    /// every step, to go back to
+    History,
 }
 
 /// The exposure sheet's column picked: the action or dialogue notes, or a layer (its index).
@@ -192,6 +194,7 @@ pub fn tabs_for(w: Workspace) -> &'static [(&'static str, Content)] {
             ("Colour", Content::Colour),
             ("Layer", Content::Layers),
             ("Reference", Content::Reference),
+            ("History", Content::History),
         ],
         Workspace::Animate => &[
             ("Colour", Content::Colour),
@@ -199,12 +202,14 @@ pub fn tabs_for(w: Workspace) -> &'static [(&'static str, Content)] {
             ("Layer", Content::Layers),
             ("Sheet", Content::Sheet),
             ("Reference", Content::Reference),
+            ("History", Content::History),
         ],
         Workspace::Colour => &[
             ("Colour", Content::Colour),
             ("Brushes", Content::Brushes),
             ("Layer", Content::Layers),
             ("Reference", Content::Reference),
+            ("History", Content::History),
         ],
         Workspace::Review => &[],
     }
@@ -245,6 +250,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         Content::Notes => notes(f, body, s),
         Content::Sheet => sheet(f, body, s),
         Content::Reference => crate::shell::refs::panel(f, body, s),
+        Content::History => crate::shell::history_ui::panel(f, body, s),
     }
     menus(f, s);
 }
@@ -2617,19 +2623,32 @@ mod tests {
     #[test]
     fn tabs_follow_the_workspace() {
         let names = |w| tabs_for(w).iter().map(|t| t.0).collect::<Vec<_>>();
-        assert_eq!(names(Workspace::Draw), ["Brushes", "Colour", "Layer"]);
+        assert_eq!(
+            names(Workspace::Draw),
+            ["Brushes", "Colour", "Layer", "Reference", "History"]
+        );
         assert_eq!(
             names(Workspace::Animate),
-            ["Colour", "Brushes", "Layer", "Sheet"]
+            [
+                "Colour",
+                "Brushes",
+                "Layer",
+                "Sheet",
+                "Reference",
+                "History"
+            ]
         );
-        assert_eq!(names(Workspace::Colour), ["Colour", "Brushes", "Layer"]);
+        assert_eq!(
+            names(Workspace::Colour),
+            ["Colour", "Brushes", "Layer", "Reference", "History"]
+        );
         assert!(names(Workspace::Review).is_empty());
         let mut s = State::demo();
         s.workspace = Workspace::Review;
         assert_eq!(content(&s), Content::Notes);
         s.workspace = Workspace::Draw;
         s.panel_tab[Workspace::Draw.index()] = 9; // out of range: the last tab
-        assert_eq!(content(&s), Content::Layers);
+        assert_eq!(content(&s), Content::History);
     }
 
     #[test]

@@ -503,6 +503,23 @@ impl Engine {
     /// Once a loop, before drawing: playback and anything else that moves with time.
     /// Returns whether the picture changed.
     pub fn tick(&mut self, s: &mut State, now: std::time::Instant) -> bool {
+        // the undo steps kept, as Settings says; the history as the History panel lists it
+        let want = s.settings.undo_steps as usize;
+        if self.painter.undo_limit() != want {
+            self.painter.set_undo_limit(want);
+        }
+        let (done, undone) = self.painter.history_steps();
+        let name = |(kind, note): (&'static str, u32)| -> String {
+            if strokelog::StrokeLog::is_note(note) {
+                "Stroke".into()
+            } else if lines::Lines::is_note(note) {
+                "Strokes edited".into()
+            } else {
+                kind.into()
+            }
+        };
+        s.tooling.history_done = done.len();
+        s.tooling.history = done.into_iter().chain(undone).map(name).collect();
         // the pen rested at the end of a stroke: it snaps to a shape
         let snapped = match self.shape.rest {
             Some((t, _))

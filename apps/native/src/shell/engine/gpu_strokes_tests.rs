@@ -861,3 +861,36 @@ fn a_snapped_rectangle_s_corner_drags() {
         "undo put it back: {far:?}"
     );
 }
+
+#[test]
+fn the_history_lists_the_steps_and_keeps_as_many_as_set() {
+    let (mut e, mut s) = engine(None);
+    for k in 0..3 {
+        stroke(&mut e, &s, 100.0 + k as f32 * 120.0, false);
+    }
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.tooling.history_done, 3);
+    assert_eq!(s.tooling.history, ["Stroke", "Stroke", "Stroke"]);
+    // a click on the first step: undone back to just after it
+    for _ in 0..2 {
+        e.apply(&mut s, &crate::state::Action::Undo);
+    }
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.tooling.history_done, 1);
+    assert_eq!(
+        s.tooling.history.len(),
+        3,
+        "the undone steps are still listed"
+    );
+    e.apply(&mut s, &crate::state::Action::Redo);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.tooling.history_done, 2);
+    // as many steps as the setting keeps
+    s.settings.undo_steps = 10;
+    for k in 0..14 {
+        stroke(&mut e, &s, 60.0 + (k % 5) as f32 * 100.0, false);
+        e.tick(&mut s, Instant::now());
+    }
+    assert_eq!(s.tooling.history.len(), 10, "{:?}", s.tooling.history);
+    assert_eq!(s.tooling.history_done, 10);
+}

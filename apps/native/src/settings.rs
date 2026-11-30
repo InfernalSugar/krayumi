@@ -222,6 +222,8 @@ pub struct Settings {
     /// holding the pen still at the end of a stroke snaps it to the shape it was trying to
     /// be (a line, a circle, a rectangle…: the current app's Snap shapes)
     pub quick_shape: bool,
+    /// undo steps kept (the current app's `undoSteps`, 10–500)
+    pub undo_steps: u32,
     pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
     /// the picker's favourite brushes, and those picked lately (newest first)
     pub favourite_brushes: Vec<String>,
@@ -273,6 +275,7 @@ impl Default for Settings {
             editable_strokes: 200,
             hold_to_move: true,
             quick_shape: true,
+            undo_steps: 60,
             brush_sizes: Default::default(),
             favourite_brushes: Vec::new(),
             recent_brushes: Vec::new(),
@@ -343,6 +346,7 @@ impl Settings {
             o.layers = "active".into();
         }
         self.editable_strokes = self.editable_strokes.min(2000);
+        self.undo_steps = self.undo_steps.clamp(10, 500);
         // (an old top of 6.06× is the new top, as the current app moves it)
         self.max_brush_size = if self.max_brush_size == 6.06 {
             br::SIZE_TOP

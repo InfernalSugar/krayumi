@@ -644,6 +644,17 @@ fn brushes_section(f: &mut Frame, st: &mut Settings) {
             kit::switch(f, "settings/hold-to-move", r, &mut st.hold_to_move);
         },
     );
+    kit::setting(f, "Undo steps", "More takes more memory", ROW, |f, r| {
+        const STEPS: [u32; 5] = [20, 60, 100, 200, 500];
+        let names = ["20", "60", "100", "200", "500"];
+        let mut i = STEPS
+            .iter()
+            .position(|&n| n >= st.undo_steps)
+            .unwrap_or(STEPS.len() - 1);
+        if kit::choices(f, "settings/undo-steps", r, &names, &mut i) {
+            st.undo_steps = STEPS[i];
+        }
+    });
     kit::setting(
         f,
         "Snap shapes",

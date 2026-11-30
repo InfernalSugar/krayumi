@@ -295,6 +295,10 @@ pub struct ToolsUi {
     pub shape_handles: Vec<(f32, f32)>,
     /// the project's reference pictures and how the one showing is viewed
     pub refs: crate::shell::refs::Refs,
+    /// the history, oldest first (each step's name), and how many are done (the rest are
+    /// undone, redo brings them back)
+    pub history: Vec<String>,
+    pub history_done: usize,
     /// a text (or line) layer something was about to paint on: asked whether to make it
     /// plain pixels first (its id)
     pub rasterize_ask: Option<u32>,
@@ -307,6 +311,8 @@ impl Default for ToolsUi {
             stamp_view: Vec::new(),
             shape_handles: Vec::new(),
             refs: Default::default(),
+            history: Vec::new(),
+            history_done: 0,
             selection: None,
             marquee: None,
             lasso: Vec::new(),
