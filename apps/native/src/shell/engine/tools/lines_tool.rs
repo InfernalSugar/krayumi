@@ -48,14 +48,17 @@ pub fn publish(e: &mut Engine, s: &mut State) {
         return;
     }
     let sel = selected(e, s);
+    // (8,000 points in all at most, every path at least its ends: many picked strokes
+    // cost the screen no more than a few)
+    let shown = sel.len().min(400);
+    let each = (8000 / shown.max(1)).clamp(2, 200);
     let paths = sel
         .iter()
         .take(400)
         .map(|x| {
             let (from, to) = g::span_of(x);
             let n = to - from;
-            // (at most 200 points a path)
-            let step = n.div_ceil(200).max(1);
+            let step = n.div_ceil(each).max(1);
             let mut p: Vec<g::Pt> = (from..to)
                 .step_by(step)
                 .map(|i| (x.pts[i * 6], x.pts[i * 6 + 1]))
