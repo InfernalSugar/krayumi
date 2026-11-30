@@ -256,8 +256,16 @@ fn redraw(e: &mut Engine, layer: u32, list: &[LineStroke], boxes: &[g::Box4]) ->
     if !e.painter.lines_begin(layer, &tiles) {
         return false;
     }
+    // (on the GPU where it can: the strokes wait for the commit)
+    let gpu = e.gpu_redraw();
+    if gpu.is_some() {
+        e.painter.lines_gpu();
+    }
     replay(e, list, &tiles);
-    e.painter.lines_commit()
+    match gpu {
+        Some(mut g) => e.painter.lines_commit_gpu(&mut g),
+        None => e.painter.lines_commit(),
+    }
 }
 
 /// The line edits pending become one undo step, the strokes' change with it.
@@ -409,8 +417,16 @@ fn lift_strokes(
     let id = p.layers()[0].id;
     p.set_lines_silent(id, true);
     if p.lines_begin(id, &tiles) {
+        let gpu = e.gpu_redraw();
+        if gpu.is_some() {
+            p.lines_gpu();
+        }
         replay_into(&mut p, &moving, &tiles);
-        if p.lines_commit() {
+        let done = match gpu {
+            Some(mut g) => p.lines_commit_gpu(&mut g),
+            None => p.lines_commit(),
+        };
+        if done {
             let px = p.layer_rgba(id);
             let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0u32, 0u32);
             for (i, c) in px.as_chunks::<4>().0.iter().enumerate() {
@@ -1046,4 +1062,19 @@ pub fn erased(e: &mut Engine, layer: u32, mark: LineStroke, whole: bool) {
     if e.painter.push_note(note) {
         e.painter.join_last_edits();
     }
+}
+
+/// How many pixels of `layer` come out otherwise when all its strokes are drawn again by the
+/// painter (0: the layer is exactly its strokes).
+#[cfg(test)]
+pub fn redraw_diff(e: &mut Engine, layer: u32) -> u32 {
+    let list = strokes_of(e, layer);
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let boxes: Vec<g::Box4> = list.iter().map(g::bounds).collect();
+    let tiles = g::tiles_of(&boxes, w, h);
+    if !e.painter.lines_begin(layer, &tiles) {
+        return u32::MAX;
+    }
+    replay(e, &list, &tiles);
+    e.painter.lines_diff()
 }

@@ -38,6 +38,8 @@ pub use layers::{Blend, LayerProps, srgb_table};
 use layers::{
     TileSource, composite_pixel_on, json_str, mask_value, merge_pixel, premul_fix15, unpremul_srgb,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use lines::GpuRedraw;
 pub use lines::{paint_reach, set_opacity, smudge_reach};
 
 pub(crate) type TileKey = (i32, i32);

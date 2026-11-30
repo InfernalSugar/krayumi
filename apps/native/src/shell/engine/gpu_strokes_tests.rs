@@ -505,6 +505,11 @@ fn hold_and_move(gpu: Option<&Rc<Gpu>>) {
         "where it was let go, the same stroke ({new} against {before})"
     );
     assert!(s.tooling.line_sel.is_none(), "nothing left picked");
+    // what was put down is the strokes as the painter draws them
+    let layer = e.painter.active_layer();
+    let diff = tools::lines_tool::redraw_diff(&mut e, layer);
+    eprintln!("put down: {diff} px other than the painter draws the strokes");
+    assert!(diff < 50, "{diff} px differ from the strokes drawn again");
     // one undo: back where it was
     e.apply(&mut s, &crate::state::Action::Undo);
     frame(&mut e, &s);

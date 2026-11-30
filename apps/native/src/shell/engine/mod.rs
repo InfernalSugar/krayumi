@@ -1127,6 +1127,63 @@ impl Engine {
     }
 }
 
+/// The compositor's scratch source: line redraws painted on the GPU ([`Engine::gpu_redraw`]).
+const REDRAW_SOURCE: u64 = 9 << 32;
+
+/// A line redraw's tiles as it starts from them, by position.
+type StartTiles = std::collections::HashMap<(i32, i32), Box<hokusai::TilePixels>>;
+
+impl Engine {
+    /// Strokes drawn again (moved, picked up, put down: [`tools::lines_tool`]) painted on
+    /// the GPU: the tiles the redraw starts from go up into a scratch source, its dabs are
+    /// painted there, and the tiles come back. None when the GPU doesn't make the picture.
+    #[allow(clippy::type_complexity)]
+    pub fn gpu_redraw(
+        &self,
+    ) -> Option<
+        impl FnMut(&StartTiles, brush::gpu_dabs::GpuDabs, &[(i32, i32)]) -> Option<brush::GpuTiles>
+        + use<>,
+    > {
+        if !self.frames.gpu.on || std::env::var_os("KRAYUMI_CPU_BRUSHES").is_some() {
+            return None;
+        }
+        let link = self.gpu_link.clone()?;
+        let (w, h) = (self.painter.width(), self.painter.height());
+        let (tw, th) = (w.div_ceil(64) as i32, h.div_ceil(64) as i32);
+        Some(
+            move |start: &StartTiles, dabs: brush::gpu_dabs::GpuDabs, keys: &[(i32, i32)]| {
+                // (tiles off the canvas aren't the GPU's: the painter does it all)
+                if keys
+                    .iter()
+                    .any(|&(x, y)| x < 0 || y < 0 || x >= tw || y >= th)
+                {
+                    return None;
+                }
+                {
+                    let mut c = link.comp.try_borrow_mut().ok()?;
+                    let comp = c.as_mut().filter(|c| (c.width, c.height) == (w, h))?;
+                    comp.forget(REDRAW_SOURCE);
+                    comp.start(REDRAW_SOURCE);
+                    for k in keys {
+                        if let Some(t) = start.get(k) {
+                            comp.put_tile(&link.gpu, REDRAW_SOURCE, *k, Some(t)).ok()?;
+                        }
+                    }
+                }
+                let painted = gpu_paint(&link, REDRAW_SOURCE, &dabs);
+                let mut c = link.comp.try_borrow_mut().ok()?;
+                let comp = c.as_mut()?;
+                let out = painted
+                    .ok()
+                    .and_then(|_| comp.read_tiles(&link.gpu, REDRAW_SOURCE, keys).ok());
+                comp.drop_dabs();
+                comp.forget(REDRAW_SOURCE);
+                out
+            },
+        )
+    }
+}
+
 /// Dabs painted into source `src` on the GPU (with the next frame, or a read of its tiles).
 fn gpu_paint(
     link: &GpuLink,
