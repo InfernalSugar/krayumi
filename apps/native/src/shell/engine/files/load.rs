@@ -135,13 +135,25 @@ fn mark_of(s: &str) -> Mark {
 
 /// Opens `path` into the engine and the state. On an error nothing has changed.
 pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTimes), String> {
-    let mut times = OpenTimes::default();
     let t = std::time::Instant::now();
-    let t_all = t;
     let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-    let o = Opened::read(std::io::Cursor::new(&bytes[..])).map_err(|e| e.to_string())?;
+    open_bytes(e, s, &bytes, Some(file), t)
+}
+
+/// As [`open`], the project's bytes in hand (`file`: the file they're from, kept open for
+/// saving; `t`: when opening began).
+pub fn open_bytes(
+    e: &mut Engine,
+    s: &mut State,
+    bytes: &[u8],
+    file: Option<std::fs::File>,
+    t: std::time::Instant,
+) -> Result<(Doc, OpenTimes), String> {
+    let mut times = OpenTimes::default();
+    let t_all = t;
+    let o = Opened::read(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
     times.read_ms = t.elapsed().as_secs_f64() * 1e3;
     let m = o.manifest.clone();
     let (w, h) = (m.canvas.width, m.canvas.height);
@@ -561,14 +573,20 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
 
     // the file stays open: a save copies what it doesn't change from it
     use std::io::SeekFrom;
-    file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
-    let source = o
-        .with_reader(std::io::BufReader::new(file))
-        .map_err(|e| e.to_string())?;
+    let source = match file {
+        Some(mut file) => {
+            file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+            Some(
+                o.with_reader(std::io::BufReader::new(file))
+                    .map_err(|e| e.to_string())?,
+            )
+        }
+        None => None,
+    };
     times.total_ms = t_all.elapsed().as_secs_f64() * 1e3;
     Ok((
         Doc {
-            source: Some(source),
+            source,
             base: Some(m),
             scene: scene_i,
             cut: cut_i,

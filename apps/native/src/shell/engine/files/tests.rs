@@ -1752,3 +1752,87 @@ fn reference_pictures_are_kept_in_the_project() {
     assert_eq!(back.manifest.references.len(), 1);
     assert_eq!(back.manifest.references[0].name, "pose.png");
 }
+
+#[test]
+fn a_photoshop_file_opens_as_a_new_project_with_its_layers() {
+    use krayumi_export::psd::{PsdDoc, PsdItem, PsdLayer};
+    let d = dir("psd");
+    let (w, h) = (96u32, 64u32);
+    let n = (w * h) as usize;
+    let (a, b, c) = (picture(w, h, 3), picture(w, h, 4), picture(w, h, 5));
+    let mut mask = vec![255u8; n];
+    mask[..n / 2].fill(0);
+    let layer = |name: &str, opacity: f64, blend: &str, visible: bool, clip: bool| PsdLayer {
+        name: name.into(),
+        opacity,
+        blend: blend.into(),
+        visible,
+        clip,
+    };
+    let doc = PsdDoc {
+        width: w,
+        height: h,
+        composite: vec![255; n * 4],
+        items: vec![
+            PsdItem::Layer(layer("Paper", 1.0, "normal", true, false)),
+            PsdItem::Group {
+                name: "Hero".into(),
+                opacity: 0.75,
+                visible: true,
+                children: vec![
+                    layer("Lines", 1.0, "normal", true, false),
+                    layer("Shadow", 0.5, "multiply", false, true),
+                ],
+            },
+        ],
+        pixels: vec![
+            (a.clone(), None),
+            (b.clone(), Some(mask.clone())),
+            (c.clone(), None),
+        ],
+    };
+    let path = d.join("Hero sheet.psd");
+    std::fs::write(&path, doc.to_bytes()).unwrap();
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path), "{}", s.project.note);
+    settled(&mut e, &mut s);
+    assert_eq!((e.painter.width(), e.painter.height()), (w, h));
+    assert_eq!(s.project.name, "Hero sheet");
+    assert_eq!(s.project.path, None, "not saved anywhere yet");
+    assert!(s.project.unsaved);
+    let names: Vec<&str> = s.layers.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["Shadow", "Lines", "Paper"], "top first");
+    let ls = e.painter.layers().to_vec();
+    let by = |name: &str| ls.iter().find(|l| l.props.name == name).unwrap();
+    let shadow = by("Shadow");
+    assert!(!shadow.props.visible && shadow.props.clip);
+    assert!((shadow.props.opacity - 0.5).abs() < 0.01);
+    assert_eq!(shadow.props.blend, brush::Blend::Multiply);
+    assert_ne!(by("Lines").group(), 0, "in the group");
+    assert_eq!(by("Paper").group(), 0);
+    assert_eq!(e.painter.groups()[0].name, "Hero");
+    assert!(e.painter.mask_copy(by("Lines").id).is_some(), "its mask");
+    let paper = e.painter.layer_drawing(by("Paper").id);
+    let (colour, alpha) = drawing_diff(&a, &e.drawing_rgba(paper));
+    assert!(
+        colour <= 8 && alpha <= 1,
+        "the pixels as they were: {colour} {alpha}"
+    );
+    // saved: a .ppstudio that opens the same
+    let saved = d.join("Hero sheet.ppstudio");
+    assert!(save_to(&mut e, &mut s, &saved), "{}", s.project.note);
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &saved));
+    settled(&mut e2, &mut s2);
+    assert_eq!(s2.layers.len(), 3);
+    // what isn't one: said, nothing changed
+    let bad = d.join("not.psd");
+    std::fs::write(&bad, b"hello").unwrap();
+    assert!(!open_path(&mut e2, &mut s2, &bad));
+    assert!(
+        s2.project.note.contains("isn't a Photoshop file"),
+        "{}",
+        s2.project.note
+    );
+    assert_eq!(s2.layers.len(), 3);
+}
