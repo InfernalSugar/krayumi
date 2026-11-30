@@ -21,7 +21,7 @@ The current app is the real one (Tauri + WebKitGTK, `together.ts` in its window,
 in its Rust side), driven over WebDriver (tauri-driver) like tools/baseline/run.mjs does: pen
 strokes go to its canvas as pen pointer events. qa_peer (crates/share/examples/qa_peer.rs) is
 a scripted member: it logs everything on the wire and sends what a test needs (unknown kinds,
-AI-made content, many members).
+many members).
 """
 
 import base64
@@ -1504,7 +1504,7 @@ def scenario_studio_crowd(out, members=8, strokes=30, rate=2.0):
 
 def oracle_corpus(out, n=600, seed=11):
     """Edits from together_oracle.mjs's generator (well made and broken, unknown kinds and
-    AI-made content among them)."""
+    unknown kinds among them)."""
     path = os.path.join(out, f"corpus-{n}-{seed}.jsonl")
     if not os.path.exists(path):
         with open(path, "w") as f:
@@ -1514,9 +1514,9 @@ def oracle_corpus(out, n=600, seed=11):
 
 
 GARBAGE = [
-    {"k": "ai", "prompt": "a cat", "image": "z:AAAA"},
-    {"k": "generate", "model": "qwen-image"},
-    {"k": "ai_image", "set": [], "clear": []},
+    {"k": "x-unknown", "note": "a cat", "image": "z:AAAA"},
+    {"k": "request", "model": "x"},
+    {"k": "pasted_image", "set": [], "clear": []},
     {"k": "v2-layer", "name": "from a newer app"},
     {"k": "tiles", "lid": "zz", "did": "zz", "set": [[1, 1, "z:%%%"]], "clear": []},
     {"k": "tiles", "set": "x"},
@@ -1526,7 +1526,7 @@ GARBAGE = [
 
 
 def garbage_into(app_kind, a, p, host_id, own_lid=None):
-    """qa_peer (a member) sends edits no app may take (unknown kinds, AI-made content, broken
+    """qa_peer (a member) sends edits no app may take (unknown kinds, broken
     ones, others' layers), then one good one: the app must still be in the session, have
     taken nothing of the first and the good one."""
     bodies = list(GARBAGE)
@@ -2231,7 +2231,7 @@ def scenario_x_join4k_nn(out):
 
 def scenario_x_garbage_native(out):
     """A member sends the native app (hosting) edits no app may take (unknown kinds,
-    AI-made content, broken ones, others' layers, a nonsense live stroke), then a good one:
+    broken ones, others' layers, a nonsense live stroke), then a good one:
     the native app stays in the session and takes only the good one."""
     res = {"load": load()}
     a = NativePeer(np_bin(), out, "garb")

@@ -19,8 +19,8 @@
  *   numbered by the session), so no app ever reorders anything.
  * - **Joining:** the new member asks the host for the project (a snapshot of the layers,
  *   their access and tiles), then applies the edits numbered after it.
- * - **The edits are a closed list** (below): anything else, AI-made content included, is
- *   dropped on arrival. AI is solo only.
+ * - **The edits are a closed list** (below): anything else is dropped on
+ *   arrival.
  */
 
 import { readPalettes, type Palette } from './palettes';

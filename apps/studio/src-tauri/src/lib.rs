@@ -588,14 +588,6 @@ async fn share_presence(
     state.presence(body).await
 }
 
-/// Whether AI tools may run: an error while drawing together (AI is solo only, ADR-0013).
-/// Every AI feature checks this, in the window before showing itself and in the shell
-/// before running.
-#[tauri::command]
-async fn ai_allowed(state: State<'_, share::Sharing>) -> Result<(), String> {
-    state.solo_only().await
-}
-
 /// An invite code as a QR code (SVG), to scan instead of pasting.
 #[tauri::command]
 fn share_qr(code: String) -> Result<String, String> {
@@ -723,8 +715,7 @@ pub fn run() {
             share_direct,
             share_presence,
             share_leave,
-            share_qr,
-            ai_allowed
+            share_qr
         ])
         .run(tauri::generate_context!())
         .expect("error while running Krayumi");

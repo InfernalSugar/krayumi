@@ -7,8 +7,8 @@
 //!
 //! ```sh
 //! cargo build --release --offline --manifest-path tools/native-qa/b1-ref/Cargo.toml
-//! target/b1-ref/release/b1-ref make /tmp/claude-1000/q7/fx      # (CARGO_TARGET_DIR=target/b1-ref)
-//! PP_B1_FIXTURES=/tmp/claude-1000/q7/fx PP_B1_REF=target/b1-ref/release/b1-ref \
+//! target/b1-ref/release/b1-ref make /tmp/qa/q7/fx      # (CARGO_TARGET_DIR=target/b1-ref)
+//! PP_B1_FIXTURES=/tmp/qa/q7/fx PP_B1_REF=target/b1-ref/release/b1-ref \
 //!   env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
 //!   cargo test --release -p krayumi-native --test b1_qa -- --include-ignored --test-threads 1
 //! ```

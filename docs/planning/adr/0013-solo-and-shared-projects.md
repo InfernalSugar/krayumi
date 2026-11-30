@@ -20,8 +20,7 @@ The app has two modes:
 
 - **The app is already private.** Projects are `.ppstudio` files on disk. The window's
   content security policy only allows `self` and Tauri's IPC (`connect-src 'self' ipc:
-  http://ipc.localhost`), so the page itself can't reach the internet. The only network
-  use is AI jobs, and only when the person sets them up (ADR-0011).
+  http://ipc.localhost`), so the page itself can't reach the internet.
 - **The website already does live drawing** (private lobbies, ADR-0008):
   - a WebSocket on the site's Node server, rooms in memory
   - signed join tickets, with accounts or guests
@@ -83,18 +82,10 @@ tiles by hash on disk). Always available and simpler to make consistent, but the
 stores and passes on everything. It stays the plan B if peer to peer proves unreliable,
 and an always-online member running on the VPS is a later middle ground.
 
-### AI generation is a solo act
+### A session carries a closed list of edits
 
-The owner's rule: AI is for solo work only. Shared projects are drawn by people.
-
-- **No AI in a shared session:** while a session is live, AI tools are hidden in the window
-  (`aiAllowed` in `lib/share.ts`) and refused by the shell (`ai_allowed`, which every AI
-  feature calls before running).
-- **Nothing AI travels through a session:** the session's edits are a closed list:
-  strokes, tiles, layers and timeline edits. An edit of any other kind is dropped on
-  arrival.
-- **Share a copy** of a solo project leaves its AI layers behind (the guides from S6,
-  marked with their provenance per ADR-0011) in the private original.
+The session's edits are a closed list: strokes, tiles, layers and timeline edits. An edit of
+any other kind is dropped on arrival.
 
 ### Each layer has one drawer at a time, so drawings never conflict
 
@@ -234,7 +225,6 @@ How they sync:
 3. **Owner away:** when a layer's owner is offline and someone asks to draw there, who can
    say yes? The project's creator? An automatic yes after some time? Nobody until they're
    back?
-4. **"Credits":** credits as in who made it (authorship), or also AI credits (money)
-   spent on the shared project? If money: who pays?
+4. **"Credits":** who made what (authorship): in the credits panel only, or in exports too?
 5. **Rights:** "belongs to everyone": may any member use it commercially, or only with
    everyone's agreement? This decides the note people accept when they join.

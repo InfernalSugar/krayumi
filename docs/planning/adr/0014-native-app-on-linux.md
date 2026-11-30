@@ -508,7 +508,7 @@ for a mixed session:** the native app never destroys or alters what it doesn't s
 - **QA's gate at merge** (native/phase6 @ d81c4fd, 3 runs at 60 and 165 Hz, load ≤ 3; the
   current app built from this branch). Every functional check passes: first strokes, timeline
   races and merges, the whole timeline both ways, joining a file, groups, big erases, undo,
-  access, chat, host leaving both ways, 5 s and 40 s outages, unknown and AI-made edits
+  access, chat, host leaving both ways, 5 s and 40 s outages, unknown edits
   dropped, solo opens no connection. Pixels: the native copy equals the bytes that travelled
   (12/12); the current app within ±1 premultiplied (its own rounding).
 

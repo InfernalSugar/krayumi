@@ -245,7 +245,7 @@
 			"do": "forge",
 			"from": "B",
 			"body": {
-				"k": "ai-image",
+				"k": "pasted-image",
 				"lid": "bbbbbbbbbbbb:1",
 				"png": "iVBOR"
 			}

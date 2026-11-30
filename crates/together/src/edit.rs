@@ -1,5 +1,5 @@
-//! The edits drawing together carries: a closed list. Anything else (AI-made content
-//! included) is dropped on arrival ([`parse_edit`] returns `None`).
+//! The edits drawing together carries: a closed list. Anything else is dropped on
+//! arrival ([`parse_edit`] returns `None`).
 //!
 //! Every edit is JSON with a `k` (its kind) and, for most, a `lid` (the layer or group
 //! it's about), exactly as together.ts writes and reads them.

@@ -9,11 +9,11 @@
 //! `b1-ref`):
 //!
 //! ```sh
-//! python3 -I tools/native-qa/b3_studio.py fixtures /tmp/claude-1000/q9/fx
+//! python3 -I tools/native-qa/b3_studio.py fixtures /tmp/qa/q9/fx
 //! PP_B1_REF=target/b1-ref/release/b1-ref python3 -I tools/native-qa/b3_studio.py cutframes \
-//!   /tmp/claude-1000/q9/cf-scenes3 /tmp/claude-1000/q9/fx/scenes3.ppstudio
-//! PP_B3_FIXTURES=/tmp/claude-1000/q9/fx PP_B3_CUTFRAMES=/tmp/claude-1000/q9/cf-scenes3 \
-//!   PP_QA_OUT=/tmp/claude-1000/q9/out env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
+//!   /tmp/qa/q9/cf-scenes3 /tmp/qa/q9/fx/scenes3.ppstudio
+//! PP_B3_FIXTURES=/tmp/qa/q9/fx PP_B3_CUTFRAMES=/tmp/qa/q9/cf-scenes3 \
+//!   PP_QA_OUT=/tmp/qa/q9/out env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
 //!   cargo test --release -p krayumi-native --test b3_cuts_qa -- --include-ignored --test-threads 1
 //! ```
 //!

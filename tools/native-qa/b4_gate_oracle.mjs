@@ -20,8 +20,8 @@
 // textured as `brush-textures.ts` `styleStrokes` does (only Hair strands has strands by
 // default: BRUSH_DEFAULTS).
 //
-//   CARGO_TARGET_DIR=/tmp/claude-1000/q10/wt wasm-pack build crates/brush-wasm --target web \
-//       --out-dir /tmp/claude-1000/q10/pkg --out-name brush --release
+//   CARGO_TARGET_DIR=/tmp/qa/q10/wt wasm-pack build crates/brush-wasm --target web \
+//       --out-dir /tmp/qa/q10/pkg --out-name brush --release
 //   node tools/native-qa/b4_gate_oracle.mjs <pkg-dir> <out-dir>
 //
 // Writes <out-dir>/cases.json (every case: its settings and its pen samples, which the Rust

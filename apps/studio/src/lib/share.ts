@@ -186,12 +186,6 @@ export const leaveSession = () => call<void>('share_leave');
 /** An invite code as a QR code (SVG markup). */
 export const inviteQr = (code: string) => call<string>('share_qr', { code });
 
-/**
- * AI generation is a solo act (ADR-0013): AI tools stay hidden and refuse to run while
- * drawing together. The shell checks again before running any AI job.
- */
-export const aiAllowed = (sharing: ShareInfo | null) => sharing === null;
-
 /** Listen to the session's events; returns the function that stops listening. */
 export async function onShareEvent(f: (e: ShareEvent) => void): Promise<() => void> {
 	const { listen } = await import('@tauri-apps/api/event');
