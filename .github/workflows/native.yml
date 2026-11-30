@@ -51,6 +51,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Rhubarb for lip-sync (MIT; apps/studio/src-tauri/rhubarb/LICENSE.md), into the packages
+      - run: node apps/studio/scripts/fetch-rhubarb.mjs
       - name: Package
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

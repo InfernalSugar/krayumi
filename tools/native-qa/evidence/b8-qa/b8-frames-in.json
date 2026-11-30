@@ -1,0 +1,42 @@
+{
+  "active_layer_kept": true,
+  "layer": {
+    "index": 0,
+    "name": "walk",
+    "opacity": 0.5
+  },
+  "note": "Imported 3 frames onto “walk”.",
+  "one_undo_step": true,
+  "passes_ms": {
+    "max": 8.625,
+    "n": 3,
+    "over_33ms": 0,
+    "p50": 0.536,
+    "p99": 8.625
+  },
+  "placed_frames_3_to_7": [
+    0,
+    15,
+    16,
+    17,
+    0
+  ],
+  "redo": true,
+  "stop": {
+    "drawings_kept": 35,
+    "note": "Import stopped after 35 frames.",
+    "stroke_during_import": {
+      "after_one_undo_layers_px": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "undo_depth": [
+        0,
+        1
+      ]
+    }
+  },
+  "undo_removes_layer": true
+}

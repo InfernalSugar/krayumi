@@ -154,7 +154,26 @@ enum Asking {
     PalettePicture,
     /// a font file for texts
     Font,
+    /// sound files to add on the frame shown
+    Sound,
+    /// an image sequence's first picture; a video for its frames
+    Sequence,
+    Video,
+    /// where a film goes
+    Film,
 }
+
+/// File › Film of the drawing… (a timelapse, or this frame drawn live).
+pub const FILM: &str = "Film of the drawing…";
+
+/// File › Image sequence… and Video frames… (frames in, for rotoscoping).
+pub const IMPORT_SEQUENCE: &str = "Image sequence…";
+pub const IMPORT_VIDEO: &str = "Video frames…";
+/// Stop an import (what came is kept).
+pub const IMPORT_STOP: &str = "Import: stop";
+
+/// The timeline's "Add sound here…".
+pub const ADD_SOUND: &str = "Add sound here…";
 
 /// The Text settings' "Import a font…".
 pub const IMPORT_FONT: &str = "Text: import font";
@@ -237,6 +256,13 @@ pub struct Files {
     palette_reading: Option<listing::Pending<FlatColours>>,
 }
 
+impl Files {
+    /// Whether a save is being written.
+    pub fn is_saving(&self) -> bool {
+        self.saving.is_some()
+    }
+}
+
 /// A save being written on another thread.
 #[derive(Debug)]
 struct Saving {
@@ -247,6 +273,9 @@ struct Saving {
     then: Option<Then>,
     /// the history count and the sheet it saved (changes made since stay unsaved)
     edits: u64,
+    /// the strokes (their notes) and the pictures (their times) it wrote
+    wrote_strokes: Vec<u32>,
+    wrote_pictures: Vec<u64>,
     snapshot: Snapshot,
     doc_id: u32,
     /// how long the window's part took (ms), and when it started
@@ -440,7 +469,11 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     // for a file too)
     let item = match a {
         Action::File(item) => item,
-        Action::Other(n) if n == PALETTE_PICTURE || n == IMPORT_FONT => n,
+        Action::Other(n)
+            if n == PALETTE_PICTURE || n == IMPORT_FONT || n == ADD_SOUND || n == "Film: make" =>
+        {
+            n
+        }
         _ => return false,
     };
     match item.as_str() {
@@ -510,6 +543,75 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         SAVE_AS => {
             s.project.note.clear();
             ask_save_as(e, s, None);
+        }
+        IMPORT_SEQUENCE | IMPORT_VIDEO => {
+            if e.files.dialog.is_none() && !s.home.shown && !super::import::busy(e) {
+                let video = item == IMPORT_VIDEO;
+                let types: &[&str] = if video {
+                    &super::import::VIDEOS
+                } else {
+                    &super::import::PICTURES
+                };
+                let a = dialog::ask(Ask {
+                    title: if video {
+                        "A video's frames, to trace over".into()
+                    } else {
+                        "The first picture of a numbered sequence".into()
+                    },
+                    save: false,
+                    name: None,
+                    filters: vec![(
+                        if video { "Video" } else { "Pictures" }.into(),
+                        types.iter().map(|x| format!("*.{x}")).collect(),
+                    )],
+                });
+                e.files.dialog = Some((
+                    if video {
+                        Asking::Video
+                    } else {
+                        Asking::Sequence
+                    },
+                    a,
+                ));
+            }
+        }
+        IMPORT_STOP => super::import::stop(e),
+        FILM => super::film::open(e, s),
+        "Film: make" => {
+            if e.files.dialog.is_none()
+                && let Some(ui) = &s.film
+            {
+                let (fmt_name, fmt) = super::film::FORMATS[ui.format.min(2)];
+                let kind = if ui.kind == 0 {
+                    "timelapse"
+                } else {
+                    "drawn live"
+                };
+                let a = dialog::ask(Ask {
+                    title: "Save the film".into(),
+                    save: true,
+                    name: Some(format!("{} {kind}.{}", s.project.name, fmt.extension())),
+                    filters: vec![(fmt_name.into(), vec![format!("*.{}", fmt.extension())])],
+                });
+                e.files.dialog = Some((Asking::Film, a));
+            }
+        }
+        ADD_SOUND => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "Add sound, starting on this frame".into(),
+                    save: false,
+                    name: None,
+                    filters: vec![(
+                        "Sound (WAV, MP3, OGG, M4A, FLAC…)".into(),
+                        super::sound::SOUND_TYPES
+                            .iter()
+                            .map(|x| format!("*.{x}"))
+                            .collect(),
+                    )],
+                });
+                e.files.dialog = Some((Asking::Sound, a));
+            }
         }
         IMPORT_FONT => {
             if e.files.dialog.is_none() && !s.home.shown {
@@ -693,6 +795,14 @@ pub fn dropped(e: &mut Engine, s: &mut State, paths: Vec<PathBuf>) -> bool {
         import_path(e, p.clone());
         any = true;
     }
+    // sound files: added on the frame shown
+    for p in paths
+        .iter()
+        .filter(|p| super::sound::SOUND_TYPES.contains(&ext(p).as_str()))
+    {
+        add_sound_file(e, s, p);
+        any = true;
+    }
     let brushes: Vec<PathBuf> = paths
         .iter()
         .filter(|p| ["myb", "abr", "brush", "brushset"].contains(&ext(p).as_str()))
@@ -703,6 +813,24 @@ pub fn dropped(e: &mut Engine, s: &mut State, paths: Vec<PathBuf>) -> bool {
         any = true;
     }
     any
+}
+
+/// A sound file read and added on the frame shown.
+fn add_sound_file(e: &mut Engine, s: &mut State, p: &Path) {
+    let name = p
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    match std::fs::metadata(p) {
+        Ok(m) if m.len() as usize > ppstudio::AUDIO_MAX => {
+            s.project.note = format!("{name} is too big to add.");
+        }
+        _ => match std::fs::read(p) {
+            Ok(b) => {
+                super::sound::add_sound(e, s, &name, b);
+            }
+            Err(err) => s.project.note = format!("Couldn’t read {name}: {err}"),
+        },
+    }
 }
 
 /// File › Versions… (the open project's version history).
@@ -1021,6 +1149,48 @@ fn write_in_background(
             return;
         }
     };
+    // the strokes painted here after the file's log (by the file's layer ids)
+    let mut wrote_strokes = Vec::new();
+    let more: Vec<serde_json::Value> = e
+        .strokelog
+        .done
+        .iter()
+        .filter(|d| d.2)
+        .filter_map(|(st, note, _)| {
+            let f = e.files.doc.layer_ids.get(&st.layer).copied()?;
+            wrote_strokes.push(*note);
+            Some(super::strokelog::to_json(st, f))
+        })
+        .collect();
+    if !more.is_empty() {
+        let mut source = source;
+        let old = match source.as_mut() {
+            Some(o) if o.has("strokes.json") => {
+                o.entry("strokes.json", 512 << 20).unwrap_or_default()
+            }
+            _ => p.strokes.clone(),
+        };
+        p.strokes = super::strokelog::appended(&old, &more);
+        // (put back for the writer below)
+        e.files.doc.source = source;
+    } else {
+        e.files.doc.source = source;
+    }
+    let source = e.files.doc.source.take();
+    // the timelapse: the file's pictures (copied from it), then those taken here
+    let tl = &e.timelapse;
+    let wrote_pictures: Vec<u64> = tl.taken.iter().map(|x| x.t).collect();
+    if !tl.taken.is_empty() {
+        p.manifest.timelapse = tl
+            .in_file
+            .iter()
+            .copied()
+            .chain(tl.taken.iter().map(|x| x.t))
+            .collect();
+        p.timelapse = std::iter::repeat_n(Vec::new(), tl.in_file.len())
+            .chain(tl.taken.iter().map(|x| x.jpeg.clone()))
+            .collect();
+    }
     let (tx, rx) = std::sync::mpsc::channel();
     let to = path.to_path_buf();
     let original = s.project.path.clone();
@@ -1060,6 +1230,8 @@ fn write_in_background(
         recovery,
         then,
         edits: e.painter.history_changes(),
+        wrote_strokes,
+        wrote_pictures,
         snapshot: Snapshot::of(s),
         doc_id: s.doc_id,
         times: save::SaveTimes {
@@ -1080,6 +1252,12 @@ fn finish_save(e: &mut Engine, s: &mut State, sv: Saving, w: Written) -> bool {
     }
     if w.source.is_some() {
         e.files.doc.source = w.source;
+    }
+    // (the file has the strokes and the pictures taken here now)
+    // (only what this save wrote: strokes and pictures since are for the next)
+    if w.result.is_ok() && !sv.recovery {
+        e.strokelog.saved(&sv.wrote_strokes);
+        e.timelapse.saved(&sv.wrote_pictures);
     }
     let mut times = sv.times;
     times.write_ms = sv.started.elapsed().as_secs_f64() * 1e3 - times.window_ms;
@@ -1337,6 +1515,10 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 let (w, h) = (e.painter.width(), e.painter.height());
                 e.files.importing = Some(listing::Pending::start(move || read_picture(&p, w, h)));
             }
+            (Asking::Sound, Some(p)) => add_sound_file(e, s, &p),
+            (Asking::Sequence, Some(p)) => super::import::import_sequence(e, s, &p),
+            (Asking::Film, Some(p)) => super::film::start(e, s, p),
+            (Asking::Video, Some(p)) => super::import::import_video(e, s, &p),
             (Asking::Font, Some(p)) => match std::fs::read(&p) {
                 Ok(bytes) => {
                     let name = p

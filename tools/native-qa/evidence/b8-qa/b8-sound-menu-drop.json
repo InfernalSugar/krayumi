@@ -1,0 +1,18 @@
+{
+  "by_menu_on_frame_5": {
+    "frames": 24,
+    "name": "Menu line",
+    "start": 5
+  },
+  "cut_start": 0,
+  "drop_took": true,
+  "dropped_on_frame_9": {
+    "frames": 24,
+    "name": "Menu line",
+    "start": 9
+  },
+  "rhubarb": {
+    "beside_in_lib": "/home/infernalsugar/Drive/Projects/pp-b8-qa/target/release/build/krayumi-native/5993a2ccdc3d6b3f/out/../lib/krayumi/rhubarb/rhubarb",
+    "none_given": null
+  }
+}

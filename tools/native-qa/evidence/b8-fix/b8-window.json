@@ -1,0 +1,10 @@
+{
+  "note": "b8_window.py on the fixes (release build, headless), copied from its printed lines",
+  "idle": {"adjustOpen": false, "framesDrawnWhileResting4s": 0, "cpuSecondsWhileResting4s": 0.0, "load": "3.29 4.02 3.57"},
+  "idle_adjust": {"adjustOpen": true, "framesDrawnWhileResting4s": 0, "cpuSecondsWhileResting4s": 0.0, "load": "2.56 3.82 3.52"},
+  "rest4k": {"doc": [3840, 2160],
+    "afterRest": {"firstFrameMs": [6.2, 170.0, 0.8, 0.7, 0.8, 0.7, 0.7, 0.7], "worstIn400msMs": [8.6, 170.0, 8.4, 8.1, 7.9, 7.7, 7.8, 7.8]},
+    "noRest": {"firstFrameMs": [0.7, 0.6, 0.7, 0.7, 0.7, 0.6, 0.5, 0.5], "worstIn400msMs": [8.6, 8.7, 8.2, 8.0, 7.8, 7.8, 176.4, 7.8]},
+    "budgetMs": 10.06, "load": "1.60 3.41 3.39", "seconds": 42.3,
+    "the_two_stalls": "the 20 s autosave's window part at 4K, 10 full layers (b8-timings-save-4k.json: window_ms ~200, tiles_ms ~196 reading all 24,480 tiles for 82 changed): the save's, not the timelapse's"}
+}

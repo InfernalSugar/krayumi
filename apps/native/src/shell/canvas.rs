@@ -527,6 +527,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     crate::shell::engine::tools::overlay::draw(f, card, s);
     drop_card(f, card, s);
     rasterize_card(f, card, s);
+    import_card(f, card, s);
     let review = s.workspace == Workspace::Review;
     let hints = s.tooling.clone();
     let hint = |item: &str, fallback: &str| {
@@ -847,5 +848,49 @@ fn rasterize_card(f: &mut Frame, card: Rect, s: &mut State) {
     });
     if let Some(a) = act {
         s.actions.push(Action::Other(a.into()));
+    }
+}
+
+/// Frames coming in: how many so far, and Stop (what came is kept).
+fn import_card(f: &mut Frame, card: Rect, s: &mut State) {
+    use krayumi_ui::ui::Kind;
+    let Some(n) = s.frames_in else {
+        return;
+    };
+    let t = f.theme();
+    let r = Rect::new(
+        card.x + (card.w - 320.0) / 2.0,
+        card.bottom() - 70.0,
+        320.0,
+        52.0,
+    );
+    let mut stop = false;
+    f.overlay(|f| {
+        f.block(r);
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                .radius(26.0)
+                .shadow(12.0),
+        );
+        let l = f.lay_out(
+            &format!("Importing frame {}…", n.max(1)),
+            &Style::body(13.0, t.ink).weight(600),
+            None,
+        );
+        f.put_text(&l, r.x + 20.0, r.y + (r.h - l.height) / 2.0);
+        f.row_in(
+            Rect::new(r.right() - 96.0, r.y + 4.0, 88.0, 44.0),
+            0.0,
+            |f| {
+                stop = f
+                    .button("canvas/import-stop", "Stop", Kind::Secondary)
+                    .clicked;
+            },
+        );
+    });
+    if stop {
+        s.actions.push(Action::File(
+            crate::shell::engine::files::IMPORT_STOP.into(),
+        ));
     }
 }

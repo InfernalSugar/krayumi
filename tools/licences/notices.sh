@@ -34,6 +34,11 @@ for name, f in [("Bricolage Grotesque", "BricolageGrotesque-OFL.txt"), ("Inter",
     for line in (pathlib.Path(fonts) / f).read_text(encoding="utf-8").splitlines():
         line = line.rstrip()
         lines.extend(textwrap.wrap(line, 96) or [""])
+# programs the packages carry beside the app
+lines += ["", "## Programs carried with it", "",
+    "Rhubarb Lip Sync 1.14 (MIT; https://github.com/DanielSWolf/rhubarb-lip-sync), for",
+    "lip-sync: its licence and those of the parts it's built with are beside it, in",
+    "lib/krayumi/rhubarb/LICENSE.md."]
 # (blank runs of more than one line: one)
 text, blank = [], False
 for line in lines:

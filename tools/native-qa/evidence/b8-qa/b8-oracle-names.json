@@ -1,0 +1,867 @@
+{
+  "natural": {
+    "cases": 150,
+    "differ": 97,
+    "first": [
+      {
+        "names": [
+          "walk_5.PNG",
+          "walk_.jpg",
+          "walk 5b",
+          "walk7b.PNG",
+          "walk 106.jpg",
+          "walk_9b",
+          "Walk6b.PNG",
+          "frame.19.PNG",
+          "frame.4b.jpg",
+          "run2b.PNG"
+        ],
+        "native": [
+          "frame.4b.jpg",
+          "frame.19.PNG",
+          "run2b.PNG",
+          "walk 5b",
+          "walk 106.jpg",
+          "Walk6b.PNG",
+          "walk7b.PNG",
+          "walk_.jpg",
+          "walk_5.PNG",
+          "walk_9b"
+        ],
+        "want": [
+          "frame.4b.jpg",
+          "frame.19.PNG",
+          "run2b.PNG",
+          "walk 5b",
+          "walk 106.jpg",
+          "walk_.jpg",
+          "walk_5.PNG",
+          "walk_9b",
+          "Walk6b.PNG",
+          "walk7b.PNG"
+        ]
+      },
+      {
+        "names": [
+          "Ä101",
+          "frame.4b.PNG",
+          "Ä8b.PNG",
+          "walk .PNG",
+          "Walk16.PNG",
+          "x10y54"
+        ],
+        "native": [
+          "frame.4b.PNG",
+          "walk .PNG",
+          "Walk16.PNG",
+          "x10y54",
+          "Ä8b.PNG",
+          "Ä101"
+        ],
+        "want": [
+          "Ä8b.PNG",
+          "Ä101",
+          "frame.4b.PNG",
+          "walk .PNG",
+          "Walk16.PNG",
+          "x10y54"
+        ]
+      },
+      {
+        "names": [
+          "walk-.png",
+          "Walk6",
+          "Walk.PNG",
+          "a.jpg",
+          "Ä.PNG"
+        ],
+        "native": [
+          "a.jpg",
+          "walk-.png",
+          "Walk.PNG",
+          "Walk6",
+          "Ä.PNG"
+        ],
+        "want": [
+          "a.jpg",
+          "Ä.PNG",
+          "walk-.png",
+          "Walk.PNG",
+          "Walk6"
+        ]
+      },
+      {
+        "names": [
+          "walk-.png",
+          "Ä6.png",
+          "walk_",
+          "Ä8b.PNG",
+          "Walk.PNG"
+        ],
+        "native": [
+          "walk-.png",
+          "Walk.PNG",
+          "walk_",
+          "Ä6.png",
+          "Ä8b.PNG"
+        ],
+        "want": [
+          "Ä6.png",
+          "Ä8b.PNG",
+          "walk_",
+          "walk-.png",
+          "Walk.PNG"
+        ]
+      },
+      {
+        "names": [
+          "frame..png",
+          "Walk.jpg",
+          "Ä007.PNG",
+          "walk6b.jpg",
+          "Walk9b",
+          "walk8b.jpg",
+          "Ä6b.jpg",
+          "Ä5.jpg",
+          "walk-.jpg"
+        ],
+        "native": [
+          "frame..png",
+          "walk-.jpg",
+          "Walk.jpg",
+          "walk6b.jpg",
+          "walk8b.jpg",
+          "Walk9b",
+          "Ä5.jpg",
+          "Ä6b.jpg",
+          "Ä007.PNG"
+        ],
+        "want": [
+          "Ä5.jpg",
+          "Ä6b.jpg",
+          "Ä007.PNG",
+          "frame..png",
+          "walk-.jpg",
+          "Walk.jpg",
+          "walk6b.jpg",
+          "walk8b.jpg",
+          "Walk9b"
+        ]
+      },
+      {
+        "names": [
+          "Ä3b.png",
+          "Ä.png",
+          "Ä99.PNG",
+          "Ä0008.jpg",
+          "a07.jpg",
+          "x10y001",
+          "a0006.jpg",
+          "frame..jpg"
+        ],
+        "native": [
+          "a0006.jpg",
+          "a07.jpg",
+          "frame..jpg",
+          "x10y001",
+          "Ä.png",
+          "Ä3b.png",
+          "Ä0008.jpg",
+          "Ä99.PNG"
+        ],
+        "want": [
+          "Ä.png",
+          "Ä3b.png",
+          "a0006.jpg",
+          "a07.jpg",
+          "Ä0008.jpg",
+          "Ä99.PNG",
+          "frame..jpg",
+          "x10y001"
+        ]
+      },
+      {
+        "names": [
+          "walk 0000.png",
+          "walk-.PNG",
+          "run9b.jpg",
+          "Walk5b.PNG",
+          "walk_0",
+          "x10y112.jpg",
+          "x10y2",
+          "Ä.jpg"
+        ],
+        "native": [
+          "run9b.jpg",
+          "walk 0000.png",
+          "walk-.PNG",
+          "Walk5b.PNG",
+          "walk_0",
+          "x10y2",
+          "x10y112.jpg",
+          "Ä.jpg"
+        ],
+        "want": [
+          "Ä.jpg",
+          "run9b.jpg",
+          "walk 0000.png",
+          "walk_0",
+          "walk-.PNG",
+          "Walk5b.PNG",
+          "x10y2",
+          "x10y112.jpg"
+        ]
+      },
+      {
+        "names": [
+          "walk0.png",
+          "walk 9b.png",
+          "Ä",
+          "Ä3b.jpg",
+          "run",
+          "walk0002.jpg",
+          "Ä.png",
+          "Walk109.png",
+          "frame."
+        ],
+        "native": [
+          "frame.",
+          "run",
+          "walk 9b.png",
+          "walk0.png",
+          "walk0002.jpg",
+          "Walk109.png",
+          "Ä",
+          "Ä.png",
+          "Ä3b.jpg"
+        ],
+        "want": [
+          "Ä",
+          "Ä.png",
+          "Ä3b.jpg",
+          "frame.",
+          "run",
+          "walk 9b.png",
+          "walk0.png",
+          "walk0002.jpg",
+          "Walk109.png"
+        ]
+      },
+      {
+        "names": [
+          "frame.89.jpg",
+          "run009.png",
+          "walk_1.png",
+          "run.jpg",
+          "a90.png",
+          "frame.",
+          "x10y4.jpg",
+          "Ä8b",
+          "walk 7b.png",
+          "frame..jpg"
+        ],
+        "native": [
+          "a90.png",
+          "frame.",
+          "frame..jpg",
+          "frame.89.jpg",
+          "run.jpg",
+          "run009.png",
+          "walk 7b.png",
+          "walk_1.png",
+          "x10y4.jpg",
+          "Ä8b"
+        ],
+        "want": [
+          "Ä8b",
+          "a90.png",
+          "frame.",
+          "frame..jpg",
+          "frame.89.jpg",
+          "run.jpg",
+          "run009.png",
+          "walk 7b.png",
+          "walk_1.png",
+          "x10y4.jpg"
+        ]
+      },
+      {
+        "names": [
+          "Walk69.png",
+          "walk_100.jpg",
+          "a9b.jpg",
+          "walk-005.png"
+        ],
+        "native": [
+          "a9b.jpg",
+          "walk-005.png",
+          "Walk69.png",
+          "walk_100.jpg"
+        ],
+        "want": [
+          "a9b.jpg",
+          "walk_100.jpg",
+          "walk-005.png",
+          "Walk69.png"
+        ]
+      },
+      {
+        "names": [
+          "frame.5.jpg",
+          "run20.jpg",
+          "x10y8b",
+          "Ä0001.jpg",
+          "frame.06.png",
+          "walk-56.PNG",
+          "a.PNG"
+        ],
+        "native": [
+          "a.PNG",
+          "frame.5.jpg",
+          "frame.06.png",
+          "run20.jpg",
+          "walk-56.PNG",
+          "x10y8b",
+          "Ä0001.jpg"
+        ],
+        "want": [
+          "a.PNG",
+          "Ä0001.jpg",
+          "frame.5.jpg",
+          "frame.06.png",
+          "run20.jpg",
+          "walk-56.PNG",
+          "x10y8b"
+        ]
+      },
+      {
+        "names": [
+          "walk4.PNG",
+          "a005",
+          "x10y28.png",
+          "Ä.png",
+          "x10y12",
+          "walk 8b.PNG"
+        ],
+        "native": [
+          "a005",
+          "walk 8b.PNG",
+          "walk4.PNG",
+          "x10y12",
+          "x10y28.png",
+          "Ä.png"
+        ],
+        "want": [
+          "Ä.png",
+          "a005",
+          "walk 8b.PNG",
+          "walk4.PNG",
+          "x10y12",
+          "x10y28.png"
+        ]
+      },
+      {
+        "names": [
+          "Ä8b.jpg",
+          "walk .png",
+          "run57",
+          "frame.03.jpg",
+          "walk06",
+          "run1b.PNG",
+          "walk_04",
+          "Ä8b.png"
+        ],
+        "native": [
+          "frame.03.jpg",
+          "run1b.PNG",
+          "run57",
+          "walk .png",
+          "walk06",
+          "walk_04",
+          "Ä8b.jpg",
+          "Ä8b.png"
+        ],
+        "want": [
+          "Ä8b.jpg",
+          "Ä8b.png",
+          "frame.03.jpg",
+          "run1b.PNG",
+          "run57",
+          "walk .png",
+          "walk_04",
+          "walk06"
+        ]
+      },
+      {
+        "names": [
+          "walk .png",
+          "frame.28.PNG",
+          "run005.jpg",
+          "walk009.PNG",
+          "Walk100.jpg",
+          "Ä116",
+          "walk-74"
+        ],
+        "native": [
+          "frame.28.PNG",
+          "run005.jpg",
+          "walk .png",
+          "walk-74",
+          "walk009.PNG",
+          "Walk100.jpg",
+          "Ä116"
+        ],
+        "want": [
+          "Ä116",
+          "frame.28.PNG",
+          "run005.jpg",
+          "walk .png",
+          "walk-74",
+          "walk009.PNG",
+          "Walk100.jpg"
+        ]
+      },
+      {
+        "names": [
+          "Ä54",
+          "walk_111.PNG",
+          "walk 1b.jpg",
+          "Ä.jpg",
+          "Ä2b"
+        ],
+        "native": [
+          "walk 1b.jpg",
+          "walk_111.PNG",
+          "Ä.jpg",
+          "Ä2b",
+          "Ä54"
+        ],
+        "want": [
+          "Ä.jpg",
+          "Ä2b",
+          "Ä54",
+          "walk 1b.jpg",
+          "walk_111.PNG"
+        ]
+      },
+      {
+        "names": [
+          "x10y02.png",
+          "Ä.png",
+          "walk-0001",
+          "x10y2b",
+          "run006.png"
+        ],
+        "native": [
+          "run006.png",
+          "walk-0001",
+          "x10y02.png",
+          "x10y2b",
+          "Ä.png"
+        ],
+        "want": [
+          "Ä.png",
+          "run006.png",
+          "walk-0001",
+          "x10y02.png",
+          "x10y2b"
+        ]
+      },
+      {
+        "names": [
+          "Walk002.png",
+          "walk 2b.jpg",
+          "Ä.png",
+          "x10y8b",
+          "a49.jpg",
+          "walk4b.jpg",
+          "a",
+          "x10y58.PNG"
+        ],
+        "native": [
+          "a",
+          "a49.jpg",
+          "walk 2b.jpg",
+          "Walk002.png",
+          "walk4b.jpg",
+          "x10y8b",
+          "x10y58.PNG",
+          "Ä.png"
+        ],
+        "want": [
+          "a",
+          "Ä.png",
+          "a49.jpg",
+          "walk 2b.jpg",
+          "Walk002.png",
+          "walk4b.jpg",
+          "x10y8b",
+          "x10y58.PNG"
+        ]
+      },
+      {
+        "names": [
+          "Ä004.PNG",
+          "walk_49",
+          "Walk13.PNG"
+        ],
+        "native": [
+          "Walk13.PNG",
+          "walk_49",
+          "Ä004.PNG"
+        ],
+        "want": [
+          "Ä004.PNG",
+          "walk_49",
+          "Walk13.PNG"
+        ]
+      },
+      {
+        "names": [
+          "frame.30.jpg",
+          "Ä.png",
+          "a6b.png",
+          "x10y008"
+        ],
+        "native": [
+          "a6b.png",
+          "frame.30.jpg",
+          "x10y008",
+          "Ä.png"
+        ],
+        "want": [
+          "Ä.png",
+          "a6b.png",
+          "frame.30.jpg",
+          "x10y008"
+        ]
+      },
+      {
+        "names": [
+          "walk_54.jpg",
+          "walk_",
+          "x10y53.PNG",
+          "frame..png",
+          "a59",
+          "Walk105.png",
+          "Ä0006.png",
+          "run",
+          "walk_.PNG",
+          "walk.png"
+        ],
+        "native": [
+          "a59",
+          "frame..png",
+          "run",
+          "walk.png",
+          "Walk105.png",
+          "walk_",
+          "walk_.PNG",
+          "walk_54.jpg",
+          "x10y53.PNG",
+          "Ä0006.png"
+        ],
+        "want": [
+          "Ä0006.png",
+          "a59",
+          "frame..png",
+          "run",
+          "walk_",
+          "walk_.PNG",
+          "walk_54.jpg",
+          "walk.png",
+          "Walk105.png",
+          "x10y53.PNG"
+        ]
+      },
+      {
+        "names": [
+          "walk-113.PNG",
+          "Ä74"
+        ],
+        "native": [
+          "walk-113.PNG",
+          "Ä74"
+        ],
+        "want": [
+          "Ä74",
+          "walk-113.PNG"
+        ]
+      },
+      {
+        "names": [
+          "walk 9b.png",
+          "Ä09.jpg",
+          "walk_001.PNG",
+          "walk",
+          "frame.6b.png",
+          "walk_.jpg",
+          "x10y67.png",
+          "walk_7.jpg",
+          "walk106.jpg"
+        ],
+        "native": [
+          "frame.6b.png",
+          "walk",
+          "walk 9b.png",
+          "walk106.jpg",
+          "walk_.jpg",
+          "walk_001.PNG",
+          "walk_7.jpg",
+          "x10y67.png",
+          "Ä09.jpg"
+        ],
+        "want": [
+          "Ä09.jpg",
+          "frame.6b.png",
+          "walk",
+          "walk 9b.png",
+          "walk_.jpg",
+          "walk_001.PNG",
+          "walk_7.jpg",
+          "walk106.jpg",
+          "x10y67.png"
+        ]
+      },
+      {
+        "names": [
+          "walk-7b.png",
+          "a5b.jpg",
+          "run0007.png",
+          "Ä4.png"
+        ],
+        "native": [
+          "a5b.jpg",
+          "run0007.png",
+          "walk-7b.png",
+          "Ä4.png"
+        ],
+        "want": [
+          "Ä4.png",
+          "a5b.jpg",
+          "run0007.png",
+          "walk-7b.png"
+        ]
+      },
+      {
+        "names": [
+          "Walk7b.png",
+          "Ä04",
+          "run.jpg",
+          "walk_4.png",
+          "walk-16.PNG",
+          "walk-08.jpg",
+          "Ä7b.jpg"
+        ],
+        "native": [
+          "run.jpg",
+          "walk-08.jpg",
+          "walk-16.PNG",
+          "Walk7b.png",
+          "walk_4.png",
+          "Ä04",
+          "Ä7b.jpg"
+        ],
+        "want": [
+          "Ä04",
+          "Ä7b.jpg",
+          "run.jpg",
+          "walk_4.png",
+          "walk-08.jpg",
+          "walk-16.PNG",
+          "Walk7b.png"
+        ]
+      },
+      {
+        "names": [
+          "run3b.PNG",
+          "walk 2b.png",
+          "walk 3b",
+          "walk 96.jpg",
+          "walk-2b.jpg",
+          "walk_.png",
+          "x10y.jpg",
+          "frame.6b.PNG",
+          "walk 120",
+          "run"
+        ],
+        "native": [
+          "frame.6b.PNG",
+          "run",
+          "run3b.PNG",
+          "walk 2b.png",
+          "walk 3b",
+          "walk 96.jpg",
+          "walk 120",
+          "walk-2b.jpg",
+          "walk_.png",
+          "x10y.jpg"
+        ],
+        "want": [
+          "frame.6b.PNG",
+          "run",
+          "run3b.PNG",
+          "walk 2b.png",
+          "walk 3b",
+          "walk 96.jpg",
+          "walk 120",
+          "walk_.png",
+          "walk-2b.jpg",
+          "x10y.jpg"
+        ]
+      },
+      {
+        "names": [
+          "walk1b.PNG",
+          "frame.53",
+          "walk_.jpg"
+        ],
+        "native": [
+          "frame.53",
+          "walk1b.PNG",
+          "walk_.jpg"
+        ],
+        "want": [
+          "frame.53",
+          "walk_.jpg",
+          "walk1b.PNG"
+        ]
+      },
+      {
+        "names": [
+          "Ä7b.PNG",
+          "Ä.PNG",
+          "run0006.jpg",
+          "walk-6",
+          "walk_3b.png"
+        ],
+        "native": [
+          "run0006.jpg",
+          "walk-6",
+          "walk_3b.png",
+          "Ä.PNG",
+          "Ä7b.PNG"
+        ],
+        "want": [
+          "Ä.PNG",
+          "Ä7b.PNG",
+          "run0006.jpg",
+          "walk_3b.png",
+          "walk-6"
+        ]
+      },
+      {
+        "names": [
+          "frame.103",
+          "run58.png",
+          "x10y21.jpg",
+          "run.jpg",
+          "walk.jpg",
+          "walk 112.PNG",
+          "walk .jpg",
+          "Ä6",
+          "walk-006",
+          "walk 110.PNG"
+        ],
+        "native": [
+          "frame.103",
+          "run.jpg",
+          "run58.png",
+          "walk .jpg",
+          "walk 110.PNG",
+          "walk 112.PNG",
+          "walk-006",
+          "walk.jpg",
+          "x10y21.jpg",
+          "Ä6"
+        ],
+        "want": [
+          "Ä6",
+          "frame.103",
+          "run.jpg",
+          "run58.png",
+          "walk .jpg",
+          "walk 110.PNG",
+          "walk 112.PNG",
+          "walk-006",
+          "walk.jpg",
+          "x10y21.jpg"
+        ]
+      },
+      {
+        "names": [
+          "x10y9.jpg",
+          "walk-26.PNG",
+          "a6b.jpg",
+          "walk-.jpg",
+          "a0000",
+          "Ä001.png"
+        ],
+        "native": [
+          "a0000",
+          "a6b.jpg",
+          "walk-.jpg",
+          "walk-26.PNG",
+          "x10y9.jpg",
+          "Ä001.png"
+        ],
+        "want": [
+          "a0000",
+          "Ä001.png",
+          "a6b.jpg",
+          "walk-.jpg",
+          "walk-26.PNG",
+          "x10y9.jpg"
+        ]
+      },
+      {
+        "names": [
+          "walk",
+          "x10y28.PNG",
+          "Ä.PNG"
+        ],
+        "native": [
+          "walk",
+          "x10y28.PNG",
+          "Ä.PNG"
+        ],
+        "want": [
+          "Ä.PNG",
+          "walk",
+          "x10y28.PNG"
+        ]
+      }
+    ]
+  },
+  "sequence_name": {
+    "all": [
+      {
+        "file": "walk_.png",
+        "native": "walk",
+        "want": "walk_"
+      },
+      {
+        "file": ".png",
+        "native": ".png",
+        "want": "Reference"
+      },
+      {
+        "file": "x-_-.png",
+        "native": "x",
+        "want": "x-_-"
+      },
+      {
+        "file": "__.png",
+        "native": "Reference",
+        "want": "__"
+      },
+      {
+        "file": "abc.",
+        "native": "abc",
+        "want": "abc."
+      }
+    ],
+    "cases": 20,
+    "differ": 5
+  }
+}

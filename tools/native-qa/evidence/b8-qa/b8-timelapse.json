@@ -1,0 +1,31 @@
+{
+  "after_one_more_and_save": 3,
+  "after_rest": 1,
+  "before_rest": 0,
+  "file2": {
+    "first_same_as_file": true,
+    "pictures": 4,
+    "times": 4,
+    "times_sorted": true
+  },
+  "jpeg_ok": true,
+  "off": {
+    "engine_next_tick_in_past": true,
+    "none_taken": true,
+    "ticks_due_in_1s_idle": 692482,
+    "timelapse_next_tick_in_past": true,
+    "toggled_off": true
+  },
+  "on_by_default": true,
+  "picture": [
+    427,
+    240
+  ],
+  "reopened_in_file": 3,
+  "saved": {
+    "entries": 2,
+    "manifest_times": 2
+  },
+  "saved_again_unchanged": 3,
+  "two_strokes_one_rest": 1
+}

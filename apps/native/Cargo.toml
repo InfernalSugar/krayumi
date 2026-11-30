@@ -47,6 +47,7 @@ blake3 = "1"
 # updates from the website: its manifest and downloads over HTTPS, the release key's signature
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
 minisign-verify = "0.2"
+unicode-normalization = "0.1.25"
 
 [build-dependencies]
 # (the brush library: its manifest, read at build time)

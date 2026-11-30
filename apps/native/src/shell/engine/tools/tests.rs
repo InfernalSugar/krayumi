@@ -534,7 +534,8 @@ fn canvas_menu_settings_symmetry_and_hints() {
         assert!(other(&mut e, &mut s, item));
         assert_ne!(s.tooling.menu_hint(item), before, "{item}");
     }
-    assert!(s.tooling.grid() && !s.tooling.snap && s.tooling.timelapse);
+    // (the timelapse records by default, as the current app always records it: toggled off)
+    assert!(s.tooling.grid() && !s.tooling.snap && !s.tooling.timelapse);
     // snapping to the grid (64 px here; the current app's default is an eighth of the
     // canvas's shorter side)
     s.tooling.snap = true;
