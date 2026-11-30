@@ -224,6 +224,8 @@ pub struct Settings {
     pub quick_shape: bool,
     /// undo steps kept (the current app's `undoSteps`, 10–500)
     pub undo_steps: u32,
+    /// the keyboard shortcuts, by action (the current app's `keys`: `shell/shortcuts.rs`)
+    pub keys: std::collections::BTreeMap<String, String>,
     pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
     /// the picker's favourite brushes, and those picked lately (newest first)
     pub favourite_brushes: Vec<String>,
@@ -276,6 +278,7 @@ impl Default for Settings {
             hold_to_move: true,
             quick_shape: true,
             undo_steps: 60,
+            keys: crate::shell::shortcuts::defaults(),
             brush_sizes: Default::default(),
             favourite_brushes: Vec::new(),
             recent_brushes: Vec::new(),
@@ -347,6 +350,7 @@ impl Settings {
         }
         self.editable_strokes = self.editable_strokes.min(2000);
         self.undo_steps = self.undo_steps.clamp(10, 500);
+        self.keys = crate::shell::shortcuts::clean(&self.keys);
         // (an old top of 6.06× is the new top, as the current app moves it)
         self.max_brush_size = if self.max_brush_size == 6.06 {
             br::SIZE_TOP

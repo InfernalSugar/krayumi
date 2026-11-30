@@ -72,6 +72,15 @@ pub struct SettingsWin {
     pub section: usize,
     /// the new-project fields being typed
     fields: Option<[String; 3]>,
+    /// the shortcut being changed (its action), and the key pressed for it (keysym, Ctrl,
+    /// Shift, Alt: the shell hands it over as it is)
+    pub capturing: Option<&'static str>,
+    pub pressed: Option<(String, bool, bool, bool)>,
+    /// why the key pressed can't be one; a key another action has (which), waiting for a
+    /// choice; what changed when one was taken
+    refused: String,
+    taken: Option<(&'static str, String, Vec<&'static str>)>,
+    swapped: String,
 }
 
 /// The About window.
@@ -91,10 +100,11 @@ pub struct ProjectSettings {
     pub fps: String,
 }
 
-pub const SECTIONS: [&str; 5] = [
+pub const SECTIONS: [&str; 6] = [
     "General",
     "Pen and canvas",
     "Brushes",
+    "Keyboard shortcuts",
     "Files",
     "Drawing together",
 ];
@@ -316,7 +326,8 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                 0 => general(f, st),
                 1 => pen(f, st),
                 2 => brushes_section(f, st),
-                3 => files_section(f, st, sw),
+                3 => keys_section(f, st, sw, body),
+                4 => files_section(f, st, sw),
                 _ => together(f, st),
             });
         },
@@ -329,6 +340,13 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
     }
     if !open {
         s.dialogs.settings.fields = None;
+    }
+    // (a shortcut is only waited for while its section shows)
+    if !open || s.dialogs.settings.section != 3 {
+        let sw = &mut s.dialogs.settings;
+        sw.capturing = None;
+        sw.pressed = None;
+        sw.taken = None;
     }
     s.dialogs.settings.open = open;
     s.dialogs.settings.was = was;
@@ -666,6 +684,219 @@ fn brushes_section(f: &mut Frame, st: &mut Settings) {
             kit::switch(f, "settings/quick-shape", r, &mut st.quick_shape);
         },
     );
+}
+
+// ---- Keyboard shortcuts ----
+
+/// Every action's key, by group; Change waits for a new one (Escape: not after all), Reset
+/// puts the usual one back. A key another action has is named, and the user chooses (the
+/// current app's).
+fn keys_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin, area: Rect) {
+    use crate::shell::shortcuts::{self as sc, ACTIONS, GROUPS};
+    let t = f.theme();
+    // a key pressed for the action waiting
+    if let (Some(aid), Some((name, ctrl, shift, alt))) = (sw.capturing, sw.pressed.take()) {
+        if name == "Escape" {
+            sw.capturing = None;
+            sw.refused.clear();
+        } else if let Some(combo) = sc::combo_of(&name, ctrl, shift, alt) {
+            if let Some(why) = sc::kept_for(&combo) {
+                sw.refused = format!("{combo} is kept for {why}. Press another key.");
+            } else {
+                sw.refused.clear();
+                sw.capturing = None;
+                if combo != sc::key_of(&st.keys, aid) {
+                    let others = sc::clashes(&st.keys, aid, &combo);
+                    if others.is_empty() {
+                        st.keys.insert(aid.into(), combo);
+                    } else {
+                        sw.taken = Some((aid, combo, others));
+                    }
+                }
+            }
+        }
+    }
+    let label = |id: &'static str| -> &'static str { sc::action(id).map_or(id, |a| a.label) };
+    let intro = "Change, then press the new key or combo (Shift + S, Ctrl + Alt + U…; Esc to stop). A key another action has is named, and you choose.";
+    let il = f.lay_out(intro, &Style::body(13.0, subtle()), Some(area.w - 12.0));
+    let row_h = 40.0;
+    let head_h = 34.0;
+    let extra = |sw: &SettingsWin, id: &str| -> f32 {
+        let mut e = 0.0;
+        if sw.capturing == Some(id) && !sw.refused.is_empty() {
+            e += 22.0;
+        }
+        if sw.taken.as_ref().is_some_and(|x| x.0 == id) {
+            e += 78.0;
+        }
+        e
+    };
+    let mut content = il.height + 12.0 + if sw.swapped.is_empty() { 0.0 } else { 26.0 };
+    for g in GROUPS {
+        content += head_h;
+        for a in ACTIONS.iter().filter(|a| a.group == g) {
+            content += row_h + extra(sw, a.id);
+        }
+    }
+    let mut take: Option<(&'static str, String, Vec<&'static str>)> = None;
+    let mut keep_taken = true;
+    f.scroll_area("settings/keys", area.h, content, |f| {
+        let top = f.alloc(0.0, content);
+        let mut y = top.y;
+        f.put_text(&il, top.x, y);
+        y += il.height + 12.0;
+        if !sw.swapped.is_empty() {
+            let l = f.lay_out(
+                &sw.swapped,
+                &Style::body(13.0, t.ink).weight(600),
+                Some(top.w),
+            );
+            f.put_text(&l, top.x, y);
+            y += 26.0;
+        }
+        for g in GROUPS {
+            let l = f.lay_out(g, &Style::display(16.0, t.ink).weight(800), None);
+            f.put_text(&l, top.x, y + head_h - l.height - 6.0);
+            y += head_h;
+            for a in ACTIONS.iter().filter(|a| a.group == g) {
+                let r = Rect::new(top.x, y, top.w, row_h);
+                let l = f.lay_out(
+                    a.label,
+                    &Style::body(14.0, t.ink).weight(500),
+                    Some(r.w * 0.5),
+                );
+                f.put_text(&l, r.x, r.y + (row_h - l.height) / 2.0);
+                // the key, as a key cap
+                let waiting = sw.capturing == Some(a.id);
+                let text = if waiting {
+                    "Press a key or a combo…".to_string()
+                } else {
+                    sc::key_of(&st.keys, a.id).to_string()
+                };
+                let kl = f.lay_out(&text, &Style::body(13.0, t.ink).weight(700), None);
+                let kx = r.x + r.w * 0.5;
+                let kr = Rect::new(kx, r.y + 5.0, kl.width + 20.0, row_h - 10.0);
+                f.put(
+                    Quad::rect(
+                        kr.x,
+                        kr.y,
+                        kr.w,
+                        kr.h,
+                        if waiting {
+                            alpha(t.coral, 0.16)
+                        } else {
+                            well()
+                        },
+                    )
+                    .radius(8.0),
+                );
+                f.put_text(&kl, kr.x + 10.0, kr.y + (kr.h - kl.height) / 2.0);
+                // Change (Cancel while waiting), Reset when it isn't the usual one
+                let bx = r.right() - 168.0;
+                let change = if waiting { "Cancel" } else { "Change" };
+                if kit::pill(
+                    f,
+                    &format!("settings/keys/{}/change", a.id),
+                    Rect::new(bx, r.y + 4.0, 84.0, row_h - 8.0),
+                    change,
+                    Kind::Ghost,
+                    true,
+                ) {
+                    sw.swapped.clear();
+                    sw.refused.clear();
+                    keep_taken = false;
+                    sw.capturing = if waiting { None } else { Some(a.id) };
+                    sw.pressed = None;
+                }
+                if sc::key_of(&st.keys, a.id) != a.key
+                    && kit::pill(
+                        f,
+                        &format!("settings/keys/{}/reset", a.id),
+                        Rect::new(bx + 88.0, r.y + 4.0, 76.0, row_h - 8.0),
+                        "Reset",
+                        Kind::Ghost,
+                        true,
+                    )
+                {
+                    st.keys.insert(a.id.into(), a.key.into());
+                }
+                y += row_h;
+                if waiting && !sw.refused.is_empty() {
+                    let l = f.lay_out(
+                        &sw.refused,
+                        &Style::body(12.0, t.coral).weight(600),
+                        Some(r.w),
+                    );
+                    f.put_text(&l, r.x, y);
+                    y += 22.0;
+                }
+                if let Some((tid, combo, others)) = sw.taken.clone()
+                    && tid == a.id
+                {
+                    let who: Vec<String> = others
+                        .iter()
+                        .map(|o| {
+                            format!("{} ({})", label(o), sc::action(o).map_or("", |x| x.group))
+                        })
+                        .collect();
+                    let l = f.lay_out(
+                        &format!("{combo} is already used by {}.", who.join(" and ")),
+                        &Style::body(13.0, t.ink).weight(600),
+                        Some(r.w),
+                    );
+                    f.put_text(&l, r.x, y + 4.0);
+                    let by = y + 4.0 + l.height + 8.0;
+                    let mut x = r.x;
+                    for (name, text) in [
+                        ("use", "Use it here"),
+                        ("another", "Pick another"),
+                        ("cancel", "Cancel"),
+                    ] {
+                        let w = kit::pill_width(f, text);
+                        let br = Rect::new(x, by, w, 34.0);
+                        x += w + 8.0;
+                        if kit::pill(
+                            f,
+                            &format!("settings/keys/taken/{name}"),
+                            br,
+                            text,
+                            if name == "use" {
+                                Kind::Primary
+                            } else {
+                                Kind::Ghost
+                            },
+                            true,
+                        ) {
+                            keep_taken = false;
+                            match name {
+                                "use" => take = Some((tid, combo.clone(), others.clone())),
+                                "another" => sw.capturing = Some(tid),
+                                _ => {}
+                            }
+                        }
+                    }
+                    y += 78.0;
+                }
+            }
+        }
+    });
+    if !keep_taken {
+        sw.taken = None;
+    }
+    // the key taken here: the actions that had it get this one's old key
+    if let Some((aid, combo, others)) = take {
+        let old = sc::key_of(&st.keys, aid).to_string();
+        for o in &others {
+            st.keys.insert((*o).into(), old.clone());
+        }
+        st.keys.insert(aid.into(), combo);
+        let names: Vec<&str> = others.iter().map(|o| label(o)).collect();
+        sw.swapped = format!(
+            "{} now {} {old}.",
+            names.join(" and "),
+            if names.len() > 1 { "use" } else { "uses" }
+        );
+    }
 }
 
 fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {

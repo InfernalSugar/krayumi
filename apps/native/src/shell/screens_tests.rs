@@ -87,6 +87,31 @@ impl App {
         self.pass();
     }
 
+    /// A key as the window hands it over: through Settings and the keymap first.
+    fn press(&mut self, name: &str, ctrl: bool, shift: bool, alt: bool) {
+        use crate::shell::shortcuts::{Routed, route};
+        let typing = self.ui.typing();
+        let (name, ctrl, shift, alt) =
+            match route(&mut self.s, typing, name, true, (ctrl, shift, alt)) {
+                Routed::Gone => {
+                    self.pass();
+                    self.pass();
+                    return;
+                }
+                Routed::Same => (name.to_string(), ctrl, shift, alt),
+                Routed::As(e) => (e.name.to_string(), e.ctrl, e.shift, e.alt),
+            };
+        self.ui.key(Key {
+            name,
+            text: None,
+            ctrl,
+            shift,
+            alt,
+        });
+        self.pass();
+        self.pass();
+    }
+
     fn key(&mut self, name: &str, text: Option<&str>, ctrl: bool) {
         self.ui.key(Key {
             name: name.into(),
@@ -365,5 +390,90 @@ fn templates_are_the_current_apps() {
     assert_eq!(
         home::TEMPLATES[2].action(),
         Action::File(format!("{}1080x1080@12", files::NEW_SIZED))
+    );
+}
+
+#[test]
+fn shortcuts_change_in_settings_and_then_work() {
+    home_dir("shortcuts");
+    let mut s = State::demo();
+    s.home.shown = false;
+    let Some(mut a) = App::new(s) else {
+        return;
+    };
+    use crate::state::Tool;
+    // the usual keys
+    a.press("e", false, false, false);
+    assert_eq!(a.s.tool, Tool::Eraser);
+    a.press("b", false, false, false);
+    assert_eq!(a.s.tool, Tool::Brush);
+    // Settings › Keyboard shortcuts: the Brush on Q
+    a.s.dialogs.settings.open = true;
+    a.s.dialogs.settings.section = 3;
+    a.pass();
+    a.pass();
+    a.s.dialogs.settings.capturing = Some("brush");
+    a.press("Shift_L", false, true, false);
+    assert_eq!(
+        a.s.dialogs.settings.capturing,
+        Some("brush"),
+        "a modifier alone: still waiting"
+    );
+    a.press("q", false, false, false);
+    assert_eq!(a.s.dialogs.settings.capturing, None);
+    assert_eq!(a.s.settings.keys["brush"], "Q");
+    // the Eraser on Q too: it's the Brush's, so asked; taken, the Brush gets E
+    a.s.dialogs.settings.capturing = Some("eraser");
+    a.press("q", false, false, false);
+    assert_eq!(a.s.settings.keys["eraser"], "E", "not yet: asked first");
+    a.s.dialogs.settings.open = false;
+    a.pass();
+    assert_eq!(
+        a.s.dialogs.settings.capturing, None,
+        "closing stops the wait"
+    );
+    a.s.settings.keys.insert("eraser".into(), "B".into());
+    a.s.settings.keys.insert("brush".into(), "Q".into());
+    a.pass();
+    // Q is the Brush now, B the Eraser, E nothing
+    a.press("e", false, false, false);
+    a.press("q", false, false, false);
+    assert_eq!(a.s.tool, Tool::Brush);
+    a.press("b", false, false, false);
+    assert_eq!(a.s.tool, Tool::Eraser);
+    a.press("e", false, false, false);
+    assert_eq!(a.s.tool, Tool::Eraser, "E gave its action away");
+    // ',' and '.' step through the frames as the arrows do
+    let f0 = a.s.frame;
+    a.press("period", false, false, false);
+    assert_eq!(a.s.frame, f0 + 1);
+    a.press("comma", false, false, false);
+    assert_eq!(a.s.frame, f0);
+    // 4 turns the view, 5 straightens it
+    a.press("4", false, false, false);
+    assert!(a.s.view.angle > 0.1, "{}", a.s.view.angle);
+    a.press("5", false, false, false);
+    assert!(a.s.view.angle.abs() < 1e-3 || (a.s.view.angle - std::f32::consts::TAU).abs() < 1e-3);
+    // Shift+O pins the frame; Alt+R shows the Reference tab and back
+    a.press("o", false, true, false);
+    assert!(a.s.pins.contains(&a.s.frame));
+    let ws = a.s.workspace.index();
+    let before = a.s.panel_tab[ws];
+    a.press("r", false, false, true);
+    assert_eq!(
+        crate::shell::panel::content(&a.s),
+        crate::shell::panel::Content::Reference
+    );
+    a.press("r", false, false, true);
+    assert_eq!(a.s.panel_tab[ws], before);
+    // Shift+ a tool's letter is the shortcut's, not the tool's: Shift+M a marker
+    let tool = a.s.tool;
+    a.press("M", false, true, false);
+    assert_eq!(a.s.tool, tool, "Shift+M isn't the Select tool");
+    assert!(
+        crate::shell::engine::frames::cut_markers(&a.s)
+            .iter()
+            .any(|m| m.0 == a.s.frame),
+        "Shift+M: a marker here"
     );
 }

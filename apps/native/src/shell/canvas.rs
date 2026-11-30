@@ -581,7 +581,8 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             }
         }
     }
-    // the view's keys (not while typing): 0 fits, 1 is 100 %, H flips, + and − zoom
+    // the view's keys (not while typing): 0 fits, 1 is 100 %, H flips, + and − zoom, 4 and
+    // 6 turn it, 5 straightens it
     if !f.typing() {
         for (key, item) in [
             ("0", "Reset view"),
@@ -592,6 +593,9 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             ("KP_Add", "Zoom in"),
             ("minus", "Zoom out"),
             ("KP_Subtract", "Zoom out"),
+            ("4", "Rotate left"),
+            ("6", "Rotate right"),
+            ("5", "Straighten view"),
         ] {
             if f.take_key(key, false) {
                 view_item(s, card, item);
@@ -612,6 +616,15 @@ pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
         "Zoom out" => s.view.zoom_at(card, c, 0.8),
         "Rotate view" | "Rotate right" => s.view.rotate_about(card, c, 15f32.to_radians()),
         "Rotate left" => s.view.rotate_about(card, c, -15f32.to_radians()),
+        "Straighten view" => {
+            let a = s.view.angle;
+            let back = if a > std::f32::consts::PI {
+                std::f32::consts::TAU - a
+            } else {
+                -a
+            };
+            s.view.rotate_about(card, c, back);
+        }
         _ => return false,
     }
     true

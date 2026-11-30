@@ -360,11 +360,23 @@ fn keys(f: &mut Frame, s: &mut State) {
     if f.typing() {
         return;
     }
-    if f.take_key("n", false) {
+    if f.take_plain_key("n") {
         s.actions.push(Action::NewDrawing);
     }
-    if f.take_key("o", false) {
+    // Shift+O: this frame pinned to the light table (or taken off it); Shift+Space plays
+    // (before O: a plain key's check doesn't tell Shift)
+    if f.take_shift_key("o") {
+        s.actions.push(Action::Other(frames::ops::PIN.into()));
+    }
+    if f.take_plain_key("o") {
         s.onion = !s.onion;
+    }
+    if f.take_shift_key("space") {
+        s.actions.push(if s.playing {
+            Action::Stop
+        } else {
+            Action::Play
+        });
     }
     // the frame tools, on the picked frames (or the cel under the playhead)
     if f.take_alt_key("c") {

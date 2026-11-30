@@ -728,10 +728,10 @@ fn keys(f: &mut Frame, s: &mut State) {
     {
         push(s, "Transform: commit");
     }
-    if f.take_key("l", false) {
+    if f.take_plain_key("l") {
         s.tool = Tool::Lasso;
     }
-    if f.take_key("u", false) {
+    if f.take_plain_key("u") {
         if s.tool == Tool::Shape {
             s.tooling.shape_kind = s.tooling.shape_kind.next();
         } else {

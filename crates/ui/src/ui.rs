@@ -507,6 +507,17 @@ impl Frame<'_> {
         i.map(|i| self.ui.keys.remove(i)).is_some()
     }
 
+    /// As [`Self::take_key`] without Ctrl, Alt or Shift (a letter's own shortcut: Shift and
+    /// the letter is another's).
+    pub fn take_plain_key(&mut self, name: &str) -> bool {
+        let i = self
+            .ui
+            .keys
+            .iter()
+            .position(|k| k.name.eq_ignore_ascii_case(name) && !k.ctrl && !k.alt && !k.shift);
+        i.map(|i| self.ui.keys.remove(i)).is_some()
+    }
+
     /// As [`Self::take_key`], with Alt held (and not Ctrl).
     pub fn take_alt_key(&mut self, name: &str) -> bool {
         let i = self
@@ -1289,7 +1300,10 @@ impl Frame<'_> {
         for q in &mut self.quads[q0..] {
             *q = q.clip(clip);
         }
-        let _ = o0;
+        // (in a pop-up or a window, it's drawn over everything)
+        for q in &mut self.overlay[o0..] {
+            *q = q.clip(clip);
+        }
         if max > 0.0 {
             let bar_h = (h * h / content_h).max(24.0);
             let y = rect.y + (h - bar_h) * off / max;

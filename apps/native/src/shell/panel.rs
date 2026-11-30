@@ -68,6 +68,8 @@ pub struct PanelState {
     pub opacity: f32,
     /// the brush library's picker (`shell/brushes_ui.rs`)
     pub picker: crate::shell::brushes_ui::Picker,
+    /// the tab Alt+R goes back to from the Reference tab
+    pub before_reference: usize,
     /// the colour field's hue, degrees (kept while the colour is a grey, which has none)
     pub hue: f32,
     /// the colour panel's harmony (of `palettes::HARMONIES`)
@@ -118,6 +120,7 @@ impl Default for PanelState {
         PanelState {
             opacity: 100.0,
             picker: Default::default(),
+            before_reference: 0,
             // the coral of the design's field
             hue: rgb_to_hsv(hex(0xE8492F))[0],
             harmony: 0,
@@ -234,6 +237,19 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     let inner = r.inset(PAD);
     let mut y = inner.y;
     let tabs = tabs_for(s.workspace);
+    // Alt+R: the Reference tab, or back to the one before it
+    if !f.typing()
+        && f.take_alt_key("r")
+        && let Some(i) = tabs.iter().position(|t| t.1 == Content::Reference)
+    {
+        let ws = s.workspace.index();
+        if s.panel_tab[ws] == i {
+            s.panel_tab[ws] = s.panel.before_reference.min(tabs.len() - 1);
+        } else {
+            s.panel.before_reference = s.panel_tab[ws];
+            s.panel_tab[ws] = i;
+        }
+    }
     if !tabs.is_empty() {
         let ws = s.workspace.index();
         let mut tab = s.panel_tab[ws].min(tabs.len() - 1);
@@ -2727,6 +2743,25 @@ mod tests {
             "the new brush is in use: {}",
             h.s.brush_id
         );
+    }
+
+    /// Settings › Keyboard shortcuts draws (a changed key with its Reset, one waiting).
+    #[test]
+    fn the_shortcuts_settings_draw() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let win = Rect::new(0.0, 0.0, W, H);
+        h.s.dialogs.settings.open = true;
+        h.s.dialogs.settings.section = 3;
+        h.s.settings.keys.insert("eraser".into(), "Shift+E".into());
+        h.s.dialogs.settings.capturing = Some("picker");
+        for _ in 0..3 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("settings-shortcuts");
+        assert_eq!(h.s.dialogs.settings.capturing, Some("picker"));
     }
 
     #[test]

@@ -25,6 +25,7 @@ pub mod refs;
 pub mod scenes_ui;
 #[cfg(test)]
 mod screens_tests;
+pub mod shortcuts;
 pub mod strips;
 pub mod together_ui;
 pub mod tools;
@@ -1174,8 +1175,26 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 }
                             }
                         }
-                        InputEvent::Key(k) => {
-                            if k.name == "space" && !ui.typing() {
+                        InputEvent::Key(mut k) => {
+                            // Settings' shortcut being changed, and the keymap
+                            match shortcuts::route(
+                                &mut s,
+                                ui.typing(),
+                                &k.name,
+                                k.pressed,
+                                (k.mods.ctrl, k.mods.shift, k.mods.alt),
+                            ) {
+                                shortcuts::Routed::Gone => continue,
+                                shortcuts::Routed::As(e) => {
+                                    k.name = e.name.into();
+                                    k.mods.ctrl = e.ctrl;
+                                    k.mods.shift = e.shift;
+                                    k.mods.alt = e.alt;
+                                    k.text = None;
+                                }
+                                shortcuts::Routed::Same => {}
+                            }
+                            if k.name == "space" && !ui.typing() && !(k.pressed && k.mods.shift) {
                                 space = k.pressed;
                             }
                             if k.name.starts_with("Shift") {

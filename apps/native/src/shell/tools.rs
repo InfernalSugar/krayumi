@@ -254,7 +254,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     }
     for &tool in ALL_TOOLS.iter().filter(|t| !typing && **t != Tool::Shape) {
         let key = tool_info(tool).1;
-        if key.len() == 1 && f.take_key(key, false) {
+        if key.len() == 1 && f.take_plain_key(key) {
             s.tool = tool;
         }
     }
