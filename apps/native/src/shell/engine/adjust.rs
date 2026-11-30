@@ -142,6 +142,13 @@ pub struct AdjustUi {
     pub seed: u32,
     /// the curve point being dragged (the editor's)
     pub curve_drag: Option<usize>,
+    /// an adjustment layer being made or changed (its id): its settings change live and
+    /// are kept with it, not put into the pixels
+    pub layer: Option<u32>,
+    /// it was made just now (Cancel takes it away again)
+    pub fresh: bool,
+    /// its settings as they were (Cancel puts them back)
+    pub before: String,
 }
 
 impl Default for AdjustUi {
@@ -164,6 +171,9 @@ impl Default for AdjustUi {
             mono: false,
             seed: 1,
             curve_drag: None,
+            layer: None,
+            fresh: false,
+            before: String::new(),
         }
     }
 }
@@ -185,7 +195,17 @@ impl AdjustUi {
                 return Work::Filter(f);
             }
         }
-        // the current app's AdjustSpec: what each kind adds to the colour settings
+        let mut a = super::files::spec::colour_adjust(&self.spec().to_string());
+        a.blur = if self.kind == 0 { self.blur } else { 0.0 };
+        if self.kind == 0 && self.recolour {
+            a.recolour = Some([colour[0], colour[1], colour[2]]);
+        }
+        Work::Colour(Box::new(a))
+    }
+
+    /// The settings as the current app's AdjustSpec (what an adjustment layer keeps): the
+    /// colour settings, and what the kind adds to them.
+    pub fn spec(&self) -> serde_json::Value {
         let pts = |c: &Vec<(f32, f32)>| c.iter().map(|p| json!([p.0, p.1])).collect::<Vec<_>>();
         let mut spec = json!({
             "hue": self.hue,
@@ -214,12 +234,74 @@ impl AdjustUi {
                     .map(|(at, c)| json!({"at": at, "color": c}))
                     .collect();
         }
-        let mut a = super::files::spec::colour_adjust(&spec.to_string());
-        a.blur = if self.kind == 0 { self.blur } else { 0.0 };
-        if self.kind == 0 && self.recolour {
-            a.recolour = Some([colour[0], colour[1], colour[2]]);
+        spec
+    }
+
+    /// The panel on an adjustment layer's settings (`spec`, the current app's AdjustSpec):
+    /// its kind the one it has (curves, levels, a gradient map, else colour).
+    pub fn of_layer(id: u32, spec: &str) -> AdjustUi {
+        let v: serde_json::Value = serde_json::from_str(spec).unwrap_or_default();
+        let num = |k: &str| v.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.0) as f32;
+        let mut ui = AdjustUi {
+            hue: num("hue"),
+            saturation: num("saturation"),
+            brightness: num("brightness"),
+            contrast: num("contrast"),
+            layer: Some(id),
+            before: spec.to_string(),
+            ..AdjustUi::default()
+        };
+        let points = |c: &serde_json::Value| -> Option<Vec<(f32, f32)>> {
+            let p: Vec<(f32, f32)> = c
+                .as_array()?
+                .iter()
+                .filter_map(|q| Some((q.get(0)?.as_f64()? as f32, q.get(1)?.as_f64()? as f32)))
+                .collect();
+            (p.len() >= 2).then_some(p)
+        };
+        if let Some(c) = v.get("curves").filter(|c| c.is_object()) {
+            ui.kind = 1;
+            for (i, k) in ["rgb", "r", "g", "b"].iter().enumerate() {
+                if let Some(p) = c.get(*k).and_then(points) {
+                    ui.curves[i] = p;
+                }
+            }
         }
-        Work::Colour(Box::new(a))
+        if let Some(l) = v.get("levels").filter(|l| l.is_object()) {
+            ui.kind = 2;
+            let n = |k: &str, d: f32| {
+                l.get(k)
+                    .and_then(serde_json::Value::as_f64)
+                    .map_or(d, |x| x as f32)
+            };
+            ui.levels = [
+                n("inBlack", 0.0),
+                n("inWhite", 1.0),
+                n("gamma", 1.0),
+                n("outBlack", 0.0),
+                n("outWhite", 1.0),
+            ];
+        }
+        if let Some(m) = v.get("map").and_then(serde_json::Value::as_array) {
+            ui.kind = 3;
+            let stops: Vec<(f32, String)> = m
+                .iter()
+                .filter_map(|q| {
+                    Some((
+                        q.get("at")?.as_f64()? as f32,
+                        q.get("color")?.as_str()?.to_lowercase(),
+                    ))
+                })
+                .collect();
+            ui.map = MAPS.iter().position(|(_, _, st)| {
+                st.len() == stops.len()
+                    && st
+                        .iter()
+                        .zip(&stops)
+                        .all(|(a, b)| (a.0 - b.0).abs() < 1e-3 && a.1.to_lowercase() == b.1)
+            });
+        }
+        ui
     }
 }
 
@@ -234,10 +316,16 @@ pub struct Adjusting {
     /// (the longest a preview took, for the checks)
     pub slowest: Duration,
     started: Option<Instant>,
+    /// an adjustment layer's settings as last shown
+    layer_spec: Option<String>,
 }
 
 /// Ctrl+U: the panel opens on the active layer (it's put back if the panel was open).
 pub const OPEN: &str = "Adjust the layer";
+/// A new adjustment layer above the active one, the panel open on it.
+pub const NEW_LAYER: &str = "New adjustment layer";
+/// The panel on the active layer, an adjustment layer.
+pub const CHANGE_LAYER: &str = "Change the adjustment";
 pub const APPLY: &str = "Adjust: apply";
 pub const CANCEL: &str = "Adjust: cancel";
 
@@ -262,6 +350,66 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             e.adjusting = Adjusting::default();
             s.adjust = Some(AdjustUi::default());
         }
+        NEW_LAYER => {
+            if s.adjust.is_some() {
+                cancel(e, s);
+            }
+            super::tools::apply(
+                e,
+                s,
+                &crate::state::Action::Other("Transform: commit".into()),
+            );
+            let id = e.painter.add_adjustment_layer(
+                "Adjustment",
+                super::files::spec::colour_adjust("{}"),
+                "{}",
+            );
+            if id == 0 {
+                s.project.note = "No more layers can be added.".into();
+                return true;
+            }
+            super::frames::sync(e, s);
+            e.adjusting = Adjusting::default();
+            s.adjust = Some(AdjustUi {
+                fresh: true,
+                ..AdjustUi::of_layer(id, "{}")
+            });
+        }
+        CHANGE_LAYER => {
+            if s.adjust.is_some() {
+                cancel(e, s);
+            }
+            // (the interface's active layer: a click on one makes it so before the painter's)
+            let id = s
+                .sheet
+                .tracks
+                .get(s.active_layer)
+                .map_or(e.painter.active_layer(), |t| t.layer);
+            let spec = e
+                .painter
+                .layers()
+                .iter()
+                .find(|l| l.id == id && l.props.adjust.is_some())
+                .map(|l| l.props.adjust_spec.clone());
+            let Some(spec) = spec else {
+                return true;
+            };
+            e.adjusting = Adjusting::default();
+            s.adjust = Some(AdjustUi::of_layer(id, &spec));
+        }
+        APPLY if s.adjust.as_ref().is_some_and(|u| u.layer.is_some()) => {
+            let ui = s.adjust.take().expect("open");
+            let id = ui.layer.expect("a layer");
+            let spec = ui.spec().to_string();
+            e.painter
+                .adjustment_preview(id, super::files::spec::colour_adjust(&spec), &spec);
+            let changed = e.painter.adjustment_commit();
+            // (made just now: one step with its making)
+            if ui.fresh && changed {
+                e.painter.join_last_edits();
+            }
+            e.adjusting = Adjusting::default();
+        }
         APPLY => {
             let Some(ui) = s.adjust.take() else {
                 return true;
@@ -283,8 +431,23 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
 }
 
 fn cancel(e: &mut Engine, s: &mut State) {
-    s.adjust = None;
+    let ui = s.adjust.take();
     e.adjusting = Adjusting::default();
+    if let Some(ui) = ui
+        && let Some(id) = ui.layer
+    {
+        // its settings as they were (no step), and one made just now taken away again
+        e.painter.adjustment_preview(
+            id,
+            super::files::spec::colour_adjust(&ui.before),
+            &ui.before,
+        );
+        e.painter.adjustment_commit();
+        if ui.fresh {
+            super::frames::history::undo(e, s);
+        }
+        return;
+    }
     e.painter.adjust_cancel();
 }
 
@@ -301,6 +464,17 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
     let Some(ui) = &s.adjust else {
         return false;
     };
+    // an adjustment layer: its settings change live (the compositor applies them)
+    if let Some(id) = ui.layer {
+        let spec = ui.spec().to_string();
+        if e.adjusting.layer_spec.as_deref() == Some(spec.as_str()) {
+            return false;
+        }
+        e.painter
+            .adjustment_preview(id, super::files::spec::colour_adjust(&spec), &spec);
+        e.adjusting.layer_spec = Some(spec);
+        return true;
+    }
     let mut changed = false;
     if let Some((rx, w)) = &e.adjusting.job
         && let Ok(t) = rx.try_recv()

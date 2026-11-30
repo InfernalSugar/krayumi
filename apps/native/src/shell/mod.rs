@@ -28,6 +28,7 @@ mod screens_tests;
 pub mod shift_ui;
 pub mod shortcuts;
 pub mod strips;
+pub mod style_ui;
 pub mod together_ui;
 pub mod tools;
 pub mod update_ui;

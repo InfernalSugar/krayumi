@@ -1277,6 +1277,12 @@ fn layers(f: &mut Frame, body: Rect, s: &mut State) {
             !bottom && !s.layers.get(active + 1).is_some_and(|l| l.adjust),
         ),
         ("mask", MASK, mask_op, true),
+        (
+            "adjustment-layer",
+            ADJUST,
+            crate::shell::engine::adjust::NEW_LAYER,
+            true,
+        ),
     ];
     for (k, (name, path, op, can)) in buttons.into_iter().enumerate() {
         let r = Rect::new(body.x + k as f32 * (bw + 6.0), by, bw, bw);
@@ -1599,13 +1605,37 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     let pr = Rect::new(x, lr.y + (lr.h - ph) / 2.0, pw, ph);
     hit!(s, pr, "thumb/{i}");
     if layer.adjust {
-        f.put(Quad::rect(pr.x, pr.y, pr.w, pr.h, t.line).radius(5.0));
+        // (a click: the Adjust panel on it, to change it)
+        let res = f.interact(id(&format!("panel/adjust-sign/{i}")), pr);
+        if res.clicked {
+            s.active_layer = i;
+            s.actions.push(Action::Other(
+                crate::shell::engine::adjust::CHANGE_LAYER.into(),
+            ));
+        }
+        if res.hovered {
+            f.tooltip(
+                id(&format!("panel/adjust-sign/{i}")),
+                "Adjustment layer: changes everything below it. Click to change it.",
+                pr,
+            );
+        }
+        f.put(
+            Quad::rect(
+                pr.x,
+                pr.y,
+                pr.w,
+                pr.h,
+                if res.hovered { t.ink } else { t.line },
+            )
+            .radius(5.0),
+        );
         f.icon(
             ADJUST,
             pr.x + (pw - 18.0) / 2.0,
             pr.y + (ph - 18.0) / 2.0,
             18.0,
-            t.ink,
+            if res.hovered { t.card } else { t.ink },
         );
     } else {
         let d = s.sheet.tracks.get(i).map_or(0, |tr| tr.drawing_at(s.frame));
@@ -2278,6 +2308,9 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             }
             if !l.adjust {
                 items.push(("Alpha lock".into(), tick(l.alpha_lock)));
+                items.push(("Layer style…".into(), tick(l.styled)));
+            } else {
+                items.push(("Change the adjustment…".into(), String::new()));
             }
             items.push(("-".into(), String::new()));
             if l.mask {
@@ -2406,6 +2439,13 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
             }
         }
         "Merge down" => op(s, ops::MERGE_DOWN),
+        "Layer style…" => {
+            if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {
+                let name = s.layers[i].name.clone();
+                s.dialogs.style.show(id, &name);
+            }
+        }
+        "Change the adjustment…" => op(s, crate::shell::engine::adjust::CHANGE_LAYER),
         "Clip to below" => s.layers[i].clip = !s.layers[i].clip,
         "Alpha lock" => s.layers[i].alpha_lock = !s.layers[i].alpha_lock,
         "Paint on the mask" => op(s, ops::EDIT_MASK),
@@ -2947,6 +2987,23 @@ mod tests {
         h.click("recent/1");
         assert_eq!(hex_name(h.s.colour), "#123456");
         h.save("panel-colour-hex");
+    }
+
+    /// The layer style window draws.
+    #[test]
+    fn the_layer_style_window_draws() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let win = Rect::new(0.0, 0.0, W, H);
+        h.s.dialogs.style.show(1, "Hero");
+        h.s.dialogs.style.style.stroke.on = true;
+        for _ in 0..3 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("layer-style");
+        assert!(h.s.dialogs.style.open);
     }
 
     #[test]

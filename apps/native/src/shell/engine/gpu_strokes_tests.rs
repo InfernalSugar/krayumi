@@ -914,3 +914,92 @@ fn a_colour_painted_with_is_first_among_the_recent_ones() {
     e.tick(&mut s, Instant::now());
     assert_eq!(s.settings.recent_colours[0], "#ff0000");
 }
+
+#[test]
+fn an_adjustment_layer_is_made_changed_and_kept_as_one_step() {
+    use super::adjust::{APPLY, CANCEL, CHANGE_LAYER, NEW_LAYER};
+    let (mut e, mut s) = engine(None);
+    let other = |e: &mut Engine, s: &mut State, n: &str| {
+        e.apply(s, &crate::state::Action::Other(n.into()));
+        e.tick(s, Instant::now());
+    };
+    let n0 = e.painter.layers().len();
+    other(&mut e, &mut s, NEW_LAYER);
+    assert_eq!(e.painter.layers().len(), n0 + 1);
+    let id = s
+        .adjust
+        .as_ref()
+        .and_then(|u| u.layer)
+        .expect("the panel on it");
+    s.adjust.as_mut().unwrap().hue = 90.0;
+    e.tick(&mut s, Instant::now());
+    let hue = |e: &Engine| {
+        e.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == id)
+            .and_then(|l| l.props.adjust.as_ref().map(|a| a.hue))
+    };
+    assert_eq!(hue(&e), Some(90.0), "shown as it changes");
+    other(&mut e, &mut s, APPLY);
+    assert!(s.adjust.is_none());
+    assert_eq!(hue(&e), Some(90.0));
+    // opened again: as it was kept
+    s.active_layer = s.sheet.tracks.iter().position(|t| t.layer == id).unwrap();
+    other(&mut e, &mut s, CHANGE_LAYER);
+    assert_eq!(
+        s.adjust.as_ref().map(|u| (u.layer, u.hue)),
+        Some((Some(id), 90.0))
+    );
+    s.adjust.as_mut().unwrap().hue = -40.0;
+    e.tick(&mut s, Instant::now());
+    assert_eq!(hue(&e), Some(-40.0));
+    other(&mut e, &mut s, CANCEL);
+    assert_eq!(hue(&e), Some(90.0), "Cancel puts it back");
+    // one undo: made and set, gone together
+    e.apply(&mut s, &crate::state::Action::Undo);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(e.painter.layers().len(), n0);
+    // a new one cancelled: no layer, nothing to undo for it
+    other(&mut e, &mut s, NEW_LAYER);
+    assert_eq!(e.painter.layers().len(), n0 + 1);
+    other(&mut e, &mut s, CANCEL);
+    assert_eq!(e.painter.layers().len(), n0);
+}
+
+#[test]
+fn a_layer_style_shows_as_it_changes_and_is_one_undo_step() {
+    let (mut e, mut s) = engine(None);
+    let id = e.painter.active_layer();
+    let style = |e: &Engine| {
+        e.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == id)
+            .unwrap()
+            .props
+            .style
+    };
+    s.dialogs.style.show(id, "Layer 1");
+    e.tick(&mut s, Instant::now());
+    assert!(s.dialogs.style.loaded);
+    s.dialogs.style.style.stroke.on = true;
+    s.dialogs.style.style.stroke.size = 12.0;
+    e.tick(&mut s, Instant::now());
+    assert!(style(&e).stroke.on, "shown at once");
+    s.dialogs.style.open = false;
+    e.tick(&mut s, Instant::now());
+    assert!(style(&e).stroke.on, "kept");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert!(!style(&e).stroke.on, "one undo step");
+    // Cancel: back as it was, nothing to undo
+    s.dialogs.style.show(id, "Layer 1");
+    e.tick(&mut s, Instant::now());
+    s.dialogs.style.style.glow.on = true;
+    e.tick(&mut s, Instant::now());
+    assert!(style(&e).glow.on);
+    s.dialogs.style.open = false;
+    s.dialogs.style.cancelled = true;
+    e.tick(&mut s, Instant::now());
+    assert!(!style(&e).glow.on, "put back");
+}

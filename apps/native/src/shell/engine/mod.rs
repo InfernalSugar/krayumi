@@ -228,6 +228,43 @@ pub struct Engine {
     /// the colour the last stroke (or fill, shape…) began with: one of the recent colours
     /// at the next tick
     painted_colour: Option<[f32; 4]>,
+    /// the layer style window's layer, and its settings from before it opened
+    style_before: Option<(u32, brush::LayerProps)>,
+}
+
+/// The layer style window and the layer: its style read in when it opens, each change shown
+/// (not a step yet), and when it closes kept as one undo step (or put back: Cancel).
+pub fn layer_style_tick(e: &mut Engine, s: &mut State) {
+    let w = &mut s.dialogs.style;
+    if w.open {
+        let Some(props) = e
+            .painter
+            .layers()
+            .iter()
+            .find(|l| l.id == w.layer)
+            .map(|l| l.props.clone())
+        else {
+            w.open = false;
+            return;
+        };
+        if !w.loaded {
+            w.style = props.style;
+            w.loaded = true;
+            e.style_before = Some((w.layer, props));
+        } else if props.style != w.style {
+            let mut p = props;
+            p.style = w.style;
+            e.painter.set_layer_props(w.layer, p, false);
+        }
+        return;
+    }
+    if let Some((id, before)) = e.style_before.take() {
+        if std::mem::take(&mut w.cancelled) {
+            e.painter.set_layer_props(id, before, false);
+        } else {
+            e.painter.commit_layer_props(id, before);
+        }
+    }
 }
 
 /// The most recent colours kept (the current app's: 12).
@@ -250,6 +287,7 @@ impl Engine {
     pub fn new(width: u32, height: u32) -> Engine {
         Engine {
             painted_colour: None,
+            style_before: None,
             gpu_link: None,
             gpu_stroke_failed: false,
             hold: None,
@@ -584,6 +622,7 @@ impl Engine {
         tools::keep_fill(self, s);
         timelapse::tick(self, s);
         tools::lines_tool::tick(self, s);
+        layer_style_tick(self, s);
         if let Some(c) = self.painted_colour.take() {
             remember_colour(s, c);
         }
