@@ -228,7 +228,7 @@ fn is_styled_in(p: &brush::Painter, id: u32) -> bool {
 /// An empty cel (the GPU's view of a frame where a layer shows nothing).
 const NOTHING: u64 = u64::MAX;
 
-fn source_of(drawing: u32, layer: u32) -> u64 {
+pub(crate) fn source_of(drawing: u32, layer: u32) -> u64 {
     if drawing != 0 {
         drawing_source(drawing)
     } else {

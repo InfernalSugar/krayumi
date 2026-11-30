@@ -232,7 +232,7 @@ pub struct Frames {
     out: Vec<u8>,
     onion_shown: bool,
     /// the whole picture must go up next
-    full: bool,
+    pub(in crate::shell::engine) full: bool,
     play: Option<Play>,
     /// an opacity change not recorded yet: the layer, its settings before, when last moved
     opacity: Option<(u32, brush::LayerProps, Instant)>,

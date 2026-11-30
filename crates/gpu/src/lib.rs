@@ -49,16 +49,18 @@ impl<T> Ctx<T> for std::result::Result<T, vk::Result> {
     }
 }
 
+mod dabs;
 #[cfg(target_os = "linux")]
 pub mod dmabuf;
 mod draw2d;
 mod layers;
+pub use dabs::{DAB_WORDS, NO_PICTURE};
 #[cfg(target_os = "linux")]
 pub use dmabuf::{DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888, DmabufImage};
 pub use draw2d::{ATLAS_SIZE, Quad, Renderer2d};
 pub use layers::{
     Compositor, GpuAdjust, GpuLayer, MAX_LAYERS as MAX_GPU_LAYERS, OnionLayer, TILE_BYTES, TilePx,
-    tile_hash,
+    TilesBack, tile_hash,
 };
 
 /// The device extensions the platform's presentation needs (Linux: handing images to the
