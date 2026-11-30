@@ -2606,6 +2606,7 @@ dependencies = [
  "krayumi-brush",
  "krayumi-export",
  "krayumi-gpu",
+ "krayumi-packs",
  "krayumi-ppstudio",
  "krayumi-share",
  "krayumi-sound",
@@ -2623,6 +2624,14 @@ dependencies = [
  "unicode-normalization",
  "ureq",
  "zbus",
+]
+
+[[package]]
+name = "krayumi-packs"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

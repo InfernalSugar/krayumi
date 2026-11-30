@@ -9,8 +9,9 @@
 //! |---|---|---|---|
 //! | [`config_dir`]: settings, recent projects | `$XDG_CONFIG_HOME/<id>` (`~/.config`) | `%APPDATA%\<id>` | `~/Library/Application Support/<id>` |
 //! | [`state_dir`]: recovery copies, versions, the window's size | `$XDG_STATE_HOME/<id>` (`~/.local/state`) | `%LOCALAPPDATA%\<id>` | `~/Library/Application Support/<id>/state` |
+//! | [`packs_dir`]: content packs downloaded | `$XDG_DATA_HOME/<id>/packs` (`~/.local/share`) | `%APPDATA%\<id>\packs` | `~/Library/Application Support/<id>/packs` |
 //!
-//! `KRAYUMI_HOME`, when set, holds both instead (`config/`, `state/`): for checks and
+//! `KRAYUMI_HOME`, when set, holds them instead (`config/`, `state/`, `packs/`): for checks and
 //! tests, which never touch the real folders. Unit tests use a folder of their own anyway.
 
 use std::path::{Path, PathBuf};
@@ -89,6 +90,23 @@ pub fn state_dir() -> PathBuf {
         return h.join("state");
     }
     system_state()
+}
+
+/// The person's content packs (downloads: free or in the subscription), one folder each.
+/// (Linux: `$XDG_DATA_HOME/<id>/packs`; Windows: `%APPDATA%\<id>\packs`; macOS:
+/// `~/Library/Application Support/<id>/packs`.)
+pub fn packs_dir() -> PathBuf {
+    if let Some(h) = override_home() {
+        return h.join("packs");
+    }
+    current_app_base()
+        .unwrap_or_else(|| home_or_temp().join(".local").join("share"))
+        .join(APP_ID)
+        .join("packs")
+}
+
+fn home_or_temp() -> PathBuf {
+    var("HOME").unwrap_or_else(std::env::temp_dir)
 }
 
 /// The current app's data folder (Tauri's `app_data_dir`): drawing together's key is read
