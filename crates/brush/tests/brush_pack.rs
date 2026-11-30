@@ -10,7 +10,12 @@ fn every_brush_in_the_pack_loads_and_paints() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web/static/brushes");
     let mut count = 0;
     let mut painted = 0;
-    for entry in fs::read_dir(&dir).expect("brush dir exists") {
+    // the private brush packs too, where they are built (git-ignored `packs/`)
+    let packs = dir.join("packs");
+    let files = fs::read_dir(&dir)
+        .expect("brush dir exists")
+        .chain(fs::read_dir(&packs).into_iter().flatten());
+    for entry in files {
         let path = entry.unwrap().path();
         if path.extension().is_none_or(|e| e != "myb") {
             continue;
@@ -40,10 +45,17 @@ fn every_brush_in_the_pack_loads_and_paints() {
         }
         count += 1;
     }
+    let private = if packs.join("manifest.json").exists() {
+        1449
+    } else {
+        0
+    };
     assert_eq!(
-        count, 1811,
+        count,
+        362 + private,
         "expected the 312 free brushes (the mypaint-brushes v2.0.2 pack, Hair strands, the \
-         Animation set, Aotz, Dirty and Concept Design) and the brush library's 1499"
+         Animation set, Aotz, Dirty and Concept Design), the 50 Studio-set brushes and, where \
+         they are built, the 1,449 of the private packs"
     );
     // Smudge/blend/eraser brushes leave nothing on a blank canvas; the rest must paint.
     assert!(

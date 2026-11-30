@@ -429,11 +429,9 @@ mod tests {
 
     #[test]
     fn the_library_is_the_current_apps() {
-        // (as many as the current app's manifest lists: its free brushes and its packs)
-        let m: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../../web/static/brushes/manifest.json"
-        ))
-        .unwrap();
+        // (as many as the current app's manifest lists: its free brushes and its packs,
+        // with the private packs when this build has them)
+        let m: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
         assert_eq!(BRUSHES.len(), m["brushes"].as_array().unwrap().len());
         assert_eq!(CATEGORIES.len(), m["categories"].as_array().unwrap().len());
         assert!(BRUSHES.len() >= 312);

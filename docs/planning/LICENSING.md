@@ -47,10 +47,15 @@ shape or grain picture from Procreate, Brusher or any paid brush shop is used. A
 `.brush`/`.brushset` files can still be imported for their own use (kept in their browser, never
 shipped).
 
-**Brush library** (`tools/brush-pack/library`, 1,499 brushes in 45 packs including the Studio
-sets; the brushes the app will sell in packs): the same rules. Every brush is a CC0 MyPaint
-brush with new settings. Every picture it uses (895 tips, stamps and grains in
-`apps/web/static/brushes/gen/`) is either drawn from maths in its pack's file or one of the
-credited picture textures above. No letters, logos, characters or brand names. Regenerate with
-`node tools/brush-pack/library/build.mjs` (last, after the other scripts); CI checks that the
-files are up to date.
+**Brush library** (`tools/brush-pack/library`): the same rules. Every brush is a CC0 MyPaint
+brush with new settings. Every picture it uses is either drawn from maths in its pack's file
+or one of the credited picture textures above. No letters, logos, characters or brand names.
+- The **Studio sets** (50 brushes in 6 sets, `packs/studio.ts`, pictures in
+  `apps/web/static/brushes/gen/`) are free and open source like the rest of the app.
+- The **brush packs** (1,449 brushes in 39 packs) are Krayumi's own and **not open source**:
+  their recipes live in a private repo (`krayumi-brush-packs`, all rights reserved), cloned
+  into `tools/brush-pack/library/private/`, and build into `apps/web/static/brushes/packs/`;
+  both folders are git-ignored. Builds without them simply have no packs.
+
+Regenerate with `node tools/brush-pack/library/build.mjs` (last, after the other scripts); CI
+checks that the free files are up to date.
