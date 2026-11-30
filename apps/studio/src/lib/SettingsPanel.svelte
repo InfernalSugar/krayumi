@@ -471,8 +471,8 @@
 					</span>
 				</div>
 				<p class="hint">
-					Updates come from krayumi.com, signed, so the app installs only real Krayumi
-					releases. It asks before installing, and saves your project first.
+					Updates come from krayumi.com, signed, so the app installs only real Krayumi releases. It
+					asks before installing, and saves your project first.
 				</p>
 				<h3>Credits</h3>
 				<p class="credit">

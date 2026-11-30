@@ -11,10 +11,7 @@
 	import { page } from '$app/state';
 	import Tile from '@krayumi/ui/Tile.svelte';
 	import Button from '@krayumi/ui/Button.svelte';
-	import PaintCanvas, {
-		BLANK_STATUS,
-		type CanvasStatus
-	} from '@krayumi/paint/PaintCanvas.svelte';
+	import PaintCanvas, { BLANK_STATUS, type CanvasStatus } from '@krayumi/paint/PaintCanvas.svelte';
 	import LayersPanel from '@krayumi/paint/LayersPanel.svelte';
 	import BrushTexturePanel from '@krayumi/paint/BrushTexturePanel.svelte';
 	import QuickMenu, { type QuickAction } from '@krayumi/paint/QuickMenu.svelte';
@@ -34,10 +31,7 @@
 		readComposition,
 		type GuideSettings
 	} from '@krayumi/paint/guides';
-	import TracePanel, {
-		TRACE_DEFAULTS,
-		type TraceState
-	} from '@krayumi/paint/TracePanel.svelte';
+	import TracePanel, { TRACE_DEFAULTS, type TraceState } from '@krayumi/paint/TracePanel.svelte';
 	import { savedSize, saveSize, type CanvasSize } from '@krayumi/paint/canvas-size';
 	import BrushPicker from '@krayumi/paint/BrushPicker.svelte';
 	import {
