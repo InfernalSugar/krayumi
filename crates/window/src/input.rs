@@ -370,6 +370,8 @@ pub struct KeyEvent {
 #[derive(Debug, Clone, PartialEq)]
 pub enum InputEvent {
     Pointer(PointerEvent),
+    /// a finger on a touch screen
+    Touch(TouchEvent),
     Key(KeyEvent),
     Pen(PenEvent),
     /// the window gained (true) or lost the keyboard
@@ -390,6 +392,27 @@ pub enum InputEvent {
         x: f64,
         y: f64,
     },
+}
+
+/// What a finger did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TouchPhase {
+    Down,
+    Move,
+    Up,
+    /// the compositor took the touches (a gesture of its own): every finger is gone
+    Cancel,
+}
+
+/// A finger on a touch screen: which (its id, while it's down), what it did, where (surface
+/// px; for Up, where it last was).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TouchEvent {
+    pub id: i32,
+    pub phase: TouchPhase,
+    pub x: f64,
+    pub y: f64,
+    pub time_ms: u32,
 }
 
 /// Pens by the compositor's tool object, so each tool keeps its own state.

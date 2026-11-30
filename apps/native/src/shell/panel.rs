@@ -3009,6 +3009,22 @@ mod tests {
         assert!(h.s.dialogs.style.open);
     }
 
+    /// Settings › Pen and canvas draws (with the touch screen's settings).
+    #[test]
+    fn the_pen_settings_draw() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let win = Rect::new(0.0, 0.0, W, H);
+        h.s.dialogs.settings.open = true;
+        h.s.dialogs.settings.section = 1;
+        for _ in 0..3 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("settings-pen");
+    }
+
     #[test]
     fn tabs_follow_the_workspace() {
         let names = |w| tabs_for(w).iter().map(|t| t.0).collect::<Vec<_>>();

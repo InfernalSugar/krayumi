@@ -31,6 +31,7 @@ pub mod strips;
 pub mod style_ui;
 pub mod together_ui;
 pub mod tools;
+pub mod touch;
 pub mod update_ui;
 pub mod view;
 
@@ -716,6 +717,11 @@ fn to_shell(ev: krayumi_window::InputEvent, k: f64) -> krayumi_window::InputEven
             p.sample.y /= k;
             InputEvent::Pen(p)
         }
+        InputEvent::Touch(mut t) => {
+            t.x /= k;
+            t.y /= k;
+            InputEvent::Touch(t)
+        }
         other => other,
     }
 }
@@ -874,6 +880,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let (mut dirty, mut canvas_dirty) = (true, false);
     // what a held button or pen is doing; Space and Shift held
     let mut drag = Drag::None;
+    // the touch screen's fingers
+    let mut touches = touch::Touches::default();
     let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
     // R held: flipping (let go: back)
     let mut flip_held = false;
@@ -980,8 +988,63 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         // (a macro: it's read again just before drawing, below)
         macro_rules! read_input {
             () => {
+                // (a touch screen's fingers: one is the pointer, two the view, taps undo)
+                let mut items: Vec<Result<InputEvent, touch::Out>> = Vec::new();
                 for ev in win.take_input() {
-                    let ev = to_shell(ev, s.settings.ui_scale as f64);
+                    match to_shell(ev, s.settings.ui_scale as f64) {
+                        InputEvent::Touch(t) => {
+                            let fingers = touch::Fingers::of(&s.settings.fingers);
+                            for o in touches.feed(t, fingers, s.settings.tap_gestures) {
+                                items.push(match o {
+                                    touch::Out::Pointer(p) => Ok(InputEvent::Pointer(p)),
+                                    other => Err(other),
+                                });
+                            }
+                        }
+                        ev => {
+                            if matches!(ev, InputEvent::Pen(_)) {
+                                touches.pen_seen = true;
+                            }
+                            items.push(Ok(ev));
+                        }
+                    }
+                }
+                for item in items {
+                    let ev = match item {
+                        Ok(ev) => ev,
+                        Err(g) => {
+                            dirty = true;
+                            last_input = std::time::Instant::now();
+                            ui.active();
+                            match g {
+                                touch::Out::View {
+                                    at,
+                                    pan,
+                                    zoom,
+                                    turn,
+                                } => {
+                                    s.view.pan_by(pan.0, pan.1);
+                                    s.view.zoom_at(cr, at, zoom);
+                                    s.view.rotate_about(cr, at, turn);
+                                    view_moved = true;
+                                }
+                                touch::Out::Drop => {
+                                    if matches!(drag, Drag::Engine) {
+                                        if let Some(e) = &mut eng {
+                                            e.abandon_stroke();
+                                        }
+                                        drag = Drag::None;
+                                    } else {
+                                        ui.pointer_left();
+                                    }
+                                }
+                                touch::Out::Undo => s.actions.push(Action::Undo),
+                                touch::Out::Redo => s.actions.push(Action::Redo),
+                                touch::Out::Pointer(_) => {}
+                            }
+                            continue;
+                        }
+                    };
                     dirty = true;
                     let t = match &ev {
                         InputEvent::Pointer(

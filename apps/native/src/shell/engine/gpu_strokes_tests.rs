@@ -1003,3 +1003,21 @@ fn a_layer_style_shows_as_it_changes_and_is_one_undo_step() {
     e.tick(&mut s, Instant::now());
     assert!(!style(&e).glow.on, "put back");
 }
+
+#[test]
+fn a_stroke_dropped_for_a_pinch_paints_nothing_and_makes_no_step() {
+    let (mut e, s) = engine(None);
+    let before = e.painter.rgba().to_vec();
+    let steps = e.painter.history_steps().0.len();
+    e.down(&s, 100.0, 100.0, 0.8, (0.0, 0.0), 0);
+    for i in 1..20 {
+        e.moved(100.0 + i as f32 * 8.0, 100.0, 0.8, (0.0, 0.0), i * 8);
+    }
+    assert!(e.is_stroking());
+    assert!(e.abandon_stroke());
+    assert!(!e.is_stroking());
+    e.painter.flush();
+    assert_eq!(e.painter.rgba(), &before[..], "nothing painted");
+    assert_eq!(e.painter.history_steps().0.len(), steps, "no step");
+    assert!(!e.abandon_stroke(), "none under way");
+}

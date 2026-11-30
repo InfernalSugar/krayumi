@@ -67,7 +67,7 @@ pub use wayland_client::protocol::wl_output::WlOutput;
 use keyboard::Keyboard;
 use wayland_client::backend::ObjectId;
 use wayland_client::event_created_child;
-use wayland_client::protocol::{wl_keyboard, wl_pointer, wl_seat};
+use wayland_client::protocol::{wl_keyboard, wl_pointer, wl_seat, wl_touch};
 use wayland_protocols::wp::tablet::zv2::client::{
     zwp_tablet_manager_v2, zwp_tablet_pad_dial_v2, zwp_tablet_pad_group_v2, zwp_tablet_pad_ring_v2,
     zwp_tablet_pad_strip_v2, zwp_tablet_pad_v2, zwp_tablet_seat_v2, zwp_tablet_tool_v2,
@@ -183,6 +183,9 @@ struct State {
     pointer: Option<wl_pointer::WlPointer>,
     pointer_gatherer: PointerGatherer,
     keyboard: Option<wl_keyboard::WlKeyboard>,
+    /// a touch screen's fingers, and where each is (surface px)
+    touch: Option<wl_touch::WlTouch>,
+    fingers: HashMap<i32, (f64, f64)>,
     keymap: Option<Keyboard>,
     pens: HashMap<ObjectId, PenGatherer>,
     /// the system's clipboard
@@ -1083,7 +1086,75 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
             if c.contains(wl_seat::Capability::Keyboard) && s.keyboard.is_none() {
                 s.keyboard = Some(seat.get_keyboard(qh, ()));
             }
+            if c.contains(wl_seat::Capability::Touch) && s.touch.is_none() {
+                s.touch = Some(seat.get_touch(qh, ()));
+            }
         }
+    }
+}
+
+impl Dispatch<wl_touch::WlTouch, ()> for State {
+    fn event(
+        s: &mut Self,
+        _: &wl_touch::WlTouch,
+        e: wl_touch::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use wl_touch::Event as E;
+        let ev = match e {
+            E::Down {
+                serial,
+                time,
+                id,
+                x,
+                y,
+                ..
+            } => {
+                s.clip.serial = serial;
+                s.fingers.insert(id, (x, y));
+                TouchEvent {
+                    id,
+                    phase: TouchPhase::Down,
+                    x,
+                    y,
+                    time_ms: time,
+                }
+            }
+            E::Motion { time, id, x, y } => {
+                s.fingers.insert(id, (x, y));
+                TouchEvent {
+                    id,
+                    phase: TouchPhase::Move,
+                    x,
+                    y,
+                    time_ms: time,
+                }
+            }
+            E::Up { time, id, .. } => {
+                let (x, y) = s.fingers.remove(&id).unwrap_or_default();
+                TouchEvent {
+                    id,
+                    phase: TouchPhase::Up,
+                    x,
+                    y,
+                    time_ms: time,
+                }
+            }
+            E::Cancel => {
+                s.fingers.clear();
+                TouchEvent {
+                    id: -1,
+                    phase: TouchPhase::Cancel,
+                    x: 0.0,
+                    y: 0.0,
+                    time_ms: 0,
+                }
+            }
+            _ => return,
+        };
+        s.input.push(InputEvent::Touch(ev));
     }
 }
 

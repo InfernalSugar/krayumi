@@ -981,6 +981,29 @@ impl Engine {
         true
     }
 
+    /// A stroke under way dropped (nothing painted, no step): a second finger made it a
+    /// pinch. Whether there was one.
+    pub fn abandon_stroke(&mut self) -> bool {
+        if self.stroking.is_none() {
+            return false;
+        }
+        self.painter.cancel_stroke();
+        if let Some(link) = &self.gpu_link
+            && let Ok(mut c) = link.comp.try_borrow_mut()
+            && let Some(c) = c.as_mut()
+        {
+            c.drop_dabs();
+        }
+        self.stroking = None;
+        self.tap = None;
+        self.hold = None;
+        self.lines.recording = None;
+        self.strokelog.current = None;
+        self.together.live_out.end(true);
+        self.together.live_out.on = false;
+        true
+    }
+
     /// A stroke with the brush along `pts` (x, y, pressure: the Pen's path), one undo step,
     /// as a stroke drawn is (on a line layer, a line).
     pub fn path_stroke(&mut self, s: &State, pts: &[(f32, f32, f32)]) {

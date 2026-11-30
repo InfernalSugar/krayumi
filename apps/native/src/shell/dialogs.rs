@@ -400,14 +400,30 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                 about = true;
             }
             let body = Rect::new(nav.right() + 28.0, area.y, area.w - nav.w - 28.0, area.h);
-            f.column_in(body, 10.0, |f| match sw.section {
-                0 => general(f, st),
-                1 => pen(f, st),
-                2 => brushes_section(f, st),
-                3 => keys_section(f, st, sw, body),
-                4 => files_section(f, st, sw),
-                _ => together(f, st),
-            });
+            if sw.section == 3 {
+                // (its own list scrolls)
+                f.column_in(body, 10.0, |f| keys_section(f, st, sw, body));
+            } else {
+                // a section taller than the window scrolls (its height as the last pass
+                // measured it)
+                let key = format!("settings/section-{}/height", sw.section);
+                let content = f.value(&key, body.h).max(body.h);
+                let mut measured = content;
+                f.column_in(body, 0.0, |f| {
+                    f.scroll_area("settings/section", body.h, content, |f| {
+                        let top = f.alloc(0.0, 0.0).y;
+                        match sw.section {
+                            0 => general(f, st),
+                            1 => pen(f, st),
+                            2 => brushes_section(f, st),
+                            4 => files_section(f, st, sw),
+                            _ => together(f, st),
+                        }
+                        measured = f.alloc(0.0, 0.0).y - top + 12.0;
+                    });
+                });
+                f.set_value(&key, measured);
+            }
         },
     );
     if about {
@@ -518,6 +534,34 @@ fn general(f: &mut Frame, st: &mut Settings) {
 }
 
 fn pen(f: &mut Frame, st: &mut Settings) {
+    kit::setting(
+        f,
+        "One finger",
+        "On a touch screen (Auto: draws until a pen is used)",
+        ROW,
+        |f, r| {
+            let ids = ["auto", "draw", "move"];
+            let mut i = ids.iter().position(|x| *x == st.fingers).unwrap_or(0);
+            if kit::choices(
+                f,
+                "settings/fingers",
+                r,
+                &["Auto", "Draws", "Moves the view"],
+                &mut i,
+            ) {
+                st.fingers = ids[i].into();
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Tap to undo",
+        "Two fingers undo, three redo",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/taps", r, &mut st.tap_gestures);
+        },
+    );
     kit::setting(
         f,
         "Pen pressure and tilt",

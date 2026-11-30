@@ -226,6 +226,11 @@ pub struct Settings {
     pub undo_steps: u32,
     /// the panels shown or folded away, and their sizes (the current app's `layout`)
     pub layout: Layout,
+    /// what one finger does on a touch screen: "auto" (draws until a pen is used, then moves
+    /// the view), "draw" or "move" (the current app's `fingers`)
+    pub fingers: String,
+    /// a two-finger tap undoes, a three-finger tap redoes (`tapGestures`)
+    pub tap_gestures: bool,
     /// the keyboard shortcuts, by action (the current app's `keys`: `shell/shortcuts.rs`)
     pub keys: std::collections::BTreeMap<String, String>,
     pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
@@ -283,6 +288,8 @@ impl Default for Settings {
             quick_shape: true,
             undo_steps: 60,
             layout: Layout::default(),
+            fingers: "auto".into(),
+            tap_gestures: true,
             keys: crate::shell::shortcuts::defaults(),
             brush_sizes: Default::default(),
             favourite_brushes: Vec::new(),
@@ -416,6 +423,9 @@ impl Settings {
         self.editable_strokes = self.editable_strokes.min(2000);
         self.undo_steps = self.undo_steps.clamp(10, 500);
         self.layout = self.layout.clean();
+        if !["auto", "draw", "move"].contains(&self.fingers.as_str()) {
+            self.fingers = "auto".into();
+        }
         self.recent_colours.retain(|c| parse_hex(c).is_some());
         self.recent_colours.truncate(12);
         self.keys = crate::shell::shortcuts::clean(&self.keys);
