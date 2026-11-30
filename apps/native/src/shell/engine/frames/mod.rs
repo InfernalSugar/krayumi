@@ -607,7 +607,7 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
 }
 
 /// Each layer shows its drawing exposed on the current frame. Whether the painter changed.
-fn show(e: &mut Engine, s: &State) -> bool {
+pub(crate) fn show(e: &mut Engine, s: &State) -> bool {
     e.frames.showed = false;
     if e.is_stroking() {
         return false;

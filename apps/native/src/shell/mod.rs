@@ -15,6 +15,7 @@ pub mod header;
 pub mod home;
 pub mod kit;
 pub mod layout;
+pub mod palettes;
 pub mod panel;
 pub mod scenes_ui;
 #[cfg(test)]
@@ -55,6 +56,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         s.view.reset(canvas);
     }
     let mark = f.mark();
+    // (where a swatch dragged from the panel lands)
+    s.panel.canvas = r.canvas;
     // (the Adjust panel's keys before the canvas tools': Escape puts the adjustment back)
     adjust_ui::keys(f, s);
     canvas::overlays(f, r.canvas, s);
@@ -78,7 +81,7 @@ pub fn screen_state(name: &str) -> Option<State> {
     let mut s = match name {
         "home" => State::start(settings),
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
-        | "update" | "adjust" | "guides" => {
+        | "update" | "adjust" | "palettes" | "colour-flow" | "guides" | "text" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -124,6 +127,34 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.dialogs.settings.section = if name == "settings-pen" { 1 } else { 2 };
         }
         "about" => s.dialogs.about.open = true,
+        // two palettes, the second shown; the Colour workspace's fill settings
+        "palettes" | "colour-flow" => {
+            crate::shell::palettes::show(&mut s);
+            crate::shell::palettes::apply(&mut s, "Palette: new Hero");
+            for c in [
+                [0.95, 0.8, 0.7, 1.0],
+                [0.8, 0.6, 0.5, 1.0],
+                [0.2, 0.15, 0.1, 1.0],
+            ] {
+                s.colour = c;
+                crate::shell::palettes::apply(&mut s, "Palette: add");
+            }
+            if name == "colour-flow" {
+                s.workspace = crate::state::Workspace::Colour;
+                s.tool = crate::state::Tool::Fill;
+                s.actions
+                    .push(crate::state::Action::Other("Fill settings".into()));
+            }
+        }
+        // the Text settings
+        "text" => {
+            s.workspace = crate::state::Workspace::Draw;
+            // (the tool the Draw workspace comes back to)
+            s.tools
+                .remember(crate::state::Workspace::Draw, crate::state::Tool::Text);
+            s.actions
+                .push(crate::state::Action::Other("Text settings".into()));
+        }
         // radial symmetry of 8 about a moved centre, a 2-point perspective, thirds
         "guides" => {
             let g = &mut s.tooling.guides;

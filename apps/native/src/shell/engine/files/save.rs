@@ -703,10 +703,21 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         // (a plain layer's drawing with editable strokes no other paint landed on: its strokes
         // and the pixels under them, as the painter keeps them)
         let plain = !line_layer && e.lines.plain.contains(d) && !e.lines.tainted.contains(d);
-        if !changed.contains(&name) || added.is_empty() || !(line_layer || plain) {
+        // (a drawing whose strokes were edited here: its whole list, as it is now)
+        let edited = e.lines.store.get(d).cloned();
+        if !changed.contains(&name)
+            || (added.is_empty() && edited.is_none())
+            || !(line_layer || plain)
+        {
             continue;
         }
         let from_file = store.origin.contains_key(d);
+        if let Some(list) = edited.filter(|_| line_layer) {
+            changed.remove(&name);
+            p.lines
+                .insert(name, super::super::lines::encode(&list, None));
+            continue;
+        }
         let old: Vec<u8> = match doc.source.as_mut() {
             Some(src) if from_file && src.has(&format!("lines/{name}")) => {
                 match src.entry(&format!("lines/{name}"), ppstudio::LINES_MAX) {
@@ -769,6 +780,15 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
             .insert(name, super::super::lines::encode(&strokes, None));
     }
     p.lines_left_out = stale_lines(&mut m.layers, &on_layer, &changed);
+    // a line layer converted to pixels: its drawings' line data goes (its pixels are the
+    // drawings now, not its strokes drawn again)
+    for l in &m.layers {
+        let was_lines = base.layers.iter().any(|b| b.id == l.id && b.lines);
+        if was_lines && !l.lines {
+            p.lines_left_out
+                .extend(on_layer.get(&l.id).into_iter().flatten().cloned());
+        }
+    }
     // the mask tiles kept must be written too: copied from the old file
     m.timeline
         .drawing_kinds
@@ -786,25 +806,48 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
     }
     m.timeline.scenes = scenes;
 
-    // ---- the palette: the first of the file's, the native app's one ----
-    let pal = Palette {
-        name: s.palette_name.chars().take(40).collect(),
-        colours: s
-            .palette
-            .iter()
-            .take(64)
-            .map(|(n, c)| PaletteColour {
-                name: n.chars().take(40).collect(),
-                hex: colour_hex(*c),
-            })
-            .collect(),
-    };
-    let default = super::default_palette();
-    let unchanged_default = (s.palette_name.clone(), s.palette.clone()) == default;
-    match m.timeline.palettes.first_mut() {
-        Some(first) => *first = pal,
-        None if !unchanged_default => m.timeline.palettes.push(pal),
-        None => {}
+    // ---- the fonts imported that texts use (kept as files: it opens the same elsewhere;
+    // those the file had stay with it) ----
+    let used: std::collections::HashSet<String> = e
+        .painter
+        .layers()
+        .iter()
+        .filter_map(|l| super::super::tools::text::parse_text(&l.props.text))
+        .map(|t| t.font)
+        .collect();
+    for (family, file, bytes) in &e.tools.fonts {
+        if used.contains(family) && !m.fonts.iter().any(|f| f.file == *file) {
+            m.fonts.push(ppstudio::FontFile {
+                family: family.clone(),
+                file: file.clone(),
+            });
+            p.fonts.insert(file.clone(), bytes.clone());
+        }
+    }
+
+    // ---- the palettes (the native app's default one alone, unchanged, isn't written) ----
+    let mut all = s.palettes.clone();
+    if all.is_empty() {
+        all.push((s.palette_name.clone(), s.palette.clone()));
+    }
+    let unchanged_default = all.len() == 1 && all[0] == super::default_palette();
+    let pals: Vec<Palette> = all
+        .iter()
+        .take(crate::shell::palettes::MAX_PALETTES)
+        .map(|(name, cs)| Palette {
+            name: name.chars().take(40).collect(),
+            colours: cs
+                .iter()
+                .take(crate::shell::palettes::MAX_COLOURS)
+                .map(|(n, c)| PaletteColour {
+                    name: n.chars().take(40).collect(),
+                    hex: colour_hex(*c),
+                })
+                .collect(),
+        })
+        .collect();
+    if !(unchanged_default && m.timeline.palettes.is_empty()) {
+        m.timeline.palettes = pals;
     }
 
     // ---- what the app keeps for itself (the web app's keys, and the native app's) ----

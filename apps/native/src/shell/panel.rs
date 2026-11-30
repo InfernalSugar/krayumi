@@ -49,6 +49,7 @@ const LAYER_MENU: &str = "panel/layer-menu";
 const GROUP_MENU: &str = "panel/group-menu";
 const BLEND_MENU: &str = "panel/blend-menu";
 const STAGE_MENU: &str = "panel/stage-menu";
+const PALETTE_MENU: &str = "panel/palette-menu";
 
 /// Where something was drawn this pass, for tests to aim at (nothing outside tests).
 macro_rules! hit {
@@ -69,6 +70,12 @@ pub struct PanelState {
     pub picker: crate::shell::brushes_ui::Picker,
     /// the colour field's hue, degrees (kept while the colour is a grey, which has none)
     pub hue: f32,
+    /// the colour panel's harmony (of `palettes::HARMONIES`)
+    pub harmony: usize,
+    /// the canvas's card this pass, and a swatch being dragged out to it (its index, where
+    /// the press was): let go over the drawing, it fills there (a colour drop)
+    pub canvas: Rect,
+    pub swatch_drag: Option<(usize, f32, f32)>,
     /// the Colour workspace's fill options
     pub close_gaps: bool,
     pub fill_under: bool,
@@ -113,6 +120,9 @@ impl Default for PanelState {
             picker: Default::default(),
             // the coral of the design's field
             hue: rgb_to_hsv(hex(0xE8492F))[0],
+            harmony: 0,
+            canvas: Rect::default(),
+            swatch_drag: None,
             close_gaps: true,
             fill_under: true,
             note: None,
@@ -459,15 +469,9 @@ fn colour_field(f: &mut Frame, body: Rect, s: &mut State) {
     );
 
     let mut y = field.bottom() + GAP;
+    y += harmony_row(f, body.x, y, body.w, s) + GAP;
     let n = s.palette.len();
-    y += heading(
-        f,
-        body.x,
-        y,
-        body.w,
-        &s.palette_name.clone(),
-        &count(n, "colour"),
-    ) + GAP;
+    y += palette_heading(f, body.x, y, body.w, s) + GAP;
     // six to a row, 8 apart, round
     let gap = 8.0;
     let rows = n.div_ceil(6);
@@ -487,6 +491,129 @@ fn colour_field(f: &mut Frame, body: Rect, s: &mut State) {
             }
         },
     );
+}
+
+/// The palette's heading: its name (a field while it's renamed), ‹ › to the other palettes,
+/// and its menu (⋯, or a right-click): add the colour, a new palette, rename, one from a
+/// picture, delete.
+fn palette_heading(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+    let t = f.theme();
+    let h = 30.0;
+    let row = Rect::new(x, y, w, h);
+    let bw = 30.0;
+    let menu = Rect::new(row.right() - bw, y, bw, h);
+    let many = s.palettes.len() > 1;
+    let arrows = if many { 2.0 * bw + 4.0 } else { 0.0 };
+    let name_r = Rect::new(x, y, w - bw - arrows - 8.0, h);
+    // (a colour of it is renamed here too: the swatches are small)
+    if let Some(what @ (Renaming::Palette | Renaming::Colour(_))) = s.panel.renaming {
+        rename_field(f, s, what, name_r);
+    } else {
+        let res = f.interact(id("panel/palette-name"), name_r);
+        context_menu(f, s, PALETTE_MENU, name_r, 0, res.context);
+        let l = f.lay_out(
+            &s.palette_name,
+            &Style::display(17.0, t.ink),
+            Some(name_r.w),
+        );
+        f.put_text(&l, x, y + (h - l.height) / 2.0);
+    }
+    let small = |f: &mut Frame, name: &str, r: Rect, text: &str| -> (bool, bool) {
+        let res = f.interact(id(name), r);
+        let bg = if res.hovered {
+            alpha(t.ink, 0.1)
+        } else {
+            alpha(t.ink, 0.05)
+        };
+        f.put(Quad::rect(r.x, r.y, r.w, r.h, bg).radius(8.0));
+        let l = f.lay_out(text, &Style::body(15.0, t.ink).weight(700), None);
+        f.put_text(
+            &l,
+            r.x + (r.w - l.width) / 2.0,
+            r.y + (r.h - l.height) / 2.0,
+        );
+        (res.clicked, res.context)
+    };
+    if many {
+        let prev = Rect::new(menu.x - 2.0 * bw - 4.0, y, bw, h);
+        let next = Rect::new(menu.x - bw - 2.0, y, bw, h);
+        hit!(s, prev, "palette-previous");
+        hit!(s, next, "palette-next");
+        if small(f, "panel/palette-prev", prev, "‹").0 {
+            s.actions.push(Action::Other("Palette: previous".into()));
+        }
+        if small(f, "panel/palette-next", next, "›").0 {
+            s.actions.push(Action::Other("Palette: next".into()));
+        }
+    }
+    hit!(s, menu, "palette-menu");
+    let (clicked, ctx) = small(f, "panel/palette-menu-button", menu, "⋯");
+    context_menu(f, s, PALETTE_MENU, menu, 0, clicked || ctx);
+    // which of how many, and how many colours
+    let note = format!(
+        "{}{}",
+        count(s.palette.len(), "colour"),
+        if many {
+            format!(" · {} of {}", s.palette_at + 1, s.palettes.len())
+        } else {
+            String::new()
+        }
+    );
+    let n = f.lay_out(&note, &Style::body(12.0, subtle()).weight(600), None);
+    f.put_text(&n, x, y + h + 2.0);
+    h + 2.0 + n.height
+}
+
+/// The colours that go with the one painted with (the current app's harmonies): the kind
+/// (a click: the next one), then the colours, a click paints with one.
+fn harmony_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+    use crate::shell::palettes::{HARMONIES, harmony};
+    let t = f.theme();
+    let h = 28.0;
+    let (_, name, _) = HARMONIES[s.panel.harmony % HARMONIES.len()];
+    let label = format!("{name} ›");
+    let l = f.lay_out(&label, &Style::body(12.0, t.ink).weight(600), None);
+    let kr = Rect::new(x, y, l.width + 16.0, h);
+    hit!(s, kr, "harmony-kind");
+    let res = f.interact(id("panel/harmony-kind"), kr);
+    let bg = if res.hovered {
+        alpha(t.ink, 0.1)
+    } else {
+        alpha(t.ink, 0.05)
+    };
+    f.put(Quad::rect(kr.x, kr.y, kr.w, kr.h, bg).radius(8.0));
+    f.put_text(&l, kr.x + 8.0, kr.y + (h - l.height) / 2.0);
+    if res.clicked {
+        s.panel.harmony = (s.panel.harmony + 1) % HARMONIES.len();
+    }
+    let c = s.colour.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    let kind = HARMONIES[s.panel.harmony % HARMONIES.len()].0;
+    let mut sx = kr.right() + 8.0;
+    for (k, hc) in harmony([c[0], c[1], c[2]], kind).into_iter().enumerate() {
+        if sx + h > x + w {
+            break;
+        }
+        let r = Rect::new(sx, y, h, h);
+        hit!(s, r, "harmony/{k}");
+        let col = [
+            hc[0] as f32 / 255.0,
+            hc[1] as f32 / 255.0,
+            hc[2] as f32 / 255.0,
+            1.0,
+        ];
+        let res = f.interact(id(&format!("panel/harmony/{k}")), r);
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, col)
+                .radius(h / 2.0)
+                .border(if res.hovered { 2.0 } else { 1.0 }, alpha(t.ink, 0.25)),
+        );
+        if res.clicked {
+            s.colour = col;
+            s.colour_name = hex_name(col);
+        }
+        sx += h + 6.0;
+    }
+    h
 }
 
 /// The saturation/value field at `hue`: white to the hue left to right, then clear to black
@@ -518,6 +645,7 @@ fn swatch_round(f: &mut Frame, r: Rect, i: usize, s: &mut State) {
     if res.clicked {
         pick_colour(s, i);
     }
+    swatch_dragged(f, s, i, res.held);
     let (cname, c) = &s.palette[i];
     let on = *cname == s.colour_name && *c == s.colour;
     let q = Quad::rect(r.x, r.y, r.w, r.h, *c).radius(r.w / 2.0);
@@ -535,6 +663,43 @@ fn swatch_round(f: &mut Frame, r: Rect, i: usize, s: &mut State) {
     }
 }
 
+/// A swatch dragged out of the panel: it follows the pointer, and let go over the drawing
+/// the colour fills there (the current app's ColorDrop).
+fn swatch_dragged(f: &mut Frame, s: &mut State, i: usize, held: bool) {
+    let p = f.pointer();
+    match s.panel.swatch_drag {
+        None if held && p.pressed => s.panel.swatch_drag = Some((i, p.x, p.y)),
+        Some((k, x0, y0)) if k == i => {
+            let far = (p.x - x0).hypot(p.y - y0) > 8.0;
+            if held {
+                if far && i < s.palette.len() {
+                    let c = s.palette[i].1;
+                    f.overlay(|f| {
+                        let t = f.theme();
+                        f.put(
+                            Quad::rect(p.x - 14.0, p.y - 14.0, 28.0, 28.0, c)
+                                .radius(14.0)
+                                .border(2.0, t.card)
+                                .shadow(8.0),
+                        );
+                    });
+                }
+            } else {
+                s.panel.swatch_drag = None;
+                let card = s.panel.canvas;
+                if far && card.contains(p.x, p.y) && i < s.palette.len() {
+                    let (dx, dy) = s.view.to_doc(card.inset(12.0), p.x, p.y);
+                    let [r, g, b, a] = s.palette[i].1;
+                    s.actions.push(Action::Other(format!(
+                        "Colour drop: {r} {g} {b} {a} {dx} {dy}"
+                    )));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 fn pick_colour(s: &mut State, i: usize) {
     let (name, c) = s.palette[i].clone();
     s.colour = c;
@@ -546,19 +711,12 @@ fn named_palette(f: &mut Frame, body: Rect, s: &mut State) {
     let t = f.theme();
     let n = s.palette.len();
     let mut y = body.y;
-    y += heading(
-        f,
-        body.x,
-        y,
-        body.w,
-        &s.palette_name.clone(),
-        &count(n, "colour"),
-    ) + GAP;
+    y += palette_heading(f, body.x, y, body.w, s) + GAP;
     // from the foot: the hint, then the two options above it
     let foot = footer(
         f,
         body,
-        "Right-click a colour to rename it, swap it everywhere or lock it.",
+        "Right-click a colour to rename it, change it or delete it; ⋯ for the palettes.",
     );
     let opt_h = 24.0;
     let (gap, row_h) = (6.0, 44.0);
@@ -604,6 +762,7 @@ fn named_palette(f: &mut Frame, body: Rect, s: &mut State) {
                 hit!(s, sr, "named/{i}");
                 let res = f.interact(id(&format!("panel/named/{i}")), sr);
                 context_menu(f, s, COLOUR_MENU, sr, i, res.context);
+                swatch_dragged(f, s, i, res.held);
                 if res.clicked {
                     pick_colour(s, i);
                 }
@@ -756,6 +915,9 @@ fn layer_rows(s: &State) -> Vec<Row> {
 pub enum Renaming {
     Layer(u32),
     Group(u32),
+    /// a colour of the palette shown, and the palette itself
+    Colour(usize),
+    Palette,
 }
 
 /// A layer being dragged in the list: which (its painter id), where the press was, whether
@@ -831,6 +993,8 @@ fn start_rename(s: &mut State, what: Renaming) {
             .iter()
             .find(|x| x.id == g)
             .map_or_else(String::new, |x| x.name.clone()),
+        Renaming::Colour(j) => s.palette.get(j).map_or_else(String::new, |c| c.0.clone()),
+        Renaming::Palette => s.palette_name.clone(),
     };
     s.panel.renaming = Some(what);
     s.panel.rename_focus = true;
@@ -869,6 +1033,12 @@ fn rename_field(f: &mut Frame, s: &mut State, what: Renaming, r: Rect) {
                         x.name = v;
                     }
                 }
+                Renaming::Colour(j) => s
+                    .actions
+                    .push(Action::Other(format!("Palette: rename {j} {v}"))),
+                Renaming::Palette => s
+                    .actions
+                    .push(Action::Other(format!("Palette: rename-palette {v}"))),
             }
         }
     } else {
@@ -1909,17 +2079,22 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             Some((
                 format!("{name} · {}", hex_name(*c)),
                 it(&[
-                    ("Edit colour…", ""),
+                    ("Make it the colour you’re painting with", ""),
                     ("Rename…", ""),
-                    ("Swap it everywhere…", ""),
                     ("-", ""),
-                    ("Select every area with it", ""),
-                    ("Lock this colour", ""),
-                    ("-", ""),
-                    ("Copy hex code", ""),
                     ("Delete", ""),
                 ]),
             ))
+        }
+        PALETTE_MENU => {
+            let mut items = it(&[
+                ("Add the colour you’re painting with", ""),
+                ("New palette", ""),
+                ("Rename palette…", ""),
+                ("Palette from a picture…", ""),
+            ]);
+            items.extend(it(&[("-", ""), ("Delete palette", "")]));
+            Some((s.palette_name.clone(), items))
         }
         NOTE_MENU => {
             let n = s.notes.get(i)?;
@@ -1971,7 +2146,15 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             } else {
                 items.push(("Add mask".into(), String::new()));
             }
+            // a text or line layer made plain pixels (the current app's Rasterize /
+            // Convert to pixels)
+            if l.text {
+                items.push(("Rasterize".into(), String::new()));
+            } else if l.lines {
+                items.push(("Convert to pixels".into(), String::new()));
+            }
             items.push(("-".into(), String::new()));
+            items.push(("New line layer".into(), String::new()));
             if l.group != 0 && s.groups.iter().any(|g| g.id == l.group) {
                 items.push(("Leave group".into(), String::new()));
             } else {
@@ -2090,6 +2273,8 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
         "Delete mask" => op(s, ops::DELETE_MASK),
         "Add mask" => op(s, ops::ADD_MASK),
         "New group" => op(s, ops::NEW_GROUP),
+        "New line layer" => op(s, "Layer: new line layer"),
+        "Rasterize" | "Convert to pixels" => op(s, "Layer: to pixels"),
         "Leave group" => op(s, ops::LEAVE_GROUP),
         "Delete layer" => op(s, ops::DELETE_LAYER),
         st if st.starts_with("Stage:") => {
@@ -2179,6 +2364,7 @@ fn menus(f: &mut Frame, s: &mut State) {
     crate::shell::brushes_ui::brush_menu(f, s);
     for name in [
         COLOUR_MENU,
+        PALETTE_MENU,
         NOTE_MENU,
         LAYER_MENU,
         GROUP_MENU,
@@ -2208,6 +2394,25 @@ fn menus(f: &mut Frame, s: &mut State) {
         };
         if [LAYER_MENU, GROUP_MENU, BLEND_MENU, STAGE_MENU].contains(&name) {
             layer_menu_picked(f, s, name, i, &item);
+        } else if name == COLOUR_MENU || name == PALETTE_MENU {
+            let act = match item.as_str() {
+                "Make it the colour you’re painting with" => format!("Palette: set {i}"),
+                "Rename…" => {
+                    start_rename(s, Renaming::Colour(i));
+                    continue;
+                }
+                "Delete" => format!("Palette: remove {i}"),
+                "Add the colour you’re painting with" => "Palette: add".into(),
+                "New palette" => "Palette: new".into(),
+                "Rename palette…" => {
+                    start_rename(s, Renaming::Palette);
+                    continue;
+                }
+                "Palette from a picture…" => crate::shell::engine::files::PALETTE_PICTURE.into(),
+                "Delete palette" => "Palette: delete".into(),
+                _ => continue,
+            };
+            s.actions.push(Action::Other(act));
         } else if name == NOTE_MENU && item.starts_with("Jump to frame") {
             s.panel.note = Some(i);
             s.actions.push(Action::GoToFrame(s.notes[i].frame));
@@ -2626,7 +2831,7 @@ mod tests {
             "nothing under the menu was picked"
         );
 
-        // a palette colour: Lock this colour
+        // a palette colour: made the colour painted with
         h.click("tab/1");
         h.right_click("swatch/6");
         assert!(h.ui.overlay_open(), "the colour's menu opened");
@@ -2634,18 +2839,13 @@ mod tests {
         let m = h.s.panel.menu_at;
         assert!(m.right() <= W, "the menu stays in the window: {m:?}");
         let items = [
-            "Edit colour…",
+            "Make it the colour you’re painting with",
             "Rename…",
-            "Swap it everywhere…",
             "-",
-            "Select every area with it",
-            "Lock this colour",
+            "Delete",
         ];
-        h.click_at(m.x + 30.0, entry_y(m.y, &items, "Lock this colour"));
-        assert_eq!(
-            h.s.actions,
-            [Action::Other("Lock this colour (Skin)".into())]
-        );
+        h.click_at(m.x + 30.0, entry_y(m.y, &items, "Delete"));
+        assert_eq!(h.s.actions, [Action::Other("Palette: remove 6".into())]);
         h.s.actions.clear();
 
         // a note: Jump to frame 23

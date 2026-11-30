@@ -150,7 +150,20 @@ enum Asking {
     Open,
     SaveAs(Option<Then>),
     Import,
+    /// a model sheet whose flat colours make a palette
+    PalettePicture,
+    /// a font file for texts
+    Font,
 }
+
+/// The Text settings' "Import a font…".
+pub const IMPORT_FONT: &str = "Text: import font";
+
+/// A model sheet read for its flat colours: its name and the colours, or why not.
+type FlatColours = Result<(String, Vec<[u8; 3]>), String>;
+
+/// The panel's "Palette from a picture…": a model sheet's flat colours as a new palette.
+pub const PALETTE_PICTURE: &str = "Palette: from picture";
 
 /// The sheet and settings as last saved (unsaved changes: they differ, or the painter's
 /// history moved).
@@ -220,6 +233,8 @@ pub struct Files {
     offer: Option<(PathBuf, Option<PathBuf>)>,
     /// a picture being read for Import (off the thread)
     importing: Option<listing::Pending<Imported>>,
+    /// a model sheet being read for its flat colours (its name, the colours)
+    palette_reading: Option<listing::Pending<FlatColours>>,
 }
 
 /// A save being written on another thread.
@@ -421,8 +436,12 @@ fn settle(e: &mut Engine, s: &mut State) {
 /// A File action (New, Open…, Save…). Returns whether it was one and the picture may have
 /// changed.
 pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
-    let Action::File(item) = a else {
-        return false;
+    // (the panel's "Palette from a picture…" and the Text settings' "Import a font…" ask
+    // for a file too)
+    let item = match a {
+        Action::File(item) => item,
+        Action::Other(n) if n == PALETTE_PICTURE || n == IMPORT_FONT => n,
+        _ => return false,
     };
     match item.as_str() {
         NEW => {
@@ -491,6 +510,36 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         SAVE_AS => {
             s.project.note.clear();
             ask_save_as(e, s, None);
+        }
+        IMPORT_FONT => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "Import a font for texts".into(),
+                    save: false,
+                    name: None,
+                    filters: vec![(
+                        "Fonts".into(),
+                        ["*.ttf", "*.otf"].map(String::from).to_vec(),
+                    )],
+                });
+                e.files.dialog = Some((Asking::Font, a));
+            }
+        }
+        PALETTE_PICTURE => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "A palette from a picture's flat colours (a model sheet)".into(),
+                    save: false,
+                    name: None,
+                    filters: vec![(
+                        "Pictures".into(),
+                        ["*.png", "*.jpg", "*.jpeg", "*.webp"]
+                            .map(String::from)
+                            .to_vec(),
+                    )],
+                });
+                e.files.dialog = Some((Asking::PalettePicture, a));
+            }
         }
         IMPORT => {
             s.project.note.clear();
@@ -1288,6 +1337,24 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 let (w, h) = (e.painter.width(), e.painter.height());
                 e.files.importing = Some(listing::Pending::start(move || read_picture(&p, w, h)));
             }
+            (Asking::Font, Some(p)) => match std::fs::read(&p) {
+                Ok(bytes) => {
+                    let name = p
+                        .file_name()
+                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    super::tools::import_font(e, s, &name, bytes);
+                }
+                Err(err) => s.project.note = format!("Couldn’t read that font: {err}"),
+            },
+            (Asking::PalettePicture, Some(p)) => {
+                e.files.palette_reading = Some(listing::Pending::start(move || {
+                    let (name, w, h, rgba) = read_picture(&p, 4096, 4096)?;
+                    let c = crate::shell::palettes::flat_colours(
+                        &rgba, w as usize, h as usize, 12, 0.004,
+                    );
+                    Ok((name, c))
+                }));
+            }
             (Asking::SaveAs(then), Some(mut p)) => {
                 if p.extension().is_none_or(|x| x != "ppstudio") {
                     p.as_mut_os_string().push(".ppstudio");
@@ -1339,6 +1406,18 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         }
         changed = true;
     }
+    // a model sheet's flat colours: a new palette
+    if let Some(r) = e.files.palette_reading.as_ref().and_then(|p| p.take()) {
+        e.files.palette_reading = None;
+        s.project.note = match r {
+            Ok((name, c)) if crate::shell::palettes::add_from(s, &name, &c) => {
+                format!("A palette of {} colours from {name}", c.len())
+            }
+            Ok(_) => "No flat colours found in that picture (or 32 palettes already).".into(),
+            Err(err) => format!("Couldn’t read that picture: {err}"),
+        };
+        changed = true;
+    }
     // File › Versions…'s list, read
     if let Some(v) = s.project.versions_loading.as_ref().and_then(|p| p.take()) {
         s.project.versions = Some(v);
@@ -1377,11 +1456,32 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
         .as_ref()
         .map(|_| now + Duration::from_millis(10));
     // (a list being read off the thread: picked up soon after)
-    let loading =
-        (s.project.versions_loading.is_some() || s.home.loading() || e.files.importing.is_some())
-            .then(|| now + Duration::from_millis(20));
+    let loading = (s.project.versions_loading.is_some()
+        || s.home.loading()
+        || e.files.importing.is_some()
+        || e.files.palette_reading.is_some())
+    .then(|| now + Duration::from_millis(20));
     [dialog, saving, autosave_at(e, s), loading]
         .into_iter()
         .flatten()
         .min()
+}
+
+/// A drawing's line strokes as the open file has them (none: not from the file, or no
+/// line data), read from it now.
+pub fn file_strokes(e: &mut Engine, drawing: u32) -> Vec<krayumi_together::lines::LineStroke> {
+    if !e.frames.store.origin.contains_key(&drawing) {
+        return Vec::new();
+    }
+    let name = format!("lines/{}", load::name_of(drawing));
+    let Some(src) = e.files.doc.source.as_mut() else {
+        return Vec::new();
+    };
+    if !src.has(&name) {
+        return Vec::new();
+    }
+    src.entry(&name, ppstudio::LINES_MAX)
+        .ok()
+        .and_then(|b| super::lines::split(&b).map(|(v, _)| v))
+        .unwrap_or_default()
 }
