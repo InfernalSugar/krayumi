@@ -72,6 +72,8 @@ pub struct PanelState {
     pub before_reference: usize,
     /// the hex field's text (the colour's own while it isn't being typed in)
     pub hex: String,
+    /// a drag on the panel's or the timeline's edge: where it began, and the size then
+    pub edge: Option<(f32, f32)>,
     /// the colour field's hue, degrees (kept while the colour is a grey, which has none)
     pub hue: f32,
     /// the colour panel's harmony (of `palettes::HARMONIES`)
@@ -124,6 +126,7 @@ impl Default for PanelState {
             picker: Default::default(),
             before_reference: 0,
             hex: String::new(),
+            edge: None,
             // the coral of the design's field
             hue: rgb_to_hsv(hex(0xE8492F))[0],
             harmony: 0,

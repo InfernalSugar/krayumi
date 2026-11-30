@@ -477,3 +477,68 @@ fn shortcuts_change_in_settings_and_then_work() {
         "Shift+M: a marker here"
     );
 }
+
+#[test]
+fn the_panel_and_the_timeline_resize_by_their_edges_and_fold_away() {
+    home_dir("layout");
+    let mut s = State::demo();
+    s.home.shown = false;
+    s.workspace = crate::state::Workspace::Animate;
+    let Some(mut a) = App::new(s) else {
+        return;
+    };
+    let regions = |a: &App| {
+        crate::shell::layout::regions_with(
+            W,
+            H,
+            a.s.workspace,
+            a.s.settings.left_handed,
+            &a.s.settings.layout,
+        )
+    };
+    let drag = |a: &mut App, from: (f32, f32), to: (f32, f32)| {
+        a.ui.pointer_moved(from.0, from.1);
+        a.pass();
+        a.ui.pointer_button(true);
+        a.pass();
+        for k in 1..=4 {
+            let u = k as f32 / 4.0;
+            a.ui.pointer_moved(from.0 + (to.0 - from.0) * u, from.1 + (to.1 - from.1) * u);
+            a.pass();
+        }
+        a.ui.pointer_button(false);
+        a.pass();
+    };
+    let r = regions(&a);
+    let w0 = r.panel.w;
+    // the panel's edge, 100 px towards the canvas: 100 px wider
+    let ex = r.panel.x - crate::shell::layout::GAP / 2.0;
+    drag(
+        &mut a,
+        (ex, r.panel.y + 200.0),
+        (ex - 100.0, r.panel.y + 200.0),
+    );
+    assert_eq!(a.s.settings.layout.dock_width as f32, w0 + 100.0);
+    assert_eq!(regions(&a).panel.w, w0 + 100.0);
+    // the timeline's edge, 80 px up: 80 px taller
+    let r = regions(&a);
+    let h0 = r.strip.h;
+    let ey = r.strip.y - crate::shell::layout::GAP / 2.0;
+    drag(
+        &mut a,
+        (r.strip.x + 400.0, ey),
+        (r.strip.x + 400.0, ey - 80.0),
+    );
+    assert_eq!(regions(&a).strip.h, h0 + 80.0);
+    // folded away: the canvas has their room
+    let c0 = a.canvas;
+    a.s.settings.layout.dock = false;
+    a.s.settings.layout.bottom = false;
+    a.pass();
+    a.pass();
+    assert!(
+        a.canvas.w > c0.w + 300.0 && a.canvas.h > c0.h + 200.0,
+        "{c0:?} → {:?}",
+        a.canvas
+    );
+}

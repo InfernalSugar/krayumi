@@ -40,6 +40,88 @@ use krayumi_ui::ui::{Frame, Rect, Ui};
 use crate::shell::engine::files;
 use crate::state::State;
 
+/// The panel's and the timeline's edges (towards the canvas): a drag there resizes them (the
+/// current app's), within [`crate::settings::DOCK_WIDTHS`] and `BOTTOM_HEIGHTS`.
+fn edges(f: &mut Frame, r: &layout::Regions, s: &mut State) {
+    use crate::settings::{BOTTOM_HEIGHTS, DOCK_WIDTHS};
+    use krayumi_ui::ui::id;
+    let t = f.theme();
+    let p = f.pointer();
+    let left = s.settings.left_handed;
+    let mut zones = Vec::new();
+    if r.panel.w > 0.0 {
+        // (the gap between the canvas and the panel)
+        let x = if left {
+            r.panel.right()
+        } else {
+            r.panel.x - layout::GAP
+        };
+        zones.push((0u8, Rect::new(x, r.panel.y, layout::GAP, r.panel.h)));
+    }
+    if r.strip.h > 0.0 && s.workspace == crate::state::Workspace::Animate {
+        zones.push((
+            1u8,
+            Rect::new(r.strip.x, r.strip.y - layout::GAP, r.strip.w, layout::GAP),
+        ));
+    }
+    for (what, z) in zones {
+        let res = f.interact(id(&format!("shell/edge/{what}")), z);
+        let l = &mut s.settings.layout;
+        if res.held && p.down {
+            let (from, size) = *s.panel.edge.get_or_insert(if what == 0 {
+                (p.x, l.dock_width as f32)
+            } else {
+                (
+                    p.y,
+                    if l.bottom_height > 0 {
+                        l.bottom_height as f32
+                    } else {
+                        r.strip.h
+                    },
+                )
+            });
+            if what == 0 {
+                let d = if left { p.x - from } else { from - p.x };
+                l.dock_width = (size + d)
+                    .round()
+                    .clamp(DOCK_WIDTHS.0 as f32, DOCK_WIDTHS.1 as f32)
+                    as u32;
+            } else {
+                l.bottom_height = (size + from - p.y)
+                    .round()
+                    .clamp(BOTTOM_HEIGHTS.0 as f32, BOTTOM_HEIGHTS.1 as f32)
+                    as u32;
+            }
+        } else if res.hovered || res.held {
+            s.panel.edge = None;
+        }
+        if res.hovered || res.held {
+            // a grip in the gap
+            let g = if what == 0 {
+                Rect::new(z.x + z.w / 2.0 - 2.0, z.y + z.h / 2.0 - 24.0, 4.0, 48.0)
+            } else {
+                Rect::new(z.x + z.w / 2.0 - 24.0, z.y + z.h / 2.0 - 2.0, 48.0, 4.0)
+            };
+            f.put(
+                krayumi_gpu::Quad::rect(g.x, g.y, g.w, g.h, krayumi_ui::theme::alpha(t.ink, 0.35))
+                    .radius(2.0),
+            );
+            f.tooltip(
+                id(&format!("shell/edge/{what}")),
+                if what == 0 {
+                    "Drag to make the panel wider or narrower"
+                } else {
+                    "Drag to make the timeline taller or shorter"
+                },
+                z,
+            );
+        }
+    }
+    if !p.down {
+        s.panel.edge = None;
+    }
+}
+
 /// One pass of the whole shell. Returns the quad index the canvas goes in front of, and the
 /// canvas's rectangle (logical pixels) inside its card.
 pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, Rect) {
@@ -52,7 +134,13 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         update_ui::card(f, win, s);
         return (f.mark(), Rect::default());
     }
-    let r = layout::regions_for(width, height, s.workspace, s.settings.left_handed);
+    let r = layout::regions_with(
+        width,
+        height,
+        s.workspace,
+        s.settings.left_handed,
+        &s.settings.layout,
+    );
     header::build(f, r.header, s);
     if let Some(tr) = r.tools {
         tools::build(f, tr, s);
@@ -72,8 +160,13 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     shift_ui::build(f, r.canvas, s);
     adjust_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
-    panel::build(f, r.panel, s);
-    strips::build(f, r.strip, s);
+    if r.panel.w > 0.0 {
+        panel::build(f, r.panel, s);
+    }
+    if r.strip.h > 0.0 {
+        strips::build(f, r.strip, s);
+    }
+    edges(f, &r, s);
     export_ui::build(f, s);
     lipsync_ui::build(f, win, s);
     film_ui::build(f, win, s);

@@ -86,8 +86,17 @@ pub const VIEW_ITEMS: &[(&str, &str)] = &[
     ("", ""),
     ("Onion skin", "O"),
     ("Rulers", ""),
+    ("", ""),
+    (PANEL_SHOWN, ""),
+    (TIMELINE_SHOWN, ""),
+    (TOOLS_SHOWN, ""),
     ("Full screen", "F11"),
 ];
+
+/// View's switches for the bars (Settings' layout keeps them).
+pub const PANEL_SHOWN: &str = "Panel";
+pub const TIMELINE_SHOWN: &str = "Timeline";
+pub const TOOLS_SHOWN: &str = "Tools";
 
 /// View › Full screen (and F11): the window goes full screen, or back.
 pub const FULL_SCREEN: &str = "Full screen";
@@ -345,6 +354,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     }
     let onion = s.onion;
     let rulers = s.settings.rulers;
+    let lay = s.settings.layout;
     let picked = f.menu(VIEW_MENU, |m| {
         for (text, hint) in VIEW_ITEMS {
             if text.is_empty() {
@@ -353,6 +363,13 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
                 m.item(text, if onion { "✓" } else { "" });
             } else if *text == "Rulers" {
                 m.item(text, if rulers { "✓" } else { "" });
+            } else if [PANEL_SHOWN, TIMELINE_SHOWN, TOOLS_SHOWN].contains(text) {
+                let on = match *text {
+                    PANEL_SHOWN => lay.dock,
+                    TIMELINE_SHOWN => lay.bottom,
+                    _ => lay.rail,
+                };
+                m.item(text, if on { "✓" } else { "" });
             } else {
                 m.item(text, hint);
             }
@@ -361,6 +378,9 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     match picked.as_deref() {
         Some("Onion skin") => s.onion = !s.onion,
         Some("Rulers") => s.settings.rulers = !s.settings.rulers,
+        Some(PANEL_SHOWN) => s.settings.layout.dock = !s.settings.layout.dock,
+        Some(TIMELINE_SHOWN) => s.settings.layout.bottom = !s.settings.layout.bottom,
+        Some(TOOLS_SHOWN) => s.settings.layout.rail = !s.settings.layout.rail,
         Some(FULL_SCREEN) => s.actions.push(Action::Other(FULL_SCREEN.into())),
         // (the canvas's own menu's items, carried out there: `canvas::view_item`)
         Some(item) => s.header.view_item = Some(item.to_string()),

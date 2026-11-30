@@ -224,6 +224,8 @@ pub struct Settings {
     pub quick_shape: bool,
     /// undo steps kept (the current app's `undoSteps`, 10–500)
     pub undo_steps: u32,
+    /// the panels shown or folded away, and their sizes (the current app's `layout`)
+    pub layout: Layout,
     /// the keyboard shortcuts, by action (the current app's `keys`: `shell/shortcuts.rs`)
     pub keys: std::collections::BTreeMap<String, String>,
     pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
@@ -280,6 +282,7 @@ impl Default for Settings {
             hold_to_move: true,
             quick_shape: true,
             undo_steps: 60,
+            layout: Layout::default(),
             keys: crate::shell::shortcuts::defaults(),
             brush_sizes: Default::default(),
             favourite_brushes: Vec::new(),
@@ -309,6 +312,50 @@ fn nearest<T: Copy + Into<f64>>(v: T, choices: &[T]) -> T {
             (a - x).abs().total_cmp(&(b - x).abs())
         })
         .unwrap_or(&v)
+}
+
+/// The studio's layout (the current app's `StudioLayout`): which bars show (the panel on the
+/// side, the timeline at the bottom, the tool column), the panel's width and the timeline's
+/// height (0: as tall as it needs). (`options` and `context` are the current app's: kept.)
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Layout {
+    pub options: bool,
+    pub context: bool,
+    pub bottom: bool,
+    pub dock: bool,
+    pub rail: bool,
+    pub bottom_height: u32,
+    pub dock_width: u32,
+}
+
+/// What the panel's width and the timeline's height may be dragged to (the current app's).
+pub const DOCK_WIDTHS: (u32, u32) = (260, 640);
+pub const BOTTOM_HEIGHTS: (u32, u32) = (120, 640);
+
+impl Default for Layout {
+    fn default() -> Self {
+        Layout {
+            options: true,
+            context: true,
+            bottom: true,
+            dock: true,
+            rail: true,
+            bottom_height: 0,
+            // (this app's panel, as its design has it)
+            dock_width: 312,
+        }
+    }
+}
+
+impl Layout {
+    pub fn clean(mut self) -> Layout {
+        self.dock_width = self.dock_width.clamp(DOCK_WIDTHS.0, DOCK_WIDTHS.1);
+        if self.bottom_height != 0 {
+            self.bottom_height = self.bottom_height.clamp(BOTTOM_HEIGHTS.0, BOTTOM_HEIGHTS.1);
+        }
+        self
+    }
 }
 
 /// `#rrggbb` (or without the `#`) as 0–1 RGB.
@@ -368,6 +415,7 @@ impl Settings {
         }
         self.editable_strokes = self.editable_strokes.min(2000);
         self.undo_steps = self.undo_steps.clamp(10, 500);
+        self.layout = self.layout.clean();
         self.recent_colours.retain(|c| parse_hex(c).is_some());
         self.recent_colours.truncate(12);
         self.keys = crate::shell::shortcuts::clean(&self.keys);
