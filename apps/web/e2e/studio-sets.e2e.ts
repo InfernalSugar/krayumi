@@ -99,20 +99,29 @@ test('the private brush packs, when built: listed with the free sets; a pack sta
 }) => {
 	test.skip(!packs, 'no private brush packs in this build');
 	const own = new Set(
-		JSON.parse(readFileSync(new URL('gen/manifest.json', PACKS), 'utf8')).map((e: { id: string }) => e.id)
+		JSON.parse(readFileSync(new URL('gen/manifest.json', PACKS), 'utf8')).map(
+			(e: { id: string }) => e.id
+		)
 	);
 	const stamp = packs.brushes.find(
-		(b: { texture?: { stamp?: boolean; tip?: string } }) => b.texture?.stamp && own.has(b.texture.tip)
+		(b: { texture?: { stamp?: boolean; tip?: string } }) =>
+			b.texture?.stamp && own.has(b.texture.tip)
 	);
 	const pack = packs.categories.find((c: { id: string }) => c.id === stamp.category);
 	await page.goto('/draw');
 	await expect(canvas(page)).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
 	await page.getByRole('tab', { name: /^Brushes/ }).click();
 	const menu = page.getByLabel('Brush category');
-	await expect(menu.locator('optgroup[label="Brush packs"] option')).toHaveCount(6 + packs.categories.length);
+	await expect(menu.locator('optgroup[label="Brush packs"] option')).toHaveCount(
+		6 + packs.categories.length
+	);
 	await menu.selectOption({ label: pack.name });
-	const file = page.waitForResponse((r) => r.url().endsWith(`/brushes/packs/${stamp.id}.myb`) && r.ok());
-	const pic = page.waitForResponse((r) => r.url().includes(`/brushes/packs/gen/${stamp.texture.tip}.png`) && r.ok());
+	const file = page.waitForResponse(
+		(r) => r.url().endsWith(`/brushes/packs/${stamp.id}.myb`) && r.ok()
+	);
+	const pic = page.waitForResponse(
+		(r) => r.url().includes(`/brushes/packs/gen/${stamp.texture.tip}.png`) && r.ok()
+	);
 	await page.locator('button.brush', { hasText: stamp.name }).first().click();
 	await file;
 	await pic;
