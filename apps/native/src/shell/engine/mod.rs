@@ -385,6 +385,11 @@ impl Engine {
                 Phase::Move => self.moved(p.x, p.y, p.pressure, p.tilt, p.ms),
                 Phase::Up => self.up(),
             }
+            // a stamp being dragged: where it'll land, shown till the pen lifts
+            s.tooling.stamp_view = match &self.stroking {
+                Some(b) if self.painter.stamp() => self.painter.stamp_preview(b),
+                _ => Vec::new(),
+            };
         } else {
             tools::pointer(self, s, phase, p);
         }
@@ -1028,6 +1033,10 @@ impl Engine {
         }
         let pl_lines = pl.props.lines;
         let id = s.paint_brush();
+        // (a wash or a stamp: plain pixels, as the current app keeps them)
+        if brushes::texture(id).pixels_only() {
+            return None;
+        }
         let src = brush_by_id(id)?;
         let size = tools::paint_scale(s);
         let opacity = tools::stroke_opacity(s);

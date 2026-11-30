@@ -61,6 +61,46 @@ fn main() {
     out.push_str("];\n\n");
     out.push_str("/// The brush manifest as built in (the current app's, plus the private packs when here).\n");
     out.push_str("pub static MANIFEST: &str = include_str!(concat!(env!(\"OUT_DIR\"), \"/brush_manifest.json\"));\n");
+    // the library's pictures (stamps, tips, grains: as the current app serves them from
+    // gen/, the packs' packs/gen/ and textures/), compiled in as PNG
+    out.push_str(
+        "/// The library's pictures (id, kind, w, h, PNG), as the current app has them.\n",
+    );
+    out.push_str("pub static PICTURES: &[LibPicture] = &[\n");
+    let mut seen = std::collections::HashSet::new();
+    for sub in ["gen", "packs/gen", "textures"] {
+        let list = dir.join(sub).join("manifest.json");
+        println!("cargo:rerun-if-changed={}", list.display());
+        let Ok(text) = std::fs::read_to_string(&list) else {
+            continue;
+        };
+        let list: serde_json::Value = serde_json::from_str(&text).expect("a pictures list");
+        for e in list.as_array().into_iter().flatten() {
+            let (Some(id), Some(file)) = (e["id"].as_str(), e["file"].as_str()) else {
+                continue;
+            };
+            let ok = id
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+                && !file.contains('/')
+                && !file.contains("..");
+            let path = dir.join(sub).join(file);
+            if !ok || !path.exists() || !seen.insert(id.to_string()) {
+                continue;
+            }
+            writeln!(
+                out,
+                "    LibPicture {{ id: {:?}, kind: {:?}, w: {}, h: {}, png: include_bytes!({:?}) }},",
+                id,
+                e["kind"].as_str().unwrap_or("tip"),
+                e["w"].as_u64().unwrap_or(0),
+                e["h"].as_u64().unwrap_or(0),
+                path.canonicalize().expect("a picture").display().to_string(),
+            )
+            .unwrap();
+        }
+    }
+    out.push_str("];\n");
     let dest = Path::new(&std::env::var("OUT_DIR").unwrap()).join("brush_library.rs");
     std::fs::write(dest, out).expect("written");
 }

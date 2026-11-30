@@ -310,6 +310,19 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             let pts = [to((x0, y0)), to((x1, y0)), to((x1, y1)), to((x0, y1))];
             pen.path(&pts, true, 1.5, DARK, true);
         }
+        // a stamp being dragged out: its box (sized and turned by the drag), the way it faces
+        for &[x, y, r, a] in &s.tooling.stamp_view {
+            let (c, sn) = (a.to_radians().cos(), a.to_radians().sin());
+            let corner = |u: f32, v: f32| to((x + (u * c - v * sn) * r, y + (u * sn + v * c) * r));
+            let pts = [
+                corner(-1.0, -1.0),
+                corner(1.0, -1.0),
+                corner(1.0, 1.0),
+                corner(-1.0, 1.0),
+            ];
+            pen.path(&pts, true, 1.5, ACCENT, true);
+            pen.line(to((x, y)), corner(0.0, -1.0), 1.0, ACCENT, false, 0.0);
+        }
         if let Some(v) = &s.tooling.line_view {
             for p in &v.paths {
                 let pts: Vec<(f32, f32)> = p.iter().map(|q| to(*q)).collect();

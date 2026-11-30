@@ -287,6 +287,9 @@ pub struct ToolsUi {
     pub line_eraser_whole: bool,
     /// what the canvas draws for the picked strokes (the engine's)
     pub line_view: Option<lines_tool::LineView>,
+    /// a stamp being dragged out: where each lands (x, y, radius, angle in degrees; its
+    /// symmetry copies too), painted once when the pen lifts
+    pub stamp_view: Vec<[f32; 4]>,
     /// a text (or line) layer something was about to paint on: asked whether to make it
     /// plain pixels first (its id)
     pub rasterize_ask: Option<u32>,
@@ -296,6 +299,7 @@ impl Default for ToolsUi {
     fn default() -> Self {
         ToolsUi {
             outline: Vec::new(),
+            stamp_view: Vec::new(),
             selection: None,
             marquee: None,
             lasso: Vec::new(),
