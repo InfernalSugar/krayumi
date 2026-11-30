@@ -458,11 +458,11 @@ impl Engine {
             }
         };
         // other paint landed on editable strokes of plain layers: they'll be plain pixels
+        // (only those strokes, and the older ones under them, become plain pixels: the rest
+        // stay editable)
         let t = self.painter.take_tainted();
-        let mut at = 0;
-        while at + 1 < t.len() {
-            self.lines.tainted.insert(t[at] as u32);
-            at += 2 + 2 * t[at + 1].max(0) as usize;
+        if !t.is_empty() {
+            tools::lines_tool::bake_tainted(self, &t);
         }
         // (changes the interface made in its last pass are steps before anything from the
         // session comes in)
@@ -643,6 +643,8 @@ impl Engine {
             self.start_stroke(s, b, x, y, pressure, tilt, ms);
             return;
         }
+        // the brush's texture (tip, grain, strands…), for an editable stroke too
+        self.style_strokes(s);
         // (the GPU paints the stroke where it can)
         let gpu = self.gpu_paints();
         self.painter.set_gpu_strokes(gpu);
@@ -666,7 +668,6 @@ impl Engine {
             }
             None => {
                 let Some(b) = Engine::brush(s) else { return };
-                self.style_strokes(s);
                 self.painter.begin_stroke();
                 b
             }
@@ -1069,6 +1070,8 @@ impl Engine {
             seed,
         );
         stroke.smudge = src.get(BrushSetting::Smudge).base_value > 0.0;
+        // (its texture with it: drawn again, it's textured as it was painted)
+        stroke.texture = brushes::texture(id).for_line();
         stroke.erase = eraser;
         Some((
             b,

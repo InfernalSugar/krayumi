@@ -602,3 +602,131 @@ fn holding_on_a_stroke_moves_it_on_the_gpu() {
     let Some(g) = gpu() else { return };
     hold_and_move(Some(&g));
 }
+
+/// A textured brush (a picture tip and a grain) painting editable strokes: textured as it
+/// paints, its texture kept with the stroke, and drawn again exactly as it was (moving it
+/// redraws it from its record).
+fn textured_editable(gpu: Option<&Rc<Gpu>>) {
+    let id = "studio-dry-gouache";
+    if !brushes::exists(id) {
+        return;
+    }
+    let (mut e, mut s) = engine(gpu);
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, id);
+    s.brush_scale = 3.0;
+    line(&mut e, &s, 60.0, 600.0, 200.0);
+    let layer = e.painter.active_layer();
+    let list = tools::lines_tool::strokes_of(&mut e, layer);
+    assert_eq!(list.len(), 1, "an editable stroke");
+    let t = list[0].texture.as_ref().expect("its texture kept with it");
+    assert!(
+        t.tip.is_some() && t.grain.is_some(),
+        "its tip and grain: {t:?}"
+    );
+    // the same stroke not editable: the same texture, so the same uneven paint
+    let (mut plain, mut ps) = engine(gpu);
+    ps.settings.editable_strokes = 0;
+    brushes::pick(&mut ps, id);
+    ps.brush_scale = 3.0;
+    line(&mut plain, &ps, 60.0, 600.0, 200.0);
+    let grain = |e: &Engine| {
+        let id = e.painter.active_layer();
+        let a: Vec<u16> = e
+            .painter
+            .layer_tiles(id)
+            .into_iter()
+            .flat_map(|(_, px)| px.iter().flatten().map(|p| p[3]).collect::<Vec<_>>())
+            .filter(|&a| a > 0)
+            .collect();
+        // (a plain round brush paints mostly full alpha; a grain leaves many in between)
+        a.iter().filter(|&&a| a < 28000).count() as f32 / a.len().max(1) as f32
+    };
+    let (g1, g2) = (grain(&e), grain(&plain));
+    eprintln!("in-between alpha: editable {g1:.2}, plain {g2:.2}");
+    assert!(g1 > 0.3, "the editable stroke is textured ({g1:.2})");
+    assert!(
+        (g1 - g2).abs() < 0.15,
+        "as textured as a plain stroke ({g1:.2} vs {g2:.2})"
+    );
+    // (the GPU's within a level of the CPU's: a few in a hundred pixels a level off)
+    let painted = e
+        .painter
+        .layer_tiles(layer)
+        .into_iter()
+        .map(|(_, px)| px.iter().flatten().filter(|p| p[3] > 0).count())
+        .sum::<usize>();
+    let diff = tools::lines_tool::redraw_diff(&mut e, layer) as usize;
+    let most = if gpu.is_some() { painted / 20 } else { 0 };
+    assert!(
+        diff <= most,
+        "drawn again it's what was painted ({diff} of {painted} px differ)"
+    );
+}
+
+#[test]
+fn a_textured_brushs_editable_strokes_keep_their_texture() {
+    textured_editable(None);
+}
+
+#[test]
+fn a_textured_brushs_editable_strokes_keep_their_texture_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    textured_editable(Some(&g));
+}
+
+/// Holding the pen on a stroke at (x, y) for longer than the hold: whether it was picked up.
+fn hold_on(e: &mut Engine, s: &mut State, x: f32, y: f32) -> bool {
+    let at = |ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    let t0 = Instant::now();
+    e.pointer(s, Phase::Down, at(5000));
+    e.tick(s, t0 + std::time::Duration::from_millis(600));
+    let picked = s.tooling.line_sel.is_some();
+    e.pointer(s, Phase::Up, at(5600));
+    e.tick(s, Instant::now());
+    picked
+}
+
+/// Paint of another kind over one stroke (the eraser) makes that stroke plain pixels; the
+/// others stay editable: still picked up by holding the pen on them.
+#[test]
+fn erasing_one_stroke_leaves_the_others_editable() {
+    let (mut e, mut s) = engine(None);
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.brush_scale = 4.0;
+    line(&mut e, &s, 60.0, 400.0, 100.0);
+    line(&mut e, &s, 60.0, 400.0, 450.0);
+    let layer = e.painter.active_layer();
+    assert_eq!(tools::lines_tool::strokes_of(&mut e, layer).len(), 2);
+    // a small eraser across the first
+    s.tool = Tool::Eraser;
+    s.brush_scale = 0.5;
+    e.down(&s, 200.0, 60.0, 0.9, (0.0, 0.0), 0);
+    for i in 1..20u32 {
+        e.moved(200.0, 60.0 + i as f32 * 4.0, 0.9, (0.0, 0.0), i * 5);
+    }
+    e.up();
+    e.tick(&mut s, Instant::now());
+    let left = tools::lines_tool::strokes_of(&mut e, layer);
+    assert_eq!(
+        left.len(),
+        1,
+        "the erased stroke became pixels, the other's still a stroke"
+    );
+    s.tool = Tool::Brush;
+    assert!(
+        hold_on(&mut e, &mut s, 230.0, 455.0),
+        "the other is still picked up"
+    );
+    assert!(
+        !hold_on(&mut e, &mut s, 100.0, 102.0),
+        "the erased one isn't"
+    );
+}

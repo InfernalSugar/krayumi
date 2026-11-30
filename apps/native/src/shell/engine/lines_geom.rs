@@ -630,6 +630,123 @@ pub fn paste_offset(list: &[LineStroke], strokes: &[LineStroke], step: f32) -> f
         .unwrap_or(0.0)
 }
 
+// ---- editable strokes on plain layers: what becomes plain pixels ----
+//
+// (the current app's `lines.ts`: on a plain layer the engine keeps, per tile, the pixels
+// under the editable strokes, its base. When other paint changes tiles, the strokes there
+// become plain pixels, "baked"; a tile's base sits under all its editable strokes, so
+// baking a stroke bakes every older one sharing a tile with it too; then on each tile
+// those reached, either no editable stroke is left (the base forgets the tile) or the
+// baked ones are replayed into its base, under the ones left.)
+
+/// The tiles (64 px) a stroke's paint can reach (`strokeTiles`).
+pub fn stroke_tiles(s: &LineStroke) -> Vec<(i32, i32)> {
+    let b = bounds(s);
+    if b[0] > b[2] {
+        return Vec::new();
+    }
+    // (cut to the biggest canvas and the ring round it)
+    let most = (8192.0 / TILE).ceil() as i32;
+    let at = |v: f32| ((v / TILE).floor() as i32).clamp(-1, most);
+    let mut out = Vec::new();
+    for ty in at(b[1])..=at(b[3]) {
+        for tx in at(b[0])..=at(b[2]) {
+            out.push((tx, ty));
+        }
+    }
+    out
+}
+
+/// The strokes (indices) whose paint reaches any of `keys` (`strokesOnKeys`).
+pub fn strokes_on_keys(
+    strokes: &[LineStroke],
+    keys: &std::collections::HashSet<(i32, i32)>,
+) -> Vec<usize> {
+    (0..strokes.len())
+        .filter(|&i| stroke_tiles(&strokes[i]).iter().any(|t| keys.contains(t)))
+        .collect()
+}
+
+/// The strokes that must become plain pixels when `start` do: those, and every older
+/// stroke sharing a tile with one of them, again and again (`bakeClosure`).
+pub fn bake_closure(
+    strokes: &[LineStroke],
+    start: impl IntoIterator<Item = usize>,
+) -> std::collections::BTreeSet<usize> {
+    let tiles: Vec<Vec<(i32, i32)>> = strokes.iter().map(stroke_tiles).collect();
+    let mut on: std::collections::HashMap<(i32, i32), Vec<usize>> = Default::default();
+    for (i, ts) in tiles.iter().enumerate() {
+        for t in ts {
+            on.entry(*t).or_default().push(i);
+        }
+    }
+    let mut out = std::collections::BTreeSet::new();
+    let mut todo: Vec<usize> = start.into_iter().filter(|&i| i < strokes.len()).collect();
+    while let Some(i) = todo.pop() {
+        if !out.insert(i) {
+            continue;
+        }
+        for t in &tiles[i] {
+            for &j in &on[t] {
+                if j < i && !out.contains(&j) {
+                    todo.push(j);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What baking strokes `start` does (`bakePlan`): the strokes still editable, those
+/// becoming plain pixels (in order), the tiles where the baked go into the base under ones
+/// still editable, and the tiles no editable stroke reaches any more (the base forgets
+/// them); each as (tx, ty) pairs. A stroke that can't be replayed bakes the ones over it.
+pub fn bake_plan(
+    strokes: &[LineStroke],
+    start: &[usize],
+    can_replay: impl Fn(&LineStroke) -> bool,
+) -> (Vec<LineStroke>, Vec<LineStroke>, Vec<i32>, Vec<i32>) {
+    use std::collections::BTreeSet;
+    let mut out = bake_closure(strokes, start.iter().copied());
+    loop {
+        let mut keep_tiles = BTreeSet::new();
+        let mut baked_tiles = BTreeSet::new();
+        for (i, s) in strokes.iter().enumerate() {
+            let set = if out.contains(&i) {
+                &mut baked_tiles
+            } else {
+                &mut keep_tiles
+            };
+            set.extend(stroke_tiles(s));
+        }
+        let replay: Vec<(i32, i32)> = baked_tiles.intersection(&keep_tiles).copied().collect();
+        let stuck: std::collections::HashSet<(i32, i32)> = replay
+            .iter()
+            .copied()
+            .filter(|t| {
+                out.iter()
+                    .any(|&i| !can_replay(&strokes[i]) && stroke_tiles(&strokes[i]).contains(t))
+            })
+            .collect();
+        if !stuck.is_empty() {
+            let more = strokes_on_keys(strokes, &stuck);
+            let before = out.len();
+            out = bake_closure(strokes, out.iter().copied().chain(more));
+            if out.len() > before {
+                continue;
+            }
+        }
+        let pairs = |v: &mut dyn Iterator<Item = (i32, i32)>| v.flat_map(|(x, y)| [x, y]).collect();
+        let keep = (0..strokes.len())
+            .filter(|i| !out.contains(i))
+            .map(|i| strokes[i].clone())
+            .collect();
+        let baked = out.iter().map(|&i| strokes[i].clone()).collect();
+        let drop = pairs(&mut baked_tiles.difference(&keep_tiles).copied());
+        return (keep, baked, pairs(&mut replay.into_iter()), drop);
+    }
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;

@@ -225,24 +225,94 @@ fn brush_for(s: &LineStroke) -> Option<hokusai::Brush> {
 
 /// The strokes of `list` that reach `tiles`, replayed into the redraw begun.
 fn replay(e: &mut Engine, list: &[LineStroke], tiles: &[i32]) {
-    replay_into(&mut e.painter, list, tiles);
+    replay_into(&mut e.painter, list, tiles, &mut e.tex_ids);
 }
 
-fn replay_into(p: &mut brush::Painter, list: &[LineStroke], tiles: &[i32]) {
+/// `ids`: the pictures `p` has (picture id → the painter's), as [`super::super::brushes::style`]
+/// keeps them.
+fn replay_into(
+    p: &mut brush::Painter,
+    list: &[LineStroke],
+    tiles: &[i32],
+    ids: &mut std::collections::HashMap<String, u32>,
+) {
+    use super::super::brushes;
     let on = g::on_tiles(list, tiles);
     let groups = g::replay_groups(&on);
     for (s, grp) in on.iter().zip(groups) {
         let Some(b) = brush_for(s) else { continue };
+        // (textured as it was painted)
+        brushes::style(p, &brushes::Texture::of_line(s.texture.as_ref()), ids);
         p.lines_stroke(&b, s.seed, &s.pts, grp);
         if let Some((a, z)) = s.dabs {
             p.lines_span(a, z);
         }
         for c in &s.clip {
             if let Some(cb) = brush_for(c) {
+                brushes::style(p, &brushes::Texture::of_line(c.texture.as_ref()), ids);
                 p.lines_clip(&cb, c.seed, &c.pts);
             }
         }
     }
+}
+
+/// Other paint landed on editable strokes' tiles (the painter's `take_tainted` runs:
+/// drawing, count, x, y…): the strokes there (and the older ones under them) become plain
+/// pixels, the others stay editable (the current app's `tainted`). Joins the last step.
+pub fn bake_tainted(e: &mut Engine, runs: &[i32]) {
+    let mut at = 0;
+    while at + 1 < runs.len() {
+        let d = runs[at] as u32;
+        let n = runs[at + 1].max(0) as usize;
+        let keys: HashSet<(i32, i32)> = runs[at + 2..(at + 2 + 2 * n).min(runs.len())]
+            .chunks(2)
+            .filter(|c| c.len() == 2)
+            .map(|c| (c[0], c[1]))
+            .collect();
+        at += 2 + 2 * n;
+        let ids: Vec<u32> = e.painter.layers().iter().map(|l| l.id).collect();
+        let layer = ids
+            .into_iter()
+            .find(|&id| e.painter.layer_drawing(id) == d)
+            .unwrap_or(e.painter.active_layer());
+        let before = strokes_of_drawing(e, d);
+        let start = g::strokes_on_keys(&before, &keys);
+        if start.is_empty() {
+            continue;
+        }
+        // (a stroke that smudged paint now gone can't be replayed as it was)
+        let (keep, baked, replay, drop) = g::bake_plan(&before, &start, |s| {
+            brush_for(s).is_some()
+                && !(s.smudge && g::stroke_tiles(s).iter().any(|t| keys.contains(t)))
+        });
+        if baked.is_empty() {
+            continue;
+        }
+        if !replay.is_empty() {
+            let all: Vec<i32> = replay.iter().chain(&drop).copied().collect();
+            if e.painter.base_begin(d, layer, &all) {
+                replay_into(&mut e.painter, &baked, &all, &mut e.tex_ids);
+                e.painter.lines_commit();
+            }
+        }
+        if !drop.is_empty() {
+            e.painter.base_drop(d, &drop);
+        }
+        let note = e.lines.edited(d, Some(before), keep);
+        if note != 0 && e.painter.push_note(note) {
+            e.painter.join_last_edits();
+        }
+    }
+}
+
+/// A drawing's editable strokes, as they are now.
+fn strokes_of_drawing(e: &mut Engine, d: u32) -> Vec<LineStroke> {
+    if let Some(l) = e.lines.store.get(&d) {
+        return l.clone();
+    }
+    let mut v = super::super::files::file_strokes(e, d);
+    v.extend(e.lines.done(d).into_iter().cloned());
+    v
 }
 
 /// The tiles under `boxes` drawn again from `list` (not a step until `record`).
@@ -421,7 +491,7 @@ fn lift_strokes(
         if gpu.is_some() {
             p.lines_gpu();
         }
-        replay_into(&mut p, &moving, &tiles);
+        replay_into(&mut p, &moving, &tiles, &mut Default::default());
         let done = match gpu {
             Some(mut g) => p.lines_commit_gpu(&mut g),
             None => p.lines_commit(),

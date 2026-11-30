@@ -824,10 +824,23 @@ pub fn project(
             continue;
         }
         let from_file = store.origin.contains_key(d);
-        if let Some(list) = edited.filter(|_| line_layer) {
+        if let Some(list) = edited.as_ref().filter(|_| line_layer) {
             changed.remove(&name);
             p.lines
-                .insert(name, super::super::lines::encode(&list, None));
+                .insert(name, super::super::lines::encode(list, None));
+            continue;
+        }
+        // (a plain layer's drawing whose strokes were edited here, moved or some become
+        // plain pixels: its list as it is now over the pixels kept under it; none left: its
+        // pixels alone)
+        if let Some(list) = edited.filter(|_| plain) {
+            if list.is_empty() {
+                continue;
+            }
+            changed.remove(&name);
+            let base = e.painter.base_packed(*d);
+            p.lines
+                .insert(name, super::super::lines::encode(&list, Some(&base)));
             continue;
         }
         let old: Vec<u8> = match doc.source.as_mut() {
