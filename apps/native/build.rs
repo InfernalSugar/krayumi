@@ -9,7 +9,21 @@ fn main() {
     let manifest = dir.join("manifest.json");
     println!("cargo:rerun-if-changed={}", manifest.display());
     let text = std::fs::read_to_string(&manifest).expect("the brush manifest");
-    let m: serde_json::Value = serde_json::from_str(&text).expect("the brush manifest is JSON");
+    let mut m: serde_json::Value = serde_json::from_str(&text).expect("the brush manifest is JSON");
+    // the private brush packs (git-ignored `packs/`, built from their own repo), when here:
+    // added on as the current app adds them (`addPacks` in packages/paint/src/brushes.ts)
+    let packs = dir.join("packs").join("manifest.json");
+    println!("cargo:rerun-if-changed={}", packs.display());
+    if let Ok(text) = std::fs::read_to_string(&packs) {
+        let extra: serde_json::Value =
+            serde_json::from_str(&text).expect("the packs' manifest is JSON");
+        add_packs(&mut m, &extra);
+    }
+    std::fs::write(
+        Path::new(&std::env::var("OUT_DIR").unwrap()).join("brush_manifest.json"),
+        serde_json::to_string(&m).unwrap(),
+    )
+    .expect("written");
     let s = |v: &serde_json::Value, k: &str| v[k].as_str().expect(k).to_string();
     let mut out = String::new();
     out.push_str("/// The library's categories (id, name), in the current app's order.\n");
@@ -27,7 +41,10 @@ fn main() {
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-'),
             "a brush id: {id}"
         );
-        let file = dir.join(format!("{id}.myb"));
+        let file = match b["dir"].as_str() {
+            Some(sub) => dir.join(sub).join(format!("{id}.myb")),
+            None => dir.join(format!("{id}.myb")),
+        };
         assert!(file.exists(), "{} is missing", file.display());
         println!("cargo:rerun-if-changed={}", file.display());
         writeln!(
@@ -41,7 +58,63 @@ fn main() {
         )
         .unwrap();
     }
-    out.push_str("];\n");
+    out.push_str("];\n\n");
+    out.push_str("/// The brush manifest as built in (the current app's, plus the private packs when here).\n");
+    out.push_str("pub static MANIFEST: &str = include_str!(concat!(env!(\"OUT_DIR\"), \"/brush_manifest.json\"));\n");
     let dest = Path::new(&std::env::var("OUT_DIR").unwrap()).join("brush_library.rs");
     std::fs::write(dest, out).expect("written");
+}
+
+/// The packs' categories after the app's, their brushes after the app's last pack brush
+/// (each with the folder its file is in), their packs after the app's.
+fn add_packs(m: &mut serde_json::Value, extra: &serde_json::Value) {
+    use serde_json::Value;
+    let ids = |v: &Value, k: &str| -> std::collections::HashSet<String> {
+        v[k].as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x["id"].as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (have_b, have_c) = (ids(m, "brushes"), ids(m, "categories"));
+    let brushes: Vec<Value> = extra["brushes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|b| b["id"].as_str().is_some_and(|id| !have_b.contains(id)))
+        .map(|b| {
+            let mut b = b.clone();
+            let ok = b["dir"].as_str().is_some_and(|d| {
+                !d.is_empty()
+                    && d.bytes()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+            });
+            if !ok {
+                b["dir"] = Value::from("packs");
+            }
+            b
+        })
+        .collect();
+    let list = m["brushes"].as_array_mut().expect("brushes");
+    let at = list
+        .iter()
+        .rposition(|b| b.get("pack").is_some_and(|p| !p.is_null()))
+        .map_or(0, |i| i + 1);
+    list.splice(at..at, brushes);
+    let cats = m["categories"].as_array_mut().expect("categories");
+    cats.extend(
+        extra["categories"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|c| c["id"].as_str().is_some_and(|id| !have_c.contains(id)))
+            .cloned(),
+    );
+    let more: Vec<Value> = extra["packs"].as_array().cloned().unwrap_or_default();
+    match m.get_mut("packs").and_then(|p| p.as_array_mut()) {
+        Some(p) => p.extend(more),
+        None => m["packs"] = Value::from(more),
+    }
 }

@@ -34,9 +34,26 @@ fn web_brushes() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../web/static/brushes")
 }
 
+/// The current app's brush list: its manifest, plus the private packs when this build has
+/// them (as the app adds them on: `addPacks`).
 fn manifest() -> Value {
-    serde_json::from_str(&std::fs::read_to_string(web_brushes().join("manifest.json")).unwrap())
+    serde_json::from_str(brushes::MANIFEST).unwrap()
+}
+
+/// A brush's file as the current app ships it (a private pack's in its own folder).
+fn brush_file(id: &str) -> String {
+    let m = manifest();
+    let dir = m["brushes"]
+        .as_array()
         .unwrap()
+        .iter()
+        .find(|b| b["id"] == id)
+        .and_then(|b| b["dir"].as_str().map(String::from));
+    let p = match dir {
+        Some(d) => web_brushes().join(d).join(format!("{id}.myb")),
+        None => web_brushes().join(format!("{id}.myb")),
+    };
+    std::fs::read_to_string(p).unwrap()
 }
 
 fn oracle() -> PathBuf {
@@ -81,7 +98,7 @@ fn the_library_is_every_brush_the_current_app_ships() {
         assert_eq!(b.name, want["name"].as_str().unwrap(), "{}", b.id);
         assert_eq!(b.author, want["author"].as_str().unwrap(), "{}", b.id);
         assert_eq!(b.category, want["category"].as_str().unwrap(), "{}", b.id);
-        let file = std::fs::read_to_string(web_brushes().join(format!("{}.myb", b.id))).unwrap();
+        let file = brush_file(b.id);
         assert_eq!(b.myb, file, "{}: the file as shipped", b.id);
         assert!(brushes::parsed(b.id).is_some(), "{} parses", b.id);
         assert_eq!(brushes::name(b.id), b.name);
@@ -540,7 +557,7 @@ fn direct(c: &Case, id: &str) -> Vec<u8> {
     let mut e = Engine::new(c.w, c.h);
     hokusai::brushmodes::reset_get_color_rng();
     base(&mut e, c.w, c.h);
-    let src = std::fs::read_to_string(web_brushes().join(format!("{id}.myb"))).unwrap();
+    let src = brush_file(id);
     let mut b = hokusai::myb::from_str(&src).unwrap();
     let natural = b.get(BrushSetting::Radius).base_value;
     b.get_mut(BrushSetting::Radius).base_value = natural + c.scale.max(0.05).log2();
@@ -726,7 +743,7 @@ fn blank_stroke(id: &str, opacity: f32) -> Vec<u8> {
 /// The same stroke on a blank painter with the brush set up as dev set it up (the slider on
 /// `opaque_multiply`): at 100 % the new slider must paint exactly that.
 fn blank_stroke_dev(id: &str) -> Vec<u8> {
-    let src = std::fs::read_to_string(web_brushes().join(format!("{id}.myb"))).unwrap();
+    let src = brush_file(id);
     let mut b = hokusai::myb::from_str(&src).unwrap();
     b.get_mut(BrushSetting::OpaqueMultiply).base_value = 1.0;
     brush::set_brush_rgb(&mut b, 0x16, 0x16, 0x1a);

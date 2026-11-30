@@ -10,25 +10,37 @@ export const ROOT = resolve(import.meta.dirname, '../../..');
 export const BRUSHES = join(ROOT, 'apps/web/static/brushes');
 export { engine, png };
 
-const { ORDER } = await import('./packs/index.ts');
 const { SHARED_TEXTURES } = await import('./textures.ts');
 const PACK_DIR = join(import.meta.dirname, 'packs');
+/**
+ * The private packs (the paid library, their own repo) are cloned here when you have
+ * them; without them the tools build the free Studio sets only.
+ */
+export const PRIVATE_DIR = join(import.meta.dirname, 'private', 'packs');
+export const HAS_PRIVATE = existsSync(PRIVATE_DIR);
+/** where the private packs' files go: a folder of their own, git-ignored */
+export const PACKS_OUT = join(ROOT, 'apps/web/static/brushes/packs');
+const { ORDER } = HAS_PRIVATE ? await import(join(PRIVATE_DIR, 'index.ts')) : { ORDER: [] };
 
 /**
- * The packs, from their files (packs/<id>.ts; studio.ts has six). `only`: just the files
- * of those packs (one pack's mistakes don't stop another's runs).
+ * The packs, from their files (packs/studio.ts has the six free Studio sets; each private
+ * pack is private/packs/<id>.ts). `only`: just the files of those packs (one pack's
+ * mistakes don't stop another's runs). Private packs are marked `private: true`.
  */
 async function loadPacks(only) {
-	const files = readdirSync(PACK_DIR).filter((f) => f.endsWith('.ts') && f !== 'index.ts');
+	const dirs = [[PACK_DIR, false], ...(HAS_PRIVATE ? [[PRIVATE_DIR, true]] : [])];
 	const out = [];
-	for (const f of files) {
-		const id = f.slice(0, -3);
-		if (only && f !== 'studio.ts' && !only.includes(id)) continue;
-		const { PACKS } = await import(join(PACK_DIR, f));
-		if (!Array.isArray(PACKS)) throw new Error(`${f}: export PACKS (an array of packs)`);
-		if (f !== 'studio.ts' && (PACKS.length !== 1 || PACKS[0].id !== id))
-			throw new Error(`${f}: one pack, with the id "${id}"`);
-		out.push(...PACKS);
+	for (const [dir, priv] of dirs) {
+		for (const f of readdirSync(dir).filter((f) => f.endsWith('.ts') && f !== 'index.ts')) {
+			const id = f.slice(0, -3);
+			if (!priv && f !== 'studio.ts') throw new Error(`packs/${f}: a pack of the library goes in the private repo`);
+			if (only && priv && !only.includes(id)) continue;
+			const { PACKS } = await import(join(dir, f));
+			if (!Array.isArray(PACKS)) throw new Error(`${f}: export PACKS (an array of packs)`);
+			if (priv && (PACKS.length !== 1 || PACKS[0].id !== id))
+				throw new Error(`${f}: one pack, with the id "${id}"`);
+			out.push(...PACKS.map((p) => ({ ...p, private: priv })));
+		}
 	}
 	const rank = (p) => (p.id.startsWith('studio-') ? -1 : ORDER.includes(p.id) ? ORDER.indexOf(p.id) : ORDER.length);
 	return out.sort((a, b) => rank(a) - rank(b) || (rank(a) === ORDER.length ? a.id.localeCompare(b.id) : 0));
@@ -59,6 +71,8 @@ export async function library(only) {
 	const packs = ALL_PACKS.filter((p) => !only || only.includes(p.id));
 	if (only) for (const id of only) if (!packs.some((p) => p.id === id)) throw new Error(`no pack ${id}`);
 	const textures = new Map();
+	// (the private packs' own pictures: never used by a free brush)
+	const privatePics = new Set(ALL_PACKS.filter((p) => p.private).flatMap((p) => (p.textures ?? []).map((t) => t.id)));
 	for (const t of [...SHARED_TEXTURES, ...ALL_PACKS.flatMap((p) => p.textures ?? [])]) {
 		if (!ID.test(t.id)) throw new Error(`texture id ${t.id}: a-z 0-9 -`);
 		if (textures.has(t.id)) throw new Error(`texture ${t.id} defined twice`);
@@ -93,8 +107,9 @@ export async function library(only) {
 			for (const k of ['grain', 'tip', 'dual']) {
 				const t = b.texture?.[k];
 				if (t && !textures.has(t) && !pics.has(t)) throw new Error(`${b.id}: no picture ${t}`);
+				if (t && !p.private && privatePics.has(t)) throw new Error(`${b.id}: a free brush can't use the private picture ${t}`);
 			}
-			if (!only || only.includes(p.id)) brushes.push({ ...b, pack: p.id });
+			if (!only || only.includes(p.id)) brushes.push({ ...b, pack: p.id, private: p.private });
 		}
 	}
 	return { packs, allPacks: ALL_PACKS, brushes, textures, pics };

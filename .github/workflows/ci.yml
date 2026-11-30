@@ -80,8 +80,9 @@ jobs:
           cache: pnpm
       - run: pnpm wasm
       - run: pnpm install --frozen-lockfile
-      # the brush library: its files built from its packs, and every brush paints and is
-      # unlike the rest (the timing budgets are checked on the reference machine)
+      # the brush library's free Studio sets (the brush packs are private, in their own
+      # repo): files built from their recipes, and every brush paints and is unlike the
+      # rest (the timing budgets are checked on the reference machine)
       - run: node tools/brush-pack/library/build.mjs --check
       - run: node tools/brush-pack/library/qa.mjs --no-timing --strict
       - run: pnpm lint

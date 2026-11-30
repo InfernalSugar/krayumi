@@ -12,6 +12,8 @@ export interface BrushInfo {
 	pack?: string;
 	/** its own texture, watercolour and stamp settings (see brush-textures.ts) */
 	texture?: unknown;
+	/** the folder under /brushes its file is in (the private packs': `packs`) */
+	dir?: string;
 }
 
 export interface PackInfo {
@@ -40,23 +42,67 @@ export function loadEngine(): Promise<WebAssembly.Memory> {
 
 let manifest: Promise<BrushManifest> | undefined;
 
+/** The private brush packs, when this build has them: /brushes/packs/manifest.json. */
+export interface PacksManifest {
+	categories: BrushManifest['categories'];
+	brushes: BrushInfo[];
+	packs: PackInfo[];
+}
+
+const DIR = /^[a-z0-9-]+$/;
+
+/**
+ * The app's manifest with the private packs added on (the open-source build has none):
+ * their categories after the app's, their brushes after the app's last pack brush, each
+ * file in the packs' own folder.
+ */
+export function addPacks(m: BrushManifest, extra: PacksManifest | null | undefined): BrushManifest {
+	if (!extra || !Array.isArray(extra.brushes) || !Array.isArray(extra.categories)) return m;
+	const have = new Set(m.brushes.map((b) => b.id));
+	const brushes = extra.brushes
+		.filter((b) => b && typeof b.id === 'string' && !have.has(b.id))
+		.map((b) => ({ ...b, dir: typeof b.dir === 'string' && DIR.test(b.dir) ? b.dir : 'packs' }));
+	let at = 0;
+	m.brushes.forEach((b, i) => {
+		if (b.pack) at = i + 1;
+	});
+	const cats = new Set(m.categories.map((c) => c.id));
+	return {
+		...m,
+		categories: [...m.categories, ...extra.categories.filter((c) => c && !cats.has(c.id))],
+		brushes: [...m.brushes.slice(0, at), ...brushes, ...m.brushes.slice(at)],
+		packs: [...(m.packs ?? []), ...(Array.isArray(extra.packs) ? extra.packs : [])]
+	};
+}
+
 export function loadManifest(fetcher: typeof fetch = fetch): Promise<BrushManifest> {
 	manifest ??= fetcher('/brushes/manifest.json').then(async (r) => {
 		if (!r.ok) throw new Error(`brush manifest: HTTP ${r.status}`);
-		const m: BrushManifest = await r.json();
+		const base: BrushManifest = await r.json();
+		const extra = await fetcher('/brushes/packs/manifest.json')
+			.then((x) => (x.ok ? x.json() : null))
+			.catch(() => null);
+		const m = addPacks(base, extra);
 		addBrushDefaults(m.brushes);
+		for (const b of m.brushes) if (b.dir) dirs.set(b.id, b.dir);
 		return m;
 	});
 	return manifest;
 }
 
 const sources = new Map<string, Promise<string>>();
+/** brushes whose file is in a folder of its own (the private packs) */
+const dirs = new Map<string, string>();
 
 /** A built-in brush's .myb source (fetched once). */
 export function brushSource(id: string): Promise<string> {
 	let src = sources.get(id);
 	if (!src) {
-		src = fetch(`/brushes/${id}.myb`).then((r) => {
+		// (the manifest says which folder; without it, the brush folder itself)
+		const where = loadManifest()
+			.catch(() => null)
+			.then(() => dirs.get(id));
+		src = where.then((dir) => fetch(dir ? `/brushes/${dir}/${id}.myb` : `/brushes/${id}.myb`)).then((r) => {
 			if (!r.ok) throw new Error(`brush ${id}: HTTP ${r.status}`);
 			return r.text();
 		});

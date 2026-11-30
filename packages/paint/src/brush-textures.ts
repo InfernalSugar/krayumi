@@ -372,6 +372,8 @@ async function greyOf(blob: Blob, w: number, h: number): Promise<Uint8Array | nu
  * or when the texture picker opens (`loadAllPictures`): there are hundreds.
  */
 let genList: PictureEntry[] = [];
+/** the folder each library picture is in: gen/, or the private packs' packs/gen/ */
+const genDir = new Map<string, string>();
 const genLoaded = new Map<string, Texture>();
 const genLoading = new Map<string, Promise<void>>();
 let fetchGen: typeof fetch = (...a) => fetch(...a);
@@ -380,7 +382,7 @@ function loadGen(e: PictureEntry): Promise<void> {
 	let p = genLoading.get(e.id);
 	if (!p) {
 		p = (async () => {
-			const res = await fetchGen(`/brushes/gen/${e.file}`);
+			const res = await fetchGen(`/brushes/${genDir.get(e.id) ?? 'gen'}/${e.file}`);
 			const px = res.ok ? await greyOf(await res.blob(), e.w, e.h) : null;
 			if (!px) return;
 			genLoaded.set(e.id, { id: e.id, name: e.name, kind: e.kind, w: e.w, h: e.h, px });
@@ -406,6 +408,14 @@ export function loadPictureTextures(fetcher: typeof fetch = fetch): Promise<void
 		fetchGen = fetcher;
 		const g = await fetcher('/brushes/gen/manifest.json').catch(() => null);
 		if (g?.ok) genList = readPictureList(await g.json());
+		// the private packs' own pictures, when this build has them
+		const pg = await fetcher('/brushes/packs/gen/manifest.json').catch(() => null);
+		if (pg?.ok) {
+			const have = new Set(genList.map((e) => e.id));
+			const more = readPictureList(await pg.json()).filter((e) => !have.has(e.id));
+			for (const e of more) genDir.set(e.id, 'packs/gen');
+			genList = [...genList, ...more];
+		}
 		const r = await fetcher('/brushes/textures/manifest.json');
 		if (!r.ok) return;
 		const out: Texture[] = [];
