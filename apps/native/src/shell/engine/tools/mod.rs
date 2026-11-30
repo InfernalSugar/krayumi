@@ -209,6 +209,9 @@ pub struct ToolsUi {
     pub ctrl: bool,
     /// Liquify's reach (document px) and how hard it pushes (0.1–1), as the current app's
     pub liquify_size: f32,
+    /// where a Liquify drag is (document px): its circle follows it (the window doesn't
+    /// move the interface's pointer during a drag)
+    pub liquify_at: Option<(f32, f32)>,
     pub liquify_strength: f32,
     /// Smudge's strength (0–1: a short soft blend to dragging paint a long way)
     pub smudge_strength: f32,
@@ -268,6 +271,7 @@ impl Default for ToolsUi {
             shift: false,
             ctrl: false,
             liquify_size: 60.0,
+            liquify_at: None,
             liquify_strength: 0.6,
             smudge_strength: 0.6,
             clone_from: None,
@@ -737,6 +741,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
         (Tool::Liquify, Phase::Down) => {
             if e.painter.liquify_begin() {
                 e.tools.drag = Drag::Liquify { last: at };
+                s.tooling.liquify_at = Some(at);
             }
         }
         (Tool::Liquify, Phase::Move | Phase::Up) => {
@@ -747,9 +752,11 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                         .liquify_push(last.0, last.1, at.0 - last.0, at.1 - last.1, r, k);
                 }
                 e.tools.drag = Drag::Liquify { last: at };
+                s.tooling.liquify_at = Some(at);
                 if phase == Phase::Up {
                     e.painter.liquify_end();
                     e.tools.drag = Drag::None;
+                    s.tooling.liquify_at = None;
                 }
             }
         }

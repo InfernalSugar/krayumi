@@ -101,12 +101,8 @@ fn every_tools_key_in_every_workspace_and_the_new_shortcuts() {
     ];
     let mut bad = Vec::new();
     let mut rows = Vec::new();
-    for ws in [
-        Workspace::Draw,
-        Workspace::Colour,
-        Workspace::Animate,
-        Workspace::Review,
-    ] {
+    // (Review has no tool column and takes no drawing on the canvas: no tool keys there)
+    for ws in [Workspace::Draw, Workspace::Colour, Workspace::Animate] {
         h.s.workspace = ws;
         h.pass();
         for (name, text, shift, want) in keys {

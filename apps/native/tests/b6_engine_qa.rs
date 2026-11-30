@@ -1296,5 +1296,108 @@ fn projects_for_the_window() {
         files::wait_for_save(&mut e, &mut s);
         settle(&mut e, &mut s, 200);
         eprintln!("4K saved: active {}", zip_manifest(&p)["activeLayer"]);
+        // and with the top layer active (drawn on all over: Liquify has pixels to move)
+        let top = e.painter.layers().last().map(|l| l.id).unwrap();
+        set_active(&mut e, &mut s, top);
+        let p = out_dir().join("b6-window-4k-top.ppstudio");
+        let _ = std::fs::remove_file(&p);
+        assert!(files::save_to(&mut e, &mut s, &p));
+        files::wait_for_save(&mut e, &mut s);
+        settle(&mut e, &mut s, 200);
     }
+}
+
+/// Liquify at 4K with a GPU picture each move (where the window stalled): the press, each
+/// move with its frame, and the frame after letting go.
+#[test]
+#[ignore = "4K: run alone with PP_B6_4K"]
+fn liquify_frames_at_4k() {
+    let Some((mut e, mut s)) = open_4k() else {
+        eprintln!("skipped: PP_B6_4K not set");
+        return;
+    };
+    let gpu = pencilpilot_gpu::Gpu::new().ok();
+    let mut comp = gpu.as_ref().and_then(|g| {
+        pencilpilot_gpu::Compositor::new(g, 3840, 2160, brush::srgb_table(), 1024 << 20).ok()
+    });
+    let mut frame = |e: &mut Engine, s: &mut State| {
+        e.tick(s, Instant::now());
+        if let (Some(g), Some(c)) = (gpu.as_ref(), comp.as_mut()) {
+            let _ = e.picture_gpu(s, g, c);
+        } else {
+            let _ = e.picture(s);
+        }
+    };
+    // the bottom layer (the paper), as the window's run
+    // (the top layer: the paper is one colour, Liquify there changes nothing)
+    let paper = e.painter.layers().last().map(|l| l.id).unwrap();
+    set_active(&mut e, &mut s, paper);
+    frame(&mut e, &mut s);
+    frame(&mut e, &mut s);
+    s.tool = Tool::Liquify;
+    s.tooling.liquify_size = 60.0;
+    // through the middle of what's drawn on it
+    let px = e.painter.layer_rgba(paper);
+    let (mut sx, mut sy, mut n) = (0f64, 0f64, 0f64);
+    for (i, p) in px.chunks(4).enumerate().step_by(97) {
+        if p[3] > 128 {
+            sx += (i % 3840) as f64;
+            sy += (i / 3840) as f64;
+            n += 1.0;
+        }
+    }
+    // (on a painted pixel near the middle of them: thin strokes, the mean may be paper)
+    let (mx, my) = (sx / n.max(1.0), sy / n.max(1.0));
+    let hit = px
+        .chunks(4)
+        .enumerate()
+        .filter(|(_, p)| p[3] > 128)
+        .map(|(i, _)| ((i % 3840) as f64, (i / 3840) as f64))
+        .min_by(|a, b| {
+            let da = (a.0 - mx).powi(2) + (a.1 - my).powi(2);
+            da.total_cmp(&((b.0 - mx).powi(2) + (b.1 - my).powi(2)))
+        })
+        .unwrap_or((1500.0, 1000.0));
+    let (cx, cy) = (hit.0 as f32 - 300.0, hit.1 as f32);
+    let px_before = e.painter.layer_rgba(paper);
+    let down = timed(|| e.pointer(&mut s, Phase::Down, at(cx, cy)));
+    let first = timed(|| frame(&mut e, &mut s));
+    let mut moves = Vec::new();
+    for i in 1..=120u32 {
+        let t0 = Instant::now();
+        let x = cx + i as f32 * 5.0;
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            Sample {
+                ms: i * 2,
+                ..at(x, cy + (i as f32 / 10.0).sin() * 80.0)
+            },
+        );
+        frame(&mut e, &mut s);
+        moves.push(t0.elapsed().as_secs_f64() * 1e3);
+    }
+    let moved = e.painter.layer_rgba(paper) != px_before;
+    let up = timed(|| {
+        e.pointer(&mut s, Phase::Up, at(cx + 600.0, cy));
+    });
+    let after_up = e.painter.layer_rgba(paper) != px_before;
+    let up_frame = timed(|| frame(&mut e, &mut s));
+    eprintln!(
+        "changed while moving {moved}, after letting go {after_up}, after a frame {}",
+        e.painter.layer_rgba(paper) != px_before
+    );
+    assert_ne!(e.painter.layer_rgba(paper), px_before, "it liquified");
+    let worst = moves.iter().cloned().fold(0.0, f64::max);
+    let mut sorted = moves.clone();
+    sorted.sort_by(f64::total_cmp);
+    eprintln!(
+        "liquify 4K: press {down} ms, first frame {first} ms, move+frame p50 {:.1} p99 {:.1} max {worst:.1} ms, let go {up} ms (+ frame {up_frame} ms); gpu {}; load {}",
+        sorted[sorted.len() / 2],
+        sorted[sorted.len() * 99 / 100],
+        comp.is_some(),
+        std::fs::read_to_string("/proc/loadavg")
+            .unwrap_or_default()
+            .trim()
+    );
 }

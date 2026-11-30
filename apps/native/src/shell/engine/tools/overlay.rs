@@ -421,7 +421,18 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
         }
         // Liquify's reach round the pointer
         if s.tool == Tool::Liquify {
-            let p = pen.f.pointer();
+            // (dragging: where the drag is; else the pointer)
+            let p = match s.tooling.liquify_at {
+                Some(d) => {
+                    let (x, y) = to(d);
+                    pencilpilot_ui::ui::Pointer {
+                        x,
+                        y,
+                        ..pen.f.pointer()
+                    }
+                }
+                None => pen.f.pointer(),
+            };
             if card.contains(p.x, p.y) {
                 let r = s.tooling.liquify_size * z;
                 let ring: Vec<(f32, f32)> = (0..64)

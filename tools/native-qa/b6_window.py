@@ -165,10 +165,16 @@ def scenario_distort4k(binary, out, proj):
         m.stop()
 
 
-def scenario_liquify4k(binary, out, proj):
+def scenario_liquify4k_top(binary, out, proj):
+    """As liquify4k, on the 4K project's top layer (drawn on: Liquify has pixels to move;
+    the Paper is one colour, so there the picture never changes and no frame is due)."""
+    return scenario_liquify4k(binary, out, proj, "b6-window-4k-top.ppstudio")
+
+
+def scenario_liquify4k(binary, out, proj, name="b6-window-4k-paper.ppstudio"):
     """K (Liquify) on the 4K project's Paper layer: a 3 s drag at 500 Hz across the middle:
     the rate, pen to screen, and how long after the pen stops the picture catches up."""
-    path = os.path.join(proj, "b6-window-4k-paper.ppstudio")
+    path = os.path.join(proj, name)
     m = cw.Mutter(out, HZ)
     try:
         app = cw.App(binary, m, out, "liquify4k", 20, "draw", args=[path], env=env(out))
@@ -197,7 +203,7 @@ def scenario_liquify4k(binary, out, proj):
         m.stop()
 
 
-SCENARIOS = {"liquify4k": scenario_liquify4k, "plain": scenario_plain, "guides": scenario_guides, "guides_nosym": scenario_guides_nosym, "smudge": scenario_smudge, "clone": scenario_clone,
+SCENARIOS = {"liquify4k": scenario_liquify4k, "liquify4k_top": scenario_liquify4k_top, "plain": scenario_plain, "guides": scenario_guides, "guides_nosym": scenario_guides_nosym, "smudge": scenario_smudge, "clone": scenario_clone,
              "distort4k": scenario_distort4k}
 
 

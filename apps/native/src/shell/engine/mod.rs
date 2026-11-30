@@ -48,6 +48,9 @@ pub struct Float {
     pub lift: u64,
 }
 
+/// A point held back while a stroke's direction is decided: x, y, pressure, tilt, ms.
+type Held = (f32, f32, f32, (f32, f32), u32);
+
 /// A stroke held to a guide.
 #[derive(Debug, Clone, Default)]
 enum Keep {
@@ -62,7 +65,7 @@ enum Keep {
         origin: [f32; 2],
         dirs: Vec<[f32; 2]>,
         after: f32,
-        held: Vec<(f32, f32, f32, (f32, f32), u32)>,
+        held: Vec<Held>,
     },
 }
 
