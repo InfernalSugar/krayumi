@@ -45,7 +45,7 @@ if hamming(v.phash, other.phash) <= 10 { /* near-duplicate */ }
 Report-only metrics:
 
 * `smoothness` (0–1): mean |Laplacian| (with a 3-gray-level floor for 8-bit and
-  JPEG jitter) ÷ mean |gradient|, mapped to `1/(1+r)`. Airbrushed and AI-style
+  JPEG jitter) ÷ mean |gradient|, mapped to `1/(1+r)`. Airbrushed and computer-rendered
   renders score high. Soft clouds and shallow depth-of-field photos do too, so
   this is a hint and never a reason to reject.
 * `phash`: standard 64-bit DCT pHash (32×32 box-filtered gray, 8×8
@@ -157,7 +157,7 @@ tiers or feedback.
 
 | | |
 |---|---|
-| Model | OpenAI **CLIP ViT-B/32** (`openai/clip-vit-base-patch32`) |
+| Model | **CLIP ViT-B/32** (`openai/clip-vit-base-patch32`) |
 | Licence | **MIT** |
 | Files | ONNX export by Xenova (transformers.js): <https://huggingface.co/Xenova/clip-vit-base-patch32>, revision `6b7c523703ae26e39be4b03774966f8571c7f523` |
 | Size | `onnx/vision_model.onnx` 351,685,709 B, `onnx/text_model.onnx` 254,058,553 B, plus `vocab.json` and `merges.txt` (≈ 580 MiB in total) |

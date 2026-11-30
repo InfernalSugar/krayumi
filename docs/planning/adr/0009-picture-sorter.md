@@ -1,7 +1,7 @@
 # ADR-0009: A local model sorts reference pictures (and nothing else)
 
 - Status: accepted (2026-11-19, user decision)
-- Changes: ADR-0005 (AI was allowed only as an NSFW guard). ADR-0002 still holds.
+- Changes: ADR-0005 (a model was allowed only as an NSFW guard). ADR-0002 still holds.
 
 ## Context
 
@@ -16,16 +16,16 @@ terms can't fix this: uploaders tag freely.
 
 ## Decision
 
-**The AI rule.** AI is allowed in exactly two places:
+**The rule.** A learned model is used in exactly two places:
 
 1. **Safety:** the NSFW guard (ADR-0005).
 2. **Sorting reference pictures:** deciding which category and topic a
    reference picture belongs to.
 
-AI is **never** used to grade, score, rank, critique or give feedback on a
+A learned model is **never** used to grade, score, rank, critique or give feedback on a
 student's drawing (ADR-0002). The sorter never sees drawings.
 
-**The model.** OpenAI CLIP ViT-B/32, a general image/text matching model:
+**The model.** CLIP ViT-B/32, a general image/text matching model:
 
 - Licence: MIT.
 - Files: the ONNX export by Xenova (transformers.js) of
@@ -121,4 +121,4 @@ student's drawing (ADR-0002). The sorter never sees drawings.
   manifest pictures (see crates/ref-filters/README.md). On the pool it
   rejected 27 pictures: 23 clearly right, 4 borderline, none clearly wrong.
   It caught 20 of 23 hand-labelled sheets and sets.
-- The privacy page and README promises stay true: no AI looks at drawings.
+- The privacy page and README promises stay true: no model looks at drawings.

@@ -8,10 +8,13 @@ crates/grader-wasm/pkg/
 reference-cache/
 crates/brush-wasm/pkg/
 apps/web/static/references/
-.claude/worktrees/
 data/
 crates/ref-filters/models/
 
 # Python bytecode
 __pycache__/
 *.pyc
+
+# the private brush packs (their own repo) and what they build
+tools/brush-pack/library/private/
+apps/web/static/brushes/packs/

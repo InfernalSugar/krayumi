@@ -1,6 +1,6 @@
 //! Krayumi feedback engine: grader measurements → ranked, human-written tips.
 //!
-//! No AI (ADR-0002). Rules and tip text are data in `content/feedback/`
+//! Plain rules (ADR-0002). Rules and tip text are data in `content/feedback/`
 //! (`rules.toml`, `tips.toml`), embedded at compile time so the same engine
 //! runs natively and in the browser (via `grader-wasm`).
 //!

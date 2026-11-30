@@ -1,6 +1,6 @@
 [package]
 name = "krayumi-feedback"
-description = "Turns grader measurements into ranked, human-written tips (no AI)"
+description = "Turns grader measurements into ranked, human-written tips (plain rules)"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

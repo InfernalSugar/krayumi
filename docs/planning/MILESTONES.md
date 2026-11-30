@@ -10,7 +10,7 @@ Each heading is a GitHub milestone, and each bullet is an issue titled `Mx-Tyy �
 - **M0-T05** Create GitHub milestones, labels and issues `infra`
 
 ## M1 — "Fun" design system and mockups (≈1 week, in parallel with M2)
-- **M1-T01** Fun-theme mockup as a claude.ai Artifact: bright palette, chunky rounded shapes, playful type, a mascot (a little krayumi with goggles), bouncy micro-animations, confetti, light and dark modes `design`
+- **M1-T01** Fun-theme mockup: bright palette, chunky rounded shapes, playful type, a mascot (a little krayumi with goggles), bouncy micro-animations, confetti, light and dark modes `design`
 - **M1-T02** Mock up key screens: home/category picker, draw screen, results (score dial, overlay, tips), lesson page, progress page `design`
 - **M1-T03** Turn the approved mockup into design tokens + Svelte components in `apps/web/src/lib/ui` `design` `web`
 
@@ -40,7 +40,7 @@ Each heading is a GitHub milestone, and each bullet is an issue titled `Mx-Tyy �
 
 ## M5 — References pipeline + MVP launch (≈2 weeks) → first public prototype
 - **M5-T01** `tools/ref-importer`: Pixabay, Unsplash, Pexels, OpenGameArt (CC0/CC-BY), storing licence and attribution `content` `legal`
-- **M5-T02** Safety: the sources' SafeSearch + a manual approval queue; flag and skip AI-made images `content` `legal`
+- **M5-T02** Safety: the sources' SafeSearch + a manual approval queue; flag and skip computer-generated images `content` `legal`
 - **M5-T03** `tools/ref-annotator` + keypoint marking for the first set `content`
   ✅ Built as a dev page, `/dev/keypoints` (not a separate tool): click to add labelled points, drag, reorder, save into `content/references/<category>.json`. The first set still needs marking.
 - **M5-T04** Seed 3 categories (Real life, Animals, Anime), about 50 references each `content`

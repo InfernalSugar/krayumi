@@ -2,7 +2,7 @@
  * Fundamentals drills (M6-T02): short, scored practice exercises.
  *
  * Every drill has a seeded, procedural target generator, so there is endless,
- * licence-free practice and tests are deterministic. Nothing here uses AI:
+ * licence-free practice and tests are deterministic. Nothing here is learned from data:
  * targets are plain geometry and scoring is the maths grader plus the stroke
  * metrics in `drill-metrics.ts` (see docs/planning/CONTENT_GUIDE.md → Drills).
  */

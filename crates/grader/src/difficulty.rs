@@ -1,6 +1,6 @@
 //! How hard a reference is to draw, so beginners get simple pictures first.
 //!
-//! Plain image statistics (no AI), computed on the same low-res edge map the
+//! Plain image statistics (nothing learned), computed on the same low-res edge map the
 //! grader uses:
 //!
 //! * **edges**: how much line work there is (edge pixels relative to the

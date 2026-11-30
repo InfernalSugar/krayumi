@@ -1,5 +1,5 @@
 /**
- * Plain-maths stroke metrics for the line drills (no AI, see ADR-0002).
+ * Plain-maths stroke metrics for the line drills (plain maths only, see ADR-0002).
  *
  * - **straightness**: the largest distance of any point from the straight chord
  *   between the stroke's ends, divided by the chord length. 0 = ruler-straight.

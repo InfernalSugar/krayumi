@@ -28,6 +28,8 @@ pub struct SaveTimes {
     /// tiles read from the painter, and of those new to the file (compressed)
     pub tiles: usize,
     pub new_tiles: usize,
+    /// tiles unchanged since the last save, not read again
+    pub reused: usize,
 }
 
 const TILE: usize = 64;
@@ -197,16 +199,23 @@ pub fn stale_lines(
 
 /// The project as a file's contents (pixels the old file has left out: see
 /// [`Project::write_from`]). Updates `doc`'s painter → file layer ids for new layers.
-pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTimes), String> {
+/// `since_save`: what the painter says may have changed since the last save (tiles of
+/// drawings showing, and drawings kept), from [`brush::Painter::take_since_save`].
+pub fn project(
+    e: &Engine,
+    s: &State,
+    doc: &mut Doc,
+    since_save: brush::SinceSave,
+) -> Result<(Project, SaveTimes), String> {
     let mut times = SaveTimes::default();
     let (w, h) = (e.painter.width(), e.painter.height());
     let now = now_rfc3339();
     let app = format!("Krayumi {}", env!("CARGO_PKG_VERSION"));
     let mut p = Project::new(&app, &now, w, h, s.fps.max(1));
-    let base: Manifest = match &doc.base {
-        Some(b) => b.clone(),
-        None => p.manifest.clone(),
-    };
+    // (the file's manifest as it was opened, read where it is: cloning it whole, every tile's
+    // name, is a millisecond or two at 4K)
+    let fresh = p.manifest.clone();
+    let base: &Manifest = doc.base.as_ref().unwrap_or(&fresh);
     let mut m = base.clone();
     m.app = app;
     m.modified = now;
@@ -578,13 +587,49 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         .flat_map(|(d, refs)| refs.iter().map(move |(x, y, h)| ((d, (*x, *y)), h)))
         .collect();
     // (drawing, tile, its name, its bytes when the old file hasn't it)
-    type Named = (u32, (i32, i32), String, Option<Vec<u8>>);
+    // (and the tile's fingerprint: what a save made of it is kept for the next)
+    type Named = (u32, (i32, i32), String, Option<Vec<u8>>, Option<u128>);
+    // what the last save made of each tile, by its fingerprint: unchanged since and in the
+    // file it copies from, the tile isn't read again (a 4K autosave reads a few tiles, not
+    // all of them; not drawing together, where tiles at the edge are written as they came)
+    if doc.tile_hashes.0 != (w, h) || shared {
+        doc.tile_hashes = ((w, h), HashMap::new());
+    }
+    let cache = &doc.tile_hashes.1;
+    let ready = &doc.tile_px;
+    // (a tile as the cache has it: in the file copied from, or its bytes made ready)
+    let known = |d: u32, k: (i32, i32), f: u128, hash: &String| -> Option<Named> {
+        if source.is_some_and(|o| o.has_tile(hash)) {
+            return Some((d, k, hash.clone(), None, Some(f)));
+        }
+        let px = ready.get(&(d, k))?;
+        Some((d, k, hash.clone(), Some(px.clone()), Some(f)))
+    };
+    let reuse = |d: u32, k: (i32, i32), f: Option<u128>| -> Option<Named> {
+        let f = f?;
+        let (cf, hash) = cache.get(&(d, k))?;
+        if *cf != f {
+            return None;
+        }
+        known(d, k, f, hash)
+    };
+    // (the painter says which tiles may have changed since the last save: the others are
+    // what it made of them then, not even read; drawing together, every tile is read)
+    let (touched, kept_changed) = since_save;
+    let untouched = |d: u32, k: (i32, i32)| -> Option<Named> {
+        if shared || kept_changed.contains(&d) || touched.contains(&(d, k)) {
+            return None;
+        }
+        let (f, hash) = cache.get(&(d, k))?;
+        known(d, k, *f, hash)
+    };
     let tiles: Vec<Named> = super::super::frames::store::pool().install(|| {
         jobs.par_iter()
             .filter_map(|&(d, (x, y), at)| {
                 let mut px = vec![0u8; TILE * TILE * 4];
                 // (a tile as it came from someone, drawing together: its bytes exactly)
                 let mut as_came = false;
+                let mut fp = None;
                 match at {
                     None => {
                         if let Some(t) = store.exact.get(&d).and_then(|m| m.get(&(x, y)))
@@ -592,12 +637,28 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
                         {
                             px = b;
                             as_came = true;
-                        } else if !painter.drawing_tile_rgba(d, (x, y), &mut px) {
-                            return None;
+                        } else {
+                            if let Some(n) = untouched(d, (x, y)) {
+                                return Some(n);
+                            }
+                            fp = painter.tile_fingerprint(d, (x, y)).filter(|_| !shared);
+                            if let Some(n) = reuse(d, (x, y), fp) {
+                                return Some(n);
+                            }
+                            if !painter.drawing_tile_rgba(d, (x, y), &mut px) {
+                                return None;
+                            }
                         }
                     }
                     Some(i) => match store.drawings.get(&d).map(|k| &**k) {
                         Some(Kept::Raw(t)) => {
+                            // (its stored bytes fingerprinted: marked apart from the
+                            // painter's own tiles')
+                            let bytes = &t.get(i)?.1;
+                            fp = (!shared).then(|| brush::fingerprint_bytes(bytes) ^ 1);
+                            if let Some(n) = reuse(d, (x, y), fp) {
+                                return Some(n);
+                            }
                             let raw = miniz_oxide::inflate::decompress_to_vec_with_limit(
                                 &t.get(i)?.1,
                                 brush::DecodedTile::BYTES,
@@ -644,13 +705,34 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
                         known = true;
                     }
                 }
-                Some((d, (x, y), hash, (!known).then_some(px)))
+                Some((d, (x, y), hash, (!known).then_some(px), fp))
             })
             .collect()
     });
     times.tiles = tiles.len();
+    // (for the next save: the tiles read this time; those reused are there already. One
+    // gone since is never asked for: a tile back where it was was changed, and drawing ids
+    // aren't used again. Pruned when it outgrows the drawings.)
+    let mut reused = 0;
+    let cache = &mut doc.tile_hashes.1;
+    if cache.len() > 2 * tiles.len() + 1024 {
+        cache.clear();
+        doc.tile_px.clear();
+    }
+    for (d, k, hash, _, f) in &tiles {
+        let Some(f) = f else { continue };
+        match cache.get(&(*d, *k)) {
+            Some((cf, h)) if cf == f && h == hash => reused += 1,
+            _ => {
+                cache.insert((*d, *k), (*f, hash.clone()));
+                // (bytes made ready for what the tile was are no use now)
+                doc.tile_px.remove(&(*d, *k));
+            }
+        }
+    }
+    times.reused = reused;
     let mut refs: HashMap<u32, Vec<TileRef>> = kept_refs;
-    for (d, (x, y), hash, px) in tiles {
+    for (d, (x, y), hash, px, _) in tiles {
         if let Some(px) = px
             && !p.tiles.contains_key(&hash)
         {
@@ -949,4 +1031,145 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
     // (made into a PNG by whoever writes the file)
     p.thumbnail = None;
     Ok((p, times))
+}
+
+/// Tiles of new paint whose bytes are kept made ready at most (128 MB).
+const READY_MOST: usize = 8192;
+
+/// While the window rests: up to `most` of the tiles changed since the last save made out as
+/// the save will make them out (the same steps as `project`'s), so the next save's part on
+/// the window's thread is only what changed after. A tile settles when it's as the cache
+/// says (its fingerprint), or when its name, worked out now, is in the file the save copies
+/// from; one the file hasn't stays for the save to read (`unsettled`, until the next edit).
+/// Whether there's more to do.
+pub fn settle_tiles(e: &mut Engine, s: &State, most: usize) -> bool {
+    use super::super::frames::store;
+    let (w, h) = (e.painter.width(), e.painter.height());
+    if !e.together.view.ids.is_empty() {
+        return false;
+    }
+    let edits = e.painter.edits();
+    if e.files.unsettled.0 != edits {
+        e.files.unsettled = (edits, HashSet::new());
+    }
+    let doc_id = s.doc_id;
+    let has_source = e.files.doc.source.is_some()
+        || e.files
+            .recovery_source
+            .as_ref()
+            .is_some_and(|(id, _)| *id == doc_id);
+    if !has_source {
+        return false;
+    }
+    if e.files.doc.tile_hashes.0 != (w, h) {
+        e.files.doc.tile_hashes = ((w, h), HashMap::new());
+    }
+    let keys = e.painter.since_save_some(most, &e.files.unsettled.1);
+    if keys.is_empty() {
+        return false;
+    }
+    let source = match &e.files.doc.source {
+        Some(o) => o,
+        None => match &e.files.recovery_source {
+            Some((_, k)) => &k.0,
+            None => return false,
+        },
+    };
+    let (cols, rows) = (w.div_ceil(64) as i32, h.div_ceil(64) as i32);
+    let painter = &e.painter;
+    let st = &e.frames.store;
+    let cache = &e.files.doc.tile_hashes.1;
+    // (each tile: settled or not, and what the cache learns)
+    type Out = (
+        (u32, (i32, i32)),
+        bool,
+        Option<(u128, String)>,
+        Option<Vec<u8>>,
+    );
+    let out: Vec<Out> = store::pool().install(|| {
+        keys.par_iter()
+            .map(|&(d, (x, y))| {
+                let k = (d, (x, y));
+                // (past the canvas, or not the painter's: nothing a save reads)
+                if x < 0 || y < 0 || x >= cols || y >= rows {
+                    return (k, true, None, None);
+                }
+                if st.exact.get(&d).is_some_and(|m| m.contains_key(&(x, y))) {
+                    return (k, false, None, None);
+                }
+                let Some(fp) = painter.tile_fingerprint(d, (x, y)) else {
+                    return (k, true, None, None);
+                };
+                if cache.get(&k).is_some_and(|(f, _)| *f == fp) {
+                    return (k, true, None, None);
+                }
+                let mut px = vec![0u8; TILE * TILE * 4];
+                if !painter.drawing_tile_rgba(d, (x, y), &mut px) {
+                    return (k, true, None, None);
+                }
+                let (x0, y0) = (x as usize * TILE, y as usize * TILE);
+                let (wn, hn) = (
+                    (w as usize).saturating_sub(x0).min(TILE),
+                    (h as usize).saturating_sub(y0).min(TILE),
+                );
+                if wn < TILE || hn < TILE {
+                    for row in 0..TILE {
+                        let from = if row < hn { wn } else { 0 };
+                        px[(row * TILE + from) * 4..(row + 1) * TILE * 4].fill(0);
+                    }
+                }
+                if px.chunks(4).all(|p| p[3] == 0) {
+                    return (k, true, None, None);
+                }
+                let hash = ppstudio::tile_hash(&px);
+                if source.has_tile(&hash) {
+                    return (k, true, Some((fp, hash)), None);
+                }
+                // (unchanged since it was read: the file's own bytes for it)
+                let orig = st
+                    .origin
+                    .get(&d)
+                    .and_then(|r| r.iter().find(|(a, b, _)| (*a, *b) == (x, y)))
+                    .map(|(_, _, h)| h);
+                if let Some(orig) = orig
+                    && source.has_tile(orig)
+                    && let Some(file) = st.file_rgba(orig)
+                    && let Some(t) = brush::decode_tile(&file)
+                {
+                    let mut back = vec![0u8; TILE * TILE * 4];
+                    brush::encode_tile(&t, &mut back);
+                    if back == px {
+                        return (k, true, Some((fp, orig.clone())), None);
+                    }
+                }
+                // (new paint: its bytes made ready for the save)
+                (k, true, Some((fp, hash)), Some(px))
+            })
+            .collect()
+    });
+    let mut settled = Vec::new();
+    for (k, mut ok, learnt, px) in out {
+        match px {
+            // (bytes kept up to a point: past it, the save reads the tile)
+            Some(px) if e.files.doc.tile_px.len() < READY_MOST => {
+                e.files.doc.tile_px.insert(k, px);
+            }
+            Some(_) => ok = false,
+            // (the file has it now: bytes made ready before are no use)
+            None if learnt.is_some() => {
+                e.files.doc.tile_px.remove(&k);
+            }
+            None => {}
+        }
+        if let Some(v) = learnt.filter(|_| ok) {
+            e.files.doc.tile_hashes.1.insert(k, v);
+        }
+        if ok {
+            settled.push(k);
+        } else {
+            e.files.unsettled.1.insert(k);
+        }
+    }
+    e.painter.since_save_settled(&settled);
+    true
 }

@@ -366,13 +366,13 @@ class FakeSession {
 }
 
 describe('drawing together: the shared layers', () => {
-	it('takes only the listed edits (no AI, nothing else)', () => {
+	it('takes only the listed edits, nothing else', () => {
 		expect(parseEdit({ k: 'layer', lid: 'aaaaaaaaaaaa:1', name: 'Hi' })).toEqual({
 			k: 'layer',
 			lid: 'aaaaaaaaaaaa:1',
 			name: 'Hi'
 		});
-		expect(parseEdit({ k: 'ai-image', lid: 'aaaaaaaaaaaa:1', png: '...' })).toBeNull();
+		expect(parseEdit({ k: 'pasted-image', lid: 'aaaaaaaaaaaa:1', png: '...' })).toBeNull();
 		expect(parseEdit({ k: 'layer', lid: '../etc' })).toBeNull();
 		expect(parseEdit({ k: 'grant', lid: 'aaaaaaaaaaaa:1', to: 'nope' })).toBeNull();
 		expect(parseEdit(null)).toBeNull();

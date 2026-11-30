@@ -20,8 +20,8 @@
 //!   numbered by the session), so no app ever reorders anything.
 //! - **Joining:** the new member asks the host for the project (a snapshot of the layers,
 //!   their access and tiles), then applies the edits numbered after it.
-//! - **The edits are a closed list** ([`Edit`]): anything else, AI-made content included,
-//!   is dropped on arrival ([`parse_edit`]). AI is solo only.
+//! - **The edits are a closed list** ([`Edit`]): anything else is dropped
+//!   on arrival ([`parse_edit`]).
 //!
 //! No networking here, and no canvas: [`Together`] takes the canvas as a [`CanvasPort`]
 //! on each call and queues what to send ([`Out`]) for the app to pass to

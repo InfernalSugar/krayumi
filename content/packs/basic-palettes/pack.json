@@ -1,0 +1,198 @@
+{
+	"format": 1,
+	"id": "basic-palettes",
+	"name": "Basic palettes",
+	"description": "Greys, skin tones, basic colours, pastels and earth tones to start from.",
+	"kind": "palettes",
+	"tier": "free",
+	"version": "1.0.0",
+	"author": "Krayumi",
+	"licence": "CC0-1.0",
+	"items": [
+		{
+			"name": "Greys",
+			"colours": [
+				{
+					"name": "White",
+					"hex": "#ffffff"
+				},
+				{
+					"name": "Grey 10",
+					"hex": "#e6e6e6"
+				},
+				{
+					"name": "Grey 25",
+					"hex": "#bfbfbf"
+				},
+				{
+					"name": "Grey 40",
+					"hex": "#999999"
+				},
+				{
+					"name": "Grey 55",
+					"hex": "#737373"
+				},
+				{
+					"name": "Grey 70",
+					"hex": "#4d4d4d"
+				},
+				{
+					"name": "Grey 85",
+					"hex": "#262626"
+				},
+				{
+					"name": "Ink",
+					"hex": "#16161a"
+				}
+			]
+		},
+		{
+			"name": "Skin tones",
+			"colours": [
+				{
+					"name": "Porcelain",
+					"hex": "#f6dccb"
+				},
+				{
+					"name": "Light",
+					"hex": "#eac0a2"
+				},
+				{
+					"name": "Light medium",
+					"hex": "#d9a07c"
+				},
+				{
+					"name": "Medium",
+					"hex": "#c08360"
+				},
+				{
+					"name": "Tan",
+					"hex": "#a26a47"
+				},
+				{
+					"name": "Brown",
+					"hex": "#7d4f34"
+				},
+				{
+					"name": "Deep",
+					"hex": "#5a3624"
+				},
+				{
+					"name": "Deepest",
+					"hex": "#3b2318"
+				}
+			]
+		},
+		{
+			"name": "Basics",
+			"colours": [
+				{
+					"name": "Red",
+					"hex": "#e23b3b"
+				},
+				{
+					"name": "Orange",
+					"hex": "#f08a24"
+				},
+				{
+					"name": "Yellow",
+					"hex": "#f5cd2f"
+				},
+				{
+					"name": "Green",
+					"hex": "#3fa34d"
+				},
+				{
+					"name": "Teal",
+					"hex": "#2a9d8f"
+				},
+				{
+					"name": "Blue",
+					"hex": "#2f6fde"
+				},
+				{
+					"name": "Purple",
+					"hex": "#7b4fd1"
+				},
+				{
+					"name": "Pink",
+					"hex": "#e46aa6"
+				}
+			]
+		},
+		{
+			"name": "Pastels",
+			"colours": [
+				{
+					"name": "Rose",
+					"hex": "#f7c6cf"
+				},
+				{
+					"name": "Peach",
+					"hex": "#fbd5b5"
+				},
+				{
+					"name": "Butter",
+					"hex": "#fbefb0"
+				},
+				{
+					"name": "Mint",
+					"hex": "#c7ecd2"
+				},
+				{
+					"name": "Sky",
+					"hex": "#c4e1f6"
+				},
+				{
+					"name": "Lavender",
+					"hex": "#dcd0f5"
+				},
+				{
+					"name": "Lilac",
+					"hex": "#f0cdea"
+				},
+				{
+					"name": "Cream",
+					"hex": "#faf3e3"
+				}
+			]
+		},
+		{
+			"name": "Earth",
+			"colours": [
+				{
+					"name": "Clay",
+					"hex": "#b5653f"
+				},
+				{
+					"name": "Rust",
+					"hex": "#8f3e22"
+				},
+				{
+					"name": "Ochre",
+					"hex": "#c99a3b"
+				},
+				{
+					"name": "Olive",
+					"hex": "#6f7a3a"
+				},
+				{
+					"name": "Moss",
+					"hex": "#4f6b3a"
+				},
+				{
+					"name": "Bark",
+					"hex": "#5b4636"
+				},
+				{
+					"name": "Stone",
+					"hex": "#8c8577"
+				},
+				{
+					"name": "Sand",
+					"hex": "#d8c7a3"
+				}
+			]
+		}
+	]
+}

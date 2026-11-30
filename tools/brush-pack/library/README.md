@@ -1,9 +1,17 @@
 # Krayumi brush library
 
-Krayumi's own brushes, sold later in themed packs (the 312 free brushes are not part of
-it). Each pack is one TypeScript file in `packs/` that describes its brushes and draws any
-pictures they need from maths. `build.mjs` turns the packs into the app's brush files, and
-`qa.mjs` draws every brush with the real paint engine and checks it against the budgets.
+Krayumi's own brushes. Each pack is one TypeScript file that describes its brushes and
+draws any pictures they need from maths. `build.mjs` turns the packs into the app's brush
+files, and `qa.mjs` draws every brush with the real paint engine and checks it against the
+budgets.
+
+- **Free:** the six Studio sets, `packs/studio.ts` (50 brushes), open source with the app.
+- **Private:** the brush packs (1,449 brushes in 39 packs), part of the subscription. They
+  live in their own private repo, cloned here as `private/` (git-ignored); each pack is
+  `private/packs/<id>.ts` and `private/packs/index.ts` gives their order. They build into
+  `apps/web/static/brushes/packs/` (git-ignored, with its own `manifest.json` and `gen/`
+  pictures), which the website and both apps add on when it is there. Without `private/`
+  the tools build the free sets only. A free brush may not use a private pack's picture.
 
 ## Rules
 
@@ -23,9 +31,9 @@ pictures they need from maths. `build.mjs` turns the packs into the app's brush 
 ## A pack file
 
 ```ts
-// packs/botanical.ts
-import { brush, stamp, type PackDef } from '../recipes.ts';
-import { drawShape, ellipse, minus, polyline } from '../raster.ts';
+// private/packs/botanical.ts
+import { brush, stamp, type PackDef } from '../../recipes.ts';
+import { drawShape, ellipse, minus, polyline } from '../../raster.ts';
 
 const P = 'botanical';
 export const PACKS: PackDef[] = [
@@ -46,8 +54,8 @@ export const PACKS: PackDef[] = [
 ];
 ```
 
-There is one pack per file, and the file is named after the pack id. `packs/index.ts` gives
-the order the packs are listed in.
+There is one pack per file, and the file is named after the pack id. `private/packs/index.ts`
+gives the order the packs are listed in. A pack file imports the tools as `../../recipes.ts`.
 
 ## What a brush can be (`recipes.ts`)
 

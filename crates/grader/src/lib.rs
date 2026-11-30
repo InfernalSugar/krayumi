@@ -1,6 +1,6 @@
 //! Krayumi grading engine (grader v1, milestone M3).
 //!
-//! Pure image maths, no I/O and no AI/ML (ADR-0002): takes the student's
+//! Pure image maths, no I/O and nothing learned from data (ADR-0002): takes the student's
 //! drawing and the reference as grayscale bitmaps of the same size and
 //! returns a 1–10 score plus named measurements for the feedback engine.
 //!

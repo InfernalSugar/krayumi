@@ -1,6 +1,6 @@
 # ✏️ Krayumi
 
-**Learn to draw by matching references, and get a score and real tips without any AI.**
+**Learn to draw by matching references, and get a score and real tips from plain measurements.**
 
 Pick a reference (Anime, Real life, Animals, Environment, Cartoon…), draw it on a
 fixed-size canvas, and submit. Krayumi measures your drawing against the
@@ -15,7 +15,7 @@ drills to practise them.
 - **Website:** SvelteKit (TypeScript), in `apps/web`
 - **Grader:** Rust compiled to WebAssembly (`crates/grader`, `crates/grader-wasm`). It runs in your browser, so grading is instant and free.
 - **Feedback:** a Rust rules engine (`crates/feedback`) turns measurements into tips written by people (`content/`)
-- **No AI critique.** Scores and tips come from measurements and hand-written rules ([ADR-0002](docs/planning/adr/0002-no-ai-grading.md)).
+- **Measured, not guessed.** Scores and tips come from measurements and hand-written rules ([ADR-0002](docs/planning/adr/0002-maths-grading.md)).
 
 ## Develop
 

@@ -9,7 +9,7 @@
 //
 // The corpus: edits of every kind, well made and broken on purpose (wrong types, missing
 // and extra fields, ids of the wrong shape, control characters, numbers at the limits,
-// unknown kinds, AI-made content), each with who sent it. `run` writes, per line, the
+// unknown kinds), each with who sent it. `run` writes, per line, the
 // parsed edit (null: dropped), whether the shared state took it, and the shared state
 // after it (layers, order, groups, asks).
 
@@ -138,11 +138,11 @@ const KINDS = {
 	deny: () => ({ lid: pick(LIDS()), to: pick([...MEMBERS, 'x']) }),
 	revoke: () => ({ lid: pick(LIDS()), to: pick([...MEMBERS, 'x']) })
 };
-// not on the list: dropped on arrival (AI-made content among them)
+// not on the list: dropped on arrival (unknown kinds among them)
 const UNKNOWN = [
-	() => ({ k: 'ai', lid: pick(LIDS()), prompt: 'a cat', image: 'z:AAAA' }),
-	() => ({ k: 'generate', lid: pick(LIDS()), model: 'qwen-image', tiles: [] }),
-	() => ({ k: 'ai_image', lid: pick(LIDS()), did: pick(LIDS()), set: [], clear: [] }),
+	() => ({ k: 'x-unknown', lid: pick(LIDS()), note: 'a cat', image: 'z:AAAA' }),
+	() => ({ k: 'request', lid: pick(LIDS()), model: 'x', tiles: [] }),
+	() => ({ k: 'pasted_image', lid: pick(LIDS()), did: pick(LIDS()), set: [], clear: [] }),
 	() => ({ k: 'Tiles', lid: pick(LIDS()), did: pick(LIDS()), set: [], clear: [] }),
 	() => ({ k: 'frames', lid: pick(LIDS()) }),
 	() => ({ k: 'chat', text: 'hi' }),
@@ -202,7 +202,7 @@ function edit() {
 		}
 	}
 	// a field a newer app might add
-	if (rnd() < 0.1) e[pick(['ai', 'v', 'extra', 'generated'])] = pick([true, 1, 'x']);
+	if (rnd() < 0.1) e[pick(['x', 'v', 'extra', 'tag'])] = pick([true, 1, 'x']);
 	return e;
 }
 

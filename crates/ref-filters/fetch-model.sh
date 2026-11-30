@@ -4,7 +4,7 @@
 # See README.md for provenance.
 #
 #   * NSFW safety guard: Yahoo open_nsfw as ONNX (BSD-2-Clause), 22.5 MiB
-#   * Picture sorter: OpenAI CLIP ViT-B/32 as ONNX (MIT), ~580 MiB
+#   * Picture sorter: CLIP ViT-B/32 as ONNX (MIT), ~580 MiB
 #     (ADR-0009: sorts reference pictures into category/topic, nothing else)
 #
 # Usage: fetch-model.sh [nsfw|clip|all]   (default: all)

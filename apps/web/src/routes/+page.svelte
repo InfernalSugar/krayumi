@@ -162,7 +162,10 @@
 		<Tile>
 			<span class="step">3</span>
 			<h3>Get your score</h3>
-			<p>We measure proportions, angles, shapes, shading and line confidence. No AI involved.</p>
+			<p>
+				We measure proportions, angles, shapes, shading and line confidence. Plain maths, nothing
+				guessed.
+			</p>
 		</Tile>
 		<Tile tone="ink">
 			<span class="step light">4</span>

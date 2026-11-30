@@ -1,13 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-	aiAllowed,
-	cleanInvite,
-	cleanRelay,
-	Cursors,
-	isCursor,
-	memberColour,
-	Throttle
-} from './share';
+import { cleanInvite, cleanRelay, Cursors, isCursor, memberColour, Throttle } from './share';
 
 describe('drawing together', () => {
 	it('gives each member the same colour everywhere', () => {
@@ -18,13 +10,6 @@ describe('drawing together', () => {
 	it('finds the invite code in pasted text', () => {
 		expect(cleanInvite('join me:\n pp1-eyJw_b3-xyz  thanks!')).toBe('pp1-eyJw_b3-xyz');
 		expect(cleanInvite('hello')).toBeNull();
-	});
-
-	it('keeps AI to solo work', () => {
-		expect(aiAllowed(null)).toBe(true);
-		expect(
-			aiAllowed({ invite: 'pp1-x', me: { id: 'a', name: 'A' }, members: [], host: true })
-		).toBe(false);
 	});
 
 	it('reads a relay address as typed', () => {

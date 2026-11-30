@@ -326,6 +326,9 @@ pub(crate) struct Redraw {
     /// point by point together, as they were painted (see `lines_stroke`)
     queue: Vec<Queued>,
     queue_group: u32,
+    /// groups flushed, waiting to be replayed together in bands of the tiles (see
+    /// `flush_in_bands`)
+    batches: Vec<Vec<Queued>>,
     /// replaying into the last transform's stash (`xf_without_begin`)
     into_stash: bool,
     /// replaying the strokes to lift onto nothing (`lines_lift_begin`)
@@ -380,6 +383,7 @@ impl Redraw {
             into_base,
             queue: Vec::new(),
             queue_group: 0,
+            batches: Vec::new(),
             into_stash: false,
             into_lift: false,
         }
@@ -393,15 +397,173 @@ impl Redraw {
         let queue = std::mem::take(&mut self.queue);
         self.queue_group = 0;
         if queue.iter().any(|q| !q.clips.is_empty()) {
+            // (after those kept: the order is the strokes')
+            self.run_batches();
             for q in &queue {
                 self.clipped(q);
             }
             return;
         }
+        if queue.is_empty() {
+            return;
+        }
+        // (many tiles and no brush that smudges: kept, to be replayed in bands of them on
+        // every core once all are given)
+        if self.can_band(&queue) {
+            self.batches.push(queue);
+            return;
+        }
+        self.run_batches();
+        let s = &mut self.scratch;
+        replay_queue(&queue, s);
+    }
+
+    /// Every stroke given replayed: those kept for bands, then (see `flush`) the queue.
+    fn finish(&mut self) {
+        self.flush();
+        self.run_batches();
+    }
+
+    /// Whether `queue` can wait to be replayed in bands of the tiles.
+    fn can_band(&self, queue: &[Queued]) -> bool {
+        const LEAST: usize = 48;
+        if cfg!(target_arch = "wasm32") || queue.iter().any(|q| !q.clips.is_empty()) {
+            return false;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if rayon::current_num_threads() < 2 {
+            return false;
+        }
+        self.scratch
+            .only
+            .as_ref()
+            .is_some_and(|a| a.tiles.len() >= LEAST)
+            && queue.iter().all(|q| smudge_reach(&q.brush) == 0.0)
+    }
+
+    /// The groups kept replayed in bands of the tiles, one a core, each band its own
+    /// surface drawing only the dabs that reach it: a tile's paint is only the dabs reaching
+    /// it, laid in the same order, so it comes out as one surface would make it (brushes
+    /// that smudge read paint around them, which a band may not have: they aren't kept).
+    fn run_batches(&mut self) {
+        let batches = std::mem::take(&mut self.batches);
+        if batches.is_empty() {
+            return;
+        }
+        #[cfg(target_arch = "wasm32")]
+        for b in &batches {
+            replay_queue(b, &mut self.scratch);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use rayon::prelude::*;
+            let Some(area) = self.scratch.only.as_ref() else {
+                return;
+            };
+            // bands of whole tile rows, about the same number of tiles each
+            let mut keys: Vec<TileKey> = area.tiles.iter().copied().collect();
+            keys.sort_by_key(|k| (k.1, k.0));
+            let n = (rayon::current_num_threads() * 2).clamp(2, keys.len().max(2));
+            let per = keys.len().div_ceil(n);
+            let bands: Vec<Vec<TileKey>> = keys.chunks(per).map(<[TileKey]>::to_vec).collect();
+            let surfaces: Vec<UndoSurface> = bands
+                .iter()
+                .map(|band| UndoSurface {
+                    tiles: band
+                        .iter()
+                        .filter_map(|k| self.scratch.tiles.remove(k).map(|t| (*k, t)))
+                        .collect(),
+                    only: Some(Box::new(Area::new(band.iter().copied().collect()))),
+                    fixed_sampling: true,
+                    ..Default::default()
+                })
+                .collect();
+            // each stroke's dabs worked out once, every stroke on its own core (they don't
+            // smudge: none reads paint), point by point...
+            let only = self.scratch.only.clone();
+            let recorded: Vec<Vec<Dabs>> = batches
+                .par_iter()
+                .map(|b| {
+                    b.par_iter()
+                        .map(|q| record_stroke(q, only.clone()))
+                        .collect()
+                })
+                .collect();
+            // ...then laid in each band in the order one surface would draw them
+            let done: Vec<UndoSurface> = surfaces
+                .into_par_iter()
+                .map(|mut s| {
+                    for strokes in &recorded {
+                        let most = strokes.iter().map(|d| d.points.len()).max().unwrap_or(0);
+                        for i in 0..most {
+                            for d in strokes {
+                                for r in d.points.get(i).into_iter().flatten() {
+                                    s.lay(r);
+                                }
+                            }
+                        }
+                        for d in strokes {
+                            for r in &d.finish {
+                                s.lay(r);
+                            }
+                        }
+                    }
+                    s
+                })
+                .collect();
+            for (band, mut s) in bands.iter().zip(done) {
+                for k in band {
+                    if let Some(t) = s.tiles.remove(k) {
+                        self.scratch.tiles.insert(*k, t);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A stroke's dabs as one surface would draw them: those of each point, then its finish.
+#[cfg(not(target_arch = "wasm32"))]
+struct Dabs {
+    points: Vec<Vec<crate::Recorded>>,
+    finish: Vec<crate::Recorded>,
+}
+
+/// `q`'s dabs worked out (see [`Dabs`]), nothing drawn: those reaching `only`.
+#[cfg(not(target_arch = "wasm32"))]
+fn record_stroke(q: &Queued, only: Option<Box<Area>>) -> Dabs {
+    let mut s = UndoSurface {
+        only,
+        fixed_sampling: true,
+        style: q.style.clone(),
+        span: q.span,
+        record: Some(Vec::new()),
+        ..Default::default()
+    };
+    let mut st = Pen::new(q.seed, q.strands);
+    let points = q
+        .pts
+        .as_chunks::<6>()
+        .0
+        .iter()
+        .map(|p| {
+            st.stroke_to(&q.brush, &mut s, p);
+            s.record.replace(Vec::new()).unwrap_or_default()
+        })
+        .collect();
+    st.finish(&q.brush, &mut s);
+    Dabs {
+        points,
+        finish: s.record.take().unwrap_or_default(),
+    }
+}
+
+/// The queue's strokes point by point, each in turn, then each finished, onto `s`.
+fn replay_queue(queue: &[Queued], s: &mut UndoSurface) {
+    {
         let mut states: Vec<Pen> = queue.iter().map(|q| Pen::new(q.seed, q.strands)).collect();
         let mut counts = vec![0u32; queue.len()];
         let most = queue.iter().map(|q| q.pts.len() / 6).max().unwrap_or(0);
-        let s = &mut self.scratch;
         for i in 0..most {
             for (k, (q, st)) in queue.iter().zip(states.iter_mut()).enumerate() {
                 let Some(p) = q.pts.get(i * 6..i * 6 + 6) else {
@@ -420,7 +582,9 @@ impl Redraw {
         }
         s.span = None;
     }
+}
 
+impl Redraw {
     /// A stroke carrying erasers: painted alone (on nothing), its erasers erase it
     /// there, and the result goes over the tiles being redrawn.
     fn clipped(&mut self, q: &Queued) {
@@ -1062,7 +1226,7 @@ impl Painter {
         let Some(mut r) = self.line_redraw.take() else {
             return u32::MAX;
         };
-        r.flush();
+        r.finish();
         let Some(area) = r.scratch.only.take() else {
             return u32::MAX;
         };
@@ -1096,7 +1260,7 @@ impl Painter {
             return false;
         };
         let mut r = r;
-        r.flush();
+        r.finish();
         let Redraw {
             layer,
             mut scratch,
@@ -1615,6 +1779,59 @@ mod tests {
 
     fn is_lines(p: &Painter, id: u32) -> bool {
         p.layers[p.index_of(id).unwrap()].props.lines
+    }
+
+    /// A big redraw is replayed in bands of tiles on every core: the pixels are the same
+    /// as one surface makes them (a line layer, and a plain layer over paint it had; strokes
+    /// in groups too).
+    #[test]
+    fn a_redraw_in_bands_paints_what_one_pass_paints() {
+        let b = pen();
+        let (w, h) = (1024u32, 768u32);
+        let strokes: Vec<(u32, Vec<f32>, u32)> = (0..60u32)
+            .map(|k| {
+                let y = 30.0 + (k % 20) as f32 * 36.0;
+                let x0 = (k * 37 % 300) as f32;
+                (k + 1, shifted(&wave(x0, x0 + 700.0, y), 0.0, 0.0), k / 7)
+            })
+            .collect();
+        let make = |plain: bool| {
+            let mut p = Painter::new(w, h);
+            let a = if plain {
+                // a plain layer with paint of its own under the strokes
+                let id = p.layers[0].id;
+                live(&mut p, &b, 99, &wave(0.0, 1000.0, 400.0));
+                id
+            } else {
+                p.add_line_layer("")
+            };
+            (p, a)
+        };
+        let run = |plain: bool| {
+            let (mut p, a) = make(plain);
+            assert!(p.lines_begin(a, &tiles_of(w, h)));
+            for (seed, pts, grp) in &strokes {
+                p.lines_stroke(&b, *seed, pts, *grp);
+            }
+            assert!(p.lines_commit());
+            painted(&p, a)
+        };
+        for plain in [false, true] {
+            let banded = run(plain);
+            let one = rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .build()
+                .unwrap()
+                .install(|| run(plain));
+            assert!(one.len() > 40, "{}", one.len());
+            assert_eq!(banded.len(), one.len(), "plain {plain}");
+            for (k, t) in &one {
+                assert!(
+                    banded.get(k) == Some(t),
+                    "plain {plain}: tile {k:?} differs"
+                );
+            }
+        }
     }
 
     #[test]

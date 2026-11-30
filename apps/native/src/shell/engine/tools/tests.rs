@@ -2285,3 +2285,62 @@ fn l_lines(e: &Engine, id: u32) -> bool {
         .iter()
         .any(|l| l.id == id && l.props.lines)
 }
+
+/// A line layer's redraw on every core lays the same pixels as one pass (the default
+/// pencil, the liner and erase marks mixed, many tiles).
+#[test]
+fn many_lines_redrawn_on_every_core_paint_what_one_pass_paints() {
+    let run = || {
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        (s.view.doc_w, s.view.doc_h) = (1920, 1080);
+        let mut e = Engine::new(1920, 1080);
+        e.tick(&mut s, std::time::Instant::now());
+        e.apply(&mut s, &Action::NewLayer);
+        let line = e.painter.active_layer();
+        assert!(e.painter.set_lines_silent(line, true));
+        let brushes = [
+            crate::shell::engine::brushes::DEFAULT_BRUSH,
+            "deevad-liner",
+            crate::shell::engine::brushes::DEFAULT_ERASER,
+        ];
+        let list: Vec<_> = (0..300u32)
+            .map(|k| {
+                let (x, y) = ((k % 20) as f32 * 90.0 + 30.0, (k / 20) as f32 * 68.0 + 30.0);
+                let id = brushes[(k % 3) as usize];
+                let mut st = crate::shell::engine::lines::new_stroke(
+                    format!("t{k}"),
+                    id,
+                    [(k * 40 % 255) as u8, 20, 90],
+                    1.0 + (k % 4) as f32,
+                    0.9,
+                    6.0,
+                    k,
+                );
+                st.erase = k % 3 == 2;
+                for i in 0..40 {
+                    st.pts.extend([
+                        x + i as f32 * 3.0,
+                        y + (i as f32 * 0.3).sin() * 20.0,
+                        0.7,
+                        0.0,
+                        0.0,
+                        0.008,
+                    ]);
+                }
+                st
+            })
+            .collect();
+        assert!(lines_tool::edit(&mut e, line, list));
+        e.painter.layer_rgba(line)
+    };
+    let many = run();
+    let one = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap()
+        .install(run);
+    assert!(one.chunks(4).filter(|p| p[3] > 0).count() > 10_000);
+    let differ = many.iter().zip(&one).filter(|(a, b)| a != b).count();
+    assert_eq!(differ, 0, "{differ} bytes differ");
+}

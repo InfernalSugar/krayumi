@@ -9,6 +9,20 @@ use super::ops;
 use crate::shell::engine::{Engine, Phase, Sample};
 use crate::state::{Action, State, Tool, Workspace};
 
+/// How long the two pictures have to become the same (s). Edits that get lost never
+/// arrive, however long this is; a slow machine (a shared CI runner) needs the time.
+const SAME_WITHIN: u64 = 30;
+/// Each step's own deadline, this many times as long, for the same reason.
+const SLOW: u64 = 3;
+
+/// These tests run one at a time, even in one process with the rest (each runs apps with
+/// their own sessions and threads: several at once on a small machine starve each other
+/// past their deadlines).
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 struct App {
     e: Engine,
     s: State,
@@ -76,7 +90,8 @@ fn differ(a: &[u8], b: &[u8], w: usize) -> (usize, Option<(usize, usize)>) {
     (n, first)
 }
 
-/// The two pictures become the same (the edits still on their way arrive) within 10 s.
+/// The two pictures become the same (the edits still on their way arrive) within
+/// [`SAME_WITHIN`].
 fn same(a: &mut App, b: &mut App, what: &str) {
     let t = Instant::now();
     loop {
@@ -88,7 +103,7 @@ fn same(a: &mut App, b: &mut App, what: &str) {
             return;
         }
         assert!(
-            t.elapsed() < Duration::from_secs(10),
+            t.elapsed() < Duration::from_secs(SAME_WITHIN),
             "{what}: {n} pixels differ, the first at {first:?}; frames {} / {}{}",
             a.s.frame,
             b.s.frame,
@@ -140,7 +155,7 @@ fn until(apps: &mut [&mut App], secs: u64, what: &str, done: impl Fn(&[&mut App]
     let t = Instant::now();
     while !done(apps) {
         assert!(
-            t.elapsed() < Duration::from_secs(secs),
+            t.elapsed() < Duration::from_secs(secs * SLOW),
             "timed out: {what}{}",
             state_of(&apps.iter().map(|a| &**a).collect::<Vec<_>>())
         );
@@ -181,6 +196,7 @@ fn host_and_guest() -> (App, App) {
 
 #[test]
 fn two_apps_draw_together() {
+    let _one = one_at_a_time();
     let (mut host, mut guest) = host_and_guest();
     // the project arrived: the host's four layers and the guest's own, the same pictures
     assert_eq!(
@@ -314,6 +330,7 @@ fn two_apps_draw_together() {
 /// and a joiner gets all of it from it as host.
 #[test]
 fn what_this_app_doesnt_show_goes_round_unchanged() {
+    let _one = one_at_a_time();
     use serde_json::json;
     let (mut host, mut guest) = host_and_guest();
     // a timeline as the current app makes them: three scenes, cuts, and all it has
@@ -447,6 +464,7 @@ fn what_this_app_doesnt_show_goes_round_unchanged() {
 /// pixels too (kept as the file has them), in every cut.
 #[test]
 fn a_project_from_a_file_is_shared_whole() {
+    let _one = one_at_a_time();
     let Ok(path) = std::env::var("PP_MULTI") else {
         return;
     };
@@ -486,6 +504,7 @@ fn a_project_from_a_file_is_shared_whole() {
 /// to it. That's a hand-over, not a lost session: no one goes looking for the others.
 #[test]
 fn a_host_leaving_hands_over() {
+    let _one = one_at_a_time();
     let (mut host, mut a) = host_and_guest();
     let code = host.s.together.info.as_ref().unwrap().invite.clone();
     let mut b = App::new("Cy");
@@ -536,6 +555,7 @@ fn a_host_leaving_hands_over() {
 /// while it was away, not left): it goes looking for them at once.
 #[test]
 fn taking_over_alone_goes_looking_at_once() {
+    let _one = one_at_a_time();
     let (mut host, mut guest) = host_and_guest();
     host.s.actions.push(Action::Other(ops::LEAVE.into()));
     until(
@@ -558,6 +578,7 @@ fn taking_over_alone_goes_looking_at_once() {
 /// can save them: the current app's host sends them too).
 #[test]
 fn a_host_sends_its_projects_sound_files() {
+    let _one = one_at_a_time();
     // a project with a sound clip, in a file
     let dir = std::env::temp_dir().join(format!("pp-together-sound-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -637,6 +658,7 @@ fn a_host_sends_its_projects_sound_files() {
 /// A layer's production stage goes to the others, and back.
 #[test]
 fn stages_are_shared() {
+    let _one = one_at_a_time();
     use crate::shell::engine::frames::ops;
     let (mut host, mut guest) = host_and_guest();
     settle(&mut [&mut host, &mut guest], 300);

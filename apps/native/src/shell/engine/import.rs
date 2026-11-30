@@ -213,7 +213,7 @@ pub fn video_args(video: &Path, w: u32, h: u32, fps: u32) -> Vec<String> {
 enum Msg {
     /// a frame as the frame store keeps it (made and packed on the reading thread: the
     /// window's only files it)
-    Frame(Option<std::sync::Arc<super::frames::store::Kept>>),
+    Frame(Option<Made>),
     Done(Result<(), String>),
 }
 
@@ -278,13 +278,13 @@ pub fn import_sequence(e: &mut Engine, s: &mut State, first: &Path) {
     let spawned = std::thread::Builder::new()
         .name("import".into())
         .spawn(move || {
-            for f in files {
+            for (i, f) in files.into_iter().enumerate() {
                 if st.load(std::sync::atomic::Ordering::Relaxed) {
                     break;
                 }
                 match picture_frame(&f, cw, ch) {
                     Ok(px) => {
-                        if tx.send(Msg::Frame(packed(cw, ch, &px))).is_err() {
+                        if tx.send(Msg::Frame(made(cw, ch, &px, i == 0))).is_err() {
                             return;
                         }
                     }
@@ -357,7 +357,7 @@ pub fn import_video(e: &mut Engine, s: &mut State, video: &Path) {
                 }
                 if got == size {
                     read += 1;
-                    if tx.send(Msg::Frame(packed(cw, ch, &buf))).is_err() {
+                    if tx.send(Msg::Frame(made(cw, ch, &buf, read == 1))).is_err() {
                         break Ok(());
                     }
                     continue;
@@ -413,9 +413,14 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
                 }
                 // (straight into the frame store: a long clip doesn't fill the memory, and
                 // the frames shown are read from it as any kept drawing is)
-                if let Some(kept) = px {
+                if let Some(m) = px {
                     let d = e.painter.new_drawing();
-                    e.frames.store.drawings.insert(d, kept);
+                    match m {
+                        Made::Packed(kept) => {
+                            e.frames.store.drawings.insert(d, kept);
+                        }
+                        Made::Plain(copy) => e.painter.put_drawing_copy(d, copy),
+                    }
                     e.importing.ids.push(d);
                 }
                 s.project.note = format!("Importing frame {}…", e.importing.ids.len());
@@ -459,12 +464,26 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
     true
 }
 
-/// A frame's pixels (the canvas's size) as the frame store keeps a drawing.
-fn packed(w: u32, h: u32, rgba: &[u8]) -> Option<std::sync::Arc<super::frames::store::Kept>> {
+/// A frame read, made ready on the reading thread.
+enum Made {
+    /// as the frame store keeps a drawing
+    Packed(std::sync::Arc<super::frames::store::Kept>),
+    /// as the painter has it: the first frame, the one shown when the import ends (not
+    /// unpacked then on the window's thread)
+    Plain(brush::DrawingCopy),
+}
+
+/// A frame's pixels (the canvas's size) made a drawing: the first one plain, the rest
+/// packed.
+fn made(w: u32, h: u32, rgba: &[u8], first: bool) -> Option<Made> {
     let d = brush::DrawingCopy::from_rgba(w, h, rgba)?;
-    Some(std::sync::Arc::new(super::frames::store::Store::pack(
-        d.into_decoded(),
-    )))
+    Some(if first {
+        Made::Plain(d)
+    } else {
+        Made::Packed(std::sync::Arc::new(super::frames::store::Store::pack(
+            d.into_decoded(),
+        )))
+    })
 }
 
 /// The layer the frames go on: at the bottom, half see-through.

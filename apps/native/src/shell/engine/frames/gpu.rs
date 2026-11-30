@@ -49,6 +49,10 @@ pub struct GpuFrames {
     pub catching_up: bool,
     /// the GPU couldn't make a frame: the CPU does until then
     cpu_until: Option<std::time::Instant>,
+    /// the GPU hadn't room for this document's layers as they were (see [`room_sig`]): the
+    /// CPU makes its frames until they change (trying again every few seconds would
+    /// cost a whole catch-up of the painter's picture each time)
+    no_room: Option<RoomSig>,
     /// when the pen or mouse last reached the canvas, or a key went to another frame
     /// (catching up waits for a pause)
     pub input_at: Option<std::time::Instant>,
@@ -314,11 +318,21 @@ pub fn picture<'a>(e: &'a mut Engine, s: &State, gpu: &Gpu, comp: &mut Composito
         .gpu
         .cpu_until
         .is_some_and(|t| std::time::Instant::now() < t);
-    if resting || !can(e) || (comp.width, comp.height) != (e.painter.width(), e.painter.height()) {
+    let no_room = e.frames.gpu.no_room.is_some_and(|r| r == room_sig(e, s));
+    if resting
+        || no_room
+        || !can(e)
+        || (comp.width, comp.height) != (e.painter.width(), e.painter.height())
+    {
         return cpu(e, s);
     }
     match compose(e, s, gpu, comp) {
         Ok(changed) => Pic::Gpu(changed),
+        Err(krayumi_gpu::Error::Missing(what)) if what.starts_with("room") => {
+            comp.forget_all();
+            e.frames.gpu.no_room = Some(room_sig(e, s));
+            cpu(e, s)
+        }
         // (no room for this frame's tiles, or the GPU failed: the CPU makes it, for a while,
         // so a frame too big for the GPU isn't sent up again and again)
         Err(_) => {
@@ -327,6 +341,19 @@ pub fn picture<'a>(e: &'a mut Engine, s: &State, gpu: &Gpu, comp: &mut Composito
             cpu(e, s)
         }
     }
+}
+
+/// What the GPU's room depends on: the document, its size, and how many layers it shows.
+type RoomSig = (u32, u32, u32, usize);
+
+fn room_sig(e: &Engine, s: &State) -> RoomSig {
+    let shown = e
+        .painter
+        .layers()
+        .iter()
+        .filter(|l| l.props.visible)
+        .count();
+    (s.doc_id, e.painter.width(), e.painter.height(), shown)
 }
 
 fn cpu<'a>(e: &'a mut Engine, s: &State) -> Pic<'a> {
