@@ -1,9 +1,9 @@
-# @pencilpilot/ui
+# @krayumi/ui
 
-The PencilPilot design system ("Studio Pop, Bento"), shared by the website (`apps/web`)
+The Krayumi design system ("Studio Pop, Bento"), shared by the website (`apps/web`)
 and the app (`apps/studio`, planned):
 
-- `@pencilpilot/ui/theme.css`: colour, type and shape tokens (`--pp-*`) and the fonts.
+- `@krayumi/ui/theme.css`: colour, type and shape tokens (`--pp-*`) and the fonts.
   Import it once at the app's root.
 - `Button.svelte`, `Logo.svelte`, `Tile.svelte`.
 

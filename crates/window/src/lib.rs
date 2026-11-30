@@ -10,9 +10,9 @@
 //!   the output it reached, so the window follows the monitor it's on.
 //!
 //! ```no_run
-//! # use pencilpilot_gpu::Gpu; use pencilpilot_window::Window;
+//! # use krayumi_gpu::Gpu; use krayumi_window::Window;
 //! let gpu = Gpu::new()?;
-//! let mut win = Window::new(&gpu, "PencilPilot")?;
+//! let mut win = Window::new(&gpu, "Krayumi")?;
 //! while win.is_open() {
 //!     if !win.wants_frame() {
 //!         win.wait()?; // until the compositor wants a frame (or something else happens)
@@ -32,17 +32,21 @@ pub mod clipboard;
 pub mod clock;
 pub mod input;
 mod keyboard;
+pub mod memory;
 pub mod pace;
 
 use std::collections::{HashMap, HashSet};
 use std::os::fd::AsFd;
 
-use pencilpilot_gpu::{DRM_FORMAT_XRGB8888, DmabufImage, Gpu};
+use krayumi_gpu::{DRM_FORMAT_XRGB8888, DmabufImage, Gpu};
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_output, wl_registry, wl_surface,
 };
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop};
+use wayland_protocols::wp::cursor_shape::v1::client::{
+    wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1,
+};
 use wayland_protocols::wp::fractional_scale::v1::client::{
     wp_fractional_scale_manager_v1, wp_fractional_scale_v1,
 };
@@ -76,7 +80,7 @@ pub enum Error {
     Wayland(String),
     /// the compositor lacks something the window needs
     Missing(&'static str),
-    Gpu(pencilpilot_gpu::Error),
+    Gpu(krayumi_gpu::Error),
 }
 
 impl std::fmt::Display for Error {
@@ -91,8 +95,8 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-impl From<pencilpilot_gpu::Error> for Error {
-    fn from(e: pencilpilot_gpu::Error) -> Self {
+impl From<krayumi_gpu::Error> for Error {
+    fn from(e: krayumi_gpu::Error) -> Self {
         Error::Gpu(e)
     }
 }
@@ -133,6 +137,11 @@ struct State {
     close_asked: bool,
     /// the size the compositor asked for (logical pixels; 0: ours to choose)
     asked: (i32, i32),
+    /// the size we choose when it's ours to (logical pixels)
+    own_size: (u32, u32),
+    /// the compositor has it maximized, full screen
+    maximized: bool,
+    fullscreen: bool,
     configured: bool,
     /// a configure to ack before the next commit
     ack: Option<u32>,
@@ -162,6 +171,13 @@ struct State {
     pens: HashMap<ObjectId, PenGatherer>,
     /// the system's clipboard
     clip: clipboard::Clip,
+    /// the pointer's arrow over the window: hidden (the app draws its own), and what's
+    /// needed to hide it and bring it back (the serials of the pointer's and the pens'
+    /// last entering; the cursor-shape manager, where the compositor has one)
+    cursor_hidden: bool,
+    pointer_serial: Option<u32>,
+    pen_serials: HashMap<ObjectId, (zwp_tablet_tool_v2::ZwpTabletToolV2, u32)>,
+    shapes: Option<wp_cursor_shape_manager_v1::WpCursorShapeManagerV1>,
 }
 
 struct Slot {
@@ -199,9 +215,44 @@ pub struct Window {
     wake: clipboard::Wake,
 }
 
+/// How a window opens.
+#[derive(Debug, Clone)]
+pub struct Options {
+    pub title: String,
+    /// the app's id (its desktop entry's name: the dock groups windows by it)
+    pub app_id: String,
+    /// its size (logical pixels) when the compositor leaves it to the app
+    pub size: (u32, u32),
+    /// opened maximized
+    pub maximized: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            title: "Krayumi".into(),
+            app_id: "app.krayumi.native".into(),
+            size: (1280, 800),
+            maximized: false,
+        }
+    }
+}
+
 impl Window {
     /// Open a window on the display in `WAYLAND_DISPLAY`.
     pub fn new(gpu: &Gpu, title: &str) -> Result<Window> {
+        Window::open(
+            gpu,
+            Options {
+                title: title.into(),
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Open a window as `opts` says, on the display in `WAYLAND_DISPLAY`.
+    pub fn open(gpu: &Gpu, opts: Options) -> Result<Window> {
+        let title = opts.title.as_str();
         let conn = Connection::connect_to_env().map_err(wl)?;
         let (globals, mut queue) = registry_queue_init::<State>(&conn).map_err(wl)?;
         let qh = queue.handle();
@@ -229,6 +280,9 @@ impl Window {
         if let (Some(seat), Some(t)) = (&seat, &tablets) {
             t.get_tablet_seat(seat, &qh, ());
         }
+        // the pointer's arrow back after hiding it (where the compositor offers shapes)
+        let shapes: Option<wp_cursor_shape_manager_v1::WpCursorShapeManagerV1> =
+            globals.bind(&qh, 1..=1, ()).ok();
         // the clipboard (copying an invite, pasting one)
         let data: Option<wayland_client::protocol::wl_data_device_manager::WlDataDeviceManager> =
             globals.bind(&qh, 1..=3, ()).ok();
@@ -237,6 +291,8 @@ impl Window {
         let mut st = State {
             open: true,
             scale120: 120,
+            own_size: (opts.size.0.max(1), opts.size.1.max(1)),
+            shapes,
             ..Default::default()
         };
         for g in globals.contents().clone_list() {
@@ -256,7 +312,10 @@ impl Window {
         let xdg = wm.get_xdg_surface(&surface, &qh, ());
         let top = xdg.get_toplevel(&qh, ());
         top.set_title(title.into());
-        top.set_app_id("app.pencilpilot.studio".into());
+        top.set_app_id(opts.app_id.clone());
+        if opts.maximized {
+            top.set_maximized();
+        }
         if let Some(d) = &decorations {
             // the compositor draws the frame, where it draws frames (Hyprland draws none)
             let deco = d.get_toplevel_decoration(&top, &qh, ());
@@ -276,6 +335,8 @@ impl Window {
         }
         st.frame_due = true;
         let _ = gpu;
+        let wake = clipboard::Wake::new().map_err(wl)?;
+        st.clip.waker = Some(wake.waker());
         Ok(Window {
             conn,
             queue,
@@ -296,7 +357,7 @@ impl Window {
             frames: 0,
             slot_size: (0, 0),
             data,
-            wake: clipboard::Wake::new().map_err(wl)?,
+            wake,
         })
     }
 
@@ -360,6 +421,20 @@ impl Window {
         ok
     }
 
+    /// Whether the system's clipboard holds another app's picture (a paste takes it).
+    pub fn clipboard_has_picture(&self) -> bool {
+        clipboard::has_picture(&self.st)
+    }
+
+    /// Asks for the clipboard's picture: it comes as [`InputEvent::PastePicture`] (false:
+    /// there's none).
+    pub fn request_picture(&mut self) -> bool {
+        let w = self.wake.waker();
+        let ok = clipboard::request_picture(&mut self.st, w);
+        let _ = self.conn.flush();
+        ok
+    }
+
     /// Handle what's arrived without waiting.
     pub fn poll(&mut self) -> Result<()> {
         self.conn.flush().map_err(wl)?;
@@ -378,6 +453,36 @@ impl Window {
     /// From now on, the window's close button (or the compositor's close) only asks:
     /// [`Window::take_close_request`] says so, and the app calls [`Window::close`] when it's
     /// ready (e.g. after asking to save). Without this, closing closes at once.
+    /// Hides the pointer's arrow (and the pens') over the window, or brings it back: the app
+    /// draws its own (the brush's outline). Bringing it back needs the compositor's cursor
+    /// shapes; without them it stays as it is (shown).
+    pub fn set_cursor_hidden(&mut self, hidden: bool) {
+        let st = &mut self.st;
+        if st.cursor_hidden == hidden || (hidden && st.shapes.is_none()) {
+            return;
+        }
+        st.cursor_hidden = hidden;
+        if let (Some(p), Some(serial)) = (&st.pointer, st.pointer_serial) {
+            if hidden {
+                p.set_cursor(serial, None, 0, 0);
+            } else if let Some(m) = &st.shapes {
+                let d = m.get_pointer(p, &self.qh, ());
+                d.set_shape(serial, wp_cursor_shape_device_v1::Shape::Default);
+                d.destroy();
+            }
+        }
+        for (tool, serial) in st.pen_serials.values() {
+            if hidden {
+                tool.set_cursor(*serial, None, 0, 0);
+            } else if let Some(m) = &st.shapes {
+                let d = m.get_tablet_tool_v2(tool, &self.qh, ());
+                d.set_shape(*serial, wp_cursor_shape_device_v1::Shape::Default);
+                d.destroy();
+            }
+        }
+        let _ = self.conn.flush();
+    }
+
     pub fn ask_before_closing(&mut self) {
         self.st.close_asks = true;
     }
@@ -407,9 +512,18 @@ impl Window {
     pub fn logical_size(&self) -> (u32, u32) {
         let (w, h) = self.st.asked;
         (
-            if w > 0 { w as u32 } else { 1280 },
-            if h > 0 { h as u32 } else { 800 },
+            if w > 0 { w as u32 } else { self.st.own_size.0 },
+            if h > 0 { h as u32 } else { self.st.own_size.1 },
         )
+    }
+
+    /// Whether the compositor has the window maximized, and full screen.
+    pub fn maximized(&self) -> bool {
+        self.st.maximized
+    }
+
+    pub fn fullscreen(&self) -> bool {
+        self.st.fullscreen
     }
 
     /// The scale from logical to device pixels (1.0, 1.25, 2.0…).
@@ -473,6 +587,31 @@ impl Window {
     pub fn take_input(&mut self) -> Vec<InputEvent> {
         if let Ok(mut a) = self.st.clip.arrived.lock() {
             self.st.input.extend(a.drain(..).map(InputEvent::Paste));
+        }
+        if let Ok(mut p) = self.st.clip.pictures.lock() {
+            self.st
+                .input
+                .extend(p.drain(..).map(InputEvent::PastePicture));
+        }
+        let dropped: Vec<_> = self
+            .st
+            .clip
+            .dropped
+            .lock()
+            .map(|mut d| d.drain(..).collect())
+            .unwrap_or_default();
+        if !dropped.is_empty() {
+            // (the drops are done: their offers finished)
+            for o in self.st.clip.dropping.drain(..) {
+                o.finish();
+                o.destroy();
+            }
+            let _ = self.conn.flush();
+            for (paths, x, y) in dropped {
+                if !paths.is_empty() {
+                    self.st.input.push(InputEvent::Dropped { paths, x, y });
+                }
+            }
         }
         std::mem::take(&mut self.st.input)
     }
@@ -628,6 +767,8 @@ delegate_noop!(State: ignore wp_viewport::WpViewport);
 delegate_noop!(State: ignore wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1);
 delegate_noop!(State: ignore zxdg_decoration_manager_v1::ZxdgDecorationManagerV1);
 delegate_noop!(State: ignore zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1);
+delegate_noop!(State: ignore wp_cursor_shape_manager_v1::WpCursorShapeManagerV1);
+delegate_noop!(State: ignore wp_cursor_shape_device_v1::WpCursorShapeDeviceV1);
 
 impl Dispatch<xdg_wm_base::XdgWmBase, ()> for State {
     fn event(
@@ -676,7 +817,23 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         match e {
-            xdg_toplevel::Event::Configure { width, height, .. } => s.asked = (width, height),
+            xdg_toplevel::Event::Configure {
+                width,
+                height,
+                states,
+            } => {
+                s.asked = (width, height);
+                // (each state a u32, native-endian)
+                let has = |want: xdg_toplevel::State| {
+                    states
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .any(|c| u32::from_ne_bytes(*c) == want as u32)
+                };
+                s.maximized = has(xdg_toplevel::State::Maximized);
+                s.fullscreen = has(xdg_toplevel::State::Fullscreen);
+            }
             xdg_toplevel::Event::Close if s.close_asks => s.close_asked = true,
             xdg_toplevel::Event::Close => s.open = false,
             _ => {}
@@ -914,6 +1071,10 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
                 ..
             } => {
                 s.clip.serial = serial;
+                s.pointer_serial = Some(serial);
+                if s.cursor_hidden {
+                    p.set_cursor(serial, None, 0, 0);
+                }
                 PointerPiece::Enter(surface_x, surface_y)
             }
             E::Leave { .. } => PointerPiece::Leave,
@@ -1112,7 +1273,13 @@ impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for State {
                 hardware_serial_hi,
                 hardware_serial_lo,
             } => PenPiece::Serial(((hardware_serial_hi as u64) << 32) | hardware_serial_lo as u64),
-            E::ProximityIn { .. } => PenPiece::ProximityIn,
+            E::ProximityIn { serial, .. } => {
+                if s.cursor_hidden {
+                    tool.set_cursor(serial, None, 0, 0);
+                }
+                s.pen_serials.insert(tool.id(), (tool.clone(), serial));
+                PenPiece::ProximityIn
+            }
             E::ProximityOut => PenPiece::ProximityOut,
             E::Down { serial } => {
                 s.clip.serial = serial;
@@ -1129,6 +1296,7 @@ impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for State {
             }
             E::Frame { time } => PenPiece::Frame(time),
             E::Removed => {
+                s.pen_serials.remove(&tool.id());
                 s.pens.remove(&tool.id());
                 return;
             }

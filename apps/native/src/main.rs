@@ -1,12 +1,14 @@
-//! PencilPilot, native.
+//! Krayumi, native.
 //!
-//!   pencilpilot                                  the app (the shell, Phase 2)
-//!   pencilpilot --help | --version               this text, or the version (no window)
-//!   pencilpilot path.ppstudio                    …with that project open
-//!   pencilpilot --render animate --out a.png     a workspace drawn off-screen, as PNG
-//!               [--size 1440x900] [--scale 1]    (no window anywhere: for checks)
-//!   pencilpilot --pen-check [--replay 10] …      Phase 1's pen check (see pencheck.rs)
-//!   pencilpilot --quit-after 5 --stats s.json    the app, closing after 5 s and saving how
+//!   krayumi                                  the app (the shell, Phase 2)
+//!   krayumi --help | --version               this text, or the version (no window)
+//!   krayumi path.ppstudio                    …with that project open
+//!   krayumi --render animate --out a.png     a workspace drawn off-screen, as PNG
+//!               [--size 1440x900] [--scale 1]    (no window anywhere: for checks); or the
+//!                                                app's own windows: home (the start page),
+//!                                                new, settings, about, licences
+//!   krayumi --pen-check [--replay 10] …      Phase 1's pen check (see pencheck.rs)
+//!   krayumi --quit-after 5 --stats s.json    the app, closing after 5 s and saving how
 //!                                                it ran (startup, each frame: its input,
 //!                                                when shown; the view; the state): for checks
 //!               [--save-doc d.png]               …and the document as a PNG on quitting
@@ -14,10 +16,12 @@
 //!               [--host] [--join pp1-…]          …hosting a session (the invite printed to
 //!               [--name Ana]                     stdout) or joining one, as Ana: checks
 //!                                                only (no relay: the same machine or network)
+//!               [--start-page]                   …on the start page (checks otherwise start
+//!                                                on the demo project)
 
 mod pencheck;
 
-use pencilpilot_native::{shell, state};
+use krayumi_native::{shell, state};
 
 /// Options that take a value, and those that don't.
 const WITH_VALUE: &[&str] = &[
@@ -32,7 +36,7 @@ const WITH_VALUE: &[&str] = &[
     "--join",
     "--name",
 ];
-const ON_THEIR_OWN: &[&str] = &["--host"];
+const ON_THEIR_OWN: &[&str] = &["--host", "--start-page"];
 
 /// What's wrong with the command line, if anything: an option the app doesn't know, one
 /// missing its value, or an argument that isn't a project. (Anything unknown stops here,
@@ -71,14 +75,37 @@ fn usage() -> String {
         .join("\n")
 }
 
+/// The settings' names from before the app was called Krayumi (PENCILPILOT_HOME …) still
+/// work: each is read as its new name (KRAYUMI_HOME …) when that isn't set.
+const LEGACY_ENV_PREFIX: &str = "PENCILPILOT_";
+
+fn old_settings_names() {
+    for (k, v) in std::env::vars_os() {
+        let Some(rest) = k.to_str().and_then(|k| k.strip_prefix(LEGACY_ENV_PREFIX)) else {
+            continue;
+        };
+        let now = format!("KRAYUMI_{rest}");
+        if std::env::var_os(&now).is_none() {
+            // SAFETY: at the very start, before any thread is made
+            unsafe { std::env::set_var(now, v) };
+        }
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // (before any thread starts: what the threads decoding and styling ahead free is kept
+    // for everyone, not held thread by thread)
+    #[cfg(target_os = "linux")]
+    krayumi_window::memory::share_freed_memory();
+    old_settings_names();
+    krayumi_native::paths::move_old_folders();
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.iter().any(|x| x == "--help" || x == "-h") {
         println!("{}", usage());
         return Ok(());
     }
     if a.iter().any(|x| x == "--version" || x == "-V") {
-        println!("pencilpilot {}", env!("CARGO_PKG_VERSION"));
+        println!("krayumi {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     let val = |name: &str| {
@@ -91,13 +118,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return pencheck::run();
     }
     if let Err(e) = check_args(&a) {
-        eprintln!("pencilpilot: {e}\n\n{}", usage());
+        eprintln!("krayumi: {e}\n\n{}", usage());
         std::process::exit(2);
     }
     if let Some(ws) = val("--render") {
-        let mut s = state::State::demo();
-        s.workspace = state::Workspace::parse(&ws)
-            .ok_or_else(|| format!("no workspace {ws}: animate, draw, colour or review"))?;
+        let mut s = match shell::screen_state(&ws) {
+            Some(s) => s,
+            None => {
+                let mut s = state::State::demo();
+                s.workspace = state::Workspace::parse(&ws).ok_or_else(|| {
+                    format!(
+                        "no workspace or window {ws}: animate, draw, colour, review, home, \
+                         new, settings, settings-pen, settings-brushes, about, licences, brushes, \
+                         brushes-paint, brushes-search or brushes-favourites"
+                    )
+                })?;
+                s
+            }
+        };
         let (w, h) = val("--size")
             .and_then(|v| {
                 v.split_once('x')
@@ -140,6 +178,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         open: a.iter().find(|x| x.ends_with(".ppstudio")).cloned(),
         together,
         name: val("--name"),
+        start_page: a.iter().any(|x| x == "--start-page"),
     })
 }
 

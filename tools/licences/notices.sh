@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# The native app's third-party notices: every crate built into it (its normal dependencies on
+# Linux), each licence's text after the crates under it, then the fonts it carries. Writes
+# apps/native/licences/third-party.txt, which the About window shows and a test keeps current
+# (`cargo test -p krayumi-native notices`). Needs cargo-about (`cargo install cargo-about`);
+# it runs offline once the crates are downloaded.
+#
+#   tools/licences/notices.sh
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+here="$root/tools/licences"
+out="$root/apps/native/licences/third-party.txt"
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+cargo about generate --offline -c "$here/about.toml" -m "$root/apps/native/Cargo.toml" \
+  "$here/notices.hbs" -o "$tmp" 2>/dev/null
+python3 -I - "$tmp" "$out" "$root/crates/ui/fonts" <<'PY'
+import sys, textwrap, pathlib
+src, out, fonts = sys.argv[1:]
+lines = []
+for line in open(src, encoding="utf-8").read().splitlines():
+    # the app's own crates aren't third-party
+    if line.startswith("- krayumi-"):
+        continue
+    line = line.replace("\t", "    ").rstrip()
+    # (a crate's line stays whole: the About window and the test read them)
+    if len(line) <= 96 or line.startswith("- "):
+        lines.append(line)
+        continue
+    indent = len(line) - len(line.lstrip())
+    lines.extend(textwrap.wrap(line, 96, subsequent_indent=" " * indent, break_on_hyphens=False))
+for name, f in [("Bricolage Grotesque", "BricolageGrotesque-OFL.txt"), ("Inter", "Inter-OFL.txt")]:
+    lines += ["", f"## The font {name} (OFL-1.1)", ""]
+    for line in (pathlib.Path(fonts) / f).read_text(encoding="utf-8").splitlines():
+        line = line.rstrip()
+        lines.extend(textwrap.wrap(line, 96) or [""])
+# programs the packages carry beside the app
+lines += ["", "## Programs carried with it", "",
+    "Rhubarb Lip Sync 1.14 (MIT; https://github.com/DanielSWolf/rhubarb-lip-sync), for",
+    "lip-sync: its licence and those of the parts it's built with are beside it, in",
+    "lib/krayumi/rhubarb/LICENSE.md."]
+# (blank runs of more than one line: one)
+text, blank = [], False
+for line in lines:
+    if not line and blank:
+        continue
+    blank = not line
+    text.append(line)
+open(out, "w", encoding="utf-8").write("\n".join(text).strip() + "\n")
+PY
+echo "$out: $(grep -c '^- ' "$out") crates"

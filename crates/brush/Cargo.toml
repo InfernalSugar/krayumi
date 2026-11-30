@@ -1,6 +1,6 @@
 [package]
-name = "pencilpilot-brush"
-description = "PencilPilot painting engine: hokusai (libmypaint port) + layers, undo/redo, selections, transforms and dirty-rect flattening. Pure Rust: used natively by the app and through brush-wasm by the website"
+name = "krayumi-brush"
+description = "Krayumi painting engine: hokusai (libmypaint port) + layers, undo/redo, selections, transforms and dirty-rect flattening. Pure Rust: used natively by the app and through brush-wasm by the website"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -14,4 +14,6 @@ hokusai = { version = "0.3", default-features = false, features = ["myb-json"] }
 
 # compositing runs on every core natively (the browser build stays single-threaded)
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# (the engine's colour sampling on every core, natively; the same pixels)
+hokusai-core = { version = "0.3", features = ["parallel"] }
 rayon = "1"

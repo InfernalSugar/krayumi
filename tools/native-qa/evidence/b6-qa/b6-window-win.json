@@ -1,0 +1,213 @@
+{
+ "guides": {
+  "strokes": 9,
+  "rate": {
+   "framesShown": 672,
+   "busyIntervals": 652,
+   "fps": 165.0,
+   "intervalMs": {
+    "p50": 6.06,
+    "p99": 6.12,
+    "max": 6.17
+   },
+   "missed": 0,
+   "stallsMs": []
+  },
+  "latency": {
+   "fromReceivedMs": {
+    "n": 671,
+    "p50": 9.88,
+    "p99": 10.75,
+    "max": 10.79
+   },
+   "fromEventTimeMs": {
+    "n": 671,
+    "p50": 10.51,
+    "p99": 11.97,
+    "max": 12.14
+   },
+   "fromHandedToCompositorMs": {
+    "n": 671,
+    "p50": 4.43,
+    "p99": 4.7,
+    "max": 4.73
+   }
+  },
+  "budgetMs": 10.06,
+  "pass": false,
+  "tool": "Brush",
+  "doc": [
+   1920,
+   1080
+  ],
+  "pacer": {
+   "drawingLate": true,
+   "marginMs": 4.79,
+   "framesLate": 2,
+   "coolDowns": 0
+  },
+  "load": "1.44 4.47 4.61 1/1825 1261325",
+  "seconds": 11.3
+ },
+ "smudge": {
+  "strokes": 9,
+  "rate": {
+   "framesShown": 666,
+   "busyIntervals": 484,
+   "fps": 165.0,
+   "intervalMs": {
+    "p50": 6.06,
+    "p99": 6.11,
+    "max": 6.16
+   },
+   "missed": 0,
+   "stallsMs": []
+  },
+  "latency": {
+   "fromReceivedMs": {
+    "n": 666,
+    "p50": 6.62,
+    "p99": 8.03,
+    "max": 8.18
+   },
+   "fromEventTimeMs": {
+    "n": 666,
+    "p50": 7.17,
+    "p99": 8.74,
+    "max": 9.01
+   },
+   "fromHandedToCompositorMs": {
+    "n": 666,
+    "p50": 1.48,
+    "p99": 2.13,
+    "max": 5.62
+   }
+  },
+  "budgetMs": 10.06,
+  "pass": true,
+  "tool": "Smudge",
+  "doc": [
+   1920,
+   1080
+  ],
+  "pacer": {
+   "drawingLate": true,
+   "marginMs": 1.55,
+   "framesLate": 1,
+   "coolDowns": 0
+  },
+  "load": "1.45 4.37 4.57 2/1810 1261412",
+  "seconds": 10.7
+ },
+ "clone": {
+  "strokes": 9,
+  "rate": {
+   "framesShown": 666,
+   "busyIntervals": 500,
+   "fps": 165.0,
+   "intervalMs": {
+    "p50": 6.06,
+    "p99": 6.12,
+    "max": 6.15
+   },
+   "missed": 0,
+   "stallsMs": []
+  },
+  "latency": {
+   "fromReceivedMs": {
+    "n": 666,
+    "p50": 6.68,
+    "p99": 8.02,
+    "max": 8.21
+   },
+   "fromEventTimeMs": {
+    "n": 666,
+    "p50": 7.19,
+    "p99": 8.86,
+    "max": 9.25
+   },
+   "fromHandedToCompositorMs": {
+    "n": 666,
+    "p50": 1.51,
+    "p99": 2.2,
+    "max": 2.24
+   }
+  },
+  "budgetMs": 10.06,
+  "pass": true,
+  "tool": "Clone",
+  "doc": [
+   1920,
+   1080
+  ],
+  "pacer": {
+   "drawingLate": true,
+   "marginMs": 1.5,
+   "framesLate": 1,
+   "coolDowns": 0
+  },
+  "load": "1.22 4.22 4.52 1/1830 1261518",
+  "seconds": 10.7
+ },
+ "distort4k": {
+  "cornerOnScreen": [
+   903.5,
+   183.9
+  ],
+  "view": {
+   "zoom": 0.20195313,
+   "angle": 0,
+   "flip": false,
+   "pan": [
+    0,
+    0
+   ],
+   "docSize": [
+    3840,
+    2160
+   ]
+  },
+  "drag": {
+   "rate": {
+    "framesShown": 522,
+    "busyIntervals": 521,
+    "fps": 165.0,
+    "intervalMs": {
+     "p50": 6.06,
+     "p99": 6.13,
+     "max": 6.19
+    },
+    "missed": 0,
+    "stallsMs": [
+     115.8
+    ]
+   },
+   "latency": {
+    "fromReceivedMs": {
+     "n": 522,
+     "p50": 7.93,
+     "p99": 11.25,
+     "max": 121.36
+    },
+    "fromEventTimeMs": {
+     "n": 522,
+     "p50": 8.5,
+     "p99": 11.79,
+     "max": 121.65
+    },
+    "fromHandedToCompositorMs": {
+     "n": 522,
+     "p50": 2.63,
+     "p99": 5.31,
+     "max": 5.53
+    }
+   },
+   "framesWhileDragging": 522
+  },
+  "commitKeyToShownMs": 395.7,
+  "tool": "Transform",
+  "pass": true,
+  "load": "0.97 3.88 4.40 1/1875 1261760",
+  "seconds": 28.4
+ }
+}

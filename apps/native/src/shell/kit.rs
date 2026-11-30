@@ -1,0 +1,264 @@
+//! Pieces the app's own windows share (the start page, New project, Settings, About,
+//! Versions, Project settings): pill buttons, titles, notes, rows of choices, the modal card
+//! they sit in, thumbnails. In the design's language: white 28 px cards on the paper, ink
+//! text, the coral main action.
+
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Kind, Rect, id};
+
+use crate::shell::engine::files::listing::Thumb;
+use crate::shell::header::mix;
+
+/// Quiet text (details, notes), in the theme.
+pub fn subtle() -> [f32; 4] {
+    krayumi_ui::theme::current().subtle
+}
+
+/// The paper's quiet fill (thumbnail wells, the template frames), in the theme.
+pub fn well() -> [f32; 4] {
+    krayumi_ui::theme::current().tablist
+}
+
+/// A pill button at `rect`: true when clicked (false while `enabled` is false; it greys).
+pub fn pill(f: &mut Frame, name: &str, rect: Rect, text: &str, kind: Kind, enabled: bool) -> bool {
+    let t = f.theme();
+    let fg = match (kind, enabled) {
+        (_, false) => alpha(t.ink, 0.35),
+        (Kind::Primary, true) => t.on_coral,
+        _ => t.ink,
+    };
+    let laid = f.lay_out(text, &Style::body(t.text, fg).weight(600), None);
+    let res = f.interact(id(name), rect);
+    let base = match kind {
+        Kind::Primary if enabled => t.coral,
+        Kind::Primary | Kind::Secondary => t.line,
+        Kind::Ghost => alpha(t.line, 0.0),
+    };
+    let fill = if enabled && (res.held || res.hovered) {
+        mix(
+            if kind == Kind::Ghost { t.line } else { base },
+            t.ink,
+            if res.held { 0.18 } else { 0.06 },
+        )
+    } else {
+        base
+    };
+    f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, fill).radius(rect.h / 2.0));
+    f.put_text(
+        &laid,
+        rect.x + (rect.w - laid.width) / 2.0,
+        rect.y + (rect.h - laid.height) / 2.0,
+    );
+    enabled && res.clicked
+}
+
+/// How wide a pill with `text` is.
+pub fn pill_width(f: &mut Frame, text: &str) -> f32 {
+    let t = f.theme();
+    f.lay_out(text, &Style::body(t.text, t.ink).weight(600), None)
+        .width
+        + 36.0
+}
+
+/// A pill placed in the current column or row: true when clicked.
+pub fn button(f: &mut Frame, name: &str, text: &str, kind: Kind, enabled: bool) -> bool {
+    let w = pill_width(f, text);
+    let r = f.alloc(w, 44.0);
+    pill(f, name, r, text, kind, enabled)
+}
+
+/// A heading in the design's display face, in the current column.
+pub fn title(f: &mut Frame, text: &str, size: f32) {
+    let t = f.theme();
+    let l = f.lay_out(text, &Style::display(size, t.ink).weight(800), None);
+    let r = f.alloc(0.0, l.height.max(size * 1.3));
+    f.put_text(&l, r.x, r.y + (r.h - l.height) / 2.0);
+}
+
+/// Text in the current column, wrapped to its width.
+pub fn text(f: &mut Frame, text: &str, size: f32, color: [f32; 4], weight: u16) {
+    let max = f.remaining().w;
+    let l = f.lay_out(text, &Style::body(size, color).weight(weight), Some(max));
+    let r = f.alloc(0.0, l.height);
+    f.put_text(&l, r.x, r.y);
+}
+
+/// How tall [`text`] is at `width`.
+pub fn text_height(f: &mut Frame, text: &str, size: f32, weight: u16, width: f32) -> f32 {
+    let t = f.theme();
+    f.lay_out(text, &Style::body(size, t.ink).weight(weight), Some(width))
+        .height
+}
+
+/// Text at a place (one line), returning its width.
+#[allow(clippy::too_many_arguments)]
+pub fn put_line(
+    f: &mut Frame,
+    text: &str,
+    x: f32,
+    y: f32,
+    size: f32,
+    color: [f32; 4],
+    weight: u16,
+    max: Option<f32>,
+) -> f32 {
+    let l = f.lay_out(text, &Style::body(size, color).weight(weight), max);
+    f.put_text(&l, x, y);
+    l.width
+}
+
+/// A setting's row: its label (and a note under it) on the left, `control` on the right
+/// (given the row's right part). The row is `h` tall.
+pub fn setting(
+    f: &mut Frame,
+    label: &str,
+    note: &str,
+    h: f32,
+    control: impl FnOnce(&mut Frame, Rect),
+) {
+    let t = f.theme();
+    let r = f.alloc(0.0, h);
+    let lw = (r.w * 0.42).min(236.0);
+    let label_l = f.lay_out(label, &Style::body(t.text, t.ink).weight(600), Some(lw));
+    let note_l = (!note.is_empty())
+        .then(|| f.lay_out(note, &Style::body(12.0, subtle()).weight(500), Some(lw)));
+    let total = label_l.height + note_l.as_ref().map_or(0.0, |n| n.height + 2.0);
+    let y = r.y + (r.h - total) / 2.0;
+    f.put_text(&label_l, r.x, y);
+    if let Some(n) = &note_l {
+        f.put_text(n, r.x, y + label_l.height + 2.0);
+    }
+    let cr = Rect::new(r.x + lw + 16.0, r.y, r.w - lw - 16.0, r.h);
+    control(f, cr);
+}
+
+/// Segmented choices at `r` (left-aligned, vertically centred): true when one was picked.
+pub fn choices(f: &mut Frame, name: &str, r: Rect, items: &[&str], picked: &mut usize) -> bool {
+    let mut changed = false;
+    let h = f.theme().control_height;
+    f.row_in(Rect::new(r.x, r.y + (r.h - h) / 2.0, r.w, h), 0.0, |f| {
+        changed = f.tabs(name, items, picked).changed;
+    });
+    changed
+}
+
+/// A switch at `r` (left-aligned): true when flipped.
+pub fn switch(f: &mut Frame, name: &str, r: Rect, on: &mut bool) -> bool {
+    let mut changed = false;
+    f.row_in(
+        Rect::new(r.x, r.y + (r.h - 26.0) / 2.0, 44.0, 26.0),
+        0.0,
+        |f| {
+            changed = f.toggle(name, "", on).changed;
+        },
+    );
+    changed
+}
+
+/// A thumbnail fitted into `r` on a quiet well (an empty well when there's none).
+pub fn thumb(f: &mut Frame, key: &str, r: Rect, pic: Option<&Thumb>, radius: f32) {
+    let t = f.theme();
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, well()).radius(radius));
+    let Some(p) = pic else {
+        return;
+    };
+    let (w, h) = (p.0 as f32, p.1 as f32);
+    let k = (r.w / w).min(r.h / h);
+    let (dw, dh) = (w * k, h * k);
+    let at = Rect::new(r.x + (r.w - dw) / 2.0, r.y + (r.h - dh) / 2.0, dw, dh);
+    // (a white page under it: see-through paint shows on the paper as in the app)
+    f.put(Quad::rect(at.x, at.y, at.w, at.h, t.card));
+    f.picture(key, p.0, p.1, &p.2, at);
+}
+
+/// A modal window: a card centred in `win` over a dimmed window, while `open`. Escape (or
+/// the close button) puts it away; presses outside it reach nothing. `was` keeps whether it
+/// showed at the last pass. `build` lays the card's content out in a column; the card's
+/// title row, with its close button, is drawn first.
+#[allow(clippy::too_many_arguments)]
+pub fn modal(
+    f: &mut Frame,
+    name: &str,
+    open: &mut bool,
+    was: &mut bool,
+    win: Rect,
+    size: (f32, f32),
+    heading: &str,
+    build: impl FnOnce(&mut Frame),
+) {
+    let shown = f.is_open(name);
+    if *open && !shown {
+        if *was {
+            // Escape put it away
+            *open = false;
+            *was = false;
+            return;
+        }
+        f.open(name, 0.0, 0.0);
+    } else if !*open && shown {
+        f.close();
+    }
+    *was = *open;
+    if !*open {
+        return;
+    }
+    let t = f.theme();
+    let w = size.0.min(win.w - 32.0).max(280.0);
+    let h = size.1.min(win.h - 32.0).max(200.0);
+    let card = Rect::new(
+        win.x + (win.w - w) / 2.0,
+        win.y + ((win.h - h) / 2.0).max(16.0),
+        w,
+        h,
+    );
+    // the window behind dims and takes no presses
+    f.overlay(|f| {
+        f.block(win);
+        // (darker in the dark theme: its ink is light)
+        let dim = if t.dark_mode { 0.55 } else { 0.28 };
+        f.put(Quad::rect(
+            win.x,
+            win.y,
+            win.w,
+            win.h,
+            alpha(krayumi_ui::theme::hex(0x0B0B0D), dim),
+        ));
+    });
+    let mut close = false;
+    f.popup_at(name, card, t.card_radius, 28.0, 0.0, |f| {
+        let row = f.alloc(0.0, 36.0);
+        let l = f.lay_out(heading, &Style::display(24.0, t.ink).weight(800), None);
+        f.put_text(&l, row.x, row.y + (row.h - l.height) / 2.0);
+        let x = Rect::new(row.right() - 36.0, row.y, 36.0, 36.0);
+        let res = f.interact(id(&format!("{name}/close")), x);
+        if res.hovered {
+            f.put(Quad::rect(x.x, x.y, x.w, x.h, t.line).radius(18.0));
+        }
+        f.icon("M6 6l12 12M18 6 6 18", x.x + 8.0, x.y + 8.0, 20.0, t.ink);
+        close = res.clicked;
+        build(f);
+    });
+    if close {
+        *open = false;
+        *was = false;
+        f.close();
+    }
+}
+
+/// Where a modal's content goes (inside its padding, under its title row), for laying
+/// things out by hand: the card at `size` in `win`.
+pub fn modal_content(win: Rect, size: (f32, f32)) -> Rect {
+    let w = size.0.min(win.w - 32.0).max(280.0);
+    let h = size.1.min(win.h - 32.0).max(200.0);
+    let card = Rect::new(
+        win.x + (win.w - w) / 2.0,
+        win.y + ((win.h - h) / 2.0).max(16.0),
+        w,
+        h,
+    );
+    let inner = card.inset(28.0);
+    let top = 36.0 + 12.0;
+    Rect::new(inner.x, inner.y + top, inner.w, inner.h - top)
+}

@@ -8,31 +8,48 @@
 //!
 //! Brushes, palette colours and notes have right-click menus.
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::{Laid, Style};
-use pencilpilot_ui::theme::{alpha, hex};
-use pencilpilot_ui::ui::{Frame, Rect, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::{Laid, Style};
+use krayumi_ui::theme::{alpha, hex};
+use krayumi_ui::ui::{Frame, Rect, id};
 
+use crate::shell::engine::frames::Thumb;
 use crate::state::{Action, Note, State, Workspace};
+
+// (the theme's colours: light or dark, as Settings says)
+fn tab_fg() -> [f32; 4] {
+    krayumi_ui::theme::current().label
+}
+fn note() -> [f32; 4] {
+    krayumi_ui::theme::current().note
+}
+fn paper() -> [f32; 4] {
+    krayumi_ui::theme::current().paper
+}
+fn subtle() -> [f32; 4] {
+    krayumi_ui::theme::current().subtle
+}
+fn tablist() -> [f32; 4] {
+    krayumi_ui::theme::current().tablist
+}
 
 /// The card's padding and the gap between its parts.
 const PAD: f32 = 16.0;
 const GAP: f32 = 14.0;
-const TABS_BG: [f32; 4] = hex(0xEFECE4);
-const TAB_FG: [f32; 4] = hex(0x44434A);
-const MUTED: [f32; 4] = hex(0x5E5D63);
 /// a picked row's fill (a brush, a named colour, a layer, a note)
-const PICKED: [f32; 4] = hex(0xF6F4EF);
-const NOTE_PICKED: [f32; 4] = hex(0xFFF4D1);
 const RING: [f32; 4] = hex(0xFFD84D);
 const CHECK_OFF: [f32; 4] = hex(0x8C8B92);
 const CHECK: &str = "M5 12.5l4.5 4.5L19 7.5";
 const LOCK: &str = "M6 11h12v9H6Z M8.5 11V8a3.5 3.5 0 0 1 7 0v3";
 
 /// The right-click menus' names.
-const BRUSH_MENU: &str = "panel/brush-menu";
 const COLOUR_MENU: &str = "panel/colour-menu";
 const NOTE_MENU: &str = "panel/note-menu";
+const LAYER_MENU: &str = "panel/layer-menu";
+const GROUP_MENU: &str = "panel/group-menu";
+const BLEND_MENU: &str = "panel/blend-menu";
+const STAGE_MENU: &str = "panel/stage-menu";
+const PALETTE_MENU: &str = "panel/palette-menu";
 
 /// Where something was drawn this pass, for tests to aim at (nothing outside tests).
 macro_rules! hit {
@@ -47,13 +64,18 @@ macro_rules! hit {
 /// This piece's own state (anything it needs that the rest of the app doesn't).
 #[derive(Debug, Clone)]
 pub struct PanelState {
-    /// each brush's size (the picked one's is `State::brush_size`)
-    pub sizes: Vec<f32>,
-    /// the brush's opacity and line steadying, percent
+    /// the brush's opacity, percent
     pub opacity: f32,
-    pub steady: f32,
+    /// the brush library's picker (`shell/brushes_ui.rs`)
+    pub picker: crate::shell::brushes_ui::Picker,
     /// the colour field's hue, degrees (kept while the colour is a grey, which has none)
     pub hue: f32,
+    /// the colour panel's harmony (of `palettes::HARMONIES`)
+    pub harmony: usize,
+    /// the canvas's card this pass, and a swatch being dragged out to it (its index, where
+    /// the press was): let go over the drawing, it fills there (a colour drop)
+    pub canvas: Rect,
+    pub swatch_drag: Option<(usize, f32, f32)>,
     /// the Colour workspace's fill options
     pub close_gaps: bool,
     pub fill_under: bool,
@@ -61,8 +83,27 @@ pub struct PanelState {
     pub note: Option<usize>,
     /// the note being typed
     pub draft: String,
-    /// what the open right-click menu is for (a brush, colour or note index)
+    /// the exposure sheet (Animate's Sheet tab)
+    pub sheet: Sheet,
+    /// what the open right-click menu is for (a brush, colour, note or layer index, a
+    /// group's id)
     menu_for: usize,
+    /// the group picked in the layer list (its opacity shows instead of the layer's)
+    pub group: Option<u32>,
+    /// groups folded in the layer list
+    pub collapsed: Vec<u32>,
+    /// what's being renamed, the name typed so far, and whether the field is to take the
+    /// keyboard when next drawn
+    pub renaming: Option<Renaming>,
+    rename_draft: String,
+    rename_focus: bool,
+    /// the last click on a layer row (its painter id; a group's header: minus its id, less
+    /// one) and when, for double-clicks
+    last_click: Option<(i64, std::time::Instant)>,
+    /// a layer being dragged in the list, where it would land, and a drag that just ended
+    drag: Option<LayerDrag>,
+    drop_slot: Option<usize>,
+    drag_ended: bool,
     /// the window (logical), to keep menus inside it
     screen: Rect,
     /// where the last right-click menu opened (tests aim at its items)
@@ -75,16 +116,28 @@ pub struct PanelState {
 impl Default for PanelState {
     fn default() -> Self {
         PanelState {
-            sizes: Vec::new(),
             opacity: 100.0,
-            steady: 30.0,
+            picker: Default::default(),
             // the coral of the design's field
             hue: rgb_to_hsv(hex(0xE8492F))[0],
+            harmony: 0,
+            canvas: Rect::default(),
+            swatch_drag: None,
             close_gaps: true,
             fill_under: true,
             note: None,
             draft: String::new(),
+            sheet: Sheet::default(),
             menu_for: 0,
+            group: None,
+            collapsed: Vec::new(),
+            renaming: None,
+            rename_draft: String::new(),
+            rename_focus: false,
+            last_click: None,
+            drag: None,
+            drop_slot: None,
+            drag_ended: false,
             screen: Rect::default(),
             #[cfg(test)]
             menu_at: Rect::default(),
@@ -101,6 +154,32 @@ pub enum Content {
     Brushes,
     Layers,
     Notes,
+    /// the exposure sheet
+    Sheet,
+}
+
+/// The exposure sheet's column picked: the action or dialogue notes, or a layer (its index).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SheetCol {
+    #[default]
+    Action,
+    Dialogue,
+    Layer(usize),
+}
+
+/// The exposure sheet's own state.
+#[derive(Debug, Clone, Default)]
+pub struct Sheet {
+    /// the column picked (the row is the current frame); None until a cell is clicked
+    pub col: Option<SheetCol>,
+    /// a drawing number being typed
+    pub typed: String,
+    /// the first row shown
+    pub top: u32,
+    /// the note being written in the picked note cell
+    pub note: String,
+    /// what the sheet says (a number it doesn't know)
+    pub message: String,
 }
 
 /// The panel's tabs in a workspace (none in Review).
@@ -111,7 +190,13 @@ pub fn tabs_for(w: Workspace) -> &'static [(&'static str, Content)] {
             ("Colour", Content::Colour),
             ("Layer", Content::Layers),
         ],
-        Workspace::Animate | Workspace::Colour => &[
+        Workspace::Animate => &[
+            ("Colour", Content::Colour),
+            ("Brushes", Content::Brushes),
+            ("Layer", Content::Layers),
+            ("Sheet", Content::Sheet),
+        ],
+        Workspace::Colour => &[
             ("Colour", Content::Colour),
             ("Brushes", Content::Brushes),
             ("Layer", Content::Layers),
@@ -153,6 +238,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         Content::Brushes => brushes(f, body, s),
         Content::Layers => layers(f, body, s),
         Content::Notes => notes(f, body, s),
+        Content::Sheet => sheet(f, body, s),
     }
     menus(f, s);
 }
@@ -161,7 +247,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
 
 fn tab_bar(f: &mut Frame, r: Rect, tabs: &[(&str, Content)], picked: &mut usize, s: &mut State) {
     let t = f.theme();
-    f.put(Quad::rect(r.x, r.y, r.w, r.h, TABS_BG).radius(14.0));
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, tablist()).radius(14.0));
     let n = tabs.len() as f32;
     let w = (r.w - 8.0 - 4.0 * (n - 1.0)) / n;
     for (i, (label, _)) in tabs.iter().enumerate() {
@@ -177,7 +263,7 @@ fn tab_bar(f: &mut Frame, r: Rect, tabs: &[(&str, Content)], picked: &mut usize,
         } else if res.hovered {
             f.put(Quad::rect(tr.x, tr.y, tr.w, tr.h, alpha(t.card, 0.5)).radius(10.0));
         }
-        let fg = if on { t.ink } else { TAB_FG };
+        let fg = if on { t.ink } else { tab_fg() };
         let laid = f.lay_out(label, &Style::body(13.0, fg).weight(600), None);
         f.put_text(
             &laid,
@@ -193,7 +279,7 @@ fn tab_bar(f: &mut Frame, r: Rect, tabs: &[(&str, Content)], picked: &mut usize,
 fn heading(f: &mut Frame, x: f32, y: f32, w: f32, text: &str, note: &str) -> f32 {
     let t = f.theme();
     let h = f.lay_out(text, &Style::display(17.0, t.ink), None);
-    let n = f.lay_out(note, &Style::body(12.0, MUTED).weight(600), None);
+    let n = f.lay_out(note, &Style::body(12.0, subtle()).weight(600), None);
     let height = h.height.max(n.height);
     f.put_text(&h, x, y + height - h.height);
     // the note's baseline near the heading's
@@ -207,7 +293,7 @@ fn count(n: usize, one: &str) -> String {
 
 /// A quiet line at the foot of the panel; returns where it starts.
 fn footer(f: &mut Frame, body: Rect, text: &str) -> f32 {
-    let mut st = Style::body(12.0, MUTED);
+    let mut st = Style::body(12.0, subtle());
     st.line_height = 1.5;
     let laid = f.lay_out(text, &st, Some(body.w));
     let y = body.bottom() - laid.height;
@@ -251,10 +337,11 @@ fn slider(
     value: &mut f32,
     min: f32,
     max: f32,
+    step: f32,
 ) -> bool {
     let t = f.theme();
     let l = f.lay_out(label, &Style::body(13.0, t.ink).weight(600), None);
-    let v = f.lay_out(shown, &Style::body(13.0, MUTED).weight(600), None);
+    let v = f.lay_out(shown, &Style::body(13.0, subtle()).weight(600), None);
     f.put_text(&l, r.x, r.y);
     f.put_text(&v, r.right() - v.width, r.y);
     let track = Rect::new(r.x, r.y + l.height + 6.0, r.w, 20.0);
@@ -263,7 +350,7 @@ fn slider(
     let k = 16.0;
     if res.held {
         let u = ((f.pointer().x - track.x - k / 2.0) / (track.w - k)).clamp(0.0, 1.0);
-        let nv = (min + u * (max - min)).round();
+        let nv = ((min + u * (max - min)) / step).round() * step;
         if nv != *value {
             *value = nv;
             changed = true;
@@ -324,7 +411,7 @@ fn dark_button(f: &mut Frame, name: &str, r: Rect, text: &str) -> bool {
         t.ink
     };
     f.put(Quad::rect(r.x, r.y, r.w, r.h, fill).radius(10.0));
-    let l = f.lay_out(text, &Style::body(13.0, t.on_dark).weight(600), None);
+    let l = f.lay_out(text, &Style::body(13.0, t.on_ink).weight(600), None);
     f.put_text(
         &l,
         r.x + (r.w - l.width) / 2.0,
@@ -382,15 +469,9 @@ fn colour_field(f: &mut Frame, body: Rect, s: &mut State) {
     );
 
     let mut y = field.bottom() + GAP;
+    y += harmony_row(f, body.x, y, body.w, s) + GAP;
     let n = s.palette.len();
-    y += heading(
-        f,
-        body.x,
-        y,
-        body.w,
-        &s.palette_name.clone(),
-        &count(n, "colour"),
-    ) + GAP;
+    y += palette_heading(f, body.x, y, body.w, s) + GAP;
     // six to a row, 8 apart, round
     let gap = 8.0;
     let rows = n.div_ceil(6);
@@ -410,6 +491,129 @@ fn colour_field(f: &mut Frame, body: Rect, s: &mut State) {
             }
         },
     );
+}
+
+/// The palette's heading: its name (a field while it's renamed), ‹ › to the other palettes,
+/// and its menu (⋯, or a right-click): add the colour, a new palette, rename, one from a
+/// picture, delete.
+fn palette_heading(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+    let t = f.theme();
+    let h = 30.0;
+    let row = Rect::new(x, y, w, h);
+    let bw = 30.0;
+    let menu = Rect::new(row.right() - bw, y, bw, h);
+    let many = s.palettes.len() > 1;
+    let arrows = if many { 2.0 * bw + 4.0 } else { 0.0 };
+    let name_r = Rect::new(x, y, w - bw - arrows - 8.0, h);
+    // (a colour of it is renamed here too: the swatches are small)
+    if let Some(what @ (Renaming::Palette | Renaming::Colour(_))) = s.panel.renaming {
+        rename_field(f, s, what, name_r);
+    } else {
+        let res = f.interact(id("panel/palette-name"), name_r);
+        context_menu(f, s, PALETTE_MENU, name_r, 0, res.context);
+        let l = f.lay_out(
+            &s.palette_name,
+            &Style::display(17.0, t.ink),
+            Some(name_r.w),
+        );
+        f.put_text(&l, x, y + (h - l.height) / 2.0);
+    }
+    let small = |f: &mut Frame, name: &str, r: Rect, text: &str| -> (bool, bool) {
+        let res = f.interact(id(name), r);
+        let bg = if res.hovered {
+            alpha(t.ink, 0.1)
+        } else {
+            alpha(t.ink, 0.05)
+        };
+        f.put(Quad::rect(r.x, r.y, r.w, r.h, bg).radius(8.0));
+        let l = f.lay_out(text, &Style::body(15.0, t.ink).weight(700), None);
+        f.put_text(
+            &l,
+            r.x + (r.w - l.width) / 2.0,
+            r.y + (r.h - l.height) / 2.0,
+        );
+        (res.clicked, res.context)
+    };
+    if many {
+        let prev = Rect::new(menu.x - 2.0 * bw - 4.0, y, bw, h);
+        let next = Rect::new(menu.x - bw - 2.0, y, bw, h);
+        hit!(s, prev, "palette-previous");
+        hit!(s, next, "palette-next");
+        if small(f, "panel/palette-prev", prev, "‹").0 {
+            s.actions.push(Action::Other("Palette: previous".into()));
+        }
+        if small(f, "panel/palette-next", next, "›").0 {
+            s.actions.push(Action::Other("Palette: next".into()));
+        }
+    }
+    hit!(s, menu, "palette-menu");
+    let (clicked, ctx) = small(f, "panel/palette-menu-button", menu, "⋯");
+    context_menu(f, s, PALETTE_MENU, menu, 0, clicked || ctx);
+    // which of how many, and how many colours
+    let note = format!(
+        "{}{}",
+        count(s.palette.len(), "colour"),
+        if many {
+            format!(" · {} of {}", s.palette_at + 1, s.palettes.len())
+        } else {
+            String::new()
+        }
+    );
+    let n = f.lay_out(&note, &Style::body(12.0, subtle()).weight(600), None);
+    f.put_text(&n, x, y + h + 2.0);
+    h + 2.0 + n.height
+}
+
+/// The colours that go with the one painted with (the current app's harmonies): the kind
+/// (a click: the next one), then the colours, a click paints with one.
+fn harmony_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+    use crate::shell::palettes::{HARMONIES, harmony};
+    let t = f.theme();
+    let h = 28.0;
+    let (_, name, _) = HARMONIES[s.panel.harmony % HARMONIES.len()];
+    let label = format!("{name} ›");
+    let l = f.lay_out(&label, &Style::body(12.0, t.ink).weight(600), None);
+    let kr = Rect::new(x, y, l.width + 16.0, h);
+    hit!(s, kr, "harmony-kind");
+    let res = f.interact(id("panel/harmony-kind"), kr);
+    let bg = if res.hovered {
+        alpha(t.ink, 0.1)
+    } else {
+        alpha(t.ink, 0.05)
+    };
+    f.put(Quad::rect(kr.x, kr.y, kr.w, kr.h, bg).radius(8.0));
+    f.put_text(&l, kr.x + 8.0, kr.y + (h - l.height) / 2.0);
+    if res.clicked {
+        s.panel.harmony = (s.panel.harmony + 1) % HARMONIES.len();
+    }
+    let c = s.colour.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    let kind = HARMONIES[s.panel.harmony % HARMONIES.len()].0;
+    let mut sx = kr.right() + 8.0;
+    for (k, hc) in harmony([c[0], c[1], c[2]], kind).into_iter().enumerate() {
+        if sx + h > x + w {
+            break;
+        }
+        let r = Rect::new(sx, y, h, h);
+        hit!(s, r, "harmony/{k}");
+        let col = [
+            hc[0] as f32 / 255.0,
+            hc[1] as f32 / 255.0,
+            hc[2] as f32 / 255.0,
+            1.0,
+        ];
+        let res = f.interact(id(&format!("panel/harmony/{k}")), r);
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, col)
+                .radius(h / 2.0)
+                .border(if res.hovered { 2.0 } else { 1.0 }, alpha(t.ink, 0.25)),
+        );
+        if res.clicked {
+            s.colour = col;
+            s.colour_name = hex_name(col);
+        }
+        sx += h + 6.0;
+    }
+    h
 }
 
 /// The saturation/value field at `hue`: white to the hue left to right, then clear to black
@@ -441,6 +645,7 @@ fn swatch_round(f: &mut Frame, r: Rect, i: usize, s: &mut State) {
     if res.clicked {
         pick_colour(s, i);
     }
+    swatch_dragged(f, s, i, res.held);
     let (cname, c) = &s.palette[i];
     let on = *cname == s.colour_name && *c == s.colour;
     let q = Quad::rect(r.x, r.y, r.w, r.h, *c).radius(r.w / 2.0);
@@ -458,6 +663,43 @@ fn swatch_round(f: &mut Frame, r: Rect, i: usize, s: &mut State) {
     }
 }
 
+/// A swatch dragged out of the panel: it follows the pointer, and let go over the drawing
+/// the colour fills there (the current app's ColorDrop).
+fn swatch_dragged(f: &mut Frame, s: &mut State, i: usize, held: bool) {
+    let p = f.pointer();
+    match s.panel.swatch_drag {
+        None if held && p.pressed => s.panel.swatch_drag = Some((i, p.x, p.y)),
+        Some((k, x0, y0)) if k == i => {
+            let far = (p.x - x0).hypot(p.y - y0) > 8.0;
+            if held {
+                if far && i < s.palette.len() {
+                    let c = s.palette[i].1;
+                    f.overlay(|f| {
+                        let t = f.theme();
+                        f.put(
+                            Quad::rect(p.x - 14.0, p.y - 14.0, 28.0, 28.0, c)
+                                .radius(14.0)
+                                .border(2.0, t.card)
+                                .shadow(8.0),
+                        );
+                    });
+                }
+            } else {
+                s.panel.swatch_drag = None;
+                let card = s.panel.canvas;
+                if far && card.contains(p.x, p.y) && i < s.palette.len() {
+                    let (dx, dy) = s.view.to_doc(card.inset(12.0), p.x, p.y);
+                    let [r, g, b, a] = s.palette[i].1;
+                    s.actions.push(Action::Other(format!(
+                        "Colour drop: {r} {g} {b} {a} {dx} {dy}"
+                    )));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 fn pick_colour(s: &mut State, i: usize) {
     let (name, c) = s.palette[i].clone();
     s.colour = c;
@@ -469,19 +711,12 @@ fn named_palette(f: &mut Frame, body: Rect, s: &mut State) {
     let t = f.theme();
     let n = s.palette.len();
     let mut y = body.y;
-    y += heading(
-        f,
-        body.x,
-        y,
-        body.w,
-        &s.palette_name.clone(),
-        &count(n, "colour"),
-    ) + GAP;
+    y += palette_heading(f, body.x, y, body.w, s) + GAP;
     // from the foot: the hint, then the two options above it
     let foot = footer(
         f,
         body,
-        "Right-click a colour to rename it, swap it everywhere or lock it.",
+        "Right-click a colour to rename it, change it or delete it; ⋯ for the palettes.",
     );
     let opt_h = 24.0;
     let (gap, row_h) = (6.0, 44.0);
@@ -527,15 +762,16 @@ fn named_palette(f: &mut Frame, body: Rect, s: &mut State) {
                 hit!(s, sr, "named/{i}");
                 let res = f.interact(id(&format!("panel/named/{i}")), sr);
                 context_menu(f, s, COLOUR_MENU, sr, i, res.context);
+                swatch_dragged(f, s, i, res.held);
                 if res.clicked {
                     pick_colour(s, i);
                 }
                 let (cname, c) = &s.palette[i];
                 let on = *cname == s.colour_name && *c == s.colour;
                 if on {
-                    f.put(Quad::rect(sr.x, sr.y, sr.w, sr.h, PICKED).radius(12.0));
+                    f.put(Quad::rect(sr.x, sr.y, sr.w, sr.h, paper()).radius(12.0));
                 } else if res.hovered {
-                    f.put(Quad::rect(sr.x, sr.y, sr.w, sr.h, alpha(PICKED, 0.6)).radius(12.0));
+                    f.put(Quad::rect(sr.x, sr.y, sr.w, sr.h, alpha(paper(), 0.6)).radius(12.0));
                 }
                 let d = 26.0;
                 f.put(
@@ -556,103 +792,34 @@ fn named_palette(f: &mut Frame, body: Rect, s: &mut State) {
 
 // ---- Brushes ----
 
-/// How a brush's preview stroke looks (its width and opacity), from its name.
-fn brush_look(name: &str) -> (f32, f32) {
-    let n = name.to_lowercase();
-    if n.contains("air") {
-        (9.0, 0.35)
-    } else if n.contains("marker") {
-        (6.0, 0.9)
-    } else if n.contains("liner") || n.contains("ink") {
-        (3.0, 1.0)
-    } else if n.contains("rough") {
-        (2.5, 0.6)
-    } else {
-        (2.0, 0.85)
-    }
-}
-
-/// A brush's starting size, from its name.
-fn brush_size(name: &str) -> f32 {
-    let n = name.to_lowercase();
-    if n.contains("air") {
-        40.0
-    } else if n.contains("marker") {
-        18.0
-    } else if n.contains("liner") || n.contains("ink") {
-        6.0
-    } else if n.contains("rough") {
-        10.0
-    } else {
-        12.0
-    }
-}
-
-/// The design's preview stroke (a wave in a 64 × 20 box), stamped as round dots.
-fn brush_stroke(f: &mut Frame, x: f32, y: f32, width: f32, color: [f32; 4]) {
-    // "M2 14 C16 2 28 18 40 8 S58 6 62 10"
-    let curves: [[(f32, f32); 4]; 2] = [
-        [(2.0, 14.0), (16.0, 2.0), (28.0, 18.0), (40.0, 8.0)],
-        [(40.0, 8.0), (52.0, -2.0), (58.0, 6.0), (62.0, 10.0)],
-    ];
-    let step = (width * 0.3).max(0.75);
-    let d = width;
-    for c in curves {
-        let len: f32 = (0..3)
-            .map(|i| (c[i + 1].0 - c[i].0).hypot(c[i + 1].1 - c[i].1))
-            .sum();
-        let n = (len / step).ceil() as usize;
-        for k in 0..=n {
-            let u = k as f32 / n as f32;
-            let v = 1.0 - u;
-            let b = [v * v * v, 3.0 * v * v * u, 3.0 * v * u * u, u * u * u];
-            let px: f32 = (0..4).map(|i| b[i] * c[i].0).sum();
-            let py: f32 = (0..4).map(|i| b[i] * c[i].1).sum();
-            f.put(Quad::rect(x + px - d / 2.0, y + py - d / 2.0, d, d, color).radius(d / 2.0));
-        }
-    }
-}
-
 fn brushes(f: &mut Frame, body: Rect, s: &mut State) {
-    let t = f.theme();
-    let n = s.brushes.len();
-    if s.panel.sizes.len() != n {
-        s.panel.sizes = s.brushes.iter().map(|b| brush_size(b)).collect();
-    }
-    if s.brush < n {
-        s.panel.sizes[s.brush] = s.brush_size;
-    }
-    // from the foot: the hint, then the three sliders
+    use crate::shell::engine::brushes as br;
+    // from the foot: the hint, then the three sliders, then the library above them
     let foot = footer(
         f,
         body,
         "Guides, symmetry and snapping are a right-click on the canvas away.",
     );
     let sh = slider_height(f);
-    let (row_h, gap) = (48.0, 4.0);
-    let list_h = n as f32 * (row_h + gap) - gap;
-    // the sliders right under the list (the list scrolls when they'd meet the hint)
-    let room = foot - GAP - 3.0 * sh - 2.0 * GAP - GAP - body.y;
-    let list_h = list_h.min(room).max(0.0);
-    let sliders_y = body.y + list_h + GAP;
+    let sliders_y = foot - GAP - 3.0 * sh - 2.0 * GAP;
     let at = |k: f32| Rect::new(body.x, sliders_y + k * (sh + GAP), body.w, sh);
+    crate::shell::brushes_ui::library(f, body, sliders_y - GAP, s);
     hit!(s, at(0.0), "size");
-    let mut size = s.brush_size;
-    let shown = format!("{} px", size.round());
+    // the size: log2 of a multiple of the brush's own, shown in pixels (the current app's)
+    let mut v = br::slider_of(s);
+    let top = s.settings.max_brush_size.log2();
     if slider(
         f,
         "panel/size",
         at(0.0),
         "Size",
-        &shown,
-        &mut size,
-        1.0,
-        60.0,
+        &br::size_text(s.brush_px()),
+        &mut v,
+        br::SIZE_MIN.log2(),
+        top,
+        0.05,
     ) {
-        s.brush_size = size;
-        if s.brush < n {
-            s.panel.sizes[s.brush] = size;
-        }
+        br::set_from_slider(s, v);
     }
     let mut op = s.panel.opacity;
     let shown = format!("{}%", op.round());
@@ -663,73 +830,30 @@ fn brushes(f: &mut Frame, body: Rect, s: &mut State) {
         "Opacity",
         &shown,
         &mut op,
-        0.0,
+        br::OPACITY_MIN * 100.0,
         100.0,
+        5.0,
     );
     s.panel.opacity = op;
-    let mut st = s.panel.steady;
+    let mut st = br::smoothing_of(s) * 100.0;
     let shown = format!("{}%", st.round());
-    slider(
+    if slider(
         f,
         "panel/steady",
         at(2.0),
-        "Steady lines",
+        if s.tool == crate::state::Tool::Eraser {
+            "Steady lines (eraser)"
+        } else {
+            "Steady lines"
+        },
         &shown,
         &mut st,
         0.0,
         100.0,
-    );
-    s.panel.steady = st;
-
-    let area = Rect::new(body.x, body.y, body.w, list_h);
-    list(
-        f,
-        "panel/brushes",
-        area,
-        |_, _| n as f32 * (row_h + gap) - gap,
-        |f, r| {
-            for i in 0..n {
-                let br = Rect::new(r.x, r.y + i as f32 * (row_h + gap), r.w, row_h);
-                hit!(s, br, "brush/{i}");
-                let res = f.interact(id(&format!("panel/brush/{i}")), br);
-                context_menu(f, s, BRUSH_MENU, br, i, res.context);
-                if res.clicked && s.brush != i {
-                    s.brush = i;
-                    s.brush_size = s.panel.sizes[i];
-                }
-                let on = s.brush == i;
-                let bg = if on {
-                    PICKED
-                } else if res.hovered {
-                    mix(t.card, PICKED, 0.6)
-                } else {
-                    t.card
-                };
-                if bg != t.card {
-                    f.put(Quad::rect(br.x, br.y, br.w, br.h, bg).radius(12.0));
-                }
-                let (w, op) = brush_look(&s.brushes[i]);
-                brush_stroke(f, br.x + 12.0, br.y + 14.0, w, mix(bg, t.ink, op));
-                let size = f.lay_out(
-                    &format!("{} px", s.panel.sizes[i].round()),
-                    &Style::body(12.0, MUTED),
-                    None,
-                );
-                let name_x = br.x + 12.0 + 64.0 + 12.0;
-                let l = f.lay_out(
-                    &s.brushes[i],
-                    &Style::body(13.0, t.ink).weight(600),
-                    Some(br.right() - 12.0 - size.width - 12.0 - name_x),
-                );
-                f.put_text(&l, name_x, br.y + (row_h - l.height) / 2.0);
-                f.put_text(
-                    &size,
-                    br.right() - 12.0 - size.width,
-                    br.y + (row_h - size.height) / 2.0,
-                );
-            }
-        },
-    );
+        5.0,
+    ) {
+        br::set_smoothing(s, st / 100.0);
+    }
 }
 
 // ---- Layers ----
@@ -762,10 +886,235 @@ fn layer_icon(f: &mut Frame, name: &str, r: Rect, path: &str, on: bool, tip: &st
     res.clicked
 }
 
+/// A row of the layer list, top to bottom: a group's header (before its first layer),
+/// or a layer (by its index in [`State::layers`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Row {
+    Group(u32),
+    Layer(usize),
+}
+
+/// The layer list's rows: each group's header above its layers (left out when collapsed).
+fn layer_rows(s: &State) -> Vec<Row> {
+    let mut rows = Vec::new();
+    for (i, l) in s.layers.iter().enumerate() {
+        let g = l.group;
+        let known = g != 0 && s.groups.iter().any(|x| x.id == g);
+        if known && (i == 0 || s.layers[i - 1].group != g) {
+            rows.push(Row::Group(g));
+        }
+        if !(known && s.panel.collapsed.contains(&g)) {
+            rows.push(Row::Layer(i));
+        }
+    }
+    rows
+}
+
+/// What's being renamed in the list: a layer (its painter id) or a group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Renaming {
+    Layer(u32),
+    Group(u32),
+    /// a colour of the palette shown, and the palette itself
+    Colour(usize),
+    Palette,
+}
+
+/// A layer being dragged in the list: which (its painter id), where the press was, whether
+/// it has moved far enough to be a drag.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LayerDrag {
+    layer: u32,
+    y0: f32,
+    moving: bool,
+}
+
+/// The blend modes as the menu names them (the current app's names).
+const BLENDS: [(brush::Blend, &str); 7] = [
+    (brush::Blend::Normal, "Normal"),
+    (brush::Blend::Multiply, "Multiply"),
+    (brush::Blend::Screen, "Screen"),
+    (brush::Blend::Overlay, "Overlay"),
+    (brush::Blend::Darken, "Darken"),
+    (brush::Blend::Lighten, "Lighten"),
+    (brush::Blend::Add, "Add (glow)"),
+];
+
+fn blend_name(b: brush::Blend) -> &'static str {
+    BLENDS.iter().find(|x| x.0 == b).map_or("Normal", |x| x.1)
+}
+
+const MERGE: &str = "M12 4v12 M6 10l6 6 6-6 M5 20h14";
+const MASK: &str = "M4 4h16v16H4Z M12 8a4 4 0 1 0 0.01 0Z";
+const CHEVRON_DOWN: &str = "M6 9l6 6 6-6";
+const CHEVRON_RIGHT: &str = "M9 6l6 6-6 6";
+const ADJUST: &str = "M12 4a8 8 0 1 0 0.01 0Z M12 4v16";
+/// How long between two clicks on a row makes a double-click (rename).
+const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// A small picture in a row: white behind it (the paper), the picture fitted in.
+fn row_picture(f: &mut Frame, key: &str, t: Option<&Thumb>, r: Rect, ring: bool) {
+    let th = f.theme();
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, hex(0xFFFFFF)).radius(5.0));
+    if let Some(t) = t {
+        let k = (r.w / t.w as f32).min(r.h / t.h as f32);
+        let (w, h) = (k * t.w as f32, k * t.h as f32);
+        let at = Rect::new(r.x + (r.w - w) / 2.0, r.y + (r.h - h) / 2.0, w, h);
+        f.picture(key, t.w, t.h, &t.px, at);
+    }
+    let (bw, bc) = if ring {
+        (2.0, t_ring())
+    } else {
+        (1.0, th.line)
+    };
+    f.put(
+        Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
+            .radius(5.0)
+            .border(bw, bc),
+    );
+}
+
+fn t_ring() -> [f32; 4] {
+    hex(0xE8492F)
+}
+
+/// Starts renaming (the field takes the keyboard when it's drawn).
+fn start_rename(s: &mut State, what: Renaming) {
+    s.panel.rename_draft = match what {
+        Renaming::Layer(id) => s
+            .sheet
+            .tracks
+            .iter()
+            .position(|t| t.layer == id)
+            .and_then(|i| s.layers.get(i))
+            .map_or_else(String::new, |l| l.name.clone()),
+        Renaming::Group(g) => s
+            .groups
+            .iter()
+            .find(|x| x.id == g)
+            .map_or_else(String::new, |x| x.name.clone()),
+        Renaming::Colour(j) => s.palette.get(j).map_or_else(String::new, |c| c.0.clone()),
+        Renaming::Palette => s.palette_name.clone(),
+    };
+    s.panel.renaming = Some(what);
+    s.panel.rename_focus = true;
+}
+
+/// The rename field in `r`, while `what` is renamed: Return or a click elsewhere keeps the
+/// name, Escape lets it go (an empty name changes nothing).
+fn rename_field(f: &mut Frame, s: &mut State, what: Renaming, r: Rect) {
+    let name = "panel/rename";
+    if std::mem::take(&mut s.panel.rename_focus) {
+        let n = s.panel.rename_draft.len();
+        f.focus(name, n);
+    }
+    let mut draft = std::mem::take(&mut s.panel.rename_draft);
+    f.row_in(r, 0.0, |f| {
+        f.text_field(name, &mut draft, "Name", r.w);
+    });
+    let done = f.typing() && f.take_key("Return", false);
+    let left = !f.typing();
+    if done || left {
+        f.unfocus();
+        s.panel.renaming = None;
+        let keep = done || !f.escaped();
+        let v: String = draft.trim().chars().take(60).collect();
+        if keep && !v.is_empty() {
+            match what {
+                Renaming::Layer(id) => {
+                    if let Some(i) = s.sheet.tracks.iter().position(|t| t.layer == id)
+                        && let Some(l) = s.layers.get_mut(i)
+                    {
+                        l.name = v;
+                    }
+                }
+                Renaming::Group(g) => {
+                    if let Some(x) = s.groups.iter_mut().find(|x| x.id == g) {
+                        x.name = v;
+                    }
+                }
+                Renaming::Colour(j) => s
+                    .actions
+                    .push(Action::Other(format!("Palette: rename {j} {v}"))),
+                Renaming::Palette => s
+                    .actions
+                    .push(Action::Other(format!("Palette: rename-palette {v}"))),
+            }
+        }
+    } else {
+        s.panel.rename_draft = draft;
+    }
+}
+
+/// A row's second line: what the layer is, and what's set on it.
+fn layer_note(s: &State, i: usize) -> String {
+    let l = &s.layers[i];
+    let what = if l.adjust {
+        "Adjustment layer"
+    } else if l.text {
+        "Text layer"
+    } else if l.lines {
+        "Line layer"
+    } else if l.kind == 'S' {
+        "Static layer"
+    } else {
+        "Cel layer"
+    };
+    // drawing together: whose it is
+    let shared = s.together.access.get(i).cloned().flatten();
+    let mut parts = vec![match &shared {
+        Some(a) if a.other.is_some() => a.other.unwrap_or_default().to_string(),
+        Some(a) if a.group.is_some() => format!(
+            "{} · in {}",
+            if a.mine {
+                "Yours".to_string()
+            } else {
+                format!("{}’s", a.owner)
+            },
+            a.group.clone().unwrap_or_default()
+        ),
+        Some(a) if a.mine => format!("Yours · {what}"),
+        Some(a) => format!("{}’s · {what}", a.owner),
+        None => what.to_string(),
+    }];
+    if l.blend != brush::Blend::Normal {
+        parts.push(blend_name(l.blend).to_string());
+    }
+    let o = s.sheet.tracks.get(i).map_or(1.0, |t| t.opacity);
+    if o < 0.995 {
+        parts.push(format!("{}%", (o * 100.0).round()));
+    }
+    if l.alpha_lock {
+        parts.push("Alpha lock".into());
+    }
+    if l.styled {
+        parts.push("Style".into());
+    }
+    if l.editing_mask {
+        parts.push("Painting the mask".into());
+    }
+    parts.join(" · ")
+}
+
 fn layers(f: &mut Frame, body: Rect, s: &mut State) {
     use crate::shell::engine::frames::ops;
     let t = f.theme();
     let n = s.layers.len();
+    // a group picked that's gone: the layer's settings again
+    if let Some(g) = s.panel.group
+        && !s.groups.iter().any(|x| x.id == g)
+    {
+        s.panel.group = None;
+    }
+    // F2 renames the active layer
+    if s.panel.renaming.is_none()
+        && !f.typing()
+        && f.take_key("F2", false)
+        && let Some(tr) = s.sheet.tracks.get(s.active_layer)
+    {
+        let id = tr.layer;
+        start_rename(s, Renaming::Layer(id));
+    }
     let mut y = body.y;
     y += heading(f, body.x, y, body.w, "Layers", &count(n, "layer")) + GAP;
     let b = Rect::new(body.x, body.bottom() - 40.0, body.w, 40.0);
@@ -773,26 +1122,74 @@ fn layers(f: &mut Frame, body: Rect, s: &mut State) {
     if dark_button(f, "panel/new-layer", b, "New layer") {
         s.actions.push(Action::NewLayer);
     }
-    // the active layer: duplicate, delete, move up and down, and its opacity
+    // the active layer: duplicate, delete, move up and down, merge down, its mask
+    let active = s.active_layer;
+    let al = s.layers.get(active).cloned().unwrap_or_default();
+    let bottom = active + 1 >= n;
+    let mask_op = if al.mask {
+        ops::EDIT_MASK
+    } else {
+        ops::ADD_MASK
+    };
     let bw = 36.0;
     let by = b.y - 8.0 - bw;
     let buttons = [
-        ("duplicate-layer", DUPLICATE, ops::DUPLICATE_LAYER),
-        ("delete-layer", TRASH, ops::DELETE_LAYER),
-        ("layer-up", UP, ops::LAYER_UP),
-        ("layer-down", DOWN, ops::LAYER_DOWN),
+        ("duplicate-layer", DUPLICATE, ops::DUPLICATE_LAYER, true),
+        ("delete-layer", TRASH, ops::DELETE_LAYER, n > 1),
+        ("layer-up", UP, ops::LAYER_UP, active > 0),
+        ("layer-down", DOWN, ops::LAYER_DOWN, !bottom),
+        (
+            "merge-down",
+            MERGE,
+            ops::MERGE_DOWN,
+            !bottom && !s.layers.get(active + 1).is_some_and(|l| l.adjust),
+        ),
+        ("mask", MASK, mask_op, true),
     ];
-    for (k, (name, path, op)) in buttons.into_iter().enumerate() {
+    for (k, (name, path, op, can)) in buttons.into_iter().enumerate() {
         let r = Rect::new(body.x + k as f32 * (bw + 6.0), by, bw, bw);
         hit!(s, r, "{name}");
-        if layer_icon(f, &format!("panel/{name}"), r, path, true, op) {
+        let tip = if op == ops::EDIT_MASK && al.editing_mask {
+            "Paint on the layer again"
+        } else {
+            op
+        };
+        if layer_icon(f, &format!("panel/{name}"), r, path, can, tip) && can {
             s.actions.push(Action::Other(op.to_string()));
         }
+        if op == ops::EDIT_MASK && al.editing_mask {
+            f.put(
+                Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
+                    .radius(8.0)
+                    .border(2.0, t_ring()),
+            );
+        }
     }
+    // the opacity: the picked group's, else the active layer's
     let sh = slider_height(f);
     let sr = Rect::new(body.x, by - GAP - sh, body.w, sh);
-    let active = s.active_layer;
-    if let Some(o) = s.sheet.tracks.get(active).map(|t| t.opacity) {
+    let picked_group = s
+        .panel
+        .group
+        .and_then(|g| s.groups.iter().position(|x| x.id == g));
+    if let Some(gi) = picked_group {
+        hit!(s, sr, "group-opacity");
+        let mut v = (s.groups[gi].opacity * 100.0).round();
+        let shown = format!("{v}%");
+        if slider(
+            f,
+            "panel/group-opacity",
+            sr,
+            &format!("Group opacity · {}", s.groups[gi].name),
+            &shown,
+            &mut v,
+            0.0,
+            100.0,
+            1.0,
+        ) {
+            s.groups[gi].opacity = v / 100.0;
+        }
+    } else if let Some(o) = s.sheet.tracks.get(active).map(|t| t.opacity) {
         hit!(s, sr, "layer-opacity");
         let mut v = (o * 100.0).round();
         let shown = format!("{v}%");
@@ -805,6 +1202,7 @@ fn layers(f: &mut Frame, body: Rect, s: &mut State) {
             &mut v,
             0.0,
             100.0,
+            1.0,
         ) && let Some(tr) = s.sheet.tracks.get_mut(active)
         {
             tr.opacity = v / 100.0;
@@ -812,119 +1210,376 @@ fn layers(f: &mut Frame, body: Rect, s: &mut State) {
     }
 
     let area = Rect::new(body.x, y, body.w, (sr.y - GAP - y).max(0.0));
-    let (row_h, gap) = (48.0, 4.0);
+    let (row_h, group_h, gap) = (48.0, 36.0, 4.0);
+    let rows = layer_rows(s);
+    let content: f32 = rows
+        .iter()
+        .map(|r| match r {
+            Row::Group(_) => group_h + gap,
+            Row::Layer(_) => row_h + gap,
+        })
+        .sum::<f32>()
+        - gap;
+    let p = f.pointer();
+    // a drag that ended: the layer goes where it was let go
+    if let Some(d) = s.panel.drag
+        && !p.down
+    {
+        s.panel.drag = None;
+        s.panel.drag_ended = d.moving;
+        if d.moving
+            && let Some(slot) = s.panel.drop_slot.take()
+            && let Some(from) = s.sheet.tracks.iter().position(|t| t.layer == d.layer)
+        {
+            let at = if slot > from { slot - 1 } else { slot };
+            // dropped next to a layer: it joins that layer's group
+            let by = s
+                .layers
+                .get(slot)
+                .or_else(|| s.layers.get(slot.wrapping_sub(1)));
+            let group = by.map_or(0, |l| l.group);
+            if at != from || group != s.layers[from].group {
+                s.actions.push(Action::Other(format!(
+                    "{}{} {} {}",
+                    ops::MOVE_LAYER_TO,
+                    d.layer,
+                    n - 1 - at,
+                    group
+                )));
+            }
+        }
+    }
+    let mut slot: Option<usize> = None;
     list(
         f,
         "panel/layers",
         area,
-        |_, _| n as f32 * (row_h + gap) - gap,
+        |_, _| content.max(0.0),
         |f, r| {
-            for i in 0..n {
-                let lr = Rect::new(r.x, r.y + i as f32 * (row_h + gap), r.w, row_h);
-                hit!(s, lr, "layer/{i}");
-                let res = f.interact(id(&format!("panel/layer/{i}")), lr);
-                if res.clicked {
-                    s.active_layer = i;
-                }
-                let on = s.active_layer == i;
-                if on {
-                    f.put(Quad::rect(lr.x, lr.y, lr.w, lr.h, PICKED).radius(12.0));
-                } else if res.hovered {
-                    f.put(Quad::rect(lr.x, lr.y, lr.w, lr.h, alpha(PICKED, 0.6)).radius(12.0));
-                }
-                let layer = s.layers[i].clone();
-                // its kind: C (a drawing per exposure) or S (static)
-                let k = 26.0;
-                let kr = Rect::new(lr.x + 12.0, lr.y + (row_h - k) / 2.0, k, k);
-                let (kbg, kfg) = if on { (t.ink, t.card) } else { (t.line, t.ink) };
-                f.put(Quad::rect(kr.x, kr.y, k, k, kbg).radius(8.0));
-                let kl = f.lay_out(
-                    &layer.kind.to_string(),
-                    &Style::body(12.0, kfg).weight(700),
-                    None,
-                );
-                f.put_text(
-                    &kl,
-                    kr.x + (k - kl.width) / 2.0,
-                    kr.y + (k - kl.height) / 2.0,
-                );
-                let what = if layer.kind == 'S' {
-                    "Static layer"
-                } else {
-                    "Cel layer"
-                };
-                // drawing together: whose it is
-                let shared = s.together.access.get(i).cloned().flatten();
-                let what = match &shared {
-                    Some(a) if a.other.is_some() => a.other.unwrap_or_default().to_string(),
-                    Some(a) if a.group.is_some() => format!(
-                        "{} · in {}",
-                        if a.mine {
-                            "Yours".to_string()
-                        } else {
-                            format!("{}’s", a.owner)
-                        },
-                        a.group.clone().unwrap_or_default()
-                    ),
-                    Some(a) if a.mine => format!("Yours · {what}"),
-                    Some(a) => format!("{}’s · {what}", a.owner),
-                    None => what.to_string(),
-                };
-                let ink = if layer.visible { t.ink } else { MUTED };
-                let name = f.lay_out(&layer.name, &Style::body(13.0, ink).weight(600), None);
-                let sub = f.lay_out(&what, &Style::body(12.0, MUTED), None);
-                let tx = kr.right() + 12.0;
-                let ty = lr.y + (row_h - name.height - sub.height) / 2.0;
-                f.put_text(&name, tx, ty);
-                f.put_text(&sub, tx, ty + name.height);
-                // the eye and the lock (after the row, so a press on them is theirs)
-                let eye = Rect::new(lr.right() - 8.0 - 30.0, lr.y + 9.0, 30.0, 30.0);
-                let lock = Rect::new(eye.x - 4.0 - 30.0, eye.y, 30.0, 30.0);
-                hit!(s, eye, "eye/{i}");
-                hit!(s, lock, "lock/{i}");
-                let (path, tip) = if layer.visible {
-                    (EYE, "Hide layer")
-                } else {
-                    (EYE_OFF, "Show layer")
-                };
-                if layer_icon(f, &format!("panel/eye/{i}"), eye, path, layer.visible, tip) {
-                    s.layers[i].visible = !layer.visible;
-                }
-                match shared {
-                    // someone else's shared layer: the lock asks to draw on it
-                    Some(a) if !a.can_draw => {
-                        let tip = if a.asked {
-                            "Asked: it's theirs to say yes"
-                        } else {
-                            "Ask to draw here"
-                        };
-                        if layer_icon(f, &format!("panel/lock/{i}"), lock, LOCK, true, tip)
-                            && !a.asked
-                        {
-                            s.actions.push(Action::Other(format!(
-                                "{}{}",
-                                crate::shell::engine::together::ops::ASK,
-                                a.lid
-                            )));
-                        }
+            let mut ry = r.y;
+            for row in &rows {
+                match *row {
+                    Row::Group(g) => {
+                        let gr = Rect::new(r.x, ry, r.w, group_h);
+                        ry += group_h + gap;
+                        group_row(f, s, g, gr);
                     }
-                    // a shared layer this app may draw on: open (the lock shows access)
-                    Some(_) => {}
-                    None => {
-                        let (path, tip) = if layer.locked {
-                            (LOCK, "Unlock layer")
-                        } else {
-                            (UNLOCKED, "Lock layer")
-                        };
-                        if layer_icon(f, &format!("panel/lock/{i}"), lock, path, layer.locked, tip)
-                        {
-                            s.layers[i].locked = !layer.locked;
+                    Row::Layer(i) => {
+                        let lr = Rect::new(r.x, ry, r.w, row_h);
+                        ry += row_h + gap;
+                        if slot.is_none() && p.y < lr.y + lr.h / 2.0 {
+                            slot = Some(i);
                         }
+                        layer_row(f, s, i, lr);
                     }
                 }
             }
+            // where a dragged layer would land
+            if let Some(d) = s.panel.drag
+                && d.moving
+            {
+                let at = slot.unwrap_or(n);
+                s.panel.drop_slot = Some(at);
+                let mut ly = r.y;
+                for row in &rows {
+                    let h = match row {
+                        Row::Group(_) => group_h,
+                        Row::Layer(i) => {
+                            if *i >= at {
+                                break;
+                            }
+                            row_h
+                        }
+                    };
+                    ly += h + gap;
+                }
+                let ly = (ly - gap / 2.0).min(r.y + content);
+                f.put(Quad::rect(r.x, ly - 1.5, r.w, 3.0, t.coral).radius(1.5));
+            }
         },
     );
+    // (the click a drag ends with isn't a click on a row)
+    s.panel.drag_ended = false;
+}
+
+/// A group's header: fold, name (double-click renames), its opacity, its eye. A click picks
+/// it (the slider is its opacity then); a right-click opens its menu.
+fn group_row(f: &mut Frame, s: &mut State, g: u32, gr: Rect) {
+    let t = f.theme();
+    let Some(gi) = s.groups.iter().position(|x| x.id == g) else {
+        return;
+    };
+    hit!(s, gr, "group/{g}");
+    let res = f.interact(id(&format!("panel/group/{g}")), gr);
+    context_menu(f, s, GROUP_MENU, gr, g as usize, res.context);
+    let picked = s.panel.group == Some(g);
+    if picked {
+        f.put(Quad::rect(gr.x, gr.y, gr.w, gr.h, paper()).radius(10.0));
+    } else if res.hovered {
+        f.put(Quad::rect(gr.x, gr.y, gr.w, gr.h, alpha(paper(), 0.6)).radius(10.0));
+    }
+    let grp = s.groups[gi].clone();
+    // the fold
+    let fr = Rect::new(gr.x + 4.0, gr.y + (gr.h - 28.0) / 2.0, 28.0, 28.0);
+    hit!(s, fr, "fold/{g}");
+    let folded = s.panel.collapsed.contains(&g);
+    let (path, tip) = if folded {
+        (CHEVRON_RIGHT, "Show the group's layers")
+    } else {
+        (CHEVRON_DOWN, "Fold the group")
+    };
+    if layer_icon(f, &format!("panel/fold/{g}"), fr, path, true, tip) {
+        if folded {
+            s.panel.collapsed.retain(|x| *x != g);
+        } else {
+            s.panel.collapsed.push(g);
+        }
+    } else if res.clicked {
+        let again = s
+            .panel
+            .last_click
+            .is_some_and(|(k, at)| k == -(g as i64) - 1 && at.elapsed() < DOUBLE_CLICK);
+        s.panel.last_click = Some((-(g as i64) - 1, std::time::Instant::now()));
+        s.panel.group = Some(g);
+        if again {
+            start_rename(s, Renaming::Group(g));
+        }
+    }
+    let eye = Rect::new(
+        gr.right() - 8.0 - 30.0,
+        gr.y + (gr.h - 30.0) / 2.0,
+        30.0,
+        30.0,
+    );
+    hit!(s, eye, "group-eye/{g}");
+    let (path, tip) = if grp.visible {
+        (EYE, "Hide group")
+    } else {
+        (EYE_OFF, "Show group")
+    };
+    if layer_icon(
+        f,
+        &format!("panel/group-eye/{g}"),
+        eye,
+        path,
+        grp.visible,
+        tip,
+    ) {
+        s.groups[gi].visible = !grp.visible;
+    }
+    let tx = fr.right() + 6.0;
+    let name_r = Rect::new(tx, gr.y + (gr.h - 30.0) / 2.0, eye.x - 8.0 - tx, 30.0);
+    if s.panel.renaming == Some(Renaming::Group(g)) {
+        rename_field(f, s, Renaming::Group(g), name_r);
+        return;
+    }
+    let ink = if grp.visible { t.ink } else { subtle() };
+    let name = f.lay_out(&grp.name, &Style::body(13.0, ink).weight(700), None);
+    f.put_text(&name, tx, gr.y + (gr.h - name.height) / 2.0);
+    if grp.opacity < 0.995 {
+        let o = f.lay_out(
+            &format!("{}%", (grp.opacity * 100.0).round()),
+            &Style::body(12.0, subtle()),
+            None,
+        );
+        f.put_text(&o, eye.x - 6.0 - o.width, gr.y + (gr.h - o.height) / 2.0);
+    }
+}
+
+/// A layer's row: its picture (and its mask's), name and what's set on it, eye and lock. A
+/// click makes it active (a double-click renames it), a press and move drags it, a
+/// right-click opens its menu.
+fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
+    use crate::shell::engine::frames::ops;
+    let t = f.theme();
+    let layer = s.layers[i].clone();
+    let lid = s.sheet.tracks.get(i).map_or(0, |t| t.layer);
+    // a group's layers sit in from its header; a clipped one further, with an arrow
+    let member = layer.group != 0 && s.groups.iter().any(|g| g.id == layer.group);
+    let inset = if member { 12.0 } else { 0.0 };
+    let lr = Rect::new(lr.x + inset, lr.y, lr.w - inset, lr.h);
+    hit!(s, lr, "layer/{i}");
+    let res = f.interact(id(&format!("panel/layer/{i}")), lr);
+    context_menu(f, s, LAYER_MENU, lr, i, res.context);
+    let p = f.pointer();
+    // a press starts a drag (once it moves); a click picks
+    if res.held && p.pressed && s.panel.drag.is_none() && lid != 0 {
+        s.panel.drag = Some(LayerDrag {
+            layer: lid,
+            y0: p.y,
+            moving: false,
+        });
+    }
+    if let Some(d) = &mut s.panel.drag
+        && d.layer == lid
+        && (p.y - d.y0).abs() > 6.0
+    {
+        d.moving = true;
+    }
+    let moved = s.panel.drag.is_some_and(|d| d.layer == lid && d.moving) || s.panel.drag_ended;
+    // Ctrl+click: what's on the layer selected (the current app's Ctrl+click on its picture),
+    // the active layer kept
+    if res.clicked && !moved && f.mods().ctrl {
+        s.actions
+            .push(Action::Other(format!("Select layer contents: {i}")));
+    } else if res.clicked && !moved {
+        let again = s
+            .panel
+            .last_click
+            .is_some_and(|(k, at)| k == lid as i64 && at.elapsed() < DOUBLE_CLICK);
+        s.panel.last_click = Some((lid as i64, std::time::Instant::now()));
+        s.panel.group = None;
+        // (a click on the layer whose mask is painted: back to its colour)
+        if layer.editing_mask && s.active_layer == i {
+            s.actions.push(Action::Other(ops::EDIT_MASK.into()));
+        }
+        s.active_layer = i;
+        if again {
+            start_rename(s, Renaming::Layer(lid));
+        }
+    }
+    let on = s.active_layer == i && s.panel.group.is_none();
+    let fill = if on {
+        paper()
+    } else if res.hovered {
+        alpha(paper(), 0.6)
+    } else {
+        [0.0; 4]
+    };
+    if fill[3] > 0.0 {
+        f.put(Quad::rect(lr.x, lr.y, lr.w, lr.h, fill).radius(12.0));
+    }
+    if s.panel.drag.is_some_and(|d| d.layer == lid && d.moving) {
+        f.put(
+            Quad::rect(lr.x, lr.y, lr.w, lr.h, [0.0; 4])
+                .radius(12.0)
+                .border(1.5, t.coral),
+        );
+    }
+    let mut x = lr.x + 8.0;
+    if layer.clip {
+        let a = f.lay_out("↳", &Style::body(14.0, subtle()).weight(700), None);
+        f.put_text(&a, x, lr.y + (lr.h - a.height) / 2.0);
+        x += 16.0;
+    }
+    // the picture: the drawing on this frame (an adjustment layer has none: its sign)
+    let (pw, ph) = (46.0, 30.0);
+    let pr = Rect::new(x, lr.y + (lr.h - ph) / 2.0, pw, ph);
+    hit!(s, pr, "thumb/{i}");
+    if layer.adjust {
+        f.put(Quad::rect(pr.x, pr.y, pr.w, pr.h, t.line).radius(5.0));
+        f.icon(
+            ADJUST,
+            pr.x + (pw - 18.0) / 2.0,
+            pr.y + (ph - 18.0) / 2.0,
+            18.0,
+            t.ink,
+        );
+    } else {
+        let d = s.sheet.tracks.get(i).map_or(0, |tr| tr.drawing_at(s.frame));
+        let th = s.sheet.thumbs.get(&d).filter(|_| d != 0);
+        row_picture(
+            f,
+            &format!("panel/thumb/{d}"),
+            th,
+            pr,
+            on && !layer.editing_mask && layer.mask,
+        );
+    }
+    x = pr.right() + 4.0;
+    // its mask: a click paints on it (or on the colour again)
+    if layer.mask {
+        let mr = Rect::new(x, pr.y, pw, ph);
+        hit!(s, mr, "mask/{i}");
+        let mres = f.interact(id(&format!("panel/mask/{i}")), mr);
+        row_picture(
+            f,
+            &format!("panel/mask/{lid}"),
+            s.mask_thumbs.get(&lid),
+            mr,
+            layer.editing_mask,
+        );
+        if mres.hovered {
+            f.tooltip(
+                id(&format!("panel/mask/{i}")),
+                if layer.editing_mask {
+                    "Painting the mask: click to paint the layer"
+                } else {
+                    "Mask: click to paint on it (black hides, white shows)"
+                },
+                mr,
+            );
+        }
+        if mres.clicked {
+            s.active_layer = i;
+            s.panel.group = None;
+            s.actions.push(Action::Other(ops::EDIT_MASK.into()));
+        }
+        x = mr.right() + 4.0;
+    }
+    let tx = x + 6.0;
+    // the eye and the lock (after the row, so a press on them is theirs)
+    let eye = Rect::new(lr.right() - 8.0 - 30.0, lr.y + 9.0, 30.0, 30.0);
+    let lock = Rect::new(eye.x - 4.0 - 30.0, eye.y, 30.0, 30.0);
+    let text_w = (lock.x - 4.0 - tx).max(0.0);
+    if s.panel.renaming == Some(Renaming::Layer(lid)) {
+        rename_field(
+            f,
+            s,
+            Renaming::Layer(lid),
+            Rect::new(tx, lr.y + (lr.h - 34.0) / 2.0, text_w, 34.0),
+        );
+    } else {
+        let ink = if layer.visible { t.ink } else { subtle() };
+        // (one line each, cut at the lock)
+        let name = f.lay_out(&layer.name, &Style::body(13.0, ink).weight(600), None);
+        let sub = f.lay_out(&layer_note(s, i), &Style::body(12.0, subtle()), None);
+        let ty = lr.y + (lr.h - name.height - sub.height) / 2.0;
+        let first = f.here();
+        f.put_text(&name, tx, ty);
+        f.put_text(&sub, tx, ty + name.height);
+        f.clip_from(first, Rect::new(tx, lr.y, text_w, lr.h));
+    }
+    hit!(s, eye, "eye/{i}");
+    hit!(s, lock, "lock/{i}");
+    let (path, tip) = if layer.visible {
+        (EYE, "Hide layer")
+    } else {
+        (EYE_OFF, "Show layer")
+    };
+    if layer_icon(f, &format!("panel/eye/{i}"), eye, path, layer.visible, tip) {
+        s.layers[i].visible = !layer.visible;
+    }
+    let shared = s.together.access.get(i).cloned().flatten();
+    match shared {
+        // someone else's shared layer: the lock asks to draw on it
+        Some(a) if !a.can_draw => {
+            let tip = if a.asked {
+                "Asked: it's theirs to say yes"
+            } else {
+                "Ask to draw here"
+            };
+            if layer_icon(f, &format!("panel/lock/{i}"), lock, LOCK, true, tip) && !a.asked {
+                s.actions.push(Action::Other(format!(
+                    "{}{}",
+                    crate::shell::engine::together::ops::ASK,
+                    a.lid
+                )));
+            }
+        }
+        // a shared layer this app may draw on: open (the lock shows access)
+        Some(_) => {}
+        None => {
+            let (path, tip) = if layer.locked {
+                (LOCK, "Unlock layer")
+            } else {
+                (UNLOCKED, "Lock layer")
+            };
+            if layer_icon(f, &format!("panel/lock/{i}"), lock, path, layer.locked, tip) {
+                s.layers[i].locked = !layer.locked;
+            }
+        }
+    }
 }
 
 // ---- Review notes ----
@@ -936,7 +1591,7 @@ fn note_text(f: &mut Frame, n: &Note, w: f32) -> (Laid, Laid, Laid) {
     let who = f.lay_out(&n.author, &Style::body(12.0, t.ink).weight(700), None);
     let at = f.lay_out(
         &format!(" · frame {}", n.frame + 1),
-        &Style::body(12.0, MUTED).weight(600),
+        &Style::body(12.0, subtle()).weight(600),
         None,
     );
     let mut st = Style::body(13.0, t.ink);
@@ -957,6 +1612,348 @@ fn picked_note(s: &State) -> Option<usize> {
         .or_else(|| s.notes.iter().position(|n| n.frame == s.frame))
 }
 
+// ---- the exposure sheet (Animate's Sheet tab) ----
+
+const SHEET_ROW: f32 = 22.0;
+
+/// The exposure sheet, as the current app's `XSheet`: the cut read down the page, a row a
+/// frame, the action and dialogue notes, then each layer (top first); a drawing's number
+/// where it starts, a line while it's held, × an empty cel. Click a cell; type a drawing
+/// number (Enter or ↓ on to the next frame; the layer's next number: a new drawing), X or
+/// Delete for an empty cel; the arrows move. A note cell's text goes in at the foot.
+fn sheet(f: &mut Frame, body: Rect, s: &mut State) {
+    use crate::shell::engine::frames::ops;
+    let t = f.theme();
+    let mut y = body.y;
+    let len = s.frames;
+    let rows = (len + 24).max(48);
+    y += heading(
+        f,
+        body.x,
+        y,
+        body.w,
+        "Exposure sheet",
+        &format!("{len} frames"),
+    ) + 8.0;
+
+    // the columns: frame number, action, dialogue, each drawn layer top first
+    let layers: Vec<usize> = (0..s.sheet.tracks.len())
+        .filter(|&i| s.layers.get(i).is_none_or(|l| !l.adjust))
+        .collect();
+    let fw = 34.0;
+    let lw = 40.0;
+    let note_w = ((body.w - fw - lw * layers.len() as f32) / 2.0).max(48.0);
+    let mut cols: Vec<(SheetCol, f32, String)> = vec![
+        (SheetCol::Action, note_w, "Action".into()),
+        (SheetCol::Dialogue, note_w, "Dialogue".into()),
+    ];
+    for &i in &layers {
+        let name = s.layers.get(i).map_or(String::new(), |l| l.name.clone());
+        cols.push((SheetCol::Layer(i), lw, name));
+    }
+    // the header row
+    let mut x = body.x + fw;
+    for (_, w, name) in &cols {
+        let l = f.lay_out(
+            &crate::shell::strips::ellipsize(name, ((*w / 7.0) as usize).max(3)),
+            &Style::body(11.0, subtle()).weight(700),
+            None,
+        );
+        f.put_text(&l, x + 4.0, y + (SHEET_ROW - l.height) / 2.0);
+        x += w;
+    }
+    y += SHEET_ROW;
+    // the foot: a note cell's text, or what the sheet says
+    let foot_h = t.control_height;
+    let foot_y = body.bottom() - foot_h;
+    let grid_h = (foot_y - 8.0 - y).max(SHEET_ROW);
+    let visible = ((grid_h / SHEET_ROW) as u32).max(1);
+    // keep the current frame in sight
+    let st = &mut s.panel.sheet;
+    if s.frame < st.top {
+        st.top = s.frame;
+    } else if s.frame >= st.top + visible {
+        st.top = s.frame + 1 - visible;
+    }
+    // the wheel over the grid scrolls it
+    let grid = Rect::new(body.x, y, body.w, grid_h);
+    let p = f.pointer();
+    if grid.contains(p.x, p.y) && p.scroll != 0.0 {
+        let by = (p.scroll / SHEET_ROW).round() as i64;
+        st.top = (st.top as i64 + by).clamp(0, rows.saturating_sub(visible) as i64) as u32;
+    }
+    let top = st.top;
+    let picked = st.col;
+    let cut = s.cuts.open_cut().clone();
+    for r in 0..visible.min(rows - top.min(rows)) {
+        let fr = top + r;
+        let ry = y + r as f32 * SHEET_ROW;
+        let current = fr == s.frame;
+        // every 12th frame (a half second at 24) a line, as on paper
+        if fr.is_multiple_of(12) && fr > 0 {
+            f.put(Quad::rect(body.x, ry, body.w, 1.0, alpha(t.ink, 0.25)));
+        }
+        if current {
+            f.put(Quad::rect(
+                body.x,
+                ry,
+                body.w,
+                SHEET_ROW,
+                alpha(t.coral, 0.12),
+            ));
+        }
+        let shade = if fr >= len { subtle() } else { t.ink };
+        let n = f.lay_out(&(fr + 1).to_string(), &Style::body(11.0, shade), None);
+        f.put_text(
+            &n,
+            body.x + fw - 6.0 - n.width,
+            ry + (SHEET_ROW - n.height) / 2.0,
+        );
+        let mut x = body.x + fw;
+        for (c, w, _) in &cols {
+            let cell = Rect::new(x, ry, *w, SHEET_ROW);
+            x += w;
+            let name = format!("panel/sheet/{fr}/{}", sheet_col_key(*c));
+            hit!(s, cell, "sheet {fr} {}", sheet_col_key(*c));
+            let res = f.interact(id(&name), cell);
+            if current && picked == Some(*c) {
+                f.put(
+                    Quad::rect(cell.x, cell.y, cell.w, cell.h, alpha(t.coral, 0.0))
+                        .radius(4.0)
+                        .border(1.5, t.coral),
+                );
+            }
+            let (text, held) = match c {
+                SheetCol::Action => (cut.action.get(&fr).cloned().unwrap_or_default(), false),
+                SheetCol::Dialogue => (cut.dialogue.get(&fr).cloned().unwrap_or_default(), false),
+                SheetCol::Layer(i) => sheet_cell(s, *i, fr),
+            };
+            if held {
+                f.put(Quad::rect(
+                    cell.x + cell.w / 2.0 - 0.75,
+                    cell.y,
+                    1.5,
+                    cell.h,
+                    alpha(t.ink, 0.5),
+                ));
+            } else if !text.is_empty() {
+                let l = f.lay_out(
+                    &crate::shell::strips::ellipsize(&text, ((*w / 6.5) as usize).max(2)),
+                    &Style::body(12.0, t.ink).weight(if matches!(c, SheetCol::Layer(_)) {
+                        700
+                    } else {
+                        400
+                    }),
+                    None,
+                );
+                let lx = if matches!(c, SheetCol::Layer(_)) {
+                    cell.x + (cell.w - l.width) / 2.0
+                } else {
+                    cell.x + 4.0
+                };
+                f.put_text(&l, lx, cell.y + (cell.h - l.height) / 2.0);
+            }
+            if res.clicked {
+                let st = &mut s.panel.sheet;
+                st.col = Some(*c);
+                st.typed.clear();
+                st.message.clear();
+                st.note = text.clone();
+                if let SheetCol::Layer(i) = c {
+                    s.active_layer = *i;
+                }
+                s.frame = fr;
+                s.actions.push(Action::GoToFrame(fr));
+                crate::shell::engine::frames::derive(s);
+            }
+        }
+    }
+
+    // the foot: a note cell's field, else what's typed or said
+    let col = s.panel.sheet.col;
+    match col {
+        Some(c @ (SheetCol::Action | SheetCol::Dialogue)) => {
+            let label = if c == SheetCol::Action {
+                "action"
+            } else {
+                "dialogue"
+            };
+            let bw = 64.0;
+            let mut draft = std::mem::take(&mut s.panel.sheet.note);
+            f.row_in(Rect::new(body.x, foot_y, body.w, foot_h), 6.0, |f| {
+                f.text_field(
+                    "panel/sheet-note",
+                    &mut draft,
+                    "A note on this frame",
+                    body.w - bw - 6.0,
+                );
+            });
+            let br = Rect::new(body.right() - bw, foot_y, bw, foot_h);
+            hit!(s, br, "sheet write");
+            if dark_button(f, "panel/sheet-write", br, "Write") {
+                s.actions.push(Action::Other(format!(
+                    "{}{label} {} {}",
+                    ops::SET_NOTE,
+                    s.frame,
+                    draft.trim()
+                )));
+            }
+            s.panel.sheet.note = draft;
+        }
+        _ => {
+            let st = &s.panel.sheet;
+            let say = if !st.message.is_empty() {
+                st.message.clone()
+            } else if !st.typed.is_empty() {
+                format!("Drawing {} · Enter to write it", st.typed)
+            } else if col.is_some() {
+                "Type a drawing number, or X for an empty cel".into()
+            } else {
+                "Click a cell to write on the sheet".into()
+            };
+            let l = f.lay_out(&say, &Style::body(12.0, subtle()).weight(600), None);
+            f.put_text(&l, body.x, foot_y + (foot_h - l.height) / 2.0);
+        }
+    }
+
+    // its keys, while a layer cell is picked (not while typing in a field)
+    if let Some(SheetCol::Layer(li)) = col
+        && !f.typing()
+    {
+        for d in 0..10 {
+            if f.take_key(&d.to_string(), false) && s.panel.sheet.typed.len() < 4 {
+                s.panel.sheet.typed.push(char::from(b'0' + d as u8));
+            }
+        }
+        // X, Delete, or Backspace with nothing typed: an empty cel, and on to the next frame
+        // (as the current app's sheet)
+        let mut write: Option<String> = None;
+        let mut emptied = false;
+        if f.take_key("BackSpace", false) && s.panel.sheet.typed.pop().is_none() {
+            emptied = true;
+        }
+        if f.take_key("x", false) || f.take_key("Delete", false) {
+            emptied = true;
+        }
+        if emptied {
+            s.panel.sheet.typed.clear();
+            write = Some("x".into());
+        }
+        let enter = f.take_key("Return", false);
+        let down = f.take_key("Down", false);
+        if (enter || down) && !s.panel.sheet.typed.is_empty() {
+            let w = std::mem::take(&mut s.panel.sheet.typed);
+            // ("0" alone: an empty cel)
+            write = Some(if w.trim_start_matches('0').is_empty() {
+                "x".into()
+            } else {
+                w
+            });
+        }
+        // (a number it can't write keeps the sheet on this frame)
+        let mut refused = false;
+        if let Some(w) = write {
+            let numbers = s
+                .sheet
+                .tracks
+                .get(li)
+                .map(|t| t.drawing_numbers())
+                .unwrap_or_default();
+            let known = numbers.len();
+            let ok = w == "x" || w.parse::<usize>().is_ok_and(|n| n >= 1 && n <= known + 1);
+            if ok {
+                s.panel.sheet.message.clear();
+                s.actions
+                    .push(Action::Other(format!("{}{} {w}", ops::SET_KEY, s.frame)));
+            } else {
+                refused = true;
+                let name = s.layers.get(li).map_or("", |l| l.name.as_str());
+                s.panel.sheet.message = if known > 0 {
+                    format!(
+                        "{name} has drawings 1–{known} here. Type {} for a new one.",
+                        known + 1
+                    )
+                } else {
+                    format!("Type 1 for {name}'s first drawing.")
+                };
+            }
+        }
+        // the arrows move about the sheet (Enter / ↓ after writing: on to the next frame)
+        let step = |s: &mut State, df: i64| {
+            let f2 = (s.frame as i64 + df).clamp(0, rows as i64 - 1) as u32;
+            s.frame = f2;
+            s.actions.push(Action::GoToFrame(f2));
+            crate::shell::engine::frames::derive(s);
+        };
+        if (enter || down || emptied) && !refused {
+            step(s, 1);
+        }
+        if f.take_key("Up", false) {
+            step(s, -1);
+        }
+        let pos = layers.iter().position(|&i| i == li);
+        if f.take_key("Left", false) {
+            let c = match pos {
+                Some(0) | None => SheetCol::Dialogue,
+                Some(k) => SheetCol::Layer(layers[k - 1]),
+            };
+            s.panel.sheet.col = Some(c);
+            if let SheetCol::Layer(i) = c {
+                s.active_layer = i;
+            }
+        }
+        if f.take_key("Right", false)
+            && let Some(k) = pos
+            && k + 1 < layers.len()
+        {
+            s.panel.sheet.col = Some(SheetCol::Layer(layers[k + 1]));
+            s.active_layer = layers[k + 1];
+        }
+        if f.take_key("Escape", false) {
+            s.panel.sheet.col = None;
+            s.panel.sheet.typed.clear();
+        }
+    }
+}
+
+fn sheet_col_key(c: SheetCol) -> String {
+    match c {
+        SheetCol::Action => "action".into(),
+        SheetCol::Dialogue => "dialogue".into(),
+        SheetCol::Layer(i) => format!("layer{i}"),
+    }
+}
+
+/// What a layer's cell shows on a frame: its text (a drawing's number where it starts, ×
+/// an empty cel, S a static layer's first frame) and whether it's a held frame (a line).
+fn sheet_cell(s: &State, li: usize, fr: u32) -> (String, bool) {
+    let Some(t) = s.sheet.tracks.get(li) else {
+        return (String::new(), false);
+    };
+    if t.kind == 'S' {
+        if fr >= s.frames || t.static_drawing() == 0 {
+            return (String::new(), false);
+        }
+        return if fr == 0 {
+            ("S".into(), false)
+        } else {
+            (String::new(), true)
+        };
+    }
+    let Some((i, start)) = t.at(fr) else {
+        return (String::new(), false);
+    };
+    let d = t.cels[i].drawing;
+    if start != fr {
+        return (String::new(), d != 0);
+    }
+    if d == 0 {
+        return ("×".into(), false);
+    }
+    let n = t.drawing_numbers().get(&d).copied();
+    (n.map_or("?".into(), |n| n.to_string()), false)
+}
+
 fn notes(f: &mut Frame, body: Rect, s: &mut State) {
     let t = f.theme();
     let mut y = body.y;
@@ -969,7 +1966,7 @@ fn notes(f: &mut Frame, body: Rect, s: &mut State) {
     let row_y = body.bottom() - row_h;
     let lab = f.lay_out(
         &format!("Add a note at frame {}", s.frame + 1),
-        &Style::body(12.0, MUTED).weight(600),
+        &Style::body(12.0, subtle()).weight(600),
         None,
     );
     let lab_y = row_y - 6.0 - lab.height;
@@ -1037,11 +2034,11 @@ fn notes(f: &mut Frame, body: Rect, s: &mut State) {
                 }
                 let on = picked == Some(i) || res.clicked;
                 let bg = if on {
-                    NOTE_PICKED
+                    note()
                 } else if res.hovered {
-                    mix(PICKED, t.line, 0.4)
+                    mix(paper(), t.line, 0.4)
                 } else {
-                    PICKED
+                    paper()
                 };
                 f.put(Quad::rect(nr.x, nr.y, nr.w, nr.h, bg).radius(14.0));
                 // the author's colour, with the note's number
@@ -1077,35 +2074,27 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             .collect()
     };
     match name {
-        BRUSH_MENU => Some((
-            s.brushes.get(i)?.clone(),
-            it(&[
-                ("Edit brush…", ""),
-                ("Duplicate", ""),
-                ("Rename…", ""),
-                ("-", ""),
-                ("Add to favourites", "☆"),
-                ("Export brush…", ""),
-                ("-", ""),
-                ("Delete", ""),
-            ]),
-        )),
         COLOUR_MENU => {
             let (name, c) = s.palette.get(i)?;
             Some((
                 format!("{name} · {}", hex_name(*c)),
                 it(&[
-                    ("Edit colour…", ""),
+                    ("Make it the colour you’re painting with", ""),
                     ("Rename…", ""),
-                    ("Swap it everywhere…", ""),
                     ("-", ""),
-                    ("Select every area with it", ""),
-                    ("Lock this colour", ""),
-                    ("-", ""),
-                    ("Copy hex code", ""),
                     ("Delete", ""),
                 ]),
             ))
+        }
+        PALETTE_MENU => {
+            let mut items = it(&[
+                ("Add the colour you’re painting with", ""),
+                ("New palette", ""),
+                ("Rename palette…", ""),
+                ("Palette from a picture…", ""),
+            ]);
+            items.extend(it(&[("-", ""), ("Delete palette", "")]));
+            Some((s.palette_name.clone(), items))
         }
         NOTE_MENU => {
             let n = s.notes.get(i)?;
@@ -1114,7 +2103,209 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             items.extend(it(&[("-", ""), ("Copy link", ""), ("Delete", "")]));
             Some((format!("Note {} · {}", i + 1, n.author), items))
         }
+        LAYER_MENU => {
+            let l = s.layers.get(i)?;
+            let n = s.layers.len();
+            let tick = |on: bool| if on { "✓" } else { "" }.to_string();
+            let mut items = it(&[("Rename…", "F2"), ("Duplicate", "")]);
+            // (not the bottom layer, nor into an adjustment layer)
+            if i + 1 < n && !s.layers[i + 1].adjust {
+                items.push(("Merge down".into(), String::new()));
+            }
+            items.push(("-".into(), String::new()));
+            items.push((
+                format!("Blend mode: {}…", blend_name(l.blend)),
+                String::new(),
+            ));
+            let stage = s
+                .sheet
+                .tracks
+                .get(i)
+                .and_then(|t| s.stages.get(&t.layer))
+                .and_then(|st| {
+                    crate::shell::engine::frames::STAGE_NAMES
+                        .iter()
+                        .find(|(k, _)| k == st)
+                })
+                .map_or("none", |(_, n)| *n);
+            items.push((format!("Stage: {stage}…"), String::new()));
+            // a layer to trace this one on, in each later stage
+            for st in crate::shell::engine::frames::trace_stages_of(s, i) {
+                items.push((crate::shell::engine::frames::trace_item(st), String::new()));
+            }
+            if i + 1 < n {
+                items.push(("Clip to below".into(), tick(l.clip)));
+            }
+            if !l.adjust {
+                items.push(("Alpha lock".into(), tick(l.alpha_lock)));
+            }
+            items.push(("-".into(), String::new()));
+            if l.mask {
+                items.push(("Paint on the mask".into(), tick(l.editing_mask)));
+                items.extend(it(&[("Apply mask", ""), ("Delete mask", "")]));
+            } else {
+                items.push(("Add mask".into(), String::new()));
+            }
+            // a text or line layer made plain pixels (the current app's Rasterize /
+            // Convert to pixels)
+            if l.text {
+                items.push(("Rasterize".into(), String::new()));
+            } else if l.lines {
+                items.push(("Convert to pixels".into(), String::new()));
+            }
+            items.push(("-".into(), String::new()));
+            items.push(("New line layer".into(), String::new()));
+            if l.group != 0 && s.groups.iter().any(|g| g.id == l.group) {
+                items.push(("Leave group".into(), String::new()));
+            } else {
+                items.push(("New group".into(), String::new()));
+            }
+            if n > 1 {
+                items.push(("-".into(), String::new()));
+                items.push(("Delete layer".into(), String::new()));
+            }
+            Some((l.name.clone(), items))
+        }
+        GROUP_MENU => {
+            let g = s.groups.iter().find(|g| g.id as usize == i)?;
+            let mut items = it(&[
+                ("Rename…", ""),
+                ("Move group up", ""),
+                ("Move group down", ""),
+                ("-", ""),
+                ("Ungroup", ""),
+                ("Merge group", ""),
+            ]);
+            // (not when it holds every layer: there'd be none left)
+            if s.layers.iter().any(|l| l.group != g.id) {
+                items.extend(it(&[("-", ""), ("Delete group", "")]));
+            }
+            Some((format!("Group · {}", g.name), items))
+        }
+        STAGE_MENU => {
+            let l = s.layers.get(i)?;
+            let now = s.sheet.tracks.get(i).and_then(|t| s.stages.get(&t.layer));
+            let tick = |on: bool| if on { "✓" } else { "" }.to_string();
+            let mut items: Vec<(String, String)> = crate::shell::engine::frames::STAGE_NAMES
+                .iter()
+                .map(|(k, n)| (n.to_string(), tick(now.is_some_and(|x| x == k))))
+                .collect();
+            items.push(("No stage (every view)".into(), tick(now.is_none())));
+            items.push(("-".into(), String::new()));
+            items.push(("Sort layers into stages".into(), String::new()));
+            Some((format!("Stage · {}", l.name), items))
+        }
+        BLEND_MENU => {
+            let l = s.layers.get(i)?;
+            let items = BLENDS
+                .iter()
+                .map(|(b, name)| {
+                    (
+                        name.to_string(),
+                        if *b == l.blend { "✓" } else { "" }.to_string(),
+                    )
+                })
+                .collect();
+            Some((format!("Blend mode · {}", l.name), items))
+        }
         _ => None,
+    }
+}
+
+/// What a layer's or group's menu item does.
+fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &str) {
+    use crate::shell::engine::frames::ops;
+    let op = |s: &mut State, o: &str| s.actions.push(Action::Other(o.to_string()));
+    if name == GROUP_MENU {
+        let g = i as u32;
+        match item {
+            "Rename…" => start_rename(s, Renaming::Group(g)),
+            "Move group up" => op(s, &ops::group_op(ops::GROUP_UP, g)),
+            "Move group down" => op(s, &ops::group_op(ops::GROUP_DOWN, g)),
+            "Ungroup" => op(s, &ops::group_op(ops::UNGROUP, g)),
+            "Merge group" => op(s, &ops::group_op(ops::MERGE_GROUP, g)),
+            "Delete group" => op(s, &ops::group_op(ops::DELETE_GROUP, g)),
+            _ => {}
+        }
+        return;
+    }
+    if i >= s.layers.len() {
+        return;
+    }
+    // (about this layer: it becomes the active one first)
+    s.active_layer = i;
+    s.panel.group = None;
+    if name == BLEND_MENU {
+        if let Some((b, _)) = BLENDS.iter().find(|(_, n)| *n == item) {
+            s.layers[i].blend = *b;
+        }
+        return;
+    }
+    if name == STAGE_MENU {
+        use crate::shell::engine::frames::STAGE_NAMES;
+        if item == ops::SORT_STAGES {
+            op(s, ops::SORT_STAGES);
+        } else if let Some((k, _)) = STAGE_NAMES.iter().find(|(_, n)| *n == item) {
+            op(s, &format!("{}{k}", ops::SET_STAGE));
+        } else if item.starts_with("No stage") {
+            op(s, &format!("{}none", ops::SET_STAGE));
+        }
+        return;
+    }
+    match item {
+        "Rename…" => {
+            if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {
+                start_rename(s, Renaming::Layer(id));
+            }
+        }
+        "Duplicate" => op(s, ops::DUPLICATE_LAYER),
+        t if t.starts_with("New ") && t.ends_with(" layer from this") => {
+            use crate::shell::engine::frames::{STAGE_NAMES, trace_item};
+            if let Some((k, _)) = STAGE_NAMES.iter().find(|(k, _)| trace_item(k) == t) {
+                op(s, &format!("{}{k}", ops::TRACE));
+            }
+        }
+        "Merge down" => op(s, ops::MERGE_DOWN),
+        "Clip to below" => s.layers[i].clip = !s.layers[i].clip,
+        "Alpha lock" => s.layers[i].alpha_lock = !s.layers[i].alpha_lock,
+        "Paint on the mask" => op(s, ops::EDIT_MASK),
+        "Apply mask" => op(s, ops::APPLY_MASK),
+        "Delete mask" => op(s, ops::DELETE_MASK),
+        "Add mask" => op(s, ops::ADD_MASK),
+        "New group" => op(s, ops::NEW_GROUP),
+        "New line layer" => op(s, "Layer: new line layer"),
+        "Rasterize" | "Convert to pixels" => op(s, "Layer: to pixels"),
+        "Leave group" => op(s, ops::LEAVE_GROUP),
+        "Delete layer" => op(s, ops::DELETE_LAYER),
+        st if st.starts_with("Stage:") => {
+            // the stages, where this menu was
+            let p = f.pointer();
+            s.panel.menu_for = i;
+            let sc = s.panel.screen;
+            let (w, h) = (220.0, 12.0 + 26.0 + 32.0 * 10.0 + 9.0);
+            let x = p.x.min(sc.right() - 8.0 - w).max(sc.x);
+            let y = p.y.min(sc.bottom() - 8.0 - h).max(sc.y);
+            f.open(STAGE_MENU, x, y);
+            #[cfg(test)]
+            {
+                s.panel.menu_at = Rect::new(x, y, w, h);
+            }
+        }
+        b if b.starts_with("Blend mode") => {
+            // the blend modes, where this menu was
+            let p = f.pointer();
+            s.panel.menu_for = i;
+            let sc = s.panel.screen;
+            let (w, h) = (200.0, 12.0 + 26.0 + 32.0 * BLENDS.len() as f32);
+            let x = p.x.min(sc.right() - 8.0 - w).max(sc.x);
+            let y = p.y.min(sc.bottom() - 8.0 - h).max(sc.y);
+            f.open(BLEND_MENU, x, y);
+            #[cfg(test)]
+            {
+                s.panel.menu_at = Rect::new(x, y, w, h);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -1170,7 +2361,16 @@ fn context_menu(f: &mut Frame, s: &mut State, name: &str, r: Rect, i: usize, con
 
 fn menus(f: &mut Frame, s: &mut State) {
     let i = s.panel.menu_for;
-    for name in [BRUSH_MENU, COLOUR_MENU, NOTE_MENU] {
+    crate::shell::brushes_ui::brush_menu(f, s);
+    for name in [
+        COLOUR_MENU,
+        PALETTE_MENU,
+        NOTE_MENU,
+        LAYER_MENU,
+        GROUP_MENU,
+        BLEND_MENU,
+        STAGE_MENU,
+    ] {
         if !f.is_open(name) {
             continue;
         }
@@ -1192,12 +2392,32 @@ fn menus(f: &mut Frame, s: &mut State) {
         }) else {
             continue;
         };
-        if name == NOTE_MENU && item.starts_with("Jump to frame") {
+        if [LAYER_MENU, GROUP_MENU, BLEND_MENU, STAGE_MENU].contains(&name) {
+            layer_menu_picked(f, s, name, i, &item);
+        } else if name == COLOUR_MENU || name == PALETTE_MENU {
+            let act = match item.as_str() {
+                "Make it the colour you’re painting with" => format!("Palette: set {i}"),
+                "Rename…" => {
+                    start_rename(s, Renaming::Colour(i));
+                    continue;
+                }
+                "Delete" => format!("Palette: remove {i}"),
+                "Add the colour you’re painting with" => "Palette: add".into(),
+                "New palette" => "Palette: new".into(),
+                "Rename palette…" => {
+                    start_rename(s, Renaming::Palette);
+                    continue;
+                }
+                "Palette from a picture…" => crate::shell::engine::files::PALETTE_PICTURE.into(),
+                "Delete palette" => "Palette: delete".into(),
+                _ => continue,
+            };
+            s.actions.push(Action::Other(act));
+        } else if name == NOTE_MENU && item.starts_with("Jump to frame") {
             s.panel.note = Some(i);
             s.actions.push(Action::GoToFrame(s.notes[i].frame));
         } else {
             let what = match name {
-                BRUSH_MENU => s.brushes[i].clone(),
                 COLOUR_MENU => s.palette[i].0.clone(),
                 _ => format!("note {}", i + 1),
             };
@@ -1258,8 +2478,8 @@ pub fn hex_name(c: [f32; 4]) -> String {
 mod tests {
     use super::*;
     use crate::shell::layout;
-    use pencilpilot_gpu::{DmabufImage, Error, Gpu, Renderer2d};
-    use pencilpilot_ui::ui::Ui;
+    use krayumi_gpu::{DmabufImage, Error, Gpu, Renderer2d};
+    use krayumi_ui::ui::Ui;
 
     const W: f32 = 1440.0;
     const H: f32 = 900.0;
@@ -1321,12 +2541,18 @@ mod tests {
                 .panel
                 .hits
                 .iter()
+                .chain(&self.s.panel.picker.hits)
                 .find(|(n, _)| n == name)
                 .unwrap_or_else(|| panic!("{name} isn't drawn"))
                 .1
         }
         fn shown(&self, name: &str) -> bool {
-            self.s.panel.hits.iter().any(|(n, _)| n == name)
+            self.s
+                .panel
+                .hits
+                .iter()
+                .chain(&self.s.panel.picker.hits)
+                .any(|(n, _)| n == name)
         }
         fn click_at(&mut self, x: f32, y: f32) {
             self.ui.pointer_moved(x, y);
@@ -1368,7 +2594,10 @@ mod tests {
     fn tabs_follow_the_workspace() {
         let names = |w| tabs_for(w).iter().map(|t| t.0).collect::<Vec<_>>();
         assert_eq!(names(Workspace::Draw), ["Brushes", "Colour", "Layer"]);
-        assert_eq!(names(Workspace::Animate), ["Colour", "Brushes", "Layer"]);
+        assert_eq!(
+            names(Workspace::Animate),
+            ["Colour", "Brushes", "Layer", "Sheet"]
+        );
         assert_eq!(names(Workspace::Colour), ["Colour", "Brushes", "Layer"]);
         assert!(names(Workspace::Review).is_empty());
         let mut s = State::demo();
@@ -1404,10 +2633,13 @@ mod tests {
             !h.pass(),
             "the pointer over nothing that reacts: nothing drawn"
         );
-        assert!(h.shown("field") && !h.shown("brush/0"));
+        assert!(h.shown("field") && !h.shown("brush/deevad-2b-pencil"));
         h.click("tab/1");
         assert_eq!(h.s.panel_tab[Workspace::Animate.index()], 1);
-        assert!(h.shown("brush/0"), "Brushes shows its brushes");
+        assert!(
+            h.shown("brush/deevad-2b-pencil"),
+            "Brushes shows its brushes"
+        );
         assert!(!h.shown("field"));
         h.click("tab/2");
         assert!(h.shown("layer/0"), "Layer shows the layers");
@@ -1424,14 +2656,32 @@ mod tests {
 
     #[test]
     fn a_brush_picks_and_the_size_follows() {
+        use crate::shell::engine::brushes as br;
         let Some(mut h) = harness(Workspace::Draw) else {
             return;
         };
-        assert_eq!(h.s.brush, 0);
-        h.click("brush/3");
-        assert_eq!(h.s.brush, 3, "Marker picked");
-        assert_eq!(h.s.brush_size, 18.0, "its size");
-        // drag the size slider to its end
+        assert_eq!(h.s.brush_id, br::DEFAULT_BRUSH);
+        // the picked brush's category shows: every pencil in it
+        assert_eq!(h.s.panel.picker.category, "pencils");
+        let pencils = br::in_category("pencils").count();
+        assert!(
+            h.s.panel.picker.hits.len() >= 8.min(pencils),
+            "the grid shows pencils"
+        );
+        h.save("panel-brushes");
+        // a search finds brushes in every category
+        h.s.panel.picker.query = "quick marker".into();
+        h.pass();
+        h.pass();
+        assert!(
+            h.shown("brush/aotz-040-marker"),
+            "the search found the Quick marker"
+        );
+        h.click("brush/aotz-040-marker");
+        assert_eq!(h.s.brush_id, "aotz-040-marker", "Quick marker picked");
+        assert_eq!(h.s.settings.recent_brushes[0], "aotz-040-marker");
+        assert_eq!(h.s.brush_scale, 1.0, "one size for every brush");
+        // drag the size slider to its end: the largest size
         let r = h.at("size");
         let y = r.bottom() - 10.0;
         h.ui.pointer_moved(r.x + 20.0, y);
@@ -1442,12 +2692,64 @@ mod tests {
         h.pass();
         h.ui.pointer_button(false);
         h.pass();
-        assert_eq!(h.s.brush_size, 60.0);
-        // and the brush keeps it
-        h.click("brush/0");
-        assert_eq!(h.s.brush_size, 6.0, "the pencil's own size");
-        h.click("brush/3");
-        assert_eq!(h.s.brush_size, 60.0);
+        assert_eq!(h.s.brush_scale, br::SIZE_TOP);
+        // with each brush remembering its own size, the pencil comes back at its own
+        h.s.settings.per_brush_size = true;
+        h.s.panel.picker.query = "2B".into();
+        h.pass();
+        h.pass();
+        h.click("brush/deevad-2b-pencil");
+        assert_eq!(h.s.brush_scale, br::SIZE_TOP, "nothing kept for it yet");
+        h.s.brush_scale = 2.0;
+        h.s.panel.picker.query = "quick marker".into();
+        h.pass();
+        h.pass();
+        h.click("brush/aotz-040-marker");
+        assert_eq!(h.s.brush_scale, br::SIZE_TOP, "the marker's own");
+        h.s.panel.picker.query = "2B".into();
+        h.pass();
+        h.pass();
+        h.click("brush/deevad-2b-pencil");
+        assert_eq!(h.s.brush_scale, 2.0, "the pencil's own");
+        // the Eraser picks its own brush
+        h.s.tool = crate::state::Tool::Eraser;
+        h.s.panel.picker.query = "thin hard".into();
+        h.pass();
+        h.pass();
+        h.click("brush/deevad-thin-hard-eraser");
+        assert_eq!(h.s.eraser_id, "deevad-thin-hard-eraser");
+        assert_eq!(h.s.brush_id, "deevad-2b-pencil");
+    }
+
+    #[test]
+    fn categories_favourites_and_recent() {
+        use crate::shell::engine::brushes as br;
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        // the category menu
+        let b = h.ui.overlay_open();
+        assert!(!b);
+        h.s.panel.picker.category = "inks".into();
+        h.pass();
+        h.pass();
+        let inks: Vec<_> = br::in_category("inks").take(3).map(|b| b.id).collect();
+        assert!(h.shown(&format!("brush/{}", inks[0])));
+        assert!(!h.shown("brush/deevad-2b-pencil"));
+        // the star keeps one in Favourites
+        let r = h.at(&format!("brush/{}", inks[1]));
+        h.click_at(r.x + 54.0, r.y + 10.0);
+        assert!(br::is_favourite(&h.s, inks[1]), "starred");
+        assert_eq!(h.s.brush_id, br::DEFAULT_BRUSH, "the star doesn't pick it");
+        h.s.panel.picker.category = "favourites".into();
+        h.pass();
+        h.pass();
+        assert_eq!(h.s.panel.picker.hits.len(), 1, "only the favourite shows");
+        h.click(&format!("brush/{}", inks[1]));
+        h.s.panel.picker.category = "recent".into();
+        h.pass();
+        h.pass();
+        assert!(h.shown(&format!("brush/{}", inks[1])), "and in Recent");
     }
 
     #[test]
@@ -1492,11 +2794,12 @@ mod tests {
         let post = h.at("post");
         h.click_at(post.x - 60.0, post.y + post.h / 2.0);
         for c in ["O", "k"] {
-            h.ui.key(pencilpilot_ui::ui::Key {
+            h.ui.key(krayumi_ui::ui::Key {
                 name: c.into(),
                 text: Some(c.into()),
                 ctrl: false,
                 shift: false,
+                alt: false,
             });
         }
         h.pass();
@@ -1512,23 +2815,23 @@ mod tests {
         let Some(mut h) = harness(Workspace::Draw) else {
             return;
         };
-        // a brush: Duplicate
-        h.right_click("brush/1");
+        // a brush: Add to favourites
+        h.right_click("brush/deevad-4h-pencil");
         assert!(h.ui.overlay_open(), "the brush's menu opened");
         h.save("panel-brush-menu");
-        let m = h.s.panel.menu_at;
-        assert!(m.right() <= W, "the menu stays in the window: {m:?}");
-        let items = ["Edit brush…", "Duplicate"];
-        h.click_at(m.x + 30.0, entry_y(m.y, &items, "Duplicate"));
+        let (mx, my) = h.s.panel.picker.menu_at;
+        assert!(mx + 160.0 <= W, "the menu stays in the window: {mx}");
+        let items = crate::shell::brushes_ui::menu_items(&h.s, "deevad-4h-pencil");
+        assert_eq!(items, ["Add to favourites", "Duplicate"]);
+        h.click_at(mx + 30.0, entry_y(my, &items, "Add to favourites"));
         assert!(!h.ui.overlay_open(), "picking closed it");
+        assert_eq!(h.s.settings.favourite_brushes, ["deevad-4h-pencil"]);
         assert_eq!(
-            h.s.actions,
-            [Action::Other("Duplicate (Rough pencil)".into())]
+            h.s.brush_id, "deevad-2b-pencil",
+            "nothing under the menu was picked"
         );
-        assert_eq!(h.s.brush, 0, "nothing under the menu was picked");
-        h.s.actions.clear();
 
-        // a palette colour: Lock this colour
+        // a palette colour: made the colour painted with
         h.click("tab/1");
         h.right_click("swatch/6");
         assert!(h.ui.overlay_open(), "the colour's menu opened");
@@ -1536,18 +2839,13 @@ mod tests {
         let m = h.s.panel.menu_at;
         assert!(m.right() <= W, "the menu stays in the window: {m:?}");
         let items = [
-            "Edit colour…",
+            "Make it the colour you’re painting with",
             "Rename…",
-            "Swap it everywhere…",
             "-",
-            "Select every area with it",
-            "Lock this colour",
+            "Delete",
         ];
-        h.click_at(m.x + 30.0, entry_y(m.y, &items, "Lock this colour"));
-        assert_eq!(
-            h.s.actions,
-            [Action::Other("Lock this colour (Skin)".into())]
-        );
+        h.click_at(m.x + 30.0, entry_y(m.y, &items, "Delete"));
+        assert_eq!(h.s.actions, [Action::Other("Palette: remove 6".into())]);
         h.s.actions.clear();
 
         // a note: Jump to frame 23
@@ -1602,5 +2900,299 @@ mod tests {
             last.bottom() < area_bottom,
             "the last note shows at the end"
         );
+    }
+
+    /// The Layer tab in Draw (the demo's four layers, Clean active).
+    fn layers_harness() -> Option<Harness> {
+        let mut h = harness(Workspace::Draw)?;
+        // (the demo's tracks have no painter ids: some, as the engine gives them)
+        for (i, t) in h.s.sheet.tracks.iter_mut().enumerate() {
+            t.layer = 10 + i as u32;
+        }
+        h.click("tab/2");
+        Some(h)
+    }
+
+    #[test]
+    fn the_sheet_tab_writes_numbers_and_notes() {
+        use crate::shell::engine::frames::ops;
+        let Some(mut h) = harness(Workspace::Animate) else {
+            return;
+        };
+        h.s.panel_tab[Workspace::Animate.index()] = 3;
+        h.pass();
+        assert_eq!(content(&h.s), Content::Sheet);
+        h.save("sheet");
+        // a layer's cell on frame 5: that frame, that layer
+        h.click("sheet 4 layer1");
+        assert_eq!(h.s.frame, 4);
+        assert_eq!(h.s.active_layer, 1);
+        assert_eq!(h.s.panel.sheet.col, Some(SheetCol::Layer(1)));
+        h.s.actions.clear();
+        // 2, Enter: drawing 2 written there, on to the next frame
+        key(&mut h, "2", Some("2"));
+        key(&mut h, "Return", None);
+        assert_eq!(
+            h.s.actions,
+            vec![other(&format!("{}4 2", ops::SET_KEY)), Action::GoToFrame(5)]
+        );
+        h.s.actions.clear();
+        // a number it doesn't have (nor the next one): said, nothing written
+        key(&mut h, "9", Some("9"));
+        key(&mut h, "9", Some("9"));
+        key(&mut h, "Return", None);
+        assert!(
+            h.s.panel.sheet.message.contains("Type"),
+            "{}",
+            h.s.panel.sheet.message
+        );
+        assert!(
+            !h.s.actions
+                .iter()
+                .any(|a| matches!(a, Action::Other(n) if n.starts_with(ops::SET_KEY)))
+        );
+        // X: an empty cel
+        h.s.actions.clear();
+        key(&mut h, "x", Some("x"));
+        assert!(
+            h.s.actions
+                .contains(&other(&format!("{}5 x", ops::SET_KEY)))
+        );
+        // the action column: its text at the foot, Write
+        h.click("sheet 2 action");
+        assert_eq!(h.s.panel.sheet.col, Some(SheetCol::Action));
+        h.s.panel.sheet.note = "She jumps".into();
+        h.pass();
+        h.s.actions.clear();
+        h.click("sheet write");
+        assert!(
+            h.s.actions
+                .contains(&other(&format!("{}action 2 She jumps", ops::SET_NOTE)))
+        );
+    }
+
+    fn key(h: &mut Harness, name: &str, text: Option<&str>) {
+        h.ui.key(krayumi_ui::ui::Key {
+            name: name.into(),
+            text: text.map(str::to_string),
+            ctrl: false,
+            shift: false,
+            alt: false,
+        });
+        h.pass();
+    }
+
+    fn other(name: &str) -> Action {
+        Action::Other(name.into())
+    }
+
+    #[test]
+    fn a_layers_menu_merges_blends_clips_and_locks_alpha() {
+        use crate::shell::engine::frames::ops;
+        let Some(mut h) = layers_harness() else {
+            return;
+        };
+        h.save("panel-layers");
+        // Tie-down's menu: Merge down (it becomes the active layer first)
+        h.right_click("layer/1");
+        assert!(h.ui.overlay_open());
+        h.save("panel-layer-menu");
+        let m = h.s.panel.menu_at;
+        let items = [
+            "Rename…",
+            "Duplicate",
+            "Merge down",
+            "-",
+            "Blend mode: Normal…",
+        ];
+        h.click_at(m.x + 30.0, entry_y(m.y, &items, "Merge down"));
+        assert_eq!(h.s.actions, [other(ops::MERGE_DOWN)]);
+        assert_eq!(h.s.active_layer, 1);
+        h.s.actions.clear();
+        // its blend mode, from the menu's own list
+        h.right_click("layer/1");
+        let m = h.s.panel.menu_at;
+        h.click_at(m.x + 30.0, entry_y(m.y, &items, "Blend mode: Normal…"));
+        assert!(h.ui.overlay_open(), "the blend modes opened");
+        h.save("panel-blend-menu");
+        let m = h.s.panel.menu_at;
+        let modes = ["Normal", "Multiply", "Screen"];
+        h.click_at(m.x + 30.0, entry_y(m.y, &modes, "Multiply"));
+        assert!(!h.ui.overlay_open());
+        assert_eq!(h.s.layers[1].blend, brush::Blend::Multiply);
+        // clip to below and alpha lock flip
+        let items = [
+            "Rename…",
+            "Duplicate",
+            "Merge down",
+            "-",
+            "Blend mode: Multiply…",
+            "Stage: none…",
+            "New layer from this",
+            "Clip to below",
+            "Alpha lock",
+        ];
+        h.right_click("layer/1");
+        let m = h.s.panel.menu_at;
+        h.click_at(m.x + 30.0, entry_y(m.y, &items, "Clip to below"));
+        assert!(h.s.layers[1].clip);
+        h.right_click("layer/1");
+        let m = h.s.panel.menu_at;
+        h.click_at(m.x + 30.0, entry_y(m.y, &items, "Alpha lock"));
+        assert!(h.s.layers[1].alpha_lock);
+        h.pass();
+        h.save("panel-layer-flags");
+        // the bottom layer has no Merge down nor Clip to below
+        let (_, bottom) = menu_items(&h.s, LAYER_MENU, 3).unwrap();
+        assert!(
+            !bottom
+                .iter()
+                .any(|(t, _)| t == "Merge down" || t == "Clip to below")
+        );
+    }
+
+    #[test]
+    fn a_layer_is_renamed_by_double_click_f2_or_its_menu() {
+        let Some(mut h) = layers_harness() else {
+            return;
+        };
+        // double-click Rough: a field with its name; typing and Return keep it
+        h.click("layer/2");
+        h.click("layer/2");
+        assert!(h.s.panel.renaming.is_some(), "renaming");
+        assert!(h.ui.typing(), "the field has the keyboard");
+        h.save("panel-layer-rename");
+        key(&mut h, "BackSpace", None);
+        key(&mut h, "e", Some("e"));
+        key(&mut h, "Return", None);
+        assert!(h.s.panel.renaming.is_none());
+        assert_eq!(h.s.layers[2].name, "Rouge");
+        // F2 on the active layer, Escape lets the change go
+        h.s.active_layer = 0;
+        key(&mut h, "F2", None);
+        assert!(h.s.panel.renaming.is_some());
+        key(&mut h, "x", Some("x"));
+        key(&mut h, "Escape", None);
+        assert!(h.s.panel.renaming.is_none());
+        assert_eq!(h.s.layers[0].name, "Clean");
+        // the menu's Rename…; a click elsewhere keeps it
+        h.right_click("layer/3");
+        let m = h.s.panel.menu_at;
+        h.click_at(m.x + 30.0, entry_y(m.y, &["Rename…"], "Rename…"));
+        key(&mut h, "2", Some("2"));
+        h.click("layer/0");
+        assert_eq!(h.s.layers[3].name, "Background2");
+    }
+
+    #[test]
+    fn masks_show_and_their_buttons_ask_for_the_edits() {
+        use crate::shell::engine::frames::ops;
+        let Some(mut h) = layers_harness() else {
+            return;
+        };
+        // no mask: the mask button adds one
+        h.click("mask");
+        assert_eq!(h.s.actions, [other(ops::ADD_MASK)]);
+        h.s.actions.clear();
+        assert!(!h.shown("mask/0"));
+        // with one: its picture in the row; a click on it paints on it
+        h.s.layers[0].mask = true;
+        h.s.layers[0].editing_mask = true;
+        h.pass();
+        assert!(h.shown("mask/0"));
+        h.save("panel-layer-mask");
+        h.s.layers[0].editing_mask = false;
+        h.click("mask/0");
+        assert_eq!(h.s.actions, [other(ops::EDIT_MASK)]);
+        h.s.actions.clear();
+        // its menu: apply, delete
+        h.right_click("layer/0");
+        let (_, items) = menu_items(&h.s, LAYER_MENU, 0).unwrap();
+        let names: Vec<&str> = items.iter().map(|(t, _)| t.as_str()).collect();
+        let m = h.s.panel.menu_at;
+        h.click_at(m.x + 30.0, entry_y(m.y, &names, "Apply mask"));
+        assert_eq!(h.s.actions, [other(ops::APPLY_MASK)]);
+    }
+
+    #[test]
+    fn groups_show_fold_and_have_a_menu() {
+        use crate::shell::engine::frames::ops;
+        use crate::state::Group;
+        let Some(mut h) = layers_harness() else {
+            return;
+        };
+        h.s.groups = vec![Group {
+            id: 7,
+            name: "Character".into(),
+            visible: true,
+            opacity: 0.5,
+        }];
+        h.s.layers[0].group = 7;
+        h.s.layers[1].group = 7;
+        h.pass();
+        assert!(h.shown("group/7"));
+        assert!(h.at("group/7").y < h.at("layer/0").y, "the header is above");
+        assert!(h.at("layer/0").x > h.at("layer/2").x, "its layers sit in");
+        h.save("panel-layer-group");
+        // picked: the slider is the group's opacity
+        h.click("group/7");
+        assert_eq!(h.s.panel.group, Some(7));
+        assert!(h.shown("group-opacity"));
+        // its eye
+        h.click("group-eye/7");
+        assert!(!h.s.groups[0].visible);
+        // folded: its layers aren't listed
+        h.click("fold/7");
+        assert!(!h.shown("layer/0") && !h.shown("layer/1") && h.shown("layer/2"));
+        h.save("panel-layer-group-folded");
+        h.click("fold/7");
+        assert!(h.shown("layer/0"));
+        // its menu: Ungroup
+        h.right_click("group/7");
+        let m = h.s.panel.menu_at;
+        let items = [
+            "Rename…",
+            "Move group up",
+            "Move group down",
+            "-",
+            "Ungroup",
+        ];
+        h.click_at(m.x + 30.0, entry_y(m.y, &items, "Ungroup"));
+        assert_eq!(h.s.actions, [other(&ops::group_op(ops::UNGROUP, 7))]);
+        h.s.actions.clear();
+        // a picked layer's menu: Leave group
+        let (_, items) = menu_items(&h.s, LAYER_MENU, 1).unwrap();
+        assert!(items.iter().any(|(t, _)| t == "Leave group"));
+        let (_, items) = menu_items(&h.s, LAYER_MENU, 2).unwrap();
+        assert!(items.iter().any(|(t, _)| t == "New group"));
+    }
+
+    #[test]
+    fn a_layer_is_dragged_to_another_place() {
+        use crate::shell::engine::frames::ops;
+        let Some(mut h) = layers_harness() else {
+            return;
+        };
+        let a = h.at("layer/0");
+        let c = h.at("layer/2");
+        h.ui.pointer_moved(a.x + 60.0, a.y + a.h / 2.0);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        // down below Rough's middle
+        for k in 1..=10 {
+            let y = a.y + a.h / 2.0 + (c.y + c.h * 0.75 - a.y - a.h / 2.0) * k as f32 / 10.0;
+            h.ui.pointer_moved(a.x + 60.0, y);
+            h.pass();
+        }
+        h.save("panel-layer-drag");
+        h.ui.pointer_button(false);
+        h.pass();
+        // Clean goes below Rough: index 1 from the bottom, no group
+        assert_eq!(
+            h.s.actions,
+            [other(&format!("{}10 1 0", ops::MOVE_LAYER_TO))]
+        );
+        assert_eq!(h.s.active_layer, 0, "the drag's click picked nothing");
     }
 }

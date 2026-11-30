@@ -1,0 +1,24 @@
+{
+  "after": {
+    "engine_in_file": 2,
+    "file_pictures": 1,
+    "file_strokes": 2,
+    "log_after": 0
+  },
+  "next_save": {
+    "file_strokes": 3,
+    "note": "",
+    "ok": true,
+    "painted_in_all": 4
+  },
+  "save_was_running": true,
+  "then_a_picture_and_save": {
+    "note": "Couldn’t save: damaged project: the timelapse",
+    "ok": false
+  },
+  "then_a_timelapse_film": "Couldn’t make the film: damaged project: the timelapse",
+  "while_saving": {
+    "pictures_taken": 1,
+    "strokes_in_log": 2
+  }
+}

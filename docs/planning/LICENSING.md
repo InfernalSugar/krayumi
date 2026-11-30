@@ -37,3 +37,20 @@ Never commit API keys. Use `.env` locally (git-ignored) and GitHub Actions secre
 
 The pack's build scripts are GPL-2+ and are **not** vendored. Regenerate the brush folder with
 `node tools/brush-pack/build.mjs <extracted mypaint-brushes v2.0.2>`.
+
+**Studio sets** (`studio-*` brushes, `packages/paint/src/studio-sets.ts`): Krayumi's own
+brushes in the styles of popular iPad brush packs (watercolour washes, gouache, dry media,
+lettering, shaders, stamps). They are **remade from scratch, not copied**: each is a CC0 brush
+from the pack above with new settings, using textures already in the app (credited above and in
+About) or pictures drawn from maths in `stamp-shapes.ts` and `halftones.ts`. No brush file,
+shape or grain picture from Procreate, Brusher or any paid brush shop is used. A person's own
+`.brush`/`.brushset` files can still be imported for their own use (kept in their browser, never
+shipped).
+
+**Brush library** (`tools/brush-pack/library`, 1,499 brushes in 45 packs including the Studio
+sets; the brushes the app will sell in packs): the same rules. Every brush is a CC0 MyPaint
+brush with new settings. Every picture it uses (895 tips, stamps and grains in
+`apps/web/static/brushes/gen/`) is either drawn from maths in its pack's file or one of the
+credited picture textures above. No letters, logos, characters or brand names. Regenerate with
+`node tools/brush-pack/library/build.mjs` (last, after the other scripts); CI checks that the
+files are up to date.

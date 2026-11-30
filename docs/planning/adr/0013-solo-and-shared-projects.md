@@ -74,7 +74,7 @@ or changes router settings.**
 - **Cursors** travel as QUIC datagrams: unreliable, newest wins, never stored.
 - **Joining needs one member online,** to hand over the project. Opening an old project
   with nobody else online works on your own copy and syncs when someone comes back.
-- `crates/share` (pencilpilot-share) does this: identity, invites, the session (host
+- `crates/share` (krayumi-share) does this: identity, invites, the session (host
   ordering, cursors, joins and leaves), tested between apps on one machine and, manually,
   through iroh's public relays.
 

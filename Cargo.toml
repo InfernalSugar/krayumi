@@ -1,14 +1,19 @@
 [workspace]
 resolver = "3"
-exclude = ["apps/studio/src-tauri"]
+exclude = ["apps/studio/src-tauri", "third_party/hokusai-core"]
 members = ["crates/grader", "crates/grader-wasm", "crates/feedback", "crates/brush", "crates/brush-wasm", "crates/ppstudio", "crates/ppstudio-cli", "crates/export", "crates/sound", "crates/share", "crates/together", "crates/anim", "tools/ref-importer", "crates/ref-service", "crates/ref-filters", "tools/calibrate", "crates/gpu", "crates/window", "crates/ui", "apps/native"]
 
 [workspace.package]
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/InfernalSugar/pencilpilot"
+repository = "https://github.com/InfernalSugar/krayumi"
 version = "0.1.0"
 
 [profile.release]
 opt-level = "s"
 lto = true
+
+# hokusai-core with Krayumi's speed-ups (third_party/hokusai-core/KRAYUMI.md):
+# same output, pixel for pixel
+[patch.crates-io]
+hokusai-core = { path = "third_party/hokusai-core" }

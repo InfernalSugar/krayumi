@@ -1,0 +1,18 @@
+{
+ "pass": true,
+ "result": {
+  "duplicate": {
+   "new_drawings": true,
+   "playhead": 6,
+   "range_after": "Some((0, FrameRange { from: 6, to: 11 }))",
+   "same_pixels": true
+  },
+  "paste_before_playhead_same_drawings": true,
+  "paste_other_layer": {
+   "new_ids": true,
+   "one_copy_each": true,
+   "rest_moved_along": true,
+   "same_pixels": true
+  }
+ }
+}

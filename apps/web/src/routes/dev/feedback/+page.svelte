@@ -4,7 +4,7 @@
 	let { data }: PageProps = $props();
 </script>
 
-<svelte:head><title>Tip ratings · PencilPilot (dev)</title></svelte:head>
+<svelte:head><title>Tip ratings · Krayumi (dev)</title></svelte:head>
 
 <div class="pp-page">
 	<span class="pp-eyebrow">Dev only · M8-T03</span>

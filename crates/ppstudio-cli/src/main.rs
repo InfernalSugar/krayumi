@@ -1,4 +1,4 @@
-//! `ppstudio`: make and read PencilPilot projects from the command line.
+//! `ppstudio`: make and read Krayumi projects from the command line.
 //!
 //! - `ppstudio build <spec.json> <out.ppstudio>`: a project from a description of its
 //!   layers, scenes, cuts and frames, each frame a picture file (PNG, JPEG or WebP),

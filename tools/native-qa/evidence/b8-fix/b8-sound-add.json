@@ -1,0 +1,39 @@
+{
+  "add_sound_call_ms": 0.331449,
+  "after_failed_add": {
+    "audio_entries_in_next_save": 1,
+    "clips_after_first_undo": 0,
+    "clips_after_redo": [
+      [
+        "Line Two",
+        null,
+        48
+      ]
+    ],
+    "clips_before": 1,
+    "first_undo_takes_previous_sound": true,
+    "redo_brings_failed_file_back": false
+  },
+  "audio_in_zip_same_bytes": true,
+  "key": "0745497351662d1e45c5251f2b417c73.wav",
+  "key_hash_ext": true,
+  "named_after_stem": true,
+  "not_sound": {
+    "kept": false,
+    "note": "Couldn’t read notes.txt as sound."
+  },
+  "ppstudio_scene_clip": {
+    "gain": 1.0,
+    "name": "Line Two",
+    "start": 7
+  },
+  "redo": true,
+  "reopened": {
+    "frames": 48,
+    "name": "Line Two",
+    "start": 7
+  },
+  "starts_on_frame_shown": true,
+  "undo_one_step": true,
+  "waveform": true
+}

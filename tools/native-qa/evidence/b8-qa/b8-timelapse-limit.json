@@ -1,0 +1,17 @@
+{
+  "current_app": "thins all pictures (file's and new) to at most FRAME_CAP = 1200",
+  "file": {
+    "entries": 4001,
+    "manifest_times": 4001
+  },
+  "in_file": 3999,
+  "note": "",
+  "reopened_in_file": 4000,
+  "save_ok": true,
+  "then_one_more_saved": {
+    "entries": 4001,
+    "note": "",
+    "ok": true
+  },
+  "total_after_two_pictures": 4001
+}

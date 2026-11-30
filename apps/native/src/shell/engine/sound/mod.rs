@@ -9,12 +9,12 @@
 //! - **Playback** follows the picture's clock (`frames::Frames::play_clock`): when Play shows
 //!   its first frame, at what rate, over which frames, in which mode. The mixer works out
 //!   which sample is heard when, so sound and picture stay together (see
-//!   `pencilpilot_sound::player`).
+//!   `krayumi_sound::player`).
 //! - **No sound out of the speakers in tests and checks:** the system's output is only opened
 //!   for a normal start of the app ([`allow_sound`], from `main.rs`), and never with
-//!   `PENCILPILOT_NO_SOUND` or `PENCILPILOT_NO_SYSTEM_WINDOWS` set. Otherwise a silent output
+//!   `KRAYUMI_NO_SOUND` or `KRAYUMI_NO_SYSTEM_WINDOWS` set. Otherwise a silent output
 //!   (no device at all) plays, recording what it played for `--stats`.
-//!   `PENCILPILOT_SOUND_DEVICE` picks a device (cpal's id, e.g. `alsa:null`); in a check only
+//!   `KRAYUMI_SOUND_DEVICE` picks a device (cpal's id, e.g. `alsa:null`); in a check only
 //!   `alsa:null` (ALSA's own silent device) is taken.
 
 #[cfg(test)]
@@ -26,8 +26,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use pencilpilot_sound::player::{Clock, Cmd, Mode, Output, Player, Rec, Started, Voice};
-use pencilpilot_sound::{Pcm, RATE, frame_sample, mix};
+use krayumi_sound::player::{Clock, Cmd, Mode, Output, Player, Rec, Started, Voice};
+use krayumi_sound::{Pcm, RATE, frame_sample, mix};
 
 use super::Engine;
 use crate::state::{Action, State};
@@ -46,17 +46,17 @@ fn env_set(k: &str) -> bool {
 
 /// Where the sound goes.
 pub fn output() -> Output {
-    let device = std::env::var("PENCILPILOT_SOUND_DEVICE").ok();
+    let device = std::env::var("KRAYUMI_SOUND_DEVICE").ok();
     let allowed = SOUND.load(Ordering::Relaxed)
-        && !env_set("PENCILPILOT_NO_SOUND")
-        && !env_set("PENCILPILOT_NO_SYSTEM_WINDOWS");
+        && !env_set("KRAYUMI_NO_SOUND")
+        && !env_set("KRAYUMI_NO_SYSTEM_WINDOWS");
     if allowed {
         return Output::Device(device.filter(|d| !d.is_empty()));
     }
     if device.as_deref() == Some("alsa:null") {
         return Output::Device(device);
     }
-    // the silent output: PENCILPILOT_NULL_SOUND = "period,latency ms,drift ppm"
+    // the silent output: KRAYUMI_NULL_SOUND = "period,latency ms,drift ppm"
     let mut o = Output::null();
     if let (
         Ok(v),
@@ -66,7 +66,7 @@ pub fn output() -> Output {
             drift,
             ..
         },
-    ) = (std::env::var("PENCILPILOT_NULL_SOUND"), &mut o)
+    ) = (std::env::var("KRAYUMI_NULL_SOUND"), &mut o)
     {
         let f: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
         if let Some(p) = f.first() {
@@ -191,6 +191,10 @@ impl Slot {
     }
 }
 
+/// A part of an export's sound: its clips (decoded or being decoded, where they start,
+/// their gain), the scene frame it starts from, how many frames.
+pub type ExportPart = (Vec<(Arc<Slot>, i64, f32)>, i64, u32);
+
 /// What the export takes to mix the sound: the clips (their files being decoded or decoded),
 /// from which scene frame, for how many frames, at what rate.
 #[derive(Clone)]
@@ -199,36 +203,47 @@ pub struct ExportSound {
     pub from: i64,
     pub frames: u32,
     pub fps: u32,
+    /// the parts after it, one after another (an export of every scene: each scene's own
+    /// clips, from its start)
+    pub more: Vec<ExportPart>,
 }
 
 impl ExportSound {
     /// Writes the mix to a WAV file in the temporary folder (on the export's thread: it waits
     /// for files still being decoded). None when nothing is heard.
     pub fn write_wav(&self) -> Result<Option<PathBuf>, String> {
-        let clips: Vec<mix::Clip> = self
-            .clips
-            .iter()
-            .filter_map(|(slot, start, gain)| {
-                slot.wait().ok().map(|pcm| mix::Clip {
-                    pcm,
-                    start: *start,
-                    gain: *gain,
-                    muted: false,
+        let decoded = |clips: &[(Arc<Slot>, i64, f32)]| -> Vec<mix::Clip> {
+            clips
+                .iter()
+                .filter_map(|(slot, start, gain)| {
+                    slot.wait().ok().map(|pcm| mix::Clip {
+                        pcm,
+                        start: *start,
+                        gain: *gain,
+                        muted: false,
+                    })
                 })
+                .collect()
+        };
+        let all: Vec<(Vec<mix::Clip>, i64, u32)> =
+            std::iter::once((decoded(&self.clips), self.from, self.frames))
+                .chain(self.more.iter().map(|(c, f, n)| (decoded(c), *f, *n)))
+                .collect();
+        let parts: Vec<mix::Part> = all
+            .iter()
+            .map(|(clips, from, frames)| mix::Part {
+                clips,
+                from: *from,
+                frames: *frames,
             })
             .collect();
-        let parts = [mix::Part {
-            clips: &clips,
-            from: self.from,
-            frames: self.frames,
-        }];
         if !mix::audible(&parts) {
             return Ok(None);
         }
         use std::sync::atomic::AtomicU32;
         static N: AtomicU32 = AtomicU32::new(0);
         let path = std::env::temp_dir().join(format!(
-            "pencilpilot-export-{}-{}.wav",
+            "krayumi-export-{}-{}.wav",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
         ));
@@ -274,6 +289,10 @@ pub struct Sounds {
     pub shift: f64,
     /// a play begun: when its sound starts, once the mixer says
     starting: Option<Arc<Started>>,
+    /// sound files added here (not in the project's file yet): name → bytes
+    pub added: HashMap<String, Arc<Vec<u8>>>,
+    /// clips added from a file, waiting for it to decode (on the timeline once it has)
+    pub adding: Vec<SoundClip>,
     /// for checks: when Play was asked for, the shift each play started with, and what the
     /// (silent) output played
     pub plays: Vec<Instant>,
@@ -287,6 +306,8 @@ impl Default for Sounds {
         Sounds {
             player: None,
             cache: HashMap::new(),
+            added: HashMap::new(),
+            adding: Vec::new(),
             peaks_rx,
             peaks_tx,
             peaks_due: HashSet::new(),
@@ -326,6 +347,12 @@ pub fn snippet_len(fps: u32) -> u32 {
 }
 
 impl Sounds {
+    /// A play's sound is starting: when it can first be heard isn't known yet (the play's
+    /// clock may still move to then).
+    pub fn starting(&self) -> bool {
+        self.starting.is_some()
+    }
+
     /// The decoded file, if it is.
     pub fn slot(&self, file: &str) -> Option<&Arc<Slot>> {
         self.cache.get(file)
@@ -345,7 +372,7 @@ impl Sounds {
     pub fn stats_json(&mut self, cut_start: i64, fps: u32) -> String {
         self.drain();
         let base_i = Instant::now();
-        let base_ns = pencilpilot_window::clock::now_ns();
+        let base_ns = krayumi_window::clock::now_ns();
         let ns = |t: Instant| -> i128 {
             base_ns as i128 - (base_i.saturating_duration_since(t).as_nanos() as i128)
                 + (t.saturating_duration_since(base_i).as_nanos() as i128)
@@ -404,7 +431,7 @@ impl Sounds {
         if !matches!(self.sent, Sent::Play(..)) || self.shown.len() >= 256 {
             return;
         }
-        let now_ns = pencilpilot_window::clock::now_ns();
+        let now_ns = krayumi_window::clock::now_ns();
         let now = Instant::now();
         let at = if at_ns <= now_ns {
             now.checked_sub(Duration::from_nanos(now_ns - at_ns))
@@ -455,19 +482,33 @@ impl Sounds {
     }
 }
 
-/// The open scene's clips and where the open cut starts in it, from the file as opened.
-fn scene_clips(e: &Engine) -> Option<(Vec<ppstudio::AudioClip>, i64)> {
-    let doc = &e.files.doc;
-    let base = doc.base.as_ref()?;
-    let scene = base.timeline.scenes.get(doc.scene)?;
-    let statics = &base.timeline.static_layers;
-    let start: i64 = scene
-        .cuts
+/// The open scene's clips (the model's, as the file had them) and where the open cut starts
+/// in it, for a project from a file.
+fn scene_clips(e: &Engine, s: &State) -> Option<(Vec<SoundClip>, i64)> {
+    e.files.doc.base.as_ref()?;
+    let sc = s.cuts.scenes.get(s.cuts.scene)?;
+    Some((
+        sc.audio.clone(),
+        super::frames::cuts::cut_start(s, s.cuts.scene, s.cuts.cut),
+    ))
+}
+
+/// Another scene open (its clips in [`State::sound`]): their files decoded (those not yet),
+/// the output made ready.
+pub fn scene_changed(e: &mut Engine, s: &mut State) {
+    let mut missing: Vec<String> = s
+        .sound
+        .clips
         .iter()
-        .take(doc.cut)
-        .map(|c| c.length(statics) as i64)
-        .sum();
-    Some((scene.audio.clone(), start))
+        .map(|c| c.file.clone())
+        .filter(|f| !f.is_empty() && !e.sound.cache.contains_key(f))
+        .collect();
+    missing.sort();
+    missing.dedup();
+    decode_files(e, s, missing);
+    if s.sound.clips.iter().any(|c| !c.file.is_empty()) {
+        e.sound.player().prepare();
+    }
 }
 
 /// Decodes the files not decoded yet, on a thread of their own, from the project's file (or
@@ -480,8 +521,9 @@ fn decode_files(e: &mut Engine, s: &State, files: Vec<String>) {
     for f in files {
         let slot = Arc::new(Slot::default());
         e.sound.cache.insert(f.clone(), slot.clone());
-        // (no path: read from the kept-open file now)
+        // (added here: its bytes; no path: read from the kept-open file now)
         let bytes = match &s.project.path {
+            _ if e.sound.added.contains_key(&f) => e.sound.added.get(&f).map(|b| b.to_vec()),
             Some(_) => None,
             None => e
                 .files
@@ -502,7 +544,7 @@ fn decode_files(e: &mut Engine, s: &State, files: Vec<String>) {
         .name("sound-decode".into())
         .spawn(move || {
             lower_priority();
-            let ffmpeg = pencilpilot_export::find_ffmpeg();
+            let ffmpeg = krayumi_export::find_ffmpeg();
             let mut opened = path.as_ref().and_then(|p| {
                 let f = std::fs::File::open(p).ok()?;
                 ppstudio::Opened::read(std::io::BufReader::new(f)).ok()
@@ -517,12 +559,12 @@ fn decode_files(e: &mut Engine, s: &State, files: Vec<String>) {
                 let ext = name.rsplit_once('.').map_or("", |(_, x)| x).to_string();
                 let r = match bytes {
                     Some(b) => {
-                        pencilpilot_sound::decode::decode(&b, &ext, ffmpeg.as_deref()).map(Arc::new)
+                        krayumi_sound::decode::decode(&b, &ext, ffmpeg.as_deref()).map(Arc::new)
                     }
                     None => Err("the sound file isn't in the project".into()),
                 };
                 if let Ok(p) = &r {
-                    let _ = tx.send((name.clone(), fps, pencilpilot_sound::peaks::peaks(p, fps)));
+                    let _ = tx.send((name.clone(), fps, krayumi_sound::peaks::peaks(p, fps)));
                 } else {
                     let _ = tx.send((name.clone(), fps, Vec::new()));
                 }
@@ -532,6 +574,43 @@ fn decode_files(e: &mut Engine, s: &State, files: Vec<String>) {
     if spawned.is_err() {
         e.sound.peaks_due.clear();
     }
+}
+
+/// The sound files the current app takes (its `AUDIO_TYPES`).
+pub const SOUND_TYPES: [&str; 9] = [
+    "wav", "mp3", "ogg", "oga", "opus", "m4a", "aac", "flac", "webm",
+];
+
+/// A sound file added to the open scene, starting on the frame shown (the current app's
+/// `addSounds`): kept with the project from the next save, decoded off the window's
+/// thread, an undo step (the timeline's).
+pub fn add_sound(e: &mut Engine, s: &mut State, name: &str, bytes: Vec<u8>) -> bool {
+    if bytes.is_empty() || bytes.len() > ppstudio::AUDIO_MAX {
+        s.project.note = format!("Couldn’t read {name} as sound.");
+        return false;
+    }
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, x)| x.to_ascii_lowercase())
+        .filter(|x| x.len() <= 5 && x.chars().all(|c| c.is_ascii_alphanumeric()))
+        .unwrap_or_else(|| "bin".into());
+    // (named as the project keeps a sound: by its bytes' hash, its type kept)
+    let key = format!("{}.{ext}", &blake3::hash(&bytes).to_hex()[..32]);
+    e.sound.added.insert(key.clone(), Arc::new(bytes));
+    let stem = name.rsplit_once('.').map_or(name, |(a, _)| a);
+    // (on the timeline once it's decoded: one that isn't sound never is, nor in its undo)
+    e.sound.adding.push(SoundClip {
+        name: stem.chars().take(60).collect(),
+        file: key.clone(),
+        start: s.sound.cut_start + s.frame as i64,
+        gain: 1.0,
+        muted: false,
+        frames: 0,
+        peaks: Arc::default(),
+        failed: None,
+    });
+    decode_files(e, s, vec![key]);
+    true
 }
 
 /// The decoding threads run below the window's priority.
@@ -553,7 +632,7 @@ fn make_peaks(e: &mut Engine, file: &str, fps: u32, pcm: Arc<Pcm>) {
     let _ = std::thread::Builder::new()
         .name("sound-peaks".into())
         .spawn(move || {
-            let _ = tx.send((name, fps, pencilpilot_sound::peaks::peaks(&pcm, fps)));
+            let _ = tx.send((name, fps, krayumi_sound::peaks::peaks(&pcm, fps)));
         });
 }
 
@@ -593,22 +672,10 @@ pub fn load_doc(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     let mut changed = false;
     e.sound.doc = Some(s.doc_id);
     e.sound.frame = s.frame;
-    match scene_clips(e) {
+    match scene_clips(e, s) {
         Some((clips, cut_start)) => {
             s.sound = SoundUi {
-                clips: clips
-                    .into_iter()
-                    .map(|c| SoundClip {
-                        name: c.name,
-                        file: c.file,
-                        start: c.start,
-                        gain: c.gain,
-                        muted: c.muted,
-                        frames: 0,
-                        peaks: Arc::default(),
-                        failed: None,
-                    })
-                    .collect(),
+                clips,
                 cut_start,
                 from_file: true,
             };
@@ -621,7 +688,14 @@ pub fn load_doc(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         }
         None => {}
     }
-    let used: HashSet<String> = s.sound.clips.iter().map(|c| c.file.clone()).collect();
+    // (every scene's files are kept decoded: going to another scene needn't wait)
+    let used: HashSet<String> = s
+        .sound
+        .clips
+        .iter()
+        .chain(s.cuts.scenes.iter().flat_map(|sc| sc.audio.iter()))
+        .map(|c| c.file.clone())
+        .collect();
     e.sound.cache.retain(|f, _| used.contains(f));
     let missing: Vec<String> = used
         .into_iter()
@@ -649,6 +723,30 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     // another document: its scene's clips
     changed |= load_doc(e, s, now);
     let fps = s.fps.max(1);
+    // sounds added from a file: on the timeline once decoded (its waveform follows); one
+    // that couldn't be read as sound isn't kept (the current app adds only what it can
+    // decode)
+    let mut gone = Vec::new();
+    for c in std::mem::take(&mut e.sound.adding) {
+        match e.sound.cache.get(&c.file).and_then(|sl| sl.try_get()) {
+            None => e.sound.adding.push(c),
+            Some(Ok(pcm)) => {
+                let mut c = c;
+                c.frames = pcm.frames(fps);
+                s.sound.clips.push(c);
+                s.sound.from_file = true;
+                changed = true;
+            }
+            Some(Err(_)) => {
+                e.sound.added.remove(&c.file);
+                gone.push(c.name);
+            }
+        }
+    }
+    if !gone.is_empty() {
+        s.project.note = format!("Couldn’t read {} as sound.", gone.join(", "));
+        changed = true;
+    }
     // waveforms made
     while let Ok((file, at, peaks)) = e.sound.peaks_rx.try_recv() {
         e.sound.peaks_due.remove(&(file.clone(), at));
@@ -692,7 +790,14 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     let want = if s.playing
         && let Some((t0, from, at)) = e.frames.play_clock()
     {
-        let (a, b) = super::frames::play_range(s);
+        // (the whole scene playing: its frames are the clock's, from the scene's start)
+        let (a, b, cut_start) = match e.frames.scene_play_len() {
+            Some(n) => (0, n.saturating_sub(1), 0),
+            None => {
+                let (a, b) = super::frames::play_range(s);
+                (a, b, s.sound.cut_start)
+            }
+        };
         let clock = Clock {
             t0,
             from,
@@ -703,7 +808,7 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 2 => Mode::PingPong,
                 _ => Mode::Loop,
             },
-            cut_start: s.sound.cut_start,
+            cut_start,
             shift: 0.0,
         };
         // a new play: the frames shown before it say nothing about it
@@ -753,8 +858,8 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 e.sound.sent = Sent::Nothing;
                 e.sound.pause_at = Some(now + KEEP_OPEN);
             }
-            // scrubbing: a snippet of the frame moved to
-            if s.frame != e.sound.frame && !s.playing && audible {
+            // scrubbing: a snippet of the frame moved to (unless Settings says not)
+            if s.frame != e.sound.frame && !s.playing && audible && s.settings.scrub_sound {
                 let (vs, _) = voices(e, s);
                 if !vs.is_empty() {
                     let at = frame_sample(s.sound.cut_start + s.frame as i64, fps);
@@ -805,19 +910,57 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
     at.into_iter().min()
 }
 
-/// The sound an export of cut frames `first..=last` mixes (None: nothing to hear).
-pub fn for_export(e: &Engine, s: &State, first: u32, last: u32) -> Option<ExportSound> {
-    let clips: Vec<(Arc<Slot>, i64, f32)> = s
-        .sound
-        .clips
+/// The clips of a scene an export mixes (the open scene's as the timeline has them).
+fn export_clips(e: &Engine, s: &State, si: usize) -> Vec<(Arc<Slot>, i64, f32)> {
+    let clips = if si == s.cuts.scene {
+        &s.sound.clips
+    } else {
+        match s.cuts.scenes.get(si) {
+            Some(sc) => &sc.audio,
+            None => return Vec::new(),
+        }
+    };
+    clips
         .iter()
         .filter(|c| !c.muted && c.gain > 0.0)
         .filter_map(|c| Some((e.sound.cache.get(&c.file)?.clone(), c.start, c.gain)))
-        .collect();
+        .collect()
+}
+
+/// The sound an export of cut frames `first..=last` mixes (None: nothing to hear).
+pub fn for_export(e: &Engine, s: &State, first: u32, last: u32) -> Option<ExportSound> {
+    let clips = export_clips(e, s, s.cuts.scene);
     (!clips.is_empty()).then(|| ExportSound {
         clips,
         from: s.sound.cut_start + first as i64,
         frames: last + 1 - first,
         fps: s.fps.max(1),
+        more: Vec::new(),
+    })
+}
+
+/// The sound an export of whole scenes mixes, one after another (each from its start, its
+/// frames as long as the scene). None: nothing to hear.
+pub fn for_export_scenes(e: &Engine, s: &State, scenes: &[usize]) -> Option<ExportSound> {
+    let mut parts: Vec<ExportPart> = scenes
+        .iter()
+        .map(|&si| {
+            (
+                export_clips(e, s, si),
+                0,
+                super::frames::cuts::scene_len(s, si),
+            )
+        })
+        .collect();
+    if parts.iter().all(|p| p.0.is_empty()) {
+        return None;
+    }
+    let (clips, from, frames) = parts.remove(0);
+    Some(ExportSound {
+        clips,
+        from,
+        frames,
+        fps: s.fps.max(1),
+        more: parts,
     })
 }

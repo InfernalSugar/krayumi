@@ -1,0 +1,19 @@
+[package]
+name = "b1-ref"
+description = "Phase 7 batch 1 QA: test projects made, opened and drawn the way the current app does (its engine's own calls, crates/brush-wasm)"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# its own workspace: built on its own (see main.rs), never part of the app's
+[workspace]
+
+[dependencies]
+brush_wasm = { package = "krayumi-brush-wasm", path = "../../../crates/brush-wasm" }
+ppstudio = { package = "krayumi-ppstudio", path = "../../../crates/ppstudio" }
+serde_json = "1"
+png = "0.18"
+
+[profile.release]
+opt-level = 3
+debug = false

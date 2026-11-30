@@ -1,0 +1,33 @@
+{
+  "165": {
+    "played": true,
+    "sceneFrames": 144,
+    "shown": 303,
+    "firstFrameAfterWindowMs": 23.9,
+    "framesPerSecond": 23.998,
+    "skippedOrRepeated": 0,
+    "offScheduleMs": {
+      "p50": 0.03,
+      "max": 0.95
+    },
+    "halfRefreshMs": 3.03,
+    "pssMiB": 441,
+    "pass": true
+  },
+  "60": {
+    "played": true,
+    "sceneFrames": 144,
+    "shown": 304,
+    "firstFrameAfterWindowMs": 33.4,
+    "framesPerSecond": 23.994,
+    "skippedOrRepeated": 0,
+    "offScheduleMs": {
+      "p50": 0.03,
+      "max": 3.16
+    },
+    "halfRefreshMs": 8.33,
+    "pssMiB": 439,
+    "pass": true
+  },
+  "seconds": 29.5
+}

@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use pencilpilot_sound::decode::wav_i16;
+use krayumi_sound::decode::wav_i16;
 use ppstudio::{AudioClip, Cut, Exposure, Layer, Project, Scene};
 
 use super::*;
@@ -67,7 +67,7 @@ fn sound_project(path: &Path) {
 /// The same with the open cut's two drawings held `hold` frames each, `music` seconds of
 /// music, at a size.
 fn sound_project_of(path: &Path, hold: u32, music_secs: usize, (w, h): (u32, u32)) {
-    let mut p = Project::new("PencilPilot 0.1.0", "2026-11-28T10:00:00Z", w, h, 24);
+    let mut p = Project::new("Krayumi 0.1.0", "2026-11-28T10:00:00Z", w, h, 24);
     p.manifest.layers = vec![layer(1, "Ink")];
     for (i, d) in ["D1", "D2", "D3"].iter().enumerate() {
         let mut px = vec![0u8; (w * h * 4) as usize];
@@ -318,10 +318,10 @@ fn scrubbing_plays_a_snippet() {
 /// length, and its samples against the mix.
 #[test]
 fn videos_get_the_scenes_sound() {
-    let Some(ff) = pencilpilot_export::find_ffmpeg() else {
+    let Some(ff) = krayumi_export::find_ffmpeg() else {
         return;
     };
-    let formats = pencilpilot_export::video_formats(&ff);
+    let formats = krayumi_export::video_formats(&ff);
     let d = dir("export");
     let path = d.join("a.ppstudio");
     sound_project(&path);
@@ -433,7 +433,7 @@ fn check_sound(ff: &Path, out: &Path, e: &Engine, s: &State, codec: &str) -> (f6
 /// The windowed check's project (`tools/native-qa/sound_window.py`): a cut of 1500 frames at
 /// 24 fps (62.5 s) under 65 s of music, at 1920 × 1080. `PP_SOUND_FIXTURE` = where.
 #[test]
-#[ignore = "a fixture: PP_SOUND_FIXTURE=x.ppstudio cargo test -p pencilpilot-native -- --ignored sound_fixture"]
+#[ignore = "a fixture: PP_SOUND_FIXTURE=x.ppstudio cargo test -p krayumi-native -- --ignored sound_fixture"]
 fn sound_fixture() {
     let p = PathBuf::from(std::env::var("PP_SOUND_FIXTURE").expect("PP_SOUND_FIXTURE"));
     // (`PP_SOUND_SIZE` = 3840x2160: another size)
@@ -452,12 +452,12 @@ fn sound_fixture() {
 /// length). `PP_SOUND_FIXTURE` = the fixture (see `sound_fixture`), `PP_SOUND_OUT` = where
 /// the videos go.
 #[test]
-#[ignore = "memory: PP_SOUND_FIXTURE=… cargo test --release -p pencilpilot-native -- --ignored export_with_sound_memory --nocapture"]
+#[ignore = "memory: PP_SOUND_FIXTURE=… cargo test --release -p krayumi-native -- --ignored export_with_sound_memory --nocapture"]
 fn export_with_sound_memory() {
     use std::process::Command;
     let fixture = PathBuf::from(std::env::var("PP_SOUND_FIXTURE").expect("PP_SOUND_FIXTURE"));
     let out = PathBuf::from(std::env::var("PP_SOUND_OUT").unwrap_or_else(|_| "/tmp".into()));
-    let ff = pencilpilot_export::find_ffmpeg().expect("ffmpeg");
+    let ff = krayumi_export::find_ffmpeg().expect("ffmpeg");
     let (mut e, mut s) = opened(&fixture);
     // (`PP_SOUND_MUTE`: the same without sound, to compare)
     let muted = std::env::var_os("PP_SOUND_MUTE").is_some();
@@ -534,7 +534,7 @@ fn export_with_sound_memory() {
 /// The timeline with the test project's sound (its rows, waveforms, the muted clip), drawn
 /// off-screen: `PP_SHOTS` = where.
 #[test]
-#[ignore = "a picture: PP_SHOTS=dir cargo test -p pencilpilot-native -- --ignored sound_rows_picture"]
+#[ignore = "a picture: PP_SHOTS=dir cargo test -p krayumi-native -- --ignored sound_rows_picture"]
 fn sound_rows_picture() {
     let shots = std::env::var("PP_SHOTS").expect("PP_SHOTS");
     let d = dir("picture");
@@ -546,4 +546,167 @@ fn sound_rows_picture() {
     // the demo's are)
     (s.doc_id, s.sound.from_file) = (0, false);
     crate::shell::render_png(&mut s, 1440, 900, 1.0, &format!("{shots}/sound-rows.png")).unwrap();
+}
+
+/// Waits until every clip is decoded (or couldn't be).
+fn decoded(e: &mut Engine, s: &mut State) {
+    let t = Instant::now();
+    let waiting = |e: &Engine, s: &State| {
+        !e.sound.adding.is_empty()
+            || s.sound
+                .clips
+                .iter()
+                .any(|c| c.frames == 0 && c.failed.is_none())
+            || s.sound
+                .clips
+                .iter()
+                .any(|c| c.failed.is_none() && c.peaks.is_empty())
+    };
+    while waiting(e, s) && t.elapsed() < Duration::from_secs(20) {
+        e.tick(s, Instant::now());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn sound_added_from_a_file_starts_here_is_saved_and_undoes() {
+    let d = dir("added");
+    let path = d.join("a.ppstudio");
+    sound_project(&path);
+    let (mut e, mut s) = opened(&path);
+    let n = s.sound.clips.len();
+    // two seconds of a tone, added on the cut's frame 5
+    let tone: Vec<i16> = (0..96_000)
+        .map(|i| ((i as f32 * 0.05).sin() * 9000.0) as i16)
+        .collect();
+    let bytes = wav_i16(&tone, 1, 48_000);
+    assert!(e.apply(&mut s, &crate::state::Action::GoToFrame(5)));
+    e.tick(&mut s, Instant::now());
+    assert!(add_sound(&mut e, &mut s, "Line two.wav", bytes.clone()));
+    decoded(&mut e, &mut s);
+    e.tick(&mut s, Instant::now());
+    let c = s.sound.clips.last().unwrap().clone();
+    assert_eq!(s.sound.clips.len(), n + 1);
+    assert_eq!(
+        (c.name.as_str(), c.start),
+        ("Line two", s.sound.cut_start + 5)
+    );
+    assert!(c.file.ends_with(".wav"));
+    assert_eq!(c.frames, 48, "two seconds at 24 fps");
+    assert!(c.failed.is_none() && c.peaks.len() == 48);
+    // saved: the file's bytes in the project; opened again, there
+    let out = d.join("b.ppstudio");
+    assert!(files::save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = Project::open(&out).unwrap();
+    assert_eq!(p.audio.get(&c.file), Some(&bytes));
+    let (_e2, s2) = opened(&out);
+    let back = s2
+        .sound
+        .clips
+        .iter()
+        .find(|x| x.file == c.file)
+        .expect("kept");
+    assert_eq!((back.start, back.frames), (c.start, 48));
+    // one undo takes it away
+    assert!(e.apply(&mut s, &crate::state::Action::Undo));
+    assert_eq!(s.sound.clips.len(), n);
+    // not sound: a note, nothing kept
+    assert!(add_sound(&mut e, &mut s, "notes.txt", b"hello".to_vec()));
+    decoded(&mut e, &mut s);
+    for _ in 0..3 {
+        e.tick(&mut s, Instant::now());
+    }
+    assert_eq!(s.sound.clips.len(), n);
+    assert!(s.project.note.contains("notes"), "{}", s.project.note);
+}
+
+/// Lip-sync with the real Rhubarb (`KRAYUMI_RHUBARB`, or the copy fetched for the current
+/// app in the main checkout): the mouths written onto the layer from the clip's first frame
+/// in the cut, from the chart's drawings; one undo step; the chart saved and opened again.
+#[test]
+fn lip_sync_writes_mouths_from_the_chart() {
+    if std::env::var_os("KRAYUMI_RHUBARB").is_none() {
+        let fetched = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../pencilpilot/apps/studio/src-tauri/rhubarb/rhubarb");
+        if !fetched.is_file() {
+            eprintln!("no Rhubarb here: skipped");
+            return;
+        }
+        // SAFETY: tests set it before any thread reads it
+        unsafe { std::env::set_var("KRAYUMI_RHUBARB", fetched) };
+    }
+    let d = dir("lipsync");
+    let path = d.join("a.ppstudio");
+    sound_project(&path);
+    let (mut e, mut s) = opened(&path);
+    // a second and a half of vowel-ish bursts with pauses, added on the cut's frame 2
+    let rate = 48_000usize;
+    let burst: Vec<i16> = (0..rate * 3 / 2)
+        .map(|i| {
+            let t = i as f64 / rate as f64;
+            let on = ((t * 4.0) as u32).is_multiple_of(2);
+            if on {
+                ((0.3 * (t * std::f64::consts::TAU * 220.0).sin()
+                    + 0.2 * (t * std::f64::consts::TAU * 880.0).sin())
+                    * 32767.0) as i16
+            } else {
+                0
+            }
+        })
+        .collect();
+    assert!(e.apply(&mut s, &crate::state::Action::GoToFrame(2)));
+    assert!(add_sound(
+        &mut e,
+        &mut s,
+        "hello.wav",
+        wav_i16(&burst, 1, 48_000)
+    ));
+    decoded(&mut e, &mut s);
+    let clip = s.sound.clips.len() - 1;
+    let layer = s.sheet.tracks[0].layer;
+    let (d2, d3) = (
+        s.sheet.tracks[0].drawing_at(0),
+        s.sheet.tracks[0].drawing_at(12),
+    );
+    e.apply(
+        &mut s,
+        &crate::state::Action::Other(format!("Lip-sync: open {clip}")),
+    );
+    let ls = s.lipsync.clone().expect("the dialog");
+    assert!(ls.rhubarb && ls.layer == layer);
+    crate::shell::engine::lipsync::chart_of(&mut s, layer)
+        .extend([("A".to_string(), d2), ("C".to_string(), d3)]);
+    s.lipsync.as_mut().unwrap().to_end = true;
+    e.apply(
+        &mut s,
+        &crate::state::Action::Other("Lip-sync: start".into()),
+    );
+    let t = Instant::now();
+    while s.lipsync.is_some() && t.elapsed() < Duration::from_secs(60) {
+        e.tick(&mut s, Instant::now());
+        assert!(
+            s.lipsync.as_ref().is_none_or(|l| l.error.is_empty()),
+            "{:?}",
+            s.lipsync
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(s.lipsync.is_none(), "done");
+    e.tick(&mut s, Instant::now());
+    let tr = &s.sheet.tracks[0];
+    // 36 frames of mouths from frame 2; frames before kept
+    assert_eq!(tr.drawing_at(0), d2);
+    let mouths: Vec<u32> = (2..38).map(|f| tr.drawing_at(f)).collect();
+    assert!(mouths.iter().all(|m| *m == d2 || *m == d3), "{mouths:?}");
+    assert!(mouths.contains(&d3), "open mouths where the sound is");
+    // saved: the chart; opened again, there
+    let out = d.join("b.ppstudio");
+    assert!(files::save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = Project::open(&out).unwrap();
+    assert_eq!(p.manifest.timeline.mouth_charts.len(), 1);
+    let (_e2, s2) = opened(&out);
+    assert_eq!(s2.mouths.values().next().map(|c| c.len()), Some(2));
+    // one undo takes the mouths away
+    assert!(e.apply(&mut s, &crate::state::Action::Undo));
+    assert_ne!(s.sheet.tracks[0].drawing_at(20), mouths[18]);
 }

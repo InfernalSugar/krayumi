@@ -2,8 +2,8 @@
  * A Photoshop file as a new project: its layers, groups and size (psd-read.ts reads it).
  * The project starts unsaved, named after the file; saving makes a .ppstudio.
  */
-import type { ReadPsd } from '@pencilpilot/paint/psd-read';
-import { AREA_MAX, SIDE_MAX } from '@pencilpilot/paint/canvas-size';
+import type { ReadPsd } from '@krayumi/paint/psd-read';
+import { AREA_MAX, SIDE_MAX } from '@krayumi/paint/canvas-size';
 import type { ProjectDoc } from './project';
 
 /** Why a picture this size can't be a canvas ('' when it can). */

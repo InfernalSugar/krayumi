@@ -11,6 +11,8 @@ pub struct PaintBrush {
     inner: Brush,
     /// The brush's own radius (log2 px) so size changes are relative to it.
     natural_radius: f32,
+    /// The brush's own `opaque` setting, which the opacity slider scales.
+    natural_opaque: hokusai::SettingValue,
 }
 
 #[wasm_bindgen]
@@ -33,9 +35,11 @@ impl PaintBrush {
     pub fn new(myb_json: &str) -> Result<PaintBrush, JsError> {
         let inner = hokusai::myb::from_str(myb_json).map_err(|e| JsError::new(&e.to_string()))?;
         let natural_radius = inner.get(BrushSetting::Radius).base_value;
+        let natural_opaque = inner.get(BrushSetting::Opaque).clone();
         Ok(Self {
             inner,
             natural_radius,
+            natural_opaque,
         })
     }
 
@@ -55,7 +59,7 @@ impl PaintBrush {
     /// Opacity multiplier 0–1.
     #[wasm_bindgen(js_name = setOpacity)]
     pub fn set_opacity(&mut self, opacity: f32) {
-        self.inner.get_mut(BrushSetting::OpaqueMultiply).base_value = opacity.clamp(0.0, 1.0);
+        brush::set_opacity(&mut self.inner, &self.natural_opaque, opacity);
     }
 
     /// The brush's base radius in canvas pixels at its current size (for the
@@ -518,6 +522,29 @@ impl PaintCanvas {
     #[wasm_bindgen(js_name = setStrands)]
     pub fn set_strands(&mut self, count: u32, spread: f32, wobble: f32, taper: f32) {
         self.inner.set_strands(count, spread, wobble, taper);
+    }
+
+    /// Settle the next strokes as watercolour: wet edge (the middle dries paler than the
+    /// rim), bleed (paint creeps out past the stroke) and granulation (speckled
+    /// pigment), each 0–1; all 0 for plain strokes. Not for line strokes.
+    #[wasm_bindgen(js_name = setWash)]
+    pub fn set_wash(&mut self, edge: f32, bleed: f32, granulation: f32) {
+        self.inner.set_wash(edge, bleed, granulation);
+    }
+
+    /// Paint the next strokes as stamps: one dab of the brush's tip picture where the
+    /// stroke starts, at the brush's size; a drag sizes and turns it.
+    #[wasm_bindgen(js_name = setTipHeading)]
+    /// Turn the next strokes' tip pictures with the pen's heading, all the way round,
+    /// `offset` degrees off it (0: the picture's left–right along the stroke); NaN: off.
+    pub fn set_tip_heading(&mut self, offset: f32) {
+        self.inner
+            .set_tip_heading(Some(offset).filter(|o| o.is_finite()));
+    }
+
+    #[wasm_bindgen(js_name = setStamp)]
+    pub fn set_stamp(&mut self, on: bool) {
+        self.inner.set_stamp(on);
     }
 
     /// Preview a gradient from (x0, y0) to (x1, y1), colours sRGB 0–1 with alpha.

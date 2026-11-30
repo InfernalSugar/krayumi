@@ -11,10 +11,15 @@
 //! Positions are the document's pixels. The interface ([`overlay`]) never touches the
 //! engine: it changes [`ToolsUi`] and pushes [`Action::Other`]s, carried out here.
 
+pub mod colour;
 pub mod geom;
+pub mod guides;
+pub mod lines_tool;
 pub mod overlay;
+pub mod pen;
 pub mod text;
 
+use crate::shell::view::MoveShape;
 use brush::{Symmetry, SymmetryMode};
 use hokusai::{BrushInput, BrushSetting};
 
@@ -22,8 +27,7 @@ use super::{Engine, Phase, Sample};
 use crate::state::{Action, State, Tool, Workspace};
 use geom::Affine;
 
-/// The grid's spacing (document pixels), and how near (screen pixels) a point snaps to it.
-pub const GRID: f32 = 64.0;
+/// How near (screen pixels) a point snaps to the grid.
 const SNAP_PX: f32 = 8.0;
 /// Handles: how near (screen pixels) a press must be to take one; the turning handle's
 /// distance above the box (screen pixels).
@@ -64,20 +68,45 @@ pub enum Sym {
     Vertical,
     Horizontal,
     Both,
+    /// N copies turned evenly round the centre
+    Radial,
 }
 
 impl Sym {
-    pub const ALL: [Sym; 4] = [Sym::Off, Sym::Vertical, Sym::Horizontal, Sym::Both];
+    pub const ALL: [Sym; 5] = [
+        Sym::Off,
+        Sym::Vertical,
+        Sym::Horizontal,
+        Sym::Both,
+        Sym::Radial,
+    ];
     pub fn name(self) -> &'static str {
         match self {
             Sym::Off => "Off",
             Sym::Vertical => "Vertical",
             Sym::Horizontal => "Horizontal",
             Sym::Both => "Both",
+            Sym::Radial => "Radial",
         }
     }
     pub fn next(self) -> Sym {
-        Sym::ALL[(Sym::ALL.iter().position(|s| *s == self).unwrap_or(0) + 1) % 4]
+        Sym::ALL[(Sym::ALL.iter().position(|s| *s == self).unwrap_or(0) + 1) % Sym::ALL.len()]
+    }
+    /// The guides' mode for it (the current app's names).
+    pub fn mode(self) -> &'static str {
+        match self {
+            Sym::Off => "off",
+            Sym::Vertical => "vertical",
+            Sym::Horizontal => "horizontal",
+            Sym::Both => "quadrant",
+            Sym::Radial => "radial",
+        }
+    }
+    pub fn of_mode(mode: &str) -> Sym {
+        Sym::ALL
+            .into_iter()
+            .find(|s| s.mode() == mode)
+            .unwrap_or(Sym::Off)
     }
 }
 
@@ -86,6 +115,8 @@ impl Sym {
 pub struct XfBox {
     pub rect: [f32; 4],
     pub m: Affine,
+    /// distorted (its corners anywhere) or warped (a 4×4 grid), instead of `m`
+    pub shape: MoveShape,
 }
 
 impl XfBox {
@@ -128,18 +159,21 @@ impl XfBox {
     }
 }
 
-/// Text being typed: where (its top left), its size and what's typed (the interface
-/// types into `text`); the caret's place from the engine.
+/// Text being typed on its text layer, as the current app's: what's typed (the interface
+/// types into `text`), how it looks and where (`spec`; its `text` follows), its layer and
+/// whether the layer was made for it (an empty one goes again); its box and the caret's
+/// place from the engine.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextUi {
-    pub x: f32,
-    pub y: f32,
-    pub size: f32,
     pub text: String,
-    /// after the last character, from (x, y): x, top, height
+    pub spec: text::TextSpec,
+    pub layer: u32,
+    pub made: bool,
+    /// the box (before turning): w, h; its corners on the canvas (turned)
+    pub size: (f32, f32),
+    pub corners: [(f32, f32); 4],
+    /// after the last character, in the box: x, top, height
     pub caret: (f32, f32, f32),
-    /// the drawn text's box from (x, y): x, y, w, h
-    pub bounds: [f32; 4],
 }
 
 /// What the interface shows of these tools (in [`State::tooling`]): the selection's outline,
@@ -158,10 +192,19 @@ pub struct ToolsUi {
     pub shape: Option<[(f32, f32); 2]>,
     pub shape_kind: ShapeKind,
     pub text: Option<TextUi>,
-    /// the canvas menu's settings
-    pub grid: bool,
+    /// how the next text looks (the Text settings while none is typed)
+    pub text_style: text::TextSpec,
+    /// the fonts the Text settings offer (the engine's: generic, installed, imported)
+    pub fonts: Vec<String>,
+    /// the drawing guides (grid, perspective, ruler, symmetry, composition: the current
+    /// app's), for a document this size; Move guides (a press on a guide's point drags it);
+    /// the layers whose strokes keep to the guides' directions (drawing assist), by id
+    pub guides: guides::Guides,
+    pub guides_for: (u32, u32),
+    pub move_guides: bool,
+    pub assist: Vec<u32>,
+    /// strokes and points snap to the grid's crossings when it shows
     pub snap: bool,
-    pub symmetry: Sym,
     /// (only remembered for now: nothing records yet)
     pub timelapse: bool,
     /// something is on the clipboard
@@ -171,8 +214,82 @@ pub struct ToolsUi {
     /// one axis; Alt takes away from the selection
     pub shift: bool,
     pub alt: bool,
+    /// Ctrl held at the press (a transform's corner dragged on its own: Distort)
+    pub ctrl: bool,
+    /// Liquify's reach (document px) and how hard it pushes (0.1–1), as the current app's
+    pub liquify_size: f32,
+    /// where a Liquify drag is (document px): its circle follows it (the window doesn't
+    /// move the interface's pointer during a drag)
+    pub liquify_at: Option<(f32, f32)>,
+    pub liquify_strength: f32,
+    /// Smudge's strength (0–1: a short soft blend to dragging paint a long way)
+    pub smudge_strength: f32,
+    /// Clone: where it copies from (None: not set yet), the next press sets it ("Set
+    /// source"), aligned (later strokes keep the first stroke's offset), what you see or
+    /// this layer, heal (blends the copy's tone into the place)
+    pub clone_from: Option<(f32, f32)>,
+    pub clone_setting: bool,
+    pub clone_aligned: bool,
+    pub clone_all_layers: bool,
+    pub clone_heal: bool,
+    /// Gradient: radial (else linear), and its end in the colour (`gradient_end`, sRGB) or
+    /// see-through (None), as the current app's
+    pub gradient_radial: bool,
+    pub gradient_end: Option<[f32; 3]>,
+    /// the Pen's path being made, and whether its stroke tapers at the ends
+    pub pen: pen::PenPath,
+    pub pen_taper: bool,
+    /// the last line measured (from, to; document px)
+    pub measure: Option<[(f32, f32); 2]>,
     /// the interface's own memory (see `overlay`)
     pub memo: overlay::Memo,
+    /// the selection tools' settings, as the current app's (`tool-options`): the mode
+    /// (0 new, 1 add, 2 take away, 3 intersect), the Select tool's ellipse, the magic wand's
+    /// tolerance (0–0.6), joined-up area or every similar colour, what you see or this layer;
+    /// feather and grow by (px)
+    pub select_mode: u8,
+    pub ellipse: bool,
+    pub wand_tolerance: f32,
+    pub wand_contiguous: bool,
+    pub wand_all_layers: bool,
+    pub feather_px: f32,
+    pub grow_px: f32,
+    /// the lasso clicked point by point (each click a corner; the first point or Enter
+    /// closes it)
+    pub poly: bool,
+    /// which of the lasso's points are corners (clicked: straight edges meet there)
+    pub lasso_corner: Vec<bool>,
+    /// the lasso fill: cut the shape out instead (Alt flips it), smoothing of its freehand
+    /// parts (0–1), hard edges
+    pub lasso_erase: bool,
+    pub lasso_smoothing: f32,
+    pub lasso_hard: bool,
+    /// the Fill: tolerance (0–0.6), what you see or this layer, the lines from another
+    /// layer (0: none), carried on through the next frames
+    pub fill_tolerance: f32,
+    pub fill_all_layers: bool,
+    pub fill_ref: u32,
+    pub fill_across: bool,
+    /// colour fill: each selection fills with the colour as it's made
+    pub select_fill: bool,
+    /// the last colour fill can still change (its colour, opacity)
+    pub fill_live: Option<([u8; 3], f32)>,
+    /// a colour dropped on the drawing, its spread still adjustable; "Continue filling":
+    /// presses fill with it (while the tool it began with stays)
+    pub dropped: Option<colour::Dropped>,
+    pub drop_continue: Option<([f32; 4], Tool)>,
+    /// the Spread slider's value while it's dragged
+    pub drop_spread: Option<f32>,
+    /// Select line: the picked strokes, the box being dragged out; the eraser on a line
+    /// layer takes whole lines (else it stays as an erase mark)
+    pub line_sel: Option<lines_tool::LineSel>,
+    pub line_marquee: Option<[f32; 4]>,
+    pub line_eraser_whole: bool,
+    /// what the canvas draws for the picked strokes (the engine's)
+    pub line_view: Option<lines_tool::LineView>,
+    /// a text (or line) layer something was about to paint on: asked whether to make it
+    /// plain pixels first (its id)
+    pub rasterize_ask: Option<u32>,
 }
 
 impl Default for ToolsUi {
@@ -186,12 +303,58 @@ impl Default for ToolsUi {
             shape: None,
             shape_kind: ShapeKind::default(),
             text: None,
-            grid: false,
+            text_style: text::TextSpec::default(),
+            fonts: text::GENERIC_FONTS.iter().map(|f| f.to_string()).collect(),
+            guides: guides::default_guides(1920.0, 1080.0),
+            guides_for: (0, 0),
+            move_guides: false,
+            assist: Vec::new(),
             snap: true,
-            symmetry: Sym::Off,
-            timelapse: false,
+            // (the current app records it always)
+            timelapse: true,
             has_clip: false,
             shift: false,
+            ctrl: false,
+            liquify_size: 60.0,
+            liquify_at: None,
+            liquify_strength: 0.6,
+            smudge_strength: 0.6,
+            clone_from: None,
+            clone_setting: false,
+            clone_aligned: true,
+            clone_all_layers: false,
+            clone_heal: false,
+            gradient_radial: false,
+            gradient_end: None,
+            pen: pen::PenPath::default(),
+            pen_taper: true,
+            measure: None,
+            select_mode: 0,
+            ellipse: false,
+            wand_tolerance: 0.15,
+            wand_contiguous: true,
+            wand_all_layers: true,
+            feather_px: 16.0,
+            grow_px: 4.0,
+            poly: false,
+            lasso_corner: Vec::new(),
+            lasso_erase: false,
+            lasso_smoothing: 0.0,
+            lasso_hard: false,
+            fill_tolerance: 0.12,
+            fill_all_layers: true,
+            fill_ref: 0,
+            fill_across: false,
+            select_fill: false,
+            fill_live: None,
+            dropped: None,
+            drop_continue: None,
+            drop_spread: None,
+            line_sel: None,
+            line_marquee: None,
+            line_eraser_whole: false,
+            line_view: None,
+            rasterize_ask: None,
             alt: false,
             memo: overlay::Memo::default(),
         }
@@ -200,10 +363,46 @@ impl Default for ToolsUi {
 
 impl ToolsUi {
     /// The hint the canvas menu shows beside `item` (its state), if it has one.
+    /// Symmetry as the canvas menu names it.
+    pub fn symmetry(&self) -> Sym {
+        Sym::of_mode(&self.guides.symmetry.mode)
+    }
+
+    /// Whether the grid shows.
+    pub fn grid(&self) -> bool {
+        self.guides.grid.on
+    }
+
     pub fn menu_hint(&self, item: &str) -> Option<String> {
         Some(match item {
-            "Guides" => format!("Grid {} ›", if self.grid { "on" } else { "off" }),
-            "Symmetry" => format!("{} ›", self.symmetry.name()),
+            "Guides" => {
+                let g = &self.guides;
+                let on: Vec<String> = [
+                    g.grid.on.then(|| {
+                        if g.grid.kind == "isometric" {
+                            "Isometric grid".to_string()
+                        } else {
+                            "Grid".to_string()
+                        }
+                    }),
+                    (g.perspective.points > 0).then(|| format!("{}-point", g.perspective.points)),
+                    g.ruler.on.then(|| "Ruler".to_string()),
+                    guides::composition_on(g).then(|| "Composition".to_string()),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                format!(
+                    "{} ›",
+                    if on.is_empty() {
+                        "Off".into()
+                    } else {
+                        on.join(" · ")
+                    }
+                )
+            }
+            "Symmetry" => format!("{} ›", self.symmetry().name()),
+            "Grid" => if self.guides.grid.on { "✓" } else { "" }.into(),
             "Snap to guides" => if self.snap { "✓" } else { "" }.into(),
             "Record timelapse" => if self.timelapse { "● on" } else { "●" }.into(),
             _ => return None,
@@ -230,14 +429,43 @@ enum Drag {
     Marquee {
         from: (f32, f32),
         op: u8,
+        /// Shift with no selection yet: kept square (round)
+        square: bool,
     },
     Lasso {
         op: u8,
+    },
+    /// a freehand run dragged while a lasso is placed point by point
+    LassoRun,
+    /// liquifying: where the pointer was
+    Liquify {
+        last: (f32, f32),
+    },
+    /// a line being measured
+    Measure,
+    /// a guide's point dragged (Move guides)
+    Guide(GuideHandle),
+    /// the text being typed moved (from where it was)
+    TextMove {
+        start: (f32, f32),
+        from: (f32, f32),
+    },
+    /// a pen path's anchor or handle dragged
+    Pen {
+        index: usize,
+        part: pen::Part,
+        broken: bool,
+    },
+    /// a gradient dragged from here
+    Gradient {
+        from: (f32, f32),
+        moved: bool,
     },
     Xf {
         grab: Grab,
         from: (f32, f32),
         m0: Affine,
+        shape0: MoveShape,
     },
     Shape {
         from: (f32, f32),
@@ -253,6 +481,11 @@ enum Grab {
     /// a corner or an edge's middle: (u, v) ∈ {−1, 0, 1}²
     Scale(i32, i32),
     Rotate,
+    /// distorting: a corner on its own (0–3); warping: a grid point (0–15); either: the
+    /// whole shape moved
+    Corner(usize),
+    Point(usize),
+    Whole,
 }
 
 /// What these tools keep between events (a lasso's points, a transform in progress…).
@@ -260,11 +493,17 @@ enum Grab {
 pub struct Tools {
     drag: Drag,
     clip: Option<Clip>,
-    typesetter: Option<text::Typesetter>,
-    /// the layer's pixels when typing started
-    text_base: Option<Vec<u8>>,
+    pub typesetter: Option<text::Typesetter>,
+    /// font files imported (family, file name as kept in the project, bytes)
+    pub fonts: Vec<(String, String, Vec<u8>)>,
     /// the floating pixels are a paste (on no layer until kept), not lifted
     pasting: bool,
+    /// a press taken by "Continue filling" (its moves and letting go are too)
+    pub drop_press: bool,
+    /// the Select line tool's press, a live change, the strokes copied
+    pub lines: lines_tool::LineTool,
+    /// a fill being carried through the next frames
+    pub carry: Option<colour::Carry>,
 }
 
 impl std::fmt::Debug for Tools {
@@ -276,19 +515,65 @@ impl std::fmt::Debug for Tools {
     }
 }
 
-/// The selection op the held keys make: 0 replace, 1 add (Shift), 2 take away (Alt).
+/// The selection op, as the current app's `opOf`: Shift+Alt intersect, Shift add, Alt take
+/// away, else the mode the settings say.
 fn op(s: &State) -> u8 {
-    if s.tooling.alt {
-        2
-    } else if s.tooling.shift {
-        1
-    } else {
-        0
+    match (s.tooling.shift, s.tooling.alt) {
+        (true, true) => 3,
+        (true, false) => 1,
+        (false, true) => 2,
+        _ => s.tooling.select_mode.min(3),
     }
 }
 
+/// A box from `from` to `to`, square when `square` (the longer side, towards `to`).
+fn boxed(from: (f32, f32), to: (f32, f32), square: bool) -> [f32; 4] {
+    if !square {
+        return [from.0, from.1, to.0, to.1];
+    }
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let d = dx.abs().max(dy.abs());
+    [
+        from.0,
+        from.1,
+        from.0 + d.copysign(dx),
+        from.1 + d.copysign(dy),
+    ]
+}
+
+/// What a measured line reads, as the current app's: its length in pixels and its angle
+/// (0–180°, counter-clockwise from the right, as a protractor reads).
+pub fn measure_text(m: [(f32, f32); 2]) -> String {
+    let [(ax, ay), (bx, by)] = m;
+    let len = (bx - ax).hypot(by - ay);
+    let deg = ((-(by - ay)).atan2(bx - ax).to_degrees() % 180.0 + 180.0) % 180.0;
+    format!("{} px · {}°", len.round(), deg.round() as i32 % 180)
+}
+
+/// `to` turned onto the nearest `deg`-degree step round `from`.
+fn snap_angle(from: (f32, f32), to: (f32, f32), deg: f32) -> (f32, f32) {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let step = deg.to_radians();
+    let a = (dy.atan2(dx) / step).round() * step;
+    let d = dx.hypot(dy);
+    (from.0 + d * a.cos(), from.1 + d * a.sin())
+}
+
+/// An ellipse inside a box, as a polygon fine enough to fill smoothly.
+fn ellipse_points(r: [f32; 4]) -> Vec<(f32, f32)> {
+    let (cx, cy) = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
+    let (rx, ry) = (((r[2] - r[0]) / 2.0).abs(), ((r[3] - r[1]) / 2.0).abs());
+    let n = ((rx + ry) * 0.6).clamp(24.0, 720.0) as usize;
+    (0..n)
+        .map(|i| {
+            let a = i as f32 / n as f32 * std::f32::consts::TAU;
+            (cx + rx * a.cos(), cy + ry * a.sin())
+        })
+        .collect()
+}
+
 /// The colour as the painter takes it.
-fn rgb(s: &State) -> [u8; 3] {
+pub(super) fn rgb(s: &State) -> [u8; 3] {
     let [r, g, b, _] = s.colour.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
     [r, g, b]
 }
@@ -298,26 +583,45 @@ pub fn stroke_opacity(s: &State) -> f32 {
     opacity(s)
 }
 
-fn opacity(s: &State) -> f32 {
-    (s.panel.opacity / 100.0).clamp(0.0, 1.0)
+pub(super) fn opacity(s: &State) -> f32 {
+    (s.panel.opacity / 100.0).clamp(super::brushes::OPACITY_MIN, 1.0)
 }
 
-/// A point snapped to the grid's lines (when the grid shows and snapping is on).
+/// A point snapped to the grid's crossings (when the grid shows and snapping is on), each
+/// way on its own for a square grid.
 fn snap(s: &State, p: (f32, f32)) -> (f32, f32) {
-    if !(s.tooling.grid && s.tooling.snap) {
+    let g = &s.tooling.guides;
+    if !(g.grid.on && s.tooling.snap) {
         return p;
     }
     let reach = SNAP_PX / s.view.zoom.max(1e-3);
-    let one = |v: f32| {
-        let g = (v / GRID).round() * GRID;
-        if (g - v).abs() <= reach { g } else { v }
-    };
-    (one(p.0), one(p.1))
+    let c = guides::snap_to_grid(g, [p.0, p.1]);
+    if g.grid.kind == "square" {
+        let one = |v: f32, gv: f32| if (gv - v).abs() <= reach { gv } else { v };
+        return (one(p.0, c[0]), one(p.1, c[1]));
+    }
+    if (c[0] - p.0).hypot(c[1] - p.1) <= reach {
+        (c[0], c[1])
+    } else {
+        p
+    }
 }
 
 /// Keeps the tools' state in step with the painter (an undo while transforming or
 /// typing cancels those).
+/// The guides are the document's size (a new one: the ones last on, in its middle; an
+/// opened one has its own), and the painter's symmetry follows them (before any stroke).
+pub fn sync_guides(e: &mut Engine, s: &mut State) {
+    let size = (e.painter.width(), e.painter.height());
+    if s.tooling.guides_for != size {
+        s.tooling.guides = guides::centred(&s.tooling.guides, size.0 as f32, size.1 as f32);
+        s.tooling.guides_for = size;
+    }
+    painter_symmetry(e, s);
+}
+
 fn sync(e: &mut Engine, s: &mut State) {
+    sync_guides(e, s);
     if s.tooling.transform.is_some() && !e.painter.transforming() && !e.tools.pasting {
         e.float = None;
         e.tools.drag = Drag::None;
@@ -326,7 +630,6 @@ fn sync(e: &mut Engine, s: &mut State) {
     }
     if s.tooling.text.is_some() && e.painter.text_layer() == 0 {
         s.tooling.text = None;
-        e.tools.text_base = None;
     }
 }
 
@@ -345,7 +648,25 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
     }
     match (s.tool, phase) {
         (Tool::Fill, Phase::Down) => {
-            fill_at(e, s, at);
+            let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+            if at.0 < 0.0 || at.1 < 0.0 || at.0 >= w || at.1 >= h {
+                return;
+            }
+            let on_lines = e
+                .painter
+                .layers()
+                .iter()
+                .any(|l| l.id == e.painter.active_layer() && l.props.lines)
+                && !e.painter.is_editing_mask();
+            let xy = (at.0 as u32, at.1 as u32);
+            if on_lines {
+                colour::fill_under_lines(e, s, xy);
+            } else if fill_at(e, s, at) && s.tooling.fill_ref != 0 {
+                // (a drawing the fill started on a blank frame joins the sheet first: the
+                // colour drawing is it)
+                super::frames::sync(e, s);
+                colour::carry(e, s, xy);
+            }
         }
         (Tool::Eyedropper, Phase::Down) => {
             e.tools.drag = Drag::Pick;
@@ -354,25 +675,92 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
         (Tool::Eyedropper, Phase::Move) if matches!(e.tools.drag, Drag::Pick) => pick(e, s, at),
         (Tool::Select, Phase::Down) => {
             let from = snap(s, at);
-            e.tools.drag = Drag::Marquee { from, op: op(s) };
+            // (Shift at the press adds to a selection; with none yet, it just shapes the box)
+            let square = s.tooling.shift && !s.tooling.alt && s.tooling.selection.is_none();
+            let op = if square {
+                s.tooling.select_mode.min(3)
+            } else {
+                op(s)
+            };
+            e.tools.drag = Drag::Marquee { from, op, square };
             s.tooling.marquee = Some([from.0, from.1, from.0, from.1]);
         }
         (Tool::Select, Phase::Move) => {
-            if let Drag::Marquee { from, .. } = e.tools.drag {
-                let to = snap(s, at);
-                s.tooling.marquee = Some([from.0, from.1, to.0, to.1]);
+            if let Drag::Marquee { from, square, .. } = e.tools.drag {
+                s.tooling.marquee = Some(boxed(from, snap(s, at), square));
             }
         }
         (Tool::Select, Phase::Up) => {
-            if let Drag::Marquee { from, op } = std::mem::take(&mut e.tools.drag) {
-                let to = snap(s, at);
+            if let Drag::Marquee { from, op, square } = std::mem::take(&mut e.tools.drag) {
+                let r = boxed(from, snap(s, at), square);
                 s.tooling.marquee = None;
-                select_rect(e, s, [from.0, from.1, to.0, to.1], op);
+                if s.tooling.ellipse && (r[2] - r[0]).abs() >= 1.0 && (r[3] - r[1]).abs() >= 1.0 {
+                    select_polygon(e, s, &ellipse_points(r), op);
+                } else {
+                    select_rect(e, s, r, op);
+                }
+            }
+        }
+        (Tool::Wand, Phase::Down) => {
+            if at.0 >= 0.0 && at.1 >= 0.0 {
+                let (x, y) = (at.0 as u32, at.1 as u32);
+                let t = &s.tooling;
+                let (tol, all, op) = (t.wand_tolerance, t.wand_all_layers, op(s));
+                let done = if t.wand_contiguous {
+                    e.painter.select_wand(x, y, tol, all, op)
+                } else {
+                    e.painter.select_colour_range(x, y, tol, all, op)
+                };
+                if done {
+                    selected(e, s, op);
+                }
+            }
+        }
+        // point by point: each click a corner; the first point again closes it
+        (Tool::Lasso, Phase::Down) if s.tooling.poly => {
+            let near = 10.0 / s.view.zoom.max(1e-3);
+            let first = s.tooling.lasso.first().copied().unwrap_or(at);
+            // (a double-click closes it too)
+            let twice = p.ms.saturating_sub(s.tooling.memo.lasso_click) < 400
+                && s.tooling
+                    .lasso
+                    .last()
+                    .is_some_and(|l| (at.0 - l.0).hypot(at.1 - l.1) <= near);
+            s.tooling.memo.lasso_click = p.ms;
+            if (s.tooling.lasso.len() >= 3 && (at.0 - first.0).hypot(at.1 - first.1) <= near)
+                || (twice && s.tooling.lasso.len() >= 3)
+            {
+                lasso_close(e, s);
+            } else {
+                s.tooling.lasso.push(at);
+                s.tooling.lasso_corner.push(true);
+                e.tools.drag = Drag::LassoRun;
+            }
+        }
+        // a drag while placing it: a freehand run, its end a corner
+        (Tool::Lasso, Phase::Move) if s.tooling.poly => {
+            if matches!(e.tools.drag, Drag::LassoRun) {
+                let last = s.tooling.lasso.last().copied().unwrap_or(at);
+                let step = (1.0 / s.view.zoom.max(1e-3)).max(1.0);
+                if (at.0 - last.0).hypot(at.1 - last.1) >= step.max(4.0 / s.view.zoom.max(1e-3)) {
+                    s.tooling.lasso.push(at);
+                    s.tooling.lasso_corner.push(false);
+                }
+            }
+        }
+        (Tool::Lasso, Phase::Up) if s.tooling.poly => {
+            if matches!(std::mem::take(&mut e.tools.drag), Drag::LassoRun)
+                && let Some(c) = s.tooling.lasso_corner.last_mut()
+            {
+                *c = true;
             }
         }
         (Tool::Lasso, Phase::Down) => {
             e.tools.drag = Drag::Lasso { op: op(s) };
             s.tooling.lasso = vec![at];
+            s.tooling.lasso_corner = vec![false];
+            s.tooling.memo.lasso_alt = s.tooling.alt;
+            s.tooling.memo.lasso_click = p.ms;
         }
         (Tool::Lasso, Phase::Move) => {
             if matches!(e.tools.drag, Drag::Lasso { .. }) {
@@ -381,12 +769,24 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                 let step = (1.0 / s.view.zoom.max(1e-3)).max(1.0);
                 if (at.0 - last.0).hypot(at.1 - last.1) >= step {
                     s.tooling.lasso.push(at);
+                    s.tooling.lasso_corner.push(false);
                 }
             }
         }
         (Tool::Lasso, Phase::Up) => {
             if let Drag::Lasso { op } = std::mem::take(&mut e.tools.drag) {
+                // a click, not a drag: the lasso goes point by point from here
+                let first = s.tooling.lasso.first().copied().unwrap_or(at);
+                let still = 3.0 / s.view.zoom.max(1e-3);
+                if s.tooling.lasso.len() <= 2 && (at.0 - first.0).hypot(at.1 - first.1) <= still {
+                    s.tooling.lasso = vec![first];
+                    s.tooling.lasso_corner = vec![true];
+                    s.tooling.poly = true;
+                    s.tooling.memo.poly_op = op;
+                    return;
+                }
                 s.tooling.lasso.push(at);
+                s.tooling.lasso_corner.push(false);
                 let pts = std::mem::take(&mut s.tooling.lasso);
                 lasso_done(e, s, &pts, op);
             }
@@ -395,20 +795,232 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             if !xf_begin(e, s) {
                 return;
             }
-            let Some(b) = s.tooling.transform else { return };
+            let Some(mut b) = s.tooling.transform else {
+                return;
+            };
+            let reach = HANDLE_REACH / s.view.zoom.max(1e-3);
+            let near = |q: (f32, f32)| (q.0 - at.0).hypot(q.1 - at.1) <= reach;
+            // Ctrl+drag a corner: distorting from here (as the current app's)
+            if b.shape == MoveShape::Plain && s.tooling.ctrl && b.corners().iter().any(|c| near(*c))
+            {
+                b.shape = MoveShape::Distort(b.corners());
+                xf_set_shape(e, s, b.shape);
+            }
+            let grab = match b.shape {
+                MoveShape::Plain => grab_at(&b, at, s.view.zoom),
+                MoveShape::Distort(q) => (0..4)
+                    .find(|&k| near(q[k]))
+                    .map_or(Grab::Whole, Grab::Corner),
+                MoveShape::Warp(g) => (0..16)
+                    .min_by(|&a, &c| {
+                        let d = |p: (f32, f32)| (p.0 - at.0).hypot(p.1 - at.1);
+                        d(g[a]).total_cmp(&d(g[c]))
+                    })
+                    .filter(|&k| near(g[k]))
+                    .map_or(Grab::Whole, Grab::Point),
+            };
             e.tools.drag = Drag::Xf {
-                grab: grab_at(&b, at, s.view.zoom),
+                grab,
                 from: at,
                 m0: b.m,
+                shape0: b.shape,
             };
         }
         (Tool::Transform, Phase::Move | Phase::Up) => {
-            if let Drag::Xf { grab, from, m0 } = e.tools.drag {
-                let m = drag_map(s, grab, from, m0, at);
-                xf_set(e, s, m);
+            if let Drag::Xf {
+                grab,
+                from,
+                m0,
+                shape0,
+            } = e.tools.drag
+            {
+                let (dx, dy) = (at.0 - from.0, at.1 - from.1);
+                let moved = |p: (f32, f32)| (p.0 + dx, p.1 + dy);
+                match (grab, shape0) {
+                    (Grab::Corner(k), MoveShape::Distort(mut q)) => {
+                        q[k] = moved(q[k]);
+                        if geom::usable_quad(&q) {
+                            xf_set_shape(e, s, MoveShape::Distort(q));
+                        }
+                    }
+                    (Grab::Point(k), MoveShape::Warp(mut g)) => {
+                        g[k] = moved(g[k]);
+                        xf_set_shape(e, s, MoveShape::Warp(g));
+                    }
+                    (Grab::Whole, MoveShape::Distort(q)) => {
+                        xf_set_shape(e, s, MoveShape::Distort(q.map(moved)));
+                    }
+                    (Grab::Whole, MoveShape::Warp(g)) => {
+                        xf_set_shape(e, s, MoveShape::Warp(g.map(moved)));
+                    }
+                    _ => {
+                        let m = drag_map(s, grab, from, m0, at);
+                        xf_set(e, s, m);
+                    }
+                }
             }
             if phase == Phase::Up {
                 e.tools.drag = Drag::None;
+            }
+        }
+        // Liquify: each move pushes the pixels by how far the pointer went (one undo step a
+        // drag, as the current app's)
+        (Tool::Liquify, Phase::Down) => {
+            if e.painter.liquify_begin() {
+                e.tools.drag = Drag::Liquify { last: at };
+                s.tooling.liquify_at = Some(at);
+            }
+        }
+        (Tool::Liquify, Phase::Move | Phase::Up) => {
+            if let Drag::Liquify { last } = e.tools.drag {
+                let (r, k) = (s.tooling.liquify_size, s.tooling.liquify_strength);
+                if at != last {
+                    e.painter
+                        .liquify_push(last.0, last.1, at.0 - last.0, at.1 - last.1, r, k);
+                }
+                e.tools.drag = Drag::Liquify { last: at };
+                s.tooling.liquify_at = Some(at);
+                if phase == Phase::Up {
+                    e.painter.liquify_end();
+                    e.tools.drag = Drag::None;
+                    s.tooling.liquify_at = None;
+                }
+            }
+        }
+        // Gradient: a drag lays it, previewed as it goes (Shift: in 45° steps); one undo
+        // step, as the current app's
+        (Tool::Gradient, Phase::Down) => {
+            xf_commit(e, s);
+            if e.painter.adjust_begin() {
+                e.tools.drag = Drag::Gradient {
+                    from: at,
+                    moved: false,
+                };
+            }
+        }
+        (Tool::Gradient, Phase::Move | Phase::Up) => {
+            if let Drag::Gradient { from, moved } = e.tools.drag {
+                let mut to = at;
+                if s.tooling.shift {
+                    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+                    let step = std::f32::consts::FRAC_PI_4;
+                    let a = (dy.atan2(dx) / step).round() * step;
+                    let d = dx.hypot(dy);
+                    to = (from.0 + d * a.cos(), from.1 + d * a.sin());
+                }
+                let moved = moved || (to.0 - from.0).hypot(to.1 - from.1) >= 1.0;
+                if moved {
+                    let c0 = s.colour;
+                    let (c1, a1) = match s.tooling.gradient_end {
+                        Some(c) => (c, opacity(s)),
+                        None => ([c0[0], c0[1], c0[2]], 0.0),
+                    };
+                    e.painter.gradient_preview(brush::adjust::Gradient {
+                        kind: if s.tooling.gradient_radial {
+                            brush::adjust::GradientKind::Radial
+                        } else {
+                            brush::adjust::GradientKind::Linear
+                        },
+                        from,
+                        to,
+                        c0: [c0[0], c0[1], c0[2]],
+                        a0: opacity(s),
+                        c1,
+                        a1,
+                    });
+                }
+                e.tools.drag = Drag::Gradient { from, moved };
+                if phase == Phase::Up {
+                    e.tools.drag = Drag::None;
+                    if moved {
+                        e.painter.adjust_commit();
+                    } else {
+                        e.painter.adjust_cancel();
+                    }
+                }
+            }
+        }
+        // the Pen: a press on a point or handle drags it (the first point again closes the
+        // path); elsewhere a new corner, its handles pulled out by dragging
+        (Tool::Pen, Phase::Down) => {
+            let r = 10.0 / s.view.zoom.max(1e-3);
+            let (shift, alt) = (s.tooling.shift, s.tooling.alt);
+            let path = &mut s.tooling.pen;
+            if let Some((index, part)) = pen::hit_path(path, at, r) {
+                if index == 0 && part == pen::Part::P && !path.closed && path.anchors.len() > 2 {
+                    path.closed = true;
+                    e.tools.drag = Drag::Pen {
+                        index: 0,
+                        part: pen::Part::Out,
+                        broken: false,
+                    };
+                } else {
+                    e.tools.drag = Drag::Pen {
+                        index,
+                        part,
+                        broken: alt,
+                    };
+                }
+                return;
+            }
+            if path.closed {
+                *path = pen::PenPath::default();
+            }
+            // Shift: in 15° steps from the point before
+            let p = match path.anchors.last() {
+                Some(l) if shift => snap_angle(l.p, at, 15.0),
+                _ => at,
+            };
+            path.anchors.push(pen::corner(p));
+            e.tools.drag = Drag::Pen {
+                index: path.anchors.len() - 1,
+                part: pen::Part::Out,
+                broken: false,
+            };
+        }
+        (Tool::Pen, Phase::Move | Phase::Up) => {
+            if let Drag::Pen {
+                index,
+                part,
+                broken,
+            } = e.tools.drag
+            {
+                let shift = s.tooling.shift;
+                let path = &mut s.tooling.pen;
+                // (a click: the new point stays a corner)
+                let p0 = path.anchors.get(index).map(|a| a.p).unwrap_or(at);
+                if part != pen::Part::Out || (at.0 - p0.0).hypot(at.1 - p0.1) >= 2.0 {
+                    let to = if shift && part != pen::Part::P {
+                        snap_angle(p0, at, 15.0)
+                    } else {
+                        at
+                    };
+                    pen::drag_part(path, index, part, to, broken);
+                }
+                if phase == Phase::Up {
+                    e.tools.drag = Drag::None;
+                }
+            }
+        }
+        // Measure: a drag's length and angle (Shift: in 15° steps), kept until the next
+        (Tool::Lines, _) => lines_tool::pointer(e, s, phase, at),
+        (Tool::Measure, Phase::Down) => {
+            s.tooling.measure = Some([at, at]);
+            e.tools.drag = Drag::Measure;
+        }
+        (Tool::Measure, Phase::Move | Phase::Up) => {
+            if matches!(e.tools.drag, Drag::Measure)
+                && let Some([from, _]) = s.tooling.measure
+            {
+                let to = if s.tooling.shift {
+                    snap_angle(from, at, 15.0)
+                } else {
+                    at
+                };
+                s.tooling.measure = Some([from, to]);
+                if phase == Phase::Up {
+                    e.tools.drag = Drag::None;
+                }
             }
         }
         (Tool::Shape, Phase::Down) => {
@@ -432,18 +1044,32 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             }
         }
         (Tool::Text, Phase::Down) => {
-            // a press on the text being typed keeps typing; anywhere else, the text is
-            // kept and new text starts there
+            // a press on the text being typed moves it; anywhere else it's kept, and a
+            // text there is opened, or a new one starts (the current app's)
             if let Some(t) = &s.tooling.text {
-                let [bx, by, bw, bh] = t.bounds;
                 let pad = 8.0 / s.view.zoom.max(1e-3);
-                let (x, y) = (at.0 - t.x, at.1 - t.y);
-                if x >= bx - pad && y >= by - pad && x <= bx + bw + pad && y <= by + bh + pad {
+                if text::in_box(&t.spec, t.size.0, t.size.1, at.0, at.1, pad) {
+                    e.tools.drag = Drag::TextMove {
+                        start: at,
+                        from: (t.spec.x, t.spec.y),
+                    };
                     return;
                 }
                 text_commit(e, s);
             }
-            text_start(e, s, at);
+            match text_at(e, s, at) {
+                0 => text_start(e, s, at),
+                id => text_open(e, s, id),
+            }
+        }
+        (Tool::Text, Phase::Move) => {
+            if let Drag::TextMove { start, from } = e.tools.drag
+                && let Some(t) = &mut s.tooling.text
+            {
+                t.spec.x = (from.0 + at.0 - start.0).round();
+                t.spec.y = (from.1 + at.1 - start.1).round();
+                text_update(e, s);
+            }
         }
         (_, Phase::Up) => e.tools.drag = Drag::None,
         _ => {}
@@ -474,6 +1100,176 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             e.painter.invert_selection();
             refresh_selection(e, s);
         }
+        // the selection's edge softened, or the selection bigger or smaller all round (by
+        // the settings' amounts)
+        "Feather selection" => {
+            xf_commit(e, s);
+            if e.painter.feather_selection(s.tooling.feather_px) {
+                refresh_selection(e, s);
+            }
+        }
+        "Grow selection" | "Shrink selection" => {
+            xf_commit(e, s);
+            let px = s.tooling.grow_px.round() as i32;
+            e.painter
+                .grow_selection(if name == "Grow selection" { px } else { -px });
+            refresh_selection(e, s);
+        }
+        // what's on the active layer (or on layer n of the sheet, from Layers' Ctrl+click)
+        n if n == "Select layer contents" || n.starts_with("Select layer contents: ") => {
+            xf_commit(e, s);
+            let id = n
+                .strip_prefix("Select layer contents: ")
+                .and_then(|i| i.parse::<usize>().ok())
+                .and_then(|i| s.sheet.tracks.get(i))
+                .map_or(e.painter.active_layer(), |t| t.layer);
+            if e.painter.select_layer(id, op(s)) {
+                refresh_selection(e, s);
+            }
+        }
+        // the colour wherever it is (the wand's tolerance and layers)
+        "Select colour" => {
+            xf_commit(e, s);
+            let (tol, all) = (s.tooling.wand_tolerance, s.tooling.wand_all_layers);
+            if e.painter.select_colour(rgb(s), tol, all, op(s)) {
+                refresh_selection(e, s);
+            }
+        }
+        // the point-by-point lasso closed (Enter)
+        "Lasso: close" => lasso_close(e, s),
+        "Set up colour layers" => colour::setup_colour(e, s),
+        "Lip-sync: start" => super::lipsync::start(e, s),
+        "Film: cancel" => super::film::cancel(e),
+        "Film: close" => {
+            super::film::cancel(e);
+            s.film = None;
+        }
+        "Lip-sync: cancel" => super::lipsync::cancel(e, s),
+        "Lip-sync: close" => {
+            super::lipsync::cancel(e, s);
+            s.lipsync = None;
+        }
+        n if n.starts_with("Lip-sync: open ") => {
+            if let Ok(i) = n["Lip-sync: open ".len()..].parse::<usize>() {
+                super::lipsync::open(e, s, i);
+            }
+        }
+        // a new line layer above the active one, made the active one (one undo step)
+        "Layer: new line layer" => {
+            text_commit(e, s);
+            let n = e.painter.layers().len() + 1;
+            let id = e.painter.add_line_layer(&format!("Line layer {n}"));
+            if id != 0 {
+                colour::activate(e, s, id);
+            }
+        }
+        "Rasterize: no" => s.tooling.rasterize_ask = None,
+        "Rasterize: yes" => {
+            if let Some(id) = s.tooling.rasterize_ask.take() {
+                text_commit(e, s);
+                if !e.painter.rasterize_text(id) {
+                    e.painter.rasterize_lines(id);
+                }
+                super::frames::sync(e, s);
+            }
+        }
+        // the active text or line layer becomes plain pixels (one undo step)
+        "Layer: to pixels" => {
+            text_commit(e, s);
+            let id = e.painter.active_layer();
+            if !e.painter.rasterize_text(id) {
+                e.painter.rasterize_lines(id);
+            }
+            s.tooling.line_sel = None;
+            super::frames::sync(e, s);
+        }
+        n if n.starts_with("Lines: ") => {
+            lines_tool::apply(e, s, n);
+        }
+        n if n.starts_with("Colour drop: ") => {
+            colour::drop_action(e, s, n);
+        }
+        "Lasso: back" => {
+            let t = &mut s.tooling;
+            geom::lasso_back(&mut t.lasso, &mut t.lasso_corner);
+            if t.lasso.len() <= 1 && t.lasso_corner.first() != Some(&true) {
+                t.lasso.clear();
+            }
+            if t.lasso.is_empty() {
+                t.poly = false;
+                t.lasso_corner.clear();
+            }
+        }
+        // the Pen's path drawn with the brush (one stroke, one undo step), filled with the
+        // colour, a point taken back, or let go
+        "Pen: stroke" => {
+            let path = s.tooling.pen.clone();
+            if path.anchors.len() < 2 {
+                return true;
+            }
+            let pts = pen::sample_path(&path, 2.0);
+            let n = pts.len();
+            let samples: Vec<(f32, f32, f32)> = pts
+                .iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    (
+                        p.0,
+                        p.1,
+                        pen::pressure_at(i, n, s.tooling.pen_taper, path.closed),
+                    )
+                })
+                .collect();
+            e.path_stroke(s, &samples);
+            s.tooling.pen = pen::PenPath::default();
+        }
+        "Pen: fill" => {
+            let path = s.tooling.pen.clone();
+            if path.anchors.len() < 3 {
+                return true;
+            }
+            let pts = pen::sample_path(
+                &pen::PenPath {
+                    closed: true,
+                    ..path
+                },
+                1.5,
+            );
+            let (mask, any) = geom::fill_polygon(&pts, w, h);
+            if any {
+                e.painter.fill_mask(&mask, rgb(s), opacity(s));
+            }
+            s.tooling.pen = pen::PenPath::default();
+        }
+        "Pen: back" => {
+            let path = &mut s.tooling.pen;
+            if path.closed {
+                path.closed = false;
+            } else {
+                path.anchors.pop();
+            }
+        }
+        "Pen: clear" => s.tooling.pen = pen::PenPath::default(),
+        // strokes picked with Select line: copied (cut) as strokes
+        "Copy" | "Cut" if s.tooling.line_sel.is_some() => {
+            lines_tool::apply(
+                e,
+                s,
+                if name == "Copy" {
+                    "Lines: copy"
+                } else {
+                    "Lines: cut"
+                },
+            );
+        }
+        // strokes copied, on a line layer with Select line: pasted as strokes
+        "Paste"
+            if s.tool == Tool::Lines
+                && !e.tools.lines.copied.is_empty()
+                && lines_tool::is_line_layer(e, e.painter.active_layer()) =>
+        {
+            lines_tool::apply(e, s, "Lines: paste");
+        }
         "Copy" => {
             xf_commit(e, s);
             copy(e, s);
@@ -488,12 +1284,30 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             xf_commit(e, s);
             e.painter.erase_mask(&vec![255; w * h]);
         }
-        // Paste: the copy floats where it was copied from, ready to move, and goes in
-        // when kept; Paste in place puts it straight in
+        // Paste: a new layer ("Pasted"), the copy floating on it where it was copied from,
+        // ready to move (the current app's `pasteCopied`); Paste in place puts it straight
+        // into the active layer
         "Paste" => {
-            if paste_floating(e, s) {
-                s.tool = Tool::Transform;
-                s.tooling.memo.transform_asked = true;
+            if e.tools.clip.is_some() {
+                xf_commit(e, s);
+                text_commit(e, s);
+                new_named_layer(e, s, "Pasted");
+                if paste_floating(e, s) {
+                    s.tool = Tool::Transform;
+                    s.tooling.memo.transform_asked = true;
+                }
+            }
+        }
+        // Ctrl+J: what's selected (or the whole layer) copied to a new layer, ready to move
+        "Copy to a new layer" => {
+            xf_commit(e, s);
+            if copy(e, s) {
+                s.tooling.has_clip = true;
+                new_named_layer(e, s, "Pasted");
+                if paste_floating(e, s) {
+                    s.tool = Tool::Transform;
+                    s.tooling.memo.transform_asked = true;
+                }
             }
         }
         "Paste in place" => {
@@ -509,11 +1323,88 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             xf_show(e, s);
         }
         "Transform: commit" => xf_commit(e, s),
+        // a quarter turn about the middle (the current app's Turn 90°)
+        "Transform: turn 90" => {
+            if !xf_begin(e, s) {
+                return true;
+            }
+            let Some(b) = s.tooling.transform else {
+                return true;
+            };
+            let turn = |c: (f32, f32), p: (f32, f32)| (c.0 - (p.1 - c.1), c.1 + (p.0 - c.0));
+            match b.shape {
+                MoveShape::Plain => {
+                    let c = b.point(0, 0);
+                    let m = geom::compose(
+                        geom::rotate_about(c.0, c.1, std::f32::consts::FRAC_PI_2),
+                        b.m,
+                    );
+                    xf_set(e, s, m);
+                }
+                MoveShape::Distort(q) => {
+                    let c = (
+                        q.iter().map(|p| p.0).sum::<f32>() / 4.0,
+                        q.iter().map(|p| p.1).sum::<f32>() / 4.0,
+                    );
+                    xf_set_shape(e, s, MoveShape::Distort(q.map(|p| turn(c, p))));
+                }
+                MoveShape::Warp(g) => {
+                    let c = (
+                        g.iter().map(|p| p.0).sum::<f32>() / 16.0,
+                        g.iter().map(|p| p.1).sum::<f32>() / 16.0,
+                    );
+                    xf_set_shape(e, s, MoveShape::Warp(g.map(|p| turn(c, p))));
+                }
+            }
+        }
+        // back to where it was lifted, as it was (the current app's Reset)
+        "Transform: reset" => {
+            if s.tooling.transform.is_some() {
+                xf_set(e, s, geom::IDENTITY);
+                xf_set_shape(e, s, MoveShape::Plain);
+            }
+        }
+        // its corners on their own, or a 4×4 grid bending it (each from how it's placed now)
+        "Transform: distort" | "Transform: warp" => {
+            if !xf_begin(e, s) {
+                return true;
+            }
+            let Some(b) = s.tooling.transform else {
+                return true;
+            };
+            let corners = match b.shape {
+                MoveShape::Plain => b.corners(),
+                MoveShape::Distort(q) => q,
+                MoveShape::Warp(g) => [g[0], g[3], g[15], g[12]],
+            };
+            let shape = if name == "Transform: distort" {
+                MoveShape::Distort(corners)
+            } else {
+                match b.shape {
+                    MoveShape::Warp(g) => MoveShape::Warp(g),
+                    _ => {
+                        // an even grid over the (distorted) box
+                        let h = geom::box_to_quad(b.rect, corners);
+                        let mut g = geom::even_grid(b.rect, geom::IDENTITY);
+                        for p in &mut g {
+                            *p = geom::h_apply(h, p.0, p.1).unwrap_or(*p);
+                        }
+                        MoveShape::Warp(g)
+                    }
+                }
+            };
+            xf_set_shape(e, s, shape);
+        }
         "Transform: cancel" => xf_cancel(e, s),
-        "Guides" | "Grid" => s.tooling.grid = !s.tooling.grid,
+        "Grid" => s.tooling.guides.grid.on = !s.tooling.guides.grid.on,
+        // the guides put back in the middle (which are on kept)
+        "Guides: centre" => {
+            let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+            s.tooling.guides = guides::centred(&s.tooling.guides, w, h);
+        }
         "Snap to guides" => s.tooling.snap = !s.tooling.snap,
         "Record timelapse" => s.tooling.timelapse = !s.tooling.timelapse,
-        "Symmetry" => set_symmetry(e, s, s.tooling.symmetry.next()),
+        "Symmetry" => set_symmetry(e, s, s.tooling.symmetry().next()),
         "Shape: next" => s.tooling.shape_kind = s.tooling.shape_kind.next(),
         "Text: changed" => text_update(e, s),
         "Text: commit" => text_commit(e, s),
@@ -528,6 +1419,10 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 e.tools.drag = Drag::None;
                 s.tooling.marquee = None;
                 s.tooling.lasso.clear();
+                // (a lasso being clicked point by point: only it goes)
+                if std::mem::take(&mut s.tooling.poly) {
+                    return true;
+                }
                 s.tooling.shape = None;
                 e.painter.deselect();
                 refresh_selection(e, s);
@@ -589,13 +1484,10 @@ fn drop_pressure(b: &mut hokusai::Brush, setting: BrushSetting) {
     v.base_value += add;
 }
 
-/// The brush settings (opacity, steady lines, what the pen's pressure changes) put into
-/// brush `b` for the current tool. [`Engine::brush`] should call it on the brush it makes.
+/// What the pen's pressure changes, put into brush `b` for the current tool (the size and
+/// opacity toggles: off, the brush ignores the pressure there). [`Engine::brush`] calls it
+/// on the brush it sets up.
 pub fn tune_brush(b: &mut hokusai::Brush, s: &State) {
-    // steady lines: the stroke trails the pen, smoothing its wobble (0–4)
-    let steady = (s.panel.steady / 100.0).clamp(0.0, 1.0) * 4.0;
-    let st = b.get_mut(BrushSetting::SlowTracking);
-    st.base_value = st.base_value.max(steady);
     if !s.tools.pressure_size.contains(&s.tool) {
         drop_pressure(b, BrushSetting::Radius);
     }
@@ -603,43 +1495,54 @@ pub fn tune_brush(b: &mut hokusai::Brush, s: &State) {
         drop_pressure(b, BrushSetting::Opaque);
         drop_pressure(b, BrushSetting::OpaqueMultiply);
     }
-    // the opacity multiplies the dabs' (as the web app's slider does): `opaque` itself is
-    // often more than 1 and clipped, so it goes on `opaque_multiply`
-    let op = opacity(s);
-    if op < 1.0 {
-        // dabs overlap many times over: without this a see-through dab still builds up
-        // to solid ink within one stroke
-        let lin = b.get_mut(BrushSetting::OpaqueLinearize);
-        lin.base_value = lin.base_value.max(0.9);
-        let v = b.get_mut(BrushSetting::OpaqueMultiply);
-        v.base_value *= op;
-        for m in &mut v.inputs {
-            for p in &mut m.points {
-                p.1 *= op;
-            }
-        }
-    }
+}
+
+/// The size the brush paints at: as picked, no bigger than Settings' largest (the current
+/// app's `paintSize`).
+pub fn paint_scale(s: &State) -> f32 {
+    s.brush_scale.clamp(
+        super::brushes::SIZE_MIN,
+        s.settings.max_brush_size.max(super::brushes::SIZE_MIN),
+    )
 }
 
 // ---- fill and eyedropper ----
 
-fn fill_at(e: &mut Engine, s: &State, at: (f32, f32)) -> bool {
+pub(super) fn fill_at(e: &mut Engine, s: &State, at: (f32, f32)) -> bool {
     let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
     if at.0 < 0.0 || at.1 < 0.0 || at.0 >= w || at.1 >= h {
         return false;
     }
-    // the design's "close gaps 4 px"; "fill under the lines" tucks the paint 2 px under them
-    let gap = if s.panel.close_gaps { 4 } else { 0 };
+    // gaps of 3 px closed (the current app's); "fill under the lines" tucks the paint 2 px
+    // under them
+    let gap = if s.panel.close_gaps { 3 } else { 0 };
     let grow = if s.panel.fill_under { 2 } else { 0 };
-    e.painter.fill(
+    let t = &s.tooling;
+    // (a reference layer that's gone stops counting)
+    let mut reference: Vec<u32> = e
+        .painter
+        .layers()
+        .iter()
+        .any(|l| l.id == t.fill_ref)
+        .then_some(t.fill_ref)
+        .into_iter()
+        .collect();
+    // on a shade layer, the tone lines above the reference stop it too (the current app's
+    // `fillAlso`)
+    if let Some(&r) = reference.first() {
+        let active = e.painter.active_layer();
+        reference.extend(colour::tone_layers(e, s, active, r));
+    }
+    e.painter.fill_from(
         at.0 as u32,
         at.1 as u32,
         rgb(s),
         opacity(s),
-        0.12,
-        true,
+        t.fill_tolerance,
+        t.fill_all_layers,
         grow,
         gap,
+        &reference,
     )
 }
 
@@ -662,6 +1565,101 @@ fn pick(e: &mut Engine, s: &mut State, at: (f32, f32)) {
 }
 
 // ---- the selection ----
+
+/// A selection made with a selection tool (`op` as made): with colour fill on, it fills
+/// (added to, taken from or crossed with the last fill's selection: that fill changes).
+fn selected(e: &mut Engine, s: &mut State, op: u8) {
+    refresh_selection(e, s);
+    if !s.tooling.select_fill {
+        return;
+    }
+    let (c, o) = (rgb(s), opacity(s));
+    if op != 0 && s.tooling.fill_live.is_some() && e.painter.selection_fill_live() {
+        e.painter.refill_selection(c, o);
+        s.tooling.fill_live = Some((c, o));
+    } else if e.painter.fill_selection(c, o) {
+        s.tooling.fill_live = Some((c, o));
+    }
+}
+
+/// Each frame: another colour while the colour fill can still change changes it too;
+/// colour fill off, or another tool, keeps the fill as it is.
+pub fn keep_fill(e: &mut Engine, s: &mut State) {
+    let Some(was) = s.tooling.fill_live else {
+        return;
+    };
+    let selecting = matches!(s.tool, Tool::Select | Tool::Wand | Tool::Eyedropper)
+        || (s.tool == Tool::Lasso && s.workspace != Workspace::Colour);
+    if !s.tooling.select_fill || !selecting || !e.painter.selection_fill_live() {
+        s.tooling.fill_live = None;
+        return;
+    }
+    let now = (rgb(s), opacity(s));
+    if now != was && e.painter.refill_selection(now.0, now.1) {
+        s.tooling.fill_live = Some(now);
+    }
+}
+
+/// A press about to paint on a text layer (or with a tool that paints pixels, on a line
+/// layer): asked first whether to make it plain pixels, as the current app asks. Whether
+/// the press was held back.
+pub fn ask_rasterize(e: &Engine, s: &mut State) -> bool {
+    let id = e.painter.active_layer();
+    let Some(l) = e.painter.layers().iter().find(|l| l.id == id) else {
+        return false;
+    };
+    let paints = matches!(
+        s.tool,
+        Tool::Brush
+            | Tool::Eraser
+            | Tool::Smudge
+            | Tool::Clone
+            | Tool::Fill
+            | Tool::Gradient
+            | Tool::Liquify
+            | Tool::Shape
+    ) || (s.tool == Tool::Lasso && s.workspace == Workspace::Colour);
+    let text = !l.props.text.is_empty() && paints && s.tooling.text.is_none();
+    // (the Brush and Eraser make line strokes there, and the Fill goes under the lines)
+    let lines = l.props.lines
+        && matches!(
+            s.tool,
+            Tool::Smudge | Tool::Clone | Tool::Gradient | Tool::Liquify | Tool::Shape
+        );
+    if text || lines {
+        s.tooling.rasterize_ask = Some(id);
+        return true;
+    }
+    false
+}
+
+/// Alt+click with a painting tool (or the Fill) picks the colour, as the current app's;
+/// a drag goes on picking. Whether the pointer was taken.
+pub fn alt_pick(e: &mut Engine, s: &mut State, phase: Phase, at: (f32, f32)) -> bool {
+    let picking = matches!(e.tools.drag, Drag::Pick) && s.tool != Tool::Eyedropper;
+    match phase {
+        Phase::Down
+            if s.tooling.alt
+                && matches!(
+                    s.tool,
+                    Tool::Brush | Tool::Eraser | Tool::Fill | Tool::Smudge | Tool::Gradient
+                ) =>
+        {
+            e.tools.drag = Drag::Pick;
+            pick(e, s, at);
+            true
+        }
+        Phase::Move if picking => {
+            pick(e, s, at);
+            true
+        }
+        Phase::Up if picking => {
+            e.tools.drag = Drag::None;
+            true
+        }
+        _ => false,
+    }
+}
 
 /// The outline and box the interface shows follow the painter's selection.
 fn refresh_selection(e: &Engine, s: &mut State) {
@@ -689,24 +1687,64 @@ fn select_rect(e: &mut Engine, s: &mut State, r: [f32; 4], op: u8) {
         return;
     }
     e.painter.set_selection(&mask, op);
-    refresh_selection(e, s);
+    selected(e, s, op);
 }
 
-fn lasso_done(e: &mut Engine, s: &mut State, pts: &[(f32, f32)], op: u8) {
+/// A polygon (an ellipse's) made the selection, by `op`.
+fn select_polygon(e: &mut Engine, s: &mut State, pts: &[(f32, f32)], op: u8) {
     let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
     let (mask, any) = geom::fill_polygon(pts, w, h);
-    // the Colour workspace's lasso fills; elsewhere it selects
-    if s.workspace == Workspace::Colour {
-        if any {
-            e.painter.fill_mask(&mask, rgb(s), opacity(s));
-        }
-        return;
-    }
     if !any && op != 0 {
         return;
     }
     e.painter.set_selection(&mask, op);
-    refresh_selection(e, s);
+    selected(e, s, op);
+}
+
+/// The point-by-point lasso closed: its corners, as a lasso drawn.
+fn lasso_close(e: &mut Engine, s: &mut State) {
+    s.tooling.poly = false;
+    let pts = std::mem::take(&mut s.tooling.lasso);
+    if pts.len() >= 3 {
+        let op = s.tooling.memo.poly_op;
+        lasso_done(e, s, &pts, op);
+    }
+    s.tooling.lasso_corner.clear();
+}
+
+fn lasso_done(e: &mut Engine, s: &mut State, pts: &[(f32, f32)], op: u8) {
+    let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
+    let corner = std::mem::take(&mut s.tooling.lasso_corner);
+    // the Colour workspace's lasso fills (or cuts out: Alt as it began or ends flips it),
+    // smoothed, with the symmetry's copies; elsewhere it selects
+    if s.workspace == Workspace::Colour {
+        let t = &s.tooling;
+        let radius = t.lasso_smoothing * 40.0 / s.view.zoom.max(0.01);
+        let outline = geom::lasso_outline(pts, &corner, radius);
+        let mut shapes = vec![outline.clone()];
+        if let Some(sym) = symmetry_of(s) {
+            let at: Vec<Vec<(f32, f32)>> = outline.iter().map(|p| sym.copies(p.0, p.1)).collect();
+            for k in 0..at.first().map_or(0, |c| c.len()) {
+                shapes.push(at.iter().map(|c| c[k]).collect());
+            }
+        }
+        let (mask, any) = geom::coverage(&shapes, w, h, t.lasso_hard);
+        if any {
+            if t.lasso_erase != (t.alt || t.memo.lasso_alt) {
+                e.painter.erase_mask(&mask);
+            } else {
+                e.painter.fill_mask(&mask, rgb(s), opacity(s));
+            }
+        }
+        s.tooling.memo.lasso_alt = false;
+        return;
+    }
+    let (mask, any) = geom::fill_polygon(pts, w, h);
+    if !any && op != 0 {
+        return;
+    }
+    e.painter.set_selection(&mask, op);
+    selected(e, s, op);
 }
 
 // ---- the clipboard ----
@@ -819,6 +1857,41 @@ fn paste(e: &mut Engine, s: &mut State) -> bool {
     true
 }
 
+/// File › Import…: a new layer named `name` above the active one, and the picture (straight
+/// RGBA8, `w` × `h`) floating on it in the middle of the canvas, ready to move and scale
+/// with the Transform tool (Enter keeps it), as a paste is.
+pub fn import_picture(e: &mut Engine, s: &mut State, name: &str, w: u32, h: u32, rgba: Vec<u8>) {
+    xf_commit(e, s);
+    text_commit(e, s);
+    new_named_layer(e, s, name);
+    let (cw, ch) = (e.painter.width() as f32, e.painter.height() as f32);
+    let (x, y) = (
+        ((cw - w as f32) / 2.0).round(),
+        ((ch - h as f32) / 2.0).round(),
+    );
+    e.float_pixels(rgba, w, h, (x, y));
+    e.tools.pasting = true;
+    s.tooling.transform = Some(XfBox {
+        rect: [x, y, x + w as f32, y + h as f32],
+        m: geom::IDENTITY,
+        shape: MoveShape::Plain,
+    });
+    s.tool = Tool::Transform;
+    s.tooling.memo.transform_asked = true;
+}
+
+/// A new layer above the active one, named `name`, made the active one.
+pub(super) fn new_named_layer(e: &mut Engine, s: &mut State, name: &str) {
+    super::frames::apply(e, s, &Action::NewLayer);
+    let id = e.painter.active_layer();
+    if let Some(l) = e.painter.layers().iter().find(|l| l.id == id) {
+        let mut p = l.props.clone();
+        p.name = name.to_string();
+        e.painter.set_layer_props(id, p, false);
+    }
+    super::frames::sync(e, s);
+}
+
 /// Floats the clipboard where it was copied from (the layer unchanged until it's kept).
 fn paste_floating(e: &mut Engine, s: &mut State) -> bool {
     xf_commit(e, s);
@@ -832,7 +1905,122 @@ fn paste_floating(e: &mut Engine, s: &mut State) -> bool {
     s.tooling.transform = Some(XfBox {
         rect: [x, y, x + c.w as f32, y + c.h as f32],
         m: geom::IDENTITY,
+        shape: MoveShape::Plain,
     });
+    true
+}
+
+/// Draws floating pasted pixels into the active layer distorted or warped (bilinear, one undo
+/// step), each piece through its projective map, and selects them there.
+fn put_float_shaped(e: &mut Engine, f: &super::Float, shape: MoveShape) -> bool {
+    let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
+    let (fw, fh) = (f.w as f32, f.h as f32);
+    let cells = match shape {
+        MoveShape::Plain => return put_float(e, f),
+        MoveShape::Distort(q) => vec![([0.0, 0.0, fw, fh], q)],
+        MoveShape::Warp(g) => geom::warp_cells(
+            [0.0, 0.0, fw, fh],
+            &geom::mesh_nodes(&g, geom::WARP_N),
+            geom::WARP_N,
+        ),
+    };
+    let mut layer = e.painter.layer_rgba(e.painter.active_layer());
+    if layer.len() != w * h * 4 {
+        return false;
+    }
+    let (iw, ih) = (f.w as i64, f.h as i64);
+    let get = |x: i64, y: i64| -> [f32; 4] {
+        if x < 0 || y < 0 || x >= iw || y >= ih {
+            return [0.0; 4];
+        }
+        let i = ((y * iw + x) * 4) as usize;
+        let a = f.rgba[i + 3] as f32 / 255.0;
+        [
+            f.rgba[i] as f32 * a,
+            f.rgba[i + 1] as f32 * a,
+            f.rgba[i + 2] as f32 * a,
+            a,
+        ]
+    };
+    let mut mask = vec![0u8; w * h];
+    for (src, q) in cells {
+        let Some(inv) = geom::h_invert(geom::box_to_quad(src, q)) else {
+            continue;
+        };
+        let x0 = q
+            .iter()
+            .map(|p| p.0)
+            .fold(f32::MAX, f32::min)
+            .floor()
+            .max(0.0) as usize;
+        let y0 = q
+            .iter()
+            .map(|p| p.1)
+            .fold(f32::MAX, f32::min)
+            .floor()
+            .max(0.0) as usize;
+        let x1 = (q
+            .iter()
+            .map(|p| p.0)
+            .fold(f32::MIN, f32::max)
+            .ceil()
+            .max(0.0) as usize)
+            .min(w);
+        let y1 = (q
+            .iter()
+            .map(|p| p.1)
+            .fold(f32::MIN, f32::max)
+            .ceil()
+            .max(0.0) as usize)
+            .min(h);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                if mask[y * w + x] != 0 {
+                    continue;
+                }
+                let Some((u, v)) = geom::h_apply(inv, x as f32 + 0.5, y as f32 + 0.5) else {
+                    continue;
+                };
+                // (only this piece's own pixels: the next piece draws its own)
+                if u < src[0] || v < src[1] || u >= src[2] || v >= src[3] {
+                    continue;
+                }
+                let (u, v) = (u - 0.5, v - 0.5);
+                let (iu, iv) = (u.floor(), v.floor());
+                let (tu, tv) = (u - iu, v - iv);
+                let (iu, iv) = (iu as i64, iv as i64);
+                let (p00, p10, p01, p11) = (
+                    get(iu, iv),
+                    get(iu + 1, iv),
+                    get(iu, iv + 1),
+                    get(iu + 1, iv + 1),
+                );
+                let mut p = [0f32; 4];
+                for k in 0..4 {
+                    p[k] = p00[k] * (1.0 - tu) * (1.0 - tv)
+                        + p10[k] * tu * (1.0 - tv)
+                        + p01[k] * (1.0 - tu) * tv
+                        + p11[k] * tu * tv;
+                }
+                if p[3] <= 1.0 / 255.0 {
+                    continue;
+                }
+                let top = [
+                    (p[0] / p[3]).round().clamp(0.0, 255.0) as u8,
+                    (p[1] / p[3]).round().clamp(0.0, 255.0) as u8,
+                    (p[2] / p[3]).round().clamp(0.0, 255.0) as u8,
+                    (p[3] * 255.0).round() as u8,
+                ];
+                let i = y * w + x;
+                over(&mut layer[i * 4..i * 4 + 4], &top);
+                mask[i] = 255;
+            }
+        }
+    }
+    if !put_layer(e, &layer) {
+        return false;
+    }
+    e.painter.set_selection(&mask, 0);
     true
 }
 
@@ -957,6 +2145,7 @@ fn xf_begin(e: &mut Engine, s: &mut State) -> bool {
     s.tooling.transform = Some(XfBox {
         rect: [b[0], b[1], b[2], b[3]],
         m: geom::IDENTITY,
+        shape: MoveShape::Plain,
     });
     true
 }
@@ -973,7 +2162,18 @@ fn xf_show(e: &mut Engine, s: &mut State) {
         s.tooling.transform = Some(XfBox {
             rect,
             m: geom::IDENTITY,
+            shape: MoveShape::Plain,
         });
+    }
+}
+
+/// The transform is distorted or warped as `shape` now (the GPU shows it in pieces).
+fn xf_set_shape(e: &mut Engine, s: &mut State, shape: MoveShape) {
+    if let Some(f) = &mut e.float {
+        f.shape = shape;
+    }
+    if let Some(b) = &mut s.tooling.transform {
+        b.shape = shape;
     }
 }
 
@@ -987,7 +2187,11 @@ fn xf_set(e: &mut Engine, s: &mut State, m: Affine) {
 
 /// Keeps the transform (one undo step); the selection follows the pixels.
 fn xf_commit(e: &mut Engine, s: &mut State) {
-    if s.tooling.transform.take().is_none() {
+    let Some(b) = s.tooling.transform.take() else {
+        return;
+    };
+    if b.shape != MoveShape::Plain {
+        xf_commit_shaped(e, s, b);
         return;
     }
     if std::mem::take(&mut e.tools.pasting) {
@@ -1003,15 +2207,54 @@ fn xf_commit(e: &mut Engine, s: &mut State) {
     refresh_selection(e, s);
 }
 
+/// Keeps a distorted or warped transform (one undo step), drawn by the painter with the
+/// projective map or the warp's mesh, as the current app draws them. A paste is put down
+/// first and lifted again (its layer is a new one: only the paste is on it).
+fn xf_commit_shaped(e: &mut Engine, s: &mut State, b: XfBox) {
+    let pasted = std::mem::take(&mut e.tools.pasting);
+    let Some(f) = e.float.take() else {
+        return;
+    };
+    if pasted {
+        // (a paste: drawn onto its layer in its pieces, one step)
+        put_float_shaped(e, &f, b.shape);
+        e.tools.drag = Drag::None;
+        refresh_selection(e, s);
+        return;
+    }
+    let ok = match b.shape {
+        MoveShape::Distort(q) => e.painter.transform_preview_h(geom::box_to_quad(b.rect, q)),
+        MoveShape::Warp(g) => {
+            let nodes: Vec<f32> = geom::mesh_nodes(&g, geom::WARP_N)
+                .iter()
+                .flat_map(|p| [p.0, p.1])
+                .collect();
+            e.painter
+                .transform_preview_mesh(&nodes, geom::WARP_N, geom::WARP_N)
+        }
+        MoveShape::Plain => false,
+    };
+    if ok {
+        e.painter.transform_commit();
+    } else {
+        e.painter.transform_cancel();
+    }
+    e.tools.drag = Drag::None;
+    refresh_selection(e, s);
+}
+
 fn xf_cancel(e: &mut Engine, s: &mut State) {
     if s.tooling.transform.take().is_none() {
         return;
     }
     if std::mem::take(&mut e.tools.pasting) {
-        // a paste let go of: nothing was put down
-        e.float = None;
+        // a paste's move let go of: it goes down where it was pasted, on its layer (as the
+        // current app's, whose pasted layer has the pixels from the start)
+        if let Some(mut f) = e.float.take() {
+            f.m = geom::IDENTITY;
+            put_float(e, &f);
+        }
         e.tools.drag = Drag::None;
-        e.painter.deselect();
         refresh_selection(e, s);
         return;
     }
@@ -1056,8 +2299,11 @@ fn drag_map(s: &State, grab: Grab, from: (f32, f32), m0: Affine, to: (f32, f32))
     let b = XfBox {
         rect: b.rect,
         m: m0,
+        shape: MoveShape::Plain,
     };
     match grab {
+        // (a distort's or a warp's handles move their points, not the map)
+        Grab::Corner(_) | Grab::Point(_) | Grab::Whole => m0,
         Grab::Move => {
             let to = if s.tooling.shift {
                 // along one axis
@@ -1131,19 +2377,108 @@ fn flip(e: &mut Engine, s: &mut State, horizontally: bool) {
 // ---- symmetry ----
 
 fn set_symmetry(e: &mut Engine, s: &mut State, sym: Sym) {
-    s.tooling.symmetry = sym;
-    let mode = match sym {
+    s.tooling.guides.symmetry.mode = sym.mode().into();
+    painter_symmetry(e, s);
+}
+
+/// A guide's point that can be dragged (Move guides).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GuideHandle {
+    Vp(usize),
+    RulerA,
+    RulerB,
+    Centre,
+}
+
+/// The guides' points that can be moved, for those that are on.
+pub fn guide_handles(g: &guides::Guides) -> Vec<(GuideHandle, guides::Pt)> {
+    let mut out = Vec::new();
+    for (i, p) in g
+        .perspective
+        .vps
+        .iter()
+        .enumerate()
+        .take(g.perspective.points as usize)
+    {
+        out.push((GuideHandle::Vp(i), *p));
+    }
+    if g.ruler.on {
+        out.push((GuideHandle::RulerA, g.ruler.a));
+        out.push((GuideHandle::RulerB, g.ruler.b));
+    }
+    if guides::symmetry_on(g) {
+        out.push((GuideHandle::Centre, g.symmetry.c));
+    }
+    out
+}
+
+/// Move guides: a press on a guide's point drags it (whatever the tool); its moves and its
+/// release. Whether the press was the guides'.
+pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32)) -> bool {
+    match phase {
+        Phase::Down => {
+            if !s.tooling.move_guides {
+                return false;
+            }
+            let reach = HANDLE_REACH / s.view.zoom.max(1e-3);
+            let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+            let hit = guide_handles(&s.tooling.guides).into_iter().find(|(_, q)| {
+                // (a point off the canvas is taken by its handle on the edge)
+                let q = guides::edge_pin(*q, w, h, 12.0 / s.view.zoom.max(1e-3))
+                    .map_or(*q, |(at, _)| at);
+                (q[0] - p.0).hypot(q[1] - p.1) <= reach
+            });
+            let Some((handle, _)) = hit else {
+                return false;
+            };
+            e.tools.drag = Drag::Guide(handle);
+            true
+        }
+        Phase::Move | Phase::Up => {
+            let Drag::Guide(handle) = e.tools.drag else {
+                return false;
+            };
+            let g = &mut s.tooling.guides;
+            let to = [p.0, p.1];
+            match handle {
+                GuideHandle::Vp(i) => {
+                    if let Some(v) = g.perspective.vps.get_mut(i) {
+                        *v = to;
+                    }
+                }
+                GuideHandle::RulerA => g.ruler.a = to,
+                GuideHandle::RulerB => g.ruler.b = to,
+                GuideHandle::Centre => g.symmetry.c = to,
+            }
+            if phase == Phase::Up {
+                e.tools.drag = Drag::None;
+            }
+            painter_symmetry(e, s);
+            true
+        }
+    }
+}
+
+/// The painter's symmetry as the guides have it (its mode, copies and centre).
+fn painter_symmetry(e: &mut Engine, s: &State) {
+    e.painter.set_symmetry(symmetry_of(s));
+}
+
+/// The symmetry the guides set, as the painter takes it.
+fn symmetry_of(s: &State) -> Option<Symmetry> {
+    let g = &s.tooling.guides.symmetry;
+    let mode = match s.tooling.symmetry() {
         Sym::Off => None,
         Sym::Vertical => Some(SymmetryMode::Vertical),
         Sym::Horizontal => Some(SymmetryMode::Horizontal),
         Sym::Both => Some(SymmetryMode::Quadrant),
+        Sym::Radial => Some(SymmetryMode::Radial(g.n.clamp(2.0, 24.0) as u32)),
     };
-    let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
-    e.painter.set_symmetry(mode.map(|mode| Symmetry {
+    mode.map(|mode| Symmetry {
         mode,
-        cx: w / 2.0,
-        cy: h / 2.0,
-    }));
+        cx: g.c[0],
+        cy: g.c[1],
+    })
 }
 
 // ---- shapes ----
@@ -1236,77 +2571,194 @@ fn draw_shape(
 
 // ---- text ----
 
-/// The text's size from the brush's (document pixels).
-fn text_size(s: &State) -> f32 {
-    (s.brush_size * 8.0).clamp(16.0, 512.0)
+fn typesetter(e: &mut Engine) -> &mut text::Typesetter {
+    e.tools.typesetter.get_or_insert_with(text::Typesetter::new)
 }
 
-fn text_start(e: &mut Engine, s: &mut State, at: (f32, f32)) {
-    xf_commit(e, s);
-    let base = e.painter.layer_rgba(e.painter.active_layer());
-    if base.is_empty() || e.painter.text_begin(e.painter.active_layer(), "") == 0 {
-        return;
+/// The fonts the Text settings offer, looked up again (an import, a text opened).
+pub fn list_fonts(e: &mut Engine, s: &mut State) {
+    let mut extra: Vec<String> = e.tools.fonts.iter().map(|f| f.0.clone()).collect();
+    if let Some(t) = &s.tooling.text {
+        extra.push(t.spec.font.clone());
     }
-    let size = text_size(s);
-    let lh = (size * 1.25).ceil();
-    e.tools.text_base = Some(base);
-    s.tooling.text = Some(TextUi {
-        x: at.0,
-        y: at.1,
-        size,
-        text: String::new(),
-        caret: (0.0, 0.0, lh),
-        bounds: [0.0, 0.0, 0.0, lh],
-    });
+    s.tooling.fonts = typesetter(e).offered(&extra);
 }
 
-/// The typed text shows on the layer (typing isn't an undo step; keeping it is).
-fn text_update(e: &mut Engine, s: &mut State) {
-    let ([r, g, b], op) = (rgb(s), opacity(s));
-    let Some(t) = &mut s.tooling.text else { return };
-    let Some(base) = &e.tools.text_base else {
-        return;
-    };
-    let ts = e.tools.typesetter.get_or_insert_with(text::Typesetter::new);
-    let d = ts.draw(&t.text, t.size);
-    t.caret = d.caret;
-    t.bounds = [d.x as f32, d.y as f32, d.w as f32, d.h as f32];
-    let (w, h) = (e.painter.width() as i32, e.painter.height() as i32);
-    let mut px = base.clone();
-    let (ox, oy) = (t.x.round() as i32 + d.x, t.y.round() as i32 + d.y);
-    for y in 0..d.h as i32 {
-        for x in 0..d.w as i32 {
-            let c = d.coverage[(y * d.w as i32 + x) as usize];
-            let (cx, cy) = (ox + x, oy + y);
-            if c == 0 || cx < 0 || cy < 0 || cx >= w || cy >= h {
-                continue;
-            }
-            let i = ((cy * w + cx) * 4) as usize;
-            let a = (c as f32 * op).round() as u8;
-            over(&mut px[i..i + 4], &[r, g, b, a]);
+/// The text layer whose text is at `at`, the active one first (0: none).
+fn text_at(e: &mut Engine, _s: &State, at: (f32, f32)) -> u32 {
+    let active = e.painter.active_layer();
+    let mut layers: Vec<(u32, String)> = e
+        .painter
+        .layers()
+        .iter()
+        .rev()
+        .filter(|l| !l.props.text.is_empty() && l.props.visible)
+        .map(|l| (l.id, l.props.text.clone()))
+        .collect();
+    layers.sort_by_key(|l| l.0 != active);
+    for (id, json) in layers {
+        let Some(spec) = text::parse_text(&json) else {
+            continue;
+        };
+        let box_ = typesetter(e).layout(&spec);
+        if text::in_box(&spec, box_.width, box_.height, at.0, at.1, 4.0) {
+            return id;
         }
     }
-    e.painter.text_preview("", 0, 0, w as u32, h as u32, &px);
+    0
 }
 
+/// A new text at `at`, on a new text layer, as the next text looks.
+fn text_start(e: &mut Engine, s: &mut State, at: (f32, f32)) {
+    xf_commit(e, s);
+    let layer = e.painter.text_begin(0, "");
+    if layer == 0 {
+        s.project.note =
+            "No room for another layer (32 at most), or finish what you’re doing first.".into();
+        return;
+    }
+    let st = &s.tooling.text_style;
+    let spec = text::TextSpec {
+        text: String::new(),
+        color: super::lines::hex(rgb(s)),
+        x: at.0.round(),
+        y: (at.1 - st.size * st.line_height / 2.0).round(),
+        ..st.clone()
+    };
+    begin(e, s, layer, spec, true);
+}
+
+/// The text of text layer `id`, to change.
+fn text_open(e: &mut Engine, s: &mut State, id: u32) {
+    let Some(spec) = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == id)
+        .and_then(|l| text::parse_text(&l.props.text))
+    else {
+        return;
+    };
+    xf_commit(e, s);
+    if e.painter.text_begin(id, "") == 0 {
+        s.project.note =
+            "This layer is locked or hidden: unlock or show it to change its text.".into();
+        return;
+    }
+    begin(e, s, id, spec, false);
+}
+
+fn begin(e: &mut Engine, s: &mut State, layer: u32, spec: text::TextSpec, made: bool) {
+    s.tooling.text_style = text::TextSpec {
+        text: String::new(),
+        x: 0.0,
+        y: 0.0,
+        width: 0.0,
+        rotate: 0.0,
+        ..spec.clone()
+    };
+    s.tooling.text = Some(TextUi {
+        text: spec.text.clone(),
+        spec,
+        layer,
+        made,
+        size: (0.0, 0.0),
+        corners: [(0.0, 0.0); 4],
+        caret: (0.0, 0.0, 0.0),
+    });
+    list_fonts(e, s);
+    // (the frames follow the painter: a new layer joins the sheet, the active one)
+    colour::activate(e, s, layer);
+    text_update(e, s);
+}
+
+/// The text as it is now shows on its layer (typing isn't an undo step; keeping it is).
+fn text_update(e: &mut Engine, s: &mut State) {
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let colour = super::lines::hex(rgb(s));
+    let Some(t) = &mut s.tooling.text else { return };
+    t.spec.text = t.text.clone();
+    // (a new pick recolours the text being typed)
+    t.spec.color = colour;
+    let spec = t.spec.clone();
+    let px = typesetter(e).render(&spec, w, h);
+    let Some(t) = &mut s.tooling.text else { return };
+    let l = &px.layout;
+    t.size = (l.width, l.height.max(1.0));
+    t.corners = text::box_corners(&t.spec, l.width, l.height.max(1.0), 4.0);
+    let step = t.spec.size * t.spec.line_height;
+    t.caret = match l.lines.last() {
+        Some(line) if !t.text.ends_with('\n') => (line.x + line.width, line.y, step),
+        _ => (0.0, l.lines.len().saturating_sub(1) as f32 * step, step),
+    };
+    e.painter
+        .text_preview(&text::text_json(&spec), px.x, px.y, px.w, px.h, &px.rgba);
+}
+
+/// Keep the text (one undo step); a new one left empty goes.
 fn text_commit(e: &mut Engine, s: &mut State) {
     let Some(t) = s.tooling.text.take() else {
         return;
     };
-    e.tools.text_base = None;
-    // nothing typed: the layer stays exactly as it was
-    if t.text.trim().is_empty() {
+    if e.painter.text_layer() != t.layer {
+        return;
+    }
+    if t.made && t.text.trim().is_empty() {
         e.painter.text_cancel();
     } else {
         e.painter.text_commit();
     }
+    super::frames::sync(e, s);
 }
 
 fn text_cancel(e: &mut Engine, s: &mut State) {
-    if s.tooling.text.take().is_some() {
+    if let Some(t) = s.tooling.text.take()
+        && e.painter.text_layer() == t.layer
+    {
         e.painter.text_cancel();
     }
-    e.tools.text_base = None;
+    super::frames::sync(e, s);
+}
+
+/// A font file imported: usable at once, kept with the project (the text typed takes it).
+pub fn import_font(e: &mut Engine, s: &mut State, name: &str, bytes: Vec<u8>) {
+    let ext = std::path::Path::new(name)
+        .extension()
+        .map(|x| x.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(ext.as_str(), "ttf" | "otf") || bytes.len() > 32 << 20 {
+        s.project.note = "That file couldn’t be read as a font (TTF or OTF, 32 MB at most).".into();
+        return;
+    }
+    let hash = blake3::hash(&bytes).to_hex()[..16].to_string();
+    // (named after the file, as the current app names it; another by that name is numbered)
+    let base = text::family_from_file(name);
+    let mut family = base.clone();
+    let mut n = 2;
+    while e
+        .tools
+        .fonts
+        .iter()
+        .any(|f| f.0 == family && f.2.len() != bytes.len())
+    {
+        family = format!("{base} {n}");
+        n += 1;
+    }
+    if !typesetter(e).add_font(&family, bytes.clone()) {
+        s.project.note = "That file couldn’t be read as a font (TTF or OTF, 32 MB at most).".into();
+        return;
+    }
+    if !e.tools.fonts.iter().any(|f| f.0 == family) {
+        e.tools
+            .fonts
+            .push((family.clone(), format!("{hash}.{ext}"), bytes));
+    }
+    match &mut s.tooling.text {
+        Some(t) => t.spec.font = family,
+        None => s.tooling.text_style.font = family,
+    }
+    list_fonts(e, s);
+    text_update(e, s);
 }
 
 #[cfg(test)]

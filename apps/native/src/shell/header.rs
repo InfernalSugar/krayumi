@@ -1,16 +1,36 @@
 //! The header: the mark and the project's title, the File and View menus, the workspace
 //! tabs, Undo and Redo, Draw together and Export (the design's FullApp header).
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::{Laid, Style};
-use pencilpilot_ui::theme::{alpha, hex};
-use pencilpilot_ui::ui::{Frame, Rect, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::{Laid, Style};
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Rect, id};
 
 use crate::shell::engine::files;
 use crate::state::{Action, State, Workspace};
 
+// (the theme's colours: light or dark, as Settings says)
+fn disabled() -> [f32; 4] {
+    krayumi_ui::theme::current().disabled
+}
+fn tab_off() -> [f32; 4] {
+    krayumi_ui::theme::current().label
+}
+fn lilac() -> [f32; 4] {
+    krayumi_ui::theme::current().lilac
+}
+fn pressed() -> [f32; 4] {
+    krayumi_ui::theme::current().pressed
+}
+fn subtle() -> [f32; 4] {
+    krayumi_ui::theme::current().subtle
+}
+fn tablist() -> [f32; 4] {
+    krayumi_ui::theme::current().tablist
+}
+
 /// The mark's pencil, Undo's and Redo's arrows.
-const PENCIL: &str = "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z";
+pub const PENCIL: &str = "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z";
 const UNDO: &str = "M9 14 4 9l5-5 M4 9h11a5 5 0 0 1 0 10h-3";
 const REDO: &str = "m15 14 5-5-5-5 M20 9H9a5 5 0 0 0 0 10h3";
 
@@ -26,37 +46,50 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     ("", ""),
     ("Save", "Ctrl+S"),
     ("Save as…", "Ctrl+Shift+S"),
+    ("Versions…", ""),
     ("", ""),
     ("Import…", "Ctrl+I"),
+    ("Image sequence…", ""),
+    ("Video frames…", ""),
+    ("Film of the drawing…", ""),
     ("Export…", "Ctrl+E"),
     ("", ""),
     ("Project settings…", ""),
+    ("Settings…", "Ctrl+,"),
+    ("About Krayumi", ""),
     ("", ""),
+    ("Start page", ""),
     ("Quit", "Ctrl+Q"),
 ];
 
-/// The View menu (Onion skin flips [`State::onion`]; the rest are pushed as
-/// [`Action::Other`]).
+/// The File menu's items the shell carries out itself (its own windows), not the engine.
+pub const NEW_DIALOG: &str = "New…";
+pub const SETTINGS: &str = "Settings…";
+pub const ABOUT: &str = "About Krayumi";
+pub const PROJECT_SETTINGS: &str = "Project settings…";
+pub const START_PAGE: &str = "Start page";
+
+/// The View menu (Onion skin flips [`State::onion`]; Full screen is the window's; the rest
+/// go to the canvas's view, as its own menu and keys do: `canvas::view_item`).
 pub const VIEW_ITEMS: &[(&str, &str)] = &[
-    ("Zoom in", "Ctrl++"),
-    ("Zoom out", "Ctrl+−"),
+    ("Zoom in", "="),
+    ("Zoom out", "−"),
     ("Fit to window", "0"),
+    ("Actual size", "1"),
     ("", ""),
-    ("Rotate view", "R"),
+    ("Rotate view", "15°"),
     ("Flip view", "H"),
     ("Reset view", ""),
     ("", ""),
-    ("Onion skin", ""),
+    ("Onion skin", "O"),
+    ("Rulers", ""),
     ("Full screen", "F11"),
 ];
 
+/// View › Full screen (and F11): the window goes full screen, or back.
+pub const FULL_SCREEN: &str = "Full screen";
+
 // the design's colours that the theme doesn't name
-const TABLIST: [f32; 4] = hex(0xEFECE4);
-const PRESSED: [f32; 4] = hex(0xE4E0D6);
-const SUBTLE: [f32; 4] = hex(0x5E5D63);
-const TAB_OFF: [f32; 4] = hex(0x44434A);
-const LILAC: [f32; 4] = hex(0xD9D2FF);
-const DISABLED: [f32; 4] = hex(0xA9A8AE);
 
 /// Where the header's parts were drawn in the last pass.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -83,6 +116,8 @@ pub struct HeaderState {
     /// then closes it rather than opening it again)
     open_at_press: bool,
     pub layout: HeaderLayout,
+    /// a View menu item picked, for the canvas to carry out (it knows the card)
+    pub view_item: Option<String>,
 }
 
 impl Default for HeaderState {
@@ -92,6 +127,7 @@ impl Default for HeaderState {
             subtitle: "Scene 1 · Cut 2 · saved".into(),
             open_at_press: false,
             layout: HeaderLayout::default(),
+            view_item: None,
         }
     }
 }
@@ -110,21 +146,52 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             .keys()
             .iter()
             .any(|k| k.ctrl && k.shift && k.name.eq_ignore_ascii_case("s"));
+        // (Ctrl+Shift+I is the selection's invert, not Import)
+        let shift_i = f
+            .keys()
+            .iter()
+            .any(|k| k.ctrl && k.shift && k.name.eq_ignore_ascii_case("i"));
         for (key, item) in [
-            ("n", files::NEW),
             ("o", files::OPEN),
             ("s", if shift_s { files::SAVE_AS } else { files::SAVE }),
             ("q", files::QUIT),
+            ("i", files::IMPORT),
         ] {
+            if key == "i" && shift_i {
+                continue;
+            }
             if f.take_key(key, true) {
                 s.actions.push(Action::File(item.into()));
             }
+        }
+        if f.take_key("n", true) {
+            s.dialogs.new_project.show(&s.settings);
+        }
+        if f.take_key("comma", true) {
+            s.dialogs.settings.open = true;
+        }
+        if f.take_key("F11", false) {
+            s.actions.push(Action::Other(FULL_SCREEN.into()));
         }
     }
 
     // ---- left: the mark, the title, File and View ----
     l.mark = Rect::new(r.x, cy - 22.0, 44.0, 44.0);
-    f.put(Quad::rect(l.mark.x, l.mark.y, 44.0, 44.0, t.coral).radius(14.0));
+    let mark = f.interact(id("header/mark"), l.mark);
+    if mark.clicked {
+        s.home.show_from_studio();
+    }
+    if mark.hovered {
+        f.tooltip(id("header/mark"), "Start page", l.mark);
+    }
+    let coral = if mark.held {
+        mix(t.coral, t.ink, 0.15)
+    } else if mark.hovered {
+        mix(t.coral, t.ink, 0.07)
+    } else {
+        t.coral
+    };
+    f.put(Quad::rect(l.mark.x, l.mark.y, 44.0, 44.0, coral).radius(14.0));
     f.icon(PENCIL, l.mark.x + 12.0, l.mark.y + 12.0, 20.0, t.on_coral);
     let title = f.lay_out(
         &s.header.title,
@@ -133,7 +200,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     );
     let sub = f.lay_out(
         &s.header.subtitle,
-        &Style::body(12.0, SUBTLE).weight(600),
+        &Style::body(12.0, subtle()).weight(600),
         None,
     );
     let tx = l.mark.right() + 12.0;
@@ -178,7 +245,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     if icon_button(f, "header/redo", l.redo, REDO, redo, s.can_redo) {
         s.actions.push(Action::Redo);
     }
-    if text_button(f, "header/together", l.together, &together_text, LILAC) {
+    if text_button(f, "header/together", l.together, &together_text, lilac()) {
         s.actions.push(Action::Other("Draw together".into()));
     }
     if text_button(f, "header/export", l.export, &export_text, t.coral) {
@@ -194,7 +261,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     let free = (l.undo.x - l.view.right() - total).max(0.0);
     l.tablist = Rect::new(l.view.right() + free / 2.0, cy - 24.0, total, 48.0);
     let tl = l.tablist;
-    f.put(Quad::rect(tl.x, tl.y, tl.w, tl.h, TABLIST).radius(16.0));
+    f.put(Quad::rect(tl.x, tl.y, tl.w, tl.h, tablist()).radius(16.0));
     let mut x = tl.x + 4.0;
     for (i, w) in Workspace::ALL.into_iter().enumerate() {
         let tab = Rect::new(x, tl.y + 4.0, widths[i], 40.0);
@@ -205,13 +272,13 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             s.workspace = w;
         }
         let (bg, fg) = if s.workspace == w {
-            (t.ink, t.on_dark)
+            (t.ink, t.on_ink)
         } else if res.held {
-            (alpha(t.card, 0.9), TAB_OFF)
+            (alpha(t.card, 0.9), tab_off())
         } else if res.hovered {
-            (alpha(t.card, 0.6), TAB_OFF)
+            (alpha(t.card, 0.6), tab_off())
         } else {
-            (alpha(t.card, 0.0), TAB_OFF)
+            (alpha(t.card, 0.0), tab_off())
         };
         f.put(Quad::rect(tab.x, tab.y, tab.w, tab.h, bg).radius(12.0));
         let text = f.lay_out(w.name(), &label(fg), None);
@@ -225,10 +292,14 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     // ---- the menus (overlays) ----
     let recent = s.project.recent.clone();
     let mut recent_picked = Vec::new();
+    // (Versions… only for a project with a file)
+    let has_file = s.project.path.is_some();
     let picked = f.menu(FILE_MENU, |m| {
         for (text, hint) in FILE_ITEMS {
             if text.is_empty() {
                 m.separator();
+            } else if *text == files::VERSIONS && !has_file {
+                continue;
             } else {
                 m.item(text, hint);
             }
@@ -256,15 +327,25 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             p.to_string_lossy()
         )));
     } else if let Some(item) = picked {
-        s.actions.push(Action::File(item));
+        match item.as_str() {
+            NEW_DIALOG => s.dialogs.new_project.show(&s.settings),
+            SETTINGS => s.dialogs.settings.open = true,
+            ABOUT => s.dialogs.about.open = true,
+            PROJECT_SETTINGS => crate::shell::dialogs::open_project_settings(s),
+            START_PAGE => s.home.show_from_studio(),
+            _ => s.actions.push(Action::File(item)),
+        }
     }
     let onion = s.onion;
+    let rulers = s.settings.rulers;
     let picked = f.menu(VIEW_MENU, |m| {
         for (text, hint) in VIEW_ITEMS {
             if text.is_empty() {
                 m.separator();
             } else if *text == "Onion skin" {
                 m.item(text, if onion { "✓" } else { "" });
+            } else if *text == "Rulers" {
+                m.item(text, if rulers { "✓" } else { "" });
             } else {
                 m.item(text, hint);
             }
@@ -272,7 +353,10 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     });
     match picked.as_deref() {
         Some("Onion skin") => s.onion = !s.onion,
-        Some(item) => s.actions.push(Action::Other(item.into())),
+        Some("Rulers") => s.settings.rulers = !s.settings.rulers,
+        Some(FULL_SCREEN) => s.actions.push(Action::Other(FULL_SCREEN.into())),
+        // (the canvas's own menu's items, carried out there: `canvas::view_item`)
+        Some(item) => s.header.view_item = Some(item.to_string()),
         None => {}
     }
     s.header.layout = l;
@@ -292,9 +376,9 @@ fn menu_button(f: &mut Frame, s: &mut State, menu: &str, rect: Rect, text: &Laid
         f.open(menu, rect.x, rect.bottom() + 6.0);
     }
     let bg = if f.is_open(menu) || res.held {
-        PRESSED
+        pressed()
     } else if res.hovered {
-        TABLIST
+        tablist()
     } else {
         alpha(t.card, 0.0)
     };
@@ -314,12 +398,12 @@ fn icon_button(
     let t = f.theme();
     let res = f.interact(id(name), rect);
     let bg = match (enabled, res.held, res.hovered) {
-        (true, true, _) => PRESSED,
-        (true, false, true) => TABLIST,
+        (true, true, _) => pressed(),
+        (true, false, true) => tablist(),
         _ => t.card,
     };
     f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, bg).radius(14.0));
-    let fg = if enabled { t.ink } else { DISABLED };
+    let fg = if enabled { t.ink } else { disabled() };
     f.icon(path, rect.x + 12.0, rect.y + 12.0, 20.0, fg);
     if res.hovered {
         f.tooltip(id(name), tip, rect);
@@ -359,8 +443,8 @@ pub(crate) fn mix(a: [f32; 4], b: [f32; 4], k: f32) -> [f32; 4] {
 /// file's tests and the tool column's).
 #[cfg(test)]
 pub(crate) mod harness {
-    use pencilpilot_gpu::{DmabufImage, Error, Gpu, Quad, Renderer2d};
-    use pencilpilot_ui::ui::{Key, Rect, Ui};
+    use krayumi_gpu::{DmabufImage, Error, Gpu, Quad, Renderer2d};
+    use krayumi_ui::ui::{Key, Rect, Ui};
 
     use crate::shell::layout;
     use crate::state::State;
@@ -449,6 +533,7 @@ pub(crate) mod harness {
                 text: text.map(Into::into),
                 ctrl: false,
                 shift: false,
+                alt: false,
             });
         }
 
@@ -550,17 +635,19 @@ mod tests {
     }
 
     fn ctrl(h: &mut Harness, name: &str, shift: bool) {
-        h.ui.key(pencilpilot_ui::ui::Key {
+        h.ui.key(krayumi_ui::ui::Key {
             name: name.into(),
             text: None,
             ctrl: true,
             shift,
+            alt: false,
         });
         h.pass();
     }
 
-    /// The title and the line under it follow the project; Ctrl+N, Ctrl+O, Ctrl+S and
-    /// Ctrl+Shift+S push the File menu's items; the recent files are in the menu.
+    /// The title and the line under it follow the project; Ctrl+O, Ctrl+S, Ctrl+Shift+S,
+    /// Ctrl+I and Ctrl+Q push the File menu's items; Ctrl+N opens New project, Ctrl+,
+    /// Settings; the recent files are in the menu.
     #[test]
     fn the_project_in_the_header_and_its_shortcuts() {
         let Some(mut h) = Harness::new() else { return };
@@ -572,8 +659,12 @@ mod tests {
         h.s.project.unsaved = false;
         h.pass();
         assert_eq!(h.s.header.subtitle, "Scene 1 · Cut 2 · saved");
+        ctrl(&mut h, "n", false);
+        assert!(h.s.actions.is_empty() && h.s.dialogs.new_project.open);
+        ctrl(&mut h, "comma", false);
+        assert!(h.s.dialogs.settings.open);
         for (k, shift, item) in [
-            ("n", false, files::NEW),
+            ("i", false, files::IMPORT),
             ("o", false, files::OPEN),
             ("s", false, files::SAVE),
             ("S", true, files::SAVE_AS),
@@ -614,7 +705,7 @@ mod tests {
     }
 
     fn save_first() -> files::Question {
-        use pencilpilot_ui::ui::Kind;
+        use krayumi_ui::ui::Kind;
         files::Question {
             title: "Save the changes to Ember first?".into(),
             detail: "Your changes are lost if you don’t save them.".into(),

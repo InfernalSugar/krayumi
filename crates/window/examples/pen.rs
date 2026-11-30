@@ -1,16 +1,16 @@
 //! The pen check: a window that darkens with pen pressure and prints what the pen reports
 //! (tool, pressure, tilt, buttons) and how many readings arrive a second.
 //!
-//!   cargo run --release -p pencilpilot-window --example pen
+//!   cargo run --release -p krayumi-window --example pen
 //!
 //! It opens on your screen. Draw on it light, then hard; tilt the pen; try the eraser end and
 //! the side buttons. Close it when done.
 
-use pencilpilot_window::{InputEvent, PenPhase};
+use krayumi_window::{InputEvent, PenPhase};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let gpu = pencilpilot_gpu::Gpu::new()?;
-    let mut win = pencilpilot_window::Window::new(&gpu, "PencilPilot pen check")?;
+    let gpu = krayumi_gpu::Gpu::new()?;
+    let mut win = krayumi_window::Window::new(&gpu, "Krayumi pen check")?;
     println!(
         "Draw on the window: light, then hard. Tilt the pen, flip to the eraser, press the side buttons."
     );

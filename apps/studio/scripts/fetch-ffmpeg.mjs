@@ -2,7 +2,7 @@
 /**
  * Fetch the ffmpeg build bundled into the app's installers, for this machine's Rust
  * target, and check it against a pinned SHA-256. It goes to
- * src-tauri/binaries/pencilpilot-ffmpeg-<target>[.exe], where `tauri build --config
+ * src-tauri/binaries/krayumi-ffmpeg-<target>[.exe], where `tauri build --config
  * src-tauri/tauri.bundle.conf.json` picks it up (named so it never clashes with a
  * system ffmpeg in /usr/bin).
  *
@@ -56,7 +56,7 @@ if (!build) {
 	process.exit(1);
 }
 const outDir = join(here, '..', 'src-tauri', 'binaries');
-const out = join(outDir, `pencilpilot-ffmpeg-${target}${target.includes('windows') ? '.exe' : ''}`);
+const out = join(outDir, `krayumi-ffmpeg-${target}${target.includes('windows') ? '.exe' : ''}`);
 if (existsSync(out)) {
 	console.log(`${out} is already here.`);
 	process.exit(0);

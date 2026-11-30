@@ -1,20 +1,34 @@
 //! The canvas card: the white card the drawing sits in, and what's drawn over the drawing
 //! (the design's pill and corner chip, review note pins) and its right-click menu.
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::Style;
-use pencilpilot_ui::theme::hex;
-use pencilpilot_ui::ui::{Frame, Rect, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::ui::{Frame, Rect, id};
 
-use crate::state::{Action, State, Workspace};
+use crate::shell::engine::frames::cuts::Camera;
+use crate::shell::view::View;
+use crate::state::{Action, State, Tool, Workspace};
+
+// (the theme's colours: light or dark, as Settings says)
+fn desk() -> [f32; 4] {
+    krayumi_ui::theme::current().desk
+}
+fn label() -> [f32; 4] {
+    krayumi_ui::theme::current().label
+}
+fn paper() -> [f32; 4] {
+    krayumi_ui::theme::current().paper
+}
+fn subtle() -> [f32; 4] {
+    krayumi_ui::theme::current().subtle
+}
+fn tablist() -> [f32; 4] {
+    krayumi_ui::theme::current().tablist
+}
 
 const MENU: &str = "canvas/menu";
 const SETTINGS: &str =
     "M4 7h10M18 7h2M4 17h4M12 17h8M16 5a2 2 0 1 0 0.01 0ZM10 15a2 2 0 1 0 0.01 0Z";
-const CHIP: [f32; 4] = hex(0xF6F4EF);
-
-/// Around the document when it doesn't fill the card.
-const DESK: [f32; 4] = hex(0xECE9E2);
 
 /// The card and the document in it, through the view. Returns the document's area (the
 /// card inside its edge), where the view is measured from.
@@ -23,6 +37,11 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
     f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(24.0));
     let inner = r.inset(12.0);
     s.view.follow(inner);
+    // playing through a camera: only what's inside it shows, fitted to the card
+    if let Some((v, cam)) = play_view(s, inner) {
+        played(f, r, inner, s, v, cam);
+        return inner;
+    }
     let v = s.view;
     // the whole card shows the view (the desk round the document), its corners rounded
     f.put(
@@ -30,13 +49,26 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
             [r.x, r.y, r.w, r.h],
             v.inverse_affine(inner, 1.0),
             [v.doc_w as f32, v.doc_h as f32],
-            DESK,
+            desk(),
             v.zoom >= 2.0,
         )
         .radius(24.0),
     );
-    // pixels being moved, over the document (the GPU moves them; nothing is redrawn)
+    // pixels being moved, over the document (the GPU moves them; nothing is redrawn):
+    // distorted or warped, in projective pieces
     if let Some(mv) = s.moving
+        && mv.shape != crate::shell::view::MoveShape::Plain
+    {
+        for (rect, h, src) in v.moving_pieces(inner, r, &mv) {
+            f.put(Quad::second_projective(
+                rect,
+                h,
+                src,
+                [mv.w as f32, mv.h as f32],
+                v.zoom >= 2.0,
+            ));
+        }
+    } else if let Some(mv) = s.moving
         && let Some(map) = v.moving_affine(inner, 1.0, &mv)
     {
         f.put(
@@ -54,12 +86,295 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
     inner
 }
 
+/// While playing, the view that fits the camera in the card (upright, unflipped), and the
+/// camera: the whole scene playing (every cut through its camera, the whole canvas for a cut
+/// with none), or this cut when it has a camera. None: the view as it is.
+pub fn play_view(s: &State, inner: Rect) -> Option<(View, Camera)> {
+    if !s.playing {
+        return None;
+    }
+    let cam = match &s.cuts.fx {
+        Some(fx) => fx.camera,
+        None => {
+            let c = s.cuts.open_cut().camera?;
+            Camera::of(Some(c), s.view.doc_w, s.view.doc_h)
+        }
+    };
+    let margin = 24.0;
+    let zoom = ((inner.w - 2.0 * margin).max(1.0) / cam.w as f32)
+        .min((inner.h - 2.0 * margin).max(1.0) / cam.h as f32);
+    let v = View {
+        zoom,
+        angle: 0.0,
+        flip: false,
+        pan: (
+            (s.view.doc_w as f32 / 2.0 - (cam.x + cam.w / 2.0) as f32) * zoom,
+            (s.view.doc_h as f32 / 2.0 - (cam.y + cam.h / 2.0) as f32) * zoom,
+        ),
+        fitted: false,
+        ..s.view
+    };
+    Some((v, cam))
+}
+
+/// The frame playing through its camera: the desk round it, the camera's part of the canvas,
+/// and over it a transition's darkening, white or held picture (a dissolve).
+fn played(f: &mut Frame, r: Rect, inner: Rect, s: &State, v: View, cam: Camera) {
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, desk()).radius(24.0));
+    let a = v.to_screen(inner, cam.x as f32, cam.y as f32);
+    let b = v.to_screen(inner, (cam.x + cam.w) as f32, (cam.y + cam.h) as f32);
+    let rr = [a.0, a.1, b.0 - a.0, b.1 - a.1];
+    f.put(Quad::canvas(
+        rr,
+        v.inverse_affine(inner, 1.0),
+        [v.doc_w as f32, v.doc_h as f32],
+        desk(),
+        v.zoom >= 2.0,
+    ));
+    let Some(fx) = &s.cuts.fx else {
+        return;
+    };
+    if let Some((held, alpha)) = &fx.held {
+        // the held frame through its own camera, fitted in this one's place
+        let hc = held.camera;
+        let ([x, y, w, h], _) = hc.place((rr[2] as f64, rr[3] as f64));
+        let (x, y) = (x + rr[0] as f64, y + rr[1] as f64);
+        let kx = held.w as f64 / v.doc_w as f64;
+        let ky = held.h as f64 / v.doc_h as f64;
+        let (sx, sy) = (hc.w / w, hc.h / h);
+        let map = [
+            (sx * kx) as f32,
+            0.0,
+            0.0,
+            (sy * ky) as f32,
+            ((hc.x - x * sx) * kx) as f32,
+            ((hc.y - y * sy) * ky) as f32,
+        ];
+        f.put(
+            Quad::canvas(
+                [x as f32, y as f32, w as f32, h as f32],
+                map,
+                [held.w as f32, held.h as f32],
+                [0.0; 4],
+                false,
+            )
+            .second_faded(*alpha),
+        );
+    }
+    if let Some(d) = fx.dim {
+        f.put(Quad::rect(
+            rr[0],
+            rr[1],
+            rr[2],
+            rr[3],
+            [0.0, 0.0, 0.0, 1.0 - d],
+        ));
+    }
+    if let Some(w) = fx.white {
+        f.put(Quad::rect(rr[0], rr[1], rr[2], rr[3], [1.0, 1.0, 1.0, w]));
+    }
+}
+
+/// The rulers: a strip along the card's top and left, numbered in Settings' units.
+fn rulers(f: &mut Frame, card: Rect, s: &State) {
+    use crate::shell::engine::tools::guides::ruler_ticks;
+    let t = f.theme();
+    let inner = card.inset(12.0);
+    let v = s.view;
+    let (x0, y0) = v.to_screen(inner, 0.0, 0.0);
+    let (x1, y1) = v.to_screen(inner, 1.0, 1.0);
+    let (sx, sy) = (x1 - x0, y1 - y0);
+    const W: f32 = 20.0;
+    let (unit, ppi) = (s.settings.units.as_str(), s.settings.ppi);
+    let bg = krayumi_ui::theme::alpha(t.card, 0.92);
+    f.put(Quad::rect(inner.x, inner.y, inner.w, W, bg));
+    f.put(Quad::rect(inner.x, inner.y, W, inner.h, bg));
+    let ink = krayumi_ui::theme::alpha(t.ink, 0.7);
+    for (at, label) in ruler_ticks(x0 - inner.x, sx, inner.w, unit, ppi, 60.0) {
+        let x = inner.x + at;
+        if x < inner.x + W {
+            continue;
+        }
+        let h = if label.is_some() { W * 0.6 } else { W * 0.3 };
+        f.put(Quad::rect(x, inner.y + W - h, 1.0, h, ink));
+        if let Some(l) = label {
+            let lt = f.lay_out(&l, &Style::body(10.0, ink).weight(600), None);
+            f.put_text(&lt, x + 3.0, inner.y + 1.0);
+        }
+    }
+    for (at, label) in ruler_ticks(y0 - inner.y, sy, inner.h, unit, ppi, 60.0) {
+        let y = inner.y + at;
+        if y < inner.y + W {
+            continue;
+        }
+        let w = if label.is_some() { W * 0.6 } else { W * 0.3 };
+        f.put(Quad::rect(inner.x + W - w, y, w, 1.0, ink));
+        if let Some(l) = label {
+            let lt = f.lay_out(&l, &Style::body(10.0, ink).weight(600), None);
+            f.put_text(&lt, inner.x + 2.0, y + 2.0);
+        }
+    }
+}
+
+/// What the pill says (for the checks).
+#[cfg(test)]
+pub fn pill_of(s: &State) -> (String, String, &'static str) {
+    pill(s)
+}
+
 /// What the pill says in each workspace: its title, its line, its button's name.
 fn pill(s: &State) -> (String, String, &'static str) {
+    // the selection tools: which, and how they select
+    let t = &s.tooling;
+    let mode = ["New", "Add", "Subtract", "Intersect"][t.select_mode.min(3) as usize];
+    match s.tool {
+        Tool::Select => {
+            let shape = if t.ellipse {
+                "Ellipse select"
+            } else {
+                "Rectangle select"
+            };
+            return (shape.into(), mode.into(), "Selection settings");
+        }
+        Tool::Wand => {
+            return (
+                "Magic wand".into(),
+                format!(
+                    "{mode} · {}%{}",
+                    (t.wand_tolerance * 100.0).round(),
+                    if t.wand_contiguous {
+                        ""
+                    } else {
+                        " · colour range"
+                    }
+                ),
+                "Selection settings",
+            );
+        }
+        Tool::Lasso if s.workspace != Workspace::Colour => {
+            return ("Lasso select".into(), mode.into(), "Selection settings");
+        }
+        Tool::Lasso => {
+            let how = if t.lasso_erase { "erase" } else { "fill" };
+            let more = [
+                (t.lasso_smoothing > 0.0)
+                    .then(|| format!("smoothing {}%", (t.lasso_smoothing * 100.0).round())),
+                t.lasso_hard.then(|| "hard edges".to_string()),
+            ];
+            let mut how = vec![how.to_string()];
+            how.extend(more.into_iter().flatten());
+            return ("Lasso fill".into(), how.join(" · "), "Lasso fill settings");
+        }
+        Tool::Smudge => {
+            return (
+                format!(
+                    "Smudge · {}",
+                    crate::shell::engine::brushes::name(s.paint_brush())
+                ),
+                format!("strength {}%", (t.smudge_strength * 100.0).round()),
+                "Smudge settings",
+            );
+        }
+        Tool::Clone => {
+            let how = if t.clone_from.is_none() || t.clone_setting {
+                "Alt+click to set the source".to_string()
+            } else {
+                [
+                    t.clone_aligned.then_some("aligned"),
+                    t.clone_all_layers.then_some("all layers"),
+                    t.clone_heal.then_some("heal"),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · ")
+            };
+            return ("Clone".into(), how, "Clone settings");
+        }
+        Tool::Text => {
+            let st = t.text.as_ref().map_or(&t.text_style, |x| &x.spec);
+            let how = format!(
+                "{} · {} px{}{}",
+                st.font,
+                st.size.round(),
+                if st.bold { " · bold" } else { "" },
+                if st.italic { " · italic" } else { "" }
+            );
+            return ("Text".into(), how, "Text settings");
+        }
+        Tool::Lines => {
+            let n = t.line_sel.as_ref().map_or(0, |x| x.ids.len());
+            let how = if n == 0 {
+                "Tap a line, or drag a box · Shift: add".to_string()
+            } else {
+                format!(
+                    "{n} line{} picked · drag to move, corners to scale",
+                    if n == 1 { "" } else { "s" }
+                )
+            };
+            return ("Select line".into(), how, "Select line settings");
+        }
+        Tool::Measure => {
+            let how = t
+                .measure
+                .map(crate::shell::engine::tools::measure_text)
+                .unwrap_or_else(|| "Drag to measure · Shift: 15° steps".into());
+            // (no settings: no button)
+            return ("Measure".into(), how, "");
+        }
+        Tool::Pen => {
+            let n = t.pen.anchors.len();
+            let how = match n {
+                0 => "Click for corners, drag for curves".to_string(),
+                _ if t.pen.closed => format!("{n} points, closed · Enter: stroke"),
+                _ => format!("{n} point{} · Enter: stroke", if n == 1 { "" } else { "s" }),
+            };
+            return ("Pen path".into(), how, "Pen path settings");
+        }
+        Tool::Gradient => {
+            return (
+                if t.gradient_radial {
+                    "Radial gradient"
+                } else {
+                    "Linear gradient"
+                }
+                .into(),
+                if t.gradient_end.is_some() {
+                    "to a colour · Shift: 45° steps"
+                } else {
+                    "to see-through · Shift: 45° steps"
+                }
+                .into(),
+                "Gradient settings",
+            );
+        }
+        Tool::Liquify => {
+            return (
+                "Liquify".into(),
+                format!(
+                    "size {} · strength {}%",
+                    t.liquify_size.round(),
+                    (t.liquify_strength * 100.0).round()
+                ),
+                "Liquify settings",
+            );
+        }
+        Tool::Transform => {
+            use crate::shell::view::MoveShape;
+            let how = match t.transform.map(|b| b.shape) {
+                Some(MoveShape::Distort(_)) => "Distort: drag a corner",
+                Some(MoveShape::Warp(_)) => "Warp: drag the grid's points",
+                Some(MoveShape::Plain) => "Move, scale, turn · Ctrl+drag a corner: distort",
+                None => "Nothing to move",
+            };
+            return ("Transform".into(), how.into(), "Transform settings");
+        }
+        _ => {}
+    }
     match s.workspace {
         Workspace::Colour => (
             format!("Fill: {}", s.colour_name),
-            "close gaps 4 px".into(),
+            "close gaps 3 px".into(),
             "Fill settings",
         ),
         Workspace::Review => (
@@ -68,10 +383,14 @@ fn pill(s: &State) -> (String, String, &'static str) {
             "Review settings",
         ),
         _ => {
-            let brush = s.brushes.get(s.brush).cloned().unwrap_or_default();
+            let brush = crate::shell::engine::brushes::name(s.paint_brush());
             (
                 brush,
-                format!("{} px · 100%", s.brush_size.round()),
+                format!(
+                    "{} · {}%",
+                    crate::shell::engine::brushes::size_text(s.brush_px()),
+                    s.panel.opacity.round()
+                ),
                 "Brush settings",
             )
         }
@@ -88,12 +407,15 @@ fn corner(s: &State) -> String {
         }
         Workspace::Draw | Workspace::Animate if s.onion => {
             // as the engine shows it (frames::onion_entries)
-            let (before, after) = match s.strips.onion_range {
-                0 => (1, 1),
-                1 => (2, 1),
-                _ => (2, 2),
-            };
-            format!("Onion skin: {before} before · {after} after")
+            let o = &s.settings.onion;
+            let mut t = format!("Onion skin: {} before · {} after", o.before, o.after);
+            if o.all_layers() {
+                t.push_str(" · every layer");
+            }
+            if o.keys_only {
+                t.push_str(" · keys");
+            }
+            t
         }
         _ => "Onion skin off".into(),
     }
@@ -103,29 +425,44 @@ fn corner(s: &State) -> String {
 /// and the right-click menu.
 pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     let t = f.theme();
+    // the header's View menu: its view items are this card's
+    if let Some(item) = s.header.view_item.take() {
+        view_item(s, card, &item);
+    }
+    // rulers along the top and the left (while the view isn't turned), in Settings' units
+    if s.settings.rulers && s.view.angle.abs() < 1e-4 {
+        rulers(f, card, s);
+    }
     // the pill
     let (title, line, button) = pill(s);
     let tl = f.lay_out(&title, &Style::display(15.0, t.ink).weight(600), None);
-    let ll = f.lay_out(&line, &Style::body(13.0, hex(0x5E5D63)).weight(600), None);
+    let ll = f.lay_out(&line, &Style::body(13.0, subtle()).weight(600), None);
     let h = 44.0;
-    let w = 14.0 + tl.width + 8.0 + ll.width + 8.0 + 32.0 + 8.0;
+    let has_button = !button.is_empty();
+    let w = 14.0 + tl.width + 8.0 + ll.width + if has_button { 8.0 + 32.0 + 8.0 } else { 14.0 };
     let (x, y) = (card.x + 16.0, card.y + 14.0);
-    f.put(Quad::rect(x, y, w, h, CHIP).radius(h / 2.0));
+    f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
     f.put_text(&tl, x + 14.0, y + (h - tl.height) / 2.0);
     f.put_text(&ll, x + 14.0 + tl.width + 8.0, y + (h - ll.height) / 2.0);
     let b = Rect::new(x + w - 8.0 - 32.0, y + 6.0, 32.0, 32.0);
-    let res = f.interact(id("canvas/pill"), b);
-    f.put(
-        Quad::rect(
-            b.x,
-            b.y,
-            b.w,
-            b.h,
-            if res.hovered { hex(0xEFECE4) } else { t.card },
-        )
-        .radius(16.0),
-    );
-    f.icon_stroked(SETTINGS, b.x + 7.0, b.y + 7.0, 18.0, t.ink, 2.2);
+    let res = if has_button {
+        f.interact(id("canvas/pill"), b)
+    } else {
+        Default::default()
+    };
+    if has_button {
+        f.put(
+            Quad::rect(
+                b.x,
+                b.y,
+                b.w,
+                b.h,
+                if res.hovered { tablist() } else { t.card },
+            )
+            .radius(16.0),
+        );
+        f.icon_stroked(SETTINGS, b.x + 7.0, b.y + 7.0, 18.0, t.ink, 2.2);
+    }
     if res.clicked {
         s.actions.push(Action::Other(button.into()));
     }
@@ -133,14 +470,10 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         f.tooltip(id("canvas/pill"), button, b);
     }
     // the corner chip
-    let cl = f.lay_out(
-        &corner(s),
-        &Style::body(13.0, hex(0x44434A)).weight(600),
-        None,
-    );
+    let cl = f.lay_out(&corner(s), &Style::body(13.0, label()).weight(600), None);
     let (cw, ch) = (cl.width + 28.0, cl.height + 16.0);
     let cx = card.right() - 16.0 - cw;
-    f.put(Quad::rect(cx, card.y + 14.0, cw, ch, CHIP).radius(ch / 2.0));
+    f.put(Quad::rect(cx, card.y + 14.0, cw, ch, paper()).radius(ch / 2.0));
     f.put_text(&cl, cx + 14.0, card.y + 22.0);
     // review: pins for the notes on this frame, where they were left (spread over the card)
     if s.workspace == Workspace::Review {
@@ -188,8 +521,13 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     }
     // right-click: the canvas menu; in Review, what to do with the frame being reviewed
     f.context_area(MENU, card);
-    // the tools' overlays, the selection's menu (instead of this one inside it), their keys
+    // the open cut's camera, then the tools' overlays, the selection's menu (instead of this
+    // one inside it), their keys
+    crate::shell::scenes_ui::overlay(f, card, card.inset(12.0), s);
     crate::shell::engine::tools::overlay::draw(f, card, s);
+    drop_card(f, card, s);
+    rasterize_card(f, card, s);
+    import_card(f, card, s);
     let review = s.workspace == Workspace::Review;
     let hints = s.tooling.clone();
     let hint = |item: &str, fallback: &str| {
@@ -225,7 +563,23 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     if let Some(item) = picked
         && !view_item(s, card, &item)
     {
+        // (Guides: their settings, under the pill)
+        let item = if item == "Guides" {
+            "Guides settings".to_string()
+        } else {
+            item
+        };
         s.actions.push(Action::Other(item));
+    }
+    // the brush's size keys (not while typing): ] bigger, [ smaller (×1.25, as the current
+    // app)
+    if !f.typing() {
+        use crate::shell::engine::brushes as br;
+        for (key, bigger) in [("bracketright", true), ("bracketleft", false)] {
+            if f.take_key(key, false) {
+                s.brush_scale = br::size_step(s.brush_scale, bigger, s.settings.max_brush_size);
+            }
+        }
     }
     // the view's keys (not while typing): 0 fits, 1 is 100 %, H flips, + and − zoom
     if !f.typing() {
@@ -251,7 +605,7 @@ pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
     let c = (card.x + card.w / 2.0, card.y + card.h / 2.0);
     let card = card.inset(12.0);
     match item {
-        "Reset view" => s.view.reset(card),
+        "Reset view" | "Fit to window" => s.view.reset(card),
         "Actual size" => s.view.set_zoom(card, 1.0),
         "Flip view" => s.view.flip_view(card),
         "Zoom in" => s.view.zoom_at(card, c, 1.25),
@@ -261,4 +615,282 @@ pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+// ---- the brush's outline ----
+
+/// Whether the pointer at `at` (logical) shows the brush's outline over the canvas.
+pub fn wants_cursor(s: &State, card: Rect, at: Option<(f32, f32)>) -> bool {
+    at.is_some_and(|(x, y)| card.contains(x, y))
+        && crate::shell::engine::Engine::paints(s)
+        && s.workspace != Workspace::Review
+        && !s.home.shown
+}
+
+/// The brush's outline at `at` (logical): its size on screen and shape (a ring, dark
+/// outside and light in, with a dot at its middle), a crosshair or a dot as Settings says,
+/// kept inside the card; none while a stroke is drawn unless Settings keeps it. In device
+/// pixels (`scale`), drawn over the interface in the frame that has the newest input, so it
+/// keeps up with the pen at no cost to it.
+pub fn cursor_quads(
+    s: &State,
+    card: Rect,
+    at: Option<(f32, f32)>,
+    stroking: bool,
+    hidden: bool,
+    scale: f32,
+) -> Vec<Quad> {
+    use crate::settings::Cursor;
+    let Some((cx, cy)) = at else {
+        return Vec::new();
+    };
+    if hidden || !wants_cursor(s, card, at) || (stroking && !s.settings.cursor_while_painting) {
+        return Vec::new();
+    }
+    // (the radius the brush paints at, as the current app's outline: `PaintBrush::radius`)
+    let r = s.brush_px() / 2.0 * s.view.zoom;
+    let small = r < 3.0;
+    let look = match s.settings.cursor {
+        Cursor::Outline if small => {
+            if s.settings.crosshair_when_small {
+                Cursor::Crosshair
+            } else {
+                Cursor::Dot
+            }
+        }
+        c => c,
+    };
+    let clip = [card.x, card.y, card.right(), card.bottom()];
+    let dark = [0.09, 0.09, 0.1, 0.7];
+    let light = [1.0, 1.0, 1.0, 0.9];
+    let mut out = Vec::new();
+    let ring = |r: f32, w: f32, c: [f32; 4]| {
+        Quad::rect(cx - r, cy - r, 2.0 * r, 2.0 * r, [0.0; 4])
+            .radius(r)
+            .border(w, c)
+    };
+    match look {
+        Cursor::Outline => {
+            // (a ring at most as big as the card can show)
+            let r = r.min(card.w.max(card.h) * 2.0);
+            out.push(ring(r + 1.0, 2.0, dark));
+            out.push(ring(r, 1.0, light));
+            out.push(ring(1.5, 1.5, dark));
+        }
+        Cursor::Crosshair => {
+            let (g, l) = (3.0, 10.0);
+            for (x, y, w, h) in [
+                (cx - l, cy - 0.5, l - g, 1.0),
+                (cx + g, cy - 0.5, l - g, 1.0),
+                (cx - 0.5, cy - l, 1.0, l - g),
+                (cx - 0.5, cy + g, 1.0, l - g),
+            ] {
+                out.push(Quad::rect(x - 1.0, y - 1.0, w + 2.0, h + 2.0, dark));
+                out.push(Quad::rect(x, y, w, h, light));
+            }
+        }
+        Cursor::Dot => {
+            out.push(ring(2.5, 2.5, light));
+            out.push(ring(1.5, 1.5, dark));
+        }
+    }
+    out.into_iter()
+        .map(|q| q.clip(clip).scaled(scale))
+        .collect()
+}
+
+/// After a colour drop: Spread (how far the colour goes: it fills again as it moves),
+/// Continue filling (presses fill with it), Done; while continuing, a note with Done.
+fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
+    use krayumi_ui::ui::Kind;
+    let t = f.theme();
+    if let Some((c, _)) = s.tooling.drop_continue {
+        let r = Rect::new(
+            card.x + (card.w - 300.0) / 2.0,
+            card.bottom() - 70.0,
+            300.0,
+            52.0,
+        );
+        f.overlay(|f| {
+            f.block(r);
+            f.put(
+                Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                    .radius(26.0)
+                    .shadow(12.0),
+            );
+            f.put(Quad::rect(r.x + 12.0, r.y + 12.0, 28.0, 28.0, c).radius(14.0));
+            let l = f.lay_out("Tap to fill", &Style::body(13.0, t.ink).weight(600), None);
+            f.put_text(&l, r.x + 50.0, r.y + (r.h - l.height) / 2.0);
+            f.row_in(
+                Rect::new(r.right() - 96.0, r.y + 4.0, 88.0, 44.0),
+                0.0,
+                |f| {
+                    if f.button("canvas/drop-done", "Done", Kind::Secondary)
+                        .clicked
+                    {
+                        s.actions.push(Action::Other("Colour drop: done".into()));
+                    }
+                },
+            );
+        });
+        return;
+    }
+    let Some(d) = s.tooling.dropped else {
+        return;
+    };
+    let (sx, sy) = s.view.to_screen(card.inset(12.0), d.at.0, d.at.1);
+    let (w, h) = (260.0, 132.0);
+    let r = Rect::new(
+        (sx - w / 2.0).clamp(card.x + 8.0, card.right() - w - 8.0),
+        (sy + 18.0).clamp(card.y + 8.0, card.bottom() - h - 8.0),
+        w,
+        h,
+    );
+    // (while the slider is dragged, the spread it shows; the colour fills again when it's let
+    // go: a refill at 4K takes a few tenths of a second)
+    let mut tol = s.tooling.drop_spread.unwrap_or(d.tol);
+    let mut held = false;
+    let mut act = None;
+    f.overlay(|f| {
+        f.block(r);
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                .radius(18.0)
+                .border(1.0, t.line)
+                .shadow(14.0),
+        );
+        f.column_in(r.inset(14.0), 8.0, |f| {
+            let l = f.lay_out(
+                &format!("Spread {}%", (tol * 100.0).round()),
+                &Style::body(13.0, t.ink).weight(600),
+                None,
+            );
+            let row = f.alloc(0.0, l.height);
+            f.put_text(&l, row.x, row.y);
+            held = f
+                .slider("canvas/drop-spread", &mut tol, 0.0, 0.6, w - 28.0)
+                .held;
+            f.row(8.0, |f| {
+                if f.button("canvas/drop-continue", "Continue filling", Kind::Secondary)
+                    .clicked
+                {
+                    act = Some("Colour drop: continue");
+                }
+                if f.button("canvas/drop-ok", "✓", Kind::Primary).clicked {
+                    act = Some("Colour drop: done");
+                }
+            });
+        });
+    });
+    if held {
+        s.tooling.drop_spread = Some(tol);
+    } else {
+        s.tooling.drop_spread = None;
+        if (tol - d.tol).abs() > 1e-3 {
+            let tol = (tol / 0.02).round() * 0.02;
+            s.actions
+                .push(Action::Other(format!("Colour drop: spread {tol}")));
+        }
+    }
+    if let Some(a) = act {
+        s.actions.push(Action::Other(a.into()));
+    }
+}
+
+/// Painting on a text (or line) layer asked first: make it plain pixels? (the current app's)
+fn rasterize_card(f: &mut Frame, card: Rect, s: &mut State) {
+    use krayumi_ui::ui::Kind;
+    let Some(id) = s.tooling.rasterize_ask else {
+        return;
+    };
+    let lines = s
+        .sheet
+        .tracks
+        .iter()
+        .position(|t| t.layer == id)
+        .and_then(|i| s.layers.get(i))
+        .is_some_and(|l| l.lines);
+    let t = f.theme();
+    let (w, h) = (420.0, 150.0);
+    let r = Rect::new(card.x + (card.w - w) / 2.0, card.y + 80.0, w, h);
+    let text = if lines {
+        "This is a line layer. Painting on it with this tool turns it into pixels: its lines can't be picked and changed any more."
+    } else {
+        "This is a text layer. Painting on it turns it into pixels: its text can't be changed any more."
+    };
+    let mut act = None;
+    f.overlay(|f| {
+        f.block(r);
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                .radius(18.0)
+                .border(1.0, t.line)
+                .shadow(14.0),
+        );
+        f.column_in(r.inset(16.0), 10.0, |f| {
+            crate::shell::kit::text(f, text, 13.0, t.ink, 500);
+            f.row(8.0, |f| {
+                let yes = if lines {
+                    "Convert to pixels"
+                } else {
+                    "Rasterize"
+                };
+                if f.button("canvas/rasterize-yes", yes, Kind::Primary).clicked {
+                    act = Some("Rasterize: yes");
+                }
+                if f.button("canvas/rasterize-no", "Cancel", Kind::Secondary)
+                    .clicked
+                {
+                    act = Some("Rasterize: no");
+                }
+            });
+        });
+    });
+    if let Some(a) = act {
+        s.actions.push(Action::Other(a.into()));
+    }
+}
+
+/// Frames coming in: how many so far, and Stop (what came is kept).
+fn import_card(f: &mut Frame, card: Rect, s: &mut State) {
+    use krayumi_ui::ui::Kind;
+    let Some(n) = s.frames_in else {
+        return;
+    };
+    let t = f.theme();
+    let r = Rect::new(
+        card.x + (card.w - 320.0) / 2.0,
+        card.bottom() - 70.0,
+        320.0,
+        52.0,
+    );
+    let mut stop = false;
+    f.overlay(|f| {
+        f.block(r);
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                .radius(26.0)
+                .shadow(12.0),
+        );
+        let l = f.lay_out(
+            &format!("Importing frame {}…", n.max(1)),
+            &Style::body(13.0, t.ink).weight(600),
+            None,
+        );
+        f.put_text(&l, r.x + 20.0, r.y + (r.h - l.height) / 2.0);
+        f.row_in(
+            Rect::new(r.right() - 96.0, r.y + 4.0, 88.0, 44.0),
+            0.0,
+            |f| {
+                stop = f
+                    .button("canvas/import-stop", "Stop", Kind::Secondary)
+                    .clicked;
+            },
+        );
+    });
+    if stop {
+        s.actions.push(Action::File(
+            crate::shell::engine::files::IMPORT_STOP.into(),
+        ));
+    }
 }

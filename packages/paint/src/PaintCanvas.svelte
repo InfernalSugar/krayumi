@@ -209,6 +209,9 @@
 		strandsOn,
 		strandsReach,
 		strandStrokes,
+		settleStrokes,
+		onTextures,
+		paintsPixelsOnly,
 		textureById,
 		type BrushTexture
 	} from './brush-textures';
@@ -631,6 +634,8 @@
 		if (!paint || paint.isEditingMask()) return false;
 		const l = layerList().find((x) => x.id === paint!.activeLayer);
 		if (!l || l.adjust || l.text) return false;
+		// (a watercolour wash or a stamp can't be redrawn a few tiles at a time: pixels)
+		if (paintsPixelsOnly(brushTexture)) return false;
 		// the eraser over editable strokes: kept as a stroke too, so it cuts them exactly
 		// (see `lines.erased`); with a selection or alpha lock it erases pixels as ever
 		if (eraser)
@@ -1301,6 +1306,7 @@
 	function setDabStyle(t: BrushTexture | null) {
 		if (!paint) return;
 		strandStrokes(paint, t);
+		settleStrokes(paint, t);
 		if (!t) return paint.setDabStyle(0, 1, 0, 0, 0, 0, 0, 1);
 		paint.setDabStyle(
 			engineTexture(t.grain),
@@ -1318,6 +1324,13 @@
 		if (!ready || !paint) return;
 		untrack(() => setDabStyle(t));
 	});
+	// a library picture the brush uses arrived (they load when first asked for)
+	$effect(() =>
+		onTextures(() => {
+			// (a stroke under way keeps the style it started with: the engine copies it)
+			if (ready && paint) setDabStyle(brushTexture);
+		})
+	);
 
 	// ---- view: zoom, pan, rotate, mirror (only how it's shown, never the drawing) ----
 

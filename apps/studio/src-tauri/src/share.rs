@@ -12,7 +12,7 @@
 
 use std::path::Path;
 
-use pencilpilot_share::{Event, Identity, Invite, Member, Relays, Session};
+use krayumi_share::{Event, Identity, Invite, Member, Relays, Session};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter};
@@ -54,13 +54,13 @@ enum Cmd {
     Leave(oneshot::Sender<()>),
 }
 
-/// Relays: the app's setting (our own relay's URL), else `PENCILPILOT_RELAY`
+/// Relays: the app's setting (our own relay's URL), else `KRAYUMI_RELAY`
 /// (comma-separated URLs, or `off`: same network only), else iroh's public relays.
 fn relays(setting: Option<&str>) -> Relays {
     if let Some(url) = setting.map(str::trim).filter(|u| !u.is_empty()) {
         return Relays::Custom(vec![url.to_string()]);
     }
-    match std::env::var("PENCILPILOT_RELAY") {
+    match std::env::var("KRAYUMI_RELAY") {
         Ok(v) if v.trim() == "off" => Relays::Off,
         Ok(v) if !v.trim().is_empty() => {
             Relays::Custom(v.split(',').map(|s| s.trim().to_string()).collect())
@@ -69,10 +69,10 @@ fn relays(setting: Option<&str>) -> Relays {
     }
 }
 
-/// This computer's key (`PENCILPILOT_SHARE_PROFILE` picks another, to try two apps on one
+/// This computer's key (`KRAYUMI_SHARE_PROFILE` picks another, to try two apps on one
 /// computer).
 fn identity(data: &Path) -> Result<Identity, String> {
-    let file = match std::env::var("PENCILPILOT_SHARE_PROFILE") {
+    let file = match std::env::var("KRAYUMI_SHARE_PROFILE") {
         Ok(p) if !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric()) => {
             format!("key-{p}")
         }
@@ -130,7 +130,7 @@ impl Sharing {
         self.leave().await;
         let id = identity(data)?;
         for a in addrs {
-            if let Ok(a) = serde_json::from_value::<pencilpilot_share::EndpointAddr>(a)
+            if let Ok(a) = serde_json::from_value::<krayumi_share::EndpointAddr>(a)
                 && a.id.to_string() != id.id()
                 && !invite.addrs.iter().any(|x| x.id == a.id)
             {
@@ -325,9 +325,7 @@ mod tests {
         let me = Member {
             id: "me".into(),
             name: "Me".into(),
-            addr: pencilpilot_share::EndpointAddr::new(
-                pencilpilot_share::SecretKey::generate().public(),
-            ),
+            addr: krayumi_share::EndpointAddr::new(krayumi_share::SecretKey::generate().public()),
         };
         *sharing.0.lock().await = Some(Live {
             info: std::sync::Arc::new(std::sync::Mutex::new(Info {

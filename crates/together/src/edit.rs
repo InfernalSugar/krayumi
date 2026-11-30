@@ -103,7 +103,7 @@ pub struct StyleGlow {
     pub opacity: f64,
 }
 
-/// A layer style (`@pencilpilot/paint/layer-style`): outline, drop shadow, outer glow.
+/// A layer style (`@krayumi/paint/layer-style`): outline, drop shadow, outer glow.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayerStyle {
     pub stroke: StyleStroke,

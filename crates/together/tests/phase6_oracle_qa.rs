@@ -7,7 +7,7 @@
 //! Needs node and `pnpm install` (for esbuild):
 //!
 //! ```sh
-//! cargo test --release -p pencilpilot-together --test phase6_oracle_qa -- --include-ignored
+//! cargo test --release -p krayumi-together --test phase6_oracle_qa -- --include-ignored
 //! ```
 //!
 //! `PP_QA_ORACLE_SEEDS=1,2,3` (default 7,11,23) and `PP_QA_ORACLE_N` (default 3000) pick the
@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use pencilpilot_together::{Shared, parse_edit};
+use krayumi_together::{Shared, parse_edit};
 use serde_json::Value;
 
 fn root() -> PathBuf {
@@ -192,15 +192,15 @@ fn tiles_from_the_current_app_read_the_same() {
     let tiles = f["tiles"].as_array().unwrap();
     assert!(tiles.len() >= 20);
     for t in tiles {
-        let px = pencilpilot_together::decode_tile(t["wire"].as_str().unwrap()).expect("decoded");
-        assert_eq!(px.len(), pencilpilot_together::TILE_BYTES);
+        let px = krayumi_together::decode_tile(t["wire"].as_str().unwrap()).expect("decoded");
+        assert_eq!(px.len(), krayumi_together::TILE_BYTES);
         assert_eq!(
             fnv1a64(&px),
             t["fnv1a64"].as_str().unwrap(),
             "tile {}",
             t["x"]
         );
-        let back = pencilpilot_together::encode_tile(&px);
-        assert_eq!(pencilpilot_together::decode_tile(&back).unwrap(), px);
+        let back = krayumi_together::encode_tile(&px);
+        assert_eq!(krayumi_together::decode_tile(&back).unwrap(), px);
     }
 }

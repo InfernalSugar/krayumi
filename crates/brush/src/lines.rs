@@ -111,6 +111,32 @@ impl BaseTile {
     }
 }
 
+/// Sets brush `b`'s opacity (the panel's slider, 0–1) as both apps do: `opaque_multiply`'s
+/// base is 1 (what the slider at 100 % always gave), and the brush's own `opaque` setting,
+/// `natural` (as its file has it), is scaled by `opacity` — its base and every input curve —
+/// so 40 % paints at 40 % of what the brush paints at 100 %, pressure and all.
+///
+/// (Before, the slider set `opaque_multiply`'s base, which most brushes' pressure curves add
+/// to: above the lightest touch the slider barely changed anything.)
+pub fn set_opacity(b: &mut Brush, natural: &hokusai::SettingValue, opacity: f32) {
+    use hokusai::BrushSetting as S;
+    let k = opacity.clamp(0.0, 1.0);
+    b.get_mut(S::OpaqueMultiply).base_value = 1.0;
+    let mut v = natural.clone();
+    v.base_value *= k;
+    for m in &mut v.inputs {
+        for p in &mut m.points {
+            p.1 *= k;
+        }
+    }
+    for pts in v.unknown_inputs.values_mut() {
+        for p in pts.iter_mut() {
+            p.1 *= k;
+        }
+    }
+    *b.get_mut(S::Opaque) = v;
+}
+
 /// How far past a dab a brush that smudges reads the paint around it, as a multiple of
 /// the dab's radius (0: it doesn't smudge). Its strokes' redraws must take in every tile
 /// that far away, drawn as it was (see `lines`'s smudge notes).
@@ -2215,7 +2241,7 @@ mod tests {
         assert!(p.base_tiles(d) > 0);
     }
 
-    /// Memory and speed on a plain 1920×1080 layer: `cargo test -p pencilpilot-brush
+    /// Memory and speed on a plain 1920×1080 layer: `cargo test -p krayumi-brush
     /// --release -- --ignored --nocapture plain_strokes_speed`.
     #[test]
     #[ignore]

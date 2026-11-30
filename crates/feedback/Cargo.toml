@@ -1,5 +1,5 @@
 [package]
-name = "pencilpilot-feedback"
+name = "krayumi-feedback"
 description = "Turns grader measurements into ranked, human-written tips (no AI)"
 edition.workspace = true
 license.workspace = true

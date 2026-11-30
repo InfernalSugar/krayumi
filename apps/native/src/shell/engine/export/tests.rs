@@ -62,7 +62,11 @@ fn read_png(p: &Path) -> (u32, u32, Vec<u8>) {
 fn sizes_ranges_and_the_plan() {
     assert_eq!(out_size(0, 1920, 1080, true), (1920, 1080));
     assert_eq!(out_size(1, 1921, 1081, false), (961, 541));
-    assert_eq!(out_size(1, 1921, 1081, true), (962, 542));
+    assert_eq!(
+        out_size(1, 1921, 1081, true),
+        (960, 540),
+        "even, rounded down"
+    );
     assert_eq!(out_size(3, 3840, 2160, true), (1920, 1080));
     assert_eq!(out_size(4, 1920, 1080, true), (3840, 2160));
     assert_eq!(out_size(2, 1000, 1000, true), (720, 720));
@@ -100,15 +104,18 @@ fn sizes_ranges_and_the_plan() {
         vec![
             PlanFrame {
                 pairs: vec![7, 1, 9, 3],
-                repeat: 2
+                repeat: 2,
+                ..Default::default()
             },
             PlanFrame {
                 pairs: vec![7, 0, 9, 3],
-                repeat: 1
+                repeat: 1,
+                ..Default::default()
             },
             PlanFrame {
                 pairs: vec![7, 2, 9, 3],
-                repeat: 3
+                repeat: 3,
+                ..Default::default()
             },
         ]
     );
@@ -196,6 +203,10 @@ fn png_sequence_matches_the_window() {
             .iter()
             .flat_map(|t| [t.layer, t.drawing_at(frame)])
             .collect();
+        // (the frame's drawings in the painter first: one put away compressed would be left
+        // out of the painter's own render, while the export decodes it)
+        let ds: Vec<u32> = pairs.chunks(2).map(|c| c[1]).collect();
+        crate::shell::engine::frames::load_drawings(&mut e, &ds);
         assert_eq!(px, e.painter.render_frame(&pairs, 2, &[]), "frame {frame}");
     }
     // (the window's copies: measured in release by `export_fixtures`)
@@ -259,8 +270,8 @@ fn gif_at_another_size() {
 /// settings.
 #[test]
 fn cancel_removes_the_partial_file() {
-    if pencilpilot_export::find_ffmpeg()
-        .is_none_or(|f| !pencilpilot_export::video_formats(&f).contains(&Format::Mp4))
+    if krayumi_export::find_ffmpeg()
+        .is_none_or(|f| !krayumi_export::video_formats(&f).contains(&Format::Mp4))
     {
         return;
     }
@@ -287,10 +298,10 @@ fn cancel_removes_the_partial_file() {
 /// and the pictures (within H.264's loss).
 #[test]
 fn mp4_decodes_back_to_the_window_frames() {
-    let Some(ff) = pencilpilot_export::find_ffmpeg() else {
+    let Some(ff) = krayumi_export::find_ffmpeg() else {
         return;
     };
-    if !pencilpilot_export::video_formats(&ff).contains(&Format::Mp4) {
+    if !krayumi_export::video_formats(&ff).contains(&Format::Mp4) {
         return;
     }
     let (mut e, mut s) = demo();
@@ -420,13 +431,13 @@ fn memory() -> (u64, u64) {
 /// The budgets' export measurement: each fixture to MP4 at its size, timed, with memory and
 /// a decode check. `PP_FIXTURES` = the fixtures' folder; `PP_EXPORT_OUT` = where the files
 /// and the numbers go. FFmpeg's own peak goes through a wrapper that samples it
-/// (`PENCILPILOT_FFMPEG`, see the report).
+/// (`KRAYUMI_FFMPEG`, see the report).
 #[test]
-#[ignore = "timing: PP_FIXTURES=… cargo test --release -p pencilpilot-native -- --ignored export_fixtures --nocapture"]
+#[ignore = "timing: PP_FIXTURES=… cargo test --release -p krayumi-native -- --ignored export_fixtures --nocapture"]
 fn export_fixtures() {
     let dir = PathBuf::from(std::env::var("PP_FIXTURES").expect("PP_FIXTURES"));
     let out = PathBuf::from(std::env::var("PP_EXPORT_OUT").unwrap_or_else(|_| "/tmp".into()));
-    let ff = pencilpilot_export::find_ffmpeg().expect("ffmpeg");
+    let ff = krayumi_export::find_ffmpeg().expect("ffmpeg");
     let real_ff = std::env::var("PP_REAL_FFMPEG")
         .map(PathBuf::from)
         .unwrap_or(ff.clone());
@@ -664,7 +675,7 @@ fn still_layers_are_merged_and_look_the_same() {
 /// Both fixtures, opened as File › Open opens them (drawings put away compressed), exported
 /// as PNGs: every frame is exactly the window's own render of it.
 #[test]
-#[ignore = "PP_FIXTURES=… cargo test --release -p pencilpilot-native -- --ignored fixtures_png_exact"]
+#[ignore = "PP_FIXTURES=… cargo test --release -p krayumi-native -- --ignored fixtures_png_exact"]
 fn fixtures_png_exact() {
     let dir = PathBuf::from(std::env::var("PP_FIXTURES").expect("PP_FIXTURES"));
     for (name, last) in [("drawings500", 23), ("layers20-4k", 23)] {
@@ -777,5 +788,64 @@ fn psd_of_the_frame_showing() {
             assert_eq!(flat[c * w * h + i], px[c], "pixel {i}, channel {c}");
         }
     }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// By stage: Final leaves the roughs out as a shut eye would; each stage is a file of its
+/// own, named for it.
+#[test]
+fn exports_by_stage() {
+    let (mut e, mut s) = demo();
+    s.export.format = Format::Png;
+    s.export.transparent = true;
+    s.sheet.loop_range = Some((0, 0));
+    s.export.loop_only = true;
+    let cels: Vec<usize> = (0..s.sheet.tracks.len())
+        .filter(|&i| s.sheet.tracks[i].kind == 'C' && s.sheet.tracks[i].drawing_at(0) != 0)
+        .collect();
+    assert!(cels.len() >= 2, "two drawn layers");
+    let (a, b) = (cels[0], cels[1]);
+    let one = |e: &mut Engine, s: &mut State, name: &str| -> Vec<u8> {
+        let d = tmp(name);
+        start(e, s, d.join("x.png"));
+        run_out(e, s, Duration::from_secs(60));
+        assert!(
+            matches!(s.export.status, Status::Done(_)),
+            "{:?}",
+            s.export.status
+        );
+        let px = read_png(&d.join("x_0001.png")).2;
+        let _ = std::fs::remove_dir_all(d);
+        px
+    };
+    let every = one(&mut e, &mut s, "st-all");
+    // the first layer's eye shut: what Final should give with it a rough
+    s.layers[a].visible = false;
+    e.tick(&mut s, Instant::now());
+    let shut = one(&mut e, &mut s, "st-shut");
+    assert_ne!(every, shut, "the layer shows");
+    s.layers[a].visible = true;
+    e.tick(&mut s, Instant::now());
+    s.stages.insert(s.sheet.tracks[a].layer, "rough".into());
+    s.export.show = 1;
+    assert_eq!(one(&mut e, &mut s, "st-final"), shut, "Final: no roughs");
+    // each stage: a file for the roughs and one for the clean-ups
+    s.stages.insert(s.sheet.tracks[b].layer, "clean".into());
+    s.export.show = SHOW_EACH;
+    let d = tmp("st-each");
+    start(&mut e, &mut s, d.join("x.png"));
+    run_out(&mut e, &mut s, Duration::from_secs(60));
+    // (the second pass starts when the first is done)
+    for _ in 0..3 {
+        if s.export.pass_now.is_none() {
+            break;
+        }
+        run_out(&mut e, &mut s, Duration::from_secs(60));
+    }
+    assert!(s.export.pass_now.is_none() && s.export.passes.is_empty());
+    let rough = read_png(&d.join("x_Rough_0001.png")).2;
+    let clean = read_png(&d.join("x_Clean-up_0001.png")).2;
+    // (each file: its stage's layers and those with no stage, as the current app's)
+    assert_ne!(rough, clean);
     let _ = std::fs::remove_dir_all(d);
 }

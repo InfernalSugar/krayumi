@@ -1,23 +1,23 @@
 <script lang="ts">
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 	import PaintCanvas, {
 		BLANK_STATUS,
 		type CanvasStatus,
 		type LiveEvent
-	} from '@pencilpilot/paint/PaintCanvas.svelte';
-	import RefViewer from '@pencilpilot/paint/RefViewer.svelte';
-	import Studio from '@pencilpilot/paint/Studio.svelte';
-	import ToolRail from '@pencilpilot/paint/ToolRail.svelte';
-	import Swatches from '@pencilpilot/paint/Swatches.svelte';
-	import BrushPicker from '@pencilpilot/paint/BrushPicker.svelte';
-	import ColorPanel from '@pencilpilot/paint/ColorPanel.svelte';
+	} from '@krayumi/paint/PaintCanvas.svelte';
+	import RefViewer from '@krayumi/paint/RefViewer.svelte';
+	import Studio from '@krayumi/paint/Studio.svelte';
+	import ToolRail from '@krayumi/paint/ToolRail.svelte';
+	import Swatches from '@krayumi/paint/Swatches.svelte';
+	import BrushPicker from '@krayumi/paint/BrushPicker.svelte';
+	import ColorPanel from '@krayumi/paint/ColorPanel.svelte';
 	import {
 		DEFAULT_BRUSH,
 		brushLabel,
 		loadManifest,
 		type BrushManifest
-	} from '@pencilpilot/paint/brushes';
+	} from '@krayumi/paint/brushes';
 	import { onMount } from 'svelte';
 	import { pickRefs } from './refs';
 	import RefCredit from '../RefCredit.svelte';
@@ -150,7 +150,7 @@
 		if (!d) return;
 		const a = document.createElement('a');
 		a.href = d.png;
-		a.download = `pencilpilot-${lobby.code}.png`;
+		a.download = `krayumi-${lobby.code}.png`;
 		a.click();
 	}
 </script>

@@ -7,7 +7,7 @@
 //!   ([`super::serve`]); tiles are encoded, decoded and compared here.
 //! - **The window's commands** (its changes, asks and answers, chat, cursors, live strokes)
 //!   come in as [`Cmd`]s; what it should know goes out as [`In`]s.
-//! - **Waking:** each message wakes the window ([`pencilpilot_window::Waker`]), so it
+//! - **Waking:** each message wakes the window ([`krayumi_window::Waker`]), so it
 //!   neither polls nor sleeps past it.
 
 use std::sync::Arc;
@@ -15,8 +15,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use pencilpilot_share::{EndpointAddr, Event, Identity, Invite, Member, Relays, Session};
-use pencilpilot_together::{Notice, Out as TogetherOut, SavedMember, SavedShare, Together};
+use krayumi_share::{EndpointAddr, Event, Identity, Invite, Member, Relays, Session};
+use krayumi_together::{Notice, Out as TogetherOut, SavedMember, SavedShare, Together};
 use serde_json::{Value, json};
 
 use super::port::{self, RemotePort, Stamp};
@@ -51,7 +51,7 @@ pub struct Info {
 /// The shared state the interface shows (layers, who may draw, asks).
 #[derive(Debug, Clone, Default)]
 pub struct SharedView {
-    pub shared: pencilpilot_together::Shared,
+    pub shared: krayumi_together::Shared,
     /// shared layer → the painter's layer
     pub ids: Vec<(String, u32)>,
     pub synced: bool,
@@ -127,7 +127,7 @@ pub struct Bytes {
     pub ask_wait_ns: AtomicU64,
     /// passing state (live strokes, cursors) goes from the window's thread straight out:
     /// never behind the session thread's work
-    pub presencer: std::sync::Mutex<Option<pencilpilot_share::Presencer>>,
+    pub presencer: std::sync::Mutex<Option<krayumi_share::Presencer>>,
 }
 
 /// The session's thread, from the window's side.
@@ -142,25 +142,19 @@ pub struct Net {
 }
 
 /// Where this computer's key is kept: the current app's place (the same computer is the
-/// same member in either app), or `PENCILPILOT_SHARE_DIR` (checks).
+/// same member in either app), or `KRAYUMI_SHARE_DIR` (checks).
 pub fn share_dir() -> Option<std::path::PathBuf> {
-    if let Some(d) = std::env::var_os("PENCILPILOT_SHARE_DIR") {
+    if let Some(d) = std::env::var_os("KRAYUMI_SHARE_DIR") {
         return Some(d.into());
     }
-    // (Tauri's app data dir on Linux: $XDG_DATA_HOME, else ~/.local/share, then the id)
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| {
-            std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".local/share"))
-        })?;
-    Some(base.join("app.pencilpilot.studio").join("share"))
+    // (the current app's data folder, wherever the system keeps it: `crate::paths`)
+    Some(crate::paths::current_app_data_dir()?.join("share"))
 }
 
-/// This computer's key (`PENCILPILOT_SHARE_PROFILE` picks another, to try two apps on one
+/// This computer's key (`KRAYUMI_SHARE_PROFILE` picks another, to try two apps on one
 /// computer), as the current app keeps it.
 pub fn identity() -> Result<Identity, String> {
-    let file = match std::env::var("PENCILPILOT_SHARE_PROFILE") {
+    let file = match std::env::var("KRAYUMI_SHARE_PROFILE") {
         Ok(p) if !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric()) => {
             format!("key-{p}")
         }
@@ -170,14 +164,14 @@ pub fn identity() -> Result<Identity, String> {
     Identity::load_or_create(&dir.join(file)).map_err(|e| e.to_string())
 }
 
-/// The relays: `PENCILPILOT_RELAY` (comma-separated URLs, or `off`: same network only),
+/// The relays: `KRAYUMI_RELAY` (comma-separated URLs, or `off`: same network only),
 /// else iroh's public ones, as the current app with no relay set. Checks always run with
 /// none (`offline`: loopback only, never a public relay).
 pub fn relays(offline: bool) -> Relays {
     if offline {
         return Relays::Off;
     }
-    match std::env::var("PENCILPILOT_RELAY") {
+    match std::env::var("KRAYUMI_RELAY") {
         Ok(v) if v.trim() == "off" => Relays::Off,
         Ok(v) if !v.trim().is_empty() => {
             Relays::Custom(v.split(',').map(|s| s.trim().to_string()).collect())
@@ -204,7 +198,7 @@ impl Net {
         id: Identity,
         name: String,
         relays: Relays,
-        waker: Option<pencilpilot_window::Waker>,
+        waker: Option<krayumi_window::Waker>,
         stamp: bool,
     ) -> Net {
         let (tx, crx) = tokio::sync::mpsc::unbounded_channel();
@@ -301,7 +295,7 @@ impl Net {
 
 struct Out {
     tx: mpsc::Sender<In>,
-    waker: Option<pencilpilot_window::Waker>,
+    waker: Option<krayumi_window::Waker>,
 }
 
 impl Out {
@@ -333,7 +327,7 @@ fn info_of(s: &Session) -> Info {
 }
 
 fn now_ns() -> u64 {
-    pencilpilot_window::clock::now_ns()
+    krayumi_window::clock::now_ns()
 }
 
 /// Back to a session: whoever of its members is online, or hosting it again (share.rs's
@@ -343,7 +337,7 @@ async fn rejoin(
     saved: &Saved,
     name: &str,
     relays: Relays,
-) -> pencilpilot_share::Result<Session> {
+) -> krayumi_share::Result<Session> {
     let mut invite = Invite::decode(&saved.share.code)?;
     for m in &saved.share.members {
         if let Ok(a) = serde_json::from_value::<EndpointAddr>(m.addr.clone())
@@ -439,11 +433,11 @@ impl Pump {
     }
 }
 
-/// Checks: what this app sends, one line each (`PENCILPILOT_WIRE_LOG`: where), without the
+/// Checks: what this app sends, one line each (`KRAYUMI_WIRE_LOG`: where), without the
 /// pixels: the kind, layer, drawing, how many tiles, and the timeline's tracks.
 fn wire_log(outs: &[TogetherOut]) {
     use std::io::Write;
-    let Some(path) = std::env::var_os("PENCILPILOT_WIRE_LOG") else {
+    let Some(path) = std::env::var_os("KRAYUMI_WIRE_LOG") else {
         return;
     };
     let Ok(mut f) = std::fs::OpenOptions::new()
@@ -657,7 +651,7 @@ async fn run(
                     }
                     Event::Direct { from, body } => {
                         bytes.received.fetch_add(size(&body), Ordering::Relaxed);
-                        if let Some(text) = pencilpilot_together::chat::chat_text(&body) {
+                        if let Some(text) = krayumi_together::chat::chat_text(&body) {
                             out.send(In::Chat { from, text });
                         } else {
                             let k = body.get("k").and_then(Value::as_str).unwrap_or("");

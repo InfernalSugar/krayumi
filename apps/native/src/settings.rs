@@ -1,0 +1,646 @@
+//! The app's settings: kept in `settings.json` in the config folder ([`crate::paths`]),
+//! read once at start and written off the window's thread whenever one changes.
+//!
+//! Only the preferences for what the native app does are here. They keep the current app's
+//! names (`settings.json` there), so its settings can be carried over at the switch.
+//! Anything missing or out of range falls back to its default.
+
+use serde::{Deserialize, Serialize};
+
+/// Light, dark, or as the system is set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Light,
+    Dark,
+    System,
+}
+
+/// What the plain scroll wheel does over the canvas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Wheel {
+    /// moves the view (Ctrl and the wheel zoom), as the current app
+    #[default]
+    Scroll,
+    Zoom,
+}
+
+/// Steady lines: how much each painting tool's strokes are steadied, 0–1 (the current
+/// app's smoothing, one amount per tool: `pp.app.smoothing`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Smoothing {
+    pub brush: f32,
+    pub eraser: f32,
+    pub smudge: f32,
+}
+
+/// The onion skin (the current app's `OnionSettings`, under `onion`): the drawings before
+/// and after, how faint, in what colours, on which layers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "serde_json::Value")]
+pub struct Onion {
+    pub on: bool,
+    /// drawings shown before and after (0–5)
+    pub before: u32,
+    pub after: u32,
+    /// the nearest one's opacity (0.05–1); farther ones fade
+    pub opacity: f32,
+    pub before_colour: String,
+    pub after_colour: String,
+    /// "active": the active layer's drawings; "all": every layer's
+    pub layers: String,
+    /// only keys and breakdowns (the drawings an in-between is drawn from)
+    pub keys_only: bool,
+}
+
+impl Default for Onion {
+    fn default() -> Onion {
+        Onion {
+            on: false,
+            before: 1,
+            after: 1,
+            opacity: 0.6,
+            before_colour: "#e0453a".into(),
+            after_colour: "#22a05a".into(),
+            layers: "active".into(),
+            keys_only: false,
+        }
+    }
+}
+
+/// Read as the current app's `cleanOnion` reads it: each field on its own (a number out of
+/// range clamped, before and after rounded), anything else its default.
+impl From<serde_json::Value> for Onion {
+    fn from(v: serde_json::Value) -> Onion {
+        let d = Onion::default();
+        let n = |k: &str, d: f64, lo: f64, hi: f64| {
+            v.get(k)
+                .and_then(|x| x.as_f64())
+                .filter(|x| x.is_finite())
+                .map_or(d, |x| x.clamp(lo, hi))
+        };
+        let colour = |k: &str, d: &str| {
+            v.get(k)
+                .and_then(|x| x.as_str())
+                .filter(|c| {
+                    c.len() == 7
+                        && c.starts_with('#')
+                        && c[1..].bytes().all(|b| b.is_ascii_hexdigit())
+                })
+                .map_or(d.to_string(), str::to_string)
+        };
+        Onion {
+            on: v.get("on").and_then(|x| x.as_bool()).unwrap_or(d.on),
+            // (JavaScript's Math.round: a half rounds up)
+            before: (n("before", d.before as f64, 0.0, 5.0) + 0.5).floor() as u32,
+            after: (n("after", d.after as f64, 0.0, 5.0) + 0.5).floor() as u32,
+            opacity: n("opacity", d.opacity as f64, 0.05, 1.0) as f32,
+            before_colour: colour("beforeColour", &d.before_colour),
+            after_colour: colour("afterColour", &d.after_colour),
+            layers: if v.get("layers").and_then(|x| x.as_str()) == Some("all") {
+                "all".into()
+            } else {
+                "active".into()
+            },
+            keys_only: v.get("keysOnly").and_then(|x| x.as_bool()) == Some(true),
+        }
+    }
+}
+
+impl Onion {
+    /// A colour setting as 0xRRGGBB (its default when it isn't `#rrggbb`).
+    pub fn rgb(text: &str, default: u32) -> u32 {
+        text.strip_prefix('#')
+            .filter(|h| h.len() == 6)
+            .and_then(|h| u32::from_str_radix(h, 16).ok())
+            .unwrap_or(default)
+    }
+
+    /// Every layer's drawings, not the active one's alone.
+    pub fn all_layers(&self) -> bool {
+        self.layers == "all"
+    }
+}
+
+/// What the pointer shows over the canvas with a painting tool (the current app's cursor).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Cursor {
+    /// the brush's outline, its size and shape
+    #[default]
+    Outline,
+    Crosshair,
+    Dot,
+}
+
+/// A brush's own size and opacity, kept when each brush remembers its own.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct BrushSize {
+    pub size: f32,
+    pub opacity: f32,
+}
+
+/// How often unsaved work is copied for recovery (seconds; 0 = never), as the current app.
+pub const AUTOSAVE_CHOICES: [u32; 5] = [0, 10, 20, 60, 300];
+/// How big everything is, as the current app offers it.
+pub const UI_SCALES: [f32; 6] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5];
+/// How far each wheel step zooms.
+pub const ZOOM_SPEEDS: [f32; 5] = [0.5, 0.75, 1.0, 1.5, 2.0];
+/// The most versions anyone can ask for (as the current app).
+pub const VERSIONS_MAX: u32 = 100;
+/// New projects' sides (as the paint engine takes them) and frame rates.
+pub const SIDE_MIN: u32 = 64;
+pub const SIDE_MAX: u32 = 8192;
+pub const FPS_MAX: u32 = 60;
+/// The most recent projects the start page may show (as the current app).
+pub const RECENT_MAX: u32 = 50;
+
+/// How many brushes the picker's Recent keeps.
+pub const RECENT_BRUSHES: usize = 12;
+
+/// The whole-number settings and their ranges: a number given for one is rounded and kept
+/// within its range, as the current app cleans them (a fraction or a negative isn't lost
+/// to the default).
+const WHOLE: [(&str, f64, f64); 6] = [
+    ("versionsKept", 0.0, VERSIONS_MAX as f64),
+    ("newWidth", SIDE_MIN as f64, SIDE_MAX as f64),
+    ("newHeight", SIDE_MIN as f64, SIDE_MAX as f64),
+    ("newFps", 1.0, FPS_MAX as f64),
+    ("recentCount", 0.0, RECENT_MAX as f64),
+    ("autosaveSeconds", 0.0, 3600.0),
+];
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub theme: Theme,
+    /// how big everything is (1 = as designed)
+    pub ui_scale: f32,
+    /// the tool column on the right, the panels on the left
+    pub left_handed: bool,
+    /// the little notes that show when the pointer rests on a button
+    pub tooltips: bool,
+    /// rulers along the canvas, in `units` ("px", "in", "cm"; `ppi` pixels an inch)
+    pub rulers: bool,
+    pub units: String,
+    pub ppi: f32,
+    /// look for new versions on the website (the current app's `checkUpdates`)
+    pub check_updates: bool,
+    /// a version the person chose to skip ("": none)
+    pub skip_version: String,
+    /// use the pen's pressure and tilt (off: every stroke at a steady medium pressure)
+    pub pen_pressure: bool,
+    pub wheel: Wheel,
+    /// zoom towards the pointer (off: towards the middle of the view)
+    pub zoom_to_pointer: bool,
+    /// how far each wheel step zooms (1 = normal)
+    pub zoom_speed: f32,
+    /// Pen feel: how hard the pen has to press (the pressure's curve: below 1 a light touch
+    /// draws strong lines), 0.3–3
+    pub pressure_firmness: f32,
+    /// steady lines, per painting tool
+    pub smoothing: Smoothing,
+    /// the onion skin
+    pub onion: Onion,
+    /// the pointer over the canvas; kept while a stroke is drawn; a brush too small to
+    /// outline shows a crosshair (off: a dot)
+    pub cursor: Cursor,
+    pub cursor_while_painting: bool,
+    pub crosshair_when_small: bool,
+    /// the largest size the slider and keys go to (a multiple of the brush's own)
+    pub max_brush_size: f32,
+    /// each brush remembers its own size and opacity
+    pub per_brush_size: bool,
+    pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
+    /// the picker's favourite brushes, and those picked lately (newest first)
+    pub favourite_brushes: Vec<String>,
+    pub recent_brushes: Vec<String>,
+    /// how often unsaved work is copied for recovery, seconds (0 = never)
+    pub autosave_seconds: u32,
+    /// earlier versions kept per project (0 = none)
+    pub versions_kept: u32,
+    /// the name others see when drawing together
+    pub share_name: String,
+    /// a snippet of the sound plays when stepping through frames
+    pub scrub_sound: bool,
+    /// ask "Save first?" when unsaved work would be left (off: a recovery copy is kept)
+    pub ask_to_save: bool,
+    /// new projects (the New dialog's Custom starts with these)
+    pub new_width: u32,
+    pub new_height: u32,
+    pub new_fps: u32,
+    /// open the last project when the app starts
+    pub reopen_last: bool,
+    /// recent projects on the start page
+    pub recent_count: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            theme: Theme::Light,
+            ui_scale: 1.0,
+            left_handed: false,
+            tooltips: true,
+            rulers: false,
+            units: "px".into(),
+            ppi: 300.0,
+            check_updates: true,
+            skip_version: String::new(),
+            pen_pressure: true,
+            wheel: Wheel::Scroll,
+            zoom_to_pointer: true,
+            zoom_speed: 1.0,
+            pressure_firmness: 1.0,
+            smoothing: Smoothing::default(),
+            onion: Onion::default(),
+            cursor: Cursor::Outline,
+            cursor_while_painting: true,
+            crosshair_when_small: false,
+            max_brush_size: crate::shell::engine::brushes::SIZE_TOP,
+            per_brush_size: false,
+            brush_sizes: Default::default(),
+            favourite_brushes: Vec::new(),
+            recent_brushes: Vec::new(),
+            autosave_seconds: 20,
+            versions_kept: 20,
+            share_name: String::new(),
+            scrub_sound: true,
+            ask_to_save: true,
+            new_width: 1920,
+            new_height: 1080,
+            new_fps: 24,
+            reopen_last: false,
+            recent_count: 12,
+        }
+    }
+}
+
+/// The nearest of `choices` to `v`.
+fn nearest<T: Copy + Into<f64>>(v: T, choices: &[T]) -> T {
+    let x: f64 = v.into();
+    *choices
+        .iter()
+        .min_by(|a, b| {
+            let (a, b): (f64, f64) = ((**a).into(), (**b).into());
+            (a - x).abs().total_cmp(&(b - x).abs())
+        })
+        .unwrap_or(&v)
+}
+
+impl Settings {
+    /// Every value within what the app takes (a hand-edited or older file).
+    pub fn clean(mut self) -> Settings {
+        let d = Settings::default();
+        if !["px", "in", "cm"].contains(&self.units.as_str()) {
+            self.units = "px".into();
+        }
+        if !(self.ppi.is_finite() && self.ppi > 0.0) {
+            self.ppi = d.ppi;
+        }
+        // (as the current app: at most 64 characters)
+        self.skip_version = self.skip_version.chars().take(64).collect();
+        let finite = |v: f32, f: f32| if v.is_finite() { v } else { f };
+        self.ui_scale = nearest(finite(self.ui_scale, d.ui_scale), &UI_SCALES);
+        self.zoom_speed = nearest(finite(self.zoom_speed, d.zoom_speed), &ZOOM_SPEEDS);
+        use crate::shell::engine::brushes as br;
+        self.pressure_firmness = finite(self.pressure_firmness, d.pressure_firmness)
+            .clamp(br::FIRMNESS.0, br::FIRMNESS.1);
+        for v in [
+            &mut self.smoothing.brush,
+            &mut self.smoothing.eraser,
+            &mut self.smoothing.smudge,
+        ] {
+            *v = finite(*v, 0.0).clamp(0.0, 1.0);
+        }
+        // the onion skin, as the current app's `cleanOnion`
+        let o = &mut self.onion;
+        o.before = o.before.min(5);
+        o.after = o.after.min(5);
+        o.opacity = finite(o.opacity, 0.6).clamp(0.05, 1.0);
+        let hex = |c: &str| c.len() == 7 && Onion::rgb(c, u32::MAX) != u32::MAX;
+        if !hex(&o.before_colour) {
+            o.before_colour = Onion::default().before_colour;
+        }
+        if !hex(&o.after_colour) {
+            o.after_colour = Onion::default().after_colour;
+        }
+        if o.layers != "all" {
+            o.layers = "active".into();
+        }
+        // (an old top of 6.06× is the new top, as the current app moves it)
+        self.max_brush_size = if self.max_brush_size == 6.06 {
+            br::SIZE_TOP
+        } else {
+            finite(self.max_brush_size, d.max_brush_size).clamp(0.5, br::SIZE_TOP)
+        };
+        self.brush_sizes
+            .retain(|k, v| k.len() < 200 && v.size.is_finite() && v.opacity.is_finite());
+        for v in self.brush_sizes.values_mut() {
+            v.size = v.size.clamp(br::SIZE_MIN, br::SIZE_TOP);
+            v.opacity = v.opacity.clamp(br::OPACITY_MIN, 1.0);
+        }
+        let tidy = |l: &mut Vec<String>, n: usize| {
+            let mut seen = std::collections::HashSet::new();
+            l.retain(|id| id.len() < 200 && seen.insert(id.clone()));
+            l.truncate(n);
+        };
+        tidy(&mut self.favourite_brushes, 400);
+        tidy(&mut self.recent_brushes, RECENT_BRUSHES);
+        // (as the current app: one of the choices, else the default)
+        if !AUTOSAVE_CHOICES.contains(&self.autosave_seconds) {
+            self.autosave_seconds = d.autosave_seconds;
+        }
+        self.versions_kept = self.versions_kept.min(VERSIONS_MAX);
+        self.new_width = self.new_width.clamp(SIDE_MIN, SIDE_MAX);
+        self.new_height = self.new_height.clamp(SIDE_MIN, SIDE_MAX);
+        self.new_fps = self.new_fps.clamp(1, FPS_MAX);
+        self.recent_count = self.recent_count.min(RECENT_MAX);
+        self.share_name = self.share_name.trim().chars().take(40).collect();
+        self
+    }
+
+    /// The settings in `text` (settings.json), cleaned; the defaults for anything it lacks
+    /// or that isn't JSON.
+    pub fn parse(text: &str) -> Settings {
+        // (a value of the wrong kind drops only that value: each is read on its own)
+        let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(text)
+        else {
+            return Settings::default();
+        };
+        let mut v = serde_json::to_value(Settings::default()).unwrap_or_default();
+        if let serde_json::Value::Object(base) = &mut v {
+            for (k, mut x) in map {
+                if let Some((_, lo, hi)) = WHOLE.iter().find(|(n, ..)| *n == k)
+                    && let Some(v) = x.as_f64()
+                    && v.is_finite()
+                {
+                    x = serde_json::Value::from(v.round().clamp(*lo, *hi) as u32);
+                }
+                if let Some(slot) = base.get_mut(&k) {
+                    let was = std::mem::replace(slot, x);
+                    // (kept only if the whole still reads)
+                    if serde_json::from_value::<Settings>(serde_json::Value::Object(base.clone()))
+                        .is_err()
+                    {
+                        base.insert(k, was);
+                    }
+                }
+            }
+        }
+        serde_json::from_value::<Settings>(v)
+            .unwrap_or_default()
+            .clean()
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_default()
+    }
+}
+
+/// Where they're kept.
+pub fn file() -> std::path::PathBuf {
+    crate::paths::config_dir().join("settings.json")
+}
+
+/// The settings as kept (the defaults if there's no file yet). A file that can't be read
+/// as settings at all (damaged) is kept beside as `settings.json.damaged-<time>` first, so
+/// the next change written over it loses nothing.
+pub fn load() -> Settings {
+    let f = file();
+    let Ok(bytes) = std::fs::read(&f) else {
+        return Settings::default();
+    };
+    let readable = std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok())
+        .is_some_and(|v| v.is_object());
+    if !readable && !bytes.is_empty() {
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let mut aside = f.as_os_str().to_owned();
+        aside.push(format!(".damaged-{t}"));
+        if let Err(e) = std::fs::copy(&f, std::path::PathBuf::from(&aside)) {
+            eprintln!("krayumi: a damaged settings file couldn't be kept aside ({e})");
+        }
+        return Settings::default();
+    }
+    Settings::parse(&String::from_utf8_lossy(&bytes))
+}
+
+/// The newest settings waiting to be written, and whether a writer is running.
+static PENDING: std::sync::Mutex<Option<(std::path::PathBuf, String)>> =
+    std::sync::Mutex::new(None);
+static WRITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Keeps `s`, on another thread (the newest wins when several come quickly).
+pub fn save(s: &Settings) {
+    save_to(file(), s.to_json());
+}
+
+fn save_to(path: std::path::PathBuf, json: String) {
+    use std::sync::atomic::Ordering;
+    if let Ok(mut p) = PENDING.lock() {
+        *p = Some((path, json));
+    }
+    if WRITING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    std::thread::spawn(|| {
+        loop {
+            let next = PENDING.lock().ok().and_then(|mut p| p.take());
+            match next {
+                Some((path, json)) => {
+                    if let Err(e) = crate::paths::write_atomic(&path, json.as_bytes()) {
+                        eprintln!("krayumi: settings not kept ({e})");
+                    }
+                }
+                None => {
+                    WRITING.store(false, Ordering::Release);
+                    // (one may have come between the take and the store)
+                    if PENDING.lock().is_ok_and(|p| p.is_none())
+                        || WRITING.swap(true, Ordering::AcqRel)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// Waits until the settings asked to be kept are written (quitting, checks).
+pub fn flush() {
+    for _ in 0..500 {
+        if !WRITING.load(std::sync::atomic::Ordering::Acquire)
+            && PENDING.lock().is_ok_and(|p| p.is_none())
+        {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+/// The window's size when it last closed, and whether it was maximized (kept beside the
+/// settings, in the state folder: the compositor places the window, so there's no place to
+/// keep on Wayland).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WindowPlace {
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
+}
+
+impl Default for WindowPlace {
+    fn default() -> Self {
+        WindowPlace {
+            width: 1280,
+            height: 800,
+            maximized: false,
+        }
+    }
+}
+
+impl WindowPlace {
+    fn file() -> std::path::PathBuf {
+        crate::paths::state_dir().join("window.json")
+    }
+
+    pub fn load() -> Option<WindowPlace> {
+        let t = std::fs::read_to_string(Self::file()).ok()?;
+        let w: WindowPlace = serde_json::from_str(&t).ok()?;
+        (w.width >= 320 && w.height >= 240 && w.width <= 16384 && w.height <= 16384).then_some(w)
+    }
+
+    /// Kept (at once: it's written as the app closes).
+    pub fn save(&self) {
+        if let Ok(j) = serde_json::to_string(self) {
+            let _ = crate::paths::write_atomic(&Self::file(), j.as_bytes());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_and_wrong_values_fall_back() {
+        assert_eq!(Settings::parse(""), Settings::default());
+        assert_eq!(Settings::parse("[1, 2]"), Settings::default());
+        let s = Settings::parse(
+            r#"{"uiScale": 1.3, "versionsKept": 500, "autosaveSeconds": 25, "theme": "dark",
+                "leftHanded": "yes", "newWidth": 10, "newFps": 0, "shareName": "  Ana  ",
+                "someOtherAppSetting": {"x": 1}, "zoomSpeed": null}"#,
+        );
+        assert_eq!(s.ui_scale, 1.25);
+        assert_eq!(s.versions_kept, VERSIONS_MAX);
+        assert_eq!(
+            s.autosave_seconds, 20,
+            "not one of the choices: the default"
+        );
+        assert_eq!(s.theme, Theme::Dark);
+        assert!(!s.left_handed, "a value of the wrong kind is dropped");
+        assert_eq!((s.new_width, s.new_fps), (SIDE_MIN, 1));
+        let c = Settings::parse(
+            r#"{"versionsKept": -5, "newWidth": 1000.6, "recentCount": 40, "newHeight": 2e9}"#,
+        );
+        assert_eq!(
+            (c.versions_kept, c.new_width, c.recent_count, c.new_height),
+            (0, 1001, 40, SIDE_MAX)
+        );
+        assert_eq!(Settings::parse(r#"{"versionsKept": 3.4}"#).versions_kept, 3);
+        assert_eq!(s.share_name, "Ana");
+        assert_eq!(s.zoom_speed, 1.0);
+    }
+
+    #[test]
+    fn they_read_back_as_written_and_keep_the_current_apps_names() {
+        let s = Settings {
+            theme: Theme::System,
+            left_handed: true,
+            versions_kept: 5,
+            share_name: "Rin".into(),
+            wheel: Wheel::Zoom,
+            ..Default::default()
+        };
+        let j = s.to_json();
+        for name in [
+            "\"theme\": \"system\"",
+            "\"leftHanded\": true",
+            "\"versionsKept\": 5",
+            "\"shareName\": \"Rin\"",
+            "\"wheel\": \"zoom\"",
+            "\"autosaveSeconds\": 20",
+        ] {
+            assert!(j.contains(name), "{name} in {j}");
+        }
+        assert_eq!(Settings::parse(&j), s);
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_aside() {
+        let d = std::env::temp_dir().join(format!("pp-settings-damaged-{}", std::process::id()));
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(d.clone()));
+        std::fs::create_dir_all(crate::paths::config_dir()).unwrap();
+        std::fs::write(file(), b"{\"theme\": \"dark\", \"vers").unwrap();
+        assert_eq!(load(), Settings::default());
+        let aside: Vec<_> = std::fs::read_dir(crate::paths::config_dir())
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("settings.json.damaged-")
+            })
+            .collect();
+        assert_eq!(aside.len(), 1);
+        assert_eq!(
+            std::fs::read(aside[0].path()).unwrap(),
+            b"{\"theme\": \"dark\", \"vers"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
+    }
+
+    #[test]
+    fn kept_off_the_thread_in_a_folder_of_its_own() {
+        let d = std::env::temp_dir().join(format!("pp-settings-{}", std::process::id()));
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(d.clone()));
+        let f = file();
+        assert!(f.starts_with(&d));
+        let s = Settings {
+            ui_scale: 1.5,
+            ..Default::default()
+        };
+        for k in [0.8, 0.9, 1.5] {
+            save_to(
+                f.clone(),
+                Settings {
+                    ui_scale: k,
+                    ..s.clone()
+                }
+                .to_json(),
+            );
+        }
+        flush();
+        assert_eq!(load().ui_scale, 1.5, "the newest is kept");
+        WindowPlace {
+            width: 1500,
+            height: 900,
+            maximized: true,
+        }
+        .save();
+        assert_eq!(
+            WindowPlace::load().map(|w| (w.width, w.maximized)),
+            Some((1500, true))
+        );
+        let _ = std::fs::remove_dir_all(&d);
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
+    }
+}

@@ -2,12 +2,26 @@
 //! opens: a saturation/value square, a hue slider, hex, the eyedropper, recent colours and
 //! the palette. A right-click on a tool opens its menu.
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::Style;
-use pencilpilot_ui::theme::{alpha, hex};
-use pencilpilot_ui::ui::{Frame, Rect, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::{alpha, hex};
+use krayumi_ui::ui::{Frame, Rect, id};
 
 use crate::state::{Action, State, Tool, Workspace};
+
+// (the theme's colours: light or dark, as Settings says)
+fn label() -> [f32; 4] {
+    krayumi_ui::theme::current().label
+}
+fn pressed() -> [f32; 4] {
+    krayumi_ui::theme::current().pressed
+}
+fn subtle() -> [f32; 4] {
+    krayumi_ui::theme::current().subtle
+}
+fn tablist() -> [f32; 4] {
+    krayumi_ui::theme::current().tablist
+}
 
 // the design's line icons (24 × 24)
 const BRUSH: &str = "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z";
@@ -18,6 +32,21 @@ const LASSO: &str = "M7 18c-3-1-4-4-3-7 2-5 10-7 14-4 3 2 2 6-2 8-3 1-6 1-8 0 M7
 /// dashes, so here are the dashes themselves.
 const SELECT: &str = "M4 7V6a2 2 0 0 1 2-2h1 M10 4h4 M17 4h1a2 2 0 0 1 2 2v1 M20 10v4 \
      M20 17v1a2 2 0 0 1-2 2h-1 M14 20h-4 M7 20H6a2 2 0 0 1-2-2v-1 M4 14v-4";
+/// a wand with a spark at its tip
+const WAND: &str = "M4 20 15 9 M13 7l4 4 M18 2v3 M18 9v3 M21 5.5h-3 M15 5.5h-3 M20.2 3.3l-1.6 1.6 M15.8 7.7l-1.4 1.4";
+/// a swirl (liquify)
+const LIQUIFY: &str = "M12 12m-2 0a2 2 0 1 0 4 0a4 4 0 1 0 -8 0a6 6 0 1 0 12 0a8 8 0 1 0 -16 0";
+/// a finger pushing paint (smudge)
+const SMUDGE: &str = "M8 13V5a1.5 1.5 0 0 1 3 0v6 M11 10V4a1.5 1.5 0 0 1 3 0v6 M14 10.5V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-4.6-2.2L3 14.3a1.5 1.5 0 0 1 2.3-1.9L8 15";
+/// a stamp (clone)
+const CLONE: &str = "M9 3h6v6l3 3H6l3-3Z M5 15h14v3H5Z M4 21h16";
+/// a square fading across (gradient)
+const GRADIENT: &str = "M4 4h16v16H4Z M8 4v16 M12 4v16 M16 4v16";
+/// a pen nib (pen path)
+const PEN: &str = "M12 19l7-7 3 3-7 7-3-3Z M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5Z M2 2l7.6 7.6 M11 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z";
+/// a ruler (measure)
+const LINES: &str = "M4 18c4-9 8 3 16-8 M3 4h4v4H3Z M17 16h4v4h-4Z";
+const MEASURE: &str = "M3 17 17 3l4 4L7 21Z M7 13l2 2 M10 10l2 2 M13 7l2 2";
 const TRANSFORM: &str = "M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3";
 const EYEDROPPER: &str = "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z M5 19v-2";
 const EYEDROPPER_SMALL: &str = "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z";
@@ -32,10 +61,6 @@ const RAIL_MENU: &str = "tools/rail";
 // the design's colours that the theme doesn't name
 const RAISED_HOVER: [f32; 4] = hex(0x3A3A42);
 const SWATCH_RING: [f32; 4] = hex(0xFFD84D);
-const POPUP_LINE: [f32; 4] = hex(0xE4E0D6);
-const SUBTLE: [f32; 4] = hex(0x5E5D63);
-const LABEL: [f32; 4] = hex(0x44434A);
-const QUIET: [f32; 4] = hex(0xEFECE4);
 
 /// A tool's name (with its shortcut, as the design's tooltips), shortcut and icon.
 pub fn tool_info(t: Tool) -> (&'static str, &'static str, &'static str) {
@@ -45,6 +70,15 @@ pub fn tool_info(t: Tool) -> (&'static str, &'static str, &'static str) {
         Tool::Fill => ("Fill", "G", FILL),
         Tool::Lasso => ("Lasso fill", "F", LASSO),
         Tool::Select => ("Select", "M", SELECT),
+        Tool::Wand => ("Magic wand", "W", WAND),
+        Tool::Liquify => ("Liquify", "K", LIQUIFY),
+        Tool::Smudge => ("Smudge", "S", SMUDGE),
+        Tool::Clone => ("Clone / heal", "J", CLONE),
+        Tool::Gradient => ("Gradient", "Shift+G", GRADIENT),
+        Tool::Pen => ("Pen path", "P", PEN),
+        // (the current app's U is Measure; here U is the Shape tool's, so Measure has none)
+        Tool::Measure => ("Measure", "", MEASURE),
+        Tool::Lines => ("Select line", "Shift+V", LINES),
         Tool::Transform => ("Transform", "V", TRANSFORM),
         Tool::Eyedropper => ("Eyedropper", "I", EYEDROPPER),
         Tool::Text => ("Text", "T", TEXT),
@@ -53,14 +87,39 @@ pub fn tool_info(t: Tool) -> (&'static str, &'static str, &'static str) {
     }
 }
 
+/// Every tool (their keys work in every workspace).
+pub const ALL_TOOLS: [Tool; 18] = [
+    Tool::Brush,
+    Tool::Eraser,
+    Tool::Fill,
+    Tool::Lasso,
+    Tool::Select,
+    Tool::Wand,
+    Tool::Transform,
+    Tool::Liquify,
+    Tool::Smudge,
+    Tool::Clone,
+    Tool::Gradient,
+    Tool::Pen,
+    Tool::Measure,
+    Tool::Lines,
+    Tool::Eyedropper,
+    Tool::Text,
+    Tool::Shape,
+    Tool::Hand,
+];
+
 /// The tools each workspace's column shows, top to bottom (the design's tools data).
 pub fn rail_tools(w: Workspace) -> &'static [Tool] {
     use Tool::*;
     match w {
         Workspace::Draw => &[
-            Brush, Eraser, Fill, Lasso, Select, Transform, Eyedropper, Text,
+            Brush, Eraser, Smudge, Clone, Pen, Fill, Gradient, Lasso, Select, Wand, Lines,
+            Transform, Liquify, Measure, Eyedropper, Text,
         ],
-        Workspace::Colour => &[Fill, Lasso, Eyedropper, Brush, Eraser],
+        Workspace::Colour => &[
+            Fill, Lasso, Wand, Gradient, Smudge, Eyedropper, Brush, Eraser,
+        ],
         Workspace::Animate | Workspace::Review => {
             &[Brush, Eraser, Fill, Lasso, Select, Transform, Eyedropper]
         }
@@ -134,7 +193,8 @@ impl Default for ToolsState {
             seen: None,
             hidden: Vec::new(),
             pressure_size: vec![Tool::Brush, Tool::Eraser],
-            pressure_opacity: Vec::new(),
+            // (on, as the current app: each brush's own pressure dynamics, opacity too)
+            pressure_opacity: vec![Tool::Brush, Tool::Eraser],
             menu_tool: None,
             open_at_press: false,
             was_open: false,
@@ -173,7 +233,6 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     f.put(Quad::rect(r.x, r.y, r.w, r.h, t.dark).radius(24.0));
 
     // ---- the tools ----
-    let x = r.x + (r.w - BUTTON) / 2.0;
     let mut y = r.y + 10.0;
     let shown: Vec<Tool> = rail_tools(s.workspace)
         .iter()
@@ -183,15 +242,32 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     // the tools' keys (not while a text field has the keyboard, nor while text is typed on
     // the canvas: typing never switches tools)
     let typing = f.typing() || s.tooling.text.is_some();
-    for &tool in shown.iter().filter(|_| !typing) {
+    // (every tool's key works, on the rail or not, as the current app's)
+    // (U is the Shape tool's own: again, it changes the kind)
+    // (Shift+ keys first: a plain key's check doesn't tell Shift, so G would take Shift+G)
+    for &tool in ALL_TOOLS.iter().filter(|t| !typing && **t != Tool::Shape) {
+        if let Some(k) = tool_info(tool).1.strip_prefix("Shift+")
+            && f.take_shift_key(k)
+        {
+            s.tool = tool;
+        }
+    }
+    for &tool in ALL_TOOLS.iter().filter(|t| !typing && **t != Tool::Shape) {
         let key = tool_info(tool).1;
         if key.len() == 1 && f.take_key(key, false) {
             s.tool = tool;
         }
     }
+    // (more tools than room above the swatch: the gaps go first, then the buttons shrink,
+    // so the column always fits its card)
+    let room = (r.h - 10.0 - (10.0 + SWATCH + 12.0)).max(0.0);
+    let step = (room / shown.len().max(1) as f32).min(STEP);
+    let button = (step - 4.0).clamp(28.0, BUTTON);
+    let step = step.max(button + 2.0);
+    let x = r.x + (r.w - button) / 2.0;
     for tool in shown {
-        let b = Rect::new(x, y, BUTTON, BUTTON);
-        y += STEP;
+        let b = Rect::new(x, y, button, button);
+        y += step;
         layout.tools.push((tool, b));
         let (name, key, path) = tool_info(tool);
         let wid = id(&format!("tools/{name}"));
@@ -212,8 +288,15 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         } else {
             (t.dark_raised, t.on_dark)
         };
-        f.put(Quad::rect(b.x, b.y, b.w, b.h, bg).radius(12.0));
-        f.icon(path, b.x + 12.0, b.y + 12.0, 20.0, fg);
+        f.put(Quad::rect(b.x, b.y, b.w, b.h, bg).radius(12.0 * button / BUTTON));
+        let k = 20.0 * button / BUTTON;
+        f.icon(
+            path,
+            b.x + (button - k) / 2.0,
+            b.y + (button - k) / 2.0,
+            k,
+            fg,
+        );
         if res.hovered {
             f.tooltip(wid, &format!("{name} ({key})"), b);
         }
@@ -387,7 +470,7 @@ fn popup(f: &mut Frame, rail: Rect, sw: Rect, s: &mut State) -> PopupLayout {
         f.put(
             Quad::rect(x, y, POPUP_W, h, t.card)
                 .radius(22.0)
-                .border(1.0, POPUP_LINE),
+                .border(1.0, pressed()),
         );
         let ix = x + 16.0;
         let iw = POPUP_W - 32.0;
@@ -418,7 +501,7 @@ fn popup(f: &mut Frame, rail: Rect, sw: Rect, s: &mut State) -> PopupLayout {
         cy += 170.0 + 12.0;
 
         // hue
-        small_label(f, "Hue", ix, cy, LABEL);
+        small_label(f, "Hue", ix, cy, label());
         cy += 16.0 + 4.0;
         l.hue = Rect::new(ix, cy, iw, 20.0);
         let res = f.interact(id("tools/colours/hue"), l.hue);
@@ -479,12 +562,10 @@ fn popup(f: &mut Frame, rail: Rect, sw: Rect, s: &mut State) -> PopupLayout {
         l.eyedropper = Rect::new(ix + iw - 44.0, cy, 44.0, 44.0);
         let e = l.eyedropper;
         let res = f.interact(id("tools/colours/eyedropper"), e);
-        let bg = if res.held {
-            POPUP_LINE
-        } else if res.hovered {
-            hex(0xE7E3D9)
+        let bg = if res.held || res.hovered {
+            pressed()
         } else {
-            QUIET
+            tablist()
         };
         f.put(Quad::rect(e.x, e.y, e.w, e.h, bg).radius(12.0));
         f.icon(EYEDROPPER_SMALL, e.x + 13.0, e.y + 13.0, 18.0, t.ink);
@@ -502,7 +583,7 @@ fn popup(f: &mut Frame, rail: Rect, sw: Rect, s: &mut State) -> PopupLayout {
         cy += 44.0 + 12.0;
 
         // recent colours
-        small_label(f, "Recent", ix, cy, SUBTLE);
+        small_label(f, "Recent", ix, cy, subtle());
         cy += 16.0 + 8.0;
         let recent = s.tools.recent.clone();
         for (i, (name, c)) in recent.iter().enumerate().take(PER_ROW) {
@@ -523,7 +604,7 @@ fn popup(f: &mut Frame, rail: Rect, sw: Rect, s: &mut State) -> PopupLayout {
         cy += CHIP + 12.0;
 
         // the palette
-        small_label(f, "Palette", ix, cy, SUBTLE);
+        small_label(f, "Palette", ix, cy, subtle());
         cy += 16.0 + 8.0;
         let palette = s.palette.clone();
         for (i, (name, c)) in palette.iter().enumerate() {
@@ -556,7 +637,7 @@ fn chip(f: &mut Frame, name: &str, r: Rect, c: [f32; 4], label: &str, on: bool) 
     let t = f.theme();
     let res = f.interact(id(name), r);
     if on || res.hovered {
-        let ring = if on { SWATCH_RING } else { POPUP_LINE };
+        let ring = if on { SWATCH_RING } else { pressed() };
         f.put(
             Quad::rect(r.x - 4.0, r.y - 4.0, r.w + 8.0, r.h + 8.0, [0.0; 4])
                 .radius(r.w)
@@ -709,6 +790,13 @@ pub fn parse_hex(s: &str) -> Option<[f32; 4]> {
     Some(hex(v))
 }
 
+impl ToolsState {
+    /// The tool `w` comes back to (screenshots).
+    pub fn remember(&mut self, w: Workspace, t: Tool) {
+        self.remembered[w.index()] = Some(t);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -732,11 +820,17 @@ mod tests {
             h.pass();
             let shown: Vec<Tool> = h.s.tools.layout.tools.iter().map(|(t, _)| *t).collect();
             assert_eq!(shown, rail_tools(w), "{w:?}");
-            for (_, r) in &h.s.tools.layout.tools {
-                assert_eq!((r.w, r.h), (44.0, 44.0));
-            }
+            // (the design's 44 px buttons; a column with more tools than room shrinks them
+            // to fit above the swatch, 28 px at least)
             let sw = h.s.tools.layout.swatch;
             assert_eq!((sw.w, sw.h), (40.0, 40.0));
+            for (_, r) in &h.s.tools.layout.tools {
+                assert!(r.w == r.h && (28.0..=44.0).contains(&r.w), "{r:?}");
+                assert!(r.bottom() < sw.y, "{w:?}: a tool under the swatch: {r:?}");
+            }
+            if rail_tools(w).len() <= 8 {
+                assert!(h.s.tools.layout.tools.iter().all(|(_, r)| r.w == 44.0));
+            }
         }
         assert!(h.idle(), "idle: nothing drawn");
     }
@@ -754,12 +848,13 @@ mod tests {
         h.key("b", Some("b"));
         h.pass();
         assert_eq!(h.s.tool, Tool::Brush, "B picks the brush");
-        // a tool the workspace doesn't show isn't picked by its key
+        // a tool the workspace doesn't show is picked by its key too (the current app's
+        // "their keys work either way")
         h.s.workspace = Workspace::Colour;
         h.pass();
         h.key("v", Some("v"));
         h.pass();
-        assert_ne!(h.s.tool, Tool::Transform, "Colour has no Transform");
+        assert_eq!(h.s.tool, Tool::Transform, "V picks Transform in Colour too");
         assert!(h.idle());
     }
 
@@ -799,7 +894,10 @@ mod tests {
         // padding 6, the head 26, two items, a separator, then the pressure items
         let opacity_y = py + 6.0 + 26.0 + 64.0 + 9.0 + 32.0 + 16.0;
         h.click(px + 60.0, opacity_y);
-        assert!(h.s.tools.pressure_opacity.contains(&Tool::Brush));
+        assert!(
+            !h.s.tools.pressure_opacity.contains(&Tool::Brush),
+            "flipped off"
+        );
         assert!(!h.ui.overlay_open());
 
         h.right_click(px, py);

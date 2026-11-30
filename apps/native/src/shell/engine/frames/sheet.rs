@@ -4,7 +4,8 @@
 //!
 //! A track's cels follow each other from frame 1 with no gaps: an empty exposure is a cel
 //! with drawing 0 (a blank frame). Frames after a track's last cel show nothing on it. The
-//! cut is as long as its longest cel layer; a static layer is one cel all cut long.
+//! cut is as long as its longest cel layer; a static layer shows its first drawing all cut long
+//! (its other exposures kept, as the current app keeps them).
 
 use std::collections::BTreeMap;
 
@@ -35,6 +36,35 @@ impl Cel {
             hold,
             mark,
         }
+    }
+}
+
+/// A range of frames, both ends in (as chosen: `from` may be after `to`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameRange {
+    pub from: u32,
+    pub to: u32,
+}
+
+impl FrameRange {
+    /// The same frames, first to last.
+    pub fn clean(self) -> FrameRange {
+        FrameRange {
+            from: self.from.min(self.to),
+            to: self.from.max(self.to),
+        }
+    }
+
+    pub fn contains(self, f: u32) -> bool {
+        let r = self.clean();
+        f >= r.from && f <= r.to
+    }
+
+    /// How many frames (never 0: both ends are in).
+    #[allow(clippy::len_without_is_empty)]
+    pub fn len(self) -> u32 {
+        let r = self.clean();
+        r.to - r.from + 1
     }
 }
 
@@ -97,9 +127,33 @@ impl Track {
         None
     }
 
-    /// The drawing exposed on `frame` (0: none).
+    /// The drawing exposed on `frame` (0: none). A static layer shows its first drawing all
+    /// cut long (`staticDrawing`: its other exposures are kept, as the current app keeps them).
     pub fn drawing_at(&self, frame: u32) -> u32 {
+        if self.kind == 'S' {
+            return self.static_drawing();
+        }
         self.at(frame).map_or(0, |(i, _)| self.cels[i].drawing)
+    }
+
+    /// A static layer's drawing: its first (0: none yet).
+    pub fn static_drawing(&self) -> u32 {
+        self.cels
+            .iter()
+            .find(|c| c.drawing != 0)
+            .map_or(0, |c| c.drawing)
+    }
+
+    /// Gives a static layer its drawing for the cut, in place of its first one (none yet: on
+    /// the exposure of frame 0), as the current app's `setStaticDrawing`.
+    pub fn set_static_drawing(&mut self, d: u32) {
+        if let Some(c) = self.cels.iter_mut().find(|c| c.drawing != 0) {
+            c.drawing = d;
+        } else if let Some(c) = self.cels.first_mut() {
+            c.drawing = d;
+        } else {
+            self.cels.push(Cel::new(d, 1, Mark::None));
+        }
     }
 
     /// The drawings in the order they first show (no blanks, each once).
@@ -230,6 +284,204 @@ impl Track {
         true
     }
 
+    // ---- frame tools on a range (the current app's `frametools.ts`) ----
+    //
+    // They work frame by frame (the track spelled out as the drawing on each frame, with its
+    // mark) and write the track back as exposures, so a range can start or end in the
+    // middle of a held drawing. Paste and cycles reuse the same drawings; duplicate makes
+    // new ones.
+
+    /// The drawing and mark on each frame (drawing 0: blank), at least `len` frames.
+    pub fn spell(&self, len: u32) -> Vec<(u32, Mark)> {
+        let mut out = Vec::new();
+        for c in &self.cels {
+            for _ in 0..c.hold {
+                out.push((c.drawing, c.mark));
+            }
+        }
+        while (out.len() as u32) < len {
+            out.push((0, Mark::None));
+        }
+        out
+    }
+
+    /// Frames back into exposures (a drawing on frames in a row is one exposure, with the
+    /// first frame's mark); trailing blanks dropped.
+    pub fn unspell(&mut self, frames: &[(u32, Mark)]) {
+        let mut cels: Vec<Cel> = Vec::new();
+        for &(d, m) in frames {
+            match cels.last_mut() {
+                Some(last) if last.drawing == d => last.hold += 1,
+                _ => cels.push(Cel::new(d, 1, if d == 0 { Mark::None } else { m })),
+            }
+        }
+        while cels.last().is_some_and(|c| c.drawing == 0) {
+            cels.pop();
+        }
+        self.cels = cels;
+    }
+
+    /// The drawings on frames `r` (a clip to paste).
+    pub fn copy_frames(&self, r: FrameRange) -> Vec<(u32, Mark)> {
+        let r = r.clean();
+        self.spell(r.to + 1)[r.from as usize..=r.to as usize].to_vec()
+    }
+
+    /// `clip` put in before frame `at` (the later frames move along).
+    pub fn paste_frames(&mut self, at: u32, clip: &[(u32, Mark)]) {
+        if clip.is_empty() {
+            return;
+        }
+        let mut f = self.spell(at);
+        let at = at as usize;
+        f.splice(at..at, clip.iter().copied());
+        self.unspell(&f);
+    }
+
+    /// Frames `r` again right after them as new drawings (`copy` makes one from a drawing,
+    /// 0 if it can't: the drawing is reused; one drawing twice in the range is copied once).
+    /// Returns where the copy starts.
+    pub fn duplicate_frames(&mut self, r: FrameRange, mut copy: impl FnMut(u32) -> u32) -> u32 {
+        let r = r.clean();
+        let mut made = std::collections::HashMap::new();
+        let clip: Vec<(u32, Mark)> = self
+            .copy_frames(r)
+            .into_iter()
+            .map(|(d, m)| {
+                if d == 0 {
+                    return (0, m);
+                }
+                let n = *made.entry(d).or_insert_with(|| match copy(d) {
+                    0 => d,
+                    n => n,
+                });
+                (n, m)
+            })
+            .collect();
+        self.paste_frames(r.to + 1, &clip);
+        r.to + 1
+    }
+
+    /// Frames `r` played backwards.
+    pub fn reverse_frames(&mut self, r: FrameRange) {
+        let r = r.clean();
+        let mut f = self.spell(r.to + 1);
+        f[r.from as usize..=r.to as usize].reverse();
+        self.unspell(&f);
+    }
+
+    /// Frames `r` repeated `times` more times right after them, the same drawings: a loop
+    /// (A B C A B C) or back and forth (A B C B A B C), each drawing held as it was.
+    pub fn cycle_frames(&mut self, r: FrameRange, times: u32, back_and_forth: bool) {
+        let r = r.clean();
+        let once = self.copy_frames(r);
+        if times < 1 || once.iter().all(|&(d, _)| d == 0) {
+            return;
+        }
+        let unit: Vec<(u32, Mark)> = if back_and_forth {
+            // the exposures between the ends, backwards, then all of them again
+            let mut ex: Vec<((u32, Mark), u32)> = Vec::new();
+            for &f in &once {
+                match ex.last_mut() {
+                    Some((g, n)) if g.0 == f.0 => *n += 1,
+                    _ => ex.push((f, 1)),
+                }
+            }
+            let mid: Vec<_> = if ex.len() > 2 {
+                ex[1..ex.len() - 1].iter().rev().cloned().collect()
+            } else {
+                Vec::new()
+            };
+            mid.iter()
+                .chain(ex.iter())
+                .flat_map(|&(f, n)| std::iter::repeat_n(f, n as usize))
+                .collect()
+        } else {
+            once
+        };
+        let more: Vec<(u32, Mark)> = (0..times.min(99)).flat_map(|_| unit.clone()).collect();
+        self.paste_frames(r.to + 1, &more);
+    }
+
+    /// The frames the exposure on `frame` covers (none past the end).
+    pub fn exposure_range(&self, frame: u32) -> Option<FrameRange> {
+        self.at(frame).map(|(i, start)| FrameRange {
+            from: start,
+            to: start + self.cels[i].hold - 1,
+        })
+    }
+
+    /// `drawing` (0: an empty cel) exposed from `frame`, as the exposure sheet writes it (the
+    /// current app's `setKey`): over the rest of the exposure that was there; past the
+    /// end, blank frames up to it and the drawing for one frame.
+    pub fn set_key(&mut self, frame: u32, drawing: u32) {
+        let mut f = self.spell(0);
+        let fi = frame as usize;
+        if fi >= f.len() {
+            f.resize(fi, (0, Mark::None));
+            f.push((drawing, Mark::None));
+        } else {
+            let old = f[fi].0;
+            let end = self
+                .at(frame)
+                .map_or(fi + 1, |(i, start)| (start + self.cels[i].hold) as usize);
+            let mark = f[fi].1;
+            let mut k = fi;
+            while k < end && f[k].0 == old {
+                f[k] = (drawing, if drawing == old { mark } else { Mark::None });
+                k += 1;
+            }
+        }
+        self.unspell(&f);
+    }
+
+    /// The longest hold (the current app's `HOLD_MAX`).
+    pub const HOLD_MAX: u32 = 999;
+
+    /// Cel `i` moved to place `to` in the order (dragged), blanks side by side made one.
+    pub fn move_cel(&mut self, i: usize, to: usize) {
+        if i == to || i >= self.cels.len() {
+            return;
+        }
+        let c = self.cels.remove(i);
+        self.cels.insert(to.min(self.cels.len()), c);
+        let mut k = self.cels.len();
+        while k > 1 {
+            k -= 1;
+            if self.cels[k].drawing == 0 && self.cels[k - 1].drawing == 0 {
+                let h = self.cels[k].hold;
+                self.cels[k - 1].hold += h;
+                self.cels.remove(k);
+            }
+        }
+        // (and none left at the end, as the current app's `merge`)
+        while self.cels.last().is_some_and(|c| c.drawing == 0) {
+            self.cels.pop();
+        }
+    }
+
+    /// Where cel `i` dragged `by` frames lands in the order, as the current app drops it:
+    /// before or after the exposure the frame it reached is in, by which half.
+    pub fn drop_place(&self, i: usize, by: i64) -> usize {
+        let n = self.cels.len();
+        if n == 0 {
+            return 0;
+        }
+        let target = (self.start_of(i) as i64 + by).max(0) as u32;
+        let at = self.at(target);
+        let mut to = at.map_or(n - 1, |(k, _)| k);
+        if let Some((k, start)) = at {
+            let half = start as f32 + self.cels[k].hold as f32 / 2.0;
+            if to > i && (target as f32) < half {
+                to -= 1;
+            }
+            if to < i && (target as f32) >= half {
+                to += 1;
+            }
+        }
+        to.min(n - 1)
+    }
+
     /// The exposures in the opposite order.
     pub fn reverse(&mut self) {
         self.cels.reverse();
@@ -248,20 +500,6 @@ impl Track {
         };
         self.cels[i].mark = mark;
         true
-    }
-
-    /// One drawing all cut long (a static layer): the one on `frame`, else the first.
-    pub fn make_static(&mut self, frame: u32, cut: u32) {
-        let d = match self.drawing_at(frame) {
-            0 => self.drawings().first().copied().unwrap_or(0),
-            d => d,
-        };
-        let mark = self
-            .cels
-            .iter()
-            .find(|c| c.drawing == d)
-            .map_or(Mark::None, |c| c.mark);
-        self.cels = vec![Cel::new(d, cut.max(1), mark)];
     }
 }
 
@@ -355,14 +593,10 @@ pub fn derive(s: &mut State) {
         s.sheet.tracks.push(Track::new(0, kind));
     }
     s.sheet.tracks.truncate(n);
-    // the cut: its longest cel layer (a cut with none keeps its length)
+    // the cut: its longest cel layer (a cut with none keeps its length); a layer made static
+    // keeps its exposures (it shows its first drawing all cut long)
     for (l, t) in s.layers.iter().zip(s.sheet.tracks.iter_mut()) {
-        if l.kind != t.kind {
-            if l.kind == 'S' {
-                t.make_static(s.frame, s.frames);
-            }
-            t.kind = l.kind;
-        }
+        t.kind = l.kind;
     }
     let longest = s
         .sheet
@@ -376,12 +610,6 @@ pub fn derive(s: &mut State) {
         s.frames = longest;
     }
     s.frames = s.frames.max(1);
-    for t in s.sheet.tracks.iter_mut().filter(|t| t.kind == 'S') {
-        if t.cels.len() != 1 {
-            t.make_static(s.frame, s.frames);
-        }
-        t.cels[0].hold = s.frames;
-    }
     s.frame = s.frame.min(s.frames - 1);
     s.active_layer = s.active_layer.min(n.saturating_sub(1));
     let Some(t) = s.sheet.tracks.get(s.active_layer) else {
@@ -414,6 +642,131 @@ pub fn derive(s: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ---- the frame tools, as the current app's frametools.test.ts ----
+
+    /// drawings A=1, B=2, C=3: A×2, B, C×2
+    fn abc() -> Track {
+        t(&[(1, 2), (2, 1), (3, 2)])
+    }
+
+    fn drawings(t: &Track) -> Vec<u32> {
+        t.spell(0).into_iter().map(|(d, _)| d).collect()
+    }
+
+    fn range(from: u32, to: u32) -> FrameRange {
+        FrameRange { from, to }
+    }
+
+    #[test]
+    fn spelled_out_and_back() {
+        assert_eq!(drawings(&abc()), [1, 1, 2, 3, 3]);
+        assert_eq!(t(&[]).spell(2).len(), 2);
+        let mut u = t(&[]);
+        let f: Vec<(u32, Mark)> = [1, 1, 0, 0, 2, 0]
+            .iter()
+            .map(|&d| (d, Mark::None))
+            .collect();
+        u.unspell(&f);
+        let got: Vec<(u32, u32)> = u.cels.iter().map(|c| (c.drawing, c.hold)).collect();
+        assert_eq!(got, [(1, 2), (0, 2), (2, 1)]);
+    }
+
+    #[test]
+    fn copy_and_paste_frames_even_mid_hold() {
+        let mut a = abc();
+        let clip = a.copy_frames(range(1, 2)); // A's second frame, B
+        assert_eq!(clip.iter().map(|f| f.0).collect::<Vec<_>>(), [1, 2]);
+        a.paste_frames(5, &clip);
+        assert_eq!(drawings(&a), [1, 1, 2, 3, 3, 1, 2]);
+        // past the end: blank frames fill the gap
+        let mut u = t(&[]);
+        u.paste_frames(2, &[(7, Mark::None)]);
+        assert_eq!(drawings(&u), [0, 0, 7]);
+    }
+
+    #[test]
+    fn duplicated_frames_are_new_drawings_each_copied_once() {
+        let mut a = t(&[(1, 1), (2, 1), (1, 1)]);
+        let mut next = 10;
+        let mut made = Vec::new();
+        let at = a.duplicate_frames(range(0, 2), |d| {
+            made.push(d);
+            next += 1;
+            next - 1
+        });
+        assert_eq!(at, 3);
+        assert_eq!(made, [1, 2]);
+        assert_eq!(drawings(&a), [1, 2, 1, 10, 11, 10]);
+    }
+
+    #[test]
+    fn reversed_range_either_way_round() {
+        let mut a = abc();
+        a.reverse_frames(range(0, 4));
+        assert_eq!(drawings(&a), [3, 3, 2, 1, 1]);
+        a.reverse_frames(range(3, 2));
+        assert_eq!(drawings(&a), [3, 3, 1, 2, 1]);
+    }
+
+    #[test]
+    fn cycles_loop_and_back_and_forth_keeping_holds() {
+        let mut l = abc();
+        l.cycle_frames(range(0, 4), 2, false);
+        assert_eq!(drawings(&l), [1, 1, 2, 3, 3, 1, 1, 2, 3, 3, 1, 1, 2, 3, 3]);
+        let mut p = abc();
+        p.cycle_frames(range(0, 4), 1, true);
+        assert_eq!(drawings(&p), [1, 1, 2, 3, 3, 2, 1, 1, 2, 3, 3]);
+        let mut e = t(&[]);
+        e.cycle_frames(range(0, 3), 3, false);
+        assert!(e.cels.is_empty());
+    }
+
+    #[test]
+    fn a_dragged_cel_lands_as_in_the_current_app() {
+        // A×2, B, C×2: B dragged 2 frames right lands after C
+        let mut a = abc();
+        assert_eq!(a.drop_place(1, 2), 2);
+        a.move_cel(1, 2);
+        assert_eq!(drawings(&a), [1, 1, 3, 3, 2]);
+        // A dragged 1 frame right (into B's first half): stays
+        let a = abc();
+        assert_eq!(a.drop_place(0, 1), 0);
+        // C dragged far left lands first
+        let mut a = abc();
+        a.move_cel(2, a.drop_place(2, -9));
+        assert_eq!(drawings(&a), [3, 3, 1, 1, 2]);
+        // blanks meeting become one
+        let mut b = t(&[(1, 1), (0, 2), (2, 1), (0, 1), (3, 1)]);
+        b.move_cel(2, 4);
+        let got: Vec<(u32, u32)> = b.cels.iter().map(|c| (c.drawing, c.hold)).collect();
+        assert_eq!(got, [(1, 1), (0, 3), (3, 1), (2, 1)]);
+    }
+
+    #[test]
+    fn the_exposure_sheet_writes_a_key_over_the_rest_of_the_hold() {
+        // A×2, B, C×2: 2 written on A's second frame takes the rest of A
+        let mut a = abc();
+        a.set_key(1, 2);
+        assert_eq!(drawings(&a), [1, 2, 2, 3, 3]);
+        // an empty cel on C's first frame: C's two frames blank, then trimmed off the end
+        a.set_key(3, 0);
+        assert_eq!(drawings(&a), [1, 2, 2]);
+        // past the end: blanks, then the drawing for one frame
+        a.set_key(6, 4);
+        assert_eq!(drawings(&a), [1, 2, 2, 0, 0, 0, 4]);
+    }
+
+    #[test]
+    fn marks_travel_with_their_frames() {
+        let mut a = t(&[]);
+        a.cels = vec![Cel::new(1, 2, Mark::Key), Cel::new(2, 1, Mark::Breakdown)];
+        a.reverse_frames(range(0, 2));
+        let got: Vec<(u32, Mark)> = a.cels.iter().map(|c| (c.drawing, c.mark)).collect();
+        assert_eq!(got, [(2, Mark::Breakdown), (1, Mark::Key)]);
+        assert_eq!(a.exposure_range(2), Some(range(1, 2)));
+        assert_eq!(a.exposure_range(9), None);
+    }
 
     fn t(cels: &[(u32, u32)]) -> Track {
         Track {
@@ -482,15 +835,21 @@ mod tests {
         assert_eq!(s.drawings, 6, "Clean's six drawings");
         assert_eq!(s.drawing, 2, "frame 15 is Clean's drawing 3");
         assert_eq!(s.to_colour.len(), 6);
-        // a longer Clean makes the cut longer, and the static Background follows
+        // a longer Clean makes the cut longer; the static Background's track stays as it is
         s.sheet.tracks[0].set_hold(0, 10);
         derive(&mut s);
         assert_eq!(s.frames, 52);
-        assert_eq!(s.sheet.tracks[3].cels[0].hold, 52);
-        // static: one drawing
+        assert_eq!(s.sheet.tracks[3].cels[0].hold, 48);
+        assert_eq!(s.sheet.tracks[3].drawing_at(51), 14, "shown all cut long");
+        // static: its exposures kept, its first drawing shown on every frame
+        let was = s.sheet.tracks[1].cels.clone();
         s.layers[1].kind = 'S';
         derive(&mut s);
-        assert_eq!(s.sheet.tracks[1].cels.len(), 1);
-        assert_eq!(s.sheet.tracks[1].cels[0].drawing, 8, "the one on frame 15");
+        assert_eq!(s.sheet.tracks[1].cels, was);
+        assert_eq!(s.sheet.tracks[1].drawing_at(40), 7, "its first drawing");
+        // made a cel layer again: it animates as it did
+        s.layers[1].kind = 'C';
+        derive(&mut s);
+        assert_eq!(s.sheet.tracks[1].drawing_at(40), 9);
     }
 }

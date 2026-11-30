@@ -1,0 +1,211 @@
+{
+  "files": [
+    {
+      "brushes": 1,
+      "file": "A name far longer than thirty characters for sure.myb"
+    },
+    {
+      "brushes": 40,
+      "file": "Fifty tips.abr"
+    },
+    {
+      "brushes": 40,
+      "file": "Forty five.brushset"
+    },
+    {
+      "brushes": 1,
+      "file": "Huge tip.abr"
+    },
+    {
+      "brushes": 1,
+      "file": "Inky liner.myb"
+    },
+    {
+      "brushes": 3,
+      "file": "Named tips.abr"
+    },
+    {
+      "brushes": 2,
+      "file": "Old tips.abr"
+    },
+    {
+      "brushes": 1,
+      "file": "One brush.brush"
+    },
+    {
+      "brushes": 3,
+      "file": "Photoshop six.abr"
+    },
+    {
+      "brushes": 1,
+      "file": "Shape only stored.brush"
+    },
+    {
+      "brushes": 1,
+      "file": "Six short.abr"
+    },
+    {
+      "brushes": 3,
+      "file": "Three set.brushset"
+    },
+    {
+      "brushes": 1,
+      "file": "alpha tip.png"
+    },
+    {
+      "brushes": 1,
+      "file": "dark on white.png"
+    },
+    {
+      "brushes": 1,
+      "file": "grey tip.png"
+    },
+    {
+      "brushes": 1,
+      "file": "soft air.myb"
+    },
+    {
+      "currentApp": "bad png.brush: The source image cannot be decoded.",
+      "file": "bad png.brush",
+      "native": "not a picture this app reads"
+    },
+    {
+      "currentApp": "binary.myb: Unexpected token '\u0000', \"\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\"... is not valid JSON",
+      "file": "binary.myb",
+      "native": "not a brush file (not JSON)"
+    },
+    {
+      "currentApp": "count lies.abr: no picture tips inside",
+      "file": "count lies.abr",
+      "native": "no picture tips inside"
+    },
+    {
+      "currentApp": "cut one.abr: the file ends early",
+      "file": "cut one.abr",
+      "native": "the file ends early"
+    },
+    {
+      "brushes": 2,
+      "file": "cut six.abr"
+    },
+    {
+      "currentApp": "cut zip.brush: not a zip file",
+      "file": "cut zip.brush",
+      "native": "not a zip file"
+    },
+    {
+      "currentApp": "empty.abr: the file ends early",
+      "file": "empty.abr",
+      "native": "the file ends early"
+    },
+    {
+      "currentApp": "empty.myb: Unexpected end of JSON input",
+      "file": "empty.myb",
+      "native": "not a brush file (not JSON)"
+    },
+    {
+      "currentApp": "half.myb: Unterminated string in JSON at position 2505 (line 96 column 16)",
+      "file": "half.myb",
+      "native": "not a brush file (not JSON)"
+    },
+    {
+      "currentApp": "huge bounds.abr: the file ends early",
+      "file": "huge bounds.abr",
+      "native": "the file ends early"
+    },
+    {
+      "currentApp": "no pictures.brush: no brush pictures inside",
+      "file": "no pictures.brush",
+      "native": "no brush pictures inside"
+    },
+    {
+      "currentApp": "no settings.myb: not a MyPaint brush (no settings)",
+      "file": "no settings.myb",
+      "native": "not a MyPaint brush (no settings)"
+    },
+    {
+      "currentApp": "no tips.abr: no picture tips inside",
+      "file": "no tips.abr",
+      "native": "no picture tips inside"
+    },
+    {
+      "currentApp": "not a zip.brush: not a zip file",
+      "file": "not a zip.brush",
+      "native": "not a zip file"
+    },
+    {
+      "currentApp": "not json.myb: Unexpected token 'v', \"version 2\n\"... is not valid JSON",
+      "file": "not json.myb",
+      "native": "not a brush file (not JSON)"
+    },
+    {
+      "currentApp": "one byte.abr: the file ends early",
+      "file": "one byte.abr",
+      "native": "the file ends early"
+    },
+    {
+      "currentApp": "only quicklook.brushset: no brush pictures inside",
+      "file": "only quicklook.brushset",
+      "native": "no brush pictures inside"
+    },
+    {
+      "currentApp": "settings array.myb: not a MyPaint brush (no settings)",
+      "file": "settings array.myb",
+      "native": "not a MyPaint brush (no settings)"
+    },
+    {
+      "currentApp": "text.png: The source image cannot be decoded.",
+      "file": "text.png",
+      "native": "not a picture this app reads"
+    },
+    {
+      "currentApp": "unknown.kpp: use a .myb, .abr, .brush, .brushset or a picture",
+      "file": "unknown.kpp",
+      "native": "use a .myb, .abr, .brush, .brushset or a picture"
+    },
+    {
+      "currentApp": "version eleven.abr: Photoshop brush version 11 isn't supported",
+      "file": "version eleven.abr",
+      "native": "brush file version 11 isn't supported"
+    },
+    {
+      "currentApp": "version five.abr: Photoshop brush version 5 isn't supported",
+      "file": "version five.abr",
+      "native": "brush file version 5 isn't supported"
+    },
+    {
+      "currentApp": "zip bomb.brush: The source image cannot be decoded.",
+      "file": "zip bomb.brush",
+      "native": "not a picture this app reads"
+    }
+  ],
+  "importFiles": {
+    "added": 103,
+    "errors": [
+      "bad png.brush: not a picture this app reads",
+      "binary.myb: not a brush file (not JSON)",
+      "count lies.abr: no picture tips inside",
+      "cut one.abr: the file ends early",
+      "cut zip.brush: not a zip file",
+      "empty.abr: the file ends early",
+      "empty.myb: not a brush file (not JSON)",
+      "half.myb: not a brush file (not JSON)",
+      "huge bounds.abr: the file ends early",
+      "no pictures.brush: no brush pictures inside",
+      "no settings.myb: not a MyPaint brush (no settings)",
+      "no tips.abr: no picture tips inside",
+      "not a zip.brush: not a zip file",
+      "not json.myb: not a brush file (not JSON)",
+      "one byte.abr: the file ends early",
+      "only quicklook.brushset: no brush pictures inside",
+      "settings array.myb: not a MyPaint brush (no settings)",
+      "text.png: not a picture this app reads",
+      "unknown.kpp: use a .myb, .abr, .brush, .brushset or a picture",
+      "version eleven.abr: brush file version 11 isn't supported",
+      "version five.abr: brush file version 5 isn't supported",
+      "zip bomb.brush: not a picture this app reads"
+    ],
+    "note": "Added 103 brushes to My brushes. bad png.brush: not a picture this app reads binary.myb: not a brush file (not JSON) count lies.abr: no picture tips inside cut one.abr: the file ends early cut zip.brush: not a zip file empty.abr: the file ends early empty.myb: not a brush file (not JSON) half.myb: not a brush file (not JSON) huge bounds.abr: the file ends early no pictures.brush: no brush pictures inside no settings.myb: not a MyPaint brush (no settings) no tips.abr: no picture tips inside not a zip.brush: not a zip file not json.myb: not a brush file (not JSON) one byte.abr: the file ends early only quicklook.brushset: no brush pictures inside settings array.myb: not a MyPaint brush (no settings) text.png: not a picture this app reads unknown.kpp: use a .myb, .abr, .brush, .brushset or a picture version eleven.abr: brush file version 11 isn't supported version five.abr: brush file version 5 isn't supported zip bomb.brush: not a picture this app reads"
+  },
+  "problems": []
+}

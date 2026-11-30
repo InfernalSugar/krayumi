@@ -1,4 +1,4 @@
-//! PencilPilot, the app: a Tauri 2 shell around the studio (apps/studio/src).
+//! Krayumi, the app: a Tauri 2 shell around the studio (apps/studio/src).
 //!
 //! The studio runs in the window (the paint engine as WebAssembly for now). Here: saving
 //! and opening `.ppstudio` projects (see [`project`]), recovery copies and version
@@ -7,6 +7,7 @@
 
 mod export;
 mod lipsync;
+mod old_name;
 mod project;
 mod share;
 mod store;
@@ -98,7 +99,7 @@ fn project_save(
     let packet = raw_body(&request)?;
     let data = data_dir(&app)?;
     store::keep_version(&data, &path, store::versions_kept(&data))?;
-    let name = format!("PencilPilot {}", env!("CARGO_PKG_VERSION"));
+    let name = format!("Krayumi {}", env!("CARGO_PKG_VERSION"));
     project::save(&path, packet, &name, Some(&mut frames(&store)))?;
     // the home screen's list; a failure there mustn't fail the save
     let _ = store::recent_add(&data, &path);
@@ -324,7 +325,7 @@ fn export_audio(request: Request<'_>, state: State<'_, Exporting>) -> Result<(),
     if bytes.len() < 44 || &bytes[..4] != b"RIFF" {
         return Err("not a WAV file".into());
     }
-    let path = std::env::temp_dir().join(format!("pencilpilot-export-{}.wav", std::process::id()));
+    let path = std::env::temp_dir().join(format!("krayumi-export-{}.wav", std::process::id()));
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     *state.1.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
     Ok(())
@@ -385,7 +386,7 @@ fn lipsync_audio(request: Request<'_>, state: State<'_, LipSync>) -> Result<(), 
     if bytes.len() < 44 || &bytes[..4] != b"RIFF" {
         return Err("not a WAV file".into());
     }
-    let path = std::env::temp_dir().join(format!("pencilpilot-lipsync-{}.wav", std::process::id()));
+    let path = std::env::temp_dir().join(format!("krayumi-lipsync-{}.wav", std::process::id()));
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     *state.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
     Ok(())
@@ -624,6 +625,8 @@ fn dmabuf_off(nvidia_driver: bool, already_set: bool) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // (the folders and settings' names from before the app was called Krayumi)
+    old_name::carry_over();
     #[cfg(target_os = "linux")]
     if dmabuf_off(
         std::path::Path::new("/proc/driver/nvidia/version").exists(),
@@ -643,6 +646,13 @@ pub fn run() {
         .manage(share::Sharing::default())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // updates from the website (Settings → Prompts: "Tell me when there's a new version")
+            #[cfg(desktop)]
+            {
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+                app.handle().plugin(tauri_plugin_process::init())?;
+            }
             // PP_BENCH=1: open the engine benchmark straight away
             if std::env::var_os("PP_BENCH").is_some()
                 && let Some(w) = app.get_webview_window("main")
@@ -717,7 +727,7 @@ pub fn run() {
             ai_allowed
         ])
         .run(tauri::generate_context!())
-        .expect("error while running PencilPilot");
+        .expect("error while running Krayumi");
 }
 
 #[cfg(test)]

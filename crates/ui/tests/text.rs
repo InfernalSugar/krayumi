@@ -1,10 +1,8 @@
 //! Text on the GPU: the design's fonts, weights, right-to-left Arabic through fallback, and
 //! colour emoji. Skips without Vulkan. `PP_SAVE` = a folder to save the picture in.
 
-#![cfg(target_os = "linux")]
-
-use pencilpilot_gpu::{DmabufImage, Error, Gpu, Quad, Renderer2d};
-use pencilpilot_ui::text::{Style, Text};
+use krayumi_gpu::{Error, FrameImage, Gpu, Quad, Renderer2d};
+use krayumi_ui::text::{Style, Text};
 
 const PAPER: [f32; 4] = [246.0 / 255.0, 244.0 / 255.0, 239.0 / 255.0, 1.0];
 const INK: [f32; 4] = [22.0 / 255.0, 22.0 / 255.0, 26.0 / 255.0, 1.0];
@@ -18,7 +16,7 @@ fn text_in_the_designs_fonts_and_others() {
         Err(e) => panic!("{e}"),
     };
     let (w, h) = (640u32, 360u32);
-    let frame = DmabufImage::new(&gpu, w, h, &[]).unwrap();
+    let frame = FrameImage::offscreen(&gpu, w, h).unwrap();
     let mut r = Renderer2d::new(&gpu).unwrap();
     let t0 = std::time::Instant::now();
     let mut text = Text::new();

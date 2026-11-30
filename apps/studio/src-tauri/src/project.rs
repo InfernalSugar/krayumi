@@ -263,6 +263,15 @@ pub fn to_project(
                 .ok_or_else(|| format!("sound {} isn't in the packet", clip.file))?
                 .clone();
         }
+        // adjustment layers have no drawings: a mask of theirs is kept with the layer
+        for l in h.layers.iter().filter(|l| l.layer.adjust.is_some()) {
+            if let Some(m) = l.mask {
+                let refs = p.put_mask(slice(blobs, m)?).map_err(|e| e.to_string())?;
+                if !refs.is_empty() {
+                    p.manifest.layer_masks.insert(l.layer.id, refs);
+                }
+            }
+        }
         p.manifest.timeline.frames = Timeline::flatten(&scenes, &h.static_layers);
         p.manifest.timeline.scenes = scenes;
         p.manifest.timeline.static_layers = h.static_layers;
@@ -338,7 +347,11 @@ pub fn from_project(p: &Project, mut frames: Option<&mut FrameStore>) -> Result<
             // (an animation's layers come empty: their drawings come from the store)
             Some(d) if stored => (Vec::new(), p.drawing(d).map_err(|e| e.to_string())?.1),
             Some(d) => p.drawing(d).map_err(|e| e.to_string())?,
-            None => (vec![0; n * 4], None),
+            // (a layer with no drawing there: an adjustment layer's mask is kept with it)
+            None => (
+                vec![0; n * 4],
+                p.layer_mask(l.id).map_err(|e| e.to_string())?,
+            ),
         };
         layers.push(PacketLayer {
             layer: l.clone(),
@@ -590,6 +603,53 @@ mod tests {
             references: vec![],
         };
         (encode(&header, &blobs).unwrap(), rgba, mask)
+    }
+
+    /// An adjustment layer's mask in an animation (it has no drawings) is kept with the layer,
+    /// and comes back on open.
+    #[test]
+    fn an_adjustment_layers_mask_survives_an_animation() {
+        use ppstudio::{Cut, Exposure};
+        let (pk, rgba, mask) = packet();
+        let (mut h, blobs) = decode(&pk).unwrap();
+        let blobs = blobs.to_vec();
+        let mut adj = h.layers[0].clone();
+        adj.layer = layer(4);
+        adj.layer.adjust = Some("{\"hue\":30}".into());
+        h.layers.push(adj);
+        h.drawings = vec![PacketDrawing {
+            id: 7,
+            layer: 3,
+            rgba: Some(h.layers[0].rgba),
+            lines: None,
+        }];
+        h.scenes = vec![Scene {
+            name: "Scene 1".into(),
+            cuts: vec![Cut {
+                name: "Cut 1".into(),
+                tracks: [(
+                    3,
+                    vec![Exposure {
+                        drawing: Some("D7".into()),
+                        length: 2,
+                    }],
+                )]
+                .into_iter()
+                .collect(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }];
+        let p = to_project(&encode(&h, &blobs).unwrap(), "test", "now", None).unwrap();
+        assert_eq!(p.layer_mask(4).unwrap().as_deref(), Some(&mask[..]));
+        let mut file = std::io::Cursor::new(Vec::new());
+        p.write(&mut file).unwrap();
+        let p = Project::read(std::io::Cursor::new(file.into_inner())).unwrap();
+        let packet = from_project(&p, None).unwrap();
+        let (h2, b2) = decode(&packet).unwrap();
+        let l4 = h2.layers.iter().find(|l| l.layer.id == 4).unwrap();
+        assert_eq!(slice(b2, l4.mask.unwrap()).unwrap(), &mask[..]);
+        let _ = rgba;
     }
 
     #[test]
@@ -849,7 +909,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pp-app-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("test.ppstudio");
-        save(&path, &pk, "PencilPilot test", None).unwrap();
+        save(&path, &pk, "Krayumi test", None).unwrap();
         let back = open(&path, None).unwrap();
         let (h, blobs) = decode(&back).unwrap();
         assert_eq!(h.layers.len(), 1);

@@ -28,9 +28,10 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-pub use pencilpilot_export::Format;
+pub use krayumi_export::Format;
 
 use super::Engine;
+use super::frames::cuts;
 use crate::shell::dialog;
 use crate::state::{Action, State};
 
@@ -104,10 +105,20 @@ pub struct ExportUi {
     pub videos: Option<Vec<Format>>,
     /// the loop range rather than the whole cut
     pub loop_only: bool,
+    /// what goes out: this cut (or its loop range), this scene, or every scene
+    /// ([`SCOPES`])
+    pub scope: usize,
     /// in [`SIZES`]
     pub size: usize,
     /// PNG and GIF: keep the transparency (no white behind)
     pub transparent: bool,
+    /// which layers go out, by stage ([`SHOWS`])
+    pub show: usize,
+    /// "Each stage": the stages of the pass being made, the passes still to make (a label
+    /// for the file's name and the stage), and the path they're named from
+    pub pass_now: Option<String>,
+    pub passes: Vec<(String, String)>,
+    pub pass_base: Option<PathBuf>,
     pub status: Status,
     /// (the dialog's own: it was up in the last pass)
     pub was_open: bool,
@@ -120,8 +131,13 @@ impl Default for ExportUi {
             format: Format::Mp4,
             videos: None,
             loop_only: false,
+            scope: 0,
             size: 0,
             transparent: false,
+            show: 0,
+            pass_now: None,
+            passes: Vec::new(),
+            pass_base: None,
             status: Status::Idle,
             was_open: false,
         }
@@ -165,8 +181,8 @@ fn is_video(f: Format) -> bool {
     matches!(f, Format::Mp4 | Format::Webm | Format::Prores)
 }
 
-/// The output size for a [`SIZES`] choice of a `w` × `h` document (videos: even sides,
-/// as their colour format needs).
+/// The output size for a [`SIZES`] choice of a `w` × `h` camera (videos: even sides, as
+/// their colour format needs, rounded down as the current app rounds them).
 pub fn out_size(choice: usize, w: u32, h: u32, video: bool) -> (u32, u32) {
     let (ow, oh) = match SIZES.get(choice).map_or(0, |s| s.1) {
         0 => (w, h),
@@ -176,9 +192,66 @@ pub fn out_size(choice: usize, w: u32, h: u32, video: bool) -> (u32, u32) {
             (ow, tall)
         }
     };
-    let even = |v: u32| if video { (v + 1) & !1 } else { v };
+    // (even for a video, rounded down, as the current app's `outputSize`; at least 2)
+    let even = |v: u32| if video { (v & !1).max(2) } else { v };
     (even(ow.max(1)), even(oh.max(1)))
 }
+
+/// Which layers an export takes, by stage (the current app's `ExportShow`): every layer
+/// (whose eye is open), the final picture (no storyboard, rough, tie-down or tone lines),
+/// what the view shows, or each stage that has layers as a file of its own.
+pub const SHOWS: [&str; 4] = ["Every layer", "Final", "As the view shows", "Each stage"];
+pub const SHOW_EACH: usize = 3;
+
+/// A stage's pass as a file of its own: `Walk cycle.mp4` → `Walk cycle_Rough.mp4` (the
+/// current app's `stageFile`).
+pub fn stage_file(path: &std::path::Path, label: &str) -> PathBuf {
+    let safe: String = label
+        .chars()
+        .map(|c| if "\\/:*?\"<>|".contains(c) { '-' } else { c })
+        .collect();
+    let stem = path
+        .file_stem()
+        .map(|x| x.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let name = match path.extension() {
+        Some(x) => format!("{stem}_{}.{}", safe.trim(), x.to_string_lossy()),
+        None => format!("{stem}_{}", safe.trim()),
+    };
+    path.with_file_name(name)
+}
+
+/// The layers this export (or its pass) leaves out.
+fn left_out(s: &State) -> Vec<u32> {
+    hidden_for(s, s.export.show, s.export.pass_now.as_deref())
+}
+
+/// The layers an export leaves out by stage ([`SHOWS`]: `show`; "Each stage": the pass's
+/// `stage`), as the current app's `exportPasses` with `layersInView`: layers with no stage
+/// always go out.
+pub fn hidden_for(s: &State, show: usize, stage: Option<&str>) -> Vec<u32> {
+    use crate::shell::engine::frames;
+    match show {
+        1 => {
+            let fin = frames::VIEW_PRESETS
+                .iter()
+                .find(|(id, ..)| *id == "final")
+                .and_then(|p| p.2)
+                .unwrap_or(&[]);
+            frames::hidden_by_stages(s, &fin.iter().map(|x| x.to_string()).collect::<Vec<_>>())
+        }
+        2 => frames::view_hidden_layers(s),
+        SHOW_EACH => match stage {
+            Some(st) => frames::hidden_by_stages(s, &[st.to_string()]),
+            None => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
+}
+
+/// What an export covers: this cut (or its loop range), the scene open, every scene (each
+/// cut through its camera, with the transitions between them).
+pub const SCOPES: [&str; 3] = ["Cut", "Scene", "Everything"];
 
 /// The frames an export goes over (first, last; 0-based): the loop range, or the cut.
 pub fn range(s: &State, loop_only: bool) -> (u32, u32) {
@@ -189,12 +262,31 @@ pub fn range(s: &State, loop_only: bool) -> (u32, u32) {
     }
 }
 
+/// A transition's effect on a frame: darkened, whitened, or another frame laid over it
+/// (`cuts::OutFrame`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Fx {
+    pub dim: Option<f32>,
+    pub white: Option<f32>,
+    /// the frame over it: its pairs, its camera (an index into [`Plan::cameras`]), opacity
+    pub over: Option<(Vec<u32>, usize, f32)>,
+}
+
+impl Fx {
+    pub fn none(&self) -> bool {
+        self.dim.is_none() && self.white.is_none() && self.over.is_none()
+    }
+}
+
 /// One frame to write: each layer's drawing (painter layer id, drawing id; flattened, as
-/// [`brush::Painter::render_frame`] takes them), held for `repeat` output frames.
-#[derive(Debug, Clone, PartialEq)]
+/// [`brush::Painter::render_frame`] takes them), held for `repeat` output frames, through a
+/// camera ([`Plan::cameras`]), with a transition's effect.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct PlanFrame {
     pub pairs: Vec<u32>,
     pub repeat: u32,
+    pub cam: usize,
+    pub fx: Fx,
 }
 
 /// The frames an export writes (the same frames following each other made one held
@@ -203,49 +295,101 @@ pub struct PlanFrame {
 pub struct Plan {
     pub frames: Vec<PlanFrame>,
     pub spans: HashMap<u32, (usize, usize)>,
+    /// each cut's camera (x, y, w, h), as the frames name them
+    pub cameras: Vec<[f64; 4]>,
 }
 
 impl Plan {
+    /// The open cut's frames `first..=last`, through its camera.
     pub fn new(s: &State, first: u32, last: u32) -> Plan {
-        // each track's drawing on each frame, from its cels in one pass
-        let n = (last + 1).saturating_sub(first) as usize;
-        let tracks: Vec<(u32, Vec<u32>)> = s
-            .sheet
-            .tracks
-            .iter()
-            .filter(|t| t.layer != 0)
-            .map(|t| {
-                let mut v = vec![0u32; n];
-                for (at, c) in t.spans() {
-                    let a = at.max(first);
-                    let b = (at + c.hold).min(last + 1);
-                    for f in a..b {
-                        v[(f - first) as usize] = c.drawing;
-                    }
-                }
-                (t.layer, v)
-            })
+        let (si, ci) = (s.cuts.scene, s.cuts.cut);
+        let frames: Vec<cuts::OutFrame> = (first..=last)
+            .map(|f| cuts::OutFrame::plain((si, ci, f)))
             .collect();
+        Plan::of(s, &frames)
+    }
+
+    /// Output frames of any cuts (`cuts::out_frames`).
+    pub fn of(s: &State, out: &[cuts::OutFrame]) -> Plan {
+        let mut cameras: Vec<[f64; 4]> = Vec::new();
+        let mut cam_of = |si: usize, ci: usize| {
+            let c = cuts::camera_of(s, si, ci);
+            let c = [c.x, c.y, c.w, c.h];
+            match cameras.iter().position(|x| *x == c) {
+                Some(i) => i,
+                None => {
+                    cameras.push(c);
+                    cameras.len() - 1
+                }
+            }
+        };
+        // (each cut's drawings on each of its frames, read once a cut)
+        let mut cache: HashMap<cuts::Source, Vec<u32>> = HashMap::new();
+        let mut pairs_of = |src: cuts::Source| {
+            cache
+                .entry(src)
+                .or_insert_with(|| cuts::pairs_at(s, src))
+                .clone()
+        };
         let mut frames: Vec<PlanFrame> = Vec::new();
-        for f in 0..n {
-            let pairs: Vec<u32> = tracks.iter().flat_map(|(l, v)| [*l, v[f]]).collect();
+        for o in out {
+            let (si, ci, _) = o.src;
+            let f = PlanFrame {
+                pairs: pairs_of(o.src),
+                repeat: 1,
+                cam: cam_of(si, ci),
+                fx: Fx {
+                    dim: o.dim,
+                    white: o.white,
+                    over: o
+                        .over
+                        .map(|(src, a)| (pairs_of(src), cam_of(src.0, src.1), a)),
+                },
+            };
             match frames.last_mut() {
-                Some(p) if p.pairs == pairs => p.repeat += 1,
-                _ => frames.push(PlanFrame { pairs, repeat: 1 }),
+                Some(p) if p.pairs == f.pairs && p.cam == f.cam && p.fx == f.fx => p.repeat += 1,
+                _ => frames.push(f),
             }
         }
         let mut spans: HashMap<u32, (usize, usize)> = HashMap::new();
         for (i, p) in frames.iter().enumerate() {
-            for d in p.pairs.chunks(2).map(|c| c[1]).filter(|d| *d != 0) {
+            for d in p.drawings() {
                 spans.entry(d).and_modify(|s| s.1 = i).or_insert((i, i));
             }
         }
-        Plan { frames, spans }
+        Plan {
+            frames,
+            spans,
+            cameras,
+        }
     }
 
     /// Output frames in all.
     pub fn total(&self) -> u32 {
         self.frames.iter().map(|f| f.repeat).sum()
+    }
+
+    /// Whether frames are cut out of the canvas (a camera, or several), or have a
+    /// transition: the renderer frames each one itself then.
+    pub fn framed(&self, doc: (u32, u32)) -> bool {
+        let whole = [0.0, 0.0, doc.0 as f64, doc.1 as f64];
+        self.cameras.iter().any(|c| *c != whole) || self.frames.iter().any(|f| !f.fx.none())
+    }
+}
+
+impl PlanFrame {
+    /// The drawings it shows (its own, and the one over it), none blank.
+    pub fn drawings(&self) -> impl Iterator<Item = u32> + '_ {
+        self.pairs
+            .chunks(2)
+            .map(|c| c[1])
+            .chain(
+                self.fx
+                    .over
+                    .iter()
+                    .flat_map(|(p, _, _)| p.chunks(2).map(|c| c[1])),
+            )
+            .filter(|d| *d != 0)
     }
 }
 
@@ -322,8 +466,8 @@ impl std::fmt::Debug for Exporter {
 fn look_for_ffmpeg() -> mpsc::Receiver<Vec<Format>> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let v = pencilpilot_export::find_ffmpeg()
-            .map(|p| pencilpilot_export::video_formats(&p))
+        let v = krayumi_export::find_ffmpeg()
+            .map(|p| krayumi_export::video_formats(&p))
             .unwrap_or_default();
         let _ = tx.send(v);
     });
@@ -352,13 +496,18 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                     None => format!("Still looking for FFmpeg, which {f} needs: a moment."),
                     Some(v) if v.is_empty() => format!(
                         "{f} needs FFmpeg, which isn't installed. Install it (or set \
-                         PENCILPILOT_FFMPEG to it), or export a GIF or PNGs."
+                         KRAYUMI_FFMPEG to it), or export a GIF or PNGs."
                     ),
                     Some(_) => format!("This FFmpeg can't write {f}."),
                 });
             } else if !s.export.busy() {
                 let f = s.export.format;
-                let name = format!("{}.{}", file_stem(&s.cut_name), f.extension());
+                let stem = match s.export.scope {
+                    1 => s.cuts.open_scene().name.clone(),
+                    2 => s.project.name.clone(),
+                    _ => s.cut_name.clone(),
+                };
+                let name = format!("{}.{}", file_stem(&stem), f.extension());
                 let label = match f {
                     Format::Png => "PNG images".to_string(),
                     _ => format!("{} file", format_name(f)),
@@ -447,7 +596,7 @@ fn show_in_folder(p: &std::path::Path) {
 }
 
 /// Starts writing to `path` what the dialog asks for.
-pub(crate) fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
+pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
     if s.export.format == Format::Psd {
         let mut path = path;
         if path
@@ -461,18 +610,66 @@ pub(crate) fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         s.export_progress = Some((0, 1));
         return;
     }
+    // each stage: a file for each stage that has layers, one after another
+    let mut path = path;
+    if s.export.show == SHOW_EACH && s.export.pass_now.is_none() {
+        let used: Vec<(String, String)> = crate::shell::engine::frames::STAGE_NAMES
+            .iter()
+            .filter(|(k, _)| s.stages.values().any(|x| x == k))
+            .map(|(k, n)| (n.to_string(), k.to_string()))
+            .collect();
+        if let Some(((label, st), rest)) = used.split_first() {
+            s.export.pass_base = Some(path.clone());
+            path = stage_file(&path, label);
+            s.export.pass_now = Some(st.clone());
+            s.export.passes = rest.to_vec();
+        }
+    }
+    let hidden = left_out(s);
     let x = &s.export;
     let (first, last) = range(s, x.loop_only);
-    let plan = Plan::new(s, first, last);
+    let (plan, sound_scenes) = match x.scope {
+        1 | 2 => {
+            let scenes: Vec<usize> = if x.scope == 1 {
+                vec![s.cuts.scene]
+            } else {
+                (0..s.cuts.scenes.len()).collect()
+            };
+            let cs: Vec<(usize, usize, u32, u32)> = scenes
+                .iter()
+                .flat_map(|&si| cuts::scene_cuts(s, si))
+                .collect();
+            let out = cuts::out_frames(&cs, &|a, b| cuts::transition_of(s, a, b), s.fps.max(1));
+            (Plan::of(s, &out), Some(scenes))
+        }
+        _ => (Plan::new(s, first, last), None),
+    };
+    let x = &s.export;
     let (dw, dh) = (e.painter.width(), e.painter.height());
-    let out = out_size(x.size, dw, dh, is_video(x.format));
+    // the size: the first cut's camera's (the document's when it has none), as chosen
+    let base = plan
+        .cameras
+        .first()
+        .copied()
+        .unwrap_or([0.0, 0.0, dw as f64, dh as f64]);
+    let (bw, bh) = (
+        base[2].round().max(1.0) as u32,
+        base[3].round().max(1.0) as u32,
+    );
+    let out = out_size(x.size, bw, bh, is_video(x.format));
+    let framed = plan.framed((dw, dh));
     let layers: Vec<worker::LayerSetup> = e
         .painter
         .layers()
         .iter()
         .map(|l| worker::LayerSetup {
             id: l.id,
-            props: l.props.clone(),
+            props: {
+                let mut p = l.props.clone();
+                // (by stage: these layers left out, as hidden ones are)
+                p.visible &= !hidden.contains(&l.id);
+                p
+            },
             mask: e.painter.mask_copy(l.id),
         })
         .collect();
@@ -492,8 +689,16 @@ pub(crate) fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         lean: true,
         // a video: the sound of the same frames
         sound: is_video(x.format)
-            .then(|| crate::shell::engine::sound::for_export(e, s, first, last))
+            .then(|| match &sound_scenes {
+                Some(sc) => crate::shell::engine::sound::for_export_scenes(e, s, sc),
+                None => crate::shell::engine::sound::for_export(e, s, first, last),
+            })
             .flatten(),
+        cameras: if framed {
+            plan.cameras.clone()
+        } else {
+            Vec::new()
+        },
     };
     let total = job.total;
     let (tx, shared, done) = worker::spawn(job);
@@ -534,7 +739,17 @@ fn static_runs(layers: &[worker::LayerSetup], plan: &Plan) -> Vec<Vec<u32>> {
     for l in layers {
         let p = &l.props;
         let d = shows(first, l.id);
-        let still = d.is_some() && plan.frames.iter().all(|f| shows(f, l.id) == d);
+        // (a frame laid over another, a dissolve's, counts too)
+        let over_shows = |f: &PlanFrame| {
+            f.fx.over
+                .as_ref()
+                .is_none_or(|(p, _, _)| p.chunks(2).find(|c| c[0] == l.id).map(|c| c[1]) == d)
+        };
+        let still = d.is_some()
+            && plan
+                .frames
+                .iter()
+                .all(|f| shows(f, l.id) == d && over_shows(f));
         if still
             && p.blend == brush::Blend::Normal
             && p.adjust.is_none()
@@ -581,9 +796,13 @@ fn feed(e: &mut Engine) {
                     }
                 }
             }
-            for c in r.plan.frames[i].pairs.chunks(2) {
+            let f = &r.plan.frames[i];
+            let over = f.fx.over.iter().flat_map(|(p, _, _)| p.chunks(2));
+            let mut asked: Vec<u32> = Vec::new();
+            for c in f.pairs.chunks(2).chain(over) {
                 let merged = r.runs.iter().flatten().any(|l| *l == c[0]);
-                if c[1] != 0 && !merged && r.plan.spans[&c[1]].0 == i {
+                if c[1] != 0 && !merged && r.plan.spans[&c[1]].0 == i && !asked.contains(&c[1]) {
+                    asked.push(c[1]);
                     r.pending.push_back(Item::Copy(c[1], None));
                 }
             }
@@ -666,16 +885,16 @@ fn feed(e: &mut Engine) {
             }
             Item::Frame(i) => {
                 let f = &r.plan.frames[i];
-                let forget = f
-                    .pairs
-                    .chunks(2)
-                    .map(|c| c[1])
-                    .filter(|d| *d != 0 && r.plan.spans[d].1 == i)
-                    .collect();
+                let mut forget: Vec<u32> =
+                    f.drawings().filter(|d| r.plan.spans[d].1 == i).collect();
+                forget.sort_unstable();
+                forget.dedup();
                 worker::Msg::Frame {
                     pairs: f.pairs.clone(),
                     repeat: f.repeat,
                     forget,
+                    cam: f.cam,
+                    fx: f.fx.clone(),
                 }
             }
         };
@@ -765,6 +984,22 @@ fn tick_(e: &mut Engine, s: &mut State) -> bool {
             s.export_progress = None;
             e.exporter.run = None;
             e.exporter.last = Some(out);
+            // each stage: the next one's file, or the passes over
+            let next = matches!(s.export.status, Status::Done(_))
+                .then(|| s.export.passes.first().cloned())
+                .flatten();
+            match (next, s.export.pass_base.clone()) {
+                (Some((label, st)), Some(base)) => {
+                    s.export.passes.remove(0);
+                    s.export.pass_now = Some(st);
+                    start(e, s, stage_file(&base, &label));
+                }
+                _ => {
+                    s.export.pass_now = None;
+                    s.export.passes.clear();
+                    s.export.pass_base = None;
+                }
+            }
         }
     }
     s.export != before || s.export_progress != progress

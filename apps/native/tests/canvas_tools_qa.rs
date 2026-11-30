@@ -5,16 +5,16 @@
 //!
 //! These paint full documents, so they're ignored by a plain `cargo test`; run them with
 //! `tools/native-qa/run.sh` or
-//! `cargo test --release -p pencilpilot-native --test canvas_tools_qa -- --include-ignored --test-threads 1`.
+//! `cargo test --release -p krayumi-native --test canvas_tools_qa -- --include-ignored --test-threads 1`.
 //! `PP_QA_OUT` = a folder for the measurements (JSON) and pictures (PNG).
 
 #![cfg(target_os = "linux")]
 
 use std::time::Instant;
 
-use pencilpilot_native::shell::engine::tools::ShapeKind;
-use pencilpilot_native::shell::engine::{Engine, Phase, Sample};
-use pencilpilot_native::state::{Action, State, Tool};
+use krayumi_native::shell::engine::tools::ShapeKind;
+use krayumi_native::shell::engine::{Engine, Phase, Sample};
+use krayumi_native::state::{Action, State, Tool};
 
 const W: u32 = 1920;
 const H: u32 = 1080;
@@ -64,8 +64,8 @@ fn smp(x: f32, y: f32, ms: u32) -> Sample {
 impl Doc {
     fn new() -> Doc {
         let mut s = State::demo();
-        s.brush = 2; // Liner: solid, so the pixels are easy to read
-        s.brush_size = 8.0;
+        s.brush_id = "deevad-liner".into(); // Liner: solid, so the pixels are easy to read
+        s.set_brush_px(8.0);
         Doc {
             e: Engine::new(W, H),
             s,
@@ -237,9 +237,9 @@ fn fill_closes_small_gaps_but_not_big_ones() {
         d.outline([400.0, 300.0, 800.0, 600.0]);
         // a hole in the left edge: erase a band
         d.s.tool = Tool::Eraser;
-        d.s.brush_size = gap.max(2.0);
+        d.s.set_brush_px(gap.max(2.0));
         d.line((370.0, 450.0), (430.0, 450.0));
-        d.s.brush_size = 8.0;
+        d.s.set_brush_px(8.0);
         d.s.colour = CORAL;
         d.tool(Tool::Fill).click((600.0, 450.0));
         let out = d.px(200, 450);
@@ -460,8 +460,8 @@ fn transform_tool_moving_1200x800_of_strokes() {
     let mut problems = Vec::new();
     for (name, step) in [("whole", 4.0f32), ("fractional", 4.37)] {
         let mut d = Doc::new();
-        d.s.brush = 3; // Marker
-        d.s.brush_size = 14.0;
+        d.s.brush_id = "aotz-040-marker".into(); // Marker
+        d.s.set_brush_px(14.0);
         let mut y = 150.0;
         while y < 930.0 {
             d.line((370.0, y), (1550.0, y + 10.0));
@@ -740,18 +740,20 @@ fn the_canvas_menus_items_do_what_they_say() {
     );
     d.act("Deselect");
     // Guides, Snap, Symmetry change their state and the hint
-    let g = d.s.tooling.grid;
-    d.act("Guides");
-    assert_ne!(d.s.tooling.grid, g);
+    let g = d.s.tooling.grid();
+    d.act("Grid");
+    assert_ne!(d.s.tooling.grid(), g);
     d.act("Snap to guides");
     d.act("Symmetry");
-    assert_eq!(d.s.tooling.symmetry.name(), "Vertical");
+    assert_eq!(d.s.tooling.symmetry().name(), "Vertical");
     // symmetry: a stroke on the left paints its mirror on the right
     d.tool(Tool::Brush).line((300.0, 800.0), (400.0, 800.0));
     assert!(d.inked([1520, 790, 1620, 810]) > 200, "the mirror stroke");
     d.act("Symmetry: Off");
     // Select (marquee) snaps to the grid when the grid shows and snap is on
-    d.s.tooling.grid = true;
+    // (the current app's grid is an eighth of the canvas's shorter side: 64 px here)
+    d.s.tooling.guides.grid.on = true;
+    d.s.tooling.guides.grid.size = 64.0;
     d.s.tooling.snap = true;
     d.tool(Tool::Select).line((131.0, 131.0), (253.0, 250.0));
     assert_eq!(

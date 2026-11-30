@@ -1,5 +1,5 @@
 {
-	"name": "@pencilpilot/web",
+	"name": "@krayumi/web",
 	"version": "0.0.1",
 	"private": true,
 	"type": "module",
@@ -9,7 +9,7 @@
 	},
 	"scripts": {
 		"dev": "vite dev",
-		"build": "vite build && esbuild src/lib/server/lobby/socket.ts --bundle --platform=node --format=esm --packages=external --outfile=build/lobby-socket.js --log-level=warning",
+		"build": "vite build && esbuild src/lib/server/lobby/socket.ts --bundle --platform=node --format=esm --packages=external --outfile=build/lobby-socket.js --log-level=warning && esbuild src/lib/server/updates/http.ts --bundle --platform=node --format=esm --packages=external --outfile=build/updates.js --log-level=warning",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
@@ -49,13 +49,13 @@
 		"@node-rs/argon2": "^2.2.2",
 		"@oslojs/crypto": "^1.0.1",
 		"@oslojs/encoding": "^1.1.0",
-		"@pencilpilot/paint": "workspace:*",
-		"@pencilpilot/ui": "workspace:*",
+		"@krayumi/paint": "workspace:*",
+		"@krayumi/ui": "workspace:*",
 		"arctic": "^3.7.0",
 		"better-sqlite3": "^13.2.0",
 		"marked": "^18.2.1",
-		"pencilpilot-brush-wasm": "workspace:*",
-		"pencilpilot-grader-wasm": "workspace:*",
+		"krayumi-brush-wasm": "workspace:*",
+		"krayumi-grader-wasm": "workspace:*",
 		"ws": "^8.23.0"
 	}
 }

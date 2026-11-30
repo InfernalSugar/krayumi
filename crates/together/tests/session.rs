@@ -1,4 +1,4 @@
-//! Two apps drawing together over a real session (`pencilpilot-share`, no relay: on this
+//! Two apps drawing together over a real session (`krayumi-share`, no relay: on this
 //! computer only): the host's drawing reaches the joiner, the joiner's own layer reaches
 //! the host, and access asked for and given works, with the session's own member ids.
 
@@ -7,8 +7,8 @@ mod common;
 use std::time::Duration;
 
 use common::FakeCanvas;
-use pencilpilot_share::{Event, Identity, Invite, Relays, Session};
-use pencilpilot_together::{Out, Together};
+use krayumi_share::{Event, Identity, Invite, Relays, Session};
+use krayumi_together::{Out, Together};
 
 struct App {
     s: Session,
@@ -98,7 +98,8 @@ async fn two_apps_draw_together_over_a_real_session() {
 
     // Bo gets the project, and a layer of his own that Ana sees too
     until(&mut [&mut a, &mut b], |x| {
-        x[1].t.synced() && x[0].c.has("Bo’s layer")
+        // (synced, and nothing still waiting for a busy canvas: the snapshot's layers are in)
+        x[1].t.synced() && !x[1].t.waiting() && x[1].c.has("Sky") && x[0].c.has("Bo’s layer")
     })
     .await;
     let sky = b.c.by_name("Sky").id;

@@ -4,41 +4,234 @@
 //! Each piece lives in its own file and has one job: draw itself in its region from the
 //! [`State`], change the state, and push [`crate::state::Action`]s.
 
+pub mod adjust_ui;
+pub mod brushes_ui;
 pub mod canvas;
 pub mod dialog;
+pub mod dialogs;
 pub mod engine;
 pub mod export_ui;
+pub mod film_ui;
 pub mod header;
+pub mod home;
+pub mod kit;
 pub mod layout;
+pub mod lipsync_ui;
+pub mod palettes;
 pub mod panel;
+pub mod scenes_ui;
+#[cfg(test)]
+mod screens_tests;
 pub mod strips;
 pub mod together_ui;
 pub mod tools;
+pub mod update_ui;
 pub mod view;
 
-use pencilpilot_gpu::{Canvas, Compositor, DmabufImage, Gpu, Renderer2d};
-use pencilpilot_ui::ui::{Frame, Rect, Ui};
+use krayumi_gpu::{Canvas, Compositor, FrameImage, Gpu, Renderer2d};
+use krayumi_ui::ui::{Frame, Rect, Ui};
 
+use crate::shell::engine::files;
 use crate::state::State;
 
 /// One pass of the whole shell. Returns the quad index the canvas goes in front of, and the
 /// canvas's rectangle (logical pixels) inside its card.
 pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, Rect) {
-    let r = layout::regions(width, height, s.workspace);
+    let win = Rect::new(0.0, 0.0, width, height);
+    if s.home.shown {
+        // the start page instead of the studio (the project stays open behind it)
+        home::build(f, win, s);
+        dialogs::build(f, win, s);
+        files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
+        update_ui::card(f, win, s);
+        return (f.mark(), Rect::default());
+    }
+    let r = layout::regions_for(width, height, s.workspace, s.settings.left_handed);
     header::build(f, r.header, s);
     if let Some(tr) = r.tools {
         tools::build(f, tr, s);
     }
     // the canvas's card; the drawing goes in front of it, the rest in front of the drawing
     let canvas = canvas::card(f, r.canvas, s);
+    if std::mem::take(&mut s.home.fit_view) {
+        // (back from the start page: the project fills its card)
+        s.view.reset(canvas);
+    }
     let mark = f.mark();
+    // (where a swatch dragged from the panel lands)
+    s.panel.canvas = r.canvas;
+    // (the Adjust panel's keys before the canvas tools': Escape puts the adjustment back)
+    adjust_ui::keys(f, s);
     canvas::overlays(f, r.canvas, s);
+    adjust_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
     panel::build(f, r.panel, s);
     strips::build(f, r.strip, s);
     export_ui::build(f, s);
+    lipsync_ui::build(f, win, s);
+    film_ui::build(f, win, s);
     together_ui::build(f, s);
+    dialogs::build(f, win, s);
+    update_ui::card(f, win, s);
     (mark, canvas)
+}
+
+/// The state for one of the app's own windows, by name (`--render home`, `new`,
+/// `settings`, `about`, `licences`), as a screenshot shows it: the start page with what it
+/// lists (the folders `KRAYUMI_HOME` names, for screenshots), or the studio on the
+/// demo project with the window up. None for any other name.
+pub fn screen_state(name: &str) -> Option<State> {
+    let settings = crate::settings::load();
+    let mut s = match name {
+        "home" => State::start(settings),
+        "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
+        | "update" | "adjust" | "palettes" | "colour-flow" | "guides" | "text" | "film"
+        | "lipsync" => {
+            let mut s = State::demo();
+            s.settings = settings;
+            s
+        }
+        n if n.starts_with("brushes") => {
+            // the Draw workspace's Brushes tab: a category, a search, Favourites
+            let mut s = State::demo();
+            s.settings = settings;
+            s.workspace = crate::state::Workspace::Draw;
+            let p = &mut s.panel.picker;
+            match n {
+                "brushes-paint" => p.category = "paint".into(),
+                "brushes-search" => p.query = "ink".into(),
+                "brushes-favourites" => {
+                    p.category = "favourites".into();
+                    s.settings.favourite_brushes = [
+                        "deevad-2b-pencil",
+                        "pencilpilot-clean-up-pen",
+                        "aotz-040-marker",
+                        "deevad-airbrush",
+                        "pencilpilot-hair-strands",
+                        "aotz-011-oilbrush",
+                    ]
+                    .map(String::from)
+                    .into();
+                }
+                "brushes" => {}
+                _ => return None,
+            }
+            s
+        }
+        _ => return None,
+    };
+    s.home.wait();
+    match name {
+        "new" => {
+            s.dialogs.new_project.show(&s.settings);
+            s.dialogs.new_project.custom = true;
+        }
+        "settings" => s.dialogs.settings.open = true,
+        "settings-pen" | "settings-brushes" => {
+            s.dialogs.settings.open = true;
+            s.dialogs.settings.section = if name == "settings-pen" { 1 } else { 2 };
+        }
+        "about" => s.dialogs.about.open = true,
+        // two palettes, the second shown; the Colour workspace's fill settings
+        "palettes" | "colour-flow" => {
+            crate::shell::palettes::show(&mut s);
+            crate::shell::palettes::apply(&mut s, "Palette: new Hero");
+            for c in [
+                [0.95, 0.8, 0.7, 1.0],
+                [0.8, 0.6, 0.5, 1.0],
+                [0.2, 0.15, 0.1, 1.0],
+            ] {
+                s.colour = c;
+                crate::shell::palettes::apply(&mut s, "Palette: add");
+            }
+            if name == "colour-flow" {
+                s.workspace = crate::state::Workspace::Colour;
+                s.tool = crate::state::Tool::Fill;
+                s.actions
+                    .push(crate::state::Action::Other("Fill settings".into()));
+            }
+        }
+        // the Film dialog; the Lip-sync dialog (on the demo's line of dialogue)
+        "film" => {
+            s.film = Some(crate::shell::engine::film::FilmUi {
+                kind: 1,
+                format: 0,
+                seconds: 15.0,
+                speed: 2.0,
+                half: false,
+                pictures: 128,
+                strokes: 42,
+                drawn_seconds: 95.0,
+                progress: Some((40, 120)),
+                note: String::new(),
+            });
+        }
+        "lipsync" => {
+            let layer = s.sheet.tracks.first().map_or(1, |t| t.layer);
+            s.lipsync = Some(crate::shell::engine::lipsync::LipSyncUi {
+                clip: 0,
+                layer,
+                dialog: "Where did you put the fox?".into(),
+                english: true,
+                step: 2,
+                lead: 0,
+                to_end: false,
+                progress: None,
+                error: String::new(),
+                rhubarb: true,
+            });
+        }
+        // the Text settings
+        "text" => {
+            s.workspace = crate::state::Workspace::Draw;
+            // (the tool the Draw workspace comes back to)
+            s.tools
+                .remember(crate::state::Workspace::Draw, crate::state::Tool::Text);
+            s.actions
+                .push(crate::state::Action::Other("Text settings".into()));
+        }
+        // radial symmetry of 8 about a moved centre, a 2-point perspective, thirds
+        "guides" => {
+            let g = &mut s.tooling.guides;
+            g.symmetry.mode = "radial".into();
+            g.symmetry.n = 8.0;
+            g.symmetry.c = [700.0, 400.0];
+            g.composition.preset = "thirds".into();
+            s.tooling.guides_for = (1920, 1080);
+        }
+        // the Adjust panel, on Curves
+        "adjust" => {
+            s.adjust = Some(crate::shell::engine::adjust::AdjustUi {
+                kind: 1,
+                curves: [
+                    vec![(0.0, 0.0), (0.3, 0.2), (0.7, 0.85), (1.0, 1.0)],
+                    vec![(0.0, 0.0), (1.0, 1.0)],
+                    vec![(0.0, 0.0), (1.0, 1.0)],
+                    vec![(0.0, 0.0), (1.0, 1.0)],
+                ],
+                ..Default::default()
+            });
+        }
+        // the update's corner card, a new version offered
+        "update" => {
+            s.update.can_install = true;
+            s.update.notes = true;
+            s.update.now = crate::update::Stage::Offered(crate::update::Offer {
+                version: "0.9.0-beta.2".into(),
+                notes: "Faster heavy brushes. The timeline's frame tools.".into(),
+                package: Some(crate::update::Package {
+                    signature: String::new(),
+                    url: String::new(),
+                }),
+            });
+        }
+        "licences" => {
+            s.dialogs.about.open = true;
+            s.dialogs.about.licences = true;
+        }
+        _ => {}
+    }
+    Some(s)
 }
 
 /// The shell drawn off-screen at `width` × `height` (logical) and `scale`, as PNG: for
@@ -53,6 +246,9 @@ pub fn render_png(
     let gpu = Gpu::new()?;
     let mut r = Renderer2d::new(&gpu)?;
     let mut ui = Ui::new(scale);
+    let dark = dark_theme(&s.settings, None);
+    krayumi_ui::theme::set_dark(dark);
+    ui.theme = krayumi_ui::theme::Theme::of(dark);
     ui.text.wait_for_fonts();
     let (w, h) = (width as f32, height as f32);
     let mut mark = 0;
@@ -60,16 +256,31 @@ pub fn render_png(
     let mut e = engine::Engine::new(s.view.doc_w, s.view.doc_h);
     // the engine sets up the layers, drawings and thumbnails on its first tick
     e.tick(s, std::time::Instant::now());
+    // (a picture of a screen asks nothing: no recovery offered over it)
+    if !s.home.shown {
+        s.project.asking = None;
+    }
     ui.pass(&mut r, w, h, |f| {
         (mark, canvas_rect) = build(f, s, w, h);
     });
-    // settled: what every piece shows after the first pass's changes
+    // settled: what every piece shows after the first pass's changes (and the brushes'
+    // pictures, drawn off the thread, once they're in)
+    let t0 = std::time::Instant::now();
+    loop {
+        ui.pass(&mut r, w, h, |f| {
+            (mark, canvas_rect) = build(f, s, w, h);
+        });
+        if !engine::brushes::preview::pending() || t0.elapsed().as_secs() > 60 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
     ui.pass(&mut r, w, h, |f| {
         (mark, canvas_rect) = build(f, s, w, h);
     });
     let quads = ui.shown().to_vec();
     let (fw, fh) = ((w * scale).round() as u32, (h * scale).round() as u32);
-    let frame = DmabufImage::new(&gpu, fw, fh, &[])?;
+    let frame = FrameImage::offscreen(&gpu, fw, fh)?;
     // the document, as the engine shows it
     let mut canvas = Canvas::new(&gpu, s.view.doc_w, s.view.doc_h)?;
     match e.picture(s) {
@@ -118,6 +329,7 @@ fn sync_moving(
         w: f.w,
         h: f.h,
         m: f.m,
+        shape: f.shape,
     });
     let moved = now != s.moving;
     s.moving = now;
@@ -134,18 +346,88 @@ fn sync_moving(
     Ok(moved)
 }
 
+/// The picture a dissolve holds while the whole scene plays, on the GPU (made again when
+/// another is held; let go when none is).
+fn sync_held(
+    gpu: &Gpu,
+    s: &State,
+    tex: &mut Option<(Canvas, u64)>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    match s.cuts.fx.as_ref().and_then(|fx| fx.held.as_ref()) {
+        Some((h, _)) if tex.as_ref().is_some_and(|(_, k)| *k == h.key) => {}
+        Some((h, _)) => {
+            let mut c = Canvas::new(gpu, h.w.max(1), h.h.max(1))?;
+            c.upload_all(&h.rgba);
+            *tex = Some((c, h.key));
+        }
+        None if !s.playing => *tex = None,
+        None => {}
+    }
+    Ok(())
+}
+
+/// What the update's card (or About) asked, carried out.
+fn carry_out_update(s: &mut State, u: &mut crate::update::Updater, ask: update_ui::UpdateAsk) {
+    use crate::update::Stage;
+    use update_ui::UpdateAsk::*;
+    match ask {
+        Check => {
+            s.update.checked = Some("Looking…".into());
+            u.check(&s.settings.skip_version, true);
+        }
+        Install => {
+            let offer = match &s.update.now {
+                Stage::Offered(o) => Some(o.clone()),
+                Stage::Failed { offer, .. } => offer.clone(),
+                _ => None,
+            };
+            if let Some(o) = offer {
+                s.update.now = Stage::Downloading {
+                    offer: o.clone(),
+                    got: 0,
+                    total: None,
+                };
+                u.install(o);
+            }
+        }
+        Download => {
+            // the website's page, in the browser (never in a check)
+            if std::env::var_os("KRAYUMI_NO_SYSTEM_WINDOWS").is_none() {
+                let _ = std::process::Command::new("xdg-open")
+                    .arg("https://krayumi.com/download")
+                    .spawn();
+            }
+            s.update.hidden = true;
+        }
+        Later => s.update.hidden = true,
+        Skip => {
+            if let Stage::Offered(o) = &s.update.now {
+                s.settings.skip_version = o.version.clone();
+            }
+            s.update.now = Stage::None;
+        }
+        Restart => {
+            s.update.restarting = true;
+            // "Save first?" as quitting asks; the app closes (and the new one starts) once
+            // it's answered
+            s.actions
+                .push(crate::state::Action::File(engine::files::RESTART.into()));
+        }
+    }
+}
+
 /// The layers' compositor on the GPU for a `w` × `h` document (none if the GPU can't make
-/// one: the CPU composites then). It may take up to `PENCILPILOT_GPU_LAYERS_MB` of GPU memory,
+/// one: the CPU composites then). It may take up to `KRAYUMI_GPU_LAYERS_MB` of GPU memory,
 /// its tiles and buffers together (920 MiB if not set: the whole app stays under 1 GiB).
 fn compositor(gpu: &Gpu, w: u32, h: u32) -> Option<Compositor> {
-    let mb: u64 = std::env::var("PENCILPILOT_GPU_LAYERS_MB")
+    let mb: u64 = std::env::var("KRAYUMI_GPU_LAYERS_MB")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(920);
     match Compositor::new(gpu, w, h, brush::srgb_table(), mb << 20) {
         Ok(c) => Some(c),
         Err(err) => {
-            eprintln!("pencilpilot: layers composited on the CPU ({err})");
+            eprintln!("krayumi: layers composited on the CPU ({err})");
             None
         }
     }
@@ -201,6 +483,47 @@ fn upload_picture(
     }
 }
 
+/// Whether the interface is dark: Settings' theme, or as the system is (`system`: what it
+/// says, when known).
+pub fn dark_theme(s: &crate::settings::Settings, system: Option<bool>) -> bool {
+    match s.theme {
+        crate::settings::Theme::Light => false,
+        crate::settings::Theme::Dark => true,
+        crate::settings::Theme::System => system.unwrap_or(false),
+    }
+}
+
+/// Settings the interface keeps in its own places: the name others see (the Draw together
+/// dialog's field), both ways. (`kept`: the settings as last kept, to tell which side
+/// changed.)
+pub fn sync_settings(s: &mut State, kept: &crate::settings::Settings) {
+    // the onion skin on or off (O) is kept as the current app keeps it
+    s.settings.onion.on = s.onion;
+    if s.settings.share_name != kept.share_name {
+        s.together.name = s.settings.share_name.clone();
+    } else {
+        let name = s.together.name.trim();
+        if !name.is_empty() && name != s.settings.share_name {
+            s.settings.share_name = name.chars().take(40).collect();
+        }
+    }
+}
+
+/// The interface's quads with the brush's outline over them (none: as they are).
+fn with_cursor(
+    shown: &[krayumi_gpu::Quad],
+    cursor: Vec<krayumi_gpu::Quad>,
+) -> std::borrow::Cow<'_, [krayumi_gpu::Quad]> {
+    if cursor.is_empty() {
+        std::borrow::Cow::Borrowed(shown)
+    } else {
+        let mut v = Vec::with_capacity(shown.len() + cursor.len());
+        v.extend_from_slice(shown);
+        v.extend(cursor);
+        std::borrow::Cow::Owned(v)
+    }
+}
+
 /// What a held mouse button or pen is doing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Drag {
@@ -211,6 +534,9 @@ enum Drag {
     Pan(f32, f32),
     /// turning the view: the pointer's angle about the card's centre
     Rotate(f32),
+    /// sizing the brush (Ctrl+Alt+drag, Alt+right-drag): where the pointer was pressed
+    /// (screen, logical) and the size then
+    Size(f32, f32, f32),
 }
 
 /// Whether a press on the canvas moves the view rather than using the tool.
@@ -235,6 +561,99 @@ pub struct RunOptions {
     pub together: Option<engine::together::net::Start>,
     /// the name others see in a session
     pub name: Option<String>,
+    /// a check that starts on the start page (checks otherwise start on the demo project)
+    pub start_page: bool,
+}
+
+/// A pointer event moved from the window's logical pixels into the interface's (Settings'
+/// size of everything: the interface is laid out `k` times as big).
+fn to_shell(ev: krayumi_window::InputEvent, k: f64) -> krayumi_window::InputEvent {
+    use krayumi_window::{InputEvent, PointerEvent};
+    if k == 1.0 {
+        return ev;
+    }
+    match ev {
+        InputEvent::Pointer(PointerEvent::Move { x, y, time_ms }) => {
+            InputEvent::Pointer(PointerEvent::Move {
+                x: x / k,
+                y: y / k,
+                time_ms,
+            })
+        }
+        InputEvent::Pointer(PointerEvent::Enter { x, y }) => {
+            InputEvent::Pointer(PointerEvent::Enter { x: x / k, y: y / k })
+        }
+        InputEvent::Pointer(PointerEvent::Button {
+            button,
+            pressed,
+            x,
+            y,
+            time_ms,
+        }) => InputEvent::Pointer(PointerEvent::Button {
+            button,
+            pressed,
+            x: x / k,
+            y: y / k,
+            time_ms,
+        }),
+        InputEvent::Pointer(PointerEvent::Scroll {
+            dx,
+            dy,
+            wheel,
+            x,
+            y,
+            time_ms,
+        }) => InputEvent::Pointer(PointerEvent::Scroll {
+            dx,
+            dy,
+            wheel,
+            x: x / k,
+            y: y / k,
+            time_ms,
+        }),
+        InputEvent::Pen(mut p) => {
+            p.sample.x /= k;
+            p.sample.y /= k;
+            InputEvent::Pen(p)
+        }
+        other => other,
+    }
+}
+
+/// The state a run starts with: the start page (or the last project, if Settings says so),
+/// a project named on the command line, or for checks the demo project as before.
+pub fn first_state(opts: &RunOptions, check: bool) -> State {
+    let settings = if check {
+        // (checks run on the defaults: what's measured doesn't follow someone's settings)
+        crate::settings::Settings::default()
+    } else {
+        crate::settings::load()
+    };
+    let mut s = if let Some(p) = &opts.open {
+        let mut s = State::blank(settings);
+        s.project.startup = Some(std::path::PathBuf::from(p));
+        s
+    } else if check && !opts.start_page {
+        let mut s = State::demo();
+        s.settings = settings;
+        s
+    } else if settings.reopen_last
+        && !check
+        && let Some(last) = files::recent::load().into_iter().next()
+    {
+        let mut s = State::blank(settings);
+        s.project.startup = Some(last);
+        s
+    } else {
+        State::start(settings)
+    };
+    if let Some(w) = opts.workspace {
+        s.workspace = w;
+    }
+    if check {
+        engine::brushes::check_override(&mut s);
+    }
+    s
 }
 
 /// A frame drawn, for `--stats`.
@@ -277,23 +696,53 @@ struct FrameRec {
 
 pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let (quit_after, stats) = (opts.quit_after, opts.stats.as_deref());
-    use pencilpilot_window::{InputEvent, PenPhase, PointerEvent, Window};
+    use krayumi_window::{InputEvent, PenPhase, PointerEvent, Window};
 
     use crate::state::Action;
     let started = std::time::Instant::now();
     let mut first_shown: Option<f64> = None;
     let (mut presented, mut drawn) = (0u64, 0u64);
+    let check = quit_after.is_some() || stats.is_some();
+    let mut s = first_state(&opts, check);
+    // (the start page's lists are read meanwhile, off this thread)
     let gpu = Gpu::new()?;
-    let mut win = Window::new(&gpu, "PencilPilot")?;
+    // the window's size as it last closed (checks: the default, as before)
+    let place = (!check)
+        .then(crate::settings::WindowPlace::load)
+        .flatten()
+        .unwrap_or_default();
+    let mut win = Window::open(
+        &gpu,
+        krayumi_window::Options {
+            title: "Krayumi".into(),
+            app_id: crate::paths::APP_ID.into(),
+            size: (place.width, place.height),
+            maximized: place.maximized,
+        },
+    )?;
     // the close button asks (unsaved changes): the app closes when it's ready
     win.ask_before_closing();
+    // updates from the website (not a development build, not a check; KRAYUMI_UPDATES_URL
+    // points it at another site)
+    let mut updater = {
+        let url = std::env::var("KRAYUMI_UPDATES_URL").ok();
+        (!check && (crate::update::Updater::wanted() || url.is_some())).then(|| {
+            crate::update::Updater::start(url.unwrap_or(crate::update::CHANNEL_URL.into()))
+        })
+    };
+    s.update.can_install = crate::update::appimage().is_some();
     let mut r = Renderer2d::new(&gpu)?;
-    let mut ui = Ui::new(win.scale() as f32);
-    let mut s = State::demo();
-    s.project.startup = opts.open.as_ref().map(std::path::PathBuf::from);
-    if let Some(w) = opts.workspace {
-        s.workspace = w;
-    }
+    let mut ui = Ui::new(win.scale() as f32 * s.settings.ui_scale);
+    // the theme: as Settings says, or as the system is (asked off this thread; light
+    // until it answers)
+    let system_dark = engine::files::listing::Pending::start(dialog::prefers_dark);
+    let mut system: Option<bool> = None;
+    let mut dark = dark_theme(&s.settings, system);
+    krayumi_ui::theme::set_dark(dark);
+    ui.theme = krayumi_ui::theme::Theme::of(dark);
+    // the settings as last kept (a change is kept, and applied, at once)
+    let mut kept = s.settings.clone();
+    let mut full_screen = false;
     let mut canvas: Option<Canvas> = None;
     // how long the last frames playback moved on took to make, ns
     let mut play_work: std::collections::VecDeque<u64> = std::collections::VecDeque::new();
@@ -309,11 +758,12 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let mut resized_now = false;
     // what the input since the last frame did: moved the view / reached the engine
     let (mut view_moved, mut drew) = (false, false);
-    let mut pacer =
-        pencilpilot_window::pace::Pacer::new(std::env::var_os("PP_DRAW_AT_ONCE").is_some());
-    let mut plan: Option<pencilpilot_window::pace::Plan> = None;
+    let mut pacer = krayumi_window::pace::Pacer::new(std::env::var_os("PP_DRAW_AT_ONCE").is_some());
+    let mut plan: Option<krayumi_window::pace::Plan> = None;
     // the moving pixels' picture, and which lift it holds
     let mut float_tex: Option<(Canvas, u64)> = None;
+    // the picture a dissolve holds while the whole scene plays (the second picture then)
+    let mut held_tex: Option<(Canvas, u64)> = None;
     let (mut oldest_input, mut events): (Option<(u32, u64)>, u32) = (None, 0);
     let mut eng: Option<engine::Engine> = None;
     let mut mark = 0;
@@ -322,8 +772,17 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let (mut dirty, mut canvas_dirty) = (true, false);
     // what a held button or pen is doing; Space and Shift held
     let mut drag = Drag::None;
-    let (mut space, mut shift, mut alt) = (false, false, false);
+    let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
+    // R held: flipping (let go: back)
+    let mut flip_held = false;
+    // where the pointer (or the pen) is over the window, for the brush's outline: drawn in
+    // the frame with the newest input; moved since the last frame
+    let mut cursor_at: Option<(f32, f32)> = None;
+    let mut cursor_moved = false;
     let deadline = quit_after.map(|s| started + std::time::Duration::from_secs_f64(s));
+    // when the last frame was handed over, and the planned start last slept until
+    let mut handed_at = 0u64;
+    let mut slept_for: Option<u64> = None;
     while win.is_open() && deadline.is_none_or(|d| std::time::Instant::now() < d) {
         // playback goes by when frames are shown: a frame started now shows after about
         // `show_delay`; half a refresh more picks the refresh nearest each frame's time.
@@ -333,28 +792,34 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         // at a moment shows at the first refresh after the compositor's own delay, on
         // average that delay and half a refresh later, which is what's measured; handed
         // over that long before its time it shows on the refresh nearest its time)
-        let lead_ns = match (s.playing, shown_delay.len()) {
-            (true, n) if n > 0 => shown_delay.iter().sum::<u64>() / n as u64,
-            // (nothing measured yet: half a refresh, the delay with no compositor latency)
-            (true, _) => pacer.refresh_ns() / 2,
-            (false, _) => {
-                pacer.show_delay_ns(pencilpilot_window::clock::now_ns()) + pacer.refresh_ns() / 2
-            }
+        // (the lead for playing or not: worked out again in the pass Play starts in, so the
+        // play's clock and its first frame go by the lead its frames are made with)
+        let leads = |playing: bool| {
+            let lead_ns = match (playing, shown_delay.len()) {
+                (true, n) if n > 0 => shown_delay.iter().sum::<u64>() / n as u64,
+                // (nothing measured yet: half a refresh, the delay with no compositor latency)
+                (true, _) => pacer.refresh_ns() / 2,
+                (false, _) => {
+                    pacer.show_delay_ns(krayumi_window::clock::now_ns()) + pacer.refresh_ns() / 2
+                }
+            };
+            let lead_shown = std::time::Duration::from_nanos(lead_ns);
+            let ahead = if playing {
+                // (the slowest recent one and half again: a busy GPU makes some slower; at
+                // most 20 ms, half a frame of a 24 fps cut)
+                // (the 90th percentile of the recent ones: one hitch mustn't hold every frame
+                // after it back by 20 ms)
+                let mut w: Vec<u64> = play_work.iter().copied().collect();
+                w.sort_unstable();
+                let most = w.get(w.len() * 9 / 10).copied().unwrap_or(2_000_000);
+                std::time::Duration::from_nanos((most * 3 / 2 + 500_000).min(20_000_000))
+            } else {
+                std::time::Duration::ZERO
+            };
+            (lead_shown, lead_shown + ahead)
         };
-        let lead_shown = std::time::Duration::from_nanos(lead_ns);
-        let ahead = if s.playing {
-            // (the slowest recent one and half again: a busy GPU makes some slower; at most
-            // 20 ms, half a frame of a 24 fps cut)
-            // (the 90th percentile of the recent ones: one hitch mustn't hold every frame
-            // after it back by 20 ms)
-            let mut w: Vec<u64> = play_work.iter().copied().collect();
-            w.sort_unstable();
-            let most = w.get(w.len() * 9 / 10).copied().unwrap_or(2_000_000);
-            std::time::Duration::from_nanos((most * 3 / 2 + 500_000).min(20_000_000))
-        } else {
-            std::time::Duration::ZERO
-        };
-        let lead = lead_shown + ahead;
+        let was_playing = s.playing;
+        let (mut lead_shown, mut lead) = leads(s.playing);
         if !win.wants_frame() || !(dirty || canvas_dirty) {
             // nothing to draw: the drawings of the frames around go up to the GPU meanwhile
             // (not while input comes in: scrubbing, drawing; playing, until the next frame)
@@ -385,7 +850,15 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                     t
                 }
             });
-            let next = [ui.next_pass_at(), deadline, tick]
+            // (the updater's look or download under way: its answer read soon)
+            let updates = updater.as_ref().and_then(|u| {
+                if u.waiting() {
+                    Some(std::time::Instant::now() + std::time::Duration::from_millis(250))
+                } else {
+                    u.next_at()
+                }
+            });
+            let next = [ui.next_pass_at(), deadline, tick, updates]
                 .into_iter()
                 .flatten()
                 .min();
@@ -394,7 +867,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                     let ns = at
                         .saturating_duration_since(std::time::Instant::now())
                         .as_nanos() as u64;
-                    win.wait_until(pencilpilot_window::clock::now_ns() + ns)?;
+                    win.wait_until(krayumi_window::clock::now_ns() + ns)?;
                     dirty = true;
                 }
                 None => win.wait()?,
@@ -406,6 +879,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         macro_rules! read_input {
             () => {
                 for ev in win.take_input() {
+                    let ev = to_shell(ev, s.settings.ui_scale as f64);
                     dirty = true;
                     let t = match &ev {
                         InputEvent::Pointer(
@@ -421,7 +895,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                         last_input = std::time::Instant::now();
                         ui.active();
                         events += 1;
-                        oldest_input.get_or_insert((t, pencilpilot_window::clock::now_ns()));
+                        oldest_input.get_or_insert((t, krayumi_window::clock::now_ns()));
                     }
                     // a press here goes to the engine (its tool), not the interface
                     let engine_here = |x: f64, y: f64, s: &State, ui: &Ui| {
@@ -459,7 +933,16 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                     match ev {
                         InputEvent::Pointer(PointerEvent::Move { x, y, time_ms }) => {
                             pointer_at(&mut s, x, y);
+                            cursor_at = Some((x as f32, y as f32));
+                            cursor_moved = true;
                             match drag {
+                                Drag::Size(x0, _, from) => {
+                                    s.brush_scale = engine::brushes::size_dragged(
+                                        from,
+                                        x as f32 - x0,
+                                        s.settings.max_brush_size,
+                                    );
+                                }
                                 Drag::Engine => {
                                     if let Some(e) = &mut eng {
                                         let p = sample(&s, x, y, 0.5, (0.0, 0.0), time_ms);
@@ -483,10 +966,14 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             }
                         }
                         InputEvent::Pointer(PointerEvent::Enter { x, y }) => {
+                            cursor_at = Some((x as f32, y as f32));
+                            cursor_moved = true;
                             ui.pointer_moved(x as f32, y as f32)
                         }
                         InputEvent::Pointer(PointerEvent::Leave) => {
                             s.together.pointer = None;
+                            cursor_at = None;
+                            cursor_moved = true;
                             ui.pointer_left()
                         }
                         InputEvent::Pointer(PointerEvent::Button {
@@ -497,7 +984,18 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             time_ms,
                         }) => {
                             let middle = button == 0x112;
-                            if pressed && view_here(x, y, &ui) && (middle || moves_view(&s, space))
+                            if pressed
+                                && !middle
+                                && ctrl
+                                && alt
+                                && engine::Engine::paints(&s)
+                                && engine_here(x, y, &s, &ui)
+                            {
+                                // Ctrl+Alt+drag: the brush's size, watching its outline
+                                drag = Drag::Size(x as f32, y as f32, s.brush_scale);
+                            } else if pressed
+                                && view_here(x, y, &ui)
+                                && (middle || moves_view(&s, space))
                             {
                                 drag = if shift && !middle {
                                     let c = (cr.x + cr.w / 2.0, cr.y + cr.h / 2.0);
@@ -508,7 +1006,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             } else if pressed && !middle && engine_here(x, y, &s, &ui) {
                                 if let Some(e) = &mut eng {
                                     let p = sample(&s, x, y, 0.5, (0.0, 0.0), time_ms);
-                                    (s.tooling.shift, s.tooling.alt) = (shift, alt);
+                                    (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
+                                        (shift, alt, ctrl);
                                     e.pointer(&mut s, engine::Phase::Down, p);
                                     drew = true;
                                     drag = Drag::Engine;
@@ -528,23 +1027,50 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                         }
                         InputEvent::Pointer(PointerEvent::Button {
                             button: 0x111,
-                            pressed: true,
+                            pressed,
                             x,
                             y,
                             ..
                         }) => {
-                            ui.pointer_moved(x as f32, y as f32);
-                            ui.pointer_context();
+                            if pressed
+                                && alt
+                                && engine::Engine::paints(&s)
+                                && engine_here(x, y, &s, &ui)
+                            {
+                                // Alt + right-drag: the brush's size, as Ctrl+Alt + drag
+                                drag = Drag::Size(x as f32, y as f32, s.brush_scale);
+                            } else if !pressed && matches!(drag, Drag::Size(..)) {
+                                drag = Drag::None;
+                            } else if pressed {
+                                ui.pointer_moved(x as f32, y as f32);
+                                ui.pointer_context();
+                            }
                         }
                         InputEvent::Pointer(PointerEvent::Scroll {
-                            dy, x, y, wheel, ..
+                            dx,
+                            dy,
+                            x,
+                            y,
+                            wheel,
+                            ..
                         }) => {
-                            // over the drawing the wheel zooms (Ctrl too: a touchpad's pinch); the
-                            // interface's scroll areas take it everywhere else
+                            // over the drawing the wheel moves the view, or zooms (Settings;
+                            // Ctrl zooms either way: a touchpad's pinch too); the interface's
+                            // scroll areas take it everywhere else
                             if view_here(x, y, &ui) {
-                                let steps = if wheel { dy / 10.0 } else { dy / 40.0 };
-                                let factor = 1.2f32.powf(-steps as f32);
-                                s.view.zoom_at(cr, (x as f32, y as f32), factor);
+                                let set = &s.settings;
+                                if set.wheel == crate::settings::Wheel::Zoom || ctrl {
+                                    let steps = if wheel { dy / 10.0 } else { dy / 40.0 };
+                                    let factor = 1.2f32.powf(-steps as f32 * set.zoom_speed);
+                                    let at = if set.zoom_to_pointer {
+                                        (x as f32, y as f32)
+                                    } else {
+                                        (cr.x + cr.w / 2.0, cr.y + cr.h / 2.0)
+                                    };
+                                    s.view.zoom_at(cr, at, factor);
+                                } else {
+                                    s.view.pan_by(-dx as f32, -dy as f32);
+                                }
                                 view_moved = true;
                             } else {
                                 ui.pointer_moved(x as f32, y as f32);
@@ -554,9 +1080,31 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                         InputEvent::Pen(p) => {
                             let (x, y) = (p.sample.x, p.sample.y);
                             pointer_at(&mut s, x, y);
-                            let tilt = (p.sample.tilt_x / 90.0, p.sample.tilt_y / 90.0);
+                            cursor_at =
+                                (p.phase != PenPhase::Leave).then_some((x as f32, y as f32));
+                            cursor_moved = true;
+                            // (Settings: the pen's pressure and tilt can be left out)
+                            // (through Pen feel's curve, as the current app's `pressureOf`)
+                            let (tilt, pressure) = if s.settings.pen_pressure {
+                                (
+                                    (p.sample.tilt_x / 90.0, p.sample.tilt_y / 90.0),
+                                    engine::brushes::pressure_curve(
+                                        p.sample.pressure,
+                                        s.settings.pressure_firmness,
+                                    ),
+                                )
+                            } else {
+                                ((0.0, 0.0), 0.5)
+                            };
                             let down = p.phase == PenPhase::Down && p.buttons == 0;
-                            if down && view_here(x, y, &ui) && moves_view(&s, space) {
+                            if down
+                                && ctrl
+                                && alt
+                                && engine::Engine::paints(&s)
+                                && engine_here(x, y, &s, &ui)
+                            {
+                                drag = Drag::Size(x as f32, y as f32, s.brush_scale);
+                            } else if down && view_here(x, y, &ui) && moves_view(&s, space) {
                                 drag = Drag::Pan(x as f32, y as f32);
                             } else if down && engine_here(x, y, &s, &ui) {
                                 drag = Drag::Engine;
@@ -575,8 +1123,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                             PenPhase::Move => engine::Phase::Move,
                                             _ => engine::Phase::Up,
                                         };
-                                        let smp =
-                                            sample(&s, x, y, p.sample.pressure, tilt, p.time_ms);
+                                        let smp = sample(&s, x, y, pressure, tilt, p.time_ms);
                                         if phase == engine::Phase::Down {
                                             (s.tooling.shift, s.tooling.alt) = (shift, alt);
                                         }
@@ -596,6 +1143,17 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                     drag = Drag::None
                                 }
                                 (Drag::Pan(..), PenPhase::Down) => {}
+                                (Drag::Size(x0, _, from), PenPhase::Move) => {
+                                    s.brush_scale = engine::brushes::size_dragged(
+                                        from,
+                                        x as f32 - x0,
+                                        s.settings.max_brush_size,
+                                    );
+                                }
+                                (Drag::Size(..), PenPhase::Up | PenPhase::Leave) => {
+                                    drag = Drag::None
+                                }
+                                (Drag::Size(..), PenPhase::Down) => {}
                                 _ => {
                                     // the interface: the pen's side button right-clicks
                                     ui.pointer_moved(x as f32, y as f32);
@@ -621,6 +1179,33 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             if k.name.starts_with("Alt") {
                                 alt = k.pressed;
                             }
+                            if k.name.starts_with("Control") {
+                                ctrl = k.pressed;
+                            }
+                            // flipping, as animators flip paper: R held (Shift+R: the keys and
+                            // breakdowns); let go, back (not while typing, not with Ctrl or Alt)
+                            if k.name.eq_ignore_ascii_case("r")
+                                && !ui.typing()
+                                && !k.mods.ctrl
+                                && !k.mods.alt
+                            {
+                                if k.pressed && !flip_held {
+                                    flip_held = true;
+                                    s.actions.push(Action::Other(
+                                        if k.mods.shift {
+                                            engine::frames::ops::FLIP_KEYS
+                                        } else {
+                                            engine::frames::ops::FLIP
+                                        }
+                                        .into(),
+                                    ));
+                                } else if !k.pressed && flip_held {
+                                    flip_held = false;
+                                    s.actions
+                                        .push(Action::Other(engine::frames::ops::FLIP_END.into()));
+                                }
+                                continue;
+                            }
                             if !k.pressed {
                                 continue;
                             }
@@ -630,6 +1215,16 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 win.request_paste();
                                 continue;
                             }
+                            // Ctrl+V with another app's picture on the clipboard: it's pasted
+                            // as a new layer (as the current app's paste)
+                            if k.mods.ctrl
+                                && !k.mods.shift
+                                && k.name.eq_ignore_ascii_case("v")
+                                && win.clipboard_has_picture()
+                                && win.request_picture()
+                            {
+                                continue;
+                            }
                             if k.mods.ctrl && k.name.eq_ignore_ascii_case("z") {
                                 s.actions.push(if k.mods.shift {
                                     Action::Redo
@@ -637,22 +1232,37 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                     Action::Undo
                                 });
                             }
-                            ui.key(pencilpilot_ui::ui::Key {
+                            ui.key(krayumi_ui::ui::Key {
                                 name: k.name.clone(),
                                 text: k.text.clone(),
                                 ctrl: k.mods.ctrl,
                                 shift: k.mods.shift,
+                                alt: k.mods.alt,
                             });
+                        }
+                        InputEvent::PastePicture(bytes) => {
+                            if let Some(e) = &mut eng {
+                                engine::files::import_bytes(e, bytes);
+                            }
+                        }
+                        InputEvent::Dropped { paths, .. } => {
+                            if let Some(e) = &mut eng
+                                && !engine::files::dropped(e, &mut s, paths)
+                            {
+                                s.project.note =
+                                    "Drop a picture, a project or brush files here.".into();
+                            }
                         }
                         InputEvent::Paste(text) => {
                             // (one line: a code or a name)
                             let line = text.lines().map(str::trim).find(|l| !l.is_empty());
                             if let Some(line) = line {
-                                ui.key(pencilpilot_ui::ui::Key {
+                                ui.key(krayumi_ui::ui::Key {
                                     name: "paste".into(),
                                     text: Some(line.to_string()),
                                     ctrl: false,
                                     shift: false,
+                                    alt: false,
                                 });
                             }
                         }
@@ -667,6 +1277,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             dirty |= sync_moving(&gpu, e, &mut s, &mut float_tex)?;
         }
         // time: playback
+        if s.playing != was_playing {
+            (lead_shown, lead) = leads(s.playing);
+        }
         if let Some(e) = &mut eng
             && e.tick(&mut s, std::time::Instant::now() + lead)
         {
@@ -702,7 +1315,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             continue;
         }
         // drawn late: just before the refresh it's for, with the newest input
-        let now = pencilpilot_window::clock::now_ns();
+        let now = krayumi_window::clock::now_ns();
         if (view_moved && !drew) || s.playing {
             // only the view moved: drawn at once (drawing late is for the pen's newest
             // sample; for zooming it only risks a missed refresh); playing, the same (frames
@@ -715,26 +1328,50 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             && now < p.draw_at
         {
             win.wait_until(p.draw_at)?;
+            slept_for = Some(p.draw_at);
             continue;
         }
-        // (from when it was meant to start: waking late under load counts too)
-        let woke = pencilpilot_window::clock::now_ns();
+        // (from when it was meant to start, if it slept till then: waking late under load counts
+        // too; a frame drawn because input came after its planned start counts from now: from
+        // the planned start, scrubbing at 60 Hz (keys at any moment) had counted most of a
+        // refresh, the margin had grown to it, and the pen's first strokes after were drawn a
+        // refresh early)
+        let woke = krayumi_window::clock::now_ns();
         let asked = win.frame_asked_at();
-        let work_from = plan.map_or(woke, |p| p.draw_at.min(woke));
+        let work_from = match plan {
+            // (slept until it was due: waking late counts)
+            Some(p) if slept_for == Some(p.draw_at) => p.draw_at.max(handed_at).min(woke),
+            // (drawn now because input came after the planned start: from now)
+            _ => woke,
+        };
+        slept_for = None;
         let (lw, lh) = win.logical_size();
-        ui.scale = win.scale() as f32;
-        let (w, h) = (lw as f32, lh as f32);
+        // (Settings' size of everything: laid out smaller, drawn bigger)
+        let k = s.settings.ui_scale;
+        ui.scale = win.scale() as f32 * k;
+        ui.tooltips = s.settings.tooltips;
+        if let Some(d) = system_dark.take() {
+            system = d;
+        }
+        if dark_theme(&s.settings, system) != dark {
+            dark = !dark;
+            krayumi_ui::theme::set_dark(dark);
+            ui.theme = krayumi_ui::theme::Theme::of(dark);
+        }
+        let (w, h) = (lw as f32 / k, lh as f32 / k);
         // playing counts as busy: the system's fonts joining (every text laid out and drawn
         // again, ~70 ms at 4K × 20 layers) waits until it stops
         if s.playing {
             ui.active();
         }
-        let pass_from = pencilpilot_window::clock::now_ns();
+        // (the modifier keys held, for clicks: Shift+click picks a range of frames…)
+        ui.set_mods(krayumi_ui::ui::Held { shift, ctrl, alt });
+        let pass_from = krayumi_window::clock::now_ns();
         let first = ui.pass(&mut r, w, h, |f| {
             (mark, canvas_rect) = build(f, &mut s, w, h);
         });
         let mut changed = first;
-        let pass_ns = pencilpilot_window::clock::now_ns().saturating_sub(pass_from);
+        let pass_ns = krayumi_window::clock::now_ns().saturating_sub(pass_from);
         dirty = false;
         // what the interface asked for
         if win.take_close_request() {
@@ -742,6 +1379,11 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         }
         let acted = !s.actions.is_empty();
         for a in std::mem::take(&mut s.actions) {
+            if a == Action::Other(header::FULL_SCREEN.into()) {
+                full_screen = !(full_screen || win.fullscreen());
+                win.set_fullscreen(full_screen.then_some(None));
+                continue;
+            }
             let quit = a == Action::File("Quit".into());
             let handled = match &mut eng {
                 Some(e) => e.apply(&mut s, &a),
@@ -758,8 +1400,40 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(text) = s.together.copy_out.take() {
             win.set_clipboard(&text);
         }
+        // updates: the timer's look, what the updater's thread found, what the card asked
+        if let Some(u) = &mut updater {
+            u.tick(s.settings.check_updates, &s.settings.skip_version);
+            for h in u.heard() {
+                update_ui::heard(&mut s, h);
+                dirty = true;
+            }
+            for ask in std::mem::take(&mut s.update.asks) {
+                dirty = true;
+                carry_out_update(&mut s, u, ask);
+            }
+        } else {
+            for ask in std::mem::take(&mut s.update.asks) {
+                if ask == update_ui::UpdateAsk::Check {
+                    s.update.checked = Some("This build doesn't look for updates.".into());
+                }
+            }
+        }
+        // the settings: what the interface keeps in its own places follows them, and a
+        // change is kept (checks never write them)
+        sync_settings(&mut s, &kept);
+        if s.settings != kept {
+            if !check {
+                crate::settings::save(&s.settings);
+            }
+            kept = s.settings.clone();
+            dirty = true;
+        }
         if std::mem::take(&mut s.quit_now) {
             win.close();
+            // (closing to start the new version: it starts as this one leaves)
+            if s.update.restarting {
+                crate::update::start_new();
+            }
             break;
         }
         if let Some(e) = &mut eng {
@@ -829,7 +1503,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             // the interface (the view's quad) catches up next pass
             dirty = true;
         }
-        if changed.is_none() && !new_canvas && !canvas_dirty && !resized {
+        // (the brush's outline moving is something to show)
+        let outline =
+            std::mem::take(&mut cursor_moved) && canvas::wants_cursor(&s, canvas_rect, cursor_at);
+        if changed.is_none() && !new_canvas && !canvas_dirty && !resized && !outline {
             // input that had nothing to show (the pointer moving over the canvas before a
             // stroke) is done with: the next frame's input is what it shows (not counted
             // from the hover before the press, nor making the pacer think it came late)
@@ -853,26 +1530,54 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                 resized_now |= re;
             }
         }
-        let gpu_from = pencilpilot_window::clock::now_ns();
+        // the brush's outline where the pointer is now (the newest input), and the system's
+        // arrow hidden while it shows
+        let outline_at = match drag {
+            Drag::Size(x, y, _) => Some((x, y)),
+            _ => cursor_at,
+        };
+        let over_ui = cursor_at.is_some_and(|(x, y)| ui.over_overlay(x, y));
+        let outline_quads = canvas::cursor_quads(
+            &s,
+            canvas_rect,
+            outline_at,
+            drag == Drag::Engine,
+            space || over_ui,
+            ui.scale,
+        );
+        win.set_cursor_hidden(
+            !outline_quads.is_empty()
+                || (drag == Drag::Engine && canvas::wants_cursor(&s, canvas_rect, outline_at)),
+        );
+        let gpu_from = krayumi_window::clock::now_ns();
         let img = win.acquire(&gpu)?;
         let on_gpu = eng.as_ref().is_some_and(|e| e.frames.gpu.on);
+        sync_held(&gpu, &s, &mut held_tex)?;
+        let second = match float_tex.as_mut() {
+            Some((c, _)) => Some(c),
+            None => held_tex.as_mut().map(|(c, _)| c),
+        };
         r.draw_composited(
             &gpu,
             img,
             ui.theme.paper,
-            ui.shown(),
+            &with_cursor(ui.shown(), outline_quads),
             canvas.as_mut(),
-            float_tex.as_mut().map(|(c, _)| c),
+            second,
             comp.as_mut().filter(|_| on_gpu),
         )?;
         // playback: a new frame drawn at once is handed over when due (it was made ahead)
-        let moved_on = s.playing && s.frame != last_sheet_frame;
+        // (the frame as playback's clock counts it: the scene's while the whole scene plays)
+        let play_frame = eng
+            .as_ref()
+            .map_or(s.frame, |e| engine::frames::play_frame(e, &s));
+        let moved_on = s.playing && play_frame != last_sheet_frame;
         let at_once = plan.is_none();
         let mut due_ns = None;
         // how long the frame was held back once made (not part of making it)
         let mut held_ns = 0u64;
         if moved_on && plan.is_none() {
-            let made = pencilpilot_window::clock::now_ns().saturating_sub(work_from);
+            let made = krayumi_window::clock::now_ns().saturating_sub(work_from);
             play_work.push_back(made);
             if play_work.len() > 48 {
                 play_work.pop_front();
@@ -880,10 +1585,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             if let Some(due) = eng.as_ref().and_then(engine::frames::play_due) {
                 let now = std::time::Instant::now();
                 due_ns = Some(if due >= now {
-                    pencilpilot_window::clock::now_ns() + (due - now).as_nanos() as u64
+                    krayumi_window::clock::now_ns() + (due - now).as_nanos() as u64
                 } else {
-                    pencilpilot_window::clock::now_ns()
-                        .saturating_sub((now - due).as_nanos() as u64)
+                    krayumi_window::clock::now_ns().saturating_sub((now - due).as_nanos() as u64)
                 });
                 let hold = due.checked_sub(lead_shown).unwrap_or(due);
                 let wait = hold.saturating_duration_since(std::time::Instant::now());
@@ -896,11 +1600,12 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         if !s.playing {
             play_work.clear();
         }
-        last_sheet_frame = s.frame;
+        last_sheet_frame = play_frame;
         let frame = win.present()?;
+        handed_at = krayumi_window::clock::now_ns();
         (view_moved, drew) = (false, false);
 
-        let work_ns = pencilpilot_window::clock::now_ns()
+        let work_ns = krayumi_window::clock::now_ns()
             .saturating_sub(work_from)
             .saturating_sub(held_ns);
         pacer.drawn(
@@ -914,10 +1619,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             frame,
             input: oldest_input.take(),
             events: std::mem::take(&mut events),
-            drawn_ns: pencilpilot_window::clock::now_ns(),
-            sheet_frame: s.frame,
+            drawn_ns: krayumi_window::clock::now_ns(),
+            sheet_frame: play_frame,
             work_ns,
-            gpu_ns: pencilpilot_window::clock::now_ns()
+            gpu_ns: krayumi_window::clock::now_ns()
                 .saturating_sub(gpu_from)
                 .saturating_sub(held_ns),
             held_ns,
@@ -931,6 +1636,19 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             at_once,
             due_ns,
         });
+    }
+    // the window's size, for the next start; the settings, written
+    if !check {
+        let (lw, lh) = win.logical_size();
+        if !win.fullscreen() {
+            crate::settings::WindowPlace {
+                width: lw,
+                height: lh,
+                maximized: win.maximized(),
+            }
+            .save();
+        }
+        crate::settings::flush();
     }
     // (a session in progress ends: the others see this app leave)
     // (each remote edit's shown time: the first frame drawn after it went in)

@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::time::{Duration, Instant};
 
-use pencilpilot_gpu::{Quad, Renderer2d};
+use krayumi_gpu::{Quad, Renderer2d};
 
 use crate::text::{Laid, Style, Text};
 use crate::theme::{Theme, alpha, hex};
@@ -59,6 +59,15 @@ pub struct Key {
     pub text: Option<String>,
     pub ctrl: bool,
     pub shift: bool,
+    pub alt: bool,
+}
+
+/// The modifier keys held down (for a click: Shift+click picks from here to there…).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Held {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
 }
 
 /// What happened to a widget this pass.
@@ -154,9 +163,13 @@ pub struct Ui {
     /// logical → device pixels
     pub scale: f32,
     pointer: Pointer,
+    /// the modifier keys held down
+    mods: Held,
     keys: Vec<Key>,
     held: Option<Id>,
     focus: Option<Id>,
+    /// Escape took the focus away this pass (a field left without its change)
+    escaped: bool,
     editing: Editing,
     values: HashMap<Id, f32>,
     open: Option<Open>,
@@ -173,6 +186,8 @@ pub struct Ui {
     now: Instant,
     /// when the system's fonts joined (the pass that took them lays all text out again)
     pub fonts_joined: Option<Instant>,
+    /// the little notes that show when the pointer rests on a button (off: none show)
+    pub tooltips: bool,
 }
 
 impl Default for Ui {
@@ -189,8 +204,10 @@ impl Ui {
             scale,
             pointer: Pointer::default(),
             keys: Vec::new(),
+            mods: Held::default(),
             held: None,
             focus: None,
+            escaped: false,
             editing: Editing::default(),
             values: HashMap::new(),
             open: None,
@@ -203,6 +220,7 @@ impl Ui {
             last_input: Instant::now(),
             now: Instant::now(),
             fonts_joined: None,
+            tooltips: true,
         }
     }
 
@@ -244,6 +262,11 @@ impl Ui {
     pub fn key(&mut self, k: Key) {
         self.last_input = Instant::now();
         self.keys.push(k);
+    }
+
+    /// The modifier keys now held down.
+    pub fn set_mods(&mut self, h: Held) {
+        self.mods = h;
     }
 
     /// A text field has the keyboard (shortcuts should leave letters alone).
@@ -305,15 +328,25 @@ impl Ui {
             self.pictures.clear();
             self.shown.clear();
         }
+        // the atlas filled up (many pictures: the brush library's): it starts over, and what
+        // shows now goes in again
+        if self.text.full {
+            self.text.start_over();
+            self.icons.clear();
+            self.pictures.clear();
+            self.shown.clear();
+        }
         self.text.new_pass();
         self.now = Instant::now();
         self.next_at = None;
         // Escape closes what's open
+        self.escaped = false;
         if self.keys.iter().any(|k| k.name == "Escape") {
             if self.open.take().is_some() {
                 self.keys.retain(|k| k.name != "Escape");
             } else if self.focus.take().is_some() {
                 self.keys.retain(|k| k.name != "Escape");
+                self.escaped = true;
             }
         }
         let open_before = self.open;
@@ -470,8 +503,43 @@ impl Frame<'_> {
             .ui
             .keys
             .iter()
-            .position(|k| k.name.eq_ignore_ascii_case(name) && k.ctrl == ctrl);
+            .position(|k| k.name.eq_ignore_ascii_case(name) && k.ctrl == ctrl && !k.alt);
         i.map(|i| self.ui.keys.remove(i)).is_some()
+    }
+
+    /// As [`Self::take_key`], with Alt held (and not Ctrl).
+    pub fn take_alt_key(&mut self, name: &str) -> bool {
+        let i = self
+            .ui
+            .keys
+            .iter()
+            .position(|k| k.name.eq_ignore_ascii_case(name) && k.alt && !k.ctrl);
+        i.map(|i| self.ui.keys.remove(i)).is_some()
+    }
+
+    /// As [`Self::take_key`], with Shift held (and neither Ctrl nor Alt).
+    pub fn take_shift_key(&mut self, name: &str) -> bool {
+        let i = self
+            .ui
+            .keys
+            .iter()
+            .position(|k| k.name.eq_ignore_ascii_case(name) && k.shift && !k.ctrl && !k.alt);
+        i.map(|i| self.ui.keys.remove(i)).is_some()
+    }
+
+    /// As [`Self::take_key`], with Ctrl and Shift held (and not Alt).
+    pub fn take_ctrl_shift_key(&mut self, name: &str) -> bool {
+        let i = self
+            .ui
+            .keys
+            .iter()
+            .position(|k| k.name.eq_ignore_ascii_case(name) && k.shift && k.ctrl && !k.alt);
+        i.map(|i| self.ui.keys.remove(i)).is_some()
+    }
+
+    /// The modifier keys held down now.
+    pub fn mods(&self) -> Held {
+        self.ui.mods
     }
 
     /// Draw with `build` above everything (as menus and pop-ups are). Mark the area it
@@ -802,7 +870,7 @@ impl Frame<'_> {
             Some(&(h0, _, _, uv)) if h0 == hash => uv,
             Some(&(_, w0, h1, Some(uv))) if (w0, h1) == (w, h) => {
                 // the same place, new pixels
-                let n = pencilpilot_gpu::ATLAS_SIZE as f32;
+                let n = krayumi_gpu::ATLAS_SIZE as f32;
                 let (x, y) = ((uv[0] * n).round() as u32, (uv[1] * n).round() as u32);
                 self.r.atlas_put(x, y, w, h, &premul());
                 self.ui
@@ -819,6 +887,29 @@ impl Frame<'_> {
         if let Some(uv) = uv {
             self.put(Quad::image(r.x, r.y, r.w, r.h, uv, 1.0));
         }
+    }
+
+    /// A picture that never changes under its `key` (a new picture gets a new key): its
+    /// pixels are only read the first time (or after the atlas starts over), so many can
+    /// show every pass at no cost.
+    pub fn picture_kept(&mut self, key: &str, w: u32, h: u32, rgba: &[u8], r: Rect) {
+        if let Some(&(_, w0, h0, Some(uv))) = self.ui.pictures.get(key)
+            && (w0, h0) == (w, h)
+        {
+            self.put(Quad::image(r.x, r.y, r.w, r.h, uv, 1.0));
+            return;
+        }
+        self.picture(key, w, h, rgba, r);
+        // (didn't fit: the atlas starts over next pass, which comes at once)
+        if self.ui.text.full {
+            self.ui.next_at = Some(self.ui.now);
+        }
+    }
+
+    /// Asks for another pass at `at` (or sooner, if one was asked for already): work done
+    /// elsewhere (pictures drawn off the thread) shows then.
+    pub fn again_at(&mut self, at: Instant) {
+        self.ui.next_at = Some(self.ui.next_at.map_or(at, |n| n.min(at)));
     }
 
     /// A square icon button (`size` logical px); `on` shows it picked. Its `label` shows as
@@ -865,6 +956,9 @@ impl Frame<'_> {
 
     /// A tooltip under `anchor`, once the pointer has rested on `owner` a moment.
     pub fn tooltip(&mut self, owner: Id, text: &str, anchor: Rect) {
+        if !self.ui.tooltips {
+            return;
+        }
         let Some((h, since)) = self.ui.hover else {
             // the hover starts this pass: the tooltip is due after the delay
             self.ui.next_at = Some(self.ui.now + TOOLTIP_DELAY);
@@ -991,6 +1085,24 @@ impl Frame<'_> {
             x += w;
         }
         res
+    }
+
+    /// Give the text field `name` the keyboard (as a click on it would), the caret at byte
+    /// `caret` of its text.
+    pub fn focus(&mut self, name: &str, caret: usize) {
+        self.ui.focus = Some(id(name));
+        self.ui.editing.caret = caret;
+    }
+
+    /// Take the keyboard from whichever text field has it.
+    pub fn unfocus(&mut self) {
+        self.ui.focus = None;
+    }
+
+    /// Whether Escape took the keyboard from a text field this pass (its change is to be
+    /// let go of).
+    pub fn escaped(&self) -> bool {
+        self.ui.escaped
     }
 
     /// A one-line text field, `w` wide. Clicking it focuses it; typing edits `value`
@@ -1186,6 +1298,11 @@ impl Frame<'_> {
     }
 
     // ---- menus and pop-ups ----
+
+    /// Is any menu or pop-up open?
+    pub fn any_open(&self) -> bool {
+        self.ui.open.is_some()
+    }
 
     /// Is the menu or pop-up called `name` open?
     pub fn is_open(&self, name: &str) -> bool {

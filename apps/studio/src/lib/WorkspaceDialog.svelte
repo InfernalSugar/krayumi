@@ -16,7 +16,7 @@
 		freshName,
 		isBuiltIn
 	} from './workspaces';
-	import type { StudioLayout } from '@pencilpilot/paint/Studio.svelte';
+	import type { StudioLayout } from '@krayumi/paint/Studio.svelte';
 
 	let {
 		tab = $bindable(),

@@ -3,7 +3,7 @@
  * much faster than the browser's DecompressionStream a tile at a time. The engine must be
  * loaded (`loadEngine`): a canvas has loaded it.
  */
-import { deflate_tiles, inflate_tiles } from 'pencilpilot-brush-wasm';
+import { deflate_tiles, inflate_tiles } from 'krayumi-brush-wasm';
 
 const TILE_BYTES = 64 * 64 * 4;
 

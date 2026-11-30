@@ -53,14 +53,32 @@ pub enum Tool {
     Fill,
     Lasso,
     Select,
+    /// the magic wand (W): a click selects the area of a similar colour
+    Wand,
     Transform,
+    /// liquify (K): drags push the pixels around
+    Liquify,
+    /// smudge (S): the brush pushes the paint on the layer instead of laying colour
+    Smudge,
+    /// clone / heal (J): the brush copies the picture from a source (Alt+click sets it)
+    Clone,
+    /// gradient (Shift+G): a drag lays a linear or radial gradient
+    Gradient,
+    /// pen path (P): corners and smooth handles, then stroked with the brush or filled
+    Pen,
+    /// measure: a drag shows its length and angle
+    Measure,
+    /// select line (Shift+V): a line layer's strokes picked, moved, scaled, turned
+    Lines,
     Eyedropper,
     Text,
     Shape,
     Hand,
 }
 
-/// A layer as the panels and the timeline show it.
+/// A layer as the panels and the timeline show it. The interface may change the name,
+/// eye, lock, blend mode, clipping and alpha lock (they go to the painter, one undo step
+/// each); the rest only says what the layer is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layer {
     pub name: String,
@@ -68,6 +86,54 @@ pub struct Layer {
     pub locked: bool,
     /// 'C': a drawing per exposure (cels); 'S': one drawing all cut long (static)
     pub kind: char,
+    pub blend: brush::Blend,
+    /// clipped to the layer below
+    pub clip: bool,
+    /// paint only where the layer has paint
+    pub alpha_lock: bool,
+    /// it has a mask, and the brush paints on it now
+    pub mask: bool,
+    pub editing_mask: bool,
+    /// its group (0: none; see [`State::groups`])
+    pub group: u32,
+    /// an adjustment layer (no drawings: it changes what's below it)
+    pub adjust: bool,
+    /// a layer style is on (stroke, shadow or glow)
+    pub styled: bool,
+    /// a text layer, a line layer (kept editable in the current app)
+    pub text: bool,
+    pub lines: bool,
+}
+
+impl Default for Layer {
+    fn default() -> Self {
+        Layer {
+            name: String::new(),
+            visible: true,
+            locked: false,
+            kind: 'C',
+            blend: brush::Blend::Normal,
+            clip: false,
+            alpha_lock: false,
+            mask: false,
+            editing_mask: false,
+            group: 0,
+            adjust: false,
+            styled: false,
+            text: false,
+            lines: false,
+        }
+    }
+}
+
+/// A group of layers as the panel shows it (the painter's).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group {
+    pub id: u32,
+    pub name: String,
+    pub visible: bool,
+    /// 0–1
+    pub opacity: f32,
 }
 
 /// A review note pinned to a frame.
@@ -121,21 +187,59 @@ pub struct State {
     /// the palette: its name, and each colour's name and colour
     pub palette_name: String,
     pub palette: Vec<(String, [f32; 4])>,
+    /// every palette of the project (the one shown is `palette_at`'s, mirrored above)
+    pub palettes: Vec<crate::shell::palettes::NamedPalette>,
+    pub palette_at: usize,
     /// the cut being worked on
     pub cut_name: String,
-    pub brushes: Vec<String>,
-    pub brush: usize,
-    pub brush_size: f32,
+    /// the Brush's brush and the Eraser's (ids in the brush library: `shell/engine/brushes`)
+    pub brush_id: String,
+    pub eraser_id: String,
+    /// the size, as a multiple of the brush's own (the current app's size: 1 = as the brush
+    /// is made, ¼ to 64)
+    pub brush_scale: f32,
+
     /// the side panel's tab, per workspace
     pub panel_tab: [usize; 4],
     pub layers: Vec<Layer>,
     pub active_layer: usize,
+    /// the layers' groups (a layer names its own): changes go to the painter
+    pub groups: Vec<Group>,
+    /// the masks' small pictures, by the painter's layer id (the engine makes them)
+    pub mask_thumbs: std::collections::BTreeMap<u32, crate::shell::engine::frames::Thumb>,
     /// the current frame (0-based), the cut's length, its frame rate
     pub frame: u32,
     pub frames: u32,
     pub fps: u32,
     pub playing: bool,
     pub onion: bool,
+    /// frames pinned to the light table, and the scene and cut they're in (a view's, as the
+    /// current app keeps them: another cut lets them go)
+    pub pins: Vec<u32>,
+    pub pins_in: (usize, usize),
+    /// each layer's production stage (the painter's layer id → one of
+    /// `ppstudio::STAGES`); a layer with none belongs to every stage
+    pub stages: std::collections::BTreeMap<u32, String>,
+    /// what the canvas shows by stage (a view, never the document): "all", one of
+    /// `frames::VIEW_PRESETS`' ids, or "custom" (`view_custom`'s stages)
+    pub stage_view: String,
+    pub view_custom: Vec<String>,
+    /// the stage light table: a stage's drawings faintly under the view (None: off), at
+    /// this opacity (0.05–1), in non-photo blue (a view: never exported)
+    pub table_stage: Option<String>,
+    pub table_opacity: f32,
+    /// each layer's mouth chart (by the painter's layer id): shape → drawing
+    pub mouths: std::collections::BTreeMap<u32, crate::shell::engine::lipsync::Chart>,
+    /// frames coming in (an image sequence, a video's): how many so far
+    pub frames_in: Option<usize>,
+    /// the Film dialog, while it's open
+    pub film: Option<crate::shell::engine::film::FilmUi>,
+    /// the Lip-sync dialog, while it's open
+    pub lipsync: Option<crate::shell::engine::lipsync::LipSyncUi>,
+    /// Adjust the layer (Ctrl+U): the panel's settings while it's open
+    pub adjust: Option<crate::shell::engine::adjust::AdjustUi>,
+    /// the update offered, its download (the corner card)
+    pub update: crate::shell::update_ui::UpdateUi,
     /// the timeline's frame width (its zoom), logical pixels
     pub frame_width: f32,
     /// drawings in this cut on the active layer (for the Draw workspace's strip)
@@ -169,10 +273,20 @@ pub struct State {
     pub export_progress: Option<(u32, u32)>,
     /// the cut's exposure sheet (`shell/engine/frames.rs`)
     pub sheet: crate::shell::engine::frames::Sheet,
+    /// every scene and cut; the open one's tracks are the sheet's
+    /// (`shell/engine/frames/cuts.rs`)
+    pub cuts: crate::shell::engine::frames::cuts::Cuts,
     /// the scene's sound: its clips on the timeline (`shell/engine/sound`)
     pub sound: crate::shell::engine::sound::SoundUi,
     /// drawing together: the session, its members, chat (`shell/engine/together`)
     pub together: crate::shell::engine::together::TogetherUi,
+    /// the settings (`crate::settings`): the shell keeps them when they change
+    pub settings: crate::settings::Settings,
+    /// the start page (`shell/home.rs`): showing, its lists
+    pub home: crate::shell::home::HomeUi,
+    /// the app's own windows over the shell: New project, Settings, About, Project
+    /// settings… (`shell/dialogs.rs`)
+    pub dialogs: crate::shell::dialogs::DialogsUi,
     /// each shell piece's own state (each defined in its piece's file)
     pub header: crate::shell::header::HeaderState,
     pub tools: crate::shell::tools::ToolsState,
@@ -181,15 +295,81 @@ pub struct State {
 }
 
 impl State {
+    /// The brush the current tool paints with (the Eraser's own; the Brush's otherwise).
+    pub fn paint_brush(&self) -> &str {
+        if self.tool == Tool::Eraser {
+            &self.eraser_id
+        } else {
+            &self.brush_id
+        }
+    }
+
+    /// How wide the current brush paints at its size (document pixels).
+    pub fn brush_px(&self) -> f32 {
+        crate::shell::engine::brushes::diameter(self.paint_brush(), self.brush_scale)
+    }
+
+    /// Sets the size so the current brush paints `px` across (checks and tests).
+    pub fn set_brush_px(&mut self, px: f32) {
+        let natural = crate::shell::engine::brushes::parsed(self.paint_brush())
+            .map_or(0.0, |b| b.get(hokusai::BrushSetting::Radius).base_value);
+        self.brush_scale = 2f32.powf((px.max(0.5) / 2.0).ln() - natural);
+    }
+
+    /// What the app starts on: the start page, over an empty project (one layer, one empty
+    /// drawing; Settings' new-project size), with `settings` applied.
+    pub fn start(settings: crate::settings::Settings) -> State {
+        let mut s = State::blank(settings);
+        s.home.show();
+        s
+    }
+
+    /// An empty project ("Untitled": one layer, one empty drawing, the default palette,
+    /// Settings' frame rate), as File › New makes it.
+    pub fn blank(settings: crate::settings::Settings) -> State {
+        use crate::shell::engine::frames::{Cel, Mark, Sheet, Track};
+        let mut s = State::demo();
+        s.layers = vec![Layer {
+            name: "Layer 1".into(),
+            ..Default::default()
+        }];
+        let mut t = Track::new(0, 'C');
+        t.cels.push(Cel::new(0, 1, Mark::None));
+        s.sheet = Sheet {
+            tracks: vec![t],
+            ..Default::default()
+        };
+        s.sound = Default::default();
+        s.frames = 1;
+        s.frame = 0;
+        s.fps = settings.new_fps;
+        s.active_layer = 0;
+        s.cut_name = "Cut 1".into();
+        s.cuts = Default::default();
+        (s.palette_name, s.palette) = crate::shell::engine::files::default_palette();
+        s.notes.clear();
+        s.to_colour.clear();
+        (s.drawings, s.drawing) = (1, 0);
+        s.project.name = "Untitled".into();
+        s.view.doc_w = settings.new_width;
+        s.view.doc_h = settings.new_height;
+        s.together.name = settings.share_name.clone();
+        s.onion = settings.onion.on;
+        s.settings = settings;
+        s
+    }
+
     /// The design's example project (the artboards' content), for the shell before a real
     /// project is open and for screenshots.
     pub fn demo() -> State {
-        use pencilpilot_ui::theme::hex;
+        use krayumi_ui::theme::hex;
         State {
             workspace: Workspace::Animate,
             tool: Tool::Brush,
             colour: hex(0x16161A),
             colour_name: "Ink".into(),
+            palettes: Vec::new(),
+            palette_at: 0,
             palette_name: "Mina’s palette".into(),
             cut_name: "Cut 2".into(),
             palette: vec![
@@ -206,15 +386,10 @@ impl State {
                 ("Brick".into(), hex(0xA8432C)),
                 ("Night".into(), hex(0x2A2F4A)),
             ],
-            brushes: vec![
-                "2B pencil".into(),
-                "Rough pencil".into(),
-                "Liner".into(),
-                "Marker".into(),
-                "Airbrush".into(),
-            ],
-            brush: 0,
-            brush_size: 6.0,
+            brush_id: crate::shell::engine::brushes::DEFAULT_BRUSH.into(),
+            eraser_id: crate::shell::engine::brushes::DEFAULT_ERASER.into(),
+            brush_scale: 1.0,
+
             panel_tab: [0; 4],
             layers: vec![
                 Layer {
@@ -222,32 +397,51 @@ impl State {
                     visible: true,
                     locked: false,
                     kind: 'C',
+                    ..Default::default()
                 },
                 Layer {
                     name: "Tie-down".into(),
                     visible: true,
                     locked: false,
                     kind: 'C',
+                    ..Default::default()
                 },
                 Layer {
                     name: "Rough".into(),
                     visible: true,
                     locked: false,
                     kind: 'C',
+                    ..Default::default()
                 },
                 Layer {
                     name: "Background".into(),
                     visible: true,
                     locked: true,
                     kind: 'S',
+                    ..Default::default()
                 },
             ],
             active_layer: 0,
+            groups: Vec::new(),
+            mask_thumbs: Default::default(),
             frame: 14,
             frames: 48,
             fps: 24,
             playing: false,
             onion: true,
+            pins: Vec::new(),
+            pins_in: (0, 0),
+            stages: Default::default(),
+            stage_view: "all".into(),
+            view_custom: Vec::new(),
+            table_stage: None,
+            table_opacity: 0.5,
+            update: Default::default(),
+            adjust: None,
+            mouths: Default::default(),
+            lipsync: None,
+            frames_in: None,
+            film: None,
             frame_width: 22.0,
             // (as the sheet has them: Clean's six drawings, frame 15 on drawing 3)
             drawings: 6,
@@ -288,8 +482,12 @@ impl State {
             doc_id: 0,
             quit_now: false,
             sheet: crate::shell::engine::frames::Sheet::demo(),
+            cuts: crate::shell::engine::frames::cuts::Cuts::demo(),
             sound: crate::shell::engine::sound::SoundUi::demo(),
             together: Default::default(),
+            settings: Default::default(),
+            home: Default::default(),
+            dialogs: Default::default(),
             header: Default::default(),
             tools: Default::default(),
             panel: Default::default(),

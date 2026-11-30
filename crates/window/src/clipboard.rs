@@ -6,6 +6,10 @@
 //! - **Paste:** [`crate::Window::request_paste`] asks the selection's owner for its text; it
 //!   arrives later as [`crate::InputEvent::Paste`] (read on its own thread, so the window
 //!   never waits on another app).
+//! - **Pictures:** [`crate::Window::request_picture`] asks for the selection's PNG (another
+//!   app's copied picture); it arrives as [`crate::InputEvent::PastePicture`].
+//! - **Dropping files:** a drag from a file manager is accepted as a list of files
+//!   (`text/uri-list`); when it's dropped they arrive as [`crate::InputEvent::Dropped`].
 //! - **Waking:** [`Waker::wake`] ends the window's wait from any thread (a pipe the wait
 //!   watches as well as the compositor's socket), so work that arrives from elsewhere (the
 //!   network) is handled at once without the window polling.
@@ -33,6 +37,12 @@ const TEXT: [&str; 5] = [
 
 /// The most text a paste takes (an invite code is ~150 bytes; nothing pasted needs more).
 const MAX_PASTE: u64 = 1 << 20;
+/// The largest picture a paste takes (a 8K picture as PNG is well under it).
+const MAX_PICTURE: u64 = 256 << 20;
+/// A picture's type, as apps offer copied pictures.
+const PNG: &str = "image/png";
+/// A list of files dragged from a file manager.
+const URI_LIST: &str = "text/uri-list";
 
 /// Ends the window's wait from any thread ([`crate::Window::waker`]).
 #[derive(Clone, Debug)]
@@ -85,6 +95,9 @@ impl Wake {
     }
 }
 
+/// Files dropped, and where (logical px).
+pub(crate) type Drop = (Vec<std::path::PathBuf>, f64, f64);
+
 /// What the clipboard keeps between the compositor's events.
 #[derive(Default)]
 pub(crate) struct Clip {
@@ -99,6 +112,15 @@ pub(crate) struct Clip {
     pub(crate) arrived: Arc<Mutex<Vec<String>>>,
     /// the last input's serial (setting the selection needs one)
     pub(crate) serial: u32,
+    /// pictures read on their threads, waiting to be taken as input
+    pub(crate) pictures: Arc<Mutex<Vec<Vec<u8>>>>,
+    /// a drag over the window: its offer (with files), where it is now
+    pub(crate) drag: Option<(wl_data_offer::WlDataOffer, f64, f64)>,
+    /// files dropped, read on their threads (and their offer, finished when they're taken)
+    pub(crate) dropped: Arc<Mutex<Vec<Drop>>>,
+    pub(crate) dropping: Vec<wl_data_offer::WlDataOffer>,
+    /// wakes the window when a drop's files have been read
+    pub(crate) waker: Option<Waker>,
 }
 
 impl Clip {
@@ -126,6 +148,75 @@ pub(crate) fn set(
         old.destroy();
     }
     true
+}
+
+/// Whether the selection is another app's picture (Ctrl+V pastes it rather than this app's
+/// own copy, as the current app's paste does).
+pub(crate) fn has_picture(st: &State) -> bool {
+    st.clip.mine.is_none()
+        && st
+            .clip
+            .selection
+            .as_ref()
+            .is_some_and(|(_, types)| types.iter().any(|t| t == PNG))
+}
+
+/// Asks for the selection's picture: it arrives as [`crate::InputEvent::PastePicture`]
+/// (true), or there's none.
+pub(crate) fn request_picture(st: &mut State, waker: Waker) -> bool {
+    if !has_picture(st) {
+        return false;
+    }
+    let Some((offer, _)) = &st.clip.selection else {
+        return false;
+    };
+    let Ok((rx, tx)) = UnixStream::pair() else {
+        return false;
+    };
+    offer.receive(PNG.into(), tx.as_fd());
+    drop(tx);
+    let pictures = st.clip.pictures.clone();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = rx.set_read_timeout(Some(std::time::Duration::from_secs(10)));
+        if (&rx).take(MAX_PICTURE).read_to_end(&mut bytes).is_ok() && !bytes.is_empty() {
+            if let Ok(mut p) = pictures.lock() {
+                p.push(bytes);
+            }
+            waker.wake();
+        }
+    });
+    true
+}
+
+/// The files a `text/uri-list` names (local ones: `file://` URLs, percent-decoded).
+pub fn uri_list_paths(list: &str) -> Vec<std::path::PathBuf> {
+    list.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| {
+            let rest = l.strip_prefix("file://")?;
+            // (file://host/path: the path after the host; the local host is empty)
+            let path = &rest[rest.find('/')?..];
+            let mut out = Vec::with_capacity(path.len());
+            let b = path.as_bytes();
+            let mut i = 0;
+            while i < b.len() {
+                if b[i] == b'%'
+                    && i + 2 < b.len()
+                    && let Ok(v) = u8::from_str_radix(&path[i + 1..i + 3], 16)
+                {
+                    out.push(v);
+                    i += 3;
+                    continue;
+                }
+                out.push(b[i]);
+                i += 1;
+            }
+            use std::os::unix::ffi::OsStringExt;
+            Some(std::path::PathBuf::from(std::ffi::OsString::from_vec(out)))
+        })
+        .collect()
 }
 
 /// Asks for the selection's text: it arrives as a paste (true), or there's none.
@@ -182,8 +273,66 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         use wl_data_device::Event as E;
+        use wl_data_device_manager::DndAction;
         match e {
             E::DataOffer { id } => s.clip.offers.push((id, Vec::new())),
+            // a drag comes over the window: taken if it's files
+            E::Enter {
+                serial, x, y, id, ..
+            } => {
+                let Some(id) = id else { return };
+                let files = s
+                    .clip
+                    .offers
+                    .iter()
+                    .any(|(o, types)| *o == id && types.iter().any(|t| t == URI_LIST));
+                if files {
+                    id.accept(serial, Some(URI_LIST.into()));
+                    id.set_actions(DndAction::Copy, DndAction::Copy);
+                    s.clip.drag = Some((id, x, y));
+                } else {
+                    id.accept(serial, None);
+                }
+            }
+            E::Motion { x, y, .. } => {
+                if let Some(d) = &mut s.clip.drag {
+                    (d.1, d.2) = (x, y);
+                }
+            }
+            E::Leave => {
+                if let Some((o, ..)) = s.clip.drag.take() {
+                    s.clip.offers.retain(|(x, _)| *x != o);
+                    o.destroy();
+                }
+            }
+            // dropped: the list read on its own thread (the offer finished once it's taken)
+            E::Drop => {
+                let Some((offer, x, y)) = s.clip.drag.take() else {
+                    return;
+                };
+                s.clip.offers.retain(|(o, _)| *o != offer);
+                let Ok((rx, tx)) = UnixStream::pair() else {
+                    offer.destroy();
+                    return;
+                };
+                offer.receive(URI_LIST.into(), tx.as_fd());
+                drop(tx);
+                s.clip.dropping.push(offer);
+                let dropped = s.clip.dropped.clone();
+                let waker = s.clip.waker.clone();
+                std::thread::spawn(move || {
+                    let mut text = String::new();
+                    let _ = rx.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                    let _ = (&rx).take(MAX_PASTE).read_to_string(&mut text);
+                    let paths = uri_list_paths(&text);
+                    if let Ok(mut d) = dropped.lock() {
+                        d.push((paths, x, y));
+                    }
+                    if let Some(w) = waker {
+                        w.wake();
+                    }
+                });
+            }
             E::Selection { id } => {
                 let next = id.and_then(|id| {
                     let i = s.clip.offers.iter().position(|(o, _)| *o == id)?;
@@ -192,9 +341,15 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
                 if let Some((old, _)) = std::mem::replace(&mut s.clip.selection, next) {
                     old.destroy();
                 }
-                // (offers that were for dragging are let go too)
+                // (offers that were for dragging are let go too, but not one being dragged now)
+                let dragging = s.clip.drag.as_ref().map(|d| d.0.clone());
                 for (o, _) in s.clip.offers.drain(..) {
-                    o.destroy();
+                    if Some(&o) != dragging.as_ref() {
+                        o.destroy();
+                    }
+                }
+                if let Some(d) = dragging {
+                    s.clip.offers.push((d, vec![URI_LIST.into()]));
                 }
             }
             _ => {}
@@ -216,6 +371,7 @@ impl Dispatch<wl_data_offer::WlDataOffer, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         if let wl_data_offer::Event::Offer { mime_type } = e {
+            // (a picture is wanted from the selection, as well as text)
             for (o, types) in s.clip.offers.iter_mut().chain(s.clip.selection.iter_mut()) {
                 if o == offer {
                     types.push(mime_type.clone());
@@ -259,4 +415,27 @@ fn write_out(fd: OwnedFd, text: String) {
         let mut f = std::fs::File::from(fd);
         let _ = f.write_all(text.as_bytes());
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dropped_file_list_names_its_files() {
+        let list = "# a comment\r\nfile:///home/ana/Walk%20cycle.ppstudio\r\nfile://localhost/tmp/a.png\r\nhttps://example.com/x.png\r\n";
+        assert_eq!(
+            uri_list_paths(list),
+            [
+                std::path::PathBuf::from("/home/ana/Walk cycle.ppstudio"),
+                std::path::PathBuf::from("/tmp/a.png"),
+            ]
+        );
+        assert!(uri_list_paths("").is_empty());
+        // (a stray % stays as it is)
+        assert_eq!(
+            uri_list_paths("file:///a%2"),
+            [std::path::PathBuf::from("/a%2")]
+        );
+    }
 }

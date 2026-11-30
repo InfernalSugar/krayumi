@@ -1,0 +1,996 @@
+//! Editing a line layer's strokes, as the current app's (`line-layers.svelte.ts`): the
+//! Select line tool (Shift+V) picks strokes by a tap (Shift adds or takes away) or a box;
+//! picked strokes move, scale (corners), turn (the handle above), have a point dragged (one
+//! stroke), go with the arrow keys, are deleted, take the colour, size, opacity or brush
+//! chosen, and copy and paste as strokes; the eraser on a line layer takes whole lines or
+//! stays as an erase mark over them. Each one undo step; the layer drawn again from its
+//! strokes where they changed. A slow drag (heavy brushes) lifts the strokes and slides them
+//! as pixels until it's let go.
+
+use std::collections::HashSet;
+use std::time::Instant;
+
+use hokusai::BrushSetting;
+use krayumi_together::lines::LineStroke;
+
+use super::super::lines_geom as g;
+use super::super::{Engine, Phase};
+use crate::state::State;
+
+/// How close a tap must come (screen px, past a stroke's half width).
+const SEL_TOL: f32 = 6.0;
+/// A drag's redraw slower than this (ms): its strokes are lifted.
+const LIFT_AFTER_MS: f64 = 12.0;
+/// A drag of this many strokes lifts them at once.
+const LIFT_COUNT: usize = 200;
+
+/// The picked strokes: their layer, drawing and ids.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LineSel {
+    pub layer: u32,
+    pub drawing: u32,
+    pub ids: Vec<String>,
+}
+
+/// What the canvas draws for the picked strokes: their paths (thinned), their box, and the
+/// one stroke's draggable points.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LineView {
+    pub paths: Vec<Vec<g::Pt>>,
+    pub b: Option<g::Box4>,
+    pub points: Vec<g::Pt>,
+}
+
+/// The picked strokes' look, for the canvas (after any change to them).
+pub fn publish(e: &mut Engine, s: &mut State) {
+    if s.tooling.line_sel.is_none() {
+        s.tooling.line_view = None;
+        return;
+    }
+    let sel = selected(e, s);
+    // (8,000 points in all at most, every path at least its ends: many picked strokes
+    // cost the screen no more than a few)
+    let shown = sel.len().min(400);
+    let each = (8000 / shown.max(1)).clamp(2, 200);
+    let paths = sel
+        .iter()
+        .take(400)
+        .map(|x| {
+            let (from, to) = g::span_of(x);
+            let n = to - from;
+            let step = n.div_ceil(each).max(1);
+            let mut p: Vec<g::Pt> = (from..to)
+                .step_by(step)
+                .map(|i| (x.pts[i * 6], x.pts[i * 6 + 1]))
+                .collect();
+            if to > from && (to - 1 - from) % step != 0 {
+                p.push((x.pts[(to - 1) * 6], x.pts[(to - 1) * 6 + 1]));
+            }
+            p
+        })
+        .collect();
+    let points = point_handles(e, s).map(|p| p.2).unwrap_or_default();
+    s.tooling.line_view = Some(LineView {
+        paths,
+        b: g::path_box(&sel),
+        points,
+    });
+}
+
+/// A press of the Select line tool in progress.
+#[derive(Debug, Clone)]
+pub enum LineDrag {
+    Box {
+        start: g::Pt,
+        add: bool,
+    },
+    Move {
+        start: g::Pt,
+        before: Vec<LineStroke>,
+        ids: HashSet<String>,
+    },
+    Scale {
+        corner: usize,
+        b: g::Box4,
+        before: Vec<LineStroke>,
+        ids: HashSet<String>,
+    },
+    Rotate {
+        start: g::Pt,
+        c: g::Pt,
+        before: Vec<LineStroke>,
+        ids: HashSet<String>,
+    },
+    Point {
+        id: String,
+        hs: Vec<usize>,
+        h: usize,
+        start: g::Pt,
+        before: Vec<LineStroke>,
+    },
+}
+
+/// A change shown live (a drag), not yet a step.
+#[derive(Debug, Clone)]
+pub struct Live {
+    layer: u32,
+    before: Vec<LineStroke>,
+    shown: Vec<LineStroke>,
+    lifted: bool,
+}
+
+/// What the engine keeps for this between events.
+#[derive(Debug, Default)]
+pub struct LineTool {
+    pub drag: Option<LineDrag>,
+    pub live: Option<Live>,
+    /// the strokes copied (Ctrl+C with strokes picked)
+    pub copied: Vec<LineStroke>,
+    /// the colour, size, opacity and brush last seen (a change restyles the picked
+    /// strokes), and when the last restyle was (a slider dragged: one step)
+    style: Option<([f32; 4], f32, f32, String)>,
+    restyled: Option<Instant>,
+    /// a drag's latest point not shown yet (moves are taken once a frame: a fast pen
+    /// doesn't queue up work)
+    pending: Option<(g::Pt, bool)>,
+}
+
+// ---- the strokes, drawn again ----
+
+/// The strokes of the drawing `layer` shows now.
+pub fn strokes_of(e: &mut Engine, layer: u32) -> Vec<LineStroke> {
+    let d = e.painter.layer_drawing(layer);
+    if d == 0 {
+        return Vec::new();
+    }
+    if let Some(l) = e.lines.store.get(&d) {
+        return l.clone();
+    }
+    let mut v = super::super::files::file_strokes(e, d);
+    v.extend(e.lines.done(d).into_iter().cloned());
+    v
+}
+
+/// Whether `layer` is a line layer (its strokes editable here).
+pub fn is_line_layer(e: &Engine, layer: u32) -> bool {
+    e.painter
+        .layers()
+        .iter()
+        .any(|l| l.id == layer && l.props.lines && !l.props.locked)
+}
+
+fn brush_for(s: &LineStroke) -> Option<hokusai::Brush> {
+    let src = super::super::brush_by_id(&s.brush)?;
+    let n = u32::from_str_radix(s.color.trim_start_matches('#'), 16).ok()?;
+    let rgb = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+    let mut b = super::super::lines::replay_brush(&src, s.size as f32, s.opacity as f32, rgb);
+    if s.erase {
+        b.get_mut(BrushSetting::Eraser).base_value = 1.0;
+    }
+    Some(b)
+}
+
+/// The strokes of `list` that reach `tiles`, replayed into the redraw begun.
+fn replay(e: &mut Engine, list: &[LineStroke], tiles: &[i32]) {
+    replay_into(&mut e.painter, list, tiles);
+}
+
+fn replay_into(p: &mut brush::Painter, list: &[LineStroke], tiles: &[i32]) {
+    let on = g::on_tiles(list, tiles);
+    let groups = g::replay_groups(&on);
+    for (s, grp) in on.iter().zip(groups) {
+        let Some(b) = brush_for(s) else { continue };
+        p.lines_stroke(&b, s.seed, &s.pts, grp);
+        if let Some((a, z)) = s.dabs {
+            p.lines_span(a, z);
+        }
+        for c in &s.clip {
+            if let Some(cb) = brush_for(c) {
+                p.lines_clip(&cb, c.seed, &c.pts);
+            }
+        }
+    }
+}
+
+/// The tiles under `boxes` drawn again from `list` (not a step until `record`).
+fn redraw(e: &mut Engine, layer: u32, list: &[LineStroke], boxes: &[g::Box4]) -> bool {
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let mut tiles = g::smudge_area(list, g::tiles_of(boxes, w, h), w, h);
+    if tiles.is_empty() {
+        // (nothing on the canvas changes: one tile, so the step still exists)
+        tiles = vec![0, 0];
+    }
+    if !e.painter.lines_begin(layer, &tiles) {
+        return false;
+    }
+    replay(e, list, &tiles);
+    e.painter.lines_commit()
+}
+
+/// The line edits pending become one undo step, the strokes' change with it.
+fn record(e: &mut Engine, layer: u32, after: Vec<LineStroke>) -> bool {
+    if !e.painter.lines_push() {
+        return false;
+    }
+    let d = e.painter.layer_drawing(layer);
+    let before = e.lines.store.get(&d).cloned();
+    let note = e.lines.edited(d, before, after);
+    if e.painter.push_note(note) {
+        e.painter.join_last_edits();
+    }
+    true
+}
+
+/// Where `a` and `b` differ (strokes compared by id and contents).
+fn changed(a: &[LineStroke], b: &[LineStroke]) -> Vec<g::Box4> {
+    let ia: std::collections::HashMap<&str, &LineStroke> =
+        a.iter().map(|s| (s.id.as_str(), s)).collect();
+    let ib: std::collections::HashMap<&str, &LineStroke> =
+        b.iter().map(|s| (s.id.as_str(), s)).collect();
+    let gone = a.iter().filter(|s| ib.get(s.id.as_str()) != Some(s));
+    let new = b.iter().filter(|s| ia.get(s.id.as_str()) != Some(s));
+    gone.chain(new).map(g::bounds).collect()
+}
+
+/// One edit, one undo step: the strokes of `layer` become `next`.
+pub fn edit(e: &mut Engine, layer: u32, next: Vec<LineStroke>) -> bool {
+    if e.tools.lines.live.is_some() {
+        return false;
+    }
+    let before = strokes_of(e, layer);
+    let boxes = changed(&before, &next);
+    if boxes.is_empty() {
+        return false;
+    }
+    if !redraw(e, layer, &next, &boxes) {
+        e.painter.lines_cancel();
+        return false;
+    }
+    record(e, layer, next)
+}
+
+/// Shows `next` live (a drag). `lift`: it's `from` with `ids` under one matrix `m`; if
+/// drawing them is slow they're lifted and slide as pixels from then on.
+fn preview(
+    e: &mut Engine,
+    layer: u32,
+    next: Vec<LineStroke>,
+    lift: Option<(&HashSet<String>, g::Affine, &[LineStroke])>,
+) {
+    if e.tools.lines.live.is_none() {
+        let now = strokes_of(e, layer);
+        e.tools.lines.live = Some(Live {
+            layer,
+            before: now.clone(),
+            shown: now,
+            lifted: false,
+        });
+    }
+    if e.tools.lines.live.as_ref().is_some_and(|l| l.lifted) {
+        // (lifted: they slide on the screen, nothing is drawn)
+        if let Some((_, m, _)) = lift {
+            e.float_move(m);
+            if let Some(l) = e.tools.lines.live.as_mut() {
+                l.shown = next;
+            }
+        }
+        return;
+    }
+    // (many strokes under one matrix: lifted straight away, not drawn moved first)
+    if let Some((ids, m, from)) = lift
+        && ids.len() >= LIFT_COUNT
+    {
+        lift_strokes(e, layer, ids, m, from);
+        if let Some(l) = e.tools.lines.live.as_mut()
+            && l.lifted
+        {
+            l.shown = next;
+            return;
+        }
+    }
+    let shown = e
+        .tools
+        .lines
+        .live
+        .as_ref()
+        .map(|l| l.shown.clone())
+        .unwrap_or_default();
+    let boxes = changed(&shown, &next);
+    if boxes.is_empty() {
+        return;
+    }
+    let t0 = Instant::now();
+    if !redraw(e, layer, &next, &boxes) {
+        return;
+    }
+    if let Some(l) = e.tools.lines.live.as_mut() {
+        l.shown = next;
+    }
+    if let Some((ids, m, from)) = lift
+        && t0.elapsed().as_secs_f64() * 1e3 > LIFT_AFTER_MS
+    {
+        lift_strokes(e, layer, ids, m, from);
+    }
+}
+
+/// The strokes a slow drag moves lifted: the layer drawn again without them, they go to
+/// the engine as pixels (where they started) to slide under the drag's matrix.
+fn lift_strokes(
+    e: &mut Engine,
+    layer: u32,
+    ids: &HashSet<String>,
+    m: g::Affine,
+    from: &[LineStroke],
+) {
+    let moving: Vec<LineStroke> = from
+        .iter()
+        .filter(|s| ids.contains(&s.id))
+        .cloned()
+        .collect();
+    if moving.is_empty() || moving.iter().any(|s| s.erase || s.smudge) {
+        return;
+    }
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let tiles = g::tiles_of(&moving.iter().map(g::bounds).collect::<Vec<_>>(), w, h);
+    let Some(live) = e.tools.lines.live.clone() else {
+        return;
+    };
+    let now: Vec<g::Box4> = live
+        .shown
+        .iter()
+        .filter(|s| ids.contains(&s.id))
+        .map(g::bounds)
+        .collect();
+    let rest: Vec<LineStroke> = live
+        .shown
+        .iter()
+        .filter(|s| !ids.contains(&s.id))
+        .cloned()
+        .collect();
+    if tiles.is_empty() || !redraw(e, layer, &rest, &now) {
+        return;
+    }
+    // their pixels, drawn once on a painter of their own, slid as one picture on the screen
+    // (the Transform tool's way: a move costs nothing but the screen)
+    let mut p = brush::Painter::new(w, h);
+    let id = p.layers()[0].id;
+    p.set_lines_silent(id, true);
+    if p.lines_begin(id, &tiles) {
+        replay_into(&mut p, &moving, &tiles);
+        if p.lines_commit() {
+            let px = p.layer_rgba(id);
+            let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0u32, 0u32);
+            for (i, c) in px.as_chunks::<4>().0.iter().enumerate() {
+                if c[3] > 0 {
+                    let (x, y) = (i as u32 % w, i as u32 / w);
+                    (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+                }
+            }
+            if x0 <= x1 {
+                let (cw, ch) = (x1 - x0 + 1, y1 - y0 + 1);
+                let mut crop = Vec::with_capacity((cw * ch * 4) as usize);
+                for y in y0..=y1 {
+                    let i = ((y * w + x0) * 4) as usize;
+                    crop.extend_from_slice(&px[i..i + (cw * 4) as usize]);
+                }
+                e.float_pixels(crop, cw, ch, (x0 as f32, y0 as f32));
+                e.float_move(m);
+                if let Some(l) = e.tools.lines.live.as_mut() {
+                    l.lifted = true;
+                }
+                return;
+            }
+        }
+    }
+    // (couldn't: the strokes back where they're shown)
+    redraw(e, layer, &live.shown, &now);
+}
+
+/// The live change becomes one undo step (none if nothing changed).
+fn finish(e: &mut Engine) {
+    let Some(live) = e.tools.lines.live.take() else {
+        return;
+    };
+    if live.shown == live.before {
+        e.painter.lines_cancel();
+        return;
+    }
+    if live.lifted {
+        // the lifted strokes, drawn exactly where they landed (the layer has them off)
+        e.float = None;
+        let boxes = changed(&live.before, &live.shown);
+        if !redraw(e, live.layer, &live.shown, &boxes) {
+            e.painter.lines_cancel();
+            return;
+        }
+    }
+    record(e, live.layer, live.shown);
+}
+
+/// A live change dropped: the layer as it was.
+pub fn cancel(e: &mut Engine, s: &mut State) {
+    e.tools.lines.drag = None;
+    s.tooling.line_marquee = None;
+    e.tools.lines.pending = None;
+    if e.tools.lines.live.take().is_some_and(|l| l.lifted) {
+        e.float = None;
+    }
+    e.painter.lines_cancel();
+}
+
+// ---- the selection ----
+
+/// The picked strokes as they are now (the live ones while dragging).
+pub fn selected(e: &mut Engine, s: &State) -> Vec<LineStroke> {
+    let Some(sel) = &s.tooling.line_sel else {
+        return Vec::new();
+    };
+    let ids: HashSet<&str> = sel.ids.iter().map(String::as_str).collect();
+    let list = match &e.tools.lines.live {
+        Some(l) => l.shown.clone(),
+        None => strokes_of(e, sel.layer),
+    };
+    list.into_iter()
+        .filter(|x| ids.contains(x.id.as_str()))
+        .collect()
+}
+
+/// The box round the picked paths.
+pub fn sel_box(e: &mut Engine, s: &State) -> Option<g::Box4> {
+    g::path_box(&selected(e, s))
+}
+
+/// The selection's handles: 4 corners (scale), then the turn handle.
+pub fn transform_handles(b: g::Box4, zoom: f32) -> [g::Pt; 5] {
+    let pad = 8.0 / zoom;
+    let [x0, y0, x1, y1] = [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad];
+    [
+        (x0, y0),
+        (x1, y0),
+        (x1, y1),
+        (x0, y1),
+        ((x0 + x1) / 2.0, y0 - 24.0 / zoom),
+    ]
+}
+
+/// The one picked stroke's draggable points (none for a QuickShape).
+pub fn point_handles(e: &mut Engine, s: &State) -> Option<(String, Vec<usize>, Vec<g::Pt>)> {
+    let sel = selected(e, s);
+    let [one] = sel.as_slice() else { return None };
+    if one.shape.is_some() {
+        return None;
+    }
+    let hs = g::handles(one, 24);
+    let pts = hs
+        .iter()
+        .map(|&i| (one.pts[i * 6], one.pts[i * 6 + 1]))
+        .collect();
+    Some((one.id.clone(), hs, pts))
+}
+
+/// The picked strokes stay picked while they're there (after undo, another frame).
+pub fn keep_selection(e: &mut Engine, s: &mut State) {
+    let Some(sel) = s.tooling.line_sel.clone() else {
+        return;
+    };
+    if e.tools.lines.live.is_some() || e.tools.lines.drag.is_some() {
+        return;
+    }
+    let d = e.painter.layer_drawing(sel.layer);
+    if d == 0 || !is_line_layer(e, sel.layer) {
+        s.tooling.line_sel = None;
+        return;
+    }
+    let here: HashSet<String> = strokes_of(e, sel.layer)
+        .into_iter()
+        .filter(|x| !x.erase)
+        .map(|x| x.id)
+        .collect();
+    let ids: Vec<String> = sel
+        .ids
+        .iter()
+        .filter(|i| here.contains(*i))
+        .cloned()
+        .collect();
+    s.tooling.line_sel = (!ids.is_empty()).then_some(LineSel {
+        layer: sel.layer,
+        drawing: d,
+        ids,
+    });
+}
+
+fn select(s: &mut State, layer: u32, drawing: u32, ids: Vec<String>) {
+    s.tooling.line_sel = (!ids.is_empty()).then_some(LineSel {
+        layer,
+        drawing,
+        ids,
+    });
+}
+
+// ---- the Select line tool ----
+
+/// A press of the Select line tool at (x, y) (document px). Shift adds or takes away.
+pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, at: g::Pt) {
+    let layer = e.painter.active_layer();
+    let zoom = s.view.zoom.max(1e-3);
+    let shift = s.tooling.shift;
+    match phase {
+        Phase::Down => {
+            if e.tools.lines.live.is_some() {
+                cancel(e, s);
+            }
+            if !is_line_layer(e, layer) {
+                s.project.note = "Select line picks strokes on a line layer.".into();
+                return;
+            }
+            let d = e.painter.layer_drawing(layer);
+            let list = strokes_of(e, layer);
+            let mut ids: HashSet<String> = match &s.tooling.line_sel {
+                Some(sel) if sel.layer == layer => sel.ids.iter().cloned().collect(),
+                _ => HashSet::new(),
+            };
+            let near = |p: g::Pt| (p.0 - at.0).hypot(p.1 - at.1) <= 12.0 / zoom;
+            if !ids.is_empty() && !shift {
+                if let Some(b) = sel_box(e, s) {
+                    let th = transform_handles(b, zoom);
+                    let picked = list.clone();
+                    if near(th[4]) {
+                        let c = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
+                        e.tools.lines.drag = Some(LineDrag::Rotate {
+                            start: at,
+                            c,
+                            before: g::detach(&picked, &ids, false),
+                            ids,
+                        });
+                        return;
+                    }
+                    if let Some(k) = th[..4].iter().position(|p| near(*p)) {
+                        e.tools.lines.drag = Some(LineDrag::Scale {
+                            corner: k,
+                            b,
+                            before: g::detach(&picked, &ids, false),
+                            ids,
+                        });
+                        return;
+                    }
+                }
+                if let Some((id, hs, pts)) = point_handles(e, s)
+                    && let Some(h) = pts.iter().position(|p| near(*p))
+                {
+                    let before = g::detach(&list, &ids, false);
+                    e.tools.lines.drag = Some(LineDrag::Point {
+                        id,
+                        hs,
+                        h,
+                        start: at,
+                        before,
+                    });
+                    return;
+                }
+            }
+            if let Some(i) = g::hit_test(&list, at.0, at.1, SEL_TOL / zoom) {
+                let id = list[i].id.clone();
+                if shift {
+                    if !ids.remove(&id) {
+                        ids.insert(id);
+                    }
+                    let mut v: Vec<String> = list
+                        .iter()
+                        .filter(|x| ids.contains(&x.id))
+                        .map(|x| x.id.clone())
+                        .collect();
+                    v.dedup();
+                    select(s, layer, d, v);
+                    return;
+                }
+                if !ids.contains(&id) {
+                    ids = [id.clone()].into();
+                    select(s, layer, d, vec![id]);
+                }
+                let before = g::detach(&list, &ids, false);
+                e.tools.lines.drag = Some(LineDrag::Move {
+                    start: at,
+                    before,
+                    ids,
+                });
+                return;
+            }
+            // inside the selection's box: it moves
+            if !shift
+                && !ids.is_empty()
+                && let Some(b) = sel_box(e, s)
+                && at.0 >= b[0]
+                && at.0 <= b[2]
+                && at.1 >= b[1]
+                && at.1 <= b[3]
+            {
+                let before = g::detach(&list, &ids, false);
+                e.tools.lines.drag = Some(LineDrag::Move {
+                    start: at,
+                    before,
+                    ids,
+                });
+                return;
+            }
+            if !shift {
+                s.tooling.line_sel = None;
+            }
+            e.tools.lines.drag = Some(LineDrag::Box {
+                start: at,
+                add: shift,
+            });
+            s.tooling.line_marquee = Some([at.0, at.1, at.0, at.1]);
+        }
+        Phase::Move => {
+            if e.tools.lines.drag.is_some() {
+                e.tools.lines.pending = Some((at, shift));
+            }
+        }
+        Phase::Up => {
+            // (the last move first)
+            if let Some((p, sh)) = e.tools.lines.pending.take() {
+                moved(e, s, layer, p, sh);
+            }
+            let Some(d) = e.tools.lines.drag.take() else {
+                return;
+            };
+            if let LineDrag::Box { add, .. } = d {
+                let Some(m) = s.tooling.line_marquee.take() else {
+                    return;
+                };
+                let b = [
+                    m[0].min(m[2]),
+                    m[1].min(m[3]),
+                    m[0].max(m[2]),
+                    m[1].max(m[3]),
+                ];
+                if b[2] - b[0] < 1.0 && b[3] - b[1] < 1.0 {
+                    return;
+                }
+                let list = strokes_of(e, layer);
+                let mut ids: Vec<String> = match (&s.tooling.line_sel, add) {
+                    (Some(sel), true) if sel.layer == layer => sel.ids.clone(),
+                    _ => Vec::new(),
+                };
+                for i in g::in_box(&list, b) {
+                    if !ids.contains(&list[i].id) {
+                        ids.push(list[i].id.clone());
+                    }
+                }
+                let dr = e.painter.layer_drawing(layer);
+                select(s, layer, dr, ids);
+                return;
+            }
+            finish(e);
+            keep_selection(e, s);
+            publish(e, s);
+        }
+    }
+}
+
+fn moved(e: &mut Engine, s: &mut State, layer: u32, at: g::Pt, shift: bool) {
+    let Some(d) = e.tools.lines.drag.clone() else {
+        return;
+    };
+    let map = |before: &[LineStroke], ids: &HashSet<String>, m: g::Affine| -> Vec<LineStroke> {
+        before
+            .iter()
+            .map(|x| {
+                if ids.contains(&x.id) {
+                    g::transform(x, m)
+                } else {
+                    x.clone()
+                }
+            })
+            .collect()
+    };
+    match d {
+        LineDrag::Box { start, .. } => {
+            s.tooling.line_marquee = Some([start.0, start.1, at.0, at.1]);
+        }
+        LineDrag::Move { start, before, ids } => {
+            let (mut dx, mut dy) = (at.0 - start.0, at.1 - start.1);
+            if shift {
+                // across, down or at 45°
+                let a = dy.atan2(dx);
+                let step = std::f32::consts::FRAC_PI_4;
+                let k = (a / step).round() * step;
+                let len = dx.hypot(dy) * (a - k).cos();
+                (dx, dy) = (k.cos() * len, k.sin() * len);
+            }
+            let m = [1.0, 0.0, 0.0, 1.0, dx, dy];
+            let next = map(&before, &ids, m);
+            preview(e, layer, next, Some((&ids, m, &before)));
+        }
+        LineDrag::Scale {
+            corner,
+            b,
+            before,
+            ids,
+        } => {
+            // the corner opposite stays put
+            let (fx, gx) = if corner == 1 || corner == 2 {
+                (b[0], b[2])
+            } else {
+                (b[2], b[0])
+            };
+            let (fy, gy) = if corner >= 2 {
+                (b[1], b[3])
+            } else {
+                (b[3], b[1])
+            };
+            let nz = |v: f32| if v == 0.0 { 1.0 } else { v };
+            let (mut sx, mut sy) = ((at.0 - fx) / nz(gx - fx), (at.1 - fy) / nz(gy - fy));
+            if shift || gx == fx || gy == fy || !sx.is_finite() || !sy.is_finite() {
+                let k = sx.abs().max(sy.abs());
+                let sg = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
+                (sx, sy) = (sg(sx) * k, sg(sy) * k);
+            }
+            let tiny = |v: f32| {
+                if v.abs() < 0.02 {
+                    if v < 0.0 { -0.02 } else { 0.02 }
+                } else {
+                    v
+                }
+            };
+            (sx, sy) = (tiny(sx), tiny(sy));
+            let m = [sx, 0.0, 0.0, sy, fx - fx * sx, fy - fy * sy];
+            let next = map(&before, &ids, m);
+            preview(e, layer, next, Some((&ids, m, &before)));
+        }
+        LineDrag::Rotate {
+            start,
+            c,
+            before,
+            ids,
+        } => {
+            let a0 = (start.1 - c.1).atan2(start.0 - c.0);
+            let mut a = (at.1 - c.1).atan2(at.0 - c.0) - a0;
+            if shift {
+                let st = std::f32::consts::PI / 12.0;
+                a = (a / st).round() * st;
+            }
+            let m = g::rotate_about(a, c.0, c.1);
+            let next = map(&before, &ids, m);
+            preview(e, layer, next, Some((&ids, m, &before)));
+        }
+        LineDrag::Point {
+            id,
+            hs,
+            h,
+            start,
+            before,
+        } => {
+            let (dx, dy) = (at.0 - start.0, at.1 - start.1);
+            let next = before
+                .iter()
+                .map(|x| {
+                    if x.id == id {
+                        g::drag_handle(x, &hs, h, dx, dy)
+                    } else {
+                        x.clone()
+                    }
+                })
+                .collect();
+            preview(e, layer, next, None);
+        }
+    }
+}
+
+// ---- the actions ----
+
+/// The picked strokes and their layer, when there are some and nothing is live.
+fn picked(e: &Engine, s: &State) -> Option<(u32, HashSet<String>)> {
+    let sel = s.tooling.line_sel.as_ref()?;
+    (e.tools.lines.live.is_none()).then(|| (sel.layer, sel.ids.iter().cloned().collect()))
+}
+
+/// The line actions (`Lines: …`). Whether `name` was one.
+pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("Lines: ") else {
+        return false;
+    };
+    match rest {
+        "delete" => {
+            if let Some((layer, ids)) = picked(e, s) {
+                let next: Vec<LineStroke> = strokes_of(e, layer)
+                    .into_iter()
+                    .filter(|x| !ids.contains(&x.id))
+                    .collect();
+                s.tooling.line_sel = None;
+                edit(e, layer, next);
+            }
+        }
+        "deselect" => s.tooling.line_sel = None,
+        "copy" => {
+            if let Some((layer, ids)) = picked(e, s) {
+                let list = g::detach(&strokes_of(e, layer), &ids, false);
+                e.tools.lines.copied = list
+                    .into_iter()
+                    .filter(|x| ids.contains(&x.id) && !x.erase)
+                    .collect();
+            }
+        }
+        "cut" => {
+            apply(e, s, "Lines: copy");
+            apply(e, s, "Lines: delete");
+        }
+        "paste" => paste(e, s),
+        r if r.starts_with("nudge ") => {
+            let v: Vec<f32> = r[6..].split(' ').filter_map(|x| x.parse().ok()).collect();
+            if let ([dx, dy], Some((layer, ids))) = (v.as_slice(), picked(e, s)) {
+                let list = g::detach(&strokes_of(e, layer), &ids, false);
+                let m = [1.0, 0.0, 0.0, 1.0, *dx, *dy];
+                let next = list
+                    .iter()
+                    .map(|x| {
+                        if ids.contains(&x.id) {
+                            g::transform(x, m)
+                        } else {
+                            x.clone()
+                        }
+                    })
+                    .collect();
+                edit(e, layer, next);
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// The strokes copied, pasted onto the active line layer where they came from (a little
+/// further on each time copies are there), one step, then picked.
+fn paste(e: &mut Engine, s: &mut State) {
+    let layer = e.painter.active_layer();
+    let copied = e.tools.lines.copied.clone();
+    if copied.is_empty() || !is_line_layer(e, layer) {
+        return;
+    }
+    let list = strokes_of(e, layer);
+    let step = g::paste_offset(&list, &copied, 12.0);
+    let copies = g::paste_copies(&copied, step, step);
+    let mut next = list;
+    next.extend(copies.iter().cloned());
+    if edit(e, layer, next) {
+        let d = e.painter.layer_drawing(layer);
+        select(s, layer, d, copies.into_iter().map(|x| x.id).collect());
+    }
+}
+
+/// Each frame: the colour, size, opacity or brush chosen changed while strokes are picked
+/// with the Select line tool: they take it (a slider dragged: one step); picked strokes
+/// that went (undo, another frame) drop out.
+pub fn tick(e: &mut Engine, s: &mut State) {
+    // a drag's latest point, once a frame
+    if let Some((p, sh)) = e.tools.lines.pending.take() {
+        let layer = e.painter.active_layer();
+        moved(e, s, layer, p, sh);
+        publish(e, s);
+    }
+    let size = super::paint_scale(s);
+    let now = (s.colour, size, super::stroke_opacity(s), s.brush_id.clone());
+    let was = e.tools.lines.style.replace(now.clone());
+    if s.tooling.line_sel.is_some() {
+        keep_selection(e, s);
+    }
+    publish(e, s);
+    let Some(was) = was else { return };
+    if was == now || s.tool != crate::state::Tool::Lines {
+        return;
+    }
+    let Some((layer, ids)) = picked(e, s) else {
+        return;
+    };
+    let rgb = now.0.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+    let hex = super::super::lines::hex([rgb[0], rgb[1], rgb[2]]);
+    let brush = super::super::brush_by_id(&now.3);
+    let mut any = false;
+    let next: Vec<LineStroke> = strokes_of(e, layer)
+        .into_iter()
+        .map(|x| {
+            if !ids.contains(&x.id) {
+                return x;
+            }
+            let mut n = x.clone();
+            if now.0 != was.0 {
+                n.color = hex.clone();
+            }
+            if (now.1 - was.1).abs() > 1e-6 {
+                n.size = now.1 as f64;
+            }
+            if (now.2 - was.2).abs() > 1e-6 {
+                n.opacity = now.2 as f64;
+            }
+            if now.3 != was.3 {
+                n.brush = now.3.clone();
+                n.texture = None;
+                n.reach = None;
+                n.smudge = false;
+                if let Some(b) = &brush {
+                    let r = (brush::paint_reach(b) * 100.0).round() / 100.0;
+                    if r > 2.5 {
+                        n.reach = Some(r as f64);
+                    }
+                    n.smudge = brush::smudge_reach(b) > 0.0;
+                }
+            }
+            if now.1 != was.1 || now.3 != was.3 {
+                n.radius = (super::super::brushes::diameter(&n.brush, n.size as f32) / 2.0) as f64;
+            }
+            any |= n != x;
+            n
+        })
+        .collect();
+    if !any {
+        return;
+    }
+    let join = e
+        .tools
+        .lines
+        .restyled
+        .is_some_and(|t| t.elapsed().as_millis() < 900);
+    if edit(e, layer, next) {
+        if join {
+            e.painter.join_last_edits();
+        }
+        e.tools.lines.restyled = Some(Instant::now());
+    }
+}
+
+// ---- the eraser on a line layer ----
+
+/// The eraser's stroke just ended on a line layer (`mark`: it, as a stroke with `erase`
+/// set; the painter's step has its pixels): Whole lines takes every stroke it touched out
+/// (drawn again without them); Normal keeps it as an erase mark over them (redrawn, they
+/// give exactly the pixels it left). One undo step with the stroke's.
+pub fn erased(e: &mut Engine, layer: u32, mark: LineStroke, whole: bool) {
+    let list = strokes_of(e, layer);
+    if whole {
+        let mut gone: HashSet<usize> = HashSet::new();
+        let p = &mark.pts;
+        let r = mark.radius as f32;
+        for i in 0..g::point_count(&mark) {
+            let a = (p[i * 6], p[i * 6 + 1]);
+            let b = if i + 1 < g::point_count(&mark) {
+                (p[(i + 1) * 6], p[(i + 1) * 6 + 1])
+            } else {
+                a
+            };
+            gone.extend(g::erase_whole(&list, a, b, r));
+        }
+        // (the eraser's own pixels undone: the strokes it didn't take come back whole)
+        let next: Vec<LineStroke> = list
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !gone.contains(i))
+            .map(|(_, x)| x.clone())
+            .collect();
+        let mut boxes: Vec<g::Box4> = gone.iter().map(|&i| g::bounds(&list[i])).collect();
+        boxes.push(g::bounds(&mark));
+        if redraw(e, layer, &next, &boxes) && e.painter.lines_push() {
+            e.painter.join_last_edits();
+            let d = e.painter.layer_drawing(layer);
+            let before = e.lines.store.get(&d).cloned();
+            let note = e.lines.edited(d, before, next);
+            if e.painter.push_note(note) {
+                e.painter.join_last_edits();
+            }
+        } else {
+            e.painter.lines_cancel();
+        }
+        return;
+    }
+    // Normal: kept as a mark when it reached a stroke
+    if !list.iter().any(|x| !x.erase && g::mark_reaches(&mark, x)) {
+        return;
+    }
+    let d = e.painter.layer_drawing(layer);
+    let before = e.lines.store.get(&d).cloned();
+    let mut next = list;
+    next.push(mark);
+    let note = e.lines.edited(d, before, next);
+    if e.painter.push_note(note) {
+        e.painter.join_last_edits();
+    }
+}

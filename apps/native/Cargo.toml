@@ -1,30 +1,35 @@
 [package]
-name = "pencilpilot-native"
-description = "PencilPilot as a native app (the rebuild): for now, Phase 1's canvas, drawn with the pen and measured"
+name = "krayumi-native"
+description = "Krayumi as a native app (the rebuild): for now, Phase 1's canvas, drawn with the pen and measured"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-version.workspace = true
+# the native beta's own version (its releases are tagged native-v<this>)
+version = "0.1.0-beta.2"
 
 [[bin]]
-name = "pencilpilot"
+name = "krayumi"
 path = "src/main.rs"
 
 [dependencies]
-pencilpilot-brush = { path = "../../crates/brush" }
-pencilpilot-gpu = { path = "../../crates/gpu" }
-pencilpilot-window = { path = "../../crates/window" }
+krayumi-brush = { path = "../../crates/brush" }
+krayumi-gpu = { path = "../../crates/gpu" }
+krayumi-window = { path = "../../crates/window" }
 hokusai = { version = "0.3", default-features = false, features = ["myb-json"] }
-pencilpilot-ui = { path = "../../crates/ui" }
-pencilpilot-export = { path = "../../crates/export" }
+krayumi-ui = { path = "../../crates/ui" }
+krayumi-export = { path = "../../crates/export" }
 # sound: decoding, playing in step with the picture, the export's mix
-pencilpilot-sound = { path = "../../crates/sound" }
+krayumi-sound = { path = "../../crates/sound" }
 png = "0.18"
+# File › Import…: a picture as a new layer
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 cosmic-text = "0.19"
 rayon = "1"
 # project files (.ppstudio)
-pencilpilot-ppstudio = { path = "../../crates/ppstudio" }
+krayumi-ppstudio = { path = "../../crates/ppstudio" }
 serde_json = "1"
+# settings, the start page's lists
+serde = { version = "1", features = ["derive"] }
 # drawings not showing, kept compressed
 miniz_oxide = "0.8"
 # (the threads decoding drawings ahead run at a lower priority)
@@ -33,14 +38,22 @@ libc = "0.2"
 zbus = "5"
 # (an export runs at a lower priority than the window)
 # drawing together: the live session (peer to peer), on its own thread and runtime
-pencilpilot-share = { path = "../../crates/share" }
+krayumi-share = { path = "../../crates/share" }
 # …and its drawing side: the edits, who may draw where, tiles on the wire (the current app's)
-pencilpilot-together = { path = "../../crates/together" }
+krayumi-together = { path = "../../crates/together" }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 data-encoding = "2"
 blake3 = "1"
+# updates from the website: its manifest and downloads over HTTPS, the release key's signature
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+minisign-verify = "0.2"
+unicode-normalization = "0.1.25"
+
+[build-dependencies]
+# (the brush library: its manifest, read at build time)
+serde_json = "1"
 
 [dev-dependencies]
 # (the export checks build an engine from the measuring fixtures)
-pencilpilot-ppstudio = { path = "../../crates/ppstudio" }
+krayumi-ppstudio = { path = "../../crates/ppstudio" }
 gif = "0.14"

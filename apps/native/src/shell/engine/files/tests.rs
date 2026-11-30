@@ -12,9 +12,7 @@ use super::*;
 use crate::state::State;
 
 fn dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir()
-        .join(format!("pp-files-{}", std::process::id()))
-        .join(name);
+    let d = crate::paths::test_root().join("files").join(name);
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -82,7 +80,7 @@ fn ex(d: Option<&str>, length: u32) -> Exposure {
 /// opened.
 fn web_project(path: &Path) -> Project {
     let (w, h) = (300, 170);
-    let mut p = Project::new("PencilPilot 0.1.0", "2026-11-01T10:00:00Z", w, h, 12);
+    let mut p = Project::new("Krayumi 0.1.0", "2026-11-01T10:00:00Z", w, h, 12);
     let mut bg = layer(1, "Paper");
     bg.locked = true;
     let mut ink = layer(2, "Ink");
@@ -324,7 +322,7 @@ fn a_web_project_opens_as_it_was_saved() {
     assert_eq!(s.palette_name, "Fox");
     assert_eq!(s.palette.len(), 2);
     assert_eq!(s.colour_name, "Fur");
-    assert_eq!(s.brush_size, 9.0);
+    assert_eq!(s.brush_scale, 9.0);
     assert!(s.notes.is_empty(), "the demo's notes are gone");
     assert!(!s.sheet.demo);
     assert!(!s.project.unsaved);
@@ -387,8 +385,8 @@ fn round_trip_keeps_everything() {
         (&want[&2], &want[&3]),
         "the open cut's exposures (the file's layer ids, D names, as the web app's)"
     );
-    // (a static layer's one drawing, held all cut long)
-    assert_eq!(got[&1], vec![ex(Some("D1"), 9)]);
+    // (a static layer's track as the file had it: it shows its drawing all cut long)
+    assert_eq!(got[&1], want[&1]);
     assert_eq!(m.timeline.static_layers, vec![1]);
     assert_eq!(m.timeline.drawing_kinds, om.timeline.drawing_kinds);
     assert_eq!(m.timeline.layer_stages, om.timeline.layer_stages);
@@ -420,7 +418,12 @@ fn round_trip_keeps_everything() {
     assert_eq!(m.extra["scene"], 1);
     assert_eq!(m.extra["cut"], 1);
     assert_eq!(m.extra["color"], "#d2691e");
-    assert_eq!(m.extra["guides"], serde_json::json!([1, 2]));
+    // (the guides are the app's own now: written as the current app keeps them)
+    assert!(
+        m.extra["guides"]["grid"].is_object(),
+        "{}",
+        m.extra["guides"]
+    );
     // every drawing the scenes show is an app drawing ("D<n>") with pixels
     for c in m.timeline.scenes.iter().flat_map(|s| &s.cuts) {
         for t in c.tracks.values() {
@@ -467,9 +470,16 @@ fn a_still_opens_as_one_cut() {
     let out = d.join("out.ppstudio");
     assert!(save_to(&mut e, &mut s, &out));
     let back = Project::open(&out).unwrap();
+    // (saved with one scene, as the current app saves a project that had none)
     assert_eq!(back.manifest.timeline.scenes.len(), 1);
     assert_eq!(back.manifest.drawings.len(), 2);
     assert!(back.manifest.drawings.keys().all(|k| k.starts_with('D')));
+    // and opens as it was
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    let top2 = s2.sheet.tracks[0].drawing_at(0);
+    let (c, a) = drawing_diff(&p.drawing("L7").unwrap().0, &e2.drawing_rgba(top2));
+    assert!(c <= 1 && a <= 1);
 }
 
 #[test]
@@ -514,7 +524,7 @@ fn edits_are_unsaved_until_saved() {
     s.active_layer = 0;
     s.frame = 0;
     s.tool = crate::state::Tool::Brush;
-    s.brush_size = 6.0;
+    s.set_brush_px(6.0);
     e.tick(&mut s, Instant::now());
     let _ = e.picture(&s);
     stroke(&mut e, &s, 10.0, 10.0);
@@ -644,19 +654,21 @@ fn save_first_saves_then_opens() {
 }
 
 #[test]
-fn recent_files_newest_first_ten_at_most() {
+fn recent_files_newest_first_fifty_at_most() {
     let d = dir("recent");
     let mut last = Vec::new();
-    for i in 0..12 {
+    for i in 0..recent::MAX + 2 {
         let p = d.join(format!("p{i}.ppstudio"));
         std::fs::write(&p, b"x").unwrap();
         last = recent::add(&p);
     }
-    assert_eq!(last.len(), 10);
-    assert!(last[0].ends_with("p11.ppstudio"));
-    // (other checks add files too, in parallel: just that ours are in order)
+    assert_eq!(last.len(), recent::MAX);
+    let newest = format!("p{}.ppstudio", recent::MAX + 1);
+    let next = format!("p{}.ppstudio", recent::MAX);
+    // (other checks add files too, in parallel: just that ours are there, in order)
+    assert!(last.iter().any(|x| x.ends_with(&newest)));
     let at = |v: &[PathBuf], n: &str| v.iter().position(|x| x.ends_with(n));
-    assert!(at(&last, "p11.ppstudio") < at(&last, "p10.ppstudio"));
+    assert!(at(&last, &newest) < at(&last, &next));
     let p = d.join("p5.ppstudio");
     let v = recent::add(&p);
     assert!(v[0].ends_with("p5.ppstudio"));
@@ -668,10 +680,11 @@ fn recent_files_newest_first_ten_at_most() {
     assert!(recent::config_dir().join("recent").is_file());
 }
 
-/// Two minutes after an unsaved change, a recovery copy (not over the project's file) that
-/// opens as the project with the change; saving lets it go.
+/// 20 s after an unsaved change (Settings' default), a recovery copy (not over the
+/// project's file) that opens as the project with the change; saving lets it go. Nothing
+/// new since the last copy: none written; Settings' "never": none at all.
 #[test]
-fn a_recovery_copy_every_two_minutes() {
+fn a_recovery_copy_every_twenty_seconds() {
     let d = dir("recovery");
     let path = d.join("chase.ppstudio");
     web_project(&path);
@@ -685,10 +698,21 @@ fn a_recovery_copy_every_two_minutes() {
     e.tick(&mut s, Instant::now());
     assert!(s.project.unsaved);
     let at = next_tick_at(&e, &s).unwrap();
-    assert!(at > Instant::now() + Duration::from_secs(100), "not yet");
+    assert!(at > Instant::now() + Duration::from_secs(18), "not yet");
+    assert!(at < Instant::now() + Duration::from_secs(21));
     e.tick(&mut s, at + Duration::from_millis(1));
     wait_for_save(&mut e, &mut s);
     let rec = s.project.recovery.clone().expect("a recovery copy");
+    let written = std::fs::metadata(&rec).unwrap().modified().unwrap();
+    // nothing changed since: the next time comes, and no copy is written
+    std::thread::sleep(Duration::from_millis(20));
+    let at = next_tick_at(&e, &s).unwrap();
+    e.tick(&mut s, at + Duration::from_millis(1));
+    wait_for_save(&mut e, &mut s);
+    assert_eq!(
+        std::fs::metadata(&rec).unwrap().modified().unwrap(),
+        written
+    );
     assert!(s.project.unsaved, "a recovery copy isn't a save");
     assert!(rec.starts_with(recent::state_dir().join("recovery")));
     assert_eq!(
@@ -699,9 +723,100 @@ fn a_recovery_copy_every_two_minutes() {
     let (mut e2, mut s2) = engine();
     assert!(open_path(&mut e2, &mut s2, &rec));
     assert_eq!(s2.sheet.tracks[0].cels[0].hold, 3, "the change is in it");
-    assert!(next_tick_at(&e, &s).unwrap() > Instant::now() + Duration::from_secs(100));
+    assert!(next_tick_at(&e, &s).unwrap() > Instant::now() + Duration::from_secs(18));
     assert!(save_to(&mut e, &mut s, &path));
     assert!(!rec.exists(), "saved: the recovery copy goes");
+    // never (Settings): no copy, nothing to wake for
+    s.settings.autosave_seconds = 0;
+    e.apply(&mut s, &Action::Other("Hold on 2s".into()));
+    e.tick(&mut s, Instant::now());
+    assert!(s.project.unsaved);
+    assert!(next_tick_at(&e, &s).is_none_or(|t| t > Instant::now() + Duration::from_secs(3600)));
+    e.tick(&mut s, Instant::now() + Duration::from_secs(600));
+    wait_for_save(&mut e, &mut s);
+    assert!(s.project.recovery.is_none());
+}
+
+/// Each save keeps the file it replaces (Settings: how many); a version opens as the
+/// project, its changes unsaved, and saving it keeps the one it replaces in turn.
+#[test]
+fn versions_kept_listed_and_opened() {
+    let d = dir("versions");
+    recent::TEST_HOME.with(|h| *h.borrow_mut() = Some(d.join("home")));
+    let path = d.join("chase.ppstudio");
+    web_project(&path);
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path));
+    e.tick(&mut s, Instant::now());
+    s.active_layer = 0;
+    s.frame = 0;
+    for hold in [2, 3, 1] {
+        e.apply(&mut s, &Action::Other(format!("Hold on {hold}s")));
+        e.tick(&mut s, Instant::now());
+        e.apply(&mut s, &Action::File(SAVE.into()));
+        wait_for_save(&mut e, &mut s);
+        assert!(!s.project.unsaved);
+    }
+    let v = versions::list(&path);
+    assert_eq!(v.len(), 3, "the web's file, then holds 2 and 3");
+    assert_eq!(s.sheet.tracks[0].cels[0].hold, 1);
+    assert!(v.iter().all(|x| x.size.is_some()));
+    // the newest version is the save before the last: hold 3
+    e.apply(&mut s, &Action::File(VERSIONS.into()));
+    assert!(s.project.versions_open);
+    let listed = s.project.versions_loading.as_ref().unwrap().wait();
+    assert_eq!(listed.len(), 3);
+    let oldest = listed[2].path.clone();
+    e.apply(
+        &mut s,
+        &Action::File(format!(
+            "{OPEN_VERSION}{}",
+            listed[0].path.to_string_lossy()
+        )),
+    );
+    assert_eq!(s.project.path.as_deref(), Some(path.as_path()));
+    assert_eq!(s.project.name, "chase");
+    assert!(
+        s.project.unsaved,
+        "a version opens with its changes unsaved"
+    );
+    assert_eq!(s.sheet.tracks[0].cels[0].hold, 3);
+    // only so many kept
+    s.settings.versions_kept = 2;
+    e.apply(&mut s, &Action::File(SAVE.into()));
+    wait_for_save(&mut e, &mut s);
+    let v = versions::list(&path);
+    assert_eq!(v.len(), 2);
+    assert!(!oldest.exists());
+    assert!(!Project::open(&path).unwrap().manifest.layers.is_empty());
+    recent::TEST_HOME.with(|h| *h.borrow_mut() = None);
+}
+
+/// Settings' "Ask Save first?" off: New with unsaved changes asks nothing, and the changes
+/// are kept in a recovery copy, offered at the next start.
+#[test]
+fn not_asking_keeps_a_recovery_copy() {
+    let d = dir("no-ask");
+    let path = d.join("chase.ppstudio");
+    web_project(&path);
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path));
+    e.tick(&mut s, Instant::now());
+    s.settings.ask_to_save = false;
+    s.active_layer = 0;
+    s.frame = 0;
+    e.apply(&mut s, &Action::Other("Hold on 3s".into()));
+    e.tick(&mut s, Instant::now());
+    assert!(s.project.unsaved);
+    let copy = recovery_path(&s);
+    e.apply(&mut s, &Action::File(NEW.into()));
+    assert!(s.project.asking.is_none(), "nothing asked");
+    assert_eq!(s.project.name, "Untitled");
+    assert!(copy.is_file(), "the changes kept");
+    assert_eq!(recovery::of(&copy).as_deref(), Some(path.as_path()));
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &copy));
+    assert_eq!(s2.sheet.tracks[0].cels[0].hold, 3);
 }
 
 #[test]
@@ -1003,7 +1118,7 @@ fn a_recovery_copy_is_offered_at_start() {
 /// Open and save times for the baseline's projects (`tools/baseline/fixtures.py` into
 /// `PP_FIXTURES`), their round trips, and PNGs of what opened into `PP_SAVE`.
 #[test]
-#[ignore = "PP_FIXTURES=dir cargo test --release -p pencilpilot-native -- --ignored fixtures --nocapture"]
+#[ignore = "PP_FIXTURES=dir cargo test --release -p krayumi-native -- --ignored fixtures --nocapture"]
 fn fixtures_open_save_and_round_trip() {
     let Ok(dir_s) = std::env::var("PP_FIXTURES") else {
         return;
@@ -1156,7 +1271,7 @@ fn fixtures_open_save_and_round_trip() {
 fn too_many_layers_are_said() {
     let d = dir("many-layers");
     let path = d.join("many.ppstudio");
-    let mut p = Project::new("PencilPilot 0.1.0", "2026-11-28T10:00:00Z", 64, 64, 24);
+    let mut p = Project::new("Krayumi 0.1.0", "2026-11-28T10:00:00Z", 64, 64, 24);
     let n = brush::MAX_LAYERS as u32 + 2;
     p.manifest.layers = (1..=n).map(|i| layer(i, &format!("L{i}"))).collect();
     p.save(&path).unwrap();
@@ -1170,4 +1285,212 @@ fn too_many_layers_are_said() {
         s.project.note
     );
     assert_eq!(s.project.subtitle("Cut 1"), s.project.note);
+}
+
+/// The window's part of a recovery copy (the project made, the changed tiles read) on a big
+/// project: `PP_FX_4K=<layers20-4k.ppstudio> cargo test --release -p krayumi-native
+/// recovery_copy_window_part -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement: PP_FX_4K names the project"]
+fn recovery_copy_window_part() {
+    let Ok(src) = std::env::var("PP_FX_4K") else {
+        return;
+    };
+    let d = dir("measure");
+    let path = d.join("big.ppstudio");
+    std::fs::copy(&src, &path).unwrap();
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path));
+    e.tick(&mut s, Instant::now());
+    s.active_layer = 0;
+    s.frame = 0;
+    let mut ms = Vec::new();
+    for hold in [2, 3, 1, 2, 3] {
+        // (a layer whose first drawing can be held longer)
+        for i in 0..s.layers.len() {
+            s.active_layer = i;
+            e.apply(&mut s, &Action::Other(format!("Hold on {hold}s")));
+            e.tick(&mut s, Instant::now());
+            if s.project.unsaved {
+                break;
+            }
+        }
+        assert!(s.project.unsaved);
+        let at = next_tick_at(&e, &s).unwrap();
+        e.tick(&mut s, at + Duration::from_millis(1));
+        wait_for_save(&mut e, &mut s);
+        let t = e.files.last_save.as_ref().expect("a copy written");
+        ms.push((t.window_ms, t.write_ms));
+        // (the copy isn't a save: changes stay unsaved; the next round changes again)
+    }
+    eprintln!("recovery copy, window part / written after (ms): {ms:?}");
+}
+
+/// A layer's production stage goes into the file (the current app's `layerStages`) and
+/// comes back with it.
+#[test]
+fn stages_are_saved_and_opened_again() {
+    use crate::shell::engine::frames::ops;
+    let d = dir("stages");
+    let (mut e, mut s) = engine();
+    s.active_layer = 1;
+    e.apply(&mut s, &Action::Other(format!("{}tiedown", ops::SET_STAGE)));
+    let name = s.layers[1].name.clone();
+    let out = d.join("staged.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = ppstudio::Project::open(&out).unwrap();
+    assert_eq!(
+        p.manifest
+            .timeline
+            .layer_stages
+            .values()
+            .cloned()
+            .collect::<Vec<_>>(),
+        ["tiedown"]
+    );
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    let i = s2.layers.iter().position(|l| l.name == name).unwrap();
+    let id = s2.sheet.tracks[i].layer;
+    assert_eq!(s2.stages.get(&id).map(String::as_str), Some("tiedown"));
+    assert_eq!(s2.stages.len(), 1);
+}
+
+/// The guides and drawing assist go into the file as the current app keeps them
+/// (`extra.guides`, `extra.assistLayers`) and come back with it.
+#[test]
+fn guides_are_saved_and_opened_again() {
+    let d = dir("guides");
+    let (mut e, mut s) = engine();
+    let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+    let mut g = crate::shell::engine::tools::guides::with_perspective(&s.tooling.guides, 2, w, h);
+    g.grid.on = true;
+    g.grid.kind = "isometric".into();
+    g.symmetry.mode = "radial".into();
+    g.symmetry.n = 8.0;
+    g.composition.preset = "spiral".into();
+    g.perspective.vps[0] = [12.0, 34.0];
+    s.tooling.guides = g.clone();
+    s.tooling.guides_for = (e.painter.width(), e.painter.height());
+    let layer = s.sheet.tracks[1].layer;
+    let name = s.layers[1].name.clone();
+    s.tooling.assist = vec![layer];
+    let out = d.join("guided.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = ppstudio::Project::open(&out).unwrap();
+    assert_eq!(p.manifest.extra["guides"]["grid"]["kind"], "isometric");
+    assert_eq!(
+        p.manifest.extra["assistLayers"].as_array().map(|a| a.len()),
+        Some(1)
+    );
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    assert_eq!(s2.tooling.guides, g);
+    let i = s2.layers.iter().position(|l| l.name == name).unwrap();
+    assert_eq!(s2.tooling.assist, vec![s2.sheet.tracks[i].layer]);
+}
+
+/// A font imported for a text is kept in the project (`fonts/<file>`, the manifest's list,
+/// named after its file as the current app names it) and is there again when it opens.
+#[test]
+fn imported_fonts_go_with_the_project() {
+    let d = dir("fonts");
+    let (mut e, mut s) = engine();
+    let bytes = include_bytes!("../../../../../../crates/ui/fonts/Inter.ttf").to_vec();
+    crate::shell::engine::tools::import_font(&mut e, &mut s, "My_Hand.ttf", bytes.clone());
+    assert_eq!(s.tooling.text_style.font, "My Hand");
+    s.tool = crate::state::Tool::Text;
+    let at = crate::shell::engine::Sample {
+        x: 40.0,
+        y: 60.0,
+        pressure: 0.5,
+        tilt: (0.0, 0.0),
+        ms: 0,
+    };
+    e.pointer(&mut s, crate::shell::engine::Phase::Down, at);
+    e.pointer(&mut s, crate::shell::engine::Phase::Up, at);
+    s.tooling.text.as_mut().unwrap().text = "Kept".into();
+    e.apply(&mut s, &crate::state::Action::Other("Text: changed".into()));
+    e.apply(&mut s, &crate::state::Action::Other("Text: commit".into()));
+    let out = d.join("font.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = Project::open(&out).unwrap();
+    assert_eq!(p.manifest.fonts.len(), 1);
+    assert_eq!(p.manifest.fonts[0].family, "My Hand");
+    assert_eq!(p.fonts[&p.manifest.fonts[0].file], bytes);
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    assert!(e2.tools.fonts.iter().any(|f| f.0 == "My Hand"));
+    let spec = e2
+        .painter
+        .layers()
+        .iter()
+        .find_map(|l| crate::shell::engine::tools::text::parse_text(&l.props.text))
+        .unwrap();
+    assert_eq!(
+        (spec.text.as_str(), spec.font.as_str()),
+        ("Kept", "My Hand")
+    );
+}
+
+/// The timelapse (a picture after each change) and the stroke log (each stroke painted) go
+/// into the file after what it had, as the current app keeps them; saved again, not twice.
+#[test]
+fn the_timelapse_and_the_stroke_log_are_kept() {
+    let d = dir("timelapse");
+    let (mut e, mut s) = engine();
+    assert!(
+        s.tooling.timelapse,
+        "recorded, as the current app always records it"
+    );
+    let stroke = |e: &mut Engine, s: &mut State, y: f32| {
+        s.tool = crate::state::Tool::Brush;
+        e.down(s, 30.0, y, 0.8, (0.0, 0.0), 0);
+        for i in 1..20 {
+            e.moved(30.0 + i as f32 * 8.0, y, 0.8, (0.0, 0.0), i * 8);
+        }
+        e.up();
+        // (a picture once the drawing has rested; made a JPEG off the thread)
+        let t = Instant::now();
+        while t.elapsed() < crate::shell::engine::timelapse::REST + Duration::from_millis(300) {
+            e.tick(s, Instant::now());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let e0 = e.painter.edits();
+    for _ in 0..5 {
+        e.tick(&mut s, Instant::now());
+    }
+    assert_eq!(
+        (e.painter.edits(), e.timelapse.taken.len()),
+        (e0, 0),
+        "nothing while idle"
+    );
+    stroke(&mut e, &mut s, 40.0);
+    stroke(&mut e, &mut s, 80.0);
+    assert_eq!(e.timelapse.taken.len(), 2, "a picture after each change");
+    assert_eq!(e.strokelog.strokes().count(), 2);
+    // one undone: out of the log
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(e.strokelog.strokes().count(), 1);
+    e.apply(&mut s, &crate::state::Action::Redo);
+    let out = d.join("a.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = Project::open(&out).unwrap();
+    let log: serde_json::Value = serde_json::from_slice(&p.strokes).unwrap();
+    assert_eq!(log.as_array().map(|a| a.len()), Some(2));
+    assert_eq!(log[0]["brushId"], s.brush_id.as_str());
+    assert!(log[0]["points"].as_array().unwrap().len() > 10);
+    let n = p.timelapse.len();
+    assert_eq!(n, 2, "a picture a change");
+    assert_eq!(p.manifest.timelapse.len(), n);
+    assert!(image::load_from_memory(&p.timelapse[0]).unwrap().width() <= 540);
+    // another stroke, saved again: after what the file had, nothing twice
+    stroke(&mut e, &mut s, 120.0);
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p2 = Project::open(&out).unwrap();
+    let log2: serde_json::Value = serde_json::from_slice(&p2.strokes).unwrap();
+    assert_eq!(log2.as_array().map(|a| a.len()), Some(3));
+    assert_eq!(p2.timelapse.len(), n + 1);
+    assert_eq!(p2.timelapse[..n], p.timelapse[..]);
 }

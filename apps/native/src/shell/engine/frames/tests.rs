@@ -18,7 +18,7 @@ fn plain() -> (Engine, State) {
 
 fn stroke(e: &mut Engine, s: &mut State, y: f32) {
     s.tool = Tool::Brush;
-    s.brush_size = 8.0;
+    s.set_brush_px(8.0);
     e.down(s, 20.0, y, 0.9, (0.0, 0.0), 0);
     for i in 1..50 {
         e.moved(20.0 + i as f32 * 4.0, y, 0.9, (0.0, 0.0), i * 4);
@@ -220,7 +220,7 @@ fn onion_skin_tints_the_neighbours_under_the_drawing() {
     stroke(&mut e, &mut s, 100.0); // drawing 3
     go(&mut e, &mut s, 6); // drawing 2: before is 1, after is 3
     s.onion = true;
-    s.strips.onion_range = 0;
+    (s.settings.onion.before, s.settings.onion.after) = (1, 1);
     let px = shown(&mut e, &s);
     let at = |px: &[u8], y: u32| {
         let i = ((y * W + 100) * 4) as usize;
@@ -258,7 +258,7 @@ fn onion_skin_tints_the_neighbours_under_the_drawing() {
     assert_eq!(ink(&px, 95, 105), 0, "no onion without onion skin");
     // the range: 2 before
     s.onion = true;
-    s.strips.onion_range = 1;
+    (s.settings.onion.before, s.settings.onion.after) = (2, 1);
     go(&mut e, &mut s, 14);
     let entries = onion_entries(&s);
     assert_eq!(entries.len() / 3, 3, "two before, one after: {entries:?}");
@@ -380,19 +380,20 @@ fn hold_mark_and_frame_edits_change_the_sheet() {
     op(&mut e, &mut s, ops::COPY_FRAMES);
     s.active_layer = 1;
     op(&mut e, &mut s, ops::PASTE_FRAMES);
+    // (in before the playhead's frame, as the current app pastes)
     assert_eq!(s.sheet.tracks[1].cels.len(), 4);
-    let pasted = s.sheet.tracks[1].cels[1].drawing;
-    assert!(!s.sheet.tracks[0].drawings().contains(&pasted));
+    let pasted = s.sheet.tracks[1].cels[0];
+    assert!(!s.sheet.tracks[0].drawings().contains(&pasted.drawing));
     // the loop range
     go(&mut e, &mut s, 4);
     op(&mut e, &mut s, ops::LOOP_FROM);
     go(&mut e, &mut s, 9);
     op(&mut e, &mut s, ops::LOOP_TO);
     assert_eq!(s.sheet.loop_range, Some((4, 9)));
-    // previous and next drawing on the active layer (Tie-down: 1–12, the paste, …)
+    // previous and next drawing on the active layer (Tie-down: the paste, then 1–12, …)
     go(&mut e, &mut s, 0);
     assert!(apply(&mut e, &mut s, &Action::NextDrawing));
-    assert_eq!(s.frame, 12);
+    assert_eq!(s.frame, pasted.hold);
     assert!(apply(&mut e, &mut s, &Action::PreviousDrawing));
     assert_eq!(s.frame, 0);
 }
@@ -462,6 +463,10 @@ fn playback_advances_at_the_frame_rate_and_loops() {
     s.strips.play_mode = 2;
     s.sheet.loop_range = Some((4, 6));
     apply(&mut e, &mut s, &Action::Play);
+    tick(&mut e, &mut s, at(3000));
+    // (the frame showing, outside the range, stays until the clock has started: then the
+    // range's first frame, on its time)
+    assert_eq!(s.frame, 47);
     tick(&mut e, &mut s, at(3000));
     let mut seen = vec![s.frame];
     for k in 1..7 {
@@ -590,7 +595,7 @@ fn the_demo_paints_its_drawings() {
 }
 
 #[test]
-#[ignore = "timing, release: cargo test --release -p pencilpilot-native -- --ignored onion_timing --nocapture"]
+#[ignore = "timing, release: cargo test --release -p krayumi-native -- --ignored onion_timing --nocapture"]
 fn onion_timing() {
     let mut s = State::demo();
     let mut e = Engine::new(1920, 1080);
@@ -626,7 +631,7 @@ fn onion_timing() {
 /// tick and a picture per input sample). Prints tick's p50/p99 and the picture after each
 /// stroke ends.
 #[test]
-#[ignore = "timing, release: cargo test --release -p pencilpilot-native -- --ignored stroke_timing --nocapture"]
+#[ignore = "timing, release: cargo test --release -p krayumi-native -- --ignored stroke_timing --nocapture"]
 fn stroke_timing() {
     let mut s = State::demo();
     s.onion = true;
@@ -676,4 +681,555 @@ fn stroke_timing() {
         p(&mut after, 0.5),
         p(&mut after, 1.0)
     );
+}
+
+#[test]
+fn picked_frames_copy_paste_duplicate_reverse_and_cycle() {
+    let (mut e, mut s) = plain();
+    // (through the engine, as the window does: its steps go into the undo history)
+    fn eact(e: &mut Engine, s: &mut State, a: Action) {
+        e.apply(s, &a);
+        e.tick(s, Instant::now());
+    }
+    fn eop(e: &mut Engine, s: &mut State, name: &str) {
+        eact(e, s, Action::Other(name.into()));
+    }
+    let spelled = |s: &State| -> Vec<u32> {
+        s.sheet.tracks[0]
+            .spell(0)
+            .into_iter()
+            .map(|f| f.0)
+            .collect()
+    };
+    // (the history starts from the timeline as the engine first sees it, as on opening)
+    e.tick(&mut s, Instant::now());
+    let start = spelled(&s);
+    assert_eq!(&start[..12], [1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]);
+    // frames 5–8 picked: the end of drawing 1, the start of drawing 2
+    s.strips.range = Some((0, FrameRange { from: 4, to: 7 }));
+    eop(&mut e, &mut s, ops::REVERSE);
+    assert_eq!(&spelled(&s)[..12], [1, 1, 1, 1, 2, 2, 1, 1, 2, 2, 2, 2]);
+    // copy them, paste in before frame 1: the same drawings
+    eop(&mut e, &mut s, ops::COPY_FRAMES);
+    s.strips.range = None;
+    eact(&mut e, &mut s, Action::GoToFrame(0));
+    eop(&mut e, &mut s, ops::PASTE_FRAMES);
+    assert_eq!(&spelled(&s)[..8], [2, 2, 1, 1, 1, 1, 1, 1]);
+    assert_eq!(
+        s.strips.range,
+        Some((0, FrameRange { from: 0, to: 3 })),
+        "the paste is picked"
+    );
+    // cycle the pasted frames twice more
+    eop(&mut e, &mut s, ops::CYCLE[1]);
+    assert_eq!(
+        &spelled(&s)[..14],
+        [2, 2, 1, 1, 2, 2, 1, 1, 2, 2, 1, 1, 1, 1]
+    );
+    // duplicate them: new drawings, after them
+    s.strips.range = Some((0, FrameRange { from: 0, to: 3 }));
+    let before = s.sheet.tracks[0].drawings();
+    eop(&mut e, &mut s, ops::DUPLICATE_FRAMES);
+    let f = spelled(&s);
+    assert_eq!(&f[..4], [2, 2, 1, 1]);
+    assert!(
+        f[4] != 2 && f[6] != 1 && f[4] != f[6],
+        "two new drawings: {:?}",
+        &f[..8]
+    );
+    assert!(!before.contains(&f[4]) && !before.contains(&f[6]));
+    assert_eq!(s.frame, 4, "the playhead on the copy");
+    // every one of those an undo step of its own
+    let mut undos = 0;
+    while spelled(&s) != start && undos < 10 {
+        eact(&mut e, &mut s, Action::Undo);
+        undos += 1;
+    }
+    assert_eq!(spelled(&s), start, "back where it began");
+    assert_eq!(undos, 4, "reverse, paste, cycle, duplicate: a step each");
+}
+
+#[test]
+fn a_dragged_hold_or_cel_changes_the_sheet_and_undoes() {
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    let start = s.sheet.tracks[0].cels.clone();
+    let hold = start[1].hold;
+    e.apply(
+        &mut s,
+        &Action::Other(format!("{}1 {}", ops::SET_HOLD, hold + 3)),
+    );
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.sheet.tracks[0].cels[1].hold, hold + 3);
+    // the second cel moved first: the playhead on it
+    e.apply(&mut s, &Action::Other(format!("{}1 0", ops::MOVE_CEL)));
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.sheet.tracks[0].cels[0].drawing, start[1].drawing);
+    assert_eq!(s.frame, 0);
+    e.apply(&mut s, &Action::Undo);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.sheet.tracks[0].cels[0].drawing, start[0].drawing);
+    e.apply(&mut s, &Action::Undo);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.sheet.tracks[0].cels, start);
+    // never past the longest hold, never under one
+    e.apply(&mut s, &Action::Other(format!("{}1 5000", ops::SET_HOLD)));
+    assert_eq!(s.sheet.tracks[0].cels[1].hold, Track::HOLD_MAX);
+    e.apply(&mut s, &Action::Other(format!("{}1 0", ops::SET_HOLD)));
+    assert_eq!(s.sheet.tracks[0].cels[1].hold, 1);
+}
+
+#[test]
+fn holding_r_flips_the_drawings_around_and_letting_go_comes_back() {
+    let (mut e, mut s) = plain();
+    let starts: Vec<u32> = s.sheet.tracks[0]
+        .spans()
+        .into_iter()
+        .filter(|(_, c)| c.drawing != 0)
+        .map(|(a, _)| a)
+        .collect();
+    assert!(starts.len() >= 5, "{starts:?}");
+    // inside the third drawing: the two before and two after it, back and forth
+    let here = starts[2] + 1;
+    go(&mut e, &mut s, here);
+    let t0 = Instant::now();
+    assert!(apply(&mut e, &mut s, &Action::Other(ops::FLIP.into())));
+    assert_eq!(s.frame, starts[0], "the first of them at once");
+    let mut seen = vec![s.frame];
+    for k in 1..=8 {
+        tick(&mut e, &mut s, t0 + Duration::from_millis(125 * k + 1));
+        seen.push(s.frame);
+    }
+    let want: Vec<u32> = [0, 1, 2, 3, 4, 3, 2, 1, 0]
+        .iter()
+        .map(|&i| starts[i])
+        .collect();
+    assert_eq!(seen, want, "8 a second, back and forth");
+    assert!(
+        next_tick_at(&e, &s).is_some(),
+        "it keeps ticking while held"
+    );
+    assert!(apply(&mut e, &mut s, &Action::Other(ops::FLIP_END.into())));
+    assert_eq!(s.frame, here, "back where it started");
+    // Shift+R: the keys and breakdowns
+    let marked: Vec<u32> = s.sheet.tracks[0]
+        .spans()
+        .into_iter()
+        .filter(|(_, c)| matches!(c.mark, Mark::Key | Mark::Breakdown))
+        .map(|(a, _)| a)
+        .collect();
+    assert!(apply(&mut e, &mut s, &Action::Other(ops::FLIP_KEYS.into())));
+    assert!(marked.contains(&s.frame), "{} in {marked:?}", s.frame);
+    assert!(apply(&mut e, &mut s, &Action::Other(ops::FLIP_END.into())));
+    // nothing to flip: said so, nothing moves
+    s.active_layer = s
+        .sheet
+        .tracks
+        .iter()
+        .position(|t| t.drawings().is_empty())
+        .unwrap_or(0);
+    s.sheet.tracks[s.active_layer].cels.clear();
+    assert!(apply(&mut e, &mut s, &Action::Other(ops::FLIP.into())));
+    assert!(
+        s.project.note.starts_with("Nothing to flip"),
+        "{}",
+        s.project.note
+    );
+    assert_eq!(s.frame, here);
+}
+
+#[test]
+fn the_onion_skin_follows_its_settings() {
+    let (_e, mut s) = plain();
+    s.onion = true;
+    s.frame = 14; // the active layer's third drawing
+    let triples = |s: &State| -> Vec<(u32, u32, u32)> {
+        onion_entries(s)
+            .chunks(3)
+            .map(|c| (c[0], c[1], c[2]))
+            .collect()
+    };
+    let o = &mut s.settings.onion;
+    (o.before, o.after) = (3, 0);
+    let got = triples(&s);
+    assert_eq!(got.len(), 2, "only two drawings before the third: {got:?}");
+    assert!(got.iter().all(|t| t.1 == 0xE0453A), "before: red");
+    assert!(got[0].2 < got[1].2, "farthest first, fainter");
+    // its own colours and strength
+    let o = &mut s.settings.onion;
+    (o.before, o.after) = (0, 1);
+    o.after_colour = "#123456".into();
+    o.opacity = 1.0;
+    let got = triples(&s);
+    assert_eq!(got, [(got[0].0, 0x123456, 255)]);
+    // every visible layer, never a drawing that's showing
+    s.settings.onion.layers = "all".into();
+    let all = triples(&s);
+    assert!(all.len() > 1, "{all:?}");
+    let showing: Vec<u32> = s.sheet.tracks.iter().map(|t| t.drawing_at(14)).collect();
+    assert!(all.iter().all(|t| !showing.contains(&t.0)));
+    // keys and breakdowns only
+    s.settings.onion.layers = "active".into();
+    s.settings.onion.keys_only = true;
+    (s.settings.onion.before, s.settings.onion.after) = (5, 5);
+    let t = &s.sheet.tracks[s.active_layer];
+    for (d, ..) in triples(&s) {
+        let c = t.cels.iter().find(|c| c.drawing == d).unwrap();
+        assert!(
+            matches!(c.mark, Mark::Key | Mark::Breakdown),
+            "{d}: {:?}",
+            c.mark
+        );
+    }
+    // cleaned as the current app cleans it
+    let mut st = crate::settings::Settings::default();
+    st.onion.before = 9;
+    st.onion.opacity = 7.0;
+    st.onion.before_colour = "red".into();
+    st.onion.layers = "some".into();
+    let c = st.clean();
+    assert_eq!(c.onion.before, 5);
+    assert_eq!(c.onion.opacity, 1.0);
+    assert_eq!(c.onion.before_colour, "#e0453a");
+    assert_eq!(c.onion.layers, "active");
+}
+
+#[test]
+fn sync_markers_go_on_scene_frames_and_come_off_again() {
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    let act = |e: &mut Engine, s: &mut State, a: Action| {
+        e.apply(s, &a);
+        e.tick(s, Instant::now());
+    };
+    act(&mut e, &mut s, Action::GoToFrame(5));
+    act(&mut e, &mut s, Action::Other(ops::MARKER.into()));
+    act(&mut e, &mut s, Action::GoToFrame(9));
+    // tapped while playing: only adds (twice is still one)
+    act(&mut e, &mut s, Action::Other(ops::MARKER_ADD.into()));
+    act(&mut e, &mut s, Action::Other(ops::MARKER_ADD.into()));
+    let at = |s: &State| -> Vec<u32> { cut_markers(s).into_iter().map(|m| m.0).collect() };
+    assert_eq!(at(&s), [5, 9]);
+    // placed by the scene's frame: the cut's start counts
+    let start = cuts::cut_start(&s, s.cuts.scene, s.cuts.cut);
+    assert_eq!(
+        s.cuts
+            .open_scene()
+            .markers
+            .iter()
+            .map(|m| m.frame as i64)
+            .collect::<Vec<_>>(),
+        [start + 5, start + 9]
+    );
+    // off again; going to one
+    act(&mut e, &mut s, Action::Other(ops::MARKER_OFF.into()));
+    assert_eq!(at(&s), [5]);
+    act(
+        &mut e,
+        &mut s,
+        Action::Other(format!("{}{}", ops::MARKER_GO, start + 5)),
+    );
+    assert_eq!(s.frame, 5);
+    // each one an undo step
+    act(&mut e, &mut s, Action::Undo);
+    assert_eq!(at(&s), [5, 9]);
+    act(&mut e, &mut s, Action::Undo);
+    act(&mut e, &mut s, Action::Undo);
+    assert!(at(&s).is_empty(), "{:?}", at(&s));
+}
+
+#[test]
+fn the_exposure_sheet_writes_drawings_and_notes() {
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    let act = |e: &mut Engine, s: &mut State, a: String| {
+        e.apply(s, &Action::Other(a));
+        e.tick(s, Instant::now());
+    };
+    let start = s.sheet.tracks[0].cels.clone();
+    let n = s.sheet.tracks[0].drawing_numbers().len();
+    // drawing 1 written on frame 3: over the rest of what was there
+    act(&mut e, &mut s, format!("{}3 1", ops::SET_KEY));
+    let first = start[0].drawing;
+    assert_eq!(s.sheet.tracks[0].drawing_at(3), first);
+    assert_eq!(s.frame, 3);
+    // the next number: a new, empty drawing
+    act(&mut e, &mut s, format!("{}8 {}", ops::SET_KEY, n + 1));
+    let d = s.sheet.tracks[0].drawing_at(8);
+    assert!(!start.iter().any(|c| c.drawing == d), "a new drawing");
+    // one it doesn't know: nothing
+    let before = s.sheet.tracks[0].cels.clone();
+    act(&mut e, &mut s, format!("{}9 {}", ops::SET_KEY, n + 5));
+    assert_eq!(s.sheet.tracks[0].cels, before);
+    // x: an empty cel
+    act(&mut e, &mut s, format!("{}0 x", ops::SET_KEY));
+    assert_eq!(s.sheet.tracks[0].drawing_at(0), 0);
+    // notes in this cut's action and dialogue columns, and off again
+    act(
+        &mut e,
+        &mut s,
+        format!("{}action 4 She jumps", ops::SET_NOTE),
+    );
+    act(&mut e, &mut s, format!("{}dialogue 4 Hey!", ops::SET_NOTE));
+    assert_eq!(
+        s.cuts.open_cut().action.get(&4).map(String::as_str),
+        Some("She jumps")
+    );
+    assert_eq!(
+        s.cuts.open_cut().dialogue.get(&4).map(String::as_str),
+        Some("Hey!")
+    );
+    act(&mut e, &mut s, format!("{}action 4 ", ops::SET_NOTE));
+    assert!(!s.cuts.open_cut().action.contains_key(&4));
+    // all undoable, back to the start
+    for _ in 0..8 {
+        e.apply(&mut s, &Action::Undo);
+        e.tick(&mut s, Instant::now());
+    }
+    assert_eq!(s.sheet.tracks[0].cels, start);
+    assert!(s.cuts.open_cut().dialogue.is_empty());
+}
+
+#[test]
+fn pinned_frames_show_on_the_light_table_in_blue() {
+    let (mut e, mut s) = plain();
+    s.onion = false;
+    go(&mut e, &mut s, 0);
+    assert!(onion_entries(&s).is_empty(), "nothing over the canvas");
+    // frame 13 pinned (drawing 3), then back to frame 1
+    go(&mut e, &mut s, 12);
+    assert!(apply(&mut e, &mut s, &Action::Other(ops::PIN.into())));
+    go(&mut e, &mut s, 0);
+    let ent = onion_entries(&s);
+    let d3 = s.sheet.tracks[s.active_layer].drawing_at(12);
+    assert_eq!(
+        ent,
+        [d3, PIN_COLOUR, 153],
+        "blue, even with the onion skin off"
+    );
+    // on the pinned frame itself: nothing (it's showing)
+    go(&mut e, &mut s, 12);
+    assert!(onion_entries(&s).is_empty());
+    // another cut lets the pins go; unpin all
+    s.pins_in = (9, 9);
+    assert!(light_table(&s).is_empty());
+    s.pins_in = (s.cuts.scene, s.cuts.cut);
+    assert!(apply(&mut e, &mut s, &Action::Other(ops::UNPIN_ALL.into())));
+    assert!(s.pins.is_empty());
+}
+
+#[test]
+fn stages_are_guessed_from_names_as_the_current_app_guesses() {
+    let by = |n: &str| guess_stage(n, false, false, false);
+    for (name, want) in [
+        ("Storyboard", Some("board")),
+        ("Board 2", Some("board")),
+        ("Rough", Some("rough")),
+        ("sketch", Some("rough")),
+        ("Guide lines", Some("rough")),
+        ("Picture 1", Some("rough")),
+        ("Tie-down", Some("tiedown")),
+        ("Tiedown", Some("tiedown")),
+        ("Lines", Some("clean")),
+        ("Ink", Some("clean")),
+        ("Line art", Some("clean")),
+        ("Clean-up", Some("clean")),
+        ("Colour (Lines)", Some("flats")),
+        ("Color", Some("flats")),
+        ("Flats", Some("flats")),
+        ("Shadow (Lines)", Some("shade")),
+        ("Shade", Some("shade")),
+        ("Highlight", Some("shade")),
+        ("Rim light", Some("shade")),
+        ("Tone", Some("shade")),
+        ("Tones", Some("shade")),
+        ("Tone lines (Lines)", Some("tone")),
+        ("BG", Some("comp")),
+        ("Background", Some("comp")),
+        ("Layer 1", None),
+        ("Toby", None),
+    ] {
+        assert_eq!(by(name), want, "{name}");
+    }
+    assert_eq!(guess_stage("Layer 2", true, false, false), Some("clean"));
+    assert_eq!(guess_stage("Curves", false, true, false), Some("comp"));
+    assert_eq!(guess_stage("Layer 3", false, false, true), Some("comp"));
+    assert_eq!(
+        guess_stage("Rough", true, false, false),
+        Some("rough"),
+        "a name wins"
+    );
+}
+
+#[test]
+fn a_layers_stage_is_set_sorted_and_undone() {
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    let act = |e: &mut Engine, s: &mut State, a: String| {
+        e.apply(s, &Action::Other(a));
+        e.tick(s, Instant::now());
+    };
+    let id0 = s.sheet.tracks[0].layer;
+    act(&mut e, &mut s, format!("{}shade", ops::SET_STAGE));
+    assert_eq!(s.stages.get(&id0).map(String::as_str), Some("shade"));
+    // sorted from the names (Clean, Tie-down, Rough, Background): the one set stays
+    act(&mut e, &mut s, ops::SORT_STAGES.into());
+    let by_name = |s: &State, n: &str| {
+        let i = s.layers.iter().position(|l| l.name == n).unwrap();
+        s.stages.get(&s.sheet.tracks[i].layer).cloned()
+    };
+    assert_eq!(s.stages.get(&id0).map(String::as_str), Some("shade"));
+    assert_eq!(by_name(&s, "Tie-down").as_deref(), Some("tiedown"));
+    assert_eq!(by_name(&s, "Rough").as_deref(), Some("rough"));
+    assert_eq!(by_name(&s, "Background").as_deref(), Some("comp"));
+    // none; each step undone
+    act(&mut e, &mut s, format!("{}none", ops::SET_STAGE));
+    assert!(!s.stages.contains_key(&id0));
+    for _ in 0..3 {
+        e.apply(&mut s, &Action::Undo);
+        e.tick(&mut s, Instant::now());
+    }
+    assert!(s.stages.is_empty(), "{:?}", s.stages);
+}
+
+#[test]
+fn a_stage_view_leaves_layers_out_of_the_canvas_only() {
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    let at = |s: &State, n: &str| s.layers.iter().position(|l| l.name == n).unwrap();
+    let id = |s: &State, n: &str| s.sheet.tracks[at(s, n)].layer;
+    s.stages.insert(id(&s, "Rough"), "rough".into());
+    s.stages.insert(id(&s, "Tie-down"), "tiedown".into());
+    s.stages.insert(id(&s, "Clean"), "clean".into());
+    // (Background has none: it shows in every view)
+    s.stage_view = "final".into();
+    let mut hidden = view_hidden_layers(&s);
+    hidden.sort();
+    let mut want = vec![id(&s, "Rough"), id(&s, "Tie-down")];
+    want.sort();
+    assert_eq!(hidden, want);
+    e.tick(&mut s, Instant::now());
+    let mut seen = e.painter.view_hidden();
+    seen.sort();
+    assert_eq!(seen, want, "the engine leaves them out");
+    assert!(
+        s.layers.iter().all(|l| l.visible),
+        "their eyes don't change"
+    );
+    // a shown layer clipped to a left-out one brings it in
+    let rough = at(&s, "Rough");
+    if rough > 0 {
+        s.layers[rough - 1].clip = true;
+        s.stages.remove(&s.sheet.tracks[rough - 1].layer);
+        assert!(!view_hidden_layers(&s).contains(&id(&s, "Rough")));
+        s.layers[rough - 1].clip = false;
+    }
+    // a view of one stage: a new layer goes in it
+    s.stage_view = "rough".into();
+    assert_eq!(single_stage(&s).as_deref(), Some("rough"));
+    e.apply(&mut s, &Action::NewLayer);
+    e.tick(&mut s, Instant::now());
+    let new = s.sheet.tracks[s.active_layer].layer;
+    assert_eq!(s.stages.get(&new).map(String::as_str), Some("rough"));
+    // custom: picked stages, in order; All: nothing left out
+    s.stage_view = "custom".into();
+    s.view_custom = vec!["clean".into()];
+    assert!(view_hidden_layers(&s).contains(&id(&s, "Rough")));
+    s.stage_view = "all".into();
+    assert!(view_hidden_layers(&s).is_empty());
+    e.tick(&mut s, Instant::now());
+    assert!(e.painter.view_hidden().is_empty());
+}
+
+#[test]
+fn the_stage_light_table_shows_a_left_out_stage_in_blue() {
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    s.onion = false;
+    let at = |s: &State, n: &str| s.layers.iter().position(|l| l.name == n).unwrap();
+    let rough = at(&s, "Rough");
+    let rid = s.sheet.tracks[rough].layer;
+    s.stages.insert(rid, "rough".into());
+    s.stages
+        .insert(s.sheet.tracks[at(&s, "Clean")].layer, "clean".into());
+    s.table_stage = Some("rough".into());
+    // in All, the roughs show already: nothing under
+    assert!(table_layers(&s).is_empty());
+    assert!(onion_entries(&s).is_empty());
+    // Clean-up: the roughs under it, faint and blue
+    s.stage_view = "clean".into();
+    assert_eq!(table_layers(&s), [rough]);
+    let d = s.sheet.tracks[rough].drawing_at(s.frame);
+    assert!(overlays_on(&s));
+    assert_ne!(d, 0, "the rough has a drawing here");
+    assert_eq!(onion_entries(&s), [d, NON_PHOTO_BLUE, 128]);
+    // its eye shut: not on the light table either
+    s.layers[rough].visible = false;
+    assert!(table_layers(&s).is_empty());
+}
+
+#[test]
+fn traced_layers_are_named_and_staged_as_the_current_app_does() {
+    assert_eq!(trace_stages(Some("rough")), ["tiedown", "clean"]);
+    assert_eq!(trace_stages(None), ["tiedown", "clean"]);
+    assert_eq!(trace_stages(Some("tiedown")), ["clean"]);
+    assert_eq!(trace_stages(Some("board")), ["rough", "tiedown", "clean"]);
+    assert!(trace_stages(Some("clean")).is_empty());
+    assert!(trace_stages(Some("flats")).is_empty());
+    for (from, st, want) in [
+        ("Rough (Bob)", "clean", "Clean-up (Bob)"),
+        ("Tie-down (Bob)", "clean", "Clean-up (Bob)"),
+        ("Sketch  (Bob walk)", "tiedown", "Tie-down (Bob walk)"),
+        ("Bob", "clean", "Clean-up (Bob)"),
+        ("Rough", "tiedown", "Tie-down"),
+        ("Bob (left)", "clean", "Clean-up (Bob (left))"),
+        ("  ", "clean", "Clean-up"),
+    ] {
+        assert_eq!(trace_name(from, st), want, "{from}");
+    }
+}
+
+#[test]
+fn a_new_layer_from_this_is_timed_as_it_with_new_empty_drawings() {
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    let rough = s.layers.iter().position(|l| l.name == "Rough").unwrap();
+    s.active_layer = rough;
+    let src = s.sheet.tracks[rough].clone();
+    s.stages.insert(src.layer, "rough".into());
+    let n = s.layers.len();
+    e.apply(&mut s, &Action::Other(format!("{}tiedown", ops::TRACE)));
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.layers.len(), n + 1);
+    // just above, active, in the next stage
+    let li = s.active_layer;
+    assert_eq!(s.layers[li].name, "Tie-down");
+    assert_eq!(
+        s.sheet.tracks[li + 1].layer,
+        src.layer,
+        "right above the rough"
+    );
+    let t = &s.sheet.tracks[li];
+    assert_eq!(s.stages.get(&t.layer).map(String::as_str), Some("tiedown"));
+    // the same holds and marks; new drawings, one for each of the rough's
+    assert_eq!(t.cels.len(), src.cels.len());
+    let mut pairs = std::collections::HashMap::new();
+    for (a, b) in src.cels.iter().zip(&t.cels) {
+        assert_eq!((a.hold, a.mark), (b.hold, b.mark));
+        assert_eq!(a.drawing == 0, b.drawing == 0);
+        if a.drawing != 0 {
+            assert_ne!(a.drawing, b.drawing);
+            assert_eq!(*pairs.entry(a.drawing).or_insert(b.drawing), b.drawing);
+        }
+    }
+    // empty
+    e.apply(&mut s, &Action::GoToFrame(0));
+    e.tick(&mut s, Instant::now());
+    let tl = s.sheet.tracks[li].layer;
+    assert!(e.painter.layer_tiles(tl).is_empty(), "an empty drawing");
+    // undone: gone, stage and all
+    e.apply(&mut s, &Action::Undo);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.layers.len(), n);
+    assert!(!s.stages.contains_key(&tl));
 }

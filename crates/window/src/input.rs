@@ -381,6 +381,15 @@ pub enum InputEvent {
     },
     /// text pasted from the system's clipboard ([`crate::Window::request_paste`])
     Paste(String),
+    /// a picture pasted from the system's clipboard (its PNG file's bytes,
+    /// [`crate::Window::request_picture`])
+    PastePicture(Vec<u8>),
+    /// files dropped on the window (dragged from a file manager), where (logical px)
+    Dropped {
+        paths: Vec<std::path::PathBuf>,
+        x: f64,
+        y: f64,
+    },
 }
 
 /// Pens by the compositor's tool object, so each tool keeps its own state.

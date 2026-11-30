@@ -1,0 +1,806 @@
+{
+ "load": [
+  "36.63",
+  "138.60",
+  "115.87"
+ ],
+ "open": {
+  "cmd": "open",
+  "layers": 1,
+  "ok": true,
+  "t": 315806624955044
+ },
+ "join": true,
+ "studioScenes": [
+  "Opening",
+  "Chase",
+  "End"
+ ],
+ "nativeSave": {
+  "cmd": "save",
+  "ok": true,
+  "t": 315821098912553
+ },
+ "structureDiffs": [
+  "/frames[0]/cels/Ink: missing",
+  "/frames[0]/cels/Nat (drawing now): added",
+  "/frames[1]/cels/Ink: missing",
+  "/frames[2]/cels/Ink: missing",
+  "/frames[7]/cels/Nat\u2019s layer: \"Tf670a020\" vs \"Tbba67dcc\"",
+  "/frames[8]/cels/Nat\u2019s layer: \"Tf670a020\" vs \"Tbba67dcc\"",
+  "/frames[41]/cels/Nat\u2019s layer: \"Tc6b5c2b6\" vs \"T452839cd\"",
+  "/scenes[0]/cuts[0]/tracks/BG[0]/length: 12 vs 1",
+  "/scenes[0]/cuts[0]/tracks/Ink: missing",
+  "/scenes[0]/cuts[0]/tracks/Nat (drawing now): added",
+  "/scenes[0]/cuts[0]/tracks/Paper[0]/length: 12 vs 1",
+  "/scenes[0]/cuts[1]/tracks/BG[0]/length: 7 vs 1",
+  "/scenes[0]/cuts[1]/tracks/Ink: missing",
+  "/scenes[0]/cuts[1]/tracks/Nat\u2019s layer[0]/drawing: \"Tf670a020\" vs \"Tbba67dcc\"",
+  "/scenes[0]/cuts[1]/tracks/Paper[0]/length: 7 vs 1",
+  "/scenes[0]/cuts[2]/tracks/BG[0]/length: 30 vs 1",
+  "/scenes[0]/cuts[2]/tracks/Paper[0]/length: 30 vs 1",
+  "/scenes[1]/cuts[0]/tracks/BG[0]/length: 16 vs 1",
+  "/scenes[1]/cuts[0]/tracks/Paper[0]/length: 16 vs 1",
+  "/scenes[1]/cuts[1]/tracks/BG[0]/length: 5 vs 1",
+  "/scenes[1]/cuts[1]/tracks/Paper[0]/length: 5 vs 1",
+  "/scenes[1]/cuts[2]/tracks/BG[0]/length: 9 vs 1",
+  "/scenes[1]/cuts[2]/tracks/Paper[0]/length: 9 vs 1",
+  "/scenes[2]/cuts[0]/tracks/BG[0]/length: 24 vs 1",
+  "/scenes[2]/cuts[0]/tracks/FX: missing",
+  "/scenes[2]/cuts[0]/tracks/Ink: missing",
+  "/scenes[2]/cuts[0]/tracks/Nat\u2019s layer[0]/drawing: \"Tc6b5c2b6\" vs \"T452839cd\"",
+  "/scenes[2]/cuts[0]/tracks/Paper[0]/length: 24 vs 1",
+  "/scenes[2]/cuts[0]/tracks/Stu\u2019s layer: missing"
+ ],
+ "sameStructure": false,
+ "sharedLayers": [
+  "BG",
+  "Char",
+  "FX",
+  "Nat\u2019s layer",
+  "Paper",
+  "Stu\u2019s layer"
+ ],
+ "pixels": {
+  "layersA": [
+   "Paper",
+   "BG",
+   "Char",
+   "FX",
+   "Nat\u2019s layer",
+   "Nat\u2019s layer",
+   "Nat (drawing now)",
+   "Stu\u2019s layer"
+  ],
+  "layersB": [
+   "Ink",
+   "Paper",
+   "BG",
+   "Char",
+   "FX",
+   "Nat\u2019s layer",
+   "Nat\u2019s layer",
+   "Stu\u2019s layer"
+  ],
+  "canvas": [
+   {
+    "width": 1920,
+    "height": 1080
+   },
+   {
+    "width": 1920,
+    "height": 1080
+   }
+  ],
+  "layers": {
+   "BG": {
+    "frames": [
+     104,
+     104
+    ],
+    "differ": [
+     {
+      "frame": 1,
+      "equal": false,
+      "tiles": [
+       0,
+       187
+      ],
+      "onlyFirst": [],
+      "onlySecond": [
+       [
+        0,
+        5
+       ],
+       [
+        0,
+        6
+       ],
+       [
+        0,
+        11
+       ],
+       [
+        0,
+        12
+       ],
+       [
+        1,
+        5
+       ],
+       [
+        1,
+        12
+       ],
+       [
+        1,
+        13
+       ],
+       [
+        2,
+        5
+       ]
+      ],
+      "differ": 0,
+      "maxChannelDiff": 0,
+      "maxAlphaDiff": 255,
+      "maxPremulDiff": 210,
+      "samePremul1": false
+     },
+     {
+      "frame": 2,
+      "equal": false,
+      "tiles": [
+       0,
+       187
+      ],
+      "onlyFirst": [],
+      "onlySecond": [
+       [
+        0,
+        5
+       ],
+       [
+        0,
+        6
+       ],
+       [
+        0,
+        11
+       ],
+       [
+        0,
+        12
+       ],
+       [
+        1,
+        5
+       ],
+       [
+        1,
+        12
+       ],
+       [
+        1,
+        13
+       ],
+       [
+        2,
+        5
+       ]
+      ],
+      "differ": 0,
+      "maxChannelDiff": 0,
+      "maxAlphaDiff": 255,
+      "maxPremulDiff": 210,
+      "samePremul1": false
+     },
+     {
+      "frame": 3,
+      "equal": false,
+      "tiles": [
+       0,
+       187
+      ],
+      "onlyFirst": [],
+      "onlySecond": [
+       [
+        0,
+        5
+       ],
+       [
+        0,
+        6
+       ],
+       [
+        0,
+        11
+       ],
+       [
+        0,
+        12
+       ],
+       [
+        1,
+        5
+       ],
+       [
+        1,
+        12
+       ],
+       [
+        1,
+        13
+       ],
+       [
+        2,
+        5
+       ]
+      ],
+      "differ": 0,
+      "maxChannelDiff": 0,
+      "maxAlphaDiff": 255,
+      "maxPremulDiff": 210,
+      "samePremul1": false
+     },
+     {
+      "frame": 4,
+      "equal": false,
+      "tiles": [
+       0,
+       187
+      ],
+      "onlyFirst": [],
+      "onlySecond": [
+       [
+        0,
+        5
+       ],
+       [
+        0,
+        6
+       ],
+       [
+        0,
+        11
+       ],
+       [
+        0,
+        12
+       ],
+       [
+        1,
+        5
+       ],
+       [
+        1,
+        12
+       ],
+       [
+        1,
+        13
+       ],
+       [
+        2,
+        5
+       ]
+      ],
+      "differ": 0,
+      "maxChannelDiff": 0,
+      "maxAlphaDiff": 255,
+      "maxPremulDiff": 210,
+      "samePremul1": false
+     },
+     {
+      "frame": 5,
+      "equal": false,
+      "tiles": [
+       0,
+       187
+      ],
+      "onlyFirst": [],
+      "onlySecond": [
+       [
+        0,
+        5
+       ],
+       [
+        0,
+        6
+       ],
+       [
+        0,
+        11
+       ],
+       [
+        0,
+        12
+       ],
+       [
+        1,
+        5
+       ],
+       [
+        1,
+        12
+       ],
+       [
+        1,
+        13
+       ],
+       [
+        2,
+        5
+       ]
+      ],
+      "differ": 0,
+      "maxChannelDiff": 0,
+      "maxAlphaDiff": 255,
+      "maxPremulDiff": 210,
+      "samePremul1": false
+     }
+    ],
+    "sameName": [
+     1,
+     1
+    ],
+    "tiles": 1295,
+    "equal": false,
+    "samePremul1": false
+   },
+   "Char": {
+    "frames": [
+     104,
+     104
+    ],
+    "differ": [],
+    "sameName": [
+     1,
+     1
+    ],
+    "tiles": 6505,
+    "equal": true,
+    "samePremul1": true
+   },
+   "FX": {
+    "frames": [
+     56,
+     80
+    ],
+    "differ": [],
+    "sameName": [
+     1,
+     1
+    ],
+    "tiles": 1936,
+    "equal": true,
+    "samePremul1": true
+   },
+   "Nat\u2019s layer": {
+    "frames": [
+     48,
+     48
+    ],
+    "differ": [
+     {
+      "frame": 12,
+      "equal": false,
+      "tiles": [
+       13,
+       13
+      ],
+      "onlyFirst": [],
+      "onlySecond": [],
+      "differ": 13,
+      "maxChannelDiff": 5,
+      "maxAlphaDiff": 0,
+      "maxPremulDiff": 1,
+      "samePremul1": true
+     },
+     {
+      "frame": 13,
+      "equal": false,
+      "tiles": [
+       13,
+       13
+      ],
+      "onlyFirst": [],
+      "onlySecond": [],
+      "differ": 13,
+      "maxChannelDiff": 5,
+      "maxAlphaDiff": 0,
+      "maxPremulDiff": 1,
+      "samePremul1": true
+     },
+     {
+      "frame": 24,
+      "equal": false,
+      "tiles": [
+       40,
+       40
+      ],
+      "onlyFirst": [],
+      "onlySecond": [],
+      "differ": 40,
+      "maxChannelDiff": 5,
+      "maxAlphaDiff": 0,
+      "maxPremulDiff": 1,
+      "samePremul1": true
+     },
+     {
+      "frame": 25,
+      "equal": false,
+      "tiles": [
+       40,
+       40
+      ],
+      "onlyFirst": [],
+      "onlySecond": [],
+      "differ": 40,
+      "maxChannelDiff": 5,
+      "maxAlphaDiff": 0,
+      "maxPremulDiff": 1,
+      "samePremul1": true
+     }
+    ],
+    "sameName": [
+     2,
+     2
+    ],
+    "tiles": 106,
+    "equal": false,
+    "samePremul1": true
+   },
+   "Paper": {
+    "frames": [
+     104,
+     104
+    ],
+    "differ": [
+     {
+      "frame": 1,
+      "equal": false,
+      "tiles": [
+       0,
+       510
+      ],
+      "onlyFirst": [],
+      "onlySecond": [
+       [
+        0,
+        0
+       ],
+       [
+        0,
+        1
+       ],
+       [
+        0,
+        2
+       ],
+       [
+        0,
+        3
+       ],
+       [
+        0,
+        4
+       ],
+       [
+        0,
+        5
+       ],
+       [
+        0,
+        6
+       ],
+       [
+        0,
+        7
+       ]
+      ],
+      "differ": 0,
+      "maxChannelDiff": 0,
+      "maxAlphaDiff": 255,
+      "maxPremulDiff": 249,
+      "samePremul1": false
+     },
+     {
+      "frame": 2,
+      "equal": false,
+      "tiles": [
+       0,
+       510
+      ],
+      "onlyFirst": [],
+      "onlySecond": [
+       [
+        0,
+        0
+       ],
+       [
+        0,
+        1
+       ],
+       [
+        0,
+        2
+       ],
+       [
+        0,
+        3
+       ],
+       [
+        0,
+        4
+       ],
+       [
+        0,
+        5
+       ],
+       [
+        0,
+        6
+       ],
+       [
+        0,
+        7
+       ]
+      ],
+      "differ": 0,
+      "maxChannelDiff": 0,
+      "maxAlphaDiff": 255,
+      "maxPremulDiff": 249,
+      "samePremul1": false
+     },
+     {
+      "frame": 3,
+      "equal": false,
+      "tiles": [
+       0,
+       510
+      ],
+      "onlyFirst": [],
+      "onlySecond": [
+       [
+        0,
+        0
+       ],
+       [
+        0,
+        1
+       ],
+       [
+        0,
+        2
+       ],
+       [
+        0,
+        3
+       ],
+       [
+        0,
+        4
+       ],
+       [
+        0,
+        5
+       ],
+       [
+        0,
+        6
+       ],
+       [
+        0,
+        7
+       ]
+      ],
+      "differ": 0,
+      "maxChannelDiff": 0,
+      "maxAlphaDiff": 255,
+      "maxPremulDiff": 249,
+      "samePremul1": false
+     },
+     {
+      "frame": 4,
+      "equal": false,
+      "tiles": [
+       0,
+       510
+      ],
+      "onlyFirst": [],
+      "onlySecond": [
+       [
+        0,
+        0
+       ],
+       [
+        0,
+        1
+       ],
+       [
+        0,
+        2
+       ],
+       [
+        0,
+        3
+       ],
+       [
+        0,
+        4
+       ],
+       [
+        0,
+        5
+       ],
+       [
+        0,
+        6
+       ],
+       [
+        0,
+        7
+       ]
+      ],
+      "differ": 0,
+      "maxChannelDiff": 0,
+      "maxAlphaDiff": 255,
+      "maxPremulDiff": 249,
+      "samePremul1": false
+     },
+     {
+      "frame": 5,
+      "equal": false,
+      "tiles": [
+       0,
+       510
+      ],
+      "onlyFirst": [],
+      "onlySecond": [
+       [
+        0,
+        0
+       ],
+       [
+        0,
+        1
+       ],
+       [
+        0,
+        2
+       ],
+       [
+        0,
+        3
+       ],
+       [
+        0,
+        4
+       ],
+       [
+        0,
+        5
+       ],
+       [
+        0,
+        6
+       ],
+       [
+        0,
+        7
+       ]
+      ],
+      "differ": 0,
+      "maxChannelDiff": 0,
+      "maxAlphaDiff": 255,
+      "maxPremulDiff": 249,
+      "samePremul1": false
+     }
+    ],
+    "sameName": [
+     1,
+     1
+    ],
+    "tiles": 4080,
+    "equal": false,
+    "samePremul1": false
+   },
+   "Stu\u2019s layer": {
+    "frames": [
+     5,
+     29
+    ],
+    "differ": [],
+    "sameName": [
+     1,
+     1
+    ],
+    "tiles": 42,
+    "equal": true,
+    "samePremul1": true
+   }
+  },
+  "equal": false,
+  "samePremul1": false
+ },
+ "changedCuts": [
+  [
+   0,
+   0,
+   "Wide",
+   [
+    "/tracks/BG[0]/length: 1 vs 12",
+    "/tracks/Ink: added",
+    "/tracks/Nat\u2019s layer: added",
+    "/tracks/Paper[0]/length: 1 vs 12"
+   ]
+  ],
+  [
+   0,
+   1,
+   "Close",
+   [
+    "/tracks/BG[0]/length: 1 vs 7",
+    "/tracks/Ink: added",
+    "/tracks/Nat\u2019s layer: added",
+    "/tracks/Paper[0]/length: 1 vs 7"
+   ]
+  ],
+  [
+   0,
+   2,
+   "Pan",
+   [
+    "/tracks/BG[0]/length: 1 vs 30",
+    "/tracks/Paper[0]/length: 1 vs 30"
+   ]
+  ],
+  [
+   1,
+   0,
+   "Run",
+   [
+    "/tracks/BG[0]/length: 1 vs 16",
+    "/tracks/Paper[0]/length: 1 vs 16"
+   ]
+  ],
+  [
+   1,
+   1,
+   "Jump",
+   [
+    "/tracks/BG[0]/length: 1 vs 5",
+    "/tracks/FX: added",
+    "/tracks/Nat\u2019s layer: added",
+    "/tracks/Paper[0]/length: 1 vs 5",
+    "/tracks/Stu\u2019s layer: added"
+   ]
+  ],
+  [
+   1,
+   2,
+   "Land",
+   [
+    "/tracks/BG[0]/length: 1 vs 9",
+    "/tracks/Paper[0]/length: 1 vs 9"
+   ]
+  ],
+  [
+   2,
+   0,
+   "Fade",
+   [
+    "/tracks/BG[0]/length: 1 vs 24",
+    "/tracks/FX: added",
+    "/tracks/Ink: added",
+    "/tracks/Nat\u2019s layer: added",
+    "/tracks/Paper[0]/length: 1 vs 24",
+    "/tracks/Stu\u2019s layer: added"
+   ]
+  ]
+ ],
+ "onlyDrawnCutsChanged": false,
+ "pass": false,
+ "secs": 24.4
+}

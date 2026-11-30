@@ -1,4 +1,4 @@
-//! PencilPilot painting engine.
+//! Krayumi painting engine.
 //!
 //! Wraps [hokusai](https://github.com/reearth/hokusai), a pure-Rust port of
 //! libmypaint (the brush engine Krita also ships), and adds what a drawing
@@ -12,7 +12,7 @@
 //!   the caller gets the rectangle to repaint.
 //!
 //! The engine is plain Rust ([`Painter`]), unit-tested natively. The app uses
-//! it directly; the `pencilpilot-brush-wasm` crate exposes it to JavaScript for
+//! it directly; the `krayumi-brush-wasm` crate exposes it to JavaScript for
 //! the website.
 
 use std::collections::{HashMap, HashSet};
@@ -31,12 +31,13 @@ pub mod style;
 mod text;
 pub mod texture;
 pub mod vectorise;
+pub mod wash;
 
 pub use layers::{Blend, LayerProps, srgb_table};
 use layers::{
     TileSource, composite_pixel_on, json_str, mask_value, merge_pixel, premul_fix15, unpremul_srgb,
 };
-pub use lines::{paint_reach, smudge_reach};
+pub use lines::{paint_reach, set_opacity, smudge_reach};
 
 pub(crate) type TileKey = (i32, i32);
 pub(crate) type TileMap = HashMap<TileKey, Box<TilePixels>>;
@@ -52,6 +53,50 @@ fn copy_tiles(tiles: &TileMap) -> TileMap {
     tiles.clone()
 }
 
+/// An adjust session's original (shared), for working out its preview on another thread.
+#[derive(Clone)]
+pub struct AdjustSource {
+    orig: std::sync::Arc<TileMap>,
+    width: u32,
+    height: u32,
+    selection: Option<std::sync::Arc<Vec<u8>>>,
+    keep_alpha: bool,
+    session: u64,
+}
+
+/// A preview worked out on another thread, for [`Painter::adjust_show_tiles`].
+pub struct AdjustTiles {
+    tiles: TileMap,
+    session: u64,
+}
+
+impl AdjustSource {
+    fn area(&self) -> adjust::Area<'_> {
+        adjust::Area {
+            width: self.width,
+            height: self.height,
+            selection: self.selection.as_deref().map(|v| v.as_slice()),
+            keep_alpha: self.keep_alpha,
+        }
+    }
+
+    /// The layer with these colour adjustments.
+    pub fn colour(&self, a: &adjust::ColourAdjust) -> AdjustTiles {
+        AdjustTiles {
+            tiles: adjust::adjust_tiles(&self.orig, a, &self.area()),
+            session: self.session,
+        }
+    }
+
+    /// The layer with a filter.
+    pub fn filter(&self, f: &filters::Filter) -> AdjustTiles {
+        AdjustTiles {
+            tiles: filters::filter_tiles(&self.orig, f, &self.area()),
+            session: self.session,
+        }
+    }
+}
+
 /// A drawing's tiles copied out of a painter ([`Painter::drawing_copy`]), for another.
 pub struct DrawingCopy(TileMap);
 
@@ -59,6 +104,12 @@ impl DrawingCopy {
     /// No paint.
     pub fn empty() -> DrawingCopy {
         DrawingCopy(TileMap::new())
+    }
+
+    /// A picture's pixels (straight-alpha sRGB RGBA8, `w`×`h`) as a drawing's tiles, made
+    /// anywhere (off the window's thread, on every core): for [`Painter::put_drawing_copy`].
+    pub fn from_rgba(w: u32, h: u32, rgba: &[u8]) -> Option<DrawingCopy> {
+        rgba_tiles(w as usize, h as usize, rgba).map(DrawingCopy)
     }
 
     /// A drawing's decoded tiles (as a frame store decodes them) as a copy.
@@ -209,6 +260,10 @@ pub struct UndoSurface {
     probe: Option<Vec<f32>>,
     /// a strand tapering (see [`strands`]): its dabs drawn smaller and lighter
     taper: Option<strands::Taper>,
+    /// a textured dab's pixels before it (kept to save allocating one a dab)
+    dab_before: Vec<[u16; 4]>,
+    /// where the pen drawing these dabs is heading (radians; see `DabStyle::heading`)
+    heading: Option<f32>,
 }
 
 impl UndoSurface {
@@ -243,6 +298,28 @@ impl TiledSurface for UndoSurface {
     }
 
     fn tile_request_end(&mut self, _tx: i32, _ty: i32) {}
+
+    fn tiles_request_many(&mut self, keys: &[(i32, i32)]) -> Option<Vec<&mut TilePixels>> {
+        for &k in keys {
+            self.remember(k);
+            self.dirty.insert(k);
+            self.touched.insert(k);
+            self.tiles.entry(k).or_insert_with(empty_tile);
+        }
+        // every tile is boxed and the keys are distinct: one `&mut` to each, none moved or
+        // removed while they're held (the surface stays borrowed)
+        let mut seen = HashSet::with_capacity(keys.len());
+        if !keys.iter().all(|k| seen.insert(*k)) {
+            return None;
+        }
+        let ptrs: Vec<*mut TilePixels> = keys
+            .iter()
+            .map(|k| &mut **self.tiles.get_mut(k).expect("just made") as *mut TilePixels)
+            .collect();
+        // SAFETY: distinct keys → distinct boxes; `self` is mutably borrowed for the
+        // returned references' lifetime, so the map can't change under them.
+        Some(ptrs.into_iter().map(|p| unsafe { &mut *p }).collect())
+    }
 
     fn tile_lookup(&self, tx: i32, ty: i32) -> Option<&TilePixels> {
         self.tiles.get(&(tx, ty)).map(|b| &**b)
@@ -316,42 +393,66 @@ impl TiledSurface for UndoSurface {
         let r = dab.radius + 2.0;
         let (x0, y0) = ((dab.x - r).floor() as i64, (dab.y - r).floor() as i64);
         let (x1, y1) = ((dab.x + r).ceil() as i64, (dab.y + r).ceil() as i64);
-        let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
+        let w = (x1 - x0) as usize;
         let ts = TILE_SIZE as i64;
-        let px_at = |s: &Self, x: i64, y: i64| -> [u16; 4] {
-            s.tiles
-                .get(&(x.div_euclid(ts) as i32, y.div_euclid(ts) as i32))
-                .map_or([0; 4], |t| {
-                    t[y.rem_euclid(ts) as usize][x.rem_euclid(ts) as usize]
-                })
-        };
-        let mut before = Vec::with_capacity(w * h);
-        for y in y0..y1 {
-            for x in x0..x1 {
-                before.push(px_at(self, x, y));
+        // the tiles the dab covers, each looked up once (not once a pixel): the pixels
+        // under the dab before it, then its change at each scaled by the texture
+        let (tx0, ty0) = (x0.div_euclid(ts), y0.div_euclid(ts));
+        let (tx1, ty1) = ((x1 - 1).div_euclid(ts), (y1 - 1).div_euclid(ts));
+        let mut before = std::mem::take(&mut self.dab_before);
+        before.clear();
+        before.resize(w * (y1 - y0) as usize, [0; 4]);
+        for ty in ty0..=ty1 {
+            for tx in tx0..=tx1 {
+                let Some(t) = self.tiles.get(&(tx as i32, ty as i32)) else {
+                    continue;
+                };
+                let (ya, yb) = ((ty * ts).max(y0), ((ty + 1) * ts).min(y1));
+                let (xa, xb) = ((tx * ts).max(x0), ((tx + 1) * ts).min(x1));
+                for y in ya..yb {
+                    let row = &t[(y - ty * ts) as usize];
+                    let at = (y - y0) as usize * w;
+                    before[at + (xa - x0) as usize..at + (xb - x0) as usize]
+                        .copy_from_slice(&row[(xa - tx * ts) as usize..(xb - tx * ts) as usize]);
+                }
             }
         }
         if !hokusai::brushmodes::draw_dab_default(self, dab) {
+            self.dab_before = before;
             return false;
         }
         let stamps = style.stamps(dab);
-        for y in y0..y1 {
-            for x in x0..x1 {
-                let key = (x.div_euclid(ts) as i32, y.div_euclid(ts) as i32);
-                let Some(tile) = self.tiles.get_mut(&key) else {
+        for ty in ty0..=ty1 {
+            for tx in tx0..=tx1 {
+                let Some(tile) = self.tiles.get_mut(&(tx as i32, ty as i32)) else {
                     continue;
                 };
-                let p = &mut tile[y.rem_euclid(ts) as usize][x.rem_euclid(ts) as usize];
-                let b = before[(y - y0) as usize * w + (x - x0) as usize];
-                if *p == b {
-                    continue;
-                }
-                let f = style.factor(dab, &stamps, x as f32 + 0.5, y as f32 + 0.5);
-                if f < 0.999 {
-                    *p = lerp_px(b, *p, f);
+                let (ya, yb) = ((ty * ts).max(y0), ((ty + 1) * ts).min(y1));
+                let (xa, xb) = ((tx * ts).max(x0), ((tx + 1) * ts).min(x1));
+                for y in ya..yb {
+                    let row = &mut tile[(y - ty * ts) as usize];
+                    let at = (y - y0) as usize * w;
+                    for x in xa..xb {
+                        let p = &mut row[(x - tx * ts) as usize];
+                        let b = before[at + (x - x0) as usize];
+                        if *p == b {
+                            continue;
+                        }
+                        let f = style.factor(
+                            dab,
+                            &stamps,
+                            self.heading,
+                            x as f32 + 0.5,
+                            y as f32 + 0.5,
+                        );
+                        if f < 0.999 {
+                            *p = lerp_px(b, *p, f);
+                        }
+                    }
                 }
             }
         }
+        self.dab_before = before;
         true
     }
 }
@@ -383,6 +484,8 @@ pub struct Changes {
     pub mask: Vec<(u32, Vec<(i32, i32)>)>,
     /// tiles changed some other way: any layer's pixels may have changed there
     pub other: Vec<(i32, i32)>,
+    /// per styled layer: tiles of its styled pixels made again (or gone)
+    pub styled: Vec<(u32, Vec<(i32, i32)>)>,
 }
 
 /// A layer as the compositor combines it ([`Painter::composite_layers`]).
@@ -431,6 +534,48 @@ pub struct Layer {
 struct Styled {
     style: style::LayerStyle,
     tiles: TileMap,
+    /// the drawing they're for
+    drawing: u32,
+    /// not styled whole here ([`Painter::set_defer_restyle`]): only what changed since is
+    /// in `tiles`
+    pending: bool,
+}
+
+/// Styling drawings as a layer styles its own ([`Painter::style_job`]), anywhere.
+#[derive(Clone)]
+pub struct StyleJob {
+    pub style: style::LayerStyle,
+    mask: Option<std::sync::Arc<TileMap>>,
+    width: u32,
+    height: u32,
+}
+
+impl std::fmt::Debug for StyleJob {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StyleJob")
+            .field("style", &self.style)
+            .field("masked", &self.mask.is_some())
+            .finish()
+    }
+}
+
+impl StyleJob {
+    /// A drawing's tiles (as decoded, or the painter's) styled: what the layer shows for it.
+    pub fn run<'a>(
+        &self,
+        tiles: impl IntoIterator<Item = ((i32, i32), &'a TilePixels)>,
+    ) -> Vec<((i32, i32), Box<TilePixels>)> {
+        let colour: TileMap = tiles.into_iter().map(|(k, t)| (k, Box::new(*t))).collect();
+        style::render_all(
+            &colour,
+            self.mask.as_deref(),
+            &self.style,
+            self.width,
+            self.height,
+        )
+        .into_iter()
+        .collect()
+    }
 }
 
 /// A layer group ("pass-through": its visibility and opacity apply to each of its layers).
@@ -541,6 +686,8 @@ impl Clone for UndoSurface {
             dab_no: 0,
             probe: None,
             taper: None,
+            dab_before: Vec::new(),
+            heading: None,
         }
     }
 }
@@ -733,6 +880,10 @@ pub struct Painter {
     alpha_lock_stroke: bool,
     /// tiles to recomposite (structural changes); strokes use each surface's own set
     dirty: HashSet<TileKey>,
+    /// styled layers' styled tiles made again since the last `take_changes`
+    styled_changes: Vec<(u32, Vec<TileKey>)>,
+    /// a layer showing another drawing isn't styled whole here: the app does it elsewhere
+    defer_restyle: bool,
     /// tiles a compositor of the app's own took ([`Painter::take_changes`]) that this
     /// picture (`rgba`) hasn't been composited for yet: `flush` does them too
     stale: HashSet<TileKey>,
@@ -743,6 +894,10 @@ pub struct Painter {
     selection: Option<Vec<u8>>,
     /// an adjustment / gradient being previewed: (layer, its tiles before)
     adjusting: Option<(u32, TileMap)>,
+    /// which adjust session this is (a preview made for another is left), and its original
+    /// shared with other threads ([`Painter::adjust_source`])
+    adjust_session: u64,
+    adjust_src: Option<AdjustSource>,
     /// a transform in progress (see `transform_begin`)
     transform: Option<Box<TransformSession>>,
     /// a liquify stroke in progress: (layer, its tiles before the stroke)
@@ -755,6 +910,16 @@ pub struct Painter {
     strands: Option<strands::Strands>,
     /// the current stroke in strands: the stroke, then its symmetry copies (empty: plain)
     strand_pens: Vec<strands::StrandPen>,
+    /// how the next strokes settle as watercolour (see `set_wash`; None: they don't)
+    wash: Option<wash::Wash>,
+    /// the next strokes are stamps (see `set_stamp`)
+    stamp: bool,
+    /// tips turn with the pen's heading, this many degrees off it (see `set_tip_heading`)
+    tip_heading: Option<f32>,
+    /// the current stroke's last point, per pen (the stroke, then its symmetry copies)
+    pen_last: Vec<PenLast>,
+    /// the current stamp stroke's first point
+    stamp_from: Option<(f32, f32)>,
     /// grain / tip pictures by id (see `set_texture`)
     textures: HashMap<u32, std::sync::Arc<texture::Gray>>,
     /// how the next strokes are textured (see `set_dab_style`)
@@ -807,16 +972,25 @@ impl Painter {
             stroke_brush: None,
             alpha_lock_stroke: false,
             dirty: HashSet::new(),
+            styled_changes: Vec::new(),
+            defer_restyle: false,
             stale: HashSet::new(),
             view_hidden: HashSet::new(),
             selection: None,
             adjusting: None,
+            adjust_session: 0,
+            adjust_src: None,
             transform: None,
             liquify: None,
             symmetry: None,
             sym_states: Vec::new(),
             strands: None,
             strand_pens: Vec::new(),
+            wash: None,
+            stamp: false,
+            stamp_from: None,
+            tip_heading: None,
+            pen_last: Vec::new(),
             textures: HashMap::new(),
             style: None,
             adjust_layer_before: None,
@@ -880,6 +1054,8 @@ impl Painter {
                 scatter: dual_scatter.clamp(0.0, 2.0),
                 count: dual_count.clamp(1, 12),
             }),
+            stamp: false,
+            heading: None,
         };
         self.style = (!style.is_plain()).then(|| std::sync::Arc::new(style));
     }
@@ -889,6 +1065,39 @@ impl Painter {
     /// `wobble` and `taper` 0–1.
     pub fn set_strands(&mut self, count: u32, spread: f32, wobble: f32, taper: f32) {
         self.strands = strands::Strands::new(count, spread, wobble, taper);
+    }
+
+    /// Settle the next strokes as watercolour (see [`wash`]): wet edge, bleed and
+    /// granulation, each 0–1 (all 0: plain strokes). Line strokes don't settle (their
+    /// redraws couldn't do it the same way).
+    pub fn set_wash(&mut self, edge: f32, bleed: f32, granulation: f32) {
+        self.wash = wash::Wash::new(edge, bleed, granulation);
+        if self.wash.is_some() {
+            wash::warm();
+        }
+    }
+
+    /// The wash the next strokes settle with (None: they don't).
+    pub fn wash(&self) -> Option<wash::Wash> {
+        self.wash
+    }
+
+    /// Paint the next strokes as stamps: a stroke puts down one dab (the brush's tip
+    /// picture, whole) where it starts, at the brush's size; dragging sizes it (to the
+    /// drag's length) and turns it (to the drag's direction). Not for line strokes.
+    pub fn set_stamp(&mut self, on: bool) {
+        self.stamp = on;
+    }
+
+    pub fn stamp(&self) -> bool {
+        self.stamp
+    }
+
+    /// Turn the next strokes' tip pictures with the pen's heading, all the way round
+    /// (`offset` degrees off it: 0 lays the picture's left–right along the stroke), so
+    /// a picture that points one way keeps pointing ahead. None: as the dab's angle.
+    pub fn set_tip_heading(&mut self, offset: Option<f32>) {
+        self.tip_heading = offset.filter(|o| o.is_finite());
     }
 
     /// The strands the next strokes are painted in (None: plain strokes).
@@ -996,7 +1205,20 @@ impl Painter {
             }
             let colour = &l.colour().tiles;
             let mask = l.mask_surface().map(|m| &m.tiles);
-            let kept = l.styled.as_ref().is_some_and(|st| st.style == style);
+            let same_style = l.styled.as_ref().is_some_and(|st| st.style == style);
+            let kept = same_style && l.styled.as_ref().is_some_and(|st| st.drawing == l.drawing);
+            // another drawing showing, styled elsewhere (on other threads): left to the app
+            if same_style && !kept && self.defer_restyle {
+                let drawing = l.drawing;
+                self.unstyle(i);
+                self.layers[i].styled = Some(Box::new(Styled {
+                    style,
+                    tiles: TileMap::new(),
+                    drawing,
+                    pending: true,
+                }));
+                continue;
+            }
             let mut changed: Vec<TileKey> = l.surface.dirty.iter().copied().collect();
             if let Some(m) = &l.mask {
                 changed.extend(m.dirty.iter().copied());
@@ -1032,22 +1254,36 @@ impl Painter {
             if !kept {
                 self.unstyle(i);
             }
+            let drawing = self.layers[i].drawing;
+            let id = self.layers[i].id;
             let st = self.layers[i].styled.get_or_insert_with(|| {
                 Box::new(Styled {
                     style,
                     tiles: TileMap::new(),
+                    drawing,
+                    pending: false,
                 })
             });
+            st.drawing = drawing;
+            let mut made: Vec<TileKey> = Vec::new();
             if let Some((x0, y0, x1, y1)) = span {
                 let inside = |&(x, y): &TileKey| x >= x0 && x <= x1 && y >= y0 && y <= y1;
                 let gone: Vec<TileKey> = st.tiles.keys().filter(|k| inside(k)).copied().collect();
                 for k in gone {
                     st.tiles.remove(&k);
-                    self.dirty.insert(k);
+                    made.push(k);
                 }
             }
-            self.dirty.extend(fresh.keys().copied());
+            made.extend(fresh.keys().copied());
+            // (an app compositing styled pixels of its own takes them from `Changes::styled`;
+            // this picture composites them later)
+            if self.defer_restyle {
+                self.stale.extend(made.iter().copied());
+            } else {
+                self.dirty.extend(made.iter().copied());
+            }
             st.tiles.extend(fresh);
+            self.styled_changes.push((id, made));
         }
     }
 
@@ -1972,7 +2208,16 @@ impl Painter {
         }
         let l = &mut self.layers[idx];
         l.surface.recording = Some(Snapshot::new());
-        l.surface.style = self.style.clone();
+        l.surface.style = match self.tip_heading {
+            Some(off) => {
+                let mut st = self.style.as_deref().cloned().unwrap_or_default();
+                st.heading = Some(off);
+                Some(std::sync::Arc::new(st))
+            }
+            None => self.style.clone(),
+        };
+        l.surface.heading = None;
+        self.pen_last.clear();
         let (id, alpha_lock) = (l.id, l.props.alpha_lock);
         self.state.reset();
         let copies = self.symmetry.map_or(0, |sym| sym.copies(0.0, 0.0).len());
@@ -1981,6 +2226,7 @@ impl Painter {
         self.stroking = Some(id);
         self.stroke_brush = None;
         self.alpha_lock_stroke = alpha_lock;
+        self.stamp_from = None;
         true
     }
 
@@ -2011,8 +2257,36 @@ impl Painter {
         let id = self.stroking.unwrap_or(0);
         self.locked_copy(brush);
         let b = self.stroke_brush.as_ref().unwrap_or(brush);
+        if self.stamp && !self.line_stroke {
+            let first = self.stamp_from.is_none();
+            let from = *self.stamp_from.get_or_insert((x, y));
+            let copies: Vec<StampDrag> = self
+                .symmetry
+                .map(|s| {
+                    s.copies(from.0, from.1)
+                        .into_iter()
+                        .zip(s.copies(x, y))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
+                l.surface.touched.clear();
+                if first {
+                    let mut st = self.style.as_deref().cloned().unwrap_or_default();
+                    st.stamp = true;
+                    l.surface.style = Some(std::sync::Arc::new(st));
+                }
+                stamp_dabs(&mut l.surface, b, from, (x, y), &copies);
+            }
+            self.clip_to_selection(id);
+            return;
+        }
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
+            let turns = self.tip_heading.is_some();
+            if turns {
+                l.surface.heading = pen_heading(&mut self.pen_last, 0, x, y);
+            }
             if !self.strand_pens.is_empty() {
                 let copies = self.symmetry.map(|s| s.copies(x, y)).unwrap_or_default();
                 let mut pens = self.strand_pens.iter_mut();
@@ -2020,7 +2294,10 @@ impl Painter {
                     let p = [x, y, pressure, xtilt, ytilt, dtime as f32];
                     pen.stroke_to(b, &mut l.surface, &p);
                 }
-                for (pen, (mx, my)) in pens.zip(copies) {
+                for (k, (pen, (mx, my))) in pens.zip(copies).enumerate() {
+                    if turns {
+                        l.surface.heading = pen_heading(&mut self.pen_last, k + 1, mx, my);
+                    }
                     let p = [mx, my, pressure, 0.0, 0.0, dtime as f32];
                     pen.stroke_to(b, &mut l.surface, &p);
                 }
@@ -2037,7 +2314,12 @@ impl Painter {
                 );
             }
             if let Some(sym) = self.symmetry.filter(|_| self.strand_pens.is_empty()) {
-                for (st, (mx, my)) in self.sym_states.iter_mut().zip(sym.copies(x, y)) {
+                for (k, (st, (mx, my))) in
+                    self.sym_states.iter_mut().zip(sym.copies(x, y)).enumerate()
+                {
+                    if turns {
+                        l.surface.heading = pen_heading(&mut self.pen_last, k + 1, mx, my);
+                    }
                     b.stroke_to(st, &mut l.surface, mx, my, pressure, 0.0, 0.0, dtime);
                 }
             }
@@ -2102,9 +2384,16 @@ impl Painter {
         self.locked_copy(brush);
         let b = self.stroke_brush.take();
         let b = b.as_ref().unwrap_or(brush);
+        let stamped = self.stamp_from.take().is_some();
+        let wash = self.wash.filter(|_| {
+            !self.line_stroke && !stamped && b.get(BrushSetting::Eraser).base_value < 0.5
+        });
+        let keep_alpha = self.alpha_lock_stroke || b.get(BrushSetting::LockAlpha).base_value > 0.5;
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
-            if self.strand_pens.is_empty() {
+            if stamped {
+                // (one dab, already down)
+            } else if self.strand_pens.is_empty() {
                 b.finish_stroke(&mut self.state, &mut l.surface);
                 for st in self.sym_states.iter_mut() {
                     b.finish_stroke(st, &mut l.surface);
@@ -2112,6 +2401,14 @@ impl Painter {
             }
             for pen in self.strand_pens.iter_mut() {
                 pen.finish(b, &mut l.surface);
+            }
+            if let Some(w) = wash {
+                let radius = b
+                    .get(BrushSetting::Radius)
+                    .base_value
+                    .exp()
+                    .clamp(0.2, 1000.0);
+                wash::settle(&mut l.surface, w, radius, keep_alpha);
             }
         }
         self.sym_states.clear();
@@ -2171,6 +2468,7 @@ impl Painter {
         }
         self.state.reset();
         self.strand_pens.clear();
+        self.stamp_from = None;
         self.stroke_brush = None;
         self.alpha_lock_stroke = false;
         self.line_stroke = false;
@@ -2596,6 +2894,15 @@ impl Painter {
         }
         self.push_undo(Edit::Note(id));
         true
+    }
+
+    /// Every note of the step the next undo / redo goes back over (steps joined together
+    /// can hold several).
+    pub fn undo_notes(&self) -> Vec<u32> {
+        self.undo.last().map_or_else(Vec::new, edit_notes)
+    }
+    pub fn redo_notes(&self) -> Vec<u32> {
+        self.redo.last().map_or_else(Vec::new, edit_notes)
     }
 
     /// The app's step the next undo / redo goes back over (0: none).
@@ -3670,6 +3977,9 @@ impl Painter {
             return;
         }
         let ts = TILE_SIZE as i64;
+        // (the tiles changed go to the layer's own changes, as a stroke's do: a GPU copy of
+        // the layer takes just them, not the whole layer again)
+        let mut changed: Vec<TileKey> = Vec::new();
         let tiles = &mut self.layers[li].surface.tiles;
         // read the area first, so every pixel samples the same (old) picture
         let (bw, bh) = ((x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize);
@@ -3742,9 +4052,12 @@ impl Painter {
                 let key = (cx.div_euclid(ts) as i32, cy.div_euclid(ts) as i32);
                 let t = tiles.entry(key).or_insert_with(empty_tile);
                 t[cy.rem_euclid(ts) as usize][cx.rem_euclid(ts) as usize] = v;
-                self.dirty.insert(key);
+                if changed.last() != Some(&key) {
+                    changed.push(key);
+                }
             }
         }
+        self.layers[li].surface.dirty.extend(changed);
     }
 
     /// Finish the liquify stroke: one undo step (false if nothing changed).
@@ -3779,37 +4092,7 @@ impl Painter {
     /// Tiles for a canvas-size straight-alpha sRGB RGBA8 picture (None: wrong size).
     #[allow(clippy::needless_range_loop)]
     fn picture_tiles(&self, rgba: &[u8]) -> Option<TileMap> {
-        let (w, h) = (self.width as usize, self.height as usize);
-        if rgba.len() != w * h * 4 {
-            return None;
-        }
-        let ts = TILE_SIZE;
-        let mut tiles = TileMap::new();
-        for ty in 0..h.div_ceil(ts) {
-            for tx in 0..w.div_ceil(ts) {
-                let mut t = empty_tile();
-                let mut any = false;
-                for py in 0..ts {
-                    for px in 0..ts {
-                        let (x, y) = (tx * ts + px, ty * ts + py);
-                        if x >= w || y >= h {
-                            continue;
-                        }
-                        let i = (y * w + x) * 4;
-                        if rgba[i + 3] == 0 {
-                            continue;
-                        }
-                        let c = [rgba[i], rgba[i + 1], rgba[i + 2]].map(|v| v as f32 / 255.0);
-                        t[py][px] = premul_fix15(c, rgba[i + 3] as f32 / 255.0);
-                        any = true;
-                    }
-                }
-                if any {
-                    tiles.insert((tx as i32, ty as i32), t);
-                }
-            }
-        }
-        Some(tiles)
+        rgba_tiles(self.width as usize, self.height as usize, rgba)
     }
 
     fn add_pixels_layer(&mut self, name: String, rgba: &[u8], imported: bool) -> u32 {
@@ -3902,8 +4185,50 @@ impl Painter {
             return false;
         }
         let l = &self.layers[li];
-        self.adjusting = Some((l.id, l.surface.tiles.clone()));
+        // (the layer's tiles copied on every core natively: a 4K layer is 130 MB)
+        self.adjusting = Some((l.id, copy_tiles(&l.surface.tiles)));
+        self.adjust_session += 1;
+        self.adjust_src = None;
         true
+    }
+
+    /// What the adjust session's preview is made from, to work it out on another thread
+    /// (the layer's original, the selection, alpha lock), shared: made once a session.
+    /// None when not adjusting.
+    pub fn adjust_source(&mut self) -> Option<AdjustSource> {
+        if let Some(src) = &self.adjust_src {
+            return Some(src.clone());
+        }
+        let (layer, original) = self.adjusting.as_ref()?;
+        let li = self.index_of(*layer)?;
+        let src = AdjustSource {
+            orig: std::sync::Arc::new(copy_tiles(original)),
+            width: self.width,
+            height: self.height,
+            selection: self.selection.clone().map(std::sync::Arc::new),
+            keep_alpha: self.layers[li].props.alpha_lock,
+            session: self.adjust_session,
+        };
+        self.adjust_src = Some(src.clone());
+        Some(src)
+    }
+
+    /// Show a preview worked out from [`Painter::adjust_source`] (one for an adjust session
+    /// that's over is left).
+    pub fn adjust_show_tiles(&mut self, t: AdjustTiles) {
+        if t.session != self.adjust_session {
+            return;
+        }
+        let Some((layer, _)) = &self.adjusting else {
+            return;
+        };
+        let Some(li) = self.index_of(*layer) else {
+            return;
+        };
+        let s = &mut self.layers[li].surface;
+        let keys: Vec<TileKey> = s.tiles.keys().chain(t.tiles.keys()).copied().collect();
+        s.dirty.extend(keys);
+        s.tiles = t.tiles;
     }
 
     // ---- adjustment layers ----------------------------------------------
@@ -4059,6 +4384,7 @@ impl Painter {
 
     /// Keep what's previewed as one undo step. False if nothing changed.
     pub fn adjust_commit(&mut self) -> bool {
+        self.adjust_src = None;
         let Some((layer, original)) = self.adjusting.take() else {
             return false;
         };
@@ -4086,6 +4412,7 @@ impl Painter {
 
     /// Put the layer back as it was.
     pub fn adjust_cancel(&mut self) {
+        self.adjust_src = None;
         let Some((layer, original)) = self.adjusting.take() else {
             return;
         };
@@ -4974,6 +5301,11 @@ impl Painter {
         self.redo.last().map_or(0, edit_drawing)
     }
 
+    /// How many steps undo can go back over (for joining an action's steps into one).
+    pub fn undo_depth(&self) -> usize {
+        self.undo.len()
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
@@ -5132,12 +5464,45 @@ impl Painter {
             .iter()
             .all(|s| s.tile.is_none() && s.adjust.is_none());
         let mut px = Vec::with_capacity(((px1 - cx0) * (py1 - cy0)) as usize);
+        let paper8 = paper_rgb.map(|v| (v * 255.0).round() as u8);
+        // the usual case while drawing: one plain layer over the paper (what
+        // `composite_pixel_on` does for it, without its per-pixel generality)
+        let plain = match sources.as_slice() {
+            [s] if s.adjust.is_none()
+                && s.mask.is_none()
+                && !s.clip
+                && s.visible
+                && s.blend == Blend::Normal =>
+            {
+                s.tile.map(|t| (t, s.opacity))
+            }
+            _ => None,
+        };
         for y in cy0..py1 {
+            let row = (y - py0) as usize;
+            if let Some((t, op)) = plain {
+                for x in cx0..px1 {
+                    let p = t[row][(x - px0) as usize];
+                    px.push(if p[3] == 0 {
+                        paper8
+                    } else {
+                        let (c, a) = unpremul_srgb(p);
+                        let a = a * op;
+                        let mut o = [0u8; 3];
+                        for i in 0..3 {
+                            let v = paper_rgb[i] + (c[i] - paper_rgb[i]) * a;
+                            o[i] = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                        }
+                        o
+                    });
+                }
+                continue;
+            }
             for x in cx0..px1 {
                 px.push(if paper {
-                    paper_rgb.map(|v| (v * 255.0).round() as u8)
+                    paper8
                 } else {
-                    composite_pixel_on(&sources, (y - py0) as usize, (x - px0) as usize, paper_rgb)
+                    composite_pixel_on(&sources, row, (x - px0) as usize, paper_rgb)
                 });
             }
         }
@@ -5151,7 +5516,9 @@ impl Painter {
     }
 
     pub fn flush(&mut self) -> Option<Rect> {
+        self.finish_styles();
         self.restyle();
+        self.styled_changes.clear();
         self.dirty.extend(self.stale.drain());
         for l in &mut self.layers {
             self.dirty.extend(l.surface.dirty.drain());
@@ -5238,6 +5605,7 @@ impl Painter {
         }
         ch.other = self.dirty.drain().collect();
         self.stale.extend(ch.other.iter().copied());
+        ch.styled = std::mem::take(&mut self.styled_changes);
         ch
     }
 
@@ -5250,6 +5618,10 @@ impl Painter {
     /// Composite up to `most` of those tiles into this picture (on every core natively): it
     /// catches up a little at a time, while nothing else happens.
     pub fn flush_some(&mut self, most: usize) {
+        // (its styled layers are being styled elsewhere: their pixels come first)
+        if self.styles_pending() {
+            return;
+        }
         let keys: Vec<TileKey> = self.stale.iter().copied().take(most).collect();
         for k in &keys {
             self.stale.remove(k);
@@ -5352,7 +5724,7 @@ impl Painter {
     fn style_fresh(&self, l: &Layer) -> bool {
         l.styled
             .as_ref()
-            .is_some_and(|st| st.style == l.props.style)
+            .is_some_and(|st| st.style == l.props.style && !st.pending)
             && l.surface.dirty.is_empty()
             && l.mask.as_ref().is_none_or(|m| m.dirty.is_empty())
             && self.transform.is_none()
@@ -5367,6 +5739,109 @@ impl Painter {
         } else {
             bake(tiles, mask)
         }
+    }
+
+    /// A styled layer's pixels as it shows them (its style and mask drawn in), for a
+    /// compositor of the app's own: brought up to date by [`Painter::take_changes`] (the
+    /// tiles they changed in come as changed some other way). Empty for a layer without a
+    /// style.
+    pub fn layer_styled_tiles(&self, id: u32) -> Vec<((i32, i32), &TilePixels)> {
+        self.index_of(id)
+            .and_then(|i| self.layers[i].styled.as_ref())
+            .filter(|st| !st.pending)
+            .filter(|_| self.index_of(id).is_some_and(|i| self.style_kept(i)))
+            .map_or_else(Vec::new, |st| {
+                st.tiles.iter().map(|(k, t)| (*k, &**t)).collect()
+            })
+    }
+
+    /// One of [`Painter::layer_styled_tiles`].
+    pub fn layer_styled_tile(&self, id: u32, key: (i32, i32)) -> Option<&TilePixels> {
+        let i = self.index_of(id)?;
+        if !self.style_kept(i) {
+            return None;
+        }
+        self.layers[i]
+            .styled
+            .as_ref()?
+            .tiles
+            .get(&key)
+            .map(|t| &**t)
+    }
+
+    /// Whether a layer's kept styled pixels are for its style as it is.
+    fn style_kept(&self, i: usize) -> bool {
+        let l = &self.layers[i];
+        l.props.style.any()
+            && l.props.adjust.is_none()
+            && l.styled
+                .as_ref()
+                .is_some_and(|st| st.style == l.props.style)
+    }
+
+    /// Don't style a layer whole here when it shows another drawing: an app compositing
+    /// with styled pixels of its own (made ahead on other threads, [`Painter::style_job`])
+    /// needs only what changes after, which is styled here as before (and said in
+    /// [`Changes::styled`]). This picture (`rgba`) is behind for those layers until `flush`,
+    /// which styles them whole first ([`Painter::flush_some`] waits for that). Off: styled
+    /// here, at once.
+    pub fn set_defer_restyle(&mut self, on: bool) {
+        self.defer_restyle = on;
+        if !on {
+            self.finish_styles();
+        }
+    }
+
+    /// Whether a layer's styled pixels are left to the app now
+    /// ([`Painter::set_defer_restyle`]).
+    pub fn style_pending(&self, id: u32) -> bool {
+        self.index_of(id)
+            .and_then(|i| self.layers[i].styled.as_ref())
+            .is_some_and(|st| st.pending)
+    }
+
+    /// Whether any is.
+    pub fn styles_pending(&self) -> bool {
+        self.layers
+            .iter()
+            .any(|l| l.styled.as_ref().is_some_and(|st| st.pending))
+    }
+
+    /// Style here, now, whatever is left to the app.
+    fn finish_styles(&mut self) {
+        for i in 0..self.layers.len() {
+            let l = &self.layers[i];
+            if !l.styled.as_ref().is_some_and(|st| st.pending) {
+                continue;
+            }
+            let fresh = self.styled_tiles(l, &l.colour().tiles);
+            let keys: Vec<TileKey> = fresh.keys().copied().collect();
+            let id = l.id;
+            if let Some(st) = self.layers[i].styled.as_mut() {
+                st.tiles = fresh;
+                st.pending = false;
+            }
+            self.dirty.extend(keys.iter().copied());
+            self.styled_changes.push((id, keys));
+        }
+    }
+
+    /// What styling another drawing as layer `id` styles its own takes (its style, a copy
+    /// of its mask): for styling drawings ahead, on another thread. None for a layer
+    /// without a style.
+    pub fn style_job(&self, id: u32) -> Option<StyleJob> {
+        let l = &self.layers[self.index_of(id)?];
+        if !l.props.style.any() || l.props.adjust.is_some() {
+            return None;
+        }
+        Some(StyleJob {
+            style: l.props.style,
+            mask: l
+                .mask_surface()
+                .map(|m| std::sync::Arc::new(m.tiles.clone())),
+            width: self.width,
+            height: self.height,
+        })
     }
 
     /// A layer as it shows, at full size (straight-alpha sRGB RGBA8): its mask and
@@ -5802,6 +6277,14 @@ fn swap_tiles(tiles: &mut TileMap, snap: Snapshot) -> Snapshot {
 }
 
 /// The drawing an undo step changes (the first one, for a batch; 0 for none).
+fn edit_notes(e: &Edit) -> Vec<u32> {
+    match e {
+        Edit::Note(id) => vec![*id],
+        Edit::Batch(list) => list.iter().flat_map(edit_notes).collect(),
+        _ => Vec::new(),
+    }
+}
+
 fn edit_note(e: &Edit) -> u32 {
     match e {
         Edit::Note(id) => *id,
@@ -6222,6 +6705,86 @@ fn grow_mask(m: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
         }
     }
     b
+}
+
+/// A pen's last point and heading (see `pen_heading`).
+type PenLast = Option<(f32, f32, Option<f32>)>;
+
+/// Pen `k`'s heading after moving to (x, y): the direction from its last point, once
+/// it has moved far enough to tell (before that, the heading it had).
+fn pen_heading(pens: &mut Vec<PenLast>, k: usize, x: f32, y: f32) -> Option<f32> {
+    if pens.len() <= k {
+        pens.resize(k + 1, None);
+    }
+    match pens[k] {
+        None => {
+            pens[k] = Some((x, y, None));
+            None
+        }
+        Some((px, py, h)) => {
+            if (x - px).hypot(y - py) < 0.75 {
+                return h;
+            }
+            let h = Some((y - py).atan2(x - px));
+            pens[k] = Some((x, y, h));
+            h
+        }
+    }
+}
+
+/// A stamp's first point and where the drag is now.
+type StampDrag = ((f32, f32), (f32, f32));
+
+/// A stamp stroke so far: the stroke's pixels as they were, then one dab of `brush`
+/// from `from` (sized and turned by the drag to `to`), and one for each symmetry copy.
+fn stamp_dabs(
+    s: &mut UndoSurface,
+    brush: &Brush,
+    from: (f32, f32),
+    to: (f32, f32),
+    copies: &[StampDrag],
+) {
+    if let Some(rec) = s.recording.clone() {
+        s.swap_in(rec);
+    }
+    let get = |k: BrushSetting| brush.get(k).base_value;
+    let r0 = get(BrushSetting::Radius).exp().clamp(0.2, 1000.0);
+    let color = hokusai::color::hsv_to_rgb(hokusai::color::Hsv {
+        h: get(BrushSetting::ColorH),
+        s: get(BrushSetting::ColorS),
+        v: get(BrushSetting::ColorV),
+    });
+    let dab_at = |from: (f32, f32), to: (f32, f32)| {
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        let drag = dx.hypot(dy);
+        // (a tap, or a pen that wobbled a little: the brush's own size, upright)
+        let (radius, angle) = if drag > (r0 * 0.3).max(4.0) {
+            (drag.min(2000.0), dy.atan2(dx).to_degrees())
+        } else {
+            (r0, 0.0)
+        };
+        hokusai::Dab {
+            x: from.0,
+            y: from.1,
+            radius,
+            color,
+            opaque: get(BrushSetting::Opaque).clamp(0.0, 1.0),
+            hardness: 1.0,
+            alpha_eraser: 1.0 - get(BrushSetting::Eraser).clamp(0.0, 1.0),
+            aspect_ratio: 1.0,
+            angle,
+            lock_alpha: get(BrushSetting::LockAlpha).clamp(0.0, 1.0),
+            colorize: 0.0,
+            posterize: 0.0,
+            posterize_num: 1.0,
+            paint: 0.0,
+            anti_aliasing: 1.0,
+        }
+    };
+    s.draw_dab(&dab_at(from, to));
+    for &(f, t) in copies {
+        s.draw_dab(&dab_at(f, t));
+    }
 }
 
 /// Set a brush's base colour from sRGB 0–255 (converted to HSV, as MyPaint stores it).
@@ -8957,4 +9520,99 @@ mod tests {
         let (h, _, _) = rgb_to_hsv(0.0, 0.0, 1.0);
         assert!((h - 2.0 / 3.0).abs() < 1e-6);
     }
+
+    /// With restyling left to the app, a styled layer showing another drawing isn't styled
+    /// whole here; what changes after is (and said); `flush` styles the rest first, and the
+    /// picture is the one styled at once.
+    #[test]
+    fn deferred_restyling_ends_as_styling_at_once() {
+        let make = |defer: bool| {
+            let mut p = Painter::new(256, 128);
+            let id = p.layers()[0].id;
+            let mut fat = pen();
+            fat.get_mut(BrushSetting::Radius).base_value = 2.5;
+            line(&mut p, &fat, 40.0);
+            let first = p.layer_drawing(id);
+            let mut props = p.layers()[0].props.clone();
+            props.style.stroke.on = true;
+            props.style.stroke.size = 3.0;
+            p.set_layer_props(id, props, false);
+            let _ = p.take_changes();
+            let second = p.new_drawing();
+            assert!(p.show_drawings(&[id, second]));
+            line(&mut p, &fat, 90.0);
+            let _ = p.take_changes();
+            p.set_defer_restyle(defer);
+            assert!(p.show_drawings(&[id, first]));
+            let ch = p.take_changes();
+            (p, id, ch)
+        };
+        let (mut p, id, ch) = make(true);
+        assert!(p.style_pending(id));
+        assert!(
+            ch.styled.iter().all(|(_, k)| k.is_empty()),
+            "nothing styled whole"
+        );
+        assert!(p.layer_styled_tiles(id).is_empty());
+        // a stroke after: styled around it, and said
+        let mut fat = pen();
+        fat.get_mut(BrushSetting::Radius).base_value = 2.5;
+        line(&mut p, &fat, 100.0);
+        let ch = p.take_changes();
+        assert!(ch.styled.iter().any(|(l, k)| *l == id && !k.is_empty()));
+        assert!(p.layer_styled_tile(id, (1, 1)).is_some());
+        p.flush();
+        assert!(!p.style_pending(id));
+        let (mut q, _, _) = make(false);
+        line(&mut q, &fat, 100.0);
+        q.flush();
+        assert_eq!(p.rgba(), q.rgba());
+    }
+}
+
+/// A picture's pixels (straight-alpha sRGB RGBA8, `w`×`h`) as tiles (those with paint), a
+/// row of tiles on each core natively.
+fn rgba_tiles(w: usize, h: usize, rgba: &[u8]) -> Option<TileMap> {
+    if rgba.len() != w * h * 4 {
+        return None;
+    }
+    let ts = TILE_SIZE;
+    let row = |ty: usize| -> Vec<(TileKey, Box<TilePixels>)> {
+        let mut out = Vec::new();
+        for tx in 0..w.div_ceil(ts) {
+            let mut t = empty_tile();
+            let mut any = false;
+            for (py, trow) in t.iter_mut().enumerate() {
+                let y = ty * ts + py;
+                if y >= h {
+                    break;
+                }
+                for (px, out) in trow.iter_mut().enumerate() {
+                    let x = tx * ts + px;
+                    if x >= w {
+                        break;
+                    }
+                    let i = (y * w + x) * 4;
+                    if rgba[i + 3] == 0 {
+                        continue;
+                    }
+                    let c = [rgba[i], rgba[i + 1], rgba[i + 2]].map(|v| v as f32 / 255.0);
+                    *out = premul_fix15(c, rgba[i + 3] as f32 / 255.0);
+                    any = true;
+                }
+            }
+            if any {
+                out.push(((tx as i32, ty as i32), t));
+            }
+        }
+        out
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let rows: Vec<Vec<(TileKey, Box<TilePixels>)>> = {
+        use rayon::prelude::*;
+        (0..h.div_ceil(ts)).into_par_iter().map(row).collect()
+    };
+    #[cfg(target_arch = "wasm32")]
+    let rows: Vec<Vec<(TileKey, Box<TilePixels>)>> = (0..h.div_ceil(ts)).map(row).collect();
+    Some(rows.into_iter().flatten().collect())
 }

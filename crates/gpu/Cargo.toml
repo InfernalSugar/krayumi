@@ -1,6 +1,6 @@
 [package]
-name = "pencilpilot-gpu"
-description = "The native app's GPU: a Vulkan device (through ash), and images exported as dmabufs the compositor shows directly"
+name = "krayumi-gpu"
+description = "The native app's GPU: a Vulkan device (through ash), the interface's renderer and the layers' compositor; on Linux, images exported as dmabufs the compositor shows directly"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -9,7 +9,8 @@ version.workspace = true
 [dependencies]
 ash = "0.38"
 
-[dev-dependencies]
+# (the presentation check talks to a Wayland compositor)
+[target.'cfg(target_os = "linux")'.dev-dependencies]
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 

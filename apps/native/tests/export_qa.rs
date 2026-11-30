@@ -1,6 +1,6 @@
 //! QA for exporting (Phase 2 step 5): each format through the export dialog's actions, from
 //! the test projects opened with File › Open, the file dialog answered by
-//! `PENCILPILOT_DIALOG_ANSWER`; the engine ticked as the window ticks it (asleep until
+//! `KRAYUMI_DIALOG_ANSWER`; the engine ticked as the window ticks it (asleep until
 //! `next_tick_at`).
 //!
 //! - each format writes a file: MP4, WebM (FFmpeg), GIF, a PNG sequence; with `PP_QA_REFS`
@@ -13,11 +13,11 @@
 //!   FFmpeg at all (`ffmpeg_missing`, run with FFmpeg hidden: see run.sh).
 //!
 //! The system's own windows (file dialog, file manager) never open: every dialog is answered
-//! by `PENCILPILOT_DIALOG_ANSWER` (empty: cancelled) and `PENCILPILOT_NO_SYSTEM_WINDOWS` is
+//! by `KRAYUMI_DIALOG_ANSWER` (empty: cancelled) and `KRAYUMI_NO_SYSTEM_WINDOWS` is
 //! set. Run it inside `env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- …` (as run.sh does).
 //!
 //! Ignored by a plain `cargo test`; run with `tools/native-qa/run.sh` or
-//! `cargo test --release -p pencilpilot-native --test export_qa -- --include-ignored --test-threads 1`.
+//! `cargo test --release -p krayumi-native --test export_qa -- --include-ignored --test-threads 1`.
 //! `PP_QA_FIXTURES` = the test projects (`tools/baseline/fixtures.py`); without them, or
 //! without FFmpeg, the tests that need them skip. `PP_QA_OUT` = a folder for the results.
 
@@ -28,9 +28,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use pencilpilot_native::shell::engine::export::{Format, Status, ops};
-use pencilpilot_native::shell::engine::{Engine, files};
-use pencilpilot_native::state::{Action, State};
+use krayumi_native::shell::engine::export::{Format, Status, ops};
+use krayumi_native::shell::engine::{Engine, files};
+use krayumi_native::state::{Action, State};
 
 fn fixtures() -> Option<PathBuf> {
     let d = PathBuf::from(std::env::var_os("PP_QA_FIXTURES")?);
@@ -51,7 +51,7 @@ macro_rules! need_fixtures {
 
 macro_rules! need_ffmpeg {
     () => {
-        if pencilpilot_export::find_ffmpeg().is_none() {
+        if krayumi_export::find_ffmpeg().is_none() {
             eprintln!("skipped: no FFmpeg");
             return;
         }
@@ -77,7 +77,7 @@ fn answer(p: Option<&Path>) {
     // (the tests run on one thread: --test-threads 1)
     unsafe {
         std::env::set_var(
-            "PENCILPILOT_DIALOG_ANSWER",
+            "KRAYUMI_DIALOG_ANSWER",
             p.map(|p| p.as_os_str().to_owned()).unwrap_or_default(),
         )
     };
@@ -92,9 +92,9 @@ fn init() {
             std::env::set_var("XDG_CONFIG_HOME", d.join("config"));
             std::env::set_var("XDG_STATE_HOME", d.join("state"));
             // never the system's own windows: a dialog not answered here is cancelled
-            std::env::set_var("PENCILPILOT_NO_SYSTEM_WINDOWS", "1");
-            if std::env::var_os("PENCILPILOT_DIALOG_ANSWER").is_none() {
-                std::env::set_var("PENCILPILOT_DIALOG_ANSWER", "");
+            std::env::set_var("KRAYUMI_NO_SYSTEM_WINDOWS", "1");
+            if std::env::var_os("KRAYUMI_DIALOG_ANSWER").is_none() {
+                std::env::set_var("KRAYUMI_DIALOG_ANSWER", "");
             }
         }
     });
@@ -564,7 +564,7 @@ fn cancel_stops_ffmpeg_and_removes_the_file() {
 fn ffmpeg_failing() {
     let dir = need_fixtures!();
     need_ffmpeg!();
-    let real = pencilpilot_export::find_ffmpeg().unwrap();
+    let real = krayumi_export::find_ffmpeg().unwrap();
     let bin = out_dir().join("fake-ffmpeg");
     std::fs::create_dir_all(&bin).unwrap();
     // fails once frames come: answers what it's asked about encoders as the real one does
@@ -584,7 +584,7 @@ fn ffmpeg_failing() {
         std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     let mut res = Vec::new();
-    unsafe { std::env::set_var("PENCILPILOT_FFMPEG", &dying) };
+    unsafe { std::env::set_var("KRAYUMI_FFMPEG", &dying) };
     let (mut e, mut s) = opened(&dir.join("drawings500.ppstudio"));
     let path = out_dir().join("dying.mp4");
     let _ = std::fs::remove_file(&path);
@@ -599,7 +599,7 @@ fn ffmpeg_failing() {
         "a failing FFmpeg: {:?}",
         r.status
     );
-    unsafe { std::env::set_var("PENCILPILOT_FFMPEG", &broken) };
+    unsafe { std::env::set_var("KRAYUMI_FFMPEG", &broken) };
     let (mut e, mut s) = opened(&dir.join("drawings500.ppstudio"));
     e.apply(&mut s, &Action::File("Export…".into()));
     let t = Instant::now();
@@ -612,7 +612,7 @@ fn ffmpeg_failing() {
         format!("{:?}", s.export.format),
         s.export.available(Format::Mp4)
     ));
-    unsafe { std::env::remove_var("PENCILPILOT_FFMPEG") };
+    unsafe { std::env::remove_var("KRAYUMI_FFMPEG") };
     save_json(
         "export-ffmpeg-failing.json",
         &format!("{{{}}}", res.join(",")),
@@ -626,7 +626,7 @@ fn ffmpeg_failing() {
 #[ignore = "QA suite: tools/native-qa/run.sh"]
 fn ffmpeg_missing() {
     let dir = need_fixtures!();
-    if pencilpilot_export::find_ffmpeg().is_some() {
+    if krayumi_export::find_ffmpeg().is_some() {
         eprintln!("skipped: FFmpeg is here (hide it to run this)");
         return;
     }
@@ -673,9 +673,9 @@ fn ffmpeg_missing() {
 #[test]
 #[ignore = "QA suite: tools/native-qa/run.sh"]
 fn export_button_position() {
-    use pencilpilot_gpu::{Error, Gpu, Renderer2d};
-    use pencilpilot_native::shell;
-    use pencilpilot_ui::ui::Ui;
+    use krayumi_gpu::{Error, Gpu, Renderer2d};
+    use krayumi_native::shell;
+    use krayumi_ui::ui::Ui;
     let (w, h) = (1280.0, 800.0);
     let gpu = match Gpu::new() {
         Ok(g) => g,

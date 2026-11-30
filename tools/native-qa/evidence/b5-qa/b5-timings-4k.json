@@ -1,0 +1,120 @@
+{
+ "budget_scrub_ms": 6.0,
+ "cpus": 16,
+ "gpu_checks": {
+  "eyes_unchanged_by_view": true,
+  "light_table_vs_view_pixels_differing": 572765,
+  "onion_all_5_vs_off_pixels_differing": 1256564,
+  "view_clean_vs_all_pixels_differing": 4297669,
+  "view_clean_vs_eyes_closed_pixels_differing": 0,
+  "with_read_back_ms": {
+   "base": 2410.0043910000004,
+   "onion_all_5": 2392.5980999999997,
+   "table": 2369.81873,
+   "view_clean": 2385.574036
+  }
+ },
+ "pen_engine_work_per_frame_ms": {
+  "all": {
+   "frames": 726,
+   "load": "3.73 4.55 5.43 3/2310 986232\n",
+   "max": 6.78,
+   "p50": 0.11,
+   "p99": 0.15
+  },
+  "all_2": {
+   "frames": 726,
+   "load": "3.73 4.55 5.43 2/2310 986232\n",
+   "max": 1.31,
+   "p50": 0.11,
+   "p99": 0.19
+  },
+  "clean": {
+   "frames": 726,
+   "load": "3.73 4.55 5.43 4/2310 986232\n",
+   "max": 0.17,
+   "p50": 0.11,
+   "p99": 0.15
+  },
+  "clean_2": {
+   "frames": 726,
+   "load": "3.73 4.55 5.43 4/2310 986232\n",
+   "max": 0.5,
+   "p50": 0.12,
+   "p99": 0.22
+  }
+ },
+ "scrub_ms": {
+  "base": {
+   "frames": 48,
+   "load": "3.73 4.55 5.43 2/2310 986232\n",
+   "max": 0.19,
+   "on_gpu": 48,
+   "p50": 0.1,
+   "p99": 0.19
+  },
+  "onion_active_1": {
+   "frames": 48,
+   "load": "3.73 4.55 5.43 5/2310 986232\n",
+   "max": 0.12,
+   "on_gpu": 48,
+   "p50": 0.1,
+   "p99": 0.12
+  },
+  "onion_all_2": {
+   "frames": 48,
+   "load": "3.73 4.55 5.43 2/2310 986232\n",
+   "max": 0.19,
+   "on_gpu": 48,
+   "p50": 0.1,
+   "p99": 0.19
+  },
+  "onion_all_5": {
+   "frames": 48,
+   "load": "3.73 4.55 5.43 2/2310 986232\n",
+   "max": 0.2,
+   "on_gpu": 48,
+   "p50": 0.1,
+   "p99": 0.2
+  },
+  "view_clean": {
+   "frames": 48,
+   "load": "3.73 4.55 5.43 2/2310 986232\n",
+   "max": 0.1,
+   "on_gpu": 48,
+   "p50": 0.1,
+   "p99": 0.1
+  },
+  "view_clean_onion_all_2": {
+   "frames": 48,
+   "load": "3.73 4.55 5.43 2/2310 986232\n",
+   "max": 0.12,
+   "on_gpu": 48,
+   "p50": 0.11,
+   "p99": 0.12
+  },
+  "view_clean_table_rough": {
+   "frames": 48,
+   "load": "3.73 4.55 5.43 1/2310 986232\n",
+   "max": 0.11,
+   "on_gpu": 48,
+   "p50": 0.1,
+   "p99": 0.11
+  },
+  "view_final": {
+   "frames": 48,
+   "load": "3.73 4.55 5.43 2/2310 986232\n",
+   "max": 0.12,
+   "on_gpu": 48,
+   "p50": 0.1,
+   "p99": 0.12
+  }
+ },
+ "switch_view_ms": {
+  "load": "3.73 4.55 5.43 3/2310 986232\n",
+  "max": 0.88,
+  "n": 25,
+  "p50": 0.75,
+  "p99": 0.88
+ }
+}

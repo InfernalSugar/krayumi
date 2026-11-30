@@ -7,10 +7,10 @@
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { isTauri } from '@tauri-apps/api/core';
-	import Logo from '@pencilpilot/ui/Logo.svelte';
+	import Logo from '@krayumi/ui/Logo.svelte';
 	import { onMount } from 'svelte';
 	import { loadSettings, settings } from '#lib/settings.svelte.js';
-	import { fromUnits, showLength, toUnits } from '@pencilpilot/paint/view-prefs';
+	import { fromUnits, showLength, toUnits } from '@krayumi/paint/view-prefs';
 	import {
 		ago,
 		askOpenPath,
@@ -139,7 +139,7 @@
 	<header>
 		<div class="brand">
 			<Logo size={36} />
-			<h1>PencilPilot</h1>
+			<h1>Krayumi</h1>
 		</div>
 		<div class="top-actions">
 			<a class="ghost" href={resolve('/pen-test')}>Pen test</a>
@@ -151,7 +151,7 @@
 	{#if recovery.length}
 		<section class="recover" aria-labelledby="recover-h">
 			<h2 id="recover-h">Unsaved work was found</h2>
-			<p>PencilPilot closed before {recovery.length === 1 ? 'this was' : 'these were'} saved.</p>
+			<p>Krayumi closed before {recovery.length === 1 ? 'this was' : 'these were'} saved.</p>
 			<ul>
 				{#each recovery as item (item.id)}
 					<li>

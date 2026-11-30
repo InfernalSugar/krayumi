@@ -1,31 +1,28 @@
 <script lang="ts">
-	import Studio from '@pencilpilot/paint/Studio.svelte';
-	import ToolRail, { SELECT_TOOLS } from '@pencilpilot/paint/ToolRail.svelte';
-	import ToolOptionsBar from '@pencilpilot/paint/ToolOptionsBar.svelte';
-	import { ToolOptions } from '@pencilpilot/paint/tool-options.svelte.js';
-	import { smoothTool, type SmoothTool } from '@pencilpilot/paint/stabilizer';
-	import Swatches from '@pencilpilot/paint/Swatches.svelte';
+	import Studio from '@krayumi/paint/Studio.svelte';
+	import ToolRail, { SELECT_TOOLS } from '@krayumi/paint/ToolRail.svelte';
+	import ToolOptionsBar from '@krayumi/paint/ToolOptionsBar.svelte';
+	import { ToolOptions } from '@krayumi/paint/tool-options.svelte.js';
+	import { smoothTool, type SmoothTool } from '@krayumi/paint/stabilizer';
+	import Swatches from '@krayumi/paint/Swatches.svelte';
 	import { onMount, untrack } from 'svelte';
 	import { warmGrader } from '#lib/grader.js';
 	import { beforeNavigate, goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
-	import PaintCanvas, {
-		BLANK_STATUS,
-		type CanvasStatus
-	} from '@pencilpilot/paint/PaintCanvas.svelte';
-	import LayersPanel from '@pencilpilot/paint/LayersPanel.svelte';
-	import BrushTexturePanel from '@pencilpilot/paint/BrushTexturePanel.svelte';
-	import QuickMenu, { type QuickAction } from '@pencilpilot/paint/QuickMenu.svelte';
-	import TimelapsePlayer from '@pencilpilot/paint/TimelapsePlayer.svelte';
-	import { brushTexture, onTextures, textureOn } from '@pencilpilot/paint/brush-textures';
-	import CanvasSizePicker from '@pencilpilot/paint/CanvasSizePicker.svelte';
-	import RefViewer from '@pencilpilot/paint/RefViewer.svelte';
-	import HistoryPanel from '@pencilpilot/paint/HistoryPanel.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
+	import PaintCanvas, { BLANK_STATUS, type CanvasStatus } from '@krayumi/paint/PaintCanvas.svelte';
+	import LayersPanel from '@krayumi/paint/LayersPanel.svelte';
+	import BrushTexturePanel from '@krayumi/paint/BrushTexturePanel.svelte';
+	import QuickMenu, { type QuickAction } from '@krayumi/paint/QuickMenu.svelte';
+	import TimelapsePlayer from '@krayumi/paint/TimelapsePlayer.svelte';
+	import { brushTexture, onTextures, textureOn } from '@krayumi/paint/brush-textures';
+	import CanvasSizePicker from '@krayumi/paint/CanvasSizePicker.svelte';
+	import RefViewer from '@krayumi/paint/RefViewer.svelte';
+	import HistoryPanel from '@krayumi/paint/HistoryPanel.svelte';
 	import { gradable, gradeSubmission } from '#lib/grade-submission.js';
 	import { addToSession, clockOf, startSession, timeLabel } from '#lib/timed.js';
-	import ColorPanel, { rememberColor } from '@pencilpilot/paint/ColorPanel.svelte';
+	import ColorPanel, { rememberColor } from '@krayumi/paint/ColorPanel.svelte';
 	import {
 		compositionOn,
 		drawingGuide,
@@ -33,19 +30,16 @@
 		gridLines as canvasGridLines,
 		readComposition,
 		type GuideSettings
-	} from '@pencilpilot/paint/guides';
-	import TracePanel, {
-		TRACE_DEFAULTS,
-		type TraceState
-	} from '@pencilpilot/paint/TracePanel.svelte';
-	import { savedSize, saveSize, type CanvasSize } from '@pencilpilot/paint/canvas-size';
-	import BrushPicker from '@pencilpilot/paint/BrushPicker.svelte';
+	} from '@krayumi/paint/guides';
+	import TracePanel, { TRACE_DEFAULTS, type TraceState } from '@krayumi/paint/TracePanel.svelte';
+	import { savedSize, saveSize, type CanvasSize } from '@krayumi/paint/canvas-size';
+	import BrushPicker from '@krayumi/paint/BrushPicker.svelte';
 	import {
 		DEFAULT_BRUSH,
 		brushLabel,
 		loadManifest,
 		type BrushManifest
-	} from '@pencilpilot/paint/brushes';
+	} from '@krayumi/paint/brushes';
 	import { categories } from '#lib/categories.js';
 	import { loadSubmission, saveSubmission, type Submission } from '#lib/submission.js';
 	import { ownReference } from '#lib/own-picture.js';
@@ -899,7 +893,7 @@
 			.toLowerCase()
 			.replace(/[^a-z0-9]+/g, '-')
 			.replace(/^-|-$/g, '');
-		return `pencilpilot-${base || 'drawing'}-${new Date().toISOString().slice(0, 10)}.${ext}`;
+		return `krayumi-${base || 'drawing'}-${new Date().toISOString().slice(0, 10)}.${ext}`;
 	}
 	function download(blob: Blob, name: string) {
 		const a = document.createElement('a');
@@ -919,7 +913,7 @@
 		try {
 			const doc = canvas?.exportLayered();
 			if (!doc) return;
-			const { writePsd } = await import('@pencilpilot/paint/psd');
+			const { writePsd } = await import('@krayumi/paint/psd');
 			const bytes = writePsd(doc);
 			download(
 				new Blob([bytes as BlobPart], { type: 'image/vnd.adobe.photoshop' }),
@@ -1077,7 +1071,7 @@
 </script>
 
 <svelte:window onkeydown={onkey} />
-<svelte:head><title>Draw · PencilPilot</title></svelte:head>
+<svelte:head><title>Draw · Krayumi</title></svelte:head>
 
 <Studio
 	{backHref}

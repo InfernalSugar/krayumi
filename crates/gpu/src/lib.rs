@@ -1,15 +1,18 @@
 //! The native app's GPU, through Vulkan (the `ash` bindings, the system's loader opened at
-//! run time): a device on the best GPU, and images the compositor can show as they are
-//! (exported as dmabufs, tiled with a DRM format modifier both sides support).
+//! run time): a device on the best GPU, the interface's renderer, the layers' compositor,
+//! and the images frames are drawn into.
+//!
+//! - **Portable:** the device, [`Renderer2d`], [`Compositor`], [`Canvas`] and [`FrameImage`]
+//!   (a plain image to draw a frame into, off-screen or for a platform's swapchain).
+//! - **Linux only** ([`dmabuf`]): images the compositor shows as they are ([`DmabufImage`]:
+//!   exported as dmabufs, tiled with a DRM format modifier both sides support), and the
+//!   device extensions they need.
 //!
 //! No Vulkan on the machine (no loader, or no device) is an error, not a crash: tests skip.
 
-#![cfg(target_os = "linux")]
-
 use std::ffi::CStr;
-use std::os::fd::{FromRawFd, OwnedFd};
 
-use ash::{ext, khr, vk};
+use ash::vk;
 
 #[derive(Debug)]
 pub enum Error {
@@ -46,21 +49,24 @@ impl<T> Ctx<T> for std::result::Result<T, vk::Result> {
     }
 }
 
-/// The device extensions needed to hand images to the compositor.
+#[cfg(target_os = "linux")]
+pub mod dmabuf;
 mod draw2d;
 mod layers;
+#[cfg(target_os = "linux")]
+pub use dmabuf::{DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888, DmabufImage};
 pub use draw2d::{ATLAS_SIZE, Quad, Renderer2d};
 pub use layers::{
-    Compositor, GpuLayer, MAX_LAYERS as MAX_GPU_LAYERS, OnionLayer, TILE_BYTES, TilePx, tile_hash,
+    Compositor, GpuAdjust, GpuLayer, MAX_LAYERS as MAX_GPU_LAYERS, OnionLayer, TILE_BYTES, TilePx,
+    tile_hash,
 };
 
-const DEVICE_EXTENSIONS: &[&CStr] = &[
-    khr::external_memory_fd::NAME,
-    ext::external_memory_dma_buf::NAME,
-    ext::image_drm_format_modifier::NAME,
-    ext::queue_family_foreign::NAME,
-    ext::physical_device_drm::NAME,
-];
+/// The device extensions the platform's presentation needs (Linux: handing images to the
+/// compositor as dmabufs; elsewhere none yet: frames are plain images).
+#[cfg(target_os = "linux")]
+const DEVICE_EXTENSIONS: &[&CStr] = dmabuf::DEVICE_EXTENSIONS;
+#[cfg(not(target_os = "linux"))]
+const DEVICE_EXTENSIONS: &[&CStr] = &[];
 
 /// What the chosen GPU is.
 #[derive(Debug, Clone)]
@@ -78,8 +84,10 @@ pub struct Gpu {
     instance: ash::Instance,
     physical: vk::PhysicalDevice,
     device: ash::Device,
-    memory_fd: khr::external_memory_fd::Device,
-    modifier_fns: ext::image_drm_format_modifier::Device,
+    #[cfg(target_os = "linux")]
+    memory_fd: ash::khr::external_memory_fd::Device,
+    #[cfg(target_os = "linux")]
+    modifier_fns: ash::ext::image_drm_format_modifier::Device,
     queue: vk::Queue,
     family: u32,
     pool: vk::CommandPool,
@@ -90,13 +98,14 @@ pub struct Gpu {
 }
 
 impl Gpu {
-    /// The best GPU here (a discrete one first) that can export images to the compositor.
+    /// The best GPU here (a discrete one first) that can do what the platform's presentation
+    /// needs (on Linux: export images to the compositor).
     pub fn new() -> Result<Gpu> {
         // SAFETY: the loader is the system's; every call below follows the Vulkan spec
         let entry = unsafe { ash::Entry::load() }.map_err(|e| Error::NoLoader(e.to_string()))?;
         let app = vk::ApplicationInfo::default()
-            .application_name(c"PencilPilot")
-            .engine_name(c"PencilPilot")
+            .application_name(c"Krayumi")
+            .engine_name(c"Krayumi")
             .api_version(vk::make_api_version(0, 1, 3, 0));
         let instance = match unsafe {
             entry.create_instance(
@@ -181,9 +190,10 @@ impl Gpu {
         let device =
             unsafe { instance.create_device(physical, &dci, None) }.ctx("vkCreateDevice")?;
 
-        let mut drm = vk::PhysicalDeviceDrmPropertiesEXT::default();
-        let mut p2 = vk::PhysicalDeviceProperties2::default().push_next(&mut drm);
-        unsafe { instance.get_physical_device_properties2(physical, &mut p2) };
+        #[cfg(target_os = "linux")]
+        let render_node = dmabuf::render_node(instance, physical);
+        #[cfg(not(target_os = "linux"))]
+        let render_node = None;
         let v = props.api_version;
         let info = GpuInfo {
             name,
@@ -193,7 +203,7 @@ impl Gpu {
                 vk::api_version_minor(v),
                 vk::api_version_patch(v),
             ),
-            render_node: (drm.has_render != 0).then_some((drm.render_major, drm.render_minor)),
+            render_node,
         };
         Ok((device, family, info))
     }
@@ -228,14 +238,18 @@ impl Gpu {
         let fence = unsafe { device.create_fence(&vk::FenceCreateInfo::default(), None) }
             .ctx("vkCreateFence")?;
         let memory = unsafe { instance.get_physical_device_memory_properties(physical) };
-        let memory_fd = khr::external_memory_fd::Device::new(&instance, &device);
-        let modifier_fns = ext::image_drm_format_modifier::Device::new(&instance, &device);
+        #[cfg(target_os = "linux")]
+        let memory_fd = ash::khr::external_memory_fd::Device::new(&instance, &device);
+        #[cfg(target_os = "linux")]
+        let modifier_fns = ash::ext::image_drm_format_modifier::Device::new(&instance, &device);
         Ok(Gpu {
             _entry: entry,
             instance,
             physical,
             device,
+            #[cfg(target_os = "linux")]
             memory_fd,
+            #[cfg(target_os = "linux")]
             modifier_fns,
             queue,
             family,
@@ -245,42 +259,6 @@ impl Gpu {
             memory,
             info,
         })
-    }
-
-    /// The DRM format modifiers this GPU can render BGRA8 into and export, single-plane
-    /// (most compositors take those everywhere).
-    pub fn modifiers(&self) -> Vec<u64> {
-        let mut list = vk::DrmFormatModifierPropertiesListEXT::default();
-        let mut fp = vk::FormatProperties2::default().push_next(&mut list);
-        unsafe {
-            self.instance.get_physical_device_format_properties2(
-                self.physical,
-                vk::Format::B8G8R8A8_UNORM,
-                &mut fp,
-            )
-        };
-        let mut mods = vec![
-            vk::DrmFormatModifierPropertiesEXT::default();
-            list.drm_format_modifier_count as usize
-        ];
-        let mut list = vk::DrmFormatModifierPropertiesListEXT::default()
-            .drm_format_modifier_properties(&mut mods);
-        let mut fp = vk::FormatProperties2::default().push_next(&mut list);
-        unsafe {
-            self.instance.get_physical_device_format_properties2(
-                self.physical,
-                vk::Format::B8G8R8A8_UNORM,
-                &mut fp,
-            )
-        };
-        let need = vk::FormatFeatureFlags::TRANSFER_DST | vk::FormatFeatureFlags::COLOR_ATTACHMENT;
-        mods.iter()
-            .filter(|m| {
-                m.drm_format_modifier_plane_count == 1
-                    && m.drm_format_modifier_tiling_features.contains(need)
-            })
-            .map(|m| m.drm_format_modifier)
-            .collect()
     }
 
     fn memory_type(&self, bits: u32, want: vk::MemoryPropertyFlags) -> Option<u32> {
@@ -361,7 +339,7 @@ impl Gpu {
     }
 
     /// Fill an image with one colour (RGBA, 0–1) and hand it to the compositor.
-    pub fn clear(&self, image: &DmabufImage, rgba: [f32; 4]) -> Result<()> {
+    pub fn clear(&self, image: &FrameImage, rgba: [f32; 4]) -> Result<()> {
         let fam = self.family;
         self.run(|d, cmd| {
             Self::barrier(
@@ -406,14 +384,14 @@ impl Gpu {
                     vk::ImageLayout::GENERAL,
                     vk::AccessFlags::empty(),
                     vk::PipelineStageFlags::BOTTOM_OF_PIPE,
-                    vk::QUEUE_FAMILY_FOREIGN_EXT,
+                    image.peer(fam),
                 ),
             );
         })
     }
 
     /// An image's pixels, read back (BGRA, rows packed): for tests.
-    pub fn read_back(&self, image: &DmabufImage) -> Result<Vec<u8>> {
+    pub fn read_back(&self, image: &FrameImage) -> Result<Vec<u8>> {
         let d = &self.device;
         let size = (image.width * image.height * 4) as u64;
         unsafe {
@@ -453,7 +431,7 @@ impl Gpu {
                         vk::ImageLayout::GENERAL,
                         vk::AccessFlags::empty(),
                         vk::PipelineStageFlags::TOP_OF_PIPE,
-                        vk::QUEUE_FAMILY_FOREIGN_EXT,
+                        image.peer(fam),
                     ),
                     (
                         vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
@@ -495,7 +473,7 @@ impl Gpu {
                         vk::ImageLayout::GENERAL,
                         vk::AccessFlags::empty(),
                         vk::PipelineStageFlags::BOTTOM_OF_PIPE,
-                        vk::QUEUE_FAMILY_FOREIGN_EXT,
+                        image.peer(fam),
                     ),
                 );
             })?;
@@ -532,39 +510,25 @@ impl Drop for Gpu {
     }
 }
 
-/// An image in GPU memory the compositor can show as it is: a dmabuf with a DRM format
-/// modifier, one plane, BGRA8 (DRM's ARGB8888 / XRGB8888). Drop it before its Gpu.
-pub struct DmabufImage {
-    device: ash::Device,
-    image: vk::Image,
-    memory: vk::DeviceMemory,
+/// An image a frame is drawn into, BGRA8: off-screen (for checks, screenshots, or a
+/// platform's own presentation), or the image under a [`DmabufImage`] (Linux). Drop it
+/// before its Gpu.
+pub struct FrameImage {
+    pub(crate) device: ash::Device,
+    pub(crate) image: vk::Image,
+    pub(crate) memory: vk::DeviceMemory,
     pub width: u32,
     pub height: u32,
-    /// the modifier the driver chose, from those offered
-    pub modifier: u64,
-    /// the plane's offset and row stride in the dmabuf, in bytes
-    pub offset: u32,
-    pub stride: u32,
+    /// handed to another queue family when drawn (the compositor's: a dmabuf), and taken
+    /// back from it before drawing
+    pub(crate) foreign: bool,
 }
 
-impl DmabufImage {
-    /// A new image, its tiling one of `allowed` (the compositor's modifiers; empty: any of
-    /// the GPU's).
-    pub fn new(gpu: &Gpu, width: u32, height: u32, allowed: &[u64]) -> Result<DmabufImage> {
-        let mut mods = gpu.modifiers();
-        if !allowed.is_empty() {
-            mods.retain(|m| allowed.contains(m));
-        }
-        if mods.is_empty() {
-            return Err(Error::Missing(
-                "a DRM format modifier the GPU and the compositor share",
-            ));
-        }
+impl FrameImage {
+    /// A plain image on the GPU, `width` × `height`, drawn into and read back (no one else
+    /// shows it): what any platform can make.
+    pub fn offscreen(gpu: &Gpu, width: u32, height: u32) -> Result<FrameImage> {
         let d = &gpu.device;
-        let mut list =
-            vk::ImageDrmFormatModifierListCreateInfoEXT::default().drm_format_modifiers(&mods);
-        let mut ext = vk::ExternalMemoryImageCreateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
         let ici = vk::ImageCreateInfo::default()
             .image_type(vk::ImageType::TYPE_2D)
             .format(vk::Format::B8G8R8A8_UNORM)
@@ -576,86 +540,59 @@ impl DmabufImage {
             .mip_levels(1)
             .array_layers(1)
             .samples(vk::SampleCountFlags::TYPE_1)
-            .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
+            .tiling(vk::ImageTiling::OPTIMAL)
             .usage(
                 vk::ImageUsageFlags::TRANSFER_DST
                     | vk::ImageUsageFlags::TRANSFER_SRC
                     | vk::ImageUsageFlags::COLOR_ATTACHMENT,
             )
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
-            .initial_layout(vk::ImageLayout::UNDEFINED)
-            .push_next(&mut ext)
-            .push_next(&mut list);
+            .initial_layout(vk::ImageLayout::UNDEFINED);
         let image = unsafe { d.create_image(&ici, None) }.ctx("vkCreateImage")?;
         let req = unsafe { d.get_image_memory_requirements(image) };
-        let Some(ty) = gpu
-            .memory_type(req.memory_type_bits, vk::MemoryPropertyFlags::DEVICE_LOCAL)
-            .or_else(|| gpu.memory_type(req.memory_type_bits, vk::MemoryPropertyFlags::empty()))
+        let Some(ty) = gpu.memory_type(req.memory_type_bits, vk::MemoryPropertyFlags::DEVICE_LOCAL)
         else {
             unsafe { d.destroy_image(image, None) };
             return Err(Error::Missing("memory for the image"));
         };
-        let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
-        let mut export = vk::ExportMemoryAllocateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
-        let mai = vk::MemoryAllocateInfo::default()
-            .allocation_size(req.size)
-            .memory_type_index(ty)
-            .push_next(&mut export)
-            .push_next(&mut dedicated);
-        let memory = match unsafe { d.allocate_memory(&mai, None) } {
+        let memory = match unsafe {
+            d.allocate_memory(
+                &vk::MemoryAllocateInfo::default()
+                    .allocation_size(req.size)
+                    .memory_type_index(ty),
+                None,
+            )
+        } {
             Ok(m) => m,
             Err(e) => {
                 unsafe { d.destroy_image(image, None) };
                 return Err(Error::Vk("vkAllocateMemory", e));
             }
         };
-        // from here, dropping `img` frees both
-        let mut img = DmabufImage {
+        let img = FrameImage {
             device: d.clone(),
             image,
             memory,
             width,
             height,
-            modifier: 0,
-            offset: 0,
-            stride: 0,
+            foreign: false,
         };
         unsafe { d.bind_image_memory(image, memory, 0) }.ctx("vkBindImageMemory")?;
-        let mut mp = vk::ImageDrmFormatModifierPropertiesEXT::default();
-        unsafe {
-            gpu.modifier_fns
-                .get_image_drm_format_modifier_properties(image, &mut mp)
-        }
-        .ctx("vkGetImageDrmFormatModifierPropertiesEXT")?;
-        let layout = unsafe {
-            d.get_image_subresource_layout(
-                image,
-                vk::ImageSubresource {
-                    aspect_mask: vk::ImageAspectFlags::MEMORY_PLANE_0_EXT,
-                    mip_level: 0,
-                    array_layer: 0,
-                },
-            )
-        };
-        img.modifier = mp.drm_format_modifier;
-        img.offset = layout.offset as u32;
-        img.stride = layout.row_pitch as u32;
         Ok(img)
     }
 
-    /// A dmabuf descriptor for the image's memory, to give the compositor.
-    pub fn export(&self, gpu: &Gpu) -> Result<OwnedFd> {
-        let info = vk::MemoryGetFdInfoKHR::default()
-            .memory(self.memory)
-            .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
-        let fd = unsafe { gpu.memory_fd.get_memory_fd(&info) }.ctx("vkGetMemoryFdKHR")?;
-        // SAFETY: a new descriptor, ours to own
-        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    /// The queue family the image is handed to after drawing (and taken back from): the
+    /// compositor's for a dmabuf, else `own` (no hand-over).
+    pub(crate) fn peer(&self, own: u32) -> u32 {
+        if self.foreign {
+            #[cfg(target_os = "linux")]
+            return vk::QUEUE_FAMILY_FOREIGN_EXT;
+        }
+        own
     }
 }
 
-impl Drop for DmabufImage {
+impl Drop for FrameImage {
     fn drop(&mut self) {
         // SAFETY: made by this device; the Gpu outlives its images
         unsafe {
@@ -664,10 +601,6 @@ impl Drop for DmabufImage {
         }
     }
 }
-
-/// DRM's fourcc for BGRA8 in memory (little-endian ARGB8888), without and with alpha.
-pub const DRM_FORMAT_XRGB8888: u32 = u32::from_le_bytes(*b"XR24");
-pub const DRM_FORMAT_ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
 
 /// The picture being drawn, kept on the GPU. Changed rectangles go up from the CPU (where
 /// the brush engine paints) and each frame copies the picture into the image on screen.
@@ -844,7 +777,7 @@ impl Gpu {
     /// A frame: what changed on the canvas goes up, the canvas is copied into `frame` (the
     /// rest filled with `around`), and the frame is handed to the compositor. Returns when
     /// the GPU has finished.
-    pub fn show(&self, canvas: &mut Canvas, frame: &DmabufImage, around: [f32; 4]) -> Result<()> {
+    pub fn show(&self, canvas: &mut Canvas, frame: &FrameImage, around: [f32; 4]) -> Result<()> {
         let fam = self.family;
         let regions: Vec<vk::BufferImageCopy> = canvas
             .pending
@@ -932,7 +865,7 @@ impl Gpu {
                     vk::ImageLayout::UNDEFINED,
                     vk::AccessFlags::empty(),
                     vk::PipelineStageFlags::TOP_OF_PIPE,
-                    vk::QUEUE_FAMILY_FOREIGN_EXT,
+                    frame.peer(fam),
                 ),
                 (
                     vk::ImageLayout::TRANSFER_DST_OPTIMAL,
@@ -999,7 +932,7 @@ impl Gpu {
                     vk::ImageLayout::GENERAL,
                     vk::AccessFlags::empty(),
                     vk::PipelineStageFlags::BOTTOM_OF_PIPE,
-                    vk::QUEUE_FAMILY_FOREIGN_EXT,
+                    frame.peer(fam),
                 ),
             );
         })

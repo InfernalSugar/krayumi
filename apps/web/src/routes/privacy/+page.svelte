@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
 </script>
 
-<svelte:head><title>Privacy · PencilPilot</title></svelte:head>
+<svelte:head><title>Privacy · Krayumi</title></svelte:head>
 
 <div class="pp-page">
 	<span class="pp-eyebrow">Plain-language privacy</span>

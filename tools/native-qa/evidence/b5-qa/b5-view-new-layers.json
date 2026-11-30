@@ -1,0 +1,7 @@
+{
+ "current_app": "view switches to the traced layer's stage (Tie-down)",
+ "new_layer_stage_in_rough_view": "rough",
+ "pass": false,
+ "traced_layer_left_out_by_view": true,
+ "view_after_trace": "rough"
+}

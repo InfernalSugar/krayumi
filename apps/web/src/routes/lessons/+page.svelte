@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 	import {
 		LESSONS,
 		lessonsBySkill,
@@ -21,7 +21,7 @@
 	const recommended = $derived(new Set(recs.map((r) => r.lesson.id)));
 </script>
 
-<svelte:head><title>Lessons · PencilPilot</title></svelte:head>
+<svelte:head><title>Lessons · Krayumi</title></svelte:head>
 
 <div class="pp-page">
 	<div class="pp-bento">

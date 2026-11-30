@@ -24,14 +24,14 @@
  */
 
 import { readPalettes, type Palette } from './palettes';
-import { readStyle, sameStyle, type LayerStyle } from '@pencilpilot/paint/layer-style';
+import { readStyle, sameStyle, type LayerStyle } from '@krayumi/paint/layer-style';
 import {
 	decodeLines,
 	diffLines,
 	encodeLines,
 	patchLines,
 	type LineStroke
-} from '@pencilpilot/paint/lines';
+} from '@krayumi/paint/lines';
 import {
 	DRAWING_KINDS,
 	isStage,

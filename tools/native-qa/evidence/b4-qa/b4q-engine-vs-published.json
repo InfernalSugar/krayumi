@@ -1,0 +1,8 @@
+{
+ "what": "The current app's engine (crates/brush-wasm, WebAssembly) built from dev (published hokusai-core 0.3.0) and from native/b4-work c8e19fc (third_party/hokusai-core: blend memo, round masks, pigment_samples jump-ahead; no `parallel` in WebAssembly), each brush in a fresh engine, b4_gate_oracle.mjs cases at 100 % opacity.",
+ "pen": "312 brushes, 0 differ",
+ "heavy (1/4 size, firm Pen feel, steady lines at zoom 0.5)": "312 brushes, 0 differ",
+ "tap": "312 brushes, 0 differ",
+ "top (64x size: radii far past 24 px, the sparse pigment sampler's fast path)": "312 brushes, 0 differ",
+ "parallelVsSerial (b4_gate.py conc, natively, c8e19fc)": "120 pictures, 0 differ"
+}

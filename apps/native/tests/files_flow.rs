@@ -1,12 +1,12 @@
-//! The File menu's actions through the file dialog, answered by `PENCILPILOT_DIALOG_ANSWER`
+//! The File menu's actions through the file dialog, answered by `KRAYUMI_DIALOG_ANSWER`
 //! (its own process: the environment is set once, before anything reads it), with the
 //! config and state folders in a temporary one.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use pencilpilot_native::shell::engine::{Engine, files};
-use pencilpilot_native::state::{Action, State};
+use krayumi_native::shell::engine::{Engine, files};
+use krayumi_native::state::{Action, State};
 
 fn settle(e: &mut Engine, s: &mut State) {
     // (a save is written on another thread)
@@ -82,7 +82,7 @@ fn open_save_as_and_cancel_through_the_dialog() {
     settle(&mut e, &mut s);
 
     // Open…: the dialog answers with the file
-    unsafe { std::env::set_var("PENCILPILOT_DIALOG_ANSWER", &src) };
+    unsafe { std::env::set_var("KRAYUMI_DIALOG_ANSWER", &src) };
     assert!(e.apply(&mut s, &Action::File(files::OPEN.into())));
     settle(&mut e, &mut s);
     assert_eq!(s.project.name, "walk", "{}", s.project.note);
@@ -92,7 +92,7 @@ fn open_save_as_and_cancel_through_the_dialog() {
 
     // Save as…, to a name without the extension: it gets one
     let to = dir.join("walk two");
-    unsafe { std::env::set_var("PENCILPILOT_DIALOG_ANSWER", &to) };
+    unsafe { std::env::set_var("KRAYUMI_DIALOG_ANSWER", &to) };
     assert!(e.apply(&mut s, &Action::File(files::SAVE_AS.into())));
     settle(&mut e, &mut s);
     let saved = PathBuf::from(format!("{}.ppstudio", to.display()));
@@ -103,7 +103,7 @@ fn open_save_as_and_cancel_through_the_dialog() {
     assert_eq!(back.drawing("D1").unwrap().0, px);
 
     // cancelled: nothing changes
-    unsafe { std::env::set_var("PENCILPILOT_DIALOG_ANSWER", "") };
+    unsafe { std::env::set_var("KRAYUMI_DIALOG_ANSWER", "") };
     assert!(e.apply(&mut s, &Action::File(files::OPEN.into())));
     settle(&mut e, &mut s);
     assert_eq!(s.project.name, "walk two");
@@ -112,7 +112,7 @@ fn open_save_as_and_cancel_through_the_dialog() {
     // a new project with no file: Save asks where
     assert!(e.apply(&mut s, &Action::File(files::NEW.into())));
     let fresh = dir.join("fresh.ppstudio");
-    unsafe { std::env::set_var("PENCILPILOT_DIALOG_ANSWER", &fresh) };
+    unsafe { std::env::set_var("KRAYUMI_DIALOG_ANSWER", &fresh) };
     assert!(e.apply(&mut s, &Action::File(files::SAVE.into())));
     settle(&mut e, &mut s);
     assert!(fresh.is_file());
@@ -124,11 +124,11 @@ fn open_save_as_and_cancel_through_the_dialog() {
     assert_eq!(back.manifest.layers.len(), 1);
 
     // the recent files, newest first, in the config folder
-    let recent = std::fs::read_to_string(dir.join("config/pencilpilot/recent")).unwrap();
+    let recent = std::fs::read_to_string(dir.join("config/app.krayumi.native/recent")).unwrap();
     let lines: Vec<&str> = recent.lines().collect();
     assert!(lines[0].ends_with("fresh.ppstudio"), "{lines:?}");
     assert!(lines[1].ends_with("walk two.ppstudio"));
     assert!(lines[2].ends_with("walk.ppstudio"));
     assert_eq!(s.project.recent.len(), 3);
-    unsafe { std::env::remove_var("PENCILPILOT_DIALOG_ANSWER") };
+    unsafe { std::env::remove_var("KRAYUMI_DIALOG_ANSWER") };
 }

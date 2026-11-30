@@ -1,4 +1,4 @@
-//! The PencilPilot project file, `.ppstudio` (format version 1).
+//! The Krayumi project file, `.ppstudio` (format version 1).
 //!
 //! A zip archive (see `FORMAT.md` next to this crate for the full description):
 //!
@@ -51,7 +51,7 @@ pub enum Error {
     Json(serde_json::Error),
     /// Not a project file, or damaged.
     Invalid(String),
-    /// Made by a newer PencilPilot.
+    /// Made by a newer Krayumi.
     TooNew(u32),
 }
 
@@ -59,12 +59,12 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Io(e) => write!(f, "{e}"),
-            Error::Zip(e) => write!(f, "not a PencilPilot project (zip: {e})"),
+            Error::Zip(e) => write!(f, "not a Krayumi project (zip: {e})"),
             Error::Json(e) => write!(f, "damaged project (manifest: {e})"),
             Error::Invalid(why) => write!(f, "damaged project: {why}"),
             Error::TooNew(v) => write!(
                 f,
-                "this project was made by a newer PencilPilot (format {v}); update the app to open it"
+                "this project was made by a newer Krayumi (format {v}); update the app to open it"
             ),
         }
     }
@@ -397,7 +397,7 @@ pub struct Drawing {
 pub struct Manifest {
     pub format: String,
     pub version: u32,
-    /// what wrote it, e.g. "PencilPilot 0.1.0"
+    /// what wrote it, e.g. "Krayumi 0.1.0"
     pub app: String,
     /// RFC 3339 times, given by the app
     pub created: String,
@@ -411,6 +411,10 @@ pub struct Manifest {
     pub active_layer: u32,
     pub timeline: Timeline,
     pub drawings: BTreeMap<String, Drawing>,
+    /// masks of layers that have no drawings of their own (adjustment layers in an
+    /// animation), by layer id; a drawing's own `mask` is its layer's otherwise
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub layer_masks: BTreeMap<u32, Vec<TileRef>>,
     /// the app's own settings (current brush, colour, view…), kept as given
     #[serde(default)]
     pub extra: serde_json::Value,
@@ -467,6 +471,10 @@ pub struct Project {
     /// line layers' strokes: drawing name (`D<n>`, a key of `manifest.drawings`) → the
     /// app's data for it (its own versioned binary, kept as given)
     pub lines: HashMap<String, Vec<u8>>,
+    /// line data a file written from another ([`Opened::write_from`]) leaves out although
+    /// the other has it: drawings whose pixels changed under their strokes (by drawing
+    /// name)
+    pub lines_left_out: std::collections::BTreeSet<String>,
 }
 
 /// Font files may be this big (each).
@@ -528,6 +536,7 @@ impl Project {
                     palettes: Vec::new(),
                 },
                 drawings: BTreeMap::new(),
+                layer_masks: BTreeMap::new(),
                 extra: serde_json::Value::Null,
                 timelapse: Vec::new(),
                 fonts: Vec::new(),
@@ -541,6 +550,7 @@ impl Project {
             fonts: HashMap::new(),
             references: HashMap::new(),
             lines: HashMap::new(),
+            lines_left_out: Default::default(),
         }
     }
 
@@ -734,6 +744,16 @@ impl Project {
         Ok(px)
     }
 
+    /// A layer's mask kept with the layer ([`Manifest::layer_masks`]), as one grey byte a
+    /// canvas pixel.
+    pub fn layer_mask(&self, layer: u32) -> Result<Option<Vec<u8>>> {
+        self.manifest
+            .layer_masks
+            .get(&layer)
+            .map(|m| self.paste(m, 1, 255))
+            .transpose()
+    }
+
     /// A drawing as whole-canvas pixels: RGBA8 (transparent where empty) and its mask.
     pub fn drawing(&self, id: &str) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
         let d = self
@@ -750,7 +770,7 @@ impl Project {
     fn validate(&self) -> Result<()> {
         let m = &self.manifest;
         if m.format != FORMAT {
-            return Err(Error::Invalid("not a PencilPilot project".into()));
+            return Err(Error::Invalid("not a Krayumi project".into()));
         }
         if m.version > VERSION {
             return Err(Error::TooNew(m.version));
@@ -886,6 +906,16 @@ impl Project {
                 }
             }
         }
+        for (layer, refs) in &m.layer_masks {
+            if !m.layers.iter().any(|l| l.id == *layer) {
+                return Err(Error::Invalid(format!("a mask names layer {layer}")));
+            }
+            for r in refs {
+                if !self.tiles.contains_key(&r.hash) {
+                    return Err(Error::Invalid(format!("missing tile {}", r.hash)));
+                }
+            }
+        }
         for d in m.drawings.values() {
             let refs = d.tiles.iter().chain(d.mask.iter().flatten());
             for r in refs {
@@ -920,6 +950,7 @@ impl Project {
             .drawings
             .values()
             .flat_map(|d| d.tiles.iter().chain(d.mask.iter().flatten()))
+            .chain(self.manifest.layer_masks.values().flatten())
             .map(|r| &r.hash)
             .collect();
         used.sort();
@@ -998,9 +1029,9 @@ impl Project {
     pub fn read<R: Read + Seek>(r: R) -> Result<Self> {
         let mut z = zip::ZipArchive::new(r)?;
         let manifest: Manifest = {
-            let f = z.by_name("manifest.json").map_err(|_| {
-                Error::Invalid("not a PencilPilot project (no manifest.json)".into())
-            })?;
+            let f = z
+                .by_name("manifest.json")
+                .map_err(|_| Error::Invalid("not a Krayumi project (no manifest.json)".into()))?;
             serde_json::from_reader(f.take(64 << 20))?
         };
         if manifest.format == FORMAT && manifest.version > VERSION {
@@ -1133,6 +1164,7 @@ impl Project {
             fonts,
             references,
             lines,
+            lines_left_out: Default::default(),
         };
         p.validate()?;
         Ok(p)
@@ -1156,13 +1188,13 @@ impl Project {
     pub fn peek(path: &Path) -> Result<(Manifest, Option<Vec<u8>>)> {
         let mut z = zip::ZipArchive::new(std::io::BufReader::new(fs::File::open(path)?))?;
         let manifest: Manifest = {
-            let f = z.by_name("manifest.json").map_err(|_| {
-                Error::Invalid("not a PencilPilot project (no manifest.json)".into())
-            })?;
+            let f = z
+                .by_name("manifest.json")
+                .map_err(|_| Error::Invalid("not a Krayumi project (no manifest.json)".into()))?;
             serde_json::from_reader(f.take(64 << 20))?
         };
         if manifest.format != FORMAT {
-            return Err(Error::Invalid("not a PencilPilot project".into()));
+            return Err(Error::Invalid("not a Krayumi project".into()));
         }
         if manifest.version > VERSION {
             return Err(Error::TooNew(manifest.version));

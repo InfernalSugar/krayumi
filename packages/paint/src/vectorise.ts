@@ -2,7 +2,7 @@
  * Line art as strokes (the engine's `vectorise`): a drawing's ink as centrelines with a
  * width at each point, for drawing it again through a brush ("Ink this stroke").
  */
-import { vectorise as engineVectorise } from 'pencilpilot-brush-wasm';
+import { vectorise as engineVectorise } from 'krayumi-brush-wasm';
 
 export interface VPoint {
 	x: number;

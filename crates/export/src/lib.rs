@@ -175,18 +175,18 @@ pub struct Job {
 /// How much lower a background export runs (Unix nice: 0 is normal, 19 the lowest).
 pub const BACKGROUND_NICE: i32 = 15;
 
-/// Where ffmpeg is: `PENCILPILOT_FFMPEG`, the one installed with the app (next to it,
-/// as `pencilpilot-ffmpeg`: see scripts/fetch-ffmpeg.mjs), the PATH, or a usual folder.
+/// Where ffmpeg is: `KRAYUMI_FFMPEG`, the one installed with the app (next to it,
+/// as `krayumi-ffmpeg`: see scripts/fetch-ffmpeg.mjs), the PATH, or a usual folder.
 pub fn find_ffmpeg() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("PENCILPILOT_FFMPEG").map(PathBuf::from)
+    if let Some(p) = std::env::var_os("KRAYUMI_FFMPEG").map(PathBuf::from)
         && p.is_file()
     {
         return Some(p);
     }
     let bundled = if cfg!(windows) {
-        "pencilpilot-ffmpeg.exe"
+        "krayumi-ffmpeg.exe"
     } else {
-        "pencilpilot-ffmpeg"
+        "krayumi-ffmpeg"
     };
     if let Some(p) = std::env::current_exe()
         .ok()
@@ -865,7 +865,7 @@ mod tests {
         let d = tmp();
         let mut s = spec(Format::Png, &d, "walk.png", 1);
         s.meta = vec![
-            ("Software".into(), "PencilPilot".into()),
+            ("Software".into(), "Krayumi".into()),
             ("Author".into(), "Zoë".into()),
             ("Credits".into(), "Drawn with Ana and 李".into()),
         ];
@@ -885,7 +885,7 @@ mod tests {
         assert_eq!(
             text,
             [
-                ("Software", "PencilPilot"),
+                ("Software", "Krayumi"),
                 ("Author", "Zoë"),
                 // (PNG text is Latin-1)
                 ("Credits", "Drawn with Ana and ?")

@@ -4,10 +4,10 @@
  * the app's data folder (`settings.json`, via the Rust side, which also reads
  * `versionsKept`, `frameMemoryMb` and `framesFolder`); in a plain browser (tests,
  * previews) in localStorage. The pen's pressure curve keeps its own place
- * (`@pencilpilot/paint/pressure`), shared with the website's studio.
+ * (`@krayumi/paint/pressure`), shared with the website's studio.
  */
-import type { StudioLayout } from '@pencilpilot/paint/Studio.svelte';
-import type { CursorStyle, Unit } from '@pencilpilot/paint/view-prefs';
+import type { StudioLayout } from '@krayumi/paint/Studio.svelte';
+import type { CursorStyle, Unit } from '@krayumi/paint/view-prefs';
 import type { ExportFormat } from './exporting';
 import { cleanOnion, ONION_DEFAULTS, type OnionSettings } from './onion';
 import { loadKeymap, type Keymap } from './shortcuts';
@@ -171,6 +171,12 @@ export interface Settings {
 	askToDelete: boolean;
 	/** a snippet of the sound plays when stepping through frames */
 	scrubSound: boolean;
+
+	// ---- updates ----
+	/** look for a new version on the website (at start and every few hours) and offer it */
+	checkUpdates: boolean;
+	/** a version the person chose to skip ('' : none) */
+	skipVersion: string;
 }
 
 export const AUTOSAVE_CHOICES = [0, 10, 20, 60, 300];
@@ -262,7 +268,10 @@ export const DEFAULTS: Settings = {
 
 	askToSave: true,
 	askToDelete: true,
-	scrubSound: true
+	scrubSound: true,
+
+	checkUpdates: true,
+	skipVersion: ''
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -375,7 +384,10 @@ export function cleanSettings(raw: unknown, legacy: { onion?: unknown } = {}): S
 
 		askToSave: bool(o.askToSave, D.askToSave),
 		askToDelete: bool(o.askToDelete, D.askToDelete),
-		scrubSound: bool(o.scrubSound, D.scrubSound)
+		scrubSound: bool(o.scrubSound, D.scrubSound),
+
+		checkUpdates: bool(o.checkUpdates, D.checkUpdates),
+		skipVersion: typeof o.skipVersion === 'string' ? o.skipVersion.slice(0, 64) : ''
 	};
 }
 

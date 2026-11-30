@@ -1,0 +1,209 @@
+//! The frames a dissolve holds while the whole scene plays, made off the window's thread:
+//! a painter of its own (the layers as they are when Play is pressed, each frame's drawings
+//! copied out of the window's painter or decoded from where they're kept), each frame
+//! composited small, in the order playback needs them, and sent back one at a time. Only
+//! one frame's drawings are held at once; the painter goes when it's done.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+
+use brush::{DrawingCopy, LayerProps, Painter};
+
+use super::super::Engine;
+use super::cuts::{self, HeldPic, Source};
+use crate::state::State;
+
+/// Where a drawing's pixels come from.
+enum Pixels {
+    Copy(Option<DrawingCopy>),
+    Kept(super::store::Job),
+}
+
+/// A frame to make: which, its pairs, its drawings' pixels (each drawing with the first
+/// frame showing it), its cut's camera.
+type HeldJob = (Source, Vec<u32>, Vec<(u32, Pixels)>, cuts::Camera);
+
+/// Held frames being made.
+pub struct Making {
+    pub rx: mpsc::Receiver<(Source, Arc<HeldPic>)>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for Making {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+impl std::fmt::Debug for Making {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Making")
+    }
+}
+
+/// The longest side of a held frame (it's shown fitted to the canvas card).
+pub const SIDE: u32 = 1280;
+
+/// Starts making `want` (in that order) on another thread.
+pub fn start(e: &Engine, s: &State, want: Vec<Source>) -> Option<Making> {
+    if want.is_empty() {
+        return None;
+    }
+    let p = &e.painter;
+    let (w, h) = (p.width(), p.height());
+    let k = w.max(h).div_ceil(SIDE).max(1);
+    let layers: Vec<(u32, LayerProps, Option<DrawingCopy>)> = p
+        .layers()
+        .iter()
+        .map(|l| (l.id, l.props.clone(), p.mask_copy(l.id)))
+        .collect();
+    // each frame: its pairs and its drawings' pixels (each drawing once, with the first frame
+    // that shows it)
+    let mut seen: HashSet<u32> = HashSet::new();
+    let mut jobs: Vec<HeldJob> = Vec::new();
+    for src in want {
+        let pairs = cuts::pairs_at(s, src);
+        let mut px = Vec::new();
+        for d in pairs.chunks(2).map(|c| c[1]).filter(|d| *d != 0) {
+            if !seen.insert(d) {
+                continue;
+            }
+            let pix = if p.has_drawing(d) {
+                Pixels::Copy(p.drawing_copy(d))
+            } else {
+                match e.frames.store.job(d) {
+                    Some(j) => Pixels::Kept(j),
+                    None => Pixels::Copy(None),
+                }
+            };
+            px.push((d, pix));
+        }
+        jobs.push((src, pairs, px, cuts::camera_of(s, src.0, src.1)));
+    }
+    let (tx, rx) = mpsc::channel();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let stop = cancel.clone();
+    let edits = p.edits();
+    std::thread::Builder::new()
+        .name("held-frames".into())
+        .spawn(move || {
+            lower_priority();
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(2)
+                .start_handler(|_| lower_priority())
+                .build()
+                .ok();
+            let run = || make(w, h, k, layers, jobs, &tx, &stop, edits);
+            match &pool {
+                Some(p) => p.install(run),
+                None => run(),
+            }
+            drop(pool);
+            // (the drawings decoded for it are freed: their memory back to the system, not
+            // kept by the allocator for the rest of the play)
+            give_back();
+        })
+        .ok()?;
+    Some(Making { rx, cancel })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn make(
+    w: u32,
+    h: u32,
+    k: u32,
+    layers: Vec<(u32, LayerProps, Option<DrawingCopy>)>,
+    jobs: Vec<HeldJob>,
+    tx: &mpsc::Sender<(Source, Arc<HeldPic>)>,
+    stop: &AtomicBool,
+    edits: u64,
+) {
+    let mut p = Painter::new(w, h);
+    p.set_undo_limit(brush::UNDO_LIMIT_RANGE.start().to_owned());
+    let mut ids = std::collections::HashMap::new();
+    for (i, (id, props, mask)) in layers.into_iter().enumerate() {
+        let lid = if i == 0 {
+            p.layers()[0].id
+        } else {
+            p.add_layer(&props.name)
+        };
+        p.set_layer_props(lid, props, false);
+        if let Some(m) = mask {
+            p.put_mask_copy(lid, m);
+        }
+        ids.insert(id, lid);
+    }
+    p.clear_history();
+    let pairs_all: Vec<(Source, Vec<u32>, cuts::Camera)> =
+        jobs.iter().map(|j| (j.0, j.1.clone(), j.3)).collect();
+    let mut held: Vec<u32> = Vec::new();
+    for (i, (src, pairs, px, camera)) in jobs.into_iter().enumerate() {
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        for (d, pix) in px {
+            let copy = match pix {
+                Pixels::Copy(c) => c,
+                Pixels::Kept(j) => {
+                    Some(DrawingCopy::from_decoded(j.decode())).filter(|c| !c.is_empty())
+                }
+            };
+            if let Some(c) = copy {
+                p.put_drawing_copy(d, c);
+                held.push(d);
+            }
+        }
+        let local: Vec<u32> = pairs
+            .chunks(2)
+            .filter_map(|c| Some([*ids.get(&c[0])?, c[1]]))
+            .flatten()
+            .collect();
+        let rgba = p.render_frame(&local, k, &[]);
+        let (pw, ph) = p.frame_size(k);
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut hs = std::collections::hash_map::DefaultHasher::new();
+            (src, edits).hash(&mut hs);
+            hs.finish()
+        };
+        let pic = Arc::new(HeldPic {
+            key,
+            w: pw,
+            h: ph,
+            rgba,
+            camera,
+        });
+        if tx.send((src, pic)).is_err() {
+            return;
+        }
+        // (drawings no later frame shows: let go)
+        let later: Vec<(Source, Vec<u32>, cuts::Camera)> = pairs_all[i + 1..].to_vec();
+        held.retain(|d| {
+            let keep = later.iter().any(|j| j.1.chunks(2).any(|c| c[1] == *d));
+            if !keep {
+                let _ = p.take_drawing_copy(*d);
+            }
+            keep
+        });
+    }
+}
+
+/// Freed memory back to the system (glibc keeps what's freed for later otherwise).
+pub fn give_back() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: glibc's own call; it only releases free memory
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
+/// This thread runs below the window's.
+fn lower_priority() {
+    #[cfg(target_os = "linux")]
+    // SAFETY: plain system call; on Linux it changes the calling thread only
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, krayumi_export::BACKGROUND_NICE);
+    }
+}

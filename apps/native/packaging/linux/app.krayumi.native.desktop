@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Krayumi (beta)
+GenericName=Drawing and animation
+Comment=Draw and animate frame by frame (the native beta)
+Exec=krayumi-beta %f
+Icon=app.krayumi.native
+Terminal=false
+Categories=Graphics;2DGraphics;RasterGraphics;
+Keywords=draw;paint;animation;frame;sketch;
+StartupWMClass=app.krayumi.native

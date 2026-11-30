@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 	import { OWN_STYLES, keepOwnPicture, type OwnStyle } from '#lib/own-picture.js';
 
 	let file = $state<File | null>(null);
@@ -46,7 +46,7 @@
 	}
 </script>
 
-<svelte:head><title>Your own picture · PencilPilot</title></svelte:head>
+<svelte:head><title>Your own picture · Krayumi</title></svelte:head>
 
 <div class="pp-page">
 	<span class="pp-eyebrow">Practice</span>

@@ -1,0 +1,152 @@
+{
+ "plain": {
+  "strokes": 9,
+  "rate": {
+   "framesShown": 667,
+   "busyIntervals": 494,
+   "fps": 165.0,
+   "intervalMs": {
+    "p50": 6.06,
+    "p99": 6.12,
+    "max": 6.13
+   },
+   "missed": 0,
+   "stallsMs": []
+  },
+  "latency": {
+   "fromReceivedMs": {
+    "n": 667,
+    "p50": 6.66,
+    "p99": 8.03,
+    "max": 8.13
+   },
+   "fromEventTimeMs": {
+    "n": 667,
+    "p50": 7.2,
+    "p99": 8.82,
+    "max": 9.12
+   },
+   "fromHandedToCompositorMs": {
+    "n": 667,
+    "p50": 1.44,
+    "p99": 2.07,
+    "max": 2.13
+   }
+  },
+  "budgetMs": 10.06,
+  "pass": true,
+  "tool": "Brush",
+  "doc": [
+   1920,
+   1080
+  ],
+  "pacer": {
+   "drawingLate": true,
+   "marginMs": 1.51,
+   "framesLate": 1,
+   "coolDowns": 0
+  },
+  "load": "1.33 2.99 4.00 1/1793 1262558",
+  "seconds": 11.1
+ },
+ "guides": {
+  "strokes": 9,
+  "rate": {
+   "framesShown": 666,
+   "busyIntervals": 630,
+   "fps": 165.0,
+   "intervalMs": {
+    "p50": 6.06,
+    "p99": 6.13,
+    "max": 6.17
+   },
+   "missed": 0,
+   "stallsMs": []
+  },
+  "latency": {
+   "fromReceivedMs": {
+    "n": 666,
+    "p50": 7.38,
+    "p99": 8.59,
+    "max": 8.65
+   },
+   "fromEventTimeMs": {
+    "n": 666,
+    "p50": 7.92,
+    "p99": 9.59,
+    "max": 9.95
+   },
+   "fromHandedToCompositorMs": {
+    "n": 666,
+    "p50": 1.79,
+    "p99": 2.54,
+    "max": 3.94
+   }
+  },
+  "budgetMs": 10.06,
+  "pass": true,
+  "tool": "Brush",
+  "doc": [
+   1920,
+   1080
+  ],
+  "pacer": {
+   "drawingLate": true,
+   "marginMs": 3.07,
+   "framesLate": 1,
+   "coolDowns": 0
+  },
+  "load": "1.13 2.89 3.95 1/1796 1262662",
+  "seconds": 10.8
+ },
+ "guides_nosym": {
+  "strokes": 9,
+  "rate": {
+   "framesShown": 668,
+   "busyIntervals": 568,
+   "fps": 164.9,
+   "intervalMs": {
+    "p50": 6.06,
+    "p99": 6.12,
+    "max": 7.94
+   },
+   "missed": 0,
+   "stallsMs": []
+  },
+  "latency": {
+   "fromReceivedMs": {
+    "n": 667,
+    "p50": 7.01,
+    "p99": 8.37,
+    "max": 9.32
+   },
+   "fromEventTimeMs": {
+    "n": 667,
+    "p50": 7.54,
+    "p99": 9.18,
+    "max": 10.02
+   },
+   "fromHandedToCompositorMs": {
+    "n": 667,
+    "p50": 1.54,
+    "p99": 2.39,
+    "max": 4.37
+   }
+  },
+  "budgetMs": 10.06,
+  "pass": true,
+  "tool": "Brush",
+  "doc": [
+   1920,
+   1080
+  ],
+  "pacer": {
+   "drawingLate": true,
+   "marginMs": 2.7,
+   "framesLate": 1,
+   "coolDowns": 0
+  },
+  "load": "1.03 2.81 3.92 2/1812 1262775",
+  "seconds": 10.7
+ }
+}

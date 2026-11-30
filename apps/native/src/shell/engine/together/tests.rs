@@ -22,7 +22,7 @@ impl App {
         let mut e = Engine::new(s.view.doc_w, s.view.doc_h);
         e.together.offline = true;
         e.together.stats_on = true;
-        e.together.identity = Some(pencilpilot_share::Identity::generate());
+        e.together.identity = Some(krayumi_share::Identity::generate());
         e.tick(&mut s, Instant::now());
         App { e, s }
     }
@@ -89,9 +89,10 @@ fn same(a: &mut App, b: &mut App, what: &str) {
         }
         assert!(
             t.elapsed() < Duration::from_secs(10),
-            "{what}: {n} pixels differ, the first at {first:?}; frames {} / {}",
+            "{what}: {n} pixels differ, the first at {first:?}; frames {} / {}{}",
             a.s.frame,
-            b.s.frame
+            b.s.frame,
+            state_of(&[&*a, &*b])
         );
         a.tick();
         b.tick();
@@ -99,11 +100,50 @@ fn same(a: &mut App, b: &mut App, what: &str) {
     }
 }
 
+/// What each app has, for a failure's message: its frame, each layer's cels (drawing:hold)
+/// and whether its painter has the drawings' pixels, and the edits it took in and sent.
+fn state_of(apps: &[&App]) -> String {
+    let mut out = String::new();
+    for (k, a) in apps.iter().enumerate() {
+        let st = &a.e.together.stats;
+        let edits: Vec<String> = st
+            .edits
+            .iter()
+            .map(|e| format!("{}({} tiles)", e.kind, e.tiles))
+            .collect();
+        out.push_str(&format!(
+            "\n  app {k}: frame {}, synced {}, live sent {}, tiles sent {}, edits in [{}]",
+            a.s.frame,
+            a.e.together.synced(),
+            st.live_sent,
+            st.tiles_sent,
+            edits.join(" ")
+        ));
+        for (i, t) in a.s.sheet.tracks.iter().enumerate() {
+            let cels: Vec<String> = t
+                .cels
+                .iter()
+                .map(|c| {
+                    let have = c.drawing == 0 || a.e.painter.has_drawing(c.drawing);
+                    format!("{}:{}{}", c.drawing, c.hold, if have { "" } else { "?" })
+                })
+                .collect();
+            let name = a.s.layers.get(i).map_or("", |l| l.name.as_str());
+            out.push_str(&format!("\n    {name} #{}: {}", t.layer, cels.join(" ")));
+        }
+    }
+    out
+}
+
 /// Ticks the apps until `done` (or panics after `secs`).
 fn until(apps: &mut [&mut App], secs: u64, what: &str, done: impl Fn(&[&mut App]) -> bool) {
     let t = Instant::now();
     while !done(apps) {
-        assert!(t.elapsed() < Duration::from_secs(secs), "timed out: {what}");
+        assert!(
+            t.elapsed() < Duration::from_secs(secs),
+            "timed out: {what}{}",
+            state_of(&apps.iter().map(|a| &**a).collect::<Vec<_>>())
+        );
         for a in apps.iter_mut() {
             a.tick();
         }
@@ -512,4 +552,140 @@ fn taking_over_alone_goes_looking_at_once() {
         .map(|n| n.0.clone())
         .unwrap_or_default();
     assert!(note.contains("Lost touch"), "told: {note}");
+}
+
+/// A host sharing a project from its file sends the scenes' sound files with it (a joiner
+/// can save them: the current app's host sends them too).
+#[test]
+fn a_host_sends_its_projects_sound_files() {
+    // a project with a sound clip, in a file
+    let dir = std::env::temp_dir().join(format!("pp-together-sound-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("sound.ppstudio");
+    let mut p = ppstudio::Project::new("test", "2026-11-29T00:00:00Z", 320, 180, 24);
+    p.manifest.layers.push(ppstudio::Layer {
+        id: 1,
+        name: "Ink".into(),
+        visible: true,
+        opacity: 1.0,
+        blend: "normal".into(),
+        locked: false,
+        alpha_lock: false,
+        clip: false,
+        imported: false,
+        group: 0,
+        adjust: None,
+        style: None,
+        text: None,
+        lines: false,
+    });
+    let wav: Vec<u8> = (0..4000u32).map(|i| (i % 251) as u8).collect();
+    let file = p.put_audio(&wav, "wav").unwrap();
+    p.manifest.timeline.scenes = vec![ppstudio::Scene {
+        name: "Scene 1".into(),
+        cuts: vec![ppstudio::Cut {
+            name: "Cut 1".into(),
+            ..Default::default()
+        }],
+        audio: vec![ppstudio::AudioClip {
+            name: "Line".into(),
+            file: file.clone(),
+            start: 0,
+            gain: 1.0,
+            muted: false,
+        }],
+        ..Default::default()
+    }];
+    p.save(&path).unwrap();
+    // asked of the window as the session asks: the file's bytes and the clip's name
+    let mut host = App::new("Ana");
+    assert!(crate::shell::engine::files::open_path(
+        &mut host.e,
+        &mut host.s,
+        &path
+    ));
+    host.tick();
+    match super::serve::serve(
+        &mut host.e,
+        &mut host.s,
+        super::port::Req::Sound(file.clone()),
+    ) {
+        super::port::Resp::Sound(Some((b, name))) => {
+            assert_eq!(*b, wav);
+            assert_eq!(name, "Line");
+        }
+        _ => panic!("no sound file from the project"),
+    }
+    // and through a session: the joiner has it
+    host.e.together.auto = Some(Start::Host);
+    until(&mut [&mut host], 20, "hosting", |a| {
+        a[0].s.together.info.is_some() && a[0].e.together.synced()
+    });
+    let code = host.s.together.info.as_ref().unwrap().invite.clone();
+    let mut guest = App::new("Ben");
+    guest.e.together.auto = Some(Start::Join(code));
+    until(&mut [&mut host, &mut guest], 30, "the sound file", |a| {
+        a[1].e
+            .together
+            .win
+            .sounds()
+            .any(|(f, b)| *f == file && **b == wav)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A layer's production stage goes to the others, and back.
+#[test]
+fn stages_are_shared() {
+    use crate::shell::engine::frames::ops;
+    let (mut host, mut guest) = host_and_guest();
+    settle(&mut [&mut host, &mut guest], 300);
+    // the host's first layer (a shared one) in the roughs
+    host.s.active_layer = 0;
+    let lid = host
+        .e
+        .together
+        .lid_of(host.s.sheet.tracks[0].layer)
+        .cloned()
+        .unwrap();
+    host.s
+        .actions
+        .push(Action::Other(format!("{}rough", ops::SET_STAGE)));
+    let on_guest = |g: &App| {
+        g.e.together
+            .view
+            .ids
+            .iter()
+            .find(|(l, _)| *l == lid)
+            .map(|(_, id)| *id)
+    };
+    until(
+        &mut [&mut host, &mut guest],
+        20,
+        "the stage on the guest",
+        |a| {
+            on_guest(a[1])
+                .is_some_and(|id| a[1].s.stages.get(&id).map(String::as_str) == Some("rough"))
+        },
+    );
+    // the guest takes it out of any stage: the host has none for it either
+    let gid = on_guest(&guest).unwrap();
+    guest.s.active_layer = guest
+        .s
+        .sheet
+        .tracks
+        .iter()
+        .position(|t| t.layer == gid)
+        .unwrap();
+    guest
+        .s
+        .actions
+        .push(Action::Other(format!("{}none", ops::SET_STAGE)));
+    let hid = host.s.sheet.tracks[0].layer;
+    until(
+        &mut [&mut host, &mut guest],
+        20,
+        "no stage on the host",
+        |a| !a[0].s.stages.contains_key(&hid),
+    );
 }

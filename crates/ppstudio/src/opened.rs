@@ -98,9 +98,9 @@ impl<R: Read + Seek> Opened<R> {
     pub fn read(r: R) -> Result<Self> {
         let mut zip = zip::ZipArchive::new(r)?;
         let mut manifest: Manifest = {
-            let f = zip.by_name("manifest.json").map_err(|_| {
-                Error::Invalid("not a PencilPilot project (no manifest.json)".into())
-            })?;
+            let f = zip
+                .by_name("manifest.json")
+                .map_err(|_| Error::Invalid("not a Krayumi project (no manifest.json)".into()))?;
             // (read whole first: serde reading a zip entry a byte at a time is slow)
             let mut json = Vec::new();
             f.take(64 << 20).read_to_end(&mut json)?;
@@ -242,6 +242,27 @@ impl<R: Read + Seek> Opened<R> {
         Ok(v)
     }
 
+    /// How many timelapse pictures the file has.
+    pub fn timelapse_len(&self) -> usize {
+        self.timelapse.len()
+    }
+
+    /// The `i`th timelapse picture (a JPEG), in order.
+    pub fn timelapse_picture(&mut self, i: usize) -> Result<Vec<u8>> {
+        let at = *self
+            .timelapse
+            .get(i)
+            .ok_or_else(|| Error::Invalid("the timelapse".into()))?;
+        let f = self.zip.by_index(at)?;
+        let mut v = Vec::new();
+        f.take(crate::TIMELAPSE_FRAME_MAX as u64 + 1)
+            .read_to_end(&mut v)?;
+        if v.len() > crate::TIMELAPSE_FRAME_MAX {
+            return Err(Error::Invalid("a timelapse picture is too big".into()));
+        }
+        Ok(v)
+    }
+
     /// A tile's bytes: RGBA (16 384) or a mask's grey (4 096).
     pub fn tile(&mut self, hash: &str) -> Result<Vec<u8>> {
         let v = self.entry(&format!("tiles/{hash}"), RGBA_TILE)?;
@@ -266,7 +287,7 @@ impl Project {
     /// Write the project as [`Project::write`] does, taking what isn't in memory from
     /// `from` (the file it was opened from, or last saved to), copied as stored: tiles not
     /// in [`Project::tiles`], sounds, fonts, reference pictures and line data not in their
-    /// maps, timelapse pictures past [`Project::timelapse`]'s, the stroke log when
+    /// maps, timelapse pictures past [`Project::timelapse`]'s (or empty there), the stroke log when
     /// [`Project::strokes`] is empty, the thumbnail when there's none.
     pub fn write_from<W: Write + Seek, R: Read + Seek>(
         &self,
@@ -323,6 +344,7 @@ impl Project {
             .drawings
             .values()
             .flat_map(|d| d.tiles.iter().chain(d.mask.iter().flatten()))
+            .chain(self.manifest.layer_masks.values().flatten())
             .map(|r| &r.hash)
             .collect();
         used.sort();
@@ -366,9 +388,10 @@ impl Project {
             .filter(|name| {
                 lines_name_ok(name)
                     && (self.lines.contains_key(*name)
-                        || from
-                            .as_deref()
-                            .is_some_and(|f| f.has(&format!("lines/{name}"))))
+                        || (!self.lines_left_out.contains(*name)
+                            && from
+                                .as_deref()
+                                .is_some_and(|f| f.has(&format!("lines/{name}")))))
             })
             .collect();
         lines.sort();
@@ -376,7 +399,8 @@ impl Project {
             put!(format!("lines/{name}"), self.lines.get(name), deflate);
         }
         for i in 0..self.manifest.timelapse.len() {
-            match self.timelapse.get(i) {
+            // (an empty one: the old file's, copied; so pictures taken since go after it)
+            match self.timelapse.get(i).filter(|j| !j.is_empty()) {
                 Some(jpeg) => {
                     z.start_file(format!("timelapse/{i:06}.jpg"), stored)?;
                     z.write_all(jpeg)?;
@@ -534,6 +558,53 @@ mod tests {
             q2.write_from::<_, Cursor<Vec<u8>>>(Cursor::new(Vec::new()), None)
                 .is_err()
         );
+    }
+
+    /// Line data left out on purpose (its drawing's pixels changed under its strokes) isn't
+    /// copied from the old file; the rest still is.
+    #[test]
+    fn line_data_can_be_left_out() {
+        let mut p = project();
+        p.lines.insert("D2".into(), b"more lines".to_vec());
+        let mut buf = Cursor::new(Vec::new());
+        p.write(&mut buf).unwrap();
+        let mut o = Opened::read(Cursor::new(buf.into_inner())).unwrap();
+        let mut q = Project::new("test", "now", 150, 100, 24);
+        q.manifest = o.manifest.clone();
+        q.lines_left_out.insert("D1".into());
+        let mut out = Cursor::new(Vec::new());
+        q.write_from(&mut out, Some(&mut o)).unwrap();
+        let back = Project::read(Cursor::new(out.into_inner())).unwrap();
+        assert!(!back.lines.contains_key("D1"));
+        assert_eq!(back.lines["D2"], b"more lines");
+    }
+
+    /// A mask kept with its layer (an adjustment layer's, in an animation) is written, read
+    /// back and copied over by a save from the old file.
+    #[test]
+    fn layer_masks_round_trip() {
+        let mut p = project();
+        let gray: Vec<u8> = (0..150 * 100).map(|i| (i % 150) as u8).collect();
+        let refs = p.put_mask(&gray).unwrap();
+        p.manifest.layer_masks.insert(1, refs);
+        let mut buf = Cursor::new(Vec::new());
+        p.write(&mut buf).unwrap();
+        let bytes = buf.into_inner();
+        let back = Project::read(Cursor::new(bytes.clone())).unwrap();
+        assert_eq!(back.layer_mask(1).unwrap().unwrap(), gray);
+        let mut o = Opened::read(Cursor::new(bytes)).unwrap();
+        let mut q = Project::new("test", "now", 150, 100, 24);
+        q.manifest = o.manifest.clone();
+        let mut out = Cursor::new(Vec::new());
+        q.write_from(&mut out, Some(&mut o)).unwrap();
+        let again = Project::read(Cursor::new(out.into_inner())).unwrap();
+        assert_eq!(again.layer_mask(1).unwrap().unwrap(), gray);
+        // a mask naming no layer: refused
+        p.manifest.layer_masks.insert(99, Vec::new());
+        assert!(p.write(Cursor::new(Vec::new())).is_ok());
+        let mut buf = Cursor::new(Vec::new());
+        p.write(&mut buf).unwrap();
+        assert!(Project::read(Cursor::new(buf.into_inner())).is_err());
     }
 
     #[test]

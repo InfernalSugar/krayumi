@@ -5,15 +5,21 @@
 //!
 //! Ctrl+E opens it too (as File › Export…).
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::Style;
-use pencilpilot_ui::theme::{alpha, hex};
-use pencilpilot_ui::ui::{Frame, Kind, Rect};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::export::{
     FORMATS, Format, SIZES, Status, format_name, ops, out_size, range,
 };
+use crate::shell::engine::frames::cuts;
 use crate::state::{Action, State};
+
+// (the theme's colours: light or dark, as Settings says)
+fn subtle() -> [f32; 4] {
+    krayumi_ui::theme::current().subtle
+}
 
 const NAME: &str = "export/dialog";
 const WIDTH: f32 = 440.0;
@@ -21,7 +27,6 @@ const WIDTH: f32 = 440.0;
 const CARD_WIDTH: f32 = 320.0;
 const PAD: f32 = 18.0;
 const GAP: f32 = 12.0;
-const SUBTLE: [f32; 4] = hex(0x5E5D63);
 
 /// The dialog, when it's up (and Ctrl+E). Drawn last, above everything.
 pub fn build(f: &mut Frame, s: &mut State) {
@@ -122,7 +127,7 @@ fn height(f: &mut Frame, s: &State) -> f32 {
         Status::Done(p) => {
             let inner = CARD_WIDTH - 2.0 * PAD;
             let lines = |f: &mut Frame, t: &str| {
-                f.lay_out(t, &Style::body(13.0, SUBTLE).weight(600), Some(inner))
+                f.lay_out(t, &Style::body(13.0, subtle()).weight(600), Some(inner))
                     .height
             };
             let name = p
@@ -136,7 +141,7 @@ fn height(f: &mut Frame, s: &State) -> f32 {
             vec![28.0, a, b, 44.0]
         }
         Status::Failed(m) => {
-            let l = f.lay_out(m, &Style::body(13.0, SUBTLE), Some(WIDTH - 2.0 * PAD));
+            let l = f.lay_out(m, &Style::body(13.0, subtle()), Some(WIDTH - 2.0 * PAD));
             vec![28.0, l.height, 44.0]
         }
         _ if x.format == Format::Psd => {
@@ -190,7 +195,7 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     let t = f.theme();
     title(f, "Export");
     // the format: the ones that can be written here
-    small(f, "Format", SUBTLE, 16.0);
+    small(f, "Format", subtle(), 16.0);
     let offered: Vec<Format> = FORMATS
         .into_iter()
         .filter(|fm| s.export.available(*fm) || s.export.videos.is_none())
@@ -205,7 +210,7 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     }
     if s.export.format == Format::Psd {
         // the frame showing, at the document's size, with its layers
-        small(f, "This frame", SUBTLE, 16.0);
+        small(f, "This frame", subtle(), 16.0);
         small(
             f,
             &format!(
@@ -218,39 +223,84 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             16.0,
         );
         if let Some(n) = note(&s.export) {
-            small(f, n, SUBTLE, 16.0);
+            small(f, n, subtle(), 16.0);
         }
         buttons(f, s, actions);
         return;
     }
-    // the frames: the cut, or the loop range
+    // the frames: the cut, the loop range, the scene, every scene
     let (first, last) = range(s, true);
-    small(f, "Frames", SUBTLE, 16.0);
+    small(f, "Frames", subtle(), 16.0);
+    let scene_n = cuts::scene_len(s, s.cuts.scene);
+    let all_n: u32 = (0..s.cuts.scenes.len())
+        .map(|i| cuts::scene_len(s, i))
+        .sum();
     let cut = format!("Whole cut · {}", s.frames);
-    let mut items = vec![cut.as_str()];
     let looped = format!("Loop range · {}–{}", first + 1, last + 1);
+    let scene = format!("Scene · {scene_n}");
+    let all = format!("Everything · {all_n}");
+    // (tab → (scope, loop only))
+    let mut tabs: Vec<(&str, usize, bool)> = vec![(cut.as_str(), 0, false)];
     if s.sheet.loop_range.is_some() {
-        items.push(&looped);
+        tabs.push((&looped, 0, true));
     } else {
         s.export.loop_only = false;
     }
-    let mut which = s.export.loop_only as usize;
-    if f.tabs("export/range", &items, &mut which).changed {
-        s.export.loop_only = which == 1;
+    tabs.push((&scene, 1, false));
+    if s.cuts.scenes.len() > 1 {
+        tabs.push((&all, 2, false));
+    } else if s.export.scope == 2 {
+        s.export.scope = 1;
     }
-    // the size
-    small(f, "Size", SUBTLE, 16.0);
+    let items: Vec<&str> = tabs.iter().map(|t| t.0).collect();
+    let mut which = tabs
+        .iter()
+        .position(|t| t.1 == s.export.scope && (t.1 != 0 || t.2 == s.export.loop_only))
+        .unwrap_or(0);
+    if f.tabs("export/range", &items, &mut which).changed {
+        s.export.scope = tabs[which].1;
+        s.export.loop_only = tabs[which].2;
+    }
+    // the layers, by stage (when the layers have stages)
+    if !s.stages.is_empty() && s.export.format != Format::Psd {
+        small(f, "Layers", subtle(), 16.0);
+        use crate::shell::engine::export::SHOWS;
+        let mut show = s.export.show.min(SHOWS.len() - 1);
+        if f.tabs("export/show", &SHOWS, &mut show).changed {
+            s.export.show = show;
+        }
+    }
+    // the size (the first cut's camera's: the document's when it has none)
+    small(f, "Size", subtle(), 16.0);
     let names: Vec<&str> = SIZES.iter().map(|z| z.0).collect();
     let mut size = s.export.size.min(SIZES.len() - 1);
     if f.tabs("export/size", &names, &mut size).changed {
         s.export.size = size;
     }
     let video = matches!(s.export.format, Format::Mp4 | Format::Webm);
-    let (w, h) = out_size(s.export.size, s.view.doc_w, s.view.doc_h, video);
-    let (a, b) = range(s, s.export.loop_only);
+    let first_cut = match s.export.scope {
+        2 => (0, 0),
+        1 => (s.cuts.scene, 0),
+        _ => (s.cuts.scene, s.cuts.cut),
+    };
+    let cam = cuts::camera_of(s, first_cut.0, first_cut.1);
+    let (w, h) = out_size(
+        s.export.size,
+        cam.w.round() as u32,
+        cam.h.round() as u32,
+        video,
+    );
+    let n = match s.export.scope {
+        1 => scene_n,
+        2 => all_n,
+        _ => {
+            let (a, b) = range(s, s.export.loop_only);
+            b - a + 1
+        }
+    };
     small(
         f,
-        &format!("{w} × {h} · {} fps · {} frames", s.fps, b - a + 1),
+        &format!("{w} × {h} · {} fps · {n} frames", s.fps),
         t.ink,
         16.0,
     );
@@ -263,7 +313,7 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         }
     }
     if let Some(n) = note(&s.export) {
-        small(f, n, SUBTLE, 16.0);
+        small(f, n, subtle(), 16.0);
     }
     buttons(f, s, actions);
 }
@@ -327,7 +377,7 @@ fn done(f: &mut Frame, p: &std::path::Path, actions: &mut Vec<Action>) {
         .parent()
         .map_or_else(String::new, |d| d.display().to_string());
     small(f, &format!("Exported to {name}"), t.ink, 18.0);
-    small(f, &dir, alpha(SUBTLE, 0.9), 16.0);
+    small(f, &dir, alpha(subtle(), 0.9), 16.0);
     f.row(44.0, |f| {
         f.then_right();
         if f.button("export/done", "Done", Kind::Primary).clicked {
@@ -343,7 +393,7 @@ fn done(f: &mut Frame, p: &std::path::Path, actions: &mut Vec<Action>) {
 
 fn failed(f: &mut Frame, m: &str, actions: &mut Vec<Action>) {
     title(f, "Couldn't export");
-    small(f, m, SUBTLE, 16.0);
+    small(f, m, subtle(), 16.0);
     f.row(44.0, |f| {
         f.then_right();
         if f.button("export/fail-back", "Back", Kind::Primary).clicked {
@@ -362,7 +412,7 @@ mod tests {
 
     /// The dialog in each of its states, drawn off-screen (no window): `PP_SHOTS` = where.
     #[test]
-    #[ignore = "pictures: PP_SHOTS=dir cargo test -p pencilpilot-native -- --ignored export_dialog_pictures"]
+    #[ignore = "pictures: PP_SHOTS=dir cargo test -p krayumi-native -- --ignored export_dialog_pictures"]
     fn export_dialog_pictures() {
         let dir = std::env::var("PP_SHOTS").expect("PP_SHOTS");
         let base = || {

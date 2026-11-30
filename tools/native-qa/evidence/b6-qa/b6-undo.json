@@ -1,0 +1,105 @@
+{
+  "adjust_apply_Colour": {
+    "changed_px": 7790,
+    "pass": true,
+    "redo_restores": true,
+    "undo_restores": true
+  },
+  "adjust_apply_Curves": {
+    "changed_px": 7793,
+    "pass": true,
+    "redo_restores": true,
+    "undo_restores": true
+  },
+  "adjust_apply_Filters": {
+    "changed_px": 3092,
+    "pass": true,
+    "redo_restores": true,
+    "undo_restores": true
+  },
+  "adjust_apply_Gradient_map": {
+    "changed_px": 7796,
+    "pass": true,
+    "redo_restores": true,
+    "undo_restores": true
+  },
+  "adjust_apply_Levels": {
+    "changed_px": 7793,
+    "pass": true,
+    "redo_restores": true,
+    "undo_restores": true
+  },
+  "adjust_cancel": {
+    "pass": true,
+    "previewed_px": 7790,
+    "restores_exactly": true
+  },
+  "clone": {
+    "changed_px": 1036,
+    "pass": true,
+    "redo_restores": true,
+    "source_set_by_alt_click": [
+      130.0,
+      130.0
+    ],
+    "undo_restores": true
+  },
+  "clone_heal_all_layers": {
+    "changed_px": 1036,
+    "pass": true,
+    "redo_restores": true,
+    "undo_restores": true
+  },
+  "distort_ctrl_corner": {
+    "changed_px": 4528,
+    "pass": true,
+    "redo_restores": true,
+    "undo_restores": true
+  },
+  "gradient_linear": {
+    "changed_px": 98378,
+    "pass": true,
+    "redo_restores": true,
+    "undo_restores": true
+  },
+  "gradient_radial_colour": {
+    "changed_px": 120000,
+    "pass": true,
+    "redo_restores": true,
+    "undo_restores": true
+  },
+  "liquify": {
+    "changed_px": 1188,
+    "pass": true,
+    "redo_restores": true,
+    "undo_restores": true
+  },
+  "pen_fill": {
+    "changed_px": 14862,
+    "closed_by_first_point": true,
+    "pass": true,
+    "redo_restores": true,
+    "undo_restores": true,
+    "unknown_action_ignored": true
+  },
+  "pen_stroke": {
+    "changed_px": 3693,
+    "closed_by_first_point": true,
+    "pass": true,
+    "redo_restores": true,
+    "undo_restores": true,
+    "unknown_action_ignored": true
+  },
+  "smudge": {
+    "changed_px": 1300,
+    "pass": true,
+    "redo_restores": true,
+    "undo_restores": true
+  },
+  "warp_point": {
+    "changed_px": 1556,
+    "pass": true,
+    "redo_restores": true,
+    "undo_restores": true
+  }
+}

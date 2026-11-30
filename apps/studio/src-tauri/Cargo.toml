@@ -1,14 +1,14 @@
 [package]
-name = "pencilpilot-studio"
-description = "PencilPilot: the drawing and frame-by-frame animation app"
+name = "krayumi-studio"
+description = "Krayumi: the drawing and frame-by-frame animation app"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/InfernalSugar/pencilpilot"
+repository = "https://github.com/InfernalSugar/krayumi"
 
 [lib]
 # staticlib / cdylib for the iPad and Android builds, rlib for the desktop binary
-name = "pencilpilot_studio_lib"
+name = "krayumi_studio_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -18,10 +18,10 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-pencilpilot-ppstudio = { path = "../../../crates/ppstudio" }
-pencilpilot-anim = { path = "../../../crates/anim" }
-pencilpilot-share = { path = "../../../crates/share" }
-pencilpilot-export = { path = "../../../crates/export" }
+krayumi-ppstudio = { path = "../../../crates/ppstudio" }
+krayumi-anim = { path = "../../../crates/anim" }
+krayumi-share = { path = "../../../crates/share" }
+krayumi-export = { path = "../../../crates/export" }
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 tokio = { version = "1", features = ["sync", "time", "macros"] }
 tauri-plugin-dialog = "2"
@@ -37,3 +37,7 @@ strip = true
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "macros"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-process = "2"
+tauri-plugin-updater = "2"

@@ -84,7 +84,7 @@ test('brush creator: a setting changes the preview, the test canvas takes ink, s
 
 	// other groups: a flat tip, a grain
 	await win.getByRole('slider', { name: 'Tip', exact: true }).fill('6');
-	await win.getByRole('tab', { name: 'Colour' }).click();
+	await win.getByRole('tab', { name: 'Colour', exact: true }).click();
 	await expect(win.getByRole('slider', { name: 'Opacity' })).toBeVisible();
 	await win.getByRole('tab', { name: 'Grain and tip picture' }).click();
 	await win.getByRole('radio', { name: 'Grain: Paper' }).click();
@@ -162,7 +162,7 @@ test('brush creator: every setting changes the sample stroke', async ({ page }) 
 			.toBe(true);
 	};
 	for (const group of ['Shape', 'Stroke', 'Pressure and speed', 'Colour']) {
-		await win.getByRole('tab', { name: group }).click();
+		await win.getByRole('tab', { name: group, exact: true }).click();
 		for (const slider of await win.getByRole('slider').all()) {
 			const name = (await slider.getAttribute('aria-label'))!;
 			if (skip.has(name)) continue;

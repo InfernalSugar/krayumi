@@ -1,0 +1,14 @@
+{
+ "empty": true,
+ "its_stage": "tiedown",
+ "just_above": true,
+ "name": "Tie-down",
+ "new_drawings": true,
+ "note": "current app: an unstaged layer's trace stages come from guessStage(name) (Clean \u2192 none offered)",
+ "other_cut_first_hold": 5,
+ "pass": true,
+ "stage": "tiedown",
+ "timed_here": true,
+ "timed_in_other_cut": true,
+ "unstaged_Clean_traced": true
+}

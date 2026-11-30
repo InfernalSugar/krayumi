@@ -5,7 +5,7 @@
 //! The view's maths needs nothing and runs everywhere. The rest paints a full document or needs
 //! a GPU (Vulkan), so it is ignored by a plain `cargo test`; run it with
 //! `tools/native-qa/run.sh` or
-//! `cargo test --release -p pencilpilot-native --test canvas_qa -- --include-ignored --test-threads 1`.
+//! `cargo test --release -p krayumi-native --test canvas_qa -- --include-ignored --test-threads 1`.
 //!
 //! `PP_QA_OUT` = a folder for the measurements (JSON) and pictures (PNG) the tests save.
 
@@ -14,12 +14,12 @@
 use std::f32::consts::TAU;
 use std::time::Instant;
 
-use pencilpilot_gpu::{Error, Gpu, Renderer2d};
-use pencilpilot_native::shell::engine::{Engine, Phase, Sample};
-use pencilpilot_native::shell::view::View;
-use pencilpilot_native::shell::{self, layout};
-use pencilpilot_native::state::{State, Tool, Workspace};
-use pencilpilot_ui::ui::{Key, Rect, Ui};
+use krayumi_gpu::{Error, Gpu, Renderer2d};
+use krayumi_native::shell::engine::{Engine, Phase, Sample};
+use krayumi_native::shell::view::View;
+use krayumi_native::shell::{self, layout};
+use krayumi_native::state::{State, Tool, Workspace};
+use krayumi_ui::ui::{Key, Rect, Ui};
 
 const W: f32 = 1440.0;
 const H: f32 = 900.0;
@@ -293,7 +293,7 @@ fn a_stroke_at_300_percent_turned_30_and_flipped_lands_under_the_pointer() {
         ("50% turned 200° flipped", 0.5, 200.0, true),
     ] {
         let mut s = State::demo();
-        s.brush_size = 6.0;
+        s.set_brush_px(6.0);
         s.view.reset(card);
         let c = (card.x + card.w / 2.0, card.y + card.h / 2.0);
         if zoom > 0.0 {
@@ -314,7 +314,7 @@ fn a_stroke_at_300_percent_turned_30_and_flipped_lands_under_the_pointer() {
             ink.len()
         );
         // every inked document pixel shows within the brush's reach of the screen line
-        let reach = (s.brush_size / 2.0 + 2.0) * s.view.zoom + 1.5;
+        let reach = (s.brush_px() / 2.0 + 2.0) * s.view.zoom + 1.5;
         let mut worst = 0.0f32;
         for &d in &ink {
             let p = s.view.to_screen(card, d.0, d.1);
@@ -431,6 +431,7 @@ impl Harness {
             text: Some(text.into()),
             ctrl: false,
             shift: false,
+            alt: false,
         });
         self.input_pass();
     }
@@ -537,7 +538,7 @@ fn the_views_keys_do_what_they_say() {
     assert!(
         h.s.actions
             .iter()
-            .all(|a| !matches!(a, pencilpilot_native::state::Action::Undo))
+            .all(|a| !matches!(a, krayumi_native::state::Action::Undo))
     );
     save_json("view-keys.json", &format!("{log:?}"));
 }
@@ -592,8 +593,8 @@ fn the_views_keys_dont_fire_while_typing() {
 /// The document painted full of strokes across `area` (x, y, w, h), with the Marker.
 fn painted(area: (f32, f32, f32, f32)) -> (Engine, State) {
     let mut s = State::demo();
-    s.brush = 3; // Marker
-    s.brush_size = 14.0;
+    s.brush_id = "aotz-040-marker".into(); // Marker
+    s.set_brush_px(14.0);
     let mut e = Engine::new(DOC.0, DOC.1);
     let (x, y, w, h) = area;
     let mut row = 0;

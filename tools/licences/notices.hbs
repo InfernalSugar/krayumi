@@ -1,0 +1,14 @@
+# Third-party notices
+
+Krayumi (the native app) is built from these open-source Rust crates. Each licence's
+text follows the crates under it.
+{{#each licenses}}
+
+## {{{name}}} ({{{id}}})
+
+{{#each used_by}}
+- {{crate.name}} {{crate.version}} ({{#if crate.repository}}{{crate.repository}}{{else}}crates.io{{/if}})
+{{/each}}
+
+{{{text}}}
+{{/each}}

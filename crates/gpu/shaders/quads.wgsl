@@ -6,8 +6,14 @@
 //           along the direction in uv.xy (1, 0: left to right; 0, 1: top to bottom)
 //   kind 4: the canvas, through a map from frame pixels to canvas pixels (uv: a b c d;
 //           border_color: tx ty, then the canvas's size), `fill` outside it; params.y = 1
-//           shows canvas pixels as squares; params.z = 1 shows the second picture. The
-//           pictures are straight RGBA.
+//           shows canvas pixels as squares; params.z = 1 shows the second picture (2 + a:
+//           it at opacity a). The pictures are straight RGBA.
+//   kind 5: as kind 4 through a projective map (a distorted or warped piece of the second
+//           picture): canvas = (a·x + b·y + tx, c·x + d·y + ty) / (g·x + h·y + i), with
+//           g h i in clip.xyz (it isn't clipped), and only canvas pixels inside fill's
+//           (x0, y0, x1, y1) shown (nothing outside: a warp's cells meet edge to edge)
+//   kind 6: a line from (uv.x, uv.y) to (uv.z, uv.w), params.x wide, in the fill colour,
+//           its edges smoothed (the quad covers its bounds)
 // Colours are premultiplied; blending is "over".
 
 struct Push {
@@ -75,10 +81,39 @@ fn round_box(p: vec2<f32>, half_size: vec2<f32>, r: f32) -> f32 {
 
 @fragment
 fn fs(i: Out) -> @location(0) vec4<f32> {
+    let kind = i.params.w;
+    if (kind == 5.0) {
+        let q = i.clip.x * i.px.x + i.clip.y * i.px.y + i.clip.z;
+        if (q <= 0.0) {
+            discard;
+        }
+        let c = vec2<f32>(
+            i.map.x * i.px.x + i.map.y * i.px.y + i.map_t.x,
+            i.map.z * i.px.x + i.map.w * i.px.y + i.map_t.y,
+        ) / q;
+        let b = i.fill;
+        if (c.x < b.x || c.y < b.y || c.x >= b.z || c.y >= b.w) {
+            discard;
+        }
+        let size = i.map_t.zw;
+        var t: vec4<f32>;
+        if (i.params.y == 1.0) {
+            t = textureLoad(second, vec2<i32>(floor(c)), 0);
+        } else {
+            t = textureSampleLevel(second, samp, c / size, 0.0);
+        }
+        return vec4<f32>(t.rgb * t.a, t.a);
+    }
     if (i.px.x < i.clip.x || i.px.y < i.clip.y || i.px.x >= i.clip.z || i.px.y >= i.clip.w) {
         discard;
     }
-    let kind = i.params.w;
+    if (kind == 6.0) {
+        let a = i.map.xy;
+        let ab = i.map.zw - a;
+        let t = clamp(dot(i.px - a, ab) / max(dot(ab, ab), 0.0001), 0.0, 1.0);
+        let d = length(i.px - a - ab * t) - i.params.x * 0.5;
+        return i.fill * clamp(0.5 - d, 0.0, 1.0);
+    }
     if (kind == 4.0) {
         let size = i.map_t.zw;
         let c = vec2<f32>(
@@ -91,7 +126,9 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
             return i.fill * cover;
         }
         var t: vec4<f32>;
-        if (i.params.z == 1.0) {
+        // (the second picture faded: params.z = 2 + its opacity)
+        let fade = select(1.0, clamp(i.params.z - 2.0, 0.0, 1.0), i.params.z >= 2.0);
+        if (i.params.z >= 1.0) {
             if (i.params.y == 1.0) {
                 t = textureLoad(second, vec2<i32>(floor(c)), 0);
             } else {
@@ -102,7 +139,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         } else {
             t = textureSampleLevel(canvas, samp, c / size, 0.0);
         }
-        return vec4<f32>(t.rgb * t.a, t.a) * cover;
+        return vec4<f32>(t.rgb * t.a, t.a) * cover * fade;
     }
     if (kind == 1.0) {
         return i.fill * textureSampleLevel(atlas, samp, i.uv, 0.0).a;

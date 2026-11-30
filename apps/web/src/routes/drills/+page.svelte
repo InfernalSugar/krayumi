@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
 	import { drillsBySkill, loadDrillResults, seeded } from '#lib/drills.js';
 
 	const groups = drillsBySkill();
@@ -16,7 +16,7 @@
 	});
 </script>
 
-<svelte:head><title>Drills · PencilPilot</title></svelte:head>
+<svelte:head><title>Drills · Krayumi</title></svelte:head>
 
 <div class="pp-page">
 	<header class="intro">

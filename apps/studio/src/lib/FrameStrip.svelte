@@ -5,7 +5,7 @@
 	 * (the drawings to colour) and Review (a player: the cut, its markers, Play).
 	 * They work on the same timeline as the timeline does.
 	 */
-	import type { LayerInfo } from '@pencilpilot/paint/PaintCanvas.svelte';
+	import type { LayerInfo } from '@krayumi/paint/PaintCanvas.svelte';
 	import { cutLength, cutStart, type Timeline } from './timeline';
 	import type { OnionSettings } from './onion';
 	import type { PlayMode } from './playback';

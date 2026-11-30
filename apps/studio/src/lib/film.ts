@@ -7,7 +7,7 @@
  *   drawn (long pauses shortened), then an eased dissolve into the finished frame (fills
  *   and everything else that isn't a stroke).
  */
-import type { Stroke } from '@pencilpilot/paint/strokes';
+import type { Stroke } from '@krayumi/paint/strokes';
 
 export type FilmKind = 'timelapse' | 'live';
 export type FilmFormat = 'mp4' | 'webm' | 'gif';

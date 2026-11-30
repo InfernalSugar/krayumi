@@ -4,7 +4,7 @@ on any real screen), for the GPU layers (Phase 4): what a frame change costs, an
 playback keeps time.
 
     PP_QA_FIXTURES=<dir with layers20-4k / drawings500 .ppstudio> \
-        python3 -I gpu_layers.py <pencilpilot binary> <out-dir> [scrub|play ...] [--runs N]
+        python3 -I gpu_layers.py <krayumi binary> <out-dir> [scrub|play ...] [--runs N]
 
 It runs itself in its own D-Bus session with its own mutter (canvas_window.py's), at 165 Hz
 and 60 Hz. Results: <out-dir>/gpu-layers.json.
@@ -43,7 +43,9 @@ def vram_mib():
         return None
     with open(VRAM) as f:
         return int(f.read()) / 2**20
-# each project: Right taps through it (its cut, less one), and its cut
+# each project: Right taps through it (its cut, less one), and its cut (a project of the same
+# shape in another folder, e.g. the batch's layers20-4k with masks, groups, adjustment layers
+# and styles: PP_QA_FIXTURES at that folder, PP_QA_ONLY=layers20-4k)
 PROJECTS = {"drawings500": 99, "layers20-4k": 23}
 CUT = {"drawings500": 100, "layers20-4k": 24}
 
@@ -195,7 +197,7 @@ def main():
         binary, out = os.path.realpath(args[0]), os.path.realpath(args[1])
         os.makedirs(out, exist_ok=True)
         env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
-        env["PENCILPILOT_NO_SYSTEM_WINDOWS"] = "1"
+        env["KRAYUMI_NO_SYSTEM_WINDOWS"] = "1"
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         os.execvpe("dbus-run-session", ["dbus-run-session", "--", sys.executable, "-I",
                                         os.path.realpath(__file__), "--inner", binary, out] + args[2:], env)

@@ -1,9 +1,9 @@
 {
-	"name": "@pencilpilot/studio",
+	"name": "@krayumi/studio",
 	"version": "0.0.1",
 	"private": true,
 	"type": "module",
-	"description": "PencilPilot: the drawing and frame-by-frame animation app (Tauri 2 + Svelte)",
+	"description": "Krayumi: the drawing and frame-by-frame animation app (Tauri 2 + Svelte)",
 	"imports": {
 		"#lib/*": "./src/lib/*"
 	},
@@ -22,11 +22,13 @@
 		"test:e2e": "playwright test"
 	},
 	"dependencies": {
-		"@pencilpilot/paint": "workspace:*",
-		"@pencilpilot/ui": "workspace:*",
+		"@krayumi/paint": "workspace:*",
+		"@krayumi/ui": "workspace:*",
 		"@tauri-apps/api": "^2.12.5",
 		"@tauri-apps/plugin-dialog": "^2.8.4",
-		"pencilpilot-brush-wasm": "workspace:*"
+		"@tauri-apps/plugin-process": "^2.4.0",
+		"@tauri-apps/plugin-updater": "^2.14.1",
+		"krayumi-brush-wasm": "workspace:*"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",

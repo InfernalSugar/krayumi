@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 	import CommunityNav from './CommunityNav.svelte';
 	import { imageUrl, titleOf } from '#lib/references.js';
 	import RefCredit from '#lib/RefCredit.svelte';
@@ -25,7 +25,7 @@
 	};
 </script>
 
-<svelte:head><title>Community · PencilPilot</title></svelte:head>
+<svelte:head><title>Community · Krayumi</title></svelte:head>
 
 <div class="pp-page">
 	<span class="pp-eyebrow">Community · beta</span>

@@ -14,8 +14,11 @@
 //! - [`gpu`]: the picture composited on the GPU (each drawing's tiles kept there), the
 //!   painter's own picture ([`picture`]) where the GPU can't.
 
+pub mod cuts;
 mod demo;
 pub mod gpu;
+mod held;
+pub mod history;
 mod onion;
 pub mod sheet;
 pub mod store;
@@ -25,7 +28,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub use sheet::{Cel, Mark, Sheet, Thumb, Track, derive};
+pub use sheet::{Cel, FrameRange, Mark, Sheet, Thumb, Track, derive};
 
 use super::Engine;
 use crate::state::{Action, Layer, State};
@@ -49,6 +52,50 @@ pub mod ops {
     pub const HOLD_SHORTER: &str = "Hold shorter";
     pub const COPY_FRAMES: &str = "Copy frames";
     pub const PASTE_FRAMES: &str = "Paste frames";
+    /// the picked frames (or the cel under the playhead) again right after, as new drawings
+    pub const DUPLICATE_FRAMES: &str = "Duplicate frames";
+    /// the picked frames repeated (the same drawings) once, twice or three times more
+    pub const CYCLE: [&str; 3] = ["Cycle ×1", "Cycle ×2", "Cycle ×3"];
+    /// the picked frames back and forth once more (A B C B A B C)
+    pub const CYCLE_BACK: &str = "Back and forth";
+    /// (a drag) the active layer's cel `i` held `n` frames: this, then "i n"
+    pub const SET_HOLD: &str = "Set hold: ";
+    /// (a drag) the active layer's cel `i` moved to place `to`: this, then "i to"
+    pub const MOVE_CEL: &str = "Move cel: ";
+    /// R held: the drawings around this frame roll by; Shift+R: the keys and breakdowns
+    pub const FLIP: &str = "Flip";
+    pub const FLIP_KEYS: &str = "Flip keys";
+    /// R let go: back to where the flip started
+    pub const FLIP_END: &str = "Flip end";
+    /// this frame pinned to the light table (its drawings in blue under everything), or off
+    pub const PIN: &str = "Pin this frame";
+    /// the active layer's production stage: this, then one of `ppstudio::STAGES` (or
+    /// "none")
+    pub const SET_STAGE: &str = "Stage: ";
+    /// every layer with no stage put in one from its name (the current app's `guessStage`)
+    pub const SORT_STAGES: &str = "Sort layers into stages";
+    /// a layer in the next stage just above the active one, its drawings empty and timed as
+    /// the active one's in every cut (the current app's `traceLayer`)
+    pub const TRACE: &str = "New layer from this: ";
+    pub const UNPIN: &str = "Unpin this frame";
+    pub const UNPIN_ALL: &str = "Unpin all";
+    /// a sync marker on this frame of the scene, or off it again (Shift+M; the ruler's
+    /// menu says which)
+    pub const MARKER: &str = "Add a marker";
+    pub const MARKER_OFF: &str = "Remove the marker";
+    /// the list of this cut's markers, to go to one
+    pub const MARKERS: &str = "Markers…";
+    /// (while playing: tapping to the sound only adds)
+    pub const MARKER_ADD: &str = "Add a marker now";
+    /// the playhead to a marker: this, then its scene frame
+    pub const MARKER_GO: &str = "Go to marker: ";
+    /// (the exposure sheet) on the active layer, from frame `f`, drawing number `n` (the
+    /// layer's numbering; one more than it has: a new drawing) or `x` (an empty cel):
+    /// this, then "f n"
+    pub const SET_KEY: &str = "Set key: ";
+    /// (the exposure sheet) a note on frame `f` of this cut: this, then "action f text" or
+    /// "dialogue f text" (no text: none)
+    pub const SET_NOTE: &str = "Set note: ";
     pub const BOIL: &str = "Boil…";
     pub const ALL_ON: [&str; 3] = ["All on ones", "All on twos", "All on threes"];
     pub const DELETE_LAYER: &str = "Delete layer";
@@ -58,27 +105,116 @@ pub mod ops {
     pub const LOOP_FROM: &str = "Loop from here";
     pub const LOOP_TO: &str = "Loop to here";
     pub const CLEAR_LOOP: &str = "Clear the loop range";
+    // the active layer (the layers panel)
+    pub const MERGE_DOWN: &str = "Merge down";
+    pub const ADD_MASK: &str = "Add mask";
+    /// paint on the mask, or on the colour again (a toggle)
+    pub const EDIT_MASK: &str = "Edit mask";
+    pub const APPLY_MASK: &str = "Apply mask";
+    pub const DELETE_MASK: &str = "Delete mask";
+    pub const NEW_GROUP: &str = "New group";
+    pub const LEAVE_GROUP: &str = "Leave group";
+    /// a group's: this, then the group's id
+    pub const UNGROUP: &str = "Ungroup: ";
+    pub const MERGE_GROUP: &str = "Merge group: ";
+    pub const DELETE_GROUP: &str = "Delete group: ";
+    pub const GROUP_UP: &str = "Move group up: ";
+    pub const GROUP_DOWN: &str = "Move group down: ";
+    /// a layer dragged in the list: this, then "<layer id> <index from the bottom> <group>"
+    pub const MOVE_LAYER_TO: &str = "Move layer to: ";
+
+    /// A named action for group `gid` (`op` one of the group ops above).
+    pub fn group_op(op: &str, gid: u32) -> String {
+        format!("{op}{gid}")
+    }
 }
 
 /// Onion skin's colours (before, after) and the nearest one's opacity.
 const ONION_BEFORE: u32 = 0xE0453A;
+/// the light table's pinned frames (the current app's `PIN_COLOUR`)
+const PIN_COLOUR: u32 = 0x3D6BFF;
+
+/// The frames pinned to the light table in the open cut (none in another cut's).
+pub fn light_table(s: &State) -> &[u32] {
+    if s.pins_in == (s.cuts.scene, s.cuts.cut) {
+        &s.pins
+    } else {
+        &[]
+    }
+}
+
+/// Whether the onion skin or a light table shows anything over the canvas.
+pub fn overlays_on(s: &State) -> bool {
+    (s.onion || !light_table(s).is_empty() || !table_layers(s).is_empty()) && !s.playing
+}
+
+/// Non-photo blue: the pencil colour a camera (or a scanner) doesn't see.
+const NON_PHOTO_BLUE: u32 = 0xA4DDED;
+
+/// The layers the stage light table shows (top first): the paint layers in its stage whose
+/// eye is open, but not ones the view shows already (the current app's `lightTableLayers`).
+pub fn table_layers(s: &State) -> Vec<usize> {
+    let Some(st) = &s.table_stage else {
+        return Vec::new();
+    };
+    let left_out = view_hidden_layers(s);
+    (0..s.sheet.tracks.len())
+        .filter(|&i| {
+            let id = s.sheet.tracks[i].layer;
+            s.layers.get(i).is_some_and(|l| l.visible && !l.adjust)
+                && s.stages.get(&id) == Some(st)
+                && left_out.contains(&id)
+        })
+        .collect()
+}
 const ONION_AFTER: u32 = 0x22A05A;
-const ONION_OPACITY: f32 = 0.6;
 /// An opacity drag is one undo step: it's recorded once the slider rests this long.
 const OPACITY_SETTLES: Duration = Duration::from_millis(300);
 
 /// Playback: from when and which frame, at what rate, and how many frames on.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Play {
     t0: Instant,
     from: u32,
     fps: u32,
     n: u64,
+    /// the frame showing at Play is outside the loop range: the range's first frame, shown
+    /// once the clock starts (the frame showing holds till then, as it does for the sound)
+    jump: Option<u32>,
+    /// playing the whole scene: its output frames (cut after cut, with the transitions);
+    /// `from` and the position are indices into them
+    scene: Option<Arc<Vec<cuts::OutFrame>>>,
+}
+
+/// Flipping, as animators flip paper: while R is held the drawings around the frame roll
+/// by, back and forth (Shift+R: the cut's keys and breakdowns); let go, it's back.
+#[derive(Debug, Clone)]
+struct Flip {
+    /// where it started (and goes back to)
+    origin: u32,
+    frames: Vec<u32>,
+    step: usize,
+    next: Instant,
+}
+
+/// Frames a second while flipping (the current app's `FLIP_FPS`).
+const FLIP_FPS: u64 = 8;
+
+/// Which of `n` frames shows at step `i` of a flip: back and forth (0 1 2 1 0 1 …).
+fn flip_index(i: usize, n: usize) -> usize {
+    if n <= 1 {
+        return 0;
+    }
+    let period = 2 * (n - 1);
+    let k = i % period;
+    if k < n { k } else { period - k }
 }
 
 /// What playback and the drawings keep between frames.
 #[derive(Debug, Default)]
 pub struct Frames {
+    /// a flip going on (R held)
+    flip: Option<Flip>,
     ready: bool,
     /// the painter's layers made at the start (top first), until the state has their ids
     boot: Vec<u32>,
@@ -100,6 +236,12 @@ pub struct Frames {
     play: Option<Play>,
     /// an opacity change not recorded yet: the layer, its settings before, when last moved
     opacity: Option<(u32, brush::LayerProps, Instant)>,
+    /// the groups as the interface had them after the last sync, and a group's opacity
+    /// drag not recorded yet (the group as it was, when last moved)
+    last_groups: Vec<crate::state::Group>,
+    group_opacity: Option<(crate::state::Group, Instant)>,
+    /// the painter's history count when the masks' thumbnails were last made
+    masks_seen: Option<(u64, usize)>,
     /// drawings whose thumbnails are out of date
     stale: BTreeSet<u32>,
     /// a thumbnail being made on another thread (a drawing kept out of the painter): which,
@@ -112,7 +254,8 @@ pub struct Frames {
     /// the painter's history as last seen (undo / redo change drawings)
     history: (bool, bool, u32, u32),
     /// copied cels and the layer they're from
-    clipboard: Option<(u32, Vec<Cel>)>,
+    /// frames copied (the drawing and mark on each) and the layer they're from
+    clipboard: Option<(u32, Vec<(u32, Mark)>)>,
     /// a drawing painted on since the last tick
     painted: Option<u32>,
     /// what the last tick saw (when it's all the same and nothing is due, a tick does
@@ -134,6 +277,12 @@ pub struct Frames {
     /// layers that show others' strokes as they draw them (drawing together): no
     /// drawings, no exposures, left as they are when frames change
     pub previews: std::collections::HashSet<u32>,
+    /// the timeline's undo steps ([`history`])
+    pub undo: history::History,
+    /// the pictures a dissolve holds while the whole scene plays, by the frame they are, and
+    /// those being made
+    pub held: HashMap<cuts::Source, Arc<cuts::HeldPic>>,
+    held_making: Option<held::Making>,
 }
 
 /// Drawings decoded ahead (on another thread).
@@ -144,7 +293,18 @@ impl Frames {
     /// shown frames' time: ticks run that far ahead), `from`, and the rate; None while not
     /// playing (or before the first tick of a play).
     pub fn play_clock(&self) -> Option<(Instant, u32, u32)> {
-        self.play.map(|p| (p.t0, p.from, p.fps))
+        self.play.as_ref().map(|p| (p.t0, p.from, p.fps))
+    }
+
+    /// Playback starts again at the next tick (its cuts changed under it).
+    pub fn restart_play(&mut self) {
+        self.play = None;
+    }
+
+    /// Playing the whole scene: its length in frames (the clock counts scene frames then).
+    pub fn scene_play_len(&self) -> Option<u32> {
+        let sc = self.play.as_ref()?.scene.as_ref()?;
+        Some(sc.len() as u32)
     }
 
     /// A play that hasn't moved on yet starts its clock at `t0` instead, when that's later
@@ -240,9 +400,13 @@ fn setup(e: &mut Engine, s: &State) {
 fn ensure(e: &mut Engine, s: &mut State) {
     if !e.frames.ready {
         setup(e, s);
-        if std::env::var_os("PENCILPILOT_PLAY").is_some() {
-            // (for checks: play from the start, on a headless display)
+        if std::env::var_os("KRAYUMI_PLAY").is_some() {
+            // (for checks: play from the start, on a headless display; the whole scene with
+            // KRAYUMI_PLAY_SCENE)
             s.playing = true;
+            if std::env::var_os("KRAYUMI_PLAY_SCENE").is_some() {
+                s.strips.play_range = 1;
+            }
         }
     }
     sync(e, s);
@@ -261,7 +425,7 @@ fn history(e: &Engine) -> (bool, bool, u32, u32) {
 /// The interface's layer changes go to the painter, then the painter's layers (as undo
 /// leaves them) come back to the interface, and drawings started on blank frames join the
 /// sheet.
-fn sync(e: &mut Engine, s: &mut State) {
+pub(crate) fn sync(e: &mut Engine, s: &mut State) {
     for (i, t) in s.sheet.tracks.iter_mut().enumerate() {
         if t.layer == 0
             && let Some(&id) = e.frames.boot.get(i)
@@ -270,6 +434,15 @@ fn sync(e: &mut Engine, s: &mut State) {
         }
     }
     derive(s);
+    // the light table's pins are the open cut's: another scene or cut lets them go (as the
+    // current app's; coming back doesn't bring them back)
+    let here = (s.cuts.scene, s.cuts.cut);
+    if s.pins_in != here {
+        s.pins.clear();
+        s.pins_in = here;
+    }
+    // the stage view: the layers it leaves out (a view: the document doesn't change)
+    e.painter.set_view_hidden(&view_hidden_layers(s));
     let now = Instant::now();
     // 1. what the interface changed
     if e.frames.last.len() == s.layers.len() {
@@ -281,10 +454,19 @@ fn sync(e: &mut Engine, s: &mut State) {
             let mut p = pl.props.clone();
             let (was, was_opacity) = &e.frames.last[i];
             let l = &s.layers[i];
-            if l.visible != was.visible || l.locked != was.locked || l.name != was.name {
+            if l.visible != was.visible
+                || l.locked != was.locked
+                || l.name != was.name
+                || l.blend != was.blend
+                || l.clip != was.clip
+                || l.alpha_lock != was.alpha_lock
+            {
                 p.visible = l.visible;
                 p.locked = l.locked;
                 p.name = l.name.clone();
+                p.blend = l.blend;
+                p.clip = l.clip;
+                p.alpha_lock = l.alpha_lock;
                 e.painter.set_layer_props(id, p.clone(), true);
             }
             let o = s.sheet.tracks[i].opacity.clamp(0.0, 1.0);
@@ -303,11 +485,40 @@ fn sync(e: &mut Engine, s: &mut State) {
             }
         }
     }
+    // the groups: a name or eye is one undo step; an opacity drag one once it rests
+    if e.frames.last_groups.len() == s.groups.len() {
+        for (g, was) in s.groups.iter().zip(&e.frames.last_groups) {
+            if g == was || g.id != was.id {
+                continue;
+            }
+            if g.name != was.name || g.visible != was.visible {
+                e.painter
+                    .set_group(g.id, &g.name, g.visible, was.opacity, true);
+            }
+            if (g.opacity - was.opacity).abs() > 1e-4 {
+                let before = match e.frames.group_opacity.take() {
+                    Some((b, _)) if b.id == g.id => b,
+                    Some((b, _)) => {
+                        e.painter.commit_group(b.id, &b.name, b.visible, b.opacity);
+                        was.clone()
+                    }
+                    None => was.clone(),
+                };
+                e.painter
+                    .set_group(g.id, &g.name, g.visible, g.opacity, false);
+                e.frames.group_opacity = Some((before, now));
+            }
+        }
+    }
     // 2. the painter's layers, top first
     let active_id = s.sheet.tracks.get(s.active_layer).map(|t| t.layer);
     let mut old: HashMap<u32, Track> = s.sheet.tracks.drain(..).map(|t| (t.layer, t)).collect();
     let mut tracks = Vec::new();
     let mut layers = Vec::new();
+    let editing = e
+        .painter
+        .is_editing_mask()
+        .then(|| e.painter.active_layer());
     for pl in e.painter.layers().iter().rev() {
         let mut t = old
             .remove(&pl.id)
@@ -319,6 +530,16 @@ fn sync(e: &mut Engine, s: &mut State) {
             visible: pl.props.visible,
             locked: pl.props.locked,
             kind: t.kind,
+            blend: pl.props.blend,
+            clip: pl.props.clip,
+            alpha_lock: pl.props.alpha_lock,
+            mask: pl.has_mask(),
+            editing_mask: editing == Some(pl.id),
+            group: pl.group(),
+            adjust: pl.props.adjust.is_some(),
+            styled: pl.props.style.any(),
+            text: !pl.props.text.is_empty(),
+            lines: pl.props.lines,
         });
         tracks.push(t);
     }
@@ -327,6 +548,17 @@ fn sync(e: &mut Engine, s: &mut State) {
         .extend(old.into_iter().filter(|(id, _)| *id != 0));
     s.sheet.tracks = tracks;
     s.layers = layers;
+    s.groups = e
+        .painter
+        .groups()
+        .iter()
+        .map(|g| crate::state::Group {
+            id: g.id,
+            name: g.name.clone(),
+            visible: g.visible,
+            opacity: g.opacity,
+        })
+        .collect();
     s.active_layer = active_id
         .and_then(|a| s.sheet.tracks.iter().position(|t| t.layer == a))
         .unwrap_or(s.active_layer.min(s.layers.len().saturating_sub(1)));
@@ -347,7 +579,14 @@ fn sync(e: &mut Engine, s: &mut State) {
                 } else {
                     hold
                 };
-                t.insert_after(s.frame, Cel::new(d, hold, Mark::None));
+                if t.kind == 'S' {
+                    // (a static layer's drawing, in place of its first)
+                    t.set_static_drawing(d);
+                } else {
+                    t.insert_after(s.frame, Cel::new(d, hold, Mark::None));
+                }
+                // (one undo step with the stroke that made the drawing)
+                e.frames.undo.join = true;
                 for p in e.frames.asked.chunks_mut(2) {
                     if p[0] == t.layer {
                         p[1] = d;
@@ -364,10 +603,11 @@ fn sync(e: &mut Engine, s: &mut State) {
         .cloned()
         .zip(s.sheet.tracks.iter().map(|t| t.opacity))
         .collect();
+    e.frames.last_groups = s.groups.clone();
 }
 
 /// Each layer shows its drawing exposed on the current frame. Whether the painter changed.
-fn show(e: &mut Engine, s: &State) -> bool {
+pub(crate) fn show(e: &mut Engine, s: &State) -> bool {
     e.frames.showed = false;
     if e.is_stroking() {
         return false;
@@ -389,6 +629,12 @@ fn show(e: &mut Engine, s: &State) -> bool {
     let need = pairs
         .chunks(2)
         .any(|p| e.painter.layer_drawing(p[0]) != p[1]);
+    // (another frame: painting on a mask ends, as the painter shows other drawings only
+    // then)
+    if need && e.painter.is_editing_mask() {
+        let a = e.painter.active_layer();
+        e.painter.set_mask_editing(a, false);
+    }
     if !need {
         e.frames.asked = pairs;
         // (back on what the painter shows: the GPU's own view of the frame goes)
@@ -431,7 +677,10 @@ fn show(e: &mut Engine, s: &State) -> bool {
 /// shows its drawing for the frame again.
 pub fn sheet_changed(e: &mut Engine, s: &mut State) -> bool {
     sync(e, s);
-    show(e, s)
+    let shown = show(e, s);
+    // (not an undo step: the next one starts from here)
+    history::rebase(e, s);
+    shown
 }
 
 /// The painter shows the frame's drawings now (the GPU may have shown them without it, while
@@ -495,7 +744,7 @@ fn wanted(e: &Engine, s: &State) -> std::collections::HashSet<u32> {
     let mut keep: std::collections::HashSet<u32> =
         e.painter.history_drawings().into_iter().collect();
     keep.extend(e.frames.asked.chunks(2).map(|p| p[1]));
-    if s.onion && !s.playing {
+    if overlays_on(s) {
         keep.extend(onion_entries(s).chunks(3).map(|e| e[0]));
     }
     keep.extend(neighbours(e, s));
@@ -648,46 +897,102 @@ pub fn play_range(s: &State) -> (u32, u32) {
     }
 }
 
-/// The drawings before and after the current one on the active layer, for the onion
-/// skin: (drawing, colour, opacity 0–255) triples, farthest first.
+/// The drawings before and after the current one, for the onion skin, as the current app's
+/// `onionEntries` picks them (Settings' onion: how many, how faint, which colours, the active
+/// layer's or every visible layer's, keys and breakdowns only): (drawing, colour, opacity
+/// 0–255) triples, farthest first, never a drawing that's showing.
 pub fn onion_entries(s: &State) -> Vec<u32> {
-    let Some(t) = s.sheet.tracks.get(s.active_layer) else {
-        return Vec::new();
+    use crate::settings::Onion;
+    let o = &s.settings.onion;
+    let (before, after) = (o.before as usize, o.after as usize);
+    let colours = (
+        Onion::rgb(&o.before_colour, ONION_BEFORE),
+        Onion::rgb(&o.after_colour, ONION_AFTER),
+    );
+    // the layers in the view (a stage view's: their eyes don't count, as the current app's
+    // `viewLayerIds`), bottom first, static layers left out (the same drawing on every
+    // frame: nothing to onion)
+    let left_out = view_hidden_layers(s);
+    let which: Vec<usize> = (0..s.sheet.tracks.len())
+        .rev()
+        .filter(|&i| {
+            s.sheet.tracks[i].kind == 'C'
+                && !left_out.contains(&s.sheet.tracks[i].layer)
+                && (o.all_layers() || i == s.active_layer)
+        })
+        .collect();
+    let showing: Vec<u32> = which
+        .iter()
+        .filter_map(|&i| s.sheet.tracks.get(i))
+        .map(|t| t.drawing_at(s.frame))
+        .collect();
+    let fade = |i: usize, n: usize| {
+        ((o.opacity * (1.0 - 0.5 * i as f32 / n.max(1) as f32)) * 255.0).round() as u32
     };
-    let (before, after) = match s.strips.onion_range {
-        0 => (1, 1),
-        1 => (2, 1),
-        _ => (2, 2),
-    };
-    let here = t.at(s.frame).map_or(t.cels.len(), |(i, _)| i);
-    let showing = t.drawing_at(s.frame);
-    let pick = |it: &mut dyn Iterator<Item = usize>, n: usize| -> Vec<u32> {
-        let mut v: Vec<u32> = Vec::new();
-        for i in it {
-            let d = t.cels[i].drawing;
-            if d != 0 && d != showing && !v.contains(&d) {
-                v.push(d);
-                if v.len() == n {
-                    break;
+    let keep = |c: &Cel| !o.keys_only || matches!(c.mark, Mark::Key | Mark::Breakdown);
+    let mut out = Vec::new();
+    let mut seen: Vec<u32> = Vec::new();
+    // the light table underneath everything: the pinned frames' drawings, in blue
+    for &pf in light_table(s) {
+        for &li in &which {
+            if let Some(t) = s.sheet.tracks.get(li) {
+                let d = t.drawing_at(pf);
+                if d != 0 && !showing.contains(&d) && !seen.contains(&d) {
+                    seen.push(d);
+                    out.extend([d, PIN_COLOUR, (o.opacity * 255.0).round() as u32]);
                 }
             }
         }
-        v
-    };
-    let prev = pick(&mut (0..here).rev(), before);
-    let next = pick(&mut (here + 1..t.cels.len()), after);
-    let fade = |i: usize, n: usize| {
-        ((ONION_OPACITY * (1.0 - 0.5 * i as f32 / n.max(1) as f32)) * 255.0).round() as u32
-    };
-    let mut out = Vec::new();
-    for i in (0..prev.len().max(next.len())).rev() {
-        if let Some(&d) = prev.get(i) {
-            out.extend([d, ONION_BEFORE, fade(i, before)]);
+    }
+    // the stage light table, over the pinned frames: its layers' drawings on this frame
+    for li in table_layers(s) {
+        let d = s.sheet.tracks[li].drawing_at(s.frame);
+        if d != 0 && !seen.contains(&d) {
+            seen.push(d);
+            out.extend([
+                d,
+                NON_PHOTO_BLUE,
+                (s.table_opacity.clamp(0.05, 1.0) * 255.0).round() as u32,
+            ]);
         }
-        if let Some(&d) = next.get(i)
-            && !prev.contains(&d)
-        {
-            out.extend([d, ONION_AFTER, fade(i, after)]);
+    }
+    if !s.onion {
+        return out;
+    }
+    for &li in &which {
+        let Some(t) = s.sheet.tracks.get(li) else {
+            continue;
+        };
+        let here = t.at(s.frame).map_or(t.cels.len(), |(i, _)| i);
+        let pick = |it: &mut dyn Iterator<Item = usize>, n: usize| -> Vec<u32> {
+            let mut v: Vec<u32> = Vec::new();
+            for i in it {
+                if v.len() == n {
+                    break;
+                }
+                // (a drawing seen again counts too, as the current app's `neighbours`)
+                let c = &t.cels[i];
+                if c.drawing != 0 && keep(c) {
+                    v.push(c.drawing);
+                }
+            }
+            v
+        };
+        let prev = pick(&mut (0..here).rev(), before);
+        let next = pick(&mut (here + 1..t.cels.len()), after);
+        for i in (0..prev.len().max(next.len())).rev() {
+            for (d, colour, n) in [
+                (prev.get(i), colours.0, before),
+                (next.get(i), colours.1, after),
+            ] {
+                if let Some(&d) = d
+                    && !showing.contains(&d)
+                    && !seen.contains(&d)
+                {
+                    seen.push(d);
+                    out.extend([d, colour, fade(i, n)]);
+                }
+            }
         }
     }
     out
@@ -697,6 +1002,11 @@ pub fn onion_entries(s: &State) -> Vec<u32> {
 /// may have changed.
 pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     ensure(e, s);
+    if let Action::Other(name) = a
+        && let Some(done) = cuts::apply(e, s, name)
+    {
+        return done;
+    }
     let frame = s.frame;
     let li = s.active_layer;
     let id = s.sheet.tracks.get(li).map_or(0, |t| t.layer);
@@ -709,7 +1019,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         }
         Action::Play => {
             let (a0, b) = play_range(s);
-            if s.strips.play_mode == 0 && s.frame >= b {
+            if s.strips.play_mode == 0 && s.frame >= b && s.strips.play_range == 0 {
                 s.frame = a0;
             }
             s.playing = true;
@@ -759,6 +1069,112 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             let new = e.painter.add_layer(&format!("Layer {n}"));
             if new != 0 {
                 activate = Some(new);
+                // (a view of one stage: the new layer is in it, as the current app makes it)
+                if let Some(st) = single_stage(s) {
+                    s.stages.insert(new, st);
+                }
+            }
+            true
+        }
+        Action::Other(name) if name == ops::FLIP || name == ops::FLIP_KEYS => {
+            start_flip(e, s, name == ops::FLIP_KEYS);
+            true
+        }
+        Action::Other(name) if name.starts_with(ops::SET_STAGE) => {
+            let st = name.strip_prefix(ops::SET_STAGE).unwrap_or("");
+            let Some(id) = s.sheet.tracks.get(s.active_layer).map(|t| t.layer) else {
+                return false;
+            };
+            if ppstudio::STAGES.contains(&st) {
+                s.stages.insert(id, st.to_string());
+            } else {
+                s.stages.remove(&id);
+            }
+            true
+        }
+        Action::Other(name) if name == ops::SORT_STAGES => {
+            for (i, t) in s.sheet.tracks.iter().enumerate() {
+                if s.stages.contains_key(&t.layer) {
+                    continue;
+                }
+                let Some(l) = s.layers.get(i) else {
+                    continue;
+                };
+                let lines = e
+                    .painter
+                    .layers()
+                    .iter()
+                    .find(|p| p.id == t.layer)
+                    .is_some_and(|p| p.props.lines);
+                if let Some(st) = guess_stage(&l.name, lines, l.adjust, t.kind == 'S') {
+                    s.stages.insert(t.layer, st.to_string());
+                }
+            }
+            true
+        }
+        Action::Other(name) if name == ops::PIN || name == ops::UNPIN || name == ops::UNPIN_ALL => {
+            let here = (s.cuts.scene, s.cuts.cut);
+            if s.pins_in != here {
+                s.pins.clear();
+                s.pins_in = here;
+            }
+            if name == ops::UNPIN_ALL {
+                s.pins.clear();
+            } else if let Some(i) = s.pins.iter().position(|&f| f == s.frame) {
+                s.pins.remove(i);
+            } else {
+                s.pins.push(s.frame);
+            }
+            true
+        }
+        Action::Other(name)
+            if name == ops::MARKER || name == ops::MARKER_OFF || name == ops::MARKER_ADD =>
+        {
+            toggle_marker(s, s.frame, name == ops::MARKER_ADD);
+            true
+        }
+        Action::Other(name) if name.starts_with(ops::MARKER_GO) => {
+            let Some(at) = name
+                .strip_prefix(ops::MARKER_GO)
+                .and_then(|x| x.parse::<i64>().ok())
+            else {
+                return false;
+            };
+            let start = cuts::cut_start(s, s.cuts.scene, s.cuts.cut);
+            let f = (at - start).clamp(0, s.frames.saturating_sub(1) as i64);
+            s.frame = f as u32;
+            derive(s);
+            true
+        }
+        Action::Other(name) if name.starts_with(ops::SET_NOTE) => {
+            let rest = name.strip_prefix(ops::SET_NOTE).unwrap_or("");
+            let mut it = rest.splitn(3, ' ');
+            let (Some(col), Some(f)) = (it.next(), it.next().and_then(|x| x.parse::<u32>().ok()))
+            else {
+                return false;
+            };
+            let text = it.next().unwrap_or("").trim().to_string();
+            let (si, ci) = (s.cuts.scene, s.cuts.cut);
+            let scenes = s.cuts.edit();
+            let Some(c) = scenes.get_mut(si).and_then(|sc| sc.cuts.get_mut(ci)) else {
+                return false;
+            };
+            let map = if col == "dialogue" {
+                &mut c.dialogue
+            } else {
+                &mut c.action
+            };
+            if text.is_empty() {
+                map.remove(&f);
+            } else {
+                map.insert(f, text);
+            }
+            true
+        }
+        Action::Other(name) if name == ops::FLIP_END => {
+            if let Some(f) = e.frames.flip.take() {
+                s.frame = f.origin;
+                derive(s);
             }
             true
         }
@@ -786,6 +1202,486 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     true
 }
 
+/// The stages, in order, with their names (the current app's `STAGE_LABELS`).
+pub const STAGE_NAMES: [(&str, &str); 8] = [
+    ("board", "Storyboard"),
+    ("rough", "Rough"),
+    ("tiedown", "Tie-down"),
+    ("clean", "Clean-up"),
+    ("tone", "Tone lines"),
+    ("flats", "Colour"),
+    ("shade", "Shading"),
+    ("comp", "Compositing"),
+];
+
+/// The stage views (the current app's `VIEW_PRESETS`): id, name, the stages shown (None:
+/// every layer). Tone lines show while colouring and shading, never in the final picture.
+pub const VIEW_PRESETS: [(&str, &str, Option<&[&str]>); 8] = [
+    ("all", "All", None),
+    ("board", "Storyboard", Some(&["board"])),
+    ("rough", "Rough", Some(&["rough"])),
+    ("tiedown", "Tie-down", Some(&["tiedown"])),
+    ("clean", "Clean-up", Some(&["clean"])),
+    ("colour", "Colour", Some(&["clean", "tone", "flats"])),
+    (
+        "shading",
+        "Shading",
+        Some(&["clean", "tone", "flats", "shade"]),
+    ),
+    ("final", "Final", Some(&["clean", "flats", "shade", "comp"])),
+];
+
+/// The stages the view shows (None: every layer).
+pub fn view_stages(s: &State) -> Option<Vec<String>> {
+    if s.stage_view == "custom" {
+        return Some(
+            ppstudio::STAGES
+                .iter()
+                .filter(|st| s.view_custom.iter().any(|c| c == *st))
+                .map(|st| st.to_string())
+                .collect(),
+        );
+    }
+    VIEW_PRESETS
+        .iter()
+        .find(|(id, ..)| *id == s.stage_view)
+        .and_then(|(_, _, st)| *st)
+        .map(|st| st.iter().map(|x| x.to_string()).collect())
+}
+
+/// The view's name ("Custom" for picked stages).
+pub fn view_name(s: &State) -> &'static str {
+    if s.stage_view == "custom" {
+        return "Custom";
+    }
+    VIEW_PRESETS
+        .iter()
+        .find(|(id, ..)| *id == s.stage_view)
+        .map_or("All", |(_, n, _)| n)
+}
+
+/// The one stage the view shows (a new layer goes in it), if it shows one.
+pub fn single_stage(s: &State) -> Option<String> {
+    view_stages(s)
+        .filter(|v| v.len() == 1)
+        .map(|mut v| v.remove(0))
+}
+
+/// The layers the view leaves out (the painter's ids), as the current app's
+/// `layersInView`: a layer with no stage always shows; a shown layer clipped to one left out
+/// brings that one in (or what's clipped to it wouldn't show).
+pub fn view_hidden_layers(s: &State) -> Vec<u32> {
+    match view_stages(s) {
+        Some(want) => hidden_by_stages(s, &want),
+        None => Vec::new(),
+    }
+}
+
+/// The layers a view of these stages leaves out (as [`view_hidden_layers`]).
+pub fn hidden_by_stages(s: &State, want: &[String]) -> Vec<u32> {
+    let ids: Vec<u32> = s.sheet.tracks.iter().map(|t| t.layer).collect();
+    // (top first: a layer's clip base is the nearest unclipped layer under it, after it)
+    let mut show: Vec<bool> = ids
+        .iter()
+        .map(|id| s.stages.get(id).is_none_or(|st| want.contains(st)))
+        .collect();
+    for i in 0..ids.len() {
+        if !show[i] || !s.layers.get(i).is_some_and(|l| l.clip) {
+            continue;
+        }
+        let mut b = i + 1;
+        while b < ids.len() && s.layers.get(b).is_some_and(|l| l.clip) {
+            b += 1;
+        }
+        if b < ids.len() {
+            show[b] = true;
+        }
+    }
+    ids.iter()
+        .zip(&show)
+        .filter(|(id, on)| !**on && **id != 0)
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+/// The stages drawn over the one before, in order.
+const TRACED: [&str; 3] = ["rough", "tiedown", "clean"];
+
+/// The stages a layer traced over one in `stage` can go in: those after it (none counts as
+/// a rough; a storyboard's: all of them), as the current app's `traceStages`.
+pub fn trace_stages(stage: Option<&str>) -> Vec<&'static str> {
+    let at = |x: &str| ppstudio::STAGES.iter().position(|s| *s == x).unwrap_or(0);
+    let from = at(stage.unwrap_or("rough"));
+    TRACED.into_iter().filter(|s| at(s) > from).collect()
+}
+
+/// A traced layer's name, as the current app's `traceName`: "Rough (Bob)" → "Clean-up
+/// (Bob)", "Bob" → "Clean-up (Bob)", "Rough" → "Clean-up".
+pub fn trace_name(name: &str, stage: &str) -> String {
+    let label = STAGE_NAMES
+        .iter()
+        .find(|(k, _)| *k == stage)
+        .map_or(stage, |(_, n)| n);
+    // (the current app's STAGE_WORD: one of these, whole)
+    let word = |w: &str| {
+        const WORDS: [&str; 22] = [
+            "storyboard",
+            "storyboards",
+            "story board",
+            "story boards",
+            "board",
+            "boards",
+            "rough",
+            "roughs",
+            "sketch",
+            "sketches",
+            "tiedown",
+            "tiedowns",
+            "tie down",
+            "tie downs",
+            "tie-down",
+            "tie-downs",
+            "clean",
+            "line",
+            "lines",
+            "ink",
+            "inks",
+            "cleanup",
+        ];
+        let w = w.trim_end().to_ascii_lowercase();
+        WORDS.contains(&w.as_str()) || ["clean up", "clean-up", "clean- up"].contains(&w.as_str())
+    };
+    let n = name.trim();
+    if let Some(open) = n.find('(')
+        && n.ends_with(')')
+        && open + 1 < n.len() - 1
+    {
+        let (head, inner) = (&n[..open], &n[open + 1..n.len() - 1]);
+        if word(head) {
+            return format!("{label} ({inner})");
+        }
+    }
+    if n.is_empty() || word(n) {
+        return label.to_string();
+    }
+    format!("{label} ({n})")
+}
+
+/// A layer to trace the active one on: in the next stage, just above it, its drawings new
+/// and empty, timed as the active layer's in every cut. Its id, or None.
+fn trace_layer(e: &mut Engine, s: &mut State, id: u32, stage: &str) -> Option<u32> {
+    let li = s.active_layer;
+    let src = s.sheet.tracks.get(li)?.clone();
+    let stage = *trace_stages_of(s, li).iter().find(|x| **x == stage)?;
+    let name = trace_name(&s.layers.get(li)?.name, stage);
+    let new = e.painter.add_layer(&name);
+    if new == 0 {
+        return None;
+    }
+    // one new drawing for each of the source's (the same one where it's exposed again)
+    let mut made: HashMap<u32, u32> = HashMap::new();
+    let mut follow = |e: &mut Engine, cels: &[Cel]| -> Vec<Cel> {
+        cels.iter()
+            .map(|c| {
+                let mut c = *c;
+                if c.drawing != 0 {
+                    c.drawing = *made
+                        .entry(c.drawing)
+                        .or_insert_with(|| e.painter.new_drawing());
+                }
+                c
+            })
+            .collect()
+    };
+    let mut nt = src.clone();
+    nt.cels = follow(e, &src.cels);
+    nt.layer = new;
+    // every other cut where the source has cels
+    let here = (s.cuts.scene, s.cuts.cut);
+    let mut others = Vec::new();
+    for (si, sc) in s.cuts.scenes.iter().enumerate() {
+        for (ci, c) in sc.cuts.iter().enumerate() {
+            if (si, ci) != here
+                && let Some(cels) = c.tracks.get(&id)
+            {
+                others.push((si, ci, cels.clone()));
+            }
+        }
+    }
+    let mut put = Vec::new();
+    for (si, ci, cels) in others {
+        put.push((si, ci, follow(e, &cels)));
+    }
+    if !put.is_empty() {
+        let scenes = s.cuts.edit();
+        for (si, ci, cels) in put {
+            if let Some(c) = scenes.get_mut(si).and_then(|sc| sc.cuts.get_mut(ci)) {
+                c.tracks.insert(new, cels);
+            }
+        }
+    }
+    e.frames.graveyard.insert(new, nt);
+    s.stages.insert(new, stage.to_string());
+    // a view that would leave it out: the new layer's stage's view instead (the current
+    // app's `oneStageView`), so it isn't drawn on unseen
+    if view_stages(s).is_some_and(|w| !w.iter().any(|x| x == stage)) {
+        if VIEW_PRESETS.iter().any(|(id, ..)| *id == stage) {
+            s.stage_view = stage.to_string();
+        } else {
+            s.stage_view = "custom".into();
+            s.view_custom = vec![stage.to_string()];
+        }
+    }
+    Some(new)
+}
+
+/// The stages a layer to trace layer `i` on can go in: after its stage, or the one its
+/// name suggests (the current app's `traceStagesOf`); none for an adjustment layer.
+pub fn trace_stages_of(s: &State, i: usize) -> Vec<&'static str> {
+    let (Some(l), Some(t)) = (s.layers.get(i), s.sheet.tracks.get(i)) else {
+        return Vec::new();
+    };
+    if l.adjust {
+        return Vec::new();
+    }
+    let st = s
+        .stages
+        .get(&t.layer)
+        .map(String::as_str)
+        .or_else(|| guess_stage(&l.name, l.lines, l.adjust, t.kind == 'S'));
+    trace_stages(st)
+}
+
+/// The layer menu's item for a stage traced into ("New Tie-down layer from this").
+pub fn trace_item(stage: &str) -> String {
+    let n = STAGE_NAMES
+        .iter()
+        .find(|(k, _)| *k == stage)
+        .map_or(stage, |(_, n)| n);
+    format!("New {n} layer from this")
+}
+
+/// A stage for a layer from its name and kind (the current app's `guessStage`: name
+/// patterns in order — a "Shadow (Lines)" layer is shading —, then a line layer: clean-up,
+/// an adjustment or static layer: compositing). None: no good guess.
+pub fn guess_stage(name: &str, lines: bool, adjust: bool, is_static: bool) -> Option<&'static str> {
+    // each of the current app's patterns spelled out (they're finite), tried as its regexes
+    // are: anywhere in the name, between word boundaries as JavaScript's `\b` has them
+    let rules: [(&str, &[&str]); 8] = [
+        (
+            "board",
+            &[
+                "board",
+                "boards",
+                "story board",
+                "story boards",
+                "storyboard",
+                "storyboards",
+            ],
+        ),
+        (
+            "rough",
+            &[
+                "rough", "roughs", "sketch", "sketches", "guide", "guides", "picture", "pictures",
+            ],
+        ),
+        (
+            "tiedown",
+            &[
+                "tie",
+                "tie down",
+                "tie downs",
+                "tie-down",
+                "tie-downs",
+                "tiedown",
+                "tiedowns",
+            ],
+        ),
+        (
+            "tone",
+            &["tone line", "tone lines", "toneline", "tonelines"],
+        ),
+        (
+            "shade",
+            &[
+                "shadow",
+                "shadows",
+                "shade",
+                "shades",
+                "shading",
+                "highlight",
+                "highlights",
+                "rim",
+                "tone",
+                "tones",
+            ],
+        ),
+        (
+            "flats",
+            &["color", "colors", "colour", "colours", "flat", "flats"],
+        ),
+        (
+            "comp",
+            &["bg", "background", "backgrounds", "comp", "compositing"],
+        ),
+        (
+            "clean",
+            &[
+                "line",
+                "lines",
+                "line art",
+                "lineart",
+                "ink",
+                "inks",
+                "inking",
+                "clean",
+                "cleanup",
+                "clean up",
+                "clean-up",
+                "clean- up",
+            ],
+        ),
+    ];
+    let name: Vec<char> = name.chars().collect();
+    if let Some((st, _)) = rules
+        .iter()
+        .find(|(_, words)| words.iter().any(|w| has_word(&name, w)))
+    {
+        return Some(st);
+    }
+    if lines {
+        return Some("clean");
+    }
+    if adjust || is_static {
+        return Some("comp");
+    }
+    None
+}
+
+/// Whether `word` is in `name` between word boundaries, as JavaScript's case-insensitive
+/// `\b…\b` finds it (a word character: an ASCII letter or digit, or `_`). A pattern ending
+/// in a space or a dash (`tie[ -]?`) needs no boundary after it.
+fn has_word(name: &[char], word: &str) -> bool {
+    let w: Vec<char> = word.chars().collect();
+    let wordy = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    (0..name.len()).any(|i| {
+        i + w.len() <= name.len()
+            && (i == 0 || !wordy(name[i - 1]))
+            && name[i..i + w.len()]
+                .iter()
+                .zip(&w)
+                .all(|(a, b)| a.to_ascii_lowercase() == *b)
+            && (i + w.len() == name.len() || !wordy(name[i + w.len()]))
+    })
+}
+
+/// A sync marker on `frame` of this cut (placed by scene frame, as the current app's
+/// `toggleMarker`): put there, or taken off if one is (never taken off when `add_only`).
+/// Returns whether one is there now.
+pub fn toggle_marker(s: &mut State, frame: u32, add_only: bool) -> bool {
+    let at = cuts::cut_start(s, s.cuts.scene, s.cuts.cut) + frame as i64;
+    let Ok(at) = u32::try_from(at) else {
+        return false;
+    };
+    let si = s.cuts.scene;
+    let has = s.cuts.open_scene().markers.iter().any(|m| m.frame == at);
+    if has && add_only {
+        return true;
+    }
+    let scenes = s.cuts.edit();
+    let Some(sc) = scenes.get_mut(si) else {
+        return false;
+    };
+    if has {
+        sc.markers.retain(|m| m.frame != at);
+        false
+    } else {
+        sc.markers.push(ppstudio::Marker {
+            frame: at,
+            label: String::new(),
+        });
+        sc.markers.sort_by_key(|m| m.frame);
+        true
+    }
+}
+
+/// This cut's markers: (frame in the cut, label), in order.
+pub fn cut_markers(s: &State) -> Vec<(u32, String)> {
+    let start = cuts::cut_start(s, s.cuts.scene, s.cuts.cut);
+    s.cuts
+        .open_scene()
+        .markers
+        .iter()
+        .filter_map(|m| {
+            let f = m.frame as i64 - start;
+            (f >= 0 && f < s.frames as i64).then(|| (f as u32, m.label.clone()))
+        })
+        .collect()
+}
+
+/// Starts flipping (not while playing): the drawings around this frame on the active layer,
+/// two changes before and after it; or the cut's keys and breakdowns on the visible layers.
+fn start_flip(e: &mut Engine, s: &mut State, keys: bool) {
+    if e.frames.flip.is_some() || s.playing {
+        return;
+    }
+    let starts_of = |t: &Track, want: &dyn Fn(&Cel) -> bool| -> Vec<u32> {
+        t.spans()
+            .into_iter()
+            .filter(|(_, c)| c.drawing != 0 && want(c))
+            .map(|(a, _)| a)
+            .collect()
+    };
+    let mut frames: Vec<u32> = if keys {
+        let mut all: Vec<u32> = s
+            .sheet
+            .tracks
+            .iter()
+            .zip(&s.layers)
+            .filter(|(t, l)| t.kind == 'C' && l.visible)
+            .flat_map(|(t, _)| {
+                starts_of(t, &|c: &Cel| matches!(c.mark, Mark::Key | Mark::Breakdown))
+            })
+            .collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    } else {
+        let starts = s
+            .sheet
+            .tracks
+            .get(s.active_layer)
+            .filter(|t| t.kind == 'C')
+            .map(|t| starts_of(t, &|_: &Cel| true))
+            .unwrap_or_default();
+        // the drawings around this frame: two changes before and after it (the current app's
+        // `rollFrames`)
+        let here = starts.iter().rposition(|&a| a <= s.frame);
+        match here {
+            None => starts.into_iter().take(3).collect(),
+            Some(h) => starts[h.saturating_sub(2)..(h + 3).min(starts.len())].to_vec(),
+        }
+    };
+    frames.retain(|&f| f < s.frames.max(1));
+    if frames.len() < 2 {
+        s.project.note = if keys {
+            "Mark keys or breakdowns first (Shift+K) to flip through them.".into()
+        } else {
+            "Nothing to flip: draw a drawing or two more.".into()
+        };
+        return;
+    }
+    let first = frames[0];
+    e.frames.flip = Some(Flip {
+        origin: s.frame,
+        frames,
+        step: 1,
+        next: Instant::now() + Duration::from_millis(1000 / FLIP_FPS),
+    });
+    s.frame = first;
+    derive(s);
+}
+
 /// How long a new drawing is held, as the web app's New drawing has it: as long as the
 /// drawing it follows; past the layer's end, one frame (on a blank, the blank's rest).
 fn new_hold(s: &State) -> u32 {
@@ -807,9 +1703,7 @@ fn new_cel(s: &mut State, cel: Cel) -> bool {
         return false;
     };
     if t.kind == 'S' {
-        if let Some(c) = t.cels.first_mut() {
-            c.drawing = cel.drawing;
-        }
+        t.set_static_drawing(cel.drawing);
         return true;
     }
     s.frame = t.insert_after(s.frame, cel);
@@ -820,12 +1714,23 @@ fn new_cel(s: &mut State, cel: Cel) -> bool {
 /// The named actions. None: not one of them; Some(layer): done, and that layer is to be
 /// made active (if any).
 fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u32>> {
+    if let Some(st) = name.strip_prefix(ops::TRACE) {
+        return Some(trace_layer(e, s, id, st));
+    }
     let frame = s.frame;
     let li = s.active_layer;
     let hold = s.strips.picked[3] as u32 + 1;
     let cut = s.frames;
+    // the frames the tools work on: those picked on this layer, else the cel under the
+    // playhead
+    let picked = s
+        .strips
+        .range
+        .filter(|(l, _)| *l == li)
+        .map(|(_, r)| r.clean());
     let t = s.sheet.tracks.get_mut(li)?;
     let at = t.at(frame);
+    let range = picked.or_else(|| t.exposure_range(frame));
     let cur = t.drawing_at(frame);
     let mark = |t: &mut Track, m| {
         t.set_mark(frame, m);
@@ -864,32 +1769,142 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
         ops::EXTEND_HOLD => {
             t.extend_hold(frame, cut);
         }
-        ops::REVERSE => t.reverse(),
+        // the picked frames, else the whole layer (as before)
+        ops::REVERSE => match picked {
+            Some(r) => t.reverse_frames(r),
+            None => t.reverse(),
+        },
         ops::REMOVE_DRAWING => {
             if let Some((i, _)) = at {
                 t.cels.remove(i);
             }
         }
         ops::COPY_FRAMES => {
-            if let Some((i, _)) = at {
-                e.frames.clipboard = Some((id, vec![t.cels[i]]));
-            }
+            let r = range?;
+            e.frames.clipboard = Some((id, t.copy_frames(r)));
         }
         ops::PASTE_FRAMES => {
-            let (from, cels) = e.frames.clipboard.clone()?;
-            let ds: Vec<u32> = cels.iter().map(|c| c.drawing).collect();
+            // in before the playhead's frame, as the current app pastes (the same drawings)
+            let (from, mut clip) = e.frames.clipboard.clone()?;
+            let ds: Vec<u32> = clip.iter().map(|c| c.0).collect();
             load_drawings(e, &ds);
-            let mut f = frame;
-            for mut c in cels {
-                // a drawing shows on one layer only: another layer gets copies
-                if from != id && c.drawing != 0 {
-                    c.drawing = e.painter.copy_drawing(c.drawing);
-                    e.frames.mark(c.drawing);
+            if from != id {
+                // a drawing shows on one layer only: another layer gets copies (each once)
+                let mut made = HashMap::new();
+                for c in &mut clip {
+                    if c.0 != 0 {
+                        c.0 = *made.entry(c.0).or_insert_with(|| {
+                            let d = e.painter.copy_drawing(c.0);
+                            e.frames.mark(d);
+                            d
+                        });
+                    }
                 }
-                let t = s.sheet.tracks.get_mut(li)?;
-                f = t.insert_after(f, c);
+            }
+            let t = s.sheet.tracks.get_mut(li)?;
+            if t.kind == 'S' {
+                return Some(None);
+            }
+            t.paste_frames(frame, &clip);
+            s.strips.range = Some((
+                li,
+                FrameRange {
+                    from: frame,
+                    to: frame + clip.len() as u32 - 1,
+                },
+            ));
+        }
+        ops::DUPLICATE_FRAMES => {
+            let r = range?;
+            if t.kind == 'S' {
+                return Some(None);
+            }
+            let ds: Vec<u32> = t.copy_frames(r).iter().map(|c| c.0).collect();
+            load_drawings(e, &ds);
+            let t = s.sheet.tracks.get_mut(li)?;
+            let mut made = Vec::new();
+            let at = t.duplicate_frames(r, |d| {
+                let n = e.painter.copy_drawing(d);
+                if n != 0 {
+                    made.push((d, n));
+                }
+                n
+            });
+            for (d, n) in made {
+                e.frames.mark(n);
+                if let Some(st) = s.sheet.status.get(&d).copied() {
+                    s.sheet.status.insert(n, st);
+                }
+            }
+            let len = r.len();
+            s.strips.range = Some((
+                li,
+                FrameRange {
+                    from: at,
+                    to: at + len - 1,
+                },
+            ));
+            s.frame = at;
+        }
+        n if n.starts_with(ops::SET_KEY) => {
+            let rest = n.strip_prefix(ops::SET_KEY)?;
+            let mut it = rest.split(' ');
+            let f: u32 = it.next()?.parse().ok()?;
+            let what = it.next()?;
+            let numbers = t.drawing_numbers();
+            let drawing = if what.eq_ignore_ascii_case("x") {
+                0
+            } else {
+                let n: usize = what.parse().ok()?;
+                match numbers.iter().find(|(_, k)| **k == n) {
+                    Some((d, _)) => *d,
+                    // the next number: a new, empty drawing
+                    None if n == numbers.len() + 1 => {
+                        let d = e.painter.new_drawing();
+                        if d == 0 {
+                            return Some(None);
+                        }
+                        e.frames.mark(d);
+                        d
+                    }
+                    None => return Some(None),
+                }
+            };
+            let t = s.sheet.tracks.get_mut(li)?;
+            if t.kind == 'S' {
+                if drawing != 0 {
+                    t.set_static_drawing(drawing);
+                }
+            } else {
+                t.set_key(f, drawing);
             }
             s.frame = f;
+        }
+        n if n.starts_with(ops::SET_HOLD) || n.starts_with(ops::MOVE_CEL) => {
+            let set = n.starts_with(ops::SET_HOLD);
+            let rest = n.strip_prefix(if set { ops::SET_HOLD } else { ops::MOVE_CEL })?;
+            let mut it = rest.split(' ').filter_map(|x| x.parse::<usize>().ok());
+            let (i, v) = (it.next()?, it.next()?);
+            if t.kind == 'S' || i >= t.cels.len() {
+                return Some(None);
+            }
+            if set {
+                t.cels[i].hold = (v as u32).clamp(1, Track::HOLD_MAX);
+            } else {
+                t.move_cel(i, v);
+                s.frame = t.start_of(v.min(t.cels.len().saturating_sub(1)));
+            }
+        }
+        n if ops::CYCLE.contains(&n) || n == ops::CYCLE_BACK => {
+            let r = range?;
+            if t.kind == 'S' {
+                return Some(None);
+            }
+            let times = ops::CYCLE
+                .iter()
+                .position(|x| *x == n)
+                .map_or(1, |i| i as u32 + 1);
+            t.cycle_frames(r, times, n == ops::CYCLE_BACK);
         }
         ops::BOIL => {
             let (i, _) = at?;
@@ -959,13 +1974,120 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
             return Some(Some(copy));
         }
         ops::LAYER_UP | ops::LAYER_DOWN => {
-            let at = e.painter.layers().iter().position(|l| l.id == id)?;
+            // (as the current app: it takes the group of the layer it passes)
+            let layers = e.painter.layers();
+            let at = layers.iter().position(|l| l.id == id)?;
             let to = if name == ops::LAYER_UP {
                 at + 1
             } else {
                 at.checked_sub(1)?
             };
-            e.painter.move_layer(id, to);
+            let passed = layers.get(to)?.group();
+            e.painter.move_layer_to(id, to, passed);
+        }
+        ops::MERGE_DOWN => {
+            // (the drawing below changes: its thumbnail and GPU copy are made again)
+            let at = e.painter.layers().iter().position(|l| l.id == id)?;
+            let below = e.painter.layers().get(at.checked_sub(1)?)?.id;
+            let d = e.painter.layer_drawing(below);
+            if e.painter.merge_down(id) {
+                let d = if d != 0 {
+                    d
+                } else {
+                    e.painter.layer_drawing(below)
+                };
+                if d != 0 {
+                    e.frames.mark(d);
+                }
+                return Some(Some(below));
+            }
+        }
+        ops::ADD_MASK => {
+            // (as the current app: the brush goes to the new mask)
+            if e.painter.add_mask(id) {
+                e.painter.set_mask_editing(id, true);
+            }
+        }
+        ops::EDIT_MASK => {
+            let on = !(e.painter.is_editing_mask() && e.painter.active_layer() == id);
+            e.painter.set_mask_editing(id, on);
+        }
+        ops::APPLY_MASK => {
+            let d = e.painter.layer_drawing(id);
+            if e.painter.apply_mask(id) && d != 0 {
+                e.frames.mark(d);
+            }
+        }
+        ops::DELETE_MASK => {
+            e.painter.delete_mask(id);
+        }
+        ops::NEW_GROUP => {
+            e.painter.add_group(id);
+        }
+        ops::LEAVE_GROUP => {
+            // it lands just above the group
+            let layers = e.painter.layers();
+            let at = layers.iter().position(|l| l.id == id)?;
+            let g = layers[at].group();
+            if g == 0 {
+                return Some(None);
+            }
+            let mut top = at;
+            while layers.get(top + 1).is_some_and(|l| l.group() == g) {
+                top += 1;
+            }
+            e.painter.move_layer_to(id, top, 0);
+        }
+        n if n.starts_with(ops::MOVE_LAYER_TO) => {
+            let v: Vec<u32> = n[ops::MOVE_LAYER_TO.len()..]
+                .split(' ')
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            let [layer, to, group] = v[..] else {
+                return Some(None);
+            };
+            e.painter.move_layer_to(layer, to as usize, group);
+        }
+        n if [
+            ops::UNGROUP,
+            ops::MERGE_GROUP,
+            ops::DELETE_GROUP,
+            ops::GROUP_UP,
+            ops::GROUP_DOWN,
+        ]
+        .iter()
+        .any(|op| n.starts_with(op)) =>
+        {
+            let (op, gid) = [
+                ops::UNGROUP,
+                ops::MERGE_GROUP,
+                ops::DELETE_GROUP,
+                ops::GROUP_UP,
+                ops::GROUP_DOWN,
+            ]
+            .iter()
+            .find_map(|op| Some((*op, n.strip_prefix(op)?.parse::<u32>().ok()?)))?;
+            match op {
+                ops::UNGROUP => {
+                    e.painter.ungroup(gid);
+                }
+                ops::MERGE_GROUP => {
+                    let into = e.painter.merge_group(gid);
+                    if into != 0 {
+                        let d = e.painter.layer_drawing(into);
+                        if d != 0 {
+                            e.frames.mark(d);
+                        }
+                        return Some(Some(into));
+                    }
+                }
+                ops::DELETE_GROUP => {
+                    e.painter.delete_group(gid);
+                }
+                _ => {
+                    e.painter.move_group(gid, op == ops::GROUP_UP);
+                }
+            }
         }
         ops::LOOP_FROM => {
             let b = s.sheet.loop_range.map_or(cut - 1, |r| r.1).max(frame);
@@ -980,6 +2102,17 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
     }
     derive(s);
     Some(None)
+}
+
+/// What the masks' thumbnails were made from: the painter's history and its layers.
+fn masks_key(e: &Engine) -> (u64, usize) {
+    (e.painter.history_changes(), e.painter.layers().len())
+}
+
+/// Whether the masks' thumbnails are to be made again.
+fn masks_due(e: &Engine, s: &State) -> bool {
+    e.frames.masks_seen != Some(masks_key(e))
+        && (!s.mask_thumbs.is_empty() || e.painter.layers().iter().any(|l| l.has_mask()))
 }
 
 /// Playback and the rest that moves with time. Returns whether the interface changed.
@@ -997,46 +2130,25 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     );
     ensure(e, s);
     let mut changed = false;
+    // flipping: the next drawing, every 1/8 s
+    if let Some(f) = &mut e.frames.flip
+        && now >= f.next
+    {
+        let to = f.frames[flip_index(f.step, f.frames.len())];
+        f.step += 1;
+        f.next += Duration::from_millis(1000 / FLIP_FPS);
+        if f.next < now {
+            f.next = now + Duration::from_millis(1000 / FLIP_FPS);
+        }
+        s.frame = to;
+        derive(s);
+    }
     // playback
     if s.playing {
-        let (a, b) = play_range(s);
-        match &mut e.frames.play {
-            None => {
-                if !(a..=b).contains(&s.frame) {
-                    s.frame = a;
-                }
-                e.frames.play = Some(Play {
-                    t0: now,
-                    from: s.frame,
-                    fps: s.fps,
-                    n: 0,
-                });
-            }
-            Some(p) => {
-                if p.fps != s.fps {
-                    *p = Play {
-                        t0: now,
-                        from: s.frame,
-                        fps: s.fps,
-                        n: 0,
-                    };
-                }
-                let n = (now.saturating_duration_since(p.t0).as_secs_f64() * p.fps.max(1) as f64)
-                    .floor() as u64;
-                if n != p.n {
-                    p.n = n;
-                    let (f, stop) = play_position(p.from, n, a, b, s.strips.play_mode);
-                    s.frame = f;
-                    if stop {
-                        s.playing = false;
-                        e.frames.play = None;
-                    }
-                    derive(s);
-                }
-            }
-        }
+        play_tick(e, s, now);
     } else {
         e.frames.play = None;
+        s.cuts.fx = None;
     }
     // an opacity drag that rested: one undo step
     if let Some((_, _, at)) = &e.frames.opacity
@@ -1044,6 +2156,12 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         && let Some((id, b, _)) = e.frames.opacity.take()
     {
         e.painter.commit_layer_props(id, b);
+    }
+    if let Some((_, at)) = &e.frames.group_opacity
+        && now >= *at + OPACITY_SETTLES
+        && let Some((b, _)) = e.frames.group_opacity.take()
+    {
+        e.painter.commit_group(b.id, &b.name, b.visible, b.opacity);
     }
     // an edit: the drawing's kept copy is out of date
     let hc = e.painter.history_changes();
@@ -1138,6 +2256,32 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
             }
         }
     }
+    // the masks' small pictures, once the pen rests (each samples the mask: not between
+    // strokes)
+    if masks_due(e, s) && !s.playing && gpu::pen_quiet(e) {
+        e.frames.masks_seen = Some(masks_key(e));
+        let masks: std::collections::BTreeMap<u32, Thumb> = e
+            .painter
+            .layers()
+            .iter()
+            .filter(|l| l.has_mask() && l.props.adjust.is_none())
+            .map(|l| {
+                let px = e.painter.mask_thumbnail(l.id, thumbs::TW, thumbs::TH);
+                (
+                    l.id,
+                    Thumb {
+                        w: thumbs::TW,
+                        h: thumbs::TH,
+                        px,
+                    },
+                )
+            })
+            .collect();
+        if masks != s.mask_thumbs {
+            s.mask_thumbs = masks;
+            changed = true;
+        }
+    }
     e.frames.seen = (s.frame, s.active_layer, e.painter.layers().len());
     // the frame rested (not playing): the painter shows its drawings too
     if !s.playing
@@ -1154,7 +2298,7 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     // once the frame rests (for what reads it: the eyedropper, a fill of what's seen, the
     // file's thumbnail)
     if gpu::painter_behind(e, s) {
-        e.painter.flush_some(gpu::CATCH_UP_TILES);
+        gpu::catch_up_some(e);
     }
     // (more asked for once this frame is drawn, not while: their decoding would slow it)
     prefetch(e, s, !shown);
@@ -1186,8 +2330,12 @@ fn idle(e: &Engine, s: &State) -> bool {
         && f.trim_at.is_none()
         && !f.ahead_due
         && !s.playing
+        && f.flip.is_none()
         && f.play.is_none()
         && f.opacity.is_none()
+        && f.group_opacity.is_none()
+        && !masks_due(e, s)
+        && f.last_groups == s.groups
         && f.painted.is_none()
         && f.stale.is_empty()
         && f.thumb_going.is_none()
@@ -1205,10 +2353,211 @@ fn idle(e: &Engine, s: &State) -> bool {
             .any(|p| p[1] == 0 && e.painter.layer_drawing(p[0]) != 0)
 }
 
+/// Playback moves the frame on time: this cut (or its loop range), or the whole scene cut
+/// after cut with the transitions (the timeline follows along, as in the current app).
+fn play_tick(e: &mut Engine, s: &mut State, now: Instant) {
+    if e.frames.play.is_none() {
+        let scene = (s.strips.play_range == 1).then(|| {
+            let si = s.cuts.scene;
+            Arc::new(cuts::out_frames(
+                &cuts::scene_cuts(s, si),
+                &|a, b| cuts::transition_of(s, a, b),
+                s.fps.max(1),
+            ))
+        });
+        if let Some(sc) = &scene {
+            // (from the scene's start, as the current app plays it; the pictures dissolves
+            // hold are made meanwhile on another thread)
+            prepare_held(e, s, sc);
+            let (si, ci, f) = sc[0].src;
+            cuts::go(e, s, si, ci, f);
+            s.frame = f;
+            derive(s);
+            // the first frame's drawings in before the clock starts (it shows on time, and
+            // the frames after it follow from then)
+            let first: Vec<u32> = cuts::pairs_at(s, (si, ci, f))
+                .chunks(2)
+                .map(|c| c[1])
+                .collect();
+            load_drawings(e, &first);
+            let start = now.max(Instant::now());
+            e.frames.play = Some(Play {
+                t0: start,
+                from: 0,
+                fps: s.fps,
+                n: 0,
+                jump: None,
+                scene: scene.clone(),
+            });
+            scene_fx(e, s, 0);
+            return;
+        }
+        let (a, b) = play_range(s);
+        let jump = (!(a..=b).contains(&s.frame)).then_some(a);
+        e.frames.play = Some(Play {
+            t0: now,
+            from: jump.unwrap_or(s.frame),
+            fps: s.fps,
+            n: 0,
+            jump,
+            scene: None,
+        });
+        return;
+    }
+    take_held(e);
+    let Some(p) = e.frames.play.as_mut() else {
+        return;
+    };
+    if p.fps != s.fps {
+        // (another rate: the clock starts again from here)
+        let from = match &p.scene {
+            Some(_) => play_index(p),
+            None => s.frame,
+        };
+        *p = Play {
+            t0: now,
+            from,
+            fps: s.fps,
+            n: 0,
+            jump: None,
+            scene: p.scene.clone(),
+        };
+    }
+    // (once the clock's start is known: the sound may still move it)
+    if p.jump.is_some() && now >= p.t0 && !e.sound.starting() {
+        s.frame = p.jump.take().unwrap_or(s.frame);
+        derive(s);
+    }
+    let n =
+        (now.saturating_duration_since(p.t0).as_secs_f64() * p.fps.max(1) as f64).floor() as u64;
+    // (nothing moves on before the first frame shows)
+    if n == p.n || p.jump.is_some() {
+        return;
+    }
+    p.n = n;
+    match p.scene.clone() {
+        Some(sc) => {
+            let last = sc.len() as u32 - 1;
+            let (i, stop) = play_position(p.from, n, 0, last, s.strips.play_mode);
+            let (live, _) = live_of(&sc[i as usize]);
+            let (si, ci, f) = live;
+            if (si, ci) != (s.cuts.scene, s.cuts.cut) {
+                // (the cut left: its drawings off the GPU, but those the next cut shows; the
+                // cuts ahead go up ahead as it plays)
+                let left: std::collections::HashSet<u32> =
+                    s.sheet.tracks.iter().flat_map(|t| t.drawings()).collect();
+                cuts::go(e, s, si, ci, f);
+                let now: std::collections::HashSet<u32> =
+                    s.sheet.tracks.iter().flat_map(|t| t.drawings()).collect();
+                e.frames.gpu.let_go(left.difference(&now).copied());
+                // (and out of the painter: what it decoded of the cut left)
+                trim(e, s);
+            }
+            s.frame = f;
+            derive(s);
+            scene_fx(e, s, i);
+            if stop {
+                s.playing = false;
+                e.frames.play = None;
+                s.cuts.fx = None;
+            }
+        }
+        None => {
+            let (a, b) = play_range(s);
+            let (f, stop) = play_position(p.from, n, a, b, s.strips.play_mode);
+            s.frame = f;
+            if stop {
+                s.playing = false;
+                e.frames.play = None;
+            }
+            derive(s);
+        }
+    }
+}
+
+/// Where a scene's play is now (an index into its frames).
+fn play_index(p: &Play) -> u32 {
+    let len = p.scene.as_ref().map_or(1, |s| s.len() as u32);
+    play_position(p.from, p.n, 0, len.saturating_sub(1), 1).0
+}
+
+/// What the canvas shows live for an output frame, and the picture held over it with its
+/// opacity: before a dissolve's cut, the outgoing cut live and the next cut's first frame
+/// held over it; after, the incoming cut live and the outgoing cut's last frame held over it
+/// (fading out: the same blend).
+pub fn live_of(o: &cuts::OutFrame) -> (cuts::Source, Option<(cuts::Source, f32)>) {
+    match o.over {
+        Some((over, a)) if o.held_under => (over, Some((o.src, 1.0 - a))),
+        Some((over, a)) => (o.src, Some((over, a))),
+        None => (o.src, None),
+    }
+}
+
+/// The frames the scene's dissolves hold: those not made yet are made off the window's
+/// thread, in the order playback needs them ([`held`]); they show once there.
+fn prepare_held(e: &mut Engine, s: &State, sc: &[cuts::OutFrame]) {
+    let mut want: Vec<cuts::Source> = Vec::new();
+    for o in sc {
+        if let Some((src, _)) = live_of(o).1
+            && !want.contains(&src)
+        {
+            want.push(src);
+        }
+    }
+    e.frames.held.retain(|k, _| want.contains(k));
+    want.retain(|k| !e.frames.held.contains_key(k));
+    e.frames.held_making = held::start(e, s, want);
+}
+
+/// Held frames made meanwhile come in.
+fn take_held(e: &mut Engine) {
+    let Some(m) = &e.frames.held_making else {
+        return;
+    };
+    loop {
+        match m.rx.try_recv() {
+            Ok((src, pic)) => {
+                e.frames.held.insert(src, pic);
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => break,
+            Err(_) => {
+                e.frames.held_making = None;
+                break;
+            }
+        }
+    }
+}
+
+/// The transition's effect on the frame playing (for the canvas card to draw over it).
+fn scene_fx(e: &Engine, s: &mut State, i: u32) {
+    let Some(sc) = e.frames.play.as_ref().and_then(|p| p.scene.clone()) else {
+        s.cuts.fx = None;
+        return;
+    };
+    let o = sc[i as usize];
+    let (live, held) = live_of(&o);
+    s.cuts.fx = Some(cuts::PlayFx {
+        index: i,
+        camera: cuts::camera_of(s, live.0, live.1),
+        dim: o.dim,
+        white: o.white,
+        held: held.and_then(|(src, a)| Some((e.frames.held.get(&src)?.clone(), a))),
+    });
+}
+
+/// The frame playback shows, as the clock counts it: the cut's frame, or while the whole
+/// scene plays, the scene's.
+pub fn play_frame(e: &Engine, s: &State) -> u32 {
+    match &s.cuts.fx {
+        Some(fx) if e.frames.play.as_ref().is_some_and(|p| p.scene.is_some()) => fx.index,
+        _ => s.frame,
+    }
+}
+
 /// When the frame playback shows now is due, on the timeline [`tick`] is given (when it
 /// should be on screen); None when not playing.
 pub fn play_due(e: &Engine) -> Option<Instant> {
-    let p = e.frames.play?;
+    let p = e.frames.play.as_ref()?;
     Some(p.t0 + Duration::from_secs_f64(p.n as f64 / p.fps.max(1) as f64))
 }
 
@@ -1221,13 +2570,22 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
     }
     let mut at: Vec<Instant> = Vec::new();
     if s.playing {
-        at.push(match f.play {
+        at.push(match &f.play {
             Some(p) => p.t0 + Duration::from_secs_f64((p.n + 1) as f64 / p.fps.max(1) as f64),
             None => now,
         });
     }
+    if let Some(fl) = &f.flip {
+        at.push(fl.next);
+    }
     if let Some((_, _, t)) = &f.opacity {
         at.push(*t + OPACITY_SETTLES);
+    }
+    if let Some((_, t)) = &f.group_opacity {
+        at.push(*t + OPACITY_SETTLES);
+    }
+    if masks_due(e, s) && !s.playing {
+        at.push(gpu::quiet_at(e));
     }
     // decoding ahead: its results are picked up at the next tick; while playing that's the next
     // frame's own (no extra wakes between frames), otherwise every few milliseconds
@@ -1281,7 +2639,7 @@ pub fn picture<'a>(e: &'a mut Engine, s: &State) -> Option<(&'a [u8], [u32; 4])>
     f.showed = false;
     let whole = [0, 0, w, h];
     let full = std::mem::take(&mut f.full);
-    let entries = if s.onion && !s.playing {
+    let entries = if overlays_on(s) {
         onion_entries(s)
     } else {
         Vec::new()
@@ -1318,3 +2676,6 @@ pub fn picture<'a>(e: &'a mut Engine, s: &State) -> Option<(&'a [u8], [u32; 4])>
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod layer_tests;

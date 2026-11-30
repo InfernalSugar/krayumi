@@ -7,19 +7,26 @@
 //! What it changes lives in [`State::together`]; its buttons push the together part's
 //! actions ([`ops`]), which the engine carries out.
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::Style;
-use pencilpilot_ui::theme::{alpha, hex};
-use pencilpilot_ui::ui::{Frame, Kind, Rect, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::together::{Row, member_colour, ops};
 use crate::state::{Action, State};
+
+// (the theme's colours: light or dark, as Settings says)
+fn lilac() -> [f32; 4] {
+    krayumi_ui::theme::current().lilac
+}
+fn subtle() -> [f32; 4] {
+    krayumi_ui::theme::current().subtle
+}
 
 const NAME: &str = "together/dialog";
 const WIDTH: f32 = 460.0;
 const PAD: f32 = 18.0;
 const GAP: f32 = 12.0;
-const SUBTLE: [f32; 4] = hex(0x5E5D63);
 const CHAT_W: f32 = 280.0;
 /// the chat's lines shown at most
 const CHAT_LINES: usize = 8;
@@ -82,7 +89,7 @@ fn small(f: &mut Frame, text: &str, color: [f32; 4], h: f32) {
 }
 
 fn lines_h(f: &mut Frame, text: &str, w: f32) -> f32 {
-    f.lay_out(text, &Style::body(13.0, SUBTLE).weight(600), Some(w))
+    f.lay_out(text, &Style::body(13.0, subtle()).weight(600), Some(w))
         .height
 }
 
@@ -147,7 +154,7 @@ fn start(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     let t = f.theme();
     let w = f.remaining().w;
     title(f, "Draw together");
-    small(f, "Your name", SUBTLE, 16.0);
+    small(f, "Your name", subtle(), 16.0);
     let mut name = s.together.name.clone();
     if f.text_field("together/name", &mut name, "What others see", w)
         .changed
@@ -155,7 +162,7 @@ fn start(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         s.together.name = name.chars().take(24).collect();
     }
     small(f, "Start a session", t.ink, 18.0);
-    small(f, "You host; friends join with your code.", SUBTLE, 16.0);
+    small(f, "You host; friends join with your code.", subtle(), 16.0);
     let busy = s.together.busy;
     f.row(44.0, |f| {
         let kind = if busy { Kind::Secondary } else { Kind::Primary };
@@ -177,7 +184,7 @@ fn start(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             s.together.code = code.clone();
         }
     });
-    small(f, START_NOTE, SUBTLE, 16.0);
+    small(f, START_NOTE, subtle(), 16.0);
     if busy {
         small(f, "Connecting…", t.ink, 16.0);
     }
@@ -207,7 +214,7 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         } else {
             "You’re in. Anyone with this code can join too:"
         },
-        SUBTLE,
+        subtle(),
         16.0,
     );
     let copied = s.together.copied;
@@ -266,7 +273,7 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             }
         });
     }
-    small(f, LIVE_NOTE, SUBTLE, 16.0);
+    small(f, LIVE_NOTE, subtle(), 16.0);
     if !s.together.error.is_empty() {
         let e = s.together.error.clone();
         small(f, &e, t.coral, 16.0);
@@ -289,7 +296,7 @@ fn layer_row(f: &mut Frame, r: &Row, actions: &mut Vec<Action>) {
     let t = f.theme();
     let line = |f: &mut Frame, text: &str, sub: &str| {
         let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
-        let o = f.lay_out(sub, &Style::body(12.0, SUBTLE), None);
+        let o = f.lay_out(sub, &Style::body(12.0, subtle()), None);
         let rr = f.remaining();
         f.put_text(&l, rr.x, rr.y + (rr.h - l.height) / 2.0);
         f.put_text(&o, rr.x + l.width + 8.0, rr.y + (rr.h - o.height) / 2.0);
@@ -365,7 +372,7 @@ fn small_tag(f: &mut Frame, text: &str) {
     let t = f.theme();
     let l = f.lay_out(text, &Style::body(12.0, t.ink).weight(600), None);
     let r = f.alloc(l.width + 20.0, 26.0);
-    f.put(Quad::rect(r.x, r.y, r.w, r.h, hex(0xD9D2FF)).radius(13.0));
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, lilac()).radius(13.0));
     f.put_text(&l, r.x + 10.0, r.y + (r.h - l.height) / 2.0);
 }
 
@@ -471,7 +478,7 @@ fn chat(f: &mut Frame, card: Rect, s: &mut State) {
         for (i, c) in s.together.chat[from..].iter().enumerate() {
             let y = r.y + 40.0 + i as f32 * line_h;
             let (who, colour) = if c.system {
-                (String::new(), SUBTLE)
+                (String::new(), subtle())
             } else if c.mine {
                 ("You ".to_string(), member_colour(&c.from))
             } else {
@@ -480,7 +487,7 @@ fn chat(f: &mut Frame, card: Rect, s: &mut State) {
             let a = f.lay_out(&who, &Style::body(13.0, colour).weight(700), None);
             let b = f.lay_out(
                 &c.text,
-                &Style::body(13.0, if c.system { SUBTLE } else { t.ink }),
+                &Style::body(13.0, if c.system { subtle() } else { t.ink }),
                 None,
             );
             let start = f.here();
@@ -510,20 +517,20 @@ mod tests {
     use crate::shell::engine::together::{Access, ChatLine, CursorView, net::Info};
     use crate::state::Workspace;
 
-    fn member(id: char, name: &str) -> pencilpilot_share::Member {
-        let key = pencilpilot_share::SecretKey::generate();
+    fn member(id: char, name: &str) -> krayumi_share::Member {
+        let key = krayumi_share::SecretKey::generate();
         let _ = id;
-        pencilpilot_share::Member {
+        krayumi_share::Member {
             id: key.public().to_string(),
             name: name.into(),
-            addr: pencilpilot_share::EndpointAddr::new(key.public()),
+            addr: krayumi_share::EndpointAddr::new(key.public()),
         }
     }
 
     /// The dialog, the chat and cursors in their states, drawn off-screen (no window):
     /// `PP_SHOTS` = where.
     #[test]
-    #[ignore = "pictures: PP_SHOTS=dir cargo test -p pencilpilot-native -- --ignored together_pictures"]
+    #[ignore = "pictures: PP_SHOTS=dir cargo test -p krayumi-native -- --ignored together_pictures"]
     fn together_pictures() {
         let dir = std::env::var("PP_SHOTS").expect("PP_SHOTS");
         let base = || {

@@ -1,0 +1,83 @@
+name: Native app
+
+# The native app's Linux packages (the beta): an AppImage (it updates itself from
+# krayumi.com/updates/native-beta) and a .deb, built on the oldest supported Ubuntu,
+# opened to check they run, and kept as the run's files (Krayumi-native-Linux) for the
+# Native release workflow to publish. Signed for the updater when TAURI_SIGNING_PRIVATE_KEY is
+# set (the current app's release key).
+
+on:
+  pull_request:
+    paths:
+      - apps/native/**
+      - crates/**
+      - third_party/**
+      - Cargo.lock
+      - .github/workflows/native.yml
+  push:
+    branches: [dev]
+    paths:
+      - apps/native/**
+      - crates/**
+      - third_party/**
+      - Cargo.lock
+      - .github/workflows/native.yml
+  workflow_dispatch:
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Native app (Linux)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      # (sound goes through ALSA; dpkg-deb and file for the packages)
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev dpkg-dev file
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: native-release
+      - run: cargo build --release --locked -p krayumi-native
+      - name: appimagetool
+        run: |
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          echo "APPIMAGETOOL=$PWD/appimagetool" >> "$GITHUB_ENV"
+          # (no FUSE on the runners)
+          echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Rhubarb for lip-sync (MIT; apps/studio/src-tauri/rhubarb/LICENSE.md), into the packages
+      - run: node apps/studio/scripts/fetch-rhubarb.mjs
+      - name: Package
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: apps/native/packaging/linux/package.sh out
+      # the packages run: the AppImage and the installed .deb say their version (no window:
+      # the runners have no display)
+      - name: They run
+        run: |
+          version=$(target/release/krayumi --version | awk '{print $NF}')
+          app=$(ls out/*.AppImage)
+          file "$app"
+          test "$("$app" --version | awk '{print $NF}')" = "$version"
+          deb=$(ls out/*.deb)
+          dpkg-deb -I "$deb"
+          dpkg-deb -c "$deb" | grep -E '^-rwx.* \./usr/bin/krayumi-beta$'
+          sudo apt-get install -y "./$deb"
+          test "$(krayumi-beta --version | awk '{print $NF}')" = "$version"
+          # (signed when the release key is there: not in a fork's pull request)
+          ls -la out/*.sig 2>/dev/null || echo "not signed (no TAURI_SIGNING_PRIVATE_KEY)"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: Krayumi-native-Linux
+          path: |
+            out/*.AppImage
+            out/*.AppImage.sig
+            out/*.deb

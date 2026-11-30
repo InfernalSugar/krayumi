@@ -4,7 +4,13 @@
 	 * back. It draws as the canvas does (designed size, full opacity, its texture).
 	 */
 	import { brushFromSource, loadEngine, PaintCanvas } from './brushes';
-	import { strandsOn, styleStrokes, type BrushTexture } from './brush-textures';
+	import {
+		onTextures,
+		stampOn,
+		strandsOn,
+		styleStrokes,
+		type BrushTexture
+	} from './brush-textures';
 
 	let {
 		myb,
@@ -52,20 +58,36 @@
 		const paint = new PaintCanvas(W, H);
 		try {
 			styleStrokes(paint, tex, new Map());
-			paint.beginStroke();
-			const steps = Math.round(W / 3.5);
-			// keep big brushes inside the picture
-			const r = Math.min(H * 0.3, brush.radius() * 1.5 * wide);
-			const amp = Math.max(4, H / 2 - r - 6);
-			const m = Math.min(20, W * 0.1) + r;
-			for (let i = 0; i <= steps; i++) {
-				const t = i / steps;
-				const x = m + t * (W - 2 * m);
-				const y = H / 2 + Math.sin(t * Math.PI * 2) * amp * 0.75;
-				const pressure = 0.08 + 0.92 * Math.sin(t * Math.PI); // light → firm → light
-				paint.strokeTo(brush, x, y, pressure, 0, 0, 0.012);
+			if (stampOn(tex)) {
+				// a stamp: a few taps along the row, growing (a short drag sizes and turns each)
+				const n = small ? 3 : 4;
+				for (let k = 0; k < n; k++) {
+					const x = (W * (k + 0.5)) / n;
+					const size = Math.min(H * 0.42, W / n / 2.2) * (0.65 + (0.35 * k) / Math.max(1, n - 1));
+					const a = -0.5 + k * 0.45;
+					paint.beginStroke();
+					for (let i = 0; i <= 6; i++) {
+						const d = (size * i) / 6;
+						paint.strokeTo(brush, x + Math.cos(a) * d, H / 2 + Math.sin(a) * d, 1, 0, 0, 0.01);
+					}
+					paint.endStroke(brush);
+				}
+			} else {
+				paint.beginStroke();
+				const steps = Math.round(W / 3.5);
+				// keep big brushes inside the picture
+				const r = Math.min(H * 0.3, brush.radius() * 1.5 * wide);
+				const amp = Math.max(4, H / 2 - r - 6);
+				const m = Math.min(20, W * 0.1) + r;
+				for (let i = 0; i <= steps; i++) {
+					const t = i / steps;
+					const x = m + t * (W - 2 * m);
+					const y = H / 2 + Math.sin(t * Math.PI * 2) * amp * 0.75;
+					const pressure = 0.08 + 0.92 * Math.sin(t * Math.PI); // light → firm → light
+					paint.strokeTo(brush, x, y, pressure, 0, 0, 0.012);
+				}
+				paint.endStroke(brush);
 			}
-			paint.endStroke(brush);
 			paint.flush();
 			const px = new Uint8ClampedArray(memory.buffer, paint.rgbaPtr(), W * H * 4).slice();
 			el?.getContext('2d')?.putImageData(new ImageData(px, W, H), 0, 0);
@@ -77,7 +99,11 @@
 	}
 
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	// (drawn again when a library picture the brush uses arrives)
+	let pictures = $state(0);
+	$effect(() => onTextures(() => pictures++));
 	$effect(() => {
+		void pictures;
 		const args = [
 			myb,
 			texture ? $state.snapshot(texture) : null,

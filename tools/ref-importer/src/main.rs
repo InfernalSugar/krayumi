@@ -1,4 +1,4 @@
-//! Reference importer for PencilPilot (see docs/planning/adr/0003-reference-images.md).
+//! Reference importer for Krayumi (see docs/planning/adr/0003-reference-images.md).
 //!
 //! ```text
 //! cargo run -p ref-importer -- fetch <category> <query> [--type photo|illustration|vector] [--count N]
@@ -104,7 +104,7 @@ fn http() -> &'static ureq::Agent {
         ureq::Agent::config_builder()
             .timeout_connect(Some(Duration::from_secs(10)))
             .timeout_global(Some(Duration::from_secs(45)))
-            .user_agent("pencilpilot-ref-importer")
+            .user_agent("krayumi-ref-importer")
             .build()
             .into()
     })

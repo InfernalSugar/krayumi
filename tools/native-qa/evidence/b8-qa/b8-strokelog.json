@@ -1,0 +1,94 @@
+{
+  "appended_after_files_own": true,
+  "clear_layer": {
+    "after_clear": 4,
+    "current_app": "StrokeLog.clear(layer) takes the layer's strokes out",
+    "film_strokes_before": 4
+  },
+  "drawings_are_file_drawings": true,
+  "layers_are_file_ids": true,
+  "painted": 4,
+  "second_file": 4,
+  "strokes": [
+    {
+      "brushId": "deevad-liner",
+      "clone": null,
+      "drawing": 1,
+      "eraser": false,
+      "keys": [
+        "brushId",
+        "color",
+        "drawing",
+        "eraser",
+        "layer",
+        "opacity",
+        "points",
+        "size"
+      ],
+      "layer": 4,
+      "point0": {
+        "pressure": 0.800000011920929,
+        "t": 0.0,
+        "x": 20.0,
+        "y": 20.0
+      },
+      "points": 21
+    },
+    {
+      "brushId": "deevad-large-hard-eraser",
+      "clone": null,
+      "drawing": 1,
+      "eraser": true,
+      "keys": [
+        "brushId",
+        "color",
+        "drawing",
+        "eraser",
+        "layer",
+        "opacity",
+        "points",
+        "size"
+      ],
+      "layer": 4,
+      "point0": {
+        "pressure": 0.800000011920929,
+        "t": 12.0,
+        "x": 20.0,
+        "y": 280.0
+      },
+      "points": 21
+    },
+    {
+      "brushId": "deevad-liner",
+      "clone": {
+        "all": false,
+        "dx": -100.0,
+        "dy": -100.0,
+        "heal": false
+      },
+      "drawing": 1,
+      "eraser": false,
+      "keys": [
+        "brushId",
+        "clone",
+        "color",
+        "drawing",
+        "eraser",
+        "layer",
+        "opacity",
+        "points",
+        "size"
+      ],
+      "layer": 4,
+      "point0": {
+        "pressure": 0.800000011920929,
+        "t": 25.5,
+        "x": 200.0,
+        "y": 200.0
+      },
+      "points": 11
+    }
+  ],
+  "strokes_saved": 3,
+  "undone": 1
+}

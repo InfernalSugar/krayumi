@@ -1,4 +1,4 @@
-//! PencilPilot grading engine (grader v1, milestone M3).
+//! Krayumi grading engine (grader v1, milestone M3).
 //!
 //! Pure image maths, no I/O and no AI/ML (ADR-0002): takes the student's
 //! drawing and the reference as grayscale bitmaps of the same size and
