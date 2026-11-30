@@ -7,6 +7,7 @@
 pub mod adjust_ui;
 pub mod brushes_ui;
 pub mod canvas;
+pub mod creator;
 pub mod dialog;
 pub mod dialogs;
 pub mod engine;

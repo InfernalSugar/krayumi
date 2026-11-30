@@ -261,9 +261,32 @@ fn tab_bar(f: &mut Frame, r: Rect, tabs: &[(&str, Content)], picked: &mut usize,
     let t = f.theme();
     f.put(Quad::rect(r.x, r.y, r.w, r.h, tablist()).radius(14.0));
     let n = tabs.len() as f32;
-    let w = (r.w - 8.0 - 4.0 * (n - 1.0)) / n;
+    let room = r.w - 8.0 - 4.0 * (n - 1.0);
+    // each tab as wide as its name and an equal share of what's left; smaller type when
+    // the names don't fit at 13 px (six tabs in a narrow panel)
+    let pad = 12.0;
+    let widths = |f: &mut Frame, size: f32| -> Vec<f32> {
+        tabs.iter()
+            .map(|(l, _)| {
+                f.lay_out(l, &Style::body(size, t.ink).weight(600), None)
+                    .width
+            })
+            .collect()
+    };
+    let mut size = 13.0;
+    let mut text = widths(f, size);
+    let sum: f32 = text.iter().sum();
+    if sum + pad * n > room {
+        size = (13.0 * (room - pad * n) / sum).clamp(10.0, 13.0);
+        text = widths(f, size);
+    }
+    let sum: f32 = text.iter().sum();
+    let extra = ((room - sum) / n).max(0.0);
+    let mut x = r.x + 4.0;
     for (i, (label, _)) in tabs.iter().enumerate() {
-        let tr = Rect::new(r.x + 4.0 + i as f32 * (w + 4.0), r.y + 4.0, w, 36.0);
+        let w = text[i] + extra;
+        let tr = Rect::new(x, r.y + 4.0, w, 36.0);
+        x += w + 4.0;
         hit!(s, tr, "tab/{i}");
         let res = f.interact(id(&format!("panel/tab/{i}")), tr);
         if res.clicked {
@@ -276,7 +299,7 @@ fn tab_bar(f: &mut Frame, r: Rect, tabs: &[(&str, Content)], picked: &mut usize,
             f.put(Quad::rect(tr.x, tr.y, tr.w, tr.h, alpha(t.card, 0.5)).radius(10.0));
         }
         let fg = if on { t.ink } else { tab_fg() };
-        let laid = f.lay_out(label, &Style::body(13.0, fg).weight(600), None);
+        let laid = f.lay_out(label, &Style::body(size, fg).weight(600), None);
         f.put_text(
             &laid,
             tr.x + (tr.w - laid.width) / 2.0,
@@ -2620,6 +2643,92 @@ mod tests {
         panic!("no {entry}");
     }
 
+    /// The brush creator: its sample stroke comes, the try-it canvas paints, Save keeps the
+    /// brush and picks it.
+    #[test]
+    fn the_brush_creator_previews_tries_and_saves() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        crate::paths::TEST_HOME
+            .with(|x| *x.borrow_mut() = Some(crate::paths::test_root().join("creator-ui")));
+        let win = Rect::new(0.0, 0.0, W, H);
+        let pass = |h: &mut Harness| {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::creator::window(f, win, s));
+        };
+        let at = |h: &Harness, name: &str| -> Rect {
+            h.s.panel
+                .picker
+                .creator
+                .as_ref()
+                .unwrap()
+                .hits
+                .iter()
+                .find(|(n, _)| n == name)
+                .unwrap_or_else(|| panic!("{name} isn't drawn"))
+                .1
+        };
+        h.s.panel.picker.creator = Some(crate::shell::creator::Creator::new(Some("deevad-liner")));
+        let t0 = std::time::Instant::now();
+        loop {
+            pass(&mut h);
+            let c = h.s.panel.picker.creator.as_ref().expect("still open");
+            if c.preview_inked().is_some() || t0.elapsed().as_secs() > 20 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let inked = h.s.panel.picker.creator.as_ref().unwrap().preview_inked();
+        assert!(
+            inked.is_some_and(|n| n > 300),
+            "the sample stroke: {inked:?}"
+        );
+        // a stroke on the try-it canvas
+        let pad = at(&h, "creator/pad");
+        h.ui.pointer_moved(pad.x + 40.0, pad.y + pad.h / 2.0);
+        pass(&mut h);
+        h.ui.pointer_button(true);
+        pass(&mut h);
+        for k in 1..30 {
+            h.ui.pointer_moved(
+                pad.x + 40.0 + k as f32 * 10.0,
+                pad.y + pad.h / 2.0 + (k as f32 * 0.4).sin() * 30.0,
+            );
+            pass(&mut h);
+        }
+        h.ui.pointer_button(false);
+        pass(&mut h);
+        let painted = h.s.panel.picker.creator.as_ref().unwrap().pad_inked();
+        assert!(painted > 200, "the try-it canvas: {painted}");
+        h.save("brush-creator-shape");
+        // another group
+        let g = at(&h, "creator/group/4");
+        h.ui.pointer_moved(g.x + 20.0, g.y + 10.0);
+        pass(&mut h);
+        h.ui.pointer_button(true);
+        pass(&mut h);
+        h.ui.pointer_button(false);
+        pass(&mut h);
+        pass(&mut h);
+        assert_eq!(h.s.panel.picker.creator.as_ref().unwrap().group, 4);
+        h.save("brush-creator");
+        // Save
+        let b = at(&h, "creator/save");
+        h.ui.pointer_moved(b.x + b.w / 2.0, b.y + b.h / 2.0);
+        pass(&mut h);
+        h.ui.pointer_button(true);
+        pass(&mut h);
+        h.ui.pointer_button(false);
+        pass(&mut h);
+        assert!(h.s.panel.picker.creator.is_none(), "closed");
+        assert!(
+            crate::shell::engine::brushes::is_custom(&h.s.brush_id),
+            "the new brush is in use: {}",
+            h.s.brush_id
+        );
+    }
+
     #[test]
     fn tabs_follow_the_workspace() {
         let names = |w| tabs_for(w).iter().map(|t| t.0).collect::<Vec<_>>();
@@ -2669,6 +2778,7 @@ mod tests {
             return;
         };
         assert!(!h.pass(), "nothing changed: nothing drawn");
+        h.save("panel-animate");
         // the pointer over the card where nothing reacts
         let card = layout::regions(W, H, Workspace::Animate).panel;
         h.ui.pointer_moved(card.x + 8.0, card.bottom() - 8.0);
@@ -2865,7 +2975,10 @@ mod tests {
         let (mx, my) = h.s.panel.picker.menu_at;
         assert!(mx + 160.0 <= W, "the menu stays in the window: {mx}");
         let items = crate::shell::brushes_ui::menu_items(&h.s, "deevad-4h-pencil");
-        assert_eq!(items, ["Add to favourites", "Duplicate"]);
+        assert_eq!(
+            items,
+            ["Add to favourites", "Adjust and save as mine…", "Duplicate"]
+        );
         h.click_at(mx + 30.0, entry_y(my, &items, "Add to favourites"));
         assert!(!h.ui.overlay_open(), "picking closed it");
         assert_eq!(h.s.settings.favourite_brushes, ["deevad-4h-pencil"]);

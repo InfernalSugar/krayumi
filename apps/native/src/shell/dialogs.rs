@@ -107,6 +107,8 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     versions(f, win, s);
     project_settings(f, win, s);
     crate::shell::scenes_ui::window(f, win, s);
+    crate::shell::creator::window(f, win, s);
+    crate::shell::creator::texture_window(f, win, s);
 }
 
 // ---- New project ----

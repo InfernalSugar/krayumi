@@ -339,6 +339,14 @@ pub fn set_texture_of(id: &str, t: Option<Texture>) {
     keep(vec![textures_file(&s)]);
 }
 
+/// Every kept picture (tips and grains), oldest first.
+pub fn pictures() -> Vec<Arc<Picture>> {
+    store()
+        .lock()
+        .map(|s| s.pictures.clone())
+        .unwrap_or_default()
+}
+
 /// A kept picture by its id.
 pub fn picture(id: &str) -> Option<Arc<Picture>> {
     store()
