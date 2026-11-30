@@ -1,0 +1,18 @@
+{
+  "canvas_at_crossing": [
+    0,
+    0,
+    255
+  ],
+  "film_frames": 63,
+  "film_last_frame_at_crossing": [
+    0,
+    0,
+    255
+  ],
+  "film_lines_frame_at_crossing": [
+    250,
+    0,
+    0
+  ]
+}

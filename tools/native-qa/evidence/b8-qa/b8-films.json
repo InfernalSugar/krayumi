@@ -1,0 +1,133 @@
+{
+  "GIF-live": {
+    "drawn_seconds": 2.605599999999999,
+    "frames_expected": 94,
+    "note": "Exported to /home/infernalsugar/Drive/Projects/pp-b8-qa/target/b8qa/out/work/films/film-1.gif",
+    "passes_ms": {
+      "max": 0.021,
+      "n": 15,
+      "over_33ms": 0,
+      "p50": 0.008,
+      "p99": 0.021
+    },
+    "probe": {
+      "codec_name": "gif",
+      "duration": "3.920000",
+      "height": 360,
+      "nb_read_frames": "23",
+      "r_frame_rate": "24000/1001",
+      "width": 640
+    },
+    "strokes": 6
+  },
+  "GIF-timelapse": {
+    "drawn_seconds": 2.605599999999999,
+    "frames_expected": 156,
+    "note": "Exported to /home/infernalsugar/Drive/Projects/pp-b8-qa/target/b8qa/out/work/films/film-0.gif",
+    "passes_ms": {
+      "max": 0.02,
+      "n": 3,
+      "over_33ms": 0,
+      "p50": 0.012,
+      "p99": 0.02
+    },
+    "probe": {
+      "codec_name": "gif",
+      "duration": "6.500000",
+      "height": 180,
+      "nb_read_frames": "6",
+      "r_frame_rate": "29/12",
+      "width": 320
+    },
+    "strokes": 6
+  },
+  "MP4-live": {
+    "drawn_seconds": 2.605599999999999,
+    "frames_expected": 94,
+    "note": "Exported to /home/infernalsugar/Drive/Projects/pp-b8-qa/target/b8qa/out/work/films/film-1.mp4",
+    "passes_ms": {
+      "max": 0.047,
+      "n": 10,
+      "over_33ms": 0,
+      "p50": 0.022,
+      "p99": 0.047
+    },
+    "probe": {
+      "codec_name": "h264",
+      "duration": "3.916667",
+      "height": 360,
+      "nb_read_frames": "94",
+      "r_frame_rate": "24/1",
+      "width": 640
+    },
+    "strokes": 6
+  },
+  "MP4-timelapse": {
+    "drawn_seconds": 2.605599999999999,
+    "frames_expected": 156,
+    "note": "Exported to /home/infernalsugar/Drive/Projects/pp-b8-qa/target/b8qa/out/work/films/film-0.mp4",
+    "passes_ms": {
+      "max": 0.032,
+      "n": 7,
+      "over_33ms": 0,
+      "p50": 0.022,
+      "p99": 0.032
+    },
+    "probe": {
+      "codec_name": "h264",
+      "duration": "6.500000",
+      "height": 180,
+      "nb_read_frames": "156",
+      "r_frame_rate": "24/1",
+      "width": 320
+    },
+    "strokes": 6
+  },
+  "WebM-live": {
+    "drawn_seconds": 2.605599999999999,
+    "frames_expected": 94,
+    "note": "Exported to /home/infernalsugar/Drive/Projects/pp-b8-qa/target/b8qa/out/work/films/film-1.webm",
+    "passes_ms": {
+      "max": 0.039,
+      "n": 32,
+      "over_33ms": 0,
+      "p50": 0.02,
+      "p99": 0.039
+    },
+    "probe": {
+      "codec_name": "vp9",
+      "duration": "3.917000",
+      "height": 360,
+      "nb_read_frames": "94",
+      "r_frame_rate": "24/1",
+      "width": 640
+    },
+    "strokes": 6
+  },
+  "WebM-timelapse": {
+    "drawn_seconds": 2.605599999999999,
+    "frames_expected": 156,
+    "note": "Exported to /home/infernalsugar/Drive/Projects/pp-b8-qa/target/b8qa/out/work/films/film-0.webm",
+    "passes_ms": {
+      "max": 0.035,
+      "n": 29,
+      "over_33ms": 0,
+      "p50": 0.018,
+      "p99": 0.035
+    },
+    "probe": {
+      "codec_name": "vp9",
+      "duration": "6.500000",
+      "height": 180,
+      "nb_read_frames": "156",
+      "r_frame_rate": "24/1",
+      "width": 320
+    },
+    "strokes": 6
+  },
+  "cancel": {
+    "file_left": false,
+    "note": "Cancelled."
+  },
+  "pictures": 6
+}

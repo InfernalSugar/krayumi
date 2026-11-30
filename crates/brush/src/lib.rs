@@ -106,6 +106,12 @@ impl DrawingCopy {
         DrawingCopy(TileMap::new())
     }
 
+    /// A picture's pixels (straight-alpha sRGB RGBA8, `w`×`h`) as a drawing's tiles, made
+    /// anywhere (off the window's thread, on every core): for [`Painter::put_drawing_copy`].
+    pub fn from_rgba(w: u32, h: u32, rgba: &[u8]) -> Option<DrawingCopy> {
+        rgba_tiles(w as usize, h as usize, rgba).map(DrawingCopy)
+    }
+
     /// A drawing's decoded tiles (as a frame store decodes them) as a copy.
     pub fn from_decoded(tiles: Vec<((i32, i32), DecodedTile)>) -> DrawingCopy {
         DrawingCopy(tiles.into_iter().map(|(k, t)| (k, t.0)).collect())
@@ -4086,37 +4092,7 @@ impl Painter {
     /// Tiles for a canvas-size straight-alpha sRGB RGBA8 picture (None: wrong size).
     #[allow(clippy::needless_range_loop)]
     fn picture_tiles(&self, rgba: &[u8]) -> Option<TileMap> {
-        let (w, h) = (self.width as usize, self.height as usize);
-        if rgba.len() != w * h * 4 {
-            return None;
-        }
-        let ts = TILE_SIZE;
-        let mut tiles = TileMap::new();
-        for ty in 0..h.div_ceil(ts) {
-            for tx in 0..w.div_ceil(ts) {
-                let mut t = empty_tile();
-                let mut any = false;
-                for py in 0..ts {
-                    for px in 0..ts {
-                        let (x, y) = (tx * ts + px, ty * ts + py);
-                        if x >= w || y >= h {
-                            continue;
-                        }
-                        let i = (y * w + x) * 4;
-                        if rgba[i + 3] == 0 {
-                            continue;
-                        }
-                        let c = [rgba[i], rgba[i + 1], rgba[i + 2]].map(|v| v as f32 / 255.0);
-                        t[py][px] = premul_fix15(c, rgba[i + 3] as f32 / 255.0);
-                        any = true;
-                    }
-                }
-                if any {
-                    tiles.insert((tx as i32, ty as i32), t);
-                }
-            }
-        }
-        Some(tiles)
+        rgba_tiles(self.width as usize, self.height as usize, rgba)
     }
 
     fn add_pixels_layer(&mut self, name: String, rgba: &[u8], imported: bool) -> u32 {
@@ -9592,4 +9568,51 @@ mod tests {
         q.flush();
         assert_eq!(p.rgba(), q.rgba());
     }
+}
+
+/// A picture's pixels (straight-alpha sRGB RGBA8, `w`×`h`) as tiles (those with paint), a
+/// row of tiles on each core natively.
+fn rgba_tiles(w: usize, h: usize, rgba: &[u8]) -> Option<TileMap> {
+    if rgba.len() != w * h * 4 {
+        return None;
+    }
+    let ts = TILE_SIZE;
+    let row = |ty: usize| -> Vec<(TileKey, Box<TilePixels>)> {
+        let mut out = Vec::new();
+        for tx in 0..w.div_ceil(ts) {
+            let mut t = empty_tile();
+            let mut any = false;
+            for (py, trow) in t.iter_mut().enumerate() {
+                let y = ty * ts + py;
+                if y >= h {
+                    break;
+                }
+                for (px, out) in trow.iter_mut().enumerate() {
+                    let x = tx * ts + px;
+                    if x >= w {
+                        break;
+                    }
+                    let i = (y * w + x) * 4;
+                    if rgba[i + 3] == 0 {
+                        continue;
+                    }
+                    let c = [rgba[i], rgba[i + 1], rgba[i + 2]].map(|v| v as f32 / 255.0);
+                    *out = premul_fix15(c, rgba[i + 3] as f32 / 255.0);
+                    any = true;
+                }
+            }
+            if any {
+                out.push(((tx as i32, ty as i32), t));
+            }
+        }
+        out
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let rows: Vec<Vec<(TileKey, Box<TilePixels>)>> = {
+        use rayon::prelude::*;
+        (0..h.div_ceil(ts)).into_par_iter().map(row).collect()
+    };
+    #[cfg(target_arch = "wasm32")]
+    let rows: Vec<Vec<(TileKey, Box<TilePixels>)>> = (0..h.div_ceil(ts)).map(row).collect();
+    Some(rows.into_iter().flatten().collect())
 }

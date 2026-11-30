@@ -1,0 +1,9 @@
+{
+  "current_app": {
+    "dialog": "dialogueText(cut.dialogue, from, from + frames)",
+    "toEnd": "cutLength <= 1"
+  },
+  "dialog_prefilled": "",
+  "dialogue_note": "Hi there.",
+  "to_end_default": false
+}

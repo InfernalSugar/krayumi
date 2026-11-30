@@ -1,0 +1,75 @@
+{
+ "idle": {
+  "adjustOpen": false,
+  "framesDrawnWhileResting4s": 0,
+  "cpuSecondsWhileResting4s": 0.0,
+  "state": {
+   "tool": "Brush"
+  },
+  "load": "0.58 1.22 1.74 1/1870 1480310",
+  "seconds": 13.0
+ },
+ "idle_adjust": {
+  "adjustOpen": true,
+  "framesDrawnWhileResting4s": 0,
+  "cpuSecondsWhileResting4s": 3.99,
+  "state": {
+   "tool": "Brush"
+  },
+  "load": "0.72 1.23 1.73 1/1855 1480402",
+  "seconds": 12.7
+ },
+ "rest4k": {
+  "doc": [
+   3840,
+   2160
+  ],
+  "afterRest": {
+   "firstFrameMs": [
+    6.2,
+    168.1,
+    0.7,
+    0.6,
+    0.8,
+    0.8,
+    0.7,
+    0.9
+   ],
+   "worstIn400msMs": [
+    7.9,
+    168.1,
+    7.9,
+    7.7,
+    7.7,
+    7.7,
+    7.8,
+    7.6
+   ]
+  },
+  "noRest": {
+   "firstFrameMs": [
+    0.6,
+    0.6,
+    0.8,
+    0.6,
+    0.6,
+    0.6,
+    0.5,
+    0.6
+   ],
+   "worstIn400msMs": [
+    7.9,
+    7.9,
+    7.8,
+    7.7,
+    7.7,
+    7.7,
+    175.7,
+    7.9
+   ]
+  },
+  "budgetMs": 10.06,
+  "load": "2.04 1.48 1.73 1/1815 1481122",
+  "seconds": 42.7
+ }
+}

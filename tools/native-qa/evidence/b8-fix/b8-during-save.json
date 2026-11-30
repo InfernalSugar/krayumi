@@ -1,0 +1,24 @@
+{
+  "after": {
+    "engine_in_file": 1,
+    "file_pictures": 1,
+    "file_strokes": 2,
+    "log_after": 1
+  },
+  "next_save": {
+    "file_strokes": 4,
+    "note": "",
+    "ok": true,
+    "painted_in_all": 4
+  },
+  "save_was_running": true,
+  "then_a_picture_and_save": {
+    "note": "",
+    "ok": true
+  },
+  "then_a_timelapse_film": "Exported to /home/infernalsugar/Drive/Projects/pp-b8/target/b8fix/work/during-save/film.mp4",
+  "while_saving": {
+    "pictures_taken": 1,
+    "strokes_in_log": 2
+  }
+}

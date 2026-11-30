@@ -289,6 +289,10 @@ pub struct Sounds {
     pub shift: f64,
     /// a play begun: when its sound starts, once the mixer says
     starting: Option<Arc<Started>>,
+    /// sound files added here (not in the project's file yet): name → bytes
+    pub added: HashMap<String, Arc<Vec<u8>>>,
+    /// clips added from a file, waiting for it to decode (on the timeline once it has)
+    pub adding: Vec<SoundClip>,
     /// for checks: when Play was asked for, the shift each play started with, and what the
     /// (silent) output played
     pub plays: Vec<Instant>,
@@ -302,6 +306,8 @@ impl Default for Sounds {
         Sounds {
             player: None,
             cache: HashMap::new(),
+            added: HashMap::new(),
+            adding: Vec::new(),
             peaks_rx,
             peaks_tx,
             peaks_due: HashSet::new(),
@@ -515,8 +521,9 @@ fn decode_files(e: &mut Engine, s: &State, files: Vec<String>) {
     for f in files {
         let slot = Arc::new(Slot::default());
         e.sound.cache.insert(f.clone(), slot.clone());
-        // (no path: read from the kept-open file now)
+        // (added here: its bytes; no path: read from the kept-open file now)
         let bytes = match &s.project.path {
+            _ if e.sound.added.contains_key(&f) => e.sound.added.get(&f).map(|b| b.to_vec()),
             Some(_) => None,
             None => e
                 .files
@@ -567,6 +574,43 @@ fn decode_files(e: &mut Engine, s: &State, files: Vec<String>) {
     if spawned.is_err() {
         e.sound.peaks_due.clear();
     }
+}
+
+/// The sound files the current app takes (its `AUDIO_TYPES`).
+pub const SOUND_TYPES: [&str; 9] = [
+    "wav", "mp3", "ogg", "oga", "opus", "m4a", "aac", "flac", "webm",
+];
+
+/// A sound file added to the open scene, starting on the frame shown (the current app's
+/// `addSounds`): kept with the project from the next save, decoded off the window's
+/// thread, an undo step (the timeline's).
+pub fn add_sound(e: &mut Engine, s: &mut State, name: &str, bytes: Vec<u8>) -> bool {
+    if bytes.is_empty() || bytes.len() > ppstudio::AUDIO_MAX {
+        s.project.note = format!("Couldn’t read {name} as sound.");
+        return false;
+    }
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, x)| x.to_ascii_lowercase())
+        .filter(|x| x.len() <= 5 && x.chars().all(|c| c.is_ascii_alphanumeric()))
+        .unwrap_or_else(|| "bin".into());
+    // (named as the project keeps a sound: by its bytes' hash, its type kept)
+    let key = format!("{}.{ext}", &blake3::hash(&bytes).to_hex()[..32]);
+    e.sound.added.insert(key.clone(), Arc::new(bytes));
+    let stem = name.rsplit_once('.').map_or(name, |(a, _)| a);
+    // (on the timeline once it's decoded: one that isn't sound never is, nor in its undo)
+    e.sound.adding.push(SoundClip {
+        name: stem.chars().take(60).collect(),
+        file: key.clone(),
+        start: s.sound.cut_start + s.frame as i64,
+        gain: 1.0,
+        muted: false,
+        frames: 0,
+        peaks: Arc::default(),
+        failed: None,
+    });
+    decode_files(e, s, vec![key]);
+    true
 }
 
 /// The decoding threads run below the window's priority.
@@ -679,6 +723,30 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     // another document: its scene's clips
     changed |= load_doc(e, s, now);
     let fps = s.fps.max(1);
+    // sounds added from a file: on the timeline once decoded (its waveform follows); one
+    // that couldn't be read as sound isn't kept (the current app adds only what it can
+    // decode)
+    let mut gone = Vec::new();
+    for c in std::mem::take(&mut e.sound.adding) {
+        match e.sound.cache.get(&c.file).and_then(|sl| sl.try_get()) {
+            None => e.sound.adding.push(c),
+            Some(Ok(pcm)) => {
+                let mut c = c;
+                c.frames = pcm.frames(fps);
+                s.sound.clips.push(c);
+                s.sound.from_file = true;
+                changed = true;
+            }
+            Some(Err(_)) => {
+                e.sound.added.remove(&c.file);
+                gone.push(c.name);
+            }
+        }
+    }
+    if !gone.is_empty() {
+        s.project.note = format!("Couldn’t read {} as sound.", gone.join(", "));
+        changed = true;
+    }
     // waveforms made
     while let Ok((file, at, peaks)) = e.sound.peaks_rx.try_recv() {
         e.sound.peaks_due.remove(&(file.clone(), at));

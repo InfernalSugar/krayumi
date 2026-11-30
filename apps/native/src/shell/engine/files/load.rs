@@ -380,6 +380,21 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
     let layer_ids = restore_layers(e, s, &m, &o, &file_ids);
     // every scene and cut, by the painter's layer ids
     let painter_of: HashMap<u32, u32> = layer_ids.iter().map(|(p, f)| (*f, *p)).collect();
+    // the mouth charts (lip-sync's), by the painter's ids
+    s.mouths = m
+        .timeline
+        .mouth_charts
+        .iter()
+        .filter_map(|c| {
+            let layer = *painter_of.get(&c.layer)?;
+            let shapes = c
+                .shapes
+                .iter()
+                .filter_map(|(k, d)| Some((k.clone(), id_of(d)?)))
+                .collect();
+            Some((layer, shapes))
+        })
+        .collect();
     // each layer's production stage, by the painter's ids
     s.stages = m
         .timeline
@@ -510,6 +525,9 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
             e.lines.plain.insert(*id);
         }
     }
+    // the timelapse's pictures are the file's; the stroke log too (nothing painted here yet)
+    e.timelapse.opened(m.timelapse.clone());
+    e.strokelog.done.clear();
     // the fonts the project keeps (its texts drawn with them)
     for f in &m.fonts {
         if e.tools.fonts.iter().any(|x| x.1 == f.file) {

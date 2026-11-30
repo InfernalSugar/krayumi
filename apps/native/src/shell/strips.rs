@@ -51,6 +51,7 @@ const KEY: &str = "M14.5 4a5 5 0 1 1-4.2 7.7L4 18v2h3v-2h2v-2h2l1.2-1.2 M16 8h0.
 const DIAMOND: &str = "M12 4l8 8-8 8-8-8Z";
 const DOT: &str = "M12 8a4 4 0 1 0 0.01 0Z";
 const CLEAR: &str = "M6 6l12 12 M18 6 6 18";
+const MOUTH: &str = "M3 12c3-4 15-4 18 0c-3 5-15 5-18 0Z M3 12h18";
 const FRAMES: &str = "M3 6h5v12H3Z M9.5 6h5v12h-5Z M16 6h5v12h-5Z";
 const EXTEND: &str = "M4 12h16 M16 8l4 4-4 4 M4 7v10";
 const REVERSE: &str = "M4 9h13l-3-3 M20 15H7l3 3";
@@ -1479,9 +1480,22 @@ fn sound_rows(
         if res.clicked {
             remove = Some(i);
         }
+        // lip-sync this sound (the current app's)
+        let lr = Rect::new(xr.x - 4.0 - 20.0, sy - 10.0, 20.0, 20.0);
+        let lname = format!("strips/sound-lipsync/{i}");
+        hit(s, &lname, lr);
+        let res = act(f, id(&lname), lr);
+        if res.hovered {
+            put(f, Quad::rect(lr.x, lr.y, lr.w, lr.h, RAISED).radius(6.0));
+            tooltip(f, id(&lname), "Lip-sync: mouths from this sound", lr);
+        }
+        f.icon(MOUTH, lr.x + 3.0, lr.y + 3.0, 14.0, RULER);
+        if res.clicked && c.failed.is_none() {
+            s.actions.push(Action::Other(format!("Lip-sync: open {i}")));
+        }
         // the name
         let nx = mr.right() + 6.0;
-        let room = xr.x - 6.0 - nx;
+        let room = lr.x - 6.0 - nx;
         let label = match &c.failed {
             Some(_) => format!("{} (can't play)", c.name),
             None => c.name.clone(),
@@ -1601,6 +1615,9 @@ fn ruler_menu(s: &State, frame: u32) -> Vec<M> {
     if !frames::cut_markers(s).is_empty() {
         v.push(item(ops::MARKERS, ""));
     }
+    // sound from a file, starting here
+    v.push(M::Sep);
+    v.push(item(crate::shell::engine::files::ADD_SOUND, ""));
     // the light table
     v.push(M::Sep);
     let pins = frames::light_table(s);

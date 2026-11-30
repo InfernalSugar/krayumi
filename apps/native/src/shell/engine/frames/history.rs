@@ -31,6 +31,8 @@ pub struct Snap {
     clips: Vec<SoundClip>,
     /// each layer's production stage
     stages: BTreeMap<u32, String>,
+    /// the mouth charts (lip-sync's, kept in the timeline)
+    mouths: std::collections::BTreeMap<u32, crate::shell::engine::lipsync::Chart>,
     /// the palettes (kept in the timeline, as the current app's)
     palettes: Vec<crate::shell::palettes::NamedPalette>,
     /// every scene and cut (the open one's slot out of date: `tracks` are its), which was
@@ -46,6 +48,7 @@ impl Snap {
         self.tracks == o.tracks
             && self.stages == o.stages
             && self.palettes == o.palettes
+            && self.mouths == o.mouths
             && self.rev == o.rev
             && self.loop_range == o.loop_range
             && self.clips.len() == o.clips.len()
@@ -90,6 +93,7 @@ fn snap(e: &Engine, s: &State) -> Snap {
         loop_range: s.sheet.loop_range,
         clips: s.sound.clips.clone(),
         stages: s.stages.clone(),
+        mouths: s.mouths.clone(),
         // (none yet: the one shown)
         palettes: if s.palettes.is_empty() {
             vec![(s.palette_name.clone(), s.palette.clone())]
@@ -193,6 +197,12 @@ fn step(e: &mut Engine, s: &mut State, redo: bool) -> bool {
     {
         e.lines.set_done(n, redo);
     }
+    for &n in notes
+        .iter()
+        .filter(|n| super::super::strokelog::StrokeLog::is_note(**n))
+    {
+        e.strokelog.set_done(n, redo);
+    }
     // (a step joined from several timeline changes, newest first: undo goes back to before
     // the oldest, redo on to after the newest)
     let found: Vec<(Snap, Snap)> = notes
@@ -277,6 +287,7 @@ fn put(e: &mut Engine, s: &mut State, to: &Snap) {
     s.sheet.loop_range = to.loop_range;
     s.stages = to.stages.clone();
     s.palettes = to.palettes.clone();
+    s.mouths = to.mouths.clone();
     crate::shell::palettes::show(s);
     // the clips as they were (their waveforms, made since, kept)
     let mut clips = to.clips.clone();

@@ -1,0 +1,75 @@
+{
+  "cancel": {
+    "after": [],
+    "nothing_written": true,
+    "rhubarb_running_before": [
+      1487860
+    ]
+  },
+  "chart": {
+    "A": 1,
+    "B": 19,
+    "C": 18,
+    "D": 17,
+    "E": 16,
+    "F": 15,
+    "G": 2,
+    "H": 3,
+    "X": 4
+  },
+  "chart_drawings_in_file": true,
+  "chart_redo": true,
+  "chart_undo": true,
+  "clip": {
+    "frames": 105,
+    "start_in_cut": 2
+  },
+  "cut_len": [
+    78,
+    107
+  ],
+  "dialog_opened": true,
+  "dialog_prefilled_from_dialogue": "",
+  "file_mouth_charts": [
+    {
+      "layer": 4,
+      "shapes": {
+        "A": "D1",
+        "B": "D19",
+        "C": "D18",
+        "E": "D16",
+        "F": "D15",
+        "H": "D3",
+        "X": "D4"
+      }
+    }
+  ],
+  "kept_before": true,
+  "load": "1.29 1.58 1.70 1/1789 1487886",
+  "make_long_enough_on": true,
+  "manifest_has_mouthCharts": true,
+  "one_undo_step": true,
+  "reopened_chart": {
+    "A": 1,
+    "B": 19,
+    "C": 18,
+    "E": 16,
+    "F": 15,
+    "H": 3,
+    "X": 4
+  },
+  "run": {
+    "error": null,
+    "passes_ms": {
+      "max": 0.172,
+      "n": 345,
+      "over_33ms": 0,
+      "p50": 0.016,
+      "p99": 0.045
+    },
+    "progress_values_seen": 9,
+    "seconds": 5.545177316
+  },
+  "undo_restores": true,
+  "written_from_clip_start": true
+}

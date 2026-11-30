@@ -385,6 +385,36 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         })
         .collect();
     m.timeline.mouth_charts.retain(|c| here.contains(&c.layer));
+    // the mouth charts as they are here (lip-sync's)
+    if !s.mouths.is_empty() || m.timeline.mouth_charts.is_empty() {
+        m.timeline.mouth_charts = s
+            .mouths
+            .iter()
+            .filter(|(_, c)| c.values().any(|d| *d != 0))
+            .filter_map(|(p, c)| {
+                let f = fid(*p);
+                (f != 0 && here.contains(&f)).then(|| ppstudio::MouthChart {
+                    layer: f,
+                    shapes: c
+                        .iter()
+                        .filter(|(_, d)| **d != 0)
+                        .map(|(k, d)| (k.clone(), name_of(*d)))
+                        .collect(),
+                })
+            })
+            .collect();
+    }
+    // (every chart drawing is written, on a frame or not: the current app's `drawingsIn`)
+    for (p, c) in &s.mouths {
+        if !here.contains(&fid(*p)) {
+            continue;
+        }
+        for &d in c.values() {
+            if d != 0 && seen.insert(d) {
+                drawings.push((d, *p));
+            }
+        }
+    }
 
     // ---- drawing together: the session's whole timeline (every scene and cut, as everyone
     // has it), its drawings with it (kept as they came) ----
@@ -805,6 +835,14 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         m.timeline.frames = vec![Default::default()];
     }
     m.timeline.scenes = scenes;
+    // sound files added here go in the file (those of clips still there)
+    for sc in &m.timeline.scenes {
+        for a in &sc.audio {
+            if let Some(b) = e.sound.added.get(&a.file) {
+                p.audio.insert(a.file.clone(), b.to_vec());
+            }
+        }
+    }
 
     // ---- the fonts imported that texts use (kept as files: it opens the same elsewhere;
     // those the file had stay with it) ----
