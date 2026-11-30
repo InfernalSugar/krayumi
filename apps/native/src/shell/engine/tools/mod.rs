@@ -308,7 +308,8 @@ impl Default for ToolsUi {
             move_guides: false,
             assist: Vec::new(),
             snap: true,
-            timelapse: false,
+            // (the current app records it always)
+            timelapse: true,
             has_clip: false,
             shift: false,
             ctrl: false,
@@ -1130,6 +1131,11 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         "Lasso: close" => lasso_close(e, s),
         "Set up colour layers" => colour::setup_colour(e, s),
         "Lip-sync: start" => super::lipsync::start(e, s),
+        "Film: cancel" => super::film::cancel(e),
+        "Film: close" => {
+            super::film::cancel(e);
+            s.film = None;
+        }
         "Lip-sync: cancel" => super::lipsync::cancel(e, s),
         "Lip-sync: close" => {
             super::lipsync::cancel(e, s);

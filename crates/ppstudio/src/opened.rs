@@ -242,6 +242,27 @@ impl<R: Read + Seek> Opened<R> {
         Ok(v)
     }
 
+    /// How many timelapse pictures the file has.
+    pub fn timelapse_len(&self) -> usize {
+        self.timelapse.len()
+    }
+
+    /// The `i`th timelapse picture (a JPEG), in order.
+    pub fn timelapse_picture(&mut self, i: usize) -> Result<Vec<u8>> {
+        let at = *self
+            .timelapse
+            .get(i)
+            .ok_or_else(|| Error::Invalid("the timelapse".into()))?;
+        let f = self.zip.by_index(at)?;
+        let mut v = Vec::new();
+        f.take(crate::TIMELAPSE_FRAME_MAX as u64 + 1)
+            .read_to_end(&mut v)?;
+        if v.len() > crate::TIMELAPSE_FRAME_MAX {
+            return Err(Error::Invalid("a timelapse picture is too big".into()));
+        }
+        Ok(v)
+    }
+
     /// A tile's bytes: RGBA (16 384) or a mask's grey (4 096).
     pub fn tile(&mut self, hash: &str) -> Result<Vec<u8>> {
         let v = self.entry(&format!("tiles/{hash}"), RGBA_TILE)?;
@@ -266,7 +287,7 @@ impl Project {
     /// Write the project as [`Project::write`] does, taking what isn't in memory from
     /// `from` (the file it was opened from, or last saved to), copied as stored: tiles not
     /// in [`Project::tiles`], sounds, fonts, reference pictures and line data not in their
-    /// maps, timelapse pictures past [`Project::timelapse`]'s, the stroke log when
+    /// maps, timelapse pictures past [`Project::timelapse`]'s (or empty there), the stroke log when
     /// [`Project::strokes`] is empty, the thumbnail when there's none.
     pub fn write_from<W: Write + Seek, R: Read + Seek>(
         &self,
@@ -378,7 +399,8 @@ impl Project {
             put!(format!("lines/{name}"), self.lines.get(name), deflate);
         }
         for i in 0..self.manifest.timelapse.len() {
-            match self.timelapse.get(i) {
+            // (an empty one: the old file's, copied; so pictures taken since go after it)
+            match self.timelapse.get(i).filter(|j| !j.is_empty()) {
                 Some(jpeg) => {
                     z.start_file(format!("timelapse/{i:06}.jpg"), stored)?;
                     z.write_all(jpeg)?;

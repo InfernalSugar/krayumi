@@ -515,6 +515,9 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
             e.lines.plain.insert(*id);
         }
     }
+    // the timelapse's pictures are the file's; the stroke log too (nothing painted here yet)
+    e.timelapse.opened(m.timelapse.clone());
+    e.strokelog.done.clear();
     // the fonts the project keeps (its texts drawn with them)
     for f in &m.fonts {
         if e.tools.fonts.iter().any(|x| x.1 == f.file) {

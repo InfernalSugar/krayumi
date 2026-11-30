@@ -15,6 +15,7 @@ pub mod adjust;
 pub mod brushes;
 pub mod export;
 pub mod files;
+pub mod film;
 pub mod frames;
 pub mod import;
 pub mod lines;
@@ -23,6 +24,8 @@ pub mod lipsync;
 pub mod sound;
 #[cfg(test)]
 mod stroke_probe;
+pub mod strokelog;
+pub mod timelapse;
 pub mod together;
 pub mod tools;
 
@@ -143,6 +146,12 @@ pub struct Engine {
     pub lipsync: lipsync::LipSyncJob,
     /// frames coming in (an image sequence, a video's)
     pub importing: import::Importing,
+    /// every stroke painted here (the stroke log)
+    pub strokelog: strokelog::StrokeLog,
+    /// the timelapse: a picture after every change
+    pub timelapse: timelapse::Timelapse,
+    /// a film of the drawing being made
+    pub film: film::FilmJob,
     /// the stroke kept to a guide: the ruler's line or a drawing assist direction
     keep: Keep,
     /// steady lines: the brush's tip on its string behind the pen
@@ -169,6 +178,9 @@ impl Engine {
             adjusting: Default::default(),
             lipsync: Default::default(),
             importing: Default::default(),
+            strokelog: Default::default(),
+            timelapse: Default::default(),
+            film: Default::default(),
             keep: Keep::Free,
             files: files::Files::default(),
             lines: lines::Lines::default(),
@@ -401,8 +413,12 @@ impl Engine {
         let f = files::tick(self, s, now);
         let x = export::tick(self, s, now);
         let p = frames::tick(self, s, now);
-        let a = adjust::tick(self, s) | lipsync::tick(self, s) | import::tick(self, s);
+        let a = adjust::tick(self, s)
+            | lipsync::tick(self, s)
+            | import::tick(self, s)
+            | film::tick(self, s);
         tools::keep_fill(self, s);
+        timelapse::tick(self, s);
         tools::lines_tool::tick(self, s);
         // a colour drop's Spread slider goes after a while
         if s.tooling.dropped.is_some_and(|d| now >= d.until) {
@@ -422,6 +438,7 @@ impl Engine {
             adjust::next_tick_at(self, s),
             lipsync::next_tick_at(self),
             import::next_tick_at(self),
+            film::next_tick_at(self),
             s.tooling.dropped.map(|d| d.until),
             files::next_tick_at(self, s),
             export::next_tick_at(self, s),
@@ -734,6 +751,26 @@ impl Engine {
         self.stab.length = brushes::stabilizer::string_length(amount) / s.view.zoom.max(0.01);
         self.stab.reset(None);
         self.painted_ms = Some(ms);
+        // the stroke log (the Brush's, the Eraser's, Clone's: those a replay can draw)
+        if matches!(s.tool, Tool::Brush | Tool::Eraser | Tool::Clone) {
+            let layer = self.painter.active_layer();
+            let [r, g, bl, _] = s.colour.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+            let clone = (s.tool == Tool::Clone).then(|| {
+                let (dx, dy) = self.clone_kept.unwrap_or_default();
+                (dx, dy, s.tooling.clone_heal, s.tooling.clone_all_layers)
+            });
+            self.strokelog.begin(strokelog::Logged {
+                brush: s.paint_brush().to_string(),
+                eraser: s.tool == Tool::Eraser,
+                layer,
+                drawing: self.painter.layer_drawing(layer),
+                color: lines::hex([r, g, bl]),
+                size: tools::paint_scale(s),
+                opacity: tools::stroke_opacity(s),
+                clone,
+                points: Vec::new(),
+            });
+        }
         if let Some(tip) = self.stab.push(x, y, pressure) {
             self.stroke_point(&b, tip.x, tip.y, tip.p, tilt, 0.0);
         }
@@ -797,6 +834,7 @@ impl Engine {
         tilt: (f32, f32),
         dt: f64,
     ) {
+        self.strokelog.point(x, y, p);
         match &mut self.lines.recording {
             Some(r) => {
                 let dt = dt as f32;
@@ -895,6 +933,14 @@ impl Engine {
                 }
             }
             self.painter.end_stroke(&b);
+            // the stroke log: the drawing it went on (a blank frame's started now), its note
+            if let Some(c) = &mut self.strokelog.current {
+                c.drawing = self.painter.layer_drawing(c.layer);
+            }
+            let note = self.strokelog.end();
+            if note != 0 && self.painter.push_note(note) {
+                self.painter.join_last_edits();
+            }
             // a line stroke: its record kept with the drawing, its step noted (undo takes it
             // out of the line data)
             if let Some(r) = self

@@ -1432,3 +1432,64 @@ fn imported_fonts_go_with_the_project() {
         ("Kept", "My Hand")
     );
 }
+
+/// The timelapse (a picture after each change) and the stroke log (each stroke painted) go
+/// into the file after what it had, as the current app keeps them; saved again, not twice.
+#[test]
+fn the_timelapse_and_the_stroke_log_are_kept() {
+    let d = dir("timelapse");
+    let (mut e, mut s) = engine();
+    assert!(
+        s.tooling.timelapse,
+        "recorded, as the current app always records it"
+    );
+    let stroke = |e: &mut Engine, s: &mut State, y: f32| {
+        s.tool = crate::state::Tool::Brush;
+        e.down(s, 30.0, y, 0.8, (0.0, 0.0), 0);
+        for i in 1..20 {
+            e.moved(30.0 + i as f32 * 8.0, y, 0.8, (0.0, 0.0), i * 8);
+        }
+        e.up();
+        // (pictures are made JPEGs off the thread)
+        for _ in 0..50 {
+            e.tick(s, Instant::now());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let e0 = e.painter.edits();
+    for _ in 0..5 {
+        e.tick(&mut s, Instant::now());
+    }
+    assert_eq!(
+        (e.painter.edits(), e.timelapse.taken.len()),
+        (e0, 0),
+        "nothing while idle"
+    );
+    stroke(&mut e, &mut s, 40.0);
+    stroke(&mut e, &mut s, 80.0);
+    assert_eq!(e.timelapse.taken.len(), 2, "a picture after each change");
+    assert_eq!(e.strokelog.strokes().count(), 2);
+    // one undone: out of the log
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(e.strokelog.strokes().count(), 1);
+    e.apply(&mut s, &crate::state::Action::Redo);
+    let out = d.join("a.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = Project::open(&out).unwrap();
+    let log: serde_json::Value = serde_json::from_slice(&p.strokes).unwrap();
+    assert_eq!(log.as_array().map(|a| a.len()), Some(2));
+    assert_eq!(log[0]["brushId"], s.brush_id.as_str());
+    assert!(log[0]["points"].as_array().unwrap().len() > 10);
+    let n = p.timelapse.len();
+    assert_eq!(n, 2, "a picture a change");
+    assert_eq!(p.manifest.timelapse.len(), n);
+    assert!(image::load_from_memory(&p.timelapse[0]).unwrap().width() <= 540);
+    // another stroke, saved again: after what the file had, nothing twice
+    stroke(&mut e, &mut s, 120.0);
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p2 = Project::open(&out).unwrap();
+    let log2: serde_json::Value = serde_json::from_slice(&p2.strokes).unwrap();
+    assert_eq!(log2.as_array().map(|a| a.len()), Some(3));
+    assert_eq!(p2.timelapse.len(), n + 1);
+    assert_eq!(p2.timelapse[..n], p.timelapse[..]);
+}

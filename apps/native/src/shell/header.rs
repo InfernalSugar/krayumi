@@ -51,6 +51,7 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     ("Import…", "Ctrl+I"),
     ("Image sequence…", ""),
     ("Video frames…", ""),
+    ("Film of the drawing…", ""),
     ("Export…", "Ctrl+E"),
     ("", ""),
     ("Project settings…", ""),

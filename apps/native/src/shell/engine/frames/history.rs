@@ -197,6 +197,12 @@ fn step(e: &mut Engine, s: &mut State, redo: bool) -> bool {
     {
         e.lines.set_done(n, redo);
     }
+    for &n in notes
+        .iter()
+        .filter(|n| super::super::strokelog::StrokeLog::is_note(**n))
+    {
+        e.strokelog.set_done(n, redo);
+    }
     let Some((before, after)) = notes
         .iter()
         .find_map(|n| e.frames.undo.notes.get(n))

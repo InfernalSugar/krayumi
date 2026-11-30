@@ -102,6 +102,8 @@ pub fn paint(e: &mut Engine, s: &State, tracks: &[Track]) {
             }
         }
     }
+    // (the demo's own drawing isn't the person's: not in the stroke log)
+    e.strokelog.done.clear();
 }
 
 /// A demo brush's id in the library, by the name the demo gives it.

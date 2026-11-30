@@ -159,7 +159,12 @@ enum Asking {
     /// an image sequence's first picture; a video for its frames
     Sequence,
     Video,
+    /// where a film goes
+    Film,
 }
+
+/// File › Film of the drawing… (a timelapse, or this frame drawn live).
+pub const FILM: &str = "Film of the drawing…";
 
 /// File › Image sequence… and Video frames… (frames in, for rotoscoping).
 pub const IMPORT_SEQUENCE: &str = "Image sequence…";
@@ -454,7 +459,11 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     // for a file too)
     let item = match a {
         Action::File(item) => item,
-        Action::Other(n) if n == PALETTE_PICTURE || n == IMPORT_FONT || n == ADD_SOUND => n,
+        Action::Other(n)
+            if n == PALETTE_PICTURE || n == IMPORT_FONT || n == ADD_SOUND || n == "Film: make" =>
+        {
+            n
+        }
         _ => return false,
     };
     match item.as_str() {
@@ -557,6 +566,26 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             }
         }
         IMPORT_STOP => super::import::stop(e),
+        FILM => super::film::open(e, s),
+        "Film: make" => {
+            if e.files.dialog.is_none()
+                && let Some(ui) = &s.film
+            {
+                let (fmt_name, fmt) = super::film::FORMATS[ui.format.min(2)];
+                let kind = if ui.kind == 0 {
+                    "timelapse"
+                } else {
+                    "drawn live"
+                };
+                let a = dialog::ask(Ask {
+                    title: "Save the film".into(),
+                    save: true,
+                    name: Some(format!("{} {kind}.{}", s.project.name, fmt.extension())),
+                    filters: vec![(fmt_name.into(), vec![format!("*.{}", fmt.extension())])],
+                });
+                e.files.dialog = Some((Asking::Film, a));
+            }
+        }
         ADD_SOUND => {
             if e.files.dialog.is_none() && !s.home.shown {
                 let a = dialog::ask(Ask {
@@ -1110,6 +1139,43 @@ fn write_in_background(
             return;
         }
     };
+    // the strokes painted here after the file's log (by the file's layer ids)
+    let more: Vec<serde_json::Value> = e
+        .strokelog
+        .strokes()
+        .filter_map(|st| {
+            let f = e.files.doc.layer_ids.get(&st.layer).copied()?;
+            Some(super::strokelog::to_json(st, f))
+        })
+        .collect();
+    if !more.is_empty() {
+        let mut source = source;
+        let old = match source.as_mut() {
+            Some(o) if o.has("strokes.json") => {
+                o.entry("strokes.json", 512 << 20).unwrap_or_default()
+            }
+            _ => p.strokes.clone(),
+        };
+        p.strokes = super::strokelog::appended(&old, &more);
+        // (put back for the writer below)
+        e.files.doc.source = source;
+    } else {
+        e.files.doc.source = source;
+    }
+    let source = e.files.doc.source.take();
+    // the timelapse: the file's pictures (copied from it), then those taken here
+    let tl = &e.timelapse;
+    if !tl.taken.is_empty() {
+        p.manifest.timelapse = tl
+            .in_file
+            .iter()
+            .copied()
+            .chain(tl.taken.iter().map(|x| x.t))
+            .collect();
+        p.timelapse = std::iter::repeat_n(Vec::new(), tl.in_file.len())
+            .chain(tl.taken.iter().map(|x| x.jpeg.clone()))
+            .collect();
+    }
     let (tx, rx) = std::sync::mpsc::channel();
     let to = path.to_path_buf();
     let original = s.project.path.clone();
@@ -1169,6 +1235,11 @@ fn finish_save(e: &mut Engine, s: &mut State, sv: Saving, w: Written) -> bool {
     }
     if w.source.is_some() {
         e.files.doc.source = w.source;
+    }
+    // (the file has the strokes and the pictures taken here now)
+    if w.result.is_ok() && !sv.recovery {
+        e.strokelog.done.clear();
+        e.timelapse.saved();
     }
     let mut times = sv.times;
     times.write_ms = sv.started.elapsed().as_secs_f64() * 1e3 - times.window_ms;
@@ -1428,6 +1499,7 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
             }
             (Asking::Sound, Some(p)) => add_sound_file(e, s, &p),
             (Asking::Sequence, Some(p)) => super::import::import_sequence(e, s, &p),
+            (Asking::Film, Some(p)) => super::film::start(e, s, p),
             (Asking::Video, Some(p)) => super::import::import_video(e, s, &p),
             (Asking::Font, Some(p)) => match std::fs::read(&p) {
                 Ok(bytes) => {
