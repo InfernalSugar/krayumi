@@ -15,7 +15,7 @@ const STATIC_BRUSHES = resolve(import.meta.dirname, 'static/brushes');
 
 function brushPack(): Plugin {
 	return {
-		name: 'pencilpilot-brush-pack',
+		name: 'krayumi-brush-pack',
 		config() {
 			cpSync(BRUSHES, STATIC_BRUSHES, { recursive: true });
 		}

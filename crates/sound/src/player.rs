@@ -1056,7 +1056,7 @@ mod tests {
     }
 
     /// A real output device, the ALSA `null` one only (it makes no sound, anywhere):
-    /// `cargo test -p pencilpilot-sound -- --ignored alsa_null`.
+    /// `cargo test -p krayumi-sound -- --ignored alsa_null`.
     #[test]
     #[ignore = "opens the ALSA null device"]
     fn alsa_null_device_plays() {

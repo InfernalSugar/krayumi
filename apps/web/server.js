@@ -12,4 +12,4 @@ const server = createServer((req, res) => serveUpdates(req, res) || handler(req,
 attachLobbySockets(server);
 startSweeping(updates);
 const port = Number(process.env.PORT ?? 3000);
-server.listen(port, process.env.HOST ?? '0.0.0.0', () => console.log(`PencilPilot on :${port}`));
+server.listen(port, process.env.HOST ?? '0.0.0.0', () => console.log(`Krayumi on :${port}`));

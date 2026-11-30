@@ -9,7 +9,7 @@
 	 * The timeline is changed in place; the studio is told (`onedit`) so it can show
 	 * the right drawings and count the change as unsaved.
 	 */
-	import type { LayerInfo } from '@pencilpilot/paint/PaintCanvas.svelte';
+	import type { LayerInfo } from '@krayumi/paint/PaintCanvas.svelte';
 	import {
 		addCut,
 		addScene,

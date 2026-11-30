@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 	import { lessonForRule, skillLabel } from '#lib/lessons.js';
 	import { ruleById } from '#lib/rules.js';
 	import { attempts, recurringMistakes, type Pattern } from '#lib/progress.js';
@@ -54,7 +54,7 @@
 </script>
 
 <svelte:window {onkeydown} />
-<svelte:head><title>{lesson.title} · Lessons · PencilPilot</title></svelte:head>
+<svelte:head><title>{lesson.title} · Lessons · Krayumi</title></svelte:head>
 
 <div class="pp-page">
 	<div class="board" class:has-why={!!from} class:all={showAll}>

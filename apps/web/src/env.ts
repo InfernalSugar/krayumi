@@ -6,7 +6,7 @@ const optional = (value: string | undefined) => value || undefined;
 export const variables = defineEnvVars({
 	DATABASE_PATH: {
 		schema: optional,
-		description: 'SQLite file for accounts + synced progress. Default: <repo>/data/pencilpilot.db'
+		description: 'SQLite file for accounts + synced progress. Default: <repo>/data/krayumi.db'
 	},
 	GOOGLE_CLIENT_ID: {
 		schema: optional,
@@ -34,7 +34,7 @@ export const variables = defineEnvVars({
 	UPDATES_ORIGIN: {
 		schema: optional,
 		description:
-			"The site's public address for update download links, e.g. https://pencilpilot.app (default: ORIGIN, else the request's host)"
+			"The site's public address for update download links, e.g. https://krayumi.com (default: ORIGIN, else the request's host)"
 	},
 	UPDATES_KEEP: {
 		schema: optional,

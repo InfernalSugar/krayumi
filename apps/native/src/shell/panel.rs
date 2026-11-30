@@ -8,29 +8,29 @@
 //!
 //! Brushes, palette colours and notes have right-click menus.
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::{Laid, Style};
-use pencilpilot_ui::theme::{alpha, hex};
-use pencilpilot_ui::ui::{Frame, Rect, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::{Laid, Style};
+use krayumi_ui::theme::{alpha, hex};
+use krayumi_ui::ui::{Frame, Rect, id};
 
 use crate::shell::engine::frames::Thumb;
 use crate::state::{Action, Note, State, Workspace};
 
 // (the theme's colours: light or dark, as Settings says)
 fn tab_fg() -> [f32; 4] {
-    pencilpilot_ui::theme::current().label
+    krayumi_ui::theme::current().label
 }
 fn note() -> [f32; 4] {
-    pencilpilot_ui::theme::current().note
+    krayumi_ui::theme::current().note
 }
 fn paper() -> [f32; 4] {
-    pencilpilot_ui::theme::current().paper
+    krayumi_ui::theme::current().paper
 }
 fn subtle() -> [f32; 4] {
-    pencilpilot_ui::theme::current().subtle
+    krayumi_ui::theme::current().subtle
 }
 fn tablist() -> [f32; 4] {
-    pencilpilot_ui::theme::current().tablist
+    krayumi_ui::theme::current().tablist
 }
 
 /// The card's padding and the gap between its parts.
@@ -2273,8 +2273,8 @@ pub fn hex_name(c: [f32; 4]) -> String {
 mod tests {
     use super::*;
     use crate::shell::layout;
-    use pencilpilot_gpu::{DmabufImage, Error, Gpu, Renderer2d};
-    use pencilpilot_ui::ui::Ui;
+    use krayumi_gpu::{DmabufImage, Error, Gpu, Renderer2d};
+    use krayumi_ui::ui::Ui;
 
     const W: f32 = 1440.0;
     const H: f32 = 900.0;
@@ -2589,7 +2589,7 @@ mod tests {
         let post = h.at("post");
         h.click_at(post.x - 60.0, post.y + post.h / 2.0);
         for c in ["O", "k"] {
-            h.ui.key(pencilpilot_ui::ui::Key {
+            h.ui.key(krayumi_ui::ui::Key {
                 name: c.into(),
                 text: Some(c.into()),
                 ctrl: false,
@@ -2772,7 +2772,7 @@ mod tests {
     }
 
     fn key(h: &mut Harness, name: &str, text: Option<&str>) {
-        h.ui.key(pencilpilot_ui::ui::Key {
+        h.ui.key(krayumi_ui::ui::Key {
             name: name.into(),
             text: text.map(str::to_string),
             ctrl: false,

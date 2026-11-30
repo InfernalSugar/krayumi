@@ -1,4 +1,4 @@
-//! The canvas as `pencilpilot_together`'s [`Together`](pencilpilot_together::Together) sees
+//! The canvas as `krayumi_together`'s [`Together`](krayumi_together::Together) sees
 //! it, from the session's thread: each call is asked of the window's thread (which answers
 //! between frames, [`super::serve`]) and waited for here, never there.
 //!
@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::mpsc;
 
-use pencilpilot_together::{
+use krayumi_together::{
     CanvasPort, GroupSettings, LayerPatch, PortGroup, PortLayer, TileMap, Timeline, pack, unpack,
 };
 
@@ -173,7 +173,7 @@ impl RemotePort {
             return None;
         }
         let (tx, rx) = mpsc::channel();
-        if !(self.ask)(Ask(r, tx, pencilpilot_window::clock::now_ns())) {
+        if !(self.ask)(Ask(r, tx, krayumi_window::clock::now_ns())) {
             self.gone.set(true);
             return None;
         }
@@ -206,7 +206,7 @@ impl RemotePort {
 
 /// A tile as RGBA8 (None: nothing in it).
 fn rgba(t: &brush::DecodedTile) -> Option<Vec<u8>> {
-    let mut px = vec![0u8; pencilpilot_together::TILE_BYTES];
+    let mut px = vec![0u8; krayumi_together::TILE_BYTES];
     brush::encode_tile(t, &mut px);
     px.chunks(4).any(|p| p[3] > 0).then_some(px)
 }
@@ -344,10 +344,10 @@ impl CanvasPort for RemotePort {
                 .map(|(k, b)| {
                     let px = miniz_oxide::inflate::decompress_to_vec_with_limit(
                         b,
-                        pencilpilot_together::TILE_BYTES,
+                        krayumi_together::TILE_BYTES,
                     )
                     .ok()
-                    .filter(|p| p.len() == pencilpilot_together::TILE_BYTES);
+                    .filter(|p| p.len() == krayumi_together::TILE_BYTES);
                     let t = px.and_then(|p| brush::decode_tile(&p)).map(|t| {
                         (
                             t,

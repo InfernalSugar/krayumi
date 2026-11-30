@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 	import CommunityNav from '#lib/community/CommunityNav.svelte';
 	import { imageUrl, titleOf } from '#lib/references.js';
 	import type { PageProps } from './$types';
@@ -13,7 +13,7 @@
 	const one = (v: number) => v.toFixed(1);
 </script>
 
-<svelte:head><title>My shared drawings · PencilPilot</title></svelte:head>
+<svelte:head><title>My shared drawings · Krayumi</title></svelte:head>
 
 <div class="pp-page">
 	<span class="pp-eyebrow">Community · beta</span>

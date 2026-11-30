@@ -1,5 +1,5 @@
-import init, { feedback as wasmFeedback, grade, defaultWeights } from 'pencilpilot-grader-wasm';
-import type { Stroke } from '@pencilpilot/paint/strokes';
+import init, { feedback as wasmFeedback, grade, defaultWeights } from 'krayumi-grader-wasm';
+import type { Stroke } from '@krayumi/paint/strokes';
 
 /** Category ids, same as `categories.ts`. */
 export type GradeCategory = 'anime' | 'real-life' | 'animals' | 'environment' | 'fundamentals';
@@ -255,7 +255,7 @@ export function measurement(g: Grade, name: MeasurementName): number | undefined
 	return g.measurements.find((m) => m.name === name)?.value;
 }
 
-export { toGray } from '@pencilpilot/paint/pixels';
+export { toGray } from '@krayumi/paint/pixels';
 
 /** One tip from the feedback engine (crates/feedback, content/feedback/*.toml). */
 export interface FeedbackItem {

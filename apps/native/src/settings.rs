@@ -425,7 +425,7 @@ pub fn load() -> Settings {
         let mut aside = f.as_os_str().to_owned();
         aside.push(format!(".damaged-{t}"));
         if let Err(e) = std::fs::copy(&f, std::path::PathBuf::from(&aside)) {
-            eprintln!("pencilpilot: a damaged settings file couldn't be kept aside ({e})");
+            eprintln!("krayumi: a damaged settings file couldn't be kept aside ({e})");
         }
         return Settings::default();
     }
@@ -456,7 +456,7 @@ fn save_to(path: std::path::PathBuf, json: String) {
             match next {
                 Some((path, json)) => {
                     if let Err(e) = crate::paths::write_atomic(&path, json.as_bytes()) {
-                        eprintln!("pencilpilot: settings not kept ({e})");
+                        eprintln!("krayumi: settings not kept ({e})");
                     }
                 }
                 None => {

@@ -10,15 +10,15 @@
 //! | [`config_dir`]: settings, recent projects | `$XDG_CONFIG_HOME/<id>` (`~/.config`) | `%APPDATA%\<id>` | `~/Library/Application Support/<id>` |
 //! | [`state_dir`]: recovery copies, versions, the window's size | `$XDG_STATE_HOME/<id>` (`~/.local/state`) | `%LOCALAPPDATA%\<id>` | `~/Library/Application Support/<id>/state` |
 //!
-//! `PENCILPILOT_HOME`, when set, holds both instead (`config/`, `state/`): for checks and
+//! `KRAYUMI_HOME`, when set, holds both instead (`config/`, `state/`): for checks and
 //! tests, which never touch the real folders. Unit tests use a folder of their own anyway.
 
 use std::path::PathBuf;
 
 /// The native app's id: its folders, and the window's app id (the desktop entry's name).
-pub const APP_ID: &str = "app.pencilpilot.native";
+pub const APP_ID: &str = "app.krayumi.native";
 /// The current app's (Tauri's identifier: its data folder's name).
-pub const CURRENT_APP_ID: &str = "app.pencilpilot.studio";
+pub const CURRENT_APP_ID: &str = "app.krayumi.studio";
 
 #[cfg(test)]
 thread_local! {
@@ -37,7 +37,7 @@ fn override_home() -> Option<PathBuf> {
         Some(test_root())
     }
     #[cfg(not(test))]
-    std::env::var_os("PENCILPILOT_HOME")
+    std::env::var_os("KRAYUMI_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
 }
@@ -49,14 +49,14 @@ pub fn test_root() -> PathBuf {
     static ONCE: std::sync::Once = std::sync::Once::new();
     extern "C" fn remove() {
         let _ = std::fs::remove_dir_all(
-            std::env::temp_dir().join(format!("pencilpilot-test-{}", std::process::id())),
+            std::env::temp_dir().join(format!("krayumi-test-{}", std::process::id())),
         );
     }
     ONCE.call_once(|| {
         // SAFETY: a plain function with no arguments, run once as the process exits
         unsafe { libc::atexit(remove) };
     });
-    std::env::temp_dir().join(format!("pencilpilot-test-{}", std::process::id()))
+    std::env::temp_dir().join(format!("krayumi-test-{}", std::process::id()))
 }
 
 fn var(name: &str) -> Option<PathBuf> {

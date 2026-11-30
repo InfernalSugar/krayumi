@@ -11,7 +11,7 @@
 //!   every frame and with the onion skin on and off (see the test for how it is read back).
 //!
 //! Ignored by a plain `cargo test` (the GPU one needs a GPU); run with
-//! `cargo test --release -p pencilpilot-native --test phase4_composite_qa -- --include-ignored --test-threads 1`
+//! `cargo test --release -p krayumi-native --test phase4_composite_qa -- --include-ignored --test-threads 1`
 //! inside `env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- …`.
 //! `PP_QA_OUT` = a folder for the pictures (PNG) and the measurements (JSON).
 
@@ -20,8 +20,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use pencilpilot_native::shell::engine::{Engine, files};
-use pencilpilot_native::state::{Action, State};
+use krayumi_native::shell::engine::{Engine, files};
+use krayumi_native::state::{Action, State};
 
 /// Not a multiple of the 64 px tile: the edges' tiles are partial.
 const W: u32 = 333;
@@ -48,8 +48,8 @@ fn init() {
         unsafe {
             std::env::set_var("XDG_CONFIG_HOME", d.join("config"));
             std::env::set_var("XDG_STATE_HOME", d.join("state"));
-            std::env::set_var("PENCILPILOT_NO_SYSTEM_WINDOWS", "1");
-            std::env::set_var("PENCILPILOT_NO_SOUND", "1");
+            std::env::set_var("KRAYUMI_NO_SYSTEM_WINDOWS", "1");
+            std::env::set_var("KRAYUMI_NO_SOUND", "1");
         }
     });
 }
@@ -445,10 +445,10 @@ fn opened() -> (Engine, State, Vec<L>, Masks) {
     s.onion = false;
     let mut e = Engine::new(s.view.doc_w, s.view.doc_h);
     settle(&mut e, &mut s);
-    unsafe { std::env::set_var("PENCILPILOT_DIALOG_ANSWER", &path) };
+    unsafe { std::env::set_var("KRAYUMI_DIALOG_ANSWER", &path) };
     assert!(e.apply(&mut s, &Action::File(files::OPEN.into())));
     settle(&mut e, &mut s);
-    unsafe { std::env::set_var("PENCILPILOT_DIALOG_ANSWER", "") };
+    unsafe { std::env::set_var("KRAYUMI_DIALOG_ANSWER", "") };
     assert_eq!(
         (e.painter.width(), e.painter.height()),
         (W, H),
@@ -535,13 +535,13 @@ fn reference_matches_cpu() {
 fn gpu_picture(
     e: &mut Engine,
     s: &mut State,
-    g: &pencilpilot_gpu::Gpu,
-    comp: &mut pencilpilot_gpu::Compositor,
+    g: &krayumi_gpu::Gpu,
+    comp: &mut krayumi_gpu::Compositor,
 ) -> (Vec<u8>, bool) {
     e.tick(s, Instant::now());
     let on_gpu = match e.picture_gpu(s, g, comp) {
-        pencilpilot_native::shell::engine::frames::gpu::Pic::Gpu(_) => true,
-        pencilpilot_native::shell::engine::frames::gpu::Pic::Cpu(_) => false,
+        krayumi_native::shell::engine::frames::gpu::Pic::Gpu(_) => true,
+        krayumi_native::shell::engine::frames::gpu::Pic::Cpu(_) => false,
     };
     (comp.read_back(g).expect("read back"), on_gpu)
 }
@@ -553,7 +553,7 @@ fn gpu_picture(
 #[test]
 #[ignore]
 fn gpu_matches_cpu() {
-    let g = match pencilpilot_gpu::Gpu::new() {
+    let g = match krayumi_gpu::Gpu::new() {
         Ok(g) => g,
         Err(err) => {
             eprintln!("skipped: no GPU ({err})");
@@ -562,8 +562,7 @@ fn gpu_matches_cpu() {
     };
     let (mut eg, mut sg, ls, masks) = opened();
     let (mut ec, mut sc, _, _) = opened();
-    let mut comp =
-        pencilpilot_gpu::Compositor::new(&g, W, H, brush::srgb_table(), 256 << 20).unwrap();
+    let mut comp = krayumi_gpu::Compositor::new(&g, W, H, brush::srgb_table(), 256 << 20).unwrap();
     let d = out_dir();
     let mut rows = Vec::new();
     let mut worst_all = 0u8;
@@ -572,7 +571,7 @@ fn gpu_matches_cpu() {
                     sg: &mut State,
                     ec: &mut Engine,
                     sc: &mut State,
-                    comp: &mut pencilpilot_gpu::Compositor,
+                    comp: &mut krayumi_gpu::Compositor,
                     label: String,
                     with_reference: bool| {
         let cpu = shown(ec, sc);
@@ -677,7 +676,7 @@ fn many_layers_picture_is_right() {
         eprintln!("skipped: PP_QA_FIXTURES not set");
         return;
     };
-    let g = match pencilpilot_gpu::Gpu::new() {
+    let g = match krayumi_gpu::Gpu::new() {
         Ok(g) => g,
         Err(err) => {
             eprintln!("skipped: no GPU ({err})");
@@ -691,7 +690,7 @@ fn many_layers_picture_is_right() {
         s.onion = false;
         let mut e = Engine::new(s.view.doc_w, s.view.doc_h);
         settle(&mut e, &mut s);
-        unsafe { std::env::set_var("PENCILPILOT_DIALOG_ANSWER", p) };
+        unsafe { std::env::set_var("KRAYUMI_DIALOG_ANSWER", p) };
         assert!(e.apply(&mut s, &Action::File(files::OPEN.into())));
         settle(&mut e, &mut s);
         (e, s)
@@ -714,12 +713,11 @@ fn many_layers_picture_is_right() {
         ),
     );
     let (w, h) = (eg.painter.width(), eg.painter.height());
-    let mut comp =
-        pencilpilot_gpu::Compositor::new(&g, w, h, brush::srgb_table(), 512 << 20).unwrap();
+    let mut comp = krayumi_gpu::Compositor::new(&g, w, h, brush::srgb_table(), 512 << 20).unwrap();
     eg.tick(&mut sg, Instant::now());
     let pic = match eg.picture_gpu(&sg, &g, &mut comp) {
-        pencilpilot_native::shell::engine::frames::gpu::Pic::Gpu(_) => None,
-        pencilpilot_native::shell::engine::frames::gpu::Pic::Cpu(p) => {
+        krayumi_native::shell::engine::frames::gpu::Pic::Gpu(_) => None,
+        krayumi_native::shell::engine::frames::gpu::Pic::Cpu(p) => {
             Some(p.map(|(px, _)| px.to_vec()))
         }
     };
@@ -755,7 +753,7 @@ fn many_layers_picture_is_right() {
             assert_eq!(worst, 0, "the CPU's fallback picture isn't the CPU's");
         }
     }
-    unsafe { std::env::set_var("PENCILPILOT_DIALOG_ANSWER", "") };
+    unsafe { std::env::set_var("KRAYUMI_DIALOG_ANSWER", "") };
 }
 
 // ------------------------------------------------------------------------------------------
@@ -774,35 +772,29 @@ fn painting_right_after_scrubbing_at_4k() {
         eprintln!("skipped: PP_QA_FIXTURES not set");
         return;
     };
-    let g = match pencilpilot_gpu::Gpu::new() {
+    let g = match krayumi_gpu::Gpu::new() {
         Ok(g) => g,
         Err(err) => {
             eprintln!("skipped: no GPU ({err})");
             return;
         }
     };
-    use pencilpilot_native::shell::engine::frames::gpu::Pic;
-    use pencilpilot_native::shell::engine::{Phase, Sample};
-    use pencilpilot_native::state::Tool;
+    use krayumi_native::shell::engine::frames::gpu::Pic;
+    use krayumi_native::shell::engine::{Phase, Sample};
+    use krayumi_native::state::Tool;
     init();
     let mut s = State::demo();
     s.onion = false;
     let mut e = Engine::new(s.view.doc_w, s.view.doc_h);
     settle(&mut e, &mut s);
-    unsafe {
-        std::env::set_var(
-            "PENCILPILOT_DIALOG_ANSWER",
-            fix.join("layers20-4k.ppstudio"),
-        )
-    };
+    unsafe { std::env::set_var("KRAYUMI_DIALOG_ANSWER", fix.join("layers20-4k.ppstudio")) };
     assert!(e.apply(&mut s, &Action::File(files::OPEN.into())));
     settle(&mut e, &mut s);
-    unsafe { std::env::set_var("PENCILPILOT_DIALOG_ANSWER", "") };
+    unsafe { std::env::set_var("KRAYUMI_DIALOG_ANSWER", "") };
     let (w, h) = (e.painter.width(), e.painter.height());
     assert_eq!((w, h), (3840, 2160));
-    let mut comp =
-        pencilpilot_gpu::Compositor::new(&g, w, h, brush::srgb_table(), 1024 << 20).unwrap();
-    let show = |e: &mut Engine, s: &mut State, comp: &mut pencilpilot_gpu::Compositor| -> bool {
+    let mut comp = krayumi_gpu::Compositor::new(&g, w, h, brush::srgb_table(), 1024 << 20).unwrap();
+    let show = |e: &mut Engine, s: &mut State, comp: &mut krayumi_gpu::Compositor| -> bool {
         e.tick(s, Instant::now());
         matches!(e.picture_gpu(s, &g, comp), Pic::Gpu(_))
     };

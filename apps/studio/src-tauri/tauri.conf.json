@@ -1,8 +1,8 @@
 {
 	"$schema": "https://schema.tauri.app/config/2",
-	"productName": "PencilPilot",
+	"productName": "Krayumi",
 	"version": "0.1.0",
-	"identifier": "app.pencilpilot.studio",
+	"identifier": "app.krayumi.studio",
 	"build": {
 		"beforeDevCommand": "pnpm dev",
 		"devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
 		"windows": [
 			{
 				"label": "main",
-				"title": "PencilPilot",
+				"title": "Krayumi",
 				"width": 1440,
 				"height": 960,
 				"minWidth": 1024,
@@ -42,7 +42,7 @@
 	"plugins": {
 		"updater": {
 			"pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZFQThDQzI5N0M1NzM4QjMKUldTek9GZDhLY3lvYnZXWjB6Y2hpSFcxajhXV3JxbmQxVklpalNlNWxLU1BNY3NBd0U4M0hHVWkK",
-			"endpoints": ["https://pencilpilot.app/updates/latest.json"],
+			"endpoints": ["https://krayumi.com/updates/latest.json"],
 			"windows": {
 				"installMode": "passive"
 			}

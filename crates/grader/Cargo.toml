@@ -1,5 +1,5 @@
 [package]
-name = "pencilpilot-grader"
+name = "krayumi-grader"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

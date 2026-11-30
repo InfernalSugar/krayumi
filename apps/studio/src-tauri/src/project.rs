@@ -909,7 +909,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pp-app-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("test.ppstudio");
-        save(&path, &pk, "PencilPilot test", None).unwrap();
+        save(&path, &pk, "Krayumi test", None).unwrap();
         let back = open(&path, None).unwrap();
         let (h, blobs) = decode(&back).unwrap();
         assert_eq!(h.layers.len(), 1);

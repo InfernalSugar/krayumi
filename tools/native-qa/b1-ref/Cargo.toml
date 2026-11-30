@@ -9,8 +9,8 @@ publish = false
 [workspace]
 
 [dependencies]
-brush_wasm = { package = "pencilpilot-brush-wasm", path = "../../../crates/brush-wasm" }
-ppstudio = { package = "pencilpilot-ppstudio", path = "../../../crates/ppstudio" }
+brush_wasm = { package = "krayumi-brush-wasm", path = "../../../crates/brush-wasm" }
+ppstudio = { package = "krayumi-ppstudio", path = "../../../crates/ppstudio" }
 serde_json = "1"
 png = "0.18"
 

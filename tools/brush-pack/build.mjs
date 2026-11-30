@@ -77,14 +77,14 @@ const pretty = (s) =>
 		.trim()
 		.replace(/^./, (c) => c.toUpperCase());
 
-// PencilPilot's own brushes (pencilpilot-*, made by pencilpilot.mjs) stay as they are
+// Krayumi's own brushes (krayumi-*, made by krayumi.mjs) stay as they are
 const own = existsSync(join(out, 'manifest.json'))
 	? JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8')).brushes.filter((b) =>
-			b.id.startsWith('pencilpilot-')
+			b.id.startsWith('krayumi-')
 		)
 	: [];
 mkdirSync(out, { recursive: true });
-for (const f of readdirSync(out)) if (!f.startsWith('pencilpilot-')) rmSync(join(out, f));
+for (const f of readdirSync(out)) if (!f.startsWith('krayumi-')) rmSync(join(out, f));
 
 const list = [];
 for (const [set, author] of Object.entries(SETS)) {

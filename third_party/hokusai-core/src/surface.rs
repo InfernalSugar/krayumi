@@ -48,7 +48,7 @@ pub trait TiledSurface {
 
     /// Read-only tile lookup, used by the default `get_color` and by any
     /// caller that wants to inspect the canvas without dirtying tiles.
-    /// (PencilPilot) Every tile in `keys` (distinct) at once, as
+    /// (Krayumi) Every tile in `keys` (distinct) at once, as
     /// [`Self::tile_request_start`] would give each, for blending side by side; `None`: the
     /// surface can't, and they're asked for one by one.
     fn tiles_request_many(&mut self, _keys: &[(i32, i32)]) -> Option<Vec<&mut TilePixels>> {

@@ -2,10 +2,10 @@
 //! (not a pop-up: the canvas stays in view, its preview changing as the sliders move) with
 //! the kinds as tabs, each kind's settings, and Apply / Cancel.
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::Style;
-use pencilpilot_ui::theme::alpha;
-use pencilpilot_ui::ui::{Frame, Kind, Rect, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::adjust::{
     self, APPLY, AdjustUi, CANCEL, FILTERS, KINDS, MAPS, OPEN, filter_info,
@@ -363,9 +363,9 @@ fn curve_editor(f: &mut Frame, ui: &mut AdjustUi) {
     }
     // the curve, as the engine applies it
     let col = match ch {
-        1 => pencilpilot_ui::theme::hex(0xE0453A),
-        2 => pencilpilot_ui::theme::hex(0x22A05A),
-        3 => pencilpilot_ui::theme::hex(0x3D6BFF),
+        1 => krayumi_ui::theme::hex(0xE0453A),
+        2 => krayumi_ui::theme::hex(0x22A05A),
+        3 => krayumi_ui::theme::hex(0x3D6BFF),
         _ => t.ink,
     };
     let table = adjust::curve_points(&ui.curves[ch]);

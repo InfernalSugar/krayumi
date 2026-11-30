@@ -129,8 +129,8 @@ export function openDb(path: string): DB {
 
 let db: DB | undefined;
 
-/** The app database. `DATABASE_PATH` (default: <repo>/data/pencilpilot.db, git-ignored). */
+/** The app database. `DATABASE_PATH` (default: <repo>/data/krayumi.db, git-ignored). */
 export function getDb(): DB {
-	db ??= openDb(DATABASE_PATH || resolve(process.cwd(), '../../data/pencilpilot.db'));
+	db ??= openDb(DATABASE_PATH || resolve(process.cwd(), '../../data/krayumi.db'));
 	return db;
 }

@@ -3,7 +3,7 @@
 
     python3 -I tools/native-qa/b1.py <out-dir> [scenario ...]
 
-Environment: PP_STUDIO (the current app, `pencilpilot-studio`, built from dev), PP_B1_REF
+Environment: PP_STUDIO (the current app, `krayumi-studio`, built from dev), PP_B1_REF
 (`b1-ref`: cargo build --release --offline --manifest-path tools/native-qa/b1-ref/Cargo.toml),
 PP_B1_FIXTURES (the folder `b1-ref make` wrote), PP_B1_PROJECTS (optional: more projects to
 check, separated by ':'; each is checked against `b1-ref frames` of itself).
@@ -280,7 +280,7 @@ def scenario_budgets(out):
         m = cw.Mutter(out, hz)
         try:
             probe = cw.App(binary, m, out, f"b1-probe-{hz}", 2, "animate",
-                           env={"PENCILPILOT_NO_SOUND": "1", "PENCILPILOT_RELAY": "off", **phase6.NOWHERE})
+                           env={"KRAYUMI_NO_SOUND": "1", "KRAYUMI_RELAY": "off", **phase6.NOWHERE})
             cx, cy, cw_, ch = probe.wait()["canvasRect"]
         finally:
             m.stop()
@@ -292,8 +292,8 @@ def scenario_budgets(out):
         m = cw.Mutter(out, hz)
         try:
             app = cw.App(binary, m, out, f"b1-budget-{hz}", 30, "animate",
-                         env={"PENCILPILOT_DIALOG_ANSWER": copy, "PENCILPILOT_NO_SOUND": "1",
-                              "PENCILPILOT_RELAY": "off", **phase6.NOWHERE})
+                         env={"KRAYUMI_DIALOG_ANSWER": copy, "KRAYUMI_NO_SOUND": "1",
+                              "KRAYUMI_RELAY": "off", **phase6.NOWHERE})
             time.sleep(1.8)
             inp = cw.Input()
             inp.to(*mid)

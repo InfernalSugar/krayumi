@@ -11,12 +11,12 @@
 </script>
 
 {#if now.stage !== 'none' && !updates.hidden}
-	<section class="update" role="status" aria-label="A new version of PencilPilot">
+	<section class="update" role="status" aria-label="A new version of Krayumi">
 		{#if now.stage === 'installing'}
-			<h2>Installing PencilPilot {now.version}…</h2>
+			<h2>Installing Krayumi {now.version}…</h2>
 			<p>The app restarts by itself when it's done.</p>
 		{:else}
-			<h2>PencilPilot {now.version} is out</h2>
+			<h2>Krayumi {now.version} is out</h2>
 			{#if now.stage === 'failed'}
 				<p class="bad">The update didn't work: {now.message}</p>
 			{:else if now.stage === 'downloading'}

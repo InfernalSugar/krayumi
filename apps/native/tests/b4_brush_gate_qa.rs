@@ -13,11 +13,11 @@
 //! node tools/native-qa/b4_gate_oracle.mjs <pkg> <oracle> maths
 //! python3 -I tools/native-qa/b4_gate.py fixtures <fx>
 //! node tools/native-qa/b4_gate_oracle.mjs <pkg> <oracle> imports <fx>
-//! PP_B4Q_ORACLE=<oracle> PP_B4Q_FX=<fx> PP_QA_OUT=<out> PENCILPILOT_HOME=<empty temp dir> \
-//!   cargo test --release -p pencilpilot-native --test b4_brush_gate_qa -- --include-ignored --test-threads 1
+//! PP_B4Q_ORACLE=<oracle> PP_B4Q_FX=<fx> PP_QA_OUT=<out> KRAYUMI_HOME=<empty temp dir> \
+//!   cargo test --release -p krayumi-native --test b4_brush_gate_qa -- --include-ignored --test-threads 1
 //! ```
 //!
-//! `PENCILPILOT_HOME` must be an empty scratch folder (under /tmp or a `target/` folder): the import and favourites tests
+//! `KRAYUMI_HOME` must be an empty scratch folder (under /tmp or a `target/` folder): the import and favourites tests
 //! write My brushes and settings there (never the user's).
 
 #![cfg(target_os = "linux")]
@@ -25,9 +25,9 @@
 use std::path::PathBuf;
 
 use hokusai::BrushSetting;
-use pencilpilot_native::shell::engine::brushes::{self, BRUSHES, CATEGORIES};
-use pencilpilot_native::shell::engine::{Engine, Phase, Sample};
-use pencilpilot_native::state::{State, Tool};
+use krayumi_native::shell::engine::brushes::{self, BRUSHES, CATEGORIES};
+use krayumi_native::shell::engine::{Engine, Phase, Sample};
+use krayumi_native::state::{State, Tool};
 use serde_json::Value;
 
 fn web_brushes() -> PathBuf {
@@ -814,12 +814,12 @@ fn fx() -> PathBuf {
 }
 
 #[test]
-#[ignore = "needs PP_B4Q_ORACLE, PP_B4Q_FX and an empty PENCILPILOT_HOME"]
+#[ignore = "needs PP_B4Q_ORACLE, PP_B4Q_FX and an empty KRAYUMI_HOME"]
 fn imports_read_and_draw_as_in_the_current_app() {
-    let home = std::env::var_os("PENCILPILOT_HOME").expect("PENCILPILOT_HOME: an empty temp dir");
+    let home = std::env::var_os("KRAYUMI_HOME").expect("KRAYUMI_HOME: an empty temp dir");
     assert!(
         scratch_home(&PathBuf::from(&home)),
-        "a temporary PENCILPILOT_HOME"
+        "a temporary KRAYUMI_HOME"
     );
     let rep: Value = serde_json::from_str(
         &std::fs::read_to_string(oracle().join("imports/imports.json")).unwrap(),
@@ -938,14 +938,14 @@ fn imports_read_and_draw_as_in_the_current_app() {
 // ---- favourites, recent, sizes: kept in the settings ----
 
 #[test]
-#[ignore = "needs an empty PENCILPILOT_HOME (writes settings there)"]
+#[ignore = "needs an empty KRAYUMI_HOME (writes settings there)"]
 fn favourites_recent_and_sizes_are_kept() {
-    let home = std::env::var_os("PENCILPILOT_HOME").expect("PENCILPILOT_HOME: an empty temp dir");
+    let home = std::env::var_os("KRAYUMI_HOME").expect("KRAYUMI_HOME: an empty temp dir");
     assert!(
         scratch_home(&PathBuf::from(&home)),
-        "a temporary PENCILPILOT_HOME"
+        "a temporary KRAYUMI_HOME"
     );
-    use pencilpilot_native::settings;
+    use krayumi_native::settings;
     let mut s = State::demo();
     s.settings = settings::load();
     for id in ["deevad-liner", "aotz-040-marker", "deevad-airbrush"] {
@@ -1000,7 +1000,7 @@ fn favourites_recent_and_sizes_are_kept() {
     );
 }
 
-/// A PENCILPILOT_HOME made for the run: under /tmp or a `target/` folder, never the user's own.
+/// A KRAYUMI_HOME made for the run: under /tmp or a `target/` folder, never the user's own.
 fn scratch_home(p: &std::path::Path) -> bool {
     p.starts_with("/tmp") || p.components().any(|c| c.as_os_str() == "target")
 }

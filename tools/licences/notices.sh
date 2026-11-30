@@ -2,7 +2,7 @@
 # The native app's third-party notices: every crate built into it (its normal dependencies on
 # Linux), each licence's text after the crates under it, then the fonts it carries. Writes
 # apps/native/licences/third-party.txt, which the About window shows and a test keeps current
-# (`cargo test -p pencilpilot-native notices`). Needs cargo-about (`cargo install cargo-about`);
+# (`cargo test -p krayumi-native notices`). Needs cargo-about (`cargo install cargo-about`);
 # it runs offline once the crates are downloaded.
 #
 #   tools/licences/notices.sh
@@ -20,7 +20,7 @@ src, out, fonts = sys.argv[1:]
 lines = []
 for line in open(src, encoding="utf-8").read().splitlines():
     # the app's own crates aren't third-party
-    if line.startswith("- pencilpilot-"):
+    if line.startswith("- krayumi-"):
         continue
     line = line.replace("\t", "    ").rstrip()
     # (a crate's line stays whole: the About window and the test read them)

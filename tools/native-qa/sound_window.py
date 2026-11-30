@@ -3,9 +3,9 @@
 sound out of any speaker: the app plays to its silent output, which records each buffer it
 played and when it would be heard).
 
-    python3 -I sound_window.py <pencilpilot binary> <fixture.ppstudio> <out-dir> [scenario ...]
+    python3 -I sound_window.py <krayumi binary> <fixture.ppstudio> <out-dir> [scenario ...]
 
-The fixture: `PP_SOUND_FIXTURE=<path> cargo test --release -p pencilpilot-native -- --ignored
+The fixture: `PP_SOUND_FIXTURE=<path> cargo test --release -p krayumi-native -- --ignored
 sound_fixture` (a 1500-frame cut at 24 fps under 65 s of music, 1920 x 1080).
 
 Scenarios (default: all):
@@ -190,8 +190,8 @@ def main():
         binary, fixture, out = (os.path.realpath(a) for a in sys.argv[1:4])
         os.makedirs(out, exist_ok=True)
         env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
-        env["PENCILPILOT_NO_SYSTEM_WINDOWS"] = "1"
-        env["PENCILPILOT_NO_SOUND"] = "1"
+        env["KRAYUMI_NO_SYSTEM_WINDOWS"] = "1"
+        env["KRAYUMI_NO_SOUND"] = "1"
         os.execvpe("dbus-run-session", ["dbus-run-session", "--", sys.executable, "-I",
                                         os.path.realpath(__file__), "--inner", binary, fixture, out]
                    + sys.argv[4:], env)

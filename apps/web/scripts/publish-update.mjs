@@ -3,7 +3,7 @@
 // uploads each file (streamed; the site stores it once by its checksum), then publishes
 // the release naming them. The site's orphan sweep then drops the oldest releases.
 //
-//   UPDATES_URL=https://pencilpilot.app UPDATES_TOKEN=… \
+//   UPDATES_URL=https://krayumi.com UPDATES_TOKEN=… \
 //     node apps/web/scripts/publish-update.mjs --version 0.2.0 --notes notes.txt <folder>
 //
 // <folder> holds the installers, and the updater's packages and their .sig files, as the
@@ -66,7 +66,7 @@ const sigs = new Map(
 
 /** The updater's keys for a package (Tauri looks for <os>-<arch>-<installer>, then <os>-<arch>). */
 function platformsFor(name) {
-	// Linux and Windows names carry the arch; macOS's (PencilPilot.app.tar.gz) doesn't, and
+	// Linux and Windows names carry the arch; macOS's (Krayumi.app.tar.gz) doesn't, and
 	// the App workflow builds it on Apple silicon
 	const arm = /aarch64|arm64/.test(name);
 	const a = values.arch || (arm ? 'aarch64' : 'x86_64');

@@ -7,7 +7,7 @@
 	 * The viewer is the website's (zoom, pan, flip, colour picker, grid).
 	 */
 	import { untrack } from 'svelte';
-	import RefViewer from '@pencilpilot/paint/RefViewer.svelte';
+	import RefViewer from '@krayumi/paint/RefViewer.svelte';
 	import { REF_PLACES, type RefLayout, type RefPlace } from './settings.svelte';
 	import { gridOnPicture, skippedNote, type RefShelf } from './references.svelte';
 

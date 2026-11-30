@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 	import {
 		HISTORY_SIZE,
 		deleteDrawing,
@@ -9,7 +9,7 @@
 		pngToRgba,
 		type SavedDrawing
 	} from '#lib/history.js';
-	import type { PsdGroup, PsdLayer } from '@pencilpilot/paint/psd';
+	import type { PsdGroup, PsdLayer } from '@krayumi/paint/psd';
 
 	let drawings = $state<SavedDrawing[]>([]);
 	let loaded = $state(false);
@@ -40,7 +40,7 @@
 		(d.mode === 'sketch' ? '&mode=sketch' : '');
 
 	const slug = (d: SavedDrawing) =>
-		`pencilpilot-${
+		`krayumi-${
 			d.title
 				.toLowerCase()
 				.replace(/[^a-z0-9]+/g, '-')
@@ -59,7 +59,7 @@
 		busy = d.id;
 		try {
 			const { width: w, height: h } = d;
-			const { writePsd } = await import('@pencilpilot/paint/psd');
+			const { writePsd } = await import('@krayumi/paint/psd');
 			const items: (PsdLayer | PsdGroup)[] = [];
 			let open = null as { id: number; folder: PsdGroup } | null;
 			for (const l of d.layers) {
@@ -112,7 +112,7 @@
 	}
 </script>
 
-<svelte:head><title>Your drawings · PencilPilot</title></svelte:head>
+<svelte:head><title>Your drawings · Krayumi</title></svelte:head>
 
 <div class="pp-page">
 	<span class="pp-eyebrow">History</span>

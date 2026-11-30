@@ -7,7 +7,7 @@
 //! node tools/native-qa/b6_oracle.mjs 800 > target/b6qa/oracle.json
 //! PP_B6_ORACLE=target/b6qa/oracle.json PP_QA_OUT=target/b6qa/out \
 //!   env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
-//!   cargo test --release -p pencilpilot-native --test b6_oracle_qa
+//!   cargo test --release -p krayumi-native --test b6_oracle_qa
 //! ```
 //!
 //! Each test counts its cases and those that differ (the first few printed, all of them in
@@ -19,11 +19,11 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use pencilpilot_native::shell::engine::adjust::{FILTERS, MAPS, curve_points, filter_info};
-use pencilpilot_native::shell::engine::files::spec::colour_adjust;
-use pencilpilot_native::shell::engine::tools::geom;
-use pencilpilot_native::shell::engine::tools::guides::{self as gd, Guides, Pt};
-use pencilpilot_native::shell::engine::tools::pen::{self, Anchor, Part, PenPath};
+use krayumi_native::shell::engine::adjust::{FILTERS, MAPS, curve_points, filter_info};
+use krayumi_native::shell::engine::files::spec::colour_adjust;
+use krayumi_native::shell::engine::tools::geom;
+use krayumi_native::shell::engine::tools::guides::{self as gd, Guides, Pt};
+use krayumi_native::shell::engine::tools::pen::{self, Anchor, Part, PenPath};
 use serde_json::{Value, json};
 
 fn oracle() -> Option<&'static Value> {

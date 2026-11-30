@@ -7,7 +7,7 @@ REAL current app, a layer's eye toggled (so it saves), saved by it; both files' 
 and `extra.assistLayers` (by layer name) compared. The current app's save is then opened by
 the native app (`PP_B6_STUDIO_SAVED` for the same test).
 
-    PP_STUDIO=…/pencilpilot-studio python3 -I tools/native-qa/b6_studio.py <native.ppstudio> <out-dir>
+    PP_STUDIO=…/krayumi-studio python3 -I tools/native-qa/b6_studio.py <native.ppstudio> <out-dir>
 
 Everything on a headless mutter on its own D-Bus session (phase6.py's), nothing on a real
 screen, no sound, no relay.

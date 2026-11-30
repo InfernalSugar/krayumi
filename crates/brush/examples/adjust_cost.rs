@@ -1,6 +1,6 @@
 //! How long an Adjust or filter preview takes on a full 4K layer (the whole layer painted),
 //! each recomputed from the original as a slider moves.
-//!   cargo run --release -p pencilpilot-brush --example adjust_cost
+//!   cargo run --release -p krayumi-brush --example adjust_cost
 use std::time::Instant;
 
 use brush::Painter;

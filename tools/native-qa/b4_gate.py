@@ -3,7 +3,7 @@
 
     python3 -I tools/native-qa/b4_gate.py manifest <out.json>
     python3 -I tools/native-qa/b4_gate.py fixtures <dir>
-    python3 -I tools/native-qa/b4_gate.py window <pencilpilot> <out-dir> [scenario ...]
+    python3 -I tools/native-qa/b4_gate.py window <krayumi> <out-dir> [scenario ...]
     python3 -I tools/native-qa/b4_gate.py studio <out-dir>        (PP_STUDIO: the current app)
     python3 -I tools/native-qa/b4_gate.py conc <work-dir under target/>
 
@@ -22,8 +22,8 @@
 
 Nothing shows on a real screen and nothing reaches a speaker or the internet: every app runs
 in its own D-Bus session on a headless mutter, without DISPLAY / WAYLAND_DISPLAY, with
-PENCILPILOT_NO_SYSTEM_WINDOWS=1, PENCILPILOT_NO_SOUND=1, PENCILPILOT_RELAY=off and
-PENCILPILOT_HOME in the run's folder.
+KRAYUMI_NO_SYSTEM_WINDOWS=1, KRAYUMI_NO_SOUND=1, KRAYUMI_RELAY=off and
+KRAYUMI_HOME in the run's folder.
 """
 
 import hashlib
@@ -425,7 +425,7 @@ def wait_quiet(limit=3.0, secs=600):
 
 
 def home_with(out, tag, settings):
-    """A PENCILPILOT_HOME of the run's own, with these settings."""
+    """A KRAYUMI_HOME of the run's own, with these settings."""
     h = os.path.join(out, f"home-{tag}")
     import shutil
     shutil.rmtree(h, ignore_errors=True)
@@ -436,8 +436,8 @@ def home_with(out, tag, settings):
 
 
 def app_env(home):
-    return {"PENCILPILOT_HOME": home, "PENCILPILOT_NO_SYSTEM_WINDOWS": "1", "PENCILPILOT_NO_SOUND": "1",
-            "PENCILPILOT_RELAY": "off"}
+    return {"KRAYUMI_HOME": home, "KRAYUMI_NO_SYSTEM_WINDOWS": "1", "KRAYUMI_NO_SOUND": "1",
+            "KRAYUMI_RELAY": "off"}
 
 
 TYPE = {c: ord(c) for c in "abcdefghijklmnopqrstuvwxyz0123456789 "}
@@ -628,7 +628,7 @@ def conc(work):
     os.makedirs(os.path.join(work, "ser", "brush"))
     shutil.copytree(os.path.join(ROOT, "crates", "brush", "src"), os.path.join(work, "ser", "brush", "src"))
     open(os.path.join(work, "ser", "brush", "Cargo.toml"), "w").write(
-        '[package]\nname = "pencilpilot-brush"\nversion = "0.1.0"\nedition = "2024"\n[lib]\nname = "brush"\n'
+        '[package]\nname = "krayumi-brush"\nversion = "0.1.0"\nedition = "2024"\n[lib]\nname = "brush"\n'
         '[dependencies]\nhokusai = { version = "0.3", default-features = false, features = ["myb-json"] }\n'
         'hokusai-core = { version = "0.3" }\nrayon = "1"\n')
     for v, members, dep in (("ser", '["brush", "run"]', '{ path = "../brush" }'),
@@ -638,7 +638,7 @@ def conc(work):
             f'[workspace]\nmembers = {members}\nresolver = "3"\n{patch}')
         open(os.path.join(work, v, "run", "Cargo.toml"), "w").write(
             f'[package]\nname = "conc-run"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\n'
-            f'pencilpilot-brush = {dep}\nhokusai = {{ version = "0.3", default-features = false, features = ["myb-json"] }}\n')
+            f'krayumi-brush = {dep}\nhokusai = {{ version = "0.3", default-features = false, features = ["myb-json"] }}\n')
         shutil.copy(os.path.join(HERE, "b4_conc", "main.rs"), os.path.join(work, v, "run", "src", "main.rs"))
         shutil.copy(os.path.join(ROOT, "Cargo.lock"), os.path.join(work, v, "Cargo.lock"))
         subprocess.run(["cargo", "build", "--release", "--offline"], cwd=os.path.join(work, v), check=True,

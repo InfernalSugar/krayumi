@@ -4,7 +4,7 @@
 //!
 //! It does no networking and owns no canvas: the app hands it the canvas
 //! ([`CanvasPort`]) on each call, and sends what it queued ([`Together::take_out`]) to
-//! the session (`pencilpilot_share::Session::edit` / `direct`). Everything happens in
+//! the session (`krayumi_share::Session::edit` / `direct`). Everything happens in
 //! the call (no `async`): edits are put in one at a time, in the session's order.
 
 use std::collections::{HashMap, HashSet, VecDeque};

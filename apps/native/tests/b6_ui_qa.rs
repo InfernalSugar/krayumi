@@ -6,15 +6,15 @@
 //!
 //! ```sh
 //! PP_QA_OUT=target/b6qa/out env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
-//!   cargo test --release -p pencilpilot-native --test b6_ui_qa
+//!   cargo test --release -p krayumi-native --test b6_ui_qa
 //! ```
 
 #![cfg(target_os = "linux")]
 
-use pencilpilot_gpu::{Error, Gpu, Renderer2d};
-use pencilpilot_native::shell;
-use pencilpilot_native::state::{Action, State, Tool, Workspace};
-use pencilpilot_ui::ui::{Key, Ui};
+use krayumi_gpu::{Error, Gpu, Renderer2d};
+use krayumi_native::shell;
+use krayumi_native::state::{Action, State, Tool, Workspace};
+use krayumi_ui::ui::{Key, Ui};
 use serde_json::json;
 
 const W: f32 = 1280.0;

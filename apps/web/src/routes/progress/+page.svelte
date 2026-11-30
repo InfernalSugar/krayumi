@@ -2,8 +2,8 @@
 	import { timeLabel } from '#lib/timed.js';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 	import {
 		attempts,
 		averageScore,
@@ -111,7 +111,7 @@
 		new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 </script>
 
-<svelte:head><title>Progress · PencilPilot</title></svelte:head>
+<svelte:head><title>Progress · Krayumi</title></svelte:head>
 
 <div class="pp-page">
 	<div class="top">

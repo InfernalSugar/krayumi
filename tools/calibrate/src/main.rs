@@ -1,4 +1,4 @@
-//! Calibration for PencilPilot's grader (M8-T01).
+//! Calibration for Krayumi's grader (M8-T01).
 //!
 //! ```text
 //! cargo run --release -p calibrate -- synthetic [--per 6] [--out docs/calibration/synthetic.md] [--no-gate]

@@ -1,4 +1,4 @@
-import init, { PaintBrush, PaintCanvas } from 'pencilpilot-brush-wasm';
+import init, { PaintBrush, PaintCanvas } from 'krayumi-brush-wasm';
 import { addBrushDefaults } from './brush-textures';
 import { applyTweaks, customBrush, isCustom } from './custom-brushes';
 

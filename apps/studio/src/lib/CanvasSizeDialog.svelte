@@ -10,7 +10,7 @@
 		presetOf,
 		sizeNote,
 		type CanvasSize
-	} from '@pencilpilot/paint/canvas-size';
+	} from '@krayumi/paint/canvas-size';
 	import {
 		ANCHORS,
 		DEFAULT_PPI,

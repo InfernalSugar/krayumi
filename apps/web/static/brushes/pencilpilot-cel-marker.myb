@@ -2,7 +2,7 @@
     "comment": "MyPaint brush file",
     "group": "",
     "description": "Cel marker: Flat, solid colour with crisp edges and no pressure: for touching up flats and filling small gaps the fill missed, without halos.",
-    "notes": "PencilPilot Animation set, from deevad-liner (CC0).",
+    "notes": "Krayumi Animation set, from deevad-liner (CC0).",
     "parent_brush_name": "",
     "settings": {
         "anti_aliasing": {

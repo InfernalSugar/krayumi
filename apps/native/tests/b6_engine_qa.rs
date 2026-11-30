@@ -12,7 +12,7 @@
 //! ```sh
 //! PP_QA_OUT=target/b6qa/out PP_B6_4K=…/layers20-4k.ppstudio \
 //!   env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
-//!   cargo test --release -p pencilpilot-native --test b6_engine_qa -- --include-ignored --test-threads 1
+//!   cargo test --release -p krayumi-native --test b6_engine_qa -- --include-ignored --test-threads 1
 //! ```
 
 #![cfg(target_os = "linux")]
@@ -20,11 +20,11 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use pencilpilot_native::shell::engine::adjust::{self, AdjustUi};
-use pencilpilot_native::shell::engine::tools::guides;
-use pencilpilot_native::shell::engine::{Engine, Phase, Sample, files};
-use pencilpilot_native::shell::view::MoveShape;
-use pencilpilot_native::state::{Action, State, Tool, Workspace};
+use krayumi_native::shell::engine::adjust::{self, AdjustUi};
+use krayumi_native::shell::engine::tools::guides;
+use krayumi_native::shell::engine::{Engine, Phase, Sample, files};
+use krayumi_native::shell::view::MoveShape;
+use krayumi_native::state::{Action, State, Tool, Workspace};
 use serde_json::{Value, json};
 
 fn out_dir() -> PathBuf {
@@ -41,11 +41,11 @@ fn init() {
         let d = out_dir();
         // (the tests run on one thread: --test-threads 1)
         unsafe {
-            std::env::set_var("PENCILPILOT_HOME", d.join("home"));
-            std::env::set_var("PENCILPILOT_NO_SYSTEM_WINDOWS", "1");
-            std::env::set_var("PENCILPILOT_NO_SOUND", "1");
-            std::env::set_var("PENCILPILOT_RELAY", "off");
-            std::env::set_var("PENCILPILOT_UPDATES", "off");
+            std::env::set_var("KRAYUMI_HOME", d.join("home"));
+            std::env::set_var("KRAYUMI_NO_SYSTEM_WINDOWS", "1");
+            std::env::set_var("KRAYUMI_NO_SOUND", "1");
+            std::env::set_var("KRAYUMI_RELAY", "off");
+            std::env::set_var("KRAYUMI_UPDATES", "off");
         }
     });
 }
@@ -855,7 +855,7 @@ fn selection_liquify_and_transform_at_4k() {
         eprintln!("skipped: PP_B6_4K not set");
         return;
     };
-    let gpu = pencilpilot_gpu::Gpu::new().ok();
+    let gpu = krayumi_gpu::Gpu::new().ok();
     let mut res = serde_json::Map::new();
     res.insert("load_before".into(), json!(load()));
     // the layer with the most paint
@@ -932,9 +932,9 @@ fn selection_liquify_and_transform_at_4k() {
     e.apply(&mut s, &Action::Undo);
     // transform: everything lifted, Distort by Ctrl+dragging a corner; then Warp's grid point
     let mut comp = gpu.as_ref().and_then(|g| {
-        pencilpilot_gpu::Compositor::new(g, 3840, 2160, brush::srgb_table(), 1024 << 20).ok()
+        krayumi_gpu::Compositor::new(g, 3840, 2160, brush::srgb_table(), 1024 << 20).ok()
     });
-    let frame = |e: &mut Engine, s: &mut State, comp: &mut Option<pencilpilot_gpu::Compositor>| {
+    let frame = |e: &mut Engine, s: &mut State, comp: &mut Option<krayumi_gpu::Compositor>| {
         e.tick(s, Instant::now());
         if let (Some(g), Some(c)) = (gpu.as_ref(), comp.as_mut()) {
             let _ = e.picture_gpu(s, g, c);
@@ -944,7 +944,7 @@ fn selection_liquify_and_transform_at_4k() {
     };
     let drag_frames = |e: &mut Engine,
                        s: &mut State,
-                       comp: &mut Option<pencilpilot_gpu::Compositor>,
+                       comp: &mut Option<krayumi_gpu::Compositor>,
                        from: (f32, f32),
                        to: (f32, f32),
                        n: u32| {
@@ -1051,9 +1051,9 @@ fn adjust_previews_at_4k() {
         .unwrap();
     set_active(&mut e, &mut s, busiest);
     // the window's picture is the GPU's (as it shows it)
-    let gpu = pencilpilot_gpu::Gpu::new().ok();
+    let gpu = krayumi_gpu::Gpu::new().ok();
     let mut comp = gpu.as_ref().and_then(|g| {
-        pencilpilot_gpu::Compositor::new(g, 3840, 2160, brush::srgb_table(), 1024 << 20).ok()
+        krayumi_gpu::Compositor::new(g, 3840, 2160, brush::srgb_table(), 1024 << 20).ok()
     });
     let mut show = |e: &mut Engine, s: &mut State| {
         if let (Some(g), Some(c)) = (gpu.as_ref(), comp.as_mut()) {
@@ -1316,9 +1316,9 @@ fn liquify_frames_at_4k() {
         eprintln!("skipped: PP_B6_4K not set");
         return;
     };
-    let gpu = pencilpilot_gpu::Gpu::new().ok();
+    let gpu = krayumi_gpu::Gpu::new().ok();
     let mut comp = gpu.as_ref().and_then(|g| {
-        pencilpilot_gpu::Compositor::new(g, 3840, 2160, brush::srgb_table(), 1024 << 20).ok()
+        krayumi_gpu::Compositor::new(g, 3840, 2160, brush::srgb_table(), 1024 << 20).ok()
     });
     let mut frame = |e: &mut Engine, s: &mut State| {
         e.tick(s, Instant::now());

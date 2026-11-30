@@ -1,8 +1,8 @@
 name: Native app
 
 # The native app's Linux packages (the beta): an AppImage (it updates itself from
-# pencilpilot.app/updates/native-beta) and a .deb, built on the oldest supported Ubuntu,
-# opened to check they run, and kept as the run's files (PencilPilot-native-Linux) for the
+# krayumi.com/updates/native-beta) and a .deb, built on the oldest supported Ubuntu,
+# opened to check they run, and kept as the run's files (Krayumi-native-Linux) for the
 # Native release workflow to publish. Signed for the updater when TAURI_SIGNING_PRIVATE_KEY is
 # set (the current app's release key).
 
@@ -40,7 +40,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: native-release
-      - run: cargo build --release --locked -p pencilpilot-native
+      - run: cargo build --release --locked -p krayumi-native
       - name: appimagetool
         run: |
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
@@ -60,21 +60,21 @@ jobs:
       # the runners have no display)
       - name: They run
         run: |
-          version=$(target/release/pencilpilot --version | awk '{print $NF}')
+          version=$(target/release/krayumi --version | awk '{print $NF}')
           app=$(ls out/*.AppImage)
           file "$app"
           test "$("$app" --version | awk '{print $NF}')" = "$version"
           deb=$(ls out/*.deb)
           dpkg-deb -I "$deb"
-          dpkg-deb -c "$deb" | grep -E '^-rwx.* \./usr/bin/pencilpilot-beta$'
+          dpkg-deb -c "$deb" | grep -E '^-rwx.* \./usr/bin/krayumi-beta$'
           sudo apt-get install -y "./$deb"
-          test "$(pencilpilot-beta --version | awk '{print $NF}')" = "$version"
+          test "$(krayumi-beta --version | awk '{print $NF}')" = "$version"
           # (signed when the release key is there: not in a fork's pull request)
           ls -la out/*.sig 2>/dev/null || echo "not signed (no TAURI_SIGNING_PRIVATE_KEY)"
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:
-          name: PencilPilot-native-Linux
+          name: Krayumi-native-Linux
           path: |
             out/*.AppImage
             out/*.AppImage.sig

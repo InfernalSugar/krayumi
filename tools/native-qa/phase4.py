@@ -3,7 +3,7 @@
 memory and CPU while playing, measured the same way before and after the GPU compositor.
 
     python3 -I phase4.py fixtures <out-dir>
-    python3 -I phase4.py run <pencilpilot binary> <out-dir> [scenario ...]
+    python3 -I phase4.py run <krayumi binary> <out-dir> [scenario ...]
 
 `fixtures` writes the test projects (fixed seeds, `tools/baseline/fixtures.py` and a few of
 its own) into <out-dir>. `run` needs `PP_QA_FIXTURES=<that dir>`; scenarios (default: all):
@@ -27,7 +27,7 @@ its own) into <out-dir>. `run` needs `PP_QA_FIXTURES=<that dir>`; scenarios (def
   60 Hz, as `canvas_window.py latency` measures it on the demo.
 
 Every run is in its own D-Bus session with its own mutter (no window on any real screen),
-`PENCILPILOT_NO_SYSTEM_WINDOWS=1`, and no sound device: PulseAudio / PipeWire point at
+`KRAYUMI_NO_SYSTEM_WINDOWS=1`, and no sound device: PulseAudio / PipeWire point at
 nothing and ALSA's default is its `null` device (plus `PP_QA_APP_ENV`, JSON, for the app's
 own switches). Results go to <out-dir>/<scenario>.json and <out-dir>/phase4.json.
 """
@@ -112,7 +112,7 @@ def many_layers(pics, n=40, w=1920, h=1080):
 
 def build_spec(root, spec, spec_path, target):
     json.dump(spec, open(spec_path, "w"))
-    subprocess.run(["cargo", "run", "-q", "--release", "-p", "pencilpilot-ppstudio-cli", "--", "build",
+    subprocess.run(["cargo", "run", "-q", "--release", "-p", "krayumi-ppstudio-cli", "--", "build",
                     spec_path, target], check=True, cwd=root, stdout=subprocess.DEVNULL)
     print(target, f"{os.path.getsize(target) / 1e6:.1f} MB")
 
@@ -218,7 +218,7 @@ def quiet_env(out):
         "PULSE_SERVER": "unix:/nonexistent/pp-qa-no-pulse",
         "PIPEWIRE_REMOTE": "/nonexistent/pp-qa-no-pipewire",
         "ALSA_CONFIG_PATH": asound,
-        "PENCILPILOT_NO_SOUND": "1",
+        "KRAYUMI_NO_SOUND": "1",
     }
     env.update(json.loads(os.environ.get("PP_QA_APP_ENV", "{}")))
     return env
@@ -322,7 +322,7 @@ class PrivatePW:
     def app_env(self):
         return {"PIPEWIRE_RUNTIME_DIR": self.dir, "PIPEWIRE_REMOTE": "pipewire-0",
                 "PIPEWIRE_CONFIG_DIR": self.client, "ALSA_CONFIG_PATH": self.alsa,
-                "PULSE_SERVER": "unix:/nonexistent/pp-qa-no-pulse", "PENCILPILOT_SOUND_DEVICE": "alsa:null",
+                "PULSE_SERVER": "unix:/nonexistent/pp-qa-no-pulse", "KRAYUMI_SOUND_DEVICE": "alsa:null",
                 **json.loads(os.environ.get("PP_QA_SOUND_ENV", "{}"))}
 
     def run(self, *cmd, timeout=10):
@@ -599,7 +599,7 @@ def others():
             ppid = int(open(f"/proc/{d}/stat").read().rsplit(")", 1)[1].split()[1])
         except OSError:
             continue
-        if "pencilpilot" in os.path.basename(exe) and ppid != me:
+        if "krayumi" in os.path.basename(exe) and ppid != me:
             found.append(int(d))
     return found
 
@@ -878,7 +878,7 @@ def sound_run(binary, out, tag, hz, project, secs, actions=None):
         rec_path = os.path.join(pw.dir, "rec.bin")
         rec = subprocess.Popen([sinkclock_bin(out), rec_path, str(secs + 14)], env=pw.env)
         links_rec = pw.link_into("qa-sink:monitor", "qa-capture")
-        # (no PENCILPILOT_NO_SOUND here: the sound goes to the private sink)
+        # (no KRAYUMI_NO_SOUND here: the sound goes to the private sink)
         e = pw.app_env()
         app = cw.App(binary, m, out, tag, secs + 12, "animate", args=[project], env=e)
         # the app's sound streams are linked to the sink as soon as they appear (a thread

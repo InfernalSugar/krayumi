@@ -111,7 +111,7 @@ pub fn recovery_write(
     let now = project::now_rfc3339();
     let p = project::to_project(
         packet,
-        &format!("PencilPilot {}", env!("CARGO_PKG_VERSION")),
+        &format!("Krayumi {}", env!("CARGO_PKG_VERSION")),
         &now,
         frames,
     )?;
@@ -310,7 +310,7 @@ pub fn frames_budget(data: &Path) -> usize {
 /// Where frames past that go (the `framesFolder` setting): a folder of this run's own
 /// inside the one chosen (none chosen: `fallback`).
 pub fn frames_folder(data: &Path, fallback: Option<PathBuf>) -> Option<PathBuf> {
-    let run = format!("PencilPilot frames {}", std::process::id());
+    let run = format!("Krayumi frames {}", std::process::id());
     settings_get(data)
         .get("framesFolder")
         .and_then(serde_json::Value::as_str)
@@ -638,7 +638,7 @@ mod tests {
         assert_eq!(frames_budget(&data), 12 << 30);
         assert_eq!(
             frames_folder(&data, None),
-            Some(PathBuf::from(format!("/big/disk/PencilPilot frames {pid}")))
+            Some(PathBuf::from(format!("/big/disk/Krayumi frames {pid}")))
         );
         // too little, and a folder that isn't a whole path: the safe choice
         settings_set(

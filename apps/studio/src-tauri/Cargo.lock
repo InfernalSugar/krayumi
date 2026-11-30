@@ -3480,15 +3480,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-anim"
+name = "krayumi-anim"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "pencilpilot-ppstudio",
+ "krayumi-ppstudio",
 ]
 
 [[package]]
-name = "pencilpilot-export"
+name = "krayumi-export"
 version = "0.1.0"
 dependencies = [
  "gif",
@@ -3498,7 +3498,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-ppstudio"
+name = "krayumi-ppstudio"
 version = "0.1.0"
 dependencies = [
  "blake3",
@@ -3508,7 +3508,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-share"
+name = "krayumi-share"
 version = "0.1.0"
 dependencies = [
  "blake3",
@@ -3522,15 +3522,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-studio"
+name = "krayumi-studio"
 version = "0.1.0"
 dependencies = [
  "blake3",
  "gif",
- "pencilpilot-anim",
- "pencilpilot-export",
- "pencilpilot-ppstudio",
- "pencilpilot-share",
+ "krayumi-anim",
+ "krayumi-export",
+ "krayumi-ppstudio",
+ "krayumi-share",
  "png",
  "qrcode",
  "serde",

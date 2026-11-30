@@ -1,4 +1,4 @@
-//! Two apps drawing together over a real session (`pencilpilot-share`, no relay: on this
+//! Two apps drawing together over a real session (`krayumi-share`, no relay: on this
 //! computer only): the host's drawing reaches the joiner, the joiner's own layer reaches
 //! the host, and access asked for and given works, with the session's own member ids.
 
@@ -7,8 +7,8 @@ mod common;
 use std::time::Duration;
 
 use common::FakeCanvas;
-use pencilpilot_share::{Event, Identity, Invite, Relays, Session};
-use pencilpilot_together::{Out, Together};
+use krayumi_share::{Event, Identity, Invite, Relays, Session};
+use krayumi_together::{Out, Together};
 
 struct App {
     s: Session,

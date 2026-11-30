@@ -1,4 +1,4 @@
-# hokusai-core 0.3.0, as PencilPilot builds it
+# hokusai-core 0.3.0, as Krayumi builds it
 
 The published [`hokusai-core`](https://github.com/reearth/hokusai) 0.3.0 (Re:Earth and
 contributors, MIT OR Apache-2.0), used through `[patch.crates-io]` in the workspace's
@@ -24,7 +24,7 @@ crate):
   pixels get a mask; the samples are then mixed in the reference's order, and the
   generator is left where the reference leaves it.
 
-Measured (`cargo run --release -p pencilpilot-brush --example heavy_brushes`, a fast stroke
+Measured (`cargo run --release -p krayumi-brush --example heavy_brushes`, a fast stroke
 on a 4K canvas, p99 of a 165 Hz frame's samples, 3 runs, load ≤ 6): the Oil brush 405 →
 20–27 ms, Surface sketch 25 → 4–5, Wet line 15 → 3–4, Dirty knife 17 → 9–10, Water diffuser
 11–14 → 7–8, Fur 7 → 3–5; Gouache about the same (12–15: many small dabs).

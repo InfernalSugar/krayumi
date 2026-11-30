@@ -104,8 +104,8 @@ impl Gpu {
         // SAFETY: the loader is the system's; every call below follows the Vulkan spec
         let entry = unsafe { ash::Entry::load() }.map_err(|e| Error::NoLoader(e.to_string()))?;
         let app = vk::ApplicationInfo::default()
-            .application_name(c"PencilPilot")
-            .engine_name(c"PencilPilot")
+            .application_name(c"Krayumi")
+            .engine_name(c"Krayumi")
             .api_version(vk::make_api_version(0, 1, 3, 0));
         let instance = match unsafe {
             entry.create_instance(

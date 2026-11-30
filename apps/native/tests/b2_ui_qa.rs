@@ -8,10 +8,10 @@
 //!
 //! ```sh
 //! env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
-//!   cargo test --release -p pencilpilot-native --test b2_ui_qa -- --include-ignored --test-threads 1
+//!   cargo test --release -p krayumi-native --test b2_ui_qa -- --include-ignored --test-threads 1
 //! ```
 //!
-//! The app's folders point into a temp folder (`PENCILPILOT_HOME`, and `HOME` / `XDG_*`).
+//! The app's folders point into a temp folder (`KRAYUMI_HOME`, and `HOME` / `XDG_*`).
 //! `PP_QA_OUT` keeps what each sweep found (`b2-ui-*.json`).
 
 #![cfg(target_os = "linux")]
@@ -19,11 +19,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use pencilpilot_gpu::{Error, Gpu, Renderer2d};
-use pencilpilot_native::settings::Settings;
-use pencilpilot_native::shell::{self, engine::files, header, home};
-use pencilpilot_native::state::{Action, State};
-use pencilpilot_ui::ui::{Key, Rect, Ui};
+use krayumi_gpu::{Error, Gpu, Renderer2d};
+use krayumi_native::settings::Settings;
+use krayumi_native::shell::{self, engine::files, header, home};
+use krayumi_native::state::{Action, State};
+use krayumi_ui::ui::{Key, Rect, Ui};
 
 const W: f32 = 1440.0;
 const H: f32 = 900.0;
@@ -44,15 +44,15 @@ fn init() {
         let d = out_dir();
         // (--test-threads 1: nothing else reads the environment meanwhile)
         unsafe {
-            std::env::set_var("PENCILPILOT_HOME", d.join("home"));
+            std::env::set_var("KRAYUMI_HOME", d.join("home"));
             std::env::set_var("HOME", d.join("decoy/home"));
             std::env::set_var("XDG_CONFIG_HOME", d.join("decoy/config"));
             std::env::set_var("XDG_STATE_HOME", d.join("decoy/state"));
             std::env::set_var("XDG_DATA_HOME", d.join("decoy/data"));
-            std::env::set_var("PENCILPILOT_NO_SYSTEM_WINDOWS", "1");
-            std::env::set_var("PENCILPILOT_NO_SOUND", "1");
-            std::env::set_var("PENCILPILOT_RELAY", "off");
-            std::env::set_var("PENCILPILOT_DIALOG_ANSWER", "");
+            std::env::set_var("KRAYUMI_NO_SYSTEM_WINDOWS", "1");
+            std::env::set_var("KRAYUMI_NO_SOUND", "1");
+            std::env::set_var("KRAYUMI_RELAY", "off");
+            std::env::set_var("KRAYUMI_DIALOG_ANSWER", "");
         }
     });
 }

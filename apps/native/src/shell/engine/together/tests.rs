@@ -22,7 +22,7 @@ impl App {
         let mut e = Engine::new(s.view.doc_w, s.view.doc_h);
         e.together.offline = true;
         e.together.stats_on = true;
-        e.together.identity = Some(pencilpilot_share::Identity::generate());
+        e.together.identity = Some(krayumi_share::Identity::generate());
         e.tick(&mut s, Instant::now());
         App { e, s }
     }

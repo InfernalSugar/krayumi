@@ -25,8 +25,8 @@ pub mod tools;
 pub mod update_ui;
 pub mod view;
 
-use pencilpilot_gpu::{Canvas, Compositor, FrameImage, Gpu, Renderer2d};
-use pencilpilot_ui::ui::{Frame, Rect, Ui};
+use krayumi_gpu::{Canvas, Compositor, FrameImage, Gpu, Renderer2d};
+use krayumi_ui::ui::{Frame, Rect, Ui};
 
 use crate::shell::engine::files;
 use crate::state::State;
@@ -71,7 +71,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
 
 /// The state for one of the app's own windows, by name (`--render home`, `new`,
 /// `settings`, `about`, `licences`), as a screenshot shows it: the start page with what it
-/// lists (the folders `PENCILPILOT_HOME` names, for screenshots), or the studio on the
+/// lists (the folders `KRAYUMI_HOME` names, for screenshots), or the studio on the
 /// demo project with the window up. None for any other name.
 pub fn screen_state(name: &str) -> Option<State> {
     let settings = crate::settings::load();
@@ -181,8 +181,8 @@ pub fn render_png(
     let mut r = Renderer2d::new(&gpu)?;
     let mut ui = Ui::new(scale);
     let dark = dark_theme(&s.settings, None);
-    pencilpilot_ui::theme::set_dark(dark);
-    ui.theme = pencilpilot_ui::theme::Theme::of(dark);
+    krayumi_ui::theme::set_dark(dark);
+    ui.theme = krayumi_ui::theme::Theme::of(dark);
     ui.text.wait_for_fonts();
     let (w, h) = (width as f32, height as f32);
     let mut mark = 0;
@@ -326,9 +326,9 @@ fn carry_out_update(s: &mut State, u: &mut crate::update::Updater, ask: update_u
         }
         Download => {
             // the website's page, in the browser (never in a check)
-            if std::env::var_os("PENCILPILOT_NO_SYSTEM_WINDOWS").is_none() {
+            if std::env::var_os("KRAYUMI_NO_SYSTEM_WINDOWS").is_none() {
                 let _ = std::process::Command::new("xdg-open")
-                    .arg("https://pencilpilot.app/download")
+                    .arg("https://krayumi.com/download")
                     .spawn();
             }
             s.update.hidden = true;
@@ -351,17 +351,17 @@ fn carry_out_update(s: &mut State, u: &mut crate::update::Updater, ask: update_u
 }
 
 /// The layers' compositor on the GPU for a `w` × `h` document (none if the GPU can't make
-/// one: the CPU composites then). It may take up to `PENCILPILOT_GPU_LAYERS_MB` of GPU memory,
+/// one: the CPU composites then). It may take up to `KRAYUMI_GPU_LAYERS_MB` of GPU memory,
 /// its tiles and buffers together (920 MiB if not set: the whole app stays under 1 GiB).
 fn compositor(gpu: &Gpu, w: u32, h: u32) -> Option<Compositor> {
-    let mb: u64 = std::env::var("PENCILPILOT_GPU_LAYERS_MB")
+    let mb: u64 = std::env::var("KRAYUMI_GPU_LAYERS_MB")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(920);
     match Compositor::new(gpu, w, h, brush::srgb_table(), mb << 20) {
         Ok(c) => Some(c),
         Err(err) => {
-            eprintln!("pencilpilot: layers composited on the CPU ({err})");
+            eprintln!("krayumi: layers composited on the CPU ({err})");
             None
         }
     }
@@ -445,9 +445,9 @@ pub fn sync_settings(s: &mut State, kept: &crate::settings::Settings) {
 
 /// The interface's quads with the brush's outline over them (none: as they are).
 fn with_cursor(
-    shown: &[pencilpilot_gpu::Quad],
-    cursor: Vec<pencilpilot_gpu::Quad>,
-) -> std::borrow::Cow<'_, [pencilpilot_gpu::Quad]> {
+    shown: &[krayumi_gpu::Quad],
+    cursor: Vec<krayumi_gpu::Quad>,
+) -> std::borrow::Cow<'_, [krayumi_gpu::Quad]> {
     if cursor.is_empty() {
         std::borrow::Cow::Borrowed(shown)
     } else {
@@ -501,8 +501,8 @@ pub struct RunOptions {
 
 /// A pointer event moved from the window's logical pixels into the interface's (Settings'
 /// size of everything: the interface is laid out `k` times as big).
-fn to_shell(ev: pencilpilot_window::InputEvent, k: f64) -> pencilpilot_window::InputEvent {
-    use pencilpilot_window::{InputEvent, PointerEvent};
+fn to_shell(ev: krayumi_window::InputEvent, k: f64) -> krayumi_window::InputEvent {
+    use krayumi_window::{InputEvent, PointerEvent};
     if k == 1.0 {
         return ev;
     }
@@ -630,7 +630,7 @@ struct FrameRec {
 
 pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let (quit_after, stats) = (opts.quit_after, opts.stats.as_deref());
-    use pencilpilot_window::{InputEvent, PenPhase, PointerEvent, Window};
+    use krayumi_window::{InputEvent, PenPhase, PointerEvent, Window};
 
     use crate::state::Action;
     let started = std::time::Instant::now();
@@ -647,8 +647,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_default();
     let mut win = Window::open(
         &gpu,
-        pencilpilot_window::Options {
-            title: "PencilPilot".into(),
+        krayumi_window::Options {
+            title: "Krayumi".into(),
             app_id: crate::paths::APP_ID.into(),
             size: (place.width, place.height),
             maximized: place.maximized,
@@ -656,10 +656,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     )?;
     // the close button asks (unsaved changes): the app closes when it's ready
     win.ask_before_closing();
-    // updates from the website (not a development build, not a check; PENCILPILOT_UPDATES_URL
+    // updates from the website (not a development build, not a check; KRAYUMI_UPDATES_URL
     // points it at another site)
     let mut updater = {
-        let url = std::env::var("PENCILPILOT_UPDATES_URL").ok();
+        let url = std::env::var("KRAYUMI_UPDATES_URL").ok();
         (!check && (crate::update::Updater::wanted() || url.is_some())).then(|| {
             crate::update::Updater::start(url.unwrap_or(crate::update::CHANNEL_URL.into()))
         })
@@ -672,8 +672,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let system_dark = engine::files::listing::Pending::start(dialog::prefers_dark);
     let mut system: Option<bool> = None;
     let mut dark = dark_theme(&s.settings, system);
-    pencilpilot_ui::theme::set_dark(dark);
-    ui.theme = pencilpilot_ui::theme::Theme::of(dark);
+    krayumi_ui::theme::set_dark(dark);
+    ui.theme = krayumi_ui::theme::Theme::of(dark);
     // the settings as last kept (a change is kept, and applied, at once)
     let mut kept = s.settings.clone();
     let mut full_screen = false;
@@ -692,9 +692,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let mut resized_now = false;
     // what the input since the last frame did: moved the view / reached the engine
     let (mut view_moved, mut drew) = (false, false);
-    let mut pacer =
-        pencilpilot_window::pace::Pacer::new(std::env::var_os("PP_DRAW_AT_ONCE").is_some());
-    let mut plan: Option<pencilpilot_window::pace::Plan> = None;
+    let mut pacer = krayumi_window::pace::Pacer::new(std::env::var_os("PP_DRAW_AT_ONCE").is_some());
+    let mut plan: Option<krayumi_window::pace::Plan> = None;
     // the moving pixels' picture, and which lift it holds
     let mut float_tex: Option<(Canvas, u64)> = None;
     // the picture a dissolve holds while the whole scene plays (the second picture then)
@@ -735,8 +734,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                 // (nothing measured yet: half a refresh, the delay with no compositor latency)
                 (true, _) => pacer.refresh_ns() / 2,
                 (false, _) => {
-                    pacer.show_delay_ns(pencilpilot_window::clock::now_ns())
-                        + pacer.refresh_ns() / 2
+                    pacer.show_delay_ns(krayumi_window::clock::now_ns()) + pacer.refresh_ns() / 2
                 }
             };
             let lead_shown = std::time::Duration::from_nanos(lead_ns);
@@ -803,7 +801,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                     let ns = at
                         .saturating_duration_since(std::time::Instant::now())
                         .as_nanos() as u64;
-                    win.wait_until(pencilpilot_window::clock::now_ns() + ns)?;
+                    win.wait_until(krayumi_window::clock::now_ns() + ns)?;
                     dirty = true;
                 }
                 None => win.wait()?,
@@ -831,7 +829,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                         last_input = std::time::Instant::now();
                         ui.active();
                         events += 1;
-                        oldest_input.get_or_insert((t, pencilpilot_window::clock::now_ns()));
+                        oldest_input.get_or_insert((t, krayumi_window::clock::now_ns()));
                     }
                     // a press here goes to the engine (its tool), not the interface
                     let engine_here = |x: f64, y: f64, s: &State, ui: &Ui| {
@@ -1168,7 +1166,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                     Action::Undo
                                 });
                             }
-                            ui.key(pencilpilot_ui::ui::Key {
+                            ui.key(krayumi_ui::ui::Key {
                                 name: k.name.clone(),
                                 text: k.text.clone(),
                                 ctrl: k.mods.ctrl,
@@ -1193,7 +1191,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             // (one line: a code or a name)
                             let line = text.lines().map(str::trim).find(|l| !l.is_empty());
                             if let Some(line) = line {
-                                ui.key(pencilpilot_ui::ui::Key {
+                                ui.key(krayumi_ui::ui::Key {
                                     name: "paste".into(),
                                     text: Some(line.to_string()),
                                     ctrl: false,
@@ -1251,7 +1249,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             continue;
         }
         // drawn late: just before the refresh it's for, with the newest input
-        let now = pencilpilot_window::clock::now_ns();
+        let now = krayumi_window::clock::now_ns();
         if (view_moved && !drew) || s.playing {
             // only the view moved: drawn at once (drawing late is for the pen's newest
             // sample; for zooming it only risks a missed refresh); playing, the same (frames
@@ -1272,7 +1270,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         // the planned start, scrubbing at 60 Hz (keys at any moment) had counted most of a
         // refresh, the margin had grown to it, and the pen's first strokes after were drawn a
         // refresh early)
-        let woke = pencilpilot_window::clock::now_ns();
+        let woke = krayumi_window::clock::now_ns();
         let asked = win.frame_asked_at();
         let work_from = match plan {
             // (slept until it was due: waking late counts)
@@ -1291,8 +1289,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         }
         if dark_theme(&s.settings, system) != dark {
             dark = !dark;
-            pencilpilot_ui::theme::set_dark(dark);
-            ui.theme = pencilpilot_ui::theme::Theme::of(dark);
+            krayumi_ui::theme::set_dark(dark);
+            ui.theme = krayumi_ui::theme::Theme::of(dark);
         }
         let (w, h) = (lw as f32 / k, lh as f32 / k);
         // playing counts as busy: the system's fonts joining (every text laid out and drawn
@@ -1301,13 +1299,13 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             ui.active();
         }
         // (the modifier keys held, for clicks: Shift+click picks a range of frames…)
-        ui.set_mods(pencilpilot_ui::ui::Held { shift, ctrl, alt });
-        let pass_from = pencilpilot_window::clock::now_ns();
+        ui.set_mods(krayumi_ui::ui::Held { shift, ctrl, alt });
+        let pass_from = krayumi_window::clock::now_ns();
         let first = ui.pass(&mut r, w, h, |f| {
             (mark, canvas_rect) = build(f, &mut s, w, h);
         });
         let mut changed = first;
-        let pass_ns = pencilpilot_window::clock::now_ns().saturating_sub(pass_from);
+        let pass_ns = krayumi_window::clock::now_ns().saturating_sub(pass_from);
         dirty = false;
         // what the interface asked for
         if win.take_close_request() {
@@ -1485,7 +1483,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             !outline_quads.is_empty()
                 || (drag == Drag::Engine && canvas::wants_cursor(&s, canvas_rect, outline_at)),
         );
-        let gpu_from = pencilpilot_window::clock::now_ns();
+        let gpu_from = krayumi_window::clock::now_ns();
         let img = win.acquire(&gpu)?;
         let on_gpu = eng.as_ref().is_some_and(|e| e.frames.gpu.on);
         sync_held(&gpu, &s, &mut held_tex)?;
@@ -1513,7 +1511,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         // how long the frame was held back once made (not part of making it)
         let mut held_ns = 0u64;
         if moved_on && plan.is_none() {
-            let made = pencilpilot_window::clock::now_ns().saturating_sub(work_from);
+            let made = krayumi_window::clock::now_ns().saturating_sub(work_from);
             play_work.push_back(made);
             if play_work.len() > 48 {
                 play_work.pop_front();
@@ -1521,10 +1519,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             if let Some(due) = eng.as_ref().and_then(engine::frames::play_due) {
                 let now = std::time::Instant::now();
                 due_ns = Some(if due >= now {
-                    pencilpilot_window::clock::now_ns() + (due - now).as_nanos() as u64
+                    krayumi_window::clock::now_ns() + (due - now).as_nanos() as u64
                 } else {
-                    pencilpilot_window::clock::now_ns()
-                        .saturating_sub((now - due).as_nanos() as u64)
+                    krayumi_window::clock::now_ns().saturating_sub((now - due).as_nanos() as u64)
                 });
                 let hold = due.checked_sub(lead_shown).unwrap_or(due);
                 let wait = hold.saturating_duration_since(std::time::Instant::now());
@@ -1539,10 +1536,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         }
         last_sheet_frame = play_frame;
         let frame = win.present()?;
-        handed_at = pencilpilot_window::clock::now_ns();
+        handed_at = krayumi_window::clock::now_ns();
         (view_moved, drew) = (false, false);
 
-        let work_ns = pencilpilot_window::clock::now_ns()
+        let work_ns = krayumi_window::clock::now_ns()
             .saturating_sub(work_from)
             .saturating_sub(held_ns);
         pacer.drawn(
@@ -1556,10 +1553,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             frame,
             input: oldest_input.take(),
             events: std::mem::take(&mut events),
-            drawn_ns: pencilpilot_window::clock::now_ns(),
+            drawn_ns: krayumi_window::clock::now_ns(),
             sheet_frame: play_frame,
             work_ns,
-            gpu_ns: pencilpilot_window::clock::now_ns()
+            gpu_ns: krayumi_window::clock::now_ns()
                 .saturating_sub(gpu_from)
                 .saturating_sub(held_ns),
             held_ns,

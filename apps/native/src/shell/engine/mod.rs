@@ -402,8 +402,8 @@ impl Engine {
     pub fn picture_gpu(
         &mut self,
         s: &State,
-        gpu: &pencilpilot_gpu::Gpu,
-        comp: &mut pencilpilot_gpu::Compositor,
+        gpu: &krayumi_gpu::Gpu,
+        comp: &mut krayumi_gpu::Compositor,
     ) -> frames::gpu::Pic<'_> {
         frames::gpu::picture(self, s, gpu, comp)
     }
@@ -413,8 +413,8 @@ impl Engine {
     pub fn gpu_ahead(
         &mut self,
         s: &State,
-        gpu: &pencilpilot_gpu::Gpu,
-        comp: &mut pencilpilot_gpu::Compositor,
+        gpu: &krayumi_gpu::Gpu,
+        comp: &mut krayumi_gpu::Compositor,
         budget: std::time::Duration,
     ) -> bool {
         frames::gpu::ahead(self, s, gpu, comp, budget)

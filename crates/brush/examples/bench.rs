@@ -2,7 +2,7 @@
 //! (which runs it as WebAssembly), so the two can be compared.
 //!
 //! ```sh
-//! cargo run --release -p pencilpilot-brush --example bench
+//! cargo run --release -p krayumi-brush --example bench
 //! ```
 //!
 //! 1. **Painting:** three brushes (pencil, airbrush, liner) × 60 strokes × 120 samples

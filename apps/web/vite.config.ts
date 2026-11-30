@@ -6,7 +6,7 @@ import { attachLobbySockets } from './src/lib/server/lobby/socket';
 import { createUpdatesHandler } from './src/lib/server/updates/http';
 
 const REF_SERVICE = process.env.REF_SERVICE_URL ?? 'http://127.0.0.1:8787';
-// Endless references: the Rust ref-service (cargo run -p pencilpilot-ref-service).
+// Endless references: the Rust ref-service (cargo run -p krayumi-ref-service).
 const refProxy = Object.fromEntries(
 	['/api/ref', '/api/report', '/api/health', '/api/pool', '/refimg'].map((p) => [p, REF_SERVICE])
 );
@@ -29,7 +29,7 @@ export default defineConfig({
 	plugins: [
 		// Private lobbies: live connections on /lobby-ws (production: server.js does the same).
 		{
-			name: 'pencilpilot-lobby-sockets',
+			name: 'krayumi-lobby-sockets',
 			configureServer(s) {
 				if (s.httpServer) attachLobbySockets(s.httpServer as import('node:http').Server);
 			},
@@ -39,7 +39,7 @@ export default defineConfig({
 		},
 		// The app's updates (/updates/…; production: server.js does the same).
 		{
-			name: 'pencilpilot-updates',
+			name: 'krayumi-updates',
 			configureServer(s) {
 				const serve = createUpdatesHandler();
 				s.middlewares.use((req, res, next) => serve(req, res) || next());

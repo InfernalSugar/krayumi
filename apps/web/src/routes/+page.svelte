@@ -2,8 +2,8 @@
 	import { dailyReference, dayOf } from '#lib/daily.js';
 	import { imageUrl, titleOf } from '#lib/references.js';
 	const todayRef = dailyReference(dayOf());
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 	import { onMount } from 'svelte';
 	import { categories } from '#lib/categories.js';
 	import { liveAvailable } from '#lib/live.js';
@@ -27,7 +27,7 @@
 </script>
 
 <svelte:head>
-	<title>PencilPilot · Draw it. Score it. Get better.</title>
+	<title>Krayumi · Draw it. Score it. Get better.</title>
 	<meta
 		name="description"
 		content="Practise drawing from references and get a score out of 10 with tips on what to fix."

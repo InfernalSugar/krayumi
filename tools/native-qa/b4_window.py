@@ -2,10 +2,10 @@
 """Phase 7 batch 4: pen to screen with a brush in the real window, on a headless mutter only
 (no window on any real screen), on the 4K x 20 layers project.
 
-    python3 -I b4_window.py <pencilpilot binary> <project.ppstudio> <out-dir> <runs> <brush-id> ...
+    python3 -I b4_window.py <krayumi binary> <project.ppstudio> <out-dir> <runs> <brush-id> ...
 
 For each brush, at 165 Hz and 60 Hz, `runs` times: the app opens the project with that brush
-(`PENCILPILOT_BRUSH`, checks only) in Draw; one continuous 2 s stroke, the pointer moving
+(`KRAYUMI_BRUSH`, checks only) in Draw; one continuous 2 s stroke, the pointer moving
 every 2 ms (as `canvas_window.py`'s latency); pen to screen p50 / p99 from the compositor's
 event time and missed frames. It runs itself in its own D-Bus session with its own mutter.
 Writes <out-dir>/b4-window.json.
@@ -24,11 +24,11 @@ import canvas_window as cw  # noqa: E402
 
 def run_one(binary, project, m, out, tag, brush, hz):
     home = tempfile.mkdtemp(prefix="b4h-", dir=out)
-    env = {"PENCILPILOT_BRUSH": brush, "PENCILPILOT_HOME": home, "PENCILPILOT_NO_SOUND": "1",
-           "PENCILPILOT_RELAY": "off"}
+    env = {"KRAYUMI_BRUSH": brush, "KRAYUMI_HOME": home, "KRAYUMI_NO_SOUND": "1",
+           "KRAYUMI_RELAY": "off"}
     # (B4_SIZE: the brush's size, a multiple of its own; B4_WORKSPACE: another workspace)
     if os.environ.get("B4_SIZE"):
-        env["PENCILPILOT_BRUSH_SIZE"] = os.environ["B4_SIZE"]
+        env["KRAYUMI_BRUSH_SIZE"] = os.environ["B4_SIZE"]
     app = cw.App(binary, m, out, tag, 8, os.environ.get("B4_WORKSPACE", "draw"), args=[project],
                  env=env)
     time.sleep(3.0)
@@ -63,7 +63,7 @@ def main():
     if os.environ.get("PP_B4_INNER") != "1":
         env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
         env["PP_B4_INNER"] = "1"
-        env["PENCILPILOT_NO_SYSTEM_WINDOWS"] = "1"
+        env["KRAYUMI_NO_SYSTEM_WINDOWS"] = "1"
         sys.exit(subprocess.call(["dbus-run-session", "--", sys.executable, "-I",
                                   os.path.abspath(__file__), *sys.argv[1:]], env=env))
     binary, project, out, runs = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])

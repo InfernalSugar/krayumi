@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** Preferences: guides, the onion skin, and how new projects start. */
-	import { DEFAULT_BRUSH, loadManifest, type BrushManifest } from '@pencilpilot/paint/brushes';
+	import { DEFAULT_BRUSH, loadManifest, type BrushManifest } from '@krayumi/paint/brushes';
 	import { onMount } from 'svelte';
 	import { ONION_DEFAULTS } from '../onion';
 	import { settings, tidySettings } from '../settings.svelte';

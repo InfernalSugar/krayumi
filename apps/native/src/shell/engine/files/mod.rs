@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use brush::Painter;
-use pencilpilot_ui::ui::{Kind, Rect};
+use krayumi_ui::ui::{Kind, Rect};
 
 pub use popup::Question;
 
@@ -81,7 +81,7 @@ pub fn autosave_every(s: &State) -> Option<Duration> {
         .then(|| Duration::from_secs(s.settings.autosave_seconds as u64))
 }
 
-const FILTER: &str = "PencilPilot project";
+const FILTER: &str = "Krayumi project";
 
 /// The document open: what saving needs from opening it.
 pub struct Doc {
@@ -278,7 +278,7 @@ pub struct ProjectUi {
     pub note: String,
     /// where the last recovery copy went
     pub recovery: Option<PathBuf>,
-    /// a file to open once the engine is up (`pencilpilot path.ppstudio`)
+    /// a file to open once the engine is up (`krayumi path.ppstudio`)
     pub startup: Option<PathBuf>,
     /// where the question's buttons are, when it shows (in its `buttons` order)
     pub ask_buttons: Vec<Rect>,
@@ -329,7 +329,7 @@ impl ProjectUi {
 
 /// The palette a project without one starts with.
 pub fn default_palette() -> (String, Vec<(String, [f32; 4])>) {
-    use pencilpilot_ui::theme::hex;
+    use krayumi_ui::theme::hex;
     let c = [
         ("Ink", 0x16161A),
         ("Grey", 0xA9A8AE),
@@ -378,7 +378,7 @@ pub fn notes_from(extra: &serde_json::Value) -> Vec<Note> {
                     .get("colour")
                     .and_then(|c| c.as_str())
                     .and_then(load::hex_colour)
-                    .unwrap_or(pencilpilot_ui::theme::hex(0xE8492F)),
+                    .unwrap_or(krayumi_ui::theme::hex(0xE8492F)),
                 resolved: n.get("resolved").and_then(|v| v.as_bool()).unwrap_or(false),
             })
         })
@@ -984,7 +984,7 @@ fn write_in_background(
         let mut source = source;
         // (the file this save replaces is kept as a version first)
         if !recovery && let Err(err) = versions::keep_in(&vdir, &to, kept) {
-            eprintln!("pencilpilot: no version kept of {} ({err})", to.display());
+            eprintln!("krayumi: no version kept of {} ({err})", to.display());
         }
         let result = p.save_from(&to, source.as_mut()).map_err(|e| e.to_string());
         if recovery {

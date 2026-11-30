@@ -3,13 +3,13 @@
 //! display; use a headless one, so no window opens on any screen:
 //!
 //!   mutter --headless --no-x11 --wayland-display pp-bench-wl --virtual-monitor 2560x1440@165 &
-//!   PP_WL_LIVE=pp-bench-wl cargo test -p pencilpilot-gpu --test present -- --nocapture
+//!   PP_WL_LIVE=pp-bench-wl cargo test -p krayumi-gpu --test present -- --nocapture
 
 #![cfg(target_os = "linux")]
 
 use std::os::fd::AsFd;
 
-use pencilpilot_gpu::{DRM_FORMAT_XRGB8888, DmabufImage, Gpu};
+use krayumi_gpu::{DRM_FORMAT_XRGB8888, DmabufImage, Gpu};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{wl_buffer, wl_compositor, wl_registry, wl_surface};
 use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
@@ -159,7 +159,7 @@ fn a_gpu_frame_reaches_the_compositor() {
     let surface = compositor.create_surface(&qh, ());
     let xs = wm.get_xdg_surface(&surface, &qh, ());
     let top = xs.get_toplevel(&qh, ());
-    top.set_title("PencilPilot GPU test".into());
+    top.set_title("Krayumi GPU test".into());
     surface.commit();
     while !state.configured {
         queue.blocking_dispatch(&mut state).unwrap();

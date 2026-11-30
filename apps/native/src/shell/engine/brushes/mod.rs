@@ -408,14 +408,14 @@ pub fn set_smoothing(s: &mut State, v: f32) {
     }
 }
 
-/// Checks only: `PENCILPILOT_BRUSH` (a brush's id) is the brush to paint with, at the size
-/// `PENCILPILOT_BRUSH_SIZE` (a multiple of its own) when given, whatever the project says.
+/// Checks only: `KRAYUMI_BRUSH` (a brush's id) is the brush to paint with, at the size
+/// `KRAYUMI_BRUSH_SIZE` (a multiple of its own) when given, whatever the project says.
 pub fn check_override(s: &mut State) {
-    if let Ok(id) = std::env::var("PENCILPILOT_BRUSH")
+    if let Ok(id) = std::env::var("KRAYUMI_BRUSH")
         && exists(&id)
     {
         s.brush_id = id;
-        s.brush_scale = std::env::var("PENCILPILOT_BRUSH_SIZE")
+        s.brush_scale = std::env::var("KRAYUMI_BRUSH_SIZE")
             .ok()
             .and_then(|v| v.parse::<f32>().ok())
             .filter(|v| v.is_finite())

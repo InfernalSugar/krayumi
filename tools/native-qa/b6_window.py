@@ -2,7 +2,7 @@
 """Phase 7 batch 6 QA: the native app in a window on its own headless mutter (canvas_window.py's
 harness), pen to screen and the display rate.
 
-    python3 -I tools/native-qa/b6_window.py <pencilpilot> <out-dir> <projects-dir> [scenario ...]
+    python3 -I tools/native-qa/b6_window.py <krayumi> <out-dir> <projects-dir> [scenario ...]
 
 <projects-dir> holds `b6-window-guides.ppstudio` and `b6-window-4k-paper.ppstudio` (written by
 `b6_engine_qa`'s `projects_for_the_window`). Scenarios (default: all):
@@ -17,7 +17,7 @@ harness), pen to screen and the display rate.
   missed while dragging, pen to screen; Return to put it down.
 
 Nothing on a real screen: its own D-Bus session, no DISPLAY / WAYLAND_DISPLAY, no sound, no
-relay, no updates, PENCILPILOT_HOME in the run's folder.
+relay, no updates, KRAYUMI_HOME in the run's folder.
 """
 
 import json
@@ -37,8 +37,8 @@ HZ = 165
 
 
 def env(out):
-    return {"PENCILPILOT_NO_SOUND": "1", "PENCILPILOT_RELAY": "off", "PENCILPILOT_UPDATES": "off",
-            "PENCILPILOT_HOME": os.path.join(out, "home")}
+    return {"KRAYUMI_NO_SOUND": "1", "KRAYUMI_RELAY": "off", "KRAYUMI_UPDATES": "off",
+            "KRAYUMI_HOME": os.path.join(out, "home")}
 
 
 def strokes_run(binary, out, tag, args=(), before=None, secs=4.0):
