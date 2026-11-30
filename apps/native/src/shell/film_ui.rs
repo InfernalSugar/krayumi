@@ -17,7 +17,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         return;
     };
     let busy = ui.progress.is_some();
-    let h = 470.0;
+    let h = 410.0;
     let r = Rect::new(
         win.x + (win.w - W) / 2.0,
         win.y + (win.h - h).max(0.0) / 2.0,

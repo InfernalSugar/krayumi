@@ -85,7 +85,8 @@ pub fn screen_state(name: &str) -> Option<State> {
     let mut s = match name {
         "home" => State::start(settings),
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
-        | "update" | "adjust" | "palettes" | "colour-flow" | "guides" | "text" => {
+        | "update" | "adjust" | "palettes" | "colour-flow" | "guides" | "text" | "film"
+        | "lipsync" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -149,6 +150,36 @@ pub fn screen_state(name: &str) -> Option<State> {
                 s.actions
                     .push(crate::state::Action::Other("Fill settings".into()));
             }
+        }
+        // the Film dialog; the Lip-sync dialog (on the demo's line of dialogue)
+        "film" => {
+            s.film = Some(crate::shell::engine::film::FilmUi {
+                kind: 1,
+                format: 0,
+                seconds: 15.0,
+                speed: 2.0,
+                half: false,
+                pictures: 128,
+                strokes: 42,
+                drawn_seconds: 95.0,
+                progress: Some((40, 120)),
+                note: String::new(),
+            });
+        }
+        "lipsync" => {
+            let layer = s.sheet.tracks.first().map_or(1, |t| t.layer);
+            s.lipsync = Some(crate::shell::engine::lipsync::LipSyncUi {
+                clip: 0,
+                layer,
+                dialog: "Where did you put the fox?".into(),
+                english: true,
+                step: 2,
+                lead: 0,
+                to_end: false,
+                progress: None,
+                error: String::new(),
+                rhubarb: true,
+            });
         }
         // the Text settings
         "text" => {
