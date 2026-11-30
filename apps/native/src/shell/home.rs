@@ -324,13 +324,20 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             + shown_recent.len().div_ceil(per_row(RECENT.0)) as f32 * (RECENT.1 + 12.0)
             - 12.0
     };
-    let gaps = [recovery_h, new_h, recent_h]
+    // starter projects from the content packs (none: no card)
+    let starters = starters();
+    let starters_h = if starters.is_empty() {
+        0.0
+    } else {
+        PAD * 2.0 + 36.0 + 16.0 + starters.len().div_ceil(new_cols) as f32 * (TILE_H + 12.0) - 12.0
+    };
+    let gaps = [recovery_h, new_h, starters_h, recent_h]
         .iter()
         .filter(|h| **h > 0.0)
         .count()
         .saturating_sub(1) as f32
         * 16.0;
-    let content_h = recovery_h + new_h + recent_h + gaps + 16.0;
+    let content_h = recovery_h + new_h + starters_h + recent_h + gaps + 16.0;
     let view = Rect::new(x0, y, w, (win.bottom() - y).max(0.0));
     let key = "home/scroll";
     let max = (content_h - view.h).max(0.0);
@@ -351,6 +358,11 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     card(f, Rect::new(x0, cy, w, new_h));
     new_card(f, Rect::new(x0, cy, w, new_h).inset(PAD), s);
     cy += new_h + 16.0;
+    if starters_h > 0.0 {
+        card(f, Rect::new(x0, cy, w, starters_h));
+        starters_card(f, Rect::new(x0, cy, w, starters_h).inset(PAD), s, &starters);
+        cy += starters_h + 16.0;
+    }
     if recent_h > 0.0 {
         card(f, Rect::new(x0, cy, w, recent_h));
         recent_card(
@@ -589,6 +601,74 @@ fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
         s.actions.push(Action::Other(
             crate::shell::engine::together::ops::OPEN.into(),
         ));
+    }
+}
+
+/// A starter project from a content pack: its file, name, note and pack.
+struct Starter {
+    file: PathBuf,
+    name: String,
+    note: String,
+}
+
+/// The starter projects in the packs this person can use, in the packs' order.
+fn starters() -> Vec<Starter> {
+    let mut out = Vec::new();
+    for p in crate::packs::usable(packs::Kind::Projects) {
+        if let packs::Items::Projects(list) = p.items {
+            for it in list {
+                let note = if it.note.is_empty() {
+                    p.name.clone()
+                } else {
+                    it.note
+                };
+                out.push(Starter {
+                    file: it.file,
+                    name: it.name,
+                    note,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Starters: a tile each, opening it as a new, untitled copy.
+fn starters_card(f: &mut Frame, r: Rect, s: &mut State, list: &[Starter]) {
+    let t = f.theme();
+    heading(f, r, "Starters");
+    let y0 = r.y + 36.0 + 16.0;
+    let (per_row, tw) = new_grid(r.w);
+    for (i, st) in list.iter().enumerate() {
+        let at = Rect::new(
+            r.x + (i % per_row) as f32 * (tw + 12.0),
+            y0 + (i / per_row) as f32 * (TILE_H + 12.0),
+            tw,
+            TILE_H,
+        );
+        if tile(
+            f,
+            &format!("home/starter/{i}"),
+            at,
+            &st.name,
+            &st.note,
+            |f, well| {
+                // (a film frame)
+                f.icon(
+                "M4 6h16v12H4z M4 9h16 M4 15h16 M8 6v3 M12 6v3 M16 6v3 M8 15v3 M12 15v3 M16 15v3",
+                well.x + well.w / 2.0 - 16.0,
+                well.y + well.h / 2.0 - 16.0,
+                32.0,
+                t.ink,
+            )
+            },
+        ) {
+            s.actions.push(Action::File(format!(
+                "{}{}",
+                files::OPEN_STARTER,
+                st.file.display()
+            )));
+        }
     }
 }
 
