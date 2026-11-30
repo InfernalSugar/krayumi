@@ -15,6 +15,7 @@ pub mod header;
 pub mod home;
 pub mod kit;
 pub mod layout;
+pub mod lipsync_ui;
 pub mod palettes;
 pub mod panel;
 pub mod scenes_ui;
@@ -66,6 +67,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     panel::build(f, r.panel, s);
     strips::build(f, r.strip, s);
     export_ui::build(f, s);
+    lipsync_ui::build(f, win, s);
     together_ui::build(f, s);
     dialogs::build(f, win, s);
     update_ui::card(f, win, s);

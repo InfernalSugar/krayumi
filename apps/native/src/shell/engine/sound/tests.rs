@@ -614,3 +614,94 @@ fn sound_added_from_a_file_starts_here_is_saved_and_undoes() {
     assert_eq!(s.sound.clips.len(), n);
     assert!(s.project.note.contains("notes"), "{}", s.project.note);
 }
+
+/// Lip-sync with the real Rhubarb (`KRAYUMI_RHUBARB`, or the copy fetched for the current
+/// app in the main checkout): the mouths written onto the layer from the clip's first frame
+/// in the cut, from the chart's drawings; one undo step; the chart saved and opened again.
+#[test]
+fn lip_sync_writes_mouths_from_the_chart() {
+    if std::env::var_os("KRAYUMI_RHUBARB").is_none() {
+        let fetched = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../pencilpilot/apps/studio/src-tauri/rhubarb/rhubarb");
+        if !fetched.is_file() {
+            eprintln!("no Rhubarb here: skipped");
+            return;
+        }
+        // SAFETY: tests set it before any thread reads it
+        unsafe { std::env::set_var("KRAYUMI_RHUBARB", fetched) };
+    }
+    let d = dir("lipsync");
+    let path = d.join("a.ppstudio");
+    sound_project(&path);
+    let (mut e, mut s) = opened(&path);
+    // a second and a half of vowel-ish bursts with pauses, added on the cut's frame 2
+    let rate = 48_000usize;
+    let burst: Vec<i16> = (0..rate * 3 / 2)
+        .map(|i| {
+            let t = i as f64 / rate as f64;
+            let on = ((t * 4.0) as u32).is_multiple_of(2);
+            if on {
+                ((0.3 * (t * std::f64::consts::TAU * 220.0).sin()
+                    + 0.2 * (t * std::f64::consts::TAU * 880.0).sin())
+                    * 32767.0) as i16
+            } else {
+                0
+            }
+        })
+        .collect();
+    assert!(e.apply(&mut s, &crate::state::Action::GoToFrame(2)));
+    assert!(add_sound(
+        &mut e,
+        &mut s,
+        "hello.wav",
+        wav_i16(&burst, 1, 48_000)
+    ));
+    decoded(&mut e, &mut s);
+    let clip = s.sound.clips.len() - 1;
+    let layer = s.sheet.tracks[0].layer;
+    let (d2, d3) = (
+        s.sheet.tracks[0].drawing_at(0),
+        s.sheet.tracks[0].drawing_at(12),
+    );
+    e.apply(
+        &mut s,
+        &crate::state::Action::Other(format!("Lip-sync: open {clip}")),
+    );
+    let ls = s.lipsync.clone().expect("the dialog");
+    assert!(ls.rhubarb && ls.layer == layer);
+    crate::shell::engine::lipsync::chart_of(&mut s, layer)
+        .extend([("A".to_string(), d2), ("C".to_string(), d3)]);
+    s.lipsync.as_mut().unwrap().to_end = true;
+    e.apply(
+        &mut s,
+        &crate::state::Action::Other("Lip-sync: start".into()),
+    );
+    let t = Instant::now();
+    while s.lipsync.is_some() && t.elapsed() < Duration::from_secs(60) {
+        e.tick(&mut s, Instant::now());
+        assert!(
+            s.lipsync.as_ref().is_none_or(|l| l.error.is_empty()),
+            "{:?}",
+            s.lipsync
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(s.lipsync.is_none(), "done");
+    e.tick(&mut s, Instant::now());
+    let tr = &s.sheet.tracks[0];
+    // 36 frames of mouths from frame 2; frames before kept
+    assert_eq!(tr.drawing_at(0), d2);
+    let mouths: Vec<u32> = (2..38).map(|f| tr.drawing_at(f)).collect();
+    assert!(mouths.iter().all(|m| *m == d2 || *m == d3), "{mouths:?}");
+    assert!(mouths.contains(&d3), "open mouths where the sound is");
+    // saved: the chart; opened again, there
+    let out = d.join("b.ppstudio");
+    assert!(files::save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = Project::open(&out).unwrap();
+    assert_eq!(p.manifest.timeline.mouth_charts.len(), 1);
+    let (_e2, s2) = opened(&out);
+    assert_eq!(s2.mouths.values().next().map(|c| c.len()), Some(2));
+    // one undo takes the mouths away
+    assert!(e.apply(&mut s, &crate::state::Action::Undo));
+    assert_ne!(s.sheet.tracks[0].drawing_at(20), mouths[18]);
+}

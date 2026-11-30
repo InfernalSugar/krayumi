@@ -228,6 +228,10 @@ pub struct State {
     /// this opacity (0.05–1), in non-photo blue (a view: never exported)
     pub table_stage: Option<String>,
     pub table_opacity: f32,
+    /// each layer's mouth chart (by the painter's layer id): shape → drawing
+    pub mouths: std::collections::BTreeMap<u32, crate::shell::engine::lipsync::Chart>,
+    /// the Lip-sync dialog, while it's open
+    pub lipsync: Option<crate::shell::engine::lipsync::LipSyncUi>,
     /// Adjust the layer (Ctrl+U): the panel's settings while it's open
     pub adjust: Option<crate::shell::engine::adjust::AdjustUi>,
     /// the update offered, its download (the corner card)
@@ -430,6 +434,8 @@ impl State {
             table_opacity: 0.5,
             update: Default::default(),
             adjust: None,
+            mouths: Default::default(),
+            lipsync: None,
             frame_width: 22.0,
             // (as the sheet has them: Clean's six drawings, frame 15 on drawing 3)
             drawings: 6,

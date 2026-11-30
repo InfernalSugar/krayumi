@@ -385,6 +385,25 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         })
         .collect();
     m.timeline.mouth_charts.retain(|c| here.contains(&c.layer));
+    // the mouth charts as they are here (lip-sync's)
+    if !s.mouths.is_empty() || m.timeline.mouth_charts.is_empty() {
+        m.timeline.mouth_charts = s
+            .mouths
+            .iter()
+            .filter(|(_, c)| c.values().any(|d| *d != 0))
+            .filter_map(|(p, c)| {
+                let f = fid(*p);
+                (f != 0 && here.contains(&f)).then(|| ppstudio::MouthChart {
+                    layer: f,
+                    shapes: c
+                        .iter()
+                        .filter(|(_, d)| **d != 0)
+                        .map(|(k, d)| (k.clone(), name_of(*d)))
+                        .collect(),
+                })
+            })
+            .collect();
+    }
 
     // ---- drawing together: the session's whole timeline (every scene and cut, as everyone
     // has it), its drawings with it (kept as they came) ----
