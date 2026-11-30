@@ -233,7 +233,6 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     f.put(Quad::rect(r.x, r.y, r.w, r.h, t.dark).radius(24.0));
 
     // ---- the tools ----
-    let x = r.x + (r.w - BUTTON) / 2.0;
     let mut y = r.y + 10.0;
     let shown: Vec<Tool> = rail_tools(s.workspace)
         .iter()
@@ -259,9 +258,16 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             s.tool = tool;
         }
     }
+    // (more tools than room above the swatch: the gaps go first, then the buttons shrink,
+    // so the column always fits its card)
+    let room = (r.h - 10.0 - (10.0 + SWATCH + 12.0)).max(0.0);
+    let step = (room / shown.len().max(1) as f32).min(STEP);
+    let button = (step - 4.0).clamp(28.0, BUTTON);
+    let step = step.max(button + 2.0);
+    let x = r.x + (r.w - button) / 2.0;
     for tool in shown {
-        let b = Rect::new(x, y, BUTTON, BUTTON);
-        y += STEP;
+        let b = Rect::new(x, y, button, button);
+        y += step;
         layout.tools.push((tool, b));
         let (name, key, path) = tool_info(tool);
         let wid = id(&format!("tools/{name}"));
@@ -282,8 +288,15 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         } else {
             (t.dark_raised, t.on_dark)
         };
-        f.put(Quad::rect(b.x, b.y, b.w, b.h, bg).radius(12.0));
-        f.icon(path, b.x + 12.0, b.y + 12.0, 20.0, fg);
+        f.put(Quad::rect(b.x, b.y, b.w, b.h, bg).radius(12.0 * button / BUTTON));
+        let k = 20.0 * button / BUTTON;
+        f.icon(
+            path,
+            b.x + (button - k) / 2.0,
+            b.y + (button - k) / 2.0,
+            k,
+            fg,
+        );
         if res.hovered {
             f.tooltip(wid, &format!("{name} ({key})"), b);
         }
@@ -777,6 +790,13 @@ pub fn parse_hex(s: &str) -> Option<[f32; 4]> {
     Some(hex(v))
 }
 
+impl ToolsState {
+    /// The tool `w` comes back to (screenshots).
+    pub fn remember(&mut self, w: Workspace, t: Tool) {
+        self.remembered[w.index()] = Some(t);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -800,11 +820,17 @@ mod tests {
             h.pass();
             let shown: Vec<Tool> = h.s.tools.layout.tools.iter().map(|(t, _)| *t).collect();
             assert_eq!(shown, rail_tools(w), "{w:?}");
-            for (_, r) in &h.s.tools.layout.tools {
-                assert_eq!((r.w, r.h), (44.0, 44.0));
-            }
+            // (the design's 44 px buttons; a column with more tools than room shrinks them
+            // to fit above the swatch, 28 px at least)
             let sw = h.s.tools.layout.swatch;
             assert_eq!((sw.w, sw.h), (40.0, 40.0));
+            for (_, r) in &h.s.tools.layout.tools {
+                assert!(r.w == r.h && (28.0..=44.0).contains(&r.w), "{r:?}");
+                assert!(r.bottom() < sw.y, "{w:?}: a tool under the swatch: {r:?}");
+            }
+            if rail_tools(w).len() <= 8 {
+                assert!(h.s.tools.layout.tools.iter().all(|(_, r)| r.w == 44.0));
+            }
         }
         assert!(h.idle(), "idle: nothing drawn");
     }

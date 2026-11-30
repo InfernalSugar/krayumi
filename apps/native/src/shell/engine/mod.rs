@@ -269,6 +269,11 @@ impl Engine {
         if !self.is_stroking() && tools::alt_pick(self, s, phase, (p.x, p.y)) {
             return;
         }
+        // painting on a text layer: asked first (the press goes no further)
+        if phase == Phase::Down && !self.is_stroking() && tools::ask_rasterize(self, s) {
+            self.tools.drop_press = true;
+            return;
+        }
         // after a colour drop's "Continue filling": a press fills with it
         if phase == Phase::Down
             && !self.is_stroking()

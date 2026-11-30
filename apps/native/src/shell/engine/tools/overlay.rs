@@ -12,7 +12,7 @@ use krayumi_ui::text::Style;
 use krayumi_ui::theme::hex;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
-use super::{ROTATE_ARM, shape_points};
+use super::{ROTATE_ARM, shape_points, text};
 use crate::state::{Action, State, Tool};
 
 // (the theme's colours: light or dark, as Settings says)
@@ -485,20 +485,30 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             col[3] = 0.6;
             pen.path(&pts, false, width, col, false);
         }
-        // the text: its caret and a light box round it
+        // the text: its box (turned) and the caret
         if let Some(t) = &s.tooling.text {
-            let (cx, ctop, ch) = t.caret;
-            let a = to((t.x + cx, t.y + ctop));
-            let b = to((t.x + cx, t.y + ctop + ch));
-            pen.line(a, b, 2.0, hex(0xE8492F), false, 0.0);
-            let [bx, by, bw, bh] = t.bounds;
-            if bw > 0.0 {
-                let pad = 6.0 / z.max(1e-3);
-                let (x0, y0) = (t.x + bx - pad, t.y + by - pad);
-                let (x1, y1) = (t.x + bx + bw + pad, t.y + by + bh + pad);
-                let pts = [to((x0, y0)), to((x1, y0)), to((x1, y1)), to((x0, y1))];
-                pen.path(&pts, true, 1.0, ACCENT, true);
-            }
+            let sp = &t.spec;
+            let (cx, cy) = (sp.x + t.size.0 / 2.0, sp.y + t.size.1 / 2.0);
+            let a = sp.rotate.to_radians();
+            // a point of the upright box on the canvas
+            let place = |x: f32, y: f32| {
+                let (dx, dy) = (sp.x + x - cx, sp.y + y - cy);
+                to((
+                    cx + dx * a.cos() - dy * a.sin(),
+                    cy + dx * a.sin() + dy * a.cos(),
+                ))
+            };
+            let (x, top, h) = t.caret;
+            pen.line(
+                place(x, top),
+                place(x, top + h),
+                2.0,
+                hex(0xE8492F),
+                false,
+                0.0,
+            );
+            let pts: Vec<(f32, f32)> = t.corners.iter().map(|p| to(*p)).collect();
+            pen.path(&pts, true, 1.0, ACCENT, true);
         }
     }
 
@@ -746,7 +756,8 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
                 || n == "Gradient settings"
                 || n == "Pen path settings"
                 || n == "Lasso fill settings"
-                || n == "Select line settings" =>
+                || n == "Select line settings"
+                || n == "Text settings" =>
         {
             asked = Some(false);
             s.tooling.memo.select_settings = false;
@@ -785,7 +796,13 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     if s.tooling.memo.liquify_settings
         && matches!(
             s.tool,
-            Tool::Smudge | Tool::Clone | Tool::Gradient | Tool::Pen | Tool::Lasso | Tool::Lines
+            Tool::Smudge
+                | Tool::Clone
+                | Tool::Gradient
+                | Tool::Pen
+                | Tool::Lasso
+                | Tool::Lines
+                | Tool::Text
         )
     {
         paint_tool_settings(f, x, y, s);
@@ -1004,12 +1021,88 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         Tool::Gradient => 210.0,
         Tool::Lasso => 250.0,
         Tool::Lines => 300.0,
+        Tool::Text => 600.0,
         _ => 300.0,
     };
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
         let tl = &mut s.tooling;
+        // Text: how the text being typed looks (or the next one), as the current app's
+        // TextOptions
+        if s.tool == Tool::Text {
+            f.heading("Text settings");
+            let fonts = tl.fonts.clone();
+            let editing = tl.text.is_some();
+            let mut st = tl.text.as_ref().map_or(tl.text_style.clone(), |x| x.spec.clone());
+            let was = st.clone();
+            let label = |f: &mut Frame, text: &str, value: &str| {
+                let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
+                let vl = f.lay_out(value, &Style::body(13.0, subtle()).weight(600), None);
+                let r = f.alloc(0.0, l.height);
+                f.put_text(&l, r.x, r.y);
+                f.put_text(&vl, r.right() - vl.width, r.y);
+            };
+            // the font: a click, the next one offered
+            let at = fonts.iter().position(|x| *x == st.font).unwrap_or(0);
+            if f.button("canvas/settings/text-font", &format!("Font: {} ›", st.font), Kind::Secondary)
+                .clicked
+                && !fonts.is_empty()
+            {
+                st.font = fonts[(at + 1) % fonts.len()].clone();
+            }
+            label(f, "Size", &format!("{} px", st.size.round()));
+            let mut v = st.size.log2();
+            if f.slider("canvas/settings/text-size", &mut v, text::SIZE_MIN.log2(), text::SIZE_MAX.log2(), iw)
+                .changed
+            {
+                st.size = v.exp2().round();
+            }
+            f.row(8.0, |f| {
+                f.toggle("canvas/settings/text-bold", "Bold", &mut st.bold);
+                f.toggle("canvas/settings/text-italic", "Italic", &mut st.italic);
+            });
+            let mut al = ["left", "center", "right"].iter().position(|a| *a == st.align).unwrap_or(0);
+            if f.tabs("canvas/settings/text-align", &["Left", "Centre", "Right"], &mut al).changed {
+                st.align = ["left", "center", "right"][al].into();
+            }
+            for (name, lab, key, lo, hi, unit) in [
+                ("text-lh", "Line height", 0usize, 0.5f32, 4.0f32, "×"),
+                ("text-ls", "Letter spacing", 1, -50.0, 200.0, " px"),
+                ("text-wrap", "Wrap width (0: none)", 2, 0.0, 4000.0, " px"),
+                ("text-turn", "Turn", 3, -180.0, 180.0, "°"),
+            ] {
+                let val = [st.line_height, st.letter_spacing, st.width, st.rotate][key];
+                let shown = if key == 0 { format!("{val:.2}{unit}") } else { format!("{}{unit}", val.round()) };
+                label(f, lab, &shown);
+                let mut v = val;
+                if f.slider(&format!("canvas/settings/{name}"), &mut v, lo, hi, iw).changed {
+                    let v = if key == 0 { (v * 20.0).round() / 20.0 } else { v.round() };
+                    match key {
+                        0 => st.line_height = v,
+                        1 => st.letter_spacing = v,
+                        2 => st.width = v,
+                        _ => st.rotate = v,
+                    }
+                }
+            }
+            if f.button("canvas/settings/text-font-import", "Import a font…", Kind::Secondary)
+                .clicked
+            {
+                s.actions.push(Action::Other("Text: import font".into()));
+            }
+            if st != was {
+                match &mut s.tooling.text {
+                    Some(x) => {
+                        x.spec = st;
+                        s.actions.push(Action::Other("Text: changed".into()));
+                    }
+                    None => s.tooling.text_style = st,
+                }
+            }
+            let _ = editing;
+            return;
+        }
         // Select line: the picked strokes deleted, copied, pasted, let go
         if s.tool == Tool::Lines {
             f.heading("Select line");

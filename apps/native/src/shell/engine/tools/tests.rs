@@ -471,15 +471,22 @@ fn shapes_draw_with_the_brush() {
 }
 
 #[test]
-fn text_types_onto_the_layer_and_keeps_as_one_step() {
+fn text_types_onto_its_layer_and_keeps_as_one_step() {
     let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
     s.tool = Tool::Text;
-    s.set_brush_px(6.0); // 48 px text
     click(&mut e, &mut s, (40.0, 60.0));
-    assert!(s.tooling.text.is_some());
+    let layer = s.tooling.text.as_ref().unwrap().layer;
     s.tooling.text.as_mut().unwrap().text = "Hi there".into();
     other(&mut e, &mut s, "Text: changed");
-    let typed = painted(&e, [0, 0, 400, 300]);
+    let ink = |e: &Engine| {
+        e.painter
+            .layer_rgba(layer)
+            .chunks(4)
+            .filter(|p| p[3] > 128)
+            .count()
+    };
+    let typed = ink(&e);
     assert!(typed > 400, "the text shows while typing: {typed}");
     let t = s.tooling.text.clone().unwrap();
     assert!(
@@ -487,22 +494,22 @@ fn text_types_onto_the_layer_and_keeps_as_one_step() {
         "the caret is after the text: {:?}",
         t.caret
     );
-    // click away: kept
+    // click away: kept (a new text starts there, on a layer of its own)
     click(&mut e, &mut s, (300.0, 250.0));
-    assert_eq!(painted(&e, [0, 0, 400, 300]), typed);
-    // the new text there, empty, goes when another tool is used
-    s.tool = Tool::Brush;
+    assert_eq!(ink(&e), typed);
     other(&mut e, &mut s, "Text: commit");
     assert!(e.painter.undo());
-    assert_eq!(painted(&e, [0, 0, 400, 300]), 0, "one undo step");
-    // Escape drops what's typed
-    s.tool = Tool::Text;
+    assert!(
+        !e.painter.layers().iter().any(|l| l.id == layer),
+        "one undo step"
+    );
+    // Escape drops what's typed (and the layer made for it)
+    let n = e.painter.layers().len();
     click(&mut e, &mut s, (40.0, 60.0));
     s.tooling.text.as_mut().unwrap().text = "Gone".into();
     other(&mut e, &mut s, "Text: changed");
-    assert!(painted(&e, [0, 0, 400, 300]) > 0);
     other(&mut e, &mut s, "Escape");
-    assert_eq!(painted(&e, [0, 0, 400, 300]), 0);
+    assert_eq!(e.painter.layers().len(), n);
 }
 
 #[test]
@@ -2139,4 +2146,116 @@ fn shift_drag_goes_straight_and_held_points_are_drawn() {
         before,
         "the short stroke was drawn"
     );
+}
+
+#[test]
+fn each_text_is_its_own_layer_opened_again_by_a_click() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    let n = e.painter.layers().len();
+    s.tool = Tool::Text;
+    s.tooling.text_style.size = 40.0;
+    s.colour = [0.0, 0.0, 1.0, 1.0];
+    click(&mut e, &mut s, (60.0, 80.0));
+    let layer = s.tooling.text.as_ref().unwrap().layer;
+    assert_eq!(e.painter.layers().len(), n + 1, "a text layer made for it");
+    s.tooling.text.as_mut().unwrap().text = "Hello".into();
+    other(&mut e, &mut s, "Text: changed");
+    other(&mut e, &mut s, "Text: commit");
+    let props = |e: &Engine| {
+        e.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == layer)
+            .unwrap()
+            .props
+            .clone()
+    };
+    let spec = text::parse_text(&props(&e).text).expect("the layer keeps its text");
+    assert_eq!(
+        (spec.text.as_str(), spec.size, spec.color.as_str()),
+        ("Hello", 40.0, "#0000ff")
+    );
+    assert!(
+        (spec.y - (80.0 - 40.0 * 1.2 / 2.0)).abs() < 1.0,
+        "{}",
+        spec.y
+    );
+    // a click on it opens it again; a drag on the box moves it
+    click(&mut e, &mut s, (spec.x + 10.0, spec.y + 20.0));
+    let t = s.tooling.text.clone().expect("opened");
+    assert_eq!((t.layer, t.text.as_str(), t.made), (layer, "Hello", false));
+    drag(
+        &mut e,
+        &mut s,
+        (spec.x + 10.0, spec.y + 20.0),
+        (spec.x + 110.0, spec.y + 70.0),
+    );
+    s.tooling.text.as_mut().unwrap().spec.rotate = 30.0;
+    s.tooling.text.as_mut().unwrap().spec.bold = true;
+    other(&mut e, &mut s, "Text: changed");
+    other(&mut e, &mut s, "Text: commit");
+    let moved = text::parse_text(&props(&e).text).unwrap();
+    assert_eq!((moved.x, moved.y), (spec.x + 100.0, spec.y + 50.0));
+    assert!(moved.bold && moved.rotate == 30.0);
+    // one undo step each: the change, then the text and its layer
+    assert!(e.painter.undo());
+    assert_eq!(text::parse_text(&props(&e).text).unwrap(), spec);
+    assert!(e.painter.undo());
+    assert_eq!(e.painter.layers().len(), n);
+    // a new text left empty goes again
+    click(&mut e, &mut s, (200.0, 200.0));
+    assert_eq!(e.painter.layers().len(), n + 1);
+    other(&mut e, &mut s, "Text: commit");
+    assert_eq!(e.painter.layers().len(), n);
+}
+
+#[test]
+fn painting_on_a_text_layer_asks_first_and_line_layers_convert() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Text;
+    click(&mut e, &mut s, (60.0, 80.0));
+    s.tooling.text.as_mut().unwrap().text = "Title".into();
+    other(&mut e, &mut s, "Text: changed");
+    other(&mut e, &mut s, "Text: commit");
+    let id = e.painter.active_layer();
+    let before = e.painter.layer_rgba(id);
+    s.tool = Tool::Brush;
+    drag(&mut e, &mut s, (50.0, 200.0), (150.0, 200.0));
+    assert_eq!(s.tooling.rasterize_ask, Some(id), "asked");
+    assert_eq!(e.painter.layer_rgba(id), before, "nothing painted yet");
+    other(&mut e, &mut s, "Rasterize: no");
+    assert!(s.tooling.rasterize_ask.is_none());
+    drag(&mut e, &mut s, (50.0, 200.0), (150.0, 200.0));
+    other(&mut e, &mut s, "Rasterize: yes");
+    let l = |e: &Engine| {
+        e.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == id)
+            .unwrap()
+            .props
+            .clone()
+    };
+    assert!(l(&e).text.is_empty(), "plain pixels now");
+    drag(&mut e, &mut s, (50.0, 200.0), (150.0, 200.0));
+    assert_ne!(e.painter.layer_rgba(id), before, "painted");
+    // a new line layer; Convert to pixels
+    let n = e.painter.layers().len();
+    other(&mut e, &mut s, "Layer: new line layer");
+    let line = e.painter.active_layer();
+    assert_eq!(e.painter.layers().len(), n + 1);
+    assert!(l_lines(&e, line));
+    other(&mut e, &mut s, "Layer: to pixels");
+    assert!(!l_lines(&e, line));
+    assert!(e.painter.undo());
+    assert!(l_lines(&e, line), "one undo step");
+}
+
+fn l_lines(e: &Engine, id: u32) -> bool {
+    e.painter
+        .layers()
+        .iter()
+        .any(|l| l.id == id && l.props.lines)
 }

@@ -291,6 +291,17 @@ fn pill(s: &State) -> (String, String, &'static str) {
             };
             return ("Clone".into(), how, "Clone settings");
         }
+        Tool::Text => {
+            let st = t.text.as_ref().map_or(&t.text_style, |x| &x.spec);
+            let how = format!(
+                "{} · {} px{}{}",
+                st.font,
+                st.size.round(),
+                if st.bold { " · bold" } else { "" },
+                if st.italic { " · italic" } else { "" }
+            );
+            return ("Text".into(), how, "Text settings");
+        }
         Tool::Lines => {
             let n = t.line_sel.as_ref().map_or(0, |x| x.ids.len());
             let how = if n == 0 {
@@ -515,6 +526,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     crate::shell::scenes_ui::overlay(f, card, card.inset(12.0), s);
     crate::shell::engine::tools::overlay::draw(f, card, s);
     drop_card(f, card, s);
+    rasterize_card(f, card, s);
     let review = s.workspace == Workspace::Review;
     let hints = s.tooling.clone();
     let hint = |item: &str, fallback: &str| {
@@ -769,6 +781,60 @@ fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
         s.actions
             .push(Action::Other(format!("Colour drop: spread {tol}")));
     }
+    if let Some(a) = act {
+        s.actions.push(Action::Other(a.into()));
+    }
+}
+
+/// Painting on a text (or line) layer asked first: make it plain pixels? (the current app's)
+fn rasterize_card(f: &mut Frame, card: Rect, s: &mut State) {
+    use krayumi_ui::ui::Kind;
+    let Some(id) = s.tooling.rasterize_ask else {
+        return;
+    };
+    let lines = s
+        .sheet
+        .tracks
+        .iter()
+        .position(|t| t.layer == id)
+        .and_then(|i| s.layers.get(i))
+        .is_some_and(|l| l.lines);
+    let t = f.theme();
+    let (w, h) = (420.0, 150.0);
+    let r = Rect::new(card.x + (card.w - w) / 2.0, card.y + 80.0, w, h);
+    let text = if lines {
+        "This is a line layer. Painting on it with this tool turns it into pixels: its lines can't be picked and changed any more."
+    } else {
+        "This is a text layer. Painting on it turns it into pixels: its text can't be changed any more."
+    };
+    let mut act = None;
+    f.overlay(|f| {
+        f.block(r);
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                .radius(18.0)
+                .border(1.0, t.line)
+                .shadow(14.0),
+        );
+        f.column_in(r.inset(16.0), 10.0, |f| {
+            crate::shell::kit::text(f, text, 13.0, t.ink, 500);
+            f.row(8.0, |f| {
+                let yes = if lines {
+                    "Convert to pixels"
+                } else {
+                    "Rasterize"
+                };
+                if f.button("canvas/rasterize-yes", yes, Kind::Primary).clicked {
+                    act = Some("Rasterize: yes");
+                }
+                if f.button("canvas/rasterize-no", "Cancel", Kind::Secondary)
+                    .clicked
+                {
+                    act = Some("Rasterize: no");
+                }
+            });
+        });
+    });
     if let Some(a) = act {
         s.actions.push(Action::Other(a.into()));
     }

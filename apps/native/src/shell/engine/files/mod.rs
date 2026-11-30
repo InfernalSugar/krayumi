@@ -152,7 +152,12 @@ enum Asking {
     Import,
     /// a model sheet whose flat colours make a palette
     PalettePicture,
+    /// a font file for texts
+    Font,
 }
+
+/// The Text settings' "Import a font…".
+pub const IMPORT_FONT: &str = "Text: import font";
 
 /// A model sheet read for its flat colours: its name and the colours, or why not.
 type FlatColours = Result<(String, Vec<[u8; 3]>), String>;
@@ -431,8 +436,12 @@ fn settle(e: &mut Engine, s: &mut State) {
 /// A File action (New, Open…, Save…). Returns whether it was one and the picture may have
 /// changed.
 pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
-    let Action::File(item) = a else {
-        return false;
+    // (the panel's "Palette from a picture…" and the Text settings' "Import a font…" ask
+    // for a file too)
+    let item = match a {
+        Action::File(item) => item,
+        Action::Other(n) if n == PALETTE_PICTURE || n == IMPORT_FONT => n,
+        _ => return false,
     };
     match item.as_str() {
         NEW => {
@@ -501,6 +510,20 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         SAVE_AS => {
             s.project.note.clear();
             ask_save_as(e, s, None);
+        }
+        IMPORT_FONT => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "Import a font for texts".into(),
+                    save: false,
+                    name: None,
+                    filters: vec![(
+                        "Fonts".into(),
+                        ["*.ttf", "*.otf"].map(String::from).to_vec(),
+                    )],
+                });
+                e.files.dialog = Some((Asking::Font, a));
+            }
         }
         PALETTE_PICTURE => {
             if e.files.dialog.is_none() && !s.home.shown {
@@ -1314,6 +1337,15 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 let (w, h) = (e.painter.width(), e.painter.height());
                 e.files.importing = Some(listing::Pending::start(move || read_picture(&p, w, h)));
             }
+            (Asking::Font, Some(p)) => match std::fs::read(&p) {
+                Ok(bytes) => {
+                    let name = p
+                        .file_name()
+                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    super::tools::import_font(e, s, &name, bytes);
+                }
+                Err(err) => s.project.note = format!("Couldn’t read that font: {err}"),
+            },
             (Asking::PalettePicture, Some(p)) => {
                 e.files.palette_reading = Some(listing::Pending::start(move || {
                     let (name, w, h, rgba) = read_picture(&p, 4096, 4096)?;

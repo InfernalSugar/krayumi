@@ -81,7 +81,7 @@ pub fn screen_state(name: &str) -> Option<State> {
     let mut s = match name {
         "home" => State::start(settings),
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
-        | "update" | "adjust" | "palettes" | "colour-flow" | "guides" => {
+        | "update" | "adjust" | "palettes" | "colour-flow" | "guides" | "text" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -145,6 +145,15 @@ pub fn screen_state(name: &str) -> Option<State> {
                 s.actions
                     .push(crate::state::Action::Other("Fill settings".into()));
             }
+        }
+        // the Text settings
+        "text" => {
+            s.workspace = crate::state::Workspace::Draw;
+            // (the tool the Draw workspace comes back to)
+            s.tools
+                .remember(crate::state::Workspace::Draw, crate::state::Tool::Text);
+            s.actions
+                .push(crate::state::Action::Other("Text settings".into()));
         }
         // radial symmetry of 8 about a moved centre, a 2-point perspective, thirds
         "guides" => {

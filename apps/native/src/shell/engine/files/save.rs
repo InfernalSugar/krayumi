@@ -780,6 +780,15 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
             .insert(name, super::super::lines::encode(&strokes, None));
     }
     p.lines_left_out = stale_lines(&mut m.layers, &on_layer, &changed);
+    // a line layer converted to pixels: its drawings' line data goes (its pixels are the
+    // drawings now, not its strokes drawn again)
+    for l in &m.layers {
+        let was_lines = base.layers.iter().any(|b| b.id == l.id && b.lines);
+        if was_lines && !l.lines {
+            p.lines_left_out
+                .extend(on_layer.get(&l.id).into_iter().flatten().cloned());
+        }
+    }
     // the mask tiles kept must be written too: copied from the old file
     m.timeline
         .drawing_kinds
@@ -796,6 +805,25 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         m.timeline.frames = vec![Default::default()];
     }
     m.timeline.scenes = scenes;
+
+    // ---- the fonts imported that texts use (kept as files: it opens the same elsewhere;
+    // those the file had stay with it) ----
+    let used: std::collections::HashSet<String> = e
+        .painter
+        .layers()
+        .iter()
+        .filter_map(|l| super::super::tools::text::parse_text(&l.props.text))
+        .map(|t| t.font)
+        .collect();
+    for (family, file, bytes) in &e.tools.fonts {
+        if used.contains(family) && !m.fonts.iter().any(|f| f.file == *file) {
+            m.fonts.push(ppstudio::FontFile {
+                family: family.clone(),
+                file: file.clone(),
+            });
+            p.fonts.insert(file.clone(), bytes.clone());
+        }
+    }
 
     // ---- the palettes (the native app's default one alone, unchanged, isn't written) ----
     let mut all = s.palettes.clone();

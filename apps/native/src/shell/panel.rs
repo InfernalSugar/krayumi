@@ -2146,7 +2146,15 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             } else {
                 items.push(("Add mask".into(), String::new()));
             }
+            // a text or line layer made plain pixels (the current app's Rasterize /
+            // Convert to pixels)
+            if l.text {
+                items.push(("Rasterize".into(), String::new()));
+            } else if l.lines {
+                items.push(("Convert to pixels".into(), String::new()));
+            }
             items.push(("-".into(), String::new()));
+            items.push(("New line layer".into(), String::new()));
             if l.group != 0 && s.groups.iter().any(|g| g.id == l.group) {
                 items.push(("Leave group".into(), String::new()));
             } else {
@@ -2265,6 +2273,8 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
         "Delete mask" => op(s, ops::DELETE_MASK),
         "Add mask" => op(s, ops::ADD_MASK),
         "New group" => op(s, ops::NEW_GROUP),
+        "New line layer" => op(s, "Layer: new line layer"),
+        "Rasterize" | "Convert to pixels" => op(s, "Layer: to pixels"),
         "Leave group" => op(s, ops::LEAVE_GROUP),
         "Delete layer" => op(s, ops::DELETE_LAYER),
         st if st.starts_with("Stage:") => {

@@ -1389,3 +1389,46 @@ fn guides_are_saved_and_opened_again() {
     let i = s2.layers.iter().position(|l| l.name == name).unwrap();
     assert_eq!(s2.tooling.assist, vec![s2.sheet.tracks[i].layer]);
 }
+
+/// A font imported for a text is kept in the project (`fonts/<file>`, the manifest's list,
+/// named after its file as the current app names it) and is there again when it opens.
+#[test]
+fn imported_fonts_go_with_the_project() {
+    let d = dir("fonts");
+    let (mut e, mut s) = engine();
+    let bytes = include_bytes!("../../../../../../crates/ui/fonts/Inter.ttf").to_vec();
+    crate::shell::engine::tools::import_font(&mut e, &mut s, "My_Hand.ttf", bytes.clone());
+    assert_eq!(s.tooling.text_style.font, "My Hand");
+    s.tool = crate::state::Tool::Text;
+    let at = crate::shell::engine::Sample {
+        x: 40.0,
+        y: 60.0,
+        pressure: 0.5,
+        tilt: (0.0, 0.0),
+        ms: 0,
+    };
+    e.pointer(&mut s, crate::shell::engine::Phase::Down, at);
+    e.pointer(&mut s, crate::shell::engine::Phase::Up, at);
+    s.tooling.text.as_mut().unwrap().text = "Kept".into();
+    e.apply(&mut s, &crate::state::Action::Other("Text: changed".into()));
+    e.apply(&mut s, &crate::state::Action::Other("Text: commit".into()));
+    let out = d.join("font.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = Project::open(&out).unwrap();
+    assert_eq!(p.manifest.fonts.len(), 1);
+    assert_eq!(p.manifest.fonts[0].family, "My Hand");
+    assert_eq!(p.fonts[&p.manifest.fonts[0].file], bytes);
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    assert!(e2.tools.fonts.iter().any(|f| f.0 == "My Hand"));
+    let spec = e2
+        .painter
+        .layers()
+        .iter()
+        .find_map(|l| crate::shell::engine::tools::text::parse_text(&l.props.text))
+        .unwrap();
+    assert_eq!(
+        (spec.text.as_str(), spec.font.as_str()),
+        ("Kept", "My Hand")
+    );
+}

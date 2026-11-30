@@ -500,6 +500,24 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
             e.lines.plain.insert(*id);
         }
     }
+    // the fonts the project keeps (its texts drawn with them)
+    for f in &m.fonts {
+        if e.tools.fonts.iter().any(|x| x.1 == f.file) {
+            continue;
+        }
+        let Ok(bytes) = o.entry(&format!("fonts/{}", f.file), 32 << 20) else {
+            continue;
+        };
+        let ts = e
+            .tools
+            .typesetter
+            .get_or_insert_with(super::super::tools::text::Typesetter::new);
+        if ts.add_font(&f.family, bytes.clone()) {
+            e.tools
+                .fonts
+                .push((f.family.clone(), f.file.clone(), bytes));
+        }
+    }
     e.painter.clear_history();
     times.setup_ms = t.elapsed().as_secs_f64() * 1e3;
 
