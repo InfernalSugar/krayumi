@@ -527,6 +527,16 @@ impl Frame<'_> {
         i.map(|i| self.ui.keys.remove(i)).is_some()
     }
 
+    /// As [`Self::take_key`], with Ctrl and Shift held (and not Alt).
+    pub fn take_ctrl_shift_key(&mut self, name: &str) -> bool {
+        let i = self
+            .ui
+            .keys
+            .iter()
+            .position(|k| k.name.eq_ignore_ascii_case(name) && k.shift && k.ctrl && !k.alt);
+        i.map(|i| self.ui.keys.remove(i)).is_some()
+    }
+
     /// The modifier keys held down now.
     pub fn mods(&self) -> Held {
         self.ui.mods

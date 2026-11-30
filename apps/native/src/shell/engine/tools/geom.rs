@@ -354,3 +354,260 @@ mod tests {
         assert!(outline(&vec![0u8; w * h], w, h).is_empty());
     }
 }
+
+// ---- projective maps (Distort) and the warp patch (Warp), as the current app's
+// `homography.ts` and `warp.ts` ----
+
+/// Row-major 3×3: dest = (h0·x + h1·y + h2, h3·x + h4·y + h5) / (h6·x + h7·y + h8).
+pub type H = [f32; 9];
+
+pub fn h_mul(a: H, b: H) -> H {
+    let mut o = [0.0f32; 9];
+    for r in 0..3 {
+        for c in 0..3 {
+            for k in 0..3 {
+                o[r * 3 + c] += a[r * 3 + k] * b[k * 3 + c];
+            }
+        }
+    }
+    o
+}
+
+/// `h` applied to (x, y); None behind the "camera" (w ≤ 0).
+pub fn h_apply(h: H, x: f32, y: f32) -> Option<(f32, f32)> {
+    let w = h[6] * x + h[7] * y + h[8];
+    if w <= 1e-9 {
+        return None;
+    }
+    Some((
+        (h[0] * x + h[1] * y + h[2]) / w,
+        (h[3] * x + h[4] * y + h[5]) / w,
+    ))
+}
+
+pub fn h_invert(m: H) -> Option<H> {
+    let [a, b, c, d, e, f, g, h, i] = m.map(f64::from);
+    let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let inv = [
+        (e * i - f * h) / det,
+        (c * h - b * i) / det,
+        (b * f - c * e) / det,
+        (f * g - d * i) / det,
+        (a * i - c * g) / det,
+        (c * d - a * f) / det,
+        (d * h - e * g) / det,
+        (b * g - a * h) / det,
+        (a * e - b * d) / det,
+    ];
+    Some(inv.map(|v| v as f32))
+}
+
+/// The affine map `[a, b, c, d, e, f]` as a 3×3.
+pub fn h_of(m: Affine) -> H {
+    let [a, b, c, d, e, f] = m;
+    [a, c, e, b, d, f, 0.0, 0.0, 1.0]
+}
+
+/// The map taking the box `[x0, y0, x1, y1]`'s corners (top left, top right, bottom right,
+/// bottom left) to `q`, in that order (Heckbert's square-to-quad).
+pub fn box_to_quad(rect: [f32; 4], q: [(f32, f32); 4]) -> H {
+    let [(x0, y0), (x1, y1), (x2, y2), (x3, y3)] = q.map(|(x, y)| (x as f64, y as f64));
+    let sx = x0 - x1 + x2 - x3;
+    let sy = y0 - y1 + y2 - y3;
+    let sq: [f64; 9] = if sx.abs() < 1e-9 && sy.abs() < 1e-9 {
+        [x1 - x0, x3 - x0, x0, y1 - y0, y3 - y0, y0, 0.0, 0.0, 1.0]
+    } else {
+        let (dx1, dx2, dy1, dy2) = (x1 - x2, x3 - x2, y1 - y2, y3 - y2);
+        let den = dx1 * dy2 - dx2 * dy1;
+        let g = (sx * dy2 - dx2 * sy) / den;
+        let h = (dx1 * sy - sx * dy1) / den;
+        [
+            x1 - x0 + g * x1,
+            x3 - x0 + h * x3,
+            x0,
+            y1 - y0 + g * y1,
+            y3 - y0 + h * y3,
+            y0,
+            g,
+            h,
+            1.0,
+        ]
+    };
+    let [bx0, by0, bx1, by1] = rect.map(f64::from);
+    let (w, ht) = ((bx1 - bx0).max(1e-9), (by1 - by0).max(1e-9));
+    let unit = [
+        1.0 / w,
+        0.0,
+        -bx0 / w,
+        0.0,
+        1.0 / ht,
+        -by0 / ht,
+        0.0,
+        0.0,
+        1.0,
+    ];
+    let mut o = [0.0f64; 9];
+    for r in 0..3 {
+        for c in 0..3 {
+            for k in 0..3 {
+                o[r * 3 + c] += sq[r * 3 + k] * unit[k * 3 + c];
+            }
+        }
+    }
+    o.map(|v| v as f32)
+}
+
+/// A quad the transform can show: convex, not folded over, with some area.
+pub fn usable_quad(q: &[(f32, f32); 4]) -> bool {
+    let mut sign = 0.0f32;
+    for i in 0..4 {
+        let (a, b, c) = (q[i], q[(i + 1) % 4], q[(i + 2) % 4]);
+        let cross = (b.0 - a.0) * (c.1 - b.1) - (b.1 - a.1) * (c.0 - b.0);
+        if cross.abs() < 1e-6 {
+            return false;
+        }
+        let s = cross.signum();
+        if sign != 0.0 && s != sign {
+            return false;
+        }
+        sign = s;
+    }
+    true
+}
+
+/// How many cells across and down a warp is drawn with (the current app's `WARP_N`).
+pub const WARP_N: usize = 12;
+
+/// The warp patch's point at (u, v) ∈ 0–1 for its 16 control points, row by row (a bicubic
+/// Bézier patch, the current app's `patchPoint`).
+pub fn patch_point(ctrl: &[(f32, f32); 16], u: f32, v: f32) -> (f32, f32) {
+    let bern = |t: f32| {
+        let s = 1.0 - t;
+        [s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t]
+    };
+    let (bu, bv) = (bern(u), bern(v));
+    let (mut x, mut y) = (0.0, 0.0);
+    for r in 0..4 {
+        for c in 0..4 {
+            let k = bv[r] * bu[c];
+            x += ctrl[r * 4 + c].0 * k;
+            y += ctrl[r * 4 + c].1 * k;
+        }
+    }
+    (x, y)
+}
+
+/// The (n+1)×(n+1) mesh corner points, row by row (the current app's `meshNodes`).
+pub fn mesh_nodes(ctrl: &[(f32, f32); 16], n: usize) -> Vec<(f32, f32)> {
+    let mut out = Vec::with_capacity((n + 1) * (n + 1));
+    for r in 0..=n {
+        for c in 0..=n {
+            out.push(patch_point(ctrl, c as f32 / n as f32, r as f32 / n as f32));
+        }
+    }
+    out
+}
+
+/// The 16 control points of an even grid over a box placed by `m` (a warp that changes
+/// nothing yet).
+pub fn even_grid(rect: [f32; 4], m: Affine) -> [(f32, f32); 16] {
+    let [x0, y0, x1, y1] = rect;
+    let mut g = [(0.0, 0.0); 16];
+    for r in 0..4 {
+        for c in 0..4 {
+            let (x, y) = (
+                x0 + (x1 - x0) * c as f32 / 3.0,
+                y0 + (y1 - y0) * r as f32 / 3.0,
+            );
+            g[r * 4 + c] = apply(m, x, y);
+        }
+    }
+    g
+}
+
+/// A piece of a distort or warp: its part of the box, and where its corners land.
+pub type Cell = ([f32; 4], [(f32, f32); 4]);
+
+/// The pieces a distort or warp is drawn in: each a part of the box (`src`, x0 y0 x1 y1 in
+/// the box's own pixels) and where its corners land (top left, top right, bottom right,
+/// bottom left).
+pub fn warp_cells(rect: [f32; 4], nodes: &[(f32, f32)], n: usize) -> Vec<Cell> {
+    let [x0, y0, x1, y1] = rect;
+    let (cw, ch) = ((x1 - x0) / n as f32, (y1 - y0) / n as f32);
+    let at = |r: usize, c: usize| nodes[r * (n + 1) + c];
+    let mut out = Vec::with_capacity(n * n);
+    for r in 0..n {
+        for c in 0..n {
+            let src = [
+                x0 + c as f32 * cw,
+                y0 + r as f32 * ch,
+                x0 + (c + 1) as f32 * cw,
+                y0 + (r + 1) as f32 * ch,
+            ];
+            out.push((
+                src,
+                [at(r, c), at(r, c + 1), at(r + 1, c + 1), at(r + 1, c)],
+            ));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod projective_tests {
+    use super::*;
+
+    #[test]
+    fn a_box_goes_to_its_quad_and_back() {
+        let rect = [10.0, 20.0, 110.0, 70.0];
+        let q = [(0.0, 0.0), (200.0, 30.0), (180.0, 160.0), (-20.0, 120.0)];
+        let h = box_to_quad(rect, q);
+        for (p, want) in [(10.0, 20.0), (110.0, 20.0), (110.0, 70.0), (10.0, 70.0)]
+            .into_iter()
+            .zip(q)
+        {
+            let got = h_apply(h, p.0, p.1).unwrap();
+            assert!(
+                (got.0 - want.0).abs() < 1e-2 && (got.1 - want.1).abs() < 1e-2,
+                "{got:?}"
+            );
+        }
+        let inv = h_invert(h).unwrap();
+        let back = h_apply(inv, 180.0, 160.0).unwrap();
+        assert!((back.0 - 110.0).abs() < 1e-2 && (back.1 - 70.0).abs() < 1e-2);
+        // a parallelogram is affine
+        let par = box_to_quad(
+            rect,
+            [(0.0, 0.0), (100.0, 0.0), (120.0, 50.0), (20.0, 50.0)],
+        );
+        assert!(par[6].abs() < 1e-6 && par[7].abs() < 1e-6);
+        assert!(usable_quad(&q));
+        assert!(
+            !usable_quad(&[(0.0, 0.0), (100.0, 0.0), (0.0, 100.0), (100.0, 100.0)]),
+            "folded"
+        );
+    }
+
+    #[test]
+    fn an_even_grid_is_the_plain_box() {
+        let rect = [0.0, 0.0, 120.0, 60.0];
+        let g = even_grid(rect, IDENTITY);
+        // (the current app's warp.test.ts: an even grid is the plain box)
+        for (u, v) in [(0.0, 0.0), (0.5, 0.5), (1.0, 1.0), (0.25, 0.75)] {
+            let p = patch_point(&g, u, v);
+            assert!(
+                (p.0 - 120.0 * u).abs() < 1e-3 && (p.1 - 60.0 * v).abs() < 1e-3,
+                "{p:?}"
+            );
+        }
+        let nodes = mesh_nodes(&g, WARP_N);
+        assert_eq!(nodes.len(), 13 * 13);
+        let cells = warp_cells(rect, &nodes, WARP_N);
+        assert_eq!(cells.len(), 144);
+        assert_eq!(cells[0].0, [0.0, 0.0, 10.0, 5.0]);
+        assert!((cells[143].1[2].0 - 120.0).abs() < 1e-3);
+    }
+}

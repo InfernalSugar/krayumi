@@ -53,6 +53,50 @@ fn copy_tiles(tiles: &TileMap) -> TileMap {
     tiles.clone()
 }
 
+/// An adjust session's original (shared), for working out its preview on another thread.
+#[derive(Clone)]
+pub struct AdjustSource {
+    orig: std::sync::Arc<TileMap>,
+    width: u32,
+    height: u32,
+    selection: Option<std::sync::Arc<Vec<u8>>>,
+    keep_alpha: bool,
+    session: u64,
+}
+
+/// A preview worked out on another thread, for [`Painter::adjust_show_tiles`].
+pub struct AdjustTiles {
+    tiles: TileMap,
+    session: u64,
+}
+
+impl AdjustSource {
+    fn area(&self) -> adjust::Area<'_> {
+        adjust::Area {
+            width: self.width,
+            height: self.height,
+            selection: self.selection.as_deref().map(|v| v.as_slice()),
+            keep_alpha: self.keep_alpha,
+        }
+    }
+
+    /// The layer with these colour adjustments.
+    pub fn colour(&self, a: &adjust::ColourAdjust) -> AdjustTiles {
+        AdjustTiles {
+            tiles: adjust::adjust_tiles(&self.orig, a, &self.area()),
+            session: self.session,
+        }
+    }
+
+    /// The layer with a filter.
+    pub fn filter(&self, f: &filters::Filter) -> AdjustTiles {
+        AdjustTiles {
+            tiles: filters::filter_tiles(&self.orig, f, &self.area()),
+            session: self.session,
+        }
+    }
+}
+
 /// A drawing's tiles copied out of a painter ([`Painter::drawing_copy`]), for another.
 pub struct DrawingCopy(TileMap);
 
@@ -844,6 +888,10 @@ pub struct Painter {
     selection: Option<Vec<u8>>,
     /// an adjustment / gradient being previewed: (layer, its tiles before)
     adjusting: Option<(u32, TileMap)>,
+    /// which adjust session this is (a preview made for another is left), and its original
+    /// shared with other threads ([`Painter::adjust_source`])
+    adjust_session: u64,
+    adjust_src: Option<AdjustSource>,
     /// a transform in progress (see `transform_begin`)
     transform: Option<Box<TransformSession>>,
     /// a liquify stroke in progress: (layer, its tiles before the stroke)
@@ -924,6 +972,8 @@ impl Painter {
             view_hidden: HashSet::new(),
             selection: None,
             adjusting: None,
+            adjust_session: 0,
+            adjust_src: None,
             transform: None,
             liquify: None,
             symmetry: None,
@@ -3921,6 +3971,9 @@ impl Painter {
             return;
         }
         let ts = TILE_SIZE as i64;
+        // (the tiles changed go to the layer's own changes, as a stroke's do: a GPU copy of
+        // the layer takes just them, not the whole layer again)
+        let mut changed: Vec<TileKey> = Vec::new();
         let tiles = &mut self.layers[li].surface.tiles;
         // read the area first, so every pixel samples the same (old) picture
         let (bw, bh) = ((x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize);
@@ -3993,9 +4046,12 @@ impl Painter {
                 let key = (cx.div_euclid(ts) as i32, cy.div_euclid(ts) as i32);
                 let t = tiles.entry(key).or_insert_with(empty_tile);
                 t[cy.rem_euclid(ts) as usize][cx.rem_euclid(ts) as usize] = v;
-                self.dirty.insert(key);
+                if changed.last() != Some(&key) {
+                    changed.push(key);
+                }
             }
         }
+        self.layers[li].surface.dirty.extend(changed);
     }
 
     /// Finish the liquify stroke: one undo step (false if nothing changed).
@@ -4153,8 +4209,50 @@ impl Painter {
             return false;
         }
         let l = &self.layers[li];
-        self.adjusting = Some((l.id, l.surface.tiles.clone()));
+        // (the layer's tiles copied on every core natively: a 4K layer is 130 MB)
+        self.adjusting = Some((l.id, copy_tiles(&l.surface.tiles)));
+        self.adjust_session += 1;
+        self.adjust_src = None;
         true
+    }
+
+    /// What the adjust session's preview is made from, to work it out on another thread
+    /// (the layer's original, the selection, alpha lock), shared: made once a session.
+    /// None when not adjusting.
+    pub fn adjust_source(&mut self) -> Option<AdjustSource> {
+        if let Some(src) = &self.adjust_src {
+            return Some(src.clone());
+        }
+        let (layer, original) = self.adjusting.as_ref()?;
+        let li = self.index_of(*layer)?;
+        let src = AdjustSource {
+            orig: std::sync::Arc::new(copy_tiles(original)),
+            width: self.width,
+            height: self.height,
+            selection: self.selection.clone().map(std::sync::Arc::new),
+            keep_alpha: self.layers[li].props.alpha_lock,
+            session: self.adjust_session,
+        };
+        self.adjust_src = Some(src.clone());
+        Some(src)
+    }
+
+    /// Show a preview worked out from [`Painter::adjust_source`] (one for an adjust session
+    /// that's over is left).
+    pub fn adjust_show_tiles(&mut self, t: AdjustTiles) {
+        if t.session != self.adjust_session {
+            return;
+        }
+        let Some((layer, _)) = &self.adjusting else {
+            return;
+        };
+        let Some(li) = self.index_of(*layer) else {
+            return;
+        };
+        let s = &mut self.layers[li].surface;
+        let keys: Vec<TileKey> = s.tiles.keys().chain(t.tiles.keys()).copied().collect();
+        s.dirty.extend(keys);
+        s.tiles = t.tiles;
     }
 
     // ---- adjustment layers ----------------------------------------------
@@ -4310,6 +4408,7 @@ impl Painter {
 
     /// Keep what's previewed as one undo step. False if nothing changed.
     pub fn adjust_commit(&mut self) -> bool {
+        self.adjust_src = None;
         let Some((layer, original)) = self.adjusting.take() else {
             return false;
         };
@@ -4337,6 +4436,7 @@ impl Painter {
 
     /// Put the layer back as it was.
     pub fn adjust_cancel(&mut self) {
+        self.adjust_src = None;
         let Some((layer, original)) = self.adjusting.take() else {
             return;
         };

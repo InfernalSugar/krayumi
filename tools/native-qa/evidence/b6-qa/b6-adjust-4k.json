@@ -1,0 +1,256 @@
+{
+  "applied_changed_px": 8294400,
+  "apply_ms": 32.09,
+  "changed_mid_preview": {
+    "longest_tick_ms": 0.330208,
+    "until_newest_ms": 571.46474
+  },
+  "kinds": [
+    {
+      "changed_px": 8294400,
+      "gpu": true,
+      "kind": "hue+saturation",
+      "load": "7.05 7.40 5.38 1/1893 1259953",
+      "over_33ms": 0,
+      "preview_ms": 90.3,
+      "ticks": {
+        "max": 5.921,
+        "n": 12,
+        "p50": 0.017,
+        "p99": 5.921
+      },
+      "window_frames": {
+        "max": 13.641,
+        "n": 12,
+        "p50": 0.163,
+        "p99": 13.641
+      }
+    },
+    {
+      "changed_px": 8294400,
+      "gpu": true,
+      "kind": "blur 8",
+      "load": "7.05 7.40 5.38 1/1893 1259957",
+      "over_33ms": 0,
+      "preview_ms": 195.0,
+      "ticks": {
+        "max": 2.345,
+        "n": 29,
+        "p50": 0.051,
+        "p99": 2.345
+      },
+      "window_frames": {
+        "max": 8.203,
+        "n": 29,
+        "p50": 0.236,
+        "p99": 8.203
+      }
+    },
+    {
+      "changed_px": 8294400,
+      "gpu": true,
+      "kind": "curves",
+      "load": "7.05 7.40 5.38 1/1893 1259958",
+      "over_33ms": 0,
+      "preview_ms": 86.3,
+      "ticks": {
+        "max": 2.303,
+        "n": 12,
+        "p50": 0.035,
+        "p99": 2.303
+      },
+      "window_frames": {
+        "max": 13.772,
+        "n": 12,
+        "p50": 0.179,
+        "p99": 13.772
+      }
+    },
+    {
+      "changed_px": 8294400,
+      "gpu": true,
+      "kind": "levels",
+      "load": "7.05 7.40 5.38 1/1893 1259959",
+      "over_33ms": 0,
+      "preview_ms": 80.0,
+      "ticks": {
+        "max": 2.257,
+        "n": 11,
+        "p50": 0.029,
+        "p99": 2.257
+      },
+      "window_frames": {
+        "max": 13.921,
+        "n": 11,
+        "p50": 0.177,
+        "p99": 13.921
+      }
+    },
+    {
+      "changed_px": 8294400,
+      "gpu": true,
+      "kind": "gradient map",
+      "load": "7.05 7.40 5.38 1/1893 1259960",
+      "over_33ms": 0,
+      "preview_ms": 80.9,
+      "ticks": {
+        "max": 2.272,
+        "n": 11,
+        "p50": 0.02,
+        "p99": 2.272
+      },
+      "window_frames": {
+        "max": 13.892,
+        "n": 11,
+        "p50": 0.161,
+        "p99": 13.892
+      }
+    },
+    {
+      "changed_px": 71856,
+      "gpu": true,
+      "kind": "filter sharpen",
+      "load": "7.05 7.40 5.38 2/1892 1259962",
+      "over_33ms": 0,
+      "preview_ms": 168.2,
+      "ticks": {
+        "max": 2.194,
+        "n": 23,
+        "p50": 0.046,
+        "p99": 2.194
+      },
+      "window_frames": {
+        "max": 14.028,
+        "n": 23,
+        "p50": 0.234,
+        "p99": 14.028
+      }
+    },
+    {
+      "changed_px": 43200,
+      "gpu": true,
+      "kind": "filter motion",
+      "load": "7.85 7.56 5.44 2/1892 1259963",
+      "over_33ms": 0,
+      "preview_ms": 477.6,
+      "ticks": {
+        "max": 2.396,
+        "n": 73,
+        "p50": 0.013,
+        "p99": 0.301
+      },
+      "window_frames": {
+        "max": 8.395,
+        "n": 73,
+        "p50": 0.163,
+        "p99": 2.539
+      }
+    },
+    {
+      "changed_px": 8294333,
+      "gpu": true,
+      "kind": "filter noise",
+      "load": "7.85 7.56 5.44 2/1892 1259964",
+      "over_33ms": 0,
+      "preview_ms": 62.3,
+      "ticks": {
+        "max": 2.536,
+        "n": 8,
+        "p50": 0.013,
+        "p99": 2.536
+      },
+      "window_frames": {
+        "max": 13.938,
+        "n": 8,
+        "p50": 0.167,
+        "p99": 13.938
+      }
+    },
+    {
+      "changed_px": 8294400,
+      "gpu": true,
+      "kind": "filter halftone",
+      "load": "7.85 7.56 5.44 1/1892 1259968",
+      "over_33ms": 0,
+      "preview_ms": 307.5,
+      "ticks": {
+        "max": 2.202,
+        "n": 46,
+        "p50": 0.012,
+        "p99": 2.202
+      },
+      "window_frames": {
+        "max": 13.811,
+        "n": 46,
+        "p50": 0.165,
+        "p99": 13.811
+      }
+    },
+    {
+      "changed_px": 60848,
+      "gpu": true,
+      "kind": "filter chromatic",
+      "load": "7.85 7.56 5.44 1/1892 1259969",
+      "over_33ms": 0,
+      "preview_ms": 97.0,
+      "ticks": {
+        "max": 2.141,
+        "n": 13,
+        "p50": 0.043,
+        "p99": 2.141
+      },
+      "window_frames": {
+        "max": 14.021,
+        "n": 13,
+        "p50": 0.235,
+        "p99": 14.021
+      }
+    },
+    {
+      "changed_px": 8294400,
+      "gpu": true,
+      "kind": "filter bloom",
+      "load": "7.85 7.56 5.44 2/1892 1259970",
+      "over_33ms": 0,
+      "preview_ms": 183.6,
+      "ticks": {
+        "max": 2.171,
+        "n": 24,
+        "p50": 0.053,
+        "p99": 2.171
+      },
+      "window_frames": {
+        "max": 14.037,
+        "n": 24,
+        "p50": 0.249,
+        "p99": 14.037
+      }
+    },
+    {
+      "changed_px": 11088,
+      "gpu": true,
+      "kind": "filter glitch",
+      "load": "7.85 7.56 5.44 1/1892 1259972",
+      "over_33ms": 0,
+      "preview_ms": 73.6,
+      "ticks": {
+        "max": 2.236,
+        "n": 9,
+        "p50": 0.178,
+        "p99": 2.236
+      },
+      "window_frames": {
+        "max": 13.94,
+        "n": 9,
+        "p50": 0.662,
+        "p99": 13.94
+      }
+    }
+  ],
+  "load": "7.85 7.56 5.44 1/1892 1259977",
+  "open_ms": 5.73,
+  "redo_differ_px": 0,
+  "undo_differ_px": 0,
+  "undo_ms": 41.31,
+  "undo_restores": true
+}

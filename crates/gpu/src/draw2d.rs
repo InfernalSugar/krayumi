@@ -54,6 +54,28 @@ impl Quad {
         }
     }
 
+    /// A piece of the second picture (the pixels being moved) shown through a projective
+    /// map: over `rect` (frame pixels, the piece's bounds on screen), frame pixel → its
+    /// pixel as `h` (row-major 3×3: `(h0·x + h1·y + h2, h3·x + h4·y + h5) / (h6·x + h7·y +
+    /// h8)`), only its pixels inside `src` (x0, y0, x1, y1) shown. `size` is the picture's
+    /// size. Distort is one piece, a warp many.
+    pub fn second_projective(
+        rect: [f32; 4],
+        h: [f32; 9],
+        src: [f32; 4],
+        size: [f32; 2],
+        sharp: bool,
+    ) -> Quad {
+        Quad {
+            rect,
+            fill: src,
+            border_color: [h[2], h[5], size[0], size[1]],
+            uv: [h[0], h[1], h[3], h[4]],
+            params: [0.0, if sharp { 1.0 } else { 0.0 }, 1.0, 5.0],
+            clip: [h[6], h[7], h[8], 0.0],
+        }
+    }
+
     /// A canvas quad showing the second picture (see [`Renderer2d::draw_canvases`]).
     pub fn second(mut self) -> Quad {
         self.params[2] = 1.0;
@@ -198,6 +220,22 @@ impl Quad {
     }
 
     /// Only inside this rectangle (x0, y0, x1, y1).
+    /// A line from `a` to `b` (frame pixels), `width` wide, its edges smoothed: one quad
+    /// for a line at any angle.
+    pub fn segment(a: (f32, f32), b: (f32, f32), width: f32, color: [f32; 4]) -> Quad {
+        let pad = width / 2.0 + 1.0;
+        let (x0, y0) = (a.0.min(b.0) - pad, a.1.min(b.1) - pad);
+        let (x1, y1) = (a.0.max(b.0) + pad, a.1.max(b.1) + pad);
+        Quad {
+            rect: [x0, y0, x1 - x0, y1 - y0],
+            fill: premul(color),
+            border_color: [0.0; 4],
+            uv: [a.0, a.1, b.0, b.1],
+            params: [width, 0.0, 0.0, 6.0],
+            clip: NO_CLIP,
+        }
+    }
+
     pub fn clip(mut self, c: [f32; 4]) -> Quad {
         self.clip = c;
         self

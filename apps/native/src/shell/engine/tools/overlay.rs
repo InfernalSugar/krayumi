@@ -10,9 +10,9 @@
 use krayumi_gpu::Quad;
 use krayumi_ui::text::Style;
 use krayumi_ui::theme::hex;
-use krayumi_ui::ui::{Frame, Rect};
+use krayumi_ui::ui::{Frame, Kind, Rect};
 
-use super::{GRID, ROTATE_ARM, Sym, shape_points};
+use super::{ROTATE_ARM, shape_points};
 use crate::state::{Action, State, Tool};
 
 // (the theme's colours: light or dark, as Settings says)
@@ -44,6 +44,16 @@ pub struct Memo {
     settings_was_open: bool,
     /// the settings pop-up is the Fill's
     fill_settings: bool,
+    /// the settings pop-up is the selection tools'
+    select_settings: bool,
+    /// the settings pop-up is the Transform tool's
+    transform_settings: bool,
+    /// the settings pop-up is Liquify's
+    liquify_settings: bool,
+    /// the settings pop-up is the guides'
+    guides_settings: bool,
+    /// the point-by-point lasso's op (as the press that started it had it)
+    pub poly_op: u8,
     /// a transform was asked for since the Transform tool was picked
     pub(super) transform_asked: bool,
     /// the rest of a press of Ctrl+Shift+V (the toolkit's Ctrl keys don't tell Shift)
@@ -117,7 +127,23 @@ impl Pen<'_, '_> {
             }
             return phase;
         }
-        // any other way: dots, a pixel and a half apart
+        // solid at an angle: one line quad, cut to what shows
+        if !dashed {
+            if let Some((p, q)) = clip_segment(a, b, self.clip, width) {
+                self.f.put(Quad::segment(p, q, width, c).clip(self.clip));
+            }
+            return phase + len;
+        }
+        // dashed at an angle: dots, a pixel and a half apart (only along what shows)
+        let Some((p, q)) = clip_segment(a, b, self.clip, width) else {
+            return phase + len;
+        };
+        let skipped = (p.0 - a.0).hypot(p.1 - a.1);
+        let rest = len - skipped - (b.0 - q.0).hypot(b.1 - q.1);
+        let (a, len, phase) = (p, rest.max(0.0), phase + skipped);
+        if len < 1e-3 {
+            return phase + (b.0 - a.0).hypot(b.1 - a.1);
+        }
         let step = 1.5f32.min(width.max(1.0));
         let n = (len / step).ceil() as usize;
         for i in 0..=n {
@@ -152,6 +178,44 @@ impl Pen<'_, '_> {
     }
 }
 
+/// The part of segment ab inside `clip` (x0, y0, x1, y1, grown by `pad`), if any
+/// (Liang–Barsky).
+fn clip_segment(
+    a: (f32, f32),
+    b: (f32, f32),
+    clip: [f32; 4],
+    pad: f32,
+) -> Option<((f32, f32), (f32, f32))> {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let (mut t0, mut t1) = (0.0f32, 1.0f32);
+    for (p, q) in [
+        (-dx, a.0 - (clip[0] - pad)),
+        (dx, clip[2] + pad - a.0),
+        (-dy, a.1 - (clip[1] - pad)),
+        (dy, clip[3] + pad - a.1),
+    ] {
+        if p.abs() < 1e-9 {
+            if q < 0.0 {
+                return None;
+            }
+            continue;
+        }
+        let r = q / p;
+        if p < 0.0 {
+            t0 = t0.max(r);
+        } else {
+            t1 = t1.min(r);
+        }
+        if t0 > t1 {
+            return None;
+        }
+    }
+    Some((
+        (a.0 + dx * t0, a.1 + dy * t0),
+        (a.0 + dx * t1, a.1 + dy * t1),
+    ))
+}
+
 /// Whether document point `p` is inside the outline's loops (even-odd).
 fn in_outline(loops: &[Vec<(f32, f32)>], p: (f32, f32)) -> bool {
     let mut inside = false;
@@ -176,41 +240,50 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
     let z = v.zoom;
     {
         let mut pen = Pen { f, clip };
-        // the grid
-        if s.tooling.grid {
+        // the guides: the grid, perspective's rays, the ruler, symmetry's axes, the
+        // composition overlay; their points when they can be moved
+        {
+            use super::guides as gd;
+            let g = &s.tooling.guides;
             let (w, h) = (v.doc_w as f32, v.doc_h as f32);
-            let mut x = GRID;
-            while x < w {
-                pen.line(to((x, 0.0)), to((x, h)), 1.0, GUIDE, false, 0.0);
-                x += GRID;
+            let seg = |pen: &mut Pen, l: [f32; 4], width: f32, col: [f32; 4]| {
+                pen.line(to((l[0], l[1])), to((l[2], l[3])), width, col, false, 0.0);
+            };
+            if g.grid.on {
+                for l in gd::grid_lines(g, w, h) {
+                    seg(&mut pen, l, 1.0, GUIDE);
+                }
             }
-            let mut y = GRID;
-            while y < h {
-                pen.line(to((0.0, y)), to((w, y)), 1.0, GUIDE, false, 0.0);
-                y += GRID;
+            let faint = [GUIDE[0], GUIDE[1], GUIDE[2], GUIDE[3] * 0.6];
+            for vp in g.perspective.vps.iter().take(g.perspective.points as usize) {
+                for l in gd::perspective_rays(*vp, w, h, 28) {
+                    seg(&mut pen, l, 1.0, faint);
+                }
             }
-        }
-        // symmetry's mirror lines
-        let (w, h) = (v.doc_w as f32, v.doc_h as f32);
-        if matches!(s.tooling.symmetry, Sym::Vertical | Sym::Both) {
-            pen.line(
-                to((w / 2.0, 0.0)),
-                to((w / 2.0, h)),
-                1.5,
-                SYM_LINE,
-                false,
-                0.0,
-            );
-        }
-        if matches!(s.tooling.symmetry, Sym::Horizontal | Sym::Both) {
-            pen.line(
-                to((0.0, h / 2.0)),
-                to((w, h / 2.0)),
-                1.5,
-                SYM_LINE,
-                false,
-                0.0,
-            );
+            if g.ruler.on {
+                seg(
+                    &mut pen,
+                    [g.ruler.a[0], g.ruler.a[1], g.ruler.b[0], g.ruler.b[1]],
+                    2.0,
+                    SYM_LINE,
+                );
+            }
+            for l in gd::symmetry_axes(g, w, h) {
+                seg(&mut pen, l, 1.5, SYM_LINE);
+            }
+            if gd::composition_on(g) {
+                for line in gd::composition_lines(&g.composition, w, h) {
+                    let pts: Vec<(f32, f32)> = line.iter().map(|p| to((p[0], p[1]))).collect();
+                    pen.path(&pts, false, 1.2, GUIDE, false);
+                }
+            }
+            // Move guides: their points, as handles (one off the canvas pinned to its edge)
+            if s.tooling.move_guides {
+                for p in super::guide_handles(g).into_iter().map(|(_, p)| p) {
+                    let p = gd::edge_pin(p, w, h, 12.0).map_or(p, |(at, _)| at);
+                    pen.handle(to((p[0], p[1])), true);
+                }
+            }
         }
         // the selection's edge (not while it's being transformed: the box shows then)
         if s.tooling.transform.is_none() {
@@ -229,7 +302,39 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             pen.path(&pts, false, 1.5, DARK, true);
         }
         // the transform's box, its handles and the turning handle
-        if let Some(b) = s.tooling.transform {
+        // a distort: its quad and its four corners; a warp: its grid's lines (as the current
+        // app's `meshLines`) and its 16 points
+        if let Some(b) = s.tooling.transform
+            && b.shape != crate::shell::view::MoveShape::Plain
+        {
+            use crate::shell::view::MoveShape;
+            match b.shape {
+                MoveShape::Distort(q) => {
+                    let c: Vec<(f32, f32)> = q.iter().map(|p| to(*p)).collect();
+                    pen.path(&c, true, 1.5, ACCENT, false);
+                    for p in c {
+                        pen.handle(p, false);
+                    }
+                }
+                MoveShape::Warp(g) => {
+                    use super::geom::patch_point;
+                    for k in [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0] {
+                        let row: Vec<(f32, f32)> = (0..=24)
+                            .map(|i| to(patch_point(&g, i as f32 / 24.0, k)))
+                            .collect();
+                        let col: Vec<(f32, f32)> = (0..=24)
+                            .map(|i| to(patch_point(&g, k, i as f32 / 24.0)))
+                            .collect();
+                        pen.path(&row, false, 1.2, ACCENT, false);
+                        pen.path(&col, false, 1.2, ACCENT, false);
+                    }
+                    for p in g {
+                        pen.handle(to(p), false);
+                    }
+                }
+                MoveShape::Plain => {}
+            }
+        } else if let Some(b) = s.tooling.transform {
             let c: Vec<(f32, f32)> = b.corners().iter().map(|p| to(*p)).collect();
             pen.path(&c, true, 1.5, ACCENT, false);
             let top = to(b.point(0, -1));
@@ -248,6 +353,96 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
                 pen.handle(to(b.point(u, vv)), false);
             }
             pen.handle(knob, true);
+        }
+        // a measured line and what it reads
+        if s.tool == Tool::Measure
+            && let Some(m) = s.tooling.measure
+        {
+            let (a, b) = (to(m[0]), to(m[1]));
+            pen.line(a, b, 2.0, ACCENT, false, 0.0);
+            pen.handle(a, false);
+            pen.handle(b, false);
+            let text = super::measure_text(m);
+            let l = pen
+                .f
+                .lay_out(&text, &Style::body(13.0, paper()).weight(700), None);
+            let (x, y) = (b.0 + 12.0, b.1 + 10.0);
+            pen.f.put(
+                Quad::rect(x - 6.0, y - 4.0, l.width + 12.0, l.height + 8.0, label()).radius(8.0),
+            );
+            pen.f.put_text(&l, x, y);
+        }
+        // the Pen's path: the curve, its points, and the handles pulled out of them
+        if !s.tooling.pen.anchors.is_empty() {
+            let path = &s.tooling.pen;
+            let pts: Vec<(f32, f32)> = super::pen::sample_path(path, 3.0 / z.max(1e-3))
+                .iter()
+                .map(|p| to(*p))
+                .collect();
+            pen.path(&pts, false, 1.5, ACCENT, false);
+            for a in &path.anchors {
+                for h in [a.hin, a.hout] {
+                    if h != a.p {
+                        pen.line(to(a.p), to(h), 1.0, ACCENT, false, 0.0);
+                        pen.handle(to(h), true);
+                    }
+                }
+                pen.handle(to(a.p), false);
+            }
+        }
+        // the clone's source: a ring with a cross
+        if s.tool == Tool::Clone
+            && let Some(src) = s.tooling.clone_from
+        {
+            let c = to(src);
+            let ring: Vec<(f32, f32)> = (0..32)
+                .map(|i| {
+                    let a = i as f32 / 32.0 * std::f32::consts::TAU;
+                    (c.0 + 9.0 * a.cos(), c.1 + 9.0 * a.sin())
+                })
+                .collect();
+            pen.path(&ring, true, 1.5, ACCENT, false);
+            pen.line(
+                (c.0 - 13.0, c.1),
+                (c.0 + 13.0, c.1),
+                1.5,
+                ACCENT,
+                false,
+                0.0,
+            );
+            pen.line(
+                (c.0, c.1 - 13.0),
+                (c.0, c.1 + 13.0),
+                1.5,
+                ACCENT,
+                false,
+                0.0,
+            );
+        }
+        // Liquify's reach round the pointer
+        if s.tool == Tool::Liquify {
+            // (dragging: where the drag is; else the pointer)
+            let p = match s.tooling.liquify_at {
+                Some(d) => {
+                    let (x, y) = to(d);
+                    krayumi_ui::ui::Pointer {
+                        x,
+                        y,
+                        ..pen.f.pointer()
+                    }
+                }
+                None => pen.f.pointer(),
+            };
+            if card.contains(p.x, p.y) {
+                let r = s.tooling.liquify_size * z;
+                let ring: Vec<(f32, f32)> = (0..64)
+                    .map(|i| {
+                        let a = i as f32 / 64.0 * std::f32::consts::TAU;
+                        (p.x + r * a.cos(), p.y + r * a.sin())
+                    })
+                    .collect();
+                pen.path(&ring, true, 1.5, ACCENT, false);
+            }
         }
         // a shape being dragged out: its line, as wide as the brush
         if let Some([a, b]) = s.tooling.shape {
@@ -338,6 +533,12 @@ fn selection_menu(f: &mut Frame, card: Rect, s: &mut State) {
         m.item("Flip horizontally", "");
         m.item("Flip vertically", "");
         m.separator();
+        m.item("Invert selection", "Ctrl+Shift+I");
+        m.item("Feather selection", "");
+        m.item("Grow selection", "");
+        m.item("Shrink selection", "");
+        m.item("Select layer contents", "");
+        m.separator();
         m.item("Fill selection", "G");
         m.danger("Clear", "Del");
     });
@@ -404,10 +605,32 @@ fn keys(f: &mut Frame, s: &mut State) {
         ("v", true, if shift_v { "Paste in place" } else { "Paste" }),
         ("a", true, "Select all"),
         ("d", true, "Deselect"),
+        ("j", true, "Copy to a new layer"),
     ] {
         if f.take_key(key, ctrl) {
             push(s, action);
         }
+    }
+    // Ctrl+Shift+I: the selection inverted (as the current app's)
+    if f.take_ctrl_shift_key("i") {
+        push(s, "Invert selection");
+    }
+    // the Pen: Backspace takes back a point (as the current app's), Enter strokes the path,
+    // Escape lets it go
+    if s.tool == Tool::Pen && !s.tooling.pen.anchors.is_empty() {
+        if f.take_key("BackSpace", false) {
+            push(s, "Pen: back");
+        }
+        if f.take_key("Return", false) || f.take_key("KP_Enter", false) {
+            push(s, "Pen: stroke");
+        }
+        if f.take_key("Escape", false) {
+            push(s, "Pen: clear");
+        }
+    }
+    // Enter: a lasso clicked point by point closes
+    if s.tooling.poly && (f.take_key("Return", false) || f.take_key("KP_Enter", false)) {
+        push(s, "Lasso: close");
     }
     let selected = s.tooling.selection.is_some();
     if (f.take_key("Delete", false) || (selected && f.take_key("BackSpace", false))) && selected {
@@ -439,8 +662,50 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     let was_open = s.tooling.memo.settings_was_open;
     let mut asked = None;
     s.actions.retain(|a| match a {
+        Action::Other(n) if n == "Selection settings" => {
+            asked = Some(false);
+            s.tooling.memo.select_settings = true;
+            s.tooling.memo.transform_settings = false;
+            s.tooling.memo.liquify_settings = false;
+            false
+        }
+        Action::Other(n) if n == "Guides settings" => {
+            asked = Some(false);
+            s.tooling.memo.select_settings = false;
+            s.tooling.memo.transform_settings = false;
+            s.tooling.memo.liquify_settings = false;
+            s.tooling.memo.guides_settings = true;
+            false
+        }
+        Action::Other(n) if n == "Transform settings" => {
+            asked = Some(false);
+            s.tooling.memo.select_settings = false;
+            s.tooling.memo.transform_settings = true;
+            false
+        }
+        Action::Other(n)
+            if n == "Smudge settings"
+                || n == "Clone settings"
+                || n == "Gradient settings"
+                || n == "Pen path settings" =>
+        {
+            asked = Some(false);
+            s.tooling.memo.select_settings = false;
+            s.tooling.memo.transform_settings = false;
+            s.tooling.memo.liquify_settings = true;
+            false
+        }
+        Action::Other(n) if n == "Liquify settings" => {
+            asked = Some(false);
+            s.tooling.memo.select_settings = false;
+            s.tooling.memo.transform_settings = false;
+            s.tooling.memo.liquify_settings = true;
+            false
+        }
         Action::Other(n) if n == "Brush settings" || n == "Fill settings" => {
             asked = Some(n == "Fill settings");
+            s.tooling.memo.select_settings = false;
+            s.tooling.memo.transform_settings = false;
             false
         }
         Action::Other(n) if n.ends_with(": Tool settings…") => {
@@ -458,6 +723,39 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         }
     }
     let fill = s.tooling.memo.fill_settings;
+    if s.tooling.memo.liquify_settings
+        && matches!(
+            s.tool,
+            Tool::Smudge | Tool::Clone | Tool::Gradient | Tool::Pen
+        )
+    {
+        paint_tool_settings(f, x, y, s);
+        s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
+        return;
+    }
+    if s.tooling.memo.liquify_settings && s.tool == Tool::Liquify {
+        liquify_settings(f, x, y, s);
+        s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
+        return;
+    }
+    if s.tooling.memo.guides_settings && asked.is_none() && !was_open {
+        s.tooling.memo.guides_settings = false;
+    }
+    if s.tooling.memo.guides_settings {
+        guides_settings(f, x, y, s);
+        s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
+        return;
+    }
+    if s.tooling.memo.transform_settings {
+        transform_settings(f, x, y, s);
+        s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
+        return;
+    }
+    if s.tooling.memo.select_settings {
+        selection_settings(f, x, y, s);
+        s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
+        return;
+    }
     let pressure_tool = if matches!(s.tool, Tool::Eraser) {
         Tool::Eraser
     } else {
@@ -545,6 +843,475 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         }
     });
     s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
+}
+
+/// Smudge's strength, or Clone's source and how it copies (the current app's options).
+fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
+    let w = 300.0;
+    let smudge = s.tool == Tool::Smudge;
+    let h = match s.tool {
+        Tool::Smudge => 130.0,
+        Tool::Pen => 320.0,
+        Tool::Gradient => 210.0,
+        _ => 300.0,
+    };
+    f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
+        let t = f.theme();
+        let iw = w - 32.0;
+        let tl = &mut s.tooling;
+        // the Pen's path: stroked with the brush (tapered or even), filled, a point taken
+        // back, or let go (the current app's buttons)
+        if s.tool == Tool::Pen {
+            f.heading("Pen path");
+            let mut taper = tl.pen_taper;
+            if f.toggle("canvas/settings/pen-taper", "Taper the ends", &mut taper)
+                .changed
+            {
+                tl.pen_taper = taper;
+            }
+            for (name, label, act) in [
+                ("pen-stroke", "Stroke with the brush", "Pen: stroke"),
+                ("pen-fill", "Fill", "Pen: fill"),
+                ("pen-back", "Take back a point", "Pen: back"),
+                ("pen-clear", "Clear", "Pen: clear"),
+            ] {
+                if f.button(&format!("canvas/settings/{name}"), label, Kind::Secondary)
+                    .clicked
+                {
+                    s.actions.push(Action::Other(act.into()));
+                }
+            }
+            return;
+        }
+        // Gradient: linear or radial; ending see-through or in a colour (the current app's)
+        if s.tool == Tool::Gradient {
+            f.heading("Gradient settings");
+            let mut k = tl.gradient_radial as usize;
+            if f.tabs(
+                "canvas/settings/gradient-kind",
+                &["Linear", "Radial"],
+                &mut k,
+            )
+            .changed
+            {
+                tl.gradient_radial = k == 1;
+            }
+            let mut end = tl.gradient_end.is_some() as usize;
+            if f.tabs(
+                "canvas/settings/gradient-end",
+                &["To see-through", "To a colour"],
+                &mut end,
+            )
+            .changed
+            {
+                // (the current app's end colour to start with)
+                tl.gradient_end =
+                    (end == 1).then_some([0x3d as f32 / 255.0, 0x6b as f32 / 255.0, 1.0]);
+            }
+            return;
+        }
+        if smudge {
+            f.heading("Smudge settings");
+            let l = f.lay_out(
+                &format!("Strength {}%", (tl.smudge_strength * 100.0).round()),
+                &Style::body(13.0, t.ink).weight(600),
+                None,
+            );
+            let r = f.alloc(0.0, l.height);
+            f.put_text(&l, r.x, r.y);
+            let mut v = tl.smudge_strength;
+            if f.slider("canvas/settings/smudge", &mut v, 0.0, 1.0, iw)
+                .changed
+            {
+                tl.smudge_strength = (v * 20.0).round() / 20.0;
+            }
+            return;
+        }
+        f.heading("Clone settings");
+        if f.button(
+            "canvas/settings/clone-source",
+            "Set source",
+            Kind::Secondary,
+        )
+        .clicked
+        {
+            tl.clone_setting = true;
+        }
+        let mut v = tl.clone_aligned;
+        if f.toggle("canvas/settings/clone-aligned", "Aligned", &mut v)
+            .changed
+        {
+            tl.clone_aligned = v;
+        }
+        let mut v = tl.clone_all_layers;
+        if f.toggle("canvas/settings/clone-all", "All layers", &mut v)
+            .changed
+        {
+            tl.clone_all_layers = v;
+        }
+        let mut v = tl.clone_heal;
+        if f.toggle("canvas/settings/clone-heal", "Heal", &mut v)
+            .changed
+        {
+            tl.clone_heal = v;
+        }
+    });
+}
+
+/// The guides (the current app's Guides row): the grid, perspective, the ruler, symmetry,
+/// a composition overlay; moving their points; drawing assist on this layer.
+fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
+    use super::Sym;
+    use super::guides as gd;
+    let w = 340.0;
+    let layer = s.sheet.tracks.get(s.active_layer).map_or(0, |t| t.layer);
+    let size = s.tooling.guides_for;
+    f.popup_at(SETTINGS, Rect::new(x, y, w, 690.0), 22.0, 16.0, 1.0, |f| {
+        let t = f.theme();
+        let iw = w - 32.0;
+        let label = |f: &mut Frame, text: &str, value: &str| {
+            let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
+            let vl = f.lay_out(value, &Style::body(13.0, subtle()).weight(600), None);
+            let r = f.alloc(0.0, l.height);
+            f.put_text(&l, r.x, r.y);
+            f.put_text(&vl, r.right() - vl.width, r.y);
+        };
+        f.heading("Guides");
+        let tl = &mut s.tooling;
+        // the grid
+        let mut on = tl.guides.grid.on;
+        if f.toggle("canvas/guides/grid", "Grid", &mut on).changed {
+            tl.guides.grid.on = on;
+        }
+        let mut kind = (tl.guides.grid.kind == "isometric") as usize;
+        if f.tabs(
+            "canvas/guides/grid-kind",
+            &["Square", "Isometric"],
+            &mut kind,
+        )
+        .changed
+        {
+            tl.guides.grid.kind = if kind == 1 { "isometric" } else { "square" }.into();
+        }
+        label(
+            f,
+            "Grid size",
+            &format!("{} px", tl.guides.grid.size.round()),
+        );
+        let mut v = tl.guides.grid.size;
+        if f.slider("canvas/guides/grid-size", &mut v, 8.0, 512.0, iw)
+            .changed
+        {
+            tl.guides.grid.size = v.round();
+        }
+        // perspective
+        label(f, "Perspective", "");
+        let mut pts = tl.guides.perspective.points as usize;
+        if f.tabs(
+            "canvas/guides/perspective",
+            &["Off", "1-point", "2-point", "3-point"],
+            &mut pts,
+        )
+        .changed
+        {
+            tl.guides = gd::with_perspective(&tl.guides, pts as u8, size.0 as f32, size.1 as f32);
+        }
+        let mut on = tl.guides.ruler.on;
+        if f.toggle(
+            "canvas/guides/ruler",
+            "Ruler (strokes started by it run along it)",
+            &mut on,
+        )
+        .changed
+        {
+            tl.guides.ruler.on = on;
+        }
+        // symmetry
+        label(f, "Symmetry", "");
+        let mut sym = Sym::ALL
+            .iter()
+            .position(|x| *x == tl.symmetry())
+            .unwrap_or(0);
+        if f.tabs(
+            "canvas/guides/symmetry",
+            &["Off", "Vertical", "Horizontal", "Both", "Radial"],
+            &mut sym,
+        )
+        .changed
+        {
+            tl.guides.symmetry.mode = Sym::ALL[sym].mode().into();
+        }
+        if tl.symmetry() == Sym::Radial {
+            label(f, "Copies", &format!("{}", tl.guides.symmetry.n.round()));
+            let mut v = tl.guides.symmetry.n;
+            if f.slider("canvas/guides/copies", &mut v, 2.0, 24.0, iw)
+                .changed
+            {
+                tl.guides.symmetry.n = v.round();
+            }
+        }
+        // composition: the next preset each press, flipped either way
+        let names = [
+            ("off", "Off"),
+            ("thirds", "Thirds"),
+            ("phi", "Golden ratio"),
+            ("spiral", "Golden spiral"),
+            ("triangles", "Triangles"),
+            ("diagonals", "Diagonals"),
+            ("cross", "Cross"),
+            ("armature", "Armature"),
+            ("safe", "Safe areas"),
+        ];
+        let now = names
+            .iter()
+            .position(|(k, _)| *k == tl.guides.composition.preset)
+            .unwrap_or(0);
+        if f.button(
+            "canvas/guides/composition",
+            &format!("Composition: {} ›", names[now].1),
+            Kind::Secondary,
+        )
+        .clicked
+        {
+            tl.guides.composition.preset = names[(now + 1) % names.len()].0.into();
+        }
+        let mut fx = tl.guides.composition.flip_x;
+        if f.toggle("canvas/guides/flip-x", "Flip across", &mut fx)
+            .changed
+        {
+            tl.guides.composition.flip_x = fx;
+        }
+        let mut fy = tl.guides.composition.flip_y;
+        if f.toggle("canvas/guides/flip-y", "Flip down", &mut fy)
+            .changed
+        {
+            tl.guides.composition.flip_y = fy;
+        }
+        // moving them; drawing assist on this layer
+        let mut mv = tl.move_guides;
+        if f.toggle(
+            "canvas/guides/move",
+            "Move guides (drag their points)",
+            &mut mv,
+        )
+        .changed
+        {
+            tl.move_guides = mv;
+        }
+        let mut assist = tl.assist.contains(&layer);
+        if f.toggle(
+            "canvas/guides/assist",
+            "Guide snap on this layer",
+            &mut assist,
+        )
+        .changed
+            && layer != 0
+        {
+            tl.assist.retain(|l| *l != layer);
+            if assist {
+                tl.assist.push(layer);
+            }
+        }
+        if f.button("canvas/guides/centre", "Centre guides", Kind::Secondary)
+            .clicked
+        {
+            s.actions.push(Action::Other("Guides: centre".into()));
+        }
+    });
+}
+
+/// Liquify's size and strength (the current app's ranges).
+fn liquify_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
+    let w = 300.0;
+    f.popup_at(SETTINGS, Rect::new(x, y, w, 190.0), 22.0, 16.0, 1.0, |f| {
+        let t = f.theme();
+        let iw = w - 32.0;
+        let label = |f: &mut Frame, text: &str, value: &str| {
+            let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
+            let vl = f.lay_out(value, &Style::body(13.0, subtle()).weight(600), None);
+            let r = f.alloc(0.0, l.height);
+            f.put_text(&l, r.x, r.y);
+            f.put_text(&vl, r.right() - vl.width, r.y);
+        };
+        f.heading("Liquify settings");
+        let tl = &mut s.tooling;
+        label(f, "Size", &format!("{}", tl.liquify_size.round()));
+        let mut v = tl.liquify_size;
+        if f.slider("canvas/settings/liquify-size", &mut v, 10.0, 200.0, iw)
+            .changed
+        {
+            tl.liquify_size = (v / 2.0).round() * 2.0;
+        }
+        label(
+            f,
+            "Strength",
+            &format!("{}%", (tl.liquify_strength * 100.0).round()),
+        );
+        let mut v = tl.liquify_strength;
+        if f.slider("canvas/settings/liquify-strength", &mut v, 0.1, 1.0, iw)
+            .changed
+        {
+            tl.liquify_strength = (v / 0.05).round() * 0.05;
+        }
+    });
+}
+
+/// The Transform tool's buttons (the current app's transform options): a quarter turn, the
+/// flips, Distort and Warp, Reset, and keep or let go.
+fn transform_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
+    use crate::shell::view::MoveShape;
+    let w = 300.0;
+    let shape = s.tooling.transform.map(|b| b.shape);
+    f.popup_at(SETTINGS, Rect::new(x, y, w, 430.0), 22.0, 16.0, 1.0, |f| {
+        f.heading("Transform");
+        let push = |s: &mut State, a: &str| s.actions.push(Action::Other(a.into()));
+        for (name, label, kind) in [
+            ("turn", "Turn 90°", Kind::Secondary),
+            ("flip-h", "Flip horizontally", Kind::Secondary),
+            ("flip-v", "Flip vertically", Kind::Secondary),
+            (
+                "distort",
+                "Distort (corners on their own)",
+                if matches!(shape, Some(MoveShape::Distort(_))) {
+                    Kind::Primary
+                } else {
+                    Kind::Secondary
+                },
+            ),
+            (
+                "warp",
+                "Warp (a 4×4 grid)",
+                if matches!(shape, Some(MoveShape::Warp(_))) {
+                    Kind::Primary
+                } else {
+                    Kind::Secondary
+                },
+            ),
+            ("reset", "Reset", Kind::Secondary),
+            ("done", "Done", Kind::Primary),
+            ("cancel", "Cancel", Kind::Ghost),
+        ] {
+            if f.button(&format!("canvas/settings/xf-{name}"), label, kind)
+                .clicked
+            {
+                push(
+                    s,
+                    match name {
+                        "turn" => "Transform: turn 90",
+                        "flip-h" => "Flip horizontally",
+                        "flip-v" => "Flip vertically",
+                        "distort" => "Transform: distort",
+                        "warp" => "Transform: warp",
+                        "reset" => "Transform: reset",
+                        "done" => "Transform: commit",
+                        _ => "Escape",
+                    },
+                );
+            }
+        }
+    });
+}
+
+/// The selection tools' settings (the current app's selection options): the mode, the
+/// Select tool's shape, the magic wand's tolerance, Colour range and All layers, and what
+/// feather and grow do.
+fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
+    let w = 320.0;
+    let wand = s.tool == Tool::Wand;
+    let h = if wand { 470.0 } else { 380.0 };
+    f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
+        let t = f.theme();
+        let iw = w - 32.0;
+        let label = |f: &mut Frame, text: &str, value: &str| {
+            let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
+            let vl = f.lay_out(value, &Style::body(13.0, subtle()).weight(600), None);
+            let r = f.alloc(0.0, l.height);
+            f.put_text(&l, r.x, r.y);
+            f.put_text(&vl, r.right() - vl.width, r.y);
+        };
+        f.heading("Selection settings");
+        let tl = &mut s.tooling;
+        let mut mode = tl.select_mode as usize;
+        if f.tabs(
+            "canvas/settings/select-mode",
+            &["New", "Add", "Subtract", "Intersect"],
+            &mut mode,
+        )
+        .changed
+        {
+            tl.select_mode = mode as u8;
+        }
+        if s.tool == Tool::Select {
+            let mut shape = tl.ellipse as usize;
+            if f.tabs(
+                "canvas/settings/select-shape",
+                &["Rectangle", "Ellipse"],
+                &mut shape,
+            )
+            .changed
+            {
+                tl.ellipse = shape == 1;
+            }
+        }
+        if wand {
+            label(
+                f,
+                "Tolerance",
+                &format!("{}%", (tl.wand_tolerance * 100.0).round()),
+            );
+            let mut v = tl.wand_tolerance;
+            if f.slider("canvas/settings/wand-tolerance", &mut v, 0.0, 0.6, iw)
+                .changed
+            {
+                tl.wand_tolerance = (v / 0.02).round() * 0.02;
+            }
+            let mut range = !tl.wand_contiguous;
+            if f.toggle("canvas/settings/wand-range", "Colour range", &mut range)
+                .changed
+            {
+                tl.wand_contiguous = !range;
+            }
+            let mut all = tl.wand_all_layers;
+            if f.toggle("canvas/settings/wand-all", "All layers", &mut all)
+                .changed
+            {
+                tl.wand_all_layers = all;
+            }
+        }
+        label(f, "Feather", &format!("{} px", tl.feather_px.round()));
+        let mut v = tl.feather_px;
+        if f.slider("canvas/settings/feather", &mut v, 2.0, 80.0, iw)
+            .changed
+        {
+            tl.feather_px = v.round();
+        }
+        label(f, "Grow / shrink", &format!("{} px", tl.grow_px.round()));
+        let mut v = tl.grow_px;
+        if f.slider("canvas/settings/grow", &mut v, 1.0, 100.0, iw)
+            .changed
+        {
+            tl.grow_px = v.round();
+        }
+        if f.button(
+            "canvas/settings/select-colour",
+            "Select colour",
+            Kind::Secondary,
+        )
+        .clicked
+        {
+            s.actions.push(Action::Other("Select colour".into()));
+        }
+        if f.button(
+            "canvas/settings/layer-contents",
+            "Layer contents",
+            Kind::Secondary,
+        )
+        .clicked
+        {
+            s.actions
+                .push(Action::Other("Select layer contents".into()));
+        }
+    });
 }
 
 #[cfg(test)]

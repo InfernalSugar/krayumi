@@ -510,7 +510,7 @@ fn canvas_menu_settings_symmetry_and_hints() {
     let (mut e, mut s) = engine();
     assert_eq!(s.tooling.menu_hint("Symmetry").unwrap(), "Off ›");
     other(&mut e, &mut s, "Symmetry");
-    assert_eq!(s.tooling.symmetry, Sym::Vertical);
+    assert_eq!(s.tooling.symmetry(), Sym::Vertical);
     // a stroke on the left is mirrored on the right
     s.brush_id = "deevad-liner".into();
     s.set_brush_px(8.0);
@@ -521,15 +521,17 @@ fn canvas_menu_settings_symmetry_and_hints() {
     e.up();
     assert!(painted(&e, [300, 140, 370, 160]) > 100, "mirrored");
     other(&mut e, &mut s, "Symmetry: Off");
-    assert_eq!(s.tooling.symmetry, Sym::Off);
-    for item in ["Guides", "Snap to guides", "Record timelapse"] {
+    assert_eq!(s.tooling.symmetry(), Sym::Off);
+    for item in ["Grid", "Snap to guides", "Record timelapse"] {
         let before = s.tooling.menu_hint(item);
         assert!(other(&mut e, &mut s, item));
         assert_ne!(s.tooling.menu_hint(item), before, "{item}");
     }
-    assert!(s.tooling.grid && !s.tooling.snap && s.tooling.timelapse);
-    // snapping to the grid
+    assert!(s.tooling.grid() && !s.tooling.snap && s.tooling.timelapse);
+    // snapping to the grid (64 px here; the current app's default is an eighth of the
+    // canvas's shorter side)
     s.tooling.snap = true;
+    s.tooling.guides.grid.size = 64.0;
     s.view.zoom = 1.0;
     s.tool = Tool::Select;
     drag(&mut e, &mut s, (62.0, 66.0), (125.0, 131.0));
@@ -679,6 +681,7 @@ fn clear_then_undo_and_paste_restore_the_exact_layer() {
 #[test]
 fn a_pasted_copy_moves_on_its_own_and_undo_takes_only_it() {
     let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
     block(&mut e, &mut s, [40.0, 40.0, 120.0, 100.0]);
     let original = e.painter.layer_rgba(e.painter.active_layer());
     let source = painted(&e, [40, 40, 120, 100]);
@@ -686,40 +689,48 @@ fn a_pasted_copy_moves_on_its_own_and_undo_takes_only_it() {
     s.tool = Tool::Select;
     drag(&mut e, &mut s, (30.0, 30.0), (130.0, 110.0));
     other(&mut e, &mut s, "Copy");
+    let base = e.painter.active_layer();
     other(&mut e, &mut s, "Paste");
-    // the copy moves; the original stays
+    // (as the current app's: on a new layer of its own)
+    let pasted = e.painter.active_layer();
+    assert_ne!(pasted, base);
+    // the copy moves; the original layer stays as it was
     drag(&mut e, &mut s, (80.0, 70.0), (280.0, 170.0));
-    assert_eq!(
-        painted(&e, [40, 40, 120, 100]),
-        source,
-        "the original stays while moving"
-    );
     other(&mut e, &mut s, "Transform: commit");
-    assert_eq!(
-        painted(&e, [40, 40, 120, 100]),
-        source,
-        "the original stays"
-    );
+    let differ = |a: &[u8], b: &[u8]| {
+        a.chunks(4)
+            .zip(b.chunks(4))
+            .filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > 2))
+            .count()
+    };
+    let changed = differ(&e.painter.layer_rgba(base), &original);
+    assert_eq!(changed, 0, "the original layer stays");
     let copy = painted(&e, [240, 140, 320, 200]);
     assert!(
         (copy as i64 - source as i64).abs() <= source as i64 / 50,
         "{copy} vs {source}"
     );
-    // undo takes only the pasted copy
+    assert_eq!(
+        painted(&e, [40, 40, 120, 100]),
+        0,
+        "moved off its first place"
+    );
+    // undo takes only the pasted copy (its layer stays, empty)
     assert!(e.painter.undo());
-    assert_eq!(painted(&e, [240, 140, 320, 200]), 0);
-    let now = e.painter.layer_rgba(e.painter.active_layer());
-    let diff = original
-        .chunks(4)
-        .zip(now.chunks(4))
-        .filter(|(a, b)| (a[3] as i32 - b[3] as i32).abs() > 2)
-        .count();
-    assert_eq!(diff, 0, "the layer as it was before the paste");
-    // Escape lets go of a paste without putting it down
+    assert_eq!(e.painter.active_layer(), pasted);
+    assert_eq!(painted(&e, [0, 0, 400, 300]), 0);
+    assert_eq!(differ(&e.painter.layer_rgba(base), &original), 0);
+    let _ = all;
+    // Escape lets go of the paste's move: it's put down where it was pasted, on its own
+    // layer (the current app's pasted layer has the pixels from the start)
     other(&mut e, &mut s, "Paste");
     other(&mut e, &mut s, "Escape");
     assert!(e.float.is_none() && s.tooling.transform.is_none());
-    assert_eq!(painted(&e, [0, 0, 400, 300]), all);
+    let back = painted(&e, [40, 40, 120, 100]);
+    assert!(
+        (back as i64 - source as i64).abs() <= source as i64 / 50,
+        "{back} vs {source}"
+    );
     // and a brush stroke while it floats puts it down first (the engine's rule)
     other(&mut e, &mut s, "Paste");
     s.tool = Tool::Brush;
@@ -727,4 +738,845 @@ fn a_pasted_copy_moves_on_its_own_and_undo_takes_only_it() {
     e.pointer(&mut s, Phase::Up, at(310.0, 250.0));
     assert!(e.float.is_none());
     assert!(painted(&e, [40, 40, 120, 100]) >= source);
+}
+
+fn selected(e: &Engine) -> usize {
+    e.painter
+        .selection_mask()
+        .iter()
+        .filter(|&&v| v > 127)
+        .count()
+}
+
+#[test]
+fn ellipses_intersect_and_shift_keeps_a_new_box_square() {
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Select;
+    // an ellipse: about π·a·b, its box's corners left out
+    s.tooling.ellipse = true;
+    drag(&mut e, &mut s, (100.0, 50.0), (300.0, 150.0));
+    let n = selected(&e);
+    let want = std::f32::consts::PI * 100.0 * 50.0;
+    assert!((n as f32 - want).abs() < want * 0.02, "{n} vs {want}");
+    let m = e.painter.selection_mask();
+    assert_eq!(m[(52 * 400 + 102) as usize], 0, "a corner isn't selected");
+    // Shift with no selection: a square box (the longer side)
+    other(&mut e, &mut s, "Deselect");
+    s.tooling.ellipse = false;
+    s.tooling.shift = true;
+    drag(&mut e, &mut s, (10.0, 10.0), (110.0, 50.0));
+    s.tooling.shift = false;
+    assert_eq!(s.tooling.selection, Some([10.0, 10.0, 110.0, 110.0]));
+    assert_eq!(selected(&e), 100 * 100);
+    // Shift+Alt intersects; so does the Intersect mode
+    s.tooling.shift = true;
+    s.tooling.alt = true;
+    drag(&mut e, &mut s, (60.0, 60.0), (200.0, 200.0));
+    s.tooling.shift = false;
+    s.tooling.alt = false;
+    assert_eq!(selected(&e), 50 * 50);
+    s.tooling.select_mode = 3;
+    drag(&mut e, &mut s, (60.0, 60.0), (85.0, 200.0));
+    assert_eq!(selected(&e), 25 * 50);
+    // the mode New again: a fresh one
+    s.tooling.select_mode = 0;
+    drag(&mut e, &mut s, (0.0, 0.0), (10.0, 10.0));
+    assert_eq!(selected(&e), 100);
+}
+
+#[test]
+fn the_magic_wand_selects_an_area_or_every_similar_colour() {
+    let (mut e, mut s) = engine();
+    s.colour = [0.9, 0.1, 0.1, 1.0];
+    block(&mut e, &mut s, [20.0, 20.0, 80.0, 80.0]);
+    block(&mut e, &mut s, [200.0, 150.0, 260.0, 210.0]);
+    s.tool = Tool::Wand;
+    s.tooling.wand_all_layers = false;
+    click(&mut e, &mut s, (50.0, 50.0));
+    let one = selected(&e);
+    assert!(one > 2500 && one < 4000, "one block: {one}");
+    let m = e.painter.selection_mask();
+    assert_eq!(m[(180 * 400 + 230) as usize], 0, "not the other block");
+    // Colour range: both blocks, joined up or not
+    s.tooling.wand_contiguous = false;
+    click(&mut e, &mut s, (50.0, 50.0));
+    let both = selected(&e);
+    assert!(both > one * 2 - 200, "both blocks: {both} vs {one}");
+    // the pill says so
+    let (title, line, button) = crate::shell::canvas::pill_of(&s);
+    assert_eq!(
+        (title.as_str(), line.as_str(), button),
+        (
+            "Magic wand",
+            "New · 15% · colour range",
+            "Selection settings"
+        )
+    );
+}
+
+#[test]
+fn feather_grow_shrink_invert_layer_contents_and_colour() {
+    let (mut e, mut s) = engine();
+    s.colour = [0.1, 0.2, 0.9, 1.0];
+    block(&mut e, &mut s, [100.0, 100.0, 160.0, 160.0]);
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (50.0, 50.0), (150.0, 150.0));
+    assert_eq!(selected(&e), 10000);
+    // grow by 4 (all round), shrink back
+    other(&mut e, &mut s, "Grow selection");
+    let g = selected(&e);
+    assert!(
+        (10000 + 4 * 400..10000 + 4 * 400 + 200).contains(&g),
+        "grown: {g}"
+    );
+    other(&mut e, &mut s, "Shrink selection");
+    let back = selected(&e) as i64;
+    assert!((back - 10000).abs() < 150, "shrunk back: {back}");
+    // feathered: soft at the edge, the middle still selected
+    other(&mut e, &mut s, "Feather selection");
+    let m = e.painter.selection_mask();
+    let edge = m[(100 * 400 + 50) as usize];
+    assert!(edge > 0 && edge < 255, "soft edge: {edge}");
+    assert_eq!(m[(100 * 400 + 100) as usize], 255);
+    // inverted: the rest
+    other(&mut e, &mut s, "Select all");
+    other(&mut e, &mut s, "Invert selection");
+    assert!(!e.painter.has_selection() || selected(&e) == 0);
+    // the layer's contents; the colour wherever it is
+    other(&mut e, &mut s, "Deselect");
+    other(&mut e, &mut s, "Select layer contents");
+    let lc = selected(&e);
+    assert!(
+        lc > 3400 && lc < 4000,
+        "the block (60 × 60, soft edges): {lc}"
+    );
+    other(&mut e, &mut s, "Deselect");
+    other(&mut e, &mut s, "Select colour");
+    let c = selected(&e) as i64;
+    assert!((c - lc as i64).abs() < 400, "the colour: {c} vs {lc}");
+    // (each an undo step's worth? selections aren't undone here, as in the current app)
+}
+
+#[test]
+fn the_lasso_goes_point_by_point_after_a_click() {
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Lasso;
+    click(&mut e, &mut s, (100.0, 100.0));
+    assert!(s.tooling.poly, "a click starts the point-by-point lasso");
+    click(&mut e, &mut s, (200.0, 100.0));
+    click(&mut e, &mut s, (100.0, 200.0));
+    assert_eq!(s.tooling.lasso.len(), 3);
+    assert!(!e.painter.has_selection());
+    // the first point again closes it: a triangle
+    click(&mut e, &mut s, (102.0, 101.0));
+    assert!(!s.tooling.poly);
+    let t = selected(&e);
+    assert!((4800..=5200).contains(&t), "a triangle: {t}");
+    // Enter closes too; Escape lets it go without touching the selection
+    click(&mut e, &mut s, (10.0, 10.0));
+    click(&mut e, &mut s, (60.0, 10.0));
+    click(&mut e, &mut s, (10.0, 60.0));
+    other(&mut e, &mut s, "Lasso: close");
+    assert!(selected(&e) < 1400 && selected(&e) > 1100);
+    click(&mut e, &mut s, (300.0, 200.0));
+    click(&mut e, &mut s, (350.0, 200.0));
+    other(&mut e, &mut s, "Escape");
+    assert!(!s.tooling.poly && s.tooling.lasso.is_empty());
+    assert!(e.painter.has_selection(), "the selection stays");
+}
+
+/// The active layer's painted box (alpha > 128): x0, y0, x1, y1 (exclusive).
+fn ink_on(e: &Engine) -> Option<[u32; 4]> {
+    let w = e.painter.width();
+    let h = e.painter.height();
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for y in 0..h {
+        for x in 0..w {
+            if l[((y * w + x) * 4 + 3) as usize] > 128 {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x + 1);
+                y1 = y1.max(y + 1);
+            }
+        }
+    }
+    (x0 != u32::MAX).then_some([x0, y0, x1, y1])
+}
+
+#[test]
+fn paste_and_copy_to_a_new_layer_make_pasted_layers() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    block(&mut e, &mut s, [40.0, 40.0, 100.0, 80.0]);
+    let base = e.painter.active_layer();
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (30.0, 30.0), (110.0, 90.0));
+    other(&mut e, &mut s, "Copy");
+    let n = e.painter.layers().len();
+    other(&mut e, &mut s, "Paste");
+    assert_eq!(e.painter.layers().len(), n + 1, "a new layer");
+    let pasted = e.painter.active_layer();
+    assert_ne!(pasted, base);
+    assert_eq!(
+        e.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == pasted)
+            .unwrap()
+            .props
+            .name,
+        "Pasted"
+    );
+    assert_eq!(s.tool, Tool::Transform);
+    other(&mut e, &mut s, "Transform: commit");
+    let b = ink_on(&e).unwrap();
+    assert!(b[0] <= 42 && b[2] >= 98, "where it was copied from: {b:?}");
+    // Ctrl+J: the base layer's selection to another new layer
+    e.painter.set_active_layer(base);
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (30.0, 30.0), (110.0, 90.0));
+    other(&mut e, &mut s, "Copy to a new layer");
+    assert_eq!(e.painter.layers().len(), n + 2);
+    other(&mut e, &mut s, "Transform: commit");
+    assert!(ink_on(&e).is_some());
+}
+
+#[test]
+fn turn_reset_distort_and_warp() {
+    let (mut e, mut s) = engine();
+    block(&mut e, &mut s, [100.0, 100.0, 180.0, 140.0]);
+    let before = ink_on(&e).unwrap();
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (90.0, 90.0), (190.0, 150.0));
+    s.tool = Tool::Transform;
+    other(&mut e, &mut s, "Transform");
+    // a quarter turn: the 80 × 40 block stands 40 × 80
+    other(&mut e, &mut s, "Transform: turn 90");
+    other(&mut e, &mut s, "Transform: commit");
+    let b = ink_on(&e).unwrap();
+    let (w, h) = (b[2] - b[0], b[3] - b[1]);
+    assert!(w < h, "turned: {b:?} (was {before:?})");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(ink_on(&e).unwrap(), before, "one undo step");
+    // reset: back where it was
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (90.0, 90.0), (190.0, 150.0));
+    s.tool = Tool::Transform;
+    other(&mut e, &mut s, "Transform");
+    other(&mut e, &mut s, "Transform: turn 90");
+    other(&mut e, &mut s, "Transform: reset");
+    other(&mut e, &mut s, "Transform: commit");
+    assert_eq!(ink_on(&e).unwrap(), before);
+    // distort: the box's right side squeezed to half its height
+    let ink_before = painted(&e, [0, 0, 400, 300]);
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (90.0, 90.0), (190.0, 150.0));
+    s.tool = Tool::Transform;
+    other(&mut e, &mut s, "Transform");
+    other(&mut e, &mut s, "Transform: distort");
+    let Some(xb) = s.tooling.transform else {
+        panic!("a box")
+    };
+    let crate::shell::view::MoveShape::Distort(q) = xb.shape else {
+        panic!("{:?}", xb.shape)
+    };
+    let mid = (q[1].1 + q[2].1) / 2.0;
+    let q2 = [q[0], (q[1].0, mid - 10.0), (q[2].0, mid + 10.0), q[3]];
+    e.float.as_mut().unwrap().shape = crate::shell::view::MoveShape::Distort(q2);
+    s.tooling.transform.as_mut().unwrap().shape = crate::shell::view::MoveShape::Distort(q2);
+    other(&mut e, &mut s, "Transform: commit");
+    let ink_after = painted(&e, [0, 0, 400, 300]);
+    assert!(
+        ink_after < ink_before * 9 / 10 && ink_after > ink_before / 2,
+        "a trapezoid's ink: {ink_after} of {ink_before}"
+    );
+    assert!(s.tooling.transform.is_none() && e.float.is_none());
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(ink_on(&e).unwrap(), before, "one undo step");
+    // warp, an even grid: the same picture; a point moved: not
+    let layer = e.painter.layer_rgba(e.painter.active_layer());
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (90.0, 90.0), (190.0, 150.0));
+    s.tool = Tool::Transform;
+    other(&mut e, &mut s, "Transform");
+    other(&mut e, &mut s, "Transform: warp");
+    other(&mut e, &mut s, "Transform: commit");
+    let same = e.painter.layer_rgba(e.painter.active_layer());
+    let differ = layer
+        .chunks(4)
+        .zip(same.chunks(4))
+        .filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 8))
+        .count();
+    assert!(
+        differ < 60,
+        "an even warp keeps the picture: {differ} pixels differ"
+    );
+}
+
+#[test]
+fn a_pasted_picture_distorted_comes_off_in_one_undo() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    let rgba = vec![200u8; 40 * 30 * 4];
+    super::import_picture(&mut e, &mut s, "Pasted picture", 40, 30, rgba);
+    let layer = e.painter.active_layer();
+    other(&mut e, &mut s, "Transform: distort");
+    other(&mut e, &mut s, "Transform: commit");
+    assert!(ink_on(&e).is_some(), "it went down");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(e.painter.active_layer(), layer);
+    assert!(
+        ink_on(&e).is_none(),
+        "one undo takes the picture off its layer"
+    );
+}
+
+#[test]
+fn liquify_pushes_the_pixels_in_one_undo_step() {
+    let (mut e, mut s) = engine();
+    block(&mut e, &mut s, [100.0, 100.0, 160.0, 160.0]);
+    let before = e.painter.layer_rgba(e.painter.active_layer());
+    s.tool = Tool::Liquify;
+    s.tooling.liquify_size = 30.0;
+    drag(&mut e, &mut s, (130.0, 130.0), (190.0, 130.0));
+    let after = e.painter.layer_rgba(e.painter.active_layer());
+    let moved = before
+        .chunks(4)
+        .zip(after.chunks(4))
+        .filter(|(a, b)| a[3].abs_diff(b[3]) > 40)
+        .count();
+    assert!(moved > 200, "pushed: {moved} pixels changed");
+    // paint pushed out past the block's right edge
+    let w = e.painter.width();
+    let a = |x: u32, y: u32| after[((y * w + x) * 4 + 3) as usize];
+    assert!(a(170, 130) > 100, "pushed to the right");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), before);
+}
+
+/// A stroke with the current tool along `pts` (through the engine's pointer, as the shell
+/// sends one).
+fn stroke_along(e: &mut Engine, s: &mut State, pts: &[(f32, f32)]) {
+    e.pointer(s, Phase::Down, at(pts[0].0, pts[0].1));
+    for w in pts.windows(2) {
+        for i in 1..=20 {
+            let t = i as f32 / 20.0;
+            e.pointer(
+                s,
+                Phase::Move,
+                Sample {
+                    ms: i * 8,
+                    pressure: 0.8,
+                    ..at(
+                        w[0].0 + (w[1].0 - w[0].0) * t,
+                        w[0].1 + (w[1].1 - w[0].1) * t,
+                    )
+                },
+            );
+        }
+    }
+    let l = pts[pts.len() - 1];
+    e.pointer(s, Phase::Up, at(l.0, l.1));
+    e.painter.flush();
+}
+
+#[test]
+fn smudge_pushes_the_paint_without_laying_colour() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.colour = [0.9, 0.1, 0.1, 1.0];
+    block(&mut e, &mut s, [100.0, 100.0, 160.0, 160.0]);
+    s.colour = [0.1, 0.2, 0.9, 1.0];
+    block(&mut e, &mut s, [160.0, 100.0, 220.0, 160.0]);
+    // (the colour picked is green: a smudge lays none of it)
+    s.colour = [0.1, 0.9, 0.1, 1.0];
+    let before = e.painter.layer_rgba(e.painter.active_layer());
+    s.tool = Tool::Smudge;
+    s.set_brush_px(20.0);
+    stroke_along(&mut e, &mut s, &[(120.0, 130.0), (200.0, 130.0)]);
+    let after = e.painter.layer_rgba(e.painter.active_layer());
+    let w = e.painter.width() as usize;
+    let px = |l: &[u8], x: usize, y: usize| {
+        let i = (y * w + x) * 4;
+        [l[i], l[i + 1], l[i + 2]]
+    };
+    let (b0, b1) = (px(&before, 175, 130), px(&after, 175, 130));
+    assert!(
+        b1[0] > b0[0] + 30,
+        "red dragged into the blue: {b0:?} → {b1:?}"
+    );
+    let green = after
+        .chunks(4)
+        .filter(|p| p[3] > 100 && p[1] > 150 && p[0] < 100 && p[2] < 100)
+        .count();
+    assert_eq!(green, 0, "no green laid down");
+    assert!(e.painter.undo());
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), before);
+}
+
+#[test]
+fn clone_copies_from_its_source_aligned_or_not() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.colour = [0.9, 0.5, 0.1, 1.0];
+    block(&mut e, &mut s, [60.0, 60.0, 120.0, 120.0]);
+    s.tool = Tool::Clone;
+    s.set_brush_px(16.0);
+    // no source yet: nothing painted
+    let before = e.painter.layer_rgba(e.painter.active_layer());
+    stroke_along(&mut e, &mut s, &[(250.0, 90.0), (290.0, 90.0)]);
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), before);
+    // Alt+click sets it; a stroke 180 px to the right copies the block's paint there
+    s.tooling.alt = true;
+    click(&mut e, &mut s, (70.0, 90.0));
+    s.tooling.alt = false;
+    assert_eq!(s.tooling.clone_from, Some((70.0, 90.0)));
+    stroke_along(&mut e, &mut s, &[(250.0, 90.0), (290.0, 90.0)]);
+    let after = e.painter.layer_rgba(e.painter.active_layer());
+    let w = e.painter.width() as usize;
+    let i = (90 * w + 270) * 4;
+    assert!(
+        after[i + 3] > 200 && after[i] > 180 && after[i + 2] < 80,
+        "copied: {:?}",
+        &after[i..i + 4]
+    );
+    // aligned: the next stroke keeps the offset (copies from 180 px left of it)
+    assert_eq!(e.clone_kept, Some((-180.0, 0.0)));
+    s.tooling.clone_aligned = false;
+    stroke_along(&mut e, &mut s, &[(250.0, 200.0), (260.0, 200.0)]);
+    assert_eq!(
+        e.clone_kept, None,
+        "not aligned: each stroke starts at the source"
+    );
+}
+
+#[test]
+fn a_gradient_drag_lays_one_undo_step() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    s.tool = Tool::Gradient;
+    let before = e.painter.layer_rgba(e.painter.active_layer());
+    drag(&mut e, &mut s, (0.0, 150.0), (400.0, 150.0));
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let w = e.painter.width() as usize;
+    let a = |x: usize| l[(150 * w + x) * 4 + 3];
+    // to see-through: solid at the start, fading out along the drag
+    assert!(
+        a(5) > 240 && a(200) > 90 && a(200) < 170 && a(395) < 15,
+        "{} {} {}",
+        a(5),
+        a(200),
+        a(395)
+    );
+    // radial, to a colour: the end colour at the far end
+    assert!(e.painter.undo());
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), before);
+    s.tooling.gradient_radial = true;
+    s.tooling.gradient_end = Some([0.0, 0.0, 1.0]);
+    drag(&mut e, &mut s, (200.0, 150.0), (300.0, 150.0));
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let i = (150 * w + 390) * 4;
+    assert!(
+        l[i + 2] > 200 && l[i] < 40 && l[i + 3] > 240,
+        "{:?}",
+        &l[i..i + 4]
+    );
+    // a click (no drag) lays nothing
+    let now = e.painter.layer_rgba(e.painter.active_layer());
+    click(&mut e, &mut s, (50.0, 50.0));
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), now);
+}
+
+#[test]
+fn the_pen_draws_a_path_strokes_and_fills_it() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Pen;
+    s.colour = [0.1, 0.1, 0.1, 1.0];
+    // (the demo's drawing is on the layer: changes are counted from it)
+    let base = e.painter.layer_rgba(e.painter.active_layer());
+    let changed = |e: &Engine| {
+        e.painter
+            .layer_rgba(e.painter.active_layer())
+            .chunks(4)
+            .zip(base.chunks(4))
+            .filter(|(a, b)| a[3].abs_diff(b[3]) > 128)
+            .count()
+    };
+    // three corners, the first again closes it
+    for p in [
+        (100.0, 100.0),
+        (300.0, 100.0),
+        (200.0, 250.0),
+        (100.0, 100.0),
+    ] {
+        click(&mut e, &mut s, p);
+    }
+    assert_eq!(s.tooling.pen.anchors.len(), 3);
+    assert!(s.tooling.pen.closed);
+    other(&mut e, &mut s, "Pen: fill");
+    let filled = changed(&e);
+    let tri = 200.0 * 150.0 / 2.0;
+    assert!(
+        (filled as f32 - tri).abs() < tri * 0.08,
+        "{filled} vs {tri}"
+    );
+    assert!(
+        s.tooling.pen.anchors.is_empty(),
+        "the path goes when it's used"
+    );
+    assert!(e.painter.undo());
+    assert_eq!(changed(&e), 0, "the fill undone");
+    // a curve: drag out of the first point, then stroke it (one undo step)
+    drag(&mut e, &mut s, (50.0, 30.0), (50.0, 100.0));
+    click(&mut e, &mut s, (350.0, 30.0));
+    assert_ne!(s.tooling.pen.anchors[0].hout, s.tooling.pen.anchors[0].p);
+    other(&mut e, &mut s, "Pen: back");
+    assert_eq!(s.tooling.pen.anchors.len(), 1, "a point taken back");
+    click(&mut e, &mut s, (350.0, 30.0));
+    s.set_brush_px(6.0);
+    other(&mut e, &mut s, "Pen: stroke");
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let w = e.painter.width() as usize;
+    // it bends: below the straight line between its ends
+    let below = (55..120)
+        .filter(|&y| {
+            (100..300).any(|x| l[(y * w + x) * 4 + 3] > 128 && base[(y * w + x) * 4 + 3] < 128)
+        })
+        .count();
+    assert!(
+        below >= 4,
+        "the curve dips (about 30 px for a 70 px handle): {below} rows"
+    );
+    assert!(e.painter.undo());
+    assert_eq!(changed(&e), 0, "one undo step");
+}
+
+#[test]
+fn measure_reads_length_and_angle() {
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Measure;
+    drag(&mut e, &mut s, (100.0, 200.0), (130.0, 160.0));
+    assert_eq!(s.tooling.measure, Some([(100.0, 200.0), (130.0, 160.0)]));
+    // 30, 40: 50 px, up and to the right at 53°
+    assert_eq!(
+        super::measure_text(s.tooling.measure.unwrap()),
+        "50 px · 53°"
+    );
+    assert_eq!(
+        super::measure_text([(0.0, 0.0), (-10.0, 0.0)]),
+        "10 px · 0°"
+    );
+    assert_eq!(
+        super::measure_text([(0.0, 0.0), (0.0, 10.0)]),
+        "10 px · 90°"
+    );
+    // Shift: 15° steps
+    s.tooling.shift = true;
+    drag(&mut e, &mut s, (100.0, 200.0), (200.0, 195.0));
+    s.tooling.shift = false;
+    let m = s.tooling.measure.unwrap();
+    assert!((m[1].1 - 200.0).abs() < 0.01, "flat: {m:?}");
+    let (t, ..) = crate::shell::canvas::pill_of(&s);
+    assert_eq!(t, "Measure");
+}
+
+/// A wobbly brush stroke from `a` to `b` (through the engine, as the pen sends one).
+fn wobbly(e: &mut Engine, s: &mut State, a: (f32, f32), b: (f32, f32)) {
+    s.tool = Tool::Brush;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(6.0);
+    e.pointer(s, Phase::Down, at(a.0, a.1));
+    for i in 1..=40 {
+        let t = i as f32 / 40.0;
+        let wob = (t * 20.0).sin() * 8.0;
+        e.pointer(
+            s,
+            Phase::Move,
+            Sample {
+                ms: i * 8,
+                pressure: 0.9,
+                ..at(a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t + wob)
+            },
+        );
+    }
+    e.pointer(s, Phase::Up, at(b.0, b.1));
+    e.painter.flush();
+}
+
+#[test]
+fn guides_hold_strokes_radial_symmetry_and_a_moved_centre() {
+    let (mut e, mut s) = engine();
+    s.tooling.guides_for = (e.painter.width(), e.painter.height());
+    let blank = e.painter.layer_rgba(e.painter.active_layer());
+    let ink_rows = |e: &Engine, x0: u32, x1: u32| {
+        let w = e.painter.width();
+        let l = e.painter.layer_rgba(e.painter.active_layer());
+        (0..e.painter.height())
+            .filter(|&y| (x0..x1).any(|x| l[((y * w + x) * 4 + 3) as usize] > 128))
+            .count()
+    };
+    // the ruler: a wobbly stroke started by it runs straight along it
+    let g = &mut s.tooling.guides;
+    g.ruler = super::guides::Ruler {
+        on: true,
+        a: [50.0, 100.0],
+        b: [350.0, 100.0],
+    };
+    s.view.zoom = 1.0;
+    wobbly(&mut e, &mut s, (80.0, 104.0), (300.0, 104.0));
+    let rows = ink_rows(&e, 100, 280);
+    assert!(rows <= 10, "straight along the ruler: {rows} rows");
+    assert!(e.painter.undo());
+    s.tooling.guides.ruler.on = false;
+    // drawing assist on a layer with a square grid: the stroke keeps across
+    s.tooling.guides.grid.on = true;
+    s.tooling.assist.push(e.painter.active_layer());
+    wobbly(&mut e, &mut s, (80.0, 200.0), (300.0, 206.0));
+    let rows = ink_rows(&e, 120, 280);
+    assert!(rows <= 10, "kept across: {rows} rows");
+    assert!(e.painter.undo());
+    s.tooling.assist.clear();
+    s.tooling.guides.grid.on = false;
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), blank);
+    // radial symmetry, 4 copies round (200, 150): a stroke right of the centre shows above,
+    // left and below it too
+    s.tooling.guides.symmetry = super::guides::Symmetry {
+        mode: "radial".into(),
+        n: 4.0,
+        c: [200.0, 150.0],
+    };
+    let l0 = e.painter.layer_rgba(e.painter.active_layer());
+    s.tool = Tool::Brush;
+    e.pointer(&mut s, Phase::Down, at(240.0, 150.0));
+    for i in 1..=10 {
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            Sample {
+                ms: i * 8,
+                ..at(240.0 + i as f32 * 3.0, 150.0)
+            },
+        );
+    }
+    e.pointer(&mut s, Phase::Up, at(270.0, 150.0));
+    e.painter.flush();
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let w = e.painter.width() as usize;
+    let a = |x: usize, y: usize| l[(y * w + x) * 4 + 3];
+    assert!(a(255, 150) > 100 && a(145, 150) > 100, "right and left");
+    assert!(a(200, 95) > 100 && a(200, 205) > 100, "above and below");
+    assert!(e.painter.undo());
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), l0);
+    // a vertical mirror about a moved centre (x = 100)
+    s.tooling.guides.symmetry = super::guides::Symmetry {
+        mode: "vertical".into(),
+        n: 6.0,
+        c: [100.0, 150.0],
+    };
+    wobbly(&mut e, &mut s, (130.0, 250.0), (170.0, 250.0));
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let mirrored = (40..60).any(|x| (240..262).any(|y| l[(y * w + x) * 4 + 3] > 128));
+    assert!(mirrored, "mirrored about x = 100");
+}
+
+#[test]
+fn move_guides_drags_their_points() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.view.zoom = 1.0;
+    let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+    // (the guides fitted to this document first, as opening it does)
+    super::sync_guides(&mut e, &mut s);
+    s.tooling.guides = super::guides::with_perspective(&s.tooling.guides, 1, w, h);
+    let vp = s.tooling.guides.perspective.vps[0];
+    let before = e.painter.layer_rgba(e.painter.active_layer());
+    s.tooling.move_guides = true;
+    s.tool = Tool::Brush;
+    drag(&mut e, &mut s, (vp[0], vp[1]), (vp[0] + 50.0, vp[1] - 30.0));
+    assert_eq!(
+        s.tooling.guides.perspective.vps[0],
+        [vp[0] + 50.0, vp[1] - 30.0]
+    );
+    assert_eq!(
+        e.painter.layer_rgba(e.painter.active_layer()),
+        before,
+        "nothing painted"
+    );
+    // off: the brush paints there
+    s.tooling.move_guides = false;
+    s.set_brush_px(10.0);
+    drag(
+        &mut e,
+        &mut s,
+        (vp[0] + 50.0, vp[1] - 30.0),
+        (vp[0] + 90.0, vp[1] - 30.0),
+    );
+    assert_ne!(e.painter.layer_rgba(e.painter.active_layer()), before);
+}
+
+/// Ticks until the Adjust panel's preview has caught up with its settings.
+fn adjust_settle(e: &mut Engine, s: &mut State) {
+    let t = std::time::Instant::now();
+    loop {
+        e.tick(s, std::time::Instant::now());
+        if !crate::shell::engine::adjust::busy(e) {
+            e.tick(s, std::time::Instant::now());
+            if !crate::shell::engine::adjust::busy(e) {
+                break;
+            }
+        }
+        assert!(t.elapsed().as_secs() < 20, "the preview never came");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn adjust_previews_off_the_thread_applies_and_cancels() {
+    use crate::shell::engine::adjust::{APPLY, CANCEL, OPEN};
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.colour = [0.9, 0.1, 0.1, 1.0];
+    block(&mut e, &mut s, [50.0, 50.0, 150.0, 150.0]);
+    let id = e.painter.active_layer();
+    let before = e.painter.layer_rgba(id);
+    let w = e.painter.width() as usize;
+    let at = |l: &[u8]| {
+        let i = (100 * w + 100) * 4;
+        [l[i], l[i + 1], l[i + 2]]
+    };
+    // a hue turn: red goes towards green, previewed on the layer
+    other(&mut e, &mut s, OPEN);
+    assert!(s.adjust.is_some());
+    s.adjust.as_mut().unwrap().hue = 120.0;
+    adjust_settle(&mut e, &mut s);
+    let shown = e.painter.layer_rgba(id);
+    assert!(
+        at(&shown)[1] > at(&shown)[0],
+        "turned towards green: {:?}",
+        at(&shown)
+    );
+    // the same as the painter's own preview
+    let (mut e2, mut s2) = engine();
+    e2.tick(&mut s2, std::time::Instant::now());
+    s2.colour = [0.9, 0.1, 0.1, 1.0];
+    block(&mut e2, &mut s2, [50.0, 50.0, 150.0, 150.0]);
+    assert!(e2.painter.adjust_begin());
+    e2.painter.adjust_preview(brush::adjust::ColourAdjust {
+        hue: 120.0,
+        ..Default::default()
+    });
+    assert_eq!(e2.painter.layer_rgba(e2.painter.active_layer()), shown);
+    // Apply: one undo step
+    other(&mut e, &mut s, APPLY);
+    assert!(s.adjust.is_none());
+    assert_eq!(e.painter.layer_rgba(id), shown);
+    assert!(e.painter.undo());
+    assert_eq!(e.painter.layer_rgba(id), before);
+    // Cancel puts it back
+    other(&mut e, &mut s, OPEN);
+    s.adjust.as_mut().unwrap().brightness = -0.8;
+    adjust_settle(&mut e, &mut s);
+    assert_ne!(e.painter.layer_rgba(id), before);
+    other(&mut e, &mut s, CANCEL);
+    assert_eq!(e.painter.layer_rgba(id), before);
+    // a filter, and curves (a darkening curve)
+    other(&mut e, &mut s, OPEN);
+    {
+        let ui = s.adjust.as_mut().unwrap();
+        ui.kind = 4;
+        ui.filter = 1;
+        ui.fa = [0.0, 30.0, 0.0];
+    }
+    adjust_settle(&mut e, &mut s);
+    let smeared = e.painter.layer_rgba(id);
+    let edge = |l: &[u8]| l[(100 * w + 160) * 4 + 3];
+    assert!(
+        edge(&smeared) > edge(&before),
+        "the motion blur smeared past the edge"
+    );
+    {
+        let ui = s.adjust.as_mut().unwrap();
+        ui.kind = 1;
+        ui.curves[0] = vec![(0.0, 0.0), (1.0, 0.4)];
+    }
+    adjust_settle(&mut e, &mut s);
+    let dark = e.painter.layer_rgba(id);
+    assert!(at(&dark)[0] < at(&before)[0], "darker: {:?}", at(&dark));
+    other(&mut e, &mut s, APPLY);
+    assert_eq!(e.painter.layer_rgba(id), dark, "kept as previewed");
+    // a locked layer can't be adjusted
+    let mut p = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == id)
+        .unwrap()
+        .props
+        .clone();
+    p.locked = true;
+    e.painter.set_layer_props(id, p, false);
+    other(&mut e, &mut s, OPEN);
+    assert!(s.adjust.is_none());
+    assert!(s.project.note.contains("can't be adjusted"));
+}
+
+#[test]
+fn shift_drag_goes_straight_and_held_points_are_drawn() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    let id = e.painter.active_layer();
+    let base = e.painter.layer_rgba(id);
+    s.tool = Tool::Brush;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(4.0);
+    s.tooling.shift = true;
+    // wobbling, mostly across: held to the horizontal through where it began
+    e.down(&s, 60.0, 250.0, 1.0, (0.0, 0.0), 0);
+    for i in 1..=60 {
+        let wob = if i % 2 == 0 { 6.0 } else { -6.0 };
+        e.moved(
+            60.0 + i as f32 * 4.0,
+            250.0 + wob + i as f32 * 0.3,
+            1.0,
+            (0.0, 0.0),
+            i * 8,
+        );
+    }
+    e.up();
+    s.tooling.shift = false;
+    let l = e.painter.layer_rgba(id);
+    let changed = |x: usize, y: usize| {
+        let i = (y * 400 + x) * 4;
+        l[i..i + 4] != base[i..i + 4]
+    };
+    assert!(
+        changed(70, 250),
+        "drawn from the start: the held points too"
+    );
+    assert!(changed(250, 250));
+    assert!(!changed(250, 262) && !changed(250, 240), "held straight");
+    // a short stroke that never chose a direction: drawn as it went
+    let before = e.painter.layer_rgba(id);
+    s.tooling.shift = true;
+    e.down(&s, 300.0, 100.0, 1.0, (0.0, 0.0), 0);
+    for i in 1..=4 {
+        e.moved(
+            300.0 + i as f32 * 2.0,
+            100.0 + i as f32 * 2.0,
+            1.0,
+            (0.0, 0.0),
+            i * 8,
+        );
+    }
+    e.up();
+    s.tooling.shift = false;
+    assert_ne!(
+        e.painter.layer_rgba(id),
+        before,
+        "the short stroke was drawn"
+    );
 }

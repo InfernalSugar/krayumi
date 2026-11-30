@@ -1,0 +1,16 @@
+{
+  "cases": 800,
+  "differ": 1,
+  "examples": [
+    {
+      "case": {
+        "got": "155.3 in",
+        "ppi": 96,
+        "px": 14904,
+        "unit": "in"
+      },
+      "native": "155.2 in"
+    }
+  ],
+  "kind": "length"
+}

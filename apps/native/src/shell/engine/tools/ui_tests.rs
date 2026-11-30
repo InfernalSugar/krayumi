@@ -81,6 +81,7 @@ impl Shell {
             w: f.w,
             h: f.h,
             m: f.m,
+            shape: f.shape,
         });
     }
 
@@ -269,6 +270,12 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
         "Flip horizontally",
         "Flip vertically",
         "-",
+        "Invert selection",
+        "Feather selection",
+        "Grow selection",
+        "Shrink selection",
+        "Select layer contents",
+        "-",
         "Fill selection",
         "Clear",
     ];
@@ -294,10 +301,16 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
         "Snap to guides",
     ];
     sh.click(Shell::menu_item(outside, &canvas_items, "Symmetry"));
-    assert_eq!(sh.s.tooling.symmetry, Sym::Vertical);
+    assert_eq!(sh.s.tooling.symmetry(), Sym::Vertical);
     sh.right_click(outside);
     sh.click(Shell::menu_item(outside, &canvas_items, "Guides"));
-    assert!(sh.s.tooling.grid);
+    // (the guides' settings open: the grid switched on there)
+    sh.pass();
+    assert!(sh.ui.overlay_open(), "the guides' settings");
+    sh.s.actions
+        .push(crate::state::Action::Other("Grid".into()));
+    sh.pass();
+    assert!(sh.s.tooling.grid());
     sh.save("tools-grid-symmetry");
     let _ = SELECTION_MENU;
 }

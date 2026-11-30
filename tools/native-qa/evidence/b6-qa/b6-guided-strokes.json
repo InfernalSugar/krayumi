@@ -1,0 +1,63 @@
+{
+  "assist_ok": true,
+  "assist_rows": {
+    "ink_3px_in": 255,
+    "ink_at_start": 255,
+    "rows": [
+      98,
+      101
+    ]
+  },
+  "cost_brush_guides": {
+    "frames_over_10ms": 0,
+    "load": "2.86 2.24 3.61 3/1816 1244965",
+    "per_frame_ms": {
+      "max": 1.642,
+      "n": 660,
+      "p50": 0.438,
+      "p99": 0.867
+    },
+    "tool": "brush+ruler/assist/radial"
+  },
+  "cost_brush_plain": {
+    "frames_over_10ms": 0,
+    "load": "2.86 2.24 3.61 6/1823 1244977",
+    "per_frame_ms": {
+      "max": 0.426,
+      "n": 660,
+      "p50": 0.112,
+      "p99": 0.387
+    },
+    "tool": "brush"
+  },
+  "cost_clone": {
+    "frames_over_10ms": 0,
+    "load": "2.86 2.24 3.61 6/1824 1245022",
+    "per_frame_ms": {
+      "max": 0.592,
+      "n": 660,
+      "p50": 0.054,
+      "p99": 0.47
+    },
+    "tool": "clone"
+  },
+  "cost_smudge": {
+    "frames_over_10ms": 0,
+    "load": "2.86 2.24 3.61 6/1824 1245002",
+    "per_frame_ms": {
+      "max": 0.774,
+      "n": 660,
+      "p50": 0.134,
+      "p99": 0.431
+    },
+    "tool": "smudge"
+  },
+  "radial_copies_found": 8,
+  "radial_tap_copies_found": 8,
+  "ruler_ok": true,
+  "ruler_rows": [
+    148,
+    151
+  ],
+  "symmetry_state": "Radial"
+}
