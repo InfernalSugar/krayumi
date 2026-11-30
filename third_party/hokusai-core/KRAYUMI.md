@@ -24,6 +24,16 @@ crate):
   pixels get a mask; the samples are then mixed in the reference's order, and the
   generator is left where the reference leaves it.
 
+- `surface.rs`, `stroke.rs`, `state.rs`: a surface may take smudging on itself
+  (`TiledSurface::defers_smudge`): the stroke then reads no canvas and keeps no bucket; each
+  smudging dab comes with what its smudging does (`SmudgeOp`, through `draw_smudged_dab`) and
+  the surface reads the canvas, keeps the bucket and works out the colour (the native app's
+  GPU does). Surfaces that don't paint exactly as before.
+- `brushmodes.rs`: the pigment sampler lists the pixels it takes (`pigment_positions`: which
+  they are depends only on where, how big and `c_rand`'s state) and mixes them after
+  (`pigment_mix`), so the listing can be done here and the reading elsewhere; the same pixels
+  in the same order (`crates/brush/tests/gpu_smudge.rs` checks every smudging brush).
+
 Measured (`cargo run --release -p krayumi-brush --example heavy_brushes`, a fast stroke
 on a 4K canvas, p99 of a 165 Hz frame's samples, 3 runs, load ≤ 6): the Oil brush 405 →
 20–27 ms, Surface sketch 25 → 4–5, Wet line 15 → 3–4, Dirty knife 17 → 9–10, Water diffuser

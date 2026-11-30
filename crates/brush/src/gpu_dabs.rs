@@ -53,6 +53,21 @@ const D_STAMP_N: usize = 30;
 const D_GRAIN: usize = 31;
 const D_GRAIN_SCALE: usize = 32;
 const D_GRAIN_STRENGTH: usize = 33;
+const D_SMUDGE: usize = 34;
+
+/// A smudging dab's smudging's words (the shader's `SMUDGE_WORDS`, `S_*` there).
+pub const SMUDGE_WORDS: usize = 24;
+
+// its flags
+const S_RESET: u32 = 1;
+const S_UPDATE: u32 = 2;
+const S_SAMPLE: u32 = 4;
+const S_PIGMENT: u32 = 8;
+const S_PAINTS: u32 = 16;
+const S_NORMAL: u32 = 32;
+const S_LOCK: u32 = 64;
+const S_NORMAL_PAINT: u32 = 128;
+const S_LOCK_PAINT: u32 = 256;
 
 const F_NORMAL: u32 = 1;
 const F_ERASER: u32 = 2;
@@ -63,6 +78,7 @@ const F_LOCK_PAINT: u32 = 32;
 const F_COLORIZE: u32 = 64;
 const F_POSTERIZE: u32 = 128;
 const F_STYLED: u32 = 256;
+const F_SMUDGE: u32 = 512;
 
 /// A picture dabs are textured with: an id for its pixels (the same pixels, the same id) and
 /// the picture.
@@ -81,6 +97,17 @@ pub struct GpuDabs {
     pub words: Vec<[u32; DAB_WORDS]>,
     pub stamps: Vec<[f32; 3]>,
     pub pictures: Vec<GpuPicture>,
+    /// smudging dabs' smudging (a dab names its own), and the pixels pigment reads take
+    /// (tile x, tile y, x | y << 8, mask)
+    pub smudge: Vec<[u32; SMUDGE_WORDS]>,
+    pub samples: Vec<[u32; 4]>,
+}
+
+impl GpuDabs {
+    /// Whether any dab smudges (they're painted one after another, each reading the canvas).
+    pub fn smudges(&self) -> bool {
+        !self.smudge.is_empty()
+    }
 }
 
 impl GpuDabs {
@@ -122,11 +149,119 @@ pub(crate) fn batch(layer: u32, recs: &[Recorded]) -> GpuDabs {
                 (out.pictures.len() - 1) as u32
             })
         };
-        if let Some(w) = words(r, &mut pic, &mut out.stamps) {
+        if let Some(mut w) = words(r, &mut pic, &mut out.stamps) {
+            w[D_SMUDGE] = NO_PICTURE;
+            if let Some(sm) = &r.smudge {
+                w[D_SMUDGE] = out.smudge.len() as u32;
+                // (the passes whose colour alpha decides them are the GPU's to pick)
+                w[D_FLAGS] = (w[D_FLAGS]
+                    & !(F_NORMAL
+                        | F_ERASER
+                        | F_LOCK
+                        | F_NORMAL_PAINT
+                        | F_ERASER_PAINT
+                        | F_LOCK_PAINT))
+                    | F_SMUDGE;
+                out.smudge.push(smudge_words(r, sm, &mut out.samples));
+            }
+            out.words.push(w);
+        } else if let Some(sm) = r.smudge.as_ref().filter(|s| s.op.update || s.op.reset) {
+            // (a dab that paints nothing still smudges)
+            let mut w = [0u32; DAB_WORDS];
+            w[D_TIP] = NO_PICTURE;
+            w[D_DUAL] = NO_PICTURE;
+            w[D_GRAIN] = NO_PICTURE;
+            w[D_FLAGS] = F_SMUDGE;
+            w[D_SMUDGE] = out.smudge.len() as u32;
+            let mut sw = smudge_words(r, sm, &mut out.samples);
+            sw[0] &= !S_PAINTS;
+            out.smudge.push(sw);
             out.words.push(w);
         }
     }
     out
+}
+
+/// A smudging dab's smudging as words; its pigment read's pixels go into `samples`.
+fn smudge_words(
+    r: &Recorded,
+    sm: &crate::Smudged,
+    samples: &mut Vec<[u32; 4]>,
+) -> [u32; SMUDGE_WORDS] {
+    let op = &sm.op;
+    let d = &r.dab;
+    let f = |v: f32| v.to_bits();
+    let mut w = [0u32; SMUDGE_WORDS];
+    let lock_alpha = d.lock_alpha.clamp(0.0, 1.0);
+    let colorize = d.colorize.clamp(0.0, 1.0);
+    let posterize = d.posterize.clamp(0.0, 1.0);
+    let paint = d.paint.clamp(0.0, 1.0);
+    let normal_f = (1.0 - lock_alpha) * (1.0 - colorize) * (1.0 - posterize);
+    let mut flags = 0;
+    if op.reset {
+        flags |= S_RESET;
+    }
+    if op.update {
+        flags |= S_UPDATE;
+    }
+    if op.sample {
+        flags |= S_SAMPLE;
+    }
+    if op.sample_paint > 0.0 {
+        flags |= S_PIGMENT;
+    }
+    if sm.paints {
+        flags |= S_PAINTS;
+    }
+    if paint < 1.0 && normal_f != 0.0 {
+        flags |= S_NORMAL;
+    }
+    if paint < 1.0 && lock_alpha != 0.0 {
+        flags |= S_LOCK;
+    }
+    if paint > 0.0 && normal_f != 0.0 {
+        flags |= S_NORMAL_PAINT;
+    }
+    if paint > 0.0 && lock_alpha != 0.0 {
+        flags |= S_LOCK_PAINT;
+    }
+    w[0] = flags;
+    w[1] = sm.pen;
+    w[2] = f(op.at.0);
+    w[3] = f(op.at.1);
+    // (the legacy read's radius, at least 1, and its mask's numbers, as `get_color_default`)
+    let radius = op.radius.max(1.0);
+    w[4] = f(radius);
+    w[5] = samples.len() as u32;
+    w[6] = op.pigment.len() as u32;
+    samples.extend(
+        op.pigment
+            .iter()
+            .map(|&(tx, ty, lx, ly, m)| [tx as u32, ty as u32, lx as u32 | (ly as u32) << 8, m]),
+    );
+    w[7] = f(op.sample_paint);
+    w[8] = f(op.fac);
+    w[9] = f(op.op_lim);
+    w[10] = f(op.paint_mode);
+    w[11] = f(op.amount);
+    w[12] = f(op.base[0]);
+    w[13] = f(op.base[1]);
+    w[14] = f(op.base[2]);
+    for (k, c) in op.change.iter().enumerate() {
+        w[15 + k] = f(*c);
+    }
+    w[20] = f(op.eraser);
+    // (`blend_normal_paint` takes at least 150 of this; `..._and_eraser_paint` doesn't)
+    let opaque_f = d.opaque.clamp(0.0, 1.0);
+    w[21] = (normal_f * opaque_f * paint * 32768.0) as u32;
+    w[22] = f(1.0 / (radius * radius));
+    w[23] = f(if radius < 3.0 {
+        let s = if radius > 1.0 { radius - 1.0 } else { 0.0 };
+        s * s / 1.0
+    } else {
+        -1.0
+    });
+    w
 }
 
 /// One dab's words (None: it paints nothing, as `draw_dab_default` rejects it).
@@ -170,10 +305,14 @@ fn words(
             w[D_OP_NORMAL] = fix(normal_f * opaque_f * (1.0 - paint));
             flags |= if color_a == 1.0 { F_NORMAL } else { F_ERASER };
         }
-        if lock_alpha != 0.0 && color_a != 0.0 {
+        // (worked out even when the colour's alpha leaves it out: a smudging dab's alpha is
+        // the GPU's)
+        if lock_alpha != 0.0 {
             w[D_OP_LOCK] =
                 fix(lock_alpha * opaque_f * (1.0 - colorize) * (1.0 - posterize) * (1.0 - paint));
-            flags |= F_LOCK;
+            if color_a != 0.0 {
+                flags |= F_LOCK;
+            }
         }
     }
     if paint > 0.0 {
@@ -188,10 +327,12 @@ fn words(
                 flags |= F_ERASER_PAINT;
             }
         }
-        if lock_alpha != 0.0 && color_a != 0.0 {
+        if lock_alpha != 0.0 {
             w[D_OP_LOCK_PAINT] =
                 fix(lock_alpha * opaque_f * (1.0 - colorize) * (1.0 - posterize) * paint).max(150);
-            flags |= F_LOCK_PAINT;
+            if color_a != 0.0 {
+                flags |= F_LOCK_PAINT;
+            }
         }
     }
     if colorize != 0.0 {
@@ -257,4 +398,93 @@ fn words(
     }
     w[D_FLAGS] = flags;
     Some(w)
+}
+
+// ---- smudging, as the GPU does it ----
+
+/// A pen's smudge bucket and its last canvas read (premultiplied colour and alpha each).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Bucket {
+    pub(crate) smudge: [f32; 4],
+    pub(crate) prev: [f32; 4],
+}
+
+/// A smudging dab's smudging, here (the GPU's `smudge` pass does the same, step by step):
+/// hokusai's `update_smudge_color` (the canvas read by `read`) then `apply_smudge` and the
+/// colour dynamics. The dab's colour and `alpha_eraser`, or None when the read says it
+/// paints nothing (`smudge_transparency`).
+pub(crate) fn smudge_colour(
+    b: &mut Bucket,
+    op: &hokusai::surface::SmudgeOp,
+    read: impl FnOnce() -> hokusai::color::RgbaF32,
+) -> Option<([f32; 3], f32)> {
+    use hokusai::color::{Hsv, hsl_to_rgb, hsv_to_rgb, rgb_to_hsl, rgb_to_hsv};
+    if op.reset {
+        *b = Bucket::default();
+    }
+    if op.update {
+        let s = if op.sample {
+            let c = read();
+            let lim = op.op_lim;
+            if (lim > 0.0 && c.a < lim) || (lim < 0.0 && c.a > -lim) {
+                return None;
+            }
+            b.prev = [c.r, c.g, c.b, c.a];
+            b.prev
+        } else {
+            b.prev
+        };
+        let fac = op.fac;
+        if op.paint_mode > 0.0 {
+            if s[3] > 0.01 {
+                b.smudge = hokusai::spectral::mix_colors(b.smudge, s, fac, op.paint_mode);
+            } else {
+                b.smudge[3] = (b.smudge[3] + s[3]) * 0.5;
+            }
+        } else {
+            let fac_new = (1.0 - fac) * s[3];
+            b.smudge[0] = b.smudge[0] * fac + s[0] * fac_new;
+            b.smudge[1] = b.smudge[1] * fac + s[1] * fac_new;
+            b.smudge[2] = b.smudge[2] * fac + s[2] * fac_new;
+            b.smudge[3] = (b.smudge[3] * fac + (1.0 - fac) * s[3]).clamp(0.0, 1.0);
+        }
+    }
+    // apply_smudge
+    let amt = op.amount.clamp(0.0, 1.0);
+    let base = op.base;
+    let target = ((1.0 - amt) + amt * b.smudge[3]).clamp(0.0, 1.0);
+    let mixed = if amt <= 0.0 || target <= 0.0 {
+        base
+    } else if op.paint_mode > 0.0 {
+        let m = hokusai::spectral::mix_colors(
+            b.smudge,
+            [base[0], base[1], base[2], 1.0],
+            amt,
+            op.paint_mode,
+        );
+        [m[0], m[1], m[2]].map(|v| v.clamp(0.0, 1.0))
+    } else {
+        let k = 1.0 - amt;
+        [0, 1, 2].map(|i| ((amt * b.smudge[i] + k * base[i]) / target).clamp(0.0, 1.0))
+    };
+    // the colour dynamics, after
+    let [dh, dhsv_s, dv, dl, dhsl_s] = op.change;
+    let [mut r, mut g, mut bl] = mixed;
+    if dh != 0.0 || dhsv_s != 0.0 || dv != 0.0 {
+        let mut hsv = rgb_to_hsv(r, g, bl);
+        hsv.h = (hsv.h + dh).rem_euclid(1.0);
+        hsv.s = (hsv.s + hsv.s * hsv.v * dhsv_s).clamp(0.0, 1.0);
+        hsv.v = (hsv.v + dv).clamp(0.0, 1.0);
+        let c = hsv_to_rgb(Hsv { ..hsv });
+        (r, g, bl) = (c.r, c.g, c.b);
+    }
+    if dl != 0.0 || dhsl_s != 0.0 {
+        let mut hsl = rgb_to_hsl(r, g, bl);
+        hsl.l = (hsl.l + dl).clamp(0.0, 1.0);
+        let edge = (1.0 - hsl.l).abs().min(hsl.l.abs());
+        hsl.s = (hsl.s + hsl.s * edge * 2.0 * dhsl_s).clamp(0.0, 1.0);
+        let c = hsl_to_rgb(hsl);
+        (r, g, bl) = (c.r, c.g, c.b);
+    }
+    Some(([r, g, bl], (target * (1.0 - op.eraser)).clamp(0.0, 1.0)))
 }

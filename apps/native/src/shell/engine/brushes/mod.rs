@@ -37,7 +37,55 @@ pub struct Bundled {
     pub myb: &'static str,
 }
 
+/// A picture of the library (a stamp, a tip, a grain), as compiled in.
+#[derive(Debug)]
+pub struct LibPicture {
+    pub id: &'static str,
+    /// "tip" or "grain"
+    pub kind: &'static str,
+    pub w: u32,
+    pub h: u32,
+    pub png: &'static [u8],
+}
+
 include!(concat!(env!("OUT_DIR"), "/brush_library.rs"));
+
+/// A library picture by id, as grey (the current app's `greyOf`: each pixel's red), decoded
+/// the first time it's wanted and kept.
+pub fn library_picture(id: &str) -> Option<std::sync::Arc<mine::Picture>> {
+    static KEPT: OnceLock<Mutex<HashMap<String, Option<std::sync::Arc<mine::Picture>>>>> =
+        OnceLock::new();
+    let kept = KEPT.get_or_init(Default::default);
+    if let Some(p) = kept.lock().ok()?.get(id) {
+        return p.clone();
+    }
+    let e = PICTURES.iter().find(|p| p.id == id)?;
+    let pic = image::load_from_memory(e.png).ok().and_then(|img| {
+        let rgba = img.to_rgba8();
+        let (w, h) = rgba.dimensions();
+        ((w, h) == (e.w, e.h)).then(|| {
+            std::sync::Arc::new(mine::Picture {
+                id: e.id.into(),
+                name: e.id.into(),
+                kind: e.kind.into(),
+                w,
+                h,
+                // (a clear pixel reads as 0, as the canvas gives it)
+                px: rgba
+                    .pixels()
+                    .map(|p| if p[3] == 0 { 0 } else { p[0] })
+                    .collect(),
+            })
+        })
+    });
+    kept.lock().ok()?.insert(id.to_string(), pic.clone());
+    pic
+}
+
+/// A picture by id: one of My pictures, or the library's.
+pub fn picture(id: &str) -> Option<std::sync::Arc<mine::Picture>> {
+    mine::picture(id).or_else(|| library_picture(id))
+}
 
 /// The brush a new start paints with (the current app's `DEFAULT_BRUSH`).
 pub const DEFAULT_BRUSH: &str = "deevad-2b-pencil";
@@ -227,6 +275,21 @@ pub struct Texture {
     pub dual_scatter: f32,
     pub dual_count: u32,
     pub strands: Option<Strands>,
+    /// strokes settle as watercolour when the pen lifts
+    pub wash: Option<Wash>,
+    /// each stroke puts the tip down once, sized and turned by the drag
+    pub stamp: bool,
+    /// the tip turns with the pen's heading, this many degrees off it
+    pub heading: Option<f32>,
+}
+
+/// Watercolour (the engine's `wash`), each 0–1: how much paler the middle dries than the
+/// rim, how far paint bleeds past it, how speckled the pigment settles.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Wash {
+    pub edge: f32,
+    pub bleed: f32,
+    pub granulation: f32,
 }
 
 impl Default for Texture {
@@ -241,6 +304,9 @@ impl Default for Texture {
             dual_scatter: 0.8,
             dual_count: 3,
             strands: None,
+            wash: None,
+            stamp: false,
+            heading: None,
         }
     }
 }
@@ -248,6 +314,13 @@ impl Default for Texture {
 impl Texture {
     pub fn strands_on(&self) -> bool {
         self.strands.is_some_and(|s| s.count >= 2)
+    }
+
+    /// Whether its strokes must stay plain pixels (the current app's `paintsPixelsOnly`): a
+    /// wash settles over the whole stroke and a stamp is one picture, which redrawing a few
+    /// tiles of a stroke couldn't repeat.
+    pub fn pixels_only(&self) -> bool {
+        self.wash.is_some() || self.stamp
     }
 
     /// Whether it changes how strokes look at all.
@@ -259,9 +332,86 @@ impl Texture {
     }
 }
 
+/// A bundled brush's own texture settings from the manifest (the current app's
+/// `addBrushDefaults`: each checked and clamped).
+fn manifest_texture(id: &str) -> Option<Texture> {
+    static ALL: OnceLock<HashMap<String, Texture>> = OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        let m: serde_json::Value = serde_json::from_str(MANIFEST).unwrap_or_default();
+        let mut out = HashMap::new();
+        for b in m["brushes"].as_array().into_iter().flatten() {
+            let (Some(id), Some(t)) = (b["id"].as_str(), b["texture"].as_object()) else {
+                continue;
+            };
+            let pic = |k: &str| {
+                t.get(k)
+                    .and_then(|v| v.as_str())
+                    .filter(|v| v.len() <= 120)
+                    .map(String::from)
+            };
+            let num = |k: &str, lo: f32, hi: f32| {
+                t.get(k)
+                    .and_then(|v| v.as_f64())
+                    .filter(|v| v.is_finite())
+                    .map(|v| (v as f32).clamp(lo, hi))
+            };
+            let d = Texture::default();
+            let strands = t.get("strands").and_then(|s| {
+                let n = |k: &str, lo: f32, hi: f32, dflt: f32| {
+                    s[k].as_f64()
+                        .filter(|v| v.is_finite())
+                        .map_or(dflt, |v| (v as f32).clamp(lo, hi))
+                };
+                let count = n("count", 0.0, 24.0, 0.0).round() as u32;
+                (count >= 2).then(|| Strands {
+                    count,
+                    spread: n("spread", 1.0, 30.0, 10.0),
+                    wobble: n("wobble", 0.0, 1.0, 0.35),
+                    taper: n("taper", 0.0, 1.0, 0.6),
+                })
+            });
+            let wash = t.get("wash").and_then(|w| {
+                let n = |k: &str| {
+                    w[k].as_f64()
+                        .filter(|v| v.is_finite())
+                        .map_or(0.0, |v| (v as f32).clamp(0.0, 1.0))
+                };
+                let w = Wash {
+                    edge: n("edge"),
+                    bleed: n("bleed"),
+                    granulation: n("granulation"),
+                };
+                (w.edge >= 0.01 || w.bleed >= 0.01 || w.granulation >= 0.01).then_some(w)
+            });
+            out.insert(
+                id.to_string(),
+                Texture {
+                    grain: pic("grain"),
+                    grain_scale: num("grainScale", 0.05, 8.0).unwrap_or(d.grain_scale),
+                    grain_strength: num("grainStrength", 0.0, 1.0).unwrap_or(d.grain_strength),
+                    tip: pic("tip"),
+                    dual: pic("dual"),
+                    dual_size: num("dualSize", 0.05, 2.0).unwrap_or(d.dual_size),
+                    dual_scatter: num("dualScatter", 0.0, 2.0).unwrap_or(d.dual_scatter),
+                    dual_count: num("dualCount", 1.0, 12.0).map_or(d.dual_count, |v| v as u32),
+                    strands,
+                    wash,
+                    stamp: t.get("stamp").and_then(|v| v.as_bool()) == Some(true),
+                    heading: num("heading", -360.0, 360.0),
+                },
+            );
+        }
+        out
+    });
+    all.get(id).cloned()
+}
+
 /// A brush's texture settings: its own (one of My brushes', or a bundled brush's defaults).
 pub fn texture(id: &str) -> Texture {
     if let Some(t) = mine::texture_of(id) {
+        return t;
+    }
+    if let Some(t) = manifest_texture(id) {
         return t;
     }
     let mut t = Texture::default();
@@ -283,6 +433,15 @@ pub fn style(p: &mut Painter, t: &Texture, ids: &mut HashMap<String, u32>) {
         Some(s) => p.set_strands(s.count, s.spread, s.wobble, s.taper),
         None => p.set_strands(0, 0.0, 0.0, 0.0),
     }
+    // watercolour, stamps, a tip that turns with the pen (the current app's `settleStrokes`)
+    let w = t.wash.unwrap_or(Wash {
+        edge: 0.0,
+        bleed: 0.0,
+        granulation: 0.0,
+    });
+    p.set_wash(w.edge, w.bleed, w.granulation);
+    p.set_stamp(t.stamp);
+    p.set_tip_heading(t.heading);
     if !t.on() {
         p.set_dab_style(0, 1.0, 0.0, 0, 0, 0.0, 0.0, 1);
         return;
@@ -292,7 +451,7 @@ pub fn style(p: &mut Painter, t: &Texture, ids: &mut HashMap<String, u32>) {
         if let Some(&n) = ids.get(id) {
             return n;
         }
-        let Some(pic) = mine::picture(id) else {
+        let Some(pic) = picture(id) else {
             return 0;
         };
         let n = ids.len() as u32 + 1;

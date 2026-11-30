@@ -333,6 +333,8 @@ pub(crate) struct Redraw {
     into_stash: bool,
     /// replaying the strokes to lift onto nothing (`lines_lift_begin`)
     into_lift: bool,
+    /// the GPU paints it when it's committed (`lines_gpu`): every stroke waits till then
+    gpu: bool,
 }
 
 /// The last transform kept (see `transform_commit_keeping`), for editable strokes to
@@ -386,6 +388,7 @@ impl Redraw {
             batches: Vec::new(),
             into_stash: false,
             into_lift: false,
+            gpu: false,
         }
     }
 
@@ -396,6 +399,13 @@ impl Redraw {
     fn flush(&mut self) {
         let queue = std::mem::take(&mut self.queue);
         self.queue_group = 0;
+        // (for the GPU: all of it, at the end)
+        if self.gpu {
+            if !queue.is_empty() {
+                self.batches.push(queue);
+            }
+            return;
+        }
         if queue.iter().any(|q| !q.clips.is_empty()) {
             // (after those kept: the order is the strokes')
             self.run_batches();
@@ -420,7 +430,89 @@ impl Redraw {
 
     /// Every stroke given replayed: those kept for bands, then (see `flush`) the queue.
     fn finish(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.gpu {
+            // (kept for the GPU, which isn't here after all)
+            self.finish_gpu(&mut |_, _, _| None);
+            return;
+        }
         self.flush();
+        self.run_batches();
+    }
+
+    /// As [`Redraw::finish`], the dabs painted by `gpu` where they can be: every stroke
+    /// waiting, if none smudges or carries erasers (worked out on every core, then laid in
+    /// the order one surface would lay them).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn finish_gpu(&mut self, gpu: GpuRedraw) {
+        let mut all = std::mem::take(&mut self.batches);
+        let queue = std::mem::take(&mut self.queue);
+        if !queue.is_empty() {
+            all.push(queue);
+        }
+        let plain = all
+            .iter()
+            .flatten()
+            .all(|q| q.clips.is_empty() && smudge_reach(&q.brush) == 0.0);
+        let keys: Vec<TileKey> = self
+            .scratch
+            .only
+            .as_ref()
+            .map(|a| a.tiles.iter().copied().collect())
+            .unwrap_or_default();
+        if plain && !all.is_empty() && !keys.is_empty() {
+            use rayon::prelude::*;
+            let only = self.scratch.only.clone();
+            let recorded: Vec<Vec<Dabs>> = all
+                .par_iter()
+                .map(|b| {
+                    b.par_iter()
+                        .map(|q| record_stroke(q, only.clone()))
+                        .collect()
+                })
+                .collect();
+            let mut laid: Vec<crate::Recorded> = Vec::new();
+            for mut strokes in recorded {
+                let most = strokes.iter().map(|d| d.points.len()).max().unwrap_or(0);
+                for i in 0..most {
+                    for d in strokes.iter_mut() {
+                        laid.extend(d.points.get_mut(i).map(std::mem::take).unwrap_or_default());
+                    }
+                }
+                for d in strokes {
+                    laid.extend(d.finish);
+                }
+            }
+            let dabs = crate::gpu_dabs::batch(self.layer, &laid);
+            if let Some(tiles) = gpu(&self.scratch.tiles, dabs, &keys) {
+                for (k, t) in tiles {
+                    match t {
+                        Some(t) => {
+                            self.scratch.tiles.insert(k, t);
+                        }
+                        None => {
+                            self.scratch.tiles.remove(&k);
+                        }
+                    }
+                }
+                return;
+            }
+        }
+        // (the CPU's way: as `finish`, each group as it was given)
+        for q in all {
+            if q.iter().any(|q| !q.clips.is_empty()) || !self.can_band(&q) {
+                self.run_batches();
+                if q.iter().any(|q| !q.clips.is_empty()) {
+                    for x in &q {
+                        self.clipped(x);
+                    }
+                } else {
+                    replay_queue(&q, &mut self.scratch);
+                }
+            } else {
+                self.batches.push(q);
+            }
+        }
         self.run_batches();
     }
 
@@ -521,6 +613,13 @@ impl Redraw {
         }
     }
 }
+
+/// Paints a redraw's dabs on the GPU (see [`crate::Painter::lines_commit_gpu`]): given the
+/// tiles as the redraw starts from them, the dabs in the order they're laid, and the tiles
+/// it wants back; gives those tiles painted (None where nothing's there), or None if it
+/// can't (the CPU lays them).
+pub type GpuRedraw<'a> =
+    &'a mut dyn FnMut(&TileMap, crate::gpu_dabs::GpuDabs, &[TileKey]) -> Option<crate::GpuTiles>;
 
 /// A stroke's dabs as one surface would draw them: those of each point, then its finish.
 #[cfg(not(target_arch = "wasm32"))]
@@ -1256,11 +1355,34 @@ impl Painter {
     /// until `lines_push` (or `lines_forget` / `lines_cancel`). False if no redraw was
     /// begun.
     pub fn lines_commit(&mut self) -> bool {
+        self.lines_commit_with(None)
+    }
+
+    /// As [`Painter::lines_commit`], the redraw's dabs painted by `gpu` where it can (see
+    /// [`GpuRedraw`]). Every stroke given waits for this (none is drawn as it's given).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn lines_commit_gpu(&mut self, gpu: GpuRedraw) -> bool {
+        self.lines_commit_with(Some(gpu))
+    }
+
+    /// The redraw begun is to be committed with [`Painter::lines_commit_gpu`]: the strokes
+    /// given wait for it (none is drawn as it's given).
+    pub fn lines_gpu(&mut self) {
+        if let Some(r) = self.line_redraw.as_mut() {
+            r.gpu = true;
+        }
+    }
+
+    fn lines_commit_with(&mut self, gpu: Option<GpuRedraw>) -> bool {
         let Some(r) = self.line_redraw.take() else {
             return false;
         };
         let mut r = r;
-        r.finish();
+        match gpu {
+            #[cfg(not(target_arch = "wasm32"))]
+            Some(g) => r.finish_gpu(g),
+            _ => r.finish(),
+        }
         let Redraw {
             layer,
             mut scratch,

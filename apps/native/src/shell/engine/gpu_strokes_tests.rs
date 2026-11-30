@@ -13,14 +13,15 @@ use std::time::Instant;
 use krayumi_gpu::{Compositor, Gpu};
 
 use super::*;
+use super::{Phase, Sample};
 use crate::state::{State, Tool};
 
 /// Not multiples of 64: the right and bottom tiles are cut, and strokes run off the canvas.
 /// A layer's tiles: each position and its pixels, row by row.
 type Tiles = Vec<((i32, i32), Vec<[u16; 4]>)>;
 
-const W: u32 = 500;
-const H: u32 = 300;
+const W: u32 = 1000;
+const H: u32 = 600;
 
 fn gpu() -> Option<Rc<Gpu>> {
     match Gpu::new() {
@@ -39,6 +40,8 @@ fn engine(gpu: Option<&Rc<Gpu>>) -> (Engine, State) {
     s.frame = 0;
     s.onion = false;
     s.tool = Tool::Brush;
+    // (editable strokes are seeded afresh each time: the same stroke twice wouldn't be)
+    s.settings.editable_strokes = 0;
     let mut e = Engine::new(W, H);
     frames::tick(&mut e, &mut s, Instant::now());
     if let Some(g) = gpu {
@@ -69,13 +72,22 @@ fn frame(e: &mut Engine, s: &State) {
     comp.composite_pending(&link.gpu).unwrap();
 }
 
+thread_local! {
+    /// where test strokes start (x): off the canvas's left edge, unless a test says
+    static START: std::cell::Cell<f32> = const { std::cell::Cell::new(-30.0) };
+    /// how far test strokes go (x)
+    static LEN: std::cell::Cell<f32> = const { std::cell::Cell::new(W as f32 + 10.0) };
+    /// how many samples test strokes have
+    static STEPS: std::cell::Cell<u32> = const { std::cell::Cell::new(140) };
+}
+
 /// A stroke across the canvas and off its left edge: waves, pressure rising and falling,
 /// the pen tilting; a frame made every few samples, as the pen's samples come.
 fn stroke(e: &mut Engine, s: &State, y: f32, frames_too: bool) {
-    let n = 140;
+    let n = STEPS.with(|c| c.get());
     let at = |i: u32| {
         let u = i as f32 / (n - 1) as f32;
-        let x = -30.0 + u * (W as f32 + 10.0);
+        let x = START.with(|c| c.get()) + u * LEN.with(|c| c.get());
         let yy = y + (u * 9.0).sin() * 40.0;
         let p = 0.15 + 0.8 * (u * std::f32::consts::PI).sin();
         (x, yy, p, ((u * 4.0).sin() * 0.5, 0.3))
@@ -104,6 +116,17 @@ fn tiles(e: &Engine) -> Tiles {
         .collect();
     t.sort_by_key(|x| x.0);
     t
+}
+
+/// Whether paint reaches the canvas's edge (or beyond).
+fn at_edge(t: &Tiles) -> bool {
+    let (w, h) = (W as i32, H as i32);
+    t.iter().any(|((tx, ty), px)| {
+        px.iter().enumerate().any(|(i, p)| {
+            let (x, y) = (tx * 64 + (i % 64) as i32, ty * 64 + (i / 64) as i32);
+            p[3] > 0 && (x <= 0 || y <= 0 || x >= w - 1 || y >= h - 1)
+        })
+    })
 }
 
 /// How far apart: the most a channel differs (fix15), and how many pixels differ by more
@@ -138,9 +161,30 @@ fn apart(a: &Tiles, b: &Tiles) -> (u16, usize, usize) {
 /// A brush's stroke both ways: (CPU tiles, GPU tiles, CPU ms, GPU ms: the engine's time for
 /// the stroke, frames apart).
 fn both(g: &Rc<Gpu>, id: &str, eraser_over: bool) -> (Tiles, Tiles, f64, f64) {
+    both_at(g, id, eraser_over, None)
+}
+
+/// [`both`] with the brush at `size` times its size (None: as picked, or `SIZE`).
+fn both_at(
+    g: &Rc<Gpu>,
+    id: &str,
+    eraser_over: bool,
+    size: Option<f32>,
+) -> (Tiles, Tiles, f64, f64) {
     let run = |gpu: Option<&Rc<Gpu>>| {
+        // (smudging brushes' random reads: the same each time)
+        hokusai::brushmodes::reset_get_color_rng();
         let (mut e, mut s) = engine(gpu);
         brushes::pick(&mut s, id);
+        if let Some(k) = std::env::var("SIZE")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+        {
+            s.brush_scale = k;
+        }
+        if let Some(k) = size {
+            s.brush_scale *= k;
+        }
         let t = Instant::now();
         stroke(&mut e, &s, H as f32 * 0.5, false);
         if eraser_over {
@@ -160,6 +204,7 @@ fn both(g: &Rc<Gpu>, id: &str, eraser_over: bool) -> (Tiles, Tiles, f64, f64) {
 /// canvas with a generator that carries on from stroke to stroke: not repeatable).
 fn repeatable(id: &str) -> bool {
     let run = || {
+        hokusai::brushmodes::reset_get_color_rng();
         let (mut e, mut s) = engine(None);
         brushes::pick(&mut s, id);
         stroke(&mut e, &s, H as f32 * 0.5, false);
@@ -205,6 +250,8 @@ fn the_gpu_shows_the_stroke_while_it_is_painted_and_undo_takes_it_back() {
     let Some(g) = gpu() else { return };
     let (mut e, s) = engine(Some(&g));
     stroke(&mut e, &s, 150.0, true);
+    // (the next frame: tiles new to the drawing are shown from it on)
+    frame(&mut e, &s);
     assert!(!tiles(&e).is_empty(), "the stroke landed in the painter");
     // the GPU's picture is the painter's
     let link = e.gpu_link.clone().unwrap();
@@ -252,18 +299,43 @@ fn the_gpu_shows_the_stroke_while_it_is_painted_and_undo_takes_it_back() {
 #[ignore = "every brush in the library: a few minutes"]
 fn every_library_brush_paints_the_same_on_the_gpu() {
     let Some(g) = gpu() else { return };
-    let only = std::env::var("KRAYUMI_BRUSHES").ok();
+    // (inside the canvas, the brush's reach too: smudging reads what's there, and paint off
+    // the canvas is the painter's only)
+    START.with(|c| c.set(250.0));
+    LEN.with(|c| c.set(500.0));
+    let only: Option<Vec<String>> = std::env::var("KRAYUMI_BRUSHES")
+        .ok()
+        .map(|v| v.split(',').map(String::from).collect());
+    if let Some(x) = std::env::var("START").ok().and_then(|v| v.parse().ok()) {
+        START.with(|c| c.set(x));
+    }
+    if let Some(n) = std::env::var("STEPS").ok().and_then(|v| v.parse().ok()) {
+        STEPS.with(|c| c.set(n));
+    }
     let mut bad = Vec::new();
     let (mut cpu_ms, mut gpu_ms) = (0.0, 0.0);
     let mut worst: Vec<(f64, String)> = Vec::new();
     let (mut n, mut unrepeatable) = (0, 0);
     for b in brushes::BRUSHES {
-        if only.as_deref().is_some_and(|o| !b.id.contains(o)) {
+        if only
+            .as_ref()
+            .is_some_and(|o| !o.iter().any(|x| b.id.contains(x.as_str())))
+        {
             continue;
         }
-        let (c, gp, cms, gms) = both(&g, b.id, false);
-        let (most, over, painted) = apart(&c, &gp);
+        let (mut c, mut gp, cms, gms) = both(&g, b.id, false);
+        let (mut most, mut over, mut painted) = apart(&c, &gp);
         n += 1;
+        // (paint up to the canvas's edge: smudging there reads paint off the canvas, which
+        // the painter keeps and the GPU doesn't have; again at half the size)
+        if over * 1000 > painted.max(1) && at_edge(&c) {
+            eprintln!(
+                "  {}: reaches the canvas's edge, again at half the size",
+                b.id
+            );
+            (c, gp, _, _) = both_at(&g, b.id, false, Some(0.5));
+            (most, over, painted) = apart(&c, &gp);
+        }
         if over * 1000 > painted.max(1) && !repeatable(b.id) {
             eprintln!(
                 "  {}: the painter doesn't paint it the same twice (left out)",
@@ -328,6 +400,7 @@ fn gpu_strokes_speed() {
         for on_gpu in [false, true] {
             let mut s = State::demo();
             s.sheet.demo = false;
+            s.settings.editable_strokes = 0;
             s.view.doc_w = w;
             s.view.doc_h = h;
             s.tool = Tool::Brush;
@@ -402,4 +475,130 @@ fn gpu_strokes_speed() {
         }
         eprintln!("{line}");
     }
+}
+
+/// How much paint the active layer has in rows `y0..y1`.
+fn ink_rows(e: &Engine, y0: i32, y1: i32) -> usize {
+    let id = e.painter.active_layer();
+    e.painter
+        .layer_tiles(id)
+        .into_iter()
+        .map(|((_, ty), px)| {
+            px.iter()
+                .enumerate()
+                .filter(|(r, _)| {
+                    let y = ty * 64 + *r as i32;
+                    y >= y0 && y < y1
+                })
+                .map(|(_, row)| row.iter().filter(|p| p[3] > 8000).count())
+                .sum::<usize>()
+        })
+        .sum()
+}
+
+/// A straight stroke from (x0, y) to (x1, y), a frame every few samples.
+fn line(e: &mut Engine, s: &State, x0: f32, x1: f32, y: f32) {
+    e.down(s, x0, y, 0.8, (0.0, 0.0), 0);
+    for i in 1..60u32 {
+        e.moved(x0 + (x1 - x0) * i as f32 / 59.0, y, 0.8, (0.0, 0.0), i * 5);
+        if i % 4 == 0 {
+            frame(e, s);
+        }
+    }
+    e.up();
+    frame(e, s);
+}
+
+/// Holding the pen still on a stroke picks it up; it follows the pen and is put down where
+/// it's let go (one undo step); a stroke that only paused elsewhere paints as ever.
+fn hold_and_move(gpu: Option<&Rc<Gpu>>) {
+    let (mut e, mut s) = engine(gpu);
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.brush_scale = 4.0;
+    line(&mut e, &s, 60.0, 400.0, 100.0);
+    let before = ink_rows(&e, 90, 110);
+    assert!(before > 200, "the stroke painted ({before})");
+    // press on it and rest
+    let t0 = Instant::now();
+    e.pointer(
+        &mut s,
+        Phase::Down,
+        Sample {
+            x: 200.0,
+            y: 100.0,
+            pressure: 0.8,
+            tilt: (0.0, 0.0),
+            ms: 1000,
+        },
+    );
+    assert!(e.next_tick_at(&s).is_some(), "a hold is waiting");
+    e.tick(&mut s, t0 + std::time::Duration::from_millis(600));
+    assert!(s.tooling.line_sel.is_some(), "the stroke was picked up");
+    // drag it down 120 px, then let go
+    for i in 1..=12u32 {
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            Sample {
+                x: 200.0,
+                y: 100.0 + i as f32 * 10.0,
+                pressure: 0.8,
+                tilt: (0.0, 0.0),
+                ms: 1000 + i * 8,
+            },
+        );
+        e.tick(&mut s, Instant::now());
+        frame(&mut e, &s);
+    }
+    e.pointer(
+        &mut s,
+        Phase::Up,
+        Sample {
+            x: 200.0,
+            y: 220.0,
+            pressure: 0.0,
+            tilt: (0.0, 0.0),
+            ms: 1200,
+        },
+    );
+    e.tick(&mut s, Instant::now());
+    frame(&mut e, &s);
+    let (old, new) = (ink_rows(&e, 90, 110), ink_rows(&e, 210, 230));
+    assert!(
+        old < before / 20,
+        "gone from where it was ({old} of {before})"
+    );
+    assert!(
+        new.abs_diff(before) < before / 10,
+        "where it was let go, the same stroke ({new} against {before})"
+    );
+    assert!(s.tooling.line_sel.is_none(), "nothing left picked");
+    // what was put down is the strokes as the painter draws them
+    let layer = e.painter.active_layer();
+    let diff = tools::lines_tool::redraw_diff(&mut e, layer);
+    eprintln!("put down: {diff} px other than the painter draws the strokes");
+    assert!(diff < 50, "{diff} px differ from the strokes drawn again");
+    // one undo: back where it was
+    e.apply(&mut s, &crate::state::Action::Undo);
+    frame(&mut e, &s);
+    assert!(
+        ink_rows(&e, 90, 110).abs_diff(before) < before / 10,
+        "undo put it back"
+    );
+    assert!(
+        ink_rows(&e, 210, 230) < before / 20,
+        "and took it from there"
+    );
+}
+
+#[test]
+fn holding_on_a_stroke_moves_it() {
+    hold_and_move(None);
+}
+
+#[test]
+fn holding_on_a_stroke_moves_it_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    hold_and_move(Some(&g));
 }

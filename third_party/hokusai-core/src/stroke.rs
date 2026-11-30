@@ -149,6 +149,7 @@ impl Brush {
             state.prev_col_b = 0.0;
             state.prev_col_a = 0.0;
             state.prev_col_recentness = 0.0;
+            state.smudge_reset = true;
             state.norm_speed1_slow = 0.0;
             state.norm_speed2_slow = 0.0;
             state.norm_dx_slow = 0.0;
@@ -752,6 +753,30 @@ impl Brush {
             let smudge_amt = dab_sv.get(BrushSetting::Smudge).clamp(0.0, 1.0);
             let smudge_length = dab_sv.get(BrushSetting::SmudgeLength).clamp(0.0, 1.0);
             let mut skip_dab = false;
+            // (Krayumi) the surface does the smudging: what it does is worked out here, the
+            // canvas read and the bucket kept there
+            let mut deferred = (smudge_mapping_active && surface.defers_smudge()).then(|| {
+                let base = hsv_to_rgb(Hsv {
+                    h: self.get(BrushSetting::ColorH).base_value,
+                    s: self.get(BrushSetting::ColorS).base_value,
+                    v: self.get(BrushSetting::ColorV).base_value,
+                });
+                crate::surface::SmudgeOp {
+                    reset: std::mem::take(&mut state.smudge_reset),
+                    paint_mode: dab_sv.get(BrushSetting::Paint).clamp(0.0, 1.0),
+                    amount: smudge_amt,
+                    base: [base.r, base.g, base.b],
+                    change: [
+                        dab_sv.get(BrushSetting::ChangeColorH),
+                        dab_sv.get(BrushSetting::ChangeColorHsvS),
+                        dab_sv.get(BrushSetting::ChangeColorV),
+                        dab_sv.get(BrushSetting::ChangeColorL),
+                        dab_sv.get(BrushSetting::ChangeColorHslS),
+                    ],
+                    eraser: dab_sv.get(BrushSetting::Eraser).clamp(0.0, 1.0),
+                    ..Default::default()
+                }
+            });
             // libmypaint: enter update_smudge_color when
             //   smudge_length < 1.0 && (SMUDGE != 0 || mapping not constant)
             // — not gated on smudge_amt itself, so a curve-driven smudge
@@ -767,7 +792,33 @@ impl Brush {
                 state.prev_col_recentness = recentness;
                 let threshold = (0.5 * update_factor).powf(smudge_length_log).min(1.0) + 1e-16;
 
-                let (sr, sg, sb, sa) = if recentness < threshold {
+                if let Some(op) = deferred.as_mut() {
+                    if recentness < threshold {
+                        if recentness == 0.0 {
+                            update_factor = 0.0;
+                        }
+                        state.prev_col_recentness = 1.0;
+                        let smudge_radius_log = dab_sv.get(BrushSetting::SmudgeRadiusLog);
+                        let smudge_radius =
+                            (draw_radius * smudge_radius_log.exp()).clamp(0.2, 1000.0);
+                        let paint_for_sample = dab_sv.get(BrushSetting::Paint).clamp(0.0, 1.0);
+                        op.sample = true;
+                        if paint_for_sample > 0.0 {
+                            op.pigment = surface.pigment_positions(px, py, smudge_radius);
+                            op.sample_paint = paint_for_sample;
+                        } else {
+                            op.at = (px, py);
+                            op.radius = smudge_radius;
+                        }
+                        op.op_lim = dab_sv.get(BrushSetting::SmudgeTransparency);
+                    }
+                    op.update = true;
+                    op.fac = update_factor;
+                }
+
+                let (sr, sg, sb, sa) = if deferred.is_some() {
+                    (0.0, 0.0, 0.0, 0.0)
+                } else if recentness < threshold {
                     // First call after a long pause initialises the
                     // bucket directly with the sample.
                     if recentness == 0.0 {
@@ -826,7 +877,7 @@ impl Brush {
                     )
                 };
 
-                if !skip_dab {
+                if !skip_dab && deferred.is_none() {
                     let fac = update_factor;
                     let paint_mode = dab_sv.get(BrushSetting::Paint).clamp(0.0, 1.0);
                     if paint_mode > 0.0 {
@@ -872,7 +923,11 @@ impl Brush {
                 smudge_amt,
                 dab_opaque_scale,
             );
-            if !skip_dab && surface.draw_dab(&dab) {
+            let drawn = match deferred {
+                Some(op) => surface.draw_smudged_dab(&dab, op),
+                None => !skip_dab && surface.draw_dab(&dab),
+            };
+            if drawn {
                 painted = true;
             }
             state.last_dab_x = dab.x;

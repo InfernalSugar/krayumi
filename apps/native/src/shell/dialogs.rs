@@ -618,6 +618,32 @@ fn brushes_section(f: &mut Frame, st: &mut Settings) {
             kit::switch(f, "settings/per-brush", r, &mut st.per_brush_size);
         },
     );
+    kit::setting(
+        f,
+        "Editable strokes per layer",
+        "Strokes stay items you can pick up, move and restyle, on every layer (Off: plain pixels)",
+        ROW,
+        |f, r| {
+            const COUNTS: [u32; 5] = [0, 50, 200, 500, 2000];
+            let names = ["Off", "50", "200", "500", "2000"];
+            let mut i = COUNTS
+                .iter()
+                .position(|&n| n >= st.editable_strokes)
+                .unwrap_or(COUNTS.len() - 1);
+            if kit::choices(f, "settings/editable-strokes", r, &names, &mut i) {
+                st.editable_strokes = COUNTS[i];
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Hold on a stroke to move it",
+        "Hold the pen still on a stroke for half a second: it lifts, and follows the pen",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/hold-to-move", r, &mut st.hold_to_move);
+        },
+    );
 }
 
 fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {

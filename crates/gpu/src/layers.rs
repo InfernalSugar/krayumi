@@ -822,9 +822,16 @@ impl Compositor {
             {
                 let gone: std::collections::HashSet<u32> =
                     s.slots.iter().copied().filter(|&x| x != EMPTY).collect();
-                p.tiles.retain(|t| !gone.contains(&t.0));
                 p.clear.retain(|c| !gone.contains(c));
-                p.tile_at = p.tiles.iter().enumerate().map(|(i, t)| (t.0, i)).collect();
+                if p.source == Some(id) {
+                    // (its dabs, smudging ones with them, go)
+                    let clear = std::mem::take(&mut p.clear);
+                    *p = Default::default();
+                    p.clear = clear;
+                } else {
+                    p.tiles.retain(|t| !gone.contains(&t.0));
+                    p.tile_at = p.tiles.iter().enumerate().map(|(i, t)| (t.0, i)).collect();
+                }
             }
             // staged uploads into its slots are dropped: those slots may be reused, and
             // a later upload into the same slot comes after them in order (fine)
@@ -1069,7 +1076,17 @@ impl Compositor {
         self.staged_at.clear();
         // brush dabs, into the tiles as they now are
         let painted = match self.dabs.as_mut() {
-            Some(x) => unsafe { x.record(d, cmd, &self.atlas) },
+            Some(x) => {
+                let seq = x.pending.seq.and_then(|id| self.sources.get(&id));
+                let slots = seq.map(|s| {
+                    (
+                        s.slots.as_slice(),
+                        self.tiles_x,
+                        self.ntiles as u32 / self.tiles_x,
+                    )
+                });
+                unsafe { x.record(d, cmd, &self.atlas, slots) }
+            }
             None => false,
         };
         let uploads = uploads && !painted;
@@ -1183,6 +1200,11 @@ impl Compositor {
         Ok(self.dab_painter(gpu)?.picture(id, w, h, px))
     }
 
+    /// Whether this GPU paints smudging dabs (its workgroups can be big enough).
+    pub fn smudges(&mut self, gpu: &Gpu) -> bool {
+        self.dab_painter(gpu).is_ok_and(|d| d.smudges())
+    }
+
     /// Whether picture number `n` is still the one with this id (pictures not used for a
     /// while make room for others).
     pub fn picture_is(&self, n: u32, id: u64) -> bool {
@@ -1200,11 +1222,27 @@ impl Compositor {
         id: u64,
         dabs: &[[u32; super::DAB_WORDS]],
         stamps: &[[f32; 3]],
+        smudge: &[[u32; super::SMUDGE_WORDS]],
+        samples: &[[u32; 4]],
     ) -> Result<Vec<(i32, i32)>> {
         if !self.sources.contains_key(&id) {
             return Err(Error::Missing("the drawing on the GPU"));
         }
         self.dab_painter(gpu)?;
+        // (smudging dabs are painted one after another on one source: dabs for another
+        // can't wait with them)
+        {
+            let p = &self.dabs.as_ref().unwrap().pending;
+            let other = p.source.is_some_and(|s| s != id);
+            if other && (p.seq.is_some() || !smudge.is_empty()) {
+                return Err(Error::Missing("the GPU (smudging another drawing)"));
+            }
+            if !smudge.is_empty() && !self.dabs.as_ref().unwrap().smudges() {
+                return Err(Error::Missing("smudging on this GPU"));
+            }
+        }
+        let base_smudge = self.dabs.as_ref().unwrap().pending.smudge.len() as u32;
+        let base_sample = self.dabs.as_ref().unwrap().pending.samples.len() as u32;
         let mut keys = Vec::new();
         let mut seen = std::collections::HashSet::new();
         let base_dab = self.dabs.as_ref().unwrap().pending.dabs.len() as u32;
@@ -1253,11 +1291,36 @@ impl Compositor {
         p.dabs.extend(dabs.iter().map(|w| {
             let mut w = *w;
             w[super::dabs::STAMP_FIRST] += base_stamp;
+            if w[super::dabs::D_SMUDGE] != u32::MAX {
+                w[super::dabs::D_SMUDGE] += base_smudge;
+            }
             w
         }));
         p.stamps.extend_from_slice(stamps);
-        self.dabs.as_mut().unwrap().reserve(gpu)?;
+        p.smudge.extend(smudge.iter().map(|w| {
+            let mut w = *w;
+            w[super::dabs::S_FIRST] += base_sample;
+            w
+        }));
+        p.samples.extend_from_slice(samples);
+        p.source = Some(id);
+        if !smudge.is_empty() {
+            p.seq = Some(id);
+        }
+        let n = self.ntiles;
+        self.dabs.as_mut().unwrap().reserve(gpu, n)?;
         Ok(keys)
+    }
+
+    /// Dabs waiting to be painted are dropped (a stroke abandoned: its tiles go up again as
+    /// they were). New tiles made for them still start clear.
+    pub fn drop_dabs(&mut self) {
+        if let Some(d) = self.dabs.as_mut() {
+            let p = &mut d.pending;
+            let clear = std::mem::take(&mut p.clear);
+            *p = Default::default();
+            p.clear = clear;
+        }
     }
 
     /// Source `id`'s tiles at `keys` as they are on the GPU now (what's waiting painted
@@ -1298,7 +1361,17 @@ impl Compositor {
             let uploads = !self.staged.is_empty();
             self.record_uploads(d, cmd);
             let painted = match self.dabs.as_mut() {
-                Some(x) => x.record(d, cmd, &self.atlas),
+                Some(x) => {
+                    let seq = x.pending.seq.and_then(|id| self.sources.get(&id));
+                    let slots = seq.map(|s| {
+                        (
+                            s.slots.as_slice(),
+                            self.tiles_x,
+                            self.ntiles as u32 / self.tiles_x,
+                        )
+                    });
+                    x.record(d, cmd, &self.atlas, slots)
+                }
                 None => false,
             };
             if uploads && !painted {

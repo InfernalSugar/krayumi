@@ -85,4 +85,60 @@ pub trait TiledSurface {
             crate::brushmodes::get_color_pigment_default(self, x, y, radius, paint)
         }
     }
+
+    /// (Krayumi) Whether this surface takes smudging dabs' canvas reads on itself: then the
+    /// stroke reads nothing and keeps no smudge bucket; each smudging dab comes with what its
+    /// smudging does ([`SmudgeOp`]), through [`Self::draw_smudged_dab`], and the surface
+    /// reads the canvas, keeps the bucket and works out the dab's colour (a GPU does).
+    fn defers_smudge(&self) -> bool {
+        false
+    }
+
+    /// (Krayumi) A smudging dab whose colour and alpha the surface works out (see
+    /// [`Self::defers_smudge`]): `dab`'s colour and `alpha_eraser` are left as they'd be with
+    /// an empty bucket.
+    fn draw_smudged_dab(&mut self, dab: &Dab, _op: SmudgeOp) -> bool {
+        self.draw_dab(dab)
+    }
+
+    /// (Krayumi) The pixels a pigment sample at `(x, y)` takes (see
+    /// [`crate::brushmodes::pigment_positions`]).
+    fn pigment_positions(&self, x: f32, y: f32, radius: f32) -> Vec<crate::brushmodes::PigmentSample> {
+        crate::brushmodes::pigment_positions(x, y, radius)
+    }
+}
+
+/// (Krayumi) What a smudging dab's smudging does, for a surface that does it
+/// ([`TiledSurface::defers_smudge`]): libmypaint's `update_smudge_color` (when `update`) then
+/// `apply_smudge` and the colour dynamics of `prepare_and_draw_dab`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SmudgeOp {
+    /// the bucket and the last sample start empty (the stroke began again)
+    pub reset: bool,
+    /// the bucket is updated (`update_smudge_color` runs)
+    pub update: bool,
+    /// the canvas is read (otherwise the last sample is used again)
+    pub sample: bool,
+    /// a legacy read: where, and how far (`get_color`)
+    pub at: (f32, f32),
+    pub radius: f32,
+    /// a pigment read (`sample_paint` > 0): the pixels it takes, in order, and the paint
+    /// factor it mixes with
+    pub pigment: Vec<crate::brushmodes::PigmentSample>,
+    pub sample_paint: f32,
+    /// the update factor (0: the bucket takes the sample as it is)
+    pub fac: f32,
+    /// `smudge_transparency`: a read more transparent (or, negative, more opaque) than this
+    /// paints no dab
+    pub op_lim: f32,
+    /// the brush's paint setting (the bucket's mix and `apply_smudge`)
+    pub paint_mode: f32,
+    /// how much of the bucket goes into the dab
+    pub amount: f32,
+    /// the brush's own colour
+    pub base: [f32; 3],
+    /// the colour dynamics: hue, HSV saturation, value, lightness, HSL saturation
+    pub change: [f32; 5],
+    /// the eraser setting
+    pub eraser: f32,
 }

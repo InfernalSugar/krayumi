@@ -151,6 +151,59 @@ pub fn strokes_of(e: &mut Engine, layer: u32) -> Vec<LineStroke> {
     v
 }
 
+/// Whether the strokes of the drawing `layer` shows can be picked up: a line layer's, or a
+/// plain layer's kept editable (and no other paint has landed on them since).
+pub fn editable(e: &Engine, layer: u32) -> bool {
+    if is_line_layer(e, layer) {
+        return true;
+    }
+    let d = e.painter.layer_drawing(layer);
+    d != 0
+        && e.lines.plain.contains(&d)
+        && !e.lines.tainted.contains(&d)
+        && e.painter
+            .layers()
+            .iter()
+            .any(|l| l.id == layer && !l.props.locked)
+}
+
+/// The stroke on `layer` under `at` (document px), if there's one to pick up.
+pub fn stroke_at(e: &mut Engine, s: &State, layer: u32, at: g::Pt) -> Option<String> {
+    if !editable(e, layer) {
+        return None;
+    }
+    let list = strokes_of(e, layer);
+    let zoom = s.view.zoom.max(1e-3);
+    g::hit_test(&list, at.0, at.1, SEL_TOL / zoom).map(|i| list[i].id.clone())
+}
+
+/// Pick up stroke `id` on `layer` (the pen held on it at `at`): it's picked and lifted at
+/// once, so it slides with the pen as pixels the GPU shows; the pen's moves and lifting go
+/// to [`pointer`] (a move, then put down where it's let go: one undo step).
+pub fn grab(e: &mut Engine, s: &mut State, layer: u32, id: String, at: g::Pt) -> bool {
+    if e.tools.lines.live.is_some() {
+        cancel(e, s);
+    }
+    let list = strokes_of(e, layer);
+    if !list.iter().any(|x| x.id == id) {
+        return false;
+    }
+    let ids: HashSet<String> = [id.clone()].into();
+    let d = e.painter.layer_drawing(layer);
+    select(s, layer, d, vec![id]);
+    let before = g::detach(&list, &ids, false);
+    e.tools.lines.drag = Some(LineDrag::Move {
+        start: at,
+        before: before.clone(),
+        ids: ids.clone(),
+    });
+    // (shown as it is, then lifted: the drag costs the screen only)
+    preview(e, layer, before.clone(), None);
+    lift_strokes(e, layer, &ids, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &before);
+    publish(e, s);
+    true
+}
+
 /// Whether `layer` is a line layer (its strokes editable here).
 pub fn is_line_layer(e: &Engine, layer: u32) -> bool {
     e.painter
@@ -203,8 +256,16 @@ fn redraw(e: &mut Engine, layer: u32, list: &[LineStroke], boxes: &[g::Box4]) ->
     if !e.painter.lines_begin(layer, &tiles) {
         return false;
     }
+    // (on the GPU where it can: the strokes wait for the commit)
+    let gpu = e.gpu_redraw();
+    if gpu.is_some() {
+        e.painter.lines_gpu();
+    }
     replay(e, list, &tiles);
-    e.painter.lines_commit()
+    match gpu {
+        Some(mut g) => e.painter.lines_commit_gpu(&mut g),
+        None => e.painter.lines_commit(),
+    }
 }
 
 /// The line edits pending become one undo step, the strokes' change with it.
@@ -356,8 +417,16 @@ fn lift_strokes(
     let id = p.layers()[0].id;
     p.set_lines_silent(id, true);
     if p.lines_begin(id, &tiles) {
+        let gpu = e.gpu_redraw();
+        if gpu.is_some() {
+            p.lines_gpu();
+        }
         replay_into(&mut p, &moving, &tiles);
-        if p.lines_commit() {
+        let done = match gpu {
+            Some(mut g) => p.lines_commit_gpu(&mut g),
+            None => p.lines_commit(),
+        };
+        if done {
             let px = p.layer_rgba(id);
             let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0u32, 0u32);
             for (i, c) in px.as_chunks::<4>().0.iter().enumerate() {
@@ -993,4 +1062,19 @@ pub fn erased(e: &mut Engine, layer: u32, mark: LineStroke, whole: bool) {
     if e.painter.push_note(note) {
         e.painter.join_last_edits();
     }
+}
+
+/// How many pixels of `layer` come out otherwise when all its strokes are drawn again by the
+/// painter (0: the layer is exactly its strokes).
+#[cfg(test)]
+pub fn redraw_diff(e: &mut Engine, layer: u32) -> u32 {
+    let list = strokes_of(e, layer);
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let boxes: Vec<g::Box4> = list.iter().map(g::bounds).collect();
+    let tiles = g::tiles_of(&boxes, w, h);
+    if !e.painter.lines_begin(layer, &tiles) {
+        return u32::MAX;
+    }
+    replay(e, &list, &tiles);
+    e.painter.lines_diff()
 }

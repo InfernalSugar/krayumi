@@ -79,6 +79,20 @@ enum Keep {
 
 pub const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
+/// How long the pen rests on a stroke before it picks it up ([`Engine::tick`]).
+const HOLD: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// The pen pressed on a stroke that can be picked up: if it stays put, it picks it up.
+#[derive(Debug, Clone)]
+struct Hold {
+    at: (f32, f32),
+    since: std::time::Instant,
+    /// how far it may wander (document px) and still be resting
+    tol: f32,
+    layer: u32,
+    id: String,
+}
+
 /// The GPU strokes are painted on: the device, and the layers' compositor whose tiles they're
 /// painted into (the shell's: it makes it again for a document of another size).
 #[derive(Clone)]
@@ -129,6 +143,10 @@ pub struct Engine {
     pub gpu_link: Option<GpuLink>,
     /// the GPU couldn't take this stroke's dabs: the painter paints them when it ends
     gpu_stroke_failed: bool,
+    /// the pen resting on a stroke it may pick up, and a stroke picked up (the pen's moves
+    /// move it: [`tools::lines_tool`])
+    hold: Option<Hold>,
+    grabbed: bool,
     stroking: Option<hokusai::Brush>,
     last_ms: Option<u32>,
     /// how the stroke started (a tap paints a dot)
@@ -181,6 +199,8 @@ impl Engine {
         Engine {
             gpu_link: None,
             gpu_stroke_failed: false,
+            hold: None,
+            grabbed: false,
             painter: Painter::new(width, height),
             stroking: None,
             last_ms: None,
@@ -290,6 +310,16 @@ impl Engine {
     /// the other tools are [`tools`]'.
     pub fn pointer(&mut self, s: &mut State, phase: Phase, p: Sample) {
         self.frames.gpu.input_at = Some(std::time::Instant::now());
+        // a stroke picked up by holding the pen on it: the pen moves it, and puts it down
+        if self.grabbed {
+            tools::lines_tool::pointer(self, s, phase, (p.x, p.y));
+            if phase == Phase::Up {
+                self.grabbed = false;
+                s.tooling.line_sel = None;
+                s.tooling.line_view = None;
+            }
+            return;
+        }
         if phase == Phase::Down {
             // (the painter shows the frame's drawings: the GPU may have shown them alone)
             frames::catch_up(self, s);
@@ -355,6 +385,11 @@ impl Engine {
                 Phase::Move => self.moved(p.x, p.y, p.pressure, p.tilt, p.ms),
                 Phase::Up => self.up(),
             }
+            // a stamp being dragged: where it'll land, shown till the pen lifts
+            s.tooling.stamp_view = match &self.stroking {
+                Some(b) if self.painter.stamp() => self.painter.stamp_preview(b),
+                _ => Vec::new(),
+            };
         } else {
             tools::pointer(self, s, phase, p);
         }
@@ -414,6 +449,14 @@ impl Engine {
     /// Once a loop, before drawing: playback and anything else that moves with time.
     /// Returns whether the picture changed.
     pub fn tick(&mut self, s: &mut State, now: std::time::Instant) -> bool {
+        // the pen rested on a stroke long enough: it's picked up
+        let grabbed = match self.hold.take() {
+            Some(h) if now.duration_since(h.since) >= HOLD => self.grab_held(s, h),
+            h => {
+                self.hold = h;
+                false
+            }
+        };
         // other paint landed on editable strokes of plain layers: they'll be plain pixels
         let t = self.painter.take_tainted();
         let mut at = 0;
@@ -445,7 +488,7 @@ impl Engine {
         let n = sound::tick(self, s, now);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         frames::history::record(self, s, false);
-        p | f | x | n | t | a | carrying
+        p | f | x | n | t | a | carrying | grabbed
     }
 
     /// When [`Engine::tick`] next has something to do (the shell sleeps until then).
@@ -459,6 +502,7 @@ impl Engine {
             timelapse::next_tick_at(self),
             self.tools.carry.as_ref().map(|_| std::time::Instant::now()),
             s.tooling.dropped.map(|d| d.until),
+            self.hold.as_ref().map(|h| h.since + HOLD),
             files::next_tick_at(self, s),
             export::next_tick_at(self, s),
             sound::next_tick_at(self, s),
@@ -602,6 +646,13 @@ impl Engine {
         // (the GPU paints the stroke where it can)
         let gpu = self.gpu_paints();
         self.painter.set_gpu_strokes(gpu);
+        if gpu
+            && let Some(link) = &self.gpu_link
+            && let Ok(mut c) = link.comp.try_borrow_mut()
+            && let Some(c) = c.as_mut()
+        {
+            self.painter.set_gpu_smudge(c.smudges(&link.gpu));
+        }
         self.gpu_stroke_failed = false;
         // on a line layer, the Brush paints a line stroke (kept as the current app keeps it),
         // and the Eraser an erase mark (or takes whole lines)
@@ -621,6 +672,43 @@ impl Engine {
             }
         };
         self.start_stroke(s, b, x, y, pressure, tilt, ms);
+        // pressed on a stroke that can be picked up: held there, it is ([`Engine::tick`])
+        self.hold = None;
+        if s.settings.hold_to_move && s.tool == Tool::Brush && !self.no_steady {
+            let layer = self.painter.active_layer();
+            if let Some(id) = tools::lines_tool::stroke_at(self, s, layer, (x, y)) {
+                self.hold = Some(Hold {
+                    at: (x, y),
+                    since: std::time::Instant::now(),
+                    tol: 4.0 / s.view.zoom.max(1e-3),
+                    layer,
+                    id,
+                });
+            }
+        }
+    }
+
+    /// The pen rested on a stroke: the stroke begun there is dropped (nothing painted, no
+    /// step) and the stroke under the pen picked up.
+    fn grab_held(&mut self, s: &mut State, h: Hold) -> bool {
+        if self.stroking.is_none() {
+            return false;
+        }
+        self.painter.cancel_stroke();
+        if let Some(link) = &self.gpu_link
+            && let Ok(mut c) = link.comp.try_borrow_mut()
+            && let Some(c) = c.as_mut()
+        {
+            c.drop_dabs();
+        }
+        self.stroking = None;
+        self.tap = None;
+        self.lines.recording = None;
+        self.strokelog.current = None;
+        self.together.live_out.end(true);
+        self.together.live_out.on = false;
+        self.grabbed = tools::lines_tool::grab(self, s, h.layer, h.id, h.at);
+        true
     }
 
     /// A stroke with the brush along `pts` (x, y, pressure: the Pen's path), one undo step,
@@ -816,6 +904,14 @@ impl Engine {
         if self.stroking.is_none() {
             return;
         }
+        // (moving on: a stroke, not a hold)
+        if self
+            .hold
+            .as_ref()
+            .is_some_and(|h| (x - h.at.0).hypot(y - h.at.1) > h.tol)
+        {
+            self.hold = None;
+        }
         // (still deciding which way: held back)
         if self.decide(x, y, pressure, tilt, ms) {
             return;
@@ -921,17 +1017,26 @@ impl Engine {
             return None;
         }
         // (a line layer; or a plain layer's drawing whose strokes are editable, as the
-        // current app keeps them there: not alpha-locked, no selection)
+        // current app keeps them there: Settings' "Keep strokes editable", or the file kept
+        // them; not alpha-locked, no selection)
         let drawing = self.painter.layer_drawing(layer);
+        let plain = drawing != 0
+            && pl.props.adjust.is_none()
+            && (s.settings.editable_strokes > 0 || self.lines.plain.contains(&drawing));
         let editable = pl.props.lines
-            || (self.lines.plain.contains(&drawing)
+            || (plain
                 && !self.lines.tainted.contains(&drawing)
                 && !pl.props.alpha_lock
                 && !self.painter.has_selection());
         if !editable || pl.props.locked || self.painter.is_editing_mask() {
             return None;
         }
+        let pl_lines = pl.props.lines;
         let id = s.paint_brush();
+        // (a wash or a stamp: plain pixels, as the current app keeps them)
+        if brushes::texture(id).pixels_only() {
+            return None;
+        }
         let src = brush_by_id(id)?;
         let size = tools::paint_scale(s);
         let opacity = tools::stroke_opacity(s);
@@ -950,6 +1055,9 @@ impl Engine {
             ^ self.lifts.wrapping_mul(2_654_435_761) as u32;
         if !self.painter.begin_line_stroke(seed) {
             return None;
+        }
+        if !pl_lines {
+            self.lines.plain.insert(drawing);
         }
         let mut stroke = lines::new_stroke(
             lines::stroke_id(self.lifts as u32),
@@ -973,6 +1081,7 @@ impl Engine {
     }
 
     pub fn up(&mut self) {
+        self.hold = None;
         // (a short stroke that never chose a direction: drawn as it went)
         if self.stroking.is_some() {
             self.release_held();
@@ -1034,6 +1143,63 @@ impl Engine {
     }
 }
 
+/// The compositor's scratch source: line redraws painted on the GPU ([`Engine::gpu_redraw`]).
+const REDRAW_SOURCE: u64 = 9 << 32;
+
+/// A line redraw's tiles as it starts from them, by position.
+type StartTiles = std::collections::HashMap<(i32, i32), Box<hokusai::TilePixels>>;
+
+impl Engine {
+    /// Strokes drawn again (moved, picked up, put down: [`tools::lines_tool`]) painted on
+    /// the GPU: the tiles the redraw starts from go up into a scratch source, its dabs are
+    /// painted there, and the tiles come back. None when the GPU doesn't make the picture.
+    #[allow(clippy::type_complexity)]
+    pub fn gpu_redraw(
+        &self,
+    ) -> Option<
+        impl FnMut(&StartTiles, brush::gpu_dabs::GpuDabs, &[(i32, i32)]) -> Option<brush::GpuTiles>
+        + use<>,
+    > {
+        if !self.frames.gpu.on || std::env::var_os("KRAYUMI_CPU_BRUSHES").is_some() {
+            return None;
+        }
+        let link = self.gpu_link.clone()?;
+        let (w, h) = (self.painter.width(), self.painter.height());
+        let (tw, th) = (w.div_ceil(64) as i32, h.div_ceil(64) as i32);
+        Some(
+            move |start: &StartTiles, dabs: brush::gpu_dabs::GpuDabs, keys: &[(i32, i32)]| {
+                // (tiles off the canvas aren't the GPU's: the painter does it all)
+                if keys
+                    .iter()
+                    .any(|&(x, y)| x < 0 || y < 0 || x >= tw || y >= th)
+                {
+                    return None;
+                }
+                {
+                    let mut c = link.comp.try_borrow_mut().ok()?;
+                    let comp = c.as_mut().filter(|c| (c.width, c.height) == (w, h))?;
+                    comp.forget(REDRAW_SOURCE);
+                    comp.start(REDRAW_SOURCE);
+                    for k in keys {
+                        if let Some(t) = start.get(k) {
+                            comp.put_tile(&link.gpu, REDRAW_SOURCE, *k, Some(t)).ok()?;
+                        }
+                    }
+                }
+                let painted = gpu_paint(&link, REDRAW_SOURCE, &dabs);
+                let mut c = link.comp.try_borrow_mut().ok()?;
+                let comp = c.as_mut()?;
+                let out = painted
+                    .ok()
+                    .and_then(|_| comp.read_tiles(&link.gpu, REDRAW_SOURCE, keys).ok());
+                comp.drop_dabs();
+                comp.forget(REDRAW_SOURCE);
+                out
+            },
+        )
+    }
+}
+
 /// Dabs painted into source `src` on the GPU (with the next frame, or a read of its tiles).
 fn gpu_paint(
     link: &GpuLink,
@@ -1055,7 +1221,7 @@ fn gpu_paint(
     let words: Vec<[u32; krayumi_gpu::DAB_WORDS]> = (0..b.words.len())
         .map(|i| b.with_pictures(i, &numbers))
         .collect();
-    comp.paint(&link.gpu, src, &words, &b.stamps)?;
+    comp.paint(&link.gpu, src, &words, &b.stamps, &b.smudge, &b.samples)?;
     Ok(())
 }
 
