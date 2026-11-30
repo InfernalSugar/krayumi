@@ -70,6 +70,9 @@ pub const RECOVER_SHOW: &str = "Recovery: Show";
 pub const OPEN_VERSION: &str = "Open version: ";
 /// A recent project taken off the list (the file stays): this, then its path.
 pub const FORGET_RECENT: &str = "Forget recent: ";
+/// "Open starter: <path>": a content pack's starter project, opened as a new, untitled copy
+/// (saving asks where; the pack's file is never written to).
+pub const OPEN_STARTER: &str = "Open starter: ";
 
 /// A recovery copy is written this long after the first unsaved change, and again as long
 /// after each, unless Settings says otherwise (as the current app: 20 s).
@@ -139,6 +142,8 @@ pub enum Then {
     Recover(PathBuf),
     /// a version of the open project
     OpenVersion(PathBuf),
+    /// a content pack's starter project, as an untitled copy (its name)
+    OpenStarter(PathBuf, String),
     Quit,
     /// quitting for an update (the new version starts as this one leaves)
     Restart,
@@ -508,6 +513,20 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 s,
                 Then::OpenVersion(PathBuf::from(&x[OPEN_VERSION.len()..])),
             );
+        }
+        x if x.starts_with(OPEN_STARTER) => {
+            s.project.note.clear();
+            let p = PathBuf::from(&x[OPEN_STARTER.len()..]);
+            // (only a starter of a pack this person can use: its name from the pack)
+            let found = crate::packs::usable(packs::Kind::Projects)
+                .into_iter()
+                .find_map(|pack| match pack.items {
+                    packs::Items::Projects(list) => list.into_iter().find(|it| it.file == p),
+                    _ => None,
+                });
+            if let Some(it) = found {
+                first(e, s, Then::OpenStarter(it.file, it.name));
+            }
         }
         x if x.starts_with(FORGET_RECENT) => {
             s.project.recent = recent::remove(Path::new(&x[FORGET_RECENT.len()..]));
@@ -905,6 +924,14 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
         Then::OpenVersion(v) => {
             if let Some(project) = s.project.path.clone() {
                 open_version(e, s, &v, &project);
+            }
+        }
+        Then::OpenStarter(p, name) => {
+            if open_file(e, s, &p, false) {
+                // (untitled: Save asks where, and the pack's own file stays as it is)
+                s.project.name = name;
+                s.project.path = None;
+                s.home.hide();
             }
         }
         Then::Open => {
