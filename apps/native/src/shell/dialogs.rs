@@ -644,6 +644,15 @@ fn brushes_section(f: &mut Frame, st: &mut Settings) {
             kit::switch(f, "settings/hold-to-move", r, &mut st.hold_to_move);
         },
     );
+    kit::setting(
+        f,
+        "Snap shapes",
+        "Hold the pen still at the end of a stroke: it becomes a clean line, circle or rectangle",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/quick-shape", r, &mut st.quick_shape);
+        },
+    );
 }
 
 fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {

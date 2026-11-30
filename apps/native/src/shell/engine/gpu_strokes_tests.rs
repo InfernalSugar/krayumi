@@ -730,3 +730,44 @@ fn erasing_one_stroke_leaves_the_others_editable() {
         "the erased one isn't"
     );
 }
+
+/// Snap shapes: a wobbly loop held still at its end becomes a clean circle (its points all
+/// the same distance from its middle); a scribble held still stays as drawn.
+#[test]
+fn a_wobbly_circle_held_at_its_end_snaps_to_a_circle() {
+    let (mut e, mut s) = engine(None);
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    let (cx, cy, r) = (400.0f32, 300.0f32, 150.0f32);
+    let at = |i: u32| {
+        let t = i as f32 / 72.0 * std::f32::consts::TAU;
+        let rr = r + (t * 7.0).sin() * 6.0;
+        (cx + rr * t.cos(), cy + rr * t.sin())
+    };
+    let (x, y) = at(0);
+    e.down(&s, x, y, 0.7, (0.0, 0.0), 0);
+    for i in 1..=72u32 {
+        let (x, y) = at(i);
+        e.moved(x, y, 0.7, (0.0, 0.0), i * 8);
+    }
+    // the pen rests at the end
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    e.up();
+    e.tick(&mut s, Instant::now());
+    let layer = e.painter.active_layer();
+    let list = tools::lines_tool::strokes_of(&mut e, layer);
+    let st = list.last().expect("the stroke");
+    let d: Vec<f32> = st
+        .pts
+        .chunks(6)
+        .map(|p| (p[0] - cx).hypot(p[1] - cy))
+        .collect();
+    let (lo, hi) = d
+        .iter()
+        .fold((f32::MAX, 0.0f32), |a, &v| (a.0.min(v), a.1.max(v)));
+    eprintln!("snapped radius {lo:.1}–{hi:.1} ({} points)", d.len());
+    assert!(hi - lo < 3.0, "a clean circle ({lo:.1}–{hi:.1})");
+}

@@ -219,6 +219,9 @@ pub struct Settings {
     pub editable_strokes: u32,
     /// holding the pen still on a stroke picks it up, to move it
     pub hold_to_move: bool,
+    /// holding the pen still at the end of a stroke snaps it to the shape it was trying to
+    /// be (a line, a circle, a rectangle…: the current app's Snap shapes)
+    pub quick_shape: bool,
     pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
     /// the picker's favourite brushes, and those picked lately (newest first)
     pub favourite_brushes: Vec<String>,
@@ -269,6 +272,7 @@ impl Default for Settings {
             per_brush_size: false,
             editable_strokes: 200,
             hold_to_move: true,
+            quick_shape: true,
             brush_sizes: Default::default(),
             favourite_brushes: Vec::new(),
             recent_brushes: Vec::new(),
