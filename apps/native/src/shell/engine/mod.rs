@@ -1022,7 +1022,7 @@ impl Engine {
         let drawing = self.painter.layer_drawing(layer);
         let plain = drawing != 0
             && pl.props.adjust.is_none()
-            && (s.settings.editable_strokes || self.lines.plain.contains(&drawing));
+            && (s.settings.editable_strokes > 0 || self.lines.plain.contains(&drawing));
         let editable = pl.props.lines
             || (plain
                 && !self.lines.tainted.contains(&drawing)

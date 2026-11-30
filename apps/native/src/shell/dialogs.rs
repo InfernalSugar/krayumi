@@ -620,11 +620,19 @@ fn brushes_section(f: &mut Frame, st: &mut Settings) {
     );
     kit::setting(
         f,
-        "Keep strokes editable",
-        "Strokes stay items you can pick up, move and restyle, on every layer",
+        "Editable strokes per layer",
+        "Strokes stay items you can pick up, move and restyle, on every layer (Off: plain pixels)",
         ROW,
         |f, r| {
-            kit::switch(f, "settings/editable-strokes", r, &mut st.editable_strokes);
+            const COUNTS: [u32; 5] = [0, 50, 200, 500, 2000];
+            let names = ["Off", "50", "200", "500", "2000"];
+            let mut i = COUNTS
+                .iter()
+                .position(|&n| n >= st.editable_strokes)
+                .unwrap_or(COUNTS.len() - 1);
+            if kit::choices(f, "settings/editable-strokes", r, &names, &mut i) {
+                st.editable_strokes = COUNTS[i];
+            }
         },
     );
     kit::setting(

@@ -41,7 +41,7 @@ fn engine(gpu: Option<&Rc<Gpu>>) -> (Engine, State) {
     s.onion = false;
     s.tool = Tool::Brush;
     // (editable strokes are seeded afresh each time: the same stroke twice wouldn't be)
-    s.settings.editable_strokes = false;
+    s.settings.editable_strokes = 0;
     let mut e = Engine::new(W, H);
     frames::tick(&mut e, &mut s, Instant::now());
     if let Some(g) = gpu {
@@ -400,7 +400,7 @@ fn gpu_strokes_speed() {
         for on_gpu in [false, true] {
             let mut s = State::demo();
             s.sheet.demo = false;
-            s.settings.editable_strokes = false;
+            s.settings.editable_strokes = 0;
             s.view.doc_w = w;
             s.view.doc_h = h;
             s.tool = Tool::Brush;
@@ -513,7 +513,7 @@ fn line(e: &mut Engine, s: &State, x0: f32, x1: f32, y: f32) {
 /// it's let go (one undo step); a stroke that only paused elsewhere paints as ever.
 fn hold_and_move(gpu: Option<&Rc<Gpu>>) {
     let (mut e, mut s) = engine(gpu);
-    s.settings.editable_strokes = true;
+    s.settings.editable_strokes = 200;
     brushes::pick(&mut s, "deevad-2b-pencil");
     s.brush_scale = 4.0;
     line(&mut e, &s, 60.0, 400.0, 100.0);
