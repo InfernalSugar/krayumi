@@ -886,7 +886,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         }
         if fill {
             let mut gaps = s.panel.close_gaps;
-            f.toggle("canvas/settings/gaps", "Close gaps 4 px", &mut gaps);
+            f.toggle("canvas/settings/gaps", "Close gaps 3 px", &mut gaps);
             s.panel.close_gaps = gaps;
             let mut under = s.panel.fill_under;
             f.toggle("canvas/settings/under", "Fill under the lines", &mut under);

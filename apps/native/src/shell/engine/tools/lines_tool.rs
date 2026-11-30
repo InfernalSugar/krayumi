@@ -127,6 +127,9 @@ pub struct LineTool {
     /// strokes), and when the last restyle was (a slider dragged: one step)
     style: Option<([f32; 4], f32, f32, String)>,
     restyled: Option<Instant>,
+    /// a drag's latest point not shown yet (moves are taken once a frame: a fast pen
+    /// doesn't queue up work)
+    pending: Option<(g::Pt, bool)>,
 }
 
 // ---- the strokes, drawn again ----
@@ -166,17 +169,21 @@ fn brush_for(s: &LineStroke) -> Option<hokusai::Brush> {
 
 /// The strokes of `list` that reach `tiles`, replayed into the redraw begun.
 fn replay(e: &mut Engine, list: &[LineStroke], tiles: &[i32]) {
+    replay_into(&mut e.painter, list, tiles);
+}
+
+fn replay_into(p: &mut brush::Painter, list: &[LineStroke], tiles: &[i32]) {
     let on = g::on_tiles(list, tiles);
     let groups = g::replay_groups(&on);
     for (s, grp) in on.iter().zip(groups) {
         let Some(b) = brush_for(s) else { continue };
-        e.painter.lines_stroke(&b, s.seed, &s.pts, grp);
+        p.lines_stroke(&b, s.seed, &s.pts, grp);
         if let Some((a, z)) = s.dabs {
-            e.painter.lines_span(a, z);
+            p.lines_span(a, z);
         }
         for c in &s.clip {
             if let Some(cb) = brush_for(c) {
-                e.painter.lines_clip(&cb, c.seed, &c.pts);
+                p.lines_clip(&cb, c.seed, &c.pts);
             }
         }
     }
@@ -257,11 +264,12 @@ fn preview(
         });
     }
     if e.tools.lines.live.as_ref().is_some_and(|l| l.lifted) {
-        if let Some((_, m, _)) = lift
-            && e.painter.lines_lift_preview(m)
-            && let Some(l) = e.tools.lines.live.as_mut()
-        {
-            l.shown = next;
+        // (lifted: they slide on the screen, nothing is drawn)
+        if let Some((_, m, _)) = lift {
+            e.float_move(m);
+            if let Some(l) = e.tools.lines.live.as_mut() {
+                l.shown = next;
+            }
         }
         return;
     }
@@ -339,15 +347,37 @@ fn lift_strokes(
     if tiles.is_empty() || !redraw(e, layer, &rest, &now) {
         return;
     }
-    if e.painter.lines_lift_begin(layer, &tiles) {
-        replay(e, &moving, &tiles);
-        if e.painter.lines_commit() && e.painter.lines_lift_preview(m) {
-            if let Some(l) = e.tools.lines.live.as_mut() {
-                l.lifted = true;
+    // their pixels, drawn once on a painter of their own, slid as one picture on the screen
+    // (the Transform tool's way: a move costs nothing but the screen)
+    let mut p = brush::Painter::new(w, h);
+    let id = p.layers()[0].id;
+    p.set_lines_silent(id, true);
+    if p.lines_begin(id, &tiles) {
+        replay_into(&mut p, &moving, &tiles);
+        if p.lines_commit() {
+            let px = p.layer_rgba(id);
+            let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0u32, 0u32);
+            for (i, c) in px.as_chunks::<4>().0.iter().enumerate() {
+                if c[3] > 0 {
+                    let (x, y) = (i as u32 % w, i as u32 / w);
+                    (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+                }
             }
-            return;
+            if x0 <= x1 {
+                let (cw, ch) = (x1 - x0 + 1, y1 - y0 + 1);
+                let mut crop = Vec::with_capacity((cw * ch * 4) as usize);
+                for y in y0..=y1 {
+                    let i = ((y * w + x0) * 4) as usize;
+                    crop.extend_from_slice(&px[i..i + (cw * 4) as usize]);
+                }
+                e.float_pixels(crop, cw, ch, (x0 as f32, y0 as f32));
+                e.float_move(m);
+                if let Some(l) = e.tools.lines.live.as_mut() {
+                    l.lifted = true;
+                }
+                return;
+            }
         }
-        e.painter.lines_lift_end();
     }
     // (couldn't: the strokes back where they're shown)
     redraw(e, layer, &live.shown, &now);
@@ -363,8 +393,8 @@ fn finish(e: &mut Engine) {
         return;
     }
     if live.lifted {
-        // the lifted strokes, drawn exactly where they landed
-        e.painter.lines_lift_end();
+        // the lifted strokes, drawn exactly where they landed (the layer has them off)
+        e.float = None;
         let boxes = changed(&live.before, &live.shown);
         if !redraw(e, live.layer, &live.shown, &boxes) {
             e.painter.lines_cancel();
@@ -378,8 +408,9 @@ fn finish(e: &mut Engine) {
 pub fn cancel(e: &mut Engine, s: &mut State) {
     e.tools.lines.drag = None;
     s.tooling.line_marquee = None;
+    e.tools.lines.pending = None;
     if e.tools.lines.live.take().is_some_and(|l| l.lifted) {
-        e.painter.lines_lift_end();
+        e.float = None;
     }
     e.painter.lines_cancel();
 }
@@ -588,10 +619,15 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, at: g::Pt) {
             s.tooling.line_marquee = Some([at.0, at.1, at.0, at.1]);
         }
         Phase::Move => {
-            moved(e, s, layer, at, shift);
-            publish(e, s);
+            if e.tools.lines.drag.is_some() {
+                e.tools.lines.pending = Some((at, shift));
+            }
         }
         Phase::Up => {
+            // (the last move first)
+            if let Some((p, sh)) = e.tools.lines.pending.take() {
+                moved(e, s, layer, p, sh);
+            }
             let Some(d) = e.tools.lines.drag.take() else {
                 return;
             };
@@ -823,6 +859,12 @@ fn paste(e: &mut Engine, s: &mut State) {
 /// with the Select line tool: they take it (a slider dragged: one step); picked strokes
 /// that went (undo, another frame) drop out.
 pub fn tick(e: &mut Engine, s: &mut State) {
+    // a drag's latest point, once a frame
+    if let Some((p, sh)) = e.tools.lines.pending.take() {
+        let layer = e.painter.active_layer();
+        moved(e, s, layer, p, sh);
+        publish(e, s);
+    }
     let size = super::paint_scale(s);
     let now = (s.colour, size, super::stroke_opacity(s), s.brush_id.clone());
     let was = e.tools.lines.style.replace(now.clone());

@@ -93,7 +93,7 @@ pub fn apply(s: &mut State, name: &str) -> bool {
             if s.palettes.len() < MAX_PALETTES {
                 let n = s.palettes.len() + 1;
                 s.palettes
-                    .push((clean(arg, &format!("Palette {n}")), Vec::new()));
+                    .push((clean(arg, &format!("Character {n}")), Vec::new()));
                 s.palette_at = s.palettes.len() - 1;
             }
         }

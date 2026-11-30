@@ -374,7 +374,7 @@ fn pill(s: &State) -> (String, String, &'static str) {
     match s.workspace {
         Workspace::Colour => (
             format!("Fill: {}", s.colour_name),
-            "close gaps 4 px".into(),
+            "close gaps 3 px".into(),
             "Fill settings",
         ),
         Workspace::Review => (
@@ -745,7 +745,10 @@ fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
         w,
         h,
     );
-    let mut tol = d.tol;
+    // (while the slider is dragged, the spread it shows; the colour fills again when it's let
+    // go: a refill at 4K takes a few tenths of a second)
+    let mut tol = s.tooling.drop_spread.unwrap_or(d.tol);
+    let mut held = false;
     let mut act = None;
     f.overlay(|f| {
         f.block(r);
@@ -763,7 +766,9 @@ fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
             );
             let row = f.alloc(0.0, l.height);
             f.put_text(&l, row.x, row.y);
-            f.slider("canvas/drop-spread", &mut tol, 0.0, 0.6, w - 28.0);
+            held = f
+                .slider("canvas/drop-spread", &mut tol, 0.0, 0.6, w - 28.0)
+                .held;
             f.row(8.0, |f| {
                 if f.button("canvas/drop-continue", "Continue filling", Kind::Secondary)
                     .clicked
@@ -776,10 +781,15 @@ fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
             });
         });
     });
-    if (tol - d.tol).abs() > 1e-3 {
-        let tol = (tol / 0.02).round() * 0.02;
-        s.actions
-            .push(Action::Other(format!("Colour drop: spread {tol}")));
+    if held {
+        s.tooling.drop_spread = Some(tol);
+    } else {
+        s.tooling.drop_spread = None;
+        if (tol - d.tol).abs() > 1e-3 {
+            let tol = (tol / 0.02).round() * 0.02;
+            s.actions
+                .push(Action::Other(format!("Colour drop: spread {tol}")));
+        }
     }
     if let Some(a) = act {
         s.actions.push(Action::Other(a.into()));
