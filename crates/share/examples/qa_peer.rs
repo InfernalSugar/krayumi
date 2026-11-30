@@ -2,7 +2,7 @@
 //! it hosts or joins like an app does (no relays: same machine only), logs everything it
 //! receives with the time it arrived, and sends what it's told. It speaks the session's own
 //! protocol (this crate), so to the apps it is just another member; what the edits say is
-//! up to the script, which is how it sends kinds an app doesn't know, AI-made content, a
+//! up to the script, which is how it sends kinds an app doesn't know, a
 //! snapshot request, chat, cursors and live strokes.
 //!
 //! cargo run --release -p krayumi-share --example qa_peer -- host <name> <log.jsonl>

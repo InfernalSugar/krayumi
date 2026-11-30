@@ -1,11 +1,10 @@
 # The Krayumi app: plan and milestones
 
-A drawing and frame-by-frame animation app with the website's look and feel, plus AI that
-helps you make frames in **your own** style. Decisions: [ADR-0010](adr/0010-studio-app.md)
-(app, platform, file format) and [ADR-0011](adr/0011-ai-assist.md) (rules for the AI).
+A drawing and frame-by-frame animation app with the website's look and feel. Decisions:
+[ADR-0010](adr/0010-studio-app.md) (app, platform, file format).
 
 Each `##` heading below is a GitHub milestone (`S0`–`S11`). Each bullet is an issue titled
-`Sx-Tyy — …`. Labels: `app` (shell, files, platform), `anim` (animation core), `ai`,
+`Sx-Tyy — …`. Labels: `app` (shell, files, platform), `anim` (animation core),
 `brush` (engine), `design`, `infra`, `legal`.
 
 ---
@@ -15,28 +14,6 @@ Each `##` heading below is a GitHub milestone (`S0`–`S11`). Each bullet is an 
 **What you do in it:** draw (everything the website's studio does, natively and faster), and
 animate: scenes, cuts, a timeline / exposure sheet, onion skin, light table, playback with
 sound, and export to MP4, GIF or a PNG sequence.
-
-**What the AI does for you.** None of it is required; the app works fully without AI.
-
-| You ask… | It… | You then… |
-|---|---|---|
-| "Next key pose: she turns and points" (a scribble or a few words) | makes a **keyframe guide** from your previous frames and your model sheet, in your style | trace it, or let **Coach mode** walk you through it stroke by stroke |
-| "Help me fill this frame slowly" | turns the guide into **ordered strokes**: gesture → big shapes → contours → details → clean lines | draw each stroke over a ghost; it checks each one, and **"ink this stroke"** draws any stroke with *your* brush when you'd rather it did |
-| "Adjust this frame" | lets you move, warp, **re-pose** (skeleton handles) or **re-generate a region** of the guide | trace the changed guide |
-| "In-betweens for 12 → 18, ease out" | makes **in-between guides** at the spacing you chart | trace or clean each one |
-| "Colour this shot" | fills flats from your character's palette across every frame, plus optional shading guides | fix and add shadows |
-| "Make me references" | **turnarounds, expression sheets, pose and background references** in your style | draw from them, or put them in your style pack |
-| "Is this working?" | the **Director** (a vision LLM) reviews arcs, spacing, silhouettes and volume, and proposes keys and timing from a script beat | decide |
-
-**Why your style stays exact:**
-1. Guides are conditioned on your own frames and model sheet. Optionally a small **style
-   LoRA** is trained on your work.
-2. The final lines are **your strokes with your brush**. Even "ink this stroke" replays a
-   vector path through your brush engine, so line weight, texture and pressure behaviour are
-   literally yours.
-3. A **style check** compares each finished frame with your style pack (line weight
-   distribution, palette, proportions against the model sheet, using the website's grader
-   measurements) and flags drift.
 
 ---
 
@@ -49,7 +26,6 @@ packages/ui            design tokens + Fun components (moved from apps/web)
 packages/paint         PaintCanvas, panels, tool UIs (moved from apps/web)
 crates/brush           the engine (pure Rust, native); crates/brush-wasm = its browser bindings
 crates/anim            frame store, timeline, onion skin, playback cache, export
-crates/studio-ai       provider interfaces, job queue, cost meter, local ONNX models
 crates/grader          reused: stroke checks in Coach mode, style / on-model checks
 ```
 
@@ -61,35 +37,11 @@ crates/grader          reused: stroke checks in Coach mode, style / on-model che
   (24 fps, timed on 1s / 2s / 3s) and sound is synced.
 - **Export:** native ffmpeg in the app (MP4/H.264, ProRes 4444 with alpha, WebM), plus GIF,
   APNG and PNG sequences. On the web build: WebCodecs.
-- **AI jobs** run in Rust with the provider's key from the OS keychain. Each job is
-  (capability, inputs, provider, estimated cost); results become Guide layers with
-  provenance.
-
-### AI capabilities and candidate back ends (checked November 2026; prices move, so re-check)
-
-| Capability | First choice | Alternatives | Notes |
-|---|---|---|---|
-| Keyframe guide from references | **Seedream** (ByteDance, BytePlus), the owner's choice; multi-reference, ≈$0.045/image | Gemini 3 Pro Image (14 refs, ≈$0.13), Gemini 3.1 Flash Image, gpt-image-2, FLUX.2 (8 refs) | Strong character identity. Line weight is not pixel-exact, which is why we trace or auto-ink |
-| Style LoRA on your frames | FLUX.2 klein 4B (Apache-2.0) via fal/Replicate trainers, a few $ per run | Qwen-Image-Edit LoRA; SDXL anime + LoRA locally | The best route to your exact line feel. Licence per model (ADR-0011 §7) |
-| Region edit / re-pose | the same edit models with a mask; pose from a DWPose-style 2D skeleton | ControlNet openpose (local) | |
-| Line extraction | AniLines / MangaLineExtraction (MIT), ONNX, local | Anime2Sketch | Runs on CPU; no provider needed |
-| Strokes and their order | centreline vectorising (skeleton → Bézier) + an ordering heuristic | "Draw This First" (NeurIPS 2026) once code is out | No hosted API exists yet; ours is local |
-| In-betweens | **Seedance 2.5** first/last-frame video (ByteDance, BytePlus), the owner's choice, sampled at your spacing; line-art in-betweening (thin-plate-spline, local) for simple moves | Wan 2.x (≈$0.10/s), Kling O1, Veo 3.1 Lite; ToonComposer (needs a 57 GB GPU) | Video models blur lines: sample → extract lines → guide |
-| Colour | flat fill from the palette (our fill engine), tracking regions across frames | MangaNinja / AniDoc / ColorFlow (self-hosted), image-edit models as a guide | Flats are deterministic and on-model |
-| Upscale line art | APISR (ONNX, local) | — | |
-| Lip-sync | Rhubarb Lip Sync (MIT, WASM / native) → your mouth chart | — | Local |
-| Director / critique / storyboard / tool orchestration | Claude Opus 5.5 (`claude-opus-5-5`, vision, 1M context, $4 / $20 per M tokens) | Claude Sonnet 5.5 for quick passes; Gemini / GPT as fallbacks | Contact sheets with frame numbers; style pack and project bible as a cached prefix |
-
-**Rough costs** (bring your own key): a 4-second cut animated on 2s is 48 drawings. With 6
-AI keyframe guides (≈$0.05–0.13 each), one first/last-frame in-between pass (≈$0.40–1.20)
-and two director reviews (≈$0.05–0.20), that's **≈$1–3 per cut**. Line extraction, strokes,
-colour flats and lip-sync are free (local).
-
 ---
 
 ## S0 — Foundations (≈2 weeks)
-- **S0-T01** ADR-0010 / ADR-0011 accepted; the name, platforms order and BYOK-vs-credits decided `infra` `legal`
-  ✅ Both accepted: the name is Krayumi, desktop first, ByteDance (Seedance 2.5 + Seedream) as the first AI provider. Bring-your-own-key vs credits stays open until S11-T03.
+- **S0-T01** ADR-0010 accepted; the name and platforms order decided `infra`
+  ✅ Accepted: the name is Krayumi, desktop first.
 - **S0-T02** Split the engine: `crates/brush` (pure Rust) + `crates/brush-wasm` (bindings); native build and tests `brush` `infra`
   ✅ `crates/brush` (`krayumi-brush`, lib `brush`) holds the engine and its tests; `crates/brush-wasm` is only the wasm-bindgen bindings. The web package is unchanged.
 - **S0-T03** Move the design system and studio components into `packages/ui` and `packages/paint`; the website keeps passing every test `design` `infra`
@@ -111,7 +63,7 @@ colour flats and lip-sync are free (local).
 - **S1-T02** Home: a project browser with thumbnails, recent files, templates (canvas sizes, frame rates) `app` `design`
   ✅ Home is the first screen: New (HD, 4K, square, vertical, storyboard, A4 illustration, custom size and fps), Recent (thumbnails, size, layers, when; missing files marked, remove from list), Open…, and unsaved work to recover. Saves and opens add to Recent. The studio opens from here and its back button asks before losing changes.
 - **S1-T03** `.ppstudio` format v1 (zip: manifest, tiles, strokes, references, provenance) + a format spec doc `app` `anim`
-  ✅ `crates/ppstudio` reads and writes it (spec: `crates/ppstudio/FORMAT.md`): 64×64 tiles, empty ones skipped, repeats stored once (a 1080p line drawing is under 64 KB); timeline-shaped for S2. The app saves (Ctrl+S / Ctrl+Shift+S) and opens (Ctrl+O) with native dialogs. References and provenance join with S4/S6.
+  ✅ `crates/ppstudio` reads and writes it (spec: `crates/ppstudio/FORMAT.md`): 64×64 tiles, empty ones skipped, repeats stored once (a 1080p line drawing is under 64 KB); timeline-shaped for S2. The app saves (Ctrl+S / Ctrl+Shift+S) and opens (Ctrl+O) with native dialogs.
 - **S1-T04** Autosave, crash recovery, version history (snapshots), native open / save / export dialogs `app`
   ✅ Unsaved work is copied to the app's data folder every 20 s and offered back at the next start (Recover / Discard / Decide later); each save keeps the replaced file as a version (last 20, Versions menu); closing or opening over unsaved work asks first; Export → PNG or layered PSD.
 - **S1-T05** The native engine behind PaintCanvas (same API as WASM), with multi-threaded compositing `brush` `app`
@@ -148,79 +100,42 @@ colour flats and lip-sync are free (local).
 - **S3-T05** Timelapse of the whole project (from the stroke log) and a "drawn live" export `anim`
   ✅ Export → **Film of the drawing…**. **Timelapse:** the canvas takes a small picture after every change (as on the website); the studio now keeps them in the project (`timelapse/<n>.jpg`, at most 540 px, with when each was taken), so the timelapse covers the whole project across sessions, thinned evenly past 1200 pictures. It exports at 10 / 15 / 30 / 60 seconds through the app's own exporter (MP4, WebM with the bundled ffmpeg, or GIF), ending on the finished picture for 1.5 s. (Recovery copies leave the timelapse out, to stay light.) **Drawn live:** the strokes of the frame showing are drawn again on a canvas out of sight, at the speed they were drawn (pauses between strokes kept to 0.1–0.5 s, a pen held still to 0.25 s; as drawn, 2×, 4× or 8×), cropped to the cut's camera; then, after a beat, the finished frame (fills and everything that isn't a stroke) eases in over 0.6 s and holds — the eased dissolve of the house style. Each stroke now notes the drawing its layer showed, so an animation's frame replays only its own strokes. Replay is from the stroke log, so it is as faithful as the log: fills, transforms and selections arrive with the dissolve.
 
-## S4 — AI platform (≈2–3 weeks)
-- **S4-T01** Provider interfaces (generate-from-refs, edit-region, first/last-frame video, colourise, critique) and the first back ends `ai`
-- **S4-T02** Keys in the OS keychain (BYOK); cost estimate before each action and a project cost meter `ai` `app`
-- **S4-T03** Job queue: background jobs, progress, cancel, retry, falling back to another provider on refusal or error `ai`
-- **S4-T04** Guide layers: shown like a light table, never exported, with per-guide opacity, colour and lock `ai` `anim`
-- **S4-T05** Provenance per frame (hand / traced / auto-inked / AI pixels), shot "made by hand" share, C2PA/XMP on export `ai` `legal`
-- **S4-T06** Local model runtime (ONNX, on GPU when available) for line extraction, upscaling and pose `ai`
-- **S4-T07** Content-policy handling: clear messages, the "my own original character" note, safe defaults `ai` `legal`
-
-## S5 — Style packs (≈3 weeks)
-- **S5-T01** Style pack: pick your frames, model sheets, palettes and brushes; one per project or shared `ai` `design`
-- **S5-T02** Measure your style: line weight distribution, line taper, palette, proportions; match the best brush settings `ai` `brush`
-- **S5-T03** Optional style LoRA: train on your pack through a provider (cost shown), version it, use it in every generation `ai`
-- **S5-T04** Style check: score a frame against the pack (grader measurements) and flag drift (line weight, off-model proportions, palette) `ai` `brush`
-- **S5-T05** Licence and ownership gate: confirm the files are yours; mark any reference images that aren't `legal`
-
-## S6 — AI keyframes and references (≈4 weeks)
-- **S6-T01** Keyframe guide: from a scribble and / or text plus the previous keys and the style pack → candidates → pick one → Guide layer `ai`
-- **S6-T02** Adjust a guide: move, warp, liquify, **re-pose** with skeleton handles, **re-generate a masked region** `ai` `anim`
-- **S6-T03** Turnarounds, expression sheets and pose sheets for a character, made from your model sheet `ai`
-- **S6-T04** Background and layout references in your style, at the cut's camera size `ai`
-- **S6-T05** Send any generated reference to the website-style reference viewer (grid, values, measuring) `ai` `design`
-- **S6-T06** Clean-line mode: a generated colour guide → extracted lines (local) → a clean line guide `ai`
-
 ## S7 — Coach mode: guided drawing (≈4 weeks)
-- **S7-T01** Vectorise a guide: line extraction → centreline → Bézier strokes with width estimates `ai` `brush`
-- **S7-T02** Stroke order: passes (gesture → big shapes → contours → details → clean-up), then a large → small, top → bottom heuristic inside each pass; a model can replace it later `ai`
-- **S7-T03** Coach: ghost of the next stroke, you draw it, a check (chamfer distance + direction, from the grader) → accept, retry or skip `ai` `brush`
-- **S7-T04** "Ink this stroke" / "ink this pass": the vector stroke replayed through *your* brush (pressure from the width estimate), as real, editable strokes `brush` `ai`
-- **S7-T05** Pace and detail controls: how many hints, show the whole guide or one stroke, sketch-first or ink-first `ai` `design`
-- **S7-T06** Works on any picture: coach yourself through a reference, a guide or a rough frame of your own (cleanup) `ai`
+- **S7-T01** Vectorise a guide: line extraction → centreline → Bézier strokes with width estimates `brush`
+- **S7-T02** Stroke order: passes (gesture → big shapes → contours → details → clean-up), then a large → small, top → bottom heuristic inside each pass `brush`
+- **S7-T04** "Ink this stroke" / "ink this pass": the vector stroke replayed through *your* brush (pressure from the width estimate), as real, editable strokes `brush`
+- **S7-T05** Pace and detail controls: how many hints, show the whole guide or one stroke, sketch-first or ink-first `design`
+- **S7-T06** Works on any picture: coach yourself through a reference, a guide or a rough frame of your own (cleanup)
 
 ## S8 — In-betweens and timing (≈4 weeks)
 - **S8-T01** Timing / spacing charts on the timeline (ease in / out, thirds, custom) that drive the in-betweens `anim`
-- **S8-T02** Line-art in-betweens (thin-plate-spline style, local) between two of your inked keys → guides `ai` `anim`
-- **S8-T03** Video route: first/last-frame models → sample at your spacing → extract lines → guides; compare candidates `ai`
-- **S8-T04** Smear and motion-blur frames for fast actions (procedural + AI option) `ai` `anim`
-- **S8-T05** Review strip: accept, re-time or redo each in-between; cleanup in Coach mode `ai` `design`
+- **S8-T02** Line-art in-betweens (thin-plate-spline style, local) between two of your inked keys → guides `anim`
+- **S8-T04** Smear and motion-blur frames for fast actions (procedural) `anim`
+- **S8-T05** Review strip: accept, re-time or redo each in-between; cleanup in Coach mode `design`
 
 ## S9 — Colour and finishing (≈3 weeks)
 - **S9-T01** Character palettes from the model sheet; region fill that follows regions across frames (fill once, colour the cut) `anim` `brush`
 - **S9-T02** Shadow / highlight layers with tone lines (coloured trace lines), clipped to flats `anim` `brush`
-- **S9-T03** AI colour guides (reference-based colourisation) as Guide layers `ai`
 - **S9-T04** Compositing: background / cel / effect layers per cut, glows, gradients, film grain `anim`
 - **S9-T05** Camera: pan, zoom, truck and multiplane parallax over large backgrounds; camera shake `anim`
-
-## S10 — The Director (≈3 weeks)
-- **S10-T01** Director chat with the project in context (style pack, bible, shot list cached as a prefix): Claude Opus 5.5 with vision `ai`
-- **S10-T02** Critique: send a cut as a contact sheet with frame numbers → notes on arcs, spacing, silhouettes, volume and acting, each pinned to frames `ai`
-- **S10-T03** From a script beat → shot list → key poses (as thumbnails) + a timing chart → an animatic `ai` `anim`
-- **S10-T04** Tool use: the Director can run app actions (make guides, in-betweens, colour flats) with your approval and the cost shown `ai`
-- **S10-T05** Learning loop: Director notes link to the website's lessons and drills (shared content) `ai` `design`
 
 ## S11 — Beta and release (≈3 weeks)
 - **S11-T01** Installers, code signing, notarisation, auto-update (Windows, macOS, Linux); app store builds for iPad / Android `infra` `app`
 - **S11-T02** Crash reporting (opt-in), performance budgets (playback at 1080p / 24 fps with 30+ layers), memory tests on tablets `infra` `anim`
-- **S11-T03** Optional hosted AI credits (proxy, rate limits, billing); BYOK stays free `ai` `infra` `legal`
-- **S11-T04** Docs: getting started, keyboard map, the file format, "how the AI helps" (ADR-0011 in plain words) `design`
-- **S11-T05** Licence review of every model and dependency; privacy policy for the app `legal`
+- **S11-T04** Docs: getting started, keyboard map, the file format `design`
+- **S11-T05** Licence review of every dependency; privacy policy for the app `legal`
 - **S11-T06** Closed beta with a few animators; fix list; v1.0 `app`
 
 ## S12 — Solo and shared projects (≈6–8 weeks)
 Two kinds of project: **solo** (private, on your computer, as today) and **shared** (several
 people drawing live, the work and the credits belong to everyone), peer to peer over iroh. Design:
 [ADR-0013](adr/0013-solo-and-shared-projects.md).
-- **S12-T00** AI is solo only: hidden and refused while drawing together (`aiAllowed`, `ai_allowed`); a session carries no AI edits; Share a copy leaves AI layers in the private original `ai` `app`
-  ✅ The rule, the guard in the shell and the window, and the director plugin's rule
 - **S12-T01** Solo stays private, provably: start screen with **My projects** / **Shared projects**; a test that fails if the window's CSP gains a network origin; the shell opens no connection for a solo project; **Share a copy…** leaves the private original untouched `app`
 - **S12-T02** The peer-to-peer connection (`crates/share`): a key per computer, invite codes, the session over iroh (the host numbers edits, cursors as datagrams, joins and leaves), tested locally and through iroh's public relays `infra`
   ✅ First version: identity, invites, host ordering, presence, refusals; an app joined through the public relay in 1.4 s
 - **S12-T03** The session in the app: Tauri commands and events in the Rust shell (the window stays offline), every member's full copy and change log, joining downloads the project, host hand-over, our own `iroh-relay` on the VPS before release `app` `infra`
   ◐ First part: the session in the Rust shell (`share_*` commands, "share-event"), **Draw together** (host / join with a code, who's here), everyone's live cursors on the canvas; `cargo run -p krayumi-share --example demo` to try it alone. Still to do: a VPS for the relay; merging two copies that were each hosted apart (whoever rejoins finds one of them)
-  ✅ Strokes and layers: each member's own layer; layers stack in the order they were made, the same everywhere; changed tiles (64×64, deflated) sent after each change (fills, transforms and imports too); Ask to draw here → Let them draw / Hand it over / No, Take back; others' layers locked; Add layer goes through the session; a closed list of edits (anything else, AI included, dropped)
+  ✅ Strokes and layers: each member's own layer; layers stack in the order they were made, the same everywhere; changed tiles (64×64, deflated) sent after each change (fills, transforms and imports too); Ask to draw here → Let them draw / Hand it over / No, Take back; others' layers locked; Add layer goes through the session; a closed list of edits (anything else dropped)
   ✅ Rejoining later: the project file keeps its session (invite, members' addresses, shared layers and drawings); Rejoin finds a member who's online, or hosts the project again from this copy; what you drew on your own layers meanwhile is kept and sent, the rest catches up (the session's timeline wins)
   ✅ The timeline in a session (S12-T08): scenes, cuts, exposures, timing, cameras, notes, transitions, marks, mouth charts and static layers travel with shared layer and drawing ids; every frame's drawing syncs (tiles carry their drawing), the host shares all its frames on starting, joining gets them all; each timeline change is applied by everyone in the session's order (the later wins); undo on another frame is caught too
   ✅ Everything else shared: layer settings (visibility, opacity, blend, alpha lock, clip), masks, adjustment layers, sound (clips and files, so lip-sync works together); shorter codes (under 100 characters) with a QR code; a member who drops is noticed in about 10 s. Groups shared too (each with an owner, like a layer), and merging or grouping others' layers asks first: the owner sees why (to merge, to group, to delete) and says yes (leave to draw, or hand it over) or no; the change happens on yes. Merge down, merge group, delete group, duplicate layer all work in a session
@@ -242,27 +157,21 @@ people drawing live, the work and the credits belong to everyone), peer to peer 
 ---
 
 ## Order and first usable version
-- **MVP (≈3 months):** S0 → S1 → S2 → S3, then S7 on your own rough frames (Coach mode
-  with no generation needed). A complete hand-drawn animation app with guided cleanup.
-- **AI v1 (+≈2 months):** S4 → S5 → S6 (keyframe guides, references) → S7 on guides.
-- **Full (+≈3 months):** S8 → S9 → S10 → S11.
+- **MVP (≈3 months):** S0 → S1 → S2 → S3, then S7 on your own rough frames (Coach mode).
+  A complete hand-drawn animation app with guided cleanup.
+- **Full (+≈3 months):** S8 → S9 → S11.
 
 ## Risks
 | Risk | Plan |
 |---|---|
-| Generated frames don't match the artist's line work | Never ship AI lines as art: trace / auto-ink with your brush, plus an optional style LoRA |
-| Content policies block youthful-looking anime characters | Several providers with fallbacks, the "original character" note, clear errors, local back ends |
-| Model / API churn and prices | Provider interfaces, prices in config, a cost meter |
-| Licences (non-commercial weights, provider terms) | A per-back-end licence flag, commercial-safe defaults (ADR-0011 §7) |
 | Memory on tablets with long cuts | Tile dedup, disk tier, view-size playback cache |
 | Tauri mobile and pen latency | S0 spikes before committing; fall back to desktop-first if tablets lag |
 
 ## Decided (2026-11-21)
 - The app is called **Krayumi**. Desktop first; tablets after the pen test (S0-T05).
-- First AI provider: ByteDance via BytePlus: **Seedance 2.5** (in-betweens) and
-  **Seedream** (keyframes, references). See ADR-0011.
 
 ## Open questions for the owner
-1. Bring-your-own-key only, or hosted credits as well (S11-T03)?
-2. Free, paid, or free with paid AI credits?
-3. Should finished animations be shareable back to the website (a gallery)?
+1. Should finished animations be shareable back to the website (a gallery)?
+
+
+

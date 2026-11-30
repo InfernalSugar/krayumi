@@ -43,13 +43,13 @@ fn ask(lid: &str, from: &str, why: Why, own: bool, with: Option<&str>) -> Ask {
 // ---- drawing together: the shared layers ----
 
 #[test]
-fn takes_only_the_listed_edits_no_ai_nothing_else() {
+fn takes_only_the_listed_edits_nothing_else() {
     assert_eq!(
         parse_edit(&json!({"k": "layer", "lid": "aaaaaaaaaaaa:1", "name": "Hi"})),
         Some(layer_edit("aaaaaaaaaaaa:1", "Hi"))
     );
     assert_eq!(
-        parse_edit(&json!({"k": "ai-image", "lid": "aaaaaaaaaaaa:1", "png": "..."})),
+        parse_edit(&json!({"k": "pasted-image", "lid": "aaaaaaaaaaaa:1", "png": "..."})),
         None
     );
     assert_eq!(parse_edit(&json!({"k": "layer", "lid": "../etc"})), None);

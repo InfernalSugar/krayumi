@@ -124,7 +124,7 @@ The gate: the current app and the native app share one live session, both ways.
 | File | What it does |
 |---|---|
 | `phase6.py` | The scenarios below, every app on a headless mutter of its own, on a private D-Bus session that starts no services (no portal, no notifications), sound servers pointed nowhere, no relays (`KRAYUMI_RELAY=off` in the current app, `Relays::Off` in the native app and `qa_peer`). |
-| `../../crates/share/examples/qa_peer.rs` | A scripted member: hosts or joins over the session's own protocol, logs every event with its CLOCK_MONOTONIC arrival, sends what the script says (unknown kinds, AI-made content, many members, a snapshot request). |
+| `../../crates/share/examples/qa_peer.rs` | A scripted member: hosts or joins over the session's own protocol, logs every event with its CLOCK_MONOTONIC arrival, sends what the script says (unknown kinds, many members, a snapshot request). |
 | `together_oracle.mjs` | The current app's `together.ts`, bundled as is, as the oracle for the native port: a seeded generator of edits (well made and broken), and what `parseEdit` and `Shared.apply` make of each. |
 
 **The current app** is the real one (Tauri + WebKitGTK, built from `dev`), driven over WebDriver
@@ -139,7 +139,7 @@ app was preferred because it exercises the canvas, the frame store and `share.rs
 PP_STUDIO=apps/studio/src-tauri/target/release/krayumi-studio \
 PP_PEER=target/release/examples/qa_peer PP_PROJECTS=<fixtures.py's folder> \
 PP_NATIVE=target/release/krayumi \
-python3 -I tools/native-qa/phase6.py /tmp/claude-1000/q6/run [scenario …]
+python3 -I tools/native-qa/phase6.py /tmp/qa/q6/run [scenario …]
 ```
 
 Measuring notes:
@@ -173,7 +173,7 @@ Scenarios (`phase6.py`; `PP_HZ` sets the headless display's rate; `name#tag` rep
 | `x-timeline-merge`, `x-first-strokes` | Timelines from several members (a layer's track from who may draw on it; a timeline right after its layer), the native app's first strokes on a blank frame. |
 | `x-join4k-*` | Joining the 4K, 20-layer project: native → native, current app → native, native → current app (after the host has shared its layers). |
 | `x-host-leaves-*`, `x-offline5`, `x-offline40`, `x-join-midstroke` | The host leaving (hand-over), a member stalled 5 s and 40 s, joining during a long stroke. |
-| `x-garbage-native`, `x-undo`, `x-groups`, `x-import4k`, `x-solo` | Edits no app may take (unknown kinds, AI-made content, broken), undo is your own, groups, a 4K picture arriving while drawing, a solo project's sockets. |
+| `x-garbage-native`, `x-undo`, `x-groups`, `x-import4k`, `x-solo` | Edits no app may take (unknown kinds, broken), undo is your own, groups, a 4K picture arriving while drawing, a solo project's sockets. |
 | `studio-*` | The current app against itself (wire, pair, eight members, garbage, revoke): the reference. |
 
 `../../apps/native/tests/phase6_peer_qa.rs` is the native engine as a member without its window

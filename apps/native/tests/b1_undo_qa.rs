@@ -12,7 +12,7 @@
 //! same forwards; then everything undone and saved: the file is the one opened.
 //!
 //! ```sh
-//! PP_B1_FIXTURES=/tmp/claude-1000/q7/fx env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
+//! PP_B1_FIXTURES=/tmp/qa/q7/fx env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
 //!   cargo test --release -p krayumi-native --test b1_undo_qa -- --include-ignored --test-threads 1
 //! ```
 //! (the test projects: tools/native-qa/b1-ref, `b1-ref make`; `b1-anim-1080` is used.)

@@ -10,7 +10,7 @@ Each heading is a GitHub milestone, and each bullet is an issue titled `Mx-Tyy �
 - **M0-T05** Create GitHub milestones, labels and issues `infra`
 
 ## M1 — "Fun" design system and mockups (≈1 week, in parallel with M2)
-- **M1-T01** Fun-theme mockup as a claude.ai Artifact: bright palette, chunky rounded shapes, playful type, a mascot (a little krayumi with goggles), bouncy micro-animations, confetti, light and dark modes `design`
+- **M1-T01** Fun-theme mockup: bright palette, chunky rounded shapes, playful type, a mascot (a little krayumi with goggles), bouncy micro-animations, confetti, light and dark modes `design`
 - **M1-T02** Mock up key screens: home/category picker, draw screen, results (score dial, overlay, tips), lesson page, progress page `design`
 - **M1-T03** Turn the approved mockup into design tokens + Svelte components in `apps/web/src/lib/ui` `design` `web`
 

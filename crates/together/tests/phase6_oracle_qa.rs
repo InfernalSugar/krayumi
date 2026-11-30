@@ -1,6 +1,6 @@
 //! Phase 6 QA: the port against the current app's own code. `tools/native-qa/together_oracle.mjs`
 //! runs the studio's `together.ts` (bundled as is) over a seeded corpus of edits (well made and
-//! broken on purpose, unknown kinds and AI-made content among them); here the same corpus goes
+//! broken on purpose, unknown kinds among them); here the same corpus goes
 //! through [`parse_edit`] and [`Shared::apply`], and every line must come out the same: the
 //! parsed edit (or dropped), whether it counted, and the shared state after it.
 //!
