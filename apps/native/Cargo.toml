@@ -27,6 +27,7 @@ cosmic-text = "0.19"
 rayon = "1"
 # project files (.ppstudio)
 krayumi-ppstudio = { path = "../../crates/ppstudio" }
+krayumi-packs = { path = "../../crates/packs" }
 serde_json = "1"
 # settings, the start page's lists
 serde = { version = "1", features = ["derive"] }
