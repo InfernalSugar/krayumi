@@ -1,7 +1,7 @@
 # ADR-0007: Sketch mode
 
 - Status: accepted and built (2026-11-19), M10-T05
-- Builds on: ADR-0002 (no AI grading), M10-T01 (layers), M10-T04 (timed modes)
+- Builds on: ADR-0002 (maths-only grading), M10-T01 (layers), M10-T04 (timed modes)
 
 ## Problem
 

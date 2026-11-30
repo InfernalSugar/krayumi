@@ -24,7 +24,7 @@ pub trait Vetter: Send + Sync + 'static {
     }
 }
 
-/// Pixabay's own flags + banned tags. Unknown AI flag counts as AI (reject).
+/// Pixabay's own flags + banned tags. An unknown generated-image flag counts as generated (reject).
 pub fn pixabay_flags_ok(hit: &Value) -> Result<(), &'static str> {
     if hit["isAiGenerated"].as_bool() != Some(false) {
         return Err("ai_generated");

@@ -40,7 +40,7 @@ Each heading is a GitHub milestone, and each bullet is an issue titled `Mx-Tyy �
 
 ## M5 — References pipeline + MVP launch (≈2 weeks) → first public prototype
 - **M5-T01** `tools/ref-importer`: Pixabay, Unsplash, Pexels, OpenGameArt (CC0/CC-BY), storing licence and attribution `content` `legal`
-- **M5-T02** Safety: the sources' SafeSearch + a manual approval queue; flag and skip AI-made images `content` `legal`
+- **M5-T02** Safety: the sources' SafeSearch + a manual approval queue; flag and skip computer-generated images `content` `legal`
 - **M5-T03** `tools/ref-annotator` + keypoint marking for the first set `content`
   ✅ Built as a dev page, `/dev/keypoints` (not a separate tool): click to add labelled points, drag, reorder, save into `content/references/<category>.json`. The first set still needs marking.
 - **M5-T04** Seed 3 categories (Real life, Animals, Anime), about 50 references each `content`

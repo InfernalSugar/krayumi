@@ -1,9 +1,9 @@
-# ADR-0002 — No AI grading or critique
+# ADR-0002 — Grading and critique from maths and rules only
 
 **Status:** Accepted (2026-11-18)
 
 ## Decision
-Scores and feedback are produced **only** by maths measurements and hand-written rules. No generative AI or vision-language models, and no learned scoring models. Optional ML pose detection is also out of scope unless this ADR is revisited.
+Scores and feedback are produced **only** by maths measurements and hand-written rules. No generative or vision-language models, and no learned scoring models. Optional learned pose detection is also out of scope unless this ADR is revisited.
 
 ## How grading works
 Each method gives a 0–1 similarity, and they are blended with per-category weights into a 1–10 score:

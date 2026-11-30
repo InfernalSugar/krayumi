@@ -1700,7 +1700,9 @@
 					<div class="report" role="group" aria-label="Report this picture">
 						<span>What’s wrong?</span>
 						<button type="button" onclick={() => report('unsafe')}>Not safe</button>
-						<button type="button" onclick={() => report('ai_made')}>Looks AI-made</button>
+						<button type="button" onclick={() => report('ai_made')}>
+							Looks computer-generated
+						</button>
 						<button type="button" onclick={() => report('not_drawable')}> Can’t draw this </button>
 						<button type="button" class="cancel" onclick={() => (reportOpen = false)}>
 							Cancel

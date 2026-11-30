@@ -51,7 +51,7 @@ impl Work {
     ///
     /// Photos and hand-drawn art carry grain, texture and pencil/ink noise,
     /// so the Laplacian (second derivative) is large next to the gradient.
-    /// Airbrushed or AI-rendered pictures are made of soft ramps and clean
+    /// Airbrushed or computer-rendered pictures are made of soft ramps and clean
     /// edges: strong gradients, very little second-derivative energy.
     /// Returns `None` for (nearly) flat images.
     pub fn hf_ratio(&self) -> Option<f32> {

@@ -7,7 +7,7 @@
 //! ```
 //!
 //! * `fetch` asks Pixabay (SafeSearch on) and adds new **candidates** to
-//!   `content/references/candidates.json`. Images flagged AI-generated, not
+//!   `content/references/candidates.json`. Images flagged as generated, not
 //!   G-rated, or low quality are skipped outright. Every candidate still needs
 //!   a person to approve it on the dev review page (`/dev/references`).
 //! * `sync` re-downloads image files for approved references and candidates
@@ -261,7 +261,7 @@ fn optimise_all() {
 /// Why a hit is rejected automatically, if it is.
 fn auto_reject(hit: &Value) -> Option<&'static str> {
     if hit["isAiGenerated"].as_bool() != Some(false) {
-        return Some("AI-generated (or unknown)");
+        return Some("computer-generated (or unknown)");
     }
     if hit["isGRated"].as_bool() != Some(true) {
         return Some("not G-rated");
@@ -296,7 +296,7 @@ fn auto_reject(hit: &Value) -> Option<&'static str> {
         "pikachu",
     ];
     if BANNED.iter().any(|b| tags.contains(b)) {
-        return Some("banned tag (AI / NSFW / franchise)");
+        return Some("banned tag (generated / NSFW / franchise)");
     }
     // the shared lists: franchise names, brands, unsafe words (ADR-0003)
     ref_filters::words::banned(&tags).map(|_| "banned word or franchise name")
@@ -716,7 +716,7 @@ mod tests {
         );
         assert!(
             auto_reject(&json!({"isGRated": true, "tags": "cat"})).is_some(),
-            "unknown AI flag is rejected"
+            "unknown generated flag is rejected"
         );
     }
 
