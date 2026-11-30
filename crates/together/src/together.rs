@@ -315,6 +315,10 @@ fn random_start() -> u64 {
     h.finish() % 100_000_000
 }
 
+/// How many times a drawing changed here is looked for on a layer before it's let go (the
+/// studio retries about every 30–50 ms: some 3 s).
+const UNPLACED_TRIES: u32 = 100;
+
 /// One app's side of drawing together.
 pub struct Together {
     /// this member's id (64 hex digits) and name
@@ -334,6 +338,10 @@ pub struct Together {
     structure: VecDeque<Later>,
     local: HashSet<u32>,
     touched: IndexSet<u32>,
+    /// drawings changed here that the canvas couldn't place on a layer yet (a stroke's new
+    /// drawing the app hasn't put on its frame when asked): tried again (see
+    /// [`Together::retry`]) so many more times, not dropped
+    unplaced: IndexMap<u32, u32>,
     synced: bool,
     buffer: Vec<(u64, String, Value)>,
     snap_seq: f64,
@@ -381,6 +389,7 @@ impl Together {
             structure: VecDeque::new(),
             local: HashSet::new(),
             touched: IndexSet::new(),
+            unplaced: IndexMap::new(),
             synced: false,
             buffer: Vec::new(),
             snap_seq: 0.0,
@@ -1824,13 +1833,20 @@ impl Together {
     /// [`Together::retry`] now and then (the studio tries every 50 ms): waiting for this
     /// app's next change could be forever, as nothing may change here.
     pub fn waiting(&self) -> bool {
-        !self.structure.is_empty() || !self.pending.is_empty()
+        !self.structure.is_empty() || !self.pending.is_empty() || !self.unplaced.is_empty()
     }
 
     /// Put in what couldn't go in yet (layer and group changes, then tiles and masks):
     /// those that can now do. Sends nothing.
     pub fn retry(&mut self, c: &mut dyn CanvasPort) {
         self.flush(c, false);
+        // drawings changed here that couldn't be placed yet: looked at again (with what
+        // else changed since)
+        if !self.unplaced.is_empty() {
+            let again: Vec<u32> = self.unplaced.keys().copied().collect();
+            self.touch(&again);
+            self.local_changed(c);
+        }
     }
 
     /// `count`: a change that keeps failing (e.g. the last layer can't go) is given up after
@@ -2014,10 +2030,23 @@ impl Together {
             }
         }
         for d in std::mem::take(&mut self.touched) {
-            if let Some(id) = c.layer_of_drawing(d)
-                && self.lid_of(id).is_some()
-            {
-                look.insert(d, id);
+            match c.layer_of_drawing(d) {
+                Some(id) if self.lid_of(id).is_some() => {
+                    self.unplaced.shift_remove(&d);
+                    look.insert(d, id);
+                }
+                Some(_) => {
+                    self.unplaced.shift_remove(&d);
+                }
+                // (not on a layer yet: the app may not have put it on its frame when asked;
+                // asked again a while, about 3 s of retries)
+                None => {
+                    let n = self.unplaced.entry(d).or_insert(0);
+                    *n += 1;
+                    if *n > UNPLACED_TRIES {
+                        self.unplaced.shift_remove(&d);
+                    }
+                }
             }
         }
         let me12 = self.me12();

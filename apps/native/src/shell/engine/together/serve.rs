@@ -37,6 +37,10 @@ pub struct Window {
     masks: HashMap<u32, Vec<u8>>,
     /// the sheet as it was after the last timeline put in or sent (to tell a change here)
     pub sheet_sig: u64,
+    /// the timeline changed here and the session's thread hasn't read it yet: a timeline
+    /// from the session meanwhile (numbered before this change, which follows it and wins
+    /// everywhere) doesn't take it away (a stroke's new drawing would go missing)
+    pub tl_pending: Option<std::time::Instant>,
     /// sound files the session has sent (to save with the project)
     sounds: HashMap<String, Arc<Vec<u8>>>,
 }
@@ -739,9 +743,22 @@ pub fn serve(e: &mut Engine, s: &mut State, r: Req) -> Resp {
                 })
                 .collect(),
         ),
-        Req::Timeline => Resp::Timeline(timeline_of(e, s)),
+        Req::Timeline => {
+            // (the change here is the session's now)
+            e.together.win.tl_pending = None;
+            Resp::Timeline(timeline_of(e, s))
+        }
         Req::SetTimeline(tl) => {
-            put_timeline(e, s, tl);
+            // (a while at most: should the change never be read, the session's own goes in)
+            let held = e
+                .together
+                .win
+                .tl_pending
+                .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2));
+            if !held {
+                e.together.win.tl_pending = None;
+                put_timeline(e, s, tl);
+            }
             Resp::Unit
         }
         Req::DrawingsOfLayer(id) => {
