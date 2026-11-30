@@ -156,6 +156,8 @@ pub enum Content {
     Notes,
     /// the exposure sheet
     Sheet,
+    /// the reference pictures
+    Reference,
 }
 
 /// The exposure sheet's column picked: the action or dialogue notes, or a layer (its index).
@@ -189,17 +191,20 @@ pub fn tabs_for(w: Workspace) -> &'static [(&'static str, Content)] {
             ("Brushes", Content::Brushes),
             ("Colour", Content::Colour),
             ("Layer", Content::Layers),
+            ("Reference", Content::Reference),
         ],
         Workspace::Animate => &[
             ("Colour", Content::Colour),
             ("Brushes", Content::Brushes),
             ("Layer", Content::Layers),
             ("Sheet", Content::Sheet),
+            ("Reference", Content::Reference),
         ],
         Workspace::Colour => &[
             ("Colour", Content::Colour),
             ("Brushes", Content::Brushes),
             ("Layer", Content::Layers),
+            ("Reference", Content::Reference),
         ],
         Workspace::Review => &[],
     }
@@ -239,6 +244,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         Content::Layers => layers(f, body, s),
         Content::Notes => notes(f, body, s),
         Content::Sheet => sheet(f, body, s),
+        Content::Reference => crate::shell::refs::panel(f, body, s),
     }
     menus(f, s);
 }

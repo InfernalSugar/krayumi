@@ -958,6 +958,21 @@ pub fn project(
         }
     }
 
+    // ---- the reference pictures, in their order (each file kept as imported) ----
+    m.references = s
+        .tooling
+        .refs
+        .pics
+        .iter()
+        .map(|r| ppstudio::RefFile {
+            name: r.name.clone(),
+            file: r.file.clone(),
+        })
+        .collect();
+    for r in &s.tooling.refs.pics {
+        p.references.insert(r.file.clone(), r.bytes.to_vec());
+    }
+
     // ---- the palettes (the native app's default one alone, unchanged, isn't written) ----
     let mut all = s.palettes.clone();
     if all.is_empty() {

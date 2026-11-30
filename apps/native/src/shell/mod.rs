@@ -19,6 +19,7 @@ pub mod layout;
 pub mod lipsync_ui;
 pub mod palettes;
 pub mod panel;
+pub mod refs;
 pub mod scenes_ui;
 #[cfg(test)]
 mod screens_tests;

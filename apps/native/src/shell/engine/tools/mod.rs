@@ -293,6 +293,8 @@ pub struct ToolsUi {
     /// Edit Shape: the last snapped shape's handles (its corners, or a circle's middle and
     /// axes), to drag
     pub shape_handles: Vec<(f32, f32)>,
+    /// the project's reference pictures and how the one showing is viewed
+    pub refs: crate::shell::refs::Refs,
     /// a text (or line) layer something was about to paint on: asked whether to make it
     /// plain pixels first (its id)
     pub rasterize_ask: Option<u32>,
@@ -304,6 +306,7 @@ impl Default for ToolsUi {
             outline: Vec::new(),
             stamp_view: Vec::new(),
             shape_handles: Vec::new(),
+            refs: Default::default(),
             selection: None,
             marquee: None,
             lasso: Vec::new(),

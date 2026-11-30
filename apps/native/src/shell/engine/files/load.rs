@@ -546,6 +546,16 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
                 .push((f.family.clone(), f.file.clone(), bytes));
         }
     }
+    // the reference pictures the project keeps (to draw from: never part of the drawing)
+    s.tooling.refs = Default::default();
+    for r in &m.references {
+        let Ok(bytes) = o.entry(&format!("references/{}", r.file), ppstudio::REFERENCE_MAX) else {
+            continue;
+        };
+        if let Some(p) = crate::shell::refs::read(&r.name, Some(&r.file), bytes) {
+            s.tooling.refs.pics.push(p);
+        }
+    }
     e.painter.clear_history();
     times.setup_ms = t.elapsed().as_secs_f64() * 1e3;
 

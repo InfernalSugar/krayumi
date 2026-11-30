@@ -1685,3 +1685,70 @@ fn a_starter_opens_as_an_untitled_copy() {
     crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
     crate::packs::reload();
 }
+
+/// Reference pictures are kept in the project (`references/<file>`, the manifest's list, as
+/// imported), in order; a picture added twice is kept once; removing one leaves it out.
+#[test]
+fn reference_pictures_are_kept_in_the_project() {
+    let d = dir("refs");
+    let path = d.join("chase.ppstudio");
+    web_project(&path);
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path));
+    let png = |seed: u32| {
+        let (w, h) = (40u32, 30u32);
+        let mut out = Vec::new();
+        let img = image::RgbaImage::from_raw(w, h, picture(w, h, seed)).unwrap();
+        img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let (a, b) = (png(1), png(2));
+    s.tooling.refs.add("model sheet.png", a.clone()).unwrap();
+    s.tooling.refs.add("pose.png", b.clone()).unwrap();
+    s.tooling.refs.add("again.png", a.clone()).unwrap();
+    assert_eq!(
+        s.tooling.refs.pics.len(),
+        2,
+        "the same picture is kept once"
+    );
+    assert!(
+        s.tooling
+            .refs
+            .add("notes.txt", b"not a picture".to_vec())
+            .is_err()
+    );
+    let out = d.join("with refs.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let back = Project::open(&out).unwrap();
+    let names: Vec<&str> = back
+        .manifest
+        .references
+        .iter()
+        .map(|r| r.name.as_str())
+        .collect();
+    assert_eq!(names, ["model sheet.png", "pose.png"]);
+    assert_eq!(back.references[&back.manifest.references[0].file], a);
+    // opened again: both there, in order
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out));
+    let got: Vec<&str> = s2
+        .tooling
+        .refs
+        .pics
+        .iter()
+        .map(|r| r.name.as_str())
+        .collect();
+    assert_eq!(got, ["model sheet.png", "pose.png"]);
+    assert_eq!(
+        (s2.tooling.refs.pics[1].w, s2.tooling.refs.pics[1].h),
+        (40, 30)
+    );
+    // one removed, saved: left out
+    s2.tooling.refs.pics.remove(0);
+    let out2 = d.join("one ref.ppstudio");
+    assert!(save_to(&mut e2, &mut s2, &out2));
+    let back = Project::open(&out2).unwrap();
+    assert_eq!(back.manifest.references.len(), 1);
+    assert_eq!(back.manifest.references[0].name, "pose.png");
+}

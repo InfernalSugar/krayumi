@@ -433,7 +433,7 @@ pub fn move_handle(s: &EditShape, i: usize, p: Pt, shift: bool) -> EditShape {
                 *c = q;
                 return out;
             }
-            let r = (((q[0] - c[0]).hypot(q[1] - c[1])) as f64).max(2.0);
+            let r = (q[0] - c[0]).hypot(q[1] - c[1]).max(2.0);
             if i == 1 {
                 let p2 = if shift { snap_angle(pt(*c), p) } else { p };
                 *theta = ((p2.1 as f64 - c[1]).atan2(p2.0 as f64 - c[0])) as f64;

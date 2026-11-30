@@ -168,6 +168,7 @@ enum Asking {
     Import,
     /// a model sheet whose flat colours make a palette
     PalettePicture,
+    Reference,
     /// a font file for texts
     Font,
     /// sound files to add on the frame shown
@@ -199,6 +200,8 @@ type FlatColours = Result<(String, Vec<[u8; 3]>), String>;
 
 /// The panel's "Palette from a picture…": a model sheet's flat colours as a new palette.
 pub const PALETTE_PICTURE: &str = "Palette: from picture";
+/// The Reference tab's Add…: a picture to draw from, kept in the project.
+pub const REF_ADD: &str = "Reference: add";
 
 /// The sheet and settings as last saved (unsaved changes: they differ, or the painter's
 /// history moved).
@@ -510,7 +513,11 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     let item = match a {
         Action::File(item) => item,
         Action::Other(n)
-            if n == PALETTE_PICTURE || n == IMPORT_FONT || n == ADD_SOUND || n == "Film: make" =>
+            if n == PALETTE_PICTURE
+                || n == IMPORT_FONT
+                || n == ADD_SOUND
+                || n == REF_ADD
+                || n == "Film: make" =>
         {
             n
         }
@@ -679,6 +686,23 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                     )],
                 });
                 e.files.dialog = Some((Asking::Font, a));
+            }
+        }
+        REF_ADD => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "A picture to draw from (kept in the project, never in the drawing)"
+                        .into(),
+                    save: false,
+                    name: None,
+                    filters: vec![(
+                        "Pictures".into(),
+                        ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif", "*.bmp"]
+                            .map(String::from)
+                            .to_vec(),
+                    )],
+                });
+                e.files.dialog = Some((Asking::Reference, a));
             }
         }
         PALETTE_PICTURE => {
@@ -1614,6 +1638,18 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 }
                 Err(err) => s.project.note = format!("Couldn’t read that font: {err}"),
             },
+            (Asking::Reference, Some(p)) => {
+                let name = p
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                match std::fs::read(&p) {
+                    Ok(bytes) => match s.tooling.refs.add(&name, bytes) {
+                        Ok(()) => s.project.unsaved = true,
+                        Err(why) => s.project.note = why,
+                    },
+                    Err(err) => s.project.note = format!("Couldn’t read {name}: {err}"),
+                }
+            }
             (Asking::PalettePicture, Some(p)) => {
                 e.files.palette_reading = Some(listing::Pending::start(move || {
                     let (name, w, h, rgba) = read_picture(&p, 4096, 4096)?;
