@@ -274,6 +274,8 @@ pub struct UndoSurface {
     /// have been handed out
     gpu: Option<Vec<Recorded>>,
     gpu_sent: usize,
+    /// which of the stroke's pens draws now (its smudge bucket, on the GPU)
+    pub(crate) pen: u32,
 }
 
 /// What may have changed since a save last asked ([`Painter::take_since_save`]): tiles of
@@ -285,6 +287,17 @@ pub(crate) struct Recorded {
     pub(crate) dab: hokusai::Dab,
     pub(crate) style: Option<std::sync::Arc<texture::DabStyle>>,
     pub(crate) heading: Option<f32>,
+    /// a smudging dab whose smudging the GPU does (see [`gpu_dabs`])
+    pub(crate) smudge: Option<Box<Smudged>>,
+}
+
+/// A smudging dab's smudging, the pen that drew it (each keeps its own bucket: symmetry's
+/// copies, strands), and whether it paints (a strand's tip, or a piece of a stroke, smudges
+/// without painting).
+pub(crate) struct Smudged {
+    pub(crate) op: hokusai::surface::SmudgeOp,
+    pub(crate) pen: u32,
+    pub(crate) paints: bool,
 }
 
 impl UndoSurface {
@@ -385,44 +398,90 @@ impl TiledSurface for UndoSurface {
     /// libmypaint's dab, then (with a texture) each pixel's change scaled by
     /// how much the grain / tip / dual brush lets through there.
     fn draw_dab(&mut self, dab: &hokusai::Dab) -> bool {
+        self.take_dab(dab, None)
+    }
+
+    /// The GPU paints this stroke: it does the smudging too.
+    fn defers_smudge(&self) -> bool {
+        self.gpu.is_some()
+    }
+
+    fn draw_smudged_dab(&mut self, dab: &hokusai::Dab, op: hokusai::surface::SmudgeOp) -> bool {
+        self.take_dab(dab, Some(op))
+    }
+
+    fn pigment_positions(
+        &self,
+        x: f32,
+        y: f32,
+        radius: f32,
+    ) -> Vec<hokusai::brushmodes::PigmentSample> {
+        if self.fixed_sampling {
+            hokusai::brushmodes::reset_get_color_rng();
+        }
+        hokusai::brushmodes::pigment_positions(x, y, radius)
+    }
+}
+
+impl UndoSurface {
+    /// A dab (tapered, a piece of a stroke, a redraw's area: see the fields), drawn, kept,
+    /// or (a GPU stroke) recorded. A smudging dab the GPU smudges is recorded even when it
+    /// paints nothing: its smudging still happens.
+    fn take_dab(&mut self, dab: &hokusai::Dab, smudge: Option<hokusai::surface::SmudgeOp>) -> bool {
+        let pen = self.pen;
+        let mut paints = true;
         let tapered;
         let dab = match self.taper {
             Some(t) => {
                 let k = t.at(dab.x, dab.y);
                 // (the very tips: nothing, and not counted as a dab)
                 if k < 0.03 {
-                    return false;
+                    paints = false;
+                    dab
+                } else {
+                    tapered = hokusai::Dab {
+                        radius: dab.radius * k,
+                        opaque: dab.opaque * (0.4 + 0.6 * k),
+                        ..*dab
+                    };
+                    &tapered
                 }
-                tapered = hokusai::Dab {
-                    radius: dab.radius * k,
-                    opaque: dab.opaque * (0.4 + 0.6 * k),
-                    ..*dab
-                };
-                &tapered
             }
             None => dab,
         };
-        if let Some(p) = self.probe.as_mut() {
-            p.extend([dab.x, dab.y, dab.radius]);
-            return false;
-        }
-        if let Some((from, to)) = self.span {
-            let k = self.dab_no;
-            self.dab_no += 1;
-            if k < from || k >= to {
+        if paints {
+            if let Some(p) = self.probe.as_mut() {
+                p.extend([dab.x, dab.y, dab.radius]);
                 return false;
             }
+            if let Some((from, to)) = self.span {
+                let k = self.dab_no;
+                self.dab_no += 1;
+                if k < from || k >= to {
+                    paints = false;
+                }
+            }
         }
-        if let Some(only) = &self.only
+        if paints
+            && let Some(only) = &self.only
             && !only.touches(dab)
         {
+            paints = false;
+        }
+        let smudge = smudge
+            .filter(|_| self.gpu.is_some())
+            .map(|op| Box::new(Smudged { op, pen, paints }));
+        if !paints && smudge.is_none() {
             return false;
         }
-        if let Some(rec) = self.record.as_mut() {
+        if smudge.is_none()
+            && let Some(rec) = self.record.as_mut()
+        {
             rec.push(Recorded {
                 dab: *dab,
                 style: self.style.clone(),
                 heading: self.heading,
+                smudge: None,
             });
             return true;
         }
@@ -431,10 +490,11 @@ impl TiledSurface for UndoSurface {
                 dab: *dab,
                 style: self.style.clone(),
                 heading: self.heading,
+                smudge,
             });
             return true;
         }
-        self.paint(dab)
+        paints && self.paint(dab)
     }
 }
 
@@ -749,6 +809,7 @@ impl Clone for UndoSurface {
             record: None,
             gpu: None,
             gpu_sent: 0,
+            pen: 0,
         }
     }
 }
@@ -1016,6 +1077,8 @@ pub struct Painter {
     /// been looked at for that yet
     gpu_strokes: bool,
     gpu_decided: bool,
+    /// the GPU smudges too
+    gpu_smudge: bool,
 }
 
 impl Painter {
@@ -1078,6 +1141,7 @@ impl Painter {
             base_changed: HashMap::new(),
             gpu_strokes: false,
             gpu_decided: false,
+            gpu_smudge: true,
         }
     }
 
@@ -2402,6 +2466,7 @@ impl Painter {
                 let mut pens = self.strand_pens.iter_mut();
                 if let Some(pen) = pens.next() {
                     let p = [x, y, pressure, xtilt, ytilt, dtime as f32];
+                    l.surface.pen = 0;
                     pen.stroke_to(b, &mut l.surface, &p);
                 }
                 for (k, (pen, (mx, my))) in pens.zip(copies).enumerate() {
@@ -2409,9 +2474,11 @@ impl Painter {
                         l.surface.heading = pen_heading(&mut self.pen_last, k + 1, mx, my);
                     }
                     let p = [mx, my, pressure, 0.0, 0.0, dtime as f32];
+                    l.surface.pen = (k + 1) as u32 * STRAND_PENS;
                     pen.stroke_to(b, &mut l.surface, &p);
                 }
             } else {
+                l.surface.pen = 0;
                 b.stroke_to(
                     &mut self.state,
                     &mut l.surface,
@@ -2430,6 +2497,7 @@ impl Painter {
                     if turns {
                         l.surface.heading = pen_heading(&mut self.pen_last, k + 1, mx, my);
                     }
+                    l.surface.pen = (k + 1) as u32 * STRAND_PENS;
                     b.stroke_to(st, &mut l.surface, mx, my, pressure, 0.0, 0.0, dtime);
                 }
             }
@@ -2521,14 +2589,18 @@ impl Painter {
                 // the stamp, put down once (the drag sized and turned it)
                 stamp_dabs(&mut l.surface, b, from, to, &stamp_copies);
             } else if self.strand_pens.is_empty() {
+                l.surface.pen = 0;
                 b.finish_stroke(&mut self.state, &mut l.surface);
-                for st in self.sym_states.iter_mut() {
+                for (k, st) in self.sym_states.iter_mut().enumerate() {
+                    l.surface.pen = (k + 1) as u32 * STRAND_PENS;
                     b.finish_stroke(st, &mut l.surface);
                 }
             }
-            for pen in self.strand_pens.iter_mut() {
+            for (k, pen) in self.strand_pens.iter_mut().enumerate() {
+                l.surface.pen = k as u32 * STRAND_PENS;
                 pen.finish(b, &mut l.surface);
             }
+            l.surface.pen = 0;
             if let Some(all) = l.surface.gpu.take() {
                 let sent = l.surface.gpu_sent.min(all.len());
                 l.surface.gpu_sent = 0;
@@ -2632,6 +2704,12 @@ impl Painter {
         self.gpu_strokes = on;
     }
 
+    /// Whether strokes that smudge can be the GPU's (its smudging pass needs big
+    /// workgroups).
+    pub fn set_gpu_smudge(&mut self, on: bool) {
+        self.gpu_smudge = on;
+    }
+
     /// Whether the stroke in progress is the GPU's.
     pub fn stroke_on_gpu(&self) -> bool {
         self.stroking.is_some_and(|id| {
@@ -2654,12 +2732,17 @@ impl Painter {
             return false;
         };
         let smudge = brush.get(BrushSetting::Smudge);
-        l.surface.clone.is_none()
+        let smudges = smudge.base_value != 0.0 || !smudge.inputs.is_empty();
+        // (a smudging read wider than this: the GPU reads it a dab at a time on one of its
+        // cores, slower than the painter's on all of its own)
+        let read = (brush.get(BrushSetting::Radius).base_value
+            + brush.get(BrushSetting::SmudgeRadiusLog).base_value)
+            .exp();
+        (!smudges || (self.gpu_smudge && read <= GPU_SMUDGE_READ))
+            && l.surface.clone.is_none()
             && !l.editing_mask
             && !l.props.style.any()
             && l.props.adjust.is_none()
-            && smudge.base_value == 0.0
-            && smudge.inputs.is_empty()
     }
 
     /// The GPU stroke's dabs worked out since the last call (None: no GPU stroke, or none).
@@ -6893,6 +6976,13 @@ fn box_blur_line(src: &[f32], dst: &mut [f32], w: usize, h: usize, r: usize, hor
 }
 
 /// Premultiplied blend from `a` (t = 0) to `b` (t = 1): soft selections.
+/// The widest smudging read (radius, px) a GPU stroke takes.
+const GPU_SMUDGE_READ: f32 = 320.0;
+
+/// Pens a strand stroke may have (each strand its own, numbered from its symmetry copy's
+/// `k * STRAND_PENS`).
+pub(crate) const STRAND_PENS: u32 = 64;
+
 /// Tiles a GPU stroke painted, read back: each position and its pixels (None: nothing).
 pub type GpuTiles = Vec<((i32, i32), Option<Box<TilePixels>>)>;
 
@@ -6936,9 +7026,7 @@ fn gpu_land(
     (w, h): (u32, u32),
 ) {
     let Some(tiles) = tiles else {
-        for r in all {
-            s.lay(r);
-        }
+        lay_all(s, all);
         return;
     };
     let (tw, th) = (
@@ -6970,10 +7058,16 @@ fn gpu_land(
             .collect(),
         ..UndoSurface::default()
     };
-    for r in all {
-        let (x0, y0, x1, y1) = dab_keys(&r.dab);
-        if (y0..=y1).any(|y| (x0..=x1).any(|x| off.contains(&(x, y)))) {
-            scratch.lay(r);
+    // (a smudging stroke's dabs take their colour from the canvas the GPU has, which is the
+    // canvas only: off it, nothing is painted)
+    if all.iter().any(|r| r.smudge.is_some()) {
+        return;
+    } else {
+        for r in all {
+            let (x0, y0, x1, y1) = dab_keys(&r.dab);
+            if (y0..=y1).any(|y| (x0..=x1).any(|x| off.contains(&(x, y)))) {
+                scratch.lay(r);
+            }
         }
     }
     for k in off {
@@ -6983,6 +7077,53 @@ fn gpu_land(
         if let Some(t) = scratch.tiles.remove(&k) {
             s.tiles.insert(k, t);
         }
+    }
+}
+
+/// A GPU stroke's dabs painted here instead, in order: a smudging one smudges as the GPU
+/// would (its pen's bucket, the canvas read here).
+fn lay_all(s: &mut UndoSurface, all: &[Recorded]) {
+    let mut buckets: HashMap<u32, gpu_dabs::Bucket> = HashMap::new();
+    for r in all {
+        let Some(sm) = &r.smudge else {
+            s.lay(r);
+            continue;
+        };
+        let op = &sm.op;
+        let b = buckets.entry(sm.pen).or_default();
+        let read = || {
+            if op.sample_paint > 0.0 {
+                let px: Vec<([u16; 4], u32)> = op
+                    .pigment
+                    .iter()
+                    .map(|&(tx, ty, lx, ly, m)| {
+                        let p = s
+                            .tiles
+                            .get(&(tx, ty))
+                            .map_or([0; 4], |t| t[ly as usize][lx as usize]);
+                        (p, m)
+                    })
+                    .collect();
+                hokusai::brushmodes::pigment_mix(&px, op.sample_paint)
+            } else {
+                hokusai::brushmodes::get_color_default(s, op.at.0, op.at.1, op.radius)
+            }
+        };
+        let res = gpu_dabs::smudge_colour(b, op, read);
+        let Some((rgb, alpha_eraser)) = res else {
+            continue;
+        };
+        if !sm.paints {
+            continue;
+        }
+        let dab = hokusai::Dab {
+            color: hokusai::color::RgbaF32::new(rgb[0], rgb[1], rgb[2], 1.0),
+            alpha_eraser,
+            ..r.dab
+        };
+        s.style = r.style.clone();
+        s.heading = r.heading;
+        s.paint(&dab);
     }
 }
 

@@ -20,8 +20,8 @@ use crate::state::{State, Tool};
 /// A layer's tiles: each position and its pixels, row by row.
 type Tiles = Vec<((i32, i32), Vec<[u16; 4]>)>;
 
-const W: u32 = 500;
-const H: u32 = 300;
+const W: u32 = 1000;
+const H: u32 = 600;
 
 fn gpu() -> Option<Rc<Gpu>> {
     match Gpu::new() {
@@ -72,13 +72,22 @@ fn frame(e: &mut Engine, s: &State) {
     comp.composite_pending(&link.gpu).unwrap();
 }
 
+thread_local! {
+    /// where test strokes start (x): off the canvas's left edge, unless a test says
+    static START: std::cell::Cell<f32> = const { std::cell::Cell::new(-30.0) };
+    /// how far test strokes go (x)
+    static LEN: std::cell::Cell<f32> = const { std::cell::Cell::new(W as f32 + 10.0) };
+    /// how many samples test strokes have
+    static STEPS: std::cell::Cell<u32> = const { std::cell::Cell::new(140) };
+}
+
 /// A stroke across the canvas and off its left edge: waves, pressure rising and falling,
 /// the pen tilting; a frame made every few samples, as the pen's samples come.
 fn stroke(e: &mut Engine, s: &State, y: f32, frames_too: bool) {
-    let n = 140;
+    let n = STEPS.with(|c| c.get());
     let at = |i: u32| {
         let u = i as f32 / (n - 1) as f32;
-        let x = -30.0 + u * (W as f32 + 10.0);
+        let x = START.with(|c| c.get()) + u * LEN.with(|c| c.get());
         let yy = y + (u * 9.0).sin() * 40.0;
         let p = 0.15 + 0.8 * (u * std::f32::consts::PI).sin();
         (x, yy, p, ((u * 4.0).sin() * 0.5, 0.3))
@@ -107,6 +116,17 @@ fn tiles(e: &Engine) -> Tiles {
         .collect();
     t.sort_by_key(|x| x.0);
     t
+}
+
+/// Whether paint reaches the canvas's edge (or beyond).
+fn at_edge(t: &Tiles) -> bool {
+    let (w, h) = (W as i32, H as i32);
+    t.iter().any(|((tx, ty), px)| {
+        px.iter().enumerate().any(|(i, p)| {
+            let (x, y) = (tx * 64 + (i % 64) as i32, ty * 64 + (i / 64) as i32);
+            p[3] > 0 && (x <= 0 || y <= 0 || x >= w - 1 || y >= h - 1)
+        })
+    })
 }
 
 /// How far apart: the most a channel differs (fix15), and how many pixels differ by more
@@ -141,9 +161,30 @@ fn apart(a: &Tiles, b: &Tiles) -> (u16, usize, usize) {
 /// A brush's stroke both ways: (CPU tiles, GPU tiles, CPU ms, GPU ms: the engine's time for
 /// the stroke, frames apart).
 fn both(g: &Rc<Gpu>, id: &str, eraser_over: bool) -> (Tiles, Tiles, f64, f64) {
+    both_at(g, id, eraser_over, None)
+}
+
+/// [`both`] with the brush at `size` times its size (None: as picked, or `SIZE`).
+fn both_at(
+    g: &Rc<Gpu>,
+    id: &str,
+    eraser_over: bool,
+    size: Option<f32>,
+) -> (Tiles, Tiles, f64, f64) {
     let run = |gpu: Option<&Rc<Gpu>>| {
+        // (smudging brushes' random reads: the same each time)
+        hokusai::brushmodes::reset_get_color_rng();
         let (mut e, mut s) = engine(gpu);
         brushes::pick(&mut s, id);
+        if let Some(k) = std::env::var("SIZE")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+        {
+            s.brush_scale = k;
+        }
+        if let Some(k) = size {
+            s.brush_scale *= k;
+        }
         let t = Instant::now();
         stroke(&mut e, &s, H as f32 * 0.5, false);
         if eraser_over {
@@ -163,6 +204,7 @@ fn both(g: &Rc<Gpu>, id: &str, eraser_over: bool) -> (Tiles, Tiles, f64, f64) {
 /// canvas with a generator that carries on from stroke to stroke: not repeatable).
 fn repeatable(id: &str) -> bool {
     let run = || {
+        hokusai::brushmodes::reset_get_color_rng();
         let (mut e, mut s) = engine(None);
         brushes::pick(&mut s, id);
         stroke(&mut e, &s, H as f32 * 0.5, false);
@@ -208,6 +250,8 @@ fn the_gpu_shows_the_stroke_while_it_is_painted_and_undo_takes_it_back() {
     let Some(g) = gpu() else { return };
     let (mut e, s) = engine(Some(&g));
     stroke(&mut e, &s, 150.0, true);
+    // (the next frame: tiles new to the drawing are shown from it on)
+    frame(&mut e, &s);
     assert!(!tiles(&e).is_empty(), "the stroke landed in the painter");
     // the GPU's picture is the painter's
     let link = e.gpu_link.clone().unwrap();
@@ -255,18 +299,43 @@ fn the_gpu_shows_the_stroke_while_it_is_painted_and_undo_takes_it_back() {
 #[ignore = "every brush in the library: a few minutes"]
 fn every_library_brush_paints_the_same_on_the_gpu() {
     let Some(g) = gpu() else { return };
-    let only = std::env::var("KRAYUMI_BRUSHES").ok();
+    // (inside the canvas, the brush's reach too: smudging reads what's there, and paint off
+    // the canvas is the painter's only)
+    START.with(|c| c.set(250.0));
+    LEN.with(|c| c.set(500.0));
+    let only: Option<Vec<String>> = std::env::var("KRAYUMI_BRUSHES")
+        .ok()
+        .map(|v| v.split(',').map(String::from).collect());
+    if let Some(x) = std::env::var("START").ok().and_then(|v| v.parse().ok()) {
+        START.with(|c| c.set(x));
+    }
+    if let Some(n) = std::env::var("STEPS").ok().and_then(|v| v.parse().ok()) {
+        STEPS.with(|c| c.set(n));
+    }
     let mut bad = Vec::new();
     let (mut cpu_ms, mut gpu_ms) = (0.0, 0.0);
     let mut worst: Vec<(f64, String)> = Vec::new();
     let (mut n, mut unrepeatable) = (0, 0);
     for b in brushes::BRUSHES {
-        if only.as_deref().is_some_and(|o| !b.id.contains(o)) {
+        if only
+            .as_ref()
+            .is_some_and(|o| !o.iter().any(|x| b.id.contains(x.as_str())))
+        {
             continue;
         }
-        let (c, gp, cms, gms) = both(&g, b.id, false);
-        let (most, over, painted) = apart(&c, &gp);
+        let (mut c, mut gp, cms, gms) = both(&g, b.id, false);
+        let (mut most, mut over, mut painted) = apart(&c, &gp);
         n += 1;
+        // (paint up to the canvas's edge: smudging there reads paint off the canvas, which
+        // the painter keeps and the GPU doesn't have; again at half the size)
+        if over * 1000 > painted.max(1) && at_edge(&c) {
+            eprintln!(
+                "  {}: reaches the canvas's edge, again at half the size",
+                b.id
+            );
+            (c, gp, _, _) = both_at(&g, b.id, false, Some(0.5));
+            (most, over, painted) = apart(&c, &gp);
+        }
         if over * 1000 > painted.max(1) && !repeatable(b.id) {
             eprintln!(
                 "  {}: the painter doesn't paint it the same twice (left out)",

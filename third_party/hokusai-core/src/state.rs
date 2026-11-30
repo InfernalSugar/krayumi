@@ -140,6 +140,9 @@ pub struct BrushState {
     pub prev_col_b: f32,
     pub prev_col_a: f32,
     pub prev_col_recentness: f32,
+    /// (Krayumi) the stroke began again since the last smudging dab handed to a surface that
+    /// keeps the bucket ([`crate::surface::SmudgeOp::reset`])
+    pub smudge_reset: bool,
 
     pub rng: BrushRng,
 
@@ -223,6 +226,7 @@ impl BrushState {
             prev_col_b: 0.0,
             prev_col_a: 0.0,
             prev_col_recentness: 0.0,
+            smudge_reset: true,
             rng: BrushRng::new(seed),
             last_pressure: 0.0,
             random_input: 0.0,

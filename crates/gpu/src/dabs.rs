@@ -23,6 +23,16 @@ const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/dabs.spv"));
 /// A dab's words (see `shaders/dabs.wgsl`).
 pub const DAB_WORDS: usize = 40;
 
+/// A smudging dab's smudging's words (the shader's `SMUDGE_WORDS`).
+pub const SMUDGE_WORDS: usize = 24;
+
+/// Where a dab names its smudging, and a smudging names its first pigment pixel (words).
+pub(crate) const D_SMUDGE: usize = 34;
+pub(crate) const S_FIRST: usize = 5;
+
+/// Pens whose smudge buckets are kept (a stroke's symmetry copies times its strands).
+const PENS: usize = 4096;
+
 /// Where a dab's first dual-tip stamp is (a word of the dab), numbered within the stamps it
 /// was painted with.
 pub(crate) const STAMP_FIRST: usize = 29;
@@ -43,11 +53,18 @@ pub(crate) struct Pending {
     pub(crate) tile_at: HashMap<u32, usize>,
     /// slots new to this source: cleared before anything's painted
     pub(crate) clear: Vec<u32>,
+    /// smudging dabs' smudging and the pixels their pigment reads take; and the source
+    /// they're on (smudging dabs are painted one after another, by the `smudge` pass)
+    pub(crate) smudge: Vec<[u32; SMUDGE_WORDS]>,
+    pub(crate) samples: Vec<[u32; 4]>,
+    pub(crate) seq: Option<u64>,
+    /// the source the dabs waiting are for
+    pub(crate) source: Option<u64>,
 }
 
 impl Pending {
     pub(crate) fn is_empty(&self) -> bool {
-        self.tiles.is_empty() && self.clear.is_empty()
+        self.tiles.is_empty() && self.clear.is_empty() && self.seq.is_none()
     }
 }
 
@@ -57,10 +74,13 @@ pub(crate) struct Dabs {
     set_layout: vk::DescriptorSetLayout,
     layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
+    /// the `smudge` pass (none on a GPU whose workgroups can't be 1024 invocations)
+    smudge: Option<vk::Pipeline>,
     pool: vk::DescriptorPool,
     set: vk::DescriptorSet,
-    /// jobs, list, dabs, pictures, stamps (host-visible, grown as needed)
-    bufs: [Buf; 5],
+    /// jobs, list, dabs, pictures, stamps, smudging, pigment pixels, buckets, the smudge
+    /// pass's dabs and tiles (host-visible, grown as needed)
+    bufs: [Buf; 9],
     /// the atlas the set points at
     atlas: vk::Buffer,
     /// the pictures: id → (number, w, h, bytes); the buffer's copy is made again when one
@@ -80,14 +100,22 @@ impl Dabs {
             Buf::new(gpu, (DAB_WORDS * 4 * 256) as u64, storage, true)?,
             Buf::new(gpu, 4096, storage, true)?,
             Buf::new(gpu, 4096, storage, true)?,
+            Buf::new(gpu, 4096, storage, true)?,
+            Buf::new(gpu, 4096, storage, true)?,
+            Buf::new(gpu, (PENS * 8 * 4) as u64, storage, true)?,
+            Buf::new(gpu, 4096, storage, true)?,
         ];
+        // (every bucket empty to begin with)
+        unsafe {
+            std::ptr::write_bytes(bufs[7].ptr as *mut u8, 0, PENS * 8 * 4);
+        }
         unsafe {
             let words = ash::util::read_spv(&mut std::io::Cursor::new(SPIRV))
                 .map_err(|_| Error::Missing("the dabs shader"))?;
             let module = d
                 .create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&words), None)
                 .ctx("vkCreateShaderModule")?;
-            let bindings: Vec<_> = (0..6)
+            let bindings: Vec<_> = (0..10)
                 .map(|b| {
                     vk::DescriptorSetLayoutBinding::default()
                         .binding(b)
@@ -109,23 +137,34 @@ impl Dabs {
                     None,
                 )
                 .ctx("vkCreatePipelineLayout")?;
-            let stage = vk::PipelineShaderStageCreateInfo::default()
-                .stage(vk::ShaderStageFlags::COMPUTE)
-                .module(module)
-                .name(c"main");
-            let pipeline = d
-                .create_compute_pipelines(
+            let make = |entry: &std::ffi::CStr| {
+                let stage = vk::PipelineShaderStageCreateInfo::default()
+                    .stage(vk::ShaderStageFlags::COMPUTE)
+                    .module(module)
+                    .name(entry);
+                d.create_compute_pipelines(
                     vk::PipelineCache::null(),
                     &[vk::ComputePipelineCreateInfo::default()
                         .stage(stage)
                         .layout(layout)],
                     None,
                 )
-                .map_err(|(_, e)| Error::Vk("vkCreateComputePipelines", e))?[0];
+                .map(|p| p[0])
+                .map_err(|(_, e)| Error::Vk("vkCreateComputePipelines", e))
+            };
+            let pipeline = make(c"main")?;
+            let limits = gpu
+                .instance
+                .get_physical_device_properties(gpu.physical)
+                .limits;
+            let smudge = (limits.max_compute_work_group_invocations >= 1024
+                && limits.max_compute_work_group_size[0] >= 1024)
+                .then(|| make(c"smudge"))
+                .transpose()?;
             d.destroy_shader_module(module, None);
             let sizes = [vk::DescriptorPoolSize {
                 ty: vk::DescriptorType::STORAGE_BUFFER,
-                descriptor_count: 6,
+                descriptor_count: 10,
             }];
             let pool = d
                 .create_descriptor_pool(
@@ -147,6 +186,7 @@ impl Dabs {
                 set_layout,
                 layout,
                 pipeline,
+                smudge,
                 pool,
                 set,
                 bufs,
@@ -156,7 +196,7 @@ impl Dabs {
                 pending: Pending::default(),
             };
             me.bind_atlas(atlas);
-            for k in 0..5 {
+            for k in 0..9 {
                 me.bind(k);
             }
             Ok(me)
@@ -208,6 +248,11 @@ impl Dabs {
         (self.pictures.len() - 1) as u32
     }
 
+    /// Whether smudging dabs can be painted here.
+    pub(crate) fn smudges(&self) -> bool {
+        self.smudge.is_some()
+    }
+
     /// Whether `numbers` still name the pictures they did (none was dropped meanwhile).
     pub(crate) fn picture_is(&self, n: u32, id: u64) -> bool {
         self.pictures.get(n as usize).is_some_and(|p| p.0 == id)
@@ -215,7 +260,7 @@ impl Dabs {
 
     /// The buffers made big enough for what's pending (before it's recorded, which can't
     /// make buffers).
-    pub(crate) fn reserve(&mut self, gpu: &Gpu) -> Result<()> {
+    pub(crate) fn reserve(&mut self, gpu: &Gpu, ntiles: usize) -> Result<()> {
         let p = &self.pending;
         let list_len: usize = p.tiles.iter().map(|t| t.2.len()).sum();
         let sizes = [
@@ -228,6 +273,10 @@ impl Dabs {
                 ((head + bytes.div_ceil(4) + 1) * 4) as u64
             },
             (p.stamps.len().max(1) * 12) as u64,
+            (p.smudge.len().max(1) * SMUDGE_WORDS * 4) as u64,
+            (p.samples.len().max(1) * 16) as u64,
+            (PENS * 8 * 4) as u64,
+            (4 + ntiles) as u64 * 4,
         ];
         for (k, bytes) in sizes.into_iter().enumerate() {
             if self.bufs[k].size < bytes {
@@ -257,6 +306,7 @@ impl Dabs {
         d: &ash::Device,
         cmd: vk::CommandBuffer,
         atlas: &Buf,
+        seq_slots: Option<(&[u32], u32, u32)>,
     ) -> bool {
         if self.pending.is_empty() {
             return false;
@@ -311,7 +361,33 @@ impl Dabs {
                 self.bufs[4].ptr as *mut f32,
                 p.stamps.len() * 3,
             );
+            std::ptr::copy_nonoverlapping(
+                p.smudge.as_ptr() as *const u32,
+                self.bufs[5].ptr as *mut u32,
+                p.smudge.len() * SMUDGE_WORDS,
+            );
+            std::ptr::copy_nonoverlapping(
+                p.samples.as_ptr() as *const u32,
+                self.bufs[6].ptr as *mut u32,
+                p.samples.len() * 4,
+            );
         }
+        // the smudge pass: every dab in order, on the source's tiles
+        let seq = match (p.seq, seq_slots) {
+            (Some(_), Some((slots, tx, ty))) => {
+                // SAFETY: made big enough by `reserve` (4 words and every tile)
+                unsafe {
+                    let w = self.bufs[8].ptr as *mut u32;
+                    *w = p.dabs.len() as u32;
+                    *w.add(1) = 0;
+                    *w.add(2) = tx;
+                    *w.add(3) = ty;
+                    std::ptr::copy_nonoverlapping(slots.as_ptr(), w.add(4), slots.len());
+                }
+                true
+            }
+            _ => false,
+        };
         let barrier = |src: vk::AccessFlags, dst: vk::AccessFlags, from, to| unsafe {
             d.cmd_pipeline_barrier(
                 cmd,
@@ -354,7 +430,20 @@ impl Dabs {
                 vk::PipelineStageFlags::COMPUTE_SHADER,
             );
         }
-        if !p.tiles.is_empty() {
+        if let (true, Some(smudge)) = (seq, self.smudge) {
+            unsafe {
+                d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, smudge);
+                d.cmd_bind_descriptor_sets(
+                    cmd,
+                    vk::PipelineBindPoint::COMPUTE,
+                    self.layout,
+                    0,
+                    &[self.set],
+                    &[],
+                );
+                d.cmd_dispatch(cmd, 1, 1, 1);
+            }
+        } else if !p.tiles.is_empty() {
             unsafe {
                 d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.pipeline);
                 d.cmd_bind_descriptor_sets(
@@ -392,6 +481,9 @@ impl Drop for Dabs {
             }
             d.destroy_descriptor_pool(self.pool, None);
             d.destroy_pipeline(self.pipeline, None);
+            if let Some(p) = self.smudge {
+                d.destroy_pipeline(p, None);
+            }
             d.destroy_pipeline_layout(self.layout, None);
             d.destroy_descriptor_set_layout(self.set_layout, None);
         }

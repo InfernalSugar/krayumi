@@ -641,6 +641,13 @@ impl Engine {
         // (the GPU paints the stroke where it can)
         let gpu = self.gpu_paints();
         self.painter.set_gpu_strokes(gpu);
+        if gpu
+            && let Some(link) = &self.gpu_link
+            && let Ok(mut c) = link.comp.try_borrow_mut()
+            && let Some(c) = c.as_mut()
+        {
+            self.painter.set_gpu_smudge(c.smudges(&link.gpu));
+        }
         self.gpu_stroke_failed = false;
         // on a line layer, the Brush paints a line stroke (kept as the current app keeps it),
         // and the Eraser an erase mark (or takes whole lines)
@@ -1205,7 +1212,7 @@ fn gpu_paint(
     let words: Vec<[u32; krayumi_gpu::DAB_WORDS]> = (0..b.words.len())
         .map(|i| b.with_pictures(i, &numbers))
         .collect();
-    comp.paint(&link.gpu, src, &words, &b.stamps)?;
+    comp.paint(&link.gpu, src, &words, &b.stamps, &b.smudge, &b.samples)?;
     Ok(())
 }
 

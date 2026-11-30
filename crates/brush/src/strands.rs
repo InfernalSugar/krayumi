@@ -253,7 +253,10 @@ impl StrandPen {
         while let Some(q) = self.queue.pop_front() {
             self.draw(brush, s, &q, Some(total));
         }
-        for st in self.strands.iter_mut() {
+        let pen = s.pen;
+        for (i, st) in self.strands.iter_mut().enumerate() {
+            // (each strand its own smudge bucket)
+            s.pen = pen + i as u32;
             // (a brush that trails the pen catches up now: as thin as the strand ended)
             s.taper = st.last.map(|(at, k)| Taper {
                 from: at,
@@ -263,6 +266,7 @@ impl StrandPen {
             });
             brush.finish_stroke(&mut st.state, s);
         }
+        s.pen = pen;
         s.taper = None;
     }
 
@@ -278,7 +282,9 @@ impl StrandPen {
         let slot = width / (self.strands.len() - 1) as f32;
         let wobble = self.cfg.wobble;
         let base = sz.taper;
-        for st in self.strands.iter_mut() {
+        let pen = s.pen;
+        for (i, st) in self.strands.iter_mut().enumerate() {
+            s.pen = pen + i as u32;
             let wave = 0.6 * (q.dist * st.freq.0 + st.phase.0).sin()
                 + 0.4 * (q.dist * st.freq.1 + st.phase.1).sin();
             let off = st.place * half + wobble * 0.6 * slot * wave;
@@ -304,6 +310,7 @@ impl StrandPen {
             brush.stroke_to(&mut st.state, s, at.0, at.1, pressure, xt, yt, dt as f64);
             st.last = Some((at, scale));
         }
+        s.pen = pen;
         s.taper = None;
     }
 }

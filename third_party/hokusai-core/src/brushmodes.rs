@@ -996,15 +996,14 @@ fn pm_jump(state: u64, mut k: u64) -> u64 {
 /// is swept (every masked pixel but those where its counter is 0), each tile starts from its
 /// own place in the sequence (jumped to), and the tiles are swept side by side. Only sampled
 /// pixels get their mask worked out.
-fn pigment_samples<S: TiledSurface + ?Sized>(
-    surface: &S,
+fn pigment_samples(
     x: f32,
     y: f32,
     radius: f32,
     (tx0, tx1, ty0, ty1): (i32, i32, i32, i32),
     interval: u32,
     threshold: i32,
-) -> Vec<([u16; 4], u32)> {
+) -> Vec<PigmentSample> {
     const HARDNESS: f32 = 0.5;
     let inv_r2 = 1.0 / (radius * radius);
     let r_fringe = radius + 1.0;
@@ -1079,11 +1078,10 @@ fn pigment_samples<S: TiledSurface + ?Sized>(
         starts.push(pm_jump(state, done));
         done += c;
     }
-    let sweep = |i: usize| -> Vec<([u16; 4], u32)> {
+    let sweep = |i: usize| -> Vec<PigmentSample> {
         let (tx, ty) = keys[i];
         let xl = x - (tx * TILE_SIZE as i32) as f32;
         let yl = y - (ty * TILE_SIZE as i32) as f32;
-        let tile = surface.tile_lookup(tx, ty);
         let mut rng = starts[i];
         let mut counter = 0u32;
         let mut out = Vec::new();
@@ -1095,8 +1093,7 @@ fn pigment_samples<S: TiledSurface + ?Sized>(
                 };
                 if sampled {
                     let mask = mask_at(xl, yl, xp, yp);
-                    let p = tile.map(|t| t[yp as usize][xp as usize]).unwrap_or([0; 4]);
-                    out.push((p, mask));
+                    out.push((tx, ty, xp as u8, yp as u8, mask));
                 }
                 counter = (counter + 1) % interval;
             }
@@ -1104,45 +1101,14 @@ fn pigment_samples<S: TiledSurface + ?Sized>(
         out
     };
     #[cfg(feature = "parallel")]
-    let per_tile: Vec<Vec<([u16; 4], u32)>> = if !wide {
+    let per_tile: Vec<Vec<PigmentSample>> = if !wide {
         (0..keys.len()).map(sweep).collect()
     } else {
         use rayon::prelude::*;
-        // (tiles are read-only here; `S` needn't be `Sync`: only `tile_lookup`'s results are
-        // shared, looked up first)
-        let tiles: Vec<Option<&TilePixels>> =
-            keys.iter().map(|&(tx, ty)| surface.tile_lookup(tx, ty)).collect();
-        (0..keys.len())
-            .into_par_iter()
-            .map(|i| {
-                let (tx, ty) = keys[i];
-                let xl = x - (tx * TILE_SIZE as i32) as f32;
-                let yl = y - (ty * TILE_SIZE as i32) as f32;
-                let mut rng = starts[i];
-                let mut counter = 0u32;
-                let mut out = Vec::new();
-                for &(yp, a, b) in &runs[i] {
-                    for xp in a..=b {
-                        let sampled = counter == 0 || {
-                            rng = pm_step(rng);
-                            (rng as i64) < threshold as i64
-                        };
-                        if sampled {
-                            let mask = mask_at(xl, yl, xp, yp);
-                            let p = tiles[i]
-                                .map(|t| t[yp as usize][xp as usize])
-                                .unwrap_or([0; 4]);
-                            out.push((p, mask));
-                        }
-                        counter = (counter + 1) % interval;
-                    }
-                }
-                out
-            })
-            .collect()
+        (0..keys.len()).into_par_iter().map(sweep).collect()
     };
     #[cfg(not(feature = "parallel"))]
-    let per_tile: Vec<Vec<([u16; 4], u32)>> = (0..keys.len()).map(sweep).collect();
+    let per_tile: Vec<Vec<PigmentSample>> = (0..keys.len()).map(sweep).collect();
     c_rand_put(pm_jump(state, done));
     per_tile.into_iter().flatten().collect()
 }
@@ -1310,8 +1276,28 @@ pub fn get_color_pigment_default<S: TiledSurface + ?Sized>(
     radius: f32,
     paint: f32,
 ) -> RgbaF32 {
-    use crate::spectral::{fastpow, rgb_to_spectral, spectral_to_rgb};
+    let samples = pigment_positions(x, y, radius);
+    let px = samples
+        .iter()
+        .map(|&(tx, ty, lx, ly, mask)| {
+            let p = surface
+                .tile_lookup(tx, ty)
+                .map(|t| t[ly as usize][lx as usize])
+                .unwrap_or([0, 0, 0, 0]);
+            (p, mask)
+        })
+        .collect::<Vec<_>>();
+    pigment_mix(&px, paint)
+}
 
+/// (Krayumi) A pixel the pigment sampler takes: its tile, its place in the tile, its mask.
+pub type PigmentSample = (i32, i32, u8, u8, u32);
+
+/// (Krayumi) The pixels [`get_color_pigment_default`] takes for a sample at `(x, y)`, in
+/// the order it mixes them, with their masks: which they are depends only on where and how
+/// big (and on [`c_rand`]'s state, which this moves on exactly as the sample does), not on
+/// the pixels, so they can be listed here and the pixels read elsewhere (the GPU).
+pub fn pigment_positions(x: f32, y: f32, radius: f32) -> Vec<PigmentSample> {
     let radius = if radius < 1.0 { 1.0 } else { radius };
     let r_fringe = radius + 1.0;
     let tx0 = ((x - r_fringe).floor() as i32).div_euclid(TILE_SIZE as i32);
@@ -1329,6 +1315,40 @@ pub fn get_color_pigment_default<S: TiledSurface + ?Sized>(
     // (Krayumi: the sparse sweep, the generator held locally — radius ≥ 3 so the mask
     // never takes the sub-pixel path)
     let fast = sample_interval > 1 && radius >= 24.0;
+    if fast {
+        return pigment_samples(
+            x,
+            y,
+            radius,
+            (tx0, tx1, ty0, ty1),
+            sample_interval,
+            random_sample_threshold,
+        );
+    }
+    let mut out = Vec::new();
+    for ty in ty0..=ty1 {
+        for tx in tx0..=tx1 {
+            // Rolling counter — a fresh one per tile, like the local in
+            // get_color_pixels_accumulate. Advances only over non-zero
+            // mask entries (zeros are RLE-skipped in the reference).
+            let mut interval_counter: u32 = 0;
+            for_each_mask_pixel(x, y, radius, tx, ty, |lx, ly, mask| {
+                let sampled = interval_counter == 0
+                    || (sample_interval > 1 && c_rand() < random_sample_threshold);
+                if sampled {
+                    out.push((tx, ty, lx as u8, ly as u8, mask));
+                }
+                interval_counter = (interval_counter + 1) % sample_interval;
+            });
+        }
+    }
+    out
+}
+
+/// (Krayumi) [`get_color_pigment_default`]'s mix of the pixels it took (each with its mask),
+/// in order.
+pub fn pigment_mix(px: &[([u16; 4], u32)], paint: f32) -> RgbaF32 {
+    use crate::spectral::{fastpow, rgb_to_spectral, spectral_to_rgb};
 
     let mut sum_weight = 0.0_f32;
     let mut sum_a = 0.0_f32;
@@ -1337,9 +1357,7 @@ pub fn get_color_pigment_default<S: TiledSurface + ?Sized>(
     // into this initial value with fac_a = 1.
     let mut avg_spectral = rgb_to_spectral(0.0, 0.0, 0.0);
     let mut avg_rgb = [0.0_f32; 3];
-
-    // one sample into the running mix (the pixel, straight from the tile, and its mask)
-    let mut sample = |p: [u16; 4], mask: u32| {
+    for &(p, mask) in px {
         let pa = p[3] as u32;
         let a = mask as f32 * pa as f32 / (1u32 << 30) as f32;
         let alpha_sums = a + sum_a;
@@ -1365,40 +1383,6 @@ pub fn get_color_pigment_default<S: TiledSurface + ?Sized>(
             }
         }
         sum_a += a;
-    };
-    if fast {
-        // (Krayumi) which pixels are sampled, tile by tile side by side, then mixed in
-        // the same order as before
-        for (p, mask) in pigment_samples(
-            surface,
-            x,
-            y,
-            radius,
-            (tx0, tx1, ty0, ty1),
-            sample_interval,
-            random_sample_threshold,
-        ) {
-            sample(p, mask);
-        }
-    } else {
-        for ty in ty0..=ty1 {
-            for tx in tx0..=tx1 {
-                let tile_opt = surface.tile_lookup(tx, ty);
-                // Rolling counter — a fresh one per tile, like the local in
-                // get_color_pixels_accumulate. Advances only over non-zero
-                // mask entries (zeros are RLE-skipped in the reference).
-                let mut interval_counter: u32 = 0;
-                for_each_mask_pixel(x, y, radius, tx, ty, |lx, ly, mask| {
-                    let sampled = interval_counter == 0
-                        || (sample_interval > 1 && c_rand() < random_sample_threshold);
-                    if sampled {
-                        let p = tile_opt.map(|t| t[ly][lx]).unwrap_or([0, 0, 0, 0]);
-                        sample(p, mask);
-                    }
-                    interval_counter = (interval_counter + 1) % sample_interval;
-                });
-            }
-        }
     }
     if sum_weight <= 0.0 {
         return RgbaF32::TRANSPARENT;
