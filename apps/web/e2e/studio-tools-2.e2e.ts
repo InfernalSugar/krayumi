@@ -386,7 +386,11 @@ test('7f. the colour wheel opens the picker in a pop-up, right there', async ({ 
 	await expect(picker).toHaveCount(0);
 	await wheel.click();
 	await expect(picker).toBeVisible();
-	await page.mouse.click(...(await at(page, 0.5, 0.6)));
+	// a press on the canvas clear of the picker (it floats over the canvas, tall)
+	const box = (await picker.boundingBox())!;
+	const [ox, oy] = await at(page, 0.85, 0.6);
+	expect(ox > box.x + box.width || oy > box.y + box.height, 'outside the picker').toBe(true);
+	await page.mouse.click(ox, oy);
 	await expect(picker).toHaveCount(0);
 });
 

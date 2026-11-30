@@ -11,6 +11,7 @@
 </script>
 
 <script lang="ts">
+	import { popover } from './popover';
 	/** Quick colours for the options bar (drag one onto the canvas to fill there). */
 	import ColorPanel from './ColorPanel.svelte';
 
@@ -146,6 +147,7 @@
 	{#if picker}
 		<span class="pop-anchor" bind:this={wrap}>
 			<button
+				data-pop-toggle
 				type="button"
 				class="swatch custom"
 				aria-label="More colours"
@@ -155,7 +157,7 @@
 				onclick={() => (popOpen = !popOpen)}
 			></button>
 			{#if popOpen}
-				<div class="pop">
+				<div class="pop" data-align="center" use:popover={() => (popOpen = false)}>
 					<ColorPanel bind:color onclose={() => (popOpen = false)} />
 				</div>
 			{/if}
@@ -183,15 +185,12 @@
 		position: relative;
 		display: inline-flex;
 	}
-	/* the full picker, under the colour wheel, over the canvas */
+	/* the full picker beside the colour wheel, over the canvas: placed by `popover` (fixed,
+	   inside the window, never cut off by the bar it's in) */
 	.pop {
-		position: absolute;
-		top: calc(100% + 10px);
-		left: 50%;
-		transform: translateX(-50%);
+		position: fixed;
 		z-index: 60;
 		width: 300px;
-		max-height: min(560px, 70vh);
 		overflow: auto;
 		padding: 12px;
 		border-radius: 20px;
