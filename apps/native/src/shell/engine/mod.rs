@@ -79,6 +79,20 @@ enum Keep {
 
 pub const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
+/// How long the pen rests on a stroke before it picks it up ([`Engine::tick`]).
+const HOLD: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// The pen pressed on a stroke that can be picked up: if it stays put, it picks it up.
+#[derive(Debug, Clone)]
+struct Hold {
+    at: (f32, f32),
+    since: std::time::Instant,
+    /// how far it may wander (document px) and still be resting
+    tol: f32,
+    layer: u32,
+    id: String,
+}
+
 /// The GPU strokes are painted on: the device, and the layers' compositor whose tiles they're
 /// painted into (the shell's: it makes it again for a document of another size).
 #[derive(Clone)]
@@ -129,6 +143,10 @@ pub struct Engine {
     pub gpu_link: Option<GpuLink>,
     /// the GPU couldn't take this stroke's dabs: the painter paints them when it ends
     gpu_stroke_failed: bool,
+    /// the pen resting on a stroke it may pick up, and a stroke picked up (the pen's moves
+    /// move it: [`tools::lines_tool`])
+    hold: Option<Hold>,
+    grabbed: bool,
     stroking: Option<hokusai::Brush>,
     last_ms: Option<u32>,
     /// how the stroke started (a tap paints a dot)
@@ -181,6 +199,8 @@ impl Engine {
         Engine {
             gpu_link: None,
             gpu_stroke_failed: false,
+            hold: None,
+            grabbed: false,
             painter: Painter::new(width, height),
             stroking: None,
             last_ms: None,
@@ -290,6 +310,16 @@ impl Engine {
     /// the other tools are [`tools`]'.
     pub fn pointer(&mut self, s: &mut State, phase: Phase, p: Sample) {
         self.frames.gpu.input_at = Some(std::time::Instant::now());
+        // a stroke picked up by holding the pen on it: the pen moves it, and puts it down
+        if self.grabbed {
+            tools::lines_tool::pointer(self, s, phase, (p.x, p.y));
+            if phase == Phase::Up {
+                self.grabbed = false;
+                s.tooling.line_sel = None;
+                s.tooling.line_view = None;
+            }
+            return;
+        }
         if phase == Phase::Down {
             // (the painter shows the frame's drawings: the GPU may have shown them alone)
             frames::catch_up(self, s);
@@ -414,6 +444,14 @@ impl Engine {
     /// Once a loop, before drawing: playback and anything else that moves with time.
     /// Returns whether the picture changed.
     pub fn tick(&mut self, s: &mut State, now: std::time::Instant) -> bool {
+        // the pen rested on a stroke long enough: it's picked up
+        let grabbed = match self.hold.take() {
+            Some(h) if now.duration_since(h.since) >= HOLD => self.grab_held(s, h),
+            h => {
+                self.hold = h;
+                false
+            }
+        };
         // other paint landed on editable strokes of plain layers: they'll be plain pixels
         let t = self.painter.take_tainted();
         let mut at = 0;
@@ -445,7 +483,7 @@ impl Engine {
         let n = sound::tick(self, s, now);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         frames::history::record(self, s, false);
-        p | f | x | n | t | a | carrying
+        p | f | x | n | t | a | carrying | grabbed
     }
 
     /// When [`Engine::tick`] next has something to do (the shell sleeps until then).
@@ -459,6 +497,7 @@ impl Engine {
             timelapse::next_tick_at(self),
             self.tools.carry.as_ref().map(|_| std::time::Instant::now()),
             s.tooling.dropped.map(|d| d.until),
+            self.hold.as_ref().map(|h| h.since + HOLD),
             files::next_tick_at(self, s),
             export::next_tick_at(self, s),
             sound::next_tick_at(self, s),
@@ -621,6 +660,43 @@ impl Engine {
             }
         };
         self.start_stroke(s, b, x, y, pressure, tilt, ms);
+        // pressed on a stroke that can be picked up: held there, it is ([`Engine::tick`])
+        self.hold = None;
+        if s.settings.hold_to_move && s.tool == Tool::Brush && !self.no_steady {
+            let layer = self.painter.active_layer();
+            if let Some(id) = tools::lines_tool::stroke_at(self, s, layer, (x, y)) {
+                self.hold = Some(Hold {
+                    at: (x, y),
+                    since: std::time::Instant::now(),
+                    tol: 4.0 / s.view.zoom.max(1e-3),
+                    layer,
+                    id,
+                });
+            }
+        }
+    }
+
+    /// The pen rested on a stroke: the stroke begun there is dropped (nothing painted, no
+    /// step) and the stroke under the pen picked up.
+    fn grab_held(&mut self, s: &mut State, h: Hold) -> bool {
+        if self.stroking.is_none() {
+            return false;
+        }
+        self.painter.cancel_stroke();
+        if let Some(link) = &self.gpu_link
+            && let Ok(mut c) = link.comp.try_borrow_mut()
+            && let Some(c) = c.as_mut()
+        {
+            c.drop_dabs();
+        }
+        self.stroking = None;
+        self.tap = None;
+        self.lines.recording = None;
+        self.strokelog.current = None;
+        self.together.live_out.end(true);
+        self.together.live_out.on = false;
+        self.grabbed = tools::lines_tool::grab(self, s, h.layer, h.id, h.at);
+        true
     }
 
     /// A stroke with the brush along `pts` (x, y, pressure: the Pen's path), one undo step,
@@ -816,6 +892,14 @@ impl Engine {
         if self.stroking.is_none() {
             return;
         }
+        // (moving on: a stroke, not a hold)
+        if self
+            .hold
+            .as_ref()
+            .is_some_and(|h| (x - h.at.0).hypot(y - h.at.1) > h.tol)
+        {
+            self.hold = None;
+        }
         // (still deciding which way: held back)
         if self.decide(x, y, pressure, tilt, ms) {
             return;
@@ -921,16 +1005,21 @@ impl Engine {
             return None;
         }
         // (a line layer; or a plain layer's drawing whose strokes are editable, as the
-        // current app keeps them there: not alpha-locked, no selection)
+        // current app keeps them there: Settings' "Keep strokes editable", or the file kept
+        // them; not alpha-locked, no selection)
         let drawing = self.painter.layer_drawing(layer);
+        let plain = drawing != 0
+            && pl.props.adjust.is_none()
+            && (s.settings.editable_strokes || self.lines.plain.contains(&drawing));
         let editable = pl.props.lines
-            || (self.lines.plain.contains(&drawing)
+            || (plain
                 && !self.lines.tainted.contains(&drawing)
                 && !pl.props.alpha_lock
                 && !self.painter.has_selection());
         if !editable || pl.props.locked || self.painter.is_editing_mask() {
             return None;
         }
+        let pl_lines = pl.props.lines;
         let id = s.paint_brush();
         let src = brush_by_id(id)?;
         let size = tools::paint_scale(s);
@@ -950,6 +1039,9 @@ impl Engine {
             ^ self.lifts.wrapping_mul(2_654_435_761) as u32;
         if !self.painter.begin_line_stroke(seed) {
             return None;
+        }
+        if !pl_lines {
+            self.lines.plain.insert(drawing);
         }
         let mut stroke = lines::new_stroke(
             lines::stroke_id(self.lifts as u32),
@@ -973,6 +1065,7 @@ impl Engine {
     }
 
     pub fn up(&mut self) {
+        self.hold = None;
         // (a short stroke that never chose a direction: drawn as it went)
         if self.stroking.is_some() {
             self.release_held();

@@ -151,6 +151,59 @@ pub fn strokes_of(e: &mut Engine, layer: u32) -> Vec<LineStroke> {
     v
 }
 
+/// Whether the strokes of the drawing `layer` shows can be picked up: a line layer's, or a
+/// plain layer's kept editable (and no other paint has landed on them since).
+pub fn editable(e: &Engine, layer: u32) -> bool {
+    if is_line_layer(e, layer) {
+        return true;
+    }
+    let d = e.painter.layer_drawing(layer);
+    d != 0
+        && e.lines.plain.contains(&d)
+        && !e.lines.tainted.contains(&d)
+        && e.painter
+            .layers()
+            .iter()
+            .any(|l| l.id == layer && !l.props.locked)
+}
+
+/// The stroke on `layer` under `at` (document px), if there's one to pick up.
+pub fn stroke_at(e: &mut Engine, s: &State, layer: u32, at: g::Pt) -> Option<String> {
+    if !editable(e, layer) {
+        return None;
+    }
+    let list = strokes_of(e, layer);
+    let zoom = s.view.zoom.max(1e-3);
+    g::hit_test(&list, at.0, at.1, SEL_TOL / zoom).map(|i| list[i].id.clone())
+}
+
+/// Pick up stroke `id` on `layer` (the pen held on it at `at`): it's picked and lifted at
+/// once, so it slides with the pen as pixels the GPU shows; the pen's moves and lifting go
+/// to [`pointer`] (a move, then put down where it's let go: one undo step).
+pub fn grab(e: &mut Engine, s: &mut State, layer: u32, id: String, at: g::Pt) -> bool {
+    if e.tools.lines.live.is_some() {
+        cancel(e, s);
+    }
+    let list = strokes_of(e, layer);
+    if !list.iter().any(|x| x.id == id) {
+        return false;
+    }
+    let ids: HashSet<String> = [id.clone()].into();
+    let d = e.painter.layer_drawing(layer);
+    select(s, layer, d, vec![id]);
+    let before = g::detach(&list, &ids, false);
+    e.tools.lines.drag = Some(LineDrag::Move {
+        start: at,
+        before: before.clone(),
+        ids: ids.clone(),
+    });
+    // (shown as it is, then lifted: the drag costs the screen only)
+    preview(e, layer, before.clone(), None);
+    lift_strokes(e, layer, &ids, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &before);
+    publish(e, s);
+    true
+}
+
 /// Whether `layer` is a line layer (its strokes editable here).
 pub fn is_line_layer(e: &Engine, layer: u32) -> bool {
     e.painter

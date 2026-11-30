@@ -1260,6 +1260,18 @@ impl Compositor {
         Ok(keys)
     }
 
+    /// Dabs waiting to be painted are dropped (a stroke abandoned: its tiles go up again as
+    /// they were). New tiles made for them still start clear.
+    pub fn drop_dabs(&mut self) {
+        if let Some(d) = self.dabs.as_mut() {
+            let p = &mut d.pending;
+            p.tiles.clear();
+            p.tile_at.clear();
+            p.dabs.clear();
+            p.stamps.clear();
+        }
+    }
+
     /// Source `id`'s tiles at `keys` as they are on the GPU now (what's waiting painted
     /// first): None where there's nothing; tiles off the picture left out. Each is known again as it is (a tile put as it is
     /// isn't uploaded). Waits for the GPU.

@@ -214,6 +214,11 @@ pub struct Settings {
     pub max_brush_size: f32,
     /// each brush remembers its own size and opacity
     pub per_brush_size: bool,
+    /// strokes stay editable on every layer (the current app's `editableStrokes`): they can
+    /// be picked up and moved
+    pub editable_strokes: bool,
+    /// holding the pen still on a stroke picks it up, to move it
+    pub hold_to_move: bool,
     pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
     /// the picker's favourite brushes, and those picked lately (newest first)
     pub favourite_brushes: Vec<String>,
@@ -262,6 +267,8 @@ impl Default for Settings {
             crosshair_when_small: false,
             max_brush_size: crate::shell::engine::brushes::SIZE_TOP,
             per_brush_size: false,
+            editable_strokes: true,
+            hold_to_move: true,
             brush_sizes: Default::default(),
             favourite_brushes: Vec::new(),
             recent_brushes: Vec::new(),

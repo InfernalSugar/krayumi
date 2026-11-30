@@ -13,6 +13,7 @@ use std::time::Instant;
 use krayumi_gpu::{Compositor, Gpu};
 
 use super::*;
+use super::{Phase, Sample};
 use crate::state::{State, Tool};
 
 /// Not multiples of 64: the right and bottom tiles are cut, and strokes run off the canvas.
@@ -39,6 +40,8 @@ fn engine(gpu: Option<&Rc<Gpu>>) -> (Engine, State) {
     s.frame = 0;
     s.onion = false;
     s.tool = Tool::Brush;
+    // (editable strokes are seeded afresh each time: the same stroke twice wouldn't be)
+    s.settings.editable_strokes = false;
     let mut e = Engine::new(W, H);
     frames::tick(&mut e, &mut s, Instant::now());
     if let Some(g) = gpu {
@@ -328,6 +331,7 @@ fn gpu_strokes_speed() {
         for on_gpu in [false, true] {
             let mut s = State::demo();
             s.sheet.demo = false;
+            s.settings.editable_strokes = false;
             s.view.doc_w = w;
             s.view.doc_h = h;
             s.tool = Tool::Brush;
@@ -402,4 +406,125 @@ fn gpu_strokes_speed() {
         }
         eprintln!("{line}");
     }
+}
+
+/// How much paint the active layer has in rows `y0..y1`.
+fn ink_rows(e: &Engine, y0: i32, y1: i32) -> usize {
+    let id = e.painter.active_layer();
+    e.painter
+        .layer_tiles(id)
+        .into_iter()
+        .map(|((_, ty), px)| {
+            px.iter()
+                .enumerate()
+                .filter(|(r, _)| {
+                    let y = ty * 64 + *r as i32;
+                    y >= y0 && y < y1
+                })
+                .map(|(_, row)| row.iter().filter(|p| p[3] > 8000).count())
+                .sum::<usize>()
+        })
+        .sum()
+}
+
+/// A straight stroke from (x0, y) to (x1, y), a frame every few samples.
+fn line(e: &mut Engine, s: &State, x0: f32, x1: f32, y: f32) {
+    e.down(s, x0, y, 0.8, (0.0, 0.0), 0);
+    for i in 1..60u32 {
+        e.moved(x0 + (x1 - x0) * i as f32 / 59.0, y, 0.8, (0.0, 0.0), i * 5);
+        if i % 4 == 0 {
+            frame(e, s);
+        }
+    }
+    e.up();
+    frame(e, s);
+}
+
+/// Holding the pen still on a stroke picks it up; it follows the pen and is put down where
+/// it's let go (one undo step); a stroke that only paused elsewhere paints as ever.
+fn hold_and_move(gpu: Option<&Rc<Gpu>>) {
+    let (mut e, mut s) = engine(gpu);
+    s.settings.editable_strokes = true;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.brush_scale = 4.0;
+    line(&mut e, &s, 60.0, 400.0, 100.0);
+    let before = ink_rows(&e, 90, 110);
+    assert!(before > 200, "the stroke painted ({before})");
+    // press on it and rest
+    let t0 = Instant::now();
+    e.pointer(
+        &mut s,
+        Phase::Down,
+        Sample {
+            x: 200.0,
+            y: 100.0,
+            pressure: 0.8,
+            tilt: (0.0, 0.0),
+            ms: 1000,
+        },
+    );
+    assert!(e.next_tick_at(&s).is_some(), "a hold is waiting");
+    e.tick(&mut s, t0 + std::time::Duration::from_millis(600));
+    assert!(s.tooling.line_sel.is_some(), "the stroke was picked up");
+    // drag it down 120 px, then let go
+    for i in 1..=12u32 {
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            Sample {
+                x: 200.0,
+                y: 100.0 + i as f32 * 10.0,
+                pressure: 0.8,
+                tilt: (0.0, 0.0),
+                ms: 1000 + i * 8,
+            },
+        );
+        e.tick(&mut s, Instant::now());
+        frame(&mut e, &s);
+    }
+    e.pointer(
+        &mut s,
+        Phase::Up,
+        Sample {
+            x: 200.0,
+            y: 220.0,
+            pressure: 0.0,
+            tilt: (0.0, 0.0),
+            ms: 1200,
+        },
+    );
+    e.tick(&mut s, Instant::now());
+    frame(&mut e, &s);
+    let (old, new) = (ink_rows(&e, 90, 110), ink_rows(&e, 210, 230));
+    assert!(
+        old < before / 20,
+        "gone from where it was ({old} of {before})"
+    );
+    assert!(
+        new.abs_diff(before) < before / 10,
+        "where it was let go, the same stroke ({new} against {before})"
+    );
+    assert!(s.tooling.line_sel.is_none(), "nothing left picked");
+    // one undo: back where it was
+    e.apply(&mut s, &crate::state::Action::Undo);
+    frame(&mut e, &s);
+    assert!(
+        ink_rows(&e, 90, 110).abs_diff(before) < before / 10,
+        "undo put it back"
+    );
+    assert!(
+        ink_rows(&e, 210, 230) < before / 20,
+        "and took it from there"
+    );
+}
+
+#[test]
+fn holding_on_a_stroke_moves_it() {
+    hold_and_move(None);
+}
+
+#[test]
+fn holding_on_a_stroke_moves_it_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    hold_and_move(Some(&g));
 }
