@@ -805,6 +805,14 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
         m.timeline.frames = vec![Default::default()];
     }
     m.timeline.scenes = scenes;
+    // sound files added here go in the file (those of clips still there)
+    for sc in &m.timeline.scenes {
+        for a in &sc.audio {
+            if let Some(b) = e.sound.added.get(&a.file) {
+                p.audio.insert(a.file.clone(), b.to_vec());
+            }
+        }
+    }
 
     // ---- the fonts imported that texts use (kept as files: it opens the same elsewhere;
     // those the file had stay with it) ----

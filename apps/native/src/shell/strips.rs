@@ -1601,6 +1601,9 @@ fn ruler_menu(s: &State, frame: u32) -> Vec<M> {
     if !frames::cut_markers(s).is_empty() {
         v.push(item(ops::MARKERS, ""));
     }
+    // sound from a file, starting here
+    v.push(M::Sep);
+    v.push(item(crate::shell::engine::files::ADD_SOUND, ""));
     // the light table
     v.push(M::Sep);
     let pins = frames::light_table(s);

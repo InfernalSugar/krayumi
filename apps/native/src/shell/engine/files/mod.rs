@@ -154,7 +154,12 @@ enum Asking {
     PalettePicture,
     /// a font file for texts
     Font,
+    /// sound files to add on the frame shown
+    Sound,
 }
+
+/// The timeline's "Add sound here…".
+pub const ADD_SOUND: &str = "Add sound here…";
 
 /// The Text settings' "Import a font…".
 pub const IMPORT_FONT: &str = "Text: import font";
@@ -440,7 +445,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     // for a file too)
     let item = match a {
         Action::File(item) => item,
-        Action::Other(n) if n == PALETTE_PICTURE || n == IMPORT_FONT => n,
+        Action::Other(n) if n == PALETTE_PICTURE || n == IMPORT_FONT || n == ADD_SOUND => n,
         _ => return false,
     };
     match item.as_str() {
@@ -510,6 +515,23 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         SAVE_AS => {
             s.project.note.clear();
             ask_save_as(e, s, None);
+        }
+        ADD_SOUND => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "Add sound, starting on this frame".into(),
+                    save: false,
+                    name: None,
+                    filters: vec![(
+                        "Sound (WAV, MP3, OGG, M4A, FLAC…)".into(),
+                        super::sound::SOUND_TYPES
+                            .iter()
+                            .map(|x| format!("*.{x}"))
+                            .collect(),
+                    )],
+                });
+                e.files.dialog = Some((Asking::Sound, a));
+            }
         }
         IMPORT_FONT => {
             if e.files.dialog.is_none() && !s.home.shown {
@@ -693,6 +715,14 @@ pub fn dropped(e: &mut Engine, s: &mut State, paths: Vec<PathBuf>) -> bool {
         import_path(e, p.clone());
         any = true;
     }
+    // sound files: added on the frame shown
+    for p in paths
+        .iter()
+        .filter(|p| super::sound::SOUND_TYPES.contains(&ext(p).as_str()))
+    {
+        add_sound_file(e, s, p);
+        any = true;
+    }
     let brushes: Vec<PathBuf> = paths
         .iter()
         .filter(|p| ["myb", "abr", "brush", "brushset"].contains(&ext(p).as_str()))
@@ -703,6 +733,24 @@ pub fn dropped(e: &mut Engine, s: &mut State, paths: Vec<PathBuf>) -> bool {
         any = true;
     }
     any
+}
+
+/// A sound file read and added on the frame shown.
+fn add_sound_file(e: &mut Engine, s: &mut State, p: &Path) {
+    let name = p
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    match std::fs::metadata(p) {
+        Ok(m) if m.len() as usize > ppstudio::AUDIO_MAX => {
+            s.project.note = format!("{name} is too big to add.");
+        }
+        _ => match std::fs::read(p) {
+            Ok(b) => {
+                super::sound::add_sound(e, s, &name, b);
+            }
+            Err(err) => s.project.note = format!("Couldn’t read {name}: {err}"),
+        },
+    }
 }
 
 /// File › Versions… (the open project's version history).
@@ -1337,6 +1385,7 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 let (w, h) = (e.painter.width(), e.painter.height());
                 e.files.importing = Some(listing::Pending::start(move || read_picture(&p, w, h)));
             }
+            (Asking::Sound, Some(p)) => add_sound_file(e, s, &p),
             (Asking::Font, Some(p)) => match std::fs::read(&p) {
                 Ok(bytes) => {
                     let name = p

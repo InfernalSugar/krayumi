@@ -547,3 +547,70 @@ fn sound_rows_picture() {
     (s.doc_id, s.sound.from_file) = (0, false);
     crate::shell::render_png(&mut s, 1440, 900, 1.0, &format!("{shots}/sound-rows.png")).unwrap();
 }
+
+/// Waits until every clip is decoded (or couldn't be).
+fn decoded(e: &mut Engine, s: &mut State) {
+    let t = Instant::now();
+    while s
+        .sound
+        .clips
+        .iter()
+        .any(|c| c.frames == 0 && c.failed.is_none())
+        && t.elapsed() < Duration::from_secs(20)
+    {
+        e.tick(s, Instant::now());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn sound_added_from_a_file_starts_here_is_saved_and_undoes() {
+    let d = dir("added");
+    let path = d.join("a.ppstudio");
+    sound_project(&path);
+    let (mut e, mut s) = opened(&path);
+    let n = s.sound.clips.len();
+    // two seconds of a tone, added on the cut's frame 5
+    let tone: Vec<i16> = (0..96_000)
+        .map(|i| ((i as f32 * 0.05).sin() * 9000.0) as i16)
+        .collect();
+    let bytes = wav_i16(&tone, 1, 48_000);
+    assert!(e.apply(&mut s, &crate::state::Action::GoToFrame(5)));
+    e.tick(&mut s, Instant::now());
+    assert!(add_sound(&mut e, &mut s, "Line two.wav", bytes.clone()));
+    decoded(&mut e, &mut s);
+    e.tick(&mut s, Instant::now());
+    let c = s.sound.clips.last().unwrap().clone();
+    assert_eq!(s.sound.clips.len(), n + 1);
+    assert_eq!(
+        (c.name.as_str(), c.start),
+        ("Line two", s.sound.cut_start + 5)
+    );
+    assert!(c.file.ends_with(".wav"));
+    assert_eq!(c.frames, 48, "two seconds at 24 fps");
+    assert!(c.failed.is_none() && c.peaks.len() == 48);
+    // saved: the file's bytes in the project; opened again, there
+    let out = d.join("b.ppstudio");
+    assert!(files::save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = Project::open(&out).unwrap();
+    assert_eq!(p.audio.get(&c.file), Some(&bytes));
+    let (_e2, s2) = opened(&out);
+    let back = s2
+        .sound
+        .clips
+        .iter()
+        .find(|x| x.file == c.file)
+        .expect("kept");
+    assert_eq!((back.start, back.frames), (c.start, 48));
+    // one undo takes it away
+    assert!(e.apply(&mut s, &crate::state::Action::Undo));
+    assert_eq!(s.sound.clips.len(), n);
+    // not sound: a note, nothing kept
+    assert!(add_sound(&mut e, &mut s, "notes.txt", b"hello".to_vec()));
+    decoded(&mut e, &mut s);
+    for _ in 0..3 {
+        e.tick(&mut s, Instant::now());
+    }
+    assert_eq!(s.sound.clips.len(), n);
+    assert!(s.project.note.contains("notes"), "{}", s.project.note);
+}
