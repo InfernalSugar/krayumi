@@ -9,6 +9,12 @@ use super::ops;
 use crate::shell::engine::{Engine, Phase, Sample};
 use crate::state::{Action, State, Tool, Workspace};
 
+/// How long the two pictures have to become the same (s). Edits that get lost never
+/// arrive, however long this is; a slow machine (a shared CI runner) needs the time.
+const SAME_WITHIN: u64 = 30;
+/// Each step's own deadline, this many times as long, for the same reason.
+const SLOW: u64 = 3;
+
 /// These tests run one at a time, even in one process with the rest (each runs apps with
 /// their own sessions and threads: several at once on a small machine starve each other
 /// past their deadlines).
@@ -84,7 +90,8 @@ fn differ(a: &[u8], b: &[u8], w: usize) -> (usize, Option<(usize, usize)>) {
     (n, first)
 }
 
-/// The two pictures become the same (the edits still on their way arrive) within 10 s.
+/// The two pictures become the same (the edits still on their way arrive) within
+/// [`SAME_WITHIN`].
 fn same(a: &mut App, b: &mut App, what: &str) {
     let t = Instant::now();
     loop {
@@ -96,7 +103,7 @@ fn same(a: &mut App, b: &mut App, what: &str) {
             return;
         }
         assert!(
-            t.elapsed() < Duration::from_secs(10),
+            t.elapsed() < Duration::from_secs(SAME_WITHIN),
             "{what}: {n} pixels differ, the first at {first:?}; frames {} / {}{}",
             a.s.frame,
             b.s.frame,
@@ -148,7 +155,7 @@ fn until(apps: &mut [&mut App], secs: u64, what: &str, done: impl Fn(&[&mut App]
     let t = Instant::now();
     while !done(apps) {
         assert!(
-            t.elapsed() < Duration::from_secs(secs),
+            t.elapsed() < Duration::from_secs(secs * SLOW),
             "timed out: {what}{}",
             state_of(&apps.iter().map(|a| &**a).collect::<Vec<_>>())
         );

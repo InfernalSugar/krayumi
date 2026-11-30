@@ -823,6 +823,7 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             e.painter.track_edits(true);
             let _ = e.painter.take_edited();
             e.together.win.sheet_sig = serve::sheet_sig(e, s);
+            e.together.win.base = Some(serve::tracks_now(s));
             s.together.busy = false;
             s.together.error.clear();
             s.together.can_rejoin = false;
@@ -857,6 +858,7 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             }
             s.together.synced = true;
             e.together.win.sheet_sig = serve::sheet_sig(e, s);
+            e.together.win.base = Some(serve::tracks_now(s));
             e.together.ui_dirty = true;
             true
         }
@@ -1098,9 +1100,6 @@ fn local_changes(e: &mut Engine, s: &mut State) {
     }
     e.together.win.sheet_sig = sig;
     e.together.props_sig = props;
-    if timeline {
-        e.together.win.tl_pending = Some(std::time::Instant::now());
-    }
     let touched: Vec<u32> = edited.iter().map(|(d, _)| *d).filter(|d| *d != 0).collect();
     let tiles: usize = edited.iter().map(|(_, k)| k.len()).sum();
     e.together.stats.tiles_sent += tiles as u64;
