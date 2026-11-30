@@ -49,6 +49,8 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     ("Versions…", ""),
     ("", ""),
     ("Import…", "Ctrl+I"),
+    ("Image sequence…", ""),
+    ("Video frames…", ""),
     ("Export…", "Ctrl+E"),
     ("", ""),
     ("Project settings…", ""),

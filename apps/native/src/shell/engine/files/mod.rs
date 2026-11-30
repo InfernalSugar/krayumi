@@ -156,7 +156,16 @@ enum Asking {
     Font,
     /// sound files to add on the frame shown
     Sound,
+    /// an image sequence's first picture; a video for its frames
+    Sequence,
+    Video,
 }
+
+/// File › Image sequence… and Video frames… (frames in, for rotoscoping).
+pub const IMPORT_SEQUENCE: &str = "Image sequence…";
+pub const IMPORT_VIDEO: &str = "Video frames…";
+/// Stop an import (what came is kept).
+pub const IMPORT_STOP: &str = "Import: stop";
 
 /// The timeline's "Add sound here…".
 pub const ADD_SOUND: &str = "Add sound here…";
@@ -516,6 +525,38 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             s.project.note.clear();
             ask_save_as(e, s, None);
         }
+        IMPORT_SEQUENCE | IMPORT_VIDEO => {
+            if e.files.dialog.is_none() && !s.home.shown && !super::import::busy(e) {
+                let video = item == IMPORT_VIDEO;
+                let types: &[&str] = if video {
+                    &super::import::VIDEOS
+                } else {
+                    &super::import::PICTURES
+                };
+                let a = dialog::ask(Ask {
+                    title: if video {
+                        "A video's frames, to trace over".into()
+                    } else {
+                        "The first picture of a numbered sequence".into()
+                    },
+                    save: false,
+                    name: None,
+                    filters: vec![(
+                        if video { "Video" } else { "Pictures" }.into(),
+                        types.iter().map(|x| format!("*.{x}")).collect(),
+                    )],
+                });
+                e.files.dialog = Some((
+                    if video {
+                        Asking::Video
+                    } else {
+                        Asking::Sequence
+                    },
+                    a,
+                ));
+            }
+        }
+        IMPORT_STOP => super::import::stop(e),
         ADD_SOUND => {
             if e.files.dialog.is_none() && !s.home.shown {
                 let a = dialog::ask(Ask {
@@ -1386,6 +1427,8 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 e.files.importing = Some(listing::Pending::start(move || read_picture(&p, w, h)));
             }
             (Asking::Sound, Some(p)) => add_sound_file(e, s, &p),
+            (Asking::Sequence, Some(p)) => super::import::import_sequence(e, s, &p),
+            (Asking::Video, Some(p)) => super::import::import_video(e, s, &p),
             (Asking::Font, Some(p)) => match std::fs::read(&p) {
                 Ok(bytes) => {
                     let name = p

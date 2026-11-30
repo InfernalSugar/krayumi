@@ -230,6 +230,8 @@ pub struct State {
     pub table_opacity: f32,
     /// each layer's mouth chart (by the painter's layer id): shape → drawing
     pub mouths: std::collections::BTreeMap<u32, crate::shell::engine::lipsync::Chart>,
+    /// frames coming in (an image sequence, a video's): how many so far
+    pub frames_in: Option<usize>,
     /// the Lip-sync dialog, while it's open
     pub lipsync: Option<crate::shell::engine::lipsync::LipSyncUi>,
     /// Adjust the layer (Ctrl+U): the panel's settings while it's open
@@ -436,6 +438,7 @@ impl State {
             adjust: None,
             mouths: Default::default(),
             lipsync: None,
+            frames_in: None,
             frame_width: 22.0,
             // (as the sheet has them: Clean's six drawings, frame 15 on drawing 3)
             drawings: 6,

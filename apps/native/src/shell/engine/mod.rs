@@ -16,6 +16,7 @@ pub mod brushes;
 pub mod export;
 pub mod files;
 pub mod frames;
+pub mod import;
 pub mod lines;
 pub mod lines_geom;
 pub mod lipsync;
@@ -140,6 +141,8 @@ pub struct Engine {
     pub adjusting: adjust::Adjusting,
     /// a lip-sync being worked out (Rhubarb running)
     pub lipsync: lipsync::LipSyncJob,
+    /// frames coming in (an image sequence, a video's)
+    pub importing: import::Importing,
     /// the stroke kept to a guide: the ruler's line or a drawing assist direction
     keep: Keep,
     /// steady lines: the brush's tip on its string behind the pen
@@ -165,6 +168,7 @@ impl Engine {
             no_steady: false,
             adjusting: Default::default(),
             lipsync: Default::default(),
+            importing: Default::default(),
             keep: Keep::Free,
             files: files::Files::default(),
             lines: lines::Lines::default(),
@@ -397,7 +401,7 @@ impl Engine {
         let f = files::tick(self, s, now);
         let x = export::tick(self, s, now);
         let p = frames::tick(self, s, now);
-        let a = adjust::tick(self, s) | lipsync::tick(self, s);
+        let a = adjust::tick(self, s) | lipsync::tick(self, s) | import::tick(self, s);
         tools::keep_fill(self, s);
         tools::lines_tool::tick(self, s);
         // a colour drop's Spread slider goes after a while
@@ -417,6 +421,7 @@ impl Engine {
             frames::next_tick_at(self, s),
             adjust::next_tick_at(self, s),
             lipsync::next_tick_at(self),
+            import::next_tick_at(self),
             s.tooling.dropped.map(|d| d.until),
             files::next_tick_at(self, s),
             export::next_tick_at(self, s),
