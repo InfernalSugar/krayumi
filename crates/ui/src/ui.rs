@@ -1105,6 +1105,11 @@ impl Frame<'_> {
         self.ui.editing.caret = caret;
     }
 
+    /// Whether the text field `name` has the keyboard.
+    pub fn has_focus(&self, name: &str) -> bool {
+        self.ui.focus == Some(id(name))
+    }
+
     /// Take the keyboard from whichever text field has it.
     pub fn unfocus(&mut self) {
         self.ui.focus = None;

@@ -70,6 +70,8 @@ pub struct PanelState {
     pub picker: crate::shell::brushes_ui::Picker,
     /// the tab Alt+R goes back to from the Reference tab
     pub before_reference: usize,
+    /// the hex field's text (the colour's own while it isn't being typed in)
+    pub hex: String,
     /// the colour field's hue, degrees (kept while the colour is a grey, which has none)
     pub hue: f32,
     /// the colour panel's harmony (of `palettes::HARMONIES`)
@@ -121,6 +123,7 @@ impl Default for PanelState {
             opacity: 100.0,
             picker: Default::default(),
             before_reference: 0,
+            hex: String::new(),
             // the coral of the design's field
             hue: rgb_to_hsv(hex(0xE8492F))[0],
             harmony: 0,
@@ -520,6 +523,7 @@ fn colour_field(f: &mut Frame, body: Rect, s: &mut State) {
     );
 
     let mut y = field.bottom() + GAP;
+    y += hex_row(f, body.x, y, body.w, s) + GAP;
     y += harmony_row(f, body.x, y, body.w, s) + GAP;
     let n = s.palette.len();
     y += palette_heading(f, body.x, y, body.w, s) + GAP;
@@ -613,6 +617,83 @@ fn palette_heading(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 
     let n = f.lay_out(&note, &Style::body(12.0, subtle()).weight(600), None);
     f.put_text(&n, x, y + h + 2.0);
     h + 2.0 + n.height
+}
+
+/// The colour as hex (typed: it's the colour as soon as it's six digits, as the current
+/// app's), and the colours painted with lately (a click paints with one). Returns its height.
+fn hex_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+    let t = f.theme();
+    let h = t.control_height;
+    // the colour now
+    let chip = Rect::new(x, y + (h - 28.0) / 2.0, 28.0, 28.0);
+    f.put(
+        Quad::rect(chip.x, chip.y, chip.w, chip.h, s.colour)
+            .radius(14.0)
+            .border(1.0, alpha(t.ink, 0.25)),
+    );
+    let name = "panel/hex";
+    if !f.has_focus(name) {
+        s.panel.hex = hex_name(s.colour);
+    }
+    let mut v = std::mem::take(&mut s.panel.hex);
+    let fw = 112.0;
+    let fr = Rect::new(chip.right() + 8.0, y, fw, h);
+    hit!(s, fr, "hex");
+    let mut changed = false;
+    f.row_in(fr, 0.0, |f| {
+        changed = f.text_field(name, &mut v, "#rrggbb", fw).changed;
+    });
+    if v.chars().count() > 7 {
+        v = v.chars().take(7).collect();
+    }
+    if changed && let Some(c) = crate::settings::parse_hex(&v) {
+        let c = [c[0], c[1], c[2], 1.0];
+        if c != s.colour {
+            s.colour = c;
+            s.colour_name = hex_name(c);
+        }
+    }
+    if f.has_focus(name) && (f.take_key("Return", false) || f.take_key("KP_Enter", false)) {
+        f.unfocus();
+    }
+    s.panel.hex = v;
+    // the recent colours, after it
+    let recent = s.settings.recent_colours.clone();
+    let mut sx = fr.right() + 12.0;
+    let d = 24.0;
+    if !recent.is_empty() {
+        let l = f.lay_out("Recent", &Style::body(11.0, subtle()).weight(600), None);
+        if sx + l.width + 8.0 + d <= x + w {
+            f.put_text(&l, sx, y + (h - l.height) / 2.0);
+            sx += l.width + 8.0;
+        }
+    }
+    for (k, c) in recent.iter().enumerate() {
+        if sx + d > x + w {
+            break;
+        }
+        let Some(rgb) = crate::settings::parse_hex(c) else {
+            continue;
+        };
+        let col = [rgb[0], rgb[1], rgb[2], 1.0];
+        let r = Rect::new(sx, y + (h - d) / 2.0, d, d);
+        hit!(s, r, "recent/{k}");
+        let res = f.interact(id(&format!("panel/recent/{k}")), r);
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, col)
+                .radius(d / 2.0)
+                .border(if res.hovered { 2.0 } else { 1.0 }, alpha(t.ink, 0.25)),
+        );
+        if res.hovered {
+            f.tooltip(id(&format!("panel/recent/{k}")), c, r);
+        }
+        if res.clicked {
+            s.colour = col;
+            s.colour_name = hex_name(col);
+        }
+        sx += d + 5.0;
+    }
+    h
 }
 
 /// The colours that go with the one painted with (the current app's harmonies): the kind
@@ -2824,6 +2905,48 @@ mod tests {
         h.save("shift-and-trace");
         assert_eq!(h.s.shift.before, [20.0, 10.0, 0.0], "twice the drag");
         assert_eq!(h.s.shift.after, [0.0; 3]);
+    }
+
+    /// The colour typed as hex is the colour; a recent colour picks it.
+    #[test]
+    fn hex_typed_and_recent_colours_set_the_colour() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        h.s.panel_tab[Workspace::Draw.index()] = 1;
+        h.s.settings.recent_colours = vec!["#00ff00".into(), "#123456".into()];
+        h.pass();
+        h.pass();
+        assert_eq!(content(&h.s), Content::Colour);
+        let key = |h: &mut Harness, name: &str, text: Option<&str>| {
+            h.ui.key(krayumi_ui::ui::Key {
+                name: name.into(),
+                text: text.map(Into::into),
+                ctrl: false,
+                shift: false,
+                alt: false,
+            });
+        };
+        h.click("hex");
+        for _ in 0..8 {
+            key(&mut h, "BackSpace", None);
+        }
+        h.pass();
+        for c in ["#", "3", "d", "6", "b", "f", "f"] {
+            key(&mut h, c, Some(c));
+        }
+        h.pass();
+        assert_eq!(
+            h.s.colour,
+            [0x3d as f32 / 255.0, 0x6b as f32 / 255.0, 1.0, 1.0]
+        );
+        key(&mut h, "Return", None);
+        h.pass();
+        h.pass();
+        assert_eq!(h.s.panel.hex, "#3D6BFF", "the colour's own again");
+        h.click("recent/1");
+        assert_eq!(hex_name(h.s.colour), "#123456");
+        h.save("panel-colour-hex");
     }
 
     #[test]

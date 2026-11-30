@@ -225,11 +225,31 @@ pub struct Engine {
     painted_ms: Option<u32>,
     /// the pictures (tips, grains) the painter has, by their ids
     tex_ids: std::collections::HashMap<String, u32>,
+    /// the colour the last stroke (or fill, shape…) began with: one of the recent colours
+    /// at the next tick
+    painted_colour: Option<[f32; 4]>,
+}
+
+/// The most recent colours kept (the current app's: 12).
+pub const RECENT_COLOURS: usize = 12;
+
+/// A colour painted with, first among the recent ones (`#rrggbb`, as the current app keeps
+/// them).
+pub fn remember_colour(s: &mut State, c: [f32; 4]) {
+    let h = crate::shell::panel::hex_name(c).to_lowercase();
+    let r = &mut s.settings.recent_colours;
+    if r.first() == Some(&h) {
+        return;
+    }
+    r.retain(|x| *x != h);
+    r.insert(0, h);
+    r.truncate(RECENT_COLOURS);
 }
 
 impl Engine {
     pub fn new(width: u32, height: u32) -> Engine {
         Engine {
+            painted_colour: None,
             gpu_link: None,
             gpu_stroke_failed: false,
             hold: None,
@@ -564,6 +584,9 @@ impl Engine {
         tools::keep_fill(self, s);
         timelapse::tick(self, s);
         tools::lines_tool::tick(self, s);
+        if let Some(c) = self.painted_colour.take() {
+            remember_colour(s, c);
+        }
         let carrying = tools::colour::carry_tick(self, s);
         // a colour drop's Spread slider goes after a while
         if s.tooling.dropped.is_some_and(|d| now >= d.until) {
@@ -704,6 +727,13 @@ impl Engine {
     /// A stroke's sample (canvas pixels; pressure 0–1; tilt −1–1; the input's time in ms).
     pub fn down(&mut self, s: &State, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {
         frames::catch_up(self, s);
+        // (a tool laying the colour: it's one of the recent colours)
+        if matches!(
+            s.tool,
+            Tool::Brush | Tool::Fill | Tool::Shape | Tool::Gradient | Tool::Pen | Tool::Text
+        ) {
+            self.painted_colour = Some(s.colour);
+        }
         self.keep = self.keep_for(s, x, y);
         let (x, y) = match &self.keep {
             Keep::Along { origin, u } => {

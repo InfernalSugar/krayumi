@@ -894,3 +894,23 @@ fn the_history_lists_the_steps_and_keeps_as_many_as_set() {
     assert_eq!(s.tooling.history.len(), 10, "{:?}", s.tooling.history);
     assert_eq!(s.tooling.history_done, 10);
 }
+
+#[test]
+fn a_colour_painted_with_is_first_among_the_recent_ones() {
+    let (mut e, mut s) = engine(None);
+    s.settings.recent_colours = vec!["#00ff00".into()];
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    stroke(&mut e, &s, 100.0, false);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.settings.recent_colours, ["#ff0000", "#00ff00"]);
+    // again: not twice
+    stroke(&mut e, &s, 200.0, false);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.settings.recent_colours.len(), 2);
+    // the eraser's isn't a colour painted with
+    s.colour = [0.0, 0.0, 1.0, 1.0];
+    s.tool = Tool::Eraser;
+    stroke(&mut e, &s, 300.0, false);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.settings.recent_colours[0], "#ff0000");
+}

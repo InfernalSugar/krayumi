@@ -230,6 +230,8 @@ pub struct Settings {
     /// the picker's favourite brushes, and those picked lately (newest first)
     pub favourite_brushes: Vec<String>,
     pub recent_brushes: Vec<String>,
+    /// the colours painted with lately, newest first (`#rrggbb`, 12 at most)
+    pub recent_colours: Vec<String>,
     /// how often unsaved work is copied for recovery, seconds (0 = never)
     pub autosave_seconds: u32,
     /// earlier versions kept per project (0 = none)
@@ -282,6 +284,7 @@ impl Default for Settings {
             brush_sizes: Default::default(),
             favourite_brushes: Vec::new(),
             recent_brushes: Vec::new(),
+            recent_colours: Vec::new(),
             autosave_seconds: 20,
             versions_kept: 20,
             share_name: String::new(),
@@ -306,6 +309,21 @@ fn nearest<T: Copy + Into<f64>>(v: T, choices: &[T]) -> T {
             (a - x).abs().total_cmp(&(b - x).abs())
         })
         .unwrap_or(&v)
+}
+
+/// `#rrggbb` (or without the `#`) as 0–1 RGB.
+pub fn parse_hex(v: &str) -> Option<[f32; 3]> {
+    let v = v.trim();
+    let v = v.strip_prefix('#').unwrap_or(v);
+    if v.len() != 6 || !v.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let n = u32::from_str_radix(v, 16).ok()?;
+    Some([
+        ((n >> 16) & 255) as f32 / 255.0,
+        ((n >> 8) & 255) as f32 / 255.0,
+        (n & 255) as f32 / 255.0,
+    ])
 }
 
 impl Settings {
@@ -350,6 +368,8 @@ impl Settings {
         }
         self.editable_strokes = self.editable_strokes.min(2000);
         self.undo_steps = self.undo_steps.clamp(10, 500);
+        self.recent_colours.retain(|c| parse_hex(c).is_some());
+        self.recent_colours.truncate(12);
         self.keys = crate::shell::shortcuts::clean(&self.keys);
         // (an old top of 6.06× is the new top, as the current app moves it)
         self.max_brush_size = if self.max_brush_size == 6.06 {
