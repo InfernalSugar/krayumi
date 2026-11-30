@@ -691,9 +691,10 @@ mod engine_tests {
                 );
             }
             e.up();
-            for _ in 0..40 {
+            let t = Instant::now();
+            while t.elapsed() < super::super::timelapse::REST + Duration::from_millis(300) {
                 e.tick(&mut s, Instant::now());
-                std::thread::sleep(Duration::from_millis(3));
+                std::thread::sleep(Duration::from_millis(5));
             }
         }
         assert_eq!(e.timelapse.len(), 3);

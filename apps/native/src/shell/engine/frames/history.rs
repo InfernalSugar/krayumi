@@ -203,14 +203,17 @@ fn step(e: &mut Engine, s: &mut State, redo: bool) -> bool {
     {
         e.strokelog.set_done(n, redo);
     }
-    let Some((before, after)) = notes
+    // (a step joined from several timeline changes, newest first: undo goes back to before
+    // the oldest, redo on to after the newest)
+    let found: Vec<(Snap, Snap)> = notes
         .iter()
-        .find_map(|n| e.frames.undo.notes.get(n))
+        .filter_map(|n| e.frames.undo.notes.get(n))
         .cloned()
-    else {
+        .collect();
+    let (Some(newest), Some(oldest)) = (found.first(), found.last()) else {
         return done;
     };
-    put(e, s, if redo { &after } else { &before });
+    put(e, s, if redo { &newest.1 } else { &oldest.0 });
     true
 }
 

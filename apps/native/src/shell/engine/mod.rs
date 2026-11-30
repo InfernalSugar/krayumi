@@ -420,6 +420,7 @@ impl Engine {
         tools::keep_fill(self, s);
         timelapse::tick(self, s);
         tools::lines_tool::tick(self, s);
+        let carrying = tools::colour::carry_tick(self, s);
         // a colour drop's Spread slider goes after a while
         if s.tooling.dropped.is_some_and(|d| now >= d.until) {
             s.tooling.dropped = None;
@@ -428,7 +429,7 @@ impl Engine {
         let n = sound::tick(self, s, now);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         frames::history::record(self, s, false);
-        p | f | x | n | t | a
+        p | f | x | n | t | a | carrying
     }
 
     /// When [`Engine::tick`] next has something to do (the shell sleeps until then).
@@ -439,6 +440,8 @@ impl Engine {
             lipsync::next_tick_at(self),
             import::next_tick_at(self),
             film::next_tick_at(self),
+            timelapse::next_tick_at(self),
+            self.tools.carry.as_ref().map(|_| std::time::Instant::now()),
             s.tooling.dropped.map(|d| d.until),
             files::next_tick_at(self, s),
             export::next_tick_at(self, s),

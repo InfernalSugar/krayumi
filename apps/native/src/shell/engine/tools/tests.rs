@@ -1810,6 +1810,10 @@ fn a_fill_carries_through_the_next_frames() {
     s.colour = [0.2, 0.6, 0.9, 1.0];
     let ls = e.painter.edits();
     click(&mut e, &mut s, (150.0, 150.0));
+    // (the next frames one a tick)
+    while e.tools.carry.is_some() {
+        e.tick(&mut s, std::time::Instant::now());
+    }
     e.tick(&mut s, std::time::Instant::now());
     let t = &s.sheet.tracks[ci];
     let (d0, d1) = (t.drawing_at(0), t.drawing_at(6));
@@ -2039,15 +2043,20 @@ fn the_eraser_on_a_line_layer_takes_whole_lines_or_leaves_a_mark() {
 #[test]
 #[ignore]
 fn lines_drag_timing() {
-    let (mut e, mut s) = sheet_engine();
+    // 1080p, 2,000 strokes of 40 points across it (as batch 7 QA's)
+    let mut s = State::demo();
+    s.sheet.demo = false;
+    s.frame = 0;
+    (s.view.doc_w, s.view.doc_h) = (1920, 1080);
+    let mut e = Engine::new(1920, 1080);
+    e.tick(&mut s, std::time::Instant::now());
     e.apply(&mut s, &Action::NewLayer);
     let line = e.painter.active_layer();
     assert!(e.painter.set_lines_silent(line, true));
     e.tick(&mut s, std::time::Instant::now());
-    // 2,000 short strokes over a 1920×1080 document's worth (here 400×300: crowded)
     let mut list = Vec::new();
     for k in 0..2000u32 {
-        let (x, y) = ((k % 50) as f32 * 7.0 + 20.0, (k / 50) as f32 * 6.5 + 20.0);
+        let (x, y) = ((k % 50) as f32 * 37.0 + 20.0, (k / 50) as f32 * 26.0 + 20.0);
         let mut st = crate::shell::engine::lines::new_stroke(
             format!("t{k}"),
             "deevad-liner",
@@ -2057,9 +2066,15 @@ fn lines_drag_timing() {
             4.0,
             k,
         );
-        for i in 0..12 {
-            st.pts
-                .extend([x + i as f32 * 0.5, y + (i % 3) as f32, 0.8, 0.0, 0.0, 0.008]);
+        for i in 0..40 {
+            st.pts.extend([
+                x + i as f32 * 0.8,
+                y + (i as f32 * 0.4).sin() * 6.0,
+                0.8,
+                0.0,
+                0.0,
+                0.008,
+            ]);
         }
         list.push(st);
     }
@@ -2070,26 +2085,36 @@ fn lines_drag_timing() {
         drawing: e.painter.layer_drawing(line),
         ids: list.iter().map(|x| x.id.clone()).collect(),
     });
-    let t = std::time::Instant::now();
-    e.pointer(&mut s, Phase::Down, at(200.0, 150.0));
-    let mut worst = 0.0f64;
+    e.pointer(&mut s, Phase::Down, at(960.0, 540.0));
+    let mut times = Vec::new();
     for i in 1..=60 {
         let t0 = std::time::Instant::now();
-        e.pointer(
-            &mut s,
-            Phase::Move,
-            at(200.0 + i as f32, 150.0 + i as f32 * 0.5),
-        );
-        worst = worst.max(t0.elapsed().as_secs_f64() * 1e3);
+        // (several pointer moves a frame, as a 500 Hz pen gives)
+        for k in 0..3 {
+            e.pointer(
+                &mut s,
+                Phase::Move,
+                at(960.0 + i as f32 * 3.0 + k as f32, 540.0 + i as f32),
+            );
+        }
+        e.tick(&mut s, std::time::Instant::now());
+        times.push(t0.elapsed().as_secs_f64() * 1e3);
     }
     let t1 = std::time::Instant::now();
-    e.pointer(&mut s, Phase::Up, at(260.0, 180.0));
+    e.pointer(&mut s, Phase::Up, at(1140.0, 600.0));
     let up = t1.elapsed().as_secs_f64() * 1e3;
+    let first = times[0];
+    let mut rest = times[1..].to_vec();
+    rest.sort_by(f64::total_cmp);
     eprintln!(
-        "2000 strokes: press+60 moves {:.0} ms, worst move {worst:.2} ms, let go {up:.1} ms",
-        t1.duration_since(t).as_secs_f64() * 1e3
+        "2000 strokes at 1080p: first frame {first:.0} ms, then p50 {:.2} max {:.2} ms a frame, let go {up:.0} ms; load {}",
+        rest[rest.len() / 2],
+        rest[rest.len() - 1],
+        std::fs::read_to_string("/proc/loadavg")
+            .unwrap_or_default()
+            .trim()
     );
-    assert!(lines_tool::strokes_of(&mut e, line)[0].pts[0] > 70.0);
+    assert!(lines_tool::strokes_of(&mut e, line)[0].pts[0] > 100.0);
 }
 
 #[test]

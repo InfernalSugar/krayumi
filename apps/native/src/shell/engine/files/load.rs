@@ -313,14 +313,24 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
         .palettes
         .iter()
         .take(crate::shell::palettes::MAX_PALETTES)
-        .map(|p| {
+        .enumerate()
+        .map(|(i, p)| {
+            // (as the current app reads them: an empty name is the colour's hex, a
+            // palette's "Palette n"; names at most 40 characters)
+            let name = |n: &str, d: String| {
+                let n: String = n.trim().chars().take(40).collect();
+                if n.is_empty() { d } else { n }
+            };
             let cs = p
                 .colours
                 .iter()
                 .take(crate::shell::palettes::MAX_COLOURS)
-                .filter_map(|c| Some((c.name.clone(), hex_colour(&c.hex)?)))
+                .filter_map(|c| {
+                    let hex = c.hex.to_ascii_lowercase();
+                    Some((name(&c.name, hex.clone()), hex_colour(&hex)?))
+                })
                 .collect();
-            (p.name.clone(), cs)
+            (name(&p.name, format!("Palette {}", i + 1)), cs)
         })
         .collect();
     if s.palettes.is_empty() {

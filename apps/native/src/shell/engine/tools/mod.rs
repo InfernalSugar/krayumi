@@ -278,6 +278,8 @@ pub struct ToolsUi {
     /// presses fill with it (while the tool it began with stays)
     pub dropped: Option<colour::Dropped>,
     pub drop_continue: Option<([f32; 4], Tool)>,
+    /// the Spread slider's value while it's dragged
+    pub drop_spread: Option<f32>,
     /// Select line: the picked strokes, the box being dragged out; the eraser on a line
     /// layer takes whole lines (else it stays as an erase mark)
     pub line_sel: Option<lines_tool::LineSel>,
@@ -347,6 +349,7 @@ impl Default for ToolsUi {
             fill_live: None,
             dropped: None,
             drop_continue: None,
+            drop_spread: None,
             line_sel: None,
             line_marquee: None,
             line_eraser_whole: false,
@@ -499,6 +502,8 @@ pub struct Tools {
     pub drop_press: bool,
     /// the Select line tool's press, a live change, the strokes copied
     pub lines: lines_tool::LineTool,
+    /// a fill being carried through the next frames
+    pub carry: Option<colour::Carry>,
 }
 
 impl std::fmt::Debug for Tools {
@@ -657,6 +662,9 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             if on_lines {
                 colour::fill_under_lines(e, s, xy);
             } else if fill_at(e, s, at) && s.tooling.fill_ref != 0 {
+                // (a drawing the fill started on a blank frame joins the sheet first: the
+                // colour drawing is it)
+                super::frames::sync(e, s);
                 colour::carry(e, s, xy);
             }
         }
@@ -1505,12 +1513,13 @@ pub(super) fn fill_at(e: &mut Engine, s: &State, at: (f32, f32)) -> bool {
     if at.0 < 0.0 || at.1 < 0.0 || at.0 >= w || at.1 >= h {
         return false;
     }
-    // the design's "close gaps 4 px"; "fill under the lines" tucks the paint 2 px under them
-    let gap = if s.panel.close_gaps { 4 } else { 0 };
+    // gaps of 3 px closed (the current app's); "fill under the lines" tucks the paint 2 px
+    // under them
+    let gap = if s.panel.close_gaps { 3 } else { 0 };
     let grow = if s.panel.fill_under { 2 } else { 0 };
     let t = &s.tooling;
     // (a reference layer that's gone stops counting)
-    let reference: Vec<u32> = e
+    let mut reference: Vec<u32> = e
         .painter
         .layers()
         .iter()
@@ -1518,6 +1527,12 @@ pub(super) fn fill_at(e: &mut Engine, s: &State, at: (f32, f32)) -> bool {
         .then_some(t.fill_ref)
         .into_iter()
         .collect();
+    // on a shade layer, the tone lines above the reference stop it too (the current app's
+    // `fillAlso`)
+    if let Some(&r) = reference.first() {
+        let active = e.painter.active_layer();
+        reference.extend(colour::tone_layers(e, s, active, r));
+    }
     e.painter.fill_from(
         at.0 as u32,
         at.1 as u32,

@@ -170,7 +170,7 @@ pub fn line_starts_after(line: &Track, frame: u32, last: u32) -> Vec<u32> {
 
 /// The tone-line layers right above `reference` (their stage "tone"), for a fill on a
 /// layer in the shade stage: its shapes are cut by them too.
-fn tone_layers(e: &Engine, s: &State, layer: u32, reference: u32) -> Vec<u32> {
+pub(super) fn tone_layers(e: &Engine, s: &State, layer: u32, reference: u32) -> Vec<u32> {
     if s.stages.get(&layer).map(String::as_str) != Some("shade") {
         return Vec::new();
     }
@@ -245,7 +245,7 @@ pub fn carry(e: &mut Engine, s: &mut State, at: (u32, u32)) {
     if first == 0 {
         return;
     }
-    let mut prev = pixels_of(&labels, first);
+    let prev = pixels_of(&labels, first);
     let cut_end = s
         .sheet
         .tracks
@@ -263,59 +263,119 @@ pub fn carry(e: &mut Engine, s: &mut State, at: (u32, u32)) {
     let (tol, grow, gap) = (
         s.tooling.fill_tolerance,
         if s.panel.fill_under { 2 } else { 0 },
-        if s.panel.close_gaps { 4 } else { 0 },
+        if s.panel.close_gaps { 3 } else { 0 },
     );
-    let (mut done, mut skipped) = (0, 0);
-    for f in line_starts_after(&line, f0, last) {
-        let mut ds = vec![line.drawing_at(f)];
-        ds.extend(tones_at(s, f));
-        let (labels, sizes) = shapes_of(e, &ds);
-        let (m, score) = best_match(&labels, &sizes, &prev);
-        let seed = (score >= 0.25)
-            .then(|| seed_in(&labels, m, &prev, w))
-            .flatten();
-        let Some(seed) = seed else {
-            skipped += 1;
-            continue;
-        };
-        let mut make = |from: u32| {
-            if from != 0 {
-                super::super::frames::load_drawings(e, &[from]);
-                e.painter.copy_drawing(from)
+    // the next frames one a tick, the window drawn between (the current app's "Carrying
+    // the fill… frame n")
+    e.tools.carry = Some(Carry {
+        c,
+        ci,
+        reference,
+        line: line.clone(),
+        tones,
+        starts: line_starts_after(&line, f0, last).into(),
+        prev,
+        rgb,
+        opacity,
+        tol,
+        grow,
+        gap,
+        done: 0,
+        skipped: 0,
+    });
+}
+
+/// A fill being carried through the next frames.
+#[derive(Debug, Clone)]
+pub struct Carry {
+    c: u32,
+    ci: usize,
+    reference: u32,
+    line: Track,
+    tones: Vec<u32>,
+    starts: std::collections::VecDeque<u32>,
+    prev: Vec<u32>,
+    rgb: [u8; 3],
+    opacity: f32,
+    tol: f32,
+    grow: u32,
+    gap: u32,
+    done: u32,
+    skipped: u32,
+}
+
+/// Each frame: the fill carried onto the next line drawing (all of it one undo step).
+/// Whether it's still going.
+pub fn carry_tick(e: &mut Engine, s: &mut State) -> bool {
+    let Some(mut k) = e.tools.carry.take() else {
+        return false;
+    };
+    let w = e.painter.width() as usize;
+    let tones_at = |s: &State, f: u32| -> Vec<u32> {
+        k.tones
+            .iter()
+            .filter_map(|id| s.sheet.tracks.iter().find(|t| t.layer == *id))
+            .map(|t| t.drawing_at(f))
+            .collect()
+    };
+    let Some(f) = k.starts.pop_front() else {
+        super::super::frames::show(e, s);
+        e.frames.undo.join = true;
+        s.project.note = format!(
+            "Filled on {} drawing{}{}",
+            k.done + 1,
+            if k.done > 0 { "s" } else { "" },
+            if k.skipped > 0 {
+                format!(" ({} where the shape wasn't found)", k.skipped)
             } else {
-                e.painter.new_drawing()
+                String::new()
             }
-        };
-        let cd = colour_for(&mut s.sheet.tracks[ci], &line, f, &mut make);
-        // that frame's drawings shown on the two layers (and the tones), filled there
-        let mut pairs = vec![c, cd, reference, line.drawing_at(f)];
-        for (id, d) in tones.iter().zip(tones_at(s, f)) {
-            pairs.extend([*id, d]);
+        );
+        return false;
+    };
+    s.project.note = format!("Carrying the fill… frame {}", f + 1);
+    let mut ds = vec![k.line.drawing_at(f)];
+    ds.extend(tones_at(s, f));
+    let (labels, sizes) = shapes_of(e, &ds);
+    let (m, score) = best_match(&labels, &sizes, &k.prev);
+    let seed = (score >= 0.25)
+        .then(|| seed_in(&labels, m, &k.prev, w))
+        .flatten();
+    match seed {
+        None => k.skipped += 1,
+        Some(seed) => {
+            let mut make = |from: u32| {
+                if from != 0 {
+                    super::super::frames::load_drawings(e, &[from]);
+                    e.painter.copy_drawing(from)
+                } else {
+                    e.painter.new_drawing()
+                }
+            };
+            let cd = colour_for(&mut s.sheet.tracks[k.ci], &k.line, f, &mut make);
+            // that frame's drawings shown on the two layers (and the tones), filled there
+            let mut pairs = vec![k.c, cd, k.reference, k.line.drawing_at(f)];
+            for (id, d) in k.tones.iter().zip(tones_at(s, f)) {
+                pairs.extend([*id, d]);
+            }
+            super::super::frames::load_drawings(e, &[cd, k.line.drawing_at(f)]);
+            e.painter.show_drawings(&pairs);
+            let mut refs = vec![k.reference];
+            refs.extend(&k.tones);
+            if e.painter.fill_from(
+                seed.0, seed.1, k.rgb, k.opacity, k.tol, false, k.grow, k.gap, &refs,
+            ) {
+                e.painter.join_last_edits();
+                k.done += 1;
+            }
+            k.prev = pixels_of(&labels, m);
+            // (the frame shown again; the timeline's change joins the step)
+            super::super::frames::show(e, s);
+            e.frames.undo.join = true;
         }
-        super::super::frames::load_drawings(e, &[cd, line.drawing_at(f)]);
-        e.painter.show_drawings(&pairs);
-        let mut refs = vec![reference];
-        refs.extend(&tones);
-        if e.painter
-            .fill_from(seed.0, seed.1, rgb, opacity, tol, false, grow, gap, &refs)
-        {
-            e.painter.join_last_edits();
-            done += 1;
-        }
-        prev = pixels_of(&labels, m);
     }
-    super::super::frames::show(e, s);
-    e.frames.undo.join = true;
-    s.project.note = format!(
-        "Filled on {} drawing{}{}",
-        done + 1,
-        if done > 0 { "s" } else { "" },
-        if skipped > 0 {
-            format!(" ({skipped} where the shape wasn't found)")
-        } else {
-            String::new()
-        }
-    );
+    e.tools.carry = Some(k);
+    true
 }
 
 #[cfg(test)]
