@@ -5325,6 +5325,11 @@ impl Painter {
         self.redo.last().map_or(0, edit_drawing)
     }
 
+    /// How many steps undo can go back over (for joining an action's steps into one).
+    pub fn undo_depth(&self) -> usize {
+        self.undo.len()
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }

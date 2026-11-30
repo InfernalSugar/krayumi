@@ -1,0 +1,19 @@
+{
+  "1920x1080": {
+    "line_cels": 6,
+    "next_tick_ms": 1.213994,
+    "note": "Filled on 4 drawings (2 where the shape wasn't found)",
+    "per_drawing_ms": 31.174374583333336,
+    "press_ms_window_blocked": 374.09249500000004,
+    "undo_ms": 0.03035
+  },
+  "3840x2160": {
+    "line_cels": 6,
+    "next_tick_ms": 3.480025,
+    "note": "Filled on 4 drawings (2 where the shape wasn't found)",
+    "per_drawing_ms": 131.09687308333332,
+    "press_ms_window_blocked": 1573.1624769999999,
+    "undo_ms": 0.06470000000000001
+  },
+  "load": "1.24 3.45 4.06 1/1876 1420742"
+}

@@ -611,3 +611,261 @@ mod projective_tests {
         assert!((cells[143].1[2].0 - 120.0).abs() < 1e-3);
     }
 }
+
+// ---- the lasso fill's outline and coverage (the current app's `lasso-path.ts`) ----
+
+/// Points along a polyline every `step` (its ends kept).
+pub fn resample(line: &[(f32, f32)], step: f32) -> Vec<(f32, f32)> {
+    if line.len() < 2 || step <= 0.0 {
+        return line.to_vec();
+    }
+    let dist = |a: (f32, f32), b: (f32, f32)| (b.0 - a.0).hypot(b.1 - a.1);
+    let mut out = vec![line[0]];
+    let mut carry = 0.0;
+    for i in 1..line.len() {
+        let (a, b) = (line[i - 1], line[i]);
+        let d = dist(a, b);
+        let mut t = step - carry;
+        while t <= d {
+            out.push((a.0 + (b.0 - a.0) * t / d, a.1 + (b.1 - a.1) * t / d));
+            t += step;
+        }
+        carry = d - (t - step);
+    }
+    let last = *line.last().unwrap();
+    if dist(*out.last().unwrap(), last) > step * 0.25 {
+        out.push(last);
+    } else {
+        *out.last_mut().unwrap() = last;
+    }
+    out
+}
+
+fn average(r: usize, i: isize, at: impl Fn(isize) -> (f32, f32)) -> (f32, f32) {
+    let s = r as f32 / 2.0;
+    let (mut x, mut y, mut w) = (0.0, 0.0, 0.0);
+    for j in i - r as isize..=i + r as isize {
+        let g = (-(((j - i) * (j - i)) as f32) / (2.0 * s * s)).exp();
+        let q = at(j);
+        x += q.0 * g;
+        y += q.1 * g;
+        w += g;
+    }
+    (x / w, y / w)
+}
+
+fn smooth_open(pts: &[(f32, f32)], k: usize) -> Vec<(f32, f32)> {
+    let n = pts.len();
+    (0..n)
+        .map(|i| {
+            let r = k.min(i).min(n - 1 - i);
+            if r == 0 {
+                pts[i]
+            } else {
+                average(r, i as isize, |j| pts[j as usize])
+            }
+        })
+        .collect()
+}
+
+fn smooth_closed(pts: &[(f32, f32)], k: usize) -> Vec<(f32, f32)> {
+    let n = pts.len();
+    let r = k.min((n.max(1) - 1) / 2);
+    if r == 0 {
+        return pts.to_vec();
+    }
+    let ni = n as isize;
+    (0..n)
+        .map(|i| average(r, i as isize, |j| pts[(((j % ni) + ni) % ni) as usize]))
+        .collect()
+}
+
+/// The closed outline to fill: `radius` (document px, 0 = off) smooths the freehand runs;
+/// corners (`corner[i]`) and the straight edges between them stay as they are. With no
+/// corners at all the whole loop is smoothed, round where it closes too.
+pub fn lasso_outline(pts: &[(f32, f32)], corner: &[bool], radius: f32) -> Vec<(f32, f32)> {
+    if radius <= 0.0 || pts.len() < 3 {
+        return pts.to_vec();
+    }
+    let step = (radius / 8.0).max(0.5);
+    let k = ((radius / step).round() as usize).max(1);
+    let is_corner = |i: usize| corner.get(i).copied().unwrap_or(false);
+    let Some(first) = (0..pts.len()).find(|&i| is_corner(i)) else {
+        let mut ring = pts.to_vec();
+        ring.push(pts[0]);
+        let mut lp = resample(&ring, step);
+        lp.pop();
+        return smooth_closed(&lp, k);
+    };
+    let order: Vec<usize> = (first..pts.len()).chain(0..first).chain([first]).collect();
+    let mut out = Vec::new();
+    let mut from = 0;
+    for i in 1..order.len() {
+        if !is_corner(order[i]) && i < order.len() - 1 {
+            continue;
+        }
+        let chain: Vec<(f32, f32)> = order[from..=i].iter().map(|&j| pts[j]).collect();
+        let part = if chain.len() > 2 {
+            smooth_open(&resample(&chain, step), k)
+        } else {
+            chain
+        };
+        out.extend_from_slice(&part[..part.len() - 1]);
+        from = i;
+    }
+    out
+}
+
+/// Backspace while placing a lasso fill: the last corner goes, or the whole freehand run
+/// that led to it.
+pub fn lasso_back(pts: &mut Vec<(f32, f32)>, corner: &mut Vec<bool>) {
+    pts.pop();
+    corner.truncate(pts.len());
+    while pts.len() > 1 && !corner.last().copied().unwrap_or(true) {
+        pts.pop();
+        corner.pop();
+    }
+}
+
+/// How much of each pixel the closed shapes cover (0–255, soft at the edges as a canvas
+/// fills a path: nonzero winding, 4 rows a pixel and exact across), each shape over the
+/// last; hard: every pixel half covered or more is in, the rest out.
+pub fn coverage(shapes: &[Vec<(f32, f32)>], w: usize, h: usize, hard: bool) -> (Vec<u8>, bool) {
+    let mut out = vec![0u8; w * h];
+    let mut any = false;
+    let mut row = vec![0f32; w + 1];
+    let mut xs: Vec<(f32, i32)> = Vec::new();
+    for pts in shapes.iter().filter(|p| p.len() >= 3) {
+        let ys = pts.iter().map(|p| p.1);
+        let y0 = ys.clone().fold(f32::MAX, f32::min).floor().max(0.0) as usize;
+        let y1 = (ys.fold(f32::MIN, f32::max).ceil().max(0.0) as usize).min(h);
+        for y in y0..y1 {
+            row.iter_mut().for_each(|v| *v = 0.0);
+            let mut touched = false;
+            for sub in 0..4 {
+                let cy = y as f32 + (sub as f32 + 0.5) / 4.0;
+                xs.clear();
+                for i in 0..pts.len() {
+                    let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+                    if (a.1 <= cy) != (b.1 <= cy) {
+                        let x = a.0 + (cy - a.1) / (b.1 - a.1) * (b.0 - a.0);
+                        xs.push((x, if b.1 > a.1 { 1 } else { -1 }));
+                    }
+                }
+                xs.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let mut wind = 0;
+                for i in 0..xs.len() {
+                    let was = wind;
+                    wind += xs[i].1;
+                    if was == 0 && wind != 0 {
+                        // a span from here to where the winding is 0 again
+                        let x0 = xs[i].0;
+                        let mut wd = wind;
+                        let mut j = i + 1;
+                        while j < xs.len() {
+                            wd += xs[j].1;
+                            if wd == 0 {
+                                break;
+                            }
+                            j += 1;
+                        }
+                        let x1 = xs.get(j).map_or(x0, |q| q.0);
+                        let (x0, x1) = (x0.max(0.0), x1.min(w as f32));
+                        if x1 > x0 {
+                            touched = true;
+                            let (p0, p1) = (x0.floor() as usize, (x1.ceil() as usize).min(w));
+                            for (px, v) in row.iter_mut().enumerate().take(p1).skip(p0) {
+                                let c = (x1.min(px as f32 + 1.0) - x0.max(px as f32)).max(0.0);
+                                *v += c * 0.25;
+                            }
+                        }
+                    }
+                }
+            }
+            if !touched {
+                continue;
+            }
+            for (x, &c) in row[..w].iter().enumerate() {
+                if c <= 0.0 {
+                    continue;
+                }
+                let o = &mut out[y * w + x];
+                let a = *o as f32 / 255.0;
+                let v = a + c.min(1.0) * (1.0 - a);
+                *o = (v * 255.0).round() as u8;
+            }
+        }
+    }
+    if hard {
+        out.iter_mut()
+            .for_each(|v| *v = if *v >= 128 { 255 } else { 0 });
+    }
+    for v in &out {
+        if *v > 0 {
+            any = true;
+            break;
+        }
+    }
+    (out, any)
+}
+
+#[cfg(test)]
+mod lasso_tests {
+    use super::*;
+
+    #[test]
+    fn outline_keeps_corners_and_smooths_runs() {
+        // (lasso-path.test.ts) no smoothing: the points as they are
+        let pts = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)];
+        assert_eq!(lasso_outline(&pts, &[true, true, true], 0.0), pts.to_vec());
+        // corners only: straight edges kept exactly
+        let sq = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
+        assert_eq!(lasso_outline(&sq, &[true; 4], 10.0), sq.to_vec());
+        // a freehand zig-zag between two corners comes out smoother, the corners kept
+        let mut z = vec![(0.0, 0.0)];
+        let mut c = vec![true];
+        for i in 1..40 {
+            z.push((i as f32 * 2.0, if i % 2 == 0 { 3.0 } else { -3.0 }));
+            c.push(false);
+        }
+        z.push((80.0, 0.0));
+        c.push(true);
+        z.push((40.0, 50.0));
+        c.push(true);
+        let out = lasso_outline(&z, &c, 8.0);
+        assert!(out.contains(&(0.0, 0.0)) && out.contains(&(80.0, 0.0)));
+        let wiggle = out
+            .iter()
+            .filter(|p| p.0 > 10.0 && p.0 < 70.0 && p.1.abs() < 10.0)
+            .map(|p| p.1.abs())
+            .fold(0.0, f32::max);
+        assert!(wiggle < 1.5, "smoothed: {wiggle}");
+    }
+
+    #[test]
+    fn back_takes_a_corner_or_a_run() {
+        let mut p = vec![(0.0, 0.0), (5.0, 0.0), (6.0, 1.0), (7.0, 2.0)];
+        let mut c = vec![true, true, false, false];
+        lasso_back(&mut p, &mut c);
+        assert_eq!(p, vec![(0.0, 0.0), (5.0, 0.0)]);
+        lasso_back(&mut p, &mut c);
+        assert_eq!(p, vec![(0.0, 0.0)]);
+    }
+
+    #[test]
+    fn coverage_is_soft_at_the_edges_and_hard_when_asked() {
+        // a square from 2.5 to 7.5: the edge pixels half covered
+        let sq = vec![(2.5, 2.5), (7.5, 2.5), (7.5, 7.5), (2.5, 7.5)];
+        let (c, any) = coverage(std::slice::from_ref(&sq), 10, 10, false);
+        assert!(any);
+        assert_eq!(c[5 * 10 + 5], 255);
+        assert!((120..=136).contains(&c[5 * 10 + 2]), "{}", c[5 * 10 + 2]);
+        assert_eq!(c[5 * 10 + 1], 0);
+        let (hard, _) = coverage(&[sq], 10, 10, true);
+        assert!(hard.iter().all(|&v| v == 0 || v == 255));
+        // a figure eight crossing itself: both loops filled (nonzero, as a canvas fills)
+        let star = vec![(0.0, 0.0), (10.0, 10.0), (10.0, 0.0), (0.0, 10.0)];
+        let (c, _) = coverage(&[star], 10, 10, false);
+        assert_eq!(c[5 * 10 + 1], 255);
+    }
+}

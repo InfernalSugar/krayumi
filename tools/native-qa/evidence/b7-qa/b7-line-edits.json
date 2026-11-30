@@ -1,0 +1,176 @@
+{
+  "delete": {
+    "changed": true,
+    "exact": {
+      "full_redraw_differs_px": 0,
+      "pass": true,
+      "redraw_steps": [
+        true,
+        true
+      ],
+      "replays_from_nothing": true,
+      "undone_back": true
+    },
+    "pass": true,
+    "redo_restores": true,
+    "strokes_changed": true,
+    "undo_restores": true
+  },
+  "drag_point": {
+    "changed": true,
+    "exact": {
+      "full_redraw_differs_px": 0,
+      "pass": true,
+      "redraw_steps": [
+        true,
+        true
+      ],
+      "replays_from_nothing": true,
+      "undone_back": true
+    },
+    "pass": true,
+    "redo_restores": true,
+    "strokes_changed": true,
+    "undo_restores": true
+  },
+  "erase_mark": {
+    "changed": true,
+    "exact": {
+      "full_redraw_differs_px": 0,
+      "pass": true,
+      "redraw_steps": [
+        true,
+        true
+      ],
+      "replays_from_nothing": true,
+      "undone_back": true
+    },
+    "pass": true,
+    "redo_restores": true,
+    "strokes_changed": true,
+    "undo_restores": true
+  },
+  "erase_whole": {
+    "changed": true,
+    "exact": {
+      "full_redraw_differs_px": 0,
+      "pass": true,
+      "redraw_steps": [
+        true,
+        true
+      ],
+      "replays_from_nothing": true,
+      "undone_back": true
+    },
+    "pass": true,
+    "redo_restores": true,
+    "strokes_changed": true,
+    "undo_restores": true
+  },
+  "marks_or_clips": 2,
+  "move": {
+    "changed": true,
+    "exact": {
+      "full_redraw_differs_px": 0,
+      "pass": true,
+      "redraw_steps": [
+        true,
+        true
+      ],
+      "replays_from_nothing": true,
+      "undone_back": true
+    },
+    "pass": true,
+    "redo_restores": true,
+    "strokes_changed": true,
+    "undo_restores": true
+  },
+  "move_under_mark": {
+    "changed": true,
+    "exact": {
+      "full_redraw_differs_px": 0,
+      "pass": true,
+      "redraw_steps": [
+        true,
+        true
+      ],
+      "replays_from_nothing": null,
+      "undone_back": true
+    },
+    "pass": true,
+    "redo_restores": true,
+    "strokes_changed": true,
+    "undo_restores": true
+  },
+  "paste": {
+    "changed": true,
+    "exact": {
+      "full_redraw_differs_px": 0,
+      "pass": true,
+      "redraw_steps": [
+        true,
+        true
+      ],
+      "replays_from_nothing": true,
+      "undone_back": true
+    },
+    "pass": true,
+    "redo_restores": true,
+    "strokes_changed": true,
+    "undo_restores": true
+  },
+  "point_handles": 17,
+  "recolour": {
+    "changed": true,
+    "exact": {
+      "full_redraw_differs_px": 0,
+      "pass": true,
+      "redraw_steps": [
+        true,
+        true
+      ],
+      "replays_from_nothing": true,
+      "undone_back": true
+    },
+    "pass": true,
+    "redo_restores": true,
+    "strokes_changed": true,
+    "undo_restores": true
+  },
+  "scale_corner": {
+    "changed": true,
+    "exact": {
+      "full_redraw_differs_px": 0,
+      "pass": true,
+      "redraw_steps": [
+        true,
+        true
+      ],
+      "replays_from_nothing": true,
+      "undone_back": true
+    },
+    "pass": true,
+    "picked": 8,
+    "redo_restores": true,
+    "strokes_changed": true,
+    "undo_restores": true
+  },
+  "turn": {
+    "changed": true,
+    "exact": {
+      "full_redraw_differs_px": 0,
+      "pass": true,
+      "redraw_steps": [
+        true,
+        true
+      ],
+      "replays_from_nothing": true,
+      "undone_back": true
+    },
+    "pass": true,
+    "picked": 8,
+    "redo_restores": true,
+    "strokes_changed": true,
+    "undo_restores": true
+  }
+}

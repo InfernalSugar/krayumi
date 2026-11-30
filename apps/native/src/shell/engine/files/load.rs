@@ -307,17 +307,37 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
         .position(|&id| id == m.active_layer)
         .unwrap_or(0);
     s.cut_name = cut.name.clone();
-    match m.timeline.palettes.first() {
-        Some(p) => {
-            s.palette_name = p.name.clone();
-            s.palette = p
+    // every palette (the first one shown)
+    s.palettes = m
+        .timeline
+        .palettes
+        .iter()
+        .take(crate::shell::palettes::MAX_PALETTES)
+        .enumerate()
+        .map(|(i, p)| {
+            // (as the current app reads them: an empty name is the colour's hex, a
+            // palette's "Palette n"; names at most 40 characters)
+            let name = |n: &str, d: String| {
+                let n: String = n.trim().chars().take(40).collect();
+                if n.is_empty() { d } else { n }
+            };
+            let cs = p
                 .colours
                 .iter()
-                .filter_map(|c| Some((c.name.clone(), hex_colour(&c.hex)?)))
+                .take(crate::shell::palettes::MAX_COLOURS)
+                .filter_map(|c| {
+                    let hex = c.hex.to_ascii_lowercase();
+                    Some((name(&c.name, hex.clone()), hex_colour(&hex)?))
+                })
                 .collect();
-        }
-        None => (s.palette_name, s.palette) = super::default_palette(),
+            (name(&p.name, format!("Palette {}", i + 1)), cs)
+        })
+        .collect();
+    if s.palettes.is_empty() {
+        s.palettes.push(super::default_palette());
     }
+    s.palette_at = 0;
+    crate::shell::palettes::show(s);
     if let Some(c) = extra
         .get("color")
         .and_then(|v| v.as_str())
@@ -488,6 +508,24 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
             && e.painter.put_base_packed(*id, base)
         {
             e.lines.plain.insert(*id);
+        }
+    }
+    // the fonts the project keeps (its texts drawn with them)
+    for f in &m.fonts {
+        if e.tools.fonts.iter().any(|x| x.1 == f.file) {
+            continue;
+        }
+        let Ok(bytes) = o.entry(&format!("fonts/{}", f.file), 32 << 20) else {
+            continue;
+        };
+        let ts = e
+            .tools
+            .typesetter
+            .get_or_insert_with(super::super::tools::text::Typesetter::new);
+        if ts.add_font(&f.family, bytes.clone()) {
+            e.tools
+                .fonts
+                .push((f.family.clone(), f.file.clone(), bytes));
         }
     }
     e.painter.clear_history();

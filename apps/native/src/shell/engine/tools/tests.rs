@@ -471,15 +471,22 @@ fn shapes_draw_with_the_brush() {
 }
 
 #[test]
-fn text_types_onto_the_layer_and_keeps_as_one_step() {
+fn text_types_onto_its_layer_and_keeps_as_one_step() {
     let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
     s.tool = Tool::Text;
-    s.set_brush_px(6.0); // 48 px text
     click(&mut e, &mut s, (40.0, 60.0));
-    assert!(s.tooling.text.is_some());
+    let layer = s.tooling.text.as_ref().unwrap().layer;
     s.tooling.text.as_mut().unwrap().text = "Hi there".into();
     other(&mut e, &mut s, "Text: changed");
-    let typed = painted(&e, [0, 0, 400, 300]);
+    let ink = |e: &Engine| {
+        e.painter
+            .layer_rgba(layer)
+            .chunks(4)
+            .filter(|p| p[3] > 128)
+            .count()
+    };
+    let typed = ink(&e);
     assert!(typed > 400, "the text shows while typing: {typed}");
     let t = s.tooling.text.clone().unwrap();
     assert!(
@@ -487,22 +494,22 @@ fn text_types_onto_the_layer_and_keeps_as_one_step() {
         "the caret is after the text: {:?}",
         t.caret
     );
-    // click away: kept
+    // click away: kept (a new text starts there, on a layer of its own)
     click(&mut e, &mut s, (300.0, 250.0));
-    assert_eq!(painted(&e, [0, 0, 400, 300]), typed);
-    // the new text there, empty, goes when another tool is used
-    s.tool = Tool::Brush;
+    assert_eq!(ink(&e), typed);
     other(&mut e, &mut s, "Text: commit");
     assert!(e.painter.undo());
-    assert_eq!(painted(&e, [0, 0, 400, 300]), 0, "one undo step");
-    // Escape drops what's typed
-    s.tool = Tool::Text;
+    assert!(
+        !e.painter.layers().iter().any(|l| l.id == layer),
+        "one undo step"
+    );
+    // Escape drops what's typed (and the layer made for it)
+    let n = e.painter.layers().len();
     click(&mut e, &mut s, (40.0, 60.0));
     s.tooling.text.as_mut().unwrap().text = "Gone".into();
     other(&mut e, &mut s, "Text: changed");
-    assert!(painted(&e, [0, 0, 400, 300]) > 0);
     other(&mut e, &mut s, "Escape");
-    assert_eq!(painted(&e, [0, 0, 400, 300]), 0);
+    assert_eq!(e.painter.layers().len(), n);
 }
 
 #[test]
@@ -1524,6 +1531,591 @@ fn adjust_previews_off_the_thread_applies_and_cancels() {
     assert!(s.project.note.contains("can't be adjusted"));
 }
 
+// ---- batch 7: the fill's options, the lasso fill's, colour fill, colour flow ----
+
+/// The demo's sheet with its drawings empty (Clean: drawings on frames 1–6, 7–12…).
+fn sheet_engine() -> (Engine, State) {
+    let mut s = State::demo();
+    s.sheet.demo = false;
+    s.frame = 0;
+    s.onion = false;
+    s.workspace = crate::state::Workspace::Colour;
+    let mut e = Engine::new(400, 300);
+    e.tick(&mut s, std::time::Instant::now());
+    (e, s)
+}
+
+fn go_to(e: &mut Engine, s: &mut State, f: u32) {
+    assert!(e.apply(s, &Action::GoToFrame(f)));
+    crate::shell::engine::frames::picture(e, s);
+}
+
+fn layer_alpha(e: &Engine, id: u32, x: u32, y: u32) -> u8 {
+    let w = e.painter.width();
+    e.painter.layer_rgba(id)[((y * w + x) * 4 + 3) as usize]
+}
+
+#[test]
+fn fill_tolerance_and_this_layer_only() {
+    let (mut e, mut s) = sheet_engine();
+    // a ring on the lines' layer, then a new layer to colour on
+    ring(&mut e, &mut s, [100.0, 100.0, 200.0, 200.0]);
+    let lines = e.painter.active_layer();
+    e.apply(&mut s, &Action::NewLayer);
+    let col = e.painter.active_layer();
+    assert_ne!(col, lines);
+    s.tool = Tool::Fill;
+    // this layer only: it's empty, so the whole layer fills
+    s.tooling.fill_all_layers = false;
+    click(&mut e, &mut s, (150.0, 150.0));
+    assert!(layer_alpha(&e, col, 20, 20) > 200, "everything filled");
+    assert!(e.painter.undo());
+    // what you see: only inside the ring
+    s.tooling.fill_all_layers = true;
+    click(&mut e, &mut s, (150.0, 150.0));
+    assert!(layer_alpha(&e, col, 150, 150) > 200);
+    assert_eq!(layer_alpha(&e, col, 20, 20), 0);
+    assert!(e.painter.undo());
+    // the lines from the reference layer, with what you see ignored (a block over it all on
+    // another layer doesn't stop it)
+    s.tooling.fill_ref = lines;
+    e.apply(&mut s, &Action::NewLayer);
+    block(&mut e, &mut s, [0.0, 0.0, 60.0, 300.0]);
+    colour::activate(&mut e, &mut s, col);
+    s.tool = Tool::Fill;
+    s.tooling.fill_across = false;
+    click(&mut e, &mut s, (150.0, 150.0));
+    assert!(layer_alpha(&e, col, 150, 150) > 200);
+    assert_eq!(
+        layer_alpha(&e, col, 20, 20),
+        0,
+        "inside the reference's lines"
+    );
+}
+
+#[test]
+fn lasso_fill_erases_smooths_and_places_corners() {
+    let (mut e, mut s) = engine();
+    s.workspace = crate::state::Workspace::Colour;
+    block(&mut e, &mut s, [40.0, 40.0, 200.0, 200.0]);
+    let id = e.painter.active_layer();
+    s.tool = Tool::Lasso;
+    // Erase mode cuts the shape out
+    s.tooling.lasso_erase = true;
+    drag(&mut e, &mut s, (60.0, 60.0), (120.0, 60.0));
+    e.pointer(&mut s, Phase::Down, at(60.0, 60.0));
+    for p in [(120.0, 60.0), (120.0, 120.0), (60.0, 120.0)] {
+        e.pointer(&mut s, Phase::Move, at(p.0, p.1));
+    }
+    e.pointer(&mut s, Phase::Up, at(60.0, 120.0));
+    assert_eq!(layer_alpha(&e, id, 90, 90), 0, "cut out");
+    assert!(layer_alpha(&e, id, 150, 150) > 200);
+    // Alt as it ends flips it back to a fill
+    s.tooling.alt = true;
+    e.pointer(&mut s, Phase::Down, at(70.0, 70.0));
+    for p in [(110.0, 70.0), (110.0, 110.0), (70.0, 110.0)] {
+        e.pointer(&mut s, Phase::Move, at(p.0, p.1));
+    }
+    e.pointer(&mut s, Phase::Up, at(70.0, 110.0));
+    s.tooling.alt = false;
+    assert!(layer_alpha(&e, id, 90, 90) > 200, "filled again");
+    // point by point: a click starts it, clicks place corners, Backspace takes one back,
+    // Enter closes; the edges soft unless Hard edges
+    s.tooling.lasso_erase = false;
+    let (mut e, mut s) = engine();
+    s.workspace = crate::state::Workspace::Colour;
+    s.tool = Tool::Lasso;
+    let id = e.painter.active_layer();
+    let before = e.painter.layer_rgba(id);
+    let mut ms = 0;
+    let mut tap = |e: &mut Engine, s: &mut State, p: (f32, f32)| {
+        ms += 1000;
+        let mut a = at(p.0, p.1);
+        a.ms = ms;
+        e.pointer(s, Phase::Down, a);
+        e.pointer(s, Phase::Up, a);
+    };
+    tap(&mut e, &mut s, (250.5, 50.5));
+    assert!(s.tooling.poly);
+    for p in [(350.5, 50.5), (300.0, 280.0), (350.5, 150.5)] {
+        tap(&mut e, &mut s, p);
+    }
+    other(&mut e, &mut s, "Lasso: back");
+    assert_eq!(s.tooling.lasso.len(), 3);
+    tap(&mut e, &mut s, (250.5, 150.5));
+    other(&mut e, &mut s, "Lasso: close");
+    let l = e.painter.layer_rgba(id);
+    let a = |l: &[u8], x: usize, y: usize| l[(y * 400 + x) * 4 + 3];
+    assert!(a(&l, 300, 100) > 200 && a(&l, 380, 200) == a(&before, 380, 200));
+    // a soft edge on the slanted side (the square's edges sit on pixel middles)
+    assert!(
+        a(&l, 250, 100) > 0 && a(&l, 250, 100) < 255,
+        "{}",
+        a(&l, 250, 100)
+    );
+}
+
+#[test]
+fn colour_fill_fills_each_selection_and_follows_the_colour() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    let id = e.painter.active_layer();
+    s.tool = Tool::Select;
+    s.tooling.select_fill = true;
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    drag(&mut e, &mut s, (300.0, 200.0), (380.0, 280.0));
+    let rgba = |e: &Engine| {
+        let l = e.painter.layer_rgba(id);
+        let i = (240 * 400 + 340) * 4;
+        [l[i], l[i + 1], l[i + 2], l[i + 3]]
+    };
+    assert_eq!(rgba(&e), [255, 0, 0, 255]);
+    // another colour: the fill changes, still one step
+    s.colour = [0.0, 0.0, 1.0, 1.0];
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(rgba(&e), [0, 0, 255, 255]);
+    assert!(e.painter.undo());
+    assert_eq!(rgba(&e)[3], 0, "one undo takes it all");
+    // Alt+click with the brush picks the colour
+    assert!(e.painter.redo());
+    s.tool = Tool::Brush;
+    s.colour = [0.0, 1.0, 0.0, 1.0];
+    s.tooling.alt = true;
+    click(&mut e, &mut s, (340.0, 240.0));
+    s.tooling.alt = false;
+    assert!(s.colour[2] > 0.9 && s.colour[1] < 0.1, "{:?}", s.colour);
+}
+
+#[test]
+fn a_fill_on_a_line_layer_goes_under_it_and_colour_layers_set_up() {
+    let (mut e, mut s) = sheet_engine();
+    e.apply(&mut s, &Action::NewLayer);
+    let line = e.painter.active_layer();
+    let mut p = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == line)
+        .unwrap()
+        .props
+        .clone();
+    p.name = "Ink".into();
+    e.painter.set_layer_props(line, p, false);
+    assert!(e.painter.set_lines_silent(line, true));
+    // (the ring painted on the line layer as pixels: the fill reads them)
+    ring(&mut e, &mut s, [100.0, 100.0, 200.0, 200.0]);
+    e.tick(&mut s, std::time::Instant::now());
+    let n = e.painter.layers().len();
+    s.tool = Tool::Fill;
+    // a plain layer right under the lines: the colour goes there
+    let below = {
+        let ls = e.painter.layers();
+        ls[ls.iter().position(|l| l.id == line).unwrap() - 1].id
+    };
+    click(&mut e, &mut s, (150.0, 150.0));
+    assert_eq!(e.painter.layers().len(), n);
+    assert!(layer_alpha(&e, below, 150, 150) > 200);
+    assert_eq!(layer_alpha(&e, line, 150, 150), 0);
+    assert!(e.painter.undo());
+    // locked: a new Colour layer under the lines takes it
+    let mut p = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == below)
+        .unwrap()
+        .props
+        .clone();
+    p.locked = true;
+    e.painter.set_layer_props(below, p, false);
+    e.tick(&mut s, std::time::Instant::now());
+    colour::activate(&mut e, &mut s, line);
+    let edits = e.painter.edits();
+    click(&mut e, &mut s, (150.0, 150.0));
+    let ls = e.painter.layers();
+    assert_eq!(ls.len(), n + 1, "a Colour layer made");
+    let at = ls.iter().position(|l| l.id == line).unwrap();
+    let colour = ls[at - 1].id;
+    assert_eq!(ls[at - 1].props.name, "Colour");
+    assert_eq!(
+        e.painter.active_layer(),
+        line,
+        "the lines stay the ones drawn on"
+    );
+    assert!(layer_alpha(&e, colour, 150, 150) > 200);
+    assert_eq!(layer_alpha(&e, colour, 20, 20), 0);
+    let _ = edits;
+    assert!(e.painter.undo());
+    assert_eq!(
+        e.painter.layers().len(),
+        n,
+        "one undo takes the layer and its fill"
+    );
+    // Set up colour layers on the lines
+    let n = e.painter.layers().len();
+    other(&mut e, &mut s, "Set up colour layers");
+    let ls = e.painter.layers();
+    assert_eq!(ls.len(), n + 4);
+    let names: Vec<&str> = ls.iter().map(|l| l.props.name.as_str()).collect();
+    let i = names.iter().position(|n| *n == "Ink").unwrap();
+    assert_eq!(
+        names[i - 3..=i + 1],
+        [
+            "Colour (Ink)",
+            "Shadow (Ink)",
+            "Highlight (Ink)",
+            "Ink",
+            "Tone lines (Ink)"
+        ]
+    );
+    assert!(ls[i - 2].props.clip && ls[i - 2].props.blend == brush::Blend::Multiply);
+    assert!(ls[i - 1].props.clip && ls[i - 1].props.blend == brush::Blend::Screen);
+    assert_eq!(
+        s.stages.get(&ls[i - 3].id).map(String::as_str),
+        Some("flats")
+    );
+    assert_eq!(
+        s.stages.get(&ls[i + 1].id).map(String::as_str),
+        Some("tone")
+    );
+    assert_eq!(s.stages.get(&line).map(String::as_str), Some("clean"));
+    assert_eq!(e.painter.active_layer(), ls[i - 3].id);
+    assert_eq!((s.tool, s.tooling.fill_ref), (Tool::Fill, line));
+    // one undo takes it all
+    e.tick(&mut s, std::time::Instant::now());
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert_eq!(e.painter.layers().len(), n);
+}
+
+#[test]
+fn a_fill_carries_through_the_next_frames() {
+    let (mut e, mut s) = sheet_engine();
+    let clean = s.sheet.tracks[0].layer;
+    // the lines: a ring on drawing 1 (frames 1–6), the same ring moved on drawing 2 (7–12)
+    colour::activate(&mut e, &mut s, clean);
+    ring(&mut e, &mut s, [100.0, 100.0, 200.0, 200.0]);
+    e.tick(&mut s, std::time::Instant::now());
+    go_to(&mut e, &mut s, 6);
+    ring(&mut e, &mut s, [120.0, 110.0, 220.0, 210.0]);
+    e.tick(&mut s, std::time::Instant::now());
+    go_to(&mut e, &mut s, 0);
+    // colour on a new layer, its lines from Clean, carried on
+    e.apply(&mut s, &Action::NewLayer);
+    let col = e.painter.active_layer();
+    let ci = s.sheet.tracks.iter().position(|t| t.layer == col).unwrap();
+    s.tool = Tool::Fill;
+    s.tooling.fill_ref = clean;
+    s.tooling.fill_across = true;
+    s.colour = [0.2, 0.6, 0.9, 1.0];
+    let ls = e.painter.edits();
+    click(&mut e, &mut s, (150.0, 150.0));
+    // (the next frames one a tick)
+    while e.tools.carry.is_some() {
+        e.tick(&mut s, std::time::Instant::now());
+    }
+    e.tick(&mut s, std::time::Instant::now());
+    let t = &s.sheet.tracks[ci];
+    let (d0, d1) = (t.drawing_at(0), t.drawing_at(6));
+    assert!(
+        d0 != 0 && d1 != 0 && d0 != d1,
+        "a colour drawing for each line drawing"
+    );
+    assert_eq!(t.drawing_at(5), d0, "held as the lines");
+    let a = |e: &mut Engine, d: u32, x: usize, y: usize| e.drawing_rgba(d)[(y * 400 + x) * 4 + 3];
+    assert!(a(&mut e, d1, 205, 200) > 200, "the moved ring's inside");
+    assert_eq!(a(&mut e, d1, 110, 105), 0, "outside the moved ring");
+    assert!(
+        s.project.note.starts_with("Filled on"),
+        "{}",
+        s.project.note
+    );
+    // one undo: the fills and the colour drawings' timing
+    let _ = ls;
+    assert!(e.apply(&mut s, &Action::Undo));
+    let t = &s.sheet.tracks[ci];
+    assert_eq!(t.drawing_at(6), 0, "the timing undone too: {:?}", t.cels);
+    assert_eq!(t.drawing_at(0), 0, "{:?}", t.cels);
+}
+
+#[test]
+fn a_dropped_colour_fills_spreads_and_carries_on() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    let id = e.painter.active_layer();
+    // a soft grey square on white: a low spread stops at it, a high one goes over it
+    e.apply(&mut s, &Action::NewLayer);
+    s.colour = [0.85, 0.85, 0.85, 1.0];
+    block(&mut e, &mut s, [100.0, 100.0, 200.0, 200.0]);
+    let _ = id;
+    e.apply(&mut s, &Action::NewLayer);
+    let col = e.painter.active_layer();
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    s.tooling.fill_tolerance = 0.02;
+    other(&mut e, &mut s, "Colour drop: 1 0 0 1 20 20");
+    assert!(layer_alpha(&e, col, 20, 20) > 200, "filled where dropped");
+    assert_eq!(layer_alpha(&e, col, 150, 150), 0, "not over the grey");
+    assert_eq!(
+        s.colour,
+        [0.0, 0.0, 0.0, 1.0],
+        "the colour painted with stays"
+    );
+    assert!(s.tooling.dropped.is_some());
+    other(&mut e, &mut s, "Colour drop: spread 0.4");
+    assert!(layer_alpha(&e, col, 150, 150) > 200, "spread over the grey");
+    assert!(e.painter.undo());
+    assert_eq!(
+        layer_alpha(&e, col, 20, 20),
+        0,
+        "the drop and its spread: one step"
+    );
+    // Continue filling: a press fills with the dropped colour, until Done
+    other(&mut e, &mut s, "Colour drop: 0 0 1 1 20 20");
+    other(&mut e, &mut s, "Colour drop: continue");
+    assert!(s.tooling.drop_continue.is_some() && s.tooling.dropped.is_none());
+    s.tool = Tool::Brush;
+    s.tooling.drop_continue = s.tooling.drop_continue.map(|(c, _)| (c, Tool::Brush));
+    click(&mut e, &mut s, (150.0, 150.0));
+    let l = e.painter.layer_rgba(col);
+    let i = (150 * 400 + 150) * 4;
+    assert_eq!(
+        &l[i..i + 4],
+        &[0, 0, 255, 255],
+        "a press fills, the brush doesn't paint"
+    );
+    other(&mut e, &mut s, "Colour drop: done");
+    assert!(s.tooling.drop_continue.is_none());
+}
+
+// ---- line layers: Select line, the line eraser ----
+
+/// A line layer with three horizontal strokes (y = 60, 120, 180) painted on it.
+fn line_layer() -> (Engine, State, u32) {
+    let (mut e, mut s) = sheet_engine();
+    s.workspace = crate::state::Workspace::Draw;
+    e.apply(&mut s, &Action::NewLayer);
+    let line = e.painter.active_layer();
+    assert!(e.painter.set_lines_silent(line, true));
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Brush;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(8.0);
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    for y in [60.0, 120.0, 180.0] {
+        e.down(&s, 50.0, y, 1.0, (0.0, 0.0), 0);
+        for i in 1..=50 {
+            e.moved(50.0 + i as f32 * 4.0, y, 1.0, (0.0, 0.0), i * 8);
+        }
+        e.up();
+    }
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(lines_tool::strokes_of(&mut e, line).len(), 3);
+    (e, s, line)
+}
+
+#[test]
+fn select_line_picks_moves_and_undoes() {
+    let (mut e, mut s, line) = line_layer();
+    s.tool = Tool::Lines;
+    let before = e.painter.layer_rgba(line);
+    // a tap picks the stroke under it; a drag moves it, one step
+    drag(&mut e, &mut s, (150.0, 120.0), (150.0, 150.0));
+    let sel = s.tooling.line_sel.clone().expect("picked");
+    assert_eq!(sel.ids.len(), 1);
+    e.tick(&mut s, std::time::Instant::now());
+    let list = lines_tool::strokes_of(&mut e, line);
+    let moved = list.iter().find(|x| x.id == sel.ids[0]).unwrap();
+    assert!((moved.pts[1] - 150.0).abs() < 0.5, "{}", moved.pts[1]);
+    assert_eq!(layer_alpha(&e, line, 150, 120), 0, "gone from where it was");
+    assert!(layer_alpha(&e, line, 150, 150) > 200, "drawn where it went");
+    assert!(layer_alpha(&e, line, 150, 60) > 200, "the others stay");
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert_eq!(e.painter.layer_rgba(line), before, "undo: as it was");
+    assert!((lines_tool::strokes_of(&mut e, line)[1].pts[1] - 120.0).abs() < 0.5);
+    assert!(e.apply(&mut s, &Action::Redo));
+    assert!(layer_alpha(&e, line, 150, 150) > 200);
+    // a box picks two; the arrows nudge them, Delete takes them away
+    s.tooling.line_sel = None;
+    drag(&mut e, &mut s, (20.0, 40.0), (300.0, 160.0));
+    assert_eq!(s.tooling.line_sel.as_ref().map(|x| x.ids.len()), Some(2));
+    other(&mut e, &mut s, "Lines: nudge 0 10");
+    assert!(layer_alpha(&e, line, 150, 70) > 200);
+    other(&mut e, &mut s, "Lines: delete");
+    assert_eq!(lines_tool::strokes_of(&mut e, line).len(), 1);
+    assert_eq!(layer_alpha(&e, line, 150, 70), 0);
+    assert!(layer_alpha(&e, line, 150, 180) > 200, "the third stays");
+    // copy and paste: the copies a little further on, picked
+    drag(&mut e, &mut s, (150.0, 180.0), (150.0, 180.0));
+    other(&mut e, &mut s, "Lines: copy");
+    other(&mut e, &mut s, "Lines: paste");
+    let list = lines_tool::strokes_of(&mut e, line);
+    assert_eq!(list.len(), 2);
+    assert!(
+        (list[1].pts[1] - 192.0).abs() < 0.5,
+        "12 px on: {}",
+        list[1].pts[1]
+    );
+    assert_eq!(
+        s.tooling.line_sel.as_ref().unwrap().ids,
+        [list[1].id.clone()]
+    );
+}
+
+#[test]
+fn picked_lines_take_the_colour_and_scale_from_a_corner() {
+    let (mut e, mut s, line) = line_layer();
+    s.tool = Tool::Lines;
+    click(&mut e, &mut s, (150.0, 60.0));
+    e.tick(&mut s, std::time::Instant::now());
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    e.tick(&mut s, std::time::Instant::now());
+    let l = e.painter.layer_rgba(line);
+    let i = (60 * 400 + 150) * 4;
+    assert!(l[i] > 200 && l[i + 1] < 40, "red now: {:?}", &l[i..i + 4]);
+    assert_eq!(lines_tool::strokes_of(&mut e, line)[0].color, "#ff0000");
+    // the corner handle: scaled from the opposite corner (two picked: a box with height)
+    s.tooling.line_sel = None;
+    drag(&mut e, &mut s, (20.0, 40.0), (300.0, 140.0));
+    e.tick(&mut s, std::time::Instant::now());
+    let b = lines_tool::sel_box(&mut e, &s).unwrap();
+    let h = lines_tool::transform_handles(b, s.view.zoom.max(1e-3));
+    drag(&mut e, &mut s, h[2], (h[2].0 - (b[2] - b[0]) / 2.0, h[2].1));
+    let x = &lines_tool::strokes_of(&mut e, line)[0];
+    let xs: Vec<f32> = x.pts.chunks(6).map(|p| p[0]).collect();
+    let w =
+        xs.iter().cloned().fold(f32::MIN, f32::max) - xs.iter().cloned().fold(f32::MAX, f32::min);
+    assert!((w - (b[2] - b[0]) / 2.0).abs() < 12.0, "half as wide: {w}");
+}
+
+#[test]
+fn the_eraser_on_a_line_layer_takes_whole_lines_or_leaves_a_mark() {
+    let (mut e, mut s, line) = line_layer();
+    s.tool = Tool::Eraser;
+    s.eraser_id = "deevad-liner".into();
+    s.set_brush_px(10.0);
+    // whole lines: the strokes it crosses go, the others come back whole
+    s.tooling.line_eraser_whole = true;
+    e.down(&s, 100.0, 40.0, 1.0, (0.0, 0.0), 0);
+    for i in 1..=20 {
+        e.moved(100.0, 40.0 + i as f32 * 5.0, 1.0, (0.0, 0.0), i * 8);
+    }
+    e.up();
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(
+        lines_tool::strokes_of(&mut e, line).len(),
+        1,
+        "two crossed, gone"
+    );
+    assert_eq!(layer_alpha(&e, line, 200, 60), 0);
+    assert!(
+        layer_alpha(&e, line, 100, 180) > 200,
+        "the one not crossed stays whole"
+    );
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert_eq!(
+        lines_tool::strokes_of(&mut e, line).len(),
+        3,
+        "one undo brings them back"
+    );
+    assert!(layer_alpha(&e, line, 200, 60) > 200);
+    // normal: an erase mark over them; they stay three, the gap stays
+    s.tooling.line_eraser_whole = false;
+    e.down(&s, 100.0, 40.0, 1.0, (0.0, 0.0), 0);
+    for i in 1..=20 {
+        e.moved(100.0, 40.0 + i as f32 * 5.0, 1.0, (0.0, 0.0), i * 8);
+    }
+    e.up();
+    e.tick(&mut s, std::time::Instant::now());
+    let list = lines_tool::strokes_of(&mut e, line);
+    assert_eq!(list.len(), 4);
+    assert!(list[3].erase);
+    assert_eq!(layer_alpha(&e, line, 100, 60), 0, "erased there");
+    assert!(layer_alpha(&e, line, 200, 60) > 200);
+    // moved, the mark goes with the stroke
+    s.tool = Tool::Lines;
+    drag(&mut e, &mut s, (200.0, 60.0), (200.0, 90.0));
+    assert_eq!(layer_alpha(&e, line, 100, 90), 0, "the gap moved along");
+    assert!(layer_alpha(&e, line, 200, 90) > 200);
+}
+
+/// Moving 2,000 picked strokes: each move under a frame at 165 Hz, done within 100 ms
+/// of letting go (run in release: `--release -- --ignored lines_drag_timing`).
+#[test]
+#[ignore]
+fn lines_drag_timing() {
+    // 1080p, 2,000 strokes of 40 points across it (as batch 7 QA's)
+    let mut s = State::demo();
+    s.sheet.demo = false;
+    s.frame = 0;
+    (s.view.doc_w, s.view.doc_h) = (1920, 1080);
+    let mut e = Engine::new(1920, 1080);
+    e.tick(&mut s, std::time::Instant::now());
+    e.apply(&mut s, &Action::NewLayer);
+    let line = e.painter.active_layer();
+    assert!(e.painter.set_lines_silent(line, true));
+    e.tick(&mut s, std::time::Instant::now());
+    let mut list = Vec::new();
+    for k in 0..2000u32 {
+        let (x, y) = ((k % 50) as f32 * 37.0 + 20.0, (k / 50) as f32 * 26.0 + 20.0);
+        let mut st = crate::shell::engine::lines::new_stroke(
+            format!("t{k}"),
+            "deevad-liner",
+            [0, 0, 0],
+            1.0,
+            1.0,
+            4.0,
+            k,
+        );
+        for i in 0..40 {
+            st.pts.extend([
+                x + i as f32 * 0.8,
+                y + (i as f32 * 0.4).sin() * 6.0,
+                0.8,
+                0.0,
+                0.0,
+                0.008,
+            ]);
+        }
+        list.push(st);
+    }
+    assert!(lines_tool::edit(&mut e, line, list.clone()));
+    s.tool = Tool::Lines;
+    s.tooling.line_sel = Some(lines_tool::LineSel {
+        layer: line,
+        drawing: e.painter.layer_drawing(line),
+        ids: list.iter().map(|x| x.id.clone()).collect(),
+    });
+    e.pointer(&mut s, Phase::Down, at(960.0, 540.0));
+    let mut times = Vec::new();
+    for i in 1..=60 {
+        let t0 = std::time::Instant::now();
+        // (several pointer moves a frame, as a 500 Hz pen gives)
+        for k in 0..3 {
+            e.pointer(
+                &mut s,
+                Phase::Move,
+                at(960.0 + i as f32 * 3.0 + k as f32, 540.0 + i as f32),
+            );
+        }
+        e.tick(&mut s, std::time::Instant::now());
+        times.push(t0.elapsed().as_secs_f64() * 1e3);
+    }
+    let t1 = std::time::Instant::now();
+    e.pointer(&mut s, Phase::Up, at(1140.0, 600.0));
+    let up = t1.elapsed().as_secs_f64() * 1e3;
+    let first = times[0];
+    let mut rest = times[1..].to_vec();
+    rest.sort_by(f64::total_cmp);
+    eprintln!(
+        "2000 strokes at 1080p: first frame {first:.0} ms, then p50 {:.2} max {:.2} ms a frame, let go {up:.0} ms; load {}",
+        rest[rest.len() / 2],
+        rest[rest.len() - 1],
+        std::fs::read_to_string("/proc/loadavg")
+            .unwrap_or_default()
+            .trim()
+    );
+    assert!(lines_tool::strokes_of(&mut e, line)[0].pts[0] > 100.0);
+}
+
 #[test]
 fn shift_drag_goes_straight_and_held_points_are_drawn() {
     let (mut e, mut s) = engine();
@@ -1579,4 +2171,116 @@ fn shift_drag_goes_straight_and_held_points_are_drawn() {
         before,
         "the short stroke was drawn"
     );
+}
+
+#[test]
+fn each_text_is_its_own_layer_opened_again_by_a_click() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    let n = e.painter.layers().len();
+    s.tool = Tool::Text;
+    s.tooling.text_style.size = 40.0;
+    s.colour = [0.0, 0.0, 1.0, 1.0];
+    click(&mut e, &mut s, (60.0, 80.0));
+    let layer = s.tooling.text.as_ref().unwrap().layer;
+    assert_eq!(e.painter.layers().len(), n + 1, "a text layer made for it");
+    s.tooling.text.as_mut().unwrap().text = "Hello".into();
+    other(&mut e, &mut s, "Text: changed");
+    other(&mut e, &mut s, "Text: commit");
+    let props = |e: &Engine| {
+        e.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == layer)
+            .unwrap()
+            .props
+            .clone()
+    };
+    let spec = text::parse_text(&props(&e).text).expect("the layer keeps its text");
+    assert_eq!(
+        (spec.text.as_str(), spec.size, spec.color.as_str()),
+        ("Hello", 40.0, "#0000ff")
+    );
+    assert!(
+        (spec.y - (80.0 - 40.0 * 1.2 / 2.0)).abs() < 1.0,
+        "{}",
+        spec.y
+    );
+    // a click on it opens it again; a drag on the box moves it
+    click(&mut e, &mut s, (spec.x + 10.0, spec.y + 20.0));
+    let t = s.tooling.text.clone().expect("opened");
+    assert_eq!((t.layer, t.text.as_str(), t.made), (layer, "Hello", false));
+    drag(
+        &mut e,
+        &mut s,
+        (spec.x + 10.0, spec.y + 20.0),
+        (spec.x + 110.0, spec.y + 70.0),
+    );
+    s.tooling.text.as_mut().unwrap().spec.rotate = 30.0;
+    s.tooling.text.as_mut().unwrap().spec.bold = true;
+    other(&mut e, &mut s, "Text: changed");
+    other(&mut e, &mut s, "Text: commit");
+    let moved = text::parse_text(&props(&e).text).unwrap();
+    assert_eq!((moved.x, moved.y), (spec.x + 100.0, spec.y + 50.0));
+    assert!(moved.bold && moved.rotate == 30.0);
+    // one undo step each: the change, then the text and its layer
+    assert!(e.painter.undo());
+    assert_eq!(text::parse_text(&props(&e).text).unwrap(), spec);
+    assert!(e.painter.undo());
+    assert_eq!(e.painter.layers().len(), n);
+    // a new text left empty goes again
+    click(&mut e, &mut s, (200.0, 200.0));
+    assert_eq!(e.painter.layers().len(), n + 1);
+    other(&mut e, &mut s, "Text: commit");
+    assert_eq!(e.painter.layers().len(), n);
+}
+
+#[test]
+fn painting_on_a_text_layer_asks_first_and_line_layers_convert() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Text;
+    click(&mut e, &mut s, (60.0, 80.0));
+    s.tooling.text.as_mut().unwrap().text = "Title".into();
+    other(&mut e, &mut s, "Text: changed");
+    other(&mut e, &mut s, "Text: commit");
+    let id = e.painter.active_layer();
+    let before = e.painter.layer_rgba(id);
+    s.tool = Tool::Brush;
+    drag(&mut e, &mut s, (50.0, 200.0), (150.0, 200.0));
+    assert_eq!(s.tooling.rasterize_ask, Some(id), "asked");
+    assert_eq!(e.painter.layer_rgba(id), before, "nothing painted yet");
+    other(&mut e, &mut s, "Rasterize: no");
+    assert!(s.tooling.rasterize_ask.is_none());
+    drag(&mut e, &mut s, (50.0, 200.0), (150.0, 200.0));
+    other(&mut e, &mut s, "Rasterize: yes");
+    let l = |e: &Engine| {
+        e.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == id)
+            .unwrap()
+            .props
+            .clone()
+    };
+    assert!(l(&e).text.is_empty(), "plain pixels now");
+    drag(&mut e, &mut s, (50.0, 200.0), (150.0, 200.0));
+    assert_ne!(e.painter.layer_rgba(id), before, "painted");
+    // a new line layer; Convert to pixels
+    let n = e.painter.layers().len();
+    other(&mut e, &mut s, "Layer: new line layer");
+    let line = e.painter.active_layer();
+    assert_eq!(e.painter.layers().len(), n + 1);
+    assert!(l_lines(&e, line));
+    other(&mut e, &mut s, "Layer: to pixels");
+    assert!(!l_lines(&e, line));
+    assert!(e.painter.undo());
+    assert!(l_lines(&e, line), "one undo step");
+}
+
+fn l_lines(e: &Engine, id: u32) -> bool {
+    e.painter
+        .layers()
+        .iter()
+        .any(|l| l.id == id && l.props.lines)
 }

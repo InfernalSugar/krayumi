@@ -68,6 +68,8 @@ pub enum Tool {
     Pen,
     /// measure: a drag shows its length and angle
     Measure,
+    /// select line (Shift+V): a line layer's strokes picked, moved, scaled, turned
+    Lines,
     Eyedropper,
     Text,
     Shape,
@@ -185,6 +187,9 @@ pub struct State {
     /// the palette: its name, and each colour's name and colour
     pub palette_name: String,
     pub palette: Vec<(String, [f32; 4])>,
+    /// every palette of the project (the one shown is `palette_at`'s, mirrored above)
+    pub palettes: Vec<crate::shell::palettes::NamedPalette>,
+    pub palette_at: usize,
     /// the cut being worked on
     pub cut_name: String,
     /// the Brush's brush and the Eraser's (ids in the brush library: `shell/engine/brushes`)
@@ -355,6 +360,8 @@ impl State {
             tool: Tool::Brush,
             colour: hex(0x16161A),
             colour_name: "Ink".into(),
+            palettes: Vec::new(),
+            palette_at: 0,
             palette_name: "Mina’s palette".into(),
             cut_name: "Cut 2".into(),
             palette: vec![

@@ -45,6 +45,7 @@ const GRADIENT: &str = "M4 4h16v16H4Z M8 4v16 M12 4v16 M16 4v16";
 /// a pen nib (pen path)
 const PEN: &str = "M12 19l7-7 3 3-7 7-3-3Z M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5Z M2 2l7.6 7.6 M11 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z";
 /// a ruler (measure)
+const LINES: &str = "M4 18c4-9 8 3 16-8 M3 4h4v4H3Z M17 16h4v4h-4Z";
 const MEASURE: &str = "M3 17 17 3l4 4L7 21Z M7 13l2 2 M10 10l2 2 M13 7l2 2";
 const TRANSFORM: &str = "M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3";
 const EYEDROPPER: &str = "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z M5 19v-2";
@@ -77,6 +78,7 @@ pub fn tool_info(t: Tool) -> (&'static str, &'static str, &'static str) {
         Tool::Pen => ("Pen path", "P", PEN),
         // (the current app's U is Measure; here U is the Shape tool's, so Measure has none)
         Tool::Measure => ("Measure", "", MEASURE),
+        Tool::Lines => ("Select line", "Shift+V", LINES),
         Tool::Transform => ("Transform", "V", TRANSFORM),
         Tool::Eyedropper => ("Eyedropper", "I", EYEDROPPER),
         Tool::Text => ("Text", "T", TEXT),
@@ -86,7 +88,7 @@ pub fn tool_info(t: Tool) -> (&'static str, &'static str, &'static str) {
 }
 
 /// Every tool (their keys work in every workspace).
-pub const ALL_TOOLS: [Tool; 17] = [
+pub const ALL_TOOLS: [Tool; 18] = [
     Tool::Brush,
     Tool::Eraser,
     Tool::Fill,
@@ -100,6 +102,7 @@ pub const ALL_TOOLS: [Tool; 17] = [
     Tool::Gradient,
     Tool::Pen,
     Tool::Measure,
+    Tool::Lines,
     Tool::Eyedropper,
     Tool::Text,
     Tool::Shape,
@@ -111,8 +114,8 @@ pub fn rail_tools(w: Workspace) -> &'static [Tool] {
     use Tool::*;
     match w {
         Workspace::Draw => &[
-            Brush, Eraser, Smudge, Clone, Pen, Fill, Gradient, Lasso, Select, Wand, Transform,
-            Liquify, Measure, Eyedropper, Text,
+            Brush, Eraser, Smudge, Clone, Pen, Fill, Gradient, Lasso, Select, Wand, Lines,
+            Transform, Liquify, Measure, Eyedropper, Text,
         ],
         Workspace::Colour => &[
             Fill, Lasso, Wand, Gradient, Smudge, Eyedropper, Brush, Eraser,
@@ -230,7 +233,6 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     f.put(Quad::rect(r.x, r.y, r.w, r.h, t.dark).radius(24.0));
 
     // ---- the tools ----
-    let x = r.x + (r.w - BUTTON) / 2.0;
     let mut y = r.y + 10.0;
     let shown: Vec<Tool> = rail_tools(s.workspace)
         .iter()
@@ -256,9 +258,16 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             s.tool = tool;
         }
     }
+    // (more tools than room above the swatch: the gaps go first, then the buttons shrink,
+    // so the column always fits its card)
+    let room = (r.h - 10.0 - (10.0 + SWATCH + 12.0)).max(0.0);
+    let step = (room / shown.len().max(1) as f32).min(STEP);
+    let button = (step - 4.0).clamp(28.0, BUTTON);
+    let step = step.max(button + 2.0);
+    let x = r.x + (r.w - button) / 2.0;
     for tool in shown {
-        let b = Rect::new(x, y, BUTTON, BUTTON);
-        y += STEP;
+        let b = Rect::new(x, y, button, button);
+        y += step;
         layout.tools.push((tool, b));
         let (name, key, path) = tool_info(tool);
         let wid = id(&format!("tools/{name}"));
@@ -279,8 +288,15 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         } else {
             (t.dark_raised, t.on_dark)
         };
-        f.put(Quad::rect(b.x, b.y, b.w, b.h, bg).radius(12.0));
-        f.icon(path, b.x + 12.0, b.y + 12.0, 20.0, fg);
+        f.put(Quad::rect(b.x, b.y, b.w, b.h, bg).radius(12.0 * button / BUTTON));
+        let k = 20.0 * button / BUTTON;
+        f.icon(
+            path,
+            b.x + (button - k) / 2.0,
+            b.y + (button - k) / 2.0,
+            k,
+            fg,
+        );
         if res.hovered {
             f.tooltip(wid, &format!("{name} ({key})"), b);
         }
@@ -774,6 +790,13 @@ pub fn parse_hex(s: &str) -> Option<[f32; 4]> {
     Some(hex(v))
 }
 
+impl ToolsState {
+    /// The tool `w` comes back to (screenshots).
+    pub fn remember(&mut self, w: Workspace, t: Tool) {
+        self.remembered[w.index()] = Some(t);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -797,11 +820,17 @@ mod tests {
             h.pass();
             let shown: Vec<Tool> = h.s.tools.layout.tools.iter().map(|(t, _)| *t).collect();
             assert_eq!(shown, rail_tools(w), "{w:?}");
-            for (_, r) in &h.s.tools.layout.tools {
-                assert_eq!((r.w, r.h), (44.0, 44.0));
-            }
+            // (the design's 44 px buttons; a column with more tools than room shrinks them
+            // to fit above the swatch, 28 px at least)
             let sw = h.s.tools.layout.swatch;
             assert_eq!((sw.w, sw.h), (40.0, 40.0));
+            for (_, r) in &h.s.tools.layout.tools {
+                assert!(r.w == r.h && (28.0..=44.0).contains(&r.w), "{r:?}");
+                assert!(r.bottom() < sw.y, "{w:?}: a tool under the swatch: {r:?}");
+            }
+            if rail_tools(w).len() <= 8 {
+                assert!(h.s.tools.layout.tools.iter().all(|(_, r)| r.w == 44.0));
+            }
         }
         assert!(h.idle(), "idle: nothing drawn");
     }

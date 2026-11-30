@@ -32,6 +32,8 @@ pub struct Recording {
     pub stroke: LineStroke,
     /// the layer it's on
     pub layer: u32,
+    /// the eraser's (an erase mark): whether it takes whole lines
+    pub eraser: Option<bool>,
 }
 
 /// Line strokes painted here, by drawing.
@@ -45,7 +47,17 @@ pub struct Lines {
     pub plain: std::collections::HashSet<u32>,
     /// of those, drawings other paint landed on (their strokes become plain pixels)
     pub tainted: std::collections::HashSet<u32>,
+    /// drawings whose strokes were edited here (moved, deleted, restyled, erased): their
+    /// whole list, as the current app's store keeps it (the others: the file's and those
+    /// painted here after it)
+    pub store: HashMap<u32, Vec<LineStroke>>,
+    /// each edit's note: its drawing, and the list before and after it (None: as it was
+    /// before any edit, from the file and the strokes painted)
+    edits: HashMap<u32, Edited>,
 }
+
+/// An edit's drawing and its list before and after.
+type Edited = (u32, Option<Vec<LineStroke>>, Option<Vec<LineStroke>>);
 
 impl Lines {
     /// A new note's number, and a stroke id no other app's can be (strokes from several apps
@@ -67,6 +79,13 @@ impl Lines {
         if drawing == 0 || r.stroke.pts.is_empty() {
             return 0;
         }
+        // (a drawing edited here: the stroke joins its list)
+        if let Some(list) = self.store.get(&drawing) {
+            let before = list.clone();
+            let mut after = before.clone();
+            after.push(r.stroke);
+            return self.edited(drawing, Some(before), after);
+        }
         let note = self.next();
         self.added.entry(drawing).or_default().push(Added {
             stroke: r.stroke,
@@ -76,8 +95,32 @@ impl Lines {
         note
     }
 
+    /// A drawing's list changed by an edit here: its note (the painter's step gets it).
+    pub fn edited(
+        &mut self,
+        drawing: u32,
+        before: Option<Vec<LineStroke>>,
+        after: Vec<LineStroke>,
+    ) -> u32 {
+        let note = self.next();
+        self.store.insert(drawing, after.clone());
+        self.edits.insert(note, (drawing, before, Some(after)));
+        note
+    }
+
     /// Undo (`done` false) or redo of the step with `note`.
     pub fn set_done(&mut self, note: u32, done: bool) {
+        if let Some((d, before, after)) = self.edits.get(&note) {
+            match if done { after } else { before } {
+                Some(l) => {
+                    self.store.insert(*d, l.clone());
+                }
+                None => {
+                    self.store.remove(d);
+                }
+            }
+            return;
+        }
         for a in self.added.values_mut().flatten() {
             if a.note == note {
                 a.done = done;

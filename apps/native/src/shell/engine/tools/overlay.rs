@@ -12,7 +12,7 @@ use krayumi_ui::text::Style;
 use krayumi_ui::theme::hex;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
-use super::{ROTATE_ARM, shape_points};
+use super::{ROTATE_ARM, shape_points, text};
 use crate::state::{Action, State, Tool};
 
 // (the theme's colours: light or dark, as Settings says)
@@ -40,6 +40,9 @@ const DASH: f32 = 5.0;
 /// The interface's own memory between passes.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Memo {
+    /// the lasso: when its last click was (ms, a double-click closes it), Alt as it began
+    pub lasso_click: u32,
+    pub lasso_alt: bool,
     /// the settings pop-up was open in the last pass (a click on the pill then closes it)
     settings_was_open: bool,
     /// the settings pop-up is the Fill's
@@ -301,6 +304,32 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             let pts: Vec<(f32, f32)> = s.tooling.lasso.iter().map(|p| to(*p)).collect();
             pen.path(&pts, false, 1.5, DARK, true);
         }
+        // Select line: the box being dragged out; the picked strokes' paths, their box
+        // with its corners and turn handle, the one stroke's points
+        if let Some([x0, y0, x1, y1]) = s.tooling.line_marquee {
+            let pts = [to((x0, y0)), to((x1, y0)), to((x1, y1)), to((x0, y1))];
+            pen.path(&pts, true, 1.5, DARK, true);
+        }
+        if let Some(v) = &s.tooling.line_view {
+            for p in &v.paths {
+                let pts: Vec<(f32, f32)> = p.iter().map(|q| to(*q)).collect();
+                pen.path(&pts, false, 1.5, ACCENT, false);
+            }
+            if let Some(b) = v.b {
+                let h = super::lines_tool::transform_handles(b, z);
+                let corners: Vec<(f32, f32)> = h[..4].iter().map(|q| to(*q)).collect();
+                pen.path(&corners, true, 1.0, ACCENT, true);
+                let top = to(((h[0].0 + h[1].0) / 2.0, h[0].1));
+                pen.line(top, to(h[4]), 1.0, ACCENT, false, 0.0);
+                for q in &corners {
+                    pen.handle(*q, false);
+                }
+                pen.handle(to(h[4]), true);
+            }
+            for q in &v.points {
+                pen.handle(to(*q), true);
+            }
+        }
         // the transform's box, its handles and the turning handle
         // a distort: its quad and its four corners; a warp: its grid's lines (as the current
         // app's `meshLines`) and its 16 points
@@ -456,20 +485,30 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             col[3] = 0.6;
             pen.path(&pts, false, width, col, false);
         }
-        // the text: its caret and a light box round it
+        // the text: its box (turned) and the caret
         if let Some(t) = &s.tooling.text {
-            let (cx, ctop, ch) = t.caret;
-            let a = to((t.x + cx, t.y + ctop));
-            let b = to((t.x + cx, t.y + ctop + ch));
-            pen.line(a, b, 2.0, hex(0xE8492F), false, 0.0);
-            let [bx, by, bw, bh] = t.bounds;
-            if bw > 0.0 {
-                let pad = 6.0 / z.max(1e-3);
-                let (x0, y0) = (t.x + bx - pad, t.y + by - pad);
-                let (x1, y1) = (t.x + bx + bw + pad, t.y + by + bh + pad);
-                let pts = [to((x0, y0)), to((x1, y0)), to((x1, y1)), to((x0, y1))];
-                pen.path(&pts, true, 1.0, ACCENT, true);
-            }
+            let sp = &t.spec;
+            let (cx, cy) = (sp.x + t.size.0 / 2.0, sp.y + t.size.1 / 2.0);
+            let a = sp.rotate.to_radians();
+            // a point of the upright box on the canvas
+            let place = |x: f32, y: f32| {
+                let (dx, dy) = (sp.x + x - cx, sp.y + y - cy);
+                to((
+                    cx + dx * a.cos() - dy * a.sin(),
+                    cy + dx * a.sin() + dy * a.cos(),
+                ))
+            };
+            let (x, top, h) = t.caret;
+            pen.line(
+                place(x, top),
+                place(x, top + h),
+                2.0,
+                hex(0xE8492F),
+                false,
+                0.0,
+            );
+            let pts: Vec<(f32, f32)> = t.corners.iter().map(|p| to(*p)).collect();
+            pen.path(&pts, true, 1.0, ACCENT, true);
         }
     }
 
@@ -628,9 +667,37 @@ fn keys(f: &mut Frame, s: &mut State) {
             push(s, "Pen: clear");
         }
     }
-    // Enter: a lasso clicked point by point closes
+    // Enter: a lasso clicked point by point closes; Backspace takes back its last corner
+    // (or the freehand run that led to it)
     if s.tooling.poly && (f.take_key("Return", false) || f.take_key("KP_Enter", false)) {
         push(s, "Lasso: close");
+    }
+    if s.tooling.poly && f.take_key("BackSpace", false) {
+        push(s, "Lasso: back");
+    }
+    // strokes picked: Delete, the arrows (Shift: 10 px), Escape lets them go
+    if s.tooling.line_sel.is_some() {
+        if f.take_key("Delete", false) || f.take_key("BackSpace", false) {
+            push(s, "Lines: delete");
+        }
+        let step = if f.keys().iter().any(|k| k.shift) {
+            10.0
+        } else {
+            1.0
+        };
+        for (k, dx, dy) in [
+            ("Left", -1.0, 0.0),
+            ("Right", 1.0, 0.0),
+            ("Up", 0.0, -1.0),
+            ("Down", 0.0, 1.0),
+        ] {
+            if f.take_key(k, false) {
+                push(s, &format!("Lines: nudge {} {}", dx * step, dy * step));
+            }
+        }
+        if f.take_key("Escape", false) {
+            push(s, "Lines: deselect");
+        }
     }
     let selected = s.tooling.selection.is_some();
     if (f.take_key("Delete", false) || (selected && f.take_key("BackSpace", false))) && selected {
@@ -687,7 +754,10 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             if n == "Smudge settings"
                 || n == "Clone settings"
                 || n == "Gradient settings"
-                || n == "Pen path settings" =>
+                || n == "Pen path settings"
+                || n == "Lasso fill settings"
+                || n == "Select line settings"
+                || n == "Text settings" =>
         {
             asked = Some(false);
             s.tooling.memo.select_settings = false;
@@ -726,7 +796,13 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     if s.tooling.memo.liquify_settings
         && matches!(
             s.tool,
-            Tool::Smudge | Tool::Clone | Tool::Gradient | Tool::Pen
+            Tool::Smudge
+                | Tool::Clone
+                | Tool::Gradient
+                | Tool::Pen
+                | Tool::Lasso
+                | Tool::Lines
+                | Tool::Text
         )
     {
         paint_tool_settings(f, x, y, s);
@@ -761,7 +837,13 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     } else {
         Tool::Brush
     };
-    let h = if fill { 228.0 } else { 330.0 };
+    // (the eraser on a line layer: whole lines or not)
+    let on_lines = s.tool == Tool::Eraser && s.layers.get(s.active_layer).is_some_and(|l| l.lines);
+    let h = if fill {
+        228.0 + 170.0 + 40.0 + if s.tooling.fill_ref != 0 { 40.0 } else { 0.0 }
+    } else {
+        330.0 + if on_lines { 40.0 } else { 0.0 }
+    };
     let w = 300.0;
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
@@ -804,12 +886,96 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         }
         if fill {
             let mut gaps = s.panel.close_gaps;
-            f.toggle("canvas/settings/gaps", "Close gaps 4 px", &mut gaps);
+            f.toggle("canvas/settings/gaps", "Close gaps 3 px", &mut gaps);
             s.panel.close_gaps = gaps;
             let mut under = s.panel.fill_under;
             f.toggle("canvas/settings/under", "Fill under the lines", &mut under);
             s.panel.fill_under = under;
+            let tl = &mut s.tooling;
+            label(
+                f,
+                "Tolerance",
+                &format!("{}%", (tl.fill_tolerance * 100.0).round()),
+            );
+            let mut v = tl.fill_tolerance;
+            if f.slider("canvas/settings/fill-tolerance", &mut v, 0.0, 0.6, iw)
+                .changed
+            {
+                tl.fill_tolerance = (v / 0.02).round() * 0.02;
+            }
+            let mut all = tl.fill_all_layers;
+            if f.toggle("canvas/settings/fill-all", "Sample all layers", &mut all)
+                .changed
+            {
+                tl.fill_all_layers = all;
+            }
+            // lines from: what you see (this layer), or a line-art layer's lines (a click:
+            // the next one, top layer first)
+            let first = if tl.fill_all_layers {
+                "What you see"
+            } else {
+                "This layer"
+            };
+            let choices: Vec<(u32, String)> = std::iter::once((0, first.to_string()))
+                .chain(
+                    s.layers
+                        .iter()
+                        .zip(&s.sheet.tracks)
+                        .map(|(l, t)| (t.layer, format!("Reference: {}", l.name))),
+                )
+                .collect();
+            let at = choices.iter().position(|c| c.0 == tl.fill_ref).unwrap_or(0);
+            label(f, "Lines from", "");
+            if f.button(
+                "canvas/settings/fill-ref",
+                &format!("{} ›", choices[at].1),
+                if at == 0 {
+                    Kind::Secondary
+                } else {
+                    Kind::Primary
+                },
+            )
+            .clicked
+            {
+                tl.fill_ref = choices[(at + 1) % choices.len()].0;
+                if tl.fill_ref == 0 {
+                    tl.fill_across = false;
+                }
+            }
+            if tl.fill_ref != 0 {
+                let mut across = tl.fill_across;
+                if f.toggle(
+                    "canvas/settings/fill-across",
+                    "Carry to next frames",
+                    &mut across,
+                )
+                .changed
+                {
+                    tl.fill_across = across;
+                }
+            }
+            if f.button(
+                "canvas/settings/setup-colour",
+                "Set up colour layers",
+                Kind::Secondary,
+            )
+            .clicked
+            {
+                s.actions.push(Action::Other("Set up colour layers".into()));
+            }
             return;
+        }
+        if on_lines {
+            let mut whole = s.tooling.line_eraser_whole;
+            if f.toggle(
+                "canvas/settings/line-eraser",
+                "Erase whole lines",
+                &mut whole,
+            )
+            .changed
+            {
+                s.tooling.line_eraser_whole = whole;
+            }
         }
         let st = br::smoothing_of(s);
         label(f, "Steady lines", &format!("{}%", (st * 100.0).round()));
@@ -853,12 +1019,150 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         Tool::Smudge => 130.0,
         Tool::Pen => 320.0,
         Tool::Gradient => 210.0,
+        Tool::Lasso => 250.0,
+        Tool::Lines => 300.0,
+        Tool::Text => 600.0,
         _ => 300.0,
     };
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
         let tl = &mut s.tooling;
+        // Text: how the text being typed looks (or the next one), as the current app's
+        // TextOptions
+        if s.tool == Tool::Text {
+            f.heading("Text settings");
+            let fonts = tl.fonts.clone();
+            let editing = tl.text.is_some();
+            let mut st = tl.text.as_ref().map_or(tl.text_style.clone(), |x| x.spec.clone());
+            let was = st.clone();
+            let label = |f: &mut Frame, text: &str, value: &str| {
+                let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
+                let vl = f.lay_out(value, &Style::body(13.0, subtle()).weight(600), None);
+                let r = f.alloc(0.0, l.height);
+                f.put_text(&l, r.x, r.y);
+                f.put_text(&vl, r.right() - vl.width, r.y);
+            };
+            // the font: a click, the next one offered
+            let at = fonts.iter().position(|x| *x == st.font).unwrap_or(0);
+            if f.button("canvas/settings/text-font", &format!("Font: {} ›", st.font), Kind::Secondary)
+                .clicked
+                && !fonts.is_empty()
+            {
+                st.font = fonts[(at + 1) % fonts.len()].clone();
+            }
+            label(f, "Size", &format!("{} px", st.size.round()));
+            let mut v = st.size.log2();
+            if f.slider("canvas/settings/text-size", &mut v, text::SIZE_MIN.log2(), text::SIZE_MAX.log2(), iw)
+                .changed
+            {
+                st.size = v.exp2().round();
+            }
+            f.row(8.0, |f| {
+                f.toggle("canvas/settings/text-bold", "Bold", &mut st.bold);
+                f.toggle("canvas/settings/text-italic", "Italic", &mut st.italic);
+            });
+            let mut al = ["left", "center", "right"].iter().position(|a| *a == st.align).unwrap_or(0);
+            if f.tabs("canvas/settings/text-align", &["Left", "Centre", "Right"], &mut al).changed {
+                st.align = ["left", "center", "right"][al].into();
+            }
+            for (name, lab, key, lo, hi, unit) in [
+                ("text-lh", "Line height", 0usize, 0.5f32, 4.0f32, "×"),
+                ("text-ls", "Letter spacing", 1, -50.0, 200.0, " px"),
+                ("text-wrap", "Wrap width (0: none)", 2, 0.0, 4000.0, " px"),
+                ("text-turn", "Turn", 3, -180.0, 180.0, "°"),
+            ] {
+                let val = [st.line_height, st.letter_spacing, st.width, st.rotate][key];
+                let shown = if key == 0 { format!("{val:.2}{unit}") } else { format!("{}{unit}", val.round()) };
+                label(f, lab, &shown);
+                let mut v = val;
+                if f.slider(&format!("canvas/settings/{name}"), &mut v, lo, hi, iw).changed {
+                    let v = if key == 0 { (v * 20.0).round() / 20.0 } else { v.round() };
+                    match key {
+                        0 => st.line_height = v,
+                        1 => st.letter_spacing = v,
+                        2 => st.width = v,
+                        _ => st.rotate = v,
+                    }
+                }
+            }
+            if f.button("canvas/settings/text-font-import", "Import a font…", Kind::Secondary)
+                .clicked
+            {
+                s.actions.push(Action::Other("Text: import font".into()));
+            }
+            if st != was {
+                match &mut s.tooling.text {
+                    Some(x) => {
+                        x.spec = st;
+                        s.actions.push(Action::Other("Text: changed".into()));
+                    }
+                    None => s.tooling.text_style = st,
+                }
+            }
+            let _ = editing;
+            return;
+        }
+        // Select line: the picked strokes deleted, copied, pasted, let go
+        if s.tool == Tool::Lines {
+            f.heading("Select line");
+            for (name, label, act) in [
+                ("lines-delete", "Delete", "Lines: delete"),
+                ("lines-copy", "Copy", "Lines: copy"),
+                ("lines-paste", "Paste", "Lines: paste"),
+                ("lines-deselect", "Deselect", "Lines: deselect"),
+            ] {
+                if f.button(&format!("canvas/settings/{name}"), label, Kind::Secondary)
+                    .clicked
+                {
+                    s.actions.push(Action::Other(act.into()));
+                }
+            }
+            crate::shell::kit::text(
+                f,
+                "The colour, size, opacity and brush you choose go to the picked lines. Arrows nudge them, Delete takes them away.",
+                12.0,
+                subtle(),
+                500,
+            );
+            return;
+        }
+        // the lasso fill: fill or cut out, smoothing, hard edges (the current app's)
+        if s.tool == Tool::Lasso {
+            f.heading("Lasso fill");
+            let mut mode = tl.lasso_erase as usize;
+            if f.tabs("canvas/settings/lasso-mode", &["Fill", "Erase"], &mut mode)
+                .changed
+            {
+                tl.lasso_erase = mode == 1;
+            }
+            let l = f.lay_out("Smoothing", &Style::body(13.0, t.ink).weight(600), None);
+            let pct = format!("{}%", (tl.lasso_smoothing * 100.0).round());
+            let vl = f.lay_out(&pct, &Style::body(13.0, subtle()).weight(600), None);
+            let r = f.alloc(0.0, l.height);
+            f.put_text(&l, r.x, r.y);
+            f.put_text(&vl, r.right() - vl.width, r.y);
+            let mut v = tl.lasso_smoothing;
+            if f.slider("canvas/settings/lasso-smooth", &mut v, 0.0, 1.0, iw)
+                .changed
+            {
+                tl.lasso_smoothing = (v / 0.05).round() * 0.05;
+            }
+            let mut hard = tl.lasso_hard;
+            if f.toggle("canvas/settings/lasso-hard", "Hard edges", &mut hard)
+                .changed
+            {
+                tl.lasso_hard = hard;
+            }
+            crate::shell::kit::text(
+                f,
+                "Drag to draw, click for straight edges (click the first point, double-click or press Enter to close). Hold Alt to cut instead.",
+                12.0,
+                subtle(),
+                500,
+            );
+            return;
+        }
         // the Pen's path: stroked with the brush (tapered or even), filled, a point taken
         // back, or let go (the current app's buttons)
         if s.tool == Tool::Pen {
@@ -1218,7 +1522,7 @@ fn transform_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
 fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let w = 320.0;
     let wand = s.tool == Tool::Wand;
-    let h = if wand { 470.0 } else { 380.0 };
+    let h = if wand { 516.0 } else { 426.0 };
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
@@ -1310,6 +1614,13 @@ fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         {
             s.actions
                 .push(Action::Other("Select layer contents".into()));
+        }
+        // each selection fills with the colour as it's made (the current app's)
+        let mut fill = s.tooling.select_fill;
+        if f.toggle("canvas/settings/select-fill", "Colour fill", &mut fill)
+            .changed
+        {
+            s.tooling.select_fill = fill;
         }
     });
 }
