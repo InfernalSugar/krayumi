@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { popover } from '@krayumi/paint/popover';
 	/**
 	 * The timeline under the canvas: the scene and cut, a frame ruler, and a row per
 	 * layer (top layer first) with its exposures. Click a frame to go there; drag an
@@ -489,6 +490,10 @@
 		go(f);
 	}
 	let toolsOpen = $state(false);
+	/** Every pop-up of the timeline closed (a press outside, Escape, ×). */
+	function closePops() {
+		toolsOpen = onionOpen = showOpen = markersOpen = cameraOpen = false;
+	}
 	let scope = $state<'layer' | 'all'>('layer');
 	let cycleTimes = $state(2);
 	let cycleMode = $state<'loop' | 'pingpong'>('loop');
@@ -1096,7 +1101,12 @@
 </script>
 
 {#snippet showPop()}
-	<div class="pop" role="group" aria-label="Show stages">
+	<div
+		class="pop"
+		role="group"
+		aria-label="Show stages"
+		use:popover={{ close: closePops, keep: '.timeline' }}
+	>
 		<div class="views" role="radiogroup" aria-label="View">
 			{#each VIEW_PRESETS as p (p.id)}
 				<button
@@ -1200,7 +1210,12 @@
 {/snippet}
 
 {#snippet onionPop()}
-	<div class="pop" role="group" aria-label="Onion skin">
+	<div
+		class="pop"
+		role="group"
+		aria-label="Onion skin"
+		use:popover={{ close: closePops, keep: '.timeline' }}
+	>
 		<label>
 			Before <input type="number" min="0" max="5" bind:value={onion.before} />
 			<input type="color" aria-label="Colour before" bind:value={onion.beforeColour} />
@@ -1313,7 +1328,12 @@
 {/snippet}
 
 {#snippet markersPop()}
-	<div class="pop" role="group" aria-label="Markers in this scene">
+	<div
+		class="pop"
+		role="group"
+		aria-label="Markers in this scene"
+		use:popover={{ close: closePops, keep: '.timeline' }}
+	>
 		{#if !theScene.markers?.length}
 			<p class="hint">No markers yet. Press Shift+M on a frame, or tap it while playing.</p>
 		{/if}
@@ -1355,7 +1375,12 @@
 {/snippet}
 
 {#snippet cameraPop()}
-	<div class="pop wide" role="group" aria-label="Camera">
+	<div
+		class="pop wide"
+		role="group"
+		aria-label="Camera"
+		use:popover={{ close: closePops, keep: '.timeline' }}
+	>
 		<div class="seg wrap" role="group" aria-label="Camera shape">
 			<button type="button" class="b" aria-pressed={!theCut.camera} onclick={() => setCamera(null)}>
 				Whole canvas
@@ -1407,7 +1432,21 @@
 {/snippet}
 
 {#snippet toolsPop()}
-	<div class="pop wide right" role="group" aria-label="Frame tools">
+	<div
+		class="pop wide right"
+		role="group"
+		aria-label="Frame tools"
+		use:popover={{ close: closePops, keep: '.timeline, canvas' }}
+	>
+		<button
+			type="button"
+			class="x"
+			aria-label="Close frame tools"
+			title="Close (Esc)"
+			onclick={closePops}
+		>
+			×
+		</button>
 		<p class="hint" data-testid="frames-target">
 			On {rangeLabel(target)}{sel ? '' : ' (this drawing)'}. Shift+click frames to choose others.
 		</p>
@@ -1708,6 +1747,7 @@
 			{#if onview}
 				<div class="onion">
 					<button
+						data-pop-toggle
 						type="button"
 						class="b"
 						aria-label="Show: {viewLabel(stageView)}"
@@ -1737,6 +1777,7 @@
 					Onion
 				</button>
 				<button
+					data-pop-toggle
 					type="button"
 					class="b caret"
 					aria-label="Onion skin settings"
@@ -1814,6 +1855,7 @@
 					Marker
 				</button>
 				<button
+					data-pop-toggle
 					type="button"
 					class="b caret"
 					aria-label="Markers"
@@ -1837,6 +1879,7 @@
 					Camera
 				</button>
 				<button
+					data-pop-toggle
 					type="button"
 					class="b caret"
 					aria-label="Camera settings"
@@ -1955,6 +1998,7 @@
 			</button>
 			<div class="onion">
 				<button
+					data-pop-toggle
 					type="button"
 					class="b"
 					aria-expanded={toolsOpen}
@@ -2242,6 +2286,7 @@
 		<div class="pbar" role="toolbar" aria-label="Playback and view">
 			<div class="onion">
 				<button
+					data-pop-toggle
 					type="button"
 					class="ib onion-btn"
 					aria-pressed={onion.on}
@@ -2266,6 +2311,7 @@
 					</svg>
 				</button>
 				<button
+					data-pop-toggle
 					type="button"
 					class="ib caret"
 					aria-label="Onion skin settings"
@@ -2281,6 +2327,7 @@
 			{#if onview}
 				<div class="onion">
 					<button
+						data-pop-toggle
 						type="button"
 						class="b"
 						aria-label="Show: {viewLabel(stageView)}"
@@ -2300,6 +2347,7 @@
 			{/if}
 			<div class="onion">
 				<button
+					data-pop-toggle
 					type="button"
 					class="ib"
 					aria-pressed={cameraView.show && (!!theCut.camera || cameraView.safe)}
@@ -2314,6 +2362,7 @@
 					{@render icon('M3 6h13v12H3Z M16 10l5-3v10l-5-3Z', 15)}
 				</button>
 				<button
+					data-pop-toggle
 					type="button"
 					class="ib caret"
 					aria-label="Camera settings"
@@ -2755,6 +2804,26 @@
 	.name.out,
 	.row.out {
 		opacity: 0.4;
+	}
+	.pop .x {
+		position: absolute;
+		top: 6px;
+		right: 6px;
+		width: 26px;
+		height: 26px;
+		border: 0;
+		border-radius: 13px;
+		background: transparent;
+		color: var(--pp-on-ink-muted);
+		font: 700 16px/1 var(--pp-font-body);
+		cursor: pointer;
+	}
+	.pop .x:hover {
+		background: #2c2c33;
+		color: #f6f4ef;
+	}
+	.pop .x + .hint {
+		padding-right: 26px;
 	}
 	.pop.right {
 		left: auto;
