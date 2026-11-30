@@ -23,7 +23,43 @@ pub struct Keyboard {
 // the xkb objects are used from one thread at a time (the window's)
 unsafe impl Send for Keyboard {}
 
+unsafe extern "C" {
+    #[link_name = "free"]
+    fn libc_free(p: *mut std::ffi::c_void);
+}
+
 impl Keyboard {
+    /// A US keymap from the machine's own xkb data (None without libxkbcommon): for when
+    /// the compositor's can't be read.
+    pub fn us() -> Option<Keyboard> {
+        let x = xkbcommon_dl::xkbcommon_option()?;
+        // SAFETY: plain libxkbcommon calls; the string is copied out before freeing
+        unsafe {
+            let ctx = (x.xkb_context_new)(xkb_context_flags::XKB_CONTEXT_NO_FLAGS);
+            let names = xkbcommon_dl::xkb_rule_names {
+                rules: std::ptr::null(),
+                model: std::ptr::null(),
+                layout: c"us".as_ptr(),
+                variant: std::ptr::null(),
+                options: std::ptr::null(),
+            };
+            let km = (x.xkb_keymap_new_from_names)(
+                ctx,
+                &names,
+                xkb_keymap_compile_flags::XKB_KEYMAP_COMPILE_NO_FLAGS,
+            );
+            if km.is_null() {
+                return None;
+            }
+            let s = (x.xkb_keymap_get_as_string)(km, xkb_keymap_format::XKB_KEYMAP_FORMAT_TEXT_V1);
+            let text = CStr::from_ptr(s).to_string_lossy().into_owned();
+            libc_free(s as *mut _);
+            (x.xkb_keymap_unref)(km);
+            (x.xkb_context_unref)(ctx);
+            Keyboard::from_text(&text)
+        }
+    }
+
     /// From a keymap in xkb's text format (what the compositor sends). None without
     /// libxkbcommon, or for a keymap it can't read.
     pub fn from_text(text: &str) -> Option<Keyboard> {
@@ -125,44 +161,9 @@ impl Drop for Keyboard {
 mod tests {
     use super::*;
 
-    /// A US keymap from the machine's own xkb data (skips without libxkbcommon).
-    fn us() -> Option<Keyboard> {
-        let x = xkbcommon_dl::xkbcommon_option()?;
-        // SAFETY: plain libxkbcommon calls; the string is copied out before freeing
-        unsafe {
-            let ctx = (x.xkb_context_new)(xkb_context_flags::XKB_CONTEXT_NO_FLAGS);
-            let names = xkbcommon_dl::xkb_rule_names {
-                rules: std::ptr::null(),
-                model: std::ptr::null(),
-                layout: c"us".as_ptr(),
-                variant: std::ptr::null(),
-                options: std::ptr::null(),
-            };
-            let km = (x.xkb_keymap_new_from_names)(
-                ctx,
-                &names,
-                xkb_keymap_compile_flags::XKB_KEYMAP_COMPILE_NO_FLAGS,
-            );
-            if km.is_null() {
-                return None;
-            }
-            let s = (x.xkb_keymap_get_as_string)(km, xkb_keymap_format::XKB_KEYMAP_FORMAT_TEXT_V1);
-            let text = CStr::from_ptr(s).to_string_lossy().into_owned();
-            libc_free(s as *mut _);
-            (x.xkb_keymap_unref)(km);
-            (x.xkb_context_unref)(ctx);
-            Keyboard::from_text(&text)
-        }
-    }
-
-    unsafe extern "C" {
-        #[link_name = "free"]
-        fn libc_free(p: *mut std::ffi::c_void);
-    }
-
     #[test]
     fn keys_type_what_the_layout_says() {
-        let Some(mut kb) = us() else {
+        let Some(mut kb) = Keyboard::us() else {
             eprintln!("skipped: no libxkbcommon or xkb data");
             return;
         };

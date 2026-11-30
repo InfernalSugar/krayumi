@@ -105,6 +105,22 @@ fn wl(e: impl std::fmt::Display) -> Error {
     Error::Wayland(e.to_string())
 }
 
+/// Whether a Wayland error is only "not now" (the socket would block): what's waiting goes
+/// with the next flush or read, so it isn't an error.
+fn not_now(e: &wayland_client::backend::WaylandError) -> bool {
+    matches!(e, wayland_client::backend::WaylandError::Io(io)
+        if io.kind() == std::io::ErrorKind::WouldBlock)
+}
+
+/// Send what's queued for the compositor; a full socket waits for the next go.
+fn flush(c: &Connection, at: &str) -> Result<()> {
+    match c.flush() {
+        Ok(()) => Ok(()),
+        Err(e) if not_now(&e) => Ok(()),
+        Err(e) => Err(Error::Wayland(format!("{at}: {e}"))),
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// A frame the compositor showed.
@@ -254,7 +270,8 @@ impl Window {
     pub fn open(gpu: &Gpu, opts: Options) -> Result<Window> {
         let title = opts.title.as_str();
         let conn = Connection::connect_to_env().map_err(wl)?;
-        let (globals, mut queue) = registry_queue_init::<State>(&conn).map_err(wl)?;
+        let (globals, mut queue) = registry_queue_init::<State>(&conn)
+            .map_err(|e| Error::Wayland(format!("listing what the compositor offers: {e}")))?;
         let qh = queue.handle();
         let compositor: wl_compositor::WlCompositor = globals
             .bind(&qh, 4..=6, ())
@@ -329,9 +346,13 @@ impl Window {
             _ => None,
         };
         surface.commit();
-        queue.roundtrip(&mut st).map_err(wl)?;
+        queue
+            .roundtrip(&mut st)
+            .map_err(|e| Error::Wayland(format!("opening the window: {e}")))?;
         while !st.configured {
-            queue.blocking_dispatch(&mut st).map_err(wl)?;
+            queue
+                .blocking_dispatch(&mut st)
+                .map_err(|e| Error::Wayland(format!("waiting to be shown: {e}")))?;
         }
         st.frame_due = true;
         let _ = gpu;
@@ -376,7 +397,7 @@ impl Window {
     /// Wait for the compositor until `deadline_ns` (CLOCK_MONOTONIC) at the latest, or until
     /// a [`Waker`] wakes it. True if something came.
     pub fn wait_until(&mut self, deadline_ns: u64) -> Result<bool> {
-        self.conn.flush().map_err(wl)?;
+        flush(&self.conn, "sending")?;
         if self.queue.dispatch_pending(&mut self.st).map_err(wl)? > 0 {
             return Ok(true);
         }
@@ -391,7 +412,12 @@ impl Window {
         let wait = deadline_ns.saturating_sub(clock::now_ns());
         let (socket, woken) = clock::wait_readable2(&guard.connection_fd(), &self.wake.fd(), wait);
         if socket {
-            guard.read().map_err(wl)?;
+            // (readable, then nothing there: not an error, the next wait reads it)
+            match guard.read() {
+                Ok(_) => {}
+                Err(e) if not_now(&e) => {}
+                Err(e) => return Err(Error::Wayland(format!("reading: {e}"))),
+            }
         } else {
             drop(guard);
         }
@@ -437,7 +463,7 @@ impl Window {
 
     /// Handle what's arrived without waiting.
     pub fn poll(&mut self) -> Result<()> {
-        self.conn.flush().map_err(wl)?;
+        flush(&self.conn, "sending")?;
         if let Some(guard) = self.queue.prepare_read() {
             // nothing queued: read whatever is on the socket now (it doesn't block when empty)
             let _ = guard.read();
@@ -731,7 +757,7 @@ impl Window {
         self.surface.commit();
         self.st.busy.insert(slot.id);
         self.st.frame_due = false;
-        self.conn.flush().map_err(wl)?;
+        flush(&self.conn, "presenting")?;
         Ok(frame)
     }
 }
@@ -834,8 +860,16 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for State {
                 s.maximized = has(xdg_toplevel::State::Maximized);
                 s.fullscreen = has(xdg_toplevel::State::Fullscreen);
             }
-            xdg_toplevel::Event::Close if s.close_asks => s.close_asked = true,
-            xdg_toplevel::Event::Close => s.open = false,
+            // (said on the terminal: a window that closes at once can be told apart from one
+            // that fails to open)
+            xdg_toplevel::Event::Close if s.close_asks => {
+                eprintln!("krayumi: the compositor asked the window to close");
+                s.close_asked = true
+            }
+            xdg_toplevel::Event::Close => {
+                eprintln!("krayumi: the compositor closed the window");
+                s.open = false
+            }
             _ => {}
         }
     }
@@ -1132,12 +1166,20 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
                 fd,
                 size,
             } => {
-                use std::io::Read;
-                let mut text = String::new();
+                // (read from its start whatever was read of it before: a compositor may give
+                // every app the same file, whose place in it they'd all move); a keymap that
+                // can't be read: a US one, so keys still work
+                use std::os::unix::fs::FileExt;
                 let file = std::fs::File::from(fd);
-                if file.take(size as u64).read_to_string(&mut text).is_ok() {
-                    s.keymap = Keyboard::from_text(&text);
-                }
+                let mut buf = vec![0u8; size as usize];
+                let text = file
+                    .read_exact_at(&mut buf, 0)
+                    .ok()
+                    .and_then(|_| String::from_utf8(buf).ok());
+                s.keymap = text
+                    .as_deref()
+                    .and_then(Keyboard::from_text)
+                    .or_else(Keyboard::us);
             }
             E::Enter { serial, .. } => {
                 s.clip.serial = serial;

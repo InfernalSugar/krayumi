@@ -1438,6 +1438,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             dirty = true;
         }
         if std::mem::take(&mut s.quit_now) {
+            eprintln!("krayumi: quitting");
             win.close();
             // (closing to start the new version: it starts as this one leaves)
             if s.update.restarting {
