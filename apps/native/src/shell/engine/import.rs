@@ -402,7 +402,7 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
                     e.importing.ids.push(d);
                 }
                 // (to the frame store as it goes: a long clip doesn't fill the memory)
-                if e.importing.ids.len() % 12 == 0 {
+                if e.importing.ids.len().is_multiple_of(12) {
                     super::frames::trim(e, s);
                 }
                 s.project.note = format!("Importing frame {}…", e.importing.ids.len());
