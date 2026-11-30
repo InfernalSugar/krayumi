@@ -153,10 +153,11 @@ pub fn strokes_of_frame(
             if s.points.is_empty() || d == 0 {
                 return false;
             }
-            if s.drawing != 0 {
-                s.drawing == d
-            } else {
-                drawings_on_layer(s.layer) <= 1
+            // (as the current app's: a stroke noted on a drawing is that drawing's, one
+            // noted on none is the layer's when it has one drawing)
+            match s.drawing {
+                Some(n) => n == d,
+                None => drawings_on_layer(s.layer) <= 1,
             }
         })
         .cloned()
@@ -224,6 +225,12 @@ fn frame_strokes(e: &mut Engine, s: &State) -> Vec<Logged> {
     {
         for x in &v {
             if let Some(mut st) = super::strokelog::from_json(x) {
+                // (the file's drawing as the painter has it; one it never opened: none
+                // shown, as drawing 0)
+                st.drawing = st.drawing.map(|d| {
+                    let key = (st.layer, format!("D{d}"));
+                    e.files.doc.drawing_ids.get(&key).copied().unwrap_or(0)
+                });
                 match painter_of.get(&st.layer) {
                     Some(p) => st.layer = *p,
                     None => continue,
@@ -614,7 +621,7 @@ mod tests {
             brush: "b".into(),
             eraser: false,
             layer: 1,
-            drawing: 1,
+            drawing: Some(1),
             color: "#000000".into(),
             size: 1.0,
             opacity: 1.0,
@@ -648,11 +655,11 @@ mod tests {
         let s = [
             stroke(&[0.0]),
             Logged {
-                drawing: 2,
+                drawing: Some(2),
                 ..stroke(&[0.0])
             },
             Logged {
-                drawing: 0,
+                drawing: None,
                 layer: 3,
                 ..stroke(&[0.0])
             },

@@ -9582,12 +9582,12 @@ fn rgba_tiles(w: usize, h: usize, rgba: &[u8]) -> Option<TileMap> {
         for tx in 0..w.div_ceil(ts) {
             let mut t = empty_tile();
             let mut any = false;
-            for py in 0..ts {
+            for (py, trow) in t.iter_mut().enumerate() {
                 let y = ty * ts + py;
                 if y >= h {
                     break;
                 }
-                for px in 0..ts {
+                for (px, out) in trow.iter_mut().enumerate() {
                     let x = tx * ts + px;
                     if x >= w {
                         break;
@@ -9597,7 +9597,7 @@ fn rgba_tiles(w: usize, h: usize, rgba: &[u8]) -> Option<TileMap> {
                         continue;
                     }
                     let c = [rgba[i], rgba[i + 1], rgba[i + 2]].map(|v| v as f32 / 255.0);
-                    t[py][px] = premul_fix15(c, rgba[i + 3] as f32 / 255.0);
+                    *out = premul_fix15(c, rgba[i + 3] as f32 / 255.0);
                     any = true;
                 }
             }

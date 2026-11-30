@@ -173,7 +173,7 @@ fn logged_of(v: &Value) -> Logged {
         brush: "b".into(),
         eraser: false,
         layer: u(&v["layer"]),
-        drawing: v["drawing"].as_u64().map_or(0, |d| d as u32),
+        drawing: v["drawing"].as_u64().map(|d| d as u32),
         color: "#000000".into(),
         size: 1.0,
         opacity: 1.0,

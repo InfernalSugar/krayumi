@@ -1,0 +1,98 @@
+{
+  "film_live_1080p": {
+    "load": "6.53 4.60 3.73 1/1803 1519005",
+    "passes": {
+      "max": 0.129,
+      "n": 174,
+      "over_33ms": 0,
+      "p50": 0.027,
+      "p99": 0.094
+    },
+    "probe": {
+      "codec_name": "h264",
+      "duration": "8.875000",
+      "height": 1080,
+      "nb_read_frames": "213",
+      "r_frame_rate": "24/1",
+      "width": 1920
+    },
+    "seconds": 2.833396288,
+    "strokes": 500
+  },
+  "film_timelapse_500": {
+    "load": "5.45 4.36 3.65 2/1789 1518916",
+    "passes": {
+      "max": 2.46,
+      "n": 85,
+      "over_33ms": 0,
+      "p50": 0.021,
+      "p99": 0.519
+    },
+    "pictures": 500,
+    "probe": {
+      "codec_name": "h264",
+      "duration": "21.500000",
+      "height": 304,
+      "nb_read_frames": "516",
+      "r_frame_rate": "24/1",
+      "width": 540
+    },
+    "seconds": 1.385986983
+  },
+  "lipsync": {
+    "clip_frames": 281,
+    "error": null,
+    "load": "4.53 4.10 3.55 1/1837 1518623",
+    "passes": {
+      "max": 0.231,
+      "n": 483,
+      "over_33ms": 0,
+      "p50": 0.021,
+      "p99": 0.11
+    },
+    "seconds": 7.766414166
+  },
+  "load_before": "4.67 4.12 3.55 1/1831 1518588",
+  "sequence_4k_60": {
+    "load": "5.45 4.36 3.65 2/1796 1518862",
+    "note": "Imported 60 frames onto “shot”.",
+    "passes": {
+      "max": 36.338,
+      "n": 500,
+      "over_33ms": 1,
+      "p50": 0.019,
+      "p99": 0.046
+    },
+    "rss_peak_mb": 924.88671875,
+    "seconds": 8.145057234
+  },
+  "video_300_1080p": {
+    "load": "6.25 4.48 3.68 1/1823 1518775",
+    "note": "Imported 300 frames onto “v”.",
+    "passes": {
+      "max": 12.33,
+      "n": 390,
+      "over_33ms": 0,
+      "p50": 0.029,
+      "p99": 0.098
+    },
+    "rss_mb": {
+      "after": 495.25,
+      "before": 54.30078125,
+      "peak": 434.37890625
+    },
+    "seconds": 6.609428183
+  },
+  "wav_2min_decode": {
+    "add_call_ms": 7.207963,
+    "decode_s": 0.007209403,
+    "load": "4.67 4.12 3.55 3/1832 1518589",
+    "passes": {
+      "max": 0.0,
+      "n": 0,
+      "over_33ms": 0,
+      "p50": 0.0,
+      "p99": 0.0
+    }
+  }
+}

@@ -16,7 +16,8 @@ pub struct Logged {
     pub brush: String,
     pub eraser: bool,
     pub layer: u32,
-    pub drawing: u32,
+    /// the drawing it was painted on (`None`: not noted, as in an old file)
+    pub drawing: Option<u32>,
     pub color: String,
     pub size: f32,
     pub opacity: f32,
@@ -102,12 +103,15 @@ pub fn to_json(s: &Logged, layer: u32) -> Value {
         "brushId": s.brush,
         "eraser": s.eraser,
         "layer": layer,
-        "drawing": s.drawing,
         "color": s.color,
         "size": s.size,
         "opacity": s.opacity,
         "points": pts,
     });
+    // (not noted: left out, as the current app leaves `undefined` out)
+    if let Some(d) = s.drawing {
+        o["drawing"] = json!(d);
+    }
     if let Some((dx, dy, heal, all)) = s.clone {
         o["clone"] = json!({"dx": dx, "dy": dy, "heal": heal, "all": all});
     }
@@ -132,7 +136,7 @@ pub fn from_json(v: &Value) -> Option<Logged> {
         brush: v["brushId"].as_str()?.to_string(),
         eraser: v["eraser"].as_bool().unwrap_or(false),
         layer: v["layer"].as_u64().map_or(u32::MAX, |l| l as u32),
-        drawing: v["drawing"].as_u64().unwrap_or(0) as u32,
+        drawing: v["drawing"].as_u64().map(|d| d as u32),
         color: v["color"].as_str().unwrap_or("#16161a").to_string(),
         size: v["size"].as_f64().unwrap_or(1.0) as f32,
         opacity: v["opacity"].as_f64().unwrap_or(1.0) as f32,
@@ -175,7 +179,7 @@ mod tests {
             brush: "deevad-2b-pencil".into(),
             eraser: false,
             layer: 3,
-            drawing: 7,
+            drawing: Some(7),
             color: "#112233".into(),
             size: 1.5,
             opacity: 0.8,

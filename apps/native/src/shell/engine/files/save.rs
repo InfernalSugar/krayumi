@@ -410,7 +410,7 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
             continue;
         }
         for &d in c.values() {
-            if d != 0 && e.painter.has_drawing(d) && seen.insert(d) {
+            if d != 0 && seen.insert(d) {
                 drawings.push((d, *p));
             }
         }

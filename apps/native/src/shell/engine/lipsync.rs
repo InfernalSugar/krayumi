@@ -354,6 +354,33 @@ pub fn range(s: &State, clip: usize, to_end: bool) -> Option<(u32, u32, bool)> {
     Some((from as u32, (to - from).max(0) as u32, end > cut_len))
 }
 
+/// The dialogue notes on frames `from..to` as one line (the current app's `dialogueText`:
+/// in frame order, a word split with a hyphen joined again).
+pub fn dialogue_text(
+    notes: &std::collections::BTreeMap<u32, String>,
+    from: u32,
+    to: u32,
+) -> String {
+    let joined = notes
+        .range(from..to)
+        .map(|(_, t)| t.trim())
+        .collect::<Vec<_>>()
+        .join(" ");
+    // (`/-\s+/g` → "")
+    let mut out = String::new();
+    let mut it = joined.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '-' && it.peek().is_some_and(|n| n.is_whitespace()) {
+            while it.peek().is_some_and(|n| n.is_whitespace()) {
+                it.next();
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    out.trim().to_string()
+}
+
 /// The layers mouths can go on: cel layers (not static, not adjustment layers).
 pub fn mouth_layers(s: &State) -> Vec<(u32, String)> {
     s.layers
@@ -398,14 +425,28 @@ pub fn open(e: &mut Engine, s: &mut State, clip: usize) {
         return;
     };
     let _ = e;
+    // (as the current app opens it: what's said from the cut's dialogue notes over the
+    // clip; an empty cut made long enough)
+    let cut_len = s
+        .sheet
+        .tracks
+        .iter()
+        .filter(|t| t.kind == 'C')
+        .map(|t| t.end())
+        .max()
+        .unwrap_or(0);
+    let to_end = cut_len <= 1;
+    let dialog = range(s, clip, to_end)
+        .map(|(from, n, _)| dialogue_text(&s.cuts.open_cut().dialogue, from, from + n))
+        .unwrap_or_default();
     s.lipsync = Some(LipSyncUi {
         clip,
         layer,
-        dialog: String::new(),
+        dialog,
         english: true,
         step: 2,
         lead: 0,
-        to_end: false,
+        to_end,
         progress: None,
         error: String::new(),
         rhubarb: find().is_some(),
@@ -585,6 +626,17 @@ pub fn next_tick_at(e: &Engine) -> Option<std::time::Instant> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_dialogue_notes_as_one_line() {
+        // (the current app's own case)
+        let notes: std::collections::BTreeMap<u32, String> =
+            [(8, "world"), (2, "hel-"), (4, "lo"), (30, "later")]
+                .into_iter()
+                .map(|(f, t)| (f, t.to_string()))
+                .collect();
+        assert_eq!(dialogue_text(&notes, 0, 24), "hello world");
+    }
     use crate::shell::engine::frames::sheet::Cel;
 
     fn cues(c: &[(f64, f64, &str)]) -> Vec<Cue> {

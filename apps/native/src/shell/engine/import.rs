@@ -23,38 +23,43 @@ pub const VIDEOS: [&str; 7] = ["mp4", "mov", "m4v", "webm", "mkv", "avi", "gif"]
 
 /// Names compared as people number them ("walk2" before "walk10"), case aside.
 pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
-    loop {
-        match (x.peek().copied(), y.peek().copied()) {
-            (None, None) => return std::cmp::Ordering::Equal,
-            (None, _) => return std::cmp::Ordering::Less,
-            (_, None) => return std::cmp::Ordering::Greater,
-            (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
-                let num = |it: &mut std::iter::Peekable<std::str::Chars>| {
-                    let mut s = String::new();
-                    while let Some(c) = it.peek().copied().filter(char::is_ascii_digit) {
-                        s.push(c);
-                        it.next();
-                    }
-                    s
-                };
-                let (p, q) = (num(&mut x), num(&mut y));
-                let (pt, qt) = (p.trim_start_matches('0'), q.trim_start_matches('0'));
-                let o = pt.len().cmp(&qt.len()).then(pt.cmp(qt));
-                if o != std::cmp::Ordering::Equal {
-                    return o;
-                }
+    collation_key(a).cmp(&collation_key(b))
+}
+
+/// A name's place as the current app's `Intl.Collator(undefined, {numeric: true,
+/// sensitivity: 'base'})` orders it (ICU's root order at its primary strength): spaces,
+/// then punctuation and symbols (in ICU's order), then numbers by their value, then
+/// letters; case and accents not counted.
+fn collation_key(s: &str) -> Vec<(u8, u64, String)> {
+    use unicode_normalization::UnicodeNormalization;
+    // (ICU's root order of the ASCII punctuation and symbols)
+    const PUNCT: &str = "_-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
+    let mut key = Vec::new();
+    let mut chars = s
+        .nfd()
+        .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
+        .peekable();
+    while let Some(c) = chars.next() {
+        if c.is_ascii_digit() {
+            let mut digits = String::from(c);
+            while let Some(d) = chars.peek().copied().filter(char::is_ascii_digit) {
+                digits.push(d);
+                chars.next();
             }
-            (Some(c), Some(d)) => {
-                let o = c.to_lowercase().cmp(d.to_lowercase());
-                if o != std::cmp::Ordering::Equal {
-                    return o;
-                }
-                x.next();
-                y.next();
-            }
+            let t = digits.trim_start_matches('0');
+            // (by value: its length, then its digits)
+            key.push((3, t.len() as u64, t.to_string()));
+        } else if c.is_whitespace() {
+            key.push((0, 0, String::new()));
+        } else if let Some(i) = PUNCT.find(c) {
+            key.push((1, i as u64, String::new()));
+        } else if c.is_alphabetic() {
+            key.push((4, 0, c.to_lowercase().collect()));
+        } else {
+            key.push((2, c as u64, String::new()));
         }
     }
+    key
 }
 
 /// Where a picture of `w`×`h` goes inside `cw`×`ch`: as large as fits, centred.
@@ -82,13 +87,20 @@ pub fn place_frames(t: &mut Track, from: u32, drawings: &[u32], hold: u32) {
 
 /// A layer name from a file name ("walk_0001.png" → "walk").
 pub fn sequence_name(file: &str) -> String {
+    // (as the current app's: the type taken off (`/\.[^.]+$/`), then a number at the end
+    // with what separates it (`/[\s._-]*\d+$/`))
     let base = file.rsplit(['/', '\\']).next().unwrap_or(file);
     let base = match base.rfind('.') {
-        Some(i) if i > 0 => &base[..i],
+        Some(i) if i + 1 < base.len() => &base[..i],
         _ => base,
     };
     let t = base.trim_end_matches(|c: char| c.is_ascii_digit());
-    let t = t.trim_end_matches([' ', '.', '_', '-']).trim();
+    let t = if t.len() < base.len() {
+        t.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '.' | '_' | '-'))
+    } else {
+        base
+    };
+    let t = t.trim();
     if t.is_empty() {
         "Reference".into()
     } else {
@@ -199,8 +211,9 @@ pub fn video_args(video: &Path, w: u32, h: u32, fps: u32) -> Vec<String> {
 
 /// What comes from the reading thread.
 enum Msg {
-    /// a frame's tiles (made on the reading thread: the window's only puts them in)
-    Frame(Option<brush::DrawingCopy>),
+    /// a frame as the frame store keeps it (made and packed on the reading thread: the
+    /// window's only files it)
+    Frame(Option<std::sync::Arc<super::frames::store::Kept>>),
     Done(Result<(), String>),
 }
 
@@ -271,8 +284,7 @@ pub fn import_sequence(e: &mut Engine, s: &mut State, first: &Path) {
                 }
                 match picture_frame(&f, cw, ch) {
                     Ok(px) => {
-                        let d = brush::DrawingCopy::from_rgba(cw, ch, &px);
-                        if tx.send(Msg::Frame(d)).is_err() {
+                        if tx.send(Msg::Frame(packed(cw, ch, &px))).is_err() {
                             return;
                         }
                     }
@@ -345,8 +357,7 @@ pub fn import_video(e: &mut Engine, s: &mut State, video: &Path) {
                 }
                 if got == size {
                     read += 1;
-                    let d = brush::DrawingCopy::from_rgba(cw, ch, &buf);
-                    if tx.send(Msg::Frame(d)).is_err() {
+                    if tx.send(Msg::Frame(packed(cw, ch, &buf))).is_err() {
                         break Ok(());
                     }
                     continue;
@@ -400,14 +411,12 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
                     done = Some(Err("no room for another layer".to_string()));
                     break;
                 }
-                if let Some(px) = px {
+                // (straight into the frame store: a long clip doesn't fill the memory, and
+                // the frames shown are read from it as any kept drawing is)
+                if let Some(kept) = px {
                     let d = e.painter.new_drawing();
-                    e.painter.put_drawing_copy(d, px);
+                    e.frames.store.drawings.insert(d, kept);
                     e.importing.ids.push(d);
-                }
-                // (to the frame store as it goes: a long clip doesn't fill the memory)
-                if e.importing.ids.len().is_multiple_of(12) {
-                    super::frames::trim(e, s);
                 }
                 s.project.note = format!("Importing frame {}…", e.importing.ids.len());
                 s.frames_in = Some(e.importing.ids.len());
@@ -450,6 +459,14 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
     true
 }
 
+/// A frame's pixels (the canvas's size) as the frame store keeps a drawing.
+fn packed(w: u32, h: u32, rgba: &[u8]) -> Option<std::sync::Arc<super::frames::store::Kept>> {
+    let d = brush::DrawingCopy::from_rgba(w, h, rgba)?;
+    Some(std::sync::Arc::new(super::frames::store::Store::pack(
+        d.into_decoded(),
+    )))
+}
+
 /// The layer the frames go on: at the bottom, half see-through.
 fn make_layer(e: &mut Engine, s: &mut State) -> bool {
     let id = e.painter.add_layer(&e.importing.name.clone());
@@ -482,7 +499,8 @@ mod tests {
         // (rotoscope.test.ts)
         let mut v = vec!["walk10.png", "walk2.png", "Walk1.png", "walk_02b.png"];
         v.sort_by(|a, b| natural_cmp(a, b));
-        assert_eq!(v, ["Walk1.png", "walk2.png", "walk10.png", "walk_02b.png"]);
+        // (punctuation before numbers, as `Intl.Collator` has it)
+        assert_eq!(v, ["walk_02b.png", "Walk1.png", "walk2.png", "walk10.png"]);
         assert_eq!(
             fit_inside(200.0, 100.0, 100.0, 100.0),
             (0.0, 25.0, 100.0, 50.0)

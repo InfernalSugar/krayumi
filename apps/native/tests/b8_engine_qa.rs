@@ -234,11 +234,14 @@ fn tone(secs: f64, rate: u32) -> Vec<u8> {
 }
 
 fn decoded(e: &mut Engine, s: &mut State) -> Vec<f64> {
-    run_until(e, s, 60, |_, s| {
-        !s.sound
-            .clips
-            .iter()
-            .any(|c| c.frames == 0 && c.failed.is_none())
+    // (a sound added from a file joins the timeline once it's decoded)
+    run_until(e, s, 60, |e, s| {
+        e.sound.adding.is_empty()
+            && !s
+                .sound
+                .clips
+                .iter()
+                .any(|c| c.frames == 0 && c.failed.is_none())
     })
 }
 
@@ -1384,7 +1387,7 @@ fn timings_jobs_in_the_background() {
         }
         // (500 pictures, as 500 rests would have left them: the drawing's own picture,
         // each a little different)
-        let (rgb, w, h) = timelapse::picture(&e.painter, &[]);
+        let (rgb, w, h) = timelapse::picture(&e.painter);
         for k in 0..500u32 {
             let mut px = rgb.clone();
             for i in (0..px.len()).step_by(3 * 97) {
@@ -1457,7 +1460,7 @@ fn timings_timelapse_picture() {
         let mut pic = Vec::new();
         for _ in 0..5 {
             let t = Instant::now();
-            let _ = timelapse::picture(&e.painter, &[]);
+            let _ = timelapse::picture(&e.painter);
             pic.push(t.elapsed().as_secs_f64() * 1e3);
         }
         // the rest's picture taken in a pass; a stroke begun as it's taken waits for it
@@ -1522,7 +1525,7 @@ fn timings_timelapse_picture() {
             );
             settle(&mut e, &mut s, 50);
         }
-        let (_, pw, ph) = timelapse::picture(&e.painter, &[]);
+        let (_, pw, ph) = timelapse::picture(&e.painter);
         out.insert(
             format!("{w}x{h}"),
             json!({"picture_ms": stats(&mut pic), "picture_size": [pw, ph],
@@ -1604,7 +1607,8 @@ fn timings_save_4k() {
     let d = work("save4k");
     let path = d.join("big.ppstudio");
     let mut v = Vec::new();
-    for _ in 0..2 {
+    let mut window = Vec::new();
+    for _ in 0..3 {
         brush_stroke(&mut e, &mut s, (100.0, 100.0), (3000.0, 2000.0));
         let t = Instant::now();
         files::start_save(&mut e, &mut s, &path, None);
@@ -1613,11 +1617,13 @@ fn timings_save_4k() {
             std::thread::sleep(Duration::from_millis(5));
         }
         v.push(t.elapsed().as_secs_f64());
+        let w = e.files.last_save.clone().unwrap_or_default();
+        window.push(json!({"window_ms": w.window_ms, "tiles_ms": w.tiles_ms, "tiles": w.tiles, "new_tiles": w.new_tiles}));
     }
     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     save_json(
         "b8-timings-save-4k.json",
-        &json!({"save_seconds": v, "file_mb": size as f64 / 1e6, "load": load()}),
+        &json!({"save_seconds": v, "window": window, "file_mb": size as f64 / 1e6, "load": load()}),
     );
     // (kept for b8_window.py)
     let _ = std::fs::rename(&path, out_dir().join("b8-window-4k.ppstudio"));

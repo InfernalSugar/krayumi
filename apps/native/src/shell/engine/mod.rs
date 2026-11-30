@@ -766,7 +766,7 @@ impl Engine {
                 brush: s.paint_brush().to_string(),
                 eraser: s.tool == Tool::Eraser,
                 layer,
-                drawing: self.painter.layer_drawing(layer),
+                drawing: Some(self.painter.layer_drawing(layer)),
                 color: lines::hex([r, g, bl]),
                 size: tools::paint_scale(s),
                 opacity: tools::stroke_opacity(s),
@@ -938,7 +938,7 @@ impl Engine {
             self.painter.end_stroke(&b);
             // the stroke log: the drawing it went on (a blank frame's started now), its note
             if let Some(c) = &mut self.strokelog.current {
-                c.drawing = self.painter.layer_drawing(c.layer);
+                c.drawing = Some(self.painter.layer_drawing(c.layer));
             }
             let note = self.strokelog.end();
             if note != 0 && self.painter.push_note(note) {
