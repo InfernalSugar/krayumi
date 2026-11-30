@@ -13,6 +13,7 @@
 
 pub mod adjust;
 pub mod brushes;
+pub mod canvas_size;
 pub mod export;
 pub mod files;
 pub mod film;
@@ -489,6 +490,7 @@ impl Engine {
                     adjusted
                         || matches!(a, Action::Other(n) if crate::shell::palettes::apply(s, n))
                         || files::apply(self, s, a)
+                        || matches!(a, Action::Other(n) if canvas_size::apply_action(self, s, n))
                         || export::apply(self, s, a)
                         || tools::apply(self, s, a)
                         || frames::apply(self, s, a)

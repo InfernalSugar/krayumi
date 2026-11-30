@@ -2764,6 +2764,34 @@ mod tests {
         assert_eq!(h.s.dialogs.settings.capturing, Some("picker"));
     }
 
+    /// Canvas size… draws, and plans what it says.
+    #[test]
+    fn the_canvas_size_window_plans_the_change() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let win = Rect::new(0.0, 0.0, W, H);
+        h.s.dialogs.canvas.show(1920, 1080);
+        h.s.dialogs.canvas.width = "2400".into();
+        h.s.dialogs.canvas.height = "1200".into();
+        h.s.dialogs.canvas.anchor = 0;
+        for _ in 0..3 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("canvas-size");
+        let p = h.s.dialogs.canvas.plan().unwrap();
+        assert_eq!((p.to, p.dx, p.dy, p.scale), ((2400, 1200), 0, 0, false));
+        h.s.dialogs.canvas.anchor = 8;
+        let p = h.s.dialogs.canvas.plan().unwrap();
+        assert_eq!((p.dx, p.dy), (480, 120));
+        // in inches: 300 a inch
+        h.s.dialogs.canvas.unit = 2;
+        h.s.dialogs.canvas.width = "2".into();
+        h.s.dialogs.canvas.height = "4".into();
+        assert_eq!(h.s.dialogs.canvas.size(), Some((600, 1200)));
+    }
+
     #[test]
     fn tabs_follow_the_workspace() {
         let names = |w| tabs_for(w).iter().map(|t| t.0).collect::<Vec<_>>();

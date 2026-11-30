@@ -338,7 +338,7 @@ pub fn bake_tainted(e: &mut Engine, runs: &[i32]) {
 }
 
 /// A drawing's editable strokes, as they are now.
-fn strokes_of_drawing(e: &mut Engine, d: u32) -> Vec<LineStroke> {
+pub(crate) fn strokes_of_drawing(e: &mut Engine, d: u32) -> Vec<LineStroke> {
     if let Some(l) = e.lines.store.get(&d) {
         return l.clone();
     }

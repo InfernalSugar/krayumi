@@ -12,6 +12,7 @@ use crate::settings::{
     AUTOSAVE_CHOICES, FPS_MAX, SIDE_MAX, SIDE_MIN, Settings, Theme, UI_SCALES, VERSIONS_MAX, Wheel,
     ZOOM_SPEEDS,
 };
+use crate::shell::engine::canvas_size;
 use crate::shell::engine::files::{self, listing};
 use crate::shell::home::{TEMPLATES, new_action};
 use crate::shell::kit::{self, subtle, well};
@@ -24,6 +25,8 @@ pub struct DialogsUi {
     pub settings: SettingsWin,
     pub about: About,
     pub project: ProjectSettings,
+    /// Canvas size…
+    pub canvas: CanvasWin,
     /// a cut's or scene's window (`shell/scenes_ui.rs`)
     pub cut: crate::shell::scenes_ui::CutWin,
     /// File › Versions… showed at the last pass
@@ -92,6 +95,77 @@ pub struct About {
     pub licences: bool,
 }
 
+/// The Canvas size window: the sides as typed (in `unit`), the side locked to the other,
+/// resized with it or put by `anchor`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CanvasWin {
+    pub open: bool,
+    was: bool,
+    /// the size it opened on
+    pub from: (u32, u32),
+    pub width: String,
+    pub height: String,
+    /// 0 px, 1 cm, 2 inches
+    pub unit: usize,
+    pub locked: bool,
+    pub scale: bool,
+    /// one of [`canvas_size::ANCHORS`]
+    pub anchor: usize,
+}
+
+/// Pixels per inch for cm and inches (the current app's print quality).
+const PPI: f64 = 300.0;
+
+impl CanvasWin {
+    /// Opened on the canvas as it is.
+    pub fn show(&mut self, w: u32, h: u32) {
+        *self = CanvasWin {
+            open: true,
+            from: (w, h),
+            width: w.to_string(),
+            height: h.to_string(),
+            locked: true,
+            anchor: 4,
+            ..Default::default()
+        };
+    }
+
+    fn to_px(&self, v: &str) -> Option<u32> {
+        let v: f64 = v.trim().replace(',', ".").parse().ok()?;
+        if !(v.is_finite() && v > 0.0) {
+            return None;
+        }
+        let px = match self.unit {
+            1 => v / 2.54 * PPI,
+            2 => v * PPI,
+            _ => v,
+        };
+        Some(px.round().max(1.0) as u32)
+    }
+
+    fn shown_px(&self, px: u32) -> String {
+        match self.unit {
+            1 => format!("{:.2}", px as f64 / PPI * 2.54),
+            2 => format!("{:.2}", px as f64 / PPI),
+            _ => px.to_string(),
+        }
+    }
+
+    /// The size typed, in pixels.
+    pub fn size(&self) -> Option<(u32, u32)> {
+        Some((self.to_px(&self.width)?, self.to_px(&self.height)?))
+    }
+
+    pub fn plan(&self) -> Option<canvas_size::Plan> {
+        Some(canvas_size::plan_resize(
+            self.from,
+            self.size()?,
+            self.scale,
+            canvas_size::ANCHORS[self.anchor.min(8)],
+        ))
+    }
+}
+
 /// The Project settings window.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProjectSettings {
@@ -116,6 +190,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     about(f, win, s);
     versions(f, win, s);
     project_settings(f, win, s);
+    canvas_window(f, win, s);
     crate::shell::scenes_ui::window(f, win, s);
     crate::shell::creator::window(f, win, s);
     crate::shell::creator::texture_window(f, win, s);
@@ -1377,6 +1452,7 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
     let name = s.project.name.clone();
     let mut fps = s.fps;
     let sharing = s.together.live();
+    let mut change_canvas = false;
     let p = &mut s.dialogs.project;
     kit::modal(
         f,
@@ -1391,24 +1467,22 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
             kit::setting(f, "Project", "", ROW, |f, r| {
                 kit::put_line(f, &name, r.x, r.y + 16.0, 14.0, t.ink, 600, None);
             });
-            kit::setting(
-                f,
-                "Canvas",
-                "Its size changes with Canvas size, still to come",
-                ROW,
-                |f, r| {
-                    kit::put_line(
-                        f,
-                        &format!("{w} × {h} px"),
-                        r.x,
-                        r.y + 16.0,
-                        14.0,
-                        t.ink,
-                        600,
-                        None,
-                    );
-                },
-            );
+            kit::setting(f, "Canvas", "Every frame of every layer", ROW, |f, r| {
+                kit::put_line(
+                    f,
+                    &format!("{w} × {h} px"),
+                    r.x,
+                    r.y + 16.0,
+                    14.0,
+                    t.ink,
+                    600,
+                    None,
+                );
+                let b = Rect::new(r.x + 130.0, r.y + 6.0, 120.0, 40.0);
+                if kit::pill(f, "project/canvas", b, "Change…", Kind::Secondary, !sharing) {
+                    change_canvas = true;
+                }
+            });
             kit::setting(f, "Frames a second", "", ROW, |f, r| {
                 let names: Vec<String> = RATES.iter().map(|r| r.to_string()).collect();
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -1451,6 +1525,248 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
     if fps != s.fps {
         s.fps = fps;
     }
+    if change_canvas {
+        s.dialogs.project.open = false;
+        s.dialogs.project.was = false;
+        f.close();
+        s.dialogs.canvas.show(w, h);
+    }
+}
+
+// ---- Canvas size ----
+
+const CANVAS_SIZE: (f32, f32) = (760.0, 740.0);
+
+/// Canvas size…: a new width and height (pixels, cm or inches), the New project sizes, a
+/// locked aspect, and either where the drawing sits on the new canvas (the anchor: more room,
+/// or a crop) or the drawing resized with it; a small picture of the new canvas against the
+/// old. Every frame of every layer changes, in one undo step.
+fn canvas_window(f: &mut Frame, win: Rect, s: &mut State) {
+    let mut open = s.dialogs.canvas.open;
+    let mut was = s.dialogs.canvas.was;
+    let mut apply: Option<canvas_size::Plan> = None;
+    let c = &mut s.dialogs.canvas;
+    kit::modal(
+        f,
+        "dialog/canvas",
+        &mut open,
+        &mut was,
+        win,
+        CANVAS_SIZE,
+        "Canvas size",
+        |f| {
+            let t = f.theme();
+            kit::text(
+                f,
+                &format!(
+                    "Now {} × {} px. Every frame of every layer changes with it.",
+                    c.from.0, c.from.1
+                ),
+                13.0,
+                subtle(),
+                500,
+            );
+            // the sizes: a side typed keeps the other in step while locked
+            let (ow, oh) = c.size().unwrap_or(c.from);
+            let mut changed: Option<&str> = None;
+            kit::setting(f, "Width", "", ROW, |f, r| {
+                f.column_in(
+                    Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, 140.0, 44.0),
+                    0.0,
+                    |f| {
+                        if f.text_field("canvas/width", &mut c.width, "", 140.0)
+                            .changed
+                        {
+                            changed = Some("w");
+                        }
+                    },
+                );
+            });
+            kit::setting(f, "Height", "", ROW, |f, r| {
+                f.column_in(
+                    Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, 140.0, 44.0),
+                    0.0,
+                    |f| {
+                        if f.text_field("canvas/height", &mut c.height, "", 140.0)
+                            .changed
+                        {
+                            changed = Some("h");
+                        }
+                    },
+                );
+            });
+            if c.locked {
+                match changed {
+                    Some("w") => {
+                        if let Some(w) = c.to_px(&c.width) {
+                            let h =
+                                ((w as f64 * oh as f64 / ow.max(1) as f64).round() as u32).max(1);
+                            c.height = c.shown_px(h);
+                        }
+                    }
+                    Some(_) => {
+                        if let Some(h) = c.to_px(&c.height) {
+                            let w =
+                                ((h as f64 * ow as f64 / oh.max(1) as f64).round() as u32).max(1);
+                            c.width = c.shown_px(w);
+                        }
+                    }
+                    None => {}
+                }
+            }
+            kit::setting(
+                f,
+                "In",
+                "Centimetres and inches at 300 per inch",
+                ROW,
+                |f, r| {
+                    let mut u = c.unit;
+                    if kit::choices(f, "canvas/unit", r, &["Pixels", "cm", "Inches"], &mut u)
+                        && u != c.unit
+                    {
+                        let px = c.size();
+                        c.unit = u;
+                        if let Some((w, h)) = px {
+                            c.width = c.shown_px(w);
+                            c.height = c.shown_px(h);
+                        }
+                    }
+                },
+            );
+            kit::setting(
+                f,
+                "Keep the shape",
+                "Width and height change together",
+                ROW,
+                |f, r| {
+                    kit::switch(f, "canvas/lock", r, &mut c.locked);
+                },
+            );
+            kit::setting(f, "Sizes", "", ROW, |f, r| {
+                let names: Vec<String> = TEMPLATES
+                    .iter()
+                    .map(|t| format!("{} × {}", t.width, t.height))
+                    .collect();
+                let mut x = r.x;
+                for (i, n) in names.iter().enumerate() {
+                    let w = kit::pill_width(f, n) - 14.0;
+                    if x + w > r.right() {
+                        break;
+                    }
+                    let b = Rect::new(x, r.y + 8.0, w, 36.0);
+                    x += w + 6.0;
+                    if kit::pill(f, &format!("canvas/preset/{i}"), b, n, Kind::Ghost, true) {
+                        c.unit = 0;
+                        c.width = TEMPLATES[i].width.to_string();
+                        c.height = TEMPLATES[i].height.to_string();
+                    }
+                }
+            });
+            kit::setting(
+                f,
+                "Resize the drawing",
+                "Off: it keeps its size, and the anchor says where it goes",
+                ROW,
+                |f, r| {
+                    kit::switch(f, "canvas/scale", r, &mut c.scale);
+                },
+            );
+            // the anchor (when not resizing), and the picture of old against new
+            let area = f.alloc(0.0, 170.0);
+            if !c.scale {
+                let l = f.lay_out("Anchor", &Style::body(t.text, t.ink).weight(600), None);
+                f.put_text(&l, area.x, area.y);
+                for (i, _) in canvas_size::ANCHORS.iter().enumerate() {
+                    let b = Rect::new(
+                        area.x + (i % 3) as f32 * 40.0,
+                        area.y + 28.0 + (i / 3) as f32 * 40.0,
+                        36.0,
+                        36.0,
+                    );
+                    let res = f.interact(id(&format!("canvas/anchor/{i}")), b);
+                    let on = c.anchor == i;
+                    f.put(
+                        Quad::rect(
+                            b.x,
+                            b.y,
+                            b.w,
+                            b.h,
+                            if on {
+                                t.ink
+                            } else if res.hovered {
+                                alpha(t.ink, 0.12)
+                            } else {
+                                well()
+                            },
+                        )
+                        .radius(8.0),
+                    );
+                    if res.clicked {
+                        c.anchor = i;
+                    }
+                }
+            }
+            if let Some(p) = c.plan() {
+                // both canvases to scale: the old one where the drawing goes, the new one
+                let pr = Rect::new(area.x + 200.0, area.y, 160.0, 160.0);
+                let old = if p.scale {
+                    (0.0, 0.0, p.to.0 as f32, p.to.1 as f32)
+                } else {
+                    (p.dx as f32, p.dy as f32, p.from.0 as f32, p.from.1 as f32)
+                };
+                let x0 = old.0.min(0.0);
+                let y0 = old.1.min(0.0);
+                let x1 = (old.0 + old.2).max(p.to.0 as f32);
+                let y1 = (old.1 + old.3).max(p.to.1 as f32);
+                let k = pr.w / (x1 - x0).max(y1 - y0).max(1.0);
+                let bx = |x: f32, y: f32, w: f32, h: f32| {
+                    Rect::new(
+                        pr.x + (x - x0) * k,
+                        pr.y + (y - y0) * k,
+                        (w * k).max(1.0),
+                        (h * k).max(1.0),
+                    )
+                };
+                let n = bx(0.0, 0.0, p.to.0 as f32, p.to.1 as f32);
+                f.put(Quad::rect(n.x, n.y, n.w, n.h, [1.0, 1.0, 1.0, 1.0]).border(2.0, t.ink));
+                let o = bx(old.0, old.1, old.2, old.3);
+                f.put(Quad::rect(o.x, o.y, o.w, o.h, alpha(t.coral, 0.25)).border(1.5, t.coral));
+                let l = f.lay_out(
+                    "White: the new canvas. Coral: the drawing.",
+                    &Style::body(12.0, subtle()),
+                    Some(area.right() - pr.right() - 20.0),
+                );
+                f.put_text(&l, pr.right() + 20.0, pr.y);
+            }
+            // why it can't, or Apply
+            let check = c
+                .plan()
+                .ok_or_else(|| "Type a width and a height.".to_string())
+                .and_then(|p| p.check().map(|_| p));
+            let row = f.alloc(0.0, 44.0);
+            if let Err(why) = &check {
+                let l = f.lay_out(
+                    why,
+                    &Style::body(13.0, t.coral).weight(600),
+                    Some(row.w - 160.0),
+                );
+                f.put_text(&l, row.x, row.y + (row.h - l.height) / 2.0);
+            }
+            let b = Rect::new(row.right() - 120.0, row.y, 120.0, 44.0);
+            if kit::pill(f, "canvas/apply", b, "Apply", Kind::Primary, check.is_ok()) {
+                apply = check.ok();
+            }
+        },
+    );
+    if let Some(p) = apply {
+        open = false;
+        was = false;
+        f.close();
+        s.actions
+            .push(Action::Other(canvas_size::resize_action(&p)));
+    }
+    s.dialogs.canvas.open = open;
+    s.dialogs.canvas.was = was;
 }
 
 /// Opens Project settings on the project's own values.

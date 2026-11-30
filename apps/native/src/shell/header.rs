@@ -55,6 +55,8 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     ("Export…", "Ctrl+E"),
     ("", ""),
     ("Project settings…", ""),
+    ("Canvas size…", ""),
+    ("Crop to selection", ""),
     ("Settings…", "Ctrl+,"),
     ("About Krayumi", ""),
     ("", ""),
@@ -67,6 +69,7 @@ pub const NEW_DIALOG: &str = "New…";
 pub const SETTINGS: &str = "Settings…";
 pub const ABOUT: &str = "About Krayumi";
 pub const PROJECT_SETTINGS: &str = "Project settings…";
+pub const CANVAS_SIZE: &str = "Canvas size…";
 pub const START_PAGE: &str = "Start page";
 
 /// The View menu (Onion skin flips [`State::onion`]; Full screen is the window's; the rest
@@ -332,6 +335,10 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             SETTINGS => s.dialogs.settings.open = true,
             ABOUT => s.dialogs.about.open = true,
             PROJECT_SETTINGS => crate::shell::dialogs::open_project_settings(s),
+            CANVAS_SIZE => s.dialogs.canvas.show(s.view.doc_w, s.view.doc_h),
+            "Crop to selection" => s.actions.push(Action::Other(
+                crate::shell::engine::canvas_size::CROP.into(),
+            )),
             START_PAGE => s.home.show_from_studio(),
             _ => s.actions.push(Action::File(item)),
         }
