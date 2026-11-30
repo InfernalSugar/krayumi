@@ -102,10 +102,12 @@ export function brushSource(id: string): Promise<string> {
 		const where = loadManifest()
 			.catch(() => null)
 			.then(() => dirs.get(id));
-		src = where.then((dir) => fetch(dir ? `/brushes/${dir}/${id}.myb` : `/brushes/${id}.myb`)).then((r) => {
-			if (!r.ok) throw new Error(`brush ${id}: HTTP ${r.status}`);
-			return r.text();
-		});
+		src = where
+			.then((dir) => fetch(dir ? `/brushes/${dir}/${id}.myb` : `/brushes/${id}.myb`))
+			.then((r) => {
+				if (!r.ok) throw new Error(`brush ${id}: HTTP ${r.status}`);
+				return r.text();
+			});
 		sources.set(id, src);
 	}
 	return src;
