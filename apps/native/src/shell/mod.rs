@@ -705,7 +705,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let check = quit_after.is_some() || stats.is_some();
     let mut s = first_state(&opts, check);
     // (the start page's lists are read meanwhile, off this thread)
-    let gpu = Gpu::new()?;
+    // (shared with the engine, which paints strokes on it)
+    let gpu = std::rc::Rc::new(Gpu::new()?);
     // the window's size as it last closed (checks: the default, as before)
     let place = (!check)
         .then(crate::settings::WindowPlace::load)
@@ -751,8 +752,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     // the timeline frame last handed over; when input last came
     let mut last_sheet_frame = u32::MAX;
     let mut last_input = std::time::Instant::now();
-    // the layers composited on the GPU (made with the canvas)
-    let mut comp: Option<Compositor> = None;
+    // the layers composited on the GPU (made with the canvas; the engine paints strokes into
+    // them, so it's shared: each use borrows it for that use only)
+    let comp_cell: std::rc::Rc<std::cell::RefCell<Option<Compositor>>> = Default::default();
     let mut recs: Vec<FrameRec> = Vec::new();
     // the document's GPU picture was remade (another size) since the last frame
     let mut resized_now = false;
@@ -823,7 +825,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         if !win.wants_frame() || !(dirty || canvas_dirty) {
             // nothing to draw: the drawings of the frames around go up to the GPU meanwhile
             // (not while input comes in: scrubbing, drawing; playing, until the next frame)
-            if let (Some(e), Some(k)) = (&mut eng, &mut comp)
+            if let (Some(e), Some(k)) = (&mut eng, comp_cell.borrow_mut().as_mut())
                 && last_input.elapsed() > std::time::Duration::from_millis(100)
                 // (not while the session's thread waits on the canvas: joining asks hundreds)
                 && !e.together.busy()
@@ -1287,7 +1289,14 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         }
         // the picture's changes go up to the GPU
         if let Some(e) = &mut eng {
-            let (up, re) = upload_picture(&gpu, e, &mut s, &mut canvas, &mut comp, canvas_rect)?;
+            let (up, re) = upload_picture(
+                &gpu,
+                e,
+                &mut s,
+                &mut canvas,
+                &mut comp_cell.borrow_mut(),
+                canvas_rect,
+            )?;
             canvas_dirty |= up;
             resized_now |= re;
         }
@@ -1437,7 +1446,14 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             break;
         }
         if let Some(e) = &mut eng {
-            let (up, re) = upload_picture(&gpu, e, &mut s, &mut canvas, &mut comp, canvas_rect)?;
+            let (up, re) = upload_picture(
+                &gpu,
+                e,
+                &mut s,
+                &mut canvas,
+                &mut comp_cell.borrow_mut(),
+                canvas_rect,
+            )?;
             canvas_dirty |= up;
             resized_now |= re;
         }
@@ -1488,13 +1504,24 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             let mut c = Canvas::new(&gpu, pw, ph)?;
             c.upload_all(e.painter.rgba());
             canvas = Some(c);
-            comp = compositor(&gpu, pw, ph);
+            *comp_cell.borrow_mut() = compositor(&gpu, pw, ph);
+            e.gpu_link = Some(engine::GpuLink {
+                gpu: gpu.clone(),
+                comp: comp_cell.clone(),
+            });
             eng = Some(e);
         }
         // a document of another size (a project opened, a new one) whose picture hasn't
         // changed since (no upload went through the check above)
         if let Some(e) = &mut eng {
-            let (up, re) = upload_picture(&gpu, e, &mut s, &mut canvas, &mut comp, canvas_rect)?;
+            let (up, re) = upload_picture(
+                &gpu,
+                e,
+                &mut s,
+                &mut canvas,
+                &mut comp_cell.borrow_mut(),
+                canvas_rect,
+            )?;
             canvas_dirty |= up;
             resized_now |= re;
         }
@@ -1526,7 +1553,14 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                 read_input!();
             }
             if let Some(e) = &mut eng {
-                let (_, re) = upload_picture(&gpu, e, &mut s, &mut canvas, &mut comp, canvas_rect)?;
+                let (_, re) = upload_picture(
+                    &gpu,
+                    e,
+                    &mut s,
+                    &mut canvas,
+                    &mut comp_cell.borrow_mut(),
+                    canvas_rect,
+                )?;
                 resized_now |= re;
             }
         }
@@ -1564,7 +1598,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             &with_cursor(ui.shown(), outline_quads),
             canvas.as_mut(),
             second,
-            comp.as_mut().filter(|_| on_gpu),
+            comp_cell.borrow_mut().as_mut().filter(|_| on_gpu),
         )?;
         // playback: a new frame drawn at once is handed over when due (it was made ahead)
         // (the frame as playback's clock counts it: the scene's while the whole scene plays)
@@ -1716,7 +1750,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             || "null".to_string(),
             |e| e.sound.stats_json(s.sound.cut_start, s.fps),
         );
-        let gpu_layers = comp.as_ref().map_or("null".to_string(), |k| {
+        let gpu_layers = comp_cell.borrow().as_ref().map_or("null".to_string(), |k| {
             format!(
                 "{{\"on\": {}, \"gpuMiB\": {:.1}, \"tiles\": {}, \"sources\": {}, \"uploads\": {}}}",
                 eng.as_ref().is_some_and(|e| e.frames.gpu.on),

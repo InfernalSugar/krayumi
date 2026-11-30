@@ -47,6 +47,9 @@ const STAGING_TILES: usize = 512;
 /// A pixel as the brush engine keeps it: premultiplied linear fix15 RGBA, 64 × 64 a tile.
 pub type TilePx = [[[u16; 4]; 64]; 64];
 
+/// Tiles read back from the GPU: each position, and its pixels (None: nothing there).
+pub type TilesBack = Vec<((i32, i32), Option<Box<TilePx>>)>;
+
 /// One layer of a frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GpuLayer {
@@ -187,18 +190,72 @@ pub struct Compositor {
     frames: u64,
     /// sources whose tiles changed since the last frame
     touched: std::collections::HashSet<u64>,
+    /// brush dabs painted into the tiles (made when first wanted)
+    dabs: Option<super::dabs::Dabs>,
+    /// tiles read back come here (cached memory, kept for the next)
+    back: Option<Buf>,
 }
 
 /// A buffer and its memory (mapped when host-visible).
 pub(crate) struct Buf {
     pub(crate) buffer: vk::Buffer,
     memory: vk::DeviceMemory,
-    ptr: *mut c_void,
-    size: u64,
+    pub(crate) ptr: *mut c_void,
+    pub(crate) size: u64,
+    coherent: bool,
 }
 
 impl Buf {
-    fn new(gpu: &Gpu, size: u64, usage: vk::BufferUsageFlags, host: bool) -> Result<Buf> {
+    pub(crate) fn new(
+        gpu: &Gpu,
+        size: u64,
+        usage: vk::BufferUsageFlags,
+        host: bool,
+    ) -> Result<Buf> {
+        let want = if host {
+            vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT
+        } else {
+            vk::MemoryPropertyFlags::DEVICE_LOCAL
+        };
+        Self::with(gpu, size, usage, &[want])
+    }
+
+    /// A buffer the CPU reads what the GPU wrote from: cached memory where there is some
+    /// (reading uncached memory is many times slower), coherent where it can be.
+    pub(crate) fn for_reading(gpu: &Gpu, size: u64) -> Result<Buf> {
+        use vk::MemoryPropertyFlags as M;
+        Self::with(
+            gpu,
+            size,
+            vk::BufferUsageFlags::TRANSFER_DST,
+            &[
+                M::HOST_VISIBLE | M::HOST_CACHED | M::HOST_COHERENT,
+                M::HOST_VISIBLE | M::HOST_CACHED,
+                M::HOST_VISIBLE | M::HOST_COHERENT,
+            ],
+        )
+    }
+
+    /// What the GPU wrote, seen by the CPU (for memory that isn't coherent).
+    pub(crate) fn invalidate(&self, d: &ash::Device) {
+        if !self.coherent && !self.ptr.is_null() {
+            // SAFETY: the whole of this mapped memory
+            let _ = unsafe {
+                d.invalidate_mapped_memory_ranges(&[vk::MappedMemoryRange::default()
+                    .memory(self.memory)
+                    .offset(0)
+                    .size(vk::WHOLE_SIZE)])
+            };
+        }
+    }
+
+    /// A buffer in the first of `wants` the GPU has (mapped when it's host-visible).
+    fn with(
+        gpu: &Gpu,
+        size: u64,
+        usage: vk::BufferUsageFlags,
+        wants: &[vk::MemoryPropertyFlags],
+    ) -> Result<Buf> {
         let d = &gpu.device;
         unsafe {
             let buffer = d
@@ -208,15 +265,15 @@ impl Buf {
                 )
                 .ctx("vkCreateBuffer")?;
             let req = d.get_buffer_memory_requirements(buffer);
-            let want = if host {
-                vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT
-            } else {
-                vk::MemoryPropertyFlags::DEVICE_LOCAL
-            };
-            let Some(ty) = gpu.memory_type(req.memory_type_bits, want) else {
+            let Some((ty, want)) = wants
+                .iter()
+                .find_map(|&w| gpu.memory_type(req.memory_type_bits, w).map(|t| (t, w)))
+            else {
                 d.destroy_buffer(buffer, None);
                 return Err(Error::Missing("memory for the GPU layers"));
             };
+            let host = want.contains(vk::MemoryPropertyFlags::HOST_VISIBLE);
+            let coherent = want.contains(vk::MemoryPropertyFlags::HOST_COHERENT);
             let memory = match d.allocate_memory(
                 &vk::MemoryAllocateInfo::default()
                     .allocation_size(req.size)
@@ -242,11 +299,12 @@ impl Buf {
                 memory,
                 ptr,
                 size,
+                coherent,
             })
         }
     }
 
-    fn destroy(&self, d: &ash::Device) {
+    pub(crate) fn destroy(&self, d: &ash::Device) {
         // SAFETY: made by this device; the caller waited for the GPU
         unsafe {
             if !self.ptr.is_null() {
@@ -449,6 +507,8 @@ impl Compositor {
                 changed_at: [0; MAX_LAYERS],
                 frames: 0,
                 touched: Default::default(),
+                dabs: None,
+                back: None,
             };
             for b in 0..5 {
                 c.bind(b);
@@ -756,6 +816,16 @@ impl Compositor {
                     self.mark(t);
                 }
             }
+            // dabs waiting to be painted into its tiles are dropped (the slots may be reused)
+            if let Some(p) = self.dabs.as_mut().map(|d| &mut d.pending)
+                && !p.is_empty()
+            {
+                let gone: std::collections::HashSet<u32> =
+                    s.slots.iter().copied().filter(|&x| x != EMPTY).collect();
+                p.tiles.retain(|t| !gone.contains(&t.0));
+                p.clear.retain(|c| !gone.contains(c));
+                p.tile_at = p.tiles.iter().enumerate().map(|(i, t)| (t.0, i)).collect();
+            }
             // staged uploads into its slots are dropped: those slots may be reused, and
             // a later upload into the same slot comes after them in order (fine)
         }
@@ -997,6 +1067,12 @@ impl Compositor {
         unsafe { self.record_uploads(d, cmd) };
         self.staged.clear();
         self.staged_at.clear();
+        // brush dabs, into the tiles as they now are
+        let painted = match self.dabs.as_mut() {
+            Some(x) => unsafe { x.record(d, cmd, &self.atlas) },
+            None => false,
+        };
+        let uploads = uploads && !painted;
         let nd = self.write_frame();
         if nd == 0 {
             return;
@@ -1090,11 +1166,195 @@ impl Compositor {
         r
     }
 
+    /// The dab painter, made when first wanted.
+    fn dab_painter(&mut self, gpu: &Gpu) -> Result<&mut super::dabs::Dabs> {
+        if self.dabs.is_none() {
+            self.dabs = Some(super::dabs::Dabs::new(gpu, &self.atlas)?);
+        }
+        Ok(self.dabs.as_mut().unwrap())
+    }
+
+    /// A picture brush dabs are textured with (a tip, a dual tip, a grain: 8-bit grey, `w`×`h`),
+    /// by an id the caller picks: the number dabs name it by. It goes up with the next painting.
+    pub fn picture(&mut self, gpu: &Gpu, id: u64, w: u32, h: u32, px: &[u8]) -> Result<u32> {
+        if px.len() != (w * h) as usize {
+            return Err(Error::Missing("a picture's pixels"));
+        }
+        Ok(self.dab_painter(gpu)?.picture(id, w, h, px))
+    }
+
+    /// Whether picture number `n` is still the one with this id (pictures not used for a
+    /// while make room for others).
+    pub fn picture_is(&self, n: u32, id: u64) -> bool {
+        self.dabs.as_ref().is_some_and(|d| d.picture_is(n, id))
+    }
+
+    /// Brush dabs ([`crate::DAB_WORDS`] words each, as the brush engine writes them) to paint
+    /// into source `id`'s tiles, in order, with the next frame (or [`Compositor::read_tiles`]).
+    /// A dab's dual-tip stamps are numbered within `stamps`. The source must be here (its
+    /// tiles are painted on); tiles it hasn't yet start clear. Returns the tiles the dabs may
+    /// paint (off the picture: left out).
+    pub fn paint(
+        &mut self,
+        gpu: &Gpu,
+        id: u64,
+        dabs: &[[u32; super::DAB_WORDS]],
+        stamps: &[[f32; 3]],
+    ) -> Result<Vec<(i32, i32)>> {
+        if !self.sources.contains_key(&id) {
+            return Err(Error::Missing("the drawing on the GPU"));
+        }
+        self.dab_painter(gpu)?;
+        let mut keys = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let base_dab = self.dabs.as_ref().unwrap().pending.dabs.len() as u32;
+        let base_stamp = self.dabs.as_ref().unwrap().pending.stamps.len() as u32;
+        for (i, w) in dabs.iter().enumerate() {
+            let (tx0, ty0, tx1, ty1) = super::dabs::dab_tiles(w);
+            for ty in ty0..=ty1 {
+                for tx in tx0..=tx1 {
+                    let Some(t) = self.index((tx, ty)) else {
+                        continue;
+                    };
+                    let had = self.sources[&id].slots[t];
+                    let slot = if had != EMPTY {
+                        had
+                    } else {
+                        let slot = self.slot(gpu)?;
+                        let s = self.sources.get_mut(&id).unwrap();
+                        s.slots[t] = slot;
+                        s.count += 1;
+                        self.dabs.as_mut().unwrap().pending.clear.push(slot);
+                        slot
+                    };
+                    // (what it holds isn't what any tile put had any more)
+                    self.sources.get_mut(&id).unwrap().hashes[t] = 0;
+                    let p = &mut self.dabs.as_mut().unwrap().pending;
+                    let at = match p.tile_at.get(&slot) {
+                        Some(&k) => k,
+                        None => {
+                            p.tiles.push((slot, (tx, ty), Vec::new()));
+                            p.tile_at.insert(slot, p.tiles.len() - 1);
+                            p.tiles.len() - 1
+                        }
+                    };
+                    p.tiles[at].2.push(base_dab + i as u32);
+                    if seen.insert((tx, ty)) {
+                        keys.push((tx, ty));
+                    }
+                    if self.in_frame.contains(&id) {
+                        self.mark(t);
+                        self.touched.insert(id);
+                    }
+                }
+            }
+        }
+        let p = &mut self.dabs.as_mut().unwrap().pending;
+        p.dabs.extend(dabs.iter().map(|w| {
+            let mut w = *w;
+            w[super::dabs::STAMP_FIRST] += base_stamp;
+            w
+        }));
+        p.stamps.extend_from_slice(stamps);
+        self.dabs.as_mut().unwrap().reserve(gpu)?;
+        Ok(keys)
+    }
+
+    /// Source `id`'s tiles at `keys` as they are on the GPU now (what's waiting painted
+    /// first): None where there's nothing; tiles off the picture left out. Each is known again as it is (a tile put as it is
+    /// isn't uploaded). Waits for the GPU.
+    pub fn read_tiles(&mut self, gpu: &Gpu, id: u64, keys: &[(i32, i32)]) -> Result<TilesBack> {
+        let Some(src) = self.sources.get(&id) else {
+            return Err(Error::Missing("the drawing on the GPU"));
+        };
+        let held: Vec<((i32, i32), usize, u32)> = keys
+            .iter()
+            .filter_map(|&k| {
+                let t = self.index(k)?;
+                (src.slots[t] != EMPTY).then(|| (k, t, src.slots[t]))
+            })
+            .collect();
+        let size = (held.len().max(1) as u64) * TILE_BYTES;
+        if self.back.as_ref().is_none_or(|b| b.size < size) {
+            if let Some(old) = self.back.take() {
+                old.destroy(&self.device);
+            }
+            // (a little over, so a longer stroke next doesn't make another)
+            self.back = Some(Buf::for_reading(gpu, size.max(64 * TILE_BYTES) * 5 / 4)?);
+        }
+        let host = self.back.take().unwrap();
+        let atlas = self.atlas.buffer;
+        let regions: Vec<vk::BufferCopy> = held
+            .iter()
+            .enumerate()
+            .map(|(i, (_, _, slot))| {
+                vk::BufferCopy::default()
+                    .src_offset(*slot as u64 * TILE_BYTES)
+                    .dst_offset(i as u64 * TILE_BYTES)
+                    .size(TILE_BYTES)
+            })
+            .collect();
+        let res = gpu.run(|d, cmd| unsafe {
+            let uploads = !self.staged.is_empty();
+            self.record_uploads(d, cmd);
+            let painted = match self.dabs.as_mut() {
+                Some(x) => x.record(d, cmd, &self.atlas),
+                None => false,
+            };
+            if uploads && !painted {
+                d.cmd_pipeline_barrier(
+                    cmd,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::DependencyFlags::empty(),
+                    &[vk::MemoryBarrier::default()
+                        .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                        .dst_access_mask(vk::AccessFlags::TRANSFER_READ)],
+                    &[],
+                    &[],
+                );
+            }
+            if !regions.is_empty() {
+                d.cmd_copy_buffer(cmd, atlas, host.buffer, &regions);
+            }
+        });
+        self.staged.clear();
+        self.staged_at.clear();
+        host.invalidate(&self.device);
+        let out = res.map(|_| {
+            let mut out: TilesBack = Vec::with_capacity(keys.len());
+            for (i, (k, t, _)) in held.iter().enumerate() {
+                let mut px: Box<TilePx> = Box::new([[[0u16; 4]; 64]; 64]);
+                // SAFETY: the mapped buffer holds a tile at each `i`, written and waited for
+                unsafe {
+                    std::ptr::copy_nonoverlapping(
+                        (host.ptr as *const u8).add(i * TILE_BYTES as usize),
+                        px.as_mut_ptr() as *mut u8,
+                        TILE_BYTES as usize,
+                    );
+                }
+                let blank = blank(&px);
+                let s = self.sources.get_mut(&id).unwrap();
+                s.hashes[*t] = tile_hash(&px);
+                out.push((*k, (!blank).then_some(px)));
+            }
+            // (tiles off the picture aren't the GPU's: left out)
+            for &k in keys {
+                if self.index(k).is_some() && !held.iter().any(|h| h.0 == k) {
+                    out.push((k, None));
+                }
+            }
+            out
+        });
+        self.back = Some(host);
+        out
+    }
+
     /// The picture as it is on the GPU now (straight RGBA8, rows packed): for checks.
     /// Composites what's pending first.
     pub fn read_back(&mut self, gpu: &Gpu) -> Result<Vec<u8>> {
         let size = self.out.size;
-        let host = Buf::new(gpu, size, vk::BufferUsageFlags::TRANSFER_DST, true)?;
+        let host = Buf::for_reading(gpu, size)?;
         let out = self.out.buffer;
         let res = gpu.run(|d, cmd| unsafe {
             self.record(d, cmd);
@@ -1106,6 +1366,7 @@ impl Compositor {
             );
         });
         self.done.clear();
+        host.invalidate(&self.device);
         let px = res.map(|_| {
             // SAFETY: the mapped buffer holds `size` bytes, written and waited for
             let b = unsafe { std::slice::from_raw_parts(host.ptr as *const u8, size as usize) };
@@ -1134,6 +1395,9 @@ impl Drop for Compositor {
                 &self.out,
                 &self.prefix,
             ] {
+                b.destroy(d);
+            }
+            if let Some(b) = &self.back {
                 b.destroy(d);
             }
             d.destroy_descriptor_pool(self.pool, None);

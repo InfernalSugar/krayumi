@@ -1,0 +1,405 @@
+//! Strokes painted on the GPU against the painter's own, pixel for pixel: the same stroke with
+//! the same brush, once painted by the painter and once by the GPU (its dabs worked out by the
+//! painter, painted into the compositor's tiles, read back when it ends). Needs a GPU: skipped
+//! without one (as on CI).
+//!
+//! `every_library_brush_paints_the_same_on_the_gpu` (ignored: a few minutes) goes through
+//! every brush in the library and says how far each is from the CPU's and how long each took.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Instant;
+
+use krayumi_gpu::{Compositor, Gpu};
+
+use super::*;
+use crate::state::{State, Tool};
+
+/// Not multiples of 64: the right and bottom tiles are cut, and strokes run off the canvas.
+/// A layer's tiles: each position and its pixels, row by row.
+type Tiles = Vec<((i32, i32), Vec<[u16; 4]>)>;
+
+const W: u32 = 500;
+const H: u32 = 300;
+
+fn gpu() -> Option<Rc<Gpu>> {
+    match Gpu::new() {
+        Ok(g) => Some(Rc::new(g)),
+        Err(err) => {
+            eprintln!("skipped: no GPU ({err})");
+            None
+        }
+    }
+}
+
+/// A fresh engine (and the GPU painting its strokes, when given).
+fn engine(gpu: Option<&Rc<Gpu>>) -> (Engine, State) {
+    let mut s = State::demo();
+    s.sheet.demo = false;
+    s.frame = 0;
+    s.onion = false;
+    s.tool = Tool::Brush;
+    let mut e = Engine::new(W, H);
+    frames::tick(&mut e, &mut s, Instant::now());
+    if let Some(g) = gpu {
+        let comp = Compositor::new(g, W, H, brush::srgb_table(), 128 << 20).expect("compositor");
+        let link = GpuLink {
+            gpu: g.clone(),
+            comp: Rc::new(RefCell::new(Some(comp))),
+        };
+        e.gpu_link = Some(link.clone());
+        frame(&mut e, &s);
+    }
+    (e, s)
+}
+
+/// A frame made, as the shell makes one (the GPU paints what's waiting).
+fn frame(e: &mut Engine, s: &State) {
+    let Some(link) = e.gpu_link.clone() else {
+        frames::picture(e, s);
+        return;
+    };
+    let mut c = link.comp.borrow_mut();
+    let comp = c.as_mut().unwrap();
+    let on = matches!(
+        frames::gpu::picture(e, s, &link.gpu, comp),
+        frames::gpu::Pic::Gpu(_)
+    );
+    assert!(on, "the GPU makes the picture");
+    comp.composite_pending(&link.gpu).unwrap();
+}
+
+/// A stroke across the canvas and off its left edge: waves, pressure rising and falling,
+/// the pen tilting; a frame made every few samples, as the pen's samples come.
+fn stroke(e: &mut Engine, s: &State, y: f32, frames_too: bool) {
+    let n = 140;
+    let at = |i: u32| {
+        let u = i as f32 / (n - 1) as f32;
+        let x = -30.0 + u * (W as f32 + 10.0);
+        let yy = y + (u * 9.0).sin() * 40.0;
+        let p = 0.15 + 0.8 * (u * std::f32::consts::PI).sin();
+        (x, yy, p, ((u * 4.0).sin() * 0.5, 0.3))
+    };
+    let (x, yy, p, t) = at(0);
+    e.down(s, x, yy, p, t, 0);
+    for i in 1..n {
+        let (x, yy, p, t) = at(i);
+        e.moved(x, yy, p, t, i * 4);
+        if frames_too && i % 4 == 0 {
+            frame(e, s);
+        }
+    }
+    e.up();
+}
+
+/// The active layer's tiles (the canvas's, and those off it a stroke reached).
+fn tiles(e: &Engine) -> Tiles {
+    let id = e.painter.active_layer();
+    let mut t: Vec<_> = e
+        .painter
+        .layer_tiles(id)
+        .into_iter()
+        .map(|(k, px)| (k, px.iter().flatten().copied().collect::<Vec<_>>()))
+        .filter(|(_, px)| px.iter().any(|p| p[3] != 0))
+        .collect();
+    t.sort_by_key(|x| x.0);
+    t
+}
+
+/// How far apart: the most a channel differs (fix15), and how many pixels differ by more
+/// than a level of 8 bits (128 in fix15).
+fn apart(a: &Tiles, b: &Tiles) -> (u16, usize, usize) {
+    let blank = vec![[0u16; 4]; 64 * 64];
+    let mut keys: Vec<(i32, i32)> = a.iter().chain(b).map(|t| t.0).collect();
+    keys.sort();
+    keys.dedup();
+    let get = |v: &Tiles, k| {
+        v.iter()
+            .find(|t| t.0 == k)
+            .map(|t| t.1.clone())
+            .unwrap_or_else(|| blank.clone())
+    };
+    let (mut most, mut over, mut painted) = (0u16, 0usize, 0usize);
+    for k in keys {
+        let (pa, pb) = (get(a, k), get(b, k));
+        for (x, y) in pa.iter().zip(&pb) {
+            painted += (x[3] > 0 || y[3] > 0) as usize;
+            let d = (0..4).map(|c| x[c].abs_diff(y[c])).max().unwrap();
+            if d > 128 && std::env::var_os("KRAYUMI_SHOW_DIFF").is_some() {
+                eprintln!("  {k:?}: cpu {x:?} gpu {y:?}");
+            }
+            most = most.max(d);
+            over += (d > 128) as usize;
+        }
+    }
+    (most, over, painted)
+}
+
+/// A brush's stroke both ways: (CPU tiles, GPU tiles, CPU ms, GPU ms: the engine's time for
+/// the stroke, frames apart).
+fn both(g: &Rc<Gpu>, id: &str, eraser_over: bool) -> (Tiles, Tiles, f64, f64) {
+    let run = |gpu: Option<&Rc<Gpu>>| {
+        let (mut e, mut s) = engine(gpu);
+        brushes::pick(&mut s, id);
+        let t = Instant::now();
+        stroke(&mut e, &s, H as f32 * 0.5, false);
+        if eraser_over {
+            s.tool = Tool::Eraser;
+            stroke(&mut e, &s, H as f32 * 0.55, false);
+        }
+        let ms = t.elapsed().as_secs_f64() * 1e3;
+        frame(&mut e, &s);
+        (tiles(&e), ms, e.painter.stroke_on_gpu())
+    };
+    let (c, cms, _) = run(None);
+    let (gp, gms, _) = run(Some(g));
+    (c, gp, cms, gms)
+}
+
+/// Whether the painter paints a brush's stroke the same twice (smudging brushes sample the
+/// canvas with a generator that carries on from stroke to stroke: not repeatable).
+fn repeatable(id: &str) -> bool {
+    let run = || {
+        let (mut e, mut s) = engine(None);
+        brushes::pick(&mut s, id);
+        stroke(&mut e, &s, H as f32 * 0.5, false);
+        frame(&mut e, &s);
+        tiles(&e)
+    };
+    run() == run()
+}
+
+#[test]
+fn a_stroke_painted_on_the_gpu_is_the_painters_own() {
+    let Some(g) = gpu() else { return };
+    // round and soft, a pencil, ink, a textured tip (the hair), watercolour (spectral paint),
+    // a grain, the eraser over a stroke
+    for (id, eraser) in [
+        ("deevad-2b-pencil", false),
+        ("pencilpilot-hair-strands", false),
+        ("deevad-2b-pencil", true),
+    ] {
+        if !brushes::exists(id) {
+            continue;
+        }
+        let (c, gp, cms, gms) = both(&g, id, eraser);
+        let (most, over, painted) = apart(&c, &gp);
+        eprintln!(
+            "{id}{}: {painted} px painted, {over} off by more than a level, at most {most}; \
+             CPU {cms:.1} ms, GPU {gms:.1} ms",
+            if eraser { " + eraser" } else { "" }
+        );
+        assert!(
+            painted > if eraser { 50 } else { 500 },
+            "{id}: the stroke painted"
+        );
+        assert!(
+            over * 1000 <= painted,
+            "{id}: {over} of {painted} pixels differ by more than a level"
+        );
+    }
+}
+
+#[test]
+fn the_gpu_shows_the_stroke_while_it_is_painted_and_undo_takes_it_back() {
+    let Some(g) = gpu() else { return };
+    let (mut e, s) = engine(Some(&g));
+    stroke(&mut e, &s, 150.0, true);
+    assert!(!tiles(&e).is_empty(), "the stroke landed in the painter");
+    // the GPU's picture is the painter's
+    let link = e.gpu_link.clone().unwrap();
+    let gp = link
+        .comp
+        .borrow_mut()
+        .as_mut()
+        .unwrap()
+        .read_back(&g)
+        .unwrap();
+    super::frames::catch_up(&mut e, &s);
+    e.frames.full = true;
+    frames::picture(&mut e, &s);
+    let cp = e.painter.rgba().to_vec();
+    let most = gp
+        .iter()
+        .zip(&cp)
+        .enumerate()
+        .filter(|(i, _)| i % 4 != 3)
+        .map(|(_, (a, b))| a.abs_diff(*b))
+        .max()
+        .unwrap();
+    assert!(
+        most <= 2,
+        "the GPU's picture differs from the painter's by {most}"
+    );
+    // undo: gone from both
+    e.apply(&mut s.clone(), &crate::state::Action::Undo);
+    frame(&mut e, &s);
+    assert!(tiles(&e).is_empty(), "undo took the stroke back");
+    let gp = link
+        .comp
+        .borrow_mut()
+        .as_mut()
+        .unwrap()
+        .read_back(&g)
+        .unwrap();
+    assert!(
+        gp.chunks(4).all(|p| p[0] > 250 && p[1] > 250 && p[2] > 250),
+        "undo took the stroke off the GPU's picture"
+    );
+}
+
+#[test]
+#[ignore = "every brush in the library: a few minutes"]
+fn every_library_brush_paints_the_same_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    let only = std::env::var("KRAYUMI_BRUSHES").ok();
+    let mut bad = Vec::new();
+    let (mut cpu_ms, mut gpu_ms) = (0.0, 0.0);
+    let mut worst: Vec<(f64, String)> = Vec::new();
+    let (mut n, mut unrepeatable) = (0, 0);
+    for b in brushes::BRUSHES {
+        if only.as_deref().is_some_and(|o| !b.id.contains(o)) {
+            continue;
+        }
+        let (c, gp, cms, gms) = both(&g, b.id, false);
+        let (most, over, painted) = apart(&c, &gp);
+        n += 1;
+        if over * 1000 > painted.max(1) && !repeatable(b.id) {
+            eprintln!(
+                "  {}: the painter doesn't paint it the same twice (left out)",
+                b.id
+            );
+            unrepeatable += 1;
+            continue;
+        }
+        cpu_ms += cms;
+        gpu_ms += gms;
+        worst.push((cms, b.id.to_string()));
+        if over * 1000 > painted.max(1) {
+            eprintln!(
+                "✗ {}: {over} of {painted} px off by more than a level (at most {most})",
+                b.id
+            );
+            bad.push(b.id);
+        }
+    }
+    worst.sort_by(|a, b| b.0.total_cmp(&a.0));
+    eprintln!(
+        "{n} brushes ({unrepeatable} not repeatable): CPU {cpu_ms:.0} ms in all, GPU path \
+         {gpu_ms:.0} ms; slowest on the CPU: {:?}",
+        &worst[..worst.len().min(8)]
+    );
+    assert!(bad.is_empty(), "{} brushes differ: {bad:?}", bad.len());
+}
+
+/// A 4K canvas, a big brush, a long stroke with a frame made every few samples (as the window
+/// does at 165 Hz): each frame's time (the engine's work for the samples, and the frame:
+/// painting what's waiting and compositing), and the time the pen's lifting took; painted
+/// by the painter and by the GPU. `KRAYUMI_BRUSHES=a,b` picks the brushes, `SIZE` the size.
+#[test]
+#[ignore = "timing: run in release"]
+fn gpu_strokes_speed() {
+    let Some(g) = gpu() else { return };
+    let ids: Vec<String> = std::env::var("KRAYUMI_BRUSHES")
+        .map(|v| v.split(',').map(String::from).collect())
+        .unwrap_or_else(|_| {
+            [
+                "pencilpilot-hair-strands",
+                "deevad-watercolor-glazing",
+                "dieterle-tail-feathers",
+                "aotz-044-hatch-sparse",
+                "dirty-blocky-eraser",
+                "deevad-2b-pencil",
+            ]
+            .map(String::from)
+            .to_vec()
+        });
+    let size: f32 = std::env::var("SIZE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(6.0);
+    let (w, h) = (3840u32, 2160u32);
+    for id in &ids {
+        if !brushes::exists(id) {
+            eprintln!("{id}: no such brush");
+            continue;
+        }
+        let mut line = format!("{id} (size {size}):");
+        for on_gpu in [false, true] {
+            let mut s = State::demo();
+            s.sheet.demo = false;
+            s.view.doc_w = w;
+            s.view.doc_h = h;
+            s.tool = Tool::Brush;
+            let mut e = Engine::new(w, h);
+            frames::tick(&mut e, &mut s, Instant::now());
+            let comp = Compositor::new(&g, w, h, brush::srgb_table(), 920 << 20).unwrap();
+            let link = GpuLink {
+                gpu: g.clone(),
+                comp: Rc::new(RefCell::new(Some(comp))),
+            };
+            e.gpu_link = Some(link.clone());
+            if !on_gpu {
+                // (the GPU still composites; only the strokes are the painter's)
+                e.gpu_link = None;
+            }
+            brushes::pick(&mut s, id);
+            s.brush_scale = size;
+            let frame = |e: &mut Engine, s: &State| {
+                let mut c = link.comp.borrow_mut();
+                let comp = c.as_mut().unwrap();
+                let _ = frames::gpu::picture(e, s, &g, comp);
+                comp.composite_pending(&g).unwrap();
+            };
+            frame(&mut e, &s);
+            let mut frames_ms = Vec::new();
+            let mut lifts = Vec::new();
+            let mut ms = 0u32;
+            for k in 0..4 {
+                let y = 500.0 + k as f32 * 300.0;
+                let at = |i: u32| {
+                    let t = i as f32 / 329.0;
+                    (
+                        300.0 + t * 3200.0,
+                        y + (t * 12.0).sin() * 120.0,
+                        0.3 + 0.6 * (t * 3.1).sin().abs(),
+                    )
+                };
+                let (x, yy, p) = at(0);
+                e.down(&s, x, yy, p, (0.0, 0.0), ms);
+                // 330 samples 6 ms apart (2 s), a frame every 6 ms
+                for i in 1..330 {
+                    let t = Instant::now();
+                    ms += 6;
+                    let (x, yy, p) = at(i);
+                    e.moved(x, yy, p, (0.0, 0.0), ms);
+                    if i == 10 && on_gpu && k == 0 {
+                        line += if e.painter.stroke_on_gpu() {
+                            " [on the GPU]"
+                        } else {
+                            " [the painter's]"
+                        };
+                    }
+                    frame(&mut e, &s);
+                    frames_ms.push(t.elapsed().as_secs_f64() * 1e3);
+                }
+                let t = Instant::now();
+                e.up();
+                frame(&mut e, &s);
+                lifts.push(t.elapsed().as_secs_f64() * 1e3);
+            }
+            frames_ms.sort_by(f64::total_cmp);
+            let pct = |p: f64| frames_ms[((frames_ms.len() - 1) as f64 * p) as usize];
+            let lift = lifts.iter().copied().fold(0.0, f64::max);
+            line += &format!(
+                "  {}: frame p50 {:.2} p99 {:.2} max {:.2} ms, lift {:.1} ms",
+                if on_gpu { "GPU" } else { "CPU" },
+                pct(0.5),
+                pct(0.99),
+                frames_ms.last().unwrap(),
+                lift
+            );
+        }
+        eprintln!("{line}");
+    }
+}

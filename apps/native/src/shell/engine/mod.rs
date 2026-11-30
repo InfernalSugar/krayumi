@@ -17,6 +17,8 @@ pub mod export;
 pub mod files;
 pub mod film;
 pub mod frames;
+#[cfg(test)]
+mod gpu_strokes_tests;
 pub mod import;
 pub mod lines;
 pub mod lines_geom;
@@ -77,6 +79,14 @@ enum Keep {
 
 pub const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
+/// The GPU strokes are painted on: the device, and the layers' compositor whose tiles they're
+/// painted into (the shell's: it makes it again for a document of another size).
+#[derive(Clone)]
+pub struct GpuLink {
+    pub gpu: std::rc::Rc<krayumi_gpu::Gpu>,
+    pub comp: std::rc::Rc<std::cell::RefCell<Option<krayumi_gpu::Compositor>>>,
+}
+
 /// Where a stroke started, and whether it has moved since.
 #[derive(Debug, Clone, Copy)]
 struct Tap {
@@ -115,6 +125,10 @@ pub fn brush_by_id(id: &str) -> Option<hokusai::Brush> {
 
 pub struct Engine {
     pub painter: Painter,
+    /// where strokes are painted on the GPU (none: the painter paints them)
+    pub gpu_link: Option<GpuLink>,
+    /// the GPU couldn't take this stroke's dabs: the painter paints them when it ends
+    gpu_stroke_failed: bool,
     stroking: Option<hokusai::Brush>,
     last_ms: Option<u32>,
     /// how the stroke started (a tap paints a dot)
@@ -165,6 +179,8 @@ pub struct Engine {
 impl Engine {
     pub fn new(width: u32, height: u32) -> Engine {
         Engine {
+            gpu_link: None,
+            gpu_stroke_failed: false,
             painter: Painter::new(width, height),
             stroking: None,
             last_ms: None,
@@ -583,6 +599,10 @@ impl Engine {
             self.start_stroke(s, b, x, y, pressure, tilt, ms);
             return;
         }
+        // (the GPU paints the stroke where it can)
+        let gpu = self.gpu_paints();
+        self.painter.set_gpu_strokes(gpu);
+        self.gpu_stroke_failed = false;
         // on a line layer, the Brush paints a line stroke (kept as the current app keeps it),
         // and the Eraser an erase mark (or takes whole lines)
         let b = match self
@@ -847,6 +867,44 @@ impl Engine {
             }
             None => self.painter.stroke_to(b, x, y, p, tilt.0, tilt.1, dt),
         }
+        self.gpu_send();
+    }
+
+    /// Whether the GPU paints the strokes now: it makes the picture, and has the layer being
+    /// painted (`KRAYUMI_CPU_BRUSHES` set: the painter always paints them).
+    fn gpu_paints(&self) -> bool {
+        let Some(link) = &self.gpu_link else {
+            return false;
+        };
+        if !self.frames.gpu.on || std::env::var_os("KRAYUMI_CPU_BRUSHES").is_some() {
+            return false;
+        }
+        let Ok(c) = link.comp.try_borrow() else {
+            return false;
+        };
+        let layer = self.painter.active_layer();
+        let src = frames::gpu::source_of(self.painter.layer_drawing(layer), layer);
+        c.as_ref().is_some_and(|c| {
+            (c.width, c.height) == (self.painter.width(), self.painter.height()) && c.holds(src)
+        })
+    }
+
+    /// The GPU stroke's new dabs, to the GPU (painted with the next frame).
+    fn gpu_send(&mut self) {
+        let Some(b) = self.painter.take_gpu_dabs() else {
+            return;
+        };
+        if self.gpu_stroke_failed {
+            return;
+        }
+        let src = frames::gpu::source_of(self.painter.layer_drawing(b.layer), b.layer);
+        if let Some(link) = &self.gpu_link
+            && gpu_paint(link, src, &b).is_ok()
+        {
+            return;
+        }
+        // (the painter paints the whole stroke when it ends; the picture shows it then)
+        self.gpu_stroke_failed = true;
     }
 
     /// On a line layer with the Brush (no symmetry, not its mask): the brush set up as the
@@ -935,7 +993,17 @@ impl Engine {
                     self.stroke_point(&b, t.x + dx, t.y + dy, t.pressure, t.tilt, 0.01);
                 }
             }
-            self.painter.end_stroke(&b);
+            self.gpu_send();
+            let layer = self.painter.active_layer();
+            let src = frames::gpu::source_of(self.painter.layer_drawing(layer), layer);
+            let link = self.gpu_link.clone().filter(|_| !self.gpu_stroke_failed);
+            self.painter.end_stroke_gpu(&b, |rest, keys| {
+                let link = link?;
+                gpu_paint(&link, src, &rest).ok()?;
+                let mut c = link.comp.try_borrow_mut().ok()?;
+                c.as_mut()?.read_tiles(&link.gpu, src, &keys).ok()
+            });
+            self.gpu_stroke_failed = false;
             // the stroke log: the drawing it went on (a blank frame's started now), its note
             if let Some(c) = &mut self.strokelog.current {
                 c.drawing = Some(self.painter.layer_drawing(c.layer));
@@ -964,6 +1032,31 @@ impl Engine {
         }
         self.tap = None;
     }
+}
+
+/// Dabs painted into source `src` on the GPU (with the next frame, or a read of its tiles).
+fn gpu_paint(
+    link: &GpuLink,
+    src: u64,
+    b: &brush::gpu_dabs::GpuDabs,
+) -> Result<(), krayumi_gpu::Error> {
+    let mut c = link
+        .comp
+        .try_borrow_mut()
+        .map_err(|_| krayumi_gpu::Error::Missing("the compositor (busy)"))?;
+    let comp = c
+        .as_mut()
+        .ok_or(krayumi_gpu::Error::Missing("the compositor"))?;
+    let numbers = b
+        .pictures
+        .iter()
+        .map(|p| comp.picture(&link.gpu, p.id, p.tex.w, p.tex.h, &p.tex.px))
+        .collect::<Result<Vec<u32>, _>>()?;
+    let words: Vec<[u32; krayumi_gpu::DAB_WORDS]> = (0..b.words.len())
+        .map(|i| b.with_pictures(i, &numbers))
+        .collect();
+    comp.paint(&link.gpu, src, &words, &b.stamps)?;
+    Ok(())
 }
 
 #[cfg(test)]
