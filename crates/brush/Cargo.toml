@@ -1,6 +1,6 @@
 [package]
-name = "pencilpilot-brush"
-description = "PencilPilot painting engine: hokusai (libmypaint port) + layers, undo/redo, selections, transforms and dirty-rect flattening. Pure Rust: used natively by the app and through brush-wasm by the website"
+name = "krayumi-brush"
+description = "Krayumi painting engine: hokusai (libmypaint port) + layers, undo/redo, selections, transforms and dirty-rect flattening. Pure Rust: used natively by the app and through brush-wasm by the website"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

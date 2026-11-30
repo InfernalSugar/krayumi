@@ -615,7 +615,7 @@ name = "calibrate"
 version = "0.1.0"
 dependencies = [
  "image",
- "pencilpilot-grader",
+ "krayumi-grader",
  "serde",
  "serde_json",
 ]
@@ -3492,15 +3492,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-anim"
+name = "krayumi-anim"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "pencilpilot-ppstudio",
+ "krayumi-ppstudio",
 ]
 
 [[package]]
-name = "pencilpilot-brush"
+name = "krayumi-brush"
 version = "0.1.0"
 dependencies = [
  "hokusai",
@@ -3509,17 +3509,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-brush-wasm"
+name = "krayumi-brush-wasm"
 version = "0.1.0"
 dependencies = [
  "hokusai",
  "miniz_oxide 0.9.1",
- "pencilpilot-brush",
+ "krayumi-brush",
  "wasm-bindgen",
 ]
 
 [[package]]
-name = "pencilpilot-export"
+name = "krayumi-export"
 version = "0.1.0"
 dependencies = [
  "gif",
@@ -3529,7 +3529,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-feedback"
+name = "krayumi-feedback"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -3537,7 +3537,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-gpu"
+name = "krayumi-gpu"
 version = "0.1.0"
 dependencies = [
  "ash",
@@ -3547,7 +3547,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-grader"
+name = "krayumi-grader"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -3555,11 +3555,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-grader-wasm"
+name = "krayumi-grader-wasm"
 version = "0.1.0"
 dependencies = [
- "pencilpilot-feedback",
- "pencilpilot-grader",
+ "krayumi-feedback",
+ "krayumi-grader",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",
@@ -3567,7 +3567,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-native"
+name = "krayumi-native"
 version = "0.1.0-beta.1"
 dependencies = [
  "blake3",
@@ -3579,15 +3579,15 @@ dependencies = [
  "libc",
  "minisign-verify",
  "miniz_oxide 0.8.9",
- "pencilpilot-brush",
- "pencilpilot-export",
- "pencilpilot-gpu",
- "pencilpilot-ppstudio",
- "pencilpilot-share",
- "pencilpilot-sound",
- "pencilpilot-together",
- "pencilpilot-ui",
- "pencilpilot-window",
+ "krayumi-brush",
+ "krayumi-export",
+ "krayumi-gpu",
+ "krayumi-ppstudio",
+ "krayumi-share",
+ "krayumi-sound",
+ "krayumi-together",
+ "krayumi-ui",
+ "krayumi-window",
  "png",
  "rayon",
  "serde",
@@ -3598,7 +3598,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-ppstudio"
+name = "krayumi-ppstudio"
 version = "0.1.0"
 dependencies = [
  "blake3",
@@ -3608,35 +3608,35 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-ppstudio-cli"
+name = "krayumi-ppstudio-cli"
 version = "0.1.0"
 dependencies = [
  "image",
- "pencilpilot-ppstudio",
+ "krayumi-ppstudio",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "pencilpilot-ref-filters"
+name = "krayumi-ref-filters"
 version = "0.1.0"
 dependencies = [
  "image",
- "pencilpilot-grader",
+ "krayumi-grader",
  "serde",
  "serde_json",
  "tract-onnx",
 ]
 
 [[package]]
-name = "pencilpilot-ref-service"
+name = "krayumi-ref-service"
 version = "0.1.0"
 dependencies = [
  "axum",
  "http-body-util",
  "image",
- "pencilpilot-grader",
- "pencilpilot-ref-filters",
+ "krayumi-grader",
+ "krayumi-ref-filters",
  "rand 0.9.5",
  "reqwest 0.12.28",
  "serde",
@@ -3648,7 +3648,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-share"
+name = "krayumi-share"
 version = "0.1.0"
 dependencies = [
  "blake3",
@@ -3663,7 +3663,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-sound"
+name = "krayumi-sound"
 version = "0.1.0"
 dependencies = [
  "cpal",
@@ -3673,33 +3673,33 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-together"
+name = "krayumi-together"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "blake3",
  "flate2",
  "indexmap",
- "pencilpilot-ppstudio",
- "pencilpilot-share",
+ "krayumi-ppstudio",
+ "krayumi-share",
  "serde_json",
  "tokio",
 ]
 
 [[package]]
-name = "pencilpilot-ui"
+name = "krayumi-ui"
 version = "0.1.0"
 dependencies = [
  "cosmic-text",
- "pencilpilot-gpu",
+ "krayumi-gpu",
  "resvg",
 ]
 
 [[package]]
-name = "pencilpilot-window"
+name = "krayumi-window"
 version = "0.1.0"
 dependencies = [
- "pencilpilot-gpu",
+ "krayumi-gpu",
  "wayland-client",
  "wayland-protocols",
  "xkbcommon-dl",
@@ -4255,8 +4255,8 @@ name = "ref-importer"
 version = "0.1.0"
 dependencies = [
  "image",
- "pencilpilot-grader",
- "pencilpilot-ref-filters",
+ "krayumi-grader",
+ "krayumi-ref-filters",
  "serde",
  "serde_json",
  "ureq",

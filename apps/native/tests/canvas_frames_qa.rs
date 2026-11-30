@@ -4,16 +4,16 @@
 //! frame takes at 1920 × 1080 (scrubbing at the display's rate).
 //!
 //! Ignored by a plain `cargo test`; run with `tools/native-qa/run.sh` or
-//! `cargo test --release -p pencilpilot-native --test canvas_frames_qa -- --include-ignored --test-threads 1`.
+//! `cargo test --release -p krayumi-native --test canvas_frames_qa -- --include-ignored --test-threads 1`.
 //! `PP_QA_OUT` = a folder for the measurements (JSON).
 
 #![cfg(target_os = "linux")]
 
 use std::time::{Duration, Instant};
 
-use pencilpilot_native::shell::engine::frames::Mark;
-use pencilpilot_native::shell::engine::{Engine, Phase, Sample};
-use pencilpilot_native::state::{Action, State, Tool};
+use krayumi_native::shell::engine::frames::Mark;
+use krayumi_native::shell::engine::{Engine, Phase, Sample};
+use krayumi_native::state::{Action, State, Tool};
 
 const W: u32 = 1920;
 const H: u32 = 1080;

@@ -1,5 +1,5 @@
 [package]
-name = "pencilpilot-ref-service"
+name = "krayumi-ref-service"
 description = "Endless references: a small server that keeps a ready pool of vetted Pixabay pictures per category/topic/tier"
 edition.workspace = true
 license.workspace = true
@@ -12,8 +12,8 @@ name = "ref-service"
 path = "src/main.rs"
 
 [dependencies]
-pencilpilot-grader = { path = "../grader" }
-pencilpilot-ref-filters = { path = "../ref-filters" }
+krayumi-grader = { path = "../grader" }
+krayumi-ref-filters = { path = "../ref-filters" }
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "signal"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }

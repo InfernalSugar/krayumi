@@ -1,7 +1,7 @@
 //! The interface renderer on the GPU: shapes, borders, shadows and atlas pictures land where
 //! and how they should. Skips without Vulkan. `PP_SAVE` = a folder to save the picture in.
 
-use pencilpilot_gpu::{Error, FrameImage, Gpu, Quad, Renderer2d};
+use krayumi_gpu::{Error, FrameImage, Gpu, Quad, Renderer2d};
 
 const PAPER: [f32; 4] = [246.0 / 255.0, 244.0 / 255.0, 239.0 / 255.0, 1.0];
 const INK: [f32; 4] = [22.0 / 255.0, 22.0 / 255.0, 26.0 / 255.0, 1.0];
@@ -119,7 +119,7 @@ fn shapes_land_where_they_should() {
 
 #[test]
 fn the_canvas_sits_between_the_layers() {
-    use pencilpilot_gpu::Canvas;
+    use krayumi_gpu::Canvas;
     let Some(gpu) = gpu() else { return };
     let (w, h) = (300u32, 200u32);
     let frame = FrameImage::offscreen(&gpu, w, h).unwrap();
@@ -218,7 +218,7 @@ fn gradients_run_the_way_they_are_told() {
 
 #[test]
 fn the_canvas_shows_through_a_view() {
-    use pencilpilot_gpu::Canvas;
+    use krayumi_gpu::Canvas;
     let Some(gpu) = gpu() else { return };
     let (w, h) = (200u32, 100u32);
     let frame = FrameImage::offscreen(&gpu, w, h).unwrap();
@@ -279,7 +279,7 @@ fn the_canvas_shows_through_a_view() {
 
 #[test]
 fn a_second_picture_moves_over_the_canvas() {
-    use pencilpilot_gpu::Canvas;
+    use krayumi_gpu::Canvas;
     let Some(gpu) = gpu() else { return };
     let (w, h) = (100u32, 50u32);
     let frame = FrameImage::offscreen(&gpu, w, h).unwrap();
@@ -348,7 +348,7 @@ fn a_second_picture_moves_over_the_canvas() {
 /// dropped one's, reused).
 #[test]
 fn a_new_canvas_replaces_a_dropped_one() {
-    use pencilpilot_gpu::Canvas;
+    use krayumi_gpu::Canvas;
     let Some(gpu) = gpu() else { return };
     let (w, h) = (40u32, 20u32);
     let frame = FrameImage::offscreen(&gpu, w, h).unwrap();

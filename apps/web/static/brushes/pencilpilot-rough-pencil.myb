@@ -2,7 +2,7 @@
     "comment": "MyPaint brush file",
     "group": "",
     "description": "Rough pencil: Light, grainy lines that build up as you go over them: for roughs and searching for the pose (draw them in blue or red and clean up on a layer above).",
-    "notes": "PencilPilot Animation set, from deevad-2b-pencil (CC0).",
+    "notes": "Krayumi Animation set, from deevad-2b-pencil (CC0).",
     "parent_brush_name": "",
     "settings": {
         "anti_aliasing": {

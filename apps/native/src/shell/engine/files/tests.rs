@@ -80,7 +80,7 @@ fn ex(d: Option<&str>, length: u32) -> Exposure {
 /// opened.
 fn web_project(path: &Path) -> Project {
     let (w, h) = (300, 170);
-    let mut p = Project::new("PencilPilot 0.1.0", "2026-11-01T10:00:00Z", w, h, 12);
+    let mut p = Project::new("Krayumi 0.1.0", "2026-11-01T10:00:00Z", w, h, 12);
     let mut bg = layer(1, "Paper");
     bg.locked = true;
     let mut ink = layer(2, "Ink");
@@ -1118,7 +1118,7 @@ fn a_recovery_copy_is_offered_at_start() {
 /// Open and save times for the baseline's projects (`tools/baseline/fixtures.py` into
 /// `PP_FIXTURES`), their round trips, and PNGs of what opened into `PP_SAVE`.
 #[test]
-#[ignore = "PP_FIXTURES=dir cargo test --release -p pencilpilot-native -- --ignored fixtures --nocapture"]
+#[ignore = "PP_FIXTURES=dir cargo test --release -p krayumi-native -- --ignored fixtures --nocapture"]
 fn fixtures_open_save_and_round_trip() {
     let Ok(dir_s) = std::env::var("PP_FIXTURES") else {
         return;
@@ -1271,7 +1271,7 @@ fn fixtures_open_save_and_round_trip() {
 fn too_many_layers_are_said() {
     let d = dir("many-layers");
     let path = d.join("many.ppstudio");
-    let mut p = Project::new("PencilPilot 0.1.0", "2026-11-28T10:00:00Z", 64, 64, 24);
+    let mut p = Project::new("Krayumi 0.1.0", "2026-11-28T10:00:00Z", 64, 64, 24);
     let n = brush::MAX_LAYERS as u32 + 2;
     p.manifest.layers = (1..=n).map(|i| layer(i, &format!("L{i}"))).collect();
     p.save(&path).unwrap();
@@ -1288,7 +1288,7 @@ fn too_many_layers_are_said() {
 }
 
 /// The window's part of a recovery copy (the project made, the changed tiles read) on a big
-/// project: `PP_FX_4K=<layers20-4k.ppstudio> cargo test --release -p pencilpilot-native
+/// project: `PP_FX_4K=<layers20-4k.ppstudio> cargo test --release -p krayumi-native
 /// recovery_copy_window_part -- --ignored --nocapture`.
 #[test]
 #[ignore = "a measurement: PP_FX_4K names the project"]

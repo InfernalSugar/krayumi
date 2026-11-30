@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::time::{Duration, Instant};
 
-use pencilpilot_gpu::{Quad, Renderer2d};
+use krayumi_gpu::{Quad, Renderer2d};
 
 use crate::text::{Laid, Style, Text};
 use crate::theme::{Theme, alpha, hex};
@@ -870,7 +870,7 @@ impl Frame<'_> {
             Some(&(h0, _, _, uv)) if h0 == hash => uv,
             Some(&(_, w0, h1, Some(uv))) if (w0, h1) == (w, h) => {
                 // the same place, new pixels
-                let n = pencilpilot_gpu::ATLAS_SIZE as f32;
+                let n = krayumi_gpu::ATLAS_SIZE as f32;
                 let (x, y) = ((uv[0] * n).round() as u32, (uv[1] * n).round() as u32);
                 self.r.atlas_put(x, y, w, h, &premul());
                 self.ui

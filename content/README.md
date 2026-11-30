@@ -1,6 +1,6 @@
 # Content
 
-Teaching content for PencilPilot. Teaching text in this folder (`feedback/`, `lessons/`) is licensed
+Teaching content for Krayumi. Teaching text in this folder (`feedback/`, `lessons/`) is licensed
 **CC BY-SA 4.0** (https://creativecommons.org/licenses/by-sa/4.0/), separately from the MIT-licensed code.
 
 | Folder | What goes here | Milestone |

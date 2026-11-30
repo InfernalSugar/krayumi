@@ -8,7 +8,7 @@ import {
 	unpack,
 	type ProjectDoc
 } from './project';
-import { NO_STYLE } from '@pencilpilot/paint/layer-style';
+import { NO_STYLE } from '@krayumi/paint/layer-style';
 
 const doc = (): ProjectDoc => ({
 	width: 4,

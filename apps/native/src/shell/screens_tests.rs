@@ -5,8 +5,8 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use pencilpilot_gpu::{Error, Gpu, Renderer2d};
-use pencilpilot_ui::ui::{Key, Rect, Ui};
+use krayumi_gpu::{Error, Gpu, Renderer2d};
+use krayumi_ui::ui::{Key, Rect, Ui};
 
 use crate::shell::engine::{Engine, files};
 use crate::shell::{build, home};

@@ -1,4 +1,4 @@
-# PencilPilot's relay
+# Krayumi's relay
 
 Drawing together connects the members' apps directly, peer to peer ([ADR-0013](../../docs/planning/adr/0013-solo-and-shared-projects.md)).
 A relay introduces them and carries the traffic of the few that can't connect directly
@@ -24,8 +24,8 @@ in our hands.
 On the VPS, as a user with sudo:
 
 ```sh
-git clone https://github.com/InfernalSugar/pencilpilot.git
-cd pencilpilot/deploy/relay
+git clone https://github.com/InfernalSugar/krayumi.git
+cd krayumi/deploy/relay
 sudo ./install.sh relay.yourdomain.com you@yourdomain.com
 ```
 
@@ -41,7 +41,7 @@ Check it: `curl -I https://relay.yourdomain.com` answers, and
 In the app: **Settings → Drawing together → Relay**, `https://relay.yourdomain.com`.
 Everyone in a session should use the same relay (the invite code carries the host's
 relay, so joiners reach it either way; set it on every app for the best results).
-For testing, `PENCILPILOT_RELAY=https://relay.yourdomain.com` does the same.
+For testing, `KRAYUMI_RELAY=https://relay.yourdomain.com` does the same.
 
 ## Files
 

@@ -1,9 +1,9 @@
 //! The canvas card: the white card the drawing sits in, and what's drawn over the drawing
 //! (the design's pill and corner chip, review note pins) and its right-click menu.
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::Style;
-use pencilpilot_ui::ui::{Frame, Rect, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::ui::{Frame, Rect, id};
 
 use crate::shell::engine::frames::cuts::Camera;
 use crate::shell::view::View;
@@ -11,19 +11,19 @@ use crate::state::{Action, State, Tool, Workspace};
 
 // (the theme's colours: light or dark, as Settings says)
 fn desk() -> [f32; 4] {
-    pencilpilot_ui::theme::current().desk
+    krayumi_ui::theme::current().desk
 }
 fn label() -> [f32; 4] {
-    pencilpilot_ui::theme::current().label
+    krayumi_ui::theme::current().label
 }
 fn paper() -> [f32; 4] {
-    pencilpilot_ui::theme::current().paper
+    krayumi_ui::theme::current().paper
 }
 fn subtle() -> [f32; 4] {
-    pencilpilot_ui::theme::current().subtle
+    krayumi_ui::theme::current().subtle
 }
 fn tablist() -> [f32; 4] {
-    pencilpilot_ui::theme::current().tablist
+    krayumi_ui::theme::current().tablist
 }
 
 const MENU: &str = "canvas/menu";
@@ -186,10 +186,10 @@ fn rulers(f: &mut Frame, card: Rect, s: &State) {
     let (sx, sy) = (x1 - x0, y1 - y0);
     const W: f32 = 20.0;
     let (unit, ppi) = (s.settings.units.as_str(), s.settings.ppi);
-    let bg = pencilpilot_ui::theme::alpha(t.card, 0.92);
+    let bg = krayumi_ui::theme::alpha(t.card, 0.92);
     f.put(Quad::rect(inner.x, inner.y, inner.w, W, bg));
     f.put(Quad::rect(inner.x, inner.y, W, inner.h, bg));
-    let ink = pencilpilot_ui::theme::alpha(t.ink, 0.7);
+    let ink = krayumi_ui::theme::alpha(t.ink, 0.7);
     for (at, label) in ruler_ticks(x0 - inner.x, sx, inner.w, unit, ppi, 60.0) {
         let x = inner.x + at;
         if x < inner.x + W {
@@ -689,7 +689,7 @@ pub fn cursor_quads(
 /// After a colour drop: Spread (how far the colour goes: it fills again as it moves),
 /// Continue filling (presses fill with it), Done; while continuing, a note with Done.
 fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
-    use pencilpilot_ui::ui::Kind;
+    use krayumi_ui::ui::Kind;
     let t = f.theme();
     if let Some((c, _)) = s.tooling.drop_continue {
         let r = Rect::new(

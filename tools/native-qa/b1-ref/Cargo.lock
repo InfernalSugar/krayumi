@@ -18,8 +18,8 @@ checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 name = "b1-ref"
 version = "0.1.0"
 dependencies = [
- "pencilpilot-brush-wasm",
- "pencilpilot-ppstudio",
+ "krayumi-brush-wasm",
+ "krayumi-ppstudio",
  "png",
  "serde_json",
 ]
@@ -294,7 +294,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-brush"
+name = "krayumi-brush"
 version = "0.1.0"
 dependencies = [
  "hokusai",
@@ -302,17 +302,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "pencilpilot-brush-wasm"
+name = "krayumi-brush-wasm"
 version = "0.1.0"
 dependencies = [
  "hokusai",
  "miniz_oxide 0.9.1",
- "pencilpilot-brush",
+ "krayumi-brush",
  "wasm-bindgen",
 ]
 
 [[package]]
-name = "pencilpilot-ppstudio"
+name = "krayumi-ppstudio"
 version = "0.1.0"
 dependencies = [
  "blake3",

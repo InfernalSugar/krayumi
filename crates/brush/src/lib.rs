@@ -1,4 +1,4 @@
-//! PencilPilot painting engine.
+//! Krayumi painting engine.
 //!
 //! Wraps [hokusai](https://github.com/reearth/hokusai), a pure-Rust port of
 //! libmypaint (the brush engine Krita also ships), and adds what a drawing
@@ -12,7 +12,7 @@
 //!   the caller gets the rectangle to repaint.
 //!
 //! The engine is plain Rust ([`Painter`]), unit-tested natively. The app uses
-//! it directly; the `pencilpilot-brush-wasm` crate exposes it to JavaScript for
+//! it directly; the `krayumi-brush-wasm` crate exposes it to JavaScript for
 //! the website.
 
 use std::collections::{HashMap, HashSet};

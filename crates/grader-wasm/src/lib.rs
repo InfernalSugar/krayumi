@@ -1,4 +1,4 @@
-//! WebAssembly bindings for the PencilPilot grader.
+//! WebAssembly bindings for the Krayumi grader.
 
 use serde::Serialize;
 use wasm_bindgen::prelude::*;

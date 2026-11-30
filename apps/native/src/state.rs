@@ -354,7 +354,7 @@ impl State {
     /// The design's example project (the artboards' content), for the shell before a real
     /// project is open and for screenshots.
     pub fn demo() -> State {
-        use pencilpilot_ui::theme::hex;
+        use krayumi_ui::theme::hex;
         State {
             workspace: Workspace::Animate,
             tool: Tool::Brush,

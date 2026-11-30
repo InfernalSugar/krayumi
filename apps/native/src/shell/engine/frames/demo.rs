@@ -84,7 +84,7 @@ pub fn paint(e: &mut Engine, s: &State, tracks: &[Track]) {
             };
             st.brush_id = demo_brush(brush).into();
             st.set_brush_px(size);
-            st.colour = pencilpilot_ui::theme::hex(rgb);
+            st.colour = krayumi_ui::theme::hex(rgb);
             for line in lines {
                 // samples a few pixels apart, as a hand would give them
                 let mut ms = 0;

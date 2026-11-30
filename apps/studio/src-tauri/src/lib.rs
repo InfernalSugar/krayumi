@@ -1,4 +1,4 @@
-//! PencilPilot, the app: a Tauri 2 shell around the studio (apps/studio/src).
+//! Krayumi, the app: a Tauri 2 shell around the studio (apps/studio/src).
 //!
 //! The studio runs in the window (the paint engine as WebAssembly for now). Here: saving
 //! and opening `.ppstudio` projects (see [`project`]), recovery copies and version
@@ -98,7 +98,7 @@ fn project_save(
     let packet = raw_body(&request)?;
     let data = data_dir(&app)?;
     store::keep_version(&data, &path, store::versions_kept(&data))?;
-    let name = format!("PencilPilot {}", env!("CARGO_PKG_VERSION"));
+    let name = format!("Krayumi {}", env!("CARGO_PKG_VERSION"));
     project::save(&path, packet, &name, Some(&mut frames(&store)))?;
     // the home screen's list; a failure there mustn't fail the save
     let _ = store::recent_add(&data, &path);
@@ -324,7 +324,7 @@ fn export_audio(request: Request<'_>, state: State<'_, Exporting>) -> Result<(),
     if bytes.len() < 44 || &bytes[..4] != b"RIFF" {
         return Err("not a WAV file".into());
     }
-    let path = std::env::temp_dir().join(format!("pencilpilot-export-{}.wav", std::process::id()));
+    let path = std::env::temp_dir().join(format!("krayumi-export-{}.wav", std::process::id()));
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     *state.1.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
     Ok(())
@@ -385,7 +385,7 @@ fn lipsync_audio(request: Request<'_>, state: State<'_, LipSync>) -> Result<(), 
     if bytes.len() < 44 || &bytes[..4] != b"RIFF" {
         return Err("not a WAV file".into());
     }
-    let path = std::env::temp_dir().join(format!("pencilpilot-lipsync-{}.wav", std::process::id()));
+    let path = std::env::temp_dir().join(format!("krayumi-lipsync-{}.wav", std::process::id()));
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     *state.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
     Ok(())
@@ -724,7 +724,7 @@ pub fn run() {
             ai_allowed
         ])
         .run(tauri::generate_context!())
-        .expect("error while running PencilPilot");
+        .expect("error while running Krayumi");
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 name: App
 
-# The PencilPilot app (apps/studio): its Rust shell, and installers for Linux, Windows
+# The Krayumi app (apps/studio): its Rust shell, and installers for Linux, Windows
 # and macOS. Runs when the app, the shared packages or the paint engine change, every
 # night, and by hand ("Run workflow"). Installers are kept as artifacts for 14 days.
 # They aren't code-signed yet (S11-T01), but with the TAURI_SIGNING_PRIVATE_KEY secret set
@@ -61,7 +61,7 @@ jobs:
       - run: node ../scripts/fetch-rhubarb.mjs
       - run: cargo test
         env:
-          PENCILPILOT_RHUBARB: ${{ github.workspace }}/apps/studio/src-tauri/rhubarb/rhubarb
+          KRAYUMI_RHUBARB: ${{ github.workspace }}/apps/studio/src-tauri/rhubarb/rhubarb
 
   bundle:
     name: Installers (${{ matrix.name }})
@@ -97,7 +97,7 @@ jobs:
           cache: pnpm
       - run: pnpm wasm:brush
       # only the app and what it uses (not the website's server packages)
-      - run: pnpm install --frozen-lockfile --filter "@pencilpilot/studio..."
+      - run: pnpm install --frozen-lockfile --filter "@krayumi/studio..."
       # ffmpeg for video export, bundled (GPL v3; src-tauri/ffmpeg/NOTICE.md)
       - run: node apps/studio/scripts/fetch-ffmpeg.mjs
       # Rhubarb for lip-sync (MIT; src-tauri/rhubarb/LICENSE.md)
@@ -110,7 +110,7 @@ jobs:
         run: |
           updater=()
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then updater=(--config src-tauri/tauri.updater.conf.json); fi
-          pnpm --filter @pencilpilot/studio tauri build --config src-tauri/tauri.bundle.conf.json "${updater[@]}"
+          pnpm --filter @krayumi/studio tauri build --config src-tauri/tauri.bundle.conf.json "${updater[@]}"
       # the lip-sync program and its speech models made it into the package, runnable
       - if: runner.os == 'Linux'
         run: |
@@ -132,7 +132,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:
-          name: PencilPilot-${{ runner.os }}
+          name: Krayumi-${{ runner.os }}
           path: |
             apps/studio/src-tauri/target/release/bundle/deb/*.deb
             apps/studio/src-tauri/target/release/bundle/rpm/*.rpm

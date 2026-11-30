@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 
 	let code = $state('');
 	let busy = $state(false);
@@ -28,7 +28,7 @@
 	}
 </script>
 
-<svelte:head><title>Draw together · PencilPilot</title></svelte:head>
+<svelte:head><title>Draw together · Krayumi</title></svelte:head>
 
 <div class="pp-page">
 	<span class="pp-eyebrow">Private lobbies</span>

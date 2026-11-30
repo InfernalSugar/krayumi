@@ -1,5 +1,5 @@
 //! Updates from the website, as the current app has them (its `updates.svelte.ts`), for the
-//! native app's beta: its own channel (`pencilpilot.app/updates/native-beta/latest.json`, the
+//! native app's beta: its own channel (`krayumi.com/updates/native-beta/latest.json`, the
 //! same manifest as the current app's updater reads), signed with the same release key, never
 //! installed without asking.
 //!
@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 
 /// Where the native beta's releases are offered.
-pub const CHANNEL_URL: &str = "https://pencilpilot.app/updates/native-beta/latest.json";
+pub const CHANNEL_URL: &str = "https://krayumi.com/updates/native-beta/latest.json";
 /// The release key's public half (the current app's, in its `tauri.conf.json`): minisign's
 /// public key file, base64.
 pub const PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZFQThDQzI5N0M1NzM4QjMKUldTek9GZDhLY3lvYnZXWjB6Y2hpSFcxajhXV3JxbmQxVklpalNlNWxLU1BNY3NBd0U4M0hHVWkK";
@@ -198,7 +198,7 @@ const MAX_BYTES: u64 = 1 << 30;
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(30)))
-        .user_agent(concat!("PencilPilot/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Krayumi/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
 }
@@ -220,7 +220,7 @@ pub fn fetch_manifest(url: &str) -> Result<Manifest, String> {
 pub fn download(url: &str, progress: &mut dyn FnMut(u64, Option<u64>)) -> Result<Vec<u8>, String> {
     let dl = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(30 * 60)))
-        .user_agent(concat!("PencilPilot/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Krayumi/", env!("CARGO_PKG_VERSION")))
         .build();
     let agent: ureq::Agent = dl.into();
     let mut r = agent
@@ -300,7 +300,7 @@ pub struct Updater {
 }
 
 impl Updater {
-    /// The thread, looking at `url` (`PENCILPILOT_UPDATES_URL` can point it elsewhere).
+    /// The thread, looking at `url` (`KRAYUMI_UPDATES_URL` can point it elsewhere).
     pub fn start(url: String) -> Updater {
         Updater::start_with(url, PUBLIC_KEY.to_string(), appimage)
     }
@@ -340,10 +340,9 @@ impl Updater {
     }
 
     /// Whether this build looks for updates at all (not a development build, nor when
-    /// `PENCILPILOT_UPDATES=off`).
+    /// `KRAYUMI_UPDATES=off`).
     pub fn wanted() -> bool {
-        !cfg!(debug_assertions)
-            && std::env::var_os("PENCILPILOT_UPDATES").is_none_or(|v| v != "off")
+        !cfg!(debug_assertions) && std::env::var_os("KRAYUMI_UPDATES").is_none_or(|v| v != "off")
     }
 
     /// Look now (the timer's look, or the person's Check now).

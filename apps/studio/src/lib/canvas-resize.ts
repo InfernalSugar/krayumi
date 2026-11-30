@@ -5,8 +5,8 @@
  * the cuts' cameras, text layers' boxes and the guides. The paint engine moves the
  * pixels (every drawing of every frame, and the masks) in one undo step.
  */
-import { checkSize, type CanvasSize } from '@pencilpilot/paint/canvas-size';
-import type { GuideSettings } from '@pencilpilot/paint/guides';
+import { checkSize, type CanvasSize } from '@krayumi/paint/canvas-size';
+import type { GuideSettings } from '@krayumi/paint/guides';
 import type { Camera, Timeline } from './timeline';
 
 /** 0–1 across and down: which part of the drawing stays put (0.5, 0.5: the middle). */

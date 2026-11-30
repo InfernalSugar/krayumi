@@ -3,22 +3,22 @@
 //! they sit in, thumbnails. In the design's language: white 28 px cards on the paper, ink
 //! text, the coral main action.
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::Style;
-use pencilpilot_ui::theme::alpha;
-use pencilpilot_ui::ui::{Frame, Kind, Rect, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::files::listing::Thumb;
 use crate::shell::header::mix;
 
 /// Quiet text (details, notes), in the theme.
 pub fn subtle() -> [f32; 4] {
-    pencilpilot_ui::theme::current().subtle
+    krayumi_ui::theme::current().subtle
 }
 
 /// The paper's quiet fill (thumbnail wells, the template frames), in the theme.
 pub fn well() -> [f32; 4] {
-    pencilpilot_ui::theme::current().tablist
+    krayumi_ui::theme::current().tablist
 }
 
 /// A pill button at `rect`: true when clicked (false while `enabled` is false; it greys).
@@ -223,7 +223,7 @@ pub fn modal(
             win.y,
             win.w,
             win.h,
-            alpha(pencilpilot_ui::theme::hex(0x0B0B0D), dim),
+            alpha(krayumi_ui::theme::hex(0x0B0B0D), dim),
         ));
     });
     let mut close = false;

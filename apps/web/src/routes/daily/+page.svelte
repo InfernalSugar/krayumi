@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 	import { dailyReference, dailyUrl, dayOf, msToNextDay, percentile } from '#lib/daily.js';
 	import { imageUrl, tierName, tierOf, titleOf } from '#lib/references.js';
 	import { categories } from '#lib/categories.js';
@@ -67,7 +67,7 @@
 	});
 </script>
 
-<svelte:head><title>Today’s challenge · PencilPilot</title></svelte:head>
+<svelte:head><title>Today’s challenge · Krayumi</title></svelte:head>
 
 <div class="pp-page">
 	<span class="pp-eyebrow">Daily challenge · {dateLabel}</span>

@@ -1,4 +1,4 @@
-//! The picture composited on the GPU ([`pencilpilot_gpu::Compositor`]): each layer's drawing
+//! The picture composited on the GPU ([`krayumi_gpu::Compositor`]): each layer's drawing
 //! for the frame, its mask and the onion skin's drawings kept there as tiles, so going to
 //! another frame mostly points the shader at other tiles instead of compositing on the CPU
 //! and sending the whole picture up.
@@ -16,7 +16,7 @@
 //!   the painter composites, as before ([`super::picture`]). Exports and PNGs are always
 //!   the CPU's.
 
-use pencilpilot_gpu::{Compositor, Gpu, GpuLayer, OnionLayer};
+use krayumi_gpu::{Compositor, Gpu, GpuLayer, OnionLayer};
 
 use super::{Engine, load_drawings, onion_entries, setup, show};
 use crate::state::State;
@@ -293,13 +293,13 @@ fn can(e: &Engine) -> bool {
             (p.props.adjust.is_some() || p.props.style.any()) && !e.painter.is_editing_mask()
         })
     };
-    layers.len() <= pencilpilot_gpu::MAX_GPU_LAYERS
+    layers.len() <= krayumi_gpu::MAX_GPU_LAYERS
         && layers
             .iter()
             .enumerate()
             .all(|(i, l)| l.plain || adjust_only(i))
         && !e.painter.is_editing_mask()
-        && std::env::var_os("PENCILPILOT_CPU_LAYERS").is_none()
+        && std::env::var_os("KRAYUMI_CPU_LAYERS").is_none()
 }
 
 /// The canvas's picture, composited on the GPU into `comp` where it can be (see the
@@ -345,7 +345,7 @@ fn compose(
     s: &State,
     gpu: &Gpu,
     comp: &mut Compositor,
-) -> pencilpilot_gpu::Result<bool> {
+) -> krayumi_gpu::Result<bool> {
     let showed = std::mem::take(&mut e.frames.showed);
     if !e.frames.gpu.on || e.frames.gpu.doc != s.doc_id {
         // starting (again): nothing kept is known to be as the painter has it
@@ -615,7 +615,7 @@ fn compose(
         .iter()
         .map(|pl| {
             pl.props.adjust.as_deref().map(|a| {
-                adjusts.push(pencilpilot_gpu::GpuAdjust {
+                adjusts.push(krayumi_gpu::GpuAdjust {
                     hue: a.hue,
                     saturation: a.saturation,
                     brightness: a.brightness,
@@ -662,7 +662,7 @@ enum Up {
     Styled(
         u32,
         Option<u64>,
-        Vec<((i32, i32), Box<pencilpilot_gpu::TilePx>)>,
+        Vec<((i32, i32), Box<krayumi_gpu::TilePx>)>,
     ),
 }
 
@@ -908,7 +908,7 @@ pub fn ahead(
         u32,
         brush::StyleJob,
         Option<super::store::Job>,
-        Vec<((i32, i32), Box<pencilpilot_gpu::TilePx>)>,
+        Vec<((i32, i32), Box<krayumi_gpu::TilePx>)>,
         u64,
     );
     let mut styling: Vec<Styling> = Vec::new();

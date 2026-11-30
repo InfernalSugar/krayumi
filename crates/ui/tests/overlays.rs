@@ -1,8 +1,8 @@
 //! Menus, right-click menus, text fields, scrolling, icons and tooltips with simulated
 //! input. Skips without Vulkan. `PP_SAVE` = a folder for the picture.
 
-use pencilpilot_gpu::{Error, FrameImage, Gpu, Renderer2d};
-use pencilpilot_ui::ui::{Frame, Key, Kind, Rect, Ui};
+use krayumi_gpu::{Error, FrameImage, Gpu, Renderer2d};
+use krayumi_ui::ui::{Frame, Key, Kind, Rect, Ui};
 
 const PLAY: &str = "M7 4v16l13-8Z";
 const ONION: &str = "M10 5a7 7 0 1 0 0.01 0Z M16 5a7 7 0 1 0 0.01 0Z";
@@ -84,7 +84,7 @@ fn overlays_take_the_pointer_and_close_as_they_should() {
     let mut pass = |ui: &mut Ui, app: &mut App| ui.pass(&mut r, w, h, |f| panel(f, app));
     let click = |ui: &mut Ui,
                  app: &mut App,
-                 pass: &mut dyn FnMut(&mut Ui, &mut App) -> Option<Vec<pencilpilot_gpu::Quad>>,
+                 pass: &mut dyn FnMut(&mut Ui, &mut App) -> Option<Vec<krayumi_gpu::Quad>>,
                  x: f32,
                  y: f32| {
         ui.pointer_moved(x, y);

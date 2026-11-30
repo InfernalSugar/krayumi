@@ -2,8 +2,8 @@
 //! them (presses on the canvas go to the engine, the rest to the interface), and pictures
 //! of it (set `PP_SAVE` to a folder to keep them).
 
-use pencilpilot_gpu::{Canvas, DmabufImage, Error, Gpu, Renderer2d};
-use pencilpilot_ui::ui::{Key, Rect, Ui};
+use krayumi_gpu::{Canvas, DmabufImage, Error, Gpu, Renderer2d};
+use krayumi_ui::ui::{Key, Rect, Ui};
 
 use super::overlay::{SELECTION_MENU, SETTINGS};
 use super::*;

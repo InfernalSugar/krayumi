@@ -28,7 +28,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-pub use pencilpilot_export::Format;
+pub use krayumi_export::Format;
 
 use super::Engine;
 use super::frames::cuts;
@@ -466,8 +466,8 @@ impl std::fmt::Debug for Exporter {
 fn look_for_ffmpeg() -> mpsc::Receiver<Vec<Format>> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let v = pencilpilot_export::find_ffmpeg()
-            .map(|p| pencilpilot_export::video_formats(&p))
+        let v = krayumi_export::find_ffmpeg()
+            .map(|p| krayumi_export::video_formats(&p))
             .unwrap_or_default();
         let _ = tx.send(v);
     });
@@ -496,7 +496,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                     None => format!("Still looking for FFmpeg, which {f} needs: a moment."),
                     Some(v) if v.is_empty() => format!(
                         "{f} needs FFmpeg, which isn't installed. Install it (or set \
-                         PENCILPILOT_FFMPEG to it), or export a GIF or PNGs."
+                         KRAYUMI_FFMPEG to it), or export a GIF or PNGs."
                     ),
                     Some(_) => format!("This FFmpeg can't write {f}."),
                 });

@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=PencilPilot (beta)
+Name=Krayumi (beta)
 GenericName=Drawing and animation
 Comment=Draw and animate frame by frame (the native beta)
-Exec=pencilpilot-beta %f
-Icon=app.pencilpilot.native
+Exec=krayumi-beta %f
+Icon=app.krayumi.native
 Terminal=false
 Categories=Graphics;2DGraphics;RasterGraphics;
 Keywords=draw;paint;animation;frame;sketch;
-StartupWMClass=app.pencilpilot.native
+StartupWMClass=app.krayumi.native

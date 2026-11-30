@@ -153,7 +153,7 @@
 	let goNext = false;
 </script>
 
-<svelte:head><title>Mark keypoints · PencilPilot (dev)</title></svelte:head>
+<svelte:head><title>Mark keypoints · Krayumi (dev)</title></svelte:head>
 
 <div class="pp-page">
 	<span class="pp-eyebrow"><a href="/dev">Dev tools</a> · M5-T03</span>

@@ -2,7 +2,7 @@
 //! tiles, picking them, the whole-line eraser, moving, scaling and turning them, dragging a
 //! point of one, the marks over the moving ones going along, copies to paste.
 
-use pencilpilot_together::lines::{EditShape, LineStroke};
+use krayumi_together::lines::{EditShape, LineStroke};
 
 pub const STRIDE: usize = 6;
 /// The tiles the engine redraws in.

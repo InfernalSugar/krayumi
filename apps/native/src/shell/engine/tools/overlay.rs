@@ -7,23 +7,23 @@
 //! It only reads and changes [`State`] and pushes [`Action::Other`]s for the engine
 //! ([`super::apply`]).
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::Style;
-use pencilpilot_ui::theme::hex;
-use pencilpilot_ui::ui::{Frame, Kind, Rect};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::hex;
+use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use super::{ROTATE_ARM, shape_points};
 use crate::state::{Action, State, Tool};
 
 // (the theme's colours: light or dark, as Settings says)
 fn label() -> [f32; 4] {
-    pencilpilot_ui::theme::current().label
+    krayumi_ui::theme::current().label
 }
 fn paper() -> [f32; 4] {
-    pencilpilot_ui::theme::current().paper
+    krayumi_ui::theme::current().paper
 }
 fn subtle() -> [f32; 4] {
-    pencilpilot_ui::theme::current().subtle
+    krayumi_ui::theme::current().subtle
 }
 
 pub const SELECTION_MENU: &str = "canvas/selection";

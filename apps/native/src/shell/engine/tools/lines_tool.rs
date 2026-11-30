@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::time::Instant;
 
 use hokusai::BrushSetting;
-use pencilpilot_together::lines::LineStroke;
+use krayumi_together::lines::LineStroke;
 
 use super::super::lines_geom as g;
 use super::super::{Engine, Phase};

@@ -103,7 +103,7 @@ fn an_appimage_is_replaced_only_by_a_signed_one() {
     let d = std::env::temp_dir().join(format!("pp-update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
-    let app = d.join("PencilPilot.AppImage");
+    let app = d.join("Krayumi.AppImage");
     std::fs::write(&app, b"the old one").unwrap();
     let mut bad = PACKAGE.to_vec();
     bad.push(0);
@@ -204,7 +204,7 @@ fn the_updater_finds_downloads_checks_and_puts_the_update_in_place() {
     let d = std::env::temp_dir().join(format!("pp-updater-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
-    let app = d.join("PencilPilot.AppImage");
+    let app = d.join("Krayumi.AppImage");
     std::fs::write(&app, b"the old one").unwrap();
     *TARGET.lock().unwrap() = Some(app.clone());
     let url = website(PACKAGE.to_vec(), TEST_SIG);
@@ -254,7 +254,7 @@ fn a_download_not_signed_by_the_key_is_turned_down() {
     let d = std::env::temp_dir().join(format!("pp-updater-bad-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
-    let app = d.join("PencilPilot.AppImage");
+    let app = d.join("Krayumi.AppImage");
     std::fs::write(&app, b"the old one").unwrap();
     // (a website serving something else under the package's signature)
     let url = website(b"something else".to_vec(), TEST_SIG);

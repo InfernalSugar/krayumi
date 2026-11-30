@@ -1,9 +1,9 @@
-# ✏️ PencilPilot
+# ✏️ Krayumi
 
 **Learn to draw by matching references, and get a score and real tips without any AI.**
 
 Pick a reference (Anime, Real life, Animals, Environment, Cartoon…), draw it on a
-fixed-size canvas, and submit. PencilPilot measures your drawing against the
+fixed-size canvas, and submit. Krayumi measures your drawing against the
 reference (proportions, angles, shapes, light and dark, line confidence), gives you a
 score out of 10, and tells you the 2–3 most useful things to fix, with lessons and
 drills to practise them.
@@ -26,7 +26,7 @@ pnpm install
 pnpm dev          # builds the WASM grader, then starts the site on http://localhost:5173
 cargo test        # Rust tests
 pnpm test         # web unit tests
-pnpm --filter @pencilpilot/web test:e2e   # browser tests
+pnpm --filter @krayumi/web test:e2e   # browser tests
 ```
 
 ## Configuration
@@ -36,7 +36,7 @@ One git-ignored `.env` at the repo root:
 | Variable | What for |
 |---|---|
 | `PIXABAY_API_KEY` | reference importer + Endless reference service |
-| `DATABASE_PATH` | optional; SQLite file for accounts (default `data/pencilpilot.db`) |
+| `DATABASE_PATH` | optional; SQLite file for accounts (default `data/krayumi.db`) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional; enables "Continue with Google" (redirect URI: `<site>/auth/google/callback`) |
 | `COMMUNITY` | optional; `on` enables community critique (beta, [ADR-0006](docs/planning/adr/0006-community-critique.md)). Needs the ref-service running with its NSFW model, or sharing is refused |
 | `REF_SERVICE_URL` | optional; where the web server reaches the ref-service (default `http://127.0.0.1:8787`) |

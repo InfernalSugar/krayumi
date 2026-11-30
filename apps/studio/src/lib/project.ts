@@ -5,9 +5,9 @@
  * are far too big for JSON): `"PPS1"`, the header length (u32, little-endian), the
  * header (JSON) and the blobs it points into. src-tauri/src/project.rs is the other end.
  */
-import type { GroupInfo, LayerSnapshot } from '@pencilpilot/paint/PaintCanvas.svelte';
-import type { Stroke } from '@pencilpilot/paint/strokes';
-import { readStyle, type LayerStyle } from '@pencilpilot/paint/layer-style';
+import type { GroupInfo, LayerSnapshot } from '@krayumi/paint/PaintCanvas.svelte';
+import type { Stroke } from '@krayumi/paint/strokes';
+import { readStyle, type LayerStyle } from '@krayumi/paint/layer-style';
 import type { FileMouthChart, FileScene } from './timeline';
 import { readPalettes, type Palette } from './palettes';
 
@@ -334,7 +334,7 @@ export async function askSavePath(name: string, folder?: string | null): Promise
 	const { save } = await import('@tauri-apps/plugin-dialog');
 	return save({
 		defaultPath: await inFolder(folder, `${name}.${EXTENSION}`),
-		filters: [{ name: 'PencilPilot project', extensions: [EXTENSION] }]
+		filters: [{ name: 'Krayumi project', extensions: [EXTENSION] }]
 	});
 }
 
@@ -345,7 +345,7 @@ export async function askOpenPath(folder?: string | null): Promise<string | null
 		multiple: false,
 		directory: false,
 		defaultPath: await startFolder(folder),
-		filters: [{ name: 'PencilPilot project', extensions: [EXTENSION] }]
+		filters: [{ name: 'Krayumi project', extensions: [EXTENSION] }]
 	});
 	return typeof p === 'string' ? p : null;
 }

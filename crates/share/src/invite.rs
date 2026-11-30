@@ -101,7 +101,7 @@ impl Invite {
         let code: String = code.chars().filter(|c| !c.is_whitespace()).collect();
         let body = code
             .strip_prefix(PREFIX)
-            .ok_or_else(|| Error("That isn't a PencilPilot invite code.".into()))?;
+            .ok_or_else(|| Error("That isn't a Krayumi invite code.".into()))?;
         let b = BASE64URL_NOPAD
             .decode(body.as_bytes())
             .map_err(|_| damaged())?;
@@ -111,7 +111,7 @@ impl Invite {
             // a plausible version number: a code from an older or newer app
             1..=15 => {
                 return Err(Error(
-                    "That invite is from another version of PencilPilot: update both apps.".into(),
+                    "That invite is from another version of Krayumi: update both apps.".into(),
                 ));
             }
             // anything else: a mistyped code (e.g. its capitals lost)
@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn a_typical_code_is_short() {
-        let relay: RelayUrl = "https://relay.pencilpilot.app".parse().unwrap();
+        let relay: RelayUrl = "https://relay.krayumi.com".parse().unwrap();
         let inv = Invite::new(
             [1; 32],
             vec![EndpointAddr::from_parts(

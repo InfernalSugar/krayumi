@@ -39,9 +39,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p pencilpilot-share
+      - run: cargo test -p krayumi-share
       # (the public relays can be busy: a failure here is reported, not blocking)
-      - run: cargo test -p pencilpilot-share -- --ignored --nocapture
+      - run: cargo test -p krayumi-share -- --ignored --nocapture
         continue-on-error: true
 
   # The native app is built on Linux first, but its core must stay portable: the engine,
@@ -57,10 +57,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: >-
-          cargo test -p pencilpilot-brush -p pencilpilot-ppstudio -p pencilpilot-anim
-          -p pencilpilot-export -p pencilpilot-sound -p pencilpilot-together
-          -p pencilpilot-gpu -p pencilpilot-ui
-      - run: cargo check -p pencilpilot-share
+          cargo test -p krayumi-brush -p krayumi-ppstudio -p krayumi-anim
+          -p krayumi-export -p krayumi-sound -p krayumi-together
+          -p krayumi-gpu -p krayumi-ui
+      - run: cargo check -p krayumi-share
 
   web:
     runs-on: ubuntu-latest
@@ -87,6 +87,6 @@ jobs:
       - run: pnpm lint
       - run: pnpm check
       - run: pnpm test
-      - run: pnpm --filter @pencilpilot/web exec playwright install --with-deps chromium
-      - run: pnpm --filter @pencilpilot/web exec playwright test
-      - run: pnpm --filter @pencilpilot/studio exec playwright test
+      - run: pnpm --filter @krayumi/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @krayumi/web exec playwright test
+      - run: pnpm --filter @krayumi/studio exec playwright test

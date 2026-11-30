@@ -12,9 +12,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use pencilpilot_native::shell::engine::frames::cuts::ops;
-use pencilpilot_native::shell::engine::{Engine, Phase, Sample, files};
-use pencilpilot_native::state::{Action, State, Tool};
+use krayumi_native::shell::engine::frames::cuts::ops;
+use krayumi_native::shell::engine::{Engine, Phase, Sample, files};
+use krayumi_native::state::{Action, State, Tool};
 use ppstudio::{Camera, Cut, Exposure, Layer, Marker, Project, Scene};
 
 fn layer(id: u32, name: &str) -> Layer {
@@ -83,7 +83,7 @@ fn tone() -> Vec<u8> {
 /// dissolves, notes, a sound clip and markers. `w` × `h`; `extra` cuts of 24 frames each
 /// after the Ending's (for the long project).
 pub fn make(path: &Path, w: u32, h: u32, extra: usize) {
-    let mut p = Project::new("PencilPilot test", "2026-11-29T00:00:00Z", w, h, 24);
+    let mut p = Project::new("Krayumi test", "2026-11-29T00:00:00Z", w, h, 24);
     p.manifest.layers = vec![
         layer(4, "BG"),
         layer(2, "Colour"),
@@ -290,9 +290,9 @@ fn out_dir() -> PathBuf {
 fn init() {
     // (no window, no sound, no session reaching out)
     unsafe {
-        std::env::set_var("PENCILPILOT_NO_SYSTEM_WINDOWS", "1");
-        std::env::set_var("PENCILPILOT_NO_SOUND", "1");
-        std::env::set_var("PENCILPILOT_RELAY", "off");
+        std::env::set_var("KRAYUMI_NO_SYSTEM_WINDOWS", "1");
+        std::env::set_var("KRAYUMI_NO_SOUND", "1");
+        std::env::set_var("KRAYUMI_RELAY", "off");
     }
 }
 
@@ -345,7 +345,7 @@ fn round_trip_in_every_cut() {
             run(&mut e, &mut s, Duration::from_millis(5));
             e.apply(
                 &mut s,
-                &Action::Other(pencilpilot_native::shell::engine::frames::ops::HOLD_LONGER.into()),
+                &Action::Other(krayumi_native::shell::engine::frames::ops::HOLD_LONGER.into()),
             );
             run(&mut e, &mut s, Duration::from_millis(5));
             edited.push((si, ci, d));
@@ -460,7 +460,7 @@ fn measure_cut_switch() {
 
 /// A 4K project of `layers` layers in `cuts` cuts of 24 frames, every layer a drawing on twos.
 pub fn make_wide(path: &Path, w: u32, h: u32, layers: u32, cuts: usize) {
-    let mut p = Project::new("PencilPilot test", "2026-11-29T00:00:00Z", w, h, 24);
+    let mut p = Project::new("Krayumi test", "2026-11-29T00:00:00Z", w, h, 24);
     p.manifest.layers = (1..=layers).map(|i| layer(i, &format!("L{i}"))).collect();
     let mut next = 1;
     let mut cs = Vec::new();
@@ -547,16 +547,16 @@ fn measure_scene_export() {
         .export
         .videos
         .as_ref()
-        .is_some_and(|v| v.contains(&pencilpilot_native::shell::engine::export::Format::Mp4));
+        .is_some_and(|v| v.contains(&krayumi_native::shell::engine::export::Format::Mp4));
     s.export.format = if mp4 {
-        pencilpilot_native::shell::engine::export::Format::Mp4
+        krayumi_native::shell::engine::export::Format::Mp4
     } else {
-        pencilpilot_native::shell::engine::export::Format::Png
+        krayumi_native::shell::engine::export::Format::Png
     };
     s.export.scope = 1;
     let out = dir.join(if mp4 { "opening.mp4" } else { "opening.png" });
     let t = Instant::now();
-    pencilpilot_native::shell::engine::export::start(&mut e, &mut s, out.clone());
+    krayumi_native::shell::engine::export::start(&mut e, &mut s, out.clone());
     let mut peak = 0u64;
     while s.export.busy() && t.elapsed() < Duration::from_secs(300) {
         run(&mut e, &mut s, Duration::from_millis(20));
@@ -568,7 +568,7 @@ fn measure_scene_export() {
         "{{\"format\": \"{}\", \"seconds\": {took:.2}, \"peakRssMiB\": {:.0}, \"status\": {res:?}, \"frames\": {}}}",
         if mp4 { "mp4" } else { "png" },
         peak as f64 / 1024.0,
-        pencilpilot_native::shell::engine::frames::cuts::scene_len(&s, 0)
+        krayumi_native::shell::engine::frames::cuts::scene_len(&s, 0)
     );
     println!("{j}");
     let name = src.file_stem().unwrap().to_string_lossy().to_string();
@@ -681,10 +681,10 @@ fn export_a_scene_as_pngs() {
     let si: usize = si.parse().unwrap();
     let (mut e, mut s) = open(Path::new(path));
     op(&mut e, &mut s, ops::GO, si, 0, "");
-    s.export.format = pencilpilot_native::shell::engine::export::Format::Png;
+    s.export.format = krayumi_native::shell::engine::export::Format::Png;
     s.export.scope = 1;
     let out = out_dir().join(format!("scene{si}.png"));
-    pencilpilot_native::shell::engine::export::start(&mut e, &mut s, out);
+    krayumi_native::shell::engine::export::start(&mut e, &mut s, out);
     let t = Instant::now();
     while s.export.busy() && t.elapsed() < Duration::from_secs(300) {
         run(&mut e, &mut s, Duration::from_millis(20));

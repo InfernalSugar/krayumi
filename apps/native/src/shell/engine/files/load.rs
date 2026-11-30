@@ -95,7 +95,7 @@ pub fn hex_colour(s: &str) -> Option<[f32; 4]> {
         return None;
     }
     let v = u32::from_str_radix(h, 16).ok()?;
-    Some(pencilpilot_ui::theme::hex(v))
+    Some(krayumi_ui::theme::hex(v))
 }
 
 pub fn status_name(c: ColourStatus) -> &'static str {
@@ -359,7 +359,7 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
             ((v as f32).clamp(super::super::brushes::OPACITY_MIN, 1.0) * 100.0).round();
     }
     s.notes = super::notes_from(extra);
-    if std::env::var_os("PENCILPILOT_BRUSH").is_some() {
+    if std::env::var_os("KRAYUMI_BRUSH").is_some() {
         super::super::brushes::check_override(s);
     }
     super::super::frames::derive(s);

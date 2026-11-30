@@ -13,9 +13,9 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use pencilpilot_native::shell::engine::brushes::{self, BRUSHES};
-use pencilpilot_native::shell::engine::{Engine, Phase, Sample};
-use pencilpilot_native::state::{State, Tool};
+use krayumi_native::shell::engine::brushes::{self, BRUSHES};
+use krayumi_native::shell::engine::{Engine, Phase, Sample};
+use krayumi_native::state::{State, Tool};
 
 const W: u32 = 256;
 const H: u32 = 160;
@@ -121,7 +121,7 @@ fn native_here(id: &str, c: &Case) -> Vec<u8> {
     s.brush_id = "classic-marker-fat".into();
     s.brush_scale = 2.0;
     s.panel.opacity = 100.0;
-    s.colour = pencilpilot_ui::theme::hex(0xE8492F);
+    s.colour = krayumi_ui::theme::hex(0xE8492F);
     let base: Vec<_> = (0..=40)
         .map(|i| {
             let t = i as f64 / 40.0;
@@ -137,7 +137,7 @@ fn native_here(id: &str, c: &Case) -> Vec<u8> {
     s.eraser_id = id.into();
     s.brush_scale = c.scale;
     s.panel.opacity = c.opacity * 100.0;
-    s.colour = pencilpilot_ui::theme::hex(0x16161A);
+    s.colour = krayumi_ui::theme::hex(0x16161A);
     s.settings.smoothing.brush = c.smoothing;
     s.settings.smoothing.eraser = c.smoothing;
     // (the shell puts the pen's pressure through Pen feel's curve)
@@ -252,8 +252,8 @@ fn pct(v: &[f64], p: f64) -> f64 {
 fn frames_of(
     e: &mut Engine,
     s: &mut State,
-    gpu: &pencilpilot_gpu::Gpu,
-    comp: &mut pencilpilot_gpu::Compositor,
+    gpu: &krayumi_gpu::Gpu,
+    comp: &mut krayumi_gpu::Compositor,
     hz: f64,
     y: f32,
 ) -> (Vec<f64>, f64) {
@@ -318,18 +318,18 @@ fn frames_of(
 #[test]
 #[ignore = "timing: PP_B4_PROJECT=<4K × 20 layers .ppstudio> cargo test --release --test b4_brushes -- --ignored measure --nocapture"]
 fn measure_every_brush_at_4k() {
-    use pencilpilot_native::shell::engine::files;
-    use pencilpilot_native::state::Action;
+    use krayumi_native::shell::engine::files;
+    use krayumi_native::state::Action;
     unsafe {
-        std::env::set_var("PENCILPILOT_NO_SYSTEM_WINDOWS", "1");
-        std::env::set_var("PENCILPILOT_NO_SOUND", "1");
-        std::env::set_var("PENCILPILOT_RELAY", "off");
+        std::env::set_var("KRAYUMI_NO_SYSTEM_WINDOWS", "1");
+        std::env::set_var("KRAYUMI_NO_SOUND", "1");
+        std::env::set_var("KRAYUMI_RELAY", "off");
     }
     let Some(project) = std::env::var_os("PP_B4_PROJECT").map(PathBuf::from) else {
         eprintln!("PP_B4_PROJECT isn't set");
         return;
     };
-    let Ok(gpu) = pencilpilot_gpu::Gpu::new() else {
+    let Ok(gpu) = krayumi_gpu::Gpu::new() else {
         eprintln!("skipped: no GPU");
         return;
     };
@@ -352,7 +352,7 @@ fn measure_every_brush_at_4k() {
     let (w, h) = (e.painter.width(), e.painter.height());
     assert_eq!((w, h), (3840, 2160));
     let mut comp =
-        pencilpilot_gpu::Compositor::new(&gpu, w, h, brush::srgb_table(), 920 << 20).unwrap();
+        krayumi_gpu::Compositor::new(&gpu, w, h, brush::srgb_table(), 920 << 20).unwrap();
     let _ = e.picture_gpu(&s, &gpu, &mut comp);
     // the top layer that takes paint
     s.tool = Tool::Brush;

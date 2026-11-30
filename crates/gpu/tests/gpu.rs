@@ -3,7 +3,7 @@
 
 #![cfg(target_os = "linux")]
 
-use pencilpilot_gpu::{DmabufImage, Error, Gpu};
+use krayumi_gpu::{DmabufImage, Error, Gpu};
 
 fn gpu() -> Option<Gpu> {
     match Gpu::new() {
@@ -59,7 +59,7 @@ fn a_linear_image_is_always_possible() {
 
 #[test]
 fn the_canvas_shows_what_was_painted() {
-    use pencilpilot_gpu::Canvas;
+    use krayumi_gpu::Canvas;
     let Some(gpu) = gpu() else { return };
     let (w, h) = (64u32, 32u32);
     // paper, then two changes: a red square and a blue one

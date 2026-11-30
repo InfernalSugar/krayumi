@@ -10,10 +10,10 @@ importers:
 
   apps/studio:
     dependencies:
-      '@pencilpilot/paint':
+      '@krayumi/paint':
         specifier: workspace:*
         version: link:../../packages/paint
-      '@pencilpilot/ui':
+      '@krayumi/ui':
         specifier: workspace:*
         version: link:../../packages/ui
       '@tauri-apps/api':
@@ -28,7 +28,7 @@ importers:
       '@tauri-apps/plugin-updater':
         specifier: ^2.14.1
         version: 2.14.1
-      pencilpilot-brush-wasm:
+      krayumi-brush-wasm:
         specifier: workspace:*
         version: link:../../crates/brush-wasm/pkg
     devDependencies:
@@ -101,10 +101,10 @@ importers:
       '@oslojs/encoding':
         specifier: ^1.1.0
         version: 1.1.0
-      '@pencilpilot/paint':
+      '@krayumi/paint':
         specifier: workspace:*
         version: link:../../packages/paint
-      '@pencilpilot/ui':
+      '@krayumi/ui':
         specifier: workspace:*
         version: link:../../packages/ui
       arctic:
@@ -116,10 +116,10 @@ importers:
       marked:
         specifier: ^18.2.1
         version: 18.2.1
-      pencilpilot-brush-wasm:
+      krayumi-brush-wasm:
         specifier: workspace:*
         version: link:../../crates/brush-wasm/pkg
-      pencilpilot-grader-wasm:
+      krayumi-grader-wasm:
         specifier: workspace:*
         version: link:../../crates/grader-wasm/pkg
       ws:
@@ -199,7 +199,7 @@ importers:
 
   packages/paint:
     dependencies:
-      pencilpilot-brush-wasm:
+      krayumi-brush-wasm:
         specifier: workspace:*
         version: link:../../crates/brush-wasm/pkg
     devDependencies:

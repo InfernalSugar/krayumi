@@ -2,25 +2,25 @@
 //! opens: a saturation/value square, a hue slider, hex, the eyedropper, recent colours and
 //! the palette. A right-click on a tool opens its menu.
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::Style;
-use pencilpilot_ui::theme::{alpha, hex};
-use pencilpilot_ui::ui::{Frame, Rect, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::{alpha, hex};
+use krayumi_ui::ui::{Frame, Rect, id};
 
 use crate::state::{Action, State, Tool, Workspace};
 
 // (the theme's colours: light or dark, as Settings says)
 fn label() -> [f32; 4] {
-    pencilpilot_ui::theme::current().label
+    krayumi_ui::theme::current().label
 }
 fn pressed() -> [f32; 4] {
-    pencilpilot_ui::theme::current().pressed
+    krayumi_ui::theme::current().pressed
 }
 fn subtle() -> [f32; 4] {
-    pencilpilot_ui::theme::current().subtle
+    krayumi_ui::theme::current().subtle
 }
 fn tablist() -> [f32; 4] {
-    pencilpilot_ui::theme::current().tablist
+    krayumi_ui::theme::current().tablist
 }
 
 // the design's line icons (24 × 24)

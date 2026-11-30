@@ -10,7 +10,7 @@
 //! ```sh
 //! PP_QA_OUT=target/b5qa/out PP_B5_4K=…/layers20-4k.ppstudio \
 //!   env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
-//!   cargo test --release -p pencilpilot-native --test b5_engine_qa -- --include-ignored --test-threads 1
+//!   cargo test --release -p krayumi-native --test b5_engine_qa -- --include-ignored --test-threads 1
 //! ```
 //!
 //! `PP_QA_OUT` keeps the measurements (`b5-*.json`) and the saved projects (`b5-saved*.ppstudio`,
@@ -22,10 +22,10 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use pencilpilot_native::shell::engine::frames::cuts::ops as cut_ops;
-use pencilpilot_native::shell::engine::frames::{self, FrameRange, Mark, ops};
-use pencilpilot_native::shell::engine::{Engine, Phase, Sample, files};
-use pencilpilot_native::state::{Action, State, Tool};
+use krayumi_native::shell::engine::frames::cuts::ops as cut_ops;
+use krayumi_native::shell::engine::frames::{self, FrameRange, Mark, ops};
+use krayumi_native::shell::engine::{Engine, Phase, Sample, files};
+use krayumi_native::state::{Action, State, Tool};
 use serde_json::{Value, json};
 
 const W: u32 = 1920;
@@ -45,10 +45,10 @@ fn init() {
         let d = out_dir();
         // (the tests run on one thread: --test-threads 1)
         unsafe {
-            std::env::set_var("PENCILPILOT_HOME", d.join("home"));
-            std::env::set_var("PENCILPILOT_NO_SYSTEM_WINDOWS", "1");
-            std::env::set_var("PENCILPILOT_NO_SOUND", "1");
-            std::env::set_var("PENCILPILOT_RELAY", "off");
+            std::env::set_var("KRAYUMI_HOME", d.join("home"));
+            std::env::set_var("KRAYUMI_NO_SYSTEM_WINDOWS", "1");
+            std::env::set_var("KRAYUMI_NO_SOUND", "1");
+            std::env::set_var("KRAYUMI_RELAY", "off");
         }
     });
 }
@@ -967,7 +967,7 @@ fn window_tick(e: &mut Engine, s: &mut State, cap: Duration) {
 /// One PNG export of the cut with the Layers row at `show` (0 every layer, 1 Final, 2 as
 /// the view shows, 3 each stage): the files it wrote.
 fn export_png(e: &mut Engine, s: &mut State, show: usize, path: &Path) -> Vec<PathBuf> {
-    use pencilpilot_native::shell::engine::export::{Format, Status, ops as x};
+    use krayumi_native::shell::engine::export::{Format, Status, ops as x};
     let dir = path.parent().unwrap().to_path_buf();
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -982,7 +982,7 @@ fn export_png(e: &mut Engine, s: &mut State, show: usize, path: &Path) -> Vec<Pa
     s.export.loop_only = false;
     s.export.transparent = false;
     s.export.show = show;
-    unsafe { std::env::set_var("PENCILPILOT_DIALOG_ANSWER", path.as_os_str()) };
+    unsafe { std::env::set_var("KRAYUMI_DIALOG_ANSWER", path.as_os_str()) };
     e.apply(s, &Action::Other(x::START.into()));
     let t = Instant::now();
     let mut idle = 0;
@@ -1208,14 +1208,14 @@ fn timings_at_4k_with_20_layers() {
         eprintln!("skipped: PP_B5_4K not set");
         return;
     };
-    let g = match pencilpilot_gpu::Gpu::new() {
+    let g = match krayumi_gpu::Gpu::new() {
         Ok(g) => g,
         Err(err) => {
             eprintln!("skipped: no GPU ({err})");
             return;
         }
     };
-    use pencilpilot_native::shell::engine::frames::gpu::Pic;
+    use krayumi_native::shell::engine::frames::gpu::Pic;
     init();
     let mut s = State::demo();
     s.onion = false;
@@ -1230,8 +1230,7 @@ fn timings_at_4k_with_20_layers() {
     settle(&mut e, &mut s, 200);
     let (w, h) = (e.painter.width(), e.painter.height());
     assert_eq!((w, h), (3840, 2160));
-    let mut comp =
-        pencilpilot_gpu::Compositor::new(&g, w, h, brush::srgb_table(), 1024 << 20).unwrap();
+    let mut comp = krayumi_gpu::Compositor::new(&g, w, h, brush::srgb_table(), 1024 << 20).unwrap();
     // stages from the names: the stills compositing, Anim 1–2 rough, Anim 3–4 clean-up
     for (i, l) in s.layers.iter().enumerate() {
         let id = s.sheet.tracks[i].layer;
@@ -1247,11 +1246,11 @@ fn timings_at_4k_with_20_layers() {
     }
     s.active_layer = s.layers.iter().position(|l| l.name == "Anim 4").unwrap();
     let n = s.frames.min(48);
-    let show = |e: &mut Engine, s: &mut State, comp: &mut pencilpilot_gpu::Compositor| {
+    let show = |e: &mut Engine, s: &mut State, comp: &mut krayumi_gpu::Compositor| {
         e.tick(s, Instant::now());
         matches!(e.picture_gpu(s, &g, comp), Pic::Gpu(_))
     };
-    let scrub = |e: &mut Engine, s: &mut State, comp: &mut pencilpilot_gpu::Compositor| {
+    let scrub = |e: &mut Engine, s: &mut State, comp: &mut krayumi_gpu::Compositor| {
         // (once over the frames first: the drawings up on the GPU)
         for f in 0..n {
             e.apply(s, &Action::GoToFrame(f));
@@ -1383,7 +1382,7 @@ fn timings_at_4k_with_20_layers() {
     // what the GPU shows (read back: the GPU's work done), frame 5: a stage view is the
     // same picture as the left-out layers' eyes closed (and the eyes stay as they were);
     // the onion skin and the light table change it; the time with the read-back
-    let look = |e: &mut Engine, s: &mut State, comp: &mut pencilpilot_gpu::Compositor| {
+    let look = |e: &mut Engine, s: &mut State, comp: &mut krayumi_gpu::Compositor| {
         e.apply(s, &Action::GoToFrame(5));
         for _ in 0..4 {
             show(e, s, comp);
@@ -1415,13 +1414,13 @@ fn timings_at_4k_with_20_layers() {
         }
     }
     // (an eye is a layer change the painter has to know: as the panel sends it)
-    pencilpilot_native::shell::engine::frames::catch_up(&mut e, &s);
+    krayumi_native::shell::engine::frames::catch_up(&mut e, &s);
     settle(&mut e, &mut s, 50);
     let (eyes, _) = look(&mut e, &mut s, &mut comp);
     for (i, v) in eyes_before.iter().enumerate() {
         s.layers[i].visible = *v;
     }
-    pencilpilot_native::shell::engine::frames::catch_up(&mut e, &s);
+    krayumi_native::shell::engine::frames::catch_up(&mut e, &s);
     settle(&mut e, &mut s, 50);
     s.stage_view = "clean".into();
     s.table_stage = Some("rough".into());

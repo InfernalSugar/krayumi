@@ -14,8 +14,8 @@ workload ran in every case:
   flushed every 4 samples.
 - **Recompositing:** 10 painted layers, whole canvas.
 
-The tools are `cargo run --release -p pencilpilot-brush --example bench` (native) and the
-app's `/dev/bench` page (WebAssembly). `PP_BENCH=1 pencilpilot-studio` runs the page in a
+The tools are `cargo run --release -p krayumi-brush --example bench` (native) and the
+app's `/dev/bench` page (WebAssembly). `PP_BENCH=1 krayumi-studio` runs the page in a
 real window and prints the results.
 
 | | Pencil / sample | Airbrush 3× / sample | All / sample | Recomposite 10 layers |

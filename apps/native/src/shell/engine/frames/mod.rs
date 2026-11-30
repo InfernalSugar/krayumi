@@ -400,11 +400,11 @@ fn setup(e: &mut Engine, s: &State) {
 fn ensure(e: &mut Engine, s: &mut State) {
     if !e.frames.ready {
         setup(e, s);
-        if std::env::var_os("PENCILPILOT_PLAY").is_some() {
+        if std::env::var_os("KRAYUMI_PLAY").is_some() {
             // (for checks: play from the start, on a headless display; the whole scene with
-            // PENCILPILOT_PLAY_SCENE)
+            // KRAYUMI_PLAY_SCENE)
             s.playing = true;
-            if std::env::var_os("PENCILPILOT_PLAY_SCENE").is_some() {
+            if std::env::var_os("KRAYUMI_PLAY_SCENE").is_some() {
                 s.strips.play_range = 1;
             }
         }

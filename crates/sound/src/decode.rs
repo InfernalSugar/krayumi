@@ -109,7 +109,7 @@ fn ffmpeg_decode(ff: &Path, bytes: &[u8], ext: &str) -> Result<Pcm, String> {
     static N: AtomicU32 = AtomicU32::new(0);
     let ext: String = ext.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     let tmp = std::env::temp_dir().join(format!(
-        "pencilpilot-sound-{}-{}.{}",
+        "krayumi-sound-{}-{}.{}",
         std::process::id(),
         N.fetch_add(1, Ordering::Relaxed),
         if ext.is_empty() { "bin" } else { &ext }

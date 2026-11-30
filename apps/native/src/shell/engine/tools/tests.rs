@@ -126,7 +126,7 @@ fn fill_fills_a_closed_shape_and_undo_takes_it_away() {
     let (mut e, mut s) = engine();
     ring(&mut e, &mut s, [100.0, 80.0, 220.0, 200.0]);
     s.tool = Tool::Fill;
-    s.colour = pencilpilot_ui::theme::hex(0x3D6BFF);
+    s.colour = krayumi_ui::theme::hex(0x3D6BFF);
     let before = painted(&e, [90, 70, 230, 210]);
     click(&mut e, &mut s, (160.0, 140.0));
     let inside = painted(&e, [110, 90, 210, 190]);
@@ -174,7 +174,7 @@ fn fill_closes_small_gaps() {
 #[test]
 fn the_eyedropper_picks_the_painted_colour() {
     let (mut e, mut s) = engine();
-    s.colour = pencilpilot_ui::theme::hex(0xE8492F);
+    s.colour = krayumi_ui::theme::hex(0xE8492F);
     block(&mut e, &mut s, [50.0, 50.0, 150.0, 150.0]);
     s.colour = [0.0, 0.0, 0.0, 1.0];
     s.tool = Tool::Eyedropper;

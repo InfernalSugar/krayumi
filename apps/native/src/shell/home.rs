@@ -9,10 +9,10 @@
 
 use std::path::PathBuf;
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::text::Style;
-use pencilpilot_ui::theme::alpha;
-use pencilpilot_ui::ui::{Frame, Kind, Rect, id};
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::files::{self, listing, recent, recovery};
 use crate::shell::kit::well as well_fill;
@@ -227,11 +227,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         20.0,
         t.on_coral,
     );
-    let name = f.lay_out(
-        "PencilPilot",
-        &Style::display(24.0, t.ink).weight(800),
-        None,
-    );
+    let name = f.lay_out("Krayumi", &Style::display(24.0, t.ink).weight(800), None);
     f.put_text(&name, top.x + 56.0, cy - name.height / 2.0);
     let mut x = top.right();
     let open_w = kit::pill_width(f, "Open…");
@@ -397,9 +393,9 @@ fn recovery_card(f: &mut Frame, r: Rect, s: &mut State, data: &HomeData) {
     kit::put_line(
         f,
         if n == 1 {
-            "PencilPilot closed before this was saved. A copy was kept."
+            "Krayumi closed before this was saved. A copy was kept."
         } else {
-            "PencilPilot closed before these were saved. A copy of each was kept."
+            "Krayumi closed before these were saved. A copy of each was kept."
         },
         r.x,
         r.y + 44.0,

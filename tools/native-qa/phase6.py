@@ -3,8 +3,8 @@
 
     python3 -I tools/native-qa/phase6.py <out-dir> [scenario ...]
 
-Environment: PP_STUDIO (the current app, `pencilpilot-studio`, built from dev), PP_NATIVE
-(the native app), PP_PEER (`qa_peer`: `cargo build --release -p pencilpilot-share --example
+Environment: PP_STUDIO (the current app, `krayumi-studio`, built from dev), PP_NATIVE
+(the native app), PP_PEER (`qa_peer`: `cargo build --release -p krayumi-share --example
 qa_peer`), PP_PROJECTS (the baseline's test projects: tools/baseline/fixtures.py).
 
 Nothing shows on a real screen and nothing reaches a speaker or the internet:
@@ -12,9 +12,9 @@ Nothing shows on a real screen and nothing reaches a speaker or the internet:
   WAYLAND_DISPLAY;
 - each app gets a headless mutter of its own (the current app's in a D-Bus session of its
   own too, so only the native app's mutter answers RemoteDesktop);
-- both apps run with PENCILPILOT_NO_SYSTEM_WINDOWS=1, PENCILPILOT_NO_SOUND=1, sound
+- both apps run with KRAYUMI_NO_SYSTEM_WINDOWS=1, KRAYUMI_NO_SOUND=1, sound
   servers pointed nowhere, and their data, settings and caches in the run's folder;
-- sessions run without relays (`PENCILPILOT_RELAY=off`, the current app's own switch;
+- sessions run without relays (`KRAYUMI_RELAY=off`, the current app's own switch;
   `Relays::Off` in the native app and in qa_peer): members reach each other on this machine.
 
 The current app is the real one (Tauri + WebKitGTK, `together.ts` in its window, the session
@@ -45,9 +45,9 @@ ROOT = os.path.realpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 
 NOWHERE = {
-    "PENCILPILOT_NO_SYSTEM_WINDOWS": "1",
-    "PENCILPILOT_NO_SOUND": "1",
-    "PENCILPILOT_RELAY": "off",
+    "KRAYUMI_NO_SYSTEM_WINDOWS": "1",
+    "KRAYUMI_NO_SOUND": "1",
+    "KRAYUMI_RELAY": "off",
     # no sound server: nothing can play
     "PULSE_SERVER": "unix:/nonexistent/pulse",
     "PIPEWIRE_REMOTE": "/nonexistent/pipewire",
@@ -321,7 +321,7 @@ class Native:
         e.update(NOWHERE)
         e.update({"WAYLAND_DISPLAY": self.mutter.name, "DBUS_SESSION_BUS_ADDRESS": self.mutter.bus,
                   # a dialog (Save as, for a joined project without a file) answers with this
-                  "PENCILPILOT_DIALOG_ANSWER": os.path.join(self.home, "saved.ppstudio"),
+                  "KRAYUMI_DIALOG_ANSWER": os.path.join(self.home, "saved.ppstudio"),
                   "XDG_CONFIG_HOME": os.path.join(self.home, "config"),
                   "XDG_STATE_HOME": os.path.join(self.home, "state"),
                   "XDG_DATA_HOME": os.path.join(self.home, "data"),
@@ -516,7 +516,7 @@ class Studio:
         self.home = os.path.join(out, f"studio-{tag}")
         data = os.path.join(self.home, "data")
         shutil.rmtree(data, ignore_errors=True)
-        appdata = os.path.join(data, "app.pencilpilot.studio")
+        appdata = os.path.join(data, "app.krayumi.studio")
         os.makedirs(appdata, exist_ok=True)
         self.project = None
         recent = []
@@ -853,7 +853,7 @@ class NativePeer:
                   "XDG_CONFIG_HOME": os.path.join(self.home, "config"),
                   "XDG_STATE_HOME": os.path.join(self.home, "state"),
                   "XDG_DATA_HOME": os.path.join(self.home, "data"),
-                  "PENCILPILOT_SHARE_DIR": os.path.join(self.home, "share")})
+                  "KRAYUMI_SHARE_DIR": os.path.join(self.home, "share")})
         self.p = subprocess.Popen([binary, "--include-ignored", "--exact", "native_peer", "--nocapture"],
                                   env=e, stdout=open(os.path.join(self.home, "stdout.log"), "w"),
                                   stderr=subprocess.STDOUT)

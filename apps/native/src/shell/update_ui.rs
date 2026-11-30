@@ -2,9 +2,9 @@
 //! offered (Update, Later, Skip this version, What's new), its download, then Restart.
 //! What the buttons ask is in [`UpdateUi::asks`]; the window's loop carries it out.
 
-use pencilpilot_gpu::Quad;
-use pencilpilot_ui::theme::alpha;
-use pencilpilot_ui::ui::{Frame, Kind, Rect};
+use krayumi_gpu::Quad;
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::kit;
 use crate::state::State;
@@ -34,7 +34,7 @@ pub struct UpdateUi {
     pub hidden: bool,
     /// "What's new" shown
     pub notes: bool,
-    /// About's line after Check now ("PencilPilot is up to date", an error)
+    /// About's line after Check now ("Krayumi is up to date", an error)
     pub checked: Option<String>,
     pub asks: Vec<UpdateAsk>,
     /// this copy replaces itself (an AppImage); otherwise the update is a download
@@ -61,7 +61,7 @@ pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
     let (title, line) = match &u.now {
         Stage::None => return,
         Stage::Offered(o) => (
-            format!("PencilPilot {} is out", o.version),
+            format!("Krayumi {} is out", o.version),
             if u.can_install && o.package.is_some() {
                 "Update now, or later: your work is saved first.".to_string()
             } else {
@@ -73,7 +73,7 @@ pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
             progress_text(*got, *total),
         ),
         Stage::Ready(o) => (
-            format!("PencilPilot {} is ready", o.version),
+            format!("Krayumi {} is ready", o.version),
             "Restart to use it.".to_string(),
         ),
         Stage::Failed { message, .. } => ("The update didn't work".to_string(), message.clone()),
@@ -91,7 +91,7 @@ pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
     }
     let r = Rect::new(win.right() - W - 20.0, win.bottom() - h - 20.0, W, h);
     // (the card takes the pointer: a click on it is the card's, not the canvas's)
-    let _ = f.interact(pencilpilot_ui::ui::id("update/card"), r);
+    let _ = f.interact(krayumi_ui::ui::id("update/card"), r);
     f.put(
         Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
             .radius(22.0)
@@ -107,7 +107,7 @@ pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
     y += 30.0;
     let l = f.lay_out(
         &line,
-        &pencilpilot_ui::text::Style::body(13.0, kit::subtle()).weight(500),
+        &krayumi_ui::text::Style::body(13.0, kit::subtle()).weight(500),
         Some(inner),
     );
     f.put_text(&l, x, y);
@@ -115,7 +115,7 @@ pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
     if let Some(n) = &notes {
         let l = f.lay_out(
             n,
-            &pencilpilot_ui::text::Style::body(13.0, t.ink).weight(500),
+            &krayumi_ui::text::Style::body(13.0, t.ink).weight(500),
             Some(inner),
         );
         f.put_text(&l, x, y);
@@ -223,10 +223,7 @@ pub fn heard(s: &mut State, h: crate::update::Heard) {
             }
             None => {
                 if asked {
-                    u.checked = Some(format!(
-                        "PencilPilot {} is up to date.",
-                        crate::update::VERSION
-                    ));
+                    u.checked = Some(format!("Krayumi {} is up to date.", crate::update::VERSION));
                 }
             }
         },

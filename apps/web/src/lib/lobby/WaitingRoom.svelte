@@ -1,9 +1,9 @@
 <script lang="ts">
-	import Tile from '@pencilpilot/ui/Tile.svelte';
-	import Button from '@pencilpilot/ui/Button.svelte';
+	import Tile from '@krayumi/ui/Tile.svelte';
+	import Button from '@krayumi/ui/Button.svelte';
 	import { categories } from '../categories';
 	import { TIERS } from '../references';
-	import { CANVAS_PRESETS } from '@pencilpilot/paint/canvas-size';
+	import { CANVAS_PRESETS } from '@krayumi/paint/canvas-size';
 	import { pickRefs } from './refs';
 	import type { ClientMsg, LobbySettings, LobbyView } from './protocol';
 

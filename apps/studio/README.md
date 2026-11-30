@@ -1,8 +1,8 @@
-# PencilPilot (the app)
+# Krayumi (the app)
 
 The drawing and frame-by-frame animation app: a [Tauri 2](https://tauri.app) shell around
-the studio from [`@pencilpilot/paint`](../../packages/paint), with the same look as the
-website ([`@pencilpilot/ui`](../../packages/ui)). The plan is in
+the studio from [`@krayumi/paint`](../../packages/paint), with the same look as the
+website ([`@krayumi/ui`](../../packages/ui)). The plan is in
 [docs/planning/STUDIO_APP.md](../../docs/planning/STUDIO_APP.md).
 
 ## Run it
@@ -34,8 +34,8 @@ described in [crates/ppstudio/FORMAT.md](../../crates/ppstudio/FORMAT.md).
 ## Tests
 
 ```sh
-pnpm --filter @pencilpilot/studio test       # unit tests
-pnpm --filter @pencilpilot/studio test:e2e   # the window in a browser, Tauri stubbed
+pnpm --filter @krayumi/studio test       # unit tests
+pnpm --filter @krayumi/studio test:e2e   # the window in a browser, Tauri stubbed
 cd apps/studio/src-tauri && cargo test       # the Rust side
 ```
 

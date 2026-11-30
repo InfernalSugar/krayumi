@@ -98,9 +98,9 @@ impl<R: Read + Seek> Opened<R> {
     pub fn read(r: R) -> Result<Self> {
         let mut zip = zip::ZipArchive::new(r)?;
         let mut manifest: Manifest = {
-            let f = zip.by_name("manifest.json").map_err(|_| {
-                Error::Invalid("not a PencilPilot project (no manifest.json)".into())
-            })?;
+            let f = zip
+                .by_name("manifest.json")
+                .map_err(|_| Error::Invalid("not a Krayumi project (no manifest.json)".into()))?;
             // (read whole first: serde reading a zip entry a byte at a time is slow)
             let mut json = Vec::new();
             f.take(64 << 20).read_to_end(&mut json)?;

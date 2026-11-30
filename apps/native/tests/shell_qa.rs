@@ -3,7 +3,7 @@
 //!
 //! These need a GPU (Vulkan), so they are ignored by a plain `cargo test`; run them with
 //! `tools/native-qa/run.sh` or
-//! `cargo test -p pencilpilot-native --test shell_qa -- --include-ignored --test-threads 1`.
+//! `cargo test -p krayumi-native --test shell_qa -- --include-ignored --test-threads 1`.
 //!
 //! The tests don't know where each piece puts its widgets: they find them by clicking across
 //! a region (a sweep) and watching what each click changes in the [`State`], which actions it
@@ -14,10 +14,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use pencilpilot_gpu::{DmabufImage, Error, Gpu, Quad, Renderer2d};
-use pencilpilot_native::shell::{self, layout};
-use pencilpilot_native::state::{State, Tool, Workspace};
-use pencilpilot_ui::ui::{Key, Rect, Ui};
+use krayumi_gpu::{DmabufImage, Error, Gpu, Quad, Renderer2d};
+use krayumi_native::shell::{self, layout};
+use krayumi_native::state::{State, Tool, Workspace};
+use krayumi_ui::ui::{Key, Rect, Ui};
 
 const W: f32 = 1440.0;
 const H: f32 = 900.0;

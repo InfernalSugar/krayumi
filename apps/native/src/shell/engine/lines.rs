@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use brush::set_brush_rgb;
 use hokusai::BrushSetting;
-use pencilpilot_together::lines::LineStroke;
+use krayumi_together::lines::LineStroke;
 
 /// Notes this keeps in the painter's history are numbered from here (the timeline's are small).
 const NOTE_BASE: u32 = 0x4000_0000;
@@ -258,7 +258,7 @@ pub fn replays(strokes: &[&LineStroke], rgba: &[u8], w: u32, h: u32) -> Option<b
 /// layer's base after it ("PPB1", a u32 length, the engine's packing of the pixels under the
 /// strokes). None when it isn't line data.
 pub fn split(bytes: &[u8]) -> Option<(Vec<LineStroke>, Option<&[u8]>)> {
-    let strokes = pencilpilot_together::lines::decode_lines(bytes).ok()?;
+    let strokes = krayumi_together::lines::decode_lines(bytes).ok()?;
     let head = 8 + u32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?) as usize;
     let end = head
         + (4 - head % 4) % 4
@@ -278,7 +278,7 @@ pub fn split(bytes: &[u8]) -> Option<(Vec<LineStroke>, Option<&[u8]>)> {
 /// Line data as the current app writes it: the strokes, and for a plain layer's drawing the
 /// pixels under them after ("PPB1", u32 length, the engine's packing).
 pub fn encode(strokes: &[LineStroke], base: Option<&[u8]>) -> Vec<u8> {
-    let mut out = pencilpilot_together::lines::encode_lines(strokes);
+    let mut out = krayumi_together::lines::encode_lines(strokes);
     if let Some(b) = base {
         out.extend_from_slice(b"PPB1");
         out.extend_from_slice(&(b.len() as u32).to_le_bytes());

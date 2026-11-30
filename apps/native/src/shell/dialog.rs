@@ -1,7 +1,7 @@
 //! The system's file dialog (the desktop portal's FileChooser), asked without blocking: the
 //! answer arrives later through [`Asked::answer`].
 //!
-//! For checks with no one to click: `PENCILPILOT_DIALOG_ANSWER` = a path answers every dialog
+//! For checks with no one to click: `KRAYUMI_DIALOG_ANSWER` = a path answers every dialog
 //! with it at once (an empty value: cancelled).
 
 use std::path::PathBuf;
@@ -15,7 +15,7 @@ pub struct Ask {
     pub save: bool,
     /// the name suggested when saving
     pub name: Option<String>,
-    /// file types offered: a label and its patterns ("PencilPilot project", ["*.ppstudio"])
+    /// file types offered: a label and its patterns ("Krayumi project", ["*.ppstudio"])
     pub filters: Vec<(String, Vec<String>)>,
 }
 
@@ -43,10 +43,10 @@ pub fn allow_system_windows() {
     SYSTEM_WINDOWS.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// See [`allow_system_windows`]; `PENCILPILOT_NO_SYSTEM_WINDOWS` forbids them anyway.
+/// See [`allow_system_windows`]; `KRAYUMI_NO_SYSTEM_WINDOWS` forbids them anyway.
 pub fn system_windows_allowed() -> bool {
     SYSTEM_WINDOWS.load(std::sync::atomic::Ordering::Relaxed)
-        && std::env::var_os("PENCILPILOT_NO_SYSTEM_WINDOWS").is_none()
+        && std::env::var_os("KRAYUMI_NO_SYSTEM_WINDOWS").is_none()
 }
 
 /// Whether the system prefers a dark look (the desktop portal's `color-scheme`: 1 is dark),
@@ -75,7 +75,7 @@ pub fn prefers_dark() -> Option<bool> {
 /// Opens the dialog (on another thread) and returns at once.
 pub fn ask(a: Ask) -> Asked {
     let (tx, rx) = mpsc::channel();
-    if let Some(v) = std::env::var_os("PENCILPILOT_DIALOG_ANSWER") {
+    if let Some(v) = std::env::var_os("KRAYUMI_DIALOG_ANSWER") {
         let _ = tx.send((!v.is_empty()).then(|| PathBuf::from(v)));
         return Asked { rx };
     }
@@ -111,7 +111,7 @@ fn portal_call(a: &Ask) -> zbus::Result<Option<PathBuf>> {
     // the Request's path is known before calling (from a token of ours), so its Response
     // can't be missed
     let token = format!(
-        "pencilpilot{}",
+        "krayumi{}",
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos() % 1_000_000_000)
@@ -220,8 +220,8 @@ mod tests {
     #[test]
     fn the_request_path_follows_the_portal_rule() {
         assert_eq!(
-            request_path("1_42", "pencilpilot7"),
-            "/org/freedesktop/portal/desktop/request/1_42/pencilpilot7"
+            request_path("1_42", "krayumi7"),
+            "/org/freedesktop/portal/desktop/request/1_42/krayumi7"
         );
     }
 
@@ -229,7 +229,7 @@ mod tests {
     fn checks_answer_at_once() {
         // (the variable is read at each ask; set for this test only)
         // SAFETY: tests touching the environment run in this one test
-        unsafe { std::env::set_var("PENCILPILOT_DIALOG_ANSWER", "/tmp/x.ppstudio") };
+        unsafe { std::env::set_var("KRAYUMI_DIALOG_ANSWER", "/tmp/x.ppstudio") };
         let a = ask(Ask {
             title: "Open".into(),
             save: false,
@@ -237,7 +237,7 @@ mod tests {
             filters: vec![],
         });
         assert_eq!(a.answer(), Some(Some(PathBuf::from("/tmp/x.ppstudio"))));
-        unsafe { std::env::set_var("PENCILPILOT_DIALOG_ANSWER", "") };
+        unsafe { std::env::set_var("KRAYUMI_DIALOG_ANSWER", "") };
         let a = ask(Ask {
             title: "Open".into(),
             save: false,
@@ -245,7 +245,7 @@ mod tests {
             filters: vec![],
         });
         assert_eq!(a.answer(), Some(None), "empty: cancelled");
-        unsafe { std::env::remove_var("PENCILPILOT_DIALOG_ANSWER") };
+        unsafe { std::env::remove_var("KRAYUMI_DIALOG_ANSWER") };
         // no answer given, and the system's windows not allowed (as in every test): cancelled
         // at once, no dialog
         let a = ask(Ask {

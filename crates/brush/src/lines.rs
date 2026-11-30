@@ -2241,7 +2241,7 @@ mod tests {
         assert!(p.base_tiles(d) > 0);
     }
 
-    /// Memory and speed on a plain 1920×1080 layer: `cargo test -p pencilpilot-brush
+    /// Memory and speed on a plain 1920×1080 layer: `cargo test -p krayumi-brush
     /// --release -- --ignored --nocapture plain_strokes_speed`.
     #[test]
     #[ignore]

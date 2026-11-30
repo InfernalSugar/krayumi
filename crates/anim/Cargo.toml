@@ -1,6 +1,6 @@
 [package]
-name = "pencilpilot-anim"
-description = "PencilPilot's animation frame store: every drawing's tiles, each kept once, in memory up to a budget and on disk past it"
+name = "krayumi-anim"
+description = "Krayumi's animation frame store: every drawing's tiles, each kept once, in memory up to a budget and on disk past it"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -11,4 +11,4 @@ name = "anim"
 
 [dependencies]
 blake3 = "1"
-pencilpilot-ppstudio = { path = "../ppstudio" }
+krayumi-ppstudio = { path = "../ppstudio" }

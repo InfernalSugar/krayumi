@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    pencilpilot_studio_lib::run()
+    krayumi_studio_lib::run()
 }
