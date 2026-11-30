@@ -967,6 +967,9 @@ pub struct Painter {
     pen_last: Vec<PenLast>,
     /// the current stamp stroke's first point
     stamp_from: Option<(f32, f32)>,
+    /// where the current stamp stroke's pen is now (the stamp goes down once, at the end:
+    /// redrawing a big textured dab at every pen sample froze the app)
+    stamp_to: Option<(f32, f32)>,
     /// grain / tip pictures by id (see `set_texture`)
     textures: HashMap<u32, std::sync::Arc<texture::Gray>>,
     /// how the next strokes are textured (see `set_dab_style`)
@@ -1037,6 +1040,7 @@ impl Painter {
             wash: None,
             stamp: false,
             stamp_from: None,
+            stamp_to: None,
             tip_heading: None,
             pen_last: Vec::new(),
             textures: HashMap::new(),
@@ -1139,6 +1143,39 @@ impl Painter {
 
     pub fn stamp(&self) -> bool {
         self.stamp
+    }
+
+    /// The stamp the current stroke puts down when the pen lifts, for showing it while the
+    /// drag sizes and turns it: (x, y, radius, angle in degrees) for it and each of its
+    /// symmetry copies; empty when not stamping. `radius` is the brush's own for a tap.
+    pub fn stamp_preview(&self, brush: &Brush) -> Vec<[f32; 4]> {
+        let (Some(from), Some(to)) = (self.stamp_from, self.stamp_to) else {
+            return Vec::new();
+        };
+        let b = self.stroke_brush.as_ref().unwrap_or(brush);
+        let r0 = b
+            .get(BrushSetting::Radius)
+            .base_value
+            .exp()
+            .clamp(0.2, 1000.0);
+        std::iter::once((from, to))
+            .chain(self.stamp_copies(from, to))
+            .map(|(f, t)| {
+                let (r, a) = stamp_geometry(f, t, r0);
+                [f.0, f.1, r, a]
+            })
+            .collect()
+    }
+
+    fn stamp_copies(&self, from: (f32, f32), to: (f32, f32)) -> Vec<StampDrag> {
+        self.symmetry
+            .map(|s| {
+                s.copies(from.0, from.1)
+                    .into_iter()
+                    .zip(s.copies(to.0, to.1))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// Turn the next strokes' tip pictures with the pen's heading, all the way round
@@ -2275,6 +2312,7 @@ impl Painter {
         self.stroke_brush = None;
         self.alpha_lock_stroke = alpha_lock;
         self.stamp_from = None;
+        self.stamp_to = None;
         true
     }
 
@@ -2306,27 +2344,17 @@ impl Painter {
         self.locked_copy(brush);
         let b = self.stroke_brush.as_ref().unwrap_or(brush);
         if self.stamp && !self.line_stroke {
+            // (only where it goes: it's put down once, when the pen lifts; meanwhile
+            // `stamp_preview` says where, for the canvas to show)
             let first = self.stamp_from.is_none();
-            let from = *self.stamp_from.get_or_insert((x, y));
-            let copies: Vec<StampDrag> = self
-                .symmetry
-                .map(|s| {
-                    s.copies(from.0, from.1)
-                        .into_iter()
-                        .zip(s.copies(x, y))
-                        .collect()
-                })
-                .unwrap_or_default();
-            if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
+            self.stamp_from.get_or_insert((x, y));
+            self.stamp_to = Some((x, y));
+            if first && let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
                 l.surface.touched.clear();
-                if first {
-                    let mut st = self.style.as_deref().cloned().unwrap_or_default();
-                    st.stamp = true;
-                    l.surface.style = Some(std::sync::Arc::new(st));
-                }
-                stamp_dabs(&mut l.surface, b, from, (x, y), &copies);
+                let mut st = self.style.as_deref().cloned().unwrap_or_default();
+                st.stamp = true;
+                l.surface.style = Some(std::sync::Arc::new(st));
             }
-            self.clip_to_selection(id);
             return;
         }
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
@@ -2432,15 +2460,20 @@ impl Painter {
         self.locked_copy(brush);
         let b = self.stroke_brush.take();
         let b = b.as_ref().unwrap_or(brush);
-        let stamped = self.stamp_from.take().is_some();
+        let stamp = self.stamp_from.take().zip(self.stamp_to.take());
+        let stamped = stamp.is_some();
+        let stamp_copies = stamp
+            .map(|(f, t)| self.stamp_copies(f, t))
+            .unwrap_or_default();
         let wash = self.wash.filter(|_| {
             !self.line_stroke && !stamped && b.get(BrushSetting::Eraser).base_value < 0.5
         });
         let keep_alpha = self.alpha_lock_stroke || b.get(BrushSetting::LockAlpha).base_value > 0.5;
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
-            if stamped {
-                // (one dab, already down)
+            if let Some((from, to)) = stamp {
+                // the stamp, put down once (the drag sized and turned it)
+                stamp_dabs(&mut l.surface, b, from, to, &stamp_copies);
             } else if self.strand_pens.is_empty() {
                 b.finish_stroke(&mut self.state, &mut l.surface);
                 for st in self.sym_states.iter_mut() {
@@ -2517,6 +2550,7 @@ impl Painter {
         self.state.reset();
         self.strand_pens.clear();
         self.stamp_from = None;
+        self.stamp_to = None;
         self.stroke_brush = None;
         self.alpha_lock_stroke = false;
         self.line_stroke = false;
@@ -6861,6 +6895,23 @@ fn pen_heading(pens: &mut Vec<PenLast>, k: usize, x: f32, y: f32) -> Option<f32>
 /// A stamp's first point and where the drag is now.
 type StampDrag = ((f32, f32), (f32, f32));
 
+/// The biggest a dragged stamp gets (radius, px): it's painted in one go when the pen
+/// lifts, and a textured dab this size takes about 70 ms there (the lift budget is 100).
+pub const STAMP_MAX_RADIUS: f32 = 500.0;
+
+/// A stamp's radius and angle (degrees) from its drag: the drag's length (at most
+/// [`STAMP_MAX_RADIUS`]) and direction; a tap, or a pen that wobbled a little, the brush's
+/// own size (`r0`), upright.
+fn stamp_geometry(from: (f32, f32), to: (f32, f32), r0: f32) -> (f32, f32) {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let drag = dx.hypot(dy);
+    if drag > (r0 * 0.3).max(4.0) {
+        (drag.min(STAMP_MAX_RADIUS), dy.atan2(dx).to_degrees())
+    } else {
+        (r0, 0.0)
+    }
+}
+
 /// A stamp stroke so far: the stroke's pixels as they were, then one dab of `brush`
 /// from `from` (sized and turned by the drag to `to`), and one for each symmetry copy.
 fn stamp_dabs(
@@ -6881,14 +6932,7 @@ fn stamp_dabs(
         v: get(BrushSetting::ColorV),
     });
     let dab_at = |from: (f32, f32), to: (f32, f32)| {
-        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
-        let drag = dx.hypot(dy);
-        // (a tap, or a pen that wobbled a little: the brush's own size, upright)
-        let (radius, angle) = if drag > (r0 * 0.3).max(4.0) {
-            (drag.min(2000.0), dy.atan2(dx).to_degrees())
-        } else {
-            (r0, 0.0)
-        };
+        let (radius, angle) = stamp_geometry(from, to, r0);
         hokusai::Dab {
             x: from.0,
             y: from.1,

@@ -131,3 +131,33 @@ test('the private brush packs, when built: listed with the free sets; a pack sta
 	await page.mouse.up();
 	await expect.poll(() => inked(page, [0.4, 0.4, 0.6, 0.6])).toBeGreaterThan(30);
 });
+
+test('a stamp dragged out: shown faintly while the drag sizes it, painted once on release', async ({
+	page
+}) => {
+	await page.goto('/draw');
+	await expect(canvas(page)).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
+	await page.getByRole('tab', { name: /^Brushes/ }).click();
+	await page.getByLabel('Brush category').selectOption({ label: 'Stamps' });
+	const pics = page.waitForResponse((r) => r.url().includes('/brushes/gen/') && r.ok());
+	await page.locator('button.brush', { hasText: 'Heart stamp' }).click();
+	await pics;
+	const ghost = page.locator('canvas.stamp-ghost');
+	const shown = () =>
+		ghost.evaluate((c: HTMLCanvasElement) => {
+			const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+			let n = 0;
+			for (let i = 3; i < d.length; i += 4) if (d[i] > 20) n++;
+			return n;
+		});
+	const b = (await canvas(page).boundingBox())!;
+	const [x, y] = [b.x + b.width * 0.4, b.y + b.height * 0.5];
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	for (let i = 1; i <= 20; i++) await page.mouse.move(x + i * 6, y);
+	await expect.poll(shown).toBeGreaterThan(200);
+	expect(await inked(page), 'nothing painted mid-drag').toBe(0);
+	await page.mouse.up();
+	await expect.poll(() => inked(page)).toBeGreaterThan(200);
+	expect(await shown(), 'the preview goes').toBe(0);
+});

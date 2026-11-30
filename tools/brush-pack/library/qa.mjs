@@ -69,12 +69,13 @@ function path(len = 1800) {
 	});
 }
 
-/** taps and short drags, as a stamp is used */
+/** taps, short drags and one as big as a stamp gets (500 px: it's put down on lifting),
+ * as a stamp is used */
 function taps() {
 	const out = [];
 	for (let k = 0; k < 8; k++) {
 		const [x, y] = [600 + k * 330, H / 2 + (k % 2 ? 200 : -200)];
-		const drag = k % 2 ? 0 : 60;
+		const drag = k % 2 ? 0 : k === 4 ? 520 : 60;
 		const n = Math.max(2, Math.round((drag / SPEED) * PEN_HZ) + 2);
 		out.push(Array.from({ length: n }, (_, i) => [x + (drag * i) / (n - 1), y, 1]));
 	}
