@@ -566,6 +566,8 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(Doc, OpenTime
             drawing_ids: ids.clone(),
             had_scenes: !o.manifest.timeline.scenes.is_empty(),
             layer_ids,
+            tile_hashes: Default::default(),
+            tile_px: Default::default(),
         },
         times,
     ))

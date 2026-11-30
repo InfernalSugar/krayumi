@@ -25,7 +25,7 @@ pub mod spec;
 mod tests;
 pub mod versions;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -100,7 +100,16 @@ pub struct Doc {
     pub layer_ids: HashMap<u32, u32>,
     /// (file layer, the file's drawing name) → the painter's drawing id, as opened
     pub drawing_ids: HashMap<(u32, String), u32>,
+    /// what the last save made of each tile (drawing, tile → its fingerprint and name), for
+    /// the canvas size it was made at
+    pub tile_hashes: TileHashes,
+    /// tiles the file hasn't, their bytes made ready while the window rested (each for the
+    /// fingerprint `tile_hashes` has for it)
+    pub tile_px: HashMap<(u32, (i32, i32)), Vec<u8>>,
 }
+
+/// The canvas size, and (drawing, tile) → (fingerprint, the tile's name in the file).
+pub type TileHashes = ((u32, u32), HashMap<(u32, (i32, i32)), (u128, String)>);
 
 impl Default for Doc {
     fn default() -> Self {
@@ -113,6 +122,8 @@ impl Default for Doc {
             had_scenes: false,
             layer_ids: HashMap::new(),
             drawing_ids: HashMap::new(),
+            tile_hashes: Default::default(),
+            tile_px: HashMap::new(),
         }
     }
 }
@@ -247,6 +258,16 @@ pub struct Files {
     pub last_save: Option<save::SaveTimes>,
     /// a save being written on another thread, and the next one asked for meanwhile
     saving: Option<Saving>,
+    /// a project never saved: its last recovery copy (and which document's), for the next
+    /// copy to copy what hasn't changed from
+    recovery_source: Option<(u32, KeptSource)>,
+    /// tiles found changed from what the file has (the painter's edits then): left for the
+    /// save to read, not asked about again until something changes
+    unsettled: (u64, HashSet<TileAt>),
+    /// tiles made out a tick, and when there was nothing left that could be (the painter's
+    /// edits and what it had marked then)
+    settle_n: usize,
+    settle_stamp: Option<(u64, usize)>,
     queued: Option<(PathBuf, Option<Then>)>,
     /// a recovery copy offered, and the file it's a copy of (none: never saved)
     offer: Option<(PathBuf, Option<PathBuf>)>,
@@ -276,6 +297,8 @@ struct Saving {
     /// the strokes (their notes) and the pictures (their times) it wrote
     wrote_strokes: Vec<u32>,
     wrote_pictures: Vec<u64>,
+    /// a recovery copy copying from the last copy (see `Files::recovery_source`)
+    borrowed: bool,
     snapshot: Snapshot,
     doc_id: u32,
     /// how long the window's part took (ms), and when it started
@@ -300,6 +323,18 @@ impl std::fmt::Debug for Written {
 }
 
 type Source = ppstudio::Opened<std::io::BufReader<std::fs::File>>;
+
+/// A drawing's tile: (drawing, its tile's place).
+type TileAt = (u32, (i32, i32));
+
+/// A file kept open to copy from.
+struct KeptSource(Source);
+
+impl std::fmt::Debug for KeptSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("KeptSource")
+    }
+}
 
 /// What the interface shows of the project (in [`State::project`]): its name, path, whether
 /// it has unsaved changes, recent files…
@@ -1128,11 +1163,30 @@ fn write_in_background(
     let started = Instant::now();
     settle(e, s);
     let mut doc = std::mem::take(&mut e.files.doc);
-    let made = save::project(e, s, &mut doc);
+    // (a recovery copy of a project never saved copies from the last copy: what it made of
+    // each tile unchanged since is in there)
+    let borrowed = recovery && doc.source.is_none();
+    if borrowed {
+        doc.source = e
+            .files
+            .recovery_source
+            .take()
+            .filter(|(id, _)| *id == s.doc_id)
+            .map(|(_, k)| k.0);
+    } else {
+        e.files.recovery_source = None;
+    }
+    // (what changed since the last save: changes from now on are the next one's)
+    let since = e.painter.take_since_save();
+    let made = save::project(e, s, &mut doc, since);
+    if made.is_err() {
+        // (not made: the next reads every tile)
+        doc.tile_hashes = Default::default();
+    }
     // the thumbnail: the painter's own picture caught up with what the GPU composited (the
     // first time after opening a big project, tens of ms). A recovery copy of a project with
     // a file keeps that file's thumbnail instead, so writing it never holds the window up.
-    let thumb = if recovery && doc.source.is_some() {
+    let thumb = if recovery && (doc.source.is_some() || borrowed) {
         None
     } else {
         super::frames::catch_up(e, s);
@@ -1162,21 +1216,8 @@ fn write_in_background(
             Some(super::strokelog::to_json(st, f))
         })
         .collect();
-    if !more.is_empty() {
-        let mut source = source;
-        let old = match source.as_mut() {
-            Some(o) if o.has("strokes.json") => {
-                o.entry("strokes.json", 512 << 20).unwrap_or_default()
-            }
-            _ => p.strokes.clone(),
-        };
-        p.strokes = super::strokelog::appended(&old, &more);
-        // (put back for the writer below)
-        e.files.doc.source = source;
-    } else {
-        e.files.doc.source = source;
-    }
-    let source = e.files.doc.source.take();
+    // (put after the file's own on the writing thread: reading the file's log is no job for
+    // the window's)
     // the timelapse: the file's pictures (copied from it), then those taken here
     let tl = &e.timelapse;
     let wrote_pictures: Vec<u64> = tl.taken.iter().map(|x| x.t).collect();
@@ -1201,6 +1242,15 @@ fn write_in_background(
             p.thumbnail = save::png(t);
         }
         let mut source = source;
+        if !more.is_empty() {
+            let old = match source.as_mut() {
+                Some(o) if o.has("strokes.json") => {
+                    o.entry("strokes.json", 512 << 20).unwrap_or_default()
+                }
+                _ => p.strokes.clone(),
+            };
+            p.strokes = super::strokelog::appended(&old, &more);
+        }
         // (the file this save replaces is kept as a version first)
         if !recovery && let Err(err) = versions::keep_in(&vdir, &to, kept) {
             eprintln!("krayumi: no version kept of {} ({err})", to.display());
@@ -1213,6 +1263,11 @@ fn write_in_background(
         // saved: the next save copies from the new file
         let source = match (&result, recovery) {
             (Ok(()), false) => std::fs::File::open(&to)
+                .ok()
+                .and_then(|f| ppstudio::Opened::read(std::io::BufReader::new(f)).ok())
+                .or(source),
+            // (a copy of a project never saved: the next copy copies from this one)
+            (Ok(()), true) if borrowed => std::fs::File::open(&to)
                 .ok()
                 .and_then(|f| ppstudio::Opened::read(std::io::BufReader::new(f)).ok())
                 .or(source),
@@ -1232,6 +1287,7 @@ fn write_in_background(
         edits: e.painter.history_changes(),
         wrote_strokes,
         wrote_pictures,
+        borrowed,
         snapshot: Snapshot::of(s),
         doc_id: s.doc_id,
         times: save::SaveTimes {
@@ -1250,7 +1306,10 @@ fn finish_save(e: &mut Engine, s: &mut State, sv: Saving, w: Written) -> bool {
         // (another document was opened meanwhile)
         return w.result.is_ok();
     }
-    if w.source.is_some() {
+    if sv.borrowed {
+        // (the last recovery copy, not the project's file: it has none)
+        e.files.recovery_source = w.source.map(|o| (sv.doc_id, KeptSource(o)));
+    } else if w.source.is_some() {
         e.files.doc.source = w.source;
     }
     // (the file has the strokes and the pictures taken here now)
@@ -1606,7 +1665,40 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         s.project.versions_loading = None;
         changed = true;
     }
+    // while the window rests, the tiles changed since the last save made out ahead of the
+    // next recovery copy (its part on the window's thread is then only what changed after)
+    if settle_due(e, s) {
+        let t = Instant::now();
+        let n = e.files.settle_n.max(SETTLE_TILES / 4);
+        if !save::settle_tiles(e, s, n) {
+            e.files.settle_stamp = Some((e.painter.edits(), e.painter.since_save_count()));
+        }
+        // (about a millisecond of the window's thread a tick)
+        let ms = t.elapsed().as_secs_f64() * 1e3;
+        e.files.settle_n = if ms > 1.5 {
+            (n / 2).max(16)
+        } else if ms < 0.5 {
+            (n * 2).min(SETTLE_TILES * 4)
+        } else {
+            n
+        };
+    }
     changed
+}
+
+/// Tiles made out a tick while the window rests, to begin with (see `settle_tiles`).
+const SETTLE_TILES: usize = 128;
+
+/// Whether tiles changed since the last save are to be made out now: recovery copies on,
+/// the pen resting, nothing playing or being saved, and something left that can be.
+fn settle_due(e: &Engine, s: &State) -> bool {
+    autosave_every(s).is_some()
+        && e.files.saving.is_none()
+        && !s.playing
+        && !e.is_stroking()
+        && super::frames::gpu::pen_quiet(e)
+        && e.painter.since_save_count() > 0
+        && e.files.settle_stamp != Some((e.painter.edits(), e.painter.since_save_count()))
 }
 
 fn autosave_at(e: &Engine, s: &State) -> Option<Instant> {
@@ -1643,7 +1735,12 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
         || e.files.importing.is_some()
         || e.files.palette_reading.is_some())
     .then(|| now + Duration::from_millis(20));
-    [dialog, saving, autosave_at(e, s), loading]
+    // (tiles to make out: once the pen rests, then soon after each slice)
+    let settle = (autosave_every(s).is_some()
+        && e.painter.since_save_count() > 0
+        && e.files.settle_stamp != Some((e.painter.edits(), e.painter.since_save_count())))
+    .then(|| (super::frames::gpu::quiet_at(e)).max(now + Duration::from_millis(8)));
+    [dialog, saving, autosave_at(e, s), loading, settle]
         .into_iter()
         .flatten()
         .min()
