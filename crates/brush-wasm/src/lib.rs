@@ -547,6 +547,18 @@ impl PaintCanvas {
         self.inner.set_stamp(on);
     }
 
+    /// The stamp the current stroke puts down when the pen lifts (it isn't painted while
+    /// the drag sizes and turns it): x, y, radius, angle (degrees) for it and each
+    /// symmetry copy, four numbers each; empty when not stamping.
+    #[wasm_bindgen(js_name = stampPreview)]
+    pub fn stamp_preview(&self, brush: &PaintBrush) -> Vec<f32> {
+        self.inner
+            .stamp_preview(&brush.inner)
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
     /// Preview a gradient from (x0, y0) to (x1, y1), colours sRGB 0–1 with alpha.
     #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = gradientPreview)]

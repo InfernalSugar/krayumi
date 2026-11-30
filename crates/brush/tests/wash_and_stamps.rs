@@ -134,3 +134,37 @@ fn dragging_a_stamp_sizes_it_and_only_the_last_size_stays() {
     assert!(p.undo());
     assert!(p.is_blank());
 }
+
+/// A stamp goes down once, when the pen lifts: the drag paints nothing (a big textured dab
+/// at every pen sample froze the app), and the preview says where it will go meanwhile.
+#[test]
+fn a_dragged_stamp_paints_nothing_until_the_pen_lifts_and_previews_meanwhile() {
+    let b = round(6.0, 1.0);
+    let mut p = Painter::new(W, H);
+    p.set_stamp(true);
+    assert!(p.stamp_preview(&b).is_empty(), "no stroke: nothing to show");
+    p.begin_stroke();
+    for i in 0..=40 {
+        p.stroke_to(&b, 100.0, 60.0 + i as f32, 1.0, 0.0, 0.0, 0.01);
+        assert!(p.is_blank(), "nothing painted mid-drag ({i})");
+    }
+    let pv = p.stamp_preview(&b);
+    assert_eq!(pv.len(), 1);
+    let [x, y, r, a] = pv[0];
+    assert_eq!((x, y), (100.0, 60.0), "at the first point");
+    assert!((r - 40.0).abs() < 0.01, "the drag's length: {r}");
+    assert!((a - 90.0).abs() < 0.01, "turned down the drag: {a}");
+    p.end_stroke(&b);
+    assert!(p.stamp_preview(&b).is_empty(), "down: no preview");
+    assert!(alpha(&p, 100 - 30, 60) > 100, "down, as big as the drag");
+    // a tap: the brush's own size, at once on lifting
+    p.begin_stroke();
+    p.stroke_to(&b, 40.0, 40.0, 1.0, 0.0, 0.0, 0.01);
+    let [_, _, r, a] = p.stamp_preview(&b)[0];
+    assert!(
+        (r - 6.0).abs() < 0.5 && a == 0.0,
+        "a tap: brush-sized, upright ({r}, {a})"
+    );
+    p.end_stroke(&b);
+    assert!(alpha(&p, 40, 40) > 200);
+}
