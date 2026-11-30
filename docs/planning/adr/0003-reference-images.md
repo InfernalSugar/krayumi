@@ -28,7 +28,7 @@
 - Only flat works a student can copy: paintings, drawings, watercolours, prints. No sculpture, photographs or objects.
 
 ## Banned
-Pinterest, Danbooru/Safebooru, Google Images, ArtStation packs, and anything depicting existing franchise characters, logos or brands (fan art). Also **AI-generated images**: they often have broken anatomy, which would teach mistakes.
+Pinterest, Danbooru/Safebooru, Google Images, ArtStation packs, and anything depicting existing franchise characters, logos or brands (fan art). Also **computer-generated images**: they often have broken anatomy, which would teach mistakes.
 
 **Franchise / fan-art block (every source, Pixabay included; user decision 2026-11-19):**
 1. **Words.** A picture is dropped if its title or tags name a franchise, studio, character or brand, or say it is fan art or cosplay (Naruto, Gaara, Doraemon, Pokémon, Disney, Marvel, Star Wars, Harry Potter, Ghibli, LEGO, Nike, …). The list is `FRANCHISE` in `crates/ref-filters/src/words.rs`; whole words only, so "spider", "frozen lake" or "a sailor" still pass. Used by ref-service (every source), `ref-importer fetch`, and on the existing pool at every start.
@@ -37,7 +37,7 @@ Pinterest, Danbooru/Safebooru, Google Images, ArtStation packs, and anything dep
 
 ## Process
 1. `ref-importer` pulls candidates with SafeSearch on and records source URL, author, licence and licence URL.
-2. Each image goes into an approval queue. A person checks it for NSFW content, AI artefacts, franchise characters and quality before setting `approved: true`.
+2. Each image goes into an approval queue. A person checks it for NSFW content, generation artefacts, franchise characters and quality before setting `approved: true`.
 3. Keypoints are marked in `ref-annotator`.
 4. CI fails if any manifest entry lacks source, author, licence or approval.
 5. Image files are never committed. The site fetches and caches them, and always shows attribution.

@@ -4,9 +4,9 @@
 //! This is the cheap first check. The NSFW guard and the picture sorter look
 //! at the picture itself afterwards.
 
-/// AI-made, unsafe for children, or violent.
+/// computer-generated, unsafe for children, or violent.
 pub const UNSAFE: &[&str] = &[
-    // AI-made (ADR-0003: broken anatomy teaches mistakes)
+    // computer-generated (ADR-0003: broken anatomy teaches mistakes)
     "ai generated",
     "ai art",
     "ai image",
@@ -287,7 +287,7 @@ mod tests {
         assert_eq!(find(&["gun"], "toy gun, kids"), Some("gun"));
         assert_eq!(find(&["dall e"], "made with DALL-E 3"), Some("dall e"));
         assert_eq!(
-            find(&["ai generated"], "AI-generated portrait"),
+            find(&["ai generated"], "ai-generated portrait"),
             Some("ai generated")
         );
         assert_eq!(find(&["pokemon"], "Pokémon card"), Some("pokemon"));

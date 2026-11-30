@@ -6,10 +6,10 @@ Start here.
 |---|---|
 | [MILESTONES.md](MILESTONES.md) | Milestones M0–M9 and every task (they match the GitHub milestones and issues) |
 | [ADR-0001 Stack](adr/0001-stack.md) | SvelteKit + Rust/WASM grader, monorepo layout |
-| [ADR-0002 No AI grading](adr/0002-no-ai-grading.md) | Why grading and feedback are maths + hand-written rules |
+| [ADR-0002 Maths-only grading](adr/0002-maths-grading.md) | Why grading and feedback are maths + hand-written rules |
 | [ADR-0003 Reference images](adr/0003-reference-images.md) | Where images come from and how they stay licence-clean and SFW |
 | [ADR-0005 Endless references](adr/0005-endless-references.md) | Live, auto-vetted Pixabay pool; real photos only in real life/animals/environment |
-| [ADR-0009 Picture sorter](adr/0009-picture-sorter.md) | AI only as an NSFW guard and to sort reference pictures (local CLIP); never for grading |
+| [ADR-0009 Picture sorter](adr/0009-picture-sorter.md) | A local model only as an NSFW guard and to sort reference pictures (CLIP); never for grading |
 | [STUDIO_APP.md](STUDIO_APP.md) | The Krayumi app: the drawing + frame-by-frame animation app, milestones S0–S12 |
 | [ADR-0010 Studio app](adr/0010-studio-app.md) | A Tauri 2 app sharing the engine and UI; animation core in Rust; `.ppstudio` files |
 | [ADR-0012 Where the app paints](adr/0012-where-painting-runs.md) | Live painting in the window (WebAssembly); the native engine, on every core, for whole canvases (benchmarks) |

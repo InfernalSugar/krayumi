@@ -110,7 +110,7 @@ pub struct Verdict {
     pub blank: f32,
     /// 0–1 how text-like it is.
     pub text: f32,
-    /// 0–1 "airbrushed/AI-like smoothness" heuristic. Report only.
+    /// 0–1 "airbrushed/rendered-looking smoothness" heuristic. Report only.
     pub smoothness: f32,
     /// 64-bit DCT perceptual hash; compare with [`hamming`].
     pub phash: u64,

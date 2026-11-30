@@ -1,4 +1,4 @@
-//! CLIP ViT-B/32 (OpenAI, MIT) as ONNX, run with `tract` (pure Rust), for
+//! CLIP ViT-B/32 (MIT) as ONNX, run with `tract` (pure Rust), for
 //! **sorting reference pictures only**: which category and topic a picture
 //! belongs to (ADR-0009). Never used for scoring, grading or critiquing
 //! drawings (ADR-0002). See README.md for provenance.

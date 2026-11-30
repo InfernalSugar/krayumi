@@ -17,8 +17,8 @@
 		</a>.
 	</p>
 	<p class="lede">
-		Approve only pictures that are safe for all ages, clearly not AI-made (check hands, eyes and
-		text), not a franchise character, and good to draw from. Approved:
+		Approve only pictures that are safe for all ages, clearly not computer-generated (check hands,
+		eyes and text), not a franchise character, and good to draw from. Approved:
 		{#each Object.entries(data.approved) as [c, n] (c)}<b>{c}</b> {n} ·
 		{/each}
 		waiting: <b>{data.candidates.length}</b>

@@ -35,9 +35,7 @@
 			<h2>What we don’t do</h2>
 			<ul>
 				<li>No ads, no selling or sharing your data.</li>
-				<li>
-					No AI scores or critiques your drawings: scoring is plain image maths, in your browser.
-				</li>
+				<li>Nothing guesses at your drawings: scoring is plain image maths, in your browser.</li>
 				<li>
 					Your full drawings never leave your browser; only small thumbnails are saved to your
 					account{page.data.community ? ', unless you choose to share one (below)' : ''}.
