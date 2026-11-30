@@ -1,7 +1,10 @@
 import { defineConfig } from '@playwright/test';
 
+// On CI (a slower machine): a test that fails tries again (twice) before it counts, as the
+// studio's do: a sign-up there has missed its 5 s wait now and then.
 export default defineConfig({
 	testMatch: '**/*.e2e.{ts,js}',
+	retries: process.env.CI ? 2 : 0,
 	webServer: [
 		{
 			command: 'npm run build && npm run preview',
