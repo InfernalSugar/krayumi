@@ -116,9 +116,16 @@ fn slider(
 }
 
 fn body(f: &mut Frame, ui: &mut AdjustUi, colour: [f32; 4], actions: &mut Vec<Action>) {
-    f.heading("Adjust the layer");
+    let on_layer = ui.layer.is_some();
+    f.heading(if on_layer {
+        "Adjustment layer"
+    } else {
+        "Adjust the layer"
+    });
     let mut k = ui.kind;
-    if f.tabs("adjust/kind", &KINDS, &mut k).changed {
+    // (an adjustment layer: no filters, they change the pixels)
+    let kinds: &[&str] = if on_layer { &KINDS[..4] } else { &KINDS };
+    if f.tabs("adjust/kind", kinds, &mut k).changed {
         ui.kind = k;
     }
     match ui.kind {
@@ -154,16 +161,26 @@ fn body(f: &mut Frame, ui: &mut AdjustUi, colour: [f32; 4], actions: &mut Vec<Ac
                 100.0,
                 "%",
             );
-            slider(f, "blur", "Blur", &mut ui.blur, 0.0, 40.0, 1.0, " px");
-            let mut rc = ui.recolour;
-            if f.toggle(
-                "adjust/recolour",
-                "Recolour with the colour picked",
-                &mut rc,
-            )
-            .changed
-            {
-                ui.recolour = rc;
+            if on_layer {
+                kit::text(
+                    f,
+                    "Changes everything below it; paint on its mask to keep it off places.",
+                    12.0,
+                    kit::subtle(),
+                    500,
+                );
+            } else {
+                slider(f, "blur", "Blur", &mut ui.blur, 0.0, 40.0, 1.0, " px");
+                let mut rc = ui.recolour;
+                if f.toggle(
+                    "adjust/recolour",
+                    "Recolour with the colour picked",
+                    &mut rc,
+                )
+                .changed
+                {
+                    ui.recolour = rc;
+                }
             }
             let _ = colour;
         }

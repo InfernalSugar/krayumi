@@ -12,6 +12,7 @@ use crate::settings::{
     AUTOSAVE_CHOICES, FPS_MAX, SIDE_MAX, SIDE_MIN, Settings, Theme, UI_SCALES, VERSIONS_MAX, Wheel,
     ZOOM_SPEEDS,
 };
+use crate::shell::engine::canvas_size;
 use crate::shell::engine::files::{self, listing};
 use crate::shell::home::{TEMPLATES, new_action};
 use crate::shell::kit::{self, subtle, well};
@@ -24,6 +25,10 @@ pub struct DialogsUi {
     pub settings: SettingsWin,
     pub about: About,
     pub project: ProjectSettings,
+    /// Canvas size…
+    pub canvas: CanvasWin,
+    /// a layer's style
+    pub style: crate::shell::style_ui::StyleWin,
     /// a cut's or scene's window (`shell/scenes_ui.rs`)
     pub cut: crate::shell::scenes_ui::CutWin,
     /// File › Versions… showed at the last pass
@@ -72,6 +77,15 @@ pub struct SettingsWin {
     pub section: usize,
     /// the new-project fields being typed
     fields: Option<[String; 3]>,
+    /// the shortcut being changed (its action), and the key pressed for it (keysym, Ctrl,
+    /// Shift, Alt: the shell hands it over as it is)
+    pub capturing: Option<&'static str>,
+    pub pressed: Option<(String, bool, bool, bool)>,
+    /// why the key pressed can't be one; a key another action has (which), waiting for a
+    /// choice; what changed when one was taken
+    refused: String,
+    taken: Option<(&'static str, String, Vec<&'static str>)>,
+    swapped: String,
 }
 
 /// The About window.
@@ -83,6 +97,77 @@ pub struct About {
     pub licences: bool,
 }
 
+/// The Canvas size window: the sides as typed (in `unit`), the side locked to the other,
+/// resized with it or put by `anchor`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CanvasWin {
+    pub open: bool,
+    was: bool,
+    /// the size it opened on
+    pub from: (u32, u32),
+    pub width: String,
+    pub height: String,
+    /// 0 px, 1 cm, 2 inches
+    pub unit: usize,
+    pub locked: bool,
+    pub scale: bool,
+    /// one of [`canvas_size::ANCHORS`]
+    pub anchor: usize,
+}
+
+/// Pixels per inch for cm and inches (the current app's print quality).
+const PPI: f64 = 300.0;
+
+impl CanvasWin {
+    /// Opened on the canvas as it is.
+    pub fn show(&mut self, w: u32, h: u32) {
+        *self = CanvasWin {
+            open: true,
+            from: (w, h),
+            width: w.to_string(),
+            height: h.to_string(),
+            locked: true,
+            anchor: 4,
+            ..Default::default()
+        };
+    }
+
+    fn to_px(&self, v: &str) -> Option<u32> {
+        let v: f64 = v.trim().replace(',', ".").parse().ok()?;
+        if !(v.is_finite() && v > 0.0) {
+            return None;
+        }
+        let px = match self.unit {
+            1 => v / 2.54 * PPI,
+            2 => v * PPI,
+            _ => v,
+        };
+        Some(px.round().max(1.0) as u32)
+    }
+
+    fn shown_px(&self, px: u32) -> String {
+        match self.unit {
+            1 => format!("{:.2}", px as f64 / PPI * 2.54),
+            2 => format!("{:.2}", px as f64 / PPI),
+            _ => px.to_string(),
+        }
+    }
+
+    /// The size typed, in pixels.
+    pub fn size(&self) -> Option<(u32, u32)> {
+        Some((self.to_px(&self.width)?, self.to_px(&self.height)?))
+    }
+
+    pub fn plan(&self) -> Option<canvas_size::Plan> {
+        Some(canvas_size::plan_resize(
+            self.from,
+            self.size()?,
+            self.scale,
+            canvas_size::ANCHORS[self.anchor.min(8)],
+        ))
+    }
+}
+
 /// The Project settings window.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProjectSettings {
@@ -91,10 +176,11 @@ pub struct ProjectSettings {
     pub fps: String,
 }
 
-pub const SECTIONS: [&str; 5] = [
+pub const SECTIONS: [&str; 6] = [
     "General",
     "Pen and canvas",
     "Brushes",
+    "Keyboard shortcuts",
     "Files",
     "Drawing together",
 ];
@@ -106,7 +192,11 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     about(f, win, s);
     versions(f, win, s);
     project_settings(f, win, s);
+    canvas_window(f, win, s);
+    crate::shell::style_ui::window(f, win, s);
     crate::shell::scenes_ui::window(f, win, s);
+    crate::shell::creator::window(f, win, s);
+    crate::shell::creator::texture_window(f, win, s);
 }
 
 // ---- New project ----
@@ -310,13 +400,30 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                 about = true;
             }
             let body = Rect::new(nav.right() + 28.0, area.y, area.w - nav.w - 28.0, area.h);
-            f.column_in(body, 10.0, |f| match sw.section {
-                0 => general(f, st),
-                1 => pen(f, st),
-                2 => brushes_section(f, st),
-                3 => files_section(f, st, sw),
-                _ => together(f, st),
-            });
+            if sw.section == 3 {
+                // (its own list scrolls)
+                f.column_in(body, 10.0, |f| keys_section(f, st, sw, body));
+            } else {
+                // a section taller than the window scrolls (its height as the last pass
+                // measured it)
+                let key = format!("settings/section-{}/height", sw.section);
+                let content = f.value(&key, body.h).max(body.h);
+                let mut measured = content;
+                f.column_in(body, 0.0, |f| {
+                    f.scroll_area("settings/section", body.h, content, |f| {
+                        let top = f.alloc(0.0, 0.0).y;
+                        match sw.section {
+                            0 => general(f, st),
+                            1 => pen(f, st),
+                            2 => brushes_section(f, st),
+                            4 => files_section(f, st, sw),
+                            _ => together(f, st),
+                        }
+                        measured = f.alloc(0.0, 0.0).y - top + 12.0;
+                    });
+                });
+                f.set_value(&key, measured);
+            }
         },
     );
     if about {
@@ -327,6 +434,13 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
     }
     if !open {
         s.dialogs.settings.fields = None;
+    }
+    // (a shortcut is only waited for while its section shows)
+    if !open || s.dialogs.settings.section != 3 {
+        let sw = &mut s.dialogs.settings;
+        sw.capturing = None;
+        sw.pressed = None;
+        sw.taken = None;
     }
     s.dialogs.settings.open = open;
     s.dialogs.settings.was = was;
@@ -420,6 +534,34 @@ fn general(f: &mut Frame, st: &mut Settings) {
 }
 
 fn pen(f: &mut Frame, st: &mut Settings) {
+    kit::setting(
+        f,
+        "One finger",
+        "On a touch screen (Auto: draws until a pen is used)",
+        ROW,
+        |f, r| {
+            let ids = ["auto", "draw", "move"];
+            let mut i = ids.iter().position(|x| *x == st.fingers).unwrap_or(0);
+            if kit::choices(
+                f,
+                "settings/fingers",
+                r,
+                &["Auto", "Draws", "Moves the view"],
+                &mut i,
+            ) {
+                st.fingers = ids[i].into();
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Tap to undo",
+        "Two fingers undo, three redo",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/taps", r, &mut st.tap_gestures);
+        },
+    );
     kit::setting(
         f,
         "Pen pressure and tilt",
@@ -644,6 +786,239 @@ fn brushes_section(f: &mut Frame, st: &mut Settings) {
             kit::switch(f, "settings/hold-to-move", r, &mut st.hold_to_move);
         },
     );
+    kit::setting(f, "Undo steps", "More takes more memory", ROW, |f, r| {
+        const STEPS: [u32; 5] = [20, 60, 100, 200, 500];
+        let names = ["20", "60", "100", "200", "500"];
+        let mut i = STEPS
+            .iter()
+            .position(|&n| n >= st.undo_steps)
+            .unwrap_or(STEPS.len() - 1);
+        if kit::choices(f, "settings/undo-steps", r, &names, &mut i) {
+            st.undo_steps = STEPS[i];
+        }
+    });
+    kit::setting(
+        f,
+        "Snap shapes",
+        "Hold the pen still at the end of a stroke: it becomes a clean line, circle or rectangle",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/quick-shape", r, &mut st.quick_shape);
+        },
+    );
+}
+
+// ---- Keyboard shortcuts ----
+
+/// Every action's key, by group; Change waits for a new one (Escape: not after all), Reset
+/// puts the usual one back. A key another action has is named, and the user chooses (the
+/// current app's).
+fn keys_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin, area: Rect) {
+    use crate::shell::shortcuts::{self as sc, ACTIONS, GROUPS};
+    let t = f.theme();
+    // a key pressed for the action waiting
+    if let (Some(aid), Some((name, ctrl, shift, alt))) = (sw.capturing, sw.pressed.take()) {
+        if name == "Escape" {
+            sw.capturing = None;
+            sw.refused.clear();
+        } else if let Some(combo) = sc::combo_of(&name, ctrl, shift, alt) {
+            if let Some(why) = sc::kept_for(&combo) {
+                sw.refused = format!("{combo} is kept for {why}. Press another key.");
+            } else {
+                sw.refused.clear();
+                sw.capturing = None;
+                if combo != sc::key_of(&st.keys, aid) {
+                    let others = sc::clashes(&st.keys, aid, &combo);
+                    if others.is_empty() {
+                        st.keys.insert(aid.into(), combo);
+                    } else {
+                        sw.taken = Some((aid, combo, others));
+                    }
+                }
+            }
+        }
+    }
+    let label = |id: &'static str| -> &'static str { sc::action(id).map_or(id, |a| a.label) };
+    let intro = "Change, then press the new key or combo (Shift + S, Ctrl + Alt + U…; Esc to stop). A key another action has is named, and you choose.";
+    let il = f.lay_out(intro, &Style::body(13.0, subtle()), Some(area.w - 12.0));
+    let row_h = 40.0;
+    let head_h = 34.0;
+    let extra = |sw: &SettingsWin, id: &str| -> f32 {
+        let mut e = 0.0;
+        if sw.capturing == Some(id) && !sw.refused.is_empty() {
+            e += 22.0;
+        }
+        if sw.taken.as_ref().is_some_and(|x| x.0 == id) {
+            e += 78.0;
+        }
+        e
+    };
+    let mut content = il.height + 12.0 + if sw.swapped.is_empty() { 0.0 } else { 26.0 };
+    for g in GROUPS {
+        content += head_h;
+        for a in ACTIONS.iter().filter(|a| a.group == g) {
+            content += row_h + extra(sw, a.id);
+        }
+    }
+    let mut take: Option<(&'static str, String, Vec<&'static str>)> = None;
+    let mut keep_taken = true;
+    f.scroll_area("settings/keys", area.h, content, |f| {
+        let top = f.alloc(0.0, content);
+        let mut y = top.y;
+        f.put_text(&il, top.x, y);
+        y += il.height + 12.0;
+        if !sw.swapped.is_empty() {
+            let l = f.lay_out(
+                &sw.swapped,
+                &Style::body(13.0, t.ink).weight(600),
+                Some(top.w),
+            );
+            f.put_text(&l, top.x, y);
+            y += 26.0;
+        }
+        for g in GROUPS {
+            let l = f.lay_out(g, &Style::display(16.0, t.ink).weight(800), None);
+            f.put_text(&l, top.x, y + head_h - l.height - 6.0);
+            y += head_h;
+            for a in ACTIONS.iter().filter(|a| a.group == g) {
+                let r = Rect::new(top.x, y, top.w, row_h);
+                let l = f.lay_out(
+                    a.label,
+                    &Style::body(14.0, t.ink).weight(500),
+                    Some(r.w * 0.5),
+                );
+                f.put_text(&l, r.x, r.y + (row_h - l.height) / 2.0);
+                // the key, as a key cap
+                let waiting = sw.capturing == Some(a.id);
+                let text = if waiting {
+                    "Press a key or a combo…".to_string()
+                } else {
+                    sc::key_of(&st.keys, a.id).to_string()
+                };
+                let kl = f.lay_out(&text, &Style::body(13.0, t.ink).weight(700), None);
+                let kx = r.x + r.w * 0.5;
+                let kr = Rect::new(kx, r.y + 5.0, kl.width + 20.0, row_h - 10.0);
+                f.put(
+                    Quad::rect(
+                        kr.x,
+                        kr.y,
+                        kr.w,
+                        kr.h,
+                        if waiting {
+                            alpha(t.coral, 0.16)
+                        } else {
+                            well()
+                        },
+                    )
+                    .radius(8.0),
+                );
+                f.put_text(&kl, kr.x + 10.0, kr.y + (kr.h - kl.height) / 2.0);
+                // Change (Cancel while waiting), Reset when it isn't the usual one
+                let bx = r.right() - 168.0;
+                let change = if waiting { "Cancel" } else { "Change" };
+                if kit::pill(
+                    f,
+                    &format!("settings/keys/{}/change", a.id),
+                    Rect::new(bx, r.y + 4.0, 84.0, row_h - 8.0),
+                    change,
+                    Kind::Ghost,
+                    true,
+                ) {
+                    sw.swapped.clear();
+                    sw.refused.clear();
+                    keep_taken = false;
+                    sw.capturing = if waiting { None } else { Some(a.id) };
+                    sw.pressed = None;
+                }
+                if sc::key_of(&st.keys, a.id) != a.key
+                    && kit::pill(
+                        f,
+                        &format!("settings/keys/{}/reset", a.id),
+                        Rect::new(bx + 88.0, r.y + 4.0, 76.0, row_h - 8.0),
+                        "Reset",
+                        Kind::Ghost,
+                        true,
+                    )
+                {
+                    st.keys.insert(a.id.into(), a.key.into());
+                }
+                y += row_h;
+                if waiting && !sw.refused.is_empty() {
+                    let l = f.lay_out(
+                        &sw.refused,
+                        &Style::body(12.0, t.coral).weight(600),
+                        Some(r.w),
+                    );
+                    f.put_text(&l, r.x, y);
+                    y += 22.0;
+                }
+                if let Some((tid, combo, others)) = sw.taken.clone()
+                    && tid == a.id
+                {
+                    let who: Vec<String> = others
+                        .iter()
+                        .map(|o| {
+                            format!("{} ({})", label(o), sc::action(o).map_or("", |x| x.group))
+                        })
+                        .collect();
+                    let l = f.lay_out(
+                        &format!("{combo} is already used by {}.", who.join(" and ")),
+                        &Style::body(13.0, t.ink).weight(600),
+                        Some(r.w),
+                    );
+                    f.put_text(&l, r.x, y + 4.0);
+                    let by = y + 4.0 + l.height + 8.0;
+                    let mut x = r.x;
+                    for (name, text) in [
+                        ("use", "Use it here"),
+                        ("another", "Pick another"),
+                        ("cancel", "Cancel"),
+                    ] {
+                        let w = kit::pill_width(f, text);
+                        let br = Rect::new(x, by, w, 34.0);
+                        x += w + 8.0;
+                        if kit::pill(
+                            f,
+                            &format!("settings/keys/taken/{name}"),
+                            br,
+                            text,
+                            if name == "use" {
+                                Kind::Primary
+                            } else {
+                                Kind::Ghost
+                            },
+                            true,
+                        ) {
+                            keep_taken = false;
+                            match name {
+                                "use" => take = Some((tid, combo.clone(), others.clone())),
+                                "another" => sw.capturing = Some(tid),
+                                _ => {}
+                            }
+                        }
+                    }
+                    y += 78.0;
+                }
+            }
+        }
+    });
+    if !keep_taken {
+        sw.taken = None;
+    }
+    // the key taken here: the actions that had it get this one's old key
+    if let Some((aid, combo, others)) = take {
+        let old = sc::key_of(&st.keys, aid).to_string();
+        for o in &others {
+            st.keys.insert((*o).into(), old.clone());
+        }
+        st.keys.insert(aid.into(), combo);
+        let names: Vec<&str> = others.iter().map(|o| label(o)).collect();
+        sw.swapped = format!(
+            "{} now {} {old}.",
+            names.join(" and "),
+            if names.len() > 1 { "use" } else { "uses" }
+        );
+    }
 }
 
 fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
@@ -1124,6 +1499,7 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
     let name = s.project.name.clone();
     let mut fps = s.fps;
     let sharing = s.together.live();
+    let mut change_canvas = false;
     let p = &mut s.dialogs.project;
     kit::modal(
         f,
@@ -1138,24 +1514,22 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
             kit::setting(f, "Project", "", ROW, |f, r| {
                 kit::put_line(f, &name, r.x, r.y + 16.0, 14.0, t.ink, 600, None);
             });
-            kit::setting(
-                f,
-                "Canvas",
-                "Its size changes with Canvas size, still to come",
-                ROW,
-                |f, r| {
-                    kit::put_line(
-                        f,
-                        &format!("{w} × {h} px"),
-                        r.x,
-                        r.y + 16.0,
-                        14.0,
-                        t.ink,
-                        600,
-                        None,
-                    );
-                },
-            );
+            kit::setting(f, "Canvas", "Every frame of every layer", ROW, |f, r| {
+                kit::put_line(
+                    f,
+                    &format!("{w} × {h} px"),
+                    r.x,
+                    r.y + 16.0,
+                    14.0,
+                    t.ink,
+                    600,
+                    None,
+                );
+                let b = Rect::new(r.x + 130.0, r.y + 6.0, 120.0, 40.0);
+                if kit::pill(f, "project/canvas", b, "Change…", Kind::Secondary, !sharing) {
+                    change_canvas = true;
+                }
+            });
             kit::setting(f, "Frames a second", "", ROW, |f, r| {
                 let names: Vec<String> = RATES.iter().map(|r| r.to_string()).collect();
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -1198,6 +1572,248 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
     if fps != s.fps {
         s.fps = fps;
     }
+    if change_canvas {
+        s.dialogs.project.open = false;
+        s.dialogs.project.was = false;
+        f.close();
+        s.dialogs.canvas.show(w, h);
+    }
+}
+
+// ---- Canvas size ----
+
+const CANVAS_SIZE: (f32, f32) = (760.0, 740.0);
+
+/// Canvas size…: a new width and height (pixels, cm or inches), the New project sizes, a
+/// locked aspect, and either where the drawing sits on the new canvas (the anchor: more room,
+/// or a crop) or the drawing resized with it; a small picture of the new canvas against the
+/// old. Every frame of every layer changes, in one undo step.
+fn canvas_window(f: &mut Frame, win: Rect, s: &mut State) {
+    let mut open = s.dialogs.canvas.open;
+    let mut was = s.dialogs.canvas.was;
+    let mut apply: Option<canvas_size::Plan> = None;
+    let c = &mut s.dialogs.canvas;
+    kit::modal(
+        f,
+        "dialog/canvas",
+        &mut open,
+        &mut was,
+        win,
+        CANVAS_SIZE,
+        "Canvas size",
+        |f| {
+            let t = f.theme();
+            kit::text(
+                f,
+                &format!(
+                    "Now {} × {} px. Every frame of every layer changes with it.",
+                    c.from.0, c.from.1
+                ),
+                13.0,
+                subtle(),
+                500,
+            );
+            // the sizes: a side typed keeps the other in step while locked
+            let (ow, oh) = c.size().unwrap_or(c.from);
+            let mut changed: Option<&str> = None;
+            kit::setting(f, "Width", "", ROW, |f, r| {
+                f.column_in(
+                    Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, 140.0, 44.0),
+                    0.0,
+                    |f| {
+                        if f.text_field("canvas/width", &mut c.width, "", 140.0)
+                            .changed
+                        {
+                            changed = Some("w");
+                        }
+                    },
+                );
+            });
+            kit::setting(f, "Height", "", ROW, |f, r| {
+                f.column_in(
+                    Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, 140.0, 44.0),
+                    0.0,
+                    |f| {
+                        if f.text_field("canvas/height", &mut c.height, "", 140.0)
+                            .changed
+                        {
+                            changed = Some("h");
+                        }
+                    },
+                );
+            });
+            if c.locked {
+                match changed {
+                    Some("w") => {
+                        if let Some(w) = c.to_px(&c.width) {
+                            let h =
+                                ((w as f64 * oh as f64 / ow.max(1) as f64).round() as u32).max(1);
+                            c.height = c.shown_px(h);
+                        }
+                    }
+                    Some(_) => {
+                        if let Some(h) = c.to_px(&c.height) {
+                            let w =
+                                ((h as f64 * ow as f64 / oh.max(1) as f64).round() as u32).max(1);
+                            c.width = c.shown_px(w);
+                        }
+                    }
+                    None => {}
+                }
+            }
+            kit::setting(
+                f,
+                "In",
+                "Centimetres and inches at 300 per inch",
+                ROW,
+                |f, r| {
+                    let mut u = c.unit;
+                    if kit::choices(f, "canvas/unit", r, &["Pixels", "cm", "Inches"], &mut u)
+                        && u != c.unit
+                    {
+                        let px = c.size();
+                        c.unit = u;
+                        if let Some((w, h)) = px {
+                            c.width = c.shown_px(w);
+                            c.height = c.shown_px(h);
+                        }
+                    }
+                },
+            );
+            kit::setting(
+                f,
+                "Keep the shape",
+                "Width and height change together",
+                ROW,
+                |f, r| {
+                    kit::switch(f, "canvas/lock", r, &mut c.locked);
+                },
+            );
+            kit::setting(f, "Sizes", "", ROW, |f, r| {
+                let names: Vec<String> = TEMPLATES
+                    .iter()
+                    .map(|t| format!("{} × {}", t.width, t.height))
+                    .collect();
+                let mut x = r.x;
+                for (i, n) in names.iter().enumerate() {
+                    let w = kit::pill_width(f, n) - 14.0;
+                    if x + w > r.right() {
+                        break;
+                    }
+                    let b = Rect::new(x, r.y + 8.0, w, 36.0);
+                    x += w + 6.0;
+                    if kit::pill(f, &format!("canvas/preset/{i}"), b, n, Kind::Ghost, true) {
+                        c.unit = 0;
+                        c.width = TEMPLATES[i].width.to_string();
+                        c.height = TEMPLATES[i].height.to_string();
+                    }
+                }
+            });
+            kit::setting(
+                f,
+                "Resize the drawing",
+                "Off: it keeps its size, and the anchor says where it goes",
+                ROW,
+                |f, r| {
+                    kit::switch(f, "canvas/scale", r, &mut c.scale);
+                },
+            );
+            // the anchor (when not resizing), and the picture of old against new
+            let area = f.alloc(0.0, 170.0);
+            if !c.scale {
+                let l = f.lay_out("Anchor", &Style::body(t.text, t.ink).weight(600), None);
+                f.put_text(&l, area.x, area.y);
+                for (i, _) in canvas_size::ANCHORS.iter().enumerate() {
+                    let b = Rect::new(
+                        area.x + (i % 3) as f32 * 40.0,
+                        area.y + 28.0 + (i / 3) as f32 * 40.0,
+                        36.0,
+                        36.0,
+                    );
+                    let res = f.interact(id(&format!("canvas/anchor/{i}")), b);
+                    let on = c.anchor == i;
+                    f.put(
+                        Quad::rect(
+                            b.x,
+                            b.y,
+                            b.w,
+                            b.h,
+                            if on {
+                                t.ink
+                            } else if res.hovered {
+                                alpha(t.ink, 0.12)
+                            } else {
+                                well()
+                            },
+                        )
+                        .radius(8.0),
+                    );
+                    if res.clicked {
+                        c.anchor = i;
+                    }
+                }
+            }
+            if let Some(p) = c.plan() {
+                // both canvases to scale: the old one where the drawing goes, the new one
+                let pr = Rect::new(area.x + 200.0, area.y, 160.0, 160.0);
+                let old = if p.scale {
+                    (0.0, 0.0, p.to.0 as f32, p.to.1 as f32)
+                } else {
+                    (p.dx as f32, p.dy as f32, p.from.0 as f32, p.from.1 as f32)
+                };
+                let x0 = old.0.min(0.0);
+                let y0 = old.1.min(0.0);
+                let x1 = (old.0 + old.2).max(p.to.0 as f32);
+                let y1 = (old.1 + old.3).max(p.to.1 as f32);
+                let k = pr.w / (x1 - x0).max(y1 - y0).max(1.0);
+                let bx = |x: f32, y: f32, w: f32, h: f32| {
+                    Rect::new(
+                        pr.x + (x - x0) * k,
+                        pr.y + (y - y0) * k,
+                        (w * k).max(1.0),
+                        (h * k).max(1.0),
+                    )
+                };
+                let n = bx(0.0, 0.0, p.to.0 as f32, p.to.1 as f32);
+                f.put(Quad::rect(n.x, n.y, n.w, n.h, [1.0, 1.0, 1.0, 1.0]).border(2.0, t.ink));
+                let o = bx(old.0, old.1, old.2, old.3);
+                f.put(Quad::rect(o.x, o.y, o.w, o.h, alpha(t.coral, 0.25)).border(1.5, t.coral));
+                let l = f.lay_out(
+                    "White: the new canvas. Coral: the drawing.",
+                    &Style::body(12.0, subtle()),
+                    Some(area.right() - pr.right() - 20.0),
+                );
+                f.put_text(&l, pr.right() + 20.0, pr.y);
+            }
+            // why it can't, or Apply
+            let check = c
+                .plan()
+                .ok_or_else(|| "Type a width and a height.".to_string())
+                .and_then(|p| p.check().map(|_| p));
+            let row = f.alloc(0.0, 44.0);
+            if let Err(why) = &check {
+                let l = f.lay_out(
+                    why,
+                    &Style::body(13.0, t.coral).weight(600),
+                    Some(row.w - 160.0),
+                );
+                f.put_text(&l, row.x, row.y + (row.h - l.height) / 2.0);
+            }
+            let b = Rect::new(row.right() - 120.0, row.y, 120.0, 44.0);
+            if kit::pill(f, "canvas/apply", b, "Apply", Kind::Primary, check.is_ok()) {
+                apply = check.ok();
+            }
+        },
+    );
+    if let Some(p) = apply {
+        open = false;
+        was = false;
+        f.close();
+        s.actions
+            .push(Action::Other(canvas_size::resize_action(&p)));
+    }
+    s.dialogs.canvas.open = open;
+    s.dialogs.canvas.was = was;
 }
 
 /// Opens Project settings on the project's own values.

@@ -55,6 +55,10 @@ pub struct Picker {
     focus: bool,
     /// how the last import went
     pub note: String,
+    /// the brush creator, while open (`shell/creator.rs`)
+    pub creator: Option<crate::shell::creator::Creator>,
+    /// the Texture & shape window
+    pub texture: crate::shell::creator::TextureWin,
     /// the file dialog asked, an import reading
     asked: Option<Arc<Mutex<Asked>>>,
     importing: Option<Importing>,
@@ -227,17 +231,44 @@ pub fn library(f: &mut Frame, body: Rect, grid_bottom: f32, s: &mut State) {
         (grid_bottom - y - ih - 8.0 - note_h).max(0.0),
     );
     grid_of(f, grid, s);
-    let ir = Rect::new(body.x, grid.bottom() + 8.0, body.w, ih);
+    let row = Rect::new(body.x, grid.bottom() + 8.0, body.w, ih);
+    let gap = 6.0;
+    let w4 = (row.w - 3.0 * gap) / 4.0;
+    let cell = |i: f32| Rect::new(row.x + i * (w4 + gap), row.y, w4, ih);
+    if crate::shell::kit::pill(f, "panel/brush-new", cell(0.0), "New", Kind::Ghost, true) {
+        s.panel.picker.creator = Some(crate::shell::creator::Creator::new(None));
+    }
+    let bid = s.paint_brush().to_string();
+    let edit_r = cell(1.0);
+    if crate::shell::kit::pill(f, "panel/brush-edit", edit_r, "Edit…", Kind::Ghost, true) {
+        s.panel.picker.creator = Some(crate::shell::creator::Creator::new(Some(&bid)));
+    }
+    if f.interact(id("panel/brush-edit"), edit_r).hovered {
+        let tip = if br::is_custom(&bid) {
+            format!("Edit “{}”", br::name(&bid))
+        } else {
+            format!("Adjust “{}” and save as mine", br::name(&bid))
+        };
+        f.tooltip(id("panel/brush-edit"), &tip, edit_r);
+    }
+    let tex_r = cell(2.0);
+    if crate::shell::kit::pill(
+        f,
+        "panel/brush-texture",
+        tex_r,
+        "Texture…",
+        Kind::Ghost,
+        true,
+    ) {
+        s.panel.picker.texture.open = true;
+    }
+    let ir = cell(3.0);
     let busy = s.panel.picker.asked.is_some() || s.panel.picker.importing.is_some();
     if crate::shell::kit::pill(
         f,
         "panel/brush-import",
         ir,
-        if busy {
-            "Reading…"
-        } else {
-            "Import brushes…"
-        },
+        if busy { "Reading…" } else { "Import…" },
         Kind::Ghost,
         !busy,
     ) {
@@ -249,7 +280,7 @@ pub fn library(f: &mut Frame, body: Rect, grid_bottom: f32, s: &mut State) {
             &Style::body(12.0, subtle()),
             Some(body.w),
         );
-        f.put_text(&l, body.x, ir.bottom() + 6.0);
+        f.put_text(&l, body.x, row.bottom() + 6.0);
     }
     if busy {
         f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(50));
@@ -455,6 +486,11 @@ pub fn menu_items(s: &State, bid: &str) -> Vec<&'static str> {
     } else {
         "Add to favourites"
     }];
+    items.push(if br::is_custom(bid) {
+        "Edit…"
+    } else {
+        "Adjust and save as mine…"
+    });
     items.push("Duplicate");
     if br::is_custom(bid) {
         items.extend(["Rename…", "-", "Delete"]);
@@ -499,6 +535,9 @@ pub fn brush_menu(f: &mut Frame, s: &mut State) {
 pub fn menu_picked(s: &mut State, bid: &str, item: &str) {
     match item {
         "Add to favourites" | "Remove from favourites" => br::toggle_favourite(s, bid),
+        "Edit…" | "Adjust and save as mine…" => {
+            s.panel.picker.creator = Some(crate::shell::creator::Creator::new(Some(bid)));
+        }
         "Duplicate" => {
             if let Some(c) = mine::duplicate(bid) {
                 br::pick(s, &c.id);

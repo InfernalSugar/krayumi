@@ -13,6 +13,7 @@
 
 pub mod adjust;
 pub mod brushes;
+pub mod canvas_size;
 pub mod export;
 pub mod files;
 pub mod film;
@@ -23,6 +24,7 @@ pub mod import;
 pub mod lines;
 pub mod lines_geom;
 pub mod lipsync;
+pub mod quickshape;
 pub mod sound;
 #[cfg(test)]
 mod stroke_probe;
@@ -81,6 +83,33 @@ pub const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 /// How long the pen rests on a stroke before it picks it up ([`Engine::tick`]).
 const HOLD: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// How long the pen rests at the end of a stroke before it snaps to a shape.
+const SHAPE_HOLD: std::time::Duration = std::time::Duration::from_millis(550);
+
+/// The stroke in progress, for Snap shapes: its points as they came (x, y, pressure), where
+/// and since when the pen rests, how far it may wander (document px), and whether it's on.
+#[derive(Debug, Default)]
+struct ShapeHold {
+    pts: Vec<(f32, f32, f32)>,
+    rest: Option<(std::time::Instant, (f32, f32))>,
+    tol: f32,
+    on: bool,
+    /// it snapped: the pen's moves change nothing until it lifts
+    snapped: bool,
+    /// what it snapped to, editable once the pen lifts
+    edit: Option<quickshape::EditShape>,
+}
+
+/// Edit Shape: the last snapped stroke (an editable one: its layer and id) and its shape;
+/// which handle is being dragged.
+#[derive(Debug, Clone)]
+struct ShapeEdit {
+    layer: u32,
+    id: String,
+    shape: quickshape::EditShape,
+    dragging: Option<usize>,
+}
 
 /// The pen pressed on a stroke that can be picked up: if it stays put, it picks it up.
 #[derive(Debug, Clone)]
@@ -147,6 +176,10 @@ pub struct Engine {
     /// move it: [`tools::lines_tool`])
     hold: Option<Hold>,
     grabbed: bool,
+    /// Snap shapes for the stroke in progress
+    shape: ShapeHold,
+    /// the last snapped shape, still editable
+    shape_edit: Option<ShapeEdit>,
     stroking: Option<hokusai::Brush>,
     last_ms: Option<u32>,
     /// how the stroke started (a tap paints a dot)
@@ -192,15 +225,75 @@ pub struct Engine {
     painted_ms: Option<u32>,
     /// the pictures (tips, grains) the painter has, by their ids
     tex_ids: std::collections::HashMap<String, u32>,
+    /// the colour the last stroke (or fill, shape…) began with: one of the recent colours
+    /// at the next tick
+    painted_colour: Option<[f32; 4]>,
+    /// the layer style window's layer, and its settings from before it opened
+    style_before: Option<(u32, brush::LayerProps)>,
+}
+
+/// The layer style window and the layer: its style read in when it opens, each change shown
+/// (not a step yet), and when it closes kept as one undo step (or put back: Cancel).
+pub fn layer_style_tick(e: &mut Engine, s: &mut State) {
+    let w = &mut s.dialogs.style;
+    if w.open {
+        let Some(props) = e
+            .painter
+            .layers()
+            .iter()
+            .find(|l| l.id == w.layer)
+            .map(|l| l.props.clone())
+        else {
+            w.open = false;
+            return;
+        };
+        if !w.loaded {
+            w.style = props.style;
+            w.loaded = true;
+            e.style_before = Some((w.layer, props));
+        } else if props.style != w.style {
+            let mut p = props;
+            p.style = w.style;
+            e.painter.set_layer_props(w.layer, p, false);
+        }
+        return;
+    }
+    if let Some((id, before)) = e.style_before.take() {
+        if std::mem::take(&mut w.cancelled) {
+            e.painter.set_layer_props(id, before, false);
+        } else {
+            e.painter.commit_layer_props(id, before);
+        }
+    }
+}
+
+/// The most recent colours kept (the current app's: 12).
+pub const RECENT_COLOURS: usize = 12;
+
+/// A colour painted with, first among the recent ones (`#rrggbb`, as the current app keeps
+/// them).
+pub fn remember_colour(s: &mut State, c: [f32; 4]) {
+    let h = crate::shell::panel::hex_name(c).to_lowercase();
+    let r = &mut s.settings.recent_colours;
+    if r.first() == Some(&h) {
+        return;
+    }
+    r.retain(|x| *x != h);
+    r.insert(0, h);
+    r.truncate(RECENT_COLOURS);
 }
 
 impl Engine {
     pub fn new(width: u32, height: u32) -> Engine {
         Engine {
+            painted_colour: None,
+            style_before: None,
             gpu_link: None,
             gpu_stroke_failed: false,
             hold: None,
             grabbed: false,
+            shape: ShapeHold::default(),
+            shape_edit: None,
             painter: Painter::new(width, height),
             stroking: None,
             last_ms: None,
@@ -310,6 +403,15 @@ impl Engine {
     /// the other tools are [`tools`]'.
     pub fn pointer(&mut self, s: &mut State, phase: Phase, p: Sample) {
         self.frames.gpu.input_at = Some(std::time::Instant::now());
+        // Edit Shape: a press on the last snapped shape's handle drags it
+        if self.edit_shape_pointer(s, phase, (p.x, p.y)) {
+            s.tooling.shape_handles = self
+                .shape_edit
+                .as_ref()
+                .map(|e| quickshape::handles(&e.shape))
+                .unwrap_or_default();
+            return;
+        }
         // a stroke picked up by holding the pen on it: the pen moves it, and puts it down
         if self.grabbed {
             tools::lines_tool::pointer(self, s, phase, (p.x, p.y));
@@ -385,6 +487,12 @@ impl Engine {
                 Phase::Move => self.moved(p.x, p.y, p.pressure, p.tilt, p.ms),
                 Phase::Up => self.up(),
             }
+            // the last snapped shape's handles
+            s.tooling.shape_handles = self
+                .shape_edit
+                .as_ref()
+                .map(|e| quickshape::handles(&e.shape))
+                .unwrap_or_default();
             // a stamp being dragged: where it'll land, shown till the pen lifts
             s.tooling.stamp_view = match &self.stroking {
                 Some(b) if self.painter.stamp() => self.painter.stamp_preview(b),
@@ -423,6 +531,11 @@ impl Engine {
             self.frames.gpu.input_at = Some(std::time::Instant::now());
         }
         let edits = self.painter.edits();
+        // (undo or redo: the shape being edited isn't the last any more)
+        if matches!(a, Action::Undo | Action::Redo) {
+            self.shape_edit = None;
+            s.tooling.shape_handles.clear();
+        }
         let done = match a {
             Action::Undo => return frames::history::undo(self, s),
             Action::Redo => return frames::history::redo(self, s),
@@ -435,6 +548,7 @@ impl Engine {
                     adjusted
                         || matches!(a, Action::Other(n) if crate::shell::palettes::apply(s, n))
                         || files::apply(self, s, a)
+                        || matches!(a, Action::Other(n) if canvas_size::apply_action(self, s, n))
                         || export::apply(self, s, a)
                         || tools::apply(self, s, a)
                         || frames::apply(self, s, a)
@@ -449,20 +563,49 @@ impl Engine {
     /// Once a loop, before drawing: playback and anything else that moves with time.
     /// Returns whether the picture changed.
     pub fn tick(&mut self, s: &mut State, now: std::time::Instant) -> bool {
-        // the pen rested on a stroke long enough: it's picked up
-        let grabbed = match self.hold.take() {
-            Some(h) if now.duration_since(h.since) >= HOLD => self.grab_held(s, h),
-            h => {
-                self.hold = h;
-                false
+        // the undo steps kept, as Settings says; the history as the History panel lists it
+        let want = s.settings.undo_steps as usize;
+        if self.painter.undo_limit() != want {
+            self.painter.set_undo_limit(want);
+        }
+        let (done, undone) = self.painter.history_steps();
+        let name = |(kind, note): (&'static str, u32)| -> String {
+            if strokelog::StrokeLog::is_note(note) {
+                "Stroke".into()
+            } else if lines::Lines::is_note(note) {
+                "Strokes edited".into()
+            } else {
+                kind.into()
             }
         };
+        s.tooling.history_done = done.len();
+        s.tooling.history = done.into_iter().chain(undone).map(name).collect();
+        // the pen rested at the end of a stroke: it snaps to a shape
+        let snapped = match self.shape.rest {
+            Some((t, _))
+                if now.duration_since(t) >= SHAPE_HOLD
+                    && self.stroking.is_some()
+                    && !self.shape.snapped =>
+            {
+                self.snap_shape(s.tooling.shift)
+            }
+            _ => false,
+        };
+        // the pen rested on a stroke long enough: it's picked up
+        let grabbed = snapped
+            | match self.hold.take() {
+                Some(h) if now.duration_since(h.since) >= HOLD => self.grab_held(s, h),
+                h => {
+                    self.hold = h;
+                    false
+                }
+            };
         // other paint landed on editable strokes of plain layers: they'll be plain pixels
+        // (only those strokes, and the older ones under them, become plain pixels: the rest
+        // stay editable)
         let t = self.painter.take_tainted();
-        let mut at = 0;
-        while at + 1 < t.len() {
-            self.lines.tainted.insert(t[at] as u32);
-            at += 2 + 2 * t[at + 1].max(0) as usize;
+        if !t.is_empty() {
+            tools::lines_tool::bake_tainted(self, &t);
         }
         // (changes the interface made in its last pass are steps before anything from the
         // session comes in)
@@ -479,6 +622,10 @@ impl Engine {
         tools::keep_fill(self, s);
         timelapse::tick(self, s);
         tools::lines_tool::tick(self, s);
+        layer_style_tick(self, s);
+        if let Some(c) = self.painted_colour.take() {
+            remember_colour(s, c);
+        }
         let carrying = tools::colour::carry_tick(self, s);
         // a colour drop's Spread slider goes after a while
         if s.tooling.dropped.is_some_and(|d| now >= d.until) {
@@ -503,6 +650,10 @@ impl Engine {
             self.tools.carry.as_ref().map(|_| std::time::Instant::now()),
             s.tooling.dropped.map(|d| d.until),
             self.hold.as_ref().map(|h| h.since + HOLD),
+            self.shape
+                .rest
+                .filter(|_| self.stroking.is_some() && !self.shape.snapped)
+                .map(|(t, _)| t + SHAPE_HOLD),
             files::next_tick_at(self, s),
             export::next_tick_at(self, s),
             sound::next_tick_at(self, s),
@@ -615,6 +766,13 @@ impl Engine {
     /// A stroke's sample (canvas pixels; pressure 0–1; tilt −1–1; the input's time in ms).
     pub fn down(&mut self, s: &State, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {
         frames::catch_up(self, s);
+        // (a tool laying the colour: it's one of the recent colours)
+        if matches!(
+            s.tool,
+            Tool::Brush | Tool::Fill | Tool::Shape | Tool::Gradient | Tool::Pen | Tool::Text
+        ) {
+            self.painted_colour = Some(s.colour);
+        }
         self.keep = self.keep_for(s, x, y);
         let (x, y) = match &self.keep {
             Keep::Along { origin, u } => {
@@ -643,6 +801,8 @@ impl Engine {
             self.start_stroke(s, b, x, y, pressure, tilt, ms);
             return;
         }
+        // the brush's texture (tip, grain, strands…), for an editable stroke too
+        self.style_strokes(s);
         // (the GPU paints the stroke where it can)
         let gpu = self.gpu_paints();
         self.painter.set_gpu_strokes(gpu);
@@ -666,12 +826,20 @@ impl Engine {
             }
             None => {
                 let Some(b) = Engine::brush(s) else { return };
-                self.style_strokes(s);
                 self.painter.begin_stroke();
                 b
             }
         };
         self.start_stroke(s, b, x, y, pressure, tilt, ms);
+        // Snap shapes: the stroke's points kept, for a rest at its end
+        self.shape = ShapeHold {
+            pts: vec![(x, y, pressure)],
+            rest: None,
+            tol: 4.0 / s.view.zoom.max(1e-3),
+            on: s.settings.quick_shape && matches!(s.tool, Tool::Brush | Tool::Eraser),
+            snapped: false,
+            edit: None,
+        };
         // pressed on a stroke that can be picked up: held there, it is ([`Engine::tick`])
         self.hold = None;
         if s.settings.hold_to_move && s.tool == Tool::Brush && !self.no_steady {
@@ -686,6 +854,108 @@ impl Engine {
                 });
             }
         }
+    }
+
+    /// Edit Shape: the pen on the last snapped shape (the Brush). A press on a handle drags
+    /// it (the stroke drawn along the shape as it changes; one step when the pen lifts); a
+    /// press anywhere else ends the editing. Whether this took the pointer.
+    fn edit_shape_pointer(&mut self, s: &mut State, phase: Phase, at: (f32, f32)) -> bool {
+        let Some(ed) = self.shape_edit.as_mut() else {
+            return false;
+        };
+        if s.tool != Tool::Brush {
+            self.shape_edit = None;
+            return false;
+        }
+        match phase {
+            Phase::Down => {
+                let r = 14.0 / s.view.zoom.max(1e-3);
+                let hit = quickshape::handles(&ed.shape)
+                    .iter()
+                    .position(|q| (q.0 - at.0).hypot(q.1 - at.1) <= r);
+                match hit {
+                    Some(i) => {
+                        ed.dragging = Some(i);
+                        true
+                    }
+                    None => {
+                        self.shape_edit = None;
+                        false
+                    }
+                }
+            }
+            Phase::Move => {
+                let Some(i) = ed.dragging else { return false };
+                let next = quickshape::move_handle(&ed.shape, i, at, s.tooling.shift);
+                ed.shape = next.clone();
+                let (layer, id) = (ed.layer, ed.id.clone());
+                tools::lines_tool::reshape_live(self, layer, &id, &next);
+                true
+            }
+            Phase::Up => {
+                if ed.dragging.take().is_none() {
+                    return false;
+                }
+                tools::lines_tool::reshape_end(self);
+                true
+            }
+        }
+    }
+
+    /// Snap shapes: the stroke so far, if it's clearly a line, polyline, triangle, rectangle,
+    /// circle or ellipse, is painted again as that clean shape (the hand-drawn one dropped),
+    /// at its average pressure; the pen's moves then change nothing until it lifts.
+    fn snap_shape(&mut self, perfect: bool) -> bool {
+        self.shape.rest = None;
+        let pts: Vec<(f32, f32)> = self.shape.pts.iter().map(|p| (p.0, p.1)).collect();
+        let Some(shape) = quickshape::recognise(&pts) else {
+            return false;
+        };
+        let n = self.shape.pts.len().max(1) as f32;
+        let pressure = self.shape.pts.iter().map(|p| p.2).sum::<f32>() / n;
+        // (Shift held: its perfect form, a circle, a square, an even triangle, a line at 15°)
+        let mut edit = quickshape::editable(&shape, pressure);
+        if perfect {
+            edit = quickshape::perfect(&edit);
+        }
+        let path = quickshape::resample(&quickshape::shape_path(&edit), 3.0);
+        self.shape.edit = Some(edit.clone());
+        if let Some(r) = &mut self.lines.recording {
+            r.stroke.shape = Some(edit);
+        }
+        let Some(b) = self.stroking.take() else {
+            return false;
+        };
+        self.painter.cancel_stroke();
+        if let Some(link) = &self.gpu_link
+            && let Ok(mut c) = link.comp.try_borrow_mut()
+            && let Some(c) = c.as_mut()
+        {
+            c.drop_dabs();
+        }
+        let again = match &mut self.lines.recording {
+            Some(r) => {
+                r.stroke.pts.clear();
+                let seed = r.stroke.seed;
+                self.painter.begin_line_stroke(seed)
+            }
+            None => self.painter.begin_stroke(),
+        };
+        if !again {
+            return true;
+        }
+        self.gpu_stroke_failed = false;
+        if let Some(c) = &mut self.strokelog.current {
+            c.points.clear();
+        }
+        self.stab.reset(None);
+        self.tap = None;
+        for (x, y) in path {
+            self.stroke_point(&b, x, y, pressure, (0.0, 0.0), 0.008);
+        }
+        self.stroking = Some(b);
+        self.shape.snapped = true;
+        true
     }
 
     /// The pen rested on a stroke: the stroke begun there is dropped (nothing painted, no
@@ -708,6 +978,29 @@ impl Engine {
         self.together.live_out.end(true);
         self.together.live_out.on = false;
         self.grabbed = tools::lines_tool::grab(self, s, h.layer, h.id, h.at);
+        true
+    }
+
+    /// A stroke under way dropped (nothing painted, no step): a second finger made it a
+    /// pinch. Whether there was one.
+    pub fn abandon_stroke(&mut self) -> bool {
+        if self.stroking.is_none() {
+            return false;
+        }
+        self.painter.cancel_stroke();
+        if let Some(link) = &self.gpu_link
+            && let Ok(mut c) = link.comp.try_borrow_mut()
+            && let Some(c) = c.as_mut()
+        {
+            c.drop_dabs();
+        }
+        self.stroking = None;
+        self.tap = None;
+        self.hold = None;
+        self.lines.recording = None;
+        self.strokelog.current = None;
+        self.together.live_out.end(true);
+        self.together.live_out.on = false;
         true
     }
 
@@ -916,6 +1209,10 @@ impl Engine {
         if self.decide(x, y, pressure, tilt, ms) {
             return;
         }
+        // (snapped to a shape: set until the pen lifts)
+        if self.shape.snapped {
+            return;
+        }
         let Some((x, y)) = self.kept(x, y) else {
             return;
         };
@@ -923,6 +1220,17 @@ impl Engine {
             return;
         };
         self.last_ms = Some(ms);
+        // Snap shapes: the point kept; the pen resting starts the wait again from here
+        if self.shape.on {
+            self.shape.pts.push((x, y, pressure));
+            let still = self
+                .shape
+                .rest
+                .is_some_and(|(_, a)| (x - a.0).hypot(y - a.1) < self.shape.tol);
+            if !still {
+                self.shape.rest = Some((std::time::Instant::now(), (x, y)));
+            }
+        }
         if let Some(t) = &mut self.tap
             && ((x - t.x).abs() > 0.5 || (y - t.y).abs() > 0.5)
         {
@@ -1069,6 +1377,8 @@ impl Engine {
             seed,
         );
         stroke.smudge = src.get(BrushSetting::Smudge).base_value > 0.0;
+        // (its texture with it: drawn again, it's textured as it was painted)
+        stroke.texture = brushes::texture(id).for_line();
         stroke.erase = eraser;
         Some((
             b,
@@ -1082,6 +1392,17 @@ impl Engine {
 
     pub fn up(&mut self) {
         self.hold = None;
+        self.shape.rest = None;
+        // a snapped editable stroke stays editable: its shape's handles drag it
+        self.shape_edit = match (self.shape.edit.take(), &self.lines.recording) {
+            (Some(shape), Some(r)) if self.shape.snapped && r.eraser.is_none() => Some(ShapeEdit {
+                layer: r.layer,
+                id: r.stroke.id.clone(),
+                shape,
+                dragging: None,
+            }),
+            _ => None,
+        };
         // (a short stroke that never chose a direction: drawn as it went)
         if self.stroking.is_some() {
             self.release_held();

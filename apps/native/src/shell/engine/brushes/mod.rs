@@ -320,7 +320,57 @@ impl Texture {
     /// wash settles over the whole stroke and a stamp is one picture, which redrawing a few
     /// tiles of a stroke couldn't repeat.
     pub fn pixels_only(&self) -> bool {
-        self.wash.is_some() || self.stamp
+        // (and a tip that turns with the pen: a line stroke's record has no place for it)
+        self.wash.is_some() || self.stamp || self.heading.is_some()
+    }
+
+    /// As a line stroke keeps it (None: plain dabs).
+    pub fn for_line(&self) -> Option<krayumi_together::lines::BrushTexture> {
+        if !self.on() {
+            return None;
+        }
+        Some(krayumi_together::lines::BrushTexture {
+            grain: self.grain.clone(),
+            grain_scale: self.grain_scale as f64,
+            grain_strength: self.grain_strength as f64,
+            tip: self.tip.clone(),
+            dual: self.dual.clone(),
+            dual_size: self.dual_size as f64,
+            dual_scatter: self.dual_scatter as f64,
+            dual_count: self.dual_count as f64,
+            strands: self.strands.filter(|s| s.count >= 2).map(|s| {
+                krayumi_together::lines::BrushStrands {
+                    count: s.count as f64,
+                    spread: s.spread as f64,
+                    wobble: s.wobble as f64,
+                    taper: s.taper as f64,
+                }
+            }),
+        })
+    }
+
+    /// A line stroke's texture as it was painted with (none: plain dabs).
+    pub fn of_line(t: Option<&krayumi_together::lines::BrushTexture>) -> Texture {
+        let Some(t) = t else {
+            return Texture::default();
+        };
+        Texture {
+            grain: t.grain.clone(),
+            grain_scale: t.grain_scale as f32,
+            grain_strength: t.grain_strength as f32,
+            tip: t.tip.clone(),
+            dual: t.dual.clone(),
+            dual_size: t.dual_size as f32,
+            dual_scatter: t.dual_scatter as f32,
+            dual_count: t.dual_count.max(1.0) as u32,
+            strands: t.strands.as_ref().map(|s| Strands {
+                count: s.count as u32,
+                spread: s.spread as f32,
+                wobble: s.wobble as f32,
+                taper: s.taper as f32,
+            }),
+            ..Texture::default()
+        }
     }
 
     /// Whether it changes how strokes look at all.

@@ -168,6 +168,7 @@ enum Asking {
     Import,
     /// a model sheet whose flat colours make a palette
     PalettePicture,
+    Reference,
     /// a font file for texts
     Font,
     /// sound files to add on the frame shown
@@ -199,6 +200,8 @@ type FlatColours = Result<(String, Vec<[u8; 3]>), String>;
 
 /// The panel's "Palette from a picture…": a model sheet's flat colours as a new palette.
 pub const PALETTE_PICTURE: &str = "Palette: from picture";
+/// The Reference tab's Add…: a picture to draw from, kept in the project.
+pub const REF_ADD: &str = "Reference: add";
 
 /// The sheet and settings as last saved (unsaved changes: they differ, or the painter's
 /// history moved).
@@ -510,7 +513,11 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     let item = match a {
         Action::File(item) => item,
         Action::Other(n)
-            if n == PALETTE_PICTURE || n == IMPORT_FONT || n == ADD_SOUND || n == "Film: make" =>
+            if n == PALETTE_PICTURE
+                || n == IMPORT_FONT
+                || n == ADD_SOUND
+                || n == REF_ADD
+                || n == "Film: make" =>
         {
             n
         }
@@ -681,6 +688,23 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 e.files.dialog = Some((Asking::Font, a));
             }
         }
+        REF_ADD => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "A picture to draw from (kept in the project, never in the drawing)"
+                        .into(),
+                    save: false,
+                    name: None,
+                    filters: vec![(
+                        "Pictures".into(),
+                        ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif", "*.bmp"]
+                            .map(String::from)
+                            .to_vec(),
+                    )],
+                });
+                e.files.dialog = Some((Asking::Reference, a));
+            }
+        }
         PALETTE_PICTURE => {
             if e.files.dialog.is_none() && !s.home.shown {
                 let a = dialog::ask(Ask {
@@ -837,7 +861,11 @@ pub fn dropped(e: &mut Engine, s: &mut State, paths: Vec<PathBuf>) -> bool {
             .unwrap_or_default()
     };
     let mut any = false;
-    if let Some(p) = paths.iter().find(|p| ext(p) == "ppstudio") {
+    // (a Photoshop file, dropped, opens as a project too)
+    if let Some(p) = paths
+        .iter()
+        .find(|p| ["ppstudio", "psd", "psb"].contains(&ext(p).as_str()))
+    {
         s.project.note.clear();
         first(e, s, Then::OpenPath(p.clone()));
         return true;
@@ -976,7 +1004,14 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
                     title: "Open a project".into(),
                     save: false,
                     name: None,
-                    filters: vec![(FILTER.into(), vec!["*.ppstudio".into()])],
+                    filters: vec![
+                        (
+                            "Krayumi projects and Photoshop files".into(),
+                            vec!["*.ppstudio".into(), "*.psd".into(), "*.psb".into()],
+                        ),
+                        (FILTER.into(), vec!["*.ppstudio".into()]),
+                        ("Photoshop".into(), vec!["*.psd".into(), "*.psb".into()]),
+                    ],
                 });
                 e.files.dialog = Some((Asking::Open, a));
             }
@@ -1126,7 +1161,129 @@ pub fn open_path(e: &mut Engine, s: &mut State, path: &Path) -> bool {
     open_file(e, s, path, true)
 }
 
+/// Whether a file is a Photoshop document (opened as a new project).
+pub fn is_psd(path: &Path) -> bool {
+    path.extension()
+        .and_then(|x| x.to_str())
+        .is_some_and(|x| x.eq_ignore_ascii_case("psd") || x.eq_ignore_ascii_case("psb"))
+}
+
+/// A Photoshop document as a project (the current app's `psdToDoc`): its size, its layers
+/// (names, opacity, blend, visibility, clipping, masks) and groups, on one frame at the
+/// project's frame rate. Nothing kept: no layers becomes one empty layer to draw on.
+pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Vec<u8>, String> {
+    let app = format!("Krayumi {}", env!("CARGO_PKG_VERSION"));
+    let mut p = ppstudio::Project::new(&app, &save::now_rfc3339(), r.width, r.height, fps.max(1));
+    let mut frame = ppstudio::Frame {
+        cels: Default::default(),
+        hold: 1,
+    };
+    let blank;
+    let layers: Vec<&krayumi_export::psd_read::ReadLayer> = if r.layers.is_empty() {
+        blank = krayumi_export::psd_read::ReadLayer {
+            name: "Layer 1".into(),
+            rgba: vec![0; (r.width * r.height * 4) as usize],
+            opacity: 1.0,
+            blend: "normal".into(),
+            visible: true,
+            clip: false,
+            mask: None,
+            group: 0,
+        };
+        vec![&blank]
+    } else {
+        r.layers.iter().collect()
+    };
+    for (i, l) in layers.iter().enumerate() {
+        let id = i as u32 + 1;
+        let d = format!("D{id}");
+        p.put_drawing(&d, &l.rgba, l.mask.as_deref())
+            .map_err(|e| e.to_string())?;
+        frame.cels.insert(id, d);
+        p.manifest.layers.push(ppstudio::Layer {
+            id,
+            name: l.name.chars().take(60).collect(),
+            visible: l.visible,
+            opacity: l.opacity.clamp(0.0, 1.0),
+            blend: l.blend.clone(),
+            locked: false,
+            alpha_lock: false,
+            // (the bottom layer has nothing under it to clip to)
+            clip: i > 0 && l.clip,
+            imported: false,
+            group: l.group as u32,
+            adjust: None,
+            style: None,
+            text: None,
+            lines: false,
+        });
+    }
+    p.manifest.groups = r
+        .groups
+        .iter()
+        .enumerate()
+        .map(|(i, g)| ppstudio::Group {
+            id: i as u32 + 1,
+            name: g.name.chars().take(60).collect(),
+            visible: g.visible,
+            opacity: g.opacity.clamp(0.0, 1.0),
+        })
+        .collect();
+    p.manifest.active_layer = layers.len() as u32;
+    p.manifest.timeline.frames = vec![frame];
+    let mut out = std::io::Cursor::new(Vec::new());
+    p.write(&mut out).map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
+}
+
+/// Opens a Photoshop document as a new, unsaved project named after it (saving makes a
+/// .ppstudio); what didn't come in as it was is said under the title.
+fn open_psd(e: &mut Engine, s: &mut State, path: &Path) -> bool {
+    let name = stem(path);
+    let read = std::fs::read(path)
+        .map_err(|e| e.to_string())
+        .and_then(|b| krayumi_export::psd_read::read_psd(&b));
+    let made = read.and_then(|r| Ok((psd_project(&r, s.settings.new_fps)?, r.notes)));
+    let (bytes, notes) = match made {
+        Ok(x) => x,
+        Err(err) => {
+            s.project.note = format!("Couldn’t open {name}: {err}");
+            return false;
+        }
+    };
+    match load::open_bytes(e, s, &bytes, None, Instant::now()) {
+        Ok((doc, _)) => {
+            s.project.scene = doc.scene_name.clone();
+            e.files.doc = doc;
+            e.files.last_open = None;
+            // (no file behind it: its drawings are the painter's own, written out when saved)
+            let all: Vec<u32> = e.frames.store.drawings.keys().copied().collect();
+            super::frames::load_drawings(e, &all);
+            let store = &mut e.frames.store;
+            store.drawings.clear();
+            store.origin.clear();
+            store.file.clear();
+            s.project.name = name;
+            s.project.path = None;
+            s.project.recovery = None;
+            super::frames::tick(e, s, Instant::now());
+            mark_saved(e, s);
+            // (not saved anywhere yet: Save asks where)
+            s.project.unsaved = true;
+            s.project.note = notes.join(" ");
+            true
+        }
+        Err(err) => {
+            s.project.note = format!("Couldn’t open {name}: {err}");
+            false
+        }
+    }
+}
+
 fn open_file(e: &mut Engine, s: &mut State, path: &Path, listed: bool) -> bool {
+    if is_psd(path) {
+        return open_psd(e, s, path);
+    }
     match load::open(e, s, path) {
         Ok((doc, times)) => {
             s.project.scene = doc.scene_name.clone();
@@ -1614,6 +1771,18 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 }
                 Err(err) => s.project.note = format!("Couldn’t read that font: {err}"),
             },
+            (Asking::Reference, Some(p)) => {
+                let name = p
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                match std::fs::read(&p) {
+                    Ok(bytes) => match s.tooling.refs.add(&name, bytes) {
+                        Ok(()) => s.project.unsaved = true,
+                        Err(why) => s.project.note = why,
+                    },
+                    Err(err) => s.project.note = format!("Couldn’t read {name}: {err}"),
+                }
+            }
             (Asking::PalettePicture, Some(p)) => {
                 e.files.palette_reading = Some(listing::Pending::start(move || {
                     let (name, w, h, rgba) = read_picture(&p, 4096, 4096)?;

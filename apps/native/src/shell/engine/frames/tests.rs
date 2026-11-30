@@ -1233,3 +1233,115 @@ fn a_new_layer_from_this_is_timed_as_it_with_new_empty_drawings() {
     assert_eq!(s.layers.len(), n);
     assert!(!s.stages.contains_key(&tl));
 }
+
+#[test]
+fn canvas_size_changes_every_frame_the_cameras_and_strokes_and_undoes_in_one_step() {
+    use crate::shell::engine::canvas_size as cs;
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    stroke(&mut e, &mut s, 30.0);
+    go(&mut e, &mut s, 6);
+    stroke(&mut e, &mut s, 90.0);
+    go(&mut e, &mut s, 0);
+    settle(&mut e, &mut s);
+    let (si, ci) = (s.cuts.scene, s.cuts.cut);
+    s.cuts.edit()[si].cuts[ci].camera = Some(cuts::Camera {
+        x: 10.0,
+        y: 20.0,
+        w: 100.0,
+        h: 50.0,
+    });
+    e.tick(&mut s, Instant::now());
+    let layer = e.painter.active_layer();
+    let x0 = crate::shell::engine::tools::lines_tool::strokes_of(&mut e, layer)
+        .first()
+        .map(|st| st.pts[0]);
+    // twice the size, the drawing in the middle
+    let plan = cs::plan_resize((W, H), (2 * W, 2 * H), false, (0.5, 0.5));
+    e.apply(&mut s, &Action::Other(cs::resize_action(&plan)));
+    assert_eq!(
+        (e.painter.width(), e.painter.height()),
+        (2 * W, 2 * H),
+        "{}",
+        s.project.note
+    );
+    let px = |e: &mut Engine, s: &State, y0: u32, y1: u32| {
+        picture(e, s);
+        let w = e.painter.width();
+        e.painter.rgba()[(y0 * w * 4) as usize..(y1 * w * 4) as usize]
+            .chunks(4)
+            .filter(|p| p[0] < 200)
+            .count()
+    };
+    assert!(
+        px(&mut e, &s, 84, 104) > 100,
+        "frame 1's stroke moved down by 64"
+    );
+    assert_eq!(px(&mut e, &s, 20, 40), 0);
+    go(&mut e, &mut s, 6);
+    assert!(
+        px(&mut e, &s, 144, 164) > 100,
+        "frame 7's (it was put away) too"
+    );
+    let cam = s.cuts.scenes[si].cuts[ci].camera.unwrap();
+    assert_eq!((cam.x, cam.y, cam.w, cam.h), (138.0, 84.0, 100.0, 50.0));
+    if let Some(x0) = x0 {
+        go(&mut e, &mut s, 0);
+        let x1 = crate::shell::engine::tools::lines_tool::strokes_of(&mut e, layer)[0].pts[0];
+        assert_eq!(x1, x0 + 128.0, "the editable stroke moved with it");
+    }
+    // one undo: all of it back
+    assert!(e.apply(&mut s, &Action::Undo));
+    e.tick(&mut s, Instant::now());
+    assert_eq!((e.painter.width(), e.painter.height()), (W, H));
+    let cam = s.cuts.scenes[si].cuts[ci].camera.unwrap();
+    assert_eq!((cam.x, cam.y), (10.0, 20.0));
+    go(&mut e, &mut s, 6);
+    assert!(ink(&shown(&mut e, &s), 80, 100) > 100, "frame 7 as it was");
+    if let Some(x0) = x0 {
+        go(&mut e, &mut s, 0);
+        let x1 = crate::shell::engine::tools::lines_tool::strokes_of(&mut e, layer)[0].pts[0];
+        assert_eq!(x1, x0);
+    }
+    assert!(e.apply(&mut s, &Action::Redo));
+    assert_eq!(e.painter.width(), 2 * W);
+    // nothing selected: nothing to crop to
+    e.apply(&mut s, &Action::Other(cs::CROP.into()));
+    assert_eq!(s.project.note, "Select something first.");
+    assert_eq!(e.painter.width(), 2 * W);
+}
+
+#[test]
+fn shift_and_trace_moves_the_onion_skin_until_the_frame_changes() {
+    // (the onion skin is tinted: anything not white)
+    let tinted = |px: &[u8], y0: u32, y1: u32| {
+        px[(y0 * W * 4) as usize..(y1 * W * 4) as usize]
+            .chunks(4)
+            .filter(|p| p[0] < 240 || p[1] < 240 || p[2] < 240)
+            .count()
+    };
+    let (mut e, mut s) = plain();
+    stroke(&mut e, &mut s, 30.0);
+    go(&mut e, &mut s, 6);
+    s.onion = true;
+    (s.settings.onion.before, s.settings.onion.after) = (1, 0);
+    tick(&mut e, &mut s, Instant::now());
+    assert!(
+        tinted(&shown(&mut e, &s), 20, 40) > 100,
+        "the drawing before, under this one"
+    );
+    // the drawings before, 40 px down
+    s.shift.before = [0.0, 40.0, 0.0];
+    let px = shown(&mut e, &s);
+    assert_eq!(tinted(&px, 20, 40), 0, "moved from where it was");
+    assert!(tinted(&px, 60, 80) > 100, "to 40 px lower");
+    // nothing changed in the drawing itself
+    assert!(
+        e.painter
+            .drawing_empty(e.painter.layer_drawing(e.painter.active_layer()))
+    );
+    // another frame: back where they belong
+    go(&mut e, &mut s, 7);
+    tick(&mut e, &mut s, Instant::now());
+    assert!(!s.shift.on());
+}

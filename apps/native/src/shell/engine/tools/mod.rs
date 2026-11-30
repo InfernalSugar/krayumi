@@ -290,6 +290,15 @@ pub struct ToolsUi {
     /// a stamp being dragged out: where each lands (x, y, radius, angle in degrees; its
     /// symmetry copies too), painted once when the pen lifts
     pub stamp_view: Vec<[f32; 4]>,
+    /// Edit Shape: the last snapped shape's handles (its corners, or a circle's middle and
+    /// axes), to drag
+    pub shape_handles: Vec<(f32, f32)>,
+    /// the project's reference pictures and how the one showing is viewed
+    pub refs: crate::shell::refs::Refs,
+    /// the history, oldest first (each step's name), and how many are done (the rest are
+    /// undone, redo brings them back)
+    pub history: Vec<String>,
+    pub history_done: usize,
     /// a text (or line) layer something was about to paint on: asked whether to make it
     /// plain pixels first (its id)
     pub rasterize_ask: Option<u32>,
@@ -300,6 +309,10 @@ impl Default for ToolsUi {
         ToolsUi {
             outline: Vec::new(),
             stamp_view: Vec::new(),
+            shape_handles: Vec::new(),
+            refs: Default::default(),
+            history: Vec::new(),
+            history_done: 0,
             selection: None,
             marquee: None,
             lasso: Vec::new(),

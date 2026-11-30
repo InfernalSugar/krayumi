@@ -833,7 +833,20 @@ fn painting_over_editable_strokes_never_leaves_strokes_the_pixels_dont_follow() 
         "the eraser kept as a mark"
     );
     assert_eq!(ink.iter().filter(|x| !x.erase).count(), 2);
-    assert!(!back.lines.contains_key("D3"));
+    // (the strokes the eraser reached became plain pixels, and the older ones under them;
+    // any it didn't reach stay editable, as in the current app)
+    let had = super::super::lines::split(&made.lines["D3"])
+        .unwrap()
+        .0
+        .len();
+    let left = back
+        .lines
+        .get("D3")
+        .map_or(0, |l| super::super::lines::split(l).unwrap().0.len());
+    assert!(
+        left < had,
+        "the strokes the eraser reached aren't editable ({left} of {had})"
+    );
     assert_eq!(back.lines["D5"], made.lines["D5"]);
     assert_eq!(strokes_not_followed(&back, &b), Vec::<String>::new());
 

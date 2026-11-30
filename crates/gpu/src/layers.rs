@@ -34,7 +34,9 @@ const EMPTY: u32 = u32::MAX;
 /// The frame description's parts (words; see `shaders/layers.wgsl`).
 const LAYERS_AT: usize = 16;
 const ONIONS_AT: usize = 144;
-const DIRTY_AT: usize = 160;
+/// each onion entry's shift: x, y, and the turn's cosine and sine
+const ONION_SHIFTS_AT: usize = 160;
+const DIRTY_AT: usize = 176;
 /// A tile to composite whose prefix (see [`Compositor::set_frame`]) is made again.
 const REBUILD: u32 = 1 << 31;
 /// Layers unchanged for this many frames in a row, from the bottom, are kept composited
@@ -126,6 +128,15 @@ pub struct OnionLayer {
     pub tint: [f32; 3],
     /// 0–255
     pub opacity: u32,
+    /// shift & trace: moved by (x, y) canvas px and turned by degrees about the canvas's
+    /// middle (only how it shows)
+    pub shift: [f32; 3],
+}
+
+impl OnionLayer {
+    fn shifted(&self) -> bool {
+        self.shift != [0.0; 3]
+    }
 }
 
 /// A source's tiles: the slot each tile position is in (or none), and what's in it.
@@ -913,7 +924,7 @@ impl Compositor {
                 && onion
                     .iter()
                     .zip(&self.onion)
-                    .all(|(a, b)| (a.tint, a.opacity) == (b.tint, b.opacity));
+                    .all(|(a, b)| (a.tint, a.opacity, a.shift) == (b.tint, b.opacity, b.shift));
             if !same_onion {
                 self.dirty.fill(true);
                 self.any_dirty = true;
@@ -947,6 +958,9 @@ impl Compositor {
                 )
             }))
             .collect();
+        // (a shifted onion entry shows its tiles elsewhere: any change, every tile again)
+        let shifted = self.onion.iter().any(OnionLayer::shifted);
+        let mut moved_onion = false;
         for (row, layer, src) in lists {
             let slots = src
                 .and_then(|id| self.sources.get(&id))
@@ -957,6 +971,7 @@ impl Compositor {
                     shown[t] = slots[t];
                     self.dirty[t] = true;
                     self.any_dirty = true;
+                    moved_onion |= shifted && layer.is_none();
                     if let Some(l) = layer {
                         changed[l] = true;
                         if l < self.prefix_k {
@@ -965,6 +980,9 @@ impl Compositor {
                     }
                 }
             }
+        }
+        if moved_onion {
+            self.dirty.fill(true);
         }
         if changed.iter().any(|c| *c) {
             self.frames = now;
@@ -1049,6 +1067,12 @@ impl Compositor {
             words[at + 1] = o.tint[1].to_bits();
             words[at + 2] = o.tint[2].to_bits();
             words[at + 3] = (o.opacity.min(255) as f32 / 255.0).to_bits();
+            let at = ONION_SHIFTS_AT + e * 4;
+            let r = o.shift[2].to_radians();
+            words[at] = o.shift[0].to_bits();
+            words[at + 1] = o.shift[1].to_bits();
+            words[at + 2] = r.cos().to_bits();
+            words[at + 3] = r.sin().to_bits();
         }
         // the tables: the slots as `set_frame` left them
         let tables = DIRTY_AT + n;

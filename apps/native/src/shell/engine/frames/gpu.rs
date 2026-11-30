@@ -611,9 +611,10 @@ fn compose(
     if !missing.is_empty() {
         load_drawings(e, &missing);
     }
+    let shifts = super::onion::shifts_of(s, &entries);
     let p = &e.painter;
     let mut onion = Vec::new();
-    for x in entries.chunks(3) {
+    for (x, shift) in entries.chunks(3).zip(shifts) {
         let (d, c, o) = (x[0], x[1], x[2]);
         if !p.has_drawing(d) && !comp.has(drawing_source(d)) {
             continue;
@@ -632,6 +633,7 @@ fn compose(
                 (c & 255) as f32 / 255.0,
             ],
             opacity: o,
+            shift,
         });
     }
     // the adjustment layers' changes, numbered in order

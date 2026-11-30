@@ -10,6 +10,7 @@ version.workspace = true
 serde = { version = "1", features = ["derive"] }
 png = "0.18"
 gif = "0.14"
+miniz_oxide = "0.8"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

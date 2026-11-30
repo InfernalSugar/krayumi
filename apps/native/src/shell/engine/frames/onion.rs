@@ -15,6 +15,73 @@ type Key = (i32, i32);
 /// A drawing's painted tiles, straight-alpha RGBA8, 64 × 64 each.
 type Tiles = Arc<HashMap<Key, Box<[u8]>>>;
 
+/// Shift & trace (the current app's): how far the onion skin's drawings before and after
+/// are moved (x, y canvas px) and turned (degrees, about the canvas's middle), only how they
+/// show, to line a drawing up with its neighbours; which side the controls move; and the
+/// frame it's for (another frame: back where they belong).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Shift {
+    pub before: [f32; 3],
+    pub after: [f32; 3],
+    pub after_side: bool,
+    pub at: (u32, usize, usize),
+    /// its card shows (over the canvas), and where a drag on its pad last was
+    pub open: bool,
+    pub drag: Option<(f32, f32)>,
+}
+
+impl Shift {
+    pub fn on(&self) -> bool {
+        self.before != [0.0; 3] || self.after != [0.0; 3]
+    }
+
+    /// The side the controls move.
+    pub fn side(&mut self) -> &mut [f32; 3] {
+        if self.after_side {
+            &mut self.after
+        } else {
+            &mut self.before
+        }
+    }
+
+    /// Moved (x, y) and turned (degrees) a step: big ones with Shift (the current app's
+    /// nudges: 2 px, or 20; 1°, or 10°).
+    pub fn nudge(&mut self, dx: f32, dy: f32, dr: f32, big: bool) {
+        let k = if big { 10.0 } else { 1.0 };
+        let s = self.side();
+        s[0] += dx * k * 2.0;
+        s[1] += dy * k * 2.0;
+        s[2] += dr * k;
+    }
+
+    pub fn put_back(&mut self) {
+        self.before = [0.0; 3];
+        self.after = [0.0; 3];
+    }
+}
+
+/// Each onion entry's shift ((drawing, colour, opacity) triples): the before colour's
+/// drawings move with the before side, the after colour's with the after side, the rest
+/// (pinned frames, the stage light table) stay.
+pub fn shifts_of(s: &crate::state::State, entries: &[u32]) -> Vec<[f32; 3]> {
+    use crate::settings::Onion as O;
+    let o = &s.settings.onion;
+    let before = O::rgb(&o.before_colour, super::ONION_BEFORE);
+    let after = O::rgb(&o.after_colour, super::ONION_AFTER);
+    entries
+        .chunks(3)
+        .map(|e| {
+            if e[1] == before {
+                s.shift.before
+            } else if e[1] == after {
+                s.shift.after
+            } else {
+                [0.0; 3]
+            }
+        })
+        .collect()
+}
+
 #[derive(Debug, Default)]
 pub struct Onion {
     /// drawings unpacked, by id
@@ -56,6 +123,84 @@ impl Onion {
             .entry(drawing)
             .or_insert_with(|| Arc::new(unpack(&p.drawing_tiles_packed(drawing))))
             .clone()
+    }
+
+    /// As [`Onion::build`], each entry moved and turned as `shifts` say (shift & trace): the
+    /// whole canvas made again, each pixel from where it came from (the nearest).
+    pub fn build_shifted(
+        &mut self,
+        p: &Painter,
+        entries: &[u32],
+        shifts: &[[f32; 3]],
+    ) -> Option<[u32; 4]> {
+        if shifts.iter().all(|s| *s == [0.0; 3]) {
+            return self.build(p, entries);
+        }
+        let (w, h) = (p.width() as usize, p.height() as usize);
+        self.px = vec![0; w * h * 4];
+        let layers: Vec<(Tiles, [f32; 3], f32, [f32; 4])> = entries
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(shifts.iter().chain(std::iter::repeat(&[0.0; 3])))
+            .map(|(&[d, c, o], sh)| {
+                let tint = [
+                    ((c >> 16) & 255) as f32 / 255.0,
+                    ((c >> 8) & 255) as f32 / 255.0,
+                    (c & 255) as f32 / 255.0,
+                ];
+                let r = sh[2].to_radians();
+                (
+                    self.tiles(p, d),
+                    tint,
+                    o.min(255) as f32 / 255.0,
+                    [sh[0], sh[1], r.cos(), r.sin()],
+                )
+            })
+            .collect();
+        let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
+        self.px
+            .par_chunks_mut(w * 4)
+            .enumerate()
+            .for_each(|(y, row)| {
+                for x in 0..w {
+                    let (mut rgb, mut alpha) = ([0f32; 3], 0f32);
+                    for (tiles, tint, op, [dx, dy, co, si]) in &layers {
+                        let qx = x as f32 + 0.5 - cx - dx;
+                        let qy = y as f32 + 0.5 - cy - dy;
+                        let sx = co * qx + si * qy + cx;
+                        let sy = -si * qx + co * qy + cy;
+                        if sx < 0.0 || sy < 0.0 || sx >= w as f32 || sy >= h as f32 {
+                            continue;
+                        }
+                        let (ix, iy) = (sx as usize, sy as usize);
+                        let k = ((ix / TILE) as i32, (iy / TILE) as i32);
+                        let Some(src) = tiles.get(&k) else { continue };
+                        let sa = src[((iy % TILE) * TILE + ix % TILE) * 4 + 3];
+                        if sa == 0 {
+                            continue;
+                        }
+                        let a = sa as f32 / 255.0 * op;
+                        let keep = alpha * (1.0 - a);
+                        let out = a + keep;
+                        for c in 0..3 {
+                            rgb[c] = (tint[c] * a + rgb[c] * keep) / out.max(1e-6);
+                        }
+                        alpha = out;
+                    }
+                    if alpha > 0.0 {
+                        for c in 0..3 {
+                            row[x * 4 + c] = (rgb[c] * 255.0).round() as u8;
+                        }
+                        row[x * 4 + 3] = (alpha * 255.0).round() as u8;
+                    }
+                }
+            });
+        // (every tile: the next build clears them all)
+        let tx = w.div_ceil(TILE) as i32;
+        let ty = h.div_ceil(TILE) as i32;
+        self.touched = (0..ty).flat_map(|y| (0..tx).map(move |x| (x, y))).collect();
+        Some([0, 0, w as u32, h as u32])
     }
 
     /// The onion skin for `entries` ((drawing, colour 0xRRGGBB, opacity 0–255) triples,

@@ -33,7 +33,9 @@ const H_PK: u32 = 7u;
 const REBUILD: u32 = 0x80000000u;
 const LAYERS: u32 = 16u;
 const ONIONS: u32 = 144u;
-const DIRTY: u32 = 160u;
+// each onion entry's shift (shift & trace): x, y, the turn's cosine and sine
+const ONION_SHIFTS: u32 = 160u;
+const DIRTY: u32 = 176u;
 
 fn w(i: u32) -> u32 {
     return frame.words[i];
@@ -299,11 +301,35 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
         var rgb = vec3<f32>(0.0);
         var alpha = 0.0;
         for (var e = 0u; e < no; e++) {
-            let slot = w(onion_table + e * nt + t);
+            // where this pixel comes from in the entry's drawing: here, or (shifted) moved
+            // back and turned back about the canvas's middle
+            let sh = ONION_SHIFTS + e * 4u;
+            let dx = bitcast<f32>(w(sh));
+            let dy = bitcast<f32>(w(sh + 1u));
+            let co = bitcast<f32>(w(sh + 2u));
+            let si = bitcast<f32>(w(sh + 3u));
+            var ts = t;
+            var ii = i;
+            if dx != 0.0 || dy != 0.0 || si != 0.0 || co != 1.0 {
+                let cx = f32(width) * 0.5;
+                let cy = f32(w(H_H)) * 0.5;
+                let qx = f32(x) + 0.5 - cx - dx;
+                let qy = f32(y) + 0.5 - cy - dy;
+                let sx = co * qx + si * qy + cx;
+                let sy = -si * qx + co * qy + cy;
+                if sx < 0.0 || sy < 0.0 || sx >= f32(width) || sy >= f32(w(H_H)) {
+                    continue;
+                }
+                let ix = u32(sx);
+                let iy = u32(sy);
+                ts = (iy / 64u) * tx + ix / 64u;
+                ii = (iy % 64u) * 64u + ix % 64u;
+            }
+            let slot = w(onion_table + e * nt + ts);
             if slot == EMPTY {
                 continue;
             }
-            let q = px(slot, i);
+            let q = px(slot, ii);
             let sa = to8(f32(q.w) / f32(ONE));
             if sa == 0u {
                 continue;

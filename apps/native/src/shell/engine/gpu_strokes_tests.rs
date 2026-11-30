@@ -602,3 +602,422 @@ fn holding_on_a_stroke_moves_it_on_the_gpu() {
     let Some(g) = gpu() else { return };
     hold_and_move(Some(&g));
 }
+
+/// A textured brush (a picture tip and a grain) painting editable strokes: textured as it
+/// paints, its texture kept with the stroke, and drawn again exactly as it was (moving it
+/// redraws it from its record).
+fn textured_editable(gpu: Option<&Rc<Gpu>>) {
+    let id = "studio-dry-gouache";
+    if !brushes::exists(id) {
+        return;
+    }
+    let (mut e, mut s) = engine(gpu);
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, id);
+    s.brush_scale = 3.0;
+    line(&mut e, &s, 60.0, 600.0, 200.0);
+    let layer = e.painter.active_layer();
+    let list = tools::lines_tool::strokes_of(&mut e, layer);
+    assert_eq!(list.len(), 1, "an editable stroke");
+    let t = list[0].texture.as_ref().expect("its texture kept with it");
+    assert!(
+        t.tip.is_some() && t.grain.is_some(),
+        "its tip and grain: {t:?}"
+    );
+    // the same stroke not editable: the same texture, so the same uneven paint
+    let (mut plain, mut ps) = engine(gpu);
+    ps.settings.editable_strokes = 0;
+    brushes::pick(&mut ps, id);
+    ps.brush_scale = 3.0;
+    line(&mut plain, &ps, 60.0, 600.0, 200.0);
+    let grain = |e: &Engine| {
+        let id = e.painter.active_layer();
+        let a: Vec<u16> = e
+            .painter
+            .layer_tiles(id)
+            .into_iter()
+            .flat_map(|(_, px)| px.iter().flatten().map(|p| p[3]).collect::<Vec<_>>())
+            .filter(|&a| a > 0)
+            .collect();
+        // (a plain round brush paints mostly full alpha; a grain leaves many in between)
+        a.iter().filter(|&&a| a < 28000).count() as f32 / a.len().max(1) as f32
+    };
+    let (g1, g2) = (grain(&e), grain(&plain));
+    eprintln!("in-between alpha: editable {g1:.2}, plain {g2:.2}");
+    assert!(g1 > 0.3, "the editable stroke is textured ({g1:.2})");
+    assert!(
+        (g1 - g2).abs() < 0.15,
+        "as textured as a plain stroke ({g1:.2} vs {g2:.2})"
+    );
+    // (the GPU's within a level of the CPU's: a few in a hundred pixels a level off)
+    let painted = e
+        .painter
+        .layer_tiles(layer)
+        .into_iter()
+        .map(|(_, px)| px.iter().flatten().filter(|p| p[3] > 0).count())
+        .sum::<usize>();
+    let diff = tools::lines_tool::redraw_diff(&mut e, layer) as usize;
+    let most = if gpu.is_some() { painted / 20 } else { 0 };
+    assert!(
+        diff <= most,
+        "drawn again it's what was painted ({diff} of {painted} px differ)"
+    );
+}
+
+#[test]
+fn a_textured_brushs_editable_strokes_keep_their_texture() {
+    textured_editable(None);
+}
+
+#[test]
+fn a_textured_brushs_editable_strokes_keep_their_texture_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    textured_editable(Some(&g));
+}
+
+/// Holding the pen on a stroke at (x, y) for longer than the hold: whether it was picked up.
+fn hold_on(e: &mut Engine, s: &mut State, x: f32, y: f32) -> bool {
+    let at = |ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    let t0 = Instant::now();
+    e.pointer(s, Phase::Down, at(5000));
+    e.tick(s, t0 + std::time::Duration::from_millis(600));
+    let picked = s.tooling.line_sel.is_some();
+    e.pointer(s, Phase::Up, at(5600));
+    e.tick(s, Instant::now());
+    picked
+}
+
+/// Paint of another kind over one stroke (the eraser) makes that stroke plain pixels; the
+/// others stay editable: still picked up by holding the pen on them.
+#[test]
+fn erasing_one_stroke_leaves_the_others_editable() {
+    let (mut e, mut s) = engine(None);
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.brush_scale = 4.0;
+    line(&mut e, &s, 60.0, 400.0, 100.0);
+    line(&mut e, &s, 60.0, 400.0, 450.0);
+    let layer = e.painter.active_layer();
+    assert_eq!(tools::lines_tool::strokes_of(&mut e, layer).len(), 2);
+    // a small eraser across the first
+    s.tool = Tool::Eraser;
+    s.brush_scale = 0.5;
+    e.down(&s, 200.0, 60.0, 0.9, (0.0, 0.0), 0);
+    for i in 1..20u32 {
+        e.moved(200.0, 60.0 + i as f32 * 4.0, 0.9, (0.0, 0.0), i * 5);
+    }
+    e.up();
+    e.tick(&mut s, Instant::now());
+    let left = tools::lines_tool::strokes_of(&mut e, layer);
+    assert_eq!(
+        left.len(),
+        1,
+        "the erased stroke became pixels, the other's still a stroke"
+    );
+    s.tool = Tool::Brush;
+    assert!(
+        hold_on(&mut e, &mut s, 230.0, 455.0),
+        "the other is still picked up"
+    );
+    assert!(
+        !hold_on(&mut e, &mut s, 100.0, 102.0),
+        "the erased one isn't"
+    );
+}
+
+/// Snap shapes: a wobbly loop held still at its end becomes a clean circle (its points all
+/// the same distance from its middle); a scribble held still stays as drawn.
+#[test]
+fn a_wobbly_circle_held_at_its_end_snaps_to_a_circle() {
+    let (mut e, mut s) = engine(None);
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    let (cx, cy, r) = (400.0f32, 300.0f32, 150.0f32);
+    let at = |i: u32| {
+        let t = i as f32 / 72.0 * std::f32::consts::TAU;
+        let rr = r + (t * 7.0).sin() * 6.0;
+        (cx + rr * t.cos(), cy + rr * t.sin())
+    };
+    let (x, y) = at(0);
+    e.down(&s, x, y, 0.7, (0.0, 0.0), 0);
+    for i in 1..=72u32 {
+        let (x, y) = at(i);
+        e.moved(x, y, 0.7, (0.0, 0.0), i * 8);
+    }
+    // the pen rests at the end
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    e.up();
+    e.tick(&mut s, Instant::now());
+    let layer = e.painter.active_layer();
+    let list = tools::lines_tool::strokes_of(&mut e, layer);
+    let st = list.last().expect("the stroke");
+    let d: Vec<f32> = st
+        .pts
+        .chunks(6)
+        .map(|p| (p[0] - cx).hypot(p[1] - cy))
+        .collect();
+    let (lo, hi) = d
+        .iter()
+        .fold((f32::MAX, 0.0f32), |a, &v| (a.0.min(v), a.1.max(v)));
+    eprintln!("snapped radius {lo:.1}–{hi:.1} ({} points)", d.len());
+    assert!(hi - lo < 3.0, "a clean circle ({lo:.1}–{hi:.1})");
+}
+
+/// Edit Shape: after a stroke snaps to a rectangle, dragging a corner moves that corner (one
+/// undo step); undo puts it back.
+#[test]
+fn a_snapped_rectangle_s_corner_drags() {
+    let (mut e, mut s) = engine(None);
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    let corners = [
+        (100.0f32, 100.0f32),
+        (500.0, 100.0),
+        (500.0, 350.0),
+        (100.0, 350.0),
+        (100.0, 102.0),
+    ];
+    let pt = |x: f32, y: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.7,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(&mut s, Phase::Down, pt(100.0, 100.0, 0));
+    let mut ms = 0;
+    for w in corners.windows(2) {
+        for k in 1..=20 {
+            let t = k as f32 / 20.0;
+            ms += 8;
+            e.pointer(
+                &mut s,
+                Phase::Move,
+                pt(
+                    w[0].0 + (w[1].0 - w[0].0) * t,
+                    w[0].1 + (w[1].1 - w[0].1) * t,
+                    ms,
+                ),
+            );
+        }
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    e.pointer(&mut s, Phase::Up, pt(100.0, 102.0, ms + 700));
+    e.tick(&mut s, Instant::now());
+    assert_eq!(
+        s.tooling.shape_handles.len(),
+        4,
+        "a rectangle's four corners"
+    );
+    let c = s.tooling.shape_handles[2];
+    // drag the far corner out by (60, 40)
+    e.pointer(&mut s, Phase::Down, pt(c.0, c.1, ms + 800));
+    for k in 1..=6 {
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            pt(
+                c.0 + 10.0 * k as f32,
+                c.1 + 40.0 / 6.0 * k as f32,
+                ms + 800 + k * 8,
+            ),
+        );
+        e.tick(&mut s, Instant::now());
+    }
+    e.pointer(&mut s, Phase::Up, pt(c.0 + 60.0, c.1 + 40.0, ms + 900));
+    e.tick(&mut s, Instant::now());
+    let layer = e.painter.active_layer();
+    let st = tools::lines_tool::strokes_of(&mut e, layer).pop().unwrap();
+    let far = st
+        .pts
+        .chunks(6)
+        .map(|p| (p[0], p[1]))
+        .fold((0.0f32, 0.0f32), |a, p| (a.0.max(p.0), a.1.max(p.1)));
+    assert!(
+        (far.0 - (c.0 + 60.0)).abs() < 4.0 && (far.1 - (c.1 + 40.0)).abs() < 4.0,
+        "the corner moved: {far:?}"
+    );
+    e.apply(&mut s, &crate::state::Action::Undo);
+    let st = tools::lines_tool::strokes_of(&mut e, layer).pop().unwrap();
+    let far = st
+        .pts
+        .chunks(6)
+        .map(|p| (p[0], p[1]))
+        .fold((0.0f32, 0.0f32), |a, p| (a.0.max(p.0), a.1.max(p.1)));
+    assert!(
+        (far.0 - c.0).abs() < 4.0 && (far.1 - c.1).abs() < 4.0,
+        "undo put it back: {far:?}"
+    );
+}
+
+#[test]
+fn the_history_lists_the_steps_and_keeps_as_many_as_set() {
+    let (mut e, mut s) = engine(None);
+    for k in 0..3 {
+        stroke(&mut e, &s, 100.0 + k as f32 * 120.0, false);
+    }
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.tooling.history_done, 3);
+    assert_eq!(s.tooling.history, ["Stroke", "Stroke", "Stroke"]);
+    // a click on the first step: undone back to just after it
+    for _ in 0..2 {
+        e.apply(&mut s, &crate::state::Action::Undo);
+    }
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.tooling.history_done, 1);
+    assert_eq!(
+        s.tooling.history.len(),
+        3,
+        "the undone steps are still listed"
+    );
+    e.apply(&mut s, &crate::state::Action::Redo);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.tooling.history_done, 2);
+    // as many steps as the setting keeps
+    s.settings.undo_steps = 10;
+    for k in 0..14 {
+        stroke(&mut e, &s, 60.0 + (k % 5) as f32 * 100.0, false);
+        e.tick(&mut s, Instant::now());
+    }
+    assert_eq!(s.tooling.history.len(), 10, "{:?}", s.tooling.history);
+    assert_eq!(s.tooling.history_done, 10);
+}
+
+#[test]
+fn a_colour_painted_with_is_first_among_the_recent_ones() {
+    let (mut e, mut s) = engine(None);
+    s.settings.recent_colours = vec!["#00ff00".into()];
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    stroke(&mut e, &s, 100.0, false);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.settings.recent_colours, ["#ff0000", "#00ff00"]);
+    // again: not twice
+    stroke(&mut e, &s, 200.0, false);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.settings.recent_colours.len(), 2);
+    // the eraser's isn't a colour painted with
+    s.colour = [0.0, 0.0, 1.0, 1.0];
+    s.tool = Tool::Eraser;
+    stroke(&mut e, &s, 300.0, false);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.settings.recent_colours[0], "#ff0000");
+}
+
+#[test]
+fn an_adjustment_layer_is_made_changed_and_kept_as_one_step() {
+    use super::adjust::{APPLY, CANCEL, CHANGE_LAYER, NEW_LAYER};
+    let (mut e, mut s) = engine(None);
+    let other = |e: &mut Engine, s: &mut State, n: &str| {
+        e.apply(s, &crate::state::Action::Other(n.into()));
+        e.tick(s, Instant::now());
+    };
+    let n0 = e.painter.layers().len();
+    other(&mut e, &mut s, NEW_LAYER);
+    assert_eq!(e.painter.layers().len(), n0 + 1);
+    let id = s
+        .adjust
+        .as_ref()
+        .and_then(|u| u.layer)
+        .expect("the panel on it");
+    s.adjust.as_mut().unwrap().hue = 90.0;
+    e.tick(&mut s, Instant::now());
+    let hue = |e: &Engine| {
+        e.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == id)
+            .and_then(|l| l.props.adjust.as_ref().map(|a| a.hue))
+    };
+    assert_eq!(hue(&e), Some(90.0), "shown as it changes");
+    other(&mut e, &mut s, APPLY);
+    assert!(s.adjust.is_none());
+    assert_eq!(hue(&e), Some(90.0));
+    // opened again: as it was kept
+    s.active_layer = s.sheet.tracks.iter().position(|t| t.layer == id).unwrap();
+    other(&mut e, &mut s, CHANGE_LAYER);
+    assert_eq!(
+        s.adjust.as_ref().map(|u| (u.layer, u.hue)),
+        Some((Some(id), 90.0))
+    );
+    s.adjust.as_mut().unwrap().hue = -40.0;
+    e.tick(&mut s, Instant::now());
+    assert_eq!(hue(&e), Some(-40.0));
+    other(&mut e, &mut s, CANCEL);
+    assert_eq!(hue(&e), Some(90.0), "Cancel puts it back");
+    // one undo: made and set, gone together
+    e.apply(&mut s, &crate::state::Action::Undo);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(e.painter.layers().len(), n0);
+    // a new one cancelled: no layer, nothing to undo for it
+    other(&mut e, &mut s, NEW_LAYER);
+    assert_eq!(e.painter.layers().len(), n0 + 1);
+    other(&mut e, &mut s, CANCEL);
+    assert_eq!(e.painter.layers().len(), n0);
+}
+
+#[test]
+fn a_layer_style_shows_as_it_changes_and_is_one_undo_step() {
+    let (mut e, mut s) = engine(None);
+    let id = e.painter.active_layer();
+    let style = |e: &Engine| {
+        e.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == id)
+            .unwrap()
+            .props
+            .style
+    };
+    s.dialogs.style.show(id, "Layer 1");
+    e.tick(&mut s, Instant::now());
+    assert!(s.dialogs.style.loaded);
+    s.dialogs.style.style.stroke.on = true;
+    s.dialogs.style.style.stroke.size = 12.0;
+    e.tick(&mut s, Instant::now());
+    assert!(style(&e).stroke.on, "shown at once");
+    s.dialogs.style.open = false;
+    e.tick(&mut s, Instant::now());
+    assert!(style(&e).stroke.on, "kept");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert!(!style(&e).stroke.on, "one undo step");
+    // Cancel: back as it was, nothing to undo
+    s.dialogs.style.show(id, "Layer 1");
+    e.tick(&mut s, Instant::now());
+    s.dialogs.style.style.glow.on = true;
+    e.tick(&mut s, Instant::now());
+    assert!(style(&e).glow.on);
+    s.dialogs.style.open = false;
+    s.dialogs.style.cancelled = true;
+    e.tick(&mut s, Instant::now());
+    assert!(!style(&e).glow.on, "put back");
+}
+
+#[test]
+fn a_stroke_dropped_for_a_pinch_paints_nothing_and_makes_no_step() {
+    let (mut e, s) = engine(None);
+    let before = e.painter.rgba().to_vec();
+    let steps = e.painter.history_steps().0.len();
+    e.down(&s, 100.0, 100.0, 0.8, (0.0, 0.0), 0);
+    for i in 1..20 {
+        e.moved(100.0 + i as f32 * 8.0, 100.0, 0.8, (0.0, 0.0), i * 8);
+    }
+    assert!(e.is_stroking());
+    assert!(e.abandon_stroke());
+    assert!(!e.is_stroking());
+    e.painter.flush();
+    assert_eq!(e.painter.rgba(), &before[..], "nothing painted");
+    assert_eq!(e.painter.history_steps().0.len(), steps, "no step");
+    assert!(!e.abandon_stroke(), "none under way");
+}

@@ -19,7 +19,7 @@ mod demo;
 pub mod gpu;
 mod held;
 pub mod history;
-mod onion;
+pub mod onion;
 pub mod sheet;
 pub mod store;
 mod thumbs;
@@ -228,6 +228,8 @@ pub struct Frames {
     showed: bool,
     /// the onion skin: its drawings, its picture, the picture with it underneath
     onion_key: Vec<u32>,
+    /// and each one's shift (shift & trace) then
+    onion_shifts: Vec<[f32; 3]>,
     onion: onion::Onion,
     out: Vec<u8>,
     onion_shown: bool,
@@ -2117,6 +2119,12 @@ fn masks_due(e: &Engine, s: &State) -> bool {
 
 /// Playback and the rest that moves with time. Returns whether the interface changed.
 pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
+    // shift & trace: another frame, and the drawings are back where they belong
+    let here = (s.frame, s.cuts.scene, s.cuts.cut);
+    if s.shift.at != here {
+        s.shift.at = here;
+        s.shift.put_back();
+    }
     if idle(e, s) {
         return false;
     }
@@ -2658,10 +2666,13 @@ pub fn picture<'a>(e: &'a mut Engine, s: &State) -> Option<(&'a [u8], [u32; 4])>
         return d.map(|r| (e.painter.rgba(), [r.x, r.y, r.w, r.h]));
     }
     let mut rect = d.map(|r| [r.x, r.y, r.w, r.h]);
-    if entries != f.onion_key || f.onion.px.is_empty() {
+    // (shift & trace: where each entry shows is part of what it is)
+    let shifts = onion::shifts_of(s, &entries);
+    if entries != f.onion_key || f.onion.px.is_empty() || shifts != f.onion_shifts {
         // only where the onion skin was or is now changes (and where the painter did)
-        let changed = f.onion.build(&e.painter, &entries);
+        let changed = f.onion.build_shifted(&e.painter, &entries, &shifts);
         f.onion_key = entries;
+        f.onion_shifts = shifts;
         rect = onion::union(rect, changed);
     }
     if !f.onion_shown || full || f.out.len() != (w * h * 4) as usize {

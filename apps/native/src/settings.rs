@@ -219,10 +219,26 @@ pub struct Settings {
     pub editable_strokes: u32,
     /// holding the pen still on a stroke picks it up, to move it
     pub hold_to_move: bool,
+    /// holding the pen still at the end of a stroke snaps it to the shape it was trying to
+    /// be (a line, a circle, a rectangle…: the current app's Snap shapes)
+    pub quick_shape: bool,
+    /// undo steps kept (the current app's `undoSteps`, 10–500)
+    pub undo_steps: u32,
+    /// the panels shown or folded away, and their sizes (the current app's `layout`)
+    pub layout: Layout,
+    /// what one finger does on a touch screen: "auto" (draws until a pen is used, then moves
+    /// the view), "draw" or "move" (the current app's `fingers`)
+    pub fingers: String,
+    /// a two-finger tap undoes, a three-finger tap redoes (`tapGestures`)
+    pub tap_gestures: bool,
+    /// the keyboard shortcuts, by action (the current app's `keys`: `shell/shortcuts.rs`)
+    pub keys: std::collections::BTreeMap<String, String>,
     pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
     /// the picker's favourite brushes, and those picked lately (newest first)
     pub favourite_brushes: Vec<String>,
     pub recent_brushes: Vec<String>,
+    /// the colours painted with lately, newest first (`#rrggbb`, 12 at most)
+    pub recent_colours: Vec<String>,
     /// how often unsaved work is copied for recovery, seconds (0 = never)
     pub autosave_seconds: u32,
     /// earlier versions kept per project (0 = none)
@@ -269,9 +285,16 @@ impl Default for Settings {
             per_brush_size: false,
             editable_strokes: 200,
             hold_to_move: true,
+            quick_shape: true,
+            undo_steps: 60,
+            layout: Layout::default(),
+            fingers: "auto".into(),
+            tap_gestures: true,
+            keys: crate::shell::shortcuts::defaults(),
             brush_sizes: Default::default(),
             favourite_brushes: Vec::new(),
             recent_brushes: Vec::new(),
+            recent_colours: Vec::new(),
             autosave_seconds: 20,
             versions_kept: 20,
             share_name: String::new(),
@@ -296,6 +319,65 @@ fn nearest<T: Copy + Into<f64>>(v: T, choices: &[T]) -> T {
             (a - x).abs().total_cmp(&(b - x).abs())
         })
         .unwrap_or(&v)
+}
+
+/// The studio's layout (the current app's `StudioLayout`): which bars show (the panel on the
+/// side, the timeline at the bottom, the tool column), the panel's width and the timeline's
+/// height (0: as tall as it needs). (`options` and `context` are the current app's: kept.)
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Layout {
+    pub options: bool,
+    pub context: bool,
+    pub bottom: bool,
+    pub dock: bool,
+    pub rail: bool,
+    pub bottom_height: u32,
+    pub dock_width: u32,
+}
+
+/// What the panel's width and the timeline's height may be dragged to (the current app's).
+pub const DOCK_WIDTHS: (u32, u32) = (260, 640);
+pub const BOTTOM_HEIGHTS: (u32, u32) = (120, 640);
+
+impl Default for Layout {
+    fn default() -> Self {
+        Layout {
+            options: true,
+            context: true,
+            bottom: true,
+            dock: true,
+            rail: true,
+            bottom_height: 0,
+            // (this app's panel, as its design has it)
+            dock_width: 312,
+        }
+    }
+}
+
+impl Layout {
+    pub fn clean(mut self) -> Layout {
+        self.dock_width = self.dock_width.clamp(DOCK_WIDTHS.0, DOCK_WIDTHS.1);
+        if self.bottom_height != 0 {
+            self.bottom_height = self.bottom_height.clamp(BOTTOM_HEIGHTS.0, BOTTOM_HEIGHTS.1);
+        }
+        self
+    }
+}
+
+/// `#rrggbb` (or without the `#`) as 0–1 RGB.
+pub fn parse_hex(v: &str) -> Option<[f32; 3]> {
+    let v = v.trim();
+    let v = v.strip_prefix('#').unwrap_or(v);
+    if v.len() != 6 || !v.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let n = u32::from_str_radix(v, 16).ok()?;
+    Some([
+        ((n >> 16) & 255) as f32 / 255.0,
+        ((n >> 8) & 255) as f32 / 255.0,
+        (n & 255) as f32 / 255.0,
+    ])
 }
 
 impl Settings {
@@ -339,6 +421,14 @@ impl Settings {
             o.layers = "active".into();
         }
         self.editable_strokes = self.editable_strokes.min(2000);
+        self.undo_steps = self.undo_steps.clamp(10, 500);
+        self.layout = self.layout.clean();
+        if !["auto", "draw", "move"].contains(&self.fingers.as_str()) {
+            self.fingers = "auto".into();
+        }
+        self.recent_colours.retain(|c| parse_hex(c).is_some());
+        self.recent_colours.truncate(12);
+        self.keys = crate::shell::shortcuts::clean(&self.keys);
         // (an old top of 6.06× is the new top, as the current app moves it)
         self.max_brush_size = if self.max_brush_size == 6.06 {
             br::SIZE_TOP

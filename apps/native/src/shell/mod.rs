@@ -7,24 +7,31 @@
 pub mod adjust_ui;
 pub mod brushes_ui;
 pub mod canvas;
+pub mod creator;
 pub mod dialog;
 pub mod dialogs;
 pub mod engine;
 pub mod export_ui;
 pub mod film_ui;
 pub mod header;
+pub mod history_ui;
 pub mod home;
 pub mod kit;
 pub mod layout;
 pub mod lipsync_ui;
 pub mod palettes;
 pub mod panel;
+pub mod refs;
 pub mod scenes_ui;
 #[cfg(test)]
 mod screens_tests;
+pub mod shift_ui;
+pub mod shortcuts;
 pub mod strips;
+pub mod style_ui;
 pub mod together_ui;
 pub mod tools;
+pub mod touch;
 pub mod update_ui;
 pub mod view;
 
@@ -33,6 +40,88 @@ use krayumi_ui::ui::{Frame, Rect, Ui};
 
 use crate::shell::engine::files;
 use crate::state::State;
+
+/// The panel's and the timeline's edges (towards the canvas): a drag there resizes them (the
+/// current app's), within [`crate::settings::DOCK_WIDTHS`] and `BOTTOM_HEIGHTS`.
+fn edges(f: &mut Frame, r: &layout::Regions, s: &mut State) {
+    use crate::settings::{BOTTOM_HEIGHTS, DOCK_WIDTHS};
+    use krayumi_ui::ui::id;
+    let t = f.theme();
+    let p = f.pointer();
+    let left = s.settings.left_handed;
+    let mut zones = Vec::new();
+    if r.panel.w > 0.0 {
+        // (the gap between the canvas and the panel)
+        let x = if left {
+            r.panel.right()
+        } else {
+            r.panel.x - layout::GAP
+        };
+        zones.push((0u8, Rect::new(x, r.panel.y, layout::GAP, r.panel.h)));
+    }
+    if r.strip.h > 0.0 && s.workspace == crate::state::Workspace::Animate {
+        zones.push((
+            1u8,
+            Rect::new(r.strip.x, r.strip.y - layout::GAP, r.strip.w, layout::GAP),
+        ));
+    }
+    for (what, z) in zones {
+        let res = f.interact(id(&format!("shell/edge/{what}")), z);
+        let l = &mut s.settings.layout;
+        if res.held && p.down {
+            let (from, size) = *s.panel.edge.get_or_insert(if what == 0 {
+                (p.x, l.dock_width as f32)
+            } else {
+                (
+                    p.y,
+                    if l.bottom_height > 0 {
+                        l.bottom_height as f32
+                    } else {
+                        r.strip.h
+                    },
+                )
+            });
+            if what == 0 {
+                let d = if left { p.x - from } else { from - p.x };
+                l.dock_width = (size + d)
+                    .round()
+                    .clamp(DOCK_WIDTHS.0 as f32, DOCK_WIDTHS.1 as f32)
+                    as u32;
+            } else {
+                l.bottom_height = (size + from - p.y)
+                    .round()
+                    .clamp(BOTTOM_HEIGHTS.0 as f32, BOTTOM_HEIGHTS.1 as f32)
+                    as u32;
+            }
+        } else if res.hovered || res.held {
+            s.panel.edge = None;
+        }
+        if res.hovered || res.held {
+            // a grip in the gap
+            let g = if what == 0 {
+                Rect::new(z.x + z.w / 2.0 - 2.0, z.y + z.h / 2.0 - 24.0, 4.0, 48.0)
+            } else {
+                Rect::new(z.x + z.w / 2.0 - 24.0, z.y + z.h / 2.0 - 2.0, 48.0, 4.0)
+            };
+            f.put(
+                krayumi_gpu::Quad::rect(g.x, g.y, g.w, g.h, krayumi_ui::theme::alpha(t.ink, 0.35))
+                    .radius(2.0),
+            );
+            f.tooltip(
+                id(&format!("shell/edge/{what}")),
+                if what == 0 {
+                    "Drag to make the panel wider or narrower"
+                } else {
+                    "Drag to make the timeline taller or shorter"
+                },
+                z,
+            );
+        }
+    }
+    if !p.down {
+        s.panel.edge = None;
+    }
+}
 
 /// One pass of the whole shell. Returns the quad index the canvas goes in front of, and the
 /// canvas's rectangle (logical pixels) inside its card.
@@ -46,7 +135,13 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         update_ui::card(f, win, s);
         return (f.mark(), Rect::default());
     }
-    let r = layout::regions_for(width, height, s.workspace, s.settings.left_handed);
+    let r = layout::regions_with(
+        width,
+        height,
+        s.workspace,
+        s.settings.left_handed,
+        &s.settings.layout,
+    );
     header::build(f, r.header, s);
     if let Some(tr) = r.tools {
         tools::build(f, tr, s);
@@ -63,10 +158,16 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // (the Adjust panel's keys before the canvas tools': Escape puts the adjustment back)
     adjust_ui::keys(f, s);
     canvas::overlays(f, r.canvas, s);
+    shift_ui::build(f, r.canvas, s);
     adjust_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
-    panel::build(f, r.panel, s);
-    strips::build(f, r.strip, s);
+    if r.panel.w > 0.0 {
+        panel::build(f, r.panel, s);
+    }
+    if r.strip.h > 0.0 {
+        strips::build(f, r.strip, s);
+    }
+    edges(f, &r, s);
     export_ui::build(f, s);
     lipsync_ui::build(f, win, s);
     film_ui::build(f, win, s);
@@ -616,6 +717,11 @@ fn to_shell(ev: krayumi_window::InputEvent, k: f64) -> krayumi_window::InputEven
             p.sample.y /= k;
             InputEvent::Pen(p)
         }
+        InputEvent::Touch(mut t) => {
+            t.x /= k;
+            t.y /= k;
+            InputEvent::Touch(t)
+        }
         other => other,
     }
 }
@@ -774,6 +880,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let (mut dirty, mut canvas_dirty) = (true, false);
     // what a held button or pen is doing; Space and Shift held
     let mut drag = Drag::None;
+    // the touch screen's fingers
+    let mut touches = touch::Touches::default();
     let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
     // R held: flipping (let go: back)
     let mut flip_held = false;
@@ -880,8 +988,63 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         // (a macro: it's read again just before drawing, below)
         macro_rules! read_input {
             () => {
+                // (a touch screen's fingers: one is the pointer, two the view, taps undo)
+                let mut items: Vec<Result<InputEvent, touch::Out>> = Vec::new();
                 for ev in win.take_input() {
-                    let ev = to_shell(ev, s.settings.ui_scale as f64);
+                    match to_shell(ev, s.settings.ui_scale as f64) {
+                        InputEvent::Touch(t) => {
+                            let fingers = touch::Fingers::of(&s.settings.fingers);
+                            for o in touches.feed(t, fingers, s.settings.tap_gestures) {
+                                items.push(match o {
+                                    touch::Out::Pointer(p) => Ok(InputEvent::Pointer(p)),
+                                    other => Err(other),
+                                });
+                            }
+                        }
+                        ev => {
+                            if matches!(ev, InputEvent::Pen(_)) {
+                                touches.pen_seen = true;
+                            }
+                            items.push(Ok(ev));
+                        }
+                    }
+                }
+                for item in items {
+                    let ev = match item {
+                        Ok(ev) => ev,
+                        Err(g) => {
+                            dirty = true;
+                            last_input = std::time::Instant::now();
+                            ui.active();
+                            match g {
+                                touch::Out::View {
+                                    at,
+                                    pan,
+                                    zoom,
+                                    turn,
+                                } => {
+                                    s.view.pan_by(pan.0, pan.1);
+                                    s.view.zoom_at(cr, at, zoom);
+                                    s.view.rotate_about(cr, at, turn);
+                                    view_moved = true;
+                                }
+                                touch::Out::Drop => {
+                                    if matches!(drag, Drag::Engine) {
+                                        if let Some(e) = &mut eng {
+                                            e.abandon_stroke();
+                                        }
+                                        drag = Drag::None;
+                                    } else {
+                                        ui.pointer_left();
+                                    }
+                                }
+                                touch::Out::Undo => s.actions.push(Action::Undo),
+                                touch::Out::Redo => s.actions.push(Action::Redo),
+                                touch::Out::Pointer(_) => {}
+                            }
+                            continue;
+                        }
+                    };
                     dirty = true;
                     let t = match &ev {
                         InputEvent::Pointer(
@@ -1171,8 +1334,26 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 }
                             }
                         }
-                        InputEvent::Key(k) => {
-                            if k.name == "space" && !ui.typing() {
+                        InputEvent::Key(mut k) => {
+                            // Settings' shortcut being changed, and the keymap
+                            match shortcuts::route(
+                                &mut s,
+                                ui.typing(),
+                                &k.name,
+                                k.pressed,
+                                (k.mods.ctrl, k.mods.shift, k.mods.alt),
+                            ) {
+                                shortcuts::Routed::Gone => continue,
+                                shortcuts::Routed::As(e) => {
+                                    k.name = e.name.into();
+                                    k.mods.ctrl = e.ctrl;
+                                    k.mods.shift = e.shift;
+                                    k.mods.alt = e.alt;
+                                    k.text = None;
+                                }
+                                shortcuts::Routed::Same => {}
+                            }
+                            if k.name == "space" && !ui.typing() && !(k.pressed && k.mods.shift) {
                                 space = k.pressed;
                             }
                             if k.name.starts_with("Shift") {
@@ -1438,6 +1619,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             dirty = true;
         }
         if std::mem::take(&mut s.quit_now) {
+            eprintln!("krayumi: quitting");
             win.close();
             // (closing to start the new version: it starts as this one leaves)
             if s.update.restarting {

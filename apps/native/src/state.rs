@@ -213,6 +213,8 @@ pub struct State {
     pub fps: u32,
     pub playing: bool,
     pub onion: bool,
+    /// shift & trace: the onion skin's drawings moved to line them up (only how they show)
+    pub shift: crate::shell::engine::frames::onion::Shift,
     /// frames pinned to the light table, and the scene and cut they're in (a view's, as the
     /// current app keeps them: another cut lets them go)
     pub pins: Vec<u32>,
@@ -429,6 +431,7 @@ impl State {
             fps: 24,
             playing: false,
             onion: true,
+            shift: Default::default(),
             pins: Vec::new(),
             pins_in: (0, 0),
             stages: Default::default(),

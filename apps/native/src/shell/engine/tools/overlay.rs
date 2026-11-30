@@ -310,6 +310,10 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             let pts = [to((x0, y0)), to((x1, y0)), to((x1, y1)), to((x0, y1))];
             pen.path(&pts, true, 1.5, DARK, true);
         }
+        // Edit Shape: the last snapped shape's handles
+        for q in &s.tooling.shape_handles {
+            pen.handle(to(*q), true);
+        }
         // a stamp being dragged out: its box (sized and turned by the drag), the way it faces
         for &[x, y, r, a] in &s.tooling.stamp_view {
             let (c, sn) = (a.to_radians().cos(), a.to_radians().sin());
@@ -724,10 +728,10 @@ fn keys(f: &mut Frame, s: &mut State) {
     {
         push(s, "Transform: commit");
     }
-    if f.take_key("l", false) {
+    if f.take_plain_key("l") {
         s.tool = Tool::Lasso;
     }
-    if f.take_key("u", false) {
+    if f.take_plain_key("u") {
         if s.tool == Tool::Shape {
             s.tooling.shape_kind = s.tooling.shape_kind.next();
         } else {

@@ -235,6 +235,9 @@ type Snapshot = HashMap<TileKey, Option<Box<TilePixels>>>;
 /// Undo steps kept unless the app asks for another number (see [`Painter::set_undo_limit`]).
 pub const UNDO_LIMIT: usize = 60;
 /// The fewest and most undo steps the app may ask for.
+/// A step in the history: what kind it is, and the app's note on it.
+pub type Step = (&'static str, u32);
+
 pub const UNDO_LIMIT_RANGE: std::ops::RangeInclusive<usize> = 10..=500;
 
 /// Tile surface that can snapshot the tiles a stroke touches.
@@ -988,6 +991,9 @@ pub struct Painter {
     redo: Vec<Edit>,
     /// undo steps kept (the oldest go past it)
     undo_limit: usize,
+    /// The oldest step the last one pushed out (kept back in if those two are joined, so a
+    /// step done in two parts doesn't cost one more).
+    dropped: Option<Edit>,
     /// counts changes to the history (new edits, undo, redo)
     edits: u64,
     /// the last selection fill, while it's still the latest edit (`edits` then)
@@ -1098,6 +1104,7 @@ impl Painter {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_limit: UNDO_LIMIT,
+            dropped: None,
             edits: 0,
             sel_fill_at: None,
             cels: Cels::default(),
@@ -2779,9 +2786,7 @@ impl Painter {
         self.tag_drawings(&mut e);
         self.note_edited(&e);
         self.undo.push(e);
-        if self.undo.len() > self.undo_limit {
-            self.undo.remove(0);
-        }
+        self.dropped = (self.undo.len() > self.undo_limit).then(|| self.undo.remove(0));
         self.redo.clear();
     }
 
@@ -3187,6 +3192,17 @@ impl Painter {
         self.redo.last().map_or_else(Vec::new, edit_notes)
     }
 
+    /// The history, for a History panel: each step undo goes back over (oldest first), then
+    /// each redo goes forward over (the next first): what kind of change it is, and the app's
+    /// note on it (0: none).
+    pub fn history_steps(&self) -> (Vec<Step>, Vec<Step>) {
+        let one = |e: &Edit| (edit_kind(e), edit_note(e));
+        (
+            self.undo.iter().map(one).collect(),
+            self.redo.iter().rev().map(one).collect(),
+        )
+    }
+
     /// The app's step the next undo / redo goes back over (0: none).
     pub fn undo_note(&self) -> u32 {
         self.undo.last().map_or(0, edit_note)
@@ -3203,6 +3219,10 @@ impl Painter {
         let older = self.undo.pop().unwrap();
         // undoing: the newer one first
         self.undo.push(Edit::Batch(vec![newer, older]));
+        // the step the newer one pushed out has room again
+        if let Some(d) = self.dropped.take() {
+            self.undo.insert(0, d);
+        }
         self.edits += 1;
         true
     }
@@ -4918,6 +4938,7 @@ impl Painter {
         self.undo_limit = n.clamp(*UNDO_LIMIT_RANGE.start(), *UNDO_LIMIT_RANGE.end());
         let over = self.undo.len().saturating_sub(self.undo_limit);
         self.undo.drain(..over);
+        self.dropped = None;
     }
 
     pub fn undo_limit(&self) -> usize {
@@ -4927,6 +4948,7 @@ impl Painter {
     /// Forget the undo/redo history (e.g. after setting up starter layers,
     /// so the first undo doesn't take the setup apart).
     pub fn clear_history(&mut self) {
+        self.dropped = None;
         self.undo.clear();
         self.redo.clear();
     }
@@ -5613,6 +5635,7 @@ impl Painter {
     }
 
     pub fn undo(&mut self) -> bool {
+        self.dropped = None;
         self.adjust_cancel();
         if self.line_redraw.is_some() || self.line_pending.is_some() {
             // undo while moving lines just cancels the move
@@ -5644,6 +5667,7 @@ impl Painter {
     }
 
     pub fn redo(&mut self) -> bool {
+        self.dropped = None;
         self.adjust_cancel();
         if self.text_editing.is_some() || self.line_redraw.is_some() || self.line_pending.is_some()
         {
@@ -6642,6 +6666,42 @@ fn edit_notes(e: &Edit) -> Vec<u32> {
         Edit::Note(id) => vec![*id],
         Edit::Batch(list) => list.iter().flat_map(edit_notes).collect(),
         _ => Vec::new(),
+    }
+}
+
+/// What kind of change an undo step is (the most telling part of a batch).
+fn edit_kind(e: &Edit) -> &'static str {
+    match e {
+        Edit::Tiles { mask: true, .. } | Edit::SetMask { .. } => "Mask",
+        Edit::Tiles { .. } => "Paint",
+        Edit::Groups(_) | Edit::Member { .. } => "Group",
+        Edit::Insert { .. } => "New layer",
+        Edit::Remove { .. } => "Delete layer",
+        Edit::Move { .. } => "Move layer",
+        Edit::Props { .. } => "Layer settings",
+        Edit::Canvas { .. } => "Canvas size",
+        Edit::Base { .. } => "Editable strokes",
+        Edit::Note(_) => "Timeline",
+        Edit::Batch(list) => {
+            const ORDER: [&str; 10] = [
+                "Canvas size",
+                "Delete layer",
+                "New layer",
+                "Move layer",
+                "Group",
+                "Mask",
+                "Paint",
+                "Layer settings",
+                "Editable strokes",
+                "Timeline",
+            ];
+            let kinds: Vec<&'static str> = list.iter().map(edit_kind).collect();
+            ORDER
+                .iter()
+                .find(|k| kinds.contains(k))
+                .copied()
+                .unwrap_or("Change")
+        }
     }
 }
 

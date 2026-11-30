@@ -68,6 +68,12 @@ pub struct PanelState {
     pub opacity: f32,
     /// the brush library's picker (`shell/brushes_ui.rs`)
     pub picker: crate::shell::brushes_ui::Picker,
+    /// the tab Alt+R goes back to from the Reference tab
+    pub before_reference: usize,
+    /// the hex field's text (the colour's own while it isn't being typed in)
+    pub hex: String,
+    /// a drag on the panel's or the timeline's edge: where it began, and the size then
+    pub edge: Option<(f32, f32)>,
     /// the colour field's hue, degrees (kept while the colour is a grey, which has none)
     pub hue: f32,
     /// the colour panel's harmony (of `palettes::HARMONIES`)
@@ -118,6 +124,9 @@ impl Default for PanelState {
         PanelState {
             opacity: 100.0,
             picker: Default::default(),
+            before_reference: 0,
+            hex: String::new(),
+            edge: None,
             // the coral of the design's field
             hue: rgb_to_hsv(hex(0xE8492F))[0],
             harmony: 0,
@@ -156,6 +165,10 @@ pub enum Content {
     Notes,
     /// the exposure sheet
     Sheet,
+    /// the reference pictures
+    Reference,
+    /// every step, to go back to
+    History,
 }
 
 /// The exposure sheet's column picked: the action or dialogue notes, or a layer (its index).
@@ -189,17 +202,23 @@ pub fn tabs_for(w: Workspace) -> &'static [(&'static str, Content)] {
             ("Brushes", Content::Brushes),
             ("Colour", Content::Colour),
             ("Layer", Content::Layers),
+            ("Reference", Content::Reference),
+            ("History", Content::History),
         ],
         Workspace::Animate => &[
             ("Colour", Content::Colour),
             ("Brushes", Content::Brushes),
             ("Layer", Content::Layers),
             ("Sheet", Content::Sheet),
+            ("Reference", Content::Reference),
+            ("History", Content::History),
         ],
         Workspace::Colour => &[
             ("Colour", Content::Colour),
             ("Brushes", Content::Brushes),
             ("Layer", Content::Layers),
+            ("Reference", Content::Reference),
+            ("History", Content::History),
         ],
         Workspace::Review => &[],
     }
@@ -224,6 +243,19 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     let inner = r.inset(PAD);
     let mut y = inner.y;
     let tabs = tabs_for(s.workspace);
+    // Alt+R: the Reference tab, or back to the one before it
+    if !f.typing()
+        && f.take_alt_key("r")
+        && let Some(i) = tabs.iter().position(|t| t.1 == Content::Reference)
+    {
+        let ws = s.workspace.index();
+        if s.panel_tab[ws] == i {
+            s.panel_tab[ws] = s.panel.before_reference.min(tabs.len() - 1);
+        } else {
+            s.panel.before_reference = s.panel_tab[ws];
+            s.panel_tab[ws] = i;
+        }
+    }
     if !tabs.is_empty() {
         let ws = s.workspace.index();
         let mut tab = s.panel_tab[ws].min(tabs.len() - 1);
@@ -239,6 +271,8 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         Content::Layers => layers(f, body, s),
         Content::Notes => notes(f, body, s),
         Content::Sheet => sheet(f, body, s),
+        Content::Reference => crate::shell::refs::panel(f, body, s),
+        Content::History => crate::shell::history_ui::panel(f, body, s),
     }
     menus(f, s);
 }
@@ -249,9 +283,32 @@ fn tab_bar(f: &mut Frame, r: Rect, tabs: &[(&str, Content)], picked: &mut usize,
     let t = f.theme();
     f.put(Quad::rect(r.x, r.y, r.w, r.h, tablist()).radius(14.0));
     let n = tabs.len() as f32;
-    let w = (r.w - 8.0 - 4.0 * (n - 1.0)) / n;
+    let room = r.w - 8.0 - 4.0 * (n - 1.0);
+    // each tab as wide as its name and an equal share of what's left; smaller type when
+    // the names don't fit at 13 px (six tabs in a narrow panel)
+    let pad = 12.0;
+    let widths = |f: &mut Frame, size: f32| -> Vec<f32> {
+        tabs.iter()
+            .map(|(l, _)| {
+                f.lay_out(l, &Style::body(size, t.ink).weight(600), None)
+                    .width
+            })
+            .collect()
+    };
+    let mut size = 13.0;
+    let mut text = widths(f, size);
+    let sum: f32 = text.iter().sum();
+    if sum + pad * n > room {
+        size = (13.0 * (room - pad * n) / sum).clamp(10.0, 13.0);
+        text = widths(f, size);
+    }
+    let sum: f32 = text.iter().sum();
+    let extra = ((room - sum) / n).max(0.0);
+    let mut x = r.x + 4.0;
     for (i, (label, _)) in tabs.iter().enumerate() {
-        let tr = Rect::new(r.x + 4.0 + i as f32 * (w + 4.0), r.y + 4.0, w, 36.0);
+        let w = text[i] + extra;
+        let tr = Rect::new(x, r.y + 4.0, w, 36.0);
+        x += w + 4.0;
         hit!(s, tr, "tab/{i}");
         let res = f.interact(id(&format!("panel/tab/{i}")), tr);
         if res.clicked {
@@ -264,7 +321,7 @@ fn tab_bar(f: &mut Frame, r: Rect, tabs: &[(&str, Content)], picked: &mut usize,
             f.put(Quad::rect(tr.x, tr.y, tr.w, tr.h, alpha(t.card, 0.5)).radius(10.0));
         }
         let fg = if on { t.ink } else { tab_fg() };
-        let laid = f.lay_out(label, &Style::body(13.0, fg).weight(600), None);
+        let laid = f.lay_out(label, &Style::body(size, fg).weight(600), None);
         f.put_text(
             &laid,
             tr.x + (tr.w - laid.width) / 2.0,
@@ -469,6 +526,7 @@ fn colour_field(f: &mut Frame, body: Rect, s: &mut State) {
     );
 
     let mut y = field.bottom() + GAP;
+    y += hex_row(f, body.x, y, body.w, s) + GAP;
     y += harmony_row(f, body.x, y, body.w, s) + GAP;
     let n = s.palette.len();
     y += palette_heading(f, body.x, y, body.w, s) + GAP;
@@ -562,6 +620,83 @@ fn palette_heading(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 
     let n = f.lay_out(&note, &Style::body(12.0, subtle()).weight(600), None);
     f.put_text(&n, x, y + h + 2.0);
     h + 2.0 + n.height
+}
+
+/// The colour as hex (typed: it's the colour as soon as it's six digits, as the current
+/// app's), and the colours painted with lately (a click paints with one). Returns its height.
+fn hex_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+    let t = f.theme();
+    let h = t.control_height;
+    // the colour now
+    let chip = Rect::new(x, y + (h - 28.0) / 2.0, 28.0, 28.0);
+    f.put(
+        Quad::rect(chip.x, chip.y, chip.w, chip.h, s.colour)
+            .radius(14.0)
+            .border(1.0, alpha(t.ink, 0.25)),
+    );
+    let name = "panel/hex";
+    if !f.has_focus(name) {
+        s.panel.hex = hex_name(s.colour);
+    }
+    let mut v = std::mem::take(&mut s.panel.hex);
+    let fw = 112.0;
+    let fr = Rect::new(chip.right() + 8.0, y, fw, h);
+    hit!(s, fr, "hex");
+    let mut changed = false;
+    f.row_in(fr, 0.0, |f| {
+        changed = f.text_field(name, &mut v, "#rrggbb", fw).changed;
+    });
+    if v.chars().count() > 7 {
+        v = v.chars().take(7).collect();
+    }
+    if changed && let Some(c) = crate::settings::parse_hex(&v) {
+        let c = [c[0], c[1], c[2], 1.0];
+        if c != s.colour {
+            s.colour = c;
+            s.colour_name = hex_name(c);
+        }
+    }
+    if f.has_focus(name) && (f.take_key("Return", false) || f.take_key("KP_Enter", false)) {
+        f.unfocus();
+    }
+    s.panel.hex = v;
+    // the recent colours, after it
+    let recent = s.settings.recent_colours.clone();
+    let mut sx = fr.right() + 12.0;
+    let d = 24.0;
+    if !recent.is_empty() {
+        let l = f.lay_out("Recent", &Style::body(11.0, subtle()).weight(600), None);
+        if sx + l.width + 8.0 + d <= x + w {
+            f.put_text(&l, sx, y + (h - l.height) / 2.0);
+            sx += l.width + 8.0;
+        }
+    }
+    for (k, c) in recent.iter().enumerate() {
+        if sx + d > x + w {
+            break;
+        }
+        let Some(rgb) = crate::settings::parse_hex(c) else {
+            continue;
+        };
+        let col = [rgb[0], rgb[1], rgb[2], 1.0];
+        let r = Rect::new(sx, y + (h - d) / 2.0, d, d);
+        hit!(s, r, "recent/{k}");
+        let res = f.interact(id(&format!("panel/recent/{k}")), r);
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, col)
+                .radius(d / 2.0)
+                .border(if res.hovered { 2.0 } else { 1.0 }, alpha(t.ink, 0.25)),
+        );
+        if res.hovered {
+            f.tooltip(id(&format!("panel/recent/{k}")), c, r);
+        }
+        if res.clicked {
+            s.colour = col;
+            s.colour_name = hex_name(col);
+        }
+        sx += d + 5.0;
+    }
+    h
 }
 
 /// The colours that go with the one painted with (the current app's harmonies): the kind
@@ -1145,6 +1280,12 @@ fn layers(f: &mut Frame, body: Rect, s: &mut State) {
             !bottom && !s.layers.get(active + 1).is_some_and(|l| l.adjust),
         ),
         ("mask", MASK, mask_op, true),
+        (
+            "adjustment-layer",
+            ADJUST,
+            crate::shell::engine::adjust::NEW_LAYER,
+            true,
+        ),
     ];
     for (k, (name, path, op, can)) in buttons.into_iter().enumerate() {
         let r = Rect::new(body.x + k as f32 * (bw + 6.0), by, bw, bw);
@@ -1467,13 +1608,37 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     let pr = Rect::new(x, lr.y + (lr.h - ph) / 2.0, pw, ph);
     hit!(s, pr, "thumb/{i}");
     if layer.adjust {
-        f.put(Quad::rect(pr.x, pr.y, pr.w, pr.h, t.line).radius(5.0));
+        // (a click: the Adjust panel on it, to change it)
+        let res = f.interact(id(&format!("panel/adjust-sign/{i}")), pr);
+        if res.clicked {
+            s.active_layer = i;
+            s.actions.push(Action::Other(
+                crate::shell::engine::adjust::CHANGE_LAYER.into(),
+            ));
+        }
+        if res.hovered {
+            f.tooltip(
+                id(&format!("panel/adjust-sign/{i}")),
+                "Adjustment layer: changes everything below it. Click to change it.",
+                pr,
+            );
+        }
+        f.put(
+            Quad::rect(
+                pr.x,
+                pr.y,
+                pr.w,
+                pr.h,
+                if res.hovered { t.ink } else { t.line },
+            )
+            .radius(5.0),
+        );
         f.icon(
             ADJUST,
             pr.x + (pw - 18.0) / 2.0,
             pr.y + (ph - 18.0) / 2.0,
             18.0,
-            t.ink,
+            if res.hovered { t.card } else { t.ink },
         );
     } else {
         let d = s.sheet.tracks.get(i).map_or(0, |tr| tr.drawing_at(s.frame));
@@ -2146,6 +2311,9 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             }
             if !l.adjust {
                 items.push(("Alpha lock".into(), tick(l.alpha_lock)));
+                items.push(("Layer style…".into(), tick(l.styled)));
+            } else {
+                items.push(("Change the adjustment…".into(), String::new()));
             }
             items.push(("-".into(), String::new()));
             if l.mask {
@@ -2274,6 +2442,13 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
             }
         }
         "Merge down" => op(s, ops::MERGE_DOWN),
+        "Layer style…" => {
+            if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {
+                let name = s.layers[i].name.clone();
+                s.dialogs.style.show(id, &name);
+            }
+        }
+        "Change the adjustment…" => op(s, crate::shell::engine::adjust::CHANGE_LAYER),
         "Clip to below" => s.layers[i].clip = !s.layers[i].clip,
         "Alpha lock" => s.layers[i].alpha_lock = !s.layers[i].alpha_lock,
         "Paint on the mask" => op(s, ops::EDIT_MASK),
@@ -2608,22 +2783,277 @@ mod tests {
         panic!("no {entry}");
     }
 
+    /// The brush creator: its sample stroke comes, the try-it canvas paints, Save keeps the
+    /// brush and picks it.
+    #[test]
+    fn the_brush_creator_previews_tries_and_saves() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        crate::paths::TEST_HOME
+            .with(|x| *x.borrow_mut() = Some(crate::paths::test_root().join("creator-ui")));
+        let win = Rect::new(0.0, 0.0, W, H);
+        let pass = |h: &mut Harness| {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::creator::window(f, win, s));
+        };
+        let at = |h: &Harness, name: &str| -> Rect {
+            h.s.panel
+                .picker
+                .creator
+                .as_ref()
+                .unwrap()
+                .hits
+                .iter()
+                .find(|(n, _)| n == name)
+                .unwrap_or_else(|| panic!("{name} isn't drawn"))
+                .1
+        };
+        h.s.panel.picker.creator = Some(crate::shell::creator::Creator::new(Some("deevad-liner")));
+        let t0 = std::time::Instant::now();
+        loop {
+            pass(&mut h);
+            let c = h.s.panel.picker.creator.as_ref().expect("still open");
+            if c.preview_inked().is_some() || t0.elapsed().as_secs() > 20 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let inked = h.s.panel.picker.creator.as_ref().unwrap().preview_inked();
+        assert!(
+            inked.is_some_and(|n| n > 300),
+            "the sample stroke: {inked:?}"
+        );
+        // a stroke on the try-it canvas
+        let pad = at(&h, "creator/pad");
+        h.ui.pointer_moved(pad.x + 40.0, pad.y + pad.h / 2.0);
+        pass(&mut h);
+        h.ui.pointer_button(true);
+        pass(&mut h);
+        for k in 1..30 {
+            h.ui.pointer_moved(
+                pad.x + 40.0 + k as f32 * 10.0,
+                pad.y + pad.h / 2.0 + (k as f32 * 0.4).sin() * 30.0,
+            );
+            pass(&mut h);
+        }
+        h.ui.pointer_button(false);
+        pass(&mut h);
+        let painted = h.s.panel.picker.creator.as_ref().unwrap().pad_inked();
+        assert!(painted > 200, "the try-it canvas: {painted}");
+        h.save("brush-creator-shape");
+        // another group
+        let g = at(&h, "creator/group/4");
+        h.ui.pointer_moved(g.x + 20.0, g.y + 10.0);
+        pass(&mut h);
+        h.ui.pointer_button(true);
+        pass(&mut h);
+        h.ui.pointer_button(false);
+        pass(&mut h);
+        pass(&mut h);
+        assert_eq!(h.s.panel.picker.creator.as_ref().unwrap().group, 4);
+        h.save("brush-creator");
+        // Save
+        let b = at(&h, "creator/save");
+        h.ui.pointer_moved(b.x + b.w / 2.0, b.y + b.h / 2.0);
+        pass(&mut h);
+        h.ui.pointer_button(true);
+        pass(&mut h);
+        h.ui.pointer_button(false);
+        pass(&mut h);
+        assert!(h.s.panel.picker.creator.is_none(), "closed");
+        assert!(
+            crate::shell::engine::brushes::is_custom(&h.s.brush_id),
+            "the new brush is in use: {}",
+            h.s.brush_id
+        );
+    }
+
+    /// Settings › Keyboard shortcuts draws (a changed key with its Reset, one waiting).
+    #[test]
+    fn the_shortcuts_settings_draw() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let win = Rect::new(0.0, 0.0, W, H);
+        h.s.dialogs.settings.open = true;
+        h.s.dialogs.settings.section = 3;
+        h.s.settings.keys.insert("eraser".into(), "Shift+E".into());
+        h.s.dialogs.settings.capturing = Some("picker");
+        for _ in 0..3 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("settings-shortcuts");
+        assert_eq!(h.s.dialogs.settings.capturing, Some("picker"));
+    }
+
+    /// Canvas size… draws, and plans what it says.
+    #[test]
+    fn the_canvas_size_window_plans_the_change() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let win = Rect::new(0.0, 0.0, W, H);
+        h.s.dialogs.canvas.show(1920, 1080);
+        h.s.dialogs.canvas.width = "2400".into();
+        h.s.dialogs.canvas.height = "1200".into();
+        h.s.dialogs.canvas.anchor = 0;
+        for _ in 0..3 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("canvas-size");
+        let p = h.s.dialogs.canvas.plan().unwrap();
+        assert_eq!((p.to, p.dx, p.dy, p.scale), ((2400, 1200), 0, 0, false));
+        h.s.dialogs.canvas.anchor = 8;
+        let p = h.s.dialogs.canvas.plan().unwrap();
+        assert_eq!((p.dx, p.dy), (480, 120));
+        // in inches: 300 a inch
+        h.s.dialogs.canvas.unit = 2;
+        h.s.dialogs.canvas.width = "2".into();
+        h.s.dialogs.canvas.height = "4".into();
+        assert_eq!(h.s.dialogs.canvas.size(), Some((600, 1200)));
+    }
+
+    /// Shift & trace's card: a drag on its pad moves the side picked.
+    #[test]
+    fn the_shift_and_trace_card_moves_the_side_picked() {
+        let Some(mut h) = harness(Workspace::Animate) else {
+            return;
+        };
+        let canvas = Rect::new(100.0, 100.0, 900.0, 600.0);
+        h.s.onion = true;
+        h.s.shift.open = true;
+        let pass = |h: &mut Harness| {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| {
+                crate::shell::shift_ui::build(f, canvas, s)
+            });
+        };
+        pass(&mut h);
+        // (the pad: under Before / After, on the card's left)
+        let (px, py) = (
+            canvas.x + 16.0 + 14.0 + 60.0,
+            canvas.bottom() - 16.0 - 196.0 + 14.0 + 76.0 + 30.0,
+        );
+        h.ui.pointer_moved(px, py);
+        pass(&mut h);
+        h.ui.pointer_button(true);
+        pass(&mut h);
+        h.ui.pointer_moved(px + 10.0, py + 5.0);
+        pass(&mut h);
+        h.ui.pointer_button(false);
+        pass(&mut h);
+        h.save("shift-and-trace");
+        assert_eq!(h.s.shift.before, [20.0, 10.0, 0.0], "twice the drag");
+        assert_eq!(h.s.shift.after, [0.0; 3]);
+    }
+
+    /// The colour typed as hex is the colour; a recent colour picks it.
+    #[test]
+    fn hex_typed_and_recent_colours_set_the_colour() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        h.s.panel_tab[Workspace::Draw.index()] = 1;
+        h.s.settings.recent_colours = vec!["#00ff00".into(), "#123456".into()];
+        h.pass();
+        h.pass();
+        assert_eq!(content(&h.s), Content::Colour);
+        let key = |h: &mut Harness, name: &str, text: Option<&str>| {
+            h.ui.key(krayumi_ui::ui::Key {
+                name: name.into(),
+                text: text.map(Into::into),
+                ctrl: false,
+                shift: false,
+                alt: false,
+            });
+        };
+        h.click("hex");
+        for _ in 0..8 {
+            key(&mut h, "BackSpace", None);
+        }
+        h.pass();
+        for c in ["#", "3", "d", "6", "b", "f", "f"] {
+            key(&mut h, c, Some(c));
+        }
+        h.pass();
+        assert_eq!(
+            h.s.colour,
+            [0x3d as f32 / 255.0, 0x6b as f32 / 255.0, 1.0, 1.0]
+        );
+        key(&mut h, "Return", None);
+        h.pass();
+        h.pass();
+        assert_eq!(h.s.panel.hex, "#3D6BFF", "the colour's own again");
+        h.click("recent/1");
+        assert_eq!(hex_name(h.s.colour), "#123456");
+        h.save("panel-colour-hex");
+    }
+
+    /// The layer style window draws.
+    #[test]
+    fn the_layer_style_window_draws() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let win = Rect::new(0.0, 0.0, W, H);
+        h.s.dialogs.style.show(1, "Hero");
+        h.s.dialogs.style.style.stroke.on = true;
+        for _ in 0..3 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("layer-style");
+        assert!(h.s.dialogs.style.open);
+    }
+
+    /// Settings › Pen and canvas draws (with the touch screen's settings).
+    #[test]
+    fn the_pen_settings_draw() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let win = Rect::new(0.0, 0.0, W, H);
+        h.s.dialogs.settings.open = true;
+        h.s.dialogs.settings.section = 1;
+        for _ in 0..3 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("settings-pen");
+    }
+
     #[test]
     fn tabs_follow_the_workspace() {
         let names = |w| tabs_for(w).iter().map(|t| t.0).collect::<Vec<_>>();
-        assert_eq!(names(Workspace::Draw), ["Brushes", "Colour", "Layer"]);
+        assert_eq!(
+            names(Workspace::Draw),
+            ["Brushes", "Colour", "Layer", "Reference", "History"]
+        );
         assert_eq!(
             names(Workspace::Animate),
-            ["Colour", "Brushes", "Layer", "Sheet"]
+            [
+                "Colour",
+                "Brushes",
+                "Layer",
+                "Sheet",
+                "Reference",
+                "History"
+            ]
         );
-        assert_eq!(names(Workspace::Colour), ["Colour", "Brushes", "Layer"]);
+        assert_eq!(
+            names(Workspace::Colour),
+            ["Colour", "Brushes", "Layer", "Reference", "History"]
+        );
         assert!(names(Workspace::Review).is_empty());
         let mut s = State::demo();
         s.workspace = Workspace::Review;
         assert_eq!(content(&s), Content::Notes);
         s.workspace = Workspace::Draw;
         s.panel_tab[Workspace::Draw.index()] = 9; // out of range: the last tab
-        assert_eq!(content(&s), Content::Layers);
+        assert_eq!(content(&s), Content::History);
     }
 
     #[test]
@@ -2644,6 +3074,7 @@ mod tests {
             return;
         };
         assert!(!h.pass(), "nothing changed: nothing drawn");
+        h.save("panel-animate");
         // the pointer over the card where nothing reacts
         let card = layout::regions(W, H, Workspace::Animate).panel;
         h.ui.pointer_moved(card.x + 8.0, card.bottom() - 8.0);
@@ -2840,7 +3271,10 @@ mod tests {
         let (mx, my) = h.s.panel.picker.menu_at;
         assert!(mx + 160.0 <= W, "the menu stays in the window: {mx}");
         let items = crate::shell::brushes_ui::menu_items(&h.s, "deevad-4h-pencil");
-        assert_eq!(items, ["Add to favourites", "Duplicate"]);
+        assert_eq!(
+            items,
+            ["Add to favourites", "Adjust and save as mine…", "Duplicate"]
+        );
         h.click_at(mx + 30.0, entry_y(my, &items, "Add to favourites"));
         assert!(!h.ui.overlay_open(), "picking closed it");
         assert_eq!(h.s.settings.favourite_brushes, ["deevad-4h-pencil"]);
