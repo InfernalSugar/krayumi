@@ -14,6 +14,7 @@ use hokusai::BrushSetting;
 use krayumi_together::lines::LineStroke;
 
 use super::super::lines_geom as g;
+use super::super::quickshape as g_shape;
 use super::super::{Engine, Phase};
 use crate::state::State;
 
@@ -254,6 +255,37 @@ fn replay_into(
             }
         }
     }
+}
+
+/// Edit Shape: stroke `id` on `layer` drawn along `shape` (a handle dragged), shown live; one
+/// step when [`reshape_end`] keeps it.
+pub fn reshape_live(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditShape) {
+    let list = match &e.tools.lines.live {
+        Some(l) => l.shown.clone(),
+        None => strokes_of(e, layer),
+    };
+    let pressure = g_shape::pressure(shape);
+    let next: Vec<LineStroke> = list
+        .into_iter()
+        .map(|x| {
+            if x.id != id {
+                return x;
+            }
+            let mut n = x.clone();
+            n.pts = g_shape::resample(&g_shape::shape_path(shape), 3.0)
+                .into_iter()
+                .flat_map(|(px, py)| [px, py, pressure, 0.0, 0.0, 0.008])
+                .collect();
+            n.shape = Some(shape.clone());
+            n
+        })
+        .collect();
+    preview(e, layer, next, None);
+}
+
+/// Edit Shape: the reshaped stroke kept, one undo step.
+pub fn reshape_end(e: &mut Engine) {
+    finish(e);
 }
 
 /// Other paint landed on editable strokes' tiles (the painter's `take_tainted` runs:

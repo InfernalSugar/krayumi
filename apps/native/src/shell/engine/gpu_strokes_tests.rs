@@ -771,3 +771,93 @@ fn a_wobbly_circle_held_at_its_end_snaps_to_a_circle() {
     eprintln!("snapped radius {lo:.1}–{hi:.1} ({} points)", d.len());
     assert!(hi - lo < 3.0, "a clean circle ({lo:.1}–{hi:.1})");
 }
+
+/// Edit Shape: after a stroke snaps to a rectangle, dragging a corner moves that corner (one
+/// undo step); undo puts it back.
+#[test]
+fn a_snapped_rectangle_s_corner_drags() {
+    let (mut e, mut s) = engine(None);
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    let corners = [
+        (100.0f32, 100.0f32),
+        (500.0, 100.0),
+        (500.0, 350.0),
+        (100.0, 350.0),
+        (100.0, 102.0),
+    ];
+    let pt = |x: f32, y: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.7,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(&mut s, Phase::Down, pt(100.0, 100.0, 0));
+    let mut ms = 0;
+    for w in corners.windows(2) {
+        for k in 1..=20 {
+            let t = k as f32 / 20.0;
+            ms += 8;
+            e.pointer(
+                &mut s,
+                Phase::Move,
+                pt(
+                    w[0].0 + (w[1].0 - w[0].0) * t,
+                    w[0].1 + (w[1].1 - w[0].1) * t,
+                    ms,
+                ),
+            );
+        }
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    e.pointer(&mut s, Phase::Up, pt(100.0, 102.0, ms + 700));
+    e.tick(&mut s, Instant::now());
+    assert_eq!(
+        s.tooling.shape_handles.len(),
+        4,
+        "a rectangle's four corners"
+    );
+    let c = s.tooling.shape_handles[2];
+    // drag the far corner out by (60, 40)
+    e.pointer(&mut s, Phase::Down, pt(c.0, c.1, ms + 800));
+    for k in 1..=6 {
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            pt(
+                c.0 + 10.0 * k as f32,
+                c.1 + 40.0 / 6.0 * k as f32,
+                ms + 800 + k * 8,
+            ),
+        );
+        e.tick(&mut s, Instant::now());
+    }
+    e.pointer(&mut s, Phase::Up, pt(c.0 + 60.0, c.1 + 40.0, ms + 900));
+    e.tick(&mut s, Instant::now());
+    let layer = e.painter.active_layer();
+    let st = tools::lines_tool::strokes_of(&mut e, layer).pop().unwrap();
+    let far = st
+        .pts
+        .chunks(6)
+        .map(|p| (p[0], p[1]))
+        .fold((0.0f32, 0.0f32), |a, p| (a.0.max(p.0), a.1.max(p.1)));
+    assert!(
+        (far.0 - (c.0 + 60.0)).abs() < 4.0 && (far.1 - (c.1 + 40.0)).abs() < 4.0,
+        "the corner moved: {far:?}"
+    );
+    e.apply(&mut s, &crate::state::Action::Undo);
+    let st = tools::lines_tool::strokes_of(&mut e, layer).pop().unwrap();
+    let far = st
+        .pts
+        .chunks(6)
+        .map(|p| (p[0], p[1]))
+        .fold((0.0f32, 0.0f32), |a, p| (a.0.max(p.0), a.1.max(p.1)));
+    assert!(
+        (far.0 - c.0).abs() < 4.0 && (far.1 - c.1).abs() < 4.0,
+        "undo put it back: {far:?}"
+    );
+}

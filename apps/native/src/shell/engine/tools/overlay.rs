@@ -310,6 +310,10 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             let pts = [to((x0, y0)), to((x1, y0)), to((x1, y1)), to((x0, y1))];
             pen.path(&pts, true, 1.5, DARK, true);
         }
+        // Edit Shape: the last snapped shape's handles
+        for q in &s.tooling.shape_handles {
+            pen.handle(to(*q), true);
+        }
         // a stamp being dragged out: its box (sized and turned by the drag), the way it faces
         for &[x, y, r, a] in &s.tooling.stamp_view {
             let (c, sn) = (a.to_radians().cos(), a.to_radians().sin());

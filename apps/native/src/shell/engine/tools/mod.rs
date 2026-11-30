@@ -290,6 +290,9 @@ pub struct ToolsUi {
     /// a stamp being dragged out: where each lands (x, y, radius, angle in degrees; its
     /// symmetry copies too), painted once when the pen lifts
     pub stamp_view: Vec<[f32; 4]>,
+    /// Edit Shape: the last snapped shape's handles (its corners, or a circle's middle and
+    /// axes), to drag
+    pub shape_handles: Vec<(f32, f32)>,
     /// a text (or line) layer something was about to paint on: asked whether to make it
     /// plain pixels first (its id)
     pub rasterize_ask: Option<u32>,
@@ -300,6 +303,7 @@ impl Default for ToolsUi {
         ToolsUi {
             outline: Vec::new(),
             stamp_view: Vec::new(),
+            shape_handles: Vec::new(),
             selection: None,
             marquee: None,
             lasso: Vec::new(),

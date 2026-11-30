@@ -223,6 +223,284 @@ pub fn recognise(raw: &[Pt]) -> Option<Shape> {
     ellipse(raw)
 }
 
+// ---- Edit Shape: a snapped shape's corners or axes, dragged (the current app's
+// `shape-edit.ts`) ----
+
+pub use krayumi_together::lines::EditShape;
+
+/// The editable form of a snapped shape.
+pub fn editable(s: &Shape, pressure: f32) -> EditShape {
+    let p = |q: Pt| [q.0 as f64, q.1 as f64];
+    match s.kind {
+        Kind::Circle | Kind::Ellipse => {
+            // (73 points from t = 0, the end of the first axis, round to 2π)
+            let ring = &s.points[..s.points.len() - 1];
+            let n = ring.len() as f32;
+            let c = (
+                ring.iter().map(|q| q.0).sum::<f32>() / n,
+                ring.iter().map(|q| q.1).sum::<f32>() / n,
+            );
+            let p0 = s.points[0];
+            let q = s.points[(s.points.len() as f32 / 4.0).round() as usize];
+            EditShape::Ellipse {
+                c: p(c),
+                a: dist(c, p0) as f64,
+                b: dist(c, q) as f64,
+                theta: ((p0.1 - c.1).atan2(p0.0 - c.0)) as f64,
+                circle: s.kind == Kind::Circle,
+                pressure: pressure as f64,
+            }
+        }
+        _ => {
+            let closed = matches!(s.kind, Kind::Triangle | Kind::Rectangle);
+            let pts = if closed {
+                &s.points[..s.points.len() - 1]
+            } else {
+                &s.points[..]
+            };
+            EditShape::Poly {
+                pts: pts.iter().map(|q| p(*q)).collect(),
+                closed,
+                pressure: pressure as f64,
+                smooth: false,
+            }
+        }
+    }
+}
+
+fn pt(q: [f64; 2]) -> Pt {
+    (q[0] as f32, q[1] as f32)
+}
+
+/// A smooth curve through the points (centripetal Catmull–Rom), `per` points a piece.
+fn curve_through(pts: &[Pt], closed: bool, per: usize) -> Vec<Pt> {
+    let n = pts.len();
+    if n < 3 {
+        let mut v = pts.to_vec();
+        if closed && n > 0 {
+            v.push(pts[0]);
+        }
+        return v;
+    }
+    let mirror = |end: Pt, next: Pt| (2.0 * end.0 - next.0, 2.0 * end.1 - next.1);
+    let at = |i: isize| -> Pt {
+        if closed {
+            pts[i.rem_euclid(n as isize) as usize]
+        } else if i < 0 {
+            mirror(pts[0], pts[1])
+        } else if i as usize >= n {
+            mirror(pts[n - 1], pts[n - 2])
+        } else {
+            pts[i as usize]
+        }
+    };
+    let knot = |a: Pt, b: Pt| dist(a, b).sqrt().max(1e-6);
+    let lerp = |a: Pt, b: Pt, ta: f32, tb: f32, t: f32| {
+        let u = (t - ta) / (tb - ta);
+        (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u)
+    };
+    let mut out = Vec::new();
+    let pieces = if closed { n } else { n - 1 };
+    for i in 0..pieces as isize {
+        let (p0, p1, p2, p3) = (at(i - 1), at(i), at(i + 1), at(i + 2));
+        let t0 = 0.0;
+        let t1 = t0 + knot(p0, p1);
+        let t2 = t1 + knot(p1, p2);
+        let t3 = t2 + knot(p2, p3);
+        for k in 0..per {
+            let t = t1 + (t2 - t1) * k as f32 / per as f32;
+            let a1 = lerp(p0, p1, t0, t1, t);
+            let a2 = lerp(p1, p2, t1, t2, t);
+            let a3 = lerp(p2, p3, t2, t3, t);
+            let b1 = lerp(a1, a2, t0, t2, t);
+            let b2 = lerp(a2, a3, t1, t3, t);
+            out.push(lerp(b1, b2, t1, t2, t));
+        }
+    }
+    out.push(if closed { pts[0] } else { pts[n - 1] });
+    out
+}
+
+/// The points a shape is drawn along.
+pub fn shape_path(s: &EditShape) -> Vec<Pt> {
+    match s {
+        EditShape::Poly {
+            pts,
+            closed,
+            smooth,
+            ..
+        } => {
+            let v: Vec<Pt> = pts.iter().map(|q| pt(*q)).collect();
+            if *smooth && v.len() >= 3 {
+                return curve_through(&v, *closed, 16);
+            }
+            let mut v = v;
+            if *closed && !v.is_empty() {
+                v.push(v[0]);
+            }
+            v
+        }
+        EditShape::Ellipse { c, a, b, theta, .. } => {
+            let (cs, sn) = (theta.cos() as f32, theta.sin() as f32);
+            (0..=72)
+                .map(|i| {
+                    let t = i as f32 / 72.0 * std::f32::consts::TAU;
+                    let (u, v) = (*a as f32 * t.cos(), *b as f32 * t.sin());
+                    (c[0] as f32 + u * cs - v * sn, c[1] as f32 + u * sn + v * cs)
+                })
+                .collect()
+        }
+    }
+}
+
+/// Where its drag handles sit.
+pub fn handles(s: &EditShape) -> Vec<Pt> {
+    match s {
+        EditShape::Poly { pts, .. } => pts.iter().map(|q| pt(*q)).collect(),
+        EditShape::Ellipse { c, a, b, theta, .. } => {
+            let (cs, sn) = (theta.cos(), theta.sin());
+            vec![
+                pt(*c),
+                pt([c[0] + a * cs, c[1] + a * sn]),
+                pt([c[0] - b * sn, c[1] + b * cs]),
+            ]
+        }
+    }
+}
+
+/// A point turned in 15° steps about `from`.
+fn snap_angle(from: Pt, p: Pt) -> Pt {
+    let (dx, dy) = (p.0 - from.0, p.1 - from.1);
+    let len = dx.hypot(dy);
+    let step = std::f32::consts::PI / 12.0;
+    let a = (dy.atan2(dx) / step).round() * step;
+    (from.0 + len * a.cos(), from.1 + len * a.sin())
+}
+
+/// The shape with handle `i` dragged to `p`. With `shift`: a rectangle's corner keeps its
+/// proportions, a line's point turns in 15° steps from the point before it, an ellipse
+/// keeps its proportions and turns in 15° steps.
+pub fn move_handle(s: &EditShape, i: usize, p: Pt, shift: bool) -> EditShape {
+    let q = [p.0 as f64, p.1 as f64];
+    let mut out = s.clone();
+    match &mut out {
+        EditShape::Poly { pts, closed, .. } => {
+            let n = pts.len();
+            if i >= n {
+                return out;
+            }
+            if shift && *closed && n == 4 {
+                // the same proportions: scaled about the opposite corner, along its diagonal
+                let o = pts[(i + 2) % 4];
+                let (dx, dy) = (pts[i][0] - o[0], pts[i][1] - o[1]);
+                let l2 = dx * dx + dy * dy;
+                if l2 < 1e-9 {
+                    return out;
+                }
+                let k = ((q[0] - o[0]) * dx + (q[1] - o[1]) * dy) / l2;
+                if k.abs() < 0.02 {
+                    return out;
+                }
+                for v in pts.iter_mut() {
+                    *v = [o[0] + (v[0] - o[0]) * k, o[1] + (v[1] - o[1]) * k];
+                }
+                return out;
+            }
+            let to = if shift && n > 1 {
+                let prev = pts[if i > 0 {
+                    i - 1
+                } else if *closed {
+                    n - 1
+                } else {
+                    1
+                }];
+                let r = snap_angle(pt(prev), p);
+                [r.0 as f64, r.1 as f64]
+            } else {
+                q
+            };
+            pts[i] = to;
+        }
+        EditShape::Ellipse {
+            c,
+            a,
+            b,
+            theta,
+            circle,
+            ..
+        } => {
+            if i == 0 {
+                *c = q;
+                return out;
+            }
+            let r = (((q[0] - c[0]).hypot(q[1] - c[1])) as f64).max(2.0);
+            if i == 1 {
+                let p2 = if shift { snap_angle(pt(*c), p) } else { p };
+                *theta = ((p2.1 as f64 - c[1]).atan2(p2.0 as f64 - c[0])) as f64;
+                let old = *a;
+                *a = r;
+                if *circle {
+                    *b = r;
+                } else if shift {
+                    *b *= r / old.max(1e-6);
+                }
+            } else {
+                let old = *b;
+                *b = r;
+                if *circle {
+                    *a = r;
+                } else if shift {
+                    *a *= r / old.max(1e-6);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The perfect form (Procreate: tap with another finger while holding; here Shift): an
+/// ellipse becomes a circle, a rectangle a square, a triangle an even one, a line goes to
+/// the nearest 15°. Centres stay where they are.
+pub fn perfect(s: &EditShape) -> EditShape {
+    let mut out = s.clone();
+    match &mut out {
+        EditShape::Ellipse { a, b, circle, .. } => {
+            let r = (*a + *b) / 2.0;
+            (*a, *b, *circle) = (r, r, true);
+        }
+        EditShape::Poly { pts, closed, .. } => {
+            let n = pts.len();
+            if !*closed && n == 2 {
+                let r = snap_angle(pt(pts[0]), pt(pts[1]));
+                pts[1] = [r.0 as f64, r.1 as f64];
+            } else if *closed && (n == 3 || n == 4) {
+                let c = [
+                    pts.iter().map(|p| p[0]).sum::<f64>() / n as f64,
+                    pts.iter().map(|p| p[1]).sum::<f64>() / n as f64,
+                ];
+                let r = pts
+                    .iter()
+                    .map(|p| (p[0] - c[0]).hypot(p[1] - c[1]))
+                    .sum::<f64>()
+                    / n as f64;
+                let a0 = (pts[0][1] - c[1]).atan2(pts[0][0] - c[0]);
+                for (k, v) in pts.iter_mut().enumerate() {
+                    let a = a0 + k as f64 * std::f64::consts::TAU / n as f64;
+                    *v = [c[0] + r * a.cos(), c[1] + r * a.sin()];
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Its pressure.
+pub fn pressure(s: &EditShape) -> f32 {
+    match s {
+        EditShape::Poly { pressure, .. } | EditShape::Ellipse { pressure, .. } => *pressure as f32,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
