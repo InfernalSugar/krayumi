@@ -513,3 +513,24 @@ fn the_painters_own_picture_catches_up_at_rest() {
         .unwrap();
     assert!(most <= 1, "the painter's picture differs by {most}");
 }
+
+#[test]
+fn a_shifted_onion_skin_matches_the_cpu() {
+    let Some(g) = gpu() else { return };
+    let mut comp = new_comp(&g);
+    let (mut e, mut s) = engine();
+    s.onion = true;
+    (s.settings.onion.before, s.settings.onion.after) = (1, 1);
+    assert!(apply(&mut e, &mut s, &Action::GoToFrame(7)));
+    check("not shifted", &mut e, &s, &g, &mut comp);
+    s.shift.before = [14.0, -10.0, 0.0];
+    check("the drawings before moved", &mut e, &s, &g, &mut comp);
+    s.shift.after = [-30.0, 6.0, 0.0];
+    check("both sides moved", &mut e, &s, &g, &mut comp);
+    // turned: where a pixel lands on a sampling edge the two may pick neighbours
+    s.shift.before = [4.0, 2.0, 9.0];
+    let (_, n) = compare(&mut e, &s, &g, &mut comp);
+    assert!(n < (W * H) as usize / 100, "turned: {n} channels differ");
+    s.shift.put_back();
+    check("put back", &mut e, &s, &g, &mut comp);
+}

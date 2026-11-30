@@ -238,6 +238,7 @@ pub const ONION_RANGES: [(&str, u32, u32); 5] = [
 pub const ONION_STRENGTHS: [(&str, f32); 3] = [("Faint", 0.35), ("Normal", 0.6), ("Strong", 0.85)];
 pub const ONION_EVERY_LAYER: &str = "Every layer";
 pub const ONION_KEYS_ONLY: &str = "Keys and breakdowns only";
+pub const ONION_SHIFT: &str = "Shift & trace…";
 pub const PLAY_RANGES: [&str; 2] = ["This cut", "The whole scene"];
 pub const PLAY_MODES: [&str; 3] = ["Once", "Loop", "Ping-pong"];
 pub const FRAME_RATES: [u32; 5] = [12, 24, 25, 30, 60];
@@ -725,6 +726,8 @@ fn onion_menu(s: &State) -> Vec<M> {
     v.push(M::Sep);
     v.push(item(ONION_EVERY_LAYER, check(o.all_layers())));
     v.push(item(ONION_KEYS_ONLY, check(o.keys_only)));
+    v.push(M::Sep);
+    v.push(item(ONION_SHIFT, check(s.shift.open)));
     v
 }
 
@@ -738,6 +741,10 @@ fn onion_picked(s: &mut State, picked: &str) {
         o.layers = if o.all_layers() { "active" } else { "all" }.into();
     } else if picked == ONION_KEYS_ONLY {
         o.keys_only = !o.keys_only;
+    } else if picked == ONION_SHIFT {
+        s.shift.open = !s.shift.open;
+        // (it moves the onion skin: on, to see it)
+        s.onion |= s.shift.open;
     } else {
         s.onion = !s.onion;
     }

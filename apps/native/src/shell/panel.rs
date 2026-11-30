@@ -2792,6 +2792,40 @@ mod tests {
         assert_eq!(h.s.dialogs.canvas.size(), Some((600, 1200)));
     }
 
+    /// Shift & trace's card: a drag on its pad moves the side picked.
+    #[test]
+    fn the_shift_and_trace_card_moves_the_side_picked() {
+        let Some(mut h) = harness(Workspace::Animate) else {
+            return;
+        };
+        let canvas = Rect::new(100.0, 100.0, 900.0, 600.0);
+        h.s.onion = true;
+        h.s.shift.open = true;
+        let pass = |h: &mut Harness| {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| {
+                crate::shell::shift_ui::build(f, canvas, s)
+            });
+        };
+        pass(&mut h);
+        // (the pad: under Before / After, on the card's left)
+        let (px, py) = (
+            canvas.x + 16.0 + 14.0 + 60.0,
+            canvas.bottom() - 16.0 - 196.0 + 14.0 + 76.0 + 30.0,
+        );
+        h.ui.pointer_moved(px, py);
+        pass(&mut h);
+        h.ui.pointer_button(true);
+        pass(&mut h);
+        h.ui.pointer_moved(px + 10.0, py + 5.0);
+        pass(&mut h);
+        h.ui.pointer_button(false);
+        pass(&mut h);
+        h.save("shift-and-trace");
+        assert_eq!(h.s.shift.before, [20.0, 10.0, 0.0], "twice the drag");
+        assert_eq!(h.s.shift.after, [0.0; 3]);
+    }
+
     #[test]
     fn tabs_follow_the_workspace() {
         let names = |w| tabs_for(w).iter().map(|t| t.0).collect::<Vec<_>>();

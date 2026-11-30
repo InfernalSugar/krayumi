@@ -25,6 +25,7 @@ pub mod refs;
 pub mod scenes_ui;
 #[cfg(test)]
 mod screens_tests;
+pub mod shift_ui;
 pub mod shortcuts;
 pub mod strips;
 pub mod together_ui;
@@ -67,6 +68,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // (the Adjust panel's keys before the canvas tools': Escape puts the adjustment back)
     adjust_ui::keys(f, s);
     canvas::overlays(f, r.canvas, s);
+    shift_ui::build(f, r.canvas, s);
     adjust_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
     panel::build(f, r.panel, s);

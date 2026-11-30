@@ -1310,3 +1310,38 @@ fn canvas_size_changes_every_frame_the_cameras_and_strokes_and_undoes_in_one_ste
     assert_eq!(s.project.note, "Select something first.");
     assert_eq!(e.painter.width(), 2 * W);
 }
+
+#[test]
+fn shift_and_trace_moves_the_onion_skin_until_the_frame_changes() {
+    // (the onion skin is tinted: anything not white)
+    let tinted = |px: &[u8], y0: u32, y1: u32| {
+        px[(y0 * W * 4) as usize..(y1 * W * 4) as usize]
+            .chunks(4)
+            .filter(|p| p[0] < 240 || p[1] < 240 || p[2] < 240)
+            .count()
+    };
+    let (mut e, mut s) = plain();
+    stroke(&mut e, &mut s, 30.0);
+    go(&mut e, &mut s, 6);
+    s.onion = true;
+    (s.settings.onion.before, s.settings.onion.after) = (1, 0);
+    tick(&mut e, &mut s, Instant::now());
+    assert!(
+        tinted(&shown(&mut e, &s), 20, 40) > 100,
+        "the drawing before, under this one"
+    );
+    // the drawings before, 40 px down
+    s.shift.before = [0.0, 40.0, 0.0];
+    let px = shown(&mut e, &s);
+    assert_eq!(tinted(&px, 20, 40), 0, "moved from where it was");
+    assert!(tinted(&px, 60, 80) > 100, "to 40 px lower");
+    // nothing changed in the drawing itself
+    assert!(
+        e.painter
+            .drawing_empty(e.painter.layer_drawing(e.painter.active_layer()))
+    );
+    // another frame: back where they belong
+    go(&mut e, &mut s, 7);
+    tick(&mut e, &mut s, Instant::now());
+    assert!(!s.shift.on());
+}
