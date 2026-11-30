@@ -674,7 +674,13 @@ fn recent_files_newest_first_fifty_at_most() {
         std::fs::write(&p, b"x").unwrap();
         last = recent::add(&p);
     }
-    assert_eq!(last.len(), recent::MAX);
+    // (fifty at most: files other checks made and removed meanwhile aren't listed, so
+    // there may be fewer)
+    assert!(last.len() <= recent::MAX, "{}", last.len());
+    assert!(
+        last.iter().filter(|x| x.starts_with(&d)).count() <= recent::MAX,
+        "ours capped too"
+    );
     let newest = format!("p{}.ppstudio", recent::MAX + 1);
     let next = format!("p{}.ppstudio", recent::MAX);
     // (other checks add files too, in parallel: just that ours are there, in order)
