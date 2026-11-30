@@ -199,7 +199,8 @@ pub fn video_args(video: &Path, w: u32, h: u32, fps: u32) -> Vec<String> {
 
 /// What comes from the reading thread.
 enum Msg {
-    Frame(Vec<u8>),
+    /// a frame's tiles (made on the reading thread: the window's only puts them in)
+    Frame(Option<brush::DrawingCopy>),
     Done(Result<(), String>),
 }
 
@@ -270,7 +271,8 @@ pub fn import_sequence(e: &mut Engine, s: &mut State, first: &Path) {
                 }
                 match picture_frame(&f, cw, ch) {
                     Ok(px) => {
-                        if tx.send(Msg::Frame(px)).is_err() {
+                        let d = brush::DrawingCopy::from_rgba(cw, ch, &px);
+                        if tx.send(Msg::Frame(d)).is_err() {
                             return;
                         }
                     }
@@ -343,7 +345,8 @@ pub fn import_video(e: &mut Engine, s: &mut State, video: &Path) {
                 }
                 if got == size {
                     read += 1;
-                    if tx.send(Msg::Frame(buf)).is_err() {
+                    let d = brush::DrawingCopy::from_rgba(cw, ch, &buf);
+                    if tx.send(Msg::Frame(d)).is_err() {
                         break Ok(());
                     }
                     continue;
@@ -397,8 +400,9 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
                     done = Some(Err("no room for another layer".to_string()));
                     break;
                 }
-                let d = e.painter.new_drawing();
-                if e.painter.put_drawing(d, &px) {
+                if let Some(px) = px {
+                    let d = e.painter.new_drawing();
+                    e.painter.put_drawing_copy(d, px);
                     e.importing.ids.push(d);
                 }
                 // (to the frame store as it goes: a long clip doesn't fill the memory)

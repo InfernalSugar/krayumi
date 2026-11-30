@@ -404,6 +404,17 @@ pub fn project(e: &Engine, s: &State, doc: &mut Doc) -> Result<(Project, SaveTim
             })
             .collect();
     }
+    // (every chart drawing is written, on a frame or not: the current app's `drawingsIn`)
+    for (p, c) in &s.mouths {
+        if !here.contains(&fid(*p)) {
+            continue;
+        }
+        for &d in c.values() {
+            if d != 0 && e.painter.has_drawing(d) && seen.insert(d) {
+                drawings.push((d, *p));
+            }
+        }
+    }
 
     // ---- drawing together: the session's whole timeline (every scene and cut, as everyone
     // has it), its drawings with it (kept as they came) ----

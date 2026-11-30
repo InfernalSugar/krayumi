@@ -368,15 +368,13 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
             even((cam[2] * k).round() as u32),
             even((cam[3] * k).round() as u32),
         );
-        let names: Vec<(u32, String)> = pairs
+        // (bottom first, as the painter stacks them: each layer added goes on top)
+        let names: Vec<(u32, String)> = e
+            .painter
+            .layers()
             .iter()
-            .filter_map(|(l, _)| {
-                e.painter
-                    .layers()
-                    .iter()
-                    .find(|p| p.id == *l)
-                    .map(|p| (*l, p.props.name.clone()))
-            })
+            .filter(|p| pairs.iter().any(|(l, _)| *l == p.id))
+            .map(|p| (p.id, p.props.name.clone()))
             .collect();
         let speed = ui.speed as f64;
         std::thread::Builder::new()

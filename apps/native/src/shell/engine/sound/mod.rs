@@ -291,6 +291,8 @@ pub struct Sounds {
     starting: Option<Arc<Started>>,
     /// sound files added here (not in the project's file yet): name → bytes
     pub added: HashMap<String, Arc<Vec<u8>>>,
+    /// clips added from a file, waiting for it to decode (on the timeline once it has)
+    pub adding: Vec<SoundClip>,
     /// for checks: when Play was asked for, the shift each play started with, and what the
     /// (silent) output played
     pub plays: Vec<Instant>,
@@ -305,6 +307,7 @@ impl Default for Sounds {
             player: None,
             cache: HashMap::new(),
             added: HashMap::new(),
+            adding: Vec::new(),
             peaks_rx,
             peaks_tx,
             peaks_due: HashSet::new(),
@@ -595,7 +598,8 @@ pub fn add_sound(e: &mut Engine, s: &mut State, name: &str, bytes: Vec<u8>) -> b
     let key = format!("{}.{ext}", &blake3::hash(&bytes).to_hex()[..32]);
     e.sound.added.insert(key.clone(), Arc::new(bytes));
     let stem = name.rsplit_once('.').map_or(name, |(a, _)| a);
-    s.sound.clips.push(SoundClip {
+    // (on the timeline once it's decoded: one that isn't sound never is, nor in its undo)
+    e.sound.adding.push(SoundClip {
         name: stem.chars().take(60).collect(),
         file: key.clone(),
         start: s.sound.cut_start + s.frame as i64,
@@ -605,7 +609,6 @@ pub fn add_sound(e: &mut Engine, s: &mut State, name: &str, bytes: Vec<u8>) -> b
         peaks: Arc::default(),
         failed: None,
     });
-    s.sound.from_file = true;
     decode_files(e, s, vec![key]);
     true
 }
@@ -720,6 +723,30 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     // another document: its scene's clips
     changed |= load_doc(e, s, now);
     let fps = s.fps.max(1);
+    // sounds added from a file: on the timeline once decoded (its waveform follows); one
+    // that couldn't be read as sound isn't kept (the current app adds only what it can
+    // decode)
+    let mut gone = Vec::new();
+    for c in std::mem::take(&mut e.sound.adding) {
+        match e.sound.cache.get(&c.file).and_then(|sl| sl.try_get()) {
+            None => e.sound.adding.push(c),
+            Some(Ok(pcm)) => {
+                let mut c = c;
+                c.frames = pcm.frames(fps);
+                s.sound.clips.push(c);
+                s.sound.from_file = true;
+                changed = true;
+            }
+            Some(Err(_)) => {
+                e.sound.added.remove(&c.file);
+                gone.push(c.name);
+            }
+        }
+    }
+    if !gone.is_empty() {
+        s.project.note = format!("Couldn’t read {} as sound.", gone.join(", "));
+        changed = true;
+    }
     // waveforms made
     while let Ok((file, at, peaks)) = e.sound.peaks_rx.try_recv() {
         e.sound.peaks_due.remove(&(file.clone(), at));
@@ -736,24 +763,6 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
             }
             changed = true;
         }
-    }
-    // a sound added here that couldn't be read as sound isn't kept (the current app adds
-    // only what it can decode)
-    let gone: Vec<String> = s
-        .sound
-        .clips
-        .iter()
-        .filter(|c| c.failed.is_some() && e.sound.added.contains_key(&c.file))
-        .map(|c| c.name.clone())
-        .collect();
-    if !gone.is_empty() {
-        s.sound
-            .clips
-            .retain(|c| !(c.failed.is_some() && e.sound.added.contains_key(&c.file)));
-        s.project.note = format!("Couldn’t read {} as sound.", gone.join(", "));
-        // (nothing to undo: the timeline as it was before the clip)
-        super::frames::history::rebase(e, s);
-        changed = true;
     }
     // the cut's rate changed: waveforms at the new one
     let stale: Vec<(String, Arc<Pcm>)> = s

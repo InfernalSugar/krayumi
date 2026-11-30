@@ -256,6 +256,13 @@ pub struct Files {
     palette_reading: Option<listing::Pending<FlatColours>>,
 }
 
+impl Files {
+    /// Whether a save is being written.
+    pub fn is_saving(&self) -> bool {
+        self.saving.is_some()
+    }
+}
+
 /// A save being written on another thread.
 #[derive(Debug)]
 struct Saving {
@@ -266,6 +273,9 @@ struct Saving {
     then: Option<Then>,
     /// the history count and the sheet it saved (changes made since stay unsaved)
     edits: u64,
+    /// the strokes (their notes) and the pictures (their times) it wrote
+    wrote_strokes: Vec<u32>,
+    wrote_pictures: Vec<u64>,
     snapshot: Snapshot,
     doc_id: u32,
     /// how long the window's part took (ms), and when it started
@@ -1140,11 +1150,15 @@ fn write_in_background(
         }
     };
     // the strokes painted here after the file's log (by the file's layer ids)
+    let mut wrote_strokes = Vec::new();
     let more: Vec<serde_json::Value> = e
         .strokelog
-        .strokes()
-        .filter_map(|st| {
+        .done
+        .iter()
+        .filter(|d| d.2)
+        .filter_map(|(st, note, _)| {
             let f = e.files.doc.layer_ids.get(&st.layer).copied()?;
+            wrote_strokes.push(*note);
             Some(super::strokelog::to_json(st, f))
         })
         .collect();
@@ -1165,6 +1179,7 @@ fn write_in_background(
     let source = e.files.doc.source.take();
     // the timelapse: the file's pictures (copied from it), then those taken here
     let tl = &e.timelapse;
+    let wrote_pictures: Vec<u64> = tl.taken.iter().map(|x| x.t).collect();
     if !tl.taken.is_empty() {
         p.manifest.timelapse = tl
             .in_file
@@ -1215,6 +1230,8 @@ fn write_in_background(
         recovery,
         then,
         edits: e.painter.history_changes(),
+        wrote_strokes,
+        wrote_pictures,
         snapshot: Snapshot::of(s),
         doc_id: s.doc_id,
         times: save::SaveTimes {
@@ -1237,9 +1254,10 @@ fn finish_save(e: &mut Engine, s: &mut State, sv: Saving, w: Written) -> bool {
         e.files.doc.source = w.source;
     }
     // (the file has the strokes and the pictures taken here now)
+    // (only what this save wrote: strokes and pictures since are for the next)
     if w.result.is_ok() && !sv.recovery {
-        e.strokelog.done.clear();
-        e.timelapse.saved();
+        e.strokelog.saved(&sv.wrote_strokes);
+        e.timelapse.saved(&sv.wrote_pictures);
     }
     let mut times = sv.times;
     times.write_ms = sv.started.elapsed().as_secs_f64() * 1e3 - times.window_ms;

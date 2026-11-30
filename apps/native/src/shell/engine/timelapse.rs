@@ -65,10 +65,13 @@ impl Timelapse {
         self.changed_at = None;
     }
 
-    /// A save written: the pictures taken here are in the file now.
-    pub fn saved(&mut self) {
-        let t: Vec<u64> = self.taken.drain(..).map(|p| p.t).collect();
-        self.in_file.extend(t);
+    /// A save wrote the pictures taken at these times: they're in the file now (those
+    /// taken since stay for the next).
+    pub fn saved(&mut self, times: &[u64]) {
+        let (wrote, rest): (Vec<Picture>, Vec<Picture>) =
+            self.taken.drain(..).partition(|p| times.contains(&p.t));
+        self.in_file.extend(wrote.iter().map(|p| p.t));
+        self.taken = rest;
     }
 }
 
@@ -117,20 +120,9 @@ pub fn shrink(rgba: &[u8], w: u32, h: u32, max: u32) -> (Vec<u8>, u32, u32) {
 }
 
 /// The drawing as it looks now, at most [`SAVED_MAX`] on its long side over white paper
-/// (RGB, its size): the painter's own composite at that size, changing nothing (the
-/// canvas's record of what changed stays the canvas's).
-pub fn picture(p: &brush::Painter, hidden: &[u32]) -> (Vec<u8>, u32, u32) {
-    let (w, h) = (p.width(), p.height());
-    let k = w.max(h).div_ceil(SAVED_MAX).max(1);
-    let rgba = p.render_frame(&[], k, hidden);
-    let (ow, oh) = p.frame_size(k);
-    let rgb: Vec<u8> = rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .flat_map(|c| [c[0], c[1], c[2]])
-        .collect();
-    (rgb, ow, oh)
+/// (RGB, its size): the painter's own picture shrunk (it must be caught up: see [`tick`]).
+pub fn picture(p: &brush::Painter) -> (Vec<u8>, u32, u32) {
+    shrink(p.rgba(), p.width(), p.height(), SAVED_MAX)
 }
 
 /// Each frame: after a change that has settled, a picture of the drawing (while recording).
@@ -139,15 +131,17 @@ pub fn tick(e: &mut Engine, s: &State) {
     if let Some(rx) = &e.timelapse.rx {
         while let Ok(p) = rx.try_recv() {
             e.timelapse.taken.push(p);
-            if e.timelapse.taken.len() > FRAME_CAP {
-                let n = e.timelapse.taken.len();
-                let mut i = 0;
-                e.timelapse.taken.retain(|_| {
-                    let keep = i % 2 == 0 || i == n - 1;
-                    i += 1;
-                    keep
-                });
-            }
+        }
+        // (thinned as the current app thins them, all the pictures counted; not while a
+        // save is writing those it took)
+        if e.timelapse.len() > FRAME_CAP && e.timelapse.taken.len() > 2 && !e.files.is_saving() {
+            let n = e.timelapse.taken.len();
+            let mut i = 0;
+            e.timelapse.taken.retain(|_| {
+                let keep = i % 2 == 0 || i == n - 1;
+                i += 1;
+                keep
+            });
         }
     }
     let edits = e.painter.edits();
@@ -162,19 +156,30 @@ pub fn tick(e: &mut Engine, s: &State) {
         e.timelapse.seen = edits;
         e.timelapse.changed_at = Some(std::time::Instant::now());
     }
+    if edits == last {
+        return;
+    }
+    if !s.tooling.timelapse {
+        // (not recording: this change has no picture)
+        e.timelapse.last_edits = Some(edits);
+        return;
+    }
     let rested = e.timelapse.changed_at.is_some_and(|t| t.elapsed() >= REST);
-    if !s.tooling.timelapse
-        || edits == last
-        || !rested
-        || e.is_stroking()
-        || e.painter.transforming()
-        || e.painter.text_layer() != 0
-        || s.adjust.is_some()
-    {
+    if !rested || e.is_stroking() {
+        return;
+    }
+    if e.painter.transforming() || e.painter.text_layer() != 0 || s.adjust.is_some() {
+        // (something still being decided: asked again in a while)
+        e.timelapse.changed_at = Some(std::time::Instant::now());
+        return;
+    }
+    // (the painter's own picture caught up while the window rests, a slice a tick: then
+    // the picture costs only its shrinking, a few ms at 4K)
+    if e.painter.stale_tiles() > 0 || e.painter.styles_pending() {
         return;
     }
     e.timelapse.last_edits = Some(edits);
-    let (rgb, ow, oh) = picture(&e.painter, &super::frames::view_hidden_layers(s));
+    let (rgb, ow, oh) = picture(&e.painter);
     if e.timelapse.tx.is_none() {
         let (tx, rx) = mpsc::channel();
         e.timelapse.tx = Some(tx);
@@ -247,7 +252,7 @@ mod timing {
         let mut best = f64::MAX;
         for _ in 0..10 {
             let t = std::time::Instant::now();
-            let _ = super::picture(&p, &[]);
+            let _ = super::picture(&p);
             best = best.min(t.elapsed().as_secs_f64() * 1e3);
         }
         eprintln!("4K picture (10 layers): {best:.2} ms (best of 10)");
@@ -257,5 +262,11 @@ mod timing {
 /// When [`tick`] next has a picture to take: once the drawing has rested.
 pub fn next_tick_at(e: &Engine) -> Option<std::time::Instant> {
     let t = e.timelapse.changed_at?;
-    (e.timelapse.last_edits != Some(e.timelapse.seen)).then_some(t + REST)
+    let due = t + REST;
+    let waiting = e
+        .timelapse
+        .last_edits
+        .is_some_and(|l| l != e.painter.edits());
+    // (once due, the painter's catching up wakes the window until it can be taken)
+    (waiting && due > std::time::Instant::now()).then_some(due)
 }

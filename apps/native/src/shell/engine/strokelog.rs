@@ -79,6 +79,12 @@ impl StrokeLog {
         }
     }
 
+    /// A save wrote the strokes with these notes: the file has them now (strokes painted
+    /// since, and those undone, stay for the next).
+    pub fn saved(&mut self, notes: &[u32]) {
+        self.done.retain(|d| !notes.contains(&d.1));
+    }
+
     /// The strokes done, in order.
     pub fn strokes(&self) -> impl Iterator<Item = &Logged> {
         self.done.iter().filter(|d| d.2).map(|d| &d.0)

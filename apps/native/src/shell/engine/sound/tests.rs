@@ -551,13 +551,18 @@ fn sound_rows_picture() {
 /// Waits until every clip is decoded (or couldn't be).
 fn decoded(e: &mut Engine, s: &mut State) {
     let t = Instant::now();
-    while s
-        .sound
-        .clips
-        .iter()
-        .any(|c| c.frames == 0 && c.failed.is_none())
-        && t.elapsed() < Duration::from_secs(20)
-    {
+    let waiting = |e: &Engine, s: &State| {
+        !e.sound.adding.is_empty()
+            || s.sound
+                .clips
+                .iter()
+                .any(|c| c.frames == 0 && c.failed.is_none())
+            || s.sound
+                .clips
+                .iter()
+                .any(|c| c.failed.is_none() && c.peaks.is_empty())
+    };
+    while waiting(e, s) && t.elapsed() < Duration::from_secs(20) {
         e.tick(s, Instant::now());
         std::thread::sleep(Duration::from_millis(5));
     }
