@@ -20,6 +20,14 @@ icon="$root/apps/studio/src-tauri/icons/128x128@2x.png"
 # Rhubarb (lip-sync), fetched by apps/studio/scripts/fetch-rhubarb.mjs: it goes beside the
 # app in lib/krayumi/rhubarb (with its speech models and its licence)
 rhubarb="$root/apps/studio/src-tauri/rhubarb"
+# the free content packs (content/packs): beside the app in lib/krayumi/packs
+put_packs() {
+  mkdir -p "$1/lib/krayumi/packs"
+  for d in "$root"/content/packs/*/; do
+    [ -f "$d/pack.json" ] && cp -a "$d" "$1/lib/krayumi/packs/"
+  done
+  return 0
+}
 put_rhubarb() {
   if [ -x "$rhubarb/rhubarb" ]; then
     mkdir -p "$1/lib/krayumi"
@@ -40,6 +48,7 @@ install -m 644 "$here/app.krayumi.native.desktop" "$app/"
 install -m 644 "$icon" "$app/usr/share/icons/hicolor/256x256/apps/app.krayumi.native.png"
 install -m 644 "$icon" "$app/app.krayumi.native.png"
 put_rhubarb "$app/usr"
+put_packs "$app/usr"
 cat > "$app/AppRun" <<'RUN'
 #!/bin/sh
 here=$(dirname "$(readlink -f "$0")")
@@ -60,6 +69,7 @@ install -m 644 "$here/app.krayumi.native.desktop" "$deb/usr/share/applications/"
 install -m 644 "$icon" "$deb/usr/share/icons/hicolor/256x256/apps/app.krayumi.native.png"
 install -m 644 "$root/apps/native/licences/third-party.txt" "$deb/usr/share/doc/krayumi-beta/third-party.txt"
 put_rhubarb "$deb/usr"
+put_packs "$deb/usr"
 size=$(du -sk "$deb/usr" | cut -f1)
 cat > "$deb/DEBIAN/control" <<CTRL
 Package: krayumi-beta

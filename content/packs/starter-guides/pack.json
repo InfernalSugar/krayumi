@@ -1,0 +1,175 @@
+{
+	"format": 1,
+	"id": "starter-guides",
+	"name": "Starter guides",
+	"description": "Storyboard layouts, figure proportions, a turnaround grid and a head guide, to draw over.",
+	"kind": "guides",
+	"tier": "free",
+	"version": "1.0.0",
+	"author": "Krayumi",
+	"licence": "CC0-1.0",
+	"items": [
+		{
+			"name": "Storyboard, 6 panels",
+			"color": "#3a6ea5",
+			"opacity": 0.7,
+			"elements": [
+				{
+					"kind": "grid",
+					"on": true,
+					"style": "solid",
+					"cols": 2,
+					"rows": 3
+				},
+				{
+					"kind": "frame",
+					"on": true,
+					"style": "dashed",
+					"inset": 3
+				}
+			]
+		},
+		{
+			"name": "Storyboard, 3 wide panels",
+			"color": "#3a6ea5",
+			"opacity": 0.7,
+			"elements": [
+				{
+					"kind": "grid",
+					"on": true,
+					"style": "solid",
+					"cols": 1,
+					"rows": 3
+				},
+				{
+					"kind": "frame",
+					"on": true,
+					"style": "dashed",
+					"inset": 3
+				}
+			]
+		},
+		{
+			"name": "Figure, 8 heads tall",
+			"color": "#e8492f",
+			"opacity": 0.6,
+			"elements": [
+				{
+					"kind": "grid",
+					"on": true,
+					"style": "dashed",
+					"cols": 1,
+					"rows": 8
+				},
+				{
+					"kind": "ratio",
+					"on": true,
+					"style": "solid",
+					"ratio": "custom",
+					"at": 0.5,
+					"from": "start",
+					"dir": "vertical"
+				}
+			]
+		},
+		{
+			"name": "Figure, 3 heads (chibi)",
+			"color": "#e8492f",
+			"opacity": 0.6,
+			"elements": [
+				{
+					"kind": "grid",
+					"on": true,
+					"style": "dashed",
+					"cols": 1,
+					"rows": 3
+				},
+				{
+					"kind": "ratio",
+					"on": true,
+					"style": "solid",
+					"ratio": "custom",
+					"at": 0.5,
+					"from": "start",
+					"dir": "vertical"
+				}
+			]
+		},
+		{
+			"name": "Turnaround, 5 views",
+			"color": "#2f8f5b",
+			"opacity": 0.6,
+			"elements": [
+				{
+					"kind": "grid",
+					"on": true,
+					"style": "solid",
+					"cols": 5,
+					"rows": 1
+				},
+				{
+					"kind": "grid",
+					"on": true,
+					"style": "dashed",
+					"cols": 1,
+					"rows": 8
+				}
+			]
+		},
+		{
+			"name": "Head, front",
+			"color": "#8a4fd1",
+			"opacity": 0.6,
+			"elements": [
+				{
+					"kind": "ellipse",
+					"on": true,
+					"style": "solid",
+					"c": [
+						0.5,
+						0.45
+					],
+					"rx": 0.28,
+					"ry": 0.36,
+					"circle": false
+				},
+				{
+					"kind": "ratio",
+					"on": true,
+					"style": "solid",
+					"ratio": "custom",
+					"at": 0.5,
+					"from": "start",
+					"dir": "vertical"
+				},
+				{
+					"kind": "ratio",
+					"on": true,
+					"style": "solid",
+					"ratio": "custom",
+					"at": 0.45,
+					"from": "start",
+					"dir": "horizontal"
+				},
+				{
+					"kind": "ratio",
+					"on": true,
+					"style": "dashed",
+					"ratio": "custom",
+					"at": 0.62,
+					"from": "start",
+					"dir": "horizontal"
+				},
+				{
+					"kind": "ratio",
+					"on": true,
+					"style": "dashed",
+					"ratio": "custom",
+					"at": 0.72,
+					"from": "start",
+					"dir": "horizontal"
+				}
+			]
+		}
+	]
+}

@@ -2093,6 +2093,14 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 ("Rename palette…", ""),
                 ("Palette from a picture…", ""),
             ]);
+            // the content packs' palettes, each named with its pack
+            let from = crate::shell::palettes::from_packs();
+            if !from.is_empty() {
+                items.push(("-".into(), String::new()));
+                for (_, label, pack) in from {
+                    items.push((label, pack));
+                }
+            }
             items.extend(it(&[("-", ""), ("Delete palette", "")]));
             Some((s.palette_name.clone(), items))
         }
@@ -2410,6 +2418,16 @@ fn menus(f: &mut Frame, s: &mut State) {
                 }
                 "Palette from a picture…" => crate::shell::engine::files::PALETTE_PICTURE.into(),
                 "Delete palette" => "Palette: delete".into(),
+                x if x.starts_with("Add “") => {
+                    // (a content pack's palette, by its label: unique in the menu)
+                    match crate::shell::palettes::from_packs()
+                        .into_iter()
+                        .find(|(_, label, _)| label == x)
+                    {
+                        Some((act, ..)) => act,
+                        None => continue,
+                    }
+                }
                 _ => continue,
             };
             s.actions.push(Action::Other(act));

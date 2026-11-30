@@ -106,6 +106,12 @@ pub fn apply(s: &mut State, name: &str) -> bool {
                 s.palettes[0].1.clear();
             }
         }
+        // a content pack's palette ("pack <id> <k>")
+        "pack" => {
+            if !add_pack(s, arg) {
+                return true;
+            }
+        }
         "next" | "previous" => {
             let n = s.palettes.len();
             s.palette_at = if cmd == "next" {
@@ -117,6 +123,70 @@ pub fn apply(s: &mut State, name: &str) -> bool {
         _ => return false,
     }
     show(s);
+    true
+}
+
+/// The palettes in the content packs this person can use: (action, menu label, pack's
+/// name), in the packs' order. The action adds it to the project; the label is "Add
+/// “name”", with the pack's name too when another pack has a palette of that name.
+pub fn from_packs() -> Vec<(String, String, String)> {
+    let mut all = Vec::new();
+    for p in crate::packs::usable(packs::Kind::Palettes) {
+        if let packs::Items::Palettes(list) = &p.items {
+            for (k, pal) in list.iter().enumerate() {
+                all.push((
+                    format!("Palette: pack {} {k}", p.id),
+                    pal.name.clone(),
+                    p.name.clone(),
+                ));
+            }
+        }
+    }
+    let twice = |n: &str| all.iter().filter(|x| x.1 == n).count() > 1;
+    all.iter()
+        .map(|(act, name, pack)| {
+            let label = if twice(name) {
+                format!("Add “{name}” ({pack})")
+            } else {
+                format!("Add “{name}”")
+            };
+            (act.clone(), label, pack.clone())
+        })
+        .collect()
+}
+
+/// A pack's palette added to the project, with its colours' names ("Palette: pack id k").
+fn add_pack(s: &mut State, arg: &str) -> bool {
+    let (id, k) = arg.rsplit_once(' ').unwrap_or((arg, ""));
+    let Ok(k) = k.parse::<usize>() else {
+        return false;
+    };
+    let Some(pack) = crate::packs::usable(packs::Kind::Palettes)
+        .into_iter()
+        .find(|p| p.id == id)
+    else {
+        return false;
+    };
+    let packs::Items::Palettes(list) = &pack.items else {
+        return false;
+    };
+    let Some(pal) = list.get(k) else {
+        return false;
+    };
+    if s.palettes.len() >= MAX_PALETTES {
+        return false;
+    }
+    let cs = pal
+        .colours
+        .iter()
+        .take(MAX_COLOURS)
+        .map(|(n, c)| {
+            let f = |v: u8| v as f32 / 255.0;
+            (clean(n, "Colour"), [f(c[0]), f(c[1]), f(c[2]), 1.0])
+        })
+        .collect();
+    s.palettes.push((clean(&pal.name, "Palette"), cs));
+    s.palette_at = s.palettes.len() - 1;
     true
 }
 
@@ -382,6 +452,32 @@ mod tests {
         }
         assert_eq!(s.palettes.len(), MAX_PALETTES);
         assert!(!apply(&mut s, "Palette: nothing"));
+    }
+
+    #[test]
+    fn a_content_packs_palette_is_added_with_its_colours_names() {
+        let mut s = State::demo();
+        show(&mut s);
+        let before = s.palettes.len();
+        let list = from_packs();
+        let (act, name, pack) = list
+            .iter()
+            .find(|(_, n, p)| n.starts_with("Add “Skin tones”") && p == "Basic palettes")
+            .expect("the free Basic palettes pack")
+            .clone();
+        assert!(apply(&mut s, &act));
+        assert_eq!(s.palettes.len(), before + 1);
+        assert!(name.starts_with("Add “Skin tones”"));
+        assert_eq!(
+            (s.palette_name.as_str(), pack.as_str()),
+            ("Skin tones", "Basic palettes")
+        );
+        assert_eq!(s.palette[0].0, "Porcelain");
+        assert_eq!(s.palette.len(), 8);
+        // a pack or palette that isn't there: nothing added
+        assert!(apply(&mut s, "Palette: pack no-such-pack 0"));
+        assert!(apply(&mut s, "Palette: pack basic-palettes 99"));
+        assert_eq!(s.palettes.len(), before + 1);
     }
 
     #[test]

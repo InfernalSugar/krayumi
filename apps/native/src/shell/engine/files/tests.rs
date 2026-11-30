@@ -1638,3 +1638,50 @@ fn recovery_copies_of_a_project_never_saved_reuse_the_last_copy() {
     assert!(save_to(&mut e, &mut s, &full));
     assert_eq!(file_tiles(&kept), file_tiles(&full));
 }
+
+/// A content pack's starter project opens as a new, untitled copy, named after it; the
+/// pack's own file is never written to. A path that isn't a usable pack's starter: nothing.
+#[test]
+fn a_starter_opens_as_an_untitled_copy() {
+    let d = dir("starter");
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(d.join("home")));
+    let pack = crate::paths::packs_dir().join("test-starters");
+    std::fs::create_dir_all(&pack).unwrap();
+    let file = pack.join("chase.ppstudio");
+    web_project(&file);
+    std::fs::write(
+        pack.join("pack.json"),
+        r#"{"format":1,"id":"test-starters","name":"Test starters","kind":"projects","tier":"free",
+            "items":[{"name":"The chase","file":"chase.ppstudio","note":"On twos"}]}"#,
+    )
+    .unwrap();
+    crate::packs::reload();
+    let before = std::fs::read(&file).unwrap();
+    let (mut e, mut s) = engine();
+    // (not a starter: nothing opens)
+    let other = d.join("other.ppstudio");
+    web_project(&other);
+    e.apply(
+        &mut s,
+        &Action::File(format!("{OPEN_STARTER}{}", other.display())),
+    );
+    assert_ne!(s.project.name, "other");
+    e.apply(
+        &mut s,
+        &Action::File(format!("{OPEN_STARTER}{}", file.display())),
+    );
+    assert_eq!(s.project.name, "The chase");
+    assert_eq!(s.project.path, None, "untitled: Save asks where");
+    assert!(!s.layers.is_empty());
+    e.tick(&mut s, Instant::now());
+    s.active_layer = 0;
+    e.apply(&mut s, &Action::Other("Hold on 3s".into()));
+    e.tick(&mut s, Instant::now());
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        before,
+        "the pack's file as it was"
+    );
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
+    crate::packs::reload();
+}
