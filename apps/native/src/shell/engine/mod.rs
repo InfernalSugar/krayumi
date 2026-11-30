@@ -49,6 +49,9 @@ pub struct Float {
     pub lift: u64,
 }
 
+/// A point held back while a stroke's direction is decided: x, y, pressure, tilt, ms.
+type Held = (f32, f32, f32, (f32, f32), u32);
+
 /// A stroke held to a guide.
 #[derive(Debug, Clone, Default)]
 enum Keep {
@@ -56,11 +59,14 @@ enum Keep {
     Free,
     /// along the line through `origin` in direction `u`
     Along { origin: [f32; 2], u: [f32; 2] },
-    /// drawing assist: the direction (of `dirs`) its first `after` pixels go nearest
+    /// drawing assist (or Shift: straight): the direction (of `dirs`) its first `after`
+    /// pixels go nearest; its points till then held back (drawn along it once it's known,
+    /// or as they were if the stroke ends first)
     Deciding {
         origin: [f32; 2],
         dirs: Vec<[f32; 2]>,
         after: f32,
+        held: Vec<Held>,
     },
 }
 
@@ -520,6 +526,8 @@ impl Engine {
                 let q = tools::guides::project(*origin, *u, [x, y]);
                 (q[0], q[1])
             }
+            // (Shift with the grid on: the stroke starts on a grid crossing)
+            Keep::Deciding { origin, .. } => (origin[0], origin[1]),
             _ => (x, y),
         };
         // Clone: Alt+click (or a press after "Set source") sets where it copies from; a
@@ -589,6 +597,22 @@ impl Engine {
         if let Some((origin, u)) = gd::ruler_line(g, [x, y], reach) {
             return Keep::Along { origin, u };
         }
+        // (the current app decides once the stroke has gone 20 screen px)
+        let after = 20.0 / s.view.zoom.max(1e-3);
+        // Shift + drag: straight, across, down or at 45° (from a grid crossing, grid on)
+        if s.tooling.shift && matches!(s.tool, Tool::Brush | Tool::Eraser | Tool::Smudge) {
+            let origin = if g.grid.on {
+                gd::snap_to_grid(g, [x, y])
+            } else {
+                [x, y]
+            };
+            return Keep::Deciding {
+                origin,
+                dirs: gd::STRAIGHT_DIRS.to_vec(),
+                after,
+                held: Vec::new(),
+            };
+        }
         let layer = self.painter.active_layer();
         if s.tooling.assist.contains(&layer) {
             let dirs = gd::snap_directions(g, [x, y]);
@@ -596,7 +620,8 @@ impl Engine {
                 return Keep::Deciding {
                     origin: [x, y],
                     dirs,
-                    after: 6.0 / s.view.zoom.max(1e-3),
+                    after,
+                    held: Vec::new(),
                 };
             }
         }
@@ -612,20 +637,48 @@ impl Engine {
                 let q = gd::project(*origin, *u, [x, y]);
                 Some((q[0], q[1]))
             }
-            Keep::Deciding {
-                origin,
-                dirs,
-                after,
-            } => {
-                let d = [x - origin[0], y - origin[1]];
-                if d[0].hypot(d[1]) < *after {
-                    return None;
-                }
-                let origin = *origin;
-                let u = gd::closest_direction(dirs, d)?;
-                self.keep = Keep::Along { origin, u };
-                let q = gd::project(origin, u, [x, y]);
-                Some((q[0], q[1]))
+            Keep::Deciding { .. } => None,
+        }
+    }
+
+    /// While deciding: the point held back, and once the stroke has gone far enough the
+    /// direction chosen and the held points drawn along it. Whether it's still deciding.
+    fn decide(&mut self, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) -> bool {
+        use tools::guides as gd;
+        let Keep::Deciding {
+            origin,
+            dirs,
+            after,
+            held,
+        } = &mut self.keep
+        else {
+            return false;
+        };
+        held.push((x, y, pressure, tilt, ms));
+        let d = [x - origin[0], y - origin[1]];
+        if d[0].hypot(d[1]) <= *after {
+            return true;
+        }
+        let origin = *origin;
+        let u = gd::closest_direction(dirs, d);
+        let held = std::mem::take(held);
+        self.keep = match u {
+            Some(u) => Keep::Along { origin, u },
+            None => Keep::Free,
+        };
+        for (x, y, p, t, ms) in held {
+            self.moved(x, y, p, t, ms);
+        }
+        true
+    }
+
+    /// The points held back while deciding, drawn as they were (a short stroke).
+    fn release_held(&mut self) {
+        if let Keep::Deciding { held, .. } = &mut self.keep {
+            let held = std::mem::take(held);
+            self.keep = Keep::Free;
+            for (x, y, p, t, ms) in held {
+                self.moved(x, y, p, t, ms);
             }
         }
     }
@@ -688,7 +741,10 @@ impl Engine {
         if self.stroking.is_none() {
             return;
         }
-        // (held to its guide; still deciding which way: not drawn yet)
+        // (still deciding which way: held back)
+        if self.decide(x, y, pressure, tilt, ms) {
+            return;
+        }
         let Some((x, y)) = self.kept(x, y) else {
             return;
         };
@@ -803,6 +859,10 @@ impl Engine {
     }
 
     pub fn up(&mut self) {
+        // (a short stroke that never chose a direction: drawn as it went)
+        if self.stroking.is_some() {
+            self.release_held();
+        }
         if let Some(b) = self.stroking.take() {
             // steady lines: the line carries on to where the pen stopped
             for q in self.stab.catch_up(4.0) {

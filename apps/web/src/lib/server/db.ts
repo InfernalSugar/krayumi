@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DATABASE_PATH } from '$app/env/private';
 
@@ -131,6 +131,17 @@ let db: DB | undefined;
 
 /** The app database. `DATABASE_PATH` (default: <repo>/data/krayumi.db, git-ignored). */
 export function getDb(): DB {
-	db ??= openDb(DATABASE_PATH || resolve(process.cwd(), '../../data/krayumi.db'));
+	db ??= openDb(DATABASE_PATH || defaultPath());
 	return db;
+}
+
+/** The default file, kept from before the rename: the old one (and its -wal/-shm) is
+ * moved to the new name the first time, when there's no new one yet. */
+function defaultPath(): string {
+	const now = resolve(process.cwd(), '../../data/krayumi.db');
+	const LEGACY_DB = resolve(process.cwd(), '../../data/pencilpilot.db');
+	if (!existsSync(now) && existsSync(LEGACY_DB))
+		for (const end of ['', '-wal', '-shm'])
+			if (existsSync(LEGACY_DB + end)) renameSync(LEGACY_DB + end, now + end);
+	return now;
 }

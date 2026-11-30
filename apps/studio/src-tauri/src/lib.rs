@@ -7,6 +7,7 @@
 
 mod export;
 mod lipsync;
+mod old_name;
 mod project;
 mod share;
 mod store;
@@ -624,6 +625,8 @@ fn dmabuf_off(nvidia_driver: bool, already_set: bool) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // (the folders and settings' names from before the app was called Krayumi)
+    old_name::carry_over();
     #[cfg(target_os = "linux")]
     if dmabuf_off(
         std::path::Path::new("/proc/driver/nvidia/version").exists(),

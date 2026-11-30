@@ -75,11 +75,30 @@ fn usage() -> String {
         .join("\n")
 }
 
+/// The settings' names from before the app was called Krayumi (PENCILPILOT_HOME …) still
+/// work: each is read as its new name (KRAYUMI_HOME …) when that isn't set.
+const LEGACY_ENV_PREFIX: &str = "PENCILPILOT_";
+
+fn old_settings_names() {
+    for (k, v) in std::env::vars_os() {
+        let Some(rest) = k.to_str().and_then(|k| k.strip_prefix(LEGACY_ENV_PREFIX)) else {
+            continue;
+        };
+        let now = format!("KRAYUMI_{rest}");
+        if std::env::var_os(&now).is_none() {
+            // SAFETY: at the very start, before any thread is made
+            unsafe { std::env::set_var(now, v) };
+        }
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // (before any thread starts: what the threads decoding and styling ahead free is kept
     // for everyone, not held thread by thread)
     #[cfg(target_os = "linux")]
     krayumi_window::memory::share_freed_memory();
+    old_settings_names();
+    krayumi_native::paths::move_old_folders();
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.iter().any(|x| x == "--help" || x == "-h") {
         println!("{}", usage());

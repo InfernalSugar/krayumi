@@ -4,10 +4,7 @@
 	import { page } from '$app/state';
 	import Tile from '@krayumi/ui/Tile.svelte';
 	import Button from '@krayumi/ui/Button.svelte';
-	import PaintCanvas, {
-		type CanvasStatus,
-		BLANK_STATUS
-	} from '@krayumi/paint/PaintCanvas.svelte';
+	import PaintCanvas, { type CanvasStatus, BLANK_STATUS } from '@krayumi/paint/PaintCanvas.svelte';
 	import Studio from '@krayumi/paint/Studio.svelte';
 	import ToolRail from '@krayumi/paint/ToolRail.svelte';
 	import {

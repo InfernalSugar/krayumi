@@ -2,10 +2,7 @@
 	import { onMount } from 'svelte';
 	import Tile from '@krayumi/ui/Tile.svelte';
 	import Button from '@krayumi/ui/Button.svelte';
-	import PaintCanvas, {
-		BLANK_STATUS,
-		type CanvasStatus
-	} from '@krayumi/paint/PaintCanvas.svelte';
+	import PaintCanvas, { BLANK_STATUS, type CanvasStatus } from '@krayumi/paint/PaintCanvas.svelte';
 	import RefViewer from '@krayumi/paint/RefViewer.svelte';
 	import Studio from '@krayumi/paint/Studio.svelte';
 	import ToolRail from '@krayumi/paint/ToolRail.svelte';

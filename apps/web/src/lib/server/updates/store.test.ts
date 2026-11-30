@@ -260,8 +260,7 @@ describe('over HTTP', () => {
 		expect(rel.files[0].url).toContain('/updates/native-beta/download/');
 		expect((await fetch(`${base}/updates/latest.json`)).status).toBe(404);
 		expect(
-			(await fetch(`${base}/updates/download/0.9.0-beta.1/Krayumi_0.9.0-beta.1.AppImage`))
-				.status
+			(await fetch(`${base}/updates/download/0.9.0-beta.1/Krayumi_0.9.0-beta.1.AppImage`)).status
 		).toBe(404);
 		// a name that isn't a channel is nothing
 		expect((await fetch(`${base}/updates/nightly/latest.json`)).status).toBe(404);

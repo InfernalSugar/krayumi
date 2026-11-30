@@ -2083,3 +2083,60 @@ fn lines_drag_timing() {
     );
     assert!(lines_tool::strokes_of(&mut e, line)[0].pts[0] > 70.0);
 }
+
+#[test]
+fn shift_drag_goes_straight_and_held_points_are_drawn() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    let id = e.painter.active_layer();
+    let base = e.painter.layer_rgba(id);
+    s.tool = Tool::Brush;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(4.0);
+    s.tooling.shift = true;
+    // wobbling, mostly across: held to the horizontal through where it began
+    e.down(&s, 60.0, 250.0, 1.0, (0.0, 0.0), 0);
+    for i in 1..=60 {
+        let wob = if i % 2 == 0 { 6.0 } else { -6.0 };
+        e.moved(
+            60.0 + i as f32 * 4.0,
+            250.0 + wob + i as f32 * 0.3,
+            1.0,
+            (0.0, 0.0),
+            i * 8,
+        );
+    }
+    e.up();
+    s.tooling.shift = false;
+    let l = e.painter.layer_rgba(id);
+    let changed = |x: usize, y: usize| {
+        let i = (y * 400 + x) * 4;
+        l[i..i + 4] != base[i..i + 4]
+    };
+    assert!(
+        changed(70, 250),
+        "drawn from the start: the held points too"
+    );
+    assert!(changed(250, 250));
+    assert!(!changed(250, 262) && !changed(250, 240), "held straight");
+    // a short stroke that never chose a direction: drawn as it went
+    let before = e.painter.layer_rgba(id);
+    s.tooling.shift = true;
+    e.down(&s, 300.0, 100.0, 1.0, (0.0, 0.0), 0);
+    for i in 1..=4 {
+        e.moved(
+            300.0 + i as f32 * 2.0,
+            100.0 + i as f32 * 2.0,
+            1.0,
+            (0.0, 0.0),
+            i * 8,
+        );
+    }
+    e.up();
+    s.tooling.shift = false;
+    assert_ne!(
+        e.painter.layer_rgba(id),
+        before,
+        "the short stroke was drawn"
+    );
+}

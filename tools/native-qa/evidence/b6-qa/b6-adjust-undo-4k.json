@@ -1,0 +1,38 @@
+{
+  "layer0": {
+    "active_after": 1,
+    "all_layers_differ_after_undo": 0,
+    "applied_changed": 8294400,
+    "id": 1,
+    "name": "Paper",
+    "undo_differs": 0,
+    "undo_equals_applied": false
+  },
+  "layer1": {
+    "active_after": 2,
+    "all_layers_differ_after_undo": 0,
+    "applied_changed": 281451,
+    "id": 2,
+    "name": "Still 1",
+    "undo_differs": 0,
+    "undo_equals_applied": false
+  },
+  "layer2": {
+    "active_after": 3,
+    "all_layers_differ_after_undo": 0,
+    "applied_changed": 480725,
+    "id": 3,
+    "name": "Still 2",
+    "undo_differs": 0,
+    "undo_equals_applied": false
+  },
+  "layer3": {
+    "active_after": 4,
+    "all_layers_differ_after_undo": 0,
+    "applied_changed": 428446,
+    "id": 4,
+    "name": "Still 3",
+    "undo_differs": 0,
+    "undo_equals_applied": false
+  }
+}

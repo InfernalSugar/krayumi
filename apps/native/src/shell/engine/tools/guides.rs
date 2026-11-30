@@ -244,19 +244,31 @@ pub fn read_guides(v: &serde_json::Value) -> Option<Guides> {
 
 /// A saved composition overlay (anything odd: off), its place held to sensible limits.
 pub fn read_composition(v: Option<&serde_json::Value>) -> Composition {
-    let Some(c) = v.and_then(|v| serde_json::from_value::<Composition>(v.clone()).ok()) else {
+    // field by field, as the current app reads it (a missing or odd field: its default)
+    let Some(c) = v.and_then(|v| v.as_object()) else {
         return no_composition();
     };
-    let custom_ok = c.preset == "custom" && c.custom.as_ref().is_some_and(|x| x.is_object());
-    if !COMPOSITIONS.contains(&c.preset.as_str()) && !custom_ok {
+    let preset = c.get("preset").and_then(|p| p.as_str()).unwrap_or("");
+    let custom = c
+        .get("custom")
+        .filter(|x| preset == "custom" && x.is_object());
+    if !COMPOSITIONS.contains(&preset) && custom.is_none() {
         return no_composition();
     }
-    let o = c.offset.unwrap_or([0.0, 0.0]);
-    let num = |v: f32, a: f32, b: f32, d: f32| if v.is_finite() { v.clamp(a, b) } else { d };
+    let num = |v: Option<&serde_json::Value>, a: f32, b: f32, d: f32| {
+        v.and_then(|x| x.as_f64())
+            .filter(|x| x.is_finite())
+            .map_or(d, |x| (x as f32).clamp(a, b))
+    };
+    let o = c.get("offset").and_then(|o| o.as_array());
+    let at = |k: usize| num(o.and_then(|o| o.get(k)), -1.0, 1.0, 0.0);
     Composition {
-        offset: Some([num(o[0], -1.0, 1.0, 0.0), num(o[1], -1.0, 1.0, 0.0)]),
-        scale: Some(num(c.scale.unwrap_or(1.0), MIN_SCALE, MAX_SCALE, 1.0)),
-        ..c
+        preset: preset.to_string(),
+        flip_x: c.get("flipX") == Some(&serde_json::Value::Bool(true)),
+        flip_y: c.get("flipY") == Some(&serde_json::Value::Bool(true)),
+        offset: Some([at(0), at(1)]),
+        scale: Some(num(c.get("scale"), MIN_SCALE, MAX_SCALE, 1.0)),
+        custom: custom.cloned(),
     }
 }
 
@@ -423,6 +435,20 @@ pub fn grid_lines(g: &Guides, w: f32, h: f32) -> Vec<Seg> {
 }
 
 /// The grid crossing nearest `p` (with the grid off, `p` itself).
+/// Shift + drag: a stroke goes straight, across, down or at 45° (the current app's).
+pub const STRAIGHT_DIRS: [Pt; 4] = [
+    [1.0, 0.0],
+    [0.0, 1.0],
+    [
+        std::f32::consts::FRAC_1_SQRT_2,
+        std::f32::consts::FRAC_1_SQRT_2,
+    ],
+    [
+        std::f32::consts::FRAC_1_SQRT_2,
+        -std::f32::consts::FRAC_1_SQRT_2,
+    ],
+];
+
 pub fn snap_to_grid(g: &Guides, p: Pt) -> Pt {
     if !g.grid.on {
         return p;
@@ -641,16 +667,26 @@ pub fn unit_px(unit: &str, ppi: f32) -> f32 {
 }
 
 /// A length for people: "1920 px", "16.26 cm", "6.4 in".
+/// `v` with `d` decimals as JavaScript's `toFixed` gives it: an exact tie goes up (away
+/// from zero), where Rust's formatting goes to the even digit.
+pub fn to_fixed(v: f64, d: usize) -> String {
+    let long = format!("{:.*}", d + 30, v.abs());
+    let dot = long.find('.').unwrap_or(long.len());
+    let rest = &long[dot + 1 + d..];
+    if rest.starts_with('5') && rest[1..].bytes().all(|b| b == b'0') {
+        let k = 10f64.powi(d as i32);
+        let up = ((v.abs() * k).trunc() + 1.0) / k;
+        return format!("{}{:.*}", if v < 0.0 { "-" } else { "" }, d, up);
+    }
+    format!("{v:.d$}")
+}
+
 pub fn show_length(px: f32, unit: &str, ppi: f32) -> String {
     if unit == "px" {
         return format!("{} px", px.round());
     }
-    let v = px / unit_px(unit, ppi);
-    let s = if v < 10.0 {
-        format!("{v:.2}")
-    } else {
-        format!("{v:.1}")
-    };
+    let v = px as f64 / unit_px(unit, ppi) as f64;
+    let s = to_fixed(v, if v < 10.0 { 2 } else { 1 });
     let s = s.trim_end_matches('0').trim_end_matches('.').to_string();
     format!("{s} {unit}")
 }
@@ -899,6 +935,33 @@ mod tests {
             ))
             .preset
                 == "off"
+        );
+    }
+}
+
+#[cfg(test)]
+mod qa_fixes {
+    use super::*;
+
+    #[test]
+    fn ties_round_up_and_compositions_read_field_by_field() {
+        // (batch 6 QA) 14904 px at 96 ppi is 155.25 in: JS shows 155.3
+        assert_eq!(show_length(14904.0, "in", 96.0), "155.3 in");
+        assert_eq!(to_fixed(0.125, 2), "0.13");
+        assert_eq!(to_fixed(1.005, 2), "1.00", "not a tie in binary");
+        assert_eq!(to_fixed(2.5, 0), "3");
+        let c = read_composition(Some(&serde_json::json!({"preset": "thirds"})));
+        assert_eq!(
+            (c.preset.as_str(), c.flip_x, c.offset),
+            ("thirds", false, Some([0.0, 0.0]))
+        );
+        let c = read_composition(Some(
+            &serde_json::json!({"preset": "thirds", "offset": 3, "flipY": true}),
+        ));
+        assert_eq!((c.flip_y, c.offset), (true, Some([0.0, 0.0])));
+        assert_eq!(
+            read_composition(Some(&serde_json::json!({"preset": "nope"}))).preset,
+            "off"
         );
     }
 }

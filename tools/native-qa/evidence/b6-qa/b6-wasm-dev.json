@@ -1,0 +1,54 @@
+{
+ "hue": {
+  "hash": "fb3653f641ccc1ac",
+  "ms": 234
+ },
+ "blur8": {
+  "hash": "d72b058c704f7736",
+  "ms": 162
+ },
+ "blur40": {
+  "hash": "242710f7b852ff75",
+  "ms": 163
+ },
+ "recolour": {
+  "hash": "17cdf02c373a0825",
+  "ms": 187
+ },
+ "curves": {
+  "hash": "cc751ac1b01fd8e2",
+  "ms": 209
+ },
+ "map": {
+  "hash": "03f2167ef8658034",
+  "ms": 202
+ },
+ "sharpen": {
+  "hash": "20d7333140d2c8e1",
+  "ms": 242
+ },
+ "motion": {
+  "hash": "5e9dd38237d066b6",
+  "ms": 932
+ },
+ "noise": {
+  "hash": "33b020d4459b2ed8",
+  "ms": 192
+ },
+ "halftone": {
+  "hash": "4cad6e2168a7d9eb",
+  "ms": 448
+ },
+ "chromatic": {
+  "hash": "d8a1b445b32c13af",
+  "ms": 160
+ },
+ "bloom": {
+  "hash": "2ae9a1c602301ca7",
+  "ms": 209
+ },
+ "glitch": {
+  "hash": "b2242e920b204b46",
+  "ms": 108
+ }
+}

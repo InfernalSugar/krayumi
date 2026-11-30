@@ -143,12 +143,20 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             .keys()
             .iter()
             .any(|k| k.ctrl && k.shift && k.name.eq_ignore_ascii_case("s"));
+        // (Ctrl+Shift+I is the selection's invert, not Import)
+        let shift_i = f
+            .keys()
+            .iter()
+            .any(|k| k.ctrl && k.shift && k.name.eq_ignore_ascii_case("i"));
         for (key, item) in [
             ("o", files::OPEN),
             ("s", if shift_s { files::SAVE_AS } else { files::SAVE }),
             ("q", files::QUIT),
             ("i", files::IMPORT),
         ] {
+            if key == "i" && shift_i {
+                continue;
+            }
             if f.take_key(key, true) {
                 s.actions.push(Action::File(item.into()));
             }

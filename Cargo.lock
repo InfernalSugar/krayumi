@@ -2519,6 +2519,220 @@ dependencies = [
 ]
 
 [[package]]
+name = "krayumi-anim"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "krayumi-ppstudio",
+]
+
+[[package]]
+name = "krayumi-brush"
+version = "0.1.0"
+dependencies = [
+ "hokusai",
+ "hokusai-core",
+ "rayon",
+]
+
+[[package]]
+name = "krayumi-brush-wasm"
+version = "0.1.0"
+dependencies = [
+ "hokusai",
+ "krayumi-brush",
+ "miniz_oxide 0.9.1",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "krayumi-export"
+version = "0.1.0"
+dependencies = [
+ "gif",
+ "libc",
+ "png",
+ "serde",
+]
+
+[[package]]
+name = "krayumi-feedback"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "krayumi-gpu"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "naga",
+ "wayland-client",
+ "wayland-protocols",
+]
+
+[[package]]
+name = "krayumi-grader"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "krayumi-grader-wasm"
+version = "0.1.0"
+dependencies = [
+ "krayumi-feedback",
+ "krayumi-grader",
+ "serde",
+ "serde-wasm-bindgen",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "krayumi-native"
+version = "0.1.0-beta.1"
+dependencies = [
+ "blake3",
+ "cosmic-text",
+ "data-encoding",
+ "gif",
+ "hokusai",
+ "image",
+ "krayumi-brush",
+ "krayumi-export",
+ "krayumi-gpu",
+ "krayumi-ppstudio",
+ "krayumi-share",
+ "krayumi-sound",
+ "krayumi-together",
+ "krayumi-ui",
+ "krayumi-window",
+ "libc",
+ "minisign-verify",
+ "miniz_oxide 0.8.9",
+ "png",
+ "rayon",
+ "serde",
+ "serde_json",
+ "tokio",
+ "ureq",
+ "zbus",
+]
+
+[[package]]
+name = "krayumi-ppstudio"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "serde",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
+name = "krayumi-ppstudio-cli"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "krayumi-ppstudio",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "krayumi-ref-filters"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "krayumi-grader",
+ "serde",
+ "serde_json",
+ "tract-onnx",
+]
+
+[[package]]
+name = "krayumi-ref-service"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "http-body-util",
+ "image",
+ "krayumi-grader",
+ "krayumi-ref-filters",
+ "rand 0.9.5",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "krayumi-share"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "bytes",
+ "data-encoding",
+ "iroh",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "krayumi-sound"
+version = "0.1.0"
+dependencies = [
+ "cpal",
+ "rayon",
+ "rtrb",
+ "symphonia",
+]
+
+[[package]]
+name = "krayumi-together"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "blake3",
+ "flate2",
+ "indexmap",
+ "krayumi-ppstudio",
+ "krayumi-share",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "krayumi-ui"
+version = "0.1.0"
+dependencies = [
+ "cosmic-text",
+ "krayumi-gpu",
+ "resvg",
+]
+
+[[package]]
+name = "krayumi-window"
+version = "0.1.0"
+dependencies = [
+ "krayumi-gpu",
+ "wayland-client",
+ "wayland-protocols",
+ "xkbcommon-dl",
+]
+
+[[package]]
 name = "kurbo"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3489,220 +3703,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6305423e0e7738146434843d1694d621cce767262b2a86910beab705e4493d9"
 dependencies = [
  "base64ct",
-]
-
-[[package]]
-name = "krayumi-anim"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "krayumi-ppstudio",
-]
-
-[[package]]
-name = "krayumi-brush"
-version = "0.1.0"
-dependencies = [
- "hokusai",
- "hokusai-core",
- "rayon",
-]
-
-[[package]]
-name = "krayumi-brush-wasm"
-version = "0.1.0"
-dependencies = [
- "hokusai",
- "miniz_oxide 0.9.1",
- "krayumi-brush",
- "wasm-bindgen",
-]
-
-[[package]]
-name = "krayumi-export"
-version = "0.1.0"
-dependencies = [
- "gif",
- "libc",
- "png",
- "serde",
-]
-
-[[package]]
-name = "krayumi-feedback"
-version = "0.1.0"
-dependencies = [
- "serde",
- "toml 0.9.12+spec-1.1.0",
-]
-
-[[package]]
-name = "krayumi-gpu"
-version = "0.1.0"
-dependencies = [
- "ash",
- "naga",
- "wayland-client",
- "wayland-protocols",
-]
-
-[[package]]
-name = "krayumi-grader"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "krayumi-grader-wasm"
-version = "0.1.0"
-dependencies = [
- "krayumi-feedback",
- "krayumi-grader",
- "serde",
- "serde-wasm-bindgen",
- "serde_json",
- "wasm-bindgen",
-]
-
-[[package]]
-name = "krayumi-native"
-version = "0.1.0-beta.1"
-dependencies = [
- "blake3",
- "cosmic-text",
- "data-encoding",
- "gif",
- "hokusai",
- "image",
- "libc",
- "minisign-verify",
- "miniz_oxide 0.8.9",
- "krayumi-brush",
- "krayumi-export",
- "krayumi-gpu",
- "krayumi-ppstudio",
- "krayumi-share",
- "krayumi-sound",
- "krayumi-together",
- "krayumi-ui",
- "krayumi-window",
- "png",
- "rayon",
- "serde",
- "serde_json",
- "tokio",
- "ureq",
- "zbus",
-]
-
-[[package]]
-name = "krayumi-ppstudio"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "serde",
- "serde_json",
- "zip",
-]
-
-[[package]]
-name = "krayumi-ppstudio-cli"
-version = "0.1.0"
-dependencies = [
- "image",
- "krayumi-ppstudio",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "krayumi-ref-filters"
-version = "0.1.0"
-dependencies = [
- "image",
- "krayumi-grader",
- "serde",
- "serde_json",
- "tract-onnx",
-]
-
-[[package]]
-name = "krayumi-ref-service"
-version = "0.1.0"
-dependencies = [
- "axum",
- "http-body-util",
- "image",
- "krayumi-grader",
- "krayumi-ref-filters",
- "rand 0.9.5",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tokio",
- "tower",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "krayumi-share"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "bytes",
- "data-encoding",
- "iroh",
- "rand 0.9.5",
- "serde",
- "serde_json",
- "tokio",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "krayumi-sound"
-version = "0.1.0"
-dependencies = [
- "cpal",
- "rayon",
- "rtrb",
- "symphonia",
-]
-
-[[package]]
-name = "krayumi-together"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "blake3",
- "flate2",
- "indexmap",
- "krayumi-ppstudio",
- "krayumi-share",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "krayumi-ui"
-version = "0.1.0"
-dependencies = [
- "cosmic-text",
- "krayumi-gpu",
- "resvg",
-]
-
-[[package]]
-name = "krayumi-window"
-version = "0.1.0"
-dependencies = [
- "krayumi-gpu",
- "wayland-client",
- "wayland-protocols",
- "xkbcommon-dl",
 ]
 
 [[package]]
