@@ -823,6 +823,7 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             e.painter.track_edits(true);
             let _ = e.painter.take_edited();
             e.together.win.sheet_sig = serve::sheet_sig(e, s);
+            e.together.win.base = Some(serve::tracks_now(s));
             s.together.busy = false;
             s.together.error.clear();
             s.together.can_rejoin = false;
@@ -857,6 +858,7 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             }
             s.together.synced = true;
             e.together.win.sheet_sig = serve::sheet_sig(e, s);
+            e.together.win.base = Some(serve::tracks_now(s));
             e.together.ui_dirty = true;
             true
         }

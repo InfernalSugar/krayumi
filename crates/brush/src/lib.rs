@@ -264,9 +264,36 @@ pub struct UndoSurface {
     dab_before: Vec<[u16; 4]>,
     /// where the pen drawing these dabs is heading (radians; see `DabStyle::heading`)
     heading: Option<f32>,
+    /// the dabs that would be drawn, kept and not drawn (see `lines`: a redraw's strokes
+    /// worked out on every core, then laid down in their order)
+    pub(crate) record: Option<Vec<Recorded>>,
+}
+
+/// What may have changed since a save last asked ([`Painter::take_since_save`]): tiles of
+/// drawings showing (drawing, tile), and drawings kept that changed in any way.
+pub type SinceSave = (HashSet<(u32, (i32, i32))>, HashSet<u32>);
+
+/// A dab as a surface would draw it (tapered, its texture and heading with it).
+pub(crate) struct Recorded {
+    pub(crate) dab: hokusai::Dab,
+    pub(crate) style: Option<std::sync::Arc<texture::DabStyle>>,
+    pub(crate) heading: Option<f32>,
 }
 
 impl UndoSurface {
+    /// A dab recorded ([`Recorded`]) drawn as it would have been: where it reaches this
+    /// surface's tiles (`only`).
+    pub(crate) fn lay(&mut self, r: &Recorded) -> bool {
+        if let Some(only) = &self.only
+            && !only.touches(&r.dab)
+        {
+            return false;
+        }
+        self.style = r.style.clone();
+        self.heading = r.heading;
+        self.paint(&r.dab)
+    }
+
     fn remember(&mut self, key: TileKey) {
         if let Some(rec) = self.recording.as_mut() {
             rec.entry(key)
@@ -384,6 +411,22 @@ impl TiledSurface for UndoSurface {
         {
             return false;
         }
+        if let Some(rec) = self.record.as_mut() {
+            rec.push(Recorded {
+                dab: *dab,
+                style: self.style.clone(),
+                heading: self.heading,
+            });
+            return true;
+        }
+        self.paint(dab)
+    }
+}
+
+impl UndoSurface {
+    /// A dab drawn (past the checks of `draw_dab`): a clone stroke's copy, or libmypaint's
+    /// dab with the texture's say.
+    fn paint(&mut self, dab: &hokusai::Dab) -> bool {
         if let Some(src) = self.clone.clone() {
             return clone::clone_dab(self, dab, &src);
         }
@@ -688,6 +731,7 @@ impl Clone for UndoSurface {
             taper: None,
             dab_before: Vec::new(),
             heading: None,
+            record: None,
         }
     }
 }
@@ -871,7 +915,10 @@ pub struct Painter {
     /// the last selection fill, while it's still the latest edit (`edits` then)
     sel_fill_at: Option<u64>,
     /// drawings (animation cels) that aren't showing on their layer right now
-    cels: HashMap<u32, TileMap>,
+    cels: Cels,
+    /// tiles that may have changed since a save last asked ([`Painter::take_since_save`]):
+    /// those of drawings showing, by drawing
+    since_save: HashSet<(u32, TileKey)>,
     next_drawing: u32,
     /// the layer the current stroke paints on
     stroking: Option<u32>,
@@ -966,7 +1013,8 @@ impl Painter {
             undo_limit: UNDO_LIMIT,
             edits: 0,
             sel_fill_at: None,
-            cels: HashMap::new(),
+            cels: Cels::default(),
+            since_save: HashSet::new(),
             next_drawing: 1,
             stroking: None,
             stroke_brush: None,
@@ -4738,13 +4786,14 @@ impl Painter {
             let old = std::mem::take(&mut l.surface.tiles);
             // a layer's dirty tiles: everywhere either drawing has paint
             let mut keys: HashSet<TileKey> = old.keys().copied().collect();
+            // (moved, not changed: a save needn't read them again for this)
             if l.drawing != 0 {
-                self.cels.insert(l.drawing, old);
+                self.cels.put_back(l.drawing, old);
             }
             let new = if drawing == 0 {
                 TileMap::new()
             } else {
-                self.cels.remove(&drawing).unwrap_or_default()
+                self.cels.take_out(drawing).unwrap_or_default()
             };
             keys.extend(new.keys().copied());
             let l = &mut self.layers[idx];
@@ -5201,6 +5250,21 @@ impl Painter {
 
     /// One of a drawing's tiles as straight-alpha sRGB RGBA8 (64×64, 16 384 bytes) into
     /// `out`. False if there's no such tile or nothing in it.
+    /// A fingerprint of a drawing's tile as it is (128 bits of its raw pixels, about a
+    /// tenth of reading it out with [`Painter::drawing_tile_rgba`]): unchanged, a save may
+    /// keep what it made of the tile last time.
+    pub fn tile_fingerprint(&self, drawing: u32, key: (i32, i32)) -> Option<u128> {
+        let px = self.drawing_tiles(drawing)?.get(&key)?;
+        Some(fingerprint_words(
+            px.iter().flat_map(|line| line.iter()).map(|p| {
+                u64::from(p[0])
+                    | u64::from(p[1]) << 16
+                    | u64::from(p[2]) << 32
+                    | u64::from(p[3]) << 48
+            }),
+        ))
+    }
+
     pub fn drawing_tile_rgba(&self, drawing: u32, key: (i32, i32), out: &mut [u8]) -> bool {
         let ts = TILE_SIZE;
         let Some(px) = self.drawing_tiles(drawing).and_then(|t| t.get(&key)) else {
@@ -5520,6 +5584,7 @@ impl Painter {
         self.restyle();
         self.styled_changes.clear();
         self.dirty.extend(self.stale.drain());
+        self.note_since_save();
         for l in &mut self.layers {
             self.dirty.extend(l.surface.dirty.drain());
             if let Some(m) = l.mask.as_mut() {
@@ -5581,6 +5646,7 @@ impl Painter {
     /// is composited for all of them at the next `flush`.
     pub fn take_changes(&mut self) -> Changes {
         self.restyle();
+        self.note_since_save();
         let mut ch = Changes::default();
         for l in self.layers.iter_mut() {
             let surface: Vec<TileKey> = l.surface.dirty.drain().collect();
@@ -5607,6 +5673,66 @@ impl Painter {
         self.stale.extend(ch.other.iter().copied());
         ch.styled = std::mem::take(&mut self.styled_changes);
         ch
+    }
+
+    /// The tiles marked changed now, noted for the next save: each layer's on the drawing it
+    /// shows, and those changed some other way on every layer's.
+    fn note_since_save(&mut self) {
+        for l in &self.layers {
+            self.since_save
+                .extend(l.surface.dirty.iter().map(|k| (l.drawing, *k)));
+            self.since_save
+                .extend(self.dirty.iter().map(|k| (l.drawing, *k)));
+        }
+    }
+
+    /// What may have changed since the last call, for a save that keeps what it made of each
+    /// tile: tiles of drawings showing (drawing, tile), and drawings kept that changed in any
+    /// way. Anything else is as the last call found it.
+    pub fn take_since_save(&mut self) -> SinceSave {
+        self.note_since_save();
+        (
+            std::mem::take(&mut self.since_save),
+            std::mem::take(&mut self.cels.changed),
+        )
+    }
+
+    /// Up to `most` of the tiles that may have changed since a save last asked, those in
+    /// `skip` aside (a kept drawing changed in any way counts as each of its tiles): for
+    /// work that settles them
+    /// before the save comes ([`Painter::since_save_settled`]).
+    pub fn since_save_some(
+        &mut self,
+        most: usize,
+        skip: &HashSet<(u32, (i32, i32))>,
+    ) -> Vec<(u32, (i32, i32))> {
+        // (the marks taken so far: the layers' marks not taken yet come with the next
+        // `take_changes`, and a save takes them all itself)
+        for d in std::mem::take(&mut self.cels.changed) {
+            let keys = self.drawing_tile_keys(d);
+            self.since_save.extend(keys.into_iter().map(|k| (d, k)));
+        }
+        self.since_save
+            .iter()
+            .filter(|k| !skip.contains(*k))
+            .take(most)
+            .copied()
+            .collect()
+    }
+
+    /// How many tiles may have changed since a save last asked (kept drawings changed
+    /// counted as one each).
+    pub fn since_save_count(&self) -> usize {
+        self.since_save.len() + self.cels.changed.len()
+    }
+
+    /// These tiles are as the next save will find them out (settled by the app, from what
+    /// they are now): not changed since, as far as it's concerned. Changed again later,
+    /// they're marked again.
+    pub fn since_save_settled(&mut self, done: &[(u32, (i32, i32))]) {
+        for k in done {
+            self.since_save.remove(k);
+        }
     }
 
     /// Tiles of this picture (`rgba`) not composited yet since a compositor of the app's own
@@ -9615,4 +9741,93 @@ fn rgba_tiles(w: usize, h: usize, rgba: &[u8]) -> Option<TileMap> {
     #[cfg(target_arch = "wasm32")]
     let rows: Vec<Vec<(TileKey, Box<TilePixels>)>> = (0..h.div_ceil(ts)).map(row).collect();
     Some(rows.into_iter().flatten().collect())
+}
+
+/// 128 bits from a run of words: two multiply-rotate lanes with their own constants, and
+/// the count (not for keeping secrets: for telling a changed tile from an unchanged one).
+pub fn fingerprint_words(words: impl Iterator<Item = u64>) -> u128 {
+    let (mut a, mut b, mut n) = (0x9E37_79B9_7F4A_7C15u64, 0xC2B2_AE3D_27D4_EB4Fu64, 0u64);
+    for w in words {
+        a = (a ^ w).wrapping_mul(0xFF51_AFD7_ED55_8CCD).rotate_left(31);
+        b = (b ^ w.rotate_left(29))
+            .wrapping_mul(0xC4CE_B9FE_1A85_EC53)
+            .rotate_left(27);
+        n += 1;
+    }
+    a ^= n;
+    b ^= a.rotate_left(17);
+    (u128::from(a) << 64) | u128::from(b)
+}
+
+/// [`fingerprint_words`] of bytes (eight at a time, the last ones padded).
+pub fn fingerprint_bytes(b: &[u8]) -> u128 {
+    let (words, rest) = b.as_chunks::<8>();
+    let mut last = [0u8; 8];
+    last[..rest.len()].copy_from_slice(rest);
+    fingerprint_words(
+        words
+            .iter()
+            .map(|w| u64::from_le_bytes(*w))
+            .chain(std::iter::once(
+                u64::from_le_bytes(last) ^ (rest.len() as u64) << 56,
+            )),
+    )
+}
+
+/// The drawings kept (not showing), and which of them changed since a save last asked: read
+/// through as a map; every change to one goes through here and is noted.
+#[derive(Default)]
+struct Cels {
+    map: HashMap<u32, TileMap>,
+    changed: HashSet<u32>,
+}
+
+impl std::ops::Deref for Cels {
+    type Target = HashMap<u32, TileMap>;
+    fn deref(&self) -> &Self::Target {
+        &self.map
+    }
+}
+
+impl Cels {
+    fn insert(&mut self, d: u32, t: TileMap) -> Option<TileMap> {
+        self.changed.insert(d);
+        self.map.insert(d, t)
+    }
+
+    fn remove(&mut self, d: &u32) -> Option<TileMap> {
+        self.changed.insert(*d);
+        self.map.remove(d)
+    }
+
+    fn get_mut(&mut self, d: &u32) -> Option<&mut TileMap> {
+        self.changed.insert(*d);
+        self.map.get_mut(d)
+    }
+
+    fn entry(&mut self, d: u32) -> std::collections::hash_map::Entry<'_, u32, TileMap> {
+        self.changed.insert(d);
+        self.map.entry(d)
+    }
+
+    fn retain(&mut self, mut keep: impl FnMut(&u32, &mut TileMap) -> bool) {
+        let changed = &mut self.changed;
+        self.map.retain(|d, t| {
+            let k = keep(d, t);
+            if !k {
+                changed.insert(*d);
+            }
+            k
+        });
+    }
+
+    /// A drawing going to show on a layer, as it is.
+    fn take_out(&mut self, d: u32) -> Option<TileMap> {
+        self.map.remove(&d)
+    }
+
+    /// A drawing no longer showing, as it was.
+    fn put_back(&mut self, d: u32, t: TileMap) {
+        self.map.insert(d, t);
+    }
 }

@@ -500,6 +500,18 @@ fn a_damaged_file_changes_nothing() {
     assert!(s.project.subtitle(&s.cut_name).starts_with("Couldn’t open"));
 }
 
+/// The tiles changed since the last save made out while the window rests (see
+/// `save::settle_tiles`): ticks until there's nothing left to.
+fn settled(e: &mut Engine, s: &mut State) {
+    for _ in 0..1000 {
+        if !super::settle_due(e, s) {
+            return;
+        }
+        e.tick(s, Instant::now());
+    }
+    panic!("still settling tiles");
+}
+
 fn stroke(e: &mut Engine, s: &State, x: f32, y: f32) {
     e.down(s, x, y, 0.9, (0.0, 0.0), 0);
     for i in 1..30 {
@@ -662,7 +674,13 @@ fn recent_files_newest_first_fifty_at_most() {
         std::fs::write(&p, b"x").unwrap();
         last = recent::add(&p);
     }
-    assert_eq!(last.len(), recent::MAX);
+    // (fifty at most: files other checks made and removed meanwhile aren't listed, so
+    // there may be fewer)
+    assert!(last.len() <= recent::MAX, "{}", last.len());
+    assert!(
+        last.iter().filter(|x| x.starts_with(&d)).count() <= recent::MAX,
+        "ours capped too"
+    );
     let newest = format!("p{}.ppstudio", recent::MAX + 1);
     let next = format!("p{}.ppstudio", recent::MAX);
     // (other checks add files too, in parallel: just that ours are there, in order)
@@ -697,6 +715,7 @@ fn a_recovery_copy_every_twenty_seconds() {
     e.apply(&mut s, &Action::Other("Hold on 3s".into()));
     e.tick(&mut s, Instant::now());
     assert!(s.project.unsaved);
+    settled(&mut e, &mut s);
     let at = next_tick_at(&e, &s).unwrap();
     assert!(at > Instant::now() + Duration::from_secs(18), "not yet");
     assert!(at < Instant::now() + Duration::from_secs(21));
@@ -1093,6 +1112,7 @@ fn a_recovery_copy_is_offered_at_start() {
     s.frame = 0;
     e.apply(&mut s, &Action::Other("Hold on 3s".into()));
     e.tick(&mut s, Instant::now());
+    settled(&mut e, &mut s);
     let at = next_tick_at(&e, &s).unwrap();
     e.tick(&mut s, at + Duration::from_millis(1));
     wait_for_save(&mut e, &mut s);
@@ -1493,4 +1513,128 @@ fn the_timelapse_and_the_stroke_log_are_kept() {
     assert_eq!(log2.as_array().map(|a| a.len()), Some(3));
     assert_eq!(p2.timelapse.len(), n + 1);
     assert_eq!(p2.timelapse[..n], p.timelapse[..]);
+}
+
+/// A drawing's tiles as a file names them: x, y, name.
+type Refs = Vec<(u32, u32, String)>;
+
+/// A step changing the drawing.
+type Step = Box<dyn Fn(&mut Engine, &mut State)>;
+
+/// Each drawing's tiles (and mask's) as a saved file names them.
+fn file_tiles(path: &Path) -> BTreeMap<String, (Refs, Option<Refs>)> {
+    let p = Project::open(path).unwrap();
+    let list = |t: &[ppstudio::TileRef]| {
+        let mut v: Vec<(u32, u32, String)> = t.iter().map(|r| (r.x, r.y, r.hash.clone())).collect();
+        v.sort();
+        v
+    };
+    p.manifest
+        .drawings
+        .iter()
+        .map(|(n, d)| (n.clone(), (list(&d.tiles), d.mask.as_deref().map(list))))
+        .collect()
+}
+
+/// A save reuses what the last made of a tile unchanged since (its fingerprint the same):
+/// after strokes, undo, redo, a flip, a layer added and drawings moved to the frame store,
+/// it writes what a save reading every tile writes. (Another canvas size: every tile read.)
+#[test]
+fn a_save_reuses_unchanged_tiles_and_writes_the_same() {
+    let d = dir("reuse");
+    let (cached, full) = (d.join("cached.ppstudio"), d.join("full.ppstudio"));
+    let (mut e, mut s) = engine();
+    assert!(save_to(&mut e, &mut s, &cached), "{}", s.project.note);
+    let mut reused = Vec::new();
+    let steps: Vec<(&str, Step)> = vec![
+        ("a stroke", Box::new(|e, s| stroke(e, s, 120.0, 140.0))),
+        ("another", Box::new(|e, s| stroke(e, s, 400.0, 300.0))),
+        ("undo", Box::new(|e, s| assert!(e.apply(s, &Action::Undo)))),
+        ("redo", Box::new(|e, s| assert!(e.apply(s, &Action::Redo)))),
+        (
+            "a flip",
+            Box::new(|e, s| {
+                e.apply(s, &Action::Other("Flip horizontally".into()));
+            }),
+        ),
+        (
+            "a new layer, painted",
+            Box::new(|e, s| {
+                e.apply(s, &Action::NewLayer);
+                e.tick(s, Instant::now());
+                stroke(e, s, 200.0, 200.0);
+            }),
+        ),
+        (
+            "another frame's drawing, then the store",
+            Box::new(|e, s| {
+                e.apply(s, &Action::GoToFrame(3));
+                e.tick(s, Instant::now());
+                stroke(e, s, 300.0, 120.0);
+                e.apply(s, &Action::GoToFrame(0));
+                e.tick(s, Instant::now());
+                crate::shell::engine::frames::trim(e, s);
+            }),
+        ),
+        (
+            "a stroke on the first frame again",
+            Box::new(|e, s| stroke(e, s, 60.0, 260.0)),
+        ),
+    ];
+    for (what, step) in &steps {
+        step(&mut e, &mut s);
+        e.tick(&mut s, Instant::now());
+        assert!(
+            save_to(&mut e, &mut s, &cached),
+            "{what}: {}",
+            s.project.note
+        );
+        reused.push((*what, e.files.last_save.as_ref().map_or(0, |t| t.reused)));
+        // the same, every tile read
+        e.files.doc.tile_hashes = Default::default();
+        assert!(save_to(&mut e, &mut s, &full), "{what}: {}", s.project.note);
+        assert_eq!(file_tiles(&cached), file_tiles(&full), "after {what}");
+        // (the next round's save copies from the cached file again)
+        assert!(save_to(&mut e, &mut s, &cached));
+    }
+    assert!(
+        reused.iter().all(|(_, n)| *n > 0),
+        "unchanged tiles reused each time: {reused:?}"
+    );
+}
+
+/// A project never saved: each recovery copy copies what hasn't changed from the last copy
+/// (not reading those tiles again), and has what a save reading every tile writes.
+#[test]
+fn recovery_copies_of_a_project_never_saved_reuse_the_last_copy() {
+    let d = dir("unsaved-recovery");
+    let (mut e, mut s) = engine();
+    let copy = |e: &mut Engine, s: &mut State| {
+        assert!(s.project.unsaved);
+        let at = next_tick_at(e, s).unwrap();
+        e.tick(s, at + Duration::from_millis(1));
+        wait_for_save(e, s);
+        s.project.recovery.clone().expect("a recovery copy")
+    };
+    // a new project (the demo's changes aren't a project's), painted
+    assert!(e.apply(&mut s, &Action::File(NEW.into())));
+    e.tick(&mut s, Instant::now());
+    let _ = e.picture(&s);
+    s.tool = crate::state::Tool::Brush;
+    stroke(&mut e, &s, 100.0, 100.0);
+    e.tick(&mut s, Instant::now());
+    copy(&mut e, &mut s);
+    stroke(&mut e, &s, 300.0, 200.0);
+    e.tick(&mut s, Instant::now());
+    let rec = copy(&mut e, &mut s);
+    let t = e.files.last_save.clone().unwrap();
+    assert!(t.reused > 0 && t.new_tiles < t.tiles, "{t:?}");
+    assert!(e.files.doc.source.is_none(), "still a project never saved");
+    // the same as every tile read
+    let kept = d.join("kept.ppstudio");
+    std::fs::copy(&rec, &kept).unwrap();
+    e.files.doc.tile_hashes = Default::default();
+    let full = d.join("full.ppstudio");
+    assert!(save_to(&mut e, &mut s, &full));
+    assert_eq!(file_tiles(&kept), file_tiles(&full));
 }

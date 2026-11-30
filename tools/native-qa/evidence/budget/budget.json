@@ -1,0 +1,23 @@
+{
+  "note": "Phase 7 budget fixes after batch 8: measured on this machine at low load (1.4-3.0) unless said; release builds; window runs headless (b8_window.py, b7_window.py)",
+  "save_4k_10_layers_window_part_ms": {
+    "before": [219.2, 201.3, 201.7],
+    "fingerprints_only": [36.2, 35.0],
+    "painter_marks_and_cache_in_place": [10.4, 10.4],
+    "manifest_cloned_once_strokes_appended_on_the_writer": [8.6, 9.3],
+    "first_save_of_a_new_4k_project": 247.1
+  },
+  "rest4k_window": {
+    "before": {"stalls_ms": [170.0, 176.4], "cause": "not the autosave: the GPU compositor had no room for the 10 full 4K layers, fell back to the CPU, retried every 3 s, each switch a whole catch-up of the painter's picture (~165 ms, 10 times in 42 s once settling ran)"},
+    "after": {"afterRest_firstFrameMs": [6.2, 0.9, 0.9, 0.8, 0.7, 0.8, 0.8, 0.8], "noRest_firstFrameMs": [0.8, 0.7, 0.9, 0.8, 0.8, 0.8, 0.8, 0.8], "worstIn400msMs_max": 8.8, "budgetMs": 10.06, "load": "2.58 2.48 4.02"},
+    "idle_cpu_seconds_4s": 0.0
+  },
+  "lines_2000_strokes_1080p": {
+    "let_go_ms": {"before": 335, "after": 77},
+    "first_frame_ms": {"before": 382, "after": 116},
+    "budget_let_go_ms": 100,
+    "how": "each stroke's dabs worked out once on every core, then laid in bands of tiles on every core: pixel-exact against one pass (tests a_redraw_in_bands_paints_what_one_pass_paints, many_lines_redrawn_on_every_core_paint_what_one_pass_paints)"
+  },
+  "import_4k_sequence_engine_tick_ms_max": {"tick": 0.4, "headless_cpu_picture": 31.6, "note": "the slow passes in b8 QA's timing were the test's CPU composite of the new 4K frame; the import's own tick stays under 1 ms"},
+  "later_runs_not_representative": "a game started (Wine, ~240% CPU and the GPU): window timings after 11:20 were 20-30 ms everywhere, including frames with nothing to do"
+}

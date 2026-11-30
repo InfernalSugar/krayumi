@@ -37,6 +37,11 @@ pub struct Window {
     masks: HashMap<u32, Vec<u8>>,
     /// the sheet as it was after the last timeline put in or sent (to tell a change here)
     pub sheet_sig: u64,
+    /// each cut's tracks as the session last had them, as far as this app knows (the last
+    /// timeline put in from it, not what this app has sent since: an older one may still
+    /// come first): a timeline from the session keeps the tracks changed here since (see
+    /// `put_timeline`)
+    pub base: Option<TrackBase>,
     /// sound files the session has sent (to save with the project)
     sounds: HashMap<String, Arc<Vec<u8>>>,
 }
@@ -466,7 +471,7 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
     }
     if scenes.is_empty() {
         // (a session's timeline always has a scene: one with none keeps this app's)
-        scenes = old;
+        scenes = old.clone();
     }
     let was_scene = s.cuts.scene;
     if e.together.win.full_tl.is_none() {
@@ -474,6 +479,38 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
         // cut open)
         s.cuts.scene = 0;
         s.cuts.cut = 0;
+    }
+    // (a three-way merge, track by track: one changed here since the session last had it
+    // (a stroke's new drawing on its frame, not passed on yet) stays as it is here, and goes
+    // to the session next; the rest are the session's. The whole timeline is last-writer-
+    // wins otherwise, and a timeline numbered before this app's change would take it away)
+    let incoming = tracks_of(&scenes);
+    let mut kept = false;
+    // (the tracks kept from here: (scene, cut), layer)
+    let mut kept_tracks: Vec<((u32, u32), u32)> = Vec::new();
+    if let Some(base) = &e.together.win.base {
+        let local = tracks_of(&old);
+        for sc in scenes.iter_mut() {
+            for c in sc.cuts.iter_mut() {
+                let key = (sc.id, c.id);
+                let (Some(l), Some(b)) = (local.get(&key), base.get(&key)) else {
+                    continue;
+                };
+                let layers: std::collections::BTreeSet<u32> =
+                    l.keys().chain(b.keys()).copied().collect();
+                for p in layers {
+                    if l.get(&p) == b.get(&p) {
+                        continue;
+                    }
+                    match l.get(&p) {
+                        Some(t) => c.tracks.insert(p, t.clone()),
+                        None => c.tracks.remove(&p),
+                    };
+                    kept = true;
+                    kept_tracks.push((key, p));
+                }
+            }
+        }
     }
     s.cuts.scenes = Arc::new(scenes);
     s.cuts.rev += 1;
@@ -516,6 +553,45 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
     super::super::frames::cuts::refresh(s);
     super::super::frames::sheet_changed(e, s);
     e.together.win.sheet_sig = sheet_sig(e, s);
+    // the base: the tracks as the session sent them (not as the sheet has them now: putting
+    // them in syncs the sheet with the painter, which may bring back a drawing made here)
+    e.together.win.base = Some(incoming.clone());
+    // a drawing on the sheet now that the session's timeline doesn't have at all (a stroke's
+    // new drawing, made as this came): changed here, to go to the session next. (Once the
+    // others have it, it's in their timelines: this settles, no timelines back and forth.)
+    let theirs: std::collections::HashSet<u32> = incoming
+        .values()
+        .flat_map(|t| t.values().flatten())
+        .map(|c| c.drawing)
+        .collect();
+    let fresh = tracks_now(s)
+        .values()
+        .flat_map(|t| t.values().flatten())
+        .any(|c| c.drawing != 0 && !theirs.contains(&c.drawing));
+    if kept || fresh {
+        // (what was kept here goes to the session with the next changes)
+        e.together.win.sheet_sig = e.together.win.sheet_sig.wrapping_add(1);
+    }
+}
+
+/// Each cut's tracks (scene id, cut id → layer → cels).
+pub type TrackBase =
+    HashMap<(u32, u32), std::collections::BTreeMap<u32, Vec<super::super::frames::Cel>>>;
+
+fn tracks_of(scenes: &[super::super::frames::cuts::SceneData]) -> TrackBase {
+    scenes
+        .iter()
+        .flat_map(|sc| {
+            sc.cuts
+                .iter()
+                .map(move |c| ((sc.id, c.id), c.tracks.clone()))
+        })
+        .collect()
+}
+
+/// The tracks as they are here now (see [`Window::base`]).
+pub fn tracks_now(s: &State) -> TrackBase {
+    tracks_of(&s.cuts.with_sheet(&s.sheet))
 }
 
 /// A layer's look: as the session set it, with what can change here.
