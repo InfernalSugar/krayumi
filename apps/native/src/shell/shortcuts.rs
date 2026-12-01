@@ -116,15 +116,8 @@ pub const ACTIONS: &[Shortcut] = &[
     a("shape", "Shape", "Tools", "U", k("u")),
     a("smaller", "Smaller brush", "Brush", "[", k("bracketleft")),
     a("bigger", "Bigger brush", "Brush", "]", k("bracketright")),
-    a("undo", "Undo", "Edit", "Ctrl+Z", ctrl("z")),
+    a("undo", "Undo (hold: keeps undoing)", "Edit", "Ctrl+Z", ctrl("z")),
     a("redo", "Redo", "Edit", "Ctrl+Shift+Z", ctrl_shift("z")),
-    a(
-        "undo-held",
-        "Undo (hold: keeps undoing)",
-        "Edit",
-        "Alt+Z",
-        alt("z"),
-    ),
     a("copy", "Copy", "Edit", "Ctrl+C", ctrl("c")),
     a("cut", "Cut", "Edit", "Ctrl+X", ctrl("x")),
     a(

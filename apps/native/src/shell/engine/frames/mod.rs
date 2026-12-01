@@ -48,6 +48,9 @@ pub mod ops {
     pub const EXTEND_HOLD: &str = "Extend hold";
     pub const REVERSE: &str = "Reverse frames";
     pub const REMOVE_DRAWING: &str = "Remove drawing";
+    /// "Delete drawing <id>": every exposure of that drawing on the active layer taken out
+    /// (the drawings strip's right-click "Delete frame")
+    pub const DELETE_DRAWING: &str = "Delete drawing ";
     pub const HOLD_LONGER: &str = "Hold longer";
     pub const HOLD_SHORTER: &str = "Hold shorter";
     pub const COPY_FRAMES: &str = "Copy frames";
@@ -1796,6 +1799,15 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
             if let Some((i, _)) = at {
                 t.cels.remove(i);
             }
+        }
+        n if n.starts_with(ops::DELETE_DRAWING) => {
+            let d: u32 = n.strip_prefix(ops::DELETE_DRAWING)?.trim().parse().ok()?;
+            if t.kind == 'S' || d == 0 {
+                return Some(None);
+            }
+            t.cels.retain(|c| c.drawing != d);
+            let end = t.cels.iter().map(|c| c.hold).sum::<u32>();
+            s.frame = s.frame.min(end.saturating_sub(1));
         }
         ops::COPY_FRAMES => {
             let r = range?;

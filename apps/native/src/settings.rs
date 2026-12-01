@@ -272,6 +272,9 @@ pub struct Settings {
     pub scrub_sound: bool,
     /// ask "Save first?" when unsaved work would be left (off: a recovery copy is kept)
     pub ask_to_save: bool,
+    /// ask “Are you sure you want to delete frame?” before a frame goes (its “Don’t ask
+    /// me again” turns this off)
+    pub ask_delete_frame: bool,
     /// new projects (the New dialog's Custom starts with these)
     pub new_width: u32,
     pub new_height: u32,
@@ -338,6 +341,15 @@ pub struct Settings {
     pub brush_follows_zoom: bool,
     /// recent projects on the start page
     pub recent_count: u32,
+    /// palettes the Colour panel shows at once (1–4): the one picked, then those picked
+    /// before it (the oldest goes when another is picked)
+    pub palettes_shown: u32,
+    /// the side panel's tabs in the order they were dragged to, by workspace ("Draw":
+    /// ["Layer", "Brushes", …]); a workspace not here has its usual order
+    pub panel_tabs: std::collections::BTreeMap<String, Vec<String>>,
+    /// the quick ring's buttons (a right-click on the canvas), clockwise from the top
+    /// ("colour", "brush-type", "undo", "redo", "more", "tool:Eraser", …)
+    pub ring: Vec<String>,
 }
 
 impl Default for Settings {
@@ -384,6 +396,7 @@ impl Default for Settings {
             share_name: String::new(),
             scrub_sound: true,
             ask_to_save: true,
+            ask_delete_frame: true,
             new_width: 1920,
             new_height: 1080,
             new_fps: 24,
@@ -413,6 +426,9 @@ impl Default for Settings {
             my_compositions: Vec::new(),
             brush_follows_zoom: false,
             recent_count: 12,
+            palettes_shown: 3,
+            panel_tabs: Default::default(),
+            ring: crate::shell::ring::SPOTS.iter().map(|x| x.key()).collect(),
         }
     }
 }
@@ -770,6 +786,7 @@ impl Settings {
         self.new_height = self.new_height.clamp(SIDE_MIN, SIDE_MAX);
         self.new_fps = self.new_fps.clamp(1, FPS_MAX);
         self.recent_count = self.recent_count.min(RECENT_MAX);
+        self.palettes_shown = self.palettes_shown.clamp(1, 4);
         self.share_name = self.share_name.trim().chars().take(40).collect();
         self
     }

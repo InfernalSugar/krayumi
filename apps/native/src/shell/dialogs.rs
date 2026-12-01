@@ -199,6 +199,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     crate::shell::creator::window(f, win, s);
     crate::shell::creator::texture_window(f, win, s);
     crate::shell::brushes_ui::confirm_delete(f, win, s);
+    crate::shell::strips::confirm_delete_frame(f, win, s);
     crate::shell::workspaces::window(f, win, s);
     crate::shell::player_ui::window(f, win, s);
     crate::shell::pentest_ui::window(f, win, s);
@@ -537,6 +538,15 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     );
     kit::setting(
         f,
+        "Ask before deleting a frame",
+        "Off: a frame goes at once (Ctrl+Z brings it back)",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/ask-delete-frame", r, &mut st.ask_delete_frame);
+        },
+    );
+    kit::setting(
+        f,
         "Sound when stepping",
         "A snippet of the sound plays frame by frame",
         ROW,
@@ -547,6 +557,19 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     kit::setting(f, "Open the last project at start", "", ROW, |f, r| {
         kit::switch(f, "settings/reopen", r, &mut st.reopen_last);
     });
+    kit::setting(
+        f,
+        "Palettes shown",
+        "In the Colour panel: the one picked, then those before it",
+        ROW,
+        |f, r| {
+            let names = ["1", "2", "3", "4"];
+            let mut i = (st.palettes_shown.clamp(1, 4) - 1) as usize;
+            if kit::choices(f, "settings/palettes-shown", r, &names, &mut i) {
+                st.palettes_shown = i as u32 + 1;
+            }
+        },
+    );
     kit::setting(
         f,
         "Recent projects shown",
@@ -825,6 +848,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str) {
         (0.0, 1.0),
         |v| format!("{}%", (v * 100.0).round()),
     );
+    ring_setting(f, st);
 }
 
 /// A setting with a slider and its value shown beside.
@@ -2319,5 +2343,131 @@ mod tests {
         assert_eq!(np.parsed(), None);
         np.fps = " 60 ".into();
         assert_eq!(np.parsed(), Some((8192, 1080, 60)));
+    }
+}
+
+/// Settings' "Quick ring": the right-click ring's buttons in order (up, down, take out),
+/// then those that can be added; "More…" always stays (everything else is in its menu).
+fn ring_setting(f: &mut Frame, st: &mut Settings) {
+    use crate::shell::ring::{self, Spot};
+    let t = f.theme();
+    f.alloc(0.0, 8.0);
+    kit::text(f, "Quick ring", 15.0, t.ink, 700);
+    kit::text(
+        f,
+        "A right-click on the canvas opens it. Its buttons, clockwise from the top:",
+        12.0,
+        alpha(t.ink, 0.6),
+        500,
+    );
+    let mut list: Vec<Spot> = st
+        .ring
+        .iter()
+        .filter_map(|k| Spot::from_key(k))
+        .collect();
+    list.dedup();
+    if !list.contains(&Spot::More) {
+        list.push(Spot::More);
+    }
+    let mut change: Option<Vec<Spot>> = None;
+    let n = list.len();
+    for (i, spot) in list.iter().enumerate() {
+        let r = f.alloc(0.0, 36.0);
+        f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.ink, 0.04)).radius(12.0));
+        if *spot == Spot::Colour {
+            f.put(Quad::rect(r.x + 10.0, r.y + 9.0, 18.0, 18.0, t.coral).radius(9.0));
+        } else {
+            f.icon(spot.icon(), r.x + 10.0, r.y + 9.0, 18.0, t.ink);
+        }
+        kit::put_line(f, spot.name(), r.x + 38.0, r.y + 9.0, 13.0, t.ink, 600, None);
+        let mut x = r.right() - 6.0;
+        let mut button = |f: &mut Frame, name: &str, text: &str, enabled: bool| -> bool {
+            x -= 30.0;
+            kit::pill(
+                f,
+                &format!("settings/ring/{i}/{name}"),
+                Rect::new(x, r.y + 4.0, 28.0, 28.0),
+                text,
+                Kind::Ghost,
+                enabled,
+            )
+        };
+        if button(f, "out", "×", *spot != Spot::More && n > 1) {
+            let mut v = list.clone();
+            v.remove(i);
+            change = Some(v);
+        }
+        if button(f, "down", "↓", i + 1 < n) {
+            let mut v = list.clone();
+            v.swap(i, i + 1);
+            change = Some(v);
+        }
+        if button(f, "up", "↑", i > 0) {
+            let mut v = list.clone();
+            v.swap(i, i - 1);
+            change = Some(v);
+        }
+    }
+    // those that can be added, as pills that wrap
+    let absent: Vec<Spot> = ring::all().into_iter().filter(|x| !list.contains(x)).collect();
+    if n < ring::MAX_SPOTS && !absent.is_empty() {
+        kit::text(f, "Add a button:", 12.0, alpha(t.ink, 0.6), 600);
+        let w = f.remaining().w;
+        let mut rows: Vec<Vec<(Spot, f32)>> = vec![Vec::new()];
+        let mut used = 0.0;
+        for x in &absent {
+            let pw = kit::pill_width(f, x.name()) - 8.0;
+            if used + pw > w && !rows.last().unwrap().is_empty() {
+                rows.push(Vec::new());
+                used = 0.0;
+            }
+            rows.last_mut().unwrap().push((*x, pw));
+            used += pw + 6.0;
+        }
+        for row in rows {
+            let r = f.alloc(0.0, 32.0);
+            let mut x = r.x;
+            for (spot, pw) in row {
+                if kit::pill(
+                    f,
+                    &format!("settings/ring/add/{}", spot.key()),
+                    Rect::new(x, r.y, pw, 32.0),
+                    spot.name(),
+                    Kind::Secondary,
+                    true,
+                ) {
+                    let mut v = list.clone();
+                    // (in before More…, which stays last unless moved)
+                    let at = v.iter().position(|y| *y == Spot::More).unwrap_or(v.len());
+                    v.insert(at, spot);
+                    change = Some(v);
+                }
+                x += pw + 6.0;
+            }
+        }
+    } else if n >= ring::MAX_SPOTS {
+        kit::text(
+            f,
+            &format!("At most {} buttons.", ring::MAX_SPOTS),
+            12.0,
+            alpha(t.ink, 0.6),
+            600,
+        );
+    }
+    let r = f.alloc(0.0, 36.0);
+    let text = "As it came";
+    let pw = kit::pill_width(f, text);
+    if kit::pill(
+        f,
+        "settings/ring/reset",
+        Rect::new(r.x, r.y + 2.0, pw, 32.0),
+        text,
+        Kind::Ghost,
+        true,
+    ) {
+        change = Some(ring::SPOTS.to_vec());
+    }
+    if let Some(v) = change {
+        st.ring = v.iter().map(|x| x.key()).collect();
     }
 }

@@ -189,6 +189,9 @@ pub enum Action {
 #[derive(Debug, Clone)]
 pub struct State {
     pub workspace: Workspace,
+    /// what the interface shows over the drawing this pass (the pill, …): a press there is
+    /// the interface's, not the tool's
+    pub canvas_ui: Vec<krayumi_ui::ui::Rect>,
     pub tool: Tool,
     /// the current colour (straight RGBA) and its name
     pub colour: [f32; 4],
@@ -403,6 +406,7 @@ impl State {
         use krayumi_ui::theme::hex;
         State {
             workspace: Workspace::Animate,
+            canvas_ui: Vec::new(),
             tool: Tool::Brush,
             colour: hex(0x16161A),
             colour_name: "Ink".into(),

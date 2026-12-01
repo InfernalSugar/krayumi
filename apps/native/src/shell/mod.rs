@@ -132,6 +132,7 @@ fn edges(f: &mut Frame, r: &layout::Regions, s: &mut State) {
 /// canvas's rectangle (logical pixels) inside its card.
 pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, Rect) {
     let win = Rect::new(0.0, 0.0, width, height);
+    s.canvas_ui.clear();
     if s.home.shown {
         // the start page instead of the studio (the project stays open behind it)
         home::build(f, win, s);
@@ -673,7 +674,7 @@ enum Drag {
     Size(f32, f32, f32),
 }
 
-/// Alt+Z held: how long before it keeps undoing (so a key held a little long undoes once),
+/// Ctrl+Z held: how long before it keeps undoing (so a key held a little long undoes once),
 /// then how often.
 const UNDO_HOLD_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
 const UNDO_HOLD_EVERY: std::time::Duration = std::time::Duration::from_millis(80);
@@ -948,11 +949,11 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     // the touch screen's fingers
     let mut touches = touch::Touches::default();
     let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
-    // Alt+Z held: when it went down and the last undo (after a moment it keeps undoing)
+    // Ctrl+Z held: when it went down and the last undo (after a moment it keeps undoing)
     let mut undo_hold: Option<(std::time::Instant, std::time::Instant)> = None;
     // the brush's outline was in the last frame (the pointer leaving the canvas clears it)
     let mut outline_shown = false;
-    // ] or [ held: bigger or smaller, when it went down and the last step (as Alt+Z)
+    // ] or [ held: bigger or smaller, when it went down and the last step (as Ctrl+Z)
     let mut size_hold: Option<(bool, std::time::Instant, std::time::Instant)> = None;
     // R held: flipping (let go: back)
     let mut flip_held = false;
@@ -1039,7 +1040,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                     u.next_at()
                 }
             });
-            // (Alt+Z held: the next undo)
+            // (Ctrl+Z held: the next undo)
             let undo_next = undo_hold
                 .map(|(since, last)| (since + UNDO_HOLD_DELAY).max(last + UNDO_HOLD_EVERY));
             let size_next = size_hold
@@ -1157,6 +1158,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                         (engine::Engine::takes_canvas_input(s)
                             && !ui.overlay_open()
                             && !ui.over_overlay(x as f32, y as f32)
+                            && !s.canvas_ui.iter().any(|r| r.contains(x as f32, y as f32))
                             && cr.contains(x as f32, y as f32))
                             || ref_here(x, y, s, ui)
                     };
@@ -1452,7 +1454,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             // held: every stroke a straight line from the last one)
                             (shift, alt, ctrl) =
                                 held_after_key((shift, alt, ctrl), &k.name, k.pressed, k.mods);
-                            if !alt {
+                            if !ctrl {
                                 undo_hold = None;
                             }
                             // (Shift pressed or let go with the pen held still: the stroke
@@ -1510,9 +1512,15 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 }
                                 continue;
                             }
-                            // Alt+Z: undo; held, after a moment it keeps undoing (let go: it stops)
-                            if k.name.eq_ignore_ascii_case("z") && !ui.typing() && !k.mods.ctrl {
-                                if k.pressed && k.mods.alt {
+                            // Ctrl+Z: undo; held, after a moment it keeps undoing (let go: it
+                            // stops; Ctrl+Shift+Z is Redo)
+                            if k.name.eq_ignore_ascii_case("z")
+                                && !ui.typing()
+                                && k.mods.ctrl
+                                && !k.mods.shift
+                                && !k.mods.alt
+                            {
+                                if k.pressed {
                                     if undo_hold.is_none() {
                                         s.actions.push(Action::Undo);
                                         let now = std::time::Instant::now();
@@ -1520,9 +1528,11 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                     }
                                     continue;
                                 }
-                                if !k.pressed {
-                                    undo_hold = None;
-                                }
+                                undo_hold = None;
+                                continue;
+                            }
+                            if k.name.eq_ignore_ascii_case("z") && !k.pressed {
+                                undo_hold = None;
                             }
                             // ] and [: the brush (or eraser) bigger or smaller; held, after a
                             // moment it keeps going (let go: it stops)
@@ -1599,7 +1609,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                         // and on getting the keyboard back): the word that counts
                         InputEvent::Mods(m) => {
                             (shift, alt, ctrl) = (m.shift, m.alt, m.ctrl);
-                            if !alt {
+                            if !ctrl {
                                 undo_hold = None;
                             }
                             if s.tooling.shift != shift {
@@ -1686,7 +1696,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             presented += 1;
             first_shown.get_or_insert(started.elapsed().as_secs_f64() * 1e3);
         }
-        // Alt+Z held: past the first moment, an undo every so often
+        // Ctrl+Z held: past the first moment, an undo every so often
         if let Some((since, last)) = undo_hold {
             let now = std::time::Instant::now();
             if now >= since + UNDO_HOLD_DELAY && now >= last + UNDO_HOLD_EVERY {

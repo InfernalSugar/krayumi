@@ -239,16 +239,18 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         |f| {
             let t = f.theme();
             let body = f.alloc(0.0, 520.0);
-            let left = Rect::new(body.x, body.y, 400.0, body.h);
-            let right = Rect::new(left.right() + 24.0, body.y, body.w - 424.0, body.h);
+            // (the list of elements wants the room: the left a little over half)
+            let lw = (body.w * 0.52).round();
+            let left = Rect::new(body.x, body.y, lw, body.h);
+            let right = Rect::new(left.right() + 24.0, body.y, body.w - lw - 24.0, body.h);
             // ---- left: its name, colour, opacity, start from, its elements ----
             f.column_in(left, 8.0, |f| {
                 let mut n = def.name.clone();
-                if f.text_field("composer/name", &mut n, "Name", 400.0).changed {
+                if f.text_field("composer/name", &mut n, "Name", lw).changed {
                     def.name = n.chars().take(40).collect();
                 }
                 f.row(32.0, |f| {
-                    let r = f.alloc(400.0, 32.0);
+                    let r = f.alloc(lw, 32.0);
                     let mut c = def.color.clone();
                     let mut o: Vec<String> =
                         ["#e8492f", "#3d6bff", "#22a05a", "#8b5cf6", "#16161a"]
@@ -270,7 +272,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 let lr = f.alloc(0.0, l.height);
                 f.put_text(&l, lr.x, lr.y);
                 let mut op = def.opacity;
-                if f.slider("composer/opacity", &mut op, 0.05, 1.0, 400.0)
+                if f.slider("composer/opacity", &mut op, 0.05, 1.0, lw)
                     .changed
                 {
                     def.opacity = (op * 20.0).round() / 20.0;
@@ -283,14 +285,12 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 let l = f.lay_out("Start from", &Style::body(13.0, t.ink).weight(600), None);
                 let lr = f.alloc(0.0, l.height);
                 f.put_text(&l, lr.x, lr.y);
-                let mut clicked = false;
-                f.row(32.0, |f| {
-                    if f.button("composer/start", &format!("{} ›", names[k]), BKind::Ghost)
-                        .clicked
-                    {
-                        clicked = true;
-                    }
-                });
+                let clicked = {
+                    let text = format!("{} ›", names[k]);
+                    let rr = f.alloc(0.0, 32.0);
+                    let r = Rect::new(rr.x, rr.y, kit::pill_width(f, &text), 32.0);
+                    kit::pill(f, "composer/start", r, &text, BKind::Secondary, true)
+                };
                 // (each click: the next built-in guide's elements in place of these)
                 if clicked {
                     let next = (k + 1) % names.len();
@@ -308,62 +308,70 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 f.put_text(&l, lr.x, lr.y);
                 let mut add = usize::MAX;
                 for (row, kinds) in KINDS.chunks(4).enumerate() {
-                    f.row(32.0, |f| {
-                        for (j, (_, n)) in kinds.iter().enumerate() {
-                            let i = row * 4 + j;
-                            if f.button(
-                                &format!("composer/add/{i}"),
-                                &format!("+ {n}"),
-                                BKind::Ghost,
-                            )
-                            .clicked
-                            {
-                                add = i;
-                            }
+                    let rr = f.alloc(0.0, 32.0);
+                    let mut x = rr.x;
+                    for (j, (_, n)) in kinds.iter().enumerate() {
+                        let i = row * 4 + j;
+                        let text = format!("+ {n}");
+                        let w = kit::pill_width(f, &text) - 8.0;
+                        let r = Rect::new(x, rr.y, w, 32.0);
+                        if kit::pill(f, &format!("composer/add/{i}"), r, &text, BKind::Secondary, true)
+                        {
+                            add = i;
                         }
-                    });
+                        x += w + 8.0;
+                    }
                 }
                 if add != usize::MAX && def.elements.len() < cp::MAX_ELEMENTS {
                     def.elements.push(Element::new(KINDS[add].0));
                     at = def.elements.len() - 1;
                 }
-                // (as many as there are: the list scrolls when they don't all fit)
+                // (as many as there are: the list scrolls when they don't all fit); each row
+                // its name (cut to its room; the one being changed in coral, the whole row's
+                // width), then whether it shows, dashed, and ×
                 let mut remove = None;
                 let gap = t.gap;
-                let content = def.elements.len() as f32 * (30.0 + gap) - gap;
-                let h = f.remaining().h.max(30.0);
+                let content = def.elements.len() as f32 * (34.0 + gap) - gap;
+                let h = f.remaining().h.max(34.0);
                 f.scroll_area("composer/elements", h, content, |f| {
                     for (i, e) in def.elements.iter_mut().enumerate() {
-                        f.row(30.0, |f| {
-                            let picked = i == at;
-                            if f.button(
-                                &format!("composer/el/{i}"),
-                                &e.label(),
-                                if picked { BKind::Primary } else { BKind::Ghost },
-                            )
-                            .clicked
-                            {
-                                at = i;
-                            }
-                            f.then_right();
-                            if f.button(&format!("composer/el/{i}/x"), "×", BKind::Ghost)
-                                .clicked
-                            {
-                                remove = Some(i);
-                            }
-                            let mut d = e.dashed;
-                            if f.toggle(&format!("composer/el/{i}/dashed"), "Dashed", &mut d)
-                                .changed
-                            {
-                                e.dashed = d;
-                            }
-                            let mut on = e.on;
-                            if f.toggle(&format!("composer/el/{i}/on"), "", &mut on)
-                                .changed
-                            {
-                                e.on = on;
-                            }
-                        });
+                        let r = f.alloc(0.0, 34.0);
+                        // (from the right: ×, Dashed and its switch, the shown switch)
+                        let xr = Rect::new(r.right() - 30.0, r.y + 2.0, 30.0, 30.0);
+                        if kit::pill(f, &format!("composer/el/{i}/x"), xr, "×", BKind::Ghost, true) {
+                            remove = Some(i);
+                        }
+                        let dl = f.lay_out("Dashed", &Style::body(t.text, t.ink), None);
+                        let dx = xr.x - 12.0 - dl.width;
+                        f.put_text(&dl, dx, r.y + (r.h - dl.height) / 2.0);
+                        let mut d = e.dashed;
+                        let dsw = Rect::new(dx - 8.0 - 44.0, r.y, 44.0, r.h);
+                        if kit::switch(f, &format!("composer/el/{i}/dashed"), dsw, &mut d) {
+                            e.dashed = d;
+                        }
+                        let mut on = e.on;
+                        let osw = Rect::new(dsw.x - 16.0 - 44.0, r.y, 44.0, r.h);
+                        if kit::switch(f, &format!("composer/el/{i}/on"), osw, &mut on) {
+                            e.on = on;
+                        }
+                        let nr = Rect::new(r.x, r.y, (osw.x - 12.0 - r.x).max(40.0), r.h);
+                        let res = f.interact(krayumi_ui::ui::id(&format!("composer/el/{i}")), nr);
+                        let picked = i == at;
+                        let (bg, fg) = if picked {
+                            (t.coral, t.on_coral)
+                        } else if res.hovered {
+                            (t.line, t.ink)
+                        } else {
+                            (alpha(t.line, 0.0), t.ink)
+                        };
+                        f.put(Quad::rect(nr.x, nr.y, nr.w, nr.h, bg).radius(nr.h / 2.0));
+                        let st = Style::body(13.0, fg).weight(600);
+                        let (_, l) =
+                            crate::shell::header::fit_text(f, &e.label(), &st, nr.w - 28.0);
+                        f.put_text(&l, nr.x + 14.0, nr.y + (nr.h - l.height) / 2.0);
+                        if res.clicked {
+                            at = i;
+                        }
                     }
                 });
                 if let Some(i) = remove {

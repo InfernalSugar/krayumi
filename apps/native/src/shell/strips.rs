@@ -227,15 +227,7 @@ fn trays(s: &State) -> [Tray; 6] {
 /// What the grid shows ("Show ▾").
 pub const SHOW: [&str; 3] = ["All", "Keys and breakdowns", "Keys only"];
 /// Onion skin's ranges ("onion ▾"): (label, before, after).
-pub const ONION_RANGES: [(&str, u32, u32); 5] = [
-    ("1 before · 1 after", 1, 1),
-    ("2 before · 1 after", 2, 1),
-    ("2 before · 2 after", 2, 2),
-    ("3 before · 3 after", 3, 3),
-    ("Before only (2)", 2, 0),
-];
 /// Onion skin's strengths: (label, the nearest drawing's opacity).
-pub const ONION_STRENGTHS: [(&str, f32); 3] = [("Faint", 0.35), ("Normal", 0.6), ("Strong", 0.85)];
 pub const ONION_EVERY_LAYER: &str = "Every layer";
 pub const ONION_KEYS_ONLY: &str = "Keys and breakdowns only";
 pub const ONION_SHIFT: &str = "Shift & trace…";
@@ -300,6 +292,14 @@ pub struct StripsState {
     menu_drawing: usize,
     /// the frame the ruler's right-click menu is about
     menu_frame: u32,
+    /// the drawings strip's frame a right-click menu is about (its drawing), and the one
+    /// waiting on "Are you sure you want to delete frame?" (with its "Don't ask me again")
+    menu_strip_drawing: u32,
+    pub delete_ask: Option<u32>,
+    /// the onion skin's pop-up, while it's up: the button it opened from
+    onion_pop: Option<Rect>,
+    delete_was: bool,
+    delete_dont_ask: bool,
     /// the frames picked with Shift+click on a layer (its index): the frame tools work on
     /// them (copy, paste, duplicate, reverse, cycle)
     pub range: Option<(usize, frames::FrameRange)>,
@@ -331,6 +331,11 @@ impl Default for StripsState {
             menu_cut: (0, 0, false),
             menu_drawing: 0,
             menu_frame: 0,
+            menu_strip_drawing: 0,
+            delete_ask: None,
+            onion_pop: None,
+            delete_was: false,
+            delete_dont_ask: false,
             range: None,
             cel_drag: None,
             scrubbing: false,
@@ -724,79 +729,116 @@ fn layer_option_picked(s: &mut State, layer: usize, picked: &str) {
     }
 }
 
-fn onion_menu(s: &State) -> Vec<M> {
-    let o = &s.settings.onion;
-    let mut v = vec![
-        M::Head("Onion skin".into()),
-        item(if s.onion { "Turn off" } else { "Turn on" }, "O"),
-        M::Sep,
-    ];
-    v.extend(
-        ONION_RANGES
-            .iter()
-            .map(|(t, b, a)| item(t, check(o.before == *b && o.after == *a))),
-    );
-    v.push(M::Sep);
-    v.extend(
-        ONION_STRENGTHS
-            .iter()
-            .map(|(t, x)| item(t, check((o.opacity - x).abs() < 0.01))),
-    );
-    v.push(M::Sep);
-    v.push(item(ONION_EVERY_LAYER, check(o.all_layers())));
-    v.push(item(ONION_KEYS_ONLY, check(o.keys_only)));
-    v.push(M::Sep);
-    // their colours: the one being painted with, or the usual red and green
-    v.push(item(ONION_BEFORE_COLOUR, &o.before_colour.to_uppercase()));
-    v.push(item(ONION_AFTER_COLOUR, &o.after_colour.to_uppercase()));
-    let usual = crate::settings::Onion::default();
-    if (&o.before_colour, &o.after_colour) != (&usual.before_colour, &usual.after_colour) {
-        v.push(item(ONION_USUAL_COLOURS, ""));
+/// The onion skin's button: a press opens its pop-up (a second press puts it away).
+fn onion_button(f: &mut Frame, s: &mut State, res: Response, r: Rect) {
+    if res.held && f.pointer().pressed {
+        s.strips.pressed_open = f.is_open(ONION_POP);
     }
-    v.push(M::Sep);
-    v.push(item(ONION_SHIFT, check(s.shift.open)));
-    v
+    if (res.clicked && !s.strips.pressed_open) || res.context {
+        s.strips.onion_pop = Some(r);
+        f.open(ONION_POP, r.x, r.y);
+    }
 }
 
-const ONION_BEFORE_COLOUR: &str = "Before in the colour you’re painting with";
-const ONION_AFTER_COLOUR: &str = "After in the colour you’re painting with";
-const ONION_USUAL_COLOURS: &str = "The usual red and green";
+const ONION_POP: &str = "strips/onion-pop";
+
+/// The onion skin's settings, in a little pop-up above its button: on or off, how many
+/// drawings before and after, how strong, every layer, keys only, their colours, shift &
+/// trace. (Drawn in the strip's drawing run only, so each press acts once.)
+fn onion_popup(f: &mut Frame, s: &mut State) {
+    let win = f.window();
+    if !drawing() {
+        return;
+    }
+    if !f.is_open(ONION_POP) {
+        s.strips.onion_pop = None;
+        return;
+    }
+    let Some(b) = s.strips.onion_pop else {
+        return;
+    };
+    const CONTENT: &str = "strips/onion-pop/content";
+    let w = 300.0f32;
+    let h = (f.value(CONTENT, 460.0) + 32.0).min(win.h - 16.0);
+    let x = b.x.min(win.right() - w - 8.0).max(win.x + 8.0);
+    let y = (b.y - 8.0 - h).max(win.y + 8.0);
+    let now = painting_hex(s);
+    f.popup_at(ONION_POP, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
+        let t = f.theme();
+        let top = f.alloc(0.0, 0.0).y;
+        let iw = w - 32.0;
+        let label = |f: &mut Frame, text: &str, value: &str| {
+            let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
+            let vl = f.lay_out(value, &Style::body(13.0, alpha(t.ink, 0.55)).weight(600), None);
+            let r = f.alloc(0.0, l.height);
+            f.put_text(&l, r.x, r.y);
+            f.put_text(&vl, r.right() - vl.width, r.y);
+        };
+        f.heading("Onion skin");
+        let mut on = s.onion;
+        if f.toggle("strips/onion-pop/on", "Show it (O)", &mut on).changed {
+            s.onion = on;
+        }
+        let o = &mut s.settings.onion;
+        label(f, "Drawings before", &o.before.to_string());
+        let mut v = o.before as f32;
+        if f.slider("strips/onion-pop/before", &mut v, 0.0, 5.0, iw).changed {
+            o.before = v.round() as u32;
+            s.onion = true;
+        }
+        let o = &mut s.settings.onion;
+        label(f, "Drawings after", &o.after.to_string());
+        let mut v = o.after as f32;
+        if f.slider("strips/onion-pop/after", &mut v, 0.0, 5.0, iw).changed {
+            o.after = v.round() as u32;
+            s.onion = true;
+        }
+        let o = &mut s.settings.onion;
+        label(f, "Strength", &format!("{}%", (o.opacity * 100.0).round()));
+        let mut v = o.opacity;
+        if f.slider("strips/onion-pop/opacity", &mut v, 0.05, 1.0, iw).changed {
+            o.opacity = (v * 20.0).round() / 20.0;
+            s.onion = true;
+        }
+        let o = &mut s.settings.onion;
+        let mut all = o.all_layers();
+        if f.toggle("strips/onion-pop/layers", ONION_EVERY_LAYER, &mut all).changed {
+            o.layers = if all { "all" } else { "active" }.into();
+        }
+        let mut keys = o.keys_only;
+        if f.toggle("strips/onion-pop/keys", ONION_KEYS_ONLY, &mut keys).changed {
+            o.keys_only = keys;
+        }
+        // their colours: a few, the one being painted with among them
+        let presets = ["#e0453a", "#22a05a", "#3d6bff", "#8b5cf6", "#16161a"];
+        let mut opts: Vec<String> = presets.iter().map(|c| c.to_string()).collect();
+        if !opts.iter().any(|c| c.eq_ignore_ascii_case(&now)) {
+            opts.push(now.clone());
+        }
+        for (k, name) in [(0, "Before"), (1, "After")] {
+            label(f, &format!("{name} colour"), "");
+            let r = f.alloc(0.0, 30.0);
+            let o = &mut s.settings.onion;
+            let c = if k == 0 { &mut o.before_colour } else { &mut o.after_colour };
+            let mut v = c.clone();
+            if crate::shell::kit::colour_chips(f, &format!("strips/onion-pop/colour/{k}"), r, &mut v, &opts) {
+                *c = v;
+                s.onion = true;
+            }
+        }
+        let mut sh = s.shift.open;
+        if f.toggle("strips/onion-pop/shift", "Shift & trace", &mut sh).changed {
+            s.shift.open = sh;
+            s.onion |= sh;
+        }
+        let used = f.alloc(0.0, 0.0).y - top;
+        f.set_value(CONTENT, used.max(60.0));
+    });
+}
 
 /// The colour being painted with, as the settings keep a colour ("#rrggbb").
 fn painting_hex(s: &State) -> String {
     crate::shell::panel::hex_name(s.colour).to_lowercase()
-}
-
-fn onion_picked(s: &mut State, picked: &str) {
-    let o = &mut s.settings.onion;
-    if let Some((_, b, a)) = ONION_RANGES.iter().find(|(t, ..)| *t == picked) {
-        (o.before, o.after) = (*b, *a);
-    } else if let Some((_, x)) = ONION_STRENGTHS.iter().find(|(t, _)| *t == picked) {
-        o.opacity = *x;
-    } else if picked == ONION_EVERY_LAYER {
-        o.layers = if o.all_layers() { "active" } else { "all" }.into();
-    } else if picked == ONION_KEYS_ONLY {
-        o.keys_only = !o.keys_only;
-    } else if picked == ONION_BEFORE_COLOUR || picked == ONION_AFTER_COLOUR {
-        let c = painting_hex(s);
-        let o = &mut s.settings.onion;
-        if picked == ONION_BEFORE_COLOUR {
-            o.before_colour = c;
-        } else {
-            o.after_colour = c;
-        }
-        // (it shows the change: on)
-        s.onion = true;
-    } else if picked == ONION_USUAL_COLOURS {
-        let usual = crate::settings::Onion::default();
-        (o.before_colour, o.after_colour) = (usual.before_colour, usual.after_colour);
-    } else if picked == ONION_SHIFT {
-        s.shift.open = !s.shift.open;
-        // (it moves the onion skin: on, to see it)
-        s.onion |= s.shift.open;
-    } else {
-        s.onion = !s.onion;
-    }
 }
 
 /// A layer's cels from the exposure sheet: (first frame, hold, mark, drawing) each.
@@ -2100,24 +2142,8 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
         onion_fg,
     );
     hit(s, "strips/onion", r);
-    // the ▾ (its last 18 px) or a right-click: the settings; the rest: on or off
-    let p = f.pointer();
-    let on_chevron = p.x >= r.right() - 18.0;
-    if res.held && p.pressed {
-        s.strips.pressed_open = f.is_open("strips/onion-menu");
-    }
-    if res.clicked {
-        if on_chevron {
-            if !s.strips.pressed_open {
-                open_above(f, "strips/onion-menu", &onion_menu(s), r.x, r.y, strip);
-            }
-        } else {
-            s.onion = !s.onion;
-        }
-    }
-    if res.context {
-        open_above(f, "strips/onion-menu", &onion_menu(s), r.x, r.y, strip);
-    }
+    // a click or a right-click: its settings in a little pop-up (on or off among them)
+    onion_button(f, s, res, r);
     x += w + gap;
     let (_, res, r) = dropdown(
         f,
@@ -2281,9 +2307,7 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
     }
 
     // the menus
-    if let Some(p) = show_menu(f, "strips/onion-menu", &onion_menu(s)) {
-        onion_picked(s, &p);
-    }
+    onion_popup(f, s);
     if let Some(p) = show_menu(f, "strips/show-menu", &show_items(s)) {
         s.strips.show = SHOW.iter().position(|t| *t == p).unwrap_or(0);
     }
@@ -2386,12 +2410,7 @@ fn frame_strip(f: &mut Frame, r: Rect, s: &mut State) {
     };
     let res = pad(f, "strips/onion", or, bg, 10.0);
     onion_icon(f, or.x + 12.0, cy, 16.0, fg);
-    if res.clicked {
-        s.onion = !s.onion;
-    }
-    if res.context {
-        open_above(f, "strips/onion-menu", &onion_menu(s), or.x, or.y, r);
-    }
+    onion_button(f, s, res, or);
 
     // previous, the drawings in this cut, next
     let mut x = mx;
@@ -2452,6 +2471,12 @@ fn frame_strip(f: &mut Frame, r: Rect, s: &mut State) {
                 go_to(s, fr);
             }
         }
+        // a right-click: its menu (Delete frame)
+        if res.context && d != 0 {
+            s.strips.menu_strip_drawing = d;
+            let items = drawing_menu(i);
+            open_above(f, "strips/drawing-menu", &items, c.x, c.y, r);
+        }
         x += 44.0 + 4.0;
     }
     x += gap - 4.0;
@@ -2490,8 +2515,110 @@ fn frame_strip(f: &mut Frame, r: Rect, s: &mut State) {
     ) {
         layer_option_picked(s, s.strips.menu_layer, &p);
     }
-    if let Some(p) = show_menu(f, "strips/onion-menu", &onion_menu(s)) {
-        onion_picked(s, &p);
+    onion_popup(f, s);
+    let d = s.strips.menu_strip_drawing;
+    let at = ds.iter().position(|x| *x == d).unwrap_or(0);
+    if let Some(p) = show_menu(f, "strips/drawing-menu", &drawing_menu(at))
+        && p == DELETE_FRAME
+    {
+        if s.settings.ask_delete_frame {
+            s.strips.delete_ask = Some(d);
+            s.strips.delete_dont_ask = false;
+        } else {
+            delete_drawing(s, d);
+        }
+    }
+}
+
+/// The drawings strip's right-click item.
+const DELETE_FRAME: &str = "Delete frame";
+
+fn drawing_menu(i: usize) -> Vec<M> {
+    vec![M::Head(format!("Frame {}", i + 1)), item(DELETE_FRAME, "")]
+}
+
+/// Every exposure of drawing `d` taken out of the active layer (one step: Ctrl+Z).
+fn delete_drawing(s: &mut State, d: u32) {
+    s.actions
+        .push(Action::Other(format!("{}{d}", ops::DELETE_DRAWING)));
+}
+
+/// "Are you sure you want to delete frame?", with "Don't ask me again" (Settings › General
+/// › Ask before deleting a frame turns it back on).
+pub fn confirm_delete_frame(f: &mut Frame, win: Rect, s: &mut State) {
+    let Some(d) = s.strips.delete_ask else {
+        s.strips.delete_was = false;
+        return;
+    };
+    let mut open = true;
+    let mut was = s.strips.delete_was;
+    let mut answer = None;
+    let mut dont = s.strips.delete_dont_ask;
+    crate::shell::kit::modal(
+        f,
+        "dialog/delete-frame",
+        &mut open,
+        &mut was,
+        win,
+        (460.0, 250.0),
+        "Delete frame?",
+        |f| {
+            let t = f.theme();
+            crate::shell::kit::text(
+                f,
+                "Are you sure you want to delete frame?",
+                14.0,
+                t.ink,
+                500,
+            );
+            f.alloc(0.0, 4.0);
+            // the tick: a box, ✓ in coral when on
+            let row = f.alloc(0.0, 28.0);
+            let l = f.lay_out(
+                "Don’t ask me again",
+                &krayumi_ui::text::Style::body(13.0, t.ink).weight(600),
+                None,
+            );
+            let hit_r = Rect::new(row.x, row.y, 30.0 + l.width, row.h);
+            let res = f.interact(id("delete-frame/dont-ask"), hit_r);
+            let b = Rect::new(row.x, row.y + 4.0, 20.0, 20.0);
+            if dont {
+                f.put(Quad::rect(b.x, b.y, b.w, b.h, t.coral).radius(5.0));
+                f.icon_stroked("M5 12l5 5 9-10", b.x + 2.0, b.y + 2.0, 16.0, t.on_coral, 2.6);
+            } else {
+                f.put(
+                    Quad::rect(b.x, b.y, b.w, b.h, alpha(t.coral, 0.0))
+                        .radius(5.0)
+                        .border(2.0, if res.hovered { t.ink } else { t.line }),
+                );
+            }
+            f.put_text(&l, row.x + 30.0, row.y + (row.h - l.height) / 2.0);
+            if res.clicked {
+                dont = !dont;
+            }
+            f.alloc(0.0, 8.0);
+            f.row(44.0, |f| {
+                f.then_right();
+                if f.button("delete-frame/yes", "Delete", krayumi_ui::ui::Kind::Primary).clicked {
+                    answer = Some(true);
+                }
+                if f.button("delete-frame/no", "Cancel", krayumi_ui::ui::Kind::Ghost).clicked {
+                    answer = Some(false);
+                }
+            });
+        },
+    );
+    s.strips.delete_was = was;
+    s.strips.delete_dont_ask = dont;
+    if !open || answer.is_some() {
+        s.strips.delete_ask = None;
+        s.strips.delete_was = false;
+        if answer == Some(true) {
+            if dont {
+                s.settings.ask_delete_frame = false;
+            }
+            delete_drawing(s, d);
+        }
     }
 }
 
@@ -2872,7 +2999,7 @@ impl OpenAny for Frame<'_> {
             "strips/layer-options",
             "strips/frame",
             "strips/ruler-menu",
-            "strips/onion-menu",
+            "strips/onion-pop",
             "strips/show-menu",
             "strips/stage-menu",
             "strips/play-menu",
@@ -3008,6 +3135,34 @@ mod tests {
             self.pass();
             !self.pass() && !self.pass()
         }
+    }
+
+    #[test]
+    fn a_right_click_on_a_frame_deletes_it_asking_first_unless_told_not_to() {
+        let Some(mut h) = H::new(Workspace::Draw) else {
+            return;
+        };
+        let ds = layer_drawings(&h.s);
+        assert!(ds.len() > 2);
+        let c = h.at("strips/drawing/1");
+        h.right_click("strips/drawing/1");
+        let items = drawing_menu(1);
+        h.pick(&items, c.x, c.y, 1);
+        // asked first: nothing deleted yet
+        assert_eq!(h.s.strips.delete_ask, Some(ds[1]));
+        assert!(
+            !h.take()
+                .iter()
+                .any(|a| matches!(a, Action::Other(n) if n.starts_with(ops::DELETE_DRAWING)))
+        );
+        // "Don't ask me again" off in Settings: it goes at once
+        h.s.strips.delete_ask = None;
+        h.s.settings.ask_delete_frame = false;
+        h.right_click("strips/drawing/1");
+        h.pick(&items, c.x, c.y, 1);
+        assert_eq!(h.s.strips.delete_ask, None);
+        let want = format!("{}{}", ops::DELETE_DRAWING, ds[1]);
+        assert!(h.take().iter().any(|a| *a == Action::Other(want.clone())));
     }
 
     #[test]
@@ -3483,30 +3638,9 @@ mod tests {
     }
 
     #[test]
-    fn onion_and_light_table_colours_come_from_the_colour_painted_with() {
+    fn the_light_table_colour_comes_from_the_colour_painted_with() {
         let mut s = State::demo();
-        s.onion = false;
-        s.colour = [0.2, 0.4, 0.6, 1.0];
-        let labels = |v: &[M]| -> Vec<String> {
-            v.iter()
-                .filter_map(|m| match m {
-                    M::Item(t, _) => Some(t.clone()),
-                    _ => None,
-                })
-                .collect()
-        };
-        assert!(!labels(&onion_menu(&s)).contains(&ONION_USUAL_COLOURS.into()));
-        onion_picked(&mut s, ONION_BEFORE_COLOUR);
-        assert_eq!(s.settings.onion.before_colour, "#336699");
-        assert!(s.onion, "on, to see it");
         s.colour = [1.0, 0.0, 1.0, 1.0];
-        onion_picked(&mut s, ONION_AFTER_COLOUR);
-        assert_eq!(s.settings.onion.after_colour, "#ff00ff");
-        assert!(labels(&onion_menu(&s)).contains(&ONION_USUAL_COLOURS.into()));
-        onion_picked(&mut s, ONION_USUAL_COLOURS);
-        let usual = crate::settings::Onion::default();
-        assert_eq!(s.settings.onion.before_colour, usual.before_colour);
-        assert_eq!(s.settings.onion.after_colour, usual.after_colour);
         // the light table: blue to start with, the colour painted with, the drawings' own
         assert_eq!(s.table_tint, Some(frames::NON_PHOTO_BLUE));
         stage_picked(&mut s, TABLE_PAINTING);
@@ -3518,36 +3652,20 @@ mod tests {
     }
 
     #[test]
-    fn onion_skin_toggles() {
-        let Some(mut h) = H::new(Workspace::Animate) else {
-            return;
-        };
-        assert!(h.s.onion);
-        let r = h.at("strips/onion");
-        h.click_at(r.x + 10.0, r.y + r.h / 2.0);
-        assert!(!h.s.onion, "off");
-        h.click_at(r.x + 10.0, r.y + r.h / 2.0);
-        assert!(h.s.onion, "on again");
-        // its ▾: the settings, and onion skin stays as it was
-        h.click_at(r.right() - 6.0, r.y + r.h / 2.0);
-        assert!(h.s.onion);
-        assert!(h.ui.overlay_open(), "the onion skin menu opened");
-        let items = onion_menu(&h.s);
-        h.pick(&items, r.x, r.y, 3); // the head, Turn off, a separator, then the ranges
-        assert_eq!(
-            (h.s.settings.onion.before, h.s.settings.onion.after),
-            (1, 1)
-        );
-        assert!(!h.ui.overlay_open());
-
-        let Some(mut h) = H::new(Workspace::Draw) else {
-            return;
-        };
-        h.click("strips/onion");
-        assert!(!h.s.onion);
-        h.click("strips/onion");
-        assert!(h.s.onion);
-        assert!(h.settles());
+    fn onion_skin_opens_its_settings() {
+        for ws in [Workspace::Animate, Workspace::Draw] {
+            let Some(mut h) = H::new(ws) else {
+                return;
+            };
+            assert!(h.s.onion);
+            h.click("strips/onion");
+            assert!(h.s.onion, "a click doesn't turn it off");
+            assert!(h.ui.overlay_open(), "its pop-up");
+            assert!(h.s.strips.onion_pop.is_some());
+            h.click("strips/onion");
+            assert!(!h.ui.overlay_open(), "a second press puts it away");
+            assert!(h.settles());
+        }
     }
 
     #[test]

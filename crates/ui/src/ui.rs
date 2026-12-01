@@ -1424,7 +1424,10 @@ impl Frame<'_> {
     /// item clicked closes it, and its text is returned.
     pub fn menu(&mut self, name: &str, build: impl FnOnce(&mut Menu)) -> Option<String> {
         let o = self.ui.open.filter(|o| o.id == id(name))?;
-        let mut m = Menu { items: Vec::new() };
+        let mut m = Menu {
+            items: Vec::new(),
+            max_h: None,
+        };
         build(&mut m);
         let t = self.ui.theme;
         let was = self.in_overlay;
@@ -1481,9 +1484,16 @@ impl Frame<'_> {
                 Item::Sep => 9.0,
             })
             .collect();
-        let h = heights.iter().sum::<f32>() + 2.0 * pad;
-        // inside the window: moved left or up where it would run off
+        let full_h = heights.iter().sum::<f32>() + 2.0 * pad;
         let root = self.areas[0].rect;
+        // (a long one: as tall as it may be, or the window's room; the rest scrolls)
+        let h = full_h
+            .min(m.max_h.unwrap_or(f32::MAX))
+            .min(root.h - 16.0)
+            .max(60.0f32.min(full_h));
+        let scroll_max = (full_h - h).max(0.0);
+        let w = if scroll_max > 0.0 { w + 8.0 } else { w };
+        // inside the window: moved left or up where it would run off
         let x = o.x.min(root.right() - w - 8.0).max(root.x + 8.0);
         let y = o.y.min(root.bottom() - h - 8.0).max(root.y + 8.0);
         let rect = Rect::new(x, y, w, h);
@@ -1498,7 +1508,25 @@ impl Frame<'_> {
                 .radius(16.0)
                 .border(1.0, hex(0x34343C)),
         );
-        let mut y = rect.y + pad;
+        let scroll_key = format!("{name}/scroll");
+        let mut off = self.value(&scroll_key, 0.0).clamp(0.0, scroll_max);
+        {
+            let p = self.ui.pointer;
+            if p.scroll != 0.0 && rect.contains(p.x, p.y) {
+                off = (off + p.scroll).clamp(0.0, scroll_max);
+            }
+        }
+        self.set_value(&scroll_key, off);
+        let items_from = self.overlay.len();
+        // (the pointer reaches only the rows in view)
+        let saved_inside = self.ui.pointer.inside;
+        {
+            let p = self.ui.pointer;
+            if scroll_max > 0.0 && !rect.inset(pad).contains(p.x, p.y) {
+                self.ui.pointer.inside = false;
+            }
+        }
+        let mut y = rect.y + pad - off;
         let mut chosen = None;
         let mut sub_chosen: Option<String> = None;
         // (the submenu open: the item hovered last, or clicked)
@@ -1506,7 +1534,16 @@ impl Frame<'_> {
         let mut sub_open = self.value(&sub_key, -1.0);
         let mut sub_at: Option<(usize, Rect)> = None;
         for (i, ((it, (l, hint)), ih)) in m.items.iter().zip(&laid).zip(&heights).enumerate() {
-            let row = Rect::new(rect.x + pad, y, w - 2.0 * pad, *ih);
+            let row = Rect::new(
+                rect.x + pad,
+                y,
+                w - 2.0 * pad - if scroll_max > 0.0 { 8.0 } else { 0.0 },
+                *ih,
+            );
+            if row.bottom() < rect.y || row.y > rect.bottom() {
+                y += ih;
+                continue;
+            }
             match it {
                 Item::Head(_) => self.put_text(l, row.x + 10.0, row.y + 8.0),
                 Item::Sep => self.put(Quad::rect(
@@ -1558,6 +1595,22 @@ impl Frame<'_> {
                 }
             }
             y += ih;
+        }
+        self.ui.pointer.inside = saved_inside;
+        if scroll_max > 0.0 {
+            let sc = self.s();
+            let r = rect.inset(pad);
+            let clip = [r.x * sc, r.y * sc, r.right() * sc, r.bottom() * sc];
+            for q in &mut self.overlay[items_from..] {
+                *q = q.clip(clip);
+            }
+            // the bar
+            let track = h - 2.0 * pad;
+            let bar_h = (track * h / full_h).max(24.0);
+            let by = rect.y + pad + (track - bar_h) * off / scroll_max;
+            self.put(
+                Quad::rect(rect.right() - 9.0, by, 4.0, bar_h, alpha(t.on_dark, 0.35)).radius(2.0),
+            );
         }
         // the open item's choices, beside the menu (the other side where there's no room)
         if let Some((i, row)) = sub_at
@@ -1719,6 +1772,8 @@ impl Frame<'_> {
 /// A menu's items, added in order.
 pub struct Menu {
     items: Vec<Item>,
+    /// at most this tall (logical); the rest scrolls, with a bar
+    max_h: Option<f32>,
 }
 
 enum Item {
@@ -1750,6 +1805,10 @@ impl Picked {
 }
 
 impl Menu {
+    /// At most `h` tall: a longer menu scrolls (the wheel over it), with a bar.
+    pub fn max_height(&mut self, h: f32) {
+        self.max_h = Some(h);
+    }
     pub fn head(&mut self, text: &str) {
         self.items.push(Item::Head(text.into()));
     }

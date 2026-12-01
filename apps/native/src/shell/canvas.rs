@@ -447,6 +447,8 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     let w = 14.0 + tl.width + 8.0 + ll.width + if has_button { 8.0 + 32.0 + 8.0 } else { 14.0 };
     let (x, y) = (card.x + 16.0, card.y + 14.0);
     f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
+    // (a press on the pill is its own: its button, never a dot under it)
+    s.canvas_ui.push(Rect::new(x, y, w, h));
     f.put_text(&tl, x + 14.0, y + (h - tl.height) / 2.0);
     f.put_text(&ll, x + 14.0 + tl.width + 8.0, y + (h - ll.height) / 2.0);
     let b = Rect::new(x + w - 8.0 - 32.0, y + 6.0, 32.0, 32.0);
@@ -552,6 +554,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         s.tooling.guides.symmetry.n.round() as u32,
     );
     crate::shell::ring::draw(f, s, MENU);
+    crate::shell::ring::brushes(f, s);
     let picked = f.menu(MENU, |m| {
         if review {
             m.head(&format!("Frame {frame}"));

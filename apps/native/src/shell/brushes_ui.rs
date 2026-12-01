@@ -75,7 +75,7 @@ pub struct Picker {
 }
 
 /// The ids shown in the category (or the search), in order.
-fn shown(s: &State) -> Vec<String> {
+pub(crate) fn shown(s: &State) -> Vec<String> {
     let p = &s.panel.picker;
     if !p.query.trim().is_empty() {
         let q = p.query.trim().to_lowercase();
@@ -294,6 +294,8 @@ pub fn library(f: &mut Frame, body: Rect, grid_bottom: f32, s: &mut State) {
 fn category_menu(f: &mut Frame, s: &mut State) {
     let mine_n = mine::list().len();
     let picked = f.menu(CATEGORY_MENU, |m| {
+        // (sixty-odd categories: a short list that scrolls, not one the window's height)
+        m.max_height(420.0);
         m.head("Brushes");
         m.item(
             "Favourites",

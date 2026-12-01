@@ -994,8 +994,19 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     } else {
         330.0 + if on_lines { 40.0 } else { 0.0 } + if s.tool == Tool::Brush { 80.0 } else { 0.0 }
     };
+    // (as tall as what it holds, as the last pass measured it: nothing peeks out at its
+    // foot; kept inside the window)
+    const CONTENT: &str = "canvas/settings/content";
+    let key = format!("{CONTENT}/{}", fill as u8);
+    let win = f.window();
+    let h = (f.value(&key, h - 32.0) + 32.0).min(win.bottom() - y - 8.0);
     let w = 300.0;
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
+        let top = f.alloc(0.0, 0.0).y;
+        let measure = |f: &mut Frame| {
+            let used = f.alloc(0.0, 0.0).y - top;
+            f.set_value(&key, used.max(60.0));
+        };
         let t = f.theme();
         let label = |f: &mut Frame, text: &str, value: &str| {
             let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
@@ -1113,6 +1124,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             {
                 s.actions.push(Action::Other("Set up colour layers".into()));
             }
+            measure(f);
             return;
         }
         if on_lines {
@@ -1173,6 +1185,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
                 s.settings.ink_snap = ink;
             }
         }
+        measure(f);
     });
     s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
 }
@@ -1574,13 +1587,32 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 (None, Some((_, n))) => n.clone(),
                 _ => "Off".into(),
             };
-            if f.button(
-                "canvas/guides/composition",
-                &format!("Composition: {shown} ›"),
-                Kind::Secondary,
-            )
-            .clicked
-            {
+            // its button, with "Make your own…" (or "Change it…") beside it; then bringing
+            // some in and deleting one's own
+            let mut make = false;
+            let mut import = false;
+            let mut forget = None;
+            let mut next_preset = false;
+            f.row(34.0, |f| {
+                if f.button(
+                    "canvas/guides/composition",
+                    &format!("Composition: {shown} ›"),
+                    Kind::Secondary,
+                )
+                .clicked
+                {
+                    next_preset = true;
+                }
+                let text = if custom_id.is_some() {
+                    "Change it…"
+                } else {
+                    "Make your own…"
+                };
+                if f.button("canvas/guides/compose", text, Kind::Secondary).clicked {
+                    make = true;
+                }
+            });
+            if next_preset {
                 let next = &all[now.map_or(0, |i| (i + 1) % all.len())].0;
                 match next.strip_prefix("custom:") {
                     Some(id) => {
@@ -1596,27 +1628,15 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                     None => tl.guides.composition.preset = next.clone(),
                 }
             }
-            // one's own: make one (from the guide in use), change this one, bring some in
-            let mut make = false;
-            let mut import = false;
-            let mut forget = None;
             f.row(34.0, |f| {
-                let text = if custom_id.is_some() {
-                    "Change it…"
-                } else {
-                    "Make your own…"
-                };
-                if f.button("canvas/guides/compose", text, Kind::Ghost).clicked {
-                    make = true;
-                }
-                if f.button("canvas/guides/compose-import", "Import…", Kind::Ghost)
+                if f.button("canvas/guides/compose-import", "Import…", Kind::Secondary)
                     .clicked
                 {
                     import = true;
                 }
                 if let Some((id, _)) = &custom_id
                     && mine.iter().any(|d| d.id == *id)
-                    && f.button("canvas/guides/compose-delete", "Delete", Kind::Ghost)
+                    && f.button("canvas/guides/compose-delete", "Delete", Kind::Secondary)
                         .clicked
                 {
                     forget = Some(id.clone());

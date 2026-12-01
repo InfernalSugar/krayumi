@@ -175,12 +175,10 @@ impl Shell {
         use crate::shell::ring;
         self.right_click(at);
         assert!(self.ui.overlay_open(), "the ring");
-        let c = ring::middle(Rect::new(0.0, 0.0, W, H), at);
-        let more = ring::SPOTS
-            .iter()
-            .position(|x| *x == ring::Spot::More)
-            .unwrap();
-        self.click(ring::spot_at(c, more));
+        let spots = ring::spots(&self.s);
+        let c = ring::middle(Rect::new(0.0, 0.0, W, H), at, spots.len());
+        let more = spots.iter().position(|x| *x == ring::Spot::More).unwrap();
+        self.click(ring::spot_at(c, more, spots.len()));
         assert!(self.ui.overlay_open(), "the canvas menu");
     }
 
@@ -580,6 +578,13 @@ fn the_pills_button_opens_the_brush_settings_and_they_change_the_brush() {
         }
     }
     assert!(opened, "the pill's settings button opens the pop-up");
+    // and a pen's press there is the pill's, not a dot drawn under it (the window routes
+    // presses inside `canvas_ui` to the interface)
+    let b = (r.x + 16.0 + 100.0, r.y + 14.0 + 22.0);
+    assert!(
+        sh.s.canvas_ui.iter().any(|q| q.contains(b.0, b.1)),
+        "the pill is kept from the tools"
+    );
     sh.save("tools-brush-settings");
     // its opacity slider (the second): drag it to the left end
     let x = r.x + 16.0 + 16.0;
@@ -1056,6 +1061,41 @@ fn the_reference_shows_in_its_three_places() {
     assert_eq!(sh.s.settings.reference.place, "float");
 }
 
+/// The ring's "Brush type": a pop-up of brushes beside it; one clicked is the brush.
+#[test]
+fn the_quick_rings_brush_type_picks_a_brush() {
+    use crate::shell::ring::{self, Spot};
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.panel.picker.category = "pencils".into();
+    let at = sh.screen((200.0, 200.0));
+    let spots = ring::spots(&sh.s);
+    let n = spots.len();
+    let c = ring::middle(Rect::new(0.0, 0.0, W, H), at, n);
+    let i = spots.iter().position(|s| *s == Spot::BrushType).unwrap();
+    sh.right_click(at);
+    sh.click(ring::spot_at(c, i, n));
+    sh.pass();
+    assert!(sh.ui.overlay_open(), "the brushes pop-up");
+    sh.save("tools-quick-ring-brushes");
+    // its list: rows 32 tall under the kind's row (popup padding 14, row 32, gap)
+    let ids = crate::shell::brushes_ui::shown(&sh.s);
+    assert!(ids.len() > 2);
+    // (beside the ring on its right; the list under the kind's row: 14 in, 32, a gap)
+    let px = c.0 + ring::radius(n) + ring::BUTTON / 2.0 + 12.0;
+    let top = (c.1 - 210.0).max(8.0);
+    let before = sh.s.brush_id.clone();
+    let third = ids[2].clone();
+    assert_ne!(third, before);
+    // the third row's middle
+    sh.click((px + 140.0, top + 14.0 + 32.0 + 8.0 + 2.0 * 32.0 + 16.0));
+    let picked = sh.s.brush_id == third;
+    assert!(picked, "a brush clicked is the brush");
+    assert!(ids.contains(&sh.s.brush_id));
+    assert!(!sh.ui.overlay_open(), "and the pop-up goes");
+}
+
 /// A right-click on the canvas opens the quick ring: its tools pick that tool, Undo keeps
 /// it open, its colour opens the colour pop-up beside it, and a press elsewhere closes it.
 #[test]
@@ -1065,8 +1105,10 @@ fn the_quick_ring_picks_tools_and_opens_the_colours_beside_it() {
         return;
     };
     let at = sh.screen((200.0, 200.0));
-    let c = ring::middle(Rect::new(0.0, 0.0, W, H), at);
-    let spot = |x: Spot| ring::spot_at(c, ring::SPOTS.iter().position(|s| *s == x).unwrap());
+    let spots = ring::spots(&sh.s);
+    let n = spots.len();
+    let c = ring::middle(Rect::new(0.0, 0.0, W, H), at, n);
+    let spot = |x: Spot| ring::spot_at(c, spots.iter().position(|s| *s == x).unwrap(), n);
     sh.right_click(at);
     sh.save("tools-quick-ring");
     sh.click(spot(Spot::Tool(Tool::Eraser)));
@@ -1087,14 +1129,14 @@ fn the_quick_ring_picks_tools_and_opens_the_colours_beside_it() {
     assert!(sh.ui.overlay_open(), "the colour pop-up");
     let pop = sh.s.tools.popup_at.expect("opened from the ring");
     assert!(
-        pop.0 >= c.0 + ring::RADIUS,
+        pop.0 >= c.0 + ring::radius(n),
         "beside the ring, on its right: {pop:?} {c:?}"
     );
     sh.save("tools-quick-ring-colour");
     let before = sh.s.colour;
     let l = sh.s.tools.layout.popup.clone().expect("its layout");
     assert!(
-        l.rect.x >= c.0 + ring::RADIUS,
+        l.rect.x >= c.0 + ring::radius(n),
         "drawn beside the ring: {:?}",
         l.rect
     );
