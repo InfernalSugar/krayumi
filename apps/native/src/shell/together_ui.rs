@@ -443,11 +443,7 @@ fn note(f: &mut Frame, s: &mut State) {
     };
     let t = f.theme();
     let anchor = s.header.layout.together;
-    let l = f.lay_out(
-        &text,
-        &Style::body(13.0, t.on_dark).weight(600),
-        Some(420.0),
-    );
+    let l = f.lay_out(&text, &Style::body(13.0, t.on_ink).weight(600), Some(420.0));
     let (w, h) = (l.width + 28.0, l.height + 16.0);
     let r = Rect::new((anchor.right() - w).max(8.0), anchor.bottom() + 10.0, w, h);
     if f.is_open(NAME) {

@@ -1990,7 +1990,7 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
     let Some(sh) = s.tooling.shape_now.clone() else {
         return;
     };
-    let choices = quickshape::bar_choices(&sh);
+    let choices = quickshape::bar_choices(&sh, s.tooling.shape_kept.as_ref());
     if choices.is_empty() {
         return;
     }
@@ -2001,7 +2001,12 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
         .map(|c| crate::shell::kit::pill_width(f, c.0) - 8.0)
         .collect();
     // (a thin line between the two pairs)
-    let pairs = choices.len() > 2;
+    // (a thin line before the loose / perfect pair, when there are choices before it)
+    let split = choices
+        .iter()
+        .position(|c| c.1 == "Shape: free")
+        .filter(|&i| i > 0);
+    let pairs = split.is_some();
     let h = 44.0;
     let w = 16.0
         + title.width
@@ -2023,7 +2028,7 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
     f.put_text(&title, r.x + 16.0, r.y + (h - title.height) / 2.0);
     let mut bx = r.x + 16.0 + title.width + 12.0;
     for (i, ((name, action, on), bw)) in choices.iter().zip(&pw).enumerate() {
-        if pairs && i == 2 {
+        if split == Some(i) {
             f.put(Quad::rect(bx + 2.0, r.y + 12.0, 1.0, 20.0, t.line));
             bx += 9.0;
         }

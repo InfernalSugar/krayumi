@@ -281,9 +281,10 @@ pub fn reshape_live(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditS
     // (a drawing that took long, a smudging brush's: the next waits as long again, so the
     // pen's moves never pile up behind it; the latest shape is the one drawn)
     let now = Instant::now();
+    // (never more often than it can keep up: the pen's moves come every few ms, a big
+    // shape takes longer than that to draw, and they'd pile up behind it)
     if let Some((at, cost)) = e.tools.lines.reshape_last
-        && cost.as_millis() > 25
-        && now.duration_since(at) < cost * 2
+        && now.duration_since(at) < reshape_gap(cost)
     {
         e.tools.lines.reshape_wait = Some((layer, id.to_string(), shape.clone()));
         return;
@@ -299,7 +300,8 @@ pub fn reshape_catch_up(e: &mut Engine) -> bool {
     let Some((at, cost)) = e.tools.lines.reshape_last else {
         return false;
     };
-    if e.tools.lines.reshape_wait.is_none() || Instant::now().duration_since(at) < cost * 2 {
+    if e.tools.lines.reshape_wait.is_none() || Instant::now().duration_since(at) < reshape_gap(cost)
+    {
         return false;
     }
     let Some((layer, id, shape)) = e.tools.lines.reshape_wait.take() else {
@@ -314,7 +316,17 @@ pub fn reshape_catch_up(e: &mut Engine) -> bool {
 /// When a shape waiting (see [`reshape_catch_up`]) is due.
 pub fn reshape_due(e: &Engine) -> Option<Instant> {
     let (at, cost) = e.tools.lines.reshape_last?;
-    e.tools.lines.reshape_wait.as_ref().map(|_| at + cost * 2)
+    e.tools
+        .lines
+        .reshape_wait
+        .as_ref()
+        .map(|_| at + reshape_gap(cost))
+}
+
+/// How long after a drawing of the shape that took `cost` the next may be: as long again
+/// (so half the time is the pen's and the screen's), at least a frame.
+fn reshape_gap(cost: std::time::Duration) -> std::time::Duration {
+    cost.max(std::time::Duration::from_millis(8))
 }
 
 fn reshape_now(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditShape) {

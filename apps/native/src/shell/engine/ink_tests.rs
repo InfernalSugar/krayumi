@@ -751,3 +751,54 @@ fn a_snapped_line_still_held_turns_and_grows_with_the_pen() {
         "its end where the pen let go: {pts:?}"
     );
 }
+
+/// The user's report: on a snapped curve, Straight did nothing. Straight makes it one
+/// straight line end to end; Curved brings the curve back.
+#[test]
+fn the_edit_shape_bars_straight_makes_a_curve_a_line_and_curved_brings_it_back() {
+    use crate::shell::engine::quickshape::EditShape;
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    let arc: Vec<(f32, f32)> = (0..=60)
+        .map(|i| {
+            let t = std::f32::consts::PI * (1.0 + i as f32 / 60.0);
+            (200.0 + 110.0 * t.cos(), 220.0 + 110.0 * t.sin())
+        })
+        .collect();
+    at(&mut e, &mut s, Phase::Down, arc[0], 0);
+    for (i, p) in arc.iter().enumerate().skip(1) {
+        at(&mut e, &mut s, Phase::Move, *p, i as u32 * 8);
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    at(&mut e, &mut s, Phase::Up, arc[60], 600);
+    e.tick(&mut s, Instant::now());
+    let names = |s: &State| {
+        quickshape::bar_choices(
+            s.tooling.shape_now.as_ref().unwrap(),
+            s.tooling.shape_kept.as_ref(),
+        )
+        .into_iter()
+        .map(|c| (c.0, c.2))
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(&s),
+        [("Straight", false), ("Corners", false), ("Curved", true)]
+    );
+    e.apply(&mut s, &crate::state::Action::Other("Shape: line".into()));
+    let st = lines_tool::strokes_of(&mut e, l);
+    let Some(EditShape::Poly { pts, .. }) = &st[0].shape else {
+        panic!()
+    };
+    assert_eq!(pts.len(), 2, "one straight line");
+    assert!(names(&s).contains(&("Straight", true)));
+    e.apply(&mut s, &crate::state::Action::Other("Shape: curved".into()));
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert!(
+        matches!(&st[0].shape, Some(EditShape::Poly { smooth: true, pts, .. }) if pts.len() >= 3),
+        "the curve again"
+    );
+}

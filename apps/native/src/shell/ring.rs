@@ -128,14 +128,14 @@ pub fn spots_of(keys: &[String]) -> Vec<Spot> {
 
 /// The ring's rings (design E, "dark studio in a colour halo"), from the middle out: the
 /// colour with the size round it, the last brushes, the buttons, the hue halo.
-const SIZE_R: f32 = 31.0;
-const CENTRE: f32 = 22.0;
-const BRUSH_R: f32 = 57.0;
+const SIZE_R: f32 = 34.0;
+const CENTRE: f32 = 26.0;
+const BRUSH_R: f32 = 67.0;
 const CHIP: f32 = 19.0;
-const TOOLS_IN: f32 = 88.0;
-const TOOLS_OUT: f32 = 152.0;
-const HALO_IN: f32 = 158.0;
-const HALO_OUT: f32 = 178.0;
+const TOOLS_IN: f32 = 100.0;
+const TOOLS_OUT: f32 = 180.0;
+const HALO_IN: f32 = 186.0;
+const HALO_OUT: f32 = 208.0;
 /// How many of the last brushes the ring shows.
 pub const RECENT: usize = 5;
 
@@ -432,10 +432,13 @@ pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
             } else {
                 f.icon(spot.icon(), pc.0 - 10.0, pc.1 - 16.0, 20.0, t.on_dark);
             }
-            let l = f.lay_out(
+            // (cut to its wedge: never past its edges)
+            let room = (step * radius(n) - 14.0).max(30.0);
+            let (_, l) = crate::shell::header::fit_text(
+                f,
                 spot.name(),
                 &Style::body(
-                    10.0,
+                    10.5,
                     if hot || on {
                         t.on_dark
                     } else {
@@ -443,7 +446,7 @@ pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
                     },
                 )
                 .weight(600),
-                None,
+                room,
             );
             f.put_text(&l, pc.0 - l.width / 2.0, pc.1 + 8.0);
             if on && !hot {
@@ -557,7 +560,8 @@ pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
             _ => br::size_text(s.brush_px()),
         };
         let l = f.lay_out(&text, &Style::body(11.0, t.on_dark).weight(700), None);
-        let (lx, ly) = (c.0 - l.width / 2.0, c.1 + CENTRE + 16.0);
+        // (on the colour, in the middle: clear of the brushes round it)
+        let (lx, ly) = (c.0 - l.width / 2.0, c.1 - l.height / 2.0);
         f.put(
             Quad::rect(
                 lx - 6.0,

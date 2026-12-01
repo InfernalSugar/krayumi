@@ -120,6 +120,8 @@ struct ShapeEdit {
     id: String,
     shape: quickshape::EditShape,
     dragging: Option<usize>,
+    /// made a straight line from a curve (the bar's Straight): the curve, to go back to
+    kept: Option<quickshape::EditShape>,
 }
 
 /// The pen pressed on a stroke that can be picked up: if it stays put, it picks it up.
@@ -1011,8 +1013,15 @@ impl Engine {
         let n = self.shape.pts.len().max(1) as f32;
         let pressure = self.shape.pts.iter().map(|p| p.2).sum::<f32>() / n;
         let mut edit = quickshape::editable(&shape, pressure);
-        if let quickshape::EditShape::Poly { pts, smooth, .. } = &mut edit
+        // (Curved: open strokes only; a rectangle or a triangle keeps its corners)
+        if let quickshape::EditShape::Poly {
+            pts,
+            smooth,
+            closed,
+            ..
+        } = &mut edit
             && curved
+            && !*closed
             && pts.len() >= 3
         {
             *smooth = true;
@@ -1038,23 +1047,48 @@ impl Engine {
             .map(|e| quickshape::handles(&e.shape))
             .unwrap_or_default();
         s.tooling.shape_now = self.shape_edit.as_ref().map(|e| e.shape.clone());
+        s.tooling.shape_kept = self.shape_edit.as_ref().and_then(|e| e.kept.clone());
     }
 
     /// The Edit shape bar's choice (see [`quickshape::bar_apply`]): the stroke drawn again
     /// in that form, one step; Straight / Curved also kept for the next shapes (Settings'
     /// "Curved shapes", as the current app keeps it).
     fn shape_bar(&mut self, s: &mut State, what: &str) -> bool {
-        match what {
-            "straight" => s.settings.shape_curve = false,
-            "curved" => s.settings.shape_curve = true,
-            _ => {}
-        }
         let Some(ed) = self.shape_edit.as_mut() else {
             return false;
         };
-        let Some(next) = quickshape::bar_apply(&ed.shape, what) else {
-            return false;
+        // (Straight / Curved on an open stroke is kept for the next ones)
+        let open = matches!(&ed.shape, quickshape::EditShape::Poly { closed: false, .. });
+        match what {
+            "straight" if open => s.settings.shape_curve = false,
+            "curved" if open => s.settings.shape_curve = true,
+            _ => {}
+        }
+        let next = match what {
+            // one straight line, the curve kept to go back to
+            "line" => {
+                let Some(l) = quickshape::as_line(&ed.shape) else {
+                    return false;
+                };
+                ed.kept = Some(ed.shape.clone());
+                l
+            }
+            // back from the straight line: the curve it was, corners or smooth
+            "straight" | "curved"
+                if ed.kept.is_some() && quickshape::handles(&ed.shape).len() == 2 =>
+            {
+                let mut k = ed.kept.take().unwrap();
+                if let quickshape::EditShape::Poly { smooth, .. } = &mut k {
+                    *smooth = what == "curved";
+                }
+                k
+            }
+            _ => match quickshape::bar_apply(&ed.shape, what) {
+                Some(n) => n,
+                None => return false,
+            },
         };
+        // (a line's handles dragged: no curve to go back to any more)
         ed.shape = next.clone();
         let (layer, id) = (ed.layer, ed.id.clone());
         tools::lines_tool::reshape_live(self, layer, &id, &next);
@@ -1623,6 +1657,7 @@ impl Engine {
                 id: r.stroke.id.clone(),
                 shape,
                 dragging: None,
+                kept: None,
             }),
             _ => None,
         };

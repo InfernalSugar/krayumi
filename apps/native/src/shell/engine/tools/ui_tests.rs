@@ -1542,7 +1542,7 @@ fn the_edit_shape_bar_makes_a_snapped_rectangle_a_square() {
             .shape_now
             .clone()
             .expect("a snapped shape to edit");
-    let choices = quickshape::bar_choices(&now);
+    let choices = quickshape::bar_choices(&now, None);
     let names: Vec<&str> = choices.iter().map(|c| c.0).collect();
     assert_eq!(names, ["Straight", "Curved", "Rectangle", "Square"]);
     sh.save("tools-edit-shape-bar");
@@ -1553,7 +1553,7 @@ fn the_edit_shape_bar_makes_a_snapped_rectangle_a_square() {
     for dx in (8..140).step_by(6) {
         sh.click((bar.right() - dx as f32, bar.y + bar.h / 2.0));
         if let Some(q) = &sh.s.tooling.shape_now
-            && quickshape::bar_choices(q)
+            && quickshape::bar_choices(q, None)
                 .iter()
                 .any(|c| c.0 == "Square" && c.2)
         {

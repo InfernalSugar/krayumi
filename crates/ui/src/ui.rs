@@ -1123,7 +1123,9 @@ impl Frame<'_> {
         let t = self.ui.theme;
         let was = self.in_overlay;
         self.in_overlay = true;
-        let laid = self.lay_out(text, &Style::body(t.small, t.on_dark).weight(500), None);
+        // (on the ink: its own text colour, so it reads in the dark theme too, where the
+        // ink is light)
+        let laid = self.lay_out(text, &Style::body(t.small, t.on_ink).weight(500), None);
         let (w, hh) = (laid.width + 16.0, laid.height + 10.0);
         let x = anchor.x + (anchor.w - w) / 2.0;
         // under its anchor, or above it where there's no room below

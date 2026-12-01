@@ -480,6 +480,66 @@ pub fn move_handle(s: &EditShape, i: usize, p: Pt, shift: bool) -> EditShape {
                 }
                 return out;
             }
+            let d = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+            if *closed && n == 4 {
+                // a rectangle stays one: the opposite corner stays put, the corners either
+                // side slide along their sides; a square stays square (grows along its
+                // diagonal)
+                let o = pts[(i + 2) % 4];
+                let (na, nb) = (pts[(i + 1) % 4], pts[(i + 3) % 4]);
+                let (la, lb) = (d(na, o), d(nb, o));
+                if la < 1e-6 || lb < 1e-6 {
+                    return out;
+                }
+                let ua = [(na[0] - o[0]) / la, (na[1] - o[1]) / la];
+                let ub = [(nb[0] - o[0]) / lb, (nb[1] - o[1]) / lb];
+                let dv = [q[0] - o[0], q[1] - o[1]];
+                let (mut sa, mut sb) =
+                    (dv[0] * ua[0] + dv[1] * ua[1], dv[0] * ub[0] + dv[1] * ub[1]);
+                let square = (la - lb).abs() <= 0.01 * la.max(lb);
+                if square {
+                    let m = (sa.abs() + sb.abs()) / 2.0;
+                    (sa, sb) = (m.copysign(sa), m.copysign(sb));
+                }
+                if sa.abs() < 2.0 || sb.abs() < 2.0 {
+                    return out;
+                }
+                let a2 = [o[0] + ua[0] * sa, o[1] + ua[1] * sa];
+                let b2 = [o[0] + ub[0] * sb, o[1] + ub[1] * sb];
+                pts[(i + 1) % 4] = a2;
+                pts[(i + 3) % 4] = b2;
+                pts[i] = [a2[0] + b2[0] - o[0], a2[1] + b2[1] - o[1]];
+                return out;
+            }
+            if *closed && n == 3 {
+                // an even triangle stays even: it turns and grows about its middle as the
+                // corner follows the pen
+                let sides = [d(pts[0], pts[1]), d(pts[1], pts[2]), d(pts[2], pts[0])];
+                let (mx, mn) = (
+                    sides.iter().cloned().fold(0.0, f64::max),
+                    sides.iter().cloned().fold(f64::MAX, f64::min),
+                );
+                if mx - mn <= 0.01 * mx {
+                    let c = [
+                        (pts[0][0] + pts[1][0] + pts[2][0]) / 3.0,
+                        (pts[0][1] + pts[1][1] + pts[2][1]) / 3.0,
+                    ];
+                    let r0 = d(pts[i], c);
+                    let r1 = d(q, c);
+                    if r0 < 1e-6 || r1 < 2.0 {
+                        return out;
+                    }
+                    let k = r1 / r0;
+                    let rot = (q[1] - c[1]).atan2(q[0] - c[0])
+                        - (pts[i][1] - c[1]).atan2(pts[i][0] - c[0]);
+                    let (sn, cs) = (rot.sin(), rot.cos());
+                    for v in pts.iter_mut() {
+                        let (x, y) = ((v[0] - c[0]) * k, (v[1] - c[1]) * k);
+                        *v = [c[0] + x * cs - y * sn, c[1] + x * sn + y * cs];
+                    }
+                    return out;
+                }
+            }
             let to = if shift && n > 1 {
                 let prev = pts[if i > 0 {
                     i - 1
@@ -661,7 +721,10 @@ pub fn follow(pivot: Pt, from: Pt, to: Pt, steps: bool) -> (f32, f32) {
 /// with corners, and its loose and perfect forms (Ellipse / Circle, Rectangle / Square,
 /// Triangle / Even triangle, Line / Line at 15°). Each: its name, the action it asks for,
 /// whether it's the one now.
-pub fn bar_choices(s: &EditShape) -> Vec<(&'static str, &'static str, bool)> {
+pub fn bar_choices(
+    s: &EditShape,
+    kept: Option<&EditShape>,
+) -> Vec<(&'static str, &'static str, bool)> {
     let mut v = Vec::new();
     let is_perfect = {
         let (a, b) = (handles(s), handles(&perfect(s)));
@@ -679,7 +742,18 @@ pub fn bar_choices(s: &EditShape) -> Vec<(&'static str, &'static str, bool)> {
             ..
         } => {
             let n = pts.len();
-            if n >= 3 {
+            if !*closed && n >= 3 {
+                // an open stroke: one straight line end to end, straight between its
+                // corners, or a smooth curve through them
+                v.push(("Straight", "Shape: line", false));
+                v.push(("Corners", "Shape: straight", !*smooth));
+                v.push(("Curved", "Shape: curved", *smooth));
+            } else if !*closed && n == 2 && kept.is_some() {
+                // (made straight from a curve: back to it, either way)
+                v.push(("Straight", "Shape: line", true));
+                v.push(("Corners", "Shape: straight", false));
+                v.push(("Curved", "Shape: curved", false));
+            } else if n >= 3 {
                 v.push(("Straight", "Shape: straight", !*smooth));
                 v.push(("Curved", "Shape: curved", *smooth));
             }
@@ -696,6 +770,24 @@ pub fn bar_choices(s: &EditShape) -> Vec<(&'static str, &'static str, bool)> {
         }
     }
     v
+}
+
+/// "Straight" on an open stroke: one straight line from its first point to its last.
+pub fn as_line(s: &EditShape) -> Option<EditShape> {
+    match s {
+        EditShape::Poly {
+            pts,
+            closed: false,
+            pressure,
+            ..
+        } if pts.len() >= 3 => Some(EditShape::Poly {
+            pts: vec![pts[0], pts[pts.len() - 1]],
+            closed: false,
+            smooth: false,
+            pressure: *pressure,
+        }),
+        _ => None,
+    }
 }
 
 /// A bar choice applied (`what`: "straight", "curved", "free", "perfect"); None when it
@@ -723,6 +815,53 @@ pub fn pressure(s: &EditShape) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dragged_corners_keep_a_rectangle_a_rectangle_and_a_square_square() {
+        let rect = EditShape::Poly {
+            pts: vec![[0.0, 0.0], [200.0, 0.0], [200.0, 100.0], [0.0, 100.0]],
+            closed: true,
+            smooth: false,
+            pressure: 0.5,
+        };
+        // corner 2 dragged out: the opposite corner (0) stays, still a rectangle
+        let EditShape::Poly { pts, .. } = move_handle(&rect, 2, (260.0, 150.0), false) else {
+            panic!()
+        };
+        assert_eq!(pts[0], [0.0, 0.0]);
+        assert_eq!(pts[2], [260.0, 150.0]);
+        assert_eq!(pts[1], [260.0, 0.0]);
+        assert_eq!(pts[3], [0.0, 150.0]);
+        // a square: grows, still square
+        let sq = perfect(&rect);
+        let EditShape::Poly { pts, .. } = move_handle(&sq, 2, (400.0, 300.0), false) else {
+            panic!()
+        };
+        let side = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        assert!(
+            (side(pts[0], pts[1]) - side(pts[1], pts[2])).abs() < 1e-6,
+            "square"
+        );
+        // an even triangle stays even
+        let tri = perfect(&EditShape::Poly {
+            pts: vec![[0.0, 0.0], [100.0, 0.0], [50.0, 80.0]],
+            closed: true,
+            smooth: false,
+            pressure: 0.5,
+        });
+        let EditShape::Poly { pts, .. } = move_handle(&tri, 0, (-80.0, -60.0), false) else {
+            panic!()
+        };
+        let s3 = [
+            side(pts[0], pts[1]),
+            side(pts[1], pts[2]),
+            side(pts[2], pts[0]),
+        ];
+        assert!(
+            (s3[0] - s3[1]).abs() < 1e-6 && (s3[1] - s3[2]).abs() < 1e-6,
+            "even"
+        );
+    }
 
     #[test]
     fn a_held_shape_grows_and_turns_about_its_start_or_middle() {
