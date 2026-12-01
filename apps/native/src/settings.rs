@@ -311,6 +311,9 @@ pub struct Settings {
     /// the person's own, each based on one of them; the one in use (`workspace`)
     pub workspaces: Vec<WorkspaceDef>,
     pub workspace: String,
+    /// "My compositions": composition guides of one's own (the current app keeps them in
+    /// its window's storage as `pp.myCompositions`), as `tools::compose::write_def` writes
+    pub my_compositions: Vec<serde_json::Value>,
     /// the brush keeps its size on screen when zooming: smaller on the canvas zoomed in
     /// (the current app's `brushFollowsZoom`, from the zoom that fits the canvas)
     pub brush_follows_zoom: bool,
@@ -387,6 +390,7 @@ impl Default for Settings {
             reference: RefLayout::default(),
             workspaces: WorkspaceDef::built_in(),
             workspace: "draw".into(),
+            my_compositions: Vec::new(),
             brush_follows_zoom: false,
             recent_count: 12,
         }

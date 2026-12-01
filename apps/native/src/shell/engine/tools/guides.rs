@@ -490,9 +490,41 @@ pub fn composition_frame(c: &Composition, w: f32, h: f32) -> [f32; 4] {
     [w * (0.5 + ox) - fw / 2.0, h * (0.5 + oy) - fh / 2.0, fw, fh]
 }
 
+/// A guide of one's own (preset "custom"): its colour, its solid and its dashed lines as
+/// polylines, placed and flipped on a w × h canvas. None for a built-in one.
+#[allow(clippy::type_complexity)]
+pub fn custom_lines(
+    c: &Composition,
+    w: f32,
+    h: f32,
+) -> Option<([f32; 4], Vec<Vec<Pt>>, Vec<Vec<Pt>>)> {
+    if c.preset != "custom" {
+        return None;
+    }
+    let d = super::compose::read_def(c.custom.as_ref()?)?;
+    let [x, y, fw, fh] = composition_frame(c, w, h);
+    let (solid, dashed) = super::compose::def_lines(&d, fw, fh);
+    let place = |l: Vec<Pt>| -> Vec<Pt> {
+        l.into_iter()
+            .map(|p| {
+                [
+                    x + if c.flip_x { fw - p[0] } else { p[0] },
+                    y + if c.flip_y { fh - p[1] } else { p[1] },
+                ]
+            })
+            .collect()
+    };
+    let n = crate::settings::Onion::rgb(&d.color, 0xE8492F);
+    let k = |sh: u32| ((n >> sh) & 255) as f32 / 255.0;
+    Some((
+        [k(16), k(8), k(0), d.opacity],
+        solid.into_iter().map(place).collect(),
+        dashed.into_iter().map(place).collect(),
+    ))
+}
+
 /// A composition guide's lines as polylines (arcs drawn as points along them), placed and
-/// flipped on a w × h canvas. A guide of one's own is kept in the project but not drawn
-/// here yet.
+/// flipped on a w × h canvas (a guide of one's own: [`custom_lines`]).
 pub fn composition_lines(c: &Composition, w: f32, h: f32) -> Vec<Vec<Pt>> {
     let [x, y, fw, fh] = composition_frame(c, w, h);
     let (lines, arcs) = preset_shapes(&c.preset, fw, fh);
@@ -513,7 +545,7 @@ pub fn composition_lines(c: &Composition, w: f32, h: f32) -> Vec<Vec<Pt>> {
 
 /// A quarter of an ellipse from `from` to `to` (radii rx, ry), clockwise on screen, as
 /// points along it.
-fn quarter(from: Pt, to: Pt, rx: f32, ry: f32) -> Vec<Pt> {
+pub(crate) fn quarter(from: Pt, to: Pt, rx: f32, ry: f32) -> Vec<Pt> {
     // its centre is one of the two corners the ends make; clockwise picks which
     let pick = |c: Pt| {
         let a0 = ((from[1] - c[1]) / ry).atan2((from[0] - c[0]) / rx);

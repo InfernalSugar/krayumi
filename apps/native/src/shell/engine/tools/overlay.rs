@@ -342,7 +342,17 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             for l in gd::symmetry_axes(g, w, h) {
                 seg(&mut pen, l, 1.5, guide_c);
             }
-            if gd::composition_on(g) {
+            // a guide of one's own: its colour, solid and dashed
+            if gd::composition_on(g)
+                && let Some((c, solid, dashed)) = gd::custom_lines(&g.composition, w, h)
+            {
+                for (lines, d) in [(solid, false), (dashed, true)] {
+                    for line in lines {
+                        let pts: Vec<(f32, f32)> = line.iter().map(|p| to((p[0], p[1]))).collect();
+                        pen.path(&pts, false, 1.2, c, d);
+                    }
+                }
+            } else if gd::composition_on(g) {
                 for line in gd::composition_lines(&g.composition, w, h) {
                     let pts: Vec<(f32, f32)> = line.iter().map(|p| to((p[0], p[1]))).collect();
                     pen.path(
@@ -1427,7 +1437,7 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let w = 340.0;
     let layer = s.sheet.tracks.get(s.active_layer).map_or(0, |t| t.layer);
     let size = s.tooling.guides_for;
-    f.popup_at(SETTINGS, Rect::new(x, y, w, 690.0), 22.0, 16.0, 1.0, |f| {
+    f.popup_at(SETTINGS, Rect::new(x, y, w, 760.0), 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
         let label = |f: &mut Frame, text: &str, value: &str| {
@@ -1523,19 +1533,100 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             ("armature", "Armature"),
             ("safe", "Safe areas"),
         ];
-        let now = names
+        // (then My compositions: guides of one's own)
+        let mine = crate::shell::compose_ui::mine(s);
+        let tl = &mut s.tooling;
+        let custom_id = (tl.guides.composition.preset == "custom")
+            .then(|| {
+                tl.guides
+                    .composition
+                    .custom
+                    .as_ref()
+                    .and_then(super::compose::read_def)
+                    .map(|d| (d.id, d.name))
+            })
+            .flatten();
+        let all: Vec<(String, String)> = names
             .iter()
-            .position(|(k, _)| *k == tl.guides.composition.preset)
-            .unwrap_or(0);
+            .map(|(k, n)| (k.to_string(), n.to_string()))
+            .chain(
+                mine.iter()
+                    .map(|d| (format!("custom:{}", d.id), d.name.clone())),
+            )
+            .collect();
+        let key_now = match &custom_id {
+            Some((id, _)) => format!("custom:{id}"),
+            None => tl.guides.composition.preset.clone(),
+        };
+        let now = all.iter().position(|(k, _)| *k == key_now);
+        let shown = match (now, &custom_id) {
+            (Some(i), _) => all[i].1.clone(),
+            (None, Some((_, n))) => n.clone(),
+            _ => "Off".into(),
+        };
         if f.button(
             "canvas/guides/composition",
-            &format!("Composition: {} ›", names[now].1),
+            &format!("Composition: {shown} ›"),
             Kind::Secondary,
         )
         .clicked
         {
-            tl.guides.composition.preset = names[(now + 1) % names.len()].0.into();
+            let next = &all[now.map_or(0, |i| (i + 1) % all.len())].0;
+            match next.strip_prefix("custom:") {
+                Some(id) => {
+                    if let Some(d) = mine.iter().find(|d| d.id == id) {
+                        tl.guides.composition.preset = "custom".into();
+                        tl.guides.composition.custom = Some(super::compose::write_def(d, true));
+                    }
+                }
+                None => tl.guides.composition.preset = next.clone(),
+            }
         }
+        // one's own: make one (from the guide in use), change this one, bring some in
+        let mut make = false;
+        let mut import = false;
+        let mut forget = None;
+        f.row(34.0, |f| {
+            let text = if custom_id.is_some() {
+                "Change it…"
+            } else {
+                "Make your own…"
+            };
+            if f.button("canvas/guides/compose", text, Kind::Ghost).clicked {
+                make = true;
+            }
+            if f.button("canvas/guides/compose-import", "Import…", Kind::Ghost)
+                .clicked
+            {
+                import = true;
+            }
+            if let Some((id, _)) = &custom_id
+                && mine.iter().any(|d| d.id == *id)
+                && f.button("canvas/guides/compose-delete", "Delete", Kind::Ghost)
+                    .clicked
+            {
+                forget = Some(id.clone());
+            }
+        });
+        if make {
+            f.close();
+            crate::shell::compose_ui::open(s);
+        }
+        if import {
+            crate::shell::compose_ui::import(s);
+        }
+        if let Some(id) = forget {
+            crate::shell::compose_ui::delete(s, &id);
+            s.tooling.guides.composition.preset = "off".into();
+            s.tooling.guides.composition.custom = None;
+        }
+        if !s.composer.open && !s.composer.note.is_empty() {
+            let n = s.composer.note.clone();
+            let l = f.lay_out(&n, &Style::body(12.0, subtle()).weight(600), Some(iw));
+            let r = f.alloc(0.0, l.height);
+            f.put_text(&l, r.x, r.y);
+        }
+        let tl = &mut s.tooling;
         let mut fx = tl.guides.composition.flip_x;
         if f.toggle("canvas/guides/flip-x", "Flip across", &mut fx)
             .changed

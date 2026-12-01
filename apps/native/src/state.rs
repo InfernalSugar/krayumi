@@ -266,6 +266,8 @@ pub struct State {
     pub player: Option<crate::shell::player_ui::PlayerUi>,
     /// the Pen test, while it's up
     pub pen_test: Option<crate::shell::pentest_ui::PenTest>,
+    /// the composition creator (while it's up), its file dialogs
+    pub composer: crate::shell::compose_ui::Composer,
     /// pixels being moved, shown over the document (from the engine)
     pub moving: Option<crate::shell::view::Moving>,
     /// the canvas tools' state the interface shows (`shell/engine/tools.rs`)
@@ -505,6 +507,7 @@ impl State {
             copy_text: None,
             player: None,
             pen_test: None,
+            composer: Default::default(),
             moving: None,
             tooling: Default::default(),
             project: Default::default(),

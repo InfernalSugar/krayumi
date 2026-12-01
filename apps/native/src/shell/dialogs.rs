@@ -202,6 +202,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     crate::shell::workspaces::window(f, win, s);
     crate::shell::player_ui::window(f, win, s);
     crate::shell::pentest_ui::window(f, win, s);
+    crate::shell::compose_ui::window(f, win, s);
 }
 
 // ---- New project ----

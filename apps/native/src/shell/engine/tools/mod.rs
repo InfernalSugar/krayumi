@@ -12,6 +12,7 @@
 //! engine: it changes [`ToolsUi`] and pushes [`Action::Other`]s, carried out here.
 
 pub mod colour;
+pub mod compose;
 pub mod geom;
 pub mod guides;
 pub mod lines_tool;
