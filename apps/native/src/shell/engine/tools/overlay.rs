@@ -365,8 +365,10 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
                 }
             }
             // Move guides: their points, as handles (one off the canvas pinned to its edge)
-            if s.tooling.move_guides {
-                for p in super::guide_handles(g).into_iter().map(|(_, p)| p) {
+            // (the ruler's ends always, to drag; the rest with Move guides)
+            for (k, p) in super::guide_handles(g) {
+                let ruler = matches!(k, super::GuideHandle::RulerA | super::GuideHandle::RulerB);
+                if s.tooling.move_guides || ruler {
                     let p = gd::edge_pin(p, w, h, 12.0).map_or(p, |(at, _)| at);
                     pen.handle(to((p[0], p[1])), true);
                 }
@@ -1432,7 +1434,7 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     use super::Sym;
     use super::guides as gd;
     // (wide enough for the symmetry's five tabs; kept inside the window)
-    let w = 380.0;
+    let w = 440.0;
     let h = 760.0;
     let room = s.panel.screen.bottom();
     let y = if room > 0.0 {

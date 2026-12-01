@@ -2466,17 +2466,20 @@ pub fn guide_handles(g: &guides::Guides) -> Vec<(GuideHandle, guides::Pt)> {
 pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32)) -> bool {
     match phase {
         Phase::Down => {
-            if !s.tooling.move_guides {
-                return false;
-            }
+            // (the ruler's ends are always there to drag while it's on; the other points
+            // with Move guides)
+            let move_all = s.tooling.move_guides;
             let reach = HANDLE_REACH / s.view.zoom.max(1e-3);
             let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
-            let hit = guide_handles(&s.tooling.guides).into_iter().find(|(_, q)| {
-                // (a point off the canvas is taken by its handle on the edge)
-                let q = guides::edge_pin(*q, w, h, 12.0 / s.view.zoom.max(1e-3))
-                    .map_or(*q, |(at, _)| at);
-                (q[0] - p.0).hypot(q[1] - p.1) <= reach
-            });
+            let hit = guide_handles(&s.tooling.guides)
+                .into_iter()
+                .filter(|(k, _)| move_all || matches!(k, GuideHandle::RulerA | GuideHandle::RulerB))
+                .find(|(_, q)| {
+                    // (a point off the canvas is taken by its handle on the edge)
+                    let q = guides::edge_pin(*q, w, h, 12.0 / s.view.zoom.max(1e-3))
+                        .map_or(*q, |(at, _)| at);
+                    (q[0] - p.0).hypot(q[1] - p.1) <= reach
+                });
             let Some((handle, _)) = hit else {
                 return false;
             };

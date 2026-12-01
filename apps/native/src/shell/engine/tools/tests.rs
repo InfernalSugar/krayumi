@@ -2387,3 +2387,27 @@ fn a_new_project_starts_with_settings_brush_and_grid() {
         (s.view.doc_w.min(s.view.doc_h) as f32 / 8.0).round()
     );
 }
+
+#[test]
+fn the_rulers_ends_drag_while_its_on() {
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Brush;
+    s.view.zoom = 1.0;
+    s.tooling.move_guides = false;
+    s.tooling.guides_for = (400, 300);
+    s.tooling.guides.ruler.on = true;
+    s.tooling.guides.ruler.a = [100.0, 150.0];
+    s.tooling.guides.ruler.b = [300.0, 150.0];
+    let before = painted(&e, [0, 0, 400, 300]);
+    // its end dragged (no Move guides): the ruler turns, nothing painted
+    drag(&mut e, &mut s, (300.0, 150.0), (300.0, 250.0));
+    assert_eq!(s.tooling.guides.ruler.b, [300.0, 250.0]);
+    assert_eq!(s.tooling.guides.ruler.a, [100.0, 150.0]);
+    e.painter.flush();
+    assert_eq!(painted(&e, [0, 0, 400, 300]), before, "nothing painted");
+    // the ruler off: a press there paints
+    s.tooling.guides.ruler.on = false;
+    drag(&mut e, &mut s, (300.0, 250.0), (350.0, 250.0));
+    e.painter.flush();
+    assert!(painted(&e, [0, 0, 400, 300]) > before, "painted");
+}
