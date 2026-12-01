@@ -3327,7 +3327,10 @@ mod tests {
         let m = h.s.panel.menu_at;
         h.click_at(m.x + 30.0, entry_y(m.y, &items, "Copy hex code"));
         let hx = h.s.palette.get(6).map(|(_, c)| hex_name(*c));
-        assert!(hx.as_ref().is_some_and(|x| x.len() == 7 && x.starts_with('#')));
+        assert!(
+            hx.as_ref()
+                .is_some_and(|x| x.len() == 7 && x.starts_with('#'))
+        );
         assert_eq!(h.s.copy_text, hx);
         assert!(h.s.actions.is_empty(), "{:?}", h.s.actions);
 
