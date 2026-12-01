@@ -76,9 +76,9 @@ impl Quad {
         }
     }
 
-    /// A canvas quad (of the canvas, not the second picture) as it looks for checking
-    /// light and dark, only on screen: `look` 1 grey, 2 or 3 notan's flat tones (0: as it
-    /// is); `squint` blurred.
+    /// A canvas quad (of the canvas or the second picture, as [`Quad::second`] or
+    /// [`Quad::second_projective`]) as it looks for checking light and dark, only on
+    /// screen: `look` 1 grey, 2 or 3 notan's flat tones (0: as it is); `squint` blurred.
     pub fn look(mut self, look: u8, squint: bool) -> Quad {
         let sharp = (self.params[1] as u32) & 1;
         let flags = sharp | (u32::from(look.min(3)) << 1) | (u32::from(squint) << 3);
@@ -163,6 +163,14 @@ impl Quad {
         for v in &mut self.rect {
             *v *= s;
         }
+        if self.params[3] == 5.0 {
+            // a projective piece: (h0·X + h1·Y + s·h2, h3·X + h4·Y + s·h5) / (h6·X + h7·Y +
+            // s·h8) takes the scaled pixels X = s·x the same (its flags and `src` stay)
+            self.border_color[0] *= s;
+            self.border_color[1] *= s;
+            self.clip[2] *= s;
+            return self;
+        }
         if self.params[3] == 4.0 {
             // a canvas: its map now takes the scaled pixels; its corners scale
             for v in &mut self.uv {
@@ -175,6 +183,12 @@ impl Quad {
                 }
             }
             return self;
+        }
+        if self.params[3] == 6.0 {
+            // a line: its ends are pixels too
+            for v in &mut self.uv {
+                *v *= s;
+            }
         }
         self.params[0] *= s;
         self.params[1] *= s;
@@ -190,11 +204,29 @@ impl Quad {
     pub fn moved(mut self, dx: f32, dy: f32) -> Quad {
         self.rect[0] += dx;
         self.rect[1] += dy;
+        if self.params[3] == 5.0 {
+            // a projective piece: the same pixel shows (dx, dy) further on (its map's last
+            // column takes the move; it has no clip)
+            let [h0, h1, h3, h4] = self.uv;
+            self.border_color[0] -= h0 * dx + h1 * dy;
+            self.border_color[1] -= h3 * dx + h4 * dy;
+            self.clip[2] -= self.clip[0] * dx + self.clip[1] * dy;
+            return self;
+        }
         if self.params[3] == 4.0 {
             // a canvas: the same canvas pixel shows (dx, dy) further on
             let [a, b, c, d] = self.uv;
             self.border_color[0] -= a * dx + b * dy;
             self.border_color[1] -= c * dx + d * dy;
+        }
+        if self.params[3] == 6.0 {
+            // a line: its ends move
+            self.uv = [
+                self.uv[0] + dx,
+                self.uv[1] + dy,
+                self.uv[2] + dx,
+                self.uv[3] + dy,
+            ];
         }
         if self.clip != NO_CLIP {
             self.clip = [
@@ -247,6 +279,10 @@ impl Quad {
     }
 
     pub fn clip(mut self, c: [f32; 4]) -> Quad {
+        // (a projective piece keeps its map's last row there: it isn't clipped)
+        if self.params[3] == 5.0 {
+            return self;
+        }
         self.clip = c;
         self
     }
