@@ -504,7 +504,14 @@ impl Engine {
             }
             match phase {
                 Phase::Down => self.down(s, p.x, p.y, p.pressure, p.tilt, p.ms),
-                Phase::Move => self.moved(p.x, p.y, p.pressure, p.tilt, p.ms),
+                Phase::Move => {
+                    // Shift pressed during the stroke: it's drawn straight from its start
+                    if s.tooling.shift && self.can_straighten(s) {
+                        self.straighten(s, p);
+                    } else {
+                        self.moved(p.x, p.y, p.pressure, p.tilt, p.ms);
+                    }
+                }
                 Phase::Up => {
                     // Snap to ink: the end onto ink; Close and fill: the inside filled
                     self.ink_end(s);

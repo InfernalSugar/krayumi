@@ -1176,6 +1176,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 Drag::Engine => {
                                     if let Some(e) = &mut eng {
                                         let p = sample(&s, x, y, 0.5, (0.0, 0.0), time_ms);
+                                        // (Shift pressed during a stroke straightens it too)
+                                        s.tooling.shift = shift;
                                         e.pointer(&mut s, engine::Phase::Move, p);
                                         drew = true;
                                     }
@@ -1371,6 +1373,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                         let smp = sample(&s, x, y, pressure, tilt, p.time_ms);
                                         if phase == engine::Phase::Down {
                                             (s.tooling.shift, s.tooling.alt) = (shift, alt);
+                                        } else {
+                                            // (Shift pressed during a stroke straightens it)
+                                            s.tooling.shift = shift;
                                         }
                                         e.pointer(&mut s, phase, smp);
                                         drew = true;

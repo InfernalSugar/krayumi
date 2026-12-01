@@ -413,3 +413,55 @@ fn the_eraser_erases_and_the_brush_keeps_its_colour() {
         &rgba[j..j + 4]
     );
 }
+
+/// Shift pressed during a stroke (not before it): the stroke goes straight from where it
+/// began, the wobble before it gone, in one step.
+#[test]
+fn shift_pressed_during_a_stroke_straightens_it() {
+    use crate::shell::engine::{Engine, Phase, Sample};
+    use crate::state::{State, Tool};
+    let mut s = State::demo();
+    s.view.zoom = 1.0;
+    s.settings.editable_strokes = 0;
+    s.settings.quick_shape = false;
+    s.tool = Tool::Brush;
+    s.set_brush_px(6.0);
+    let mut e = Engine::new(400, 300);
+    let layer = e.painter.active_layer();
+    let at = |x: f32, y: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    let steps = e.painter.history_steps().0.len();
+    e.pointer(&mut s, Phase::Down, at(20.0, 150.0, 0));
+    // a wobbly start, well off the line
+    for i in 1..=20 {
+        let x = 20.0 + i as f32 * 4.0;
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            at(x, 150.0 + 40.0 * (i as f32 / 3.0).sin(), i * 8),
+        );
+    }
+    // Shift now: straight from (20, 150), across
+    s.tooling.shift = true;
+    for i in 21..=80 {
+        e.pointer(&mut s, Phase::Move, at(20.0 + i as f32 * 4.0, 158.0, i * 8));
+    }
+    e.pointer(&mut s, Phase::Up, at(340.0, 158.0, 700));
+    s.tooling.shift = false;
+    e.painter.flush();
+    let a = |x: i32, y: i32| e.painter.alpha_before_stroke(layer, x, y, x + 1, y + 1)[0];
+    for x in [60, 150, 300] {
+        assert!(a(x, 150) > 40, "on the straight line at x {x}");
+    }
+    // (the wobble went up to 40 px off the line: none of it left)
+    let off: u32 = (40..100)
+        .map(|x| (170..195).map(|y| a(x, y) as u32).sum::<u32>())
+        .sum();
+    assert_eq!(off, 0, "the wobble before Shift is gone");
+    assert_eq!(e.painter.history_steps().0.len(), steps + 1, "one step");
+}

@@ -313,6 +313,31 @@ impl Engine {
         self.ink.replaying = false;
     }
 
+    /// Whether Shift pressed now straightens the stroke under way: a free stroke of the
+    /// Brush, the Eraser or Smudge (not one held to a guide or already straight, a Shift+click
+    /// line, a snapped shape).
+    pub(super) fn can_straighten(&self, s: &State) -> bool {
+        self.stroking.is_some()
+            && matches!(self.keep, Keep::Free)
+            && strokes(s.tool)
+            && !self.ink.line
+            && !self.ink.replaying
+            && !self.shape.snapped
+            && !self.painted.is_empty()
+    }
+
+    /// Shift pressed during a stroke (the current app's): the stroke drawn again from where
+    /// it began, held across, down or at 45° as a stroke begun with Shift is, then on to `p`.
+    pub(super) fn straighten(&mut self, s: &State, p: super::Sample) {
+        let first = self.painted[0];
+        self.abandon_stroke();
+        // (again as begun: no ink snap or line from the last end; Shift: held straight)
+        self.ink.replaying = true;
+        self.down(s, first.x, first.y, first.p, first.tilt, p.ms);
+        self.ink.replaying = false;
+        self.moved(p.x, p.y, p.pressure, p.tilt, p.ms);
+    }
+
     /// Whether the stroke ending now fills inside (Close and fill: the Brush's own strokes,
     /// not a line from the last end, a snapped shape or on a shared canvas).
     pub(super) fn closes_now(&self, s: &State) -> bool {
