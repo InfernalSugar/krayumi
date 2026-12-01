@@ -268,6 +268,8 @@ pub struct State {
     pub pen_test: Option<crate::shell::pentest_ui::PenTest>,
     /// the composition creator (while it's up), its file dialogs
     pub composer: crate::shell::compose_ui::Composer,
+    /// the Film dialog's length, asked for by the timelapse player (its speed)
+    pub film_seconds: Option<f32>,
     /// pixels being moved, shown over the document (from the engine)
     pub moving: Option<crate::shell::view::Moving>,
     /// the canvas tools' state the interface shows (`shell/engine/tools.rs`)
@@ -508,6 +510,7 @@ impl State {
             player: None,
             pen_test: None,
             composer: Default::default(),
+            film_seconds: None,
             moving: None,
             tooling: Default::default(),
             project: Default::default(),

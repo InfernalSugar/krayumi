@@ -1434,10 +1434,18 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
 fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     use super::Sym;
     use super::guides as gd;
-    let w = 340.0;
+    // (wide enough for the symmetry's five tabs; kept inside the window)
+    let w = 380.0;
+    let h = 760.0;
+    let room = s.panel.screen.bottom();
+    let y = if room > 0.0 {
+        y.min(room - h - 8.0).max(8.0)
+    } else {
+        y
+    };
     let layer = s.sheet.tracks.get(s.active_layer).map_or(0, |t| t.layer);
     let size = s.tooling.guides_for;
-    f.popup_at(SETTINGS, Rect::new(x, y, w, 760.0), 22.0, 16.0, 1.0, |f| {
+    f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
         let label = |f: &mut Frame, text: &str, value: &str| {

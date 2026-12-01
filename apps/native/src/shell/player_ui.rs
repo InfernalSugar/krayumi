@@ -251,6 +251,8 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     if save {
         // (the Film of the drawing, its timelapse: the app's own encoder)
         p.open = false;
+        // (as long as it played: its pictures at its speed, as the current app's)
+        s.film_seconds = Some((p.count as f32 / p.fps.max(1) as f32).clamp(1.0, 600.0));
         s.actions
             .push(Action::File(crate::shell::engine::files::FILM.into()));
     }

@@ -109,7 +109,7 @@ pub struct PanelState {
     drop_slot: Option<usize>,
     drag_ended: bool,
     /// the window (logical), to keep menus inside it
-    screen: Rect,
+    pub screen: Rect,
     /// where the last right-click menu opened (tests aim at its items)
     #[cfg(test)]
     menu_at: Rect,

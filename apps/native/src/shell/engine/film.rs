@@ -193,10 +193,12 @@ pub fn open(e: &mut Engine, s: &mut State) {
     s.playing = false;
     let strokes = frame_strokes(e, s);
     let (_, secs) = live_schedule(&strokes, 1.0);
+    // (from the timelapse player: as long as it played at its speed)
+    let seconds = s.film_seconds.take().unwrap_or(15.0);
     s.film = Some(FilmUi {
         kind: 0,
         format: 0,
-        seconds: 15.0,
+        seconds,
         speed: 2.0,
         half: false,
         pictures: e.timelapse.len(),
