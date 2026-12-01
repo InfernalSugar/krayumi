@@ -165,6 +165,18 @@ impl Shell {
         panic!("no {item}");
     }
 
+    /// Choice `k` of the submenu of `item` in the menu open at `at`: the item clicked (its
+    /// choices open beside it), then the choice.
+    fn sub_choice(&mut self, at: (f32, f32), items: &[&str], item: &str, k: usize) {
+        self.click(Shell::menu_item(at, items, item));
+        assert!(
+            self.ui.overlay_open(),
+            "{item}'s choices open, the menu stays"
+        );
+        let sr = self.ui.submenu_shown().expect("its choices shown");
+        self.click((sr.x + 30.0, sr.y + 6.0 + k as f32 * 32.0 + 16.0));
+    }
+
     /// What's on screen, with the drawing (and pixels being moved), as PNG in `PP_SAVE`.
     fn save(&mut self, name: &str) {
         let Ok(dir) = std::env::var("PP_SAVE") else {
@@ -306,8 +318,16 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
         "Symmetry",
         "Snap to guides",
     ];
-    sh.click(Shell::menu_item(outside, &canvas_items, "Symmetry"));
+    // (its choices: Off, Vertical, Horizontal, Both, then Radial ×3, ×4, ×5, ×6…)
+    sh.sub_choice(outside, &canvas_items, "Symmetry", 1);
     assert_eq!(sh.s.tooling.symmetry(), Sym::Vertical);
+    sh.right_click(outside);
+    sh.sub_choice(outside, &canvas_items, "Symmetry", 7);
+    assert_eq!(sh.s.tooling.symmetry(), Sym::Radial);
+    assert_eq!(sh.s.tooling.guides.symmetry.n, 6.0, "radial with 6 copies");
+    sh.right_click(outside);
+    sh.sub_choice(outside, &canvas_items, "Symmetry", 0);
+    assert_eq!(sh.s.tooling.symmetry(), Sym::Off);
     sh.right_click(outside);
     sh.click(Shell::menu_item(outside, &canvas_items, "Guides"));
     // (the guides' settings open: the grid switched on there)
@@ -388,8 +408,13 @@ fn the_canvas_menu_s_views_change_how_it_shows() {
         "grey: {grey:?}"
     );
     sh.save("tools-look-grey");
-    // notan goes round: 2 tones, 3, off; its tones are only 0, 0.55 and 1
-    pick(&mut sh, "Notan view");
+    // notan's choices: off, 2 tones, 3; its tones are only 0, 0.55 and 1
+    let notan = |sh: &mut Shell, k: usize| {
+        sh.right_click(menu_at);
+        sh.sub_choice(menu_at, &items, "Notan view", k);
+        assert!(!sh.ui.overlay_open(), "a choice closes the menu");
+    };
+    notan(&mut sh, 1);
     assert_eq!(sh.s.look.notan, 2);
     let n2 = sh.drawn();
     assert!(
@@ -404,14 +429,14 @@ fn the_canvas_menu_s_views_change_how_it_shows() {
         at(&n2)
     );
     sh.save("tools-look-notan2");
-    pick(&mut sh, "Notan view");
+    notan(&mut sh, 2);
     assert_eq!(sh.s.look.notan, 3);
     let n3 = at(&sh.drawn());
     assert!(
         [[0; 3], [140; 3], [255; 3]].contains(&n3),
         "notan 3: {n3:?}"
     );
-    pick(&mut sh, "Notan view");
+    notan(&mut sh, 0);
     assert_eq!(sh.s.look.notan, 0);
     assert!(sh.s.look.grey, "grey stays on under notan");
     pick(&mut sh, "Grayscale view");

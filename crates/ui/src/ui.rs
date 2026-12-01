@@ -172,6 +172,8 @@ pub struct Ui {
     escaped: bool,
     editing: Editing,
     values: HashMap<Id, f32>,
+    /// where the open menu's submenu was drawn (logical), for checks
+    sub_shown: Option<Rect>,
     open: Option<Open>,
     /// where overlays were in the last pass: the pointer is theirs there
     blocking: Vec<Rect>,
@@ -210,6 +212,7 @@ impl Ui {
             escaped: false,
             editing: Editing::default(),
             values: HashMap::new(),
+            sub_shown: None,
             open: None,
             blocking: Vec::new(),
             hover: None,
@@ -410,6 +413,12 @@ impl Ui {
     /// though nothing changed (a resize, a new monitor).
     pub fn shown(&self) -> &[Quad] {
         &self.shown
+    }
+
+    /// Where the open menu's submenu was last drawn (logical px), for checks: its choices
+    /// are 32 tall, 6 in.
+    pub fn submenu_shown(&self) -> Option<Rect> {
+        self.sub_shown
     }
 
     /// When the next pass is due even without input (a tooltip about to show), if ever.
@@ -1331,6 +1340,8 @@ impl Frame<'_> {
     /// Open the menu or pop-up `name` at (x, y) (logical), closing any other.
     pub fn open(&mut self, name: &str, x: f32, y: f32) {
         self.ui.open = Some(Open { id: id(name), x, y });
+        // (a menu opens with none of its submenus open)
+        self.ui.values.remove(&id(&format!("{name}/sub")));
     }
 
     pub fn close(&mut self) {
@@ -1380,6 +1391,14 @@ impl Frame<'_> {
                     (!hint.is_empty())
                         .then(|| self.lay_out(hint, &Style::body(12.0, t.on_dark_muted), None)),
                 ),
+                Item::Sub { text, hint, .. } => (
+                    self.lay_out(text, &Style::body(13.0, t.on_dark).weight(500), None),
+                    Some(self.lay_out(
+                        &format!("{hint} ›"),
+                        &Style::body(12.0, t.on_dark_muted),
+                        None,
+                    )),
+                ),
                 Item::Sep => (Laid::default(), None),
             })
             .collect();
@@ -1394,7 +1413,7 @@ impl Frame<'_> {
             .iter()
             .map(|it| match it {
                 Item::Head(_) => 26.0,
-                Item::Entry { .. } => 32.0,
+                Item::Entry { .. } | Item::Sub { .. } => 32.0,
                 Item::Sep => 9.0,
             })
             .collect();
@@ -1417,6 +1436,11 @@ impl Frame<'_> {
         );
         let mut y = rect.y + pad;
         let mut chosen = None;
+        let mut sub_chosen: Option<String> = None;
+        // (the submenu open: the item hovered last, or clicked)
+        let sub_key = format!("{name}/sub");
+        let mut sub_open = self.value(&sub_key, -1.0);
+        let mut sub_at: Option<(usize, Rect)> = None;
         for (i, ((it, (l, hint)), ih)) in m.items.iter().zip(&laid).zip(&heights).enumerate() {
             let row = Rect::new(rect.x + pad, y, w - 2.0 * pad, *ih);
             match it {
@@ -1444,11 +1468,102 @@ impl Frame<'_> {
                     if r.clicked {
                         chosen = Some(i);
                     }
+                    if r.hovered {
+                        sub_open = -1.0;
+                    }
+                }
+                Item::Sub { .. } => {
+                    let r = self.interact(id(&format!("{name}/item/{i}")), row);
+                    if r.hovered || r.clicked {
+                        sub_open = i as f32;
+                    }
+                    if r.hovered || sub_open as i64 == i as i64 {
+                        self.put(Quad::rect(row.x, row.y, row.w, row.h, hex(0x2E2E36)).radius(9.0));
+                    }
+                    self.put_text(l, row.x + 10.0, row.y + (row.h - l.height) / 2.0);
+                    if let Some(hint) = hint {
+                        self.put_text(
+                            hint,
+                            row.right() - 10.0 - hint.width,
+                            row.y + (row.h - hint.height) / 2.0,
+                        );
+                    }
+                    if sub_open as i64 == i as i64 {
+                        sub_at = Some((i, row));
+                    }
                 }
             }
             y += ih;
         }
+        // the open item's choices, beside the menu (the other side where there's no room)
+        if let Some((i, row)) = sub_at
+            && let Item::Sub { text, choices, .. } = &m.items[i]
+        {
+            let cl: Vec<(Laid, Option<Laid>)> = choices
+                .iter()
+                .map(|(c, h)| {
+                    (
+                        self.lay_out(c, &Style::body(13.0, t.on_dark).weight(500), None),
+                        (!h.is_empty())
+                            .then(|| self.lay_out(h, &Style::body(12.0, t.on_dark_muted), None)),
+                    )
+                })
+                .collect();
+            let sw = cl
+                .iter()
+                .map(|(a, b)| a.width + b.as_ref().map_or(0.0, |b| b.width + 24.0))
+                .fold(120.0f32, f32::max)
+                + 20.0
+                + 2.0 * pad;
+            let sh = choices.len() as f32 * 32.0 + 2.0 * pad;
+            let sx = if rect.right() + 4.0 + sw <= root.right() - 8.0 {
+                rect.right() + 4.0
+            } else {
+                (rect.x - 4.0 - sw).max(root.x + 8.0)
+            };
+            let sy = (row.y - pad)
+                .min(root.bottom() - sh - 8.0)
+                .max(root.y + 8.0);
+            let sr = Rect::new(sx, sy, sw, sh);
+            self.ui.sub_shown = Some(sr);
+            self.blocking.push(sr);
+            self.put(
+                Quad::rect(sr.x, sr.y + 8.0, sw, sh, alpha(t.ink, 0.18))
+                    .radius(16.0)
+                    .shadow(18.0),
+            );
+            self.put(
+                Quad::rect(sr.x, sr.y, sw, sh, hex(0x1E1E24))
+                    .radius(16.0)
+                    .border(1.0, hex(0x34343C)),
+            );
+            for (k, ((c, _), (l, h))) in choices.iter().zip(&cl).enumerate() {
+                let r = Rect::new(
+                    sr.x + pad,
+                    sr.y + pad + k as f32 * 32.0,
+                    sw - 2.0 * pad,
+                    32.0,
+                );
+                let res = self.interact(id(&format!("{name}/sub/{i}/{k}")), r);
+                if res.hovered {
+                    self.put(Quad::rect(r.x, r.y, r.w, r.h, hex(0x2E2E36)).radius(9.0));
+                }
+                self.put_text(l, r.x + 10.0, r.y + (r.h - l.height) / 2.0);
+                if let Some(h) = h {
+                    self.put_text(h, r.right() - 10.0 - h.width, r.y + (r.h - h.height) / 2.0);
+                }
+                if res.clicked {
+                    sub_chosen = Some(format!("{text} › {c}"));
+                }
+            }
+        }
+        self.set_value(&sub_key, sub_open);
         self.in_overlay = was;
+        if let Some(picked) = sub_chosen {
+            self.set_value(&sub_key, -1.0);
+            self.close();
+            return Some(picked);
+        }
         let i = chosen?;
         self.close();
         match &m.items[i] {
@@ -1550,6 +1665,13 @@ enum Item {
         danger: bool,
         picked: std::rc::Rc<std::cell::Cell<bool>>,
     },
+    /// an item that opens its own list beside the menu (hovered or clicked): its choices
+    /// (text, hint); one picked returns "Item › Choice"
+    Sub {
+        text: String,
+        hint: String,
+        choices: Vec<(String, String)>,
+    },
     Sep,
 }
 
@@ -1581,6 +1703,19 @@ impl Menu {
             picked: p.clone(),
         });
         Picked(p)
+    }
+
+    /// An item whose choices open beside the menu (as a submenu); a choice picked returns
+    /// "`text` › choice". `hint`: the choice now, shown on the item.
+    pub fn sub(&mut self, text: &str, hint: &str, choices: &[(&str, &str)]) {
+        self.items.push(Item::Sub {
+            text: text.into(),
+            hint: hint.into(),
+            choices: choices
+                .iter()
+                .map(|(t, h)| (t.to_string(), h.to_string()))
+                .collect(),
+        });
     }
 
     /// An item that destroys something (Delete…), in red.

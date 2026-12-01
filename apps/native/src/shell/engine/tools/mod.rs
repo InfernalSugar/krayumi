@@ -1434,6 +1434,18 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             s.player = Some(crate::shell::player_ui::PlayerUi::new(e.timelapse.len()));
         }
         "Symmetry" => set_symmetry(e, s, s.tooling.symmetry().next()),
+        // the canvas menu's choice: a kind ("Symmetry: vertical"), radial with its copies
+        n if n.starts_with("Symmetry: ") => {
+            let c = &n["Symmetry: ".len()..];
+            if let Some(k) = c.strip_prefix("radial ") {
+                if let Ok(k) = k.trim().parse::<f32>() {
+                    s.tooling.guides.symmetry.n = k.clamp(2.0, 24.0);
+                }
+                set_symmetry(e, s, Sym::Radial);
+            } else if let Some(x) = Sym::ALL.iter().find(|x| x.name().eq_ignore_ascii_case(c)) {
+                set_symmetry(e, s, *x);
+            }
+        }
         "Shape: next" => s.tooling.shape_kind = s.tooling.shape_kind.next(),
         "Text: changed" => text_update(e, s),
         "Text: commit" => text_commit(e, s),

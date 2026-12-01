@@ -542,6 +542,10 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     };
     let frame = s.frame + 1;
     let look = s.look;
+    let (sym, copies) = (
+        s.tooling.symmetry(),
+        s.tooling.guides.symmetry.n.round() as u32,
+    );
     let picked = f.menu(MENU, |m| {
         if review {
             m.head(&format!("Frame {frame}"));
@@ -557,21 +561,55 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         m.item("Select all", "Ctrl+A");
         m.separator();
         m.item("Guides", &hint("Guides", "Grid · Perspective · Rulers ›"));
-        m.item("Symmetry", &hint("Symmetry", "Off ›"));
+        // (its choices beside the menu: the kind, and how many copies for radial)
+        let tick = |on: bool| if on { "✓" } else { "" };
+        let radial: Vec<String> = RADIAL_COPIES
+            .iter()
+            .map(|n| format!("Radial ×{n}"))
+            .collect();
+        let mut choices: Vec<(&str, &str)> = [
+            crate::shell::engine::tools::Sym::Off,
+            crate::shell::engine::tools::Sym::Vertical,
+            crate::shell::engine::tools::Sym::Horizontal,
+            crate::shell::engine::tools::Sym::Both,
+        ]
+        .iter()
+        .map(|x| (x.name(), tick(*x == sym)))
+        .collect();
+        for (r, n) in radial.iter().zip(RADIAL_COPIES) {
+            choices.push((
+                r.as_str(),
+                tick(sym == crate::shell::engine::tools::Sym::Radial && copies == n),
+            ));
+        }
+        let now = match sym {
+            crate::shell::engine::tools::Sym::Radial => format!("Radial ×{copies}"),
+            x => x.name().to_string(),
+        };
+        m.sub("Symmetry", &now, &choices);
         m.item("Snap to guides", &hint("Snap to guides", "✓"));
         m.separator();
-        m.item("Rotate view", "15°");
+        m.sub(
+            "Rotate view",
+            "",
+            &ROTATIONS.iter().map(|(t, _)| (*t, "")).collect::<Vec<_>>(),
+        );
         m.item("Flip view", "H");
         m.item("Reset view", "0");
         m.separator();
         m.item("Grayscale view", if look.grey { "✓" } else { "" });
-        m.item(
+        m.sub(
             "Notan view",
             match look.notan {
-                2 => "2 tones ›",
-                3 => "3 tones ›",
-                _ => "Off ›",
+                2 => "2 tones",
+                3 => "3 tones",
+                _ => "Off",
             },
+            &[
+                ("Off", tick(look.notan == 0)),
+                ("2 tones", tick(look.notan == 2)),
+                ("3 tones", tick(look.notan == 3)),
+            ],
         );
         m.item("Squint view", if look.squint { "✓" } else { "" });
         m.separator();
@@ -581,9 +619,14 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     if let Some(item) = picked
         && !view_item(s, card, &item)
     {
-        // (Guides: their settings, under the pill)
+        // (Guides: their settings, under the pill; Symmetry's choice: the engine's)
         let item = if item == "Guides" {
             "Guides settings".to_string()
+        } else if let Some(c) = item.strip_prefix("Symmetry › ") {
+            match c.strip_prefix("Radial ×") {
+                Some(n) => format!("Symmetry: radial {n}"),
+                None => format!("Symmetry: {}", c.to_lowercase()),
+            }
         } else {
             item
         };
@@ -622,6 +665,21 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     }
 }
 
+/// Radial symmetry's copies offered in the canvas menu.
+const RADIAL_COPIES: [u32; 8] = [3, 4, 5, 6, 8, 12, 16, 24];
+
+/// Rotate view's choices: how far (degrees, clockwise; none: straight again).
+const ROTATIONS: [(&str, Option<f32>); 8] = [
+    ("15° right", Some(15.0)),
+    ("15° left", Some(-15.0)),
+    ("45° right", Some(45.0)),
+    ("45° left", Some(-45.0)),
+    ("90° right", Some(90.0)),
+    ("90° left", Some(-90.0)),
+    ("180°", Some(180.0)),
+    ("Straighten", None),
+];
+
 /// The view's menu items and keys. Returns whether `item` was one.
 pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
     let c = (card.x + card.w / 2.0, card.y + card.h / 2.0);
@@ -634,6 +692,26 @@ pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
         // how the canvas looks for checking light and dark (only on screen)
         "Grayscale view" => s.look.grey = !s.look.grey,
         "Notan view" => s.look.next_notan(),
+        "Notan view › Off" => s.look.notan = 0,
+        "Notan view › 2 tones" => s.look.notan = 2,
+        "Notan view › 3 tones" => s.look.notan = 3,
+        x if x.starts_with("Rotate view › ") => {
+            let t = &x["Rotate view › ".len()..];
+            match ROTATIONS.iter().find(|r| r.0 == t) {
+                // (Straighten: upright again)
+                Some((_, None)) => {
+                    let a = s.view.angle;
+                    let back = if a > std::f32::consts::PI {
+                        std::f32::consts::TAU - a
+                    } else {
+                        -a
+                    };
+                    s.view.rotate_about(card, c, back);
+                }
+                Some((_, Some(deg))) => s.view.rotate_about(card, c, deg.to_radians()),
+                None => return false,
+            }
+        }
         "Squint view" => s.look.squint = !s.look.squint,
         "Zoom in" | "Zoom out" => {
             let k = if item == "Zoom in" { 1.25 } else { 0.8 };
