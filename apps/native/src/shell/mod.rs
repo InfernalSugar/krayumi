@@ -1501,6 +1501,23 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             presented += 1;
             first_shown.get_or_insert(started.elapsed().as_secs_f64() * 1e3);
         }
+        // Snap to ink and Shift+click: their marks where the pointer is (only worked out
+        // with one of them in use; a change shows)
+        if let Some(e) = &mut eng
+            && (s.settings.ink_snap
+                || s.tooling.shift
+                || s.tooling.ink_mark.is_some()
+                || s.tooling.line_hover.is_some())
+        {
+            let before = (s.tooling.ink_mark, s.tooling.line_hover);
+            let at = cursor_at
+                .filter(|&(x, y)| canvas_rect.contains(x, y))
+                .map(|(x, y)| s.view.to_doc(canvas_rect, x, y));
+            e.ink_hover(&mut s, at);
+            if (s.tooling.ink_mark, s.tooling.line_hover) != before {
+                dirty = true;
+            }
+        }
         if !win.wants_frame() || !(dirty || canvas_dirty) {
             continue;
         }

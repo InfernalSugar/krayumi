@@ -6545,6 +6545,35 @@ impl Painter {
         self.tiles_rgba(&l.colour().tiles)
     }
 
+    /// A layer's coverage (0–255 a pixel) in the box `x0..x1` × `y0..y1` (canvas pixels,
+    /// row by row), as it was before the stroke in progress: the tiles the stroke has
+    /// touched are read from its undo copy. Outside the canvas reads 0. For Snap to ink:
+    /// a few hundred pixels, never the whole layer.
+    pub fn alpha_before_stroke(&self, id: u32, x0: i32, y0: i32, x1: i32, y1: i32) -> Vec<u8> {
+        let (w, h) = ((x1 - x0).max(0) as usize, (y1 - y0).max(0) as usize);
+        let mut out = vec![0u8; w * h];
+        let Some(l) = self.layers.iter().find(|l| l.id == id) else {
+            return out;
+        };
+        let s = l.colour();
+        let ts = TILE_SIZE as i32;
+        let one = hokusai::fix15::FIX15_ONE as f32;
+        for y in y0.max(0)..y1.min(self.height as i32) {
+            for x in x0.max(0)..x1.min(self.width as i32) {
+                let key = (x.div_euclid(ts), y.div_euclid(ts));
+                let tile = match s.recording.as_ref().and_then(|r| r.get(&key)) {
+                    Some(before) => before.as_deref(),
+                    None => s.tiles.get(&key).map(|t| &**t),
+                };
+                let Some(t) = tile else { continue };
+                let a = t[(y - key.1 * ts) as usize][(x - key.0 * ts) as usize][3] as f32;
+                out[(y - y0) as usize * w + (x - x0) as usize] =
+                    ((a / one).min(1.0) * 255.0).round() as u8;
+            }
+        }
+        out
+    }
+
     /// Tiles at full canvas size (straight-alpha sRGB RGBA8).
     fn tiles_rgba(&self, tiles: &TileMap) -> Vec<u8> {
         let (w, h) = (self.width as i64, self.height as i64);

@@ -293,6 +293,11 @@ pub struct ToolsUi {
     /// Edit Shape: the last snapped shape's handles (its corners, or a circle's middle and
     /// axes), to drag
     pub shape_handles: Vec<(f32, f32)>,
+    /// Snap to ink: where a stroke would join ink now (a small ring shows there)
+    pub ink_mark: Option<(f32, f32)>,
+    /// Shift held between strokes: the straight line a click would draw from the last
+    /// stroke's end (x0, y0, x1, y1)
+    pub line_hover: Option<[f32; 4]>,
     /// the project's reference pictures and how the one showing is viewed
     pub refs: crate::shell::refs::Refs,
     /// the history, oldest first (each step's name), and how many are done (the rest are
@@ -310,6 +315,8 @@ impl Default for ToolsUi {
             outline: Vec::new(),
             stamp_view: Vec::new(),
             shape_handles: Vec::new(),
+            ink_mark: None,
+            line_hover: None,
             refs: Default::default(),
             history: Vec::new(),
             history_done: 0,
@@ -2482,6 +2489,19 @@ fn painter_symmetry(e: &mut Engine, s: &State) {
 }
 
 /// The symmetry the guides set, as the painter takes it.
+/// A closed shape and, with symmetry on, its mirrored or turned copies.
+pub(crate) fn with_symmetry(s: &State, pts: Vec<(f32, f32)>) -> Vec<Vec<(f32, f32)>> {
+    let Some(sym) = symmetry_of(s) else {
+        return vec![pts];
+    };
+    let at: Vec<Vec<(f32, f32)>> = pts.iter().map(|p| sym.copies(p.0, p.1)).collect();
+    let mut shapes = vec![pts];
+    for k in 0..at.first().map_or(0, |c| c.len()) {
+        shapes.push(at.iter().map(|c| c[k]).collect());
+    }
+    shapes
+}
+
 fn symmetry_of(s: &State) -> Option<Symmetry> {
     let g = &s.tooling.guides.symmetry;
     let mode = match s.tooling.symmetry() {

@@ -222,6 +222,12 @@ pub struct Settings {
     /// holding the pen still at the end of a stroke snaps it to the shape it was trying to
     /// be (a line, a circle, a rectangle…: the current app's Snap shapes)
     pub quick_shape: bool,
+    /// a brush stroke that ends where it began fills inside with its colour (the current
+    /// app's Close & fill)
+    pub close_fill: bool,
+    /// a brush stroke starts and ends on a line close by, so lines meet with no gap (the
+    /// current app's Snap to ink)
+    pub ink_snap: bool,
     /// undo steps kept (the current app's `undoSteps`, 10–500)
     pub undo_steps: u32,
     /// the panels shown or folded away, and their sizes (the current app's `layout`)
@@ -286,6 +292,8 @@ impl Default for Settings {
             editable_strokes: 200,
             hold_to_move: true,
             quick_shape: true,
+            close_fill: false,
+            ink_snap: false,
             undo_steps: 60,
             layout: Layout::default(),
             fingers: "auto".into(),

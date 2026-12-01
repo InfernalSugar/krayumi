@@ -112,6 +112,7 @@ pub const ACTIONS: &[Shortcut] = &[
     a("gradient", "Gradient", "Tools", "Shift+G", shift("g")),
     a("text", "Text", "Tools", "T", k("t")),
     a("lines", "Select line", "Tools", "Shift+V", shift("v")),
+    a("measure", "Measure", "Tools", "Shift+U", shift("u")),
     a(
         "shape",
         "Shape (again: the next kind)",

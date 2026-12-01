@@ -314,6 +314,23 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
         for q in &s.tooling.shape_handles {
             pen.handle(to(*q), true);
         }
+        // Shift held: the straight line a click draws from the last stroke's end
+        if let Some([x0, y0, x1, y1]) = s.tooling.line_hover {
+            pen.line(to((x0, y0)), to((x1, y1)), 1.5, DARK, true, 0.0);
+        }
+        // Snap to ink: where the stroke joins the ink
+        if let Some(p) = s.tooling.ink_mark {
+            let (x, y) = to(p);
+            let r = 5.0;
+            if pen.inside(x, y, r) {
+                pen.f.put(
+                    Quad::rect(x - r, y - r, 2.0 * r, 2.0 * r, [0.0; 4])
+                        .radius(r)
+                        .border(2.0, ACCENT)
+                        .clip(clip),
+                );
+            }
+        }
         // a stamp being dragged out: its box (sized and turned by the drag), the way it faces
         for &[x, y, r, a] in &s.tooling.stamp_view {
             let (c, sn) = (a.to_radians().cos(), a.to_radians().sin());
@@ -859,7 +876,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     let h = if fill {
         228.0 + 170.0 + 40.0 + if s.tooling.fill_ref != 0 { 40.0 } else { 0.0 }
     } else {
-        330.0 + if on_lines { 40.0 } else { 0.0 }
+        330.0 + if on_lines { 40.0 } else { 0.0 } + if s.tool == Tool::Brush { 80.0 } else { 0.0 }
     };
     let w = 300.0;
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
@@ -1023,6 +1040,22 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         .changed
         {
             flip(&mut s.tools.pressure_opacity, po);
+        }
+        // the Brush's: a stroke that ends where it began fills inside; strokes start and
+        // end on lines close by
+        if s.tool == Tool::Brush {
+            let mut close = s.settings.close_fill;
+            if f.toggle("canvas/settings/close-fill", "Close & fill", &mut close)
+                .changed
+            {
+                s.settings.close_fill = close;
+            }
+            let mut ink = s.settings.ink_snap;
+            if f.toggle("canvas/settings/ink-snap", "Snap to ink", &mut ink)
+                .changed
+            {
+                s.settings.ink_snap = ink;
+            }
         }
     });
     s.tooling.memo.settings_was_open = f.is_open(SETTINGS);

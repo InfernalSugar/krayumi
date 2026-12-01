@@ -21,6 +21,7 @@ pub mod frames;
 #[cfg(test)]
 mod gpu_strokes_tests;
 pub mod import;
+pub mod ink;
 pub mod lines;
 pub mod lines_geom;
 pub mod lipsync;
@@ -230,6 +231,15 @@ pub struct Engine {
     painted_colour: Option<[f32; 4]>,
     /// the layer style window's layer, and its settings from before it opened
     style_before: Option<(u32, brush::LayerProps)>,
+    /// the stroke's points as painted (x, y, pressure, tilt, seconds since the last): Snap
+    /// to ink draws it again to end on the ink, Close and fill fills inside it
+    painted: Vec<ink::Painted>,
+    /// Snap to ink, Shift+click lines and Close and fill for the stroke in progress
+    ink: ink::InkStroke,
+    /// where the last stroke ended: Shift+click draws a straight line from there
+    pub last_end: Option<ink::LastEnd>,
+    /// the line ends Snap to ink snaps to, kept while the drawing doesn't change
+    ink_ends: ink::EndsCache,
 }
 
 /// The layer style window and the layer: its style read in when it opens, each change shown
@@ -319,6 +329,10 @@ impl Engine {
             stab: Default::default(),
             painted_ms: None,
             tex_ids: Default::default(),
+            painted: Vec::new(),
+            ink: Default::default(),
+            last_end: None,
+            ink_ends: Default::default(),
         }
     }
 
@@ -485,7 +499,16 @@ impl Engine {
             match phase {
                 Phase::Down => self.down(s, p.x, p.y, p.pressure, p.tilt, p.ms),
                 Phase::Move => self.moved(p.x, p.y, p.pressure, p.tilt, p.ms),
-                Phase::Up => self.up(),
+                Phase::Up => {
+                    // Snap to ink: the end onto ink; Close and fill: the inside filled
+                    self.ink_end(s);
+                    let fill = self.closes_now(s);
+                    let was = self.is_stroking();
+                    self.up();
+                    if was {
+                        self.ink_after(s, fill);
+                    }
+                }
             }
             // the last snapped shape's handles
             s.tooling.shape_handles = self
@@ -773,6 +796,9 @@ impl Engine {
         ) {
             self.painted_colour = Some(s.colour);
         }
+        // Snap to ink: the stroke starts on ink close by; Shift: a line from the last end
+        let (x, y) = self.ink_begin(s, x, y);
+        let line_from = self.line_from(s);
         self.keep = self.keep_for(s, x, y);
         let (x, y) = match &self.keep {
             Keep::Along { origin, u } => {
@@ -830,7 +856,10 @@ impl Engine {
                 b
             }
         };
-        self.start_stroke(s, b, x, y, pressure, tilt, ms);
+        match line_from {
+            Some(from) => self.begin_with_line(s, b, from, (x, y), pressure, tilt, ms),
+            None => self.start_stroke(s, b, x, y, pressure, tilt, ms),
+        }
         // Snap shapes: the stroke's points kept, for a rest at its end
         self.shape = ShapeHold {
             pts: vec![(x, y, pressure)],
@@ -1197,6 +1226,7 @@ impl Engine {
         if self.stroking.is_none() {
             return;
         }
+        self.ink.pen = Some((x, y));
         // (moving on: a stroke, not a hold)
         if self
             .hold
@@ -1261,6 +1291,7 @@ impl Engine {
         tilt: (f32, f32),
         dt: f64,
     ) {
+        self.painted.push(ink::Painted { x, y, p, tilt, dt });
         self.strokelog.point(x, y, p);
         match &mut self.lines.recording {
             Some(r) => {
