@@ -1424,7 +1424,11 @@ pub fn texture_picker(
         *y += 34.0;
         out
     };
-    let box_h = ((area.h - 230.0) / 3.0).clamp(60.0, 170.0);
+    // (the three grids share what the headings and the sliders leave, rather than a fixed
+    // little each: the sliders show for a grain or a dual brush picked)
+    let sliders = if tex.grain.is_some() { 68.0 } else { 0.0 }
+        + if tex.dual.is_some() { 102.0 } else { 0.0 };
+    let box_h = ((area.h - 120.0 - sliders) / 3.0).clamp(60.0, 420.0);
     let mut y = area.y;
     head(f, &mut y, "Tip", "(the brush's shape)");
     let (p, add_tip, bh) = pics(
@@ -1616,7 +1620,7 @@ impl std::fmt::Debug for TextureWin {
     }
 }
 
-const TEX_SIZE: (f32, f32) = (620.0, 760.0);
+const TEX_SIZE: (f32, f32) = (920.0, 860.0);
 
 /// The brush in use's texture (the current app's `BrushTexturePanel`), changed at once.
 pub fn texture_window(f: &mut Frame, win: Rect, s: &mut State) {
