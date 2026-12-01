@@ -236,6 +236,7 @@ pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
             } else {
                 c.0 - rad - BUTTON / 2.0 - 12.0 - w
             };
+            s.panel.ring_kinds_open = false;
             f.open(BRUSHES, x, c.1 - BRUSHES_H / 2.0);
         }
         Spot::Tool(tool) => {
@@ -306,14 +307,74 @@ pub fn brushes(f: &mut Frame, s: &mut State) {
         if step(f, &format!("{BRUSHES}/next"), next, "›") {
             go = Some((at + 1) % kinds.len());
         }
-        let l = f.lay_out(
-            &kinds[at].1,
+        // the kind's name: a click lists every kind to pick one from (again: back)
+        let title = Rect::new(prev.right() + 6.0, row.y, next.x - prev.right() - 12.0, 32.0);
+        let tres = f.interact(id(&format!("{BRUSHES}/kinds")), title);
+        let listing = s.panel.ring_kinds_open;
+        if tres.hovered || listing {
+            f.put(Quad::rect(title.x, title.y, title.w, title.h, t.tablist).radius(8.0));
+        }
+        let (_, l) = crate::shell::header::fit_text(
+            f,
+            &format!("{} ▾", kinds[at].1),
             &Style::body(14.0, t.ink).weight(700),
-            Some(row.w - 80.0),
+            title.w - 12.0,
         );
-        f.put_text(&l, row.x + (row.w - l.width) / 2.0, row.y + (row.h - l.height) / 2.0);
+        f.put_text(&l, title.x + (title.w - l.width) / 2.0, row.y + (row.h - l.height) / 2.0);
+        if tres.hovered {
+            f.tooltip(id(&format!("{BRUSHES}/kinds")), "Pick a kind of brushes", title);
+        }
+        if tres.clicked {
+            s.panel.ring_kinds_open = !listing;
+        }
         if let Some(k) = go {
             s.panel.ring_kind = kinds[k].0.clone();
+            s.panel.ring_kinds_open = false;
+        }
+        if s.panel.ring_kinds_open {
+            // every kind, with how many brushes it has; the one shown ringed
+            let rest = f.remaining().h;
+            let rh = 32.0;
+            let content = kinds.len() as f32 * rh;
+            let mut chosen = None;
+            f.scroll_area(&format!("{BRUSHES}/kind-list"), rest, content, |f| {
+                let area = f.alloc(0.0, content);
+                for (i, (k, name)) in kinds.iter().enumerate() {
+                    let r = Rect::new(area.x, area.y + i as f32 * rh, area.w, rh);
+                    let res = f.interact(id(&format!("{BRUSHES}/kind/{k}")), r);
+                    let on = i == at;
+                    let (bg, fg) = if on {
+                        (t.coral, t.on_coral)
+                    } else if res.hovered {
+                        (t.line, t.ink)
+                    } else {
+                        ([0.0; 4], t.ink)
+                    };
+                    f.put(Quad::rect(r.x, r.y + 1.0, r.w, r.h - 2.0, bg).radius(9.0));
+                    let n = crate::shell::brushes_ui::in_kind(s, k).len();
+                    let nl = f.lay_out(
+                        &n.to_string(),
+                        &Style::body(12.0, krayumi_ui::theme::alpha(fg, 0.6)).weight(600),
+                        None,
+                    );
+                    let (_, l) = crate::shell::header::fit_text(
+                        f,
+                        name,
+                        &Style::body(13.0, fg).weight(600),
+                        r.w - 30.0 - nl.width,
+                    );
+                    f.put_text(&l, r.x + 10.0, r.y + (r.h - l.height) / 2.0);
+                    f.put_text(&nl, r.right() - 10.0 - nl.width, r.y + (r.h - nl.height) / 2.0);
+                    if res.clicked {
+                        chosen = Some(k.clone());
+                    }
+                }
+            });
+            if let Some(k) = chosen {
+                s.panel.ring_kind = k;
+                s.panel.ring_kinds_open = false;
+            }
+            return;
         }
         // the brushes of that kind
         let ids = crate::shell::brushes_ui::in_kind(s, &kinds[go.unwrap_or(at)].0);

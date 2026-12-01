@@ -74,6 +74,8 @@ pub struct PanelState {
     /// the kind of brushes the quick ring's "Brush type" pop-up shows (its own: the
     /// Brushes tab's category and search stay as they are)
     pub ring_kind: String,
+    /// the pop-up lists the kinds (its title clicked) instead of their brushes
+    pub ring_kinds_open: bool,
     /// the brush library's picker (`shell/brushes_ui.rs`)
     pub picker: crate::shell::brushes_ui::Picker,
     /// the hex field's text (the colour's own while it isn't being typed in)
@@ -132,6 +134,7 @@ impl Default for PanelState {
             palette_recent: Vec::new(),
             tab_drag: None,
             ring_kind: String::new(),
+            ring_kinds_open: false,
             picker: Default::default(),
             hex: String::new(),
             edge: None,

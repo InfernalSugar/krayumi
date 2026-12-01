@@ -1097,6 +1097,21 @@ fn the_quick_rings_brush_type_picks_a_brush() {
     assert!(ids.contains(&sh.s.brush_id));
     assert!(!sh.ui.overlay_open(), "and the pop-up goes");
     assert_eq!(sh.s.panel.picker.query, "ink", "the tab's search kept");
+    // the kind's name: a click lists the kinds, one clicked shows its brushes
+    sh.right_click(at);
+    sh.click(ring::spot_at(c, i, n));
+    sh.pass();
+    sh.click((px + 140.0, top + 14.0 + 16.0));
+    assert!(sh.s.panel.ring_kinds_open, "the kinds listed");
+    sh.save("tools-quick-ring-kinds");
+    // (Favourites, Recent, My brushes, then the library's: its first, the fourth row)
+    sh.click((px + 140.0, top + 14.0 + 32.0 + 8.0 + 3.0 * 32.0 + 16.0));
+    assert!(!sh.s.panel.ring_kinds_open, "back to the brushes");
+    assert_eq!(
+        sh.s.panel.ring_kind,
+        crate::shell::engine::brushes::CATEGORIES[0].0
+    );
+    assert!(sh.ui.overlay_open(), "the pop-up stays");
 }
 
 /// A right-click on the canvas opens the quick ring: its tools pick that tool, Undo keeps
