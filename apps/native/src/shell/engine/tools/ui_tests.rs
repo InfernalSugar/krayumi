@@ -464,13 +464,17 @@ fn keys_select_copy_paste_clear_and_transform() {
     assert!(sh.e.float.is_none() && sh.s.tooling.transform.is_none());
     assert_eq!(sh.s.tool, Tool::Transform);
     sh.save("tools-transform-kept");
-    // U picks Shape, again changes the kind
+    // U picks Shape (again: back to the tool before it); its kind from its settings
     sh.key("u", Some("u"), false, false);
     assert_eq!(sh.s.tool, Tool::Shape);
     sh.key("u", Some("u"), false, false);
+    assert_eq!(sh.s.tool, Tool::Transform, "U again: back");
+    sh.key("u", Some("u"), false, false);
+    assert_eq!(sh.s.tool, Tool::Shape);
+    sh.s.tooling.shape_kind = sh.s.tooling.shape_kind.next();
     assert_eq!(sh.s.tooling.shape_kind, ShapeKind::Rectangle);
     sh.canvas_drag(&[(1200.0, 200.0), (1500.0, 350.0), (1700.0, 500.0)]);
-    sh.key("u", Some("u"), false, false);
+    sh.s.tooling.shape_kind = sh.s.tooling.shape_kind.next();
     sh.canvas_drag(&[(1200.0, 600.0), (1500.0, 800.0)]);
     let (a, b) = (sh.sample((1200.0, 900.0)), sh.sample((1700.0, 1000.0)));
     sh.e.pointer(&mut sh.s, Phase::Down, a);

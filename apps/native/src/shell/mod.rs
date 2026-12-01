@@ -672,6 +672,11 @@ enum Drag {
     Size(f32, f32, f32),
 }
 
+/// Alt+Z held: how long before it keeps undoing (so a key held a little long undoes once),
+/// then how often.
+const UNDO_HOLD_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
+const UNDO_HOLD_EVERY: std::time::Duration = std::time::Duration::from_millis(80);
+
 /// Whether a press on the canvas moves the view rather than using the tool.
 fn moves_view(s: &State, space: bool) -> bool {
     space || !engine::Engine::takes_canvas_input(s)
@@ -919,6 +924,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     // the touch screen's fingers
     let mut touches = touch::Touches::default();
     let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
+    // Alt+Z held: when it went down and the last undo (after a moment it keeps undoing)
+    let mut undo_hold: Option<(std::time::Instant, std::time::Instant)> = None;
+    // ] or [ held: bigger or smaller, when it went down and the last step (as Alt+Z)
+    let mut size_hold: Option<(bool, std::time::Instant, std::time::Instant)> = None;
     // R held: flipping (let go: back)
     let mut flip_held = false;
     // where the pointer (or the pen) is over the window, for the brush's outline: drawn in
@@ -1004,10 +1013,22 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                     u.next_at()
                 }
             });
-            let next = [ui.next_pass_at(), deadline, tick, updates]
-                .into_iter()
-                .flatten()
-                .min();
+            // (Alt+Z held: the next undo)
+            let undo_next = undo_hold
+                .map(|(since, last)| (since + UNDO_HOLD_DELAY).max(last + UNDO_HOLD_EVERY));
+            let size_next = size_hold
+                .map(|(_, since, last)| (since + UNDO_HOLD_DELAY).max(last + UNDO_HOLD_EVERY));
+            let next = [
+                ui.next_pass_at(),
+                deadline,
+                tick,
+                updates,
+                undo_next,
+                size_next,
+            ]
+            .into_iter()
+            .flatten()
+            .min();
             match next {
                 Some(at) => {
                     let ns = at
@@ -1394,6 +1415,23 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             }
                         }
                         InputEvent::Key(mut k) => {
+                            // the modifiers held, before anything can take the key (Settings
+                            // waiting for a shortcut took Shift's release, and Shift stayed
+                            // held: every stroke a straight line from the last one)
+                            if k.name.starts_with("Shift") {
+                                shift = k.pressed;
+                            } else if k.name.starts_with("Alt") {
+                                alt = k.pressed;
+                                if !k.pressed {
+                                    undo_hold = None;
+                                }
+                            } else if k.name.starts_with("Control") {
+                                ctrl = k.pressed;
+                            } else if k.pressed {
+                                // (any other key says which are held: one let go while the
+                                // window didn't have the keyboard comes right again)
+                                (shift, alt, ctrl) = (k.mods.shift, k.mods.alt, k.mods.ctrl);
+                            }
                             // Settings' shortcut being changed, and the keymap
                             match shortcuts::route(
                                 &mut s,
@@ -1414,17 +1452,6 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             }
                             if k.name == "space" && !ui.typing() && !(k.pressed && k.mods.shift) {
                                 space = k.pressed;
-                            }
-                            if k.name.starts_with("Shift") {
-                                shift = k.pressed;
-                            } else if k.name.starts_with("Alt") {
-                                alt = k.pressed;
-                            } else if k.name.starts_with("Control") {
-                                ctrl = k.pressed;
-                            } else if k.pressed {
-                                // (any other key says which are held: one let go while the
-                                // window didn't have the keyboard comes right again)
-                                (shift, alt, ctrl) = (k.mods.shift, k.mods.alt, k.mods.ctrl);
                             }
                             // flipping, as animators flip paper: R held (Shift+R: the keys and
                             // breakdowns); let go, back (not while typing, not with Ctrl or Alt)
@@ -1447,6 +1474,44 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                     flip_held = false;
                                     s.actions
                                         .push(Action::Other(engine::frames::ops::FLIP_END.into()));
+                                }
+                                continue;
+                            }
+                            // Alt+Z: undo; held, after a moment it keeps undoing (let go: it stops)
+                            if k.name.eq_ignore_ascii_case("z") && !ui.typing() && !k.mods.ctrl {
+                                if k.pressed && k.mods.alt {
+                                    if undo_hold.is_none() {
+                                        s.actions.push(Action::Undo);
+                                        let now = std::time::Instant::now();
+                                        undo_hold = Some((now, now));
+                                    }
+                                    continue;
+                                }
+                                if !k.pressed {
+                                    undo_hold = None;
+                                }
+                            }
+                            // ] and [: the brush (or eraser) bigger or smaller; held, after a
+                            // moment it keeps going (let go: it stops)
+                            if (k.name == "bracketright" || k.name == "bracketleft")
+                                && !ui.typing()
+                                && !k.mods.ctrl
+                                && !k.mods.alt
+                            {
+                                let bigger = k.name == "bracketright";
+                                if k.pressed {
+                                    if size_hold.is_none_or(|h| h.0 != bigger) {
+                                        s.brush_scale = engine::brushes::size_step(
+                                            s.brush_scale,
+                                            bigger,
+                                            s.settings.max_brush_size,
+                                        );
+                                        let now = std::time::Instant::now();
+                                        size_hold = Some((bigger, now, now));
+                                        dirty = true;
+                                    }
+                                } else if size_hold.is_some_and(|h| h.0 == bigger) {
+                                    size_hold = None;
                                 }
                                 continue;
                             }
@@ -1502,6 +1567,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                         // eraser press pick the paper's white instead of erasing)
                         InputEvent::Focus(false) => {
                             (shift, alt, ctrl, space) = (false, false, false, false);
+                            undo_hold = None;
+                            size_hold = None;
                             (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
                                 (false, false, false);
                         }
@@ -1569,6 +1636,25 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             }
             presented += 1;
             first_shown.get_or_insert(started.elapsed().as_secs_f64() * 1e3);
+        }
+        // Alt+Z held: past the first moment, an undo every so often
+        if let Some((since, last)) = undo_hold {
+            let now = std::time::Instant::now();
+            if now >= since + UNDO_HOLD_DELAY && now >= last + UNDO_HOLD_EVERY {
+                s.actions.push(Action::Undo);
+                undo_hold = Some((since, now));
+                dirty = true;
+            }
+        }
+        // ] or [ held: past the first moment, a step every so often
+        if let Some((bigger, since, last)) = size_hold {
+            let now = std::time::Instant::now();
+            if now >= since + UNDO_HOLD_DELAY && now >= last + UNDO_HOLD_EVERY {
+                s.brush_scale =
+                    engine::brushes::size_step(s.brush_scale, bigger, s.settings.max_brush_size);
+                size_hold = Some((bigger, since, now));
+                dirty = true;
+            }
         }
         // Snap to ink and Shift+click: their marks where the pointer is (only worked out
         // with one of them in use; a change shows)

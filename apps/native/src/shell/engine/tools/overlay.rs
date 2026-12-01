@@ -862,15 +862,12 @@ fn keys(f: &mut Frame, s: &mut State) {
     {
         push(s, "Transform: commit");
     }
+    // (a tool's key pressed again: back to the tool before it)
     if f.take_plain_key("l") {
-        s.tool = Tool::Lasso;
+        crate::shell::tools::key_tool(s, Tool::Lasso);
     }
     if f.take_plain_key("u") {
-        if s.tool == Tool::Shape {
-            s.tooling.shape_kind = s.tooling.shape_kind.next();
-        } else {
-            s.tool = Tool::Shape;
-        }
+        crate::shell::tools::key_tool(s, Tool::Shape);
     }
 }
 

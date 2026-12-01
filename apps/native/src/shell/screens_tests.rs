@@ -438,6 +438,8 @@ fn shortcuts_change_in_settings_and_then_work() {
     a.s.settings.keys.insert("brush".into(), "Q".into());
     a.pass();
     // Q is the Brush now, B the Eraser, E nothing
+    a.s.tool = Tool::Fill;
+    a.pass();
     a.press("e", false, false, false);
     a.press("q", false, false, false);
     assert_eq!(a.s.tool, Tool::Brush);

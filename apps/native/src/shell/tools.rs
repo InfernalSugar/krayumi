@@ -126,6 +126,35 @@ pub fn rail_tools(w: Workspace) -> &'static [Tool] {
     }
 }
 
+/// Where the tool in use was come to from, kept as it changes (each pass).
+pub fn follow_tool(s: &mut State) {
+    if s.tools.tool_was == Some(s.tool) {
+        return;
+    }
+    if let Some(old) = s.tools.tool_was
+        && !s.tools.going_back
+    {
+        s.tools.came_from.insert(s.tool, old);
+    }
+    s.tools.going_back = false;
+    s.tools.tool_was = Some(s.tool);
+}
+
+/// A tool's key: that tool; pressed again while it's in use, back to the tool it was come
+/// to from (E then B, B again: the eraser), for every tool, as the current app's
+/// `toggleMode` (there B was always the brush; here B goes back too, as asked).
+pub fn key_tool(s: &mut State, t: Tool) {
+    follow_tool(s);
+    if s.tool != t {
+        s.tool = t;
+        return;
+    }
+    if let Some(back) = s.tools.came_from.get(&t).copied().filter(|b| *b != t) {
+        s.tools.going_back = true;
+        s.tool = back;
+    }
+}
+
 /// A tool's id in Settings (its name in lower case: "brush", "lasso"…).
 pub fn tool_id(t: Tool) -> String {
     format!("{t:?}").to_lowercase()
@@ -179,6 +208,12 @@ pub struct ToolsState {
     pub rail: Option<Vec<Tool>>,
     /// the workspace whose layout, tab and tools are in place (Settings' id)
     pub ws_seen: Option<String>,
+    /// where each tool was come to from (its key pressed again goes back there), the tool
+    /// last seen, and a going back under way (the tool gone back to keeps where it was
+    /// come to from)
+    pub came_from: std::collections::HashMap<Tool, Tool>,
+    pub tool_was: Option<Tool>,
+    pub going_back: bool,
     /// tools whose size and opacity follow the pen's pressure
     pub pressure_size: Vec<Tool>,
     pub pressure_opacity: Vec<Tool>,
@@ -209,6 +244,9 @@ impl Default for ToolsState {
             hidden: Vec::new(),
             rail: None,
             ws_seen: None,
+            came_from: Default::default(),
+            tool_was: None,
+            going_back: false,
             pressure_size: vec![Tool::Brush, Tool::Eraser],
             // (on, as the current app: each brush's own pressure dynamics, opacity too)
             pressure_opacity: vec![Tool::Brush, Tool::Eraser],
@@ -246,6 +284,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         s.tool = s.tools.remembered[s.workspace.index()].unwrap_or(default_tool(s.workspace));
         s.tools.seen = Some(s.workspace);
     }
+    follow_tool(s);
     let mut layout = ToolsLayout::default();
     f.put(Quad::rect(r.x, r.y, r.w, r.h, t.dark).radius(24.0));
 
@@ -269,13 +308,13 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         if let Some(k) = tool_info(tool).1.strip_prefix("Shift+")
             && f.take_shift_key(k)
         {
-            s.tool = tool;
+            key_tool(s, tool);
         }
     }
     for &tool in ALL_TOOLS.iter().filter(|t| !typing && **t != Tool::Shape) {
         let key = tool_info(tool).1;
         if key.len() == 1 && f.take_plain_key(key) {
-            s.tool = tool;
+            key_tool(s, tool);
         }
     }
     // (more tools than room above the swatch: the gaps go first, then the buttons shrink,
@@ -877,6 +916,42 @@ mod tests {
         h.pass();
         assert_eq!(h.s.tool, Tool::Transform, "V picks Transform in Colour too");
         assert!(h.idle());
+    }
+
+    #[test]
+    fn a_tools_key_again_goes_back_to_the_tool_before() {
+        let Some(mut h) = Harness::new() else { return };
+        h.pass();
+        assert_eq!(h.s.tool, Tool::Brush);
+        // E, then B: the brush; B again: back to the eraser
+        h.key("e", Some("e"));
+        h.pass();
+        h.key("b", Some("b"));
+        h.pass();
+        assert_eq!(h.s.tool, Tool::Brush);
+        h.key("b", Some("b"));
+        h.pass();
+        assert_eq!(h.s.tool, Tool::Eraser, "B again: the eraser");
+        // every tool: G (fill) from the eraser, G again: the eraser; again: the fill
+        h.key("g", Some("g"));
+        h.pass();
+        assert_eq!(h.s.tool, Tool::Fill);
+        h.key("g", Some("g"));
+        h.pass();
+        assert_eq!(h.s.tool, Tool::Eraser);
+        h.key("i", Some("i"));
+        h.pass();
+        h.key("i", Some("i"));
+        h.pass();
+        assert_eq!(h.s.tool, Tool::Eraser, "I again: back");
+        // a tool with nothing before it stays
+        h.s.tools.came_from.clear();
+        h.s.tool = Tool::Smudge;
+        h.pass();
+        h.s.tools.came_from.clear();
+        h.key("s", Some("s"));
+        h.pass();
+        assert_eq!(h.s.tool, Tool::Smudge);
     }
 
     #[test]
