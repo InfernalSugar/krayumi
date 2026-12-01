@@ -43,6 +43,9 @@ pub fn sync(s: &mut State) {
     let id = s.settings.workspaces[i].id.clone();
     s.settings.workspace = id.clone();
     if s.tools.ws_seen.as_deref() == Some(id.as_str()) {
+        // (what changes goes to it as it changes: Settings keep it, and the app opens
+        // on it as it was left)
+        keep(s, i);
         return;
     }
     // the one left: what changed in it
@@ -88,6 +91,16 @@ fn load(s: &mut State, i: usize) {
     s.tools.hidden.clear();
     s.tools.rail =
         (!w.tools.is_empty()).then(|| w.tools.iter().filter_map(|t| tool_of(t)).collect());
+}
+
+/// The workspace Settings had in use, for the app opening: its base (none: the one the
+/// app starts on).
+pub fn saved(settings: &crate::settings::Settings) -> Option<Workspace> {
+    settings
+        .workspaces
+        .iter()
+        .find(|w| w.id == settings.workspace)
+        .map(base_of)
 }
 
 /// Switches to workspace `id`.
@@ -153,8 +166,19 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         "Customise workspaces",
         |f| {
             let t = f.theme();
-            // which one
-            let names: Vec<String> = list.iter().map(|w| w.name.clone()).collect();
+            // which one (the longest names cut short when they don't all fit across)
+            let room = f.remaining().w - 8.0;
+            let style = Style::body(t.text, t.ink).weight(600);
+            let natural: Vec<f32> = list
+                .iter()
+                .map(|w| f.lay_out(&w.name, &style, None).width + 32.0)
+                .collect();
+            let widths = super::header::fit_widths(&natural, room);
+            let names: Vec<String> = list
+                .iter()
+                .zip(&widths)
+                .map(|(w, tw)| super::header::fit_text(f, &w.name, &style, tw - 32.0).0)
+                .collect();
             let refs: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
             let mut i = at;
             f.row(36.0, |f| {
@@ -253,7 +277,8 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                             &mut v,
                         )
                         .changed
-                            && *tool != crate::state::Tool::Brush
+                            // (the brush always: it can be put back, not taken off)
+                            && (*tool != crate::state::Tool::Brush || v)
                         {
                             if v {
                                 on.push(id);
@@ -418,6 +443,108 @@ mod tests {
         sync(&mut s);
         assert_eq!(s.tools.rail, None);
         assert_eq!(s.settings.workspace, "colour");
+    }
+
+    #[test]
+    fn the_room_in_use_is_kept_as_it_changes_and_opens_again_so() {
+        let mut s = State::demo();
+        switch(&mut s, "colour");
+        sync(&mut s);
+        // a change while in use (no switch after it): in Settings at once
+        s.settings.layout.bottom = false;
+        s.panel_tab[Workspace::Colour.index()] = 1;
+        s.tools.hidden.push(Tool::Wand);
+        sync(&mut s);
+        let w = s.settings.workspaces[2].clone();
+        assert_eq!(w.id, "colour");
+        assert!(!w.layout.bottom, "kept without switching away");
+        assert_eq!(w.tab, 1);
+        assert!(!w.tools.contains(&"wand".to_string()) && !w.tools.is_empty());
+        // the app opened again on those settings: on Colour, as it was left
+        let mut again = State::demo();
+        again.settings = crate::settings::Settings::parse(&s.settings.to_json());
+        if let Some(b) = saved(&again.settings) {
+            again.workspace = b;
+        }
+        sync(&mut again);
+        assert_eq!(again.workspace, Workspace::Colour);
+        assert_eq!(again.settings.workspace, "colour");
+        assert!(!again.settings.layout.bottom);
+        assert_eq!(again.panel_tab[Workspace::Colour.index()], 1);
+        assert!(!again.tools.rail.clone().unwrap().contains(&Tool::Wand));
+        // one's own, based on Colour, opens as itself (not the built-in Colour)
+        again.settings.workspaces.push(WorkspaceDef {
+            id: "own-1".into(),
+            name: "Inking".into(),
+            base: "colour".into(),
+            ..Default::default()
+        });
+        again.settings.workspace = "own-1".into();
+        let mut third = State::demo();
+        third.settings = again.settings.clone();
+        third.workspace = saved(&third.settings).unwrap();
+        sync(&mut third);
+        assert_eq!(third.settings.workspace, "own-1");
+    }
+
+    #[test]
+    fn a_change_made_in_the_dialog_to_the_one_in_use_applies_at_once() {
+        let mut s = State::demo();
+        switch(&mut s, "draw");
+        sync(&mut s);
+        // (as the window does: the change into the workspace, then it's laid out again)
+        let i = s
+            .settings
+            .workspaces
+            .iter()
+            .position(|w| w.id == "draw")
+            .unwrap();
+        s.settings.workspaces[i].layout.dock = false;
+        s.settings.workspaces[i].tools = vec!["brush".into(), "eraser".into()];
+        s.tools.ws_seen = None;
+        sync(&mut s);
+        assert!(!s.settings.layout.dock, "applied");
+        assert_eq!(s.tools.rail, Some(vec![Tool::Brush, Tool::Eraser]));
+        // and not put back by the next pass
+        sync(&mut s);
+        assert!(!s.settings.workspaces[i].layout.dock);
+        assert_eq!(s.settings.workspaces[i].tools, ["brush", "eraser"]);
+        // the one in use deleted: Draw, laid out from its own
+        s.settings.workspaces.push(WorkspaceDef {
+            id: "own-1".into(),
+            name: "Mine".into(),
+            base: "review".into(),
+            ..Default::default()
+        });
+        switch(&mut s, "own-1");
+        sync(&mut s);
+        assert_eq!(s.workspace, Workspace::Review);
+        s.settings.workspaces.retain(|w| w.id != "own-1");
+        s.settings.workspace = "draw".into();
+        s.workspace = Workspace::Draw;
+        s.tools.ws_seen = None;
+        sync(&mut s);
+        assert_eq!(
+            (s.workspace, s.settings.workspace.as_str()),
+            (Workspace::Draw, "draw")
+        );
+        assert!(!s.settings.layout.dock, "Draw's own room");
+    }
+
+    #[test]
+    fn settings_from_before_workspaces_keep_their_layout() {
+        let old = r#"{"layout": {"options": true, "context": false, "bottom": false, "dock": true, "rail": true}}"#;
+        let s = crate::settings::Settings::parse(old);
+        assert!(!s.layout.context && !s.layout.bottom);
+        assert!(
+            s.workspaces.iter().all(|w| w.layout == s.layout),
+            "nothing moves"
+        );
+        // saved since: each its own
+        let mut later = crate::settings::Settings::default();
+        later.workspaces[1].layout.bottom = false;
+        let back = crate::settings::Settings::parse(&later.to_json());
+        assert!(back.workspaces[0].layout.bottom && !back.workspaces[1].layout.bottom);
     }
 
     #[test]
