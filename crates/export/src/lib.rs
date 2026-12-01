@@ -144,6 +144,25 @@ fn tag_png<W: Write>(enc: &mut png::Encoder<'_, W>, meta: &[(String, String)]) {
     }
 }
 
+/// One PNG picture (straight RGBA8, `w`×`h`) written to `path`, sRGB and with the work's
+/// text: for files written one by one (a layer's frames).
+pub fn write_png(
+    path: &Path,
+    rgba: &[u8],
+    w: u32,
+    h: u32,
+    meta: &[(String, String)],
+) -> Result<(), String> {
+    let f = File::create(path).map_err(|e| e.to_string())?;
+    let mut enc = png::Encoder::new(BufWriter::new(f), w, h);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    tag_png(&mut enc, meta);
+    let mut wr = enc.write_header().map_err(|e| e.to_string())?;
+    wr.write_image_data(rgba).map_err(|e| e.to_string())?;
+    wr.finish().map_err(|e| e.to_string())
+}
+
 enum Writer {
     Png {
         stem: PathBuf,

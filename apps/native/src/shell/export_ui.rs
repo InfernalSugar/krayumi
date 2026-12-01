@@ -11,7 +11,7 @@ use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::export::{
-    FORMATS, Format, SIZES, Status, format_name, ops, out_size, range,
+    FPS_CHOICES, Files, Format, SIZES, Status, format_name, ops, out_size, range,
 };
 use crate::shell::engine::frames::cuts;
 use crate::state::{Action, State};
@@ -144,8 +144,8 @@ fn height(f: &mut Frame, s: &State) -> f32 {
             let l = f.lay_out(m, &Style::body(13.0, subtle()), Some(WIDTH - 2.0 * PAD));
             vec![28.0, l.height, 44.0]
         }
-        _ if x.format == Format::Psd => {
-            let mut v = vec![28.0, 16.0, 44.0, 16.0, 16.0];
+        _ if x.format == Format::Psd && x.files == Files::Usual => {
+            let mut v = vec![28.0, 16.0, 44.0, 44.0, 16.0, 16.0];
             if note(x).is_some() {
                 v.push(16.0);
             }
@@ -153,8 +153,18 @@ fn height(f: &mut Frame, s: &State) -> f32 {
             v
         }
         _ => {
-            let mut v = vec![28.0, 16.0, 44.0, 16.0, 44.0, 16.0, 44.0, 16.0];
+            let mut v = vec![28.0, 16.0, 44.0];
+            if kinds(x).len() > 1 {
+                v.push(44.0);
+            }
+            v.extend([16.0, 44.0, 16.0, 44.0, 16.0, 44.0, 16.0]);
+            if !s.stages.is_empty() {
+                v.extend([16.0, 44.0]);
+            }
             if x.can_be_transparent() {
+                v.push(26.0);
+            }
+            if matches!(x.format, Format::Gif | Format::Apng) {
                 v.push(26.0);
             }
             if note(x).is_some() {
@@ -194,21 +204,39 @@ fn small(f: &mut Frame, text: &str, color: [f32; 4], h: f32) {
 fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     let t = f.theme();
     title(f, "Export");
-    // the format: the ones that can be written here
+    // the format: a kind (video, GIF, APNG, PNG, PSD), then which of it
     small(f, "Format", subtle(), 16.0);
-    let offered: Vec<Format> = FORMATS
-        .into_iter()
-        .filter(|fm| s.export.available(*fm) || s.export.videos.is_none())
-        .collect();
-    let names: Vec<&str> = offered.iter().map(|fm| format_name(*fm)).collect();
-    let mut picked = offered
+    let mut group = GROUPS
         .iter()
-        .position(|fm| *fm == s.export.format)
+        .position(|g| g.1.contains(&s.export.format))
         .unwrap_or(0);
-    if f.tabs("export/format", &names, &mut picked).changed {
-        s.export.format = offered[picked];
+    let names: Vec<&str> = GROUPS.iter().map(|g| g.0).collect();
+    if f.tabs("export/format", &names, &mut group).changed {
+        let x = &mut s.export;
+        // (a video: one this FFmpeg can write, MP4 first)
+        x.format = GROUPS[group]
+            .1
+            .iter()
+            .copied()
+            .find(|fm| x.available(*fm) || x.videos.is_none())
+            .unwrap_or(GROUPS[group].1[0]);
+        x.files = match x.format {
+            Format::Psd => Files::PerFrame,
+            _ => Files::Usual,
+        };
     }
-    if s.export.format == Format::Psd {
+    let ks = kinds(&s.export);
+    if ks.len() > 1 {
+        let names: Vec<&str> = ks.iter().map(|k| k.0).collect();
+        let mut i = ks
+            .iter()
+            .position(|k| (k.1, k.2) == (s.export.format, s.export.files))
+            .unwrap_or(0);
+        if f.tabs("export/kind", &names, &mut i).changed {
+            (s.export.format, s.export.files) = (ks[i].1, ks[i].2);
+        }
+    }
+    if s.export.format == Format::Psd && s.export.files == Files::Usual {
         // the frame showing, at the document's size, with its layers
         small(f, "This frame", subtle(), 16.0);
         small(
@@ -262,7 +290,7 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         s.export.loop_only = tabs[which].2;
     }
     // the layers, by stage (when the layers have stages)
-    if !s.stages.is_empty() && s.export.format != Format::Psd {
+    if !s.stages.is_empty() {
         small(f, "Layers", subtle(), 16.0);
         use crate::shell::engine::export::SHOWS;
         let mut show = s.export.show.min(SHOWS.len() - 1);
@@ -298,9 +326,41 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             b - a + 1
         }
     };
+    // the frame rate: the project's, or another (frames follow time)
+    small(f, "Frame rate", subtle(), 16.0);
+    let rates: Vec<u32> = std::iter::once(0)
+        .chain(FPS_CHOICES.into_iter().filter(|r| *r != s.fps))
+        .collect();
+    let labels: Vec<String> = rates
+        .iter()
+        .map(|r| match r {
+            0 => format!("{} fps", s.fps),
+            r => r.to_string(),
+        })
+        .collect();
+    let refs: Vec<&str> = labels.iter().map(|l| l.as_str()).collect();
+    let mut ri = rates.iter().position(|r| *r == s.export.fps).unwrap_or(0);
+    if f.tabs("export/fps", &refs, &mut ri).changed {
+        s.export.fps = rates[ri];
+    }
+    let fps = if s.export.fps > 0 {
+        s.export.fps
+    } else {
+        s.fps
+    };
+    let n = if fps == s.fps {
+        n
+    } else {
+        ((n as f64 * fps as f64 / s.fps.max(1) as f64).round() as u32).max(1)
+    };
+    let files = match (s.export.format, s.export.files) {
+        (Format::Psd, _) => " · a Photoshop file a frame",
+        (Format::Png, Files::PerLayer) => " · a sequence a layer",
+        _ => "",
+    };
     small(
         f,
-        &format!("{w} × {h} · {} fps · {n} frames", s.fps),
+        &format!("{w} × {h} · {fps} fps · {n} frames{files}"),
         t.ink,
         16.0,
     );
@@ -310,6 +370,14 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             .changed
         {
             s.export.transparent = on;
+        }
+    }
+    if matches!(s.export.format, Format::Gif | Format::Apng) {
+        let mut once = s.export.once;
+        if f.toggle("export/once", "Play once (don't loop)", &mut once)
+            .changed
+        {
+            s.export.once = once;
         }
     }
     if let Some(n) = note(&s.export) {
@@ -454,5 +522,34 @@ mod tests {
             crate::shell::render_png(&mut s, 1440, 900, 1.0, &format!("{dir}/export-{name}.png"))
                 .unwrap();
         }
+    }
+}
+
+/// The dialog's kinds of format, and the formats of each.
+const GROUPS: [(&str, &[Format]); 5] = [
+    ("Video", &[Format::Mp4, Format::Prores, Format::Webm]),
+    ("GIF", &[Format::Gif]),
+    ("APNG", &[Format::Apng]),
+    ("PNG", &[Format::Png]),
+    ("PSD", &[Format::Psd]),
+];
+
+/// Which of the picked kind: (its name, format, files); one for a kind with no choice.
+fn kinds(x: &crate::shell::engine::export::ExportUi) -> Vec<(&'static str, Format, Files)> {
+    match x.format {
+        Format::Mp4 | Format::Prores | Format::Webm => [Format::Mp4, Format::Prores, Format::Webm]
+            .into_iter()
+            .filter(|fm| x.available(*fm) || x.videos.is_none())
+            .map(|fm| (format_name(fm), fm, Files::Usual))
+            .collect(),
+        Format::Png => vec![
+            ("Sequence", Format::Png, Files::Usual),
+            ("A sequence a layer", Format::Png, Files::PerLayer),
+        ],
+        Format::Psd => vec![
+            ("Every frame", Format::Psd, Files::PerFrame),
+            ("This frame", Format::Psd, Files::Usual),
+        ],
+        f => vec![(format_name(f), f, Files::Usual)],
     }
 }

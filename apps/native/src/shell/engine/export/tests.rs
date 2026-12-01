@@ -849,3 +849,141 @@ fn exports_by_stage() {
     assert_ne!(rough, clean);
     let _ = std::fs::remove_dir_all(d);
 }
+
+/// Ticks until a file-a-time export is over (or `limit` passes).
+fn run_each(e: &mut Engine, s: &mut State, limit: Duration) {
+    let t = Instant::now();
+    while e.exporter.each.is_some() && t.elapsed() < limit {
+        e.tick(s, Instant::now());
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(
+        e.exporter.each.is_none(),
+        "the export finished in {limit:?}"
+    );
+}
+
+fn names_in(d: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(d)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn another_frame_rate_resamples_each_cut_by_time() {
+    let plain = |c: usize, n: u32| -> Vec<cuts::OutFrame> {
+        (0..n).map(|f| cuts::OutFrame::plain((0, c, f))).collect()
+    };
+    let mut out = plain(0, 24);
+    out.extend(plain(1, 12));
+    // 24 → 12: every other frame, each cut on its own
+    let half = resampled(&out, 24, 12);
+    assert_eq!(half.len(), 18);
+    assert_eq!(half[1].src, (0, 0, 2));
+    assert_eq!(
+        half[12].src,
+        (0, 1, 0),
+        "the second cut starts on its first frame"
+    );
+    // 12 → 30: frames repeated, 2.5 a frame
+    let up = resampled(&plain(0, 12), 12, 30);
+    assert_eq!(up.len(), 30);
+    assert_eq!(up[29].src, (0, 0, 11));
+    assert_eq!(resampled(&out, 24, 0).len(), 36, "0: as it is");
+}
+
+#[test]
+fn credits_say_the_app_the_author_and_when() {
+    let mut s = State::demo();
+    s.settings.share_name = "Ana".into();
+    let c = credits(&s);
+    assert!(c[0].1.starts_with("Krayumi "), "{c:?}");
+    assert!(c.iter().any(|(k, v)| k == "Author" && v == "Ana"));
+    assert!(c.iter().any(|(k, _)| k == "Creation Time"));
+    s.settings.export_credits = false;
+    assert!(credits(&s).is_empty(), "off: nothing");
+    // Settings' quality and format
+    s.settings.export_quality = "small".into();
+    assert_eq!(quality(&s), krayumi_export::Quality::Small);
+    for k in [
+        "mp4", "prores", "webm", "gif", "apng", "png", "psd", "layers",
+    ] {
+        let (f, files) = format_of_key(k);
+        assert_eq!(format_key(f, files), k);
+    }
+}
+
+#[test]
+fn a_photoshop_file_for_each_frame() {
+    let (mut e, mut s) = demo();
+    let d = tmp("psd-each");
+    s.sheet.loop_range = Some((4, 7));
+    s.export.loop_only = true;
+    s.export.format = Format::Psd;
+    s.export.files = Files::PerFrame;
+    s.export.size = 1;
+    start(&mut e, &mut s, d.join("walk.psd"));
+    assert_eq!(s.export_progress, Some((0, 4)));
+    run_each(&mut e, &mut s, Duration::from_secs(120));
+    let Status::Done(last) = &s.export.status else {
+        panic!("{:?}", s.export.status)
+    };
+    assert!(last.ends_with("walk_0004.psd"), "{last:?}");
+    assert_eq!(
+        names_in(&d),
+        [
+            "walk_0001.psd",
+            "walk_0002.psd",
+            "walk_0003.psd",
+            "walk_0004.psd"
+        ]
+    );
+    let (w, h) = out_size(1, e.painter.width(), e.painter.height(), false);
+    for n in names_in(&d) {
+        let b = std::fs::read(d.join(&n)).unwrap();
+        assert_eq!(&b[..4], b"8BPS", "{n}");
+        let be32 = |at: usize| u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+        assert_eq!((be32(18), be32(14)), (w, h), "{n}: the export's size");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_png_sequence_for_each_layer_at_another_frame_rate() {
+    let (mut e, mut s) = demo();
+    let d = tmp("png-layers");
+    let fps = s.fps;
+    s.sheet.loop_range = Some((0, fps - 1));
+    s.export.loop_only = true;
+    s.export.format = Format::Png;
+    s.export.files = Files::PerLayer;
+    s.export.fps = fps / 2;
+    start(&mut e, &mut s, d.join("walk.png"));
+    let half = fps / 2;
+    assert_eq!(s.export_progress, Some((0, half)));
+    run_each(&mut e, &mut s, Duration::from_secs(120));
+    assert!(
+        matches!(s.export.status, Status::Done(_)),
+        "{:?}",
+        s.export.status
+    );
+    // each layer with something drawn: its own numbered sequence, the export's size
+    let names = names_in(&d);
+    let layers: Vec<String> = e
+        .painter
+        .layers()
+        .iter()
+        .filter(|l| l.props.adjust.is_none())
+        .map(|l| l.props.name.clone())
+        .filter(|n| names.iter().any(|f| f.starts_with(&format!("walk_{n}_"))))
+        .collect();
+    assert!(!layers.is_empty(), "{names:?}");
+    assert_eq!(names.len(), layers.len() * half as usize, "{names:?}");
+    let (w, h, px) = read_png(&d.join(format!("walk_{}_0001.png", layers[0])));
+    assert_eq!((w, h), (e.painter.width(), e.painter.height()));
+    assert!(px.chunks(4).any(|p| p[3] > 0), "something drawn");
+    let _ = std::fs::remove_dir_all(d);
+}

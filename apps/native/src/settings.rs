@@ -261,6 +261,14 @@ pub struct Settings {
     pub new_fps: u32,
     /// open the last project when the app starts
     pub reopen_last: bool,
+    /// the format the Export dialog starts on (the current app's `exportFormat`: "mp4",
+    /// "prores", "webm", "gif", "apng", "png", "psd", "layers")
+    pub export_format: String,
+    /// videos' quality: "best", "good" or "small" (the current app's `exportQuality`)
+    pub export_quality: String,
+    /// exports say what made them, who drew them and who with (the current app's
+    /// `exportCredits`)
+    pub export_credits: bool,
     /// recent projects on the start page
     pub recent_count: u32,
 }
@@ -312,6 +320,9 @@ impl Default for Settings {
             new_height: 1080,
             new_fps: 24,
             reopen_last: false,
+            export_format: "mp4".into(),
+            export_quality: "best".into(),
+            export_credits: true,
             recent_count: 12,
         }
     }
@@ -394,6 +405,16 @@ impl Settings {
         let d = Settings::default();
         if !["px", "in", "cm"].contains(&self.units.as_str()) {
             self.units = "px".into();
+        }
+        // (as the current app's `EXPORT_FORMATS` and `exportQuality`)
+        const FORMATS: [&str; 8] = [
+            "mp4", "prores", "webm", "gif", "apng", "png", "psd", "layers",
+        ];
+        if !FORMATS.contains(&self.export_format.as_str()) {
+            self.export_format = d.export_format.clone();
+        }
+        if !["best", "good", "small"].contains(&self.export_quality.as_str()) {
+            self.export_quality = d.export_quality.clone();
         }
         if !(self.ppi.is_finite() && self.ppi > 0.0) {
             self.ppi = d.ppi;

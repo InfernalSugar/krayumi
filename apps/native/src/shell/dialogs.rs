@@ -1106,6 +1106,58 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
             600,
         );
     }
+    // exports: the format the dialog starts on, videos' quality, the credits
+    kit::setting(
+        f,
+        "Export starts on",
+        "The format the Export dialog picks first",
+        ROW,
+        |f, r| {
+            let ids = [
+                "mp4", "prores", "webm", "gif", "apng", "png", "psd", "layers",
+            ];
+            let names = [
+                "MP4",
+                "ProRes",
+                "WebM",
+                "GIF",
+                "APNG",
+                "PNG",
+                "PSD",
+                "PNG layers",
+            ];
+            let mut i = ids.iter().position(|x| *x == st.export_format).unwrap_or(0);
+            if kit::choices(f, "settings/export-format", r, &names, &mut i) {
+                st.export_format = ids[i].into();
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Video quality",
+        "Best makes bigger files",
+        ROW,
+        |f, r| {
+            let ids = ["best", "good", "small"];
+            let names = ["Best", "Good", "Small files"];
+            let mut i = ids
+                .iter()
+                .position(|x| *x == st.export_quality)
+                .unwrap_or(0);
+            if kit::choices(f, "settings/export-quality", r, &names, &mut i) {
+                st.export_quality = ids[i].into();
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Credits in exports",
+        "The app, your name and who drew it with you (not in GIFs)",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/export-credits", r, &mut st.export_credits);
+        },
+    );
     f.alloc(0.0, 6.0);
     kit::text(f, "Where the app keeps its files", 14.0, t.ink, 600);
     for (what, dir) in [
