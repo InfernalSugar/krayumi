@@ -154,12 +154,129 @@ people drawing live, the work and the credits belong to everyone), peer to peer 
 - **S12-T10** Credits: who made each change; a credits panel; credits in exports' metadata and an optional end card; any member exports or saves a solo copy with the credits `app` `anim`
 - **S12-T11** Limits and safety: 8 people, upload size per project, rate limits, removing a member, a load test (8 people drawing, 1080p), a security review, the joining note's wording (legal) `infra` `legal`
 
+## S13 — Pro parity: what Adobe, Procreate and Krita have that we don't
+Compared on 2026-12-01: the app on `dev` against Photoshop / Fresco, Procreate (and Procreate
+Dreams) and Krita 5. Krayumi already leads on coaching (grader, lessons, drills), drawing
+together, the animation pipeline (X-sheet, lip-sync, light table, stages) and brush imports
+(`.abr`, `.brush`, `.brushset`). These are the gaps, biggest first. Adobe's generated-art
+features (Generative Fill and the like) are left out on purpose: the plan has no generated art.
+Suggested order: T02 → T04 (blur) → T06 → T07 (wrap-around, assistants) → T08 (open
+`.procreate` / `.kra`) → T03 → T05 → T01 → T09 → T10.
+
+- **S13-T01** Tablets and devices: the iPad app, then Android; a project that follows you between devices `app` `infra`
+  - **Why:** Procreate is iPad-only, and Fresco and Krita run on tablets. We can't compete with Procreate without an iPad app. S0-T04 (#151) and S0-T05 (#152) are the spikes it starts from.
+  - **iPad:** the Tauri 2 iOS build of the studio (or the native app once it reaches parity); Apple Pencil pressure, tilt and azimuth; **hover** (the brush outline and a preview of the stroke before the tip touches); Pencil Pro **squeeze** (opens the quick menu or a chosen tool) and **barrel roll** (turns flat and chisel tips); double-tap on the Pencil (switch to eraser / last tool / colour); palm rejection; Procreate's familiar gestures (two-finger tap undo, three-finger redo, pinch to zoom and turn, four-finger tap hides the interface, three-finger scrub to clear, two-finger pinch on a layer to merge). Shown in the App Store; Files app and drag-and-drop import / export; Split View with Photos or Safari for references.
+  - **Android / ChromeOS:** the same build for Samsung tablets (S Pen pressure, tilt, side button) and Chromebooks.
+  - **Between devices:** an optional "My projects in the cloud" for signed-in users (opt-in, encrypted at rest): projects, My brushes, palettes and settings. Start on the iPad, carry on at the desk. Solo projects stay local-only unless sync is switched on (ADR-0013's "provably private" rule holds for anyone who leaves it off).
+  - **Memory:** tablets have 4–8 GB; the frame store's budget and the S11-T02 memory tests decide the largest canvas and layer counts we allow on each device.
+  - **Done when:** a beta tester draws, animates and exports a 1080p cut on an iPad and a Galaxy Tab; a project made on one opens on the desktop.
+
+- **S13-T02** Blend modes: from 7 to the full set `brush` `app`
+  - **Why:** we have Normal, Multiply, Screen, Overlay, Darken, Lighten and Add. Procreate and Photoshop have about 27, and Krita has 70+. Artists use Color, Hue and Add/Glow Dodge every day for shading and lighting.
+  - **Add:** Color Burn, Linear Burn, Darker Color; Color Dodge, Linear Dodge (Add, renamed), Lighter Color; Soft Light, Hard Light, Vivid Light, Linear Light, Pin Light, Hard Mix; Difference, Exclusion, Subtract, Divide; Hue, Saturation, Color, Luminosity. Krita extras worth having later: Grain Merge / Grain Extract, Behind, Erase.
+  - **Where:** the engine's compositor (CPU per-core path and the native app's GPU shaders, kept in lockstep with a pixel-match test per mode), the layer menu grouped as Photoshop does (darken, lighten, contrast, compare, colour), brush blend modes (paint with Color or Hue onto a layer), PSD read / write mapping for every mode (round-trip test against files saved by Photoshop), `.ppstudio` (FORMAT.md), drawing together.
+  - **Maths:** the W3C Compositing and Blending spec formulas in linear light, the same as the existing modes; an "as Photoshop" check on test files.
+  - **Done when:** every mode matches Photoshop within ±1/255 on the test images, and the canvas, export, PSD and the native app all agree.
+
+- **S13-T03** Colour: Display P3, 16-bit, colour profiles, CMYK for print `brush` `app`
+  - **Why:** we're sRGB and 8-bit only, and a CMYK PSD is refused ("save it as RGB first"). Procreate offers P3 and 16-bit; Krita and Photoshop have everything. 8-bit gradients and soft brushes band, and illustrators need P3 for modern screens and CMYK for print.
+  - **Steps:** (1) a project colour space: sRGB or Display P3, tagged in exports (PNG `iCCP` / `cICP`, video metadata) and shown correctly on P3 screens; (2) 16-bit integer layers (and later 32-bit float for HDR / glow work) in the engine, tiles, frame store and `.ppstudio`; a per-project choice, with memory warnings; (3) ICC profiles via a colour-management library (lcms2 / qcms): convert on import, soft-proof the canvas against a print profile (FOGRA39, US Web Coated SWOP), and a gamut warning; (4) CMYK: open CMYK PSDs and TIFFs (converted), export a CMYK PDF / TIFF for printers, colour pickers that can show CMYK values.
+  - **Done when:** a P3 project shows the wider colours on a P3 screen; a soft-brush gradient at 16-bit shows no banding; a CMYK PSD opens; a print-ready CMYK PDF exports.
+
+- **S13-T04** Filters and Liquify: catching up `brush`
+  - **Why:** we have sharpen, motion blur, noise, halftone, chromatic aberration, bloom and glitch, but no **Gaussian blur**, the filter painters use most. Procreate also has Perspective Blur and eight Liquify modes; Krita ships G'MIC (hundreds of filters); Photoshop has Blur Gallery.
+  - **Blur:** Gaussian (live, with a selection-aware edge), box, lens / bokeh, **perspective blur** (Procreate: positional and directional), surface blur (smooths keeping edges), radial / spin and zoom blur. Gaussian by drag across the canvas, as in Procreate.
+  - **More filters:** unsharp mask with threshold, median / noise reduction, posterize, threshold, invert, emboss, pixelate / mosaic, oil paint, find edges, high pass, clouds / fractal noise, displace, lens distortion, vignette, colour-to-alpha (Krita: lifts a paper colour out of a scan), and a "Remove white" for scanned line art.
+  - **Liquify modes:** push (have), twirl left and right, pinch, expand, crystals, edge, reconstruct (paints back toward the original), and pressure, distortion and momentum settings.
+  - **G'MIC (later):** consider G'MIC-Qt as an optional plug-in (it's CeCILL / GPL-compatible; check the licence against ours first, S11-T05).
+  - **Done when:** each filter previews live, respects selections, alpha lock and masks, is one undo step and works on frames, in the native app and in drawing together.
+
+- **S13-T05** Non-destructive editing: smart layers, filter and transform masks, more layer kinds `brush` `app`
+  - **Why:** Photoshop has smart objects and smart filters; Krita has filter masks, transform masks, file layers, fill layers, clone layers and vector layers. Our filters and transforms bake into the pixels.
+  - **Filter layers / masks:** a filter as a layer (or attached to one, with its own mask): blur, sharpen, any S13-T04 filter, editable any time, toggled, reordered. Builds on adjustment layers (tone.ts).
+  - **Transform masks / smart layers:** scale, rotate, skew, warp a layer and keep the original pixels, so a second scale doesn't blur it again.
+  - **Fill layers:** a solid colour, gradient or pattern that fills the canvas, with a mask.
+  - **Clone layers:** a live copy of another layer (Krita), for effects that follow the source.
+  - **File / linked layers:** a picture or another `.ppstudio` placed and refreshed when the file changes (backgrounds shared across cuts).
+  - **Vector shape layers:** rectangles, ellipses, polygons and pen paths with editable fill and stroke (beyond line layers), exported as SVG.
+  - **Layer styles still missing:** inner shadow, inner glow, bevel and emboss, satin, colour / gradient / pattern overlay.
+  - **Photoshop extras:** layer comps (saved visibility / position sets) and artboards (several canvases in one project; for character sheets).
+  - **Done when:** each kind is saved in `.ppstudio`, survives a PSD round-trip as Photoshop does (smart objects become linked or baked as noted), and works on frames and in drawing together.
+
+- **S13-T06** Colorize mask: flat colours from rough hints `brush` `anim`
+  - **Why:** Krita's Colorize Mask flats a whole line drawing from a few rough strokes of colour. For our colour stage it would turn S9-T01's region fill into "scribble once, colour the cut".
+  - **How:** a mask on a line layer; the artist scribbles colour hints (and a "transparent" hint for the background); a graph segmentation (watershed / lazy-brush style, as Krita's) floods each region to the nearest hint, closing gaps under a set width. Live update as hints change; Update / Edit buttons; the result as flats on a layer (under the lines, as Set up colour layers makes).
+  - **For animation:** hints carry to the next drawing (matched by region position and size) so a cut colours with corrections only; character palettes (#201) as the hint colours.
+  - **Done when:** a clean line drawing at 1080p flats in under a second from about ten hints, gaps up to the set width don't leak, and a 24-drawing cut colours with only a few fixed hints.
+
+- **S13-T07** Drawing aids: more assistants, wrap-around and 3D `brush` `app` `design`
+  - **Why:** Krita's assistants and wrap-around mode, Procreate's 3D painting and Photoshop's selection tools.
+  - **Assistants (Krita):** ellipse and concentric ellipses (wheels, cylinders), fisheye / curvilinear perspective (2- and 5-point), parallel ruler, infinite ruler, spline (a curve to follow), vanishing point that strokes converge to, and two-point perspective with its own horizon. Assistant sets saved and shared like composition guides. Snap strength per assistant.
+  - **Wrap-around mode (Krita W):** the canvas tiles in every direction; strokes, fills, smudge and liquify wrap around the edges, for seamless patterns and game textures. Export a tile and a 3×3 preview.
+  - **3D painting (Procreate):** import OBJ / glTF / USDZ; paint on the model's texture with the usual brushes; light and rotate it; export the textures. A large item; it could follow the 3D mannequin idea below.
+  - **Selections:** magnetic lasso (follows edges), Bézier selection, select by colour range (Photoshop Color Range), feather and "Refine edge" (smooth, contrast, shift edge), quick mask (paint a selection), save / load selections.
+  - **Done when:** each assistant snaps strokes as perspective does now (per-layer assist), wrap-around paints a seamless tile in all tools, and the selection tools work in the native app too.
+
+- **S13-T08** Files: open `.procreate` and `.kra`, more export formats, multi-page projects, text on a path `app` `anim`
+  - **Why:** switching apps means bringing your work. We open PSDs and import brushes, but not Procreate or Krita files, and export only PNG and PSD for stills.
+  - **Open `.procreate`:** a zip with Document.archive (an NSKeyedArchiver plist) and per-layer LZO-compressed tiles; layers, blend modes, opacity, masks, clipping, groups, canvas size, and Procreate's animation frames as timeline drawings. **Open `.kra`:** a zip with maindoc.xml and per-layer tiles (LZF); layers, groups, masks, blend modes and Krita animation frames. Write tests from files made by each app.
+  - **Export:** JPEG (quality), WebP, AVIF, TIFF (layers optional, 16-bit after S13-T03), SVG (line layers and vector shapes; vectorised ink from the engine), PDF (single page or multi-page, with CMYK after S13-T03), and **Export for screens** (several sizes in one go: 1×, 2×, 3×, chosen layers or slices).
+  - **Multi-page projects (Procreate Page Assist, Krita comics):** pages in one project, a page strip, facing pages, bleed and trim, panel tools (cut a page into panels with gutters, each panel a clipping area), speech balloons with tails tied to text layers; export as PDF / CBZ. Storyboards use it too (panels with action / dialogue notes, the X-sheet's fields).
+  - **Text:** text on a path (follows a pen path or a QuickShape), warped text (arc, flag, bulge), paragraph and character styles, outlined text, and better text in the native app.
+  - **Done when:** files made by Procreate 5.x and Krita 5.2 open with their layers right, every export is tested, and a 24-page comic exports as one PDF.
+
+- **S13-T09** Plugins, scripting and actions `app` `infra`
+  - **Why:** Krita has a Python API with a large plugin scene; Photoshop has UXP plugins, Actions (recorded steps replayed) and batch processing. (The old plugins folder was removed in #335; `ppstudio` CLI stands on its own.)
+  - **Actions first:** record the steps you take (filters, adjustments, transforms, layer changes, exports), save as an action, play it on this project, on every frame or on a folder of files (batch). Shortcut keys for actions.
+  - **Scripting:** a sandboxed scripting API (Lua or JS through a WASM sandbox; no file or network access without permission) over the engine and project model: layers, frames, selections, exports, dialog widgets. A folder of user scripts; a docs page and examples.
+  - **Plugin packages:** signed, installable from a file, with a permission prompt; later a plugin page on krayumi.com.
+  - **Safety:** plugins never get credentials or drawing-together keys; they're off in shared projects unless every member allows them (as AI is solo-only, #255).
+  - **Done when:** an action records and replays across frames and a folder; a sample script adds a menu item and changes layers; a plugin installs and asks for its permissions.
+
+- **S13-T10** Animation extras from Krita and Procreate Dreams `anim`
+  - **Why:** we're already ahead of Krita and Procreate's Animation Assist; these round it out. S8 (in-betweens, timing charts) and S9-T05 (camera moves) are already planned and stay there.
+  - **Keyframed properties (Krita, Dreams):** opacity, position, scale, rotation and blur per layer on keys, with easing curves, for fades, pans of a cel and effects without redrawing.
+  - **Performance recording (Dreams):** move, scale or turn a layer live with the pen while playback runs, recorded as keys.
+  - **Flipbook / scratch playback** of selected drawings only; a reference-video layer that plays in sync with sound.
+  - **Done when:** a layer fades and slides across a cut on keys with ease-in / ease-out, exports the same in video and PNG, and syncs in drawing together.
+
+## S14 — Ideas backlog (not yet agreed)
+Features none of the three may have, or smaller ones they do, that we lack too. Not milestones
+yet: the owner picks which become issues.
+
+**Small**
+- **Navigator:** a small overview of the whole canvas with the current view as a box to drag (Krita Overview, Photoshop Navigator).
+- **Align and distribute** layers and selections (left, centre, right, top, middle, bottom; even spacing) as Photoshop's move tool.
+- **Stroke a selection:** outline it with the current brush or a set width and colour (Photoshop Edit → Stroke).
+- **Eyedropper anywhere on screen**, not just the canvas (Photoshop and Krita can pick from other windows).
+- **Colour-blindness and print previews:** view filters that show the canvas as a protanope, deuteranope or tritanope sees it, or in greys, without changing the picture.
+- **Gamut masks (Krita):** shapes on the colour wheel that limit which colours can be picked, for harmonious palettes; ties into the lessons.
+- **Colour mixer pad:** a small scratch area to blend colours like paint and pick from (Krita's digital colour mixer, Fresco).
+- **Review notes on the canvas:** pins with comments, kept in the project and seen in drawing together (Photoshop's Notes tool), never exported.
+- **Input devices:** tablet express keys, the Wacom ring, TourBox, Xencelabs Quick Keys and game controllers mapped to any action in Settings.
+
+**Medium**
+- **Pixel art mode:** pixel-perfect pencil (no doubled corners), nearest-neighbour zoom and transforms, a pixel grid, indexed palettes with colour cycling, dithering brushes, tiles and sprite-sheet export (useful for game makers; Photoshop and Krita do part of it).
+- **Image hose / animated brushes (Krita):** a brush that places a set of pictures in order, at random or by pressure / angle (leaves, grass, crowds); builds on the stamp engine.
+- **Thick paint (Fresco Live Oils, Rebelle):** paint with depth that catches light (impasto), oils that mix wet on the canvas.
+- **Normal-map painting (Krita Tangent Normal):** brushes that paint surface direction, for game and 2D-lighting artists.
+- **Translations:** the interface in other languages (Krita and Procreate ship many); right-to-left layouts.
+- **Two views and several projects at once:** a second window on the same canvas (Krita's New View: one zoomed in, one zoomed out) and projects in tabs.
+- **Moodboard:** a project page of reference pictures, notes and colour chips, laid out freely (PureRef-like), opening beside the canvas.
+- **Accessibility of the native app:** its own widget toolkit needs screen-reader support (AccessKit), keyboard-only use and high-contrast checks before it replaces the current app.
+
+**Large, beyond the three**
+- **3D pose mannequin (like Clip Studio):** a posable figure and hands to draw from, with camera angle and lens; ties straight into the lessons and the grader's keypoints.
+- **Screentone layers for manga (like Clip Studio):** tones as a layer property (dot size, angle, lines), print-accurate.
+- **Live drawing streams:** share your canvas read-only to viewers with a link, using the drawing-together relay.
+
 ---
 
 ## Order and first usable version
 - **MVP (≈3 months):** S0 → S1 → S2 → S3, then S7 on your own rough frames (Coach mode).
   A complete hand-drawn animation app with guided cleanup.
 - **Full (+≈3 months):** S8 → S9 → S11.
+- **Pro parity (after v1.0, sizes not estimated yet):** S13 in its suggested order; S14 ideas as the owner picks them.
 
 ## Risks
 | Risk | Plan |
