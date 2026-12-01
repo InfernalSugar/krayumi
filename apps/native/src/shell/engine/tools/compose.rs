@@ -777,4 +777,412 @@ mod tests {
         assert_eq!((solid.len(), dashed.len()), (4, 0));
         assert!(new_id(&[]).starts_with("mc-"));
     }
+
+    // ---- the current app's checks (`composition-elements.test.ts`), the same numbers ----
+
+    const W: f32 = 1200.0;
+    const H: f32 = 800.0;
+
+    fn segs(lines: &[Vec<Pt>]) -> Vec<[f32; 4]> {
+        lines
+            .iter()
+            .flat_map(|l| l.windows(2).map(|w| [w[0][0], w[0][1], w[1][0], w[1][1]]))
+            .collect()
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 0.01
+    }
+
+    #[test]
+    fn grids_ratio_lines_and_lines_as_the_current_app_makes_them() {
+        let grid = Element {
+            kind: Kind::Grid { cols: 4, rows: 2 },
+            ..Element::new("grid")
+        };
+        assert_eq!(
+            segs(&element_lines(&grid, W, H)),
+            vec![
+                [300.0, 0.0, 300.0, 800.0],
+                [600.0, 0.0, 600.0, 800.0],
+                [900.0, 0.0, 900.0, 800.0],
+                [0.0, 400.0, 1200.0, 400.0],
+            ]
+        );
+        let ratio = |r: &str, at: f32, from_end: bool, vertical: bool| Element {
+            kind: Kind::Ratio {
+                ratio: r.into(),
+                at,
+                from_end,
+                vertical,
+            },
+            ..Element::new("ratio")
+        };
+        let first = |e: &Element| segs(&element_lines(e, W, H))[0];
+        assert!(close(first(&Element::new("ratio"))[0], W * PHI_CUT));
+        assert!(close(
+            first(&ratio("golden", 0.5, true, false))[1],
+            H * (1.0 - PHI_CUT)
+        ));
+        assert!(close(first(&ratio("third", 0.5, false, true))[0], 400.0));
+        assert!(close(
+            first(&ratio("root2", 0.5, false, true))[0],
+            W / 2f32.sqrt()
+        ));
+        assert!(close(first(&ratio("custom", 0.25, true, true))[0], 900.0));
+        let line = Element {
+            kind: Kind::Line {
+                a: [0.0, 0.5],
+                b: [1.0, 0.25],
+            },
+            ..Element::new("line")
+        };
+        assert_eq!(
+            segs(&element_lines(&line, W, H)),
+            vec![[0.0, 400.0, 1200.0, 200.0]]
+        );
+    }
+
+    #[test]
+    fn diagonals_frames_circles_and_ellipses_as_the_current_app_makes_them() {
+        let both = Element {
+            kind: Kind::Diagonals {
+                corners: true,
+                angled: true,
+            },
+            ..Element::new("diagonals")
+        };
+        assert_eq!(element_lines(&both, W, H).len(), 6);
+        let frame = segs(&element_lines(&Element::new("frame"), W, H));
+        assert_eq!(frame[0], [120.0, 80.0, 1080.0, 80.0]);
+        assert_eq!(frame.len(), 4);
+        // a circle: radius a quarter of the short side; an ellipse: of each side
+        let ell = |rx: f32, ry: f32, circle: bool| {
+            let e = Element {
+                kind: Kind::Ellipse {
+                    c: [0.5, 0.5],
+                    rx,
+                    ry,
+                    circle,
+                },
+                ..Element::new("ellipse")
+            };
+            let l = &element_lines(&e, W, H)[0];
+            // (the points at 0° and 90°: the radii)
+            (l[0][0] - 600.0, l[18][1] - 400.0)
+        };
+        let (rx, ry) = ell(0.25, 0.3, true);
+        assert!(close(rx, 200.0) && close(ry, 200.0));
+        let (rx, ry) = ell(0.25, 0.5, false);
+        assert!(close(rx, 300.0) && close(ry, 400.0));
+        let off = Element { on: false, ..both };
+        assert!(element_lines(&off, W, H).is_empty());
+    }
+
+    #[test]
+    fn a_spiral_at_any_ratio_four_ways_round() {
+        let s = Element::new("spiral");
+        let arcs = |e: &Element| {
+            let Kind::Spiral { ratio, .. } = e.kind else {
+                unreachable!()
+            };
+            spiral(W, H, ratio).1
+        };
+        assert!(close(
+            *arcs(&s)[0].last().map(|p| &p[0]).unwrap(),
+            W * PHI_CUT
+        ));
+        let half = Element {
+            kind: Kind::Spiral {
+                ratio: 0.5,
+                flip_x: false,
+                flip_y: false,
+            },
+            ..s.clone()
+        };
+        assert!(close(arcs(&half)[0].last().unwrap()[0], W / 2.0));
+        // where each ends: a corner of its own for each way round
+        let ends: std::collections::HashSet<(i32, i32)> =
+            [(false, false), (true, false), (false, true), (true, true)]
+                .iter()
+                .map(|&(flip_x, flip_y)| {
+                    let e = Element {
+                        kind: Kind::Spiral {
+                            ratio: PHI_CUT,
+                            flip_x,
+                            flip_y,
+                        },
+                        ..s.clone()
+                    };
+                    let l = element_lines(&e, W, H);
+                    let end = *l.last().unwrap().last().unwrap();
+                    (
+                        (end[0] - W / 2.0).signum() as i32,
+                        (end[1] - H / 2.0).signum() as i32,
+                    )
+                })
+                .collect();
+        assert_eq!(ends.len(), 4);
+    }
+
+    #[test]
+    fn every_built_in_guide_made_of_elements_draws_the_same_lines() {
+        use super::super::guides::{Composition, composition_lines, custom_lines};
+        let key = |l: &[f32; 4]| {
+            let r = |v: f32| (v * 10.0).round() as i64;
+            let (a, b) = ((r(l[0]), r(l[1])), (r(l[2]), r(l[3])));
+            if a <= b { (a, b) } else { (b, a) }
+        };
+        for (p, _) in PRESETS {
+            for (fx, fy) in [(false, false), (true, false), (false, true)] {
+                let built = Composition {
+                    preset: p.into(),
+                    flip_x: fx,
+                    flip_y: fy,
+                    offset: None,
+                    scale: None,
+                    custom: None,
+                };
+                let made = Composition {
+                    preset: "custom".into(),
+                    flip_x: false,
+                    flip_y: false,
+                    custom: Some(write_def(
+                        &Def {
+                            id: "mc-test".into(),
+                            name: "Test".into(),
+                            color: "#3d6bff".into(),
+                            opacity: 0.5,
+                            elements: preset_elements(p, W / H, fx, fy),
+                        },
+                        true,
+                    )),
+                    ..built.clone()
+                };
+                let mut a: Vec<_> = segs(&composition_lines(&built, W, H))
+                    .iter()
+                    .map(key)
+                    .collect();
+                let (_, solid, dashed) = custom_lines(&made, W, H).unwrap();
+                assert!(dashed.is_empty());
+                let mut b: Vec<_> = segs(&solid).iter().map(key).collect();
+                a.sort();
+                a.dedup();
+                b.sort();
+                b.dedup();
+                assert_eq!(a, b, "{p} flipped {fx} {fy}");
+            }
+        }
+    }
+
+    #[test]
+    fn placed_and_flipped_inside_its_own_frame_as_the_current_app_places_it() {
+        use super::super::guides::{Composition, custom_lines};
+        let def = |e: Element| {
+            write_def(
+                &Def {
+                    id: "mc-test".into(),
+                    name: "Test".into(),
+                    color: "#3d6bff".into(),
+                    opacity: 0.5,
+                    elements: vec![e],
+                },
+                true,
+            )
+        };
+        let c = Composition {
+            preset: "custom".into(),
+            flip_x: true,
+            flip_y: false,
+            offset: Some([0.25, 0.0]),
+            scale: Some(0.5),
+            custom: Some(def(Element {
+                kind: Kind::Line {
+                    a: [0.0, 0.0],
+                    b: [0.5, 1.0],
+                },
+                ..Element::new("line")
+            })),
+        };
+        // in its frame (600, 200)–(1200, 600), mirrored: from the top right to the bottom middle
+        let (colour, solid, _) = custom_lines(&c, W, H).unwrap();
+        assert_eq!(segs(&solid), vec![[1200.0, 200.0, 900.0, 600.0]]);
+        assert!(
+            close(colour[2], 1.0) && close(colour[3], 0.5),
+            "its colour and opacity"
+        );
+        let circle = Composition {
+            custom: Some(def(Element::new("ellipse"))),
+            ..c
+        };
+        let (_, solid, _) = custom_lines(&circle, W, H).unwrap();
+        let l = &solid[0];
+        let (cx, cy) = (
+            l.iter().map(|p| p[0]).sum::<f32>() / l.len() as f32,
+            l.iter().map(|p| p[1]).sum::<f32>() / l.len() as f32,
+        );
+        // (the closing point counts twice: the middle within a pixel or two)
+        assert!(
+            (cx - 900.0).abs() < 3.0 && (cy - 400.0).abs() < 1.0,
+            "{cx} {cy}"
+        );
+        let r = l
+            .iter()
+            .map(|p| (p[0] - 900.0).hypot(p[1] - 400.0))
+            .fold(0.0, f32::max);
+        assert!((r - 120.0).abs() < 0.5, "{r}");
+    }
+
+    #[test]
+    fn odd_guides_are_cleaned_as_the_current_app_cleans_them() {
+        let d = read_def(&serde_json::json!({
+            "id": "not an id",
+            "name": "  A very long name that goes on and on and on past forty letters  ",
+            "color": "red",
+            "opacity": 7,
+            "elements": [
+                { "kind": "grid", "on": true, "style": "wavy", "cols": 400, "rows": -3 },
+                { "kind": "line", "on": "yes", "a": [5, -2], "b": ["x", 0.5] },
+                { "kind": "teapot", "on": true },
+                { "kind": "spiral", "on": true, "ratio": 99, "flipX": 1 },
+                { "kind": "ratio", "on": true, "ratio": "silver", "at": null, "from": "middle", "dir": "up" },
+                { "kind": "ellipse", "on": true, "c": [0.5], "rx": 0, "ry": 1e9 },
+                null,
+                "grid"
+            ]
+        }))
+        .unwrap();
+        assert_eq!(d.id, "");
+        assert_eq!(d.name.chars().count(), 40);
+        assert_eq!(d.color, DEFAULT_COLOR);
+        assert_eq!(d.opacity, 1.0);
+        let kinds: Vec<&str> = d.elements.iter().map(|e| e.kind_id()).collect();
+        assert_eq!(kinds, ["grid", "line", "spiral", "ratio", "ellipse"]);
+        assert!(d.elements[0].on && !d.elements[0].dashed);
+        assert_eq!(d.elements[0].kind, Kind::Grid { cols: 24, rows: 1 });
+        assert!(!d.elements[1].on);
+        assert_eq!(
+            d.elements[1].kind,
+            Kind::Line {
+                a: [1.0, 0.0],
+                b: [0.8, 0.5]
+            }
+        );
+        assert_eq!(
+            d.elements[2].kind,
+            Kind::Spiral {
+                ratio: 0.8,
+                flip_x: false,
+                flip_y: false
+            }
+        );
+        assert_eq!(
+            d.elements[3].kind,
+            Kind::Ratio {
+                ratio: "golden".into(),
+                at: 0.5,
+                from_end: false,
+                vertical: true
+            }
+        );
+        assert_eq!(
+            d.elements[4].kind,
+            Kind::Ellipse {
+                c: [0.5, 0.5],
+                rx: 0.01,
+                ry: 1.0,
+                circle: false
+            }
+        );
+        let many = read_def(&serde_json::json!({
+            "elements": vec![serde_json::json!({ "kind": "frame", "on": true }); 500]
+        }))
+        .unwrap();
+        assert_eq!(many.elements.len(), MAX_ELEMENTS);
+        assert!(read_def(&serde_json::json!({ "name": "no elements" })).is_none());
+        assert!(read_def(&serde_json::json!("grid")).is_none());
+        assert!(
+            !read_element(&serde_json::json!({ "kind": "grid" }))
+                .unwrap()
+                .on
+        );
+    }
+
+    #[test]
+    fn the_current_apps_files_read_and_ours_read_there() {
+        // as `compositionFile` writes it (JSON.stringify, a space of indent)
+        let theirs = r##"{
+ "kind": "krayumi-composition",
+ "version": 1,
+ "compositions": [
+  {
+   "name": "Test",
+   "color": "#3D6BFF",
+   "opacity": 0.5,
+   "elements": [
+    { "on": true, "style": "solid", "kind": "grid", "cols": 3, "rows": 3 },
+    { "on": true, "style": "dashed", "kind": "line", "a": [0.2, 0.8], "b": [0.8, 0.2] }
+   ]
+  },
+  {
+   "name": "Two",
+   "color": "#3d6bff",
+   "opacity": 0.5,
+   "elements": [
+    { "on": true, "style": "solid", "kind": "ellipse", "c": [0.5, 0.5], "rx": 0.3, "ry": 0.3, "circle": true },
+    { "on": false, "style": "solid", "kind": "ratio", "ratio": "third", "at": 0.5, "from": "end", "dir": "horizontal" },
+    { "on": true, "style": "solid", "kind": "spiral", "ratio": 0.6180339887498949, "flipX": true, "flipY": false }
+   ]
+  }
+ ]
+}"##;
+        let back = read_file(theirs);
+        assert_eq!(back.len(), 2);
+        assert_eq!(back[0].color, "#3d6bff");
+        assert!(back[0].elements[1].dashed);
+        assert_eq!(back[0].elements[1].kind, Element::new("line").kind);
+        assert_eq!(
+            back[1].elements[1],
+            Element {
+                on: false,
+                dashed: false,
+                kind: Kind::Ratio {
+                    ratio: "third".into(),
+                    at: 0.5,
+                    from_end: true,
+                    vertical: false
+                }
+            }
+        );
+        assert!(matches!(
+            back[1].elements[2].kind,
+            Kind::Spiral {
+                flip_x: true,
+                flip_y: false,
+                ..
+            }
+        ));
+        // ours, read as the current app reads it: the keys and values it looks for
+        let ours: serde_json::Value = serde_json::from_str(&file_text(&back)).unwrap();
+        assert_eq!(ours["kind"], "krayumi-composition");
+        assert_eq!(ours["version"], 1);
+        let el = &ours["compositions"][1]["elements"];
+        assert_eq!(el[1]["from"], "end");
+        assert_eq!(el[1]["dir"], "horizontal");
+        assert_eq!(el[1]["style"], "solid");
+        assert_eq!(el[1]["on"], false);
+        assert_eq!(el[2]["flipX"], true);
+        assert!(
+            ours["compositions"][0].get("id").is_none(),
+            "no ids in a file"
+        );
+        assert_eq!(read_file(&file_text(&back)), back);
+        // a single guide on its own reads too; odd files bring nothing
+        assert_eq!(
+            read_file(&write_def(&back[0], false).to_string()),
+            vec![back[0].clone()]
+        );
+        assert!(read_file(r#"{"compositions": [1, 2]}"#).is_empty());
+        assert_eq!(file_name("Hero / shot?"), "Hero shot.ppcomp.json");
+    }
 }

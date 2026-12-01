@@ -1575,8 +1575,12 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             match next.strip_prefix("custom:") {
                 Some(id) => {
                     if let Some(d) = mine.iter().find(|d| d.id == id) {
-                        tl.guides.composition.preset = "custom".into();
-                        tl.guides.composition.custom = Some(super::compose::write_def(d, true));
+                        // (not flipped, as the current app's `useOwn`)
+                        let c = &mut tl.guides.composition;
+                        c.preset = "custom".into();
+                        c.custom = Some(super::compose::write_def(d, true));
+                        c.flip_x = false;
+                        c.flip_y = false;
                     }
                 }
                 None => tl.guides.composition.preset = next.clone(),
