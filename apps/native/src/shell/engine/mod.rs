@@ -627,7 +627,7 @@ impl Engine {
                     && self.stroking.is_some()
                     && !self.shape.snapped =>
             {
-                self.snap_shape(s.tooling.shift)
+                self.snap_shape(s.tooling.shift, s.settings.shape_curve)
             }
             _ => false,
         };
@@ -953,10 +953,12 @@ impl Engine {
         }
     }
 
-    /// Snap shapes: the stroke so far, if it's clearly a line, polyline, triangle, rectangle,
-    /// circle or ellipse, is painted again as that clean shape (the hand-drawn one dropped),
-    /// at its average pressure; the pen's moves then change nothing until it lifts.
-    fn snap_shape(&mut self, perfect: bool) -> bool {
+    /// Snap shapes: the stroke so far, if it's clearly a line, polyline, curve, triangle,
+    /// rectangle, circle or ellipse, is painted again as that clean shape (the hand-drawn one
+    /// dropped), at its average pressure; the pen's moves then change nothing until it lifts.
+    /// `curved`: shapes with corners come out as a smooth curve through them (the current
+    /// app's "Curved").
+    fn snap_shape(&mut self, perfect: bool, curved: bool) -> bool {
         self.shape.rest = None;
         let pts: Vec<(f32, f32)> = self.shape.pts.iter().map(|p| (p.0, p.1)).collect();
         let Some(shape) = quickshape::recognise(&pts) else {
@@ -964,11 +966,38 @@ impl Engine {
         };
         let n = self.shape.pts.len().max(1) as f32;
         let pressure = self.shape.pts.iter().map(|p| p.2).sum::<f32>() / n;
-        // (Shift held: its perfect form, a circle, a square, an even triangle, a line at 15°)
         let mut edit = quickshape::editable(&shape, pressure);
+        if let quickshape::EditShape::Poly { pts, smooth, .. } = &mut edit
+            && curved
+            && pts.len() >= 3
+        {
+            *smooth = true;
+        }
+        // (Shift held: its perfect form, a circle, a square, an even triangle, a line at 15°)
         if perfect {
             edit = quickshape::perfect(&edit);
         }
+        self.paint_shape(edit)
+    }
+
+    /// Shift pressed or let go (the shell says when it changes, the pen maybe held still):
+    /// a stroke snapped to a shape and still held goes perfect, as the current app's. Whether
+    /// the picture changed.
+    pub fn shift_changed(&mut self, s: &mut State) -> bool {
+        if !s.tooling.shift || !self.shape.snapped || self.stroking.is_none() {
+            return false;
+        }
+        let Some(edit) = self.shape.edit.clone() else {
+            return false;
+        };
+        let perfect = quickshape::perfect(&edit);
+        perfect != edit && self.paint_shape(perfect)
+    }
+
+    /// The stroke under way painted again along `edit` (the hand-drawn one, or the shape it
+    /// snapped to before, dropped; the others in a session told so), at its pressure.
+    fn paint_shape(&mut self, edit: quickshape::EditShape) -> bool {
+        let pressure = quickshape::pressure(&edit);
         let path = quickshape::resample(&quickshape::shape_path(&edit), 3.0);
         self.shape.edit = Some(edit.clone());
         if let Some(r) = &mut self.lines.recording {
@@ -984,6 +1013,10 @@ impl Engine {
         {
             c.drop_dabs();
         }
+        // (the painter paints the shape: the dropped stroke's paint stays on the GPU until the
+        // next frame puts its tiles back as they were, and that would take the shape's with
+        // it, so that the stroke read back when the pen lifts would be blank)
+        self.painter.set_gpu_strokes(false);
         let again = match &mut self.lines.recording {
             Some(r) => {
                 r.stroke.pts.clear();
@@ -993,8 +1026,15 @@ impl Engine {
             None => self.painter.begin_stroke(),
         };
         if !again {
+            // (nothing to paint on: the stroke is over, as a lift would end it)
+            self.lines.recording = None;
+            self.strokelog.current = None;
+            self.together.live_out.end(true);
+            self.together.live_out.on = false;
             return true;
         }
+        // Draw together: the hand-drawn stroke dropped there too, the shape drawn instead
+        self.together.live_out.restart();
         self.gpu_stroke_failed = false;
         if let Some(c) = &mut self.strokelog.current {
             c.points.clear();
@@ -1003,6 +1043,7 @@ impl Engine {
         self.tap = None;
         for (x, y) in path {
             self.stroke_point(&b, x, y, pressure, (0.0, 0.0), 0.008);
+            self.together.live_out.point(x, y, pressure, 8.0);
         }
         self.stroking = Some(b);
         self.shape.snapped = true;

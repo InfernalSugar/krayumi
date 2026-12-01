@@ -1041,6 +1041,15 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
             kit::switch(f, "settings/quick-shape", r, &mut st.quick_shape);
         },
     );
+    kit::setting(
+        f,
+        "Curved shapes",
+        "Snapped shapes with corners come out as a smooth curve through them",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/shape-curve", r, &mut st.shape_curve);
+        },
+    );
 }
 
 // ---- Keyboard shortcuts ----

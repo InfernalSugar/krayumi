@@ -1,6 +1,8 @@
 //! QuickShape (as in Procreate; the current app's `quickshape.ts`): hold still at the end of
-//! a stroke and it becomes the clean shape it was trying to be: a line, polyline, triangle,
-//! rectangle, circle or ellipse. Plain geometry: path simplification and an ellipse fit.
+//! a stroke and it becomes the clean shape it was trying to be: a line, polyline, curve,
+//! triangle, rectangle, circle or ellipse. Plain geometry: path simplification and an
+//! ellipse fit. (An open stroke that bends smoothly is a curve through its simplified
+//! points, not a polyline of straight pieces; a loop drawn on past its start is a loop.)
 
 pub type Pt = (f32, f32);
 
@@ -9,6 +11,8 @@ pub type Pt = (f32, f32);
 pub enum Kind {
     Line,
     Polyline,
+    /// an open stroke bending smoothly: a smooth curve through `points`
+    Curve,
     Triangle,
     Rectangle,
     Circle,
@@ -149,6 +153,65 @@ fn ellipse(pts: &[Pt]) -> Option<Shape> {
     })
 }
 
+/// How far the points of `raw` are from the path `path`, on average.
+fn mean_dist(raw: &[Pt], path: &[Pt]) -> f32 {
+    raw.iter()
+        .map(|p| {
+            path.windows(2)
+                .map(|w| seg_dist(*p, w[0], w[1]))
+                .fold(f32::MAX, f32::min)
+        })
+        .sum::<f32>()
+        / raw.len() as f32
+}
+
+/// Points for a smooth curve along a stroke: `pieces` + 1 of them, evenly along it, the
+/// hand's wobble smoothed out (its ends where it ends).
+fn curve_points(raw: &[Pt], pieces: usize) -> Vec<Pt> {
+    let fine = resample(raw, (path_length(raw) / 200.0).max(0.5));
+    let m = fine.len();
+    let w = (m / 40).max(1);
+    let at = |i: usize| -> Pt {
+        if i == 0 || i == m - 1 {
+            return fine[i];
+        }
+        // (as far each way, so the ends aren't pulled in)
+        let w = w.min(i).min(m - 1 - i);
+        let s = &fine[i - w..=i + w];
+        let n = s.len() as f32;
+        (
+            s.iter().map(|p| p.0).sum::<f32>() / n,
+            s.iter().map(|p| p.1).sum::<f32>() / n,
+        )
+    };
+    (0..=pieces)
+        .map(|k| at(((k * (m - 1)) as f32 / pieces as f32).round() as usize))
+        .collect()
+}
+
+/// Where a stroke that goes round and on past its start ends as a loop: the point after it
+/// has gone round (2 × `diag` along its way) that comes back nearest its start, if within
+/// `near` and the stroke doesn't already end closer; otherwise its end (an index past it).
+fn loop_end(raw: &[Pt], near: f32, diag: f32) -> usize {
+    let first = raw[0];
+    let mut way = 0.0;
+    let mut best: Option<(usize, f32)> = None;
+    for i in 1..raw.len() {
+        way += dist(raw[i - 1], raw[i]);
+        if way <= 2.0 * diag {
+            continue;
+        }
+        let d = dist(first, raw[i]);
+        if d < near && best.is_none_or(|(_, b)| d < b) {
+            best = Some((i, d));
+        }
+    }
+    match best {
+        Some((i, d)) if d < dist(first, raw[raw.len() - 1]) && i + 1 >= 4 => i + 1,
+        _ => raw.len(),
+    }
+}
+
 /// The clean shape a stroke was trying to be, or None if it isn't clear.
 pub fn recognise(raw: &[Pt]) -> Option<Shape> {
     if raw.len() < 4 {
@@ -163,8 +226,14 @@ pub fn recognise(raw: &[Pt]) -> Option<Shape> {
     if len < 20.0 || diag < 12.0 {
         return None;
     }
+    let near = (0.18 * diag).max(12.0);
+    // a loop drawn on past where it began: the loop, up to where it came back nearest
+    let raw = &raw[..loop_end(raw, near, diag)];
+    let len = path_length(raw);
     let (first, last) = (raw[0], raw[raw.len() - 1]);
-    let closed = dist(first, last) < (0.18 * diag).max(12.0) && len > 2.2 * diag;
+    // (going round: an ellipse's way round is from 2 (a flat one) to 2.2 (a circle) times
+    // its box's diagonal; out and back along the same line is a line)
+    let closed = dist(first, last) < near && len > 2.0 * diag;
     let simple = simplify(raw, (0.06 * diag).max(3.0));
     if !closed {
         let dev = raw
@@ -177,18 +246,22 @@ pub fn recognise(raw: &[Pt]) -> Option<Shape> {
                 points: vec![first, last],
             });
         }
-        if simple.len() <= 6 {
-            let mean = raw
-                .iter()
-                .map(|p| {
-                    simple
-                        .windows(2)
-                        .map(|w| seg_dist(*p, w[0], w[1]))
-                        .fold(f32::MAX, f32::min)
-                })
-                .sum::<f32>()
-                / raw.len() as f32;
-            if mean < 0.035 * diag {
+        // (a curve may bend more often than a polyline turns)
+        if simple.len() <= 9 {
+            let poly = mean_dist(raw, &simple);
+            // (bending smoothly: a curve through the corners fits it better than straight
+            // pieces between them; with real corners it bulges off them)
+            if simple.len() >= 3 {
+                let points = curve_points(raw, ((simple.len() - 1) * 2).clamp(3, 8));
+                let c = mean_dist(raw, &curve_through(&points, false, 16));
+                if c < 0.035 * diag && c < 0.7 * poly {
+                    return Some(Shape {
+                        kind: Kind::Curve,
+                        points,
+                    });
+                }
+            }
+            if simple.len() <= 6 && poly < 0.035 * diag {
                 return Some(Shape {
                     kind: Kind::Polyline,
                     points: simple,
@@ -253,6 +326,7 @@ pub fn editable(s: &Shape, pressure: f32) -> EditShape {
         }
         _ => {
             let closed = matches!(s.kind, Kind::Triangle | Kind::Rectangle);
+            let smooth = s.kind == Kind::Curve;
             let pts = if closed {
                 &s.points[..s.points.len() - 1]
             } else {
@@ -262,7 +336,7 @@ pub fn editable(s: &Shape, pressure: f32) -> EditShape {
                 pts: pts.iter().map(|q| p(*q)).collect(),
                 closed,
                 pressure: pressure as f64,
-                smooth: false,
+                smooth,
             }
         }
     }
@@ -542,5 +616,168 @@ mod tests {
             })
             .collect();
         assert!(recognise(&scribble).is_none());
+    }
+
+    /// A hand's wobble on a path: up to `amt` px, varied with `seed`.
+    fn wobble(pts: Vec<Pt>, amt: f32, seed: f32) -> Vec<Pt> {
+        pts.into_iter()
+            .enumerate()
+            .map(|(i, (x, y))| {
+                let i = i as f32 + seed * 7.0;
+                (
+                    x + (i * 1.7).sin() * amt * 0.7 + (i * 0.37).sin() * amt * 0.3,
+                    y + (i * 2.3).cos() * amt * 0.7 + (i * 0.29).cos() * amt * 0.3,
+                )
+            })
+            .collect()
+    }
+
+    fn arc(c: Pt, r: f32, a0: f32, a1: f32, n: usize) -> Vec<Pt> {
+        (0..=n)
+            .map(|i| {
+                let t = a0 + (a1 - a0) * i as f32 / n as f32;
+                (c.0 + r * t.cos(), c.1 + r * t.sin())
+            })
+            .collect()
+    }
+
+    /// Straight pieces through `corners`, `n` points each.
+    fn path(corners: &[Pt], n: usize) -> Vec<Pt> {
+        let mut out = vec![corners[0]];
+        for w in corners.windows(2) {
+            for k in 1..=n {
+                let t = k as f32 / n as f32;
+                out.push((
+                    w[0].0 + (w[1].0 - w[0].0) * t,
+                    w[0].1 + (w[1].1 - w[0].1) * t,
+                ));
+            }
+        }
+        out
+    }
+
+    /// The most a snapped shape's path strays from where the stroke meant to go.
+    fn strays(s: &Shape, meant: &[Pt]) -> f32 {
+        let e = editable(s, 1.0);
+        let p = shape_path(&e);
+        meant
+            .iter()
+            .map(|q| {
+                p.windows(2)
+                    .map(|w| seg_dist(*q, w[0], w[1]))
+                    .fold(f32::MAX, f32::min)
+            })
+            .fold(0.0, f32::max)
+    }
+
+    /// The user's report: curves held still at their end came out as straight pieces. A
+    /// stroke that bends smoothly (an arc, a bow, an S) is a curve through its points; one
+    /// with corners stays straight pieces, a wobbly line a line.
+    #[test]
+    fn curves_snap_to_curves_and_corners_stay_corners() {
+        use std::f32::consts::PI;
+        for seed in [0.0, 1.0, 2.0] {
+            for amt in [1.0, 2.5] {
+                let curves: Vec<(&str, Vec<Pt>)> = vec![
+                    (
+                        "a quarter arc",
+                        arc((200.0, 200.0), 120.0, PI, 1.5 * PI, 60),
+                    ),
+                    ("a half arc", arc((200.0, 200.0), 120.0, PI, 2.0 * PI, 90)),
+                    (
+                        "three quarters",
+                        arc((200.0, 200.0), 120.0, 0.0, 1.5 * PI, 120),
+                    ),
+                    (
+                        "a bow",
+                        arc((200.0, 400.0), 300.0, -0.5 * PI - 0.5, -0.5 * PI + 0.5, 80),
+                    ),
+                    (
+                        "an S",
+                        (0..=100)
+                            .map(|i| {
+                                let u = i as f32 / 100.0;
+                                (u * 300.0, 150.0 + 50.0 * (u * 2.0 * PI).sin())
+                            })
+                            .collect(),
+                    ),
+                ];
+                for (name, meant) in curves {
+                    let s = recognise(&wobble(meant.clone(), amt, seed))
+                        .unwrap_or_else(|| panic!("{name} ({amt} px, {seed}): nothing"));
+                    assert_eq!(s.kind, Kind::Curve, "{name} ({amt} px, {seed})");
+                    let off = strays(&s, &meant);
+                    assert!(off < 12.0, "{name} ({amt} px, {seed}): {off:.1} px off");
+                    // (its editable form is smooth: drawn and kept as a curve)
+                    assert!(matches!(
+                        editable(&s, 1.0),
+                        EditShape::Poly { smooth: true, .. }
+                    ));
+                }
+                let zig = wobble(
+                    path(&[(10.0, 10.0), (150.0, 120.0), (300.0, 10.0)], 30),
+                    amt,
+                    seed,
+                );
+                let s = recognise(&zig).unwrap();
+                assert_eq!(s.kind, Kind::Polyline, "a zig-zag ({amt} px, {seed})");
+                assert_eq!(s.points.len(), 3);
+                let steps = wobble(
+                    path(
+                        &[(0.0, 0.0), (120.0, 0.0), (120.0, 100.0), (260.0, 100.0)],
+                        30,
+                    ),
+                    amt,
+                    seed,
+                );
+                assert_eq!(recognise(&steps).unwrap().kind, Kind::Polyline, "steps");
+                let line: Vec<Pt> = (0..=80)
+                    .map(|i| (i as f32 * 4.0, 100.0 + 3.0 * (i as f32 * 0.3).sin()))
+                    .collect();
+                assert_eq!(
+                    recognise(&wobble(line, amt, seed)).unwrap().kind,
+                    Kind::Line,
+                    "a wobbly line ({amt} px, {seed})"
+                );
+            }
+        }
+    }
+
+    /// Closed strokes as before (ellipses, circles), and a circle drawn on past where it
+    /// began is still a circle (the bit past the start dropped); one left a little open too.
+    #[test]
+    fn ellipses_and_loops_drawn_past_their_start() {
+        use std::f32::consts::PI;
+        for seed in [0.0, 1.0, 2.0] {
+            let ell: Vec<Pt> = arc((0.0, 0.0), 1.0, 0.0, 2.0 * PI, 80)
+                .into_iter()
+                .map(|(x, y)| (200.0 + x * 120.0, 200.0 + y * 60.0))
+                .collect();
+            let s = recognise(&wobble(ell, 2.0, seed)).unwrap();
+            assert_eq!(s.kind, Kind::Ellipse);
+            let w = s.points.iter().map(|p| p.0).fold(f32::MIN, f32::max)
+                - s.points.iter().map(|p| p.0).fold(f32::MAX, f32::min);
+            assert!((220.0..260.0).contains(&w), "about as wide: {w}");
+            for (name, turns) in [
+                ("past its start", 2.2),
+                ("on and on", 2.35),
+                ("left open", 1.85),
+            ] {
+                let s = recognise(&wobble(
+                    arc((200.0, 200.0), 80.0, 0.3, 0.3 + turns * PI, 90),
+                    2.0,
+                    seed,
+                ))
+                .unwrap_or_else(|| panic!("{name}: nothing"));
+                assert_eq!(s.kind, Kind::Circle, "{name}");
+                let c = s
+                    .points
+                    .iter()
+                    .fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
+                let n = s.points.len() as f32;
+                let r = dist((c.0 / n, c.1 / n), s.points[0]);
+                assert!((r - 80.0).abs() < 8.0, "{name}: radius {r}");
+            }
+        }
     }
 }
