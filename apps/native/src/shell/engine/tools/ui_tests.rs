@@ -1586,6 +1586,7 @@ fn the_quick_rings_halo_size_ring_and_recent_brushes() {
     let c = ring::middle(Rect::new(0.0, 0.0, W, H), at, n);
     sh.right_click(at);
     assert!(sh.ui.overlay_open());
+    sh.save("tools-quick-ring-e");
     // the halo: from red round to green (120°)
     let drag = |sh: &mut Shell, pts: &[(f32, f32)]| {
         sh.ui.pointer_moved(pts[0].0, pts[0].1);

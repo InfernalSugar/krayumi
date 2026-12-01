@@ -282,7 +282,7 @@ pub fn recent_brushes(s: &State) -> Vec<String> {
 /// colour with the brush's size round it (drag round it). `menu`: the canvas menu "More"
 /// opens.
 pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
-    use crate::shell::engine::brushes::{self as br, preview};
+    use crate::shell::engine::brushes as br;
     use crate::shell::tools::{hsv_to_rgb, rgb_to_hsv};
     let Some(at) = f.open_at(RING) else {
         return;
@@ -467,17 +467,47 @@ pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
                     .radius(CHIP)
                     .border(2.5, ring),
             );
-            if let Some(px) = preview::get(bid) {
-                let key = format!(
-                    "brush/{bid}@{}",
-                    if br::is_custom(bid) {
-                        br::mine::generation()
-                    } else {
-                        0
-                    }
-                );
-                let pr = r.inset(5.0);
-                f.picture_kept(&key, preview::SIDE, preview::SIDE, &px, pr);
+            // its stroke, drawn here (a picture squeezed into the chip looks pasted on): an
+            // S in the colour painted with, as thick and as strong as the brush paints
+            let rlog = br::natural_radius(bid).unwrap_or(1.0);
+            let width = (rlog.exp() * 0.9).clamp(1.6, 7.0);
+            let strength = br::parsed(bid)
+                .map_or(1.0, |b| b.get(hokusai::BrushSetting::Opaque).base_value)
+                .clamp(0.35, 1.0);
+            let ink = if s.colour[0] + s.colour[1] + s.colour[2] > 2.6 {
+                hex(0x16161A)
+            } else {
+                s.colour
+            };
+            // (its strength as the colour on the white chip: see-through pieces would bead
+            // where they overlap)
+            let mixc = |k: usize| 1.0 + (ink[k] - 1.0) * strength;
+            let col = [mixc(0), mixc(1), mixc(2), 1.0];
+            let pt_at = |u: f32| {
+                // (a cubic from lower left to upper right, bending down then up)
+                let (p0, p1, p2, p3) = ((-12.0, 5.0), (-5.0, -13.0), (4.0, 13.0), (12.0, -5.0));
+                let v = 1.0 - u;
+                let x = v * v * v * p0.0
+                    + 3.0 * v * v * u * p1.0
+                    + 3.0 * v * u * u * p2.0
+                    + u * u * u * p3.0;
+                let y = v * v * v * p0.1
+                    + 3.0 * v * v * u * p1.1
+                    + 3.0 * v * u * u * p2.1
+                    + u * u * u * p3.1;
+                (bx + x, by + y)
+            };
+            let steps = 18;
+            for q in 0..steps {
+                let (u0, u1) = (q as f32 / steps as f32, (q + 1) as f32 / steps as f32);
+                // (thinner at its ends, as a pressed stroke)
+                let taper = ((u0 + u1) / 2.0 * std::f32::consts::PI).sin().powf(0.6);
+                f.put(Quad::segment(
+                    pt_at(u0),
+                    pt_at(u1),
+                    (width * taper).max(1.0),
+                    col,
+                ));
             }
         }
         // the middle: the colour, the size round it
