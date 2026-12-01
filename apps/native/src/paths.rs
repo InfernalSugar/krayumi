@@ -43,9 +43,21 @@ fn override_home() -> Option<PathBuf> {
         Some(test_root())
     }
     #[cfg(not(test))]
-    std::env::var_os("KRAYUMI_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
+    {
+        let set = std::env::var_os("KRAYUMI_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
+        // (a test program cargo built, `target/…/deps/…`, with no home given: one of its
+        // own, never the person's settings and recent projects)
+        set.or_else(|| {
+            let exe = std::env::current_exe().ok()?;
+            let deps = exe.parent()?.file_name()? == "deps"
+                && exe
+                    .ancestors()
+                    .any(|a| a.file_name().is_some_and(|n| n == "target"));
+            deps.then(|| std::env::temp_dir().join(format!("krayumi-tests-{}", std::process::id())))
+        })
+    }
 }
 
 /// The folder a test process keeps its files in (and the checks' own folders under it),

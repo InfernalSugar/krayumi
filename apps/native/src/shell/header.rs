@@ -139,6 +139,9 @@ pub const VIEW_ITEMS: &[(&str, &str)] = &[
     ("Full screen", "F11"),
 ];
 
+/// How many recent files the File menu lists.
+pub const RECENT_IN_MENU: usize = 3;
+
 /// View's switch for the reference pictures (in whichever place they show).
 pub const REFERENCE_SHOWN: &str = "Reference pictures";
 /// View's switches for the bars (Settings' layout keeps them).
@@ -390,7 +393,8 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             if *text == "Open…" && !recent.is_empty() {
                 m.separator();
                 m.head("Recent");
-                for p in &recent {
+                // (the latest three: the start page lists more)
+                for p in recent.iter().take(RECENT_IN_MENU) {
                     let name = p
                         .file_stem()
                         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
