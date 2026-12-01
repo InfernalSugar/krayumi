@@ -1266,6 +1266,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
             } => {
                 if let Some(k) = &mut s.keymap {
                     k.set_mods(mods_depressed, mods_latched, mods_locked, group);
+                    s.input.push(InputEvent::Mods(k.mods()));
                 }
             }
             E::Key {

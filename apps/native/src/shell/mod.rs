@@ -677,6 +677,29 @@ enum Drag {
 const UNDO_HOLD_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
 const UNDO_HOLD_EVERY: std::time::Duration = std::time::Duration::from_millis(80);
 
+/// Shift, Alt and Ctrl held (in that order) after a key: a modifier's own key says it's down
+/// or up; any other key pressed says which are held (one let go while the window didn't have
+/// the keyboard, or whose release something else took, comes right again).
+fn held_after_key(
+    held: (bool, bool, bool),
+    name: &str,
+    pressed: bool,
+    mods: krayumi_window::Mods,
+) -> (bool, bool, bool) {
+    let (shift, alt, ctrl) = held;
+    if name.starts_with("Shift") {
+        (pressed, alt, ctrl)
+    } else if name.starts_with("Alt") {
+        (shift, pressed, ctrl)
+    } else if name.starts_with("Control") {
+        (shift, alt, pressed)
+    } else if pressed {
+        (mods.shift, mods.alt, mods.ctrl)
+    } else {
+        held
+    }
+}
+
 /// Whether a press on the canvas moves the view rather than using the tool.
 fn moves_view(s: &State, space: bool) -> bool {
     space || !engine::Engine::takes_canvas_input(s)
@@ -1372,7 +1395,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                         };
                                         let smp = sample(&s, x, y, pressure, tilt, p.time_ms);
                                         if phase == engine::Phase::Down {
-                                            (s.tooling.shift, s.tooling.alt) = (shift, alt);
+                                            (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
+                                                (shift, alt, ctrl);
                                         } else {
                                             // (Shift pressed during a stroke straightens it)
                                             s.tooling.shift = shift;
@@ -1423,19 +1447,20 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             // the modifiers held, before anything can take the key (Settings
                             // waiting for a shortcut took Shift's release, and Shift stayed
                             // held: every stroke a straight line from the last one)
-                            if k.name.starts_with("Shift") {
-                                shift = k.pressed;
-                            } else if k.name.starts_with("Alt") {
-                                alt = k.pressed;
-                                if !k.pressed {
-                                    undo_hold = None;
+                            (shift, alt, ctrl) =
+                                held_after_key((shift, alt, ctrl), &k.name, k.pressed, k.mods);
+                            if !alt {
+                                undo_hold = None;
+                            }
+                            // (Shift pressed or let go with the pen held still: the stroke
+                            // knows now, not at its next move; a snapped shape goes perfect)
+                            if s.tooling.shift != shift {
+                                s.tooling.shift = shift;
+                                if let Some(e) = &mut eng
+                                    && e.shift_changed(&mut s)
+                                {
+                                    dirty = true;
                                 }
-                            } else if k.name.starts_with("Control") {
-                                ctrl = k.pressed;
-                            } else if k.pressed {
-                                // (any other key says which are held: one let go while the
-                                // window didn't have the keyboard comes right again)
-                                (shift, alt, ctrl) = (k.mods.shift, k.mods.alt, k.mods.ctrl);
                             }
                             // Settings' shortcut being changed, and the keymap
                             match shortcuts::route(
@@ -1565,6 +1590,22 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             {
                                 s.project.note =
                                     "Drop a picture, a project or brush files here.".into();
+                            }
+                        }
+                        // the modifiers as the compositor has them (after a modifier key,
+                        // and on getting the keyboard back): the word that counts
+                        InputEvent::Mods(m) => {
+                            (shift, alt, ctrl) = (m.shift, m.alt, m.ctrl);
+                            if !alt {
+                                undo_hold = None;
+                            }
+                            if s.tooling.shift != shift {
+                                s.tooling.shift = shift;
+                                if let Some(e) = &mut eng
+                                    && e.shift_changed(&mut s)
+                                {
+                                    dirty = true;
+                                }
                             }
                         }
                         // the window lost the keyboard: keys let go elsewhere (Alt+Tab) never
@@ -2164,4 +2205,47 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         std::fs::write(path, json)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod held_keys_tests {
+    use super::held_after_key;
+    use krayumi_window::Mods;
+
+    fn mods(shift: bool, alt: bool, ctrl: bool) -> Mods {
+        Mods {
+            shift,
+            alt,
+            ctrl,
+            ..Default::default()
+        }
+    }
+
+    /// Shift, Alt and Ctrl held: their own keys say so; any other key pressed puts right one
+    /// whose release never came (let go in another window, or taken by Settings waiting for
+    /// a shortcut); a key let go says nothing.
+    #[test]
+    fn modifiers_held_come_right_again() {
+        let none = mods(false, false, false);
+        let mut held = (false, false, false);
+        held = held_after_key(held, "Shift_L", true, none);
+        assert_eq!(
+            held,
+            (true, false, false),
+            "(its own mods are from before it)"
+        );
+        held = held_after_key(held, "Alt_L", true, mods(true, false, false));
+        held = held_after_key(held, "Control_R", true, mods(true, true, false));
+        assert_eq!(held, (true, true, true));
+        held = held_after_key(held, "Shift_R", false, mods(true, true, true));
+        assert_eq!(held, (false, true, true));
+        // the releases of Alt and Ctrl lost: the next key says what's held
+        held = held_after_key(held, "b", false, none);
+        assert_eq!(held, (false, true, true), "a key let go says nothing");
+        held = held_after_key(held, "b", true, none);
+        assert_eq!(held, (false, false, false));
+        // Shift held while a key is pressed: Shift held
+        held = held_after_key(held, "z", true, mods(true, false, false));
+        assert_eq!(held, (true, false, false));
+    }
 }
