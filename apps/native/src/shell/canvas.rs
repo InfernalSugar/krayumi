@@ -630,6 +630,7 @@ pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
         "Reset view" | "Fit to window" => s.view.reset(card),
         "Actual size" => s.view.set_zoom(card, 1.0),
         "Flip view" => s.view.flip_view(card),
+        crate::shell::header::REFERENCE_SHOWN => crate::shell::refs::toggle(s),
         // how the canvas looks for checking light and dark (only on screen)
         "Grayscale view" => s.look.grey = !s.look.grey,
         "Notan view" => s.look.next_notan(),

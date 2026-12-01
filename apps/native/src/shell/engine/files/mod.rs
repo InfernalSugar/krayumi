@@ -1780,7 +1780,13 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                     .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                 match std::fs::read(&p) {
                     Ok(bytes) => match s.tooling.refs.add(&name, bytes) {
-                        Ok(()) => s.project.unsaved = true,
+                        Ok(()) => {
+                            s.project.unsaved = true;
+                            // (it shows, wherever it shows: the current app's import)
+                            if !s.settings.reference.shown {
+                                crate::shell::refs::toggle(s);
+                            }
+                        }
                         Err(why) => s.project.note = why,
                     },
                     Err(err) => s.project.note = format!("Couldn’t read {name}: {err}"),

@@ -87,6 +87,7 @@ pub const VIEW_ITEMS: &[(&str, &str)] = &[
     ("", ""),
     ("Onion skin", "O"),
     ("Rulers", ""),
+    (REFERENCE_SHOWN, "Alt+R"),
     ("", ""),
     (PANEL_SHOWN, ""),
     (TIMELINE_SHOWN, ""),
@@ -94,6 +95,8 @@ pub const VIEW_ITEMS: &[(&str, &str)] = &[
     ("Full screen", "F11"),
 ];
 
+/// View's switch for the reference pictures (in whichever place they show).
+pub const REFERENCE_SHOWN: &str = "Reference pictures";
 /// View's switches for the bars (Settings' layout keeps them).
 pub const PANEL_SHOWN: &str = "Panel";
 pub const TIMELINE_SHOWN: &str = "Timeline";
@@ -379,6 +382,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     }
     let onion = s.onion;
     let rulers = s.settings.rulers;
+    let reference = s.settings.reference.shown;
     let lay = s.settings.layout;
     let picked = f.menu(VIEW_MENU, |m| {
         for (text, hint) in VIEW_ITEMS {
@@ -388,6 +392,8 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
                 m.item(text, if onion { "✓" } else { "" });
             } else if *text == "Rulers" {
                 m.item(text, if rulers { "✓" } else { "" });
+            } else if *text == REFERENCE_SHOWN {
+                m.item(text, if reference { "✓ Alt+R" } else { "Alt+R" });
             } else if [PANEL_SHOWN, TIMELINE_SHOWN, TOOLS_SHOWN].contains(text) {
                 let on = match *text {
                     PANEL_SHOWN => lay.dock,
@@ -403,6 +409,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     match picked.as_deref() {
         Some("Onion skin") => s.onion = !s.onion,
         Some("Rulers") => s.settings.rulers = !s.settings.rulers,
+        Some(REFERENCE_SHOWN) => crate::shell::refs::toggle(s),
         Some(PANEL_SHOWN) => s.settings.layout.dock = !s.settings.layout.dock,
         Some(TIMELINE_SHOWN) => s.settings.layout.bottom = !s.settings.layout.bottom,
         Some(TOOLS_SHOWN) => s.settings.layout.rail = !s.settings.layout.rail,

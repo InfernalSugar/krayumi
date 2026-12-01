@@ -493,14 +493,22 @@ pub fn mirror_tick(e: &mut crate::shell::engine::Engine, s: &mut State) {
 
 /// The places the reference shows (the current app's `REF_PLACES`): its id, name, note.
 pub const PLACES: [(&str, &str); 3] =
-    [("corner", "Panel"), ("side", "Beside"), ("float", "Window")];
+    [("corner", "Corner"), ("side", "Side"), ("float", "Pop out")];
 
-/// Alt+R with the reference beside the canvas or in its own window: shows or hides it
-/// (wherever the keyboard is, the panel there or not; in the panel, the panel's Alt+R
-/// goes to its tab).
+/// Shows or hides the reference, wherever it shows (the current app's `showReference`); in
+/// the corner, the side panel opens with it.
+pub fn toggle(s: &mut State) {
+    let l = &mut s.settings.reference;
+    l.shown = !l.shown;
+    if l.shown && l.place == "corner" {
+        s.settings.layout.dock = true;
+    }
+}
+
+/// Alt+R: the reference shown or hidden, in whichever place it shows.
 pub fn alt_r(f: &mut Frame, s: &mut State) {
-    if !f.typing() && s.settings.reference.place != "corner" && f.take_alt_key("r") {
-        s.settings.reference.shown = !s.settings.reference.shown;
+    if !f.typing() && f.take_alt_key("r") {
+        toggle(s);
     }
 }
 
@@ -508,11 +516,11 @@ pub fn alt_r(f: &mut Frame, s: &mut State) {
 /// `REF_SPLIT_MIN` and `REF_SPLIT_MAX`).
 pub const SPLIT: (f32, f32) = (0.15, 0.75);
 
-/// The canvas's area with the reference beside it (Settings' place "side", shown, with a
-/// picture): the canvas's part and the reference's.
+/// The canvas's area with the reference beside it (Settings' place "side", shown; with no
+/// picture yet too, to add one there): the canvas's part and the reference's.
 pub fn split_canvas(r: Rect, s: &State) -> (Rect, Option<Rect>) {
     let l = &s.settings.reference;
-    if l.place != "side" || !l.shown || s.tooling.refs.pics.is_empty() {
+    if l.place != "side" || !l.shown {
         return (r, None);
     }
     let w = (r.w * l.split.clamp(SPLIT.0, SPLIT.1)).round();
@@ -550,7 +558,7 @@ pub fn side(f: &mut Frame, r: Rect, canvas_area: Rect, s: &mut State) {
 }
 
 /// The smallest the reference's own window goes (its buttons, a picture and its tools fit).
-const FLOAT_MIN: (f32, f32) = (280.0, 330.0);
+const FLOAT_MIN: (f32, f32) = (280.0, 380.0);
 
 /// The reference in a window of its own over everything: its title bar moves it, its corner
 /// sizes it.
@@ -582,24 +590,13 @@ pub fn float_window(f: &mut Frame, win: Rect, s: &mut State) {
                 .border(1.0, t.line),
         );
         // the title bar: moves it
-        let bar = Rect::new(r.x, r.y, r.w - 44.0, 36.0);
+        let bar = Rect::new(r.x, r.y, r.w, 36.0);
         let l = f.lay_out("Reference", &Style::body(13.0, t.ink).weight(700), None);
         f.put_text(&l, r.x + 16.0, r.y + 10.0);
         let res = f.interact(krayumi_ui::ui::id("refs/float-bar"), bar);
         let ptr = f.pointer();
         if res.held {
             moved = Some((ptr.x, ptr.y));
-        }
-        // close: hides it (Alt+R shows it again)
-        if kit::pill(
-            f,
-            "refs/float-close",
-            Rect::new(r.right() - 40.0, r.y + 4.0, 32.0, 28.0),
-            "×",
-            Kind::Ghost,
-            true,
-        ) {
-            s.settings.reference.shown = false;
         }
         // the corner: sizes it
         let corner = Rect::new(r.right() - 18.0, r.bottom() - 18.0, 18.0, 18.0);
@@ -633,45 +630,18 @@ pub fn float_window(f: &mut Frame, win: Rect, s: &mut State) {
     }
 }
 
-/// The Reference tab: where it shows, and in the panel (the corner) the picture itself.
-pub fn panel(f: &mut Frame, body: Rect, s: &mut State) {
+/// How tall the reference is at the top of the side panel ("corner"): the picture at most
+/// 40 % of the window's height (the current app's), its buttons and tools round it, never
+/// more than three fifths of the panel.
+pub fn corner_height(win_h: f32, panel_h: f32) -> f32 {
+    (win_h * 0.4 + 190.0).min(panel_h * 0.6).max(0.0)
+}
+
+/// The reference at the top of the side panel ("corner"), above its tabs.
+pub fn corner(f: &mut Frame, r: Rect, s: &mut State) {
     let t = f.theme();
-    let names: Vec<&str> = PLACES.iter().map(|p| p.1).collect();
-    let mut i = PLACES
-        .iter()
-        .position(|p| p.0 == s.settings.reference.place)
-        .unwrap_or(0);
-    f.row_in(Rect::new(body.x, body.y, body.w, 36.0), 0.0, |f| {
-        if f.tabs("refs/place", &names, &mut i).changed {
-            s.settings.reference.place = PLACES[i].0.into();
-            s.settings.reference.shown = true;
-        }
-    });
-    let rest = Rect::new(body.x, body.y + 46.0, body.w, (body.h - 46.0).max(0.0));
-    if PLACES[i].0 == "corner" {
-        viewer(f, rest, s, "panel");
-        return;
-    }
-    let shown = s.settings.reference.shown;
-    let text = if PLACES[i].0 == "side" {
-        "The reference shows beside the canvas: drag its edge to size it."
-    } else {
-        "The reference shows in a window of its own: drag its top to move it, its corner to size it."
-    };
-    let l = f.lay_out(text, &Style::body(13.0, alpha(t.ink, 0.6)), Some(rest.w));
-    f.put_text(&l, rest.x, rest.y);
-    let label = if shown { "Hide it" } else { "Show it" };
-    let w = kit::pill_width(f, label);
-    if kit::pill(
-        f,
-        "refs/show",
-        Rect::new(rest.x, rest.y + l.height + 12.0, w, 36.0),
-        label,
-        Kind::Secondary,
-        true,
-    ) {
-        s.settings.reference.shown = !shown;
-    }
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.ink, 0.03)).radius(18.0));
+    viewer(f, r.inset(12.0), s, "panel");
 }
 
 /// The viewer: its buttons, the picture with its own view (wheel zooms, drag pans, a click
@@ -680,6 +650,37 @@ fn viewer(f: &mut Frame, body: Rect, s: &mut State, at: &str) {
     let t = f.theme();
     let id = |n: &str| format!("refs/{at}/{n}");
     s.tooling.refs.showing = true;
+    // where it shows (in the panel, beside the canvas, a window of its own), and hiding it
+    let names: Vec<&str> = PLACES.iter().map(|p| p.1).collect();
+    let mut pi = PLACES
+        .iter()
+        .position(|p| p.0 == s.settings.reference.place)
+        .unwrap_or(0);
+    let hide_w = 36.0;
+    let mut hide = false;
+    f.row_in(
+        Rect::new(body.x, body.y, (body.w - hide_w - 8.0).max(0.0), 32.0),
+        0.0,
+        |f| {
+            if f.tabs(&id("place"), &names, &mut pi).changed {
+                s.settings.reference.place = PLACES[pi].0.into();
+                if PLACES[pi].0 == "corner" {
+                    s.settings.layout.dock = true;
+                }
+            }
+        },
+    );
+    let hide_r = Rect::new(body.right() - hide_w, body.y, hide_w, 32.0);
+    #[cfg(test)]
+    s.panel.hits.push((id("hide"), hide_r));
+    if kit::pill(f, &id("hide"), hide_r, "×", Kind::Ghost, true) {
+        hide = true;
+    }
+    if hide {
+        s.settings.reference.shown = false;
+        return;
+    }
+    let body = Rect::new(body.x, body.y + 40.0, body.w, (body.h - 40.0).max(0.0));
     // the buttons, at the top (on as many rows as the width takes)
     let has = !s.tooling.refs.pics.is_empty();
     let top: &[(&str, &str)] = if has {

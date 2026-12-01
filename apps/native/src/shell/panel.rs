@@ -68,8 +68,6 @@ pub struct PanelState {
     pub opacity: f32,
     /// the brush library's picker (`shell/brushes_ui.rs`)
     pub picker: crate::shell::brushes_ui::Picker,
-    /// the tab Alt+R goes back to from the Reference tab
-    pub before_reference: usize,
     /// the hex field's text (the colour's own while it isn't being typed in)
     pub hex: String,
     /// a drag on the panel's or the timeline's edge: where it began, and the size then
@@ -124,7 +122,6 @@ impl Default for PanelState {
         PanelState {
             opacity: 100.0,
             picker: Default::default(),
-            before_reference: 0,
             hex: String::new(),
             edge: None,
             // the coral of the design's field
@@ -165,8 +162,6 @@ pub enum Content {
     Notes,
     /// the exposure sheet
     Sheet,
-    /// the reference pictures
-    Reference,
     /// every step, to go back to
     History,
 }
@@ -202,7 +197,6 @@ pub fn tabs_for(w: Workspace) -> &'static [(&'static str, Content)] {
             ("Brushes", Content::Brushes),
             ("Colour", Content::Colour),
             ("Layer", Content::Layers),
-            ("Reference", Content::Reference),
             ("History", Content::History),
         ],
         Workspace::Animate => &[
@@ -210,14 +204,12 @@ pub fn tabs_for(w: Workspace) -> &'static [(&'static str, Content)] {
             ("Brushes", Content::Brushes),
             ("Layer", Content::Layers),
             ("Sheet", Content::Sheet),
-            ("Reference", Content::Reference),
             ("History", Content::History),
         ],
         Workspace::Colour => &[
             ("Colour", Content::Colour),
             ("Brushes", Content::Brushes),
             ("Layer", Content::Layers),
-            ("Reference", Content::Reference),
             ("History", Content::History),
         ],
         Workspace::Review => &[],
@@ -234,8 +226,9 @@ pub fn content(s: &State) -> Content {
 }
 
 pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
+    // (the reference beside the canvas is drawn before the panel: its own are kept)
     #[cfg(test)]
-    s.panel.hits.clear();
+    s.panel.hits.retain(|(n, _)| n.starts_with("refs/side/"));
     // (the panel is built at the top level: what's left of it is the window)
     s.panel.screen = f.remaining();
     let t = f.theme();
@@ -243,19 +236,12 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     let inner = r.inset(PAD);
     let mut y = inner.y;
     let tabs = tabs_for(s.workspace);
-    // Alt+R: the Reference tab, or back to the one before it (beside the canvas or in its
-    // own window, the shell shows or hides it: [`crate::shell::refs::alt_r`])
-    if !f.typing()
-        && f.take_alt_key("r")
-        && let Some(i) = tabs.iter().position(|t| t.1 == Content::Reference)
-    {
-        let ws = s.workspace.index();
-        if s.panel_tab[ws] == i {
-            s.panel_tab[ws] = s.panel.before_reference.min(tabs.len() - 1);
-        } else {
-            s.panel.before_reference = s.panel_tab[ws];
-            s.panel_tab[ws] = i;
-        }
+    // the reference at the top, above the tabs ("corner": the current app's dock top)
+    let refs = &s.settings.reference;
+    if refs.shown && refs.place == "corner" {
+        let h = crate::shell::refs::corner_height(s.panel.screen.h, inner.h);
+        crate::shell::refs::corner(f, Rect::new(inner.x, y, inner.w, h), s);
+        y += h + GAP;
     }
     if !tabs.is_empty() {
         let ws = s.workspace.index();
@@ -272,7 +258,6 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         Content::Layers => layers(f, body, s),
         Content::Notes => notes(f, body, s),
         Content::Sheet => sheet(f, body, s),
-        Content::Reference => crate::shell::refs::panel(f, body, s),
         Content::History => crate::shell::history_ui::panel(f, body, s),
     }
     menus(f, s);
@@ -3146,22 +3131,15 @@ mod tests {
         let names = |w| tabs_for(w).iter().map(|t| t.0).collect::<Vec<_>>();
         assert_eq!(
             names(Workspace::Draw),
-            ["Brushes", "Colour", "Layer", "Reference", "History"]
+            ["Brushes", "Colour", "Layer", "History"]
         );
         assert_eq!(
             names(Workspace::Animate),
-            [
-                "Colour",
-                "Brushes",
-                "Layer",
-                "Sheet",
-                "Reference",
-                "History"
-            ]
+            ["Colour", "Brushes", "Layer", "Sheet", "History"]
         );
         assert_eq!(
             names(Workspace::Colour),
-            ["Colour", "Brushes", "Layer", "Reference", "History"]
+            ["Colour", "Brushes", "Layer", "History"]
         );
         assert!(names(Workspace::Review).is_empty());
         let mut s = State::demo();

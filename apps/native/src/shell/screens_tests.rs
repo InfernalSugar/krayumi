@@ -456,18 +456,19 @@ fn shortcuts_change_in_settings_and_then_work() {
     assert!(a.s.view.angle > 0.1, "{}", a.s.view.angle);
     a.press("5", false, false, false);
     assert!(a.s.view.angle.abs() < 1e-3 || (a.s.view.angle - std::f32::consts::TAU).abs() < 1e-3);
-    // Shift+O pins the frame; Alt+R shows the Reference tab and back
+    // Shift+O pins the frame; Alt+R shows the reference (in the corner: the top of the
+    // side panel, the panel's tab as it was) and hides it
     a.press("o", false, true, false);
     assert!(a.s.pins.contains(&a.s.frame));
     let ws = a.s.workspace.index();
     let before = a.s.panel_tab[ws];
+    a.s.settings.reference.place = "corner".into();
     a.press("r", false, false, true);
-    assert_eq!(
-        crate::shell::panel::content(&a.s),
-        crate::shell::panel::Content::Reference
-    );
-    a.press("r", false, false, true);
+    assert!(a.s.settings.reference.shown);
+    assert!(a.s.settings.layout.dock, "the side panel shows it");
     assert_eq!(a.s.panel_tab[ws], before);
+    a.press("r", false, false, true);
+    assert!(!a.s.settings.reference.shown);
     // Shift+ a tool's letter is the shortcut's, not the tool's: Shift+M a marker
     let tool = a.s.tool;
     a.press("M", false, true, false);

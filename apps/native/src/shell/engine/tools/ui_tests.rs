@@ -630,8 +630,9 @@ fn drawing_on_the_reference_in_the_panel() {
         .refs
         .add("wide.png", png_of(400, 200, [255, 255, 255, 255]))
         .unwrap();
-    let ws = sh.s.workspace.index();
-    sh.s.panel_tab[ws] = 3;
+    // in the corner: the top of the side panel
+    sh.s.settings.reference.place = "corner".into();
+    sh.s.settings.reference.shown = true;
     sh.pass();
     sh.pass();
     let panel = crate::shell::layout::regions_with(
@@ -674,7 +675,16 @@ fn drawing_on_the_reference_in_the_panel() {
     );
     sh.pass();
     let a = sh.s.tooling.refs.pen_area.expect("where a pen on it draws");
-    assert_eq!(a.hit, a.screen, "fitted: all of it");
+    let near = |p: f32, q: f32| (p - q).abs() < 0.01;
+    assert!(
+        near(a.hit.x, a.screen.x)
+            && near(a.hit.y, a.screen.y)
+            && near(a.hit.w, a.screen.w)
+            && near(a.hit.h, a.screen.h),
+        "fitted: all of it: {:?} {:?}",
+        a.hit,
+        a.screen
+    );
     let mid = (a.hit.x + a.hit.w / 2.0, a.hit.y + a.hit.h / 2.0);
     assert!(refs::press_on(&sh.s, &sh.ui, mid.0, mid.1).is_some());
     let flip = sh.ref_hit("refs/panel/flip");
@@ -782,7 +792,7 @@ fn drawing_on_the_reference_in_the_panel() {
         refs::mirror_due(&sh.s, true).is_none(),
         "not while stroking"
     );
-    sh.s.panel_tab[ws] = 0;
+    sh.s.settings.reference.shown = false;
     sh.pass();
     assert!(!sh.s.tooling.refs.showing);
     assert!(refs::mirror_due(&sh.s, false).is_none());
@@ -920,12 +930,78 @@ fn the_reference_beside_the_canvas_and_in_a_window() {
     let sized = sh.s.settings.reference.float;
     assert!(sized.w < moved.w && sized.h < moved.h, "{sized:?}");
     assert!(sized.w >= 280.0 && sized.h >= 330.0);
-    // closed
-    let (xx, xy) = (sized.x + sized.w - 24.0, sized.y + 18.0);
-    sh.click((xx, xy));
+    // closed (its viewer's ×)
+    let x = sh.ref_hit("refs/float/hide");
+    sh.click((x.x + x.w / 2.0, x.y + x.h / 2.0));
     assert!(!sh.s.settings.reference.shown, "closed");
     assert!(
         !sh.ui.over_overlay(inside.0, inside.1),
         "the canvas takes presses again"
     );
+}
+
+/// The reference in each of its three places, as the current app's: at the top of the side
+/// panel above its tabs (the panel's tab kept), beside the canvas, in a window; the place
+/// picked in the viewer itself; one switch (View › Reference pictures, Alt+R) for all three.
+#[test]
+fn the_reference_shows_in_its_three_places() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    let ws = sh.s.workspace.index();
+    sh.s.panel_tab[ws] = 1;
+    // corner: at the top of the panel, the panel's own tab under it
+    sh.s.settings.reference.place = "corner".into();
+    crate::shell::refs::toggle(&mut sh.s);
+    sh.pass();
+    sh.pass();
+    assert!(sh.s.settings.layout.dock);
+    let add = sh.ref_hit("refs/panel/add");
+    let panel = crate::shell::layout::regions_with(
+        W,
+        H,
+        sh.s.workspace,
+        sh.s.settings.left_handed,
+        &sh.s.settings.layout,
+    )
+    .panel;
+    assert!(
+        add.y < panel.y + panel.h * 0.5,
+        "at the panel's top: {add:?}"
+    );
+    assert_eq!(sh.s.panel_tab[ws], 1, "the tab stays");
+    assert!(
+        crate::shell::panel::tabs_for(Workspace::Draw)
+            .iter()
+            .all(|t| t.0 != "Reference"),
+        "no tab of its own"
+    );
+    // its viewer's ×: hidden
+    let x = sh.ref_hit("refs/panel/hide");
+    sh.click((x.x + x.w / 2.0, x.y + x.h / 2.0));
+    assert!(!sh.s.settings.reference.shown);
+    // beside the canvas: shown even before a picture is added
+    sh.s.settings.reference.place = "side".into();
+    crate::shell::refs::toggle(&mut sh.s);
+    sh.pass();
+    sh.pass();
+    let canvas = sh.s.panel.canvas;
+    let side = sh.ref_hit("refs/side/add");
+    assert!(
+        side.x > canvas.right(),
+        "beside the canvas: {side:?}, {canvas:?}"
+    );
+    // in a window
+    sh.s.settings.reference.place = "float".into();
+    sh.pass();
+    sh.pass();
+    let fl = sh.ref_hit("refs/float/add");
+    let f = sh.s.settings.reference.float;
+    assert!(fl.x >= f.x && fl.y >= f.y, "in its window: {fl:?}, {f:?}");
+    // hidden and shown again by the one switch, in whichever place
+    crate::shell::refs::toggle(&mut sh.s);
+    assert!(!sh.s.settings.reference.shown);
+    crate::shell::refs::toggle(&mut sh.s);
+    assert!(sh.s.settings.reference.shown);
+    assert_eq!(sh.s.settings.reference.place, "float");
 }

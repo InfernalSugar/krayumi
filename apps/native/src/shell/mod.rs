@@ -154,6 +154,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     }
     // (where a pen on the reference draws: the viewer says, if it shows this pass)
     s.tooling.refs.pen_area = None;
+    #[cfg(test)]
+    s.panel.hits.retain(|(n, _)| !n.starts_with("refs/side/"));
     s.tooling.refs.showing = false;
     refs::alt_r(f, s);
     // the reference beside the canvas takes part of its area
