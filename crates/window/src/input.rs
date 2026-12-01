@@ -376,6 +376,9 @@ pub enum InputEvent {
     Pen(PenEvent),
     /// the window gained (true) or lost the keyboard
     Focus(bool),
+    /// the modifiers held now, as the compositor says (after a modifier key, and when the
+    /// window gains the keyboard: keys let go elsewhere come right here)
+    Mods(Mods),
     /// keys held repeat at `rate` a second after `delay_ms` (rate 0: no repeating)
     KeyRepeat {
         rate: i32,

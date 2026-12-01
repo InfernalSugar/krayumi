@@ -236,6 +236,9 @@ pub struct Settings {
     /// holding the pen still at the end of a stroke snaps it to the shape it was trying to
     /// be (a line, a circle, a rectangle…: the current app's Snap shapes)
     pub quick_shape: bool,
+    /// snapped shapes with corners come out as a smooth curve through them (the current
+    /// app's Edit shape › Curved, kept for the next shapes)
+    pub shape_curve: bool,
     /// a brush stroke that ends where it began fills inside with its colour (the current
     /// app's Close & fill)
     pub close_fill: bool,
@@ -364,6 +367,7 @@ impl Default for Settings {
             editable_strokes: 200,
             hold_to_move: true,
             quick_shape: true,
+            shape_curve: false,
             close_fill: false,
             ink_snap: false,
             undo_steps: 60,

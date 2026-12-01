@@ -1190,3 +1190,178 @@ fn a_picked_stroke_stays_picked_and_its_points_drag() {
     assert!(e.is_stroking(), "the brush paints");
     e.pointer(&mut s, Phase::Up, at(500.0, 400.0, 1210));
 }
+
+/// Shift pressed during a stroke the GPU is painting (a frame every few points, so it has
+/// shown the wobble): the stroke goes straight from where it began, nothing of the wobble
+/// left in the painter or on the GPU's picture; one step. Returns the painter's tiles.
+fn straightened(gpu: Option<&Rc<Gpu>>) -> Tiles {
+    hokusai::brushmodes::reset_get_color_rng();
+    let (mut e, mut s) = engine(gpu);
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.set_brush_px(6.0);
+    s.settings.quick_shape = false;
+    s.settings.hold_to_move = false;
+    s.view.zoom = 1.0;
+    let steps = e.painter.history_steps().0.len();
+    let press = |e: &mut Engine, s: &mut State, phase: Phase, x: f32, y: f32, ms: u32| {
+        let p = Sample {
+            x,
+            y,
+            pressure: 0.8,
+            tilt: (0.0, 0.0),
+            ms,
+        };
+        e.pointer(s, phase, p);
+    };
+    press(&mut e, &mut s, Phase::Down, 100.0, 300.0, 0);
+    for i in 1..=40u32 {
+        let (x, y) = (
+            100.0 + i as f32 * 4.0,
+            300.0 + 60.0 * (i as f32 / 6.0).sin(),
+        );
+        press(&mut e, &mut s, Phase::Move, x, y, i * 5);
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    s.tooling.shift = true;
+    for i in 41..=200u32 {
+        press(
+            &mut e,
+            &mut s,
+            Phase::Move,
+            100.0 + i as f32 * 4.0,
+            310.0,
+            i * 5,
+        );
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    press(&mut e, &mut s, Phase::Up, 900.0, 310.0, 1005);
+    s.tooling.shift = false;
+    frame(&mut e, &s);
+    frame(&mut e, &s);
+    assert_eq!(e.painter.history_steps().0.len(), steps + 1, "one step");
+    assert!(ink_rows_from(&e, 297, 303, 300) > 500, "the straight line");
+    let wobble = ink_rows_from(&e, 315, 365, 0) + ink_rows_from(&e, 235, 285, 0);
+    assert_eq!(wobble, 0, "nothing of the wobble in the painter");
+    if let (Some(g), Some(link)) = (gpu, e.gpu_link.clone()) {
+        let gp = link
+            .comp
+            .borrow_mut()
+            .as_mut()
+            .unwrap()
+            .read_back(g)
+            .unwrap();
+        let dark = |y0: u32, y1: u32| {
+            (y0..y1)
+                .flat_map(|y| (100..300u32).map(move |x| (y * W + x) as usize * 4))
+                .filter(|&i| gp[i] < 200)
+                .count()
+        };
+        assert_eq!(
+            dark(315, 365) + dark(235, 285),
+            0,
+            "nor on the GPU's picture"
+        );
+        assert!(dark(297, 304) > 100, "the line shows there");
+    }
+    tiles(&e)
+}
+
+#[test]
+fn shift_during_a_stroke_on_the_gpu_straightens_it_as_on_the_cpu() {
+    let cpu = straightened(None);
+    let Some(g) = gpu() else { return };
+    let gp = straightened(Some(&g));
+    let (most, over, painted) = apart(&cpu, &gp);
+    eprintln!(
+        "straightened: {painted} px painted, {over} off by more than a level, at most {most}"
+    );
+    assert!(over * 1000 <= painted, "{over} of {painted} pixels differ");
+}
+
+/// Snap shapes with the GPU painting: a loop wobbling 12 px either way, held still at its
+/// end, becomes a clean circle on the GPU's picture as in the painter (nothing of the
+/// wobble left on either). (The shape was lost: painted on the GPU after the dropped
+/// stroke's dabs, the next frame put the tiles back as they were, and the pen lifting read
+/// them back blank.)
+#[test]
+fn a_loop_snapped_on_the_gpu_leaves_nothing_of_the_wobble() {
+    let Some(g) = gpu() else { return };
+    let (mut e, mut s) = engine(Some(&g));
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.set_brush_px(4.0);
+    s.settings.quick_shape = true;
+    s.settings.hold_to_move = false;
+    s.view.zoom = 1.0;
+    let (cx, cy, r) = (500.0f32, 300.0f32, 150.0f32);
+    let at = |i: u32| {
+        let t = i as f32 / 120.0 * std::f32::consts::TAU;
+        let rr = r + (t * 9.0).sin() * 12.0;
+        Sample {
+            x: cx + rr * t.cos(),
+            y: cy + rr * t.sin(),
+            pressure: 0.8,
+            tilt: (0.0, 0.0),
+            ms: i * 5,
+        }
+    };
+    e.pointer(&mut s, Phase::Down, at(0));
+    for i in 1..=120u32 {
+        e.pointer(&mut s, Phase::Move, at(i));
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    frame(&mut e, &s);
+    e.pointer(&mut s, Phase::Up, at(120));
+    frame(&mut e, &s);
+    frame(&mut e, &s);
+    let gp = e
+        .gpu_link
+        .clone()
+        .unwrap()
+        .comp
+        .borrow_mut()
+        .as_mut()
+        .unwrap()
+        .read_back(&g)
+        .unwrap();
+    let l = e.painter.active_layer();
+    let (mut screen, mut painter, mut ring) = (0, 0, 0);
+    for y in 100..500u32 {
+        for x in 300..700u32 {
+            let d = (x as f32 - cx).hypot(y as f32 - cy) - r;
+            let dark = gp[(y * W + x) as usize * 4] < 200;
+            let a =
+                e.painter
+                    .alpha_before_stroke(l, x as i32, y as i32, x as i32 + 1, y as i32 + 1)[0];
+            if d.abs() > 7.0 {
+                screen += dark as u32;
+                painter += (a > 40) as u32;
+            } else if d.abs() < 2.0 {
+                ring += dark as u32;
+            }
+        }
+    }
+    let pring = (0..360)
+        .filter(|k| {
+            let t = *k as f32 / 360.0 * std::f32::consts::TAU;
+            let (x, y) = ((cx + r * t.cos()) as i32, (cy + r * t.sin()) as i32);
+            e.painter
+                .alpha_before_stroke(l, x - 1, y - 1, x + 2, y + 2)
+                .iter()
+                .any(|&a| a > 40)
+        })
+        .count();
+    assert_eq!(pring, 360, "the circle all round in the painter");
+    assert!(ring > 500, "and on the GPU's picture: {ring}");
+    assert_eq!(painter, 0, "nothing of the wobble in the painter");
+    assert_eq!(screen, 0, "nor on the GPU's picture");
+}

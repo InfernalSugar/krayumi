@@ -465,3 +465,240 @@ fn shift_pressed_during_a_stroke_straightens_it() {
     assert_eq!(off, 0, "the wobble before Shift is gone");
     assert_eq!(e.painter.history_steps().0.len(), steps + 1, "one step");
 }
+
+/// A stroke pressed at `from`, wobbling across for a while (up to 25 px off), then with
+/// Shift pressed going on across to `to_x` (at `from`'s height + 6); lifted; Shift let go.
+/// With `rest`, the pen rests at the end first (Snap shapes).
+fn wobble_then_shift(e: &mut Engine, s: &mut State, from: (f32, f32), to_x: f32, rest: bool) {
+    s.tooling.shift = false;
+    at(e, s, Phase::Down, from, 0);
+    let mut ms = 0;
+    for i in 1..=20 {
+        ms += 8;
+        let p = (
+            from.0 + i as f32 * 4.0,
+            from.1 + 25.0 * (i as f32 / 3.0).sin(),
+        );
+        at(e, s, Phase::Move, p, ms);
+    }
+    s.tooling.shift = true;
+    let x0 = from.0 + 84.0;
+    let n = ((to_x - x0) / 4.0) as u32;
+    for i in 1..=n {
+        ms += 8;
+        at(e, s, Phase::Move, (x0 + i as f32 * 4.0, from.1 + 6.0), ms);
+    }
+    if rest {
+        e.tick(s, Instant::now() + std::time::Duration::from_millis(700));
+    }
+    at(e, s, Phase::Up, (to_x, from.1 + 6.0), ms + 8);
+    s.tooling.shift = false;
+    e.tick(s, Instant::now());
+    e.painter.flush();
+}
+
+/// How much ink is where the wobble went before Shift (from 12 px off the line).
+fn wobble_ink(e: &Engine, l: u32, from: (f32, f32)) -> u32 {
+    let (x0, y0) = (from.0 as i32, from.1 as i32);
+    (x0..x0 + 84)
+        .flat_map(|x| (12..30).flat_map(move |d| [(x, y0 + d), (x, y0 - d)]))
+        .map(|(x, y)| alpha(e, l, x, y) as u32)
+        .sum()
+}
+
+/// Shift pressed during a stroke on a line layer: one line stroke, straight across from where
+/// it began (every point of it on that row), one step; undo takes it.
+#[test]
+fn shift_during_a_stroke_on_a_line_layer_is_one_straight_line() {
+    let (mut e, mut s, l) = line_layer();
+    let before = steps(&e);
+    wobble_then_shift(&mut e, &mut s, (20.0, 150.0), 340.0, false);
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert_eq!(st.len(), 1, "one stroke");
+    let ys: Vec<f32> = st[0].pts.chunks(6).map(|p| p[1]).collect();
+    assert!(
+        ys.iter().all(|y| (y - 150.0).abs() < 1.0),
+        "straight across from its start: {ys:?}"
+    );
+    assert!(end_of(&st[0]).0 > 330.0, "on to the pen");
+    assert_eq!(wobble_ink(&e, l, (20.0, 150.0)), 0, "no wobble left");
+    assert_eq!(steps(&e), before + 1, "one step");
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert!(
+        lines_tool::strokes_of(&mut e, l).is_empty(),
+        "undo takes it"
+    );
+}
+
+/// The same with strokes kept editable on a plain layer.
+#[test]
+fn shift_during_an_editable_stroke_is_one_straight_stroke() {
+    let (mut e, mut s) = sheet();
+    let l = e.painter.active_layer();
+    s.settings.editable_strokes = 200;
+    let before = steps(&e);
+    wobble_then_shift(&mut e, &mut s, (20.0, 150.0), 340.0, false);
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert_eq!(st.len(), 1, "one stroke");
+    assert!(st[0].pts.chunks(6).all(|p| (p[1] - 150.0).abs() < 1.0));
+    assert!(alpha(&e, l, 200, 150) > 100);
+    assert_eq!(wobble_ink(&e, l, (20.0, 150.0)), 0, "no wobble left");
+    assert_eq!(steps(&e), before + 1, "one step");
+}
+
+/// The Eraser: what the wobble went over before Shift isn't erased; the straight line is.
+#[test]
+fn shift_during_an_eraser_stroke_erases_straight() {
+    let (mut e, mut s) = sheet();
+    let l = e.painter.active_layer();
+    s.set_brush_px(70.0);
+    stroke(&mut e, &mut s, &run((0.0, 150.0), (400.0, 150.0)));
+    assert!(alpha(&e, l, 59, 174) > 200, "the band");
+    s.tool = Tool::Eraser;
+    s.set_brush_px(6.0);
+    let before = steps(&e);
+    wobble_then_shift(&mut e, &mut s, (40.0, 150.0), 360.0, false);
+    assert!(alpha(&e, l, 200, 150) < 30, "erased along the line");
+    assert!(alpha(&e, l, 59, 174) > 200, "the wobble's part not erased");
+    assert!(alpha(&e, l, 60, 126) > 200, "nor the other way");
+    assert_eq!(steps(&e), before + 1, "one step");
+    assert!(e.apply(&mut s, &Action::Undo));
+    e.painter.flush();
+    assert!(alpha(&e, l, 200, 150) > 200, "undo: back");
+}
+
+/// Smudge too: one step, the stroke over.
+#[test]
+fn shift_during_a_smudge_stroke() {
+    let (mut e, mut s) = sheet();
+    s.set_brush_px(70.0);
+    stroke(&mut e, &mut s, &run((0.0, 150.0), (400.0, 150.0)));
+    s.tool = Tool::Smudge;
+    s.set_brush_px(10.0);
+    let before = steps(&e);
+    wobble_then_shift(&mut e, &mut s, (40.0, 120.0), 360.0, false);
+    assert!(!e.is_stroking());
+    assert_eq!(steps(&e), before + 1, "one step");
+}
+
+/// Snap shapes on: Shift pressed during the stroke, then the pen resting: a straight line (at
+/// a 15° step), nothing of the wobble; one step.
+#[test]
+fn shift_during_a_stroke_then_resting_snaps_to_a_straight_line() {
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    let before = steps(&e);
+    wobble_then_shift(&mut e, &mut s, (20.0, 150.0), 340.0, true);
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert_eq!(st.len(), 1, "one stroke");
+    assert!(st[0].shape.is_some(), "snapped");
+    assert!(st[0].pts.chunks(6).all(|p| (p[1] - 150.0).abs() < 1.5));
+    assert_eq!(wobble_ink(&e, l, (20.0, 150.0)), 0, "no wobble left");
+    assert_eq!(steps(&e), before + 1, "one step");
+}
+
+/// Shift pressed while the pen rests on a snapped shape (no move after it): it goes perfect
+/// at once, as the current app's: a rectangle a square. One step.
+#[test]
+fn shift_pressed_while_holding_a_snapped_shape_makes_it_perfect() {
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    let before = steps(&e);
+    let corners = [
+        (100.0, 60.0),
+        (300.0, 60.0),
+        (300.0, 180.0),
+        (100.0, 180.0),
+        (100.0, 62.0),
+    ];
+    at(&mut e, &mut s, Phase::Down, corners[0], 0);
+    let mut ms = 0;
+    for w in corners.windows(2) {
+        for p in run(w[0], w[1]).into_iter().skip(1) {
+            ms += 8;
+            at(&mut e, &mut s, Phase::Move, p, ms);
+        }
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    s.tooling.shift = true;
+    assert!(e.shift_changed(&mut s), "painted again");
+    assert!(!e.shift_changed(&mut s), "perfect already");
+    at(&mut e, &mut s, Phase::Up, (100.0, 62.0), ms + 8);
+    s.tooling.shift = false;
+    e.tick(&mut s, Instant::now());
+    let h = s.tooling.shape_handles.clone();
+    assert_eq!(h.len(), 4, "its corners");
+    let side = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
+    let (a, b) = (side(h[0], h[1]), side(h[1], h[2]));
+    assert!((a - b).abs() < 1.0, "a square: {a} × {b}");
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert_eq!(st.len(), 1);
+    assert_eq!(steps(&e), before + 1, "one step");
+}
+
+/// The user's report: a curve held still at its end came out as straight pieces. On a line
+/// layer it's kept as a curve (its shape smooth), drawn along the arc.
+#[test]
+fn an_arc_held_still_snaps_to_a_curve() {
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    let arc: Vec<(f32, f32)> = (0..=60)
+        .map(|i| {
+            let t = std::f32::consts::PI * (1.0 + i as f32 / 60.0);
+            let w = (i as f32 * 1.7).sin() * 1.5;
+            (200.0 + (110.0 + w) * t.cos(), 220.0 + (110.0 + w) * t.sin())
+        })
+        .collect();
+    at(&mut e, &mut s, Phase::Down, arc[0], 0);
+    for (i, p) in arc.iter().enumerate().skip(1) {
+        at(&mut e, &mut s, Phase::Move, *p, i as u32 * 8);
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    at(&mut e, &mut s, Phase::Up, arc[60], 600);
+    e.tick(&mut s, Instant::now());
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert!(
+        matches!(
+            st[0].shape,
+            Some(quickshape::EditShape::Poly { smooth: true, .. })
+        ),
+        "a curve: {:?}",
+        st[0].shape
+    );
+    let off = st[0]
+        .pts
+        .chunks(6)
+        .map(|p| ((p[0] - 200.0).hypot(p[1] - 220.0) - 110.0).abs())
+        .fold(0.0f32, f32::max);
+    assert!(off < 8.0, "along the arc: {off:.1} px off at most");
+}
+
+/// Settings' Curved shapes: a zig-zag (corners) comes out as a curve through its corners too.
+#[test]
+fn curved_shapes_curves_shapes_with_corners() {
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    s.settings.shape_curve = true;
+    let mut pts = run((20.0, 40.0), (150.0, 200.0));
+    pts.extend(run((150.0, 200.0), (300.0, 40.0)).into_iter().skip(1));
+    at(&mut e, &mut s, Phase::Down, pts[0], 0);
+    for (i, p) in pts.iter().enumerate().skip(1) {
+        at(&mut e, &mut s, Phase::Move, *p, i as u32 * 8);
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    at(&mut e, &mut s, Phase::Up, *pts.last().unwrap(), 2000);
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert!(matches!(
+        st[0].shape,
+        Some(quickshape::EditShape::Poly { smooth: true, .. })
+    ));
+}

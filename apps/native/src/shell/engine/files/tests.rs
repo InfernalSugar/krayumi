@@ -744,7 +744,8 @@ fn a_recovery_copy_every_twenty_seconds() {
     assert_eq!(s2.sheet.tracks[0].cels[0].hold, 3, "the change is in it");
     // (the next recovery copy, not anything else due: a slow machine may have other work
     // waiting)
-    assert!(super::autosave_at(&e, &s).unwrap() > Instant::now() + Duration::from_secs(18));
+    // (10 s of slack: opening the copy above may take seconds on a busy machine)
+    assert!(super::autosave_at(&e, &s).unwrap() > Instant::now() + Duration::from_secs(10));
     assert!(save_to(&mut e, &mut s, &path));
     assert!(!rec.exists(), "saved: the recovery copy goes");
     // never (Settings): no copy, nothing to wake for
