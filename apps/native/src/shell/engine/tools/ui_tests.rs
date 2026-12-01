@@ -165,6 +165,21 @@ impl Shell {
         panic!("no {item}");
     }
 
+    /// The canvas's menu at `at`: a right-click opens the quick ring, its "More…" the menu
+    /// (where the right-click was).
+    fn canvas_menu(&mut self, at: (f32, f32)) {
+        use crate::shell::ring;
+        self.right_click(at);
+        assert!(self.ui.overlay_open(), "the ring");
+        let c = ring::middle(Rect::new(0.0, 0.0, W, H), at);
+        let more = ring::SPOTS
+            .iter()
+            .position(|x| *x == ring::Spot::More)
+            .unwrap();
+        self.click(ring::spot_at(c, more));
+        assert!(self.ui.overlay_open(), "the canvas menu");
+    }
+
     /// Choice `k` of the submenu of `item` in the menu open at `at`: the item clicked (its
     /// choices open beside it), then the choice.
     fn sub_choice(&mut self, at: (f32, f32), items: &[&str], item: &str, k: usize) {
@@ -309,7 +324,7 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
     assert_eq!(painted(&sh.e), before);
     // outside: the canvas's menu, whose Symmetry turns it on
     let outside = sh.screen((150.0, 150.0));
-    sh.right_click(outside);
+    sh.canvas_menu(outside);
     let canvas_items = [
         "Paste",
         "Select all",
@@ -321,14 +336,14 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
     // (its choices: Off, Vertical, Horizontal, Both, then Radial ×3, ×4, ×5, ×6…)
     sh.sub_choice(outside, &canvas_items, "Symmetry", 1);
     assert_eq!(sh.s.tooling.symmetry(), Sym::Vertical);
-    sh.right_click(outside);
+    sh.canvas_menu(outside);
     sh.sub_choice(outside, &canvas_items, "Symmetry", 7);
     assert_eq!(sh.s.tooling.symmetry(), Sym::Radial);
     assert_eq!(sh.s.tooling.guides.symmetry.n, 6.0, "radial with 6 copies");
-    sh.right_click(outside);
+    sh.canvas_menu(outside);
     sh.sub_choice(outside, &canvas_items, "Symmetry", 0);
     assert_eq!(sh.s.tooling.symmetry(), Sym::Off);
-    sh.right_click(outside);
+    sh.canvas_menu(outside);
     sh.click(Shell::menu_item(outside, &canvas_items, "Guides"));
     // (the guides' settings open: the grid switched on there)
     sh.pass();
@@ -394,7 +409,7 @@ fn the_canvas_menu_s_views_change_how_it_shows() {
     ];
     let menu_at = sh.screen((60.0, 60.0));
     let pick = |sh: &mut Shell, item: &str| {
-        sh.right_click(menu_at);
+        sh.canvas_menu(menu_at);
         assert!(sh.ui.overlay_open(), "the canvas menu");
         sh.click(Shell::menu_item(menu_at, &items, item));
         assert!(!sh.ui.overlay_open(), "{item} closes the menu");
@@ -410,7 +425,7 @@ fn the_canvas_menu_s_views_change_how_it_shows() {
     sh.save("tools-look-grey");
     // notan's choices: off, 2 tones, 3; its tones are only 0, 0.55 and 1
     let notan = |sh: &mut Shell, k: usize| {
-        sh.right_click(menu_at);
+        sh.canvas_menu(menu_at);
         sh.sub_choice(menu_at, &items, "Notan view", k);
         assert!(!sh.ui.overlay_open(), "a choice closes the menu");
     };
@@ -1033,4 +1048,51 @@ fn the_reference_shows_in_its_three_places() {
     crate::shell::refs::toggle(&mut sh.s);
     assert!(sh.s.settings.reference.shown);
     assert_eq!(sh.s.settings.reference.place, "float");
+}
+
+/// A right-click on the canvas opens the quick ring: its tools pick that tool, Undo keeps
+/// it open, its colour opens the colour pop-up beside it, and a press elsewhere closes it.
+#[test]
+fn the_quick_ring_picks_tools_and_opens_the_colours_beside_it() {
+    use crate::shell::ring::{self, Spot};
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    let at = sh.screen((200.0, 200.0));
+    let c = ring::middle(Rect::new(0.0, 0.0, W, H), at);
+    let spot = |x: Spot| ring::spot_at(c, ring::SPOTS.iter().position(|s| *s == x).unwrap());
+    sh.right_click(at);
+    sh.save("tools-quick-ring");
+    sh.click(spot(Spot::Tool(Tool::Eraser)));
+    assert_eq!(sh.s.tool, Tool::Eraser);
+    assert!(!sh.ui.overlay_open(), "a tool closes the ring");
+    // E pressed now goes back: the ring's tool is remembered as come to from the brush
+    sh.right_click(at);
+    sh.click(spot(Spot::Undo));
+    assert!(sh.ui.overlay_open(), "the ring stays after Undo");
+    // a press elsewhere closes it
+    sh.click((W - 40.0, H / 2.0));
+    sh.pass();
+    assert!(!sh.ui.overlay_open(), "closed");
+    // the colour: its pop-up beside the ring, and a colour picked there is the colour
+    sh.right_click(at);
+    sh.click(spot(Spot::Colour));
+    sh.pass();
+    assert!(sh.ui.overlay_open(), "the colour pop-up");
+    let pop = sh.s.tools.popup_at.expect("opened from the ring");
+    assert!(
+        pop.0 >= c.0 + ring::RADIUS,
+        "beside the ring, on its right: {pop:?} {c:?}"
+    );
+    sh.save("tools-quick-ring-colour");
+    let before = sh.s.colour;
+    let l = sh.s.tools.layout.popup.clone().expect("its layout");
+    assert!(
+        l.rect.x >= c.0 + ring::RADIUS,
+        "drawn beside the ring: {:?}",
+        l.rect
+    );
+    // (low in the saturation and value square: a dark colour)
+    sh.click((l.sv.x + l.sv.w * 0.7, l.sv.bottom() - 8.0));
+    assert_ne!(sh.s.colour, before, "picked there");
 }

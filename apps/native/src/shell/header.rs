@@ -76,8 +76,8 @@ pub(crate) fn fit_text(f: &mut Frame, text: &str, style: &Style, max: f32) -> (S
 const WORKSPACE_MENU: &str = "header/workspaces";
 /// The mark's pencil, Undo's and Redo's arrows.
 pub const PENCIL: &str = "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z";
-const UNDO: &str = "M9 14 4 9l5-5 M4 9h11a5 5 0 0 1 0 10h-3";
-const REDO: &str = "m15 14 5-5-5-5 M20 9H9a5 5 0 0 0 0 10h3";
+pub(crate) const UNDO: &str = "M9 14 4 9l5-5 M4 9h11a5 5 0 0 1 0 10h-3";
+pub(crate) const REDO: &str = "m15 14 5-5-5-5 M20 9H9a5 5 0 0 0 0 10h3";
 
 const FILE_MENU: &str = "header/file";
 const VIEW_MENU: &str = "header/view";

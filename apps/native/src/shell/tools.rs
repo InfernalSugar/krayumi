@@ -24,9 +24,9 @@ fn tablist() -> [f32; 4] {
 }
 
 // the design's line icons (24 × 24)
-const BRUSH: &str = "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z";
-const ERASER: &str = "m7 21-4-4L14 6l5 5-8 10Z M22 21H7";
-const FILL: &str = "m5 11 7-7 7 7-7 7Z M20 15s2 2.5 2 4a2 2 0 0 1-4 0c0-1.5 2-4 2-4Z";
+pub(crate) const BRUSH: &str = "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z";
+pub(crate) const ERASER: &str = "m7 21-4-4L14 6l5 5-8 10Z M22 21H7";
+pub(crate) const FILL: &str = "m5 11 7-7 7 7-7 7Z M20 15s2 2.5 2 4a2 2 0 0 1-4 0c0-1.5 2-4 2-4Z";
 const LASSO: &str = "M7 18c-3-1-4-4-3-7 2-5 10-7 14-4 3 2 2 6-2 8-3 1-6 1-8 0 M7 18v3";
 /// The design draws Select's rounded square dashed (3 on, 3 off); the icon raster has no
 /// dashes, so here are the dashes themselves.
@@ -48,7 +48,8 @@ const PEN: &str = "M12 19l7-7 3 3-7 7-3-3Z M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-
 const LINES: &str = "M4 18c4-9 8 3 16-8 M3 4h4v4H3Z M17 16h4v4h-4Z";
 const MEASURE: &str = "M3 17 17 3l4 4L7 21Z M7 13l2 2 M10 10l2 2 M13 7l2 2";
 const TRANSFORM: &str = "M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3";
-const EYEDROPPER: &str = "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z M5 19v-2";
+pub(crate) const EYEDROPPER: &str =
+    "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z M5 19v-2";
 const EYEDROPPER_SMALL: &str = "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z";
 const TEXT: &str = "M5 6h14M12 6v13";
 const HAND: &str = "M8 13V5.5a1.5 1.5 0 0 1 3 0V12 M11 11V4.5a1.5 1.5 0 0 1 3 0V12 M14 11.5V6a1.5 1.5 0 0 1 3 0v8c0 4-2.5 6-6 6s-5-2-6.5-5L3 11.5a1.5 1.5 0 0 1 2.5-1.5L8 13";
@@ -155,6 +156,12 @@ pub fn key_tool(s: &mut State, t: Tool) {
     }
 }
 
+/// The colour pop-up opened at `at` (its left, its middle height), from the canvas's ring.
+pub fn open_colours_at(f: &mut Frame, s: &mut State, at: (f32, f32)) {
+    s.tools.popup_at = Some(at);
+    f.open(POPUP, 0.0, 0.0);
+}
+
 /// A tool's id in Settings (its name in lower case: "brush", "lasso"…).
 pub fn tool_id(t: Tool) -> String {
     format!("{t:?}").to_lowercase()
@@ -197,6 +204,9 @@ pub struct ToolsLayout {
 /// This piece's own state.
 #[derive(Debug, Clone)]
 pub struct ToolsState {
+    /// where the colour pop-up was opened from the canvas's ring (its left, its middle
+    /// height); none: beside the column's swatch
+    pub popup_at: Option<(f32, f32)>,
     /// the tool each workspace had when it was left (in [`Workspace::ALL`] order)
     pub remembered: [Option<Tool>; 4],
     /// the workspace the column was last drawn for
@@ -239,6 +249,7 @@ pub struct ToolsState {
 impl Default for ToolsState {
     fn default() -> Self {
         ToolsState {
+            popup_at: None,
             remembered: [None; 4],
             seen: None,
             hidden: Vec::new(),
@@ -378,6 +389,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         s.tools.open_at_press = f.is_open(POPUP);
     }
     if res.clicked && !s.tools.open_at_press {
+        s.tools.popup_at = None;
         f.open(POPUP, 0.0, 0.0);
     }
     let open = f.is_open(POPUP);
@@ -517,9 +529,18 @@ fn popup(f: &mut Frame, rail: Rect, sw: Rect, s: &mut State) -> PopupLayout {
         s.tools.hex_for = Some(s.colour);
     }
     let h = popup_height(s.palette.len());
-    // beside the column, its foot level with the swatch's
-    let x = rail.right() + 12.0;
-    let y = (sw.bottom() - h).max(16.0);
+    // beside the column, its foot level with the swatch's; opened from the canvas's ring:
+    // beside the ring (in the window)
+    let (x, y) = match s.tools.popup_at {
+        Some((ax, ay)) => {
+            let win = f.window();
+            (
+                ax.min(win.right() - POPUP_W - 8.0).max(win.x + 8.0),
+                (ay - h / 2.0).min(win.bottom() - h - 8.0).max(win.y + 8.0),
+            )
+        }
+        None => (rail.right() + 12.0, (sw.bottom() - h).max(16.0)),
+    };
     let mut l = PopupLayout {
         rect: Rect::new(x, y, POPUP_W, h),
         ..Default::default()

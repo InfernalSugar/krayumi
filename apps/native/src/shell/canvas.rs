@@ -525,7 +525,12 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         }
     }
     // right-click: the canvas menu; in Review, what to do with the frame being reviewed
-    f.context_area(MENU, card);
+    // (outside Review: the quick ring, whose "More" is this menu)
+    if s.workspace == Workspace::Review {
+        f.context_area(MENU, card);
+    } else {
+        f.context_area(crate::shell::ring::RING, card);
+    }
     // the open cut's camera, then the tools' overlays, the selection's menu (instead of this
     // one inside it), their keys
     crate::shell::scenes_ui::overlay(f, card, card.inset(12.0), s);
@@ -546,6 +551,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         s.tooling.symmetry(),
         s.tooling.guides.symmetry.n.round() as u32,
     );
+    crate::shell::ring::draw(f, s, MENU);
     let picked = f.menu(MENU, |m| {
         if review {
             m.head(&format!("Frame {frame}"));

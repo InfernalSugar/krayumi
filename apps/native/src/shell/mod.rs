@@ -25,6 +25,7 @@ pub mod panel;
 pub mod pentest_ui;
 pub mod player_ui;
 pub mod refs;
+pub mod ring;
 pub mod scenes_ui;
 #[cfg(test)]
 mod screens_tests;

@@ -1426,8 +1426,8 @@ pub fn texture_picker(
     };
     // (the three grids share what the headings and the sliders leave, rather than a fixed
     // little each: the sliders show for a grain or a dual brush picked)
-    let sliders = if tex.grain.is_some() { 68.0 } else { 0.0 }
-        + if tex.dual.is_some() { 102.0 } else { 0.0 };
+    let sliders =
+        if tex.grain.is_some() { 68.0 } else { 0.0 } + if tex.dual.is_some() { 102.0 } else { 0.0 };
     let box_h = ((area.h - 120.0 - sliders) / 3.0).clamp(60.0, 420.0);
     let mut y = area.y;
     head(f, &mut y, "Tip", "(the brush's shape)");

@@ -1337,6 +1337,19 @@ impl Frame<'_> {
         self.ui.open.is_some_and(|o| o.id == id(name))
     }
 
+    /// Where the menu or pop-up `name` was opened (logical), if it's open.
+    pub fn open_at(&self, name: &str) -> Option<(f32, f32)> {
+        self.ui
+            .open
+            .filter(|o| o.id == id(name))
+            .map(|o| (o.x, o.y))
+    }
+
+    /// The whole window (logical).
+    pub fn window(&self) -> Rect {
+        self.areas[0].rect
+    }
+
     /// Open the menu or pop-up `name` at (x, y) (logical), closing any other.
     pub fn open(&mut self, name: &str, x: f32, y: f32) {
         self.ui.open = Some(Open { id: id(name), x, y });
