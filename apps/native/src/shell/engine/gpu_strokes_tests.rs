@@ -1187,8 +1187,14 @@ fn a_picked_stroke_stays_picked_and_its_points_drag() {
     e.pointer(&mut s, Phase::Down, at(500.0, 400.0, 1200));
     assert!(!e.tools.lines.picked, "let go");
     assert!(s.tooling.line_sel.is_none(), "nothing picked");
+    assert!(!e.is_stroking(), "that press only lets it go");
+    e.pointer(&mut s, Phase::Move, at(520.0, 400.0, 1205));
+    e.pointer(&mut s, Phase::Up, at(520.0, 400.0, 1210));
+    assert!(!e.is_stroking());
+    // the next press draws
+    e.pointer(&mut s, Phase::Down, at(500.0, 400.0, 1300));
     assert!(e.is_stroking(), "the brush paints");
-    e.pointer(&mut s, Phase::Up, at(500.0, 400.0, 1210));
+    e.pointer(&mut s, Phase::Up, at(500.0, 400.0, 1310));
 }
 
 /// Shift pressed during a stroke the GPU is painting (a frame every few points, so it has

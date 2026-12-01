@@ -179,6 +179,9 @@ pub struct Engine {
     /// move it: [`tools::lines_tool`])
     hold: Option<Hold>,
     grabbed: bool,
+    /// a press that let a picked stroke go: it and its moves do nothing more (as the
+    /// current app's tap away)
+    letting_go: bool,
     /// Snap shapes for the stroke in progress
     shape: ShapeHold,
     /// the last snapped shape, still editable
@@ -307,6 +310,7 @@ impl Engine {
             gpu_stroke_failed: false,
             hold: None,
             grabbed: false,
+            letting_go: false,
             shape: ShapeHold::default(),
             shape_edit: None,
             painter: Painter::new(width, height),
@@ -442,8 +446,14 @@ impl Engine {
             }
             return;
         }
+        if self.letting_go {
+            if phase == Phase::Up {
+                self.letting_go = false;
+            }
+            return;
+        }
         // a stroke picked from another tool: a press on it edits it (as Select line), one
-        // elsewhere lets it go and the tool goes on as it is
+        // elsewhere only lets it go (the next press draws)
         if phase == Phase::Down && self.tools.lines.picked && !self.is_stroking() {
             if s.tool != Tool::Lines && tools::lines_tool::on_selection(self, s, (p.x, p.y)) {
                 self.grabbed = true;
@@ -454,6 +464,8 @@ impl Engine {
             if s.tool != Tool::Lines {
                 s.tooling.line_sel = None;
                 s.tooling.line_view = None;
+                self.letting_go = true;
+                return;
             }
         }
         if phase == Phase::Down {
