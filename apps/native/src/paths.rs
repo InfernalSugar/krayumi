@@ -74,12 +74,21 @@ fn own_test_home() -> PathBuf {
     std::env::temp_dir().join(format!("krayumi-tests-{}", std::process::id()))
 }
 
-/// Whether `exe` is a test program cargo built: in a `deps` folder inside a `target` one
-/// (the app itself runs from elsewhere: `target/<profile>/`, a bin folder, an AppImage).
+/// Whether `exe` is a test program cargo built: its name ends in cargo's hash
+/// (`b3_qa-0123456789abcdef`), in a `deps` folder or a build's `out` one (newer cargo) inside
+/// a `target` one. The app itself is never named so: `target/<profile>/krayumi-native`, a
+/// bin folder, an AppImage.
 fn is_test_program(exe: &Path) -> bool {
-    exe.parent()
-        .and_then(|p| p.file_name())
-        .is_some_and(|n| n == "deps")
+    let hashed = exe
+        .file_stem()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.rsplit_once('-'))
+        .is_some_and(|(name, h)| {
+            !name.is_empty() && h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit())
+        });
+    let parent = exe.parent().and_then(|p| p.file_name());
+    hashed
+        && parent.is_some_and(|n| n == "deps" || n == "out")
         && exe
             .ancestors()
             .skip(2)
@@ -362,9 +371,11 @@ mod test_program_tests {
     #[test]
     fn only_test_programs_count_as_tests() {
         for exe in [
-            "/home/u/proj/target/debug/deps/b3_qa-0123abcd",
-            "/home/u/proj/target/release/deps/shell_qa-99",
-            "/home/u/proj/target/x86_64-unknown-linux-gnu/debug/deps/t-1",
+            "/home/u/proj/target/debug/deps/b3_qa-0123456789abcdef",
+            "/home/u/proj/target/release/deps/shell_qa-99aabbccddeeff00",
+            "/home/u/proj/target/x86_64-unknown-linux-gnu/debug/deps/t-0000000000000001",
+            // (newer cargo's layout)
+            "/home/u/proj/target/debug/build/krayumi-native/057c0a86a30cc8ba/out/b6_engine_qa-057c0a86a30cc8ba",
         ] {
             assert!(is_test_program(Path::new(exe)), "{exe}");
         }
@@ -376,6 +387,8 @@ mod test_program_tests {
             "/home/u/proj/target/release/examples/pen",
             "/opt/deps/krayumi-native",
             "/home/u/target/deps",
+            "/home/u/proj/target/debug/deps/krayumi-native",
+            "/home/u/.local/bin/out/krayumi-0123456789abcdef",
         ] {
             assert!(!is_test_program(Path::new(exe)), "{exe}");
         }

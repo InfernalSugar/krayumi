@@ -1433,253 +1433,260 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
 fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     use super::Sym;
     use super::guides as gd;
-    // (wide enough for the symmetry's five tabs; kept inside the window)
-    let w = 440.0;
-    let h = 760.0;
-    let room = s.panel.screen.bottom();
-    let y = if room > 0.0 {
-        y.min(room - h - 8.0).max(8.0)
-    } else {
-        y
-    };
+    // (wide enough for the symmetry's five tabs; kept inside the window: as tall as what
+    // it holds, as the last pass measured it, or the window's room, scrolling the rest)
+    const CONTENT: &str = "canvas/guides/content";
+    let win = f.window();
+    let w = 440.0f32.min(win.w - 16.0);
+    let content = f.value(CONTENT, 728.0);
+    let h = (content + 32.0).min(win.h - 16.0).max(120.0);
+    let y = y.min(win.bottom() - h - 8.0).max(win.y + 8.0);
+    let x = x.min(win.right() - w - 8.0).max(win.x + 8.0);
     let layer = s.sheet.tracks.get(s.active_layer).map_or(0, |t| t.layer);
     let size = s.tooling.guides_for;
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
-        let t = f.theme();
-        let iw = w - 32.0;
-        let label = |f: &mut Frame, text: &str, value: &str| {
-            let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
-            let vl = f.lay_out(value, &Style::body(13.0, subtle()).weight(600), None);
-            let r = f.alloc(0.0, l.height);
-            f.put_text(&l, r.x, r.y);
-            f.put_text(&vl, r.right() - vl.width, r.y);
-        };
-        f.heading("Guides");
-        let tl = &mut s.tooling;
-        // the grid
-        let mut on = tl.guides.grid.on;
-        if f.toggle("canvas/guides/grid", "Grid", &mut on).changed {
-            tl.guides.grid.on = on;
-        }
-        let mut kind = (tl.guides.grid.kind == "isometric") as usize;
-        if f.tabs(
-            "canvas/guides/grid-kind",
-            &["Square", "Isometric"],
-            &mut kind,
-        )
-        .changed
-        {
-            tl.guides.grid.kind = if kind == 1 { "isometric" } else { "square" }.into();
-        }
-        label(
-            f,
-            "Grid size",
-            &format!("{} px", tl.guides.grid.size.round()),
-        );
-        let mut v = tl.guides.grid.size;
-        if f.slider("canvas/guides/grid-size", &mut v, 8.0, 512.0, iw)
+        f.scroll_area("canvas/guides", h - 32.0, content, |f| {
+            let t = f.theme();
+            // (the scroll bar's room taken)
+            let iw = w - 42.0;
+            let label = |f: &mut Frame, text: &str, value: &str| {
+                let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
+                let vl = f.lay_out(value, &Style::body(13.0, subtle()).weight(600), None);
+                let r = f.alloc(0.0, l.height);
+                f.put_text(&l, r.x, r.y);
+                f.put_text(&vl, r.right() - vl.width, r.y);
+            };
+            f.heading("Guides");
+            let tl = &mut s.tooling;
+            // the grid
+            let mut on = tl.guides.grid.on;
+            if f.toggle("canvas/guides/grid", "Grid", &mut on).changed {
+                tl.guides.grid.on = on;
+            }
+            let mut kind = (tl.guides.grid.kind == "isometric") as usize;
+            if f.tabs(
+                "canvas/guides/grid-kind",
+                &["Square", "Isometric"],
+                &mut kind,
+            )
             .changed
-        {
-            tl.guides.grid.size = v.round();
-        }
-        // perspective
-        label(f, "Perspective", "");
-        let mut pts = tl.guides.perspective.points as usize;
-        if f.tabs(
-            "canvas/guides/perspective",
-            &["Off", "1-point", "2-point", "3-point"],
-            &mut pts,
-        )
-        .changed
-        {
-            tl.guides = gd::with_perspective(&tl.guides, pts as u8, size.0 as f32, size.1 as f32);
-        }
-        let mut on = tl.guides.ruler.on;
-        if f.toggle(
-            "canvas/guides/ruler",
-            "Ruler (strokes started by it run along it)",
-            &mut on,
-        )
-        .changed
-        {
-            tl.guides.ruler.on = on;
-        }
-        // symmetry
-        label(f, "Symmetry", "");
-        let mut sym = Sym::ALL
-            .iter()
-            .position(|x| *x == tl.symmetry())
-            .unwrap_or(0);
-        if f.tabs(
-            "canvas/guides/symmetry",
-            &["Off", "Vertical", "Horizontal", "Both", "Radial"],
-            &mut sym,
-        )
-        .changed
-        {
-            tl.guides.symmetry.mode = Sym::ALL[sym].mode().into();
-        }
-        if tl.symmetry() == Sym::Radial {
-            label(f, "Copies", &format!("{}", tl.guides.symmetry.n.round()));
-            let mut v = tl.guides.symmetry.n;
-            if f.slider("canvas/guides/copies", &mut v, 2.0, 24.0, iw)
+            {
+                tl.guides.grid.kind = if kind == 1 { "isometric" } else { "square" }.into();
+            }
+            label(
+                f,
+                "Grid size",
+                &format!("{} px", tl.guides.grid.size.round()),
+            );
+            let mut v = tl.guides.grid.size;
+            if f.slider("canvas/guides/grid-size", &mut v, 8.0, 512.0, iw)
                 .changed
             {
-                tl.guides.symmetry.n = v.round();
+                tl.guides.grid.size = v.round();
             }
-        }
-        // composition: the next preset each press, flipped either way
-        let names = [
-            ("off", "Off"),
-            ("thirds", "Thirds"),
-            ("phi", "Golden ratio"),
-            ("spiral", "Golden spiral"),
-            ("triangles", "Triangles"),
-            ("diagonals", "Diagonals"),
-            ("cross", "Cross"),
-            ("armature", "Armature"),
-            ("safe", "Safe areas"),
-        ];
-        // (then My compositions: guides of one's own)
-        let mine = crate::shell::compose_ui::mine(s);
-        let tl = &mut s.tooling;
-        let custom_id = (tl.guides.composition.preset == "custom")
-            .then(|| {
-                tl.guides
-                    .composition
-                    .custom
-                    .as_ref()
-                    .and_then(super::compose::read_def)
-                    .map(|d| (d.id, d.name))
-            })
-            .flatten();
-        let all: Vec<(String, String)> = names
-            .iter()
-            .map(|(k, n)| (k.to_string(), n.to_string()))
-            .chain(
-                mine.iter()
-                    .map(|d| (format!("custom:{}", d.id), d.name.clone())),
+            // perspective
+            label(f, "Perspective", "");
+            let mut pts = tl.guides.perspective.points as usize;
+            if f.tabs(
+                "canvas/guides/perspective",
+                &["Off", "1-point", "2-point", "3-point"],
+                &mut pts,
             )
-            .collect();
-        let key_now = match &custom_id {
-            Some((id, _)) => format!("custom:{id}"),
-            None => tl.guides.composition.preset.clone(),
-        };
-        let now = all.iter().position(|(k, _)| *k == key_now);
-        let shown = match (now, &custom_id) {
-            (Some(i), _) => all[i].1.clone(),
-            (None, Some((_, n))) => n.clone(),
-            _ => "Off".into(),
-        };
-        if f.button(
-            "canvas/guides/composition",
-            &format!("Composition: {shown} ›"),
-            Kind::Secondary,
-        )
-        .clicked
-        {
-            let next = &all[now.map_or(0, |i| (i + 1) % all.len())].0;
-            match next.strip_prefix("custom:") {
-                Some(id) => {
-                    if let Some(d) = mine.iter().find(|d| d.id == id) {
-                        // (not flipped, as the current app's `useOwn`)
-                        let c = &mut tl.guides.composition;
-                        c.preset = "custom".into();
-                        c.custom = Some(super::compose::write_def(d, true));
-                        c.flip_x = false;
-                        c.flip_y = false;
-                    }
+            .changed
+            {
+                tl.guides =
+                    gd::with_perspective(&tl.guides, pts as u8, size.0 as f32, size.1 as f32);
+            }
+            let mut on = tl.guides.ruler.on;
+            if f.toggle(
+                "canvas/guides/ruler",
+                "Ruler (strokes started by it run along it)",
+                &mut on,
+            )
+            .changed
+            {
+                tl.guides.ruler.on = on;
+            }
+            // symmetry
+            label(f, "Symmetry", "");
+            let mut sym = Sym::ALL
+                .iter()
+                .position(|x| *x == tl.symmetry())
+                .unwrap_or(0);
+            if f.tabs(
+                "canvas/guides/symmetry",
+                &["Off", "Vertical", "Horizontal", "Both", "Radial"],
+                &mut sym,
+            )
+            .changed
+            {
+                tl.guides.symmetry.mode = Sym::ALL[sym].mode().into();
+            }
+            if tl.symmetry() == Sym::Radial {
+                label(f, "Copies", &format!("{}", tl.guides.symmetry.n.round()));
+                let mut v = tl.guides.symmetry.n;
+                if f.slider("canvas/guides/copies", &mut v, 2.0, 24.0, iw)
+                    .changed
+                {
+                    tl.guides.symmetry.n = v.round();
                 }
-                None => tl.guides.composition.preset = next.clone(),
             }
-        }
-        // one's own: make one (from the guide in use), change this one, bring some in
-        let mut make = false;
-        let mut import = false;
-        let mut forget = None;
-        f.row(34.0, |f| {
-            let text = if custom_id.is_some() {
-                "Change it…"
-            } else {
-                "Make your own…"
+            // composition: the next preset each press, flipped either way
+            let names = [
+                ("off", "Off"),
+                ("thirds", "Thirds"),
+                ("phi", "Golden ratio"),
+                ("spiral", "Golden spiral"),
+                ("triangles", "Triangles"),
+                ("diagonals", "Diagonals"),
+                ("cross", "Cross"),
+                ("armature", "Armature"),
+                ("safe", "Safe areas"),
+            ];
+            // (then My compositions: guides of one's own)
+            let mine = crate::shell::compose_ui::mine(s);
+            let tl = &mut s.tooling;
+            let custom_id = (tl.guides.composition.preset == "custom")
+                .then(|| {
+                    tl.guides
+                        .composition
+                        .custom
+                        .as_ref()
+                        .and_then(super::compose::read_def)
+                        .map(|d| (d.id, d.name))
+                })
+                .flatten();
+            let all: Vec<(String, String)> = names
+                .iter()
+                .map(|(k, n)| (k.to_string(), n.to_string()))
+                .chain(
+                    mine.iter()
+                        .map(|d| (format!("custom:{}", d.id), d.name.clone())),
+                )
+                .collect();
+            let key_now = match &custom_id {
+                Some((id, _)) => format!("custom:{id}"),
+                None => tl.guides.composition.preset.clone(),
             };
-            if f.button("canvas/guides/compose", text, Kind::Ghost).clicked {
-                make = true;
+            let now = all.iter().position(|(k, _)| *k == key_now);
+            let shown = match (now, &custom_id) {
+                (Some(i), _) => all[i].1.clone(),
+                (None, Some((_, n))) => n.clone(),
+                _ => "Off".into(),
+            };
+            if f.button(
+                "canvas/guides/composition",
+                &format!("Composition: {shown} ›"),
+                Kind::Secondary,
+            )
+            .clicked
+            {
+                let next = &all[now.map_or(0, |i| (i + 1) % all.len())].0;
+                match next.strip_prefix("custom:") {
+                    Some(id) => {
+                        if let Some(d) = mine.iter().find(|d| d.id == id) {
+                            // (not flipped, as the current app's `useOwn`)
+                            let c = &mut tl.guides.composition;
+                            c.preset = "custom".into();
+                            c.custom = Some(super::compose::write_def(d, true));
+                            c.flip_x = false;
+                            c.flip_y = false;
+                        }
+                    }
+                    None => tl.guides.composition.preset = next.clone(),
+                }
             }
-            if f.button("canvas/guides/compose-import", "Import…", Kind::Ghost)
+            // one's own: make one (from the guide in use), change this one, bring some in
+            let mut make = false;
+            let mut import = false;
+            let mut forget = None;
+            f.row(34.0, |f| {
+                let text = if custom_id.is_some() {
+                    "Change it…"
+                } else {
+                    "Make your own…"
+                };
+                if f.button("canvas/guides/compose", text, Kind::Ghost).clicked {
+                    make = true;
+                }
+                if f.button("canvas/guides/compose-import", "Import…", Kind::Ghost)
+                    .clicked
+                {
+                    import = true;
+                }
+                if let Some((id, _)) = &custom_id
+                    && mine.iter().any(|d| d.id == *id)
+                    && f.button("canvas/guides/compose-delete", "Delete", Kind::Ghost)
+                        .clicked
+                {
+                    forget = Some(id.clone());
+                }
+            });
+            if make {
+                f.close();
+                crate::shell::compose_ui::open(s);
+            }
+            if import {
+                crate::shell::compose_ui::import(s);
+            }
+            if let Some(id) = forget {
+                crate::shell::compose_ui::delete(s, &id);
+                s.tooling.guides.composition.preset = "off".into();
+                s.tooling.guides.composition.custom = None;
+            }
+            if !s.composer.open && !s.composer.note.is_empty() {
+                let n = s.composer.note.clone();
+                let l = f.lay_out(&n, &Style::body(12.0, subtle()).weight(600), Some(iw));
+                let r = f.alloc(0.0, l.height);
+                f.put_text(&l, r.x, r.y);
+            }
+            let tl = &mut s.tooling;
+            let mut fx = tl.guides.composition.flip_x;
+            if f.toggle("canvas/guides/flip-x", "Flip across", &mut fx)
+                .changed
+            {
+                tl.guides.composition.flip_x = fx;
+            }
+            let mut fy = tl.guides.composition.flip_y;
+            if f.toggle("canvas/guides/flip-y", "Flip down", &mut fy)
+                .changed
+            {
+                tl.guides.composition.flip_y = fy;
+            }
+            // moving them; drawing assist on this layer
+            let mut mv = tl.move_guides;
+            if f.toggle(
+                "canvas/guides/move",
+                "Move guides (drag their points)",
+                &mut mv,
+            )
+            .changed
+            {
+                tl.move_guides = mv;
+            }
+            let mut assist = tl.assist.contains(&layer);
+            if f.toggle(
+                "canvas/guides/assist",
+                "Guide snap on this layer",
+                &mut assist,
+            )
+            .changed
+                && layer != 0
+            {
+                tl.assist.retain(|l| *l != layer);
+                if assist {
+                    tl.assist.push(layer);
+                }
+            }
+            if f.button("canvas/guides/centre", "Centre guides", Kind::Secondary)
                 .clicked
             {
-                import = true;
+                s.actions.push(Action::Other("Guides: centre".into()));
             }
-            if let Some((id, _)) = &custom_id
-                && mine.iter().any(|d| d.id == *id)
-                && f.button("canvas/guides/compose-delete", "Delete", Kind::Ghost)
-                    .clicked
-            {
-                forget = Some(id.clone());
-            }
+            // (how tall it all is, for the next pass)
+            let used = content.max(h - 32.0) - f.remaining().h;
+            f.set_value(CONTENT, used.max(60.0));
         });
-        if make {
-            f.close();
-            crate::shell::compose_ui::open(s);
-        }
-        if import {
-            crate::shell::compose_ui::import(s);
-        }
-        if let Some(id) = forget {
-            crate::shell::compose_ui::delete(s, &id);
-            s.tooling.guides.composition.preset = "off".into();
-            s.tooling.guides.composition.custom = None;
-        }
-        if !s.composer.open && !s.composer.note.is_empty() {
-            let n = s.composer.note.clone();
-            let l = f.lay_out(&n, &Style::body(12.0, subtle()).weight(600), Some(iw));
-            let r = f.alloc(0.0, l.height);
-            f.put_text(&l, r.x, r.y);
-        }
-        let tl = &mut s.tooling;
-        let mut fx = tl.guides.composition.flip_x;
-        if f.toggle("canvas/guides/flip-x", "Flip across", &mut fx)
-            .changed
-        {
-            tl.guides.composition.flip_x = fx;
-        }
-        let mut fy = tl.guides.composition.flip_y;
-        if f.toggle("canvas/guides/flip-y", "Flip down", &mut fy)
-            .changed
-        {
-            tl.guides.composition.flip_y = fy;
-        }
-        // moving them; drawing assist on this layer
-        let mut mv = tl.move_guides;
-        if f.toggle(
-            "canvas/guides/move",
-            "Move guides (drag their points)",
-            &mut mv,
-        )
-        .changed
-        {
-            tl.move_guides = mv;
-        }
-        let mut assist = tl.assist.contains(&layer);
-        if f.toggle(
-            "canvas/guides/assist",
-            "Guide snap on this layer",
-            &mut assist,
-        )
-        .changed
-            && layer != 0
-        {
-            tl.assist.retain(|l| *l != layer);
-            if assist {
-                tl.assist.push(layer);
-            }
-        }
-        if f.button("canvas/guides/centre", "Centre guides", Kind::Secondary)
-            .clicked
-        {
-            s.actions.push(Action::Other("Guides: centre".into()));
-        }
     });
 }
 

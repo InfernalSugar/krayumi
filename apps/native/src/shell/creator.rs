@@ -723,6 +723,15 @@ fn body(f: &mut Frame, r: Rect, c: &mut Creator, s: &mut State) -> Option<Option
     out
 }
 
+/// Which group is the textures' (checks).
+#[cfg(test)]
+pub fn texture_group() -> usize {
+    groups()
+        .iter()
+        .position(|(_, rows)| matches!(rows.first(), Some(Row::Textures)))
+        .unwrap()
+}
+
 /// The shown group's settings in `r`.
 fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
     let t = f.theme();

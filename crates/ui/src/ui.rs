@@ -176,8 +176,9 @@ pub struct Ui {
     sub_shown: Option<Rect>,
     /// whether the last pass asked for the left-right arrows as the pointer
     resize_cursor: bool,
-    /// eased values (`Frame::eased`): where each is, and when it was last moved
-    eased: HashMap<Id, (f32, Instant)>,
+    /// eased values (`Frame::eased`): where each is, when it was last moved, and where it
+    /// was going then
+    eased: HashMap<Id, (f32, Instant, f32)>,
     open: Option<Open>,
     /// where overlays were in the last pass: the pointer is theirs there
     blocking: Vec<Rect>,
@@ -348,6 +349,8 @@ impl Ui {
         self.text.new_pass();
         self.now = Instant::now();
         self.next_at = None;
+        // (a submenu shows only while its menu draws it, this pass)
+        self.sub_shown = None;
         // Escape closes what's open
         self.escaped = false;
         if self.keys.iter().any(|k| k.name == "Escape") {
@@ -948,7 +951,15 @@ impl Frame<'_> {
     pub fn eased(&mut self, name: &str, target: f32, secs: f32) -> f32 {
         let k = id(name);
         let now = Instant::now();
-        let (v, t) = self.ui.eased.get(&k).copied().unwrap_or((target, now));
+        let (v, t, was) = self
+            .ui
+            .eased
+            .get(&k)
+            .copied()
+            .unwrap_or((target, now, target));
+        // (at rest until now: it starts moving now, not from the last pass, which may have
+        // been long ago, and it would have jumped to the end at once)
+        let t = if v == was { now } else { t };
         let step = if secs <= 0.0 {
             1.0
         } else {
@@ -959,7 +970,7 @@ impl Frame<'_> {
         } else {
             (v - step).max(target)
         };
-        self.ui.eased.insert(k, (v, now));
+        self.ui.eased.insert(k, (v, now, target));
         if v != target {
             self.again_at(now + std::time::Duration::from_millis(12));
         }

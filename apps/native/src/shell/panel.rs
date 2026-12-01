@@ -922,6 +922,27 @@ fn named_palette(f: &mut Frame, body: Rect, s: &mut State) {
 // ---- Brushes ----
 
 fn brushes(f: &mut Frame, body: Rect, s: &mut State) {
+    // (a short panel, as Everything's above the timeline: the library would have no room
+    // left above the sliders, which were drawn over it; the tab scrolls instead, the
+    // library keeping room for its search, a row of brushes and its buttons)
+    let need = BRUSHES_LIBRARY_MIN + 3.0 * slider_height(f) + 4.0 * GAP + 40.0;
+    if body.h >= need {
+        brushes_in(f, body, s);
+        return;
+    }
+    list(
+        f,
+        "panel/brushes-tab",
+        body,
+        |_, _| need,
+        |f, r| brushes_in(f, r, s),
+    );
+}
+
+/// The least room the brush library takes (its search, a row of brushes, its buttons).
+const BRUSHES_LIBRARY_MIN: f32 = 200.0;
+
+fn brushes_in(f: &mut Frame, body: Rect, s: &mut State) {
     use crate::shell::engine::brushes as br;
     // from the foot: the hint, then the three sliders, then the library above them
     let foot = footer(

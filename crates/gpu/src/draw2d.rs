@@ -283,7 +283,14 @@ impl Quad {
         if self.params[3] == 5.0 {
             return self;
         }
-        self.clip = c;
+        // (within any clip it has already: a scroll area inside another keeps its own)
+        let o = self.clip;
+        self.clip = [
+            o[0].max(c[0]),
+            o[1].max(c[1]),
+            o[2].min(c[2]),
+            o[3].min(c[3]),
+        ];
         self
     }
 }

@@ -26,6 +26,8 @@ struct Shell {
     doc: Option<Canvas>,
     moving: Option<(Canvas, u64)>,
     gpu: Gpu,
+    /// the window's size (logical px; W × H unless a test says)
+    size: (f32, f32),
 }
 
 impl Shell {
@@ -54,6 +56,7 @@ impl Shell {
             doc: None,
             moving: None,
             gpu,
+            size: (W, H),
         };
         sh.pass();
         sh.s.view.reset(sh.canvas);
@@ -65,8 +68,9 @@ impl Shell {
     fn pass(&mut self) {
         self.follow_float();
         let (s, canvas) = (&mut self.s, &mut self.canvas);
-        self.ui.pass(&mut self.r, W, H, |f| {
-            *canvas = crate::shell::build(f, s, W, H).1;
+        let (w, h) = self.size;
+        self.ui.pass(&mut self.r, w, h, |f| {
+            *canvas = crate::shell::build(f, s, w, h).1;
         });
         for a in std::mem::take(&mut self.s.actions) {
             self.e.apply(&mut self.s, &a);
@@ -210,7 +214,8 @@ impl Shell {
                 .unwrap();
         }
         let file = std::fs::File::create(format!("{dir}/{name}.png")).unwrap();
-        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), W as u32, H as u32);
+        let (w, h) = (self.size.0 as u32, self.size.1 as u32);
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
         enc.write_header().unwrap().write_image_data(&rgba).unwrap();
@@ -237,7 +242,8 @@ impl Shell {
             }
             (None, _) => self.moving = None,
         }
-        let frame = DmabufImage::new(&self.gpu, W as u32, H as u32, &[]).unwrap();
+        let frame =
+            DmabufImage::new(&self.gpu, self.size.0 as u32, self.size.1 as u32, &[]).unwrap();
         self.r
             .draw_canvases(
                 &self.gpu,
@@ -1140,4 +1146,288 @@ fn everything_shows_the_whole_suite() {
         "its tab after Colour"
     );
     sh.save("everything");
+}
+
+/// Submenus: by the window's right edge the choices open on the menu's other side, inside
+/// the window and not over the item; hovering another submenu's item switches to its
+/// choices, a plain item's closes them; Escape closes the menu and its choices.
+#[test]
+fn submenus_stay_in_the_window_switch_on_hover_and_close_with_escape() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    let items = [
+        "Paste",
+        "Select all",
+        "-",
+        "Guides",
+        "Symmetry",
+        "Snap to guides",
+        "-",
+        "Rotate view",
+        "Flip view",
+        "Reset view",
+        "-",
+        "Grayscale view",
+        "Notan view",
+        "Squint view",
+    ];
+    let c = sh.canvas;
+    for at in [
+        (c.right() - 4.0, c.y + 40.0),
+        (c.x + 60.0, c.y + 40.0),
+        (c.right() - 4.0, c.bottom() - 4.0),
+    ] {
+        sh.canvas_menu(at);
+        // (the menu may have moved to stay inside: find Symmetry's row by hovering down
+        // its right part, where the menu is wherever it went)
+        let sym = Shell::menu_item(at, &items, "Symmetry");
+        let mx = (W - 40.0).min(at.0 + 40.0);
+        let mut found = None;
+        for dy in (-600..600).step_by(8) {
+            let p = (mx, sym.1 + dy as f32);
+            if p.1 < 0.0 || p.1 > H {
+                continue;
+            }
+            sh.ui.pointer_moved(p.0, p.1);
+            sh.pass();
+            if let Some(sr) = sh.ui.submenu_shown()
+                && sr.h > 12.0 * 32.0
+            {
+                found = Some((p, sr));
+                break;
+            }
+        }
+        let (p, sr) = found.expect("Symmetry's twelve choices open on hover");
+        assert!(
+            sr.x >= 0.0 && sr.right() <= W && sr.y >= 0.0 && sr.bottom() <= H,
+            "inside the window: {sr:?} (menu at {at:?})"
+        );
+        assert!(
+            !(sr.x <= p.0 && p.0 <= sr.right()),
+            "not over the item: {sr:?}, item at {p:?}"
+        );
+        // down to Notan view: its three choices instead (via the plain items: none)
+        let mut saw_none = false;
+        let mut notan = None;
+        for dy in (8..520).step_by(8) {
+            let q = (p.0, p.1 + dy as f32);
+            if q.1 > H {
+                break;
+            }
+            sh.ui.pointer_moved(q.0, q.1);
+            sh.pass();
+            match sh.ui.submenu_shown() {
+                None => saw_none = true,
+                Some(r) if r.h < 4.0 * 32.0 + 12.0 => {
+                    notan = Some(r);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_none, "a plain item hovered closes the choices");
+        let nr = notan.expect("Notan view's choices on hover");
+        assert!(nr.x >= 0.0 && nr.right() <= W && nr.bottom() <= H, "{nr:?}");
+        sh.key("Escape", None, false, false);
+        sh.pass();
+        assert!(!sh.ui.overlay_open(), "Escape closes it");
+        assert!(sh.ui.submenu_shown().is_none(), "and its choices");
+    }
+}
+
+/// The guides' pop-up stays inside the window at any size (the user: "the guide is slipping
+/// past the UI"): its card ends above the window's bottom and before its right edge.
+#[test]
+fn the_guides_pop_up_stays_inside_the_window() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    for (w, h) in [
+        (1440.0, 900.0),
+        (1280.0, 720.0),
+        (1024.0, 640.0),
+        (960.0, 560.0),
+    ] {
+        sh.size = (w, h);
+        sh.pass();
+        sh.s.view.reset(sh.canvas);
+        if !sh.ui.overlay_open() {
+            sh.s.actions.push(Action::Other("Guides settings".into()));
+            sh.pass();
+            sh.pass();
+        }
+        assert!(sh.ui.overlay_open(), "{w}×{h}: the guides' settings open");
+        sh.save(&format!("guides-{w}x{h}"));
+        // its card: where the overlay is, down a column through it
+        let x = sh.canvas.x + 16.0 + 200.0;
+        let ys: Vec<f32> = (0..(h as i32 + 200))
+            .map(|y| y as f32)
+            .filter(|&y| sh.ui.over_overlay(x, y))
+            .collect();
+        let (top, bottom) = (ys[0], *ys.last().unwrap());
+        assert!(top >= 0.0 && bottom <= h, "{w}×{h}: from {top} to {bottom}");
+        let xs: Vec<f32> = (0..(w as i32 + 200))
+            .map(|x| x as f32)
+            .filter(|&x| sh.ui.over_overlay(x, top + 20.0))
+            .collect();
+        assert!(
+            *xs.last().unwrap() <= w,
+            "{w}×{h}: its right {:?}",
+            xs.last()
+        );
+    }
+}
+
+/// Texture & shape (920 × 860, the grids sharing the height): at smaller windows it stays
+/// inside, with a grain and a dual brush picked (their sliders shown) too. Saved with
+/// `PP_SAVE` to look at.
+#[test]
+fn texture_and_shape_fits_the_window() {
+    use crate::shell::engine::brushes as br;
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    let bid = sh.s.paint_brush().to_string();
+    let tip = br::PICTURES
+        .iter()
+        .find(|p| p.kind == "tip")
+        .map(|p| p.id.to_string());
+    let grain = br::PICTURES
+        .iter()
+        .find(|p| p.kind == "grain")
+        .map(|p| p.id.to_string());
+    for (w, h) in [(1440.0, 900.0), (1280.0, 720.0), (1024.0, 640.0)] {
+        for full in [false, true] {
+            let mut t = br::texture(&bid);
+            if full {
+                t.grain = grain.clone();
+                t.dual = tip.clone();
+            } else {
+                t.grain = None;
+                t.dual = None;
+            }
+            br::mine::set_texture_of(&bid, Some(t));
+            sh.size = (w, h);
+            sh.s.panel.picker.texture.open = true;
+            sh.pass();
+            sh.pass();
+            sh.save(&format!("texture-{w}x{h}-{full}"));
+            // the dialog's card: inside the window
+            let ys: Vec<f32> = (0..(h as i32 + 100))
+                .map(|y| y as f32)
+                .filter(|&y| sh.ui.over_overlay(w / 2.0, y))
+                .collect();
+            assert!(!ys.is_empty(), "{w}×{h}: open");
+            assert!(
+                ys[0] >= 0.0 && *ys.last().unwrap() <= h,
+                "{w}×{h}: {} to {}",
+                ys[0],
+                ys.last().unwrap()
+            );
+        }
+    }
+    br::mine::set_texture_of(&bid, None);
+    // the brush creator's own texture group (the same picker): inside too
+    sh.s.panel.picker.texture.open = false;
+    for (w, h) in [(1440.0, 900.0), (1024.0, 640.0)] {
+        sh.size = (w, h);
+        let mut c = crate::shell::creator::Creator::new(Some(&bid));
+        c.group = crate::shell::creator::texture_group();
+        c.tex.grain = grain.clone();
+        c.tex.dual = tip.clone();
+        sh.s.panel.picker.creator = Some(c);
+        sh.pass();
+        sh.pass();
+        sh.save(&format!("creator-texture-{w}x{h}"));
+    }
+    sh.s.panel.picker.creator = None;
+}
+
+/// Everything's every tool at smaller windows: the column goes to two columns; each tool's
+/// button inside the column, none on another (saved with `PP_SAVE` to look at).
+#[test]
+fn everythings_tools_fit_small_windows() {
+    if std::env::var_os("PP_SAVE").is_some()
+        && let Some(mut a) = Shell::new(Workspace::Animate)
+    {
+        a.size = (1024.0, 640.0);
+        a.pass();
+        a.save("animate-1024x640");
+    }
+    let Some(mut sh) = Shell::new(Workspace::Everything) else {
+        return;
+    };
+    for (w, h) in [(1440.0, 900.0), (1280.0, 720.0), (1024.0, 640.0)] {
+        sh.size = (w, h);
+        sh.pass();
+        sh.pass();
+        sh.save(&format!("everything-{w}x{h}"));
+        let r = crate::shell::layout::regions(w, h, Workspace::Everything);
+        let tools = sh.s.tools.layout.tools.clone();
+        let rt = r.tools.expect("the column");
+        assert_eq!(
+            tools.len(),
+            crate::shell::tools::rail_tools(Workspace::Everything).len(),
+            "{w}×{h}: every tool"
+        );
+        for (i, (t, b)) in tools.iter().enumerate() {
+            assert!(
+                b.x >= rt.x && b.right() <= rt.right() && b.bottom() <= rt.bottom(),
+                "{w}×{h}: {t:?} at {b:?} outside {rt:?}"
+            );
+            for (u, c) in &tools[i + 1..] {
+                let apart =
+                    b.right() <= c.x || c.right() <= b.x || b.bottom() <= c.y || c.bottom() <= b.y;
+                assert!(apart, "{w}×{h}: {t:?} on {u:?}");
+            }
+        }
+    }
+}
+
+/// An eased value (the timeline's trays): at rest it asks for no passes (no power used
+/// while idle); after a long idle it still slides (it jumped to its end at once, the time
+/// since the last pass taken as its step), and gets there in about its time.
+#[test]
+fn an_eased_value_slides_after_an_idle_and_rests() {
+    use std::time::{Duration, Instant};
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    let ease = |sh: &mut Shell, to: f32| {
+        let mut v = 0.0;
+        sh.ui
+            .pass(&mut sh.r, W, H, |f| v = f.eased("check/ease", to, 0.2));
+        v
+    };
+    assert_eq!(ease(&mut sh, 0.0), 0.0);
+    assert_eq!(ease(&mut sh, 0.0), 0.0);
+    assert!(
+        sh.ui
+            .next_pass_at()
+            .is_none_or(|t| t > Instant::now() + Duration::from_millis(100)),
+        "at rest: no passes asked for"
+    );
+    std::thread::sleep(Duration::from_millis(400));
+    let first = ease(&mut sh, 1.0);
+    assert!(first < 0.5, "it slides after an idle: {first}");
+    assert!(sh.ui.next_pass_at().is_some(), "passes while it moves");
+    let start = Instant::now();
+    let mut v = first;
+    while v < 1.0 && start.elapsed() < Duration::from_secs(2) {
+        std::thread::sleep(Duration::from_millis(12));
+        v = ease(&mut sh, 1.0);
+    }
+    assert_eq!(v, 1.0);
+    assert!(
+        start.elapsed() < Duration::from_millis(400),
+        "in about its time"
+    );
+    ease(&mut sh, 1.0);
+    assert!(
+        sh.ui
+            .next_pass_at()
+            .is_none_or(|t| t > Instant::now() + Duration::from_millis(100)),
+        "there: no more passes"
+    );
 }
