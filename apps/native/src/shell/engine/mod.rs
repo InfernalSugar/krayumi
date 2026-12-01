@@ -656,17 +656,20 @@ impl Engine {
         if !self.is_stroking() {
             crate::shell::refs::mirror_tick(self, s);
         }
+        // Edit Shape with a slow brush: the handle's latest place, drawn once it's time
+        let reshaped = tools::lines_tool::reshape_catch_up(self);
         // the pen rested at the end of a stroke: it snaps to a shape
-        let snapped = match self.shape.rest {
-            Some((t, _))
-                if now.duration_since(t) >= SHAPE_HOLD
-                    && self.stroking.is_some()
-                    && !self.shape.snapped =>
-            {
-                self.snap_shape(s.tooling.shift, s.settings.shape_curve)
-            }
-            _ => false,
-        };
+        let snapped = reshaped
+            | match self.shape.rest {
+                Some((t, _))
+                    if now.duration_since(t) >= SHAPE_HOLD
+                        && self.stroking.is_some()
+                        && !self.shape.snapped =>
+                {
+                    self.snap_shape(s.tooling.shift, s.settings.shape_curve)
+                }
+                _ => false,
+            };
         // the pen rested on a stroke long enough: it's picked up
         let grabbed = snapped
             | match self.hold.take() {
@@ -732,6 +735,7 @@ impl Engine {
                 .rest
                 .filter(|_| self.stroking.is_some() && !self.shape.snapped)
                 .map(|(t, _)| t + SHAPE_HOLD),
+            tools::lines_tool::reshape_due(self),
             files::next_tick_at(self, s),
             export::next_tick_at(self, s),
             sound::next_tick_at(self, s),

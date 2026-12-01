@@ -132,6 +132,11 @@ pub struct Live {
 pub struct LineTool {
     pub drag: Option<LineDrag>,
     pub live: Option<Live>,
+    /// Edit Shape with a slow brush: the shape the handle is at, not drawn yet (drawn when
+    /// the last drawing's cost has passed, and always when the pen lifts), and when the
+    /// last was drawn and how long it took
+    reshape_wait: Option<(u32, String, g_shape::EditShape)>,
+    reshape_last: Option<(Instant, std::time::Duration)>,
     /// the strokes copied (Ctrl+C with strokes picked)
     pub copied: Vec<LineStroke>,
     /// the colour, size, opacity and brush last seen (a change restyles the picked
@@ -273,6 +278,46 @@ fn replay_into(
 /// Edit Shape: stroke `id` on `layer` drawn along `shape` (a handle dragged), shown live; one
 /// step when [`reshape_end`] keeps it.
 pub fn reshape_live(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditShape) {
+    // (a drawing that took long, a smudging brush's: the next waits as long again, so the
+    // pen's moves never pile up behind it; the latest shape is the one drawn)
+    let now = Instant::now();
+    if let Some((at, cost)) = e.tools.lines.reshape_last
+        && cost.as_millis() > 25
+        && now.duration_since(at) < cost * 2
+    {
+        e.tools.lines.reshape_wait = Some((layer, id.to_string(), shape.clone()));
+        return;
+    }
+    e.tools.lines.reshape_wait = None;
+    reshape_now(e, layer, id, shape);
+    e.tools.lines.reshape_last = Some((Instant::now(), now.elapsed()));
+}
+
+/// Edit Shape with a slow brush: a shape waiting is drawn once its time comes (the
+/// engine's tick asks). Whether it drew.
+pub fn reshape_catch_up(e: &mut Engine) -> bool {
+    let Some((at, cost)) = e.tools.lines.reshape_last else {
+        return false;
+    };
+    if e.tools.lines.reshape_wait.is_none() || Instant::now().duration_since(at) < cost * 2 {
+        return false;
+    }
+    let Some((layer, id, shape)) = e.tools.lines.reshape_wait.take() else {
+        return false;
+    };
+    let t = Instant::now();
+    reshape_now(e, layer, &id, &shape);
+    e.tools.lines.reshape_last = Some((Instant::now(), t.elapsed()));
+    true
+}
+
+/// When a shape waiting (see [`reshape_catch_up`]) is due.
+pub fn reshape_due(e: &Engine) -> Option<Instant> {
+    let (at, cost) = e.tools.lines.reshape_last?;
+    e.tools.lines.reshape_wait.as_ref().map(|_| at + cost * 2)
+}
+
+fn reshape_now(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditShape) {
     let list = match &e.tools.lines.live {
         Some(l) => l.shown.clone(),
         None => strokes_of(e, layer),
@@ -452,9 +497,10 @@ fn preview(
         }
         return;
     }
-    // (many strokes under one matrix: lifted straight away, not drawn moved first)
+    // (many strokes under one matrix, or smudging ones (each redraw smudges everything
+    // under it again: seconds with a big brush): lifted straight away, not drawn moved first)
     if let Some((ids, m, from)) = lift
-        && ids.len() >= LIFT_COUNT
+        && (ids.len() >= LIFT_COUNT || from.iter().any(|s| s.smudge && ids.contains(&s.id)))
     {
         lift_strokes(e, layer, ids, m, from);
         if let Some(l) = e.tools.lines.live.as_mut()
@@ -503,7 +549,13 @@ fn lift_strokes(
         .filter(|s| ids.contains(&s.id))
         .cloned()
         .collect();
-    if moving.is_empty() || moving.iter().any(|s| s.erase || s.smudge) {
+    if moving.is_empty() || moving.iter().any(|s| s.erase) {
+        return;
+    }
+    // smudging strokes pick up the paint under them, so drawn alone they'd look wrong: their
+    // picture is the layer with them less the layer without them (exactly as they show)
+    if moving.iter().any(|s| s.smudge) {
+        lift_from_layer(e, layer, ids, m);
         return;
     }
     let (w, h) = (e.painter.width(), e.painter.height());
@@ -570,8 +622,80 @@ fn lift_strokes(
     redraw(e, layer, &live.shown, &now);
 }
 
+/// [`lift_strokes`] for smudging strokes: the layer's pixels where they are, kept, then the
+/// layer drawn again without them; what changed is their picture, slid under the drag.
+fn lift_from_layer(e: &mut Engine, layer: u32, ids: &HashSet<String>, m: g::Affine) {
+    let Some(live) = e.tools.lines.live.clone() else {
+        return;
+    };
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let now: Vec<g::Box4> = live
+        .shown
+        .iter()
+        .filter(|s| ids.contains(&s.id))
+        .map(g::bounds)
+        .collect();
+    let rest: Vec<LineStroke> = live
+        .shown
+        .iter()
+        .filter(|s| !ids.contains(&s.id))
+        .cloned()
+        .collect();
+    // (their box, on the canvas)
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for b in &now {
+        (x0, y0, x1, y1) = (x0.min(b[0]), y0.min(b[1]), x1.max(b[2]), y1.max(b[3]));
+    }
+    let x0 = (x0.floor().max(0.0) as u32).min(w);
+    let y0 = (y0.floor().max(0.0) as u32).min(h);
+    let x1 = (x1.ceil().max(0.0) as u32).min(w);
+    let y1 = (y1.ceil().max(0.0) as u32).min(h);
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let crop = |px: &[u8]| -> Vec<u8> {
+        let mut out = Vec::with_capacity(((x1 - x0) * (y1 - y0) * 4) as usize);
+        for y in y0..y1 {
+            let i = ((y * w + x0) * 4) as usize;
+            out.extend_from_slice(&px[i..i + ((x1 - x0) * 4) as usize]);
+        }
+        out
+    };
+    e.painter.flush();
+    let with = crop(&e.painter.layer_rgba(layer));
+    if !redraw(e, layer, &rest, &now) {
+        return;
+    }
+    e.painter.flush();
+    let without = crop(&e.painter.layer_rgba(layer));
+    // their picture: where the layer differs, the pixel as it was with them
+    let mut pic = with;
+    let mut any = false;
+    for (a, b) in pic.chunks_exact_mut(4).zip(without.chunks_exact(4)) {
+        if a == b {
+            a.copy_from_slice(&[0, 0, 0, 0]);
+        } else {
+            any = true;
+        }
+    }
+    if !any {
+        redraw(e, layer, &live.shown, &now);
+        return;
+    }
+    e.float_pixels(pic, x1 - x0, y1 - y0, (x0 as f32, y0 as f32));
+    e.float_move(m);
+    if let Some(l) = e.tools.lines.live.as_mut() {
+        l.lifted = true;
+    }
+}
+
 /// The live change becomes one undo step (none if nothing changed).
 fn finish(e: &mut Engine) {
+    // (Edit Shape with a slow brush: where the handle let go, drawn if it was waiting)
+    if let Some((layer, id, shape)) = e.tools.lines.reshape_wait.take() {
+        reshape_now(e, layer, &id, &shape);
+    }
+    e.tools.lines.reshape_last = None;
     let Some(live) = e.tools.lines.live.take() else {
         return;
     };
@@ -594,6 +718,8 @@ fn finish(e: &mut Engine) {
 /// A live change dropped: the layer as it was.
 pub fn cancel(e: &mut Engine, s: &mut State) {
     e.tools.lines.drag = None;
+    e.tools.lines.reshape_wait = None;
+    e.tools.lines.reshape_last = None;
     s.tooling.line_marquee = None;
     e.tools.lines.pending = None;
     if e.tools.lines.live.take().is_some_and(|l| l.lifted) {

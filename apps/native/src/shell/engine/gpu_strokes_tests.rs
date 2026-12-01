@@ -1556,3 +1556,98 @@ fn another_tool_lets_a_picked_stroke_go() {
         assert!(s.tooling.line_sel.is_some(), "Select line's pick stays");
     }
 }
+
+/// The user's report: big smudging strokes (Concept pencil 2, at ~100 px) over others,
+/// one picked up and dragged, froze the app: each move smudged every stroke under it again.
+/// Now a smudging stroke lifts as a picture at once (the layer with it less the layer
+/// without it), so the moves cost nothing; put down, it's drawn once.
+fn smudge_hold_and_move(gpu: Option<&Rc<Gpu>>) {
+    let id = "cd-draw-2";
+    if !brushes::exists(id) {
+        return;
+    }
+    let (mut e, mut s) = engine(gpu);
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, id);
+    s.set_brush_px(98.0);
+    for k in 0..6 {
+        line(&mut e, &s, 60.0, 900.0, 120.0 + k as f32 * 40.0);
+    }
+    let any: usize = e
+        .painter
+        .layer_tiles(e.painter.active_layer())
+        .into_iter()
+        .map(|(_, px)| px.iter().flatten().filter(|p| p[3] > 0).count())
+        .sum();
+    assert!(any > 2000, "it painted ({any} px)");
+    let t0 = Instant::now();
+    e.pointer(
+        &mut s,
+        Phase::Down,
+        Sample {
+            x: 400.0,
+            y: 320.0,
+            pressure: 0.8,
+            tilt: (0.0, 0.0),
+            ms: 1000,
+        },
+    );
+    e.tick(&mut s, t0 + std::time::Duration::from_millis(600));
+    assert!(s.tooling.line_sel.is_some(), "picked up");
+    let mut worst = 0.0f64;
+    for i in 1..=20u32 {
+        let t = Instant::now();
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            Sample {
+                x: 400.0 + i as f32 * 6.0,
+                y: 320.0 + i as f32 * 8.0,
+                pressure: 0.8,
+                tilt: (0.0, 0.0),
+                ms: 1000 + i * 8,
+            },
+        );
+        e.tick(&mut s, Instant::now());
+        // (the first move lifts it: the layer drawn once without it)
+        if i > 1 {
+            worst = worst.max(t.elapsed().as_secs_f64() * 1e3);
+        }
+    }
+    eprintln!("smudge drag: worst move {worst:.1} ms");
+    assert!(e.float.is_some(), "lifted as a picture");
+    assert!(
+        worst < 20.0,
+        "each move after the lift is cheap ({worst:.1} ms)"
+    );
+    let t = Instant::now();
+    e.pointer(
+        &mut s,
+        Phase::Up,
+        Sample {
+            x: 520.0,
+            y: 480.0,
+            pressure: 0.0,
+            tilt: (0.0, 0.0),
+            ms: 1300,
+        },
+    );
+    e.tick(&mut s, Instant::now());
+    frame(&mut e, &s);
+    eprintln!(
+        "smudge drag: put down in {:.0} ms",
+        t.elapsed().as_secs_f64() * 1e3
+    );
+    assert!(e.float.is_none(), "put down");
+}
+
+#[test]
+fn a_big_smudging_stroke_moves_without_freezing() {
+    smudge_hold_and_move(None);
+}
+
+#[test]
+fn a_big_smudging_stroke_moves_without_freezing_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    smudge_hold_and_move(Some(&g));
+}
