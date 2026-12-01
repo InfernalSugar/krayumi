@@ -109,6 +109,13 @@ pub enum LineDrag {
         start: g::Pt,
         before: Vec<LineStroke>,
     },
+    /// a snapped shape's handle (a corner, an end, an axis): the shape changes, the stroke
+    /// is drawn along it
+    Shape {
+        id: String,
+        h: usize,
+        shape: g_shape::EditShape,
+    },
 }
 
 /// A change shown live (a drag), not yet a step.
@@ -134,6 +141,10 @@ pub struct LineTool {
     /// a drag's latest point not shown yet (moves are taken once a frame: a fast pen
     /// doesn't queue up work)
     pending: Option<(g::Pt, bool)>,
+    /// the strokes picked from another tool (held on with the Brush): they stay picked once
+    /// the pen lifts, a press on them edits them, one elsewhere puts that tool back (the
+    /// current app's `picking2`)
+    pub picked: bool,
 }
 
 // ---- the strokes, drawn again ----
@@ -624,12 +635,13 @@ pub fn transform_handles(b: g::Box4, zoom: f32) -> [g::Pt; 5] {
     ]
 }
 
-/// The one picked stroke's draggable points (none for a QuickShape).
+/// The one picked stroke's draggable points (a snapped shape: its handles, its corners or
+/// ends and axes, with no point indices).
 pub fn point_handles(e: &mut Engine, s: &State) -> Option<(String, Vec<usize>, Vec<g::Pt>)> {
     let sel = selected(e, s);
     let [one] = sel.as_slice() else { return None };
-    if one.shape.is_some() {
-        return None;
+    if let Some(shape) = &one.shape {
+        return Some((one.id.clone(), Vec::new(), g_shape::handles(shape)));
     }
     let hs = g::handles(one, 24);
     let pts = hs
@@ -648,7 +660,7 @@ pub fn keep_selection(e: &mut Engine, s: &mut State) {
         return;
     }
     let d = e.painter.layer_drawing(sel.layer);
-    if d == 0 || !is_line_layer(e, sel.layer) {
+    if d == 0 || !editable(e, sel.layer) {
         s.tooling.line_sel = None;
         return;
     }
@@ -690,8 +702,11 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, at: g::Pt) {
             if e.tools.lines.live.is_some() {
                 cancel(e, s);
             }
-            if !is_line_layer(e, layer) {
-                s.project.note = "Select line picks strokes on a line layer.".into();
+            // (a line layer's strokes, or a layer's newest ones kept editable)
+            if !editable(e, layer) {
+                s.project.note = "Select line picks editable strokes: a line layer's, or a \
+                                  layer's newest (Settings › Editable strokes)."
+                    .into();
                 return;
             }
             let d = e.painter.layer_drawing(layer);
@@ -702,6 +717,29 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, at: g::Pt) {
             };
             let near = |p: g::Pt| (p.0 - at.0).hypot(p.1 - at.1) <= 12.0 / zoom;
             if !ids.is_empty() && !shift {
+                // (one stroke's own points first: a straight line's ends sit on the box's
+                // corners)
+                if let Some((id, hs, pts)) = point_handles(e, s)
+                    && let Some(h) = pts.iter().position(|p| near(*p))
+                {
+                    if let Some(shape) = list
+                        .iter()
+                        .find(|x| x.id == id)
+                        .and_then(|x| x.shape.clone())
+                    {
+                        e.tools.lines.drag = Some(LineDrag::Shape { id, h, shape });
+                        return;
+                    }
+                    let before = g::detach(&list, &ids, false);
+                    e.tools.lines.drag = Some(LineDrag::Point {
+                        id,
+                        hs,
+                        h,
+                        start: at,
+                        before,
+                    });
+                    return;
+                }
                 if let Some(b) = sel_box(e, s) {
                     let th = transform_handles(b, zoom);
                     let picked = list.clone();
@@ -728,6 +766,15 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, at: g::Pt) {
                 if let Some((id, hs, pts)) = point_handles(e, s)
                     && let Some(h) = pts.iter().position(|p| near(*p))
                 {
+                    // (a snapped shape: its handle reshapes it)
+                    if let Some(shape) = list
+                        .iter()
+                        .find(|x| x.id == id)
+                        .and_then(|x| x.shape.clone())
+                    {
+                        e.tools.lines.drag = Some(LineDrag::Shape { id, h, shape });
+                        return;
+                    }
                     let before = g::detach(&list, &ids, false);
                     e.tools.lines.drag = Some(LineDrag::Point {
                         id,
@@ -892,7 +939,14 @@ fn moved(e: &mut Engine, s: &mut State, layer: u32, at: g::Pt, shift: bool) {
             };
             let nz = |v: f32| if v == 0.0 { 1.0 } else { v };
             let (mut sx, mut sy) = ((at.0 - fx) / nz(gx - fx), (at.1 - fy) / nz(gy - fy));
-            if shift || gx == fx || gy == fy || !sx.is_finite() || !sy.is_finite() {
+            // (a flat box, a straight line across or down: the way it has no size follows
+            // the way it has, not the pointer's distance from it, which flung it far)
+            if (gy - fy).abs() < 1e-3 && (gx - fx).abs() >= 1e-3 {
+                sy = sx;
+            } else if (gx - fx).abs() < 1e-3 && (gy - fy).abs() >= 1e-3 {
+                sx = sy;
+            }
+            if shift || !sx.is_finite() || !sy.is_finite() {
                 let k = sx.abs().max(sy.abs());
                 let sg = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
                 (sx, sy) = (sg(sx) * k, sg(sy) * k);
@@ -945,7 +999,34 @@ fn moved(e: &mut Engine, s: &mut State, layer: u32, at: g::Pt, shift: bool) {
                 .collect();
             preview(e, layer, next, None);
         }
+        LineDrag::Shape { id, h, shape } => {
+            let next = g_shape::move_handle(&shape, h, at, shift);
+            reshape_live(e, layer, &id, &next);
+            e.tools.lines.drag = Some(LineDrag::Shape { id, h, shape: next });
+        }
     }
+}
+
+/// Whether (x, y) (document px) is on the picked strokes: a handle, a point, inside their
+/// box or on one of them (the current app's `onSelection`).
+pub fn on_selection(e: &mut Engine, s: &State, at: g::Pt) -> bool {
+    if s.tooling.line_sel.is_none() {
+        return false;
+    }
+    let zoom = s.view.zoom.max(1e-3);
+    let near = |p: &g::Pt| (p.0 - at.0).hypot(p.1 - at.1) <= 12.0 / zoom;
+    if let Some(b) = sel_box(e, s) {
+        if transform_handles(b, zoom).iter().any(near) {
+            return true;
+        }
+        if at.0 >= b[0] && at.0 <= b[2] && at.1 >= b[1] && at.1 <= b[3] {
+            return true;
+        }
+    }
+    if point_handles(e, s).is_some_and(|(_, _, pts)| pts.iter().any(near)) {
+        return true;
+    }
+    g::hit_test(&selected(e, s), at.0, at.1, SEL_TOL / zoom).is_some()
 }
 
 // ---- the actions ----

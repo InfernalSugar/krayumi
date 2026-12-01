@@ -573,7 +573,9 @@ fn hold_and_move(gpu: Option<&Rc<Gpu>>) {
         new.abs_diff(before) < before / 10,
         "where it was let go, the same stroke ({new} against {before})"
     );
-    assert!(s.tooling.line_sel.is_none(), "nothing left picked");
+    // (it stays picked, to drag its points next, as the current app's)
+    assert!(s.tooling.line_sel.is_some(), "still picked");
+    assert!(e.tools.lines.picked);
     // what was put down is the strokes as the painter draws them
     let layer = e.painter.active_layer();
     let diff = tools::lines_tool::redraw_diff(&mut e, layer);
@@ -1131,4 +1133,60 @@ fn a_stroke_snapped_to_ink_ends_on_it_on_the_gpu_as_on_the_cpu() {
     let (most, over, painted) = apart(&cpu, &gp);
     eprintln!("snapped: {painted} px painted, {over} off by more than a level, at most {most}");
     assert!(over * 1000 <= painted, "{over} of {painted} pixels differ");
+}
+
+/// A stroke picked stays picked when the pen lifts (Select line on a plain layer's
+/// editable strokes, or one held on with the Brush): a press on one of its points drags that
+/// point; with the Brush, a press elsewhere lets it go and paints.
+#[test]
+fn a_picked_stroke_stays_picked_and_its_points_drag() {
+    use crate::shell::engine::tools::lines_tool;
+    let (mut e, mut s) = engine(None);
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.brush_scale = 4.0;
+    line(&mut e, &s, 60.0, 400.0, 100.0);
+    let layer = e.painter.active_layer();
+    let at = |x: f32, y: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    // Select line picks it (a plain layer: not only a line layer's)
+    s.tool = Tool::Lines;
+    e.pointer(&mut s, Phase::Down, at(200.0, 100.0, 1000));
+    e.pointer(&mut s, Phase::Up, at(200.0, 100.0, 1010));
+    assert!(s.tooling.line_sel.is_some(), "picked on a plain layer");
+    // the Brush, the stroke picked from it: still picked
+    s.tool = Tool::Brush;
+    e.tools.lines.picked = true;
+    let (id, _, pts) = lines_tool::point_handles(&mut e, &s).expect("its points");
+    let before = lines_tool::strokes_of(&mut e, layer)
+        .into_iter()
+        .find(|x| x.id == id)
+        .unwrap()
+        .pts;
+    let p = pts[pts.len() / 2];
+    e.pointer(&mut s, Phase::Down, at(p.0, p.1, 1100));
+    e.pointer(&mut s, Phase::Move, at(p.0, p.1 + 40.0, 1110));
+    e.tick(&mut s, Instant::now());
+    e.pointer(&mut s, Phase::Up, at(p.0, p.1 + 40.0, 1120));
+    let after = lines_tool::strokes_of(&mut e, layer)
+        .into_iter()
+        .find(|x| x.id == id)
+        .unwrap()
+        .pts;
+    assert_ne!(before, after, "the point moved the stroke");
+    let b = lines_tool::sel_box(&mut e, &s).unwrap();
+    assert!(b[2] < 420.0 && b[0] > 40.0, "not flung away: {b:?}");
+    assert!(s.tooling.line_sel.is_some(), "still picked");
+    // a press elsewhere: let go, and the brush paints there
+    assert!(e.tools.lines.picked, "picked from the brush");
+    e.pointer(&mut s, Phase::Down, at(500.0, 400.0, 1200));
+    assert!(!e.tools.lines.picked, "let go");
+    assert!(s.tooling.line_sel.is_none(), "nothing picked");
+    assert!(e.is_stroking(), "the brush paints");
+    e.pointer(&mut s, Phase::Up, at(500.0, 400.0, 1210));
 }

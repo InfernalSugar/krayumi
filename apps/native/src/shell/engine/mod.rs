@@ -437,10 +437,24 @@ impl Engine {
             tools::lines_tool::pointer(self, s, phase, (p.x, p.y));
             if phase == Phase::Up {
                 self.grabbed = false;
+                // (it stays picked: its points, box and handles can be dragged next)
+                self.tools.lines.picked = s.tooling.line_sel.is_some() && s.tool != Tool::Lines;
+            }
+            return;
+        }
+        // a stroke picked from another tool: a press on it edits it (as Select line), one
+        // elsewhere lets it go and the tool goes on as it is
+        if phase == Phase::Down && self.tools.lines.picked && !self.is_stroking() {
+            if s.tool != Tool::Lines && tools::lines_tool::on_selection(self, s, (p.x, p.y)) {
+                self.grabbed = true;
+                tools::lines_tool::pointer(self, s, phase, (p.x, p.y));
+                return;
+            }
+            self.tools.lines.picked = false;
+            if s.tool != Tool::Lines {
                 s.tooling.line_sel = None;
                 s.tooling.line_view = None;
             }
-            return;
         }
         if phase == Phase::Down {
             // (the painter shows the frame's drawings: the GPU may have shown them alone)
