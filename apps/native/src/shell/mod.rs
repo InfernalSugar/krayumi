@@ -926,6 +926,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
     // Alt+Z held: when it went down and the last undo (after a moment it keeps undoing)
     let mut undo_hold: Option<(std::time::Instant, std::time::Instant)> = None;
+    // the brush's outline was in the last frame (the pointer leaving the canvas clears it)
+    let mut outline_shown = false;
     // ] or [ held: bigger or smaller, when it went down and the last step (as Alt+Z)
     let mut size_hold: Option<(bool, std::time::Instant, std::time::Instant)> = None;
     // R held: flipping (let go: back)
@@ -1897,8 +1899,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             dirty = true;
         }
         // (the brush's outline moving is something to show)
-        let outline =
-            std::mem::take(&mut cursor_moved) && canvas::wants_cursor(&s, canvas_rect, cursor_at);
+        // (the pointer gone off the canvas onto a bar that doesn't change on hover: a frame
+        // anyway, or the outline stays at the edge and the system's arrow stays hidden)
+        let outline = std::mem::take(&mut cursor_moved)
+            && (canvas::wants_cursor(&s, canvas_rect, cursor_at) || outline_shown);
         if changed.is_none() && !new_canvas && !canvas_dirty && !resized && !outline {
             // input that had nothing to show (the pointer moving over the canvas before a
             // stroke) is done with: the next frame's input is what it shows (not counted
@@ -1949,6 +1953,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             !outline_quads.is_empty()
                 || (drag == Drag::Engine && canvas::wants_cursor(&s, canvas_rect, outline_at)),
         );
+        outline_shown = !outline_quads.is_empty();
         let gpu_from = krayumi_window::clock::now_ns();
         let img = win.acquire(&gpu)?;
         let on_gpu = eng.as_ref().is_some_and(|e| e.frames.gpu.on);
