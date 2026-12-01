@@ -146,6 +146,18 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     if let Some(tr) = r.tools {
         tools::build(f, tr, s);
     }
+    // (where a pen on the reference draws: the viewer says, if it shows this pass)
+    s.tooling.refs.pen_area = None;
+    // the reference beside the canvas takes part of its area
+    let whole_canvas = r.canvas;
+    let (canvas_area, side) = refs::split_canvas(r.canvas, s);
+    let r = layout::Regions {
+        canvas: canvas_area,
+        ..r
+    };
+    if let Some(sr) = side {
+        refs::side(f, sr, whole_canvas, s);
+    }
     // the canvas's card; the drawing goes in front of it, the rest in front of the drawing
     let canvas = canvas::card(f, r.canvas, s);
     if std::mem::take(&mut s.home.fit_view) {
@@ -168,6 +180,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         strips::build(f, r.strip, s);
     }
     edges(f, &r, s);
+    refs::float_window(f, win, s);
     export_ui::build(f, s);
     lipsync_ui::build(f, win, s);
     film_ui::build(f, win, s);
@@ -1066,11 +1079,21 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                         oldest_input.get_or_insert((t, krayumi_window::clock::now_ns()));
                     }
                     // a press here goes to the engine (its tool), not the interface
+                    // (or on the reference with "Draw on it": the canvas at that place of it)
+                    let ref_here = |x: f64, y: f64, s: &State, ui: &Ui| {
+                        !ui.overlay_open()
+                            && s.workspace != crate::state::Workspace::Review
+                            && s.tooling
+                                .refs
+                                .pen_area
+                                .is_some_and(|a| a.screen.contains(x as f32, y as f32))
+                    };
                     let engine_here = |x: f64, y: f64, s: &State, ui: &Ui| {
-                        engine::Engine::takes_canvas_input(s)
+                        (engine::Engine::takes_canvas_input(s)
                             && !ui.overlay_open()
                             && !ui.over_overlay(x as f32, y as f32)
-                            && cr.contains(x as f32, y as f32)
+                            && cr.contains(x as f32, y as f32))
+                            || ref_here(x, y, s, ui)
                     };
                     // a press here moves the view (the Hand, Space held, the middle button, Review)
                     let view_here = |x: f64, y: f64, ui: &Ui| {
@@ -1089,7 +1112,11 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                     };
                     let sample =
                         |s: &State, x: f64, y: f64, pressure: f32, tilt: (f32, f32), ms: u32| {
-                            let (dx, dy) = s.view.to_doc(cr, x as f32, y as f32);
+                            let refs = &s.tooling.refs;
+                            let (dx, dy) = match refs.pen_area.filter(|_| refs.pen_on) {
+                                Some(a) => a.to_canvas(x as f32, y as f32),
+                                None => s.view.to_doc(cr, x as f32, y as f32),
+                            };
                             engine::Sample {
                                 x: dx,
                                 y: dy,
@@ -1172,6 +1199,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                     Drag::Pan(x as f32, y as f32)
                                 };
                             } else if pressed && !middle && engine_here(x, y, &s, &ui) {
+                                s.tooling.refs.pen_on =
+                                    ref_here(x, y, &s, &ui) && !cr.contains(x as f32, y as f32);
                                 if let Some(e) = &mut eng {
                                     let p = sample(&s, x, y, 0.5, (0.0, 0.0), time_ms);
                                     (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
@@ -1282,6 +1311,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             } else if down && view_here(x, y, &ui) && moves_view(&s, space) {
                                 drag = Drag::Pan(x as f32, y as f32);
                             } else if down && engine_here(x, y, &s, &ui) {
+                                s.tooling.refs.pen_on =
+                                    ref_here(x, y, &s, &ui) && !cr.contains(x as f32, y as f32);
                                 drag = Drag::Engine;
                             }
                             match (drag, p.phase) {

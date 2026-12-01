@@ -605,6 +605,10 @@ impl Engine {
         };
         s.tooling.history_done = done.len();
         s.tooling.history = done.into_iter().chain(undone).map(name).collect();
+        // the reference's "Show drawing": the drawing over the picture, when it changed
+        if !self.is_stroking() {
+            crate::shell::refs::mirror_tick(self, s);
+        }
         // the pen rested at the end of a stroke: it snaps to a shape
         let snapped = match self.shape.rest {
             Some((t, _))

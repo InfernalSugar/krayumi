@@ -305,6 +305,8 @@ pub struct Settings {
     /// `frameMemoryMb` and `framesFolder`
     pub frame_memory_mb: u32,
     pub frames_folder: String,
+    /// where the reference shows and how big (the current app's `reference`)
+    pub reference: RefLayout,
     /// the brush keeps its size on screen when zooming: smaller on the canvas zoomed in
     /// (the current app's `brushFollowsZoom`, from the zoom that fits the canvas)
     pub brush_follows_zoom: bool,
@@ -378,6 +380,7 @@ impl Default for Settings {
             default_brush: String::new(),
             frame_memory_mb: 1024,
             frames_folder: String::new(),
+            reference: RefLayout::default(),
             brush_follows_zoom: false,
             recent_count: 12,
         }
@@ -409,6 +412,49 @@ pub struct Layout {
     pub rail: bool,
     pub bottom_height: u32,
     pub dock_width: u32,
+}
+
+/// Where the reference shows (the current app's `RefLayout`): in the panel ("corner"),
+/// beside the canvas ("side", taking `split` of its width) or in a window of its own
+/// ("float", at `float`); `shown` for the last two.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RefLayout {
+    pub shown: bool,
+    pub place: String,
+    pub split: f32,
+    pub float: FloatRect,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FloatRect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Default for FloatRect {
+    fn default() -> Self {
+        FloatRect {
+            x: 80.0,
+            y: 120.0,
+            w: 360.0,
+            h: 420.0,
+        }
+    }
+}
+
+impl Default for RefLayout {
+    fn default() -> Self {
+        RefLayout {
+            shown: false,
+            place: "corner".into(),
+            split: 0.35,
+            float: FloatRect::default(),
+        }
+    }
 }
 
 /// What the panel's width and the timeline's height may be dragged to (the current app's).

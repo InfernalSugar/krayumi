@@ -42,16 +42,21 @@ fn mirrored(px: &[u8], w: u32) -> Vec<u8> {
         .collect()
 }
 
-/// How the picture shows: zoom (1: fitted), pan (picture px), mirrored, in grey, with a
-/// grid; whether a click picks its colour; a drag under way (where it was).
+/// How the picture shows: zoom (1: fitted), pan (picture px), mirrored; its values (0 as
+/// it is, 1 grey, 2 or 3 flat tones), blurred (squint); the canvas grid on it; whether a
+/// click picks its colour; whether a pen on it draws on the canvas, and whether the drawing
+/// shows over it; a drag under way (where it was).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RefView {
     pub zoom: f32,
     pub pan: (f32, f32),
     pub flip: bool,
-    pub grey: bool,
+    pub values: u8,
+    pub squint: bool,
     pub grid: bool,
     pub pick: bool,
+    pub draw_on: bool,
+    pub show_drawing: bool,
     drag: Option<(f32, f32)>,
 }
 
@@ -61,20 +66,60 @@ impl Default for RefView {
             zoom: 1.0,
             pan: (0.0, 0.0),
             flip: false,
-            grey: false,
+            values: 0,
+            squint: false,
             grid: false,
             pick: false,
+            draw_on: false,
+            show_drawing: false,
             drag: None,
         }
     }
 }
 
-/// The project's reference pictures, which shows, and how.
+/// What the picture showing was made from (the picture, its values, squint, flip).
+pub type ShownKey = (String, u8, bool, bool);
+
+/// Where a pen on the picture draws on the canvas ("Draw on it"): the picture on screen
+/// (logical px), the picture on the canvas (x, y, w, h, document px), mirrored.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PenArea {
+    pub screen: Rect,
+    pub canvas: [f32; 4],
+    pub flip: bool,
+}
+
+impl PenArea {
+    /// A screen point on the picture → the canvas point at the same place of it.
+    pub fn to_canvas(&self, x: f32, y: f32) -> (f32, f32) {
+        let u = (x - self.screen.x) / self.screen.w.max(1e-3);
+        let u = if self.flip { 1.0 - u } else { u };
+        let v = (y - self.screen.y) / self.screen.h.max(1e-3);
+        (
+            self.canvas[0] + u * self.canvas[2],
+            self.canvas[1] + v * self.canvas[3],
+        )
+    }
+}
+
+/// The project's reference pictures, which shows, and how; the picture as it shows now
+/// (made once for its view), the drawing laid over it, where a pen on it draws.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Refs {
     pub pics: Vec<RefPic>,
     pub at: usize,
     pub view: RefView,
+    pub shown: Option<(ShownKey, Arc<Vec<u8>>)>,
+    /// the drawing over the picture showing (its key, a stamp for the atlas, its pixels),
+    /// made by the engine ([`mirror_tick`])
+    pub mirror: Option<(ShownKey, u64, Arc<Vec<u8>>)>,
+    pub mirror_from: Option<(u64, u32, ShownKey)>,
+    pub mirror_at: Option<std::time::Instant>,
+    /// "Draw on it": where the picture is this pass (none: not showing), and a pen on it now
+    pub pen_area: Option<PenArea>,
+    pub pen_on: bool,
+    /// the pop-out window's title bar held: where in it (logical px)
+    pub float_grab: Option<(f32, f32)>,
 }
 
 /// The file a picture's bytes go in (`references/<hash>.<ext>`, as the project format names
@@ -165,10 +210,394 @@ impl Refs {
     }
 }
 
-/// The Reference tab: the picture, and its buttons.
+// ---- how the picture shows: its values, squinted, mirrored ----
+
+/// The picture in 2 or 3 flat tones of its lightness (the current app's notan: `0 1`, or
+/// `0 0.55 1`), or in grey (`values` 1); as it is for 0.
+pub fn valued(px: &[u8], values: u8) -> Vec<u8> {
+    if values == 0 {
+        return px.to_vec();
+    }
+    px.chunks(4)
+        .flat_map(|p| {
+            let l = (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) / 255.0;
+            let v = match values {
+                2 => {
+                    if l >= 0.5 {
+                        1.0
+                    } else {
+                        0.0
+                    }
+                }
+                3 => {
+                    if l >= 2.0 / 3.0 {
+                        1.0
+                    } else if l >= 1.0 / 3.0 {
+                        0.55
+                    } else {
+                        0.0
+                    }
+                }
+                _ => l,
+            };
+            let b = (v * 255.0).round() as u8;
+            [b, b, b, p[3]]
+        })
+        .collect()
+}
+
+/// The picture blurred over `r` pixels (three box blurs each way, near a Gaussian), its
+/// colour mixed premultiplied (see-through parts don't darken).
+pub fn squinted(px: &[u8], w: u32, h: u32, r: u32) -> Vec<u8> {
+    let (w, h) = (w as usize, h as usize);
+    if r == 0 || w == 0 || h == 0 {
+        return px.to_vec();
+    }
+    // premultiplied, as floats
+    let mut a: Vec<[f32; 4]> = px
+        .chunks(4)
+        .map(|p| {
+            let al = p[3] as f32 / 255.0;
+            [
+                p[0] as f32 * al,
+                p[1] as f32 * al,
+                p[2] as f32 * al,
+                p[3] as f32,
+            ]
+        })
+        .collect();
+    let mut b = a.clone();
+    let r = r as usize;
+    let pass = |src: &[[f32; 4]],
+                dst: &mut [[f32; 4]],
+                len: usize,
+                lines: usize,
+                step: usize,
+                line: usize| {
+        for l in 0..lines {
+            let at = |i: usize| l * line + i * step;
+            let mut sum = [0f32; 4];
+            let n = (2 * r + 1) as f32;
+            // (the edge pixel repeated past the edge)
+            for i in 0..=(2 * r) {
+                let j = i.saturating_sub(r).min(len - 1);
+                for (c, s) in sum.iter_mut().enumerate() {
+                    *s += src[at(j)][c];
+                }
+            }
+            for i in 0..len {
+                for c in 0..4 {
+                    dst[at(i)][c] = sum[c] / n;
+                }
+                let out = i.saturating_sub(r).min(len - 1);
+                let inn = (i + r + 1).min(len - 1);
+                for (c, s) in sum.iter_mut().enumerate() {
+                    *s += src[at(inn)][c] - src[at(out)][c];
+                }
+            }
+        }
+    };
+    for _ in 0..3 {
+        pass(&a, &mut b, w, h, 1, w);
+        pass(&b, &mut a, h, w, w, 1);
+    }
+    a.iter()
+        .flat_map(|p| {
+            let al = p[3] / 255.0;
+            let c = |v: f32| {
+                if al > 0.0 {
+                    (v / al).round().clamp(0.0, 255.0) as u8
+                } else {
+                    0
+                }
+            };
+            [
+                c(p[0]),
+                c(p[1]),
+                c(p[2]),
+                p[3].round().clamp(0.0, 255.0) as u8,
+            ]
+        })
+        .collect()
+}
+
+/// How far a squint blurs a picture (about the current app's 5 px on a picture of a
+/// panel's width).
+fn squint_radius(p: &RefPic) -> u32 {
+    (p.w.max(p.h) / 100).max(2)
+}
+
+/// The picture as `v` says it shows (made once a view: cached in `refs.shown`).
+pub fn shown(refs: &mut Refs) -> Option<(ShownKey, Arc<Vec<u8>>)> {
+    let p = refs.pics.get(refs.at)?;
+    let v = &refs.view;
+    let key: ShownKey = (p.file.clone(), v.values, v.squint, v.flip);
+    if let Some((k, px)) = &refs.shown
+        && *k == key
+    {
+        return Some((key, px.clone()));
+    }
+    let mut px = if v.values == 1 {
+        (*p.grey).clone()
+    } else {
+        valued(&p.rgba, v.values)
+    };
+    if v.squint {
+        px = squinted(&px, p.w, p.h, squint_radius(p));
+    }
+    if v.flip {
+        px = mirrored(&px, p.w);
+    }
+    let px = Arc::new(px);
+    refs.shown = Some((key.clone(), px.clone()));
+    Some((key, px))
+}
+
+/// Where a picture sits on the canvas: fitted inside it and centred, as the grid method lays
+/// it (the current app's `pictureOnCanvas`): x, y, w, h in document pixels.
+pub fn picture_on_canvas(cw: f32, ch: f32, pw: f32, ph: f32) -> [f32; 4] {
+    if pw <= 0.0 || ph <= 0.0 {
+        return [0.0, 0.0, cw, ch];
+    }
+    let k = (cw / pw).min(ch / ph);
+    let (w, h) = (pw * k, ph * k);
+    [(cw - w) / 2.0, (ch - h) / 2.0, w, h]
+}
+
+/// "Show drawing": the drawing laid over the picture showing (multiplied: white paper and
+/// empty canvas leave the picture be, lines darken it), made again when the drawing, the
+/// frame or the picture's look changes, four times a second at most.
+pub fn mirror_tick(e: &mut crate::shell::engine::Engine, s: &mut State) {
+    let refs = &mut s.tooling.refs;
+    if !refs.view.show_drawing || refs.pics.is_empty() {
+        refs.mirror = None;
+        refs.mirror_from = None;
+        return;
+    }
+    let Some((key, base)) = shown(refs) else {
+        return;
+    };
+    let from = (e.painter.edits(), s.frame, key.clone());
+    if refs.mirror_from.as_ref() == Some(&from) {
+        return;
+    }
+    if refs
+        .mirror_at
+        .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(250))
+    {
+        return;
+    }
+    let Some(p) = refs.pics.get(refs.at) else {
+        return;
+    };
+    let (pw, ph) = (p.w, p.h);
+    let (dw, dh) = (e.painter.width(), e.painter.height());
+    // the drawing, smaller (about the picture's size)
+    let k = (dw.max(dh) / pw.max(ph).max(1)).max(1);
+    crate::shell::engine::frames::catch_up(e, s);
+    let refs = &mut s.tooling.refs;
+    e.painter.flush();
+    let pic = e.painter.render_frame(&[], k, &[]);
+    let (rw, rh) = e.painter.frame_size(k);
+    let [cx, cy, cw, ch] = picture_on_canvas(dw as f32, dh as f32, pw as f32, ph as f32);
+    let flip = key.3;
+    let mut out = (*base).clone();
+    for y in 0..ph {
+        for x in 0..pw {
+            // (the picture flipped: the drawing too)
+            let ux = if flip { pw - 1 - x } else { x };
+            let dx = cx + (ux as f32 + 0.5) / pw as f32 * cw;
+            let dy = cy + (y as f32 + 0.5) / ph as f32 * ch;
+            let (sx, sy) = ((dx / k as f32) as u32, (dy / k as f32) as u32);
+            if sx >= rw || sy >= rh {
+                continue;
+            }
+            let si = ((sy * rw + sx) * 4) as usize;
+            let a = pic[si + 3] as f32 / 255.0;
+            let o = ((y * pw + x) * 4) as usize;
+            for c in 0..3 {
+                // (the drawing over white, then multiplied)
+                let d = pic[si + c] as f32 * a + 255.0 * (1.0 - a);
+                out[o + c] = (out[o + c] as f32 * d / 255.0).round() as u8;
+            }
+        }
+    }
+    let stamp = refs.mirror.as_ref().map_or(1, |m| m.1 + 1);
+    refs.mirror = Some((key, stamp, Arc::new(out)));
+    refs.mirror_from = Some(from);
+    refs.mirror_at = Some(std::time::Instant::now());
+}
+
+// ---- where it shows: the corner (the panel's tab), beside the canvas, a window ----
+
+/// The places the reference shows (the current app's `REF_PLACES`): its id, name, note.
+pub const PLACES: [(&str, &str); 3] =
+    [("corner", "Panel"), ("side", "Beside"), ("float", "Window")];
+
+/// The canvas's area with the reference beside it (Settings' place "side", shown, with a
+/// picture): the canvas's part and the reference's.
+pub fn split_canvas(r: Rect, s: &State) -> (Rect, Option<Rect>) {
+    let l = &s.settings.reference;
+    if l.place != "side" || !l.shown || s.tooling.refs.pics.is_empty() {
+        return (r, None);
+    }
+    let w = (r.w * l.split.clamp(0.15, 0.7)).round();
+    let gap = 10.0;
+    let canvas = Rect::new(r.x, r.y, r.w - w - gap, r.h);
+    (canvas, Some(Rect::new(r.right() - w, r.y, w, r.h)))
+}
+
+/// The reference beside the canvas: a card of its own, its left edge dragged to resize.
+pub fn side(f: &mut Frame, r: Rect, canvas_area: Rect, s: &mut State) {
+    let t = f.theme();
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(24.0));
+    // the divider: a drag sizes it (a double-click: back to a third)
+    let div = Rect::new(r.x - 10.0, r.y, 10.0, r.h);
+    let res = f.interact(krayumi_ui::ui::id("refs/divider"), div);
+    if res.hovered || res.held {
+        f.put(
+            Quad::rect(
+                div.x + 3.5,
+                r.y + r.h / 2.0 - 24.0,
+                3.0,
+                48.0,
+                alpha(t.ink, 0.35),
+            )
+            .radius(1.5),
+        );
+    }
+    if res.held {
+        let ptr = f.pointer();
+        let whole = canvas_area.w.max(1.0);
+        s.settings.reference.split = ((canvas_area.right() - ptr.x) / whole).clamp(0.15, 0.7);
+    }
+    viewer(f, r.inset(16.0), s, "side");
+}
+
+/// The reference in a window of its own over everything: its title bar moves it, its corner
+/// sizes it.
+pub fn float_window(f: &mut Frame, win: Rect, s: &mut State) {
+    let l = &s.settings.reference;
+    if l.place != "float" || !l.shown {
+        return;
+    }
+    let fl = l.float;
+    let r = Rect::new(
+        fl.x.clamp(0.0, (win.w - 120.0).max(0.0)),
+        fl.y.clamp(0.0, (win.h - 80.0).max(0.0)),
+        fl.w.clamp(240.0, win.w.max(240.0)),
+        fl.h.clamp(240.0, win.h.max(240.0)),
+    );
+    let mut moved = None;
+    let mut sized = None;
+    f.overlay(|f| {
+        let t = f.theme();
+        f.block(r);
+        f.put(
+            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
+                .radius(22.0)
+                .shadow(18.0),
+        );
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                .radius(22.0)
+                .border(1.0, t.line),
+        );
+        // the title bar: moves it
+        let bar = Rect::new(r.x, r.y, r.w - 44.0, 36.0);
+        let l = f.lay_out("Reference", &Style::body(13.0, t.ink).weight(700), None);
+        f.put_text(&l, r.x + 16.0, r.y + 10.0);
+        let res = f.interact(krayumi_ui::ui::id("refs/float-bar"), bar);
+        let ptr = f.pointer();
+        if res.held {
+            moved = Some((ptr.x, ptr.y));
+        }
+        // close: hides it (Alt+R shows it again)
+        if kit::pill(
+            f,
+            "refs/float-close",
+            Rect::new(r.right() - 40.0, r.y + 4.0, 32.0, 28.0),
+            "×",
+            Kind::Ghost,
+            true,
+        ) {
+            s.settings.reference.shown = false;
+        }
+        // the corner: sizes it
+        let corner = Rect::new(r.right() - 18.0, r.bottom() - 18.0, 18.0, 18.0);
+        f.put(Quad::rect(corner.x + 6.0, corner.y + 6.0, 8.0, 8.0, alpha(t.ink, 0.25)).radius(2.0));
+        if f.interact(krayumi_ui::ui::id("refs/float-size"), corner)
+            .held
+        {
+            sized = Some((ptr.x, ptr.y));
+        }
+        viewer(
+            f,
+            Rect::new(r.x + 14.0, r.y + 40.0, r.w - 28.0, r.h - 54.0),
+            s,
+            "float",
+        );
+    });
+    let fl = &mut s.settings.reference.float;
+    let memo = &mut s.tooling.refs.float_grab;
+    match (moved, sized) {
+        (Some((x, y)), _) => {
+            let (gx, gy) = *memo.get_or_insert((x - r.x, y - r.y));
+            (fl.x, fl.y) = (x - gx, y - gy);
+        }
+        (None, Some((x, y))) => {
+            (fl.w, fl.h) = ((x - r.x + 9.0).max(240.0), (y - r.y + 9.0).max(240.0));
+        }
+        _ => *memo = None,
+    }
+}
+
+/// The Reference tab: where it shows, and in the panel (the corner) the picture itself.
 pub fn panel(f: &mut Frame, body: Rect, s: &mut State) {
     let t = f.theme();
-    let refs = &mut s.tooling.refs;
+    let names: Vec<&str> = PLACES.iter().map(|p| p.1).collect();
+    let mut i = PLACES
+        .iter()
+        .position(|p| p.0 == s.settings.reference.place)
+        .unwrap_or(0);
+    f.row_in(Rect::new(body.x, body.y, body.w, 36.0), 0.0, |f| {
+        if f.tabs("refs/place", &names, &mut i).changed {
+            s.settings.reference.place = PLACES[i].0.into();
+            s.settings.reference.shown = true;
+        }
+    });
+    let rest = Rect::new(body.x, body.y + 46.0, body.w, (body.h - 46.0).max(0.0));
+    if PLACES[i].0 == "corner" {
+        viewer(f, rest, s, "panel");
+        return;
+    }
+    let shown = s.settings.reference.shown;
+    let text = if PLACES[i].0 == "side" {
+        "The reference shows beside the canvas: drag its edge to size it."
+    } else {
+        "The reference shows in a window of its own: drag its top to move it, its corner to size it."
+    };
+    let l = f.lay_out(text, &Style::body(13.0, alpha(t.ink, 0.6)), Some(rest.w));
+    f.put_text(&l, rest.x, rest.y);
+    let label = if shown { "Hide it" } else { "Show it" };
+    let w = kit::pill_width(f, label);
+    if kit::pill(
+        f,
+        "refs/show",
+        Rect::new(rest.x, rest.y + l.height + 12.0, w, 36.0),
+        label,
+        Kind::Secondary,
+        true,
+    ) {
+        s.settings.reference.shown = !shown;
+    }
+}
+
+/// The viewer: its buttons, the picture with its own view (wheel zooms, drag pans, a click
+/// picks its colour, a pen draws on the canvas), how its values show.
+fn viewer(f: &mut Frame, body: Rect, s: &mut State, at: &str) {
+    let t = f.theme();
+    let id = |n: &str| format!("refs/{at}/{n}");
     // the buttons, at the top
     let row = Rect::new(body.x, body.y, body.w, 40.0);
     let mut x = row.x;
@@ -185,45 +614,47 @@ pub fn panel(f: &mut Frame, body: Rect, s: &mut State) {
             true,
         )
     };
-    if button(f, "refs/add", "Add…", false) {
+    if button(f, &id("add"), "Add…", false) {
         s.actions
             .push(Action::Other(super::engine::files::REF_ADD.into()));
     }
+    let refs = &mut s.tooling.refs;
     let has = !refs.pics.is_empty();
     if has {
-        if button(f, "refs/prev", "‹", false) && refs.at > 0 {
+        if button(f, &id("prev"), "‹", false) && refs.at > 0 {
             refs.at -= 1;
             refs.view = RefView::default();
         }
-        if button(f, "refs/next", "›", false) && refs.at + 1 < refs.pics.len() {
+        if button(f, &id("next"), "›", false) && refs.at + 1 < refs.pics.len() {
             refs.at += 1;
             refs.view = RefView::default();
         }
-        if button(f, "refs/flip", "Flip", refs.view.flip) {
+        if button(f, &id("flip"), "Flip", refs.view.flip) {
             refs.view.flip = !refs.view.flip;
         }
-        if button(f, "refs/grey", "Grey", refs.view.grey) {
-            refs.view.grey = !refs.view.grey;
-        }
-        if button(f, "refs/grid", "Grid", refs.view.grid) {
+        if button(f, &id("grid"), "Grid", refs.view.grid) {
             refs.view.grid = !refs.view.grid;
         }
-        if button(f, "refs/pick", "Pick", refs.view.pick) {
+        if button(f, &id("pick"), "Pick", refs.view.pick) {
             refs.view.pick = !refs.view.pick;
         }
-        if button(f, "refs/remove", "Remove", false) {
+        if button(f, &id("remove"), "Remove", false) {
             refs.pics.remove(refs.at);
             refs.at = refs.at.min(refs.pics.len().saturating_sub(1));
             refs.view = RefView::default();
+            refs.shown = None;
+            refs.mirror = None;
             s.project.unsaved = true;
             return;
         }
     }
+    // under the picture: its values, squint, draw on it, show the drawing
+    let tools_h = if has { 84.0 } else { 0.0 };
     let area = Rect::new(
         body.x,
         row.bottom() + 8.0,
         body.w,
-        (body.bottom() - row.bottom() - 40.0).max(60.0),
+        (body.bottom() - row.bottom() - 8.0 - tools_h - 26.0).max(60.0),
     );
     f.put(Quad::rect(area.x, area.y, area.w, area.h, alpha(t.ink, 0.04)).radius(12.0));
     let refs = &mut s.tooling.refs;
@@ -236,6 +667,7 @@ pub fn panel(f: &mut Frame, body: Rect, s: &mut State) {
         f.put_text(&l, area.x + 16.0, area.y + 16.0);
         return;
     };
+    let (doc_w, doc_h) = (s.view.doc_w as f32, s.view.doc_h as f32);
     let v = &mut refs.view;
     // fitted, then zoomed about the middle and panned (picture px)
     let fit = (area.w / p.w as f32).min(area.h / p.h as f32);
@@ -243,24 +675,25 @@ pub fn panel(f: &mut Frame, body: Rect, s: &mut State) {
     let (dw, dh) = (p.w as f32 * k, p.h as f32 * k);
     let x0 = area.x + (area.w - dw) / 2.0 + v.pan.0 * k;
     let y0 = area.y + (area.h - dh) / 2.0 + v.pan.1 * k;
-    // the pointer: wheel zooms, drag pans, a click picks (Pick on)
+    // the pointer: wheel zooms, drag pans, a click picks (Pick on); drawing on it, a pen or
+    // the mouse draws on the canvas instead (the shell sends it to the engine)
     let ptr = f.pointer();
     let inside =
         ptr.x >= area.x && ptr.x < area.right() && ptr.y >= area.y && ptr.y < area.bottom();
     if inside && ptr.scroll != 0.0 {
         v.zoom = (v.zoom * (-ptr.scroll / 240.0).exp()).clamp(1.0, 16.0);
     }
-    if inside && ptr.pressed {
+    if inside && ptr.pressed && !v.draw_on {
         if v.pick {
-            // the picture's pixel under the pointer
+            // the picture's pixel under the pointer, as it shows
             let u = (ptr.x - x0) / dw;
-            let u = if v.flip { 1.0 - u } else { u };
             let w = (ptr.y - y0) / dh;
             if (0.0..1.0).contains(&u) && (0.0..1.0).contains(&w) {
                 let (px, py) = ((u * p.w as f32) as usize, (w * p.h as f32) as usize);
                 let i = (py * p.w as usize + px) * 4;
-                let src = if v.grey { &p.grey } else { &p.rgba };
-                if let Some(c) = src.get(i..i + 4) {
+                if let Some((_, src)) = &refs.shown
+                    && let Some(c) = src.get(i..i + 4)
+                {
                     s.colour = [
                         c[0] as f32 / 255.0,
                         c[1] as f32 / 255.0,
@@ -285,35 +718,107 @@ pub fn panel(f: &mut Frame, body: Rect, s: &mut State) {
     if v.zoom <= 1.0 {
         v.pan = (0.0, 0.0);
     }
+    let pic_rect = Rect::new(x0, y0, dw, dh);
+    let on_canvas = picture_on_canvas(doc_w, doc_h, p.w as f32, p.h as f32);
+    if v.draw_on {
+        refs.pen_area = Some(PenArea {
+            screen: pic_rect,
+            canvas: on_canvas,
+            flip: v.flip,
+        });
+    }
     let start = f.here();
-    let key = format!(
-        "ref/{}/{}{}",
-        p.file,
-        if v.grey { "g" } else { "c" },
-        if v.flip { "f" } else { "" }
-    );
-    let px = match (v.grey, v.flip) {
-        (false, false) => &p.rgba,
-        (true, false) => &p.grey,
-        (false, true) => &p.rgba_flip,
-        (true, true) => &p.grey_flip,
+    let refs = &mut s.tooling.refs;
+    let show_drawing = refs.view.show_drawing;
+    let now = shown(refs);
+    let picture = match (&refs.mirror, now) {
+        (Some((mk, stamp, px)), Some((key, _))) if show_drawing && *mk == key => {
+            Some((format!("ref/{}/mirror{stamp}", key.0), px.clone()))
+        }
+        (_, Some((key, px))) => Some((
+            format!("ref/{}/{}{}{}", key.0, key.1, key.2 as u8, key.3 as u8),
+            px,
+        )),
+        _ => None,
     };
-    f.picture_kept(&key, p.w, p.h, px, Rect::new(x0, y0, dw, dh));
-    if v.grid {
-        for k in 1..4 {
-            let gx = x0 + dw * k as f32 / 4.0;
-            let gy = y0 + dh * k as f32 / 4.0;
-            f.put(Quad::rect(gx, y0, 1.0, dh, alpha(t.ink, 0.45)));
-            f.put(Quad::rect(x0, gy, dw, 1.0, alpha(t.ink, 0.45)));
+    if let Some((k, px)) = picture {
+        f.picture_kept(&k, p.w, p.h, &px, pic_rect);
+    }
+    // the canvas grid, on the picture (where its squares fall on the picture laid on the
+    // canvas): copy one square at a time
+    if refs.view.grid {
+        let lines =
+            crate::shell::engine::tools::guides::grid_lines(&s.tooling.guides, doc_w, doc_h);
+        let [cx, cy, cw, ch] = on_canvas;
+        let flip = s.tooling.refs.view.flip;
+        let to = |x: f32, y: f32| {
+            let u = (x - cx) / cw;
+            let u = if flip { 1.0 - u } else { u };
+            (x0 + u * dw, y0 + (y - cy) / ch * dh)
+        };
+        let clip = [
+            x0.max(area.x),
+            y0.max(area.y),
+            (x0 + dw).min(area.right()),
+            (y0 + dh).min(area.bottom()),
+        ];
+        for l in lines {
+            let (a, b) = (to(l[0], l[1]), to(l[2], l[3]));
+            f.put(Quad::segment(a, b, 1.0, alpha(t.ink, 0.45)).clip(clip));
         }
     }
     f.clip_from(start, area);
+    // its values, squint; drawing on it, the drawing over it
+    let refs = &mut s.tooling.refs;
+    let tools = Rect::new(body.x, area.bottom() + 8.0, body.w, 36.0);
+    let names = ["Colour", "Grey", "3 tones", "2 tones"];
+    let mut vi = match refs.view.values {
+        1 => 1,
+        3 => 2,
+        2 => 3,
+        _ => 0,
+    };
+    f.row_in(tools, 0.0, |f| {
+        if f.tabs(&id("values"), &names, &mut vi).changed {
+            refs.view.values = [0, 1, 3, 2][vi];
+        }
+    });
+    let mut x = body.x;
+    let y = tools.bottom() + 8.0;
+    let mut chip = |f: &mut Frame, name: &str, text: &str, on: bool| -> bool {
+        let w = kit::pill_width(f, text) - 12.0;
+        let r = Rect::new(x, y, w, 36.0);
+        x += w + 6.0;
+        kit::pill(
+            f,
+            name,
+            r,
+            text,
+            if on { Kind::Primary } else { Kind::Secondary },
+            true,
+        )
+    };
+    if chip(f, &id("squint"), "Squint", refs.view.squint) {
+        refs.view.squint = !refs.view.squint;
+    }
+    if chip(f, &id("draw"), "Draw on it", refs.view.draw_on) {
+        refs.view.draw_on = !refs.view.draw_on;
+        if refs.view.draw_on {
+            refs.view.show_drawing = true;
+            refs.view.pick = false;
+        }
+    }
+    if chip(f, &id("show"), "Show drawing", refs.view.show_drawing) {
+        refs.view.show_drawing = !refs.view.show_drawing;
+    }
     let note = format!(
         "{} · {} of {}{}",
         p.name,
         refs.at + 1,
         refs.pics.len(),
-        if refs.view.pick {
+        if refs.view.draw_on {
+            " · a pen on it draws on the canvas"
+        } else if refs.view.pick {
             " · click to pick its colour"
         } else {
             ""
@@ -324,5 +829,73 @@ pub fn panel(f: &mut Frame, body: Rect, s: &mut State) {
         &Style::body(12.0, alpha(t.ink, 0.6)).weight(600),
         Some(body.w),
     );
-    f.put_text(&l, body.x, area.bottom() + 10.0);
+    f.put_text(&l, body.x, y + 44.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_grey_and_notan_tones() {
+        let px = [0u8, 0, 0, 255, 100, 100, 100, 255, 200, 200, 200, 128];
+        assert_eq!(valued(&px, 0), px.to_vec());
+        let g = valued(&px, 1);
+        assert_eq!(&g[4..8], &[100, 100, 100, 255]);
+        let two = valued(&px, 2);
+        assert_eq!((two[0], two[4], two[8], two[11]), (0, 0, 255, 128));
+        let three = valued(&px, 3);
+        assert_eq!((three[0], three[4], three[8]), (0, 140, 255));
+    }
+
+    #[test]
+    fn a_squint_softens_an_edge_and_keeps_flat_colour() {
+        let (w, h) = (40u32, 10u32);
+        let px: Vec<u8> = (0..w * h)
+            .flat_map(|i| {
+                if i % w < 20 {
+                    [0, 0, 0, 255]
+                } else {
+                    [255, 255, 255, 255]
+                }
+            })
+            .collect();
+        let b = squinted(&px, w, h, 3);
+        let at = |x: u32| b[((5 * w + x) * 4) as usize];
+        assert_eq!(at(0), 0, "far from the edge: as it was");
+        assert_eq!(at(39), 255);
+        assert!(
+            at(19) > 20 && at(20) < 235,
+            "the edge softened: {} {}",
+            at(19),
+            at(20)
+        );
+        // see-through stays see-through, and doesn't darken
+        let clear: Vec<u8> = (0..w * h).flat_map(|_| [255, 0, 0, 0]).collect();
+        assert!(squinted(&clear, w, h, 3).chunks(4).all(|p| p[3] == 0));
+    }
+
+    #[test]
+    fn a_picture_lies_on_the_canvas_fitted_and_centred() {
+        assert_eq!(
+            picture_on_canvas(1920.0, 1080.0, 500.0, 500.0),
+            [420.0, 0.0, 1080.0, 1080.0]
+        );
+        let a = PenArea {
+            screen: Rect::new(100.0, 50.0, 200.0, 100.0),
+            canvas: [420.0, 0.0, 1080.0, 1080.0],
+            flip: false,
+        };
+        assert_eq!(
+            a.to_canvas(200.0, 100.0),
+            (960.0, 540.0),
+            "the middle: the middle"
+        );
+        let f = PenArea { flip: true, ..a };
+        assert_eq!(
+            f.to_canvas(100.0, 50.0),
+            (1500.0, 0.0),
+            "mirrored: the other side"
+        );
+    }
 }
