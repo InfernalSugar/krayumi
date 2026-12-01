@@ -1675,9 +1675,11 @@ pub fn alt_pick(e: &mut Engine, s: &mut State, phase: Phase, at: (f32, f32)) -> 
     match phase {
         Phase::Down
             if s.tooling.alt
+                // (not the Eraser: a colour picked there would be the paper's white, and the
+                // brush would paint with it after)
                 && matches!(
                     s.tool,
-                    Tool::Brush | Tool::Eraser | Tool::Fill | Tool::Smudge | Tool::Gradient
+                    Tool::Brush | Tool::Fill | Tool::Smudge | Tool::Gradient
                 ) =>
         {
             e.tools.drag = Drag::Pick;

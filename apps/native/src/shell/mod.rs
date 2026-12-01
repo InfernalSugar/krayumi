@@ -1417,12 +1417,14 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             }
                             if k.name.starts_with("Shift") {
                                 shift = k.pressed;
-                            }
-                            if k.name.starts_with("Alt") {
+                            } else if k.name.starts_with("Alt") {
                                 alt = k.pressed;
-                            }
-                            if k.name.starts_with("Control") {
+                            } else if k.name.starts_with("Control") {
                                 ctrl = k.pressed;
+                            } else if k.pressed {
+                                // (any other key says which are held: one let go while the
+                                // window didn't have the keyboard comes right again)
+                                (shift, alt, ctrl) = (k.mods.shift, k.mods.alt, k.mods.ctrl);
                             }
                             // flipping, as animators flip paper: R held (Shift+R: the keys and
                             // breakdowns); let go, back (not while typing, not with Ctrl or Alt)
@@ -1494,6 +1496,14 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 s.project.note =
                                     "Drop a picture, a project or brush files here.".into();
                             }
+                        }
+                        // the window lost the keyboard: keys let go elsewhere (Alt+Tab) never
+                        // come here, so none counts as held any more (a stuck Alt made every
+                        // eraser press pick the paper's white instead of erasing)
+                        InputEvent::Focus(false) => {
+                            (shift, alt, ctrl, space) = (false, false, false, false);
+                            (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
+                                (false, false, false);
                         }
                         InputEvent::Paste(text) => {
                             // (one line: a code or a name)

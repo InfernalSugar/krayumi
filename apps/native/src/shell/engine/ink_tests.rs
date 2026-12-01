@@ -343,3 +343,73 @@ fn the_ink_mark_is_quick_zoomed_out() {
     let m = s.tooling.ink_mark.expect("the line in reach");
     assert!((m.1 - 1000.0).abs() < 8.0, "{m:?}");
 }
+
+/// The eraser takes the paint away (the layer see-through again, not white), and the
+/// brush paints in its own colour after it, whatever was held.
+#[test]
+fn the_eraser_erases_and_the_brush_keeps_its_colour() {
+    use crate::shell::engine::{Engine, Phase, Sample};
+    use crate::state::{State, Tool};
+    let mut s = State::demo();
+    s.view.zoom = 1.0;
+    s.settings.editable_strokes = 0;
+    s.settings.quick_shape = false;
+    s.tool = Tool::Brush;
+    s.colour = [0.8, 0.1, 0.1, 1.0];
+    s.set_brush_px(12.0);
+    let mut e = Engine::new(300, 200);
+    let stroke = |e: &mut Engine, s: &mut State, y: f32| {
+        let at = |x: f32, ms: u32| Sample {
+            x,
+            y,
+            pressure: 1.0,
+            tilt: (0.0, 0.0),
+            ms,
+        };
+        e.pointer(s, Phase::Down, at(20.0, 0));
+        for i in 1..=60 {
+            e.pointer(s, Phase::Move, at(20.0 + i as f32 * 4.0, i * 8));
+        }
+        e.pointer(s, Phase::Up, at(260.0, 500));
+        e.painter.flush();
+    };
+    let layer = e.painter.active_layer();
+    let alpha_row = |e: &Engine, y: i32| -> u32 {
+        e.painter
+            .alpha_before_stroke(layer, 40, y, 240, y + 1)
+            .iter()
+            .map(|a| *a as u32)
+            .sum()
+    };
+    stroke(&mut e, &mut s, 100.0);
+    assert!(alpha_row(&e, 100) > 100 * 200, "painted");
+    // the eraser, Alt held (as after Alt+Tab): it still erases, no colour picked
+    s.tool = Tool::Eraser;
+    s.tooling.alt = true;
+    s.set_brush_px(30.0);
+    stroke(&mut e, &mut s, 100.0);
+    s.tooling.alt = false;
+    assert!(
+        alpha_row(&e, 100) < 20 * 200,
+        "erased: see-through, not white"
+    );
+    assert_eq!(s.colour, [0.8, 0.1, 0.1, 1.0], "the colour kept");
+    let rgba = e.painter.layer_rgba(layer);
+    let i = ((100 * 300 + 140) * 4) as usize;
+    assert!(
+        rgba[i + 3] < 20,
+        "the pixel's alpha gone: {:?}",
+        &rgba[i..i + 4]
+    );
+    // back to the brush: its colour, not white
+    s.tool = Tool::Brush;
+    s.set_brush_px(12.0);
+    stroke(&mut e, &mut s, 150.0);
+    let j = ((150 * 300 + 140) * 4) as usize;
+    let rgba = e.painter.layer_rgba(layer);
+    assert!(
+        rgba[j] > 150 && rgba[j + 1] < 80,
+        "red again: {:?}",
+        &rgba[j..j + 4]
+    );
+}
