@@ -43,6 +43,8 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
         return inner;
     }
     let v = s.view;
+    // (how it looks, the pixels being moved too: they're part of the picture)
+    let (look, squint) = (s.look.shader(), s.look.squint);
     // the whole card shows the view (the desk round the document), its corners rounded
     f.put(
         Quad::canvas(
@@ -53,7 +55,7 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
             v.zoom >= 2.0,
         )
         .radius(24.0)
-        .look(s.look.shader(), s.look.squint),
+        .look(look, squint),
     );
     // pixels being moved, over the document (the GPU moves them; nothing is redrawn):
     // distorted or warped, in projective pieces
@@ -61,13 +63,10 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
         && mv.shape != crate::shell::view::MoveShape::Plain
     {
         for (rect, h, src) in v.moving_pieces(inner, r, &mv) {
-            f.put(Quad::second_projective(
-                rect,
-                h,
-                src,
-                [mv.w as f32, mv.h as f32],
-                v.zoom >= 2.0,
-            ));
+            f.put(
+                Quad::second_projective(rect, h, src, [mv.w as f32, mv.h as f32], v.zoom >= 2.0)
+                    .look(look, squint),
+            );
         }
     } else if let Some(mv) = s.moving
         && let Some(map) = v.moving_affine(inner, 1.0, &mv)
@@ -81,7 +80,8 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
                 v.zoom >= 2.0,
             )
             .radius(24.0)
-            .second(),
+            .second()
+            .look(look, squint),
         );
     }
     inner

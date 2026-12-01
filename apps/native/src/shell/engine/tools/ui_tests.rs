@@ -170,6 +170,27 @@ impl Shell {
         let Ok(dir) = std::env::var("PP_SAVE") else {
             return;
         };
+        let rgba = self.drawn();
+        if std::env::var("PP_SAVE_DOC").is_ok() {
+            let (dw, dh) = (self.s.view.doc_w, self.s.view.doc_h);
+            let f = std::fs::File::create(format!("{dir}/{name}-doc.png")).unwrap();
+            let mut enc = png::Encoder::new(std::io::BufWriter::new(f), dw, dh);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header()
+                .unwrap()
+                .write_image_data(self.e.painter.rgba())
+                .unwrap();
+        }
+        let file = std::fs::File::create(format!("{dir}/{name}.png")).unwrap();
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), W as u32, H as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&rgba).unwrap();
+    }
+
+    /// What's on screen, with the drawing (and pixels being moved): RGBA, W×H.
+    fn drawn(&mut self) -> Vec<u8> {
         // what the last actions changed shows in the next pass, as in the window
         self.pass();
         let (dw, dh) = (self.s.view.doc_w, self.s.view.doc_h);
@@ -189,16 +210,6 @@ impl Shell {
             }
             (None, _) => self.moving = None,
         }
-        if std::env::var("PP_SAVE_DOC").is_ok() {
-            let f = std::fs::File::create(format!("{dir}/{name}-doc.png")).unwrap();
-            let mut enc = png::Encoder::new(std::io::BufWriter::new(f), dw, dh);
-            enc.set_color(png::ColorType::Rgba);
-            enc.set_depth(png::BitDepth::Eight);
-            enc.write_header()
-                .unwrap()
-                .write_image_data(self.e.painter.rgba())
-                .unwrap();
-        }
         let frame = DmabufImage::new(&self.gpu, W as u32, H as u32, &[]).unwrap();
         self.r
             .draw_canvases(
@@ -211,12 +222,7 @@ impl Shell {
             )
             .unwrap();
         let px = self.gpu.read_back(&frame).unwrap();
-        let rgba: Vec<u8> = px.chunks(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
-        let file = std::fs::File::create(format!("{dir}/{name}.png")).unwrap();
-        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), W as u32, H as u32);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        enc.write_header().unwrap().write_image_data(&rgba).unwrap();
+        px.chunks(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect()
     }
 
     /// Paints a rough figure with the brush (strokes through the engine).
@@ -313,6 +319,118 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
     assert!(sh.s.tooling.grid());
     sh.save("tools-grid-symmetry");
     let _ = SELECTION_MENU;
+}
+
+/// The canvas menu's Grayscale, Notan and Squint views change how the canvas shows (grey;
+/// 2 tones, 3, off; blurred), not the drawing.
+#[test]
+fn the_canvas_menu_s_views_change_how_it_shows() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.colour = [0.9, 0.2, 0.1, 1.0];
+    sh.scribble(700.0, 500.0, 220.0);
+    sh.e.painter.flush();
+    let doc = sh.e.painter.rgba().to_vec();
+    // the most strongly coloured point of the drawing (its neighbours too), and where it
+    // shows
+    let dw = sh.s.view.doc_w as usize;
+    let red = |x: usize, y: usize| {
+        (0..9)
+            .map(|k| {
+                let i = ((y + k / 3 - 1) * dw + x + k % 3 - 1) * 4;
+                doc[i] as i32 - doc[i + 1] as i32
+            })
+            .min()
+            .unwrap()
+    };
+    let (dx, dy) = (1..sh.s.view.doc_h as usize - 1)
+        .flat_map(|y| (1..dw - 1).map(move |x| (x, y)))
+        .max_by_key(|&(x, y)| red(x, y))
+        .unwrap();
+    assert!(red(dx, dy) > 100, "painted in colour");
+    let (px, py) = sh.screen((dx as f32 + 0.5, dy as f32 + 0.5));
+    let at = |rgba: &[u8]| {
+        let i = (py as usize * W as usize + px as usize) * 4;
+        [rgba[i], rgba[i + 1], rgba[i + 2]]
+    };
+    let colour = at(&sh.drawn());
+    assert!(colour[0] > colour[1] + 60, "in colour: {colour:?}");
+    let items = [
+        "Paste",
+        "Select all",
+        "-",
+        "Guides",
+        "Symmetry",
+        "Snap to guides",
+        "-",
+        "Rotate view",
+        "Flip view",
+        "Reset view",
+        "-",
+        "Grayscale view",
+        "Notan view",
+        "Squint view",
+    ];
+    let menu_at = sh.screen((60.0, 60.0));
+    let pick = |sh: &mut Shell, item: &str| {
+        sh.right_click(menu_at);
+        assert!(sh.ui.overlay_open(), "the canvas menu");
+        sh.click(Shell::menu_item(menu_at, &items, item));
+        assert!(!sh.ui.overlay_open(), "{item} closes the menu");
+    };
+    // grey: equal channels where the paint is
+    pick(&mut sh, "Grayscale view");
+    assert!(sh.s.look.grey);
+    let grey = at(&sh.drawn());
+    assert!(
+        grey[0].abs_diff(grey[1]) <= 1 && grey[1].abs_diff(grey[2]) <= 1,
+        "grey: {grey:?}"
+    );
+    sh.save("tools-look-grey");
+    // notan goes round: 2 tones, 3, off; its tones are only 0, 0.55 and 1
+    pick(&mut sh, "Notan view");
+    assert_eq!(sh.s.look.notan, 2);
+    let n2 = sh.drawn();
+    assert!(
+        n2.chunks(4)
+            .take(W as usize * H as usize)
+            .any(|p| p[..3] == [0, 0, 0]),
+        "notan 2: black"
+    );
+    assert!(
+        [[0; 3], [255; 3]].contains(&at(&n2)),
+        "notan 2: {:?}",
+        at(&n2)
+    );
+    sh.save("tools-look-notan2");
+    pick(&mut sh, "Notan view");
+    assert_eq!(sh.s.look.notan, 3);
+    let n3 = at(&sh.drawn());
+    assert!(
+        [[0; 3], [140; 3], [255; 3]].contains(&n3),
+        "notan 3: {n3:?}"
+    );
+    pick(&mut sh, "Notan view");
+    assert_eq!(sh.s.look.notan, 0);
+    assert!(sh.s.look.grey, "grey stays on under notan");
+    pick(&mut sh, "Grayscale view");
+    assert!(!sh.s.look.grey);
+    assert_eq!(at(&sh.drawn()), colour, "back as it was");
+    // squint: blurred, so the sharp edge between paint and paper softens
+    pick(&mut sh, "Squint view");
+    assert!(sh.s.look.squint);
+    let sharp = sh.drawn();
+    sh.save("tools-look-squint");
+    pick(&mut sh, "Squint view");
+    assert!(!sh.s.look.squint);
+    let plain = sh.drawn();
+    assert_ne!(sharp, plain, "squint changes what shows");
+    // only on screen: the drawing is as it was
+    assert!(
+        sh.e.painter.rgba() == doc.as_slice(),
+        "the drawing is untouched"
+    );
 }
 
 #[test]
