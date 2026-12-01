@@ -1004,8 +1004,12 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
         let top = f.alloc(0.0, 0.0).y;
         let measure = |f: &mut Frame| {
-            let used = f.alloc(0.0, 0.0).y - top;
-            f.set_value(&key, used.max(60.0));
+            let used = (f.alloc(0.0, 0.0).y - top).max(60.0);
+            if (f.value(&key, used) - used).abs() > 0.5 {
+                // (its height follows in the next frame, without waiting for input)
+                f.again_at(std::time::Instant::now());
+            }
+            f.set_value(&key, used);
         };
         let t = f.theme();
         let label = |f: &mut Frame, text: &str, value: &str| {
@@ -1587,6 +1591,8 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 (None, Some((_, n))) => n.clone(),
                 _ => "Off".into(),
             };
+            // (one's own can be named at length: cut, so the row stays in the pop-up)
+            let shown = crate::shell::strips::ellipsize(&shown, 18);
             // its button, with "Make your own…" (or "Change it…") beside it; then bringing
             // some in and deleting one's own
             let mut make = false;

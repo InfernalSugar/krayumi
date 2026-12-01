@@ -1069,6 +1069,8 @@ fn the_quick_rings_brush_type_picks_a_brush() {
         return;
     };
     sh.s.panel.picker.category = "pencils".into();
+    // (a search typed in the Brushes tab isn't the pop-up's)
+    sh.s.panel.picker.query = "ink".into();
     let at = sh.screen((200.0, 200.0));
     let spots = ring::spots(&sh.s);
     let n = spots.len();
@@ -1080,7 +1082,7 @@ fn the_quick_rings_brush_type_picks_a_brush() {
     assert!(sh.ui.overlay_open(), "the brushes pop-up");
     sh.save("tools-quick-ring-brushes");
     // its list: rows 32 tall under the kind's row (popup padding 14, row 32, gap)
-    let ids = crate::shell::brushes_ui::shown(&sh.s);
+    let ids = crate::shell::brushes_ui::in_kind(&sh.s, "pencils");
     assert!(ids.len() > 2);
     // (beside the ring on its right; the list under the kind's row: 14 in, 32, a gap)
     let px = c.0 + ring::radius(n) + ring::BUTTON / 2.0 + 12.0;
@@ -1094,6 +1096,7 @@ fn the_quick_rings_brush_type_picks_a_brush() {
     assert!(picked, "a brush clicked is the brush");
     assert!(ids.contains(&sh.s.brush_id));
     assert!(!sh.ui.overlay_open(), "and the pop-up goes");
+    assert_eq!(sh.s.panel.picker.query, "ink", "the tab's search kept");
 }
 
 /// A right-click on the canvas opens the quick ring: its tools pick that tool, Undo keeps

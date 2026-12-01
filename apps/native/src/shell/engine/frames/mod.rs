@@ -1806,7 +1806,14 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
                 return Some(None);
             }
             t.cels.retain(|c| c.drawing != d);
-            let end = t.cels.iter().map(|c| c.hold).sum::<u32>();
+            // (the playhead stays unless the cut got shorter than where it was)
+            let end = s
+                .sheet
+                .tracks
+                .iter()
+                .map(|t| t.cels.iter().map(|c| c.hold).sum::<u32>())
+                .max()
+                .unwrap_or(1);
             s.frame = s.frame.min(end.saturating_sub(1));
         }
         ops::COPY_FRAMES => {

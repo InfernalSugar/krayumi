@@ -94,8 +94,13 @@ impl Spot {
 /// The ring's buttons, as Settings has them (any it doesn't know left out; "More…" always
 /// there: everything else is in its menu).
 pub fn spots(s: &State) -> Vec<Spot> {
+    spots_of(&s.settings.ring)
+}
+
+/// [`spots`] from Settings' keys.
+pub fn spots_of(keys: &[String]) -> Vec<Spot> {
     let mut v: Vec<Spot> = Vec::new();
-    for k in &s.settings.ring {
+    for k in keys {
         if let Some(x) = Spot::from_key(k)
             && !v.contains(&x)
         {
@@ -274,9 +279,13 @@ pub fn brushes(f: &mut Frame, s: &mut State) {
     let mut picked = None;
     f.popup_at(BRUSHES, Rect::new(x, y, BRUSHES_W, h), 22.0, 14.0, 1.0, |f| {
         let row = f.alloc(0.0, 32.0);
+        // (it starts on the Brushes tab's kind)
+        if !kinds.iter().any(|k| k.0 == s.panel.ring_kind) {
+            s.panel.ring_kind = s.panel.picker.category.clone();
+        }
         let at = kinds
             .iter()
-            .position(|k| k.0 == s.panel.picker.category)
+            .position(|k| k.0 == s.panel.ring_kind)
             .unwrap_or(0);
         let step = |f: &mut Frame, name: &str, r: Rect, text: &str| {
             let res = f.interact(id(name), r);
@@ -304,11 +313,10 @@ pub fn brushes(f: &mut Frame, s: &mut State) {
         );
         f.put_text(&l, row.x + (row.w - l.width) / 2.0, row.y + (row.h - l.height) / 2.0);
         if let Some(k) = go {
-            s.panel.picker.category = kinds[k].0.clone();
-            s.panel.picker.query.clear();
+            s.panel.ring_kind = kinds[k].0.clone();
         }
         // the brushes of that kind
-        let ids = crate::shell::brushes_ui::shown(s);
+        let ids = crate::shell::brushes_ui::in_kind(s, &kinds[go.unwrap_or(at)].0);
         let rest = f.remaining().h;
         if ids.is_empty() {
             let l = f.lay_out(

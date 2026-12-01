@@ -677,6 +677,9 @@ enum Drag {
 /// Ctrl+Z held: how long before it keeps undoing (so a key held a little long undoes once),
 /// then how often.
 const UNDO_HOLD_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
+/// Ctrl+Z's own wait before it keeps undoing: longer (it's pressed often, and held a little
+/// long it mustn't undo twice)
+const CTRL_Z_HOLD_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
 const UNDO_HOLD_EVERY: std::time::Duration = std::time::Duration::from_millis(80);
 
 /// Shift, Alt and Ctrl held (in that order) after a key: a modifier's own key says it's down
@@ -1042,7 +1045,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             });
             // (Ctrl+Z held: the next undo)
             let undo_next = undo_hold
-                .map(|(since, last)| (since + UNDO_HOLD_DELAY).max(last + UNDO_HOLD_EVERY));
+                .map(|(since, last)| (since + CTRL_Z_HOLD_DELAY).max(last + UNDO_HOLD_EVERY));
             let size_next = size_hold
                 .map(|(_, since, last)| (since + UNDO_HOLD_DELAY).max(last + UNDO_HOLD_EVERY));
             let next = [
@@ -1699,7 +1702,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         // Ctrl+Z held: past the first moment, an undo every so often
         if let Some((since, last)) = undo_hold {
             let now = std::time::Instant::now();
-            if now >= since + UNDO_HOLD_DELAY && now >= last + UNDO_HOLD_EVERY {
+            if now >= since + CTRL_Z_HOLD_DELAY && now >= last + UNDO_HOLD_EVERY {
                 s.actions.push(Action::Undo);
                 undo_hold = Some((since, now));
                 dirty = true;

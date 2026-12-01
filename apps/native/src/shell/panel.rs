@@ -67,10 +67,13 @@ pub struct PanelState {
     /// the brush's opacity, percent
     pub opacity: f32,
     /// the palettes picked lately, the one shown first (the Colour panel shows these)
-    pub palette_recent: Vec<usize>,
+    pub palette_recent: Vec<(usize, String)>,
     /// a tab being dragged to another place: its index (as `tabs_for` has it), where the
     /// press was, whether it has moved yet
     tab_drag: Option<(usize, f32, bool)>,
+    /// the kind of brushes the quick ring's "Brush type" pop-up shows (its own: the
+    /// Brushes tab's category and search stay as they are)
+    pub ring_kind: String,
     /// the brush library's picker (`shell/brushes_ui.rs`)
     pub picker: crate::shell::brushes_ui::Picker,
     /// the hex field's text (the colour's own while it isn't being typed in)
@@ -128,6 +131,7 @@ impl Default for PanelState {
             opacity: 100.0,
             palette_recent: Vec::new(),
             tab_drag: None,
+            ring_kind: String::new(),
             picker: Default::default(),
             hex: String::new(),
             edge: None,
@@ -235,18 +239,20 @@ pub fn tabs_for(w: Workspace) -> &'static [(&'static str, Content)] {
 /// keeps it), else the usual one.
 pub fn tab_order(s: &State) -> Vec<usize> {
     let tabs = tabs_for(s.workspace);
-    let mut order: Vec<usize> = s
+    let mut order: Vec<usize> = Vec::new();
+    for n in s
         .settings
         .panel_tabs
         .get(&format!("{:?}", s.workspace))
-        .map(|names| {
-            names
-                .iter()
-                .filter_map(|n| tabs.iter().position(|t| t.0 == n))
-                .collect()
-        })
-        .unwrap_or_default();
-    order.dedup();
+        .into_iter()
+        .flatten()
+    {
+        if let Some(i) = tabs.iter().position(|t| t.0 == n)
+            && !order.contains(&i)
+        {
+            order.push(i);
+        }
+    }
     for i in 0..tabs.len() {
         if !order.contains(&i) {
             order.push(i);
@@ -692,13 +698,24 @@ fn recent_palettes(s: &mut State) -> Vec<usize> {
     let n = s.palettes.len();
     let at = s.palette_at;
     let keep = s.settings.palettes_shown.clamp(1, 4) as usize;
+    // (each kept with its name: one deleted, or another project's, no longer matches)
+    let names: Vec<String> = s.palettes.iter().map(|p| p.0.clone()).collect();
     let rec = &mut s.panel.palette_recent;
-    rec.retain(|&i| i < n && i != at);
+    // a palette deleted: those after it moved down one
+    if rec.iter().any(|(i, nm)| names.get(*i) != Some(nm)) {
+        for e in rec.iter_mut() {
+            if names.get(e.0) != Some(&e.1) && e.0 > 0 && names.get(e.0 - 1) == Some(&e.1) {
+                e.0 -= 1;
+            }
+        }
+    }
+    rec.retain(|(i, nm)| *i < n && *i != at && names.get(*i) == Some(nm));
     if n > 0 {
-        rec.insert(0, at.min(n - 1));
+        let a = at.min(n - 1);
+        rec.insert(0, (a, names[a].clone()));
     }
     rec.truncate(keep);
-    rec.iter().skip(1).copied().collect()
+    rec.iter().skip(1).map(|e| e.0).collect()
 }
 
 /// An earlier palette's name: a click shows it as the one picked (its colours to change).
@@ -707,10 +724,11 @@ fn other_palette(f: &mut Frame, r: Rect, pi: usize, s: &mut State) {
     let wid = id(&format!("panel/other/{pi}"));
     let res = f.interact(wid, r);
     let name = s.palettes[pi].0.clone();
-    let l = f.lay_out(
+    let (_, l) = crate::shell::header::fit_text(
+        f,
         &name,
         &Style::body(13.0, if res.hovered { t.coral } else { t.ink }).weight(700),
-        Some(r.w - 90.0),
+        r.w - 90.0,
     );
     f.put_text(&l, r.x, r.y + (r.h - l.height) / 2.0);
     let c = f.lay_out(
@@ -2929,6 +2947,19 @@ mod tests {
         assert_eq!(pick(&mut s, 5), vec![1, 3, 2]);
         s.settings.palettes_shown = 1;
         assert_eq!(pick(&mut s, 4), Vec::<usize>::new());
+        // one deleted: those after it are found where they moved; another project's
+        // palettes: none of the old ones
+        s.settings.palettes_shown = 4;
+        s.panel.palette_recent.clear();
+        pick(&mut s, 1);
+        pick(&mut s, 3);
+        assert_eq!(pick(&mut s, 5), vec![3, 1]);
+        s.palettes.remove(2);
+        s.palette_at = 4;
+        assert_eq!(recent_palettes(&mut s), vec![2, 1], "P3 now 2nd, P1 where it was");
+        s.palettes = (0..3).map(|i| (format!("Q{i}"), Vec::new())).collect();
+        s.palette_at = 0;
+        assert_eq!(recent_palettes(&mut s), Vec::<usize>::new());
     }
     use crate::shell::layout;
     use krayumi_gpu::{DmabufImage, Error, Gpu, Renderer2d};

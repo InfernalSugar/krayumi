@@ -1406,6 +1406,8 @@ impl Frame<'_> {
         self.ui.open = Some(Open { id: id(name), x, y });
         // (a menu opens with none of its submenus open)
         self.ui.values.remove(&id(&format!("{name}/sub")));
+        // (and scrolled to its top)
+        self.ui.values.remove(&id(&format!("{name}/scroll")));
     }
 
     pub fn close(&mut self) {

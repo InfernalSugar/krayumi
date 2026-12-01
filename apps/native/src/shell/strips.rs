@@ -812,8 +812,10 @@ fn onion_popup(f: &mut Frame, s: &mut State) {
         // their colours: a few, the one being painted with among them
         let presets = ["#e0453a", "#22a05a", "#3d6bff", "#8b5cf6", "#16161a"];
         let mut opts: Vec<String> = presets.iter().map(|c| c.to_string()).collect();
-        if !opts.iter().any(|c| c.eq_ignore_ascii_case(&now)) {
-            opts.push(now.clone());
+        for c in [&now, &s.settings.onion.before_colour, &s.settings.onion.after_colour] {
+            if !opts.iter().any(|x| x.eq_ignore_ascii_case(c)) {
+                opts.push(c.clone());
+            }
         }
         for (k, name) in [(0, "Before"), (1, "After")] {
             label(f, &format!("{name} colour"), "");
@@ -831,8 +833,12 @@ fn onion_popup(f: &mut Frame, s: &mut State) {
             s.shift.open = sh;
             s.onion |= sh;
         }
-        let used = f.alloc(0.0, 0.0).y - top;
-        f.set_value(CONTENT, used.max(60.0));
+        let used = (f.alloc(0.0, 0.0).y - top).max(60.0);
+        if (f.value(CONTENT, used) - used).abs() > 0.5 {
+            // (its height follows in the next frame, without waiting for input)
+            f.again_at(std::time::Instant::now());
+        }
+        f.set_value(CONTENT, used);
     });
 }
 
@@ -3000,6 +3006,7 @@ impl OpenAny for Frame<'_> {
             "strips/frame",
             "strips/ruler-menu",
             "strips/onion-pop",
+            "strips/drawing-menu",
             "strips/show-menu",
             "strips/stage-menu",
             "strips/play-menu",

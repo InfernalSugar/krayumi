@@ -2360,15 +2360,8 @@ fn ring_setting(f: &mut Frame, st: &mut Settings) {
         alpha(t.ink, 0.6),
         500,
     );
-    let mut list: Vec<Spot> = st
-        .ring
-        .iter()
-        .filter_map(|k| Spot::from_key(k))
-        .collect();
-    list.dedup();
-    if !list.contains(&Spot::More) {
-        list.push(Spot::More);
-    }
+    // (as the ring has them: repeats and unknown ones left out, at most twelve)
+    let list: Vec<Spot> = ring::spots_of(&st.ring);
     let mut change: Option<Vec<Spot>> = None;
     let n = list.len();
     for (i, spot) in list.iter().enumerate() {

@@ -91,7 +91,12 @@ pub(crate) fn shown(s: &State) -> Vec<String> {
         );
         return out;
     }
-    match p.category.as_str() {
+    in_kind(s, &p.category)
+}
+
+/// The brushes of one kind ("favourites", "recent", "mine", or a library category).
+pub(crate) fn in_kind(s: &State, kind: &str) -> Vec<String> {
+    match kind {
         "favourites" => s
             .settings
             .favourite_brushes
