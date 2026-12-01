@@ -2405,6 +2405,15 @@ fn the_rulers_ends_drag_while_its_on() {
     assert_eq!(s.tooling.guides.ruler.a, [100.0, 150.0]);
     e.painter.flush();
     assert_eq!(painted(&e, [0, 0, 400, 300]), before, "nothing painted");
+    // a stroke begun near its end (not on its handle) draws, held to the ruler
+    let before = painted(&e, [0, 0, 400, 300]);
+    drag(&mut e, &mut s, (108.0, 158.0), (200.0, 200.0));
+    e.painter.flush();
+    assert!(
+        painted(&e, [0, 0, 400, 300]) > before,
+        "a stroke by the ruler's end paints"
+    );
+    assert_eq!(s.tooling.guides.ruler.a, [100.0, 150.0], "the ruler stays");
     // the ruler off: a press there paints
     s.tooling.guides.ruler.on = false;
     drag(&mut e, &mut s, (300.0, 250.0), (350.0, 250.0));

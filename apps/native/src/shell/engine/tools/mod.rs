@@ -33,6 +33,8 @@ const SNAP_PX: f32 = 8.0;
 /// Handles: how near (screen pixels) a press must be to take one; the turning handle's
 /// distance above the box (screen pixels).
 pub const HANDLE_REACH: f32 = 12.0;
+/// How near a press takes the ruler's end with Move guides off (screen px: its handle).
+pub const RULER_END_REACH: f32 = 6.0;
 pub const ROTATE_ARM: f32 = 28.0;
 
 /// A shape the Shape tool draws.
@@ -2469,7 +2471,13 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
             // (the ruler's ends are always there to drag while it's on; the other points
             // with Move guides)
             let move_all = s.tooling.move_guides;
-            let reach = HANDLE_REACH / s.view.zoom.max(1e-3);
+            // (the ruler's ends without Move guides: only right on the handle, so a stroke
+            // begun near an end, as a ruled line often is, still draws)
+            let reach = if move_all {
+                HANDLE_REACH
+            } else {
+                RULER_END_REACH
+            } / s.view.zoom.max(1e-3);
             let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
             let hit = guide_handles(&s.tooling.guides)
                 .into_iter()
