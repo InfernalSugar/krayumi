@@ -48,16 +48,42 @@ fn override_home() -> Option<PathBuf> {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from);
         // (a test program cargo built, `target/…/deps/…`, with no home given: one of its
-        // own, never the person's settings and recent projects)
+        // own, never the person's settings and recent projects; removed when it ends, as
+        // the temporary folder may be memory)
         set.or_else(|| {
-            let exe = std::env::current_exe().ok()?;
-            let deps = exe.parent()?.file_name()? == "deps"
-                && exe
-                    .ancestors()
-                    .any(|a| a.file_name().is_some_and(|n| n == "target"));
-            deps.then(|| std::env::temp_dir().join(format!("krayumi-tests-{}", std::process::id())))
+            static OWN: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+            OWN.get_or_init(|| {
+                let exe = std::env::current_exe().ok()?;
+                is_test_program(&exe).then(|| {
+                    extern "C" fn remove() {
+                        let _ = std::fs::remove_dir_all(own_test_home());
+                    }
+                    // SAFETY: a plain function with no arguments, run once as the process exits
+                    unsafe { libc::atexit(remove) };
+                    own_test_home()
+                })
+            })
+            .clone()
         })
     }
+}
+
+/// A test program's own home (when it gives none).
+#[cfg(not(test))]
+fn own_test_home() -> PathBuf {
+    std::env::temp_dir().join(format!("krayumi-tests-{}", std::process::id()))
+}
+
+/// Whether `exe` is a test program cargo built: in a `deps` folder inside a `target` one
+/// (the app itself runs from elsewhere: `target/<profile>/`, a bin folder, an AppImage).
+fn is_test_program(exe: &Path) -> bool {
+    exe.parent()
+        .and_then(|p| p.file_name())
+        .is_some_and(|n| n == "deps")
+        && exe
+            .ancestors()
+            .skip(2)
+            .any(|a| a.file_name().is_some_and(|n| n == "target"))
 }
 
 /// The folder a test process keeps its files in (and the checks' own folders under it),
@@ -323,5 +349,35 @@ mod tests {
     fn the_beta_has_its_own_id() {
         assert_ne!(APP_ID, CURRENT_APP_ID);
         assert!(!system_config().join(APP_ID).ends_with(CURRENT_APP_ID));
+    }
+}
+
+#[cfg(test)]
+mod test_program_tests {
+    use super::is_test_program;
+    use std::path::Path;
+
+    /// Only a test program cargo built gets a home of its own: never the app, wherever it's
+    /// installed or run from.
+    #[test]
+    fn only_test_programs_count_as_tests() {
+        for exe in [
+            "/home/u/proj/target/debug/deps/b3_qa-0123abcd",
+            "/home/u/proj/target/release/deps/shell_qa-99",
+            "/home/u/proj/target/x86_64-unknown-linux-gnu/debug/deps/t-1",
+        ] {
+            assert!(is_test_program(Path::new(exe)), "{exe}");
+        }
+        for exe in [
+            "/home/u/.local/bin/krayumi-native",
+            "/home/u/.local/bin/Krayumi.AppImage",
+            "/tmp/.mount_KrayumABC/usr/bin/krayumi-native",
+            "/home/u/proj/target/debug/krayumi-native",
+            "/home/u/proj/target/release/examples/pen",
+            "/opt/deps/krayumi-native",
+            "/home/u/target/deps",
+        ] {
+            assert!(!is_test_program(Path::new(exe)), "{exe}");
+        }
     }
 }

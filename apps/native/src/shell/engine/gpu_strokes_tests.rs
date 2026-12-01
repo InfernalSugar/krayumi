@@ -1365,3 +1365,188 @@ fn a_loop_snapped_on_the_gpu_leaves_nothing_of_the_wobble() {
     assert_eq!(painter, 0, "nothing of the wobble in the painter");
     assert_eq!(screen, 0, "nor on the GPU's picture");
 }
+
+/// The user's report: "if I let go and try to move points it stops working… on straight lines
+/// it doesn't even show me the points… tested with multiple brushes". A Shift-straight line
+/// (and a snapped one) on a plain layer kept editable, and on a line layer, with a few
+/// brushes: held on, it's picked; let go, its points show; its end drags (the other end
+/// stays); one undo step puts it back.
+#[test]
+fn a_straight_line_held_on_shows_its_points_and_its_end_drags() {
+    use crate::shell::engine::tools::lines_tool;
+    for brush in [
+        "deevad-2b-pencil",
+        "deevad-liner",
+        "pencilpilot-hair-strands",
+    ] {
+        for (line_layer, snapped) in [(false, false), (true, false), (false, true)] {
+            let what = format!("{brush}, line layer {line_layer}, snapped {snapped}");
+            let (mut e, mut s) = engine(None);
+            s.settings.editable_strokes = 200;
+            s.settings.quick_shape = snapped;
+            s.view.zoom = 1.0;
+            brushes::pick(&mut s, brush);
+            if line_layer {
+                e.apply(&mut s, &crate::state::Action::NewLayer);
+                let l = e.painter.active_layer();
+                assert!(e.painter.set_lines_silent(l, true));
+                e.tick(&mut s, Instant::now());
+            }
+            let layer = e.painter.active_layer();
+            let at = |x: f32, y: f32, ms: u32| Sample {
+                x,
+                y,
+                pressure: 0.8,
+                tilt: (0.0, 0.0),
+                ms,
+            };
+            // a straight line: Shift (or snapped, held still at its end)
+            s.tooling.shift = !snapped;
+            e.pointer(&mut s, Phase::Down, at(100.0, 200.0, 0));
+            for i in 1..=75u32 {
+                let y = if snapped {
+                    200.0 + (i as f32 * 0.7).sin() * 2.0
+                } else {
+                    203.0
+                };
+                e.pointer(&mut s, Phase::Move, at(100.0 + i as f32 * 4.0, y, i * 8));
+            }
+            if snapped {
+                e.tick(
+                    &mut s,
+                    Instant::now() + std::time::Duration::from_millis(700),
+                );
+            }
+            e.pointer(&mut s, Phase::Up, at(400.0, 200.0, 700));
+            s.tooling.shift = false;
+            e.tick(&mut s, Instant::now());
+            let list = lines_tool::strokes_of(&mut e, layer);
+            assert_eq!(list.len(), 1, "{what}: one stroke");
+            assert_eq!(list[0].shape.is_some(), snapped, "{what}");
+            // held on: picked; let go: still picked, its points shown
+            let t0 = Instant::now();
+            e.pointer(&mut s, Phase::Down, at(250.0, 200.0, 2000));
+            e.tick(&mut s, t0 + std::time::Duration::from_millis(600));
+            assert!(s.tooling.line_sel.is_some(), "{what}: picked up");
+            e.pointer(&mut s, Phase::Up, at(250.0, 200.0, 2600));
+            e.tick(&mut s, Instant::now());
+            assert!(s.tooling.line_sel.is_some(), "{what}: still picked");
+            let pts = s
+                .tooling
+                .line_view
+                .as_ref()
+                .map(|v| v.points.clone())
+                .unwrap_or_default();
+            assert!(pts.len() >= 2, "{what}: its points show: {pts:?}");
+            let end = *pts.iter().max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            assert!((end.0 - 400.0).abs() < 6.0, "{what}: its end {end:?}");
+            let steps = e.painter.history_steps().0.len();
+            // its end dragged down 60
+            e.pointer(&mut s, Phase::Down, at(end.0, end.1, 3000));
+            for k in 1..=6u32 {
+                e.pointer(
+                    &mut s,
+                    Phase::Move,
+                    at(end.0, end.1 + 10.0 * k as f32, 3000 + k * 8),
+                );
+                e.tick(&mut s, Instant::now());
+            }
+            e.pointer(&mut s, Phase::Up, at(end.0, end.1 + 60.0, 3100));
+            e.tick(&mut s, Instant::now());
+            assert!(!e.is_stroking(), "{what}: nothing painted");
+            let list = lines_tool::strokes_of(&mut e, layer);
+            assert_eq!(list.len(), 1, "{what}: still one stroke");
+            let p: Vec<(f32, f32)> = list[0].pts.chunks(6).map(|q| (q[0], q[1])).collect();
+            let right = *p.iter().max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            let left = *p.iter().min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            assert!(
+                (right.1 - (end.1 + 60.0)).abs() < 6.0,
+                "{what}: the end moved down: {right:?}"
+            );
+            assert!(
+                (left.1 - 200.0).abs() < 6.0,
+                "{what}: the other end stayed: {left:?}"
+            );
+            assert_eq!(
+                e.painter.history_steps().0.len(),
+                steps + 1,
+                "{what}: one step"
+            );
+            // and again (the user: "it stops working")
+            let pts = s.tooling.line_view.as_ref().unwrap().points.clone();
+            let end2 = *pts.iter().max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            e.pointer(&mut s, Phase::Down, at(end2.0, end2.1, 4000));
+            e.pointer(&mut s, Phase::Move, at(end2.0, end2.1 - 30.0, 4010));
+            e.tick(&mut s, Instant::now());
+            e.pointer(&mut s, Phase::Up, at(end2.0, end2.1 - 30.0, 4020));
+            e.tick(&mut s, Instant::now());
+            assert_eq!(
+                e.painter.history_steps().0.len(),
+                steps + 2,
+                "{what}: dragged again"
+            );
+            assert!(e.apply(&mut s, &crate::state::Action::Undo));
+            assert!(e.apply(&mut s, &crate::state::Action::Undo));
+            let list = lines_tool::strokes_of(&mut e, layer);
+            let p: Vec<(f32, f32)> = list[0].pts.chunks(6).map(|q| (q[0], q[1])).collect();
+            let right = *p.iter().max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            assert!(
+                (right.1 - 200.0).abs() < 6.0,
+                "{what}: undo: back {right:?}"
+            );
+        }
+    }
+}
+
+/// A stroke picked with the Brush (held on), then another tool picked: it's let go (as the
+/// current app's), so the Eraser's press on it erases instead of dragging it; picked with
+/// Select line and then Shift+V again, it stays.
+#[test]
+fn another_tool_lets_a_picked_stroke_go() {
+    use crate::shell::engine::tools::lines_tool;
+    let (mut e, mut s) = engine(None);
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.brush_scale = 4.0;
+    line(&mut e, &s, 60.0, 400.0, 100.0);
+    e.tick(&mut s, Instant::now());
+    assert!(hold_on(&mut e, &mut s, 200.0, 100.0), "picked up");
+    assert!(e.tools.lines.picked && s.tooling.line_sel.is_some());
+    s.tool = Tool::Eraser;
+    e.tick(&mut s, Instant::now());
+    assert!(
+        s.tooling.line_sel.is_none() && s.tooling.line_view.is_none(),
+        "let go"
+    );
+    assert!(!e.tools.lines.picked);
+    let at = |x: f32, ms: u32| Sample {
+        x,
+        y: 100.0,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(&mut s, Phase::Down, at(200.0, 9000));
+    assert!(e.is_stroking(), "the eraser erases");
+    for k in 1..10 {
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            at(200.0 + k as f32 * 3.0, 9000 + k * 8),
+        );
+    }
+    e.pointer(&mut s, Phase::Up, at(230.0, 9100));
+    // Select line keeps its pick across its own ticks
+    s.tool = Tool::Lines;
+    e.tick(&mut s, Instant::now());
+    let layer = e.painter.active_layer();
+    let st = lines_tool::strokes_of(&mut e, layer);
+    if let Some(x) = st.first() {
+        let p = (x.pts[0], x.pts[1]);
+        e.pointer(&mut s, Phase::Down, at(p.0, 9200));
+        e.pointer(&mut s, Phase::Up, at(p.0, 9210));
+        e.tick(&mut s, Instant::now());
+        e.tick(&mut s, Instant::now());
+        assert!(s.tooling.line_sel.is_some(), "Select line's pick stays");
+    }
+}

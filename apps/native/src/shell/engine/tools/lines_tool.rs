@@ -145,6 +145,8 @@ pub struct LineTool {
     /// the pen lifts, a press on them edits them, one elsewhere puts that tool back (the
     /// current app's `picking2`)
     pub picked: bool,
+    /// the tool when last seen ([`tick`]): another tool picked lets the strokes go
+    tool_was: Option<crate::state::Tool>,
 }
 
 // ---- the strokes, drawn again ----
@@ -1114,6 +1116,18 @@ fn paste(e: &mut Engine, s: &mut State) {
 /// with the Select line tool: they take it (a slider dragged: one step); picked strokes
 /// that went (undo, another frame) drop out.
 pub fn tick(e: &mut Engine, s: &mut State) {
+    // another tool picked (not Select line): the strokes picked are let go, as the current
+    // app's (a stroke picked with the Brush would otherwise be dragged by the Eraser's press)
+    let was = e.tools.lines.tool_was.replace(s.tool);
+    if was.is_some_and(|t| t != s.tool)
+        && s.tool != crate::state::Tool::Lines
+        && !e.grabbed
+        && e.tools.lines.drag.is_none()
+    {
+        e.tools.lines.picked = false;
+        s.tooling.line_sel = None;
+        s.tooling.line_view = None;
+    }
     // a drag's latest point, once a frame
     if let Some((p, sh)) = e.tools.lines.pending.take() {
         let layer = e.painter.active_layer();
