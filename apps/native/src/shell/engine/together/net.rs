@@ -197,7 +197,19 @@ pub fn clean_relay(text: &str) -> Option<String> {
     };
     let host_port = rest.split(['/', '?', '#']).next().unwrap_or("");
     let host = host_port.rsplit('@').next().unwrap_or("");
-    let name = host.split(':').next().unwrap_or("");
+    let (name, port) = match host.split_once(':') {
+        Some((n, p)) => (n, Some(p)),
+        None => (host, None),
+    };
+    // (a port is a number to 65535; https's own, or none, isn't written)
+    let port = match port {
+        None | Some("") => None,
+        Some(p) => match p.parse::<u16>() {
+            Ok(443) => None,
+            Ok(n) if p.bytes().all(|b| b.is_ascii_digit()) => Some(n),
+            _ => return None,
+        },
+    };
     if !name.contains('.') || name.starts_with('.') || name.ends_with('.') {
         return None;
     }
@@ -207,7 +219,11 @@ pub fn clean_relay(text: &str) -> Option<String> {
     {
         return None;
     }
-    Some(format!("https://{}", host.to_ascii_lowercase()))
+    let name = name.to_ascii_lowercase();
+    Some(match port {
+        Some(p) => format!("https://{name}:{p}"),
+        None => format!("https://{name}"),
+    })
 }
 
 /// The invite code in pasted text (one unbroken token; anything around it is dropped).
@@ -771,6 +787,17 @@ mod tests {
         assert_eq!(clean_relay("http://relay.example.com"), None, "https only");
         assert_eq!(clean_relay("localhost"), None, "a name with a dot");
         assert_eq!(clean_relay("https://bad host.com"), None);
+        // (its port as a URL's origin has it: a number, https's own left out)
+        assert_eq!(
+            clean_relay("relay.example.com:443/x"),
+            Some("https://relay.example.com".into())
+        );
+        assert_eq!(clean_relay("relay.example.com:http"), None);
+        assert_eq!(clean_relay("relay.example.com:70000"), None);
+        assert_eq!(
+            clean_relay("https://me@relay.example.com:8443"),
+            Some("https://relay.example.com:8443".into())
+        );
     }
 
     use super::*;

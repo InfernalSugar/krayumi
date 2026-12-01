@@ -89,16 +89,26 @@ impl DiskTiles {
         std::fs::create_dir_all(dir)?;
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = dir.join(format!("{}-{d}-{n}.tiles", std::process::id()));
-        let mut f = std::io::BufWriter::new(std::fs::File::create(&path)?);
-        let mut at = 0u64;
-        let mut index = Vec::with_capacity(tiles.len());
-        for (k, b) in tiles {
-            f.write_all(b)?;
-            index.push((*k, at, b.len() as u32));
-            at += b.len() as u64;
+        let written = (|| {
+            let mut f = std::io::BufWriter::new(std::fs::File::create(&path)?);
+            let mut at = 0u64;
+            let mut index = Vec::with_capacity(tiles.len());
+            for (k, b) in tiles {
+                f.write_all(b)?;
+                index.push((*k, at, b.len() as u32));
+                at += b.len() as u64;
+            }
+            f.into_inner().map_err(|e| e.into_error())?.sync_data()?;
+            Ok(index)
+        })();
+        match written {
+            Ok(index) => Ok(DiskTiles { path, tiles: index }),
+            Err(e) => {
+                // (a disk that filled part way: what was written goes, not left behind)
+                let _ = std::fs::remove_file(&path);
+                Err(e)
+            }
         }
-        f.flush()?;
-        Ok(DiskTiles { path, tiles: index })
     }
 
     /// Every tile back, as [`Kept::Raw`] has them (None: the file's gone or short).
@@ -148,7 +158,13 @@ pub struct Store {
     /// where each drawing read from the file had its tiles (kept through changes: a save
     /// keeps the file's own bytes for a tile that didn't change)
     pub origin: HashMap<u32, Vec<(i32, i32, String)>>,
+    /// when a drawing last couldn't go to disk (a full disk, a folder that can't be made):
+    /// not tried again for a while (each try writes megabytes on the window's thread)
+    pub spill_failed: Option<std::time::Instant>,
 }
+
+/// How long after a drawing couldn't go to disk none is tried again.
+const SPILL_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The threads drawings wanted now are decoded and packed on (a jump to a frame waits
 /// for them): their own, not the shared pool the window composites with.
@@ -236,7 +252,13 @@ impl Job {
                 .collect(),
             Kept::Disk(dt) => dt
                 .read_all()
-                .unwrap_or_default()
+                .unwrap_or_else(|| {
+                    eprintln!(
+                        "krayumi: drawing {} couldn't be read back from disk",
+                        self.d
+                    );
+                    Vec::new()
+                })
                 .par_iter()
                 .filter_map(|(k, b)| {
                     let raw = inflate(b, DecodedTile::BYTES)?;
@@ -340,7 +362,7 @@ impl Store {
     /// biggest first, those `keep` names (wanted soon) last. How many went.
     pub fn spill(&mut self, limit: usize, dir: &std::path::Path, keep: &[u32]) -> usize {
         let mut over = self.raw_bytes().saturating_sub(limit);
-        if over == 0 {
+        if over == 0 || self.spill_failed.is_some_and(|t| t.elapsed() < SPILL_RETRY) {
             return 0;
         }
         let mut raw: Vec<(bool, usize, u32)> = self
@@ -373,7 +395,14 @@ impl Store {
                     n += 1;
                 }
                 // (no room on disk: it stays in memory)
-                Err(_) => break,
+                Err(e) => {
+                    eprintln!(
+                        "krayumi: drawings past the memory for frames stay in memory ({}: {e})",
+                        dir.display()
+                    );
+                    self.spill_failed = Some(std::time::Instant::now());
+                    break;
+                }
             }
         }
         n
@@ -394,6 +423,35 @@ mod spill_tests {
                 })
                 .collect(),
         )
+    }
+
+    #[test]
+    fn a_folder_that_cant_be_written_keeps_them_in_memory() {
+        let root = crate::paths::test_root().join(format!("spill-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        // (a file where the folder should be: it can't be made)
+        let not_dir = root.join("a-file");
+        std::fs::write(&not_dir, b"x").unwrap();
+        let mut st = Store::default();
+        st.drawings.insert(1, Arc::new(raw(3, 7)));
+        let before = st.decode(1).unwrap();
+        assert_eq!(st.spill(0, &not_dir.join("frames"), &[]), 0);
+        assert!(matches!(*st.drawings[&1], Kept::Raw(_)), "kept in memory");
+        assert!(st.spill_failed.is_some());
+        // (not tried again at once, even where it could go now)
+        let good = root.join("frames");
+        assert_eq!(st.spill(0, &good, &[]), 0, "waits before trying again");
+        assert!(!good.exists());
+        st.spill_failed = None;
+        assert_eq!(st.spill(0, &good, &[]), 1, "tried again later");
+        let got = st.decode(1).unwrap();
+        assert_eq!(got.len(), before.len());
+        for (a, b) in got.iter().zip(&before) {
+            assert_eq!(a.1.to_bytes(), b.1.to_bytes());
+        }
+        drop(st);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
