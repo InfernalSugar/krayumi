@@ -1405,7 +1405,7 @@ impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for State {
         e: zwp_tablet_tool_v2::Event,
         _: &(),
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
     ) {
         use zwp_tablet_tool_v2::{ButtonState, Event as E, Type};
         let piece = match e {
@@ -1428,6 +1428,13 @@ impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for State {
             E::ProximityIn { serial, .. } => {
                 if s.cursor_hidden {
                     tool.set_cursor(serial, None, 0, 0);
+                } else if s.cursor_resize
+                    && let Some(m) = &s.shapes
+                {
+                    // (the pen comes in over a grip: its arrows, as the pointer's)
+                    let d = m.get_tablet_tool_v2(tool, qh, ());
+                    d.set_shape(serial, shape_of(true));
+                    d.destroy();
                 }
                 s.pen_serials.insert(tool.id(), (tool.clone(), serial));
                 PenPiece::ProximityIn

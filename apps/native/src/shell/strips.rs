@@ -263,6 +263,12 @@ struct CelDrag {
 /// How near a cel's right edge (logical px) a press drags its hold.
 const EDGE: f32 = 8.0;
 
+/// A cel `w` wide's grip: [`EDGE`], or its last third when it's short (zoomed out), so the
+/// rest of it still moves it.
+fn edge_of(w: f32) -> f32 {
+    EDGE.min(w / 3.0)
+}
+
 /// This piece's own state (anything it needs that the rest of the app doesn't).
 #[derive(Debug, Clone)]
 pub struct StripsState {
@@ -1369,7 +1375,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             // a press on a cel (not a static layer's) starts a drag: by its right edge its
             // hold, elsewhere its place
             if res.held && f.pointer().pressed && layer.kind == 'C' && !f.mods().shift {
-                let hold_edge = f.pointer().x >= cr.right() - EDGE;
+                let hold_edge = f.pointer().x >= cr.right() - edge_of(cr.w);
                 s.strips.cel_drag = Some(CelDrag {
                     layer: li,
                     cel: n,
@@ -1381,22 +1387,23 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             }
             // (its right edge, a grip: always a faint band, as the current app's; the pointer
             // near it brightens it and shows the left-right arrows)
-            if !blank && layer.kind == 'C' && cr.w > 2.0 * EDGE {
-                let near = res.hovered && f.pointer().x >= cr.right() - EDGE;
+            let edge = edge_of(cr.w);
+            if !blank && layer.kind == 'C' && edge >= 2.0 {
+                let near = res.hovered && f.pointer().x >= cr.right() - edge;
                 let dragging = s
                     .strips
                     .cel_drag
                     .is_some_and(|d| d.hold && d.layer == li && d.cel == n);
                 put(
                     f,
-                    Quad::rect(cr.right() - EDGE, cr.y, EDGE, cr.h, [0.0, 0.0, 0.0, 0.18])
+                    Quad::rect(cr.right() - edge, cr.y, edge, cr.h, [0.0, 0.0, 0.0, 0.18])
                         .radius(5.0)
                         .clip(clip),
                 );
                 put(
                     f,
                     Quad::rect(
-                        cr.right() - 4.5,
+                        cr.right() - (edge / 2.0 + 0.5).max(1.5),
                         cr.y + 5.0,
                         2.0,
                         cr.h - 10.0,
@@ -3216,6 +3223,61 @@ mod tests {
         h.ui.pointer_button(false);
         h.pass();
         assert!(!h.s.strips.dragging_cel());
+    }
+
+    /// Zoomed all the way out, a one- or two-frame cel is narrower than two grips: its last
+    /// third is its grip (the arrows there, a drag sets its hold), the rest still moves it
+    /// (the whole cel was a grip: a short cel couldn't be moved, and showed no grip).
+    #[test]
+    fn a_short_cel_zoomed_out_still_moves_and_its_edge_still_sizes() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        h.s.frame_width = ZOOM_MIN;
+        // (a cel two frames long)
+        h.s.sheet.tracks[1].cels[1].hold = 2;
+        assert_eq!(spans(&h.s, 1)[1].1, 2);
+        h.pass();
+        h.pass();
+        let r = h.at("strips/cel/1/1");
+        let hold0 = spans(&h.s, 1)[1].1;
+        assert!(r.w < 2.0 * EDGE + 20.0, "a short cel: {r:?}");
+        let y = r.y + r.h / 2.0;
+        h.ui.pointer_moved(r.right() - 1.0, y);
+        h.pass();
+        assert!(h.ui.resize_cursor(), "its edge's arrows");
+        h.ui.pointer_moved(r.x + 1.0, y);
+        h.pass();
+        assert!(!h.ui.resize_cursor(), "its left: no arrows");
+        // its edge dragged: the hold
+        h.ui.pointer_moved(r.right() - 1.0, y);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.take();
+        h.ui.pointer_moved(r.right() - 1.0 + 2.0 * ZOOM_MIN, y);
+        h.pass();
+        assert_eq!(
+            h.take(),
+            vec![Action::Other(format!("{}1 {}", ops::SET_HOLD, hold0 + 2))],
+        );
+        h.ui.pointer_button(false);
+        h.pass();
+        h.take();
+        // its left part dragged: it moves (not its hold)
+        let r = h.at("strips/cel/1/1");
+        h.ui.pointer_moved(r.x + 1.0, y);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.take();
+        assert!(
+            h.s.strips.cel_drag.is_some_and(|d| !d.hold),
+            "a move, not a hold"
+        );
+        h.ui.pointer_button(false);
+        h.pass();
+        h.take();
     }
 
     #[test]
