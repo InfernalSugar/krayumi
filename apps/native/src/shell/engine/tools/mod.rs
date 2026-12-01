@@ -296,6 +296,8 @@ pub struct ToolsUi {
     /// Edit Shape: the last snapped shape's handles (its corners, or a circle's middle and
     /// axes), to drag
     pub shape_handles: Vec<(f32, f32)>,
+    /// Edit Shape: the last snapped shape itself (its bar offers its other forms)
+    pub shape_now: Option<super::quickshape::EditShape>,
     /// Snap to ink: where a stroke would join ink now (a small ring shows there)
     pub ink_mark: Option<(f32, f32)>,
     /// Shift held between strokes: the straight line a click would draw from the last
@@ -318,6 +320,7 @@ impl Default for ToolsUi {
             outline: Vec::new(),
             stamp_view: Vec::new(),
             shape_handles: Vec::new(),
+            shape_now: None,
             ink_mark: None,
             line_hover: None,
             refs: Default::default(),

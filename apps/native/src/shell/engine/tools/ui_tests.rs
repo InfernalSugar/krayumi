@@ -1491,3 +1491,82 @@ fn an_eased_value_slides_after_an_idle_and_rests() {
         "there: no more passes"
     );
 }
+
+/// A stroke snapped to a shape: the Edit shape bar at the top of the canvas offers its other
+/// forms; Square makes the snapped rectangle a square (one step).
+#[test]
+fn the_edit_shape_bar_makes_a_snapped_rectangle_a_square() {
+    use crate::shell::engine::quickshape;
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.settings.quick_shape = true;
+    // (strokes kept editable: a line layer, as the engine's own checks have it)
+    sh.e.apply(&mut sh.s, &crate::state::Action::NewLayer);
+    let line = sh.e.painter.active_layer();
+    assert!(sh.e.painter.set_lines_silent(line, true));
+    sh.pass();
+    let corners = [
+        (300.0, 200.0),
+        (700.0, 200.0),
+        (700.0, 420.0),
+        (300.0, 420.0),
+        (300.0, 204.0),
+    ];
+    let mut pts = vec![corners[0]];
+    for w in corners.windows(2) {
+        for k in 1..=20 {
+            let t = k as f32 / 20.0;
+            pts.push((
+                w[0].0 + (w[1].0 - w[0].0) * t,
+                w[0].1 + (w[1].1 - w[0].1) * t,
+            ));
+        }
+    }
+    // down and along, held still at the end, then lifted
+    let n = pts.len();
+    for (i, p) in pts.iter().enumerate() {
+        let phase = if i == 0 { Phase::Down } else { Phase::Move };
+        let smp = sh.sample(*p);
+        sh.e.pointer(&mut sh.s, phase, smp);
+    }
+    sh.e.tick(
+        &mut sh.s,
+        std::time::Instant::now() + std::time::Duration::from_millis(700),
+    );
+    let smp = sh.sample(pts[n - 1]);
+    sh.e.pointer(&mut sh.s, Phase::Up, smp);
+    sh.pass();
+    let now =
+        sh.s.tooling
+            .shape_now
+            .clone()
+            .expect("a snapped shape to edit");
+    let choices = quickshape::bar_choices(&now);
+    let names: Vec<&str> = choices.iter().map(|c| c.0).collect();
+    assert_eq!(names, ["Straight", "Curved", "Rectangle", "Square"]);
+    sh.save("tools-edit-shape-bar");
+    // the bar is over the canvas, so a press there isn't a stroke
+    let bar = *sh.s.canvas_ui.last().unwrap();
+    // Square: the last pill; find it along the bar's right end
+    let mut done = false;
+    for dx in (8..140).step_by(6) {
+        sh.click((bar.right() - dx as f32, bar.y + bar.h / 2.0));
+        if let Some(q) = &sh.s.tooling.shape_now
+            && quickshape::bar_choices(q)
+                .iter()
+                .any(|c| c.0 == "Square" && c.2)
+        {
+            done = true;
+            break;
+        }
+    }
+    assert!(done, "Square picked");
+    let h = sh.s.tooling.shape_handles.clone();
+    let side = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
+    assert!(
+        (side(h[0], h[1]) - side(h[1], h[2])).abs() < 1.0,
+        "a square"
+    );
+    sh.save("tools-edit-shape-bar-square");
+}

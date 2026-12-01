@@ -702,3 +702,52 @@ fn curved_shapes_curves_shapes_with_corners() {
         Some(quickshape::EditShape::Poly { smooth: true, .. })
     ));
 }
+
+/// Procreate's QuickShape: still holding after the snap, the pen drags the shape round its
+/// start (a line) and makes it longer or shorter; where the pen lets go is where it stays.
+#[test]
+fn a_snapped_line_still_held_turns_and_grows_with_the_pen() {
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    let (a, b) = ((100.0, 200.0), (300.0, 200.0));
+    at(&mut e, &mut s, Phase::Down, a, 0);
+    let mut ms = 0;
+    for p in run(a, b).into_iter().skip(1) {
+        ms += 8;
+        at(&mut e, &mut s, Phase::Move, p, ms);
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    // held on: the pen goes round to straight below the start, twice as far
+    let to = (100.0, 600.0);
+    for k in 1..=10 {
+        let t = k as f32 / 10.0;
+        let ang = t * std::f32::consts::FRAC_PI_2;
+        let r = 200.0 + 200.0 * t;
+        ms += 8;
+        at(
+            &mut e,
+            &mut s,
+            Phase::Move,
+            (100.0 + r * ang.cos(), 200.0 + r * ang.sin()),
+            ms,
+        );
+    }
+    at(&mut e, &mut s, Phase::Up, to, ms + 8);
+    e.tick(&mut s, Instant::now());
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert_eq!(st.len(), 1, "one stroke");
+    let Some(quickshape::EditShape::Poly { pts, .. }) = &st[0].shape else {
+        panic!("a line: {:?}", st[0].shape)
+    };
+    assert!(
+        (pts[0][0] - 100.0).abs() < 1.0 && (pts[0][1] - 200.0).abs() < 1.0,
+        "its start stays"
+    );
+    assert!(
+        (pts[1][0] - 100.0).abs() < 3.0 && (pts[1][1] - 600.0).abs() < 3.0,
+        "its end where the pen let go: {pts:?}"
+    );
+}

@@ -102,6 +102,14 @@ struct ShapeHold {
     snapped: bool,
     /// what it snapped to, editable once the pen lifts
     edit: Option<quickshape::EditShape>,
+    /// held after the snap: the shape as it snapped and where the pen was then (dragging
+    /// turns and grows it, as in Procreate), and when it was last painted again
+    held: Option<(quickshape::EditShape, (f32, f32))>,
+    held_painted: Option<std::time::Instant>,
+    /// Shift held: the held turn goes in 15° steps
+    steps: bool,
+    /// where the pen was last while held (a lift paints the shape there, past the 30 ms)
+    last: Option<(f32, f32)>,
 }
 
 /// Edit Shape: the last snapped stroke (an editable one: its layer and id) and its shape;
@@ -427,13 +435,10 @@ impl Engine {
     /// the other tools are [`tools`]'.
     pub fn pointer(&mut self, s: &mut State, phase: Phase, p: Sample) {
         self.frames.gpu.input_at = Some(std::time::Instant::now());
+        self.shape.steps = s.tooling.shift;
         // Edit Shape: a press on the last snapped shape's handle drags it
         if self.edit_shape_pointer(s, phase, (p.x, p.y)) {
-            s.tooling.shape_handles = self
-                .shape_edit
-                .as_ref()
-                .map(|e| quickshape::handles(&e.shape))
-                .unwrap_or_default();
+            self.mirror_shape(s);
             return;
         }
         // a stroke picked up by holding the pen on it: the pen moves it, and puts it down
@@ -550,11 +555,7 @@ impl Engine {
                 }
             }
             // the last snapped shape's handles
-            s.tooling.shape_handles = self
-                .shape_edit
-                .as_ref()
-                .map(|e| quickshape::handles(&e.shape))
-                .unwrap_or_default();
+            self.mirror_shape(s);
             // a stamp being dragged: where it'll land, shown till the pen lifts
             s.tooling.stamp_view = match &self.stroking {
                 Some(b) if self.painter.stamp() => self.painter.stamp_preview(b),
@@ -597,6 +598,15 @@ impl Engine {
         if matches!(a, Action::Undo | Action::Redo) {
             self.shape_edit = None;
             s.tooling.shape_handles.clear();
+            s.tooling.shape_now = None;
+        }
+        // the Edit shape bar: the last snapped shape in another of its forms (one step)
+        if let Action::Other(n) = a
+            && let Some(what) = n.strip_prefix("Shape: ")
+        {
+            let changed = self.shape_bar(s, what);
+            self.mirror_shape(s);
+            return changed;
         }
         let done = match a {
             Action::Undo => return frames::history::undo(self, s),
@@ -916,6 +926,10 @@ impl Engine {
             on: s.settings.quick_shape && matches!(s.tool, Tool::Brush | Tool::Eraser),
             snapped: false,
             edit: None,
+            held: None,
+            held_painted: None,
+            steps: false,
+            last: None,
         };
         // pressed on a stroke that can be picked up: held there, it is ([`Engine::tick`])
         self.hold = None;
@@ -1003,7 +1017,74 @@ impl Engine {
         if perfect {
             edit = quickshape::perfect(&edit);
         }
-        self.paint_shape(edit)
+        let at = self.shape.pts.last().map_or((0.0, 0.0), |p| (p.0, p.1));
+        let base = edit.clone();
+        let done = self.paint_shape(edit);
+        if done {
+            self.shape.held = Some((base, at));
+        }
+        done
+    }
+
+    /// The last snapped shape's handles and the shape itself, for the interface.
+    fn mirror_shape(&self, s: &mut State) {
+        s.tooling.shape_handles = self
+            .shape_edit
+            .as_ref()
+            .map(|e| quickshape::handles(&e.shape))
+            .unwrap_or_default();
+        s.tooling.shape_now = self.shape_edit.as_ref().map(|e| e.shape.clone());
+    }
+
+    /// The Edit shape bar's choice (see [`quickshape::bar_apply`]): the stroke drawn again
+    /// in that form, one step; Straight / Curved also kept for the next shapes (Settings'
+    /// "Curved shapes", as the current app keeps it).
+    fn shape_bar(&mut self, s: &mut State, what: &str) -> bool {
+        match what {
+            "straight" => s.settings.shape_curve = false,
+            "curved" => s.settings.shape_curve = true,
+            _ => {}
+        }
+        let Some(ed) = self.shape_edit.as_mut() else {
+            return false;
+        };
+        let Some(next) = quickshape::bar_apply(&ed.shape, what) else {
+            return false;
+        };
+        ed.shape = next.clone();
+        let (layer, id) = (ed.layer, ed.id.clone());
+        tools::lines_tool::reshape_live(self, layer, &id, &next);
+        tools::lines_tool::reshape_end(self);
+        true
+    }
+
+    /// A held snapped shape following the pen (see [`Engine::pointer`]'s moves).
+    fn follow_held(&mut self, x: f32, y: f32) {
+        let Some((base, from)) = self.shape.held.clone() else {
+            return;
+        };
+        if self.stroking.is_none() {
+            return;
+        }
+        self.shape.last = Some((x, y));
+        let now = std::time::Instant::now();
+        if self
+            .shape
+            .held_painted
+            .is_some_and(|t| now.duration_since(t) < std::time::Duration::from_millis(30))
+        {
+            return;
+        }
+        let pv = quickshape::pivot(&base);
+        let (k, r) = quickshape::follow(pv, from, (x, y), self.shape.steps);
+        let next = quickshape::transform(&base, pv, k, r);
+        if self.shape.edit.as_ref() == Some(&next) {
+            return;
+        }
+        let held = self.shape.held.take();
+        self.paint_shape(next);
+        self.shape.held = held;
+        self.shape.held_painted = Some(now);
     }
 
     /// Shift pressed or let go (the shell says when it changes, the pen maybe held still):
@@ -1017,7 +1098,14 @@ impl Engine {
             return false;
         };
         let perfect = quickshape::perfect(&edit);
-        perfect != edit && self.paint_shape(perfect)
+        // (the held drag goes on from the perfect form)
+        if let Some((b, _)) = &mut self.shape.held {
+            *b = quickshape::perfect(b);
+        }
+        let held = self.shape.held.take();
+        let done = perfect != edit && self.paint_shape(perfect);
+        self.shape.held = held;
+        done
     }
 
     /// The stroke under way painted again along `edit` (the hand-drawn one, or the shape it
@@ -1328,8 +1416,11 @@ impl Engine {
         if self.decide(x, y, pressure, tilt, ms) {
             return;
         }
-        // (snapped to a shape: set until the pen lifts)
+        // (snapped to a shape and still held: dragging turns and grows it about its start
+        // or middle, Shift in 15° steps; painted again at most every 30 ms, so a heavy
+        // brush keeps up)
         if self.shape.snapped {
+            self.follow_held(x, y);
             return;
         }
         let Some((x, y)) = self.kept(x, y) else {
@@ -1513,6 +1604,14 @@ impl Engine {
     pub fn up(&mut self) {
         self.hold = None;
         self.shape.rest = None;
+        // a held snapped shape: where the pen let go, not where it was 30 ms before
+        if self.shape.snapped
+            && let Some(at) = self.shape.last.take()
+        {
+            self.shape.held_painted = None;
+            self.follow_held(at.0, at.1);
+        }
+        self.shape.held = None;
         // a snapped editable stroke stays editable: its shape's handles drag it
         self.shape_edit = match (self.shape.edit.take(), &self.lines.recording) {
             (Some(shape), Some(r)) if self.shape.snapped && r.eraser.is_none() => Some(ShapeEdit {

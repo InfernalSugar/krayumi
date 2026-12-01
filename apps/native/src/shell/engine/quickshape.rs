@@ -547,7 +547,32 @@ pub fn perfect(s: &EditShape) -> EditShape {
             if !*closed && n == 2 {
                 let r = snap_angle(pt(pts[0]), pt(pts[1]));
                 pts[1] = [r.0 as f64, r.1 as f64];
-            } else if *closed && (n == 3 || n == 4) {
+            } else if *closed && n == 4 {
+                // a square the rectangle's way round: its first side's direction, the
+                // sides' mean length, about the same middle
+                let c = [
+                    pts.iter().map(|p| p[0]).sum::<f64>() / 4.0,
+                    pts.iter().map(|p| p[1]).sum::<f64>() / 4.0,
+                ];
+                let d = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+                let side =
+                    (d(pts[0], pts[1]) + d(pts[1], pts[2]) + d(pts[2], pts[3]) + d(pts[3], pts[0]))
+                        / 4.0;
+                let ang = (pts[1][1] - pts[0][1]).atan2(pts[1][0] - pts[0][0]);
+                let (u, v) = ([ang.cos(), ang.sin()], [-ang.sin(), ang.cos()]);
+                // (turning the same way as drawn)
+                let cross = (pts[1][0] - pts[0][0]) * (pts[2][1] - pts[1][1])
+                    - (pts[1][1] - pts[0][1]) * (pts[2][0] - pts[1][0]);
+                let sv = if cross >= 0.0 { 1.0 } else { -1.0 };
+                let h = side / 2.0;
+                for (k, (a, b)) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                    .iter()
+                    .enumerate()
+                {
+                    let (a, b) = (a * h, b * h * sv);
+                    pts[k] = [c[0] + a * u[0] + b * v[0], c[1] + a * u[1] + b * v[1]];
+                }
+            } else if *closed && n == 3 {
                 let c = [
                     pts.iter().map(|p| p[0]).sum::<f64>() / n as f64,
                     pts.iter().map(|p| p[1]).sum::<f64>() / n as f64,
@@ -568,6 +593,126 @@ pub fn perfect(s: &EditShape) -> EditShape {
     out
 }
 
+/// Where a held snapped shape turns and grows from (Procreate: keep holding after the
+/// snap and drag): a line's or curve's start, a closed shape's middle.
+pub fn pivot(s: &EditShape) -> Pt {
+    match s {
+        EditShape::Ellipse { c, .. } => (c[0] as f32, c[1] as f32),
+        EditShape::Poly { pts, closed, .. } => {
+            if *closed {
+                let n = pts.len().max(1) as f64;
+                (
+                    (pts.iter().map(|p| p[0]).sum::<f64>() / n) as f32,
+                    (pts.iter().map(|p| p[1]).sum::<f64>() / n) as f32,
+                )
+            } else {
+                pts.first()
+                    .map_or((0.0, 0.0), |p| (p[0] as f32, p[1] as f32))
+            }
+        }
+    }
+}
+
+/// The shape grown by `scale` and turned by `rot` (radians) about `pivot`.
+pub fn transform(s: &EditShape, pivot: Pt, scale: f32, rot: f32) -> EditShape {
+    let (c, k) = ((pivot.0 as f64, pivot.1 as f64), scale.max(0.02) as f64);
+    let (sn, cs) = ((rot as f64).sin(), (rot as f64).cos());
+    let map = |p: [f64; 2]| {
+        let (dx, dy) = ((p[0] - c.0) * k, (p[1] - c.1) * k);
+        [c.0 + dx * cs - dy * sn, c.1 + dx * sn + dy * cs]
+    };
+    let mut out = s.clone();
+    match &mut out {
+        EditShape::Ellipse {
+            c: cc, a, b, theta, ..
+        } => {
+            *cc = map(*cc);
+            *a *= k;
+            *b *= k;
+            *theta += rot as f64;
+        }
+        EditShape::Poly { pts, .. } => {
+            for p in pts.iter_mut() {
+                *p = map(*p);
+            }
+        }
+    }
+    out
+}
+
+/// How a held snapped shape follows the pen: from where the pen was at the snap to where it
+/// is now, the scale and turn about `pivot` (`steps`: the turn in 15° steps).
+pub fn follow(pivot: Pt, from: Pt, to: Pt, steps: bool) -> (f32, f32) {
+    let d0 = dist(pivot, from);
+    if d0 < 2.0 {
+        return (1.0, 0.0);
+    }
+    let scale = dist(pivot, to) / d0;
+    let mut rot =
+        (to.1 - pivot.1).atan2(to.0 - pivot.0) - (from.1 - pivot.1).atan2(from.0 - pivot.0);
+    if steps {
+        let st = 15f32.to_radians();
+        rot = (rot / st).round() * st;
+    }
+    (scale, rot)
+}
+
+/// The Edit shape bar's choices for a shape (the current app's): Straight / Curved for one
+/// with corners, and its loose and perfect forms (Ellipse / Circle, Rectangle / Square,
+/// Triangle / Even triangle, Line / Line at 15°). Each: its name, the action it asks for,
+/// whether it's the one now.
+pub fn bar_choices(s: &EditShape) -> Vec<(&'static str, &'static str, bool)> {
+    let mut v = Vec::new();
+    let is_perfect = {
+        let (a, b) = (handles(s), handles(&perfect(s)));
+        a.len() == b.len() && a.iter().zip(&b).all(|(p, q)| dist(*p, *q) < 0.75)
+    };
+    match s {
+        EditShape::Ellipse { circle, .. } => {
+            v.push(("Ellipse", "Shape: free", !*circle && !is_perfect));
+            v.push(("Circle", "Shape: perfect", *circle || is_perfect));
+        }
+        EditShape::Poly {
+            pts,
+            closed,
+            smooth,
+            ..
+        } => {
+            let n = pts.len();
+            if n >= 3 {
+                v.push(("Straight", "Shape: straight", !*smooth));
+                v.push(("Curved", "Shape: curved", *smooth));
+            }
+            let pair = match (*closed, n) {
+                (false, 2) => Some(("Line", "Line at 15°")),
+                (true, 3) => Some(("Triangle", "Even triangle")),
+                (true, 4) => Some(("Rectangle", "Square")),
+                _ => None,
+            };
+            if let Some((a, b)) = pair {
+                v.push((a, "Shape: free", !is_perfect));
+                v.push((b, "Shape: perfect", is_perfect));
+            }
+        }
+    }
+    v
+}
+
+/// A bar choice applied (`what`: "straight", "curved", "free", "perfect"); None when it
+/// changes nothing. ("free" can only loosen an ellipse: a perfect square stays one until
+/// its corners are dragged.)
+pub fn bar_apply(s: &EditShape, what: &str) -> Option<EditShape> {
+    let mut out = s.clone();
+    match (what, &mut out) {
+        ("straight", EditShape::Poly { smooth, .. }) => *smooth = false,
+        ("curved", EditShape::Poly { smooth, pts, .. }) if pts.len() >= 3 => *smooth = true,
+        ("perfect", _) => out = perfect(s),
+        ("free", EditShape::Ellipse { circle, .. }) => *circle = false,
+        _ => return None,
+    }
+    (out != *s).then_some(out)
+}
+
 /// Its pressure.
 pub fn pressure(s: &EditShape) -> f32 {
     match s {
@@ -578,6 +723,47 @@ pub fn pressure(s: &EditShape) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_held_shape_grows_and_turns_about_its_start_or_middle() {
+        let line = EditShape::Poly {
+            pts: vec![[0.0, 0.0], [100.0, 0.0]],
+            closed: false,
+            smooth: false,
+            pressure: 0.5,
+        };
+        let pv = pivot(&line);
+        assert_eq!(pv, (0.0, 0.0));
+        // the pen from the end straight down to twice as far: twice as long, a quarter turn
+        let (k, r) = follow(pv, (100.0, 0.0), (0.0, 200.0), false);
+        let t = transform(&line, pv, k, r);
+        let EditShape::Poly { pts, .. } = &t else {
+            panic!()
+        };
+        assert!(
+            (pts[1][0]).abs() < 1e-3 && (pts[1][1] - 200.0).abs() < 1e-3,
+            "{pts:?}"
+        );
+        // in 15° steps: 20° turns 15°
+        let a = 20f32.to_radians();
+        let (_, r) = follow(pv, (100.0, 0.0), (100.0 * a.cos(), 100.0 * a.sin()), true);
+        assert!((r - 15f32.to_radians()).abs() < 1e-4);
+        // an ellipse: about its middle, its axes grow
+        let e = EditShape::Ellipse {
+            c: [50.0, 50.0],
+            a: 20.0,
+            b: 10.0,
+            theta: 0.0,
+            circle: false,
+            pressure: 0.5,
+        };
+        let t = transform(&e, pivot(&e), 2.0, 0.5);
+        let EditShape::Ellipse { c, a, b, theta, .. } = t else {
+            panic!()
+        };
+        assert_eq!(c, [50.0, 50.0]);
+        assert!((a - 40.0).abs() < 1e-6 && (b - 20.0).abs() < 1e-6 && (theta - 0.5).abs() < 1e-6);
+    }
 
     #[test]
     fn a_wobbly_line_is_a_line_a_round_loop_a_circle_a_box_a_rectangle() {

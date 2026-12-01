@@ -675,6 +675,7 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
         f.put_text(&l, x + 14.0, y + 8.0);
     }
 
+    shape_bar(f, card, s);
     selection_menu(f, card, s);
     keys(f, s);
     transform_follows_the_tool(s);
@@ -1974,5 +1975,64 @@ mod tests {
         holed.push(vec![(3.0, 3.0), (7.0, 3.0), (7.0, 7.0), (3.0, 7.0)]);
         assert!(!in_outline(&holed, (5.0, 5.0)));
         assert!(in_outline(&holed, (1.0, 5.0)));
+    }
+}
+
+/// After a stroke snaps to a shape (Snap shapes), its other forms at the top of the canvas
+/// (the current app's Edit shape bar): Straight / Curved for one with corners, and Ellipse /
+/// Circle, Rectangle / Square, Triangle / Even triangle, Line / Line at 15°. The one now
+/// shows picked; a click draws the shape again that way (one step).
+fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
+    use crate::shell::engine::quickshape;
+    if s.tool != Tool::Brush {
+        return;
+    }
+    let Some(sh) = s.tooling.shape_now.clone() else {
+        return;
+    };
+    let choices = quickshape::bar_choices(&sh);
+    if choices.is_empty() {
+        return;
+    }
+    let t = f.theme();
+    let title = f.lay_out("Edit shape", &Style::body(13.0, subtle()).weight(700), None);
+    let pw: Vec<f32> = choices
+        .iter()
+        .map(|c| crate::shell::kit::pill_width(f, c.0) - 8.0)
+        .collect();
+    // (a thin line between the two pairs)
+    let pairs = choices.len() > 2;
+    let h = 44.0;
+    let w = 16.0
+        + title.width
+        + 12.0
+        + pw.iter().sum::<f32>()
+        + 4.0 * (choices.len() as f32 - 1.0)
+        + if pairs { 13.0 } else { 0.0 }
+        + 6.0;
+    let x = card.x + (card.w - w) / 2.0;
+    let y = card.y + 14.0;
+    let r = Rect::new(x, y, w, h);
+    s.canvas_ui.push(r);
+    f.put(
+        Quad::rect(r.x, r.y + 4.0, r.w, r.h, [0.09, 0.09, 0.1, 0.12])
+            .radius(h / 2.0)
+            .shadow(10.0),
+    );
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(h / 2.0));
+    f.put_text(&title, r.x + 16.0, r.y + (h - title.height) / 2.0);
+    let mut bx = r.x + 16.0 + title.width + 12.0;
+    for (i, ((name, action, on), bw)) in choices.iter().zip(&pw).enumerate() {
+        if pairs && i == 2 {
+            f.put(Quad::rect(bx + 2.0, r.y + 12.0, 1.0, 20.0, t.line));
+            bx += 9.0;
+        }
+        let b = Rect::new(bx, r.y + 6.0, *bw, 32.0);
+        let kind = if *on { Kind::Primary } else { Kind::Ghost };
+        if crate::shell::kit::pill(f, &format!("canvas/shape-bar/{i}"), b, name, kind, true) && !on
+        {
+            s.actions.push(Action::Other((*action).to_string()));
+        }
+        bx += bw + 4.0;
     }
 }
