@@ -262,6 +262,10 @@ pub struct State {
     pub look: crate::shell::view::Look,
     /// text for the clipboard (the app puts it there after the pass)
     pub copy_text: Option<String>,
+    /// the timelapse player, while it's up
+    pub player: Option<crate::shell::player_ui::PlayerUi>,
+    /// the Pen test, while it's up
+    pub pen_test: Option<crate::shell::pentest_ui::PenTest>,
     /// pixels being moved, shown over the document (from the engine)
     pub moving: Option<crate::shell::view::Moving>,
     /// the canvas tools' state the interface shows (`shell/engine/tools.rs`)
@@ -499,6 +503,8 @@ impl State {
             view: Default::default(),
             look: Default::default(),
             copy_text: None,
+            player: None,
+            pen_test: None,
             moving: None,
             tooling: Default::default(),
             project: Default::default(),

@@ -21,6 +21,8 @@ pub mod layout;
 pub mod lipsync_ui;
 pub mod palettes;
 pub mod panel;
+pub mod pentest_ui;
+pub mod player_ui;
 pub mod refs;
 pub mod scenes_ui;
 #[cfg(test)]
@@ -1285,6 +1287,12 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             }
                         }
                         InputEvent::Pen(p) => {
+                            // (the Pen test, while it's up, reads every reading)
+                            if let Some(t) = &mut s.pen_test {
+                                let now = (krayumi_window::clock::now_ns() / 1_000_000) as u32;
+                                t.record(&p, now);
+                                dirty = true;
+                            }
                             let (x, y) = (p.sample.x, p.sample.y);
                             pointer_at(&mut s, x, y);
                             cursor_at =

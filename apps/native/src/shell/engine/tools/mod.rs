@@ -1428,6 +1428,10 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         }
         "Snap to guides" => s.tooling.snap = !s.tooling.snap,
         "Record timelapse" => s.tooling.timelapse = !s.tooling.timelapse,
+        // the drawing being made, picture by picture
+        "Watch the timelapse…" => {
+            s.player = Some(crate::shell::player_ui::PlayerUi::new(e.timelapse.len()));
+        }
         "Symmetry" => set_symmetry(e, s, s.tooling.symmetry().next()),
         "Shape: next" => s.tooling.shape_kind = s.tooling.shape_kind.next(),
         "Text: changed" => text_update(e, s),

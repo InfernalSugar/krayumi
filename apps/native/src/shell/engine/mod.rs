@@ -647,7 +647,8 @@ impl Engine {
         let a = adjust::tick(self, s)
             | lipsync::tick(self, s)
             | import::tick(self, s)
-            | film::tick(self, s);
+            | film::tick(self, s)
+            | crate::shell::player_ui::tick(self, s);
         tools::keep_fill(self, s);
         timelapse::tick(self, s);
         tools::lines_tool::tick(self, s);
@@ -676,6 +677,7 @@ impl Engine {
             import::next_tick_at(self),
             film::next_tick_at(self),
             timelapse::next_tick_at(self),
+            crate::shell::player_ui::next_tick_at(s),
             self.tools.carry.as_ref().map(|_| std::time::Instant::now()),
             s.tooling.dropped.map(|d| d.until),
             self.hold.as_ref().map(|h| h.since + HOLD),

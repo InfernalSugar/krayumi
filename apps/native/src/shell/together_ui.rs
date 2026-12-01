@@ -105,6 +105,9 @@ fn height(f: &mut Frame, s: &State) -> f32 {
     if let Some(info) = &x.info {
         rows.push(16.0); // about
         rows.push(44.0); // code + copy
+        if x.qr {
+            rows.push(QR_SIZE);
+        }
         rows.push(18.0); // here now
         rows.push(members_h(info.members.len()));
         if !x.synced {
@@ -127,6 +130,33 @@ fn height(f: &mut Frame, s: &State) -> f32 {
         rows.push(lines_h(f, &x.error, inner));
     }
     rows.iter().sum::<f32>() + GAP * 1.5 * (rows.len() as f32 - 1.0) + 2.0 * PAD + 2.0
+}
+
+/// The QR code's side.
+const QR_SIZE: f32 = 200.0;
+
+/// `text` as a QR code (error correction M, its quiet zone round it), dark on white, `r`.
+fn qr(f: &mut Frame, text: &str, r: Rect) {
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, [1.0; 4]).radius(8.0));
+    let Ok(code) = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::M)
+    else {
+        return;
+    };
+    let n = code.width();
+    let quiet = 4;
+    let cell = (r.w / (n + 2 * quiet) as f32).floor().max(1.0);
+    let side = cell * (n + 2 * quiet) as f32;
+    let (x0, y0) = (
+        r.x + (r.w - side) / 2.0 + quiet as f32 * cell,
+        r.y + (r.h - side) / 2.0 + quiet as f32 * cell,
+    );
+    let dark = [0.0, 0.0, 0.0, 1.0];
+    for (i, c) in code.to_colors().iter().enumerate() {
+        if *c == qrcode::Color::Dark {
+            let (cx, cy) = ((i % n) as f32, (i / n) as f32);
+            f.put(Quad::rect(x0 + cx * cell, y0 + cy * cell, cell, cell, dark));
+        }
+    }
 }
 
 fn members_h(n: usize) -> f32 {
@@ -224,6 +254,16 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         if f.button("together/copy", label, Kind::Secondary).clicked {
             actions.push(Action::Other(ops::COPY.into()));
         }
+        let qr_on = s.together.qr;
+        if f.button(
+            "together/qr",
+            "QR",
+            if qr_on { Kind::Primary } else { Kind::Ghost },
+        )
+        .clicked
+        {
+            s.together.qr = !qr_on;
+        }
         // the code itself, in a box (long: it runs off the end, clipped)
         let r = f.alloc(f.remaining().w, 0.0);
         f.put(
@@ -236,6 +276,15 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         f.put_text(&l, r.x + 12.0, r.y + (r.h - l.height) / 2.0);
         f.clip_from(start, Rect::new(r.x + 6.0, r.y, r.w - 12.0, r.h));
     });
+    // the code as a QR code, for a phone or another screen's camera
+    if s.together.qr {
+        let r = f.alloc(0.0, QR_SIZE);
+        qr(
+            f,
+            &info.invite,
+            Rect::new(r.x + (r.w - QR_SIZE) / 2.0, r.y, QR_SIZE, QR_SIZE),
+        );
+    }
     small(
         f,
         &format!("Here now ({})", info.members.len()),

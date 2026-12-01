@@ -153,6 +153,8 @@ pub struct TogetherUi {
     pub synced: bool,
     /// the code was just copied
     pub copied: bool,
+    /// the invite's QR code shows (to join from a phone or another screen's camera)
+    pub qr: bool,
     pub chat: Vec<ChatLine>,
     pub chat_open: bool,
     pub chat_text: String,

@@ -254,6 +254,18 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     ) {
         s.dialogs.settings.open = true;
     }
+    let pen_w = kit::pill_width(f, "Pen test");
+    x -= pen_w + 8.0;
+    if kit::pill(
+        f,
+        "home/pen-test",
+        Rect::new(x, cy - 22.0, pen_w, 44.0),
+        "Pen test",
+        Kind::Ghost,
+        true,
+    ) {
+        s.pen_test = Some(crate::shell::pentest_ui::PenTest::new());
+    }
     let about_w = kit::pill_width(f, "About");
     x -= about_w + 8.0;
     if kit::pill(

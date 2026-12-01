@@ -260,7 +260,9 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::channel();
     let st = stop.clone();
-    let quality = Default::default();
+    // (Settings' video quality and credits, as the current app's film)
+    let quality = super::export::quality(s);
+    let meta = super::export::credits(s);
     if ui.kind == 0 {
         // the timelapse: the file's pictures (read on the thread) and those taken here
         let file = s.project.path.clone();
@@ -320,7 +322,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
                         once: false,
                         audio: None,
                         quality,
-                        meta: Vec::new(),
+                        meta: meta.clone(),
                         lean: false,
                         yuv: false,
                         background: true,
@@ -407,7 +409,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
                         once: false,
                         audio: None,
                         quality,
-                        meta: Vec::new(),
+                        meta: meta.clone(),
                         lean: false,
                         yuv: false,
                         background: true,

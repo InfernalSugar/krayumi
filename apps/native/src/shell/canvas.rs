@@ -576,6 +576,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         m.item("Squint view", if look.squint { "✓" } else { "" });
         m.separator();
         m.item("Record timelapse", &hint("Record timelapse", "●"));
+        m.item("Watch the timelapse…", "");
     });
     if let Some(item) = picked
         && !view_item(s, card, &item)
