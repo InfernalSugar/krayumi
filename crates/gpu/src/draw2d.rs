@@ -76,6 +76,16 @@ impl Quad {
         }
     }
 
+    /// A canvas quad (of the canvas, not the second picture) as it looks for checking
+    /// light and dark, only on screen: `look` 1 grey, 2 or 3 notan's flat tones (0: as it
+    /// is); `squint` blurred.
+    pub fn look(mut self, look: u8, squint: bool) -> Quad {
+        let sharp = (self.params[1] as u32) & 1;
+        let flags = sharp | (u32::from(look.min(3)) << 1) | (u32::from(squint) << 3);
+        self.params[1] = flags as f32;
+        self
+    }
+
     /// A canvas quad showing the second picture (see [`Renderer2d::draw_canvases`]).
     pub fn second(mut self) -> Quad {
         self.params[2] = 1.0;

@@ -256,6 +256,8 @@ pub struct State {
     pub actions: Vec<Action>,
     /// how the document sits in the canvas card
     pub view: crate::shell::view::View,
+    /// how the canvas looks for checking light and dark (only on screen)
+    pub look: crate::shell::view::Look,
     /// pixels being moved, shown over the document (from the engine)
     pub moving: Option<crate::shell::view::Moving>,
     /// the canvas tools' state the interface shows (`shell/engine/tools.rs`)
@@ -477,6 +479,7 @@ impl State {
             can_redo: false,
             actions: Vec::new(),
             view: Default::default(),
+            look: Default::default(),
             moving: None,
             tooling: Default::default(),
             project: Default::default(),

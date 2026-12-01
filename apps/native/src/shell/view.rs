@@ -456,3 +456,55 @@ mod tests {
         assert_eq!(v.moving_pieces(card, card, &warped).len(), 144);
     }
 }
+
+/// How the canvas looks for checking light and dark, as the current app's view buttons:
+/// grey, notan (just 2 or 3 flat tones) and squint (blurred). Only on screen: never the
+/// drawing, never an export.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Look {
+    pub grey: bool,
+    /// 0 off, or 2 or 3 tones
+    pub notan: u8,
+    pub squint: bool,
+}
+
+impl Look {
+    /// The canvas quad's look: notan over grey (it's grey already), as the current app's.
+    pub fn shader(&self) -> u8 {
+        match self.notan {
+            2 => 2,
+            3 => 3,
+            _ => u8::from(self.grey),
+        }
+    }
+
+    /// Notan's next: off, 2 tones, 3 tones, off.
+    pub fn next_notan(&mut self) {
+        self.notan = match self.notan {
+            0 => 2,
+            2 => 3,
+            _ => 0,
+        };
+    }
+}
+
+#[cfg(test)]
+mod look_tests {
+    use super::Look;
+
+    #[test]
+    fn notan_goes_round_and_wins_over_grey() {
+        let mut l = Look {
+            grey: true,
+            ..Look::default()
+        };
+        assert_eq!(l.shader(), 1);
+        l.next_notan();
+        assert_eq!((l.notan, l.shader()), (2, 2));
+        l.next_notan();
+        assert_eq!((l.notan, l.shader()), (3, 3));
+        l.next_notan();
+        assert_eq!((l.notan, l.shader()), (0, 1));
+        assert_eq!(Look::default().shader(), 0);
+    }
+}

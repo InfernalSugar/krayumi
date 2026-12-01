@@ -52,7 +52,8 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
             desk(),
             v.zoom >= 2.0,
         )
-        .radius(24.0),
+        .radius(24.0)
+        .look(s.look.shader(), s.look.squint),
     );
     // pixels being moved, over the document (the GPU moves them; nothing is redrawn):
     // distorted or warped, in projective pieces
@@ -536,6 +537,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             .unwrap_or_else(|| fallback.to_string())
     };
     let frame = s.frame + 1;
+    let look = s.look;
     let picked = f.menu(MENU, |m| {
         if review {
             m.head(&format!("Frame {frame}"));
@@ -557,6 +559,17 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         m.item("Rotate view", "15°");
         m.item("Flip view", "H");
         m.item("Reset view", "0");
+        m.separator();
+        m.item("Grayscale view", if look.grey { "✓" } else { "" });
+        m.item(
+            "Notan view",
+            match look.notan {
+                2 => "2 tones ›",
+                3 => "3 tones ›",
+                _ => "Off ›",
+            },
+        );
+        m.item("Squint view", if look.squint { "✓" } else { "" });
         m.separator();
         m.item("Record timelapse", &hint("Record timelapse", "●"));
     });
@@ -612,6 +625,10 @@ pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
         "Reset view" | "Fit to window" => s.view.reset(card),
         "Actual size" => s.view.set_zoom(card, 1.0),
         "Flip view" => s.view.flip_view(card),
+        // how the canvas looks for checking light and dark (only on screen)
+        "Grayscale view" => s.look.grey = !s.look.grey,
+        "Notan view" => s.look.next_notan(),
+        "Squint view" => s.look.squint = !s.look.squint,
         "Zoom in" => s.view.zoom_at(card, c, 1.25),
         "Zoom out" => s.view.zoom_at(card, c, 0.8),
         "Rotate view" | "Rotate right" => s.view.rotate_about(card, c, 15f32.to_radians()),
