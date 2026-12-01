@@ -116,7 +116,7 @@ pub struct PanelState {
     #[cfg(test)]
     menu_at: Rect,
     #[cfg(test)]
-    hits: Vec<(String, Rect)>,
+    pub(crate) hits: Vec<(String, Rect)>,
 }
 
 impl Default for PanelState {
@@ -243,11 +243,8 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     let inner = r.inset(PAD);
     let mut y = inner.y;
     let tabs = tabs_for(s.workspace);
-    // Alt+R: the Reference tab, or back to the one before it
-    if !f.typing() && s.settings.reference.place != "corner" && f.take_alt_key("r") {
-        // (beside the canvas or in its own window: shown or hidden)
-        s.settings.reference.shown = !s.settings.reference.shown;
-    }
+    // Alt+R: the Reference tab, or back to the one before it (beside the canvas or in its
+    // own window, the shell shows or hides it: [`crate::shell::refs::alt_r`])
     if !f.typing()
         && f.take_alt_key("r")
         && let Some(i) = tabs.iter().position(|t| t.1 == Content::Reference)
@@ -2923,6 +2920,69 @@ mod tests {
             "the new brush is in use: {}",
             h.s.brush_id
         );
+    }
+
+    /// Deleting one of My brushes asks first (Settings): Escape keeps it, Delete deletes it;
+    /// not asking, it goes at once.
+    #[test]
+    fn deleting_one_of_my_brushes_asks_first() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        use crate::shell::brushes_ui::menu_picked;
+        use crate::shell::engine::brushes::mine;
+        let win = Rect::new(0.0, 0.0, W, H);
+        let pass = |h: &mut Harness| {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        };
+        let there = |id: &str| mine::list().iter().any(|b| b.id == id);
+        let a = mine::duplicate("deevad-2b-pencil").unwrap().id;
+        h.s.settings.favourite_brushes.push(a.clone());
+        assert!(h.s.settings.ask_to_delete);
+        menu_picked(&mut h.s, &a, "Delete");
+        assert!(there(&a), "not yet: asked");
+        assert_eq!(h.s.panel.picker.confirm_delete.as_deref(), Some(a.as_str()));
+        pass(&mut h);
+        pass(&mut h);
+        assert!(h.ui.overlay_open(), "the question shows");
+        // Escape: kept
+        h.ui.key(krayumi_ui::ui::Key {
+            name: "Escape".into(),
+            text: None,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        });
+        pass(&mut h);
+        pass(&mut h);
+        assert!(h.s.panel.picker.confirm_delete.is_none(), "put away");
+        assert!(!h.ui.overlay_open());
+        assert!(there(&a), "Escape keeps it");
+        // asked again: Delete (the right-hand button of the row under the text)
+        menu_picked(&mut h.s, &a, "Delete");
+        pass(&mut h);
+        pass(&mut h);
+        let c = crate::shell::kit::modal_content(win, (440.0, 230.0));
+        let mut y = c.y;
+        while h.s.panel.picker.confirm_delete.is_some() && y < c.bottom() {
+            h.ui.pointer_moved(c.right() - 30.0, y);
+            pass(&mut h);
+            h.ui.pointer_button(true);
+            pass(&mut h);
+            h.ui.pointer_button(false);
+            pass(&mut h);
+            y += 4.0;
+        }
+        assert!(h.s.panel.picker.confirm_delete.is_none(), "answered");
+        assert!(!there(&a), "Delete deletes it");
+        assert!(!h.s.settings.favourite_brushes.contains(&a));
+        // not asking: at once
+        let b = mine::duplicate("deevad-2b-pencil").unwrap().id;
+        h.s.settings.ask_to_delete = false;
+        menu_picked(&mut h.s, &b, "Delete");
+        assert!(!there(&b), "gone at once");
+        assert!(h.s.panel.picker.confirm_delete.is_none());
     }
 
     /// Settings › Keyboard shortcuts draws (a changed key with its Reset, one waiting).
