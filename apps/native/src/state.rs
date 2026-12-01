@@ -13,22 +13,31 @@ pub enum Workspace {
     Animate,
     Draw,
     Colour,
+    /// the whole suite at once: the timeline, every drawing tool, the colour, the sheet
+    Everything,
     Review,
 }
 
 impl Workspace {
-    pub const ALL: [Workspace; 4] = [
+    pub const ALL: [Workspace; 5] = [
         Workspace::Draw,
         Workspace::Animate,
         Workspace::Colour,
+        Workspace::Everything,
         Workspace::Review,
     ];
+
+    /// Whether it shows the timeline (Animate's, and Everything's).
+    pub fn has_timeline(self) -> bool {
+        matches!(self, Workspace::Animate | Workspace::Everything)
+    }
 
     pub fn name(self) -> &'static str {
         match self {
             Workspace::Animate => "Animate",
             Workspace::Draw => "Draw",
             Workspace::Colour => "Colour",
+            Workspace::Everything => "Everything",
             Workspace::Review => "Review",
         }
     }
@@ -200,7 +209,7 @@ pub struct State {
     pub brush_scale: f32,
 
     /// the side panel's tab, per workspace
-    pub panel_tab: [usize; 4],
+    pub panel_tab: [usize; Workspace::ALL.len()],
     pub layers: Vec<Layer>,
     pub active_layer: usize,
     /// the layers' groups (a layer names its own): changes go to the painter
@@ -419,7 +428,7 @@ impl State {
             eraser_id: crate::shell::engine::brushes::DEFAULT_ERASER.into(),
             brush_scale: 1.0,
 
-            panel_tab: [0; 4],
+            panel_tab: [0; Workspace::ALL.len()],
             layers: vec![
                 Layer {
                     name: "Clean".into(),

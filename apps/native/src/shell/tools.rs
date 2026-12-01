@@ -118,6 +118,11 @@ pub fn rail_tools(w: Workspace) -> &'static [Tool] {
             Brush, Eraser, Smudge, Clone, Pen, Fill, Gradient, Lasso, Select, Wand, Lines,
             Transform, Liquify, Measure, Eyedropper, Text,
         ],
+        // (every tool)
+        Workspace::Everything => &[
+            Brush, Eraser, Smudge, Clone, Pen, Fill, Gradient, Lasso, Select, Wand, Lines,
+            Transform, Liquify, Measure, Eyedropper, Text, Shape, Hand,
+        ],
         Workspace::Colour => &[
             Fill, Lasso, Wand, Gradient, Smudge, Eyedropper, Brush, Eraser,
         ],
@@ -208,7 +213,7 @@ pub struct ToolsState {
     /// height); none: beside the column's swatch
     pub popup_at: Option<(f32, f32)>,
     /// the tool each workspace had when it was left (in [`Workspace::ALL`] order)
-    pub remembered: [Option<Tool>; 4],
+    pub remembered: [Option<Tool>; Workspace::ALL.len()],
     /// the workspace the column was last drawn for
     seen: Option<Workspace>,
     /// tools hidden from the column (by its right-click menu)
@@ -250,7 +255,7 @@ impl Default for ToolsState {
     fn default() -> Self {
         ToolsState {
             popup_at: None,
-            remembered: [None; 4],
+            remembered: [None; Workspace::ALL.len()],
             seen: None,
             hidden: Vec::new(),
             rail: None,
@@ -330,14 +335,34 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     }
     // (more tools than room above the swatch: the gaps go first, then the buttons shrink,
     // so the column always fits its card)
+    // (still too many, as Everything's every tool in a short column: two columns of
+    // smaller buttons, side by side)
     let room = (r.h - 10.0 - (10.0 + SWATCH + 12.0)).max(0.0);
-    let step = (room / shown.len().max(1) as f32).min(STEP);
-    let button = (step - 4.0).clamp(28.0, BUTTON);
+    let n = shown.len().max(1);
+    let one = (room / n as f32).min(STEP);
+    let cols = if one < 30.0 { 2 } else { 1 };
+    let rows = n.div_ceil(cols);
+    let step = (room / rows as f32).min(STEP);
+    let widest = if cols == 1 {
+        BUTTON
+    } else {
+        ((r.w - 12.0) / 2.0).min(BUTTON)
+    };
+    let button = (step - 4.0).clamp(if cols == 1 { 28.0 } else { 20.0 }, widest);
     let step = step.max(button + 2.0);
-    let x = r.x + (r.w - button) / 2.0;
-    for tool in shown {
-        let b = Rect::new(x, y, button, button);
-        y += step;
+    let col_x = |c: usize| {
+        if cols == 1 {
+            r.x + (r.w - button) / 2.0
+        } else {
+            let gap = (r.w - 2.0 * button) / 3.0;
+            r.x + gap + c as f32 * (button + gap)
+        }
+    };
+    let top = y;
+    for (i, tool) in shown.into_iter().enumerate() {
+        let (row, col) = (i / cols, i % cols);
+        let b = Rect::new(col_x(col), top + row as f32 * step, button, button);
+        y = b.y + step;
         layout.tools.push((tool, b));
         let (name, key, path) = tool_info(tool);
         let wid = id(&format!("tools/{name}"));

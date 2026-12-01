@@ -452,7 +452,7 @@ fn keys(f: &mut Frame, s: &mut State) {
 
 fn strip(f: &mut Frame, r: Rect, s: &mut State) {
     match s.workspace {
-        Workspace::Animate => timeline(f, r, s),
+        Workspace::Animate | Workspace::Everything => timeline(f, r, s),
         Workspace::Draw => frame_strip(f, r, s),
         Workspace::Colour => to_colour(f, r, s),
         Workspace::Review => review_player(f, r, s),

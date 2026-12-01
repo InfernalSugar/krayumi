@@ -16,7 +16,7 @@ pub const PANEL_W: f32 = 312.0;
 pub fn strip_height(w: Workspace) -> f32 {
     match w {
         // the timeline: its two toolbars and the grid (four layers and the sound row)
-        Workspace::Animate => 279.0,
+        Workspace::Animate | Workspace::Everything => 279.0,
         Workspace::Draw => 52.0,
         Workspace::Colour => 137.0,
         Workspace::Review => 94.0,
@@ -83,7 +83,7 @@ fn right_handed(width: f32, height: f32, w: Workspace, l: &Layout) -> Regions {
     // of their own size), within what leaves the canvas some room
     let sh = match (l.bottom, w) {
         (false, _) => 0.0,
-        (true, Workspace::Animate) if l.bottom_height > 0 => (l.bottom_height as f32)
+        (true, w) if w.has_timeline() && l.bottom_height > 0 => (l.bottom_height as f32)
             .min((inner.bottom() - body_y - 160.0).max(strip_height(w).min(120.0))),
         _ => strip_height(w),
     };

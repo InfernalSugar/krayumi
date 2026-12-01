@@ -723,7 +723,8 @@ mod tests {
     #[test]
     fn twelve_workspaces_fit_the_header_their_names_cut_short() {
         let Some(mut h) = Harness::new() else { return };
-        for i in 1..=8 {
+        // (the five the app comes with, and seven of one's own)
+        for i in 1..=7 {
             h.s.settings.workspaces.push(crate::settings::WorkspaceDef {
                 id: format!("own-{i}"),
                 name: format!("A workspace with a long name {i}"),
@@ -768,7 +769,7 @@ mod tests {
         assert!(fits.iter().all(|(w, h)| *w && *h), "{fits:?}");
         // the last one picked: one's own, in use
         h.click_in(l.tabs[11]);
-        assert_eq!(h.s.settings.workspace, "own-8");
+        assert_eq!(h.s.settings.workspace, "own-7");
     }
 
     #[test]

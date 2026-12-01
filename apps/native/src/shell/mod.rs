@@ -64,7 +64,7 @@ fn edges(f: &mut Frame, r: &layout::Regions, s: &mut State) {
         };
         zones.push((0u8, Rect::new(x, r.panel.y, layout::GAP, r.panel.h)));
     }
-    if r.strip.h > 0.0 && s.workspace == crate::state::Workspace::Animate {
+    if r.strip.h > 0.0 && s.workspace.has_timeline() {
         zones.push((
             1u8,
             Rect::new(r.strip.x, r.strip.y - layout::GAP, r.strip.w, layout::GAP),

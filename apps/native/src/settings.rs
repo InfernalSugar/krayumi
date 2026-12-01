@@ -476,10 +476,11 @@ impl Default for WorkspaceDef {
 pub const MAX_WORKSPACES: usize = 12;
 
 /// The bases a workspace can have, and their names.
-pub const WORKSPACE_BASES: [(&str, &str); 4] = [
+pub const WORKSPACE_BASES: [(&str, &str); 5] = [
     ("draw", "Draw"),
     ("animate", "Animate"),
     ("colour", "Colour"),
+    ("everything", "Everything"),
     ("review", "Review"),
 ];
 

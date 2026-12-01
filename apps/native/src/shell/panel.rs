@@ -212,6 +212,14 @@ pub fn tabs_for(w: Workspace) -> &'static [(&'static str, Content)] {
             ("Layer", Content::Layers),
             ("History", Content::History),
         ],
+        // (every tab)
+        Workspace::Everything => &[
+            ("Brushes", Content::Brushes),
+            ("Colour", Content::Colour),
+            ("Layer", Content::Layers),
+            ("Sheet", Content::Sheet),
+            ("History", Content::History),
+        ],
         Workspace::Review => &[],
     }
 }

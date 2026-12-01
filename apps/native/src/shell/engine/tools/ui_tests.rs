@@ -1096,3 +1096,48 @@ fn the_quick_ring_picks_tools_and_opens_the_colours_beside_it() {
     sh.click((l.sv.x + l.sv.w * 0.7, l.sv.bottom() - 8.0));
     assert_ne!(sh.s.colour, before, "picked there");
 }
+
+/// Everything (after Colour): the timeline below, every tool in the column, every tab in
+/// the panel; its tab is in the header between Colour and Review.
+#[test]
+fn everything_shows_the_whole_suite() {
+    let Some(mut sh) = Shell::new(Workspace::Everything) else {
+        return;
+    };
+    sh.pass();
+    let r = crate::shell::layout::regions(W, H, Workspace::Everything);
+    assert_eq!(
+        r.strip.h,
+        crate::shell::layout::strip_height(Workspace::Animate),
+        "the timeline's room"
+    );
+    let tools = crate::shell::tools::rail_tools(Workspace::Everything);
+    for t in crate::shell::tools::rail_tools(Workspace::Draw)
+        .iter()
+        .chain(crate::shell::tools::rail_tools(Workspace::Animate))
+        .chain(crate::shell::tools::rail_tools(Workspace::Colour))
+    {
+        assert!(tools.contains(t), "{t:?} in Everything's column");
+    }
+    let tabs: Vec<&str> = crate::shell::panel::tabs_for(Workspace::Everything)
+        .iter()
+        .map(|t| t.0)
+        .collect();
+    for w in [Workspace::Draw, Workspace::Animate, Workspace::Colour] {
+        for t in crate::shell::panel::tabs_for(w) {
+            assert!(tabs.contains(&t.0), "{} tab in Everything's panel", t.0);
+        }
+    }
+    let names: Vec<&str> =
+        sh.s.settings
+            .workspaces
+            .iter()
+            .map(|w| w.name.as_str())
+            .collect();
+    assert_eq!(
+        &names[..5],
+        ["Draw", "Animate", "Colour", "Everything", "Review"],
+        "its tab after Colour"
+    );
+    sh.save("everything");
+}

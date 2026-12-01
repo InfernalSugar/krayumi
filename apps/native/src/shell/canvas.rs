@@ -410,7 +410,7 @@ fn corner(s: &State) -> String {
             let n = s.notes.iter().filter(|n| n.frame == s.frame).count();
             format!("{n} note{} on this frame", if n == 1 { "" } else { "s" })
         }
-        Workspace::Draw | Workspace::Animate if s.onion => {
+        Workspace::Draw | Workspace::Animate | Workspace::Everything if s.onion => {
             // as the engine shows it (frames::onion_entries)
             let o = &s.settings.onion;
             let mut t = format!("Onion skin: {} before · {} after", o.before, o.after);

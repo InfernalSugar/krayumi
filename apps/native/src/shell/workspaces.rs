@@ -569,14 +569,17 @@ mod tests {
         ];
         let c = WorkspaceDef::clean(&list);
         let ids: Vec<&str> = c.iter().map(|w| w.id.as_str()).collect();
-        assert_eq!(ids, ["draw", "animate", "colour", "review", "own-1"]);
+        assert_eq!(
+            ids,
+            ["draw", "animate", "colour", "everything", "review", "own-1"]
+        );
         assert_eq!(
             (c[0].name.as_str(), c[0].base.as_str()),
             ("Sketch", "draw"),
             "a built-in keeps its base"
         );
         assert_eq!(
-            (c[4].name.as_str(), c[4].base.as_str()),
+            (c[5].name.as_str(), c[5].base.as_str()),
             ("Workspace", "draw")
         );
         let many: Vec<WorkspaceDef> = (0..30)
