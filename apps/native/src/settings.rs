@@ -173,6 +173,20 @@ const WHOLE: [(&str, f64, f64); 6] = [
     ("autosaveSeconds", 0.0, 3600.0),
 ];
 
+/// A folder kept as the current app keeps it: null for none.
+fn none_if_empty<S: serde::Serializer>(v: &str, s: S) -> Result<S::Ok, S::Error> {
+    if v.is_empty() {
+        s.serialize_none()
+    } else {
+        s.serialize_str(v)
+    }
+}
+
+/// A folder as the current app keeps it (null: none).
+fn empty_if_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.unwrap_or_default())
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -290,7 +304,8 @@ pub struct Settings {
     pub checker_size: u32,
     pub checker_colour: String,
     /// where the file dialogs start (the current app's `projectFolder`; empty: the system's
-    /// choice)
+    /// choice; kept as the current app keeps none: null)
+    #[serde(serialize_with = "none_if_empty", deserialize_with = "empty_if_none")]
     pub project_folder: String,
     /// Draw together through a relay of the person's own ("https://…"; empty: the public
     /// ones), the current app's `shareRelay`
@@ -304,6 +319,7 @@ pub struct Settings {
     /// on disk in `frames_folder` (empty: the app's cache), the current app's
     /// `frameMemoryMb` and `framesFolder`
     pub frame_memory_mb: u32,
+    #[serde(serialize_with = "none_if_empty", deserialize_with = "empty_if_none")]
     pub frames_folder: String,
     /// where the reference shows and how big (the current app's `reference`)
     pub reference: RefLayout,
@@ -518,6 +534,24 @@ impl Settings {
         if !["best", "good", "small"].contains(&self.export_quality.as_str()) {
             self.export_quality = d.export_quality.clone();
         }
+        // the reference's place and size, as the current app's `cleanRef`
+        let r = &mut self.reference;
+        if !["corner", "side", "float"].contains(&r.place.as_str()) {
+            r.place = d.reference.place.clone();
+        }
+        let num = |v: f32, usual: f32, lo: f32, hi: f32| {
+            if v.is_finite() {
+                v.clamp(lo, hi)
+            } else {
+                usual
+            }
+        };
+        let (dr, df) = (&d.reference, d.reference.float);
+        r.split = num(r.split, dr.split, 0.15, 0.75);
+        r.float.x = num(r.float.x, df.x, 0.0, 10_000.0);
+        r.float.y = num(r.float.y, df.y, 0.0, 10_000.0);
+        r.float.w = num(r.float.w, df.w, 200.0, 4000.0);
+        r.float.h = num(r.float.h, df.h, 200.0, 4000.0);
         self.grid_size = self.grid_size.min(2000);
         if !self.selection_tint.is_finite() {
             self.selection_tint = 0.0;
@@ -803,6 +837,32 @@ mod tests {
         assert_eq!(s.surround, "#333333");
         assert_eq!(s.checker_size, 4);
         assert_eq!(s.frame_memory_mb, 256);
+        // the reference's place and size, as the current app cleans them
+        let s = super::Settings::parse(
+            r#"{"reference": {"shown": true, "place": "moon", "split": 0.9,
+                "float": {"x": -5, "y": 20, "w": 50, "h": 9000}}}"#,
+        );
+        // no folder: null, as the current app keeps it (and read back)
+        let d = super::Settings::default();
+        let v = serde_json::to_value(&d).unwrap();
+        assert!(v["framesFolder"].is_null() && v["projectFolder"].is_null());
+        assert_eq!(super::Settings::parse(&d.to_json()), d);
+        let own = super::Settings {
+            frames_folder: "/x/frames".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            super::Settings::parse(&own.to_json()).frames_folder,
+            "/x/frames"
+        );
+        let r = &s.reference;
+        assert!(r.shown);
+        assert_eq!(r.place, super::RefLayout::default().place);
+        assert_eq!(r.split, 0.75);
+        assert_eq!(
+            (r.float.x, r.float.y, r.float.w, r.float.h),
+            (0.0, 20.0, 200.0, 4000.0)
+        );
         // kept under the current app's names
         let v = serde_json::to_value(&s).unwrap();
         for k in [

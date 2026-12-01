@@ -87,6 +87,11 @@ pub struct PenArea {
     pub screen: Rect,
     pub canvas: [f32; 4],
     pub flip: bool,
+    /// where a press on it counts: the part of the picture the viewer shows (zoomed in, the
+    /// picture runs past it, over the buttons around)
+    pub hit: Rect,
+    /// in the window of its own (over everything: its own cover doesn't hide it)
+    pub floating: bool,
 }
 
 impl PenArea {
@@ -102,6 +107,29 @@ impl PenArea {
     }
 }
 
+/// A press at (x, y) (logical) on the picture with "Draw on it": where it draws (None: not
+/// on it, or something else takes it: a menu open, a card drawn over the viewer, a tool
+/// that doesn't use the canvas). The reference's own window is over everything.
+pub fn press_on(s: &State, ui: &krayumi_ui::ui::Ui, x: f32, y: f32) -> Option<PenArea> {
+    let a = s.tooling.refs.pen_area?;
+    (!ui.overlay_open()
+        && crate::shell::engine::Engine::takes_canvas_input(s)
+        && a.hit.contains(x, y)
+        && (a.floating || !ui.over_overlay(x, y)))
+    .then_some(a)
+}
+
+/// The document point the engine gets for a pointer at (x, y) (logical): through the
+/// picture while a press on it draws (where it is now; where it was at the press should
+/// the viewer have gone), else through the canvas's view of card `cr`.
+pub fn doc_point(s: &State, cr: Rect, x: f32, y: f32) -> (f32, f32) {
+    let refs = &s.tooling.refs;
+    match refs.pen_on.map(|a| refs.pen_area.unwrap_or(a)) {
+        Some(a) => a.to_canvas(x, y),
+        None => s.view.to_doc(cr, x, y),
+    }
+}
+
 /// The project's reference pictures, which shows, and how; the picture as it shows now
 /// (made once for its view), the drawing laid over it, where a pen on it draws.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -113,13 +141,21 @@ pub struct Refs {
     /// the drawing over the picture showing (its key, a stamp for the atlas, its pixels),
     /// made by the engine ([`mirror_tick`])
     pub mirror: Option<(ShownKey, u64, Arc<Vec<u8>>)>,
+    /// what it was made from: the canvas's picture changes, the frame, the picture's look
     pub mirror_from: Option<(u64, u32, ShownKey)>,
     pub mirror_at: Option<std::time::Instant>,
     /// "Draw on it": where the picture is this pass (none: not showing), and a pen on it now
     pub pen_area: Option<PenArea>,
-    pub pen_on: bool,
+    /// a press on the picture draws now: where the picture was then (the stroke goes on
+    /// through it should the viewer go meanwhile)
+    pub pen_on: Option<PenArea>,
     /// the pop-out window's title bar held: where in it (logical px)
     pub float_grab: Option<(f32, f32)>,
+    /// the viewer showed at the last pass (the drawing over it is made only then)
+    pub showing: bool,
+    /// the canvas's picture changed this many times (the shell counts): the drawing over
+    /// the picture is made again when it has
+    pub picture_changes: u64,
 }
 
 /// The file a picture's bytes go in (`references/<hash>.<ext>`, as the project format names
@@ -364,6 +400,29 @@ pub fn picture_on_canvas(cw: f32, ch: f32, pw: f32, ph: f32) -> [f32; 4] {
     [(cw - w) / 2.0, (ch - h) / 2.0, w, h]
 }
 
+/// The drawing over the reference is made again this often at most.
+const MIRROR_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// When [`mirror_tick`] has the drawing over the picture to make again (it changed since,
+/// within the four times a second), for the loop to wake then.
+pub fn mirror_due(s: &State, stroking: bool) -> Option<std::time::Instant> {
+    let refs = &s.tooling.refs;
+    if !refs.view.show_drawing || !refs.showing || s.playing || stroking {
+        return None;
+    }
+    let p = refs.current()?;
+    let v = &refs.view;
+    let key: ShownKey = (p.file.clone(), v.values, v.squint, v.flip);
+    let from = (refs.picture_changes, s.frame, key);
+    if refs.mirror_from.as_ref() == Some(&from) {
+        return None;
+    }
+    Some(
+        refs.mirror_at
+            .map_or_else(std::time::Instant::now, |t| t + MIRROR_EVERY),
+    )
+}
+
 /// "Show drawing": the drawing laid over the picture showing (multiplied: white paper and
 /// empty canvas leave the picture be, lines darken it), made again when the drawing, the
 /// frame or the picture's look changes, four times a second at most.
@@ -374,17 +433,19 @@ pub fn mirror_tick(e: &mut crate::shell::engine::Engine, s: &mut State) {
         refs.mirror_from = None;
         return;
     }
+    // (only while the viewer shows, and not while playing: each frame would be rendered
+    // on the window's thread; it's made when it shows again, or playback stops)
+    if !refs.showing || s.playing {
+        return;
+    }
     let Some((key, base)) = shown(refs) else {
         return;
     };
-    let from = (e.painter.edits(), s.frame, key.clone());
+    let from = (refs.picture_changes, s.frame, key.clone());
     if refs.mirror_from.as_ref() == Some(&from) {
         return;
     }
-    if refs
-        .mirror_at
-        .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(250))
-    {
+    if refs.mirror_at.is_some_and(|t| t.elapsed() < MIRROR_EVERY) {
         return;
     }
     let Some(p) = refs.pics.get(refs.at) else {
@@ -434,6 +495,19 @@ pub fn mirror_tick(e: &mut crate::shell::engine::Engine, s: &mut State) {
 pub const PLACES: [(&str, &str); 3] =
     [("corner", "Panel"), ("side", "Beside"), ("float", "Window")];
 
+/// Alt+R with the reference beside the canvas or in its own window: shows or hides it
+/// (wherever the keyboard is, the panel there or not; in the panel, the panel's Alt+R
+/// goes to its tab).
+pub fn alt_r(f: &mut Frame, s: &mut State) {
+    if !f.typing() && s.settings.reference.place != "corner" && f.take_alt_key("r") {
+        s.settings.reference.shown = !s.settings.reference.shown;
+    }
+}
+
+/// How much of the canvas's width the reference beside it may take (the current app's
+/// `REF_SPLIT_MIN` and `REF_SPLIT_MAX`).
+pub const SPLIT: (f32, f32) = (0.15, 0.75);
+
 /// The canvas's area with the reference beside it (Settings' place "side", shown, with a
 /// picture): the canvas's part and the reference's.
 pub fn split_canvas(r: Rect, s: &State) -> (Rect, Option<Rect>) {
@@ -441,7 +515,7 @@ pub fn split_canvas(r: Rect, s: &State) -> (Rect, Option<Rect>) {
     if l.place != "side" || !l.shown || s.tooling.refs.pics.is_empty() {
         return (r, None);
     }
-    let w = (r.w * l.split.clamp(0.15, 0.7)).round();
+    let w = (r.w * l.split.clamp(SPLIT.0, SPLIT.1)).round();
     let gap = 10.0;
     let canvas = Rect::new(r.x, r.y, r.w - w - gap, r.h);
     (canvas, Some(Rect::new(r.right() - w, r.y, w, r.h)))
@@ -469,10 +543,14 @@ pub fn side(f: &mut Frame, r: Rect, canvas_area: Rect, s: &mut State) {
     if res.held {
         let ptr = f.pointer();
         let whole = canvas_area.w.max(1.0);
-        s.settings.reference.split = ((canvas_area.right() - ptr.x) / whole).clamp(0.15, 0.7);
+        s.settings.reference.split =
+            ((canvas_area.right() - ptr.x) / whole).clamp(SPLIT.0, SPLIT.1);
     }
     viewer(f, r.inset(16.0), s, "side");
 }
+
+/// The smallest the reference's own window goes (its buttons, a picture and its tools fit).
+const FLOAT_MIN: (f32, f32) = (280.0, 330.0);
 
 /// The reference in a window of its own over everything: its title bar moves it, its corner
 /// sizes it.
@@ -485,8 +563,8 @@ pub fn float_window(f: &mut Frame, win: Rect, s: &mut State) {
     let r = Rect::new(
         fl.x.clamp(0.0, (win.w - 120.0).max(0.0)),
         fl.y.clamp(0.0, (win.h - 80.0).max(0.0)),
-        fl.w.clamp(240.0, win.w.max(240.0)),
-        fl.h.clamp(240.0, win.h.max(240.0)),
+        fl.w.clamp(FLOAT_MIN.0, win.w.max(FLOAT_MIN.0)),
+        fl.h.clamp(FLOAT_MIN.1, win.h.max(FLOAT_MIN.1)),
     );
     let mut moved = None;
     let mut sized = None;
@@ -546,7 +624,10 @@ pub fn float_window(f: &mut Frame, win: Rect, s: &mut State) {
             (fl.x, fl.y) = (x - gx, y - gy);
         }
         (None, Some((x, y))) => {
-            (fl.w, fl.h) = ((x - r.x + 9.0).max(240.0), (y - r.y + 9.0).max(240.0));
+            (fl.w, fl.h) = (
+                (x - r.x + 9.0).max(FLOAT_MIN.0),
+                (y - r.y + 9.0).max(FLOAT_MIN.1),
+            );
         }
         _ => *memo = None,
     }
@@ -598,63 +679,96 @@ pub fn panel(f: &mut Frame, body: Rect, s: &mut State) {
 fn viewer(f: &mut Frame, body: Rect, s: &mut State, at: &str) {
     let t = f.theme();
     let id = |n: &str| format!("refs/{at}/{n}");
-    // the buttons, at the top
-    let row = Rect::new(body.x, body.y, body.w, 40.0);
-    let mut x = row.x;
-    let mut button = |f: &mut Frame, name: &str, text: &str, on: bool| -> bool {
-        let w = kit::pill_width(f, text) - 12.0;
-        let r = Rect::new(x, row.y, w, 36.0);
-        x += w + 6.0;
-        kit::pill(
+    s.tooling.refs.showing = true;
+    // the buttons, at the top (on as many rows as the width takes)
+    let has = !s.tooling.refs.pics.is_empty();
+    let top: &[(&str, &str)] = if has {
+        &[
+            ("add", "Add…"),
+            ("prev", "‹"),
+            ("next", "›"),
+            ("flip", "Flip"),
+            ("grid", "Grid"),
+            ("pick", "Pick"),
+            ("remove", "Remove"),
+        ]
+    } else {
+        &[("add", "Add…")]
+    };
+    let (rects, top_h) = flow(f, top, body.x, body.y, body.w);
+    for ((name, text), r) in top.iter().zip(&rects) {
+        let refs = &mut s.tooling.refs;
+        let on = match *name {
+            "flip" => refs.view.flip,
+            "grid" => refs.view.grid,
+            "pick" => refs.view.pick,
+            _ => false,
+        };
+        #[cfg(test)]
+        s.panel.hits.push((id(name), *r));
+        if !kit::pill(
             f,
-            name,
-            r,
+            &id(name),
+            *r,
             text,
             if on { Kind::Primary } else { Kind::Secondary },
             true,
+        ) {
+            continue;
+        }
+        let refs = &mut s.tooling.refs;
+        match *name {
+            "add" => s
+                .actions
+                .push(Action::Other(super::engine::files::REF_ADD.into())),
+            "prev" if refs.at > 0 => {
+                refs.at -= 1;
+                refs.view = RefView::default();
+            }
+            "next" if refs.at + 1 < refs.pics.len() => {
+                refs.at += 1;
+                refs.view = RefView::default();
+            }
+            "flip" => refs.view.flip = !refs.view.flip,
+            "grid" => refs.view.grid = !refs.view.grid,
+            "pick" => refs.view.pick = !refs.view.pick,
+            "remove" => {
+                refs.pics.remove(refs.at);
+                refs.at = refs.at.min(refs.pics.len().saturating_sub(1));
+                refs.view = RefView::default();
+                refs.shown = None;
+                refs.mirror = None;
+                s.project.unsaved = true;
+                return;
+            }
+            _ => {}
+        }
+    }
+    // under the picture: its values; squint, draw on it, show the drawing; a note
+    const CHIPS: [(&str, &str); 3] = [
+        ("squint", "Squint"),
+        ("draw", "Draw on it"),
+        ("show", "Show drawing"),
+    ];
+    let (chip_rects, chips_h) = flow(f, &CHIPS, body.x, 0.0, body.w);
+    let note_h = f
+        .lay_out(
+            &note(&s.tooling.refs),
+            &Style::body(12.0, t.ink).weight(600),
+            Some(body.w),
         )
+        .height;
+    let tools_h = if has {
+        8.0 + 36.0 + 8.0 + chips_h + 8.0 + note_h
+    } else {
+        0.0
     };
-    if button(f, &id("add"), "Add…", false) {
-        s.actions
-            .push(Action::Other(super::engine::files::REF_ADD.into()));
-    }
-    let refs = &mut s.tooling.refs;
-    let has = !refs.pics.is_empty();
-    if has {
-        if button(f, &id("prev"), "‹", false) && refs.at > 0 {
-            refs.at -= 1;
-            refs.view = RefView::default();
-        }
-        if button(f, &id("next"), "›", false) && refs.at + 1 < refs.pics.len() {
-            refs.at += 1;
-            refs.view = RefView::default();
-        }
-        if button(f, &id("flip"), "Flip", refs.view.flip) {
-            refs.view.flip = !refs.view.flip;
-        }
-        if button(f, &id("grid"), "Grid", refs.view.grid) {
-            refs.view.grid = !refs.view.grid;
-        }
-        if button(f, &id("pick"), "Pick", refs.view.pick) {
-            refs.view.pick = !refs.view.pick;
-        }
-        if button(f, &id("remove"), "Remove", false) {
-            refs.pics.remove(refs.at);
-            refs.at = refs.at.min(refs.pics.len().saturating_sub(1));
-            refs.view = RefView::default();
-            refs.shown = None;
-            refs.mirror = None;
-            s.project.unsaved = true;
-            return;
-        }
-    }
-    // under the picture: its values, squint, draw on it, show the drawing
-    let tools_h = if has { 84.0 } else { 0.0 };
+    let row_bottom = body.y + top_h;
     let area = Rect::new(
         body.x,
-        row.bottom() + 8.0,
+        row_bottom + 8.0,
         body.w,
-        (body.bottom() - row.bottom() - 8.0 - tools_h - 26.0).max(60.0),
+        (body.bottom() - row_bottom - 8.0 - tools_h).max(60.0),
     );
     f.put(Quad::rect(area.x, area.y, area.w, area.h, alpha(t.ink, 0.04)).radius(12.0));
     let refs = &mut s.tooling.refs;
@@ -721,10 +835,14 @@ fn viewer(f: &mut Frame, body: Rect, s: &mut State, at: &str) {
     let pic_rect = Rect::new(x0, y0, dw, dh);
     let on_canvas = picture_on_canvas(doc_w, doc_h, p.w as f32, p.h as f32);
     if v.draw_on {
+        let (hx0, hy0) = (x0.max(area.x), y0.max(area.y));
+        let (hx1, hy1) = ((x0 + dw).min(area.right()), (y0 + dh).min(area.bottom()));
         refs.pen_area = Some(PenArea {
             screen: pic_rect,
             canvas: on_canvas,
             flip: v.flip,
+            hit: Rect::new(hx0, hy0, (hx1 - hx0).max(0.0), (hy1 - hy0).max(0.0)),
+            floating: at == "float",
         });
     }
     let start = f.here();
@@ -783,37 +901,54 @@ fn viewer(f: &mut Frame, body: Rect, s: &mut State, at: &str) {
             refs.view.values = [0, 1, 3, 2][vi];
         }
     });
-    let mut x = body.x;
     let y = tools.bottom() + 8.0;
-    let mut chip = |f: &mut Frame, name: &str, text: &str, on: bool| -> bool {
-        let w = kit::pill_width(f, text) - 12.0;
-        let r = Rect::new(x, y, w, 36.0);
-        x += w + 6.0;
-        kit::pill(
+    for ((name, text), r) in CHIPS.iter().zip(&chip_rects) {
+        let r = Rect::new(r.x, r.y + y, r.w, r.h);
+        let v = &s.tooling.refs.view;
+        let on = match *name {
+            "squint" => v.squint,
+            "draw" => v.draw_on,
+            _ => v.show_drawing,
+        };
+        #[cfg(test)]
+        s.panel.hits.push((id(name), r));
+        let refs = &mut s.tooling.refs;
+        if !kit::pill(
             f,
-            name,
+            &id(name),
             r,
             text,
             if on { Kind::Primary } else { Kind::Secondary },
             true,
-        )
-    };
-    if chip(f, &id("squint"), "Squint", refs.view.squint) {
-        refs.view.squint = !refs.view.squint;
-    }
-    if chip(f, &id("draw"), "Draw on it", refs.view.draw_on) {
-        refs.view.draw_on = !refs.view.draw_on;
-        if refs.view.draw_on {
-            refs.view.show_drawing = true;
-            refs.view.pick = false;
+        ) {
+            continue;
+        }
+        match *name {
+            "squint" => refs.view.squint = !refs.view.squint,
+            "draw" => {
+                refs.view.draw_on = !refs.view.draw_on;
+                if refs.view.draw_on {
+                    refs.view.show_drawing = true;
+                    refs.view.pick = false;
+                }
+            }
+            _ => refs.view.show_drawing = !refs.view.show_drawing,
         }
     }
-    if chip(f, &id("show"), "Show drawing", refs.view.show_drawing) {
-        refs.view.show_drawing = !refs.view.show_drawing;
-    }
-    let note = format!(
+    let l = f.lay_out(
+        &note(&s.tooling.refs),
+        &Style::body(12.0, alpha(t.ink, 0.6)).weight(600),
+        Some(body.w),
+    );
+    f.put_text(&l, body.x, y + chips_h + 8.0);
+}
+
+/// The line under the viewer: the picture's name, which of how many, what a press does.
+fn note(refs: &Refs) -> String {
+    let name = refs.current().map_or("", |p| p.name.as_str());
+    format!(
         "{} · {} of {}{}",
-        p.name,
+        name,
         refs.at + 1,
         refs.pics.len(),
         if refs.view.draw_on {
@@ -823,13 +958,24 @@ fn viewer(f: &mut Frame, body: Rect, s: &mut State, at: &str) {
         } else {
             ""
         }
-    );
-    let l = f.lay_out(
-        &note,
-        &Style::body(12.0, alpha(t.ink, 0.6)).weight(600),
-        Some(body.w),
-    );
-    f.put_text(&l, body.x, y + 44.0);
+    )
+}
+
+/// Pills for `items` (name, text) from (x, y) on, a row at a time within `w`: where each
+/// goes, and the height of them all.
+fn flow(f: &mut Frame, items: &[(&str, &str)], x: f32, y: f32, w: f32) -> (Vec<Rect>, f32) {
+    let (mut cx, mut cy) = (x, y);
+    let mut out = Vec::with_capacity(items.len());
+    for (_, text) in items {
+        let pw = (kit::pill_width(f, text) - 12.0).min(w);
+        if cx > x && cx + pw > x + w {
+            cx = x;
+            cy += 36.0 + 6.0;
+        }
+        out.push(Rect::new(cx, cy, pw, 36.0));
+        cx += pw + 6.0;
+    }
+    (out, if items.is_empty() { 0.0 } else { cy - y + 36.0 })
 }
 
 #[cfg(test)]
@@ -885,6 +1031,8 @@ mod tests {
             screen: Rect::new(100.0, 50.0, 200.0, 100.0),
             canvas: [420.0, 0.0, 1080.0, 1080.0],
             flip: false,
+            hit: Rect::new(100.0, 50.0, 200.0, 100.0),
+            floating: false,
         };
         assert_eq!(
             a.to_canvas(200.0, 100.0),

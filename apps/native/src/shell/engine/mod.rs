@@ -687,6 +687,7 @@ impl Engine {
             export::next_tick_at(self, s),
             sound::next_tick_at(self, s),
             together::next_tick_at(self, s),
+            crate::shell::refs::mirror_due(s, self.is_stroking()),
         ]
         .into_iter()
         .flatten()

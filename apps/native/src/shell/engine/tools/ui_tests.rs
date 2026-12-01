@@ -571,3 +571,361 @@ fn the_pills_button_opens_the_brush_settings_and_they_change_the_brush() {
     .base_value;
     assert!(b.get(hokusai::BrushSetting::Opaque).base_value < natural * 0.1);
 }
+
+/// A plain picture (PNG bytes), `w` × `h`, one colour.
+fn png_of(w: u32, h: u32, c: [u8; 4]) -> Vec<u8> {
+    let img = image::RgbaImage::from_pixel(w, h, image::Rgba(c));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+impl Shell {
+    /// Where a widget the reference's viewer drew is (its hits, in tests).
+    fn ref_hit(&self, name: &str) -> Rect {
+        self.s
+            .panel
+            .hits
+            .iter()
+            .rev()
+            .find(|(n, _)| n == name)
+            .unwrap_or_else(|| panic!("{name} isn't drawn"))
+            .1
+    }
+
+    /// A press and drag on the screen (logical), routed as the window routes it: on the
+    /// reference with "Draw on it", through the picture; else through the canvas's view.
+    fn screen_drag(&mut self, pts: &[(f32, f32)]) {
+        let n = pts.len();
+        for (i, p) in pts.iter().enumerate() {
+            let phase = match i {
+                0 => Phase::Down,
+                _ if i == n - 1 => Phase::Up,
+                _ => Phase::Move,
+            };
+            if i == 0 {
+                self.s.tooling.refs.pen_on =
+                    crate::shell::refs::press_on(&self.s, &self.ui, p.0, p.1);
+            }
+            let d = crate::shell::refs::doc_point(&self.s, self.canvas, p.0, p.1);
+            let smp = self.sample(d);
+            self.e.pointer(&mut self.s, phase, smp);
+            self.pass();
+        }
+    }
+}
+
+/// The reference in the panel: its buttons and tools fit the panel; "Draw on it" draws on
+/// the canvas where that point of the picture lies (not where the pointer is), only on the
+/// part of the picture showing (zoomed in, the buttons around stay buttons); "Show drawing"
+/// lays the drawing over it, mirrored with the picture, made again only when something
+/// changed, and not while playing or hidden.
+#[test]
+fn drawing_on_the_reference_in_the_panel() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    use crate::shell::refs;
+    sh.s.tooling
+        .refs
+        .add("wide.png", png_of(400, 200, [255, 255, 255, 255]))
+        .unwrap();
+    let ws = sh.s.workspace.index();
+    sh.s.panel_tab[ws] = 3;
+    sh.pass();
+    sh.pass();
+    let panel = crate::shell::layout::regions_with(
+        W,
+        H,
+        sh.s.workspace,
+        sh.s.settings.left_handed,
+        &sh.s.settings.layout,
+    )
+    .panel;
+    // every button inside the panel, none over another
+    let names = [
+        "add", "prev", "next", "flip", "grid", "pick", "remove", "squint", "draw", "show",
+    ];
+    let rects: Vec<Rect> = names
+        .iter()
+        .map(|n| sh.ref_hit(&format!("refs/panel/{n}")))
+        .collect();
+    for (n, r) in names.iter().zip(&rects) {
+        assert!(
+            r.x >= panel.x && r.right() <= panel.right() - 8.0 && r.bottom() <= panel.bottom(),
+            "{n} at {r:?}, the panel {panel:?}"
+        );
+    }
+    for (i, a) in rects.iter().enumerate() {
+        for b in &rects[i + 1..] {
+            assert!(
+                a.right() <= b.x || b.right() <= a.x || a.bottom() <= b.y || b.bottom() <= a.y,
+                "{a:?} over {b:?}"
+            );
+        }
+    }
+    // Draw on it
+    let draw = sh.ref_hit("refs/panel/draw");
+    sh.click((draw.x + draw.w / 2.0, draw.y + draw.h / 2.0));
+    assert!(sh.s.tooling.refs.view.draw_on);
+    assert!(
+        sh.s.tooling.refs.view.show_drawing,
+        "the drawing shows over it too"
+    );
+    sh.pass();
+    let a = sh.s.tooling.refs.pen_area.expect("where a pen on it draws");
+    assert_eq!(a.hit, a.screen, "fitted: all of it");
+    let mid = (a.hit.x + a.hit.w / 2.0, a.hit.y + a.hit.h / 2.0);
+    assert!(refs::press_on(&sh.s, &sh.ui, mid.0, mid.1).is_some());
+    let flip = sh.ref_hit("refs/panel/flip");
+    assert!(refs::press_on(&sh.s, &sh.ui, flip.x + 4.0, flip.y + 4.0).is_none());
+    // zoomed in: the picture runs past the viewer, over its buttons: they stay buttons
+    sh.s.tooling.refs.view.zoom = 6.0;
+    sh.pass();
+    let z = sh.s.tooling.refs.pen_area.unwrap();
+    let dc = (draw.x + draw.w / 2.0, draw.y + draw.h / 2.0);
+    assert!(
+        z.screen.contains(dc.0, dc.1),
+        "(the picture covers Draw on it)"
+    );
+    assert!(
+        refs::press_on(&sh.s, &sh.ui, dc.0, dc.1).is_none(),
+        "not drawn on"
+    );
+    sh.click(dc);
+    assert!(!sh.s.tooling.refs.view.draw_on, "Draw on it pressed: off");
+    sh.click(dc);
+    sh.s.tooling.refs.view.zoom = 1.0;
+    sh.pass();
+    // a stroke across the picture's left quarter, on its middle row: on the canvas, the
+    // same place of the picture laid on it (fitted and centred)
+    sh.s.tool = Tool::Brush;
+    sh.s.brush_id = "aotz-040-marker".into();
+    sh.s.set_brush_px(12.0);
+    let a = sh.s.tooling.refs.pen_area.unwrap();
+    let y = a.hit.y + a.hit.h / 2.0;
+    let pts: Vec<(f32, f32)> = (0..=20)
+        .map(|i| (a.hit.x + a.hit.w * (0.15 + 0.2 * i as f32 / 20.0), y))
+        .collect();
+    let before = painted(&sh.e);
+    sh.screen_drag(&pts);
+    assert!(sh.s.tooling.refs.pen_on.is_some());
+    assert!(painted(&sh.e) > before, "it drew");
+    let (dw, dh) = (sh.e.painter.width(), sh.e.painter.height());
+    let on = refs::picture_on_canvas(dw as f32, dh as f32, 400.0, 200.0);
+    let px = sh.e.painter.layer_rgba(sh.e.painter.active_layer());
+    let alpha_at = |x: f32, y: f32| px[((y as u32 * dw + x as u32) * 4 + 3) as usize];
+    let (cx, cy) = (on[0] + on[2] * 0.25, on[1] + on[3] * 0.5);
+    assert!(
+        alpha_at(cx, cy) > 128,
+        "drawn where the picture's point lies"
+    );
+    assert_eq!(
+        alpha_at(on[0] + on[2] * 0.75, cy),
+        0,
+        "not on the other side"
+    );
+    // drawing on the canvas itself still goes through the view
+    let c = sh.screen((dw as f32 * 0.5, dh as f32 * 0.1));
+    sh.screen_drag(&[c, (c.0 + 30.0, c.1), (c.0 + 60.0, c.1)]);
+    assert!(sh.s.tooling.refs.pen_on.is_none());
+    let px = sh.e.painter.layer_rgba(sh.e.painter.active_layer());
+    let at = ((dh as f32 * 0.1) as u32 * dw + (dw as f32 * 0.5) as u32 + 2) as usize * 4 + 3;
+    assert!(px[at] > 128, "the canvas drawn on at the pointer");
+
+    // the drawing over the picture: made once the canvas's picture changed
+    sh.s.tooling.refs.picture_changes += 1;
+    assert!(refs::mirror_due(&sh.s, false).is_some(), "due");
+    refs::mirror_tick(&mut sh.e, &mut sh.s);
+    let (key, stamp, m) = sh.s.tooling.refs.mirror.clone().expect("made");
+    assert!(
+        refs::mirror_due(&sh.s, false).is_none(),
+        "nothing new: not due"
+    );
+    let p = sh.s.tooling.refs.current().unwrap().clone();
+    let m_at = |m: &[u8], u: f32| m[(((p.h / 2) * p.w + (u * p.w as f32) as u32) * 4) as usize];
+    assert!(
+        m_at(&m, 0.25) < 128,
+        "the line, darker, where it lies on the picture"
+    );
+    assert_eq!(m_at(&m, 0.75), 255, "the picture elsewhere");
+    // nothing changed: not made again
+    refs::mirror_tick(&mut sh.e, &mut sh.s);
+    assert_eq!(sh.s.tooling.refs.mirror.as_ref().unwrap().1, stamp);
+    // flipped: the drawing too, made again (within a quarter of a second: when due)
+    sh.s.tooling.refs.view.flip = true;
+    let due = refs::mirror_due(&sh.s, false).expect("due");
+    assert!(
+        due > std::time::Instant::now(),
+        "a quarter of a second after the last"
+    );
+    refs::mirror_tick(&mut sh.e, &mut sh.s);
+    assert_eq!(sh.s.tooling.refs.mirror.as_ref().unwrap().0, key, "not yet");
+    sh.s.tooling.refs.mirror_at = None;
+    refs::mirror_tick(&mut sh.e, &mut sh.s);
+    let (_, _, m) = sh.s.tooling.refs.mirror.clone().unwrap();
+    assert!(m_at(&m, 0.75) < 128 && m_at(&m, 0.25) == 255, "mirrored");
+    // a stroke undone: made again from the picture as it is
+    sh.e.apply(&mut sh.s, &crate::state::Action::Undo);
+    sh.e.apply(&mut sh.s, &crate::state::Action::Undo);
+    sh.s.tooling.refs.picture_changes += 1;
+    sh.s.tooling.refs.mirror_at = None;
+    refs::mirror_tick(&mut sh.e, &mut sh.s);
+    let (_, _, m) = sh.s.tooling.refs.mirror.clone().unwrap();
+    assert_eq!(m_at(&m, 0.75), 255, "undone: gone from over the picture");
+    // playing, or the viewer hidden: not made (nor due)
+    sh.s.tooling.refs.picture_changes += 1;
+    sh.s.playing = true;
+    assert!(refs::mirror_due(&sh.s, false).is_none());
+    sh.s.playing = false;
+    assert!(
+        refs::mirror_due(&sh.s, true).is_none(),
+        "not while stroking"
+    );
+    sh.s.panel_tab[ws] = 0;
+    sh.pass();
+    assert!(!sh.s.tooling.refs.showing);
+    assert!(refs::mirror_due(&sh.s, false).is_none());
+    assert!(sh.s.tooling.refs.pen_area.is_none(), "nothing to draw on");
+}
+
+/// Beside the canvas: its share of the canvas's width, its divider dragged; in a window of
+/// its own: over the canvas (presses there are its own), moved by its top, sized by its
+/// corner, closed; Alt+R shows and hides either, the panel there or not.
+#[test]
+fn the_reference_beside_the_canvas_and_in_a_window() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.tooling
+        .refs
+        .add("tall.png", png_of(100, 300, [200, 200, 200, 255]))
+        .unwrap();
+    let alt_r = |sh: &mut Shell| {
+        sh.ui.key(Key {
+            name: "r".into(),
+            text: Some("r".into()),
+            ctrl: false,
+            shift: false,
+            alt: true,
+        });
+        sh.pass();
+    };
+    // (no panel: the hits the viewers record are the panel's, cleared as it's built)
+    sh.s.settings.layout.dock = false;
+    sh.pass();
+    let whole = sh.canvas;
+    sh.s.settings.reference.place = "side".into();
+    alt_r(&mut sh);
+    assert!(sh.s.settings.reference.shown, "Alt+R: shown");
+    sh.pass();
+    assert!(
+        sh.canvas.w < whole.w * 0.7,
+        "the canvas gives up part of its width"
+    );
+    let flip = sh.ref_hit("refs/side/flip");
+    assert!(flip.x > sh.canvas.right(), "the reference beside it");
+    // the divider, dragged left: the reference wider (no more than three quarters)
+    let split = sh.s.settings.reference.split;
+    let card_right = sh.canvas.right() + 12.0;
+    let dx = card_right + 5.0;
+    let dy = sh.canvas.y + sh.canvas.h / 2.0;
+    sh.ui.pointer_moved(dx, dy);
+    sh.pass();
+    sh.ui.pointer_button(true);
+    sh.pass();
+    sh.ui.pointer_moved(dx - 200.0, dy);
+    sh.pass();
+    sh.ui.pointer_button(false);
+    sh.pass();
+    assert!(sh.s.settings.reference.split > split + 0.05, "wider");
+    sh.ui.pointer_moved(10.0, dy);
+    sh.pass();
+    assert!(sh.s.settings.reference.split <= 0.75);
+    // hidden again (no panel): Alt+R still works
+    alt_r(&mut sh);
+    assert!(
+        !sh.s.settings.reference.shown,
+        "Alt+R: hidden, the panel not there"
+    );
+    // in a window of its own
+    sh.s.settings.reference.place = "float".into();
+    alt_r(&mut sh);
+    assert!(sh.s.settings.reference.shown);
+    sh.s.settings.reference.float = crate::settings::FloatRect {
+        x: whole.x + 100.0,
+        y: whole.y + 100.0,
+        w: 360.0,
+        h: 420.0,
+    };
+    sh.pass();
+    sh.pass();
+    let fl = sh.s.settings.reference.float;
+    let inside = (fl.x + fl.w / 2.0, fl.y + fl.h / 2.0);
+    assert!(sh.canvas.contains(inside.0, inside.1), "(over the canvas)");
+    assert!(
+        sh.ui.over_overlay(inside.0, inside.1),
+        "presses there are its own"
+    );
+    // its buttons and tools fit inside it
+    for n in ["remove", "show", "draw"] {
+        let r = sh.ref_hit(&format!("refs/float/{n}"));
+        assert!(
+            r.right() <= fl.x + fl.w && r.bottom() <= fl.y + fl.h,
+            "{n} at {r:?} in {fl:?}"
+        );
+    }
+    // "Draw on it" there: a press on its picture draws through it, over the canvas
+    let draw = sh.ref_hit("refs/float/draw");
+    sh.click((draw.x + draw.w / 2.0, draw.y + draw.h / 2.0));
+    sh.pass();
+    let a = sh.s.tooling.refs.pen_area.expect("its picture");
+    assert!(a.floating);
+    let mid = (a.hit.x + a.hit.w / 2.0, a.hit.y + a.hit.h / 2.0);
+    assert!(sh.canvas.contains(mid.0, mid.1));
+    let got = crate::shell::refs::press_on(&sh.s, &sh.ui, mid.0, mid.1).expect("on it");
+    sh.s.tooling.refs.pen_on = Some(got);
+    let d = crate::shell::refs::doc_point(&sh.s, sh.canvas, mid.0, mid.1);
+    let (dw, dh) = (sh.e.painter.width() as f32, sh.e.painter.height() as f32);
+    assert!(
+        (d.0 - dw / 2.0).abs() < 2.0 && (d.1 - dh / 2.0).abs() < 2.0,
+        "the picture's middle: the canvas's middle, not the point under it: {d:?}"
+    );
+    sh.s.tooling.refs.pen_on = None;
+    // moved by its top
+    let (bx, by) = (fl.x + 40.0, fl.y + 16.0);
+    sh.ui.pointer_moved(bx, by);
+    sh.pass();
+    sh.ui.pointer_button(true);
+    sh.pass();
+    sh.ui.pointer_moved(bx + 50.0, by + 30.0);
+    sh.pass();
+    sh.ui.pointer_button(false);
+    sh.pass();
+    let moved = sh.s.settings.reference.float;
+    assert!(
+        (moved.x - (fl.x + 50.0)).abs() < 1.0 && (moved.y - (fl.y + 30.0)).abs() < 1.0,
+        "{moved:?}"
+    );
+    // sized by its corner (no smaller than its tools need)
+    let (cx, cy) = (moved.x + moved.w - 9.0, moved.y + moved.h - 9.0);
+    sh.ui.pointer_moved(cx, cy);
+    sh.pass();
+    sh.ui.pointer_button(true);
+    sh.pass();
+    sh.ui.pointer_moved(cx - 400.0, cy - 400.0);
+    sh.pass();
+    sh.ui.pointer_button(false);
+    sh.pass();
+    let sized = sh.s.settings.reference.float;
+    assert!(sized.w < moved.w && sized.h < moved.h, "{sized:?}");
+    assert!(sized.w >= 280.0 && sized.h >= 330.0);
+    // closed
+    let (xx, xy) = (sized.x + sized.w - 24.0, sized.y + 18.0);
+    sh.click((xx, xy));
+    assert!(!sh.s.settings.reference.shown, "closed");
+    assert!(
+        !sh.ui.over_overlay(inside.0, inside.1),
+        "the canvas takes presses again"
+    );
+}

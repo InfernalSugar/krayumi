@@ -116,7 +116,7 @@ pub struct PanelState {
     #[cfg(test)]
     menu_at: Rect,
     #[cfg(test)]
-    hits: Vec<(String, Rect)>,
+    pub(crate) hits: Vec<(String, Rect)>,
 }
 
 impl Default for PanelState {
@@ -243,11 +243,8 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     let inner = r.inset(PAD);
     let mut y = inner.y;
     let tabs = tabs_for(s.workspace);
-    // Alt+R: the Reference tab, or back to the one before it
-    if !f.typing() && s.settings.reference.place != "corner" && f.take_alt_key("r") {
-        // (beside the canvas or in its own window: shown or hidden)
-        s.settings.reference.shown = !s.settings.reference.shown;
-    }
+    // Alt+R: the Reference tab, or back to the one before it (beside the canvas or in its
+    // own window, the shell shows or hides it: [`crate::shell::refs::alt_r`])
     if !f.typing()
         && f.take_alt_key("r")
         && let Some(i) = tabs.iter().position(|t| t.1 == Content::Reference)
