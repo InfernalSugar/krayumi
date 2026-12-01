@@ -13,8 +13,6 @@ use crate::state::{Action, State, Tool};
 pub const RING: &str = "canvas/ring";
 /// The brush pop-up "Brush type" opens beside the ring.
 pub const BRUSHES: &str = "canvas/ring-brushes";
-/// From the middle to each button's middle (at most eight buttons; more: further out).
-pub const RADIUS: f32 = 74.0;
 /// A button's size.
 pub const BUTTON: f32 = 46.0;
 /// How many buttons a ring may have.
@@ -128,32 +126,164 @@ pub fn spots_of(keys: &[String]) -> Vec<Spot> {
     v
 }
 
-/// From the middle to the buttons' middles for `n` buttons (further out past eight, so
-/// they don't touch).
-pub fn radius(n: usize) -> f32 {
-    RADIUS.max(n as f32 * (BUTTON + 8.0) / std::f32::consts::TAU)
+/// The ring's rings (design E, "dark studio in a colour halo"), from the middle out: the
+/// colour with the size round it, the last brushes, the buttons, the hue halo.
+const SIZE_R: f32 = 31.0;
+const CENTRE: f32 = 22.0;
+const BRUSH_R: f32 = 57.0;
+const CHIP: f32 = 19.0;
+const TOOLS_IN: f32 = 88.0;
+const TOOLS_OUT: f32 = 152.0;
+const HALO_IN: f32 = 158.0;
+const HALO_OUT: f32 = 178.0;
+/// How many of the last brushes the ring shows.
+pub const RECENT: usize = 5;
+
+/// From the middle to the buttons' middles (`n` buttons: their wedges share the ring).
+pub fn radius(_n: usize) -> f32 {
+    (TOOLS_IN + TOOLS_OUT) / 2.0
 }
 
 /// The ring's middle for a press at `at` (`n` buttons): moved in so the whole ring is in
 /// the window.
-pub fn middle(win: Rect, at: (f32, f32), n: usize) -> (f32, f32) {
-    let r = radius(n) + BUTTON / 2.0 + 8.0;
+pub fn middle(win: Rect, at: (f32, f32), _n: usize) -> (f32, f32) {
+    let r = HALO_OUT + 8.0;
     (
         at.0.clamp(win.x + r, (win.right() - r).max(win.x + r)),
         at.1.clamp(win.y + r, (win.bottom() - r).max(win.y + r)),
     )
 }
 
-/// Button `i` of `n`'s middle round the middle `c`.
+/// Button `i` of `n`'s middle round the middle `c` (clockwise from the top).
 pub fn spot_at(c: (f32, f32), i: usize, n: usize) -> (f32, f32) {
-    let a = i as f32 * std::f32::consts::TAU / n.max(1) as f32;
-    let r = radius(n);
+    at_angle(
+        c,
+        i as f32 * std::f32::consts::TAU / n.max(1) as f32,
+        radius(n),
+    )
+}
+
+/// Recent brush `k`'s middle round the middle `c`.
+pub fn brush_at(c: (f32, f32), k: usize) -> (f32, f32) {
+    at_angle(c, k as f32 * std::f32::consts::TAU / RECENT as f32, BRUSH_R)
+}
+
+/// The hue halo's point for hue `h` (0–360, red at the top, clockwise).
+pub fn halo_at(c: (f32, f32), h: f32) -> (f32, f32) {
+    at_angle(c, h.to_radians(), (HALO_IN + HALO_OUT) / 2.0)
+}
+
+/// The size ring's point for slider value `t` (0–1, clockwise from the top).
+pub fn size_at(c: (f32, f32), t: f32) -> (f32, f32) {
+    at_angle(c, t * std::f32::consts::TAU * 0.92, SIZE_R)
+}
+
+fn at_angle(c: (f32, f32), a: f32, r: f32) -> (f32, f32) {
     (c.0 + r * a.sin(), c.1 - r * a.cos())
 }
 
-/// The ring, if it's open: its buttons and what they do. `menu`: the canvas menu "More"
+/// Where a point is round the middle: its angle (0 at the top, clockwise, 0–2π) and how
+/// far out.
+fn polar(c: (f32, f32), p: (f32, f32)) -> (f32, f32) {
+    let (dx, dy) = (p.0 - c.0, p.1 - c.1);
+    (
+        dx.atan2(-dy).rem_euclid(std::f32::consts::TAU),
+        dx.hypot(dy),
+    )
+}
+
+/// A band round `c` from angle `a0` to `a1` (radians, clockwise from the top), between
+/// radii `r0` and `r1`, in short pieces.
+fn band(f: &mut Frame, c: (f32, f32), a0: f32, a1: f32, r0: f32, r1: f32, col: [f32; 4]) {
+    let mid = (r0 + r1) / 2.0;
+    let w = r1 - r0;
+    let steps = (((a1 - a0) * mid / 6.0).ceil() as usize).max(1);
+    // (round ends would stick out of a wedge: the pieces stop short of its edges by half
+    // the width's angle)
+    let inset = (w / 2.0 / mid).min((a1 - a0) / 2.0 - 1e-3).max(0.0);
+    let (s0, s1) = (a0 + inset, a1 - inset);
+    for k in 0..steps {
+        let (u, v) = (
+            s0 + (s1 - s0) * k as f32 / steps as f32,
+            s0 + (s1 - s0) * (k + 1) as f32 / steps as f32,
+        );
+        f.put(Quad::segment(
+            at_angle(c, u, mid),
+            at_angle(c, v, mid),
+            w,
+            col,
+        ));
+    }
+    // (and the corners filled square: a thin piece along each edge)
+    for e in [a0 + 0.004, a1 - 0.004] {
+        f.put(Quad::segment(
+            at_angle(c, e, r0 + 1.0),
+            at_angle(c, e, r1 - 1.0),
+            2.0,
+            col,
+        ));
+    }
+}
+
+/// What a press on the ring is about.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Part {
+    Halo,
+    Size,
+    Centre,
+    Brush(usize),
+    Button(usize),
+}
+
+fn part_at(c: (f32, f32), p: (f32, f32), n: usize) -> Option<Part> {
+    let (a, d) = polar(c, p);
+    let tau = std::f32::consts::TAU;
+    if (HALO_IN - 4.0..=HALO_OUT + 6.0).contains(&d) {
+        return Some(Part::Halo);
+    }
+    if (TOOLS_IN..=TOOLS_OUT + 2.0).contains(&d) && n > 0 {
+        let step = tau / n as f32;
+        return Some(Part::Button(((a + step / 2.0) / step) as usize % n));
+    }
+    if (BRUSH_R - CHIP - 2.0..=BRUSH_R + CHIP + 2.0).contains(&d) {
+        let step = tau / RECENT as f32;
+        let k = ((a + step / 2.0) / step) as usize % RECENT;
+        let (bx, by) = brush_at(c, k);
+        if (p.0 - bx).hypot(p.1 - by) <= CHIP + 2.0 {
+            return Some(Part::Brush(k));
+        }
+    }
+    if (SIZE_R - 7.0..=SIZE_R + 7.0).contains(&d) {
+        return Some(Part::Size);
+    }
+    if d < SIZE_R - 7.0 {
+        return Some(Part::Centre);
+    }
+    None
+}
+
+/// The brushes the ring offers: the one in use, then the last ones painted with.
+pub fn recent_brushes(s: &State) -> Vec<String> {
+    use crate::shell::engine::brushes as br;
+    let mut v = vec![s.paint_brush().to_string()];
+    for b in &s.settings.recent_brushes {
+        if v.len() >= RECENT {
+            break;
+        }
+        if br::exists(b) && !v.contains(b) {
+            v.push(b.clone());
+        }
+    }
+    v
+}
+
+/// The ring, if it's open (design E): the hue halo (drag round it: the colour's hue), the
+/// buttons in wedges, the last brushes (a click paints with one), and in the middle the
+/// colour with the brush's size round it (drag round it). `menu`: the canvas menu "More"
 /// opens.
 pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
+    use crate::shell::engine::brushes::{self as br, preview};
+    use crate::shell::tools::{hsv_to_rgb, rgb_to_hsv};
     let Some(at) = f.open_at(RING) else {
         return;
     };
@@ -161,106 +291,294 @@ pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
     let win = f.window();
     let list = spots(s);
     let n = list.len();
-    let rad = radius(n);
     let c = middle(win, at, n);
-    let mut picked = None;
-    let mut hovered = None;
+    let tau = std::f32::consts::TAU;
+    let hex = krayumi_ui::theme::hex;
+    // the whole ring is one widget: what's under the pointer says which part
+    let whole = Rect::new(
+        c.0 - HALO_OUT,
+        c.1 - HALO_OUT,
+        2.0 * HALO_OUT,
+        2.0 * HALO_OUT,
+    );
+    let mut picked: Option<Part> = None;
+    let mut over: Option<Part> = None;
+    let recent = recent_brushes(s);
+    // (a drag that began on the halo or the size ring follows the pen until let go)
+    const DRAG: &str = "canvas/ring/drag";
     f.overlay(|f| {
-        // a soft disc behind, so the buttons read over any drawing
-        let d = 2.0 * (rad + BUTTON / 2.0 + 6.0);
-        f.put(
-            Quad::rect(c.0 - d / 2.0, c.1 - d / 2.0, d, d, [0.07, 0.07, 0.08, 0.28])
-                .radius(d / 2.0)
-                .shadow(14.0),
-        );
-        for (i, spot) in list.iter().enumerate() {
-            let p = spot_at(c, i, n);
-            let r = Rect::new(p.0 - BUTTON / 2.0, p.1 - BUTTON / 2.0, BUTTON, BUTTON);
-            f.block(r);
-            let res = f.interact(id(&format!("{RING}/{i}")), r);
-            let on = matches!(spot, Spot::Tool(x) if *x == s.tool);
-            let bg = if res.hovered { 0x34343C } else { 0x1E1E24 };
-            f.put(
-                Quad::rect(r.x, r.y, r.w, r.h, krayumi_ui::theme::hex(bg))
-                    .radius(BUTTON / 2.0)
-                    .border(
-                        if on { 2.0 } else { 1.0 },
-                        if on {
-                            t.coral
-                        } else {
-                            krayumi_ui::theme::hex(0x44444C)
-                        },
-                    ),
+        f.block(whole);
+        let res = f.interact(id(&format!("{RING}/all")), whole);
+        let p = f.pointer();
+        over = res.hovered.then(|| part_at(c, (p.x, p.y), n)).flatten();
+        let dragging = f.value(DRAG, 0.0);
+        if res.held && p.pressed {
+            let d = match over {
+                Some(Part::Halo) => 1.0,
+                Some(Part::Size) => 2.0,
+                _ => 0.0,
+            };
+            f.set_value(DRAG, d);
+        }
+        if res.held && (dragging > 0.0 || p.pressed) {
+            let (a, _) = polar(c, (p.x, p.y));
+            match f.value(DRAG, 0.0) as i32 {
+                1 => {
+                    let [_, sat, val] = rgb_to_hsv(s.colour);
+                    // (a grey has no hue to keep: it gets a strong one)
+                    let (sat, val) = if sat < 0.08 {
+                        (0.75, val.max(0.6))
+                    } else {
+                        (sat, val)
+                    };
+                    let col = hsv_to_rgb(a.to_degrees(), sat, val);
+                    s.colour = [col[0], col[1], col[2], s.colour[3]];
+                    s.colour_name = crate::shell::panel::hex_name(s.colour);
+                }
+                2 => {
+                    let lo = br::SIZE_MIN.log2();
+                    let hi = s.settings.max_brush_size.log2();
+                    let tt = (a / (tau * 0.92)).clamp(0.0, 1.0);
+                    br::set_from_slider(s, lo + (hi - lo) * tt);
+                }
+                _ => {}
+            }
+        }
+        if !p.down {
+            f.set_value(DRAG, 0.0);
+        }
+        if res.clicked && dragging == 0.0 {
+            picked = part_at(c, (p.x, p.y), n);
+        }
+
+        // the halo: every hue round, the colour's marked
+        let segs = 90;
+        for k in 0..segs {
+            let a0 = k as f32 * tau / segs as f32;
+            let col = hsv_to_rgb(a0.to_degrees() + 2.0, 0.78, 0.92);
+            band(
+                f,
+                c,
+                a0,
+                a0 + tau / segs as f32 + 0.01,
+                HALO_IN,
+                HALO_OUT,
+                col,
             );
+        }
+        let [h, _, _] = rgb_to_hsv(s.colour);
+        let k = halo_at(c, h);
+        f.put(
+            Quad::rect(k.0 - 11.0, k.1 - 11.0, 22.0, 22.0, s.colour)
+                .radius(11.0)
+                .border(4.0, hex(0xFFFFFF)),
+        );
+        // the dark disc and the buttons' wedges
+        let d = 2.0 * (TOOLS_OUT + 3.0);
+        f.put(
+            Quad::rect(
+                c.0 - d / 2.0,
+                c.1 - d / 2.0 + 6.0,
+                d,
+                d,
+                [0.0, 0.0, 0.0, 0.25],
+            )
+            .radius(d / 2.0)
+            .shadow(14.0),
+        );
+        f.put(Quad::rect(c.0 - d / 2.0, c.1 - d / 2.0, d, d, hex(0x1E1E24)).radius(d / 2.0));
+        let step = tau / n.max(1) as f32;
+        // (one band, thin dark lines between the buttons; the one under the pointer coral)
+        band(f, c, 0.0, tau + 0.02, TOOLS_IN, TOOLS_OUT, hex(0x26262D));
+        for i in 0..n {
+            let e = i as f32 * step - step / 2.0;
+            f.put(Quad::segment(
+                at_angle(c, e, TOOLS_IN - 1.0),
+                at_angle(c, e, TOOLS_OUT + 1.0),
+                3.0,
+                hex(0x1E1E24),
+            ));
+        }
+        for (i, spot) in list.iter().enumerate() {
+            let a0 = i as f32 * step - step / 2.0;
+            let on = matches!(spot, Spot::Tool(x) if *x == s.tool);
+            let hot = over == Some(Part::Button(i));
+            if hot || on {
+                let col = if hot { t.coral } else { hex(0x34343C) };
+                band(
+                    f,
+                    c,
+                    a0 + 0.02,
+                    a0 + step - 0.02,
+                    TOOLS_IN + 3.0,
+                    TOOLS_OUT - 3.0,
+                    col,
+                );
+            }
+            let pc = spot_at(c, i, n);
             if *spot == Spot::Colour {
                 f.put(
-                    Quad::rect(r.x + 9.0, r.y + 9.0, r.w - 18.0, r.h - 18.0, s.colour)
-                        .radius((BUTTON - 18.0) / 2.0)
+                    Quad::rect(pc.0 - 11.0, pc.1 - 17.0, 22.0, 22.0, s.colour)
+                        .radius(11.0)
                         .border(2.0, t.on_dark),
                 );
             } else {
-                f.icon(spot.icon(), p.0 - 11.0, p.1 - 11.0, 22.0, t.on_dark);
+                f.icon(spot.icon(), pc.0 - 10.0, pc.1 - 16.0, 20.0, t.on_dark);
             }
-            if res.hovered {
-                hovered = Some(*spot);
-            }
-            if res.clicked {
-                picked = Some((*spot, p));
-            }
-        }
-        // the middle: what the button under the pointer does
-        let m = Rect::new(c.0 - 34.0, c.1 - 34.0, 68.0, 68.0);
-        f.block(m);
-        f.put(Quad::rect(m.x, m.y, m.w, m.h, krayumi_ui::theme::hex(0x1E1E24)).radius(34.0));
-        if let Some(h) = hovered {
             let l = f.lay_out(
-                h.name(),
-                &Style::body(12.0, t.on_dark).weight(600),
-                Some(64.0),
+                spot.name(),
+                &Style::body(
+                    10.0,
+                    if hot || on {
+                        t.on_dark
+                    } else {
+                        t.on_dark_muted
+                    },
+                )
+                .weight(600),
+                None,
             );
-            f.put_text(&l, c.0 - l.width / 2.0, c.1 - l.height / 2.0);
+            f.put_text(&l, pc.0 - l.width / 2.0, pc.1 + 8.0);
+            if on && !hot {
+                // (the tool in use: a coral mark at its foot)
+                let m = at_angle(c, a0 + step / 2.0, TOOLS_IN + 5.0);
+                f.put(Quad::rect(m.0 - 3.0, m.1 - 3.0, 6.0, 6.0, t.coral).radius(3.0));
+            }
         }
+        // the inner disc: the last brushes, as their strokes
+        let d = 2.0 * (TOOLS_IN - 4.0);
+        f.put(
+            Quad::rect(c.0 - d / 2.0, c.1 - d / 2.0, d, d, hex(0x16161A))
+                .radius(d / 2.0)
+                .border(1.5, hex(0x34343C)),
+        );
+        for (k, bid) in recent.iter().enumerate() {
+            let (bx, by) = brush_at(c, k);
+            let r = Rect::new(bx - CHIP, by - CHIP, 2.0 * CHIP, 2.0 * CHIP);
+            let ring = if k == 0 {
+                t.coral
+            } else if over == Some(Part::Brush(k)) {
+                t.on_dark
+            } else {
+                hex(0xFFFFFF)
+            };
+            f.put(
+                Quad::rect(r.x, r.y, r.w, r.h, hex(0xFFFFFF))
+                    .radius(CHIP)
+                    .border(2.5, ring),
+            );
+            if let Some(px) = preview::get(bid) {
+                let key = format!(
+                    "brush/{bid}@{}",
+                    if br::is_custom(bid) {
+                        br::mine::generation()
+                    } else {
+                        0
+                    }
+                );
+                let pr = r.inset(5.0);
+                f.picture_kept(&key, preview::SIDE, preview::SIDE, &px, pr);
+            }
+        }
+        // the middle: the colour, the size round it
+        let track = 92;
+        let frac = {
+            let lo = br::SIZE_MIN.log2();
+            let hi = s.settings.max_brush_size.log2();
+            ((br::slider_of(s) - lo) / (hi - lo).max(1e-3)).clamp(0.0, 1.0)
+        };
+        for k in 0..track {
+            let a0 = k as f32 * tau * 0.92 / track as f32;
+            let a1 = (k + 1) as f32 * tau * 0.92 / track as f32;
+            let lit = a1 <= frac * tau * 0.92 + 1e-3;
+            f.put(Quad::segment(
+                at_angle(c, a0, SIZE_R),
+                at_angle(c, a1, SIZE_R),
+                5.0,
+                if lit { t.coral } else { hex(0x3A3A42) },
+            ));
+        }
+        let kn = size_at(c, frac);
+        f.put(Quad::rect(kn.0 - 5.0, kn.1 - 5.0, 10.0, 10.0, hex(0xFFFFFF)).radius(5.0));
+        // (a light rim: a dark colour still shows on the dark)
+        f.put(
+            Quad::rect(
+                c.0 - CENTRE,
+                c.1 - CENTRE,
+                2.0 * CENTRE,
+                2.0 * CENTRE,
+                s.colour,
+            )
+            .radius(CENTRE)
+            .border(2.5, hex(0xFFFFFF)),
+        );
+        // what's under the pointer, or the size, in the middle
+        let text = match over {
+            Some(Part::Button(i)) => list[i].name().to_string(),
+            Some(Part::Brush(k)) => br::name(&recent[k]),
+            Some(Part::Halo) => "Colour".into(),
+            _ => br::size_text(s.brush_px()),
+        };
+        let l = f.lay_out(&text, &Style::body(11.0, t.on_dark).weight(700), None);
+        let (lx, ly) = (c.0 - l.width / 2.0, c.1 + CENTRE + 16.0);
+        f.put(
+            Quad::rect(
+                lx - 6.0,
+                ly - 2.0,
+                l.width + 12.0,
+                l.height + 4.0,
+                hex(0x16161A),
+            )
+            .radius(6.0),
+        );
+        f.put_text(&l, lx, ly);
     });
-    let Some((spot, p)) = picked else {
+    let Some(part) = picked else {
         return;
     };
-    match spot {
-        Spot::Colour => {
-            // its pop-up beside the ring, on the side with room
-            let w = crate::shell::tools::POPUP_W;
-            let right = c.0 + rad + BUTTON / 2.0 + 12.0;
-            let x = if right + w <= win.right() - 8.0 {
-                right
-            } else {
-                c.0 - rad - BUTTON / 2.0 - 12.0 - w
-            };
-            f.close();
-            crate::shell::tools::open_colours_at(f, s, (x, c.1));
-        }
-        Spot::BrushType => {
-            // the brushes beside the ring, on the side with room
-            let w = BRUSHES_W;
-            let right = c.0 + rad + BUTTON / 2.0 + 12.0;
-            let x = if right + w <= win.right() - 8.0 {
-                right
-            } else {
-                c.0 - rad - BUTTON / 2.0 - 12.0 - w
-            };
-            s.panel.ring_kinds_open = false;
-            f.open(BRUSHES, x, c.1 - BRUSHES_H / 2.0);
-        }
-        Spot::Tool(tool) => {
-            crate::shell::tools::follow_tool(s);
-            s.tool = tool;
+    let rad = HALO_OUT;
+    match part {
+        Part::Brush(k) => {
+            if let Some(b) = recent.get(k) {
+                br::pick(s, b);
+            }
             f.close();
         }
-        // (the ring stays, to undo again)
-        Spot::Undo => s.actions.push(Action::Undo),
-        Spot::Redo => s.actions.push(Action::Redo),
-        Spot::More => {
-            let _ = p;
-            f.open(menu, at.0, at.1);
-        }
+        Part::Button(i) => match list[i] {
+            Spot::Colour => {
+                // its pop-up beside the ring, on the side with room
+                let w = crate::shell::tools::POPUP_W;
+                let right = c.0 + rad + 12.0;
+                let x = if right + w <= win.right() - 8.0 {
+                    right
+                } else {
+                    c.0 - rad - 12.0 - w
+                };
+                f.close();
+                crate::shell::tools::open_colours_at(f, s, (x, c.1));
+            }
+            Spot::BrushType => {
+                let w = BRUSHES_W;
+                let right = c.0 + rad + 12.0;
+                let x = if right + w <= win.right() - 8.0 {
+                    right
+                } else {
+                    c.0 - rad - 12.0 - w
+                };
+                s.panel.ring_kinds_open = false;
+                f.open(BRUSHES, x, c.1 - BRUSHES_H / 2.0);
+            }
+            Spot::Tool(tool) => {
+                crate::shell::tools::follow_tool(s);
+                s.tool = tool;
+                f.close();
+            }
+            // (the ring stays, to undo again)
+            Spot::Undo => s.actions.push(Action::Undo),
+            Spot::Redo => s.actions.push(Action::Redo),
+            Spot::More => f.open(menu, at.0, at.1),
+        },
+        _ => {}
     }
     f.again_at(std::time::Instant::now());
 }

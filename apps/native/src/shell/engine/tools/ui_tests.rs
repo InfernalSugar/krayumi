@@ -1570,3 +1570,55 @@ fn the_edit_shape_bar_makes_a_snapped_rectangle_a_square() {
     );
     sh.save("tools-edit-shape-bar-square");
 }
+
+/// The quick ring (design E): dragging round the hue halo sets the colour's hue, dragging
+/// round the middle ring the brush's size, and a recent brush clicked is the brush.
+#[test]
+fn the_quick_rings_halo_size_ring_and_recent_brushes() {
+    use crate::shell::ring;
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.colour = [0.9, 0.1, 0.1, 1.0];
+    sh.s.settings.recent_brushes = vec!["deevad-liner".into(), "deevad-2b-pencil".into()];
+    let at = sh.screen((300.0, 300.0));
+    let n = ring::spots(&sh.s).len();
+    let c = ring::middle(Rect::new(0.0, 0.0, W, H), at, n);
+    sh.right_click(at);
+    assert!(sh.ui.overlay_open());
+    // the halo: from red round to green (120°)
+    let drag = |sh: &mut Shell, pts: &[(f32, f32)]| {
+        sh.ui.pointer_moved(pts[0].0, pts[0].1);
+        sh.pass();
+        sh.ui.pointer_button(true);
+        sh.pass();
+        for p in &pts[1..] {
+            sh.ui.pointer_moved(p.0, p.1);
+            sh.pass();
+        }
+        sh.ui.pointer_button(false);
+        sh.pass();
+    };
+    let halo: Vec<(f32, f32)> = (0..=12)
+        .map(|k| ring::halo_at(c, 10.0 * k as f32))
+        .collect();
+    drag(&mut sh, &halo);
+    let [h, _, _] = crate::shell::tools::rgb_to_hsv(sh.s.colour);
+    assert!((h - 120.0).abs() < 6.0, "green now: hue {h}");
+    assert!(sh.ui.overlay_open(), "the ring stays");
+    // the size ring: dragged round to near its end, the brush grows
+    let before = sh.s.brush_scale;
+    let size: Vec<(f32, f32)> = (0..=10)
+        .map(|k| ring::size_at(c, 0.05 + 0.08 * k as f32))
+        .collect();
+    drag(&mut sh, &size);
+    assert!(
+        sh.s.brush_scale > before * 4.0,
+        "{before} → {}",
+        sh.s.brush_scale
+    );
+    // a recent brush: the liner (the second chip: the one in use is first)
+    sh.click(ring::brush_at(c, 1));
+    assert_eq!(sh.s.brush_id, "deevad-liner");
+    assert!(!sh.ui.overlay_open(), "picked: the ring goes");
+}
