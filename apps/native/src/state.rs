@@ -230,6 +230,8 @@ pub struct State {
     /// this opacity (0.05–1), in non-photo blue (a view: never exported)
     pub table_stage: Option<String>,
     pub table_opacity: f32,
+    /// the colour the light table's lines show in (0xRRGGBB; None: their own colours)
+    pub table_tint: Option<u32>,
     /// each layer's mouth chart (by the painter's layer id): shape → drawing
     pub mouths: std::collections::BTreeMap<u32, crate::shell::engine::lipsync::Chart>,
     /// frames coming in (an image sequence, a video's): how many so far
@@ -258,6 +260,8 @@ pub struct State {
     pub view: crate::shell::view::View,
     /// how the canvas looks for checking light and dark (only on screen)
     pub look: crate::shell::view::Look,
+    /// text for the clipboard (the app puts it there after the pass)
+    pub copy_text: Option<String>,
     /// pixels being moved, shown over the document (from the engine)
     pub moving: Option<crate::shell::view::Moving>,
     /// the canvas tools' state the interface shows (`shell/engine/tools.rs`)
@@ -441,6 +445,7 @@ impl State {
             view_custom: Vec::new(),
             table_stage: None,
             table_opacity: 0.5,
+            table_tint: Some(crate::shell::engine::frames::NON_PHOTO_BLUE),
             update: Default::default(),
             adjust: None,
             mouths: Default::default(),
@@ -480,6 +485,7 @@ impl State {
             actions: Vec::new(),
             view: Default::default(),
             look: Default::default(),
+            copy_text: None,
             moving: None,
             tooling: Default::default(),
             project: Default::default(),

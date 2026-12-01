@@ -2241,11 +2241,14 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
     match name {
         COLOUR_MENU => {
             let (name, c) = s.palette.get(i)?;
+            let hx = hex_name(*c);
             Some((
-                format!("{name} · {}", hex_name(*c)),
+                format!("{name} · {hx}"),
                 it(&[
                     ("Make it the colour you’re painting with", ""),
                     ("Rename…", ""),
+                    ("-", ""),
+                    ("Copy hex code", hx.as_str()),
                     ("-", ""),
                     ("Delete", ""),
                 ]),
@@ -2585,6 +2588,10 @@ fn menus(f: &mut Frame, s: &mut State) {
                     continue;
                 }
                 "Delete" => format!("Palette: remove {i}"),
+                "Copy hex code" => {
+                    s.copy_text = s.palette.get(i).map(|(_, c)| hex_name(*c));
+                    continue;
+                }
                 "Add the colour you’re painting with" => "Palette: add".into(),
                 "New palette" => "Palette: new".into(),
                 "Rename palette…" => {
@@ -2676,6 +2683,19 @@ mod tests {
 
     const W: f32 = 1440.0;
     const H: f32 = 900.0;
+
+    #[test]
+    fn a_swatchs_menu_copies_its_hex_code() {
+        let mut s = State::demo();
+        s.palette = vec![("Skin".into(), [1.0, 0.5, 0.0, 1.0])];
+        let (head, items) = menu_items(&s, COLOUR_MENU, 0).expect("the menu");
+        assert_eq!(head, "Skin · #FF8000");
+        assert!(
+            items
+                .iter()
+                .any(|(t, h)| t == "Copy hex code" && h == "#FF8000")
+        );
+    }
 
     /// The panel alone in a 1440 × 900 window, driven with simulated input.
     struct Harness {

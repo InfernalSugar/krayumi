@@ -149,7 +149,10 @@ pub fn overlays_on(s: &State) -> bool {
 }
 
 /// Non-photo blue: the pencil colour a camera (or a scanner) doesn't see.
-const NON_PHOTO_BLUE: u32 = 0xA4DDED;
+pub const NON_PHOTO_BLUE: u32 = 0xA4DDED;
+
+/// An onion entry's colour that means "the drawing's own colours" (not a tint).
+pub const OWN_COLOURS: u32 = 1 << 24;
 
 /// The layers the stage light table shows (top first): the paint layers in its stage whose
 /// eye is open, but not ones the view shows already (the current app's `lightTableLayers`).
@@ -953,7 +956,7 @@ pub fn onion_entries(s: &State) -> Vec<u32> {
             seen.push(d);
             out.extend([
                 d,
-                NON_PHOTO_BLUE,
+                s.table_tint.unwrap_or(OWN_COLOURS),
                 (s.table_opacity.clamp(0.05, 1.0) * 255.0).round() as u32,
             ]);
         }

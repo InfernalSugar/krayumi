@@ -202,6 +202,20 @@ pub const ACTIONS: &[Shortcut] = &[
         "Shift+M",
         shift("m"),
     ),
+    a(
+        "set-in",
+        "Loop from this frame",
+        "Animation",
+        "Alt+I",
+        alt("i"),
+    ),
+    a(
+        "set-out",
+        "Loop to this frame",
+        "Animation",
+        "Alt+O",
+        alt("o"),
+    ),
     a("copy-frames", "Copy frames", "Animation", "Alt+C", alt("c")),
     a(
         "paste-frames",

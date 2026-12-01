@@ -124,7 +124,7 @@ impl GpuAdjust {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OnionLayer {
     pub source: u64,
-    /// sRGB 0–1
+    /// sRGB 0–1 (negative: the drawing's own colours)
     pub tint: [f32; 3],
     /// 0–255
     pub opacity: u32,

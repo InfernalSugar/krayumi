@@ -1607,6 +1607,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(text) = s.together.copy_out.take() {
             win.set_clipboard(&text);
         }
+        if let Some(text) = s.copy_text.take() {
+            win.set_clipboard(&text);
+        }
         // updates: the timer's look, what the updater's thread found, what the card asked
         if let Some(u) = &mut updater {
             u.tick(s.settings.check_updates, &s.settings.skip_version);

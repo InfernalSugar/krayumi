@@ -379,6 +379,13 @@ fn keys(f: &mut Frame, s: &mut State) {
             Action::Play
         });
     }
+    // Alt+I and Alt+O: the loop range from or to this frame
+    if f.take_alt_key("i") {
+        s.actions.push(Action::Other(frames::ops::LOOP_FROM.into()));
+    }
+    if f.take_alt_key("o") {
+        s.actions.push(Action::Other(frames::ops::LOOP_TO.into()));
+    }
     // the frame tools, on the picked frames (or the cel under the playhead)
     if f.take_alt_key("c") {
         s.actions
@@ -727,8 +734,25 @@ fn onion_menu(s: &State) -> Vec<M> {
     v.push(item(ONION_EVERY_LAYER, check(o.all_layers())));
     v.push(item(ONION_KEYS_ONLY, check(o.keys_only)));
     v.push(M::Sep);
+    // their colours: the one being painted with, or the usual red and green
+    v.push(item(ONION_BEFORE_COLOUR, &o.before_colour.to_uppercase()));
+    v.push(item(ONION_AFTER_COLOUR, &o.after_colour.to_uppercase()));
+    let usual = crate::settings::Onion::default();
+    if (&o.before_colour, &o.after_colour) != (&usual.before_colour, &usual.after_colour) {
+        v.push(item(ONION_USUAL_COLOURS, ""));
+    }
+    v.push(M::Sep);
     v.push(item(ONION_SHIFT, check(s.shift.open)));
     v
+}
+
+const ONION_BEFORE_COLOUR: &str = "Before in the colour you’re painting with";
+const ONION_AFTER_COLOUR: &str = "After in the colour you’re painting with";
+const ONION_USUAL_COLOURS: &str = "The usual red and green";
+
+/// The colour being painted with, as the settings keep a colour ("#rrggbb").
+fn painting_hex(s: &State) -> String {
+    crate::shell::panel::hex_name(s.colour).to_lowercase()
 }
 
 fn onion_picked(s: &mut State, picked: &str) {
@@ -741,6 +765,19 @@ fn onion_picked(s: &mut State, picked: &str) {
         o.layers = if o.all_layers() { "active" } else { "all" }.into();
     } else if picked == ONION_KEYS_ONLY {
         o.keys_only = !o.keys_only;
+    } else if picked == ONION_BEFORE_COLOUR || picked == ONION_AFTER_COLOUR {
+        let c = painting_hex(s);
+        let o = &mut s.settings.onion;
+        if picked == ONION_BEFORE_COLOUR {
+            o.before_colour = c;
+        } else {
+            o.after_colour = c;
+        }
+        // (it shows the change: on)
+        s.onion = true;
+    } else if picked == ONION_USUAL_COLOURS {
+        let usual = crate::settings::Onion::default();
+        (o.before_colour, o.after_colour) = (usual.before_colour, usual.after_colour);
     } else if picked == ONION_SHIFT {
         s.shift.open = !s.shift.open;
         // (it moves the onion skin: on, to see it)
@@ -1622,8 +1659,8 @@ fn ruler_menu(s: &State, frame: u32) -> Vec<M> {
     let marked = frames::cut_markers(s).iter().any(|(f, _)| *f == frame);
     let mut v = vec![
         M::Head(format!("Frame {}", frame + 1)),
-        item(ops::LOOP_FROM, "In"),
-        item(ops::LOOP_TO, "Out"),
+        item(ops::LOOP_FROM, "Alt+I"),
+        item(ops::LOOP_TO, "Alt+O"),
         item(ops::CLEAR_LOOP, &range),
         M::Sep,
         item(
@@ -1811,9 +1848,22 @@ fn stage_items(s: &State) -> Vec<M> {
                 check((s.table_opacity - o).abs() < 0.01),
             )
         }));
+        // its lines' colour: non-photo blue, the colour being painted with, or their own
+        let blue = Some(frames::NON_PHOTO_BLUE);
+        v.push(M::Sep);
+        v.push(item(TABLE_BLUE, check(s.table_tint == blue)));
+        v.push(item(
+            TABLE_PAINTING,
+            check(s.table_tint.is_some() && s.table_tint != blue),
+        ));
+        v.push(item(TABLE_OWN, check(s.table_tint.is_none())));
     }
     v
 }
+
+const TABLE_BLUE: &str = "Light table in non-photo blue";
+const TABLE_PAINTING: &str = "Light table in the colour you’re painting with";
+const TABLE_OWN: &str = "Light table in the drawings’ own colours";
 
 const TABLE_OFF: &str = "No light table";
 const TABLE_UNDER: &str = "Under: ";
@@ -1840,6 +1890,15 @@ fn stage_picked(s: &mut State, p: &str) {
             .iter()
             .find(|(_, x)| *x == n)
             .map(|(k, _)| k.to_string());
+        return;
+    }
+    if p == TABLE_BLUE || p == TABLE_PAINTING || p == TABLE_OWN {
+        let [r, g, b, _] = s.colour.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u32);
+        s.table_tint = match p {
+            TABLE_BLUE => Some(frames::NON_PHOTO_BLUE),
+            TABLE_PAINTING => Some((r << 16) | (g << 8) | b),
+            _ => None,
+        };
         return;
     }
     if let Some(o) = p
@@ -2979,12 +3038,16 @@ mod tests {
             h.pass();
         };
         h.take();
+        key(&mut h, "i", false, true);
+        key(&mut h, "o", false, true);
         key(&mut h, "c", false, true);
         key(&mut h, "v", false, true);
         key(&mut h, "D", true, false);
         assert_eq!(
             h.take(),
             vec![
+                Action::Other(ops::LOOP_FROM.into()),
+                Action::Other(ops::LOOP_TO.into()),
                 Action::Other(ops::COPY_FRAMES.into()),
                 Action::Other(ops::PASTE_FRAMES.into()),
                 Action::Other(ops::DUPLICATE_FRAMES.into()),
@@ -3214,6 +3277,41 @@ mod tests {
         h.pass();
         assert_eq!(h.s.strips.scroll_x, 120.0);
         assert!(h.settles());
+    }
+
+    #[test]
+    fn onion_and_light_table_colours_come_from_the_colour_painted_with() {
+        let mut s = State::demo();
+        s.onion = false;
+        s.colour = [0.2, 0.4, 0.6, 1.0];
+        let labels = |v: &[M]| -> Vec<String> {
+            v.iter()
+                .filter_map(|m| match m {
+                    M::Item(t, _) => Some(t.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(!labels(&onion_menu(&s)).contains(&ONION_USUAL_COLOURS.into()));
+        onion_picked(&mut s, ONION_BEFORE_COLOUR);
+        assert_eq!(s.settings.onion.before_colour, "#336699");
+        assert!(s.onion, "on, to see it");
+        s.colour = [1.0, 0.0, 1.0, 1.0];
+        onion_picked(&mut s, ONION_AFTER_COLOUR);
+        assert_eq!(s.settings.onion.after_colour, "#ff00ff");
+        assert!(labels(&onion_menu(&s)).contains(&ONION_USUAL_COLOURS.into()));
+        onion_picked(&mut s, ONION_USUAL_COLOURS);
+        let usual = crate::settings::Onion::default();
+        assert_eq!(s.settings.onion.before_colour, usual.before_colour);
+        assert_eq!(s.settings.onion.after_colour, usual.after_colour);
+        // the light table: blue to start with, the colour painted with, the drawings' own
+        assert_eq!(s.table_tint, Some(frames::NON_PHOTO_BLUE));
+        stage_picked(&mut s, TABLE_PAINTING);
+        assert_eq!(s.table_tint, Some(0xFF00FF));
+        stage_picked(&mut s, TABLE_OWN);
+        assert_eq!(s.table_tint, None);
+        stage_picked(&mut s, TABLE_BLUE);
+        assert_eq!(s.table_tint, Some(frames::NON_PHOTO_BLUE));
     }
 
     #[test]
