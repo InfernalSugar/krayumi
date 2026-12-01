@@ -31,7 +31,9 @@ const AHEAD: u32 = 3;
 
 /// From the window to the writer, in order.
 enum Msg {
-    Drawing(u32, brush::DrawingCopy),
+    /// a drawing: copied from the window's painter, or kept compressed out of it (decoded
+    /// on the writer's thread)
+    Drawing(u32, super::worker::Source),
     Frame {
         pairs: Vec<u32>,
         repeat: u32,
@@ -160,6 +162,10 @@ impl EachRun {
     /// [`AHEAD`] frames behind.
     pub fn feed(&mut self, e: &Engine) {
         let Some(tx) = &self.tx else { return };
+        // (not while a stroke or a move is half done: the drawing isn't what it'll be)
+        if e.is_stroking() || e.float.is_some() || e.painter.transforming() {
+            return;
+        }
         let written_frames = self.frames_written();
         while self.handed < written_frames + AHEAD {
             let Some(i) = self.queue.pop_front() else {
@@ -169,10 +175,19 @@ impl EachRun {
             };
             let f = &self.plan.frames[i];
             for d in f.pairs.chunks(2).map(|c| c[1]).filter(|d| *d != 0) {
-                if self.sent_drawings.insert(d)
-                    && let Some(c) = e.painter.drawing_copy(d)
-                {
-                    let _ = tx.send(Msg::Drawing(d, c));
+                if !self.sent_drawings.insert(d) {
+                    continue;
+                }
+                // (one put away compressed: the writer decodes it)
+                let src = if e.painter.has_drawing(d) {
+                    e.painter
+                        .drawing_copy(d)
+                        .map(|c| super::worker::Source::Copy(Some(c)))
+                } else {
+                    e.frames.store.job(d).map(super::worker::Source::Kept)
+                };
+                if let Some(src) = src {
+                    let _ = tx.send(Msg::Drawing(d, src));
                 }
             }
             let forget: Vec<u32> = f
@@ -237,8 +252,10 @@ fn write_all(
             return Err(String::new());
         }
         let (pairs, repeat, cam, forget) = match m {
-            Msg::Drawing(d, c) => {
-                doc.put(d, c);
+            Msg::Drawing(d, src) => {
+                if let Some(c) = src.pixels(None) {
+                    doc.put(d, c);
+                }
                 continue;
             }
             Msg::Frame {
@@ -261,15 +278,24 @@ fn write_all(
         match kind {
             Kind::Psd => {
                 let p = frame_file(stem, first, total, "psd", "");
-                let f = std::fs::File::create(&p).map_err(|e| e.to_string())?;
-                doc.write_psd(std::io::BufWriter::new(f), place)?;
+                let r = std::fs::File::create(&p)
+                    .map_err(|e| e.to_string())
+                    .and_then(|f| doc.write_psd(std::io::BufWriter::new(f), place));
+                if let Err(err) = r {
+                    // (no half-written file left behind)
+                    let _ = std::fs::remove_file(&p);
+                    return Err(err);
+                }
                 made.push((p, String::new(), "psd"));
             }
             Kind::Layers => {
                 for (i, _, name) in &layer_files {
                     let (px, w, h) = doc.layer_pixels(*i, place);
                     let p = frame_file(stem, first, total, "png", name);
-                    krayumi_export::write_png(&p, &px, w, h, meta)?;
+                    if let Err(err) = krayumi_export::write_png(&p, &px, w, h, meta) {
+                        let _ = std::fs::remove_file(&p);
+                        return Err(err);
+                    }
                     made.push((p, name.clone(), "png"));
                 }
             }

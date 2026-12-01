@@ -285,7 +285,7 @@ pub fn format_name(f: Format) -> &'static str {
     }
 }
 
-fn is_video(f: Format) -> bool {
+pub fn is_video(f: Format) -> bool {
     matches!(f, Format::Mp4 | Format::Webm | Format::Prores)
 }
 
@@ -742,32 +742,13 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
     }
     let hidden = left_out(s);
     let x = &s.export;
+    // a file a frame or a sequence a layer: written one at a time (each cut's frames as
+    // they are, no transitions between them, as the current app's)
+    let kind = each_kind(x);
+    let out = out_frames_of(s, kind.is_some());
+    let plan = Plan::of(s, &resampled(&out, s.fps.max(1), x.fps));
     let (first, last) = range(s, x.loop_only);
-    let (plan, sound_scenes) = match x.scope {
-        1 | 2 => {
-            let scenes: Vec<usize> = if x.scope == 1 {
-                vec![s.cuts.scene]
-            } else {
-                (0..s.cuts.scenes.len()).collect()
-            };
-            let cs: Vec<(usize, usize, u32, u32)> = scenes
-                .iter()
-                .flat_map(|&si| cuts::scene_cuts(s, si))
-                .collect();
-            let out = cuts::out_frames(&cs, &|a, b| cuts::transition_of(s, a, b), s.fps.max(1));
-            (
-                Plan::of(s, &resampled(&out, s.fps.max(1), x.fps)),
-                Some(scenes),
-            )
-        }
-        _ => {
-            let (si, ci) = (s.cuts.scene, s.cuts.cut);
-            let out: Vec<cuts::OutFrame> = (first..=last)
-                .map(|f| cuts::OutFrame::plain((si, ci, f)))
-                .collect();
-            (Plan::of(s, &resampled(&out, s.fps.max(1), x.fps)), None)
-        }
-    };
+    let sound_scenes = matches!(x.scope, 1 | 2).then(|| export_scenes(s));
     let x = &s.export;
     let (dw, dh) = (e.painter.width(), e.painter.height());
     // the size: the first cut's camera's (the document's when it has none), as chosen
@@ -781,12 +762,6 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         base[3].round().max(1.0) as u32,
     );
     let out = out_size(x.size, bw, bh, is_video(x.format));
-    // a file a frame or a sequence a layer: written one at a time
-    let kind = match (x.format, x.files) {
-        (Format::Psd, _) => Some(each::Kind::Psd),
-        (Format::Png, Files::PerLayer) => Some(each::Kind::Layers),
-        _ => None,
-    };
     if let Some(kind) = kind {
         let transparent = x.transparent && x.can_be_transparent();
         let run = each::start(e, kind, &path, plan, out, transparent, &hidden, credits(s));
@@ -1132,6 +1107,8 @@ fn tick_(e: &mut Engine, s: &mut State) -> bool {
             Err(mpsc::TryRecvError::Disconnected) => {
                 s.export.status = Status::Failed("The export stopped.".into());
                 s.export_progress = None;
+                // (the stages still to come go too)
+                next_pass(e, s);
             }
             Err(mpsc::TryRecvError::Empty) => e.exporter.each = Some(r),
         }
@@ -1182,6 +1159,53 @@ fn next_pass(e: &mut Engine, s: &mut State) {
             s.export.pass_base = None;
         }
     }
+}
+
+/// A file a frame or a sequence a layer: written one at a time ([`each`]).
+fn each_kind(x: &ExportUi) -> Option<each::Kind> {
+    match (x.format, x.files) {
+        (Format::Psd, _) => Some(each::Kind::Psd),
+        (Format::Png, Files::PerLayer) => Some(each::Kind::Layers),
+        _ => None,
+    }
+}
+
+/// The scenes a scene-wide export takes (the open one, or every one).
+fn export_scenes(s: &State) -> Vec<usize> {
+    if s.export.scope == 2 {
+        (0..s.cuts.scenes.len()).collect()
+    } else {
+        vec![s.cuts.scene]
+    }
+}
+
+/// The output frames the dialog's choices export, at the project's rate: the cut (or its
+/// loop range), the scene or every scene with the transitions between cuts (`plain`: none,
+/// as the files written one at a time have none).
+pub fn out_frames_of(s: &State, plain: bool) -> Vec<cuts::OutFrame> {
+    let x = &s.export;
+    if matches!(x.scope, 1 | 2) {
+        let cs: Vec<(usize, usize, u32, u32)> = export_scenes(s)
+            .iter()
+            .flat_map(|&si| cuts::scene_cuts(s, si))
+            .collect();
+        let transition = |a, b| (!plain).then(|| cuts::transition_of(s, a, b)).flatten();
+        return cuts::out_frames(&cs, &transition, s.fps.max(1));
+    }
+    let (first, last) = range(s, x.loop_only);
+    let (si, ci) = (s.cuts.scene, s.cuts.cut);
+    (first..=last)
+        .map(|f| cuts::OutFrame::plain((si, ci, f)))
+        .collect()
+}
+
+/// How many frames the dialog's choices export (at its frame rate).
+pub fn frame_count(s: &State) -> u32 {
+    let out = out_frames_of(s, each_kind(&s.export).is_some());
+    if s.export.fps == 0 || s.export.fps == s.fps {
+        return out.len() as u32;
+    }
+    resampled(&out, s.fps.max(1), s.export.fps).len() as u32
 }
 
 /// Output frames at another frame rate (`to`; 0: as they are), each cut's run of frames

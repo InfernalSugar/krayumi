@@ -85,7 +85,7 @@ pub enum Source {
 }
 
 impl Source {
-    fn pixels(self, pool: Option<&rayon::ThreadPool>) -> Option<DrawingCopy> {
+    pub(super) fn pixels(self, pool: Option<&rayon::ThreadPool>) -> Option<DrawingCopy> {
         match self {
             Source::Copy(c) => c,
             Source::Kept(j) => {
