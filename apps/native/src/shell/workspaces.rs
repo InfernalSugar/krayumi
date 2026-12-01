@@ -67,7 +67,7 @@ fn keep(s: &mut State, i: usize) {
         .into_iter()
         .filter(|t| !s.tools.hidden.contains(t))
         .collect();
-    let layout = s.settings.layout.clone();
+    let layout = s.settings.layout;
     let w = &mut s.settings.workspaces[i];
     w.layout = layout;
     w.tab = s.panel_tab[base.index()];
@@ -83,7 +83,7 @@ fn load(s: &mut State, i: usize) {
     let w = s.settings.workspaces[i].clone();
     let base = base_of(&w);
     s.workspace = base;
-    s.settings.layout = w.layout.clone();
+    s.settings.layout = w.layout;
     s.panel_tab[base.index()] = w.tab;
     s.tools.hidden.clear();
     s.tools.rail =

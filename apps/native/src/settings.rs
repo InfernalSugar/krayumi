@@ -488,7 +488,7 @@ impl WorkspaceDef {
                     .map(|w| WorkspaceDef {
                         base: d.base.clone(),
                         name: clean_name(&w.name, &d.name),
-                        layout: w.layout.clone().clean(),
+                        layout: w.layout.clean(),
                         ..w.clone()
                     })
                     .unwrap_or(d)
@@ -511,7 +511,7 @@ impl WorkspaceDef {
                 id,
                 name: clean_name(&w.name, "Workspace"),
                 base,
-                layout: w.layout.clone().clean(),
+                layout: w.layout.clean(),
                 tab: w.tab,
                 tools: w.tools.clone(),
             });
