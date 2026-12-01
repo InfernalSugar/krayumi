@@ -218,6 +218,9 @@ pub struct Engine {
     pub strokelog: strokelog::StrokeLog,
     /// the timelapse: a picture after every change
     pub timelapse: timelapse::Timelapse,
+    /// the project's file opened for the timelapse player's pictures (read once, not per
+    /// picture)
+    pub(crate) timelapse_file: Option<crate::shell::player_ui::FileReader>,
     /// a film of the drawing being made
     pub film: film::FilmJob,
     /// the stroke kept to a guide: the ruler's line or a drawing assist direction
@@ -321,6 +324,7 @@ impl Engine {
             importing: Default::default(),
             strokelog: Default::default(),
             timelapse: Default::default(),
+            timelapse_file: None,
             film: Default::default(),
             keep: Keep::Free,
             files: files::Files::default(),
