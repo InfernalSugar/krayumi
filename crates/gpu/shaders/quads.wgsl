@@ -9,11 +9,13 @@
 //           shows canvas pixels as squares; params.z = 1 shows the second picture (2 + a:
 //           it at opacity a). The pictures are straight RGBA. params.y's other bits are
 //           how it looks (only how it shows): bits 1–2 grey (1), notan in 2 tones (2) or
-//           3 (3); bit 3 squint (blurred)
+//           3 (3); bit 3 squint (blurred); for the canvas or the second picture (the
+//           pixels being moved, so they look as the canvas does)
 //   kind 5: as kind 4 through a projective map (a distorted or warped piece of the second
 //           picture): canvas = (a·x + b·y + tx, c·x + d·y + ty) / (g·x + h·y + i), with
 //           g h i in clip.xyz (it isn't clipped), and only canvas pixels inside fill's
-//           (x0, y0, x1, y1) shown (nothing outside: a warp's cells meet edge to edge)
+//           (x0, y0, x1, y1) shown (nothing outside: a warp's cells meet edge to edge);
+//           params.y the flags as kind 4's
 //   kind 6: a line from (uv.x, uv.y) to (uv.z, uv.w), params.x wide, in the fill colour,
 //           its edges smoothed (the quad covers its bounds)
 // Colours are premultiplied; blending is "over".
@@ -94,9 +96,11 @@ fn looked(rgb: vec3<f32>, look: u32) -> vec3<f32> {
     return vec3<f32>(v);
 }
 
-// The canvas at `c` (canvas pixels) blurred over about `r` canvas pixels: a middle tap and
-// two rings, weighted as a Gaussian, mixed premultiplied (see-through parts don't darken).
-fn squinted(c: vec2<f32>, size: vec2<f32>, r: f32) -> vec4<f32> {
+// The picture `tex` at `c` (its pixels) blurred over about `r` of its pixels: a middle tap
+// and two rings, weighted as a Gaussian, mixed premultiplied (see-through parts don't
+// darken). Each tap is `looked` first (look 0: as it is), as the current app's CSS filter
+// list makes it grey or notan, then blurs it.
+fn squinted(tex: texture_2d<f32>, c: vec2<f32>, size: vec2<f32>, r: f32, look: u32) -> vec4<f32> {
     var sum = vec4<f32>(0.0);
     var weight = 0.0;
     for (var ring = 0; ring < 3; ring = ring + 1) {
@@ -106,7 +110,10 @@ fn squinted(c: vec2<f32>, size: vec2<f32>, r: f32) -> vec4<f32> {
         for (var k = 0; k < n; k = k + 1) {
             let a = f32(k) / f32(n) * 6.2831853 + f32(ring) * 0.39;
             let p = c + vec2<f32>(cos(a), sin(a)) * rr;
-            let t = textureSampleLevel(canvas, samp, clamp(p, vec2<f32>(0.0), size) / size, 0.0);
+            var t = textureSampleLevel(tex, samp, clamp(p, vec2<f32>(0.0), size) / size, 0.0);
+            if (look != 0u) {
+                t = vec4<f32>(looked(t.rgb, look), t.a);
+            }
             sum = sum + vec4<f32>(t.rgb * t.a, t.a) * w;
             weight = weight + w;
         }
@@ -135,11 +142,23 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
             discard;
         }
         let size = i.map_t.zw;
+        // params.y: the flags as kind 4's
+        let flags = u32(i.params.y + 0.5);
+        let look = (flags >> 1u) & 3u;
         var t: vec4<f32>;
-        if (i.params.y == 1.0) {
-            t = textureLoad(second, vec2<i32>(floor(c)), 0);
+        if ((flags & 8u) != 0u) {
+            // squint: about 6 frame pixels, in its pixels where this one is
+            let dx = vec2<f32>(i.map.x - c.x * i.clip.x, i.map.z - c.y * i.clip.x) / q;
+            t = squinted(second, c, size, 6.0 * length(dx), look);
         } else {
-            t = textureSampleLevel(second, samp, c / size, 0.0);
+            if ((flags & 1u) == 1u) {
+                t = textureLoad(second, vec2<i32>(floor(c)), 0);
+            } else {
+                t = textureSampleLevel(second, samp, c / size, 0.0);
+            }
+            if (look != 0u) {
+                t = vec4<f32>(looked(t.rgb, look), t.a);
+            }
         }
         return vec4<f32>(t.rgb * t.a, t.a);
     }
@@ -170,23 +189,29 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         let flags = u32(i.params.y + 0.5);
         let sharp = (flags & 1u) == 1u;
         let look = (flags >> 1u) & 3u;
-        if ((flags & 8u) != 0u && i.params.z < 1.0) {
+        if ((flags & 8u) != 0u) {
             // squint: blurred (about 6 frame pixels), so only the big shapes show
-            let k = length(vec2<f32>(i.map.x, i.map.z));
-            t = squinted(c, size, 6.0 * k);
-        } else if (i.params.z >= 1.0) {
-            if (sharp) {
-                t = textureLoad(second, vec2<i32>(floor(c)), 0);
+            let r = 6.0 * length(vec2<f32>(i.map.x, i.map.z));
+            if (i.params.z >= 1.0) {
+                t = squinted(second, c, size, r, look);
             } else {
-                t = textureSampleLevel(second, samp, c / size, 0.0);
+                t = squinted(canvas, c, size, r, look);
             }
-        } else if (sharp) {
-            t = textureLoad(canvas, vec2<i32>(floor(c)), 0);
         } else {
-            t = textureSampleLevel(canvas, samp, c / size, 0.0);
-        }
-        if (look != 0u && i.params.z < 1.0) {
-            t = vec4<f32>(looked(t.rgb, look), t.a);
+            if (i.params.z >= 1.0) {
+                if (sharp) {
+                    t = textureLoad(second, vec2<i32>(floor(c)), 0);
+                } else {
+                    t = textureSampleLevel(second, samp, c / size, 0.0);
+                }
+            } else if (sharp) {
+                t = textureLoad(canvas, vec2<i32>(floor(c)), 0);
+            } else {
+                t = textureSampleLevel(canvas, samp, c / size, 0.0);
+            }
+            if (look != 0u) {
+                t = vec4<f32>(looked(t.rgb, look), t.a);
+            }
         }
         return vec4<f32>(t.rgb * t.a, t.a) * cover * fade;
     }
