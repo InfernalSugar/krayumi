@@ -949,6 +949,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let (mut dirty, mut canvas_dirty) = (true, false);
     // what a held button or pen is doing; Space and Shift held
     let mut drag = Drag::None;
+    // the pen's side buttons as last read (a press while hovering opens the quick ring; let
+    // go away from its middle, it picks what's there)
+    let mut pen_buttons = 0u32;
+    let mut ring_by_button: Option<(f32, f32)> = None;
     // the touch screen's fingers
     let mut touches = touch::Touches::default();
     let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
@@ -1375,6 +1379,30 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             } else {
                                 ((0.0, 0.0), 0.5)
                             };
+                            // the side buttons while hovering: a press opens the quick ring at
+                            // the pen (over the canvas); let go after moving out to a button
+                            // or a brush, that's picked (a flick), else the ring stays to tap
+                            let newly = p.buttons & !pen_buttons;
+                            let let_go = pen_buttons & !p.buttons;
+                            pen_buttons = p.buttons;
+                            if matches!(p.phase, PenPhase::Hover | PenPhase::Enter) {
+                                let (fx, fy) = (x as f32, y as f32);
+                                if newly & 3 != 0 && cr.contains(fx, fy) && !ui.overlay_open() {
+                                    ui.pointer_moved(fx, fy);
+                                    ui.pointer_context();
+                                    ring_by_button = Some((fx, fy));
+                                    dirty = true;
+                                } else if let_go & 3 != 0
+                                    && let Some(o) = ring_by_button.take()
+                                    && (fx - o.0).hypot(fy - o.1) > 40.0
+                                {
+                                    s.ring_flick = Some((fx, fy));
+                                    dirty = true;
+                                }
+                            }
+                            if p.phase == PenPhase::Leave {
+                                ring_by_button = None;
+                            }
                             let down = p.phase == PenPhase::Down && p.buttons == 0;
                             if down
                                 && ctrl

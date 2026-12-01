@@ -1208,7 +1208,7 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         Tool::Text => 600.0,
         _ => 300.0,
     };
-    f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
+    f.popup_fit(SETTINGS, x, y, w, h, 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
         let tl = &mut s.tooling;
@@ -1722,7 +1722,7 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
 /// Liquify's size and strength (the current app's ranges).
 fn liquify_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let w = 300.0;
-    f.popup_at(SETTINGS, Rect::new(x, y, w, 190.0), 22.0, 16.0, 1.0, |f| {
+    f.popup_fit(SETTINGS, x, y, w, 190.0, 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
         let label = |f: &mut Frame, text: &str, value: &str| {
@@ -1761,7 +1761,7 @@ fn transform_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     use crate::shell::view::MoveShape;
     let w = 300.0;
     let shape = s.tooling.transform.map(|b| b.shape);
-    f.popup_at(SETTINGS, Rect::new(x, y, w, 430.0), 22.0, 16.0, 1.0, |f| {
+    f.popup_fit(SETTINGS, x, y, w, 430.0, 22.0, 16.0, 1.0, |f| {
         f.heading("Transform");
         let push = |s: &mut State, a: &str| s.actions.push(Action::Other(a.into()));
         for (name, label, kind) in [
@@ -1818,7 +1818,7 @@ fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let w = 320.0;
     let wand = s.tool == Tool::Wand;
     let h = if wand { 516.0 } else { 426.0 };
-    f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
+    f.popup_fit(SETTINGS, x, y, w, h, 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
         let label = |f: &mut Frame, text: &str, value: &str| {

@@ -398,15 +398,23 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                     sw.section = i;
                 }
             }
+            // About: a row as the sections are (its words where theirs start)
             let ar = Rect::new(nav.x, nav.bottom() - 44.0, nav.w, 44.0);
-            if kit::pill(
+            let res = f.interact(id("dialog/settings/about"), ar);
+            if res.hovered {
+                f.put(Quad::rect(ar.x, ar.y, ar.w, ar.h, well()).radius(14.0));
+            }
+            kit::put_line(
                 f,
-                "dialog/settings/about",
-                ar,
                 "About Krayumi",
-                Kind::Ghost,
-                true,
-            ) {
+                ar.x + 16.0,
+                ar.y + 12.0,
+                14.0,
+                t.ink,
+                600,
+                None,
+            );
+            if res.clicked {
                 about = true;
             }
             let body = Rect::new(nav.right() + 28.0, area.y, area.w - nav.w - 28.0, area.h);

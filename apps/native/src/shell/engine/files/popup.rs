@@ -99,7 +99,15 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         .max(title_w + 56.0)
         .max(detail_w + 56.0)
         .clamp(440.0, r.w - 32.0);
-    let h = 168.0;
+    // (the title as drawn, wrapped to the card: a long project name takes two lines and the
+    // card grows, never past its edges)
+    let title_l = f.lay_out(
+        &q.title,
+        &Style::display(20.0, t.ink).weight(800),
+        Some(w - 48.0),
+    );
+    let detail_l = f.lay_out(&q.detail, &Style::body(t.text, t.ink), Some(w - 48.0));
+    let h = 24.0 + title_l.height + 8.0 + detail_l.height + 20.0 + 44.0 + 24.0;
     let card = Rect::new(r.x + (r.w - w) / 2.0, r.y + r.h * 0.3, w, h);
     let mut rects = Vec::new();
     let mut x = card.right() - 24.0;
@@ -111,8 +119,11 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     s.project.ask_buttons = rects.clone();
     let mut picked = None;
     f.popup_at(POPUP, card, 20.0, 24.0, 1.0, |f| {
-        f.heading(&q.title);
-        f.label(&q.detail);
+        let tr = f.alloc(0.0, title_l.height);
+        f.put_text(&title_l, tr.x, tr.y);
+        f.alloc(0.0, 0.0);
+        let dr = f.alloc(0.0, detail_l.height);
+        f.put_text(&detail_l, dr.x, dr.y);
         for (i, (text, action, kind)) in q.buttons.iter().enumerate() {
             if pill(f, &format!("{POPUP}/{i}"), rects[i], text, *kind) {
                 picked = Some(action.clone());

@@ -1086,12 +1086,12 @@ fn the_quick_rings_brush_type_picks_a_brush() {
     assert!(ids.len() > 2);
     // (beside the ring on its right; the list under the kind's row: 14 in, 32, a gap)
     let px = c.0 + ring::radius(n) + ring::BUTTON / 2.0 + 12.0;
-    let top = (c.1 - 210.0).max(8.0);
+    let top = (c.1 - 280.0).max(8.0);
     let before = sh.s.brush_id.clone();
     let third = ids[2].clone();
     assert_ne!(third, before);
     // the third row's middle
-    sh.click((px + 140.0, top + 14.0 + 32.0 + 8.0 + 2.0 * 32.0 + 16.0));
+    sh.click((px + 140.0, top + 14.0 + 32.0 + 8.0 + 2.0 * 60.0 + 30.0));
     let picked = sh.s.brush_id == third;
     assert!(picked, "a brush clicked is the brush");
     assert!(ids.contains(&sh.s.brush_id));
@@ -1622,4 +1622,33 @@ fn the_quick_rings_halo_size_ring_and_recent_brushes() {
     sh.click(ring::brush_at(c, 1));
     assert_eq!(sh.s.brush_id, "deevad-liner");
     assert!(!sh.ui.overlay_open(), "picked: the ring goes");
+}
+
+/// The pen's side button: held, the pen moved out to a button and the button let go
+/// (the shell sets `ring_flick` there), that button is picked; let go near the middle,
+/// nothing is and the ring stays.
+#[test]
+fn a_flick_with_the_pens_side_button_picks_from_the_quick_ring() {
+    use crate::shell::ring::{self, Spot};
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    let at = sh.screen((300.0, 300.0));
+    let spots = ring::spots(&sh.s);
+    let n = spots.len();
+    let c = ring::middle(Rect::new(0.0, 0.0, W, H), at, n);
+    sh.right_click(at);
+    // let go in the middle: nothing picked
+    sh.s.ring_flick = Some(c);
+    sh.pass();
+    assert!(sh.ui.overlay_open(), "the ring stays");
+    let i = spots
+        .iter()
+        .position(|s| *s == Spot::Tool(Tool::Eraser))
+        .unwrap();
+    sh.s.ring_flick = Some(ring::spot_at(c, i, n));
+    sh.pass();
+    sh.pass();
+    assert_eq!(sh.s.tool, Tool::Eraser, "flicked to the Eraser");
+    assert!(!sh.ui.overlay_open());
 }

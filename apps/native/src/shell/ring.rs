@@ -285,6 +285,7 @@ pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
     use crate::shell::engine::brushes as br;
     use crate::shell::tools::{hsv_to_rgb, rgb_to_hsv};
     let Some(at) = f.open_at(RING) else {
+        s.ring_flick = None;
         return;
     };
     let t = f.theme();
@@ -349,6 +350,12 @@ pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
         }
         if res.clicked && dragging == 0.0 {
             picked = part_at(c, (p.x, p.y), n);
+        }
+        // the pen's side button let go out on a button or a brush: that's picked
+        if let Some(q) = s.ring_flick.take()
+            && let Some(part @ (Part::Button(_) | Part::Brush(_))) = part_at(c, q, n)
+        {
+            picked = Some(part);
         }
 
         // the halo: every hue round, the colour's marked
@@ -613,13 +620,13 @@ pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
     f.again_at(std::time::Instant::now());
 }
 
-const BRUSHES_W: f32 = 280.0;
-const BRUSHES_H: f32 = 420.0;
+const BRUSHES_W: f32 = 360.0;
+const BRUSHES_H: f32 = 560.0;
 
 /// "Brush type"'s pop-up, while it's up: the kind of brushes (‹ ›: the next kind), then
 /// their names; a click paints with one and puts it away.
 pub fn brushes(f: &mut Frame, s: &mut State) {
-    use crate::shell::engine::brushes as br;
+    use crate::shell::engine::brushes::{self as br, preview};
     let Some((x, y)) = f.open_at(BRUSHES) else {
         return;
     };
@@ -784,12 +791,18 @@ pub fn brushes(f: &mut Frame, s: &mut State) {
                 f.put_text(&l, r.x, r.y);
                 return;
             }
-            let rh = 32.0;
+            // each brush: its stroke (the library's picture) and its name
+            let rh = 60.0;
             let content = ids.len() as f32 * rh;
+            let mut waiting = false;
             f.scroll_area(&format!("{BRUSHES}/list"), rest, content, |f| {
                 let area = f.alloc(0.0, content);
                 for (i, bid) in ids.iter().enumerate() {
                     let r = Rect::new(area.x, area.y + i as f32 * rh, area.w, rh);
+                    // (only what's in view asks for its picture)
+                    if r.bottom() < area.y - 600.0 {
+                        continue;
+                    }
                     let res = f.interact(id(&format!("{BRUSHES}/b/{bid}")), r);
                     let on = bid.as_str() == s.paint_brush();
                     let (bg, fg) = if on {
@@ -799,18 +812,38 @@ pub fn brushes(f: &mut Frame, s: &mut State) {
                     } else {
                         ([0.0; 4], t.ink)
                     };
-                    f.put(Quad::rect(r.x, r.y + 1.0, r.w, r.h - 2.0, bg).radius(9.0));
+                    f.put(Quad::rect(r.x, r.y + 2.0, r.w, r.h - 4.0, bg).radius(12.0));
+                    let pr = Rect::new(r.x + 6.0, r.y + 6.0, 48.0, 48.0);
+                    f.put(Quad::rect(pr.x, pr.y, pr.w, pr.h, [1.0, 1.0, 1.0, 1.0]).radius(10.0));
+                    match preview::get(bid) {
+                        Some(px) => {
+                            let key = format!(
+                                "brush/{bid}@{}",
+                                if br::is_custom(bid) {
+                                    br::mine::generation()
+                                } else {
+                                    0
+                                }
+                            );
+                            f.picture_kept(&key, preview::SIDE, preview::SIDE, &px, pr.inset(2.0));
+                        }
+                        None => waiting = true,
+                    }
                     let l = f.lay_out(
                         &br::name(bid),
-                        &Style::body(13.0, fg).weight(600),
-                        Some(r.w - 20.0),
+                        &Style::body(14.0, fg).weight(600),
+                        Some(r.w - 80.0),
                     );
-                    f.put_text(&l, r.x + 10.0, r.y + (r.h - l.height) / 2.0);
+                    f.put_text(&l, pr.right() + 12.0, r.y + (r.h - l.height) / 2.0);
                     if res.clicked {
                         picked = Some(bid.clone());
                     }
                 }
             });
+            if waiting || preview::pending() {
+                // (pictures come off their thread: look again soon)
+                f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(40));
+            }
         },
     );
     if let Some(b) = picked {

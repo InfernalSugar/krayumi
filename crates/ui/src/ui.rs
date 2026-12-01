@@ -1168,7 +1168,14 @@ impl Frame<'_> {
 
     /// Segmented tabs; clicking one picks it.
     pub fn tabs(&mut self, name: &str, items: &[&str], picked: &mut usize) -> Response {
-        self.tabs_within(name, items, picked, f32::MAX)
+        // (never wider than the room it's in: a pop-up's tabs stay inside it)
+        let room = self.remaining().w;
+        self.tabs_within(
+            name,
+            items,
+            picked,
+            if room >= 60.0 { room } else { f32::MAX },
+        )
     }
 
     /// [`Frame::tabs`] at most `max_w` wide: the room round each name shrinks, then the
@@ -1757,6 +1764,40 @@ impl Frame<'_> {
 
     /// A pop-up card at `rect` (logical) if `name` is open, with the corners, padding and
     /// border given (a border of 0: none). Its content goes in a column.
+    /// [`Frame::popup_at`] as tall as what `build` puts in it (as the last pass measured it,
+    /// `first_h` until then), kept inside the window: nothing it holds is left outside.
+    #[allow(clippy::too_many_arguments)]
+    pub fn popup_fit(
+        &mut self,
+        name: &str,
+        x: f32,
+        y: f32,
+        w: f32,
+        first_h: f32,
+        radius: f32,
+        pad: f32,
+        border: f32,
+        build: impl FnOnce(&mut Self),
+    ) {
+        let key = format!("{name}/fit");
+        let win = self.areas[0].rect;
+        let h = (self.value(&key, first_h - 2.0 * pad) + 2.0 * pad).min(win.h - 16.0);
+        let y = y.min(win.bottom() - h - 8.0).max(win.y + 8.0);
+        let x = x.min(win.right() - w - 8.0).max(win.x + 8.0);
+        let mut used = None;
+        self.popup_at(name, Rect::new(x, y, w, h), radius, pad, border, |f| {
+            let top = f.alloc(0.0, 0.0).y;
+            build(f);
+            used = Some((f.alloc(0.0, 0.0).y - top).max(40.0));
+        });
+        if let Some(u) = used {
+            if (self.value(&key, u) - u).abs() > 0.5 {
+                self.again_at(Instant::now());
+            }
+            self.set_value(&key, u);
+        }
+    }
+
     pub fn popup_at(
         &mut self,
         name: &str,

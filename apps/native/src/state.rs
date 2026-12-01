@@ -192,6 +192,8 @@ pub struct State {
     /// what the interface shows over the drawing this pass (the pill, …): a press there is
     /// the interface's, not the tool's
     pub canvas_ui: Vec<krayumi_ui::ui::Rect>,
+    /// the pen's side button let go over the quick ring (where): it picks what's there
+    pub ring_flick: Option<(f32, f32)>,
     pub tool: Tool,
     /// the current colour (straight RGBA) and its name
     pub colour: [f32; 4],
@@ -407,6 +409,7 @@ impl State {
         State {
             workspace: Workspace::Animate,
             canvas_ui: Vec::new(),
+            ring_flick: None,
             tool: Tool::Brush,
             colour: hex(0x16161A),
             colour_name: "Ink".into(),
