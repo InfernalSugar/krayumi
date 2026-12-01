@@ -20,6 +20,13 @@ use krayumi_gpu::{Quad, Renderer2d};
 use crate::text::{Laid, Style, Text};
 use crate::theme::{Theme, alpha, hex};
 
+/// Whether `b` (x0 y0 x1 y1) lies inside `r`, give or take a pixel and a half (glyphs'
+/// edges).
+fn holds(r: Rect, b: [f32; 4]) -> bool {
+    let e = 1.5;
+    b[0] >= r.x - e && b[1] >= r.y - e && b[2] <= r.right() + e && b[3] <= r.bottom() + e
+}
+
 /// A widget's id, from its name.
 pub type Id = u64;
 
@@ -199,6 +206,10 @@ pub struct Ui {
     pub fonts_joined: Option<Instant>,
     /// the little notes that show when the pointer rests on a button (off: none show)
     pub tooltips: bool,
+    /// checks (on: what a pop-up, a menu or an overlay draws outside itself is noted in
+    /// `spills`)
+    pub spill_check: bool,
+    pub spills: Vec<String>,
 }
 
 impl Default for Ui {
@@ -237,6 +248,8 @@ impl Ui {
             now: Instant::now(),
             fonts_joined: None,
             tooltips: true,
+            spill_check: false,
+            spills: Vec::new(),
         }
     }
 
@@ -297,6 +310,11 @@ impl Ui {
 
     /// Is (x, y) (logical) on something drawn above everything in the last pass (a card
     /// over the canvas): the pointer there is the interface's.
+    /// Where overlays were in the last pass (logical), for checks.
+    pub fn overlay_rects(&self) -> &[Rect] {
+        &self.blocking
+    }
+
     pub fn over_overlay(&self, x: f32, y: f32) -> bool {
         self.blocking.iter().any(|b| b.contains(x, y))
     }
@@ -394,6 +412,17 @@ impl Ui {
             hovered_any,
             ..
         } = f;
+        if self.spill_check {
+            let sc = self.scale;
+            for q in &overlay {
+                let Some(b) = q.shown_bounds() else { continue };
+                let b = [b[0] / sc, b[1] / sc, b[2] / sc, b[3] / sc];
+                if !blocking.iter().any(|r| holds(*r, b)) {
+                    self.spills
+                        .push(format!("overlay drawn outside every pop-up: {b:?}"));
+                }
+            }
+        }
         quads.extend(overlay);
         // a press outside every overlay closes what was open (and that press reaches nothing)
         let p = self.pointer;
@@ -1682,6 +1711,7 @@ impl Frame<'_> {
                 Quad::rect(rect.right() - 9.0, by, 4.0, bar_h, alpha(t.on_dark, 0.35)).radius(2.0),
             );
         }
+        self.check_spill(name, rect, items_from, self.blocking.len());
         // the open item's choices, beside the menu (the other side where there's no room)
         if let Some((i, row)) = sub_at
             && let Item::Sub { text, choices, .. } = &m.items[i]
@@ -1832,8 +1862,36 @@ impl Frame<'_> {
             card
         });
         let inner = rect.inset(pad);
+        let (from, blocks_from) = (self.overlay.len(), self.blocking.len());
         self.within(inner, Dir::Column, t.gap * 1.5, build);
+        self.check_spill(name, rect, from, blocks_from);
+        if pad >= 12.0 {
+            let mark = self.ui.spills.len();
+            self.check_spill(name, rect.inset(pad * 0.5), from, blocks_from);
+            for m in &mut self.ui.spills[mark..] {
+                m.insert_str(0, "(padding) ");
+            }
+        }
         self.in_overlay = was;
+    }
+
+    /// Checks (with [`Ui::spill_check`]): what was drawn in the overlay since `from` shows
+    /// only inside `rect`, or inside what opened over it since `blocks_from`.
+    fn check_spill(&mut self, name: &str, rect: Rect, from: usize, blocks_from: usize) {
+        if !self.ui.spill_check {
+            return;
+        }
+        let sc = self.s();
+        let nested = &self.blocking[blocks_from.min(self.blocking.len())..];
+        let mut out = Vec::new();
+        for q in &self.overlay[from..] {
+            let Some(b) = q.shown_bounds() else { continue };
+            let b = [b[0] / sc, b[1] / sc, b[2] / sc, b[3] / sc];
+            if !holds(rect, b) && !nested.iter().any(|r| holds(*r, b)) {
+                out.push(format!("{name} {rect:?} draws outside it: {b:?}"));
+            }
+        }
+        self.ui.spills.extend(out);
     }
 
     /// A pop-up card under `anchor` (logical), `w` × `h`, if `name` is open.
@@ -1860,7 +1918,9 @@ impl Frame<'_> {
         );
         self.put(Quad::rect(rect.x, rect.y, w, h, t.card).radius(t.card_radius));
         let inner = rect.inset(t.pad);
+        let (from, blocks_from) = (self.overlay.len(), self.blocking.len());
         self.within(inner, Dir::Column, t.gap * 1.5, build);
+        self.check_spill(name, rect, from, blocks_from);
         self.in_overlay = was;
     }
 

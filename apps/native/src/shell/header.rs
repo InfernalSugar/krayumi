@@ -256,15 +256,38 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     };
     f.put(Quad::rect(l.mark.x, l.mark.y, 44.0, 44.0, coral).radius(14.0));
     f.icon(PENCIL, l.mark.x + 12.0, l.mark.y + 12.0, 20.0, t.on_coral);
-    let title = f.lay_out(
+    // (a long name is cut short with …: File, View, the workspace tabs and the buttons on
+    // the right keep their room)
+    let taken = {
+        let w = |f: &mut Frame, text: &str| f.lay_out(text, &label(t.ink), None).width;
+        let tabs: f32 = s
+            .settings
+            .workspaces
+            .iter()
+            .take(crate::settings::MAX_WORKSPACES)
+            .map(|d| w(f, &d.name) + 32.0 + 4.0)
+            .sum::<f32>()
+            + 8.0;
+        let together = match &s.together.info {
+            Some(i) => format!("Together · {}", i.members.len()),
+            None => "Draw together".to_string(),
+        };
+        let right = 2.0 * (44.0 + 8.0) + w(f, &together) + 32.0 + 8.0 + w(f, "Export") + 36.0;
+        let file_view = w(f, "File") + w(f, "View") + 2.0 * 28.0 + 4.0 + 24.0;
+        56.0 + file_view + tabs + right + 2.0 * 24.0
+    };
+    let title_max = (r.w - taken).clamp(120.0, 360.0);
+    let title = fit(
+        f,
         &s.header.title,
         &Style::display(20.0, t.ink).weight(800),
-        None,
+        title_max,
     );
-    let sub = f.lay_out(
+    let sub = fit(
+        f,
         &s.header.subtitle,
         &Style::body(12.0, subtle()).weight(600),
-        None,
+        title_max,
     );
     let tx = l.mark.right() + 12.0;
     let th = title.height + sub.height;

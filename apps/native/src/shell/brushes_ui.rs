@@ -233,17 +233,33 @@ pub fn library(f: &mut Frame, body: Rect, grid_bottom: f32, s: &mut State) {
         .height
             + 6.0
     };
+    // New, Edit…, Texture…, Import…: in a row of four, or two rows of two where the four
+    // don't fit (a narrow panel): no word runs into the next
+    let gap = 6.0;
+    let w4 = (body.w - 3.0 * gap) / 4.0;
+    let widest = ["New", "Edit…", "Texture…", "Import…", "Reading…"]
+        .iter()
+        .map(|l| crate::shell::kit::pill_width(f, l) - 36.0 + 12.0)
+        .fold(0.0f32, f32::max);
+    let two_rows = widest > w4;
+    let buttons_h = if two_rows { 2.0 * ih + gap } else { ih };
     let grid = Rect::new(
         body.x,
         y,
         body.w,
-        (grid_bottom - y - ih - 8.0 - note_h).max(0.0),
+        (grid_bottom - y - buttons_h - 8.0 - note_h).max(0.0),
     );
     grid_of(f, grid, s);
-    let row = Rect::new(body.x, grid.bottom() + 8.0, body.w, ih);
-    let gap = 6.0;
-    let w4 = (row.w - 3.0 * gap) / 4.0;
-    let cell = |i: f32| Rect::new(row.x + i * (w4 + gap), row.y, w4, ih);
+    let row = Rect::new(body.x, grid.bottom() + 8.0, body.w, buttons_h);
+    let cell = |i: f32| {
+        if two_rows {
+            let w2 = (row.w - gap) / 2.0;
+            let (c, r) = (i % 2.0, (i / 2.0).floor());
+            Rect::new(row.x + c * (w2 + gap), row.y + r * (ih + gap), w2, ih)
+        } else {
+            Rect::new(row.x + i * (w4 + gap), row.y, w4, ih)
+        }
+    };
     if crate::shell::kit::pill(f, "panel/brush-new", cell(0.0), "New", Kind::Ghost, true) {
         s.panel.picker.creator = Some(crate::shell::creator::Creator::new(None));
     }

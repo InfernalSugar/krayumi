@@ -481,6 +481,8 @@ fn strip(f: &mut Frame, r: Rect, s: &mut State) {
 thread_local! {
     /// Whether this run of the strip draws (the second) or only takes the input (the first).
     static DRAW: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    /// Where presses reach (the rows in view, while the grid's rows scroll), if limited.
+    static REACH: std::cell::Cell<Option<Rect>> = const { std::cell::Cell::new(None) };
 }
 
 fn drawing() -> bool {
@@ -514,6 +516,14 @@ fn tooltip(f: &mut Frame, owner: u64, label: &str, r: Rect) {
 /// A widget's response: clicks count in the input run only (the drawing run sees the same
 /// pointer, and mustn't act twice).
 fn act(f: &mut Frame, owner: u64, r: Rect) -> Response {
+    let r = match REACH.get() {
+        Some(c) => {
+            let (x0, y0) = (r.x.max(c.x), r.y.max(c.y));
+            let (x1, y1) = (r.right().min(c.right()), r.bottom().min(c.bottom()));
+            Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
+        }
+        None => r,
+    };
     let mut res = f.interact(owner, r);
     if drawing() {
         res.clicked = false;
@@ -1169,6 +1179,26 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     put(f, Quad::rect(g.x, g.y, g.w, g.h, GRID).radius(12.0));
     let rows = s.layers.len() + s.sound.clips.len().max(1);
     let rh = ((g.h - RULER_H) / rows as f32).clamp(20.0, 31.0);
+    // (more rows than the room shows: the names' column scrolls them, and they're clipped
+    // to the grid; nothing runs past it into the bar under it)
+    let body = Rect::new(g.x, g.y + RULER_H, g.w, (g.h - RULER_H).max(0.0));
+    let max_y = (rows as f32 * rh + 2.0 - body.h).max(0.0);
+    let mut oy = f.value("strips/rows/scroll", 0.0);
+    {
+        let p = f.pointer();
+        let names = Rect::new(g.x, body.y, NAMES_W, body.h);
+        if !drawing()
+            && max_y > 0.0
+            && p.scroll != 0.0
+            && p.inside
+            && names.contains(p.x, p.y)
+            && !f.is_open_any()
+        {
+            oy += p.scroll;
+        }
+    }
+    oy = oy.clamp(0.0, max_y);
+    f.set_value("strips/rows/scroll", oy);
     let cw = s.frame_width.clamp(ZOOM_MIN, ZOOM_MAX);
     let fx = g.x + NAMES_W;
     let fw = g.w - NAMES_W;
@@ -1287,9 +1317,11 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         s.actions.push(Action::NewLayer);
     }
 
-    // the rows: a layer each, then the sound
+    // the rows: a layer each, then the sound (moved up by the scroll; clipped to the grid)
+    let rows_from = f.here();
+    REACH.set(Some(body));
     for (li, layer) in s.layers.clone().iter().enumerate() {
-        let y = g.y + RULER_H + li as f32 * rh;
+        let y = g.y + RULER_H + li as f32 * rh - oy;
         put(f, Quad::rect(g.x, y, g.w, 1.0, GRID_LINE));
         let name_r = Rect::new(g.x, y + 1.0, NAMES_W, rh - 1.0);
         if li == s.active_layer {
@@ -1563,7 +1595,26 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     }
 
     // the sound: a row a clip
-    let y = sound_rows(f, s, g, rh, left, clip, (fx, cw));
+    let y = sound_rows(
+        f,
+        s,
+        Rect::new(g.x, g.y - oy, g.w, g.h),
+        rh,
+        left,
+        clip,
+        (fx, cw),
+    );
+    REACH.set(None);
+    f.clip_from(rows_from, body);
+    if max_y > 0.0 {
+        // the bar: how far down the rows are
+        let bar_h = (body.h * body.h / (body.h + max_y)).max(16.0);
+        let by = body.y + (body.h - bar_h) * oy / max_y;
+        put(
+            f,
+            Quad::rect(fx - 5.0, by, 3.0, bar_h, alpha(ON_DARK, 0.3)).radius(1.5),
+        );
+    }
     // the playhead, over the ruler and every row
     let ph = left + s.frame as f32 * cw;
     let bottom = (y + rh).min(g.bottom());

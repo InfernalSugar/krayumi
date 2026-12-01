@@ -214,20 +214,23 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             );
             let lr = f.alloc(0.0, 20.0);
             f.put_text(&l, lr.x, lr.y);
-            f.row(32.0, |f| {
-                for (label, key) in BARS {
-                    let v = match key {
-                        "options" => &mut w.layout.options,
-                        "context" => &mut w.layout.context,
-                        "bottom" => &mut w.layout.bottom,
-                        "dock" => &mut w.layout.dock,
-                        _ => &mut w.layout.rail,
-                    };
-                    if f.toggle(&format!("workspaces/bar/{key}"), label, v).changed {
-                        changed = true;
+            let labels: Vec<&str> = BARS.iter().map(|b| b.0).collect();
+            for range in toggle_rows(f, &labels) {
+                f.row(32.0, |f| {
+                    for &(label, key) in &BARS[range.clone()] {
+                        let v = match key {
+                            "options" => &mut w.layout.options,
+                            "context" => &mut w.layout.context,
+                            "bottom" => &mut w.layout.bottom,
+                            "dock" => &mut w.layout.dock,
+                            _ => &mut w.layout.rail,
+                        };
+                        if f.toggle(&format!("workspaces/bar/{key}"), label, v).changed {
+                            changed = true;
+                        }
                     }
-                }
-            });
+                });
+            }
             // its side panel's tab
             let tabs = super::panel::tabs_for(base);
             if !tabs.is_empty() {
@@ -265,7 +268,9 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 .copied()
                 .filter(|t| !matches!(t, crate::state::Tool::Hand | crate::state::Tool::Shape))
                 .collect();
-            for chunk in all.chunks(6) {
+            let labels: Vec<&str> = all.iter().map(|t| super::tools::tool_info(*t).0).collect();
+            for range in toggle_rows(f, &labels) {
+                let chunk = &all[range];
                 f.row(30.0, |f| {
                     for tool in chunk {
                         let id = tool_id(*tool);
@@ -590,4 +595,25 @@ mod tests {
             .collect();
         assert_eq!(WorkspaceDef::clean(&many).len(), MAX_WORKSPACES);
     }
+}
+
+/// Switches with their labels laid out in rows as wide as the room: which go on each row
+/// (none runs past the card's edge).
+fn toggle_rows(f: &mut Frame, labels: &[&str]) -> Vec<std::ops::Range<usize>> {
+    let t = f.theme();
+    let room = f.remaining().w;
+    let mut rows = Vec::new();
+    let (mut start, mut x) = (0, 0.0);
+    for (i, l) in labels.iter().enumerate() {
+        // (a switch is 44 wide, 10 from its label)
+        let w = 54.0 + f.lay_out(l, &Style::body(t.text, t.ink), None).width;
+        if i > start && x + w > room {
+            rows.push(start..i);
+            start = i;
+            x = 0.0;
+        }
+        x += w + t.gap;
+    }
+    rows.push(start..labels.len());
+    rows
 }

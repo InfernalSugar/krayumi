@@ -1652,3 +1652,106 @@ fn a_flick_with_the_pens_side_button_picks_from_the_quick_ring() {
     assert_eq!(sh.s.tool, Tool::Eraser, "flicked to the Eraser");
     assert!(!sh.ui.overlay_open());
 }
+
+/// Every window, every tool's settings and the menus of the header and the canvas, at a
+/// small and a common window size: nothing they hold is drawn outside their card (the
+/// toolkit notes what is, with `spill_check`).
+#[test]
+fn nothing_shows_outside_its_pop_up_or_window() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.ui.tooltips = false;
+    sh.ui.smooth_scroll = false;
+    sh.ui.spill_check = true;
+    fn fresh(sh: &mut Shell, ws: Workspace) {
+        for _ in 0..3 {
+            if sh.ui.overlay_open() {
+                sh.key("Escape", None, false, false);
+            }
+        }
+        let mut s = State::demo();
+        s.workspace = ws;
+        s.tool = crate::shell::tools::default_tool(ws);
+        s.project.unsaved = true;
+        sh.s = s;
+        sh.pass();
+        sh.s.view.reset(sh.canvas);
+        sh.pass();
+    }
+    fn look(sh: &mut Shell, what: &str, out: &mut Vec<String>) {
+        sh.pass();
+        sh.pass();
+        sh.ui.spills.clear();
+        sh.pass();
+        if let Some(x) = sh.ui.spills.first() {
+            out.push(format!("{what}: {x}"));
+        }
+    }
+    type Setup = fn(&mut State);
+    let windows: Vec<(&str, Setup)> = vec![
+        ("new", |s| {
+            s.dialogs.new_project.show(&s.settings.clone());
+            s.dialogs.new_project.custom = true;
+        }),
+        ("about", |s| s.dialogs.about.open = true),
+        ("project", crate::shell::dialogs::open_project_settings),
+        ("canvas", |s| {
+            let (a, b) = (s.view.doc_w, s.view.doc_h);
+            s.dialogs.canvas.show(a, b)
+        }),
+        ("workspaces", |s| s.dialogs.workspaces.open = true),
+        ("style", |s| s.dialogs.style.show(1, "Layer 1")),
+        ("cut", crate::shell::scenes_ui::open_cut_settings),
+        ("composer", crate::shell::compose_ui::open),
+        ("brush creator", |s| {
+            s.panel.picker.creator = Some(crate::shell::creator::Creator::new(Some("deevad-liner")))
+        }),
+        ("texture", |s| s.panel.picker.texture.open = true),
+        ("export", |s| s.export.open = true),
+        ("adjust", |s| s.adjust = Some(Default::default())),
+        ("frame delete", |s| s.strips.delete_ask = Some(1)),
+        ("quit", |s| {
+            s.project.name = "The fox and the lantern, scene 12, final".into();
+            s.actions.push(Action::File("Quit".into()))
+        }),
+    ];
+    let mut out = Vec::new();
+    for (w, h) in [(1280.0, 800.0), (1440.0, 900.0)] {
+        sh.size = (w, h);
+        for (name, set) in &windows {
+            fresh(&mut sh, Workspace::Draw);
+            set(&mut sh.s);
+            look(&mut sh, &format!("{w}×{h} {name}"), &mut out);
+        }
+        for i in 0..crate::shell::dialogs::SECTIONS.len() {
+            fresh(&mut sh, Workspace::Draw);
+            sh.s.dialogs.settings.open = true;
+            sh.s.dialogs.settings.section = i;
+            look(&mut sh, &format!("{w}×{h} settings {i}"), &mut out);
+        }
+        for ws in [Workspace::Draw, Workspace::Everything] {
+            for t in crate::shell::tools::ALL_TOOLS {
+                fresh(&mut sh, ws);
+                sh.s.tool = t;
+                sh.pass();
+                let (_, _, button) = crate::shell::canvas::pill_of(&sh.s);
+                sh.s.actions.push(Action::Other(button.into()));
+                look(&mut sh, &format!("{w}×{h} {ws:?} {t:?} settings"), &mut out);
+            }
+        }
+        // the header's menus, the quick ring and the canvas's menu
+        fresh(&mut sh, Workspace::Draw);
+        let lay = sh.s.header.layout;
+        let mid = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        for (name, at) in [("File", lay.file), ("View", lay.view)] {
+            sh.click(mid(at));
+            look(&mut sh, &format!("{w}×{h} {name} menu"), &mut out);
+            fresh(&mut sh, Workspace::Draw);
+        }
+        let c = mid(sh.canvas);
+        sh.canvas_menu(c);
+        look(&mut sh, &format!("{w}×{h} canvas menu"), &mut out);
+    }
+    assert!(out.is_empty(), "drawn outside:\n{}", out.join("\n"));
+}

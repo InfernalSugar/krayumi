@@ -103,6 +103,23 @@ impl Quad {
         self.rect
     }
 
+    /// What of it can show (its rectangle within its clip, x0 y0 x1 y1), None when nothing
+    /// (clipped away, or a shadow), for checks.
+    pub fn shown_bounds(&self) -> Option<[f32; 4]> {
+        if self.params[2] > 0.0 || (self.fill[3] <= 0.001 && self.border_color[3] <= 0.001) {
+            return None;
+        }
+        let r = self.rect;
+        let c = self.clip;
+        let b = [
+            r[0].max(c[0]),
+            r[1].max(c[1]),
+            (r[0] + r[2]).min(c[2]),
+            (r[1] + r[3]).min(c[3]),
+        ];
+        (b[2] - b[0] > 0.5 && b[3] - b[1] > 0.5).then_some(b)
+    }
+
     /// Its fill colour (premultiplied), for checks.
     pub fn fill_rgba(&self) -> [f32; 4] {
         self.fill

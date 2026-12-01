@@ -29,7 +29,13 @@ pub fn pill(f: &mut Frame, name: &str, rect: Rect, text: &str, kind: Kind, enabl
         (Kind::Primary, true) => t.on_coral,
         _ => t.ink,
     };
-    let laid = f.lay_out(text, &Style::body(t.text, fg).weight(600), None);
+    // (never wider than the pill: a word too long for it is cut short with …)
+    let laid = crate::shell::header::fit(
+        f,
+        text,
+        &Style::body(t.text, fg).weight(600),
+        (rect.w - 12.0).max(8.0),
+    );
     let res = f.interact(id(name), rect);
     let base = match kind {
         Kind::Primary if enabled => t.coral,
@@ -246,7 +252,16 @@ pub fn modal(
     }
     let t = f.theme();
     let w = size.0.min(win.w - 32.0).max(280.0);
-    let h = size.1.min(win.h - 32.0).max(200.0);
+    // (as tall as asked, or as its content measured at the last pass needs, within the
+    // window: what doesn't fit then scrolls inside it, never out past its edge)
+    let content_key = format!("{name}/content");
+    let content = f.value(&content_key, 0.0);
+    let need = 2.0 * 28.0 + 36.0 + t.gap * 1.5 + content;
+    let h = size
+        .1
+        .max(need)
+        .min(win.h - 32.0)
+        .max(200.0f32.min(win.h - 32.0));
     let card = Rect::new(
         win.x + (win.w - w) / 2.0,
         win.y + ((win.h - h) / 2.0).max(16.0),
@@ -278,7 +293,29 @@ pub fn modal(
         }
         f.icon("M6 6l12 12M18 6 6 18", x.x + 8.0, x.y + 8.0, 20.0, t.ink);
         close = res.clicked;
-        build(f);
+        let room = f.remaining();
+        let gap = t.gap * 1.5;
+        let mut used = 0.0;
+        if content > room.h + 0.5 {
+            // taller than the window: it scrolls, clipped to the card
+            f.scroll_area(&format!("{name}/scrolled"), room.h, content, |f| {
+                let r = f.remaining();
+                f.column_in(Rect::new(r.x, r.y, r.w - 4.0, r.h), gap, |f| {
+                    let y0 = f.remaining().y;
+                    build(f);
+                    used = (f.remaining().y - y0 - gap).max(0.0);
+                });
+            });
+        } else {
+            let y0 = room.y;
+            build(f);
+            used = (f.remaining().y - y0 - gap).max(0.0);
+        }
+        // (the next pass fits it, at once)
+        if (f.value(&content_key, used) - used).abs() > 0.5 {
+            f.set_value(&content_key, used);
+            f.again_at(std::time::Instant::now());
+        }
     });
     if close {
         *open = false;

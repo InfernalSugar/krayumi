@@ -40,8 +40,13 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let Some(mut ui) = s.adjust.clone() else {
         return;
     };
-    let h = height(&ui);
-    let rect = Rect::new(card.right() - W - 16.0, card.y + 70.0, W, h);
+    // (as tall as what it holds, as the last pass measured it: Apply / Cancel never peek
+    // out at its foot; up from its place where the window's foot is nearer)
+    let key = format!("adjust/content/{}", ui.kind);
+    let h = f.value(&key, height(&ui) - 2.0 * PAD) + 2.0 * PAD;
+    let win = f.window();
+    let y = (card.y + 70.0).min(win.bottom() - h - 8.0).max(win.y + 8.0);
+    let rect = Rect::new(card.right() - W - 16.0, y, W, h);
     let mut actions = Vec::new();
     let colour = s.colour;
     f.overlay(|f| {
@@ -64,7 +69,13 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 .border(1.0, t.line),
         );
         f.column_in(rect.inset(PAD), 10.0, |f| {
+            let y0 = f.remaining().y;
             body(f, &mut ui, colour, &mut actions);
+            let used = (f.remaining().y - y0 - 10.0).max(40.0);
+            if (f.value(&key, used) - used).abs() > 0.5 {
+                f.set_value(&key, used);
+                f.again_at(std::time::Instant::now());
+            }
         });
     });
     s.adjust = Some(ui);

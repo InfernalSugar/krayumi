@@ -1149,8 +1149,9 @@ fn brushes(f: &mut Frame, body: Rect, s: &mut State) {
     );
 }
 
-/// The least room the brush library takes (its search, a row of brushes, its buttons).
-const BRUSHES_LIBRARY_MIN: f32 = 200.0;
+/// The least room the brush library takes (its search, a row of brushes, its buttons: in
+/// two rows where a narrow panel has no room for four side by side).
+const BRUSHES_LIBRARY_MIN: f32 = 238.0;
 
 fn brushes_in(f: &mut Frame, body: Rect, s: &mut State) {
     use crate::shell::engine::brushes as br;
