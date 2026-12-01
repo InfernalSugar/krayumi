@@ -7,7 +7,7 @@ use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Rect, id};
 
 use crate::shell::engine::files;
-use crate::state::{Action, State, Workspace};
+use crate::state::{Action, State};
 
 // (the theme's colours: light or dark, as Settings says)
 fn disabled() -> [f32; 4] {
@@ -30,6 +30,7 @@ fn tablist() -> [f32; 4] {
 }
 
 /// The mark's pencil, Undo's and Redo's arrows.
+const WORKSPACE_MENU: &str = "header/workspaces";
 pub const PENCIL: &str = "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z";
 const UNDO: &str = "M9 14 4 9l5-5 M4 9h11a5 5 0 0 1 0 10h-3";
 const REDO: &str = "m15 14 5-5-5-5 M20 9H9a5 5 0 0 0 0 10h3";
@@ -110,8 +111,8 @@ pub struct HeaderLayout {
     pub file: Rect,
     pub view: Rect,
     pub tablist: Rect,
-    /// in [`Workspace::ALL`] order
-    pub tabs: [Rect; 4],
+    /// in Settings' order (the four the app comes with first, in [`Workspace::ALL`] order)
+    pub tabs: [Rect; crate::settings::MAX_WORKSPACES],
     pub undo: Rect,
     pub redo: Rect,
     pub together: Rect,
@@ -265,25 +266,49 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     }
 
     // ---- the workspace tabs, midway between the two (the design's space-between) ----
-    let widths: Vec<f32> = Workspace::ALL
+    // (the workspaces in Settings: the four the app comes with, then the person's own)
+    let defs: Vec<(String, String)> = s
+        .settings
+        .workspaces
         .iter()
-        .map(|w| f.lay_out(w.name(), &label(t.ink), None).width + 32.0)
+        .take(crate::settings::MAX_WORKSPACES)
+        .map(|w| (w.id.clone(), w.name.clone()))
         .collect();
-    let total = widths.iter().sum::<f32>() + 3.0 * 4.0 + 8.0;
+    let room = (l.undo.x - l.view.right() - 24.0).max(120.0);
+    let natural: Vec<f32> = defs
+        .iter()
+        .map(|(_, n)| f.lay_out(n, &label(t.ink), None).width + 32.0)
+        .collect();
+    let gaps = (defs.len().saturating_sub(1)) as f32 * 4.0 + 8.0;
+    // (more than fit: each narrower, its name cut)
+    let k = ((room - gaps) / natural.iter().sum::<f32>().max(1.0)).min(1.0);
+    let widths: Vec<f32> = natural.iter().map(|w| (w * k).max(44.0)).collect();
+    let total = widths.iter().sum::<f32>() + gaps;
     let free = (l.undo.x - l.view.right() - total).max(0.0);
     l.tablist = Rect::new(l.view.right() + free / 2.0, cy - 24.0, total, 48.0);
     let tl = l.tablist;
     f.put(Quad::rect(tl.x, tl.y, tl.w, tl.h, tablist()).radius(16.0));
+    // a right-click: Customise workspaces…
+    f.context_area(WORKSPACE_MENU, tl);
+    if f.menu(WORKSPACE_MENU, |m| {
+        m.item("Customise workspaces…", "");
+    })
+    .is_some()
+    {
+        s.dialogs.workspaces.open = true;
+    }
     let mut x = tl.x + 4.0;
-    for (i, w) in Workspace::ALL.into_iter().enumerate() {
+    l.tabs = [Rect::default(); crate::settings::MAX_WORKSPACES];
+    for (i, (wid, name)) in defs.iter().enumerate() {
         let tab = Rect::new(x, tl.y + 4.0, widths[i], 40.0);
         l.tabs[i] = tab;
         x += widths[i] + 4.0;
         let res = f.interact(id(&format!("header/tab/{i}")), tab);
         if res.clicked {
-            s.workspace = w;
+            crate::shell::workspaces::switch(s, wid);
         }
-        let (bg, fg) = if s.workspace == w {
+        let current = s.settings.workspace == *wid;
+        let (bg, fg) = if current {
             (t.ink, t.on_ink)
         } else if res.held {
             (alpha(t.card, 0.9), tab_off())
@@ -293,7 +318,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             (alpha(t.card, 0.0), tab_off())
         };
         f.put(Quad::rect(tab.x, tab.y, tab.w, tab.h, bg).radius(12.0));
-        let text = f.lay_out(w.name(), &label(fg), None);
+        let text = f.lay_out(name, &label(fg), Some(tab.w - 12.0));
         f.put_text(
             &text,
             tab.x + (tab.w - text.width) / 2.0,
@@ -594,6 +619,7 @@ pub(crate) mod harness {
 mod tests {
     use super::harness::Harness;
     use super::*;
+    use crate::state::Workspace;
 
     /// The y of a menu item's middle: the menu opens at `top`; padding 6, items 32 tall,
     /// separators 9 (the toolkit's menu).
@@ -619,7 +645,7 @@ mod tests {
         assert_eq!((l.mark.w, l.mark.h), (44.0, 44.0));
         assert_eq!((l.undo.w, l.undo.h, l.redo.w), (44.0, 44.0, 44.0));
         assert_eq!(l.tablist.h, 48.0);
-        assert!(l.tabs.iter().all(|t| t.h == 40.0));
+        assert!(l.tabs.iter().take(4).all(|t| t.h == 40.0));
         assert!(l.file.right() < l.view.x && l.view.right() < l.tablist.x);
         assert!(l.tablist.right() < l.undo.x && l.undo.right() < l.redo.x);
         assert!(l.redo.right() < l.together.x && l.together.right() < l.export.x);

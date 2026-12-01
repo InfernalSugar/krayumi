@@ -126,6 +126,16 @@ pub fn rail_tools(w: Workspace) -> &'static [Tool] {
     }
 }
 
+/// A tool's id in Settings (its name in lower case: "brush", "lasso"…).
+pub fn tool_id(t: Tool) -> String {
+    format!("{t:?}").to_lowercase()
+}
+
+/// A tool by its id in Settings.
+pub fn tool_of(id: &str) -> Option<Tool> {
+    ALL_TOOLS.iter().copied().find(|t| tool_id(*t) == id)
+}
+
 /// The tool a workspace starts with (Colour: Fill; the rest: Brush).
 pub fn default_tool(w: Workspace) -> Tool {
     if w == Workspace::Colour {
@@ -164,6 +174,11 @@ pub struct ToolsState {
     seen: Option<Workspace>,
     /// tools hidden from the column (by its right-click menu)
     pub hidden: Vec<Tool>,
+    /// the workspace's own tools on the column (one of the person's: Customise workspaces);
+    /// none: its base's
+    pub rail: Option<Vec<Tool>>,
+    /// the workspace whose layout, tab and tools are in place (Settings' id)
+    pub ws_seen: Option<String>,
     /// tools whose size and opacity follow the pen's pressure
     pub pressure_size: Vec<Tool>,
     pub pressure_opacity: Vec<Tool>,
@@ -192,6 +207,8 @@ impl Default for ToolsState {
             remembered: [None; 4],
             seen: None,
             hidden: Vec::new(),
+            rail: None,
+            ws_seen: None,
             pressure_size: vec![Tool::Brush, Tool::Eraser],
             // (on, as the current app: each brush's own pressure dynamics, opacity too)
             pressure_opacity: vec![Tool::Brush, Tool::Eraser],
@@ -234,9 +251,12 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
 
     // ---- the tools ----
     let mut y = r.y + 10.0;
-    let shown: Vec<Tool> = rail_tools(s.workspace)
-        .iter()
-        .copied()
+    let shown: Vec<Tool> = s
+        .tools
+        .rail
+        .clone()
+        .unwrap_or_else(|| rail_tools(s.workspace).to_vec())
+        .into_iter()
         .filter(|t| !s.tools.hidden.contains(t))
         .collect();
     // the tools' keys (not while a text field has the keyboard, nor while text is typed on
@@ -311,7 +331,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     );
     layout.swatch = sw;
     // a right-click on the column's empty part brings hidden tools back
-    if !s.tools.hidden.is_empty() {
+    if !s.tools.hidden.is_empty() || s.tools.rail.is_some() {
         f.context_area(RAIL_MENU, Rect::new(r.x, y, r.w, (sw.y - y).max(0.0)));
     }
     let res = f.interact(id("tools/swatch"), sw);
@@ -362,6 +382,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     .is_some()
     {
         s.tools.hidden.clear();
+        s.tools.rail = None;
     }
     s.tools.layout = layout;
 }

@@ -22,6 +22,7 @@ use crate::state::{Action, State};
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DialogsUi {
     pub new_project: NewProject,
+    pub workspaces: crate::shell::workspaces::CustomiseWin,
     pub settings: SettingsWin,
     pub about: About,
     pub project: ProjectSettings,
@@ -198,6 +199,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     crate::shell::creator::window(f, win, s);
     crate::shell::creator::texture_window(f, win, s);
     crate::shell::brushes_ui::confirm_delete(f, win, s);
+    crate::shell::workspaces::window(f, win, s);
 }
 
 // ---- New project ----

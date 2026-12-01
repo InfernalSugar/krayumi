@@ -34,6 +34,7 @@ pub mod tools;
 pub mod touch;
 pub mod update_ui;
 pub mod view;
+pub mod workspaces;
 
 use krayumi_gpu::{Canvas, Compositor, FrameImage, Gpu, Renderer2d};
 use krayumi_ui::ui::{Frame, Rect, Ui};
@@ -135,6 +136,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         update_ui::card(f, win, s);
         return (f.mark(), Rect::default());
     }
+    // the workspace in use: its layout, tab and tools
+    workspaces::sync(s);
     let r = layout::regions_with(
         width,
         height,

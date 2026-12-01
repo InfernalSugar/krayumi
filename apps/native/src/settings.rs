@@ -307,6 +307,10 @@ pub struct Settings {
     pub frames_folder: String,
     /// where the reference shows and how big (the current app's `reference`)
     pub reference: RefLayout,
+    /// the workspaces (the current app's `workspaces`): the four the app comes with, then
+    /// the person's own, each based on one of them; the one in use (`workspace`)
+    pub workspaces: Vec<WorkspaceDef>,
+    pub workspace: String,
     /// the brush keeps its size on screen when zooming: smaller on the canvas zoomed in
     /// (the current app's `brushFollowsZoom`, from the zoom that fits the canvas)
     pub brush_follows_zoom: bool,
@@ -381,6 +385,8 @@ impl Default for Settings {
             frame_memory_mb: 1024,
             frames_folder: String::new(),
             reference: RefLayout::default(),
+            workspaces: WorkspaceDef::built_in(),
+            workspace: "draw".into(),
             brush_follows_zoom: false,
             recent_count: 12,
         }
@@ -412,6 +418,111 @@ pub struct Layout {
     pub rail: bool,
     pub bottom_height: u32,
     pub dock_width: u32,
+}
+
+/// A workspace: its name, the workspace it's based on ("draw", "animate", "colour",
+/// "review": what its tools do), the bars and panels it opens with, the side panel's tab and
+/// the tools on its strip (their ids, as `Tool`'s names in lower case; empty: its base's).
+/// The four the app comes with have their base as their id.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WorkspaceDef {
+    pub id: String,
+    pub name: String,
+    pub base: String,
+    pub layout: Layout,
+    pub tab: usize,
+    pub tools: Vec<String>,
+}
+
+impl Default for WorkspaceDef {
+    fn default() -> Self {
+        WorkspaceDef {
+            id: String::new(),
+            name: String::new(),
+            base: "draw".into(),
+            layout: Layout::default(),
+            tab: 0,
+            tools: Vec::new(),
+        }
+    }
+}
+
+/// At most this many workspaces (the current app's `MAX_WORKSPACES`).
+pub const MAX_WORKSPACES: usize = 12;
+
+/// The bases a workspace can have, and their names.
+pub const WORKSPACE_BASES: [(&str, &str); 4] = [
+    ("draw", "Draw"),
+    ("animate", "Animate"),
+    ("colour", "Colour"),
+    ("review", "Review"),
+];
+
+impl WorkspaceDef {
+    /// The four the app comes with, as they start.
+    pub fn built_in() -> Vec<WorkspaceDef> {
+        WORKSPACE_BASES
+            .iter()
+            .map(|(id, name)| WorkspaceDef {
+                id: id.to_string(),
+                name: name.to_string(),
+                base: id.to_string(),
+                ..Default::default()
+            })
+            .collect()
+    }
+
+    pub fn is_built_in(&self) -> bool {
+        WORKSPACE_BASES.iter().any(|(id, _)| *id == self.id)
+    }
+
+    /// The list cleaned: the four the app comes with first (each once), then the person's
+    /// own (known bases, ids once, names kept short), at most [`MAX_WORKSPACES`].
+    pub fn clean(list: &[WorkspaceDef]) -> Vec<WorkspaceDef> {
+        let mut out: Vec<WorkspaceDef> = WorkspaceDef::built_in()
+            .into_iter()
+            .map(|d| {
+                list.iter()
+                    .find(|w| w.id == d.id)
+                    .map(|w| WorkspaceDef {
+                        base: d.base.clone(),
+                        name: clean_name(&w.name, &d.name),
+                        layout: w.layout.clone().clean(),
+                        ..w.clone()
+                    })
+                    .unwrap_or(d)
+            })
+            .collect();
+        for w in list {
+            if out.len() >= MAX_WORKSPACES {
+                break;
+            }
+            let id = w.id.trim().chars().take(40).collect::<String>();
+            if id.is_empty() || out.iter().any(|o| o.id == id) {
+                continue;
+            }
+            let base = if WORKSPACE_BASES.iter().any(|(b, _)| *b == w.base) {
+                w.base.clone()
+            } else {
+                "draw".into()
+            };
+            out.push(WorkspaceDef {
+                id,
+                name: clean_name(&w.name, "Workspace"),
+                base,
+                layout: w.layout.clone().clean(),
+                tab: w.tab,
+                tools: w.tools.clone(),
+            });
+        }
+        out
+    }
+}
+
+fn clean_name(n: &str, usual: &str) -> String {
+    let n: String = n.trim().chars().take(40).collect();
+    if n.is_empty() { usual.into() } else { n }
 }
 
 /// Where the reference shows (the current app's `RefLayout`): in the panel ("corner"),
@@ -578,6 +689,10 @@ impl Settings {
         self.editable_strokes = self.editable_strokes.min(2000);
         self.undo_steps = self.undo_steps.clamp(10, 500);
         self.layout = self.layout.clean();
+        self.workspaces = WorkspaceDef::clean(&self.workspaces);
+        if !self.workspaces.iter().any(|w| w.id == self.workspace) {
+            self.workspace = "draw".into();
+        }
         if !["auto", "draw", "move"].contains(&self.fingers.as_str()) {
             self.fingers = "auto".into();
         }
