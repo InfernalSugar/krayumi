@@ -270,6 +270,10 @@ pub struct StripsState {
     pub open_tray: Option<usize>,
     /// each tray's current option
     pub picked: [usize; 6],
+    /// how far each tray is open (0 folded, 1 open; eased, so it slides)
+    pub tray_p: [f32; 6],
+    /// how long a tray takes to open or fold back (checks: none)
+    pub tray_secs: f32,
     /// a sound clip being dragged along the scene: which, where the pointer went down, and
     /// the clip's start then
     sound_drag: Option<(usize, f32, i64)>,
@@ -306,6 +310,8 @@ impl Default for StripsState {
     fn default() -> Self {
         StripsState {
             open_tray: None,
+            tray_p: [0.0; 6],
+            tray_secs: TRAY_SECS,
             // Scene 1, Cut 2, New drawing, Hold on 2s, Key, Insert frame
             picked: [0, 1, 0, 1, 0, 0],
             sound_drag: None,
@@ -852,17 +858,34 @@ fn tray_option_w(f: &mut Frame, o: &TrayOption, fg: [f32; 4]) -> (f32, Option<La
     (w, tag)
 }
 
-/// A tray's width: its trigger, and its options when open (2 px around).
+/// How long a tray takes to open or fold back.
+const TRAY_SECS: f32 = 0.18;
+
+/// How far tray `i` is open, eased in and out (0 to 1).
+fn tray_open(s: &State, i: usize) -> f32 {
+    let p = s
+        .strips
+        .tray_p
+        .get(i)
+        .copied()
+        .unwrap_or(0.0)
+        .clamp(0.0, 1.0);
+    p * p * (3.0 - 2.0 * p)
+}
+
+/// A tray's width: its trigger, and its options as far as it's open (2 px around).
 fn tray_w(f: &mut Frame, s: &State, t: &Tray, i: usize) -> f32 {
     let cur = &t.options[t.current];
-    let (mut w, _) = tray_trigger_w(f, t, cur);
-    if s.strips.open_tray == Some(i) {
-        w += 4.0;
+    let (w, _) = tray_trigger_w(f, t, cur);
+    let p = tray_open(s, i);
+    let mut more = 0.0;
+    if p > 0.0 {
+        more += 4.0;
         for (k, o) in t.options.iter().enumerate() {
-            w += tray_option_w(f, o, ON_DARK).0 + if k > 0 { 2.0 } else { 0.0 };
+            more += tray_option_w(f, o, ON_DARK).0 + if k > 0 { 2.0 } else { 0.0 };
         }
     }
-    w + 4.0
+    w + more * p + 4.0
 }
 
 /// One tray at `x`: its trigger (the current option's icon and ›), and, when open, every
@@ -871,9 +894,10 @@ fn tray_w(f: &mut Frame, s: &State, t: &Tray, i: usize) -> f32 {
 /// one's menu.
 fn tray(f: &mut Frame, s: &mut State, t: &Tray, i: usize, x: f32, cy: f32, strip: Rect) {
     let open = s.strips.open_tray == Some(i);
+    let p = tray_open(s, i);
     let w = tray_w(f, s, t, i);
     let wrap = Rect::new(x, cy - TRIGGER_H / 2.0 - 2.0, w, TRIGGER_H + 4.0);
-    if open {
+    if p > 0.0 {
         put(
             f,
             Quad::rect(wrap.x, wrap.y, wrap.w, wrap.h, TRAY_OPEN).radius(12.0),
@@ -931,22 +955,46 @@ fn tray(f: &mut Frame, s: &mut State, t: &Tray, i: usize, x: f32, cy: f32, strip
     if res.context {
         where_menu(s, f, t.current, tr);
     }
-    if !open {
+    // (folded: nothing; opening or folding back: the options the tray has reached, fading)
+    if p <= 0.0 {
         return;
     }
     let mut ox = tr.right() + 4.0;
     for (k, o) in t.options.iter().enumerate() {
         let on = k == t.current;
-        let fg = if on { INK } else { ON_DARK };
-        let (ow, tag) = tray_option_w(f, o, fg);
+        let (ow, _) = tray_option_w(f, o, ON_DARK);
         let r = Rect::new(ox, cy - TRIGGER_H / 2.0, ow, TRIGGER_H);
+        if r.right() > wrap.right() - 1.0 {
+            break;
+        }
+        let fade = |c: [f32; 4]| alpha(c, c[3] * p);
+        let fg = fade(if on { INK } else { ON_DARK });
+        let (_, tag) = tray_option_w(f, o, fg);
+        if !open {
+            // folding back: only shown
+            if on {
+                put(f, Quad::rect(r.x, r.y, r.w, r.h, fade(ON_DARK)).radius(9.0));
+            }
+            let content = 18.0 + tag.as_ref().map_or(0.0, |l| 2.0 + l.width);
+            let cx = r.x + (r.w - content) / 2.0;
+            icon(f, o.icon, cx, cy - 9.0, 18.0, fg);
+            if let Some(l) = &tag {
+                text_at(f, l, cx + 20.0, cy);
+            }
+            ox += ow + 2.0;
+            continue;
+        }
         let oname = format!("strips/tray/{}/{}", t.name, o.label);
         hit(s, &oname, r);
         let res = pad(
             f,
             &oname,
             r,
-            if on { ON_DARK } else { alpha(ON_DARK, 0.0) },
+            if on {
+                fade(ON_DARK)
+            } else {
+                alpha(ON_DARK, 0.0)
+            },
             9.0,
         );
         let content = 18.0 + tag.as_ref().map_or(0.0, |l| 2.0 + l.width);
@@ -982,6 +1030,16 @@ fn timeline(f: &mut Frame, r: Rect, s: &mut State) {
     let cy = r.y + 8.0 + 19.0;
     let mut x = x0;
     let all = trays(s);
+    // each tray sliding open or folding back
+    for (i, t) in all.iter().enumerate().take(s.strips.tray_p.len()) {
+        let to = if s.strips.open_tray == Some(i) {
+            1.0
+        } else {
+            0.0
+        };
+        let secs = s.strips.tray_secs;
+        s.strips.tray_p[i] = f.eased(&format!("strips/tray/{}/open", t.name), to, secs);
+    }
     for (i, t) in all.iter().enumerate().filter(|(_, t)| !t.right) {
         let w = tray_w(f, s, t, i);
         tray(f, s, t, i, x, cy, r);
@@ -2851,6 +2909,8 @@ mod tests {
             ui.text.wait_for_fonts();
             let mut s = State::demo();
             s.workspace = ws;
+            // (trays open at once; their slide has a check of its own)
+            s.strips.tray_secs = 0.0;
             let mut h = H {
                 ui,
                 r,
@@ -3090,6 +3150,36 @@ mod tests {
         h.s.strips.range = Some((1, frames::FrameRange { from: 0, to: 3 }));
         key(&mut h, "Escape", false, false);
         assert_eq!(h.s.strips.range, None);
+    }
+
+    #[test]
+    fn a_tray_slides_open_and_folds_back() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        h.s.strips.tray_secs = TRAY_SECS;
+        let folded = h.s.strips.tray_p;
+        h.click("strips/tray/Hold");
+        // just after: on its way, the trays right of it still moving
+        let p = h.s.strips.tray_p[3];
+        assert!(p > 0.0 && p < 1.0, "sliding open: {p}");
+        assert!(h.ui.next_pass_at().is_some(), "more passes asked for");
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        h.pass();
+        assert_eq!(h.s.strips.tray_p[3], 1.0, "open");
+        assert!(h.has("strips/tray/Hold/Hold on 1s"));
+        h.save("strips-tray-slid-open");
+        // folded back the same way
+        h.click("strips/tray/Hold");
+        let p = h.s.strips.tray_p[3];
+        assert!(p > 0.0 && p < 1.0, "folding back: {p}");
+        assert!(
+            !h.has("strips/tray/Hold/Hold on 1s"),
+            "its options no longer picked"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        h.pass();
+        assert_eq!(h.s.strips.tray_p, folded);
     }
 
     #[test]

@@ -176,6 +176,8 @@ pub struct Ui {
     sub_shown: Option<Rect>,
     /// whether the last pass asked for the left-right arrows as the pointer
     resize_cursor: bool,
+    /// eased values (`Frame::eased`): where each is, and when it was last moved
+    eased: HashMap<Id, (f32, Instant)>,
     open: Option<Open>,
     /// where overlays were in the last pass: the pointer is theirs there
     blocking: Vec<Rect>,
@@ -216,6 +218,7 @@ impl Ui {
             values: HashMap::new(),
             sub_shown: None,
             resize_cursor: false,
+            eased: HashMap::new(),
             open: None,
             blocking: Vec::new(),
             hover: None,
@@ -938,6 +941,29 @@ impl Frame<'_> {
         if self.ui.text.full {
             self.ui.next_at = Some(self.ui.now);
         }
+    }
+
+    /// A value going to `target` (0 to 1) over `secs`, a step each pass (and passes asked
+    /// for until it's there): for things that open and close. Starts at its target.
+    pub fn eased(&mut self, name: &str, target: f32, secs: f32) -> f32 {
+        let k = id(name);
+        let now = Instant::now();
+        let (v, t) = self.ui.eased.get(&k).copied().unwrap_or((target, now));
+        let step = if secs <= 0.0 {
+            1.0
+        } else {
+            now.saturating_duration_since(t).as_secs_f32() / secs
+        };
+        let v = if v < target {
+            (v + step).min(target)
+        } else {
+            (v - step).max(target)
+        };
+        self.ui.eased.insert(k, (v, now));
+        if v != target {
+            self.again_at(now + std::time::Duration::from_millis(12));
+        }
+        v
     }
 
     /// Asks for another pass at `at` (or sooner, if one was asked for already): work done
