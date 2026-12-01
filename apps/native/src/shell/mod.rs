@@ -1991,6 +1991,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             space || over_ui,
             ui.scale,
         );
+        // (the left-right arrows over a timeline cel's edge)
+        win.set_cursor_resize(ui.resize_cursor());
         win.set_cursor_hidden(
             !outline_quads.is_empty()
                 || (drag == Drag::Engine && canvas::wants_cursor(&s, canvas_rect, outline_at)),

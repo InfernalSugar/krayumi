@@ -261,7 +261,7 @@ struct CelDrag {
 }
 
 /// How near a cel's right edge (logical px) a press drags its hold.
-const EDGE: f32 = 6.0;
+const EDGE: f32 = 8.0;
 
 /// This piece's own state (anything it needs that the rest of the app doesn't).
 #[derive(Debug, Clone)]
@@ -1321,20 +1321,35 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                     by: 0,
                 });
             }
-            // (its right edge, as a grip, while the pointer is near it)
-            if res.hovered && !blank && layer.kind == 'C' && f.pointer().x >= cr.right() - EDGE {
+            // (its right edge, a grip: always a faint band, as the current app's; the pointer
+            // near it brightens it and shows the left-right arrows)
+            if !blank && layer.kind == 'C' && cr.w > 2.0 * EDGE {
+                let near = res.hovered && f.pointer().x >= cr.right() - EDGE;
+                let dragging = s
+                    .strips
+                    .cel_drag
+                    .is_some_and(|d| d.hold && d.layer == li && d.cel == n);
+                put(
+                    f,
+                    Quad::rect(cr.right() - EDGE, cr.y, EDGE, cr.h, [0.0, 0.0, 0.0, 0.18])
+                        .radius(5.0)
+                        .clip(clip),
+                );
                 put(
                     f,
                     Quad::rect(
-                        cr.right() - 3.0,
-                        cr.y + 4.0,
+                        cr.right() - 4.5,
+                        cr.y + 5.0,
                         2.0,
-                        cr.h - 8.0,
-                        alpha(ON_DARK, 0.7),
+                        cr.h - 10.0,
+                        alpha(ON_DARK, if near || dragging { 0.8 } else { 0.25 }),
                     )
                     .radius(1.0)
                     .clip(clip),
                 );
+                if near || dragging {
+                    f.want_resize_cursor();
+                }
             }
             // (a drag that moved isn't a click)
             let dragged = s.strips.cel_drag.is_some_and(|d| d.by != 0);
@@ -3075,6 +3090,42 @@ mod tests {
         h.s.strips.range = Some((1, frames::FrameRange { from: 0, to: 3 }));
         key(&mut h, "Escape", false, false);
         assert_eq!(h.s.strips.range, None);
+    }
+
+    #[test]
+    fn a_cels_edge_shows_the_resize_arrows_and_a_pen_press_drags_it() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        let r = h.at("strips/cel/1/1");
+        let hold0 = spans(&h.s, 1)[1].1;
+        let cw = h.s.frame_width.clamp(ZOOM_MIN, ZOOM_MAX);
+        let y = r.y + r.h / 2.0;
+        // its middle: the arrow; its edge: the left-right arrows
+        h.ui.pointer_moved(r.x + r.w / 2.0, y);
+        h.pass();
+        assert!(!h.ui.resize_cursor());
+        h.ui.pointer_moved(r.right() - 3.0, y);
+        h.pass();
+        assert!(h.ui.resize_cursor(), "the edge's arrows");
+        h.ui.pointer_moved(r.x + r.w / 2.0, y);
+        h.pass();
+        // a pen comes down on the edge: the move and the press in one pass
+        h.ui.pointer_moved(r.right() - 3.0, y);
+        h.ui.pointer_button(true);
+        h.pass();
+        h.take();
+        assert!(h.s.strips.dragging_cel(), "dragged from the edge");
+        h.ui.pointer_moved(r.right() - 3.0 + 3.0 * cw, y);
+        h.pass();
+        assert!(h.ui.resize_cursor(), "the arrows while dragging");
+        assert_eq!(
+            h.take(),
+            vec![Action::Other(format!("{}1 {}", ops::SET_HOLD, hold0 + 3))],
+        );
+        h.ui.pointer_button(false);
+        h.pass();
+        assert!(!h.s.strips.dragging_cel());
     }
 
     #[test]

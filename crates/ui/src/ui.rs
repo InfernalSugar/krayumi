@@ -174,6 +174,8 @@ pub struct Ui {
     values: HashMap<Id, f32>,
     /// where the open menu's submenu was drawn (logical), for checks
     sub_shown: Option<Rect>,
+    /// whether the last pass asked for the left-right arrows as the pointer
+    resize_cursor: bool,
     open: Option<Open>,
     /// where overlays were in the last pass: the pointer is theirs there
     blocking: Vec<Rect>,
@@ -213,6 +215,7 @@ impl Ui {
             editing: Editing::default(),
             values: HashMap::new(),
             sub_shown: None,
+            resize_cursor: false,
             open: None,
             blocking: Vec::new(),
             hover: None,
@@ -353,6 +356,7 @@ impl Ui {
             }
         }
         let open_before = self.open;
+        self.resize_cursor = false;
         let mut f = Frame {
             ui: self,
             r,
@@ -413,6 +417,11 @@ impl Ui {
     /// though nothing changed (a resize, a new monitor).
     pub fn shown(&self) -> &[Quad] {
         &self.shown
+    }
+
+    /// Whether the last pass asked for the left-right arrows as the pointer.
+    pub fn resize_cursor(&self) -> bool {
+        self.resize_cursor
     }
 
     /// Where the open menu's submenu was last drawn (logical px), for checks: its choices
@@ -555,6 +564,11 @@ impl Frame<'_> {
             .iter()
             .position(|k| k.name.eq_ignore_ascii_case(name) && k.shift && k.ctrl && !k.alt);
         i.map(|i| self.ui.keys.remove(i)).is_some()
+    }
+
+    /// The pointer shown as left-right arrows this pass (over a grip dragged sideways).
+    pub fn want_resize_cursor(&mut self) {
+        self.ui.resize_cursor = true;
     }
 
     /// The modifier keys held down now.
