@@ -785,6 +785,10 @@ pub fn first_state(opts: &RunOptions, check: bool) -> State {
     } else {
         State::start(settings)
     };
+    // (the workspace left in use last time; checks start where they always have)
+    if !check && let Some(w) = workspaces::saved(&s.settings) {
+        s.workspace = w;
+    }
     if let Some(w) = opts.workspace {
         s.workspace = w;
     }

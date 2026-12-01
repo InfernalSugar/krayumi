@@ -777,6 +777,9 @@ impl Settings {
         else {
             return Settings::default();
         };
+        // (settings from before workspaces: the layout in use becomes each one's, so
+        // nothing moves, as the current app's `cleanWorkspaces`)
+        let had_workspaces = map.contains_key("workspaces");
         let mut v = serde_json::to_value(Settings::default()).unwrap_or_default();
         if let serde_json::Value::Object(base) = &mut v {
             for (k, mut x) in map {
@@ -797,9 +800,15 @@ impl Settings {
                 }
             }
         }
-        serde_json::from_value::<Settings>(v)
+        let mut s = serde_json::from_value::<Settings>(v)
             .unwrap_or_default()
-            .clean()
+            .clean();
+        if !had_workspaces {
+            for w in &mut s.workspaces {
+                w.layout = s.layout;
+            }
+        }
+        s
     }
 
     pub fn to_json(&self) -> String {

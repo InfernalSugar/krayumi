@@ -71,11 +71,14 @@ pub fn delete(s: &mut State, id: &str) {
         .retain(|x| cp::read_def(x).is_none_or(|d| d.id != id));
 }
 
-/// A guide of one's own put on the canvas.
+/// A guide of one's own put on the canvas, not flipped (as the current app's `useOwn`: a
+/// guide started from a flipped built-in one has its flips in its elements already).
 pub fn use_def(s: &mut State, d: &Def) {
     let c = &mut s.tooling.guides.composition;
     c.preset = "custom".into();
     c.custom = Some(cp::write_def(d, true));
+    c.flip_x = false;
+    c.flip_y = false;
 }
 
 /// Opens the creator: on the guide of one's own in use (to change it), or a new one started
@@ -176,6 +179,38 @@ pub fn poll(f: &mut Frame, s: &mut State) {
     }
 }
 
+type Seg2 = ((f32, f32), (f32, f32));
+
+/// A polyline's pieces.
+fn segments(pts: &[(f32, f32)]) -> Vec<Seg2> {
+    pts.windows(2).map(|w| (w[0], w[1])).collect()
+}
+
+/// A polyline dashed: `dash` on, `dash` off, the pattern carried on round its corners (a
+/// dashed circle, frame or spiral dashed all along, as the canvas draws it).
+fn dashes(pts: &[(f32, f32)], dash: f32) -> Vec<Seg2> {
+    let mut out = Vec::new();
+    let mut phase = 0.0f32;
+    for w in pts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let len = (b.0 - a.0).hypot(b.1 - a.1);
+        if len < 1e-4 {
+            continue;
+        }
+        let at = |t: f32| (a.0 + (b.0 - a.0) * t / len, a.1 + (b.1 - a.1) * t / len);
+        let mut t = 0.0;
+        while t < len {
+            let run = (dash - phase % dash).min(len - t);
+            if (phase / dash) as i64 % 2 == 0 {
+                out.push((at(t), at(t + run)));
+            }
+            t += run;
+            phase += run;
+        }
+    }
+    out
+}
+
 /// The creator, while it's up.
 pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     poll(f, s);
@@ -267,75 +302,73 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                     };
                     at = 0;
                 }
-                // the elements
+                // the elements: one added (in two rows, to keep to the column), then the list
                 let l = f.lay_out("Elements", &Style::body(13.0, t.ink).weight(700), None);
                 let lr = f.alloc(0.0, l.height);
                 f.put_text(&l, lr.x, lr.y);
-                let mut remove = None;
-                for (i, e) in def.elements.iter_mut().enumerate().take(9) {
-                    f.row(30.0, |f| {
-                        let picked = i == at;
-                        if f.button(
-                            &format!("composer/el/{i}"),
-                            &e.label(),
-                            if picked { BKind::Primary } else { BKind::Ghost },
-                        )
-                        .clicked
-                        {
-                            at = i;
-                        }
-                        f.then_right();
-                        if f.button(&format!("composer/el/{i}/x"), "×", BKind::Ghost)
+                let mut add = usize::MAX;
+                for (row, kinds) in KINDS.chunks(4).enumerate() {
+                    f.row(32.0, |f| {
+                        for (j, (_, n)) in kinds.iter().enumerate() {
+                            let i = row * 4 + j;
+                            if f.button(
+                                &format!("composer/add/{i}"),
+                                &format!("+ {n}"),
+                                BKind::Ghost,
+                            )
                             .clicked
-                        {
-                            remove = Some(i);
-                        }
-                        let mut d = e.dashed;
-                        if f.toggle(&format!("composer/el/{i}/dashed"), "Dashed", &mut d)
-                            .changed
-                        {
-                            e.dashed = d;
-                        }
-                        let mut on = e.on;
-                        if f.toggle(&format!("composer/el/{i}/on"), "", &mut on)
-                            .changed
-                        {
-                            e.on = on;
+                            {
+                                add = i;
+                            }
                         }
                     });
                 }
-                if def.elements.len() > 9 {
-                    kit::text(
-                        f,
-                        &format!("… and {} more", def.elements.len() - 9),
-                        12.0,
-                        alpha(t.ink, 0.6),
-                        500,
-                    );
-                }
-                if let Some(i) = remove {
-                    def.elements.remove(i);
-                    at = at.min(def.elements.len().saturating_sub(1));
-                }
-                // add one
-                let names: Vec<&str> = KINDS.iter().map(|k| k.1).collect();
-                let mut add = usize::MAX;
-                f.row(32.0, |f| {
-                    for (i, n) in names.iter().enumerate() {
-                        if f.button(
-                            &format!("composer/add/{i}"),
-                            &format!("+ {n}"),
-                            BKind::Ghost,
-                        )
-                        .clicked
-                        {
-                            add = i;
-                        }
-                    }
-                });
                 if add != usize::MAX && def.elements.len() < cp::MAX_ELEMENTS {
                     def.elements.push(Element::new(KINDS[add].0));
                     at = def.elements.len() - 1;
+                }
+                // (as many as there are: the list scrolls when they don't all fit)
+                let mut remove = None;
+                let gap = t.gap;
+                let content = def.elements.len() as f32 * (30.0 + gap) - gap;
+                let h = f.remaining().h.max(30.0);
+                f.scroll_area("composer/elements", h, content, |f| {
+                    for (i, e) in def.elements.iter_mut().enumerate() {
+                        f.row(30.0, |f| {
+                            let picked = i == at;
+                            if f.button(
+                                &format!("composer/el/{i}"),
+                                &e.label(),
+                                if picked { BKind::Primary } else { BKind::Ghost },
+                            )
+                            .clicked
+                            {
+                                at = i;
+                            }
+                            f.then_right();
+                            if f.button(&format!("composer/el/{i}/x"), "×", BKind::Ghost)
+                                .clicked
+                            {
+                                remove = Some(i);
+                            }
+                            let mut d = e.dashed;
+                            if f.toggle(&format!("composer/el/{i}/dashed"), "Dashed", &mut d)
+                                .changed
+                            {
+                                e.dashed = d;
+                            }
+                            let mut on = e.on;
+                            if f.toggle(&format!("composer/el/{i}/on"), "", &mut on)
+                                .changed
+                            {
+                                e.on = on;
+                            }
+                        });
+                    }
+                });
+                if let Some(i) = remove {
+                    def.elements.remove(i);
+                    at = at.min(def.elements.len().saturating_sub(1));
                 }
             });
             // ---- right: the preview, and the element being changed ----
@@ -355,26 +388,10 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             let clip = [pr.x, pr.y, pr.right(), pr.bottom()];
             for (lines, d) in [(solid, false), (dashed, true)] {
                 for l in lines {
-                    for (j, w2) in l.windows(2).enumerate() {
-                        if d && j % 2 == 1 && l.len() == 2 {
-                            continue;
-                        }
-                        let (a, b) = (
-                            (pr.x + w2[0][0], pr.y + w2[0][1]),
-                            (pr.x + w2[1][0], pr.y + w2[1][1]),
-                        );
-                        if d && l.len() == 2 {
-                            // a dashed line: dashes 6 px apart
-                            let len = (b.0 - a.0).hypot(b.1 - a.1);
-                            let n = (len / 12.0).ceil().max(1.0) as usize;
-                            for i in 0..n {
-                                let (t0, t1) = (i as f32 / n as f32, (i as f32 + 0.5) / n as f32);
-                                let p = |t: f32| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
-                                f.put(Quad::segment(p(t0), p(t1), 1.5, c).clip(clip));
-                            }
-                        } else {
-                            f.put(Quad::segment(a, b, 1.5, c).clip(clip));
-                        }
+                    let pts: Vec<(f32, f32)> =
+                        l.iter().map(|p| (pr.x + p[0], pr.y + p[1])).collect();
+                    for (a, b) in if d { dashes(&pts, 5.0) } else { segments(&pts) } {
+                        f.put(Quad::segment(a, b, 1.5, c).clip(clip));
                     }
                 }
             }
@@ -573,6 +590,91 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_preview_dashes_every_shape_all_along() {
+        // a frame (a closed polyline of four sides): dashed on every side, not drawn solid
+        let frame = [
+            (0.0, 0.0),
+            (100.0, 0.0),
+            (100.0, 50.0),
+            (0.0, 50.0),
+            (0.0, 0.0),
+        ];
+        let d = dashes(&frame, 5.0);
+        let on: f32 = d.iter().map(|(a, b)| (b.0 - a.0).hypot(b.1 - a.1)).sum();
+        assert!((on - 150.0).abs() < 0.01, "half of 300 drawn: {on}");
+        assert!(
+            d.iter()
+                .all(|(a, b)| (b.0 - a.0).hypot(b.1 - a.1) <= 5.0 + 1e-3)
+        );
+        // the pattern goes on round a corner: 90 → 95 is one dash, 3 before it and 2 after
+        let corner = [(0.0, 0.0), (93.0, 0.0), (93.0, 50.0)];
+        let d = dashes(&corner, 5.0);
+        let near =
+            |p: (f32, f32), q: (f32, f32)| (p.0 - q.0).abs() < 1e-3 && (p.1 - q.1).abs() < 1e-3;
+        assert!(
+            d.iter()
+                .any(|(a, b)| near(*a, (90.0, 0.0)) && near(*b, (93.0, 0.0)))
+        );
+        assert!(
+            d.iter()
+                .any(|(a, b)| near(*a, (93.0, 0.0)) && near(*b, (93.0, 2.0)))
+        );
+        // a circle's many short pieces are dashed too
+        let circle: Vec<(f32, f32)> = (0..=72)
+            .map(|i| {
+                let a = i as f32 / 72.0 * std::f32::consts::TAU;
+                (50.0 + 40.0 * a.cos(), 50.0 + 40.0 * a.sin())
+            })
+            .collect();
+        let on: f32 = dashes(&circle, 5.0)
+            .iter()
+            .map(|(a, b)| (b.0 - a.0).hypot(b.1 - a.1))
+            .sum();
+        let all: f32 = segments(&circle)
+            .iter()
+            .map(|(a, b)| (b.0 - a.0).hypot(b.1 - a.1))
+            .sum();
+        assert!(on > all * 0.4 && on < all * 0.6, "{on} of {all}");
+    }
+
+    #[test]
+    fn a_guide_used_from_a_flipped_one_is_not_flipped_twice() {
+        let mut s = State::demo();
+        let c = &mut s.tooling.guides.composition;
+        c.preset = "triangles".into();
+        c.flip_x = true;
+        // the creator starts from it as it shows: its flips in the elements
+        open(&mut s);
+        let d = s.composer.def.clone().unwrap();
+        let (w, h) = (s.view.doc_w as f32, s.view.doc_h as f32);
+        let before = crate::shell::engine::tools::guides::composition_lines(
+            &s.tooling.guides.composition,
+            w,
+            h,
+        );
+        let d = save(&mut s, d);
+        use_def(&mut s, &d);
+        let g = &s.tooling.guides.composition;
+        assert!(!g.flip_x && !g.flip_y, "used as made");
+        let (_, after, _) = crate::shell::engine::tools::guides::custom_lines(g, w, h).unwrap();
+        let key = |l: &Vec<[f32; 2]>| {
+            let mut v: Vec<i64> = l
+                .iter()
+                .flat_map(|p| [p[0].round() as i64, p[1].round() as i64])
+                .collect();
+            if v.len() == 4 && (v[0], v[1]) > (v[2], v[3]) {
+                v = vec![v[2], v[3], v[0], v[1]];
+            }
+            v
+        };
+        let mut a: Vec<_> = before.iter().map(key).collect();
+        let mut b: Vec<_> = after.iter().map(key).collect();
+        a.sort();
+        b.sort();
+        assert_eq!(a, b, "the same lines on the canvas as before");
+    }
 
     #[test]
     fn my_compositions_are_kept_used_imported_and_deleted() {

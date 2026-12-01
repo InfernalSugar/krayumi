@@ -29,8 +29,52 @@ fn tablist() -> [f32; 4] {
     krayumi_ui::theme::current().tablist
 }
 
-/// The mark's pencil, Undo's and Redo's arrows.
+/// Tabs' widths to fit `avail`: as they are when they fit; else the longest cut back to one
+/// width (the short ones whole), each at least 44 (unless even that doesn't fit: then all
+/// the same).
+pub(crate) fn fit_widths(natural: &[f32], avail: f32) -> Vec<f32> {
+    if natural.iter().sum::<f32>() <= avail || natural.is_empty() {
+        return natural.to_vec();
+    }
+    let least = 44f32.min(avail / natural.len() as f32);
+    let total = |cap: f32| natural.iter().map(|w| w.min(cap).max(least)).sum::<f32>();
+    let (mut lo, mut hi) = (least, natural.iter().copied().fold(least, f32::max));
+    for _ in 0..40 {
+        let mid = (lo + hi) / 2.0;
+        if total(mid) > avail {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    natural.iter().map(|w| w.min(lo).max(least)).collect()
+}
+
+/// `text` on one line, cut short with "…" to fit `max` wide.
+pub(crate) fn fit(f: &mut Frame, text: &str, style: &Style, max: f32) -> Laid {
+    fit_text(f, text, style, max).1
+}
+
+/// [`fit`], with the text as cut.
+pub(crate) fn fit_text(f: &mut Frame, text: &str, style: &Style, max: f32) -> (String, Laid) {
+    let l = f.lay_out(text, style, None);
+    if l.width <= max {
+        return (text.to_string(), l);
+    }
+    let chars: Vec<char> = text.chars().collect();
+    for n in (1..chars.len()).rev() {
+        let cut: String = chars[..n].iter().collect::<String>().trim_end().to_string() + "…";
+        let l = f.lay_out(&cut, style, None);
+        if l.width <= max {
+            return (cut, l);
+        }
+    }
+    ("…".into(), f.lay_out("…", style, None))
+}
+
+/// The workspace tabs' right-click menu.
 const WORKSPACE_MENU: &str = "header/workspaces";
+/// The mark's pencil, Undo's and Redo's arrows.
 pub const PENCIL: &str = "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z";
 const UNDO: &str = "M9 14 4 9l5-5 M4 9h11a5 5 0 0 1 0 10h-3";
 const REDO: &str = "m15 14 5-5-5-5 M20 9H9a5 5 0 0 0 0 10h3";
@@ -283,9 +327,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         .map(|(_, n)| f.lay_out(n, &label(t.ink), None).width + 32.0)
         .collect();
     let gaps = (defs.len().saturating_sub(1)) as f32 * 4.0 + 8.0;
-    // (more than fit: each narrower, its name cut)
-    let k = ((room - gaps) / natural.iter().sum::<f32>().max(1.0)).min(1.0);
-    let widths: Vec<f32> = natural.iter().map(|w| (w * k).max(44.0)).collect();
+    let widths = fit_widths(&natural, room - gaps);
     let total = widths.iter().sum::<f32>() + gaps;
     let free = (l.undo.x - l.view.right() - total).max(0.0);
     l.tablist = Rect::new(l.view.right() + free / 2.0, cy - 24.0, total, 48.0);
@@ -321,7 +363,8 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             (alpha(t.card, 0.0), tab_off())
         };
         f.put(Quad::rect(tab.x, tab.y, tab.w, tab.h, bg).radius(12.0));
-        let text = f.lay_out(name, &label(fg), Some(tab.w - 12.0));
+        // (a name too long for its tab is cut short, on one line)
+        let text = fit(f, name, &label(fg), tab.w - 12.0);
         f.put_text(
             &text,
             tab.x + (tab.w - text.width) / 2.0,
@@ -671,6 +714,57 @@ mod tests {
             assert_eq!(h.s.workspace, w, "the {} tab picks it", w.name());
         }
         assert!(h.idle());
+    }
+
+    #[test]
+    fn twelve_workspaces_fit_the_header_their_names_cut_short() {
+        let Some(mut h) = Harness::new() else { return };
+        for i in 1..=8 {
+            h.s.settings.workspaces.push(crate::settings::WorkspaceDef {
+                id: format!("own-{i}"),
+                name: format!("A workspace with a long name {i}"),
+                base: "colour".into(),
+                ..Default::default()
+            });
+        }
+        assert_eq!(
+            h.s.settings.workspaces.len(),
+            crate::settings::MAX_WORKSPACES
+        );
+        h.pass();
+        let l = h.s.header.layout;
+        assert!(l.view.right() <= l.tablist.x && l.tablist.right() <= l.undo.x);
+        for (i, t) in l.tabs.iter().enumerate() {
+            assert!(t.w >= 20.0 && t.h == 40.0, "tab {i}: {t:?}");
+            assert!(t.x >= l.tablist.x && t.right() <= l.tablist.right() + 0.5);
+            if i > 0 {
+                assert!(
+                    l.tabs[i - 1].right() <= t.x,
+                    "tabs {} and {i} overlap",
+                    i - 1
+                );
+            }
+        }
+        // each name on one line, inside its tab
+        let mut fits = Vec::new();
+        let names: Vec<String> =
+            h.s.settings
+                .workspaces
+                .iter()
+                .map(|w| w.name.clone())
+                .collect();
+        h.ui.pass(&mut h.r, 400.0, 100.0, |f| {
+            for (i, n) in names.iter().enumerate() {
+                let s = Style::body(14.0, [0.0, 0.0, 0.0, 1.0]).weight(600);
+                let one = f.lay_out("Ag", &s, None).height;
+                let laid = fit(f, n, &s, l.tabs[i].w - 12.0);
+                fits.push((laid.width <= l.tabs[i].w - 12.0, laid.height <= one + 0.5));
+            }
+        });
+        assert!(fits.iter().all(|(w, h)| *w && *h), "{fits:?}");
+        // the last one picked: one's own, in use
+        h.click_in(l.tabs[11]);
+        assert_eq!(h.s.settings.workspace, "own-8");
     }
 
     #[test]
