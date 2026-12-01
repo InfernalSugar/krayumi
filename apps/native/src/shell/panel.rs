@@ -66,7 +66,7 @@ macro_rules! hit {
 pub struct PanelState {
     /// the brush's opacity, percent
     pub opacity: f32,
-    /// the palettes picked lately, the one shown first (the Colour panel shows these)
+    /// the palettes picked lately (up to ten), the one shown first (the Colour panel shows these)
     pub palette_recent: Vec<(usize, String)>,
     /// a tab being dragged to another place: its index (as `tabs_for` has it), where the
     /// press was, whether it has moved yet
@@ -295,7 +295,14 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         let ws = s.workspace.index();
         let mut tab = s.panel_tab[ws].min(tabs.len() - 1);
         let order = tab_order(s);
-        tab_bar(f, Rect::new(inner.x, y, inner.w, 44.0), tabs, &order, &mut tab, s);
+        tab_bar(
+            f,
+            Rect::new(inner.x, y, inner.w, 44.0),
+            tabs,
+            &order,
+            &mut tab,
+            s,
+        );
         s.panel_tab[ws] = tab;
         y += 44.0 + GAP;
     }
@@ -700,7 +707,7 @@ fn colour_field(f: &mut Frame, body: Rect, s: &mut State) {
 fn recent_palettes(s: &mut State) -> Vec<usize> {
     let n = s.palettes.len();
     let at = s.palette_at;
-    let keep = s.settings.palettes_shown.clamp(1, 4) as usize;
+    let keep = s.settings.palettes_shown.clamp(1, 10) as usize;
     // (each kept with its name: one deleted, or another project's, no longer matches)
     let names: Vec<String> = s.palettes.iter().map(|p| p.0.clone()).collect();
     let rec = &mut s.panel.palette_recent;
@@ -2959,7 +2966,11 @@ mod tests {
         assert_eq!(pick(&mut s, 5), vec![3, 1]);
         s.palettes.remove(2);
         s.palette_at = 4;
-        assert_eq!(recent_palettes(&mut s), vec![2, 1], "P3 now 2nd, P1 where it was");
+        assert_eq!(
+            recent_palettes(&mut s),
+            vec![2, 1],
+            "P3 now 2nd, P1 where it was"
+        );
         s.palettes = (0..3).map(|i| (format!("Q{i}"), Vec::new())).collect();
         s.palette_at = 0;
         assert_eq!(recent_palettes(&mut s), Vec::<usize>::new());
@@ -3448,7 +3459,11 @@ mod tests {
         h.pass();
         h.pass();
         assert_eq!(names(&h), ["Layer", "Brushes", "Colour", "History"]);
-        assert_eq!(content(&h.s), Content::Layers, "the dragged tab is the one shown");
+        assert_eq!(
+            content(&h.s),
+            Content::Layers,
+            "the dragged tab is the one shown"
+        );
         assert!(h.at("tab/2").x < h.at("tab/0").x, "drawn first");
         // kept in Settings, by name; other workspaces keep their own order
         assert_eq!(
@@ -3757,6 +3772,16 @@ mod tests {
         h.pass();
         h.ui.scrolled(fifth.y - first.y);
         h.pass();
+        // it glides there: part way at first, then all the way
+        let part = h.at("note/0");
+        assert!(
+            part.y < first.y && part.y > first.y - (fifth.y - first.y) + 0.5,
+            "gliding"
+        );
+        for _ in 0..80 {
+            std::thread::sleep(std::time::Duration::from_millis(8));
+            h.pass();
+        }
         let moved = h.at("note/0");
         assert!(
             (moved.y - (first.y - (fifth.y - first.y))).abs() < 0.5,
@@ -3769,6 +3794,10 @@ mod tests {
         // and it can't scroll past its end
         h.ui.scrolled(1e5);
         h.pass();
+        for _ in 0..80 {
+            std::thread::sleep(std::time::Duration::from_millis(8));
+            h.pass();
+        }
         let last = h.at("note/19");
         let area_bottom = h.at("post").y;
         assert!(

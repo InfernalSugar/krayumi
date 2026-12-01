@@ -1345,7 +1345,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 view_moved = true;
                             } else {
                                 ui.pointer_moved(x as f32, y as f32);
-                                ui.scrolled(dy as f32);
+                                // (a wheel's notch is 15 px: lists move four times that,
+                                // gliding; a touchpad's own distance as it is)
+                                ui.scrolled(dy as f32 * if wheel { 4.0 } else { 1.0 });
                             }
                         }
                         InputEvent::Pen(p) => {

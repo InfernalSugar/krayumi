@@ -210,11 +210,17 @@ fn settings_change_the_app_and_are_kept() {
     let win = Rect::new(0.0, 0.0, W, H);
     let c = crate::shell::kit::modal_content(win, (980.0, 640.0));
     let body_x = c.x + 196.0 + 28.0;
-    let lw = ((c.w - 196.0 - 28.0) * 0.42).min(236.0);
-    let row_y = |i: usize| c.y + i as f32 * (52.0 + 10.0) + 26.0;
+    let lw = ((c.w - 196.0 - 28.0) * 0.42).min(250.0);
     let before = a.s.header.layout;
-    a.click(body_x + lw + 16.0 + 22.0, row_y(2));
+    // (rows are as tall as their words: down the switches' column, past the first two
+    // rows, until it flips)
+    let mut y = c.y + 2.0 * 52.0 + 2.0 * 10.0;
+    while !a.s.settings.left_handed && y < c.y + 260.0 {
+        a.click(body_x + lw + 20.0 + 22.0, y);
+        y += 6.0;
+    }
     assert!(a.s.settings.left_handed);
+    assert_eq!(a.s.settings.ui_scale, 1.0, "nothing else changed");
     // kept (the shell writes it when it changes; here, as it would)
     crate::settings::save(&a.s.settings);
     crate::settings::flush();

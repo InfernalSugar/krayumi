@@ -769,50 +769,69 @@ fn onion_popup(f: &mut Frame, s: &mut State) {
         let iw = w - 32.0;
         let label = |f: &mut Frame, text: &str, value: &str| {
             let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
-            let vl = f.lay_out(value, &Style::body(13.0, alpha(t.ink, 0.55)).weight(600), None);
+            let vl = f.lay_out(
+                value,
+                &Style::body(13.0, alpha(t.ink, 0.55)).weight(600),
+                None,
+            );
             let r = f.alloc(0.0, l.height);
             f.put_text(&l, r.x, r.y);
             f.put_text(&vl, r.right() - vl.width, r.y);
         };
         f.heading("Onion skin");
         let mut on = s.onion;
-        if f.toggle("strips/onion-pop/on", "Show it (O)", &mut on).changed {
+        let text = if on { "On (O)" } else { "Off (O)" };
+        if f.toggle("strips/onion-pop/on", text, &mut on).changed {
             s.onion = on;
         }
         let o = &mut s.settings.onion;
         label(f, "Drawings before", &o.before.to_string());
         let mut v = o.before as f32;
-        if f.slider("strips/onion-pop/before", &mut v, 0.0, 5.0, iw).changed {
+        if f.slider("strips/onion-pop/before", &mut v, 0.0, 5.0, iw)
+            .changed
+        {
             o.before = v.round() as u32;
             s.onion = true;
         }
         let o = &mut s.settings.onion;
         label(f, "Drawings after", &o.after.to_string());
         let mut v = o.after as f32;
-        if f.slider("strips/onion-pop/after", &mut v, 0.0, 5.0, iw).changed {
+        if f.slider("strips/onion-pop/after", &mut v, 0.0, 5.0, iw)
+            .changed
+        {
             o.after = v.round() as u32;
             s.onion = true;
         }
         let o = &mut s.settings.onion;
         label(f, "Strength", &format!("{}%", (o.opacity * 100.0).round()));
         let mut v = o.opacity;
-        if f.slider("strips/onion-pop/opacity", &mut v, 0.05, 1.0, iw).changed {
+        if f.slider("strips/onion-pop/opacity", &mut v, 0.05, 1.0, iw)
+            .changed
+        {
             o.opacity = (v * 20.0).round() / 20.0;
             s.onion = true;
         }
         let o = &mut s.settings.onion;
         let mut all = o.all_layers();
-        if f.toggle("strips/onion-pop/layers", ONION_EVERY_LAYER, &mut all).changed {
+        if f.toggle("strips/onion-pop/layers", ONION_EVERY_LAYER, &mut all)
+            .changed
+        {
             o.layers = if all { "all" } else { "active" }.into();
         }
         let mut keys = o.keys_only;
-        if f.toggle("strips/onion-pop/keys", ONION_KEYS_ONLY, &mut keys).changed {
+        if f.toggle("strips/onion-pop/keys", ONION_KEYS_ONLY, &mut keys)
+            .changed
+        {
             o.keys_only = keys;
         }
         // their colours: a few, the one being painted with among them
         let presets = ["#e0453a", "#22a05a", "#3d6bff", "#8b5cf6", "#16161a"];
         let mut opts: Vec<String> = presets.iter().map(|c| c.to_string()).collect();
-        for c in [&now, &s.settings.onion.before_colour, &s.settings.onion.after_colour] {
+        for c in [
+            &now,
+            &s.settings.onion.before_colour,
+            &s.settings.onion.after_colour,
+        ] {
             if !opts.iter().any(|x| x.eq_ignore_ascii_case(c)) {
                 opts.push(c.clone());
             }
@@ -821,15 +840,27 @@ fn onion_popup(f: &mut Frame, s: &mut State) {
             label(f, &format!("{name} colour"), "");
             let r = f.alloc(0.0, 30.0);
             let o = &mut s.settings.onion;
-            let c = if k == 0 { &mut o.before_colour } else { &mut o.after_colour };
+            let c = if k == 0 {
+                &mut o.before_colour
+            } else {
+                &mut o.after_colour
+            };
             let mut v = c.clone();
-            if crate::shell::kit::colour_chips(f, &format!("strips/onion-pop/colour/{k}"), r, &mut v, &opts) {
+            if crate::shell::kit::colour_chips(
+                f,
+                &format!("strips/onion-pop/colour/{k}"),
+                r,
+                &mut v,
+                &opts,
+            ) {
                 *c = v;
                 s.onion = true;
             }
         }
         let mut sh = s.shift.open;
-        if f.toggle("strips/onion-pop/shift", "Shift & trace", &mut sh).changed {
+        if f.toggle("strips/onion-pop/shift", "Shift & trace", &mut sh)
+            .changed
+        {
             s.shift.open = sh;
             s.onion |= sh;
         }
@@ -2590,7 +2621,14 @@ pub fn confirm_delete_frame(f: &mut Frame, win: Rect, s: &mut State) {
             let b = Rect::new(row.x, row.y + 4.0, 20.0, 20.0);
             if dont {
                 f.put(Quad::rect(b.x, b.y, b.w, b.h, t.coral).radius(5.0));
-                f.icon_stroked("M5 12l5 5 9-10", b.x + 2.0, b.y + 2.0, 16.0, t.on_coral, 2.6);
+                f.icon_stroked(
+                    "M5 12l5 5 9-10",
+                    b.x + 2.0,
+                    b.y + 2.0,
+                    16.0,
+                    t.on_coral,
+                    2.6,
+                );
             } else {
                 f.put(
                     Quad::rect(b.x, b.y, b.w, b.h, alpha(t.coral, 0.0))
@@ -2605,10 +2643,14 @@ pub fn confirm_delete_frame(f: &mut Frame, win: Rect, s: &mut State) {
             f.alloc(0.0, 8.0);
             f.row(44.0, |f| {
                 f.then_right();
-                if f.button("delete-frame/yes", "Delete", krayumi_ui::ui::Kind::Primary).clicked {
+                if f.button("delete-frame/yes", "Delete", krayumi_ui::ui::Kind::Primary)
+                    .clicked
+                {
                     answer = Some(true);
                 }
-                if f.button("delete-frame/no", "Cancel", krayumi_ui::ui::Kind::Ghost).clicked {
+                if f.button("delete-frame/no", "Cancel", krayumi_ui::ui::Kind::Ghost)
+                    .clicked
+                {
                     answer = Some(false);
                 }
             });

@@ -119,18 +119,21 @@ pub fn setting(
     control: impl FnOnce(&mut Frame, Rect),
 ) {
     let t = f.theme();
-    let r = f.alloc(0.0, h);
-    let lw = (r.w * 0.42).min(236.0);
+    let w = f.remaining().w;
+    let lw = (w * 0.42).min(250.0);
     let label_l = f.lay_out(label, &Style::body(t.text, t.ink).weight(600), Some(lw));
     let note_l = (!note.is_empty())
         .then(|| f.lay_out(note, &Style::body(12.0, subtle()).weight(500), Some(lw)));
-    let total = label_l.height + note_l.as_ref().map_or(0.0, |n| n.height + 2.0);
+    let total = label_l.height + note_l.as_ref().map_or(0.0, |n| n.height + 3.0);
+    // (as tall as its words need, with room above and below: rows never run into each
+    // other)
+    let r = f.alloc(0.0, h.max(total + 22.0));
     let y = r.y + (r.h - total) / 2.0;
     f.put_text(&label_l, r.x, y);
     if let Some(n) = &note_l {
-        f.put_text(n, r.x, y + label_l.height + 2.0);
+        f.put_text(n, r.x, y + label_l.height + 3.0);
     }
-    let cr = Rect::new(r.x + lw + 16.0, r.y, r.w - lw - 16.0, r.h);
+    let cr = Rect::new(r.x + lw + 20.0, r.y, r.w - lw - 20.0, r.h);
     control(f, cr);
 }
 
@@ -139,7 +142,7 @@ pub fn choices(f: &mut Frame, name: &str, r: Rect, items: &[&str], picked: &mut 
     let mut changed = false;
     let h = f.theme().control_height;
     f.row_in(Rect::new(r.x, r.y + (r.h - h) / 2.0, r.w, h), 0.0, |f| {
-        changed = f.tabs(name, items, picked).changed;
+        changed = f.tabs_within(name, items, picked, r.w).changed;
     });
     changed
 }

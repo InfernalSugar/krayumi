@@ -341,7 +341,7 @@ pub struct Settings {
     pub brush_follows_zoom: bool,
     /// recent projects on the start page
     pub recent_count: u32,
-    /// palettes the Colour panel shows at once (1–4): the one picked, then those picked
+    /// palettes the Colour panel shows at once (1–10): the one picked, then those picked
     /// before it (the oldest goes when another is picked)
     pub palettes_shown: u32,
     /// the side panel's tabs in the order they were dragged to, by workspace ("Draw":
@@ -786,7 +786,7 @@ impl Settings {
         self.new_height = self.new_height.clamp(SIDE_MIN, SIDE_MAX);
         self.new_fps = self.new_fps.clamp(1, FPS_MAX);
         self.recent_count = self.recent_count.min(RECENT_MAX);
-        self.palettes_shown = self.palettes_shown.clamp(1, 4);
+        self.palettes_shown = self.palettes_shown.clamp(1, 10);
         self.share_name = self.share_name.trim().chars().take(40).collect();
         self
     }

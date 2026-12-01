@@ -272,9 +272,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 let lr = f.alloc(0.0, l.height);
                 f.put_text(&l, lr.x, lr.y);
                 let mut op = def.opacity;
-                if f.slider("composer/opacity", &mut op, 0.05, 1.0, lw)
-                    .changed
-                {
+                if f.slider("composer/opacity", &mut op, 0.05, 1.0, lw).changed {
                     def.opacity = (op * 20.0).round() / 20.0;
                 }
                 // start from a built-in guide (its elements in place of these)
@@ -315,8 +313,14 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                         let text = format!("+ {n}");
                         let w = kit::pill_width(f, &text) - 8.0;
                         let r = Rect::new(x, rr.y, w, 32.0);
-                        if kit::pill(f, &format!("composer/add/{i}"), r, &text, BKind::Secondary, true)
-                        {
+                        if kit::pill(
+                            f,
+                            &format!("composer/add/{i}"),
+                            r,
+                            &text,
+                            BKind::Secondary,
+                            true,
+                        ) {
                             add = i;
                         }
                         x += w + 8.0;
@@ -338,7 +342,14 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                         let r = f.alloc(0.0, 34.0);
                         // (from the right: ×, Dashed and its switch, the shown switch)
                         let xr = Rect::new(r.right() - 30.0, r.y + 2.0, 30.0, 30.0);
-                        if kit::pill(f, &format!("composer/el/{i}/x"), xr, "×", BKind::Ghost, true) {
+                        if kit::pill(
+                            f,
+                            &format!("composer/el/{i}/x"),
+                            xr,
+                            "×",
+                            BKind::Ghost,
+                            true,
+                        ) {
                             remove = Some(i);
                         }
                         let dl = f.lay_out("Dashed", &Style::body(t.text, t.ink), None);

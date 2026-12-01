@@ -353,12 +353,8 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     let view = Rect::new(x0, y, w, (win.bottom() - y).max(0.0));
     let key = "home/scroll";
     let max = (content_h - view.h).max(0.0);
-    let mut off = f.value(key, 0.0).clamp(0.0, max);
-    let p = f.pointer();
-    if p.scroll != 0.0 && view.contains(p.x, p.y) && !f.any_open() {
-        off = (off + p.scroll).clamp(0.0, max);
-    }
-    f.set_value(key, off);
+    let free = !f.any_open();
+    let off = f.glide_scroll(key, view, max, free);
     let start = f.here();
     let mut cy = view.y - off;
     s.home.tiles.clear();

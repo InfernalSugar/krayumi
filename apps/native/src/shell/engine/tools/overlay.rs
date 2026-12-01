@@ -1614,7 +1614,9 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 } else {
                     "Make your own…"
                 };
-                if f.button("canvas/guides/compose", text, Kind::Secondary).clicked {
+                if f.button("canvas/guides/compose", text, Kind::Secondary)
+                    .clicked
+                {
                     make = true;
                 }
             });

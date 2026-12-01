@@ -539,7 +539,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     kit::setting(
         f,
         "Ask before deleting a frame",
-        "Off: a frame goes at once (Ctrl+Z brings it back)",
+        "Off: deletes at once",
         ROW,
         |f, r| {
             kit::switch(f, "settings/ask-delete-frame", r, &mut st.ask_delete_frame);
@@ -548,7 +548,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     kit::setting(
         f,
         "Sound when stepping",
-        "A snippet of the sound plays frame by frame",
+        "Plays a snippet per frame",
         ROW,
         |f, r| {
             kit::switch(f, "settings/scrub", r, &mut st.scrub_sound);
@@ -560,14 +560,29 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     kit::setting(
         f,
         "Palettes shown",
-        "In the Colour panel: the one picked, then those before it",
+        "Recent palettes in the Colour panel",
         ROW,
         |f, r| {
-            let names = ["1", "2", "3", "4"];
-            let mut i = (st.palettes_shown.clamp(1, 4) - 1) as usize;
-            if kit::choices(f, "settings/palettes-shown", r, &names, &mut i) {
-                st.palettes_shown = i as u32 + 1;
-            }
+            // (a slider: one to ten)
+            let l = f.lay_out(
+                &st.palettes_shown.clamp(1, 10).to_string(),
+                &Style::body(14.0, f.theme().ink).weight(700),
+                None,
+            );
+            let sw = (r.w - 40.0).clamp(120.0, 260.0);
+            let mut v = st.palettes_shown.clamp(1, 10) as f32;
+            f.row_in(
+                Rect::new(r.x, r.y + (r.h - 24.0) / 2.0, sw, 24.0),
+                0.0,
+                |f| {
+                    if f.slider("settings/palettes-shown", &mut v, 1.0, 10.0, sw)
+                        .changed
+                    {
+                        st.palettes_shown = v.round() as u32;
+                    }
+                },
+            );
+            f.put_text(&l, r.x + sw + 14.0, r.y + (r.h - l.height) / 2.0);
         },
     );
     kit::setting(
@@ -631,12 +646,19 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
                 .iter()
                 .position(|v| *v == st.checker_size)
                 .unwrap_or(1);
-            let cr = Rect::new(r.x, r.y, (r.w * 0.55).min(260.0), r.h);
+            // the sizes, then the colours after them (where the sizes end, not a guess)
+            let o = colour_options(&["#e9e6de", "#cccccc", "#c9d8f5"], now);
+            let chips_w = o.len() as f32 * 34.0;
+            let cr = Rect::new(r.x, r.y, (r.w - chips_w - 16.0).clamp(160.0, 300.0), r.h);
             if kit::choices(f, "settings/checker-size", cr, &names, &mut i) {
                 st.checker_size = SIZES[i];
             }
-            let o = colour_options(&["#e9e6de", "#cccccc", "#c9d8f5"], now);
-            let rr = Rect::new(cr.right() + 12.0, r.y, r.right() - cr.right() - 12.0, r.h);
+            let rr = Rect::new(
+                cr.right() + 16.0,
+                r.y,
+                (r.right() - cr.right() - 16.0).max(chips_w),
+                r.h,
+            );
             kit::colour_chips(f, "settings/checker-colour", rr, &mut st.checker_colour, &o);
         },
     );
@@ -723,25 +745,19 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str) {
             kit::colour_chips(f, "settings/guide-colour", r, &mut st.guide_colour, &o);
         },
     );
-    kit::setting(
-        f,
-        "One finger",
-        "On a touch screen (Auto: draws until a pen is used)",
-        ROW,
-        |f, r| {
-            let ids = ["auto", "draw", "move"];
-            let mut i = ids.iter().position(|x| *x == st.fingers).unwrap_or(0);
-            if kit::choices(
-                f,
-                "settings/fingers",
-                r,
-                &["Auto", "Draws", "Moves the view"],
-                &mut i,
-            ) {
-                st.fingers = ids[i].into();
-            }
-        },
-    );
+    kit::setting(f, "One finger", "Auto: until a pen is used", ROW, |f, r| {
+        let ids = ["auto", "draw", "move"];
+        let mut i = ids.iter().position(|x| *x == st.fingers).unwrap_or(0);
+        if kit::choices(
+            f,
+            "settings/fingers",
+            r,
+            &["Auto", "Draws", "Moves the view"],
+            &mut i,
+        ) {
+            st.fingers = ids[i].into();
+        }
+    });
     kit::setting(
         f,
         "Tap to undo",
@@ -760,18 +776,12 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str) {
             kit::switch(f, "settings/pressure", r, &mut st.pen_pressure);
         },
     );
-    kit::setting(
-        f,
-        "Scroll wheel",
-        "Over the canvas (Ctrl and the wheel zoom either way)",
-        ROW,
-        |f, r| {
-            let mut i = (st.wheel == Wheel::Zoom) as usize;
-            if kit::choices(f, "settings/wheel", r, &["Moves the view", "Zooms"], &mut i) {
-                st.wheel = [Wheel::Scroll, Wheel::Zoom][i];
-            }
-        },
-    );
+    kit::setting(f, "Scroll wheel", "Over the canvas", ROW, |f, r| {
+        let mut i = (st.wheel == Wheel::Zoom) as usize;
+        if kit::choices(f, "settings/wheel", r, &["Moves the view", "Zooms"], &mut i) {
+            st.wheel = [Wheel::Scroll, Wheel::Zoom][i];
+        }
+    });
     kit::setting(
         f,
         "Zoom towards the pointer",
@@ -808,7 +818,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str) {
     kit::setting(
         f,
         "Pen feel",
-        "Light: a soft touch already draws strong lines. Firm: press harder.",
+        "How hard to press for a full line",
         ROW,
         |f, r| {
             let names: Vec<&str> = PEN_FEELS.iter().map(|p| p.0).collect();
@@ -926,15 +936,9 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
             }
         },
     );
-    kit::setting(
-        f,
-        "Ask before deleting one of My brushes",
-        "",
-        ROW,
-        |f, r| {
-            kit::switch(f, "settings/ask-delete", r, &mut st.ask_to_delete);
-        },
-    );
+    kit::setting(f, "Ask before deleting a brush", "", ROW, |f, r| {
+        kit::switch(f, "settings/ask-delete", r, &mut st.ask_to_delete);
+    });
     use crate::settings::Cursor;
     use crate::shell::engine::brushes::SIZE_TOPS;
     kit::setting(
@@ -959,7 +963,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
             }
         },
     );
-    kit::setting(f, "Keep it showing while drawing", "", ROW, |f, r| {
+    kit::setting(f, "Show it while drawing", "", ROW, |f, r| {
         kit::switch(
             f,
             "settings/cursor-painting",
@@ -1003,8 +1007,8 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
     );
     kit::setting(
         f,
-        "Each brush remembers its own size and opacity",
-        "Off: one size for every brush",
+        "Size per brush",
+        "Each brush keeps its size and opacity",
         ROW,
         |f, r| {
             kit::switch(f, "settings/per-brush", r, &mut st.per_brush_size);
@@ -1013,7 +1017,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
     kit::setting(
         f,
         "Brush follows zoom",
-        "Smaller on the canvas zoomed in, so it stays the same size on screen",
+        "Same size on screen at any zoom",
         ROW,
         |f, r| {
             kit::switch(f, "settings/follows-zoom", r, &mut st.brush_follows_zoom);
@@ -1022,7 +1026,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
     kit::setting(
         f,
         "Editable strokes per layer",
-        "Strokes stay items you can pick up, move and restyle, on every layer (Off: plain pixels)",
+        "Strokes you can move and restyle",
         ROW,
         |f, r| {
             const COUNTS: [u32; 5] = [0, 50, 200, 500, 2000];
@@ -1039,7 +1043,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
     kit::setting(
         f,
         "Hold on a stroke to move it",
-        "Hold the pen still on a stroke for half a second: it lifts, and follows the pen",
+        "Hold still on a stroke to lift it",
         ROW,
         |f, r| {
             kit::switch(f, "settings/hold-to-move", r, &mut st.hold_to_move);
@@ -1059,7 +1063,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
     kit::setting(
         f,
         "Snap shapes",
-        "Hold the pen still at the end of a stroke: it becomes a clean line, circle or rectangle",
+        "Hold still at a stroke’s end",
         ROW,
         |f, r| {
             kit::switch(f, "settings/quick-shape", r, &mut st.quick_shape);
@@ -1068,7 +1072,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
     kit::setting(
         f,
         "Curved shapes",
-        "Snapped shapes with corners come out as a smooth curve through them",
+        "Corners become smooth curves",
         ROW,
         |f, r| {
             kit::switch(f, "settings/shape-curve", r, &mut st.shape_curve);
@@ -1294,7 +1298,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
     kit::setting(
         f,
         "Recovery copy",
-        "How often unsaved work is copied, to recover after a crash",
+        "A recovery copy after a crash",
         ROW,
         |f, r| {
             let names = ["Never", "10 s", "20 s", "1 min", "5 min"];
@@ -1310,7 +1314,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
     kit::setting(
         f,
         "Versions kept",
-        "Each save keeps the file it replaces (File › Versions…)",
+        "Earlier saves, in File › Versions…",
         ROW,
         |f, r| {
             let w = (r.w - 64.0).min(300.0);
@@ -1378,7 +1382,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
     kit::setting(
         f,
         "Memory for frames, at most",
-        "Drawings past it go to disk (slower to come back)",
+        "Past it, drawings wait on disk",
         ROW,
         |f, r| {
             const MB: [u32; 5] = [512, 1024, 2048, 4096, 8192];
@@ -1417,7 +1421,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
     kit::setting(
         f,
         "Projects folder",
-        "Where Open, Save and Export start (empty: the system's choice)",
+        "Where Open, Save and Export start",
         ROW,
         |f, r| {
             let w = r.w.min(380.0);
@@ -1491,7 +1495,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
     kit::setting(
         f,
         "Credits in exports",
-        "The app, your name and who drew it with you (not in GIFs)",
+        "Your name and who drew with you",
         ROW,
         |f, r| {
             kit::switch(f, "settings/export-credits", r, &mut st.export_credits);
@@ -1546,7 +1550,7 @@ fn together(f: &mut Frame, st: &mut Settings) {
     kit::setting(
         f,
         "Your own relay",
-        "Empty: the public relays. A server of yours (https://…)",
+        "Empty: the public relays",
         ROW,
         |f, r| {
             let w = r.w.min(360.0);
@@ -1750,12 +1754,8 @@ fn notices_view(f: &mut Frame, view: Rect) {
     let content = lines.len() as f32 * LINE;
     let key = "dialog/about/notices";
     let max = (content - view.h).max(0.0);
-    let mut off = f.value(key, 0.0).clamp(0.0, max);
-    let p = f.pointer();
-    if p.scroll != 0.0 && view.contains(p.x, p.y) {
-        off = (off + p.scroll).clamp(0.0, max);
-    }
-    f.set_value(key, off);
+    let free = true;
+    let off = f.glide_scroll(key, view, max, free);
     f.put(Quad::rect(view.x, view.y, view.w, view.h, well()).radius(14.0));
     let start = f.here();
     let first = (off / LINE).floor() as usize;
@@ -1826,12 +1826,7 @@ fn versions(f: &mut Frame, win: Rect, s: &mut State) {
             let content = list.len() as f32 * ROW_H;
             let key = "dialog/versions/scroll";
             let max = (content - view.h).max(0.0);
-            let mut off = f.value(key, 0.0).clamp(0.0, max);
-            let p = f.pointer();
-            if p.scroll != 0.0 && view.contains(p.x, p.y) {
-                off = (off + p.scroll).clamp(0.0, max);
-            }
-            f.set_value(key, off);
+            let off = f.glide_scroll(key, view, max, true);
             let start = f.here();
             let now = std::time::SystemTime::now();
             for (i, v) in list.iter().enumerate() {
@@ -2372,7 +2367,16 @@ fn ring_setting(f: &mut Frame, st: &mut Settings) {
         } else {
             f.icon(spot.icon(), r.x + 10.0, r.y + 9.0, 18.0, t.ink);
         }
-        kit::put_line(f, spot.name(), r.x + 38.0, r.y + 9.0, 13.0, t.ink, 600, None);
+        kit::put_line(
+            f,
+            spot.name(),
+            r.x + 38.0,
+            r.y + 9.0,
+            13.0,
+            t.ink,
+            600,
+            None,
+        );
         let mut x = r.right() - 6.0;
         let mut button = |f: &mut Frame, name: &str, text: &str, enabled: bool| -> bool {
             x -= 30.0;
@@ -2402,7 +2406,10 @@ fn ring_setting(f: &mut Frame, st: &mut Settings) {
         }
     }
     // those that can be added, as pills that wrap
-    let absent: Vec<Spot> = ring::all().into_iter().filter(|x| !list.contains(x)).collect();
+    let absent: Vec<Spot> = ring::all()
+        .into_iter()
+        .filter(|x| !list.contains(x))
+        .collect();
     if n < ring::MAX_SPOTS && !absent.is_empty() {
         kit::text(f, "Add a button:", 12.0, alpha(t.ink, 0.6), 600);
         let w = f.remaining().w;

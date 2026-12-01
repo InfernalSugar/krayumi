@@ -179,6 +179,10 @@ pub struct Ui {
     /// eased values (`Frame::eased`): where each is, when it was last moved, and where it
     /// was going then
     eased: HashMap<Id, (f32, Instant, f32)>,
+    /// scrolled lists gliding to where the wheel sent them: when each last moved
+    glides: HashMap<Id, Instant>,
+    /// scrolls glide (off: they jump at once, as checks want)
+    pub smooth_scroll: bool,
     open: Option<Open>,
     /// where overlays were in the last pass: the pointer is theirs there
     blocking: Vec<Rect>,
@@ -220,6 +224,8 @@ impl Ui {
             sub_shown: None,
             resize_cursor: false,
             eased: HashMap::new(),
+            glides: HashMap::new(),
+            smooth_scroll: true,
             open: None,
             blocking: Vec::new(),
             hover: None,
@@ -977,6 +983,47 @@ impl Frame<'_> {
         v
     }
 
+    /// A scrolled list's offset (0 to `max`): the wheel over `area` moves where it's going
+    /// (`free`: the pointer is this list's), and it glides there (about 60 ms), so a notch
+    /// is a smooth move rather than a jump. The offset itself is kept as the value `key`
+    /// (setting it moves the list at once); where it's going as `key`/to.
+    pub fn glide_scroll(&mut self, key: &str, area: Rect, max: f32, free: bool) -> f32 {
+        let to_key = format!("{key}/to");
+        let mut cur = self.value(key, 0.0).clamp(0.0, max);
+        let had_to = self.ui.values.contains_key(&id(&to_key));
+        let mut to = if had_to {
+            self.value(&to_key, cur).clamp(0.0, max)
+        } else {
+            cur
+        };
+        let p = self.ui.pointer;
+        if p.scroll != 0.0 && free && area.contains(p.x, p.y) {
+            to = (to + p.scroll).clamp(0.0, max);
+        }
+        let k = id(key);
+        let now = Instant::now();
+        if !self.ui.smooth_scroll {
+            cur = to;
+        } else if (to - cur).abs() > 0.5 {
+            let last = self.ui.glides.get(&k).copied().unwrap_or(now);
+            // (a glide starting now moves from this pass, not one long ago)
+            let dt = now.saturating_duration_since(last).as_secs_f32().min(0.05);
+            let dt = if dt == 0.0 { 1.0 / 120.0 } else { dt };
+            cur += (to - cur) * (1.0 - (-dt / 0.06).exp());
+            if (to - cur).abs() <= 0.5 {
+                cur = to;
+            } else {
+                self.again_at(now + Duration::from_millis(6));
+            }
+        } else {
+            cur = to;
+        }
+        self.ui.glides.insert(k, now);
+        self.set_value(key, cur);
+        self.set_value(&to_key, to);
+        cur
+    }
+
     /// Asks for another pass at `at` (or sooner, if one was asked for already): work done
     /// elsewhere (pictures drawn off the thread) shows then.
     pub fn again_at(&mut self, at: Instant) {
@@ -1121,12 +1168,35 @@ impl Frame<'_> {
 
     /// Segmented tabs; clicking one picks it.
     pub fn tabs(&mut self, name: &str, items: &[&str], picked: &mut usize) -> Response {
+        self.tabs_within(name, items, picked, f32::MAX)
+    }
+
+    /// [`Frame::tabs`] at most `max_w` wide: the room round each name shrinks, then the
+    /// type, so they never run past it.
+    pub fn tabs_within(
+        &mut self,
+        name: &str,
+        items: &[&str],
+        picked: &mut usize,
+        max_w: f32,
+    ) -> Response {
         let t = self.ui.theme;
-        let laid: Vec<Laid> = items
-            .iter()
-            .map(|s| self.lay_out(s, &Style::body(t.text, t.ink).weight(600), None))
-            .collect();
-        let widths: Vec<f32> = laid.iter().map(|l| l.width + 32.0).collect();
+        let n = items.len().max(1) as f32;
+        let lay = |f: &mut Self, size: f32| -> Vec<Laid> {
+            items
+                .iter()
+                .map(|s| f.lay_out(s, &Style::body(size, t.ink).weight(600), None))
+                .collect()
+        };
+        let mut laid = lay(self, t.text);
+        let sum = |l: &[Laid]| l.iter().map(|x| x.width).sum::<f32>();
+        let mut pad = ((max_w - 8.0 - sum(&laid)) / n).clamp(12.0, 32.0);
+        if sum(&laid) + pad * n + 8.0 > max_w {
+            let size = (t.text * (max_w - 8.0 - 12.0 * n) / sum(&laid)).clamp(10.0, t.text);
+            laid = lay(self, size);
+            pad = ((max_w - 8.0 - sum(&laid)) / n).clamp(8.0, 32.0);
+        }
+        let widths: Vec<f32> = laid.iter().map(|l| l.width + pad).collect();
         let total: f32 = widths.iter().sum::<f32>() + 8.0;
         let rect = self.alloc(total, t.control_height);
         self.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.line).radius(rect.h / 2.0));
@@ -1345,12 +1415,9 @@ impl Frame<'_> {
         let rect = self.alloc(0.0, h);
         let key = format!("{name}/scroll");
         let max = (content_h - h).max(0.0);
-        let mut off = self.value(&key, 0.0).clamp(0.0, max);
+        let free = self.pointer_free();
         let p = self.ui.pointer;
-        if p.scroll != 0.0 && rect.contains(p.x, p.y) && self.pointer_free() {
-            off = (off + p.scroll).clamp(0.0, max);
-        }
-        self.set_value(&key, off);
+        let off = self.glide_scroll(&key, rect, max, free);
         let (q0, o0) = (self.quads.len(), self.overlay.len());
         let inner = Rect::new(rect.x, rect.y - off, rect.w - 10.0, content_h.max(h));
         // the pointer reaches only what's inside the visible part
@@ -1408,6 +1475,7 @@ impl Frame<'_> {
         self.ui.values.remove(&id(&format!("{name}/sub")));
         // (and scrolled to its top)
         self.ui.values.remove(&id(&format!("{name}/scroll")));
+        self.ui.values.remove(&id(&format!("{name}/scroll/to")));
     }
 
     pub fn close(&mut self) {
@@ -1511,14 +1579,7 @@ impl Frame<'_> {
                 .border(1.0, hex(0x34343C)),
         );
         let scroll_key = format!("{name}/scroll");
-        let mut off = self.value(&scroll_key, 0.0).clamp(0.0, scroll_max);
-        {
-            let p = self.ui.pointer;
-            if p.scroll != 0.0 && rect.contains(p.x, p.y) {
-                off = (off + p.scroll).clamp(0.0, scroll_max);
-            }
-        }
-        self.set_value(&scroll_key, off);
+        let off = self.glide_scroll(&scroll_key, rect, scroll_max, true);
         let items_from = self.overlay.len();
         // (the pointer reaches only the rows in view)
         let saved_inside = self.ui.pointer.inside;
