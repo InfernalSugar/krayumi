@@ -473,6 +473,35 @@ fn failed(f: &mut Frame, m: &str, actions: &mut Vec<Action>) {
     });
 }
 
+/// The dialog's kinds of format, and the formats of each.
+const GROUPS: [(&str, &[Format]); 5] = [
+    ("Video", &[Format::Mp4, Format::Prores, Format::Webm]),
+    ("GIF", &[Format::Gif]),
+    ("APNG", &[Format::Apng]),
+    ("PNG", &[Format::Png]),
+    ("PSD", &[Format::Psd]),
+];
+
+/// Which of the picked kind: (its name, format, files); one for a kind with no choice.
+fn kinds(x: &crate::shell::engine::export::ExportUi) -> Vec<(&'static str, Format, Files)> {
+    match x.format {
+        Format::Mp4 | Format::Prores | Format::Webm => [Format::Mp4, Format::Prores, Format::Webm]
+            .into_iter()
+            .filter(|fm| x.available(*fm) || x.videos.is_none())
+            .map(|fm| (format_name(fm), fm, Files::Usual))
+            .collect(),
+        Format::Png => vec![
+            ("Sequence", Format::Png, Files::Usual),
+            ("A sequence a layer", Format::Png, Files::PerLayer),
+        ],
+        Format::Psd => vec![
+            ("Every frame", Format::Psd, Files::PerFrame),
+            ("This frame", Format::Psd, Files::Usual),
+        ],
+        f => vec![(format_name(f), f, Files::Usual)],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -522,34 +551,5 @@ mod tests {
             crate::shell::render_png(&mut s, 1440, 900, 1.0, &format!("{dir}/export-{name}.png"))
                 .unwrap();
         }
-    }
-}
-
-/// The dialog's kinds of format, and the formats of each.
-const GROUPS: [(&str, &[Format]); 5] = [
-    ("Video", &[Format::Mp4, Format::Prores, Format::Webm]),
-    ("GIF", &[Format::Gif]),
-    ("APNG", &[Format::Apng]),
-    ("PNG", &[Format::Png]),
-    ("PSD", &[Format::Psd]),
-];
-
-/// Which of the picked kind: (its name, format, files); one for a kind with no choice.
-fn kinds(x: &crate::shell::engine::export::ExportUi) -> Vec<(&'static str, Format, Files)> {
-    match x.format {
-        Format::Mp4 | Format::Prores | Format::Webm => [Format::Mp4, Format::Prores, Format::Webm]
-            .into_iter()
-            .filter(|fm| x.available(*fm) || x.videos.is_none())
-            .map(|fm| (format_name(fm), fm, Files::Usual))
-            .collect(),
-        Format::Png => vec![
-            ("Sequence", Format::Png, Files::Usual),
-            ("A sequence a layer", Format::Png, Files::PerLayer),
-        ],
-        Format::Psd => vec![
-            ("Every frame", Format::Psd, Files::PerFrame),
-            ("This frame", Format::Psd, Files::Usual),
-        ],
-        f => vec![(format_name(f), f, Files::Usual)],
     }
 }

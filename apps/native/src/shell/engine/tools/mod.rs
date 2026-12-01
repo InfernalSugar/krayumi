@@ -1524,10 +1524,16 @@ pub fn tune_brush(b: &mut hokusai::Brush, s: &State) {
 /// The size the brush paints at: as picked, no bigger than Settings' largest (the current
 /// app's `paintSize`).
 pub fn paint_scale(s: &State) -> f32 {
-    s.brush_scale.clamp(
+    let k = s.brush_scale.clamp(
         super::brushes::SIZE_MIN,
         s.settings.max_brush_size.max(super::brushes::SIZE_MIN),
-    )
+    );
+    // (Settings' brush follows zoom: the same size on screen, as at the fitting zoom)
+    if s.settings.brush_follows_zoom && s.view.zoom > 0.0 && s.view.fit > 0.0 {
+        k * s.view.fit / s.view.zoom
+    } else {
+        k
+    }
 }
 
 // ---- fill and eyedropper ----

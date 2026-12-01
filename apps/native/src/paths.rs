@@ -84,6 +84,23 @@ pub fn config_dir() -> PathBuf {
     system_config().join(APP_ID)
 }
 
+/// Things that can be made again (drawings put on disk past Settings' memory for frames).
+pub fn cache_dir() -> PathBuf {
+    if let Some(h) = override_home() {
+        return h.join("cache");
+    }
+    #[cfg(target_os = "linux")]
+    {
+        var("XDG_CACHE_HOME")
+            .unwrap_or_else(|| home().join(".cache"))
+            .join(APP_ID)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        std::env::temp_dir().join(APP_ID)
+    }
+}
+
 /// Recovery copies, versions, the window's size and place.
 pub fn state_dir() -> PathBuf {
     if let Some(h) = override_home() {

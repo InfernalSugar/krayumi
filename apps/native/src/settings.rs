@@ -269,6 +269,45 @@ pub struct Settings {
     /// exports say what made them, who drew them and who with (the current app's
     /// `exportCredits`)
     pub export_credits: bool,
+    /// the grid's size on a new canvas (px; 0: an eighth of the canvas, the current app's
+    /// `gridSize`)
+    pub grid_size: u32,
+    /// the grid's colour, and perspective's, symmetry's and the ruler's ("#rrggbb")
+    pub grid_colour: String,
+    pub guide_colour: String,
+    /// how strongly the area outside a selection is shaded (0–0.8; the current app's
+    /// `selectionTint`), and whether its outline moves (`marchingAnts`)
+    pub selection_tint: f32,
+    pub marching_ants: bool,
+    /// zoom glides a little at a time (the current app's `smoothZoom`)
+    pub smooth_zoom: bool,
+    /// the accent (buttons, picked things) and the colour around the canvas ("#rrggbb";
+    /// empty: the theme's), the current app's `accent` and `surround`
+    pub accent: String,
+    pub surround: String,
+    /// see-through areas in the layers' pictures: a checkerboard of this size (px) and
+    /// colour (with white), the current app's `checkerSize` and `checkerColour`
+    pub checker_size: u32,
+    pub checker_colour: String,
+    /// where the file dialogs start (the current app's `projectFolder`; empty: the system's
+    /// choice)
+    pub project_folder: String,
+    /// Draw together through a relay of the person's own ("https://…"; empty: the public
+    /// ones), the current app's `shareRelay`
+    pub share_relay: String,
+    /// ask before deleting one of My brushes (the current app's `askToDelete`)
+    pub ask_to_delete: bool,
+    /// the brush a new project starts with (a library or own brush's id; empty: the
+    /// usual 2B pencil), the current app's `defaultBrush`
+    pub default_brush: String,
+    /// the painter's own drawings kept out of it (compressed) up to this many MB, the rest
+    /// on disk in `frames_folder` (empty: the app's cache), the current app's
+    /// `frameMemoryMb` and `framesFolder`
+    pub frame_memory_mb: u32,
+    pub frames_folder: String,
+    /// the brush keeps its size on screen when zooming: smaller on the canvas zoomed in
+    /// (the current app's `brushFollowsZoom`, from the zoom that fits the canvas)
+    pub brush_follows_zoom: bool,
     /// recent projects on the start page
     pub recent_count: u32,
 }
@@ -323,6 +362,23 @@ impl Default for Settings {
             export_format: "mp4".into(),
             export_quality: "best".into(),
             export_credits: true,
+            grid_size: 0,
+            grid_colour: "#3d6bff".into(),
+            guide_colour: "#e8492f".into(),
+            selection_tint: 0.0,
+            marching_ants: true,
+            smooth_zoom: true,
+            accent: String::new(),
+            surround: String::new(),
+            checker_size: 10,
+            checker_colour: "#e9e6de".into(),
+            project_folder: String::new(),
+            share_relay: String::new(),
+            ask_to_delete: true,
+            default_brush: String::new(),
+            frame_memory_mb: 1024,
+            frames_folder: String::new(),
+            brush_follows_zoom: false,
             recent_count: 12,
         }
     }
@@ -415,6 +471,30 @@ impl Settings {
         }
         if !["best", "good", "small"].contains(&self.export_quality.as_str()) {
             self.export_quality = d.export_quality.clone();
+        }
+        self.grid_size = self.grid_size.min(2000);
+        if !self.selection_tint.is_finite() {
+            self.selection_tint = 0.0;
+        }
+        self.selection_tint = self.selection_tint.clamp(0.0, 0.8);
+        for c in [&mut self.accent, &mut self.surround] {
+            if !c.is_empty() && Onion::rgb(c, u32::MAX) == u32::MAX {
+                c.clear();
+            }
+        }
+        if Onion::rgb(&self.checker_colour, u32::MAX) == u32::MAX {
+            self.checker_colour = d.checker_colour.clone();
+        }
+        self.checker_size = self.checker_size.clamp(4, 40);
+        // (as the current app: 256 MB to 256 GB)
+        self.frame_memory_mb = self.frame_memory_mb.clamp(256, 256 * 1024);
+        for (c, usual) in [
+            (&mut self.grid_colour, &d.grid_colour),
+            (&mut self.guide_colour, &d.guide_colour),
+        ] {
+            if Onion::rgb(c, 0x01_000000) == 0x01_000000 {
+                *c = usual.clone();
+            }
         }
         if !(self.ppi.is_finite() && self.ppi > 0.0) {
             self.ppi = d.ppi;
@@ -654,6 +734,57 @@ impl WindowPlace {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_new_settings_are_cleaned() {
+        let mut s = super::Settings {
+            export_format: "tiff".into(),
+            export_quality: "huge".into(),
+            grid_colour: "blue".into(),
+            selection_tint: 3.0,
+            accent: "#12345".into(),
+            surround: "#333333".into(),
+            checker_size: 1,
+            frame_memory_mb: 1,
+            ..Default::default()
+        };
+        s = s.clean();
+        let d = super::Settings::default();
+        assert_eq!(s.export_format, "mp4");
+        assert_eq!(s.export_quality, "best");
+        assert_eq!(s.grid_colour, d.grid_colour);
+        assert_eq!(s.selection_tint, 0.8);
+        assert_eq!(s.accent, "", "not a colour: the theme's");
+        assert_eq!(s.surround, "#333333");
+        assert_eq!(s.checker_size, 4);
+        assert_eq!(s.frame_memory_mb, 256);
+        // kept under the current app's names
+        let v = serde_json::to_value(&s).unwrap();
+        for k in [
+            "exportFormat",
+            "gridColour",
+            "selectionTint",
+            "marchingAnts",
+            "smoothZoom",
+            "brushFollowsZoom",
+            "accent",
+            "surround",
+            "checkerSize",
+            "checkerColour",
+            "projectFolder",
+            "shareRelay",
+            "askToDelete",
+            "defaultBrush",
+            "frameMemoryMb",
+            "framesFolder",
+            "gridSize",
+            "guideColour",
+            "exportCredits",
+            "exportQuality",
+        ] {
+            assert!(v.get(k).is_some(), "{k}");
+        }
+    }
+
     use super::*;
 
     #[test]

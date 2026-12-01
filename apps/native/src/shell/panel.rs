@@ -1089,8 +1089,34 @@ const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// A small picture in a row: white behind it (the paper), the picture fitted in.
 fn row_picture(f: &mut Frame, key: &str, t: Option<&Thumb>, r: Rect, ring: bool) {
+    row_picture_on(f, key, t, r, ring, None);
+}
+
+/// As [`row_picture`], on a checkerboard of `checker` (square size, colour) with white, as
+/// see-through shows in the current app's layer pictures.
+fn row_picture_on(
+    f: &mut Frame,
+    key: &str,
+    t: Option<&Thumb>,
+    r: Rect,
+    ring: bool,
+    checker: Option<(f32, [f32; 4])>,
+) {
     let th = f.theme();
     f.put(Quad::rect(r.x, r.y, r.w, r.h, hex(0xFFFFFF)).radius(5.0));
+    if let Some((size, c)) = checker {
+        let size = size.max(2.0);
+        let clip = [r.x + 1.0, r.y + 1.0, r.right() - 1.0, r.bottom() - 1.0];
+        let (cols, rows) = ((r.w / size).ceil() as i32, (r.h / size).ceil() as i32);
+        for j in 0..rows {
+            for i in (j % 2..cols).step_by(2) {
+                f.put(
+                    Quad::rect(r.x + i as f32 * size, r.y + j as f32 * size, size, size, c)
+                        .clip(clip),
+                );
+            }
+        }
+    }
     if let Some(t) = t {
         let k = (r.w / t.w as f32).min(r.h / t.h as f32);
         let (w, h) = (k * t.w as f32, k * t.h as f32);
@@ -1643,12 +1669,18 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     } else {
         let d = s.sheet.tracks.get(i).map_or(0, |tr| tr.drawing_at(s.frame));
         let th = s.sheet.thumbs.get(&d).filter(|_| d != 0);
-        row_picture(
+        let checker = Some((s.settings.checker_size as f32, {
+            let n = crate::settings::Onion::rgb(&s.settings.checker_colour, 0xE9E6DE);
+            let k = |sh: u32| ((n >> sh) & 255) as f32 / 255.0;
+            [k(16), k(8), k(0), 1.0]
+        }));
+        row_picture_on(
             f,
             &format!("panel/thumb/{d}"),
             th,
             pr,
             on && !layer.editing_mask && layer.mask,
+            checker,
         );
     }
     x = pr.right() + 4.0;
@@ -3313,6 +3345,8 @@ mod tests {
         let items = [
             "Make it the colour you’re painting with",
             "Rename…",
+            "-",
+            "Copy hex code",
             "-",
             "Delete",
         ];

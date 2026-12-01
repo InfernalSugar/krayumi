@@ -568,6 +568,13 @@ pub fn project(
                     .filter(|(_, (k, _))| on(k.0, k.1))
                     .map(|(i, (k, _))| (*d, *k, Some(i))),
             ),
+            // (put on disk past Settings' memory for frames: read back a tile at a time)
+            Some(Kept::Disk(dt)) => jobs.extend(
+                dt.keys()
+                    .enumerate()
+                    .filter(|(_, k)| on(k.0, k.1))
+                    .map(|(i, k)| (*d, k, Some(i))),
+            ),
             None => jobs.extend(
                 e.painter
                     .drawing_tile_keys(*d)
@@ -669,6 +676,19 @@ pub fn project(
                         Some(Kept::Wire(t)) => {
                             px = super::super::frames::store::file_rgba(&t.get(i)?.1)?;
                             as_came = true;
+                        }
+                        Some(Kept::Disk(dt)) => {
+                            let bytes = dt.read(i)?;
+                            fp = (!shared).then(|| brush::fingerprint_bytes(&bytes) ^ 1);
+                            if let Some(n) = reuse(d, (x, y), fp) {
+                                return Some(n);
+                            }
+                            let raw = miniz_oxide::inflate::decompress_to_vec_with_limit(
+                                &bytes,
+                                brush::DecodedTile::BYTES,
+                            )
+                            .ok()?;
+                            brush::encode_tile(&brush::DecodedTile::from_bytes(&raw)?, &mut px);
                         }
                         _ => return None,
                     },

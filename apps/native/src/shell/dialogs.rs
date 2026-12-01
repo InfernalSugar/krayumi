@@ -197,6 +197,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     crate::shell::scenes_ui::window(f, win, s);
     crate::shell::creator::window(f, win, s);
     crate::shell::creator::texture_window(f, win, s);
+    crate::shell::brushes_ui::confirm_delete(f, win, s);
 }
 
 // ---- New project ----
@@ -356,6 +357,9 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
     let mut open = s.dialogs.settings.open;
     let mut was = s.dialogs.settings.was;
     let mut about = false;
+    // (the colour being painted with: a choice wherever Settings picks a colour)
+    let now = crate::shell::panel::hex_name(s.colour).to_lowercase();
+    let now_brush = s.brush_id.clone();
     let st = &mut s.settings;
     let sw = &mut s.dialogs.settings;
     kit::modal(
@@ -413,9 +417,9 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                     f.scroll_area("settings/section", body.h, content, |f| {
                         let top = f.alloc(0.0, 0.0).y;
                         match sw.section {
-                            0 => general(f, st),
-                            1 => pen(f, st),
-                            2 => brushes_section(f, st),
+                            0 => general(f, st, &now),
+                            1 => pen(f, st, &now),
+                            2 => brushes_section(f, st, &now_brush),
                             4 => files_section(f, st, sw),
                             _ => together(f, st),
                         }
@@ -448,7 +452,31 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
 
 const ROW: f32 = 52.0;
 
-fn general(f: &mut Frame, st: &mut Settings) {
+/// A colour that can be the theme's own (empty): chips of `presets` and the colour being
+/// painted with, and "The theme's".
+fn own_colour(f: &mut Frame, name: &str, r: Rect, value: &mut String, presets: &[&str], now: &str) {
+    let o = colour_options(presets, now);
+    let mut v = value.clone();
+    if kit::colour_chips(f, name, r, &mut v, &o) {
+        *value = v;
+    }
+    let x = r.x + o.len() as f32 * 34.0 + 4.0;
+    let text = "The theme's";
+    let w = kit::pill_width(f, text);
+    let picked = value.is_empty();
+    if kit::pill(
+        f,
+        &format!("{name}/theme"),
+        Rect::new(x, r.y + (r.h - 32.0) / 2.0, w, 32.0),
+        text,
+        if picked { Kind::Secondary } else { Kind::Ghost },
+        true,
+    ) {
+        value.clear();
+    }
+}
+
+fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     kit::setting(f, "Theme", "The paper stays white", ROW, |f, r| {
         let mut i = match st.theme {
             Theme::Light => 0,
@@ -531,9 +559,142 @@ fn general(f: &mut Frame, st: &mut Settings) {
             }
         },
     );
+    kit::setting(
+        f,
+        "Accent colour",
+        "Buttons and what's picked",
+        ROW,
+        |f, r| {
+            own_colour(
+                f,
+                "settings/accent",
+                r,
+                &mut st.accent,
+                &["#3d6bff", "#22a05a", "#8b5cf6", "#d97706"],
+                now,
+            );
+        },
+    );
+    kit::setting(
+        f,
+        "Around the canvas",
+        "The colour round the page",
+        ROW,
+        |f, r| {
+            own_colour(
+                f,
+                "settings/surround",
+                r,
+                &mut st.surround,
+                &["#d9d6ce", "#8a8a8a", "#333333", "#16161a"],
+                now,
+            );
+        },
+    );
+    kit::setting(
+        f,
+        "See-through areas",
+        "In the layers' pictures: a checkerboard",
+        ROW,
+        |f, r| {
+            const SIZES: [u32; 4] = [6, 10, 16, 24];
+            let names = ["6 px", "10 px", "16 px", "24 px"];
+            let mut i = SIZES
+                .iter()
+                .position(|v| *v == st.checker_size)
+                .unwrap_or(1);
+            let cr = Rect::new(r.x, r.y, (r.w * 0.55).min(260.0), r.h);
+            if kit::choices(f, "settings/checker-size", cr, &names, &mut i) {
+                st.checker_size = SIZES[i];
+            }
+            let o = colour_options(&["#e9e6de", "#cccccc", "#c9d8f5"], now);
+            let rr = Rect::new(cr.right() + 12.0, r.y, r.right() - cr.right() - 12.0, r.h);
+            kit::colour_chips(f, "settings/checker-colour", rr, &mut st.checker_colour, &o);
+        },
+    );
 }
 
-fn pen(f: &mut Frame, st: &mut Settings) {
+/// Colour chips' choices: `presets`, then the colour being painted with (when it's another).
+fn colour_options(presets: &[&str], now: &str) -> Vec<String> {
+    let mut v: Vec<String> = presets.iter().map(|c| c.to_string()).collect();
+    if !v.iter().any(|c| c.eq_ignore_ascii_case(now)) {
+        v.push(now.to_string());
+    }
+    v
+}
+
+fn pen(f: &mut Frame, st: &mut Settings, now: &str) {
+    // the guides: the grid's size on a new canvas, their colours
+    kit::setting(
+        f,
+        "Grid on new canvases",
+        "Its squares' size",
+        ROW,
+        |f, r| {
+            const SIZES: [u32; 5] = [0, 25, 50, 100, 200];
+            let names = ["An eighth", "25 px", "50 px", "100 px", "200 px"];
+            let mut i = SIZES.iter().position(|v| *v == st.grid_size).unwrap_or(0);
+            if kit::choices(f, "settings/grid-size", r, &names, &mut i) {
+                st.grid_size = SIZES[i];
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Grid colour",
+        "The last: the colour you're painting with",
+        ROW,
+        |f, r| {
+            let o = colour_options(&["#3d6bff", "#22a05a", "#8b5cf6", "#16161a"], now);
+            kit::colour_chips(f, "settings/grid-colour", r, &mut st.grid_colour, &o);
+        },
+    );
+    // the selection: the area outside it shaded, its outline marching
+    kit::setting(
+        f,
+        "Shade outside the selection",
+        "0: not at all",
+        ROW,
+        |f, r| {
+            let t = f.theme();
+            let w = (r.w - 64.0).min(260.0);
+            f.row_in(
+                Rect::new(r.x, r.y + (r.h - 28.0) / 2.0, r.w, 28.0),
+                12.0,
+                |f| {
+                    let mut v = st.selection_tint * 100.0;
+                    if f.slider("settings/selection-tint", &mut v, 0.0, 80.0, w)
+                        .changed
+                    {
+                        st.selection_tint = (v / 5.0).round() * 5.0 / 100.0;
+                    }
+                    let text = format!("{}%", (st.selection_tint * 100.0).round());
+                    let l = f.lay_out(&text, &Style::body(13.0, t.ink).weight(600), None);
+                    let lr = f.alloc(l.width, 28.0);
+                    f.put_text(&l, lr.x, lr.y + (28.0 - l.height) / 2.0);
+                },
+            );
+        },
+    );
+    kit::setting(
+        f,
+        "Marching ants",
+        "Off: the outline stays still",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/ants", r, &mut st.marching_ants);
+        },
+    );
+    kit::setting(
+        f,
+        "Guide colour",
+        "Perspective, symmetry and the ruler",
+        ROW,
+        |f, r| {
+            let o = colour_options(&["#e8492f", "#3d6bff", "#22a05a", "#16161a"], now);
+            kit::colour_chips(f, "settings/guide-colour", r, &mut st.guide_colour, &o);
+        },
+    );
     kit::setting(
         f,
         "One finger",
@@ -608,6 +769,13 @@ fn pen(f: &mut Frame, st: &mut Settings) {
             }
         },
     );
+    kit::setting(f, "Zoom feel", "", ROW, |f, r| {
+        let names = ["Smooth: glides", "Snappy: jumps"];
+        let mut i = usize::from(!st.smooth_zoom);
+        if kit::choices(f, "settings/zoom-feel", r, &names, &mut i) {
+            st.smooth_zoom = i == 0;
+        }
+    });
     use crate::shell::engine::brushes::{FIRMNESS, PEN_FEELS};
     kit::setting(
         f,
@@ -684,7 +852,60 @@ fn slider_row(
     });
 }
 
-fn brushes_section(f: &mut Frame, st: &mut Settings) {
+fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
+    use crate::shell::engine::brushes as br;
+    // the brush a new project starts with: the one in use now, or the usual pencil
+    let current = if st.default_brush.is_empty() {
+        br::DEFAULT_BRUSH.to_string()
+    } else {
+        st.default_brush.clone()
+    };
+    kit::setting(
+        f,
+        "New projects start with",
+        &br::name(&current),
+        ROW,
+        |f, r| {
+            let a = "The brush in use now";
+            let wa = kit::pill_width(f, a);
+            let y = r.y + (r.h - 36.0) / 2.0;
+            if kit::pill(
+                f,
+                "settings/default-brush",
+                Rect::new(r.x, y, wa, 36.0),
+                a,
+                Kind::Secondary,
+                current != now_brush,
+            ) {
+                st.default_brush = if now_brush == br::DEFAULT_BRUSH {
+                    String::new()
+                } else {
+                    now_brush.to_string()
+                };
+            }
+            let b = "The 2B pencil";
+            let wb = kit::pill_width(f, b);
+            if kit::pill(
+                f,
+                "settings/default-brush-usual",
+                Rect::new(r.x + wa + 8.0, y, wb, 36.0),
+                b,
+                Kind::Ghost,
+                !st.default_brush.is_empty(),
+            ) {
+                st.default_brush.clear();
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Ask before deleting one of My brushes",
+        "",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/ask-delete", r, &mut st.ask_to_delete);
+        },
+    );
     use crate::settings::Cursor;
     use crate::shell::engine::brushes::SIZE_TOPS;
     kit::setting(
@@ -758,6 +979,15 @@ fn brushes_section(f: &mut Frame, st: &mut Settings) {
         ROW,
         |f, r| {
             kit::switch(f, "settings/per-brush", r, &mut st.per_brush_size);
+        },
+    );
+    kit::setting(
+        f,
+        "Brush follows zoom",
+        "Smaller on the canvas zoomed in, so it stays the same size on screen",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/follows-zoom", r, &mut st.brush_follows_zoom);
         },
     );
     kit::setting(
@@ -1106,6 +1336,77 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
             600,
         );
     }
+    // memory for frames: the drawings kept out of the painter, the rest on disk
+    kit::setting(
+        f,
+        "Memory for frames, at most",
+        "Drawings past it go to disk (slower to come back)",
+        ROW,
+        |f, r| {
+            const MB: [u32; 5] = [512, 1024, 2048, 4096, 8192];
+            let names = ["0.5 GB", "1 GB", "2 GB", "4 GB", "8 GB"];
+            let mut i = MB
+                .iter()
+                .position(|v| *v >= st.frame_memory_mb)
+                .unwrap_or(4);
+            if kit::choices(f, "settings/frame-memory", r, &names, &mut i) {
+                st.frame_memory_mb = MB[i];
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Frames past it go to",
+        "Empty: the app's cache folder",
+        ROW,
+        |f, r| {
+            let w = r.w.min(380.0);
+            f.column_in(
+                Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, w, 44.0),
+                0.0,
+                |f| {
+                    let mut v = st.frames_folder.clone();
+                    if f.text_field("settings/frames-folder", &mut v, "/mnt/big-disk/krayumi", w)
+                        .changed
+                    {
+                        st.frames_folder = v;
+                    }
+                },
+            );
+        },
+    );
+    // where the file dialogs start
+    kit::setting(
+        f,
+        "Projects folder",
+        "Where Open, Save and Export start (empty: the system's choice)",
+        ROW,
+        |f, r| {
+            let w = r.w.min(380.0);
+            f.column_in(
+                Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, w, 44.0),
+                0.0,
+                |f| {
+                    let mut v = st.project_folder.clone();
+                    if f.text_field("settings/project-folder", &mut v, "/home/you/Drawings", w)
+                        .changed
+                    {
+                        st.project_folder = v;
+                    }
+                },
+            );
+        },
+    );
+    let dir = st.project_folder.trim();
+    if !dir.is_empty() && !std::path::Path::new(dir).is_dir() {
+        kit::text(
+            f,
+            "There's no such folder: the dialogs start where the system says.",
+            12.0,
+            t.coral,
+            600,
+        );
+    }
     // exports: the format the dialog starts on, videos' quality, the credits
     kit::setting(
         f,
@@ -1204,7 +1505,38 @@ fn together(f: &mut Frame, st: &mut Settings) {
         subtle(),
         500,
     );
-    let _ = t;
+    kit::setting(
+        f,
+        "Your own relay",
+        "Empty: the public relays. A server of yours (https://…)",
+        ROW,
+        |f, r| {
+            let w = r.w.min(360.0);
+            f.column_in(
+                Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, w, 44.0),
+                0.0,
+                |f| {
+                    let mut v = st.share_relay.clone();
+                    if f.text_field("settings/relay", &mut v, "https://relay.example.com", w)
+                        .changed
+                    {
+                        st.share_relay = v.chars().take(200).collect();
+                    }
+                },
+            );
+        },
+    );
+    if !st.share_relay.trim().is_empty()
+        && crate::shell::engine::together::net::clean_relay(&st.share_relay).is_none()
+    {
+        kit::text(
+            f,
+            "That isn't a relay's address (https, and a name like relay.example.com): the public relays are used.",
+            12.0,
+            t.coral,
+            600,
+        );
+    }
 }
 
 // ---- About and the licences ----

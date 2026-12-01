@@ -99,6 +99,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     krayumi_window::memory::share_freed_memory();
     old_settings_names();
     krayumi_native::paths::move_old_folders();
+    // (drawings a crashed run left on disk past its memory for frames)
+    {
+        use krayumi_native::shell::engine::frames::store::clear_left_behind;
+        clear_left_behind(&krayumi_native::paths::cache_dir().join("frames"));
+        let own = krayumi_native::settings::load().frames_folder;
+        if !own.trim().is_empty() {
+            clear_left_behind(std::path::Path::new(own.trim()));
+        }
+    }
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.iter().any(|x| x == "--help" || x == "-h") {
         println!("{}", usage());

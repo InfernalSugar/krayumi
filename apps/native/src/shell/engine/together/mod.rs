@@ -355,7 +355,7 @@ fn start(e: &mut Engine, s: &mut State, how: net::Start) {
     s.together.busy = true;
     s.together.error.clear();
     e.together.stats.started_ns = Some(now_ns());
-    let relays = net::relays(e.together.offline);
+    let relays = net::relays(e.together.offline, &s.settings.share_relay);
     e.together.net = Some(net::Net::start(
         how,
         id,

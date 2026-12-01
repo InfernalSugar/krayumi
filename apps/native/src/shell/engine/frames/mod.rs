@@ -873,7 +873,20 @@ pub fn trim(e: &mut Engine, s: &State) {
             .map(|(d, t)| (d, std::sync::Arc::new(store::Store::pack(t))))
             .collect()
     });
+    let any = !packed.is_empty();
     e.frames.store.drawings.extend(packed);
+    // past Settings' memory for frames, drawings go to disk (those wanted soon last)
+    if any {
+        let limit = s.settings.frame_memory_mb as usize * (1 << 20);
+        let folder = s.settings.frames_folder.trim();
+        let dir = if folder.is_empty() {
+            crate::paths::cache_dir().join("frames")
+        } else {
+            std::path::PathBuf::from(folder)
+        };
+        let keep: Vec<u32> = keep.into_iter().collect();
+        e.frames.store.spill(limit, &dir, &keep);
+    }
 }
 
 /// Where playback is `n` frames after `from` in `a..=b`, and whether it stopped there.

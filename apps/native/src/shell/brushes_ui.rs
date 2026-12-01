@@ -68,6 +68,10 @@ pub struct Picker {
     /// where the brush menu last opened
     #[cfg(test)]
     pub menu_at: (f32, f32),
+    /// one of My brushes to delete once the person says so (Settings asks first), and
+    /// whether the question showed at the last pass
+    pub confirm_delete: Option<String>,
+    confirm_was: bool,
 }
 
 /// The ids shown in the category (or the search), in order.
@@ -550,7 +554,10 @@ pub fn menu_picked(s: &mut State, bid: &str, item: &str) {
             s.panel.picker.draft = br::name(bid);
             s.panel.picker.focus = true;
         }
-        "Delete" if mine::delete(bid) => {
+        "Delete" if s.settings.ask_to_delete => {
+            s.panel.picker.confirm_delete = Some(bid.to_string());
+        }
+        "Delete" | "Delete for good" if mine::delete(bid) => {
             s.settings.favourite_brushes.retain(|x| x != bid);
             s.settings.recent_brushes.retain(|x| x != bid);
             s.settings.brush_sizes.remove(bid);
@@ -562,6 +569,57 @@ pub fn menu_picked(s: &mut State, bid: &str, item: &str) {
             }
         }
         _ => {}
+    }
+}
+
+/// "Delete this brush?" (Settings' ask before deleting one of My brushes): Delete or Keep.
+pub fn confirm_delete(f: &mut Frame, win: Rect, s: &mut State) {
+    let Some(bid) = s.panel.picker.confirm_delete.clone() else {
+        s.panel.picker.confirm_was = false;
+        return;
+    };
+    let mut open = true;
+    let mut was = s.panel.picker.confirm_was;
+    let mut answer = None;
+    let name = br::name(&bid);
+    crate::shell::kit::modal(
+        f,
+        "dialog/delete-brush",
+        &mut open,
+        &mut was,
+        win,
+        (440.0, 230.0),
+        "Delete this brush?",
+        |f| {
+            let t = f.theme();
+            crate::shell::kit::text(
+                f,
+                &format!("“{name}” goes from My brushes for good."),
+                14.0,
+                t.ink,
+                500,
+            );
+            f.alloc(0.0, 12.0);
+            f.row(44.0, |f| {
+                f.then_right();
+                if f.button("delete-brush/yes", "Delete", Kind::Primary)
+                    .clicked
+                {
+                    answer = Some(true);
+                }
+                if f.button("delete-brush/no", "Keep it", Kind::Ghost).clicked {
+                    answer = Some(false);
+                }
+            });
+        },
+    );
+    s.panel.picker.confirm_was = was;
+    if !open || answer.is_some() {
+        s.panel.picker.confirm_delete = None;
+        s.panel.picker.confirm_was = false;
+        if answer == Some(true) {
+            menu_picked(s, &bid, "Delete for good");
+        }
     }
 }
 

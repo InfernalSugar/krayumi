@@ -37,6 +37,10 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
     f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(24.0));
     let inner = r.inset(12.0);
     s.view.follow(inner);
+    // smooth zoom: a step a pass until it's there
+    if s.view.glide_step(inner) {
+        f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(6));
+    }
     // playing through a camera: only what's inside it shows, fitted to the card
     if let Some((v, cam)) = play_view(s, inner) {
         played(f, r, inner, s, v, cam);
@@ -629,8 +633,14 @@ pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
         "Grayscale view" => s.look.grey = !s.look.grey,
         "Notan view" => s.look.next_notan(),
         "Squint view" => s.look.squint = !s.look.squint,
-        "Zoom in" => s.view.zoom_at(card, c, 1.25),
-        "Zoom out" => s.view.zoom_at(card, c, 0.8),
+        "Zoom in" | "Zoom out" => {
+            let k = if item == "Zoom in" { 1.25 } else { 0.8 };
+            if s.settings.smooth_zoom {
+                s.view.zoom_glide(card, c, k);
+            } else {
+                s.view.zoom_at(card, c, k);
+            }
+        }
         "Rotate view" | "Rotate right" => s.view.rotate_about(card, c, 15f32.to_radians()),
         "Rotate left" => s.view.rotate_about(card, c, -15f32.to_radians()),
         "Straighten view" => {
@@ -678,7 +688,12 @@ pub fn cursor_quads(
         return Vec::new();
     }
     // (the radius the brush paints at, as the current app's outline: `PaintBrush::radius`)
-    let r = s.brush_px() / 2.0 * s.view.zoom;
+    // (as it paints: Settings' largest, and following the zoom when Settings says)
+    let painted = crate::shell::engine::brushes::diameter(
+        s.paint_brush(),
+        crate::shell::engine::tools::paint_scale(s),
+    );
+    let r = painted / 2.0 * s.view.zoom;
     let small = r < 3.0;
     let look = match s.settings.cursor {
         Cursor::Outline if small => {

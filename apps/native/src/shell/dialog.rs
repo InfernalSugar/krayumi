@@ -72,6 +72,25 @@ pub fn prefers_dark() -> Option<bool> {
     Some(n == 1)
 }
 
+/// The folder the dialogs start in (Settings' projects folder; none: the system's choice).
+static FOLDER: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Sets the folder the dialogs start in (the current app's `projectFolder`).
+pub fn set_folder(dir: Option<PathBuf>) {
+    if let Ok(mut f) = FOLDER.lock() {
+        *f = dir;
+    }
+}
+
+/// The folder the dialogs start in, if it's there.
+pub fn folder() -> Option<PathBuf> {
+    FOLDER
+        .lock()
+        .ok()
+        .and_then(|f| f.clone())
+        .filter(|d| d.is_dir())
+}
+
 /// Opens the dialog (on another thread) and returns at once.
 pub fn ask(a: Ask) -> Asked {
     let (tx, rx) = mpsc::channel();
@@ -133,6 +152,13 @@ fn portal_call(a: &Ask) -> zbus::Result<Option<PathBuf>> {
     let mut options: HashMap<&str, Value> = HashMap::new();
     options.insert("handle_token", Value::from(token.as_str()));
     options.insert("modal", Value::from(true));
+    // (it starts in Settings' projects folder: the portal takes its path's bytes, ending 0)
+    if let Some(dir) = folder() {
+        use std::os::unix::ffi::OsStrExt;
+        let mut b = dir.as_os_str().as_bytes().to_vec();
+        b.push(0);
+        options.insert("current_folder", Value::from(b));
+    }
     let filters: Vec<(String, Vec<(u32, String)>)> = a
         .filters
         .iter()

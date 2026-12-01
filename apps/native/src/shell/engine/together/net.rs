@@ -164,10 +164,10 @@ pub fn identity() -> Result<Identity, String> {
     Identity::load_or_create(&dir.join(file)).map_err(|e| e.to_string())
 }
 
-/// The relays: `KRAYUMI_RELAY` (comma-separated URLs, or `off`: same network only),
-/// else iroh's public ones, as the current app with no relay set. Checks always run with
-/// none (`offline`: loopback only, never a public relay).
-pub fn relays(offline: bool) -> Relays {
+/// The relays: `KRAYUMI_RELAY` (comma-separated URLs, or `off`: same network only), else
+/// Settings' own relay (`own`), else iroh's public ones, as the current app. Checks always
+/// run with none (`offline`: loopback only, never a public relay).
+pub fn relays(offline: bool, own: &str) -> Relays {
     if offline {
         return Relays::Off;
     }
@@ -176,8 +176,38 @@ pub fn relays(offline: bool) -> Relays {
         Ok(v) if !v.trim().is_empty() => {
             Relays::Custom(v.split(',').map(|s| s.trim().to_string()).collect())
         }
-        _ => Relays::Iroh,
+        _ => match clean_relay(own) {
+            Some(r) => Relays::Custom(vec![r]),
+            None => Relays::Iroh,
+        },
     }
+}
+
+/// A relay's address as the person typed it, cleaned (the current app's `cleanRelay`):
+/// https only, a host with a dot, its origin ("https://relay.example.com"); None otherwise.
+pub fn clean_relay(text: &str) -> Option<String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let rest = match t.split_once("://") {
+        Some((scheme, rest)) if scheme.eq_ignore_ascii_case("https") => rest,
+        Some(_) => return None,
+        None => t,
+    };
+    let host_port = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host_port.rsplit('@').next().unwrap_or("");
+    let name = host.split(':').next().unwrap_or("");
+    if !name.contains('.') || name.starts_with('.') || name.ends_with('.') {
+        return None;
+    }
+    if !name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+    {
+        return None;
+    }
+    Some(format!("https://{}", host.to_ascii_lowercase()))
 }
 
 /// The invite code in pasted text (one unbroken token; anything around it is dropped).
@@ -725,6 +755,24 @@ async fn run(
 
 #[cfg(test)]
 mod tests {
+    use super::clean_relay;
+
+    #[test]
+    fn a_relay_is_cleaned_as_the_current_app_cleans_it() {
+        assert_eq!(clean_relay(""), None);
+        assert_eq!(
+            clean_relay(" relay.example.com/x?y "),
+            Some("https://relay.example.com".into())
+        );
+        assert_eq!(
+            clean_relay("https://Relay.Example.com:8443/"),
+            Some("https://relay.example.com:8443".into())
+        );
+        assert_eq!(clean_relay("http://relay.example.com"), None, "https only");
+        assert_eq!(clean_relay("localhost"), None, "a name with a dot");
+        assert_eq!(clean_relay("https://bad host.com"), None);
+    }
+
     use super::*;
 
     #[test]

@@ -598,6 +598,9 @@ pub fn dark_theme(s: &crate::settings::Settings, system: Option<bool>) -> bool {
 /// dialog's field), both ways. (`kept`: the settings as last kept, to tell which side
 /// changed.)
 pub fn sync_settings(s: &mut State, kept: &crate::settings::Settings) {
+    // the file dialogs start in Settings' projects folder
+    let dir = s.settings.project_folder.trim();
+    dialog::set_folder((!dir.is_empty()).then(|| std::path::PathBuf::from(dir)));
     // the onion skin on or off (O) is kept as the current app keeps it
     s.settings.onion.on = s.onion;
     if s.settings.share_name != kept.share_name {
@@ -1232,7 +1235,14 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                     } else {
                                         (cr.x + cr.w / 2.0, cr.y + cr.h / 2.0)
                                     };
-                                    s.view.zoom_at(cr, at, factor);
+                                    // (a mouse wheel's steps glide with smooth zoom; a
+                                    // touchpad's pinch follows the fingers)
+                                    if set.smooth_zoom && wheel {
+                                        s.view.zoom_glide(cr, at, factor);
+                                    } else {
+                                        s.view.glide = None;
+                                        s.view.zoom_at(cr, at, factor);
+                                    }
                                 } else {
                                     s.view.pan_by(-dx as f32, -dy as f32);
                                 }
@@ -1560,8 +1570,12 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(d) = system_dark.take() {
             system = d;
         }
-        if dark_theme(&s.settings, system) != dark {
-            dark = !dark;
+        // Settings' accent and surround, over the theme
+        let own = |c: &str| (!c.is_empty()).then(|| crate::settings::Onion::rgb(c, 0));
+        let recoloured =
+            krayumi_ui::theme::set_colours(own(&s.settings.accent), own(&s.settings.surround));
+        if dark_theme(&s.settings, system) != dark || recoloured {
+            dark = dark_theme(&s.settings, system);
             krayumi_ui::theme::set_dark(dark);
             ui.theme = krayumi_ui::theme::Theme::of(dark);
         }

@@ -29,6 +29,10 @@ pub struct View {
     pub pan: (f32, f32),
     /// follows the card's size (until the view is zoomed, panned or turned by hand)
     pub fitted: bool,
+    /// the zoom that shows the whole document (as the card last measured it)
+    pub fit: f32,
+    /// smooth zoom: the zoom it glides to, about this point (logical pixels)
+    pub glide: Option<(f32, (f32, f32))>,
 }
 
 impl Default for View {
@@ -41,6 +45,8 @@ impl Default for View {
             flip: false,
             pan: (0.0, 0.0),
             fitted: true,
+            fit: 1.0,
+            glide: None,
         }
     }
 }
@@ -59,6 +65,7 @@ impl View {
 
     /// Back to the whole document, upright, unflipped, centred.
     pub fn reset(&mut self, card: Rect) {
+        self.glide = None;
         self.zoom = self.fit_zoom(card);
         self.angle = 0.0;
         self.flip = false;
@@ -68,10 +75,38 @@ impl View {
 
     /// Keeps a fitted view fitted when the card changes size.
     pub fn follow(&mut self, card: Rect) {
+        self.fit = self.fit_zoom(card);
         if self.fitted {
             self.zoom = self.fit_zoom(card);
             self.pan = (0.0, 0.0);
         }
+    }
+
+    /// Smooth zoom: the zoom goes `factor` further (from where it's gliding to), about `at`;
+    /// [`View::glide_step`] takes it there a little at a time.
+    pub fn zoom_glide(&mut self, card: Rect, at: (f32, f32), factor: f32) {
+        let from = self.glide.map_or(self.zoom, |g| g.0);
+        let goal = (from * factor).clamp(ZOOM_MIN, ZOOM_MAX);
+        self.glide = Some((goal, at));
+        self.glide_step(card);
+    }
+
+    /// A step of a smooth zoom (a fifth of the way, as the current app's): whether there's
+    /// more to come.
+    pub fn glide_step(&mut self, card: Rect) -> bool {
+        let Some((goal, at)) = self.glide else {
+            return false;
+        };
+        let left = goal.ln() - self.zoom.ln();
+        let done = left.abs() < 0.004;
+        self.zoom_at(card, at, (if done { left } else { left * 0.2 }).exp());
+        if done {
+            self.glide = None;
+        } else {
+            // (zoom_at may stop at a limit: the goal goes with it)
+            self.glide = Some((goal, at));
+        }
+        !done
     }
 
     fn rot(&self) -> (f32, f32) {
@@ -485,6 +520,43 @@ impl Look {
             2 => 3,
             _ => 0,
         };
+    }
+}
+
+#[cfg(test)]
+mod glide_tests {
+    use super::*;
+
+    #[test]
+    fn smooth_zoom_glides_there_and_adds_up() {
+        let card = Rect::new(0.0, 0.0, 1000.0, 800.0);
+        let mut v = View::default();
+        v.reset(card);
+        let z0 = v.zoom;
+        v.zoom_glide(card, (500.0, 400.0), 2.0);
+        assert!(v.zoom > z0 && v.zoom < z0 * 2.0, "a step of the way");
+        // a second step before it's there: from where it's going
+        v.zoom_glide(card, (500.0, 400.0), 2.0);
+        let mut n = 0;
+        while v.glide_step(card) {
+            n += 1;
+            assert!(n < 200, "it gets there");
+        }
+        assert!(
+            (v.zoom - z0 * 4.0).abs() < z0 * 0.01,
+            "{} vs {}",
+            v.zoom,
+            z0 * 4.0
+        );
+        // the limit: it stops there
+        v.zoom_glide(card, (500.0, 400.0), 1e9);
+        while v.glide_step(card) {}
+        assert!((v.zoom - ZOOM_MAX).abs() < 1e-3);
+        v.reset(card);
+        assert!(v.glide.is_none());
+        // the card's fitting zoom is kept (brush follows zoom measures from it)
+        v.follow(card);
+        assert_eq!(v.fit, v.fit_zoom(card));
     }
 }
 

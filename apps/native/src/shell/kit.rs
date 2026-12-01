@@ -157,6 +157,43 @@ pub fn switch(f: &mut Frame, name: &str, r: Rect, on: &mut bool) -> bool {
     changed
 }
 
+/// A colour picked from round chips at `r` (left-aligned, vertically centred): `options`
+/// ("#rrggbb"; the colour being painted with can be one of them), the one now ringed. True
+/// when one was picked. `value` is kept as "#rrggbb".
+pub fn colour_chips(
+    f: &mut Frame,
+    name: &str,
+    r: Rect,
+    value: &mut String,
+    options: &[String],
+) -> bool {
+    let t = f.theme();
+    let d = 26.0;
+    let mut x = r.x;
+    let y = r.y + (r.h - d) / 2.0;
+    let mut changed = false;
+    for (i, c) in options.iter().enumerate() {
+        let n = crate::settings::Onion::rgb(c, 0);
+        let k = |sh: u32| ((n >> sh) & 255) as f32 / 255.0;
+        let b = Rect::new(x, y, d, d);
+        let on = value.eq_ignore_ascii_case(c);
+        f.put(
+            Quad::rect(b.x, b.y, b.w, b.h, [k(16), k(8), k(0), 1.0])
+                .radius(d / 2.0)
+                .border(
+                    if on { 3.0 } else { 1.0 },
+                    if on { t.ink } else { alpha(t.ink, 0.25) },
+                ),
+        );
+        if f.interact(id(&format!("{name}/{i}")), b).clicked && !on {
+            *value = c.to_lowercase();
+            changed = true;
+        }
+        x += d + 8.0;
+    }
+    changed
+}
+
 /// A thumbnail fitted into `r` on a quiet well (an empty well when there's none).
 pub fn thumb(f: &mut Frame, key: &str, r: Rect, pic: Option<&Thumb>, radius: f32) {
     let t = f.theme();

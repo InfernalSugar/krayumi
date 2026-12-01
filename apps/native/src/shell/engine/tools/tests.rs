@@ -2344,3 +2344,46 @@ fn many_lines_redrawn_on_every_core_paint_what_one_pass_paints() {
     let differ = many.iter().zip(&one).filter(|(a, b)| a != b).count();
     assert_eq!(differ, 0, "{differ} bytes differ");
 }
+
+#[test]
+fn the_brush_can_follow_the_zoom() {
+    let mut s = State::demo();
+    s.brush_scale = 2.0;
+    s.view.fit = 0.5;
+    s.view.zoom = 1.0;
+    assert_eq!(paint_scale(&s), 2.0, "off: as picked");
+    s.settings.brush_follows_zoom = true;
+    assert_eq!(
+        paint_scale(&s),
+        1.0,
+        "zoomed in twice past fitting: half on the canvas"
+    );
+    s.view.zoom = 0.25;
+    assert_eq!(paint_scale(&s), 4.0);
+}
+
+#[test]
+fn a_new_project_starts_with_settings_brush_and_grid() {
+    let mut set = crate::settings::Settings::default();
+    let other = crate::shell::engine::brushes::BRUSHES
+        .iter()
+        .map(|b| b.id)
+        .find(|b| {
+            *b != crate::shell::engine::brushes::DEFAULT_BRUSH
+                && crate::shell::engine::brushes::parsed(b).is_some()
+        })
+        .expect("another brush");
+    set.default_brush = other.to_string();
+    set.grid_size = 50;
+    let s = State::blank(set.clone());
+    assert_eq!(s.brush_id, other);
+    assert_eq!(s.tooling.guides.grid.size, 50.0);
+    set.default_brush = "no-such-brush".into();
+    set.grid_size = 0;
+    let s = State::blank(set);
+    assert_eq!(s.brush_id, crate::shell::engine::brushes::DEFAULT_BRUSH);
+    assert_eq!(
+        s.tooling.guides.grid.size,
+        (s.view.doc_w.min(s.view.doc_h) as f32 / 8.0).round()
+    );
+}

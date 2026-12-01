@@ -163,7 +163,20 @@ impl Pen<'_, '_> {
 
     /// A closed or open path, dashed.
     fn path(&mut self, pts: &[(f32, f32)], closed: bool, width: f32, c: [f32; 4], dashed: bool) {
-        let mut phase = 0.0;
+        self.path_from(pts, closed, width, c, dashed, 0.0);
+    }
+
+    /// As [`Pen::path`], its dashes starting `phase` along (marching ants).
+    fn path_from(
+        &mut self,
+        pts: &[(f32, f32)],
+        closed: bool,
+        width: f32,
+        c: [f32; 4],
+        dashed: bool,
+        phase: f32,
+    ) {
+        let mut phase = phase;
         for w in pts.windows(2) {
             phase = self.line(w[0], w[1], width, c, dashed, phase);
         }
@@ -179,6 +192,50 @@ impl Pen<'_, '_> {
             .border(1.5, ACCENT);
         self.f.put(q.clip(self.clip));
     }
+}
+
+/// When the marching ants started marching.
+fn ants_clock() -> std::time::Instant {
+    static AT: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    *AT.get_or_init(std::time::Instant::now)
+}
+
+/// The rows (a screen pixel tall) inside an odd number of `loops` (even-odd: inside the
+/// document's outline, outside the selection's), as spans (x0, y, x1), inside `clip`.
+fn outside_spans(loops: &[Vec<(f32, f32)>], clip: [f32; 4]) -> Vec<(f32, f32, f32)> {
+    let mut out = Vec::new();
+    let (mut ylo, mut yhi) = (f32::INFINITY, f32::NEG_INFINITY);
+    for l in loops {
+        for p in l {
+            ylo = ylo.min(p.1);
+            yhi = yhi.max(p.1);
+        }
+    }
+    let y0 = ylo.max(clip[1]).floor() as i32;
+    let y1 = yhi.min(clip[3]).ceil() as i32;
+    let mut xs: Vec<f32> = Vec::new();
+    for y in y0..y1 {
+        let yc = y as f32 + 0.5;
+        xs.clear();
+        for l in loops {
+            for i in 0..l.len() {
+                let (a, b) = (l[i], l[(i + 1) % l.len()]);
+                if (a.1 <= yc) != (b.1 <= yc) {
+                    xs.push(a.0 + (yc - a.1) / (b.1 - a.1) * (b.0 - a.0));
+                }
+            }
+        }
+        xs.sort_by(|a, b| a.total_cmp(b));
+        for pair in xs.chunks(2) {
+            if let [a, b] = pair {
+                let (a, b) = (a.max(clip[0]), b.min(clip[2]));
+                if b > a {
+                    out.push((a, y as f32, b));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The part of segment ab inside `clip` (x0, y0, x1, y1, grown by `pad`), if any
@@ -249,15 +306,26 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             use super::guides as gd;
             let g = &s.tooling.guides;
             let (w, h) = (v.doc_w as f32, v.doc_h as f32);
+            // (their colours: Settings')
+            let rgb = |c: &str, usual: [f32; 4]| -> [f32; 4] {
+                let n = crate::settings::Onion::rgb(c, u32::MAX);
+                if n == u32::MAX {
+                    return usual;
+                }
+                let k = |sh: u32| ((n >> sh) & 255) as f32 / 255.0;
+                [k(16), k(8), k(0), usual[3]]
+            };
+            let grid_c = rgb(&s.settings.grid_colour, GUIDE);
+            let guide_c = rgb(&s.settings.guide_colour, SYM_LINE);
             let seg = |pen: &mut Pen, l: [f32; 4], width: f32, col: [f32; 4]| {
                 pen.line(to((l[0], l[1])), to((l[2], l[3])), width, col, false, 0.0);
             };
             if g.grid.on {
                 for l in gd::grid_lines(g, w, h) {
-                    seg(&mut pen, l, 1.0, GUIDE);
+                    seg(&mut pen, l, 1.0, grid_c);
                 }
             }
-            let faint = [GUIDE[0], GUIDE[1], GUIDE[2], GUIDE[3] * 0.6];
+            let faint = [guide_c[0], guide_c[1], guide_c[2], 0.22];
             for vp in g.perspective.vps.iter().take(g.perspective.points as usize) {
                 for l in gd::perspective_rays(*vp, w, h, 28) {
                     seg(&mut pen, l, 1.0, faint);
@@ -268,16 +336,22 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
                     &mut pen,
                     [g.ruler.a[0], g.ruler.a[1], g.ruler.b[0], g.ruler.b[1]],
                     2.0,
-                    SYM_LINE,
+                    guide_c,
                 );
             }
             for l in gd::symmetry_axes(g, w, h) {
-                seg(&mut pen, l, 1.5, SYM_LINE);
+                seg(&mut pen, l, 1.5, guide_c);
             }
             if gd::composition_on(g) {
                 for line in gd::composition_lines(&g.composition, w, h) {
                     let pts: Vec<(f32, f32)> = line.iter().map(|p| to((p[0], p[1]))).collect();
-                    pen.path(&pts, false, 1.2, GUIDE, false);
+                    pen.path(
+                        &pts,
+                        false,
+                        1.2,
+                        [guide_c[0], guide_c[1], guide_c[2], 0.5],
+                        false,
+                    );
                 }
             }
             // Move guides: their points, as handles (one off the canvas pinned to its edge)
@@ -288,11 +362,44 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
                 }
             }
         }
-        // the selection's edge (not while it's being transformed: the box shows then)
-        if s.tooling.transform.is_none() {
-            for l in &s.tooling.outline {
-                let pts: Vec<(f32, f32)> = l.iter().map(|p| to(*p)).collect();
-                pen.path(&pts, true, 1.5, DARK, true);
+        // the selection's edge (not while it's being transformed: the box shows then): the
+        // area outside it shaded as Settings says, its dashes marching
+        if s.tooling.transform.is_none() && !s.tooling.outline.is_empty() {
+            let loops: Vec<Vec<(f32, f32)>> = s
+                .tooling
+                .outline
+                .iter()
+                .map(|l| l.iter().map(|p| to(*p)).collect())
+                .collect();
+            let k = s.settings.selection_tint;
+            if k > 0.0 {
+                let (w, h) = (v.doc_w as f32, v.doc_h as f32);
+                let doc = vec![to((0.0, 0.0)), to((w, 0.0)), to((w, h)), to((0.0, h))];
+                let mut all = loops.clone();
+                all.push(doc);
+                for (x0, y, x1) in outside_spans(&all, clip) {
+                    pen.f.put(
+                        Quad::rect(
+                            x0,
+                            y,
+                            x1 - x0,
+                            1.0,
+                            [22.0 / 255.0, 22.0 / 255.0, 26.0 / 255.0, k],
+                        )
+                        .clip(clip),
+                    );
+                }
+            }
+            let phase = if s.settings.marching_ants {
+                // (a pixel along every 140 ms, as the current app's ants)
+                let now = std::time::Instant::now();
+                pen.f.again_at(now + std::time::Duration::from_millis(140));
+                (ants_clock().elapsed().as_millis() / 140 % (2.0 * DASH) as u128) as f32
+            } else {
+                0.0
+            };
+            for pts in &loops {
+                pen.path_from(pts, true, 1.5, DARK, true, -phase + 2.0 * DASH);
             }
         }
         // a rectangle or a lasso being drawn
@@ -1677,6 +1784,48 @@ fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_shade_covers_the_page_outside_the_selection() {
+        // a 100 × 100 page with a 20 × 20 hole at (40, 40)
+        let page = vec![(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
+        let hole = vec![(40.0, 40.0), (60.0, 40.0), (60.0, 60.0), (40.0, 60.0)];
+        let clip = [0.0, 0.0, 1000.0, 1000.0];
+        let spans = super::outside_spans(&[hole, page], clip);
+        let at = |y: f32| -> Vec<(f32, f32)> {
+            spans
+                .iter()
+                .filter(|s| s.1 == y)
+                .map(|s| (s.0, s.2))
+                .collect()
+        };
+        assert_eq!(at(10.0), [(0.0, 100.0)], "above the hole: all of it");
+        assert_eq!(
+            at(50.0),
+            [(0.0, 40.0), (60.0, 100.0)],
+            "beside it: not the hole"
+        );
+        assert_eq!(
+            spans.iter().filter(|s| s.1 >= 100.0).count(),
+            0,
+            "nothing off the page"
+        );
+        // clipped to the card
+        let spans = super::outside_spans(
+            &[vec![
+                (-50.0, 0.0),
+                (500.0, 0.0),
+                (500.0, 10.0),
+                (-50.0, 10.0),
+            ]],
+            [0.0, 0.0, 200.0, 5.0],
+        );
+        assert!(
+            spans
+                .iter()
+                .all(|s| s.0 >= 0.0 && s.2 <= 200.0 && s.1 < 5.0)
+        );
+    }
+
     use super::*;
 
     #[test]

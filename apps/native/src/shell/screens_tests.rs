@@ -356,6 +356,8 @@ fn the_view_menu_works_the_canvas() {
     let Some(mut a) = App::new(State::blank(Default::default())) else {
         return;
     };
+    // (snappy zoom: each step at once)
+    a.s.settings.smooth_zoom = false;
     a.s.header.view_item = Some("Fit to window".into());
     a.pass();
     let fit = a.s.view.zoom;
