@@ -3314,11 +3314,22 @@ mod tests {
             "Make it the colour you’re painting with",
             "Rename…",
             "-",
+            "Copy hex code",
+            "-",
             "Delete",
         ];
         h.click_at(m.x + 30.0, entry_y(m.y, &items, "Delete"));
         assert_eq!(h.s.actions, [Action::Other("Palette: remove 6".into())]);
         h.s.actions.clear();
+        // Copy hex code: the colour's #RRGGBB for the clipboard, nothing else done
+        h.right_click("swatch/6");
+        assert!(h.ui.overlay_open(), "the colour's menu opened again");
+        let m = h.s.panel.menu_at;
+        h.click_at(m.x + 30.0, entry_y(m.y, &items, "Copy hex code"));
+        let hx = h.s.palette.get(6).map(|(_, c)| hex_name(*c));
+        assert!(hx.as_ref().is_some_and(|x| x.len() == 7 && x.starts_with('#')));
+        assert_eq!(h.s.copy_text, hx);
+        assert!(h.s.actions.is_empty(), "{:?}", h.s.actions);
 
         // a note: Jump to frame 23
         h.s.workspace = Workspace::Review;

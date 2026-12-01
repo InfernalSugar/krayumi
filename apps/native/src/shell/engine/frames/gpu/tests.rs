@@ -534,3 +534,40 @@ fn a_shifted_onion_skin_matches_the_cpu() {
     s.shift.put_back();
     check("put back", &mut e, &s, &g, &mut comp);
 }
+
+#[test]
+fn the_light_table_in_a_tint_or_its_own_colours_matches_the_cpu() {
+    use super::super::{OWN_COLOURS, onion_entries, table_layers};
+    let Some(g) = gpu() else { return };
+    let mut comp = new_comp(&g);
+    let (mut e, mut s) = engine();
+    // a paint layer in a stage the view leaves out: under the others, on the light table
+    let li = (0..s.sheet.tracks.len())
+        .find(|&i| {
+            s.sheet.tracks[i].kind == 'C'
+                && s.layers.get(i).is_some_and(|l| l.visible && !l.adjust)
+                && s.sheet.tracks[i].drawing_at(s.frame) != 0
+        })
+        .expect("a paint layer");
+    s.stages.insert(s.sheet.tracks[li].layer, "rough".into());
+    s.stage_view = "clean".into();
+    s.table_stage = Some("rough".into());
+    s.table_opacity = 0.7;
+    assert_eq!(table_layers(&s), [li]);
+    check("non-photo blue", &mut e, &s, &g, &mut comp);
+    s.table_tint = Some(0x336699);
+    check("a colour", &mut e, &s, &g, &mut comp);
+    s.table_tint = None;
+    assert_eq!(onion_entries(&s)[1], OWN_COLOURS);
+    check("their own colours", &mut e, &s, &g, &mut comp);
+    // with the onion skin over it
+    s.onion = true;
+    assert!(apply(&mut e, &mut s, &Action::GoToFrame(5)));
+    check(
+        "their own colours, onion skin on",
+        &mut e,
+        &s,
+        &g,
+        &mut comp,
+    );
+}
