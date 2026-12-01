@@ -6558,17 +6558,29 @@ impl Painter {
         let s = l.colour();
         let ts = TILE_SIZE as i32;
         let one = hokusai::fix15::FIX15_ONE as f32;
-        for y in y0.max(0)..y1.min(self.height as i32) {
-            for x in x0.max(0)..x1.min(self.width as i32) {
-                let key = (x.div_euclid(ts), y.div_euclid(ts));
+        let (cx0, cy0) = (x0.max(0), y0.max(0));
+        let (cx1, cy1) = (x1.min(self.width as i32), y1.min(self.height as i32));
+        if cx0 >= cx1 || cy0 >= cy1 {
+            return out;
+        }
+        // (a tile at a time: one lookup each, not one a pixel, as the box can be large
+        // zoomed far out)
+        for ty in cy0.div_euclid(ts)..=(cy1 - 1).div_euclid(ts) {
+            for tx in cx0.div_euclid(ts)..=(cx1 - 1).div_euclid(ts) {
+                let key = (tx, ty);
                 let tile = match s.recording.as_ref().and_then(|r| r.get(&key)) {
                     Some(before) => before.as_deref(),
                     None => s.tiles.get(&key).map(|t| &**t),
                 };
                 let Some(t) = tile else { continue };
-                let a = t[(y - key.1 * ts) as usize][(x - key.0 * ts) as usize][3] as f32;
-                out[(y - y0) as usize * w + (x - x0) as usize] =
-                    ((a / one).min(1.0) * 255.0).round() as u8;
+                for y in cy0.max(ty * ts)..cy1.min((ty + 1) * ts) {
+                    let row = &t[(y - ty * ts) as usize];
+                    for x in cx0.max(tx * ts)..cx1.min((tx + 1) * ts) {
+                        let a = row[(x - tx * ts) as usize][3] as f32;
+                        out[(y - y0) as usize * w + (x - x0) as usize] =
+                            ((a / one).min(1.0) * 255.0).round() as u8;
+                    }
+                }
             }
         }
         out
@@ -7748,6 +7760,67 @@ mod tests {
             "not one"
         );
         pen.get_mut(BrushSetting::Radius).base_value = 1.0;
+    }
+
+    /// Snap to ink's read of a layer: its coverage in a box (across tiles, off the canvas
+    /// too), and during a stroke the layer as it was before it.
+    #[test]
+    fn coverage_before_the_stroke_in_a_box() {
+        let mut p = Painter::new(200, 100);
+        let b = pen();
+        let id = p.layers[0].id;
+        line(&mut p, &b, 50.0);
+        let rgba = p.layer_rgba(id);
+        let a = |x: i32, y: i32| rgba[(y as usize * 200 + x as usize) * 4 + 3];
+        // a box over the tile edge at x = 64 and off the canvas's top and left
+        let (x0, y0, x1, y1) = (-5, -3, 140, 60);
+        let w = (x1 - x0) as usize;
+        let got = p.alpha_before_stroke(id, x0, y0, x1, y1);
+        assert_eq!(got.len(), w * (y1 - y0) as usize);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let g = got[(y - y0) as usize * w + (x - x0) as usize];
+                if x < 0 || y < 0 {
+                    assert_eq!(g, 0, "off the canvas at ({x}, {y})");
+                } else {
+                    assert!(g.abs_diff(a(x, y)) <= 1, "({x}, {y}): {g} vs {}", a(x, y));
+                }
+            }
+        }
+        assert!(got.iter().any(|&g| g > 200), "the line is in it");
+        // a box wholly off the canvas, and an empty one
+        assert!(
+            p.alpha_before_stroke(id, 300, 300, 310, 310)
+                .iter()
+                .all(|&g| g == 0)
+        );
+        assert!(p.alpha_before_stroke(id, 10, 10, 5, 5).is_empty());
+        // a stroke under way across the line: read as it was before it
+        p.begin_stroke();
+        for i in 0..=20 {
+            p.stroke_to(&b, 100.0, 20.0 + i as f32 * 3.0, 1.0, 0.0, 0.0, 0.01);
+        }
+        assert!(
+            p.layer_rgba(id)[(30 * 200 + 100) * 4 + 3] > 200,
+            "it paints"
+        );
+        // (the line is about 15 px thick: y 43 to 57)
+        let mid = p.alpha_before_stroke(id, 95, 25, 105, 38);
+        assert!(mid.iter().all(|&g| g == 0), "not the stroke's own paint");
+        let on = p.alpha_before_stroke(id, 95, 48, 105, 53);
+        assert!(on.iter().any(|&g| g > 200), "the line under it still");
+        p.end_stroke(&b);
+        assert!(
+            p.alpha_before_stroke(id, 95, 25, 105, 38)
+                .iter()
+                .any(|&g| g > 200)
+        );
+        assert!(
+            p.alpha_before_stroke(999, 0, 0, 4, 4)
+                .iter()
+                .all(|&g| g == 0),
+            "no layer"
+        );
     }
 
     #[test]

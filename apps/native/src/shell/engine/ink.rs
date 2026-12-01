@@ -55,10 +55,11 @@ pub struct InkStroke {
 }
 
 /// The ends of the editable lines on a layer's drawing, kept while nothing changes there
-/// (the layer, its drawing, the history's length and place).
+/// (the layer, its drawing, the painter's count of history changes: the history's length
+/// alone stays the same once it's full).
 #[derive(Debug, Clone, Default)]
 pub struct EndsCache {
-    key: Option<(u32, u32, usize, usize)>,
+    key: Option<(u32, u32, u64)>,
     ends: Vec<(f32, f32)>,
 }
 
@@ -236,8 +237,7 @@ impl Engine {
         let key = (
             layer,
             self.painter.layer_drawing(layer),
-            s.tooling.history.len(),
-            s.tooling.history_done,
+            self.painter.edits(),
         );
         if self.ink_ends.key != Some(key) {
             let mut ends = Vec::new();
@@ -376,7 +376,8 @@ impl Engine {
             Some([from.x, from.y, to.0, to.1])
         });
         s.tooling.line_hover = line;
-        let ink = s.settings.ink_snap && s.tool == Tool::Brush;
+        // (not on a mask: a stroke there doesn't snap, as the current app's)
+        let ink = s.settings.ink_snap && s.tool == Tool::Brush && !self.painter.is_editing_mask();
         s.tooling.ink_mark = match (self.is_stroking(), hover) {
             _ if !ink => None,
             (true, _) if self.ink.on => self.ink.pen.and_then(|p| self.ink_target(s, p)),

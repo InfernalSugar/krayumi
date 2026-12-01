@@ -1073,6 +1073,9 @@ pub(super) fn replace(e: &mut Engine, s: &mut State, painter: Painter) {
     e.float = None;
     e.stroking = None;
     e.tap = None;
+    // (Shift+click's line starts from nothing in the new document; its line ends read again)
+    e.last_end = None;
+    e.ink_ends = Default::default();
     s.moving = None;
     s.playing = false;
     s.tooling = fresh_tooling(&s.tooling);

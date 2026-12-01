@@ -2488,7 +2488,6 @@ fn painter_symmetry(e: &mut Engine, s: &State) {
     e.painter.set_symmetry(symmetry_of(s));
 }
 
-/// The symmetry the guides set, as the painter takes it.
 /// A closed shape and, with symmetry on, its mirrored or turned copies.
 pub(crate) fn with_symmetry(s: &State, pts: Vec<(f32, f32)>) -> Vec<Vec<(f32, f32)>> {
     let Some(sym) = symmetry_of(s) else {
@@ -2502,6 +2501,7 @@ pub(crate) fn with_symmetry(s: &State, pts: Vec<(f32, f32)>) -> Vec<Vec<(f32, f3
     shapes
 }
 
+/// The symmetry the guides set, as the painter takes it.
 fn symmetry_of(s: &State) -> Option<Symmetry> {
     let g = &s.tooling.guides.symmetry;
     let mode = match s.tooling.symmetry() {

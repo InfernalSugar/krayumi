@@ -1021,3 +1021,114 @@ fn a_stroke_dropped_for_a_pinch_paints_nothing_and_makes_no_step() {
     assert_eq!(e.painter.history_steps().0.len(), steps, "no step");
     assert!(!e.abandon_stroke(), "none under way");
 }
+
+/// Snap to ink with the GPU painting: the stroke drawn again to end on the ink (the first
+/// one dropped after the GPU had shown part of it) lands as the painter paints it, nothing
+/// of the dropped one left past the line; one step, and undo takes it.
+fn snapped_end(gpu: Option<&Rc<Gpu>>) -> (Tiles, usize, usize) {
+    hokusai::brushmodes::reset_get_color_rng();
+    let (mut e, mut s) = engine(gpu);
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.set_brush_px(4.0);
+    s.settings.quick_shape = false;
+    s.settings.hold_to_move = false;
+    s.view.zoom = 1.0;
+    let press = |e: &mut Engine, s: &mut State, phase: Phase, x: f32, y: f32, ms: u32| {
+        let p = Sample {
+            x,
+            y,
+            pressure: 0.8,
+            tilt: (0.0, 0.0),
+            ms,
+        };
+        e.pointer(s, phase, p);
+    };
+    // a line down at x = 500
+    press(&mut e, &mut s, Phase::Down, 500.0, 50.0, 0);
+    for i in 1..=100u32 {
+        press(
+            &mut e,
+            &mut s,
+            Phase::Move,
+            500.0,
+            50.0 + i as f32 * 5.0,
+            i * 5,
+        );
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    press(&mut e, &mut s, Phase::Up, 500.0, 550.0, 505);
+    frame(&mut e, &s);
+    // (its right edge, where a stroke from the left that runs past it joins)
+    let l = e.painter.active_layer();
+    let row = e.painter.alpha_before_stroke(l, 480, 300, 540, 301);
+    let edge = 480 + row.iter().rposition(|&a| a >= 96).expect("the line") as i32;
+    let before = ink_rows_from(&e, 290, 310, edge + 5);
+    s.settings.ink_snap = true;
+    let steps = e.painter.history_steps().0.len();
+    // across to 8 px past its edge, a frame every few points (the GPU shows it as it goes)
+    let end = (edge + 8) as f32;
+    let n = ((end - 300.0) / 2.0).ceil() as u32;
+    press(&mut e, &mut s, Phase::Down, 300.0, 300.0, 0);
+    for i in 1..=n {
+        let x = (300.0 + i as f32 * 2.0).min(end);
+        press(&mut e, &mut s, Phase::Move, x, 300.0, i * 5);
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    press(&mut e, &mut s, Phase::Up, end, 300.0, n * 5 + 5);
+    frame(&mut e, &s);
+    assert_eq!(e.painter.history_steps().0.len(), steps + 1, "one step");
+    let past = ink_rows_from(&e, 290, 310, edge + 5);
+    assert!(
+        ink_rows_from(&e, 297, 303, 400) > ink_rows_from(&e, 297, 303, 490) + 50,
+        "painted"
+    );
+    let t = tiles(&e);
+    assert!(e.apply(&mut s, &crate::state::Action::Undo));
+    frame(&mut e, &s);
+    assert_eq!(
+        ink_rows_from(&e, 290, 310, 300),
+        ink_rows_from(&e, 290, 310, 480),
+        "undo took it"
+    );
+    (t, before, past)
+}
+
+/// How much paint the active layer has in rows `y0..y1` from column `x0` on.
+fn ink_rows_from(e: &Engine, y0: i32, y1: i32, x0: i32) -> usize {
+    let id = e.painter.active_layer();
+    e.painter
+        .layer_tiles(id)
+        .into_iter()
+        .map(|((tx, ty), px)| {
+            px.iter()
+                .enumerate()
+                .filter(|(r, _)| (y0..y1).contains(&(ty * 64 + *r as i32)))
+                .map(|(_, row)| {
+                    row.iter()
+                        .enumerate()
+                        .filter(|(c, p)| tx * 64 + *c as i32 >= x0 && p[3] > 8000)
+                        .count()
+                })
+                .sum::<usize>()
+        })
+        .sum()
+}
+
+#[test]
+fn a_stroke_snapped_to_ink_ends_on_it_on_the_gpu_as_on_the_cpu() {
+    let (cpu, before, past) = snapped_end(None);
+    assert_eq!(past, before, "the CPU: nothing past the line");
+    let Some(g) = gpu() else { return };
+    let (gp, before, past) = snapped_end(Some(&g));
+    assert_eq!(
+        past, before,
+        "the GPU: nothing of the dropped stroke past the line"
+    );
+    let (most, over, painted) = apart(&cpu, &gp);
+    eprintln!("snapped: {painted} px painted, {over} off by more than a level, at most {most}");
+    assert!(over * 1000 <= painted, "{over} of {painted} pixels differ");
+}

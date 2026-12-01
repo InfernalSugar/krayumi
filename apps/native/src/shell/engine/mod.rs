@@ -22,6 +22,8 @@ pub mod frames;
 mod gpu_strokes_tests;
 pub mod import;
 pub mod ink;
+#[cfg(test)]
+mod ink_tests;
 pub mod lines;
 pub mod lines_geom;
 pub mod lipsync;
@@ -829,8 +831,10 @@ impl Engine {
         }
         // the brush's texture (tip, grain, strands…), for an editable stroke too
         self.style_strokes(s);
-        // (the GPU paints the stroke where it can)
-        let gpu = self.gpu_paints();
+        // (the GPU paints the stroke where it can; not a stroke drawn again to end on ink:
+        // the dropped one's paint is still on the GPU until the next frame puts its tiles
+        // back, and this one is read back before then, so the painter paints it)
+        let gpu = self.gpu_paints() && !self.ink.replaying;
         self.painter.set_gpu_strokes(gpu);
         if gpu
             && let Some(link) = &self.gpu_link
