@@ -5,7 +5,7 @@
  * passes them on to `PaintCanvas`.
  */
 import type PaintCanvas from './PaintCanvas.svelte';
-import type { CanvasStatus, ImportResult } from './PaintCanvas.svelte';
+import type { BlendMode, CanvasStatus, ImportResult } from './PaintCanvas.svelte';
 import {
 	centredGuides,
 	defaultGuides,
@@ -80,6 +80,8 @@ export class ToolOptions {
 	/** the Clone tool blends what it copies into where it lands (a healing brush) */
 	cloneHeal = $state(false);
 	smudgeStrength = $state(0.6);
+	/** the brush paints in this blend mode (Photoshop's and Procreate's brush modes) */
+	paintBlend = $state<BlendMode>('normal');
 	/** smoothing (0–1) for each painting tool, like Procreate's StreamLine */
 	smoothing = $state<Record<SmoothTool, number>>({ brush: 0, eraser: 0, smudge: 0 });
 	/** the pen tool's path: points and whether it's closed */

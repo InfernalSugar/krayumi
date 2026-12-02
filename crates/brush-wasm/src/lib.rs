@@ -542,6 +542,16 @@ impl PaintCanvas {
             .set_tip_heading(Some(offset).filter(|o| o.is_finite()));
     }
 
+    /// Paint the next strokes in a blend mode, by its name in the file format ("normal",
+    /// "multiply", "color", …; see `Blend::parse`). Each stroke is laid over the layer as
+    /// it was before it, in the mode. False (and Normal) for a name it doesn't know.
+    #[wasm_bindgen(js_name = setPaintBlend)]
+    pub fn set_paint_blend(&mut self, blend: &str) -> bool {
+        let b = Blend::parse(blend);
+        self.inner.set_paint_blend(b.unwrap_or_default());
+        b.is_some()
+    }
+
     #[wasm_bindgen(js_name = setStamp)]
     pub fn set_stamp(&mut self, on: bool) {
         self.inner.set_stamp(on);

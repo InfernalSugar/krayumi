@@ -279,6 +279,27 @@ pub struct UndoSurface {
     gpu_sent: usize,
     /// which of the stroke's pens draws now (its smudge bucket, on the GPU)
     pub(crate) pen: u32,
+    /// a stroke painted in a blend mode (see [`Painter::set_paint_blend`])
+    blend: Option<Box<BlendStroke>>,
+}
+
+/// A stroke painted in a blend mode: its dabs land on a buffer of their own (the stroke
+/// alone, on nothing), and the layer's tiles it reaches are the layer as it was before the
+/// stroke with the buffer laid over it in the mode, as Photoshop's and Procreate's brush
+/// modes do. The tile maps trade places while dabs are drawn (`blend_paint_begin` /
+/// `blend_paint_end`), so every way of painting (textures, stamps, strands, symmetry)
+/// paints the buffer without knowing.
+struct BlendStroke {
+    mode: Blend,
+    /// the layer keeps its alpha (alpha lock): the mode recolours, adds no paint
+    keep_alpha: bool,
+    /// the buffer between dabs; the layer's tiles while dabs are drawn
+    held: TileMap,
+    /// the dabs are being drawn: `held` is the layer, the surface's tiles the buffer
+    out: bool,
+    /// the buffer's tiles as last laid over the layer: only pixels that changed since are
+    /// worked out again (a big brush reaches many tiles, but changes few pixels a sample)
+    laid: TileMap,
 }
 
 /// What may have changed since a save last asked ([`Painter::take_since_save`]): tiles of
@@ -318,12 +339,106 @@ impl UndoSurface {
     }
 
     fn remember(&mut self, key: TileKey) {
+        // (a blend stroke's dabs: the layer's tiles are held aside, the buffer is out)
+        let layer = match &self.blend {
+            Some(b) if b.painting() => &b.held,
+            _ => &self.tiles,
+        };
         if let Some(rec) = self.recording.as_mut() {
-            rec.entry(key)
-                .or_insert_with(|| self.tiles.get(&key).cloned());
+            rec.entry(key).or_insert_with(|| layer.get(&key).cloned());
         }
     }
 
+    /// A blend stroke's dabs are about to be drawn: the buffer takes the layer's place.
+    fn blend_paint_begin(&mut self) {
+        if let Some(b) = self.blend.as_mut()
+            && !b.out
+        {
+            std::mem::swap(&mut self.tiles, &mut b.held);
+            b.out = true;
+        }
+    }
+
+    /// The dabs are drawn: the layer back in place, and each tile they reached made again
+    /// from the layer before the stroke and the buffer, in the stroke's mode.
+    fn blend_paint_end(&mut self) {
+        let Some(b) = self.blend.as_mut() else {
+            return;
+        };
+        if !b.out {
+            return;
+        }
+        std::mem::swap(&mut self.tiles, &mut b.held);
+        b.out = false;
+        let (mode, keep_alpha) = (b.mode, b.keep_alpha);
+        // each tile the dabs reached, taken out of its map to be worked on (side by side
+        // natively), then put back
+        let mut work: Vec<(TileKey, Box<TilePixels>, Box<TilePixels>)> = self
+            .touched
+            .iter()
+            .filter(|k| b.held.contains_key(k))
+            .map(|&k| {
+                let out = self.tiles.remove(&k).unwrap_or_else(empty_tile);
+                let laid = b.laid.remove(&k).unwrap_or_else(empty_tile);
+                (k, out, laid)
+            })
+            .collect();
+        let (held, recording) = (&b.held, self.recording.as_ref());
+        let lay = |(key, out, laid): &mut (TileKey, Box<TilePixels>, Box<TilePixels>)| {
+            let Some(buf) = held.get(key) else { return };
+            // the layer before the stroke (recorded as the dabs reached it)
+            let before = recording
+                .and_then(|r| r.get(key))
+                .and_then(|t| t.as_deref());
+            for y in 0..TILE_SIZE {
+                for x in 0..TILE_SIZE {
+                    let s = buf[y][x];
+                    if s == laid[y][x] {
+                        continue;
+                    }
+                    laid[y][x] = s;
+                    let o = before.map_or([0; 4], |t| t[y][x]);
+                    out[y][x] = if s[3] == 0 {
+                        o
+                    } else {
+                        let m = merge_pixel(o, s, 1.0, mode);
+                        if keep_alpha { with_alpha(m, o[3]) } else { m }
+                    };
+                }
+            }
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use rayon::prelude::*;
+            work.par_iter_mut().for_each(lay);
+        }
+        #[cfg(target_arch = "wasm32")]
+        work.iter_mut().for_each(lay);
+        for (k, out, laid) in work {
+            self.tiles.insert(k, out);
+            b.laid.insert(k, laid);
+            self.dirty.insert(k);
+        }
+    }
+}
+
+impl BlendStroke {
+    fn painting(&self) -> bool {
+        self.out
+    }
+}
+
+/// A premultiplied pixel at another alpha, its colour kept (alpha lock).
+fn with_alpha(p: [u16; 4], a: u16) -> [u16; 4] {
+    if a == 0 || p[3] == 0 {
+        return [0; 4];
+    }
+    let k = a as f32 / p[3] as f32;
+    let c = |v: u16| ((v as f32 * k).round() as u16).min(a);
+    [c(p[0]), c(p[1]), c(p[2]), a]
+}
+
+impl UndoSurface {
     /// Swap the current tiles for `snap`, returning what was replaced.
     fn swap_in(&mut self, snap: Snapshot) -> Snapshot {
         let mut previous = Snapshot::with_capacity(snap.len());
@@ -813,6 +928,7 @@ impl Clone for UndoSurface {
             gpu: None,
             gpu_sent: 0,
             pen: 0,
+            blend: None,
         }
     }
 }
@@ -1043,6 +1159,10 @@ pub struct Painter {
     strand_pens: Vec<strands::StrandPen>,
     /// how the next strokes settle as watercolour (see `set_wash`; None: they don't)
     wash: Option<wash::Wash>,
+    /// the blend mode the next strokes paint in (see `set_paint_blend`)
+    paint_blend: Blend,
+    /// the current stroke paints in a blend mode (decided at its first sample)
+    blend_stroke: bool,
     /// the next strokes are stamps (see `set_stamp`)
     stamp: bool,
     /// tips turn with the pen's heading, this many degrees off it (see `set_tip_heading`)
@@ -1129,6 +1249,8 @@ impl Painter {
             strands: None,
             strand_pens: Vec::new(),
             wash: None,
+            paint_blend: Blend::Normal,
+            blend_stroke: false,
             stamp: false,
             stamp_from: None,
             stamp_to: None,
@@ -1221,6 +1343,21 @@ impl Painter {
         if self.wash.is_some() {
             wash::warm();
         }
+    }
+
+    /// Paint the next strokes in a blend mode (Photoshop's and Procreate's brush modes):
+    /// each stroke is laid over the layer as it was before it, in the mode, as a layer in
+    /// that mode would be (a Color stroke recolours what's there; on empty pixels it's
+    /// plain paint). The stroke's own dabs build up as usual. Normal paints as ever. Not
+    /// for the eraser, watercolour, clone or editable line strokes, nor a mask (they paint
+    /// as Normal), and such a stroke is painted on the CPU.
+    pub fn set_paint_blend(&mut self, blend: Blend) {
+        self.paint_blend = blend;
+    }
+
+    /// The blend mode the next strokes paint in.
+    pub fn paint_blend(&self) -> Blend {
+        self.paint_blend
     }
 
     /// The wash the next strokes settle with (None: they don't).
@@ -2411,9 +2548,30 @@ impl Painter {
         true
     }
 
+    /// Whether the stroke starting on layer `id` with `brush` paints in the blend mode set
+    /// (`set_paint_blend`): not Normal, and not the eraser, watercolour, a clone, a stamp,
+    /// an editable line stroke, a brush that locks alpha itself, or a mask.
+    fn blend_applies(&self, id: u32, brush: &Brush) -> bool {
+        if self.paint_blend == Blend::Normal
+            || self.line_stroke
+            || self.wash.is_some()
+            || brush.get(BrushSetting::Eraser).base_value >= 0.5
+            || brush.get(BrushSetting::LockAlpha).base_value > 0.5
+            || self.editing_mask(id)
+        {
+            return false;
+        }
+        self.layers
+            .iter()
+            .find(|l| l.id == id)
+            .is_some_and(|l| l.props.adjust.is_none() && l.surface.clone.is_none())
+    }
+
     /// For alpha-locked layers: a copy of `brush` with lock_alpha on, made once per stroke.
     fn locked_copy(&mut self, brush: &Brush) {
-        if self.alpha_lock_stroke && self.stroke_brush.is_none() {
+        // (a blend stroke paints a buffer of its own, empty: the lock is kept as it's laid
+        // over the layer)
+        if self.alpha_lock_stroke && !self.blend_stroke && self.stroke_brush.is_none() {
             let mut b = brush.clone();
             b.get_mut(BrushSetting::LockAlpha).base_value = 1.0;
             self.stroke_brush = Some(b);
@@ -2436,11 +2594,26 @@ impl Painter {
             return;
         }
         let id = self.stroking.unwrap_or(0);
+        if !self.gpu_decided {
+            self.blend_stroke = self.blend_applies(id, brush);
+            if self.blend_stroke
+                && let Some(l) = self.layers.iter_mut().find(|l| l.id == id)
+            {
+                l.surface.blend = Some(Box::new(BlendStroke {
+                    mode: self.paint_blend,
+                    keep_alpha: self.alpha_lock_stroke,
+                    held: TileMap::new(),
+                    out: false,
+                    laid: TileMap::new(),
+                }));
+            }
+        }
         self.locked_copy(brush);
         if !self.gpu_decided {
             self.gpu_decided = true;
             let b = self.stroke_brush.as_ref().unwrap_or(brush);
-            if self.gpu_can(id, b)
+            if !self.blend_stroke
+                && self.gpu_can(id, b)
                 && let Some(l) = self.layers.iter_mut().find(|l| l.id == id)
             {
                 l.surface.gpu = Some(Vec::new());
@@ -2464,6 +2637,7 @@ impl Painter {
         }
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
+            l.surface.blend_paint_begin();
             let turns = self.tip_heading.is_some();
             if turns {
                 l.surface.heading = pen_heading(&mut self.pen_last, 0, x, y);
@@ -2508,6 +2682,7 @@ impl Painter {
                     b.stroke_to(st, &mut l.surface, mx, my, pressure, 0.0, 0.0, dtime);
                 }
             }
+            l.surface.blend_paint_end();
         }
         // (the selection doesn't clip line strokes: their redraws couldn't follow it)
         if !self.line_stroke {
@@ -2592,6 +2767,7 @@ impl Painter {
         let keep_alpha = self.alpha_lock_stroke || b.get(BrushSetting::LockAlpha).base_value > 0.5;
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
+            l.surface.blend_paint_begin();
             if let Some((from, to)) = stamp {
                 // the stamp, put down once (the drag sized and turned it)
                 stamp_dabs(&mut l.surface, b, from, to, &stamp_copies);
@@ -2608,6 +2784,8 @@ impl Painter {
                 pen.finish(b, &mut l.surface);
             }
             l.surface.pen = 0;
+            l.surface.blend_paint_end();
+            l.surface.blend = None;
             if let Some(all) = l.surface.gpu.take() {
                 let sent = l.surface.gpu_sent.min(all.len());
                 l.surface.gpu_sent = 0;
@@ -2646,6 +2824,7 @@ impl Painter {
         });
         self.state.reset();
         self.alpha_lock_stroke = false;
+        self.blend_stroke = false;
         let mask = self.editing_mask(id);
         // an editable stroke on a plain layer: the pixels it went over join the base
         let under = if line && !mask {
@@ -2681,6 +2860,7 @@ impl Painter {
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.style = None;
             l.surface.clone = None;
+            l.surface.blend = None;
             // (what the GPU painted goes up again as it was)
             if let Some(all) = l.surface.gpu.take() {
                 l.surface.dirty.extend(gpu_keys(&all));
@@ -2696,6 +2876,7 @@ impl Painter {
         self.stamp_to = None;
         self.stroke_brush = None;
         self.alpha_lock_stroke = false;
+        self.blend_stroke = false;
         self.line_stroke = false;
         for l in &mut self.layers {
             l.surface.fixed_sampling = false;
@@ -7708,6 +7889,149 @@ mod tests {
             p.stroke_to(b, 20.0 + i as f32 * 4.0, y, 1.0, 0.0, 0.0, 0.01);
         }
         p.end_stroke(b);
+    }
+
+    /// A wide red band across the layer, under the strokes of the brush-blend tests.
+    fn red_band(p: &mut Painter) {
+        let mut wide = pen();
+        wide.get_mut(BrushSetting::Radius).base_value = 4.0; // 16 px
+        set_brush_rgb(&mut wide, 220, 40, 30);
+        line(p, &wide, 50.0);
+    }
+
+    /// A blue stroke across the band (and off it, onto empty pixels).
+    fn blue_stroke(p: &mut Painter) {
+        let mut b = pen();
+        set_brush_rgb(&mut b, 40, 90, 230);
+        p.begin_stroke();
+        for i in 0..=30 {
+            p.stroke_to(&b, 100.0, 5.0 + i as f32 * 3.0, 1.0, 0.0, 0.0, 0.01);
+        }
+        p.end_stroke(&b);
+    }
+
+    fn tiles_of(p: &Painter) -> TileMap {
+        p.layers[0].surface.tiles.clone()
+    }
+
+    /// A stroke in a blend mode is the stroke alone laid over the layer as it was, in the
+    /// mode: the same, pixel for pixel, as painting it on its own layer and merging down.
+    #[test]
+    fn a_brush_blend_mode_lays_the_stroke_over_the_layer_in_the_mode() {
+        for mode in [
+            Blend::Multiply,
+            Blend::Color,
+            Blend::Screen,
+            Blend::Difference,
+        ] {
+            let mut under = Painter::new(200, 100);
+            red_band(&mut under);
+            let mut alone = Painter::new(200, 100);
+            blue_stroke(&mut alone);
+            let mut p = Painter::new(200, 100);
+            red_band(&mut p);
+            p.set_paint_blend(mode);
+            assert_eq!(p.paint_blend(), mode);
+            blue_stroke(&mut p);
+            let (u, a, got) = (tiles_of(&under), tiles_of(&alone), tiles_of(&p));
+            let mut keys: Vec<_> = u.keys().chain(a.keys()).copied().collect();
+            keys.sort();
+            keys.dedup();
+            let mut changed = 0;
+            for k in keys {
+                let ut = u.get(&k).cloned().unwrap_or_else(empty_tile);
+                let at = a.get(&k).cloned().unwrap_or_else(empty_tile);
+                let gt = got.get(&k).cloned().unwrap_or_else(empty_tile);
+                for y in 0..TILE_SIZE {
+                    for x in 0..TILE_SIZE {
+                        let want = if at[y][x][3] == 0 {
+                            ut[y][x]
+                        } else {
+                            merge_pixel(ut[y][x], at[y][x], 1.0, mode)
+                        };
+                        assert_eq!(gt[y][x], want, "{mode:?} at tile {k:?} ({x}, {y})");
+                        changed += (want != ut[y][x]) as u32;
+                    }
+                }
+            }
+            assert!(changed > 100, "{mode:?} changed the layer");
+        }
+    }
+
+    /// Color on a red band: the band turns blue-ish but stays as light as it was; off the
+    /// band (nothing under it) it's plain paint. One undo step takes it all back.
+    #[test]
+    fn a_color_stroke_recolours_and_undoes_in_one_step() {
+        let mut p = Painter::new(200, 100);
+        red_band(&mut p);
+        let before = p.layer_rgba(p.layers[0].id);
+        p.set_paint_blend(Blend::Color);
+        blue_stroke(&mut p);
+        let id = p.layers[0].id;
+        let now = p.layer_rgba(id);
+        let px = |v: &[u8], x: usize, y: usize| {
+            let i = (y * 200 + x) * 4;
+            [v[i], v[i + 1], v[i + 2], v[i + 3]]
+        };
+        let on = px(&now, 100, 50);
+        assert!(on[2] > on[0], "blue now: {on:?}");
+        assert_eq!(on[3], 255);
+        let off = px(&now, 100, 10);
+        assert!(
+            off[3] > 200 && off[2] > 200,
+            "plain paint off the band: {off:?}"
+        );
+        assert!(p.undo());
+        assert_eq!(p.layer_rgba(id), before, "one undo step");
+    }
+
+    /// Alpha lock: the mode recolours the band and paints nothing off it.
+    #[test]
+    fn a_blend_stroke_on_an_alpha_locked_layer_keeps_its_alpha() {
+        let mut p = Painter::new(200, 100);
+        red_band(&mut p);
+        let id = p.layers[0].id;
+        let before = p.layer_rgba(id);
+        let mut props = p.layers[0].props.clone();
+        props.alpha_lock = true;
+        p.set_layer_props(id, props, false);
+        p.set_paint_blend(Blend::Multiply);
+        blue_stroke(&mut p);
+        let now = p.layer_rgba(id);
+        let mut darker = 0;
+        for i in (0..now.len()).step_by(4) {
+            assert_eq!(now[i + 3], before[i + 3], "alpha kept at {}", i / 4);
+            darker += (now[i] < before[i]) as u32;
+        }
+        assert!(darker > 50, "multiplied on the band");
+    }
+
+    /// Cancelling a blend stroke (a pinch) leaves the layer as it was; Normal, the eraser
+    /// and a mask paint as ever.
+    #[test]
+    fn a_blend_stroke_cancels_and_is_left_out_where_it_doesnt_apply() {
+        let mut p = Painter::new(200, 100);
+        red_band(&mut p);
+        let id = p.layers[0].id;
+        let before = p.layer_rgba(id);
+        p.set_paint_blend(Blend::Hue);
+        let mut b = pen();
+        set_brush_rgb(&mut b, 40, 90, 230);
+        p.begin_stroke();
+        for i in 0..=10 {
+            p.stroke_to(&b, 100.0, 30.0 + i as f32 * 4.0, 1.0, 0.0, 0.0, 0.01);
+        }
+        assert_ne!(p.layer_rgba(id), before, "shown while drawn");
+        p.cancel_stroke();
+        assert_eq!(p.layer_rgba(id), before);
+        assert!(p.layers[0].surface.blend.is_none());
+        // the eraser erases, mode or not
+        let mut e = pen();
+        e.get_mut(BrushSetting::Eraser).base_value = 1.0;
+        line(&mut p, &e, 50.0);
+        let now = p.layer_rgba(id);
+        assert_eq!(now[(50 * 200 + 60) * 4 + 3], 0, "erased");
+        assert!(!p.blend_stroke);
     }
 
     #[test]
