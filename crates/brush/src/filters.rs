@@ -1155,7 +1155,8 @@ pub fn filter_tiles(orig: &TileMap, f: &Filter, area: &Area<'_>) -> TileMap {
             })
         }
         Filter::Pixelate { size } => {
-            let n = size.round().max(2.0) as i64;
+            let n = size.round().clamp(2.0, 2048.0) as i64;
+            let (cw, ch) = (area.width as i64, area.height as i64);
             // each square's mean, squares lined up with the canvas
             let (bx0, by0) = (src.x0.div_euclid(n), src.y0.div_euclid(n));
             let bw = (src.x0 + src.w as i64 - 1).div_euclid(n) - bx0 + 1;
@@ -1164,15 +1165,19 @@ pub fn filter_tiles(orig: &TileMap, f: &Filter, area: &Area<'_>) -> TileMap {
             for (i, m) in means.iter_mut().enumerate() {
                 let (bx, by) = (bx0 + i as i64 % bw, by0 + i as i64 / bw);
                 let mut sum = [0f32; 4];
-                for y in by * n..(by + 1) * n {
-                    for x in bx * n..(bx + 1) * n {
+                // (only the cell's pixels on the canvas: one cut by its edge isn't faded)
+                let (x0, x1) = ((bx * n).max(0), ((bx + 1) * n).min(cw));
+                let (y0, y1) = ((by * n).max(0), ((by + 1) * n).min(ch));
+                for y in y0..y1 {
+                    for x in x0..x1 {
                         let q = src.at(x, y);
                         for k in 0..4 {
                             sum[k] += q[k];
                         }
                     }
                 }
-                *m = sum.map(|v| v / (n * n) as f32);
+                let count = ((x1 - x0).max(1) * (y1 - y0).max(1)) as f32;
+                *m = sum.map(|v| v / count);
             }
             src.map(|x, y| {
                 let (bx, by) = (x.div_euclid(n) - bx0, y.div_euclid(n) - by0);
@@ -1866,6 +1871,10 @@ mod tests {
             assert!((at(&out, x, 5).1 - 0.4).abs() < 0.01, "{x}");
         }
         assert!(at(&out, 59, 5).1 > 0.99);
+        // a cell cut by the canvas's edge keeps its paint (256 = 25 × 10 + 6)
+        let full = solid([0.2; 3], 1.0, &[(0, 0), (1, 0), (2, 0), (3, 0)]);
+        let out = filter_tiles(&full, &Filter::Pixelate { size: 10.0 }, &AREA);
+        assert!(at(&out, 255, 5).1 > 0.99, "{}", at(&out, 255, 5).1);
     }
 
     /// Colour to alpha lifts the paper out and keeps the ink: white goes clear, black

@@ -2475,6 +2475,8 @@ fn liquify_twirl_held_still_and_reconstruct() {
     s.tooling.liquify_mode = mode("twirl-left");
     // held still at the block's corner: only the tick's dabs change it
     e.pointer(&mut s, Phase::Down, at(160.0, 160.0));
+    // (the clock from the press on: the dabs go by it)
+    now = now.max(std::time::Instant::now());
     for _ in 0..20 {
         now += LIQUIFY_HOLD;
         e.tick(&mut s, now);
@@ -2491,6 +2493,7 @@ fn liquify_twirl_held_still_and_reconstruct() {
     // Reconstruct paints it back toward the start
     s.tooling.liquify_mode = mode("reconstruct");
     e.pointer(&mut s, Phase::Down, at(160.0, 160.0));
+    now = now.max(std::time::Instant::now());
     for _ in 0..60 {
         now += LIQUIFY_HOLD;
         e.tick(&mut s, now);
@@ -2505,6 +2508,7 @@ fn liquify_twirl_held_still_and_reconstruct() {
     s.tooling.liquify_mode = mode("push");
     let now_pic = e.painter.layer_rgba(id);
     e.pointer(&mut s, Phase::Down, at(130.0, 130.0));
+    now = now.max(std::time::Instant::now());
     for _ in 0..5 {
         now += LIQUIFY_HOLD;
         e.tick(&mut s, now);

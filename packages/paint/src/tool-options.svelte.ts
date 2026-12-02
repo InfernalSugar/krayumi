@@ -299,7 +299,8 @@ export class ToolOptions {
 	dragAdjust(dx: number, phase: 'start' | 'move' | 'end') {
 		if (phase === 'start') this.#dragFrom = this.filter;
 		if (!this.#dragFrom) return;
-		this.filter = dragFilter(this.#dragFrom, dx);
+		// (a click that didn't move leaves the setting exactly as it was)
+		this.filter = dx === 0 ? this.#dragFrom : dragFilter(this.#dragFrom, dx);
 		this.previewAdjust();
 		if (phase === 'end') this.#dragFrom = null;
 	}
