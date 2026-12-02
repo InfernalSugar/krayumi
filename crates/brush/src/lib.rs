@@ -1085,6 +1085,57 @@ enum Edit {
     Note(u32),
 }
 
+/// What a liquify stroke does (Procreate's Liquify modes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LiquifyMode {
+    /// pushes the paint the way the pen moves
+    #[default]
+    Push,
+    /// turns the paint round the pen, anticlockwise
+    TwirlLeft,
+    /// turns it clockwise
+    TwirlRight,
+    /// draws the paint in toward the pen
+    Pinch,
+    /// pushes it out from the pen
+    Expand,
+    /// breaks it into jagged shards
+    Crystals,
+    /// draws it in toward the line the pen moves along
+    Edge,
+    /// paints back toward the layer as liquify first found it
+    Reconstruct,
+}
+
+impl LiquifyMode {
+    /// A mode by its name as the apps pass it ("push", "twirl-left", …).
+    pub fn from_name(name: &str) -> Option<LiquifyMode> {
+        Some(match name {
+            "push" => LiquifyMode::Push,
+            "twirl-left" => LiquifyMode::TwirlLeft,
+            "twirl-right" => LiquifyMode::TwirlRight,
+            "pinch" => LiquifyMode::Pinch,
+            "expand" => LiquifyMode::Expand,
+            "crystals" => LiquifyMode::Crystals,
+            "edge" => LiquifyMode::Edge,
+            "reconstruct" => LiquifyMode::Reconstruct,
+            _ => return None,
+        })
+    }
+}
+
+/// 0–1 from two numbers and a seed (the same in, the same out): crystals' shards.
+fn liquify_hash(a: u32, b: u32, seed: u32) -> f32 {
+    let mut h = a
+        .wrapping_mul(0x9E37_79B1)
+        .wrapping_add(b.wrapping_mul(0x85EB_CA77))
+        .wrapping_add(seed.wrapping_mul(0xC2B2_AE3D));
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    h as f32 / u32::MAX as f32
+}
+
 /// The canvas: a stack of layers (bottom → top) over white paper, the
 /// in-flight stroke, history, and an RGBA8 (sRGB) output buffer.
 pub struct Painter {
@@ -1149,6 +1200,13 @@ pub struct Painter {
     transform: Option<Box<TransformSession>>,
     /// a liquify stroke in progress: (layer, its tiles before the stroke)
     liquify: Option<(u32, TileMap)>,
+    /// the liquify mode and its distortion and momentum (see `set_liquify_mode`)
+    liquify_mode: (LiquifyMode, f32, f32),
+    /// the layer as liquify first found it (Reconstruct paints back toward it): (layer,
+    /// tiles), until `liquify_reset_base`
+    liquify_base: Option<(u32, TileMap)>,
+    /// the stroke's last dab (x, y, dx, dy, radius, strength), for momentum
+    liquify_last: Option<[f32; 6]>,
     /// symmetry: every stroke is also drawn mirrored / rotated (see `set_symmetry`)
     symmetry: Option<Symmetry>,
     /// brush states for the mirrored copies of the current stroke
@@ -1244,6 +1302,9 @@ impl Painter {
             adjust_src: None,
             transform: None,
             liquify: None,
+            liquify_mode: (LiquifyMode::Push, 0.0, 0.0),
+            liquify_base: None,
+            liquify_last: None,
             symmetry: None,
             sym_states: Vec::new(),
             strands: None,
@@ -4431,13 +4492,36 @@ impl Painter {
             return false;
         }
         let l = &self.layers[li];
+        if self.liquify_base.as_ref().is_none_or(|b| b.0 != l.id) {
+            self.liquify_base = Some((l.id, l.surface.tiles.clone()));
+        }
         self.liquify = Some((l.id, l.surface.tiles.clone()));
+        self.liquify_last = None;
         true
+    }
+
+    /// The liquify mode for the strokes from now on, with its distortion (0–1: crystals'
+    /// jaggedness, how hard twirl, pinch, expand and edge pull) and momentum (0–1: how far
+    /// a stroke carries on after the pen lifts).
+    pub fn set_liquify_mode(&mut self, mode: LiquifyMode, distortion: f32, momentum: f32) {
+        self.liquify_mode = (mode, distortion.clamp(0.0, 1.0), momentum.clamp(0.0, 1.0));
+    }
+
+    /// Forget the picture Reconstruct paints back toward (the liquify tool was put down):
+    /// the next liquify stroke takes the layer as it is then.
+    pub fn liquify_reset_base(&mut self) {
+        self.liquify_base = None;
     }
 
     /// Push the pixels around (x, y) by (dx, dy): a forward warp, strongest in
     /// the middle and fading to nothing at `radius`. Only selected pixels move.
     pub fn liquify_push(&mut self, x: f32, y: f32, dx: f32, dy: f32, radius: f32, strength: f32) {
+        self.liquify_last = Some([x, y, dx, dy, radius, strength]);
+        self.liquify_dab(x, y, dx, dy, radius, strength);
+    }
+
+    /// One dab of the liquify mode at (x, y), the pen moving (dx, dy).
+    fn liquify_dab(&mut self, x: f32, y: f32, dx: f32, dy: f32, radius: f32, strength: f32) {
         let Some((layer, _)) = &self.liquify else {
             return;
         };
@@ -4445,9 +4529,18 @@ impl Painter {
         let Some(li) = self.index_of(layer) else {
             return;
         };
+        let (mode, distortion, _) = self.liquify_mode;
         let (w, h) = (self.width as i64, self.height as i64);
         let r = radius.max(2.0);
-        let reach = r + dx.abs().max(dy.abs()) + 2.0;
+        // how far a pixel may be pulled from: the move for push, a share of the radius
+        // for the rest
+        let reach = r
+            + 2.0
+            + match mode {
+                LiquifyMode::Push => dx.abs().max(dy.abs()),
+                LiquifyMode::Reconstruct => 0.0,
+                _ => r,
+            };
         let (x0, y0) = (
             ((x - reach).floor() as i64).max(0),
             ((y - reach).floor() as i64).max(0),
@@ -4508,6 +4601,22 @@ impl Painter {
         };
         let sel = self.selection.as_ref();
         let s = strength.clamp(0.0, 1.0);
+        // how hard twirl, pinch, expand and edge pull (a little each dab: they build up)
+        let k = 0.04 + 0.16 * distortion;
+        let base = self
+            .liquify_base
+            .as_ref()
+            .filter(|b| b.0 == layer)
+            .map(|b| &b.1);
+        let (nx, ny) = {
+            let l = (dx * dx + dy * dy).sqrt();
+            // edge: across the way the pen moves
+            if l > 1e-3 {
+                (-dy / l, dx / l)
+            } else {
+                (0.0, 1.0)
+            }
+        };
         for yy in 0..bh {
             for xx in 0..bw {
                 let (cx, cy) = (x0 + xx as i64, y0 + yy as i64);
@@ -4520,7 +4629,47 @@ impl Painter {
                     continue;
                 }
                 let fall = (1.0 - d2).powi(2) * s;
-                let v = sample(px - dx * fall, py - dy * fall);
+                let (vx, vy) = (px - x, py - y);
+                let v = match mode {
+                    LiquifyMode::Push => sample(px - dx * fall, py - dy * fall),
+                    LiquifyMode::TwirlLeft | LiquifyMode::TwirlRight => {
+                        // turned about the pen: each dab a few degrees, most in the middle
+                        let turn = if mode == LiquifyMode::TwirlLeft {
+                            -1.0
+                        } else {
+                            1.0
+                        };
+                        let (sn, cs) = (-turn * fall * k * 2.5).sin_cos();
+                        sample(x + vx * cs - vy * sn, y + vx * sn + vy * cs)
+                    }
+                    // pinch draws the picture in (from farther out), expand pushes it out
+                    LiquifyMode::Pinch => {
+                        let f = 1.0 + fall * k;
+                        sample(x + vx * f, y + vy * f)
+                    }
+                    LiquifyMode::Expand => {
+                        let f = 1.0 - fall * k;
+                        sample(x + vx * f, y + vy * f)
+                    }
+                    LiquifyMode::Crystals => {
+                        // shards: each 3 px cell pulled its own random way
+                        let (gx, gy) = ((cx / 3) as u32, (cy / 3) as u32);
+                        let h1 = crate::liquify_hash(gx, gy, 1);
+                        let h2 = crate::liquify_hash(gx, gy, 2);
+                        let amt = fall * r * (0.05 + 0.25 * distortion);
+                        sample(px + (h1 - 0.5) * 2.0 * amt, py + (h2 - 0.5) * 2.0 * amt)
+                    }
+                    LiquifyMode::Edge => {
+                        // drawn in toward the line the pen moves along
+                        let across = vx * nx + vy * ny;
+                        let f = fall * k * 2.0;
+                        sample(px + nx * across * f, py + ny * across * f)
+                    }
+                    LiquifyMode::Reconstruct => {
+                        let was = base.map_or([0; 4], |b| get(b, cx, cy));
+                        lerp_px(old[yy * bw + xx], was, (fall * 0.5).min(1.0))
+                    }
+                };
                 // a feathered selection edge moves only partly
                 let v = sel.map_or(v, |m| {
                     lerp_px(
@@ -4545,6 +4694,22 @@ impl Painter {
 
     /// Finish the liquify stroke: one undo step (false if nothing changed).
     pub fn liquify_end(&mut self) -> bool {
+        // momentum: the stroke carries on the way it was going, fading out
+        let momentum = self.liquify_mode.2;
+        if let Some([mut x, mut y, dx, dy, r, mut st]) = self.liquify_last.take()
+            && momentum > 0.0
+            && self.liquify.is_some()
+        {
+            for _ in 0..(momentum * 24.0).round() as usize {
+                x += dx;
+                y += dy;
+                st *= 0.6 + 0.35 * momentum;
+                if st < 0.01 {
+                    break;
+                }
+                self.liquify_dab(x, y, dx, dy, r, st);
+            }
+        }
         let Some((layer, original)) = self.liquify.take() else {
             return false;
         };
@@ -9926,6 +10091,135 @@ mod tests {
         assert!(p.liquify_begin());
         p.liquify_push(200.0, 10.0, 3.0, 0.0, 10.0, 1.0);
         assert!(!p.liquify_end());
+    }
+
+    /// Paint rows changed against `before` (how many pixels differ).
+    fn changed(p: &Painter, before: &[u8]) -> usize {
+        p.rgba()
+            .chunks(4)
+            .zip(before.chunks(4))
+            .filter(|(a, b)| a != b)
+            .count()
+    }
+
+    #[test]
+    fn liquify_modes_each_change_the_paint_and_undo() {
+        for name in [
+            "twirl-left",
+            "twirl-right",
+            "pinch",
+            "expand",
+            "crystals",
+            "edge",
+        ] {
+            let mut p = Painter::new(256, 128);
+            let b = pen();
+            line(&mut p, &b, 60.0);
+            p.flush();
+            let before = p.rgba().to_vec();
+            p.set_liquify_mode(LiquifyMode::from_name(name).unwrap(), 0.5, 0.0);
+            assert!(p.liquify_begin());
+            for i in 0..12 {
+                p.liquify_push(100.0 + i as f32, 66.0, 1.0, 0.0, 30.0, 1.0);
+            }
+            assert!(p.liquify_end(), "{name}");
+            p.flush();
+            assert!(changed(&p, &before) > 20, "{name} changed the line");
+            assert!(px(&p, 20, 60)[0] < 120, "{name}: far away it didn't move");
+            assert!(p.undo());
+            p.flush();
+            assert_eq!(p.rgba(), &before[..], "{name} undoes");
+        }
+        assert_eq!(LiquifyMode::from_name("nope"), None);
+    }
+
+    #[test]
+    fn pinch_draws_in_and_expand_pushes_out() {
+        // a thick line below the pen: pinch draws it in (up, toward the pen), expand
+        // pushes it away (down)
+        let run = |mode: Option<LiquifyMode>| {
+            let mut p = Painter::new(256, 128);
+            line(&mut p, &pen(), 70.0);
+            if let Some(mode) = mode {
+                p.set_liquify_mode(mode, 1.0, 0.0);
+                assert!(p.liquify_begin());
+                for _ in 0..3 {
+                    p.liquify_push(100.0, 60.0, 0.0, 0.0, 30.0, 1.0);
+                }
+                p.liquify_end();
+            }
+            p.flush();
+            // the line's middle, straight below the pen (weighted by how dark)
+            let (mut sum, mut weight) = (0.0, 0.0);
+            for y in 40..110 {
+                let ink = 255.0 - px(&p, 100, y)[0] as f32;
+                sum += ink * y as f32;
+                weight += ink;
+            }
+            sum / weight
+        };
+        let (was, pinched, expanded) = (
+            run(None),
+            run(Some(LiquifyMode::Pinch)),
+            run(Some(LiquifyMode::Expand)),
+        );
+        assert!(pinched < was - 1.0, "pinch: {pinched} vs {was}");
+        assert!(expanded > was + 1.0, "expand: {expanded} vs {was}");
+    }
+
+    #[test]
+    fn reconstruct_paints_back_to_the_start() {
+        let mut p = Painter::new(256, 128);
+        line(&mut p, &pen(), 60.0);
+        p.flush();
+        let start = p.rgba().to_vec();
+        assert!(p.liquify_begin());
+        for _ in 0..10 {
+            p.liquify_push(100.0, 60.0, 0.0, 3.0, 25.0, 1.0);
+        }
+        p.liquify_end();
+        p.flush();
+        let pushed = changed(&p, &start);
+        assert!(pushed > 0);
+        p.set_liquify_mode(LiquifyMode::Reconstruct, 0.0, 0.0);
+        assert!(p.liquify_begin());
+        for _ in 0..40 {
+            p.liquify_push(100.0, 60.0, 0.0, 0.0, 40.0, 1.0);
+        }
+        p.liquify_end();
+        p.flush();
+        assert!(changed(&p, &start) < pushed / 4, "mostly back as it was");
+        // once the tool is put down, the next liquify starts from what's there now
+        p.liquify_reset_base();
+        let now = p.rgba().to_vec();
+        assert!(p.liquify_begin());
+        p.liquify_push(100.0, 60.0, 0.0, 0.0, 40.0, 1.0);
+        assert!(!p.liquify_end(), "nothing to put back");
+        assert_eq!(p.rgba(), &now[..]);
+    }
+
+    #[test]
+    fn momentum_carries_a_push_on() {
+        let run = |momentum| {
+            let mut p = Painter::new(256, 128);
+            line(&mut p, &pen(), 60.0);
+            p.flush();
+            let before = p.rgba().to_vec();
+            p.set_liquify_mode(LiquifyMode::Push, 0.0, momentum);
+            assert!(p.liquify_begin());
+            p.liquify_push(60.0, 60.0, 4.0, 2.0, 20.0, 1.0);
+            p.liquify_end();
+            p.flush();
+            // paint moved far along the push's way (x past 100)
+            p.rgba()
+                .chunks(4)
+                .zip(before.chunks(4))
+                .enumerate()
+                .filter(|(i, (a, b))| a != b && i % 256 > 100)
+                .count()
+        };
+        assert_eq!(run(0.0), 0);
+        assert!(run(1.0) > 0);
     }
 
     #[test]

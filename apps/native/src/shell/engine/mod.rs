@@ -437,6 +437,10 @@ impl Engine {
     /// the other tools are [`tools`]'.
     pub fn pointer(&mut self, s: &mut State, phase: Phase, p: Sample) {
         self.frames.gpu.input_at = Some(std::time::Instant::now());
+        // a filter open: a drag sets it (drag to adjust), no paint
+        if adjust::drag(self, s, phase, p.x) {
+            return;
+        }
         self.shape.steps = s.tooling.shift;
         // Edit Shape: a press on the last snapped shape's handle drags it
         if self.edit_shape_pointer(s, phase, (p.x, p.y)) {
@@ -702,6 +706,7 @@ impl Engine {
             | film::tick(self, s)
             | crate::shell::player_ui::tick(self, s);
         tools::keep_fill(self, s);
+        let held = tools::liquify_hold(self, s, now);
         timelapse::tick(self, s);
         tools::lines_tool::tick(self, s);
         layer_style_tick(self, s);
@@ -717,7 +722,7 @@ impl Engine {
         let n = sound::tick(self, s, now);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         frames::history::record(self, s, false);
-        p | f | x | n | t | a | carrying | grabbed
+        p | f | x | n | t | a | carrying | grabbed | held
     }
 
     /// When [`Engine::tick`] next has something to do (the shell sleeps until then).
@@ -743,6 +748,7 @@ impl Engine {
             sound::next_tick_at(self, s),
             together::next_tick_at(self, s),
             crate::shell::refs::mirror_due(s, self.is_stroking()),
+            tools::liquify_hold_at(self, s),
         ]
         .into_iter()
         .flatten()

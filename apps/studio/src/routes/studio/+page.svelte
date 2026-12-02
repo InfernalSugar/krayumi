@@ -4923,8 +4923,15 @@
 						cloneAligned={toolOpts.cloneAligned}
 						cloneAllLayers={toolOpts.cloneAllLayers}
 						cloneHeal={toolOpts.cloneHeal}
+						ondragadjust={toolOpts.canDragAdjust
+							? (dx, phase) => toolOpts.dragAdjust(dx, phase)
+							: undefined}
 						liquifySize={toolOpts.liquifySize}
 						liquifyStrength={toolOpts.liquifyStrength}
+						liquifyMode={toolOpts.liquifyMode}
+						liquifyDistortion={toolOpts.liquifyDistortion}
+						liquifyMomentum={toolOpts.liquifyMomentum}
+						liquifyPressure={toolOpts.liquifyPressure}
 						smudgeStrength={toolOpts.smudgeStrength}
 						paintBlend={toolOpts.paintBlend}
 						gradientKind={toolOpts.gradientKind}

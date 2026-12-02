@@ -1,7 +1,7 @@
 //! Adjust the layer (Ctrl+U), as the current app's Adjust panel: colour (hue, saturation,
 //! brightness, contrast, blur, recolour), curves, levels, a gradient map, or a filter
-//! (Gaussian, box, zoom, spin, perspective, surface and motion blur, sharpen, noise, halftone, chromatic
-//! aberration, bloom, glitch), previewed
+//! (blurs, sharpening, effects, distortions and colour filters: the `FILTERS` below),
+//! previewed
 //! on the layer and kept as one undo step (Apply) or put back (Cancel).
 //!
 //! The preview is worked out on another thread from the layer as it was (a 4K layer takes
@@ -20,23 +20,64 @@ use crate::state::State;
 
 /// The panel's kinds, as the current app's tabs.
 pub const KINDS: [&str; 5] = ["Colour", "Curves", "Levels", "Gradient map", "Filters"];
-/// The filters (id, name), as the current app's `FILTERS`.
-pub const FILTERS: [(&str, &str); 14] = [
+/// The filters (id, name), as the current app's `FILTERS`, in the order of [`FILTER_GROUPS`].
+pub const FILTERS: [(&str, &str); 31] = [
     ("gaussian", "Gaussian blur"),
     ("box", "Box blur"),
+    ("lens", "Lens blur"),
     ("zoom", "Zoom blur"),
     ("spin", "Spin blur"),
     ("perspective", "Perspective blur"),
     ("perspective-dir", "Directional blur"),
     ("surface", "Surface blur"),
-    ("sharpen", "Sharpen"),
     ("motion", "Motion blur"),
+    ("median", "Reduce noise"),
+    ("sharpen", "Sharpen"),
+    ("unsharp", "Unsharp mask"),
+    ("highpass", "High pass"),
     ("noise", "Noise"),
     ("halftone", "Halftone"),
-    ("chromatic", "Chromatic aberration"),
-    ("bloom", "Bloom"),
+    ("emboss", "Emboss"),
+    ("pixelate", "Pixelate"),
+    ("oil", "Oil paint"),
+    ("edges", "Find edges"),
     ("glitch", "Glitch"),
+    ("bloom", "Bloom"),
+    ("clouds", "Clouds"),
+    ("chromatic", "Chromatic aberration"),
+    ("lens-distort", "Lens distortion"),
+    ("displace", "Displace"),
+    ("vignette", "Vignette"),
+    ("posterize", "Posterize"),
+    ("threshold", "Threshold"),
+    ("invert", "Invert"),
+    ("colour-alpha", "Colour to alpha"),
+    ("remove-white", "Remove white"),
 ];
+/// The filters in groups (name, how many of [`FILTERS`] in turn), as the current app's
+/// filter menu.
+pub const FILTER_GROUPS: [(&str, usize); 5] = [
+    ("Blur", 10),
+    ("Sharpen", 3),
+    ("Stylise", 9),
+    ("Distort", 4),
+    ("Colour", 5),
+];
+
+/// The group a filter (index into [`FILTERS`]) is in, and where the group starts.
+pub fn filter_group(i: usize) -> (usize, usize) {
+    let mut at = 0;
+    for (g, &(_, n)) in FILTER_GROUPS.iter().enumerate() {
+        if i < at + n {
+            return (g, at);
+        }
+        at += n;
+    }
+    (
+        FILTER_GROUPS.len() - 1,
+        at - FILTER_GROUPS[FILTER_GROUPS.len() - 1].1,
+    )
+}
 /// The gradient maps (id, name, stops: at, colour), as the current app's `MAP_PRESETS`.
 /// A gradient map: id, name, its stops (where 0–1, colour).
 pub type MapPreset = (&'static str, &'static str, &'static [(f32, &'static str)]);
@@ -167,6 +208,129 @@ pub fn filter_info(kind: &str) -> (Vec<Slider>, [f32; 4], bool, bool) {
             [0.4, 12.0, 0.0, 0.0],
             false,
             true,
+        ),
+        "lens" => (
+            vec![
+                px(0, "Radius", 1.0, 100.0),
+                pct(1, "Highlights", 100.0),
+                (2, "Blades", 0.0, 8.0, 1.0, ""),
+            ],
+            [10.0, 0.5, 0.0, 0.0],
+            false,
+            false,
+        ),
+        "unsharp" => (
+            vec![
+                pct(0, "Amount", 500.0),
+                px(1, "Radius", 1.0, 50.0),
+                pct(2, "Threshold", 50.0),
+            ],
+            [1.0, 3.0, 0.02, 0.0],
+            false,
+            false,
+        ),
+        "median" => (
+            vec![px(0, "Radius", 1.0, 20.0)],
+            [2.0, 0.0, 0.0, 0.0],
+            false,
+            false,
+        ),
+        "highpass" => (
+            vec![px(0, "Radius", 1.0, 100.0)],
+            [6.0, 0.0, 0.0, 0.0],
+            false,
+            false,
+        ),
+        "emboss" => (
+            vec![
+                (0, "Angle", -180.0, 180.0, 1.0, "°"),
+                px(1, "Height", 1.0, 20.0),
+                pct(2, "Amount", 500.0),
+            ],
+            [135.0, 2.0, 2.0, 0.0],
+            false,
+            false,
+        ),
+        "pixelate" => (
+            vec![px(0, "Cell size", 2.0, 200.0)],
+            [12.0, 0.0, 0.0, 0.0],
+            false,
+            false,
+        ),
+        "oil" => (
+            vec![px(0, "Brush size", 1.0, 30.0)],
+            [5.0, 0.0, 0.0, 0.0],
+            false,
+            false,
+        ),
+        "edges" => (
+            vec![pct(0, "Amount", 400.0)],
+            [1.0, 0.0, 0.0, 0.0],
+            false,
+            false,
+        ),
+        "clouds" => (
+            vec![px(0, "Size", 4.0, 1000.0), (1, "Detail", 1.0, 8.0, 1.0, "")],
+            [200.0, 6.0, 0.0, 0.0],
+            false,
+            true,
+        ),
+        "lens-distort" => (
+            [vec![(0, "Amount", -1.0, 1.0, 100.0, "%")], centre.to_vec()].concat(),
+            [0.3, 0.5, 0.5, 0.0],
+            false,
+            false,
+        ),
+        "displace" => (
+            vec![px(0, "Amount", 0.0, 200.0), px(1, "Size", 4.0, 500.0)],
+            [20.0, 80.0, 0.0, 0.0],
+            false,
+            true,
+        ),
+        "vignette" => (
+            vec![
+                pct(0, "Amount", 100.0),
+                pct(1, "Size", 100.0),
+                pct(2, "Softness", 100.0),
+            ],
+            [0.6, 0.4, 0.5, 0.0],
+            false,
+            false,
+        ),
+        "posterize" => (
+            vec![(0, "Levels", 2.0, 32.0, 1.0, "")],
+            [4.0, 0.0, 0.0, 0.0],
+            false,
+            false,
+        ),
+        "threshold" => (
+            vec![pct(0, "Level", 100.0)],
+            [0.5, 0.0, 0.0, 0.0],
+            false,
+            false,
+        ),
+        "invert" => (
+            vec![pct(0, "Amount", 100.0)],
+            [1.0, 0.0, 0.0, 0.0],
+            false,
+            false,
+        ),
+        "colour-alpha" => (
+            vec![
+                pct(0, "Threshold", 100.0),
+                pct(1, "Red", 100.0),
+                pct(2, "Green", 100.0),
+                (3, "Blue", 0.0, 1.0, 100.0, "%"),
+            ],
+            [0.05, 1.0, 1.0, 1.0],
+            false,
+            false,
+        ),
+        "remove-white" => (
+            vec![pct(0, "Threshold", 100.0)],
+            [0.05, 0.0, 0.0, 0.0],
+            false,
+            false,
         ),
         _ => (
             vec![pct(0, "Amount", 300.0), px(1, "Radius", 1.0, 20.0)],
@@ -378,6 +542,40 @@ pub struct Adjusting {
     started: Option<Instant>,
     /// an adjustment layer's settings as last shown
     layer_spec: Option<String>,
+    /// drag to adjust: where the drag began (canvas x) and the filter's settings then
+    drag: Option<(f32, [f32; 4])>,
+}
+
+/// How much of the canvas's width a drag takes to sweep a filter's main setting end to end.
+pub const DRAG_SPAN: f32 = 0.5;
+
+/// Drag to adjust (Procreate's drag-to-blur): with the Filters part open on the layer's
+/// pixels, a drag across the canvas sets the filter's main setting (right: more, left:
+/// less) and paints nothing. True if the pointer was taken for it.
+pub fn drag(e: &mut Engine, s: &mut State, phase: super::Phase, x: f32) -> bool {
+    let Some(ui) = s.adjust.as_mut() else {
+        e.adjusting.drag = None;
+        return false;
+    };
+    if ui.kind != 4 || ui.layer.is_some() {
+        return false;
+    }
+    if phase == super::Phase::Down {
+        e.adjusting.drag = Some((x, ui.fa));
+    }
+    let Some((x0, from)) = e.adjusting.drag else {
+        return false;
+    };
+    let kind = FILTERS[ui.filter.min(FILTERS.len() - 1)].0;
+    if let Some(&(k, _, min, max, _, _)) = filter_info(kind).0.first() {
+        let span = (e.painter.width() as f32 * DRAG_SPAN).max(1.0);
+        ui.fa = from;
+        ui.fa[k] = (from[k] + (x - x0) / span * (max - min)).clamp(min, max);
+    }
+    if phase == super::Phase::Up {
+        e.adjusting.drag = None;
+    }
+    true
 }
 
 /// Ctrl+U: the panel opens on the active layer (it's put back if the panel was open).
@@ -585,4 +783,24 @@ pub fn busy(e: &Engine) -> bool {
 pub fn curve_points(c: &[(f32, f32)]) -> [f32; 256] {
     let pts: Vec<(f64, f64)> = c.iter().map(|p| (p.0 as f64, p.1 as f64)).collect();
     super::files::spec::curve_table(&pts).map(|v| v as f32 / 255.0)
+}
+
+#[cfg(test)]
+mod filter_list_tests {
+    use super::*;
+
+    /// Every filter in the list is one the engine knows, with its starting settings, and
+    /// the groups hold the whole list.
+    #[test]
+    fn filters_parse_and_group() {
+        for (id, _) in FILTERS {
+            let (_, start, mono, _) = filter_info(id);
+            assert!(Filter::from_parts(id, start, mono, 1).is_some(), "{id}");
+        }
+        let total: usize = FILTER_GROUPS.iter().map(|(_, n)| n).sum();
+        assert_eq!(total, FILTERS.len());
+        assert_eq!(filter_group(0), (0, 0));
+        assert_eq!(filter_group(10), (1, 10));
+        assert_eq!(filter_group(FILTERS.len() - 1).0, FILTER_GROUPS.len() - 1);
+    }
 }

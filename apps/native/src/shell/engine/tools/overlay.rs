@@ -1719,10 +1719,10 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     });
 }
 
-/// Liquify's size and strength (the current app's ranges).
+/// Liquify's size, strength, mode, distortion, momentum and pressure (the current app's).
 fn liquify_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let w = 300.0;
-    f.popup_fit(SETTINGS, x, y, w, 190.0, 22.0, 16.0, 1.0, |f| {
+    f.popup_fit(SETTINGS, x, y, w, 470.0, 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
         let label = |f: &mut Frame, text: &str, value: &str| {
@@ -1751,6 +1751,56 @@ fn liquify_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             .changed
         {
             tl.liquify_strength = (v / 0.05).round() * 0.05;
+        }
+        // the mode, in rows of four tabs
+        let names: Vec<&str> = super::LIQUIFY_MODES.iter().map(|(_, n)| *n).collect();
+        for (row, names) in names.chunks(4).enumerate() {
+            let at = row * 4;
+            let mut picked = if (at..at + names.len()).contains(&tl.liquify_mode) {
+                tl.liquify_mode - at
+            } else {
+                usize::MAX
+            };
+            if f.tabs(
+                &format!("canvas/settings/liquify-mode-{row}"),
+                names,
+                &mut picked,
+            )
+            .changed
+            {
+                tl.liquify_mode = picked + at;
+            }
+        }
+        let mode = super::LIQUIFY_MODES[tl.liquify_mode.min(7)].0;
+        if mode != "push" && mode != "reconstruct" {
+            label(
+                f,
+                "Distortion",
+                &format!("{}%", (tl.liquify_distortion * 100.0).round()),
+            );
+            let mut v = tl.liquify_distortion;
+            if f.slider("canvas/settings/liquify-distortion", &mut v, 0.0, 1.0, iw)
+                .changed
+            {
+                tl.liquify_distortion = (v / 0.05).round() * 0.05;
+            }
+        }
+        label(
+            f,
+            "Momentum",
+            &format!("{}%", (tl.liquify_momentum * 100.0).round()),
+        );
+        let mut v = tl.liquify_momentum;
+        if f.slider("canvas/settings/liquify-momentum", &mut v, 0.0, 1.0, iw)
+            .changed
+        {
+            tl.liquify_momentum = (v / 0.05).round() * 0.05;
+        }
+        let mut on = tl.liquify_pressure;
+        if f.toggle("canvas/settings/liquify-pressure", "Pressure", &mut on)
+            .changed
+        {
+            tl.liquify_pressure = on;
         }
     });
 }

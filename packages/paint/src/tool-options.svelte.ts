@@ -16,7 +16,8 @@ import {
 } from './guides';
 import { smoothTool, type SmoothTool } from './stabilizer';
 import { NO_SPEC, parseSpec, specName, type AdjustSpec } from './tone';
-import { pickFilter, type FilterSpec } from './filters';
+import { dragFilter, pickFilter, type FilterSpec } from './filters';
+import type { LiquifyMode } from './liquify';
 import { TextTool } from './text-tool.svelte';
 
 type Canvas = ReturnType<typeof PaintCanvas>;
@@ -55,6 +56,14 @@ export class ToolOptions {
 	gradientEndColor = $state('#3d6bff');
 	liquifySize = $state(60);
 	liquifyStrength = $state(0.6);
+	/** liquify's mode (Procreate's: push, twirl, pinch, expand, crystals, edge, reconstruct) */
+	liquifyMode = $state<LiquifyMode>('push');
+	/** how hard twirl, pinch, expand and edge pull, and how jagged crystals are (0–1) */
+	liquifyDistortion = $state(0.5);
+	/** how far a stroke carries on after the pen lifts (0–1) */
+	liquifyMomentum = $state(0);
+	/** pen pressure sets the strength */
+	liquifyPressure = $state(true);
 	selectMode = $state<'replace' | 'add' | 'subtract' | 'intersect'>('replace');
 	/** colour fill: selections fill with the colour as they're made (Procreate's Color Fill) */
 	selectFill = $state(false);
@@ -278,6 +287,26 @@ export class ToolOptions {
 		}
 		this.host.setTool('brush');
 		this.adjustOpen = true;
+	}
+
+	/** the filter's settings when a drag on the canvas began (drag to adjust) */
+	#dragFrom: FilterSpec | null = null;
+
+	/**
+	 * Drag to adjust (Procreate's drag-to-blur): with a filter open, a drag sideways
+	 * across the canvas changes its main setting live (right: more, left: less).
+	 */
+	dragAdjust(dx: number, phase: 'start' | 'move' | 'end') {
+		if (phase === 'start') this.#dragFrom = this.filter;
+		if (!this.#dragFrom) return;
+		this.filter = dragFilter(this.#dragFrom, dx);
+		this.previewAdjust();
+		if (phase === 'end') this.#dragFrom = null;
+	}
+
+	/** Whether a drag on the canvas sets the filter now (the Filters part is open). */
+	get canDragAdjust() {
+		return this.adjustOpen && this.adjustKind === 'filters' && !this.adjustLayer;
 	}
 
 	previewAdjust() {

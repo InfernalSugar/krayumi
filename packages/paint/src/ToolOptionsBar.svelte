@@ -6,6 +6,7 @@
 	 */
 	import ToneEditor from './ToneEditor.svelte';
 	import FilterEditor from './FilterEditor.svelte';
+	import { LIQUIFY_MODES } from './liquify';
 	import TextOptions from './TextOptions.svelte';
 	import type PaintCanvas from './PaintCanvas.svelte';
 	import type { CanvasStatus } from './PaintCanvas.svelte';
@@ -665,6 +666,33 @@
 			<span>Strength <b>{Math.round(opts.liquifyStrength * 100)}%</b></span>
 			<input type="range" min="0.1" max="1" step="0.05" bind:value={opts.liquifyStrength} />
 		</label>
+		<label class="ref-layer">
+			<span>Mode</span>
+			<select bind:value={opts.liquifyMode} aria-label="Liquify mode">
+				{#each LIQUIFY_MODES as m (m.id)}
+					<option value={m.id}>{m.label}</option>
+				{/each}
+			</select>
+		</label>
+		{#if opts.liquifyMode !== 'push' && opts.liquifyMode !== 'reconstruct'}
+			<label class="slider">
+				<span>Distortion <b>{Math.round(opts.liquifyDistortion * 100)}%</b></span>
+				<input type="range" min="0" max="1" step="0.05" bind:value={opts.liquifyDistortion} />
+			</label>
+		{/if}
+		<label class="slider">
+			<span>Momentum <b>{Math.round(opts.liquifyMomentum * 100)}%</b></span>
+			<input type="range" min="0" max="1" step="0.05" bind:value={opts.liquifyMomentum} />
+		</label>
+		<button
+			type="button"
+			class="tool"
+			aria-pressed={opts.liquifyPressure}
+			title="Pen pressure sets how hard it pushes"
+			onclick={() => (opts.liquifyPressure = !opts.liquifyPressure)}
+		>
+			Pressure
+		</button>
 	</div>
 {/if}
 {#if tool === 'transform' && !pickedElsewhere && strokesShown}

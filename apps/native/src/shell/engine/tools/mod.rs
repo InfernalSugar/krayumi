@@ -225,6 +225,12 @@ pub struct ToolsUi {
     /// move the interface's pointer during a drag)
     pub liquify_at: Option<(f32, f32)>,
     pub liquify_strength: f32,
+    /// liquify's mode (of [`LIQUIFY_MODES`]), its distortion and momentum (0–1), and
+    /// whether pen pressure sets the strength
+    pub liquify_mode: usize,
+    pub liquify_distortion: f32,
+    pub liquify_momentum: f32,
+    pub liquify_pressure: bool,
     /// Smudge's strength (0–1: a short soft blend to dragging paint a long way)
     pub smudge_strength: f32,
     /// Clone: where it copies from (None: not set yet), the next press sets it ("Set
@@ -351,6 +357,10 @@ impl Default for ToolsUi {
             liquify_size: 60.0,
             liquify_at: None,
             liquify_strength: 0.6,
+            liquify_mode: 0,
+            liquify_distortion: 0.5,
+            liquify_momentum: 0.0,
+            liquify_pressure: true,
             smudge_strength: 0.6,
             clone_from: None,
             clone_setting: false,
@@ -473,6 +483,9 @@ enum Drag {
     /// liquifying: where the pointer was
     Liquify {
         last: (f32, f32),
+        /// the pen's pressure (a mouse: None), and when the last dab went down
+        pressure: Option<f32>,
+        at: std::time::Instant,
     },
     /// a line being measured
     Measure,
@@ -899,19 +912,29 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
         // Liquify: each move pushes the pixels by how far the pointer went (one undo step a
         // drag, as the current app's)
         (Tool::Liquify, Phase::Down) => {
+            liquify_set_mode(e, s);
             if e.painter.liquify_begin() {
-                e.tools.drag = Drag::Liquify { last: at };
+                e.tools.drag = Drag::Liquify {
+                    last: at,
+                    pressure: pen_pressure(p),
+                    at: std::time::Instant::now(),
+                };
                 s.tooling.liquify_at = Some(at);
             }
         }
         (Tool::Liquify, Phase::Move | Phase::Up) => {
-            if let Drag::Liquify { last } = e.tools.drag {
-                let (r, k) = (s.tooling.liquify_size, s.tooling.liquify_strength);
+            if let Drag::Liquify { last, .. } = e.tools.drag {
+                let pressure = pen_pressure(p);
+                let (r, k) = (s.tooling.liquify_size, liquify_strength(s, pressure));
                 if at != last {
                     e.painter
                         .liquify_push(last.0, last.1, at.0 - last.0, at.1 - last.1, r, k);
                 }
-                e.tools.drag = Drag::Liquify { last: at };
+                e.tools.drag = Drag::Liquify {
+                    last: at,
+                    pressure,
+                    at: std::time::Instant::now(),
+                };
                 s.tooling.liquify_at = Some(at);
                 if phase == Phase::Up {
                     e.painter.liquify_end();
@@ -2838,6 +2861,78 @@ pub fn import_font(e: &mut Engine, s: &mut State, name: &str, bytes: Vec<u8>) {
     }
     list_fonts(e, s);
     text_update(e, s);
+}
+
+/// Liquify's modes (engine name, shown name), as the current app's `LIQUIFY_MODES`.
+pub const LIQUIFY_MODES: [(&str, &str); 8] = [
+    ("push", "Push"),
+    ("twirl-left", "Twirl left"),
+    ("twirl-right", "Twirl right"),
+    ("pinch", "Pinch"),
+    ("expand", "Expand"),
+    ("crystals", "Crystals"),
+    ("edge", "Edge"),
+    ("reconstruct", "Reconstruct"),
+];
+
+/// How often liquify dabs while the pen is held still (twirl, pinch, …).
+pub const LIQUIFY_HOLD: std::time::Duration = std::time::Duration::from_millis(33);
+
+/// The pen's pressure, None for a mouse (it sends a steady 0.5).
+fn pen_pressure(p: super::Sample) -> Option<f32> {
+    (p.pressure != 0.5).then_some(p.pressure)
+}
+
+/// How hard a liquify dab pushes: the strength, times the pen's pressure when that's on.
+fn liquify_strength(s: &State, pressure: Option<f32>) -> f32 {
+    let k = s.tooling.liquify_strength;
+    match pressure {
+        Some(p) if s.tooling.liquify_pressure && p > 0.0 => k * (p * 1.5).min(1.0),
+        _ => k,
+    }
+}
+
+/// The painter takes the liquify mode, distortion and momentum picked.
+fn liquify_set_mode(e: &mut Engine, s: &State) {
+    let t = &s.tooling;
+    let name = LIQUIFY_MODES[t.liquify_mode.min(LIQUIFY_MODES.len() - 1)].0;
+    let mode = brush::LiquifyMode::from_name(name).unwrap_or_default();
+    e.painter
+        .set_liquify_mode(mode, t.liquify_distortion, t.liquify_momentum);
+}
+
+/// Liquify held still: twirl, pinch, expand, crystals and reconstruct keep working (a
+/// dab every [`LIQUIFY_HOLD`]). True if it dabbed.
+pub fn liquify_hold(e: &mut Engine, s: &State, now: std::time::Instant) -> bool {
+    // the tool put down: Reconstruct starts over from the layer as it is next
+    if s.tool != Tool::Liquify {
+        e.painter.liquify_reset_base();
+    }
+    let Drag::Liquify { last, pressure, at } = e.tools.drag else {
+        return false;
+    };
+    let mode = LIQUIFY_MODES[s.tooling.liquify_mode.min(LIQUIFY_MODES.len() - 1)].0;
+    if matches!(mode, "push" | "edge") || now < at + LIQUIFY_HOLD {
+        return false;
+    }
+    let k = liquify_strength(s, pressure);
+    e.painter
+        .liquify_push(last.0, last.1, 0.0, 0.0, s.tooling.liquify_size, k);
+    e.tools.drag = Drag::Liquify {
+        last,
+        pressure,
+        at: now,
+    };
+    true
+}
+
+/// When liquify next dabs on its own (held still), if it does.
+pub fn liquify_hold_at(e: &Engine, s: &State) -> Option<std::time::Instant> {
+    let Drag::Liquify { at, .. } = e.tools.drag else {
+        return None;
+    };
+    let mode = LIQUIFY_MODES[s.tooling.liquify_mode.min(LIQUIFY_MODES.len() - 1)].0;
+    (!matches!(mode, "push" | "edge")).then_some(at + LIQUIFY_HOLD)
 }
 
 #[cfg(test)]

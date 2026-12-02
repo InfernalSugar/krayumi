@@ -59,6 +59,57 @@ pub enum Filter {
     /// bands shifted sideways with their channels split: `amount` 0–1, bands
     /// `block` px tall; the same `seed` gives the same glitch
     Glitch { amount: f32, block: f32, seed: u32 },
+    /// a camera lens's blur: a disc (or a polygon of `blades` sides, 3–8; 0 round) of
+    /// `radius` px, bright spots blooming into discs by `bright` 0–1 (Photoshop's Lens blur)
+    Lens {
+        radius: f32,
+        bright: f32,
+        blades: f32,
+    },
+    /// unsharp mask: `amount` 0… (1 = 100 %), blur `radius` px; changes smaller than
+    /// `threshold` (0–1 of the lightness) are left alone, so grain isn't sharpened
+    Unsharp {
+        amount: f32,
+        radius: f32,
+        threshold: f32,
+    },
+    /// noise reduction: each pixel the median of its neighbours `radius` px each way
+    /// (across, then down: quick, and close to the square's median)
+    Median { radius: f32 },
+    /// `levels` (2–32) steps per channel
+    Posterize { levels: f32 },
+    /// black or white by lightness against `level` 0–1
+    Threshold { level: f32 },
+    /// colours turned to their opposite, `amount` 0–1 of the way
+    Invert { amount: f32 },
+    /// a grey relief lit from `angle` (degrees), `height` px, `amount` 0…
+    Emboss {
+        angle: f32,
+        height: f32,
+        amount: f32,
+    },
+    /// squares of `size` px, each one colour (Photoshop's Mosaic)
+    Pixelate { size: f32 },
+    /// oil paint: smooth strokes that keep edges (a Kuwahara filter, `radius` px)
+    OilPaint { radius: f32 },
+    /// edges drawn dark on white, `amount` 0…
+    FindEdges { amount: f32 },
+    /// only the detail finer than `radius` px, on mid grey (for sharpening in Overlay)
+    HighPass { radius: f32 },
+    /// soft grey clouds over the canvas: features `scale` px, `detail` 1–8 layers of
+    /// finer noise; `seed` picks the pattern
+    Clouds { scale: f32, detail: f32, seed: u32 },
+    /// pixels moved by smooth noise: up to `amount` px, features `scale` px
+    Displace { amount: f32, scale: f32, seed: u32 },
+    /// barrel (`amount` > 0) or pincushion (< 0, −1–1) distortion about `cx`, `cy` (0–1)
+    LensDistort { amount: f32, cx: f32, cy: f32 },
+    /// darker toward the edges: `amount` 0–1, clear out to `size` (0–1 of the way to a
+    /// corner), fading over `soft` 0–1
+    Vignette { amount: f32, size: f32, soft: f32 },
+    /// a colour lifted out to transparency, keeping what's mixed with it (Krita's Colour
+    /// to alpha: a paper colour out of a scan); colours within `threshold` 0–1 of it go
+    /// fully clear. White: Remove white, for scanned line art
+    ColourToAlpha { threshold: f32, colour: [f32; 3] },
 }
 
 impl Filter {
@@ -116,6 +167,57 @@ impl Filter {
                 block: b,
                 seed,
             },
+            "lens" => Filter::Lens {
+                radius: a,
+                bright: b,
+                blades: c,
+            },
+            "unsharp" => Filter::Unsharp {
+                amount: a,
+                radius: b,
+                threshold: c,
+            },
+            "median" => Filter::Median { radius: a },
+            "posterize" => Filter::Posterize { levels: a },
+            "threshold" => Filter::Threshold { level: a },
+            "invert" => Filter::Invert { amount: a },
+            "emboss" => Filter::Emboss {
+                angle: a,
+                height: b,
+                amount: c,
+            },
+            "pixelate" => Filter::Pixelate { size: a },
+            "oil" => Filter::OilPaint { radius: a },
+            "edges" => Filter::FindEdges { amount: a },
+            "highpass" => Filter::HighPass { radius: a },
+            "clouds" => Filter::Clouds {
+                scale: a,
+                detail: b,
+                seed,
+            },
+            "displace" => Filter::Displace {
+                amount: a,
+                scale: b,
+                seed,
+            },
+            "lens-distort" => Filter::LensDistort {
+                amount: a,
+                cx: b,
+                cy: c,
+            },
+            "vignette" => Filter::Vignette {
+                amount: a,
+                size: b,
+                soft: c,
+            },
+            "colour-alpha" => Filter::ColourToAlpha {
+                threshold: a,
+                colour: [b, c, d].map(|v| v.clamp(0.0, 1.0)),
+            },
+            "remove-white" => Filter::ColourToAlpha {
+                threshold: a,
+                colour: [1.0; 3],
+            },
             _ => return None,
         })
     }
@@ -136,6 +238,22 @@ impl Filter {
             Filter::Chromatic { amount } => amount < 0.05,
             Filter::Bloom { size, strength, .. } => strength <= 0.0 || size < 1.0,
             Filter::Glitch { amount, block, .. } => amount <= 0.0 || block < 1.0,
+            Filter::Lens { radius, .. } => radius < 1.0,
+            Filter::Unsharp { amount, radius, .. } => amount <= 0.0 || radius < 1.0,
+            Filter::Median { radius } => radius < 1.0,
+            Filter::Posterize { levels } => levels >= 255.0 || levels < 2.0,
+            Filter::Threshold { .. } => false,
+            Filter::Invert { amount } => amount <= 0.0,
+            Filter::Emboss { amount, height, .. } => amount <= 0.0 || height < 0.5,
+            Filter::Pixelate { size } => size < 2.0,
+            Filter::OilPaint { radius } => radius < 1.0,
+            Filter::FindEdges { amount } => amount <= 0.0,
+            Filter::HighPass { radius } => radius < 0.5,
+            Filter::Clouds { scale, .. } => scale < 1.0,
+            Filter::Displace { amount, scale, .. } => amount < 0.5 || scale < 1.0,
+            Filter::LensDistort { amount, .. } => amount.abs() < 1e-3,
+            Filter::Vignette { amount, .. } => amount <= 0.0,
+            Filter::ColourToAlpha { .. } => false,
         }
     }
 }
@@ -345,6 +463,220 @@ fn colour_of(v: [f32; 4]) -> ([f32; 3], f32) {
     unpremul_srgb(to_px(v))
 }
 
+/// Each painted pixel's sRGB colour and alpha (0–1) through `f`, at (x, y).
+fn per_pixel(
+    orig: &TileMap,
+    area: &Area<'_>,
+    f: impl Fn(i64, i64, [f32; 3], f32) -> ([f32; 3], f32) + Sync,
+) -> TileMap {
+    finish(orig, orig, orig.keys().copied(), area, |x, y, p| {
+        if p[3] == 0 {
+            return p;
+        }
+        let (c, a) = unpremul_srgb(p);
+        let (c, a) = f(x, y, c, a);
+        premul_fix15(c.map(|v| v.clamp(0.0, 1.0)), a.clamp(0.0, 1.0))
+    })
+}
+
+/// Lightness of an sRGB colour (Rec. 709 weights).
+fn luma(c: [f32; 3]) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+/// Smooth value noise, 0–1, one feature per unit.
+fn value_noise(x: f32, y: f32, seed: u32) -> f32 {
+    let (ix, iy) = (x.floor(), y.floor());
+    let (fx, fy) = (x - ix, y - iy);
+    let (ix, iy) = (ix as i32 as u32, iy as i32 as u32);
+    let v = |dx: u32, dy: u32| unit(hash(ix.wrapping_add(dx), iy.wrapping_add(dy), seed));
+    let s = |t: f32| t * t * (3.0 - 2.0 * t);
+    let (sx, sy) = (s(fx), s(fy));
+    let top = v(0, 0) + (v(1, 0) - v(0, 0)) * sx;
+    let bottom = v(0, 1) + (v(1, 1) - v(0, 1)) * sx;
+    top + (bottom - top) * sy
+}
+
+/// Fractal noise: `octaves` layers of value noise, each twice as fine and half as
+/// strong (0–1).
+fn fbm(x: f32, y: f32, octaves: u32, seed: u32) -> f32 {
+    let (mut sum, mut amp, mut freq, mut total) = (0.0, 1.0, 1.0, 0.0);
+    for o in 0..octaves {
+        sum += value_noise(x * freq, y * freq, seed.wrapping_add(o * 1013)) * amp;
+        total += amp;
+        amp *= 0.5;
+        freq *= 2.0;
+    }
+    sum / total
+}
+
+/// Whether offset (`dx`, `dy`) lies in the lens's shape: a disc of `radius` px, or a
+/// polygon of `sides` sides (3 or more) around it.
+fn in_lens(dx: f32, dy: f32, radius: f32, sides: f32) -> bool {
+    let r = (dx * dx + dy * dy).sqrt();
+    if sides < 3.0 {
+        return r <= radius + 0.5;
+    }
+    let seg = std::f32::consts::TAU / sides;
+    let a = dy.atan2(dx).rem_euclid(seg) - seg / 2.0;
+    r <= radius * (seg / 2.0).cos() / a.cos() + 0.5
+}
+
+/// Lens blur: every pixel in the lens's shape counts, bright ones more. Past 8 px the
+/// work is done on a picture shrunk to fit (a soft blur hides it) and stretched back, so
+/// a big lens costs no more than a small one and a lone highlight still makes its disc.
+fn lens_blur(src: &Buf, radius: f32, bright: f32, blades: f32) -> Buf {
+    let s = (radius / 8.0).ceil().max(1.0) as usize;
+    let (sw, sh) = (src.w.div_ceil(s), src.h.div_ceil(s));
+    // shrunk: each s × s block's mean
+    let mut small = vec![[0f32; 4]; sw * sh];
+    for (i, m) in small.iter_mut().enumerate() {
+        let (bx, by) = (i % sw * s, i / sw * s);
+        let mut sum = [0f32; 4];
+        let mut n = 0.0;
+        for y in by..(by + s).min(src.h) {
+            for x in bx..(bx + s).min(src.w) {
+                let q = src.px[y * src.w + x];
+                for k in 0..4 {
+                    sum[k] += q[k];
+                }
+                n += 1.0;
+            }
+        }
+        *m = sum.map(|v| v / n);
+    }
+    let r = radius / s as f32;
+    let sides = blades.round();
+    let reach = r.ceil() as i64 + 1;
+    let taps: Vec<(i64, i64)> = (-reach..=reach)
+        .flat_map(|y| (-reach..=reach).map(move |x| (x, y)))
+        .filter(|&(x, y)| in_lens(x as f32, y as f32, r, sides))
+        .collect();
+    let boost = bright.clamp(0.0, 1.0) * 12.0;
+    // each pixel's weight: bright spots weigh more and bloom into the lens's shape
+    let weight: Vec<f32> = small
+        .iter()
+        .map(|q| {
+            let l = if q[3] > 0.0 {
+                ((0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2]) / q[3]).min(1.0)
+            } else {
+                0.0
+            };
+            1.0 + boost * l * l * l * l
+        })
+        .collect();
+    let (swi, shi) = (sw as i64, sh as i64);
+    let mut blurred = vec![[0f32; 4]; sw * sh];
+    let row = |(y, out): (usize, &mut [[f32; 4]])| {
+        for (x, o) in out.iter_mut().enumerate() {
+            let mut sum = [0f32; 4];
+            let mut wsum = 0.0;
+            for &(dx, dy) in &taps {
+                let (qx, qy) = (x as i64 + dx, y as i64 + dy);
+                if qx < 0 || qy < 0 || qx >= swi || qy >= shi {
+                    // (transparent past the box, weighing as unlit)
+                    wsum += 1.0;
+                    continue;
+                }
+                let i = (qy * swi + qx) as usize;
+                let (q, w) = (small[i], weight[i]);
+                wsum += w;
+                for k in 0..4 {
+                    sum[k] += q[k] * w;
+                }
+            }
+            *o = sum.map(|v| v / wsum);
+        }
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        blurred.par_chunks_mut(sw).enumerate().for_each(row);
+    }
+    #[cfg(target_arch = "wasm32")]
+    blurred.chunks_mut(sw).enumerate().for_each(row);
+    if s == 1 {
+        return Buf {
+            px: blurred,
+            ..*src
+        };
+    }
+    // stretched back between the shrunk pixels' centres
+    let get = |x: i64, y: i64| blurred[(y.clamp(0, shi - 1) * swi + x.clamp(0, swi - 1)) as usize];
+    src.map(|x, y| {
+        let fx = ((x - src.x0) as f32 + 0.5) / s as f32 - 0.5;
+        let fy = ((y - src.y0) as f32 + 0.5) / s as f32 - 0.5;
+        let (ix, iy) = (fx.floor(), fy.floor());
+        let (tx, ty) = (fx - ix, fy - iy);
+        let (ix, iy) = (ix as i64, iy as i64);
+        let (a, b, c, d) = (
+            get(ix, iy),
+            get(ix + 1, iy),
+            get(ix, iy + 1),
+            get(ix + 1, iy + 1),
+        );
+        [0, 1, 2, 3].map(|k| {
+            let top = a[k] + (b[k] - a[k]) * tx;
+            let bottom = c[k] + (d[k] - c[k]) * tx;
+            top + (bottom - top) * ty
+        })
+    })
+}
+
+/// The Kuwahara filter: each pixel the mean of whichever of its four corner squares
+/// (`r` + 1 px wide) varies least in lightness. Flat strokes, edges kept.
+fn kuwahara(src: &Buf, r: i64) -> Buf {
+    let (w, h) = (src.w, src.h);
+    let n = r as usize + 1;
+    // per pixel: colour, alpha, lightness, lightness² (for the variance)
+    let mut m: Vec<[f32; 6]> = src
+        .px
+        .iter()
+        .map(|q| {
+            let l = (0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2]) / 32768.0;
+            [q[0], q[1], q[2], q[3], l, l * l]
+        })
+        .collect();
+    // the mean over the square ending at each pixel: across, then down (running sums)
+    let run = |v: &mut [[f32; 6]], len: usize, stride: usize, count: usize, step: usize| {
+        for line in 0..count {
+            let base = line * step;
+            let mut acc = [0f64; 6];
+            let col: Vec<[f32; 6]> = (0..len).map(|i| v[base + i * stride]).collect();
+            for i in 0..len {
+                for k in 0..6 {
+                    acc[k] += col[i][k] as f64;
+                    if i >= n {
+                        acc[k] -= col[i - n][k] as f64;
+                    }
+                }
+                let c = (i + 1).min(n) as f64;
+                v[base + i * stride] = acc.map(|a| (a / c) as f32);
+            }
+        }
+    };
+    run(&mut m, w, 1, h, w);
+    run(&mut m, h, w, w, 1);
+    let at = |x: i64, y: i64| -> [f32; 6] {
+        let (x, y) = (x.clamp(0, w as i64 - 1), y.clamp(0, h as i64 - 1));
+        m[y as usize * w + x as usize]
+    };
+    src.map(|x, y| {
+        let (bx, by) = (x - src.x0, y - src.y0);
+        let mut best = [0f32; 6];
+        let mut least = f32::MAX;
+        for (ox, oy) in [(0, 0), (r, 0), (0, r), (r, r)] {
+            let q = at(bx + ox, by + oy);
+            let var = q[5] - q[4] * q[4];
+            if var < least {
+                least = var;
+                best = q;
+            }
+        }
+        [best[0], best[1], best[2], best[3]]
+    })
+}
+
 /// The mean of 8 samples along a streak (`at(t)`, t from 0 to 1).
 fn streak(at: impl Fn(f32) -> [f32; 4]) -> [f32; 4] {
     let mut sum = [0f32; 4];
@@ -450,6 +782,83 @@ pub fn filter_tiles(orig: &TileMap, f: &Filter, area: &Area<'_>) -> TileMap {
                 premul_fix15(out, a)
             });
         }
+        Filter::Posterize { levels } => {
+            let n = levels.round().clamp(2.0, 255.0) - 1.0;
+            return per_pixel(orig, area, |_, _, c, a| (c.map(|v| (v * n).round() / n), a));
+        }
+        Filter::Threshold { level } => {
+            return per_pixel(orig, area, |_, _, c, a| {
+                let v = if luma(c) >= level { 1.0 } else { 0.0 };
+                ([v; 3], a)
+            });
+        }
+        Filter::Invert { amount } => {
+            let t = amount.min(1.0);
+            return per_pixel(orig, area, |_, _, c, a| {
+                (c.map(|v| v + (1.0 - 2.0 * v) * t), a)
+            });
+        }
+        Filter::Vignette { amount, size, soft } => {
+            let (cx, cy) = (area.width as f32 / 2.0, area.height as f32 / 2.0);
+            let (inner, outer) = (size.clamp(0.0, 1.0), (size + soft.max(0.01)).min(2.0));
+            return per_pixel(orig, area, |x, y, c, a| {
+                let (nx, ny) = ((x as f32 + 0.5 - cx) / cx, (y as f32 + 0.5 - cy) / cy);
+                let d = (nx * nx + ny * ny).sqrt() / std::f32::consts::SQRT_2;
+                let t = ((d - inner) / (outer - inner)).clamp(0.0, 1.0);
+                let k = 1.0 - amount.min(1.0) * t * t * (3.0 - 2.0 * t);
+                (c.map(|v| v * k), a)
+            });
+        }
+        Filter::ColourToAlpha { threshold, colour } => {
+            let t = threshold.clamp(0.0, 0.99);
+            return per_pixel(orig, area, |_, _, c, a| {
+                // how opaque the paint must be to give this colour over the paper colour
+                let need = (0..3).fold(0f32, |m, k| {
+                    let (v, p) = (c[k], colour[k]);
+                    m.max(if v > p {
+                        (v - p) / (1.0 - p).max(1e-4)
+                    } else if v < p {
+                        (p - v) / p.max(1e-4)
+                    } else {
+                        0.0
+                    })
+                });
+                if need <= 1e-4 {
+                    return ([0.0; 3], 0.0);
+                }
+                let col =
+                    [0, 1, 2].map(|k| (colour[k] + (c[k] - colour[k]) / need).clamp(0.0, 1.0));
+                let keep = ((need - t) / (1.0 - t)).clamp(0.0, 1.0);
+                (col, a * keep)
+            });
+        }
+        Filter::Clouds {
+            scale,
+            detail,
+            seed,
+        } => {
+            let octaves = detail.round().clamp(1.0, 8.0) as u32;
+            // over the whole canvas, as Photoshop's Render clouds (alpha lock and the
+            // selection keep it to the paint or the selected part)
+            let (tw, th) = (
+                (area.width as i64 + TS - 1) / TS,
+                (area.height as i64 + TS - 1) / TS,
+            );
+            let mut keys: Vec<TileKey> = (0..th)
+                .flat_map(|ty| (0..tw).map(move |tx| (tx as i32, ty as i32)))
+                .collect();
+            keys.extend(orig.keys().copied());
+            keys.sort_unstable();
+            keys.dedup();
+            let (w, h) = (area.width as i64, area.height as i64);
+            return finish(orig, orig, keys.into_iter(), area, |x, y, _| {
+                if x >= w || y >= h {
+                    return [0; 4];
+                }
+                let v = fbm(x as f32 / scale, y as f32 / scale, octaves, seed);
+                premul_fix15([v; 3], 1.0)
+            });
+        }
         _ => {}
     }
     // (zoom and spin can carry paint anywhere on the canvas)
@@ -464,7 +873,23 @@ pub fn filter_tiles(orig: &TileMap, f: &Filter, area: &Area<'_>) -> TileMap {
         Filter::Chromatic { amount } => amount.ceil() as i64 + 2,
         Filter::Bloom { size, .. } => 3 * box_radius(size) as i64 + 1,
         Filter::Glitch { amount, block, .. } => (amount * block * 5.0).ceil() as i64 + 2,
-        Filter::Noise { .. } | Filter::Halftone { .. } => 0,
+        Filter::Lens { radius, .. } => radius.ceil() as i64 + 1,
+        Filter::Unsharp { radius, .. } => 3 * box_radius(radius) as i64 + 1,
+        Filter::Median { radius } | Filter::OilPaint { radius } => radius.ceil() as i64 + 1,
+        Filter::Emboss { height, .. } => height.ceil() as i64 + 1,
+        Filter::Pixelate { size } => size.ceil() as i64,
+        Filter::FindEdges { .. } => 2,
+        Filter::HighPass { radius } => (radius * 3.0).ceil() as i64 + 2,
+        Filter::Displace { amount, .. } => amount.ceil() as i64 + 1,
+        Filter::LensDistort { .. } => whole,
+        Filter::Noise { .. }
+        | Filter::Halftone { .. }
+        | Filter::Posterize { .. }
+        | Filter::Threshold { .. }
+        | Filter::Invert { .. }
+        | Filter::Vignette { .. }
+        | Filter::ColourToAlpha { .. }
+        | Filter::Clouds { .. } => 0,
     };
     let Some(src) = Buf::load(orig, pad, area) else {
         return orig.clone();
@@ -660,7 +1085,159 @@ pub fn filter_tiles(orig: &TileMap, f: &Filter, area: &Area<'_>) -> TileMap {
                 [r[0], g[1], b[2], r[3].max(g[3]).max(b[3])]
             })
         }
-        Filter::Noise { .. } | Filter::Halftone { .. } => unreachable!(),
+        Filter::Lens {
+            radius,
+            bright,
+            blades,
+        } => lens_blur(&src, radius, bright, blades),
+        Filter::Unsharp {
+            amount,
+            radius,
+            threshold,
+        } => {
+            let mut soft = src.clone();
+            soft.blur(box_radius(radius));
+            src.map(|x, y| {
+                let (p, b) = (src.at(x, y), soft.at(x, y));
+                if p[3] <= 0.0 {
+                    return p;
+                }
+                let d = (0.2126 * (p[0] - b[0]) + 0.7152 * (p[1] - b[1]) + 0.0722 * (p[2] - b[2]))
+                    / p[3];
+                if d.abs() < threshold {
+                    return p;
+                }
+                let c = |k: usize| (p[k] + (p[k] - b[k]) * amount).clamp(0.0, p[3]);
+                [c(0), c(1), c(2), p[3]]
+            })
+        }
+        Filter::Median { radius } => {
+            let r = radius.round().clamp(1.0, 50.0) as i64;
+            let pass = |from: &Buf, dx: i64, dy: i64| {
+                from.map(|x, y| {
+                    let mut win: Vec<[f32; 4]> =
+                        (-r..=r).map(|o| from.at(x + o * dx, y + o * dy)).collect();
+                    let mid = win.len() / 2;
+                    let mut out = [0f32; 4];
+                    for (k, o) in out.iter_mut().enumerate() {
+                        win.select_nth_unstable_by(mid, |a, b| a[k].total_cmp(&b[k]));
+                        *o = win[mid][k];
+                    }
+                    let a = out[3];
+                    [out[0].min(a), out[1].min(a), out[2].min(a), a]
+                })
+            };
+            let across = pass(&src, 1, 0);
+            pass(&across, 0, 1)
+        }
+        Filter::Emboss {
+            angle,
+            height,
+            amount,
+        } => {
+            let (s, c) = angle.to_radians().sin_cos();
+            // (screen y points down: a positive angle lights from up and right)
+            let (dx, dy) = (c * height, -s * height);
+            let hgt = |x: f32, y: f32| {
+                let q = src.sample(x, y);
+                (0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2]) / 32768.0
+            };
+            src.map(|x, y| {
+                let p = src.at(x, y);
+                if p[3] <= 0.0 {
+                    return p;
+                }
+                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                let v = (0.5 + (hgt(px + dx, py + dy) - hgt(px - dx, py - dy)) * amount)
+                    .clamp(0.0, 1.0);
+                let g = premul_fix15([v; 3], p[3] / 32768.0);
+                [g[0] as f32, g[1] as f32, g[2] as f32, g[3] as f32]
+            })
+        }
+        Filter::Pixelate { size } => {
+            let n = size.round().max(2.0) as i64;
+            // each square's mean, squares lined up with the canvas
+            let (bx0, by0) = (src.x0.div_euclid(n), src.y0.div_euclid(n));
+            let bw = (src.x0 + src.w as i64 - 1).div_euclid(n) - bx0 + 1;
+            let bh = (src.y0 + src.h as i64 - 1).div_euclid(n) - by0 + 1;
+            let mut means = vec![[0f32; 4]; (bw * bh) as usize];
+            for (i, m) in means.iter_mut().enumerate() {
+                let (bx, by) = (bx0 + i as i64 % bw, by0 + i as i64 / bw);
+                let mut sum = [0f32; 4];
+                for y in by * n..(by + 1) * n {
+                    for x in bx * n..(bx + 1) * n {
+                        let q = src.at(x, y);
+                        for k in 0..4 {
+                            sum[k] += q[k];
+                        }
+                    }
+                }
+                *m = sum.map(|v| v / (n * n) as f32);
+            }
+            src.map(|x, y| {
+                let (bx, by) = (x.div_euclid(n) - bx0, y.div_euclid(n) - by0);
+                means[(by * bw + bx) as usize]
+            })
+        }
+        Filter::OilPaint { radius } => kuwahara(&src, radius.round().clamp(1.0, 40.0) as i64),
+        Filter::FindEdges { amount } => src.map(|x, y| {
+            let p = src.at(x, y);
+            let mut out = [0f32; 4];
+            for (k, o) in out.iter_mut().enumerate().take(3) {
+                let v = |dx: i64, dy: i64| src.at(x + dx, y + dy)[k];
+                let gx = v(1, -1) + 2.0 * v(1, 0) + v(1, 1) - v(-1, -1) - 2.0 * v(-1, 0) - v(-1, 1);
+                let gy = v(-1, 1) + 2.0 * v(0, 1) + v(1, 1) - v(-1, -1) - 2.0 * v(0, -1) - v(1, -1);
+                let m = (gx * gx + gy * gy).sqrt() / 4.0 * amount;
+                *o = (p[3] - m).clamp(0.0, p[3]);
+            }
+            out[3] = p[3];
+            out
+        }),
+        Filter::HighPass { radius } => {
+            let mut soft = src.clone();
+            soft.gaussian(radius);
+            src.map(|x, y| {
+                let p = src.at(x, y);
+                if p[3] <= 0.0 {
+                    return p;
+                }
+                let (c, a) = colour_of(p);
+                let (b, ba) = colour_of(soft.at(x, y));
+                let b = if ba > 0.0 { b } else { c };
+                let g = premul_fix15([0, 1, 2].map(|k| 0.5 + c[k] - b[k]), a);
+                [g[0] as f32, g[1] as f32, g[2] as f32, g[3] as f32]
+            })
+        }
+        Filter::Displace {
+            amount,
+            scale,
+            seed,
+        } => src.map(|x, y| {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (u, v) = (px / scale, py / scale);
+            let dx = (fbm(u, v, 3, seed) * 2.0 - 1.0) * amount;
+            let dy = (fbm(u, v, 3, seed.wrapping_add(7919)) * 2.0 - 1.0) * amount;
+            src.sample(px + dx, py + dy)
+        }),
+        Filter::LensDistort { amount, cx, cy } => {
+            let (cx, cy) = (cx * area.width as f32, cy * area.height as f32);
+            let half = ((area.width as f32).powi(2) + (area.height as f32).powi(2)).sqrt() / 2.0;
+            let k = amount.clamp(-1.0, 1.0) * 0.5;
+            src.map(|x, y| {
+                let (vx, vy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
+                let r2 = (vx * vx + vy * vy) / (half * half);
+                let f = 1.0 + k * r2;
+                src.sample(cx + vx * f, cy + vy * f)
+            })
+        }
+        Filter::Noise { .. }
+        | Filter::Halftone { .. }
+        | Filter::Posterize { .. }
+        | Filter::Threshold { .. }
+        | Filter::Invert { .. }
+        | Filter::Vignette { .. }
+        | Filter::ColourToAlpha { .. }
+        | Filter::Clouds { .. } => unreachable!(),
     };
     let next = out.tiles();
     let mut keys: Vec<TileKey> = next.keys().chain(orig.keys()).copied().collect();
@@ -1122,5 +1699,253 @@ mod tests {
             "another seed, another glitch"
         );
         assert!(a != m, "something moved");
+    }
+
+    /// The newer filters change nothing at their zero settings either.
+    #[test]
+    fn newer_filters_do_nothing_at_zero() {
+        let m = solid([0.4, 0.6, 0.2], 1.0, &[(0, 0), (1, 1)]);
+        for (kind, parts) in [
+            ("lens", [0.0, 0.5, 0.0, 0.0]),
+            ("unsharp", [0.0, 3.0, 0.0, 0.0]),
+            ("median", [0.0; 4]),
+            ("invert", [0.0; 4]),
+            ("emboss", [45.0, 2.0, 0.0, 0.0]),
+            ("pixelate", [1.0, 0.0, 0.0, 0.0]),
+            ("oil", [0.0; 4]),
+            ("edges", [0.0; 4]),
+            ("highpass", [0.0; 4]),
+            ("displace", [0.0, 20.0, 0.0, 0.0]),
+            ("lens-distort", [0.0, 0.5, 0.5, 0.0]),
+            ("vignette", [0.0, 0.5, 0.5, 0.0]),
+        ] {
+            let f = Filter::from_parts(kind, parts, false, 1).unwrap();
+            assert!(filter_tiles(&m, &f, &AREA) == m, "{kind}");
+        }
+    }
+
+    /// Every filter name the apps use is known to the engine.
+    #[test]
+    fn every_filter_name_parses() {
+        for kind in [
+            "gaussian",
+            "box",
+            "zoom",
+            "spin",
+            "perspective",
+            "perspective-dir",
+            "surface",
+            "sharpen",
+            "motion",
+            "noise",
+            "halftone",
+            "chromatic",
+            "bloom",
+            "glitch",
+            "lens",
+            "unsharp",
+            "median",
+            "posterize",
+            "threshold",
+            "invert",
+            "emboss",
+            "pixelate",
+            "oil",
+            "edges",
+            "highpass",
+            "clouds",
+            "displace",
+            "lens-distort",
+            "vignette",
+            "colour-alpha",
+            "remove-white",
+        ] {
+            assert!(
+                Filter::from_parts(kind, [1.0; 4], false, 1).is_some(),
+                "{kind}"
+            );
+        }
+    }
+
+    /// A lens blur keeps the paint (a blur, not a fade) and spreads an edge out to its
+    /// radius and no farther.
+    #[test]
+    fn lens_blur_spreads_to_its_radius() {
+        for blades in [0.0, 6.0] {
+            let f = Filter::Lens {
+                radius: 6.0,
+                bright: 0.0,
+                blades,
+            };
+            let out = filter_tiles(&edge(), &f, &AREA);
+            let a = |x: i64| at(&out, x, 64).1;
+            assert!(a(50) > 0.99, "inside stays");
+            assert!(a(64 + 8) < 0.01, "nothing past the radius");
+            assert!(a(64) > 0.05 && a(63) < 0.95, "the edge is soft");
+        }
+    }
+
+    /// Bright spots grow into discs with `bright` up, darker ones don't.
+    #[test]
+    fn lens_blur_blooms_highlights() {
+        let mut m = solid([0.1; 3], 1.0, &[(0, 0), (1, 0), (0, 1), (1, 1)]);
+        let t = m.get_mut(&(1, 1)).unwrap();
+        t[0][0] = premul_fix15([1.0; 3], 1.0); // one white pixel at (64, 64)
+        let f = |bright| Filter::Lens {
+            radius: 5.0,
+            bright,
+            blades: 0.0,
+        };
+        let plain = at(&filter_tiles(&m, &f(0.0), &AREA), 67, 64).0[0];
+        let bloom = at(&filter_tiles(&m, &f(1.0), &AREA), 67, 64).0[0];
+        assert!(bloom > plain + 0.02, "{bloom} vs {plain}");
+    }
+
+    /// Unsharp's threshold leaves small differences alone.
+    #[test]
+    fn unsharp_threshold_skips_grain() {
+        let mut m = solid([0.5; 3], 1.0, &[(0, 0)]);
+        m.get_mut(&(0, 0)).unwrap()[10][10] = premul_fix15([0.52; 3], 1.0);
+        let f = |threshold| Filter::Unsharp {
+            amount: 2.0,
+            radius: 3.0,
+            threshold,
+        };
+        // (away from the tile's edge, where the paint ends and is sharpened anyway)
+        let px = |o: &TileMap| [at(o, 10, 10).0[0], at(o, 11, 10).0[0], at(o, 9, 9).0[0]];
+        assert_eq!(
+            px(&filter_tiles(&m, &f(0.1), &AREA)),
+            px(&m),
+            "grain kept as it was"
+        );
+        assert!(
+            px(&filter_tiles(&m, &f(0.0), &AREA)) != px(&m),
+            "no threshold: sharpened"
+        );
+    }
+
+    /// Median takes a lone speck out and leaves a flat area alone.
+    #[test]
+    fn median_removes_specks() {
+        let mut m = solid([0.3; 3], 1.0, &[(0, 0)]);
+        m.get_mut(&(0, 0)).unwrap()[20][20] = premul_fix15([1.0; 3], 1.0);
+        let out = filter_tiles(&m, &Filter::Median { radius: 2.0 }, &AREA);
+        assert!((at(&out, 20, 20).0[0] - 0.3).abs() < 0.01);
+        assert!((at(&out, 40, 40).0[0] - 0.3).abs() < 0.01);
+    }
+
+    /// Posterize, threshold and invert do what they say on each pixel.
+    #[test]
+    fn posterize_threshold_invert() {
+        let m = solid([0.3, 0.6, 0.9], 1.0, &[(0, 0)]);
+        let c = |f: Filter| at(&filter_tiles(&m, &f, &AREA), 5, 5).0;
+        let p = c(Filter::Posterize { levels: 2.0 });
+        assert!(
+            p.iter()
+                .zip([0.0, 1.0, 1.0])
+                .all(|(a, b)| (a - b).abs() < 0.01),
+            "{p:?}"
+        );
+        let t = c(Filter::Threshold { level: 0.5 });
+        assert!(t.iter().all(|v| (v - 1.0).abs() < 0.01), "{t:?}");
+        let i = c(Filter::Invert { amount: 1.0 });
+        assert!(
+            i.iter()
+                .zip([0.7, 0.4, 0.1])
+                .all(|(a, b)| (a - b).abs() < 0.01),
+            "{i:?}"
+        );
+    }
+
+    /// Pixelate makes squares of one colour, lined up with the canvas.
+    #[test]
+    fn pixelate_makes_squares() {
+        let out = filter_tiles(&edge(), &Filter::Pixelate { size: 10.0 }, &AREA);
+        // the square 60–69 straddles the edge at 64: 4 of 10 columns painted
+        for x in 60..70 {
+            assert!((at(&out, x, 5).1 - 0.4).abs() < 0.01, "{x}");
+        }
+        assert!(at(&out, 59, 5).1 > 0.99);
+    }
+
+    /// Colour to alpha lifts the paper out and keeps the ink: white goes clear, black
+    /// stays black, and mid grey becomes half see-through black.
+    #[test]
+    fn remove_white_lifts_the_paper() {
+        let f = Filter::from_parts("remove-white", [0.0; 4], false, 0).unwrap();
+        let px = |c: f32| {
+            at(
+                &filter_tiles(&solid([c; 3], 1.0, &[(0, 0)]), &f, &AREA),
+                3,
+                3,
+            )
+        };
+        assert!(px(1.0).1 < 0.01);
+        let (c, a) = px(0.0);
+        assert!(a > 0.99 && c[0] < 0.01);
+        let (c, a) = px(0.5);
+        assert!((a - 0.5).abs() < 0.02 && c[0] < 0.02, "{c:?} {a}");
+        // a coloured paper: only that colour goes
+        let g = Filter::from_parts("colour-alpha", [0.0, 0.9, 0.85, 0.7], false, 0).unwrap();
+        let paper = filter_tiles(&solid([0.9, 0.85, 0.7], 1.0, &[(0, 0)]), &g, &AREA);
+        assert!(at(&paper, 3, 3).1 < 0.01);
+    }
+
+    /// Clouds cover the canvas, the same seed gives the same clouds, and alpha lock
+    /// keeps them to the paint.
+    #[test]
+    fn clouds_cover_and_repeat() {
+        let f = |seed| Filter::Clouds {
+            scale: 40.0,
+            detail: 4.0,
+            seed,
+        };
+        let empty = TileMap::new();
+        let a = filter_tiles(&solid([0.0; 3], 1.0, &[(0, 0)]), &f(3), &AREA);
+        assert_eq!(a.len(), 8, "every tile of the 256 × 128 canvas");
+        assert!(a == filter_tiles(&solid([0.0; 3], 1.0, &[(0, 0)]), &f(3), &AREA));
+        assert!(a != filter_tiles(&solid([0.0; 3], 1.0, &[(0, 0)]), &f(4), &AREA));
+        assert!(
+            filter_tiles(&empty, &f(3), &AREA).is_empty(),
+            "an empty layer stays empty"
+        );
+        let locked = Area {
+            keep_alpha: true,
+            ..AREA
+        };
+        let l = filter_tiles(&solid([0.0; 3], 1.0, &[(0, 0)]), &f(3), &locked);
+        assert!(l.keys().all(|&k| k == (0, 0)));
+    }
+
+    /// Oil paint, find edges, high pass, emboss, displace, lens distortion and vignette
+    /// each change a picture with an edge, keep it opaque where it was, and stay put
+    /// on flat paint where they should.
+    #[test]
+    fn the_rest_change_an_edge() {
+        for kind in [
+            ("edges", [1.0, 0.0, 0.0, 0.0]),
+            ("highpass", [3.0, 0.0, 0.0, 0.0]),
+            ("emboss", [45.0, 2.0, 1.0, 0.0]),
+            ("displace", [10.0, 30.0, 0.0, 0.0]),
+            ("lens-distort", [0.5, 0.5, 0.5, 0.0]),
+            ("vignette", [1.0, 0.2, 0.5, 0.0]),
+        ] {
+            let f = Filter::from_parts(kind.0, kind.1, false, 2).unwrap();
+            let src = solid([0.8, 0.2, 0.2], 1.0, &[(0, 0), (0, 1)]);
+            let out = filter_tiles(&src, &f, &AREA);
+            assert!(out != src, "{}", kind.0);
+        }
+        // oil paint: a lone speck is painted over, flat paint kept
+        let mut sp = solid([0.3; 3], 1.0, &[(0, 0)]);
+        sp.get_mut(&(0, 0)).unwrap()[20][20] = premul_fix15([1.0; 3], 1.0);
+        let o = filter_tiles(&sp, &Filter::OilPaint { radius: 3.0 }, &AREA);
+        assert!(at(&o, 20, 20).0[0] < 0.4, "the speck mostly gone");
+        assert!((at(&o, 40, 40).0[0] - 0.3).abs() < 0.01);
+        // find edges: a line on the edge, white on flat paint
+        let e = filter_tiles(&edge(), &Filter::FindEdges { amount: 1.0 }, &AREA);
+        assert!(at(&e, 20, 20).0[0] > 0.99);
+        // high pass: flat paint becomes mid grey
+        let h = filter_tiles(&edge(), &Filter::HighPass { radius: 3.0 }, &AREA);
+        assert!((at(&h, 20, 64).0[0] - 0.5).abs() < 0.02);
     }
 }

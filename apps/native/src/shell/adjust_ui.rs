@@ -8,7 +8,8 @@ use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::adjust::{
-    self, APPLY, AdjustUi, CANCEL, FILTERS, KINDS, MAPS, OPEN, filter_info,
+    self, APPLY, AdjustUi, CANCEL, FILTER_GROUPS, FILTERS, KINDS, MAPS, OPEN, filter_group,
+    filter_info,
 };
 use crate::shell::kit;
 use crate::state::{Action, State};
@@ -89,7 +90,17 @@ fn height(ui: &AdjustUi) -> f32 {
         1 => &[44.0, CURVE, 4.0, 34.0],
         2 => &[42.0, 42.0, 42.0, 42.0, 42.0],
         3 => &[44.0, 44.0, 44.0, 44.0, 44.0],
-        _ => &[44.0, 44.0, 42.0, 42.0, 42.0, 44.0],
+        _ => {
+            let kind = FILTERS[ui.filter.min(FILTERS.len() - 1)].0;
+            let (group, _) = filter_group(ui.filter);
+            let (sliders, _, mono, seeded) = filter_info(kind);
+            let tab_rows = FILTER_GROUPS[group].1.div_ceil(4);
+            let extra =
+                usize::from(mono) + usize::from(seeded) + usize::from(kind == "colour-alpha");
+            // (the group tabs, the filter tabs, switches and buttons; the sliders; the hint)
+            let body = (1 + tab_rows + extra) as f32 * 54.0 + sliders.len() as f32 * 52.0 + 26.0;
+            return PAD * 2.0 + 34.0 + 10.0 + 44.0 + 10.0 + body + 6.0 + 10.0 + 44.0;
+        }
     };
     let body: f32 = rows.iter().map(|r| r + 10.0).sum();
     // heading, the kinds, the body, a gap, Apply / Cancel
@@ -246,25 +257,41 @@ fn body(f: &mut Frame, ui: &mut AdjustUi, colour: [f32; 4], actions: &mut Vec<Ac
             }
         }
         _ => {
-            let names: Vec<&str> = FILTERS.iter().map(|(_, n)| *n).collect();
+            // the groups, then the group's filters in rows of four tabs
+            let (group, start) = filter_group(ui.filter);
+            let groups: Vec<&str> = FILTER_GROUPS.iter().map(|(n, _)| *n).collect();
+            let mut g = group;
             let mut i = ui.filter;
-            // (rows of four tabs: the blurs, then sharpen and the effects)
-            for (row, names) in names.chunks(4).enumerate() {
-                let at = row * 4;
-                let mut picked = if (at..at + names.len()).contains(&i) {
-                    i - at
-                } else {
-                    usize::MAX
-                };
-                if f.tabs(&format!("adjust/filter-{row}"), names, &mut picked)
-                    .changed
-                {
-                    i = picked + at;
+            if f.tabs("adjust/filter-group", &groups, &mut g).changed && g != group {
+                i = FILTER_GROUPS[..g].iter().map(|(_, n)| n).sum();
+            } else {
+                let names: Vec<&str> = FILTERS[start..start + FILTER_GROUPS[group].1]
+                    .iter()
+                    .map(|(_, n)| *n)
+                    .collect();
+                for (row, names) in names.chunks(4).enumerate() {
+                    let at = start + row * 4;
+                    let mut picked = if (at..at + names.len()).contains(&i) {
+                        i - at
+                    } else {
+                        usize::MAX
+                    };
+                    if f.tabs(&format!("adjust/filter-{row}"), names, &mut picked)
+                        .changed
+                    {
+                        i = picked + at;
+                    }
                 }
             }
             if i != ui.filter {
                 ui.filter = i;
                 ui.fa = filter_info(FILTERS[i].0).1;
+            }
+            if FILTERS[ui.filter].0 == "colour-alpha"
+                && f.button("adjust/paper", "Use the current colour", Kind::Secondary)
+                    .clicked
+            {
+                ui.fa[1..4].copy_from_slice(&colour[..3]);
             }
             let (sliders, _, mono, seeded) = filter_info(FILTERS[ui.filter].0);
             for (k, name, min, max, scale, unit) in sliders {
@@ -280,6 +307,13 @@ fn body(f: &mut Frame, ui: &mut AdjustUi, colour: [f32; 4], actions: &mut Vec<Ac
                     unit,
                 );
                 ui.fa[k] = v;
+            }
+            if let Some((_, name, ..)) = filter_info(FILTERS[ui.filter].0).0.first() {
+                label(
+                    f,
+                    &format!("Drag across the canvas to change {}", name.to_lowercase()),
+                    "",
+                );
             }
             if mono {
                 let mut m = ui.mono;

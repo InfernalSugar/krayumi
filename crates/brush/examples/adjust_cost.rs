@@ -173,6 +173,31 @@ fn main() {
             }),
         ),
     ];
+    let mut cases = cases;
+    // the newer filters, by name and numbers as the apps pass them
+    for (kind, parts) in [
+        ("lens", [6.0, 0.5, 0.0, 0.0]),
+        ("lens", [40.0, 0.5, 6.0, 0.0]),
+        ("unsharp", [1.0, 3.0, 0.05, 0.0]),
+        ("median", [3.0, 0.0, 0.0, 0.0]),
+        ("posterize", [6.0, 0.0, 0.0, 0.0]),
+        ("threshold", [0.5, 0.0, 0.0, 0.0]),
+        ("invert", [1.0, 0.0, 0.0, 0.0]),
+        ("emboss", [45.0, 3.0, 2.0, 0.0]),
+        ("pixelate", [16.0, 0.0, 0.0, 0.0]),
+        ("oil", [6.0, 0.0, 0.0, 0.0]),
+        ("edges", [1.0, 0.0, 0.0, 0.0]),
+        ("highpass", [6.0, 0.0, 0.0, 0.0]),
+        ("clouds", [200.0, 6.0, 0.0, 0.0]),
+        ("displace", [20.0, 80.0, 0.0, 0.0]),
+        ("lens-distort", [0.4, 0.5, 0.5, 0.0]),
+        ("vignette", [0.6, 0.4, 0.5, 0.0]),
+        ("remove-white", [0.0, 0.0, 0.0, 0.0]),
+    ] {
+        let f = Filter::from_parts(kind, parts, false, 1).unwrap();
+        let name: &'static str = Box::leak(format!("{kind} {}", parts[0]).into_boxed_str());
+        cases.push((name, Box::new(move |p: &mut Painter| p.filter_preview(f))));
+    }
     for (name, f) in cases {
         assert!(p.adjust_begin());
         let mut times = Vec::new();
