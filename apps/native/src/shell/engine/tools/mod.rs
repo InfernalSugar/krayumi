@@ -11,6 +11,7 @@
 //! Positions are the document's pixels. The interface ([`overlay`]) never touches the
 //! engine: it changes [`ToolsUi`] and pushes [`Action::Other`]s, carried out here.
 
+pub mod assistants;
 pub mod colour;
 pub mod compose;
 pub mod geom;
@@ -2468,6 +2469,8 @@ pub enum GuideHandle {
     RulerA,
     RulerB,
     Centre,
+    /// an assistant's centre, its turn / size handle, its other size
+    Assistant(usize, u8),
 }
 
 /// The guides' points that can be moved, for those that are on.
@@ -2488,6 +2491,16 @@ pub fn guide_handles(g: &guides::Guides) -> Vec<(GuideHandle, guides::Pt)> {
     }
     if guides::symmetry_on(g) {
         out.push((GuideHandle::Centre, g.symmetry.c));
+    }
+    for (i, a) in g.assistants.iter().enumerate() {
+        let (c, r, ry) = assistants::handles(a, 60.0);
+        out.push((GuideHandle::Assistant(i, 0), c));
+        if let Some(r) = r {
+            out.push((GuideHandle::Assistant(i, 1), r));
+        }
+        if let Some(ry) = ry {
+            out.push((GuideHandle::Assistant(i, 2), ry));
+        }
     }
     out
 }
@@ -2538,6 +2551,24 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
                 GuideHandle::RulerA => g.ruler.a = to,
                 GuideHandle::RulerB => g.ruler.b = to,
                 GuideHandle::Centre => g.symmetry.c = to,
+                GuideHandle::Assistant(i, part) => {
+                    if let Some(a) = g.assistants.get_mut(i) {
+                        let (vx, vy) = (to[0] - a.x, to[1] - a.y);
+                        match part {
+                            0 => (a.x, a.y) = (to[0], to[1]),
+                            1 => {
+                                a.angle = (-vy).atan2(vx).to_degrees().rem_euclid(360.0);
+                                if a.kind == "ellipse" || a.kind == "concentric" {
+                                    a.rx = vx.hypot(vy).max(2.0);
+                                }
+                            }
+                            _ => {
+                                let t = a.angle.to_radians();
+                                a.ry = (vx * t.sin() + vy * t.cos()).abs().max(2.0);
+                            }
+                        }
+                    }
+                }
             }
             if phase == Phase::Up {
                 e.tools.drag = Drag::None;

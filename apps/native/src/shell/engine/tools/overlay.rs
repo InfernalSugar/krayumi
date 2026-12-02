@@ -342,6 +342,19 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             for l in gd::symmetry_axes(g, w, h) {
                 seg(&mut pen, l, 1.5, guide_c);
             }
+            // the assistants
+            for a in &g.assistants {
+                for line in super::assistants::lines(a, w, h) {
+                    for pair in line.windows(2) {
+                        seg(
+                            &mut pen,
+                            [pair[0][0], pair[0][1], pair[1][0], pair[1][1]],
+                            1.0,
+                            faint,
+                        );
+                    }
+                }
+            }
             // a guide of one's own: its colour, solid and dashed
             if gd::composition_on(g)
                 && let Some((c, solid, dashed)) = gd::custom_lines(&g.composition, w, h)
@@ -1691,6 +1704,84 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 .changed
             {
                 tl.guides.composition.flip_y = fy;
+            }
+            // drawing assistants: add one (the next kind each click), each one's strength
+            // and its removal
+            // (the canvas's size, as the guides last knew it)
+            let (cw, ch) = if size.0 == 0 {
+                (1920.0, 1080.0)
+            } else {
+                (size.0 as f32, size.1 as f32)
+            };
+            let mut add: Option<usize> = None;
+            f.row(34.0, |f| {
+                for (k, (_, name)) in super::assistants::KINDS.iter().enumerate() {
+                    if tl.guides.assistants.len() < super::assistants::MAX
+                        && f.button(
+                            &format!("canvas/guides/add-{k}"),
+                            &format!("+ {name}"),
+                            Kind::Secondary,
+                        )
+                        .clicked
+                    {
+                        add = Some(k);
+                    }
+                    if k == 1 {
+                        break;
+                    }
+                }
+            });
+            f.row(34.0, |f| {
+                for (k, (_, name)) in super::assistants::KINDS.iter().enumerate().skip(2) {
+                    if tl.guides.assistants.len() < super::assistants::MAX
+                        && f.button(
+                            &format!("canvas/guides/add-{k}"),
+                            &format!("+ {name}"),
+                            Kind::Secondary,
+                        )
+                        .clicked
+                    {
+                        add = Some(k);
+                    }
+                }
+            });
+            if let Some(k) = add {
+                let kind = super::assistants::KINDS[k].0;
+                tl.guides.assistants.push(super::assistants::new_assistant(
+                    kind,
+                    cw.max(1.0),
+                    ch.max(1.0),
+                ));
+            }
+            let mut drop: Option<usize> = None;
+            for (i, a) in tl.guides.assistants.iter_mut().enumerate() {
+                let name = super::assistants::KINDS
+                    .iter()
+                    .find(|(id, _)| *id == a.kind)
+                    .map_or("Assistant", |(_, n)| *n);
+                label(
+                    f,
+                    &format!("{name}: snap strength"),
+                    &format!("{}%", (a.strength * 100.0).round()),
+                );
+                let mut v = a.strength;
+                if f.slider(&format!("canvas/guides/assist-{i}"), &mut v, 0.0, 1.0, iw)
+                    .changed
+                {
+                    a.strength = (v * 20.0).round() / 20.0;
+                }
+                if f.button(
+                    &format!("canvas/guides/assist-{i}-remove"),
+                    &format!("Remove {name}"),
+                    Kind::Secondary,
+                )
+                .clicked
+                {
+                    drop = Some(i);
+                }
+            }
+            if let Some(i) = drop {
+                tl.guides.assistants.remove(i);
             }
             // moving them; drawing assist on this layer
             let mut mv = tl.move_guides;

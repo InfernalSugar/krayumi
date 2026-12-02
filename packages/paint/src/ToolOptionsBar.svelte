@@ -7,6 +7,7 @@
 	import ToneEditor from './ToneEditor.svelte';
 	import FilterEditor from './FilterEditor.svelte';
 	import { LIQUIFY_MODES } from './liquify';
+	import { ASSISTANT_KINDS, MAX_ASSISTANTS, newAssistant, type AssistantKind } from './assistants';
 	import TextOptions from './TextOptions.svelte';
 	import type PaintCanvas from './PaintCanvas.svelte';
 	import type { CanvasStatus } from './PaintCanvas.svelte';
@@ -250,7 +251,7 @@
 				</button>
 			{/each}
 		</div>
-		{#if opts.guides.perspective.points || opts.guides.grid.on}
+		{#if opts.guides.perspective.points || opts.guides.grid.on || opts.guides.assistants?.length}
 			{@const layer = status.layers.find((l) => l.id === status.active)}
 			<button
 				type="button"
@@ -338,6 +339,61 @@
 				Re-centre
 			</button>
 		{/if}
+		<label class="ref-layer">
+			<span>Assistant</span>
+			<select
+				aria-label="Add an assistant"
+				value=""
+				disabled={(opts.guides.assistants?.length ?? 0) >= MAX_ASSISTANTS}
+				onchange={(e) => {
+					const kind = e.currentTarget.value as AssistantKind;
+					e.currentTarget.value = '';
+					if (!kind) return;
+					const { width, height } = opts.canvasSize;
+					opts.setGuides({
+						...opts.guides,
+						assistants: [...(opts.guides.assistants ?? []), newAssistant(kind, width, height)]
+					});
+				}}
+			>
+				<option value="">Add…</option>
+				{#each ASSISTANT_KINDS as k (k.id)}
+					<option value={k.id}>{k.label}</option>
+				{/each}
+			</select>
+		</label>
+		{#each opts.guides.assistants ?? [] as a, i (i)}
+			<span class="assistant-chip" role="group" aria-label="Assistant {i + 1}">
+				{ASSISTANT_KINDS.find((k) => k.id === a.kind)?.label}
+				<input
+					type="range"
+					min="0"
+					max="100"
+					value={Math.round(a.strength * 100)}
+					aria-label="Assistant {i + 1} snap strength"
+					title="How hard strokes are pulled to it"
+					oninput={(e) =>
+						opts.setGuides({
+							...opts.guides,
+							assistants: opts.guides.assistants!.map((x, j) =>
+								j === i ? { ...x, strength: +e.currentTarget.value / 100 } : x
+							)
+						})}
+				/>
+				<button
+					type="button"
+					class="tool"
+					aria-label="Remove assistant {i + 1}"
+					onclick={() =>
+						opts.setGuides({
+							...opts.guides,
+							assistants: opts.guides.assistants!.filter((_, j) => j !== i)
+						})}
+				>
+					✕
+				</button>
+			</span>
+		{/each}
 	</div>
 {/if}
 {#if opts.compositionOpen}
@@ -1253,6 +1309,18 @@
 		color: var(--pp-on-ink);
 	}
 	.slider input {
+		accent-color: var(--pp-yellow);
+	}
+	.assistant-chip {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--pp-on-ink);
+	}
+	.assistant-chip input {
+		width: 70px;
 		accent-color: var(--pp-yellow);
 	}
 	.ref-layer {

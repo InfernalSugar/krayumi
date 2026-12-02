@@ -2516,3 +2516,48 @@ fn liquify_twirl_held_still_and_reconstruct() {
     e.pointer(&mut s, Phase::Up, at(130.0, 130.0));
     assert_eq!(e.painter.layer_rgba(id), now_pic);
 }
+
+/// Drawing assistants: on a layer with drawing assist, a wobbly stroke started on an
+/// ellipse follows it round; one with parallel lines at 0° comes out level.
+#[test]
+fn strokes_follow_the_assistants() {
+    use super::assistants::new_assistant;
+    let (mut e, mut s) = engine();
+    s.tooling.guides_for = (e.painter.width(), e.painter.height());
+    s.view.zoom = 1.0;
+    s.tooling.assist.push(e.painter.active_layer());
+    let ink_rows = |e: &Engine, x0: u32, x1: u32| {
+        let w = e.painter.width();
+        let l = e.painter.layer_rgba(e.painter.active_layer());
+        (0..e.painter.height())
+            .filter(|&y| (x0..x1).any(|x| l[((y * w + x) * 4 + 3) as usize] > 128))
+            .count()
+    };
+    s.tooling.guides.assistants = vec![new_assistant("parallel", 400.0, 300.0)];
+    wobbly(&mut e, &mut s, (80.0, 200.0), (300.0, 240.0));
+    let rows = ink_rows(&e, 120, 280);
+    assert!(rows <= 12, "level: {rows} rows");
+    assert!(e.painter.undo());
+    // an ellipse round (200, 150), 100 × 50: started on its right end, going down
+    let mut el = new_assistant("ellipse", 400.0, 300.0);
+    (el.x, el.y, el.rx, el.ry) = (200.0, 150.0, 100.0, 50.0);
+    s.tooling.guides.assistants = vec![el];
+    s.tool = Tool::Brush;
+    e.pointer(&mut s, Phase::Down, at(300.0, 150.0));
+    for i in 1..=40 {
+        // (a rough quarter circle, wider than the ellipse)
+        let t = i as f32 / 40.0 * std::f32::consts::FRAC_PI_2;
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            at(200.0 + 105.0 * t.cos(), 150.0 + 80.0 * t.sin()),
+        );
+    }
+    e.pointer(&mut s, Phase::Up, at(200.0, 230.0));
+    let w = e.painter.width();
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let a = |x: u32, y: u32| l[((y * w + x) * 4 + 3) as usize];
+    // on the ellipse at its bottom (200, 200), not out where the pen went (200, 230)
+    assert!((195..206).any(|y| a(200, y) > 128), "on the ellipse");
+    assert!(a(200, 228) < 40, "not where the pen went");
+}

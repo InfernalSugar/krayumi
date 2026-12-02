@@ -78,9 +78,13 @@ enum Keep {
     Deciding {
         origin: [f32; 2],
         dirs: Vec<[f32; 2]>,
+        /// the assistants' ways (an ellipse, parallel lines…)
+        choices: Vec<tools::assistants::Choice>,
         after: f32,
         held: Vec<Held>,
     },
+    /// following an assistant
+    Follow(tools::assistants::Choice),
 }
 
 pub const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -1309,6 +1313,7 @@ impl Engine {
             return Keep::Deciding {
                 origin,
                 dirs: gd::STRAIGHT_DIRS.to_vec(),
+                choices: Vec::new(),
                 after,
                 held: Vec::new(),
             };
@@ -1316,10 +1321,12 @@ impl Engine {
         let layer = self.painter.active_layer();
         if s.tooling.assist.contains(&layer) {
             let dirs = gd::snap_directions(g, [x, y]);
-            if !dirs.is_empty() {
+            let choices = tools::assistants::choices_at(&g.assistants, [x, y], reach);
+            if !dirs.is_empty() || !choices.is_empty() {
                 return Keep::Deciding {
                     origin: [x, y],
                     dirs,
+                    choices,
                     after,
                     held: Vec::new(),
                 };
@@ -1337,6 +1344,10 @@ impl Engine {
                 let q = gd::project(*origin, *u, [x, y]);
                 Some((q[0], q[1]))
             }
+            Keep::Follow(c) => {
+                let q = tools::assistants::follow(c, [x, y]);
+                Some((q[0], q[1]))
+            }
             Keep::Deciding { .. } => None,
         }
     }
@@ -1348,6 +1359,7 @@ impl Engine {
         let Keep::Deciding {
             origin,
             dirs,
+            choices,
             after,
             held,
         } = &mut self.keep
@@ -1361,10 +1373,14 @@ impl Engine {
         }
         let origin = *origin;
         let u = gd::closest_direction(dirs, d);
+        // an assistant when it fits the way the stroke goes better than a guide line
+        let c = tools::assistants::choose(choices, d);
         let held = std::mem::take(held);
-        self.keep = match u {
-            Some(u) => Keep::Along { origin, u },
-            None => Keep::Free,
+        let fit = tools::assistants::fit;
+        self.keep = match (u, c) {
+            (u, Some(c)) if u.is_none_or(|u| fit(c.dir, d) > fit(u, d)) => Keep::Follow(c),
+            (Some(u), _) => Keep::Along { origin, u },
+            _ => Keep::Free,
         };
         for (x, y, p, t, ms) in held {
             self.moved(x, y, p, t, ms);
