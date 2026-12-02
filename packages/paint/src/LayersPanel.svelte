@@ -485,7 +485,7 @@
 					{/each}
 				</select>
 			</label>
-			<label class="field grow">
+			<label class="field grow opacity">
 				<span>Opacity <b>{Math.round(active.opacity * 100)}%</b></span>
 				<input
 					type="range"
@@ -1193,6 +1193,19 @@
 	}
 	.field.grow {
 		flex: 1 1 140px;
+	}
+	/* (26 blend modes, some with long names: the menu is wider than the old seven's, and
+	   Opacity still fits beside it in a narrow panel) */
+	.field select {
+		max-width: 8.5rem;
+	}
+	.field.grow.opacity {
+		flex-basis: 110px;
+		min-width: 0;
+	}
+	.field.grow.opacity input {
+		width: 100%;
+		min-width: 0;
 	}
 	.field input {
 		accent-color: var(--pp-accent);
