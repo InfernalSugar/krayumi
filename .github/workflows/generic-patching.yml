@@ -1,0 +1,52 @@
+# Rule: Claude (or Anthropic) is never a co-author and is never mentioned
+# in a commit, a pull request's title or its description.
+name: Generic patching
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  generic-patching:
+    name: generic-patching
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the pull request's title, description and commits
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          bad=0
+          pat='claude|anthropic'
+          if printf '%s\n%s\n' "$TITLE" "$BODY" | grep -qiE "$pat"; then
+            echo "::error::The pull request's title or description mentions Claude/Anthropic."
+            bad=1
+          fi
+          gh api --paginate "repos/$REPO/pulls/$PR/commits" \
+            --jq '.[] | [.sha[0:8], .commit.author.name, .commit.author.email, .commit.committer.name, .commit.committer.email, .commit.message] | @json' > commits.jsonl
+          while IFS= read -r line; do
+            if printf '%s' "$line" | grep -qiE "$pat"; then
+              echo "::error::Commit $(printf '%s' "$line" | jq -r '.[0]') mentions Claude/Anthropic (message, author or committer)."
+              bad=1
+            fi
+          done < commits.jsonl
+          exit $bad
+      - name: Check pushed commits
+        if: github.event_name == 'push'
+        env:
+          COMMITS: ${{ toJSON(github.event.commits) }}
+        run: |
+          if printf '%s' "$COMMITS" | jq -r '.[] | .message, .author.name, .author.email, .committer.name, .committer.email' | grep -iE 'claude|anthropic'; then
+            echo "::error::A pushed commit mentions Claude/Anthropic."
+            exit 1
+          fi
