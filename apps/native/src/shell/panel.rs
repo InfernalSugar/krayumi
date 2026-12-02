@@ -48,6 +48,8 @@ const NOTE_MENU: &str = "panel/note-menu";
 const LAYER_MENU: &str = "panel/layer-menu";
 const GROUP_MENU: &str = "panel/group-menu";
 const BLEND_MENU: &str = "panel/blend-menu";
+/// the blend modes the brush paints in (the Brushes panel's Mode)
+const PAINT_BLEND_MENU: &str = "panel/paint-blend-menu";
 const STAGE_MENU: &str = "panel/stage-menu";
 const PALETTE_MENU: &str = "panel/palette-menu";
 
@@ -66,6 +68,8 @@ macro_rules! hit {
 pub struct PanelState {
     /// the brush's opacity, percent
     pub opacity: f32,
+    /// the blend mode the brush paints in (each stroke laid over the layer as it was)
+    pub paint_blend: brush::Blend,
     /// the palettes picked lately (up to ten), the one shown first (the Colour panel shows these)
     pub palette_recent: Vec<(usize, String)>,
     /// a tab being dragged to another place: its index (as `tabs_for` has it), where the
@@ -131,6 +135,7 @@ impl Default for PanelState {
     fn default() -> Self {
         PanelState {
             opacity: 100.0,
+            paint_blend: brush::Blend::Normal,
             palette_recent: Vec::new(),
             tab_drag: None,
             ring_kind: String::new(),
@@ -1164,7 +1169,11 @@ fn brushes_in(f: &mut Frame, body: Rect, s: &mut State) {
     let sh = slider_height(f);
     let sliders_y = foot - GAP - 3.0 * sh - 2.0 * GAP;
     let at = |k: f32| Rect::new(body.x, sliders_y + k * (sh + GAP), body.w, sh);
-    crate::shell::brushes_ui::library(f, body, sliders_y - GAP, s);
+    // the brush's blend mode, above the sliders
+    let mode_h = 32.0;
+    let mode_y = sliders_y - GAP - mode_h;
+    crate::shell::brushes_ui::library(f, body, mode_y - GAP, s);
+    paint_blend_row(f, s, Rect::new(body.x, mode_y, body.w, mode_h));
     hit!(s, at(0.0), "size");
     // the size: log2 of a multiple of the brush's own, shown in pixels (the current app's)
     let mut v = br::slider_of(s);
@@ -1214,6 +1223,42 @@ fn brushes_in(f: &mut Frame, body: Rect, s: &mut State) {
         5.0,
     ) {
         br::set_smoothing(s, st / 100.0);
+    }
+}
+
+/// The brush's Mode: "Mode" and a button with the blend mode it paints in, which opens
+/// the modes (grouped as the layers' are). Not for the eraser (it erases).
+fn paint_blend_row(f: &mut Frame, s: &mut State, r: Rect) {
+    let t = f.theme();
+    let eraser = s.tool == crate::state::Tool::Eraser;
+    let l = f.lay_out("Mode", &Style::body(13.0, t.ink).weight(600), None);
+    f.put_text(&l, r.x, r.y + (r.h - l.height) / 2.0);
+    let bx = r.x + l.width + 12.0;
+    let b = Rect::new(bx, r.y, (r.right() - bx).max(60.0), r.h);
+    hit!(s, b, "paint-blend");
+    let shown = if eraser {
+        "Erases (no mode)".to_string()
+    } else {
+        format!("{} ▾", s.panel.paint_blend.label())
+    };
+    if crate::shell::kit::pill(
+        f,
+        "panel/paint-blend",
+        b,
+        &shown,
+        krayumi_ui::ui::Kind::Secondary,
+        !eraser,
+    ) {
+        let sc = s.panel.screen;
+        let full = 12.0 + 26.0 + 32.0 * brush::Blend::ALL.len() as f32 + 9.0 * 5.0;
+        let (w, h) = (220.0, full.min(sc.h - 16.0));
+        let x = b.x.min(sc.right() - 8.0 - w).max(sc.x);
+        let y = (b.bottom() - h).min(sc.bottom() - 8.0 - h).max(sc.y);
+        f.open(PAINT_BLEND_MENU, x, y);
+        #[cfg(test)]
+        {
+            s.panel.menu_at = Rect::new(x, y, w, h);
+        }
     }
 }
 
@@ -2624,6 +2669,21 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             items.push(("Sort layers into stages".into(), String::new()));
             Some((format!("Stage · {}", l.name), items))
         }
+        PAINT_BLEND_MENU => {
+            let mut items = Vec::new();
+            for (gi, group) in brush::Blend::GROUPS.iter().enumerate() {
+                if gi > 0 {
+                    items.push(("-".into(), String::new()));
+                }
+                for b in group.iter() {
+                    items.push((
+                        b.label().to_string(),
+                        if *b == s.panel.paint_blend { "✓" } else { "" }.to_string(),
+                    ));
+                }
+            }
+            Some(("The brush paints in".to_string(), items))
+        }
         BLEND_MENU => {
             let l = s.layers.get(i)?;
             // grouped as Photoshop does: normal, darken, lighten, contrast, compare, colour
@@ -2811,6 +2871,7 @@ fn menus(f: &mut Frame, s: &mut State) {
         LAYER_MENU,
         GROUP_MENU,
         BLEND_MENU,
+        PAINT_BLEND_MENU,
         STAGE_MENU,
     ] {
         if !f.is_open(name) {
@@ -2834,7 +2895,11 @@ fn menus(f: &mut Frame, s: &mut State) {
         }) else {
             continue;
         };
-        if [LAYER_MENU, GROUP_MENU, BLEND_MENU, STAGE_MENU].contains(&name) {
+        if name == PAINT_BLEND_MENU {
+            if let Some(b) = brush::Blend::ALL.into_iter().find(|b| b.label() == item) {
+                s.panel.paint_blend = b;
+            }
+        } else if [LAYER_MENU, GROUP_MENU, BLEND_MENU, STAGE_MENU].contains(&name) {
             layer_menu_picked(f, s, name, i, &item);
         } else if name == COLOUR_MENU || name == PALETTE_MENU {
             let act = match item.as_str() {
@@ -3885,6 +3950,44 @@ mod tests {
 
     fn other(name: &str) -> Action {
         Action::Other(name.into())
+    }
+
+    /// The Brushes panel's Mode: its menu lists the blend modes as the layers' does, and
+    /// picks what the brush paints in; the eraser has none.
+    #[test]
+    fn the_brush_mode_picks_what_the_brush_paints_in() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        assert_eq!(h.s.panel.paint_blend, brush::Blend::Normal);
+        h.click("paint-blend");
+        assert!(h.ui.overlay_open(), "the modes opened");
+        h.save("panel-paint-blend-menu");
+        let m = h.s.panel.menu_at;
+        let modes = ["Normal", "-", "Darken", "Multiply"];
+        h.click_at(m.x + 30.0, entry_y(m.y, &modes, "Multiply"));
+        assert!(!h.ui.overlay_open());
+        assert_eq!(h.s.panel.paint_blend, brush::Blend::Multiply);
+        // the colour group, at the end
+        h.click("paint-blend");
+        let m = h.s.panel.menu_at;
+        let all: Vec<String> = brush::Blend::GROUPS
+            .iter()
+            .enumerate()
+            .flat_map(|(i, g)| {
+                let sep = (i > 0).then(|| "-".to_string());
+                sep.into_iter()
+                    .chain(g.iter().map(|b| b.label().to_string()))
+            })
+            .collect();
+        let all: Vec<&str> = all.iter().map(|x| x.as_str()).collect();
+        h.click_at(m.x + 30.0, entry_y(m.y, &all, "Color"));
+        assert_eq!(h.s.panel.paint_blend, brush::Blend::Color);
+        // the eraser: no mode to pick
+        h.s.tool = crate::state::Tool::Eraser;
+        h.pass();
+        h.click("paint-blend");
+        assert!(!h.ui.overlay_open(), "nothing for the eraser");
     }
 
     #[test]

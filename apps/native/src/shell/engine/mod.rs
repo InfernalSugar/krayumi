@@ -891,6 +891,13 @@ impl Engine {
         }
         // the brush's texture (tip, grain, strands…), for an editable stroke too
         self.style_strokes(s);
+        // the blend mode the Brush paints in (the painter leaves it out where it can't be:
+        // the eraser, watercolour, a line stroke, a mask)
+        self.painter.set_paint_blend(if s.tool == Tool::Brush {
+            s.panel.paint_blend
+        } else {
+            brush::Blend::Normal
+        });
         // (the GPU paints the stroke where it can; not a stroke drawn again to end on ink:
         // the dropped one's paint is still on the GPU until the next frame puts its tiles
         // back, and this one is read back before then, so the painter paints it)
@@ -1590,8 +1597,11 @@ impl Engine {
         }
         let pl_lines = pl.props.lines;
         let id = s.paint_brush();
-        // (a wash or a stamp: plain pixels, as the current app keeps them)
-        if brushes::texture(id).pixels_only() {
+        // (a wash or a stamp: plain pixels, as the current app keeps them; so is a stroke in
+        // a blend mode on a plain layer, laid over what was there)
+        if brushes::texture(id).pixels_only()
+            || (!pl_lines && !eraser && s.panel.paint_blend != brush::Blend::Normal)
+        {
             return None;
         }
         let src = brush_by_id(id)?;
