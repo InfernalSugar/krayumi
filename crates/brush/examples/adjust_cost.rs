@@ -101,6 +101,47 @@ fn main() {
             Box::new(|p| p.filter_preview(Filter::Chromatic { amount: 6.0 })),
         ),
         (
+            "gaussian 4",
+            Box::new(|p| p.filter_preview(Filter::Gaussian { radius: 2.5 })),
+        ),
+        (
+            "gaussian 40",
+            Box::new(|p| p.filter_preview(Filter::Gaussian { radius: 40.0 })),
+        ),
+        (
+            "box 20",
+            Box::new(|p| p.filter_preview(Filter::BoxBlur { radius: 20.0 })),
+        ),
+        (
+            "zoom",
+            Box::new(|p| {
+                p.filter_preview(Filter::Zoom {
+                    amount: 0.3,
+                    cx: 0.5,
+                    cy: 0.5,
+                })
+            }),
+        ),
+        (
+            "spin",
+            Box::new(|p| {
+                p.filter_preview(Filter::Spin {
+                    angle: 20.0,
+                    cx: 0.5,
+                    cy: 0.5,
+                })
+            }),
+        ),
+        (
+            "surface 8",
+            Box::new(|p| {
+                p.filter_preview(Filter::Surface {
+                    radius: 8.0,
+                    threshold: 0.1,
+                })
+            }),
+        ),
+        (
             "bloom",
             Box::new(|p| {
                 p.filter_preview(Filter::Bloom {

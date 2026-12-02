@@ -1,5 +1,6 @@
-//! Filters (Procreate's Adjustments, Photoshop's Filter menu): sharpen, motion
-//! blur, noise, halftone, chromatic aberration, bloom and glitch. Like the
+//! Filters (Procreate's Adjustments, Photoshop's Filter menu): Gaussian, box, zoom,
+//! spin, surface and motion blur, sharpen, noise, halftone, chromatic aberration, bloom
+//! and glitch. Like the
 //! adjustments in [`crate::adjust`], pure functions from a layer's original
 //! tiles to new ones, so they preview live and undo as one step; the selection
 //! and alpha lock apply the same way.
@@ -16,6 +17,19 @@ const TS: i64 = TILE_SIZE as i64;
 /// A filter and its settings. Zero amounts change nothing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Filter {
+    /// Gaussian blur: `radius` px (the spread, σ, as Photoshop's Radius)
+    Gaussian { radius: f32 },
+    /// one even box blur, `radius` px each way
+    BoxBlur { radius: f32 },
+    /// streaks out from a centre (`cx`, `cy`: 0–1 of the canvas): each pixel mixes the
+    /// way toward it, `amount` 0–1 of the distance (Photoshop's Radial blur, Zoom)
+    Zoom { amount: f32, cx: f32, cy: f32 },
+    /// turned about a centre (`cx`, `cy`: 0–1 of the canvas) over `angle` degrees
+    /// (Photoshop's Radial blur, Spin)
+    Spin { angle: f32, cx: f32, cy: f32 },
+    /// smooths flat areas and keeps edges: `radius` px, colours more than about
+    /// `threshold` (0–1) apart aren't mixed (Photoshop's Surface blur)
+    Surface { radius: f32, threshold: f32 },
     /// unsharp mask: `amount` 0… (1 = 100 %), blur `radius` in px
     Sharpen { amount: f32, radius: f32 },
     /// smear along `angle` (degrees) over `distance` px
@@ -42,6 +56,22 @@ impl Filter {
     /// are its settings in the order above, `flag` is `mono`.
     pub fn from_parts(kind: &str, a: f32, b: f32, c: f32, flag: bool, seed: u32) -> Option<Self> {
         Some(match kind {
+            "gaussian" => Filter::Gaussian { radius: a },
+            "box" => Filter::BoxBlur { radius: a },
+            "zoom" => Filter::Zoom {
+                amount: a,
+                cx: b,
+                cy: c,
+            },
+            "spin" => Filter::Spin {
+                angle: a,
+                cx: b,
+                cy: c,
+            },
+            "surface" => Filter::Surface {
+                radius: a,
+                threshold: b,
+            },
             "sharpen" => Filter::Sharpen {
                 amount: a,
                 radius: b,
@@ -77,6 +107,11 @@ impl Filter {
     /// Changes nothing at these settings.
     fn is_noop(&self) -> bool {
         match *self {
+            Filter::Gaussian { radius } => radius < 0.1,
+            Filter::BoxBlur { radius } => radius < 1.0,
+            Filter::Zoom { amount, .. } => amount <= 0.0,
+            Filter::Spin { angle, .. } => angle.abs() < 0.1,
+            Filter::Surface { radius, threshold } => radius < 1.0 || threshold <= 0.0,
             Filter::Sharpen { amount, radius } => amount <= 0.0 || radius < 1.0,
             Filter::MotionBlur { distance, .. } => distance < 1.0,
             Filter::Noise { amount, .. } => amount <= 0.0,
@@ -188,6 +223,62 @@ impl Buf {
         Buf { px, ..*self }
     }
 
+    /// A Gaussian blur of spread `sigma` px, in place: an exact kernel when small, three
+    /// box blurs sized to the same spread when larger (within a percent or two, and as
+    /// quick at any size).
+    fn gaussian(&mut self, sigma: f32) {
+        if sigma <= 3.0 {
+            self.gaussian_exact(sigma);
+        } else {
+            crate::adjust::box_blurs(&mut self.px, self.w, self.h, &boxes_for_gauss(sigma));
+        }
+    }
+
+    /// The exact Gaussian: a kernel out to 3σ, across then down.
+    fn gaussian_exact(&mut self, sigma: f32) {
+        let r = (sigma * 3.0).ceil().max(1.0) as i64;
+        let mut k: Vec<f32> = (-r..=r)
+            .map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp())
+            .collect();
+        let total: f32 = k.iter().sum();
+        k.iter_mut().for_each(|v| *v /= total);
+        let (w, h) = (self.w as i64, self.h as i64);
+        let pass = |src: &[[f32; 4]], across: bool| -> Vec<[f32; 4]> {
+            let mut out = vec![[0f32; 4]; src.len()];
+            let row = |(y, o): (usize, &mut [[f32; 4]])| {
+                for (x, p) in o.iter_mut().enumerate() {
+                    let mut s = [0f32; 4];
+                    for (j, kv) in k.iter().enumerate() {
+                        let d = j as i64 - r;
+                        let (sx, sy) = if across {
+                            (x as i64 + d, y as i64)
+                        } else {
+                            (x as i64, y as i64 + d)
+                        };
+                        if sx < 0 || sy < 0 || sx >= w || sy >= h {
+                            continue;
+                        }
+                        let v = src[(sy * w + sx) as usize];
+                        for c in 0..4 {
+                            s[c] += v[c] * kv;
+                        }
+                    }
+                    *p = s;
+                }
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                use rayon::prelude::*;
+                out.par_chunks_mut(self.w).enumerate().for_each(row);
+            }
+            #[cfg(target_arch = "wasm32")]
+            out.chunks_mut(self.w).enumerate().for_each(row);
+            out
+        };
+        let a = pass(&self.px, true);
+        self.px = pass(&a, false);
+    }
+
     /// Three box blurs (≈ Gaussian) of radius `r` px, in place.
     fn blur(&mut self, r: usize) {
         crate::adjust::box_blur3(&mut self.px, self.w, self.h, r);
@@ -235,6 +326,34 @@ fn to_px(v: [f32; 4]) -> [u16; 4] {
 /// sRGB colour (0–1) and alpha of a float pixel.
 fn colour_of(v: [f32; 4]) -> ([f32; 3], f32) {
     unpremul_srgb(to_px(v))
+}
+
+/// The mean of 8 samples along a streak (`at(t)`, t from 0 to 1).
+fn streak(at: impl Fn(f32) -> [f32; 4]) -> [f32; 4] {
+    let mut sum = [0f32; 4];
+    for i in 0..8 {
+        let v = at(i as f32 / 7.0);
+        for k in 0..4 {
+            sum[k] += v[k];
+        }
+    }
+    sum.map(|v| v / 8.0)
+}
+
+/// The radii of three box blurs that together spread as a Gaussian of `sigma` px
+/// (Wells' sizes: the boxes' widths picked so their variances add up to σ²).
+fn boxes_for_gauss(sigma: f32) -> [usize; 3] {
+    let n = 3.0f32;
+    let ideal = (12.0 * sigma * sigma / n + 1.0).sqrt();
+    let mut wl = ideal.floor() as i64;
+    if wl % 2 == 0 {
+        wl -= 1;
+    }
+    let wu = wl + 2;
+    let wlf = wl as f32;
+    let m = ((12.0 * sigma * sigma - n * wlf * wlf - 4.0 * n * wlf - 3.0 * n) / (-4.0 * wlf - 4.0))
+        .round() as i64;
+    [0, 1, 2].map(|i| (((if i < m { wl } else { wu }) - 1) / 2).max(0) as usize)
 }
 
 /// Blur radius as the adjust blur takes it (three box blurs of half the size).
@@ -316,7 +435,13 @@ pub fn filter_tiles(orig: &TileMap, f: &Filter, area: &Area<'_>) -> TileMap {
         }
         _ => {}
     }
+    // (zoom and spin can carry paint anywhere on the canvas)
+    let whole = area.width.max(area.height) as i64;
     let pad = match *f {
+        Filter::Gaussian { radius } => (radius * 3.0).ceil() as i64 + 2,
+        Filter::BoxBlur { radius } => radius.ceil() as i64 + 1,
+        Filter::Zoom { .. } | Filter::Spin { .. } => whole,
+        Filter::Surface { radius, .. } => radius.ceil() as i64 + 1,
         Filter::Sharpen { radius, .. } => 3 * box_radius(radius) as i64 + 1,
         Filter::MotionBlur { distance, .. } => (distance / 2.0).ceil() as i64 + 2,
         Filter::Chromatic { amount } => amount.ceil() as i64 + 2,
@@ -328,6 +453,82 @@ pub fn filter_tiles(orig: &TileMap, f: &Filter, area: &Area<'_>) -> TileMap {
         return orig.clone();
     };
     let out = match *f {
+        Filter::Gaussian { radius } => {
+            let mut b = src.clone();
+            b.gaussian(radius);
+            b
+        }
+        Filter::BoxBlur { radius } => {
+            let mut b = src.clone();
+            let r = radius.round().max(1.0) as usize;
+            crate::adjust::box_blurs(&mut b.px, b.w, b.h, &[r]);
+            b
+        }
+        Filter::Zoom { amount, cx, cy } => {
+            let (cx, cy) = (cx * area.width as f32, cy * area.height as f32);
+            let amount = amount.min(1.0);
+            // three passes of 8 samples, each 1/8 the length of the one before: each fills
+            // the gaps the last left (a smooth streak from 24 samples, not hundreds)
+            let mut b = src;
+            for k in 0..3 {
+                let len = amount / 8f32.powi(k);
+                let from = b.clone();
+                b = from.map(|x, y| {
+                    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let (dx, dy) = ((cx - px) * len, (cy - py) * len);
+                    streak(|t| from.sample(px + dx * t, py + dy * t))
+                });
+            }
+            b
+        }
+        Filter::Spin { angle, cx, cy } => {
+            let (cx, cy) = (cx * area.width as f32, cy * area.height as f32);
+            let mut b = src;
+            for k in 0..3 {
+                let half = angle.to_radians() / 2.0 / 8f32.powi(k);
+                let from = b.clone();
+                b = from.map(|x, y| {
+                    let (px, py) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
+                    streak(|t| {
+                        let (s, c) = (half * (t * 2.0 - 1.0)).sin_cos();
+                        from.sample(cx + px * c - py * s, cy + px * s + py * c)
+                    })
+                });
+            }
+            b
+        }
+        Filter::Surface { radius, threshold } => {
+            let r = radius.round().max(1.0) as i64;
+            // Photoshop's weighting: full for equal colours, none past 2.5 × threshold;
+            // across, then down (much quicker than the whole square, and alike)
+            let reach = (threshold * 2.5).max(1e-3) * 32768.0;
+            let pass = |from: &Buf, dx: i64, dy: i64| {
+                from.map(|x, y| {
+                    let p = from.at(x, y);
+                    let mut sum = [0f32; 4];
+                    let mut wsum = 0.0;
+                    for o in -r..=r {
+                        let q = from.at(x + o * dx, y + o * dy);
+                        let d = (0..4).fold(0f32, |m, k| m.max((q[k] - p[k]).abs()));
+                        let w = 1.0 - d / reach;
+                        if w <= 0.0 {
+                            continue;
+                        }
+                        wsum += w;
+                        for k in 0..4 {
+                            sum[k] += q[k] * w;
+                        }
+                    }
+                    if wsum <= 0.0 {
+                        p
+                    } else {
+                        sum.map(|v| v / wsum)
+                    }
+                })
+            };
+            let across = pass(&src, 1, 0);
+            pass(&across, 0, 1)
+        }
         Filter::Sharpen { amount, radius } => {
             let mut soft = src.clone();
             soft.blur(box_radius(radius));
@@ -448,7 +649,23 @@ mod tests {
         keep_alpha: false,
     };
 
-    const ALL_OFF: [Filter; 7] = [
+    const ALL_OFF: [Filter; 12] = [
+        Filter::Gaussian { radius: 0.0 },
+        Filter::BoxBlur { radius: 0.0 },
+        Filter::Zoom {
+            amount: 0.0,
+            cx: 0.5,
+            cy: 0.5,
+        },
+        Filter::Spin {
+            angle: 0.0,
+            cx: 0.5,
+            cy: 0.5,
+        },
+        Filter::Surface {
+            radius: 5.0,
+            threshold: 0.0,
+        },
         Filter::Sharpen {
             amount: 0.0,
             radius: 4.0,
@@ -498,6 +715,137 @@ mod tests {
             })
         );
         assert_eq!(Filter::from_parts("nope", 0.0, 0.0, 0.0, false, 0), None);
+        assert_eq!(
+            Filter::from_parts("gaussian", 4.0, 0.0, 0.0, false, 0),
+            Some(Filter::Gaussian { radius: 4.0 })
+        );
+        assert_eq!(
+            Filter::from_parts("spin", 30.0, 0.2, 0.7, false, 0),
+            Some(Filter::Spin {
+                angle: 30.0,
+                cx: 0.2,
+                cy: 0.7
+            })
+        );
+    }
+
+    /// The error function (Abramowitz and Stegun 7.1.26, within 1.5e-7).
+    fn erf(x: f32) -> f32 {
+        let t = 1.0 / (1.0 + 0.327_591_1 * x.abs());
+        let y = 1.0
+            - (((((1.061_405_4 * t - 1.453_152) * t) + 1.421_413_7) * t - 0.284_496_7) * t
+                + 0.254_829_6)
+                * t
+                * (-x * x).exp();
+        y.copysign(x)
+    }
+
+    /// An edge: black on the left tile, nothing on the right one (x = 64).
+    fn edge() -> TileMap {
+        solid([0.0; 3], 1.0, &[(0, 0), (0, 1)])
+    }
+
+    /// A Gaussian blur spreads an edge as the normal curve does: about 84 % one σ inside
+    /// it, 16 % one σ outside, 50 % on it, both small (an exact kernel) and large (box
+    /// blurs sized to match).
+    #[test]
+    fn gaussian_blur_spreads_an_edge_as_the_normal_curve() {
+        for sigma in [2.0f32, 6.0, 12.0] {
+            let out = filter_tiles(&edge(), &Filter::Gaussian { radius: sigma }, &AREA);
+            // the normal curve's share left of the edge, for each pixel's centre near it
+            let phi = |z: f32| 0.5 * (1.0 + erf(z / std::f32::consts::SQRT_2));
+            for x in (64.0 - 2.0 * sigma) as i64..(64.0 + 2.0 * sigma) as i64 {
+                let want = phi(-((x as f32 + 0.5) - 64.0) / sigma);
+                let got = at(&out, x, 64).1;
+                assert!(
+                    (got - want).abs() < 0.03,
+                    "σ {sigma}, x {x}: {got} vs {want}"
+                );
+            }
+            assert!(
+                at(&out, 64 + (sigma * 4.0) as i64, 64).1 < 0.01,
+                "σ {sigma}: far out"
+            );
+        }
+        assert_eq!(boxes_for_gauss(10.0).len(), 3);
+    }
+
+    /// A box blur is an even ramp across the edge, `radius` px each way, and keeps the
+    /// paint (none lost, none made).
+    #[test]
+    fn box_blur_is_an_even_ramp() {
+        let out = filter_tiles(&edge(), &Filter::BoxBlur { radius: 8.0 }, &AREA);
+        // 17 px wide: from 1 to 0 in even steps
+        let a = |x: i64| at(&out, x, 64).1;
+        assert!(a(55) > 0.99 && a(72) < 0.01);
+        assert!((a(60) - 12.0 / 17.0).abs() < 0.02, "{}", a(60));
+        // (an odd symmetry about the edge: the paint is kept)
+        for d in 0..9 {
+            assert!((a(63 - d) + a(64 + d) - 1.0).abs() < 0.02, "{d}");
+        }
+    }
+
+    /// Zoom streaks paint out from the centre, not in; spin carries it round the centre.
+    #[test]
+    fn zoom_and_spin_streak_toward_and_around_the_centre() {
+        // a 16 px dot at (40, 64), the centre at (128, 64)
+        let dot = {
+            // (the dot as rows 56–71 of the canvas: tiles 0 and 1 down)
+            let mut m = TileMap::new();
+            for (y, x) in (56..72).flat_map(|y| (32..48).map(move |x| (y, x))) {
+                let k = ((x / TS) as i32, (y / TS) as i32);
+                m.entry(k).or_insert_with(empty_tile)[(y % TS) as usize][(x % TS) as usize] =
+                    premul_fix15([0.0; 3], 1.0);
+            }
+            m
+        };
+        let zoom = Filter::Zoom {
+            amount: 0.5,
+            cx: 0.5,
+            cy: 0.5,
+        };
+        let out = filter_tiles(&dot, &zoom, &AREA);
+        assert!(at(&out, 20, 64).1 > 0.05, "streaked out from the centre");
+        assert!(at(&out, 80, 64).1 < 0.01, "not in toward it");
+        // spin by 90°: the dot (88 px left of the centre) reaches round the circle
+        let spin = Filter::Spin {
+            angle: 90.0,
+            cx: 0.5,
+            cy: 0.5,
+        };
+        let out = filter_tiles(&dot, &spin, &AREA);
+        // 30° round from the dot, either way: on the circle of radius 88
+        let r = 88.0f32;
+        for deg in [-30.0f32, 30.0] {
+            let (s, c) = deg.to_radians().sin_cos();
+            let (x, y) = (128.0 - r * c, 64.0 - r * s);
+            assert!(at(&out, x as i64, y as i64).1 > 0.02, "round by {deg}°");
+        }
+        assert!(at(&out, 128, 64).1 == 0.0, "the centre stays empty");
+    }
+
+    /// Surface blur mixes colours that are close and leaves a strong edge as it was.
+    #[test]
+    fn surface_blur_keeps_strong_edges_and_mixes_soft_ones() {
+        let two = |a: f32, b: f32| {
+            let mut m = solid([a; 3], 1.0, &[(0, 0), (0, 1)]);
+            m.extend(solid([b; 3], 1.0, &[(1, 0), (1, 1)]));
+            m
+        };
+        let f = Filter::Surface {
+            radius: 6.0,
+            threshold: 0.1,
+        };
+        let hard = filter_tiles(&two(0.1, 0.9), &f, &AREA);
+        assert!(
+            (at(&hard, 63, 64).0[0] - 0.1).abs() < 0.01,
+            "kept: {:?}",
+            at(&hard, 63, 64)
+        );
+        assert!((at(&hard, 64, 64).0[0] - 0.9).abs() < 0.01);
+        let soft = filter_tiles(&two(0.48, 0.52), &f, &AREA);
+        let (l, r) = (at(&soft, 63, 64).0[0], at(&soft, 64, 64).0[0]);
+        assert!(r - l < 0.03, "mixed: {l} {r}");
     }
 
     #[test]

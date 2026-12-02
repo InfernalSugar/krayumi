@@ -1496,7 +1496,10 @@ fn adjust_previews_off_the_thread_applies_and_cancels() {
     {
         let ui = s.adjust.as_mut().unwrap();
         ui.kind = 4;
-        ui.filter = 1;
+        ui.filter = super::super::adjust::FILTERS
+            .iter()
+            .position(|(id, _)| *id == "motion")
+            .unwrap();
         ui.fa = [0.0, 30.0, 0.0];
     }
     adjust_settle(&mut e, &mut s);

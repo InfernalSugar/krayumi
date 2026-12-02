@@ -1,6 +1,7 @@
 //! Adjust the layer (Ctrl+U), as the current app's Adjust panel: colour (hue, saturation,
 //! brightness, contrast, blur, recolour), curves, levels, a gradient map, or a filter
-//! (sharpen, motion blur, noise, halftone, chromatic aberration, bloom, glitch), previewed
+//! (Gaussian, box, zoom, spin, surface and motion blur, sharpen, noise, halftone, chromatic
+//! aberration, bloom, glitch), previewed
 //! on the layer and kept as one undo step (Apply) or put back (Cancel).
 //!
 //! The preview is worked out on another thread from the layer as it was (a 4K layer takes
@@ -20,7 +21,12 @@ use crate::state::State;
 /// The panel's kinds, as the current app's tabs.
 pub const KINDS: [&str; 5] = ["Colour", "Curves", "Levels", "Gradient map", "Filters"];
 /// The filters (id, name), as the current app's `FILTERS`.
-pub const FILTERS: [(&str, &str); 7] = [
+pub const FILTERS: [(&str, &str); 12] = [
+    ("gaussian", "Gaussian blur"),
+    ("box", "Box blur"),
+    ("zoom", "Zoom blur"),
+    ("spin", "Spin blur"),
+    ("surface", "Surface blur"),
     ("sharpen", "Sharpen"),
     ("motion", "Motion blur"),
     ("noise", "Noise"),
@@ -68,7 +74,38 @@ pub type Slider = (usize, &'static str, f32, f32, f32, &'static str);
 pub fn filter_info(kind: &str) -> (Vec<Slider>, [f32; 3], bool, bool) {
     let pct = |k: usize, l: &'static str, max: f32| (k, l, 0.0, max / 100.0, 100.0, "%");
     let px = |k: usize, l: &'static str, min: f32, max: f32| (k, l, min, max, 1.0, " px");
+    let centre = [pct(1, "Centre across", 100.0), pct(2, "Centre down", 100.0)];
     match kind {
+        "gaussian" => (
+            vec![px(0, "Radius", 0.0, 100.0)],
+            [8.0, 0.0, 0.0],
+            false,
+            false,
+        ),
+        "box" => (
+            vec![px(0, "Radius", 1.0, 100.0)],
+            [8.0, 0.0, 0.0],
+            false,
+            false,
+        ),
+        "zoom" => (
+            [vec![pct(0, "Amount", 100.0)], centre.to_vec()].concat(),
+            [0.2, 0.5, 0.5],
+            false,
+            false,
+        ),
+        "spin" => (
+            [vec![(0, "Angle", 0.0, 90.0, 1.0, "°")], centre.to_vec()].concat(),
+            [10.0, 0.5, 0.5],
+            false,
+            false,
+        ),
+        "surface" => (
+            vec![px(0, "Radius", 1.0, 30.0), pct(1, "Threshold", 100.0)],
+            [6.0, 0.1, 0.0],
+            false,
+            false,
+        ),
         "motion" => (
             vec![
                 (0, "Angle", -180.0, 180.0, 1.0, "°"),
