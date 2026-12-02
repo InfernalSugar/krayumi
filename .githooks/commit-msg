@@ -1,0 +1,11 @@
+#!/bin/sh
+# Rule: Claude (or Anthropic) is never a co-author and never mentioned in a commit.
+if grep -v '^#' "$1" | grep -qiE 'claude|anthropic'; then
+  echo "commit-msg: refused, the message mentions Claude/Anthropic (repo rule)." >&2
+  grep -v '^#' "$1" | grep -niE 'claude|anthropic' >&2
+  exit 1
+fi
+for v in "$GIT_AUTHOR_NAME" "$GIT_AUTHOR_EMAIL" "$GIT_COMMITTER_NAME" "$GIT_COMMITTER_EMAIL"; do
+  printf '%s' "$v" | grep -qiE 'claude|anthropic' && { echo "commit-msg: refused, author/committer is Claude/Anthropic." >&2; exit 1; }
+done
+exit 0

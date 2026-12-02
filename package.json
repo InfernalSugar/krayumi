@@ -3,6 +3,7 @@
   "private": true,
   "packageManager": "pnpm@10.34.9",
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
     "wasm": "pnpm wasm:grader && pnpm wasm:brush",
     "dev": "pnpm wasm && pnpm refs:model && (REF_ADMIN=1 cargo run -q --release -p krayumi-ref-service & pnpm --filter @krayumi/web dev)",
     "build": "pnpm wasm && pnpm --filter @krayumi/web build",
