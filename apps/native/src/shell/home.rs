@@ -254,6 +254,18 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     ) {
         s.dialogs.settings.open = true;
     }
+    let pen_w = kit::pill_width(f, "Pen test");
+    x -= pen_w + 8.0;
+    if kit::pill(
+        f,
+        "home/pen-test",
+        Rect::new(x, cy - 22.0, pen_w, 44.0),
+        "Pen test",
+        Kind::Ghost,
+        true,
+    ) {
+        s.pen_test = Some(crate::shell::pentest_ui::PenTest::new());
+    }
     let about_w = kit::pill_width(f, "About");
     x -= about_w + 8.0;
     if kit::pill(
@@ -341,12 +353,8 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     let view = Rect::new(x0, y, w, (win.bottom() - y).max(0.0));
     let key = "home/scroll";
     let max = (content_h - view.h).max(0.0);
-    let mut off = f.value(key, 0.0).clamp(0.0, max);
-    let p = f.pointer();
-    if p.scroll != 0.0 && view.contains(p.x, p.y) && !f.any_open() {
-        off = (off + p.scroll).clamp(0.0, max);
-    }
-    f.set_value(key, off);
+    let free = !f.any_open();
+    let off = f.glide_scroll(key, view, max, free);
     let start = f.here();
     let mut cy = view.y - off;
     s.home.tiles.clear();

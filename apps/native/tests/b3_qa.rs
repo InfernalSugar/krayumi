@@ -293,6 +293,8 @@ fn init() {
         std::env::set_var("KRAYUMI_NO_SYSTEM_WINDOWS", "1");
         std::env::set_var("KRAYUMI_NO_SOUND", "1");
         std::env::set_var("KRAYUMI_RELAY", "off");
+        // (settings and the recent projects in a home of its own: never the person's)
+        std::env::set_var("KRAYUMI_HOME", out_dir().join("home"));
     }
 }
 

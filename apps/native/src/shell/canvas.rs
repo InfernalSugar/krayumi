@@ -37,12 +37,18 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
     f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(24.0));
     let inner = r.inset(12.0);
     s.view.follow(inner);
+    // smooth zoom: a step a pass until it's there
+    if s.view.glide_step(inner) {
+        f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(6));
+    }
     // playing through a camera: only what's inside it shows, fitted to the card
     if let Some((v, cam)) = play_view(s, inner) {
         played(f, r, inner, s, v, cam);
         return inner;
     }
     let v = s.view;
+    // (how it looks, the pixels being moved too: they're part of the picture)
+    let (look, squint) = (s.look.shader(), s.look.squint);
     // the whole card shows the view (the desk round the document), its corners rounded
     f.put(
         Quad::canvas(
@@ -52,7 +58,8 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
             desk(),
             v.zoom >= 2.0,
         )
-        .radius(24.0),
+        .radius(24.0)
+        .look(look, squint),
     );
     // pixels being moved, over the document (the GPU moves them; nothing is redrawn):
     // distorted or warped, in projective pieces
@@ -60,13 +67,10 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
         && mv.shape != crate::shell::view::MoveShape::Plain
     {
         for (rect, h, src) in v.moving_pieces(inner, r, &mv) {
-            f.put(Quad::second_projective(
-                rect,
-                h,
-                src,
-                [mv.w as f32, mv.h as f32],
-                v.zoom >= 2.0,
-            ));
+            f.put(
+                Quad::second_projective(rect, h, src, [mv.w as f32, mv.h as f32], v.zoom >= 2.0)
+                    .look(look, squint),
+            );
         }
     } else if let Some(mv) = s.moving
         && let Some(map) = v.moving_affine(inner, 1.0, &mv)
@@ -80,7 +84,8 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
                 v.zoom >= 2.0,
             )
             .radius(24.0)
-            .second(),
+            .second()
+            .look(look, squint),
         );
     }
     inner
@@ -405,7 +410,7 @@ fn corner(s: &State) -> String {
             let n = s.notes.iter().filter(|n| n.frame == s.frame).count();
             format!("{n} note{} on this frame", if n == 1 { "" } else { "s" })
         }
-        Workspace::Draw | Workspace::Animate if s.onion => {
+        Workspace::Draw | Workspace::Animate | Workspace::Everything if s.onion => {
             // as the engine shows it (frames::onion_entries)
             let o = &s.settings.onion;
             let mut t = format!("Onion skin: {} before · {} after", o.before, o.after);
@@ -442,6 +447,8 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     let w = 14.0 + tl.width + 8.0 + ll.width + if has_button { 8.0 + 32.0 + 8.0 } else { 14.0 };
     let (x, y) = (card.x + 16.0, card.y + 14.0);
     f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
+    // (a press on the pill is its own: its button, never a dot under it)
+    s.canvas_ui.push(Rect::new(x, y, w, h));
     f.put_text(&tl, x + 14.0, y + (h - tl.height) / 2.0);
     f.put_text(&ll, x + 14.0 + tl.width + 8.0, y + (h - ll.height) / 2.0);
     let b = Rect::new(x + w - 8.0 - 32.0, y + 6.0, 32.0, 32.0);
@@ -520,7 +527,12 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         }
     }
     // right-click: the canvas menu; in Review, what to do with the frame being reviewed
-    f.context_area(MENU, card);
+    // (outside Review: the quick ring, whose "More" is this menu)
+    if s.workspace == Workspace::Review {
+        f.context_area(MENU, card);
+    } else {
+        f.context_area(crate::shell::ring::RING, card);
+    }
     // the open cut's camera, then the tools' overlays, the selection's menu (instead of this
     // one inside it), their keys
     crate::shell::scenes_ui::overlay(f, card, card.inset(12.0), s);
@@ -536,6 +548,13 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             .unwrap_or_else(|| fallback.to_string())
     };
     let frame = s.frame + 1;
+    let look = s.look;
+    let (sym, copies) = (
+        s.tooling.symmetry(),
+        s.tooling.guides.symmetry.n.round() as u32,
+    );
+    crate::shell::ring::draw(f, s, MENU);
+    crate::shell::ring::brushes(f, s);
     let picked = f.menu(MENU, |m| {
         if review {
             m.head(&format!("Frame {frame}"));
@@ -551,21 +570,72 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         m.item("Select all", "Ctrl+A");
         m.separator();
         m.item("Guides", &hint("Guides", "Grid · Perspective · Rulers ›"));
-        m.item("Symmetry", &hint("Symmetry", "Off ›"));
+        // (its choices beside the menu: the kind, and how many copies for radial)
+        let tick = |on: bool| if on { "✓" } else { "" };
+        let radial: Vec<String> = RADIAL_COPIES
+            .iter()
+            .map(|n| format!("Radial ×{n}"))
+            .collect();
+        let mut choices: Vec<(&str, &str)> = [
+            crate::shell::engine::tools::Sym::Off,
+            crate::shell::engine::tools::Sym::Vertical,
+            crate::shell::engine::tools::Sym::Horizontal,
+            crate::shell::engine::tools::Sym::Both,
+        ]
+        .iter()
+        .map(|x| (x.name(), tick(*x == sym)))
+        .collect();
+        for (r, n) in radial.iter().zip(RADIAL_COPIES) {
+            choices.push((
+                r.as_str(),
+                tick(sym == crate::shell::engine::tools::Sym::Radial && copies == n),
+            ));
+        }
+        let now = match sym {
+            crate::shell::engine::tools::Sym::Radial => format!("Radial ×{copies}"),
+            x => x.name().to_string(),
+        };
+        m.sub("Symmetry", &now, &choices);
         m.item("Snap to guides", &hint("Snap to guides", "✓"));
         m.separator();
-        m.item("Rotate view", "15°");
+        m.sub(
+            "Rotate view",
+            "",
+            &ROTATIONS.iter().map(|(t, _)| (*t, "")).collect::<Vec<_>>(),
+        );
         m.item("Flip view", "H");
         m.item("Reset view", "0");
         m.separator();
+        m.item("Grayscale view", if look.grey { "✓" } else { "" });
+        m.sub(
+            "Notan view",
+            match look.notan {
+                2 => "2 tones",
+                3 => "3 tones",
+                _ => "Off",
+            },
+            &[
+                ("Off", tick(look.notan == 0)),
+                ("2 tones", tick(look.notan == 2)),
+                ("3 tones", tick(look.notan == 3)),
+            ],
+        );
+        m.item("Squint view", if look.squint { "✓" } else { "" });
+        m.separator();
         m.item("Record timelapse", &hint("Record timelapse", "●"));
+        m.item("Watch the timelapse…", "");
     });
     if let Some(item) = picked
         && !view_item(s, card, &item)
     {
-        // (Guides: their settings, under the pill)
+        // (Guides: their settings, under the pill; Symmetry's choice: the engine's)
         let item = if item == "Guides" {
             "Guides settings".to_string()
+        } else if let Some(c) = item.strip_prefix("Symmetry › ") {
+            match c.strip_prefix("Radial ×") {
+                Some(n) => format!("Symmetry: radial {n}"),
+                None => format!("Symmetry: {}", c.to_lowercase()),
+            }
         } else {
             item
         };
@@ -604,6 +674,21 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     }
 }
 
+/// Radial symmetry's copies offered in the canvas menu.
+const RADIAL_COPIES: [u32; 8] = [3, 4, 5, 6, 8, 12, 16, 24];
+
+/// Rotate view's choices: how far (degrees, clockwise; none: straight again).
+const ROTATIONS: [(&str, Option<f32>); 8] = [
+    ("15° right", Some(15.0)),
+    ("15° left", Some(-15.0)),
+    ("45° right", Some(45.0)),
+    ("45° left", Some(-45.0)),
+    ("90° right", Some(90.0)),
+    ("90° left", Some(-90.0)),
+    ("180°", Some(180.0)),
+    ("Straighten", None),
+];
+
 /// The view's menu items and keys. Returns whether `item` was one.
 pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
     let c = (card.x + card.w / 2.0, card.y + card.h / 2.0);
@@ -612,8 +697,39 @@ pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
         "Reset view" | "Fit to window" => s.view.reset(card),
         "Actual size" => s.view.set_zoom(card, 1.0),
         "Flip view" => s.view.flip_view(card),
-        "Zoom in" => s.view.zoom_at(card, c, 1.25),
-        "Zoom out" => s.view.zoom_at(card, c, 0.8),
+        crate::shell::header::REFERENCE_SHOWN => crate::shell::refs::toggle(s),
+        // how the canvas looks for checking light and dark (only on screen)
+        "Grayscale view" => s.look.grey = !s.look.grey,
+        "Notan view" => s.look.next_notan(),
+        "Notan view › Off" => s.look.notan = 0,
+        "Notan view › 2 tones" => s.look.notan = 2,
+        "Notan view › 3 tones" => s.look.notan = 3,
+        x if x.starts_with("Rotate view › ") => {
+            let t = &x["Rotate view › ".len()..];
+            match ROTATIONS.iter().find(|r| r.0 == t) {
+                // (Straighten: upright again)
+                Some((_, None)) => {
+                    let a = s.view.angle;
+                    let back = if a > std::f32::consts::PI {
+                        std::f32::consts::TAU - a
+                    } else {
+                        -a
+                    };
+                    s.view.rotate_about(card, c, back);
+                }
+                Some((_, Some(deg))) => s.view.rotate_about(card, c, deg.to_radians()),
+                None => return false,
+            }
+        }
+        "Squint view" => s.look.squint = !s.look.squint,
+        "Zoom in" | "Zoom out" => {
+            let k = if item == "Zoom in" { 1.25 } else { 0.8 };
+            if s.settings.smooth_zoom {
+                s.view.zoom_glide(card, c, k);
+            } else {
+                s.view.zoom_at(card, c, k);
+            }
+        }
         "Rotate view" | "Rotate right" => s.view.rotate_about(card, c, 15f32.to_radians()),
         "Rotate left" => s.view.rotate_about(card, c, -15f32.to_radians()),
         "Straighten view" => {
@@ -661,7 +777,12 @@ pub fn cursor_quads(
         return Vec::new();
     }
     // (the radius the brush paints at, as the current app's outline: `PaintBrush::radius`)
-    let r = s.brush_px() / 2.0 * s.view.zoom;
+    // (as it paints: Settings' largest, and following the zoom when Settings says)
+    let painted = crate::shell::engine::brushes::diameter(
+        s.paint_brush(),
+        crate::shell::engine::tools::paint_scale(s),
+    );
+    let r = painted / 2.0 * s.view.zoom;
     let small = r < 3.0;
     let look = match s.settings.cursor {
         Cursor::Outline if small => {

@@ -105,6 +105,9 @@ fn height(f: &mut Frame, s: &State) -> f32 {
     if let Some(info) = &x.info {
         rows.push(16.0); // about
         rows.push(44.0); // code + copy
+        if x.qr {
+            rows.push(QR_SIZE);
+        }
         rows.push(18.0); // here now
         rows.push(members_h(info.members.len()));
         if !x.synced {
@@ -127,6 +130,44 @@ fn height(f: &mut Frame, s: &State) -> f32 {
         rows.push(lines_h(f, &x.error, inner));
     }
     rows.iter().sum::<f32>() + GAP * 1.5 * (rows.len() as f32 - 1.0) + 2.0 * PAD + 2.0
+}
+
+/// The QR code's side.
+const QR_SIZE: f32 = 200.0;
+
+/// `text` as a QR code (error correction M, its quiet zone round it), dark on white, `r`.
+fn qr(f: &mut Frame, text: &str, r: Rect) {
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, [1.0; 4]).radius(8.0));
+    let dark = [0.0, 0.0, 0.0, 1.0];
+    for c in qr_cells(text, r) {
+        f.put(Quad::rect(c.x, c.y, c.w, c.h, dark));
+    }
+}
+
+/// The dark modules of `text`'s QR code in `r` (whole pixels each, centred, a quiet zone of
+/// four modules round it); none when it's too long for one.
+fn qr_cells(text: &str, r: Rect) -> Vec<Rect> {
+    let Ok(code) = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::M)
+    else {
+        return Vec::new();
+    };
+    let n = code.width();
+    let quiet = 4;
+    let cell = (r.w.min(r.h) / (n + 2 * quiet) as f32).floor().max(1.0);
+    let side = cell * (n + 2 * quiet) as f32;
+    let (x0, y0) = (
+        (r.x + (r.w - side) / 2.0).round() + quiet as f32 * cell,
+        (r.y + (r.h - side) / 2.0).round() + quiet as f32 * cell,
+    );
+    code.to_colors()
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| **c == qrcode::Color::Dark)
+        .map(|(i, _)| {
+            let (cx, cy) = ((i % n) as f32, (i / n) as f32);
+            Rect::new(x0 + cx * cell, y0 + cy * cell, cell, cell)
+        })
+        .collect()
 }
 
 fn members_h(n: usize) -> f32 {
@@ -224,6 +265,16 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         if f.button("together/copy", label, Kind::Secondary).clicked {
             actions.push(Action::Other(ops::COPY.into()));
         }
+        let qr_on = s.together.qr;
+        if f.button(
+            "together/qr",
+            "QR",
+            if qr_on { Kind::Primary } else { Kind::Ghost },
+        )
+        .clicked
+        {
+            s.together.qr = !qr_on;
+        }
         // the code itself, in a box (long: it runs off the end, clipped)
         let r = f.alloc(f.remaining().w, 0.0);
         f.put(
@@ -236,6 +287,15 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         f.put_text(&l, r.x + 12.0, r.y + (r.h - l.height) / 2.0);
         f.clip_from(start, Rect::new(r.x + 6.0, r.y, r.w - 12.0, r.h));
     });
+    // the code as a QR code, for a phone or another screen's camera
+    if s.together.qr {
+        let r = f.alloc(0.0, QR_SIZE);
+        qr(
+            f,
+            &info.invite,
+            Rect::new(r.x + (r.w - QR_SIZE) / 2.0, r.y, QR_SIZE, QR_SIZE),
+        );
+    }
     small(
         f,
         &format!("Here now ({})", info.members.len()),
@@ -383,11 +443,7 @@ fn note(f: &mut Frame, s: &mut State) {
     };
     let t = f.theme();
     let anchor = s.header.layout.together;
-    let l = f.lay_out(
-        &text,
-        &Style::body(13.0, t.on_dark).weight(600),
-        Some(420.0),
-    );
+    let l = f.lay_out(&text, &Style::body(13.0, t.on_ink).weight(600), Some(420.0));
     let (w, h) = (l.width + 28.0, l.height + 16.0);
     let r = Rect::new((anchor.right() - w).max(8.0), anchor.bottom() + 10.0, w, h);
     if f.is_open(NAME) {
@@ -661,5 +717,150 @@ mod tests {
             )
             .unwrap();
         }
+    }
+
+    /// The drawn modules read back as a grid (from the rectangles alone): its side and dark
+    /// modules, the module's size.
+    fn read_back(cells: &[Rect]) -> (usize, Vec<Vec<bool>>, f32) {
+        let cell = cells[0].w;
+        let x0 = cells.iter().map(|c| c.x).fold(f32::MAX, f32::min);
+        let y0 = cells.iter().map(|c| c.y).fold(f32::MAX, f32::min);
+        let x1 = cells.iter().map(|c| c.right()).fold(f32::MIN, f32::max);
+        let n = ((x1 - x0) / cell).round() as usize;
+        let mut g = vec![vec![false; n]; n];
+        for c in cells {
+            assert_eq!((c.w, c.h), (cell, cell), "square modules, all one size");
+            let (cx, cy) = ((c.x - x0) / cell, (c.y - y0) / cell);
+            assert!(cx.fract() == 0.0 && cy.fract() == 0.0, "on the grid");
+            g[cy as usize][cx as usize] = true;
+        }
+        (n, g, cell)
+    }
+
+    /// The format information round the top-left finder: (EC level bits, mask), checked.
+    fn format_of(g: &[Vec<bool>]) -> (u32, u32) {
+        let at = |col: usize, row: usize| g[row][col] as u32;
+        let mut bits = 0u32;
+        for i in 0..=5 {
+            bits |= at(8, i) << i;
+        }
+        bits |= at(8, 7) << 6;
+        bits |= at(8, 8) << 7;
+        bits |= at(7, 8) << 8;
+        for i in 9..15 {
+            bits |= at(14 - i, 8) << i;
+        }
+        bits ^= 0x5412;
+        let data = bits >> 10;
+        // (its BCH code checks)
+        let mut rem = data;
+        for _ in 0..10 {
+            rem = (rem << 1) ^ ((rem >> 9) * 0x537);
+        }
+        assert_eq!(bits, data << 10 | rem, "the format information reads");
+        (data >> 3, data & 7)
+    }
+
+    fn finders_at_three_corners(n: usize, g: &[Vec<bool>]) {
+        for (r0, c0) in [(0, 0), (0, n - 7), (n - 7, 0)] {
+            for r in 0..7 {
+                for c in 0..7 {
+                    let ring = r == 0 || r == 6 || c == 0 || c == 6;
+                    let core = (2..=4).contains(&r) && (2..=4).contains(&c);
+                    assert_eq!(g[r0 + r][c0 + c], ring || core, "finder at {r0},{c0}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_invites_qr_code_reads_back() {
+        let r = Rect::new(100.5, 40.25, QR_SIZE, QR_SIZE);
+        // a short code (version 1): read right through, as a camera would
+        let text = "pp1-AbCdEf";
+        let cells = qr_cells(text, r);
+        let (n, g, cell) = read_back(&cells);
+        assert_eq!(n, 21, "version 1");
+        assert!(cell >= 1.0 && cell.fract() == 0.0, "whole pixels");
+        let x0 = cells.iter().map(|c| c.x).fold(f32::MAX, f32::min);
+        let y0 = cells.iter().map(|c| c.y).fold(f32::MAX, f32::min);
+        assert!(x0.fract() == 0.0 && y0.fract() == 0.0);
+        assert!(
+            x0 - r.x >= 4.0 * cell && y0 - r.y >= 4.0 * cell,
+            "the quiet zone"
+        );
+        assert!(x0 + n as f32 * cell + 4.0 * cell <= r.right() + 0.5);
+        assert!(y0 + n as f32 * cell + 4.0 * cell <= r.bottom() + 0.5);
+        finders_at_three_corners(n, &g);
+        let (ec, mask) = format_of(&g);
+        assert_eq!(ec, 0, "error correction M");
+        // the data, read in the zigzag, unmasked
+        let function = |row: usize, col: usize| {
+            (row <= 8 && col <= 8)
+                || (row <= 8 && col >= n - 8)
+                || (row >= n - 8 && col <= 8)
+                || row == 6
+                || col == 6
+        };
+        let masked = |row: usize, col: usize| {
+            let (x, y) = (col, row);
+            match mask {
+                0 => (x + y) % 2 == 0,
+                1 => y % 2 == 0,
+                2 => x % 3 == 0,
+                3 => (x + y) % 3 == 0,
+                4 => (x / 3 + y / 2) % 2 == 0,
+                5 => x * y % 2 + x * y % 3 == 0,
+                6 => (x * y % 2 + x * y % 3) % 2 == 0,
+                _ => ((x + y) % 2 + x * y % 3) % 2 == 0,
+            }
+        };
+        let mut bits = Vec::new();
+        let mut right = n as i32 - 1;
+        while right >= 1 {
+            if right == 6 {
+                right = 5;
+            }
+            for vert in 0..n {
+                for j in 0..2 {
+                    let col = (right - j) as usize;
+                    let upward = ((right + 1) & 2) == 0;
+                    let row = if upward { n - 1 - vert } else { vert };
+                    if !function(row, col) {
+                        bits.push(g[row][col] ^ masked(row, col));
+                    }
+                }
+            }
+            right -= 2;
+        }
+        // (16 data codewords in version 1-M, one block)
+        let bytes: Vec<u8> = bits
+            .chunks(8)
+            .take(16)
+            .map(|b| b.iter().fold(0u8, |a, &v| a << 1 | v as u8))
+            .collect();
+        let mut stream = bytes
+            .iter()
+            .flat_map(|b| (0..8).rev().map(move |i| (b >> i) & 1));
+        let mut take = |k: usize| (0..k).fold(0u32, |a, _| a << 1 | stream.next().unwrap() as u32);
+        assert_eq!(take(4), 0b0100, "byte mode");
+        let len = take(8) as usize;
+        let read: Vec<u8> = (0..len).map(|_| take(8) as u8).collect();
+        assert_eq!(String::from_utf8(read).unwrap(), text);
+
+        // a real invite's length: the finders and the format read, it fits its square
+        let long = format!("pp1-{}", "Zx9_".repeat(60));
+        let cells = qr_cells(&long, r);
+        let (n, g, _) = read_back(&cells);
+        assert!(n > 21);
+        finders_at_three_corners(n, &g);
+        assert_eq!(format_of(&g).0, 0);
+        assert!(
+            cells.iter().all(|c| r.contains(c.x, c.y)
+                && c.right() <= r.right()
+                && c.bottom() <= r.bottom())
+        );
+        // too long for a QR code: none (the white square only)
+        assert!(qr_cells(&"x".repeat(4000), r).is_empty());
     }
 }

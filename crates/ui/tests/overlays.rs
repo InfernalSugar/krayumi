@@ -147,6 +147,11 @@ fn overlays_take_the_pointer_and_close_as_they_should() {
     pass(&mut ui, &mut app);
     ui.scrolled(110.0); // rows are 52 apart (44 + 8): the pointer, 20 down, is then 130 in: the third row
     pass(&mut ui, &mut app);
+    // (it glides there: a few frames' time)
+    for _ in 0..60 {
+        std::thread::sleep(std::time::Duration::from_millis(8));
+        pass(&mut ui, &mut app);
+    }
     click(&mut ui, &mut app, &mut pass, 100.0, list_y + 20.0);
     assert_eq!(
         app.picked_row,

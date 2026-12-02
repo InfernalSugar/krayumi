@@ -12,6 +12,7 @@
 //! engine: it changes [`ToolsUi`] and pushes [`Action::Other`]s, carried out here.
 
 pub mod colour;
+pub mod compose;
 pub mod geom;
 pub mod guides;
 pub mod lines_tool;
@@ -32,6 +33,8 @@ const SNAP_PX: f32 = 8.0;
 /// Handles: how near (screen pixels) a press must be to take one; the turning handle's
 /// distance above the box (screen pixels).
 pub const HANDLE_REACH: f32 = 12.0;
+/// How near a press takes the ruler's end with Move guides off (screen px: its handle).
+pub const RULER_END_REACH: f32 = 6.0;
 pub const ROTATE_ARM: f32 = 28.0;
 
 /// A shape the Shape tool draws.
@@ -293,6 +296,15 @@ pub struct ToolsUi {
     /// Edit Shape: the last snapped shape's handles (its corners, or a circle's middle and
     /// axes), to drag
     pub shape_handles: Vec<(f32, f32)>,
+    /// Edit Shape: the last snapped shape itself (its bar offers its other forms)
+    pub shape_now: Option<super::quickshape::EditShape>,
+    /// the curve a snapped stroke was before the bar's Straight made it a line
+    pub shape_kept: Option<super::quickshape::EditShape>,
+    /// Snap to ink: where a stroke would join ink now (a small ring shows there)
+    pub ink_mark: Option<(f32, f32)>,
+    /// Shift held between strokes: the straight line a click would draw from the last
+    /// stroke's end (x0, y0, x1, y1)
+    pub line_hover: Option<[f32; 4]>,
     /// the project's reference pictures and how the one showing is viewed
     pub refs: crate::shell::refs::Refs,
     /// the history, oldest first (each step's name), and how many are done (the rest are
@@ -310,6 +322,10 @@ impl Default for ToolsUi {
             outline: Vec::new(),
             stamp_view: Vec::new(),
             shape_handles: Vec::new(),
+            shape_now: None,
+            shape_kept: None,
+            ink_mark: None,
+            line_hover: None,
             refs: Default::default(),
             history: Vec::new(),
             history_done: 0,
@@ -1421,7 +1437,23 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         }
         "Snap to guides" => s.tooling.snap = !s.tooling.snap,
         "Record timelapse" => s.tooling.timelapse = !s.tooling.timelapse,
+        // the drawing being made, picture by picture
+        "Watch the timelapse…" => {
+            s.player = Some(crate::shell::player_ui::PlayerUi::new(e.timelapse.len()));
+        }
         "Symmetry" => set_symmetry(e, s, s.tooling.symmetry().next()),
+        // the canvas menu's choice: a kind ("Symmetry: vertical"), radial with its copies
+        n if n.starts_with("Symmetry: ") => {
+            let c = &n["Symmetry: ".len()..];
+            if let Some(k) = c.strip_prefix("radial ") {
+                if let Ok(k) = k.trim().parse::<f32>() {
+                    s.tooling.guides.symmetry.n = k.clamp(2.0, 24.0);
+                }
+                set_symmetry(e, s, Sym::Radial);
+            } else if let Some(x) = Sym::ALL.iter().find(|x| x.name().eq_ignore_ascii_case(c)) {
+                set_symmetry(e, s, *x);
+            }
+        }
         "Shape: next" => s.tooling.shape_kind = s.tooling.shape_kind.next(),
         "Text: changed" => text_update(e, s),
         "Text: commit" => text_commit(e, s),
@@ -1517,10 +1549,16 @@ pub fn tune_brush(b: &mut hokusai::Brush, s: &State) {
 /// The size the brush paints at: as picked, no bigger than Settings' largest (the current
 /// app's `paintSize`).
 pub fn paint_scale(s: &State) -> f32 {
-    s.brush_scale.clamp(
+    let k = s.brush_scale.clamp(
         super::brushes::SIZE_MIN,
         s.settings.max_brush_size.max(super::brushes::SIZE_MIN),
-    )
+    );
+    // (Settings' brush follows zoom: the same size on screen, as at the fitting zoom)
+    if s.settings.brush_follows_zoom && s.view.zoom > 0.0 && s.view.fit > 0.0 {
+        k * s.view.fit / s.view.zoom
+    } else {
+        k
+    }
 }
 
 // ---- fill and eyedropper ----
@@ -1657,9 +1695,11 @@ pub fn alt_pick(e: &mut Engine, s: &mut State, phase: Phase, at: (f32, f32)) -> 
     match phase {
         Phase::Down
             if s.tooling.alt
+                // (not the Eraser: a colour picked there would be the paper's white, and the
+                // brush would paint with it after)
                 && matches!(
                     s.tool,
-                    Tool::Brush | Tool::Eraser | Tool::Fill | Tool::Smudge | Tool::Gradient
+                    Tool::Brush | Tool::Fill | Tool::Smudge | Tool::Gradient
                 ) =>
         {
             e.tools.drag = Drag::Pick;
@@ -2434,17 +2474,26 @@ pub fn guide_handles(g: &guides::Guides) -> Vec<(GuideHandle, guides::Pt)> {
 pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32)) -> bool {
     match phase {
         Phase::Down => {
-            if !s.tooling.move_guides {
-                return false;
-            }
-            let reach = HANDLE_REACH / s.view.zoom.max(1e-3);
+            // (the ruler's ends are always there to drag while it's on; the other points
+            // with Move guides)
+            let move_all = s.tooling.move_guides;
+            // (the ruler's ends without Move guides: only right on the handle, so a stroke
+            // begun near an end, as a ruled line often is, still draws)
+            let reach = if move_all {
+                HANDLE_REACH
+            } else {
+                RULER_END_REACH
+            } / s.view.zoom.max(1e-3);
             let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
-            let hit = guide_handles(&s.tooling.guides).into_iter().find(|(_, q)| {
-                // (a point off the canvas is taken by its handle on the edge)
-                let q = guides::edge_pin(*q, w, h, 12.0 / s.view.zoom.max(1e-3))
-                    .map_or(*q, |(at, _)| at);
-                (q[0] - p.0).hypot(q[1] - p.1) <= reach
-            });
+            let hit = guide_handles(&s.tooling.guides)
+                .into_iter()
+                .filter(|(k, _)| move_all || matches!(k, GuideHandle::RulerA | GuideHandle::RulerB))
+                .find(|(_, q)| {
+                    // (a point off the canvas is taken by its handle on the edge)
+                    let q = guides::edge_pin(*q, w, h, 12.0 / s.view.zoom.max(1e-3))
+                        .map_or(*q, |(at, _)| at);
+                    (q[0] - p.0).hypot(q[1] - p.1) <= reach
+                });
             let Some((handle, _)) = hit else {
                 return false;
             };
@@ -2479,6 +2528,19 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
 /// The painter's symmetry as the guides have it (its mode, copies and centre).
 fn painter_symmetry(e: &mut Engine, s: &State) {
     e.painter.set_symmetry(symmetry_of(s));
+}
+
+/// A closed shape and, with symmetry on, its mirrored or turned copies.
+pub(crate) fn with_symmetry(s: &State, pts: Vec<(f32, f32)>) -> Vec<Vec<(f32, f32)>> {
+    let Some(sym) = symmetry_of(s) else {
+        return vec![pts];
+    };
+    let at: Vec<Vec<(f32, f32)>> = pts.iter().map(|p| sym.copies(p.0, p.1)).collect();
+    let mut shapes = vec![pts];
+    for k in 0..at.first().map_or(0, |c| c.len()) {
+        shapes.push(at.iter().map(|c| c[k]).collect());
+    }
+    shapes
 }
 
 /// The symmetry the guides set, as the painter takes it.

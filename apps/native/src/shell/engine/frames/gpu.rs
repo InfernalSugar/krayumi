@@ -627,11 +627,7 @@ fn compose(
         }
         onion.push(OnionLayer {
             source: drawing_source(d),
-            tint: [
-                ((c >> 16) & 255) as f32 / 255.0,
-                ((c >> 8) & 255) as f32 / 255.0,
-                (c & 255) as f32 / 255.0,
-            ],
+            tint: super::onion::tint_of(c),
             opacity: o,
             shift,
         });

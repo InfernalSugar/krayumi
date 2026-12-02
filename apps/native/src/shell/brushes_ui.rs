@@ -68,10 +68,14 @@ pub struct Picker {
     /// where the brush menu last opened
     #[cfg(test)]
     pub menu_at: (f32, f32),
+    /// one of My brushes to delete once the person says so (Settings asks first), and
+    /// whether the question showed at the last pass
+    pub confirm_delete: Option<String>,
+    confirm_was: bool,
 }
 
 /// The ids shown in the category (or the search), in order.
-fn shown(s: &State) -> Vec<String> {
+pub(crate) fn shown(s: &State) -> Vec<String> {
     let p = &s.panel.picker;
     if !p.query.trim().is_empty() {
         let q = p.query.trim().to_lowercase();
@@ -87,7 +91,12 @@ fn shown(s: &State) -> Vec<String> {
         );
         return out;
     }
-    match p.category.as_str() {
+    in_kind(s, &p.category)
+}
+
+/// The brushes of one kind ("favourites", "recent", "mine", or a library category).
+pub(crate) fn in_kind(s: &State, kind: &str) -> Vec<String> {
+    match kind {
         "favourites" => s
             .settings
             .favourite_brushes
@@ -224,17 +233,33 @@ pub fn library(f: &mut Frame, body: Rect, grid_bottom: f32, s: &mut State) {
         .height
             + 6.0
     };
+    // New, Edit…, Texture…, Import…: in a row of four, or two rows of two where the four
+    // don't fit (a narrow panel): no word runs into the next
+    let gap = 6.0;
+    let w4 = (body.w - 3.0 * gap) / 4.0;
+    let widest = ["New", "Edit…", "Texture…", "Import…", "Reading…"]
+        .iter()
+        .map(|l| crate::shell::kit::pill_width(f, l) - 36.0 + 12.0)
+        .fold(0.0f32, f32::max);
+    let two_rows = widest > w4;
+    let buttons_h = if two_rows { 2.0 * ih + gap } else { ih };
     let grid = Rect::new(
         body.x,
         y,
         body.w,
-        (grid_bottom - y - ih - 8.0 - note_h).max(0.0),
+        (grid_bottom - y - buttons_h - 8.0 - note_h).max(0.0),
     );
     grid_of(f, grid, s);
-    let row = Rect::new(body.x, grid.bottom() + 8.0, body.w, ih);
-    let gap = 6.0;
-    let w4 = (row.w - 3.0 * gap) / 4.0;
-    let cell = |i: f32| Rect::new(row.x + i * (w4 + gap), row.y, w4, ih);
+    let row = Rect::new(body.x, grid.bottom() + 8.0, body.w, buttons_h);
+    let cell = |i: f32| {
+        if two_rows {
+            let w2 = (row.w - gap) / 2.0;
+            let (c, r) = (i % 2.0, (i / 2.0).floor());
+            Rect::new(row.x + c * (w2 + gap), row.y + r * (ih + gap), w2, ih)
+        } else {
+            Rect::new(row.x + i * (w4 + gap), row.y, w4, ih)
+        }
+    };
     if crate::shell::kit::pill(f, "panel/brush-new", cell(0.0), "New", Kind::Ghost, true) {
         s.panel.picker.creator = Some(crate::shell::creator::Creator::new(None));
     }
@@ -290,6 +315,8 @@ pub fn library(f: &mut Frame, body: Rect, grid_bottom: f32, s: &mut State) {
 fn category_menu(f: &mut Frame, s: &mut State) {
     let mine_n = mine::list().len();
     let picked = f.menu(CATEGORY_MENU, |m| {
+        // (sixty-odd categories: a short list that scrolls, not one the window's height)
+        m.max_height(420.0);
         m.head("Brushes");
         m.item(
             "Favourites",
@@ -550,7 +577,10 @@ pub fn menu_picked(s: &mut State, bid: &str, item: &str) {
             s.panel.picker.draft = br::name(bid);
             s.panel.picker.focus = true;
         }
-        "Delete" if mine::delete(bid) => {
+        "Delete" if s.settings.ask_to_delete => {
+            s.panel.picker.confirm_delete = Some(bid.to_string());
+        }
+        "Delete" | "Delete for good" if mine::delete(bid) => {
             s.settings.favourite_brushes.retain(|x| x != bid);
             s.settings.recent_brushes.retain(|x| x != bid);
             s.settings.brush_sizes.remove(bid);
@@ -562,6 +592,57 @@ pub fn menu_picked(s: &mut State, bid: &str, item: &str) {
             }
         }
         _ => {}
+    }
+}
+
+/// "Delete this brush?" (Settings' ask before deleting one of My brushes): Delete or Keep.
+pub fn confirm_delete(f: &mut Frame, win: Rect, s: &mut State) {
+    let Some(bid) = s.panel.picker.confirm_delete.clone() else {
+        s.panel.picker.confirm_was = false;
+        return;
+    };
+    let mut open = true;
+    let mut was = s.panel.picker.confirm_was;
+    let mut answer = None;
+    let name = br::name(&bid);
+    crate::shell::kit::modal(
+        f,
+        "dialog/delete-brush",
+        &mut open,
+        &mut was,
+        win,
+        (440.0, 230.0),
+        "Delete this brush?",
+        |f| {
+            let t = f.theme();
+            crate::shell::kit::text(
+                f,
+                &format!("“{name}” goes from My brushes for good."),
+                14.0,
+                t.ink,
+                500,
+            );
+            f.alloc(0.0, 12.0);
+            f.row(44.0, |f| {
+                f.then_right();
+                if f.button("delete-brush/yes", "Delete", Kind::Primary)
+                    .clicked
+                {
+                    answer = Some(true);
+                }
+                if f.button("delete-brush/no", "Keep it", Kind::Ghost).clicked {
+                    answer = Some(false);
+                }
+            });
+        },
+    );
+    s.panel.picker.confirm_was = was;
+    if !open || answer.is_some() {
+        s.panel.picker.confirm_delete = None;
+        s.panel.picker.confirm_was = false;
+        if answer == Some(true) {
+            menu_picked(s, &bid, "Delete for good");
+        }
     }
 }
 

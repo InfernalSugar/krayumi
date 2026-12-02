@@ -28,8 +28,7 @@ fn open_save_as_and_cancel_through_the_dialog() {
     std::fs::create_dir_all(&dir).unwrap();
     // (one test in this process: nothing else reads the environment meanwhile)
     unsafe {
-        std::env::set_var("XDG_CONFIG_HOME", dir.join("config"));
-        std::env::set_var("XDG_STATE_HOME", dir.join("state"));
+        std::env::set_var("KRAYUMI_HOME", dir.join("home"));
     }
     // a project made as other tools make them
     let src = dir.join("walk.ppstudio");
@@ -124,7 +123,12 @@ fn open_save_as_and_cancel_through_the_dialog() {
     assert_eq!(back.manifest.layers.len(), 1);
 
     // the recent files, newest first, in the config folder
-    let recent = std::fs::read_to_string(dir.join("config/app.krayumi.native/recent")).unwrap();
+    let recent =
+        std::fs::read_to_string(krayumi_native::paths::config_dir().join("recent")).unwrap();
+    assert!(
+        krayumi_native::paths::config_dir().starts_with(&dir),
+        "the test's own folder, not the person's"
+    );
     let lines: Vec<&str> = recent.lines().collect();
     assert!(lines[0].ends_with("fresh.ppstudio"), "{lines:?}");
     assert!(lines[1].ends_with("walk two.ppstudio"));

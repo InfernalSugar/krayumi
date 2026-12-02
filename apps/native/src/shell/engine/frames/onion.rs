@@ -92,6 +92,31 @@ pub struct Onion {
     touched: Vec<Key>,
 }
 
+/// An entry's tint (sRGB 0–1) from its colour (0xRRGGBB), or −1s for the drawing's own
+/// colours ([`super::OWN_COLOURS`]).
+pub fn tint_of(c: u32) -> [f32; 3] {
+    if c & super::OWN_COLOURS != 0 {
+        return [-1.0; 3];
+    }
+    [
+        ((c >> 16) & 255) as f32 / 255.0,
+        ((c >> 8) & 255) as f32 / 255.0,
+        (c & 255) as f32 / 255.0,
+    ]
+}
+
+/// The tint, or for the drawing's own colours (a negative tint) the pixel's `rgb`.
+fn own_or(tint: [f32; 3], rgb: &[u8]) -> [f32; 3] {
+    if tint[0] >= 0.0 {
+        return tint;
+    }
+    [
+        rgb[0] as f32 / 255.0,
+        rgb[1] as f32 / 255.0,
+        rgb[2] as f32 / 255.0,
+    ]
+}
+
 fn unpack(packed: &[u8]) -> HashMap<Key, Box<[u8]>> {
     let count = packed
         .get(..4)
@@ -144,11 +169,7 @@ impl Onion {
             .iter()
             .zip(shifts.iter().chain(std::iter::repeat(&[0.0; 3])))
             .map(|(&[d, c, o], sh)| {
-                let tint = [
-                    ((c >> 16) & 255) as f32 / 255.0,
-                    ((c >> 8) & 255) as f32 / 255.0,
-                    (c & 255) as f32 / 255.0,
-                ];
+                let tint = tint_of(c);
                 let r = sh[2].to_radians();
                 (
                     self.tiles(p, d),
@@ -183,6 +204,8 @@ impl Onion {
                         let a = sa as f32 / 255.0 * op;
                         let keep = alpha * (1.0 - a);
                         let out = a + keep;
+                        let at = ((iy % TILE) * TILE + ix % TILE) * 4;
+                        let tint = own_or(*tint, &src[at..at + 3]);
                         for c in 0..3 {
                             rgb[c] = (tint[c] * a + rgb[c] * keep) / out.max(1e-6);
                         }
@@ -223,11 +246,7 @@ impl Onion {
             .0
             .iter()
             .map(|&[d, c, o]| {
-                let tint = [
-                    ((c >> 16) & 255) as f32 / 255.0,
-                    ((c >> 8) & 255) as f32 / 255.0,
-                    (c & 255) as f32 / 255.0,
-                ];
+                let tint = tint_of(c);
                 (self.tiles(p, d), tint, o.min(255) as f32 / 255.0)
             })
             .collect();
@@ -255,6 +274,7 @@ impl Onion {
                         let a = sa as f32 / 255.0 * op;
                         let keep = alpha[i] * (1.0 - a);
                         let out = a + keep;
+                        let tint = own_or(*tint, &src[i * 4..i * 4 + 3]);
                         for c in 0..3 {
                             rgb[i][c] = (tint[c] * a + rgb[i][c] * keep) / out.max(1e-6);
                         }
@@ -355,4 +375,44 @@ pub fn compose(out: &mut [u8], pic: &[u8], onion: &[u8], w: u32, r: [u32; 4]) {
                 o[3] = 255;
             }
         });
+}
+
+#[cfg(test)]
+mod own_colour_tests {
+    use super::*;
+
+    #[test]
+    fn a_tint_or_the_drawings_own_colours() {
+        assert_eq!(tint_of(0xFF8000), [1.0, 128.0 / 255.0, 0.0]);
+        let own = tint_of(super::super::OWN_COLOURS);
+        assert!(own[0] < 0.0);
+        assert_eq!(own_or(own, &[255, 0, 51]), [1.0, 0.0, 0.2]);
+        assert_eq!(own_or([0.5; 3], &[255, 0, 51]), [0.5; 3]);
+    }
+
+    #[test]
+    fn the_onion_shows_a_drawing_in_its_own_colours_when_asked() {
+        let mut p = Painter::new(128, 64);
+        let l = p.active_layer();
+        let d = p.new_drawing();
+        assert!(p.show_drawings(&[l, d]));
+        p.fill_mask(&vec![255u8; 128 * 64], [200, 30, 40], 1.0);
+        p.flush();
+        let mut o = Onion::default();
+        o.build(&p, &[d, 0x0000FF, 255]).expect("built");
+        let i = (10 * 128 + 10) * 4;
+        assert_eq!(&o.px[i..i + 3], &[0, 0, 255], "tinted blue");
+        o.build(&p, &[d, super::super::OWN_COLOURS, 255])
+            .expect("built");
+        let got = &o.px[i..i + 3];
+        assert!(
+            got[0].abs_diff(200) <= 1 && got[1].abs_diff(30) <= 1 && got[2].abs_diff(40) <= 1,
+            "its own red: {got:?}"
+        );
+        // moved (shift & trace): the same
+        let mut o = Onion::default();
+        o.build_shifted(&p, &[d, super::super::OWN_COLOURS, 255], &[[1.0, 0.0, 0.0]])
+            .expect("built");
+        assert!(o.px[i].abs_diff(200) <= 1);
+    }
 }

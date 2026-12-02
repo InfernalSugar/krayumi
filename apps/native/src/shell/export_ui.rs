@@ -11,7 +11,7 @@ use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::export::{
-    FORMATS, Format, SIZES, Status, format_name, ops, out_size, range,
+    FPS_CHOICES, Files, Format, SIZES, Status, format_name, is_video, ops, out_size, range,
 };
 use crate::shell::engine::frames::cuts;
 use crate::state::{Action, State};
@@ -22,6 +22,12 @@ fn subtle() -> [f32; 4] {
 }
 
 const NAME: &str = "export/dialog";
+
+#[cfg(test)]
+thread_local! {
+    /// the room left in the card under its last row, in the last pass (checks)
+    static LEFT: std::cell::Cell<f32> = const { std::cell::Cell::new(f32::NAN) };
+}
 const WIDTH: f32 = 440.0;
 /// the card while exporting and once done
 const CARD_WIDTH: f32 = 320.0;
@@ -72,12 +78,17 @@ pub fn build(f: &mut Frame, s: &mut State) {
     let mut actions = Vec::new();
     // (the card lays its content out in a column, GAP apart)
     f.popup_at(NAME, rect, 22.0, PAD, 1.0, |f| {
+        #[cfg(test)]
+        let inner = f.remaining();
         match s.export.status.clone() {
             Status::Running { done, total } => running(f, done, total, &mut actions),
             Status::Done(p) => done(f, &p, &mut actions),
             Status::Failed(m) => failed(f, &m, &mut actions),
             Status::Idle | Status::Asking => settings(f, s, &mut actions),
         }
+        // (for checks: the room the card has left under what it drew; negative: too short)
+        #[cfg(test)]
+        LEFT.set(inner.bottom() - f.alloc(0.0, 0.0).y);
     });
     s.actions.extend(actions);
 }
@@ -144,21 +155,34 @@ fn height(f: &mut Frame, s: &State) -> f32 {
             let l = f.lay_out(m, &Style::body(13.0, subtle()), Some(WIDTH - 2.0 * PAD));
             vec![28.0, l.height, 44.0]
         }
-        _ if x.format == Format::Psd => {
-            let mut v = vec![28.0, 16.0, 44.0, 16.0, 16.0];
+        _ if x.format == Format::Psd && x.files == Files::Usual => {
+            let sm = small_height(f);
+            let mut v = vec![28.0, sm, 44.0, 44.0, sm, sm];
             if note(x).is_some() {
-                v.push(16.0);
+                v.push(sm);
             }
             v.push(44.0);
             v
         }
         _ => {
-            let mut v = vec![28.0, 16.0, 44.0, 16.0, 44.0, 16.0, 44.0, 16.0];
+            let sm = small_height(f);
+            let mut v = vec![28.0, sm, 44.0];
+            if kinds(x).len() > 1 {
+                v.push(44.0);
+            }
+            // the frames, the size, the frame rate (a label and tabs each), the summary
+            v.extend([sm, 44.0, sm, 44.0, sm, 44.0, sm]);
+            if !s.stages.is_empty() {
+                v.extend([sm, 44.0]);
+            }
             if x.can_be_transparent() {
                 v.push(26.0);
             }
+            if matches!(x.format, Format::Gif | Format::Apng) {
+                v.push(26.0);
+            }
             if note(x).is_some() {
-                v.push(16.0);
+                v.push(sm);
             }
             v.push(44.0);
             v
@@ -171,7 +195,7 @@ fn height(f: &mut Frame, s: &State) -> f32 {
 fn note(x: &crate::shell::engine::export::ExportUi) -> Option<&'static str> {
     match &x.videos {
         None => Some("Looking for FFmpeg…"),
-        Some(v) if v.is_empty() => Some("MP4 and WebM need FFmpeg, which isn't installed."),
+        Some(v) if v.is_empty() => Some("MP4, ProRes and WebM need FFmpeg, which isn't installed."),
         Some(v) if !v.contains(&Format::Webm) => Some("This FFmpeg can't write WebM."),
         _ => None,
     }
@@ -184,6 +208,13 @@ fn title(f: &mut Frame, text: &str) {
     f.put_text(&l, r.x, r.y + (r.h - l.height) / 2.0);
 }
 
+/// A one-line [`small`]'s height (16, or the line's own when taller).
+fn small_height(f: &mut Frame) -> f32 {
+    f.lay_out("Ag", &Style::body(13.0, subtle()).weight(600), None)
+        .height
+        .max(16.0)
+}
+
 fn small(f: &mut Frame, text: &str, color: [f32; 4], h: f32) {
     let max = f.remaining().w;
     let l = f.lay_out(text, &Style::body(13.0, color).weight(600), Some(max));
@@ -194,21 +225,39 @@ fn small(f: &mut Frame, text: &str, color: [f32; 4], h: f32) {
 fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     let t = f.theme();
     title(f, "Export");
-    // the format: the ones that can be written here
+    // the format: a kind (video, GIF, APNG, PNG, PSD), then which of it
     small(f, "Format", subtle(), 16.0);
-    let offered: Vec<Format> = FORMATS
-        .into_iter()
-        .filter(|fm| s.export.available(*fm) || s.export.videos.is_none())
-        .collect();
-    let names: Vec<&str> = offered.iter().map(|fm| format_name(*fm)).collect();
-    let mut picked = offered
+    let mut group = GROUPS
         .iter()
-        .position(|fm| *fm == s.export.format)
+        .position(|g| g.1.contains(&s.export.format))
         .unwrap_or(0);
-    if f.tabs("export/format", &names, &mut picked).changed {
-        s.export.format = offered[picked];
+    let names: Vec<&str> = GROUPS.iter().map(|g| g.0).collect();
+    if f.tabs("export/format", &names, &mut group).changed {
+        let x = &mut s.export;
+        // (a video: one this FFmpeg can write, MP4 first)
+        x.format = GROUPS[group]
+            .1
+            .iter()
+            .copied()
+            .find(|fm| x.available(*fm) || x.videos.is_none())
+            .unwrap_or(GROUPS[group].1[0]);
+        x.files = match x.format {
+            Format::Psd => Files::PerFrame,
+            _ => Files::Usual,
+        };
     }
-    if s.export.format == Format::Psd {
+    let ks = kinds(&s.export);
+    if ks.len() > 1 {
+        let names: Vec<&str> = ks.iter().map(|k| k.0).collect();
+        let mut i = ks
+            .iter()
+            .position(|k| (k.1, k.2) == (s.export.format, s.export.files))
+            .unwrap_or(0);
+        if f.tabs("export/kind", &names, &mut i).changed {
+            (s.export.format, s.export.files) = (ks[i].1, ks[i].2);
+        }
+    }
+    if s.export.format == Format::Psd && s.export.files == Files::Usual {
         // the frame showing, at the document's size, with its layers
         small(f, "This frame", subtle(), 16.0);
         small(
@@ -262,7 +311,7 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         s.export.loop_only = tabs[which].2;
     }
     // the layers, by stage (when the layers have stages)
-    if !s.stages.is_empty() && s.export.format != Format::Psd {
+    if !s.stages.is_empty() {
         small(f, "Layers", subtle(), 16.0);
         use crate::shell::engine::export::SHOWS;
         let mut show = s.export.show.min(SHOWS.len() - 1);
@@ -277,7 +326,7 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     if f.tabs("export/size", &names, &mut size).changed {
         s.export.size = size;
     }
-    let video = matches!(s.export.format, Format::Mp4 | Format::Webm);
+    let video = is_video(s.export.format);
     let first_cut = match s.export.scope {
         2 => (0, 0),
         1 => (s.cuts.scene, 0),
@@ -298,9 +347,42 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             b - a + 1
         }
     };
+    // the frame rate: the project's, or another (frames follow time)
+    small(f, "Frame rate", subtle(), 16.0);
+    let rates: Vec<u32> = std::iter::once(0)
+        .chain(FPS_CHOICES.into_iter().filter(|r| *r != s.fps))
+        .collect();
+    let labels: Vec<String> = rates
+        .iter()
+        .map(|r| match r {
+            0 => format!("{} fps", s.fps),
+            r => r.to_string(),
+        })
+        .collect();
+    let refs: Vec<&str> = labels.iter().map(|l| l.as_str()).collect();
+    let mut ri = rates.iter().position(|r| *r == s.export.fps).unwrap_or(0);
+    if f.tabs("export/fps", &refs, &mut ri).changed {
+        s.export.fps = rates[ri];
+    }
+    let fps = if s.export.fps > 0 {
+        s.export.fps
+    } else {
+        s.fps
+    };
+    // (another rate: each cut resampled on its own, as the export does)
+    let n = if fps == s.fps {
+        n
+    } else {
+        crate::shell::engine::export::frame_count(s)
+    };
+    let files = match (s.export.format, s.export.files) {
+        (Format::Psd, _) => " · a Photoshop file a frame",
+        (Format::Png, Files::PerLayer) => " · a sequence a layer",
+        _ => "",
+    };
     small(
         f,
-        &format!("{w} × {h} · {} fps · {n} frames", s.fps),
+        &format!("{w} × {h} · {fps} fps · {n} frames{files}"),
         t.ink,
         16.0,
     );
@@ -310,6 +392,14 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             .changed
         {
             s.export.transparent = on;
+        }
+    }
+    if matches!(s.export.format, Format::Gif | Format::Apng) {
+        let mut once = s.export.once;
+        if f.toggle("export/once", "Play once (don't loop)", &mut once)
+            .changed
+        {
+            s.export.once = once;
         }
     }
     if let Some(n) = note(&s.export) {
@@ -405,10 +495,110 @@ fn failed(f: &mut Frame, m: &str, actions: &mut Vec<Action>) {
     });
 }
 
+/// The dialog's kinds of format, and the formats of each.
+const GROUPS: [(&str, &[Format]); 5] = [
+    ("Video", &[Format::Mp4, Format::Prores, Format::Webm]),
+    ("GIF", &[Format::Gif]),
+    ("APNG", &[Format::Apng]),
+    ("PNG", &[Format::Png]),
+    ("PSD", &[Format::Psd]),
+];
+
+/// Which of the picked kind: (its name, format, files); one for a kind with no choice.
+fn kinds(x: &crate::shell::engine::export::ExportUi) -> Vec<(&'static str, Format, Files)> {
+    match x.format {
+        Format::Mp4 | Format::Prores | Format::Webm => [Format::Mp4, Format::Prores, Format::Webm]
+            .into_iter()
+            .filter(|fm| x.available(*fm) || x.videos.is_none())
+            .map(|fm| (format_name(fm), fm, Files::Usual))
+            .collect(),
+        Format::Png => vec![
+            ("Sequence", Format::Png, Files::Usual),
+            ("A sequence a layer", Format::Png, Files::PerLayer),
+        ],
+        Format::Psd => vec![
+            ("Every frame", Format::Psd, Files::PerFrame),
+            ("This frame", Format::Psd, Files::Usual),
+        ],
+        f => vec![(format_name(f), f, Files::Usual)],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::state::Workspace;
+
+    /// The card is as tall as what it draws, whatever the format, the kinds of it, the
+    /// stages, the frame rate and FFmpeg.
+    #[test]
+    fn the_cards_height_fits_what_it_draws() {
+        use krayumi_gpu::{Error, Gpu, Renderer2d};
+        let gpu = match Gpu::new() {
+            Ok(g) => g,
+            Err(e @ (Error::NoLoader(_) | Error::NoDevice(_))) => {
+                eprintln!("skipped: {e}");
+                return;
+            }
+            Err(e) => panic!("{e}"),
+        };
+        let mut r = Renderer2d::new(&gpu).unwrap();
+        let mut ui = krayumi_ui::ui::Ui::new(1.0);
+        ui.text.wait_for_fonts();
+        let mut left = |s: &mut State| -> f32 {
+            LEFT.set(f32::NAN);
+            for _ in 0..3 {
+                ui.pass(&mut r, 1440.0, 900.0, |f| {
+                    crate::shell::build(f, s, 1440.0, 900.0);
+                });
+                s.actions.clear();
+            }
+            LEFT.get()
+        };
+        let base = || {
+            let mut s = State::demo();
+            s.workspace = Workspace::Animate;
+            s.export.open = true;
+            s.export.videos = Some(vec![Format::Mp4, Format::Prores, Format::Webm]);
+            s
+        };
+        let mut cases: Vec<(&str, State)> = vec![("mp4", base())];
+        for (name, format, files, videos) in [
+            ("prores", Format::Prores, Files::Usual, None),
+            ("gif", Format::Gif, Files::Usual, None),
+            ("apng", Format::Apng, Files::Usual, None),
+            ("png", Format::Png, Files::Usual, None),
+            ("png layers", Format::Png, Files::PerLayer, None),
+            ("psd each", Format::Psd, Files::PerFrame, None),
+            ("psd one", Format::Psd, Files::Usual, None),
+            ("no ffmpeg", Format::Gif, Files::Usual, Some(Vec::new())),
+            (
+                "mp4 only",
+                Format::Mp4,
+                Files::Usual,
+                Some(vec![Format::Mp4]),
+            ),
+        ] {
+            let mut s = base();
+            (s.export.format, s.export.files) = (format, files);
+            if let Some(v) = videos {
+                s.export.videos = Some(v);
+            }
+            cases.push((name, s));
+        }
+        let mut s = base();
+        s.export.format = Format::Webm;
+        s.export.transparent = true;
+        s.stages.insert(s.sheet.tracks[0].layer, "rough".into());
+        s.export.fps = 12;
+        cases.push(("webm, stages, 12 fps", s));
+        for (name, mut s) in cases {
+            let got = left(&mut s);
+            eprintln!("{name}: {got} left");
+            // (what the column has after its last row's gap: the card's 2 spare pixels)
+            assert!((got - (2.0 - GAP)).abs() < 0.5, "{name}: {got} left");
+        }
+    }
 
     /// The dialog in each of its states, drawn off-screen (no window): `PP_SHOTS` = where.
     #[test]

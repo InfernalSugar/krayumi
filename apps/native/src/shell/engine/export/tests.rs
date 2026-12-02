@@ -849,3 +849,433 @@ fn exports_by_stage() {
     assert_ne!(rough, clean);
     let _ = std::fs::remove_dir_all(d);
 }
+
+/// Ticks until a file-a-time export is over (or `limit` passes).
+fn run_each(e: &mut Engine, s: &mut State, limit: Duration) {
+    let t = Instant::now();
+    while e.exporter.each.is_some() && t.elapsed() < limit {
+        e.tick(s, Instant::now());
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(
+        e.exporter.each.is_none(),
+        "the export finished in {limit:?}"
+    );
+}
+
+fn names_in(d: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(d)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn another_frame_rate_resamples_each_cut_by_time() {
+    let plain = |c: usize, n: u32| -> Vec<cuts::OutFrame> {
+        (0..n).map(|f| cuts::OutFrame::plain((0, c, f))).collect()
+    };
+    let mut out = plain(0, 24);
+    out.extend(plain(1, 12));
+    // 24 → 12: every other frame, each cut on its own
+    let half = resampled(&out, 24, 12);
+    assert_eq!(half.len(), 18);
+    assert_eq!(half[1].src, (0, 0, 2));
+    assert_eq!(
+        half[12].src,
+        (0, 1, 0),
+        "the second cut starts on its first frame"
+    );
+    // 12 → 30: frames repeated, 2.5 a frame
+    let up = resampled(&plain(0, 12), 12, 30);
+    assert_eq!(up.len(), 30);
+    assert_eq!(up[29].src, (0, 0, 11));
+    assert_eq!(resampled(&out, 24, 0).len(), 36, "0: as it is");
+}
+
+#[test]
+fn credits_say_the_app_the_author_and_when() {
+    let mut s = State::demo();
+    s.settings.share_name = "Ana".into();
+    let c = credits(&s);
+    assert!(c[0].1.starts_with("Krayumi "), "{c:?}");
+    assert!(c.iter().any(|(k, v)| k == "Author" && v == "Ana"));
+    assert!(c.iter().any(|(k, _)| k == "Creation Time"));
+    s.settings.export_credits = false;
+    assert!(credits(&s).is_empty(), "off: nothing");
+    // Settings' quality and format
+    s.settings.export_quality = "small".into();
+    assert_eq!(quality(&s), krayumi_export::Quality::Small);
+    for k in [
+        "mp4", "prores", "webm", "gif", "apng", "png", "psd", "layers",
+    ] {
+        let (f, files) = format_of_key(k);
+        assert_eq!(format_key(f, files), k);
+    }
+}
+
+#[test]
+fn a_photoshop_file_for_each_frame() {
+    let (mut e, mut s) = demo();
+    let d = tmp("psd-each");
+    s.sheet.loop_range = Some((4, 7));
+    s.export.loop_only = true;
+    s.export.format = Format::Psd;
+    s.export.files = Files::PerFrame;
+    s.export.size = 1;
+    start(&mut e, &mut s, d.join("walk.psd"));
+    assert_eq!(s.export_progress, Some((0, 4)));
+    run_each(&mut e, &mut s, Duration::from_secs(120));
+    let Status::Done(last) = &s.export.status else {
+        panic!("{:?}", s.export.status)
+    };
+    assert!(last.ends_with("walk_0004.psd"), "{last:?}");
+    assert_eq!(
+        names_in(&d),
+        [
+            "walk_0001.psd",
+            "walk_0002.psd",
+            "walk_0003.psd",
+            "walk_0004.psd"
+        ]
+    );
+    let (w, h) = out_size(1, e.painter.width(), e.painter.height(), false);
+    for n in names_in(&d) {
+        let b = std::fs::read(d.join(&n)).unwrap();
+        assert_eq!(&b[..4], b"8BPS", "{n}");
+        let be32 = |at: usize| u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+        assert_eq!((be32(18), be32(14)), (w, h), "{n}: the export's size");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_png_sequence_for_each_layer_at_another_frame_rate() {
+    let (mut e, mut s) = demo();
+    let d = tmp("png-layers");
+    let fps = s.fps;
+    s.sheet.loop_range = Some((0, fps - 1));
+    s.export.loop_only = true;
+    s.export.format = Format::Png;
+    s.export.files = Files::PerLayer;
+    s.export.fps = fps / 2;
+    start(&mut e, &mut s, d.join("walk.png"));
+    let half = fps / 2;
+    assert_eq!(s.export_progress, Some((0, half)));
+    run_each(&mut e, &mut s, Duration::from_secs(120));
+    assert!(
+        matches!(s.export.status, Status::Done(_)),
+        "{:?}",
+        s.export.status
+    );
+    // each layer with something drawn: its own numbered sequence, the export's size
+    let names = names_in(&d);
+    let layers: Vec<String> = e
+        .painter
+        .layers()
+        .iter()
+        .filter(|l| l.props.adjust.is_none())
+        .map(|l| l.props.name.clone())
+        .filter(|n| names.iter().any(|f| f.starts_with(&format!("walk_{n}_"))))
+        .collect();
+    assert!(!layers.is_empty(), "{names:?}");
+    assert_eq!(names.len(), layers.len() * half as usize, "{names:?}");
+    let (w, h, px) = read_png(&d.join(format!("walk_{}_0001.png", layers[0])));
+    assert_eq!((w, h), (e.painter.width(), e.painter.height()));
+    assert!(px.chunks(4).any(|p| p[3] > 0), "something drawn");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// Cancelled half way: the writer's thread stops, the dialog is back, and every file left
+/// is a whole one (no half-written file).
+#[test]
+fn a_file_a_time_export_cancelled_half_way() {
+    let (mut e, mut s) = demo();
+    let d = tmp("each-cancel");
+    s.export.format = Format::Psd;
+    s.export.files = Files::PerFrame;
+    s.export.size = 1;
+    start(&mut e, &mut s, d.join("walk.psd"));
+    let total = s.frames;
+    assert_eq!(s.export_progress.map(|p| p.1), Some(total));
+    // once the first file is written
+    let t = Instant::now();
+    while e
+        .exporter
+        .each
+        .as_ref()
+        .is_some_and(|r| r.written.load(Ordering::Relaxed) == 0)
+        && t.elapsed() < Duration::from_secs(60)
+    {
+        e.tick(&mut s, Instant::now());
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(
+        e.exporter.each.is_some(),
+        "still going after the first file"
+    );
+    assert!(e.apply(&mut s, &Action::Other(ops::CANCEL.into())));
+    run_each(&mut e, &mut s, Duration::from_secs(60));
+    assert_eq!(
+        s.export.status,
+        Status::Idle,
+        "cancelled: the settings again"
+    );
+    assert_eq!(s.export_progress, None);
+    let names = names_in(&d);
+    assert!(
+        !names.is_empty() && (names.len() as u32) < total,
+        "stopped part way: {names:?}"
+    );
+    let (w, h) = out_size(1, e.painter.width(), e.painter.height(), false);
+    for n in &names {
+        let b = std::fs::read(d.join(n)).unwrap();
+        assert_eq!(&b[..4], b"8BPS", "{n}");
+        // (the flattened picture at the end: RLE rows or raw, either way the whole size)
+        let be32 = |at: usize| u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+        assert_eq!((be32(18), be32(14)), (w, h), "{n}");
+        assert!(
+            b.len() > (w * h) as usize / 64,
+            "{n}: whole ({} bytes)",
+            b.len()
+        );
+    }
+    // the next export goes as usual
+    s.sheet.loop_range = Some((0, 0));
+    s.export.loop_only = true;
+    let d2 = tmp("each-cancel-again");
+    start(&mut e, &mut s, d2.join("walk.psd"));
+    run_each(&mut e, &mut s, Duration::from_secs(60));
+    assert!(
+        matches!(s.export.status, Status::Done(_)),
+        "{:?}",
+        s.export.status
+    );
+    assert_eq!(names_in(&d2), ["walk_0001.psd"]);
+    let _ = std::fs::remove_dir_all(d);
+    let _ = std::fs::remove_dir_all(d2);
+}
+
+/// A sequence a layer through the cut's camera, with drawings put away compressed out of
+/// the painter: each file is the layer's drawing on that frame, framed as the other exports
+/// frame it.
+#[test]
+fn a_sequence_a_layer_through_a_camera_with_drawings_put_away() {
+    use crate::shell::engine::frames::store;
+    let (mut e, mut s) = demo();
+    let (dw, dh) = (e.painter.width(), e.painter.height());
+    let cam = cuts::Camera {
+        x: (dw / 5) as f64,
+        y: (dh / 6) as f64,
+        w: (dw / 2) as f64,
+        h: (dh / 2) as f64,
+    };
+    let (si, ci) = (s.cuts.scene, s.cuts.cut);
+    s.cuts.edit()[si].cuts[ci].camera = Some(cam);
+    let (a, b) = (2, 5);
+    s.sheet.loop_range = Some((a, b));
+    s.export.loop_only = true;
+    // every drawing not showing now: put away, compressed
+    let showing: Vec<u32> = s
+        .sheet
+        .tracks
+        .iter()
+        .map(|t| t.drawing_at(s.frame))
+        .collect();
+    let mut away = 0;
+    for f in a..=b {
+        for t in &s.sheet.tracks {
+            let dr = t.drawing_at(f);
+            if dr == 0 || showing.contains(&dr) || !e.painter.has_drawing(dr) {
+                continue;
+            }
+            if let Some(tiles) = e.painter.take_drawing(dr) {
+                e.frames
+                    .store
+                    .drawings
+                    .insert(dr, std::sync::Arc::new(store::Store::pack(tiles)));
+                away += 1;
+            }
+        }
+    }
+    assert!(away > 0, "some drawings put away");
+    s.export.format = Format::Png;
+    s.export.files = Files::PerLayer;
+    let d = tmp("layers-cam");
+    start(&mut e, &mut s, d.join("walk.png"));
+    run_each(&mut e, &mut s, Duration::from_secs(120));
+    assert!(
+        matches!(s.export.status, Status::Done(_)),
+        "{:?}",
+        s.export.status
+    );
+    let cam = cuts::camera_of(&s, s.cuts.scene, s.cuts.cut);
+    let out = out_size(0, cam.w as u32, cam.h as u32, false);
+    let names = names_in(&d);
+    let mut checked = 0;
+    for (i, t) in s.sheet.tracks.clone().iter().enumerate() {
+        if t.kind != 'C' || s.layers[i].adjust {
+            continue;
+        }
+        let name = &s.layers[i].name;
+        for f in a..=b {
+            let file = format!("walk_{name}_{:04}.png", f - a + 1);
+            if !names.contains(&file) {
+                continue;
+            }
+            let (w, h, px) = read_png(&d.join(&file));
+            assert_eq!((w, h), out, "{file}");
+            let dr = t.drawing_at(f);
+            let want = if dr == 0 {
+                vec![0; (w * h * 4) as usize]
+            } else {
+                let rgba = e.drawing_rgba(dr);
+                worker::framed_frame(&rgba, (dw, dh), 1, [cam.x, cam.y, cam.w, cam.h], out, true)
+            };
+            let worst = px
+                .iter()
+                .zip(&want)
+                .map(|(p, q)| p.abs_diff(*q))
+                .max()
+                .unwrap_or(0);
+            assert!(worst <= 1, "{file}: off by {worst}");
+            if dr != 0 && want.chunks(4).any(|p| p[3] > 0) {
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 0, "drawn frames compared: {names:?}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// Files written one at a time have no transitions between cuts (as the current app's):
+/// each output frame is its own cut's.
+#[test]
+fn a_file_a_time_has_no_transitions() {
+    let (mut e, mut s) = demo();
+    let op = format!(
+        "{}{} {} {}",
+        cuts::ops::PREFIX,
+        cuts::ops::DUPLICATE,
+        s.cuts.scene,
+        s.cuts.cut
+    );
+    e.apply(&mut s, &Action::Other(op));
+    e.tick(&mut s, Instant::now());
+    let si = s.cuts.scene;
+    assert!(s.cuts.scenes[si].cuts.len() >= 2, "two cuts");
+    s.cuts.edit()[si].cuts[0].transition = Some("dissolve".into());
+    s.export.scope = 1;
+    s.export.format = Format::Mp4;
+    let film = out_frames_of(&s, false);
+    assert!(film.iter().any(|o| o.over.is_some()), "a video dissolves");
+    let plain = out_frames_of(&s, true);
+    assert_eq!(plain.len(), film.len());
+    assert!(plain.iter().all(|o| o.over.is_none() && o.dim.is_none()));
+    let len0 = cuts::scene_cuts(&s, si)[0].3 as usize + 1;
+    assert_eq!(
+        plain[len0].src,
+        (si, 1, 0),
+        "the second cut from its first frame"
+    );
+    // the dialog's count: as the export's, at another rate too
+    s.export.format = Format::Psd;
+    s.export.files = Files::PerFrame;
+    assert_eq!(frame_count(&s), film.len() as u32);
+    s.export.fps = s.fps * 2;
+    assert_eq!(
+        frame_count(&s),
+        resampled(&plain, s.fps, s.fps * 2).len() as u32
+    );
+}
+
+/// Animated PNG and GIF played once: the frames, the loop count, the credits; ProRes and
+/// WebM keep transparency (RGBA to FFmpeg, an alpha channel in the file). Videos skip
+/// without FFmpeg (or its encoder).
+#[test]
+fn apng_gif_once_and_transparent_videos() {
+    let (mut e, mut s) = demo();
+    let d = tmp("apng-alpha");
+    s.sheet.loop_range = Some((0, 3));
+    s.export.loop_only = true;
+    s.export.size = 1;
+    s.export.transparent = true;
+    s.export.once = true;
+    s.settings.share_name = "Ana".into();
+    // APNG: 4 frames, played once, transparent, the credits in its text
+    s.export.format = Format::Apng;
+    assert!(s.export.can_be_transparent());
+    start(&mut e, &mut s, d.join("cut.png"));
+    run_out(&mut e, &mut s, Duration::from_secs(120));
+    let Status::Done(p) = s.export.status.clone() else {
+        panic!("{:?}", s.export.status)
+    };
+    let dec = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&p).unwrap()));
+    let r = dec.read_info().unwrap();
+    let info = r.info();
+    let ac = info.animation_control.expect("an animated PNG");
+    assert_eq!(ac.num_plays, 1, "played once");
+    assert!(
+        ac.num_frames >= 1 && ac.num_frames <= 4,
+        "{}",
+        ac.num_frames
+    );
+    assert!(
+        info.uncompressed_latin1_text
+            .iter()
+            .any(|t| t.keyword == "Author" && t.text == "Ana")
+            || info.utf8_text.iter().any(|t| t.keyword == "Author"),
+        "the credits"
+    );
+    // GIF, once: no looping
+    s.export.format = Format::Gif;
+    start(&mut e, &mut s, d.join("cut.gif"));
+    run_out(&mut e, &mut s, Duration::from_secs(120));
+    let Status::Done(p) = s.export.status.clone() else {
+        panic!("{:?}", s.export.status)
+    };
+    let mut dec = gif::DecodeOptions::new()
+        .read_info(std::fs::File::open(&p).unwrap())
+        .unwrap();
+    while dec.read_next_frame().unwrap().is_some() {}
+    assert_ne!(dec.repeat(), gif::Repeat::Infinite, "played once");
+    // videos with an alpha channel
+    let Some(ff) = krayumi_export::find_ffmpeg() else {
+        let _ = std::fs::remove_dir_all(d);
+        return;
+    };
+    let can = krayumi_export::video_formats(&ff);
+    let probe = ff.with_file_name("ffprobe");
+    for (format, name) in [(Format::Prores, "cut.mov"), (Format::Webm, "cut.webm")] {
+        if !can.contains(&format) {
+            eprintln!("skipped {format:?}: this FFmpeg can't");
+            continue;
+        }
+        s.export.format = format;
+        s.export.videos = Some(can.clone());
+        start(&mut e, &mut s, d.join(name));
+        run_out(&mut e, &mut s, Duration::from_secs(120));
+        let Status::Done(p) = s.export.status.clone() else {
+            panic!("{format:?}: {:?}", s.export.status)
+        };
+        if !probe.exists() {
+            continue;
+        }
+        let o = std::process::Command::new(&probe)
+            .args(["-v", "error", "-show_streams", "-select_streams", "v:0"])
+            .arg(&p)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&o.stdout).to_lowercase();
+        let alpha = match format {
+            // ProRes 4444 with alpha: a yuva pixel format
+            Format::Prores => text.contains("pix_fmt=yuva"),
+            // VP8/VP9 keep alpha beside the picture, tagged
+            _ => text.contains("alpha_mode=1"),
+        };
+        assert!(alpha, "{format:?} keeps an alpha channel: {text}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}

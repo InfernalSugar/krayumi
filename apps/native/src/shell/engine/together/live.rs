@@ -82,6 +82,18 @@ impl LiveOut {
         }
     }
 
+    /// The stroke so far dropped and begun again, in the same style (a stroke snapped to a
+    /// shape: the hand-drawn one goes, the shape is drawn in its place).
+    pub fn restart(&mut self) {
+        if !self.on {
+            return;
+        }
+        self.end(true);
+        if let Some(st) = self.style.clone() {
+            self.begin(st);
+        }
+    }
+
     /// Points gathered and not gone yet.
     pub fn has_points(&self) -> bool {
         !self.pts.is_empty()
@@ -448,5 +460,49 @@ mod tests {
         assert!(!live.drawing("them"));
         assert!(live.tiles_came(&mut p, "them"));
         assert!(p.layer_tiles(l).is_empty(), "replaced by their tiles");
+    }
+
+    /// A stroke snapped to a shape: the hand-drawn one cancelled there, and the shape drawn
+    /// as a new one in the same style (only the shape shows on someone's preview).
+    #[test]
+    fn a_restarted_stroke_cancels_what_went_and_begins_again() {
+        let s = crate::state::State::demo();
+        let mut out = LiveOut {
+            on: true,
+            ..Default::default()
+        };
+        out.begin(style(&s));
+        out.point(20.0, 40.0, 0.8, 4.0);
+        out.point(60.0, 70.0, 0.8, 4.0);
+        out.restart();
+        out.point(20.0, 40.0, 0.8, 8.0);
+        out.point(280.0, 40.0, 0.8, 8.0);
+        out.end(false);
+        let msgs = out.take();
+        let kinds: Vec<(&str, u64)> = msgs
+            .iter()
+            .map(|m| {
+                (
+                    m["live"]["type"].as_str().unwrap(),
+                    m["live"]["k"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("begin", 1),
+                ("points", 1),
+                ("cancel", 1),
+                ("begin", 2),
+                ("points", 2),
+                ("end", 2)
+            ]
+        );
+        assert_eq!(msgs[3]["live"]["style"], msgs[0]["live"]["style"]);
+        // (not sending: nothing)
+        let mut off = LiveOut::default();
+        off.restart();
+        assert!(off.take().is_empty());
     }
 }

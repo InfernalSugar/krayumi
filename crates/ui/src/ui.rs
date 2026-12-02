@@ -20,6 +20,13 @@ use krayumi_gpu::{Quad, Renderer2d};
 use crate::text::{Laid, Style, Text};
 use crate::theme::{Theme, alpha, hex};
 
+/// Whether `b` (x0 y0 x1 y1) lies inside `r`, give or take a pixel and a half (glyphs'
+/// edges).
+fn holds(r: Rect, b: [f32; 4]) -> bool {
+    let e = 1.5;
+    b[0] >= r.x - e && b[1] >= r.y - e && b[2] <= r.right() + e && b[3] <= r.bottom() + e
+}
+
 /// A widget's id, from its name.
 pub type Id = u64;
 
@@ -172,6 +179,17 @@ pub struct Ui {
     escaped: bool,
     editing: Editing,
     values: HashMap<Id, f32>,
+    /// where the open menu's submenu was drawn (logical), for checks
+    sub_shown: Option<Rect>,
+    /// whether the last pass asked for the left-right arrows as the pointer
+    resize_cursor: bool,
+    /// eased values (`Frame::eased`): where each is, when it was last moved, and where it
+    /// was going then
+    eased: HashMap<Id, (f32, Instant, f32)>,
+    /// scrolled lists gliding to where the wheel sent them: when each last moved
+    glides: HashMap<Id, Instant>,
+    /// scrolls glide (off: they jump at once, as checks want)
+    pub smooth_scroll: bool,
     open: Option<Open>,
     /// where overlays were in the last pass: the pointer is theirs there
     blocking: Vec<Rect>,
@@ -188,6 +206,10 @@ pub struct Ui {
     pub fonts_joined: Option<Instant>,
     /// the little notes that show when the pointer rests on a button (off: none show)
     pub tooltips: bool,
+    /// checks (on: what a pop-up, a menu or an overlay draws outside itself is noted in
+    /// `spills`)
+    pub spill_check: bool,
+    pub spills: Vec<String>,
 }
 
 impl Default for Ui {
@@ -210,6 +232,11 @@ impl Ui {
             escaped: false,
             editing: Editing::default(),
             values: HashMap::new(),
+            sub_shown: None,
+            resize_cursor: false,
+            eased: HashMap::new(),
+            glides: HashMap::new(),
+            smooth_scroll: true,
             open: None,
             blocking: Vec::new(),
             hover: None,
@@ -221,6 +248,8 @@ impl Ui {
             now: Instant::now(),
             fonts_joined: None,
             tooltips: true,
+            spill_check: false,
+            spills: Vec::new(),
         }
     }
 
@@ -281,6 +310,11 @@ impl Ui {
 
     /// Is (x, y) (logical) on something drawn above everything in the last pass (a card
     /// over the canvas): the pointer there is the interface's.
+    /// Where overlays were in the last pass (logical), for checks.
+    pub fn overlay_rects(&self) -> &[Rect] {
+        &self.blocking
+    }
+
     pub fn over_overlay(&self, x: f32, y: f32) -> bool {
         self.blocking.iter().any(|b| b.contains(x, y))
     }
@@ -339,6 +373,8 @@ impl Ui {
         self.text.new_pass();
         self.now = Instant::now();
         self.next_at = None;
+        // (a submenu shows only while its menu draws it, this pass)
+        self.sub_shown = None;
         // Escape closes what's open
         self.escaped = false;
         if self.keys.iter().any(|k| k.name == "Escape") {
@@ -350,6 +386,7 @@ impl Ui {
             }
         }
         let open_before = self.open;
+        self.resize_cursor = false;
         let mut f = Frame {
             ui: self,
             r,
@@ -375,6 +412,17 @@ impl Ui {
             hovered_any,
             ..
         } = f;
+        if self.spill_check {
+            let sc = self.scale;
+            for q in &overlay {
+                let Some(b) = q.shown_bounds() else { continue };
+                let b = [b[0] / sc, b[1] / sc, b[2] / sc, b[3] / sc];
+                if !blocking.iter().any(|r| holds(*r, b)) {
+                    self.spills
+                        .push(format!("overlay drawn outside every pop-up: {b:?}"));
+                }
+            }
+        }
         quads.extend(overlay);
         // a press outside every overlay closes what was open (and that press reaches nothing)
         let p = self.pointer;
@@ -410,6 +458,17 @@ impl Ui {
     /// though nothing changed (a resize, a new monitor).
     pub fn shown(&self) -> &[Quad] {
         &self.shown
+    }
+
+    /// Whether the last pass asked for the left-right arrows as the pointer.
+    pub fn resize_cursor(&self) -> bool {
+        self.resize_cursor
+    }
+
+    /// Where the open menu's submenu was last drawn (logical px), for checks: its choices
+    /// are 32 tall, 6 in.
+    pub fn submenu_shown(&self) -> Option<Rect> {
+        self.sub_shown
     }
 
     /// When the next pass is due even without input (a tooltip about to show), if ever.
@@ -546,6 +605,11 @@ impl Frame<'_> {
             .iter()
             .position(|k| k.name.eq_ignore_ascii_case(name) && k.shift && k.ctrl && !k.alt);
         i.map(|i| self.ui.keys.remove(i)).is_some()
+    }
+
+    /// The pointer shown as left-right arrows this pass (over a grip dragged sideways).
+    pub fn want_resize_cursor(&mut self) {
+        self.ui.resize_cursor = true;
     }
 
     /// The modifier keys held down now.
@@ -917,6 +981,78 @@ impl Frame<'_> {
         }
     }
 
+    /// A value going to `target` (0 to 1) over `secs`, a step each pass (and passes asked
+    /// for until it's there): for things that open and close. Starts at its target.
+    pub fn eased(&mut self, name: &str, target: f32, secs: f32) -> f32 {
+        let k = id(name);
+        let now = Instant::now();
+        let (v, t, was) = self
+            .ui
+            .eased
+            .get(&k)
+            .copied()
+            .unwrap_or((target, now, target));
+        // (at rest until now: it starts moving now, not from the last pass, which may have
+        // been long ago, and it would have jumped to the end at once)
+        let t = if v == was { now } else { t };
+        let step = if secs <= 0.0 {
+            1.0
+        } else {
+            now.saturating_duration_since(t).as_secs_f32() / secs
+        };
+        let v = if v < target {
+            (v + step).min(target)
+        } else {
+            (v - step).max(target)
+        };
+        self.ui.eased.insert(k, (v, now, target));
+        if v != target {
+            self.again_at(now + std::time::Duration::from_millis(12));
+        }
+        v
+    }
+
+    /// A scrolled list's offset (0 to `max`): the wheel over `area` moves where it's going
+    /// (`free`: the pointer is this list's), and it glides there (about 60 ms), so a notch
+    /// is a smooth move rather than a jump. The offset itself is kept as the value `key`
+    /// (setting it moves the list at once); where it's going as `key`/to.
+    pub fn glide_scroll(&mut self, key: &str, area: Rect, max: f32, free: bool) -> f32 {
+        let to_key = format!("{key}/to");
+        let mut cur = self.value(key, 0.0).clamp(0.0, max);
+        let had_to = self.ui.values.contains_key(&id(&to_key));
+        let mut to = if had_to {
+            self.value(&to_key, cur).clamp(0.0, max)
+        } else {
+            cur
+        };
+        let p = self.ui.pointer;
+        if p.scroll != 0.0 && free && area.contains(p.x, p.y) {
+            to = (to + p.scroll).clamp(0.0, max);
+        }
+        let k = id(key);
+        let now = Instant::now();
+        if !self.ui.smooth_scroll {
+            cur = to;
+        } else if (to - cur).abs() > 0.5 {
+            let last = self.ui.glides.get(&k).copied().unwrap_or(now);
+            // (a glide starting now moves from this pass, not one long ago)
+            let dt = now.saturating_duration_since(last).as_secs_f32().min(0.05);
+            let dt = if dt == 0.0 { 1.0 / 120.0 } else { dt };
+            cur += (to - cur) * (1.0 - (-dt / 0.06).exp());
+            if (to - cur).abs() <= 0.5 {
+                cur = to;
+            } else {
+                self.again_at(now + Duration::from_millis(6));
+            }
+        } else {
+            cur = to;
+        }
+        self.ui.glides.insert(k, now);
+        self.set_value(key, cur);
+        self.set_value(&to_key, to);
+        cur
+    }
+
     /// Asks for another pass at `at` (or sooner, if one was asked for already): work done
     /// elsewhere (pictures drawn off the thread) shows then.
     pub fn again_at(&mut self, at: Instant) {
@@ -987,7 +1123,9 @@ impl Frame<'_> {
         let t = self.ui.theme;
         let was = self.in_overlay;
         self.in_overlay = true;
-        let laid = self.lay_out(text, &Style::body(t.small, t.on_dark).weight(500), None);
+        // (on the ink: its own text colour, so it reads in the dark theme too, where the
+        // ink is light)
+        let laid = self.lay_out(text, &Style::body(t.small, t.on_ink).weight(500), None);
         let (w, hh) = (laid.width + 16.0, laid.height + 10.0);
         let x = anchor.x + (anchor.w - w) / 2.0;
         // under its anchor, or above it where there's no room below
@@ -1061,12 +1199,42 @@ impl Frame<'_> {
 
     /// Segmented tabs; clicking one picks it.
     pub fn tabs(&mut self, name: &str, items: &[&str], picked: &mut usize) -> Response {
+        // (never wider than the room it's in: a pop-up's tabs stay inside it)
+        let room = self.remaining().w;
+        self.tabs_within(
+            name,
+            items,
+            picked,
+            if room >= 60.0 { room } else { f32::MAX },
+        )
+    }
+
+    /// [`Frame::tabs`] at most `max_w` wide: the room round each name shrinks, then the
+    /// type, so they never run past it.
+    pub fn tabs_within(
+        &mut self,
+        name: &str,
+        items: &[&str],
+        picked: &mut usize,
+        max_w: f32,
+    ) -> Response {
         let t = self.ui.theme;
-        let laid: Vec<Laid> = items
-            .iter()
-            .map(|s| self.lay_out(s, &Style::body(t.text, t.ink).weight(600), None))
-            .collect();
-        let widths: Vec<f32> = laid.iter().map(|l| l.width + 32.0).collect();
+        let n = items.len().max(1) as f32;
+        let lay = |f: &mut Self, size: f32| -> Vec<Laid> {
+            items
+                .iter()
+                .map(|s| f.lay_out(s, &Style::body(size, t.ink).weight(600), None))
+                .collect()
+        };
+        let mut laid = lay(self, t.text);
+        let sum = |l: &[Laid]| l.iter().map(|x| x.width).sum::<f32>();
+        let mut pad = ((max_w - 8.0 - sum(&laid)) / n).clamp(12.0, 32.0);
+        if sum(&laid) + pad * n + 8.0 > max_w {
+            let size = (t.text * (max_w - 8.0 - 12.0 * n) / sum(&laid)).clamp(10.0, t.text);
+            laid = lay(self, size);
+            pad = ((max_w - 8.0 - sum(&laid)) / n).clamp(8.0, 32.0);
+        }
+        let widths: Vec<f32> = laid.iter().map(|l| l.width + pad).collect();
         let total: f32 = widths.iter().sum::<f32>() + 8.0;
         let rect = self.alloc(total, t.control_height);
         self.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.line).radius(rect.h / 2.0));
@@ -1285,12 +1453,9 @@ impl Frame<'_> {
         let rect = self.alloc(0.0, h);
         let key = format!("{name}/scroll");
         let max = (content_h - h).max(0.0);
-        let mut off = self.value(&key, 0.0).clamp(0.0, max);
+        let free = self.pointer_free();
         let p = self.ui.pointer;
-        if p.scroll != 0.0 && rect.contains(p.x, p.y) && self.pointer_free() {
-            off = (off + p.scroll).clamp(0.0, max);
-        }
-        self.set_value(&key, off);
+        let off = self.glide_scroll(&key, rect, max, free);
         let (q0, o0) = (self.quads.len(), self.overlay.len());
         let inner = Rect::new(rect.x, rect.y - off, rect.w - 10.0, content_h.max(h));
         // the pointer reaches only what's inside the visible part
@@ -1328,9 +1493,27 @@ impl Frame<'_> {
         self.ui.open.is_some_and(|o| o.id == id(name))
     }
 
+    /// Where the menu or pop-up `name` was opened (logical), if it's open.
+    pub fn open_at(&self, name: &str) -> Option<(f32, f32)> {
+        self.ui
+            .open
+            .filter(|o| o.id == id(name))
+            .map(|o| (o.x, o.y))
+    }
+
+    /// The whole window (logical).
+    pub fn window(&self) -> Rect {
+        self.areas[0].rect
+    }
+
     /// Open the menu or pop-up `name` at (x, y) (logical), closing any other.
     pub fn open(&mut self, name: &str, x: f32, y: f32) {
         self.ui.open = Some(Open { id: id(name), x, y });
+        // (a menu opens with none of its submenus open)
+        self.ui.values.remove(&id(&format!("{name}/sub")));
+        // (and scrolled to its top)
+        self.ui.values.remove(&id(&format!("{name}/scroll")));
+        self.ui.values.remove(&id(&format!("{name}/scroll/to")));
     }
 
     pub fn close(&mut self) {
@@ -1349,7 +1532,10 @@ impl Frame<'_> {
     /// item clicked closes it, and its text is returned.
     pub fn menu(&mut self, name: &str, build: impl FnOnce(&mut Menu)) -> Option<String> {
         let o = self.ui.open.filter(|o| o.id == id(name))?;
-        let mut m = Menu { items: Vec::new() };
+        let mut m = Menu {
+            items: Vec::new(),
+            max_h: None,
+        };
         build(&mut m);
         let t = self.ui.theme;
         let was = self.in_overlay;
@@ -1380,6 +1566,14 @@ impl Frame<'_> {
                     (!hint.is_empty())
                         .then(|| self.lay_out(hint, &Style::body(12.0, t.on_dark_muted), None)),
                 ),
+                Item::Sub { text, hint, .. } => (
+                    self.lay_out(text, &Style::body(13.0, t.on_dark).weight(500), None),
+                    Some(self.lay_out(
+                        &format!("{hint} ›"),
+                        &Style::body(12.0, t.on_dark_muted),
+                        None,
+                    )),
+                ),
                 Item::Sep => (Laid::default(), None),
             })
             .collect();
@@ -1394,13 +1588,20 @@ impl Frame<'_> {
             .iter()
             .map(|it| match it {
                 Item::Head(_) => 26.0,
-                Item::Entry { .. } => 32.0,
+                Item::Entry { .. } | Item::Sub { .. } => 32.0,
                 Item::Sep => 9.0,
             })
             .collect();
-        let h = heights.iter().sum::<f32>() + 2.0 * pad;
-        // inside the window: moved left or up where it would run off
+        let full_h = heights.iter().sum::<f32>() + 2.0 * pad;
         let root = self.areas[0].rect;
+        // (a long one: as tall as it may be, or the window's room; the rest scrolls)
+        let h = full_h
+            .min(m.max_h.unwrap_or(f32::MAX))
+            .min(root.h - 16.0)
+            .max(60.0f32.min(full_h));
+        let scroll_max = (full_h - h).max(0.0);
+        let w = if scroll_max > 0.0 { w + 8.0 } else { w };
+        // inside the window: moved left or up where it would run off
         let x = o.x.min(root.right() - w - 8.0).max(root.x + 8.0);
         let y = o.y.min(root.bottom() - h - 8.0).max(root.y + 8.0);
         let rect = Rect::new(x, y, w, h);
@@ -1415,10 +1616,35 @@ impl Frame<'_> {
                 .radius(16.0)
                 .border(1.0, hex(0x34343C)),
         );
-        let mut y = rect.y + pad;
+        let scroll_key = format!("{name}/scroll");
+        let off = self.glide_scroll(&scroll_key, rect, scroll_max, true);
+        let items_from = self.overlay.len();
+        // (the pointer reaches only the rows in view)
+        let saved_inside = self.ui.pointer.inside;
+        {
+            let p = self.ui.pointer;
+            if scroll_max > 0.0 && !rect.inset(pad).contains(p.x, p.y) {
+                self.ui.pointer.inside = false;
+            }
+        }
+        let mut y = rect.y + pad - off;
         let mut chosen = None;
+        let mut sub_chosen: Option<String> = None;
+        // (the submenu open: the item hovered last, or clicked)
+        let sub_key = format!("{name}/sub");
+        let mut sub_open = self.value(&sub_key, -1.0);
+        let mut sub_at: Option<(usize, Rect)> = None;
         for (i, ((it, (l, hint)), ih)) in m.items.iter().zip(&laid).zip(&heights).enumerate() {
-            let row = Rect::new(rect.x + pad, y, w - 2.0 * pad, *ih);
+            let row = Rect::new(
+                rect.x + pad,
+                y,
+                w - 2.0 * pad - if scroll_max > 0.0 { 8.0 } else { 0.0 },
+                *ih,
+            );
+            if row.bottom() < rect.y || row.y > rect.bottom() {
+                y += ih;
+                continue;
+            }
             match it {
                 Item::Head(_) => self.put_text(l, row.x + 10.0, row.y + 8.0),
                 Item::Sep => self.put(Quad::rect(
@@ -1444,11 +1670,119 @@ impl Frame<'_> {
                     if r.clicked {
                         chosen = Some(i);
                     }
+                    if r.hovered {
+                        sub_open = -1.0;
+                    }
+                }
+                Item::Sub { .. } => {
+                    let r = self.interact(id(&format!("{name}/item/{i}")), row);
+                    if r.hovered || r.clicked {
+                        sub_open = i as f32;
+                    }
+                    if r.hovered || sub_open as i64 == i as i64 {
+                        self.put(Quad::rect(row.x, row.y, row.w, row.h, hex(0x2E2E36)).radius(9.0));
+                    }
+                    self.put_text(l, row.x + 10.0, row.y + (row.h - l.height) / 2.0);
+                    if let Some(hint) = hint {
+                        self.put_text(
+                            hint,
+                            row.right() - 10.0 - hint.width,
+                            row.y + (row.h - hint.height) / 2.0,
+                        );
+                    }
+                    if sub_open as i64 == i as i64 {
+                        sub_at = Some((i, row));
+                    }
                 }
             }
             y += ih;
         }
+        self.ui.pointer.inside = saved_inside;
+        if scroll_max > 0.0 {
+            let sc = self.s();
+            let r = rect.inset(pad);
+            let clip = [r.x * sc, r.y * sc, r.right() * sc, r.bottom() * sc];
+            for q in &mut self.overlay[items_from..] {
+                *q = q.clip(clip);
+            }
+            // the bar
+            let track = h - 2.0 * pad;
+            let bar_h = (track * h / full_h).max(24.0);
+            let by = rect.y + pad + (track - bar_h) * off / scroll_max;
+            self.put(
+                Quad::rect(rect.right() - 9.0, by, 4.0, bar_h, alpha(t.on_dark, 0.35)).radius(2.0),
+            );
+        }
+        self.check_spill(name, rect, items_from, self.blocking.len());
+        // the open item's choices, beside the menu (the other side where there's no room)
+        if let Some((i, row)) = sub_at
+            && let Item::Sub { text, choices, .. } = &m.items[i]
+        {
+            let cl: Vec<(Laid, Option<Laid>)> = choices
+                .iter()
+                .map(|(c, h)| {
+                    (
+                        self.lay_out(c, &Style::body(13.0, t.on_dark).weight(500), None),
+                        (!h.is_empty())
+                            .then(|| self.lay_out(h, &Style::body(12.0, t.on_dark_muted), None)),
+                    )
+                })
+                .collect();
+            let sw = cl
+                .iter()
+                .map(|(a, b)| a.width + b.as_ref().map_or(0.0, |b| b.width + 24.0))
+                .fold(120.0f32, f32::max)
+                + 20.0
+                + 2.0 * pad;
+            let sh = choices.len() as f32 * 32.0 + 2.0 * pad;
+            let sx = if rect.right() + 4.0 + sw <= root.right() - 8.0 {
+                rect.right() + 4.0
+            } else {
+                (rect.x - 4.0 - sw).max(root.x + 8.0)
+            };
+            let sy = (row.y - pad)
+                .min(root.bottom() - sh - 8.0)
+                .max(root.y + 8.0);
+            let sr = Rect::new(sx, sy, sw, sh);
+            self.ui.sub_shown = Some(sr);
+            self.blocking.push(sr);
+            self.put(
+                Quad::rect(sr.x, sr.y + 8.0, sw, sh, alpha(t.ink, 0.18))
+                    .radius(16.0)
+                    .shadow(18.0),
+            );
+            self.put(
+                Quad::rect(sr.x, sr.y, sw, sh, hex(0x1E1E24))
+                    .radius(16.0)
+                    .border(1.0, hex(0x34343C)),
+            );
+            for (k, ((c, _), (l, h))) in choices.iter().zip(&cl).enumerate() {
+                let r = Rect::new(
+                    sr.x + pad,
+                    sr.y + pad + k as f32 * 32.0,
+                    sw - 2.0 * pad,
+                    32.0,
+                );
+                let res = self.interact(id(&format!("{name}/sub/{i}/{k}")), r);
+                if res.hovered {
+                    self.put(Quad::rect(r.x, r.y, r.w, r.h, hex(0x2E2E36)).radius(9.0));
+                }
+                self.put_text(l, r.x + 10.0, r.y + (r.h - l.height) / 2.0);
+                if let Some(h) = h {
+                    self.put_text(h, r.right() - 10.0 - h.width, r.y + (r.h - h.height) / 2.0);
+                }
+                if res.clicked {
+                    sub_chosen = Some(format!("{text} › {c}"));
+                }
+            }
+        }
+        self.set_value(&sub_key, sub_open);
         self.in_overlay = was;
+        if let Some(picked) = sub_chosen {
+            self.set_value(&sub_key, -1.0);
+            self.close();
+            return Some(picked);
+        }
         let i = chosen?;
         self.close();
         match &m.items[i] {
@@ -1462,6 +1796,40 @@ impl Frame<'_> {
 
     /// A pop-up card at `rect` (logical) if `name` is open, with the corners, padding and
     /// border given (a border of 0: none). Its content goes in a column.
+    /// [`Frame::popup_at`] as tall as what `build` puts in it (as the last pass measured it,
+    /// `first_h` until then), kept inside the window: nothing it holds is left outside.
+    #[allow(clippy::too_many_arguments)]
+    pub fn popup_fit(
+        &mut self,
+        name: &str,
+        x: f32,
+        y: f32,
+        w: f32,
+        first_h: f32,
+        radius: f32,
+        pad: f32,
+        border: f32,
+        build: impl FnOnce(&mut Self),
+    ) {
+        let key = format!("{name}/fit");
+        let win = self.areas[0].rect;
+        let h = (self.value(&key, first_h - 2.0 * pad) + 2.0 * pad).min(win.h - 16.0);
+        let y = y.min(win.bottom() - h - 8.0).max(win.y + 8.0);
+        let x = x.min(win.right() - w - 8.0).max(win.x + 8.0);
+        let mut used = None;
+        self.popup_at(name, Rect::new(x, y, w, h), radius, pad, border, |f| {
+            let top = f.alloc(0.0, 0.0).y;
+            build(f);
+            used = Some((f.alloc(0.0, 0.0).y - top).max(40.0));
+        });
+        if let Some(u) = used {
+            if (self.value(&key, u) - u).abs() > 0.5 {
+                self.again_at(Instant::now());
+            }
+            self.set_value(&key, u);
+        }
+    }
+
     pub fn popup_at(
         &mut self,
         name: &str,
@@ -1496,8 +1864,36 @@ impl Frame<'_> {
             card
         });
         let inner = rect.inset(pad);
+        let (from, blocks_from) = (self.overlay.len(), self.blocking.len());
         self.within(inner, Dir::Column, t.gap * 1.5, build);
+        self.check_spill(name, rect, from, blocks_from);
+        if pad >= 12.0 {
+            let mark = self.ui.spills.len();
+            self.check_spill(name, rect.inset(pad * 0.5), from, blocks_from);
+            for m in &mut self.ui.spills[mark..] {
+                m.insert_str(0, "(padding) ");
+            }
+        }
         self.in_overlay = was;
+    }
+
+    /// Checks (with [`Ui::spill_check`]): what was drawn in the overlay since `from` shows
+    /// only inside `rect`, or inside what opened over it since `blocks_from`.
+    fn check_spill(&mut self, name: &str, rect: Rect, from: usize, blocks_from: usize) {
+        if !self.ui.spill_check {
+            return;
+        }
+        let sc = self.s();
+        let nested = &self.blocking[blocks_from.min(self.blocking.len())..];
+        let mut out = Vec::new();
+        for q in &self.overlay[from..] {
+            let Some(b) = q.shown_bounds() else { continue };
+            let b = [b[0] / sc, b[1] / sc, b[2] / sc, b[3] / sc];
+            if !holds(rect, b) && !nested.iter().any(|r| holds(*r, b)) {
+                out.push(format!("{name} {rect:?} draws outside it: {b:?}"));
+            }
+        }
+        self.ui.spills.extend(out);
     }
 
     /// A pop-up card under `anchor` (logical), `w` × `h`, if `name` is open.
@@ -1524,7 +1920,9 @@ impl Frame<'_> {
         );
         self.put(Quad::rect(rect.x, rect.y, w, h, t.card).radius(t.card_radius));
         let inner = rect.inset(t.pad);
+        let (from, blocks_from) = (self.overlay.len(), self.blocking.len());
         self.within(inner, Dir::Column, t.gap * 1.5, build);
+        self.check_spill(name, rect, from, blocks_from);
         self.in_overlay = was;
     }
 
@@ -1540,6 +1938,8 @@ impl Frame<'_> {
 /// A menu's items, added in order.
 pub struct Menu {
     items: Vec<Item>,
+    /// at most this tall (logical); the rest scrolls, with a bar
+    max_h: Option<f32>,
 }
 
 enum Item {
@@ -1549,6 +1949,13 @@ enum Item {
         hint: String,
         danger: bool,
         picked: std::rc::Rc<std::cell::Cell<bool>>,
+    },
+    /// an item that opens its own list beside the menu (hovered or clicked): its choices
+    /// (text, hint); one picked returns "Item › Choice"
+    Sub {
+        text: String,
+        hint: String,
+        choices: Vec<(String, String)>,
     },
     Sep,
 }
@@ -1564,6 +1971,10 @@ impl Picked {
 }
 
 impl Menu {
+    /// At most `h` tall: a longer menu scrolls (the wheel over it), with a bar.
+    pub fn max_height(&mut self, h: f32) {
+        self.max_h = Some(h);
+    }
     pub fn head(&mut self, text: &str) {
         self.items.push(Item::Head(text.into()));
     }
@@ -1581,6 +1992,19 @@ impl Menu {
             picked: p.clone(),
         });
         Picked(p)
+    }
+
+    /// An item whose choices open beside the menu (as a submenu); a choice picked returns
+    /// "`text` › choice". `hint`: the choice now, shown on the item.
+    pub fn sub(&mut self, text: &str, hint: &str, choices: &[(&str, &str)]) {
+        self.items.push(Item::Sub {
+            text: text.into(),
+            hint: hint.into(),
+            choices: choices
+                .iter()
+                .map(|(t, h)| (t.to_string(), h.to_string()))
+                .collect(),
+        });
     }
 
     /// An item that destroys something (Delete…), in red.

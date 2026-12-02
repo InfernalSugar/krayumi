@@ -27,7 +27,8 @@ const H: f32 = 900.0;
 type Boxes = (Option<[f32; 4]>, [f32; 4], [f32; 4], [f32; 4]);
 fn design_regions(w: Workspace) -> Boxes {
     match w {
-        Workspace::Animate => (
+        // (Everything: Animate's room, its timeline included; not in the design)
+        Workspace::Animate | Workspace::Everything => (
             Some([16.0, 84.0, 64.0, 509.0]),
             [92.0, 84.0, 1007.5, 509.0],
             [1111.5, 84.0, 312.5, 509.0],
@@ -74,6 +75,7 @@ fn design_tools(w: Workspace) -> Vec<Tool> {
             Brush, Eraser, Fill, Lasso, Select, Transform, Eyedropper, Text,
         ],
         Workspace::Colour => vec![Fill, Lasso, Eyedropper, Brush, Eraser],
+        Workspace::Everything => krayumi_native::shell::tools::rail_tools(w).to_vec(),
         Workspace::Review => vec![],
     }
 }

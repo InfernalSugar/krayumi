@@ -7,7 +7,7 @@ use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Rect, id};
 
 use crate::shell::engine::files;
-use crate::state::{Action, State, Workspace};
+use crate::state::{Action, State};
 
 // (the theme's colours: light or dark, as Settings says)
 fn disabled() -> [f32; 4] {
@@ -29,10 +29,55 @@ fn tablist() -> [f32; 4] {
     krayumi_ui::theme::current().tablist
 }
 
+/// Tabs' widths to fit `avail`: as they are when they fit; else the longest cut back to one
+/// width (the short ones whole), each at least 44 (unless even that doesn't fit: then all
+/// the same).
+pub(crate) fn fit_widths(natural: &[f32], avail: f32) -> Vec<f32> {
+    if natural.iter().sum::<f32>() <= avail || natural.is_empty() {
+        return natural.to_vec();
+    }
+    let least = 44f32.min(avail / natural.len() as f32);
+    let total = |cap: f32| natural.iter().map(|w| w.min(cap).max(least)).sum::<f32>();
+    let (mut lo, mut hi) = (least, natural.iter().copied().fold(least, f32::max));
+    for _ in 0..40 {
+        let mid = (lo + hi) / 2.0;
+        if total(mid) > avail {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    natural.iter().map(|w| w.min(lo).max(least)).collect()
+}
+
+/// `text` on one line, cut short with "…" to fit `max` wide.
+pub(crate) fn fit(f: &mut Frame, text: &str, style: &Style, max: f32) -> Laid {
+    fit_text(f, text, style, max).1
+}
+
+/// [`fit`], with the text as cut.
+pub(crate) fn fit_text(f: &mut Frame, text: &str, style: &Style, max: f32) -> (String, Laid) {
+    let l = f.lay_out(text, style, None);
+    if l.width <= max {
+        return (text.to_string(), l);
+    }
+    let chars: Vec<char> = text.chars().collect();
+    for n in (1..chars.len()).rev() {
+        let cut: String = chars[..n].iter().collect::<String>().trim_end().to_string() + "…";
+        let l = f.lay_out(&cut, style, None);
+        if l.width <= max {
+            return (cut, l);
+        }
+    }
+    ("…".into(), f.lay_out("…", style, None))
+}
+
+/// The workspace tabs' right-click menu.
+const WORKSPACE_MENU: &str = "header/workspaces";
 /// The mark's pencil, Undo's and Redo's arrows.
 pub const PENCIL: &str = "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z";
-const UNDO: &str = "M9 14 4 9l5-5 M4 9h11a5 5 0 0 1 0 10h-3";
-const REDO: &str = "m15 14 5-5-5-5 M20 9H9a5 5 0 0 0 0 10h3";
+pub(crate) const UNDO: &str = "M9 14 4 9l5-5 M4 9h11a5 5 0 0 1 0 10h-3";
+pub(crate) const REDO: &str = "m15 14 5-5-5-5 M20 9H9a5 5 0 0 0 0 10h3";
 
 const FILE_MENU: &str = "header/file";
 const VIEW_MENU: &str = "header/view";
@@ -86,6 +131,7 @@ pub const VIEW_ITEMS: &[(&str, &str)] = &[
     ("", ""),
     ("Onion skin", "O"),
     ("Rulers", ""),
+    (REFERENCE_SHOWN, "Alt+R"),
     ("", ""),
     (PANEL_SHOWN, ""),
     (TIMELINE_SHOWN, ""),
@@ -93,6 +139,11 @@ pub const VIEW_ITEMS: &[(&str, &str)] = &[
     ("Full screen", "F11"),
 ];
 
+/// How many recent files the File menu lists.
+pub const RECENT_IN_MENU: usize = 3;
+
+/// View's switch for the reference pictures (in whichever place they show).
+pub const REFERENCE_SHOWN: &str = "Reference pictures";
 /// View's switches for the bars (Settings' layout keeps them).
 pub const PANEL_SHOWN: &str = "Panel";
 pub const TIMELINE_SHOWN: &str = "Timeline";
@@ -110,8 +161,8 @@ pub struct HeaderLayout {
     pub file: Rect,
     pub view: Rect,
     pub tablist: Rect,
-    /// in [`Workspace::ALL`] order
-    pub tabs: [Rect; 4],
+    /// in Settings' order (the four the app comes with first, in [`Workspace::ALL`] order)
+    pub tabs: [Rect; crate::settings::MAX_WORKSPACES],
     pub undo: Rect,
     pub redo: Rect,
     pub together: Rect,
@@ -205,15 +256,38 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     };
     f.put(Quad::rect(l.mark.x, l.mark.y, 44.0, 44.0, coral).radius(14.0));
     f.icon(PENCIL, l.mark.x + 12.0, l.mark.y + 12.0, 20.0, t.on_coral);
-    let title = f.lay_out(
+    // (a long name is cut short with …: File, View, the workspace tabs and the buttons on
+    // the right keep their room)
+    let taken = {
+        let w = |f: &mut Frame, text: &str| f.lay_out(text, &label(t.ink), None).width;
+        let tabs: f32 = s
+            .settings
+            .workspaces
+            .iter()
+            .take(crate::settings::MAX_WORKSPACES)
+            .map(|d| w(f, &d.name) + 32.0 + 4.0)
+            .sum::<f32>()
+            + 8.0;
+        let together = match &s.together.info {
+            Some(i) => format!("Together · {}", i.members.len()),
+            None => "Draw together".to_string(),
+        };
+        let right = 2.0 * (44.0 + 8.0) + w(f, &together) + 32.0 + 8.0 + w(f, "Export") + 36.0;
+        let file_view = w(f, "File") + w(f, "View") + 2.0 * 28.0 + 4.0 + 24.0;
+        56.0 + file_view + tabs + right + 2.0 * 24.0
+    };
+    let title_max = (r.w - taken).clamp(120.0, 360.0);
+    let title = fit(
+        f,
         &s.header.title,
         &Style::display(20.0, t.ink).weight(800),
-        None,
+        title_max,
     );
-    let sub = f.lay_out(
+    let sub = fit(
+        f,
         &s.header.subtitle,
         &Style::body(12.0, subtle()).weight(600),
-        None,
+        title_max,
     );
     let tx = l.mark.right() + 12.0;
     let th = title.height + sub.height;
@@ -265,25 +339,47 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     }
 
     // ---- the workspace tabs, midway between the two (the design's space-between) ----
-    let widths: Vec<f32> = Workspace::ALL
+    // (the workspaces in Settings: the four the app comes with, then the person's own)
+    let defs: Vec<(String, String)> = s
+        .settings
+        .workspaces
         .iter()
-        .map(|w| f.lay_out(w.name(), &label(t.ink), None).width + 32.0)
+        .take(crate::settings::MAX_WORKSPACES)
+        .map(|w| (w.id.clone(), w.name.clone()))
         .collect();
-    let total = widths.iter().sum::<f32>() + 3.0 * 4.0 + 8.0;
+    let room = (l.undo.x - l.view.right() - 24.0).max(120.0);
+    let natural: Vec<f32> = defs
+        .iter()
+        .map(|(_, n)| f.lay_out(n, &label(t.ink), None).width + 32.0)
+        .collect();
+    let gaps = (defs.len().saturating_sub(1)) as f32 * 4.0 + 8.0;
+    let widths = fit_widths(&natural, room - gaps);
+    let total = widths.iter().sum::<f32>() + gaps;
     let free = (l.undo.x - l.view.right() - total).max(0.0);
     l.tablist = Rect::new(l.view.right() + free / 2.0, cy - 24.0, total, 48.0);
     let tl = l.tablist;
     f.put(Quad::rect(tl.x, tl.y, tl.w, tl.h, tablist()).radius(16.0));
+    // a right-click: Customise workspaces…
+    f.context_area(WORKSPACE_MENU, tl);
+    if f.menu(WORKSPACE_MENU, |m| {
+        m.item("Customise workspaces…", "");
+    })
+    .is_some()
+    {
+        s.dialogs.workspaces.open = true;
+    }
     let mut x = tl.x + 4.0;
-    for (i, w) in Workspace::ALL.into_iter().enumerate() {
+    l.tabs = [Rect::default(); crate::settings::MAX_WORKSPACES];
+    for (i, (wid, name)) in defs.iter().enumerate() {
         let tab = Rect::new(x, tl.y + 4.0, widths[i], 40.0);
         l.tabs[i] = tab;
         x += widths[i] + 4.0;
         let res = f.interact(id(&format!("header/tab/{i}")), tab);
         if res.clicked {
-            s.workspace = w;
+            crate::shell::workspaces::switch(s, wid);
         }
-        let (bg, fg) = if s.workspace == w {
+        let current = s.settings.workspace == *wid;
+        let (bg, fg) = if current {
             (t.ink, t.on_ink)
         } else if res.held {
             (alpha(t.card, 0.9), tab_off())
@@ -293,7 +389,8 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             (alpha(t.card, 0.0), tab_off())
         };
         f.put(Quad::rect(tab.x, tab.y, tab.w, tab.h, bg).radius(12.0));
-        let text = f.lay_out(w.name(), &label(fg), None);
+        // (a name too long for its tab is cut short, on one line)
+        let text = fit(f, name, &label(fg), tab.w - 12.0);
         f.put_text(
             &text,
             tab.x + (tab.w - text.width) / 2.0,
@@ -319,7 +416,8 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             if *text == "Open…" && !recent.is_empty() {
                 m.separator();
                 m.head("Recent");
-                for p in &recent {
+                // (the latest three: the start page lists more)
+                for p in recent.iter().take(RECENT_IN_MENU) {
                     let name = p
                         .file_stem()
                         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
@@ -354,6 +452,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     }
     let onion = s.onion;
     let rulers = s.settings.rulers;
+    let reference = s.settings.reference.shown;
     let lay = s.settings.layout;
     let picked = f.menu(VIEW_MENU, |m| {
         for (text, hint) in VIEW_ITEMS {
@@ -363,6 +462,8 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
                 m.item(text, if onion { "✓" } else { "" });
             } else if *text == "Rulers" {
                 m.item(text, if rulers { "✓" } else { "" });
+            } else if *text == REFERENCE_SHOWN {
+                m.item(text, if reference { "✓ Alt+R" } else { "Alt+R" });
             } else if [PANEL_SHOWN, TIMELINE_SHOWN, TOOLS_SHOWN].contains(text) {
                 let on = match *text {
                     PANEL_SHOWN => lay.dock,
@@ -378,6 +479,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     match picked.as_deref() {
         Some("Onion skin") => s.onion = !s.onion,
         Some("Rulers") => s.settings.rulers = !s.settings.rulers,
+        Some(REFERENCE_SHOWN) => crate::shell::refs::toggle(s),
         Some(PANEL_SHOWN) => s.settings.layout.dock = !s.settings.layout.dock,
         Some(TIMELINE_SHOWN) => s.settings.layout.bottom = !s.settings.layout.bottom,
         Some(TOOLS_SHOWN) => s.settings.layout.rail = !s.settings.layout.rail,
@@ -594,6 +696,7 @@ pub(crate) mod harness {
 mod tests {
     use super::harness::Harness;
     use super::*;
+    use crate::state::Workspace;
 
     /// The y of a menu item's middle: the menu opens at `top`; padding 6, items 32 tall,
     /// separators 9 (the toolkit's menu).
@@ -619,7 +722,7 @@ mod tests {
         assert_eq!((l.mark.w, l.mark.h), (44.0, 44.0));
         assert_eq!((l.undo.w, l.undo.h, l.redo.w), (44.0, 44.0, 44.0));
         assert_eq!(l.tablist.h, 48.0);
-        assert!(l.tabs.iter().all(|t| t.h == 40.0));
+        assert!(l.tabs.iter().take(4).all(|t| t.h == 40.0));
         assert!(l.file.right() < l.view.x && l.view.right() < l.tablist.x);
         assert!(l.tablist.right() < l.undo.x && l.undo.right() < l.redo.x);
         assert!(l.redo.right() < l.together.x && l.together.right() < l.export.x);
@@ -638,6 +741,58 @@ mod tests {
             assert_eq!(h.s.workspace, w, "the {} tab picks it", w.name());
         }
         assert!(h.idle());
+    }
+
+    #[test]
+    fn twelve_workspaces_fit_the_header_their_names_cut_short() {
+        let Some(mut h) = Harness::new() else { return };
+        // (the five the app comes with, and seven of one's own)
+        for i in 1..=7 {
+            h.s.settings.workspaces.push(crate::settings::WorkspaceDef {
+                id: format!("own-{i}"),
+                name: format!("A workspace with a long name {i}"),
+                base: "colour".into(),
+                ..Default::default()
+            });
+        }
+        assert_eq!(
+            h.s.settings.workspaces.len(),
+            crate::settings::MAX_WORKSPACES
+        );
+        h.pass();
+        let l = h.s.header.layout;
+        assert!(l.view.right() <= l.tablist.x && l.tablist.right() <= l.undo.x);
+        for (i, t) in l.tabs.iter().enumerate() {
+            assert!(t.w >= 20.0 && t.h == 40.0, "tab {i}: {t:?}");
+            assert!(t.x >= l.tablist.x && t.right() <= l.tablist.right() + 0.5);
+            if i > 0 {
+                assert!(
+                    l.tabs[i - 1].right() <= t.x,
+                    "tabs {} and {i} overlap",
+                    i - 1
+                );
+            }
+        }
+        // each name on one line, inside its tab
+        let mut fits = Vec::new();
+        let names: Vec<String> =
+            h.s.settings
+                .workspaces
+                .iter()
+                .map(|w| w.name.clone())
+                .collect();
+        h.ui.pass(&mut h.r, 400.0, 100.0, |f| {
+            for (i, n) in names.iter().enumerate() {
+                let s = Style::body(14.0, [0.0, 0.0, 0.0, 1.0]).weight(600);
+                let one = f.lay_out("Ag", &s, None).height;
+                let laid = fit(f, n, &s, l.tabs[i].w - 12.0);
+                fits.push((laid.width <= l.tabs[i].w - 12.0, laid.height <= one + 0.5));
+            }
+        });
+        assert!(fits.iter().all(|(w, h)| *w && *h), "{fits:?}");
+        // the last one picked: one's own, in use
+        h.click_in(l.tabs[11]);
+        assert_eq!(h.s.settings.workspace, "own-7");
     }
 
     #[test]

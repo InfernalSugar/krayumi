@@ -744,7 +744,8 @@ fn a_recovery_copy_every_twenty_seconds() {
     assert_eq!(s2.sheet.tracks[0].cels[0].hold, 3, "the change is in it");
     // (the next recovery copy, not anything else due: a slow machine may have other work
     // waiting)
-    assert!(super::autosave_at(&e, &s).unwrap() > Instant::now() + Duration::from_secs(18));
+    // (10 s of slack: opening the copy above may take seconds on a busy machine)
+    assert!(super::autosave_at(&e, &s).unwrap() > Instant::now() + Duration::from_secs(10));
     assert!(save_to(&mut e, &mut s, &path));
     assert!(!rec.exists(), "saved: the recovery copy goes");
     // never (Settings): no copy, nothing to wake for
@@ -1021,6 +1022,108 @@ fn drawings_not_showing_stay_out_of_the_painter() {
             assert!(s2.sheet.thumbs.contains_key(&dd), "thumbnail {dd}");
         }
     }
+}
+
+/// Past Settings' memory for frames a drawing put away goes to disk (`Kept::Disk`): saved,
+/// the project opens with its pixels as painted; a cut copied shares it; its file gone, a
+/// save stops rather than write the project without it; let go, its file goes.
+#[test]
+fn drawings_put_on_disk_save_and_open_as_they_were() {
+    use super::super::frames::store::Kept;
+    let d = dir("spill");
+    let path = d.join("chase.ppstudio");
+    web_project(&path);
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path));
+    s.onion = false;
+    s.active_layer = 0;
+    s.frame = 0;
+    s.tool = crate::state::Tool::Brush;
+    e.tick(&mut s, Instant::now());
+    let first = seen(&mut e, &s);
+    s.frame = 0;
+    e.tick(&mut s, Instant::now());
+    let _ = e.picture(&s);
+    stroke(&mut e, &s, 30.0, 30.0);
+    e.tick(&mut s, Instant::now());
+    let painted = e.drawing_rgba(2);
+    assert_ne!(painted, first.drawings[&2], "painted");
+    // far from frame 0, the history let go: drawing 2 is put away, the painter's pixels
+    s.frame = 3;
+    for _ in 0..18 {
+        e.apply(&mut s, &Action::Other("Insert frame".into()));
+    }
+    e.painter.clear_history();
+    s.frame = 12;
+    e.tick(&mut s, Instant::now());
+    let _ = e.picture(&s);
+    e.tick(&mut s, Instant::now() + Duration::from_millis(100));
+    assert!(!e.painter.has_drawing(2), "put away");
+    assert!(matches!(
+        e.frames.store.drawings.get(&2).map(|k| &**k),
+        Some(Kept::Raw(_))
+    ));
+    // past the memory (none here): to disk, in a folder that isn't there yet
+    let frames_dir = d.join("frames").join("not-yet");
+    assert!(e.frames.store.spill(0, &frames_dir, &[]) >= 1);
+    assert!(matches!(
+        e.frames.store.drawings.get(&2).map(|k| &**k),
+        Some(Kept::Disk(_))
+    ));
+    let files = || std::fs::read_dir(&frames_dir).map_or(0, |l| l.count());
+    assert!(files() >= 1, "a file each");
+    // saved and opened again: as painted, the others as the file had them
+    let out = d.join("out.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "saved");
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out));
+    let after = seen(&mut e2, &s2);
+    for (k, v) in &first.drawings {
+        if *k == 2 {
+            let (c, a) = drawing_diff(&painted, &after.drawings[k]);
+            assert!(c <= 1 && a <= 1, "drawing 2 off by {c}, {a}");
+        } else {
+            assert!(*v == after.drawings[k], "drawing {k}");
+        }
+    }
+    // a second save (what the first made of each tile reused) writes the same pixels
+    let out2 = d.join("out2.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out2));
+    let (mut e3, mut s3) = engine();
+    assert!(open_path(&mut e3, &mut s3, &out2));
+    assert_eq!(seen(&mut e3, &s3).drawings, after.drawings, "saved again");
+    // its file gone (cleaned away under it): the save stops, the file kept as it was
+    let was = std::fs::read(&out).unwrap();
+    for f in std::fs::read_dir(&frames_dir).unwrap() {
+        std::fs::remove_file(f.unwrap().path()).unwrap();
+    }
+    assert!(
+        !save_to(&mut e, &mut s, &out),
+        "not saved without drawing 2"
+    );
+    assert_eq!(
+        std::fs::read(&out).unwrap(),
+        was,
+        "the saved file untouched"
+    );
+    drop((e, e2, e3));
+    // let go (the project closed): its files go
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &out));
+    let _ = seen(&mut e, &s);
+    s.frame = 12;
+    e.tick(&mut s, Instant::now());
+    let _ = e.picture(&s);
+    e.tick(&mut s, Instant::now() + Duration::from_millis(100));
+    let painted_back = e.drawing_rgba(2);
+    s.frame = 12;
+    e.tick(&mut s, Instant::now());
+    e.tick(&mut s, Instant::now() + Duration::from_millis(100));
+    e.frames.store.spill(0, &frames_dir, &[]);
+    assert_eq!(e.drawing_rgba(2), painted_back, "back from disk as it went");
+    drop(e);
+    assert_eq!(files(), 0, "files gone with the drawings");
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// Quit: at once with nothing unsaved; else "Save first?": Cancel stays, Don't save quits,

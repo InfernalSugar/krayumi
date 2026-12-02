@@ -7,6 +7,7 @@
 pub mod adjust_ui;
 pub mod brushes_ui;
 pub mod canvas;
+pub mod compose_ui;
 pub mod creator;
 pub mod dialog;
 pub mod dialogs;
@@ -21,7 +22,10 @@ pub mod layout;
 pub mod lipsync_ui;
 pub mod palettes;
 pub mod panel;
+pub mod pentest_ui;
+pub mod player_ui;
 pub mod refs;
+pub mod ring;
 pub mod scenes_ui;
 #[cfg(test)]
 mod screens_tests;
@@ -34,6 +38,7 @@ pub mod tools;
 pub mod touch;
 pub mod update_ui;
 pub mod view;
+pub mod workspaces;
 
 use krayumi_gpu::{Canvas, Compositor, FrameImage, Gpu, Renderer2d};
 use krayumi_ui::ui::{Frame, Rect, Ui};
@@ -59,7 +64,7 @@ fn edges(f: &mut Frame, r: &layout::Regions, s: &mut State) {
         };
         zones.push((0u8, Rect::new(x, r.panel.y, layout::GAP, r.panel.h)));
     }
-    if r.strip.h > 0.0 && s.workspace == crate::state::Workspace::Animate {
+    if r.strip.h > 0.0 && s.workspace.has_timeline() {
         zones.push((
             1u8,
             Rect::new(r.strip.x, r.strip.y - layout::GAP, r.strip.w, layout::GAP),
@@ -127,6 +132,7 @@ fn edges(f: &mut Frame, r: &layout::Regions, s: &mut State) {
 /// canvas's rectangle (logical pixels) inside its card.
 pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, Rect) {
     let win = Rect::new(0.0, 0.0, width, height);
+    s.canvas_ui.clear();
     if s.home.shown {
         // the start page instead of the studio (the project stays open behind it)
         home::build(f, win, s);
@@ -135,6 +141,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         update_ui::card(f, win, s);
         return (f.mark(), Rect::default());
     }
+    // the workspace in use: its layout, tab and tools
+    workspaces::sync(s);
     let r = layout::regions_with(
         width,
         height,
@@ -145,6 +153,22 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     header::build(f, r.header, s);
     if let Some(tr) = r.tools {
         tools::build(f, tr, s);
+    }
+    // (where a pen on the reference draws: the viewer says, if it shows this pass)
+    s.tooling.refs.pen_area = None;
+    #[cfg(test)]
+    s.panel.hits.retain(|(n, _)| !n.starts_with("refs/side/"));
+    s.tooling.refs.showing = false;
+    refs::alt_r(f, s);
+    // the reference beside the canvas takes part of its area
+    let whole_canvas = r.canvas;
+    let (canvas_area, side) = refs::split_canvas(r.canvas, s);
+    let r = layout::Regions {
+        canvas: canvas_area,
+        ..r
+    };
+    if let Some(sr) = side {
+        refs::side(f, sr, whole_canvas, s);
     }
     // the canvas's card; the drawing goes in front of it, the rest in front of the drawing
     let canvas = canvas::card(f, r.canvas, s);
@@ -168,6 +192,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         strips::build(f, r.strip, s);
     }
     edges(f, &r, s);
+    refs::float_window(f, win, s);
     export_ui::build(f, s);
     lipsync_ui::build(f, win, s);
     film_ui::build(f, win, s);
@@ -568,20 +593,26 @@ fn upload_picture(
             }
         }
         *canvas = Some(c);
+        s.tooling.refs.picture_changes += 1;
         return Ok((true, true));
     }
     let pic = match comp.as_mut() {
         Some(k) => e.picture_gpu(s, gpu, k),
         None => engine::frames::gpu::Pic::Cpu(e.picture(s)),
     };
-    match pic {
-        engine::frames::gpu::Pic::Gpu(changed) => Ok((changed, false)),
+    let up = match pic {
+        engine::frames::gpu::Pic::Gpu(changed) => changed,
         engine::frames::gpu::Pic::Cpu(Some((rgba, [x, y, w, h]))) => {
             c.upload(rgba, x, y, w, h);
-            Ok((true, false))
+            true
         }
-        engine::frames::gpu::Pic::Cpu(None) => Ok((false, false)),
+        engine::frames::gpu::Pic::Cpu(None) => false,
+    };
+    // (the reference's "Show drawing" is made again when the picture changed)
+    if up {
+        s.tooling.refs.picture_changes += 1;
     }
+    Ok((up, false))
 }
 
 /// Whether the interface is dark: Settings' theme, or as the system is (`system`: what it
@@ -598,6 +629,9 @@ pub fn dark_theme(s: &crate::settings::Settings, system: Option<bool>) -> bool {
 /// dialog's field), both ways. (`kept`: the settings as last kept, to tell which side
 /// changed.)
 pub fn sync_settings(s: &mut State, kept: &crate::settings::Settings) {
+    // the file dialogs start in Settings' projects folder
+    let dir = s.settings.project_folder.trim();
+    dialog::set_folder((!dir.is_empty()).then(|| std::path::PathBuf::from(dir)));
     // the onion skin on or off (O) is kept as the current app keeps it
     s.settings.onion.on = s.onion;
     if s.settings.share_name != kept.share_name {
@@ -638,6 +672,37 @@ enum Drag {
     /// sizing the brush (Ctrl+Alt+drag, Alt+right-drag): where the pointer was pressed
     /// (screen, logical) and the size then
     Size(f32, f32, f32),
+}
+
+/// Ctrl+Z held: how long before it keeps undoing (so a key held a little long undoes once),
+/// then how often.
+const UNDO_HOLD_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
+/// Ctrl+Z's own wait before it keeps undoing: longer (it's pressed often, and held a little
+/// long it mustn't undo twice)
+const CTRL_Z_HOLD_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
+const UNDO_HOLD_EVERY: std::time::Duration = std::time::Duration::from_millis(80);
+
+/// Shift, Alt and Ctrl held (in that order) after a key: a modifier's own key says it's down
+/// or up; any other key pressed says which are held (one let go while the window didn't have
+/// the keyboard, or whose release something else took, comes right again).
+fn held_after_key(
+    held: (bool, bool, bool),
+    name: &str,
+    pressed: bool,
+    mods: krayumi_window::Mods,
+) -> (bool, bool, bool) {
+    let (shift, alt, ctrl) = held;
+    if name.starts_with("Shift") {
+        (pressed, alt, ctrl)
+    } else if name.starts_with("Alt") {
+        (shift, pressed, ctrl)
+    } else if name.starts_with("Control") {
+        (shift, alt, pressed)
+    } else if pressed {
+        (mods.shift, mods.alt, mods.ctrl)
+    } else {
+        held
+    }
 }
 
 /// Whether a press on the canvas moves the view rather than using the tool.
@@ -753,6 +818,10 @@ pub fn first_state(opts: &RunOptions, check: bool) -> State {
     } else {
         State::start(settings)
     };
+    // (the workspace left in use last time; checks start where they always have)
+    if !check && let Some(w) = workspaces::saved(&s.settings) {
+        s.workspace = w;
+    }
     if let Some(w) = opts.workspace {
         s.workspace = w;
     }
@@ -880,9 +949,19 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let (mut dirty, mut canvas_dirty) = (true, false);
     // what a held button or pen is doing; Space and Shift held
     let mut drag = Drag::None;
+    // the pen's side buttons as last read (a press while hovering opens the quick ring; let
+    // go away from its middle, it picks what's there)
+    let mut pen_buttons = 0u32;
+    let mut ring_by_button: Option<(f32, f32)> = None;
     // the touch screen's fingers
     let mut touches = touch::Touches::default();
     let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
+    // Ctrl+Z held: when it went down and the last undo (after a moment it keeps undoing)
+    let mut undo_hold: Option<(std::time::Instant, std::time::Instant)> = None;
+    // the brush's outline was in the last frame (the pointer leaving the canvas clears it)
+    let mut outline_shown = false;
+    // ] or [ held: bigger or smaller, when it went down and the last step (as Ctrl+Z)
+    let mut size_hold: Option<(bool, std::time::Instant, std::time::Instant)> = None;
     // R held: flipping (let go: back)
     let mut flip_held = false;
     // where the pointer (or the pen) is over the window, for the brush's outline: drawn in
@@ -968,10 +1047,22 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                     u.next_at()
                 }
             });
-            let next = [ui.next_pass_at(), deadline, tick, updates]
-                .into_iter()
-                .flatten()
-                .min();
+            // (Ctrl+Z held: the next undo)
+            let undo_next = undo_hold
+                .map(|(since, last)| (since + CTRL_Z_HOLD_DELAY).max(last + UNDO_HOLD_EVERY));
+            let size_next = size_hold
+                .map(|(_, since, last)| (since + UNDO_HOLD_DELAY).max(last + UNDO_HOLD_EVERY));
+            let next = [
+                ui.next_pass_at(),
+                deadline,
+                tick,
+                updates,
+                undo_next,
+                size_next,
+            ]
+            .into_iter()
+            .flatten()
+            .min();
             match next {
                 Some(at) => {
                     let ns = at
@@ -1063,11 +1154,20 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                         oldest_input.get_or_insert((t, krayumi_window::clock::now_ns()));
                     }
                     // a press here goes to the engine (its tool), not the interface
+                    // (or on the reference with "Draw on it": the canvas at that place of it)
+                    let ref_here = |x: f64, y: f64, s: &State, ui: &Ui| {
+                        refs::press_on(s, ui, x as f32, y as f32).is_some()
+                    };
+                    let ref_area = |x: f64, y: f64, s: &State, ui: &Ui| {
+                        refs::press_on(s, ui, x as f32, y as f32)
+                    };
                     let engine_here = |x: f64, y: f64, s: &State, ui: &Ui| {
-                        engine::Engine::takes_canvas_input(s)
+                        (engine::Engine::takes_canvas_input(s)
                             && !ui.overlay_open()
                             && !ui.over_overlay(x as f32, y as f32)
-                            && cr.contains(x as f32, y as f32)
+                            && !s.canvas_ui.iter().any(|r| r.contains(x as f32, y as f32))
+                            && cr.contains(x as f32, y as f32))
+                            || ref_here(x, y, s, ui)
                     };
                     // a press here moves the view (the Hand, Space held, the middle button, Review)
                     let view_here = |x: f64, y: f64, ui: &Ui| {
@@ -1086,7 +1186,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                     };
                     let sample =
                         |s: &State, x: f64, y: f64, pressure: f32, tilt: (f32, f32), ms: u32| {
-                            let (dx, dy) = s.view.to_doc(cr, x as f32, y as f32);
+                            let (dx, dy) = refs::doc_point(s, cr, x as f32, y as f32);
                             engine::Sample {
                                 x: dx,
                                 y: dy,
@@ -1111,6 +1211,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 Drag::Engine => {
                                     if let Some(e) = &mut eng {
                                         let p = sample(&s, x, y, 0.5, (0.0, 0.0), time_ms);
+                                        // (Shift pressed during a stroke straightens it too)
+                                        s.tooling.shift = shift;
                                         e.pointer(&mut s, engine::Phase::Move, p);
                                         drew = true;
                                     }
@@ -1169,6 +1271,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                     Drag::Pan(x as f32, y as f32)
                                 };
                             } else if pressed && !middle && engine_here(x, y, &s, &ui) {
+                                s.tooling.refs.pen_on = ref_area(x, y, &s, &ui);
                                 if let Some(e) = &mut eng {
                                     let p = sample(&s, x, y, 0.5, (0.0, 0.0), time_ms);
                                     (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
@@ -1232,17 +1335,32 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                     } else {
                                         (cr.x + cr.w / 2.0, cr.y + cr.h / 2.0)
                                     };
-                                    s.view.zoom_at(cr, at, factor);
+                                    // (a mouse wheel's steps glide with smooth zoom; a
+                                    // touchpad's pinch follows the fingers)
+                                    if set.smooth_zoom && wheel {
+                                        s.view.zoom_glide(cr, at, factor);
+                                    } else {
+                                        s.view.glide = None;
+                                        s.view.zoom_at(cr, at, factor);
+                                    }
                                 } else {
                                     s.view.pan_by(-dx as f32, -dy as f32);
                                 }
                                 view_moved = true;
                             } else {
                                 ui.pointer_moved(x as f32, y as f32);
-                                ui.scrolled(dy as f32);
+                                // (a wheel's notch is 15 px: lists move four times that,
+                                // gliding; a touchpad's own distance as it is)
+                                ui.scrolled(dy as f32 * if wheel { 4.0 } else { 1.0 });
                             }
                         }
                         InputEvent::Pen(p) => {
+                            // (the Pen test, while it's up, reads every reading)
+                            if let Some(t) = &mut s.pen_test {
+                                let now = (krayumi_window::clock::now_ns() / 1_000_000) as u32;
+                                t.record(&p, now);
+                                dirty = true;
+                            }
                             let (x, y) = (p.sample.x, p.sample.y);
                             pointer_at(&mut s, x, y);
                             cursor_at =
@@ -1261,6 +1379,30 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             } else {
                                 ((0.0, 0.0), 0.5)
                             };
+                            // the side buttons while hovering: a press opens the quick ring at
+                            // the pen (over the canvas); let go after moving out to a button
+                            // or a brush, that's picked (a flick), else the ring stays to tap
+                            let newly = p.buttons & !pen_buttons;
+                            let let_go = pen_buttons & !p.buttons;
+                            pen_buttons = p.buttons;
+                            if matches!(p.phase, PenPhase::Hover | PenPhase::Enter) {
+                                let (fx, fy) = (x as f32, y as f32);
+                                if newly & 3 != 0 && cr.contains(fx, fy) && !ui.overlay_open() {
+                                    ui.pointer_moved(fx, fy);
+                                    ui.pointer_context();
+                                    ring_by_button = Some((fx, fy));
+                                    dirty = true;
+                                } else if let_go & 3 != 0
+                                    && let Some(o) = ring_by_button.take()
+                                    && (fx - o.0).hypot(fy - o.1) > 40.0
+                                {
+                                    s.ring_flick = Some((fx, fy));
+                                    dirty = true;
+                                }
+                            }
+                            if p.phase == PenPhase::Leave {
+                                ring_by_button = None;
+                            }
                             let down = p.phase == PenPhase::Down && p.buttons == 0;
                             if down
                                 && ctrl
@@ -1272,6 +1414,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             } else if down && view_here(x, y, &ui) && moves_view(&s, space) {
                                 drag = Drag::Pan(x as f32, y as f32);
                             } else if down && engine_here(x, y, &s, &ui) {
+                                s.tooling.refs.pen_on = ref_area(x, y, &s, &ui);
                                 drag = Drag::Engine;
                             }
                             match (drag, p.phase) {
@@ -1290,7 +1433,11 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                         };
                                         let smp = sample(&s, x, y, pressure, tilt, p.time_ms);
                                         if phase == engine::Phase::Down {
-                                            (s.tooling.shift, s.tooling.alt) = (shift, alt);
+                                            (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
+                                                (shift, alt, ctrl);
+                                        } else {
+                                            // (Shift pressed during a stroke straightens it)
+                                            s.tooling.shift = shift;
                                         }
                                         e.pointer(&mut s, phase, smp);
                                         drew = true;
@@ -1335,6 +1482,24 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             }
                         }
                         InputEvent::Key(mut k) => {
+                            // the modifiers held, before anything can take the key (Settings
+                            // waiting for a shortcut took Shift's release, and Shift stayed
+                            // held: every stroke a straight line from the last one)
+                            (shift, alt, ctrl) =
+                                held_after_key((shift, alt, ctrl), &k.name, k.pressed, k.mods);
+                            if !ctrl {
+                                undo_hold = None;
+                            }
+                            // (Shift pressed or let go with the pen held still: the stroke
+                            // knows now, not at its next move; a snapped shape goes perfect)
+                            if s.tooling.shift != shift {
+                                s.tooling.shift = shift;
+                                if let Some(e) = &mut eng
+                                    && e.shift_changed(&mut s)
+                                {
+                                    dirty = true;
+                                }
+                            }
                             // Settings' shortcut being changed, and the keymap
                             match shortcuts::route(
                                 &mut s,
@@ -1355,15 +1520,6 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             }
                             if k.name == "space" && !ui.typing() && !(k.pressed && k.mods.shift) {
                                 space = k.pressed;
-                            }
-                            if k.name.starts_with("Shift") {
-                                shift = k.pressed;
-                            }
-                            if k.name.starts_with("Alt") {
-                                alt = k.pressed;
-                            }
-                            if k.name.starts_with("Control") {
-                                ctrl = k.pressed;
                             }
                             // flipping, as animators flip paper: R held (Shift+R: the keys and
                             // breakdowns); let go, back (not while typing, not with Ctrl or Alt)
@@ -1386,6 +1542,52 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                     flip_held = false;
                                     s.actions
                                         .push(Action::Other(engine::frames::ops::FLIP_END.into()));
+                                }
+                                continue;
+                            }
+                            // Ctrl+Z: undo; held, after a moment it keeps undoing (let go: it
+                            // stops; Ctrl+Shift+Z is Redo)
+                            if k.name.eq_ignore_ascii_case("z")
+                                && !ui.typing()
+                                && k.mods.ctrl
+                                && !k.mods.shift
+                                && !k.mods.alt
+                            {
+                                if k.pressed {
+                                    if undo_hold.is_none() {
+                                        s.actions.push(Action::Undo);
+                                        let now = std::time::Instant::now();
+                                        undo_hold = Some((now, now));
+                                    }
+                                    continue;
+                                }
+                                undo_hold = None;
+                                continue;
+                            }
+                            if k.name.eq_ignore_ascii_case("z") && !k.pressed {
+                                undo_hold = None;
+                            }
+                            // ] and [: the brush (or eraser) bigger or smaller; held, after a
+                            // moment it keeps going (let go: it stops)
+                            if (k.name == "bracketright" || k.name == "bracketleft")
+                                && !ui.typing()
+                                && !k.mods.ctrl
+                                && !k.mods.alt
+                            {
+                                let bigger = k.name == "bracketright";
+                                if k.pressed {
+                                    if size_hold.is_none_or(|h| h.0 != bigger) {
+                                        s.brush_scale = engine::brushes::size_step(
+                                            s.brush_scale,
+                                            bigger,
+                                            s.settings.max_brush_size,
+                                        );
+                                        let now = std::time::Instant::now();
+                                        size_hold = Some((bigger, now, now));
+                                        dirty = true;
+                                    }
+                                } else if size_hold.is_some_and(|h| h.0 == bigger) {
+                                    size_hold = None;
                                 }
                                 continue;
                             }
@@ -1435,6 +1637,32 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 s.project.note =
                                     "Drop a picture, a project or brush files here.".into();
                             }
+                        }
+                        // the modifiers as the compositor has them (after a modifier key,
+                        // and on getting the keyboard back): the word that counts
+                        InputEvent::Mods(m) => {
+                            (shift, alt, ctrl) = (m.shift, m.alt, m.ctrl);
+                            if !ctrl {
+                                undo_hold = None;
+                            }
+                            if s.tooling.shift != shift {
+                                s.tooling.shift = shift;
+                                if let Some(e) = &mut eng
+                                    && e.shift_changed(&mut s)
+                                {
+                                    dirty = true;
+                                }
+                            }
+                        }
+                        // the window lost the keyboard: keys let go elsewhere (Alt+Tab) never
+                        // come here, so none counts as held any more (a stuck Alt made every
+                        // eraser press pick the paper's white instead of erasing)
+                        InputEvent::Focus(false) => {
+                            (shift, alt, ctrl, space) = (false, false, false, false);
+                            undo_hold = None;
+                            size_hold = None;
+                            (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
+                                (false, false, false);
                         }
                         InputEvent::Paste(text) => {
                             // (one line: a code or a name)
@@ -1501,6 +1729,42 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             presented += 1;
             first_shown.get_or_insert(started.elapsed().as_secs_f64() * 1e3);
         }
+        // Ctrl+Z held: past the first moment, an undo every so often
+        if let Some((since, last)) = undo_hold {
+            let now = std::time::Instant::now();
+            if now >= since + CTRL_Z_HOLD_DELAY && now >= last + UNDO_HOLD_EVERY {
+                s.actions.push(Action::Undo);
+                undo_hold = Some((since, now));
+                dirty = true;
+            }
+        }
+        // ] or [ held: past the first moment, a step every so often
+        if let Some((bigger, since, last)) = size_hold {
+            let now = std::time::Instant::now();
+            if now >= since + UNDO_HOLD_DELAY && now >= last + UNDO_HOLD_EVERY {
+                s.brush_scale =
+                    engine::brushes::size_step(s.brush_scale, bigger, s.settings.max_brush_size);
+                size_hold = Some((bigger, since, now));
+                dirty = true;
+            }
+        }
+        // Snap to ink and Shift+click: their marks where the pointer is (only worked out
+        // with one of them in use; a change shows)
+        if let Some(e) = &mut eng
+            && (s.settings.ink_snap
+                || s.tooling.shift
+                || s.tooling.ink_mark.is_some()
+                || s.tooling.line_hover.is_some())
+        {
+            let before = (s.tooling.ink_mark, s.tooling.line_hover);
+            let at = cursor_at
+                .filter(|&(x, y)| canvas_rect.contains(x, y))
+                .map(|(x, y)| s.view.to_doc(canvas_rect, x, y));
+            e.ink_hover(&mut s, at);
+            if (s.tooling.ink_mark, s.tooling.line_hover) != before {
+                dirty = true;
+            }
+        }
         if !win.wants_frame() || !(dirty || canvas_dirty) {
             continue;
         }
@@ -1543,8 +1807,12 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(d) = system_dark.take() {
             system = d;
         }
-        if dark_theme(&s.settings, system) != dark {
-            dark = !dark;
+        // Settings' accent and surround, over the theme
+        let own = |c: &str| (!c.is_empty()).then(|| crate::settings::Onion::rgb(c, 0));
+        let recoloured =
+            krayumi_ui::theme::set_colours(own(&s.settings.accent), own(&s.settings.surround));
+        if dark_theme(&s.settings, system) != dark || recoloured {
+            dark = dark_theme(&s.settings, system);
             krayumi_ui::theme::set_dark(dark);
             ui.theme = krayumi_ui::theme::Theme::of(dark);
         }
@@ -1588,6 +1856,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         if let Some(text) = s.together.copy_out.take() {
+            win.set_clipboard(&text);
+        }
+        if let Some(text) = s.copy_text.take() {
             win.set_clipboard(&text);
         }
         // updates: the timer's look, what the updater's thread found, what the card asked
@@ -1713,8 +1984,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             dirty = true;
         }
         // (the brush's outline moving is something to show)
-        let outline =
-            std::mem::take(&mut cursor_moved) && canvas::wants_cursor(&s, canvas_rect, cursor_at);
+        // (the pointer gone off the canvas onto a bar that doesn't change on hover: a frame
+        // anyway, or the outline stays at the edge and the system's arrow stays hidden)
+        let outline = std::mem::take(&mut cursor_moved)
+            && (canvas::wants_cursor(&s, canvas_rect, cursor_at) || outline_shown);
         if changed.is_none() && !new_canvas && !canvas_dirty && !resized && !outline {
             // input that had nothing to show (the pointer moving over the canvas before a
             // stroke) is done with: the next frame's input is what it shows (not counted
@@ -1761,10 +2034,13 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             space || over_ui,
             ui.scale,
         );
+        // (the left-right arrows over a timeline cel's edge)
+        win.set_cursor_resize(ui.resize_cursor());
         win.set_cursor_hidden(
             !outline_quads.is_empty()
                 || (drag == Drag::Engine && canvas::wants_cursor(&s, canvas_rect, outline_at)),
         );
+        outline_shown = !outline_quads.is_empty();
         let gpu_from = krayumi_window::clock::now_ns();
         let img = win.acquire(&gpu)?;
         let on_gpu = eng.as_ref().is_some_and(|e| e.frames.gpu.on);
@@ -1980,4 +2256,47 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         std::fs::write(path, json)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod held_keys_tests {
+    use super::held_after_key;
+    use krayumi_window::Mods;
+
+    fn mods(shift: bool, alt: bool, ctrl: bool) -> Mods {
+        Mods {
+            shift,
+            alt,
+            ctrl,
+            ..Default::default()
+        }
+    }
+
+    /// Shift, Alt and Ctrl held: their own keys say so; any other key pressed puts right one
+    /// whose release never came (let go in another window, or taken by Settings waiting for
+    /// a shortcut); a key let go says nothing.
+    #[test]
+    fn modifiers_held_come_right_again() {
+        let none = mods(false, false, false);
+        let mut held = (false, false, false);
+        held = held_after_key(held, "Shift_L", true, none);
+        assert_eq!(
+            held,
+            (true, false, false),
+            "(its own mods are from before it)"
+        );
+        held = held_after_key(held, "Alt_L", true, mods(true, false, false));
+        held = held_after_key(held, "Control_R", true, mods(true, true, false));
+        assert_eq!(held, (true, true, true));
+        held = held_after_key(held, "Shift_R", false, mods(true, true, true));
+        assert_eq!(held, (false, true, true));
+        // the releases of Alt and Ctrl lost: the next key says what's held
+        held = held_after_key(held, "b", false, none);
+        assert_eq!(held, (false, true, true), "a key let go says nothing");
+        held = held_after_key(held, "b", true, none);
+        assert_eq!(held, (false, false, false));
+        // Shift held while a key is pressed: Shift held
+        held = held_after_key(held, "z", true, mods(true, false, false));
+        assert_eq!(held, (true, false, false));
+    }
 }

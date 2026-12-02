@@ -48,6 +48,9 @@ pub mod ops {
     pub const EXTEND_HOLD: &str = "Extend hold";
     pub const REVERSE: &str = "Reverse frames";
     pub const REMOVE_DRAWING: &str = "Remove drawing";
+    /// "Delete drawing <id>": every exposure of that drawing on the active layer taken out
+    /// (the drawings strip's right-click "Delete frame")
+    pub const DELETE_DRAWING: &str = "Delete drawing ";
     pub const HOLD_LONGER: &str = "Hold longer";
     pub const HOLD_SHORTER: &str = "Hold shorter";
     pub const COPY_FRAMES: &str = "Copy frames";
@@ -149,7 +152,10 @@ pub fn overlays_on(s: &State) -> bool {
 }
 
 /// Non-photo blue: the pencil colour a camera (or a scanner) doesn't see.
-const NON_PHOTO_BLUE: u32 = 0xA4DDED;
+pub const NON_PHOTO_BLUE: u32 = 0xA4DDED;
+
+/// An onion entry's colour that means "the drawing's own colours" (not a tint).
+pub const OWN_COLOURS: u32 = 1 << 24;
 
 /// The layers the stage light table shows (top first): the paint layers in its stage whose
 /// eye is open, but not ones the view shows already (the current app's `lightTableLayers`).
@@ -870,7 +876,20 @@ pub fn trim(e: &mut Engine, s: &State) {
             .map(|(d, t)| (d, std::sync::Arc::new(store::Store::pack(t))))
             .collect()
     });
+    let any = !packed.is_empty();
     e.frames.store.drawings.extend(packed);
+    // past Settings' memory for frames, drawings go to disk (those wanted soon last)
+    if any {
+        let limit = s.settings.frame_memory_mb as usize * (1 << 20);
+        let folder = s.settings.frames_folder.trim();
+        let dir = if folder.is_empty() {
+            crate::paths::cache_dir().join("frames")
+        } else {
+            std::path::PathBuf::from(folder)
+        };
+        let keep: Vec<u32> = keep.into_iter().collect();
+        e.frames.store.spill(limit, &dir, &keep);
+    }
 }
 
 /// Where playback is `n` frames after `from` in `a..=b`, and whether it stopped there.
@@ -953,7 +972,7 @@ pub fn onion_entries(s: &State) -> Vec<u32> {
             seen.push(d);
             out.extend([
                 d,
-                NON_PHOTO_BLUE,
+                s.table_tint.unwrap_or(OWN_COLOURS),
                 (s.table_opacity.clamp(0.05, 1.0) * 255.0).round() as u32,
             ]);
         }
@@ -1780,6 +1799,22 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
             if let Some((i, _)) = at {
                 t.cels.remove(i);
             }
+        }
+        n if n.starts_with(ops::DELETE_DRAWING) => {
+            let d: u32 = n.strip_prefix(ops::DELETE_DRAWING)?.trim().parse().ok()?;
+            if t.kind == 'S' || d == 0 {
+                return Some(None);
+            }
+            t.cels.retain(|c| c.drawing != d);
+            // (the playhead stays unless the cut got shorter than where it was)
+            let end = s
+                .sheet
+                .tracks
+                .iter()
+                .map(|t| t.cels.iter().map(|c| c.hold).sum::<u32>())
+                .max()
+                .unwrap_or(1);
+            s.frame = s.frame.min(end.saturating_sub(1));
         }
         ops::COPY_FRAMES => {
             let r = range?;

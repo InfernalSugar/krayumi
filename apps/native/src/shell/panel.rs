@@ -66,10 +66,18 @@ macro_rules! hit {
 pub struct PanelState {
     /// the brush's opacity, percent
     pub opacity: f32,
+    /// the palettes picked lately (up to ten), the one shown first (the Colour panel shows these)
+    pub palette_recent: Vec<(usize, String)>,
+    /// a tab being dragged to another place: its index (as `tabs_for` has it), where the
+    /// press was, whether it has moved yet
+    tab_drag: Option<(usize, f32, bool)>,
+    /// the kind of brushes the quick ring's "Brush type" pop-up shows (its own: the
+    /// Brushes tab's category and search stay as they are)
+    pub ring_kind: String,
+    /// the pop-up lists the kinds (its title clicked) instead of their brushes
+    pub ring_kinds_open: bool,
     /// the brush library's picker (`shell/brushes_ui.rs`)
     pub picker: crate::shell::brushes_ui::Picker,
-    /// the tab Alt+R goes back to from the Reference tab
-    pub before_reference: usize,
     /// the hex field's text (the colour's own while it isn't being typed in)
     pub hex: String,
     /// a drag on the panel's or the timeline's edge: where it began, and the size then
@@ -111,20 +119,23 @@ pub struct PanelState {
     drop_slot: Option<usize>,
     drag_ended: bool,
     /// the window (logical), to keep menus inside it
-    screen: Rect,
+    pub screen: Rect,
     /// where the last right-click menu opened (tests aim at its items)
     #[cfg(test)]
     menu_at: Rect,
     #[cfg(test)]
-    hits: Vec<(String, Rect)>,
+    pub(crate) hits: Vec<(String, Rect)>,
 }
 
 impl Default for PanelState {
     fn default() -> Self {
         PanelState {
             opacity: 100.0,
+            palette_recent: Vec::new(),
+            tab_drag: None,
+            ring_kind: String::new(),
+            ring_kinds_open: false,
             picker: Default::default(),
-            before_reference: 0,
             hex: String::new(),
             edge: None,
             // the coral of the design's field
@@ -165,8 +176,6 @@ pub enum Content {
     Notes,
     /// the exposure sheet
     Sheet,
-    /// the reference pictures
-    Reference,
     /// every step, to go back to
     History,
 }
@@ -202,7 +211,6 @@ pub fn tabs_for(w: Workspace) -> &'static [(&'static str, Content)] {
             ("Brushes", Content::Brushes),
             ("Colour", Content::Colour),
             ("Layer", Content::Layers),
-            ("Reference", Content::Reference),
             ("History", Content::History),
         ],
         Workspace::Animate => &[
@@ -210,18 +218,50 @@ pub fn tabs_for(w: Workspace) -> &'static [(&'static str, Content)] {
             ("Brushes", Content::Brushes),
             ("Layer", Content::Layers),
             ("Sheet", Content::Sheet),
-            ("Reference", Content::Reference),
             ("History", Content::History),
         ],
         Workspace::Colour => &[
             ("Colour", Content::Colour),
             ("Brushes", Content::Brushes),
             ("Layer", Content::Layers),
-            ("Reference", Content::Reference),
+            ("History", Content::History),
+        ],
+        // (every tab)
+        Workspace::Everything => &[
+            ("Brushes", Content::Brushes),
+            ("Colour", Content::Colour),
+            ("Layer", Content::Layers),
+            ("Sheet", Content::Sheet),
             ("History", Content::History),
         ],
         Workspace::Review => &[],
     }
+}
+
+/// The order the tabs show in (indices of `tabs_for`): as they were dragged to (Settings
+/// keeps it), else the usual one.
+pub fn tab_order(s: &State) -> Vec<usize> {
+    let tabs = tabs_for(s.workspace);
+    let mut order: Vec<usize> = Vec::new();
+    for n in s
+        .settings
+        .panel_tabs
+        .get(&format!("{:?}", s.workspace))
+        .into_iter()
+        .flatten()
+    {
+        if let Some(i) = tabs.iter().position(|t| t.0 == n)
+            && !order.contains(&i)
+        {
+            order.push(i);
+        }
+    }
+    for i in 0..tabs.len() {
+        if !order.contains(&i) {
+            order.push(i);
+        }
+    }
+    order
 }
 
 /// What the panel shows now.
@@ -234,8 +274,9 @@ pub fn content(s: &State) -> Content {
 }
 
 pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
+    // (the reference beside the canvas is drawn before the panel: its own are kept)
     #[cfg(test)]
-    s.panel.hits.clear();
+    s.panel.hits.retain(|(n, _)| n.starts_with("refs/side/"));
     // (the panel is built at the top level: what's left of it is the window)
     s.panel.screen = f.remaining();
     let t = f.theme();
@@ -243,23 +284,25 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     let inner = r.inset(PAD);
     let mut y = inner.y;
     let tabs = tabs_for(s.workspace);
-    // Alt+R: the Reference tab, or back to the one before it
-    if !f.typing()
-        && f.take_alt_key("r")
-        && let Some(i) = tabs.iter().position(|t| t.1 == Content::Reference)
-    {
-        let ws = s.workspace.index();
-        if s.panel_tab[ws] == i {
-            s.panel_tab[ws] = s.panel.before_reference.min(tabs.len() - 1);
-        } else {
-            s.panel.before_reference = s.panel_tab[ws];
-            s.panel_tab[ws] = i;
-        }
+    // the reference at the top, above the tabs ("corner": the current app's dock top)
+    let refs = &s.settings.reference;
+    if refs.shown && refs.place == "corner" {
+        let h = crate::shell::refs::corner_height(s.panel.screen.h, inner.h);
+        crate::shell::refs::corner(f, Rect::new(inner.x, y, inner.w, h), s);
+        y += h + GAP;
     }
     if !tabs.is_empty() {
         let ws = s.workspace.index();
         let mut tab = s.panel_tab[ws].min(tabs.len() - 1);
-        tab_bar(f, Rect::new(inner.x, y, inner.w, 44.0), tabs, &mut tab, s);
+        let order = tab_order(s);
+        tab_bar(
+            f,
+            Rect::new(inner.x, y, inner.w, 44.0),
+            tabs,
+            &order,
+            &mut tab,
+            s,
+        );
         s.panel_tab[ws] = tab;
         y += 44.0 + GAP;
     }
@@ -271,7 +314,6 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         Content::Layers => layers(f, body, s),
         Content::Notes => notes(f, body, s),
         Content::Sheet => sheet(f, body, s),
-        Content::Reference => crate::shell::refs::panel(f, body, s),
         Content::History => crate::shell::history_ui::panel(f, body, s),
     }
     menus(f, s);
@@ -279,7 +321,14 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
 
 // ---- the tabs ----
 
-fn tab_bar(f: &mut Frame, r: Rect, tabs: &[(&str, Content)], picked: &mut usize, s: &mut State) {
+fn tab_bar(
+    f: &mut Frame,
+    r: Rect,
+    tabs: &[(&str, Content)],
+    order: &[usize],
+    picked: &mut usize,
+    s: &mut State,
+) {
     let t = f.theme();
     f.put(Quad::rect(r.x, r.y, r.w, r.h, tablist()).radius(14.0));
     let n = tabs.len() as f32;
@@ -304,29 +353,84 @@ fn tab_bar(f: &mut Frame, r: Rect, tabs: &[(&str, Content)], picked: &mut usize,
     }
     let sum: f32 = text.iter().sum();
     let extra = ((room - sum) / n).max(0.0);
+    // where each shows, in its order
+    let mut rects = vec![Rect::default(); tabs.len()];
     let mut x = r.x + 4.0;
-    for (i, (label, _)) in tabs.iter().enumerate() {
+    for &i in order {
         let w = text[i] + extra;
-        let tr = Rect::new(x, r.y + 4.0, w, 36.0);
+        rects[i] = Rect::new(x, r.y + 4.0, w, 36.0);
         x += w + 4.0;
+    }
+    // a tab dragged along the bar goes where it's let go (Settings keeps the order)
+    let p = f.pointer();
+    let mut slot = None;
+    if let Some((i, from, moved)) = s.panel.tab_drag {
+        let moved = moved || (p.x - from).abs() > 6.0;
+        if p.down {
+            s.panel.tab_drag = Some((i, from, moved));
+            if moved {
+                // the place among the others: how many of their middles are left of it
+                let k = order
+                    .iter()
+                    .filter(|&&j| j != i)
+                    .filter(|&&j| rects[j].x + rects[j].w / 2.0 < p.x)
+                    .count();
+                slot = Some(k);
+            }
+        } else {
+            s.panel.tab_drag = None;
+            if moved {
+                let k = order
+                    .iter()
+                    .filter(|&&j| j != i)
+                    .filter(|&&j| rects[j].x + rects[j].w / 2.0 < p.x)
+                    .count();
+                let mut o: Vec<usize> = order.iter().copied().filter(|&j| j != i).collect();
+                o.insert(k.min(o.len()), i);
+                s.settings.panel_tabs.insert(
+                    format!("{:?}", s.workspace),
+                    o.iter().map(|&j| tabs[j].0.to_string()).collect(),
+                );
+                *picked = i;
+            }
+        }
+    }
+    let dragging = s.panel.tab_drag.filter(|d| d.2).map(|d| d.0);
+    for &i in order {
+        let label = tabs[i].0;
+        let tr = rects[i];
         hit!(s, tr, "tab/{i}");
         let res = f.interact(id(&format!("panel/tab/{i}")), tr);
+        if res.held && p.pressed {
+            s.panel.tab_drag = Some((i, p.x, false));
+        }
         if res.clicked {
             *picked = i;
         }
         let on = *picked == i;
+        let faded = dragging == Some(i);
         if on {
             f.put(Quad::rect(tr.x, tr.y, tr.w, tr.h, t.card).radius(10.0));
         } else if res.hovered {
             f.put(Quad::rect(tr.x, tr.y, tr.w, tr.h, alpha(t.card, 0.5)).radius(10.0));
         }
         let fg = if on { t.ink } else { tab_fg() };
+        let fg = if faded { alpha(fg, 0.4) } else { fg };
         let laid = f.lay_out(label, &Style::body(size, fg).weight(600), None);
         f.put_text(
             &laid,
             tr.x + (tr.w - laid.width) / 2.0,
             tr.y + (tr.h - laid.height) / 2.0,
         );
+    }
+    // where it would go: a coral line between two tabs
+    if let (Some(k), Some(i)) = (slot, dragging) {
+        let others: Vec<usize> = order.iter().copied().filter(|&j| j != i).collect();
+        let lx = match others.get(k) {
+            Some(&j) => rects[j].x - 2.0,
+            None => others.last().map_or(r.x + 4.0, |&j| rects[j].right() + 2.0),
+        };
+        f.put(Quad::rect(lx - 1.5, r.y + 6.0, 3.0, 32.0, t.coral).radius(1.5));
     }
 }
 
@@ -535,11 +639,25 @@ fn colour_field(f: &mut Frame, body: Rect, s: &mut State) {
     let rows = n.div_ceil(6);
     let area = Rect::new(body.x, y, body.w, (body.bottom() - y).max(0.0));
     let side = move |w: f32| (w - 5.0 * gap) / 6.0;
+    // then the palettes picked before it (Settings' count in all), the oldest going first
+    let others = recent_palettes(s);
+    let counts: Vec<usize> = others.iter().map(|&i| s.palettes[i].1.len()).collect();
+    let (small_d, small_gap, head_h) = (24.0f32, 6.0f32, 24.0f32);
+    let per_row = move |w: f32| (((w + small_gap) / (small_d + small_gap)).floor() as usize).max(1);
+    let others_h = move |w: f32| -> f32 {
+        counts
+            .iter()
+            .map(|&c| {
+                let r = c.div_ceil(per_row(w)).max(1) as f32;
+                GAP + head_h + 4.0 + r * (small_d + small_gap) - small_gap
+            })
+            .sum()
+    };
     list(
         f,
         "panel/swatches",
         area,
-        |_, w| rows as f32 * (side(w) + gap) - gap,
+        |_, w| (rows as f32 * (side(w) + gap) - gap).max(0.0) + others_h(w),
         |f, r| {
             let d = side(r.w);
             for i in 0..n {
@@ -547,8 +665,94 @@ fn colour_field(f: &mut Frame, body: Rect, s: &mut State) {
                 let sr = Rect::new(r.x + col * (d + gap), r.y + row * (d + gap), d, d);
                 swatch_round(f, sr, i, s);
             }
+            let mut y = r.y + (rows as f32 * (d + gap) - gap).max(0.0);
+            for &pi in &others {
+                y += GAP;
+                other_palette(f, Rect::new(r.x, y, r.w, head_h), pi, s);
+                y += head_h + 4.0;
+                let k = per_row(r.w);
+                let cols: Vec<(String, [f32; 4])> = s.palettes[pi].1.clone();
+                for (ci, (cname, col)) in cols.iter().enumerate() {
+                    let (cx, cy) = ((ci % k) as f32, (ci / k) as f32);
+                    let sr = Rect::new(
+                        r.x + cx * (small_d + small_gap),
+                        y + cy * (small_d + small_gap),
+                        small_d,
+                        small_d,
+                    );
+                    let wid = id(&format!("panel/other/{pi}/{ci}"));
+                    let res = f.interact(wid, sr);
+                    f.put(
+                        Quad::rect(sr.x, sr.y, sr.w, sr.h, *col)
+                            .radius(small_d / 2.0)
+                            .border(if res.hovered { 2.0 } else { 1.0 }, alpha(t.ink, 0.25)),
+                    );
+                    if res.hovered {
+                        f.tooltip(wid, cname, sr);
+                    }
+                    if res.clicked {
+                        s.colour = *col;
+                        s.colour_name = cname.clone();
+                    }
+                }
+                let rws = cols.len().div_ceil(k).max(1) as f32;
+                y += rws * (small_d + small_gap) - small_gap;
+            }
         },
     );
+}
+
+/// The palettes the Colour panel shows under the one picked: those picked before it, the
+/// latest first, up to Settings' count in all (another picked: the oldest goes).
+fn recent_palettes(s: &mut State) -> Vec<usize> {
+    let n = s.palettes.len();
+    let at = s.palette_at;
+    let keep = s.settings.palettes_shown.clamp(1, 10) as usize;
+    // (each kept with its name: one deleted, or another project's, no longer matches)
+    let names: Vec<String> = s.palettes.iter().map(|p| p.0.clone()).collect();
+    let rec = &mut s.panel.palette_recent;
+    // a palette deleted: those after it moved down one
+    if rec.iter().any(|(i, nm)| names.get(*i) != Some(nm)) {
+        for e in rec.iter_mut() {
+            if names.get(e.0) != Some(&e.1) && e.0 > 0 && names.get(e.0 - 1) == Some(&e.1) {
+                e.0 -= 1;
+            }
+        }
+    }
+    rec.retain(|(i, nm)| *i < n && *i != at && names.get(*i) == Some(nm));
+    if n > 0 {
+        let a = at.min(n - 1);
+        rec.insert(0, (a, names[a].clone()));
+    }
+    rec.truncate(keep);
+    rec.iter().skip(1).map(|e| e.0).collect()
+}
+
+/// An earlier palette's name: a click shows it as the one picked (its colours to change).
+fn other_palette(f: &mut Frame, r: Rect, pi: usize, s: &mut State) {
+    let t = f.theme();
+    let wid = id(&format!("panel/other/{pi}"));
+    let res = f.interact(wid, r);
+    let name = s.palettes[pi].0.clone();
+    let (_, l) = crate::shell::header::fit_text(
+        f,
+        &name,
+        &Style::body(13.0, if res.hovered { t.coral } else { t.ink }).weight(700),
+        r.w - 90.0,
+    );
+    f.put_text(&l, r.x, r.y + (r.h - l.height) / 2.0);
+    let c = f.lay_out(
+        &count(s.palettes[pi].1.len(), "colour"),
+        &Style::body(12.0, subtle()).weight(600),
+        None,
+    );
+    f.put_text(&c, r.right() - c.width, r.y + (r.h - c.height) / 2.0);
+    if res.hovered {
+        f.tooltip(wid, "Show this palette", r);
+    }
+    if res.clicked {
+        s.actions.push(Action::Other(format!("Palette: pick {pi}")));
+    }
 }
 
 /// The palette's heading: its name (a field while it's renamed), ‹ › to the other palettes,
@@ -928,6 +1132,28 @@ fn named_palette(f: &mut Frame, body: Rect, s: &mut State) {
 // ---- Brushes ----
 
 fn brushes(f: &mut Frame, body: Rect, s: &mut State) {
+    // (a short panel, as Everything's above the timeline: the library would have no room
+    // left above the sliders, which were drawn over it; the tab scrolls instead, the
+    // library keeping room for its search, a row of brushes and its buttons)
+    let need = BRUSHES_LIBRARY_MIN + 3.0 * slider_height(f) + 4.0 * GAP + 40.0;
+    if body.h >= need {
+        brushes_in(f, body, s);
+        return;
+    }
+    list(
+        f,
+        "panel/brushes-tab",
+        body,
+        |_, _| need,
+        |f, r| brushes_in(f, r, s),
+    );
+}
+
+/// The least room the brush library takes (its search, a row of brushes, its buttons: in
+/// two rows where a narrow panel has no room for four side by side).
+const BRUSHES_LIBRARY_MIN: f32 = 238.0;
+
+fn brushes_in(f: &mut Frame, body: Rect, s: &mut State) {
     use crate::shell::engine::brushes as br;
     // from the foot: the hint, then the three sliders, then the library above them
     let foot = footer(
@@ -1089,8 +1315,34 @@ const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// A small picture in a row: white behind it (the paper), the picture fitted in.
 fn row_picture(f: &mut Frame, key: &str, t: Option<&Thumb>, r: Rect, ring: bool) {
+    row_picture_on(f, key, t, r, ring, None);
+}
+
+/// As [`row_picture`], on a checkerboard of `checker` (square size, colour) with white, as
+/// see-through shows in the current app's layer pictures.
+fn row_picture_on(
+    f: &mut Frame,
+    key: &str,
+    t: Option<&Thumb>,
+    r: Rect,
+    ring: bool,
+    checker: Option<(f32, [f32; 4])>,
+) {
     let th = f.theme();
     f.put(Quad::rect(r.x, r.y, r.w, r.h, hex(0xFFFFFF)).radius(5.0));
+    if let Some((size, c)) = checker {
+        let size = size.max(2.0);
+        let clip = [r.x + 1.0, r.y + 1.0, r.right() - 1.0, r.bottom() - 1.0];
+        let (cols, rows) = ((r.w / size).ceil() as i32, (r.h / size).ceil() as i32);
+        for j in 0..rows {
+            for i in (j % 2..cols).step_by(2) {
+                f.put(
+                    Quad::rect(r.x + i as f32 * size, r.y + j as f32 * size, size, size, c)
+                        .clip(clip),
+                );
+            }
+        }
+    }
     if let Some(t) = t {
         let k = (r.w / t.w as f32).min(r.h / t.h as f32);
         let (w, h) = (k * t.w as f32, k * t.h as f32);
@@ -1266,8 +1518,10 @@ fn layers(f: &mut Frame, body: Rect, s: &mut State) {
     } else {
         ops::ADD_MASK
     };
-    let bw = 36.0;
-    let by = b.y - 8.0 - bw;
+    // (seven of them: smaller in a narrow panel, so the last never peeks past its edge)
+    let bw = ((body.w - 6.0 * 4.0) / 7.0).clamp(24.0, 36.0);
+    let step = ((body.w - bw) / 6.0).min(bw + 6.0);
+    let by = b.y - 8.0 - 36.0;
     let buttons = [
         ("duplicate-layer", DUPLICATE, ops::DUPLICATE_LAYER, true),
         ("delete-layer", TRASH, ops::DELETE_LAYER, n > 1),
@@ -1288,7 +1542,7 @@ fn layers(f: &mut Frame, body: Rect, s: &mut State) {
         ),
     ];
     for (k, (name, path, op, can)) in buttons.into_iter().enumerate() {
-        let r = Rect::new(body.x + k as f32 * (bw + 6.0), by, bw, bw);
+        let r = Rect::new(body.x + k as f32 * step, by + (36.0 - bw) / 2.0, bw, bw);
         hit!(s, r, "{name}");
         let tip = if op == ops::EDIT_MASK && al.editing_mask {
             "Paint on the layer again"
@@ -1643,12 +1897,18 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     } else {
         let d = s.sheet.tracks.get(i).map_or(0, |tr| tr.drawing_at(s.frame));
         let th = s.sheet.thumbs.get(&d).filter(|_| d != 0);
-        row_picture(
+        let checker = Some((s.settings.checker_size as f32, {
+            let n = crate::settings::Onion::rgb(&s.settings.checker_colour, 0xE9E6DE);
+            let k = |sh: u32| ((n >> sh) & 255) as f32 / 255.0;
+            [k(16), k(8), k(0), 1.0]
+        }));
+        row_picture_on(
             f,
             &format!("panel/thumb/{d}"),
             th,
             pr,
             on && !layer.editing_mask && layer.mask,
+            checker,
         );
     }
     x = pr.right() + 4.0;
@@ -2241,11 +2501,14 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
     match name {
         COLOUR_MENU => {
             let (name, c) = s.palette.get(i)?;
+            let hx = hex_name(*c);
             Some((
-                format!("{name} · {}", hex_name(*c)),
+                format!("{name} · {hx}"),
                 it(&[
                     ("Make it the colour you’re painting with", ""),
                     ("Rename…", ""),
+                    ("-", ""),
+                    ("Copy hex code", hx.as_str()),
                     ("-", ""),
                     ("Delete", ""),
                 ]),
@@ -2585,6 +2848,10 @@ fn menus(f: &mut Frame, s: &mut State) {
                     continue;
                 }
                 "Delete" => format!("Palette: remove {i}"),
+                "Copy hex code" => {
+                    s.copy_text = s.palette.get(i).map(|(_, c)| hex_name(*c));
+                    continue;
+                }
                 "Add the colour you’re painting with" => "Palette: add".into(),
                 "New palette" => "Palette: new".into(),
                 "Rename palette…" => {
@@ -2670,12 +2937,64 @@ pub fn hex_name(c: [f32; 4]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_colour_panel_shows_the_palettes_picked_lately_the_oldest_going_first() {
+        let mut s = State::demo();
+        s.palettes = (0..6).map(|i| (format!("P{i}"), Vec::new())).collect();
+        s.settings.palettes_shown = 3;
+        let pick = |s: &mut State, i: usize| {
+            s.palette_at = i;
+            recent_palettes(s)
+        };
+        assert_eq!(pick(&mut s, 0), Vec::<usize>::new());
+        assert_eq!(pick(&mut s, 1), vec![0]);
+        assert_eq!(pick(&mut s, 2), vec![1, 0]);
+        // a fourth: the oldest (0) goes
+        assert_eq!(pick(&mut s, 3), vec![2, 1]);
+        // one shown again comes to the front
+        assert_eq!(pick(&mut s, 1), vec![3, 2]);
+        s.settings.palettes_shown = 4;
+        assert_eq!(pick(&mut s, 5), vec![1, 3, 2]);
+        s.settings.palettes_shown = 1;
+        assert_eq!(pick(&mut s, 4), Vec::<usize>::new());
+        // one deleted: those after it are found where they moved; another project's
+        // palettes: none of the old ones
+        s.settings.palettes_shown = 4;
+        s.panel.palette_recent.clear();
+        pick(&mut s, 1);
+        pick(&mut s, 3);
+        assert_eq!(pick(&mut s, 5), vec![3, 1]);
+        s.palettes.remove(2);
+        s.palette_at = 4;
+        assert_eq!(
+            recent_palettes(&mut s),
+            vec![2, 1],
+            "P3 now 2nd, P1 where it was"
+        );
+        s.palettes = (0..3).map(|i| (format!("Q{i}"), Vec::new())).collect();
+        s.palette_at = 0;
+        assert_eq!(recent_palettes(&mut s), Vec::<usize>::new());
+    }
     use crate::shell::layout;
     use krayumi_gpu::{DmabufImage, Error, Gpu, Renderer2d};
     use krayumi_ui::ui::Ui;
 
     const W: f32 = 1440.0;
     const H: f32 = 900.0;
+
+    #[test]
+    fn a_swatchs_menu_copies_its_hex_code() {
+        let mut s = State::demo();
+        s.palette = vec![("Skin".into(), [1.0, 0.5, 0.0, 1.0])];
+        let (head, items) = menu_items(&s, COLOUR_MENU, 0).expect("the menu");
+        assert_eq!(head, "Skin · #FF8000");
+        assert!(
+            items
+                .iter()
+                .any(|(t, h)| t == "Copy hex code" && h == "#FF8000")
+        );
+    }
 
     /// The panel alone in a 1440 × 900 window, driven with simulated input.
     struct Harness {
@@ -2869,6 +3188,69 @@ mod tests {
         );
     }
 
+    /// Deleting one of My brushes asks first (Settings): Escape keeps it, Delete deletes it;
+    /// not asking, it goes at once.
+    #[test]
+    fn deleting_one_of_my_brushes_asks_first() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        use crate::shell::brushes_ui::menu_picked;
+        use crate::shell::engine::brushes::mine;
+        let win = Rect::new(0.0, 0.0, W, H);
+        let pass = |h: &mut Harness| {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        };
+        let there = |id: &str| mine::list().iter().any(|b| b.id == id);
+        let a = mine::duplicate("deevad-2b-pencil").unwrap().id;
+        h.s.settings.favourite_brushes.push(a.clone());
+        assert!(h.s.settings.ask_to_delete);
+        menu_picked(&mut h.s, &a, "Delete");
+        assert!(there(&a), "not yet: asked");
+        assert_eq!(h.s.panel.picker.confirm_delete.as_deref(), Some(a.as_str()));
+        pass(&mut h);
+        pass(&mut h);
+        assert!(h.ui.overlay_open(), "the question shows");
+        // Escape: kept
+        h.ui.key(krayumi_ui::ui::Key {
+            name: "Escape".into(),
+            text: None,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        });
+        pass(&mut h);
+        pass(&mut h);
+        assert!(h.s.panel.picker.confirm_delete.is_none(), "put away");
+        assert!(!h.ui.overlay_open());
+        assert!(there(&a), "Escape keeps it");
+        // asked again: Delete (the right-hand button of the row under the text)
+        menu_picked(&mut h.s, &a, "Delete");
+        pass(&mut h);
+        pass(&mut h);
+        let c = crate::shell::kit::modal_content(win, (440.0, 230.0));
+        let mut y = c.y;
+        while h.s.panel.picker.confirm_delete.is_some() && y < c.bottom() {
+            h.ui.pointer_moved(c.right() - 30.0, y);
+            pass(&mut h);
+            h.ui.pointer_button(true);
+            pass(&mut h);
+            h.ui.pointer_button(false);
+            pass(&mut h);
+            y += 4.0;
+        }
+        assert!(h.s.panel.picker.confirm_delete.is_none(), "answered");
+        assert!(!there(&a), "Delete deletes it");
+        assert!(!h.s.settings.favourite_brushes.contains(&a));
+        // not asking: at once
+        let b = mine::duplicate("deevad-2b-pencil").unwrap().id;
+        h.s.settings.ask_to_delete = false;
+        menu_picked(&mut h.s, &b, "Delete");
+        assert!(!there(&b), "gone at once");
+        assert!(h.s.panel.picker.confirm_delete.is_none());
+    }
+
     /// Settings › Keyboard shortcuts draws (a changed key with its Reset, one waiting).
     #[test]
     fn the_shortcuts_settings_draw() {
@@ -3030,22 +3412,15 @@ mod tests {
         let names = |w| tabs_for(w).iter().map(|t| t.0).collect::<Vec<_>>();
         assert_eq!(
             names(Workspace::Draw),
-            ["Brushes", "Colour", "Layer", "Reference", "History"]
+            ["Brushes", "Colour", "Layer", "History"]
         );
         assert_eq!(
             names(Workspace::Animate),
-            [
-                "Colour",
-                "Brushes",
-                "Layer",
-                "Sheet",
-                "Reference",
-                "History"
-            ]
+            ["Colour", "Brushes", "Layer", "Sheet", "History"]
         );
         assert_eq!(
             names(Workspace::Colour),
-            ["Colour", "Brushes", "Layer", "Reference", "History"]
+            ["Colour", "Brushes", "Layer", "History"]
         );
         assert!(names(Workspace::Review).is_empty());
         let mut s = State::demo();
@@ -3054,6 +3429,56 @@ mod tests {
         s.workspace = Workspace::Draw;
         s.panel_tab[Workspace::Draw.index()] = 9; // out of range: the last tab
         assert_eq!(content(&s), Content::History);
+    }
+
+    #[test]
+    fn a_tab_dragged_along_the_bar_stays_where_it_is_let_go() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let names = |h: &Harness| {
+            tab_order(&h.s)
+                .into_iter()
+                .map(|i| tabs_for(Workspace::Draw)[i].0)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&h), ["Brushes", "Colour", "Layer", "History"]);
+        // Layer dragged to the front
+        let layer = h.at("tab/2");
+        let first = h.at("tab/0");
+        let (y, from) = (layer.y + layer.h / 2.0, layer.x + layer.w / 2.0);
+        h.ui.pointer_moved(from, y);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        for k in 1..=6 {
+            let x = from + (first.x + 4.0 - from) * k as f32 / 6.0;
+            h.ui.pointer_moved(x, y);
+            h.pass();
+        }
+        h.ui.pointer_button(false);
+        h.pass();
+        h.pass();
+        assert_eq!(names(&h), ["Layer", "Brushes", "Colour", "History"]);
+        assert_eq!(
+            content(&h.s),
+            Content::Layers,
+            "the dragged tab is the one shown"
+        );
+        assert!(h.at("tab/2").x < h.at("tab/0").x, "drawn first");
+        // kept in Settings, by name; other workspaces keep their own order
+        assert_eq!(
+            h.s.settings.panel_tabs.get("Draw").unwrap(),
+            &["Layer", "Brushes", "Colour", "History"]
+        );
+        h.s.workspace = Workspace::Animate;
+        assert_eq!(tab_order(&h.s), [0, 1, 2, 3, 4]);
+        // a plain click still just picks
+        h.s.workspace = Workspace::Draw;
+        h.pass();
+        h.click("tab/3");
+        assert_eq!(content(&h.s), Content::History);
+        assert_eq!(names(&h), ["Layer", "Brushes", "Colour", "History"]);
     }
 
     #[test]
@@ -3294,11 +3719,25 @@ mod tests {
             "Make it the colour you’re painting with",
             "Rename…",
             "-",
+            "Copy hex code",
+            "-",
             "Delete",
         ];
         h.click_at(m.x + 30.0, entry_y(m.y, &items, "Delete"));
         assert_eq!(h.s.actions, [Action::Other("Palette: remove 6".into())]);
         h.s.actions.clear();
+        // Copy hex code: the colour's #RRGGBB for the clipboard, nothing else done
+        h.right_click("swatch/6");
+        assert!(h.ui.overlay_open(), "the colour's menu opened again");
+        let m = h.s.panel.menu_at;
+        h.click_at(m.x + 30.0, entry_y(m.y, &items, "Copy hex code"));
+        let hx = h.s.palette.get(6).map(|(_, c)| hex_name(*c));
+        assert!(
+            hx.as_ref()
+                .is_some_and(|x| x.len() == 7 && x.starts_with('#'))
+        );
+        assert_eq!(h.s.copy_text, hx);
+        assert!(h.s.actions.is_empty(), "{:?}", h.s.actions);
 
         // a note: Jump to frame 23
         h.s.workspace = Workspace::Review;
@@ -3334,6 +3773,16 @@ mod tests {
         h.pass();
         h.ui.scrolled(fifth.y - first.y);
         h.pass();
+        // it glides there: part way at first, then all the way
+        let part = h.at("note/0");
+        assert!(
+            part.y < first.y && part.y > first.y - (fifth.y - first.y) + 0.5,
+            "gliding"
+        );
+        for _ in 0..80 {
+            std::thread::sleep(std::time::Duration::from_millis(8));
+            h.pass();
+        }
         let moved = h.at("note/0");
         assert!(
             (moved.y - (first.y - (fifth.y - first.y))).abs() < 0.5,
@@ -3346,6 +3795,10 @@ mod tests {
         // and it can't scroll past its end
         h.ui.scrolled(1e5);
         h.pass();
+        for _ in 0..80 {
+            std::thread::sleep(std::time::Duration::from_millis(8));
+            h.pass();
+        }
         let last = h.at("note/19");
         let area_bottom = h.at("post").y;
         assert!(

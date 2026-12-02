@@ -334,11 +334,15 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
             if sa == 0u {
                 continue;
             }
-            let tint = vec3<f32>(
+            var tint = vec3<f32>(
                 bitcast<f32>(w(ONIONS + e * 4u)),
                 bitcast<f32>(w(ONIONS + e * 4u + 1u)),
                 bitcast<f32>(w(ONIONS + e * 4u + 2u)),
             );
+            // (a negative tint: the drawing's own colours)
+            if tint.x < 0.0 {
+                tint = unpremul(q).xyz;
+            }
             let op = bitcast<f32>(w(ONIONS + e * 4u + 3u));
             let a = f32(sa) / 255.0 * op;
             let keep = alpha * (1.0 - a);

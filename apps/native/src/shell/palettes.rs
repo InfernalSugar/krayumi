@@ -112,6 +112,12 @@ pub fn apply(s: &mut State, name: &str) -> bool {
                 return true;
             }
         }
+        // another palette picked straight away (the Colour panel's earlier ones)
+        "pick" => {
+            if j < s.palettes.len() {
+                s.palette_at = j;
+            }
+        }
         "next" | "previous" => {
             let n = s.palettes.len();
             s.palette_at = if cmd == "next" {

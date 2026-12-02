@@ -15,6 +15,7 @@
 //! shows it. So the export holds only the drawings in use around the frame it's on, and the
 //! window pays a copy per drawing, spread over its ticks.
 
+mod each;
 mod psd;
 mod resize;
 #[cfg(test)]
@@ -46,10 +47,12 @@ pub mod ops {
 }
 
 /// The formats offered, in the dialog's order.
-pub const FORMATS: [Format; 5] = [
+pub const FORMATS: [Format; 7] = [
     Format::Mp4,
+    Format::Prores,
     Format::Webm,
     Format::Gif,
+    Format::Apng,
     Format::Png,
     Format::Psd,
 ];
@@ -122,6 +125,107 @@ pub struct ExportUi {
     pub status: Status,
     /// (the dialog's own: it was up in the last pass)
     pub was_open: bool,
+    /// PNG and PSD: a file a frame (PSD), a sequence a layer (PNG), or the usual
+    pub files: Files,
+    /// frames a second out (0: the project's)
+    pub fps: u32,
+    /// GIF and APNG: play once instead of looping
+    pub once: bool,
+}
+
+/// PNG's and PSD's files: the usual (a PNG sequence; a PSD of the frame showing), a PNG
+/// sequence for each layer, or a PSD for each frame (the current app's "PNG per layer" and
+/// "PSD per frame").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Files {
+    #[default]
+    Usual,
+    PerLayer,
+    PerFrame,
+}
+
+/// The frame rates offered besides the project's (the current app's).
+pub const FPS_CHOICES: [u32; 6] = [12, 15, 24, 25, 30, 60];
+
+/// A format as Settings names it (the Export dialog starts on it) and back.
+pub fn format_key(f: Format, files: Files) -> &'static str {
+    match (f, files) {
+        (Format::Mp4, _) => "mp4",
+        (Format::Prores, _) => "prores",
+        (Format::Webm, _) => "webm",
+        (Format::Gif, _) => "gif",
+        (Format::Apng, _) => "apng",
+        (Format::Png, Files::PerLayer) => "layers",
+        (Format::Png, _) => "png",
+        (Format::Psd, _) => "psd",
+    }
+}
+
+pub fn format_of_key(k: &str) -> (Format, Files) {
+    match k {
+        "prores" => (Format::Prores, Files::Usual),
+        "webm" => (Format::Webm, Files::Usual),
+        "gif" => (Format::Gif, Files::Usual),
+        "apng" => (Format::Apng, Files::Usual),
+        "png" => (Format::Png, Files::Usual),
+        "layers" => (Format::Png, Files::PerLayer),
+        // (the current app's PSD is a file a frame)
+        "psd" => (Format::Psd, Files::PerFrame),
+        _ => (Format::Mp4, Files::Usual),
+    }
+}
+
+/// What an export says about the work (Settings' credits; none when off), as the current
+/// app's `exportText`: the app and its version, the author (the Draw together name), who
+/// drew it with them, when.
+pub fn credits(s: &State) -> Vec<(String, String)> {
+    if !s.settings.export_credits {
+        return Vec::new();
+    }
+    let mut out = vec![(
+        "Software".to_string(),
+        format!("Krayumi {}", env!("CARGO_PKG_VERSION")),
+    )];
+    let author = s.settings.share_name.trim().to_string();
+    if !author.is_empty() {
+        out.push(("Author".into(), author.clone()));
+    }
+    let others: Vec<String> = s
+        .together
+        .info
+        .as_ref()
+        .map(|i| {
+            i.members
+                .iter()
+                .map(|m| m.name.trim().to_string())
+                .filter(|n| !n.is_empty() && *n != author)
+                .collect()
+        })
+        .unwrap_or_default();
+    if !others.is_empty() {
+        let all: Vec<String> = std::iter::once(author)
+            .filter(|a| !a.is_empty())
+            .chain(others)
+            .collect();
+        out.push((
+            "Credits".into(),
+            format!("Drawn together by {}", all.join(", ")),
+        ));
+    }
+    out.push((
+        "Creation Time".into(),
+        crate::shell::engine::files::save::now_rfc3339(),
+    ));
+    out
+}
+
+/// Settings' video quality, as the encoder takes it.
+pub fn quality(s: &State) -> krayumi_export::Quality {
+    match s.settings.export_quality.as_str() {
+        "good" => krayumi_export::Quality::Good,
+        "small" => krayumi_export::Quality::Small,
+        _ => krayumi_export::Quality::Best,
+    }
 }
 
 impl Default for ExportUi {
@@ -140,6 +244,9 @@ impl Default for ExportUi {
             pass_base: None,
             status: Status::Idle,
             was_open: false,
+            files: Files::Usual,
+            fps: 0,
+            once: false,
         }
     }
 }
@@ -159,8 +266,9 @@ impl ExportUi {
         }
     }
 
+    /// The formats that keep transparency (the current app's `alpha`): not MP4.
     pub fn can_be_transparent(&self) -> bool {
-        matches!(self.format, Format::Png | Format::Gif)
+        self.format != Format::Mp4 && !(self.format == Format::Psd && self.files == Files::Usual)
     }
 }
 
@@ -177,7 +285,7 @@ pub fn format_name(f: Format) -> &'static str {
     }
 }
 
-fn is_video(f: Format) -> bool {
+pub fn is_video(f: Format) -> bool {
     matches!(f, Format::Mp4 | Format::Webm | Format::Prores)
 }
 
@@ -440,6 +548,8 @@ pub struct Exporter {
     pub last: Option<worker::Outcome>,
     /// a Photoshop file being written (its outcome comes once)
     psd: Option<mpsc::Receiver<Result<PathBuf, String>>>,
+    /// files written one at a time (a PSD a frame, a PNG sequence a layer)
+    each: Option<each::EachRun>,
     /// the window's time spent copying drawings for the export: the longest tick, in all
     pub feed_max: Duration,
     pub feed_total: Duration,
@@ -482,6 +592,8 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             s.export.open = true;
             if !s.export.busy() {
                 s.export.status = Status::Idle;
+                // it starts on the format Settings names
+                (s.export.format, s.export.files) = format_of_key(&s.settings.export_format);
             }
             if s.export.videos.is_none() && e.exporter.looking.is_none() {
                 e.exporter.looking = Some(look_for_ffmpeg());
@@ -527,6 +639,9 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             if let Some(r) = &e.exporter.run {
                 r.shared.cancel.store(true, Ordering::Relaxed);
                 let _ = r.tx.send(worker::Msg::End);
+            }
+            if let Some(r) = &e.exporter.each {
+                r.cancel.store(true, Ordering::Relaxed);
             }
             if s.export.status == Status::Asking {
                 s.export.status = Status::Idle;
@@ -597,7 +712,7 @@ fn show_in_folder(p: &std::path::Path) {
 
 /// Starts writing to `path` what the dialog asks for.
 pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
-    if s.export.format == Format::Psd {
+    if s.export.format == Format::Psd && s.export.files == Files::Usual {
         let mut path = path;
         if path
             .extension()
@@ -627,23 +742,13 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
     }
     let hidden = left_out(s);
     let x = &s.export;
+    // a file a frame or a sequence a layer: written one at a time (each cut's frames as
+    // they are, no transitions between them, as the current app's)
+    let kind = each_kind(x);
+    let out = out_frames_of(s, kind.is_some());
+    let plan = Plan::of(s, &resampled(&out, s.fps.max(1), x.fps));
     let (first, last) = range(s, x.loop_only);
-    let (plan, sound_scenes) = match x.scope {
-        1 | 2 => {
-            let scenes: Vec<usize> = if x.scope == 1 {
-                vec![s.cuts.scene]
-            } else {
-                (0..s.cuts.scenes.len()).collect()
-            };
-            let cs: Vec<(usize, usize, u32, u32)> = scenes
-                .iter()
-                .flat_map(|&si| cuts::scene_cuts(s, si))
-                .collect();
-            let out = cuts::out_frames(&cs, &|a, b| cuts::transition_of(s, a, b), s.fps.max(1));
-            (Plan::of(s, &out), Some(scenes))
-        }
-        _ => (Plan::new(s, first, last), None),
-    };
+    let sound_scenes = matches!(x.scope, 1 | 2).then(|| export_scenes(s));
     let x = &s.export;
     let (dw, dh) = (e.painter.width(), e.painter.height());
     // the size: the first cut's camera's (the document's when it has none), as chosen
@@ -657,6 +762,17 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         base[3].round().max(1.0) as u32,
     );
     let out = out_size(x.size, bw, bh, is_video(x.format));
+    if let Some(kind) = kind {
+        let transparent = x.transparent && x.can_be_transparent();
+        let run = each::start(e, kind, &path, plan, out, transparent, &hidden, credits(s));
+        s.export.status = Status::Running {
+            done: 0,
+            total: run.total,
+        };
+        s.export_progress = Some((0, run.total));
+        e.exporter.each = Some(run);
+        return;
+    }
     let framed = plan.framed((dw, dh));
     let layers: Vec<worker::LayerSetup> = e
         .painter
@@ -679,7 +795,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         path,
         doc: (dw, dh),
         out,
-        fps: s.fps.max(1),
+        fps: if x.fps > 0 { x.fps } else { s.fps.max(1) },
         transparent: x.transparent && x.can_be_transparent(),
         frames: plan.frames.len() as u32,
         total: plan.total(),
@@ -699,6 +815,14 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         } else {
             Vec::new()
         },
+        quality: quality(s),
+        // (GIFs carry no text)
+        meta: if x.format == Format::Gif {
+            Vec::new()
+        } else {
+            credits(s)
+        },
+        once: x.once,
     };
     let total = job.total;
     let (tx, shared, done) = worker::spawn(job);
@@ -961,6 +1085,34 @@ fn tick_(e: &mut Engine, s: &mut State) -> bool {
         s.export_progress = None;
     }
     feed(e);
+    if let Some(mut r) = e.exporter.each.take() {
+        r.feed(e);
+        let done = r.written.load(Ordering::Relaxed);
+        if let Status::Running { total, done: was } = s.export.status
+            && done != was
+        {
+            s.export.status = Status::Running { done, total };
+            s.export_progress = Some((done, total));
+        }
+        match r.done.try_recv() {
+            Ok(out) => {
+                s.export.status = match out {
+                    Ok(p) => Status::Done(p),
+                    Err(m) if m.is_empty() => Status::Idle,
+                    Err(m) => Status::Failed(m),
+                };
+                s.export_progress = None;
+                next_pass(e, s);
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                s.export.status = Status::Failed("The export stopped.".into());
+                s.export_progress = None;
+                // (the stages still to come go too)
+                next_pass(e, s);
+            }
+            Err(mpsc::TryRecvError::Empty) => e.exporter.each = Some(r),
+        }
+    }
     if let Some(r) = &e.exporter.run {
         let done = r.shared.written.load(Ordering::Relaxed);
         let due = e
@@ -984,30 +1136,110 @@ fn tick_(e: &mut Engine, s: &mut State) -> bool {
             s.export_progress = None;
             e.exporter.run = None;
             e.exporter.last = Some(out);
-            // each stage: the next one's file, or the passes over
-            let next = matches!(s.export.status, Status::Done(_))
-                .then(|| s.export.passes.first().cloned())
-                .flatten();
-            match (next, s.export.pass_base.clone()) {
-                (Some((label, st)), Some(base)) => {
-                    s.export.passes.remove(0);
-                    s.export.pass_now = Some(st);
-                    start(e, s, stage_file(&base, &label));
-                }
-                _ => {
-                    s.export.pass_now = None;
-                    s.export.passes.clear();
-                    s.export.pass_base = None;
-                }
-            }
+            next_pass(e, s);
         }
     }
     s.export != before || s.export_progress != progress
 }
 
+/// An export done: with each stage, the next one's file, or the passes over.
+fn next_pass(e: &mut Engine, s: &mut State) {
+    let next = matches!(s.export.status, Status::Done(_))
+        .then(|| s.export.passes.first().cloned())
+        .flatten();
+    match (next, s.export.pass_base.clone()) {
+        (Some((label, st)), Some(base)) => {
+            s.export.passes.remove(0);
+            s.export.pass_now = Some(st);
+            start(e, s, stage_file(&base, &label));
+        }
+        _ => {
+            s.export.pass_now = None;
+            s.export.passes.clear();
+            s.export.pass_base = None;
+        }
+    }
+}
+
+/// A file a frame or a sequence a layer: written one at a time ([`each`]).
+fn each_kind(x: &ExportUi) -> Option<each::Kind> {
+    match (x.format, x.files) {
+        (Format::Psd, _) => Some(each::Kind::Psd),
+        (Format::Png, Files::PerLayer) => Some(each::Kind::Layers),
+        _ => None,
+    }
+}
+
+/// The scenes a scene-wide export takes (the open one, or every one).
+fn export_scenes(s: &State) -> Vec<usize> {
+    if s.export.scope == 2 {
+        (0..s.cuts.scenes.len()).collect()
+    } else {
+        vec![s.cuts.scene]
+    }
+}
+
+/// The output frames the dialog's choices export, at the project's rate: the cut (or its
+/// loop range), the scene or every scene with the transitions between cuts (`plain`: none,
+/// as the files written one at a time have none).
+pub fn out_frames_of(s: &State, plain: bool) -> Vec<cuts::OutFrame> {
+    let x = &s.export;
+    if matches!(x.scope, 1 | 2) {
+        let cs: Vec<(usize, usize, u32, u32)> = export_scenes(s)
+            .iter()
+            .flat_map(|&si| cuts::scene_cuts(s, si))
+            .collect();
+        let transition = |a, b| (!plain).then(|| cuts::transition_of(s, a, b)).flatten();
+        return cuts::out_frames(&cs, &transition, s.fps.max(1));
+    }
+    let (first, last) = range(s, x.loop_only);
+    let (si, ci) = (s.cuts.scene, s.cuts.cut);
+    (first..=last)
+        .map(|f| cuts::OutFrame::plain((si, ci, f)))
+        .collect()
+}
+
+/// How many frames the dialog's choices export (at its frame rate).
+pub fn frame_count(s: &State) -> u32 {
+    let out = out_frames_of(s, each_kind(&s.export).is_some());
+    if s.export.fps == 0 || s.export.fps == s.fps {
+        return out.len() as u32;
+    }
+    resampled(&out, s.fps.max(1), s.export.fps).len() as u32
+}
+
+/// Output frames at another frame rate (`to`; 0: as they are), each cut's run of frames
+/// resampled by time, as a projector would (the current app's `plan`: `round(frames × to /
+/// fps)` frames, frame i showing the one at `floor(i × fps / to)`).
+pub fn resampled(out: &[cuts::OutFrame], fps: u32, to: u32) -> Vec<cuts::OutFrame> {
+    if to == 0 || to == fps || fps == 0 {
+        return out.to_vec();
+    }
+    let mut v = Vec::new();
+    let mut i = 0;
+    while i < out.len() {
+        let cut = (out[i].src.0, out[i].src.1);
+        let mut j = i;
+        while j < out.len() && (out[j].src.0, out[j].src.1) == cut {
+            j += 1;
+        }
+        let frames = j - i;
+        let n = ((frames as f64 * to as f64 / fps as f64).round() as usize).max(1);
+        for k in 0..n {
+            v.push(out[i + (k * fps as usize / to as usize).min(frames - 1)]);
+        }
+        i = j;
+    }
+    v
+}
+
 /// When [`tick`] next has something to do.
 pub fn next_tick_at(e: &Engine, _s: &State) -> Option<Instant> {
     let x = &e.exporter;
-    (x.looking.is_some() || x.asked.is_some() || x.run.is_some() || x.psd.is_some())
-        .then(|| Instant::now() + POLL)
+    (x.looking.is_some()
+        || x.asked.is_some()
+        || x.run.is_some()
+        || x.psd.is_some()
+        || x.each.is_some())
+    .then(|| Instant::now() + POLL)
 }

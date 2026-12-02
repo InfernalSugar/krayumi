@@ -24,9 +24,9 @@ fn tablist() -> [f32; 4] {
 }
 
 // the design's line icons (24 × 24)
-const BRUSH: &str = "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z";
-const ERASER: &str = "m7 21-4-4L14 6l5 5-8 10Z M22 21H7";
-const FILL: &str = "m5 11 7-7 7 7-7 7Z M20 15s2 2.5 2 4a2 2 0 0 1-4 0c0-1.5 2-4 2-4Z";
+pub(crate) const BRUSH: &str = "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z";
+pub(crate) const ERASER: &str = "m7 21-4-4L14 6l5 5-8 10Z M22 21H7";
+pub(crate) const FILL: &str = "m5 11 7-7 7 7-7 7Z M20 15s2 2.5 2 4a2 2 0 0 1-4 0c0-1.5 2-4 2-4Z";
 const LASSO: &str = "M7 18c-3-1-4-4-3-7 2-5 10-7 14-4 3 2 2 6-2 8-3 1-6 1-8 0 M7 18v3";
 /// The design draws Select's rounded square dashed (3 on, 3 off); the icon raster has no
 /// dashes, so here are the dashes themselves.
@@ -48,7 +48,8 @@ const PEN: &str = "M12 19l7-7 3 3-7 7-3-3Z M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-
 const LINES: &str = "M4 18c4-9 8 3 16-8 M3 4h4v4H3Z M17 16h4v4h-4Z";
 const MEASURE: &str = "M3 17 17 3l4 4L7 21Z M7 13l2 2 M10 10l2 2 M13 7l2 2";
 const TRANSFORM: &str = "M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3";
-const EYEDROPPER: &str = "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z M5 19v-2";
+pub(crate) const EYEDROPPER: &str =
+    "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z M5 19v-2";
 const EYEDROPPER_SMALL: &str = "m14 7 3 3M5 19l9.5-9.5M17 4a2.1 2.1 0 0 1 3 3l-2 2-3-3Z";
 const TEXT: &str = "M5 6h14M12 6v13";
 const HAND: &str = "M8 13V5.5a1.5 1.5 0 0 1 3 0V12 M11 11V4.5a1.5 1.5 0 0 1 3 0V12 M14 11.5V6a1.5 1.5 0 0 1 3 0v8c0 4-2.5 6-6 6s-5-2-6.5-5L3 11.5a1.5 1.5 0 0 1 2.5-1.5L8 13";
@@ -76,8 +77,8 @@ pub fn tool_info(t: Tool) -> (&'static str, &'static str, &'static str) {
         Tool::Clone => ("Clone / heal", "J", CLONE),
         Tool::Gradient => ("Gradient", "Shift+G", GRADIENT),
         Tool::Pen => ("Pen path", "P", PEN),
-        // (the current app's U is Measure; here U is the Shape tool's, so Measure has none)
-        Tool::Measure => ("Measure", "", MEASURE),
+        // (the current app's U is Measure; here U is the Shape tool's, so Measure is Shift+U)
+        Tool::Measure => ("Measure", "Shift+U", MEASURE),
         Tool::Lines => ("Select line", "Shift+V", LINES),
         Tool::Transform => ("Transform", "V", TRANSFORM),
         Tool::Eyedropper => ("Eyedropper", "I", EYEDROPPER),
@@ -117,6 +118,11 @@ pub fn rail_tools(w: Workspace) -> &'static [Tool] {
             Brush, Eraser, Smudge, Clone, Pen, Fill, Gradient, Lasso, Select, Wand, Lines,
             Transform, Liquify, Measure, Eyedropper, Text,
         ],
+        // (every tool)
+        Workspace::Everything => &[
+            Brush, Eraser, Smudge, Clone, Pen, Fill, Gradient, Lasso, Select, Wand, Lines,
+            Transform, Liquify, Measure, Eyedropper, Text, Shape, Hand,
+        ],
         Workspace::Colour => &[
             Fill, Lasso, Wand, Gradient, Smudge, Eyedropper, Brush, Eraser,
         ],
@@ -124,6 +130,51 @@ pub fn rail_tools(w: Workspace) -> &'static [Tool] {
             &[Brush, Eraser, Fill, Lasso, Select, Transform, Eyedropper]
         }
     }
+}
+
+/// Where the tool in use was come to from, kept as it changes (each pass).
+pub fn follow_tool(s: &mut State) {
+    if s.tools.tool_was == Some(s.tool) {
+        return;
+    }
+    if let Some(old) = s.tools.tool_was
+        && !s.tools.going_back
+    {
+        s.tools.came_from.insert(s.tool, old);
+    }
+    s.tools.going_back = false;
+    s.tools.tool_was = Some(s.tool);
+}
+
+/// A tool's key: that tool; pressed again while it's in use, back to the tool it was come
+/// to from (E then B, B again: the eraser), for every tool, as the current app's
+/// `toggleMode` (there B was always the brush; here B goes back too, as asked).
+pub fn key_tool(s: &mut State, t: Tool) {
+    follow_tool(s);
+    if s.tool != t {
+        s.tool = t;
+        return;
+    }
+    if let Some(back) = s.tools.came_from.get(&t).copied().filter(|b| *b != t) {
+        s.tools.going_back = true;
+        s.tool = back;
+    }
+}
+
+/// The colour pop-up opened at `at` (its left, its middle height), from the canvas's ring.
+pub fn open_colours_at(f: &mut Frame, s: &mut State, at: (f32, f32)) {
+    s.tools.popup_at = Some(at);
+    f.open(POPUP, 0.0, 0.0);
+}
+
+/// A tool's id in Settings (its name in lower case: "brush", "lasso"…).
+pub fn tool_id(t: Tool) -> String {
+    format!("{t:?}").to_lowercase()
+}
+
+/// A tool by its id in Settings.
+pub fn tool_of(id: &str) -> Option<Tool> {
+    ALL_TOOLS.iter().copied().find(|t| tool_id(*t) == id)
 }
 
 /// The tool a workspace starts with (Colour: Fill; the rest: Brush).
@@ -158,12 +209,26 @@ pub struct ToolsLayout {
 /// This piece's own state.
 #[derive(Debug, Clone)]
 pub struct ToolsState {
+    /// where the colour pop-up was opened from the canvas's ring (its left, its middle
+    /// height); none: beside the column's swatch
+    pub popup_at: Option<(f32, f32)>,
     /// the tool each workspace had when it was left (in [`Workspace::ALL`] order)
-    pub remembered: [Option<Tool>; 4],
+    pub remembered: [Option<Tool>; Workspace::ALL.len()],
     /// the workspace the column was last drawn for
     seen: Option<Workspace>,
     /// tools hidden from the column (by its right-click menu)
     pub hidden: Vec<Tool>,
+    /// the workspace's own tools on the column (one of the person's: Customise workspaces);
+    /// none: its base's
+    pub rail: Option<Vec<Tool>>,
+    /// the workspace whose layout, tab and tools are in place (Settings' id)
+    pub ws_seen: Option<String>,
+    /// where each tool was come to from (its key pressed again goes back there), the tool
+    /// last seen, and a going back under way (the tool gone back to keeps where it was
+    /// come to from)
+    pub came_from: std::collections::HashMap<Tool, Tool>,
+    pub tool_was: Option<Tool>,
+    pub going_back: bool,
     /// tools whose size and opacity follow the pen's pressure
     pub pressure_size: Vec<Tool>,
     pub pressure_opacity: Vec<Tool>,
@@ -189,9 +254,15 @@ pub struct ToolsState {
 impl Default for ToolsState {
     fn default() -> Self {
         ToolsState {
-            remembered: [None; 4],
+            popup_at: None,
+            remembered: [None; Workspace::ALL.len()],
             seen: None,
             hidden: Vec::new(),
+            rail: None,
+            ws_seen: None,
+            came_from: Default::default(),
+            tool_was: None,
+            going_back: false,
             pressure_size: vec![Tool::Brush, Tool::Eraser],
             // (on, as the current app: each brush's own pressure dynamics, opacity too)
             pressure_opacity: vec![Tool::Brush, Tool::Eraser],
@@ -229,14 +300,18 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         s.tool = s.tools.remembered[s.workspace.index()].unwrap_or(default_tool(s.workspace));
         s.tools.seen = Some(s.workspace);
     }
+    follow_tool(s);
     let mut layout = ToolsLayout::default();
     f.put(Quad::rect(r.x, r.y, r.w, r.h, t.dark).radius(24.0));
 
     // ---- the tools ----
     let mut y = r.y + 10.0;
-    let shown: Vec<Tool> = rail_tools(s.workspace)
-        .iter()
-        .copied()
+    let shown: Vec<Tool> = s
+        .tools
+        .rail
+        .clone()
+        .unwrap_or_else(|| rail_tools(s.workspace).to_vec())
+        .into_iter()
         .filter(|t| !s.tools.hidden.contains(t))
         .collect();
     // the tools' keys (not while a text field has the keyboard, nor while text is typed on
@@ -249,25 +324,45 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         if let Some(k) = tool_info(tool).1.strip_prefix("Shift+")
             && f.take_shift_key(k)
         {
-            s.tool = tool;
+            key_tool(s, tool);
         }
     }
     for &tool in ALL_TOOLS.iter().filter(|t| !typing && **t != Tool::Shape) {
         let key = tool_info(tool).1;
         if key.len() == 1 && f.take_plain_key(key) {
-            s.tool = tool;
+            key_tool(s, tool);
         }
     }
     // (more tools than room above the swatch: the gaps go first, then the buttons shrink,
     // so the column always fits its card)
+    // (still too many, as Everything's every tool in a short column: two columns of
+    // smaller buttons, side by side)
     let room = (r.h - 10.0 - (10.0 + SWATCH + 12.0)).max(0.0);
-    let step = (room / shown.len().max(1) as f32).min(STEP);
-    let button = (step - 4.0).clamp(28.0, BUTTON);
+    let n = shown.len().max(1);
+    let one = (room / n as f32).min(STEP);
+    let cols = if one < 30.0 { 2 } else { 1 };
+    let rows = n.div_ceil(cols);
+    let step = (room / rows as f32).min(STEP);
+    let widest = if cols == 1 {
+        BUTTON
+    } else {
+        ((r.w - 12.0) / 2.0).min(BUTTON)
+    };
+    let button = (step - 4.0).clamp(if cols == 1 { 28.0 } else { 20.0 }, widest);
     let step = step.max(button + 2.0);
-    let x = r.x + (r.w - button) / 2.0;
-    for tool in shown {
-        let b = Rect::new(x, y, button, button);
-        y += step;
+    let col_x = |c: usize| {
+        if cols == 1 {
+            r.x + (r.w - button) / 2.0
+        } else {
+            let gap = (r.w - 2.0 * button) / 3.0;
+            r.x + gap + c as f32 * (button + gap)
+        }
+    };
+    let top = y;
+    for (i, tool) in shown.into_iter().enumerate() {
+        let (row, col) = (i / cols, i % cols);
+        let b = Rect::new(col_x(col), top + row as f32 * step, button, button);
+        y = b.y + step;
         layout.tools.push((tool, b));
         let (name, key, path) = tool_info(tool);
         let wid = id(&format!("tools/{name}"));
@@ -311,7 +406,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     );
     layout.swatch = sw;
     // a right-click on the column's empty part brings hidden tools back
-    if !s.tools.hidden.is_empty() {
+    if !s.tools.hidden.is_empty() || s.tools.rail.is_some() {
         f.context_area(RAIL_MENU, Rect::new(r.x, y, r.w, (sw.y - y).max(0.0)));
     }
     let res = f.interact(id("tools/swatch"), sw);
@@ -319,6 +414,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         s.tools.open_at_press = f.is_open(POPUP);
     }
     if res.clicked && !s.tools.open_at_press {
+        s.tools.popup_at = None;
         f.open(POPUP, 0.0, 0.0);
     }
     let open = f.is_open(POPUP);
@@ -362,6 +458,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     .is_some()
     {
         s.tools.hidden.clear();
+        s.tools.rail = None;
     }
     s.tools.layout = layout;
 }
@@ -457,9 +554,18 @@ fn popup(f: &mut Frame, rail: Rect, sw: Rect, s: &mut State) -> PopupLayout {
         s.tools.hex_for = Some(s.colour);
     }
     let h = popup_height(s.palette.len());
-    // beside the column, its foot level with the swatch's
-    let x = rail.right() + 12.0;
-    let y = (sw.bottom() - h).max(16.0);
+    // beside the column, its foot level with the swatch's; opened from the canvas's ring:
+    // beside the ring (in the window)
+    let (x, y) = match s.tools.popup_at {
+        Some((ax, ay)) => {
+            let win = f.window();
+            (
+                ax.min(win.right() - POPUP_W - 8.0).max(win.x + 8.0),
+                (ay - h / 2.0).min(win.bottom() - h - 8.0).max(win.y + 8.0),
+            )
+        }
+        None => (rail.right() + 12.0, (sw.bottom() - h).max(16.0)),
+    };
     let mut l = PopupLayout {
         rect: Rect::new(x, y, POPUP_W, h),
         ..Default::default()
@@ -856,6 +962,42 @@ mod tests {
         h.pass();
         assert_eq!(h.s.tool, Tool::Transform, "V picks Transform in Colour too");
         assert!(h.idle());
+    }
+
+    #[test]
+    fn a_tools_key_again_goes_back_to_the_tool_before() {
+        let Some(mut h) = Harness::new() else { return };
+        h.pass();
+        assert_eq!(h.s.tool, Tool::Brush);
+        // E, then B: the brush; B again: back to the eraser
+        h.key("e", Some("e"));
+        h.pass();
+        h.key("b", Some("b"));
+        h.pass();
+        assert_eq!(h.s.tool, Tool::Brush);
+        h.key("b", Some("b"));
+        h.pass();
+        assert_eq!(h.s.tool, Tool::Eraser, "B again: the eraser");
+        // every tool: G (fill) from the eraser, G again: the eraser; again: the fill
+        h.key("g", Some("g"));
+        h.pass();
+        assert_eq!(h.s.tool, Tool::Fill);
+        h.key("g", Some("g"));
+        h.pass();
+        assert_eq!(h.s.tool, Tool::Eraser);
+        h.key("i", Some("i"));
+        h.pass();
+        h.key("i", Some("i"));
+        h.pass();
+        assert_eq!(h.s.tool, Tool::Eraser, "I again: back");
+        // a tool with nothing before it stays
+        h.s.tools.came_from.clear();
+        h.s.tool = Tool::Smudge;
+        h.pass();
+        h.s.tools.came_from.clear();
+        h.key("s", Some("s"));
+        h.pass();
+        assert_eq!(h.s.tool, Tool::Smudge);
     }
 
     #[test]

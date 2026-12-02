@@ -568,6 +568,13 @@ pub fn project(
                     .filter(|(_, (k, _))| on(k.0, k.1))
                     .map(|(i, (k, _))| (*d, *k, Some(i))),
             ),
+            // (put on disk past Settings' memory for frames: read back a tile at a time)
+            Some(Kept::Disk(dt)) => jobs.extend(
+                dt.keys()
+                    .enumerate()
+                    .filter(|(_, k)| on(k.0, k.1))
+                    .map(|(i, k)| (*d, k, Some(i))),
+            ),
             None => jobs.extend(
                 e.painter
                     .drawing_tile_keys(*d)
@@ -623,6 +630,9 @@ pub fn project(
         let (f, hash) = cache.get(&(d, k))?;
         known(d, k, *f, hash)
     };
+    // (a drawing put on disk whose file can't be read now: the save stops, rather than
+    // write the project without it over the one that has it)
+    let lost = std::sync::atomic::AtomicU32::new(0);
     let tiles: Vec<Named> = super::super::frames::store::pool().install(|| {
         jobs.par_iter()
             .filter_map(|&(d, (x, y), at)| {
@@ -670,6 +680,22 @@ pub fn project(
                             px = super::super::frames::store::file_rgba(&t.get(i)?.1)?;
                             as_came = true;
                         }
+                        Some(Kept::Disk(dt)) => {
+                            let Some(bytes) = dt.read(i) else {
+                                lost.store(d, std::sync::atomic::Ordering::Relaxed);
+                                return None;
+                            };
+                            fp = (!shared).then(|| brush::fingerprint_bytes(&bytes) ^ 1);
+                            if let Some(n) = reuse(d, (x, y), fp) {
+                                return Some(n);
+                            }
+                            let raw = miniz_oxide::inflate::decompress_to_vec_with_limit(
+                                &bytes,
+                                brush::DecodedTile::BYTES,
+                            )
+                            .ok()?;
+                            brush::encode_tile(&brush::DecodedTile::from_bytes(&raw)?, &mut px);
+                        }
                         _ => return None,
                     },
                 }
@@ -709,6 +735,13 @@ pub fn project(
             })
             .collect()
     });
+    let lost = lost.into_inner();
+    if lost != 0 {
+        return Err(format!(
+            "drawing {lost}, put on disk past the memory for frames, couldn't be read back \
+             (its file in the frames folder is gone)"
+        ));
+    }
     times.tiles = tiles.len();
     // (for the next save: the tiles read this time; those reused are there already. One
     // gone since is never asked for: a tile back where it was was changed, and drawing ids

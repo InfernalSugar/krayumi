@@ -14,11 +14,11 @@ use krayumi_export::psd::{LayerPixels, PsdItem, PsdLayer, write_psd};
 
 use super::super::Engine;
 
-/// A layer as the file's thread needs it.
+/// A layer as the file's thread needs it (its id in the window's painter).
 struct Copied {
+    id: u32,
     props: LayerProps,
     group: u32,
-    drawing: Option<DrawingCopy>,
     mask: Option<DrawingCopy>,
 }
 
@@ -48,10 +48,19 @@ fn adjust_name(spec: &str) -> &'static str {
     }
 }
 
-/// Starts writing the frame showing to `path`; the result comes back once.
-pub fn start(e: &Engine, path: PathBuf) -> mpsc::Receiver<Result<PathBuf, String>> {
+/// The document's layers (no drawings) as a writer's thread needs them: each layer's
+/// settings, group and mask, the groups.
+pub(super) struct Layers {
+    w: u32,
+    h: u32,
+    layers: Vec<Copied>,
+    groups: Vec<brush::Group>,
+}
+
+/// The layers copied off the window's painter; `hidden` ones (a stage left out) written
+/// hidden.
+pub(super) fn copy_layers(e: &Engine, hidden: &[u32]) -> Layers {
     let p = &e.painter;
-    let (w, h) = (p.width(), p.height());
     // each layer's group (the painter says it in its list)
     let groups_of: Vec<u32> = serde_json::from_str::<serde_json::Value>(&p.layers_json())
         .ok()
@@ -62,23 +71,54 @@ pub fn start(e: &Engine, path: PathBuf) -> mpsc::Receiver<Result<PathBuf, String
                 .collect()
         })
         .unwrap_or_default();
-    let layers: Vec<Copied> = p
+    let layers = p
         .layers()
         .iter()
         .enumerate()
-        .map(|(i, l)| Copied {
-            props: l.props.clone(),
-            group: groups_of.get(i).copied().unwrap_or(0),
-            drawing: p.drawing_copy(p.layer_drawing(l.id)),
-            mask: p.mask_copy(l.id),
+        .map(|(i, l)| {
+            let mut props = l.props.clone();
+            props.visible &= !hidden.contains(&l.id);
+            Copied {
+                id: l.id,
+                props,
+                group: groups_of.get(i).copied().unwrap_or(0),
+                mask: p.mask_copy(l.id),
+            }
         })
         .collect();
-    let groups = p.groups().to_vec();
+    Layers {
+        w: p.width(),
+        h: p.height(),
+        layers,
+        groups: p.groups().to_vec(),
+    }
+}
+
+/// Starts writing the frame showing to `path`; the result comes back once.
+pub fn start(e: &Engine, path: PathBuf) -> mpsc::Receiver<Result<PathBuf, String>> {
+    let p = &e.painter;
+    let layers = copy_layers(e, &[]);
+    let mut pairs = Vec::new();
+    let mut drawings = Vec::new();
+    for l in p.layers() {
+        let d = p.layer_drawing(l.id);
+        pairs.extend([l.id, d]);
+        if let Some(c) = p.drawing_copy(d) {
+            drawings.push((d, c));
+        }
+    }
     let (tx, rx) = mpsc::channel();
     let spawned = std::thread::Builder::new()
         .name("export-psd".into())
         .spawn(move || {
-            let r = write(&path, w, h, layers, &groups);
+            let mut doc = Doc::new(layers);
+            for (d, c) in drawings {
+                doc.put(d, c);
+            }
+            doc.show(&pairs);
+            let r = std::fs::File::create(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|f| doc.write_psd(std::io::BufWriter::new(f), None));
             if r.is_err() {
                 let _ = std::fs::remove_file(&path);
             }
@@ -92,140 +132,221 @@ pub fn start(e: &Engine, path: PathBuf) -> mpsc::Receiver<Result<PathBuf, String
     rx
 }
 
-fn write(
-    path: &std::path::Path,
+/// Where a frame goes in the file: through a camera (x, y, w, h, document pixels) fitted
+/// into the file's size, over white unless it's transparent.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Place {
+    pub cam: [f64; 4],
+    pub out: (u32, u32),
+    pub transparent: bool,
+}
+
+/// The document in a painter of a writer's thread's own: its layers and groups as the
+/// window's, the drawings it's been given, the ones a frame shows showing.
+pub(super) struct Doc {
+    p: Painter,
+    /// each layer's id here, the window's, its settings and group, in order (bottom first)
+    ids: Vec<u32>,
+    orig: Vec<u32>,
+    meta: Vec<(LayerProps, u32)>,
+    groups: Vec<brush::Group>,
     w: u32,
     h: u32,
-    layers: Vec<Copied>,
-    groups: &[brush::Group],
-) -> Result<(), String> {
-    // the layers in a painter of this thread's own, each showing its drawing
-    let mut p = Painter::new(w, h);
-    let mut ids = Vec::new();
-    let mut pairs = Vec::new();
-    let mut meta = Vec::new();
-    for (i, l) in layers.into_iter().enumerate() {
-        let id = if i == 0 {
-            p.layers()[0].id
-        } else {
-            p.add_layer(&l.props.name)
-        };
-        p.set_layer_props(id, l.props.clone(), false);
-        let d = i as u32 + 1;
-        if let Some(c) = l.drawing {
-            p.put_drawing_copy(d, c);
-            pairs.extend([id, d]);
-        } else {
-            pairs.extend([id, 0]);
+}
+
+impl Doc {
+    pub fn new(src: Layers) -> Doc {
+        let (w, h) = (src.w, src.h);
+        let mut p = Painter::new(w, h);
+        let mut ids = Vec::new();
+        let mut orig = Vec::new();
+        let mut meta = Vec::new();
+        for (i, l) in src.layers.into_iter().enumerate() {
+            let id = if i == 0 {
+                p.layers()[0].id
+            } else {
+                p.add_layer(&l.props.name)
+            };
+            p.set_layer_props(id, l.props.clone(), false);
+            if let Some(m) = l.mask {
+                p.put_mask_copy(id, m);
+            }
+            ids.push(id);
+            orig.push(l.id);
+            meta.push((l.props, l.group));
         }
-        if let Some(m) = l.mask {
-            p.put_mask_copy(id, m);
-        }
-        ids.push(id);
-        meta.push((l.props, l.group));
-    }
-    p.show_drawings(&pairs);
-    // the groups, as the window's painter has them
-    let mut made: std::collections::HashMap<u32, u32> = Default::default();
-    for (i, (_, g)) in meta.iter().enumerate() {
-        if *g == 0 {
-            continue;
-        }
-        let Some(info) = groups.iter().find(|x| x.id == *g) else {
-            continue;
-        };
-        match made.get(g) {
-            Some(&gid) => {
-                p.move_layer_to(ids[i], i, gid);
+        // the groups, as the window's painter has them
+        let mut made: std::collections::HashMap<u32, u32> = Default::default();
+        for (i, (_, g)) in meta.iter().enumerate() {
+            if *g == 0 {
+                continue;
             }
-            None => {
-                let gid = p.add_group(ids[i]);
-                p.set_group(gid, &info.name, info.visible, info.opacity, false);
-                made.insert(*g, gid);
-            }
-        }
-    }
-    p.clear_history();
-    // the flattened picture: the frame as the document shows it
-    let composite = p.render_frame(&[], 1, &[]);
-    // a group's layers sit next to each other: consecutive layers of one group, a folder
-    let mut items: Vec<PsdItem> = Vec::new();
-    let mut order: Vec<usize> = Vec::new();
-    let mut open: Option<u32> = None;
-    for (i, (props, g)) in meta.iter().enumerate() {
-        let layer = if props.adjust.is_some() {
-            // an adjustment isn't written as one: the flattened picture shows it, the layer
-            // is kept (hidden, empty) under its name
-            let name = format!(
-                "{} ({}, not editable)",
-                props.name,
-                adjust_name(&props.adjust_spec)
-            );
-            let units: Vec<u16> = name.encode_utf16().take(60).collect();
-            PsdLayer {
-                name: String::from_utf16_lossy(&units),
-                opacity: decimal(props.opacity),
-                blend: props.blend.as_str().into(),
-                visible: false,
-                clip: props.clip,
-            }
-        } else {
-            PsdLayer {
-                name: props.name.clone(),
-                opacity: decimal(props.opacity),
-                blend: props.blend.as_str().into(),
-                visible: props.visible,
-                clip: props.clip,
-            }
-        };
-        order.push(i);
-        let info = groups.iter().find(|x| x.id == *g).filter(|_| *g != 0);
-        match info {
-            None => {
-                open = None;
-                items.push(PsdItem::Layer(layer));
-            }
-            Some(_) if open == Some(*g) => {
-                if let Some(PsdItem::Group { children, .. }) = items.last_mut() {
-                    children.push(layer);
+            let Some(info) = src.groups.iter().find(|x| x.id == *g) else {
+                continue;
+            };
+            match made.get(g) {
+                Some(&gid) => {
+                    p.move_layer_to(ids[i], i, gid);
+                }
+                None => {
+                    let gid = p.add_group(ids[i]);
+                    p.set_group(gid, &info.name, info.visible, info.opacity, false);
+                    made.insert(*g, gid);
                 }
             }
-            Some(gi) => {
-                open = Some(*g);
-                items.push(PsdItem::Group {
-                    name: gi.name.clone(),
-                    opacity: decimal(gi.opacity),
-                    visible: gi.visible,
-                    children: vec![layer],
-                });
-            }
+        }
+        p.clear_history();
+        Doc {
+            p,
+            ids,
+            orig,
+            meta,
+            groups: src.groups,
+            w,
+            h,
         }
     }
-    let n = (w * h) as usize;
-    let mut pixels = |k: usize| -> LayerPixels {
-        let i = order[k];
-        let (props, _) = &meta[i];
-        let id = ids[i];
-        if props.adjust.is_some() {
-            let mask = mask_of(&p, id, w, h);
-            return (vec![0; n * 4], mask);
+
+    /// A drawing (by the window's id) to show.
+    pub fn put(&mut self, drawing: u32, copy: DrawingCopy) {
+        if drawing != 0 {
+            self.p.put_drawing_copy(drawing, copy);
         }
-        // a style has no place in the file: drawn into the pixels (with the mask)
-        if props.style.any() {
-            return (p.layer_styled_rgba(id, 0), None);
+    }
+
+    /// A drawing no frame to come shows: its memory goes.
+    pub fn forget(&mut self, drawing: u32) {
+        let _ = self.p.take_drawing_copy(drawing);
+    }
+
+    /// Shows a frame: the window's (layer, drawing) pairs (a layer not named shows none).
+    pub fn show(&mut self, pairs: &[u32]) {
+        let mut here = Vec::with_capacity(self.ids.len() * 2);
+        for (i, &o) in self.orig.iter().enumerate() {
+            let d = pairs.chunks(2).find(|c| c[0] == o).map_or(0, |c| c[1]);
+            here.extend([self.ids[i], d]);
         }
-        (p.layer_rgba(id), mask_of(&p, id, w, h))
-    };
-    let f = std::fs::File::create(path).map_err(|e| e.to_string())?;
-    write_psd(
-        std::io::BufWriter::new(f),
-        w,
-        h,
-        &composite,
-        &items,
-        &mut pixels,
-    )
-    .map_err(|e| e.to_string())
+        self.p.show_drawings(&here);
+    }
+
+    /// The paint layers (not adjustments) with the window's ids, by index, for a file a
+    /// layer: (index, id, name).
+    pub fn paint_layers(&self) -> Vec<(usize, u32, String)> {
+        self.meta
+            .iter()
+            .enumerate()
+            .filter(|(_, (props, _))| props.adjust.is_none())
+            .map(|(i, (props, _))| (i, self.orig[i], props.name.clone()))
+            .collect()
+    }
+
+    /// A layer's own pixels (its drawing, no mask, opacity or style), through `place`.
+    pub fn layer_pixels(&self, i: usize, place: Option<Place>) -> (Vec<u8>, u32, u32) {
+        let px = self.p.layer_rgba(self.ids[i]);
+        self.placed(px, place, true)
+    }
+
+    fn placed(&self, px: Vec<u8>, place: Option<Place>, transparent: bool) -> (Vec<u8>, u32, u32) {
+        match place {
+            None => (px, self.w, self.h),
+            Some(pl) => (
+                super::worker::framed_frame(&px, (self.w, self.h), 1, pl.cam, pl.out, transparent),
+                pl.out.0,
+                pl.out.1,
+            ),
+        }
+    }
+
+    /// The frame showing as a Photoshop file, through `place` (None: at the document's
+    /// size, as it is).
+    pub fn write_psd<W: std::io::Write>(&self, out: W, place: Option<Place>) -> Result<(), String> {
+        let p = &self.p;
+        let (w, h) = (self.w, self.h);
+        // the flattened picture: the frame as the document shows it
+        let composite = p.render_frame(&[], 1, &[]);
+        let (composite, fw, fh) =
+            self.placed(composite, place, place.is_some_and(|pl| pl.transparent));
+        // a group's layers sit next to each other: consecutive layers of one group, a folder
+        let mut items: Vec<PsdItem> = Vec::new();
+        let mut order: Vec<usize> = Vec::new();
+        let mut open: Option<u32> = None;
+        for (i, (props, g)) in self.meta.iter().enumerate() {
+            let layer = if props.adjust.is_some() {
+                // an adjustment isn't written as one: the flattened picture shows it, the
+                // layer is kept (hidden, empty) under its name
+                let name = format!(
+                    "{} ({}, not editable)",
+                    props.name,
+                    adjust_name(&props.adjust_spec)
+                );
+                let units: Vec<u16> = name.encode_utf16().take(60).collect();
+                PsdLayer {
+                    name: String::from_utf16_lossy(&units),
+                    opacity: decimal(props.opacity),
+                    blend: props.blend.as_str().into(),
+                    visible: false,
+                    clip: props.clip,
+                }
+            } else {
+                PsdLayer {
+                    name: props.name.clone(),
+                    opacity: decimal(props.opacity),
+                    blend: props.blend.as_str().into(),
+                    visible: props.visible,
+                    clip: props.clip,
+                }
+            };
+            order.push(i);
+            let info = self.groups.iter().find(|x| x.id == *g).filter(|_| *g != 0);
+            match info {
+                None => {
+                    open = None;
+                    items.push(PsdItem::Layer(layer));
+                }
+                Some(_) if open == Some(*g) => {
+                    if let Some(PsdItem::Group { children, .. }) = items.last_mut() {
+                        children.push(layer);
+                    }
+                }
+                Some(gi) => {
+                    open = Some(*g);
+                    items.push(PsdItem::Group {
+                        name: gi.name.clone(),
+                        opacity: decimal(gi.opacity),
+                        visible: gi.visible,
+                        children: vec![layer],
+                    });
+                }
+            }
+        }
+        let n = (fw * fh) as usize;
+        let mask = |id: u32| -> Option<Vec<u8>> {
+            let m = mask_of(p, id, w, h)?;
+            match place {
+                None => Some(m),
+                Some(pl) => {
+                    // (bars round another shape of cut: shown, white)
+                    let grey: Vec<u8> = m.iter().flat_map(|&v| [v, v, v, 255]).collect();
+                    let f = super::worker::framed_frame(&grey, (w, h), 1, pl.cam, pl.out, false);
+                    Some(f.as_chunks::<4>().0.iter().map(|px| px[0]).collect())
+                }
+            }
+        };
+        let mut pixels = |k: usize| -> LayerPixels {
+            let i = order[k];
+            let (props, _) = &self.meta[i];
+            let id = self.ids[i];
+            if props.adjust.is_some() {
+                return (vec![0; n * 4], mask(id));
+            }
+            // a style has no place in the file: drawn into the pixels (with the mask)
+            if props.style.any() {
+                return (self.placed(p.layer_styled_rgba(id, 0), place, true).0, None);
+            }
+            (self.placed(p.layer_rgba(id), place, true).0, mask(id))
+        };
+        write_psd(out, fw, fh, &composite, &items, &mut pixels).map_err(|e| e.to_string())
+    }
 }
 
 /// A layer's mask at full size, one byte a pixel (None: it has none).

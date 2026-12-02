@@ -163,7 +163,20 @@ impl Pen<'_, '_> {
 
     /// A closed or open path, dashed.
     fn path(&mut self, pts: &[(f32, f32)], closed: bool, width: f32, c: [f32; 4], dashed: bool) {
-        let mut phase = 0.0;
+        self.path_from(pts, closed, width, c, dashed, 0.0);
+    }
+
+    /// As [`Pen::path`], its dashes starting `phase` along (marching ants).
+    fn path_from(
+        &mut self,
+        pts: &[(f32, f32)],
+        closed: bool,
+        width: f32,
+        c: [f32; 4],
+        dashed: bool,
+        phase: f32,
+    ) {
+        let mut phase = phase;
         for w in pts.windows(2) {
             phase = self.line(w[0], w[1], width, c, dashed, phase);
         }
@@ -179,6 +192,50 @@ impl Pen<'_, '_> {
             .border(1.5, ACCENT);
         self.f.put(q.clip(self.clip));
     }
+}
+
+/// When the marching ants started marching.
+fn ants_clock() -> std::time::Instant {
+    static AT: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    *AT.get_or_init(std::time::Instant::now)
+}
+
+/// The rows (a screen pixel tall) inside an odd number of `loops` (even-odd: inside the
+/// document's outline, outside the selection's), as spans (x0, y, x1), inside `clip`.
+fn outside_spans(loops: &[Vec<(f32, f32)>], clip: [f32; 4]) -> Vec<(f32, f32, f32)> {
+    let mut out = Vec::new();
+    let (mut ylo, mut yhi) = (f32::INFINITY, f32::NEG_INFINITY);
+    for l in loops {
+        for p in l {
+            ylo = ylo.min(p.1);
+            yhi = yhi.max(p.1);
+        }
+    }
+    let y0 = ylo.max(clip[1]).floor() as i32;
+    let y1 = yhi.min(clip[3]).ceil() as i32;
+    let mut xs: Vec<f32> = Vec::new();
+    for y in y0..y1 {
+        let yc = y as f32 + 0.5;
+        xs.clear();
+        for l in loops {
+            for i in 0..l.len() {
+                let (a, b) = (l[i], l[(i + 1) % l.len()]);
+                if (a.1 <= yc) != (b.1 <= yc) {
+                    xs.push(a.0 + (yc - a.1) / (b.1 - a.1) * (b.0 - a.0));
+                }
+            }
+        }
+        xs.sort_by(|a, b| a.total_cmp(b));
+        for pair in xs.chunks(2) {
+            if let [a, b] = pair {
+                let (a, b) = (a.max(clip[0]), b.min(clip[2]));
+                if b > a {
+                    out.push((a, y as f32, b));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The part of segment ab inside `clip` (x0, y0, x1, y1, grown by `pad`), if any
@@ -249,15 +306,26 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             use super::guides as gd;
             let g = &s.tooling.guides;
             let (w, h) = (v.doc_w as f32, v.doc_h as f32);
+            // (their colours: Settings')
+            let rgb = |c: &str, usual: [f32; 4]| -> [f32; 4] {
+                let n = crate::settings::Onion::rgb(c, u32::MAX);
+                if n == u32::MAX {
+                    return usual;
+                }
+                let k = |sh: u32| ((n >> sh) & 255) as f32 / 255.0;
+                [k(16), k(8), k(0), usual[3]]
+            };
+            let grid_c = rgb(&s.settings.grid_colour, GUIDE);
+            let guide_c = rgb(&s.settings.guide_colour, SYM_LINE);
             let seg = |pen: &mut Pen, l: [f32; 4], width: f32, col: [f32; 4]| {
                 pen.line(to((l[0], l[1])), to((l[2], l[3])), width, col, false, 0.0);
             };
             if g.grid.on {
                 for l in gd::grid_lines(g, w, h) {
-                    seg(&mut pen, l, 1.0, GUIDE);
+                    seg(&mut pen, l, 1.0, grid_c);
                 }
             }
-            let faint = [GUIDE[0], GUIDE[1], GUIDE[2], GUIDE[3] * 0.6];
+            let faint = [guide_c[0], guide_c[1], guide_c[2], 0.22];
             for vp in g.perspective.vps.iter().take(g.perspective.points as usize) {
                 for l in gd::perspective_rays(*vp, w, h, 28) {
                     seg(&mut pen, l, 1.0, faint);
@@ -268,31 +336,82 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
                     &mut pen,
                     [g.ruler.a[0], g.ruler.a[1], g.ruler.b[0], g.ruler.b[1]],
                     2.0,
-                    SYM_LINE,
+                    guide_c,
                 );
             }
             for l in gd::symmetry_axes(g, w, h) {
-                seg(&mut pen, l, 1.5, SYM_LINE);
+                seg(&mut pen, l, 1.5, guide_c);
             }
-            if gd::composition_on(g) {
+            // a guide of one's own: its colour, solid and dashed
+            if gd::composition_on(g)
+                && let Some((c, solid, dashed)) = gd::custom_lines(&g.composition, w, h)
+            {
+                for (lines, d) in [(solid, false), (dashed, true)] {
+                    for line in lines {
+                        let pts: Vec<(f32, f32)> = line.iter().map(|p| to((p[0], p[1]))).collect();
+                        pen.path(&pts, false, 1.2, c, d);
+                    }
+                }
+            } else if gd::composition_on(g) {
                 for line in gd::composition_lines(&g.composition, w, h) {
                     let pts: Vec<(f32, f32)> = line.iter().map(|p| to((p[0], p[1]))).collect();
-                    pen.path(&pts, false, 1.2, GUIDE, false);
+                    pen.path(
+                        &pts,
+                        false,
+                        1.2,
+                        [guide_c[0], guide_c[1], guide_c[2], 0.5],
+                        false,
+                    );
                 }
             }
             // Move guides: their points, as handles (one off the canvas pinned to its edge)
-            if s.tooling.move_guides {
-                for p in super::guide_handles(g).into_iter().map(|(_, p)| p) {
+            // (the ruler's ends always, to drag; the rest with Move guides)
+            for (k, p) in super::guide_handles(g) {
+                let ruler = matches!(k, super::GuideHandle::RulerA | super::GuideHandle::RulerB);
+                if s.tooling.move_guides || ruler {
                     let p = gd::edge_pin(p, w, h, 12.0).map_or(p, |(at, _)| at);
                     pen.handle(to((p[0], p[1])), true);
                 }
             }
         }
-        // the selection's edge (not while it's being transformed: the box shows then)
-        if s.tooling.transform.is_none() {
-            for l in &s.tooling.outline {
-                let pts: Vec<(f32, f32)> = l.iter().map(|p| to(*p)).collect();
-                pen.path(&pts, true, 1.5, DARK, true);
+        // the selection's edge (not while it's being transformed: the box shows then): the
+        // area outside it shaded as Settings says, its dashes marching
+        if s.tooling.transform.is_none() && !s.tooling.outline.is_empty() {
+            let loops: Vec<Vec<(f32, f32)>> = s
+                .tooling
+                .outline
+                .iter()
+                .map(|l| l.iter().map(|p| to(*p)).collect())
+                .collect();
+            let k = s.settings.selection_tint;
+            if k > 0.0 {
+                let (w, h) = (v.doc_w as f32, v.doc_h as f32);
+                let doc = vec![to((0.0, 0.0)), to((w, 0.0)), to((w, h)), to((0.0, h))];
+                let mut all = loops.clone();
+                all.push(doc);
+                for (x0, y, x1) in outside_spans(&all, clip) {
+                    pen.f.put(
+                        Quad::rect(
+                            x0,
+                            y,
+                            x1 - x0,
+                            1.0,
+                            [22.0 / 255.0, 22.0 / 255.0, 26.0 / 255.0, k],
+                        )
+                        .clip(clip),
+                    );
+                }
+            }
+            let phase = if s.settings.marching_ants {
+                // (a pixel along every 140 ms, as the current app's ants)
+                let now = std::time::Instant::now();
+                pen.f.again_at(now + std::time::Duration::from_millis(140));
+                (ants_clock().elapsed().as_millis() / 140 % (2.0 * DASH) as u128) as f32
+            } else {
+                0.0
+            };
+            for pts in &loops {
+                pen.path_from(pts, true, 1.5, DARK, true, -phase + 2.0 * DASH);
             }
         }
         // a rectangle or a lasso being drawn
@@ -313,6 +432,23 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
         // Edit Shape: the last snapped shape's handles
         for q in &s.tooling.shape_handles {
             pen.handle(to(*q), true);
+        }
+        // Shift held: the straight line a click draws from the last stroke's end
+        if let Some([x0, y0, x1, y1]) = s.tooling.line_hover {
+            pen.line(to((x0, y0)), to((x1, y1)), 1.5, DARK, true, 0.0);
+        }
+        // Snap to ink: where the stroke joins the ink
+        if let Some(p) = s.tooling.ink_mark {
+            let (x, y) = to(p);
+            let r = 5.0;
+            if pen.inside(x, y, r) {
+                pen.f.put(
+                    Quad::rect(x - r, y - r, 2.0 * r, 2.0 * r, [0.0; 4])
+                        .radius(r)
+                        .border(2.0, ACCENT)
+                        .clip(clip),
+                );
+            }
         }
         // a stamp being dragged out: its box (sized and turned by the drag), the way it faces
         for &[x, y, r, a] in &s.tooling.stamp_view {
@@ -539,6 +675,7 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
         f.put_text(&l, x + 14.0, y + 8.0);
     }
 
+    shape_bar(f, card, s);
     selection_menu(f, card, s);
     keys(f, s);
     transform_follows_the_tool(s);
@@ -728,15 +865,12 @@ fn keys(f: &mut Frame, s: &mut State) {
     {
         push(s, "Transform: commit");
     }
+    // (a tool's key pressed again: back to the tool before it)
     if f.take_plain_key("l") {
-        s.tool = Tool::Lasso;
+        crate::shell::tools::key_tool(s, Tool::Lasso);
     }
     if f.take_plain_key("u") {
-        if s.tool == Tool::Shape {
-            s.tooling.shape_kind = s.tooling.shape_kind.next();
-        } else {
-            s.tool = Tool::Shape;
-        }
+        crate::shell::tools::key_tool(s, Tool::Shape);
     }
 }
 
@@ -859,10 +993,25 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     let h = if fill {
         228.0 + 170.0 + 40.0 + if s.tooling.fill_ref != 0 { 40.0 } else { 0.0 }
     } else {
-        330.0 + if on_lines { 40.0 } else { 0.0 }
+        330.0 + if on_lines { 40.0 } else { 0.0 } + if s.tool == Tool::Brush { 80.0 } else { 0.0 }
     };
+    // (as tall as what it holds, as the last pass measured it: nothing peeks out at its
+    // foot; kept inside the window)
+    const CONTENT: &str = "canvas/settings/content";
+    let key = format!("{CONTENT}/{}", fill as u8);
+    let win = f.window();
+    let h = (f.value(&key, h - 32.0) + 32.0).min(win.bottom() - y - 8.0);
     let w = 300.0;
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
+        let top = f.alloc(0.0, 0.0).y;
+        let measure = |f: &mut Frame| {
+            let used = (f.alloc(0.0, 0.0).y - top).max(60.0);
+            if (f.value(&key, used) - used).abs() > 0.5 {
+                // (its height follows in the next frame, without waiting for input)
+                f.again_at(std::time::Instant::now());
+            }
+            f.set_value(&key, used);
+        };
         let t = f.theme();
         let label = |f: &mut Frame, text: &str, value: &str| {
             let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
@@ -980,6 +1129,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             {
                 s.actions.push(Action::Other("Set up colour layers".into()));
             }
+            measure(f);
             return;
         }
         if on_lines {
@@ -1024,6 +1174,23 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         {
             flip(&mut s.tools.pressure_opacity, po);
         }
+        // the Brush's: a stroke that ends where it began fills inside; strokes start and
+        // end on lines close by
+        if s.tool == Tool::Brush {
+            let mut close = s.settings.close_fill;
+            if f.toggle("canvas/settings/close-fill", "Close & fill", &mut close)
+                .changed
+            {
+                s.settings.close_fill = close;
+            }
+            let mut ink = s.settings.ink_snap;
+            if f.toggle("canvas/settings/ink-snap", "Snap to ink", &mut ink)
+                .changed
+            {
+                s.settings.ink_snap = ink;
+            }
+        }
+        measure(f);
     });
     s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
 }
@@ -1041,7 +1208,7 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         Tool::Text => 600.0,
         _ => 300.0,
     };
-    f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
+    f.popup_fit(SETTINGS, x, y, w, h, 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
         let tl = &mut s.tooling;
@@ -1284,167 +1451,278 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
 fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     use super::Sym;
     use super::guides as gd;
-    let w = 340.0;
+    // (wide enough for the symmetry's five tabs; kept inside the window: as tall as what
+    // it holds, as the last pass measured it, or the window's room, scrolling the rest)
+    const CONTENT: &str = "canvas/guides/content";
+    let win = f.window();
+    let w = 440.0f32.min(win.w - 16.0);
+    let content = f.value(CONTENT, 728.0);
+    let h = (content + 32.0).min(win.h - 16.0).max(120.0);
+    let y = y.min(win.bottom() - h - 8.0).max(win.y + 8.0);
+    let x = x.min(win.right() - w - 8.0).max(win.x + 8.0);
     let layer = s.sheet.tracks.get(s.active_layer).map_or(0, |t| t.layer);
     let size = s.tooling.guides_for;
-    f.popup_at(SETTINGS, Rect::new(x, y, w, 690.0), 22.0, 16.0, 1.0, |f| {
-        let t = f.theme();
-        let iw = w - 32.0;
-        let label = |f: &mut Frame, text: &str, value: &str| {
-            let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
-            let vl = f.lay_out(value, &Style::body(13.0, subtle()).weight(600), None);
-            let r = f.alloc(0.0, l.height);
-            f.put_text(&l, r.x, r.y);
-            f.put_text(&vl, r.right() - vl.width, r.y);
-        };
-        f.heading("Guides");
-        let tl = &mut s.tooling;
-        // the grid
-        let mut on = tl.guides.grid.on;
-        if f.toggle("canvas/guides/grid", "Grid", &mut on).changed {
-            tl.guides.grid.on = on;
-        }
-        let mut kind = (tl.guides.grid.kind == "isometric") as usize;
-        if f.tabs(
-            "canvas/guides/grid-kind",
-            &["Square", "Isometric"],
-            &mut kind,
-        )
-        .changed
-        {
-            tl.guides.grid.kind = if kind == 1 { "isometric" } else { "square" }.into();
-        }
-        label(
-            f,
-            "Grid size",
-            &format!("{} px", tl.guides.grid.size.round()),
-        );
-        let mut v = tl.guides.grid.size;
-        if f.slider("canvas/guides/grid-size", &mut v, 8.0, 512.0, iw)
+    f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
+        f.scroll_area("canvas/guides", h - 32.0, content, |f| {
+            let t = f.theme();
+            // (the scroll bar's room taken)
+            let iw = w - 42.0;
+            let label = |f: &mut Frame, text: &str, value: &str| {
+                let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
+                let vl = f.lay_out(value, &Style::body(13.0, subtle()).weight(600), None);
+                let r = f.alloc(0.0, l.height);
+                f.put_text(&l, r.x, r.y);
+                f.put_text(&vl, r.right() - vl.width, r.y);
+            };
+            f.heading("Guides");
+            let tl = &mut s.tooling;
+            // the grid
+            let mut on = tl.guides.grid.on;
+            if f.toggle("canvas/guides/grid", "Grid", &mut on).changed {
+                tl.guides.grid.on = on;
+            }
+            let mut kind = (tl.guides.grid.kind == "isometric") as usize;
+            if f.tabs(
+                "canvas/guides/grid-kind",
+                &["Square", "Isometric"],
+                &mut kind,
+            )
             .changed
-        {
-            tl.guides.grid.size = v.round();
-        }
-        // perspective
-        label(f, "Perspective", "");
-        let mut pts = tl.guides.perspective.points as usize;
-        if f.tabs(
-            "canvas/guides/perspective",
-            &["Off", "1-point", "2-point", "3-point"],
-            &mut pts,
-        )
-        .changed
-        {
-            tl.guides = gd::with_perspective(&tl.guides, pts as u8, size.0 as f32, size.1 as f32);
-        }
-        let mut on = tl.guides.ruler.on;
-        if f.toggle(
-            "canvas/guides/ruler",
-            "Ruler (strokes started by it run along it)",
-            &mut on,
-        )
-        .changed
-        {
-            tl.guides.ruler.on = on;
-        }
-        // symmetry
-        label(f, "Symmetry", "");
-        let mut sym = Sym::ALL
-            .iter()
-            .position(|x| *x == tl.symmetry())
-            .unwrap_or(0);
-        if f.tabs(
-            "canvas/guides/symmetry",
-            &["Off", "Vertical", "Horizontal", "Both", "Radial"],
-            &mut sym,
-        )
-        .changed
-        {
-            tl.guides.symmetry.mode = Sym::ALL[sym].mode().into();
-        }
-        if tl.symmetry() == Sym::Radial {
-            label(f, "Copies", &format!("{}", tl.guides.symmetry.n.round()));
-            let mut v = tl.guides.symmetry.n;
-            if f.slider("canvas/guides/copies", &mut v, 2.0, 24.0, iw)
+            {
+                tl.guides.grid.kind = if kind == 1 { "isometric" } else { "square" }.into();
+            }
+            label(
+                f,
+                "Grid size",
+                &format!("{} px", tl.guides.grid.size.round()),
+            );
+            let mut v = tl.guides.grid.size;
+            if f.slider("canvas/guides/grid-size", &mut v, 8.0, 512.0, iw)
                 .changed
             {
-                tl.guides.symmetry.n = v.round();
+                tl.guides.grid.size = v.round();
             }
-        }
-        // composition: the next preset each press, flipped either way
-        let names = [
-            ("off", "Off"),
-            ("thirds", "Thirds"),
-            ("phi", "Golden ratio"),
-            ("spiral", "Golden spiral"),
-            ("triangles", "Triangles"),
-            ("diagonals", "Diagonals"),
-            ("cross", "Cross"),
-            ("armature", "Armature"),
-            ("safe", "Safe areas"),
-        ];
-        let now = names
-            .iter()
-            .position(|(k, _)| *k == tl.guides.composition.preset)
-            .unwrap_or(0);
-        if f.button(
-            "canvas/guides/composition",
-            &format!("Composition: {} ›", names[now].1),
-            Kind::Secondary,
-        )
-        .clicked
-        {
-            tl.guides.composition.preset = names[(now + 1) % names.len()].0.into();
-        }
-        let mut fx = tl.guides.composition.flip_x;
-        if f.toggle("canvas/guides/flip-x", "Flip across", &mut fx)
+            // perspective
+            label(f, "Perspective", "");
+            let mut pts = tl.guides.perspective.points as usize;
+            if f.tabs(
+                "canvas/guides/perspective",
+                &["Off", "1-point", "2-point", "3-point"],
+                &mut pts,
+            )
             .changed
-        {
-            tl.guides.composition.flip_x = fx;
-        }
-        let mut fy = tl.guides.composition.flip_y;
-        if f.toggle("canvas/guides/flip-y", "Flip down", &mut fy)
-            .changed
-        {
-            tl.guides.composition.flip_y = fy;
-        }
-        // moving them; drawing assist on this layer
-        let mut mv = tl.move_guides;
-        if f.toggle(
-            "canvas/guides/move",
-            "Move guides (drag their points)",
-            &mut mv,
-        )
-        .changed
-        {
-            tl.move_guides = mv;
-        }
-        let mut assist = tl.assist.contains(&layer);
-        if f.toggle(
-            "canvas/guides/assist",
-            "Guide snap on this layer",
-            &mut assist,
-        )
-        .changed
-            && layer != 0
-        {
-            tl.assist.retain(|l| *l != layer);
-            if assist {
-                tl.assist.push(layer);
+            {
+                tl.guides =
+                    gd::with_perspective(&tl.guides, pts as u8, size.0 as f32, size.1 as f32);
             }
-        }
-        if f.button("canvas/guides/centre", "Centre guides", Kind::Secondary)
-            .clicked
-        {
-            s.actions.push(Action::Other("Guides: centre".into()));
-        }
+            let mut on = tl.guides.ruler.on;
+            if f.toggle(
+                "canvas/guides/ruler",
+                "Ruler (strokes started by it run along it)",
+                &mut on,
+            )
+            .changed
+            {
+                tl.guides.ruler.on = on;
+            }
+            // symmetry
+            label(f, "Symmetry", "");
+            let mut sym = Sym::ALL
+                .iter()
+                .position(|x| *x == tl.symmetry())
+                .unwrap_or(0);
+            if f.tabs(
+                "canvas/guides/symmetry",
+                &["Off", "Vertical", "Horizontal", "Both", "Radial"],
+                &mut sym,
+            )
+            .changed
+            {
+                tl.guides.symmetry.mode = Sym::ALL[sym].mode().into();
+            }
+            if tl.symmetry() == Sym::Radial {
+                label(f, "Copies", &format!("{}", tl.guides.symmetry.n.round()));
+                let mut v = tl.guides.symmetry.n;
+                if f.slider("canvas/guides/copies", &mut v, 2.0, 24.0, iw)
+                    .changed
+                {
+                    tl.guides.symmetry.n = v.round();
+                }
+            }
+            // composition: the next preset each press, flipped either way
+            let names = [
+                ("off", "Off"),
+                ("thirds", "Thirds"),
+                ("phi", "Golden ratio"),
+                ("spiral", "Golden spiral"),
+                ("triangles", "Triangles"),
+                ("diagonals", "Diagonals"),
+                ("cross", "Cross"),
+                ("armature", "Armature"),
+                ("safe", "Safe areas"),
+            ];
+            // (then My compositions: guides of one's own)
+            let mine = crate::shell::compose_ui::mine(s);
+            let tl = &mut s.tooling;
+            let custom_id = (tl.guides.composition.preset == "custom")
+                .then(|| {
+                    tl.guides
+                        .composition
+                        .custom
+                        .as_ref()
+                        .and_then(super::compose::read_def)
+                        .map(|d| (d.id, d.name))
+                })
+                .flatten();
+            let all: Vec<(String, String)> = names
+                .iter()
+                .map(|(k, n)| (k.to_string(), n.to_string()))
+                .chain(
+                    mine.iter()
+                        .map(|d| (format!("custom:{}", d.id), d.name.clone())),
+                )
+                .collect();
+            let key_now = match &custom_id {
+                Some((id, _)) => format!("custom:{id}"),
+                None => tl.guides.composition.preset.clone(),
+            };
+            let now = all.iter().position(|(k, _)| *k == key_now);
+            let shown = match (now, &custom_id) {
+                (Some(i), _) => all[i].1.clone(),
+                (None, Some((_, n))) => n.clone(),
+                _ => "Off".into(),
+            };
+            // (one's own can be named at length: cut, so the row stays in the pop-up)
+            let shown = crate::shell::strips::ellipsize(&shown, 18);
+            // its button, with "Make your own…" (or "Change it…") beside it; then bringing
+            // some in and deleting one's own
+            let mut make = false;
+            let mut import = false;
+            let mut forget = None;
+            let mut next_preset = false;
+            f.row(34.0, |f| {
+                if f.button(
+                    "canvas/guides/composition",
+                    &format!("Composition: {shown} ›"),
+                    Kind::Secondary,
+                )
+                .clicked
+                {
+                    next_preset = true;
+                }
+                let text = if custom_id.is_some() {
+                    "Change it…"
+                } else {
+                    "Make your own…"
+                };
+                if f.button("canvas/guides/compose", text, Kind::Secondary)
+                    .clicked
+                {
+                    make = true;
+                }
+            });
+            if next_preset {
+                let next = &all[now.map_or(0, |i| (i + 1) % all.len())].0;
+                match next.strip_prefix("custom:") {
+                    Some(id) => {
+                        if let Some(d) = mine.iter().find(|d| d.id == id) {
+                            // (not flipped, as the current app's `useOwn`)
+                            let c = &mut tl.guides.composition;
+                            c.preset = "custom".into();
+                            c.custom = Some(super::compose::write_def(d, true));
+                            c.flip_x = false;
+                            c.flip_y = false;
+                        }
+                    }
+                    None => tl.guides.composition.preset = next.clone(),
+                }
+            }
+            f.row(34.0, |f| {
+                if f.button("canvas/guides/compose-import", "Import…", Kind::Secondary)
+                    .clicked
+                {
+                    import = true;
+                }
+                if let Some((id, _)) = &custom_id
+                    && mine.iter().any(|d| d.id == *id)
+                    && f.button("canvas/guides/compose-delete", "Delete", Kind::Secondary)
+                        .clicked
+                {
+                    forget = Some(id.clone());
+                }
+            });
+            if make {
+                f.close();
+                crate::shell::compose_ui::open(s);
+            }
+            if import {
+                crate::shell::compose_ui::import(s);
+            }
+            if let Some(id) = forget {
+                crate::shell::compose_ui::delete(s, &id);
+                s.tooling.guides.composition.preset = "off".into();
+                s.tooling.guides.composition.custom = None;
+            }
+            if !s.composer.open && !s.composer.note.is_empty() {
+                let n = s.composer.note.clone();
+                let l = f.lay_out(&n, &Style::body(12.0, subtle()).weight(600), Some(iw));
+                let r = f.alloc(0.0, l.height);
+                f.put_text(&l, r.x, r.y);
+            }
+            let tl = &mut s.tooling;
+            let mut fx = tl.guides.composition.flip_x;
+            if f.toggle("canvas/guides/flip-x", "Flip across", &mut fx)
+                .changed
+            {
+                tl.guides.composition.flip_x = fx;
+            }
+            let mut fy = tl.guides.composition.flip_y;
+            if f.toggle("canvas/guides/flip-y", "Flip down", &mut fy)
+                .changed
+            {
+                tl.guides.composition.flip_y = fy;
+            }
+            // moving them; drawing assist on this layer
+            let mut mv = tl.move_guides;
+            if f.toggle(
+                "canvas/guides/move",
+                "Move guides (drag their points)",
+                &mut mv,
+            )
+            .changed
+            {
+                tl.move_guides = mv;
+            }
+            let mut assist = tl.assist.contains(&layer);
+            if f.toggle(
+                "canvas/guides/assist",
+                "Guide snap on this layer",
+                &mut assist,
+            )
+            .changed
+                && layer != 0
+            {
+                tl.assist.retain(|l| *l != layer);
+                if assist {
+                    tl.assist.push(layer);
+                }
+            }
+            if f.button("canvas/guides/centre", "Centre guides", Kind::Secondary)
+                .clicked
+            {
+                s.actions.push(Action::Other("Guides: centre".into()));
+            }
+            // (how tall it all is, for the next pass)
+            let used = content.max(h - 32.0) - f.remaining().h;
+            f.set_value(CONTENT, used.max(60.0));
+        });
     });
 }
 
 /// Liquify's size and strength (the current app's ranges).
 fn liquify_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let w = 300.0;
-    f.popup_at(SETTINGS, Rect::new(x, y, w, 190.0), 22.0, 16.0, 1.0, |f| {
+    f.popup_fit(SETTINGS, x, y, w, 190.0, 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
         let label = |f: &mut Frame, text: &str, value: &str| {
@@ -1483,7 +1761,7 @@ fn transform_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     use crate::shell::view::MoveShape;
     let w = 300.0;
     let shape = s.tooling.transform.map(|b| b.shape);
-    f.popup_at(SETTINGS, Rect::new(x, y, w, 430.0), 22.0, 16.0, 1.0, |f| {
+    f.popup_fit(SETTINGS, x, y, w, 430.0, 22.0, 16.0, 1.0, |f| {
         f.heading("Transform");
         let push = |s: &mut State, a: &str| s.actions.push(Action::Other(a.into()));
         for (name, label, kind) in [
@@ -1540,7 +1818,7 @@ fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let w = 320.0;
     let wand = s.tool == Tool::Wand;
     let h = if wand { 516.0 } else { 426.0 };
-    f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
+    f.popup_fit(SETTINGS, x, y, w, h, 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
         let label = |f: &mut Frame, text: &str, value: &str| {
@@ -1642,8 +1920,114 @@ fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     });
 }
 
+/// After a stroke snaps to a shape (Snap shapes), its other forms at the top of the canvas
+/// (the current app's Edit shape bar): Straight / Curved for one with corners, and Ellipse /
+/// Circle, Rectangle / Square, Triangle / Even triangle, Line / Line at 15°. The one now
+/// shows picked; a click draws the shape again that way (one step).
+fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
+    use crate::shell::engine::quickshape;
+    if s.tool != Tool::Brush {
+        return;
+    }
+    let Some(sh) = s.tooling.shape_now.clone() else {
+        return;
+    };
+    let choices = quickshape::bar_choices(&sh, s.tooling.shape_kept.as_ref());
+    if choices.is_empty() {
+        return;
+    }
+    let t = f.theme();
+    let title = f.lay_out("Edit shape", &Style::body(13.0, subtle()).weight(700), None);
+    let pw: Vec<f32> = choices
+        .iter()
+        .map(|c| crate::shell::kit::pill_width(f, c.0) - 8.0)
+        .collect();
+    // (a thin line between the two pairs)
+    // (a thin line before the loose / perfect pair, when there are choices before it)
+    let split = choices
+        .iter()
+        .position(|c| c.1 == "Shape: free")
+        .filter(|&i| i > 0);
+    let pairs = split.is_some();
+    let h = 44.0;
+    let w = 16.0
+        + title.width
+        + 12.0
+        + pw.iter().sum::<f32>()
+        + 4.0 * (choices.len() as f32 - 1.0)
+        + if pairs { 13.0 } else { 0.0 }
+        + 6.0;
+    let x = card.x + (card.w - w) / 2.0;
+    let y = card.y + 14.0;
+    let r = Rect::new(x, y, w, h);
+    s.canvas_ui.push(r);
+    f.put(
+        Quad::rect(r.x, r.y + 4.0, r.w, r.h, [0.09, 0.09, 0.1, 0.12])
+            .radius(h / 2.0)
+            .shadow(10.0),
+    );
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(h / 2.0));
+    f.put_text(&title, r.x + 16.0, r.y + (h - title.height) / 2.0);
+    let mut bx = r.x + 16.0 + title.width + 12.0;
+    for (i, ((name, action, on), bw)) in choices.iter().zip(&pw).enumerate() {
+        if split == Some(i) {
+            f.put(Quad::rect(bx + 2.0, r.y + 12.0, 1.0, 20.0, t.line));
+            bx += 9.0;
+        }
+        let b = Rect::new(bx, r.y + 6.0, *bw, 32.0);
+        let kind = if *on { Kind::Primary } else { Kind::Ghost };
+        if crate::shell::kit::pill(f, &format!("canvas/shape-bar/{i}"), b, name, kind, true) && !on
+        {
+            s.actions.push(Action::Other((*action).to_string()));
+        }
+        bx += bw + 4.0;
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_shade_covers_the_page_outside_the_selection() {
+        // a 100 × 100 page with a 20 × 20 hole at (40, 40)
+        let page = vec![(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
+        let hole = vec![(40.0, 40.0), (60.0, 40.0), (60.0, 60.0), (40.0, 60.0)];
+        let clip = [0.0, 0.0, 1000.0, 1000.0];
+        let spans = super::outside_spans(&[hole, page], clip);
+        let at = |y: f32| -> Vec<(f32, f32)> {
+            spans
+                .iter()
+                .filter(|s| s.1 == y)
+                .map(|s| (s.0, s.2))
+                .collect()
+        };
+        assert_eq!(at(10.0), [(0.0, 100.0)], "above the hole: all of it");
+        assert_eq!(
+            at(50.0),
+            [(0.0, 40.0), (60.0, 100.0)],
+            "beside it: not the hole"
+        );
+        assert_eq!(
+            spans.iter().filter(|s| s.1 >= 100.0).count(),
+            0,
+            "nothing off the page"
+        );
+        // clipped to the card
+        let spans = super::outside_spans(
+            &[vec![
+                (-50.0, 0.0),
+                (500.0, 0.0),
+                (500.0, 10.0),
+                (-50.0, 10.0),
+            ]],
+            [0.0, 0.0, 200.0, 5.0],
+        );
+        assert!(
+            spans
+                .iter()
+                .all(|s| s.0 >= 0.0 && s.2 <= 200.0 && s.1 < 5.0)
+        );
+    }
+
     use super::*;
 
     #[test]

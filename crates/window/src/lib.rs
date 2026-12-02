@@ -194,6 +194,8 @@ struct State {
     /// needed to hide it and bring it back (the serials of the pointer's and the pens'
     /// last entering; the cursor-shape manager, where the compositor has one)
     cursor_hidden: bool,
+    /// the left-right arrows shown instead of the arrow (over a grip dragged sideways)
+    cursor_resize: bool,
     pointer_serial: Option<u32>,
     pen_serials: HashMap<ObjectId, (zwp_tablet_tool_v2::ZwpTabletToolV2, u32)>,
     shapes: Option<wp_cursor_shape_manager_v1::WpCursorShapeManagerV1>,
@@ -496,7 +498,7 @@ impl Window {
                 p.set_cursor(serial, None, 0, 0);
             } else if let Some(m) = &st.shapes {
                 let d = m.get_pointer(p, &self.qh, ());
-                d.set_shape(serial, wp_cursor_shape_device_v1::Shape::Default);
+                d.set_shape(serial, shape_of(st.cursor_resize));
                 d.destroy();
             }
         }
@@ -505,9 +507,35 @@ impl Window {
                 tool.set_cursor(*serial, None, 0, 0);
             } else if let Some(m) = &st.shapes {
                 let d = m.get_tablet_tool_v2(tool, &self.qh, ());
-                d.set_shape(*serial, wp_cursor_shape_device_v1::Shape::Default);
+                d.set_shape(*serial, shape_of(st.cursor_resize));
                 d.destroy();
             }
+        }
+        let _ = self.conn.flush();
+    }
+
+    /// The left-right arrows (over something dragged sideways: a timeline cel's edge), or
+    /// the arrow again. Needs the compositor's cursor shapes; not while the pointer is
+    /// hidden (it shows when it's brought back).
+    pub fn set_cursor_resize(&mut self, resize: bool) {
+        let st = &mut self.st;
+        if st.cursor_resize == resize {
+            return;
+        }
+        st.cursor_resize = resize;
+        let Some(m) = &st.shapes else { return };
+        if st.cursor_hidden {
+            return;
+        }
+        if let (Some(p), Some(serial)) = (&st.pointer, st.pointer_serial) {
+            let d = m.get_pointer(p, &self.qh, ());
+            d.set_shape(serial, shape_of(resize));
+            d.destroy();
+        }
+        for (tool, serial) in st.pen_serials.values() {
+            let d = m.get_tablet_tool_v2(tool, &self.qh, ());
+            d.set_shape(*serial, shape_of(resize));
+            d.destroy();
         }
         let _ = self.conn.flush();
     }
@@ -796,6 +824,14 @@ delegate_noop!(State: ignore wp_viewport::WpViewport);
 delegate_noop!(State: ignore wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1);
 delegate_noop!(State: ignore zxdg_decoration_manager_v1::ZxdgDecorationManagerV1);
 delegate_noop!(State: ignore zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1);
+fn shape_of(resize: bool) -> wp_cursor_shape_device_v1::Shape {
+    if resize {
+        wp_cursor_shape_device_v1::Shape::EwResize
+    } else {
+        wp_cursor_shape_device_v1::Shape::Default
+    }
+}
+
 delegate_noop!(State: ignore wp_cursor_shape_manager_v1::WpCursorShapeManagerV1);
 delegate_noop!(State: ignore wp_cursor_shape_device_v1::WpCursorShapeDeviceV1);
 
@@ -1180,6 +1216,8 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
                 if s.cursor_hidden {
                     p.set_cursor(serial, None, 0, 0);
                 }
+                // (coming in, the compositor shows its arrow)
+                s.cursor_resize = false;
                 PointerPiece::Enter(surface_x, surface_y)
             }
             E::Leave { .. } => PointerPiece::Leave,
@@ -1266,6 +1304,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
             } => {
                 if let Some(k) = &mut s.keymap {
                     k.set_mods(mods_depressed, mods_latched, mods_locked, group);
+                    s.input.push(InputEvent::Mods(k.mods()));
                 }
             }
             E::Key {
@@ -1366,7 +1405,7 @@ impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for State {
         e: zwp_tablet_tool_v2::Event,
         _: &(),
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
     ) {
         use zwp_tablet_tool_v2::{ButtonState, Event as E, Type};
         let piece = match e {
@@ -1389,6 +1428,13 @@ impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for State {
             E::ProximityIn { serial, .. } => {
                 if s.cursor_hidden {
                     tool.set_cursor(serial, None, 0, 0);
+                } else if s.cursor_resize
+                    && let Some(m) = &s.shapes
+                {
+                    // (the pen comes in over a grip: its arrows, as the pointer's)
+                    let d = m.get_tablet_tool_v2(tool, qh, ());
+                    d.set_shape(serial, shape_of(true));
+                    d.destroy();
                 }
                 s.pen_serials.insert(tool.id(), (tool.clone(), serial));
                 PenPiece::ProximityIn

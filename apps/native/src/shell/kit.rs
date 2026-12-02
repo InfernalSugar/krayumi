@@ -29,7 +29,13 @@ pub fn pill(f: &mut Frame, name: &str, rect: Rect, text: &str, kind: Kind, enabl
         (Kind::Primary, true) => t.on_coral,
         _ => t.ink,
     };
-    let laid = f.lay_out(text, &Style::body(t.text, fg).weight(600), None);
+    // (never wider than the pill: a word too long for it is cut short with …)
+    let laid = crate::shell::header::fit(
+        f,
+        text,
+        &Style::body(t.text, fg).weight(600),
+        (rect.w - 12.0).max(8.0),
+    );
     let res = f.interact(id(name), rect);
     let base = match kind {
         Kind::Primary if enabled => t.coral,
@@ -119,18 +125,21 @@ pub fn setting(
     control: impl FnOnce(&mut Frame, Rect),
 ) {
     let t = f.theme();
-    let r = f.alloc(0.0, h);
-    let lw = (r.w * 0.42).min(236.0);
+    let w = f.remaining().w;
+    let lw = (w * 0.42).min(250.0);
     let label_l = f.lay_out(label, &Style::body(t.text, t.ink).weight(600), Some(lw));
     let note_l = (!note.is_empty())
         .then(|| f.lay_out(note, &Style::body(12.0, subtle()).weight(500), Some(lw)));
-    let total = label_l.height + note_l.as_ref().map_or(0.0, |n| n.height + 2.0);
+    let total = label_l.height + note_l.as_ref().map_or(0.0, |n| n.height + 3.0);
+    // (as tall as its words need, with room above and below: rows never run into each
+    // other)
+    let r = f.alloc(0.0, h.max(total + 22.0));
     let y = r.y + (r.h - total) / 2.0;
     f.put_text(&label_l, r.x, y);
     if let Some(n) = &note_l {
-        f.put_text(n, r.x, y + label_l.height + 2.0);
+        f.put_text(n, r.x, y + label_l.height + 3.0);
     }
-    let cr = Rect::new(r.x + lw + 16.0, r.y, r.w - lw - 16.0, r.h);
+    let cr = Rect::new(r.x + lw + 20.0, r.y, r.w - lw - 20.0, r.h);
     control(f, cr);
 }
 
@@ -139,7 +148,7 @@ pub fn choices(f: &mut Frame, name: &str, r: Rect, items: &[&str], picked: &mut 
     let mut changed = false;
     let h = f.theme().control_height;
     f.row_in(Rect::new(r.x, r.y + (r.h - h) / 2.0, r.w, h), 0.0, |f| {
-        changed = f.tabs(name, items, picked).changed;
+        changed = f.tabs_within(name, items, picked, r.w).changed;
     });
     changed
 }
@@ -154,6 +163,43 @@ pub fn switch(f: &mut Frame, name: &str, r: Rect, on: &mut bool) -> bool {
             changed = f.toggle(name, "", on).changed;
         },
     );
+    changed
+}
+
+/// A colour picked from round chips at `r` (left-aligned, vertically centred): `options`
+/// ("#rrggbb"; the colour being painted with can be one of them), the one now ringed. True
+/// when one was picked. `value` is kept as "#rrggbb".
+pub fn colour_chips(
+    f: &mut Frame,
+    name: &str,
+    r: Rect,
+    value: &mut String,
+    options: &[String],
+) -> bool {
+    let t = f.theme();
+    let d = 26.0;
+    let mut x = r.x;
+    let y = r.y + (r.h - d) / 2.0;
+    let mut changed = false;
+    for (i, c) in options.iter().enumerate() {
+        let n = crate::settings::Onion::rgb(c, 0);
+        let k = |sh: u32| ((n >> sh) & 255) as f32 / 255.0;
+        let b = Rect::new(x, y, d, d);
+        let on = value.eq_ignore_ascii_case(c);
+        f.put(
+            Quad::rect(b.x, b.y, b.w, b.h, [k(16), k(8), k(0), 1.0])
+                .radius(d / 2.0)
+                .border(
+                    if on { 3.0 } else { 1.0 },
+                    if on { t.ink } else { alpha(t.ink, 0.25) },
+                ),
+        );
+        if f.interact(id(&format!("{name}/{i}")), b).clicked && !on {
+            *value = c.to_lowercase();
+            changed = true;
+        }
+        x += d + 8.0;
+    }
     changed
 }
 
@@ -206,7 +252,16 @@ pub fn modal(
     }
     let t = f.theme();
     let w = size.0.min(win.w - 32.0).max(280.0);
-    let h = size.1.min(win.h - 32.0).max(200.0);
+    // (as tall as asked, or as its content measured at the last pass needs, within the
+    // window: what doesn't fit then scrolls inside it, never out past its edge)
+    let content_key = format!("{name}/content");
+    let content = f.value(&content_key, 0.0);
+    let need = 2.0 * 28.0 + 36.0 + t.gap * 1.5 + content;
+    let h = size
+        .1
+        .max(need)
+        .min(win.h - 32.0)
+        .max(200.0f32.min(win.h - 32.0));
     let card = Rect::new(
         win.x + (win.w - w) / 2.0,
         win.y + ((win.h - h) / 2.0).max(16.0),
@@ -238,7 +293,29 @@ pub fn modal(
         }
         f.icon("M6 6l12 12M18 6 6 18", x.x + 8.0, x.y + 8.0, 20.0, t.ink);
         close = res.clicked;
-        build(f);
+        let room = f.remaining();
+        let gap = t.gap * 1.5;
+        let mut used = 0.0;
+        if content > room.h + 0.5 {
+            // taller than the window: it scrolls, clipped to the card
+            f.scroll_area(&format!("{name}/scrolled"), room.h, content, |f| {
+                let r = f.remaining();
+                f.column_in(Rect::new(r.x, r.y, r.w - 4.0, r.h), gap, |f| {
+                    let y0 = f.remaining().y;
+                    build(f);
+                    used = (f.remaining().y - y0 - gap).max(0.0);
+                });
+            });
+        } else {
+            let y0 = room.y;
+            build(f);
+            used = (f.remaining().y - y0 - gap).max(0.0);
+        }
+        // (the next pass fits it, at once)
+        if (f.value(&content_key, used) - used).abs() > 0.5 {
+            f.set_value(&content_key, used);
+            f.again_at(std::time::Instant::now());
+        }
     });
     if close {
         *open = false;

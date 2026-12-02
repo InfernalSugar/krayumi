@@ -48,6 +48,12 @@ pub struct Job {
     /// transition (empty: every frame the whole document): the renderer frames each one at
     /// the file's size then
     pub cameras: Vec<[f64; 4]>,
+    /// videos: how hard they're squeezed (Settings' video quality)
+    pub quality: krayumi_export::Quality,
+    /// what the file says about the work (Settings' credits: none when off)
+    pub meta: Vec<(String, String)>,
+    /// GIF and APNG: play once instead of looping
+    pub once: bool,
 }
 
 /// From the window to the renderer, in order.
@@ -79,7 +85,7 @@ pub enum Source {
 }
 
 impl Source {
-    fn pixels(self, pool: Option<&rayon::ThreadPool>) -> Option<DrawingCopy> {
+    pub(super) fn pixels(self, pool: Option<&rayon::ThreadPool>) -> Option<DrawingCopy> {
         match self {
             Source::Copy(c) => c,
             Source::Kept(j) => {
@@ -228,6 +234,13 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
     };
     let rendered_size = (dw.div_ceil(k), dh.div_ceil(k));
     let video = matches!(job.format, Format::Mp4 | Format::Webm | Format::Prores);
+    // (videos come as YUV, a third of the bytes, unless they keep transparency: ProRes
+    // 4444 always takes RGBA)
+    let yuv = match job.format {
+        Format::Mp4 => true,
+        Format::Webm => !job.transparent,
+        _ => false,
+    };
     // videos are scaled by FFmpeg; the others here
     let resize_to = (!video && rendered_size != job.out && !framed).then_some(job.out);
     let spec = krayumi_export::Spec {
@@ -240,12 +253,12 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
         transparent: job.transparent,
         frames: job.frames,
         total: job.total,
-        once: false,
+        once: job.once,
         audio: None,
-        quality: Default::default(),
-        meta: vec![("Software".into(), "Krayumi".into())],
+        quality: job.quality,
+        meta: job.meta.clone(),
         lean: job.lean,
-        yuv: video,
+        yuv,
         background: true,
     };
 
@@ -276,7 +289,7 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
                 k,
                 transparent,
                 resize_to,
-                video,
+                yuv,
                 layers,
                 runs,
                 (&cameras, out_size),

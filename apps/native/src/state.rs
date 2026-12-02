@@ -13,22 +13,31 @@ pub enum Workspace {
     Animate,
     Draw,
     Colour,
+    /// the whole suite at once: the timeline, every drawing tool, the colour, the sheet
+    Everything,
     Review,
 }
 
 impl Workspace {
-    pub const ALL: [Workspace; 4] = [
+    pub const ALL: [Workspace; 5] = [
         Workspace::Draw,
         Workspace::Animate,
         Workspace::Colour,
+        Workspace::Everything,
         Workspace::Review,
     ];
+
+    /// Whether it shows the timeline (Animate's, and Everything's).
+    pub fn has_timeline(self) -> bool {
+        matches!(self, Workspace::Animate | Workspace::Everything)
+    }
 
     pub fn name(self) -> &'static str {
         match self {
             Workspace::Animate => "Animate",
             Workspace::Draw => "Draw",
             Workspace::Colour => "Colour",
+            Workspace::Everything => "Everything",
             Workspace::Review => "Review",
         }
     }
@@ -180,6 +189,11 @@ pub enum Action {
 #[derive(Debug, Clone)]
 pub struct State {
     pub workspace: Workspace,
+    /// what the interface shows over the drawing this pass (the pill, …): a press there is
+    /// the interface's, not the tool's
+    pub canvas_ui: Vec<krayumi_ui::ui::Rect>,
+    /// the pen's side button let go over the quick ring (where): it picks what's there
+    pub ring_flick: Option<(f32, f32)>,
     pub tool: Tool,
     /// the current colour (straight RGBA) and its name
     pub colour: [f32; 4],
@@ -200,7 +214,7 @@ pub struct State {
     pub brush_scale: f32,
 
     /// the side panel's tab, per workspace
-    pub panel_tab: [usize; 4],
+    pub panel_tab: [usize; Workspace::ALL.len()],
     pub layers: Vec<Layer>,
     pub active_layer: usize,
     /// the layers' groups (a layer names its own): changes go to the painter
@@ -230,6 +244,8 @@ pub struct State {
     /// this opacity (0.05–1), in non-photo blue (a view: never exported)
     pub table_stage: Option<String>,
     pub table_opacity: f32,
+    /// the colour the light table's lines show in (0xRRGGBB; None: their own colours)
+    pub table_tint: Option<u32>,
     /// each layer's mouth chart (by the painter's layer id): shape → drawing
     pub mouths: std::collections::BTreeMap<u32, crate::shell::engine::lipsync::Chart>,
     /// frames coming in (an image sequence, a video's): how many so far
@@ -256,6 +272,18 @@ pub struct State {
     pub actions: Vec<Action>,
     /// how the document sits in the canvas card
     pub view: crate::shell::view::View,
+    /// how the canvas looks for checking light and dark (only on screen)
+    pub look: crate::shell::view::Look,
+    /// text for the clipboard (the app puts it there after the pass)
+    pub copy_text: Option<String>,
+    /// the timelapse player, while it's up
+    pub player: Option<crate::shell::player_ui::PlayerUi>,
+    /// the Pen test, while it's up
+    pub pen_test: Option<crate::shell::pentest_ui::PenTest>,
+    /// the composition creator (while it's up), its file dialogs
+    pub composer: crate::shell::compose_ui::Composer,
+    /// the Film dialog's length, asked for by the timelapse player (its speed)
+    pub film_seconds: Option<f32>,
     /// pixels being moved, shown over the document (from the engine)
     pub moving: Option<crate::shell::view::Moving>,
     /// the canvas tools' state the interface shows (`shell/engine/tools.rs`)
@@ -357,6 +385,19 @@ impl State {
         s.view.doc_h = settings.new_height;
         s.together.name = settings.share_name.clone();
         s.onion = settings.onion.on;
+        // a new project's brush: Settings' (one that's there)
+        let b = settings.default_brush.trim();
+        if !b.is_empty() && crate::shell::engine::brushes::parsed(b).is_some() {
+            s.brush_id = b.to_string();
+        }
+        // a new canvas's grid: Settings' size (0: an eighth of the canvas)
+        s.tooling.guides = crate::shell::engine::tools::guides::default_guides(
+            s.view.doc_w as f32,
+            s.view.doc_h as f32,
+        );
+        if settings.grid_size > 0 {
+            s.tooling.guides.grid.size = settings.grid_size as f32;
+        }
         s.settings = settings;
         s
     }
@@ -367,6 +408,8 @@ impl State {
         use krayumi_ui::theme::hex;
         State {
             workspace: Workspace::Animate,
+            canvas_ui: Vec::new(),
+            ring_flick: None,
             tool: Tool::Brush,
             colour: hex(0x16161A),
             colour_name: "Ink".into(),
@@ -392,7 +435,7 @@ impl State {
             eraser_id: crate::shell::engine::brushes::DEFAULT_ERASER.into(),
             brush_scale: 1.0,
 
-            panel_tab: [0; 4],
+            panel_tab: [0; Workspace::ALL.len()],
             layers: vec![
                 Layer {
                     name: "Clean".into(),
@@ -439,6 +482,7 @@ impl State {
             view_custom: Vec::new(),
             table_stage: None,
             table_opacity: 0.5,
+            table_tint: Some(crate::shell::engine::frames::NON_PHOTO_BLUE),
             update: Default::default(),
             adjust: None,
             mouths: Default::default(),
@@ -477,6 +521,12 @@ impl State {
             can_redo: false,
             actions: Vec::new(),
             view: Default::default(),
+            look: Default::default(),
+            copy_text: None,
+            player: None,
+            pen_test: None,
+            composer: Default::default(),
+            film_seconds: None,
             moving: None,
             tooling: Default::default(),
             project: Default::default(),

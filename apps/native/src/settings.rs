@@ -173,6 +173,20 @@ const WHOLE: [(&str, f64, f64); 6] = [
     ("autosaveSeconds", 0.0, 3600.0),
 ];
 
+/// A folder kept as the current app keeps it: null for none.
+fn none_if_empty<S: serde::Serializer>(v: &str, s: S) -> Result<S::Ok, S::Error> {
+    if v.is_empty() {
+        s.serialize_none()
+    } else {
+        s.serialize_str(v)
+    }
+}
+
+/// A folder as the current app keeps it (null: none).
+fn empty_if_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.unwrap_or_default())
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -222,6 +236,15 @@ pub struct Settings {
     /// holding the pen still at the end of a stroke snaps it to the shape it was trying to
     /// be (a line, a circle, a rectangle…: the current app's Snap shapes)
     pub quick_shape: bool,
+    /// snapped shapes with corners come out as a smooth curve through them (the current
+    /// app's Edit shape › Curved, kept for the next shapes)
+    pub shape_curve: bool,
+    /// a brush stroke that ends where it began fills inside with its colour (the current
+    /// app's Close & fill)
+    pub close_fill: bool,
+    /// a brush stroke starts and ends on a line close by, so lines meet with no gap (the
+    /// current app's Snap to ink)
+    pub ink_snap: bool,
     /// undo steps kept (the current app's `undoSteps`, 10–500)
     pub undo_steps: u32,
     /// the panels shown or folded away, and their sizes (the current app's `layout`)
@@ -249,14 +272,84 @@ pub struct Settings {
     pub scrub_sound: bool,
     /// ask "Save first?" when unsaved work would be left (off: a recovery copy is kept)
     pub ask_to_save: bool,
+    /// ask “Are you sure you want to delete frame?” before a frame goes (its “Don’t ask
+    /// me again” turns this off)
+    pub ask_delete_frame: bool,
     /// new projects (the New dialog's Custom starts with these)
     pub new_width: u32,
     pub new_height: u32,
     pub new_fps: u32,
     /// open the last project when the app starts
     pub reopen_last: bool,
+    /// the format the Export dialog starts on (the current app's `exportFormat`: "mp4",
+    /// "prores", "webm", "gif", "apng", "png", "psd", "layers")
+    pub export_format: String,
+    /// videos' quality: "best", "good" or "small" (the current app's `exportQuality`)
+    pub export_quality: String,
+    /// exports say what made them, who drew them and who with (the current app's
+    /// `exportCredits`)
+    pub export_credits: bool,
+    /// the grid's size on a new canvas (px; 0: an eighth of the canvas, the current app's
+    /// `gridSize`)
+    pub grid_size: u32,
+    /// the grid's colour, and perspective's, symmetry's and the ruler's ("#rrggbb")
+    pub grid_colour: String,
+    pub guide_colour: String,
+    /// how strongly the area outside a selection is shaded (0–0.8; the current app's
+    /// `selectionTint`), and whether its outline moves (`marchingAnts`)
+    pub selection_tint: f32,
+    pub marching_ants: bool,
+    /// zoom glides a little at a time (the current app's `smoothZoom`)
+    pub smooth_zoom: bool,
+    /// the accent (buttons, picked things) and the colour around the canvas ("#rrggbb";
+    /// empty: the theme's), the current app's `accent` and `surround`
+    pub accent: String,
+    pub surround: String,
+    /// see-through areas in the layers' pictures: a checkerboard of this size (px) and
+    /// colour (with white), the current app's `checkerSize` and `checkerColour`
+    pub checker_size: u32,
+    pub checker_colour: String,
+    /// where the file dialogs start (the current app's `projectFolder`; empty: the system's
+    /// choice; kept as the current app keeps none: null)
+    #[serde(serialize_with = "none_if_empty", deserialize_with = "empty_if_none")]
+    pub project_folder: String,
+    /// Draw together through a relay of the person's own ("https://…"; empty: the public
+    /// ones), the current app's `shareRelay`
+    pub share_relay: String,
+    /// ask before deleting one of My brushes (the current app's `askToDelete`)
+    pub ask_to_delete: bool,
+    /// the brush a new project starts with (a library or own brush's id; empty: the
+    /// usual 2B pencil), the current app's `defaultBrush`
+    pub default_brush: String,
+    /// the painter's own drawings kept out of it (compressed) up to this many MB, the rest
+    /// on disk in `frames_folder` (empty: the app's cache), the current app's
+    /// `frameMemoryMb` and `framesFolder`
+    pub frame_memory_mb: u32,
+    #[serde(serialize_with = "none_if_empty", deserialize_with = "empty_if_none")]
+    pub frames_folder: String,
+    /// where the reference shows and how big (the current app's `reference`)
+    pub reference: RefLayout,
+    /// the workspaces (the current app's `workspaces`): the four the app comes with, then
+    /// the person's own, each based on one of them; the one in use (`workspace`)
+    pub workspaces: Vec<WorkspaceDef>,
+    pub workspace: String,
+    /// "My compositions": composition guides of one's own (the current app keeps them in
+    /// its window's storage as `pp.myCompositions`), as `tools::compose::write_def` writes
+    pub my_compositions: Vec<serde_json::Value>,
+    /// the brush keeps its size on screen when zooming: smaller on the canvas zoomed in
+    /// (the current app's `brushFollowsZoom`, from the zoom that fits the canvas)
+    pub brush_follows_zoom: bool,
     /// recent projects on the start page
     pub recent_count: u32,
+    /// palettes the Colour panel shows at once (1–10): the one picked, then those picked
+    /// before it (the oldest goes when another is picked)
+    pub palettes_shown: u32,
+    /// the side panel's tabs in the order they were dragged to, by workspace ("Draw":
+    /// ["Layer", "Brushes", …]); a workspace not here has its usual order
+    pub panel_tabs: std::collections::BTreeMap<String, Vec<String>>,
+    /// the quick ring's buttons (a right-click on the canvas), clockwise from the top
+    /// ("colour", "brush-type", "undo", "redo", "more", "tool:Eraser", …)
+    pub ring: Vec<String>,
 }
 
 impl Default for Settings {
@@ -286,6 +379,9 @@ impl Default for Settings {
             editable_strokes: 200,
             hold_to_move: true,
             quick_shape: true,
+            shape_curve: false,
+            close_fill: false,
+            ink_snap: false,
             undo_steps: 60,
             layout: Layout::default(),
             fingers: "auto".into(),
@@ -300,11 +396,39 @@ impl Default for Settings {
             share_name: String::new(),
             scrub_sound: true,
             ask_to_save: true,
+            ask_delete_frame: true,
             new_width: 1920,
             new_height: 1080,
             new_fps: 24,
             reopen_last: false,
+            export_format: "mp4".into(),
+            export_quality: "best".into(),
+            export_credits: true,
+            grid_size: 0,
+            grid_colour: "#3d6bff".into(),
+            guide_colour: "#e8492f".into(),
+            selection_tint: 0.0,
+            marching_ants: true,
+            smooth_zoom: true,
+            accent: String::new(),
+            surround: String::new(),
+            checker_size: 10,
+            checker_colour: "#e9e6de".into(),
+            project_folder: String::new(),
+            share_relay: String::new(),
+            ask_to_delete: true,
+            default_brush: String::new(),
+            frame_memory_mb: 1024,
+            frames_folder: String::new(),
+            reference: RefLayout::default(),
+            workspaces: WorkspaceDef::built_in(),
+            workspace: "draw".into(),
+            my_compositions: Vec::new(),
+            brush_follows_zoom: false,
             recent_count: 12,
+            palettes_shown: 3,
+            panel_tabs: Default::default(),
+            ring: crate::shell::ring::SPOTS.iter().map(|x| x.key()).collect(),
         }
     }
 }
@@ -334,6 +458,155 @@ pub struct Layout {
     pub rail: bool,
     pub bottom_height: u32,
     pub dock_width: u32,
+}
+
+/// A workspace: its name, the workspace it's based on ("draw", "animate", "colour",
+/// "review": what its tools do), the bars and panels it opens with, the side panel's tab and
+/// the tools on its strip (their ids, as `Tool`'s names in lower case; empty: its base's).
+/// The four the app comes with have their base as their id.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WorkspaceDef {
+    pub id: String,
+    pub name: String,
+    pub base: String,
+    pub layout: Layout,
+    pub tab: usize,
+    pub tools: Vec<String>,
+}
+
+impl Default for WorkspaceDef {
+    fn default() -> Self {
+        WorkspaceDef {
+            id: String::new(),
+            name: String::new(),
+            base: "draw".into(),
+            layout: Layout::default(),
+            tab: 0,
+            tools: Vec::new(),
+        }
+    }
+}
+
+/// At most this many workspaces (the current app's `MAX_WORKSPACES`).
+pub const MAX_WORKSPACES: usize = 12;
+
+/// The bases a workspace can have, and their names.
+pub const WORKSPACE_BASES: [(&str, &str); 5] = [
+    ("draw", "Draw"),
+    ("animate", "Animate"),
+    ("colour", "Colour"),
+    ("everything", "Everything"),
+    ("review", "Review"),
+];
+
+impl WorkspaceDef {
+    /// The four the app comes with, as they start.
+    pub fn built_in() -> Vec<WorkspaceDef> {
+        WORKSPACE_BASES
+            .iter()
+            .map(|(id, name)| WorkspaceDef {
+                id: id.to_string(),
+                name: name.to_string(),
+                base: id.to_string(),
+                ..Default::default()
+            })
+            .collect()
+    }
+
+    pub fn is_built_in(&self) -> bool {
+        WORKSPACE_BASES.iter().any(|(id, _)| *id == self.id)
+    }
+
+    /// The list cleaned: the four the app comes with first (each once), then the person's
+    /// own (known bases, ids once, names kept short), at most [`MAX_WORKSPACES`].
+    pub fn clean(list: &[WorkspaceDef]) -> Vec<WorkspaceDef> {
+        let mut out: Vec<WorkspaceDef> = WorkspaceDef::built_in()
+            .into_iter()
+            .map(|d| {
+                list.iter()
+                    .find(|w| w.id == d.id)
+                    .map(|w| WorkspaceDef {
+                        base: d.base.clone(),
+                        name: clean_name(&w.name, &d.name),
+                        layout: w.layout.clean(),
+                        ..w.clone()
+                    })
+                    .unwrap_or(d)
+            })
+            .collect();
+        for w in list {
+            if out.len() >= MAX_WORKSPACES {
+                break;
+            }
+            let id = w.id.trim().chars().take(40).collect::<String>();
+            if id.is_empty() || out.iter().any(|o| o.id == id) {
+                continue;
+            }
+            let base = if WORKSPACE_BASES.iter().any(|(b, _)| *b == w.base) {
+                w.base.clone()
+            } else {
+                "draw".into()
+            };
+            out.push(WorkspaceDef {
+                id,
+                name: clean_name(&w.name, "Workspace"),
+                base,
+                layout: w.layout.clean(),
+                tab: w.tab,
+                tools: w.tools.clone(),
+            });
+        }
+        out
+    }
+}
+
+fn clean_name(n: &str, usual: &str) -> String {
+    let n: String = n.trim().chars().take(40).collect();
+    if n.is_empty() { usual.into() } else { n }
+}
+
+/// Where the reference shows (the current app's `RefLayout`): in the panel ("corner"),
+/// beside the canvas ("side", taking `split` of its width) or in a window of its own
+/// ("float", at `float`); `shown` for the last two.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RefLayout {
+    pub shown: bool,
+    pub place: String,
+    pub split: f32,
+    pub float: FloatRect,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FloatRect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Default for FloatRect {
+    fn default() -> Self {
+        FloatRect {
+            x: 80.0,
+            y: 120.0,
+            w: 360.0,
+            h: 420.0,
+        }
+    }
+}
+
+impl Default for RefLayout {
+    fn default() -> Self {
+        RefLayout {
+            shown: false,
+            place: "corner".into(),
+            split: 0.35,
+            float: FloatRect::default(),
+        }
+    }
 }
 
 /// What the panel's width and the timeline's height may be dragged to (the current app's).
@@ -387,6 +660,58 @@ impl Settings {
         if !["px", "in", "cm"].contains(&self.units.as_str()) {
             self.units = "px".into();
         }
+        // (as the current app's `EXPORT_FORMATS` and `exportQuality`)
+        const FORMATS: [&str; 8] = [
+            "mp4", "prores", "webm", "gif", "apng", "png", "psd", "layers",
+        ];
+        if !FORMATS.contains(&self.export_format.as_str()) {
+            self.export_format = d.export_format.clone();
+        }
+        if !["best", "good", "small"].contains(&self.export_quality.as_str()) {
+            self.export_quality = d.export_quality.clone();
+        }
+        // the reference's place and size, as the current app's `cleanRef`
+        let r = &mut self.reference;
+        if !["corner", "side", "float"].contains(&r.place.as_str()) {
+            r.place = d.reference.place.clone();
+        }
+        let num = |v: f32, usual: f32, lo: f32, hi: f32| {
+            if v.is_finite() {
+                v.clamp(lo, hi)
+            } else {
+                usual
+            }
+        };
+        let (dr, df) = (&d.reference, d.reference.float);
+        r.split = num(r.split, dr.split, 0.15, 0.75);
+        r.float.x = num(r.float.x, df.x, 0.0, 10_000.0);
+        r.float.y = num(r.float.y, df.y, 0.0, 10_000.0);
+        r.float.w = num(r.float.w, df.w, 200.0, 4000.0);
+        r.float.h = num(r.float.h, df.h, 200.0, 4000.0);
+        self.grid_size = self.grid_size.min(2000);
+        if !self.selection_tint.is_finite() {
+            self.selection_tint = 0.0;
+        }
+        self.selection_tint = self.selection_tint.clamp(0.0, 0.8);
+        for c in [&mut self.accent, &mut self.surround] {
+            if !c.is_empty() && Onion::rgb(c, u32::MAX) == u32::MAX {
+                c.clear();
+            }
+        }
+        if Onion::rgb(&self.checker_colour, u32::MAX) == u32::MAX {
+            self.checker_colour = d.checker_colour.clone();
+        }
+        self.checker_size = self.checker_size.clamp(4, 40);
+        // (as the current app: 256 MB to 256 GB)
+        self.frame_memory_mb = self.frame_memory_mb.clamp(256, 256 * 1024);
+        for (c, usual) in [
+            (&mut self.grid_colour, &d.grid_colour),
+            (&mut self.guide_colour, &d.guide_colour),
+        ] {
+            if Onion::rgb(c, 0x01_000000) == 0x01_000000 {
+                *c = usual.clone();
+            }
+        }
         if !(self.ppi.is_finite() && self.ppi > 0.0) {
             self.ppi = d.ppi;
         }
@@ -423,6 +748,10 @@ impl Settings {
         self.editable_strokes = self.editable_strokes.min(2000);
         self.undo_steps = self.undo_steps.clamp(10, 500);
         self.layout = self.layout.clean();
+        self.workspaces = WorkspaceDef::clean(&self.workspaces);
+        if !self.workspaces.iter().any(|w| w.id == self.workspace) {
+            self.workspace = "draw".into();
+        }
         if !["auto", "draw", "move"].contains(&self.fingers.as_str()) {
             self.fingers = "auto".into();
         }
@@ -457,6 +786,7 @@ impl Settings {
         self.new_height = self.new_height.clamp(SIDE_MIN, SIDE_MAX);
         self.new_fps = self.new_fps.clamp(1, FPS_MAX);
         self.recent_count = self.recent_count.min(RECENT_MAX);
+        self.palettes_shown = self.palettes_shown.clamp(1, 10);
         self.share_name = self.share_name.trim().chars().take(40).collect();
         self
     }
@@ -469,6 +799,9 @@ impl Settings {
         else {
             return Settings::default();
         };
+        // (settings from before workspaces: the layout in use becomes each one's, so
+        // nothing moves, as the current app's `cleanWorkspaces`)
+        let had_workspaces = map.contains_key("workspaces");
         let mut v = serde_json::to_value(Settings::default()).unwrap_or_default();
         if let serde_json::Value::Object(base) = &mut v {
             for (k, mut x) in map {
@@ -489,9 +822,15 @@ impl Settings {
                 }
             }
         }
-        serde_json::from_value::<Settings>(v)
+        let mut s = serde_json::from_value::<Settings>(v)
             .unwrap_or_default()
-            .clean()
+            .clean();
+        if !had_workspaces {
+            for w in &mut s.workspaces {
+                w.layout = s.layout;
+            }
+        }
+        s
     }
 
     pub fn to_json(&self) -> String {
@@ -625,6 +964,83 @@ impl WindowPlace {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_new_settings_are_cleaned() {
+        let mut s = super::Settings {
+            export_format: "tiff".into(),
+            export_quality: "huge".into(),
+            grid_colour: "blue".into(),
+            selection_tint: 3.0,
+            accent: "#12345".into(),
+            surround: "#333333".into(),
+            checker_size: 1,
+            frame_memory_mb: 1,
+            ..Default::default()
+        };
+        s = s.clean();
+        let d = super::Settings::default();
+        assert_eq!(s.export_format, "mp4");
+        assert_eq!(s.export_quality, "best");
+        assert_eq!(s.grid_colour, d.grid_colour);
+        assert_eq!(s.selection_tint, 0.8);
+        assert_eq!(s.accent, "", "not a colour: the theme's");
+        assert_eq!(s.surround, "#333333");
+        assert_eq!(s.checker_size, 4);
+        assert_eq!(s.frame_memory_mb, 256);
+        // the reference's place and size, as the current app cleans them
+        let s = super::Settings::parse(
+            r#"{"reference": {"shown": true, "place": "moon", "split": 0.9,
+                "float": {"x": -5, "y": 20, "w": 50, "h": 9000}}}"#,
+        );
+        // no folder: null, as the current app keeps it (and read back)
+        let d = super::Settings::default();
+        let v = serde_json::to_value(&d).unwrap();
+        assert!(v["framesFolder"].is_null() && v["projectFolder"].is_null());
+        assert_eq!(super::Settings::parse(&d.to_json()), d);
+        let own = super::Settings {
+            frames_folder: "/x/frames".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            super::Settings::parse(&own.to_json()).frames_folder,
+            "/x/frames"
+        );
+        let r = &s.reference;
+        assert!(r.shown);
+        assert_eq!(r.place, super::RefLayout::default().place);
+        assert_eq!(r.split, 0.75);
+        assert_eq!(
+            (r.float.x, r.float.y, r.float.w, r.float.h),
+            (0.0, 20.0, 200.0, 4000.0)
+        );
+        // kept under the current app's names
+        let v = serde_json::to_value(&s).unwrap();
+        for k in [
+            "exportFormat",
+            "gridColour",
+            "selectionTint",
+            "marchingAnts",
+            "smoothZoom",
+            "brushFollowsZoom",
+            "accent",
+            "surround",
+            "checkerSize",
+            "checkerColour",
+            "projectFolder",
+            "shareRelay",
+            "askToDelete",
+            "defaultBrush",
+            "frameMemoryMb",
+            "framesFolder",
+            "gridSize",
+            "guideColour",
+            "exportCredits",
+            "exportQuality",
+        ] {
+            assert!(v.get(k).is_some(), "{k}");
+        }
+    }
+
     use super::*;
 
     #[test]

@@ -153,6 +153,8 @@ pub struct TogetherUi {
     pub synced: bool,
     /// the code was just copied
     pub copied: bool,
+    /// the invite's QR code shows (to join from a phone or another screen's camera)
+    pub qr: bool,
     pub chat: Vec<ChatLine>,
     pub chat_open: bool,
     pub chat_text: String,
@@ -355,7 +357,7 @@ fn start(e: &mut Engine, s: &mut State, how: net::Start) {
     s.together.busy = true;
     s.together.error.clear();
     e.together.stats.started_ns = Some(now_ns());
-    let relays = net::relays(e.together.offline);
+    let relays = net::relays(e.together.offline, &s.settings.share_relay);
     e.together.net = Some(net::Net::start(
         how,
         id,

@@ -128,15 +128,46 @@ impl Theme {
 
     /// The light or the dark theme.
     pub fn of(dark: bool) -> Theme {
-        if dark {
+        let mut t = if dark {
             Theme::dark()
         } else {
             Theme::default()
+        };
+        // the person's own accent and surround (Settings), over either theme
+        if let Some(c) = rgb_of(ACCENT.load(std::sync::atomic::Ordering::Relaxed)) {
+            t.coral = c;
         }
+        if let Some(c) = rgb_of(DESK.load(std::sync::atomic::Ordering::Relaxed)) {
+            t.desk = c;
+        }
+        t
     }
 }
 
 static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The person's accent and the colour around the canvas: 0xRRGGBB, or [`NONE`] for the
+/// theme's own.
+static ACCENT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(NONE);
+static DESK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(NONE);
+const NONE: u32 = u32::MAX;
+
+fn rgb_of(c: u32) -> Option<[f32; 4]> {
+    (c != NONE).then(|| {
+        let k = |sh: u32| ((c >> sh) & 255) as f32 / 255.0;
+        [k(16), k(8), k(0), 1.0]
+    })
+}
+
+/// The accent (the theme's coral) and the colour around the canvas (its desk) from now on:
+/// 0xRRGGBB each, None for the theme's own. Whether it changed.
+pub fn set_colours(accent: Option<u32>, desk: Option<u32>) -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    let a = accent.map_or(NONE, |c| c & 0xFF_FFFF);
+    let d = desk.map_or(NONE, |c| c & 0xFF_FFFF);
+    let changed = ACCENT.swap(a, Relaxed) != a;
+    DESK.swap(d, Relaxed) != d || changed
+}
 
 /// The theme the interface is drawn in now (for colours named outside a pass's [`Theme`]).
 pub fn current() -> Theme {

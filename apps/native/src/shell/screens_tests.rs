@@ -210,11 +210,17 @@ fn settings_change_the_app_and_are_kept() {
     let win = Rect::new(0.0, 0.0, W, H);
     let c = crate::shell::kit::modal_content(win, (980.0, 640.0));
     let body_x = c.x + 196.0 + 28.0;
-    let lw = ((c.w - 196.0 - 28.0) * 0.42).min(236.0);
-    let row_y = |i: usize| c.y + i as f32 * (52.0 + 10.0) + 26.0;
+    let lw = ((c.w - 196.0 - 28.0) * 0.42).min(250.0);
     let before = a.s.header.layout;
-    a.click(body_x + lw + 16.0 + 22.0, row_y(2));
+    // (rows are as tall as their words: down the switches' column, past the first two
+    // rows, until it flips)
+    let mut y = c.y + 2.0 * 52.0 + 2.0 * 10.0;
+    while !a.s.settings.left_handed && y < c.y + 260.0 {
+        a.click(body_x + lw + 20.0 + 22.0, y);
+        y += 6.0;
+    }
     assert!(a.s.settings.left_handed);
+    assert_eq!(a.s.settings.ui_scale, 1.0, "nothing else changed");
     // kept (the shell writes it when it changes; here, as it would)
     crate::settings::save(&a.s.settings);
     crate::settings::flush();
@@ -356,6 +362,8 @@ fn the_view_menu_works_the_canvas() {
     let Some(mut a) = App::new(State::blank(Default::default())) else {
         return;
     };
+    // (snappy zoom: each step at once)
+    a.s.settings.smooth_zoom = false;
     a.s.header.view_item = Some("Fit to window".into());
     a.pass();
     let fit = a.s.view.zoom;
@@ -436,6 +444,8 @@ fn shortcuts_change_in_settings_and_then_work() {
     a.s.settings.keys.insert("brush".into(), "Q".into());
     a.pass();
     // Q is the Brush now, B the Eraser, E nothing
+    a.s.tool = Tool::Fill;
+    a.pass();
     a.press("e", false, false, false);
     a.press("q", false, false, false);
     assert_eq!(a.s.tool, Tool::Brush);
@@ -454,18 +464,19 @@ fn shortcuts_change_in_settings_and_then_work() {
     assert!(a.s.view.angle > 0.1, "{}", a.s.view.angle);
     a.press("5", false, false, false);
     assert!(a.s.view.angle.abs() < 1e-3 || (a.s.view.angle - std::f32::consts::TAU).abs() < 1e-3);
-    // Shift+O pins the frame; Alt+R shows the Reference tab and back
+    // Shift+O pins the frame; Alt+R shows the reference (in the corner: the top of the
+    // side panel, the panel's tab as it was) and hides it
     a.press("o", false, true, false);
     assert!(a.s.pins.contains(&a.s.frame));
     let ws = a.s.workspace.index();
     let before = a.s.panel_tab[ws];
+    a.s.settings.reference.place = "corner".into();
     a.press("r", false, false, true);
-    assert_eq!(
-        crate::shell::panel::content(&a.s),
-        crate::shell::panel::Content::Reference
-    );
-    a.press("r", false, false, true);
+    assert!(a.s.settings.reference.shown);
+    assert!(a.s.settings.layout.dock, "the side panel shows it");
     assert_eq!(a.s.panel_tab[ws], before);
+    a.press("r", false, false, true);
+    assert!(!a.s.settings.reference.shown);
     // Shift+ a tool's letter is the shortcut's, not the tool's: Shift+M a marker
     let tool = a.s.tool;
     a.press("M", false, true, false);

@@ -335,6 +335,9 @@ pub fn apply(e: &mut Engine, s: &mut State, p: &Plan) -> Result<(), String> {
         }
     }
     s.tooling.selection = None;
+    // (the last stroke's end isn't where it was: no Shift+click line from it, as in the
+    // current app)
+    e.last_end = None;
     // the guides stay on the drawing (kept for the new size, so they aren't centred again)
     s.tooling.guides = move_guides(&s.tooling.guides, p);
     s.tooling.guides_for = p.to;

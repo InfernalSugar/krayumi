@@ -22,6 +22,7 @@ use crate::state::{Action, State};
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DialogsUi {
     pub new_project: NewProject,
+    pub workspaces: crate::shell::workspaces::CustomiseWin,
     pub settings: SettingsWin,
     pub about: About,
     pub project: ProjectSettings,
@@ -197,6 +198,12 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     crate::shell::scenes_ui::window(f, win, s);
     crate::shell::creator::window(f, win, s);
     crate::shell::creator::texture_window(f, win, s);
+    crate::shell::brushes_ui::confirm_delete(f, win, s);
+    crate::shell::strips::confirm_delete_frame(f, win, s);
+    crate::shell::workspaces::window(f, win, s);
+    crate::shell::player_ui::window(f, win, s);
+    crate::shell::pentest_ui::window(f, win, s);
+    crate::shell::compose_ui::window(f, win, s);
 }
 
 // ---- New project ----
@@ -356,6 +363,9 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
     let mut open = s.dialogs.settings.open;
     let mut was = s.dialogs.settings.was;
     let mut about = false;
+    // (the colour being painted with: a choice wherever Settings picks a colour)
+    let now = crate::shell::panel::hex_name(s.colour).to_lowercase();
+    let now_brush = s.brush_id.clone();
     let st = &mut s.settings;
     let sw = &mut s.dialogs.settings;
     kit::modal(
@@ -388,15 +398,23 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                     sw.section = i;
                 }
             }
+            // About: a row as the sections are (its words where theirs start)
             let ar = Rect::new(nav.x, nav.bottom() - 44.0, nav.w, 44.0);
-            if kit::pill(
+            let res = f.interact(id("dialog/settings/about"), ar);
+            if res.hovered {
+                f.put(Quad::rect(ar.x, ar.y, ar.w, ar.h, well()).radius(14.0));
+            }
+            kit::put_line(
                 f,
-                "dialog/settings/about",
-                ar,
                 "About Krayumi",
-                Kind::Ghost,
-                true,
-            ) {
+                ar.x + 16.0,
+                ar.y + 12.0,
+                14.0,
+                t.ink,
+                600,
+                None,
+            );
+            if res.clicked {
                 about = true;
             }
             let body = Rect::new(nav.right() + 28.0, area.y, area.w - nav.w - 28.0, area.h);
@@ -413,9 +431,9 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                     f.scroll_area("settings/section", body.h, content, |f| {
                         let top = f.alloc(0.0, 0.0).y;
                         match sw.section {
-                            0 => general(f, st),
-                            1 => pen(f, st),
-                            2 => brushes_section(f, st),
+                            0 => general(f, st, &now),
+                            1 => pen(f, st, &now),
+                            2 => brushes_section(f, st, &now_brush),
                             4 => files_section(f, st, sw),
                             _ => together(f, st),
                         }
@@ -448,7 +466,31 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
 
 const ROW: f32 = 52.0;
 
-fn general(f: &mut Frame, st: &mut Settings) {
+/// A colour that can be the theme's own (empty): chips of `presets` and the colour being
+/// painted with, and "The theme's".
+fn own_colour(f: &mut Frame, name: &str, r: Rect, value: &mut String, presets: &[&str], now: &str) {
+    let o = colour_options(presets, now);
+    let mut v = value.clone();
+    if kit::colour_chips(f, name, r, &mut v, &o) {
+        *value = v;
+    }
+    let x = r.x + o.len() as f32 * 34.0 + 4.0;
+    let text = "The theme's";
+    let w = kit::pill_width(f, text);
+    let picked = value.is_empty();
+    if kit::pill(
+        f,
+        &format!("{name}/theme"),
+        Rect::new(x, r.y + (r.h - 32.0) / 2.0, w, 32.0),
+        text,
+        if picked { Kind::Secondary } else { Kind::Ghost },
+        true,
+    ) {
+        value.clear();
+    }
+}
+
+fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     kit::setting(f, "Theme", "The paper stays white", ROW, |f, r| {
         let mut i = match st.theme {
             Theme::Light => 0,
@@ -504,8 +546,17 @@ fn general(f: &mut Frame, st: &mut Settings) {
     );
     kit::setting(
         f,
+        "Ask before deleting a frame",
+        "Off: deletes at once",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/ask-delete-frame", r, &mut st.ask_delete_frame);
+        },
+    );
+    kit::setting(
+        f,
         "Sound when stepping",
-        "A snippet of the sound plays frame by frame",
+        "Plays a snippet per frame",
         ROW,
         |f, r| {
             kit::switch(f, "settings/scrub", r, &mut st.scrub_sound);
@@ -514,6 +565,34 @@ fn general(f: &mut Frame, st: &mut Settings) {
     kit::setting(f, "Open the last project at start", "", ROW, |f, r| {
         kit::switch(f, "settings/reopen", r, &mut st.reopen_last);
     });
+    kit::setting(
+        f,
+        "Palettes shown",
+        "Recent palettes in the Colour panel",
+        ROW,
+        |f, r| {
+            // (a slider: one to ten)
+            let l = f.lay_out(
+                &st.palettes_shown.clamp(1, 10).to_string(),
+                &Style::body(14.0, f.theme().ink).weight(700),
+                None,
+            );
+            let sw = (r.w - 40.0).clamp(120.0, 260.0);
+            let mut v = st.palettes_shown.clamp(1, 10) as f32;
+            f.row_in(
+                Rect::new(r.x, r.y + (r.h - 24.0) / 2.0, sw, 24.0),
+                0.0,
+                |f| {
+                    if f.slider("settings/palettes-shown", &mut v, 1.0, 10.0, sw)
+                        .changed
+                    {
+                        st.palettes_shown = v.round() as u32;
+                    }
+                },
+            );
+            f.put_text(&l, r.x + sw + 14.0, r.y + (r.h - l.height) / 2.0);
+        },
+    );
     kit::setting(
         f,
         "Recent projects shown",
@@ -531,28 +610,162 @@ fn general(f: &mut Frame, st: &mut Settings) {
             }
         },
     );
-}
-
-fn pen(f: &mut Frame, st: &mut Settings) {
     kit::setting(
         f,
-        "One finger",
-        "On a touch screen (Auto: draws until a pen is used)",
+        "Accent colour",
+        "Buttons and what's picked",
         ROW,
         |f, r| {
-            let ids = ["auto", "draw", "move"];
-            let mut i = ids.iter().position(|x| *x == st.fingers).unwrap_or(0);
-            if kit::choices(
+            own_colour(
                 f,
-                "settings/fingers",
+                "settings/accent",
                 r,
-                &["Auto", "Draws", "Moves the view"],
-                &mut i,
-            ) {
-                st.fingers = ids[i].into();
+                &mut st.accent,
+                &["#3d6bff", "#22a05a", "#8b5cf6", "#d97706"],
+                now,
+            );
+        },
+    );
+    kit::setting(
+        f,
+        "Around the canvas",
+        "The colour round the page",
+        ROW,
+        |f, r| {
+            own_colour(
+                f,
+                "settings/surround",
+                r,
+                &mut st.surround,
+                &["#d9d6ce", "#8a8a8a", "#333333", "#16161a"],
+                now,
+            );
+        },
+    );
+    kit::setting(
+        f,
+        "See-through areas",
+        "In the layers' pictures: a checkerboard",
+        ROW,
+        |f, r| {
+            const SIZES: [u32; 4] = [6, 10, 16, 24];
+            let names = ["6 px", "10 px", "16 px", "24 px"];
+            let mut i = SIZES
+                .iter()
+                .position(|v| *v == st.checker_size)
+                .unwrap_or(1);
+            // the sizes, then the colours after them (where the sizes end, not a guess)
+            let o = colour_options(&["#e9e6de", "#cccccc", "#c9d8f5"], now);
+            let chips_w = o.len() as f32 * 34.0;
+            let cr = Rect::new(r.x, r.y, (r.w - chips_w - 16.0).clamp(160.0, 300.0), r.h);
+            if kit::choices(f, "settings/checker-size", cr, &names, &mut i) {
+                st.checker_size = SIZES[i];
+            }
+            let rr = Rect::new(
+                cr.right() + 16.0,
+                r.y,
+                (r.right() - cr.right() - 16.0).max(chips_w),
+                r.h,
+            );
+            kit::colour_chips(f, "settings/checker-colour", rr, &mut st.checker_colour, &o);
+        },
+    );
+}
+
+/// Colour chips' choices: `presets`, then the colour being painted with (when it's another).
+fn colour_options(presets: &[&str], now: &str) -> Vec<String> {
+    let mut v: Vec<String> = presets.iter().map(|c| c.to_string()).collect();
+    if !v.iter().any(|c| c.eq_ignore_ascii_case(now)) {
+        v.push(now.to_string());
+    }
+    v
+}
+
+fn pen(f: &mut Frame, st: &mut Settings, now: &str) {
+    // the guides: the grid's size on a new canvas, their colours
+    kit::setting(
+        f,
+        "Grid on new canvases",
+        "Its squares' size",
+        ROW,
+        |f, r| {
+            const SIZES: [u32; 5] = [0, 25, 50, 100, 200];
+            let names = ["An eighth", "25 px", "50 px", "100 px", "200 px"];
+            let mut i = SIZES.iter().position(|v| *v == st.grid_size).unwrap_or(0);
+            if kit::choices(f, "settings/grid-size", r, &names, &mut i) {
+                st.grid_size = SIZES[i];
             }
         },
     );
+    kit::setting(
+        f,
+        "Grid colour",
+        "The last: the colour you're painting with",
+        ROW,
+        |f, r| {
+            let o = colour_options(&["#3d6bff", "#22a05a", "#8b5cf6", "#16161a"], now);
+            kit::colour_chips(f, "settings/grid-colour", r, &mut st.grid_colour, &o);
+        },
+    );
+    // the selection: the area outside it shaded, its outline marching
+    kit::setting(
+        f,
+        "Shade outside the selection",
+        "0: not at all",
+        ROW,
+        |f, r| {
+            let t = f.theme();
+            let w = (r.w - 64.0).min(260.0);
+            f.row_in(
+                Rect::new(r.x, r.y + (r.h - 28.0) / 2.0, r.w, 28.0),
+                12.0,
+                |f| {
+                    let mut v = st.selection_tint * 100.0;
+                    if f.slider("settings/selection-tint", &mut v, 0.0, 80.0, w)
+                        .changed
+                    {
+                        st.selection_tint = (v / 5.0).round() * 5.0 / 100.0;
+                    }
+                    let text = format!("{}%", (st.selection_tint * 100.0).round());
+                    let l = f.lay_out(&text, &Style::body(13.0, t.ink).weight(600), None);
+                    let lr = f.alloc(l.width, 28.0);
+                    f.put_text(&l, lr.x, lr.y + (28.0 - l.height) / 2.0);
+                },
+            );
+        },
+    );
+    kit::setting(
+        f,
+        "Marching ants",
+        "Off: the outline stays still",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/ants", r, &mut st.marching_ants);
+        },
+    );
+    kit::setting(
+        f,
+        "Guide colour",
+        "Perspective, symmetry and the ruler",
+        ROW,
+        |f, r| {
+            let o = colour_options(&["#e8492f", "#3d6bff", "#22a05a", "#16161a"], now);
+            kit::colour_chips(f, "settings/guide-colour", r, &mut st.guide_colour, &o);
+        },
+    );
+    kit::setting(f, "One finger", "Auto: until a pen is used", ROW, |f, r| {
+        let ids = ["auto", "draw", "move"];
+        let mut i = ids.iter().position(|x| *x == st.fingers).unwrap_or(0);
+        if kit::choices(
+            f,
+            "settings/fingers",
+            r,
+            &["Auto", "Draws", "Moves the view"],
+            &mut i,
+        ) {
+            st.fingers = ids[i].into();
+        }
+    });
     kit::setting(
         f,
         "Tap to undo",
@@ -571,18 +784,12 @@ fn pen(f: &mut Frame, st: &mut Settings) {
             kit::switch(f, "settings/pressure", r, &mut st.pen_pressure);
         },
     );
-    kit::setting(
-        f,
-        "Scroll wheel",
-        "Over the canvas (Ctrl and the wheel zoom either way)",
-        ROW,
-        |f, r| {
-            let mut i = (st.wheel == Wheel::Zoom) as usize;
-            if kit::choices(f, "settings/wheel", r, &["Moves the view", "Zooms"], &mut i) {
-                st.wheel = [Wheel::Scroll, Wheel::Zoom][i];
-            }
-        },
-    );
+    kit::setting(f, "Scroll wheel", "Over the canvas", ROW, |f, r| {
+        let mut i = (st.wheel == Wheel::Zoom) as usize;
+        if kit::choices(f, "settings/wheel", r, &["Moves the view", "Zooms"], &mut i) {
+            st.wheel = [Wheel::Scroll, Wheel::Zoom][i];
+        }
+    });
     kit::setting(
         f,
         "Zoom towards the pointer",
@@ -608,11 +815,18 @@ fn pen(f: &mut Frame, st: &mut Settings) {
             }
         },
     );
+    kit::setting(f, "Zoom feel", "", ROW, |f, r| {
+        let names = ["Smooth: glides", "Snappy: jumps"];
+        let mut i = usize::from(!st.smooth_zoom);
+        if kit::choices(f, "settings/zoom-feel", r, &names, &mut i) {
+            st.smooth_zoom = i == 0;
+        }
+    });
     use crate::shell::engine::brushes::{FIRMNESS, PEN_FEELS};
     kit::setting(
         f,
         "Pen feel",
-        "Light: a soft touch already draws strong lines. Firm: press harder.",
+        "How hard to press for a full line",
         ROW,
         |f, r| {
             let names: Vec<&str> = PEN_FEELS.iter().map(|p| p.0).collect();
@@ -652,6 +866,7 @@ fn pen(f: &mut Frame, st: &mut Settings) {
         (0.0, 1.0),
         |v| format!("{}%", (v * 100.0).round()),
     );
+    ring_setting(f, st);
 }
 
 /// A setting with a slider and its value shown beside.
@@ -684,7 +899,54 @@ fn slider_row(
     });
 }
 
-fn brushes_section(f: &mut Frame, st: &mut Settings) {
+fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
+    use crate::shell::engine::brushes as br;
+    // the brush a new project starts with: the one in use now, or the usual pencil
+    let current = if st.default_brush.is_empty() {
+        br::DEFAULT_BRUSH.to_string()
+    } else {
+        st.default_brush.clone()
+    };
+    kit::setting(
+        f,
+        "New projects start with",
+        &br::name(&current),
+        ROW,
+        |f, r| {
+            let a = "The brush in use now";
+            let wa = kit::pill_width(f, a);
+            let y = r.y + (r.h - 36.0) / 2.0;
+            if kit::pill(
+                f,
+                "settings/default-brush",
+                Rect::new(r.x, y, wa, 36.0),
+                a,
+                Kind::Secondary,
+                current != now_brush,
+            ) {
+                st.default_brush = if now_brush == br::DEFAULT_BRUSH {
+                    String::new()
+                } else {
+                    now_brush.to_string()
+                };
+            }
+            let b = "The 2B pencil";
+            let wb = kit::pill_width(f, b);
+            if kit::pill(
+                f,
+                "settings/default-brush-usual",
+                Rect::new(r.x + wa + 8.0, y, wb, 36.0),
+                b,
+                Kind::Ghost,
+                !st.default_brush.is_empty(),
+            ) {
+                st.default_brush.clear();
+            }
+        },
+    );
+    kit::setting(f, "Ask before deleting a brush", "", ROW, |f, r| {
+        kit::switch(f, "settings/ask-delete", r, &mut st.ask_to_delete);
+    });
     use crate::settings::Cursor;
     use crate::shell::engine::brushes::SIZE_TOPS;
     kit::setting(
@@ -709,7 +971,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings) {
             }
         },
     );
-    kit::setting(f, "Keep it showing while drawing", "", ROW, |f, r| {
+    kit::setting(f, "Show it while drawing", "", ROW, |f, r| {
         kit::switch(
             f,
             "settings/cursor-painting",
@@ -753,8 +1015,8 @@ fn brushes_section(f: &mut Frame, st: &mut Settings) {
     );
     kit::setting(
         f,
-        "Each brush remembers its own size and opacity",
-        "Off: one size for every brush",
+        "Size per brush",
+        "Each brush keeps its size and opacity",
         ROW,
         |f, r| {
             kit::switch(f, "settings/per-brush", r, &mut st.per_brush_size);
@@ -762,8 +1024,17 @@ fn brushes_section(f: &mut Frame, st: &mut Settings) {
     );
     kit::setting(
         f,
+        "Brush follows zoom",
+        "Same size on screen at any zoom",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/follows-zoom", r, &mut st.brush_follows_zoom);
+        },
+    );
+    kit::setting(
+        f,
         "Editable strokes per layer",
-        "Strokes stay items you can pick up, move and restyle, on every layer (Off: plain pixels)",
+        "Strokes you can move and restyle",
         ROW,
         |f, r| {
             const COUNTS: [u32; 5] = [0, 50, 200, 500, 2000];
@@ -780,7 +1051,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings) {
     kit::setting(
         f,
         "Hold on a stroke to move it",
-        "Hold the pen still on a stroke for half a second: it lifts, and follows the pen",
+        "Hold still on a stroke to lift it",
         ROW,
         |f, r| {
             kit::switch(f, "settings/hold-to-move", r, &mut st.hold_to_move);
@@ -800,10 +1071,19 @@ fn brushes_section(f: &mut Frame, st: &mut Settings) {
     kit::setting(
         f,
         "Snap shapes",
-        "Hold the pen still at the end of a stroke: it becomes a clean line, circle or rectangle",
+        "Hold still at a stroke’s end",
         ROW,
         |f, r| {
             kit::switch(f, "settings/quick-shape", r, &mut st.quick_shape);
+        },
+    );
+    kit::setting(
+        f,
+        "Curved shapes",
+        "Corners become smooth curves",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/shape-curve", r, &mut st.shape_curve);
         },
     );
 }
@@ -1026,7 +1306,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
     kit::setting(
         f,
         "Recovery copy",
-        "How often unsaved work is copied, to recover after a crash",
+        "A recovery copy after a crash",
         ROW,
         |f, r| {
             let names = ["Never", "10 s", "20 s", "1 min", "5 min"];
@@ -1042,7 +1322,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
     kit::setting(
         f,
         "Versions kept",
-        "Each save keeps the file it replaces (File › Versions…)",
+        "Earlier saves, in File › Versions…",
         ROW,
         |f, r| {
             let w = (r.w - 64.0).min(300.0);
@@ -1106,6 +1386,129 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
             600,
         );
     }
+    // memory for frames: the drawings kept out of the painter, the rest on disk
+    kit::setting(
+        f,
+        "Memory for frames, at most",
+        "Past it, drawings wait on disk",
+        ROW,
+        |f, r| {
+            const MB: [u32; 5] = [512, 1024, 2048, 4096, 8192];
+            let names = ["0.5 GB", "1 GB", "2 GB", "4 GB", "8 GB"];
+            let mut i = MB
+                .iter()
+                .position(|v| *v >= st.frame_memory_mb)
+                .unwrap_or(4);
+            if kit::choices(f, "settings/frame-memory", r, &names, &mut i) {
+                st.frame_memory_mb = MB[i];
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Frames past it go to",
+        "Empty: the app's cache folder",
+        ROW,
+        |f, r| {
+            let w = r.w.min(380.0);
+            f.column_in(
+                Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, w, 44.0),
+                0.0,
+                |f| {
+                    let mut v = st.frames_folder.clone();
+                    if f.text_field("settings/frames-folder", &mut v, "/mnt/big-disk/krayumi", w)
+                        .changed
+                    {
+                        st.frames_folder = v;
+                    }
+                },
+            );
+        },
+    );
+    // where the file dialogs start
+    kit::setting(
+        f,
+        "Projects folder",
+        "Where Open, Save and Export start",
+        ROW,
+        |f, r| {
+            let w = r.w.min(380.0);
+            f.column_in(
+                Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, w, 44.0),
+                0.0,
+                |f| {
+                    let mut v = st.project_folder.clone();
+                    if f.text_field("settings/project-folder", &mut v, "/home/you/Drawings", w)
+                        .changed
+                    {
+                        st.project_folder = v;
+                    }
+                },
+            );
+        },
+    );
+    let dir = st.project_folder.trim();
+    if !dir.is_empty() && !std::path::Path::new(dir).is_dir() {
+        kit::text(
+            f,
+            "There's no such folder: the dialogs start where the system says.",
+            12.0,
+            t.coral,
+            600,
+        );
+    }
+    // exports: the format the dialog starts on, videos' quality, the credits
+    kit::setting(
+        f,
+        "Export starts on",
+        "The format the Export dialog picks first",
+        ROW,
+        |f, r| {
+            let ids = [
+                "mp4", "prores", "webm", "gif", "apng", "png", "psd", "layers",
+            ];
+            let names = [
+                "MP4",
+                "ProRes",
+                "WebM",
+                "GIF",
+                "APNG",
+                "PNG",
+                "PSD",
+                "PNG layers",
+            ];
+            let mut i = ids.iter().position(|x| *x == st.export_format).unwrap_or(0);
+            if kit::choices(f, "settings/export-format", r, &names, &mut i) {
+                st.export_format = ids[i].into();
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Video quality",
+        "Best makes bigger files",
+        ROW,
+        |f, r| {
+            let ids = ["best", "good", "small"];
+            let names = ["Best", "Good", "Small files"];
+            let mut i = ids
+                .iter()
+                .position(|x| *x == st.export_quality)
+                .unwrap_or(0);
+            if kit::choices(f, "settings/export-quality", r, &names, &mut i) {
+                st.export_quality = ids[i].into();
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Credits in exports",
+        "Your name and who drew with you",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/export-credits", r, &mut st.export_credits);
+        },
+    );
     f.alloc(0.0, 6.0);
     kit::text(f, "Where the app keeps its files", 14.0, t.ink, 600);
     for (what, dir) in [
@@ -1152,7 +1555,38 @@ fn together(f: &mut Frame, st: &mut Settings) {
         subtle(),
         500,
     );
-    let _ = t;
+    kit::setting(
+        f,
+        "Your own relay",
+        "Empty: the public relays",
+        ROW,
+        |f, r| {
+            let w = r.w.min(360.0);
+            f.column_in(
+                Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, w, 44.0),
+                0.0,
+                |f| {
+                    let mut v = st.share_relay.clone();
+                    if f.text_field("settings/relay", &mut v, "https://relay.example.com", w)
+                        .changed
+                    {
+                        st.share_relay = v.chars().take(200).collect();
+                    }
+                },
+            );
+        },
+    );
+    if !st.share_relay.trim().is_empty()
+        && crate::shell::engine::together::net::clean_relay(&st.share_relay).is_none()
+    {
+        kit::text(
+            f,
+            "That isn't a relay's address (https, and a name like relay.example.com): the public relays are used.",
+            12.0,
+            t.coral,
+            600,
+        );
+    }
 }
 
 // ---- About and the licences ----
@@ -1328,12 +1762,8 @@ fn notices_view(f: &mut Frame, view: Rect) {
     let content = lines.len() as f32 * LINE;
     let key = "dialog/about/notices";
     let max = (content - view.h).max(0.0);
-    let mut off = f.value(key, 0.0).clamp(0.0, max);
-    let p = f.pointer();
-    if p.scroll != 0.0 && view.contains(p.x, p.y) {
-        off = (off + p.scroll).clamp(0.0, max);
-    }
-    f.set_value(key, off);
+    let free = true;
+    let off = f.glide_scroll(key, view, max, free);
     f.put(Quad::rect(view.x, view.y, view.w, view.h, well()).radius(14.0));
     let start = f.here();
     let first = (off / LINE).floor() as usize;
@@ -1404,12 +1834,7 @@ fn versions(f: &mut Frame, win: Rect, s: &mut State) {
             let content = list.len() as f32 * ROW_H;
             let key = "dialog/versions/scroll";
             let max = (content - view.h).max(0.0);
-            let mut off = f.value(key, 0.0).clamp(0.0, max);
-            let p = f.pointer();
-            if p.scroll != 0.0 && view.contains(p.x, p.y) {
-                off = (off + p.scroll).clamp(0.0, max);
-            }
-            f.set_value(key, off);
+            let off = f.glide_scroll(key, view, max, true);
             let start = f.here();
             let now = std::time::SystemTime::now();
             for (i, v) in list.iter().enumerate() {
@@ -1820,6 +2245,137 @@ fn canvas_window(f: &mut Frame, win: Rect, s: &mut State) {
 pub fn open_project_settings(s: &mut State) {
     s.dialogs.project.open = true;
     s.dialogs.project.fps = s.fps.to_string();
+}
+
+/// Settings' "Quick ring": the right-click ring's buttons in order (up, down, take out),
+/// then those that can be added; "More…" always stays (everything else is in its menu).
+fn ring_setting(f: &mut Frame, st: &mut Settings) {
+    use crate::shell::ring::{self, Spot};
+    let t = f.theme();
+    f.alloc(0.0, 8.0);
+    kit::text(f, "Quick ring", 15.0, t.ink, 700);
+    kit::text(
+        f,
+        "A right-click on the canvas opens it. Its buttons, clockwise from the top:",
+        12.0,
+        alpha(t.ink, 0.6),
+        500,
+    );
+    // (as the ring has them: repeats and unknown ones left out, at most twelve)
+    let list: Vec<Spot> = ring::spots_of(&st.ring);
+    let mut change: Option<Vec<Spot>> = None;
+    let n = list.len();
+    for (i, spot) in list.iter().enumerate() {
+        let r = f.alloc(0.0, 36.0);
+        f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.ink, 0.04)).radius(12.0));
+        if *spot == Spot::Colour {
+            f.put(Quad::rect(r.x + 10.0, r.y + 9.0, 18.0, 18.0, t.coral).radius(9.0));
+        } else {
+            f.icon(spot.icon(), r.x + 10.0, r.y + 9.0, 18.0, t.ink);
+        }
+        kit::put_line(
+            f,
+            spot.name(),
+            r.x + 38.0,
+            r.y + 9.0,
+            13.0,
+            t.ink,
+            600,
+            None,
+        );
+        let mut x = r.right() - 6.0;
+        let mut button = |f: &mut Frame, name: &str, text: &str, enabled: bool| -> bool {
+            x -= 30.0;
+            kit::pill(
+                f,
+                &format!("settings/ring/{i}/{name}"),
+                Rect::new(x, r.y + 4.0, 28.0, 28.0),
+                text,
+                Kind::Ghost,
+                enabled,
+            )
+        };
+        if button(f, "out", "×", *spot != Spot::More && n > 1) {
+            let mut v = list.clone();
+            v.remove(i);
+            change = Some(v);
+        }
+        if button(f, "down", "↓", i + 1 < n) {
+            let mut v = list.clone();
+            v.swap(i, i + 1);
+            change = Some(v);
+        }
+        if button(f, "up", "↑", i > 0) {
+            let mut v = list.clone();
+            v.swap(i, i - 1);
+            change = Some(v);
+        }
+    }
+    // those that can be added, as pills that wrap
+    let absent: Vec<Spot> = ring::all()
+        .into_iter()
+        .filter(|x| !list.contains(x))
+        .collect();
+    if n < ring::MAX_SPOTS && !absent.is_empty() {
+        kit::text(f, "Add a button:", 12.0, alpha(t.ink, 0.6), 600);
+        let w = f.remaining().w;
+        let mut rows: Vec<Vec<(Spot, f32)>> = vec![Vec::new()];
+        let mut used = 0.0;
+        for x in &absent {
+            let pw = kit::pill_width(f, x.name()) - 8.0;
+            if used + pw > w && !rows.last().unwrap().is_empty() {
+                rows.push(Vec::new());
+                used = 0.0;
+            }
+            rows.last_mut().unwrap().push((*x, pw));
+            used += pw + 6.0;
+        }
+        for row in rows {
+            let r = f.alloc(0.0, 32.0);
+            let mut x = r.x;
+            for (spot, pw) in row {
+                if kit::pill(
+                    f,
+                    &format!("settings/ring/add/{}", spot.key()),
+                    Rect::new(x, r.y, pw, 32.0),
+                    spot.name(),
+                    Kind::Secondary,
+                    true,
+                ) {
+                    let mut v = list.clone();
+                    // (in before More…, which stays last unless moved)
+                    let at = v.iter().position(|y| *y == Spot::More).unwrap_or(v.len());
+                    v.insert(at, spot);
+                    change = Some(v);
+                }
+                x += pw + 6.0;
+            }
+        }
+    } else if n >= ring::MAX_SPOTS {
+        kit::text(
+            f,
+            &format!("At most {} buttons.", ring::MAX_SPOTS),
+            12.0,
+            alpha(t.ink, 0.6),
+            600,
+        );
+    }
+    let r = f.alloc(0.0, 36.0);
+    let text = "As it came";
+    let pw = kit::pill_width(f, text);
+    if kit::pill(
+        f,
+        "settings/ring/reset",
+        Rect::new(r.x, r.y + 2.0, pw, 32.0),
+        text,
+        Kind::Ghost,
+        true,
+    ) {
+        change = Some(ring::SPOTS.to_vec());
+    }
+    if let Some(v) = change {
+        st.ring = v.iter().map(|x| x.key()).collect();
+    }
 }
 
 #[cfg(test)]
