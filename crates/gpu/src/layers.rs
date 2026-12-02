@@ -60,8 +60,8 @@ pub struct GpuLayer {
     /// its mask (a source: white shows, black hides, unpainted shows)
     pub mask: Option<u64>,
     pub opacity: f32,
-    /// the brush engine's [`Blend`] as a number: normal, multiply, screen, overlay, darken,
-    /// lighten, add
+    /// the brush engine's [`Blend`] as a number (`Blend::index`, its place in `Blend::ALL`;
+    /// the shader's `mix3` lists them)
     pub blend: u32,
     pub visible: bool,
     pub clip: bool,

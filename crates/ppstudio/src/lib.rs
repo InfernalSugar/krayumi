@@ -104,7 +104,7 @@ pub struct Layer {
     pub visible: bool,
     /// 0–1
     pub opacity: f32,
-    /// normal, multiply, screen, overlay, darken, lighten, add
+    /// a blend mode's name (FORMAT.md, "Blend modes")
     pub blend: String,
     pub locked: bool,
     pub alpha_lock: bool,

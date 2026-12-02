@@ -51,6 +51,7 @@
 <script lang="ts">
 	import type { BlendMode, CanvasStatus, GroupInfo, LayerInfo } from './PaintCanvas.svelte';
 	import { NO_STYLE, type LayerStyle, type StrokePosition } from './layer-style';
+	import { BLEND_GROUPS, BLENDS } from './blend-modes';
 
 	let {
 		status,
@@ -94,15 +95,6 @@
 		return st ? (stages?.find((x) => x.id === st) ?? null) : null;
 	};
 
-	const BLENDS: { id: BlendMode; label: string }[] = [
-		{ id: 'normal', label: 'Normal' },
-		{ id: 'multiply', label: 'Multiply' },
-		{ id: 'screen', label: 'Screen' },
-		{ id: 'overlay', label: 'Overlay' },
-		{ id: 'darken', label: 'Darken' },
-		{ id: 'lighten', label: 'Lighten' },
-		{ id: 'add', label: 'Add (glow)' }
-	];
 	const MAX_LAYERS = 32;
 	const TH = 36;
 	const TW = $derived(Math.round(TH * aspect));
@@ -486,10 +478,14 @@
 					onchange={(e) =>
 						controls?.setLayer(active.id, { blend: e.currentTarget.value as BlendMode })}
 				>
-					{#each BLENDS as b (b.id)}<option value={b.id}>{b.label}</option>{/each}
+					{#each BLEND_GROUPS as g (g.name)}
+						<optgroup label={g.name}>
+							{#each g.modes as b (b.id)}<option value={b.id}>{b.label}</option>{/each}
+						</optgroup>
+					{/each}
 				</select>
 			</label>
-			<label class="field grow">
+			<label class="field grow opacity">
 				<span>Opacity <b>{Math.round(active.opacity * 100)}%</b></span>
 				<input
 					type="range"
@@ -1197,6 +1193,19 @@
 	}
 	.field.grow {
 		flex: 1 1 140px;
+	}
+	/* (26 blend modes, some with long names: the menu is wider than the old seven's, and
+	   Opacity still fits beside it in a narrow panel) */
+	.field select {
+		max-width: 8.5rem;
+	}
+	.field.grow.opacity {
+		flex-basis: 110px;
+		min-width: 0;
+	}
+	.field.grow.opacity input {
+		width: 100%;
+		min-width: 0;
 	}
 	.field input {
 		accent-color: var(--pp-accent);

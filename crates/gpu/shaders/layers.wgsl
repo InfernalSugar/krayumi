@@ -77,6 +77,40 @@ fn mask_value(p: vec4<u32>) -> f32 {
     return clamp(1.0 - u.w + u.w * lum, 0.0, 1.0);
 }
 
+// The blend modes, in the brush engine's `Blend::ALL` order (its `mix` / `mix3`, W3C
+// Compositing and Blending): 0 normal, 1 multiply, 2 screen, 3 overlay, 4 darken,
+// 5 lighten, 6 add, 7 colour burn, 8 linear burn, 9 darker colour, 10 colour dodge,
+// 11 lighter colour, 12 soft light, 13 hard light, 14 vivid light, 15 linear light,
+// 16 pin light, 17 hard mix, 18 difference, 19 exclusion, 20 subtract, 21 divide, 22 hue,
+// 23 saturation, 24 colour, 25 luminosity.
+
+fn hard_light(cb: f32, cs: f32) -> f32 {
+    if cs <= 0.5 {
+        return 2.0 * cb * cs;
+    }
+    return 1.0 - 2.0 * (1.0 - cb) * (1.0 - cs);
+}
+
+fn color_burn(cb: f32, cs: f32) -> f32 {
+    if cb >= 1.0 {
+        return 1.0;
+    }
+    if cs <= 0.0 {
+        return 0.0;
+    }
+    return 1.0 - min((1.0 - cb) / cs, 1.0);
+}
+
+fn color_dodge(cb: f32, cs: f32) -> f32 {
+    if cb <= 0.0 {
+        return 0.0;
+    }
+    if cs >= 1.0 {
+        return 1.0;
+    }
+    return min(cb / (1.0 - cs), 1.0);
+}
+
 fn mix_one(m: u32, cb: f32, cs: f32) -> f32 {
     switch m {
         case 1u: {
@@ -86,10 +120,7 @@ fn mix_one(m: u32, cb: f32, cs: f32) -> f32 {
             return cb + cs - cb * cs;
         }
         case 3u: {
-            if cb <= 0.5 {
-                return 2.0 * cb * cs;
-            }
-            return 1.0 - 2.0 * (1.0 - cb) * (1.0 - cs);
+            return hard_light(cs, cb);
         }
         case 4u: {
             return min(cb, cs);
@@ -100,8 +131,137 @@ fn mix_one(m: u32, cb: f32, cs: f32) -> f32 {
         case 6u: {
             return min(cb + cs, 1.0);
         }
+        case 7u: {
+            return color_burn(cb, cs);
+        }
+        case 8u: {
+            return max(cb + cs - 1.0, 0.0);
+        }
+        case 10u: {
+            return color_dodge(cb, cs);
+        }
+        case 12u: {
+            if cs <= 0.5 {
+                return cb - (1.0 - 2.0 * cs) * cb * (1.0 - cb);
+            }
+            var d = sqrt(cb);
+            if cb <= 0.25 {
+                d = ((16.0 * cb - 12.0) * cb + 4.0) * cb;
+            }
+            return cb + (2.0 * cs - 1.0) * (d - cb);
+        }
+        case 13u: {
+            return hard_light(cb, cs);
+        }
+        case 14u: {
+            if cs <= 0.5 {
+                return color_burn(cb, 2.0 * cs);
+            }
+            return color_dodge(cb, 2.0 * cs - 1.0);
+        }
+        case 15u: {
+            return clamp(cb + 2.0 * cs - 1.0, 0.0, 1.0);
+        }
+        case 16u: {
+            if cs <= 0.5 {
+                return min(cb, 2.0 * cs);
+            }
+            return max(cb, 2.0 * cs - 1.0);
+        }
+        case 17u: {
+            return select(0.0, 1.0, cb + cs >= 1.0);
+        }
+        case 18u: {
+            return abs(cb - cs);
+        }
+        case 19u: {
+            return cb + cs - 2.0 * cb * cs;
+        }
+        case 20u: {
+            return max(cb - cs, 0.0);
+        }
+        case 21u: {
+            if cb <= 0.0 {
+                return 0.0;
+            }
+            if cs <= 0.0 {
+                return 1.0;
+            }
+            return min(cb / cs, 1.0);
+        }
         default: {
             return cs;
+        }
+    }
+}
+
+fn lum3(c: vec3<f32>) -> f32 {
+    return 0.3 * c.x + 0.59 * c.y + 0.11 * c.z;
+}
+
+fn clip_color(c0: vec3<f32>) -> vec3<f32> {
+    var c = c0;
+    let l = lum3(c);
+    let n = min(c.x, min(c.y, c.z));
+    let x = max(c.x, max(c.y, c.z));
+    if n < 0.0 {
+        let d = l - n;
+        if d > 0.0 {
+            c = l + (c - l) * l / d;
+        } else {
+            c = vec3<f32>(l);
+        }
+    }
+    if x > 1.0 {
+        let d = x - l;
+        if d > 0.0 {
+            c = l + (c - l) * (1.0 - l) / d;
+        } else {
+            c = vec3<f32>(l);
+        }
+    }
+    return c;
+}
+
+fn set_lum(c: vec3<f32>, l: f32) -> vec3<f32> {
+    return clip_color(c + (l - lum3(c)));
+}
+
+fn sat3(c: vec3<f32>) -> f32 {
+    return max(c.x, max(c.y, c.z)) - min(c.x, min(c.y, c.z));
+}
+
+fn set_sat(c: vec3<f32>, s: f32) -> vec3<f32> {
+    let x = max(c.x, max(c.y, c.z));
+    let n = min(c.x, min(c.y, c.z));
+    if x > n {
+        return (c - n) * s / (x - n);
+    }
+    return vec3<f32>(0.0);
+}
+
+fn mix3(m: u32, cb: vec3<f32>, cs: vec3<f32>) -> vec3<f32> {
+    switch m {
+        case 9u: {
+            return select(cb, cs, lum3(cs) < lum3(cb));
+        }
+        case 11u: {
+            return select(cb, cs, lum3(cs) > lum3(cb));
+        }
+        case 22u: {
+            return set_lum(set_sat(cs, sat3(cb)), lum3(cb));
+        }
+        case 23u: {
+            return set_lum(set_sat(cb, sat3(cs)), lum3(cb));
+        }
+        case 24u: {
+            return set_lum(cs, lum3(cb));
+        }
+        case 25u: {
+            return set_lum(cb, lum3(cs));
+        }
+        default: {
+            return vec3<f32>(mix_one(m, cb.x, cs.x), mix_one(m, cb.y, cs.y), mix_one(m, cb.z, cs.z));
         }
     }
 }
@@ -283,10 +443,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
         if !visible || a <= 0.0 {
             continue;
         }
-        for (var c = 0u; c < 3u; c++) {
-            let b = mix_one(blend, dst[c], u[c]);
-            dst[c] += (b - dst[c]) * a;
-        }
+        let b = mix3(blend, dst, u.xyz);
+        dst += (b - dst) * a;
     }
     if rebuild && pk == nl {
         prefix[q] = bitcast<u32>(dst.x);

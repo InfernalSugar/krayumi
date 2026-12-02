@@ -10,6 +10,10 @@ use hokusai::color::{linear_to_srgb, srgb_to_linear};
 use hokusai::{TilePixels, fix15};
 
 /// How a layer mixes with what's below it.
+///
+/// The order is the file and GPU order: new modes go at the end (a mode's place in
+/// [`Blend::ALL`] is the number the GPU compositor reads). [`Blend::GROUPS`] is the order
+/// a menu shows them in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Blend {
     #[default]
@@ -19,11 +23,31 @@ pub enum Blend {
     Overlay,
     Darken,
     Lighten,
+    /// Linear Dodge (Add)
     Add,
+    ColorBurn,
+    LinearBurn,
+    DarkerColor,
+    ColorDodge,
+    LighterColor,
+    SoftLight,
+    HardLight,
+    VividLight,
+    LinearLight,
+    PinLight,
+    HardMix,
+    Difference,
+    Exclusion,
+    Subtract,
+    Divide,
+    Hue,
+    Saturation,
+    Color,
+    Luminosity,
 }
 
 impl Blend {
-    pub const ALL: [Blend; 7] = [
+    pub const ALL: [Blend; 26] = [
         Blend::Normal,
         Blend::Multiply,
         Blend::Screen,
@@ -31,6 +55,66 @@ impl Blend {
         Blend::Darken,
         Blend::Lighten,
         Blend::Add,
+        Blend::ColorBurn,
+        Blend::LinearBurn,
+        Blend::DarkerColor,
+        Blend::ColorDodge,
+        Blend::LighterColor,
+        Blend::SoftLight,
+        Blend::HardLight,
+        Blend::VividLight,
+        Blend::LinearLight,
+        Blend::PinLight,
+        Blend::HardMix,
+        Blend::Difference,
+        Blend::Exclusion,
+        Blend::Subtract,
+        Blend::Divide,
+        Blend::Hue,
+        Blend::Saturation,
+        Blend::Color,
+        Blend::Luminosity,
+    ];
+
+    /// The modes in menu groups, as Photoshop groups them: normal, darken, lighten,
+    /// contrast, compare, colour.
+    pub const GROUPS: [&'static [Blend]; 6] = [
+        &[Blend::Normal],
+        &[
+            Blend::Darken,
+            Blend::Multiply,
+            Blend::ColorBurn,
+            Blend::LinearBurn,
+            Blend::DarkerColor,
+        ],
+        &[
+            Blend::Lighten,
+            Blend::Screen,
+            Blend::ColorDodge,
+            Blend::Add,
+            Blend::LighterColor,
+        ],
+        &[
+            Blend::Overlay,
+            Blend::SoftLight,
+            Blend::HardLight,
+            Blend::VividLight,
+            Blend::LinearLight,
+            Blend::PinLight,
+            Blend::HardMix,
+        ],
+        &[
+            Blend::Difference,
+            Blend::Exclusion,
+            Blend::Subtract,
+            Blend::Divide,
+        ],
+        &[
+            Blend::Hue,
+            Blend::Saturation,
+            Blend::Color,
+            Blend::Luminosity,
+        ],
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -42,6 +126,57 @@ impl Blend {
             Blend::Darken => "darken",
             Blend::Lighten => "lighten",
             Blend::Add => "add",
+            Blend::ColorBurn => "color-burn",
+            Blend::LinearBurn => "linear-burn",
+            Blend::DarkerColor => "darker-color",
+            Blend::ColorDodge => "color-dodge",
+            Blend::LighterColor => "lighter-color",
+            Blend::SoftLight => "soft-light",
+            Blend::HardLight => "hard-light",
+            Blend::VividLight => "vivid-light",
+            Blend::LinearLight => "linear-light",
+            Blend::PinLight => "pin-light",
+            Blend::HardMix => "hard-mix",
+            Blend::Difference => "difference",
+            Blend::Exclusion => "exclusion",
+            Blend::Subtract => "subtract",
+            Blend::Divide => "divide",
+            Blend::Hue => "hue",
+            Blend::Saturation => "saturation",
+            Blend::Color => "color",
+            Blend::Luminosity => "luminosity",
+        }
+    }
+
+    /// The name a menu shows (Photoshop's names).
+    pub fn label(self) -> &'static str {
+        match self {
+            Blend::Normal => "Normal",
+            Blend::Multiply => "Multiply",
+            Blend::Screen => "Screen",
+            Blend::Overlay => "Overlay",
+            Blend::Darken => "Darken",
+            Blend::Lighten => "Lighten",
+            Blend::Add => "Linear Dodge (Add)",
+            Blend::ColorBurn => "Color Burn",
+            Blend::LinearBurn => "Linear Burn",
+            Blend::DarkerColor => "Darker Color",
+            Blend::ColorDodge => "Color Dodge",
+            Blend::LighterColor => "Lighter Color",
+            Blend::SoftLight => "Soft Light",
+            Blend::HardLight => "Hard Light",
+            Blend::VividLight => "Vivid Light",
+            Blend::LinearLight => "Linear Light",
+            Blend::PinLight => "Pin Light",
+            Blend::HardMix => "Hard Mix",
+            Blend::Difference => "Difference",
+            Blend::Exclusion => "Exclusion",
+            Blend::Subtract => "Subtract",
+            Blend::Divide => "Divide",
+            Blend::Hue => "Hue",
+            Blend::Saturation => "Saturation",
+            Blend::Color => "Color",
+            Blend::Luminosity => "Luminosity",
         }
     }
 
@@ -49,24 +184,208 @@ impl Blend {
         Blend::ALL.into_iter().find(|b| b.as_str() == s)
     }
 
-    /// Separable blend function B(backdrop, source), both 0–1 sRGB.
+    /// The number the GPU compositor reads for this mode (its place in [`Blend::ALL`]).
+    pub fn index(self) -> u32 {
+        Blend::ALL.iter().position(|b| *b == self).unwrap_or(0) as u32
+    }
+
+    /// Whether the mode works on the whole colour (hue, saturation, luminosity, the
+    /// darker / lighter colour) rather than each channel on its own.
+    pub fn is_non_separable(self) -> bool {
+        matches!(
+            self,
+            Blend::DarkerColor
+                | Blend::LighterColor
+                | Blend::Hue
+                | Blend::Saturation
+                | Blend::Color
+                | Blend::Luminosity
+        )
+    }
+
+    /// Separable blend function B(backdrop, source), both 0–1 sRGB (the W3C Compositing
+    /// and Blending formulas). For the non-separable modes this is the source (use
+    /// [`Blend::mix3`]).
     #[inline]
     pub fn mix(self, cb: f32, cs: f32) -> f32 {
         match self {
             Blend::Normal => cs,
             Blend::Multiply => cb * cs,
             Blend::Screen => cb + cs - cb * cs,
-            Blend::Overlay => {
-                if cb <= 0.5 {
-                    2.0 * cb * cs
-                } else {
-                    1.0 - 2.0 * (1.0 - cb) * (1.0 - cs)
-                }
-            }
+            Blend::Overlay => hard_light(cs, cb),
             Blend::Darken => cb.min(cs),
             Blend::Lighten => cb.max(cs),
             Blend::Add => (cb + cs).min(1.0),
+            Blend::ColorBurn => color_burn(cb, cs),
+            Blend::LinearBurn => (cb + cs - 1.0).max(0.0),
+            Blend::ColorDodge => color_dodge(cb, cs),
+            Blend::SoftLight => {
+                if cs <= 0.5 {
+                    cb - (1.0 - 2.0 * cs) * cb * (1.0 - cb)
+                } else {
+                    let d = if cb <= 0.25 {
+                        ((16.0 * cb - 12.0) * cb + 4.0) * cb
+                    } else {
+                        cb.sqrt()
+                    };
+                    cb + (2.0 * cs - 1.0) * (d - cb)
+                }
+            }
+            Blend::HardLight => hard_light(cb, cs),
+            Blend::VividLight => {
+                if cs <= 0.5 {
+                    color_burn(cb, 2.0 * cs)
+                } else {
+                    color_dodge(cb, 2.0 * cs - 1.0)
+                }
+            }
+            Blend::LinearLight => (cb + 2.0 * cs - 1.0).clamp(0.0, 1.0),
+            Blend::PinLight => {
+                if cs <= 0.5 {
+                    cb.min(2.0 * cs)
+                } else {
+                    cb.max(2.0 * cs - 1.0)
+                }
+            }
+            Blend::HardMix => {
+                if cb + cs >= 1.0 {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            Blend::Difference => (cb - cs).abs(),
+            Blend::Exclusion => cb + cs - 2.0 * cb * cs,
+            Blend::Subtract => (cb - cs).max(0.0),
+            Blend::Divide => {
+                if cb <= 0.0 {
+                    0.0
+                } else if cs <= 0.0 {
+                    1.0
+                } else {
+                    (cb / cs).min(1.0)
+                }
+            }
+            Blend::DarkerColor
+            | Blend::LighterColor
+            | Blend::Hue
+            | Blend::Saturation
+            | Blend::Color
+            | Blend::Luminosity => cs,
         }
+    }
+
+    /// The blend function on whole colours B(backdrop, source), 0–1 sRGB: every mode.
+    #[inline]
+    pub fn mix3(self, cb: [f32; 3], cs: [f32; 3]) -> [f32; 3] {
+        match self {
+            Blend::DarkerColor => {
+                if lum(cs) < lum(cb) {
+                    cs
+                } else {
+                    cb
+                }
+            }
+            Blend::LighterColor => {
+                if lum(cs) > lum(cb) {
+                    cs
+                } else {
+                    cb
+                }
+            }
+            Blend::Hue => set_lum(set_sat(cs, sat(cb)), lum(cb)),
+            Blend::Saturation => set_lum(set_sat(cb, sat(cs)), lum(cb)),
+            Blend::Color => set_lum(cs, lum(cb)),
+            Blend::Luminosity => set_lum(cb, lum(cs)),
+            b => [
+                b.mix(cb[0], cs[0]),
+                b.mix(cb[1], cs[1]),
+                b.mix(cb[2], cs[2]),
+            ],
+        }
+    }
+}
+
+#[inline]
+fn hard_light(cb: f32, cs: f32) -> f32 {
+    if cs <= 0.5 {
+        2.0 * cb * cs
+    } else {
+        1.0 - 2.0 * (1.0 - cb) * (1.0 - cs)
+    }
+}
+
+#[inline]
+fn color_burn(cb: f32, cs: f32) -> f32 {
+    if cb >= 1.0 {
+        1.0
+    } else if cs <= 0.0 {
+        0.0
+    } else {
+        1.0 - ((1.0 - cb) / cs).min(1.0)
+    }
+}
+
+#[inline]
+fn color_dodge(cb: f32, cs: f32) -> f32 {
+    if cb <= 0.0 {
+        0.0
+    } else if cs >= 1.0 {
+        1.0
+    } else {
+        (cb / (1.0 - cs)).min(1.0)
+    }
+}
+
+// ---- the non-separable modes' helpers (W3C Compositing and Blending, section 10) ----
+
+#[inline]
+fn lum(c: [f32; 3]) -> f32 {
+    0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
+}
+
+#[inline]
+fn clip_color(c: [f32; 3]) -> [f32; 3] {
+    let l = lum(c);
+    let n = c[0].min(c[1]).min(c[2]);
+    let x = c[0].max(c[1]).max(c[2]);
+    let mut c = c;
+    if n < 0.0 {
+        let d = l - n;
+        c = c.map(|v| if d > 0.0 { l + (v - l) * l / d } else { l });
+    }
+    if x > 1.0 {
+        let d = x - l;
+        c = c.map(|v| {
+            if d > 0.0 {
+                l + (v - l) * (1.0 - l) / d
+            } else {
+                l
+            }
+        });
+    }
+    c
+}
+
+#[inline]
+fn set_lum(c: [f32; 3], l: f32) -> [f32; 3] {
+    let d = l - lum(c);
+    clip_color(c.map(|v| v + d))
+}
+
+#[inline]
+fn sat(c: [f32; 3]) -> f32 {
+    c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2])
+}
+
+#[inline]
+fn set_sat(c: [f32; 3], s: f32) -> [f32; 3] {
+    let x = c[0].max(c[1]).max(c[2]);
+    let n = c[0].min(c[1]).min(c[2]);
+    if x > n {
+        c.map(|v| (v - n) * s / (x - n))
+    } else {
+        [0.0; 3]
     }
 }
 
@@ -235,9 +554,9 @@ pub fn composite_pixel_on(
         if !s.visible || a <= 0.0 {
             continue;
         }
+        let b = s.blend.mix3(dst, cs);
         for i in 0..3 {
-            let b = s.blend.mix(dst[i], cs[i]);
-            dst[i] += (b - dst[i]) * a;
+            dst[i] += (b[i] - dst[i]) * a;
         }
     }
     dst.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
@@ -262,11 +581,10 @@ pub fn merge_pixel(dst: [u16; 4], src: [u16; 4], opacity: f32, blend: Blend) -> 
     let (cb, a_b) = unpremul_srgb(dst);
     let a_o = a_s + a_b * (1.0 - a_s);
     let mut co = [0.0f32; 3];
+    let mixed = blend.mix3(cb, cs);
     for i in 0..3 {
         // premultiplied result, then back to straight colour
-        let p = a_s * (1.0 - a_b) * cs[i]
-            + a_s * a_b * blend.mix(cb[i], cs[i])
-            + (1.0 - a_s) * a_b * cb[i];
+        let p = a_s * (1.0 - a_b) * cs[i] + a_s * a_b * mixed[i] + (1.0 - a_s) * a_b * cb[i];
         co[i] = p / a_o;
     }
     premul_fix15(co, a_o)
@@ -291,6 +609,104 @@ pub fn json_str(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_mode_is_in_one_menu_group_once() {
+        let mut seen: Vec<Blend> = Blend::GROUPS
+            .iter()
+            .flat_map(|g| g.iter().copied())
+            .collect();
+        assert_eq!(seen.len(), Blend::ALL.len());
+        seen.sort_by_key(|b| b.index());
+        assert_eq!(seen, Blend::ALL.to_vec());
+        // the first seven keep their numbers (files and the GPU read them)
+        assert_eq!(Blend::Add.index(), 6);
+        assert_eq!(Blend::Luminosity.index(), 25);
+    }
+
+    #[test]
+    fn every_mode_stays_in_range_and_matches_its_channels() {
+        let steps: Vec<f32> = (0..=20).map(|i| i as f32 / 20.0).collect();
+        for b in Blend::ALL {
+            for &x in &steps {
+                for &y in &steps {
+                    for &z in &steps {
+                        let cb = [x, y, z];
+                        let cs = [z, x, y];
+                        let o = b.mix3(cb, cs);
+                        for v in o {
+                            assert!(
+                                (-1e-5..=1.0 + 1e-5).contains(&v),
+                                "{b:?} {cb:?} {cs:?} → {o:?}"
+                            );
+                        }
+                        if !b.is_non_separable() {
+                            for i in 0..3 {
+                                assert_eq!(o[i], b.mix(cb[i], cs[i]));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_new_modes_give_the_known_values() {
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
+        assert!(near(Blend::ColorBurn.mix(0.5, 0.5), 0.0));
+        assert!(near(Blend::ColorBurn.mix(1.0, 0.0), 1.0));
+        assert!(near(Blend::ColorDodge.mix(0.25, 0.5), 0.5));
+        assert!(near(Blend::ColorDodge.mix(0.0, 1.0), 0.0));
+        assert!(near(Blend::LinearBurn.mix(0.7, 0.6), 0.3));
+        assert!(near(Blend::LinearLight.mix(0.5, 0.75), 1.0));
+        assert!(near(Blend::PinLight.mix(0.8, 0.25), 0.5));
+        assert!(near(Blend::PinLight.mix(0.2, 0.75), 0.5));
+        assert!(near(Blend::VividLight.mix(0.5, 0.5), 0.5));
+        assert!(near(Blend::HardMix.mix(0.4, 0.6), 1.0));
+        assert!(near(Blend::HardMix.mix(0.4, 0.5), 0.0));
+        assert!(near(Blend::Difference.mix(0.8, 0.3), 0.5));
+        assert!(near(Blend::Exclusion.mix(0.5, 0.5), 0.5));
+        assert!(near(Blend::Subtract.mix(0.3, 0.8), 0.0));
+        assert!(near(Blend::Divide.mix(0.25, 0.5), 0.5));
+        assert!(near(Blend::SoftLight.mix(0.5, 0.5), 0.5));
+        assert!(near(Blend::HardLight.mix(0.2, 1.0), 1.0));
+        // soft light is gentler than hard light
+        assert!(Blend::SoftLight.mix(0.5, 0.9) < Blend::HardLight.mix(0.5, 0.9));
+        // overlay is hard light with the layers swapped
+        assert!(near(
+            Blend::Overlay.mix(0.3, 0.8),
+            Blend::HardLight.mix(0.8, 0.3)
+        ));
+    }
+
+    #[test]
+    fn the_colour_modes_keep_what_they_should() {
+        let red = [1.0, 0.0, 0.0];
+        let grey = [0.5, 0.5, 0.5];
+        let near3 = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4);
+        // Color onto grey: the red's hue and saturation at the grey's lightness
+        let c = Blend::Color.mix3(grey, red);
+        assert!(near3([lum(c); 3], [0.5; 3]));
+        assert!(c[0] > c[1] && near3([c[1]; 3], [c[2]; 3]));
+        // Luminosity of grey onto red: the red at the grey's lightness
+        assert!((lum(Blend::Luminosity.mix3(red, grey)) - 0.5).abs() < 1e-4);
+        // Hue or Saturation onto a grey: still grey (it has no saturation to keep)
+        assert!(near3(Blend::Hue.mix3(grey, red), grey));
+        assert!(near3(Blend::Saturation.mix3(red, grey), [lum(red); 3]));
+        // Darker / Lighter Color pick a whole colour, never a mix
+        assert_eq!(Blend::DarkerColor.mix3(grey, red), red);
+        assert_eq!(Blend::LighterColor.mix3(grey, red), grey);
+    }
+
+    #[test]
+    fn a_layer_in_color_mode_recolours_what_is_below() {
+        // white paper is unchanged by Color (white has no hue to take)
+        assert!((Blend::Color.mix3([1.0; 3], [0.0, 0.0, 1.0])[2] - 1.0).abs() < 1e-4);
+        // a mid grey takes a blue's hue
+        let o = Blend::Color.mix3([0.5; 3], [0.0, 0.0, 1.0]);
+        assert!(o[2] > o[0] && o[2] > o[1]);
+    }
 
     #[test]
     fn blend_names_round_trip() {

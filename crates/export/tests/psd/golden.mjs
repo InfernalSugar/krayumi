@@ -48,7 +48,7 @@ const doc = {
 			]
 		},
 		layer('Top add', 'add', 0.9, false, false, canvas((x, y) => (x === 149 && y === 39 ? [1, 2, 3, 4] : null))),
-		layer('Unknown ' + 'é'.repeat(260), 'hue', 1, true, false, canvas((x, y) => (y === 0 ? [x, x, x, x] : null)))
+		layer('Unknown ' + 'é'.repeat(260), 'no-such-mode', 1, true, false, canvas((x, y) => (y === 0 ? [x, x, x, x] : null)))
 	]
 };
 const out = writePsd(doc);

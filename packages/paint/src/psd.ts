@@ -45,7 +45,26 @@ const BLEND_KEYS: Record<string, string> = {
 	overlay: 'over',
 	darken: 'dark',
 	lighten: 'lite',
-	add: 'lddg'
+	add: 'lddg',
+	'color-burn': 'idiv',
+	'linear-burn': 'lbrn',
+	'darker-color': 'dkCl',
+	'color-dodge': 'div ',
+	'lighter-color': 'lgCl',
+	'soft-light': 'sLit',
+	'hard-light': 'hLit',
+	'vivid-light': 'vLit',
+	'linear-light': 'lLit',
+	'pin-light': 'pLit',
+	'hard-mix': 'hMix',
+	difference: 'diff',
+	exclusion: 'smud',
+	subtract: 'fsub',
+	divide: 'fdiv',
+	hue: 'hue ',
+	saturation: 'sat ',
+	color: 'colr',
+	luminosity: 'lum '
 };
 
 class Out {

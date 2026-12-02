@@ -2,7 +2,32 @@
 	import type { LayerStyle } from './layer-style';
 
 	export type BlendMode =
-		'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'add';
+		| 'normal'
+		| 'multiply'
+		| 'screen'
+		| 'overlay'
+		| 'darken'
+		| 'lighten'
+		| 'add'
+		| 'color-burn'
+		| 'linear-burn'
+		| 'darker-color'
+		| 'color-dodge'
+		| 'lighter-color'
+		| 'soft-light'
+		| 'hard-light'
+		| 'vivid-light'
+		| 'linear-light'
+		| 'pin-light'
+		| 'hard-mix'
+		| 'difference'
+		| 'exclusion'
+		| 'subtract'
+		| 'divide'
+		| 'hue'
+		| 'saturation'
+		| 'color'
+		| 'luminosity';
 
 	export interface LayerInfo {
 		id: number;
@@ -301,6 +326,7 @@
 		viewControls = true,
 		fill = false,
 		smudgeStrength = 0.6,
+		paintBlend = 'normal',
 		brushTexture = null,
 		wandContiguous = true,
 		wandAllLayers = true,
@@ -480,6 +506,9 @@
 		fill?: boolean;
 		/** the Smudge tool: how far it drags the paint (0–1) */
 		smudgeStrength?: number;
+		/** the brush paints in this blend mode (each stroke laid over the layer as it was);
+		 * not the eraser, watercolour or a line layer's strokes */
+		paintBlend?: BlendMode;
 		/** grain, picture tip and dual brush for the current brush (null = none) */
 		brushTexture?: BrushTexture | null;
 		/** magic wand: only the joined-up area (false: every similar colour, like Color Range) */
@@ -651,6 +680,8 @@
 				(l.lines || strokeLimit() > 0)
 			);
 		if (l.lines) return true;
+		// (a stroke in a blend mode is laid over what was there: pixels)
+		if (paintBlend !== 'normal') return false;
 		return strokeLimit() > 0 && !l.alphaLock && !paint.hasSelection();
 	}
 
@@ -1383,6 +1414,11 @@
 		const t = brushTexture;
 		if (!ready || !paint) return;
 		untrack(() => setDabStyle(t));
+	});
+	$effect(() => {
+		const mode = paintBlend;
+		if (!ready || !paint) return;
+		untrack(() => paint!.setPaintBlend(mode));
 	});
 	// a library picture the brush uses arrived (they load when first asked for)
 	$effect(() =>
