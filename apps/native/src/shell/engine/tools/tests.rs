@@ -2423,3 +2423,96 @@ fn the_rulers_ends_drag_while_its_on() {
     e.painter.flush();
     assert!(painted(&e, [0, 0, 400, 300]) > before, "painted");
 }
+
+/// Drag to adjust: with a filter open, a drag across the canvas sets its main setting
+/// (right: more, left: less, kept to the slider) and paints nothing.
+#[test]
+fn a_drag_on_the_canvas_sets_the_filter() {
+    use crate::shell::engine::adjust::{CANCEL, DRAG_SPAN, FILTERS, OPEN};
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    block(&mut e, &mut s, [50.0, 50.0, 150.0, 150.0]);
+    let id = e.painter.active_layer();
+    let before = e.painter.layer_rgba(id);
+    other(&mut e, &mut s, OPEN);
+    {
+        let ui = s.adjust.as_mut().unwrap();
+        ui.kind = 4;
+        ui.filter = FILTERS.iter().position(|(k, _)| *k == "gaussian").unwrap();
+        ui.fa = [8.0, 0.0, 0.0, 0.0];
+    }
+    let span = e.painter.width() as f32 * DRAG_SPAN;
+    drag(&mut e, &mut s, (100.0, 100.0), (100.0 + span / 2.0, 100.0));
+    let r = s.adjust.as_ref().unwrap().fa[0];
+    assert!(
+        (r - 58.0).abs() < 0.5,
+        "half the span: half the range up ({r})"
+    );
+    drag(&mut e, &mut s, (300.0, 100.0), (300.0 - span * 3.0, 120.0));
+    assert_eq!(s.adjust.as_ref().unwrap().fa[0], 0.0, "kept to the slider");
+    other(&mut e, &mut s, CANCEL);
+    assert_eq!(e.painter.layer_rgba(id), before, "nothing painted");
+    // with the panel shut, a drag paints again
+    drag(&mut e, &mut s, (10.0, 10.0), (40.0, 10.0));
+    assert_ne!(e.painter.layer_rgba(id), before);
+}
+
+/// Liquify's modes: a twirl held still keeps turning the paint (dabs from the tick), and
+/// Reconstruct paints it back; the tool put down forgets the start.
+#[test]
+fn liquify_twirl_held_still_and_reconstruct() {
+    use crate::shell::engine::tools::{LIQUIFY_HOLD, LIQUIFY_MODES};
+    let mode = |n: &str| LIQUIFY_MODES.iter().position(|(k, _)| *k == n).unwrap();
+    let (mut e, mut s) = engine();
+    // (the first tick puts the drawing's own layer in)
+    let mut now = std::time::Instant::now();
+    e.tick(&mut s, now);
+    block(&mut e, &mut s, [100.0, 100.0, 160.0, 160.0]);
+    let id = e.painter.active_layer();
+    let before = e.painter.layer_rgba(id);
+    s.tool = Tool::Liquify;
+    s.tooling.liquify_size = 40.0;
+    s.tooling.liquify_mode = mode("twirl-left");
+    // held still at the block's corner: only the tick's dabs change it
+    e.pointer(&mut s, Phase::Down, at(160.0, 160.0));
+    // (the clock from the press on: the dabs go by it)
+    now = now.max(std::time::Instant::now());
+    for _ in 0..20 {
+        now += LIQUIFY_HOLD;
+        e.tick(&mut s, now);
+    }
+    e.pointer(&mut s, Phase::Up, at(160.0, 160.0));
+    let twirled = e.painter.layer_rgba(id);
+    let diff = |a: &[u8], b: &[u8]| {
+        a.chunks(4)
+            .zip(b.chunks(4))
+            .filter(|(p, q)| p[3].abs_diff(q[3]) > 40)
+            .count()
+    };
+    assert!(diff(&before, &twirled) > 100, "turned while held still");
+    // Reconstruct paints it back toward the start
+    s.tooling.liquify_mode = mode("reconstruct");
+    e.pointer(&mut s, Phase::Down, at(160.0, 160.0));
+    now = now.max(std::time::Instant::now());
+    for _ in 0..60 {
+        now += LIQUIFY_HOLD;
+        e.tick(&mut s, now);
+    }
+    e.pointer(&mut s, Phase::Up, at(160.0, 160.0));
+    let back = e.painter.layer_rgba(id);
+    assert!(
+        diff(&before, &back) < diff(&before, &twirled) / 4,
+        "mostly back"
+    );
+    // push doesn't dab held still
+    s.tooling.liquify_mode = mode("push");
+    let now_pic = e.painter.layer_rgba(id);
+    e.pointer(&mut s, Phase::Down, at(130.0, 130.0));
+    now = now.max(std::time::Instant::now());
+    for _ in 0..5 {
+        now += LIQUIFY_HOLD;
+        e.tick(&mut s, now);
+    }
+    e.pointer(&mut s, Phase::Up, at(130.0, 130.0));
+    assert_eq!(e.painter.layer_rgba(id), now_pic);
+}

@@ -843,6 +843,20 @@ impl PaintCanvas {
     }
 
     /// One undo step; false if nothing changed.
+    /// The liquify mode ("push", "twirl-left", "twirl-right", "pinch", "expand",
+    /// "crystals", "edge", "reconstruct"), its distortion and momentum (0–1).
+    #[wasm_bindgen(js_name = setLiquifyMode)]
+    pub fn set_liquify_mode(&mut self, mode: &str, distortion: f32, momentum: f32) {
+        let m = brush::LiquifyMode::from_name(mode).unwrap_or_default();
+        self.inner.set_liquify_mode(m, distortion, momentum);
+    }
+
+    /// The liquify tool was put down: Reconstruct starts over from the layer as it is next.
+    #[wasm_bindgen(js_name = liquifyResetBase)]
+    pub fn liquify_reset_base(&mut self) {
+        self.inner.liquify_reset_base();
+    }
+
     #[wasm_bindgen(js_name = liquifyEnd)]
     pub fn liquify_end(&mut self) -> bool {
         self.inner.liquify_end()

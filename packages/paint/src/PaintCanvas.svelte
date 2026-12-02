@@ -255,6 +255,7 @@
 	import { mapTable, parseSpec, specName, toneTables, type AdjustSpec } from './tone';
 	import { hasStyle, styleNumbers } from './layer-style';
 	import type { FilterSpec } from './filters';
+	import { dabStrength, worksHeldStill, type LiquifyMode } from './liquify';
 	import {
 		corner,
 		dragPart,
@@ -316,8 +317,13 @@
 		penPressure = true,
 		guides = null,
 		onguides,
+		ondragadjust,
 		liquifySize = 60,
 		liquifyStrength = 0.6,
+		liquifyMode = 'push',
+		liquifyDistortion = 0.5,
+		liquifyMomentum = 0,
+		liquifyPressure = true,
 		allowImport = false,
 		onimport,
 		gradientKind = 'linear',
@@ -417,9 +423,19 @@
 		guides?: GuideSettings | null;
 		/** guides moved (vanishing points or the ruler dragged with the 'guides' tool) */
 		onguides?: (g: GuideSettings) => void;
+		/**
+		 * drag to adjust (Procreate's drag-to-blur): while set, a drag across the canvas
+		 * doesn't paint; it reports how far it went sideways (screen px since the press)
+		 */
+		ondragadjust?: (dx: number, phase: 'start' | 'move' | 'end') => void;
 		/** liquify: brush radius in canvas px, and how hard it pushes (0–1) */
 		liquifySize?: number;
 		liquifyStrength?: number;
+		/** liquify's mode, its distortion and momentum (0–1), and whether pressure counts */
+		liquifyMode?: LiquifyMode;
+		liquifyDistortion?: number;
+		liquifyMomentum?: number;
+		liquifyPressure?: boolean;
 		/** use pen pressure and tilt (off = every stroke at a steady medium pressure, like a mouse) */
 		penPressure?: boolean;
 		/** a transform finished (kept or cancelled), or had nothing to move */
@@ -3560,7 +3576,13 @@
 
 	// ---- liquify ----
 
-	let liq: { id: number; x: number; y: number } | null = null;
+	let liq: { id: number; x: number; y: number; pressure: number | null } | null = null;
+	/** liquify held still: dabs keep coming (twirl, pinch, …) */
+	let liqHold: ReturnType<typeof setInterval> | undefined;
+	// the liquify tool put down: Reconstruct starts over from the layer as it is next
+	$effect(() => {
+		if (tool !== 'liquify') paint?.liquifyResetBase();
+	});
 
 	// ---- gradient: drag from start to end, previewed live ----
 	let grad = $state<{ id: number; from: Pt; to: Pt } | null>(null);
@@ -4043,6 +4065,9 @@
 		panning = { id: e.pointerId, x: e.clientX, y: e.clientY, panX, panY };
 	}
 
+	/** a drag-to-adjust in progress: its pointer and where it was pressed (screen x) */
+	let dragAdjust: { id: number; x: number } | null = null;
+
 	function down(e: PointerEvent) {
 		if (!paint || !brush) return;
 		lastPointer = e;
@@ -4051,6 +4076,13 @@
 		// the view toolbar sits on top of the canvas area: its buttons aren't strokes
 		if ((e.target as HTMLElement).closest('.view, .shape-bar')) return;
 		if (e.pointerType === 'pen') penSeen = true;
+		// drag to adjust: one finger, pen or the left button sets the filter, no paint
+		if (ondragadjust && dragAdjust === null && e.button === 0 && touches.size === 0) {
+			capture(e);
+			dragAdjust = { id: e.pointerId, x: e.clientX };
+			ondragadjust(0, 'start');
+			return;
+		}
 		// holding a snapped shape: another finger's tap makes it perfect (not a pinch)
 		if (current && snapped && snappedShape && e.pointerId !== strokePointer) {
 			perfectSnapped();
@@ -4263,13 +4295,24 @@
 			return;
 		}
 		if (tool === 'liquify') {
+			paint.setLiquifyMode(liquifyMode, liquifyDistortion, liquifyMomentum);
 			if (!paint.liquifyBegin()) {
 				const l = shownLayers().find((x) => x.id === paint!.activeLayer);
 				return onblocked?.(l && !l.visible ? 'hidden' : 'locked');
 			}
 			capture(e);
 			const [x, y] = toCanvas(e.clientX, e.clientY);
-			liq = { id: e.pointerId, x, y };
+			liq = { id: e.pointerId, x, y, pressure: e.pointerType === 'pen' ? e.pressure : null };
+			// twirl, pinch, expand, crystals and reconstruct keep working while held still
+			clearInterval(liqHold);
+			if (worksHeldStill(liquifyMode)) {
+				liqHold = setInterval(() => {
+					if (!liq || !paint) return clearInterval(liqHold);
+					const st = dabStrength(liquifyStrength, liq.pressure, liquifyPressure);
+					paint.liquifyPush(liq.x, liq.y, 0, 0, liquifySize, st);
+					schedule();
+				}, 33);
+			}
 			return;
 		}
 		if (tool === 'gradient') {
@@ -4514,6 +4557,10 @@
 
 	function move(e: PointerEvent) {
 		lastPointer = e;
+		if (dragAdjust?.id === e.pointerId) {
+			ondragadjust?.(e.clientX - dragAdjust.x, 'move');
+			return;
+		}
 		if (oncursor) oncursor(toCanvas(e.clientX, e.clientY));
 		if (moveStrokes && !xf && paint && linePointer === null) {
 			const [x, y] = toCanvas(e.clientX, e.clientY);
@@ -4600,8 +4647,10 @@
 			const events = e.getCoalescedEvents?.() ?? [];
 			for (const ev of events.length ? events : [e]) {
 				const [x, y] = toCanvas(ev.clientX, ev.clientY);
-				paint.liquifyPush(liq.x, liq.y, x - liq.x, y - liq.y, liquifySize, liquifyStrength);
-				liq = { ...liq, x, y };
+				const pressure = ev.pointerType === 'pen' ? ev.pressure : null;
+				const st = dabStrength(liquifyStrength, pressure, liquifyPressure);
+				paint.liquifyPush(liq.x, liq.y, x - liq.x, y - liq.y, liquifySize, st);
+				liq = { ...liq, x, y, pressure };
 			}
 			schedule();
 			return;
@@ -4668,6 +4717,12 @@
 	}
 
 	function up(e: PointerEvent) {
+		if (dragAdjust?.id === e.pointerId) {
+			const dx = e.clientX - dragAdjust.x;
+			dragAdjust = null;
+			ondragadjust?.(dx, 'end');
+			return;
+		}
 		strokeDown = false;
 		snapHint = null;
 		if (holdPick?.id === e.pointerId) endHoldPick();
@@ -4710,6 +4765,7 @@
 		}
 		if (liq && e.pointerId === liq.id && paint) {
 			liq = null;
+			clearInterval(liqHold);
 			changed(paint.liquifyEnd(), undefined, 'Liquify');
 			return;
 		}
