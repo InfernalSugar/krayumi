@@ -5,9 +5,7 @@ import type { BlendMode } from './PaintCanvas.svelte';
 export const BLEND_GROUPS: { name: string; modes: { id: BlendMode; label: string }[] }[] = [
 	{
 		name: 'Normal',
-		modes: [
-			{ id: 'normal', label: 'Normal' }
-		]
+		modes: [{ id: 'normal', label: 'Normal' }]
 	},
 	{
 		name: 'Darken',
