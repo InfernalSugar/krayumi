@@ -15,6 +15,7 @@ import {
 	type Seg,
 	type Shapes
 } from './composition-elements';
+import { readAssistants, type Assistant } from './assistants';
 export { arcsPath, PHI_CUT } from './composition-elements';
 export type { Arc, Ellipse, Seg, Shapes } from './composition-elements';
 
@@ -33,6 +34,8 @@ export interface GuideSettings {
 	symmetry: { mode: 'off' | 'vertical' | 'horizontal' | 'quadrant' | 'radial'; n: number; c: Pt };
 	/** a composition overlay fitted to the canvas (only shown, never drawn into the picture) */
 	composition: Composition;
+	/** drawing assistants (ellipses, parallel lines…: assistants.ts); none: older projects */
+	assistants?: Assistant[];
 }
 
 export const COMPOSITIONS = [
@@ -127,7 +130,9 @@ export function centredGuides(g: GuideSettings, w: number, h: number): GuideSett
 		perspective: { ...g.perspective, vps: vpLayout(g.perspective.points, w, h) },
 		ruler: { ...g.ruler, a: d.ruler.a, b: d.ruler.b },
 		symmetry: { ...g.symmetry, c: d.symmetry.c },
-		composition: { ...(g.composition ?? d.composition) }
+		composition: { ...(g.composition ?? d.composition) },
+		// (assistants stay where they were put)
+		...(g.assistants?.length ? { assistants: g.assistants.map((a) => ({ ...a })) } : {})
 	};
 }
 
@@ -183,7 +188,8 @@ export function readGuides(v: unknown): GuideSettings | null {
 				},
 				ruler: { on: g.ruler.on, a: [g.ruler.a[0], g.ruler.a[1]], b: [g.ruler.b[0], g.ruler.b[1]] },
 				symmetry: { mode: g.symmetry.mode, n: g.symmetry.n, c: [g.symmetry.c[0], g.symmetry.c[1]] },
-				composition: readComposition(g.composition)
+				composition: readComposition(g.composition),
+				...(readAssistants(g.assistants).length ? { assistants: readAssistants(g.assistants) } : {})
 			}
 		: null;
 }
@@ -237,7 +243,12 @@ export const anyGuide = (g: GuideSettings | null | undefined) =>
 
 /** a guide of the Guides row on (grid, perspective, ruler, symmetry; not composition) */
 export const drawingGuide = (g: GuideSettings | null | undefined) =>
-	!!g && (g.grid.on || g.perspective.points > 0 || g.ruler.on || symmetryOn(g));
+	!!g &&
+	(g.grid.on ||
+		g.perspective.points > 0 ||
+		g.ruler.on ||
+		symmetryOn(g) ||
+		(g.assistants?.length ?? 0) > 0);
 
 export const compositionOn = (g: GuideSettings | null | undefined) =>
 	!!g?.composition &&

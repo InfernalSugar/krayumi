@@ -212,6 +212,14 @@
 		type GuideSettings,
 		type Pt
 	} from './guides';
+	import {
+		assistantLines,
+		choicesAt,
+		choose,
+		follow,
+		type Assistant,
+		type Choice
+	} from './assistants';
 	import { toGray } from './pixels';
 	import { boxToQuad, usableQuad, type Quad } from './homography';
 	import { meshLines, meshNodes, WARP_N } from './warp';
@@ -3426,10 +3434,12 @@
 	/** the line a stroke is held to (ruler, or a perspective direction) */
 	let snapLine: { origin: Pt; u: Pt } | null = null;
 	/** perspective: directions on offer until the stroke has shown which way it goes */
-	let snapPending: { start: Pt; dirs: Pt[] } | null = null;
+	let snapPending: { start: Pt; dirs: Pt[]; choices?: Choice[] } | null = null;
+	/** an assistant the stroke follows (an ellipse, parallel lines…) */
+	let snapChoice: Choice | null = null;
 	let guideDrag: {
 		/** comp: the composition guide moved; compScale: a corner, sizing it about its middle */
-		what: 'vp' | 'a' | 'b' | 'ruler' | 'sym' | 'comp' | 'compScale';
+		what: 'vp' | 'a' | 'b' | 'ruler' | 'sym' | 'comp' | 'compScale' | 'asC' | 'asR' | 'asRy';
 		i: number;
 		start: Pt;
 		from: GuideSettings;
@@ -3437,6 +3447,7 @@
 
 	function startSnap(p: Pt) {
 		snapLine = null;
+		snapChoice = null;
 		snapPending = null;
 		heldBack = [];
 		if (!guides) return;
@@ -3447,8 +3458,10 @@
 			return;
 		}
 		// drawing assist is the active layer's (as in Procreate)
-		const dirs = assistLayers.has(paint?.activeLayer ?? 0) ? snapDirections(guides, p) : [];
-		if (dirs.length) snapPending = { start: p, dirs };
+		const assist = assistLayers.has(paint?.activeLayer ?? 0);
+		const dirs = assist ? snapDirections(guides, p) : [];
+		const choices = assist && guides.assistants ? choicesAt(guides.assistants, p, reach) : [];
+		if (dirs.length || choices.length) snapPending = { start: p, dirs, choices };
 	}
 
 	/** where a raw input point goes once guides have had their say */
@@ -3457,10 +3470,16 @@
 			const d: Pt = [p[0] - snapPending.start[0], p[1] - snapPending.start[1]];
 			if (Math.hypot(d[0], d[1]) > 20 / Math.max(0.01, fit * zoom)) {
 				const u = closestDirection(snapPending.dirs, d);
-				if (u) snapLine = { origin: snapPending.start, u };
+				const c = choose(snapPending.choices ?? [], d);
+				// an assistant when it fits the way the stroke goes better than a guide line
+				const l = Math.hypot(d[0], d[1]);
+				const fits = (v: Pt) => Math.abs((v[0] * d[0] + v[1] * d[1]) / l);
+				if (c && (!u || fits(c.dir) > fits(u))) snapChoice = c;
+				else if (u) snapLine = { origin: snapPending.start, u };
 				snapPending = null;
 			}
 		}
+		if (snapChoice) return follow(snapChoice, p);
 		if (snapLine && shiftStroke) {
 			const q = gridStroke
 				? snapAlong(guides, snapLine.origin, snapLine.u, p)
@@ -3475,6 +3494,14 @@
 		if (!guides) return null;
 		const r = 16 / Math.max(0.01, fit * zoom);
 		const near = (q: Pt) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= r;
+		for (const [i, a] of (guides.assistants ?? []).entries()) {
+			const h = assistHandles(a);
+			const from = $state.snapshot(guides) as GuideSettings;
+			// (the size handles first: on a small ellipse they're near its centre)
+			if (h.r && near(h.r)) return { what: 'asR', i, start: p, from };
+			if (h.ry && near(h.ry)) return { what: 'asRy', i, start: p, from };
+			if (near(h.c)) return { what: 'asC', i, start: p, from };
+		}
 		if (guides.symmetry?.mode !== 'off' && guides.symmetry && near(guides.symmetry.c))
 			return { what: 'sym', i: 0, start: p, from: $state.snapshot(guides) as GuideSettings };
 		const n = guides.perspective.points;
@@ -3529,7 +3556,21 @@
 		};
 		const turn = (q: Pt, about: Pt): Pt =>
 			shiftKey ? snapAngle(about, [q[0] + dx, q[1] + dy], 15) : [q[0] + dx, q[1] + dy];
-		if (guideDrag.what === 'vp')
+		const as = g.assistants?.[guideDrag.i];
+		if (as && guideDrag.what === 'asC') [as.x, as.y] = shift([as.x, as.y]);
+		else if (as && guideDrag.what === 'asR') {
+			// the turn handle: its angle, and (for an ellipse) its size along it
+			const [vx, vy] = [p[0] - as.x, p[1] - as.y];
+			let deg = (Math.atan2(-vy, vx) * 180) / Math.PI;
+			if (shiftKey) deg = Math.round(deg / 15) * 15;
+			as.angle = ((deg % 360) + 360) % 360;
+			if (as.kind === 'ellipse' || as.kind === 'concentric')
+				as.rx = Math.max(2, Math.hypot(vx, vy));
+		} else if (as && guideDrag.what === 'asRy') {
+			const a = (as.angle * Math.PI) / 180;
+			const [nx, ny] = [Math.sin(a), Math.cos(a)];
+			as.ry = Math.max(2, Math.abs((p[0] - as.x) * nx + (p[1] - as.y) * ny));
+		} else if (guideDrag.what === 'vp')
 			g.perspective.vps[guideDrag.i] = shift(g.perspective.vps[guideDrag.i]);
 		else if (guideDrag.what === 'a') g.ruler.a = turn(g.ruler.a, g.ruler.b);
 		else if (guideDrag.what === 'b') g.ruler.b = turn(g.ruler.b, g.ruler.a);
@@ -3552,6 +3593,23 @@
 	}
 
 	const guideAxes = $derived(guides ? symmetryAxes(guides, width, height) : []);
+
+	/** an assistant's handles: its centre (or point), a turn / size handle, and an ellipse's
+	 * other size */
+	function assistHandles(a: Assistant): { c: Pt; r: Pt | null; ry: Pt | null } {
+		const t = (a.angle * Math.PI) / 180;
+		const [ux, uy] = [Math.cos(t), -Math.sin(t)];
+		const round = a.kind === 'ellipse' || a.kind === 'concentric';
+		const len = round ? a.rx : 60 / Math.max(0.01, fit * zoom);
+		return {
+			c: [a.x, a.y],
+			r: a.kind === 'vanishing' ? null : [a.x + ux * len, a.y + uy * len],
+			ry: round ? [a.x + uy * a.ry, a.y - ux * a.ry] : null
+		};
+	}
+	const assistDrawn = $derived(
+		(guides?.assistants ?? []).map((a) => assistantLines(a, width, height))
+	);
 
 	// tell the engine about symmetry whenever it changes
 	$effect(() => {
@@ -6111,7 +6169,7 @@
 		<canvas class="sel-tint" bind:this={tintEl} {width} {height} aria-hidden="true"></canvas>
 		<canvas class="ants" bind:this={antsEl} {width} {height} aria-hidden="true"></canvas>
 		<canvas class="stamp-ghost" bind:this={stampEl} {width} {height} aria-hidden="true"></canvas>
-		{#if guides && (guideGrid.length || guideRays.length || guides.ruler.on || guideAxes.length || guideComp)}
+		{#if guides && (guideGrid.length || guideRays.length || guides.ruler.on || guideAxes.length || guideComp || assistDrawn.length)}
 			{@const hr = 8 / Math.max(0.01, fit * zoom)}
 			<svg
 				class="guides"
@@ -6157,6 +6215,25 @@
 				{#each guideAxes as [x1, y1, x2, y2], i (i)}
 					<line class="axis" {x1} {y1} {x2} {y2} />
 				{/each}
+				{#each assistDrawn as lines, i (i)}
+					<g class="assistant" data-testid="assistant" data-kind={guides.assistants?.[i]?.kind}>
+						{#each lines as pts, j (j)}
+							<polyline class="ray" points={pts.map((q) => q.join(',')).join(' ')} />
+						{/each}
+					</g>
+				{/each}
+				{#if tool === 'guides'}
+					{#each guides.assistants ?? [] as a, i (i)}
+						{@const h = assistHandles(a)}
+						<circle class="handle" data-testid="assistant-handle" cx={h.c[0]} cy={h.c[1]} r={hr} />
+						{#if h.r}
+							<circle class="handle sym" cx={h.r[0]} cy={h.r[1]} r={hr * 0.8} />
+						{/if}
+						{#if h.ry}
+							<circle class="handle sym" cx={h.ry[0]} cy={h.ry[1]} r={hr * 0.8} />
+						{/if}
+					{/each}
+				{/if}
 				{#if guides.ruler.on}
 					<line
 						class="ruler"

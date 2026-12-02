@@ -11,6 +11,7 @@
 //! Positions are the document's pixels. The interface ([`overlay`]) never touches the
 //! engine: it changes [`ToolsUi`] and pushes [`Action::Other`]s, carried out here.
 
+pub mod assistants;
 pub mod colour;
 pub mod compose;
 pub mod geom;
@@ -2468,10 +2469,12 @@ pub enum GuideHandle {
     RulerA,
     RulerB,
     Centre,
+    /// an assistant's centre, its turn / size handle, its other size
+    Assistant(usize, u8),
 }
 
 /// The guides' points that can be moved, for those that are on.
-pub fn guide_handles(g: &guides::Guides) -> Vec<(GuideHandle, guides::Pt)> {
+pub fn guide_handles(g: &guides::Guides, zoom: f32) -> Vec<(GuideHandle, guides::Pt)> {
     let mut out = Vec::new();
     for (i, p) in g
         .perspective
@@ -2488,6 +2491,18 @@ pub fn guide_handles(g: &guides::Guides) -> Vec<(GuideHandle, guides::Pt)> {
     }
     if guides::symmetry_on(g) {
         out.push((GuideHandle::Centre, g.symmetry.c));
+    }
+    for (i, a) in g.assistants.iter().enumerate() {
+        // (the size handles first: on a small ellipse they're near its centre; a line's turn
+        // handle 60 screen px out)
+        let (c, r, ry) = assistants::handles(a, 60.0 / zoom.max(1e-3));
+        if let Some(r) = r {
+            out.push((GuideHandle::Assistant(i, 1), r));
+        }
+        if let Some(ry) = ry {
+            out.push((GuideHandle::Assistant(i, 2), ry));
+        }
+        out.push((GuideHandle::Assistant(i, 0), c));
     }
     out
 }
@@ -2508,7 +2523,7 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
                 RULER_END_REACH
             } / s.view.zoom.max(1e-3);
             let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
-            let hit = guide_handles(&s.tooling.guides)
+            let hit = guide_handles(&s.tooling.guides, s.view.zoom)
                 .into_iter()
                 .filter(|(k, _)| move_all || matches!(k, GuideHandle::RulerA | GuideHandle::RulerB))
                 .find(|(_, q)| {
@@ -2538,6 +2553,24 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
                 GuideHandle::RulerA => g.ruler.a = to,
                 GuideHandle::RulerB => g.ruler.b = to,
                 GuideHandle::Centre => g.symmetry.c = to,
+                GuideHandle::Assistant(i, part) => {
+                    if let Some(a) = g.assistants.get_mut(i) {
+                        let (vx, vy) = (to[0] - a.x, to[1] - a.y);
+                        match part {
+                            0 => (a.x, a.y) = (to[0], to[1]),
+                            1 => {
+                                a.angle = (-vy).atan2(vx).to_degrees().rem_euclid(360.0);
+                                if a.kind == "ellipse" || a.kind == "concentric" {
+                                    a.rx = vx.hypot(vy).max(2.0);
+                                }
+                            }
+                            _ => {
+                                let t = a.angle.to_radians();
+                                a.ry = (vx * t.sin() + vy * t.cos()).abs().max(2.0);
+                            }
+                        }
+                    }
+                }
             }
             if phase == Phase::Up {
                 e.tools.drag = Drag::None;

@@ -63,6 +63,9 @@ pub struct Guides {
     pub ruler: Ruler,
     pub symmetry: Symmetry,
     pub composition: Composition,
+    /// drawing assistants (ellipses, parallel lines…: [`super::assistants`])
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assistants: Vec<super::assistants::Assistant>,
 }
 
 pub const COMPOSITIONS: [&str; 9] = [
@@ -117,6 +120,7 @@ pub fn default_guides(w: f32, h: f32) -> Guides {
             c: [w / 2.0, h / 2.0],
         },
         composition: no_composition(),
+        assistants: Vec::new(),
     }
 }
 
@@ -179,6 +183,8 @@ pub fn centred(g: &Guides, w: f32, h: f32) -> Guides {
             ..g.symmetry.clone()
         },
         composition: g.composition.clone(),
+        // (assistants stay where they were put)
+        assistants: g.assistants.clone(),
     }
 }
 
@@ -239,6 +245,7 @@ pub fn read_guides(v: &serde_json::Value) -> Option<Guides> {
         return None;
     }
     g.composition = read_composition(v.get("composition"));
+    g.assistants = super::assistants::read_assistants(v.get("assistants"));
     Some(g)
 }
 
