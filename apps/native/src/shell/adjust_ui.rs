@@ -237,14 +237,19 @@ fn body(f: &mut Frame, ui: &mut AdjustUi, colour: [f32; 4], actions: &mut Vec<Ac
         _ => {
             let names: Vec<&str> = FILTERS.iter().map(|(_, n)| *n).collect();
             let mut i = ui.filter;
-            // (two rows of tabs: the first four, then the rest)
-            let mut first = if i < 4 { i } else { usize::MAX };
-            if f.tabs("adjust/filter-a", &names[..4], &mut first).changed {
-                i = first;
-            }
-            let mut second = if i >= 4 { i - 4 } else { usize::MAX };
-            if f.tabs("adjust/filter-b", &names[4..], &mut second).changed {
-                i = second + 4;
+            // (rows of four tabs: the blurs, then sharpen and the effects)
+            for (row, names) in names.chunks(4).enumerate() {
+                let at = row * 4;
+                let mut picked = if (at..at + names.len()).contains(&i) {
+                    i - at
+                } else {
+                    usize::MAX
+                };
+                if f.tabs(&format!("adjust/filter-{row}"), names, &mut picked)
+                    .changed
+                {
+                    i = picked + at;
+                }
             }
             if i != ui.filter {
                 ui.filter = i;

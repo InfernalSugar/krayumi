@@ -190,9 +190,23 @@ pub(crate) fn load_rows(orig: &TileMap, x0: i64, y0: i64, w: usize, px: &mut [[f
 /// core, the same sums in the same order, so the same pixels as one core makes).
 #[allow(clippy::needless_range_loop)]
 pub(crate) fn box_blur3(buf: &mut [[f32; 4]], w: usize, h: usize, r: usize) {
+    box_blurs(buf, w, h, &[r, r, r]);
+}
+
+/// Box blurs one after another, of these radii (px), each across then down, in place
+/// (outside the buffer is transparent).
+pub(crate) fn box_blurs(buf: &mut [[f32; 4]], w: usize, h: usize, radii: &[usize]) {
     if w == 0 || h == 0 {
         return;
     }
+    for &r in radii {
+        box_pass(buf, w, h, r);
+    }
+}
+
+/// One box blur of radius `r`, across then down.
+#[allow(clippy::needless_range_loop)]
+fn box_pass(buf: &mut [[f32; 4]], w: usize, h: usize, r: usize) {
     let k = 1.0 / (2 * r + 1) as f32;
     // one line (`n` long, its i-th pixel at `get(i)`), blurred into `tmp`
     fn line(n: usize, r: usize, k: f32, get: impl Fn(usize) -> [f32; 4], tmp: &mut [[f32; 4]]) {
@@ -219,7 +233,7 @@ pub(crate) fn box_blur3(buf: &mut [[f32; 4]], w: usize, h: usize, r: usize) {
             }
         }
     }
-    for _ in 0..3 {
+    {
         #[cfg(not(target_arch = "wasm32"))]
         {
             use rayon::prelude::*;

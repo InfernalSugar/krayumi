@@ -5,7 +5,18 @@
  */
 
 export type FilterKind =
-	'sharpen' | 'motion' | 'noise' | 'halftone' | 'chromatic' | 'bloom' | 'glitch';
+	| 'gaussian'
+	| 'box'
+	| 'zoom'
+	| 'spin'
+	| 'surface'
+	| 'sharpen'
+	| 'motion'
+	| 'noise'
+	| 'halftone'
+	| 'chromatic'
+	| 'bloom'
+	| 'glitch';
 
 /** A filter and its settings, as the engine takes them (`a`, `b`, `c` per filter). */
 export interface FilterSpec {
@@ -58,7 +69,39 @@ const px = (key: FilterSlider['key'], label: string, min: number, max: number): 
 	unit: ' px'
 });
 
+const centre: FilterSlider[] = [pct('b', 'Centre across'), pct('c', 'Centre down')];
+
 export const FILTERS: FilterInfo[] = [
+	{
+		id: 'gaussian',
+		label: 'Gaussian blur',
+		sliders: [{ key: 'a', label: 'Radius', min: 0, max: 100, scale: 1, unit: ' px' }],
+		start: { a: 8, b: 0, c: 0 }
+	},
+	{
+		id: 'box',
+		label: 'Box blur',
+		sliders: [px('a', 'Radius', 1, 100)],
+		start: { a: 8, b: 0, c: 0 }
+	},
+	{
+		id: 'zoom',
+		label: 'Zoom blur',
+		sliders: [pct('a', 'Amount'), ...centre],
+		start: { a: 0.2, b: 0.5, c: 0.5 }
+	},
+	{
+		id: 'spin',
+		label: 'Spin blur',
+		sliders: [{ key: 'a', label: 'Angle', min: 0, max: 90, scale: 1, unit: '°' }, ...centre],
+		start: { a: 10, b: 0.5, c: 0.5 }
+	},
+	{
+		id: 'surface',
+		label: 'Surface blur',
+		sliders: [px('a', 'Radius', 1, 30), pct('b', 'Threshold')],
+		start: { a: 6, b: 0.1, c: 0 }
+	},
 	{
 		id: 'sharpen',
 		label: 'Sharpen',
