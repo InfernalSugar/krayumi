@@ -1020,6 +1020,9 @@ impl Symmetry {
 }
 
 /// One undoable change. Applying an edit returns its inverse.
+// (a layer's settings, with its style's inner effects, are the biggest; the history is a
+// few hundred of these at most)
+#[allow(clippy::large_enum_variant)]
 enum Edit {
     /// Swap tiles of one layer (strokes, clearing, merging).
     Tiles {
@@ -1628,7 +1631,9 @@ impl Painter {
                     (b.3 + r).min(last.1),
                 )
             });
-            let fresh = span.map_or_else(TileMap::new, |b| style::render(colour, mask, &style, b));
+            let fresh = span.map_or_else(TileMap::new, |b| {
+                style::render(colour, mask, &style, b, (self.width, self.height))
+            });
             if !kept {
                 self.unstyle(i);
             }
@@ -10667,6 +10672,26 @@ mod tests {
         st.style.stroke.colour = [1.0, 0.0, 0.0];
         assert!(p.set_layer_props(id, st, false));
         assert!(p.commit_layer_props(id, before));
+    }
+
+    #[test]
+    fn a_colour_overlay_shows_on_the_canvas() {
+        let mut p = Painter::new(256, 128);
+        let id = p.active_layer();
+        let mut b = pen();
+        b.get_mut(BrushSetting::Radius).base_value = 2.5;
+        line(&mut p, &b, 40.0);
+        p.flush();
+        let before = props(&p, id);
+        let mut st = before.clone();
+        st.style.inner.colour.on = true;
+        st.style.inner.colour.colour = [0.0, 1.0, 0.0];
+        assert!(p.set_layer_props(id, st, false));
+        assert!(p.commit_layer_props(id, before));
+        p.flush();
+        let c = px(&p, 100, 40);
+        assert!(c[1] > 200 && c[0] < 60, "green line: {c:?}");
+        assert!(p.layers_json().contains("colourOverlay"));
     }
 
     #[test]

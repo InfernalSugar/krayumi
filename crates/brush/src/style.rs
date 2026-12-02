@@ -66,12 +66,345 @@ pub struct Glow {
     pub opacity: f32,
 }
 
+/// The effects inside the paint (Photoshop's other layer styles): each clipped to the
+/// paint, over it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Inner {
+    /// a shadow cast inward from the edge, away from the light
+    pub shadow: Shadow,
+    /// a soft light along the inside of the edge
+    pub glow: Glow,
+    /// raised edges, lit from the light's angle
+    pub bevel: Bevel,
+    /// soft satin-like folds
+    pub satin: Satin,
+    /// the paint all one colour
+    pub colour: Overlay,
+    /// the paint shaded from one colour to another along an angle
+    pub gradient: Gradient,
+    /// the paint covered with a pattern
+    pub pattern: Pattern,
+}
+
+/// Bevel and emboss.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bevel {
+    pub on: bool,
+    /// px, 1–50
+    pub size: f32,
+    /// where the light comes from, degrees anticlockwise from the right
+    pub angle: f32,
+    /// 0–1
+    pub opacity: f32,
+    /// how steep the edges look, 0.1–5
+    pub depth: f32,
+}
+
+/// Satin: a colour where the paint's shape, shifted both ways by `distance` along
+/// `angle` and softened by `size`, doesn't match itself.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Satin {
+    pub on: bool,
+    pub colour: [f32; 3],
+    pub opacity: f32,
+    pub angle: f32,
+    /// px, 0–100
+    pub distance: f32,
+    /// softness, px, 0–100
+    pub size: f32,
+}
+
+/// A colour overlay.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Overlay {
+    pub on: bool,
+    pub colour: [f32; 3],
+    pub opacity: f32,
+}
+
+/// A gradient overlay: `from` to `to` across the canvas along `angle`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Gradient {
+    pub on: bool,
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+    pub angle: f32,
+    pub opacity: f32,
+}
+
+/// The patterns a pattern overlay can be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PatternKind {
+    #[default]
+    Dots,
+    Stripes,
+    Checks,
+    Grid,
+}
+
+impl PatternKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PatternKind::Dots => "dots",
+            PatternKind::Stripes => "stripes",
+            PatternKind::Checks => "checks",
+            PatternKind::Grid => "grid",
+        }
+    }
+
+    /// How much of the pattern covers canvas pixel (x, y), 0–1, cells `scale` px.
+    fn cover(self, x: f32, y: f32, scale: f32) -> f32 {
+        let (u, v) = ((x / scale).rem_euclid(1.0), (y / scale).rem_euclid(1.0));
+        let soft = |d: f32| (d * scale + 0.5).clamp(0.0, 1.0);
+        match self {
+            PatternKind::Dots => {
+                let d = 0.3 - ((u - 0.5).powi(2) + (v - 0.5).powi(2)).sqrt();
+                soft(d)
+            }
+            PatternKind::Stripes => soft(0.25 - (u - 0.5).abs()),
+            PatternKind::Checks => {
+                let (cx, cy) = ((x / scale).floor() as i64, (y / scale).floor() as i64);
+                ((cx + cy).rem_euclid(2)) as f32
+            }
+            PatternKind::Grid => {
+                let line = 1.0 / scale;
+                soft(line - u.min(1.0 - u)).max(soft(line - v.min(1.0 - v)))
+            }
+        }
+    }
+}
+
+/// A pattern overlay.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pattern {
+    pub on: bool,
+    pub kind: PatternKind,
+    /// the pattern's cell, px, 2–200
+    pub scale: f32,
+    pub colour: [f32; 3],
+    pub opacity: f32,
+}
+
+impl Default for Inner {
+    fn default() -> Self {
+        Self {
+            shadow: Shadow {
+                on: false,
+                colour: [0.0; 3],
+                opacity: 0.5,
+                angle: 120.0,
+                distance: 5.0,
+                blur: 5.0,
+            },
+            glow: Glow {
+                on: false,
+                colour: [1.0, 237.0 / 255.0, 135.0 / 255.0],
+                size: 10.0,
+                opacity: 0.75,
+            },
+            bevel: Bevel {
+                on: false,
+                size: 6.0,
+                angle: 120.0,
+                opacity: 0.75,
+                depth: 1.0,
+            },
+            satin: Satin {
+                on: false,
+                colour: [0.0; 3],
+                opacity: 0.5,
+                angle: 19.0,
+                distance: 11.0,
+                size: 14.0,
+            },
+            colour: Overlay {
+                on: false,
+                colour: [1.0, 0.0, 0.0],
+                opacity: 1.0,
+            },
+            gradient: Gradient {
+                on: false,
+                from: [0.0; 3],
+                to: [1.0; 3],
+                angle: 90.0,
+                opacity: 1.0,
+            },
+            pattern: Pattern {
+                on: false,
+                kind: PatternKind::Dots,
+                scale: 12.0,
+                colour: [0.0; 3],
+                opacity: 0.5,
+            },
+        }
+    }
+}
+
+impl Inner {
+    /// Any effect on.
+    pub fn any(&self) -> bool {
+        self.shadow.on
+            || self.glow.on
+            || self.bevel.on
+            || self.satin.on
+            || self.colour.on
+            || self.gradient.on
+            || self.pattern.on
+    }
+
+    /// The inner shadow's offset in whole pixels (away from the light).
+    fn offset(&self) -> (i64, i64) {
+        let a = self.shadow.angle.to_radians();
+        (
+            (-a.cos() * self.shadow.distance).round() as i64,
+            (a.sin() * self.shadow.distance).round() as i64,
+        )
+    }
+
+    /// How far (px) outside the paint these effects read.
+    fn reach(&self) -> i64 {
+        let mut r = 0;
+        if self.shadow.on {
+            let (ox, oy) = self.offset();
+            r = r.max(ox.abs().max(oy.abs()) + spread(self.shadow.blur) + 1);
+        }
+        if self.glow.on {
+            r = r.max(spread(self.glow.size) + 1);
+        }
+        if self.bevel.on {
+            r = r.max(spread(self.bevel.size) + 2);
+        }
+        if self.satin.on {
+            r = r.max(self.satin.distance.ceil() as i64 + spread(self.satin.size) + 1);
+        }
+        r
+    }
+
+    /// From the inner effects' numbers (see [`LayerStyle::from_numbers`]).
+    fn from_numbers(n: &[f32]) -> Self {
+        let rgb = |i: usize| [n[i], n[i + 1], n[i + 2]].map(|v| v.clamp(0.0, 1.0));
+        let unit = |v: f32| v.clamp(0.0, 1.0);
+        Self {
+            shadow: Shadow {
+                on: n[0] != 0.0,
+                colour: rgb(1),
+                opacity: unit(n[4]),
+                angle: n[5].rem_euclid(360.0),
+                distance: n[6].clamp(0.0, 200.0),
+                blur: n[7].clamp(0.0, 100.0),
+            },
+            glow: Glow {
+                on: n[8] != 0.0,
+                colour: rgb(9),
+                size: n[12].clamp(1.0, 100.0),
+                opacity: unit(n[13]),
+            },
+            bevel: Bevel {
+                on: n[14] != 0.0,
+                size: n[15].clamp(1.0, 50.0),
+                angle: n[16].rem_euclid(360.0),
+                opacity: unit(n[17]),
+                depth: n[18].clamp(0.1, 5.0),
+            },
+            satin: Satin {
+                on: n[19] != 0.0,
+                colour: rgb(20),
+                opacity: unit(n[23]),
+                angle: n[24].rem_euclid(360.0),
+                distance: n[25].clamp(0.0, 100.0),
+                size: n[26].clamp(0.0, 100.0),
+            },
+            colour: Overlay {
+                on: n[27] != 0.0,
+                colour: rgb(28),
+                opacity: unit(n[31]),
+            },
+            gradient: Gradient {
+                on: n[32] != 0.0,
+                from: rgb(33),
+                to: rgb(36),
+                angle: n[39].rem_euclid(360.0),
+                opacity: unit(n[40]),
+            },
+            pattern: Pattern {
+                on: n[41] != 0.0,
+                kind: match n[42] as i32 {
+                    1 => PatternKind::Stripes,
+                    2 => PatternKind::Checks,
+                    3 => PatternKind::Grid,
+                    _ => PatternKind::Dots,
+                },
+                scale: n[43].clamp(2.0, 200.0),
+                colour: rgb(44),
+                opacity: unit(n[47]),
+            },
+        }
+    }
+
+    /// The inner effects' JSON fields (no braces), as the app's layer style has them.
+    fn json_fields(&self) -> String {
+        let hex = |c: [f32; 3]| {
+            let b = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+            format!("\"#{:02x}{:02x}{:02x}\"", b[0], b[1], b[2])
+        };
+        let num = |v: f32| (v * 1000.0).round() / 1000.0;
+        let (s, g, b, sa, c, gr, p) = (
+            &self.shadow,
+            &self.glow,
+            &self.bevel,
+            &self.satin,
+            &self.colour,
+            &self.gradient,
+            &self.pattern,
+        );
+        format!(
+            r#""innerShadow":{{"on":{},"colour":{},"opacity":{},"angle":{},"distance":{},"blur":{}}},"innerGlow":{{"on":{},"colour":{},"size":{},"opacity":{}}},"bevel":{{"on":{},"size":{},"angle":{},"opacity":{},"depth":{}}},"satin":{{"on":{},"colour":{},"opacity":{},"angle":{},"distance":{},"size":{}}},"colourOverlay":{{"on":{},"colour":{},"opacity":{}}},"gradientOverlay":{{"on":{},"from":{},"to":{},"angle":{},"opacity":{}}},"patternOverlay":{{"on":{},"kind":"{}","scale":{},"colour":{},"opacity":{}}}"#,
+            s.on,
+            hex(s.colour),
+            num(s.opacity),
+            num(s.angle),
+            num(s.distance),
+            num(s.blur),
+            g.on,
+            hex(g.colour),
+            num(g.size),
+            num(g.opacity),
+            b.on,
+            num(b.size),
+            num(b.angle),
+            num(b.opacity),
+            num(b.depth),
+            sa.on,
+            hex(sa.colour),
+            num(sa.opacity),
+            num(sa.angle),
+            num(sa.distance),
+            num(sa.size),
+            c.on,
+            hex(c.colour),
+            num(c.opacity),
+            gr.on,
+            hex(gr.from),
+            hex(gr.to),
+            num(gr.angle),
+            num(gr.opacity),
+            p.on,
+            p.kind.as_str(),
+            num(p.scale),
+            hex(p.colour),
+            num(p.opacity),
+        )
+    }
+}
+
 /// A layer's style. Each effect keeps its settings while it's off.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LayerStyle {
     pub stroke: Stroke,
     pub shadow: Shadow,
     pub glow: Glow,
+    /// the effects inside the paint
+    pub inner: Inner,
 }
 
 impl Default for LayerStyle {
@@ -98,29 +431,46 @@ impl Default for LayerStyle {
                 size: 12.0,
                 opacity: 0.75,
             },
+            inner: Inner::default(),
         }
     }
 }
 
-/// How many numbers [`LayerStyle::from_numbers`] reads.
-pub const NUMBERS: usize = 21;
+/// How many numbers [`LayerStyle::from_numbers`] reads: the stroke, shadow and glow
+/// ([`NUMBERS_OUTER`]), then the effects inside the paint.
+pub const NUMBERS: usize = 69;
+/// The stroke's, shadow's and glow's numbers (an app that knows no inner effects sends
+/// just these).
+pub const NUMBERS_OUTER: usize = 21;
 
 const TS: i64 = TILE_SIZE as i64;
 
 impl LayerStyle {
     /// Any effect on.
     pub fn any(&self) -> bool {
-        self.stroke.on || self.shadow.on || self.glow.on
+        self.stroke.on || self.shadow.on || self.glow.on || self.inner.any()
     }
 
     /// Read from numbers (how the app passes it): stroke on, size, r, g, b,
     /// position (0 outside, 1 inside, 2 centre), opacity; shadow on, r, g, b,
     /// opacity, angle, distance, blur; glow on, r, g, b, size, opacity. On = not
     /// 0, colours 0–1. Out-of-range values are clamped; `None` if the count is wrong.
+    ///
+    /// Then (when there are [`NUMBERS`] of them) the inner effects: inner shadow on, r, g,
+    /// b, opacity, angle, distance, blur; inner glow on, r, g, b, size, opacity; bevel on,
+    /// size, angle, opacity, depth; satin on, r, g, b, opacity, angle, distance, size;
+    /// colour overlay on, r, g, b, opacity; gradient overlay on, r, g, b (from), r, g, b
+    /// (to), angle, opacity; pattern overlay on, kind (0 dots, 1 stripes, 2 checks, 3
+    /// grid), scale, r, g, b, opacity.
     pub fn from_numbers(n: &[f32]) -> Option<Self> {
-        if n.len() != NUMBERS || n.iter().any(|v| !v.is_finite()) {
+        if (n.len() != NUMBERS && n.len() != NUMBERS_OUTER) || n.iter().any(|v| !v.is_finite()) {
             return None;
         }
+        let inner = if n.len() == NUMBERS {
+            Inner::from_numbers(&n[NUMBERS_OUTER..])
+        } else {
+            Inner::default()
+        };
         let rgb = |i: usize| [n[i], n[i + 1], n[i + 2]].map(|v| v.clamp(0.0, 1.0));
         let unit = |v: f32| v.clamp(0.0, 1.0);
         Some(Self {
@@ -149,11 +499,25 @@ impl LayerStyle {
                 size: n[19].clamp(1.0, 100.0),
                 opacity: unit(n[20]),
             },
+            inner,
         })
     }
 
-    /// As JSON for the app (colours as #rrggbb).
+    /// As JSON for the app (colours as #rrggbb). The inner effects go in only when one of
+    /// them is on, so a style without them reads as it always has.
     pub fn json(&self) -> String {
+        let outer = self.json_outer();
+        if !self.inner.any() {
+            return outer;
+        }
+        format!(
+            "{},{}}}",
+            &outer[..outer.len() - 1],
+            self.inner.json_fields()
+        )
+    }
+
+    fn json_outer(&self) -> String {
         let hex = |c: [f32; 3]| {
             let b = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
             format!("\"#{:02x}{:02x}{:02x}\"", b[0], b[1], b[2])
@@ -218,7 +582,7 @@ impl LayerStyle {
         if self.glow.on {
             r = r.max(stroke + spread(self.glow.size) + 1);
         }
-        r
+        r.max(self.inner.reach())
     }
 
     /// [`Self::reach`] in whole tiles.
@@ -365,6 +729,7 @@ pub fn render(
     mask: Option<&TileMap>,
     style: &LayerStyle,
     (tx0, ty0, tx1, ty1): (i32, i32, i32, i32),
+    canvas: (u32, u32),
 ) -> TileMap {
     if tx0 > tx1 || ty0 > ty1 {
         return TileMap::new();
@@ -378,7 +743,8 @@ pub fn render(
         .step_by(band as usize)
         .map(|y| (y, (y + band - 1).min(ty1)))
         .collect();
-    let one = |&(b0, b1): &(i32, i32)| render_band(colour, mask, style, (tx0, b0, tx1, b1), pad);
+    let one =
+        |&(b0, b1): &(i32, i32)| render_band(colour, mask, style, (tx0, b0, tx1, b1), pad, canvas);
     #[cfg(not(target_arch = "wasm32"))]
     let parts: Vec<TileMap> = {
         use rayon::prelude::*;
@@ -420,6 +786,7 @@ pub fn render_all(
             (b1.0 + r).min(last.0),
             (b1.1 + r).min(last.1),
         ),
+        (width, height),
     )
 }
 
@@ -430,6 +797,7 @@ fn render_band(
     style: &LayerStyle,
     (tx0, ty0, tx1, ty1): (i32, i32, i32, i32),
     pad: i64,
+    (cw, ch): (u32, u32),
 ) -> TileMap {
     // the band in canvas px, and the window around it the effects read from
     let (x0, y0) = (tx0 as i64 * TS, ty0 as i64 * TS);
@@ -503,6 +871,62 @@ fn render_band(
             .for_each(|v| *v = (*v * 2.0).min(1.0) * style.glow.opacity);
         b
     });
+    // the effects inside the paint: each from the paint's shape (`alpha`) or what's
+    // outside it, read where the paint is
+    let inn = &style.inner;
+    let outside = || -> Vec<f32> { alpha.iter().map(|a| 1.0 - a).collect() };
+    let in_shadow = inn.shadow.on.then(|| {
+        let mut b = outside();
+        blur(&mut b, ww, wh, inn.shadow.blur);
+        b
+    });
+    let in_glow = inn.glow.on.then(|| {
+        let mut b = outside();
+        blur(&mut b, ww, wh, inn.glow.size);
+        b.iter_mut()
+            .for_each(|v| *v = (*v * 2.0).min(1.0) * inn.glow.opacity);
+        b
+    });
+    // bevel: the paint's shape softened is a height; its slope toward the light is lit
+    let bevel = inn.bevel.on.then(|| {
+        let mut hgt = alpha.clone();
+        blur(&mut hgt, ww, wh, inn.bevel.size);
+        let a = inn.bevel.angle.to_radians();
+        let (lx, ly) = (a.cos(), -a.sin());
+        let k = inn.bevel.depth * inn.bevel.size.max(1.0);
+        let mut shade = vec![0f32; ww * wh];
+        for y in 1..wh.saturating_sub(1) {
+            for x in 1..ww.saturating_sub(1) {
+                let i = y * ww + x;
+                let gx = (hgt[i + 1] - hgt[i - 1]) / 2.0;
+                let gy = (hgt[i + ww] - hgt[i - ww]) / 2.0;
+                // (the slope rises into the paint: an edge facing the light is lit)
+                shade[i] = (-(gx * lx + gy * ly) * k).clamp(-1.0, 1.0);
+            }
+        }
+        shade
+    });
+    let satin = inn.satin.on.then(|| {
+        let mut b = alpha.clone();
+        blur(&mut b, ww, wh, inn.satin.size);
+        b
+    });
+    let (iox, ioy) = inn.offset();
+    let (sdx, sdy) = {
+        let a = inn.satin.angle.to_radians();
+        (
+            (a.cos() * inn.satin.distance).round() as i64,
+            (-a.sin() * inn.satin.distance).round() as i64,
+        )
+    };
+    let inner_on = inn.any();
+    // the gradient overlay runs across the whole canvas along its angle
+    let (gdx, gdy) = {
+        let a = inn.gradient.angle.to_radians();
+        (a.cos(), -a.sin())
+    };
+    let (gcx, gcy) = (cw as f32 / 2.0, ch as f32 / 2.0);
+    let gspan = (gdx.abs() * cw as f32 + gdy.abs() * ch as f32).max(1.0) / 2.0;
     let (ox, oy) = style.offset();
     let at = |buf: &Option<Vec<f32>>, x: i64, y: i64| -> f32 {
         let Some(b) = buf else { return 0.0 };
@@ -526,7 +950,7 @@ fn render_band(
                     let (x, y) = (tx as i64 * TS + px as i64, ty as i64 * TS + py as i64);
                     let p = ct.map_or([0; 4], |ct| masked_px(ct, mt, py, px));
                     let ao = at(&over, x, y);
-                    if p[3] >= 32768 && ao <= 0.0 {
+                    if p[3] >= 32768 && ao <= 0.0 && !inner_on {
                         // solid paint, nothing on it: as it was
                         t[py][px] = p;
                         any = true;
@@ -535,7 +959,12 @@ fn render_band(
                     let a_shadow = at(&shadow, x - ox, y - oy) * style.shadow.opacity;
                     let a_glow = at(&glow, x, y);
                     let a_under = at(&under, x, y);
-                    if a_shadow <= 0.0 && a_glow <= 0.0 && a_under <= 0.0 && ao <= 0.0 {
+                    if a_shadow <= 0.0
+                        && a_glow <= 0.0
+                        && a_under <= 0.0
+                        && ao <= 0.0
+                        && (!inner_on || p[3] == 0)
+                    {
                         t[py][px] = p;
                         any |= p[3] > 0;
                         continue;
@@ -557,6 +986,52 @@ fn render_band(
                     lay(style.stroke.colour, a_under);
                     let (pc, pa) = unpremul_srgb(p);
                     lay(pc, pa);
+                    if inner_on && pa > 0.0 {
+                        // over the paint, only where it is (bottom → top as Photoshop's
+                        // panel lists them, from the bottom)
+                        let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+                        let pt = &inn.pattern;
+                        if pt.on {
+                            lay(pt.colour, pt.kind.cover(fx, fy, pt.scale) * pt.opacity * pa);
+                        }
+                        let gr = &inn.gradient;
+                        if gr.on {
+                            let t = (((fx - gcx) * gdx + (fy - gcy) * gdy) / gspan * 0.5 + 0.5)
+                                .clamp(0.0, 1.0);
+                            let c = [0, 1, 2].map(|k| gr.from[k] + (gr.to[k] - gr.from[k]) * t);
+                            lay(c, gr.opacity * pa);
+                        }
+                        if inn.colour.on {
+                            lay(inn.colour.colour, inn.colour.opacity * pa);
+                        }
+                        if inn.satin.on {
+                            let s = (at(&satin, x + sdx, y + sdy) - at(&satin, x - sdx, y - sdy))
+                                .abs()
+                                .min(1.0);
+                            lay(inn.satin.colour, s * inn.satin.opacity * pa);
+                        }
+                        lay(inn.glow.colour, at(&in_glow, x, y) * pa);
+                        if inn.shadow.on {
+                            // (past the window: outside the paint)
+                            let s = if in_shadow.is_some() {
+                                let (sx, sy) = (x - iox, y - ioy);
+                                let inside = sx >= wx0
+                                    && sy >= wy0
+                                    && sx < wx0 + ww as i64
+                                    && sy < wy0 + wh as i64;
+                                if inside { at(&in_shadow, sx, sy) } else { 1.0 }
+                            } else {
+                                0.0
+                            };
+                            lay(inn.shadow.colour, s * inn.shadow.opacity * pa);
+                        }
+                        let b = at(&bevel, x, y);
+                        if b > 0.0 {
+                            lay([1.0; 3], b * inn.bevel.opacity * pa);
+                        } else if b < 0.0 {
+                            lay([0.0; 3], -b * inn.bevel.opacity * pa);
+                        }
+                    }
                     lay(style.stroke.colour, ao);
                     let v = premul_fix15(c, a);
                     any |= v[3] > 0;
@@ -714,7 +1189,7 @@ mod tests {
         s.shadow.on = true;
         s.glow.on = true;
         let all = render_all(&paint, None, &s, 256, 256);
-        let part = render(&paint, None, &s, (1, 1, 2, 2));
+        let part = render(&paint, None, &s, (1, 1, 2, 2), (256, 256));
         // the same, give or take float rounding in the blurs
         for (k, t) in &part {
             let w = all.get(k).expect("tile in both");
@@ -757,5 +1232,119 @@ mod tests {
             d.contains(r##""glow":{"on":false,"colour":"#ffed87","size":12"##),
             "{d}"
         );
+    }
+
+    /// The effects inside the paint: each stays inside it, and does what it says.
+    #[test]
+    fn inner_effects_stay_inside_and_do_their_job() {
+        let paint = block(70, 70, 60, 60, RED);
+        let show = |f: &dyn Fn(&mut LayerStyle)| {
+            let mut s = style();
+            f(&mut s);
+            assert!(s.any());
+            render_all(&paint, None, &s, 256, 256)
+        };
+        let outside_clear = |out: &TileMap| {
+            assert_eq!(at(out, 60, 100).1, 0.0);
+            assert_eq!(at(out, 100, 140).1, 0.0);
+        };
+        // colour overlay: blue all over
+        let out = show(&|s| {
+            s.inner.colour.on = true;
+            s.inner.colour.colour = [0.0, 0.0, 1.0];
+        });
+        outside_clear(&out);
+        assert!(at(&out, 100, 100).0[2] > 0.99 && at(&out, 100, 100).1 > 0.99);
+        // gradient overlay, left to right: dark on the left, light on the right
+        let out = show(&|s| {
+            s.inner.gradient.on = true;
+            s.inner.gradient.angle = 0.0;
+        });
+        outside_clear(&out);
+        assert!(at(&out, 72, 100).0[1] < at(&out, 128, 100).0[1]);
+        // stripes: some columns covered, some not
+        let out = show(&|s| {
+            s.inner.pattern.on = true;
+            s.inner.pattern.kind = PatternKind::Stripes;
+            s.inner.pattern.scale = 10.0;
+            s.inner.pattern.opacity = 1.0;
+        });
+        outside_clear(&out);
+        let reds: Vec<f32> = (80..90).map(|x| at(&out, x, 100).0[0]).collect();
+        assert!(
+            reds.iter().any(|r| *r > 0.9) && reds.iter().any(|r| *r < 0.1),
+            "{reds:?}"
+        );
+        // inner shadow, light from the upper left: the top-left inside edge darkens, the
+        // middle and the far edge don't
+        let out = show(&|s| {
+            s.inner.shadow.on = true;
+            s.inner.shadow.opacity = 1.0;
+        });
+        outside_clear(&out);
+        assert!(at(&out, 71, 71).0[0] < 0.6, "{:?}", at(&out, 71, 71));
+        assert!(at(&out, 100, 100).0[0] > 0.99);
+        assert!(
+            at(&out, 126, 126).0[0] > at(&out, 73, 73).0[0] + 0.2,
+            "the far edge lighter"
+        );
+        // inner glow: the edge goes toward the glow's colour, the middle stays
+        let out = show(&|s| {
+            s.inner.glow.on = true;
+            s.inner.glow.colour = [0.0, 1.0, 0.0];
+        });
+        outside_clear(&out);
+        assert!(at(&out, 71, 100).0[1] > 0.3);
+        assert!(at(&out, 100, 100).0[1] < 0.05);
+        // bevel, light from the left: the left edge lighter than the right
+        let out = show(&|s| {
+            s.inner.bevel.on = true;
+            s.inner.bevel.angle = 180.0;
+            s.inner.bevel.opacity = 1.0;
+        });
+        outside_clear(&out);
+        let lum = |x| {
+            let c = at(&out, x, 100).0;
+            c[0] + c[1] + c[2]
+        };
+        assert!(
+            lum(72) > lum(100) && lum(128) < lum(100),
+            "{} {} {}",
+            lum(72),
+            lum(100),
+            lum(128)
+        );
+        // satin: somewhere inside changes, outside stays clear
+        let out = show(&|s| {
+            s.inner.satin.on = true;
+            s.inner.satin.opacity = 1.0;
+        });
+        outside_clear(&out);
+        assert!((70..130).any(|x| at(&out, x, 100).0[0] < 0.95));
+    }
+
+    #[test]
+    fn inner_effects_in_numbers_and_json() {
+        // 21 numbers (no inner effects) still read
+        let mut n = vec![0f32; NUMBERS_OUTER];
+        n[1] = 4.0;
+        let s = LayerStyle::from_numbers(&n).unwrap();
+        assert!(!s.inner.any());
+        assert!(!s.json().contains("innerShadow"), "left out when off");
+        // all 69: the colour overlay on
+        let mut n = vec![0f32; NUMBERS];
+        n[NUMBERS_OUTER + 27] = 1.0;
+        n[NUMBERS_OUTER + 28] = 1.0;
+        n[NUMBERS_OUTER + 31] = 0.5;
+        n[NUMBERS_OUTER + 42] = 2.0;
+        let s = LayerStyle::from_numbers(&n).unwrap();
+        assert!(s.inner.colour.on && s.inner.colour.opacity == 0.5);
+        assert_eq!(s.inner.pattern.kind, PatternKind::Checks);
+        let j = s.json();
+        assert!(j.starts_with(r#"{"stroke":{"on":false,"size":1,"#), "{j}");
+        assert!(j.contains(r##""colourOverlay":{"on":true,"colour":"#ff0000","opacity":0.5}"##));
+        assert!(j.contains(r#""kind":"checks""#));
+        assert!(j.ends_with("}}"));
+        assert!(LayerStyle::from_numbers(&n[..30]).is_none());
     }
 }

@@ -284,7 +284,7 @@ pub fn layer_style(v: Option<&Value>) -> LayerStyle {
     let sc = colour(k, [0, 0, 0]);
     let dc = colour(d, [0, 0, 0]);
     let gc = colour(g, [0xff, 0xed, 0x87]);
-    let n: [f32; brush::style::NUMBERS] = [
+    let n: [f32; brush::style::NUMBERS_OUTER] = [
         b(on(k)),
         num(k, "size", 1.0, 100.0, 4.0) as f32,
         sc[0],
@@ -307,6 +307,11 @@ pub fn layer_style(v: Option<&Value>) -> LayerStyle {
         num(g, "size", 1.0, 100.0, 12.0) as f32,
         num(g, "opacity", 0.0, 1.0, 0.75) as f32,
     ];
+    // the effects inside the paint, while one of them is on
+    let mut n = n.to_vec();
+    if let Some(inner) = v.and_then(krayumi_together::inner_numbers) {
+        n.extend(inner);
+    }
     LayerStyle::from_numbers(&n).unwrap_or_default()
 }
 
@@ -380,5 +385,24 @@ mod tests {
         // out of range: kept in range
         let v: Value = serde_json::from_str(r#"{"stroke":{"on":true,"size":900}}"#).unwrap();
         assert_eq!(layer_style(Some(&v)).stroke.size, 100.0);
+    }
+
+    /// A style with inner effects from the file reads into the engine and back out.
+    #[test]
+    fn inner_effects_round_trip_through_the_file() {
+        let v: Value = serde_json::from_str(
+            r##"{"stroke":{"on":false},"colourOverlay":{"on":true,"colour":"#00ff00","opacity":0.5},"bevel":{"on":true,"size":9,"angle":45}}"##,
+        )
+        .unwrap();
+        let s = layer_style(Some(&v));
+        assert!(s.inner.colour.on && (s.inner.colour.opacity - 0.5).abs() < 1e-6);
+        assert_eq!(s.inner.colour.colour, [0.0, 1.0, 0.0]);
+        assert!(s.inner.bevel.on && s.inner.bevel.size == 9.0 && s.inner.bevel.angle == 45.0);
+        let back = style_json(&s).unwrap();
+        assert_eq!(back["colourOverlay"]["on"], true);
+        assert_eq!(layer_style(Some(&back)), s);
+        // none on: as a style always read
+        let plain: Value = serde_json::from_str(r#"{"bevel":{"on":false,"size":9}}"#).unwrap();
+        assert_eq!(layer_style(Some(&plain)), LayerStyle::default());
     }
 }
