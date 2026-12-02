@@ -154,12 +154,356 @@ people drawing live, the work and the credits belong to everyone), peer to peer 
 - **S12-T10** Credits: who made each change; a credits panel; credits in exports' metadata and an optional end card; any member exports or saves a solo copy with the credits `app` `anim`
 - **S12-T11** Limits and safety: 8 people, upload size per project, rate limits, removing a member, a load test (8 people drawing, 1080p), a security review, the joining note's wording (legal) `infra` `legal`
 
+## S13 — Pro parity: what Adobe, Procreate and Krita have that we don't
+Compared on 2026-12-01: the app on `dev` against Photoshop / Fresco, Procreate (and Procreate
+Dreams) and Krita 5. Krayumi already leads on coaching (grader, lessons, drills), drawing
+together, the animation pipeline (X-sheet, lip-sync, light table, stages) and brush imports
+(`.abr`, `.brush`, `.brushset`). These are the gaps, biggest first. Adobe's generated-art
+features (Generative Fill and the like) are left out on purpose: the plan has no generated art.
+Suggested order: T02 → T04 (blur) → T06 → T07 (wrap-around, assistants) → T08 (open
+`.procreate` / `.kra`) → T03 → T05 → T01 → T09 → T10.
+
+- **S13-T01** Tablets and devices: the iPad app, then Android; a project that follows you between devices `app` `infra`
+  - **Why:** Procreate is iPad-only, and Fresco and Krita run on tablets. We can't compete with Procreate without an iPad app. S0-T04 (#151) and S0-T05 (#152) are the spikes it starts from.
+  - **iPad:** the Tauri 2 iOS build of the studio (or the native app once it reaches parity); Apple Pencil pressure, tilt and azimuth; **hover** (the brush outline and a preview of the stroke before the tip touches); Pencil Pro **squeeze** (opens the quick menu or a chosen tool) and **barrel roll** (turns flat and chisel tips); double-tap on the Pencil (switch to eraser / last tool / colour); palm rejection; Procreate's familiar gestures (two-finger tap undo, three-finger redo, pinch to zoom and turn, four-finger tap hides the interface, three-finger scrub to clear, two-finger pinch on a layer to merge). Shown in the App Store; Files app and drag-and-drop import / export; Split View with Photos or Safari for references.
+  - **Android / ChromeOS:** the same build for Samsung tablets (S Pen pressure, tilt, side button) and Chromebooks.
+  - **Between devices:** an optional "My projects in the cloud" for signed-in users (opt-in, encrypted at rest): projects, My brushes, palettes and settings. Start on the iPad, carry on at the desk. Solo projects stay local-only unless sync is switched on (ADR-0013's "provably private" rule holds for anyone who leaves it off).
+  - **Memory:** tablets have 4–8 GB; the frame store's budget and the S11-T02 memory tests decide the largest canvas and layer counts we allow on each device.
+  - **Done when:** a beta tester draws, animates and exports a 1080p cut on an iPad and a Galaxy Tab; a project made on one opens on the desktop.
+
+- **S13-T02** Blend modes: from 7 to the full set `brush` `app`
+  - **Why:** we have Normal, Multiply, Screen, Overlay, Darken, Lighten and Add. Procreate and Photoshop have about 27, and Krita has 70+. Artists use Color, Hue and Add/Glow Dodge every day for shading and lighting.
+  - **Add:** Color Burn, Linear Burn, Darker Color; Color Dodge, Linear Dodge (Add, renamed), Lighter Color; Soft Light, Hard Light, Vivid Light, Linear Light, Pin Light, Hard Mix; Difference, Exclusion, Subtract, Divide; Hue, Saturation, Color, Luminosity. Krita extras worth having later: Grain Merge / Grain Extract, Behind, Erase.
+  - **Where:** the engine's compositor (CPU per-core path and the native app's GPU shaders, kept in lockstep with a pixel-match test per mode), the layer menu grouped as Photoshop does (darken, lighten, contrast, compare, colour), brush blend modes (paint with Color or Hue onto a layer), PSD read / write mapping for every mode (round-trip test against files saved by Photoshop), `.ppstudio` (FORMAT.md), drawing together.
+  - **Maths:** the W3C Compositing and Blending spec formulas in linear light, the same as the existing modes; an "as Photoshop" check on test files.
+  - **Done when:** every mode matches Photoshop within ±1/255 on the test images, and the canvas, export, PSD and the native app all agree.
+
+- **S13-T03** Colour: Display P3, 16-bit, colour profiles, CMYK for print `brush` `app`
+  - **Why:** we're sRGB and 8-bit only, and a CMYK PSD is refused ("save it as RGB first"). Procreate offers P3 and 16-bit; Krita and Photoshop have everything. 8-bit gradients and soft brushes band, and illustrators need P3 for modern screens and CMYK for print.
+  - **Steps:** (1) a project colour space: sRGB or Display P3, tagged in exports (PNG `iCCP` / `cICP`, video metadata) and shown correctly on P3 screens; (2) 16-bit integer layers (and later 32-bit float for HDR / glow work) in the engine, tiles, frame store and `.ppstudio`; a per-project choice, with memory warnings; (3) ICC profiles via a colour-management library (lcms2 / qcms): convert on import, soft-proof the canvas against a print profile (FOGRA39, US Web Coated SWOP), and a gamut warning; (4) CMYK: open CMYK PSDs and TIFFs (converted), export a CMYK PDF / TIFF for printers, colour pickers that can show CMYK values.
+  - **Done when:** a P3 project shows the wider colours on a P3 screen; a soft-brush gradient at 16-bit shows no banding; a CMYK PSD opens; a print-ready CMYK PDF exports.
+
+- **S13-T04** Filters and Liquify: catching up `brush`
+  - **Why:** we have sharpen, motion blur, noise, halftone, chromatic aberration, bloom and glitch, but no **Gaussian blur**, the filter painters use most. Procreate also has Perspective Blur and eight Liquify modes; Krita ships G'MIC (hundreds of filters); Photoshop has Blur Gallery.
+  - **Blur:** Gaussian (live, with a selection-aware edge), box, lens / bokeh, **perspective blur** (Procreate: positional and directional), surface blur (smooths keeping edges), radial / spin and zoom blur. Gaussian by drag across the canvas, as in Procreate.
+  - **More filters:** unsharp mask with threshold, median / noise reduction, posterize, threshold, invert, emboss, pixelate / mosaic, oil paint, find edges, high pass, clouds / fractal noise, displace, lens distortion, vignette, colour-to-alpha (Krita: lifts a paper colour out of a scan), and a "Remove white" for scanned line art.
+  - **Liquify modes:** push (have), twirl left and right, pinch, expand, crystals, edge, reconstruct (paints back toward the original), and pressure, distortion and momentum settings.
+  - **G'MIC (later):** consider G'MIC-Qt as an optional plug-in (it's CeCILL / GPL-compatible; check the licence against ours first, S11-T05).
+  - **Done when:** each filter previews live, respects selections, alpha lock and masks, is one undo step and works on frames, in the native app and in drawing together.
+
+- **S13-T05** Non-destructive editing: smart layers, filter and transform masks, more layer kinds `brush` `app`
+  - **Why:** Photoshop has smart objects and smart filters; Krita has filter masks, transform masks, file layers, fill layers, clone layers and vector layers. Our filters and transforms bake into the pixels.
+  - **Filter layers / masks:** a filter as a layer (or attached to one, with its own mask): blur, sharpen, any S13-T04 filter, editable any time, toggled, reordered. Builds on adjustment layers (tone.ts).
+  - **Transform masks / smart layers:** scale, rotate, skew, warp a layer and keep the original pixels, so a second scale doesn't blur it again.
+  - **Fill layers:** a solid colour, gradient or pattern that fills the canvas, with a mask.
+  - **Clone layers:** a live copy of another layer (Krita), for effects that follow the source.
+  - **File / linked layers:** a picture or another `.ppstudio` placed and refreshed when the file changes (backgrounds shared across cuts).
+  - **Vector shape layers:** rectangles, ellipses, polygons and pen paths with editable fill and stroke (beyond line layers), exported as SVG.
+  - **Layer styles still missing:** inner shadow, inner glow, bevel and emboss, satin, colour / gradient / pattern overlay.
+  - **Photoshop extras:** layer comps (saved visibility / position sets) and artboards (several canvases in one project; for character sheets).
+  - **Done when:** each kind is saved in `.ppstudio`, survives a PSD round-trip as Photoshop does (smart objects become linked or baked as noted), and works on frames and in drawing together.
+
+- **S13-T06** Colorize mask: flat colours from rough hints `brush` `anim`
+  - **Why:** Krita's Colorize Mask flats a whole line drawing from a few rough strokes of colour. For our colour stage it would turn S9-T01's region fill into "scribble once, colour the cut".
+  - **How:** a mask on a line layer; the artist scribbles colour hints (and a "transparent" hint for the background); a graph segmentation (watershed / lazy-brush style, as Krita's) floods each region to the nearest hint, closing gaps under a set width. Live update as hints change; Update / Edit buttons; the result as flats on a layer (under the lines, as Set up colour layers makes).
+  - **For animation:** hints carry to the next drawing (matched by region position and size) so a cut colours with corrections only; character palettes (#201) as the hint colours.
+  - **Done when:** a clean line drawing at 1080p flats in under a second from about ten hints, gaps up to the set width don't leak, and a 24-drawing cut colours with only a few fixed hints.
+
+- **S13-T07** Drawing aids: more assistants, wrap-around and 3D `brush` `app` `design`
+  - **Why:** Krita's assistants and wrap-around mode, Procreate's 3D painting and Photoshop's selection tools.
+  - **Assistants (Krita):** ellipse and concentric ellipses (wheels, cylinders), fisheye / curvilinear perspective (2- and 5-point), parallel ruler, infinite ruler, spline (a curve to follow), vanishing point that strokes converge to, and two-point perspective with its own horizon. Assistant sets saved and shared like composition guides. Snap strength per assistant.
+  - **Wrap-around mode (Krita W):** the canvas tiles in every direction; strokes, fills, smudge and liquify wrap around the edges, for seamless patterns and game textures. Export a tile and a 3×3 preview.
+  - **3D painting (Procreate):** import OBJ / glTF / USDZ; paint on the model's texture with the usual brushes; light and rotate it; export the textures. A large item; it could follow the 3D mannequin idea below.
+  - **Selections:** magnetic lasso (follows edges), Bézier selection, select by colour range (Photoshop Color Range), feather and "Refine edge" (smooth, contrast, shift edge), quick mask (paint a selection), save / load selections.
+  - **Done when:** each assistant snaps strokes as perspective does now (per-layer assist), wrap-around paints a seamless tile in all tools, and the selection tools work in the native app too.
+
+- **S13-T08** Files: open `.procreate` and `.kra`, more export formats, multi-page projects, text on a path `app` `anim`
+  - **Why:** switching apps means bringing your work. We open PSDs and import brushes, but not Procreate or Krita files, and export only PNG and PSD for stills.
+  - **Open `.procreate`:** a zip with Document.archive (an NSKeyedArchiver plist) and per-layer LZO-compressed tiles; layers, blend modes, opacity, masks, clipping, groups, canvas size, and Procreate's animation frames as timeline drawings. **Open `.kra`:** a zip with maindoc.xml and per-layer tiles (LZF); layers, groups, masks, blend modes and Krita animation frames. Write tests from files made by each app.
+  - **Export:** JPEG (quality), WebP, AVIF, TIFF (layers optional, 16-bit after S13-T03), SVG (line layers and vector shapes; vectorised ink from the engine), PDF (single page or multi-page, with CMYK after S13-T03), and **Export for screens** (several sizes in one go: 1×, 2×, 3×, chosen layers or slices).
+  - **Multi-page projects (Procreate Page Assist, Krita comics):** pages in one project, a page strip, facing pages, bleed and trim, panel tools (cut a page into panels with gutters, each panel a clipping area), speech balloons with tails tied to text layers; export as PDF / CBZ. Storyboards use it too (panels with action / dialogue notes, the X-sheet's fields).
+  - **Text:** text on a path (follows a pen path or a QuickShape), warped text (arc, flag, bulge), paragraph and character styles, outlined text, and better text in the native app.
+  - **Done when:** files made by Procreate 5.x and Krita 5.2 open with their layers right, every export is tested, and a 24-page comic exports as one PDF.
+
+- **S13-T09** Plugins, scripting and actions `app` `infra`
+  - **Why:** Krita has a Python API with a large plugin scene; Photoshop has UXP plugins, Actions (recorded steps replayed) and batch processing. (The old plugins folder was removed in #335; `ppstudio` CLI stands on its own.)
+  - **Actions first:** record the steps you take (filters, adjustments, transforms, layer changes, exports), save as an action, play it on this project, on every frame or on a folder of files (batch). Shortcut keys for actions.
+  - **Scripting:** a sandboxed scripting API (Lua or JS through a WASM sandbox; no file or network access without permission) over the engine and project model: layers, frames, selections, exports, dialog widgets. A folder of user scripts; a docs page and examples.
+  - **Plugin packages:** signed, installable from a file, with a permission prompt; later a plugin page on krayumi.com.
+  - **Safety:** plugins never get credentials or drawing-together keys; they're off in shared projects unless every member allows them (as AI is solo-only, #255).
+  - **Done when:** an action records and replays across frames and a folder; a sample script adds a menu item and changes layers; a plugin installs and asks for its permissions.
+
+- **S13-T10** Animation extras from Krita and Procreate Dreams `anim`
+  - **Why:** we're already ahead of Krita and Procreate's Animation Assist; these round it out. S8 (in-betweens, timing charts) and S9-T05 (camera moves) are already planned and stay there.
+  - **Keyframed properties (Krita, Dreams):** opacity, position, scale, rotation and blur per layer on keys, with easing curves, for fades, pans of a cel and effects without redrawing.
+  - **Performance recording (Dreams):** move, scale or turn a layer live with the pen while playback runs, recorded as keys.
+  - **Flipbook / scratch playback** of selected drawings only; a reference-video layer that plays in sync with sound.
+  - **Done when:** a layer fades and slides across a cut on keys with ease-in / ease-out, exports the same in video and PNG, and syncs in drawing together.
+
+## S14 — Extra features
+Chosen by the owner on 2026-12-01 from the ideas found while comparing with Adobe, Procreate,
+Krita and Clip Studio. Small ones first; any order within a size.
+
+**Small**
+- **S14-T01** Navigator: an overview of the whole canvas `app` `design`
+  - **Why:** on a big or zoomed-in canvas it's easy to get lost (Krita Overview, Photoshop Navigator).
+  - **What:** a dock panel with a live thumbnail of the whole canvas and the current view as a box; drag the box to pan, drag its corner or use the slider to zoom, turn with the view; click anywhere to jump there. It shows the frame being drawn on, and the cut's camera as a faint frame.
+  - **Done when:** it keeps up while drawing at 4K (updated from the dirty tiles, not a full redraw each stroke), in both apps.
+
+- **S14-T02** Align and distribute layers and selections `app`
+  - **Why:** Photoshop's Move tool lines things up and spaces them evenly; we only have free moving and Shift-constrained moves.
+  - **What:** with the Move tool, or several layers picked: align left / centre / right, top / middle / bottom, to each other, to the selection or to the canvas (or the cut's camera); distribute evenly by centres or by the gaps between them. Works on a layer's painted pixels (its bounds), on line-layer lines and on text layers. One undo step; shared when drawing together.
+  - **Done when:** three layers picked and "distribute horizontally" leaves equal gaps, on any frame.
+
+- **S14-T03** Stroke a selection `brush`
+  - **Why:** Photoshop's Edit → Stroke draws an outline around a selection; we have outline layer styles but nothing that paints along a selection's edge.
+  - **What:** Selection → Stroke…: width in px, inside / centre / outside, the current colour, either a hard line or the current brush run along the edge (with pressure as a set value or tapering). Previews live; one undo step; respects alpha lock and masks.
+  - **Done when:** a lasso selection gets a 4 px outside line with clean corners, and a brush-run stroke shows the brush's texture.
+
+- **S14-T04** Eyedropper anywhere on the screen `app`
+  - **Why:** Photoshop and Krita can pick a colour from other windows, e.g. a reference in a browser.
+  - **What:** in the colour panel, a "Pick from screen" button (and a shortcut): the pointer becomes a magnifier over the whole desktop; click to take the colour into the current colour and recent colours. Through the OS: the XDG Desktop Portal screenshot / pick-colour on Linux (Wayland included), the screen capture API on Windows and macOS (asks for permission on macOS).
+  - **Done when:** it picks the right colour from another app's window on Linux (Wayland and X11), Windows and macOS.
+
+- **S14-T05** Colour-blindness and greyscale previews `app` `design`
+  - **Why:** artists check values in grey, and check their picture still reads for colour-blind viewers (Photoshop's Proof Colors).
+  - **What:** View → Preview as: greyscale (values), protanopia, deuteranopia, tritanopia (and the weaker "-anomaly" forms), shown on the canvas only; never saved or exported, not an undo step. A shortcut to flick greyscale on and off while painting. Uses the standard simulation matrices (Machado et al. 2009) in linear light.
+  - **Done when:** each preview is a view-only filter on the canvas and in playback, with no slowdown while drawing.
+
+- **S14-T06** Gamut masks on the colour wheel `app` `design`
+  - **Why:** Krita's gamut masks limit the wheel to a shape (a triangle, a few blobs), so every colour picked belongs together. A great teaching tool for colour lessons.
+  - **What:** shapes laid over the colour wheel (triangle, square, circle, free polygons, several at once), turned around the wheel; colours outside are dimmed and can't be picked. Ready-made masks (triad, complementary, split complementary, a "mood" set), your own masks saved and imported, a mask kept with the project. Linked to the colour-harmony helper and a lesson about limited palettes.
+  - **Done when:** with a mask on, the wheel only gives colours inside it, and turning the mask changes the whole palette at once.
+
+- **S14-T07** Colour mixer pad `brush` `app`
+  - **Why:** Krita's digital colour mixer and Fresco's mixing let you blend colours like real paint and pick the in-between shade.
+  - **What:** a dock panel with a small canvas of its own: paint blobs with the current colour, smudge and blend them (the engine's smudge, with a pigment-like mix option, e.g. a Kubelka-Munk / Mixbox-style model so blue and yellow make green), tap to pick. Cleared or kept with the project; a few slots for saved mixes.
+  - **Done when:** blue and yellow blended on the pad give a green, and picking from the pad sets the current colour.
+
+- **S14-T08** Comment pins on the canvas `app` `design`
+  - **Why:** for feedback (Photoshop's Notes tool), and much more useful because of drawing together: friends and teachers can leave notes right where a fix is needed.
+  - **What:** a Notes tool: drop a pin, type a note; it shows the author and time, can be replied to and marked done; pins can belong to a frame (animation notes) or the whole project. A Notes panel lists them; click to jump there. Kept in `.ppstudio`, shared in drawing together, never exported or flattened.
+  - **Done when:** two members of a session add and resolve notes on a frame, and they're there after reopening the project.
+
+- **S14-T09** Buttons on tablets, keypads and controllers `app`
+  - **Why:** many artists use tablet express keys, the Wacom touch ring, TourBox, Xencelabs Quick Keys or a game controller as a one-hand shortcut pad.
+  - **What:** Settings → Input devices: the app lists buttons, dials and sticks it sees (HID / evdev on Linux, Raw Input on Windows, IOKit / Game Controller on macOS; the vendor drivers' key output too), press one to map it to any action (tools, undo, brush size up / down, zoom, rotate, frame step, play). Dials map to sliders (size, opacity, zoom, timeline scrub). Profiles per device; a quick on-screen overlay of what each button does.
+  - **Done when:** a TourBox and an Xbox controller each drive tool switching, brush size and timeline scrubbing on Linux and Windows.
+
+**Medium**
+- **S14-T10** Pixel-art mode `brush` `app`
+  - **Why:** game makers draw pixel art; Krita and Photoshop do parts of it, Aseprite owns it. A project setting would make Krayumi good at it.
+  - **What:** a pixel-art project (or layer) setting: pixel-perfect pencil (removes doubled corners), aliased brushes and fills, nearest-neighbour zoom and transforms (no blur when scaling or turning), a pixel grid at high zoom, indexed palettes (limit to the palette, swap a colour everywhere, colour cycling), dithering brushes and an ordered-dither fill, tile mode (ties to wrap-around in S13-T07), and exports: sprite sheets (rows / grid, with a JSON for game engines), scaled ×2 / ×4 / ×8 PNG and GIF. Works on the timeline, so sprite animations use the onion skin and playback.
+  - **Done when:** a 64×64 walk cycle is drawn pixel-perfect, played back and exported as a sprite sheet with its JSON.
+
+- **S14-T11** Image-hose brushes `brush`
+  - **Why:** Krita's image hose places a set of pictures as you paint: leaves, grass, stones, crowds, sparkles.
+  - **What:** a brush kind that holds several tips (pictures) and picks one per dab in order, at random, by pressure, by angle or by speed; with scatter, size and rotation jitter and colour (tinted or as drawn). Built on the stamp engine (`set_stamp`); tips imported from PNGs or a sheet; in the brush creator. Krita `.gih` import.
+  - **Done when:** a "leaves" brush paints varied leaves along a stroke, and the same stroke replays the same leaves.
+
+- **S14-T12** Thick paint (impasto) and wet oils `brush`
+  - **Why:** Fresco's Live Oils and Rebelle paint with thickness that catches the light, and colours that mix wet on the canvas. Our watercolour wash shows the engine can do physical paint.
+  - **What:** a height channel per layer (paint thickness); oil brushes that lay down and push height and mix with the wet paint under them; a light direction and strength that shades the height (shown live, baked on export); a "dry" button / timer that stops mixing. Optional per layer so normal layers cost nothing.
+  - **Done when:** thick strokes show ridges in the light, and dragging one colour through another mixes them like wet oil, within the drawing budgets (BUDGETS.md).
+
+- **S14-T13** Normal-map painting `brush`
+  - **Why:** Krita's Tangent Normal brush paints surface direction, which game and 2D-lighting artists (Godot, Unity 2D lights, Sprite Lamp style) use to light flat art.
+  - **What:** a brush mode that paints the pen's tilt (or the stroke's direction) as a tangent-space normal colour; a normal-map layer kind with a normalise filter, a "generate from height / from shading" helper, and a lit preview (move a light over the drawing). Exports as a separate PNG next to the colour picture and in sprite sheets (S14-T10).
+  - **Done when:** a painted normal map lights correctly in the preview and in Godot.
+
+- **S14-T14** Two views and several projects at once `app`
+  - **Why:** Krita's New View shows the same canvas twice (zoomed in to work, zoomed out to judge); Photoshop and Krita keep several projects open in tabs.
+  - **What:** View → New view: a second view of the same project, side by side or in its own window, with its own zoom, turn, flip and frame (handy for animators: the key frame in one view, the in-between in the other). Projects in tabs across the top bar, each with its own undo and autosave; drag a layer or selection from one tab to another.
+  - **Done when:** drawing in one view updates the other live, and two projects stay open with their own history.
+
+- **S14-T15** Moodboard `app` `design`
+  - **Why:** artists collect references, notes and colour chips before drawing (PureRef). We already have reference pictures per project; a board pulls them together.
+  - **What:** a project page beside the canvas, or popped out: drop pictures (files, the clipboard, from a browser), text notes and colour chips anywhere; zoom and pan; group, crop, flip, greyscale a picture; pick colours from it. Kept in the project (pictures stored once, by hash, like sounds); the website's licence rules apply to anything shared.
+  - **Done when:** a board with 30 pictures opens instantly and stays with the project.
+
+- **S14-T16** Accessibility of the native app `app` `design`
+  - **Why:** the native app draws its own interface (its own widget toolkit), so screen readers and other assistive tools can't see it unless we tell them. It must be at least as accessible as today's app before it replaces it.
+  - **What:** AccessKit for every widget (names, roles, values, focus) on Linux (AT-SPI), Windows (UI Automation) and macOS; full keyboard use (focus order, visible focus, every panel reachable); a high-contrast theme and larger sizes; reduced motion; checked with Orca, NVDA and VoiceOver; an accessibility check in CI like the website's axe audit.
+  - **Done when:** a screen-reader user can make a project, pick tools and colours, and export, and CI fails on unlabelled widgets.
+
+**Large**
+- **S14-T17** 3D pose mannequin `app` `brush` `design`
+  - **Why:** Clip Studio's posable figures are loved for figure drawing; none of Adobe, Procreate or Krita has one. It fits Krayumi's teaching side: the grader's keypoints and the lessons already think in joints.
+  - **What:** a 3D figure (male, female, child, and hands) in a reference panel or as a guide layer: pose by dragging joints (with sensible limits), body proportions (heads tall, build), camera angle and lens (wide to telephoto, for foreshortening), light direction; ready-made poses and your own saved; render as a faint guide to draw over, or set as a practice reference on the website (gesture drills with endless poses). Our own licence-clean model and rig (glTF), drawn with the app's GPU path.
+  - **Done when:** a pose set with a low camera angle draws as a guide on the canvas, and a gesture session can use random mannequin poses.
+
+- **S14-T18** Screentone layers for manga `brush` `app`
+  - **Why:** Clip Studio's tones are a layer property: dots, lines or noise at a set size and angle, print-accurate. We have a halftone filter, but it bakes.
+  - **What:** a tone setting on a layer (or a tone fill layer): dot / line / cross / noise / gradient tones, lines per inch and angle, tied to the page's print resolution (S13-T08 multi-page), drawn from the layer's greys so painting lighter or darker changes the tone; tone brushes and scraping (erasing to white); exports exact for print (1-bit at 600 dpi) and in PSD as a pattern overlay.
+  - **Done when:** a grey shading layer shows as 60 lpi dots at 45°, and a 600 dpi 1-bit export has crisp dots.
+
+### Ideas not chosen (yet)
+- **Translations:** the interface in other languages; right-to-left layouts.
+- **Live drawing streams:** share your canvas read-only to viewers with a link, using the drawing-together relay.
+
+## S15 — Ahead of the field: what none of them do
+Chosen by the owner on 2026-12-01: features that make Krayumi better than Adobe, Procreate and
+Krita rather than equal to them. No generated art: everything comes from maths, the artist's
+own strokes, or people (ADR-0002). Suggested first five: T01, T02, T03, T04 + T05.
+
+**Teaching built into the tool**
+- **S15-T01** Critique on your own drawings: "Check my drawing" without a reference `grader` `feedback` `app`
+  - **Why:** the grader and the feedback rules only judge copies of a reference today. Checking original work makes the app a teacher every time you draw, and no other app has this.
+  - **Checks (maths only, each one a rule with tips, lessons and drills as on the website):** tangents (lines touching or nearly touching without crossing); value grouping (the squint test: a blurred greyscale with too many mid-values, or a subject that doesn't stand out); silhouette readability (the filled shape of a character layer, judged for overlaps that hide limbs); perspective consistency (straight lines checked against the project's perspective guides, or their own vanishing points found from the lines); colour (picked colours against the harmony or gamut mask in use, S14-T06); proportions (keypoints marked or found against the character's model sheet, the on-model check the plan already mentions, or the mannequin's, S14-T17); line quality (wobble, feathered strokes, uneven weight) from the stroke log.
+  - **How it shows:** a button and a shortcut; marks on an overlay layer (never part of the picture), ranked fixes as on the Results page, one tip per skill, praise; each check can be switched off; works on any frame. Results kept in progress (/progress), so drawing in the studio counts too.
+  - **Done when:** each check finds its problem on a set of test drawings and stays quiet on clean ones (a labelled test set, like the grader's calibration), and a full check of a 4K picture takes under two seconds.
+
+- **S15-T02** Animation coach: checks on the animation you drew `anim` `grader`
+  - **Why:** animators learn arcs, spacing and volume from a mentor's notes. No app checks them.
+  - **What:** pick a layer and a range of frames; the coach finds matching parts between drawings (centres of shapes, marked points, or a point you click and it follows) and draws: the **path of action** (with a smooth arc fitted; jumps off it flagged), the **spacing** chart (gaps between positions, ease-in / ease-out read off, uneven steps flagged), **volume** (area of the tracked shape between frames; shrinking or swelling by accident flagged), **unwanted jitter** (a held part that shifts by a pixel or two, unless it's a boil on purpose), **timing** (holds and drawings per second against the cut's exposure). Notes link to lessons on the principles of animation.
+  - **Ties:** S8's timing charts (use a found spacing as a chart), S8-T05's review strip, S15-T03's replays.
+  - **Done when:** on test cuts (a bouncing ball, a pendulum, a head turn) it finds a broken arc, an uneven ease and a volume change, and on a clean version it finds none.
+
+- **S15-T03** Interactive replays: learn from another artist's strokes `app` `anim` `web`
+  - **Why:** timelapses are videos. We record every stroke, so a replay can be explored: the brush, size and colour of each stroke, step by step, and you can try the stroke yourself. Nobody else can do this.
+  - **What:** an artist chooses to share a replay (a project's stroke log with its brushes, or one frame's); viewers scrub it, step stroke by stroke, pause, see each stroke's brush, size, opacity, colour and speed, filter to one layer or one pass, and press **Draw along**: the next stroke shows as a ghost and you draw it on your own layer (S7's coach check scores how close). Shared as a file or a link on the website; the creator's credit stays on it; sharing can be turned off and never includes hidden layers or other members' work without their yes.
+  - **Done when:** a shared replay of a 30-minute painting opens on another computer, scrubs smoothly and its strokes can be drawn along.
+
+**The stroke record as a superpower**
+- **S15-T04** Redraw at a higher resolution `brush` `app`
+  - **Why:** raster apps can only stretch pixels. Our strokes are recorded, so a picture drawn at 1080p can be drawn again at 4K or 8K with crisp lines, like vector art but with painterly brushes.
+  - **What:** Canvas → Redraw at… (×2, ×3, ×4 or a size): each layer is redrawn from its stroke log at the new size, with brush sizes scaled; pixels that didn't come from strokes (imports, fills, filters, liquify) are scaled as pictures, and the dialog says which layers those are; a before / after preview. Fills and transforms are recorded in the log first (today they aren't: M11 notes), so more of a picture can redraw exactly.
+  - **Done when:** a line-and-brush drawing redrawn at ×4 matches a drawing made at ×4 within the brush's randomness, and a mixed picture redraws its strokes and scales the rest.
+
+- **S15-T05** Change the past: edit any old stroke `brush` `app`
+  - **Why:** in every other app, changing a stroke from an hour ago means undoing everything since. Editable strokes already exist on line layers; this extends the idea to every stroke in the log.
+  - **What:** the History panel lists strokes (with thumbnails), or pick a stroke on the canvas; change its brush, size, colour, opacity or pressure curve, or delete it; the layer redraws from the log with the change, keeping every later stroke (a "rebase" of the layer). Redraw is incremental (only tiles that stroke and later strokes touch). Refuses with an explanation where a later non-stroke edit (a filter, a liquify) would make it inexact, unless the artist accepts that those parts are kept as they are.
+  - **Done when:** recolouring a stroke drawn 200 strokes ago on a 4K layer updates in under a second and every later stroke stays exactly as drawn.
+
+- **S15-T06** Branches: try versions side by side `app`
+  - **Why:** artists save "v2_final_FINAL" copies. Branches (like save points that split) let you try two directions, compare and keep the best parts. None of the three have it.
+  - **What:** Versions → New branch from here; switch between branches; compare two side by side or with a slider, differences highlighted; take layers or frames from one branch into another; merge where layers didn't both change. Stored in the project by sharing tiles (the frame store already de-duplicates), so a branch costs only what changed. Works with the existing version history (S1-T04).
+  - **Done when:** two branches of a 30-layer project cost little more than one, comparing them is instant, and a layer moves from one to the other with one undo step.
+
+- **S15-T07** Automatic line weight `brush`
+  - **Why:** good line art is thicker on outside edges and where lines overlap, and tapers at the ends. Doing it by hand is slow.
+  - **What:** on line layers (and vectorised ink, crates/brush vectorise): thicken outer contours (found from the filled silhouette), thicken lines in shadow (from a light direction) and where one line passes behind another, taper ends, and a single "line weight" slider on a selection of lines. Each change stays editable (it adjusts the strokes' widths, not pixels), with a before / after toggle.
+  - **Done when:** a clean even-width drawing gets a convincing outer-contour weight in one click, and every line can still be reshaped.
+
+**Studio-grade animation**
+- **S15-T08** Drawing library: draw once, reuse everywhere `anim` `app`
+  - **Why:** Toon Boom's drawing substitutions and libraries let animators reuse hands, mouths and eyes across scenes. Krita and Procreate have nothing like it.
+  - **What:** a project library of drawings (and groups of layers): drag one into any cel; library drawings are linked, so changing the original changes every use (or "make a copy" to break the link); sets (mouth charts, hand poses, eye blinks) with thumbnails, swapped on a frame with a picker; the lip-sync mouth chart becomes a library set. Kept in `.ppstudio` (drawings by id, as the frame store already shares them), shared in drawing together, exportable as a pack between projects.
+  - **Done when:** a mouth set used in 40 cels across three scenes is fixed once and every cel updates.
+
+- **S15-T09** Bones for drawings (cut-out rigs and deformers) `anim` `brush`
+  - **Why:** bending a drawn arm with a skeleton saves redrawing it for small moves (Toon Boom deformers, Spine, Live2D). None of the three do it for drawings.
+  - **What:** draw bones over a drawing (or over layers for cut-out parts); bind with automatic weights (painted weights to fix); pose the bones on keys, interpolated with S13-T10's keyframe easing; mesh deformation on the GPU (the native app) and the CPU (exports). Pieces on their own layers rotate at pivots for cut-out style. Works with the drawing library (S15-T08) for part swaps.
+  - **Done when:** an arm drawing bends at the elbow cleanly over a 24-frame move, exports the same as it plays, and a cut-out character walks with part swaps.
+
+- **S15-T10** Game and web export: sprite atlases, Godot / Unity, Lottie and Rive `anim` `app`
+  - **Why:** game makers and web designers draw animations then fight to get them into engines. A direct, correct export wins them.
+  - **What:** texture atlases (packed, trimmed, with JSON / XML for Godot, Unity, Phaser and the TexturePacker format), a Godot `SpriteFrames` resource and a Unity sprite sheet with import settings; per-animation names from cuts; pixel-art aware (S14-T10). Lottie (JSON, for web and apps) and Rive from line layers and vector shapes (S13-T05), keyframed properties (S13-T10) and bones (S15-T09); a check that lists what can't go into Lottie and is baked as pictures instead.
+  - **Done when:** an exported walk cycle plays in Godot and Unity without manual set-up, and a line-layer animation plays as Lottie on a web page.
+
+- **S15-T11** Beat detection for music and sound `anim`
+  - **Why:** animators time actions to music by tapping markers by hand (we support that, Shift+M while playing). Finding the beats automatically saves the work.
+  - **What:** on a sound clip: Find beats (onset detection plus tempo tracking, e.g. a spectral-flux onset detector and a beat tracker, in Rust, no network), markers placed on beats and bars, with strength shown; snap drawings and keys to markers; a tempo readout and "every 2nd / 4th beat" thinning.
+  - **Done when:** on test tracks at 90–160 BPM, beat markers land within one frame of the real beats.
+
+- **S15-T12** Colour script and grading a whole cut `anim` `brush`
+  - **Why:** films plan their colours with a colour script, a strip of key frames' palettes across the film. Adjusting a whole cut at once is a pro compositing feature.
+  - **What:** a Colour script view: every cut (or every N frames) as a thumbnail with its main colours, read off the frames, along the film; compare moods at a glance; click to jump. Cut-level adjustments (curves, hue / saturation, colour balance, gradient map) that apply over every frame of a cut, editable later, in exports, and copied between cuts.
+  - **Done when:** a 3-minute film's colour script builds in seconds, and a cut's grade shows the same in playback and export.
+
+- **S15-T13** Production tracking built into the project `anim` `app`
+  - **Why:** small studios pay for separate tools (ShotGrid, Kitsu, spreadsheets) to track who does which shot and where it's at.
+  - **What:** a Production view: each cut with an assignee, status (layout, rough, tie-down, clean-up, colour, comp, done; tied to the existing production stages), due date, notes and versions; a board and a list; filters "my shots"; status changes logged; reports (done this week, behind schedule). Shared in drawing together so the whole team sees it; exports to CSV.
+  - **Done when:** a three-person team runs a 20-cut short from the Production view without another tool.
+
+**Speed and freedom**
+- **S15-T14** Infinite canvas sketchbook `brush` `app`
+  - **Why:** an endless page to zoom out on for ideas and thumbnails (like Concepts or Infinite Painter). None of the three do it well.
+  - **What:** a Sketchbook project kind with no edges: tiles exist only where drawn (the frame store already stores sparse tiles), zoom from 1% to 6400%, pan forever, a navigator (S14-T01); frames to export any area as a picture or send it to a new project; pages or boards inside it.
+  - **Done when:** a sketchbook with hundreds of drawings spread far apart stays fast to pan and zoom, and saving costs only the drawn tiles.
+
+- **S15-T15** Perspective from a photo `brush` `app`
+  - **Why:** setting up perspective guides to match a reference or a background photo is fiddly. Finding them by maths is quick.
+  - **What:** on a reference or an imported picture: Find perspective; straight edges are detected (an LSD / Hough line detector), grouped into directions and their vanishing points estimated (RANSAC); the 1-, 2- or 3-point guides are set to match, horizon included; the artist can drag to fix. Works on the camera frame of a cut too.
+  - **Done when:** on a set of architecture photos the guides match within a few pixels at the image's edge.
+
+- **S15-T16** Your phone as a helper `app` `server`
+  - **Why:** everyone has a phone beside them. Pairing it turns it into a free accessory.
+  - **What:** pair with a QR code (as drawing together joins); the phone opens a page (no install): a **shortcut pad** (buttons you choose: undo, redo, tools, brush size dial), a **reference screen** (the project's references, zoomable), a **colour picker camera** (point at a real object, take its colour), and **frame preview** (play the cut on the phone). Talks directly to the app on the local network, or through the server (S16-T01) when it can't.
+  - **Done when:** a phone paired in under ten seconds undoes, switches tools and sends a colour from its camera.
+
+- **S15-T17** Measured speed, published `infra` `brush`
+  - **Why:** "faster than Procreate" only counts with numbers. The baseline (tools/baseline, BUDGETS.md) already measures pen-to-pixel time and frame times.
+  - **What:** a public benchmark page on krayumi.com: pen-to-screen time, largest canvas and layer counts, start time, open and export times, playback at 4K, measured the same way every release on reference machines (and a published method); the same measured on other apps where it can be done fairly (a high-speed camera on the same tablet for pen-to-screen). Regressions fail CI against the budgets.
+  - **Done when:** each release updates the page automatically and a slower build can't be released.
+
+- **S15-T18** Easier on your body: comfort and accessibility for drawing `app` `brush`
+  - **Why:** shaky hands, one-handed use and repetitive strain shut people out of drawing. Accessible drawing (not just an accessible menu, S14-T16) wins loyal users.
+  - **What:** smoothing presets for tremor (a stronger, adaptive filter that keeps intent: averaging over time and direction, ignoring tiny reversals), a one-handed layout (the main actions reachable from one side or on a phone pad, S15-T16), sticky modifier keys, larger hit areas, and optional **voice commands** ("undo", "new layer", "brush bigger", "next frame") with a small speech model running on the computer (whisper.cpp or Vosk; nothing sent anywhere; off by default). Break reminders if wanted.
+  - **Done when:** a drawing test with simulated tremor gives clean lines, and voice commands work offline on all three systems.
+
+**A fairer deal**
+- **S15-T19** No subscription, your files are yours `legal` `infra`
+  - **Why:** Adobe's subscription and Procreate's iPad-only limit are real complaints. Saying clearly what Krayumi promises can win people on its own.
+  - **What:** write the promises down and keep them (a page on krayumi.com and in the app's About): the `.ppstudio` format documented and open (FORMAT.md published, a reader library under a permissive licence), every feature works offline, no account needed for the app, exports to standard formats always free, Linux, Windows and macOS (and tablets, S13-T01) as equals, and the pricing model (one-time, or free with paid packs) decided by the owner. A check in CI that the app makes no network calls in a solo project (S12-T01 already plans the test).
+  - **Done when:** the promises page is live, the format spec and reader are published, and the offline test runs in CI.
+
+- **S15-T20** Creator shop: brushes, palettes, templates and lessons `server` `web` `app` `legal`
+  - **Why:** a marketplace grows the community and brings in money: artists sell what they make, Krayumi takes a share. The private brush packs (#385) can be the first products.
+  - **What:** a shop on krayumi.com and inside the app: brush packs, palettes, gamut masks, templates, composition guides, drawing-library sets, mannequin poses, lessons and replays (S15-T03); creator accounts with payouts (Stripe Connect or similar), reviews, refunds; a licence for each item (personal / commercial); installs in one click into My brushes etc.; checks on upload (file safety, the NSFW guard, no stolen or AI-made brushes or pictures, ADR-0003's rules); taxes handled by the payment provider. Needs the server (S16-T01) and a legal review.
+  - **Done when:** a creator uploads a brush pack, a buyer pays and it installs in the app, and the creator is paid out.
+
+## S16 — Play together: drawing games and Krayumi's own server
+Chosen by the owner on 2026-12-01: drawing for fun, together or against one another. **The
+games themselves will be specified by the owner later**; this milestone holds the server and
+everything the games will share. Today's lobbies (ADR-0008: Competition and Free draw, in the
+website's Node server, in-memory rooms, scores graded in the browser) are the starting point.
+
+- **S16-T01** Krayumi's server on a VPS, replacing iroh's relay `server` `infra`
+  - **Why:** the owner's decision: one Krayumi server on a VPS takes over from the iroh relay (today iroh's free public relays, with our own `deploy/relay` ready but not running). Games need a server anyway: matchmaking, fair scoring and rankings can't run peer to peer.
+  - **What:** an ADR first (ADR-0015), covering: the server (Rust, axum + WebSockets / QUIC; the website's lobby socket moves into it), what it carries (game rooms, matchmaking, presence, friends; drawing together's introduction and relaying instead of iroh-relay), and what that means for drawing together (still direct between apps where possible with the server as the meeting point, or always through the server); end-to-end encryption of shared projects kept either way (the server sees no drawings in private sessions); accounts shared with the website (M7); hosting (#56): the VPS size, a domain (e.g. `play.krayumi.com`), TLS, a systemd service with sandboxing, backups, logs and monitoring, a second region later.
+  - **Migration:** the app talks to the new server; old app versions keep working through iroh until a cut-off; the Relay setting (Settings → Drawing together) points at it; `deploy/relay` replaced by `deploy/server`.
+  - **Done when:** drawing together and the lobbies both run through the VPS, a load test with 50 rooms of 8 players stays under its budgets, and iroh-relay is retired.
+
+- **S16-T02** Fair scores: grading on the server `server` `grader`
+  - **Why:** today each browser grades its own drawing (ADR-0008's known limit), fine among friends but open to cheating with strangers and in rankings.
+  - **What:** strokes stream to the server as they're drawn (they already travel as stroke data); the server redraws them with the same engine (native `krayumi-brush`) and grades with the same grader, so scores can't be faked; the browser's own score shows at once and the server's confirms it. Checks for impossible input (strokes too fast or too perfect for a hand, pasted pictures).
+  - **Done when:** server and browser scores match on the calibration set, and a doctored score is refused.
+
+- **S16-T03** Matchmaking, ranks and seasons `server` `web` `app`
+  - **Why:** playing against strangers needs fair matches, and ranks give a reason to come back.
+  - **What:** quick play (join an open game of the chosen mode), ranked play (matched by a rating, Glicko-2, per game mode), private rooms as today; seasons with soft resets; leaderboards (global, friends, weekly); skill tiers matching the practice tiers (Beginner → Hard) so beginners meet beginners.
+  - **Done when:** two dozen test players get matched within a set wait, ratings move sensibly over simulated games, and leaderboards update live.
+
+- **S16-T04** Profiles, friends, parties and spectating `server` `web` `app` `design`
+  - **What:** a player profile (name, avatar drawn in Krayumi, rank, favourite drawings, badges), friends and invites, parties that queue together, spectating a game (watch live strokes, with a delay in ranked), replays of finished games (S15-T03's player), sharing a game's gallery.
+  - **Done when:** friends see each other online, party up, play a ranked game together and others watch it live.
+
+- **S16-T05** Rewards and progress: XP, achievements and cosmetics `server` `design`
+  - **Why:** gamified progress keeps people drawing. Rewards must never be pay-to-win.
+  - **What:** XP from playing and from practice (lessons, drills, daily challenge, so learning and playing feed one level), achievements (first win, 7-day streak, 100 drawings, every category), cosmetics only (profile frames, cursor trails in drawing together, name colours, studio themes); seasonal rewards; no loot boxes or paid randomness.
+  - **Done when:** XP and achievements are awarded the same on the website and in the app, and cosmetics show to other players.
+
+- **S16-T06** Safety for playing with strangers `server` `legal`
+  - **Why:** drawings shared with strangers need moderation, and younger players need protection.
+  - **What:** the NSFW guard (ref-filters' model, already used by community sharing) on every drawing revealed to strangers, reporting and blocking players, a moderation queue, mutes and bans (ban evasion checks), word filters on names and chat, age settings (no chat with strangers for under-16s by default; guardians' controls), rate limits; terms of use and a privacy update for online play; the community critique rules (ADR-0006) extended.
+  - **Done when:** an unsafe drawing is held back before reveal, reports reach the moderation queue, and a banned player can't rejoin ranked.
+
+- **S16-T07** The games: to be specified by the owner `design`
+  - **Status:** waiting for the owner's list of games. Each game becomes its own issue (S16-T08 onward) with: players, rules, round flow, scoring (the grader, votes, or both), what the server checks, and which shared parts (S16-T02 to T06) it uses.
+  - **Already built and reusable:** Competition (rounds, time limit, reveal, likes, the grader decides) and Free draw (a shared live canvas) from ADR-0008; the daily challenge; timed and gesture sessions.
+
+### Ideas not chosen (yet)
+- **Classroom mode:** a teacher sees every student's canvas in a grid, draws corrections on an overlay and sends out a lesson.
+
 ---
 
 ## Order and first usable version
 - **MVP (≈3 months):** S0 → S1 → S2 → S3, then S7 on your own rough frames (Coach mode).
   A complete hand-drawn animation app with guided cleanup.
 - **Full (+≈3 months):** S8 → S9 → S11.
+- **Pro parity (after v1.0, sizes not estimated yet):** S13 in its suggested order, then S14.
+- **Ahead of the field and play (sizes not estimated yet):** S15 (its first five first) and S16 (the server first; the games once the owner specifies them).
 
 ## Risks
 | Risk | Plan |
