@@ -1500,7 +1500,7 @@ fn adjust_previews_off_the_thread_applies_and_cancels() {
             .iter()
             .position(|(id, _)| *id == "motion")
             .unwrap();
-        ui.fa = [0.0, 30.0, 0.0];
+        ui.fa = [0.0, 30.0, 0.0, 0.0];
     }
     adjust_settle(&mut e, &mut s);
     let smeared = e.painter.layer_rgba(id);

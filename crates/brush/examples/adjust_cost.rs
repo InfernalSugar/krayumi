@@ -133,6 +133,17 @@ fn main() {
             }),
         ),
         (
+            "perspective",
+            Box::new(|p| {
+                p.filter_preview(Filter::Perspective {
+                    amount: 0.3,
+                    cx: 0.5,
+                    cy: 0.5,
+                    angle: Some(30.0),
+                })
+            }),
+        ),
+        (
             "surface 8",
             Box::new(|p| {
                 p.filter_preview(Filter::Surface {

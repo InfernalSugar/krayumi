@@ -3596,7 +3596,7 @@
 	/** Preview a filter (sharpen, noise, glitch…) on the layer being adjusted. */
 	export function filterPreview(f: FilterSpec) {
 		if (!paint?.isAdjusting()) return;
-		paint.filterPreview(f.kind, f.a, f.b, f.c, f.mono, f.seed);
+		paint.filterPreview(f.kind, f.a, f.b, f.c, f.d, f.mono, f.seed);
 		schedule();
 	}
 

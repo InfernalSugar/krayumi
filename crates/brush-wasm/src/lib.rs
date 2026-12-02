@@ -371,7 +371,9 @@ impl PaintCanvas {
     /// Preview a filter: `kind` is sharpen (a amount, b radius), motion (a angle,
     /// b distance), noise (a amount, `mono`, `seed`), halftone (a size, `mono`),
     /// chromatic (a amount), bloom (a threshold, b size, c strength) or glitch (a
-    /// amount, b block size, `seed`). False for an unknown kind.
+    /// amount, b block size, `seed`), the blurs (gaussian, box, zoom, spin, surface,
+    /// perspective and perspective-dir: see `Filter::from_parts`; `d` is the directional
+    /// blur's angle). False for an unknown kind.
     #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = filterPreview)]
     pub fn filter_preview(
@@ -380,10 +382,11 @@ impl PaintCanvas {
         a: f32,
         b: f32,
         c: f32,
+        d: f32,
         mono: bool,
         seed: u32,
     ) -> bool {
-        let Some(f) = brush::filters::Filter::from_parts(kind, a, b, c, mono, seed) else {
+        let Some(f) = brush::filters::Filter::from_parts(kind, [a, b, c, d], mono, seed) else {
             return false;
         };
         self.inner.filter_preview(f);

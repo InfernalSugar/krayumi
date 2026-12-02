@@ -1,6 +1,6 @@
 //! Adjust the layer (Ctrl+U), as the current app's Adjust panel: colour (hue, saturation,
 //! brightness, contrast, blur, recolour), curves, levels, a gradient map, or a filter
-//! (Gaussian, box, zoom, spin, surface and motion blur, sharpen, noise, halftone, chromatic
+//! (Gaussian, box, zoom, spin, perspective, surface and motion blur, sharpen, noise, halftone, chromatic
 //! aberration, bloom, glitch), previewed
 //! on the layer and kept as one undo step (Apply) or put back (Cancel).
 //!
@@ -21,11 +21,13 @@ use crate::state::State;
 /// The panel's kinds, as the current app's tabs.
 pub const KINDS: [&str; 5] = ["Colour", "Curves", "Levels", "Gradient map", "Filters"];
 /// The filters (id, name), as the current app's `FILTERS`.
-pub const FILTERS: [(&str, &str); 12] = [
+pub const FILTERS: [(&str, &str); 14] = [
     ("gaussian", "Gaussian blur"),
     ("box", "Box blur"),
     ("zoom", "Zoom blur"),
     ("spin", "Spin blur"),
+    ("perspective", "Perspective blur"),
+    ("perspective-dir", "Directional blur"),
     ("surface", "Surface blur"),
     ("sharpen", "Sharpen"),
     ("motion", "Motion blur"),
@@ -71,38 +73,55 @@ pub type Slider = (usize, &'static str, f32, f32, f32, &'static str);
 
 /// A filter's sliders and its settings when picked (the current app's `FILTERS`), and
 /// whether it has a grey switch and a new-pattern button.
-pub fn filter_info(kind: &str) -> (Vec<Slider>, [f32; 3], bool, bool) {
+pub fn filter_info(kind: &str) -> (Vec<Slider>, [f32; 4], bool, bool) {
     let pct = |k: usize, l: &'static str, max: f32| (k, l, 0.0, max / 100.0, 100.0, "%");
     let px = |k: usize, l: &'static str, min: f32, max: f32| (k, l, min, max, 1.0, " px");
     let centre = [pct(1, "Centre across", 100.0), pct(2, "Centre down", 100.0)];
     match kind {
         "gaussian" => (
             vec![px(0, "Radius", 0.0, 100.0)],
-            [8.0, 0.0, 0.0],
+            [8.0, 0.0, 0.0, 0.0],
             false,
             false,
         ),
         "box" => (
             vec![px(0, "Radius", 1.0, 100.0)],
-            [8.0, 0.0, 0.0],
+            [8.0, 0.0, 0.0, 0.0],
             false,
             false,
         ),
         "zoom" => (
             [vec![pct(0, "Amount", 100.0)], centre.to_vec()].concat(),
-            [0.2, 0.5, 0.5],
+            [0.2, 0.5, 0.5, 0.0],
             false,
             false,
         ),
         "spin" => (
             [vec![(0, "Angle", 0.0, 90.0, 1.0, "°")], centre.to_vec()].concat(),
-            [10.0, 0.5, 0.5],
+            [10.0, 0.5, 0.5, 0.0],
+            false,
+            false,
+        ),
+        "perspective" => (
+            [vec![pct(0, "Amount", 100.0)], centre.to_vec()].concat(),
+            [0.3, 0.5, 0.5, 0.0],
+            false,
+            false,
+        ),
+        "perspective-dir" => (
+            [
+                vec![pct(0, "Amount", 100.0)],
+                centre.to_vec(),
+                vec![(3, "Angle", -180.0, 180.0, 1.0, "°")],
+            ]
+            .concat(),
+            [0.3, 0.5, 0.5, 0.0],
             false,
             false,
         ),
         "surface" => (
             vec![px(0, "Radius", 1.0, 30.0), pct(1, "Threshold", 100.0)],
-            [6.0, 0.1, 0.0],
+            [6.0, 0.1, 0.0, 0.0],
             false,
             false,
         ),
@@ -111,20 +130,25 @@ pub fn filter_info(kind: &str) -> (Vec<Slider>, [f32; 3], bool, bool) {
                 (0, "Angle", -180.0, 180.0, 1.0, "°"),
                 px(1, "Distance", 0.0, 100.0),
             ],
-            [0.0, 20.0, 0.0],
+            [0.0, 20.0, 0.0, 0.0],
             false,
             false,
         ),
-        "noise" => (vec![pct(0, "Amount", 100.0)], [0.2, 0.0, 0.0], true, true),
+        "noise" => (
+            vec![pct(0, "Amount", 100.0)],
+            [0.2, 0.0, 0.0, 0.0],
+            true,
+            true,
+        ),
         "halftone" => (
             vec![px(0, "Dot size", 2.0, 40.0)],
-            [8.0, 0.0, 0.0],
+            [8.0, 0.0, 0.0, 0.0],
             true,
             false,
         ),
         "chromatic" => (
             vec![px(0, "Amount", 0.0, 60.0)],
-            [8.0, 0.0, 0.0],
+            [8.0, 0.0, 0.0, 0.0],
             false,
             false,
         ),
@@ -134,19 +158,19 @@ pub fn filter_info(kind: &str) -> (Vec<Slider>, [f32; 3], bool, bool) {
                 px(1, "Size", 1.0, 80.0),
                 pct(2, "Strength", 200.0),
             ],
-            [0.6, 20.0, 1.0],
+            [0.6, 20.0, 1.0, 0.0],
             false,
             false,
         ),
         "glitch" => (
             vec![pct(0, "Amount", 100.0), px(1, "Block size", 2.0, 80.0)],
-            [0.4, 12.0, 0.0],
+            [0.4, 12.0, 0.0, 0.0],
             false,
             true,
         ),
         _ => (
             vec![pct(0, "Amount", 300.0), px(1, "Radius", 1.0, 20.0)],
-            [1.0, 3.0, 0.0],
+            [1.0, 3.0, 0.0, 0.0],
             false,
             false,
         ),
@@ -174,7 +198,7 @@ pub struct AdjustUi {
     pub map: Option<usize>,
     /// a filter (of [`FILTERS`]) and its settings
     pub filter: usize,
-    pub fa: [f32; 3],
+    pub fa: [f32; 4],
     pub mono: bool,
     pub seed: u32,
     /// the curve point being dragged (the editor's)
@@ -226,9 +250,8 @@ impl AdjustUi {
     /// The engine's work for these settings (the colour picked: for Recolour).
     fn work(&self, colour: [f32; 4]) -> Work {
         if self.kind == 4 {
-            let [a, b, c] = self.fa;
             let kind = FILTERS[self.filter.min(FILTERS.len() - 1)].0;
-            if let Some(f) = Filter::from_parts(kind, a, b, c, self.mono, self.seed) {
+            if let Some(f) = Filter::from_parts(kind, self.fa, self.mono, self.seed) {
                 return Work::Filter(f);
             }
         }
