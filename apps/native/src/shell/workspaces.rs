@@ -387,6 +387,27 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     let _ = WORKSPACE_BASES;
 }
 
+/// Switches with their labels laid out in rows as wide as the room: which go on each row
+/// (none runs past the card's edge).
+fn toggle_rows(f: &mut Frame, labels: &[&str]) -> Vec<std::ops::Range<usize>> {
+    let t = f.theme();
+    let room = f.remaining().w;
+    let mut rows = Vec::new();
+    let (mut start, mut x) = (0, 0.0);
+    for (i, l) in labels.iter().enumerate() {
+        // (a switch is 44 wide, 10 from its label)
+        let w = 54.0 + f.lay_out(l, &Style::body(t.text, t.ink), None).width;
+        if i > start && x + w > room {
+            rows.push(start..i);
+            start = i;
+            x = 0.0;
+        }
+        x += w + t.gap;
+    }
+    rows.push(start..labels.len());
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -595,25 +616,4 @@ mod tests {
             .collect();
         assert_eq!(WorkspaceDef::clean(&many).len(), MAX_WORKSPACES);
     }
-}
-
-/// Switches with their labels laid out in rows as wide as the room: which go on each row
-/// (none runs past the card's edge).
-fn toggle_rows(f: &mut Frame, labels: &[&str]) -> Vec<std::ops::Range<usize>> {
-    let t = f.theme();
-    let room = f.remaining().w;
-    let mut rows = Vec::new();
-    let (mut start, mut x) = (0, 0.0);
-    for (i, l) in labels.iter().enumerate() {
-        // (a switch is 44 wide, 10 from its label)
-        let w = 54.0 + f.lay_out(l, &Style::body(t.text, t.ink), None).width;
-        if i > start && x + w > room {
-            rows.push(start..i);
-            start = i;
-            x = 0.0;
-        }
-        x += w + t.gap;
-    }
-    rows.push(start..labels.len());
-    rows
 }

@@ -683,7 +683,12 @@ fn lift_from_layer(e: &mut Engine, layer: u32, ids: &HashSet<String>, m: g::Affi
     // their picture: where the layer differs, the pixel as it was with them
     let mut pic = with;
     let mut any = false;
-    for (a, b) in pic.chunks_exact_mut(4).zip(without.chunks_exact(4)) {
+    for (a, b) in pic
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(without.as_chunks::<4>().0)
+    {
         if a == b {
             a.copy_from_slice(&[0, 0, 0, 0]);
         } else {

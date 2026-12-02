@@ -1920,64 +1920,6 @@ fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     });
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_shade_covers_the_page_outside_the_selection() {
-        // a 100 × 100 page with a 20 × 20 hole at (40, 40)
-        let page = vec![(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
-        let hole = vec![(40.0, 40.0), (60.0, 40.0), (60.0, 60.0), (40.0, 60.0)];
-        let clip = [0.0, 0.0, 1000.0, 1000.0];
-        let spans = super::outside_spans(&[hole, page], clip);
-        let at = |y: f32| -> Vec<(f32, f32)> {
-            spans
-                .iter()
-                .filter(|s| s.1 == y)
-                .map(|s| (s.0, s.2))
-                .collect()
-        };
-        assert_eq!(at(10.0), [(0.0, 100.0)], "above the hole: all of it");
-        assert_eq!(
-            at(50.0),
-            [(0.0, 40.0), (60.0, 100.0)],
-            "beside it: not the hole"
-        );
-        assert_eq!(
-            spans.iter().filter(|s| s.1 >= 100.0).count(),
-            0,
-            "nothing off the page"
-        );
-        // clipped to the card
-        let spans = super::outside_spans(
-            &[vec![
-                (-50.0, 0.0),
-                (500.0, 0.0),
-                (500.0, 10.0),
-                (-50.0, 10.0),
-            ]],
-            [0.0, 0.0, 200.0, 5.0],
-        );
-        assert!(
-            spans
-                .iter()
-                .all(|s| s.0 >= 0.0 && s.2 <= 200.0 && s.1 < 5.0)
-        );
-    }
-
-    use super::*;
-
-    #[test]
-    fn points_in_the_outline() {
-        let sq = vec![vec![(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]];
-        assert!(in_outline(&sq, (5.0, 5.0)));
-        assert!(!in_outline(&sq, (15.0, 5.0)));
-        let mut holed = sq.clone();
-        holed.push(vec![(3.0, 3.0), (7.0, 3.0), (7.0, 7.0), (3.0, 7.0)]);
-        assert!(!in_outline(&holed, (5.0, 5.0)));
-        assert!(in_outline(&holed, (1.0, 5.0)));
-    }
-}
-
 /// After a stroke snaps to a shape (Snap shapes), its other forms at the top of the canvas
 /// (the current app's Edit shape bar): Straight / Curved for one with corners, and Ellipse /
 /// Circle, Rectangle / Square, Triangle / Even triangle, Line / Line at 15°. The one now
@@ -2039,5 +1981,63 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
             s.actions.push(Action::Other((*action).to_string()));
         }
         bx += bw + 4.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_shade_covers_the_page_outside_the_selection() {
+        // a 100 × 100 page with a 20 × 20 hole at (40, 40)
+        let page = vec![(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
+        let hole = vec![(40.0, 40.0), (60.0, 40.0), (60.0, 60.0), (40.0, 60.0)];
+        let clip = [0.0, 0.0, 1000.0, 1000.0];
+        let spans = super::outside_spans(&[hole, page], clip);
+        let at = |y: f32| -> Vec<(f32, f32)> {
+            spans
+                .iter()
+                .filter(|s| s.1 == y)
+                .map(|s| (s.0, s.2))
+                .collect()
+        };
+        assert_eq!(at(10.0), [(0.0, 100.0)], "above the hole: all of it");
+        assert_eq!(
+            at(50.0),
+            [(0.0, 40.0), (60.0, 100.0)],
+            "beside it: not the hole"
+        );
+        assert_eq!(
+            spans.iter().filter(|s| s.1 >= 100.0).count(),
+            0,
+            "nothing off the page"
+        );
+        // clipped to the card
+        let spans = super::outside_spans(
+            &[vec![
+                (-50.0, 0.0),
+                (500.0, 0.0),
+                (500.0, 10.0),
+                (-50.0, 10.0),
+            ]],
+            [0.0, 0.0, 200.0, 5.0],
+        );
+        assert!(
+            spans
+                .iter()
+                .all(|s| s.0 >= 0.0 && s.2 <= 200.0 && s.1 < 5.0)
+        );
+    }
+
+    use super::*;
+
+    #[test]
+    fn points_in_the_outline() {
+        let sq = vec![vec![(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]];
+        assert!(in_outline(&sq, (5.0, 5.0)));
+        assert!(!in_outline(&sq, (15.0, 5.0)));
+        let mut holed = sq.clone();
+        holed.push(vec![(3.0, 3.0), (7.0, 3.0), (7.0, 7.0), (3.0, 7.0)]);
+        assert!(!in_outline(&holed, (5.0, 5.0)));
+        assert!(in_outline(&holed, (1.0, 5.0)));
     }
 }

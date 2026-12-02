@@ -2247,108 +2247,6 @@ pub fn open_project_settings(s: &mut State) {
     s.dialogs.project.fps = s.fps.to_string();
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Every crate built into the app (what `cargo tree` says the Linux build has, its
-    /// normal dependencies, not the workspace's own), by name and version.
-    fn built_in() -> Option<std::collections::BTreeSet<(String, String)>> {
-        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-        let out = std::process::Command::new(env!("CARGO"))
-            .args([
-                "tree",
-                "-p",
-                "krayumi-native",
-                "-e",
-                "normal",
-                "--target",
-                "x86_64-unknown-linux-gnu",
-                "--prefix",
-                "none",
-                "--offline",
-                "--locked",
-                "-f",
-                "{p}",
-            ])
-            .current_dir(root)
-            .output()
-            .ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        Some(
-            String::from_utf8_lossy(&out.stdout)
-                .lines()
-                // (the workspace's own crates have a path: "(/…)")
-                .filter(|l| !l.contains("(/"))
-                .filter_map(|l| {
-                    let mut w = l.split_whitespace();
-                    let name = w.next()?;
-                    let v = w.next()?.strip_prefix('v')?;
-                    (!name.starts_with("krayumi-")).then(|| (name.to_string(), v.to_string()))
-                })
-                .collect(),
-        )
-    }
-
-    #[test]
-    fn the_notices_name_every_crate_built_in() {
-        let listed: std::collections::BTreeSet<(String, String)> = NOTICES
-            .lines()
-            .filter_map(|l| {
-                let rest = l.strip_prefix("- ")?;
-                let (name, rest) = rest.split_once(' ')?;
-                let (version, _) = rest.split_once(" (")?;
-                Some((name.to_string(), version.to_string()))
-            })
-            .collect();
-        let Some(built) = built_in() else {
-            eprintln!("skipped: cargo metadata didn't run (offline, crates not downloaded)");
-            return;
-        };
-        let missing: Vec<_> = built.difference(&listed).collect();
-        assert!(
-            missing.is_empty(),
-            "not in apps/native/licences/third-party.txt (run tools/licences/notices.sh): {missing:?}"
-        );
-        assert!(notice_count() >= built.len());
-        for font in ["Bricolage Grotesque", "Inter"] {
-            assert!(NOTICES.contains(&format!("## The font {font} (OFL-1.1)")));
-        }
-    }
-
-    #[test]
-    fn the_credits_name_each_built_in_brush_and_its_licence() {
-        let all: String = CREDITS.iter().map(|(_, t)| *t).collect();
-        // every bundled brush's author (or pack) is credited
-        for b in crate::shell::engine::brushes::BRUSHES {
-            let who = match b.author {
-                "MyPaint Classic" | "MyPaint Experimental" => "MyPaint team",
-                "Krayumi" => "Krayumi’s own",
-                a => a,
-            };
-            assert!(all.contains(who), "{} by {} isn't credited", b.id, b.author);
-        }
-        assert!(all.contains("CC0"));
-        assert!(all.contains("FFmpeg"));
-    }
-
-    #[test]
-    fn new_projects_take_the_current_apps_sizes() {
-        let mut np = NewProject::default();
-        np.show(&Settings::default());
-        assert_eq!(np.parsed(), Some((1920, 1080, 24)));
-        np.width = "63".into();
-        assert_eq!(np.parsed(), None);
-        np.width = "8192".into();
-        np.fps = "61".into();
-        assert_eq!(np.parsed(), None);
-        np.fps = " 60 ".into();
-        assert_eq!(np.parsed(), Some((8192, 1080, 60)));
-    }
-}
-
 /// Settings' "Quick ring": the right-click ring's buttons in order (up, down, take out),
 /// then those that can be added; "More…" always stays (everything else is in its menu).
 fn ring_setting(f: &mut Frame, st: &mut Settings) {
@@ -2477,5 +2375,107 @@ fn ring_setting(f: &mut Frame, st: &mut Settings) {
     }
     if let Some(v) = change {
         st.ring = v.iter().map(|x| x.key()).collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every crate built into the app (what `cargo tree` says the Linux build has, its
+    /// normal dependencies, not the workspace's own), by name and version.
+    fn built_in() -> Option<std::collections::BTreeSet<(String, String)>> {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let out = std::process::Command::new(env!("CARGO"))
+            .args([
+                "tree",
+                "-p",
+                "krayumi-native",
+                "-e",
+                "normal",
+                "--target",
+                "x86_64-unknown-linux-gnu",
+                "--prefix",
+                "none",
+                "--offline",
+                "--locked",
+                "-f",
+                "{p}",
+            ])
+            .current_dir(root)
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        Some(
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                // (the workspace's own crates have a path: "(/…)")
+                .filter(|l| !l.contains("(/"))
+                .filter_map(|l| {
+                    let mut w = l.split_whitespace();
+                    let name = w.next()?;
+                    let v = w.next()?.strip_prefix('v')?;
+                    (!name.starts_with("krayumi-")).then(|| (name.to_string(), v.to_string()))
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn the_notices_name_every_crate_built_in() {
+        let listed: std::collections::BTreeSet<(String, String)> = NOTICES
+            .lines()
+            .filter_map(|l| {
+                let rest = l.strip_prefix("- ")?;
+                let (name, rest) = rest.split_once(' ')?;
+                let (version, _) = rest.split_once(" (")?;
+                Some((name.to_string(), version.to_string()))
+            })
+            .collect();
+        let Some(built) = built_in() else {
+            eprintln!("skipped: cargo metadata didn't run (offline, crates not downloaded)");
+            return;
+        };
+        let missing: Vec<_> = built.difference(&listed).collect();
+        assert!(
+            missing.is_empty(),
+            "not in apps/native/licences/third-party.txt (run tools/licences/notices.sh): {missing:?}"
+        );
+        assert!(notice_count() >= built.len());
+        for font in ["Bricolage Grotesque", "Inter"] {
+            assert!(NOTICES.contains(&format!("## The font {font} (OFL-1.1)")));
+        }
+    }
+
+    #[test]
+    fn the_credits_name_each_built_in_brush_and_its_licence() {
+        let all: String = CREDITS.iter().map(|(_, t)| *t).collect();
+        // every bundled brush's author (or pack) is credited
+        for b in crate::shell::engine::brushes::BRUSHES {
+            let who = match b.author {
+                "MyPaint Classic" | "MyPaint Experimental" => "MyPaint team",
+                "Krayumi" => "Krayumi’s own",
+                a => a,
+            };
+            assert!(all.contains(who), "{} by {} isn't credited", b.id, b.author);
+        }
+        assert!(all.contains("CC0"));
+        assert!(all.contains("FFmpeg"));
+    }
+
+    #[test]
+    fn new_projects_take_the_current_apps_sizes() {
+        let mut np = NewProject::default();
+        np.show(&Settings::default());
+        assert_eq!(np.parsed(), Some((1920, 1080, 24)));
+        np.width = "63".into();
+        assert_eq!(np.parsed(), None);
+        np.width = "8192".into();
+        np.fps = "61".into();
+        assert_eq!(np.parsed(), None);
+        np.fps = " 60 ".into();
+        assert_eq!(np.parsed(), Some((8192, 1080, 60)));
     }
 }
