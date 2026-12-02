@@ -3497,9 +3497,10 @@
 		for (const [i, a] of (guides.assistants ?? []).entries()) {
 			const h = assistHandles(a);
 			const from = $state.snapshot(guides) as GuideSettings;
-			if (near(h.c)) return { what: 'asC', i, start: p, from };
+			// (the size handles first: on a small ellipse they're near its centre)
 			if (h.r && near(h.r)) return { what: 'asR', i, start: p, from };
 			if (h.ry && near(h.ry)) return { what: 'asRy', i, start: p, from };
+			if (near(h.c)) return { what: 'asC', i, start: p, from };
 		}
 		if (guides.symmetry?.mode !== 'off' && guides.symmetry && near(guides.symmetry.c))
 			return { what: 'sym', i: 0, start: p, from: $state.snapshot(guides) as GuideSettings };

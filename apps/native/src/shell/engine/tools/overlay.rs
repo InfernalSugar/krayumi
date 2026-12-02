@@ -379,7 +379,7 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             }
             // Move guides: their points, as handles (one off the canvas pinned to its edge)
             // (the ruler's ends always, to drag; the rest with Move guides)
-            for (k, p) in super::guide_handles(g) {
+            for (k, p) in super::guide_handles(g, z) {
                 let ruler = matches!(k, super::GuideHandle::RulerA | super::GuideHandle::RulerB);
                 if s.tooling.move_guides || ruler {
                     let p = gd::edge_pin(p, w, h, 12.0).map_or(p, |(at, _)| at);

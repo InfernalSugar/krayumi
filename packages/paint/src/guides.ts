@@ -130,7 +130,9 @@ export function centredGuides(g: GuideSettings, w: number, h: number): GuideSett
 		perspective: { ...g.perspective, vps: vpLayout(g.perspective.points, w, h) },
 		ruler: { ...g.ruler, a: d.ruler.a, b: d.ruler.b },
 		symmetry: { ...g.symmetry, c: d.symmetry.c },
-		composition: { ...(g.composition ?? d.composition) }
+		composition: { ...(g.composition ?? d.composition) },
+		// (assistants stay where they were put)
+		...(g.assistants?.length ? { assistants: g.assistants.map((a) => ({ ...a })) } : {})
 	};
 }
 

@@ -58,3 +58,13 @@ describe('assistants', () => {
 		expect(readAssistants(undefined)).toEqual([]);
 	});
 });
+
+describe('assistants and re-centring', () => {
+	it('stay where they were put', async () => {
+		const { centredGuides, defaultGuides } = await import('./guides');
+		const { newAssistant } = await import('./assistants');
+		const g = { ...defaultGuides(400, 300), assistants: [newAssistant('ellipse', 400, 300)] };
+		g.assistants[0].x = 10;
+		expect(centredGuides(g, 800, 600).assistants?.[0].x).toBe(10);
+	});
+});

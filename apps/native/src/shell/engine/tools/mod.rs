@@ -2474,7 +2474,7 @@ pub enum GuideHandle {
 }
 
 /// The guides' points that can be moved, for those that are on.
-pub fn guide_handles(g: &guides::Guides) -> Vec<(GuideHandle, guides::Pt)> {
+pub fn guide_handles(g: &guides::Guides, zoom: f32) -> Vec<(GuideHandle, guides::Pt)> {
     let mut out = Vec::new();
     for (i, p) in g
         .perspective
@@ -2493,14 +2493,16 @@ pub fn guide_handles(g: &guides::Guides) -> Vec<(GuideHandle, guides::Pt)> {
         out.push((GuideHandle::Centre, g.symmetry.c));
     }
     for (i, a) in g.assistants.iter().enumerate() {
-        let (c, r, ry) = assistants::handles(a, 60.0);
-        out.push((GuideHandle::Assistant(i, 0), c));
+        // (the size handles first: on a small ellipse they're near its centre; a line's turn
+        // handle 60 screen px out)
+        let (c, r, ry) = assistants::handles(a, 60.0 / zoom.max(1e-3));
         if let Some(r) = r {
             out.push((GuideHandle::Assistant(i, 1), r));
         }
         if let Some(ry) = ry {
             out.push((GuideHandle::Assistant(i, 2), ry));
         }
+        out.push((GuideHandle::Assistant(i, 0), c));
     }
     out
 }
@@ -2521,7 +2523,7 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
                 RULER_END_REACH
             } / s.view.zoom.max(1e-3);
             let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
-            let hit = guide_handles(&s.tooling.guides)
+            let hit = guide_handles(&s.tooling.guides, s.view.zoom)
                 .into_iter()
                 .filter(|(k, _)| move_all || matches!(k, GuideHandle::RulerA | GuideHandle::RulerB))
                 .find(|(_, q)| {
