@@ -218,3 +218,22 @@ describe('exporting by stage', () => {
 		expect(stageFile('/home/me/v1.2/film', 'Clean-up')).toBe('/home/me/v1.2/film_Clean-up');
 	});
 });
+
+describe('still formats', () => {
+	it('JPEG, WebP, TIFF and PDF are offered, each with its extension', async () => {
+		const { FORMATS } = await import('./exporting');
+		const by = (id: string) => FORMATS.find((f) => f.id === id)!;
+		expect([by('jpeg').ext, by('webp').ext, by('tiff').ext, by('pdf').ext]).toEqual([
+			'jpg',
+			'webp',
+			'tif',
+			'pdf'
+		]);
+		// JPEG and a PDF's pages are on white
+		expect(by('jpeg').alpha || by('pdf').alpha).toBe(false);
+		expect(by('webp').alpha && by('tiff').alpha).toBe(true);
+		expect(
+			FORMATS.filter((f) => ['jpeg', 'webp', 'tiff', 'pdf'].includes(f.id)).every((f) => !f.video)
+		).toBe(true);
+	});
+});

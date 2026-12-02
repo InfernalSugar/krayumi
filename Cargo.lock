@@ -2550,6 +2550,8 @@ name = "krayumi-export"
 version = "0.1.0"
 dependencies = [
  "gif",
+ "image",
+ "image-webp",
  "libc",
  "miniz_oxide 0.8.9",
  "png",

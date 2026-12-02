@@ -47,13 +47,17 @@ pub mod ops {
 }
 
 /// The formats offered, in the dialog's order.
-pub const FORMATS: [Format; 7] = [
+pub const FORMATS: [Format; 11] = [
     Format::Mp4,
     Format::Prores,
     Format::Webm,
     Format::Gif,
     Format::Apng,
     Format::Png,
+    Format::Jpeg,
+    Format::Webp,
+    Format::Tiff,
+    Format::Pdf,
     Format::Psd,
 ];
 
@@ -158,6 +162,10 @@ pub fn format_key(f: Format, files: Files) -> &'static str {
         (Format::Png, Files::PerLayer) => "layers",
         (Format::Png, _) => "png",
         (Format::Psd, _) => "psd",
+        (Format::Jpeg, _) => "jpeg",
+        (Format::Webp, _) => "webp",
+        (Format::Tiff, _) => "tiff",
+        (Format::Pdf, _) => "pdf",
     }
 }
 
@@ -171,6 +179,10 @@ pub fn format_of_key(k: &str) -> (Format, Files) {
         "layers" => (Format::Png, Files::PerLayer),
         // (the current app's PSD is a file a frame)
         "psd" => (Format::Psd, Files::PerFrame),
+        "jpeg" => (Format::Jpeg, Files::Usual),
+        "webp" => (Format::Webp, Files::Usual),
+        "tiff" => (Format::Tiff, Files::Usual),
+        "pdf" => (Format::Pdf, Files::Usual),
         _ => (Format::Mp4, Files::Usual),
     }
 }
@@ -268,7 +280,9 @@ impl ExportUi {
 
     /// The formats that keep transparency (the current app's `alpha`): not MP4.
     pub fn can_be_transparent(&self) -> bool {
-        self.format != Format::Mp4 && !(self.format == Format::Psd && self.files == Files::Usual)
+        // (JPEG and a PDF's pages are on white paper)
+        !matches!(self.format, Format::Mp4 | Format::Jpeg | Format::Pdf)
+            && !(self.format == Format::Psd && self.files == Files::Usual)
     }
 }
 
@@ -282,6 +296,10 @@ pub fn format_name(f: Format) -> &'static str {
         Format::Apng => "APNG",
         Format::Prores => "ProRes",
         Format::Psd => "PSD",
+        Format::Jpeg => "JPEG",
+        Format::Webp => "WebP",
+        Format::Tiff => "TIFF",
+        Format::Pdf => "PDF",
     }
 }
 
@@ -621,7 +639,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 };
                 let name = format!("{}.{}", file_stem(&stem), f.extension());
                 let label = match f {
-                    Format::Png => "PNG images".to_string(),
+                    f if f.is_sequence() => format!("{} images", format_name(f)),
                     _ => format!("{} file", format_name(f)),
                 };
                 e.exporter.asked = Some(dialog::ask(dialog::Ask {

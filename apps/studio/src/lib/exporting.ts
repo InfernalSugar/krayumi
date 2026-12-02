@@ -8,7 +8,19 @@
  */
 import { cameraOf, cutLength, showing, type Camera, type Cut, type Timeline } from './timeline';
 
-export type ExportFormat = 'mp4' | 'prores' | 'webm' | 'gif' | 'apng' | 'png' | 'psd' | 'layers';
+export type ExportFormat =
+	| 'mp4'
+	| 'prores'
+	| 'webm'
+	| 'gif'
+	| 'apng'
+	| 'png'
+	| 'jpeg'
+	| 'webp'
+	| 'tiff'
+	| 'pdf'
+	| 'psd'
+	| 'layers';
 
 export const FORMATS: {
 	id: ExportFormat;
@@ -69,6 +81,38 @@ export const FORMATS: {
 		alpha: true,
 		video: false,
 		ext: 'png'
+	},
+	{
+		id: 'jpeg',
+		label: 'JPEG sequence',
+		note: 'A picture per frame, small files; on white',
+		alpha: false,
+		video: false,
+		ext: 'jpg'
+	},
+	{
+		id: 'webp',
+		label: 'WebP sequence',
+		note: 'A picture per frame, lossless; keeps transparency',
+		alpha: true,
+		video: false,
+		ext: 'webp'
+	},
+	{
+		id: 'tiff',
+		label: 'TIFF sequence',
+		note: 'A picture per frame, for print and editing; keeps transparency',
+		alpha: true,
+		video: false,
+		ext: 'tif'
+	},
+	{
+		id: 'pdf',
+		label: 'PDF',
+		note: 'One document, a page a drawing (a comic, a storyboard)',
+		alpha: false,
+		video: false,
+		ext: 'pdf'
 	},
 	{
 		id: 'psd',

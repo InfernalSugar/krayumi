@@ -496,11 +496,13 @@ fn failed(f: &mut Frame, m: &str, actions: &mut Vec<Action>) {
 }
 
 /// The dialog's kinds of format, and the formats of each.
-const GROUPS: [(&str, &[Format]); 5] = [
+const GROUPS: [(&str, &[Format]); 7] = [
     ("Video", &[Format::Mp4, Format::Prores, Format::Webm]),
     ("GIF", &[Format::Gif]),
     ("APNG", &[Format::Apng]),
     ("PNG", &[Format::Png]),
+    ("Pictures", &[Format::Jpeg, Format::Webp, Format::Tiff]),
+    ("PDF", &[Format::Pdf]),
     ("PSD", &[Format::Psd]),
 ];
 
@@ -520,6 +522,10 @@ fn kinds(x: &crate::shell::engine::export::ExportUi) -> Vec<(&'static str, Forma
             ("Every frame", Format::Psd, Files::PerFrame),
             ("This frame", Format::Psd, Files::Usual),
         ],
+        Format::Jpeg | Format::Webp | Format::Tiff => [Format::Jpeg, Format::Webp, Format::Tiff]
+            .into_iter()
+            .map(|fm| (format_name(fm), fm, Files::Usual))
+            .collect(),
         f => vec![(format_name(f), f, Files::Usual)],
     }
 }
@@ -571,6 +577,8 @@ mod tests {
             ("png layers", Format::Png, Files::PerLayer, None),
             ("psd each", Format::Psd, Files::PerFrame, None),
             ("psd one", Format::Psd, Files::Usual, None),
+            ("jpeg", Format::Jpeg, Files::Usual, None),
+            ("pdf", Format::Pdf, Files::Usual, None),
             ("no ffmpeg", Format::Gif, Files::Usual, Some(Vec::new())),
             (
                 "mp4 only",

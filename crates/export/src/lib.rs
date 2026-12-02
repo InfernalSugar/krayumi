@@ -31,6 +31,14 @@ pub enum Format {
     Webm,
     /// a Photoshop file of one frame, with its layers ([`psd`]; not written by [`Job`])
     Psd,
+    /// JPEG pictures (numbered, as PNG), opaque, at the quality's level
+    Jpeg,
+    /// WebP pictures (numbered, lossless, with transparency)
+    Webp,
+    /// TIFF pictures (numbered, RGBA, uncompressed: any app reads them)
+    Tiff,
+    /// one PDF with a page a frame (an animation's or a comic's pages as one document)
+    Pdf,
 }
 
 impl Format {
@@ -42,7 +50,278 @@ impl Format {
             Format::Prores => "mov",
             Format::Webm => "webm",
             Format::Psd => "psd",
+            Format::Jpeg => "jpg",
+            Format::Webp => "webp",
+            Format::Tiff => "tif",
+            Format::Pdf => "pdf",
         }
+    }
+
+    /// Written as a numbered picture a frame.
+    pub fn is_sequence(self) -> bool {
+        matches!(
+            self,
+            Format::Png | Format::Jpeg | Format::Webp | Format::Tiff
+        )
+    }
+}
+
+impl Quality {
+    /// JPEG's quality (1–100) at this level.
+    fn jpeg(self) -> u8 {
+        match self {
+            Quality::Best => 95,
+            Quality::Good => 88,
+            Quality::Small => 75,
+        }
+    }
+}
+
+/// A picture (straight RGBA8, `w`×`h`) as `format`'s file bytes: JPEG (opaque), WebP
+/// (lossless) or TIFF. PNG and the others are written elsewhere.
+pub fn encode_still(
+    format: Format,
+    rgba: &[u8],
+    w: u32,
+    h: u32,
+    quality: Quality,
+) -> Result<Vec<u8>, String> {
+    if rgba.len() != (w * h * 4) as usize {
+        return Err(format!("a picture of {} bytes for {w}×{h}", rgba.len()));
+    }
+    match format {
+        Format::Jpeg => {
+            if w > 65535 || h > 65535 {
+                return Err("too big for a JPEG".into());
+            }
+            let rgb: Vec<u8> = over_white(rgba)
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0], p[1], p[2]])
+                .collect();
+            let mut out = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.jpeg())
+                .encode(&rgb, w, h, image::ExtendedColorType::Rgb8)
+                .map_err(|e| e.to_string())?;
+            Ok(out)
+        }
+        Format::Webp => {
+            if w > 16383 || h > 16383 {
+                return Err("too big for a WebP".into());
+            }
+            let mut out = Vec::new();
+            image_webp::WebPEncoder::new(&mut out)
+                .encode(rgba, w, h, image_webp::ColorType::Rgba8)
+                .map_err(|e| e.to_string())?;
+            Ok(out)
+        }
+        Format::Tiff => Ok(tiff_rgba(rgba, w, h)),
+        _ => Err(format!("{format:?} isn't written as a still")),
+    }
+}
+
+/// A baseline TIFF: one strip of straight RGBA8, uncompressed, unassociated alpha.
+fn tiff_rgba(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
+    let entries: u16 = 11;
+    let ifd = 8u32;
+    let after = ifd + 2 + entries as u32 * 12 + 4;
+    let bits_at = after;
+    let res_at = bits_at + 8;
+    let data_at = res_at + 8;
+    let mut out = Vec::with_capacity(data_at as usize + rgba.len());
+    out.extend_from_slice(b"II*\0");
+    out.extend_from_slice(&ifd.to_le_bytes());
+    out.extend_from_slice(&entries.to_le_bytes());
+    let mut entry = |tag: u16, kind: u16, count: u32, value: u32| {
+        out.extend_from_slice(&tag.to_le_bytes());
+        out.extend_from_slice(&kind.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&value.to_le_bytes());
+    };
+    const SHORT: u16 = 3;
+    const LONG: u16 = 4;
+    const RATIONAL: u16 = 5;
+    entry(256, LONG, 1, w); // width
+    entry(257, LONG, 1, h); // height
+    entry(258, SHORT, 4, bits_at); // bits per sample: 8, 8, 8, 8
+    entry(259, SHORT, 1, 1); // no compression
+    entry(262, SHORT, 1, 2); // RGB
+    entry(273, LONG, 1, data_at); // where the strip is
+    entry(277, SHORT, 1, 4); // samples per pixel
+    entry(278, LONG, 1, h); // rows per strip
+    entry(279, LONG, 1, rgba.len() as u32); // the strip's bytes
+    entry(282, RATIONAL, 1, res_at); // 72 per inch
+    entry(338, SHORT, 1, 2); // extra sample: unassociated alpha
+    out.extend_from_slice(&0u32.to_le_bytes()); // no next directory
+    for _ in 0..4 {
+        out.extend_from_slice(&8u16.to_le_bytes());
+    }
+    out.extend_from_slice(&72u32.to_le_bytes());
+    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(rgba);
+    out
+}
+
+/// A PDF with a page a picture (each straight RGBA8, `w`×`h`; a page `w`×`h` px at 96 per
+/// inch): the colour deflated, transparency as a soft mask over white paper.
+pub struct PdfPages {
+    w: u32,
+    h: u32,
+    /// each page's picture: deflated RGB, and deflated alpha if any of it is see-through
+    pages: Vec<(Vec<u8>, Option<Vec<u8>>)>,
+}
+
+impl PdfPages {
+    pub fn new(w: u32, h: u32) -> PdfPages {
+        PdfPages {
+            w,
+            h,
+            pages: Vec::new(),
+        }
+    }
+
+    pub fn add(&mut self, rgba: &[u8]) {
+        let rgb: Vec<u8> = rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[1], p[2]])
+            .collect();
+        let alpha: Vec<u8> = rgba.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
+        let opaque = alpha.iter().all(|&a| a == 255);
+        let z = |b: &[u8]| miniz_oxide::deflate::compress_to_vec_zlib(b, 6);
+        self.pages.push((z(&rgb), (!opaque).then(|| z(&alpha))));
+    }
+
+    /// How many pages so far.
+    pub fn len(&self) -> usize {
+        self.pages.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pages.is_empty()
+    }
+
+    /// The document's bytes.
+    pub fn finish(&self, meta: &[(String, String)]) -> Vec<u8> {
+        let mut out: Vec<u8> = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n".to_vec();
+        let mut offsets: Vec<usize> = Vec::new();
+        // objects: 1 catalog, 2 pages, 3 info; then a page's: page, contents, image, mask
+        let n = self.pages.len();
+        let page_id = |i: usize| 4 + i * 4;
+        let (pw, ph) = (self.w as f64 * 0.75, self.h as f64 * 0.75);
+        let obj = |out: &mut Vec<u8>, offsets: &mut Vec<usize>, id: usize, body: &[u8]| {
+            if offsets.len() < id {
+                offsets.resize(id, 0);
+            }
+            offsets[id - 1] = out.len();
+            out.extend_from_slice(format!("{id} 0 obj\n").as_bytes());
+            out.extend_from_slice(body);
+            out.extend_from_slice(b"\nendobj\n");
+        };
+        obj(
+            &mut out,
+            &mut offsets,
+            1,
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+        );
+        let kids: Vec<String> = (0..n).map(|i| format!("{} 0 R", page_id(i))).collect();
+        obj(
+            &mut out,
+            &mut offsets,
+            2,
+            format!("<< /Type /Pages /Kids [{}] /Count {n} >>", kids.join(" ")).as_bytes(),
+        );
+        // (text as PDF strings: plain ASCII, brackets and backslashes escaped)
+        let text = |s: &str| -> String {
+            s.chars()
+                .filter(|c| (' '..='~').contains(c))
+                .flat_map(|c| match c {
+                    '(' | ')' | '\\' => vec!['\\', c],
+                    c => vec![c],
+                })
+                .collect()
+        };
+        let mut info = String::from("<< /Producer (Krayumi)");
+        for (k, v) in meta {
+            let key = match k.as_str() {
+                "Author" => "Author",
+                "Title" => "Title",
+                "Copyright" => "Subject",
+                _ => continue,
+            };
+            info.push_str(&format!(" /{key} ({})", text(v)));
+        }
+        info.push_str(" >>");
+        obj(&mut out, &mut offsets, 3, info.as_bytes());
+        for (i, (rgb, alpha)) in self.pages.iter().enumerate() {
+            let p = page_id(i);
+            let (contents, image, mask) = (p + 1, p + 2, p + 3);
+            obj(
+                &mut out,
+                &mut offsets,
+                p,
+                format!(
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw:.2} {ph:.2}] /Contents {contents} 0 R /Resources << /XObject << /Im {image} 0 R >> >> >>"
+                )
+                .as_bytes(),
+            );
+            // white paper, then the picture over it
+            let draw =
+                format!("1 1 1 rg 0 0 {pw:.2} {ph:.2} re f q {pw:.2} 0 0 {ph:.2} 0 0 cm /Im Do Q");
+            obj(
+                &mut out,
+                &mut offsets,
+                contents,
+                format!("<< /Length {} >>\nstream\n{draw}\nendstream", draw.len()).as_bytes(),
+            );
+            let smask = if alpha.is_some() {
+                format!(" /SMask {mask} 0 R")
+            } else {
+                String::new()
+            };
+            let mut body = format!(
+                "<< /Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length {}{smask} >>\nstream\n",
+                self.w,
+                self.h,
+                rgb.len()
+            )
+            .into_bytes();
+            body.extend_from_slice(rgb);
+            body.extend_from_slice(b"\nendstream");
+            obj(&mut out, &mut offsets, image, &body);
+            let mbody = match alpha {
+                Some(a) => {
+                    let mut b = format!(
+                        "<< /Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length {} >>\nstream\n",
+                        self.w,
+                        self.h,
+                        a.len()
+                    )
+                    .into_bytes();
+                    b.extend_from_slice(a);
+                    b.extend_from_slice(b"\nendstream");
+                    b
+                }
+                // (an unused object keeps the numbering even)
+                None => b"null".to_vec(),
+            };
+            obj(&mut out, &mut offsets, mask, &mbody);
+        }
+        let xref = out.len();
+        let count = offsets.len() + 1;
+        out.extend_from_slice(format!("xref\n0 {count}\n0000000000 65535 f \n").as_bytes());
+        for o in &offsets {
+            out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {count} /Root 1 0 R /Info 3 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+            )
+            .as_bytes(),
+        );
+        out
     }
 }
 
@@ -183,6 +462,15 @@ enum Writer {
         child: Child,
         stdin: Option<ChildStdin>,
     },
+    /// numbered JPEG, WebP or TIFF pictures
+    Still {
+        stem: PathBuf,
+        digits: usize,
+        n: u32,
+        written: Vec<PathBuf>,
+    },
+    /// a PDF's pages so far
+    Pdf { pages: PdfPages },
 }
 
 pub struct Job {
@@ -473,6 +761,19 @@ impl Job {
                     written: Vec::new(),
                 }
             }
+            Format::Jpeg | Format::Webp | Format::Tiff => {
+                let stem = path.with_extension("");
+                let digits = spec.total.max(spec.frames).to_string().len().max(4);
+                Writer::Still {
+                    stem,
+                    digits,
+                    n: 0,
+                    written: Vec::new(),
+                }
+            }
+            Format::Pdf => Writer::Pdf {
+                pages: PdfPages::new(spec.width, spec.height),
+            },
             Format::Gif => {
                 let mut enc =
                     gif::Encoder::new(file()?, spec.width as u16, spec.height as u16, &[])
@@ -619,6 +920,29 @@ impl Job {
                     .map_err(|e| e.to_string())?;
                 enc.write_all(rgba).map_err(|e| e.to_string())?;
             }
+            Writer::Still {
+                stem,
+                digits,
+                n,
+                written,
+            } => {
+                let bytes = encode_still(self.spec.format, rgba, w, h, self.spec.quality)?;
+                let ext = self.spec.format.extension();
+                for _ in 0..repeat {
+                    *n += 1;
+                    let name = format!(
+                        "{}_{:0width$}.{ext}",
+                        stem.file_name().unwrap_or_default().to_string_lossy(),
+                        n,
+                        width = *digits
+                    );
+                    let p = stem.with_file_name(name);
+                    std::fs::write(&p, &bytes).map_err(|e| e.to_string())?;
+                    written.push(p);
+                }
+            }
+            // (a page a drawing: a held frame is one page)
+            Writer::Pdf { pages } => pages.add(rgba),
             Writer::Video { child, stdin } => {
                 let pipe = stdin.as_mut().ok_or("ffmpeg stopped")?;
                 for _ in 0..repeat {
@@ -654,10 +978,15 @@ impl Job {
             return Err(format!("{} of {} frames came", self.sent, self.spec.frames));
         }
         match self.writer {
-            Writer::Png { written, .. } => Ok(written
+            Writer::Png { written, .. } | Writer::Still { written, .. } => Ok(written
                 .first()
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_default()),
+            Writer::Pdf { pages } => {
+                std::fs::write(&self.path, pages.finish(&self.spec.meta))
+                    .map_err(|e| e.to_string())?;
+                Ok(self.path.to_string_lossy().into_owned())
+            }
             Writer::Gif { enc, .. } => {
                 enc.into_inner()
                     .map_err(|e| e.to_string())?
@@ -689,11 +1018,13 @@ impl Job {
             let _ = std::fs::remove_file(wav);
         }
         match self.writer {
-            Writer::Png { written, .. } => {
+            Writer::Png { written, .. } | Writer::Still { written, .. } => {
                 for p in written {
                     let _ = std::fs::remove_file(p);
                 }
             }
+            // (nothing written until the end)
+            Writer::Pdf { .. } => {}
             Writer::Video { mut child, stdin } => {
                 drop(stdin);
                 let _ = child.kill();
@@ -1179,5 +1510,133 @@ mod tests {
         assert_eq!(over_white(&[0, 0, 0, 0]), [255, 255, 255, 255]);
         assert_eq!(over_white(&[0, 0, 0, 255]), [0, 0, 0, 255]);
         assert_eq!(over_white(&[0, 0, 0, 128])[0], 127);
+    }
+}
+
+#[cfg(test)]
+mod still_tests {
+    use super::*;
+
+    /// A 40 × 30 picture: a red half and a see-through half.
+    fn picture() -> Vec<u8> {
+        (0..40 * 30)
+            .flat_map(|i| {
+                if i % 40 < 20 {
+                    [200, 20, 20, 255]
+                } else {
+                    [0, 0, 255, 0]
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn jpeg_webp_and_tiff_read_back() {
+        let px = picture();
+        let jpg = encode_still(Format::Jpeg, &px, 40, 30, Quality::Best).unwrap();
+        assert_eq!(&jpg[..2], &[0xFF, 0xD8]);
+        let webp = encode_still(Format::Webp, &px, 40, 30, Quality::Best).unwrap();
+        assert_eq!(&webp[..4], b"RIFF");
+        assert_eq!(&webp[8..12], b"WEBP");
+        let tif = encode_still(Format::Tiff, &px, 40, 30, Quality::Best).unwrap();
+        assert_eq!(&tif[..4], b"II*\0");
+        // the pixels at the end, as given
+        assert_eq!(&tif[tif.len() - px.len()..], &px[..]);
+        assert!(encode_still(Format::Png, &px, 40, 30, Quality::Best).is_err());
+        assert!(encode_still(Format::Jpeg, &px[..8], 40, 30, Quality::Best).is_err());
+        // smaller files at lower quality
+        let small = encode_still(Format::Jpeg, &px, 40, 30, Quality::Small).unwrap();
+        assert!(small.len() <= jpg.len());
+    }
+
+    #[test]
+    fn a_pdf_has_a_page_a_picture() {
+        let mut pdf = PdfPages::new(40, 30);
+        pdf.add(&picture());
+        pdf.add(&vec![255; 40 * 30 * 4]);
+        assert_eq!(pdf.len(), 2);
+        let bytes = pdf.finish(&[("Author".into(), "Ana (me)".into())]);
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.starts_with("%PDF-1.4"));
+        assert!(text.contains("/Count 2"));
+        assert!(text.contains("/MediaBox [0 0 30.00 22.50]"));
+        assert!(text.contains("/Author (Ana \\(me\\))"));
+        // the first page has a soft mask (see-through), the second doesn't
+        assert_eq!(text.matches("/SMask").count(), 1);
+        // every object the cross-reference names starts where it says (in bytes)
+        let find = |needle: &[u8]| bytes.windows(needle.len()).rposition(|w| w == needle);
+        // ("\nxref": not the "xref" in "startxref")
+        let xref = find(b"\nxref\n").unwrap() + 1;
+        let sx = find(b"startxref\n").unwrap() + 10;
+        let start: usize = String::from_utf8_lossy(&bytes[sx..])
+            .lines()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(start, xref);
+        let table = String::from_utf8_lossy(&bytes[xref..]).into_owned();
+        for (i, line) in table.lines().skip(3).take(11).enumerate() {
+            let at: usize = line[..10].parse().unwrap();
+            assert!(
+                bytes[at..].starts_with(format!("{} 0 obj", i + 1).as_bytes()),
+                "object {}",
+                i + 1
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod job_still_tests {
+    use super::*;
+
+    fn spec(format: Format, path: &Path, frames: u32) -> Spec {
+        Spec {
+            format,
+            path: path.to_string_lossy().into_owned(),
+            width: 8,
+            height: 6,
+            input: None,
+            fps: 12,
+            transparent: true,
+            frames,
+            total: frames,
+            once: false,
+            audio: None,
+            quality: Quality::Good,
+            meta: Vec::new(),
+            lean: false,
+            yuv: false,
+            background: false,
+        }
+    }
+
+    #[test]
+    fn jobs_write_numbered_pictures_and_a_pdf_of_pages() {
+        let dir = std::env::temp_dir().join(format!("krayumi-still-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let px = vec![128u8; 8 * 6 * 4];
+        for f in [Format::Jpeg, Format::Webp, Format::Tiff] {
+            let mut job = Job::begin(spec(f, &dir.join("shot.png"), 2)).unwrap();
+            job.frame(&px, 1).unwrap();
+            job.frame(&px, 2).unwrap();
+            let first = job.end().unwrap();
+            assert!(
+                first.ends_with(&format!("shot_0001.{}", f.extension())),
+                "{first}"
+            );
+            assert!(dir.join(format!("shot_0003.{}", f.extension())).exists());
+        }
+        // a PDF: one file, a page a drawing (held frames once)
+        let mut job = Job::begin(spec(Format::Pdf, &dir.join("comic.png"), 3)).unwrap();
+        for _ in 0..3 {
+            job.frame(&px, 2).unwrap();
+        }
+        let path = job.end().unwrap();
+        assert!(path.ends_with("comic.pdf"));
+        let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+        assert!(text.contains("/Count 3"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
