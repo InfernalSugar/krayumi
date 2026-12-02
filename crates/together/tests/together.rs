@@ -1894,3 +1894,39 @@ fn shares_colorize_masks_by_shared_layers_keeping_unshared_ones() {
     // an app that sends none leaves mine
     assert_eq!(back(None), local.colorize);
 }
+
+#[test]
+fn layer_styles_carry_their_inner_effects_only_while_one_is_on() {
+    use krayumi_together::{LayerStyle, same_style};
+    let base = json!({"stroke": {"on": true, "size": 4}});
+    // inner effects all off: none kept (the style reads as it always has)
+    let mut off = base.clone();
+    off["bevel"] = json!({"on": false, "size": 9});
+    let s = LayerStyle::read(&off).unwrap();
+    assert!(s.inner.is_none());
+    assert!(s.to_json().get("bevel").is_none());
+    // one on: every inner effect kept, each field checked
+    let mut on = base.clone();
+    on["colourOverlay"] = json!({"on": true, "colour": "#00FF00", "opacity": 3});
+    on["patternOverlay"] = json!({"kind": "zigzag", "scale": 1});
+    let s = LayerStyle::read(&on).unwrap();
+    let j = s.to_json();
+    assert_eq!(
+        j["colourOverlay"],
+        json!({"on": true, "colour": "#00ff00", "opacity": 1})
+    );
+    assert_eq!(
+        j["patternOverlay"],
+        json!({"on": false, "kind": "dots", "scale": 2, "colour": "#000000", "opacity": 0.5})
+    );
+    assert_eq!(j["bevel"]["on"], false);
+    // read back: the same; not the same as without them
+    let back = LayerStyle::read(&j).unwrap();
+    assert!(same_style(Some(&back), Some(&s)));
+    let plain = LayerStyle::read(&base).unwrap();
+    assert!(!same_style(Some(&plain), Some(&s)));
+    assert!(same_style(
+        Some(&plain),
+        Some(&LayerStyle::read(&off).unwrap())
+    ));
+}

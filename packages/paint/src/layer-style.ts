@@ -1,7 +1,10 @@
 /**
  * Layer styles: an outline (stroke), drop shadow and outer glow drawn around a
- * layer's paint by the engine (crates/brush/src/style.rs), editable any time.
- * Each effect keeps its settings while it's off.
+ * layer's paint, and the effects inside it (inner shadow, inner glow, bevel and
+ * emboss, satin, colour / gradient / pattern overlay), by the engine
+ * (crates/brush/src/style.rs), editable any time. Each effect keeps its settings while
+ * it's off. The inner effects are kept only while one of them is on (a style without
+ * them reads as it always has).
  */
 
 export type StrokePosition = 'outside' | 'inside' | 'centre';
@@ -35,7 +38,143 @@ export interface LayerStyle {
 		size: number;
 		opacity: number;
 	};
+	innerShadow?: InnerEffect;
+	innerGlow?: InnerEffect;
+	bevel?: InnerEffect;
+	satin?: InnerEffect;
+	colourOverlay?: InnerEffect;
+	gradientOverlay?: InnerEffect;
+	patternOverlay?: InnerEffect;
 }
+
+/** An inner effect's settings, as `INNER` lists them. */
+export type InnerEffect = Record<string, boolean | number | string>;
+
+/** A field of an inner effect: on, a colour, a number (range, default), an angle, a kind. */
+type Field =
+	| ['on']
+	| ['colour', string]
+	| ['num', number, number, number]
+	| ['angle', number]
+	| ['kind', string[]];
+
+/** The effects inside the paint, their fields in order (as the engine reads them). */
+export const INNER: [keyof LayerStyle, string, [string, Field][]][] = [
+	[
+		'innerShadow',
+		'Inner shadow',
+		[
+			['on', ['on']],
+			['colour', ['colour', '#000000']],
+			['opacity', ['num', 0, 1, 0.5]],
+			['angle', ['angle', 120]],
+			['distance', ['num', 0, 200, 5]],
+			['blur', ['num', 0, 100, 5]]
+		]
+	],
+	[
+		'innerGlow',
+		'Inner glow',
+		[
+			['on', ['on']],
+			['colour', ['colour', '#ffed87']],
+			['size', ['num', 1, 100, 10]],
+			['opacity', ['num', 0, 1, 0.75]]
+		]
+	],
+	[
+		'bevel',
+		'Bevel and emboss',
+		[
+			['on', ['on']],
+			['size', ['num', 1, 50, 6]],
+			['angle', ['angle', 120]],
+			['opacity', ['num', 0, 1, 0.75]],
+			['depth', ['num', 0.1, 5, 1]]
+		]
+	],
+	[
+		'satin',
+		'Satin',
+		[
+			['on', ['on']],
+			['colour', ['colour', '#000000']],
+			['opacity', ['num', 0, 1, 0.5]],
+			['angle', ['angle', 19]],
+			['distance', ['num', 0, 100, 11]],
+			['size', ['num', 0, 100, 14]]
+		]
+	],
+	[
+		'colourOverlay',
+		'Colour overlay',
+		[
+			['on', ['on']],
+			['colour', ['colour', '#ff0000']],
+			['opacity', ['num', 0, 1, 1]]
+		]
+	],
+	[
+		'gradientOverlay',
+		'Gradient overlay',
+		[
+			['on', ['on']],
+			['from', ['colour', '#000000']],
+			['to', ['colour', '#ffffff']],
+			['angle', ['angle', 90]],
+			['opacity', ['num', 0, 1, 1]]
+		]
+	],
+	[
+		'patternOverlay',
+		'Pattern overlay',
+		[
+			['on', ['on']],
+			['kind', ['kind', ['dots', 'stripes', 'checks', 'grid']]],
+			['scale', ['num', 2, 200, 12]],
+			['colour', ['colour', '#000000']],
+			['opacity', ['num', 0, 1, 0.5]]
+		]
+	]
+];
+
+/** An inner effect as it starts (off). */
+export function innerDefault(key: keyof LayerStyle): InnerEffect {
+	const fields = INNER.find((e) => e[0] === key)?.[2] ?? [];
+	return Object.fromEntries(
+		fields.map(([name, f]) => [
+			name,
+			f[0] === 'on' ? false : f[0] === 'num' ? f[3] : f[0] === 'kind' ? f[1][0] : f[1]
+		])
+	);
+}
+
+/** An inner effect from anywhere, each field checked (missing ones as they start). */
+function readInner(key: keyof LayerStyle, v: unknown): InnerEffect {
+	const o = part(v);
+	const fields = INNER.find((e) => e[0] === key)?.[2] ?? [];
+	return Object.fromEntries(
+		fields.map(([name, f]) => {
+			const x = o[name];
+			switch (f[0]) {
+				case 'on':
+					return [name, x === true];
+				case 'colour':
+					return [name, colour(x, f[1])];
+				case 'num':
+					return [name, num(x, f[1], f[2], f[3])];
+				case 'angle':
+					return [name, ((num(x, -1e6, 1e6, f[1]) % 360) + 360) % 360 || 0];
+				case 'kind':
+					return [name, typeof x === 'string' && f[1].includes(x) ? x : f[1][0]];
+			}
+		})
+	);
+}
+
+/** Any inner effect on. */
+export const hasInner = (s: LayerStyle | null | undefined) =>
+	!!s && INNER.some(([k]) => (s[k] as InnerEffect | undefined)?.on === true);
 
 /** What a layer starts with (all off); the engine's default too. */
 export const NO_STYLE: LayerStyle = {
@@ -48,7 +187,7 @@ const POSITIONS: StrokePosition[] = ['outside', 'inside', 'centre'];
 
 /** Any effect on. */
 export const hasStyle = (s: LayerStyle | null | undefined) =>
-	!!s && (s.stroke.on || s.shadow.on || s.glow.on);
+	!!s && (s.stroke.on || s.shadow.on || s.glow.on || hasInner(s));
 
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
@@ -71,8 +210,23 @@ export function styleNumbers(s: LayerStyle | null | undefined): Float32Array {
 		+g.on,
 		...rgb(g.colour),
 		g.size,
-		g.opacity
+		g.opacity,
+		...(hasInner(s) ? innerNumbers(s) : [])
 	]);
+}
+
+/** The inner effects' numbers, in the engine's order. */
+function innerNumbers(s: LayerStyle): number[] {
+	return INNER.flatMap(([key, , fields]) => {
+		const e = (s[key] as InnerEffect | undefined) ?? innerDefault(key);
+		return fields.flatMap(([name, f]) => {
+			const v = e[name];
+			if (f[0] === 'on') return [v === true ? 1 : 0];
+			if (f[0] === 'colour') return rgb(String(v));
+			if (f[0] === 'kind') return [Math.max(0, f[1].indexOf(String(v)))];
+			return [Number(v)];
+		});
+	});
 }
 
 const num = (v: unknown, lo: number, hi: number, dflt: number) =>
@@ -116,6 +270,10 @@ export function readStyle(v: unknown): LayerStyle | null {
 			opacity: num(g.opacity, 0, 1, n.glow.opacity)
 		}
 	};
+	// the inner effects, while one of them is on
+	const inner = INNER.map(([key]) => [key, readInner(key, o[key])] as const);
+	if (inner.some(([, e]) => e.on === true))
+		for (const [key, e] of inner) Object.assign(s, { [key]: e });
 	return sameStyle(s, null) ? null : s;
 }
 
@@ -139,6 +297,21 @@ export function sameStyle(a: LayerStyle | null | undefined, b: LayerStyle | null
 		x.glow.on === y.glow.on &&
 		x.glow.colour === y.glow.colour &&
 		close(x.glow.size, y.glow.size) &&
-		close(x.glow.opacity, y.glow.opacity)
+		close(x.glow.opacity, y.glow.opacity) &&
+		sameInner(x, y)
 	);
+}
+
+/** The same inner effects (none on, either way, counts as the same). */
+function sameInner(x: LayerStyle, y: LayerStyle) {
+	if (!hasInner(x) && !hasInner(y)) return true;
+	return INNER.every(([key, , fields]) => {
+		const a = (x[key] as InnerEffect | undefined) ?? innerDefault(key);
+		const b = (y[key] as InnerEffect | undefined) ?? innerDefault(key);
+		return fields.every(([name]) =>
+			typeof a[name] === 'number'
+				? Math.abs(Number(a[name]) - Number(b[name])) < 1e-3
+				: a[name] === b[name]
+		);
+	});
 }

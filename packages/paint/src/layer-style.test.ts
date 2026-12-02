@@ -69,3 +69,35 @@ describe('layer styles', () => {
 		expect(sameStyle(outline, moved)).toBe(false);
 	});
 });
+
+describe('inner effects', () => {
+	it('are kept only while one is on, each field checked', async () => {
+		const { readStyle, styleNumbers, hasInner, sameStyle, NO_STYLE } =
+			await import('./layer-style');
+		expect(readStyle({ ...NO_STYLE, bevel: { on: false, size: 9 } })).toBeNull();
+		const s = readStyle({
+			...NO_STYLE,
+			colourOverlay: { on: true, colour: '#00FF00', opacity: 3 },
+			patternOverlay: { kind: 'zigzag', scale: 1 }
+		})!;
+		expect(hasInner(s)).toBe(true);
+		expect(s.colourOverlay).toEqual({ on: true, colour: '#00ff00', opacity: 1 });
+		expect(s.patternOverlay).toEqual({
+			on: false,
+			kind: 'dots',
+			scale: 2,
+			colour: '#000000',
+			opacity: 0.5
+		});
+		expect(s.bevel?.on).toBe(false);
+		// the engine reads 69 numbers with them, 21 without
+		expect(styleNumbers(s)).toHaveLength(69);
+		expect(styleNumbers({ ...NO_STYLE, stroke: { ...NO_STYLE.stroke, on: true } })).toHaveLength(
+			21
+		);
+		// the colour overlay's numbers: on, r, g, b, opacity (after 21 + 8 + 6 + 5 + 8)
+		expect([...styleNumbers(s).slice(48, 53)]).toEqual([1, 0, 1, 0, 1]);
+		expect(sameStyle(s, { ...s })).toBe(true);
+		expect(sameStyle(s, NO_STYLE)).toBe(false);
+	});
+});

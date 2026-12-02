@@ -50,7 +50,15 @@
 
 <script lang="ts">
 	import type { BlendMode, CanvasStatus, GroupInfo, LayerInfo } from './PaintCanvas.svelte';
-	import { NO_STYLE, type LayerStyle, type StrokePosition } from './layer-style';
+	import {
+		INNER,
+		NO_STYLE,
+		hasInner,
+		innerDefault,
+		type InnerEffect,
+		type LayerStyle,
+		type StrokePosition
+	} from './layer-style';
 	import { BLEND_GROUPS, BLENDS } from './blend-modes';
 
 	let {
@@ -115,6 +123,27 @@
 	}
 	function previewStyle<K extends keyof LayerStyle>(k: K, patch: Partial<LayerStyle[K]>) {
 		if (active) controls?.previewLayer(active.id, { style: restyle(k, patch) });
+	}
+	/** an inner effect's settings (as they start, if it was never set) */
+	const innerOf = (k: keyof LayerStyle): InnerEffect =>
+		(look[k] as InnerEffect | undefined) ?? innerDefault(k);
+	/** the active layer's style with an inner effect changed */
+	function reinner(k: keyof LayerStyle, patch: InnerEffect): LayerStyle {
+		return { ...look, [k]: { ...innerOf(k), ...patch } };
+	}
+	function setInner(k: keyof LayerStyle, patch: InnerEffect) {
+		if (active) controls?.setLayer(active.id, { style: reinner(k, patch) });
+	}
+	function previewInner(k: keyof LayerStyle, patch: InnerEffect) {
+		if (active) controls?.previewLayer(active.id, { style: reinner(k, patch) });
+	}
+	/** how an inner effect's number shows: its name, range on the slider and unit */
+	function innerSlider(name: string, lo: number, hi: number) {
+		if (name === 'opacity') return { label: 'Opacity', min: 0, max: 100, k: 100, unit: '%' };
+		if (name === 'depth') return { label: 'Depth', min: 10, max: 500, k: 100, unit: '%' };
+		if (name === 'scale') return { label: 'Scale', min: lo, max: hi, k: 1, unit: ' px' };
+		const label = name[0].toUpperCase() + name.slice(1);
+		return { label, min: lo, max: hi, k: 1, unit: ' px' };
 	}
 	const POSITIONS: { id: StrokePosition; label: string }[] = [
 		{ id: 'outside', label: 'Outside' },
@@ -684,7 +713,10 @@
 				<p class="mask-hint" role="status">Painting on the mask: black hides, white shows.</p>
 			{/if}
 			{#if !active.adjust}
-				<details class="style" open={look.stroke.on || look.shadow.on || look.glow.on}>
+				<details
+					class="style"
+					open={look.stroke.on || look.shadow.on || look.glow.on || hasInner(look)}
+				>
 					<summary>Layer style</summary>
 					<div class="effect">
 						<button
@@ -854,6 +886,74 @@
 							</label>
 						{/if}
 					</div>
+					{#each INNER as [key, label, fields] (key)}
+						{@const e = innerOf(key)}
+						<div class="effect">
+							<button
+								type="button"
+								class="chip"
+								aria-pressed={e.on === true}
+								onclick={() => setInner(key, { on: e.on !== true })}
+							>
+								{label}
+							</button>
+							{#if e.on === true}
+								{#each fields as [name, f] (name)}
+									{#if f[0] === 'colour'}
+										<label class="field">
+											<span>{name === 'from' ? 'From' : name === 'to' ? 'To' : 'Colour'}</span>
+											<input
+												type="color"
+												value={String(e[name])}
+												aria-label="{label} {name}"
+												oninput={(ev) => previewInner(key, { [name]: ev.currentTarget.value })}
+												onchange={() => controls?.commitLayer()}
+											/>
+										</label>
+									{:else if f[0] === 'kind'}
+										<label class="field">
+											<span>Pattern</span>
+											<select
+												value={String(e[name])}
+												aria-label="{label} kind"
+												onchange={(ev) => setInner(key, { [name]: ev.currentTarget.value })}
+											>
+												{#each f[1] as k (k)}
+													<option value={k}>{k[0].toUpperCase() + k.slice(1)}</option>
+												{/each}
+											</select>
+										</label>
+									{:else if f[0] === 'angle'}
+										<label class="field grow">
+											<span>Angle <b>{Math.round(Number(e[name]))}°</b></span>
+											<input
+												type="range"
+												min="0"
+												max="359"
+												value={Math.round(Number(e[name]))}
+												oninput={(ev) => previewInner(key, { [name]: +ev.currentTarget.value })}
+												onchange={() => controls?.commitLayer()}
+											/>
+										</label>
+									{:else if f[0] === 'num'}
+										{@const sl = innerSlider(name, f[1], f[2])}
+										<label class="field grow">
+											<span>{sl.label} <b>{Math.round(Number(e[name]) * sl.k)}{sl.unit}</b></span>
+											<input
+												type="range"
+												min={sl.min}
+												max={sl.max}
+												value={Math.round(Number(e[name]) * sl.k)}
+												oninput={(ev) =>
+													previewInner(key, { [name]: +ev.currentTarget.value / sl.k })}
+												onchange={() => controls?.commitLayer()}
+											/>
+										</label>
+									{/if}
+								{/each}
+							{/if}
+						</div>
+					{/each}
 				</details>
 			{/if}
 		</div>

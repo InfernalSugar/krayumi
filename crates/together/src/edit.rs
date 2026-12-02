@@ -109,6 +109,194 @@ pub struct LayerStyle {
     pub stroke: StyleStroke,
     pub shadow: StyleShadow,
     pub glow: StyleGlow,
+    /// the effects inside the paint (inner shadow, …), each cleaned as [`INNER`] says;
+    /// kept only while one of them is on
+    pub inner: Option<Map<String, Value>>,
+}
+
+/// A field of an inner effect (`layer-style.ts`'s `Field`).
+#[derive(Clone, Copy)]
+enum Field {
+    On,
+    Colour(&'static str),
+    Num(f64, f64, f64),
+    Angle(f64),
+    Kind(&'static [&'static str]),
+}
+
+/// The effects inside the paint and their fields, in order (`layer-style.ts`'s `INNER`).
+const INNER: [(&str, &[(&str, Field)]); 7] = [
+    (
+        "innerShadow",
+        &[
+            ("on", Field::On),
+            ("colour", Field::Colour("#000000")),
+            ("opacity", Field::Num(0.0, 1.0, 0.5)),
+            ("angle", Field::Angle(120.0)),
+            ("distance", Field::Num(0.0, 200.0, 5.0)),
+            ("blur", Field::Num(0.0, 100.0, 5.0)),
+        ],
+    ),
+    (
+        "innerGlow",
+        &[
+            ("on", Field::On),
+            ("colour", Field::Colour("#ffed87")),
+            ("size", Field::Num(1.0, 100.0, 10.0)),
+            ("opacity", Field::Num(0.0, 1.0, 0.75)),
+        ],
+    ),
+    (
+        "bevel",
+        &[
+            ("on", Field::On),
+            ("size", Field::Num(1.0, 50.0, 6.0)),
+            ("angle", Field::Angle(120.0)),
+            ("opacity", Field::Num(0.0, 1.0, 0.75)),
+            ("depth", Field::Num(0.1, 5.0, 1.0)),
+        ],
+    ),
+    (
+        "satin",
+        &[
+            ("on", Field::On),
+            ("colour", Field::Colour("#000000")),
+            ("opacity", Field::Num(0.0, 1.0, 0.5)),
+            ("angle", Field::Angle(19.0)),
+            ("distance", Field::Num(0.0, 100.0, 11.0)),
+            ("size", Field::Num(0.0, 100.0, 14.0)),
+        ],
+    ),
+    (
+        "colourOverlay",
+        &[
+            ("on", Field::On),
+            ("colour", Field::Colour("#ff0000")),
+            ("opacity", Field::Num(0.0, 1.0, 1.0)),
+        ],
+    ),
+    (
+        "gradientOverlay",
+        &[
+            ("on", Field::On),
+            ("from", Field::Colour("#000000")),
+            ("to", Field::Colour("#ffffff")),
+            ("angle", Field::Angle(90.0)),
+            ("opacity", Field::Num(0.0, 1.0, 1.0)),
+        ],
+    ),
+    (
+        "patternOverlay",
+        &[
+            ("on", Field::On),
+            ("kind", Field::Kind(&["dots", "stripes", "checks", "grid"])),
+            ("scale", Field::Num(2.0, 200.0, 12.0)),
+            ("colour", Field::Colour("#000000")),
+            ("opacity", Field::Num(0.0, 1.0, 0.5)),
+        ],
+    ),
+];
+
+/// A field's value from anywhere, checked (`readInner`).
+fn inner_field(v: Option<&Value>, f: Field) -> Value {
+    match f {
+        Field::On => (v == Some(&Value::Bool(true))).into(),
+        Field::Colour(d) => colour_or(v, d).into(),
+        Field::Num(lo, hi, d) => num(clamp_or(v, lo, hi, d)),
+        Field::Angle(d) => {
+            let a = ((clamp_or(v, -1e6, 1e6, d) % 360.0) + 360.0) % 360.0;
+            num(if a == 0.0 || a.is_nan() { 0.0 } else { a })
+        }
+        Field::Kind(kinds) => {
+            let k = v.and_then(Value::as_str).filter(|k| kinds.contains(k));
+            k.unwrap_or(kinds[0]).into()
+        }
+    }
+}
+
+/// The inner effects from a style object, cleaned; None when none of them is on.
+fn read_inner(o: &Map<String, Value>) -> Option<Map<String, Value>> {
+    let empty = Map::new();
+    let mut out = Map::new();
+    let mut any = false;
+    for (key, fields) in INNER {
+        let e = o.get(key).and_then(Value::as_object).unwrap_or(&empty);
+        let mut m = Map::new();
+        for &(name, f) in fields {
+            m.insert(name.into(), inner_field(e.get(name), f));
+        }
+        any |= m.get("on") == Some(&Value::Bool(true));
+        out.insert(key.into(), Value::Object(m));
+    }
+    any.then_some(out)
+}
+
+/// A style's inner effects as the numbers the paint engine reads after the stroke's,
+/// shadow's and glow's (`styleNumbers`): each field in [`INNER`]'s order, a colour as
+/// three 0–1 numbers, a kind as its place in the list. None when none of them is on.
+pub fn inner_numbers(style: &Value) -> Option<Vec<f32>> {
+    let inner = read_inner(style.as_object()?)?;
+    let mut out = Vec::new();
+    for (key, fields) in INNER {
+        let e = inner.get(key).and_then(Value::as_object)?;
+        for &(name, f) in fields {
+            let v = e.get(name)?;
+            match f {
+                Field::On => out.push(if v == &Value::Bool(true) { 1.0 } else { 0.0 }),
+                Field::Colour(_) => {
+                    let h = v.as_str()?;
+                    for i in [1, 3, 5] {
+                        out.push(u8::from_str_radix(h.get(i..i + 2)?, 16).ok()? as f32 / 255.0);
+                    }
+                }
+                Field::Kind(kinds) => out.push(
+                    kinds
+                        .iter()
+                        .position(|k| Some(*k) == v.as_str())
+                        .unwrap_or(0) as f32,
+                ),
+                Field::Num(..) | Field::Angle(_) => out.push(v.as_f64()? as f32),
+            }
+        }
+    }
+    Some(out)
+}
+
+/// The same inner effects (`sameInner`): none on either way counts as the same.
+fn same_inner(a: Option<&Map<String, Value>>, b: Option<&Map<String, Value>>) -> bool {
+    if a.is_none() && b.is_none() {
+        return true;
+    }
+    let empty = Map::new();
+    let start = read_inner_defaults();
+    let (a, b) = (a.unwrap_or(&start), b.unwrap_or(&start));
+    INNER.iter().all(|(key, fields)| {
+        let ea = a.get(*key).and_then(Value::as_object).unwrap_or(&empty);
+        let eb = b.get(*key).and_then(Value::as_object).unwrap_or(&empty);
+        fields
+            .iter()
+            .all(|(name, _)| match (ea.get(*name), eb.get(*name)) {
+                (Some(Value::Number(x)), Some(Value::Number(y))) => {
+                    (x.as_f64().unwrap_or(0.0) - y.as_f64().unwrap_or(0.0)).abs() < 1e-3
+                }
+                (x, y) => x == y,
+            })
+    })
+}
+
+/// Every inner effect as it starts (off).
+fn read_inner_defaults() -> Map<String, Value> {
+    let empty = Map::new();
+    INNER
+        .iter()
+        .map(|(key, fields)| {
+            let m: Map<String, Value> = fields
+                .iter()
+                .map(|&(name, f)| (name.to_string(), inner_field(empty.get(name), f)))
+                .collect();
+            (key.to_string(), Value::Object(m))
+        })
+        .collect()
 }
 
 impl Default for LayerStyle {
@@ -136,6 +324,7 @@ impl Default for LayerStyle {
                 size: 12.0,
                 opacity: 0.75,
             },
+            inner: None,
         }
     }
 }
@@ -200,6 +389,7 @@ impl LayerStyle {
                 size: clamp_or(g.get("size"), 1.0, 100.0, n.glow.size),
                 opacity: clamp_or(g.get("opacity"), 0.0, 1.0, n.glow.opacity),
             },
+            inner: read_inner(o),
         };
         if same_style(Some(&s), None) {
             None
@@ -210,7 +400,7 @@ impl LayerStyle {
 
     pub fn to_json(&self) -> Value {
         let (k, d, g) = (&self.stroke, &self.shadow, &self.glow);
-        js::object(vec![
+        let mut v = js::object(vec![
             (
                 "stroke",
                 js::object(vec![
@@ -241,7 +431,13 @@ impl LayerStyle {
                     ("opacity", num(g.opacity)),
                 ]),
             ),
-        ])
+        ]);
+        if let (Some(inner), Some(o)) = (&self.inner, v.as_object_mut()) {
+            for (k, e) in inner {
+                o.insert(k.clone(), e.clone());
+            }
+        }
+        v
     }
 }
 
@@ -266,6 +462,7 @@ pub fn same_style(a: Option<&LayerStyle>, b: Option<&LayerStyle>) -> bool {
         && x.glow.colour == y.glow.colour
         && close(x.glow.size, y.glow.size)
         && close(x.glow.opacity, y.glow.opacity)
+        && same_inner(x.inner.as_ref(), y.inner.as_ref())
 }
 
 /// A layer's settings that everyone sees the same (its lock stays each app's own: it's

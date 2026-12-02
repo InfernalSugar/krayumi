@@ -82,7 +82,9 @@ pub mod tiles;
 pub mod timeline;
 mod together;
 
-pub use edit::{Edit, LayerStyle, Look, StrokePosition, Why, parse_edit, same_look, same_style};
+pub use edit::{
+    Edit, LayerStyle, Look, StrokePosition, Why, inner_numbers, parse_edit, same_look, same_style,
+};
 pub use lines::LineStroke;
 pub use saved::{SavedMember, SavedShare};
 pub use shared::{Ask, Shared, SharedGroup, SharedLayer};
