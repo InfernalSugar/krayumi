@@ -123,7 +123,7 @@ pub fn encode_still(
 
 /// A baseline TIFF: one strip of straight RGBA8, uncompressed, unassociated alpha.
 fn tiff_rgba(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
-    let entries: u16 = 11;
+    let entries: u16 = 13;
     let ifd = 8u32;
     let after = ifd + 2 + entries as u32 * 12 + 4;
     let bits_at = after;
@@ -151,7 +151,9 @@ fn tiff_rgba(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
     entry(277, SHORT, 1, 4); // samples per pixel
     entry(278, LONG, 1, h); // rows per strip
     entry(279, LONG, 1, rgba.len() as u32); // the strip's bytes
-    entry(282, RATIONAL, 1, res_at); // 72 per inch
+    entry(282, RATIONAL, 1, res_at); // 72 per inch across
+    entry(283, RATIONAL, 1, res_at); // and down
+    entry(296, SHORT, 1, 2); // (per inch)
     entry(338, SHORT, 1, 2); // extra sample: unassociated alpha
     out.extend_from_slice(&0u32.to_le_bytes()); // no next directory
     for _ in 0..4 {
@@ -233,15 +235,13 @@ impl PdfPages {
             2,
             format!("<< /Type /Pages /Kids [{}] /Count {n} >>", kids.join(" ")).as_bytes(),
         );
-        // (text as PDF strings: plain ASCII, brackets and backslashes escaped)
+        // (text as PDF strings: UTF-16 with its byte-order mark, so any letter keeps)
         let text = |s: &str| -> String {
-            s.chars()
-                .filter(|c| (' '..='~').contains(c))
-                .flat_map(|c| match c {
-                    '(' | ')' | '\\' => vec!['\\', c],
-                    c => vec![c],
-                })
-                .collect()
+            let hex: String = std::iter::once(0xFEFFu16)
+                .chain(s.encode_utf16().filter(|&u| u >= 0x20))
+                .map(|u| format!("{u:04X}"))
+                .collect();
+            format!("<{hex}>")
         };
         let mut info = String::from("<< /Producer (Krayumi)");
         for (k, v) in meta {
@@ -251,7 +251,7 @@ impl PdfPages {
                 "Copyright" => "Subject",
                 _ => continue,
             };
-            info.push_str(&format!(" /{key} ({})", text(v)));
+            info.push_str(&format!(" /{key} {}", text(v)));
         }
         info.push_str(" >>");
         obj(&mut out, &mut offsets, 3, info.as_bytes());
@@ -1560,7 +1560,8 @@ mod still_tests {
         assert!(text.starts_with("%PDF-1.4"));
         assert!(text.contains("/Count 2"));
         assert!(text.contains("/MediaBox [0 0 30.00 22.50]"));
-        assert!(text.contains("/Author (Ana \\(me\\))"));
+        // (UTF-16: "Ana (me)" with its byte-order mark)
+        assert!(text.contains("/Author <FEFF0041006E006100200028006D00650029>"));
         // the first page has a soft mask (see-through), the second doesn't
         assert_eq!(text.matches("/SMask").count(), 1);
         // every object the cross-reference names starts where it says (in bytes)
