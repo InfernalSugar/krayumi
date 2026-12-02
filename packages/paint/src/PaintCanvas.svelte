@@ -543,6 +543,9 @@
 	let memory: WebAssembly.Memory | undefined;
 	let paint: PaintCanvas | undefined;
 	let brush: PaintBrush | undefined;
+	// The first brush has loaded (it comes a moment after the engine): until then a stroke
+	// is ignored, so the canvas isn't ready to draw on and still says it's warming up.
+	let brushLoaded = $state(false);
 	let ready = $state(false);
 	let error = $state('');
 
@@ -883,6 +886,7 @@
 				if (cancelled) return b.free();
 				brush?.free();
 				brush = b;
+				brushLoaded = true;
 				apply();
 			})
 			.catch((e) => (error = `Could not load brush "${id}": ${e}`));
@@ -5985,7 +5989,7 @@
 			{width}
 			{height}
 			aria-label="Drawing canvas, {width} by {height} pixels"
-			data-ready={ready}
+			data-ready={ready && brushLoaded}
 			style:filter={viewFilter}
 		></canvas>
 		<canvas class="sel-tint" bind:this={tintEl} {width} {height} aria-hidden="true"></canvas>
@@ -6844,7 +6848,7 @@
 			ppi={prefs.ppi}
 		/>
 	{/if}
-	{#if !ready && !error}<p class="status">Warming up the brushes…</p>{/if}
+	{#if !(ready && brushLoaded) && !error}<p class="status">Warming up the brushes…</p>{/if}
 	{#if error}<p class="status error" role="alert">{error}</p>{/if}
 </div>
 
