@@ -9,6 +9,8 @@ export type FilterKind =
 	| 'box'
 	| 'zoom'
 	| 'spin'
+	| 'perspective'
+	| 'perspective-dir'
 	| 'surface'
 	| 'sharpen'
 	| 'motion'
@@ -24,6 +26,8 @@ export interface FilterSpec {
 	a: number;
 	b: number;
 	c: number;
+	/** a fourth setting (the directional blur's angle; 0 for the rest) */
+	d: number;
 	/** noise and halftone: grey instead of colour */
 	mono: boolean;
 	/** noise and glitch: which pattern */
@@ -31,7 +35,7 @@ export interface FilterSpec {
 }
 
 export interface FilterSlider {
-	key: 'a' | 'b' | 'c';
+	key: 'a' | 'b' | 'c' | 'd';
 	label: string;
 	min: number;
 	max: number;
@@ -45,7 +49,7 @@ export interface FilterInfo {
 	label: string;
 	sliders: FilterSlider[];
 	/** settings when picked (something shows straight away) */
-	start: { a: number; b: number; c: number };
+	start: { a: number; b: number; c: number; d?: number };
 	/** has a grey / colour switch */
 	mono?: boolean;
 	/** has a "new pattern" button */
@@ -95,6 +99,22 @@ export const FILTERS: FilterInfo[] = [
 		label: 'Spin blur',
 		sliders: [{ key: 'a', label: 'Angle', min: 0, max: 90, scale: 1, unit: '°' }, ...centre],
 		start: { a: 10, b: 0.5, c: 0.5 }
+	},
+	{
+		id: 'perspective',
+		label: 'Perspective blur',
+		sliders: [pct('a', 'Amount'), ...centre],
+		start: { a: 0.3, b: 0.5, c: 0.5 }
+	},
+	{
+		id: 'perspective-dir',
+		label: 'Directional blur',
+		sliders: [
+			pct('a', 'Amount'),
+			...centre,
+			{ key: 'd', label: 'Angle', min: -180, max: 180, scale: 1, unit: '°' }
+		],
+		start: { a: 0.3, b: 0.5, c: 0.5, d: 0 }
 	},
 	{
 		id: 'surface',
@@ -158,7 +178,13 @@ export const filterInfo = (kind: FilterKind): FilterInfo =>
 
 /** A filter with its starting settings (keeping the pattern and grey switch). */
 export function pickFilter(kind: FilterKind, was?: FilterSpec): FilterSpec {
-	return { kind, ...filterInfo(kind).start, mono: was?.mono ?? false, seed: was?.seed ?? 1 };
+	return {
+		kind,
+		d: 0,
+		...filterInfo(kind).start,
+		mono: was?.mono ?? false,
+		seed: was?.seed ?? 1
+	};
 }
 
 /** Another pattern for noise and glitch. */

@@ -493,7 +493,7 @@ mod tests {
         let id = text_layer(&mut p);
         assert!(p.adjust_begin());
         p.filter_preview(
-            crate::filters::Filter::from_parts("noise", 1.0, 0.0, 0.0, true, 1).unwrap(),
+            crate::filters::Filter::from_parts("noise", [1.0, 0.0, 0.0, 0.0], true, 1).unwrap(),
         );
         assert!(p.adjust_commit());
         assert_eq!(text_of(&p, id), "");

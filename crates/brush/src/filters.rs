@@ -27,6 +27,16 @@ pub enum Filter {
     /// turned about a centre (`cx`, `cy`: 0–1 of the canvas) over `angle` degrees
     /// (Photoshop's Radial blur, Spin)
     Spin { angle: f32, cx: f32, cy: f32 },
+    /// Procreate's Perspective blur: streaks pointing at a spot (`cx`, `cy`: 0–1 of the
+    /// canvas), sharp there and longer the farther away, `amount` 0–1 (at 1 a streak is
+    /// as long as its distance from the spot); `angle` (degrees) set: all one way
+    /// (Directional), None: each toward the spot (Positional)
+    Perspective {
+        amount: f32,
+        cx: f32,
+        cy: f32,
+        angle: Option<f32>,
+    },
     /// smooths flat areas and keeps edges: `radius` px, colours more than about
     /// `threshold` (0–1) apart aren't mixed (Photoshop's Surface blur)
     Surface { radius: f32, threshold: f32 },
@@ -52,10 +62,16 @@ pub enum Filter {
 }
 
 impl Filter {
-    /// A filter from its name and numbers (as the app passes them): `a`, `b`, `c`
+    /// A filter from its name and numbers (as the app passes them): `a`, `b`, `c`, `d`
     /// are its settings in the order above, `flag` is `mono`.
-    pub fn from_parts(kind: &str, a: f32, b: f32, c: f32, flag: bool, seed: u32) -> Option<Self> {
+    pub fn from_parts(kind: &str, [a, b, c, d]: [f32; 4], flag: bool, seed: u32) -> Option<Self> {
         Some(match kind {
+            "perspective" | "perspective-dir" => Filter::Perspective {
+                amount: a,
+                cx: b,
+                cy: c,
+                angle: (kind == "perspective-dir").then_some(d),
+            },
             "gaussian" => Filter::Gaussian { radius: a },
             "box" => Filter::BoxBlur { radius: a },
             "zoom" => Filter::Zoom {
@@ -111,6 +127,7 @@ impl Filter {
             Filter::BoxBlur { radius } => radius < 1.0,
             Filter::Zoom { amount, .. } => amount <= 0.0,
             Filter::Spin { angle, .. } => angle.abs() < 0.1,
+            Filter::Perspective { amount, .. } => amount <= 0.0,
             Filter::Surface { radius, threshold } => radius < 1.0 || threshold <= 0.0,
             Filter::Sharpen { amount, radius } => amount <= 0.0 || radius < 1.0,
             Filter::MotionBlur { distance, .. } => distance < 1.0,
@@ -440,7 +457,7 @@ pub fn filter_tiles(orig: &TileMap, f: &Filter, area: &Area<'_>) -> TileMap {
     let pad = match *f {
         Filter::Gaussian { radius } => (radius * 3.0).ceil() as i64 + 2,
         Filter::BoxBlur { radius } => radius.ceil() as i64 + 1,
-        Filter::Zoom { .. } | Filter::Spin { .. } => whole,
+        Filter::Zoom { .. } | Filter::Spin { .. } | Filter::Perspective { .. } => whole,
         Filter::Surface { radius, .. } => radius.ceil() as i64 + 1,
         Filter::Sharpen { radius, .. } => 3 * box_radius(radius) as i64 + 1,
         Filter::MotionBlur { distance, .. } => (distance / 2.0).ceil() as i64 + 2,
@@ -477,6 +494,41 @@ pub fn filter_tiles(orig: &TileMap, f: &Filter, area: &Area<'_>) -> TileMap {
                     let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
                     let (dx, dy) = ((cx - px) * len, (cy - py) * len);
                     streak(|t| from.sample(px + dx * t, py + dy * t))
+                });
+            }
+            b
+        }
+        Filter::Perspective {
+            amount,
+            cx,
+            cy,
+            angle,
+        } => {
+            let (cx, cy) = (cx * area.width as f32, cy * area.height as f32);
+            let amount = amount.min(1.0);
+            // (screen y points down: a positive angle points up and right)
+            let way = angle.map(|a| {
+                let (s, c) = a.to_radians().sin_cos();
+                (c, -s)
+            });
+            // three passes, as zoom's: each streak centred on its pixel, 1/8 as long each time
+            let mut b = src;
+            for k in 0..3 {
+                let len = amount / 8f32.powi(k);
+                let from = b.clone();
+                b = from.map(|x, y| {
+                    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let (vx, vy) = (px - cx, py - cy);
+                    let dist = (vx * vx + vy * vy).sqrt();
+                    // the streak: along the way set, or toward the spot; as long as `len` of
+                    // the distance
+                    let (ux, uy) = match way {
+                        Some(u) => u,
+                        None if dist > 0.0 => (vx / dist, vy / dist),
+                        None => (0.0, 0.0),
+                    };
+                    let l = dist * len;
+                    streak(|t| from.sample(px + ux * l * (t - 0.5), py + uy * l * (t - 0.5)))
                 });
             }
             b
@@ -649,7 +701,7 @@ mod tests {
         keep_alpha: false,
     };
 
-    const ALL_OFF: [Filter; 12] = [
+    const ALL_OFF: [Filter; 13] = [
         Filter::Gaussian { radius: 0.0 },
         Filter::BoxBlur { radius: 0.0 },
         Filter::Zoom {
@@ -694,6 +746,12 @@ mod tests {
             block: 8.0,
             seed: 1,
         },
+        Filter::Perspective {
+            amount: 0.0,
+            cx: 0.5,
+            cy: 0.5,
+            angle: Some(30.0),
+        },
     ];
 
     #[test]
@@ -707,20 +765,20 @@ mod tests {
     #[test]
     fn names_and_numbers() {
         assert_eq!(
-            Filter::from_parts("bloom", 0.6, 12.0, 1.0, false, 0),
+            Filter::from_parts("bloom", [0.6, 12.0, 1.0, 0.0], false, 0),
             Some(Filter::Bloom {
                 threshold: 0.6,
                 size: 12.0,
                 strength: 1.0
             })
         );
-        assert_eq!(Filter::from_parts("nope", 0.0, 0.0, 0.0, false, 0), None);
+        assert_eq!(Filter::from_parts("nope", [0.0; 4], false, 0), None);
         assert_eq!(
-            Filter::from_parts("gaussian", 4.0, 0.0, 0.0, false, 0),
+            Filter::from_parts("gaussian", [4.0, 0.0, 0.0, 0.0], false, 0),
             Some(Filter::Gaussian { radius: 4.0 })
         );
         assert_eq!(
-            Filter::from_parts("spin", 30.0, 0.2, 0.7, false, 0),
+            Filter::from_parts("spin", [30.0, 0.2, 0.7, 0.0], false, 0),
             Some(Filter::Spin {
                 angle: 30.0,
                 cx: 0.2,
@@ -822,6 +880,58 @@ mod tests {
             assert!(at(&out, x as i64, y as i64).1 > 0.02, "round by {deg}°");
         }
         assert!(at(&out, 128, 64).1 == 0.0, "the centre stays empty");
+    }
+
+    /// A 12 px square of black ink centred on (x, y).
+    fn square(x: i64, y: i64) -> TileMap {
+        let mut m = TileMap::new();
+        for (py, px) in (y - 6..y + 6).flat_map(|py| (x - 6..x + 6).map(move |px| (py, px))) {
+            let k = ((px / TS) as i32, (py / TS) as i32);
+            m.entry(k).or_insert_with(empty_tile)[(py % TS) as usize][(px % TS) as usize] =
+                premul_fix15([0.0; 3], 1.0);
+        }
+        m
+    }
+
+    /// Perspective blur: sharp at its spot, streaks farther off, toward the spot
+    /// (Positional) or all one way (Directional).
+    #[test]
+    fn perspective_blur_is_sharp_at_its_spot_and_streaks_away_from_it() {
+        // the spot at (32, 64); one square on it, one 160 px right of it
+        let mut m = square(32, 64);
+        m.extend(square(192, 64));
+        let near = |m: &TileMap, x, y| at(m, x, y).1;
+        let pos = Filter::Perspective {
+            amount: 0.5,
+            cx: 32.0 / 256.0,
+            cy: 0.5,
+            angle: None,
+        };
+        let out = filter_tiles(&m, &pos, &AREA);
+        // on the spot: as it was (its edge still hard)
+        assert!(
+            near(&out, 33, 64) > 0.95 && near(&out, 41, 64) < 0.05,
+            "sharp at the spot"
+        );
+        // far off: streaked along the line to the spot (sideways), not across it
+        assert!(near(&out, 192 + 25, 64) > 0.03, "streaked out");
+        assert!(near(&out, 192 - 25, 64) > 0.03, "and in");
+        assert!(near(&out, 192, 64 + 25) < 0.01, "not across");
+        // Directional, straight up: streaks up and down, not sideways
+        let dir = Filter::Perspective {
+            amount: 0.5,
+            cx: 32.0 / 256.0,
+            cy: 0.5,
+            angle: Some(90.0),
+        };
+        let out = filter_tiles(&m, &dir, &AREA);
+        assert!(near(&out, 192, 64 + 25) > 0.03, "streaked up and down");
+        assert!(near(&out, 192 + 25, 64) < 0.01, "not sideways");
+        assert!(near(&out, 33, 64) > 0.95, "still sharp at the spot");
+        assert_eq!(
+            Filter::from_parts("perspective-dir", [0.5, 0.125, 0.5, 90.0], false, 0),
+            Some(dir)
+        );
     }
 
     /// Surface blur mixes colours that are close and leaves a strong edge as it was.
