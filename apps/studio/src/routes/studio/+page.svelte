@@ -899,12 +899,12 @@
 		const c = canvas;
 		if (!c || !status) return;
 		const ids = new Set(status.layers.map((l) => l.id));
-		const masks = Object.entries(timeline.colorize ?? {});
-		// (masks whose layers went: gone too)
-		const kept = masks.filter(([h, m]) => ids.has(+h) && ids.has(m.lines) && ids.has(m.flats));
-		if (kept.length !== masks.length)
-			timeline.colorize = kept.length ? Object.fromEntries(kept) : undefined;
-		for (const [h, m] of kept) {
+		// (a mask whose layers aren't all there sleeps: an undo took one away, a redo brings
+		// it back; saving leaves it out)
+		const awake = Object.entries(timeline.colorize ?? {}).filter(
+			([h, m]) => ids.has(+h) && ids.has(m.lines) && ids.has(m.flats)
+		);
+		for (const [h, m] of awake) {
 			const sig = `${c.layerSignature(+h)}:${c.layerSignature(m.lines)}`;
 			if (colorizeMade[+h] !== sig) refreshColorize(+h, m);
 		}

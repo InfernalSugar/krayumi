@@ -47,6 +47,8 @@ pub struct Colorizing {
     made: std::collections::HashMap<u32, (u64, u64)>,
     /// a change seen, to make the flats again at this time
     due: Option<Instant>,
+    /// a check put off (too soon after the last): one is owed
+    owed: bool,
 }
 
 /// The colorize mask the active layer belongs to (its hints, lines or flats layer): the
@@ -203,17 +205,19 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     if s.colorize.is_empty() || e.is_stroking() {
         return false;
     }
-    // masks whose layers went: gone too
+    // (a mask whose layers aren't all there sleeps: an undo took one away, a redo brings
+    // it back; saving leaves it out)
     let ids: Vec<u32> = e.painter.layers().iter().map(|l| l.id).collect();
-    s.colorize
-        .retain(|h, c| ids.contains(h) && ids.contains(&c.lines) && ids.contains(&c.flats));
     if e.colorizing.checked.is_some_and(|t| now < t + CHECK) && e.colorizing.due.is_none() {
+        e.colorizing.owed = true;
         return false;
     }
     e.colorizing.checked = Some(now);
+    e.colorizing.owed = false;
     let stale: Vec<(u32, ColorizeMask)> = s
         .colorize
         .iter()
+        .filter(|(h, c)| ids.contains(h) && ids.contains(&c.lines) && ids.contains(&c.flats))
         .filter(|(h, c)| {
             let sig = (
                 e.painter.layer_signature(**h),
@@ -248,10 +252,15 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
     if s.colorize.is_empty() {
         return None;
     }
-    e.colorizing
-        .due
-        .or_else(|| e.colorizing.checked.map(|t| t + CHECK))
-        .or(Some(Instant::now()))
+    // (only when there's something to do: a change settling, or a check put off; the
+    // app's own passes after each edit do the checking otherwise)
+    e.colorizing.due.or_else(|| {
+        e.colorizing.owed.then(|| {
+            e.colorizing
+                .checked
+                .map_or_else(Instant::now, |t| t + CHECK)
+        })
+    })
 }
 
 /// The hints for the line layer's next drawing (in this cut), matched region by region
@@ -406,6 +415,34 @@ mod tests {
         assert!(s.colorize.is_empty());
         assert!(e.painter.layers().iter().all(|l| l.id != hints));
         assert!(px(&e, c.flats, 60, 60)[3] > 200);
+    }
+
+    #[test]
+    fn undoing_and_redoing_the_mask_keeps_it() {
+        let (mut e, mut s) = engine();
+        e.tick(&mut s, Instant::now());
+        box_lines(&mut e);
+        e.tick(&mut s, Instant::now());
+        e.apply(&mut s, &Action::Other(MAKE.into()));
+        e.tick(&mut s, Instant::now());
+        let (hints, c) = mask_of_active(&e, &s).unwrap();
+        e.apply(&mut s, &Action::Undo);
+        settle(&mut e, &mut s);
+        assert!(
+            e.painter.layers().iter().all(|l| l.id != hints),
+            "the layers went"
+        );
+        assert!(s.colorize.contains_key(&hints), "the mask sleeps");
+        e.apply(&mut s, &Action::Redo);
+        settle(&mut e, &mut s);
+        assert!(e.painter.layers().iter().any(|l| l.id == hints));
+        super::super::tools::colour::activate(&mut e, &mut s, hints);
+        dot(&mut e, &mut s, (90.0, 100.0), [0.9, 0.1, 0.1, 1.0]);
+        settle(&mut e, &mut s);
+        assert!(
+            px(&e, c.flats, 60, 60)[0] > 200,
+            "live again after the redo"
+        );
     }
 
     #[test]
