@@ -106,6 +106,13 @@ export class ToolOptions {
 	fillAcross = $state(false);
 	/** make colour layers (a Colour layer under the lines, a Shadow clipped to it) */
 	setupColour: (() => void) | null = null;
+	/** make a colorize mask on the line layer picked (flats from rough colour hints) */
+	makeColorize: (() => void) | null = null;
+	/** the colorize mask the picked layer belongs to: its gap, and whether its hints show */
+	colorize = $state<{ gap: number; shown: boolean } | null>(null);
+	/** what the colorize mask's buttons do: 'edit', 'done', 'background', 'update',
+	 * 'carry', 'remove', or 'gap' with a width */
+	colorizeAction: ((what: string, gap?: number) => void) | null = null;
 	/** transform: corners move on their own (distort / perspective) */
 	distort = $state(false);
 	/** transform: bend with a 4×4 grid (warp) */

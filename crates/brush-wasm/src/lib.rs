@@ -143,6 +143,27 @@ pub fn vectorise(alpha: &[u8], w: u32, h: u32, threshold: u8) -> Vec<f32> {
 }
 
 /// The drawing surface.
+/// Colorize mask: flats for the line drawing `lines` from the colour `hints` (straight
+/// RGBA8, `w` × `h`), gaps up to `gap` px closed. See `brush::colorize`.
+#[wasm_bindgen]
+pub fn colorize(lines: &[u8], hints: &[u8], w: u32, h: u32, gap: f32) -> Vec<u8> {
+    brush::colorize::colorize(lines, hints, w, h, gap)
+}
+
+/// Colorize mask: hints for the next drawing `lines_b`, from this drawing's lines and
+/// flats. See `brush::colorize::carry_hints`.
+#[wasm_bindgen(js_name = carryHints)]
+pub fn carry_hints(
+    lines_a: &[u8],
+    flats_a: &[u8],
+    lines_b: &[u8],
+    w: u32,
+    h: u32,
+    gap: f32,
+) -> Vec<u8> {
+    brush::colorize::carry_hints(lines_a, flats_a, lines_b, w, h, gap)
+}
+
 #[wasm_bindgen]
 pub struct PaintCanvas {
     inner: Painter,
@@ -675,6 +696,20 @@ impl PaintCanvas {
     }
 
     /// A layer's own pixels, full size (straight-alpha sRGB RGBA8, mask not applied).
+    /// Put a picture (straight RGBA8, canvas size) in place of a layer's pixels: one undo
+    /// step if `undo`.
+    #[wasm_bindgen(js_name = replaceLayerRgba)]
+    pub fn replace_layer_rgba(&mut self, id: u32, rgba: &[u8], undo: bool) -> bool {
+        self.inner.replace_layer_rgba(id, rgba, undo)
+    }
+
+    /// A number that changes whenever the layer's pixels do.
+    #[wasm_bindgen(js_name = layerSignature)]
+    pub fn layer_signature(&self, id: u32) -> f64 {
+        // (as a JS number: the low 52 bits are plenty to tell changes apart)
+        (self.inner.layer_signature(id) & ((1 << 52) - 1)) as f64
+    }
+
     #[wasm_bindgen(js_name = layerRgba)]
     pub fn layer_rgba(&self, id: u32) -> Vec<u8> {
         self.inner.layer_rgba(id)

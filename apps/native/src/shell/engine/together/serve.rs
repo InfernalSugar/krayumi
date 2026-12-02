@@ -62,8 +62,11 @@ pub fn sheet_sig(e: &Engine, s: &State) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (s.cuts.rev, s.cuts.scene, s.cuts.cut).hash(&mut h);
-    // (a layer's stage is the timeline's too)
+    // (a layer's stage is the timeline's too, and its colorize masks)
     s.stages.hash(&mut h);
+    for (k, c) in &s.colorize {
+        (k, c.lines, c.flats, c.gap.to_bits()).hash(&mut h);
+    }
     for t in &s.sheet.tracks {
         if e.frames.previews.contains(&t.layer) {
             continue;
@@ -232,6 +235,12 @@ fn timeline_built(e: &Engine, s: &State) -> Timeline {
             }
         }
     }
+    // colorize masks, as this app has them
+    tl.colorize = s
+        .colorize
+        .iter()
+        .map(|(h, c)| (*h, (c.lines, c.flats, c.gap)))
+        .collect();
     for c in model.iter().flat_map(|sc| &sc.cuts) {
         for (p, cels) in &c.tracks {
             if previews.contains(p) {
@@ -324,6 +333,14 @@ fn from_file(e: &mut Engine, s: &State) -> Option<Timeline> {
     for (f, st) in &m.timeline.layer_stages {
         if let Some(p) = f.parse::<u32>().ok().and_then(|f| pl.get(&f)) {
             tl.stages.insert(*p, st.clone());
+        }
+    }
+    for (h, c) in &m.timeline.colorize {
+        let p = |f: u32| pl.get(&f).copied();
+        if let (Some(h), Some(l), Some(f)) =
+            (h.parse::<u32>().ok().and_then(p), p(c.lines), p(c.flats))
+        {
+            tl.colorize.insert(h, (l, f, c.gap));
         }
     }
     tl.palettes = m
@@ -542,6 +559,12 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
         .iter()
         .filter(|(_, st)| ppstudio::STAGES.contains(&st.as_str()))
         .map(|(l, st)| (*l, st.clone()))
+        .collect();
+    // and its colorize masks
+    s.colorize = tl
+        .colorize
+        .iter()
+        .map(|(h, &(lines, flats, gap))| (*h, crate::state::ColorizeMask { lines, flats, gap }))
         .collect();
     e.together.win.full_tl = Some(tl);
     let n = super::super::frames::cuts::cut_len(

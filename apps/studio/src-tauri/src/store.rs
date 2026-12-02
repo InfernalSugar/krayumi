@@ -492,6 +492,7 @@ mod tests {
             drawing_kinds: Default::default(),
             layer_stages: Default::default(),
             palettes: vec![],
+            colorize: Default::default(),
             timelapse: vec![],
             fonts: vec![],
             references: vec![],

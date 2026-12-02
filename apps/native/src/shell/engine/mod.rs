@@ -14,6 +14,7 @@
 pub mod adjust;
 pub mod brushes;
 pub mod canvas_size;
+pub mod colorize;
 pub mod export;
 pub mod files;
 pub mod film;
@@ -223,6 +224,8 @@ pub struct Engine {
     no_steady: bool,
     /// Adjust the layer: its preview being worked out
     pub adjusting: adjust::Adjusting,
+    /// colorize masks: their flats made again as the hints change
+    pub colorizing: colorize::Colorizing,
     /// a lip-sync being worked out (Rhubarb running)
     pub lipsync: lipsync::LipSyncJob,
     /// frames coming in (an image sequence, a video's)
@@ -334,6 +337,7 @@ impl Engine {
             clone_kept: None,
             no_steady: false,
             adjusting: Default::default(),
+            colorizing: Default::default(),
             lipsync: Default::default(),
             importing: Default::default(),
             strokelog: Default::default(),
@@ -622,7 +626,8 @@ impl Engine {
                     true
                 } else {
                     sound::apply(self, s, a);
-                    let adjusted = matches!(a, Action::Other(n) if adjust::apply(self, s, n));
+                    let adjusted = matches!(a, Action::Other(n) if adjust::apply(self, s, n))
+                        || matches!(a, Action::Other(n) if colorize::apply(self, s, n));
                     adjusted
                         || matches!(a, Action::Other(n) if crate::shell::palettes::apply(s, n))
                         || files::apply(self, s, a)
@@ -707,6 +712,7 @@ impl Engine {
             | crate::shell::player_ui::tick(self, s);
         tools::keep_fill(self, s);
         let held = tools::liquify_hold(self, s, now);
+        let coloured = colorize::tick(self, s, now);
         timelapse::tick(self, s);
         tools::lines_tool::tick(self, s);
         layer_style_tick(self, s);
@@ -722,7 +728,7 @@ impl Engine {
         let n = sound::tick(self, s, now);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         frames::history::record(self, s, false);
-        p | f | x | n | t | a | carrying | grabbed | held
+        p | f | x | n | t | a | carrying | grabbed | held | coloured
     }
 
     /// When [`Engine::tick`] next has something to do (the shell sleeps until then).
@@ -749,6 +755,7 @@ impl Engine {
             together::next_tick_at(self, s),
             crate::shell::refs::mirror_due(s, self.is_stroking()),
             tools::liquify_hold_at(self, s),
+            colorize::next_tick_at(self, s),
         ]
         .into_iter()
         .flatten()

@@ -393,6 +393,24 @@ pub fn project(
             (f != 0 && here.contains(&f)).then(|| (f.to_string(), st.clone()))
         })
         .collect();
+    // colorize masks, by the file's layer ids (ones with a layer gone are left out)
+    m.timeline.colorize = s
+        .colorize
+        .iter()
+        .filter_map(|(h, c)| {
+            let ids = [fid(*h), fid(c.lines), fid(c.flats)];
+            ids.iter().all(|f| *f != 0 && here.contains(f)).then(|| {
+                (
+                    ids[0].to_string(),
+                    ppstudio::Colorize {
+                        lines: ids[1],
+                        flats: ids[2],
+                        gap: c.gap.clamp(0.0, ppstudio::COLORIZE_GAP_MAX),
+                    },
+                )
+            })
+        })
+        .collect();
     m.timeline.mouth_charts.retain(|c| here.contains(&c.layer));
     // the mouth charts as they are here (lip-sync's)
     if !s.mouths.is_empty() || m.timeline.mouth_charts.is_empty() {
@@ -471,6 +489,20 @@ pub fn project(
             .stages
             .iter()
             .filter_map(|(p, st)| Some((lay(*p)?.to_string(), st.clone())))
+            .collect();
+        m.timeline.colorize = tl
+            .colorize
+            .iter()
+            .filter_map(|(h, (l, f, g))| {
+                Some((
+                    lay(*h)?.to_string(),
+                    ppstudio::Colorize {
+                        lines: lay(*l)?,
+                        flats: lay(*f)?,
+                        gap: g.clamp(0.0, ppstudio::COLORIZE_GAP_MAX),
+                    },
+                ))
+            })
             .collect();
         m.timeline.palettes = tl
             .palettes

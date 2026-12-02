@@ -1129,6 +1129,16 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             {
                 s.actions.push(Action::Other("Set up colour layers".into()));
             }
+            if f.button(
+                "canvas/settings/colorize",
+                "Colorize mask (flats from hints)",
+                Kind::Secondary,
+            )
+            .clicked
+            {
+                s.actions
+                    .push(Action::Other(crate::shell::engine::colorize::MAKE.into()));
+            }
             measure(f);
             return;
         }

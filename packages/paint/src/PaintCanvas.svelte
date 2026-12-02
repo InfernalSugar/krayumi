@@ -5309,6 +5309,30 @@
 
 	// ---- layers ----
 
+	/** A layer's pixels (straight RGBA8, canvas size), as it shows on this frame. */
+	export const layerPixels = (id: number) =>
+		paint?.layerRgba(id) ?? new Uint8Array(width * height * 4);
+
+	/** A number that changes whenever a layer's pixels do (0: no such layer). */
+	export const layerSignature = (id: number) => paint?.layerSignature(id) ?? 0;
+
+	/**
+	 * Put a picture (straight RGBA8, canvas size) in place of a layer's pixels: one undo
+	 * step if `undo` (else not one: a colorize mask's flats, made again from its hints).
+	 */
+	export function replaceLayerPixels(id: number, rgba: Uint8Array, undo: boolean): boolean {
+		if (!paint) return false;
+		const done = paint.replaceLayerRgba(id, rgba, undo);
+		if (done) {
+			if (undo) changed(true);
+			else {
+				schedule();
+				notify();
+			}
+		}
+		return done;
+	}
+
 	export function selectLayer(id: number) {
 		if (paint?.setActiveLayer(id)) notify();
 	}

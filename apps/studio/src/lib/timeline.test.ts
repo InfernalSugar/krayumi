@@ -32,6 +32,8 @@ import {
 	stageOf,
 	stagesFromFile,
 	stagesToFile,
+	colorizeFromFile,
+	colorizeToFile,
 	staticDrawing,
 	staticsToFile,
 	toFile,
@@ -285,6 +287,33 @@ describe('timeline', () => {
 		const back = fromFile(toFile(tl, [1]), new Map([[1, 1]]));
 		expect(back.scenes[0].cuts[0].dialogue).toEqual({ 4: 'lo' });
 		expect(back.scenes[0].cuts[0].action).toBeUndefined();
+	});
+});
+
+describe('colorize masks', () => {
+	it('round-trip through the file, only with all their layers', () => {
+		const tl = newTimeline([1, 2, 3].map((id) => ({ id, drawing: 0 })));
+		tl.colorize = { 3: { lines: 1, flats: 2, gap: 6 }, 9: { lines: 1, flats: 2, gap: 4 } };
+		const file = colorizeToFile(tl, [1, 2, 3]);
+		expect(file).toEqual({ 3: { lines: 1, flats: 2, gap: 6 } });
+		const ids = new Map([
+			[1, 10],
+			[2, 20],
+			[3, 30]
+		]);
+		expect(colorizeFromFile(file, ids)).toEqual({ 30: { lines: 10, flats: 20, gap: 6 } });
+		// a layer missing, a gap that isn't a number, a gap too wide
+		expect(
+			colorizeFromFile(
+				{
+					3: { lines: 7, flats: 2, gap: 6 },
+					1: { lines: 2, flats: 3, gap: 'x' },
+					2: { lines: 1, flats: 3, gap: 999 }
+				},
+				ids
+			)
+		).toEqual({ 20: { lines: 10, flats: 30, gap: 64 } });
+		expect(colorizeFromFile(undefined, ids)).toEqual({});
 	});
 });
 

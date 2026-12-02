@@ -110,6 +110,49 @@ export interface Timeline {
 	stages?: Record<number, Stage>;
 	/** character palettes: named colours (from model sheets) */
 	palettes?: Palette[];
+	/** colorize masks, by their hints layer (see colorize.ts) */
+	colorize?: Record<number, ColorizeMask>;
+}
+
+/** A colorize mask: flats for a line layer from rough colour hints on a layer of their own. */
+export interface ColorizeMask {
+	/** the line layer */
+	lines: number;
+	/** the layer the flat colours go on */
+	flats: number;
+	/** line gaps up to this wide (px) hold the colour back */
+	gap: number;
+}
+
+/** Colorize masks' gaps are kept to this (px). */
+export const COLORIZE_GAP_MAX = 64;
+
+const gapOk = (g: unknown): g is number => typeof g === 'number' && Number.isFinite(g);
+
+/** The colorize masks the file keeps, for masks whose layers all exist. */
+export function colorizeToFile(tl: Timeline, layers: number[]): Record<string, ColorizeMask> {
+	const keep = new Set(layers);
+	return Object.fromEntries(
+		Object.entries(tl.colorize ?? {}).filter(
+			([h, c]) => keep.has(+h) && keep.has(c.lines) && keep.has(c.flats)
+		)
+	);
+}
+
+/** A file's colorize masks back; `layerIds` maps the file's layer ids to the canvas's. */
+export function colorizeFromFile(
+	raw: Record<string, { lines?: unknown; flats?: unknown; gap?: unknown }> | undefined,
+	layerIds: Map<number, number>
+): Record<number, ColorizeMask> {
+	const out: Record<number, ColorizeMask> = {};
+	for (const [h, c] of Object.entries(raw ?? {})) {
+		const hints = layerIds.get(+h);
+		const lines = layerIds.get(Number(c?.lines));
+		const flats = layerIds.get(Number(c?.flats));
+		if (hints && lines && flats && gapOk(c.gap))
+			out[hints] = { lines, flats, gap: Math.min(COLORIZE_GAP_MAX, Math.max(0, c.gap)) };
+	}
+	return out;
 }
 
 /** A layer's production stage, in the order the work goes. */
