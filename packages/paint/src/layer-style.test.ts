@@ -101,3 +101,29 @@ describe('inner effects', () => {
 		expect(sameStyle(s, NO_STYLE)).toBe(false);
 	});
 });
+
+describe('smart filters', () => {
+	it('are read, cleaned and sent to the engine after the inner effects', async () => {
+		const { readStyle, styleNumbers, hasFilters, sameStyle, NO_STYLE } =
+			await import('./layer-style');
+		const s = readStyle({
+			...NO_STYLE,
+			filters: [
+				{ kind: 'gaussian', a: 8 },
+				{ kind: 'nope' },
+				{ on: false, kind: 'invert', a: 1, seed: 2.6 }
+			]
+		})!;
+		expect(s.filters).toEqual([
+			{ on: true, kind: 'gaussian', a: 8, b: 0, c: 0, d: 0, mono: false, seed: 0 },
+			{ on: false, kind: 'invert', a: 1, b: 0, c: 0, d: 0, mono: false, seed: 3 }
+		]);
+		expect(hasFilters(s)).toBe(true);
+		const n = styleNumbers(s);
+		expect(n).toHaveLength(69 + 32);
+		expect([...n.slice(69, 72)]).toEqual([1, 0, 8]);
+		expect(n[69 + 8 + 1]).toBe(28); // invert's place in the menu
+		expect(n[69 + 16 + 1]).toBe(-1); // no filter there
+		expect(sameStyle(s, { ...s, filters: [...s.filters!].reverse() })).toBe(false);
+	});
+});

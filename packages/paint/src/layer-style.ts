@@ -7,6 +7,8 @@
  * them reads as it always has).
  */
 
+import { FILTERS, type FilterKind, type FilterSpec } from './filters';
+
 export type StrokePosition = 'outside' | 'inside' | 'centre';
 
 export interface LayerStyle {
@@ -45,6 +47,39 @@ export interface LayerStyle {
 	colourOverlay?: InnerEffect;
 	gradientOverlay?: InnerEffect;
 	patternOverlay?: InnerEffect;
+	/** smart filters: filters kept on the layer, applied to its paint in order (up to 4) */
+	filters?: SmartFilter[];
+}
+
+/** A smart filter: a filter's settings as the Adjust panel's, and whether it's on. */
+export interface SmartFilter extends FilterSpec {
+	on: boolean;
+}
+
+/** How many smart filters a layer can have (the engine's `SMART_FILTERS`). */
+export const SMART_FILTERS = 4;
+
+/** Smart filters from anywhere: known kinds, finite numbers, at most `SMART_FILTERS`. */
+export function readFilters(v: unknown): SmartFilter[] {
+	if (!Array.isArray(v)) return [];
+	const kinds = FILTERS.map((f) => f.id as string);
+	const fin = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : 0);
+	return v
+		.filter((f) => f && typeof f === 'object' && kinds.includes((f as SmartFilter).kind))
+		.slice(0, SMART_FILTERS)
+		.map((f) => {
+			const o = f as Record<string, unknown>;
+			return {
+				on: o.on !== false,
+				kind: o.kind as FilterKind,
+				a: fin(o.a),
+				b: fin(o.b),
+				c: fin(o.c),
+				d: fin(o.d),
+				mono: o.mono === true,
+				seed: Math.max(0, Math.round(fin(o.seed)))
+			};
+		});
 }
 
 /** An inner effect's settings, as `INNER` lists them. */
@@ -187,7 +222,10 @@ const POSITIONS: StrokePosition[] = ['outside', 'inside', 'centre'];
 
 /** Any effect on. */
 export const hasStyle = (s: LayerStyle | null | undefined) =>
-	!!s && (s.stroke.on || s.shadow.on || s.glow.on || hasInner(s));
+	!!s && (s.stroke.on || s.shadow.on || s.glow.on || hasInner(s) || hasFilters(s));
+
+/** Any smart filter on. */
+export const hasFilters = (s: LayerStyle | null | undefined) => !!s?.filters?.some((f) => f.on);
 
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
@@ -211,8 +249,21 @@ export function styleNumbers(s: LayerStyle | null | undefined): Float32Array {
 		...rgb(g.colour),
 		g.size,
 		g.opacity,
-		...(hasInner(s) ? innerNumbers(s) : [])
+		...(hasInner(s) || s.filters?.length ? innerNumbers(s) : []),
+		...(s.filters?.length ? filterNumbers(s.filters) : [])
 	]);
+}
+
+/** The smart filters' numbers: on, kind (its place in the menu; −1: none), a, b, c, d, grey,
+ * pattern, for each of the `SMART_FILTERS` places. */
+function filterNumbers(list: SmartFilter[]): number[] {
+	const kinds = FILTERS.map((f) => f.id);
+	return Array.from({ length: SMART_FILTERS }, (_, i) => {
+		const f = list[i];
+		return f
+			? [+f.on, kinds.indexOf(f.kind), f.a, f.b, f.c, f.d, +f.mono, f.seed]
+			: [0, -1, 0, 0, 0, 0, 0, 0];
+	}).flat();
 }
 
 /** The inner effects' numbers, in the engine's order. */
@@ -274,6 +325,9 @@ export function readStyle(v: unknown): LayerStyle | null {
 	const inner = INNER.map(([key]) => [key, readInner(key, o[key])] as const);
 	if (inner.some(([, e]) => e.on === true))
 		for (const [key, e] of inner) Object.assign(s, { [key]: e });
+	// smart filters, while there are any
+	const filters = readFilters(o.filters);
+	if (filters.length) s.filters = filters;
 	return sameStyle(s, null) ? null : s;
 }
 
@@ -298,7 +352,27 @@ export function sameStyle(a: LayerStyle | null | undefined, b: LayerStyle | null
 		x.glow.colour === y.glow.colour &&
 		close(x.glow.size, y.glow.size) &&
 		close(x.glow.opacity, y.glow.opacity) &&
-		sameInner(x, y)
+		sameInner(x, y) &&
+		sameFilters(x.filters ?? [], y.filters ?? [])
+	);
+}
+
+/** The same smart filters, in the same order. */
+function sameFilters(a: SmartFilter[], b: SmartFilter[]) {
+	const close = (p: number, q: number) => Math.abs(p - q) < 1e-3;
+	return (
+		a.length === b.length &&
+		a.every(
+			(f, i) =>
+				f.on === b[i].on &&
+				f.kind === b[i].kind &&
+				close(f.a, b[i].a) &&
+				close(f.b, b[i].b) &&
+				close(f.c, b[i].c) &&
+				close(f.d, b[i].d) &&
+				f.mono === b[i].mono &&
+				f.seed === b[i].seed
+		)
 	);
 }
 

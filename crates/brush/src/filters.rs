@@ -112,6 +112,42 @@ pub enum Filter {
     ColourToAlpha { threshold: f32, colour: [f32; 3] },
 }
 
+/// Every filter's name, in the apps' menu order (a smart filter's number is its place
+/// here).
+pub const KINDS: [&str; 31] = [
+    "gaussian",
+    "box",
+    "lens",
+    "zoom",
+    "spin",
+    "perspective",
+    "perspective-dir",
+    "surface",
+    "motion",
+    "median",
+    "sharpen",
+    "unsharp",
+    "highpass",
+    "noise",
+    "halftone",
+    "emboss",
+    "pixelate",
+    "oil",
+    "edges",
+    "glitch",
+    "bloom",
+    "clouds",
+    "chromatic",
+    "lens-distort",
+    "displace",
+    "vignette",
+    "posterize",
+    "threshold",
+    "invert",
+    "colour-alpha",
+    "remove-white",
+];
+
 impl Filter {
     /// A filter from its name and numbers (as the app passes them): `a`, `b`, `c`, `d`
     /// are its settings in the order above, `flag` is `mono`.

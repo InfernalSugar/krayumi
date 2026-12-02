@@ -84,6 +84,7 @@ mod together;
 
 pub use edit::{
     Edit, LayerStyle, Look, StrokePosition, Why, inner_numbers, parse_edit, same_look, same_style,
+    style_extra_numbers,
 };
 pub use lines::LineStroke;
 pub use saved::{SavedMember, SavedShare};

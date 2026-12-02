@@ -55,10 +55,13 @@
 		NO_STYLE,
 		hasInner,
 		innerDefault,
+		SMART_FILTERS,
 		type InnerEffect,
 		type LayerStyle,
+		type SmartFilter,
 		type StrokePosition
 	} from './layer-style';
+	import { FILTERS, FILTER_GROUPS, filterInfo, pickFilter, type FilterKind } from './filters';
 	import { BLEND_GROUPS, BLENDS } from './blend-modes';
 
 	let {
@@ -136,6 +139,22 @@
 	}
 	function previewInner(k: keyof LayerStyle, patch: InnerEffect) {
 		if (active) controls?.previewLayer(active.id, { style: reinner(k, patch) });
+	}
+	/** the active layer's smart filters */
+	const smart = $derived(look.filters ?? []);
+	function setFilters(list: SmartFilter[], preview = false) {
+		if (!active) return;
+		const style = { ...look, filters: list };
+		if (preview) controls?.previewLayer(active.id, { style });
+		else controls?.setLayer(active.id, { style });
+	}
+	const withFilter = (i: number, f: Partial<SmartFilter>) =>
+		smart.map((x, j) => (j === i ? { ...x, ...f } : x));
+	function moveFilter(i: number, by: number) {
+		const list = [...smart];
+		const [f] = list.splice(i, 1);
+		list.splice(i + by, 0, f);
+		setFilters(list);
 	}
 	/** how an inner effect's number shows: its name, range on the slider and unit */
 	function innerSlider(name: string, lo: number, hi: number) {
@@ -715,7 +734,11 @@
 			{#if !active.adjust}
 				<details
 					class="style"
-					open={look.stroke.on || look.shadow.on || look.glow.on || hasInner(look)}
+					open={look.stroke.on ||
+						look.shadow.on ||
+						look.glow.on ||
+						hasInner(look) ||
+						(look.filters?.length ?? 0) > 0}
 				>
 					<summary>Layer style</summary>
 					<div class="effect">
@@ -954,6 +977,94 @@
 							{/if}
 						</div>
 					{/each}
+					<div class="effect smart" role="group" aria-label="Smart filters">
+						<span class="field"><b>Smart filters</b></span>
+						{#each smart as f, i (i)}
+							{@const info = filterInfo(f.kind)}
+							<div class="smart-filter">
+								<button
+									type="button"
+									class="chip"
+									aria-pressed={f.on}
+									title="Switch this filter on or off"
+									onclick={() => setFilters(withFilter(i, { on: !f.on }))}
+								>
+									{info.label}
+								</button>
+								<select
+									value={f.kind}
+									aria-label="Smart filter {i + 1}"
+									onchange={(e) =>
+										setFilters(
+											withFilter(i, {
+												...pickFilter(e.currentTarget.value as FilterKind, f),
+												on: f.on
+											})
+										)}
+								>
+									{#each FILTER_GROUPS as g (g)}
+										<optgroup label={g}>
+											{#each FILTERS.filter((x) => x.group === g) as x (x.id)}
+												<option value={x.id}>{x.label}</option>
+											{/each}
+										</optgroup>
+									{/each}
+								</select>
+								{#each info.sliders as sl (sl.key)}
+									<label class="field grow">
+										<span>{sl.label} <b>{Math.round(f[sl.key] * sl.scale)}{sl.unit}</b></span>
+										<input
+											type="range"
+											min={sl.min}
+											max={sl.max}
+											value={Math.round(f[sl.key] * sl.scale)}
+											oninput={(e) =>
+												setFilters(
+													withFilter(i, { [sl.key]: +e.currentTarget.value / sl.scale }),
+													true
+												)}
+											onchange={() => controls?.commitLayer()}
+										/>
+									</label>
+								{/each}
+								<button
+									type="button"
+									class="chip"
+									disabled={i === 0}
+									aria-label="Move filter {i + 1} up"
+									onclick={() => moveFilter(i, -1)}
+								>
+									↑
+								</button>
+								<button
+									type="button"
+									class="chip"
+									disabled={i === smart.length - 1}
+									aria-label="Move filter {i + 1} down"
+									onclick={() => moveFilter(i, 1)}
+								>
+									↓
+								</button>
+								<button
+									type="button"
+									class="chip"
+									aria-label="Remove filter {i + 1}"
+									onclick={() => setFilters(smart.filter((_, j) => j !== i))}
+								>
+									✕
+								</button>
+							</div>
+						{/each}
+						<button
+							type="button"
+							class="chip"
+							disabled={smart.length >= SMART_FILTERS}
+							title="A filter kept on the layer: its paint stays as it is, and the filter can be changed or taken off any time"
+							onclick={() => setFilters([...smart, { ...pickFilter('gaussian'), on: true }])}
+						>
+							Add smart filter
+						</button>
+					</div>
 				</details>
 			{/if}
 		</div>
@@ -1445,6 +1556,13 @@
 		font-weight: 600;
 		color: var(--pp-ink-2);
 		cursor: pointer;
+	}
+	.smart-filter {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+		width: 100%;
 	}
 	.effect {
 		display: flex;

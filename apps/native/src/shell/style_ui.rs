@@ -4,12 +4,13 @@
 //! (The engine reads the layer's style into it, shows each change, and keeps or puts back:
 //! [`crate::shell::engine::layer_style_tick`].)
 
-use brush::style::{LayerStyle, PatternKind, StrokePosition};
+use brush::style::{LayerStyle, PatternKind, SMART_FILTERS, SmartFilter, StrokePosition};
 use krayumi_gpu::Quad;
 use krayumi_ui::text::Style;
 use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
+use super::engine::adjust::{FILTERS, filter_info};
 use super::kit;
 use crate::state::State;
 
@@ -71,7 +72,18 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             let list = Rect::new(inner.x, inner.y, inner.w, inner.h - 56.0);
             let st = &mut w.style;
             // (three outer effects, seven inner ones; their rows)
-            let content = 10.0 * 52.0 + 39.0 * ROW + 40.0;
+            // (and the smart filters: a heading, each filter's rows, the Add button)
+            let smart: f32 = st
+                .filters
+                .iter()
+                .flatten()
+                .map(|f| {
+                    2.0 + filter_info(FILTERS[f.kind.min(FILTERS.len() - 1)].0)
+                        .0
+                        .len() as f32
+                })
+                .sum();
+            let content = 11.0 * 52.0 + (40.0 + smart) * ROW + 40.0;
             f.column_in(list, 0.0, |f| {
                 f.scroll_area("style/scroll", list.h, content, |f| {
                     let top = f.alloc(0.0, content);
@@ -249,6 +261,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                         pct,
                     );
                     inner_effects(f, &mut y, top, st, colour);
+                    smart_filters(f, &mut y, top, st);
                 });
             });
             // Cancel / Done
@@ -729,4 +742,161 @@ fn inner_effects(f: &mut Frame, y: &mut f32, top: Rect, st: &mut LayerStyle, now
         1.0,
         pct,
     );
+}
+
+/// Smart filters: filters kept on the layer (its paint stays as it is), each switched on
+/// or off, its kind stepped through, set, moved or taken off; up to four.
+fn smart_filters(f: &mut Frame, y: &mut f32, top: Rect, st: &mut LayerStyle) {
+    let t = f.theme();
+    *y += 8.0;
+    let l = f.lay_out(
+        "Smart filters",
+        &Style::display(17.0, t.ink).weight(800),
+        None,
+    );
+    f.put_text(&l, top.x, *y + 2.0);
+    let n = f.lay_out(
+        "Filters kept on the layer: change or take them off any time",
+        &Style::body(12.0, kit::subtle()),
+        None,
+    );
+    f.put_text(&n, top.x, *y + 4.0 + l.height);
+    *y += 44.0;
+    let mut list: Vec<SmartFilter> = st.filters.iter().flatten().copied().collect();
+    let mut change: Option<Vec<usize>> = None;
+    let count = list.len();
+    for (i, sf) in list.iter_mut().enumerate() {
+        let kind = sf.kind.min(FILTERS.len() - 1);
+        // its name with ‹ › to step through the filters, and its switch
+        let r = Rect::new(top.x, *y, top.w - 12.0, ROW);
+        let mut k = kind;
+        if kit::pill(
+            f,
+            &format!("style/smart-{i}-prev"),
+            Rect::new(r.x, r.y + 4.0, 36.0, 36.0),
+            "‹",
+            Kind::Ghost,
+            true,
+        ) {
+            k = (kind + FILTERS.len() - 1) % FILTERS.len();
+        }
+        kit::put_line(
+            f,
+            FILTERS[kind].1,
+            r.x + 44.0,
+            r.y + 12.0,
+            13.0,
+            t.ink,
+            600,
+            None,
+        );
+        if kit::pill(
+            f,
+            &format!("style/smart-{i}-next"),
+            Rect::new(r.x + 220.0, r.y + 4.0, 36.0, 36.0),
+            "›",
+            Kind::Ghost,
+            true,
+        ) {
+            k = (kind + 1) % FILTERS.len();
+        }
+        if k != kind {
+            sf.kind = k;
+            sf.parts = filter_info(FILTERS[k].0).1;
+            change = Some(Vec::new());
+        }
+        let mut on = sf.on;
+        kit::switch(
+            f,
+            &format!("style/smart-{i}-on"),
+            Rect::new(r.right() - 48.0, r.y, 48.0, 44.0),
+            &mut on,
+        );
+        if on != sf.on {
+            sf.on = on;
+            change = Some(Vec::new());
+        }
+        *y += ROW;
+        for (slot, name, min, max, scale, unit) in filter_info(FILTERS[sf.kind].0).0 {
+            let before = sf.parts[slot];
+            let mut v = before;
+            let r = Rect::new(top.x, *y, top.w - 12.0, ROW);
+            kit::put_line(f, name, r.x, r.y + 12.0, 13.0, t.ink, 600, None);
+            let vl = f.lay_out(
+                &format!("{}{unit}", (v * scale).round()),
+                &Style::body(13.0, kit::subtle()).weight(600),
+                None,
+            );
+            f.put_text(&vl, r.right() - vl.width, r.y + 12.0);
+            let sw = r.w - 130.0 - 80.0;
+            f.row_in(Rect::new(r.x + 130.0, r.y + 8.0, sw, 28.0), 0.0, |f| {
+                let _ = f.slider(&format!("style/smart-{i}-{slot}"), &mut v, min, max, sw);
+            });
+            if v != before {
+                sf.parts[slot] = v;
+                change = Some(Vec::new());
+            }
+            *y += ROW;
+        }
+        // move it, take it off
+        let r = Rect::new(top.x, *y, top.w - 12.0, ROW);
+        let mut x = r.x;
+        for (what, label, ok) in [
+            ("up", "Up", i > 0),
+            ("down", "Down", i + 1 < count),
+            ("remove", "Remove", true),
+        ] {
+            let w = kit::pill_width(f, label);
+            if kit::pill(
+                f,
+                &format!("style/smart-{i}-{what}"),
+                Rect::new(x, r.y + 2.0, w, 40.0),
+                label,
+                Kind::Ghost,
+                ok,
+            ) {
+                change = Some(match what {
+                    "up" => vec![i, i - 1],
+                    "down" => vec![i, i + 1],
+                    _ => vec![i],
+                });
+            }
+            x += w + 8.0;
+        }
+        *y += ROW;
+    }
+    if let Some(op) = change {
+        match op.as_slice() {
+            [a, b] => list.swap(*a, *b),
+            [a] => {
+                list.remove(*a);
+            }
+            _ => {}
+        }
+    }
+    let r = Rect::new(top.x, *y, top.w - 12.0, ROW);
+    let label = "Add smart filter";
+    let w = kit::pill_width(f, label);
+    if kit::pill(
+        f,
+        "style/smart-add",
+        Rect::new(r.x, r.y + 2.0, w, 40.0),
+        label,
+        Kind::Secondary,
+        list.len() < SMART_FILTERS,
+    ) {
+        list.push(SmartFilter {
+            on: true,
+            kind: 0,
+            parts: filter_info(FILTERS[0].0).1,
+            mono: false,
+            seed: 1,
+        });
+    }
+    *y += ROW;
+    let mut filters = [None; SMART_FILTERS];
+    for (slot, sf) in filters.iter_mut().zip(list) {
+        *slot = Some(sf);
+    }
+    st.filters = filters;
 }
