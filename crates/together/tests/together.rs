@@ -1893,6 +1893,9 @@ fn shares_colorize_masks_by_shared_layers_keeping_unshared_ones() {
     assert!(!back(Some(json!({}))).contains_key(&3));
     // an app that sends none leaves mine
     assert_eq!(back(None), local.colorize);
+}
+
+#[test]
 fn layer_styles_carry_their_inner_effects_only_while_one_is_on() {
     use krayumi_together::{LayerStyle, same_style};
     let base = json!({"stroke": {"on": true, "size": 4}});
