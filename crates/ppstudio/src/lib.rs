@@ -192,7 +192,25 @@ pub struct Timeline {
     /// its model sheet
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub palettes: Vec<Palette>,
+    /// colorize masks: hints layer id → the line layer it colours, the flats layer it
+    /// makes and its gap width
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub colorize: BTreeMap<String, Colorize>,
 }
+
+/// A colorize mask (Krita's): flat colours for a line layer from rough colour hints.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Colorize {
+    /// the line layer's id
+    pub lines: u32,
+    /// the flats layer's id (made from the hints and the lines)
+    pub flats: u32,
+    /// line gaps up to this wide (px) hold the colour back
+    pub gap: f32,
+}
+
+/// Colorize masks' gap widths are kept to this (px).
+pub const COLORIZE_GAP_MAX: f32 = 64.0;
 
 /// A character palette: a name and its named colours.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -534,6 +552,7 @@ impl Project {
                     drawing_kinds: BTreeMap::new(),
                     layer_stages: BTreeMap::new(),
                     palettes: Vec::new(),
+                    colorize: BTreeMap::new(),
                 },
                 drawings: BTreeMap::new(),
                 layer_masks: BTreeMap::new(),
@@ -840,6 +859,16 @@ impl Project {
                 return Err(Error::Invalid(format!("layer stage {layer}: {stage}")));
             }
         }
+        for (hints, c) in &m.timeline.colorize {
+            let there = |id: u32| m.layers.iter().any(|l| l.id == id);
+            if !hints.parse::<u32>().is_ok_and(there)
+                || !there(c.lines)
+                || !there(c.flats)
+                || !(0.0..=COLORIZE_GAP_MAX).contains(&c.gap)
+            {
+                return Err(Error::Invalid(format!("colorize mask {hints}")));
+            }
+        }
         if m.timeline.palettes.len() > PALETTES_MAX
             || m.timeline.palettes.iter().any(|p| !p.is_valid())
         {
@@ -1143,6 +1172,14 @@ impl Project {
             layer.parse::<u32>().is_ok_and(|id| layer_ids.contains(&id))
                 && STAGES.contains(&stage.as_str())
         });
+        // (colorize masks too: ones whose layers aren't all there go; gaps kept sensible)
+        manifest.timeline.colorize.retain(|hints, c| {
+            let ok = |id: u32| layer_ids.contains(&id);
+            hints.parse::<u32>().is_ok_and(ok) && ok(c.lines) && ok(c.flats) && c.gap.is_finite()
+        });
+        for c in manifest.timeline.colorize.values_mut() {
+            c.gap = c.gap.clamp(0.0, COLORIZE_GAP_MAX);
+        }
         // (palettes too: colours that aren't #rrggbb go, and anything past the limits)
         let pals = &mut manifest.timeline.palettes;
         pals.truncate(PALETTES_MAX);
@@ -1624,6 +1661,33 @@ mod tests {
         q.write(&mut buf).unwrap();
         let back = Project::read(std::io::Cursor::new(buf.into_inner())).unwrap();
         assert!(back.manifest.timeline.layer_stages.is_empty());
+
+        // colorize masks: kept when all their layers are there; dropped when not
+        let mut q = p.clone();
+        let c = Colorize {
+            lines: 1,
+            flats: 1,
+            gap: 6.0,
+        };
+        q.manifest.timeline.colorize.insert("1".into(), c.clone());
+        q.validate().unwrap();
+        let mut buf = std::io::Cursor::new(Vec::new());
+        q.write(&mut buf).unwrap();
+        let back = Project::read(std::io::Cursor::new(buf.into_inner())).unwrap();
+        assert_eq!(back.manifest.timeline.colorize.get("1"), Some(&c));
+        let mut q = p.clone();
+        q.manifest.timeline.colorize.insert(
+            "1".into(),
+            Colorize {
+                lines: 9,
+                ..c.clone()
+            },
+        );
+        assert!(q.validate().is_err());
+        let mut buf = std::io::Cursor::new(Vec::new());
+        q.write(&mut buf).unwrap();
+        let back = Project::read(std::io::Cursor::new(buf.into_inner())).unwrap();
+        assert!(back.manifest.timeline.colorize.is_empty());
 
         // palettes: kept as they are; a colour that isn't #rrggbb is damage to a writer,
         // and a reader drops it (the rest of the palette stays)

@@ -91,6 +91,9 @@ pub struct Header {
     /// character palettes: named colours
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub palettes: Vec<ppstudio::Palette>,
+    /// colorize masks: hints layer id → line layer, flats layer, gap
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub colorize: std::collections::BTreeMap<String, ppstudio::Colorize>,
     /// the timelapse: JPEG pictures and when each was taken (ms since 1970)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub timelapse: Vec<PacketTimelapse>,
@@ -299,6 +302,22 @@ pub fn to_project(
                 && ppstudio::STAGES.contains(&st.as_str())
         })
         .collect();
+    // (colorize masks only when all their layers are there)
+    p.manifest.timeline.colorize = h
+        .colorize
+        .into_iter()
+        .filter(|(hints, c)| {
+            let there = |id: u32| p.manifest.layers.iter().any(|x| x.id == id);
+            hints.parse::<u32>().is_ok_and(there)
+                && there(c.lines)
+                && there(c.flats)
+                && c.gap.is_finite()
+        })
+        .map(|(k, mut c)| {
+            c.gap = c.gap.clamp(0.0, ppstudio::COLORIZE_GAP_MAX);
+            (k, c)
+        })
+        .collect();
     p.manifest.timeline.palettes = h.palettes;
     p.manifest.groups = h.groups;
     p.manifest.active_layer = h.active_layer;
@@ -462,6 +481,7 @@ pub fn from_project(p: &Project, mut frames: Option<&mut FrameStore>) -> Result<
         drawing_kinds: m.timeline.drawing_kinds.clone(),
         layer_stages: m.timeline.layer_stages.clone(),
         palettes: m.timeline.palettes.clone(),
+        colorize: m.timeline.colorize.clone(),
         timelapse,
         fonts,
         references,
@@ -598,6 +618,7 @@ mod tests {
             drawing_kinds: Default::default(),
             layer_stages: Default::default(),
             palettes: vec![],
+            colorize: Default::default(),
             timelapse: vec![],
             fonts: vec![],
             references: vec![],

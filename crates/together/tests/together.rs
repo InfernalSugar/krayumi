@@ -1856,3 +1856,41 @@ fn hosting_sends_no_tiles_the_first_joiner_gets_them_all_with_the_project() {
     assert_eq!(s.c(B).drawings[&d].len(), 300);
     assert_eq!(s.c(B).pixel(sky, 19, 14), Some(50));
 }
+
+#[test]
+fn shares_colorize_masks_by_shared_layers_keeping_unshared_ones() {
+    let mut local = new_timeline(&[(1, 0), (2, 0), (3, 0), (4, 0)]);
+    local.colorize.insert(3, (1, 2, 6.0));
+    local.colorize.insert(4, (1, 2, 3.0));
+    // 1, 2, 3 shared; 4 is mine alone
+    let lid = |l: u32| (l <= 3).then(|| format!("m:{l}"));
+    let out = to_shared(&local, &lid, &mut |_| String::new());
+    assert_eq!(
+        out["colorize"],
+        json!({"m:3": {"lines": "m:1", "flats": "m:2", "gap": 6}})
+    );
+    let id = |l: &str| l.strip_prefix("m:").and_then(|n| n.parse().ok());
+    let back = |c: Option<Value>| {
+        let mut o = out.clone();
+        match c {
+            Some(c) => o["colorize"] = c,
+            None => {
+                o.as_object_mut().unwrap().remove("colorize");
+            }
+        }
+        from_shared(&o, &id, &mut |_| 0, &local, &|l| l <= 3).colorize
+    };
+    // theirs for shared layers (a gap past the limit kept to it, a broken one left out),
+    // mine for my own
+    let got = back(Some(json!({
+        "m:3": {"lines": "m:1", "flats": "m:2", "gap": 500},
+        "m:9": {"lines": "m:1", "gap": 2}
+    })));
+    assert_eq!(got.get(&3), Some(&(1, 2, 64.0)));
+    assert_eq!(got.get(&4), Some(&(1, 2, 3.0)));
+    assert_eq!(got.len(), 2);
+    // taken away by a peer
+    assert!(!back(Some(json!({}))).contains_key(&3));
+    // an app that sends none leaves mine
+    assert_eq!(back(None), local.colorize);
+}

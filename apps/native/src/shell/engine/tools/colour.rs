@@ -469,7 +469,7 @@ pub fn activate(e: &mut Engine, s: &mut State, id: u32) {
 }
 
 /// A new plain layer named `name`, made right above `above` (painter id): its id (0: none).
-fn layer_above(e: &mut Engine, s: &mut State, above: u32, name: &str) -> u32 {
+pub(crate) fn layer_above(e: &mut Engine, s: &mut State, above: u32, name: &str) -> u32 {
     activate(e, s, above);
     super::new_named_layer(e, s, name);
     let id = e.painter.active_layer();

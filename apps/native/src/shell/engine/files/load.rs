@@ -415,6 +415,23 @@ pub fn open_bytes(
         .filter_map(|(f, st)| Some((*painter_of.get(&f.parse::<u32>().ok()?)?, st.clone())))
         .filter(|(_, st)| ppstudio::STAGES.contains(&st.as_str()))
         .collect();
+    // colorize masks, by the painter's ids
+    s.colorize = m
+        .timeline
+        .colorize
+        .iter()
+        .filter_map(|(h, c)| {
+            let h = *painter_of.get(&h.parse::<u32>().ok()?)?;
+            Some((
+                h,
+                crate::state::ColorizeMask {
+                    lines: *painter_of.get(&c.lines)?,
+                    flats: *painter_of.get(&c.flats)?,
+                    gap: c.gap,
+                },
+            ))
+        })
+        .collect();
     // the project's own guides (the current app's `extra.guides`), and the layers whose
     // strokes keep to them (`extra.assistLayers`, by the file's ids)
     if let Some(g) = m

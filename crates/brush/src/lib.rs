@@ -22,6 +22,7 @@ use hokusai::{Brush, BrushSetting, BrushState, TILE_SIZE, TilePixels, TiledSurfa
 
 pub mod adjust;
 mod clone;
+pub mod colorize;
 pub mod filters;
 pub mod gpu_dabs;
 pub mod layers;
@@ -4784,6 +4785,83 @@ impl Painter {
             name.to_string()
         };
         self.add_pixels_layer(name, rgba, true)
+    }
+
+    /// A number that changes whenever a layer's pixels do (the same pixels, the same
+    /// number): a quick check for "did this layer change", e.g. a colorize mask's hints
+    /// and lines. 0 if the layer isn't there.
+    pub fn layer_signature(&self, id: u32) -> u64 {
+        let Some(idx) = self.index_of(id) else {
+            return 0;
+        };
+        let l = &self.layers[idx];
+        let tiles = if l.editing_mask {
+            l.mask.as_ref().map_or(&l.surface.tiles, |m| &m.tiles)
+        } else {
+            &l.surface.tiles
+        };
+        let mut keys: Vec<&TileKey> = tiles.keys().collect();
+        keys.sort_unstable();
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ l.drawing as u64;
+        let mut mix = |v: u64| {
+            h = (h ^ v).wrapping_mul(0x100_0000_01b3).rotate_left(29);
+        };
+        for k in keys {
+            mix(((k.0 as u32 as u64) << 32) | k.1 as u32 as u64);
+            for row in tiles[k].iter() {
+                for p in row.iter() {
+                    mix((p[0] as u64)
+                        | (p[1] as u64) << 16
+                        | (p[2] as u64) << 32
+                        | (p[3] as u64) << 48);
+                }
+            }
+        }
+        h
+    }
+
+    /// Put a picture (straight-alpha sRGB RGBA8, canvas size) in place of a layer's
+    /// pixels: one undo step if `undo`, else not one (a colorize mask's flats, made again
+    /// from its hints whenever they change: undoing a hint makes them again). False if
+    /// the layer isn't there, is locked, the picture is the wrong size, or nothing changed.
+    pub fn replace_layer_rgba(&mut self, id: u32, rgba: &[u8], undo: bool) -> bool {
+        if !self.idle() {
+            return false;
+        }
+        let Some(idx) = self.index_of(id) else {
+            return false;
+        };
+        if self.layers[idx].props.locked {
+            return false;
+        }
+        let Some(tiles) = self.picture_tiles(rgba) else {
+            return false;
+        };
+        let now = &self.layers[idx].surface.tiles;
+        let mut snap = Snapshot::new();
+        for key in now.keys().chain(tiles.keys()) {
+            if now.get(key) != tiles.get(key) {
+                snap.insert(*key, now.get(key).cloned());
+            }
+        }
+        if snap.is_empty() {
+            return false;
+        }
+        let keys: Vec<TileKey> = snap.keys().copied().collect();
+        let l = &mut self.layers[idx];
+        l.surface.tiles = tiles;
+        l.surface.dirty.extend(keys);
+        self.unstyle(idx);
+        self.mark_layer(idx);
+        if undo {
+            self.push_undo(Edit::Tiles {
+                drawing: 0,
+                layer: id,
+                mask: false,
+                snap,
+            });
+        }
+        true
     }
 
     /// Bring back a saved layer's pixels (the drawing history). `imported` keeps a
@@ -10062,6 +10140,33 @@ mod tests {
         lock.locked = true;
         q.set_layer_props(id, lock, true);
         assert!(q.transform_begin().is_empty());
+    }
+
+    #[test]
+    fn replace_layer_rgba_is_one_undo_step() {
+        let mut p = Painter::new(128, 64);
+        let id = p.active_layer();
+        let red: Vec<u8> = (0..128 * 64).flat_map(|_| [200, 10, 10, 255]).collect();
+        assert!(p.replace_layer_rgba(id, &red, true));
+        assert_eq!(&p.layer_rgba(id)[..4], &[200, 10, 10, 255]);
+        assert!(!p.replace_layer_rgba(id, &red, true), "nothing changed");
+        assert!(!p.replace_layer_rgba(id, &red[..8], true), "wrong size");
+        assert!(p.undo());
+        assert_eq!(p.layer_rgba(id)[3], 0);
+        assert!(!p.replace_layer_rgba(999, &red, true));
+        // the signature follows the pixels
+        assert!(p.redo());
+        let sig = p.layer_signature(id);
+        assert!(p.undo());
+        assert_ne!(p.layer_signature(id), sig);
+        assert!(p.redo());
+        assert_eq!(p.layer_signature(id), sig);
+        assert_eq!(p.layer_signature(999), 0);
+        // not an undo step
+        assert!(p.undo());
+        let depth = p.undo_depth();
+        assert!(p.replace_layer_rgba(id, &red, false));
+        assert_eq!(p.undo_depth(), depth);
     }
 
     #[test]

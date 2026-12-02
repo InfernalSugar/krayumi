@@ -16,7 +16,7 @@ registerHooks({
 		// (the paint package, as the studio's bundler finds it)
 		if (spec.startsWith('@krayumi/paint/'))
 			return next(
-				pathToFileURL(fileURLToPath(new URL(`../../packages/paint/src/${spec.slice(19)}.ts`, studio))).href,
+				pathToFileURL(fileURLToPath(new URL(`../../packages/paint/src/${spec.slice('@krayumi/paint/'.length)}.ts`, studio))).href,
 				ctx
 			);
 		return next(spec, ctx);

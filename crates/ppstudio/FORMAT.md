@@ -68,7 +68,9 @@ This crate (`krayumi-ppstudio`) reads and writes it.
     "palettes": [                // optional: character palettes
       { "name": "Mina", "colours": [ { "name": "Skin", "hex": "#f2c9a8" } ] } ],
     "mouthCharts": [             // optional: lip-sync, which drawing is each mouth shape
-      { "layer": 3, "shapes": { "A": "D7", "B": "D8", "X": "D9" } } ]
+      { "layer": 3, "shapes": { "A": "D7", "B": "D8", "X": "D9" } } ],
+    "colorize": {                // optional: colorize masks, by their hints layer
+      "5": { "lines": 2, "flats": 4, "gap": 6 } }
   },
   "drawings": {
     "D1": {
@@ -153,6 +155,12 @@ that doesn't know a name shows the layer as `normal`.
   (colour), `shade` (shading) or `comp` (compositing). Apps use them to show or export one stage at a time;
   a layer with none belongs to every stage. They don't change what a frame is. A reader
   may drop stages for layers that aren't there or that it doesn't know.
+- **Colorize masks** (`colorize`) flat a line layer from rough colour hints: hints layer
+  id → `lines` (the line layer), `flats` (the layer the flat colours go on) and `gap` (px,
+  0–64: line gaps up to this wide hold the colour back). The hints layer is an ordinary
+  layer of colour strokes; a stroke in `#ff00ff` is a background hint (stays clear). The
+  flats are ordinary pixels too, so a reader that doesn't know colorize masks shows the
+  same picture. A reader drops masks whose layers aren't all there.
 - **Palettes** (`palettes`) are the project's character palettes: each a `name` and its
   `colours`, each a `name` ("Skin shadow") and a `hex` colour (`#rrggbb`). At most 32
   palettes of 64 colours, names up to 40 characters. They don't change what a frame is. A

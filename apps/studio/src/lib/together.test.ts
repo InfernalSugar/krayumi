@@ -877,6 +877,35 @@ describe('drawing together: apps', () => {
 		expect(back(undefined)).toEqual({ 1: 'rough', 2: 'comp' });
 	});
 
+	it('shares colorize masks by shared layers, keeping unshared ones', () => {
+		const local = newTimeline([1, 2, 3, 4].map((id) => ({ id, drawing: 0 })));
+		local.colorize = { 3: { lines: 1, flats: 2, gap: 6 }, 4: { lines: 1, flats: 2, gap: 3 } };
+		const lid = (l: number) => (l <= 3 ? `m:${l}` : null);
+		const out = toShared(local, lid, () => '');
+		expect(out.colorize).toEqual({ 'm:3': { lines: 'm:1', flats: 'm:2', gap: 6 } });
+		const id = (l: string) => (/^m:\d+$/.test(l) ? +l.slice(2) : undefined);
+		const back = (c: unknown) =>
+			fromShared(
+				{ ...out, colorize: c as never },
+				id,
+				() => 0,
+				local,
+				(l) => l <= 3
+			).colorize;
+		// theirs for shared layers (a gap past the limit kept to it, a broken one left out),
+		// mine for my own
+		expect(
+			back({
+				'm:3': { lines: 'm:1', flats: 'm:2', gap: 500 },
+				'm:9': { lines: 'm:1', gap: 2 }
+			})
+		).toEqual({ 3: { lines: 1, flats: 2, gap: 64 }, 4: { lines: 1, flats: 2, gap: 3 } });
+		// taken away by a peer
+		expect(back({})).toEqual({ 4: { lines: 1, flats: 2, gap: 3 } });
+		// an app that sends none leaves mine
+		expect(back(undefined)).toEqual(local.colorize);
+	});
+
 	it('shares character palettes; an app that sends none leaves mine', () => {
 		const local = newTimeline([{ id: 1, drawing: 0 }]);
 		local.palettes = [{ name: 'Mina', colours: [{ name: 'Skin', hex: '#f2c9a8' }] }];

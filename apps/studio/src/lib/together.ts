@@ -33,10 +33,12 @@ import {
 	type LineStroke
 } from '@krayumi/paint/lines';
 import {
+	COLORIZE_GAP_MAX,
 	DRAWING_KINDS,
 	isStage,
 	MOUTH_SHAPES,
 	type Camera,
+	type ColorizeMask,
 	type DrawingKind,
 	type Marker,
 	type MouthChart,
@@ -2611,6 +2613,8 @@ export interface SharedTimeline {
 	stages?: Record<string, Stage>;
 	/** character palettes (older apps send none) */
 	palettes?: Palette[];
+	/** colorize masks, by their hints layer's lid (older apps send none) */
+	colorize?: Record<string, { lines: string; flats: string; gap: number }>;
 }
 
 const DID = /^[0-9a-f]{12}:[0-9]{1,12}$/;
@@ -2677,7 +2681,13 @@ export function toShared(
 				return lid ? [[lid, st]] : [];
 			})
 		),
-		palettes: tl.palettes ?? []
+		palettes: tl.palettes ?? [],
+		colorize: Object.fromEntries(
+			Object.entries(tl.colorize ?? {}).flatMap(([h, c]) => {
+				const [lid, lines, flats] = [lidOf(+h), lidOf(c.lines), lidOf(c.flats)];
+				return lid && lines && flats ? [[lid, { lines, flats, gap: c.gap }]] : [];
+			})
+		)
 	};
 }
 
@@ -2793,12 +2803,24 @@ export function fromShared(
 		if (!isShared(+l) || !s.stages) stages[+l] = st;
 	// (an app that sends no palettes leaves this one's as they are)
 	const palettes = s.palettes === undefined ? (local.palettes ?? []) : readPalettes(s.palettes);
+	// colorize masks: the session's, and this app's own unshared ones (all of them, from an
+	// app that sends none)
+	const colorize: Record<number, ColorizeMask> = {};
+	const sentMasks = s.colorize && typeof s.colorize === 'object' ? s.colorize : null;
+	for (const [lid, c] of Object.entries(sentMasks ?? {})) {
+		const [h, lines, flats] = [idOf(lid), idOf(String(c?.lines)), idOf(String(c?.flats))];
+		if (h !== undefined && lines !== undefined && flats !== undefined && Number.isFinite(c?.gap))
+			colorize[h] = { lines, flats, gap: Math.min(COLORIZE_GAP_MAX, Math.max(0, c.gap)) };
+	}
+	for (const [h, c] of Object.entries(local.colorize ?? {}))
+		if (!isShared(+h) || !sentMasks) colorize[+h] = c;
 	return {
 		scenes: scenes.length ? scenes : local.scenes,
 		statics,
 		...(mouths.length ? { mouths } : {}),
 		...(Object.keys(kinds).length ? { kinds } : {}),
 		...(Object.keys(stages).length ? { stages } : {}),
-		...(palettes.length ? { palettes } : {})
+		...(palettes.length ? { palettes } : {}),
+		...(Object.keys(colorize).length ? { colorize } : {})
 	};
 }

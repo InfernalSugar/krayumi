@@ -903,6 +903,54 @@
 		{/if}
 	</div>
 {/if}
+{#if opts.colorize}
+	{@const cz = opts.colorize}
+	<div class="fill-opts" role="group" aria-label="Colorize mask">
+		<span class="opt-label">Colorize mask</span>
+		{#if cz.shown}
+			<button type="button" class="tool" onclick={() => opts.colorizeAction?.('done')}>
+				Done
+			</button>
+			<button
+				type="button"
+				class="tool"
+				title="Paint where nothing should be coloured (the background)"
+				onclick={() => opts.colorizeAction?.('background')}
+			>
+				Background hint
+			</button>
+		{:else}
+			<button type="button" class="tool" onclick={() => opts.colorizeAction?.('edit')}>
+				Edit hints
+			</button>
+		{/if}
+		<label class="slider">
+			<span>Close gaps <b>{Math.round(cz.gap)} px</b></span>
+			<input
+				type="range"
+				min="0"
+				max="32"
+				step="1"
+				value={Math.round(cz.gap)}
+				onchange={(e) => opts.colorizeAction?.('gap', +e.currentTarget.value)}
+			/>
+		</label>
+		<button type="button" class="tool" onclick={() => opts.colorizeAction?.('update')}>
+			Update
+		</button>
+		<button
+			type="button"
+			class="tool"
+			title="The hints for the line layer's next drawing, matched shape by shape from this one's colours"
+			onclick={() => opts.colorizeAction?.('carry')}
+		>
+			Carry to next drawing
+		</button>
+		<button type="button" class="tool" onclick={() => opts.colorizeAction?.('remove')}>
+			Remove mask
+		</button>
+	</div>
+{/if}
 {#if tool === 'fill'}
 	<div class="fill-opts" role="group" aria-label="Fill options">
 		<label class="slider">
@@ -952,6 +1000,16 @@
 					onclick={() => opts.setupColour?.()}
 				>
 					Set up colour layers
+				</button>
+			{/if}
+			{#if opts.makeColorize}
+				<button
+					type="button"
+					class="tool"
+					title="Colorize mask: scribble a little colour in each part of the line drawing on a hints layer, and the whole drawing flats from it (gaps in the lines closed)"
+					onclick={() => opts.makeColorize?.()}
+				>
+					Colorize mask
 				</button>
 			{/if}
 		{/if}

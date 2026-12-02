@@ -189,6 +189,15 @@
 		walls
 	} from '#lib/colour.js';
 	import { FrameCache } from '#lib/frames.js';
+	import {
+		BACKGROUND_HINT,
+		COLORIZE_GAP,
+		COLORIZE_SETTLE,
+		HINT_OPACITY,
+		carryHints,
+		colorizeFlats,
+		mixHints
+	} from '@krayumi/paint/colorize';
 	import { onionEntries, type OnionSettings } from '#lib/onion.js';
 	import {
 		clampRange,
@@ -228,6 +237,10 @@
 		STAGE_LABELS,
 		stagesFromFile,
 		stagesToFile,
+		colorizeFromFile,
+		colorizeToFile,
+		COLORIZE_GAP_MAX,
+		type ColorizeMask,
 		isStage,
 		type Stage,
 		type Camera,
@@ -808,6 +821,185 @@
 			tlLabel = done ? 'Fill across frames' : 'Fill';
 			recordTimeline();
 		}
+	}
+
+	// ---- colorize mask: flats from rough colour hints (Krita's) ----
+
+	/** each mask's hints' and lines' signatures as its flats were last made */
+	// (not shown anywhere: a plain record, not reactive)
+	const colorizeMade: Record<number, string> = {};
+	let colorizeTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/** The mask the picked layer belongs to (its hints, lines or flats): hints id and mask. */
+	function maskOfActive(): [number, ColorizeMask] | null {
+		const a = status?.active ?? 0;
+		for (const [h, m] of Object.entries(timeline.colorize ?? {}))
+			if (+h === a || m.lines === a || m.flats === a) return [+h, m];
+		return null;
+	}
+
+	/** Show (at the working opacity) or hide a mask's hints. */
+	function showHints(hints: number, on: boolean) {
+		canvas?.setLayer(hints, { visible: on, opacity: HINT_OPACITY });
+	}
+
+	/** A colorize mask on the line layer picked: Colour hints over it, Flats under it. */
+	async function makeColorize() {
+		if (!canvas || !status) return;
+		const lineLayer = status.layers.find((l) => l.id === status!.active);
+		if (!lineLayer || lineLayer.adjust) return;
+		if (Object.values(timeline.colorize ?? {}).some((m) => m.lines === lineLayer.id)) return;
+		const c = canvas;
+		const newLayer = async (name: string) => {
+			const before = new Set((status?.layers ?? []).map((l) => l.id));
+			c.addLayer(name);
+			await tick();
+			return status?.layers.find((l) => !before.has(l.id))?.id ?? 0;
+		};
+		const flats = await newLayer(`Flats (${lineLayer.name})`);
+		if (!flats) return;
+		c.moveLayer(
+			flats,
+			status.layers.findIndex((l) => l.id === lineLayer.id)
+		);
+		await tick();
+		c.selectLayer(lineLayer.id);
+		await tick();
+		const hints = await newLayer(`Colour hints (${lineLayer.name})`);
+		if (!hints) return;
+		showHints(hints, true);
+		timeline.colorize = {
+			...(timeline.colorize ?? {}),
+			[hints]: { lines: lineLayer.id, flats, gap: COLORIZE_GAP }
+		};
+		setStage(timeline, flats, 'flats');
+		tlJoin = true;
+		tlLabel = 'Colorize mask';
+		docVersion++;
+		c.selectLayer(hints);
+		tool = 'brush';
+		note(
+			'Scribble a little colour in each part of the drawing on Colour hints: the flats follow. Background hint keeps a part clear; Done hides the hints.',
+			6000
+		);
+	}
+
+	/** Make a mask's flats again from its hints and lines (this frame's drawings). */
+	function refreshColorize(hints: number, m: ColorizeMask) {
+		const c = canvas;
+		if (!c) return;
+		const { width: w, height: h } = canvasSize;
+		const flats = colorizeFlats(c.layerPixels(m.lines), c.layerPixels(hints), w, h, m.gap);
+		c.replaceLayerPixels(m.flats, flats, false);
+		colorizeMade[hints] = `${c.layerSignature(hints)}:${c.layerSignature(m.lines)}`;
+	}
+
+	/** Live: a moment after a mask's hints or lines change, its flats are made again. */
+	function colorizeCheck() {
+		const c = canvas;
+		if (!c || !status) return;
+		const ids = new Set(status.layers.map((l) => l.id));
+		const masks = Object.entries(timeline.colorize ?? {});
+		// (masks whose layers went: gone too)
+		const kept = masks.filter(([h, m]) => ids.has(+h) && ids.has(m.lines) && ids.has(m.flats));
+		if (kept.length !== masks.length)
+			timeline.colorize = kept.length ? Object.fromEntries(kept) : undefined;
+		for (const [h, m] of kept) {
+			const sig = `${c.layerSignature(+h)}:${c.layerSignature(m.lines)}`;
+			if (colorizeMade[+h] !== sig) refreshColorize(+h, m);
+		}
+	}
+	$effect(() => {
+		void status?.version;
+		void frame;
+		if (!timeline.colorize) return;
+		clearTimeout(colorizeTimer);
+		colorizeTimer = setTimeout(colorizeCheck, COLORIZE_SETTLE);
+	});
+	// the toolbar's card: the picked layer's mask
+	$effect(() => {
+		void status?.active;
+		void status?.version;
+		const at = maskOfActive();
+		const layer = at && status?.layers.find((l) => l.id === at[0]);
+		toolOpts.colorize = at ? { gap: at[1].gap, shown: !!layer?.visible } : null;
+	});
+
+	async function colorizeAction(what: string, gap?: number) {
+		const at = maskOfActive();
+		if (!at || !canvas) return;
+		const [hints, m] = at;
+		if (what === 'edit') {
+			showHints(hints, true);
+			canvas.selectLayer(hints);
+			tool = 'brush';
+		} else if (what === 'done') {
+			refreshColorize(hints, m);
+			showHints(hints, false);
+			canvas.selectLayer(m.lines);
+		} else if (what === 'background') {
+			color = BACKGROUND_HINT;
+			note('Background hint: what you paint with it stays clear.', 3000);
+		} else if (what === 'update') {
+			refreshColorize(hints, m);
+		} else if (what === 'gap' && gap !== undefined) {
+			const next = { ...m, gap: Math.min(COLORIZE_GAP_MAX, Math.max(0, gap)) };
+			timeline.colorize = { ...(timeline.colorize ?? {}), [hints]: next };
+			tlLabel = 'Colorize gap';
+			docVersion++;
+			refreshColorize(hints, next);
+		} else if (what === 'remove') {
+			const rest = { ...(timeline.colorize ?? {}) };
+			delete rest[hints];
+			timeline.colorize = Object.keys(rest).length ? rest : undefined;
+			delete colorizeMade[hints];
+			canvas.deleteLayer(hints);
+			canvas.selectLayer(m.lines);
+			tlJoin = true;
+			tlLabel = 'Remove colorize mask';
+			docVersion++;
+		} else if (what === 'carry') await carryColorize(hints, m);
+	}
+
+	/**
+	 * The hints for the line layer's next drawing (in this cut), matched shape by shape from
+	 * this drawing's flats; the frame moves there and its flats are made.
+	 */
+	async function carryColorize(hints: number, m: ColorizeMask) {
+		const c = canvas;
+		if (!c || timelineFor !== canvasKey) return;
+		const cut = theCut();
+		const line = cut.tracks[m.lines];
+		if (!line) return;
+		const last = cutLength(cut, timeline.statics) - 1;
+		const next = lineStartsAfter(line, frame, last)[0];
+		if (next === undefined) {
+			note('There’s no next drawing on the line layer.', 3000);
+			return;
+		}
+		refreshColorize(hints, m);
+		const { width: w, height: h } = canvasSize;
+		const linesA = c.layerPixels(m.lines);
+		const flatsA = c.layerPixels(m.flats);
+		const nextLines = drawingAt(line, next);
+		await cache.ensure([nextLines]);
+		const carried = carryHints(linesA, flatsA, c.drawingRgba(nextLines), w, h, m.gap);
+		const make = (from: number) => {
+			const id = from ? c.copyDrawing(from) : c.newDrawing();
+			cache.touch([id]);
+			return id;
+		};
+		// the hints and flats drawings timed as the line drawing
+		colourFor(trackIn(cut, hints), line, next, make);
+		colourFor(trackIn(cut, m.flats), line, next, make);
+		frame = next;
+		await showFrame();
+		c.selectLayer(hints);
+		c.replaceLayerPixels(hints, mixHints(c.layerPixels(hints), carried), true);
+		refreshColorize(hints, m);
+		tlJoin = true;
+		tlLabel = 'Carry colour hints';
+		recordTimeline();
 	}
 
 	/**
@@ -1993,6 +2185,8 @@
 	toolOpts.closeFill = readLocal('pp.app.closeFill', false);
 	toolOpts.animated = true;
 	toolOpts.setupColour = () => void setupColour();
+	toolOpts.makeColorize = () => void makeColorize();
+	toolOpts.colorizeAction = (what, gap) => void colorizeAction(what, gap);
 
 	/** a short note over the canvas (a snapped shape, a locked layer…) */
 	let canvasNote = $state('');
@@ -2934,6 +3128,10 @@
 				timeline,
 				snap.layers.map((l) => l.id)
 			),
+			colorize: colorizeToFile(
+				timeline,
+				snap.layers.map((l) => l.id)
+			),
 			palettes: timeline.palettes ?? [],
 			audio: [
 				...new Set(timeline.scenes.flatMap((s) => (s.audio ?? []).map((a) => a.file)))
@@ -3762,6 +3960,8 @@
 			}
 			const stages = stagesFromFile(doc.stages, ids);
 			if (Object.keys(stages).length) timeline.stages = stages;
+			const masks = colorizeFromFile(doc.colorize, ids);
+			if (Object.keys(masks).length) timeline.colorize = masks;
 			const palettes = readPalettes(doc.palettes);
 			if (palettes.length) timeline.palettes = palettes;
 			stageView = readView(doc.extra.view);

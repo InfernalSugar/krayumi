@@ -42,6 +42,8 @@ export interface ProjectDoc {
 	stages?: Record<string, string>;
 	/** character palettes: named colours */
 	palettes?: Palette[];
+	/** colorize masks: hints layer id → line layer, flats layer, gap */
+	colorize?: Record<string, { lines: number; flats: number; gap: number }>;
 	/** the sound files the scenes play (the key they use, the file as imported) */
 	audio?: { file: string; bytes: Uint8Array }[];
 	/** the timelapse: JPEG pictures and when each was taken (ms since 1970) */
@@ -104,6 +106,7 @@ interface Header {
 	drawingKinds?: Record<string, string>;
 	layerStages?: Record<string, string>;
 	palettes?: Palette[];
+	colorize?: Record<string, { lines: number; flats: number; gap: number }>;
 	audio?: { file: string; bytes: [number, number] }[];
 	drawings?: {
 		id: number;
@@ -174,6 +177,7 @@ export function pack(doc: ProjectDoc): Uint8Array {
 			: {}),
 		...(doc.stages && Object.keys(doc.stages).length ? { layerStages: doc.stages } : {}),
 		...(doc.palettes?.length ? { palettes: doc.palettes } : {}),
+		...(doc.colorize && Object.keys(doc.colorize).length ? { colorize: doc.colorize } : {}),
 		...(doc.scenes?.length
 			? {
 					scenes: doc.scenes,
@@ -252,6 +256,7 @@ export function unpack(packet: ArrayBuffer | Uint8Array): ProjectDoc {
 		...(h.mouthCharts?.length ? { mouths: h.mouthCharts } : {}),
 		...(h.drawingKinds ? { kinds: h.drawingKinds } : {}),
 		...(h.layerStages ? { stages: h.layerStages } : {}),
+		...(h.colorize ? { colorize: h.colorize } : {}),
 		...(h.palettes?.length ? { palettes: readPalettes(h.palettes) } : {}),
 		...(h.audio?.length
 			? { audio: h.audio.map((a) => ({ file: a.file, bytes: get(a.bytes) })) }

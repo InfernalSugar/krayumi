@@ -106,7 +106,12 @@ pub struct Timeline {
     /// layer → its production stage
     pub stages: BTreeMap<u32, String>,
     pub palettes: Vec<Palette>,
+    /// colorize masks: hints layer → (line layer, flats layer, gap px)
+    pub colorize: BTreeMap<u32, (u32, u32, f32)>,
 }
+
+/// Colorize masks' gaps are kept to this (px).
+pub const COLORIZE_GAP_MAX: f64 = 64.0;
 
 pub const DRAWING_KINDS: [&str; 3] = ["key", "breakdown", "inbetween"];
 pub const STAGES: [&str; 8] = [
@@ -318,6 +323,19 @@ pub fn to_shared(
             stages.insert(lid, st.clone().into());
         }
     }
+    let mut colorize = Map::new();
+    for (h, (lines, flats, gap)) in &tl.colorize {
+        if let (Some(h), Some(l), Some(f)) = (lid_of(*h), lid_of(*lines), lid_of(*flats)) {
+            colorize.insert(
+                h,
+                js::object(vec![
+                    ("lines", l.into()),
+                    ("flats", f.into()),
+                    ("gap", js::num(*gap as f64)),
+                ]),
+            );
+        }
+    }
     js::object(vec![
         ("scenes", scenes.into()),
         ("statics", statics.into()),
@@ -325,6 +343,7 @@ pub fn to_shared(
         ("kinds", Value::Object(kinds)),
         ("stages", Value::Object(stages)),
         ("palettes", palettes_json(&tl.palettes)),
+        ("colorize", Value::Object(colorize)),
     ])
 }
 
@@ -551,6 +570,27 @@ pub fn from_shared(
         None => local.palettes.clone(),
         p => read_palettes(p),
     };
+    // colorize masks: the session's, and this app's own unshared ones (an app that sends
+    // none leaves them all)
+    let mut colorize = BTreeMap::new();
+    let sent = s.get("colorize").filter(|v| v.is_object());
+    for (lid, c) in entries(sent) {
+        let layer = |k: &str| c.get(k).and_then(Value::as_str).and_then(id_of);
+        let gap = c
+            .get("gap")
+            .and_then(Value::as_f64)
+            .filter(|g| g.is_finite());
+        if let (Some(h), Some(l), Some(f), Some(g)) =
+            (id_of(&lid), layer("lines"), layer("flats"), gap)
+        {
+            colorize.insert(h, (l, f, g.clamp(0.0, COLORIZE_GAP_MAX) as f32));
+        }
+    }
+    for (h, c) in &local.colorize {
+        if !is_shared(*h) || sent.is_none() {
+            colorize.insert(*h, *c);
+        }
+    }
     Timeline {
         scenes: if scenes.is_empty() {
             local.scenes.clone()
@@ -562,5 +602,6 @@ pub fn from_shared(
         kinds,
         stages,
         palettes,
+        colorize,
     }
 }

@@ -135,6 +135,18 @@ impl Default for Layer {
     }
 }
 
+/// A colorize mask (Krita's): flats for a line layer from rough colour hints painted on
+/// a layer of their own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ColorizeMask {
+    /// the line layer (painter id)
+    pub lines: u32,
+    /// the layer the flat colours go on (painter id)
+    pub flats: u32,
+    /// line gaps up to this wide (px) hold the colour back
+    pub gap: f32,
+}
+
 /// A group of layers as the panel shows it (the painter's).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
@@ -236,6 +248,9 @@ pub struct State {
     /// each layer's production stage (the painter's layer id → one of
     /// `ppstudio::STAGES`); a layer with none belongs to every stage
     pub stages: std::collections::BTreeMap<u32, String>,
+    /// colorize masks: the hints layer (painter id) → the mask (see
+    /// `engine::colorize`)
+    pub colorize: std::collections::BTreeMap<u32, ColorizeMask>,
     /// what the canvas shows by stage (a view, never the document): "all", one of
     /// `frames::VIEW_PRESETS`' ids, or "custom" (`view_custom`'s stages)
     pub stage_view: String,
@@ -478,6 +493,7 @@ impl State {
             pins: Vec::new(),
             pins_in: (0, 0),
             stages: Default::default(),
+            colorize: Default::default(),
             stage_view: "all".into(),
             view_custom: Vec::new(),
             table_stage: None,
