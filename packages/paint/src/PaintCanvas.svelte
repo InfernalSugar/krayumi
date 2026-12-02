@@ -2,7 +2,32 @@
 	import type { LayerStyle } from './layer-style';
 
 	export type BlendMode =
-		'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'add';
+		| 'normal'
+		| 'multiply'
+		| 'screen'
+		| 'overlay'
+		| 'darken'
+		| 'lighten'
+		| 'add'
+		| 'color-burn'
+		| 'linear-burn'
+		| 'darker-color'
+		| 'color-dodge'
+		| 'lighter-color'
+		| 'soft-light'
+		| 'hard-light'
+		| 'vivid-light'
+		| 'linear-light'
+		| 'pin-light'
+		| 'hard-mix'
+		| 'difference'
+		| 'exclusion'
+		| 'subtract'
+		| 'divide'
+		| 'hue'
+		| 'saturation'
+		| 'color'
+		| 'luminosity';
 
 	export interface LayerInfo {
 		id: number;

@@ -52,10 +52,25 @@ const BLENDS: Record<string, string> = {
 	dark: 'darken',
 	lite: 'lighten',
 	lddg: 'add',
+	idiv: 'color-burn',
+	lbrn: 'linear-burn',
+	dkCl: 'darker-color',
+	'div ': 'color-dodge',
+	lgCl: 'lighter-color',
+	sLit: 'soft-light',
+	hLit: 'hard-light',
+	vLit: 'vivid-light',
+	lLit: 'linear-light',
+	pLit: 'pin-light',
+	hMix: 'hard-mix',
+	diff: 'difference',
+	smud: 'exclusion',
 	fsub: 'subtract',
+	fdiv: 'divide',
 	'hue ': 'hue',
 	'sat ': 'saturation',
-	colr: 'color'
+	colr: 'color',
+	'lum ': 'luminosity'
 };
 
 /** layers that are settings, not pixels: adjustment and fill layers */

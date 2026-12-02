@@ -1290,19 +1290,9 @@ pub struct LayerDrag {
     moving: bool,
 }
 
-/// The blend modes as the menu names them (the current app's names).
-const BLENDS: [(brush::Blend, &str); 7] = [
-    (brush::Blend::Normal, "Normal"),
-    (brush::Blend::Multiply, "Multiply"),
-    (brush::Blend::Screen, "Screen"),
-    (brush::Blend::Overlay, "Overlay"),
-    (brush::Blend::Darken, "Darken"),
-    (brush::Blend::Lighten, "Lighten"),
-    (brush::Blend::Add, "Add (glow)"),
-];
-
+/// A blend mode's name as menus show it (Photoshop's names).
 fn blend_name(b: brush::Blend) -> &'static str {
-    BLENDS.iter().find(|x| x.0 == b).map_or("Normal", |x| x.1)
+    b.label()
 }
 
 const MERGE: &str = "M12 4v12 M6 10l6 6 6-6 M5 20h14";
@@ -2636,15 +2626,19 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
         }
         BLEND_MENU => {
             let l = s.layers.get(i)?;
-            let items = BLENDS
-                .iter()
-                .map(|(b, name)| {
-                    (
-                        name.to_string(),
+            // grouped as Photoshop does: normal, darken, lighten, contrast, compare, colour
+            let mut items = Vec::new();
+            for (gi, group) in brush::Blend::GROUPS.iter().enumerate() {
+                if gi > 0 {
+                    items.push(("-".into(), String::new()));
+                }
+                for b in group.iter() {
+                    items.push((
+                        b.label().to_string(),
                         if *b == l.blend { "✓" } else { "" }.to_string(),
-                    )
-                })
-                .collect();
+                    ));
+                }
+            }
             Some((format!("Blend mode · {}", l.name), items))
         }
         _ => None,
@@ -2675,8 +2669,8 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
     s.active_layer = i;
     s.panel.group = None;
     if name == BLEND_MENU {
-        if let Some((b, _)) = BLENDS.iter().find(|(_, n)| *n == item) {
-            s.layers[i].blend = *b;
+        if let Some(b) = brush::Blend::ALL.into_iter().find(|b| b.label() == item) {
+            s.layers[i].blend = b;
         }
         return;
     }
@@ -2742,7 +2736,9 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
             let p = f.pointer();
             s.panel.menu_for = i;
             let sc = s.panel.screen;
-            let (w, h) = (200.0, 12.0 + 26.0 + 32.0 * BLENDS.len() as f32);
+            // 26 modes in 6 groups (5 lines between): as tall as the window lets it (it scrolls)
+            let full = 12.0 + 26.0 + 32.0 * brush::Blend::ALL.len() as f32 + 9.0 * 5.0;
+            let (w, h) = (220.0, full.min(sc.h - 16.0));
             let x = p.x.min(sc.right() - 8.0 - w).max(sc.x);
             let y = p.y.min(sc.bottom() - 8.0 - h).max(sc.y);
             f.open(BLEND_MENU, x, y);
@@ -3921,7 +3917,7 @@ mod tests {
         assert!(h.ui.overlay_open(), "the blend modes opened");
         h.save("panel-blend-menu");
         let m = h.s.panel.menu_at;
-        let modes = ["Normal", "Multiply", "Screen"];
+        let modes = ["Normal", "-", "Darken", "Multiply"];
         h.click_at(m.x + 30.0, entry_y(m.y, &modes, "Multiply"));
         assert!(!h.ui.overlay_open());
         assert_eq!(h.s.layers[1].blend, brush::Blend::Multiply);

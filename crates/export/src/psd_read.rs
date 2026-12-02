@@ -47,7 +47,7 @@ pub struct ReadPsd {
 /// The largest side a file may have here (a canvas's).
 pub const SIDE_MAX: u32 = 8192;
 
-fn blend_of(key: &str) -> Option<&'static str> {
+pub(crate) fn blend_of(key: &str) -> Option<&'static str> {
     Some(match key {
         "norm" | "pass" => "normal",
         "mul " => "multiply",
@@ -56,10 +56,25 @@ fn blend_of(key: &str) -> Option<&'static str> {
         "dark" => "darken",
         "lite" => "lighten",
         "lddg" => "add",
+        "idiv" => "color-burn",
+        "lbrn" => "linear-burn",
+        "dkCl" => "darker-color",
+        "div " => "color-dodge",
+        "lgCl" => "lighter-color",
+        "sLit" => "soft-light",
+        "hLit" => "hard-light",
+        "vLit" => "vivid-light",
+        "lLit" => "linear-light",
+        "pLit" => "pin-light",
+        "hMix" => "hard-mix",
+        "diff" => "difference",
+        "smud" => "exclusion",
         "fsub" => "subtract",
+        "fdiv" => "divide",
         "hue " => "hue",
         "sat " => "saturation",
         "colr" => "color",
+        "lum " => "luminosity",
         _ => return None,
     })
 }
@@ -715,6 +730,46 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_blend_mode_round_trips_through_its_photoshop_key() {
+        // the brush engine's `Blend::ALL` names
+        let names = [
+            "normal",
+            "multiply",
+            "screen",
+            "overlay",
+            "darken",
+            "lighten",
+            "add",
+            "color-burn",
+            "linear-burn",
+            "darker-color",
+            "color-dodge",
+            "lighter-color",
+            "soft-light",
+            "hard-light",
+            "vivid-light",
+            "linear-light",
+            "pin-light",
+            "hard-mix",
+            "difference",
+            "exclusion",
+            "subtract",
+            "divide",
+            "hue",
+            "saturation",
+            "color",
+            "luminosity",
+        ];
+        let mut keys = std::collections::HashSet::new();
+        for n in names {
+            let k = crate::psd::blend_key(n);
+            assert!(n == "normal" || k != b"norm", "{n} has no key of its own");
+            assert!(keys.insert(*k), "{n}'s key is used twice");
+            assert_eq!(super::blend_of(std::str::from_utf8(k).unwrap()), Some(n));
+        }
+    }
+
     use super::*;
 
     #[test]

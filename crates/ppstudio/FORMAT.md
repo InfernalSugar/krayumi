@@ -28,7 +28,7 @@ This crate (`krayumi-ppstudio`) reads and writes it.
   "layers": [                    // bottom → top
     {
       "id": 1, "name": "Sketch", "visible": true, "opacity": 0.6,
-      "blend": "normal",         // normal multiply screen overlay darken lighten add
+      "blend": "normal",         // see "Blend modes" below
       "locked": false, "alphaLock": false, "clip": false,
       "imported": false,         // holds an imported picture
       "group": 0,                // its group's id (0 = none); a group's layers are next to each other
@@ -84,6 +84,22 @@ This crate (`krayumi-ppstudio`) reads and writes it.
   "references": [ { "name": "pose.jpg", "file": "9a1f….jpg" } ]  // optional: reference pictures, in order
 }
 ```
+
+## Blend modes
+
+A layer's `blend` is one of these names (Photoshop's modes, with the W3C Compositing and
+Blending formulas, worked out in sRGB as the rest of compositing is):
+
+- normal
+- darken group: `darken`, `multiply`, `color-burn`, `linear-burn`, `darker-color`
+- lighten group: `lighten`, `screen`, `color-dodge`, `add` (Linear Dodge), `lighter-color`
+- contrast group: `overlay`, `soft-light`, `hard-light`, `vivid-light`, `linear-light`,
+  `pin-light`, `hard-mix`
+- compare group: `difference`, `exclusion`, `subtract`, `divide`
+- colour group: `hue`, `saturation`, `color`, `luminosity`
+
+The first seven (`normal` to `add`) are the only ones files before 2026-12 hold. A reader
+that doesn't know a name shows the layer as `normal`.
 
 ## Tiles
 

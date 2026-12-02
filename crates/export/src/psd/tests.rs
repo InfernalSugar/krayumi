@@ -56,7 +56,7 @@ fn fixture() -> PsdDoc {
                 ],
             },
             PsdItem::Layer(layer("Top add", "add", 0.9, false, false)),
-            PsdItem::Layer(layer(&unknown, "hue", 1.0, true, false)),
+            PsdItem::Layer(layer(&unknown, "no-such-mode", 1.0, true, false)),
         ],
         pixels: vec![
             (canvas(|_, _| Some([240, 235, 220, 255])), None),

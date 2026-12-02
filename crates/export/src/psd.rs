@@ -38,7 +38,7 @@ pub enum PsdItem {
 /// pixel, 255 shown), if it has one.
 pub type LayerPixels = (Vec<u8>, Option<Vec<u8>>);
 
-fn blend_key(b: &str) -> &'static [u8; 4] {
+pub(crate) fn blend_key(b: &str) -> &'static [u8; 4] {
     match b {
         "normal" => b"norm",
         "multiply" => b"mul ",
@@ -47,6 +47,25 @@ fn blend_key(b: &str) -> &'static [u8; 4] {
         "darken" => b"dark",
         "lighten" => b"lite",
         "add" => b"lddg",
+        "color-burn" => b"idiv",
+        "linear-burn" => b"lbrn",
+        "darker-color" => b"dkCl",
+        "color-dodge" => b"div ",
+        "lighter-color" => b"lgCl",
+        "soft-light" => b"sLit",
+        "hard-light" => b"hLit",
+        "vivid-light" => b"vLit",
+        "linear-light" => b"lLit",
+        "pin-light" => b"pLit",
+        "hard-mix" => b"hMix",
+        "difference" => b"diff",
+        "exclusion" => b"smud",
+        "subtract" => b"fsub",
+        "divide" => b"fdiv",
+        "hue" => b"hue ",
+        "saturation" => b"sat ",
+        "color" => b"colr",
+        "luminosity" => b"lum ",
         _ => b"norm",
     }
 }

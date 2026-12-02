@@ -246,7 +246,7 @@ describe('reading Photoshop files', () => {
 					{ name: 'Inner', section: 1, opacity: 0.5 },
 					{ name: 'Outer', section: 1 },
 					one('Levels', { keys: [['levl', new Uint8Array(4)]] }),
-					one('Glow', { blend: 'vLit', keys: [['lfx2', new Uint8Array(4)]] })
+					one('Glow', { blend: 'diss', keys: [['lfx2', new Uint8Array(4)]] })
 				]
 			})
 		);

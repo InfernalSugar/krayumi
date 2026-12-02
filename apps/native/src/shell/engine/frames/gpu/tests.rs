@@ -147,7 +147,7 @@ fn every_blend_mode_and_opacity_matches_the_cpu() {
             let mode = if i % 2 == 0 {
                 b
             } else {
-                brush::Blend::ALL[(k + i) % 7]
+                brush::Blend::ALL[(k + i) % brush::Blend::ALL.len()]
             };
             set(&mut e, i, |p| {
                 p.blend = mode;

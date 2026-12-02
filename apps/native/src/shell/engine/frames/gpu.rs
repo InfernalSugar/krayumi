@@ -663,10 +663,7 @@ fn compose(
             source: *src,
             mask: *mask,
             opacity: l.opacity,
-            blend: brush::Blend::ALL
-                .iter()
-                .position(|b| *b == l.blend)
-                .unwrap_or(0) as u32,
+            blend: l.blend.index(),
             visible: l.visible,
             clip: l.clip,
         })

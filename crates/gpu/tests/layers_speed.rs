@@ -43,7 +43,7 @@ fn composite_4k_20_layers() {
             source: l,
             mask: None,
             opacity: 0.9,
-            blend: (l % 7) as u32,
+            blend: (l % 26) as u32,
             visible: true,
             clip: false,
             adjust: None,
