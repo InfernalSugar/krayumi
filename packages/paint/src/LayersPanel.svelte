@@ -49,7 +49,7 @@
 </script>
 
 <script lang="ts">
-	import type { BlendMode, CanvasStatus, GroupInfo, LayerInfo } from './PaintCanvas.svelte';
+	import type { CanvasStatus, GroupInfo, LayerInfo } from './PaintCanvas.svelte';
 	import {
 		INNER,
 		NO_STYLE,
