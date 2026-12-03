@@ -274,6 +274,9 @@ pub struct ToolsUi {
     pub lasso_erase: bool,
     pub lasso_smoothing: f32,
     pub lasso_hard: bool,
+    /// the lasso snaps its freehand points to edges in the picture (Photoshop's magnetic
+    /// lasso)
+    pub lasso_magnet: bool,
     /// the Fill: tolerance (0–0.6), what you see or this layer, the lines from another
     /// layer (0: none), carried on through the next frames
     pub fill_tolerance: f32,
@@ -388,6 +391,7 @@ impl Default for ToolsUi {
             lasso_erase: false,
             lasso_smoothing: 0.0,
             lasso_hard: false,
+            lasso_magnet: false,
             fill_tolerance: 0.12,
             fill_all_layers: true,
             fill_ref: 0,
@@ -543,6 +547,8 @@ enum Grab {
 #[derive(Default)]
 pub struct Tools {
     drag: Drag,
+    /// the picture's brightness while a magnetic lasso is drawn (width, height, values)
+    magnet: Option<(usize, usize, Vec<f32>)>,
     clip: Option<Clip>,
     pub typesetter: Option<text::Typesetter>,
     /// font files imported (family, file name as kept in the project, bytes)
@@ -808,6 +814,16 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
         }
         (Tool::Lasso, Phase::Down) => {
             e.tools.drag = Drag::Lasso { op: op(s) };
+            // the magnetic lasso reads the picture as it shows, once a drag
+            e.tools.magnet = s.tooling.lasso_magnet.then(|| {
+                let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
+                (
+                    w,
+                    h,
+                    geom::brightness(&e.painter.render_frame(&[], 1, &[]), w, h),
+                )
+            });
+            let at = magnetic(e, s, at);
             s.tooling.lasso = vec![at];
             s.tooling.lasso_corner = vec![false];
             s.tooling.memo.lasso_alt = s.tooling.alt;
@@ -819,12 +835,14 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                 // a point a document pixel or a screen pixel on, whichever is more
                 let step = (1.0 / s.view.zoom.max(1e-3)).max(1.0);
                 if (at.0 - last.0).hypot(at.1 - last.1) >= step {
+                    let at = magnetic(e, s, at);
                     s.tooling.lasso.push(at);
                     s.tooling.lasso_corner.push(false);
                 }
             }
         }
         (Tool::Lasso, Phase::Up) => {
+            e.tools.magnet = None;
             if let Drag::Lasso { op } = std::mem::take(&mut e.tools.drag) {
                 // a click, not a drag: the lasso goes point by point from here
                 let first = s.tooling.lasso.first().copied().unwrap_or(at);
@@ -1833,6 +1851,15 @@ fn select_polygon(e: &mut Engine, s: &mut State, pts: &[(f32, f32)], op: u8) {
 }
 
 /// The point-by-point lasso closed: its corners, as a lasso drawn.
+/// A freehand lasso point, snapped to the nearest clear edge when the lasso is magnetic
+/// (within 12 screen px).
+fn magnetic(e: &Engine, s: &State, at: (f32, f32)) -> (f32, f32) {
+    match &e.tools.magnet {
+        Some((w, h, lum)) => geom::magnet(lum, *w, *h, at, 12.0 / s.view.zoom.max(1e-3)),
+        None => at,
+    }
+}
+
 fn lasso_close(e: &mut Engine, s: &mut State) {
     s.tooling.poly = false;
     let pts = std::mem::take(&mut s.tooling.lasso);

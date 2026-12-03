@@ -2593,3 +2593,62 @@ fn the_selection_tools_show_plus_or_minus_by_the_pointer() {
     s.tool = Tool::Brush;
     assert!(select_badge_quads(&s, card, at, (true, false), false, 1.0).is_empty());
 }
+
+/// The magnetic lasso: a rough loop drawn a few pixels outside a dark square comes out on
+/// the square's edges; without it, the loop as drawn.
+#[test]
+fn the_magnetic_lasso_snaps_to_the_edges() {
+    let n = |e: &Engine| {
+        e.painter
+            .selection_mask()
+            .iter()
+            .filter(|&&v| v > 0)
+            .count()
+    };
+    let lasso = |e: &mut Engine, s: &mut State| {
+        s.tool = Tool::Lasso;
+        let pts = [
+            (144.0, 94.0),
+            (256.0, 95.0),
+            (255.0, 206.0),
+            (145.0, 205.0),
+            (144.0, 96.0),
+        ];
+        e.pointer(s, Phase::Down, at(pts[0].0, pts[0].1));
+        for w in pts.windows(2) {
+            for i in 1..=30 {
+                let t = i as f32 / 30.0;
+                e.pointer(
+                    s,
+                    Phase::Move,
+                    at(
+                        w[0].0 + (w[1].0 - w[0].0) * t,
+                        w[0].1 + (w[1].1 - w[0].1) * t,
+                    ),
+                );
+            }
+        }
+        e.pointer(s, Phase::Up, at(pts[4].0, pts[4].1));
+    };
+    let (mut e, mut s) = engine();
+    let id = e.painter.active_layer();
+    let mut rgba = vec![0u8; 400 * 300 * 4];
+    for y in 100..200 {
+        for x in 150..250 {
+            rgba[(y * 400 + x) * 4..][..4].copy_from_slice(&[20, 20, 20, 255]);
+        }
+    }
+    assert!(e.painter.replace_layer_rgba(id, &rgba, false));
+    e.painter.flush();
+    lasso(&mut e, &mut s);
+    let rough = n(&e);
+    assert!(rough > 11_500, "as drawn: {rough}");
+    other(&mut e, &mut s, "Deselect");
+    s.tooling.lasso_magnet = true;
+    lasso(&mut e, &mut s);
+    let snapped = n(&e);
+    assert!(
+        (9_300..=10_700).contains(&snapped),
+        "on the square's edges: {snapped} (10 000)"
+    );
+}
