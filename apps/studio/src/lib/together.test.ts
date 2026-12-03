@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ColourSpace } from '@krayumi/paint/colour-space';
 import { NO_STYLE, type LayerStyle } from '@krayumi/paint/layer-style';
 import {
 	decodeTile,
@@ -40,6 +41,8 @@ function tile(v: number) {
 
 /** A canvas: layers with drawings of tiles. */
 class FakeCanvas implements CanvasPort {
+	colourSpace?: () => ColourSpace;
+	setColourSpace?: (space: ColourSpace) => void;
 	layerList: {
 		id: number;
 		name: string;
@@ -536,6 +539,40 @@ describe('drawing together: apps', () => {
 				.slice(1)
 				.map((l) => l.name)
 		).toEqual(['Sky', 'Bo’s layer']);
+	});
+
+	it('a joiner takes the host’s colour space (an older host’s: sRGB)', async () => {
+		const session = new FakeSession();
+		const hc = new FakeCanvas(['Sky']);
+		hc.colourSpace = () => 'display-p3';
+		const host = new Together(A, 'Ana', hc, session.net(A));
+		session.apps.set(A, host);
+		await host.startHost();
+		await session.settle();
+		const bc = new FakeCanvas([]);
+		const got: string[] = [];
+		bc.setColourSpace = (sp) => got.push(sp);
+		const bo = new Together(B, 'Bo', bc, session.net(B));
+		session.apps.set(B, bo);
+		bo.startJoin(A);
+		await session.settle();
+		expect(bo.synced).toBe(true);
+		expect(got).toEqual(['display-p3']);
+		// a host that doesn't say: sRGB
+		const session2 = new FakeSession();
+		const old = new FakeCanvas(['Sky']);
+		const host2 = new Together(A, 'Ana', old, session2.net(A));
+		session2.apps.set(A, host2);
+		await host2.startHost();
+		await session2.settle();
+		const cc = new FakeCanvas([]);
+		const got2: string[] = [];
+		cc.setColourSpace = (sp) => got2.push(sp);
+		const cy = new Together(B, 'Cy', cc, session2.net(B));
+		session2.apps.set(B, cy);
+		cy.startJoin(A);
+		await session2.settle();
+		expect(got2).toEqual(['srgb']);
 	});
 
 	it('merges into someone else’s layer once they allow it', async () => {

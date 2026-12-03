@@ -70,6 +70,7 @@
 </script>
 
 <script lang="ts">
+	import { hueStrip, swatch } from './display-space.svelte';
 	import { harmony, HARMONIES, type Harmony } from './harmony';
 
 	let { color = $bindable(), onclose }: { color: string; onclose: () => void } = $props();
@@ -122,7 +123,7 @@
 
 <div class="panel" role="dialog" aria-label="Colours" tabindex="-1">
 	<div class="head">
-		<span class="now" style="background: {color}" aria-hidden="true"></span>
+		<span class="now" style="background: {swatch(color)}" aria-hidden="true"></span>
 		<label class="hex">
 			<span class="visually-hidden">Hex colour</span>
 			<input
@@ -149,7 +150,7 @@
 		aria-label="Saturation and brightness"
 		aria-valuetext="saturation {Math.round(hsv[1] * 100)}%, brightness {Math.round(hsv[2] * 100)}%"
 		aria-valuenow={Math.round(hsv[2] * 100)}
-		style="background-color: hsl({hsv[0]} 100% 50%)"
+		style="background-color: {swatch(hsvToHex(hsv[0], 1, 1))}"
 		onpointerdown={(e) => {
 			sv.setPointerCapture(e.pointerId);
 			svAt(e);
@@ -159,7 +160,7 @@
 	>
 		<span class="knob" style="left: {hsv[1] * 100}%; top: {(1 - hsv[2]) * 100}%"></span>
 	</div>
-	<label class="hue">
+	<label class="hue" style="--hues: {hueStrip()}">
 		<span class="visually-hidden">Hue</span>
 		<input
 			type="range"
@@ -222,7 +223,7 @@
 				type="button"
 				class="sw"
 				class:on={c.toLowerCase() === color.toLowerCase()}
-				style="background: {c}"
+				style="background: {swatch(c)}"
 				aria-label={removable ? `Remove ${c}` : `Use ${c}`}
 				onclick={() => (removable ? removeMine(c) : (color = c))}
 			>
@@ -315,7 +316,7 @@
 		-webkit-appearance: none;
 		appearance: none;
 		border-radius: 999px;
-		background: linear-gradient(to right, red, #ff0, lime, cyan, blue, #f0f, red);
+		background: var(--hues, linear-gradient(to right, red, #ff0, lime, cyan, blue, #f0f, red));
 	}
 	.label {
 		margin: 6px 0 0;

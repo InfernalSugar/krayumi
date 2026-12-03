@@ -12,6 +12,7 @@ name = "brush_wasm"
 
 [dependencies]
 krayumi-brush = { path = "../brush" }
+krayumi-colour = { path = "../colour" }
 hokusai = { version = "0.3", default-features = false, features = ["myb-json"] }
 wasm-bindgen = "0.2"
 # tiles from drawing together inflated here (faster than the browser's stream, a tile at a time)

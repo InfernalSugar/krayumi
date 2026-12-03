@@ -157,3 +157,20 @@ export function offscreen2d(
 ): OffscreenCanvasRenderingContext2D | null {
 	return c.getContext('2d', space === 'srgb' ? opts : { ...opts, colorSpace: space });
 }
+
+/**
+ * `v` (settings as JSON values: a layer style, a text layer's description, palettes) with
+ * every colour written `#rrggbb` (or `#rrggbbaa`) through `f`, everything else as it was.
+ */
+export function recolourJson<T>(v: T, f: (hex: string) => string): T {
+	if (typeof v === 'string') {
+		const m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(v);
+		return (m ? f(`#${m[1].toLowerCase()}`) + (m[2] ?? '') : v) as T;
+	}
+	if (Array.isArray(v)) return v.map((x) => recolourJson(x, f)) as T;
+	if (v && typeof v === 'object')
+		return Object.fromEntries(
+			Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, recolourJson(x, f)])
+		) as T;
+	return v;
+}

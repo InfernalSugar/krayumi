@@ -2532,6 +2532,7 @@ version = "0.1.0"
 dependencies = [
  "hokusai",
  "hokusai-core",
+ "krayumi-colour",
  "rayon",
 ]
 
@@ -2541,6 +2542,7 @@ version = "0.1.0"
 dependencies = [
  "hokusai",
  "krayumi-brush",
+ "krayumi-colour",
  "miniz_oxide 0.9.1",
  "wasm-bindgen",
 ]

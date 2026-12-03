@@ -192,6 +192,18 @@ export class StrokeLog {
 	 * the drawing is now. The strokes are replaced, not changed, so the steps before keep
 	 * theirs. Returns the undo / redo to attach to the step that moved the pixels.
 	 */
+	/** Every stroke's colour through `f` (a change of colour space): a step to attach. */
+	recolourStep(f: (hex: string) => string) {
+		const was = this.#all;
+		const now = was.map((s): Stroke => (s.color ? { ...s, color: f(s.color) } : s));
+		const swap = (from: Stroke[], to: Stroke[]) => {
+			const map = new Map(from.map((s, i) => [s, to[i]]));
+			this.#all = this.#all.map((s) => map.get(s) ?? s);
+		};
+		this.#all = now;
+		return { undo: () => swap(now, was), redo: () => swap(was, now) };
+	}
+
 	transformStep(m: [number, number, number, number, number, number]) {
 		const [a, b, c, d, e, f] = m;
 		const k = Math.sqrt(Math.abs(a * d - b * c)) || 1;

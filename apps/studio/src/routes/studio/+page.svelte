@@ -6,7 +6,15 @@
 	 * Ctrl+S saves (.ppstudio), Ctrl+Shift+S saves as, Ctrl+O opens.
 	 */
 	import Studio from '@krayumi/paint/Studio.svelte';
-	import { convertRgba, type ColourSpace } from '@krayumi/paint/colour-space';
+	import {
+		convertHex,
+		convertRgba,
+		recolourJson,
+		spaceName,
+		type ColourSpace
+	} from '@krayumi/paint/colour-space';
+	import ColourSpaceDialog from '#lib/ColourSpaceDialog.svelte';
+	import { display } from '@krayumi/paint/display-space.svelte.js';
 	import ToolRail, { ALL_TOOLS, type ToolId } from '@krayumi/paint/ToolRail.svelte';
 	import ToolOptionsBar from '@krayumi/paint/ToolOptionsBar.svelte';
 	import QuickMenu, { type QuickAction } from '@krayumi/paint/QuickMenu.svelte';
@@ -306,6 +314,10 @@
 			: { width: 1920, height: 1080 }
 	);
 	let fps = $state(start.kind === 'new' ? start.fps : 24);
+	// swatches show colours as the project's space has them
+	$effect(() => {
+		display.space = space;
+	});
 	/** the project's colour space (a project brings its own; new ones as home or Settings say) */
 	let space = $state<ColourSpace>(start.kind === 'new' ? (start.space ?? 'srgb') : 'srgb');
 	/** bumps for a new, empty canvas (opening a project of another size remounts it) */
@@ -2546,6 +2558,99 @@
 		}
 	}
 
+	// ---- Image → Colours…: the project's colour space ----
+	let colourSpaceOpen = $state(false);
+	/**
+	 * Change the colour space. Convert: every drawing of every frame (through the frame
+	 * store in the app, as a canvas size change goes), and the colours kept as numbers (the
+	 * brush colour, palettes, text layers and layer styles), one undo step that changes the
+	 * space back. Assign: the same numbers read as the other space (not an undo step).
+	 */
+	async function changeSpace(to: ColourSpace, how: 'convert' | 'assign') {
+		if (!canvas || !status || busy || to === space) return;
+		if (sharing) return note('Colours can’t change while drawing together.', 3500);
+		const c = canvas;
+		const from = space;
+		if (how === 'assign') {
+			c.assignColourSpace(to);
+			docVersion++;
+			note(`Colours: ${spaceName(to)} (the same numbers)`);
+			return;
+		}
+		if (playing) stopPlay();
+		await showQueue;
+		if (toolOpts.adjustOpen) toolOpts.closeAdjust(false);
+		if (toolOpts.text.spec) toolOpts.text.done();
+		busy = 'resizing';
+		switching = true;
+		let changed: number[] = [];
+		const busyCanvas = 'the canvas is busy (finish the transform or adjustment first)';
+		try {
+			c.ensureDrawings();
+			recordTimeline();
+			const convert = (pairs: [number, number][] = []) => c.convertColours(to, pairs);
+			if (cache.native) {
+				const showing = showingNow();
+				const ids = [...drawingsIn(timeline), ...showing];
+				c.reserveDrawings(Math.max(0, ...ids));
+				const pairs = await cache.resizeEach(
+					ids,
+					showing,
+					(a, b) => c.convertDrawingInto(a, b, from, to),
+					() => c.newDrawing(),
+					(done, total) => {
+						if (total > 8) fileNote = `Converting frames: ${done} of ${total}`;
+					}
+				);
+				fileNote = '';
+				let ok = false;
+				try {
+					ok = await cache.swapStep(pairs, showing, () => convert(pairs));
+				} finally {
+					if (!ok) cache.drop(pairs.map(([, b]) => b));
+				}
+				if (!ok) throw new Error(busyCanvas);
+			} else {
+				const held = drawingsIn(timeline);
+				await cache.hold(held);
+				if (!convert()) throw new Error(busyCanvas);
+				changed = [...new Set([...held, ...c.canvasStepDrawings(false)])];
+			}
+			// the colours kept as numbers, in the same step
+			const hex = (h: string) => convertHex(h, from, to);
+			for (const l of status?.layers ?? []) {
+				const patch: { style?: typeof l.style; text?: string } = {};
+				if (l.style) patch.style = recolourJson($state.snapshot(l.style), hex);
+				if (l.text) {
+					try {
+						patch.text = JSON.stringify(recolourJson(JSON.parse(l.text), hex));
+					} catch {
+						/* not JSON: left */
+					}
+				}
+				if (!Object.keys(patch).length) continue;
+				c.setLayer(l.id, patch);
+				c.joinLastSteps();
+			}
+			color = hex(color);
+			if (timeline.palettes?.length)
+				timeline.palettes = recolourJson($state.snapshot(timeline.palettes), hex);
+			[tlLabel, tlJoin] = ['Colours', true];
+			docVersion++;
+			recordTimeline();
+			note(`Colours: ${spaceName(to)}`);
+		} catch (e) {
+			note(`Couldn’t change the colours: ${e}`, 4000);
+		} finally {
+			switching = false;
+			busy = '';
+			fileNote = '';
+			await cache
+				.release(changed)
+				.catch((e) => note(`Couldn’t keep the frames in the store: ${e}`, 4000));
+		}
+	}
+
 	/** Image → Crop to selection: the canvas becomes the box around the selection. */
 	function cropToSelection() {
 		fileOpen = false;
@@ -2695,6 +2800,10 @@
 			plainStrokes: (d) => c.plainStrokes(d),
 			baseChanges: (d) => c.baseChanges(d),
 			baseAll: (d) => c.baseAll(d),
+			colourSpace: () => space,
+			setColourSpace: (sp) => {
+				if (sp !== space) c.assignColourSpace(sp);
+			},
 			putBaseChanges: (d, bytes) => {
 				// (their change may be to the light table's drawings)
 				underTouched(d);
@@ -4829,6 +4938,18 @@
 						</button>
 						<button
 							type="button"
+							disabled={!status || !!sharing}
+							onclick={() => {
+								fileOpen = exportOpen = importOpen = false;
+								colourSpaceOpen = true;
+							}}
+						>
+							<b>Colours…</b><span>
+								{sharing ? 'Not while drawing together' : `${spaceName(space)}: sRGB or Display P3`}
+							</span>
+						</button>
+						<button
+							type="button"
 							disabled={!status?.selection || !!sharing}
 							onclick={cropToSelection}
 						>
@@ -5241,6 +5362,10 @@
 						editableStrokes={settings.editableStrokes}
 						holdToPick={settings.holdToPick}
 						{space}
+						oncolourspace={(sp) => {
+							space = sp;
+							docVersion++;
+						}}
 						brushTexture={texture}
 						allowImport
 						onpick={(c) => (color = c)}
@@ -5561,6 +5686,16 @@
 					onapply={(plan) => {
 						closeCanvasSize();
 						void resizeAll(plan);
+					}}
+				/>
+			{/if}
+			{#if colourSpaceOpen}
+				<ColourSpaceDialog
+					{space}
+					onclose={() => (colourSpaceOpen = false)}
+					onapply={(to, how) => {
+						colourSpaceOpen = false;
+						void changeSpace(to, how);
 					}}
 				/>
 			{/if}
