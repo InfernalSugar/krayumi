@@ -173,7 +173,21 @@ export async function stubTauri(page: Page, stub: Stub = {}) {
 					case 'recent_list':
 						return stub.recent ?? [];
 					case 'export_write':
+						w.__lastExport = bytes;
 						return path;
+					case 'colour_tags': {
+						// (the app's Rust side makes the real profile: crates/colour)
+						const sp = (args as { space: string }).space;
+						return sp === 'srgb'
+							? { icc: [], png: [] }
+							: {
+									icc: [7, 7, 7],
+									png: [
+										['cICP', [12, 13, 0, 1]],
+										['iCCP', [80, 51, 0, 0, 1, 2]]
+									]
+								};
+					}
 					case 'export_tools':
 						return { ffmpeg: '/usr/bin/ffmpeg', video: ['mp4', 'prores', 'webm'] };
 					case 'export_end':

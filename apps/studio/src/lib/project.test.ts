@@ -86,6 +86,34 @@ describe('project packets', () => {
 		expect(back).toEqual(doc());
 	});
 
+	it('round-trip the colour space (sRGB left out, as in old files)', () => {
+		const p3 = unpack(pack({ ...doc(), space: 'display-p3' }));
+		expect(p3.space).toBe('display-p3');
+		expect(unpack(pack(doc())).space).toBeUndefined();
+		const packet = pack({ ...doc(), space: 'display-p3' });
+		const n = new DataView(packet.buffer, packet.byteOffset).getUint32(4, true);
+		const header = JSON.parse(new TextDecoder().decode(packet.subarray(8, 8 + n)));
+		expect(header.canvas.space).toBe('display-p3');
+		const plain = pack({ ...doc(), space: 'srgb' });
+		const m = new DataView(plain.buffer, plain.byteOffset).getUint32(4, true);
+		expect(
+			JSON.parse(new TextDecoder().decode(plain.subarray(8, 8 + m))).canvas
+		).not.toHaveProperty('space');
+	});
+
+	it('start a new project in Display P3 when asked', () => {
+		const s = {
+			kind: 'new' as const,
+			width: 800,
+			height: 600,
+			fps: 12,
+			space: 'display-p3' as const
+		};
+		expect(studioQuery(s)).toContain('space=display-p3');
+		expect(parseStart(new URLSearchParams(studioQuery(s).slice(1)))).toEqual(s);
+		expect(parseStart(new URLSearchParams('new=800x600&space=cmyk'))).not.toHaveProperty('space');
+	});
+
 	it('keep drawing assist on its layers (with the app’s settings)', () => {
 		const d = doc();
 		d.layers[0].assist = true;

@@ -425,3 +425,44 @@ fn a_big_mostly_empty_layer_streams_small() {
     assert_eq!(asked, 2);
     assert!(out.len() < 200_000, "{}", out.len());
 }
+
+#[test]
+fn a_p3_document_carries_its_profile_and_still_reads_back() {
+    let (w, h) = (16usize, 8usize);
+    let px = [200u8, 40, 30, 255].repeat(w * h);
+    let mut out = Vec::new();
+    write_psd_in(
+        &mut out,
+        w as u32,
+        h as u32,
+        &px,
+        &[PsdItem::Layer(layer("Red", "normal", 1.0, true, false))],
+        &mut |_| (px.clone(), None),
+        crate::Space::DisplayP3,
+    )
+    .unwrap();
+    let icc = crate::Space::DisplayP3.icc();
+    // the image resources: 8BIM, 1039, an empty name, the profile's length and bytes
+    let res = 26 + 4;
+    assert_eq!(&out[res + 4..res + 10], b"8BIM\x04\x0f");
+    assert_eq!(
+        u32::from_be_bytes(out[res + 12..res + 16].try_into().unwrap()) as usize,
+        icc.len()
+    );
+    assert_eq!(&out[res + 16..res + 16 + icc.len()], icc);
+    let back = crate::psd_read::read_psd(&out).unwrap();
+    assert_eq!(back.layers.len(), 1);
+    assert_eq!(&back.layers[0].rgba[..4], &[200, 40, 30, 255]);
+    // sRGB documents have no resources, as before
+    let mut plain = Vec::new();
+    write_psd(
+        &mut plain,
+        w as u32,
+        h as u32,
+        &px,
+        &[PsdItem::Layer(layer("Red", "normal", 1.0, true, false))],
+        &mut |_| (px.clone(), None),
+    )
+    .unwrap();
+    assert_eq!(&plain[res..res + 4], &[0, 0, 0, 0]);
+}

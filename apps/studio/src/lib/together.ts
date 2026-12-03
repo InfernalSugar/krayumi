@@ -24,6 +24,7 @@
  */
 
 import { readPalettes, type Palette } from './palettes';
+import { asSpace, type ColourSpace } from '@krayumi/paint/colour-space';
 import { readStyle, sameStyle, type LayerStyle } from '@krayumi/paint/layer-style';
 import {
 	decodeLines,
@@ -1122,6 +1123,10 @@ export interface CanvasPort {
 	baseAll?(drawing: number): Uint8Array | null;
 	/** someone else's base changes for a drawing (not an undo step) */
 	putBaseChanges?(drawing: number, bytes: Uint8Array): void;
+	/** the project's colour space (joiners take the host's: the numbers mean the same) */
+	colourSpace?(): ColourSpace;
+	/** take the session's colour space (the same numbers, no conversion; not an undo step) */
+	setColourSpace?(space: ColourSpace): void;
 }
 
 export interface NetPort {
@@ -1138,6 +1143,8 @@ type Snap =
 			groups?: SharedGroup[];
 			asks: Ask[];
 			tl: SharedTimeline | null;
+			/** the project's colour space (older apps send none: sRGB) */
+			space?: string;
 	  }
 	| { k: 'snap.tiles'; lid: string; did: string; set: [number, number, string][] }
 	| {
@@ -2107,6 +2114,8 @@ export class Together {
 		} else if (m.k === 'snap.begin' && !this.#synced) {
 			trace('join.begin');
 			this.shared.load(m);
+			// the session's numbers mean the host's colours
+			this.canvas.setColourSpace?.(asSpace(m.space));
 			// (no number: everything after the snapshot is put in, again if need be)
 			this.#snapSeq = Number.isFinite(m.seq) ? m.seq : 0;
 			this.#snapTl = m.tl && typeof m.tl === 'object' ? m.tl : null;
@@ -2357,7 +2366,8 @@ export class Together {
 			k: 'snap.begin',
 			seq: this.#lastSeq,
 			...s,
-			tl: this.#sharedTimeline()
+			tl: this.#sharedTimeline(),
+			space: this.canvas.colourSpace?.() ?? 'srgb'
 		});
 		this.#shareSounds(this.#sharedTimeline(), to);
 		// every drawing's tiles as they are now, compressed side by side (most were when they

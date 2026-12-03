@@ -1,6 +1,7 @@
 <script lang="ts">
 	/** Preferences: guides, the onion skin, and how new projects start. */
 	import { DEFAULT_BRUSH, loadManifest, type BrushManifest } from '@krayumi/paint/brushes';
+	import { SPACES } from '@krayumi/paint/colour-space';
 	import { onMount } from 'svelte';
 	import { ONION_DEFAULTS } from '../onion';
 	import { settings, tidySettings } from '../settings.svelte';
@@ -70,6 +71,14 @@
 		<label class="row">
 			<span>Frames a second</span>
 			<input type="number" min="1" max="60" bind:value={settings.newFps} />
+		</label>
+		<label class="row">
+			<span>Colours</span>
+			<select bind:value={settings.newSpace}>
+				{#each SPACES as sp (sp.id)}
+					<option value={sp.id}>{sp.name}</option>
+				{/each}
+			</select>
 		</label>
 		<label class="row">
 			<span>Brush</span>

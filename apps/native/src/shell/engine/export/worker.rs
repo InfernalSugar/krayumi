@@ -54,6 +54,8 @@ pub struct Job {
     pub meta: Vec<(String, String)>,
     /// GIF and APNG: play once instead of looping
     pub once: bool,
+    /// the project's colour space
+    pub space: krayumi_export::Space,
 }
 
 /// From the window to the renderer, in order.
@@ -262,6 +264,7 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
         lean: job.lean,
         yuv,
         background: true,
+        space: job.space,
     };
 
     let sh = shared.clone();

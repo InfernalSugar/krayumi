@@ -11,6 +11,7 @@
 </script>
 
 <script lang="ts">
+	import { swatch } from './display-space.svelte';
 	import { popover } from './popover';
 	/** Quick colours for the options bar (drag one onto the canvas to fill there). */
 	import ColorPanel from './ColorPanel.svelte';
@@ -128,7 +129,7 @@
 			title="Tap to choose; press and hold, then drag onto the drawing to fill there"
 			draggable="false"
 			class="swatch"
-			style="background: {c}"
+			style="background: {swatch(c)}"
 			onpointerdown={(e) => down(e, c)}
 			onpointermove={move}
 			onpointerup={up}

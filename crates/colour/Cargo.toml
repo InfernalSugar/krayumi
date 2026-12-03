@@ -1,0 +1,21 @@
+[package]
+name = "krayumi-colour"
+description = "Colour spaces for Krayumi: sRGB and Display P3, converting pictures between them, and the ICC profiles files carry"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+version.workspace = true
+
+[lib]
+name = "colour"
+
+[features]
+# the ICC profiles (moxcms writes them); the paint engine's WASM build leaves them out
+icc = ["dep:moxcms"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+moxcms = { version = "0.8", optional = true, default-features = false }
+
+[dev-dependencies]
+moxcms = { version = "0.8", default-features = false }

@@ -622,6 +622,8 @@ pub struct Canvas {
     pending: Vec<[u32; 4]>,
     /// the image has been given its first contents
     ready: bool,
+    /// the pictures given are Display P3: shown converted to sRGB ([`Canvas::set_p3`])
+    p3: Option<colour::Converter>,
 }
 
 static CANVAS_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -719,8 +721,20 @@ impl Canvas {
                 height,
                 pending: Vec::new(),
                 ready: false,
+                p3: None,
             })
         }
+    }
+
+    /// The pictures given from now on are Display P3 (`true`; shown converted to sRGB, the
+    /// screen's space) or sRGB. Returns whether that changed (then upload the whole picture
+    /// again).
+    pub fn set_p3(&mut self, p3: bool) -> bool {
+        if self.p3.is_some() == p3 {
+            return false;
+        }
+        self.p3 = p3.then(|| colour::Converter::new(colour::Space::DisplayP3, colour::Space::Srgb));
+        true
     }
 
     /// Take a rectangle of `rgba` (the whole picture, straight RGBA8, `width` × `height`):
@@ -744,9 +758,13 @@ impl Canvas {
                 .iter_mut()
                 .zip(rgba[a..b].as_chunks::<4>().0)
             {
-                d[0] = s[2];
-                d[1] = s[1];
-                d[2] = s[0];
+                let [r, g, b] = match &self.p3 {
+                    Some(c) => c.rgb8([s[0], s[1], s[2]]),
+                    None => [s[0], s[1], s[2]],
+                };
+                d[0] = b;
+                d[1] = g;
+                d[2] = r;
                 d[3] = s[3];
             }
         }

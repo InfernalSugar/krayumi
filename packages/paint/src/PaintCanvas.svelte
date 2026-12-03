@@ -168,7 +168,8 @@
 </script>
 
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { swatch } from './display-space.svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { loadBrush, loadEngine, PaintCanvas, type PaintBrush } from './brushes';
 	import { StrokeLog, type Stroke } from './strokes';
 	import { LineLayers, type LineEraser } from './line-layers.svelte';
@@ -274,6 +275,14 @@
 	import type { FilterSpec } from './filters';
 	import { dabStrength, worksHeldStill, type LiquifyMode } from './liquify';
 	import {
+		context2d,
+		asSpace,
+		convertHex,
+		convertRgba,
+		pixelsIn,
+		type ColourSpace
+	} from './colour-space';
+	import {
 		corner,
 		dragPart,
 		EMPTY_PATH,
@@ -360,6 +369,7 @@
 		cloneAllLayers = false,
 		cloneHeal = false,
 		oncanvassize,
+		oncolourspace,
 		onquickmenu,
 		onpenpath,
 		onfill,
@@ -374,7 +384,8 @@
 		lineEraser = 'normal',
 		onlines,
 		editableStrokes = 0,
-		holdToPick = false
+		holdToPick = false,
+		space = 'srgb'
 	}: {
 		width?: number;
 		height?: number;
@@ -565,6 +576,8 @@
 		onrasterize?: (layer: number) => void;
 		/** the canvas changed size (resized, or that undone): set `width` / `height` to this */
 		oncanvassize?: (s: { width: number; height: number }) => void;
+		/** the pixels' colour space changed (a "Colours" step, its undo or redo) */
+		oncolourspace?: (s: ColourSpace) => void;
 		/** right-click / long-press on the canvas (screen coordinates) */
 		onquickmenu?: (x: number, y: number) => void;
 		/** the pen tool's path changed: how many points, and whether it's closed */
@@ -592,6 +605,12 @@
 		editableStrokes?: number;
 		/** holding the brush still on a stroke for a moment picks it to edit */
 		holdToPick?: boolean;
+		/**
+		 * the project's colour space: what its pixel numbers mean. A Display P3 canvas shows
+		 * its colours wider on a wide-gamut screen where the browser can (its own P3 canvas),
+		 * and converted to sRGB elsewhere; the numbers painted and saved are the same.
+		 */
+		space?: ColourSpace;
 	} = $props();
 
 	const prefs = $derived<ViewPrefs>({ ...VIEW_DEFAULTS, ...view });
@@ -600,7 +619,8 @@
 		paintSize(chosenSize, zoom, prefs.brushFollowsZoom, prefs.maxBrushSize)
 	);
 
-	let el: HTMLCanvasElement;
+	// (state: a new colour space puts a new element here)
+	let el = $state() as HTMLCanvasElement;
 	let ctx: CanvasRenderingContext2D | null = null;
 	let memory: WebAssembly.Memory | undefined;
 	let paint: PaintCanvas | undefined;
@@ -905,13 +925,16 @@
 				if (dead) return;
 				memory = mem;
 				paint = new PaintCanvas(width, height);
+				paint.setColourSpace(space);
 				// (not willReadFrequently: that keeps the canvas on the CPU, and where the page is
 				// drawn on the GPU (Chromium, WebView2 on Windows) every frame then copies and
 				// uploads the whole canvas: 4x slower at 1080p, 9x at 4K, and input drops. Reads
 				// are rare (exports); the colour picker reads the engine's memory instead.
 				// Said outright, as false: left unsaid, Chromium moves a canvas to the CPU for
 				// good once it's read back a few times, so an export or two made drawing slow.)
-				ctx = el.getContext('2d', { willReadFrequently: false });
+				ctx = context2d(el, space, { willReadFrequently: false });
+				shownIn = space;
+				ctxSpace = ctxSpaceOf(ctx);
 				if (ctx) {
 					ctx.fillStyle = '#fff';
 					ctx.fillRect(0, 0, width, height);
@@ -1104,6 +1127,8 @@
 		}
 		if (paint.width !== width || paint.height !== height)
 			oncanvassize?.({ width: paint.width, height: paint.height });
+		const sp = asSpace(paint.colourSpace());
+		if (sp !== space) oncolourspace?.(sp);
 		const layers = layerList().map((l) => ({ ...l, assist: assistLayers.has(l.id) }));
 		onchange?.({
 			canUndo: paint.canUndo(),
@@ -1345,6 +1370,78 @@
 		}
 	}
 
+	// ---- colour space: the canvas element's pixels are the browser's to show ----
+	/** the space the canvas element was made for (a new space needs a new element) */
+	let shownIn: ColourSpace = 'srgb';
+	/** the space the canvas element's context really holds (the browser may not know P3) */
+	let ctxSpace: ColourSpace = 'srgb';
+	const ctxSpaceOf = (g: CanvasRenderingContext2D | null): ColourSpace =>
+		g?.getContextAttributes?.().colorSpace === 'display-p3' ? 'display-p3' : 'srgb';
+	/** pixels converted for a canvas that can't hold the project's space */
+	let shownScratch = new Uint8ClampedArray(new ArrayBuffer(0));
+	/**
+	 * The engine's picture (`w`×`h`, in the project's space) put on the canvas, all of it or
+	 * the rectangle `r` (x, y, w, h): as it is where the canvas holds the project's space,
+	 * converted otherwise.
+	 */
+	function show(data: Uint8ClampedArray<ArrayBuffer>, w: number, h: number, r?: ArrayLike<number>) {
+		if (!ctx) return;
+		const [rx, ry, rw, rh] = r ? [r[0], r[1], r[2], r[3]] : [0, 0, w, h];
+		if (rw <= 0 || rh <= 0) return;
+		if (ctxSpace === space) {
+			const img =
+				space === 'srgb'
+					? new ImageData(data, w, h)
+					: new ImageData(data, w, h, { colorSpace: space });
+			ctx.putImageData(img, 0, 0, rx, ry, rw, rh);
+			return;
+		}
+		const n = rw * rh * 4;
+		if (shownScratch.length < n) shownScratch = new Uint8ClampedArray(new ArrayBuffer(n));
+		const part = shownScratch.subarray(0, n);
+		for (let y = 0; y < rh; y++) {
+			const from = ((ry + y) * w + rx) * 4;
+			part.set(data.subarray(from, from + rw * 4), y * rw * 4);
+		}
+		convertRgba(part, space, ctxSpace);
+		ctx.putImageData(new ImageData(part, rw, rh), rx, ry);
+	}
+	/** A copy of the picture as the engine has it (the project's space): what files get. */
+	function pictureNow(): Uint8ClampedArray<ArrayBuffer> | null {
+		if (!paint || !memory) return null;
+		render();
+		return new Uint8ClampedArray(
+			new Uint8ClampedArray(memory.buffer, paint.rgbaPtr(), width * height * 4)
+		);
+	}
+	// a new colour space: a new canvas element (its context's space is fixed), drawn again
+	let spaceKey = $state(0);
+	$effect(() => {
+		const s = space;
+		if (!ready) return;
+		untrack(() => {
+			if (s === shownIn || !paint || !memory) return;
+			shownIn = s;
+			spaceKey++;
+			// (once the new element is in the page)
+			void tick().then(() => {
+				if (!paint || !memory || !el) return;
+				ctx = context2d(el, s, { willReadFrequently: false });
+				ctxSpace = ctxSpaceOf(ctx);
+				if (!ctx) return;
+				ctx.fillStyle = '#fff';
+				ctx.fillRect(0, 0, width, height);
+				paint.flush();
+				show(
+					new Uint8ClampedArray(memory.buffer, paint.rgbaPtr(), width * height * 4),
+					width,
+					height
+				);
+				mirror.update(el);
+			});
+		});
+	});
+
 	function render() {
 		raf = 0;
 		flushLive();
@@ -1354,8 +1451,10 @@
 		const r = paint.flush();
 		if (r.length === 4) {
 			const data = new Uint8ClampedArray(memory.buffer, paint.rgbaPtr(), width * height * 4);
-			ctx.putImageData(new ImageData(data, width, height), 0, 0, r[0], r[1], r[2], r[3]);
-			mirror.update(el, data, r);
+			show(data, width, height, r);
+			// (the timelapse is sRGB: a P3 canvas's from the picture the browser shows)
+			if (space === 'srgb') mirror.update(el, data, r);
+			else mirror.update(el);
 			filmDirty = true;
 		}
 		// a frame once each change has settled (not in the middle of a stroke or a drag)
@@ -1404,7 +1503,7 @@
 			// a view of the engine's memory only after the last engine call (a call can
 			// grow the memory, which leaves earlier views empty)
 			const data = new Uint8ClampedArray(memory!.buffer, paint!.rgbaPtr(), w * h * 4);
-			ctx!.putImageData(new ImageData(data, w, h), 0, 0);
+			show(data, w, h);
 			mirror.update(el);
 			refreshAnts();
 		});
@@ -1865,10 +1964,12 @@
 			const [w, h] = [bmp.width * k, bmp.height * k];
 			const c = document.createElement('canvas');
 			[c.width, c.height] = [width, height];
-			const g = c.getContext('2d')!;
+			// (the picture's colours in the project's space: from its own profile where the
+			// browser can, from sRGB otherwise)
+			const g = context2d(c, space)!;
 			g.imageSmoothingQuality = 'high';
 			g.drawImage(bmp, (width - w) / 2, (height - h) / 2, w, h);
-			const rgba = g.getImageData(0, 0, width, height).data;
+			const rgba = pixelsIn(g, space, 0, 0, width, height);
 			const id = paint.addImageLayer(
 				name.replace(/\.[a-z0-9]+$/i, '').slice(0, 60),
 				new Uint8Array(rgba.buffer)
@@ -3815,6 +3916,74 @@
 		);
 	}
 
+	/**
+	 * A change of colour space, keeping how the drawing looks: every drawing of every frame
+	 * (the engine, one undo step "Colours"), and the colours kept as numbers with it, its
+	 * editable strokes' and the replay's. `swaps` as for `resizeCanvas` (the frame store's
+	 * copies, made with `convertDrawingInto`); text layers get the descriptions in `texts`
+	 * (their colours converted) in the same step. The app converts its own (styles,
+	 * palettes, the brush colour).
+	 */
+	export function convertColours(
+		to: ColourSpace,
+		swaps: [number, number][] = [],
+		texts: [number, string][] = []
+	): boolean {
+		const from = asSpace(paint?.colourSpace());
+		if (!paint || from === to) return false;
+		if (xf) transformCancel();
+		const hex = (c: string) => convertHex(c, from, to);
+		const drawings = lines.store.drawings();
+		const ok = paint.convertColours(
+			to,
+			new Uint32Array(swaps.flat()),
+			new Uint32Array(texts.map(([id]) => id)),
+			texts.map(([, t]) => t).join('\u0001')
+		);
+		return changed(
+			ok,
+			() => {
+				log.layerChange();
+				if (drawings.length) log.attachLast(recolourLinesStep(drawings, hex));
+				log.attachLast(log.recolourStep(hex));
+			},
+			'Colours'
+		);
+	}
+
+	/**
+	 * Say the pixels are in colour space `to` without converting them (the same numbers, read
+	 * as the other space's colours). Not an undo step.
+	 */
+	export function assignColourSpace(to: ColourSpace) {
+		if (!paint) return;
+		paint.setColourSpace(to);
+		notify();
+	}
+
+	/** Kept drawing `to` becomes `from` with its colours converted (for the frame store). */
+	export function convertDrawingInto(
+		from: number,
+		to: number,
+		a: ColourSpace,
+		b: ColourSpace
+	): boolean {
+		return paint?.convertDrawingInto(from, to, a, b) ?? false;
+	}
+
+	function recolourLinesStep(drawings: number[], f: (hex: string) => string) {
+		const was = drawings.map((d) => [d, lines.store.get(d)] as const);
+		const now = was.map(
+			([d, list]) => [d, list.map((s) => ({ ...s, color: f(s.color) }))] as const
+		);
+		for (const [d, list] of now) lines.store.set(d, list);
+		lines.check();
+		return {
+			undo: () => was.forEach(([d, list]) => lines.store.set(d, list)),
+			redo: () => now.forEach(([d, list]) => lines.store.set(d, list))
+		};
+	}
+
 	/** Draw a text layer again from its description on a `w`×`h` canvas, joined to the last step. */
 	function redrawText(id: number, json: string, w: number, h: number) {
 		const spec = parseText(json);
@@ -5759,10 +5928,13 @@
 			}));
 
 	/** Change layer settings as one undo step. */
-	export function setLayer(id: number, patch: Partial<LayerSettings>) {
+	/** Change a layer's settings (an undo step); false if nothing changed. */
+	export function setLayer(id: number, patch: Partial<LayerSettings>): boolean {
 		const cur = paint && settings(id);
-		if (!cur) return;
-		changed(setRaw(id, { ...cur, ...patch }, true));
+		if (!cur) return false;
+		const recorded = setRaw(id, { ...cur, ...patch }, true);
+		changed(recorded);
+		return recorded;
 	}
 
 	let previewing: { id: number; before: LayerSettings } | null = null;
@@ -6090,9 +6262,22 @@
 		return {
 			width,
 			height,
-			composite: flat ?? ctx.getImageData(0, 0, width, height).data,
+			composite: flat ?? pictureNow() ?? ctx.getImageData(0, 0, width, height).data,
 			items
 		};
+	}
+	/**
+	 * The picture as a PNG data URL of its numbers as they are (no profile: the caller tags
+	 * it with the project's space), not as the canvas element shows them.
+	 */
+	function rawPng(): string {
+		const px = pictureNow();
+		const c = document.createElement('canvas');
+		[c.width, c.height] = [width, height];
+		const g = c.getContext('2d');
+		if (!px || !g) return el.toDataURL('image/png');
+		g.putImageData(new ImageData(px, width, height), 0, 0);
+		return c.toDataURL('image/png');
 	}
 	export function exportDrawing(opts: { exclude?: number[] } = {}): DrawingExport | null {
 		if (!ctx || !paint) return null;
@@ -6108,7 +6293,7 @@
 		const out = {
 			width,
 			height,
-			png: el.toDataURL('image/png'),
+			png: space === 'srgb' ? el.toDataURL('image/png') : rawPng(),
 			gray: toGray(ctx.getImageData(0, 0, width, height).data),
 			strokes: structuredClone(log.on(ids)),
 			layers: shownLayers().filter((l) => ids.has(l.id))
@@ -6186,14 +6371,17 @@
 	role="presentation"
 >
 	<div class="sheet" style="width: {baseW}px; height: {baseH}px; transform: {sheetTransform}">
-		<canvas
-			bind:this={el}
-			{width}
-			{height}
-			aria-label="Drawing canvas, {width} by {height} pixels"
-			data-ready={ready && brushLoaded}
-			style:filter={viewFilter}
-		></canvas>
+		{#key spaceKey}
+			<canvas
+				bind:this={el}
+				{width}
+				{height}
+				aria-label="Drawing canvas, {width} by {height} pixels"
+				data-ready={ready && brushLoaded}
+				data-space={space}
+				style:filter={viewFilter}
+			></canvas>
+		{/key}
 		<canvas class="sel-tint" bind:this={tintEl} {width} {height} aria-hidden="true"></canvas>
 		<canvas class="ants" bind:this={antsEl} {width} {height} aria-hidden="true"></canvas>
 		<canvas class="stamp-ghost" bind:this={stampEl} {width} {height} aria-hidden="true"></canvas>
@@ -6859,7 +7047,7 @@
 	{/if}
 	{#if dropContinue}
 		<div class="canvas-note" role="status" data-testid="colordrop-continue">
-			<span class="swatch" style="background: {dropContinue}"></span>
+			<span class="swatch" style="background: {swatch(dropContinue)}"></span>
 			Tap to fill with this colour
 			<button type="button" onclick={() => (dropContinue = null)}>Done</button>
 		</div>

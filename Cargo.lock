@@ -2532,6 +2532,7 @@ version = "0.1.0"
 dependencies = [
  "hokusai",
  "hokusai-core",
+ "krayumi-colour",
  "rayon",
 ]
 
@@ -2541,8 +2542,17 @@ version = "0.1.0"
 dependencies = [
  "hokusai",
  "krayumi-brush",
+ "krayumi-colour",
  "miniz_oxide 0.9.1",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "krayumi-colour"
+version = "0.1.0"
+dependencies = [
+ "moxcms",
+ "serde",
 ]
 
 [[package]]
@@ -2552,6 +2562,7 @@ dependencies = [
  "gif",
  "image",
  "image-webp",
+ "krayumi-colour",
  "libc",
  "miniz_oxide 0.8.9",
  "plist",
@@ -2574,6 +2585,7 @@ name = "krayumi-gpu"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "krayumi-colour",
  "naga",
  "wayland-client",
  "wayland-protocols",
@@ -2647,6 +2659,7 @@ name = "krayumi-ppstudio"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "krayumi-colour",
  "serde",
  "serde_json",
  "zip",

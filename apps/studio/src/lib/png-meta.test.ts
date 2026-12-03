@@ -59,6 +59,21 @@ describe('PNG tags', () => {
 		]);
 	});
 
+	it('put another colour space’s chunks in place of any the picture had', () => {
+		const srgb = tagPng(tinyPng());
+		const icc = new Uint8Array([1, 2, 3]);
+		const out = tagPng(
+			srgb,
+			[['Software', 'Krayumi']],
+			[
+				['cICP', Uint8Array.of(12, 13, 0, 1)],
+				['iCCP', icc]
+			]
+		);
+		expect(chunkTypes(out)).toEqual(['IHDR', 'cICP', 'iCCP', 'tEXt', 'IDAT', 'IEND']);
+		expect(read(out)).toEqual([['Software', 'Krayumi']]);
+	});
+
 	it('leave a PNG that names its colours, and anything that isn’t a PNG', () => {
 		const once = tagPng(tinyPng());
 		expect(chunkTypes(tagPng(once))).toEqual(['IHDR', 'sRGB', 'IDAT', 'IEND']);

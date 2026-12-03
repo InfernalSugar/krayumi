@@ -7,6 +7,7 @@ repository.workspace = true
 version.workspace = true
 
 [dependencies]
+krayumi-colour = { path = "../colour", features = ["icc"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 plist = { version = "1.10", default-features = false }

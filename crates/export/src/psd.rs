@@ -346,18 +346,61 @@ fn entries(items: &[PsdItem]) -> Vec<Entry<'_>> {
     v
 }
 
+/// The image resources section (with its length): the ICC profile of a space other than
+/// sRGB (resource 1039), or nothing.
+fn image_resources(space: crate::Space) -> Vec<u8> {
+    let mut res = Vec::new();
+    if !space.is_srgb() {
+        let icc = space.icc();
+        res.extend_from_slice(b"8BIM");
+        res.extend_from_slice(&1039u16.to_be_bytes());
+        // (no name: an empty Pascal string, padded to even)
+        res.extend_from_slice(&[0, 0]);
+        res.extend_from_slice(&(icc.len() as u32).to_be_bytes());
+        res.extend_from_slice(icc);
+        if icc.len() % 2 == 1 {
+            res.push(0);
+        }
+    }
+    let mut out = (res.len() as u32).to_be_bytes().to_vec();
+    out.extend(res);
+    out
+}
+
 const EMPTY_CHANNELS: [(i16, u32); 4] = [(-1, 2), (0, 2), (1, 2), (2, 2)];
 
 /// Writes the file for a `width` × `height` document: `composite` the flattened picture
 /// (RGBA, alpha ignored), `items` bottom → top, `pixels` each layer's pixels by its index
 /// (layers counted bottom → top through the folders; each is asked for twice).
 pub fn write_psd<W: Write>(
+    w: W,
+    width: u32,
+    height: u32,
+    composite: &[u8],
+    items: &[PsdItem],
+    pixels: &mut dyn FnMut(usize) -> LayerPixels,
+) -> io::Result<()> {
+    write_psd_in(
+        w,
+        width,
+        height,
+        composite,
+        items,
+        pixels,
+        crate::Space::Srgb,
+    )
+}
+
+/// [`write_psd`] for a document in `space`: one in another space than sRGB carries its
+/// ICC profile (image resource 1039), as Photoshop's own files do.
+pub fn write_psd_in<W: Write>(
     mut w: W,
     width: u32,
     height: u32,
     composite: &[u8],
     items: &[PsdItem],
     pixels: &mut dyn FnMut(usize) -> LayerPixels,
+    space: crate::Space,
 ) -> io::Result<()> {
     let (wu, hu) = (width as usize, height as usize);
     if composite.len() < wu * hu * 4 {
@@ -453,8 +496,9 @@ pub fn write_psd<W: Write>(
     head.extend_from_slice(&width.to_be_bytes());
     head.extend_from_slice(&8u16.to_be_bytes());
     head.extend_from_slice(&3u16.to_be_bytes());
-    // colour mode data, image resources
-    head.extend_from_slice(&[0; 8]);
+    // colour mode data (none), image resources
+    head.extend_from_slice(&[0; 4]);
+    head.extend_from_slice(&image_resources(space));
     // the layers' section: its length, the layer info's (padded to even), the records
     let li = 2 + recs.len() as u64 + blocks_len;
     let li_padded = li + li % 2;

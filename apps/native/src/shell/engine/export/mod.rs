@@ -851,6 +851,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
             credits(s)
         },
         once: x.once,
+        space: e.space(),
     };
     let total = job.total;
     let (tx, shared, done) = worker::spawn(job);

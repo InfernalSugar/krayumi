@@ -4,6 +4,7 @@
 	 * often taken from a model sheet shown as the reference. A click paints with a
 	 * colour; Edit renames, changes or removes them. Every change is one undo step.
 	 */
+	import { swatch } from '@krayumi/paint/display-space.svelte.js';
 	import {
 		addColour,
 		addPalette,
@@ -167,7 +168,7 @@
 				<ul class="edit">
 					{#each p.colours as c, j (j)}
 						<li>
-							<span class="chip" style="background: {c.hex}" aria-hidden="true"></span>
+							<span class="chip" style="background: {swatch(c.hex)}" aria-hidden="true"></span>
 							<input
 								value={c.name}
 								maxlength="40"
@@ -216,7 +217,7 @@
 							type="button"
 							class="sw"
 							class:on={same(c.hex, color)}
-							style="background: {c.hex}"
+							style="background: {swatch(c.hex)}"
 							aria-label="{p.name}: {c.name}"
 							title="{c.name} ({c.hex})"
 							onclick={() => onuse(c.hex)}
