@@ -589,6 +589,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     );
     crate::shell::ring::draw(f, s, MENU);
     crate::shell::ring::brushes(f, s);
+    let kept: Vec<String> = s.selections.iter().map(|k| k.name.clone()).collect();
     let picked = f.menu(MENU, |m| {
         if review {
             m.head(&format!("Frame {frame}"));
@@ -602,6 +603,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         m.head("Canvas");
         m.item("Paste", "Ctrl+V");
         m.item("Select all", "Ctrl+A");
+        crate::shell::engine::tools::overlay::load_menu(m, &kept);
         m.separator();
         m.item("Guides", &hint("Guides", "Grid · Perspective · Rulers ›"));
         // (its choices beside the menu: the kind, and how many copies for radial)
@@ -671,7 +673,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
                 None => format!("Symmetry: {}", c.to_lowercase()),
             }
         } else {
-            item
+            crate::shell::engine::tools::overlay::loaded_item(item)
         };
         s.actions.push(Action::Other(item));
     }

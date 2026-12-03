@@ -422,6 +422,8 @@ pub fn open_bytes(
         painter_of.get(&f).copied()
     });
     s.comp_on = None;
+    // selections kept with the project
+    s.selections = crate::shell::engine::saved_sel::from_json(m.extra.get("selections"));
     // keyframes, by the painter's ids
     s.motion = m
         .timeline

@@ -2412,3 +2412,34 @@ fn layer_comps_show_as_one_step_and_are_saved() {
             .any(|l| l.props.blend == brush::Blend::Multiply && l.props.opacity == 0.5)
     );
 }
+
+/// A selection kept with the project, soft edges and all: saved, opened and loaded again.
+#[test]
+fn a_saved_selection_comes_back_with_the_project() {
+    use crate::shell::engine::saved_sel::{LOAD, SAVE};
+    let d = dir("saved-selection");
+    let (mut e, mut s) = engine();
+    e.apply(&mut s, &Action::Other(SAVE.into()));
+    assert!(s.selections.is_empty(), "nothing selected: nothing kept");
+    e.painter.select_all();
+    e.painter.feather_selection(4.0);
+    let mask = e.painter.selection_mask();
+    e.apply(&mut s, &Action::Other(SAVE.into()));
+    assert_eq!(s.selections.len(), 1);
+    assert_eq!(s.selections[0].name, "Selection 1");
+    e.apply(&mut s, &Action::Other("Deselect".into()));
+    assert!(!e.painter.has_selection());
+    let out = d.join("sel.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    assert_eq!(s2.selections.len(), 1);
+    e2.apply(&mut s2, &Action::Other(format!("{LOAD}Selection 1")));
+    assert_eq!(e2.painter.selection_mask(), mask);
+    assert!(s2.tooling.selection.is_some(), "its outline shows");
+    e2.apply(
+        &mut s2,
+        &Action::Other(crate::shell::engine::saved_sel::FORGET.into()),
+    );
+    assert!(s2.selections.is_empty());
+}

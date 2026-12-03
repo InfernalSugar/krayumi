@@ -1172,6 +1172,15 @@ pub fn project(
             crate::shell::engine::comps::to_json(&s.comps, fid),
         );
     }
+    // selections kept with the project
+    if s.selections.is_empty() {
+        extra.remove("selections");
+    } else {
+        extra.insert(
+            "selections".into(),
+            crate::shell::engine::saved_sel::to_json(&s.selections),
+        );
+    }
     // the guides, as the current app keeps them with the project; the layers with drawing
     // assist (by the file's ids; none: left out, as the current app leaves them)
     if let Ok(g) = serde_json::to_value(&s.tooling.guides) {
