@@ -1174,9 +1174,12 @@ mod tests {
     }
 
     fn tmp() -> PathBuf {
+        // (a count too: on Windows the clock can give two tests running at once the same time)
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let d = std::env::temp_dir().join(format!(
-            "pp-export-{}-{}",
+            "pp-export-{}-{}-{}",
             std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
