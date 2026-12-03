@@ -2652,3 +2652,52 @@ fn the_magnetic_lasso_snaps_to_the_edges() {
         "on the square's edges: {snapped} (10 000)"
     );
 }
+
+/// Quick mask: the selection becomes a red layer that isn't the project's; a stroke
+/// painted on it is selected when Q keeps it, and its steps leave the undo list; Escape
+/// leaves the selection as it was.
+#[test]
+fn quick_mask_paints_the_selection() {
+    use super::overlay::QUICK_MASK;
+    let (mut e, mut s) = engine();
+    let n = |e: &Engine| {
+        e.painter
+            .selection_mask()
+            .iter()
+            .filter(|&&v| v > 0)
+            .count()
+    };
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (20.0, 20.0), (120.0, 120.0));
+    let first = n(&e);
+    assert!(first > 9000);
+    let layers = e.painter.layers().len();
+    let undo = e.painter.can_undo();
+    other(&mut e, &mut s, QUICK_MASK);
+    let q = e.painter.quick_mask_layer();
+    assert_ne!(q, 0);
+    assert!(e.frames.previews.contains(&q), "not the project's");
+    assert_eq!(s.tool, Tool::Brush);
+    // a stroke well away from the selection, then Q
+    s.brush_scale = 3.0;
+    stroke_along(&mut e, &mut s, &[(250.0, 150.0), (350.0, 150.0)]);
+    let t = s.sheet.tracks.iter().find(|t| t.layer == q).unwrap();
+    assert!(t.cels.is_empty(), "no exposures for it");
+    other(&mut e, &mut s, QUICK_MASK);
+    assert_eq!(e.painter.quick_mask_layer(), 0);
+    assert_eq!(e.painter.layers().len(), layers);
+    assert_eq!(s.layers.len(), layers);
+    let sel = e.painter.selection_mask();
+    assert!(sel[150 * 400 + 300] > 0, "the stroke is selected");
+    assert!(sel[50 * 400 + 50] > 0, "and what was before");
+    assert!(n(&e) > first);
+    assert_eq!(e.painter.can_undo(), undo, "its strokes left the undo list");
+    assert!(s.tooling.selection.is_some());
+    // Escape: as it was
+    let before = e.painter.selection_mask();
+    other(&mut e, &mut s, QUICK_MASK);
+    stroke_along(&mut e, &mut s, &[(20.0, 250.0), (120.0, 250.0)]);
+    other(&mut e, &mut s, "Escape");
+    assert_eq!(e.painter.quick_mask_layer(), 0);
+    assert_eq!(e.painter.selection_mask(), before);
+}

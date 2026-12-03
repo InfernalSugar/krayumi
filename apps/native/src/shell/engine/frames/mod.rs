@@ -601,6 +601,10 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
     if !e.is_stroking() {
         let hold = s.strips.picked[3] as u32 + 1;
         for t in &mut s.sheet.tracks {
+            // (a layer that isn't the project's: others' strokes, the quick mask)
+            if e.frames.previews.contains(&t.layer) {
+                continue;
+            }
             let asked_blank = e.frames.asked.chunks(2).any(|p| p == [t.layer, 0]);
             let d = e.painter.layer_drawing(t.layer);
             if asked_blank && d != 0 && t.drawing_at(s.frame) == 0 {

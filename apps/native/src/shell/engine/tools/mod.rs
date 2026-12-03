@@ -1547,6 +1547,13 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         "Text: commit" => text_commit(e, s),
         "Text: cancel" => text_cancel(e, s),
         // Escape: what's in progress stops; else the selection goes
+        // the selection painted as red (Q again keeps it; Escape leaves it as it was)
+        n if n == overlay::QUICK_MASK => {
+            quick_mask(e, s);
+        }
+        "Escape" if e.painter.quick_mask_layer() != 0 => {
+            quick_mask_end(e, s, false);
+        }
         "Escape" => {
             if s.tooling.transform.is_some() {
                 xf_cancel(e, s);
@@ -1850,7 +1857,6 @@ fn select_polygon(e: &mut Engine, s: &mut State, pts: &[(f32, f32)], op: u8) {
     selected(e, s, op);
 }
 
-/// The point-by-point lasso closed: its corners, as a lasso drawn.
 /// A freehand lasso point, snapped to the nearest clear edge when the lasso is magnetic
 /// (within 12 screen px).
 fn magnetic(e: &Engine, s: &State, at: (f32, f32)) -> (f32, f32) {
@@ -1860,6 +1866,45 @@ fn magnetic(e: &Engine, s: &State, at: (f32, f32)) -> (f32, f32) {
     }
 }
 
+/// Quick mask on, or (on) off keeping what was painted as the selection.
+fn quick_mask(e: &mut Engine, s: &mut State) {
+    if e.painter.quick_mask_layer() != 0 {
+        quick_mask_end(e, s, true);
+        return;
+    }
+    if e.together.live() {
+        s.project.note = "Quick mask isn't available while drawing together.".into();
+        return;
+    }
+    text_commit(e, s);
+    xf_commit(e, s);
+    let id = e.painter.quick_mask_begin();
+    if id == 0 {
+        s.project.note = "Quick mask can't start now.".into();
+        return;
+    }
+    // (the project's never: no drawings, no exposures, not saved)
+    e.frames.previews.insert(id);
+    super::frames::sync(e, s);
+    refresh_selection(e, s);
+    if !matches!(s.tool, Tool::Brush | Tool::Eraser) {
+        s.tool = Tool::Brush;
+    }
+    s.project.note =
+        "Quick mask: paint to select, erase to leave out. Q keeps it, Escape drops it.".into();
+}
+
+fn quick_mask_end(e: &mut Engine, s: &mut State, keep: bool) {
+    let id = e.painter.quick_mask_layer();
+    if e.painter.quick_mask_end(keep) {
+        e.frames.previews.remove(&id);
+        super::frames::sync(e, s);
+        refresh_selection(e, s);
+        s.project.note.clear();
+    }
+}
+
+/// The point-by-point lasso closed: its corners, as a lasso drawn.
 fn lasso_close(e: &mut Engine, s: &mut State) {
     s.tooling.poly = false;
     let pts = std::mem::take(&mut s.tooling.lasso);

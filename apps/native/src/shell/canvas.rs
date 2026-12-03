@@ -603,6 +603,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         m.head("Canvas");
         m.item("Paste", "Ctrl+V");
         m.item("Select all", "Ctrl+A");
+        m.item(crate::shell::engine::tools::overlay::QUICK_MASK, "Q");
         crate::shell::engine::tools::overlay::load_menu(m, &kept);
         m.separator();
         m.item("Guides", &hint("Guides", "Grid · Perspective · Rulers ›"));
