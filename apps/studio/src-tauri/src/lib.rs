@@ -454,6 +454,57 @@ fn export_begin(mut spec: export::Spec, state: State<'_, Exporting>) -> Result<(
     Ok(())
 }
 
+/// A layered file's layers as the window takes them: a JSON header (size, layers'
+/// settings, groups, notes), its length first (4 bytes, little-endian), then each layer's
+/// pixels (canvas-size straight RGBA8) in turn, each followed by its mask (one byte a
+/// pixel) when its header says `mask: true`.
+fn layered_answer(r: &export::psd_read::ReadPsd) -> Vec<u8> {
+    let head = serde_json::json!({
+        "width": r.width,
+        "height": r.height,
+        "layers": r.layers.iter().map(|l| serde_json::json!({
+            "name": l.name,
+            "opacity": l.opacity,
+            "blend": l.blend,
+            "visible": l.visible,
+            "clip": l.clip,
+            "group": l.group,
+            "mask": l.mask.is_some(),
+        })).collect::<Vec<_>>(),
+        "groups": r.groups.iter().map(|g| serde_json::json!({
+            "name": g.name,
+            "opacity": g.opacity,
+            "visible": g.visible,
+        })).collect::<Vec<_>>(),
+        "notes": r.notes,
+    })
+    .to_string();
+    let mut out = (head.len() as u32).to_le_bytes().to_vec();
+    out.extend_from_slice(head.as_bytes());
+    for l in &r.layers {
+        out.extend_from_slice(&l.rgba);
+        if let Some(m) = &l.mask {
+            out.extend_from_slice(m);
+        }
+    }
+    out
+}
+
+/// A Krita file's layers (the body: the .kra's bytes), as [`layered_answer`] gives them.
+#[tauri::command]
+fn read_kra(request: Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let r = export::kra_read::read_kra(raw_body(&request)?)?;
+    Ok(tauri::ipc::Response::new(layered_answer(&r)))
+}
+
+/// A Photoshop file's layers (the body: the .psd's or .psb's bytes), as [`layered_answer`]
+/// gives them.
+#[tauri::command]
+fn read_psd(request: Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let r = export::psd_read::read_psd(raw_body(&request)?)?;
+    Ok(tauri::ipc::Response::new(layered_answer(&r)))
+}
+
 /// One frame of the export (the body: straight RGBA8), held for the `repeat` header.
 #[tauri::command]
 fn export_frame(request: Request<'_>, state: State<'_, Exporting>) -> Result<(), String> {
@@ -672,6 +723,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
+            read_kra,
+            read_psd,
             project_save,
             project_open,
             recovery_write,

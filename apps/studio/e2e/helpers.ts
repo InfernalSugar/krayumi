@@ -26,6 +26,31 @@ export async function stubTauri(page: Page, stub: Stub = {}) {
 	await page.route('**/__packet', (r) =>
 		kept ? r.fulfill({ body: kept }) : r.fulfill({ status: 404 })
 	);
+	// a Photoshop or Krita file's layers (read_psd / read_kra): the app's Rust side reads
+	// them (and has its own tests); here a .psd is read by the TypeScript reader and sent
+	// back in the commands' answer shape, and anything else is refused
+	await page.route('**/__layered', async (r) => {
+		const { readPsd } = await import('../../../packages/paint/src/psd-read');
+		try {
+			const p = await readPsd(new Uint8Array(r.request().postDataBuffer() ?? Buffer.alloc(0)));
+			const head = Buffer.from(
+				JSON.stringify({
+					...p,
+					layers: p.layers.map((l) => ({ ...l, rgba: undefined, mask: !!l.mask }))
+				})
+			);
+			const len = Buffer.alloc(4);
+			len.writeUInt32LE(head.length);
+			const parts = [len, head];
+			for (const l of p.layers) {
+				parts.push(Buffer.from(l.rgba));
+				if (l.mask) parts.push(Buffer.from(l.mask));
+			}
+			await r.fulfill({ body: Buffer.concat(parts) });
+		} catch (e) {
+			await r.fulfill({ status: 422, body: e instanceof Error ? e.message : String(e) });
+		}
+	});
 	// the frame store lives here, so it outlasts a page (as the app's Rust side does)
 	const frameStore = new Map<string, Buffer>();
 	await page.route('**/__frame/*', async (r) => {
@@ -127,6 +152,13 @@ export async function stubTauri(page: Page, stub: Stub = {}) {
 					case 'project_save':
 						await fetch('/__keep', { method: 'POST', body: bytes as BlobPart });
 						return path;
+					case 'read_psd':
+					case 'read_kra': {
+						const res = await fetch('/__layered', { method: 'POST', body: bytes as BlobPart });
+						// (a refused file: Tauri rejects with the command's error text)
+						if (!res.ok) throw await res.text();
+						return res.arrayBuffer();
+					}
 					case 'project_open':
 					case 'recovery_open':
 					case 'version_open':

@@ -105,6 +105,66 @@ fn mode_name(m: u16) -> &'static str {
 
 type R<T> = Result<T, String>;
 
+/// A file's colours: how its channels make a pixel.
+enum Model {
+    Grey,
+    Rgb,
+    /// stored as Photoshop keeps them: 255 is no ink
+    Cmyk,
+    Lab,
+    /// a picture of colour numbers into this table
+    Indexed(Vec<[u8; 3]>),
+    /// one bit a pixel, 1 black
+    Bitmap,
+}
+
+impl Model {
+    /// how many of a layer's channels (from 0) are colours
+    fn colours(&self) -> usize {
+        match self {
+            Model::Grey | Model::Indexed(_) | Model::Bitmap => 1,
+            Model::Rgb | Model::Lab => 3,
+            Model::Cmyk => 4,
+        }
+    }
+
+    fn rgb(&self, c: [u8; 4]) -> [u8; 3] {
+        match self {
+            Model::Grey | Model::Bitmap => [c[0]; 3],
+            Model::Rgb => [c[0], c[1], c[2]],
+            Model::Cmyk => {
+                // (no ink profile: the simple sum, which keeps pure colours pure)
+                let k = c[3] as u32;
+                [c[0], c[1], c[2]].map(|v| ((v as u32 * k + 127) / 255) as u8)
+            }
+            Model::Lab => lab_to_srgb(c[0], c[1], c[2]),
+            Model::Indexed(t) => t.get(c[0] as usize).copied().unwrap_or([0; 3]),
+        }
+    }
+}
+
+/// Photoshop's Lab (L 0–255 for 0–100, a and b 128 for 0), D50 → sRGB.
+fn lab_to_srgb(l: u8, a: u8, b: u8) -> [u8; 3] {
+    let l = l as f32 * 100.0 / 255.0;
+    let (a, b) = (a as f32 - 128.0, b as f32 - 128.0);
+    let fy = (l + 16.0) / 116.0;
+    let (fx, fz) = (fy + a / 500.0, fy - b / 200.0);
+    let inv = |t: f32| {
+        if t > 6.0 / 29.0 {
+            t * t * t
+        } else {
+            3.0 * (6.0f32 / 29.0).powi(2) * (t - 4.0 / 29.0)
+        }
+    };
+    // D50 white
+    let (x, y, z) = (0.964_22 * inv(fx), inv(fy), 0.825_21 * inv(fz));
+    // XYZ (D50) → linear sRGB, Bradford-adapted to D65
+    let r = 3.133_856 * x - 1.616_867 * y - 0.490_615 * z;
+    let g = -0.978_768 * x + 1.916_142 * y + 0.033_454 * z;
+    let bl = 0.071_945 * x - 0.228_991 * y + 1.405_243 * z;
+    [r, g, bl].map(|v| (to_srgb(v.clamp(0.0, 1.0)) * 255.0).round() as u8)
+}
+
 fn short() -> String {
     "the file ends too soon (is it whole?)".into()
 }
@@ -238,8 +298,37 @@ fn unpack_rows(src: &mut In, counts: &[usize], row_bytes: usize, out: &mut [u8])
     Ok(())
 }
 
+/// Light (linear) → sRGB's curve, 0–1.
+pub(crate) fn to_srgb(v: f32) -> f32 {
+    if v <= 0.003_130_8 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// Whether a colour profile (an ICC file's bytes, or its name) is light-linear: "linear"
+/// in its name, Krita's g10 profiles, scRGB.
+pub(crate) fn is_linear(p: &[u8]) -> bool {
+    let low: Vec<u8> = p.iter().map(|b| b.to_ascii_lowercase()).collect();
+    [&b"-g10"[..], b"linear", b"scrgb"]
+        .iter()
+        .any(|k| low.windows(k.len()).any(|w| w == *k))
+}
+
+/// 16-bit samples → 8-bit, through sRGB's curve if `linear`.
+fn table16(linear: bool) -> Vec<u8> {
+    (0..=65535u32)
+        .map(|v| {
+            let f = v as f32 / 65535.0;
+            ((if linear { to_srgb(f) } else { f }) * 255.0).round() as u8
+        })
+        .collect()
+}
+
 /// Some channels' pixels: `planes` channels of cols × rows samples, compressed as `comp`,
-/// from `src` (its next `len` bytes). 8-bit, back.
+/// from `src` (its next `len` bytes). 8-bit, back. The first `light` planes are colours
+/// kept as light (linear), turned into sRGB's; 32-bit samples are floats, always light.
 #[allow(clippy::too_many_arguments)]
 fn decode(
     src: &mut In,
@@ -250,8 +339,12 @@ fn decode(
     depth: u16,
     big: bool,
     len: usize,
+    light: usize,
 ) -> R<Vec<u8>> {
     let bps = depth as usize / 8;
+    if !matches!(bps, 1 | 2 | 4) {
+        return Err(format!("{depth}-bit samples where they can't be"));
+    }
     let row_bytes = cols * bps;
     let total = row_bytes
         .checked_mul(rows)
@@ -290,6 +383,18 @@ fn decode(
                         for x in 1..cols {
                             raw[o + x] = raw[o + x].wrapping_add(raw[o + x - 1]);
                         }
+                    } else if bps == 4 {
+                        // floats: the row's bytes, differences one after another, then
+                        // split into every sample's first bytes, second bytes…
+                        for x in 1..row_bytes {
+                            raw[o + x] = raw[o + x].wrapping_add(raw[o + x - 1]);
+                        }
+                        let row: Vec<u8> = raw[o..o + row_bytes].to_vec();
+                        for x in 0..cols {
+                            for k in 0..4 {
+                                raw[o + x * 4 + k] = row[k * cols + x];
+                            }
+                        }
                     } else {
                         for x in 1..cols {
                             let i = o + x * 2;
@@ -307,10 +412,48 @@ fn decode(
             ));
         }
     }
-    if bps == 2 {
-        return Ok((0..cols * rows * planes).map(|i| raw[i * 2]).collect());
+    let plane = cols * rows;
+    match bps {
+        1 if light > 0 => {
+            let t: Vec<u8> = (0..=255u32)
+                .map(|v| (to_srgb(v as f32 / 255.0) * 255.0).round() as u8)
+                .collect();
+            for v in &mut raw[..plane * light.min(planes)] {
+                *v = t[*v as usize];
+            }
+            Ok(raw)
+        }
+        1 => Ok(raw),
+        2 => {
+            let (lin, flat) = (table16(true), table16(false));
+            Ok((0..plane * planes)
+                .map(|i| {
+                    let v = u16::from_be_bytes([raw[i * 2], raw[i * 2 + 1]]) as usize;
+                    if i / plane < light { lin[v] } else { flat[v] }
+                })
+                .collect())
+        }
+        4 => {
+            let lin = table16(true);
+            Ok((0..plane * planes)
+                .map(|i| {
+                    let f = f32::from_be_bytes([
+                        raw[i * 4],
+                        raw[i * 4 + 1],
+                        raw[i * 4 + 2],
+                        raw[i * 4 + 3],
+                    ]);
+                    let f = if f.is_nan() { 0.0 } else { f.clamp(0.0, 1.0) };
+                    if i / plane < light {
+                        lin[(f * 65535.0).round() as usize]
+                    } else {
+                        (f * 255.0).round() as u8
+                    }
+                })
+                .collect())
+        }
+        _ => unreachable!("checked above"),
     }
-    Ok(raw)
 }
 
 fn read_rect(s: &mut In) -> R<Rect> {
@@ -414,7 +557,7 @@ fn read_record(s: &mut In, big: bool) -> R<Record> {
 }
 
 /// The layer info block: its records, then every layer's channels.
-fn read_layers(s: &mut In, end: usize, big: bool, depth: u16) -> R<Vec<Record>> {
+fn read_layers(s: &mut In, end: usize, big: bool, depth: u16, linear: bool) -> R<Vec<Record>> {
     let count = s.i16()?.unsigned_abs() as usize;
     let mut records = Vec::with_capacity(count);
     for _ in 0..count {
@@ -442,6 +585,7 @@ fn read_layers(s: &mut In, end: usize, big: bool, depth: u16) -> R<Vec<Record>> 
                     depth,
                     big,
                     c.len - 2,
+                    usize::from(linear && c.id >= 0),
                 )?);
             }
             s.p = at + c.len;
@@ -454,7 +598,7 @@ fn read_layers(s: &mut In, end: usize, big: bool, depth: u16) -> R<Vec<Record>> 
 }
 
 /// A record's pixels on a canvas-size RGBA (straight alpha).
-fn paint(r: &Record, w: usize, h: usize, grey: bool) -> Vec<u8> {
+fn paint(r: &Record, w: usize, h: usize, model: &Model) -> Vec<u8> {
     let mut out = vec![0u8; w * h * 4];
     let ch = |id: i16| {
         r.channels
@@ -462,11 +606,7 @@ fn paint(r: &Record, w: usize, h: usize, grey: bool) -> Vec<u8> {
             .find(|c| c.id == id)
             .and_then(|c| c.data.as_deref())
     };
-    let (cr, cg, cb) = if grey {
-        (ch(0), ch(0), ch(0))
-    } else {
-        (ch(0), ch(1), ch(2))
-    };
+    let cs = [ch(0), ch(1), ch(2), ch(3)];
     let ca = ch(-1);
     let cw = r.rect.w();
     let y0 = r.rect.top.max(0) as usize;
@@ -479,9 +619,8 @@ fn paint(r: &Record, w: usize, h: usize, grey: bool) -> Vec<u8> {
                 + (x as i64 - r.rect.left as i64) as usize;
             let o = (y * w + x) * 4;
             let get = |c: Option<&[u8]>, d: u8| c.and_then(|c| c.get(i).copied()).unwrap_or(d);
-            out[o] = get(cr, 0);
-            out[o + 1] = get(cg, 0);
-            out[o + 2] = get(cb, 0);
+            let rgb = model.rgb(cs.map(|c| get(c, 0)));
+            out[o..o + 3].copy_from_slice(&rgb);
             out[o + 3] = get(ca, 255);
         }
     }
@@ -534,15 +673,19 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
     let width = s.u32()?;
     let depth = s.u16()?;
     let mode = s.u16()?;
-    if mode != 1 && mode != 3 {
+    if !matches!(mode, 0..=4 | 9) {
         return Err(format!("it's in {}: save it as RGB first", mode_name(mode)));
     }
-    if depth != 8 && depth != 16 {
-        return Err(if depth == 32 {
-            "it's 32 bits per channel: save it as 8 or 16 bits first".into()
-        } else {
-            format!("it's {depth} bit: save it as 8-bit RGB first")
-        });
+    let depth_ok = if mode == 0 {
+        depth == 1
+    } else {
+        matches!(depth, 8 | 16 | 32)
+    };
+    if !depth_ok {
+        return Err(format!(
+            "it's {} at {depth} bit: save it as 8-bit RGB first",
+            mode_name(mode)
+        ));
     }
     if width == 0 || height == 0 {
         return Err("it has no pixels".into());
@@ -552,11 +695,47 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             "it's {width} × {height} px, and canvases go up to {SIDE_MAX} px a side (8K)"
         ));
     }
-    let grey = mode == 1;
     let n = s.u32()? as usize;
-    s.skip(n)?; // colour mode data
+    let table = s.bytes(n)?; // colour mode data: an indexed file's colour table
+    let model = match mode {
+        0 => Model::Bitmap,
+        1 => Model::Grey,
+        2 => {
+            if table.len() < 768 {
+                return Err("its colour table is missing".into());
+            }
+            Model::Indexed(
+                (0..256)
+                    .map(|i| [table[i], table[256 + i], table[512 + i]])
+                    .collect(),
+            )
+        }
+        4 => Model::Cmyk,
+        9 => Model::Lab,
+        _ => Model::Rgb,
+    };
+    // image resources: the colour profile (1039) says if its colours are light (linear)
     let n = s.u32()? as usize;
-    s.skip(n)?; // image resources
+    let res_end = s.p + n;
+    s.need(n)?;
+    let mut profile_linear = false;
+    while s.p + 12 <= res_end {
+        if s.str(4)? != "8BIM" {
+            break;
+        }
+        let id = s.u16()?;
+        let nl = s.u8()? as usize;
+        s.skip(nl + (nl + 1) % 2)?;
+        let len = s.u32()? as usize;
+        let data = s.bytes(len.min(res_end.saturating_sub(s.p)))?;
+        if id == 1039 {
+            profile_linear = is_linear(data);
+        }
+        s.p = (s.p + len % 2).min(res_end);
+    }
+    s.p = res_end;
+    // 32-bit files keep light; others only with a linear profile (Krita's 16-bit g10)
+    let linear = matches!(model, Model::Grey | Model::Rgb) && (depth == 32 || profile_linear);
     let lm_len = s.len(big)?;
     let lm_end = s.p + lm_len;
     let mut records = Vec::new();
@@ -564,7 +743,7 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
         let li_len = s.len(big)?;
         let li_end = s.p + li_len;
         if li_len > 0 {
-            records = read_layers(&mut s, li_end, big, depth)?;
+            records = read_layers(&mut s, li_end, big, depth, linear)?;
         }
         s.p = li_end;
         // 16-bit files keep their layers further on, in their own block
@@ -580,10 +759,8 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             let key = s.str(4)?;
             let len = s.len(big && LONG_KEYS.contains(&key.as_str()))?;
             let at = s.p;
-            if (key == "Lr16" || key == "Layr") && len > 0 {
-                records = read_layers(&mut s, at + len, big, depth)?;
-            } else if key == "Lr32" {
-                return Err("it's 32 bits per channel: save it as 8 or 16 bits first".into());
+            if (key == "Lr16" || key == "Lr32" || key == "Layr") && len > 0 {
+                records = read_layers(&mut s, at + len, big, depth, linear)?;
             }
             s.p = at + len;
             while !s.p.is_multiple_of(4) && s.p < lm_end && s.b.get(s.p) == Some(&0) {
@@ -600,6 +777,13 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             notes.push(t.into());
         }
     };
+    match model {
+        Model::Cmyk => note(
+            "Its CMYK colours were turned into RGB simply (no ink profile): they may look a little brighter.",
+        ),
+        Model::Lab => note("Its Lab colours were turned into RGB."),
+        _ => {}
+    }
     let mut layers: Vec<ReadLayer> = Vec::new();
     let mut groups: Vec<ReadGroup> = Vec::new();
     // every folder met (their settings come when they close), and the open ones (indices),
@@ -673,7 +857,7 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             } else {
                 r.name.clone()
             },
-            rgba: paint(r, w, h, grey),
+            rgba: paint(r, w, h, &model),
             opacity: r.opacity,
             blend: blend.unwrap_or("normal").into(),
             visible: r.visible,
@@ -695,18 +879,49 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
     if records.is_empty() {
         // no layers: the flattened picture
         let comp = s.u16()?;
-        let planes = n_channels.clamp(1, if grey { 1 } else { 3 });
+        let colours = model.colours().min(n_channels.max(1));
         let left = bytes.len() - s.p;
-        let all = decode(&mut s, comp, w, h, n_channels.max(1), depth, big, left)?;
         let n = w * h;
+        let all = if mode == 0 {
+            // one bit a pixel: rows of bytes, read as 8-bit and opened up
+            let bw = w.div_ceil(8);
+            let packed = decode(&mut s, comp, bw, h, 1, 8, big, left, 0)?;
+            (0..n)
+                .map(|i| {
+                    let (x, y) = (i % w, i / w);
+                    if packed[y * bw + x / 8] & (0x80 >> (x % 8)) != 0 {
+                        0
+                    } else {
+                        255
+                    }
+                })
+                .collect()
+        } else {
+            let light = if linear { colours } else { 0 };
+            decode(
+                &mut s,
+                comp,
+                w,
+                h,
+                n_channels.max(1),
+                depth,
+                big,
+                left,
+                light,
+            )?
+        };
         let mut px = vec![0u8; n * 4];
         for i in 0..n {
-            let (r, g, b) = if planes == 1 {
-                (all[i], all[i], all[i])
-            } else {
-                (all[i], all[n + i], all[2 * n + i])
-            };
-            px[i * 4..i * 4 + 4].copy_from_slice(&[r, g, b, 255]);
+            let mut c = [0u8; 4];
+            for (k, v) in c.iter_mut().enumerate().take(colours) {
+                *v = all[k * n + i];
+            }
+            if colours == 1 {
+                c = [c[0]; 4];
+            }
+            let rgb = model.rgb(c);
+            px[i * 4..i * 4 + 3].copy_from_slice(&rgb);
+            px[i * 4 + 3] = 255;
         }
         layers.push(ReadLayer {
             name: "Background".into(),
@@ -857,7 +1072,165 @@ mod tests {
         b.extend(10u32.to_be_bytes());
         b.extend(10u32.to_be_bytes());
         b.extend(8u16.to_be_bytes());
-        b.extend(4u16.to_be_bytes());
-        assert!(read_psd(&b).unwrap_err().contains("CMYK"));
+        b.extend(7u16.to_be_bytes());
+        assert!(read_psd(&b).unwrap_err().contains("multichannel"));
+    }
+
+    fn fixture(name: &str) -> ReadPsd {
+        let path = format!("{}/tests/psd/{name}", env!("CARGO_MANIFEST_DIR"));
+        read_psd(&std::fs::read(path).unwrap()).expect(name)
+    }
+
+    fn px(r: &ReadPsd, layer: usize, x: usize, y: usize) -> [u8; 4] {
+        let o = (y * r.width as usize + x) * 4;
+        r.layers[layer].rgba[o..o + 4].try_into().unwrap()
+    }
+
+    #[test]
+    fn a_file_krita_wrote_reads_as_krita_shows_it() {
+        // (tests/psd/krita-*.psd: saved by Krita 6.0.5, their colour profiles taken out)
+        let r = fixture("krita-fixture.psd");
+        let names: Vec<(&str, usize)> = r
+            .layers
+            .iter()
+            .map(|l| (l.name.as_str(), l.group))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("Background", 0),
+                ("Red", 0),
+                ("Blue", 1),
+                ("Green", 1),
+                ("Hidden", 0)
+            ]
+        );
+        assert_eq!(r.groups[0].name, "Outer");
+        let red = &r.layers[1];
+        assert_eq!(
+            (red.blend.as_str(), (red.opacity * 100.0).round()),
+            ("multiply", 50.0)
+        );
+        assert_eq!(px(&r, 1, 8, 8), [255, 0, 0, 255]);
+        assert!(!r.layers[4].visible);
+        // Green's mask shows its top half only
+        let mask = r.layers[3].mask.as_ref().unwrap();
+        assert_eq!((mask[10 * 64 + 30], mask[29 * 64 + 30]), (255, 0));
+        assert_eq!(px(&r, 0, 0, 0), [255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn a_linear_profile_turns_light_into_srgb() {
+        // Krita's float and 16-bit linear (g10) documents come out as 16-bit light: the
+        // value 0.5 is shown as sRGB's 188, as Krita shows it
+        assert_eq!(px(&fixture("krita-f32.psd"), 0, 8, 8), [255, 188, 0, 255]);
+        assert_eq!(
+            px(&fixture("krita-grey16.psd"), 0, 8, 8),
+            [188, 188, 188, 255]
+        );
+        // an sRGB 16-bit file stays as it is
+        assert_eq!(
+            px(&fixture("krita-fixture16.psd"), 1, 8, 8),
+            [255, 0, 0, 255]
+        );
+    }
+
+    #[test]
+    fn cmyk_lab_and_indexed_files_turn_into_rgb() {
+        // ImageMagick's CMYK: red on top, green below
+        let r = fixture("im-cmyk.psd");
+        assert_eq!(px(&r, 0, 0, 0), [255, 0, 0, 255]);
+        assert_eq!(px(&r, 0, 0, 7), [0, 255, 0, 255]);
+        assert!(r.notes.iter().any(|n| n.contains("CMYK")));
+        assert_eq!(
+            px(&fixture("krita-cmyk.psd"), 0, 8, 8),
+            [255, 255, 255, 255]
+        );
+        // indexed: the colours ImageMagick reads back
+        let r = fixture("im-indexed.psd");
+        assert_eq!(px(&r, 0, 0, 0), [237, 0, 18, 255]);
+        assert_eq!(px(&r, 0, 7, 7), [164, 0, 91, 255]);
+        for f in ["krita-lab.psd", "krita-lab16.psd"] {
+            assert_eq!(px(&fixture(f), 0, 8, 8), [255, 255, 255, 255], "{f}");
+        }
+        // Photoshop's Lab for sRGB red (54, 81, 70), mid grey, black
+        let red = lab_to_srgb((54.29f32 * 2.55).round() as u8, 128 + 81, 128 + 70);
+        assert!(red[0] > 245 && red[1] < 25 && red[2] < 25, "{red:?}");
+        let grey = lab_to_srgb(128, 128, 128);
+        assert!(grey[0].abs_diff(119) <= 2 && grey[0] == grey[1], "{grey:?}");
+        assert_eq!(lab_to_srgb(0, 128, 128), [0, 0, 0]);
+    }
+
+    /// A flat .psd (no layers): mode, depth, channels and their samples as stored.
+    fn flat(
+        mode: u16,
+        depth: u16,
+        (w, h): (u32, u32),
+        channels: u16,
+        comp: u16,
+        data: &[u8],
+    ) -> Vec<u8> {
+        let mut b = b"8BPS".to_vec();
+        b.extend([0, 1, 0, 0, 0, 0, 0, 0]);
+        b.extend(channels.to_be_bytes());
+        b.extend(h.to_be_bytes());
+        b.extend(w.to_be_bytes());
+        b.extend(depth.to_be_bytes());
+        b.extend(mode.to_be_bytes());
+        b.extend([0u8; 12]); // colour data, resources, layers: none
+        b.extend(comp.to_be_bytes());
+        b.extend(data);
+        b
+    }
+
+    #[test]
+    fn a_32_bit_file_is_light_as_floats() {
+        // two pixels: (1, 0.214, 0) and (0, 0, 1), light
+        let vals = [[1.0f32, 0.0], [0.214, 0.0], [0.0, 1.0]];
+        let mut raw = Vec::new();
+        for c in vals {
+            for v in c {
+                raw.extend(v.to_be_bytes());
+            }
+        }
+        let r = read_psd(&flat(3, 32, (2, 1), 3, 0, &raw)).unwrap();
+        let a = px(&r, 0, 0, 0);
+        assert_eq!((a[0], a[2]), (255, 0));
+        assert!(a[1].abs_diff(128) <= 1, "{a:?}");
+        assert_eq!(px(&r, 0, 1, 0), [0, 0, 255, 255]);
+        // the same, ZIP with prediction: each row's bytes split into first bytes, second
+        // bytes…, then each byte the difference from the one before
+        let mut z = Vec::new();
+        for c in vals {
+            let row: Vec<u8> = (0..4)
+                .flat_map(|k| c.iter().map(move |v| v.to_be_bytes()[k]))
+                .collect();
+            let mut prev = 0u8;
+            for b in row {
+                z.push(b.wrapping_sub(prev));
+                prev = b;
+            }
+        }
+        let zipped = miniz_oxide::deflate::compress_to_vec_zlib(&z, 6);
+        let r2 = read_psd(&flat(3, 32, (2, 1), 3, 3, &zipped)).unwrap();
+        assert_eq!(r2.layers[0].rgba, r.layers[0].rgba);
+    }
+
+    #[test]
+    fn a_black_and_white_file_opens() {
+        // 10 × 2, one bit a pixel (1 is black): rows of 2 bytes
+        let r = read_psd(&flat(
+            0,
+            1,
+            (10, 2),
+            1,
+            0,
+            &[0b1010_0000, 0b0100_0000, 0, 0],
+        ))
+        .unwrap();
+        assert_eq!(px(&r, 0, 0, 0), [0, 0, 0, 255]);
+        assert_eq!(px(&r, 0, 1, 0), [255, 255, 255, 255]);
+        assert_eq!(px(&r, 0, 9, 0), [0, 0, 0, 255]);
+        assert_eq!(px(&r, 0, 9, 1), [255, 255, 255, 255]);
     }
 }

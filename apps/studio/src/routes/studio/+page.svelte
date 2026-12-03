@@ -82,7 +82,7 @@
 	import { page } from '$app/state';
 	import VersionsMenu from '#lib/VersionsMenu.svelte';
 	import XSheet from '#lib/XSheet.svelte';
-	import { psdStem, psdToDoc, tooBig } from '#lib/psd-open.js';
+	import { isKra, psdStem, psdToDoc, readLayeredAnswer, tooBig } from '#lib/psd-open.js';
 	import ReferencePanel from '#lib/ReferencePanel.svelte';
 	import RefSplit from '#lib/RefSplit.svelte';
 	import {
@@ -3368,8 +3368,12 @@
 		busy = 'opening';
 		fileNote = '';
 		try {
-			const { readPsd } = await import('@krayumi/paint/psd-read');
-			const r = await readPsd(new Uint8Array(await file.arrayBuffer()));
+			const bytes = new Uint8Array(await file.arrayBuffer());
+			// (read by the app's Rust side, as the native app reads them)
+			const { invoke } = await import('@tauri-apps/api/core');
+			const r = readLayeredAnswer(
+				await invoke<ArrayBuffer>(isKra(file.name) ? 'read_kra' : 'read_psd', bytes)
+			);
 			const big = tooBig(r.width, r.height);
 			if (big) throw new Error(big);
 			load(psdToDoc(r, settings.newFps), { path: null, unsaved: true, name: psdStem(file.name) });
@@ -4764,7 +4768,9 @@
 								psdInput?.click();
 							}}
 						>
-							<b>Open a Photoshop file…</b><span>Its layers, groups and masks (.psd, .psb)</span>
+							<b>Open a Photoshop or Krita file…</b><span>
+								Its layers, groups and masks (.psd, .psb, .kra)
+							</span>
 						</button>
 						<button
 							type="button"
@@ -4901,7 +4907,7 @@
 				<input
 					bind:this={psdInput}
 					type="file"
-					accept=".psd,.psb,image/vnd.adobe.photoshop"
+					accept=".psd,.psb,.kra,image/vnd.adobe.photoshop"
 					hidden
 					aria-label="Photoshop file"
 					onchange={(e) => {

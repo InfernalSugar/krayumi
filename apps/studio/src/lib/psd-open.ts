@@ -1,5 +1,6 @@
 /**
- * A Photoshop file as a new project: its layers, groups and size (psd-read.ts reads it).
+ * A Photoshop or Krita file as a new project: its layers, groups and size (the app's Rust
+ * side reads it: `readLayeredAnswer`).
  * The project starts unsaved, named after the file; saving makes a .ppstudio.
  */
 import type { ReadPsd } from '@krayumi/paint/psd-read';
@@ -57,4 +58,34 @@ export function psdToDoc(r: ReadPsd, fps: number): ProjectDoc {
 }
 
 /** The project's name from the file's ("Hero.psd" → "Hero"). */
-export const psdStem = (file: string) => file.replace(/\.(psd|psb)$/i, '') || 'Untitled';
+export const psdStem = (file: string) => file.replace(/\.(psd|psb|kra)$/i, '') || 'Untitled';
+
+/**
+ * A Photoshop or Krita file's layers, read by the app's Rust side (the `read_psd` and
+ * `read_kra` commands' answer: a JSON header's length, the header, then each layer's
+ * pixels, each followed by its mask when the header says it has one).
+ */
+export function readLayeredAnswer(buf: ArrayBuffer): ReadPsd {
+	const bytes = new Uint8Array(buf);
+	const n = new DataView(buf).getUint32(0, true);
+	const head = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + n))) as Omit<
+		ReadPsd,
+		'layers'
+	> & { layers: (Omit<ReadPsd['layers'][number], 'rgba' | 'mask'> & { mask?: boolean })[] };
+	const area = head.width * head.height;
+	let at = 4 + n;
+	const take = (k: number) => {
+		if (at + k > bytes.length) throw new Error('the file’s layers came back cut short');
+		const part = bytes.slice(at, at + k);
+		at += k;
+		return part;
+	};
+	const layers = head.layers.map(({ mask, ...l }) => {
+		const rgba = take(area * 4);
+		return mask ? { ...l, rgba, mask: take(area) } : { ...l, rgba };
+	});
+	return { ...head, layers };
+}
+
+/** Whether a file is a Krita document. */
+export const isKra = (name: string) => /\.kra$/i.test(name);
