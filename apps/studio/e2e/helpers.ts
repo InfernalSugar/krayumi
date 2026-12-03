@@ -187,6 +187,20 @@ export async function stubTauri(page: Page, stub: Stub = {}) {
 									]
 								};
 					}
+					case 'print_proof': {
+						// (the app's Rust side makes the real table: crates/colour/src/print.rs)
+						// a made-up press: everything at half brightness; pure red it can't print
+						const n = 33;
+						const lut = new Uint8Array(n * n * n * 4);
+						for (let b = 0; b < n; b++)
+							for (let g = 0; g < n; g++)
+								for (let r = 0; r < n; r++) {
+									const v = (x: number) => Math.round((x * 255) / (n - 1) / 2);
+									const off = r === n - 1 && g === 0 && b === 0 ? 255 : 0;
+									lut.set([v(r), v(g), v(b), off], ((b * n + g) * n + r) * 4);
+								}
+						return lut.buffer;
+					}
 					case 'export_tools':
 						return { ffmpeg: '/usr/bin/ffmpeg', video: ['mp4', 'prores', 'webm'] };
 					case 'export_end':

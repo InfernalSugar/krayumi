@@ -265,6 +265,7 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
         yuv,
         background: true,
         space: job.space,
+        print: None,
     };
 
     let sh = shared.clone();

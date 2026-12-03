@@ -15,7 +15,7 @@ icc = ["dep:moxcms"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-moxcms = { version = "0.8", optional = true, default-features = false }
+moxcms = { version = "0.8", optional = true, default-features = false, features = ["lut"] }
 
 [dev-dependencies]
-moxcms = { version = "0.8", default-features = false }
+moxcms = { version = "0.8", default-features = false, features = ["lut"] }

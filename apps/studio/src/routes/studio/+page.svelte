@@ -11,7 +11,8 @@
 		convertRgba,
 		recolourJson,
 		spaceName,
-		type ColourSpace
+		type ColourSpace,
+		type Proof
 	} from '@krayumi/paint/colour-space';
 	import ColourSpaceDialog from '#lib/ColourSpaceDialog.svelte';
 	import { display } from '@krayumi/paint/display-space.svelte.js';
@@ -71,6 +72,8 @@
 		saveProject,
 		writeExport,
 		colourTags,
+		askProfilePath,
+		printProof,
 		writeRecovery,
 		parseStart,
 		type ProjectDoc
@@ -172,6 +175,8 @@
 	} from '#lib/lipsync.js';
 	import {
 		EXPORT_DEFAULTS,
+		pressSpec,
+		pressName,
 		FORMATS,
 		cutsIn,
 		outputSize,
@@ -2650,6 +2655,32 @@
 				.catch((e) => note(`Couldn’t keep the frames in the store: ${e}`, 4000));
 		}
 	}
+	// ---- File → Print preview: the canvas as the export's press would print it ----
+	let proofOn = $state(false);
+	let proofWarn = $state(false);
+	let proof = $state.raw<Proof | null>(null);
+	// (made again for another press, way or colour space)
+	$effect(() => {
+		const want = proofOn || proofWarn;
+		const spec = pressSpec(exportSettings.press, exportSettings.relative);
+		const sp = space;
+		const warn = proofWarn;
+		if (!want) {
+			proof = null;
+			return;
+		}
+		let gone = false;
+		printProof(sp, spec)
+			.then((lut) => {
+				if (!gone) proof = { lut, n: 33, warn };
+			})
+			.catch((e) => {
+				if (gone) return;
+				proofOn = proofWarn = false;
+				note(`Couldn’t show the print preview: ${e}`, 4000);
+			});
+		return () => (gone = true);
+	});
 
 	/** Image → Crop to selection: the canvas becomes the box around the selection. */
 	function cropToSelection() {
@@ -3903,7 +3934,11 @@
 					quality: settings.exportQuality,
 					meta: exportMeta(),
 					// (the frames are the project's numbers: the files say which space)
-					space
+					space,
+					// for print: TIFF / PDF in the press's CMYK
+					...(s.print && (s.format === 'tiff' || s.format === 'pdf')
+						? { print: pressSpec(s.press, s.relative) }
+						: {})
 				}
 			});
 			const off = new OffscreenCanvas(out.width, out.height);
@@ -4959,6 +4994,33 @@
 						>
 							<b>Crop to selection</b><span>The canvas becomes the box around it</span>
 						</button>
+						<button
+							type="button"
+							aria-pressed={proofOn}
+							disabled={!status}
+							onclick={() => {
+								fileOpen = false;
+								proofOn = !proofOn;
+							}}
+						>
+							<b>Print preview</b><span>
+								{proofOn ? 'On: ' : ''}as {pressName(exportSettings.press)} prints it (Export → TIFF or
+								PDF, for print, picks the paper)
+							</span>
+						</button>
+						<button
+							type="button"
+							aria-pressed={proofWarn}
+							disabled={!status}
+							onclick={() => {
+								fileOpen = false;
+								proofWarn = !proofWarn;
+							}}
+						>
+							<b>Gamut warning</b><span>
+								{proofWarn ? 'On: c' : 'C'}olours that printer can’t make, in grey
+							</span>
+						</button>
 						<p class="menu-head">Export as</p>
 						<button
 							type="button"
@@ -5370,6 +5432,7 @@
 							space = sp;
 							docVersion++;
 						}}
+						{proof}
 						brushTexture={texture}
 						allowImport
 						onpick={(c) => (color = c)}
@@ -5662,6 +5725,7 @@
 					progress={animExport.progress}
 					staged={!!timeline.stages}
 					viewName={viewLabel(stageView)}
+					pickProfile={askProfilePath}
 					onstart={() => void runAnimExport()}
 					oncancel={() => (exportStop = true)}
 					onclose={() => (animExport = null)}

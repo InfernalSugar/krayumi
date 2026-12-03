@@ -4,7 +4,7 @@
 	 * scene, everything), the size, the frame rate, transparency. Shows progress while
 	 * the studio renders and writes the frames; Cancel takes the file away.
 	 */
-	import { FORMATS, outputSize, type ExportSettings } from './exporting';
+	import { FORMATS, outputSize, PRESSES, pressName, type ExportSettings } from './exporting';
 
 	let {
 		settings = $bindable(),
@@ -22,6 +22,8 @@
 		staged = false,
 		/** the canvas's view by stage ("All", "Rough"…) */
 		viewName = 'All',
+		/** ask for a printer's own profile (an .icc file); its path, or null */
+		pickProfile,
 		onstart,
 		oncancel,
 		onclose
@@ -35,6 +37,7 @@
 		progress: { done: number; total: number } | null;
 		staged?: boolean;
 		viewName?: string;
+		pickProfile?: () => Promise<string | null>;
 		onstart: () => void;
 		oncancel: () => void;
 		onclose: () => void;
@@ -149,7 +152,48 @@
 				Play once (don't loop)
 			</label>
 		{/if}
+		{#if settings.format === 'tiff' || settings.format === 'pdf'}
+			<label>
+				<input type="checkbox" bind:checked={settings.print} disabled={!!progress} />
+				For print (CMYK, for a printer)
+			</label>
+		{/if}
 	</div>
+	{#if (settings.format === 'tiff' || settings.format === 'pdf') && settings.print}
+		<div class="print">
+			<label>
+				<span>Printed on</span>
+				<select
+					aria-label="Printed on"
+					disabled={!!progress}
+					value={settings.press}
+					onchange={async (e) => {
+						const v = e.currentTarget.value;
+						if (v !== 'pick') return (settings.press = v);
+						const path = await pickProfile?.();
+						if (path) settings.press = `file:${path}`;
+						e.currentTarget.value = settings.press;
+					}}
+				>
+					{#each PRESSES as p (p.id)}
+						<option value={p.id}>{p.label}</option>
+					{/each}
+					{#if settings.press.startsWith('file:')}
+						<option value={settings.press}>{pressName(settings.press)}</option>
+					{/if}
+					{#if pickProfile}<option value="pick">My printer’s profile (.icc)…</option>{/if}
+				</select>
+			</label>
+			<label>
+				<input type="checkbox" bind:checked={settings.relative} disabled={!!progress} />
+				Keep the colours it can print exact (for flat art; paintings and photos look better without)
+			</label>
+			<p class="note">
+				Colours the printer can’t make are brought inside what it can. File → Print preview shows
+				how.
+			</p>
+		</div>
+	{/if}
 	{#if progress}
 		<div class="progress" role="status" aria-live="polite">
 			<progress max={progress.total} value={progress.done}></progress>
@@ -169,6 +213,16 @@
 </dialog>
 
 <style>
+	.print {
+		display: grid;
+		gap: 8px;
+		margin-top: 8px;
+	}
+	.print .note {
+		margin: 0;
+		opacity: 0.7;
+		font-size: 12px;
+	}
 	.export-dialog {
 		width: min(560px, calc(100vw - 32px));
 		padding: 20px;

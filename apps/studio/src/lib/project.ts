@@ -368,6 +368,26 @@ export async function askOpenPath(folder?: string | null): Promise<string | null
 	return typeof p === 'string' ? p : null;
 }
 
+/** Ask for a printer's colour profile (an `.icc` / `.icm` file). */
+export async function askProfilePath(): Promise<string | null> {
+	const { open } = await import('@tauri-apps/plugin-dialog');
+	const p = await open({
+		multiple: false,
+		directory: false,
+		filters: [{ name: 'Printer colour profile', extensions: ['icc', 'icm'] }]
+	});
+	return typeof p === 'string' ? p : null;
+}
+
+/** The print preview's table for pictures in `space` on a press (see `print_proof`). */
+export async function printProof(
+	space: string,
+	print: { press: string; profile: string | null; relative: boolean }
+): Promise<Uint8Array> {
+	const { invoke } = await import('@tauri-apps/api/core');
+	return new Uint8Array(await invoke<ArrayBuffer>('print_proof', { space, ...print }));
+}
+
 // ---- recovery copies (autosave) and versions (see src-tauri/src/store.rs) ----
 
 export interface RecoveryItem {

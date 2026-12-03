@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+	applyProof,
 	asSpace,
 	convertHex,
 	convertRgba,
 	cssColour,
 	decode,
 	encode,
+	GAMUT_GREY,
 	recolourJson
 } from './colour-space';
 
@@ -67,5 +69,29 @@ describe('recolouring settings', () => {
 			)
 		).toEqual({ stroke: { colour: '#ea3323', size: 4 }, list: ['#ea332380', 'red', 3], on: true });
 		expect(recolourJson(null, f)).toBeNull();
+	});
+});
+
+describe('print preview', () => {
+	// a made-up press: every colour printed at half brightness; blue it can't print
+	const n = 5;
+	const lut = new Uint8Array(n * n * n * 4);
+	for (let b = 0; b < n; b++)
+		for (let g = 0; g < n; g++)
+			for (let r = 0; r < n; r++) {
+				const i = ((b * n + g) * n + r) * 4;
+				const v = (x: number) => Math.round((x * 255) / (n - 1) / 2);
+				lut.set([v(r), v(g), v(b), b === n - 1 && r === 0 && g === 0 ? 255 : 0], i);
+			}
+	it('looks every colour up, between grid points too', () => {
+		const px = Uint8Array.of(255, 128, 0, 200, 100, 100, 100, 255);
+		applyProof(px, { lut, n, warn: false });
+		expect([...px]).toEqual([128, 64, 0, 200, 50, 50, 50, 255]);
+	});
+	it('paints what the press can’t print grey when warned', () => {
+		const px = Uint8Array.of(0, 0, 255, 255, 255, 0, 0, 255);
+		applyProof(px, { lut, n, warn: true });
+		expect([...px.subarray(0, 3)]).toEqual([GAMUT_GREY, GAMUT_GREY, GAMUT_GREY]);
+		expect(px[4]).toBe(128);
 	});
 });

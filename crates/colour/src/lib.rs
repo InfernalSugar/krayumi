@@ -16,6 +16,10 @@
 
 use std::sync::OnceLock;
 
+/// Print: CMYK through a press profile, and soft-proofing (feature `icc`).
+#[cfg(feature = "icc")]
+pub mod print;
+
 use serde::{Deserialize, Serialize};
 
 /// A project's colour space.

@@ -331,6 +331,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
                         yuv: false,
                         background: true,
                         space,
+                        print: None,
                     })?;
                     let mut sent = 0;
                     for (i, repeat) in plan {
@@ -419,6 +420,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
                         yuv: false,
                         background: true,
                         space,
+                        print: None,
                     })?;
                     // a painter of the frame's layers, the strokes drawn on it again
                     let mut p = brush::Painter::new(w, h);
