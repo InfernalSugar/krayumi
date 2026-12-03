@@ -1461,3 +1461,48 @@ fn a_new_drawing_is_one_frame_unless_settings_say_follow() {
     assert_eq!(t.cels[1].hold, 1, "one frame");
     assert_eq!(s.frame, 6);
 }
+
+/// A layer made the reference (its menu): a Brush stroke on another layer stays inside the
+/// shape of its lines it started in; with none, it goes across.
+#[test]
+fn a_reference_layer_keeps_the_brush_inside_its_lines() {
+    let (mut e, mut s) = plain();
+    s.tool = Tool::Brush;
+    s.set_brush_px(8.0);
+    // a wall down the middle on layer 0 (the top layer)
+    s.active_layer = 0;
+    sync(&mut e, &mut s);
+    e.down(&s, 128.0, 0.0, 0.9, (0.0, 0.0), 0);
+    for i in 1..=40 {
+        e.moved(128.0, i as f32 * 4.0, 0.9, (0.0, 0.0), i * 4);
+    }
+    e.up();
+    tick(&mut e, &mut s, Instant::now());
+    let wall = s.sheet.tracks[0].layer;
+    s.tooling.paint_inside = wall;
+    // on layer 1: begun left of the wall, it stops there
+    s.active_layer = 1;
+    sync(&mut e, &mut s);
+    let colour = s.sheet.tracks[1].layer;
+    e.down(&s, 20.0, 64.0, 0.9, (0.0, 0.0), 200);
+    for i in 1..=50 {
+        e.moved(20.0 + i as f32 * 4.0, 64.0, 0.9, (0.0, 0.0), 200 + i * 4);
+    }
+    e.up();
+    tick(&mut e, &mut s, Instant::now());
+    let px = e.painter.layer_rgba(colour);
+    let a = |x: u32| px[((64 * W + x) * 4 + 3) as usize];
+    // (a pencil: its grain lets some through)
+    assert!(a(60) > 50, "painted inside");
+    assert_eq!(a(200), 0, "not past the line");
+    // no reference: across
+    s.tooling.paint_inside = 0;
+    e.down(&s, 20.0, 100.0, 0.9, (0.0, 0.0), 600);
+    for i in 1..=50 {
+        e.moved(20.0 + i as f32 * 4.0, 100.0, 0.9, (0.0, 0.0), 600 + i * 4);
+    }
+    e.up();
+    tick(&mut e, &mut s, Instant::now());
+    let px = e.painter.layer_rgba(colour);
+    assert!(px[((100 * W + 200) * 4 + 3) as usize] > 50);
+}

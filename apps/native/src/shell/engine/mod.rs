@@ -193,6 +193,9 @@ pub struct Engine {
     pub gpu_link: Option<GpuLink>,
     /// the GPU couldn't take this stroke's dabs: the painter paints them when it ends
     gpu_stroke_failed: bool,
+    /// where the stroke held inside the reference's lines began (a stroke begun again, a
+    /// snapped shape, is held there too)
+    inside_at: Option<(f32, f32, u32, u32)>,
     /// the pen resting on a stroke it may pick up, and a stroke picked up (the pen's moves
     /// move it: [`tools::lines_tool`])
     hold: Option<Hold>,
@@ -334,6 +337,7 @@ impl Engine {
             style_before: None,
             gpu_link: None,
             gpu_stroke_failed: false,
+            inside_at: None,
             hold: None,
             grabbed: false,
             letting_go: false,
@@ -882,6 +886,26 @@ impl Engine {
     }
 
     /// A stroke's sample (canvas pixels; pressure 0–1; tilt −1–1; the input's time in ms).
+    /// The reference layer a Brush stroke now stays inside (Procreate's reference layer, for
+    /// painting): one that's there and isn't the layer painted on.
+    fn inside_of(&self, s: &State) -> Option<u32> {
+        let r = s.tooling.paint_inside;
+        (r != 0
+            && s.tool == Tool::Brush
+            && self.painter.active_layer() != r
+            && self.painter.layers().iter().any(|l| l.id == r))
+        .then_some(r)
+    }
+
+    /// A plain stroke begun: held inside the reference's lines (the shape where it began,
+    /// the colour tucked 2 px under the lines) when `inside_at` says.
+    fn begin_plain(&mut self) -> bool {
+        match self.inside_at {
+            Some((x, y, r, gap)) => self.painter.begin_stroke_inside(x, y, &[r], gap, 2),
+            None => self.painter.begin_stroke(),
+        }
+    }
+
     pub fn down(&mut self, s: &State, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {
         frames::catch_up(self, s);
         // (a tool laying the colour: it's one of the recent colours)
@@ -956,7 +980,14 @@ impl Engine {
             }
             None => {
                 let Some(b) = Engine::brush(s) else { return };
-                self.painter.begin_stroke();
+                // (x, y, the reference, the gap: its gaps closed as the fill's are)
+                let gap = if s.panel.close_gaps {
+                    s.settings.fill_gap_engine()
+                } else {
+                    0
+                };
+                self.inside_at = self.inside_of(s).map(|r| (x, y, r, gap));
+                self.begin_plain();
                 b
             }
         };
@@ -1215,7 +1246,7 @@ impl Engine {
                 let seed = r.stroke.seed;
                 self.painter.begin_line_stroke(seed)
             }
-            None => self.painter.begin_stroke(),
+            None => self.begin_plain(),
         };
         if !again {
             // (nothing to paint on: the stroke is over, as a lift would end it)
@@ -1636,7 +1667,9 @@ impl Engine {
             || (plain
                 && !self.lines.tainted.contains(&drawing)
                 && !pl.props.alpha_lock
-                && !self.painter.has_selection());
+                && !self.painter.has_selection()
+                // (held inside a reference's lines: clipped as a selection clips, pixels)
+                && self.inside_of(s).is_none());
         if !editable || pl.props.locked || self.painter.is_editing_mask() {
             return None;
         }

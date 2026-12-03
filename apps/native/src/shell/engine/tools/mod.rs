@@ -279,6 +279,9 @@ pub struct ToolsUi {
     pub fill_tolerance: f32,
     pub fill_all_layers: bool,
     pub fill_ref: u32,
+    /// the reference layer (a layer's menu, as Procreate's): fills take its lines, and brush
+    /// strokes on other layers stay inside the shape of its lines they start in (0: none)
+    pub paint_inside: u32,
     pub fill_across: bool,
     /// colour fill: each selection fills with the colour as it's made
     pub select_fill: bool,
@@ -388,6 +391,7 @@ impl Default for ToolsUi {
             fill_tolerance: 0.12,
             fill_all_layers: true,
             fill_ref: 0,
+            paint_inside: 0,
             fill_across: false,
             select_fill: false,
             fill_live: None,
@@ -1592,9 +1596,13 @@ pub(super) fn fill_at(e: &mut Engine, s: &State, at: (f32, f32)) -> bool {
     if at.0 < 0.0 || at.1 < 0.0 || at.0 >= w || at.1 >= h {
         return false;
     }
-    // gaps of 3 px closed (the current app's); "fill under the lines" tucks the paint 2 px
-    // under them
-    let gap = if s.panel.close_gaps { 3 } else { 0 };
+    // gaps closed as Settings say (small, medium, large or your own); "fill under the
+    // lines" tucks the paint 2 px under them
+    let gap = if s.panel.close_gaps {
+        s.settings.fill_gap_engine()
+    } else {
+        0
+    };
     let grow = if s.panel.fill_under { 2 } else { 0 };
     let t = &s.tooling;
     // (a reference layer that's gone stops counting)

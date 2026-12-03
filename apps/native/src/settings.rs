@@ -37,6 +37,28 @@ pub struct Smoothing {
     pub smudge: f32,
 }
 
+/// The fill's gap sizes, by `Settings::fill_gap`: their names and widths (px).
+pub const FILL_GAPS: [(&str, u32); 3] = [("Small", 2), ("Medium", 5), ("Large", 10)];
+/// The widest gap of your own (100%).
+pub const FILL_GAP_MAX: u32 = 30;
+
+impl Settings {
+    /// The widest gap the fill closes (px), as Settings say.
+    pub fn fill_gap_px(&self) -> u32 {
+        match FILL_GAPS.get(self.fill_gap as usize) {
+            Some(&(_, px)) => px,
+            None => {
+                let pct = self.fill_gap_custom.clamp(1, 100) as f32;
+                (1.0 + (pct - 1.0) / 99.0 * (FILL_GAP_MAX - 1) as f32).round() as u32
+            }
+        }
+    }
+    /// That gap as the fill takes it: lines grow this far on each side (twice it closes).
+    pub fn fill_gap_engine(&self) -> u32 {
+        self.fill_gap_px().div_ceil(2)
+    }
+}
+
 /// The onion skin (the current app's `OnionSettings`, under `onion`): the drawings before
 /// and after, how faint, in what colours, on which layers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -277,6 +299,11 @@ pub struct Settings {
     pub ask_delete_frame: bool,
     /// a new drawing (N) is held as long as the drawing it follows (off: one frame)
     pub new_follows_hold: bool,
+    /// the fill's gap closing when on: 0 small (about 2 px), 1 medium (5), 2 large (10),
+    /// 3 your own (`fill_gap_custom`)
+    pub fill_gap: u8,
+    /// your own gap, 1–100% (1 to 30 px)
+    pub fill_gap_custom: u8,
     /// new projects (the New dialog's Custom starts with these)
     pub new_width: u32,
     pub new_height: u32,
@@ -403,6 +430,8 @@ impl Default for Settings {
             ask_to_save: true,
             ask_delete_frame: true,
             new_follows_hold: false,
+            fill_gap: 1,
+            fill_gap_custom: 25,
             new_width: 1920,
             new_height: 1080,
             new_fps: 24,
@@ -1162,5 +1191,31 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&d);
         crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
+    }
+}
+
+#[cfg(test)]
+mod gap_tests {
+    use super::*;
+
+    #[test]
+    fn the_fills_gap_sizes() {
+        let mut s = Settings::default();
+        assert_eq!(
+            (s.fill_gap_px(), s.fill_gap_engine()),
+            (5, 3),
+            "medium to start"
+        );
+        s.fill_gap = 0;
+        assert_eq!(s.fill_gap_px(), 2);
+        s.fill_gap = 2;
+        assert_eq!((s.fill_gap_px(), s.fill_gap_engine()), (10, 5));
+        s.fill_gap = 3;
+        s.fill_gap_custom = 100;
+        assert_eq!(s.fill_gap_px(), FILL_GAP_MAX);
+        s.fill_gap_custom = 1;
+        assert_eq!(s.fill_gap_px(), 1);
+        s.fill_gap_custom = 50;
+        assert_eq!(s.fill_gap_px(), 15);
     }
 }

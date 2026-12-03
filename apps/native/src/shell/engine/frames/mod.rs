@@ -114,6 +114,8 @@ pub mod ops {
     pub const BOIL: &str = "Boil…";
     pub const ALL_ON: [&str; 3] = ["All on ones", "All on twos", "All on threes"];
     pub const DELETE_LAYER: &str = "Delete layer";
+    /// (layers picked together) these layers deleted: this, then their ids (never every one)
+    pub const DELETE_LAYERS: &str = "Delete layers: ";
     pub const DUPLICATE_LAYER: &str = "Duplicate layer";
     pub const LAYER_UP: &str = "Move layer up";
     pub const LAYER_DOWN: &str = "Move layer down";
@@ -1753,6 +1755,19 @@ fn new_cel(s: &mut State, cel: Cel) -> bool {
 fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u32>> {
     if let Some(st) = name.strip_prefix(ops::TRACE) {
         return Some(trace_layer(e, s, id, st));
+    }
+    if let Some(ids) = name.strip_prefix(ops::DELETE_LAYERS) {
+        let ids: Vec<u32> = ids
+            .split_whitespace()
+            .filter_map(|x| x.parse().ok())
+            .collect();
+        // (one layer always stays)
+        let keep = s.sheet.tracks.len().saturating_sub(1);
+        for &l in ids.iter().take(keep) {
+            e.painter.delete_layer(l);
+        }
+        derive(s);
+        return Some(None);
     }
     let frame = s.frame;
     let li = s.active_layer;
