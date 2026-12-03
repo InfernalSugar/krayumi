@@ -95,6 +95,13 @@ test('pick several drawings: hold them longer together, drag them together', asy
 		'aria-pressed',
 		'true'
 	);
+	// a new drawing changes the order: the picks end, and F5 is the drawing here's alone
+	await tl.getByRole('button', { name: 'Frame 1', exact: true }).click();
+	await page.keyboard.press('n');
+	await expect(tl.locator('.cel[aria-pressed="true"]')).toHaveCount(0);
+	await page.keyboard.press('F5');
+	await expect(tl.getByRole('button', { name: /drawing 2, frame 2–3$/ })).toBeVisible();
+	await expect(tl.getByRole('button', { name: /drawing 4, frame 5–6$/ })).toBeVisible();
 });
 
 test('the in and out points on the ruler: drag them to play part of the cut', async ({ page }) => {

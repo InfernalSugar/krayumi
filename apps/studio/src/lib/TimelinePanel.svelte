@@ -372,7 +372,19 @@
 
 	// ---- picking several drawings: Ctrl/⌘+click, Shift+click a run (one layer) ----
 	/** drawings picked together on one layer (their exposures' indices), or none */
-	let picks = $state<{ layer: number; indices: number[] } | null>(null);
+	let picked0 = $state<{ layer: number; indices: number[]; order: string } | null>(null);
+	/** a track's drawings in order (picks hold while it stays the same: holds may change) */
+	const orderOf = (layer: number) =>
+		trackOf(layer)
+			.map((e) => e.drawing)
+			.join(',');
+	/** the picks, while they still fit their track (undo, N, a drawing removed… end them) */
+	const picks = $derived(
+		picked0 && picked0.layer === active && orderOf(picked0.layer) === picked0.order ? picked0 : null
+	);
+	function setPicks(layer: number, indices: number[] | null) {
+		picked0 = indices ? { layer, indices, order: orderOf(layer) } : null;
+	}
 	/** whether exposure `i` of `layer` is picked */
 	const picked = (layer: number, i: number) =>
 		!!picks && picks.layer === layer && picks.indices.includes(i);
@@ -383,7 +395,7 @@
 	$effect(() => {
 		void cut;
 		void scene;
-		untrack(() => (picks = null));
+		untrack(() => setPicks(0, null));
 	});
 
 	// ---- dragging exposures (move) or an edge (hold) ----
@@ -413,20 +425,17 @@
 			if (e.shiftKey) {
 				const from = here && layer === active ? here.index : (same[0] ?? index);
 				const [a, b] = [Math.min(from, index), Math.max(from, index)];
-				picks = {
+				setPicks(
 					layer,
-					indices: Array.from({ length: b - a + 1 }, (_, k) => a + k).filter((i) => t[i]?.drawing)
-				};
+					Array.from({ length: b - a + 1 }, (_, k) => a + k).filter((i) => t[i]?.drawing)
+				);
 			} else {
-				picks = {
-					layer,
-					indices: same.includes(index) ? same.filter((i) => i !== index) : [...same, index]
-				};
+				setPicks(layer, same.includes(index) ? same.filter((i) => i !== index) : [...same, index]);
 			}
 			onlayer(layer);
 			return;
 		}
-		if (!picked(layer, index)) picks = null;
+		if (!picked(layer, index)) setPicks(0, null);
 		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 		const indices = takes(layer, index);
 		drag = {
@@ -455,8 +464,8 @@
 			edited();
 			return;
 		}
-		// where they'd land: the gap nearest the pressed one's new start, among the others
-		const target = startOf(t, drag.index) + by;
+		// where they'd land: the gap nearest the block's new start (its first one's), among the others
+		const target = startOf(t, Math.min(...drag.indices)) + by;
 		const others = t.map((_, i) => i).filter((i) => !drag!.indices.includes(i));
 		let to = 0;
 		let f = 0;
@@ -474,8 +483,10 @@
 		drag = null;
 		if (d.mode !== 'move' || !d.by) return;
 		const t = trackOf(d.layer);
+		// (picked before the move: picked after it, in their new places)
+		const kept = !!picks && picks.layer === d.layer;
 		const now = moveExposures(t, d.indices, d.to);
-		if (picks && picks.layer === d.layer) picks = { layer: d.layer, indices: now };
+		if (kept) setPicks(d.layer, now);
 		frame = startOf(t, Math.min(...now, t.length - 1));
 		edited();
 	}
@@ -513,11 +524,11 @@
 	export async function insertKeyHere(blank: boolean) {
 		if (activeStatic) return;
 		const t = trackOf(active);
-		const held = exposureAt(t, frame);
+		const at = frame;
+		const held = exposureAt(t, at);
 		const from = held ? t[held.index].drawing : (t.at(-1)?.drawing ?? 0);
 		if (!blank && from) await drawings.ensure([from]);
-		frame = insertKey(t, frame, (d) => (blank || !d ? newDrawing() : drawings.copy(d)));
-		picks = null;
+		frame = insertKey(t, at, (d) => (blank || !d ? newDrawing() : drawings.copy(d)));
 		edited();
 	}
 	/** One more frame of the drawing here (F5): of each picked drawing, when some are. */
@@ -537,10 +548,7 @@
 	/** The key here taken away (Shift+F6): the drawing before holds on over it. */
 	export function removeKeyHere() {
 		if (activeStatic) return;
-		if (clearKey(trackOf(active), frame)) {
-			picks = null;
-			edited();
-		}
+		if (clearKey(trackOf(active), frame)) edited();
 	}
 
 	// ---- sound and markers: placed along the scene, shown for this cut ----

@@ -382,7 +382,8 @@ export function moveExposures(t: Track, indices: number[], to: number): number[]
 /**
  * A new key at `frame` (F6, F7): the exposure there is split, its second part showing the
  * drawing `make` gives (made from the one held there; 0 for none). On a key already, it
- * goes in on the next frame; past the end, the last drawing is held up to it. Returns the
+ * goes in on the next frame, as Animate does: a held key is split there, a one-frame key
+ * gets a new frame after it. Past the end, the last drawing is held up to it. Returns the
  * frame the new key starts on.
  */
 export function insertKey(t: Track, frame: number, make: (from: number) => number): number {
@@ -431,7 +432,9 @@ export function clearKey(t: Track, frame: number): boolean {
 		merge(t);
 		return true;
 	}
-	t[at.index - 1].length = Math.min(HOLD_MAX, t[at.index - 1].length + t[at.index].length);
+	// (longer than a hold can be: kept, rather than frames lost)
+	if (t[at.index - 1].length + t[at.index].length > HOLD_MAX) return false;
+	t[at.index - 1].length += t[at.index].length;
 	t.splice(at.index, 1);
 	merge(t);
 	return true;
