@@ -1345,8 +1345,10 @@
 							class="ref-badge"
 							title="Reference: colouring on other layers stays inside its lines"
 							aria-label="Reference layer"
-							role="img">Ref</span
+							role="img"
 						>
+							Ref
+						</span>
 					{/if}
 					{#if l.locked || l.alphaLock}
 						<span class="badge" title={l.locked ? 'Locked' : 'Alpha locked'}>

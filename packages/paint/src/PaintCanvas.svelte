@@ -6491,8 +6491,10 @@
 			class="sel-op"
 			style="left: {selPointer[0] + 12}px; top: {selPointer[1] + 12}px"
 			data-testid="select-op"
-			aria-hidden="true">{['', '+', '−', '∩'][heldOp]}</span
+			aria-hidden="true"
 		>
+			{['', '+', '−', '∩'][heldOp]}
+		</span>
 	{/if}
 	<div class="sheet" style="width: {baseW}px; height: {baseH}px; transform: {sheetTransform}">
 		{#key spaceKey}
