@@ -79,7 +79,8 @@
 	function light(m: BlendMode, scroll = false) {
 		lit = m;
 		onpreview?.(m);
-		if (scroll) list?.querySelector<HTMLElement>(`[data-mode="${m}"]`)?.scrollIntoView({ block: 'nearest' });
+		if (scroll)
+			list?.querySelector<HTMLElement>(`[data-mode="${m}"]`)?.scrollIntoView({ block: 'nearest' });
 	}
 
 	function key(e: KeyboardEvent) {
