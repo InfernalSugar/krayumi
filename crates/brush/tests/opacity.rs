@@ -62,7 +62,8 @@ fn the_slider_scales_every_brush_and_full_is_unchanged() {
         // (brushes that sample colour at random paint a little differently each time:
         // compare only those that repeat themselves)
         let (_, again) = paint(&full);
-        if again == px {
+        let repeats = again == px;
+        if repeats {
             assert_eq!(
                 paint(&before).1,
                 px,
@@ -75,8 +76,10 @@ fn the_slider_scales_every_brush_and_full_is_unchanged() {
         brush::set_opacity(&mut part, &natural, 0.4);
         let (light, _) = paint(&part);
         let r = light as f64 / dark as f64;
+        // (a brush that paints at random can come out a little darker by chance)
+        let slack = if repeats { 1e-9 } else { 0.1 };
         assert!(
-            r <= 1.0 + 1e-9,
+            r <= 1.0 + slack,
             "{}: 40 % darker than 100 %",
             path.display()
         );
