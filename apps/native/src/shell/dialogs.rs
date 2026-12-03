@@ -59,6 +59,9 @@ impl NewProject {
         self.width = s.new_width.to_string();
         self.height = s.new_height.to_string();
         self.fps = s.new_fps.to_string();
+        // (the usual colours each time: sRGB, 8 bits)
+        self.p3 = false;
+        self.deep = false;
     }
 
     /// Custom's size and rate, if they're within what a project takes.

@@ -22,6 +22,13 @@ use crate::state::{Action, State};
 static PROFILE_ASKED: std::sync::Mutex<Option<crate::shell::dialog::Asked>> =
     std::sync::Mutex::new(None);
 
+/// Drop a printer's profile still being asked for (its answer, when it comes, is ignored).
+fn forget_profile_ask() {
+    if let Ok(mut a) = PROFILE_ASKED.lock() {
+        *a = None;
+    }
+}
+
 fn subtle() -> [f32; 4] {
     krayumi_ui::theme::current().subtle
 }
@@ -67,6 +74,10 @@ pub fn build(f: &mut Frame, s: &mut State) {
         f.open(NAME, 0.0, 0.0);
     } else if !x.open && shown {
         f.close();
+    }
+    // (a printer's profile asked for while the card was up: none once it's put away)
+    if !x.open {
+        forget_profile_ask();
     }
     x.was_open = x.open;
     if !x.open {
@@ -409,6 +420,10 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             s.export.transparent = on;
         }
     }
+    // (not for print now: a printer's profile still being asked for isn't wanted)
+    if !s.export.print || !matches!(s.export.format, Format::Tiff | Format::Pdf) {
+        forget_profile_ask();
+    }
     if matches!(s.export.format, Format::Tiff | Format::Pdf) {
         let mut on = s.export.print;
         if f.toggle("export/print", "For print (CMYK, for a printer)", &mut on)
@@ -451,6 +466,8 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
                         }));
                     }
                 } else {
+                    // (another paper picked: a profile still being asked for isn't wanted)
+                    forget_profile_ask();
                     s.export.press = picked;
                 }
             }
