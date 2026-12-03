@@ -17,6 +17,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 
+pub mod kra_read;
 pub mod psd;
 pub mod psd_read;
 

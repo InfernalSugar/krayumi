@@ -62,3 +62,33 @@ describe('opening a Photoshop file', () => {
 		expect(psdStem('big.psb')).toBe('big');
 	});
 });
+
+describe('Krita files', () => {
+	it('read the app’s answer: the header, then each layer’s pixels', async () => {
+		const { readKraAnswer, isKra, psdStem } = await import('./psd-open');
+		const head = JSON.stringify({
+			width: 2,
+			height: 1,
+			layers: [
+				{ name: 'A', opacity: 1, blend: 'normal', visible: true, clip: false, group: 0 },
+				{ name: 'B', opacity: 0.5, blend: 'multiply', visible: false, clip: false, group: 1 }
+			],
+			groups: [{ name: 'G', opacity: 1, visible: true }],
+			notes: ['n']
+		});
+		const h = new TextEncoder().encode(head);
+		const buf = new Uint8Array(4 + h.length + 16);
+		new DataView(buf.buffer).setUint32(0, h.length, true);
+		buf.set(h, 4);
+		buf.set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], 4 + h.length);
+		const r = readKraAnswer(buf.buffer);
+		expect(r.layers.map((l) => [l.name, [...l.rgba]])).toEqual([
+			['A', [1, 2, 3, 4, 5, 6, 7, 8]],
+			['B', [9, 10, 11, 12, 13, 14, 15, 16]]
+		]);
+		expect(r.layers[1]).toMatchObject({ blend: 'multiply', visible: false, group: 1 });
+		expect(r.notes).toEqual(['n']);
+		expect(isKra('Sketch.KRA')).toBe(true);
+		expect(psdStem('Sketch.kra')).toBe('Sketch');
+	});
+});

@@ -60,3 +60,4 @@ serde_json = "1"
 # (the export checks build an engine from the measuring fixtures)
 krayumi-ppstudio = { path = "../../crates/ppstudio" }
 gif = "0.14"
+zip = { version = "9", default-features = false, features = ["deflate"] }

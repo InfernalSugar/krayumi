@@ -1941,3 +1941,48 @@ fn a_photoshop_file_opens_as_a_new_project_with_its_layers() {
     );
     assert_eq!(s2.layers.len(), 3);
 }
+
+/// A Krita document opens as a new project with its layers (as a Photoshop one does).
+#[test]
+fn a_krita_file_opens_with_its_layers() {
+    use std::io::Write;
+    let d = dir("kra");
+    let xml = r#"<DOC><IMAGE name="Doc" width="64" height="64"><layers>
+<layer name="Ink" filename="layer2" nodetype="paintlayer" opacity="255" compositeop="multiply" visible="1" x="0" y="0" colorspacename="RGBA"/>
+</layers></IMAGE></DOC>"#;
+    // one tile, uncompressed: blue, green, red, alpha planes (red, opaque)
+    let mut data = b"VERSION 2\nTILEWIDTH 64\nTILEHEIGHT 64\nPIXELSIZE 4\nDATA 1\n".to_vec();
+    let raw: Vec<u8> = [0u8, 0, 200, 255]
+        .iter()
+        .flat_map(|&v| std::iter::repeat_n(v, 64 * 64))
+        .collect();
+    data.extend(format!("0,0,LZF,{}\n", raw.len() + 1).into_bytes());
+    data.push(0);
+    data.extend(raw);
+    let path = d.join("Sketch.kra");
+    {
+        let f = std::fs::File::create(&path).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        let o = zip::write::SimpleFileOptions::default();
+        z.start_file("maindoc.xml", o).unwrap();
+        z.write_all(xml.as_bytes()).unwrap();
+        z.start_file("Doc/layers/layer2", o).unwrap();
+        z.write_all(&data).unwrap();
+        z.finish().unwrap();
+    }
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path), "{}", s.project.note);
+    settled(&mut e, &mut s);
+    assert_eq!(s.project.name, "Sketch");
+    assert_eq!((e.painter.width(), e.painter.height()), (64, 64));
+    let l = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.props.name == "Ink")
+        .unwrap()
+        .clone();
+    assert_eq!(l.props.blend, brush::Blend::Multiply);
+    let px = e.drawing_rgba(e.painter.layer_drawing(l.id));
+    assert_eq!(&px[..4], &[200, 0, 0, 255]);
+}

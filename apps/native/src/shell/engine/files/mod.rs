@@ -864,7 +864,7 @@ pub fn dropped(e: &mut Engine, s: &mut State, paths: Vec<PathBuf>) -> bool {
     // (a Photoshop file, dropped, opens as a project too)
     if let Some(p) = paths
         .iter()
-        .find(|p| ["ppstudio", "psd", "psb"].contains(&ext(p).as_str()))
+        .find(|p| ["ppstudio", "psd", "psb", "kra"].contains(&ext(p).as_str()))
     {
         s.project.note.clear();
         first(e, s, Then::OpenPath(p.clone()));
@@ -1006,11 +1006,17 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
                     name: None,
                     filters: vec![
                         (
-                            "Krayumi projects and Photoshop files".into(),
-                            vec!["*.ppstudio".into(), "*.psd".into(), "*.psb".into()],
+                            "Krayumi projects, Photoshop and Krita files".into(),
+                            vec![
+                                "*.ppstudio".into(),
+                                "*.psd".into(),
+                                "*.psb".into(),
+                                "*.kra".into(),
+                            ],
                         ),
                         (FILTER.into(), vec!["*.ppstudio".into()]),
                         ("Photoshop".into(), vec!["*.psd".into(), "*.psb".into()]),
+                        ("Krita".into(), vec!["*.kra".into()]),
                     ],
                 });
                 e.files.dialog = Some((Asking::Open, a));
@@ -1164,11 +1170,20 @@ pub fn open_path(e: &mut Engine, s: &mut State, path: &Path) -> bool {
     open_file(e, s, path, true)
 }
 
-/// Whether a file is a Photoshop document (opened as a new project).
+/// Whether a file is a Photoshop or Krita document (opened as a new project).
 pub fn is_psd(path: &Path) -> bool {
+    path.extension().and_then(|x| x.to_str()).is_some_and(|x| {
+        ["psd", "psb", "kra"]
+            .iter()
+            .any(|k| x.eq_ignore_ascii_case(k))
+    })
+}
+
+/// Whether a file is a Krita document.
+fn is_kra(path: &Path) -> bool {
     path.extension()
         .and_then(|x| x.to_str())
-        .is_some_and(|x| x.eq_ignore_ascii_case("psd") || x.eq_ignore_ascii_case("psb"))
+        .is_some_and(|x| x.eq_ignore_ascii_case("kra"))
 }
 
 /// A Photoshop document as a project (the current app's `psdToDoc`): its size, its layers
@@ -1245,7 +1260,13 @@ fn open_psd(e: &mut Engine, s: &mut State, path: &Path) -> bool {
     let name = stem(path);
     let read = std::fs::read(path)
         .map_err(|e| e.to_string())
-        .and_then(|b| krayumi_export::psd_read::read_psd(&b));
+        .and_then(|b| {
+            if is_kra(path) {
+                krayumi_export::kra_read::read_kra(&b)
+            } else {
+                krayumi_export::psd_read::read_psd(&b)
+            }
+        });
     let made = read.and_then(|r| Ok((psd_project(&r, s.settings.new_fps)?, r.notes)));
     let (bytes, notes) = match made {
         Ok(x) => x,

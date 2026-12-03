@@ -57,4 +57,28 @@ export function psdToDoc(r: ReadPsd, fps: number): ProjectDoc {
 }
 
 /** The project's name from the file's ("Hero.psd" → "Hero"). */
-export const psdStem = (file: string) => file.replace(/\.(psd|psb)$/i, '') || 'Untitled';
+export const psdStem = (file: string) => file.replace(/\.(psd|psb|kra)$/i, '') || 'Untitled';
+
+/**
+ * A Krita file's layers, read by the app's Rust side (the `read_kra` command's answer: a
+ * JSON header's length, the header, then each layer's pixels) as a Photoshop file's are.
+ */
+export function readKraAnswer(buf: ArrayBuffer): ReadPsd {
+	const bytes = new Uint8Array(buf);
+	const n = new DataView(buf).getUint32(0, true);
+	const head = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + n))) as Omit<
+		ReadPsd,
+		'layers'
+	> & { layers: Omit<ReadPsd['layers'][number], 'rgba'>[] };
+	const size = head.width * head.height * 4;
+	let at = 4 + n;
+	const layers = head.layers.map((l) => {
+		const rgba = bytes.slice(at, at + size);
+		at += size;
+		return { ...l, rgba };
+	});
+	return { ...head, layers };
+}
+
+/** Whether a file is a Krita document. */
+export const isKra = (name: string) => /\.kra$/i.test(name);
