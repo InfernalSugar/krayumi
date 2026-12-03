@@ -482,7 +482,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     let cx = card.right() - 16.0 - cw;
     f.put(Quad::rect(cx, card.y + 14.0, cw, ch, paper()).radius(ch / 2.0));
     f.put_text(&cl, cx + 14.0, card.y + 22.0);
-    // review: the Comment button (as Claude's artifacts: on, a click on the drawing leaves
+    // review: the Comment button (as a review tool's: on, a click on the drawing leaves
     // a note right there), and pins for the notes on this frame where they were left
     if s.workspace == Workspace::Review {
         // (comment mode's area first: the button and pins over it, interacted later, win)
