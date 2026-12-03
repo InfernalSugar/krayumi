@@ -16,8 +16,10 @@ const reportsByIp = new RateLimiter(5, 10 * 60 * 1000);
 /** A bug report from the app: filed as a GitHub issue (lib/server/bug-report.ts). */
 export const POST: RequestHandler = async ({ request, getClientAddress }) => {
 	if (!reportsByIp.take(getClientAddress())) error(429, 'Too many reports. Try again later.');
-	const text = await request.text();
-	if (text.length > MAX_BODY) error(413, 'Report too long');
+	// (said too big up front: not read at all; then read only so far)
+	if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY) error(413, 'Report too long');
+	const text = await readCapped(request, MAX_BODY);
+	if (text === null) error(413, 'Report too long');
 	let body: unknown;
 	try {
 		body = JSON.parse(text);
@@ -38,3 +40,28 @@ export const POST: RequestHandler = async ({ request, getClientAddress }) => {
 		throw e;
 	}
 };
+
+/** The request's body as text, or null once it passes `max` bytes (the rest isn't read). */
+async function readCapped(request: Request, max: number): Promise<string | null> {
+	const reader = request.body?.getReader();
+	if (!reader) return '';
+	const parts: Uint8Array[] = [];
+	let size = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		size += value.byteLength;
+		if (size > max) {
+			await reader.cancel();
+			return null;
+		}
+		parts.push(value);
+	}
+	const all = new Uint8Array(size);
+	let at = 0;
+	for (const p of parts) {
+		all.set(p, at);
+		at += p.byteLength;
+	}
+	return new TextDecoder().decode(all);
+}

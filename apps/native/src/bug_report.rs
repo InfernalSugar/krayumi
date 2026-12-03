@@ -121,13 +121,25 @@ fn os_name() -> Option<String> {
 /// Sends `r` to `url` and waits for the answer (call it off the window's thread). A report
 /// that couldn't get there is kept for later.
 pub fn send(url: &str, r: &Report) -> Outcome {
+    let outcome = post(url, r);
+    if outcome == Outcome::Kept && keep(r).is_err() {
+        return Outcome::Refused(
+            "You're offline, and it couldn't be kept to send later. Try again when you're online."
+                .into(),
+        );
+    }
+    outcome
+}
+
+/// Posts `r` to `url`: the website's answer (Kept: it couldn't get there).
+fn post(url: &str, r: &Report) -> Outcome {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(20)))
         .user_agent(concat!("Krayumi/", env!("CARGO_PKG_VERSION")))
         .http_status_as_error(false)
         .build()
         .into();
-    let outcome = match agent.post(url).send_json(r) {
+    match agent.post(url).send_json(r) {
         Err(_) => Outcome::Kept,
         Ok(mut res) => {
             let status = res.status().as_u16();
@@ -172,11 +184,7 @@ pub fn send(url: &str, r: &Report) -> Outcome {
                 Outcome::Refused(why)
             }
         }
-    };
-    if outcome == Outcome::Kept {
-        let _ = keep(r);
     }
-    outcome
 }
 
 /// Where reports waiting to be sent are kept.
@@ -219,11 +227,15 @@ pub fn kept() -> Vec<(PathBuf, Report)> {
 pub fn send_kept(url: &str) -> usize {
     let mut filed = 0;
     for (path, r) in kept() {
-        // (taken out first: `send` keeps it again under a new name if it still can't go)
-        let _ = std::fs::remove_file(&path);
-        match send(url, &r) {
-            Outcome::Filed { .. } => filed += 1,
-            Outcome::Refused(_) => {}
+        // (let go of only once it's filed or refused: still offline, it stays as it is)
+        match post(url, &r) {
+            Outcome::Filed { .. } => {
+                filed += 1;
+                let _ = std::fs::remove_file(&path);
+            }
+            Outcome::Refused(_) => {
+                let _ = std::fs::remove_file(&path);
+            }
             // still offline: no use trying the others now
             Outcome::Kept => break,
         }

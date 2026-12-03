@@ -80,32 +80,38 @@ pub fn outcome_of(status: u16, body: &str) -> Outcome {
     }
 }
 
-/// Sends `r` to `url`; a report that couldn't get there is kept in `dir` for later.
+/// Sends `r` to `url`; a report that couldn't get there is kept in `dir` for later (if it
+/// can't be kept either, the window says so).
 #[cfg(desktop)]
 pub async fn send(url: &str, r: &Report, dir: &Path) -> Outcome {
+    let outcome = post(url, r).await;
+    if outcome == Outcome::Kept && keep(dir, r).is_err() {
+        return Outcome::Refused {
+            why: "You're offline, and it couldn't be kept to send later. Try again when you're online."
+                .into(),
+        };
+    }
+    outcome
+}
+
+/// Posts `r` to `url`: the website's answer (Kept: it couldn't get there).
+#[cfg(desktop)]
+async fn post(url: &str, r: &Report) -> Outcome {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .user_agent(concat!("Krayumi-Studio/", env!("CARGO_PKG_VERSION")))
         .build();
-    let res = match client {
-        Ok(c) => c.post(url).json(r).send().await,
-        Err(_) => {
-            let _ = keep(dir, r);
-            return Outcome::Kept;
-        }
+    let Ok(client) = client else {
+        return Outcome::Kept;
     };
-    let outcome = match res {
+    match client.post(url).json(r).send().await {
         Err(_) => Outcome::Kept,
         Ok(res) => {
             let status = res.status().as_u16();
             let body = res.text().await.unwrap_or_default();
             outcome_of(status, &body)
         }
-    };
-    if outcome == Outcome::Kept {
-        let _ = keep(dir, r);
     }
-    outcome
 }
 
 /// Keeps `r` in `dir` to send later.
@@ -142,11 +148,15 @@ pub fn kept(dir: &Path) -> Vec<(PathBuf, Report)> {
 pub async fn send_kept(url: &str, dir: &Path) -> usize {
     let mut filed = 0;
     for (path, r) in kept(dir) {
-        // (taken out first: `send` keeps it again under a new name if it still can't go)
-        let _ = std::fs::remove_file(&path);
-        match send(url, &r, dir).await {
-            Outcome::Filed { .. } => filed += 1,
-            Outcome::Refused { .. } => {}
+        // (let go of only once it's filed or refused: still offline, it stays as it is)
+        match post(url, &r).await {
+            Outcome::Filed { .. } => {
+                filed += 1;
+                let _ = std::fs::remove_file(&path);
+            }
+            Outcome::Refused { .. } => {
+                let _ = std::fs::remove_file(&path);
+            }
             // still offline: no use trying the others now
             Outcome::Kept => break,
         }

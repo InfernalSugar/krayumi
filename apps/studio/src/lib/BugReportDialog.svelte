@@ -97,8 +97,8 @@
 					<a href={outcome.url} target="_blank" rel="noreferrer">See it on GitHub</a>
 				{/if}
 			{:else}
-				You’re offline (or the website is busy), so it’s kept on this computer and sent
-				the next time Krayumi starts.
+				You’re offline (or the website is busy), so it’s kept on this computer and sent the next
+				time Krayumi starts.
 			{/if}
 		</p>
 		<div class="actions">
@@ -127,8 +127,7 @@
 				bind:value={steps}
 				rows="3"
 				maxlength={MAX_TEXT}
-				placeholder={'1. Draw a line\n2. Press Ctrl+Z twice'}
-			></textarea>
+				placeholder={'1. Draw a line\n2. Press Ctrl+Z twice'}></textarea>
 		</label>
 		<label class="check">
 			<input type="checkbox" bind:checked={withDetails} />

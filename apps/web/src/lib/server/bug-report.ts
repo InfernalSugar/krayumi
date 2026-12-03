@@ -170,7 +170,8 @@ async function notify(
 	filed: { number: number; url: string },
 	fetcher: typeof fetch
 ): Promise<void> {
-	const text = `New bug report #${filed.number}: ${r.title}\n${filed.url}`;
+	// (a chat webhook reads the title too: no @everyone, <!channel> or other pings in it)
+	const text = `New bug report #${filed.number}: ${defuse(r.title).replace(/@/g, '@\u200b')}\n${filed.url}`;
 	try {
 		await fetcher(url, {
 			method: 'POST',

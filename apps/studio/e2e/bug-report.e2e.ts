@@ -18,7 +18,9 @@ test('report a bug: checked, sent with the details, filed', async ({ page }) => 
 	await expect(dialog).toContainText('Krayumi 0.1.0');
 	await dialog.getByRole('button', { name: 'Send' }).click();
 	await expect(dialog.getByRole('status')).toContainText('filed as #7');
-	const sent = await page.evaluate(() => (window as unknown as { __bugReport: unknown }).__bugReport);
+	const sent = await page.evaluate(
+		() => (window as unknown as { __bugReport: unknown }).__bugReport
+	);
 	expect(sent).toMatchObject({
 		report: {
 			title: 'Undo skips a stroke',
@@ -31,9 +33,7 @@ test('report a bug: checked, sent with the details, filed', async ({ page }) => 
 	await expect(dialog).toBeHidden();
 });
 
-test('report a bug offline: kept to send later, no details when switched off', async ({
-	page
-}) => {
+test('report a bug offline: kept to send later, no details when switched off', async ({ page }) => {
 	await stubTauri(page, { bugReport: { kind: 'kept' } });
 	await ready(page);
 	await page.getByRole('button', { name: 'Report a bug' }).click();
@@ -43,6 +43,8 @@ test('report a bug offline: kept to send later, no details when switched off', a
 	await dialog.getByLabel('Include the app’s details').uncheck();
 	await dialog.getByRole('button', { name: 'Send' }).click();
 	await expect(dialog.getByRole('status')).toContainText('kept on this computer');
-	const sent = await page.evaluate(() => (window as unknown as { __bugReport: unknown }).__bugReport);
+	const sent = await page.evaluate(
+		() => (window as unknown as { __bugReport: unknown }).__bugReport
+	);
 	expect(sent).toMatchObject({ report: { app: {} } });
 });
