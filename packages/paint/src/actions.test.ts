@@ -9,7 +9,7 @@ describe('actions', () => {
 			adjustBegin: () => (log.push('begin'), true),
 			filterPreview: (f: { kind: string }) => log.push(`filter ${f.kind}`),
 			adjustPreview: () => log.push('adjust'),
-			adjustCommit: () => log.push('commit'),
+			adjustCommit: () => (log.push('commit'), true),
 			joinLastSteps: () => log.push('join')
 		};
 		const steps: ActionStep[] = [
@@ -31,5 +31,19 @@ describe('actions', () => {
 				'x'
 			])
 		).toEqual([{ name: 'A', steps: [{ kind: 'filter', filter: pickFilter('gaussian') }] }]);
+	});
+
+	it('join only the steps that changed something', () => {
+		let joins = 0;
+		const c = {
+			adjustBegin: () => true,
+			filterPreview: () => {},
+			adjustPreview: () => {},
+			adjustCommit: () => false,
+			joinLastSteps: () => joins++
+		};
+		const step: ActionStep = { kind: 'filter', filter: pickFilter('invert') };
+		expect(playSteps(c, [step, step])).toBe(0);
+		expect(joins).toBe(0);
 	});
 });

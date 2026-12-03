@@ -44,7 +44,8 @@ export interface StepPlayer {
 	adjustBegin(): boolean;
 	filterPreview(f: FilterSpec): void;
 	adjustPreview(a: Adjustments): void;
-	adjustCommit(): void;
+	/** whether it changed the layer (an undo step) */
+	adjustCommit(): boolean;
 	joinLastSteps(): void;
 }
 
@@ -55,7 +56,8 @@ export function playSteps(c: StepPlayer, steps: ActionStep[]): number {
 		if (!c.adjustBegin()) continue;
 		if (s.kind === 'filter') c.filterPreview(s.filter);
 		else c.adjustPreview(s.adjust);
-		c.adjustCommit();
+		// (only steps that changed something are undo steps: only those are joined)
+		if (!c.adjustCommit()) continue;
 		if (done++) c.joinLastSteps();
 	}
 	return done;

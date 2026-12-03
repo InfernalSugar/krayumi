@@ -1836,7 +1836,16 @@
 			return;
 		}
 		const back = frame;
-		const starts = lineStartsAfter(track, -1, cutLength(theCut(), timeline.statics) - 1);
+		// (each drawing once, where it first shows: one shown twice isn't changed twice)
+		const seen = new Set<number>();
+		const starts = lineStartsAfter(track, -1, cutLength(theCut(), timeline.statics) - 1).filter(
+			(f) => {
+				const d = drawingAt(track, f);
+				if (!d || seen.has(d)) return false;
+				seen.add(d);
+				return true;
+			}
+		);
 		let done = 0;
 		for (const f of starts) {
 			frame = f;

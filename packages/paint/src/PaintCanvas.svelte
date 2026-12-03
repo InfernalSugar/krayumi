@@ -3871,8 +3871,8 @@
 	export const tileCount = () => paint?.tileCount() ?? 0;
 
 	/** keep the adjustment (one undo step) */
-	export function adjustCommit() {
-		if (paint?.isAdjusting()) changed(paint.adjustCommit(), undefined, 'Adjustment');
+	export function adjustCommit(): boolean {
+		return !!paint?.isAdjusting() && changed(paint.adjustCommit(), undefined, 'Adjustment');
 	}
 
 	export function adjustCancel() {

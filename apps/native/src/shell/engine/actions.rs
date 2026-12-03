@@ -1,6 +1,6 @@
 //! Actions (Photoshop's, as the current app's `actions.ts`): the filters and adjustments
-//! applied while recording, kept as a named action, played back on the layer, or on each
-//! of its drawings through the cut (a step for each, as one undo step).
+//! applied while recording, kept as a named action, played back on the layer (one undo
+//! step), or on each of its drawings through the cut (one undo step a drawing).
 //!
 //! A step is kept as the apps share it: a filter (its kind, four numbers, grey, pattern)
 //! or an adjustment (the AdjustSpec JSON, its blur, its recolour).
@@ -173,10 +173,12 @@ fn play_each(e: &mut Engine, s: &mut State, steps: &[Step]) {
         return;
     };
     let back = s.frame;
+    // (each drawing once, where it first shows: one shown twice isn't changed twice)
+    let mut seen = std::collections::HashSet::new();
     let starts: Vec<u32> = track
         .spans()
         .into_iter()
-        .filter(|(_, c)| c.drawing != 0)
+        .filter(|(_, c)| c.drawing != 0 && seen.insert(c.drawing))
         .map(|(start, _)| start)
         .collect();
     let mut done = 0;
