@@ -13,8 +13,8 @@
 //! ```text
 //! u32 drawings, then per drawing: u32 id, u32 tiles, then per tile: i32 x, i32 y, 16 384 bytes
 //! ```
-//! (all little-endian; a drawing with no tiles is empty). A drawing whose tile count has its
-//! top bit set ([`DEEP`]) has 16-bit tiles: 32 768 bytes each.
+//! (all little-endian; a drawing with no tiles is empty). A drawing whose tile count has
+//! its top bit set ([`DEEP`]) has 16-bit tiles: 32 768 bytes each.
 
 use std::collections::{HashMap, HashSet};
 use std::io;

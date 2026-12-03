@@ -8220,7 +8220,6 @@ fn rgb_to_hsv(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
     (h, s, max)
 }
 
-/// Tiles as the file packs them: u32 count; per tile i32 x, i32 y, 64×64 straight RGBA8.
 /// In a packed drawing's tile count: its tiles are 16-bit (RGBA16, little-endian, 32 768
 /// bytes each) rather than 8-bit.
 pub const DEEP_TILES: u32 = 1 << 31;
@@ -8249,6 +8248,7 @@ pub(crate) fn pack_tiles16(tiles: Option<&TileMap>) -> Vec<u8> {
     out
 }
 
+/// Tiles as the file packs them: u32 count; per tile i32 x, i32 y, 64×64 straight RGBA8.
 pub(crate) fn pack_tiles(tiles: Option<&TileMap>) -> Vec<u8> {
     let ts = TILE_SIZE;
     let list: Vec<(&TileKey, &Box<TilePixels>)> = tiles
@@ -11627,8 +11627,6 @@ mod tests {
     }
 }
 
-/// A picture's pixels (straight-alpha sRGB RGBA8, `w`×`h`) as tiles (those with paint), a
-/// row of tiles on each core natively.
 /// A whole 16-bit picture (straight RGBA16, little-endian) cut into tiles at its depth.
 fn rgba16_tiles(w: usize, h: usize, rgba16: &[u8]) -> TileMap {
     let ts = TILE_SIZE;
@@ -11655,6 +11653,8 @@ fn rgba16_tiles(w: usize, h: usize, rgba16: &[u8]) -> TileMap {
     out
 }
 
+/// A picture's pixels (straight-alpha sRGB RGBA8, `w`×`h`; or RGBA16, 8 bytes a pixel) as
+/// tiles (those with paint), a row of tiles on each core natively.
 fn rgba_tiles(w: usize, h: usize, rgba: &[u8]) -> Option<TileMap> {
     // (a 16-bit picture: RGBA16, little-endian, 8 bytes a pixel)
     if rgba.len() == w * h * 8 {
