@@ -41,6 +41,21 @@ export const variables = defineEnvVars({
 		description:
 			'How many releases the orphan sweep keeps (the newest, plus the current one). Default: 3'
 	},
+	// Bug reports from the app (lib/server/bug-report.ts, POST /api/bug-report)
+	BUGS_GITHUB_TOKEN: {
+		schema: optional,
+		description:
+			'A fine-grained GitHub token with Issues read/write on the repository. Bug reports are refused (503) without it.'
+	},
+	BUGS_GITHUB_REPO: {
+		schema: optional,
+		description: 'Where bug reports are filed, "owner/name". Default: InfernalSugar/krayumi'
+	},
+	BUGS_NOTIFY_URL: {
+		schema: optional,
+		description:
+			"Optional: a URL that gets a JSON POST for each new report (the owner's notification; where it goes is decided later)"
+	},
 	REF_SERVICE_URL: {
 		schema: optional,
 		description:

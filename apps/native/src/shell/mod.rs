@@ -7,6 +7,7 @@
 pub mod actions_ui;
 pub mod adjust_ui;
 pub mod brushes_ui;
+pub mod bug_ui;
 pub mod canvas;
 pub mod colorize_ui;
 pub mod compose_ui;
@@ -140,6 +141,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         // the start page instead of the studio (the project stays open behind it)
         home::build(f, win, s);
         dialogs::build(f, win, s);
+        bug_ui::window(f, win, s);
         files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
         update_ui::card(f, win, s);
         return (f.mark(), Rect::default());
@@ -204,6 +206,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     film_ui::build(f, win, s);
     together_ui::build(f, s);
     dialogs::build(f, win, s);
+    bug_ui::window(f, win, s);
     update_ui::card(f, win, s);
     (mark, canvas)
 }
@@ -932,6 +935,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         })
     };
     s.update.can_install = crate::update::appimage().is_some();
+    // bug reports that couldn't go last time: sent again in a little while
+    if !check {
+        crate::bug_report::send_kept_later();
+    }
     let mut r = Renderer2d::new(&gpu)?;
     let mut ui = Ui::new(win.scale() as f32 * s.settings.ui_scale);
     // the theme: as Settings says, or as the system is (asked off this thread; light

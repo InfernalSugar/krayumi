@@ -15,6 +15,8 @@ export interface Stub {
 	askAnswer?: boolean;
 	/** what settings_get answers (default: the Classic layout) */
 	settings?: Record<string, unknown>;
+	/** what bug_report_send answers (default: filed as #7) */
+	bugReport?: unknown;
 }
 
 export async function stubTauri(page: Page, stub: Stub = {}) {
@@ -164,6 +166,17 @@ export async function stubTauri(page: Page, stub: Stub = {}) {
 					case 'recovery_open':
 					case 'version_open':
 						return packet();
+					case 'app_info':
+						return { version: '0.1.0', os: 'linux', arch: 'x86_64' };
+					case 'bug_report_send':
+						w.__bugReport = args;
+						return (
+							stub.bugReport ?? {
+								kind: 'filed',
+								number: 7,
+								url: 'https://github.com/InfernalSugar/krayumi/issues/7'
+							}
+						);
 					case 'settings_get':
 						return stub.settings ?? { uiLayout: 'classic' };
 					case 'recovery_list':

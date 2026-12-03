@@ -1440,6 +1440,272 @@ impl Frame<'_> {
         res
     }
 
+    /// A text box for several lines, `w` × `h`: as [`Frame::text_field`], and Enter starts a
+    /// new line, Up and Down move between lines, long lines wrap at the box's width, and the
+    /// text scrolls to keep the caret in view. Wrapping is done here (word by word, a word
+    /// too long for a line broken by letters), so the caret sits exactly where it types.
+    pub fn text_area(
+        &mut self,
+        name: &str,
+        value: &mut String,
+        placeholder: &str,
+        w: f32,
+        h: f32,
+    ) -> Response {
+        let t = self.ui.theme;
+        let me = id(name);
+        let rect = self.alloc(w, h);
+        let mut res = self.interact(me, rect);
+        let p = self.ui.pointer;
+        if res.clicked || (res.hovered && p.pressed) {
+            if self.ui.focus != Some(me) {
+                self.ui.editing.caret = value.len();
+            }
+            self.ui.focus = Some(me);
+        } else if p.pressed
+            && self.pointer_free()
+            && !rect.contains(p.x, p.y)
+            && self.ui.focus == Some(me)
+        {
+            self.ui.focus = None;
+        }
+        let pad = 14.0;
+        let inner_w = (rect.w - 2.0 * pad).max(20.0);
+        let style = Style::body(t.text, t.ink);
+        let focused = self.ui.focus == Some(me);
+        if focused {
+            let keys = std::mem::take(&mut self.ui.keys);
+            let mut caret = self.ui.editing.caret.min(value.len());
+            for k in &keys {
+                match k.name.as_str() {
+                    "BackSpace" => {
+                        if let Some((i, _)) = value[..caret].char_indices().next_back() {
+                            value.replace_range(i..caret, "");
+                            caret = i;
+                            res.changed = true;
+                        }
+                    }
+                    "Delete" => {
+                        if let Some(c) = value[caret..].chars().next() {
+                            value.replace_range(caret..caret + c.len_utf8(), "");
+                            res.changed = true;
+                        }
+                    }
+                    "Return" | "KP_Enter" => {
+                        value.insert(caret, '\n');
+                        caret += 1;
+                        res.changed = true;
+                    }
+                    "Left" => {
+                        caret = value[..caret]
+                            .char_indices()
+                            .next_back()
+                            .map_or(0, |(i, _)| i)
+                    }
+                    "Right" => {
+                        caret = value[caret..]
+                            .chars()
+                            .next()
+                            .map_or(caret, |c| caret + c.len_utf8())
+                    }
+                    "Up" | "Down" => {
+                        let lines = self.wrap_lines(value, &style, inner_w);
+                        let at = line_of(&lines, caret);
+                        let to = if k.name == "Up" {
+                            at.checked_sub(1)
+                        } else {
+                            (at + 1 < lines.len()).then_some(at + 1)
+                        };
+                        caret = match to {
+                            Some(to) => {
+                                // the same number of letters in, or the line's end
+                                let (s, _) = lines[at];
+                                let col = value[s..caret].chars().count();
+                                let (ts, mut te) = lines[to];
+                                // (a line's end is before its newline)
+                                if value[ts..te].ends_with('\n') {
+                                    te -= 1;
+                                }
+                                value[ts..te]
+                                    .char_indices()
+                                    .nth(col)
+                                    .map_or(te, |(i, _)| ts + i)
+                            }
+                            None if k.name == "Up" => 0,
+                            None => value.len(),
+                        };
+                    }
+                    "Home" => caret = lines_start(value, caret),
+                    "End" => caret = lines_end(value, caret),
+                    _ => {
+                        if let Some(text) = &k.text
+                            && !k.ctrl
+                        {
+                            // (pasted text keeps its lines, without carriage returns)
+                            let text = text.replace("\r\n", "\n").replace('\r', "\n");
+                            value.insert_str(caret, &text);
+                            caret += text.len();
+                            res.changed = true;
+                        }
+                    }
+                }
+            }
+            self.ui.editing.caret = caret;
+            self.ui.keys = keys
+                .into_iter()
+                .filter(|k| {
+                    k.text.is_none()
+                        && !matches!(
+                            k.name.as_str(),
+                            "BackSpace"
+                                | "Delete"
+                                | "Left"
+                                | "Right"
+                                | "Up"
+                                | "Down"
+                                | "Home"
+                                | "End"
+                                | "Return"
+                                | "KP_Enter"
+                        )
+                })
+                .collect();
+        }
+        let border = if focused {
+            t.ink
+        } else if res.hovered {
+            t.muted
+        } else {
+            t.line
+        };
+        self.put(
+            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
+                .radius(t.control_radius)
+                .border(if focused { 2.0 } else { 1.5 }, border),
+        );
+        let line_h = self.lay_out("Ag", &style, None).height.max(t.text * 1.3);
+        let start = if self.in_overlay {
+            self.overlay.len()
+        } else {
+            self.quads.len()
+        };
+        let top = rect.y + pad * 0.8;
+        if value.is_empty() {
+            let laid = self.lay_out(placeholder, &Style::body(t.text, t.muted), Some(inner_w));
+            self.put_text(&laid, rect.x + pad, top);
+            if focused {
+                self.put(
+                    Quad::rect(rect.x + pad, top + 2.0, 2.0, line_h - 4.0, t.coral).radius(1.0),
+                );
+            }
+        } else {
+            let lines = self.wrap_lines(value, &style, inner_w);
+            let caret = self.ui.editing.caret.min(value.len());
+            let at = line_of(&lines, caret);
+            // scrolled so the caret's line shows (the start when not typing)
+            let room = rect.h - 2.0 * pad * 0.8;
+            let scroll = if focused {
+                ((at as f32 + 1.0) * line_h - room).max(0.0)
+            } else {
+                0.0
+            };
+            for (i, &(s, e)) in lines.iter().enumerate() {
+                let y = top + i as f32 * line_h - scroll;
+                if y + line_h < rect.y || y > rect.bottom() {
+                    continue;
+                }
+                let text = value[s..e].trim_end_matches('\n');
+                if !text.is_empty() {
+                    let laid = self.lay_out(text, &style, None);
+                    self.put_text(&laid, rect.x + pad, y);
+                }
+            }
+            if focused {
+                let (s, _) = lines[at];
+                let before = if caret > s {
+                    self.lay_out(&value[s..caret], &style, None).width
+                } else {
+                    0.0
+                };
+                let y = top + at as f32 * line_h - scroll;
+                self.put(
+                    Quad::rect(rect.x + pad + before, y + 2.0, 2.0, line_h - 4.0, t.coral)
+                        .radius(1.0),
+                );
+            }
+        }
+        // the text stays inside the box
+        let sc = self.s();
+        let clip = [
+            (rect.x + pad / 2.0) * sc,
+            (rect.y + 2.0) * sc,
+            (rect.right() - pad / 2.0) * sc,
+            (rect.bottom() - 2.0) * sc,
+        ];
+        let list = if self.in_overlay {
+            &mut self.overlay
+        } else {
+            &mut self.quads
+        };
+        for q in &mut list[start..] {
+            *q = q.clip(clip);
+        }
+        res
+    }
+
+    /// `value`'s lines as shown in a box `width` wide: byte ranges, each ending after its
+    /// own text (and its newline, if it has one). Never empty: an empty text is one line.
+    pub fn wrap_lines(&mut self, value: &str, style: &Style, width: f32) -> Vec<(usize, usize)> {
+        let mut lines = Vec::new();
+        let mut para = 0;
+        loop {
+            let end = value[para..].find('\n').map_or(value.len(), |i| para + i);
+            // greedy, word by word (a word keeps the spaces after it)
+            let mut line = para;
+            let mut i = para;
+            while i < end {
+                let word_end = next_word_end(value, i, end);
+                let fits = self
+                    .lay_out(value[line..word_end].trim_end(), style, None)
+                    .width
+                    <= width;
+                if fits || i == line {
+                    if !fits {
+                        // a word longer than the line: broken by letters
+                        let mut cut = line;
+                        for (k, c) in value[line..word_end].char_indices() {
+                            let next = line + k + c.len_utf8();
+                            if self.lay_out(&value[line..next], style, None).width > width
+                                && cut > line
+                            {
+                                break;
+                            }
+                            cut = next;
+                        }
+                        if cut < word_end {
+                            lines.push((line, cut));
+                            line = cut;
+                            i = cut;
+                            continue;
+                        }
+                    }
+                    i = word_end;
+                } else {
+                    lines.push((line, i));
+                    line = i;
+                }
+            }
+            if end < value.len() {
+                lines.push((line, end + 1));
+                para = end + 1;
+            } else {
+                lines.push((line, end));
+                break;
+            }
+        }
+        lines
+    }
+
     /// A scrolling area `h` tall: `build` lays out content `content_h` tall inside it,
     /// moved by the scroll and clipped to the area. The wheel scrolls it.
     pub fn scroll_area(
@@ -2053,4 +2319,47 @@ fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
         a[2] + (b[2] - a[2]) * t,
         a[3] + (b[3] - a[3]) * t,
     ]
+}
+
+/// The line (of [`Frame::wrap_lines`]) the caret at byte `caret` is on: a caret where a
+/// wrapped line ends goes at the start of the next.
+fn line_of(lines: &[(usize, usize)], caret: usize) -> usize {
+    lines.iter().rposition(|&(s, _)| s <= caret).unwrap_or(0)
+}
+
+/// Where the line of text (up to a newline) holding `caret` starts.
+fn lines_start(value: &str, caret: usize) -> usize {
+    value[..caret].rfind('\n').map_or(0, |i| i + 1)
+}
+
+/// Where the line of text holding `caret` ends (before its newline).
+fn lines_end(value: &str, caret: usize) -> usize {
+    value[caret..].find('\n').map_or(value.len(), |i| caret + i)
+}
+
+/// The end of the word starting at `i` and the spaces after it, at most `end`.
+fn next_word_end(value: &str, i: usize, end: usize) -> usize {
+    let s = &value[i..end];
+    let word = s.find(char::is_whitespace).unwrap_or(s.len());
+    let spaces = s[word..]
+        .find(|c: char| !c.is_whitespace())
+        .unwrap_or(s.len() - word);
+    i + word + spaces
+}
+
+#[cfg(test)]
+mod text_area_helpers {
+    use super::*;
+
+    #[test]
+    fn lines_and_words() {
+        assert_eq!(next_word_end("ab  cd", 0, 6), 4);
+        assert_eq!(next_word_end("ab  cd", 4, 6), 6);
+        assert_eq!(lines_start("ab\ncd", 4), 3);
+        assert_eq!(lines_end("ab\ncd", 1), 2);
+        let lines = [(0, 3), (3, 5), (5, 5)];
+        assert_eq!(line_of(&lines, 0), 0);
+        assert_eq!(line_of(&lines, 3), 1);
+        assert_eq!(line_of(&lines, 5), 2);
+    }
 }

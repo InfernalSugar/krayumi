@@ -5,6 +5,7 @@
 //! history ([`store`]), drawing together peer to peer ([`share`]), exports, and later the native engine (crates/brush) and the
 //! animation core (crates/anim).
 
+mod bug_report;
 mod export;
 mod lipsync;
 mod old_name;
@@ -145,6 +146,25 @@ fn app_info() -> AppInfo {
         version: env!("CARGO_PKG_VERSION"),
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
+    }
+}
+
+/// Send a bug report to the website (see [`bug_report`]): filed, kept to send later
+/// (offline), or refused (why).
+#[tauri::command]
+async fn bug_report_send(
+    app: AppHandle,
+    report: bug_report::Report,
+) -> Result<bug_report::Outcome, String> {
+    #[cfg(desktop)]
+    {
+        let dir = data_dir(&app)?.join("bug-reports");
+        Ok(bug_report::send(&bug_report::report_url(), &report, &dir).await)
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, report);
+        Err("Bug reports aren't sent from this device yet.".into())
     }
 }
 
@@ -795,10 +815,22 @@ pub fn run() {
                     Ok,
                 )?;
             app.manage(Frames(Mutex::new(store)));
+            // bug reports kept while offline: sent again a little after the start
+            #[cfg(desktop)]
+            {
+                let dir = data.join("bug-reports");
+                if !bug_report::kept(&dir).is_empty() {
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(bug_report::RETRY_AFTER).await;
+                        bug_report::send_kept(&bug_report::report_url(), &dir).await;
+                    });
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
+            bug_report_send,
             colour_tags,
             print_proof,
             print_inks,
