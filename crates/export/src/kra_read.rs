@@ -9,7 +9,7 @@
 
 use std::io::{Cursor, Read};
 
-use super::psd_read::{ReadGroup, ReadLayer, ReadPsd, SIDE_MAX};
+use super::psd_read::{ReadGroup, ReadLayer, ReadPsd, SIDE_MAX, is_linear, to_srgb};
 
 type R<T> = Result<T, String>;
 
@@ -104,18 +104,19 @@ fn attr(tag: &str, name: &str) -> Option<String> {
 /// A layer as maindoc.xml lists it.
 struct Node {
     tag: String,
-    /// groups it's in, outermost first (their tags)
-    depth: usize,
-    group: Option<usize>,
+    /// the groups it's in, outermost first (indices into the groups list)
+    groups: Vec<usize>,
+    /// its masks' tags
+    masks: Vec<String>,
 }
 
-/// The `<layer …>` tags in document order with the group each is in.
+/// The `<layer …>` tags in document order with the groups each is in, and the group tags.
 fn nodes(xml: &str) -> (Vec<Node>, Vec<String>) {
-    let mut out = Vec::new();
+    let mut out: Vec<Node> = Vec::new();
     let mut groups: Vec<String> = Vec::new();
-    // open <layer> tags: the group's index into `groups`, or None for a layer that isn't one
+    // open <layer> tags: (the group's index into `groups` if it's one, its node)
     // (a layer with masks is closed by its own </layer>)
-    let mut open: Vec<Option<usize>> = Vec::new();
+    let mut open: Vec<(Option<usize>, usize)> = Vec::new();
     let mut i = 0;
     while let Some(off) = xml[i..].find('<') {
         let at = i + off;
@@ -126,22 +127,22 @@ fn nodes(xml: &str) -> (Vec<Node>, Vec<String>) {
         i = at + end + 1;
         if tag.starts_with("<layer ") || tag.starts_with("<layer\n") {
             let self_closing = tag.ends_with("/>");
-            let groups_open: Vec<usize> = open.iter().flatten().copied().collect();
-            let group = groups_open.last().copied();
-            let depth = groups_open.len();
-            let is_group = attr(tag, "nodetype").as_deref() == Some("grouplayer");
+            let in_groups: Vec<usize> = open.iter().filter_map(|o| o.0).collect();
             out.push(Node {
                 tag: tag.to_string(),
-                depth,
-                group,
+                groups: in_groups,
+                masks: Vec::new(),
             });
             if !self_closing {
-                if is_group {
+                let group = (attr(tag, "nodetype").as_deref() == Some("grouplayer")).then(|| {
                     groups.push(tag.to_string());
-                    open.push(Some(groups.len() - 1));
-                } else {
-                    open.push(None);
-                }
+                    groups.len() - 1
+                });
+                open.push((group, out.len() - 1));
+            }
+        } else if tag.starts_with("<mask ") || tag.starts_with("<mask\n") {
+            if let Some(&(_, node)) = open.last() {
+                out[node].masks.push(tag.to_string());
             }
         } else if tag == "</layer>" {
             open.pop();
@@ -150,21 +151,121 @@ fn nodes(xml: &str) -> (Vec<Node>, Vec<String>) {
     (out, groups)
 }
 
-/// A paint layer's pixels (Krita's tiled data) onto a canvas-size RGBA picture, its tiles
-/// shifted by the layer's offset.
-fn paint_tiles(
+/// How a layer's pixels are kept: Krita's colour spaces this reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Space {
+    /// B, G, R, A, 8-bit
+    Bgra8,
+    /// B, G, R, A, 16-bit
+    Bgra16,
+    /// R, G, B, A, half floats
+    RgbaF16,
+    /// R, G, B, A, floats
+    RgbaF32,
+    /// grey, alpha (8-bit, 16-bit, half floats, floats)
+    Grey8,
+    Grey16,
+    GreyF16,
+    GreyF32,
+}
+
+impl Space {
+    fn of(name: &str) -> Option<Space> {
+        Some(match name {
+            "RGBA" => Space::Bgra8,
+            "RGBA16" => Space::Bgra16,
+            "RGBAF16" => Space::RgbaF16,
+            "RGBAF32" => Space::RgbaF32,
+            "GRAYA" => Space::Grey8,
+            "GRAYAU16" | "GRAYA16" => Space::Grey16,
+            "GRAYAF16" => Space::GreyF16,
+            "GRAYAF32" => Space::GreyF32,
+            _ => return None,
+        })
+    }
+
+    /// bytes a pixel
+    fn size(self) -> usize {
+        match self {
+            Space::Bgra8 | Space::Grey16 => 4,
+            Space::Bgra16 | Space::RgbaF16 | Space::GreyF32 => 8,
+            Space::RgbaF32 => 16,
+            Space::Grey8 => 2,
+            Space::GreyF16 => 4,
+        }
+    }
+
+    fn is_float(self) -> bool {
+        matches!(
+            self,
+            Space::RgbaF16 | Space::RgbaF32 | Space::GreyF16 | Space::GreyF32
+        )
+    }
+
+    /// One pixel's bytes (as stored, channels in order) → straight RGBA, 8-bit. `linear`:
+    /// its colours are light (a g10 profile), turned into sRGB's here.
+    fn rgba(self, p: &[u8], linear: bool) -> [u8; 4] {
+        let u16_at = |i: usize| u16::from_le_bytes([p[i], p[i + 1]]) as f32 / 65535.0;
+        let h_at = |i: usize| half(u16::from_le_bytes([p[i], p[i + 1]]));
+        let f_at = |i: usize| f32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]]);
+        let [r, g, b, a] = match self {
+            Space::Bgra8 if !linear => return [p[2], p[1], p[0], p[3]],
+            Space::Bgra8 => [p[2], p[1], p[0], p[3]].map(|v| v as f32 / 255.0),
+            Space::Bgra16 => [u16_at(4), u16_at(2), u16_at(0), u16_at(6)],
+            Space::RgbaF16 => [h_at(0), h_at(2), h_at(4), h_at(6)],
+            Space::RgbaF32 => [f_at(0), f_at(4), f_at(8), f_at(12)],
+            Space::Grey8 => {
+                let v = p[0] as f32 / 255.0;
+                [v, v, v, p[1] as f32 / 255.0]
+            }
+            Space::Grey16 => [u16_at(0), u16_at(0), u16_at(0), u16_at(2)],
+            Space::GreyF16 => [h_at(0), h_at(0), h_at(0), h_at(2)],
+            Space::GreyF32 => [f_at(0), f_at(0), f_at(0), f_at(4)],
+        };
+        let c = |v: f32| {
+            let v = if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) };
+            let v = if linear { to_srgb(v) } else { v };
+            (v * 255.0).round() as u8
+        };
+        let a = if a.is_nan() { 0.0 } else { a.clamp(0.0, 1.0) };
+        [c(r), c(g), c(b), (a * 255.0).round() as u8]
+    }
+}
+
+/// A half float's value.
+fn half(h: u16) -> f32 {
+    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let exp = ((h >> 10) & 0x1f) as i32;
+    let frac = (h & 0x3ff) as f32;
+    sign * match exp {
+        0 => frac * 2f32.powi(-24),
+        31 => {
+            if frac == 0.0 {
+                f32::INFINITY
+            } else {
+                f32::NAN
+            }
+        }
+        e => (1.0 + frac / 1024.0) * 2f32.powi(e - 15),
+    }
+}
+
+/// Krita's tiled data (a layer's or a mask's) onto a canvas-size picture of `out_n` bytes
+/// a pixel, its tiles shifted by the offset. Every stored pixel (`px` bytes, as the file's
+/// header says) goes through `conv`; where no tile is stored the picture is `fill`.
+fn read_tiles(
     data: &[u8],
     (w, h): (u32, u32),
     (ox, oy): (i64, i64),
-    default: [u8; 4],
+    want_px: usize,
+    fill: &[u8],
+    conv: &dyn Fn(&[u8]) -> [u8; 4],
 ) -> R<Vec<u8>> {
-    // (where no tile is stored the layer is its default pixel, B, G, R, A: most often
-    // clear, but a white Background is white everywhere)
-    let px0 = [default[2], default[1], default[0], default[3]];
-    let mut rgba: Vec<u8> = if px0 == [0; 4] {
-        vec![0u8; (w * h * 4) as usize]
+    let out_n = fill.len();
+    let mut out: Vec<u8> = if fill.iter().all(|&b| b == 0) {
+        vec![0u8; (w * h) as usize * out_n]
     } else {
-        px0.repeat((w * h) as usize)
+        fill.repeat((w * h) as usize)
     };
     let mut pos = 0;
     let line = |pos: &mut usize| -> R<String> {
@@ -178,7 +279,7 @@ fn paint_tiles(
     };
     let mut tw = 64usize;
     let mut th = 64usize;
-    let mut px = 4usize;
+    let mut px = want_px;
     let tiles: usize;
     loop {
         let l = line(&mut pos)?;
@@ -195,10 +296,17 @@ fn paint_tiles(
             _ => return Err(format!("a layer header line: {l}")),
         }
     }
-    if px != 4 || tw == 0 || th == 0 || tw > 1024 || th > 1024 {
-        return Err("not 8-bit RGBA".into());
+    if px != want_px {
+        return Err(format!(
+            "{px} bytes a pixel, not the {want_px} its colours take"
+        ));
+    }
+    if tw == 0 || th == 0 || tw > 1024 || th > 1024 {
+        return Err("tiles of a size this can't read".into());
     }
     let size = tw * th * px;
+    let plane = tw * th;
+    let mut pixel = vec![0u8; px];
     for _ in 0..tiles {
         let head = line(&mut pos)?;
         let f: Vec<&str> = head.split(',').collect();
@@ -220,8 +328,7 @@ fn paint_tiles(
         if raw.len() != size {
             return Err("a tile of the wrong size".into());
         }
-        // planar: every pixel's blue, then green, red, alpha
-        let plane = tw * th;
+        // planar by byte: every pixel's first byte, then every pixel's second…
         for y in 0..th {
             for x in 0..tw {
                 let (Some(cx), Some(cy)) = (
@@ -234,15 +341,15 @@ fn paint_tiles(
                     continue;
                 }
                 let k = y * tw + x;
-                let o = ((cy as u32 * w + cx as u32) * 4) as usize;
-                rgba[o] = raw[2 * plane + k];
-                rgba[o + 1] = raw[plane + k];
-                rgba[o + 2] = raw[k];
-                rgba[o + 3] = raw[3 * plane + k];
+                for (b, v) in pixel.iter_mut().enumerate() {
+                    *v = raw[b * plane + k];
+                }
+                let o = (cy as usize * w as usize + cx as usize) * out_n;
+                out[o..o + out_n].copy_from_slice(&conv(&pixel)[..out_n]);
             }
         }
     }
-    Ok(rgba)
+    Ok(out)
 }
 
 /// A PNG (as `mergedimage.png`) as RGBA.
@@ -298,79 +405,190 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
         return Err(format!("a {w} × {h} picture is past what a canvas holds"));
     }
     let mut notes: Vec<String> = Vec::new();
+    let mut note = |t: String| {
+        if !notes.contains(&t) {
+            notes.push(t);
+        }
+    };
     let (nodes, group_tags) = nodes(&xml);
-    let mut groups: Vec<ReadGroup> = group_tags
-        .iter()
-        .map(|t| ReadGroup {
-            name: attr(t, "name").unwrap_or_else(|| "Group".into()),
-            opacity: attr(t, "opacity")
-                .and_then(|v| v.parse::<f32>().ok())
-                .unwrap_or(255.0)
-                / 255.0,
-            visible: attr(t, "visible").as_deref() != Some("0"),
-        })
-        .collect();
+    let opacity_of = |t: &str| {
+        attr(t, "opacity")
+            .and_then(|v| v.parse::<f32>().ok())
+            .unwrap_or(255.0)
+            / 255.0
+    };
+    let visible_of = |t: &str| attr(t, "visible").as_deref() != Some("0");
+    // every group's settings; only the outermost become the canvas's groups (they don't
+    // nest): `top[g]` is its 1-based index there, 0 for a group inside another
+    let mut top = vec![0usize; group_tags.len()];
+    let mut groups: Vec<ReadGroup> = Vec::new();
+    let mut g = 0;
+    for n in &nodes {
+        if attr(&n.tag, "nodetype").as_deref() != Some("grouplayer") {
+            continue;
+        }
+        let name = attr(&n.tag, "name").unwrap_or_else(|| "Group".into());
+        if n.groups.is_empty() {
+            groups.push(ReadGroup {
+                name: name.clone(),
+                opacity: opacity_of(&n.tag),
+                visible: visible_of(&n.tag),
+            });
+            top[g] = groups.len();
+        } else {
+            note("Groups inside groups became part of the group around them".into());
+        }
+        let op = attr(&n.tag, "compositeop").unwrap_or_default();
+        if !matches!(op.as_str(), "" | "normal" | "pass through")
+            && attr(&n.tag, "passthrough").as_deref() != Some("1")
+        {
+            note(format!("Group “{name}”: its blending is shown as Normal"));
+        }
+        if !n.masks.is_empty() {
+            note(format!("Group “{name}”: its masks were left out"));
+        }
+        g += 1;
+    }
+    let image_linear = attr(image, "profile").is_some_and(|p| is_linear(p.as_bytes()));
     let mut layers: Vec<ReadLayer> = Vec::new();
-    let mut nested = false;
     for n in &nodes {
         let kind = attr(&n.tag, "nodetype").unwrap_or_default();
         let name = attr(&n.tag, "name").unwrap_or_else(|| "Layer".into());
         if kind == "grouplayer" {
-            nested |= n.depth > 0;
             continue;
         }
         if kind != "paintlayer" {
-            notes.push(format!("“{name}” ({kind}) isn't a paint layer: left out"));
+            let what = match kind.as_str() {
+                "shapelayer" => "a vector layer",
+                "adjustmentlayer" => "a filter layer",
+                "generatorlayer" => "a fill layer",
+                "clonelayer" => "a clone layer",
+                "filelayer" => "a file layer",
+                _ => "not a paint layer",
+            };
+            note(format!("“{name}” is {what}: left out"));
             continue;
         }
-        let space = attr(&n.tag, "colorspacename").unwrap_or_default();
-        if space != "RGBA" {
-            notes.push(format!("“{name}” is {space}, not 8-bit colour: left out"));
+        let space_name = attr(&n.tag, "colorspacename").unwrap_or_default();
+        let Some(space) = Space::of(&space_name) else {
+            note(format!(
+                "“{name}” is in {space_name} colours, which this can't read: left out"
+            ));
             continue;
-        }
+        };
         let file = attr(&n.tag, "filename").unwrap_or_default();
         let Some(data) = read(&format!("{doc}/layers/{file}")) else {
-            notes.push(format!("“{name}” has no pixels in the file: left out"));
+            note(format!("“{name}” has no pixels in the file: left out"));
             continue;
+        };
+        // (a layer's own profile if the file keeps one, else the document's)
+        let linear = match read(&format!("{doc}/layers/{file}.icc")) {
+            Some(icc) => is_linear(&icc),
+            None => image_linear || space.is_float(),
         };
         let off = (
             attr(&n.tag, "x").and_then(|v| v.parse().ok()).unwrap_or(0),
             attr(&n.tag, "y").and_then(|v| v.parse().ok()).unwrap_or(0),
         );
-        let default = read(&format!("{doc}/layers/{file}.defaultpixel"))
-            .and_then(|d| d.get(..4).map(|b| [b[0], b[1], b[2], b[3]]))
-            .unwrap_or([0; 4]);
-        let rgba = match paint_tiles(&data, (w, h), off, default) {
+        let conv = |p: &[u8]| space.rgba(p, linear);
+        let fill = read(&format!("{doc}/layers/{file}.defaultpixel"))
+            .filter(|d| d.len() == space.size())
+            .map_or([0; 4], |d| conv(&d));
+        let rgba = match read_tiles(&data, (w, h), off, space.size(), &fill, &conv) {
             Ok(p) => p,
             Err(e) => {
-                notes.push(format!("“{name}” couldn't be read ({e}): left out"));
+                note(format!("“{name}” couldn't be read ({e}): left out"));
                 continue;
             }
         };
+        // transparency masks multiply into one layer mask
+        let mut mask: Option<Vec<u8>> = None;
+        for m in &n.masks {
+            let mname = attr(m, "name").unwrap_or_else(|| "Mask".into());
+            match attr(m, "nodetype").as_deref() {
+                Some("transparencymask") => {}
+                Some("selectionmask") => continue,
+                Some(k) => {
+                    let what = match k {
+                        "filtermask" => "filter mask",
+                        "transformmask" => "transform mask",
+                        "colorizemask" => "colorize mask",
+                        _ => "mask",
+                    };
+                    note(format!("“{name}”: its {what} “{mname}” was left out"));
+                    continue;
+                }
+                None => continue,
+            }
+            if !visible_of(m) {
+                continue;
+            }
+            let mfile = attr(m, "filename").unwrap_or_default();
+            let Some(mdata) = read(&format!("{doc}/layers/{mfile}.pixelselection")) else {
+                note(format!(
+                    "“{name}”: its mask “{mname}” has no pixels: left out"
+                ));
+                continue;
+            };
+            let mfill = read(&format!("{doc}/layers/{mfile}.pixelselection.defaultpixel"))
+                .and_then(|d| d.first().copied())
+                .unwrap_or(0);
+            let moff = (
+                attr(m, "x").and_then(|v| v.parse().ok()).unwrap_or(0),
+                attr(m, "y").and_then(|v| v.parse().ok()).unwrap_or(0),
+            );
+            match read_tiles(&mdata, (w, h), moff, 1, &[mfill], &|p| [p[0], 0, 0, 0]) {
+                Ok(px) => {
+                    mask = Some(match mask {
+                        None => px,
+                        Some(prev) => prev
+                            .iter()
+                            .zip(&px)
+                            .map(|(&a, &b)| ((a as u32 * b as u32 + 127) / 255) as u8)
+                            .collect(),
+                    })
+                }
+                Err(e) => note(format!(
+                    "“{name}”: its mask “{mname}” couldn't be read ({e}): left out"
+                )),
+            }
+        }
+        if read(&format!("{doc}/layers/{file}.keyframes.xml")).is_some() {
+            note(format!(
+                "“{name}” is animated: the frame Krita was showing came in"
+            ));
+        }
+        // channel flags, one a channel, alpha last: alpha off is Krita's "inherit alpha"
+        // (shown only where the layers under it are), which is clipping here
+        let flags = attr(&n.tag, "channelflags").unwrap_or_default();
+        let clip = flags.ends_with('0');
+        if flags[..flags.len().saturating_sub(1)].contains('0') {
+            note(format!("“{name}”: its hidden colour channels are shown"));
+        }
         let op = attr(&n.tag, "compositeop").unwrap_or_else(|| "normal".into());
         let blend = blend_of(&op).unwrap_or_else(|| {
-            notes.push(format!(
+            note(format!(
                 "“{name}”: Krita's “{op}” blending is shown as Normal"
             ));
             "normal"
         });
+        let mut opacity = opacity_of(&n.tag);
+        let mut visible = visible_of(&n.tag);
+        // groups inside the outermost: their settings go onto the layer
+        for &gi in n.groups.iter().skip(1) {
+            opacity *= opacity_of(&group_tags[gi]);
+            visible &= visible_of(&group_tags[gi]);
+        }
         layers.push(ReadLayer {
             name,
             rgba,
-            opacity: attr(&n.tag, "opacity")
-                .and_then(|v| v.parse::<f32>().ok())
-                .unwrap_or(255.0)
-                / 255.0,
+            opacity,
             blend: blend.into(),
-            visible: attr(&n.tag, "visible").as_deref() != Some("0"),
-            clip: false,
-            mask: None,
-            // (a canvas's groups don't nest: a layer goes in its innermost group)
-            group: n.group.map_or(0, |g| g + 1),
+            visible,
+            clip,
+            mask,
+            group: n.groups.first().map_or(0, |&gi| top[gi]),
         });
-    }
-    if nested {
-        notes.push("Groups inside groups were flattened to one level".into());
     }
     // (maindoc lists the top layer first; a canvas keeps them bottom up)
     layers.reverse();
@@ -532,7 +750,7 @@ mod tests {
     #[test]
     fn unreadable_layers_fall_back_to_the_merged_picture() {
         let xml = r#"<DOC><IMAGE name="D" width="4" height="2"><layers>
-<layer name="Deep" filename="layer2" nodetype="paintlayer" colorspacename="RGBA16"/></layers></IMAGE></DOC>"#;
+<layer name="Deep" filename="layer2" nodetype="paintlayer" colorspacename="CMYKA"/></layers></IMAGE></DOC>"#;
         let mut png_bytes = Vec::new();
         {
             let mut e = png::Encoder::new(&mut png_bytes, 4, 2);
@@ -546,7 +764,7 @@ mod tests {
         let r = read_kra(&kra(xml, &[("mergedimage.png", png_bytes)])).unwrap();
         assert_eq!(r.layers.len(), 1);
         assert_eq!(r.layers[0].rgba, vec![9u8; 32]);
-        assert!(r.notes.iter().any(|n| n.contains("RGBA16")));
+        assert!(r.notes.iter().any(|n| n.contains("CMYKA")));
         assert!(read_kra(b"not a zip").is_err());
     }
 
@@ -587,6 +805,80 @@ mod tests {
         assert_eq!(r.layers[1].rgba[3], 0);
         // a tile whose size is past the file's end: refused, no panic
         let bad = b"VERSION 2\nTILEWIDTH 64\nTILEHEIGHT 64\nPIXELSIZE 4\nDATA 1\n0,0,LZF,18446744073709551615\n".to_vec();
-        assert!(paint_tiles(&bad, (64, 64), (0, 0), [0; 4]).is_err());
+        assert!(
+            read_tiles(&bad, (64, 64), (0, 0), 4, &[0; 4], &|p| Space::Bgra8
+                .rgba(p, false))
+            .is_err()
+        );
+    }
+
+    fn fixture(name: &str) -> ReadPsd {
+        let path = format!("{}/tests/kra/{name}", env!("CARGO_MANIFEST_DIR"));
+        read_kra(&std::fs::read(path).unwrap()).expect(name)
+    }
+
+    fn px(r: &ReadPsd, layer: usize, x: usize, y: usize) -> [u8; 4] {
+        let o = (y * r.width as usize + x) * 4;
+        r.layers[layer].rgba[o..o + 4].try_into().unwrap()
+    }
+
+    #[test]
+    fn a_krita_file_reads_as_the_psd_krita_saved_of_it() {
+        // (tests/kra/krita-*.kra: saved by Krita 6.0.5, their colour profiles taken out;
+        // tests/psd/krita-fixture.psd is the same document as Krita exports it)
+        let k = fixture("krita-fixture.kra");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/psd/krita-fixture.psd");
+        let p = crate::psd_read::read_psd(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!((k.width, k.height), (p.width, p.height));
+        assert_eq!(k.groups, p.groups);
+        assert_eq!(k.layers.len(), p.layers.len());
+        for (a, b) in k.layers.iter().zip(&p.layers) {
+            assert_eq!(
+                (&a.name, &a.blend, a.visible, a.clip, a.group),
+                (&b.name, &b.blend, b.visible, b.clip, b.group)
+            );
+            assert!((a.opacity - b.opacity).abs() < 0.01, "{}", a.name);
+            assert!(a.rgba == b.rgba, "{}'s pixels", a.name);
+            assert_eq!(a.mask, b.mask, "{}'s mask", a.name);
+        }
+        assert!(k.layers[3].mask.is_some(), "Green's transparency mask");
+    }
+
+    #[test]
+    fn inherit_alpha_clips_offsets_shift_and_vectors_are_noted() {
+        let r = fixture("krita-two.kra");
+        let names: Vec<&str> = r.layers.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["Base", "Shape", "Ink", "Moved"]);
+        assert!(r.layers[2].clip && !r.layers[1].clip);
+        // a 4 × 4 green square moved to (30, 20)
+        assert_eq!(px(&r, 3, 30, 20), [0, 255, 0, 255]);
+        assert_eq!(px(&r, 3, 29, 20)[3], 0);
+        assert!(
+            r.notes
+                .iter()
+                .any(|n| n.contains("“Vector” is a vector layer"))
+        );
+    }
+
+    #[test]
+    fn float_and_16_bit_layers_come_in_as_krita_shows_them() {
+        // 0.5 light (linear) is sRGB's 188, as Krita's merged picture shows
+        assert_eq!(px(&fixture("krita-f32.kra"), 0, 8, 8), [255, 188, 0, 255]);
+        assert_eq!(px(&fixture("krita-f16.kra"), 0, 8, 8), [255, 188, 0, 255]);
+        assert_eq!(
+            px(&fixture("krita-grey16.kra"), 0, 8, 8),
+            [188, 188, 188, 255]
+        );
+        assert_eq!(px(&fixture("krita-f32.kra"), 0, 0, 0), [255, 255, 255, 255]);
+        assert_eq!(half(0x3c00), 1.0);
+        assert_eq!(half(0x3800), 0.5);
+        assert_eq!(half(0xc000), -2.0);
+    }
+
+    #[test]
+    fn a_cmyk_document_comes_in_as_its_merged_picture() {
+        let r = fixture("krita-cmyk.kra");
+        assert_eq!(r.layers.len(), 1);
+        assert!(r.notes.iter().any(|n| n.contains("CMYK")));
     }
 }

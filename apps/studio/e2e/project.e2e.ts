@@ -4490,18 +4490,21 @@ test('open a Photoshop file: its layers, groups and masks become a new project',
 		.poll(async () => (await calls(page)).some((c) => c.cmd === 'project_save'))
 		.toBe(true);
 
-	// a CMYK file: refused, saying why
+	// the file is read by the app's Rust side
+	expect((await calls(page)).filter((c) => c.cmd === 'read_psd')).toHaveLength(1);
+
+	// a file it can't read (multichannel): refused, saying why
 	await page.getByRole('button', { name: 'File', exact: true }).click();
 	await page.getByRole('button', { name: /^Open a Photoshop or Krita file…/ }).click();
-	const cmyk = Buffer.from(psd);
-	cmyk[25] = 4; // colour mode: CMYK
+	const multi = Buffer.from(psd);
+	multi[25] = 7; // colour mode: multichannel
 	await page.getByLabel('Photoshop file').setInputFiles({
-		name: 'print.psd',
+		name: 'plates.psd',
 		mimeType: 'image/vnd.adobe.photoshop',
-		buffer: cmyk
+		buffer: multi
 	});
 	await expect(
-		page.getByText('Couldn’t open print.psd: it’s in CMYK: save it as RGB first')
+		page.getByText('Couldn’t open plates.psd: it’s in multichannel: save it as RGB first')
 	).toBeVisible();
 });
 

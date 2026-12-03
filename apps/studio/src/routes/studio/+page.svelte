@@ -82,7 +82,7 @@
 	import { page } from '$app/state';
 	import VersionsMenu from '#lib/VersionsMenu.svelte';
 	import XSheet from '#lib/XSheet.svelte';
-	import { isKra, psdStem, psdToDoc, readKraAnswer, tooBig } from '#lib/psd-open.js';
+	import { isKra, psdStem, psdToDoc, readLayeredAnswer, tooBig } from '#lib/psd-open.js';
 	import ReferencePanel from '#lib/ReferencePanel.svelte';
 	import RefSplit from '#lib/RefSplit.svelte';
 	import {
@@ -3369,12 +3369,11 @@
 		fileNote = '';
 		try {
 			const bytes = new Uint8Array(await file.arrayBuffer());
-			// (a Krita file is read by the app's Rust side; a Photoshop one here)
-			const r = isKra(file.name)
-				? readKraAnswer(
-						await (await import('@tauri-apps/api/core')).invoke<ArrayBuffer>('read_kra', bytes)
-					)
-				: await (await import('@krayumi/paint/psd-read')).readPsd(bytes);
+			// (read by the app's Rust side, as the native app reads them)
+			const { invoke } = await import('@tauri-apps/api/core');
+			const r = readLayeredAnswer(
+				await invoke<ArrayBuffer>(isKra(file.name) ? 'read_kra' : 'read_psd', bytes)
+			);
 			const big = tooBig(r.width, r.height);
 			if (big) throw new Error(big);
 			load(psdToDoc(r, settings.newFps), { path: null, unsaved: true, name: psdStem(file.name) });
