@@ -111,6 +111,27 @@ impl ToSrgb {
     }
 }
 
+impl ToSrgb {
+    /// Every `#rrggbb` in a JSON value (a layer style's colours) turned into sRGB too.
+    pub fn json(&self, v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::String(s) => {
+                let b = s.as_bytes();
+                if s.len() == 7 && b[0] == b'#' && s[1..].bytes().all(|c| c.is_ascii_hexdigit()) {
+                    let ch = |i: usize| u8::from_str_radix(&s[i..i + 2], 16).unwrap_or(0);
+                    let mut px = [ch(1), ch(3), ch(5), 255];
+                    if self.apply(&mut px) {
+                        *s = format!("#{:02x}{:02x}{:02x}", px[0], px[1], px[2]);
+                    }
+                }
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(|x| self.json(x)),
+            serde_json::Value::Object(o) => o.values_mut().for_each(|x| self.json(x)),
+            _ => {}
+        }
+    }
+}
+
 /// Straight-alpha RGBA8 pixels in the colours of profile `icc`, turned into sRGB in place
 /// (alpha kept). False if the profile can't be used (the pixels are left).
 pub fn to_srgb(rgba: &mut [u8], icc: &[u8]) -> bool {
@@ -139,6 +160,10 @@ pub fn apply_but(r: &mut crate::psd_read::ReadPsd, icc: Option<&[u8]>, own: &[us
             for (i, l) in r.layers.iter_mut().enumerate() {
                 if !own.contains(&i) {
                     ok &= t.apply(&mut l.rgba);
+                    // (its style's colours are in the profile's numbers too)
+                    if let Some(st) = &mut l.style {
+                        t.json(st);
+                    }
                 }
             }
             if ok {
@@ -178,5 +203,14 @@ mod tests {
         assert!(px[..3].iter().all(|&v| v.abs_diff(px[0]) <= 1));
         assert_eq!(px[3], 200);
         assert!(px[5] > 200 && px[4] < 40, "{px:?}");
+        // a style's colours too: a grey on Rec. 2020's curve as sRGB's, other text left
+        let t = ToSrgb::new(&wide).unwrap();
+        let mut st =
+            serde_json::json!({ "stroke": { "colour": "#808080", "position": "outside" } });
+        t.json(&mut st);
+        let c = st["stroke"]["colour"].as_str().unwrap();
+        assert_ne!(c, "#808080");
+        assert!(c.starts_with('#') && c.len() == 7);
+        assert_eq!(st["stroke"]["position"], "outside");
     }
 }

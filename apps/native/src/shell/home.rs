@@ -83,7 +83,14 @@ impl Template {
 
 /// The action for a new project `w` × `h` at `fps`.
 pub fn new_action(w: u32, h: u32, fps: u32) -> Action {
-    Action::File(format!("{}{w}x{h}@{fps}", files::NEW_SIZED))
+    new_action_in(w, h, fps, false, false)
+}
+
+/// [`new_action`] with its colours: Display P3, 16 bits a channel.
+pub fn new_action_in(w: u32, h: u32, fps: u32, p3: bool, deep: bool) -> Action {
+    let p3 = if p3 { " p3" } else { "" };
+    let deep = if deep { " 16" } else { "" };
+    Action::File(format!("{}{w}x{h}@{fps}{p3}{deep}", files::NEW_SIZED))
 }
 
 /// What the start page lists, read off the window's thread.

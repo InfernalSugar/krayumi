@@ -2198,3 +2198,20 @@ fn a_project_made_16_bit_saves_twice_with_every_frame() {
         }
     }
 }
+
+#[test]
+fn a_new_project_can_start_in_p3_at_16_bits() {
+    let (mut e, mut s) = engine();
+    e.apply(
+        &mut s,
+        &crate::shell::home::new_action_in(640, 360, 12, true, true),
+    );
+    // (nothing drawn: no question first)
+    assert_eq!((e.painter.width(), e.painter.height()), (640, 360));
+    assert_eq!(e.space(), krayumi_export::Space::DisplayP3);
+    assert!(e.files.doc.deep && s.project.deep);
+    // the usual: sRGB, 8 bits
+    e.apply(&mut s, &crate::shell::home::new_action(320, 200, 24));
+    assert_eq!(e.space(), krayumi_export::Space::Srgb);
+    assert!(!e.files.doc.deep);
+}

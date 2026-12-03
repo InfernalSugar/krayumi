@@ -17,6 +17,11 @@ use crate::shell::engine::frames::cuts;
 use crate::state::{Action, State};
 
 // (the theme's colours: light or dark, as Settings says)
+
+/// The system's dialog asked for a printer's profile, until it's answered.
+static PROFILE_ASKED: std::sync::Mutex<Option<crate::shell::dialog::Asked>> =
+    std::sync::Mutex::new(None);
+
 fn subtle() -> [f32; 4] {
     krayumi_ui::theme::current().subtle
 }
@@ -186,6 +191,9 @@ fn height(f: &mut Frame, s: &State) -> f32 {
                 v.push(26.0);
                 if x.print {
                     v.extend([44.0, 26.0]);
+                    if x.press == crate::shell::engine::export::OWN_PROFILE && x.profile.is_some() {
+                        v.push(sm);
+                    }
                 }
             }
             if note(x).is_some() {
@@ -410,12 +418,49 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         }
         if s.export.print {
             debug_assert_eq!(colour::print::Press::ALL.len(), 3);
-            // (short: the paper and where its standard is used)
-            let names = ["Europe (FOGRA39)", "US (GRACoL)", "US magazine (SWOP)"];
+            // (short: the paper and where its standard is used; then the printer's own)
+            let names = [
+                "Europe (FOGRA39)",
+                "US (GRACoL)",
+                "US magazine (SWOP)",
+                "My printer’s…",
+            ];
+            // (the printer's profile chosen in the system's dialog, once it's answered)
+            if let Some(a) = PROFILE_ASKED.lock().ok().and_then(|mut a| {
+                let got = a.as_ref()?.answer()?;
+                *a = None;
+                Some(got)
+            }) && let Some(path) = a
+            {
+                s.export.profile = Some(path);
+                s.export.press = crate::shell::engine::export::OWN_PROFILE;
+            }
             let r = f.alloc(0.0, 44.0);
             let mut picked = s.export.press.min(names.len() - 1);
             if crate::shell::kit::choices(f, "export/press", r, &names, &mut picked) {
-                s.export.press = picked;
+                if picked == crate::shell::engine::export::OWN_PROFILE {
+                    if let Ok(mut a) = PROFILE_ASKED.lock() {
+                        *a = Some(crate::shell::dialog::ask(crate::shell::dialog::Ask {
+                            title: "Your printer’s colour profile".into(),
+                            save: false,
+                            name: None,
+                            filters: vec![(
+                                "Colour profiles".into(),
+                                vec!["*.icc".into(), "*.icm".into()],
+                            )],
+                        }));
+                    }
+                } else {
+                    s.export.press = picked;
+                }
+            }
+            if s.export.press == crate::shell::engine::export::OWN_PROFILE
+                && let Some(p) = &s.export.profile
+            {
+                let name = p
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                small(f, &format!("Profile: {name}"), subtle(), 16.0);
             }
             let mut exact = s.export.relative;
             if f.toggle(
@@ -633,6 +678,12 @@ mod tests {
         s.export.format = Format::Tiff;
         s.export.print = true;
         cases.push(("tiff for print", s));
+        let mut s = base();
+        s.export.format = Format::Pdf;
+        s.export.print = true;
+        s.export.press = crate::shell::engine::export::OWN_PROFILE;
+        s.export.profile = Some("/x/printer.icc".into());
+        cases.push(("pdf for print, own profile", s));
         let mut s = base();
         s.export.format = Format::Webm;
         s.export.transparent = true;

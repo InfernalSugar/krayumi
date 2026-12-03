@@ -1347,3 +1347,37 @@ fn a_pdf_for_print_is_cmyk_for_the_press() {
         "only TIFF and PDF are for print"
     );
 }
+
+/// For print with the printer's own profile: the PDF names that press.
+#[test]
+fn a_pdf_for_print_can_use_the_printers_own_profile() {
+    let (mut e, mut s) = demo();
+    let d = tmp("own-profile");
+    let icc = d.join("printer.icc");
+    std::fs::write(&icc, colour::print::Press::Swop.icc()).unwrap();
+    s.sheet.loop_range = Some((4, 5));
+    s.export.loop_only = true;
+    s.export.size = 1;
+    s.export.format = Format::Pdf;
+    s.export.print = true;
+    s.export.press = super::OWN_PROFILE;
+    s.export.profile = Some(icc);
+    start(&mut e, &mut s, d.join("walk.pdf"));
+    run_out(&mut e, &mut s, Duration::from_secs(60));
+    let Status::Done(pdf) = &s.export.status else {
+        panic!("{:?}", s.export.status)
+    };
+    let text = String::from_utf8_lossy(&std::fs::read(pdf).unwrap()).into_owned();
+    // (the output intent names the press its profile describes: SWOP's)
+    assert!(text.contains("/S /GTS_PDFX"));
+    assert!(
+        text.contains(&format!(
+            "/OutputConditionIdentifier <FEFF{}>",
+            "SWOP TR003 Coated"
+                .encode_utf16()
+                .map(|u| format!("{u:04X}"))
+                .collect::<String>()
+        )),
+        "the printer's own profile"
+    );
+}

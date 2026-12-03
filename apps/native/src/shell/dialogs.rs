@@ -14,7 +14,7 @@ use crate::settings::{
 };
 use crate::shell::engine::canvas_size;
 use crate::shell::engine::files::{self, listing};
-use crate::shell::home::{TEMPLATES, new_action};
+use crate::shell::home::{TEMPLATES, new_action_in};
 use crate::shell::kit::{self, subtle, well};
 use crate::state::{Action, State};
 
@@ -46,6 +46,9 @@ pub struct NewProject {
     pub width: String,
     pub height: String,
     pub fps: String,
+    /// the new project's colours: Display P3 (else sRGB), 16 bits a channel (else 8)
+    pub p3: bool,
+    pub deep: bool,
 }
 
 impl NewProject {
@@ -215,11 +218,12 @@ fn new_project(f: &mut Frame, win: Rect, s: &mut State) {
     let mut was = s.dialogs.new_project.was;
     let mut picked: Option<Action> = None;
     let np = &mut s.dialogs.new_project;
+    // (and a row for the colours' switches)
     let h = if np.custom {
         NEW_SIZE.1 + 118.0
     } else {
         NEW_SIZE.1
-    };
+    } + 38.0;
     kit::modal(
         f,
         "dialog/new",
@@ -295,10 +299,23 @@ fn new_project(f: &mut Frame, win: Rect, s: &mut State) {
                 );
                 if res.clicked {
                     match TEMPLATES.get(i) {
-                        Some(tp) => picked = Some(tp.action()),
+                        Some(tp) => {
+                            picked =
+                                Some(new_action_in(tp.width, tp.height, tp.fps, np.p3, np.deep))
+                        }
                         None => np.custom = !np.custom,
                     }
                 }
+            }
+            // the new project's colours (what Project settings and File change later)
+            {
+                let row = f.alloc(0.0, 26.0);
+                f.column_in(Rect::new(row.x, row.y, 260.0, 26.0), 0.0, |f| {
+                    f.toggle("dialog/new/p3", "Display P3 (wider colours)", &mut np.p3);
+                });
+                f.column_in(Rect::new(row.x + 280.0, row.y, 260.0, 26.0), 0.0, |f| {
+                    f.toggle("dialog/new/deep", "16 bits a channel", &mut np.deep);
+                });
             }
             if np.custom {
                 let row = f.alloc(0.0, 72.0);
@@ -326,12 +343,12 @@ fn new_project(f: &mut Frame, win: Rect, s: &mut State) {
                     ok.is_some(),
                 ) && let Some((w, h, fps)) = ok
                 {
-                    picked = Some(new_action(w, h, fps));
+                    picked = Some(new_action_in(w, h, fps, np.p3, np.deep));
                 }
                 // Enter in a field creates it too
                 if ok.is_some() && f.take_key("Return", false) {
                     let (w, h, fps) = ok.unwrap_or_default();
-                    picked = Some(new_action(w, h, fps));
+                    picked = Some(new_action_in(w, h, fps, np.p3, np.deep));
                 }
                 let why = if ok.is_some() {
                     String::new()
