@@ -1755,3 +1755,69 @@ fn nothing_shows_outside_its_pop_up_or_window() {
     }
     assert!(out.is_empty(), "drawn outside:\n{}", out.join("\n"));
 }
+
+#[test]
+fn review_comment_mode_leaves_a_note_where_you_click() {
+    let Some(mut sh) = Shell::new(Workspace::Review) else {
+        return;
+    };
+    let before = sh.s.notes.len();
+    // C turns comment mode on; a click on the drawing picks the place
+    sh.key("c", Some("c"), false, false);
+    assert!(sh.s.panel.commenting, "comment mode on");
+    let at = sh.screen((300.0, 200.0));
+    sh.click(at);
+    let (dx, dy) = sh.s.panel.comment_at.expect("a place picked");
+    assert!(
+        (dx - 300.0).abs() < 2.0 && (dy - 200.0).abs() < 2.0,
+        "{dx},{dy}"
+    );
+    // typed and posted with Enter: a note on this frame, at that place
+    sh.typed("Fix the hand");
+    sh.key("Return", None, false, false);
+    assert_eq!(sh.s.notes.len(), before + 1);
+    let n = sh.s.notes.last().unwrap();
+    assert_eq!(n.text, "Fix the hand");
+    assert_eq!(n.frame, sh.s.frame);
+    let (nx, ny) = n.at.expect("its place kept");
+    assert!((nx - 300.0).abs() < 2.0 && (ny - 200.0).abs() < 2.0);
+    assert!(sh.s.panel.comment_at.is_none(), "the card closes");
+    assert!(sh.s.panel.commenting, "still commenting");
+    // Escape on a new place: nothing posted; C again: off
+    sh.click(sh.screen((100.0, 100.0)));
+    let picked = sh.s.panel.comment_at;
+    assert!(picked.is_some());
+    // a click on the open card's edge (not its field or buttons) keeps the place
+    let (sx, sy) = sh.screen((100.0, 100.0));
+    let card_x = (sx + 14.0)
+        .min(sh.canvas.right() - 300.0 - 8.0)
+        .max(sh.canvas.x + 8.0);
+    let card_y = (sy - 10.0)
+        .min(sh.canvas.bottom() - 92.0 - 8.0)
+        .max(sh.canvas.y + 8.0);
+    sh.click((card_x + 4.0, card_y + 88.0));
+    assert_eq!(
+        sh.s.panel.comment_at, picked,
+        "the card's edge isn't a new place"
+    );
+    sh.key("Escape", None, false, false);
+    assert!(sh.s.panel.comment_at.is_none());
+    assert_eq!(sh.s.notes.len(), before + 1);
+    sh.key("c", Some("c"), false, false);
+    assert!(!sh.s.panel.commenting);
+    // the button: on, then off again (the comment area under it doesn't take its click)
+    let mid = sh.canvas.x + sh.canvas.w / 2.0;
+    let button = |sh: &Shell| {
+        *sh.s
+            .canvas_ui
+            .iter()
+            .find(|r| r.y < sh.canvas.y + 20.0 && r.x > mid && r.w > 60.0)
+            .unwrap_or_else(|| panic!("the Comment button: {:?} {:?}", sh.canvas, sh.s.canvas_ui))
+    };
+    let b = button(&sh);
+    sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
+    assert!(sh.s.panel.commenting, "the button turns it on");
+    let b = button(&sh);
+    sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
+    assert!(!sh.s.panel.commenting, "and off");
+}

@@ -482,17 +482,41 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     let cx = card.right() - 16.0 - cw;
     f.put(Quad::rect(cx, card.y + 14.0, cw, ch, paper()).radius(ch / 2.0));
     f.put_text(&cl, cx + 14.0, card.y + 22.0);
-    // review: pins for the notes on this frame, where they were left (spread over the card)
+    // review: the Comment button (as a review tool's: on, a click on the drawing leaves
+    // a note right there), and pins for the notes on this frame where they were left
     if s.workspace == Workspace::Review {
+        // (comment mode's area first: the button and pins over it, interacted later, win)
+        let area = s
+            .panel
+            .commenting
+            .then(|| f.interact(id("canvas/comment-area"), card));
+        comment_button(f, card, cx, s);
         let here: Vec<usize> = (0..s.notes.len())
             .filter(|&i| s.notes[i].frame == s.frame)
             .collect();
-        for (k, &i) in here.iter().enumerate() {
-            let (px, py) = (
-                card.x + card.w * (0.53 + 0.1 * k as f32),
-                card.y + card.h * (0.38 + 0.32 * k as f32),
-            );
+        let mut spread = 0;
+        for &i in &here {
+            // (its tip, the square corner, on the place it was left; an older note with no
+            // place: spread over the card)
+            let (px, py) = match s.notes[i].at {
+                Some((dx, dy)) => {
+                    let (sx, sy) = s.view.to_screen(card, dx, dy);
+                    (sx, sy - 32.0)
+                }
+                None => {
+                    let k = spread as f32;
+                    spread += 1;
+                    (
+                        card.x + card.w * (0.53 + 0.1 * k),
+                        card.y + card.h * (0.38 + 0.32 * k),
+                    )
+                }
+            };
+            if !card.contains(px + 16.0, py + 16.0) {
+                continue;
+            }
             let r = Rect::new(px, py, 32.0, 32.0);
+            s.canvas_ui.push(r);
             let res = f.interact(id(&format!("canvas/pin/{i}")), r);
             f.put(
                 Quad::rect(r.x, r.y + 4.0, 32.0, 32.0, [0.09, 0.09, 0.1, 0.25])
@@ -515,16 +539,26 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
                 r.y + (32.0 - n.height) / 2.0,
             );
             if res.clicked {
+                s.panel.note = Some(i);
                 s.actions.push(Action::GoToFrame(s.notes[i].frame));
             }
             if res.hovered {
                 f.tooltip(
                     id(&format!("canvas/pin/{i}")),
-                    &format!("Note {} by {}", i + 1, s.notes[i].author),
+                    &format!(
+                        "Note {} by {}: {}",
+                        i + 1,
+                        s.notes[i].author,
+                        s.notes[i].text
+                    ),
                     r,
                 );
             }
         }
+        comment_here(f, card, s, area);
+    } else {
+        s.panel.commenting = false;
+        s.panel.comment_at = None;
     }
     // right-click: the canvas menu; in Review, what to do with the frame being reviewed
     // (outside Review: the quick ring, whose "More" is this menu)
@@ -828,6 +862,270 @@ pub fn cursor_quads(
             out.push(ring(1.5, 1.5, dark));
         }
     }
+    out.into_iter()
+        .map(|q| q.clip(clip).scaled(scale))
+        .collect()
+}
+
+/// A selection tool is in hand (its +/− badge shows by the pointer).
+pub fn selecting(s: &State) -> bool {
+    matches!(s.tool, Tool::Select | Tool::Lasso | Tool::Wand)
+}
+
+/// Review's Comment button, left of the corner chip (`chip_x`): on, the drawing takes clicks
+/// as places for notes (C toggles it too).
+fn comment_button(f: &mut Frame, card: Rect, chip_x: f32, s: &mut State) {
+    let t = f.theme();
+    let on = s.panel.commenting;
+    let label = if on { "Commenting" } else { "Comment" };
+    let l = f.lay_out(
+        label,
+        &Style::body(13.0, if on { t.on_ink } else { label_ink() }).weight(600),
+        None,
+    );
+    let (w, h) = (l.width + 28.0 + 18.0, l.height + 16.0);
+    let r = Rect::new(chip_x - 8.0 - w, card.y + 14.0, w, h);
+    s.canvas_ui.push(r);
+    let res = f.interact(id("canvas/comment"), r);
+    let fill = match (on, res.hovered) {
+        (true, _) => t.ink,
+        (false, true) => mix_card(paper(), t.line),
+        (false, false) => paper(),
+    };
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, fill).radius(h / 2.0));
+    // a speech bubble, then the word
+    let (bx, by) = (r.x + 12.0, r.y + h / 2.0 - 7.0);
+    let c = if on { t.on_ink } else { label_ink() };
+    f.put(
+        Quad::rect(bx, by, 14.0, 12.0, [0.0; 4])
+            .radius(5.0)
+            .border(1.8, c),
+    );
+    f.put(Quad::rect(bx + 2.0, by + 10.0, 4.0, 4.0, c).radius(1.0));
+    f.put_text(&l, bx + 14.0 + 8.0, r.y + (h - l.height) / 2.0);
+    let key = !f.typing() && f.take_plain_key("c");
+    if res.clicked || key {
+        s.panel.commenting = !on;
+        s.panel.comment_at = None;
+    }
+    if res.hovered {
+        f.tooltip(
+            id("canvas/comment"),
+            if on {
+                "Click the drawing where the note goes (C or this button: stop)"
+            } else {
+                "Comment: click where on the drawing the note goes (C)"
+            },
+            r,
+        );
+    }
+}
+
+/// Comment mode: a click on the drawing picks the note's place, and a small card there
+/// takes its text (Post or Enter leaves it on this frame; Cancel or Escape doesn't).
+fn comment_here(f: &mut Frame, card: Rect, s: &mut State, area: Option<krayumi_ui::ui::Response>) {
+    let Some(area) = area.filter(|_| s.panel.commenting) else {
+        return;
+    };
+    let t = f.theme();
+    // the hint while no place is picked
+    if s.panel.comment_at.is_none() {
+        let l = f.lay_out(
+            "Click where the note goes",
+            &Style::body(13.0, t.on_ink).weight(600),
+            None,
+        );
+        let (w, h) = (l.width + 28.0, l.height + 14.0);
+        let r = Rect::new(card.x + (card.w - w) / 2.0, card.bottom() - 16.0 - h, w, h);
+        f.put(Quad::rect(r.x, r.y, r.w, r.h, t.ink).radius(h / 2.0));
+        f.put_text(&l, r.x + 14.0, r.y + 7.0);
+    }
+    // a click on the drawing (not on a button, a pin or the open card): the place
+    let p = f.pointer();
+    let open_card = s
+        .panel
+        .comment_at
+        .map(|at| note_card_rect(card, s.view.to_screen(card, at.0, at.1)));
+    let free = card.contains(p.x, p.y)
+        && !s.canvas_ui.iter().any(|r| r.contains(p.x, p.y))
+        && !open_card.is_some_and(|r| r.contains(p.x, p.y));
+    if area.clicked && free {
+        s.panel.comment_at = Some(s.view.to_doc(card, p.x, p.y));
+        s.panel.comment_draft.clear();
+        f.focus("canvas/comment-text", 0);
+    }
+    let Some((dx, dy)) = s.panel.comment_at else {
+        return;
+    };
+    // a marker on the place, the card beside it (kept inside the drawing's card)
+    let (sx, sy) = s.view.to_screen(card, dx, dy);
+    f.put(
+        Quad::rect(sx - 6.0, sy - 6.0, 12.0, 12.0, t.coral)
+            .radius(6.0)
+            .border(2.0, t.card),
+    );
+    let r = note_card_rect(card, (sx, sy));
+    let (w, h) = (r.w, r.h);
+    s.canvas_ui.push(r);
+    f.put(
+        Quad::rect(r.x, r.y + 4.0, w, h, [0.0, 0.0, 0.0, 0.2])
+            .radius(14.0)
+            .shadow(10.0),
+    );
+    f.put(Quad::rect(r.x, r.y, w, h, t.card).radius(14.0));
+    let mut draft = std::mem::take(&mut s.panel.comment_draft);
+    f.row_in(
+        Rect::new(r.x + 10.0, r.y + 10.0, w - 20.0, t.control_height),
+        0.0,
+        |f| {
+            f.text_field(
+                "canvas/comment-text",
+                &mut draft,
+                "Say what to change",
+                w - 20.0,
+            );
+        },
+    );
+    let by = r.y + 10.0 + t.control_height + 8.0;
+    let bw = 76.0;
+    let post_r = Rect::new(r.right() - 10.0 - bw, by, bw, 30.0);
+    let cancel_r = Rect::new(post_r.x - 8.0 - bw, by, bw, 30.0);
+    let post = small_button(f, "canvas/comment-post", post_r, "Post", true)
+        || (f.has_focus("canvas/comment-text") && f.take_key("Return", false));
+    let cancel = small_button(f, "canvas/comment-cancel", cancel_r, "Cancel", false)
+        || f.escaped()
+        || (!f.typing() && f.take_key("Escape", false));
+    if post && !draft.trim().is_empty() {
+        s.notes.push(crate::state::Note {
+            author: "You".into(),
+            text: draft.trim().to_string(),
+            frame: s.frame,
+            colour: t.coral,
+            resolved: false,
+            at: Some((dx, dy)),
+        });
+        s.panel.note = Some(s.notes.len() - 1);
+        s.actions.push(Action::Other("Post note".into()));
+        s.panel.comment_at = None;
+        draft.clear();
+        f.unfocus();
+    } else if cancel {
+        s.panel.comment_at = None;
+        draft.clear();
+        f.unfocus();
+    }
+    s.panel.comment_draft = draft;
+}
+
+/// Where the note card for a place on screen (`at`) goes: beside it, kept inside the card.
+fn note_card_rect(card: Rect, (sx, sy): (f32, f32)) -> Rect {
+    let (w, h) = (300.0, 92.0);
+    let x = (sx + 14.0).min(card.right() - w - 8.0).max(card.x + 8.0);
+    let y = (sy - 10.0).min(card.bottom() - h - 8.0).max(card.y + 8.0);
+    Rect::new(x, y, w, h)
+}
+
+/// A small rounded button: dark when it's the main one.
+fn small_button(f: &mut Frame, name: &str, r: Rect, text: &str, main: bool) -> bool {
+    let t = f.theme();
+    let res = f.interact(id(name), r);
+    let (fill, ink) = if main {
+        (t.ink, t.on_ink)
+    } else {
+        (paper(), label_ink())
+    };
+    let fill = if res.hovered {
+        mix_card(fill, t.line)
+    } else {
+        fill
+    };
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, fill).radius(10.0));
+    let l = f.lay_out(text, &Style::body(13.0, ink).weight(600), None);
+    f.put_text(
+        &l,
+        r.x + (r.w - l.width) / 2.0,
+        r.y + (r.h - l.height) / 2.0,
+    );
+    res.clicked
+}
+
+fn mix_card(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [
+        a[0] * 0.8 + b[0] * 0.2,
+        a[1] * 0.8 + b[1] * 0.2,
+        a[2] * 0.8 + b[2] * 0.2,
+        a[3],
+    ]
+}
+
+fn label_ink() -> [f32; 4] {
+    label()
+}
+
+/// The selection tools' badge by the pointer: + while Shift adds to the selection, − while
+/// Alt takes away, two rings while both keep only where they meet (or the mode the
+/// settings say, when it isn't New). None for other tools, or off the canvas.
+pub fn select_badge_quads(
+    s: &State,
+    card: Rect,
+    at: Option<(f32, f32)>,
+    (shift, alt): (bool, bool),
+    hidden: bool,
+    scale: f32,
+) -> Vec<Quad> {
+    let Some((px, py)) = at else {
+        return Vec::new();
+    };
+    if hidden
+        || !card.contains(px, py)
+        || !selecting(s)
+        || s.workspace == Workspace::Review
+        || s.home.shown
+    {
+        return Vec::new();
+    }
+    let op = match (shift, alt) {
+        (true, true) => 3,
+        (true, false) => 1,
+        (false, true) => 2,
+        _ => s.tooling.select_mode.min(3),
+    };
+    if op == 0 {
+        return Vec::new();
+    }
+    // a dark disc with a light rim, down and right of the pointer
+    let (r, cx, cy) = (8.0, px + 18.0, py + 18.0);
+    let dark = [0.09, 0.09, 0.1, 0.92];
+    let light = [1.0, 1.0, 1.0, 0.95];
+    let mut out = vec![
+        Quad::rect(
+            cx - r - 1.5,
+            cy - r - 1.5,
+            2.0 * r + 3.0,
+            2.0 * r + 3.0,
+            light,
+        )
+        .radius(r + 1.5),
+        Quad::rect(cx - r, cy - r, 2.0 * r, 2.0 * r, dark).radius(r),
+    ];
+    let (l, w) = (4.5, 1.8);
+    match op {
+        1 => {
+            out.push(Quad::rect(cx - l, cy - w / 2.0, 2.0 * l, w, light));
+            out.push(Quad::rect(cx - w / 2.0, cy - l, w, 2.0 * l, light));
+        }
+        2 => out.push(Quad::rect(cx - l, cy - w / 2.0, 2.0 * l, w, light)),
+        _ => {
+            for dx in [-2.0, 2.0] {
+                out.push(
+                    Quad::rect(cx + dx - 3.5, cy - 3.5, 7.0, 7.0, [0.0; 4])
+                        .radius(3.5)
+                        .border(1.4, light),
+                );
+            }
+        }
+    }
+    let clip = [card.x, card.y, card.right(), card.bottom()];
     out.into_iter()
         .map(|q| q.clip(clip).scaled(scale))
         .collect()

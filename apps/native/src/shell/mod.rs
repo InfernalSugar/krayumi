@@ -735,7 +735,8 @@ fn held_after_key(
 
 /// Whether a press on the canvas moves the view rather than using the tool.
 fn moves_view(s: &State, space: bool) -> bool {
-    space || !engine::Engine::takes_canvas_input(s)
+    // (Review's comment mode: a click leaves a note, the interface takes it)
+    space || (!engine::Engine::takes_canvas_input(s) && !s.panel.commenting)
 }
 
 /// How to run the window (for checks: see `main.rs`).
@@ -1519,6 +1520,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             // held: every stroke a straight line from the last one)
                             (shift, alt, ctrl) =
                                 held_after_key((shift, alt, ctrl), &k.name, k.pressed, k.mods);
+                            // (a selection tool's +/− badge follows the keys: a frame for it)
+                            if canvas::selecting(&s) {
+                                cursor_moved = true;
+                            }
                             if !ctrl {
                                 undo_hold = None;
                             }
@@ -2023,7 +2028,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         // (the pointer gone off the canvas onto a bar that doesn't change on hover: a frame
         // anyway, or the outline stays at the edge and the system's arrow stays hidden)
         let outline = std::mem::take(&mut cursor_moved)
-            && (canvas::wants_cursor(&s, canvas_rect, cursor_at) || outline_shown);
+            && (canvas::wants_cursor(&s, canvas_rect, cursor_at)
+                || outline_shown
+                || canvas::selecting(&s));
         if changed.is_none() && !new_canvas && !canvas_dirty && !resized && !outline {
             // input that had nothing to show (the pointer moving over the canvas before a
             // stroke) is done with: the next frame's input is what it shows (not counted
@@ -2062,7 +2069,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             _ => cursor_at,
         };
         let over_ui = cursor_at.is_some_and(|(x, y)| ui.over_overlay(x, y));
-        let outline_quads = canvas::cursor_quads(
+        let mut outline_quads = canvas::cursor_quads(
             &s,
             canvas_rect,
             outline_at,
@@ -2070,10 +2077,21 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             space || over_ui,
             ui.scale,
         );
+        let select_badge = canvas::select_badge_quads(
+            &s,
+            canvas_rect,
+            cursor_at,
+            (shift, alt),
+            space || over_ui,
+            ui.scale,
+        );
+        // (the selection badge isn't the brush's outline: the system's arrow stays)
+        let badge_only = outline_quads.is_empty();
+        outline_quads.extend(select_badge);
         // (the left-right arrows over a timeline cel's edge)
         win.set_cursor_resize(ui.resize_cursor());
         win.set_cursor_hidden(
-            !outline_quads.is_empty()
+            !badge_only
                 || (drag == Drag::Engine && canvas::wants_cursor(&s, canvas_rect, outline_at)),
         );
         outline_shown = !outline_quads.is_empty();

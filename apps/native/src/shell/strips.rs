@@ -1456,7 +1456,18 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             } else {
                 (1.0, CEL_LINE)
             };
-            let a = if shown { 1.0 } else { 0.35 };
+            // (the cel being moved: faint where it was, its lifted copy follows the pointer)
+            let lifted = s
+                .strips
+                .cel_drag
+                .is_some_and(|d| !d.hold && d.by != 0 && d.layer == li && d.cel == n);
+            let a = if lifted {
+                0.3
+            } else if shown {
+                1.0
+            } else {
+                0.35
+            };
             put(
                 f,
                 Quad::rect(cr.x, cr.y, cr.w, cr.h, alpha(fill, fill[3] * a))
@@ -1560,6 +1571,61 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                 s.strips.menu_drawing = n;
                 let items = frame_menu(s, li, n);
                 open_above(f, "strips/frame", &items, p.x, p.y, strip);
+            }
+        }
+        // a cel being moved: where it'll land (a slot outlined, a bar at its start) and a
+        // lifted copy of it under the pointer, so the drag shows as it goes
+        if let Some(d) = s.strips.cel_drag
+            && !d.hold
+            && d.by != 0
+            && d.layer == li
+            && let Some(t) = s.sheet.tracks.get(li)
+            && d.cel < t.cels.len()
+        {
+            let hold = t.cels[d.cel].hold;
+            let from = t.start_of(d.cel);
+            let to = t.drop_place(d.cel, d.by);
+            // (where it starts once moved: the holds before its new place, itself left out)
+            let land = if to > d.cel {
+                t.start_of(to) + t.cels[to].hold - hold
+            } else {
+                t.start_of(to)
+            };
+            let w = hold as f32 * cw - 2.0;
+            let lx = left + land as f32 * cw + 1.0;
+            put(
+                f,
+                Quad::rect(lx, ny - 11.0, w, 22.0, alpha(SUN, 0.12))
+                    .radius(5.0)
+                    .border(1.5, alpha(SUN, 0.85))
+                    .clip(clip),
+            );
+            put(
+                f,
+                Quad::rect(lx - 2.5, ny - 15.0, 3.0, 30.0, SUN)
+                    .radius(1.5)
+                    .clip(clip),
+            );
+            let gx = left + (from as i64 + d.by) as f32 * cw + 1.0;
+            let gy = ny - 13.0;
+            put(
+                f,
+                Quad::rect(gx + 1.0, gy + 4.0, w, 22.0, [0.0, 0.0, 0.0, 0.35])
+                    .radius(6.0)
+                    .clip(clip),
+            );
+            put(
+                f,
+                Quad::rect(gx, gy, w, 22.0, alpha(CEL_PICKED, 0.95))
+                    .radius(5.0)
+                    .border(2.0, ON_DARK)
+                    .clip(clip),
+            );
+            if let Some(n) = t.drawing_numbers().get(&t.cels[d.cel].drawing) {
+                let ll = text(f, &n.to_string(), 11.0, 700, ON_DARK);
+                if w >= ll.width + 8.0 {
+                    text_at(f, &ll, gx + 4.0, gy + 11.0);
+                }
             }
         }
     }
@@ -3533,6 +3599,37 @@ mod tests {
         h.ui.pointer_button(false);
         h.pass();
         h.take();
+    }
+
+    #[test]
+    fn a_cel_being_moved_shows_its_lifted_copy_and_where_it_lands() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        let r = h.at("strips/cel/1/0");
+        let cw = h.s.frame_width.clamp(ZOOM_MIN, ZOOM_MAX);
+        let (x, y) = (r.x + 2.0, r.y + r.h / 2.0);
+        h.ui.pointer_moved(x, y);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.take();
+        let still = h.ui.shown().len();
+        // dragged three frames on: the slot, its bar, a shadow and the lifted copy show
+        h.ui.pointer_moved(x + 3.0 * cw, y);
+        h.pass();
+        assert!(h.s.strips.cel_drag.is_some_and(|d| !d.hold && d.by == 3));
+        assert!(
+            h.ui.shown().len() >= still + 4,
+            "the drag shows: {} quads, {still} before",
+            h.ui.shown().len()
+        );
+        // let go: gone again
+        h.ui.pointer_button(false);
+        h.pass();
+        h.take();
+        h.pass();
+        assert!(h.ui.shown().len() < still + 4);
     }
 
     #[test]

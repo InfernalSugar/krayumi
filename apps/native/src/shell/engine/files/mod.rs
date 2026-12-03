@@ -487,6 +487,7 @@ pub fn notes_json(notes: &[Note]) -> serde_json::Value {
                     "frame": n.frame,
                     "colour": load::colour_hex(n.colour),
                     "resolved": n.resolved,
+                    "at": n.at.map(|(x, y)| [x, y]),
                 })
             })
             .collect(),
@@ -509,6 +510,10 @@ pub fn notes_from(extra: &serde_json::Value) -> Vec<Note> {
                     .and_then(load::hex_colour)
                     .unwrap_or(krayumi_ui::theme::hex(0xE8492F)),
                 resolved: n.get("resolved").and_then(|v| v.as_bool()).unwrap_or(false),
+                at: n
+                    .get("at")
+                    .and_then(|v| v.as_array())
+                    .and_then(|a| Some((a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32))),
             })
         })
         .collect()

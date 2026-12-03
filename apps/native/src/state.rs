@@ -167,6 +167,8 @@ pub struct Note {
     pub colour: [f32; 4],
     /// dealt with (it stays, greyed)
     pub resolved: bool,
+    /// where on the drawing it was left (document pixels; None: just the frame)
+    pub at: Option<(f32, f32)>,
 }
 
 /// A drawing's state in the Colour workspace.
@@ -541,6 +543,7 @@ impl State {
                     frame: 14,
                     colour: hex(0xE8492F),
                     resolved: false,
+                    at: None,
                 },
                 Note {
                     author: "Rin".into(),
@@ -548,6 +551,7 @@ impl State {
                     frame: 22,
                     colour: hex(0x7C6CF0),
                     resolved: false,
+                    at: None,
                 },
             ],
             can_undo: false,

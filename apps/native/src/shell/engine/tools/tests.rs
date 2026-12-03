@@ -2561,3 +2561,35 @@ fn strokes_follow_the_assistants() {
     assert!((195..206).any(|y| a(200, y) > 128), "on the ellipse");
     assert!(a(200, 228) < 40, "not where the pen went");
 }
+
+#[test]
+fn the_selection_tools_show_plus_or_minus_by_the_pointer() {
+    use crate::shell::canvas::select_badge_quads;
+    use krayumi_ui::ui::Rect;
+    let mut s = State::demo();
+    s.home.shown = false;
+    s.workspace = crate::state::Workspace::Draw;
+    let card = Rect::new(0.0, 0.0, 400.0, 300.0);
+    let at = Some((100.0, 100.0));
+    s.tool = Tool::Lasso;
+    s.tooling.select_mode = 0;
+    // no keys, mode New: nothing; Shift: + (a disc, its rim, two bars); Alt: − (one bar)
+    assert!(select_badge_quads(&s, card, at, (false, false), false, 1.0).is_empty());
+    assert_eq!(
+        select_badge_quads(&s, card, at, (true, false), false, 1.0).len(),
+        4
+    );
+    assert_eq!(
+        select_badge_quads(&s, card, at, (false, true), false, 1.0).len(),
+        3
+    );
+    // the mode Add shows + with no key; off the canvas or another tool: nothing
+    s.tooling.select_mode = 1;
+    assert_eq!(
+        select_badge_quads(&s, card, at, (false, false), false, 1.0).len(),
+        4
+    );
+    assert!(select_badge_quads(&s, card, Some((500.0, 5.0)), (true, false), false, 1.0).is_empty());
+    s.tool = Tool::Brush;
+    assert!(select_badge_quads(&s, card, at, (true, false), false, 1.0).is_empty());
+}
