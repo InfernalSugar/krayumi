@@ -323,6 +323,10 @@ pub fn hold_picked(s: &mut State, by: i64) -> bool {
     true
 }
 
+/// The in and out handles' flags (the ruler's top, logical px): with no loop range set,
+/// only they take a press.
+const HANDLE_FLAG: f32 = 11.0;
+
 /// How near a cel's right edge (logical px) a press drags its hold.
 const EDGE: f32 = 8.0;
 
@@ -1334,7 +1338,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     let res = act(f, id("strips/ruler"), ruler);
     let under = ((p.x - left) / cw).floor().max(0.0) as u32;
     // (a press on the in or out handle is theirs, not a scrub)
-    let on_handle = s.frames >= 2 && {
+    let on_handle = s.frames >= 2 && (s.sheet.loop_range.is_some() || p.y < g.y + HANDLE_FLAG) && {
         let (a, b) = s.sheet.loop_range.unwrap_or((0, s.frames - 1));
         [a, b + 1]
             .iter()
@@ -2917,7 +2921,8 @@ fn in_out(f: &mut Frame, s: &mut State, g: Rect, left: f32, cw: f32, clip: [f32;
     let p = f.pointer();
     for (is_in, at) in [(true, a), (false, b + 1)] {
         let x = left + at as f32 * cw;
-        let r = Rect::new(x - 6.0, g.y, 12.0, RULER_H);
+        // (no range yet: only their flags take a press, the frames under them still click)
+        let r = Rect::new(x - 6.0, g.y, 12.0, if set { RULER_H } else { HANDLE_FLAG });
         let name = if is_in {
             "strips/loop-in"
         } else {
@@ -4001,7 +4006,7 @@ mod tests {
         let cw = h.s.frame_width.clamp(ZOOM_MIN, ZOOM_MAX);
         // the in handle at the cut's start, dragged four frames on
         let r = h.at("strips/loop-in");
-        let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        let (x, y) = (r.x + r.w / 2.0, r.y + 4.0);
         h.ui.pointer_moved(x, y);
         h.pass();
         h.ui.pointer_button(true);

@@ -1817,9 +1817,12 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
                 e.frames.mark(d);
             }
         }
-        ops::EXTEND_FRAME => t.extend_frame(frame),
+        ops::EXTEND_FRAME if t.kind != 'S' => t.extend_frame(frame),
         ops::CLEAR_KEY => {
-            t.clear_key(frame);
+            // (no key here: nothing done, no step)
+            if !t.clear_key(frame) {
+                return Some(None);
+            }
         }
         ops::BLANK_FRAME => {
             if t.kind != 'S' {
