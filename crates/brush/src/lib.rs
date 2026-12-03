@@ -701,6 +701,8 @@ struct ComposedTile {
     x1: i32,
     y1: i32,
     px: Vec<[u8; 3]>,
+    /// the same at 16 bits a channel (only when asked for: 16-bit pictures)
+    px16: Vec<[u16; 3]>,
 }
 
 /// A rectangle in canvas pixels.
@@ -6067,6 +6069,46 @@ impl Painter {
         ))
     }
 
+    /// [`Painter::drawing_tile_rgba`] at 16 bits a channel: straight-alpha sRGB RGBA16 as
+    /// little-endian bytes (32 768 into `out`), for 16-bit project files.
+    pub fn drawing_tile_rgba16(&self, drawing: u32, key: (i32, i32), out: &mut [u8]) -> bool {
+        let Some(px) = self.drawing_tiles(drawing).and_then(|t| t.get(&key)) else {
+            return false;
+        };
+        if out.len() != TILE_SIZE * TILE_SIZE * 8 {
+            return false;
+        }
+        encode_tile16(&DecodedTile(px.clone()), out)
+    }
+
+    /// A drawing's pixels at full size as straight-alpha sRGB RGBA16 (little-endian bytes,
+    /// 8 a pixel); transparent if it's empty or unknown.
+    pub fn drawing_rgba16(&self, drawing: u32) -> Vec<u8> {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let ts = TILE_SIZE;
+        let mut out = vec![0u8; w * h * 8];
+        let Some(tiles) = self.drawing_tiles(drawing) else {
+            return out;
+        };
+        let mut t = vec![0u8; ts * ts * 8];
+        for (&(tx, ty), px) in tiles {
+            if tx < 0 || ty < 0 {
+                continue;
+            }
+            let (x0, y0) = (tx as usize * ts, ty as usize * ts);
+            if x0 >= w || y0 >= h {
+                continue;
+            }
+            encode_tile16(&DecodedTile(px.clone()), &mut t);
+            let n = ts.min(w - x0);
+            for row in 0..ts.min(h - y0) {
+                let dst = ((y0 + row) * w + x0) * 8;
+                out[dst..dst + n * 8].copy_from_slice(&t[row * ts * 8..(row * ts + n) * 8]);
+            }
+        }
+        out
+    }
+
     pub fn drawing_tile_rgba(&self, drawing: u32, key: (i32, i32), out: &mut [u8]) -> bool {
         let ts = TILE_SIZE;
         let Some(px) = self.drawing_tiles(drawing).and_then(|t| t.get(&key)) else {
@@ -6254,7 +6296,7 @@ impl Painter {
         key: TileKey,
         over: Option<&HashMap<u32, Option<&TileMap>>>,
     ) -> Option<ComposedTile> {
-        self.composite_tile_on(key, over, None, [1.0; 3], &self.view_hidden)
+        self.composite_tile_on(key, over, None, [1.0; 3], &self.view_hidden, false)
     }
 
     /// One tile composited over a paper of colour `paper` (white for the canvas).
@@ -6267,6 +6309,7 @@ impl Painter {
         restyled: Option<&HashMap<u32, TileMap>>,
         paper_rgb: [f32; 3],
         hidden: &HashSet<u32>,
+        deep: bool,
     ) -> Option<ComposedTile> {
         let ts = TILE_SIZE as i32;
         let (w, h) = (self.width as i32, self.height as i32);
@@ -6333,6 +6376,33 @@ impl Painter {
             .all(|s| s.tile.is_none() && s.adjust.is_none());
         let mut px = Vec::with_capacity(((px1 - cx0) * (py1 - cy0)) as usize);
         let paper8 = paper_rgb.map(|v| (v * 255.0).round() as u8);
+        if deep {
+            let to16 = |c: [f32; 3]| c.map(|v| (v * 65535.0).round() as u16);
+            let mut px16 = Vec::with_capacity(((px1 - cx0) * (py1 - cy0)) as usize);
+            for y in cy0..py1 {
+                let row = (y - py0) as usize;
+                for x in cx0..px1 {
+                    px16.push(if paper {
+                        to16(paper_rgb)
+                    } else {
+                        to16(layers::composite_pixel_f(
+                            &sources,
+                            row,
+                            (x - px0) as usize,
+                            paper_rgb,
+                        ))
+                    });
+                }
+            }
+            return Some(ComposedTile {
+                x0: cx0,
+                y0: cy0,
+                x1: px1,
+                y1: py1,
+                px,
+                px16,
+            });
+        }
         // the usual case while drawing: one plain layer over the paper (what
         // `composite_pixel_on` does for it, without its per-pixel generality)
         let plain = match sources.as_slice() {
@@ -6380,6 +6450,7 @@ impl Painter {
             x1: px1,
             y1: py1,
             px,
+            px16: Vec::new(),
         })
     }
 
@@ -6952,6 +7023,31 @@ impl Painter {
         out
     }
 
+    /// A frame at full size as 16-bit RGBA over white paper (little-endian bytes, 8 a
+    /// pixel, opaque): for 16-bit exports. As [`Painter::render_frame_moved`] otherwise.
+    pub fn render_frame16(
+        &self,
+        pairs: &[u32],
+        hidden: &[u32],
+        motions: &[(u32, style::Motion)],
+    ) -> Vec<u8> {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let mut out = vec![0xffu8; w * h * 8];
+        for t in self.composed_frame(pairs, [1.0; 3], hidden, motions, true) {
+            let tw = (t.x1 - t.x0) as usize;
+            for (row, y) in (t.y0..t.y1).enumerate() {
+                let o = (y as usize * w + t.x0 as usize) * 8;
+                for (i, px) in t.px16[row * tw..(row + 1) * tw].iter().enumerate() {
+                    let d = &mut out[o + i * 8..o + i * 8 + 6];
+                    for c in 0..3 {
+                        d[c * 2..c * 2 + 2].copy_from_slice(&px[c].to_le_bytes());
+                    }
+                }
+            }
+        }
+        out
+    }
+
     fn render_frame_on(
         &self,
         pairs: &[u32],
@@ -6961,6 +7057,20 @@ impl Painter {
         motions: &[(u32, style::Motion)],
     ) -> Vec<u8> {
         let k = shrink.max(1) as usize;
+        let done = self.composed_frame(pairs, paper, hidden, motions, false);
+        self.assemble_frame(done, k)
+    }
+
+    /// Every tile of a frame composited (see [`Painter::render_frame_on`]); with `deep`,
+    /// at 16 bits a channel.
+    fn composed_frame(
+        &self,
+        pairs: &[u32],
+        paper: [f32; 3],
+        hidden: &[u32],
+        motions: &[(u32, style::Motion)],
+        deep: bool,
+    ) -> Vec<ComposedTile> {
         // each layer's style on this frame: its motion as given, none if not given (the
         // motion on show is the frame on show's, not this one's)
         let style_of = |l: &Layer| -> style::LayerStyle {
@@ -7024,7 +7134,7 @@ impl Painter {
             use rayon::prelude::*;
             keys.par_iter()
                 .filter_map(|&key| {
-                    self.composite_tile_on(key, Some(&over), Some(&restyled), paper, &hidden)
+                    self.composite_tile_on(key, Some(&over), Some(&restyled), paper, &hidden, deep)
                 })
                 .collect()
         };
@@ -7032,9 +7142,14 @@ impl Painter {
         let done: Vec<ComposedTile> = keys
             .iter()
             .filter_map(|&key| {
-                self.composite_tile_on(key, Some(&over), Some(&restyled), paper, &hidden)
+                self.composite_tile_on(key, Some(&over), Some(&restyled), paper, &hidden, deep)
             })
             .collect();
+        done
+    }
+
+    fn assemble_frame(&self, done: Vec<ComposedTile>, k: usize) -> Vec<u8> {
+        let (w, h) = (self.width as usize, self.height as usize);
         let (ow, oh) = (w.div_ceil(k), h.div_ceil(k));
         if k == 1 {
             // full size: the tiles straight in (no sums: a 4K frame's would be 130 MB)
@@ -8220,6 +8335,59 @@ fn premul_tile(rgba: &[u8]) -> (Box<TilePixels>, bool) {
     (t, any)
 }
 
+/// [`decode_tile`] for a 16-bit tile: straight-alpha sRGB RGBA16, little-endian (32 768
+/// bytes, as a 16-bit project file keeps them). None if it's the wrong size or empty.
+pub fn decode_tile16(rgba16: &[u8]) -> Option<DecodedTile> {
+    let ts = TILE_SIZE;
+    if rgba16.len() != ts * ts * 8 {
+        return None;
+    }
+    let one = hokusai::fix15::FIX15_ONE as f32;
+    let mut t = empty_tile();
+    let mut any = false;
+    for (k, px) in rgba16.as_chunks::<8>().0.iter().enumerate() {
+        let v = |i: usize| u16::from_le_bytes([px[i], px[i + 1]]) as f32 / 65535.0;
+        let a = v(6);
+        if a <= 0.0 {
+            continue;
+        }
+        any = true;
+        let f = |c: f32| (hokusai::color::srgb_to_linear(c) * a * one).round() as u16;
+        t[k / ts][k % ts] = [f(v(0)), f(v(2)), f(v(4)), (a * one).round() as u16];
+    }
+    any.then_some(DecodedTile(t))
+}
+
+/// A decoded tile as straight-alpha sRGB RGBA16, little-endian (32 768 bytes into
+/// `out`). Returns whether anything is in it.
+pub fn encode_tile16(t: &DecodedTile, out: &mut [u8]) -> bool {
+    let ts = TILE_SIZE;
+    let mut any = false;
+    for (row, line) in t.0.iter().enumerate() {
+        for (col, p) in line.iter().enumerate() {
+            let i = (row * ts + col) * 8;
+            if p[3] == 0 {
+                out[i..i + 8].fill(0);
+                continue;
+            }
+            any = true;
+            let a = p[3] as f32 / hokusai::fix15::FIX15_ONE as f32;
+            // (the exact curve, not the 8-bit table: these keep what 8 bits lose)
+            let ch = |c: u16| {
+                let lin = (c as f32 / p[3] as f32).min(1.0);
+                (hokusai::color::linear_to_srgb(lin) * 65535.0).round() as u16
+            };
+            for (k, v) in [ch(p[0]), ch(p[1]), ch(p[2]), (a * 65535.0).round() as u16]
+                .into_iter()
+                .enumerate()
+            {
+                out[i + k * 2..i + k * 2 + 2].copy_from_slice(&v.to_le_bytes());
+            }
+        }
+    }
+    any
+}
+
 /// A decoded tile back as straight-alpha sRGB RGBA8 (16 384 bytes into `out`), as the
 /// painter would give it ([`Painter::drawing_tile_rgba`]): what a tile looks like after a
 /// trip through the painter.
@@ -8975,6 +9143,80 @@ mod tests {
             .map(|(y, _)| y as u32)
             .collect();
         Some((*rows.first()?, *rows.last()?))
+    }
+
+    #[test]
+    fn a_16_bit_frame_is_the_8_bit_one_unrounded() {
+        let mut p = Painter::new(130, 70);
+        let rgba: Vec<u8> = (0..130 * 70)
+            .flat_map(|i| {
+                [
+                    (i % 130 * 2) as u8,
+                    40,
+                    200,
+                    if i % 7 == 0 { 128 } else { 255 },
+                ]
+            })
+            .collect();
+        p.add_image_layer("Ramp", &rgba);
+        p.flush();
+        let pairs: Vec<u32> = p
+            .layers()
+            .iter()
+            .flat_map(|l| [l.id, p.layer_drawing(l.id)])
+            .collect();
+        let eight = p.render_frame(&pairs, 1, &[]);
+        let sixteen = p.render_frame16(&pairs, &[], &[]);
+        assert_eq!(sixteen.len(), eight.len() * 2);
+        for (a, b) in eight
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(sixteen.as_chunks::<8>().0)
+        {
+            for c in 0..4 {
+                let v = u16::from_le_bytes([b[c * 2], b[c * 2 + 1]]);
+                let r = ((v as u32 * 255 + 32767) / 65535) as u8;
+                assert!(r.abs_diff(a[c]) <= 1, "{a:?} {v}");
+            }
+        }
+    }
+
+    #[test]
+    fn sixteen_bit_tiles_keep_what_eight_bits_lose() {
+        let ts = TILE_SIZE;
+        // a dark, smooth ramp: 8 bits make steps of it, 16 don't
+        let mut src = vec![0u8; ts * ts * 8];
+        for (k, px) in src.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+            let v = (k as u32 * 3) as u16 + 500;
+            for (c, x) in [v, v, v, 65535].into_iter().enumerate() {
+                px[c * 2..c * 2 + 2].copy_from_slice(&x.to_le_bytes());
+            }
+        }
+        let t = decode_tile16(&src).unwrap();
+        let mut back = vec![0u8; ts * ts * 8];
+        assert!(encode_tile16(&t, &mut back));
+        let mut worst = 0u16;
+        let mut levels = std::collections::BTreeSet::new();
+        for (a, b) in src.as_chunks::<8>().0.iter().zip(back.as_chunks::<8>().0) {
+            let (a, b) = (
+                u16::from_le_bytes([a[0], a[1]]),
+                u16::from_le_bytes([b[0], b[1]]),
+            );
+            worst = worst.max(a.abs_diff(b));
+            levels.insert(b);
+        }
+        // within the engine's own precision in the darks (15-bit light)
+        assert!(worst <= 40, "{worst}");
+        // many more distinct levels than 8 bits would keep (the ramp spans ~48 of them)
+        assert!(levels.len() > 1000, "{}", levels.len());
+        let mut eight = vec![0u8; ts * ts * 4];
+        encode_tile(&t, &mut eight);
+        let e: std::collections::BTreeSet<u8> = eight.chunks(4).map(|p| p[0]).collect();
+        assert!(e.len() < 60, "{}", e.len());
+        // a painter gives the same 16-bit pixels for a drawing as its tiles
+        assert!(decode_tile16(&[0u8; 8]).is_none());
+        assert!(decode_tile16(&vec![0u8; ts * ts * 8]).is_none());
     }
 
     #[test]

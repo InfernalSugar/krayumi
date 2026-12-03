@@ -41,11 +41,14 @@ pub use opened::{Opened, Tiles, tile_hash};
 
 /// The `format` field of every manifest.
 pub const FORMAT: &str = "ppstudio";
-/// The newest version this crate reads and the one it writes.
-pub const VERSION: u32 = 1;
+/// The newest version this crate reads. Files are written as version 1, or 2 when their
+/// pixels are 16-bit (older apps can't read those tiles: they say to update).
+pub const VERSION: u32 = 2;
 /// Tile side, in pixels.
 pub const TILE: u32 = 64;
 const RGBA_TILE: usize = (TILE * TILE * 4) as usize;
+/// A 16-bit tile: RGBA, two bytes (little-endian) a channel.
+const RGBA16_TILE: usize = (TILE * TILE * 8) as usize;
 const MASK_TILE: usize = (TILE * TILE) as usize;
 /// Largest canvas side accepted (matches the paint engine).
 pub const SIDE_MAX: u32 = 8192;
@@ -104,6 +107,41 @@ pub struct Canvas {
     /// An older app opening a P3 project shows its numbers as sRGB: duller, never broken.
     #[serde(default, skip_serializing_if = "is_srgb")]
     pub space: Space,
+    /// bits a colour channel: 8 (left out: every file before it), or 16 (smooth gradients;
+    /// tiles twice the size)
+    #[serde(default = "eight", skip_serializing_if = "is_eight")]
+    pub depth: u8,
+}
+
+fn eight() -> u8 {
+    8
+}
+fn is_eight(d: &u8) -> bool {
+    *d == 8
+}
+
+impl Canvas {
+    /// The pixels are 16-bit.
+    pub fn deep(&self) -> bool {
+        self.depth == 16
+    }
+}
+
+impl Manifest {
+    /// The version a file of this manifest is: 2 for 16-bit pixels, else 1.
+    pub fn file_version(&self) -> u32 {
+        if self.canvas.deep() { 2 } else { 1 }
+    }
+
+    /// As written to a file (its version as its pixels need; a version this crate doesn't
+    /// know is kept, so such a file stays refused).
+    fn for_file(&self) -> Manifest {
+        let mut m = self.clone();
+        if m.version <= VERSION {
+            m.version = m.file_version();
+        }
+        m
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -537,6 +575,27 @@ pub const FONT_MAX: usize = 64 << 20;
 pub const REFERENCE_MAX: usize = 64 << 20;
 pub const REFERENCES_MAX: usize = 200;
 
+/// A tile's byte count is one a tile can have: RGBA8, RGBA16 or a mask's grey.
+fn tile_size_ok(n: usize) -> bool {
+    n == RGBA_TILE || n == RGBA16_TILE || n == MASK_TILE
+}
+
+/// Straight RGBA8 → RGBA16 (little-endian bytes): each byte v as v·257.
+pub fn rgba8_to_16(px: &[u8]) -> Vec<u8> {
+    px.iter()
+        .flat_map(|&v| (v as u16 * 257).to_le_bytes())
+        .collect()
+}
+
+/// RGBA16 (little-endian bytes) → RGBA8, rounded.
+pub fn rgba16_to_8(px: &[u8]) -> Vec<u8> {
+    px.as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| ((u16::from_le_bytes(*b) as u32 * 255 + 32767) / 65535) as u8)
+        .collect()
+}
+
 /// A drawing's line data may be this big.
 pub const LINES_MAX: usize = 256 << 20;
 
@@ -570,7 +629,7 @@ impl Project {
         Project {
             manifest: Manifest {
                 format: FORMAT.into(),
-                version: VERSION,
+                version: 1,
                 app: app.into(),
                 created: now.into(),
                 modified: now.into(),
@@ -578,6 +637,7 @@ impl Project {
                     width,
                     height,
                     space: Space::Srgb,
+                    depth: 8,
                 },
                 layers: Vec::new(),
                 groups: Vec::new(),
@@ -761,6 +821,79 @@ impl Project {
         Ok(())
     }
 
+    /// Store a drawing from whole-canvas 16-bit pixels: straight-alpha RGBA16 as
+    /// little-endian bytes (8 a pixel), and an optional grey mask. For a 16-bit project
+    /// ([`Canvas::depth`]).
+    pub fn put_drawing16(&mut self, id: &str, rgba16: &[u8], mask: Option<&[u8]>) -> Result<()> {
+        let Canvas { width, height, .. } = self.manifest.canvas;
+        let n = (width * height) as usize;
+        if rgba16.len() != n * 8 {
+            return Err(Error::Invalid(format!("drawing {id}: wrong pixel count")));
+        }
+        if mask.is_some_and(|m| m.len() != n) {
+            return Err(Error::Invalid(format!("drawing {id}: wrong mask size")));
+        }
+        let tiles = self.cut(rgba16, 8, |t| {
+            t.as_chunks::<8>().0.iter().all(|p| p[6] == 0 && p[7] == 0)
+        });
+        let mask = mask.map(|m| self.cut(m, 1, |t| t.iter().all(|&v| v == 255)));
+        self.manifest
+            .drawings
+            .insert(id.into(), Drawing { tiles, mask });
+        Ok(())
+    }
+
+    /// A drawing's colour tiles as whole-canvas pixels, 8 or 16 bits a channel (`deep`),
+    /// whichever depth each tile is (one at the other depth is widened or rounded).
+    fn paste_rgba(&self, refs: &[TileRef], deep: bool) -> Result<Vec<u8>> {
+        let Canvas { width, height, .. } = self.manifest.canvas;
+        let (w, h) = (width as usize, height as usize);
+        let t = TILE as usize;
+        let bpp = if deep { 8 } else { 4 };
+        let mut px = vec![0u8; w * h * bpp];
+        for r in refs {
+            let (x0, y0) = (r.x as usize * t, r.y as usize * t);
+            if x0 >= w || y0 >= h {
+                continue;
+            }
+            let raw = self
+                .tiles
+                .get(&r.hash)
+                .ok_or_else(|| Error::Invalid(format!("missing tile {}", r.hash)))?;
+            let tile = match (raw.len(), deep) {
+                (RGBA_TILE, false) | (RGBA16_TILE, true) => std::borrow::Cow::Borrowed(&raw[..]),
+                (RGBA_TILE, true) => std::borrow::Cow::Owned(rgba8_to_16(raw)),
+                (RGBA16_TILE, false) => std::borrow::Cow::Owned(rgba16_to_8(raw)),
+                _ => {
+                    return Err(Error::Invalid(format!(
+                        "tile {} has the wrong size",
+                        r.hash
+                    )));
+                }
+            };
+            let n = t.min(w - x0);
+            for row in 0..t.min(h - y0) {
+                let dst = ((y0 + row) * w + x0) * bpp;
+                let src = row * t * bpp;
+                px[dst..dst + n * bpp].copy_from_slice(&tile[src..src + n * bpp]);
+            }
+        }
+        Ok(px)
+    }
+
+    /// A drawing as whole-canvas 16-bit pixels (RGBA16, little-endian bytes; an 8-bit
+    /// drawing's widened) and its mask.
+    pub fn drawing16(&self, id: &str) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
+        let d = self
+            .manifest
+            .drawings
+            .get(id)
+            .ok_or_else(|| Error::Invalid(format!("no drawing {id}")))?;
+        let rgba = self.paste_rgba(&d.tiles, true)?;
+        let mask = d.mask.as_ref().map(|m| self.paste(m, 1, 255)).transpose()?;
+        Ok((rgba, mask))
+    }
+
     /// Cut a layer mask (one grey byte a canvas pixel) into tiles, kept in the project;
     /// returns them for a [`Drawing`]'s `mask`.
     pub fn put_mask(&mut self, mask: &[u8]) -> Result<Vec<TileRef>> {
@@ -813,14 +946,15 @@ impl Project {
             .transpose()
     }
 
-    /// A drawing as whole-canvas pixels: RGBA8 (transparent where empty) and its mask.
+    /// A drawing as whole-canvas pixels: RGBA8 (transparent where empty; a 16-bit
+    /// drawing's rounded) and its mask.
     pub fn drawing(&self, id: &str) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
         let d = self
             .manifest
             .drawings
             .get(id)
             .ok_or_else(|| Error::Invalid(format!("no drawing {id}")))?;
-        let rgba = self.paste(&d.tiles, 4, 0)?;
+        let rgba = self.paste_rgba(&d.tiles, false)?;
         let mask = d.mask.as_ref().map(|m| self.paste(m, 1, 255)).transpose()?;
         Ok((rgba, mask))
     }
@@ -1022,7 +1156,7 @@ impl Project {
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
         // the manifest first, so a reader can check the format before anything else
         z.start_file("manifest.json", deflate)?;
-        z.write_all(&serde_json::to_vec_pretty(&self.manifest)?)?;
+        z.write_all(&serde_json::to_vec_pretty(&self.manifest.for_file())?)?;
         z.start_file("strokes.json", deflate)?;
         z.write_all(&self.strokes)?;
         if let Some(t) = &self.thumbnail {
@@ -1200,8 +1334,8 @@ impl Project {
                 continue;
             };
             let mut v = Vec::with_capacity(RGBA_TILE);
-            (&mut f).take(RGBA_TILE as u64 + 1).read_to_end(&mut v)?;
-            if v.len() != RGBA_TILE && v.len() != MASK_TILE {
+            (&mut f).take(RGBA16_TILE as u64 + 1).read_to_end(&mut v)?;
+            if !tile_size_ok(v.len()) {
                 return Err(Error::Invalid(format!("tile {h} has the wrong size")));
             }
             tiles.insert(h, v);
@@ -1447,6 +1581,69 @@ mod tests {
         p.write(&mut buf).unwrap();
         let back = Project::read(Cursor::new(buf.into_inner())).unwrap();
         assert_eq!(back.drawing("d1").unwrap().1.unwrap(), mask);
+    }
+
+    #[test]
+    fn sixteen_bit_drawings_round_trip_as_version_2() {
+        let (w, h) = (150u32, 100u32);
+        let mut p = Project::new("test", "2026-12-03T00:00:00Z", w, h, 24);
+        p.manifest.canvas.depth = 16;
+        // a smooth ramp 8 bits can't hold: 1 step of 65535 a pixel
+        let mut px = vec![0u8; (w * h * 8) as usize];
+        for i in 0..(w * h) as usize {
+            let v = (i % 1000) as u16 * 7;
+            for (c, x) in [v, v / 2, 1000, 65535].into_iter().enumerate() {
+                px[i * 8 + c * 2..i * 8 + c * 2 + 2].copy_from_slice(&x.to_le_bytes());
+            }
+        }
+        p.manifest.layers.push(layer(1));
+        p.put_drawing16("d1", &px, None).unwrap();
+        p.manifest.timeline.frames[0].cels.insert(1, "d1".into());
+        let mut buf = Cursor::new(Vec::new());
+        p.write(&mut buf).unwrap();
+        let bytes = buf.into_inner();
+        let back = Project::read(Cursor::new(bytes.clone())).unwrap();
+        assert_eq!(back.manifest.version, 2);
+        assert!(back.manifest.canvas.deep());
+        assert_eq!(back.drawing16("d1").unwrap().0, px);
+        // as 8 bits: rounded
+        let eight = back.drawing("d1").unwrap().0;
+        assert_eq!(eight.len(), (w * h * 4) as usize);
+        assert_eq!(&eight[..4], &[0, 0, 4, 255]);
+        // the lazy reader takes its tiles too
+        let mut o = Opened::read(Cursor::new(bytes)).unwrap();
+        let first = &back.manifest.drawings["d1"].tiles[0].hash;
+        assert_eq!(o.tile(first).unwrap().len(), RGBA16_TILE);
+        // an 8-bit drawing asked for as 16 bits: widened (v · 257)
+        let (mut p8, rgba) = sample();
+        p8.manifest.version = 1;
+        let wide = p8.drawing16("d1").unwrap().0;
+        assert_eq!(wide.len(), rgba.len() * 2);
+        assert_eq!(rgba16_to_8(&wide), rgba);
+        // a drawing mixing depths (an old file's tile kept in a 16-bit one): each widened
+        let mut mixed = back.clone();
+        let small = vec![255u8; RGBA_TILE];
+        let hsmall = hash(&small);
+        mixed.tiles.insert(hsmall.clone(), small);
+        mixed.manifest.drawings.get_mut("d1").unwrap().tiles[0].hash = hsmall;
+        let px16 = mixed.drawing16("d1").unwrap().0;
+        assert_eq!(&px16[..8], &[255; 8]);
+        assert_eq!(&mixed.drawing("d1").unwrap().0[..4], &[255; 4]);
+        // 8-bit projects stay version 1, and say nothing of depth
+        let mut buf = Cursor::new(Vec::new());
+        p8.write(&mut buf).unwrap();
+        assert_eq!(
+            Project::read(Cursor::new(buf.into_inner()))
+                .unwrap()
+                .manifest
+                .version,
+            1
+        );
+        assert!(
+            !serde_json::to_string(&p8.manifest.canvas)
+                .unwrap()
+                .contains("depth")
+        );
     }
 
     #[test]

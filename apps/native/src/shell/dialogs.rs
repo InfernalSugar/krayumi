@@ -1912,7 +1912,7 @@ fn versions(f: &mut Frame, win: Rect, s: &mut State) {
 
 // ---- Project settings ----
 
-const PROJECT_SIZE: (f32, f32) = (560.0, 380.0);
+const PROJECT_SIZE: (f32, f32) = (560.0, 440.0);
 
 /// File › Project settings…'s frame rates offered as buttons.
 const RATES: [u32; 6] = [8, 12, 15, 24, 25, 30];
@@ -1925,6 +1925,8 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
     let mut fps = s.fps;
     let sharing = s.together.live();
     let mut change_canvas = false;
+    let deep = s.project.deep;
+    let mut depth_to = None;
     let p = &mut s.dialogs.project;
     kit::modal(
         f,
@@ -1955,6 +1957,20 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
                     change_canvas = true;
                 }
             });
+            kit::setting(
+                f,
+                "Colour depth",
+                "16 bits: smooth gradients, files twice the size",
+                ROW,
+                |f, r| {
+                    let names = ["8 bits", "16 bits"];
+                    let i = deep as usize;
+                    let mut picked = i;
+                    if kit::choices(f, "project/depth", r, &names, &mut picked) && picked != i {
+                        depth_to = Some(picked == 1);
+                    }
+                },
+            );
             kit::setting(f, "Frames a second", "", ROW, |f, r| {
                 let names: Vec<String> = RATES.iter().map(|r| r.to_string()).collect();
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -1996,6 +2012,13 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
     s.dialogs.project.was = was;
     if fps != s.fps {
         s.fps = fps;
+    }
+    if let Some(deep) = depth_to {
+        let v = if deep { "16" } else { "8" };
+        s.actions.push(crate::state::Action::Other(format!(
+            "{}{v}",
+            crate::shell::engine::files::DEPTH
+        )));
     }
     if change_canvas {
         s.dialogs.project.open = false;

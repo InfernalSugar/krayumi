@@ -20,12 +20,13 @@ This crate (`krayumi-ppstudio`) reads and writes it.
 ```jsonc
 {
   "format": "ppstudio",          // always this
-  "version": 1,                  // a reader refuses versions newer than it knows
+  "version": 1,                  // 2 for 16-bit pixels; a reader refuses versions newer than it knows
   "app": "Krayumi 0.1.0",    // what wrote the file
   "created": "2026-11-21T09:30:00Z",
   "modified": "2026-11-21T10:05:12Z",
   "canvas": { "width": 1920, "height": 1080,      // 1–8192 a side
-              "space": "display-p3" },            // optional: "srgb" (left out) or "display-p3"
+              "space": "display-p3",              // optional: "srgb" (left out) or "display-p3"
+              "depth": 16 },                      // optional: 8 (left out) or 16 bits a channel
   "layers": [                    // bottom → top
     {
       "id": 1, "name": "Sketch", "visible": true, "opacity": 0.6,
@@ -113,12 +114,22 @@ project's colours wider on a wide-gamut screen and converts them to sRGB elsewhe
 its exports carry a Display P3 profile. A reader that doesn't know the field treats the
 pixels as sRGB (the picture looks duller, nothing breaks).
 
+## Colour depth
+
+`canvas.depth` is 8 (left out: every file before 2026-12) or 16. A 16-bit project's colour
+tiles are 32 768 bytes: RGBA, **16 bits a channel, little-endian**, straight alpha, in the
+canvas's colour space, row by row (0–65535; 8-bit values widen as v × 257). Smooth
+gradients and soft brushes keep their steps; files are about twice the size. Such a file is
+**version 2**, so a reader that only knows 8-bit tiles says to update rather than calling
+it damaged. A drawing's tiles are all one depth; a reader may meet 8-bit tiles in a 16-bit
+project (copied from an older file) and widens them.
+
 ## Tiles
 
 - A drawing covers the whole canvas, cut into **64×64 tiles** from the top-left corner.
   `x` and `y` count tiles, not pixels. Tiles on the right and bottom edges are padded to
   64×64.
-- **Colour tiles** are 16 384 bytes: RGBA, 8 bits a channel, **straight (not
+- **Colour tiles** are 16 384 bytes (32 768 at 16 bits: see Colour depth): RGBA, 8 bits a channel, **straight (not
   premultiplied) alpha**, in the canvas's colour space (below), row by row. Padding is
   transparent.
 - **Mask tiles** are 4 096 bytes: one grey byte a pixel (255 shows the layer, 0 hides it).

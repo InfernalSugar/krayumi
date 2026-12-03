@@ -223,6 +223,7 @@ pub fn project(
         width: w,
         height: h,
         space: e.painter.space(),
+        depth: if doc.deep { 16 } else { 8 },
     };
     m.timeline.fps = s.fps.clamp(1, 120);
 
@@ -582,6 +583,13 @@ pub fn project(
     );
     use super::super::frames::store::Kept;
     let store = &e.frames.store;
+    // 16-bit projects write RGBA16 tiles (8 bytes a pixel); a file's kept tiles stay as
+    // they are only when the file was written at this depth
+    let deep = doc.deep;
+    let bpp = if deep { 8 } else { 4 };
+    // (the depth the store's file tiles were read at: saving doesn't change those, so a
+    // project whose depth changed re-encodes them at every save until it's opened again)
+    let same_depth = doc.file_deep == deep;
     // tiles past the canvas aren't written (as the current app's writer leaves them out); a
     // shared project's tiles at its edge are written as they are, as that writer writes them
     // (a solo project's are cut at the edge)
@@ -592,6 +600,12 @@ pub fn project(
     let mut jobs: Vec<(u32, (i32, i32), Option<usize>)> = Vec::new();
     for (d, _) in &drawings {
         match store.drawings.get(d).map(|k| &**k) {
+            Some(Kept::File(refs)) if !same_depth => jobs.extend(
+                refs.iter()
+                    .enumerate()
+                    .filter(|(_, (x, y, _))| on(*x, *y))
+                    .map(|(i, (x, y, _))| (*d, (*x, *y), Some(i))),
+            ),
             Some(Kept::File(refs)) => {
                 kept_refs.insert(
                     *d,
@@ -689,7 +703,17 @@ pub fn project(
     let tiles: Vec<Named> = super::super::frames::store::pool().install(|| {
         jobs.par_iter()
             .filter_map(|&(d, (x, y), at)| {
-                let mut px = vec![0u8; TILE * TILE * 4];
+                let mut px = vec![0u8; TILE * TILE * bpp];
+                // (8-bit bytes as a 16-bit project's when it is one)
+                let at_depth = |b: Vec<u8>| if deep { ppstudio::rgba8_to_16(&b) } else { b };
+                // (a decoded tile at the project's depth)
+                let encode = |t: &brush::DecodedTile, px: &mut [u8]| {
+                    if deep {
+                        brush::encode_tile16(t, px);
+                    } else {
+                        brush::encode_tile(t, px);
+                    }
+                };
                 // (a tile as it came from someone, drawing together: its bytes exactly)
                 let mut as_came = false;
                 let mut fp = None;
@@ -698,7 +722,7 @@ pub fn project(
                         if let Some(t) = store.exact.get(&d).and_then(|m| m.get(&(x, y)))
                             && let Some(b) = super::super::frames::store::file_rgba(t)
                         {
-                            px = b;
+                            px = at_depth(b);
                             as_came = true;
                         } else {
                             if let Some(n) = untouched(d, (x, y)) {
@@ -708,7 +732,12 @@ pub fn project(
                             if let Some(n) = reuse(d, (x, y), fp) {
                                 return Some(n);
                             }
-                            if !painter.drawing_tile_rgba(d, (x, y), &mut px) {
+                            let got = if deep {
+                                painter.drawing_tile_rgba16(d, (x, y), &mut px)
+                            } else {
+                                painter.drawing_tile_rgba(d, (x, y), &mut px)
+                            };
+                            if !got {
                                 return None;
                             }
                         }
@@ -727,11 +756,19 @@ pub fn project(
                                 brush::DecodedTile::BYTES,
                             )
                             .ok()?;
-                            brush::encode_tile(&brush::DecodedTile::from_bytes(&raw)?, &mut px);
+                            encode(&brush::DecodedTile::from_bytes(&raw)?, &mut px);
                         }
                         Some(Kept::Wire(t)) => {
-                            px = super::super::frames::store::file_rgba(&t.get(i)?.1)?;
+                            px = at_depth(super::super::frames::store::file_rgba(&t.get(i)?.1)?);
                             as_came = true;
+                        }
+                        // (a file's tile at the other depth: made this one's)
+                        Some(Kept::File(refs)) => {
+                            let (_, _, hash) = refs.get(i)?;
+                            match super::super::frames::store::file_tile(store.file.get(hash)?) {
+                                Some(t) => encode(&t, &mut px),
+                                None => return None,
+                            }
                         }
                         Some(Kept::Disk(dt)) => {
                             let Some(bytes) = dt.read(i) else {
@@ -747,7 +784,7 @@ pub fn project(
                                 brush::DecodedTile::BYTES,
                             )
                             .ok()?;
-                            brush::encode_tile(&brush::DecodedTile::from_bytes(&raw)?, &mut px);
+                            encode(&brush::DecodedTile::from_bytes(&raw)?, &mut px);
                         }
                         _ => return None,
                     },
@@ -762,23 +799,32 @@ pub fn project(
                 if !as_came && !shared && (wn < TILE || hn < TILE) {
                     for row in 0..TILE {
                         let from = if row < hn { wn } else { 0 };
-                        px[(row * TILE + from) * 4..(row + 1) * TILE * 4].fill(0);
+                        px[(row * TILE + from) * bpp..(row + 1) * TILE * bpp].fill(0);
                     }
                 }
-                if px.chunks(4).all(|p| p[3] == 0) {
+                // (nothing in it: every pixel's alpha none)
+                let clear = |p: &[u8]| {
+                    if deep {
+                        p[6] == 0 && p[7] == 0
+                    } else {
+                        p[3] == 0
+                    }
+                };
+                if px.chunks(bpp).all(clear) {
                     return None;
                 }
                 let mut hash = ppstudio::tile_hash(&px);
                 let mut known = source.is_some_and(|o| o.has_tile(&hash));
                 // (unchanged since it was read: the file's own bytes for it)
                 if !known
+                    && same_depth
                     && let Some(orig) = origin.get(&(d, (x, y)))
                     && source.is_some_and(|o| o.has_tile(orig))
-                    && let Some(file) = store.file_rgba(orig)
-                    && let Some(t) = brush::decode_tile(&file)
+                    && let Some(file) = store.file_px(orig)
+                    && let Some(t) = super::super::frames::store::decode_px(&file)
                 {
-                    let mut back = vec![0u8; TILE * TILE * 4];
-                    brush::encode_tile(&t, &mut back);
+                    let mut back = vec![0u8; TILE * TILE * bpp];
+                    encode(&t, &mut back);
                     if back == px {
                         hash = (*orig).clone();
                         known = true;
@@ -1157,6 +1203,10 @@ const READY_MOST: usize = 8192;
 /// from; one the file hasn't stays for the save to read (`unsettled`, until the next edit).
 /// Whether there's more to do.
 pub fn settle_tiles(e: &mut Engine, s: &State, most: usize) -> bool {
+    // (a 16-bit project's tiles aren't made ready ahead: its save reads them)
+    if e.files.doc.deep {
+        return false;
+    }
     use super::super::frames::store;
     let (w, h) = (e.painter.width(), e.painter.height());
     if !e.together.view.ids.is_empty() {

@@ -2058,3 +2058,143 @@ fn a_procreate_file_opens_with_its_layers() {
         krayumi_export::Space::DisplayP3
     );
 }
+
+#[test]
+fn a_16_bit_project_opens_and_saves_at_16_bits() {
+    let d = dir("deep");
+    let path = d.join("ramp.ppstudio");
+    let (w, h) = (200u32, 120u32);
+    let mut p = Project::new("Krayumi test", "2026-12-03T00:00:00Z", w, h, 24);
+    p.manifest.canvas.depth = 16;
+    // a smooth ramp, steps 8 bits can't hold (mid tones: the engine keeps them exactly)
+    let mut px = vec![0u8; (w * h * 8) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let v = 30000 + (y * w + x) as u16 / 4;
+            let i = ((y * w + x) * 8) as usize;
+            for (c, s) in [v, v, v, 65535].into_iter().enumerate() {
+                px[i + c * 2..i + c * 2 + 2].copy_from_slice(&s.to_le_bytes());
+            }
+        }
+    }
+    p.manifest.layers.push(layer(1, "Ramp"));
+    p.put_drawing16("D1", &px, None).unwrap();
+    p.manifest.timeline.frames[0].cels.insert(1, "D1".into());
+    p.save(&path).unwrap();
+
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path), "{}", s.project.note);
+    assert!(e.files.doc.deep);
+    // a change, so the drawing is the painter's (not the file's tiles kept as they were)
+    stroke(&mut e, &s, 10.0, 10.0);
+    settled(&mut e, &mut s);
+    let out = d.join("again.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let back = Project::open(&out).unwrap();
+    assert_eq!(back.manifest.version, 2);
+    assert!(back.manifest.canvas.deep());
+    let name = back.manifest.timeline.frames[0]
+        .cels
+        .values()
+        .next()
+        .unwrap()
+        .clone();
+    let got = back.drawing16(&name).unwrap().0;
+    // away from the stroke (the top-left corner), within the engine's own precision
+    let mut worst = 0u16;
+    let mut levels = std::collections::BTreeSet::new();
+    for y in 40..h {
+        for x in 0..w {
+            let i = ((y * w + x) * 8) as usize;
+            let a = u16::from_le_bytes([px[i], px[i + 1]]);
+            let b = u16::from_le_bytes([got[i], got[i + 1]]);
+            worst = worst.max(a.abs_diff(b));
+            levels.insert(b);
+        }
+    }
+    assert!(worst <= 8, "{worst}");
+    assert!(levels.len() > 3000, "{}", levels.len());
+}
+
+#[test]
+fn project_settings_turn_16_bit_on_and_the_save_says_so() {
+    let d = dir("depth-on");
+    let (mut e, mut s) = engine();
+    stroke(&mut e, &s, 30.0, 30.0);
+    settled(&mut e, &mut s);
+    assert!(!s.project.deep);
+    e.apply(&mut s, &Action::Other(format!("{}16", super::DEPTH)));
+    assert!(e.files.doc.deep && s.project.deep && s.project.unsaved);
+    let out = d.join("deep.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let back = Project::open(&out).unwrap();
+    assert_eq!(back.manifest.version, 2);
+    // (the drawing with paint)
+    let name = back
+        .manifest
+        .drawings
+        .iter()
+        .max_by_key(|(_, d)| d.tiles.len())
+        .map(|(n, _)| n.clone())
+        .unwrap();
+    assert!(
+        back.drawing16(&name)
+            .unwrap()
+            .0
+            .chunks(8)
+            .any(|p| p[6] != 0 || p[7] != 0)
+    );
+    // and back to 8 bits: the next save is version 1 again
+    e.apply(&mut s, &Action::Other(format!("{}8", super::DEPTH)));
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let back = Project::open(&out).unwrap();
+    assert_eq!(back.manifest.version, 1);
+    assert!(!back.manifest.canvas.deep());
+    assert!(back.drawing(&name).unwrap().0.chunks(4).any(|p| p[3] != 0));
+}
+
+#[test]
+fn a_project_made_16_bit_saves_twice_with_every_frame() {
+    // an 8-bit project of several frames (most never shown, so kept as the file has them)
+    let d = dir("deep-twice");
+    let path = d.join("chase.ppstudio");
+    web_project(&path);
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path), "{}", s.project.note);
+    let before = Project::open(&path).unwrap();
+    e.apply(&mut s, &Action::Other(format!("{}16", super::DEPTH)));
+    let out = d.join("deep.ppstudio");
+    for round in 0..2 {
+        assert!(
+            save_to(&mut e, &mut s, &out),
+            "save {round}: {}",
+            s.project.note
+        );
+        let back = Project::open(&out).unwrap();
+        assert_eq!(back.manifest.version, 2);
+        for (name, dr) in &back.manifest.drawings {
+            // every drawing reads, each tile 16-bit, as the 8-bit one was (widened)
+            for r in &dr.tiles {
+                assert_eq!(
+                    back.tiles[&r.hash].len(),
+                    64 * 64 * 8,
+                    "save {round}: {name}"
+                );
+            }
+            if let Some(old) = before.manifest.drawings.get(name)
+                && !old.tiles.is_empty()
+            {
+                let (a, b) = (
+                    before.drawing(name).unwrap().0,
+                    back.drawing(name).unwrap().0,
+                );
+                // (colour under faint alpha can't survive premultiplying, as for 8 bits)
+                let (colour, alpha) = drawing_diff(&a, &b);
+                assert!(
+                    colour <= 2 && alpha <= 1,
+                    "save {round}: {name} {colour} {alpha}"
+                );
+            }
+        }
+    }
+}

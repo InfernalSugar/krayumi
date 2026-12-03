@@ -253,3 +253,39 @@ test('the colour panel shows the colour’s printer inks for the export’s pape
 	const asked = (await calls(page)).filter((c) => c.cmd === 'print_inks').at(-1)!;
 	expect(JSON.parse(asked.json!)).toMatchObject({ space: 'srgb', press: 'fogra39' });
 });
+
+test('a 16-bit project (from the native app) opens with a note that the studio keeps 8 bits', async ({
+	page
+}) => {
+	await stubTauri(page);
+	await page.setViewportSize({ width: 1440, height: 960 });
+	await page.goto('/studio?new=640x360');
+	await expect(canvas(page)).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
+	await importRed(page);
+	await page.keyboard.press('Control+s');
+	await expect(page.getByTestId('project-name')).toHaveText('Walk cycle', { timeout: 20_000 });
+	// the saved project, as a 16-bit one
+	await page.evaluate(async () => {
+		const b = new Uint8Array(await (await fetch('/__packet')).arrayBuffer());
+		const v = new DataView(b.buffer);
+		const n = v.getUint32(4, true);
+		const h = JSON.parse(new TextDecoder().decode(b.subarray(8, 8 + n)));
+		h.canvas.depth = 16;
+		const head = new TextEncoder().encode(JSON.stringify(h));
+		const out = new Uint8Array(8 + head.length + b.length - 8 - n);
+		out.set(b.subarray(0, 4));
+		new DataView(out.buffer).setUint32(4, head.length, true);
+		out.set(head, 8);
+		out.set(b.subarray(8 + n), 8 + head.length);
+		await fetch('/__keep', { method: 'POST', body: out });
+	});
+	await page.keyboard.press('Control+o');
+	// (asked whether to save first: no)
+	const ask = page.getByRole('dialog', { name: 'Save before opening another project?' });
+	await ask
+		.getByRole('button', { name: 'No' })
+		.click({ timeout: 3000 })
+		.catch(() => {});
+	await expect(page.getByText(/keeps 16 bits a channel/)).toBeVisible({ timeout: 15_000 });
+	await expect(page.getByRole('tab', { name: /Layers/ })).toContainText('2 layers');
+});

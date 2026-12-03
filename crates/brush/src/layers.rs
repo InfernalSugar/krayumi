@@ -520,6 +520,17 @@ pub fn composite_pixel_on(
     col: usize,
     paper: [f32; 3],
 ) -> [u8; 3] {
+    composite_pixel_f(sources, row, col, paper).map(|v| (v * 255.0).round() as u8)
+}
+
+/// [`composite_pixel_on`] before it's rounded to bytes: sRGB 0–1 (for 16-bit pictures).
+#[inline]
+pub fn composite_pixel_f(
+    sources: &[TileSource<'_>],
+    row: usize,
+    col: usize,
+    paper: [f32; 3],
+) -> [f32; 3] {
     let mut dst = paper;
     // alpha of the nearest unclipped layer: what clipped layers above it show through
     let mut base = 0.0f32;
@@ -559,7 +570,7 @@ pub fn composite_pixel_on(
             dst[i] += (b[i] - dst[i]) * a;
         }
     }
-    dst.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+    dst.map(|v| v.clamp(0.0, 1.0))
 }
 
 /// How much a layer mask pixel lets through (0–1): white paint shows, black

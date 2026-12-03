@@ -874,6 +874,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         once: x.once,
         space: e.space(),
         print: x.print_spec(),
+        deep: e.files.doc.deep,
     };
     let total = job.total;
     let (tx, shared, done) = worker::spawn(job);

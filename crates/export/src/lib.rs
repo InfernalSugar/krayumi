@@ -150,17 +150,31 @@ pub fn encode_still(
 /// A baseline TIFF: one strip of straight RGBA8, uncompressed, unassociated alpha, and an
 /// ICC profile if one is given.
 fn tiff_rgba(rgba: &[u8], w: u32, h: u32, icc: Option<&[u8]>) -> Vec<u8> {
-    tiff4(rgba, w, h, icc, false)
+    tiff4(rgba, w, h, icc, false, 8)
+}
+
+/// A TIFF of straight RGBA16 (little-endian bytes, as the file is), with the space's
+/// profile where it isn't sRGB: a 16-bit project's pictures.
+pub fn tiff_rgba16(rgba16: &[u8], w: u32, h: u32, space: Space) -> Vec<u8> {
+    tiff4(
+        rgba16,
+        w,
+        h,
+        (!space.is_srgb()).then(|| space.icc()),
+        false,
+        16,
+    )
 }
 
 /// A baseline TIFF of CMYK8 (four inks a pixel, no transparency: print), with the press's
 /// ICC profile: what printers take.
 pub fn tiff_cmyk(cmyk: &[u8], w: u32, h: u32, icc: &[u8]) -> Vec<u8> {
-    tiff4(cmyk, w, h, Some(icc), true)
+    tiff4(cmyk, w, h, Some(icc), true, 8)
 }
 
-/// Four 8-bit samples a pixel, one strip: RGBA (straight alpha) or CMYK (separated).
-fn tiff4(rgba: &[u8], w: u32, h: u32, icc: Option<&[u8]>, cmyk: bool) -> Vec<u8> {
+/// Four samples a pixel (8 or 16 bits each), one strip: RGBA (straight alpha) or CMYK
+/// (separated).
+fn tiff4(rgba: &[u8], w: u32, h: u32, icc: Option<&[u8]>, cmyk: bool, bits: u16) -> Vec<u8> {
     let entries: u16 = 13 + icc.is_some() as u16;
     let ifd = 8u32;
     let after = ifd + 2 + entries as u32 * 12 + 4;
@@ -184,7 +198,7 @@ fn tiff4(rgba: &[u8], w: u32, h: u32, icc: Option<&[u8]>, cmyk: bool) -> Vec<u8>
     const RATIONAL: u16 = 5;
     entry(256, LONG, 1, w); // width
     entry(257, LONG, 1, h); // height
-    entry(258, SHORT, 4, bits_at); // bits per sample: 8, 8, 8, 8
+    entry(258, SHORT, 4, bits_at); // bits per sample: 8 (or 16) each
     entry(259, SHORT, 1, 1); // no compression
     entry(262, SHORT, 1, if cmyk { 5 } else { 2 }); // RGB, or separated (inks)
     entry(273, LONG, 1, data_at); // where the strip is
@@ -205,7 +219,7 @@ fn tiff4(rgba: &[u8], w: u32, h: u32, icc: Option<&[u8]>, cmyk: bool) -> Vec<u8>
     }
     out.extend_from_slice(&0u32.to_le_bytes()); // no next directory
     for _ in 0..4 {
-        out.extend_from_slice(&8u16.to_le_bytes());
+        out.extend_from_slice(&bits.to_le_bytes());
     }
     out.extend_from_slice(&72u32.to_le_bytes());
     out.extend_from_slice(&1u32.to_le_bytes());
@@ -629,6 +643,49 @@ pub fn write_png(
     wr.finish().map_err(|e| e.to_string())
 }
 
+/// One 16-bit PNG picture (straight RGBA16 as little-endian bytes, `w`×`h`, in `space`)
+/// written to `path`, tagged as [`write_png`] tags them.
+pub fn write_png16(
+    path: &Path,
+    rgba16: &[u8],
+    w: u32,
+    h: u32,
+    meta: &[(String, String)],
+    space: Space,
+) -> Result<(), String> {
+    std::fs::write(path, png16_bytes(rgba16, w, h, meta, space)?).map_err(|e| e.to_string())
+}
+
+/// A 16-bit PNG's bytes (PNG keeps samples big-endian).
+fn png16_bytes(
+    rgba16: &[u8],
+    w: u32,
+    h: u32,
+    meta: &[(String, String)],
+    space: Space,
+) -> Result<Vec<u8>, String> {
+    if rgba16.len() != (w * h * 8) as usize {
+        return Err(format!("a picture of {} bytes for {w}×{h}", rgba16.len()));
+    }
+    let be: Vec<u8> = rgba16
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .flat_map(|b| [b[1], b[0]])
+        .collect();
+    let mut bytes = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut bytes, w, h);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Sixteen);
+        enc.set_compression(png::Compression::Fast);
+        tag_png(&mut enc, meta, space);
+        let mut wr = png_header(enc, space)?;
+        wr.write_image_data(&be).map_err(|e| e.to_string())?;
+    }
+    Ok(bytes)
+}
+
 enum Writer {
     Png {
         stem: PathBuf,
@@ -1039,6 +1096,72 @@ impl Job {
             sent: 0,
             print,
         })
+    }
+
+    /// Whether this job keeps 16-bit frames (PNG and TIFF pictures, not for print):
+    /// give them to [`Job::frame16`]. Others take 8-bit frames (`frame16` rounds them).
+    pub fn keeps_16_bits(&self) -> bool {
+        self.print.is_none()
+            && matches!(self.writer, Writer::Png { .. } | Writer::Still { .. })
+            && matches!(self.spec.format, Format::Png | Format::Tiff)
+    }
+
+    /// One 16-bit frame (straight RGBA16 as little-endian bytes, width × height), held for
+    /// `repeat` output frames: written at 16 bits where the format keeps them, rounded to 8
+    /// elsewhere.
+    pub fn frame16(&mut self, rgba16: &[u8], repeat: u32) -> Result<(), String> {
+        if !self.keeps_16_bits() || self.spec.input.is_some() {
+            let eight: Vec<u8> = rgba16
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| ((u16::from_le_bytes(*b) as u32 * 255 + 32767) / 65535) as u8)
+                .collect();
+            return self.frame(&eight, repeat);
+        }
+        let (w, h) = (self.spec.width, self.spec.height);
+        if rgba16.len() != (w * h * 8) as usize {
+            return Err(format!("a frame of {} bytes for {w}×{h}", rgba16.len()));
+        }
+        if self.sent >= self.spec.frames {
+            return Err("more frames than were announced".into());
+        }
+        self.sent += 1;
+        let (bytes, ext) = match self.spec.format {
+            Format::Png => (
+                png16_bytes(rgba16, w, h, &self.spec.meta, self.spec.space)?,
+                "png",
+            ),
+            _ => (tiff_rgba16(rgba16, w, h, self.spec.space), "tif"),
+        };
+        let (Writer::Png {
+            stem,
+            digits,
+            n,
+            written,
+        }
+        | Writer::Still {
+            stem,
+            digits,
+            n,
+            written,
+        }) = &mut self.writer
+        else {
+            unreachable!("checked above");
+        };
+        for _ in 0..repeat.max(1) {
+            *n += 1;
+            let name = format!(
+                "{}_{:0width$}.{ext}",
+                stem.file_name().unwrap_or_default().to_string_lossy(),
+                n,
+                width = *digits
+            );
+            let p = stem.with_file_name(name);
+            std::fs::write(&p, &bytes).map_err(|e| e.to_string())?;
+            written.push(p);
+        }
+        Ok(())
     }
 
     /// One frame (straight RGBA8, width × height), held for `repeat` output frames.
@@ -1953,6 +2076,45 @@ mod job_still_tests {
                 (u16_at(e), (u16_at(e + 2), u32_at(e + 4), u32_at(e + 8)))
             })
             .collect()
+    }
+
+    #[test]
+    fn sixteen_bit_frames_stay_16_bit_in_png_and_tiff() {
+        let dir = std::env::temp_dir().join(format!("krayumi-16-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 8 × 6, a ramp of values 8 bits can't tell apart
+        let px: Vec<u8> = (0..8 * 6u16)
+            .flat_map(|i| [1000 + i, 2000, 3000, 65535])
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let mut job = Job::begin(spec(Format::Png, &dir.join("deep.png"), 1)).unwrap();
+        assert!(job.keeps_16_bits());
+        job.frame16(&px, 1).unwrap();
+        let out = job.end().unwrap();
+        let dec = png::Decoder::new(std::io::BufReader::new(File::open(&out).unwrap()));
+        let mut r = dec.read_info().unwrap();
+        assert_eq!(r.info().bit_depth, png::BitDepth::Sixteen);
+        let mut buf = vec![0u8; r.output_buffer_size().unwrap()];
+        r.next_frame(&mut buf).unwrap();
+        let first = u16::from_be_bytes([buf[0], buf[1]]);
+        let second = u16::from_be_bytes([buf[8], buf[9]]);
+        assert_eq!((first, second), (1000, 1001));
+        // TIFF: 16 bits a sample, the pixels as given
+        let mut job = Job::begin(spec(Format::Tiff, &dir.join("deep.tif"), 1)).unwrap();
+        job.frame16(&px, 1).unwrap();
+        let tif = std::fs::read(job.end().unwrap()).unwrap();
+        let t = tiff_tags(&tif);
+        let bits_at = t[&258].2 as usize;
+        assert_eq!(u16::from_le_bytes([tif[bits_at], tif[bits_at + 1]]), 16);
+        assert_eq!(&tif[tif.len() - px.len()..], &px[..]);
+        // a GIF takes it rounded to 8 bits
+        let mut s = spec(Format::Gif, &dir.join("x.gif"), 1);
+        s.transparent = false;
+        let mut job = Job::begin(s).unwrap();
+        assert!(!job.keeps_16_bits());
+        job.frame16(&px, 1).unwrap();
+        job.end().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -58,6 +58,9 @@ pub struct Job {
     pub space: krayumi_export::Space,
     /// for print (TIFF and PDF): the press's CMYK
     pub print: Option<krayumi_export::PrintSpec>,
+    /// the project is 16-bit: PNG and TIFF pictures are written at 16 bits where they can be
+    /// (full size, no camera, opaque)
+    pub deep: bool,
 }
 
 /// From the window to the renderer, in order.
@@ -185,6 +188,8 @@ pub struct Outcome {
 /// From the renderer to the writer.
 enum Out {
     Frame(Vec<u8>, u32),
+    /// a 16-bit project's frame at 16 bits (RGBA16, little-endian)
+    Frame16(Vec<u8>, u32),
     /// the renderer is done (its numbers; an error if it failed)
     Done(Stats, Option<String>),
 }
@@ -272,6 +277,12 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
 
     let sh = shared.clone();
     let transparent = job.transparent;
+    let deep16 = job.deep
+        && matches!(job.format, Format::Png | Format::Tiff)
+        && !transparent
+        && job.cameras.is_empty()
+        && resize_to.is_none()
+        && k == 1;
     let (layers, runs) = (job.layers, job.runs);
     let cameras = job.cameras;
     let out_size = job.out;
@@ -300,7 +311,7 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
                 yuv,
                 layers,
                 runs,
-                (&cameras, out_size),
+                (&cameras, out_size, deep16),
             );
             sh.rendered_all.store(true, Ordering::Relaxed);
             let _ = out_tx.send(Out::Done(stats, err));
@@ -347,7 +358,7 @@ fn render(
     yuv: bool,
     layers: Vec<LayerSetup>,
     runs: Vec<Vec<u32>>,
-    (cameras, out_size): (&[[f64; 4]], (u32, u32)),
+    (cameras, out_size, deep16): (&[[f64; 4]], (u32, u32), bool),
 ) -> (Stats, Option<String>) {
     let mut st = Stats::default();
     let mut p = Painter::new(dw, dh);
@@ -470,7 +481,13 @@ fn render(
                     })
                 };
                 let mut px;
-                if cameras.is_empty() {
+                // (a 16-bit project's plain picture: at 16 bits)
+                let mut px16 = None;
+                if deep16 {
+                    let pairs = local(&pairs);
+                    px16 = Some(on(pool, || painter.render_frame16(&pairs, &[], &moved)));
+                    px = Vec::new();
+                } else if cameras.is_empty() {
                     px = render(&pairs, k);
                     if let Some((ow, oh)) = resize_to {
                         px = on(pool, || resize::resize(&px, rw, rh, ow, oh));
@@ -514,7 +531,11 @@ fn render(
                 st.render_max = st.render_max.max(took);
                 st.rendered += 1;
                 sh.rendered.store(st.rendered, Ordering::Relaxed);
-                if out.send(Out::Frame(px, repeat)).is_err() {
+                let msg = match px16 {
+                    Some(px16) => Out::Frame16(px16, repeat),
+                    None => Out::Frame(px, repeat),
+                };
+                if out.send(msg).is_err() {
                     return (st, None);
                 }
             }
@@ -789,9 +810,14 @@ fn write(
             return (Err(String::new()), finish(s, write, write_max, written));
         }
         match msg {
-            Ok(Out::Frame(px, repeat)) => {
+            Ok(m @ (Out::Frame(..) | Out::Frame16(..))) => {
                 let t = Instant::now();
-                if let Err(e) = job.frame(&px, repeat) {
+                let (r, repeat) = match m {
+                    Out::Frame16(px, repeat) => (job.frame16(&px, repeat), repeat),
+                    Out::Frame(px, repeat) => (job.frame(&px, repeat), repeat),
+                    _ => unreachable!(),
+                };
+                if let Err(e) = r {
                     sh.cancel.store(true, Ordering::Relaxed);
                     job.cancel();
                     let s = drain(rx);

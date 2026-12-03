@@ -109,6 +109,10 @@ pub struct Doc {
     /// tiles the file hasn't, their bytes made ready while the window rested (each for the
     /// fingerprint `tile_hashes` has for it)
     pub tile_px: HashMap<(u32, (i32, i32)), Vec<u8>>,
+    /// the project's pixels are saved at 16 bits a channel ([`ppstudio::Canvas::depth`])
+    pub deep: bool,
+    /// the depth of the file tiles the frame store keeps (as the project was opened)
+    pub file_deep: bool,
 }
 
 /// The canvas size, and (drawing, tile) → (fingerprint, the tile's name in the file).
@@ -127,6 +131,8 @@ impl Default for Doc {
             drawing_ids: HashMap::new(),
             tile_hashes: Default::default(),
             tile_px: HashMap::new(),
+            deep: false,
+            file_deep: false,
         }
     }
 }
@@ -373,6 +379,40 @@ pub struct ProjectUi {
     pub versions_open: bool,
     pub versions: Option<Vec<listing::Listed>>,
     pub versions_loading: Option<listing::Pending<Vec<listing::Listed>>>,
+    /// the project saves at 16 bits a channel (the engine's [`Doc::deep`], shown)
+    pub deep: bool,
+}
+
+/// Project settings' colour depth: what it sends (then "8" or "16").
+pub const DEPTH: &str = "Colour depth: ";
+
+/// Carries out a colour depth change; whether `name` was one. It takes effect at the next
+/// save (the painter keeps more than 8 bits anyway); not while drawing together, whose
+/// tiles travel at 8 bits.
+pub fn depth_action(e: &mut Engine, s: &mut State, name: &str) -> bool {
+    let Some(v) = name.strip_prefix(DEPTH) else {
+        return false;
+    };
+    let deep = v == "16";
+    if deep == e.files.doc.deep {
+        return true;
+    }
+    if deep && e.together.live() {
+        s.project.note = "16-bit colour can't be turned on while drawing together.".into();
+        return true;
+    }
+    e.files.doc.deep = deep;
+    // (what the last save made of each tile was at the other depth)
+    e.files.doc.tile_hashes = Default::default();
+    e.files.doc.tile_px.clear();
+    s.project.deep = deep;
+    s.project.unsaved = true;
+    s.project.note = if deep {
+        "Colours: 16 bits a channel (smooth gradients; files twice the size)".into()
+    } else {
+        "Colours: 8 bits a channel".into()
+    };
+    true
 }
 
 impl Default for ProjectUi {
@@ -393,6 +433,7 @@ impl Default for ProjectUi {
             versions_open: false,
             versions: None,
             versions_loading: None,
+            deep: false,
         }
     }
 }
