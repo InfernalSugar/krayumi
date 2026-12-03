@@ -115,7 +115,7 @@
 	class="blend-btn"
 	class:dark
 	bind:this={button}
-	aria-label={label}
+	aria-label="{label}: {name}"
 	aria-haspopup="listbox"
 	aria-expanded={open}
 	aria-controls={open ? uid : undefined}

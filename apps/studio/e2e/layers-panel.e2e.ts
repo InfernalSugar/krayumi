@@ -7,7 +7,7 @@ test('the blend menu is short, scrolls, previews and goes back on Escape', async
 	await stubTauri(page);
 	await ready(page);
 	await page.getByRole('tab', { name: /Layers/ }).click();
-	const blend = page.getByRole('button', { name: 'Blend', exact: true });
+	const blend = page.getByRole('button', { name: /^Blend: / });
 	await expect(blend).toHaveText('Normal');
 	await blend.click();
 	const list = page.getByRole('listbox', { name: 'Blend' });

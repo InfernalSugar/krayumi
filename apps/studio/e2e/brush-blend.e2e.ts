@@ -46,7 +46,7 @@ for (const mode of ['normal', 'multiply'] as const)
 		await page.getByRole('radio', { name: 'Colour #e8492f' }).click();
 		await line(page, [0.2, 0.4], [0.8, 0.4]);
 		await expect(undo).toBeEnabled();
-		const modeMenu = page.getByRole('button', { name: 'Mode', exact: true });
+		const modeMenu = page.getByRole('button', { name: /^Mode: / });
 		await expect(modeMenu).toBeVisible();
 		await modeMenu.click();
 		await page
@@ -63,7 +63,7 @@ for (const mode of ['normal', 'multiply'] as const)
 test('the Mode menu is the brush’s: not shown for the eraser', async ({ page }) => {
 	await stubTauri(page);
 	await ready(page);
-	const modeMenu = page.getByRole('button', { name: 'Mode', exact: true });
+	const modeMenu = page.getByRole('button', { name: /^Mode: / });
 	await expect(modeMenu).toBeVisible();
 	await page.getByRole('button', { name: /^Eraser \(/ }).click();
 	await expect(modeMenu).toBeHidden();
