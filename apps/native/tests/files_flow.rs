@@ -49,6 +49,7 @@ fn open_save_as_and_cancel_through_the_dialog() {
         text: None,
         lines: false,
         fill: None,
+        smart: None,
     });
     let mut px = vec![0u8; 640 * 360 * 4];
     for y in 100..120 {

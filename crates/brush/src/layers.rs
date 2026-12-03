@@ -422,6 +422,9 @@ pub struct LayerProps {
     /// a fill layer: the app's description of its fill (see [`crate::fill`]), kept as
     /// given; empty for other layers. Painting on its colour clears it, as for text.
     pub fill: String,
+    /// a smart layer: the pixels it was made from and how they're placed (see
+    /// [`crate::smart`]); painting on its colour clears it, as for text
+    pub smart: Option<crate::smart::SmartRef>,
 }
 
 impl LayerProps {
@@ -441,6 +444,7 @@ impl LayerProps {
             text: String::new(),
             lines: false,
             fill: String::new(),
+            smart: None,
         }
     }
 }

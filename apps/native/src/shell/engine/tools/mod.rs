@@ -1249,11 +1249,35 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 super::frames::sync(e, s);
             }
         }
+        // the active layer keeps its pixels as they are now, so transforms of all of it are
+        // drawn from them (not blurred again each time); a smart layer is static (one
+        // drawing all cut long), so an animated layer can't be one
+        "Layer: make smart" => {
+            text_commit(e, s);
+            xf_commit(e, s);
+            let i = s.active_layer;
+            let drawings = s.sheet.tracks.get(i).map_or(0, |t| t.drawings().len());
+            if drawings > 1 {
+                s.project.note = "A smart layer holds one drawing: this layer has several.".into();
+            } else if e.painter.make_smart(e.painter.active_layer()) {
+                if let Some(l) = s.layers.get_mut(i) {
+                    l.kind = 'S';
+                }
+                super::frames::sync(e, s);
+                super::frames::history::record(e, s, true);
+                s.project.note = "Smart layer: transforms of all of it stay sharp.".into();
+            } else {
+                s.project.note = "This layer can't be made a smart layer.".into();
+            }
+        }
         // the active text or line layer becomes plain pixels (one undo step)
         "Layer: to pixels" => {
             text_commit(e, s);
             let id = e.painter.active_layer();
-            if !e.painter.rasterize_text(id) && !e.painter.rasterize_fill(id) {
+            if !e.painter.rasterize_text(id)
+                && !e.painter.rasterize_fill(id)
+                && !e.painter.rasterize_smart(id)
+            {
                 e.painter.rasterize_lines(id);
             }
             s.tooling.line_sel = None;

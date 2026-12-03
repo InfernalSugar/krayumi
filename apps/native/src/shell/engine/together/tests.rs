@@ -600,6 +600,7 @@ fn a_host_sends_its_projects_sound_files() {
         text: None,
         lines: false,
         fill: None,
+        smart: None,
     });
     let wav: Vec<u8> = (0..4000u32).map(|i| (i % 251) as u8).collect();
     let file = p.put_audio(&wav, "wav").unwrap();

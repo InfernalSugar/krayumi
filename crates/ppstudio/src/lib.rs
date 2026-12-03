@@ -181,6 +181,21 @@ pub struct Layer {
     /// drawings hold the fill's pixels too, so a reader that doesn't know fills shows them
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<String>,
+    /// a smart layer: the pixels it was made from and how they're placed now; its
+    /// drawing holds them placed, so a reader that doesn't know smart layers shows that
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart: Option<Smart>,
+}
+
+/// A smart layer's source ([`Layer::smart`]): the layer's pixels when it became smart,
+/// and the projective matrix that places them now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Smart {
+    /// the source's tiles (RGBA16, 32 768 bytes each)
+    pub tiles: Vec<TileRef>,
+    /// row-major 3×3: canvas (x, y) of the source → (m0 x + m1 y + m2, m3 x + m4 y + m5) /
+    /// (m6 x + m7 y + m8)
+    pub matrix: [f32; 9],
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1139,6 +1154,18 @@ impl Project {
                 }
             }
         }
+        for l in &m.layers {
+            if let Some(sm) = &l.smart {
+                if !sm.matrix.iter().all(|v| v.is_finite()) {
+                    return Err(Error::Invalid(format!("layer {}'s smart matrix", l.id)));
+                }
+                for r in &sm.tiles {
+                    if !self.tiles.contains_key(&r.hash) {
+                        return Err(Error::Invalid(format!("missing tile {}", r.hash)));
+                    }
+                }
+            }
+        }
         for d in m.drawings.values() {
             let refs = d.tiles.iter().chain(d.mask.iter().flatten());
             for r in refs {
@@ -1174,6 +1201,13 @@ impl Project {
             .values()
             .flat_map(|d| d.tiles.iter().chain(d.mask.iter().flatten()))
             .chain(self.manifest.layer_masks.values().flatten())
+            .chain(
+                self.manifest
+                    .layers
+                    .iter()
+                    .filter_map(|l| l.smart.as_ref())
+                    .flat_map(|s| &s.tiles),
+            )
             .map(|r| &r.hash)
             .collect();
         used.sort();
@@ -1489,6 +1523,7 @@ mod tests {
             text: None,
             lines: false,
             fill: None,
+            smart: None,
         }
     }
 

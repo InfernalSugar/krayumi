@@ -784,6 +784,24 @@ fn restore_layers<R: Read + Seek + Clone>(
         if let Some(fill) = &l.fill {
             e.painter.set_fill_silent(t.layer, fill);
         }
+        if let Some(sm) = &l.smart {
+            // (a tile that can't be read: the layer stays plain, showing its pixels)
+            let mut tiles = o.tiles();
+            let src: Option<Vec<_>> = sm
+                .tiles
+                .iter()
+                .map(|r| {
+                    let b = tiles.tile(&r.hash).ok()?;
+                    Some((
+                        (r.x as i32, r.y as i32),
+                        brush::DecodedTile::from_bytes(&b)?,
+                    ))
+                })
+                .collect();
+            if let Some(src) = src {
+                e.painter.set_smart_silent(t.layer, src, sm.matrix);
+            }
+        }
     }
     // groups, bottom first
     let mut made: HashMap<u32, u32> = HashMap::new();

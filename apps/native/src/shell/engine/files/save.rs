@@ -121,12 +121,38 @@ fn new_layer(id: u32) -> Layer {
         text: None,
         lines: false,
         fill: None,
+        smart: None,
     }
 }
 
 /// A layer's mask as the file keeps it (64 × 64 grey tiles, 255 = shown, all-shown tiles
 /// left out), as the current app reads it from the engine (`maskThumbnail` at full size);
 /// None without a mask. Tiles new to the file go into `p`.
+/// A smart layer's source as the file keeps it: its tiles (the painter's own pixels, 15-bit
+/// little-endian, as RGBA16 tiles are sized), and its matrix.
+fn smart_refs(sm: &brush::smart::Smart, p: &mut Project) -> ppstudio::Smart {
+    let mut tiles: Vec<TileRef> = sm
+        .tiles()
+        // (the file's tiles start at the canvas' corner)
+        .filter(|((x, y), _)| *x >= 0 && *y >= 0)
+        .map(|((x, y), t)| {
+            let bytes = t.to_bytes();
+            let hash = ppstudio::tile_hash(&bytes);
+            p.tiles.entry(hash.clone()).or_insert(bytes);
+            TileRef {
+                x: x as u32,
+                y: y as u32,
+                hash,
+            }
+        })
+        .collect();
+    tiles.sort_by_key(|r| (r.y, r.x));
+    ppstudio::Smart {
+        tiles,
+        matrix: sm.m,
+    }
+}
+
 fn mask_refs(
     painter: &brush::Painter,
     id: u32,
@@ -272,6 +298,7 @@ pub fn project(
             l.text = (!pl.props.text.is_empty()).then(|| pl.props.text.clone());
             l.lines = pl.props.lines;
             l.fill = (!pl.props.fill.is_empty()).then(|| pl.props.fill.clone());
+            l.smart = pl.props.smart.as_ref().map(|sm| smart_refs(&sm.0, &mut p));
             l
         })
         .collect();

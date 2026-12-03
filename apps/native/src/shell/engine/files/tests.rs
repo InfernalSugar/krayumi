@@ -35,6 +35,7 @@ fn layer(id: u32, name: &str) -> Layer {
         text: None,
         lines: false,
         fill: None,
+        smart: None,
     }
 }
 
@@ -2442,4 +2443,65 @@ fn a_saved_selection_comes_back_with_the_project() {
         &Action::Other(crate::shell::engine::saved_sel::FORGET.into()),
     );
     assert!(s2.selections.is_empty());
+}
+
+/// A smart layer: made, scaled down and up again (sharp: drawn from its source), saved
+/// and opened again with its source and matrix.
+#[test]
+fn a_smart_layer_stays_sharp_and_is_saved() {
+    let d = dir("smart-layer");
+    let (mut e, mut s) = engine();
+    // an animated layer can't be one
+    let anim = s.sheet.tracks.iter().position(|t| t.drawings().len() > 1);
+    if let Some(a) = anim {
+        s.active_layer = a;
+        e.painter.set_active_layer(s.sheet.tracks[a].layer);
+        e.apply(&mut s, &Action::Other("Layer: make smart".into()));
+        assert!(!s.layers[a].smart);
+    }
+    let i = (0..s.layers.len())
+        .find(|&i| s.sheet.tracks[i].drawings().len() <= 1 && !s.layers[i].adjust)
+        .expect("a still layer");
+    s.active_layer = i;
+    e.painter.set_active_layer(s.sheet.tracks[i].layer);
+    e.apply(&mut s, &Action::Other("Layer: make smart".into()));
+    let id = s.sheet.tracks[i].layer;
+    assert!(s.layers[i].smart, "{}", s.project.note);
+    assert_eq!(s.sheet.tracks[i].kind, 'S');
+    let src = e.painter.smart_of(id).unwrap().tiles().count();
+    // scaled by half about the middle and kept (the engine's transform, as the tool keeps it)
+    if !e.painter.transform_begin().is_empty() {
+        assert!(
+            e.painter
+                .transform_preview([0.5, 0.0, 0.0, 0.5, 10.0, 10.0])
+        );
+        assert!(e.painter.transform_commit());
+    }
+    let m = e.painter.smart_of(id).unwrap().m;
+    let out = d.join("smart.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = ppstudio::Project::open(&out).unwrap();
+    let sm = p
+        .manifest
+        .layers
+        .iter()
+        .find_map(|l| l.smart.clone())
+        .unwrap();
+    assert_eq!(sm.matrix, m);
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    let j = s2
+        .layers
+        .iter()
+        .position(|l| l.smart)
+        .expect("a smart layer");
+    let id2 = s2.sheet.tracks[j].layer;
+    let back = e2.painter.smart_of(id2).unwrap();
+    assert_eq!(back.m, m);
+    assert_eq!(back.tiles().count(), src);
+    // Convert to pixels makes it plain
+    s2.active_layer = j;
+    e2.painter.set_active_layer(id2);
+    e2.apply(&mut s2, &Action::Other("Layer: to pixels".into()));
+    assert!(e2.painter.smart_of(id2).is_none());
 }

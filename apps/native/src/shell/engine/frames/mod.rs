@@ -569,6 +569,7 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
             text: !pl.props.text.is_empty(),
             lines: pl.props.lines,
             fill: !pl.props.fill.is_empty(),
+            smart: pl.props.smart.is_some(),
         });
         tracks.push(t);
     }
