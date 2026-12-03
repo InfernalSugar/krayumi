@@ -3,6 +3,7 @@
  * own controls (no heading), so a page or a pop-up can lay them out as it likes.
  */
 import type { Component } from 'svelte';
+import Animation from './Animation.svelte';
 import Brushes from './Brushes.svelte';
 import Canvas from './Canvas.svelte';
 import Cursor from './Cursor.svelte';
@@ -17,6 +18,7 @@ export const PREFERENCE_GROUPS: { id: string; title: string; body: Component }[]
 	{ id: 'interface', title: 'Interface', body: Interface },
 	{ id: 'cursor', title: 'Cursor', body: Cursor },
 	{ id: 'brushes', title: 'Brushes', body: Brushes },
+	{ id: 'animation', title: 'Animation', body: Animation },
 	{ id: 'canvas', title: 'Canvas and zoom', body: Canvas },
 	{ id: 'selection', title: 'Selection', body: Selection },
 	{ id: 'guides', title: 'Guides and new projects', body: Guides },

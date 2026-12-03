@@ -7,6 +7,7 @@
 		| 'together'
 		| 'cursor'
 		| 'brushes'
+		| 'animation'
 		| 'canvas'
 		| 'selection'
 		| 'guides'

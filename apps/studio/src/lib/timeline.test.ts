@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+	clearKey,
+	extendFrame,
+	insertKey,
+	moveExposures,
 	addCut,
 	addScene,
 	cameraOf,
@@ -439,5 +443,64 @@ describe('a layer timed as another (to trace it)', () => {
 		t.scenes[0].cuts[1].tracks[1] = [];
 		followTiming(t, 1, 5, counter());
 		expect(t.scenes[0].cuts[1].tracks[5]).toEqual([]);
+	});
+});
+
+describe('keys and frames (F5, F6, F7)', () => {
+	const copy = (d: number) => (d ? d + 100 : 0);
+	it('F6 splits the drawing held here into a new key', () => {
+		const t = [{ drawing: 1, length: 4 }];
+		expect(insertKey(t, 2, copy)).toBe(2);
+		expect(t).toEqual([
+			{ drawing: 1, length: 2 },
+			{ drawing: 101, length: 2 }
+		]);
+		// on a key: the next frame
+		expect(insertKey(t, 2, copy)).toBe(3);
+		expect(t).toEqual([
+			{ drawing: 1, length: 2 },
+			{ drawing: 101, length: 1 },
+			{ drawing: 201, length: 1 }
+		]);
+	});
+	it('F6 past the end holds the last drawing up to it', () => {
+		const t = [{ drawing: 1, length: 2 }];
+		expect(insertKey(t, 5, copy)).toBe(5);
+		expect(t).toEqual([
+			{ drawing: 1, length: 5 },
+			{ drawing: 101, length: 1 }
+		]);
+		const empty: { drawing: number; length: number }[] = [];
+		expect(insertKey(empty, 3, () => 7)).toBe(3);
+		expect(empty).toEqual([
+			{ drawing: 0, length: 3 },
+			{ drawing: 7, length: 1 }
+		]);
+	});
+	it('F5 holds one frame longer, reaching past the end', () => {
+		const t = [
+			{ drawing: 1, length: 2 },
+			{ drawing: 2, length: 1 }
+		];
+		extendFrame(t, 0);
+		expect(t[0].length).toBe(3);
+		extendFrame(t, 6);
+		expect(t[1].length).toBe(4);
+	});
+	it('Shift+F6 lets the drawing before hold over the key', () => {
+		const t = [
+			{ drawing: 1, length: 2 },
+			{ drawing: 2, length: 3 }
+		];
+		expect(clearKey(t, 3)).toBe(false);
+		expect(clearKey(t, 2)).toBe(true);
+		expect(t).toEqual([{ drawing: 1, length: 5 }]);
+	});
+	it('moves several exposures together, in order', () => {
+		const t = [1, 2, 3, 4, 5].map((drawing) => ({ drawing, length: 1 }));
+		expect(moveExposures(t, [3, 1], 0)).toEqual([0, 1]);
+		expect(t.map((e) => e.drawing)).toEqual([2, 4, 1, 3, 5]);
+		expect(moveExposures(t, [0, 1], 3)).toEqual([3, 4]);
+		expect(t.map((e) => e.drawing)).toEqual([1, 3, 5, 2, 4]);
 	});
 });

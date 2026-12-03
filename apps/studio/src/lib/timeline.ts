@@ -363,6 +363,80 @@ export function moveExposure(t: Track, from: number, to: number) {
 	merge(t);
 }
 
+/**
+ * Move several exposures (`indices`, any order) together, keeping their order, so the first
+ * of them lands at `to` (an index among the exposures left once they're taken out). Returns
+ * their indices after.
+ */
+export function moveExposures(t: Track, indices: number[], to: number): number[] {
+	const picked = [...new Set(indices)].filter((i) => t[i]).sort((a, b) => a - b);
+	if (!picked.length) return [];
+	const moving = picked.map((i) => t[i]);
+	for (const i of [...picked].reverse()) t.splice(i, 1);
+	const at = Math.max(0, Math.min(to, t.length));
+	t.splice(at, 0, ...moving);
+	merge(t);
+	return moving.map((e) => t.indexOf(e)).filter((i) => i >= 0);
+}
+
+/**
+ * A new key at `frame` (F6, F7): the exposure there is split, its second part showing the
+ * drawing `make` gives (made from the one held there; 0 for none). On a key already, it
+ * goes in on the next frame; past the end, the last drawing is held up to it. Returns the
+ * frame the new key starts on.
+ */
+export function insertKey(t: Track, frame: number, make: (from: number) => number): number {
+	const end = t.reduce((n, e) => n + e.length, 0);
+	if (frame >= end) {
+		const last = t.at(-1);
+		if (last && frame > end) last.length = Math.min(HOLD_MAX, last.length + frame - end);
+		else if (!last && frame > 0) t.push({ drawing: 0, length: frame });
+		t.push({ drawing: make(last?.drawing ?? 0), length: 1 });
+		return t.reduce((n, e) => n + e.length, 0) - 1;
+	}
+	const at = exposureAt(t, frame)!;
+	const e = t[at.index];
+	if (at.start === frame) {
+		// on a key: the next frame
+		if (e.length > 1) {
+			const rest = e.length - 1;
+			e.length = 1;
+			t.splice(at.index + 1, 0, { drawing: make(e.drawing), length: rest });
+		} else t.splice(at.index + 1, 0, { drawing: make(e.drawing), length: 1 });
+		return frame + 1;
+	}
+	const rest = e.length - (frame - at.start);
+	e.length = frame - at.start;
+	t.splice(at.index + 1, 0, { drawing: make(e.drawing), length: rest });
+	return frame;
+}
+
+/** One more frame of what's held at `frame` (F5); past the end, the last drawing reaches it. */
+export function extendFrame(t: Track, frame: number) {
+	const end = t.reduce((n, e) => n + e.length, 0);
+	if (frame < end) return insertFrame(t, frame);
+	const last = t.at(-1);
+	if (last) last.length = Math.min(HOLD_MAX, last.length + frame - end + 1);
+}
+
+/**
+ * The key at `frame` taken away (Shift+F6): the drawing before it holds on over its frames
+ * (the first one: an empty cel). False when there's no key starting here.
+ */
+export function clearKey(t: Track, frame: number): boolean {
+	const at = exposureAt(t, frame);
+	if (!at || at.start !== frame || !t[at.index].drawing) return false;
+	if (at.index === 0) {
+		t[0].drawing = 0;
+		merge(t);
+		return true;
+	}
+	t[at.index - 1].length = Math.min(HOLD_MAX, t[at.index - 1].length + t[at.index].length);
+	t.splice(at.index, 1);
+	merge(t);
+	return true;
+}
+
 /** Hold the frame one frame longer (insert a frame in this track). */
 export function insertFrame(t: Track, frame: number) {
 	const at = exposureAt(t, frame);

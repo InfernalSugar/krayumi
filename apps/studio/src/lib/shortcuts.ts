@@ -46,6 +46,11 @@ export type ActionId =
 	| 'prev-frame'
 	| 'next-frame'
 	| 'new-drawing'
+	| 'insert-key'
+	| 'insert-blank-key'
+	| 'extend-frame'
+	| 'remove-frame'
+	| 'remove-key'
 	| 'add-marker'
 	| 'mark-kind'
 	| 'flip'
@@ -116,6 +121,21 @@ export const ACTIONS: Action[] = [
 	{ id: 'prev-frame', label: 'Previous frame', group: 'Animation', key: ',' },
 	{ id: 'next-frame', label: 'Next frame', group: 'Animation', key: '.' },
 	{ id: 'new-drawing', label: 'New drawing after this one', group: 'Animation', key: 'N' },
+	{
+		id: 'insert-key',
+		label: 'Insert a keyframe (a copy of the drawing)',
+		group: 'Animation',
+		key: 'F6'
+	},
+	{ id: 'insert-blank-key', label: 'Insert a blank keyframe', group: 'Animation', key: 'F7' },
+	{
+		id: 'extend-frame',
+		label: 'Extend the frame (hold one longer)',
+		group: 'Animation',
+		key: 'F5'
+	},
+	{ id: 'remove-frame', label: 'Remove a frame', group: 'Animation', key: 'Shift+F5' },
+	{ id: 'remove-key', label: 'Remove the keyframe', group: 'Animation', key: 'Shift+F6' },
 	{
 		id: 'mark-kind',
 		label: 'Mark the drawing: key, breakdown, in-between',
