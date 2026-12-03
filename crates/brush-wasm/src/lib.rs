@@ -166,7 +166,9 @@ pub fn carry_hints(
 
 /// Motions from six numbers a layer: id, opacity, across, down, size, turn.
 fn motions_of(n: &[f32]) -> Vec<(u32, brush::style::Motion)> {
-    n.chunks_exact(6)
+    n.as_chunks::<6>()
+        .0
+        .iter()
         .map(|c| {
             (
                 c[0] as u32,
