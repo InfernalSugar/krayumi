@@ -196,7 +196,32 @@ pub struct Timeline {
     /// makes and its gap width
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub colorize: BTreeMap<String, Colorize>,
+    /// keyframed layer properties: layer id → its keys (frames within the cut)
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub motion: BTreeMap<String, Vec<MotionKey>>,
 }
+
+/// A key of a layer's keyframed properties (opacity, position, size, turn) at a frame.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MotionKey {
+    /// frame within the cut (0-based)
+    pub frame: u32,
+    /// 0–1
+    pub opacity: f32,
+    /// px across and down
+    pub x: f32,
+    pub y: f32,
+    pub scale: f32,
+    /// degrees, anticlockwise
+    pub angle: f32,
+    /// how it goes to the next key: linear, in, out, inout or hold
+    pub ease: String,
+}
+
+/// The eases a key can have.
+pub const EASES: [&str; 5] = ["linear", "in", "out", "inout", "hold"];
+/// How many keys a layer keeps.
+pub const MOTION_KEYS_MAX: usize = 500;
 
 /// A colorize mask (Krita's): flat colours for a line layer from rough colour hints.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -553,6 +578,7 @@ impl Project {
                     layer_stages: BTreeMap::new(),
                     palettes: Vec::new(),
                     colorize: BTreeMap::new(),
+                    motion: BTreeMap::new(),
                 },
                 drawings: BTreeMap::new(),
                 layer_masks: BTreeMap::new(),
@@ -857,6 +883,22 @@ impl Project {
                 || !STAGES.contains(&stage.as_str())
             {
                 return Err(Error::Invalid(format!("layer stage {layer}: {stage}")));
+            }
+        }
+        for (layer, keys) in &m.timeline.motion {
+            let there = layer
+                .parse::<u32>()
+                .is_ok_and(|id| m.layers.iter().any(|l| l.id == id));
+            let ok = keys.len() <= MOTION_KEYS_MAX
+                && keys.windows(2).all(|w| w[0].frame < w[1].frame)
+                && keys.iter().all(|k| {
+                    EASES.contains(&k.ease.as_str())
+                        && (0.0..=1.0).contains(&k.opacity)
+                        && (0.01..=100.0).contains(&k.scale)
+                        && [k.x, k.y, k.angle].iter().all(|v| v.is_finite())
+                });
+            if !there || !ok {
+                return Err(Error::Invalid(format!("keyframes of layer {layer}")));
             }
         }
         for (hints, c) in &m.timeline.colorize {
@@ -1180,6 +1222,25 @@ impl Project {
         for c in manifest.timeline.colorize.values_mut() {
             c.gap = c.gap.clamp(0.0, COLORIZE_GAP_MAX);
         }
+        // (keyframes too: ones for layers that aren't there go; each key kept in range)
+        manifest.timeline.motion.retain(|layer, keys| {
+            keys.retain(|k| {
+                [k.opacity, k.x, k.y, k.scale, k.angle]
+                    .iter()
+                    .all(|v| v.is_finite())
+            });
+            for k in keys.iter_mut() {
+                k.opacity = k.opacity.clamp(0.0, 1.0);
+                k.scale = k.scale.clamp(0.01, 100.0);
+                if !EASES.contains(&k.ease.as_str()) {
+                    k.ease = "linear".into();
+                }
+            }
+            keys.sort_by_key(|k| k.frame);
+            keys.dedup_by_key(|k| k.frame);
+            keys.truncate(MOTION_KEYS_MAX);
+            layer.parse::<u32>().is_ok_and(|id| layer_ids.contains(&id)) && !keys.is_empty()
+        });
         // (palettes too: colours that aren't #rrggbb go, and anything past the limits)
         let pals = &mut manifest.timeline.palettes;
         pals.truncate(PALETTES_MAX);

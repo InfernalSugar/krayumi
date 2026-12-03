@@ -7,6 +7,7 @@
  * frame at the same moment (i × fps / output fps), as a projector would.
  */
 import { cameraOf, cutLength, showing, type Camera, type Cut, type Timeline } from './timeline';
+import { motionsAt } from './motion';
 
 export type ExportFormat =
 	| 'mp4'
@@ -238,7 +239,8 @@ export function plan(
 		for (let i = 0; i < n; i++) {
 			const frame = c.from + Math.min(frames - 1, Math.floor((i * fps) / outFps));
 			const pairs = showing(cut, layers, frame, tl.statics);
-			const key = JSON.stringify(pairs);
+			// (a frame moved by keys is its own, though its drawings are the same)
+			const key = JSON.stringify([pairs, motionsAt(tl.motion, frame)]);
 			if (last && key === lastKey) last.repeat++;
 			else {
 				last = { source: { scene: c.scene, cut: c.cut, frame }, pairs, repeat: 1 };

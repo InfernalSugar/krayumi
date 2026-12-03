@@ -415,6 +415,13 @@ pub fn open_bytes(
         .filter_map(|(f, st)| Some((*painter_of.get(&f.parse::<u32>().ok()?)?, st.clone())))
         .filter(|(_, st)| ppstudio::STAGES.contains(&st.as_str()))
         .collect();
+    // keyframes, by the painter's ids
+    s.motion = m
+        .timeline
+        .motion
+        .iter()
+        .filter_map(|(l, keys)| Some((*painter_of.get(&l.parse::<u32>().ok()?)?, keys.clone())))
+        .collect();
     // colorize masks, by the painter's ids
     s.colorize = m
         .timeline

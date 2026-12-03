@@ -48,6 +48,7 @@ import {
 	type Timeline,
 	type Track
 } from './timeline';
+import { readKeys, type Key } from './motion';
 
 export const TILE = 64;
 export const TILE_BYTES = TILE * TILE * 4;
@@ -2615,6 +2616,8 @@ export interface SharedTimeline {
 	palettes?: Palette[];
 	/** colorize masks, by their hints layer's lid (older apps send none) */
 	colorize?: Record<string, { lines: string; flats: string; gap: number }>;
+	/** keyframes, by layer's lid (older apps send none) */
+	motion?: Record<string, unknown[]>;
 }
 
 const DID = /^[0-9a-f]{12}:[0-9]{1,12}$/;
@@ -2686,6 +2689,12 @@ export function toShared(
 			Object.entries(tl.colorize ?? {}).flatMap(([h, c]) => {
 				const [lid, lines, flats] = [lidOf(+h), lidOf(c.lines), lidOf(c.flats)];
 				return lid && lines && flats ? [[lid, { lines, flats, gap: c.gap }]] : [];
+			})
+		),
+		motion: Object.fromEntries(
+			Object.entries(tl.motion ?? {}).flatMap(([l, keys]) => {
+				const lid = lidOf(+l);
+				return lid && keys.length ? [[lid, keys]] : [];
 			})
 		)
 	};
@@ -2814,6 +2823,17 @@ export function fromShared(
 	}
 	for (const [h, c] of Object.entries(local.colorize ?? {}))
 		if (!isShared(+h) || !sentMasks) colorize[+h] = c;
+	// keyframes: the session's, and this app's own unshared layers' (all of them, from an app
+	// that sends none)
+	const motion: Record<number, Key[]> = {};
+	const sentKeys = s.motion && typeof s.motion === 'object' ? s.motion : null;
+	for (const [lid, keys] of Object.entries(sentKeys ?? {})) {
+		const id = idOf(lid);
+		const k = readKeys(keys);
+		if (id !== undefined && k.length) motion[id] = k;
+	}
+	for (const [l, keys] of Object.entries(local.motion ?? {}))
+		if (!isShared(+l) || !sentKeys) motion[+l] = keys;
 	return {
 		scenes: scenes.length ? scenes : local.scenes,
 		statics,
@@ -2821,6 +2841,7 @@ export function fromShared(
 		...(Object.keys(kinds).length ? { kinds } : {}),
 		...(Object.keys(stages).length ? { stages } : {}),
 		...(palettes.length ? { palettes } : {}),
-		...(Object.keys(colorize).length ? { colorize } : {})
+		...(Object.keys(colorize).length ? { colorize } : {}),
+		...(Object.keys(motion).length ? { motion } : {})
 	};
 }

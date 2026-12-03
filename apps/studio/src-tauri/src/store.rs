@@ -493,6 +493,7 @@ mod tests {
             layer_stages: Default::default(),
             palettes: vec![],
             colorize: Default::default(),
+            motion: Default::default(),
             timelapse: vec![],
             fonts: vec![],
             references: vec![],

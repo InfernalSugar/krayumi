@@ -432,6 +432,104 @@ pub struct LayerStyle {
     pub inner: Inner,
     /// smart filters, applied to the paint in order before the effects
     pub filters: [Option<SmartFilter>; SMART_FILTERS],
+    /// keyframed motion on this frame (the apps set it from the layer's keys as frames
+    /// show; never saved or shared with the style)
+    pub motion: Option<Motion>,
+}
+
+/// A layer moved, turned, sized and faded as it shows (keyframed properties): about the
+/// canvas's middle, nothing about its paint changed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Motion {
+    /// 0–1
+    pub opacity: f32,
+    /// px across and down
+    pub dx: f32,
+    pub dy: f32,
+    /// 1 = as it is
+    pub scale: f32,
+    /// degrees, anticlockwise (screen y down)
+    pub angle: f32,
+}
+
+impl Motion {
+    pub const NONE: Motion = Motion {
+        opacity: 1.0,
+        dx: 0.0,
+        dy: 0.0,
+        scale: 1.0,
+        angle: 0.0,
+    };
+
+    /// Changes nothing.
+    pub fn is_none(&self) -> bool {
+        (self.opacity - 1.0).abs() < 1e-4
+            && self.dx.abs() < 1e-3
+            && self.dy.abs() < 1e-3
+            && (self.scale - 1.0).abs() < 1e-4
+            && self.angle.abs() < 1e-3
+    }
+}
+
+#[allow(clippy::needless_range_loop)]
+/// The layer's tiles moved as `m` says on a `w`×`h` canvas (each pixel read back through
+/// the motion, between pixels), faded by its opacity.
+pub fn move_tiles(colour: &TileMap, m: &Motion, (w, h): (u32, u32)) -> TileMap {
+    if colour.is_empty() || m.opacity <= 0.0 || m.scale.abs() < 1e-4 {
+        return TileMap::new();
+    }
+    let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
+    let (s, c) = m.angle.to_radians().sin_cos();
+    let k = 1.0 / m.scale;
+    // canvas point → where it comes from: back through the shift, the turn and the size
+    let from = |x: f32, y: f32| -> (f32, f32) {
+        let (ux, uy) = (x - cx - m.dx, y - cy - m.dy);
+        // (screen y down: an anticlockwise turn back is clockwise on screen)
+        let (rx, ry) = (ux * c - uy * s, ux * s + uy * c);
+        (cx + rx * k, cy + ry * k)
+    };
+    let get = |x: i64, y: i64| -> [f32; 4] {
+        let key = (x.div_euclid(TS) as i32, y.div_euclid(TS) as i32);
+        colour.get(&key).map_or([0.0; 4], |t| {
+            t[y.rem_euclid(TS) as usize][x.rem_euclid(TS) as usize].map(|v| v as f32)
+        })
+    };
+    let keys: Vec<(i32, i32)> = (0..h.div_ceil(TILE_SIZE as u32) as i32)
+        .flat_map(|ty| (0..w.div_ceil(TILE_SIZE as u32) as i32).map(move |tx| (tx, ty)))
+        .collect();
+    let op = m.opacity.min(1.0);
+    let one = |&(tx, ty): &(i32, i32)| -> Option<((i32, i32), Box<TilePixels>)> {
+        let mut t = empty_tile();
+        let mut any = false;
+        for py in 0..TILE_SIZE {
+            for px in 0..TILE_SIZE {
+                let (x, y) = (tx as i64 * TS + px as i64, ty as i64 * TS + py as i64);
+                let (sx, sy) = from(x as f32 + 0.5, y as f32 + 0.5);
+                let (fx, fy) = (sx - 0.5, sy - 0.5);
+                let (ix, iy) = (fx.floor(), fy.floor());
+                let (ax, ay) = (fx - ix, fy - iy);
+                let (ix, iy) = (ix as i64, iy as i64);
+                let (a, b) = (get(ix, iy), get(ix + 1, iy));
+                let (cc, d) = (get(ix, iy + 1), get(ix + 1, iy + 1));
+                let mut v = [0u16; 4];
+                for i in 0..4 {
+                    let top = a[i] + (b[i] - a[i]) * ax;
+                    let bot = cc[i] + (d[i] - cc[i]) * ax;
+                    v[i] = ((top + (bot - top) * ay) * op).round().clamp(0.0, 32768.0) as u16;
+                }
+                any |= v[3] > 0;
+                t[py][px] = v;
+            }
+        }
+        any.then_some(((tx, ty), t))
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        keys.par_iter().filter_map(one).collect()
+    }
+    #[cfg(target_arch = "wasm32")]
+    keys.iter().filter_map(one).collect()
 }
 
 impl Default for LayerStyle {
@@ -460,6 +558,7 @@ impl Default for LayerStyle {
             },
             inner: Inner::default(),
             filters: [None; SMART_FILTERS],
+            motion: None,
         }
     }
 }
@@ -478,7 +577,12 @@ const TS: i64 = TILE_SIZE as i64;
 impl LayerStyle {
     /// Any effect on.
     pub fn any(&self) -> bool {
-        self.stroke.on || self.shadow.on || self.glow.on || self.inner.any() || self.filtered()
+        self.stroke.on
+            || self.shadow.on
+            || self.glow.on
+            || self.inner.any()
+            || self.filtered()
+            || self.motion.is_some_and(|m| !m.is_none())
     }
 
     /// Any smart filter on.
@@ -558,6 +662,7 @@ impl LayerStyle {
             },
             inner,
             filters,
+            motion: None,
         })
     }
 
@@ -670,7 +775,8 @@ impl LayerStyle {
     /// How far a change can show, in whole tiles ([`Self::reach`]'s; a smart filter can
     /// carry a change anywhere on the canvas).
     pub fn reach_tiles(&self) -> i32 {
-        if self.filtered() {
+        // (a smart filter or a moved layer: a change can show anywhere)
+        if self.filtered() || self.motion.is_some_and(|m| !m.is_none()) {
             return i32::MAX / 4;
         }
         (self.reach() + TS - 1).div_euclid(TS) as i32
@@ -819,6 +925,26 @@ pub fn render(
 ) -> TileMap {
     if tx0 > tx1 || ty0 > ty1 {
         return TileMap::new();
+    }
+    // moved: the whole layer styled where it is, then moved, then the box's tiles
+    if let Some(m) = style.motion.filter(|m| !m.is_none()) {
+        let still = LayerStyle {
+            motion: None,
+            ..*style
+        };
+        let last = (
+            canvas.0.div_ceil(TILE_SIZE as u32) as i32 - 1,
+            canvas.1.div_ceil(TILE_SIZE as u32) as i32 - 1,
+        );
+        let whole = if still.any() {
+            render(colour, mask, &still, (0, 0, last.0, last.1), canvas)
+        } else {
+            crate::bake(colour, mask)
+        };
+        return move_tiles(&whole, &m, canvas)
+            .into_iter()
+            .filter(|&((x, y), _)| x >= tx0 && x <= tx1 && y >= ty0 && y <= ty1)
+            .collect();
     }
     // the smart filters first, on the whole layer (a filter reads around each pixel)
     let filtered;

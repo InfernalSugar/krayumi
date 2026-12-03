@@ -164,6 +164,24 @@ pub fn carry_hints(
     brush::colorize::carry_hints(lines_a, flats_a, lines_b, w, h, gap)
 }
 
+/// Motions from six numbers a layer: id, opacity, across, down, size, turn.
+fn motions_of(n: &[f32]) -> Vec<(u32, brush::style::Motion)> {
+    n.chunks_exact(6)
+        .map(|c| {
+            (
+                c[0] as u32,
+                brush::style::Motion {
+                    opacity: c[1],
+                    dx: c[2],
+                    dy: c[3],
+                    scale: c[4],
+                    angle: c[5],
+                },
+            )
+        })
+        .collect()
+}
+
 #[wasm_bindgen]
 pub struct PaintCanvas {
     inner: Painter,
@@ -1594,6 +1612,48 @@ impl PaintCanvas {
     #[wasm_bindgen(js_name = renderFrame)]
     pub fn render_frame(&self, pairs: &[u32], shrink: u32, hidden: &[u32]) -> Vec<u8> {
         self.inner.render_frame(pairs, shrink, hidden)
+    }
+
+    /// A frame with layers moved: `motions` is six numbers a layer (its id, opacity, across,
+    /// down, size, turn in degrees). `alpha`: on transparency.
+    #[wasm_bindgen(js_name = renderFrameMoved)]
+    pub fn render_frame_moved(
+        &self,
+        pairs: &[u32],
+        shrink: u32,
+        hidden: &[u32],
+        motions: &[f32],
+        alpha: bool,
+    ) -> Vec<u8> {
+        let m = motions_of(motions);
+        if alpha {
+            self.inner
+                .render_frame_alpha_moved(pairs, shrink, hidden, &m)
+        } else {
+            self.inner.render_frame_moved(pairs, shrink, hidden, &m)
+        }
+    }
+
+    /// Keyframed motion for a layer as it shows now; all at their resting values (opacity 1,
+    /// no move, size 1, no turn) clears it.
+    #[wasm_bindgen(js_name = setLayerMotion)]
+    pub fn set_layer_motion(
+        &mut self,
+        id: u32,
+        opacity: f32,
+        dx: f32,
+        dy: f32,
+        scale: f32,
+        angle: f32,
+    ) -> bool {
+        let m = brush::style::Motion {
+            opacity,
+            dx,
+            dy,
+            scale,
+            angle,
+        };
+        self.inner.set_layer_motion(id, Some(m))
     }
 
     /// Leave these layers out of the view (not an undo step; see `Painter::set_view_hidden`).
