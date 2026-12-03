@@ -3670,6 +3670,13 @@ mod tests {
         }
         h.save("layer-comps");
         assert!(h.s.comps_ui);
+        h.s.dialogs.refine.show();
+        for _ in 0..2 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("refine-edge");
+        assert!(h.s.dialogs.refine.open);
     }
 
     /// Settings › Pen and canvas draws (with the touch screen's settings).

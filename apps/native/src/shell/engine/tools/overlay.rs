@@ -744,6 +744,7 @@ fn selection_menu(f: &mut Frame, card: Rect, s: &mut State) {
         m.item("Feather selection", "");
         m.item("Grow selection", "");
         m.item("Shrink selection", "");
+        m.item(REFINE, "");
         m.item("Select layer contents", "");
         m.item(crate::shell::engine::saved_sel::SAVE, "");
         m.item(QUICK_MASK, "Q");
@@ -754,6 +755,10 @@ fn selection_menu(f: &mut Frame, card: Rect, s: &mut State) {
     });
     if let Some(item) = picked {
         let item = loaded_item(item);
+        if item == REFINE {
+            s.dialogs.refine.show();
+            return;
+        }
         if item == "Transform" {
             s.tool = Tool::Transform;
             s.tooling.memo.transform_asked = true;
@@ -786,6 +791,9 @@ pub fn loaded_item(item: String) -> String {
 
 /// Quick mask's action (Q, and the selection and canvas menus).
 pub const QUICK_MASK: &str = "Quick mask";
+
+/// The selection menu's Refine edge… item (opens its window).
+pub const REFINE: &str = "Refine edge…";
 
 /// The tools' keys (not while a text field has the keyboard); while text is typed on the
 /// canvas, every key types.

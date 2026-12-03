@@ -744,6 +744,7 @@ impl Engine {
         tools::lines_tool::tick(self, s);
         layer_style_tick(self, s);
         fill::tick(self, s);
+        tools::refine_tick(self, s);
         if let Some(c) = self.painted_colour.take() {
             remember_colour(s, c);
         }

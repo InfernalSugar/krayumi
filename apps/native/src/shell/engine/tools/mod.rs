@@ -1857,6 +1857,43 @@ fn select_polygon(e: &mut Engine, s: &mut State, pts: &[(f32, f32)], op: u8) {
     selected(e, s, op);
 }
 
+/// The Refine edge window, each tick: the selection as it was when it opened, refined with
+/// the settings as they are (when they change); put back with Cancel.
+pub fn refine_tick(e: &mut Engine, s: &mut State) {
+    let w = &mut s.dialogs.refine;
+    if w.open {
+        if w.original.is_none() {
+            let m = e.painter.selection_mask();
+            if m.is_empty() {
+                w.open = false;
+                s.project.note = "Select something first.".into();
+                return;
+            }
+            w.original = Some(m);
+        }
+        let now = w.settings();
+        if w.shown == Some(now) {
+            return;
+        }
+        w.shown = Some(now);
+        if let Some(o) = &w.original {
+            e.painter.restore_selection(o);
+        }
+        let [smooth, shift, feather, contrast] = now;
+        e.painter.refine_selection(smooth, shift, feather, contrast);
+        refresh_selection(e, s);
+        return;
+    }
+    let Some(o) = w.original.take() else {
+        return;
+    };
+    if std::mem::take(&mut w.cancelled) {
+        e.painter.restore_selection(&o);
+    }
+    w.shown = None;
+    refresh_selection(e, s);
+}
+
 /// A freehand lasso point, snapped to the nearest clear edge when the lasso is magnetic
 /// (within 12 screen px).
 fn magnetic(e: &Engine, s: &State, at: (f32, f32)) -> (f32, f32) {

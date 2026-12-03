@@ -312,6 +312,7 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
         "Feather selection",
         "Grow selection",
         "Shrink selection",
+        "Refine edge…",
         "Select layer contents",
         "Save selection",
         "Quick mask",

@@ -71,6 +71,60 @@ impl Painter {
         true
     }
 
+    /// Refine the selection's edge (Photoshop's Select and Mask, Krita's Refine): `smooth`
+    /// (px) rounds off jagged edges and small bumps, `shift` (px) moves the edge out (or
+    /// in, negative), `feather` (px) softens it and `contrast` (0–1) makes a soft edge
+    /// harder, in that order. False if there's no selection or nothing is left (then
+    /// there's none).
+    pub fn refine_selection(
+        &mut self,
+        smooth: f32,
+        shift: f32,
+        feather: f32,
+        contrast: f32,
+    ) -> bool {
+        if self.selection.is_none() {
+            return false;
+        }
+        let (w, h) = (self.width as usize, self.height as usize);
+        if smooth >= 1.0 {
+            let sel = self.selection.take().unwrap_or_default();
+            let r = (smooth / 3.0).round().max(1.0) as usize;
+            let mut v: Vec<f32> = sel.iter().map(|&b| b as f32).collect();
+            let mut tmp = vec![0f32; w * h];
+            for _ in 0..3 {
+                crate::box_blur_line(&v, &mut tmp, w, h, r, true);
+                crate::box_blur_line(&tmp, &mut v, w, h, r, false);
+            }
+            // back to an edge where it was half covered, half a pixel soft
+            let out: Vec<u8> = v
+                .iter()
+                .map(|&x| (((x / 255.0 - 0.5) * 2.0 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8)
+                .collect();
+            self.selection = out.iter().any(|&b| b > 0).then_some(out);
+        }
+        let px = shift.round() as i32;
+        if px != 0 && !self.grow_selection(px) {
+            return false;
+        }
+        if feather >= 1.0 && self.selection.is_some() {
+            self.feather_selection(feather);
+        }
+        if contrast > 0.0
+            && let Some(sel) = self.selection.as_mut()
+        {
+            let k = 1.0 / (1.0 - contrast.clamp(0.0, 1.0) * 0.98);
+            for b in sel.iter_mut() {
+                let v = ((*b as f32 / 255.0 - 0.5) * k + 0.5).clamp(0.0, 1.0);
+                *b = (v * 255.0).round() as u8;
+            }
+            if sel.iter().all(|&b| b == 0) {
+                self.selection = None;
+            }
+        }
+        self.selection.is_some()
+    }
+
     /// Select every pixel of colour `rgb` (sRGB), give or take `tolerance` (0–1,
     /// per channel), wherever it is: on the active layer (soft by its
     /// see-through edges) or in what you see (`all_layers`). Combined by `op`.
@@ -259,5 +313,64 @@ mod tests {
         assert_eq!(m[0], 255);
         assert_eq!(m[5 * 60 + 5], 0);
         assert!(!p.select_layer(999, 0));
+    }
+}
+
+#[cfg(test)]
+mod refine_tests {
+    use crate::Painter;
+
+    /// A 60×60 square with a jagged (one-pixel staircase) right edge on a 100×100 canvas.
+    fn square() -> Painter {
+        let mut p = Painter::new(100, 100);
+        let mut m = vec![0u8; 100 * 100];
+        for y in 20..80 {
+            let jag = if y % 2 == 0 { 81 } else { 79 };
+            for x in 20..jag {
+                m[y * 100 + x] = 255;
+            }
+        }
+        p.restore_selection(&m);
+        p
+    }
+
+    fn at(p: &Painter, x: usize, y: usize) -> u8 {
+        p.selection_mask()[y * 100 + x]
+    }
+
+    #[test]
+    fn smoothing_rounds_off_the_jags() {
+        let mut p = square();
+        assert_ne!(at(&p, 80, 20), at(&p, 80, 21));
+        assert!(p.refine_selection(4.0, 0.0, 0.0, 0.0));
+        let (a, b) = (at(&p, 79, 40) as i32, at(&p, 79, 41) as i32);
+        assert!((a - b).abs() < 60, "neighbouring rows alike: {a} {b}");
+        assert_eq!(at(&p, 50, 50), 255);
+        assert_eq!(at(&p, 5, 5), 0);
+    }
+
+    #[test]
+    fn shift_moves_the_edge_and_contrast_hardens_a_feather() {
+        let mut p = square();
+        assert!(p.refine_selection(0.0, 5.0, 0.0, 0.0));
+        assert!(at(&p, 16, 50) > 200, "grown by 5");
+        let mut p = square();
+        assert!(p.refine_selection(0.0, -5.0, 0.0, 0.0));
+        assert_eq!(at(&p, 22, 50), 0, "shrunk by 5");
+        let mut p = square();
+        assert!(p.refine_selection(0.0, 0.0, 12.0, 0.0));
+        let soft = at(&p, 22, 50);
+        assert!(soft > 20 && soft < 235, "feathered: {soft}");
+        let mut q = square();
+        assert!(q.refine_selection(0.0, 0.0, 12.0, 0.9));
+        let hard = at(&q, 22, 50);
+        assert!(
+            hard.abs_diff(128) > soft.abs_diff(128),
+            "harder: {hard} vs {soft}"
+        );
+        // shrunk away: none
+        let mut p = square();
+        assert!(!p.refine_selection(0.0, -40.0, 0.0, 0.0));
+        assert!(!p.has_selection());
     }
 }
