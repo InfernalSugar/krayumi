@@ -4551,6 +4551,43 @@
 			{ label: 'Choose the tools…', run: () => (workspacesOpen = true) }
 		]);
 	}
+	/** Right-click a layer in the Layers panel. */
+	function layerPanelMenu(e: MouseEvent, id: number) {
+		const l = status?.layers.find((x) => x.id === id);
+		const c = panelControls;
+		if (!l || !c) return;
+		c.selectLayer(id);
+		openMenu(e, 'Layer', [
+			{ head: l.name },
+			{
+				label: 'Reference: colour inside its lines',
+				checked: toolOpts.insideReference === id,
+				run: () => toolOpts.toggleReference(id)
+			},
+			{ sep: true },
+			{
+				label: 'Alpha lock',
+				checked: l.alphaLock,
+				run: () => c.setLayer(id, { alphaLock: !l.alphaLock })
+			},
+			{
+				label: 'Clipping mask',
+				checked: l.clip,
+				run: () => c.setLayer(id, { clip: !l.clip })
+			},
+			{ sep: true },
+			{
+				label: l.visible ? 'Hide layer' : 'Show layer',
+				run: () => c.setLayer(id, { visible: !l.visible })
+			},
+			{
+				label: l.locked ? 'Unlock layer' : 'Lock layer',
+				run: () => c.setLayer(id, { locked: !l.locked })
+			},
+			{ label: 'Duplicate layer', run: () => c.duplicateLayer(id) }
+		]);
+	}
+
 	/** Right-click a brush in the Brushes panel. */
 	function brushMenu(e: MouseEvent, b: BrushMenuTarget) {
 		openMenu(e, 'Brush', [
@@ -5492,6 +5529,8 @@
 						fillTolerance={toolOpts.fillTolerance}
 						fillAllLayers={toolOpts.fillAllLayers}
 						fillReference={toolOpts.fillReference}
+						paintInside={toolOpts.insideReference}
+						fillGap={toolOpts.fillGap}
 						fillAlso={fillTones}
 						distort={toolOpts.distort}
 						warp={toolOpts.warp}
@@ -5659,6 +5698,8 @@
 					onmark={markKind}
 					onkind={setMark}
 					onlayerset={(id, patch) => panelControls?.setLayer(id, patch)}
+					reference={toolOpts.insideReference}
+					onreference={(id) => toolOpts.toggleReference(id)}
 					layout={settings.uiLayout}
 					onplay={togglePlay}
 					onrange={setRange}
@@ -5699,6 +5740,8 @@
 					ontrace={(id, st) => void traceLayer(id, st)}
 					onmotion={(id) => (motionLayer = id)}
 					keyed={(id) => !!timeline.motion?.[id]?.length}
+					reference={toolOpts.insideReference}
+					onlayermenu={layerPanelMenu}
 					aspect={canvasSize.width / canvasSize.height}
 					onadjustment={(id) => toolOpts.adjustmentLayer(id)}
 					ontext={(id) => {

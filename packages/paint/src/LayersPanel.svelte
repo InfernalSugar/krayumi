@@ -78,7 +78,9 @@
 		traceStagesOf,
 		ontrace,
 		onmotion,
-		keyed
+		keyed,
+		reference = 0,
+		onlayermenu
 	}: {
 		status: CanvasStatus;
 		controls: LayerControls | undefined;
@@ -105,6 +107,10 @@
 		onmotion?: (id: number) => void;
 		/** whether a layer has motion keys */
 		keyed?: (id: number) => boolean;
+		/** the reference layer (colouring stays inside its lines; 0 = none) */
+		reference?: number;
+		/** right-click a layer: its menu */
+		onlayermenu?: (e: MouseEvent, id: number) => void;
 	} = $props();
 	let traceOpen = $state(false);
 	const stageInfo = (id: number) => {
@@ -1182,6 +1188,12 @@
 					class:lifted={dragging === l.id}
 					data-layer-row={i}
 					onpointerdown={(e) => rowDown(e, l.id)}
+					oncontextmenu={onlayermenu
+						? (e) => {
+								e.preventDefault();
+								onlayermenu(e, l.id);
+							}
+						: undefined}
 				>
 					<button
 						type="button"
@@ -1327,6 +1339,14 @@
 						>
 							T
 						</button>
+					{/if}
+					{#if l.id === reference}
+						<span
+							class="ref-badge"
+							title="Reference: colouring on other layers stays inside its lines"
+							aria-label="Reference layer"
+							role="img">Ref</span
+						>
 					{/if}
 					{#if l.locked || l.alphaLock}
 						<span class="badge" title={l.locked ? 'Locked' : 'Alpha locked'}>
@@ -1673,6 +1693,16 @@
 	}
 	li.clipped {
 		padding-left: 18px;
+	}
+	.ref-badge {
+		flex: none;
+		padding: 0 5px;
+		border-radius: 6px;
+		font-size: 10px;
+		font-weight: 600;
+		line-height: 16px;
+		color: var(--pp-accent-strong);
+		background: color-mix(in srgb, var(--pp-accent) 18%, transparent);
 	}
 	.clip-mark {
 		flex: none;

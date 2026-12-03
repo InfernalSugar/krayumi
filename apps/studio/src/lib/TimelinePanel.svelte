@@ -113,7 +113,9 @@
 		onedit,
 		layout = 'classic',
 		onkind,
-		onlayerset
+		onlayerset,
+		reference = 0,
+		onreference
 	}: {
 		timeline: Timeline;
 		scene?: number;
@@ -189,6 +191,10 @@
 		onkind?: (kind: DrawingKind | null) => void;
 		/** show / hide or lock / unlock a layer */
 		onlayerset?: (id: number, patch: { visible?: boolean; locked?: boolean }) => void;
+		/** the reference layer (colouring stays inside its lines; 0 = none) */
+		reference?: number;
+		/** make a layer the reference, or stop */
+		onreference?: (id: number) => void;
 	} = $props();
 
 	/** px per frame (the new layout's zoom slider changes it) */
@@ -999,6 +1005,15 @@
 				{
 					label: l.locked ? 'Unlock layer' : 'Lock layer',
 					run: () => onlayerset(l.id, { locked: !l.locked })
+				},
+				{ sep: true }
+			);
+		if (onreference)
+			items.push(
+				{
+					label: 'Reference: colour inside its lines',
+					checked: reference === l.id,
+					run: () => onreference(l.id)
 				},
 				{ sep: true }
 			);
