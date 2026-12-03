@@ -1967,7 +1967,9 @@ test('stages: colour layers set up for the lines go in their stages', async ({ p
 	// top to bottom: tone lines over the lines, highlight over shadow over colour under them
 	const rows = await page
 		.getByRole('list', { name: 'Layers, top to bottom' })
-		.getByTitle('Select · double-click to rename')
+		.getByTitle(
+			'Select · Ctrl+click: pick more layers · Shift+click: a range · double-click to rename'
+		)
 		.allInnerTexts();
 	expect(rows.map((r) => r.split('\n')[0].trim())).toEqual([
 		'Tone lines (Layer 1)',
@@ -1991,7 +1993,11 @@ test('tone lines: shadow and highlight fills stop at them, flats fill the whole 
 	const tl = page.getByRole('region', { name: 'Timeline' });
 	const k = await strokeKit(page);
 	const pick = (name: string) =>
-		layerRow(page, name).getByTitle('Select · double-click to rename').click();
+		layerRow(page, name)
+			.getByTitle(
+				'Select · Ctrl+click: pick more layers · Shift+click: a range · double-click to rename'
+			)
+			.click();
 	const px = (x: number, y: number) =>
 		canvas(page).evaluate(
 			(el: HTMLCanvasElement, [x, y]) => [
