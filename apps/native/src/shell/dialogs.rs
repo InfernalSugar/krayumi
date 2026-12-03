@@ -575,6 +575,15 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     );
     kit::setting(
         f,
+        "New drawing follows the hold",
+        "N makes a drawing as long as the one before (off: one frame)",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/new-follows-hold", r, &mut st.new_follows_hold);
+        },
+    );
+    kit::setting(
+        f,
         "Sound when stepping",
         "Plays a snippet per frame",
         ROW,

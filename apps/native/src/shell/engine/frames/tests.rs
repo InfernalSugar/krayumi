@@ -128,6 +128,8 @@ fn a_stroke_shows_on_its_drawings_frames_only() {
 #[test]
 fn a_new_drawing_goes_after_the_current_one_and_holds() {
     let (mut e, mut s) = plain();
+    // (Settings: a new drawing follows the hold)
+    s.settings.new_follows_hold = true;
     // frame 15: Clean's drawing 3 (frames 13–18)
     go(&mut e, &mut s, 14);
     assert!(apply(&mut e, &mut s, &Action::NewDrawing));
@@ -173,6 +175,7 @@ fn a_new_drawing_goes_after_the_current_one_and_holds() {
 #[test]
 fn a_new_drawing_inside_a_hold_follows_the_web_app() {
     let (mut e, mut s) = plain();
+    s.settings.new_follows_hold = true;
     go(&mut e, &mut s, 2); // frame 3, in drawing 1's six frames
     assert!(apply(&mut e, &mut s, &Action::NewDrawing));
     let t = &s.sheet.tracks[0];
@@ -1408,4 +1411,53 @@ fn colours_convert_every_frame_the_colour_and_undo_in_one_step() {
     assert_eq!(e.space(), Space::DisplayP3);
     let same: [u8; 3] = own(&mut e, &s)[i0 * 4..i0 * 4 + 3].try_into().unwrap();
     assert_eq!(same, back0);
+}
+
+/// F6 a keyframe (a copy of the drawing held there, its lines with it), F7 a blank one,
+/// Shift+F6 the key away again, F5 and Shift+F5 a frame more and less.
+#[test]
+fn keyframes_and_frames_by_the_function_keys() {
+    let (mut e, mut s) = plain();
+    // frame 3: Clean's drawing 1 (frames 1–6), with a line on it
+    go(&mut e, &mut s, 2);
+    stroke(&mut e, &mut s, 30.0);
+    let n = ink(&shown(&mut e, &s), 20, 40);
+    assert!(n > 100);
+    op(&mut e, &mut s, ops::INSERT_KEY);
+    assert_eq!(s.frame, 2, "the key starts here");
+    let t = &s.sheet.tracks[0];
+    assert_eq!((t.cels[0].hold, t.cels[1].hold), (2, 4));
+    let copy = t.cels[1].drawing;
+    assert_ne!(copy, t.cels[0].drawing, "its own drawing");
+    assert_eq!(ink(&shown(&mut e, &s), 20, 40), n, "a copy, with the line");
+    // F7 on that key: a blank key on the next frame
+    op(&mut e, &mut s, ops::INSERT_BLANK_KEY);
+    assert_eq!(s.frame, 3);
+    assert_eq!(ink(&shown(&mut e, &s), 20, 40), 0, "blank");
+    // Shift+F6: gone, the copy holds over it
+    op(&mut e, &mut s, ops::CLEAR_KEY);
+    let t = &s.sheet.tracks[0];
+    assert_eq!(t.drawing_at(3), copy);
+    assert_eq!(t.cels[1].hold, 4);
+    // F5, Shift+F5
+    let len = s.frames;
+    op(&mut e, &mut s, ops::EXTEND_FRAME);
+    assert_eq!(s.sheet.tracks[0].cels[1].hold, 5);
+    op(&mut e, &mut s, ops::REMOVE_FRAME);
+    assert_eq!(s.sheet.tracks[0].cels[1].hold, 4);
+    assert_eq!(s.frames, len);
+}
+
+/// N with Settings as they start: the new drawing is one frame long, after the whole
+/// exposure, whatever its hold.
+#[test]
+fn a_new_drawing_is_one_frame_unless_settings_say_follow() {
+    let (mut e, mut s) = plain();
+    assert!(!s.settings.new_follows_hold, "off to start with");
+    go(&mut e, &mut s, 2); // in drawing 1's six frames
+    assert!(apply(&mut e, &mut s, &Action::NewDrawing));
+    let t = &s.sheet.tracks[0];
+    assert_eq!(t.cels[0].hold, 6);
+    assert_eq!(t.cels[1].hold, 1, "one frame");
+    assert_eq!(s.frame, 6);
 }

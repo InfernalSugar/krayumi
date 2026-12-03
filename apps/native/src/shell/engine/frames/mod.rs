@@ -44,6 +44,14 @@ pub mod ops {
     pub const IN_BETWEEN: &str = "In-between";
     pub const CLEAR_MARK: &str = "Clear mark";
     pub const INSERT_FRAME: &str = "Insert frame";
+    /// F6: a key here, a copy of the drawing held here (as Animate's Insert Keyframe)
+    pub const INSERT_KEY: &str = "Insert keyframe";
+    /// F7: a key here, a new empty drawing
+    pub const INSERT_BLANK_KEY: &str = "Insert blank keyframe";
+    /// F5: one more frame of what's held here; past the end, the last drawing reaches it
+    pub const EXTEND_FRAME: &str = "Extend frame";
+    /// Shift+F6: the key here taken away (the drawing before holds over it)
+    pub const CLEAR_KEY: &str = "Remove keyframe";
     pub const REMOVE_FRAME: &str = "Remove frame";
     pub const EXTEND_HOLD: &str = "Extend hold";
     pub const REVERSE: &str = "Reverse frames";
@@ -65,6 +73,10 @@ pub mod ops {
     pub const SET_HOLD: &str = "Set hold: ";
     /// (a drag) the active layer's cel `i` moved to place `to`: this, then "i to"
     pub const MOVE_CEL: &str = "Move cel: ";
+    /// (picked cels) the active layer's cels held as given: this, then "i:h i:h …"
+    pub const SET_HOLDS: &str = "Set holds: ";
+    /// (picked cels, dragged) moved together to place `to`: this, then "to i j k…"
+    pub const MOVE_CELS: &str = "Move cels: ";
     /// R held: the drawings around this frame roll by; Shift+R: the keys and breakdowns
     pub const FLIP: &str = "Flip";
     pub const FLIP_KEYS: &str = "Flip keys";
@@ -108,6 +120,9 @@ pub mod ops {
     pub const LOOP_FROM: &str = "Loop from here";
     pub const LOOP_TO: &str = "Loop to here";
     pub const CLEAR_LOOP: &str = "Clear the loop range";
+    /// (the ruler's in and out handles, dragged) the loop range: this, then "a b"; the whole
+    /// cut: none
+    pub const SET_LOOP: &str = "Loop range: ";
     // the active layer (the layers panel)
     pub const MERGE_DOWN: &str = "Merge down";
     pub const ADD_MASK: &str = "Add mask";
@@ -1711,8 +1726,9 @@ fn new_hold(s: &State) -> u32 {
     };
     match t.at(s.frame) {
         Some((i, start)) if t.cels[i].drawing == 0 => t.cels[i].hold - (s.frame - start),
-        Some((i, _)) => t.cels[i].hold,
-        None => 1,
+        // (Settings: as long as the drawing it follows, else one frame)
+        Some((i, _)) if s.settings.new_follows_hold => t.cels[i].hold,
+        _ => 1,
     }
 }
 
@@ -1769,6 +1785,26 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
                 s.sheet.status.insert(d, st);
             }
             new_cel(s, Cel::new(d, new_hold(s), m));
+        }
+        ops::INSERT_KEY | ops::INSERT_BLANK_KEY if t.kind != 'S' => {
+            let blank = name == ops::INSERT_BLANK_KEY;
+            let mut made = Vec::new();
+            s.frame = t.insert_key(frame, |d| {
+                let n = if blank || d == 0 {
+                    e.painter.new_drawing()
+                } else {
+                    e.painter.copy_drawing(d)
+                };
+                made.push(n);
+                n
+            });
+            for d in made {
+                e.frames.mark(d);
+            }
+        }
+        ops::EXTEND_FRAME => t.extend_frame(frame),
+        ops::CLEAR_KEY => {
+            t.clear_key(frame);
         }
         ops::BLANK_FRAME => {
             if t.kind != 'S' {
@@ -1916,6 +1952,32 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
                 t.set_key(f, drawing);
             }
             s.frame = f;
+        }
+        n if n.starts_with(ops::SET_HOLDS) => {
+            if t.kind == 'S' {
+                return Some(None);
+            }
+            for pair in n[ops::SET_HOLDS.len()..].split_whitespace() {
+                let (i, h) = pair.split_once(':')?;
+                let (i, h): (usize, u32) = (i.parse().ok()?, h.parse().ok()?);
+                if let Some(c) = t.cels.get_mut(i) {
+                    c.hold = h.clamp(1, Track::HOLD_MAX);
+                }
+            }
+        }
+        n if n.starts_with(ops::MOVE_CELS) => {
+            let mut it = n[ops::MOVE_CELS.len()..]
+                .split_whitespace()
+                .filter_map(|x| x.parse::<usize>().ok());
+            let to = it.next()?;
+            let picked: Vec<usize> = it.collect();
+            if t.kind == 'S' || picked.is_empty() {
+                return Some(None);
+            }
+            let now = t.move_cels(&picked, to);
+            if let Some(&first) = now.first() {
+                s.frame = t.start_of(first);
+            }
         }
         n if n.starts_with(ops::SET_HOLD) || n.starts_with(ops::MOVE_CEL) => {
             let set = n.starts_with(ops::SET_HOLD);
@@ -2135,6 +2197,14 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
             s.sheet.loop_range = Some((a, frame));
         }
         ops::CLEAR_LOOP => s.sheet.loop_range = None,
+        n if n.starts_with(ops::SET_LOOP) => {
+            let mut it = n[ops::SET_LOOP.len()..].split_whitespace();
+            let a: u32 = it.next()?.parse().ok()?;
+            let b: u32 = it.next()?.parse().ok()?;
+            let last = cut.saturating_sub(1);
+            let (a, b) = (a.min(last), b.min(last).max(a.min(last)));
+            s.sheet.loop_range = (a != 0 || b != last).then_some((a, b));
+        }
         _ => return None,
     }
     derive(s);

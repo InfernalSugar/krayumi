@@ -275,6 +275,8 @@ pub struct Settings {
     /// ask “Are you sure you want to delete frame?” before a frame goes (its “Don’t ask
     /// me again” turns this off)
     pub ask_delete_frame: bool,
+    /// a new drawing (N) is held as long as the drawing it follows (off: one frame)
+    pub new_follows_hold: bool,
     /// new projects (the New dialog's Custom starts with these)
     pub new_width: u32,
     pub new_height: u32,
@@ -400,6 +402,7 @@ impl Default for Settings {
             scrub_sound: true,
             ask_to_save: true,
             ask_delete_frame: true,
+            new_follows_hold: false,
             new_width: 1920,
             new_height: 1080,
             new_fps: 24,
