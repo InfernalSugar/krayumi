@@ -17,6 +17,7 @@ pub mod brushes;
 pub mod canvas_size;
 pub mod colorize;
 pub mod colours;
+pub mod comps;
 pub mod export;
 pub mod files;
 pub mod fill;

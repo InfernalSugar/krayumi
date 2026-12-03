@@ -1163,6 +1163,15 @@ pub fn project(
         Some((a, b)) => extra.insert("loop".into(), json!([a, b])),
         None => extra.remove("loop"),
     };
+    // layer comps, by the file's layer ids
+    if s.comps.is_empty() {
+        extra.remove("layerComps");
+    } else {
+        extra.insert(
+            "layerComps".into(),
+            crate::shell::engine::comps::to_json(&s.comps, fid),
+        );
+    }
     // the guides, as the current app keeps them with the project; the layers with drawing
     // assist (by the file's ids; none: left out, as the current app leaves them)
     if let Ok(g) = serde_json::to_value(&s.tooling.guides) {
