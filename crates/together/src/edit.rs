@@ -112,6 +112,79 @@ pub struct LayerStyle {
     /// the effects inside the paint (inner shadow, …), each cleaned as [`INNER`] says;
     /// kept only while one of them is on
     pub inner: Option<Map<String, Value>>,
+    /// smart filters (`readFilters`), while there are any
+    pub filters: Vec<Value>,
+}
+
+/// The filters' names in the apps' menu order (the engine's `filters::KINDS`).
+const FILTER_KINDS: [&str; 31] = [
+    "gaussian",
+    "box",
+    "lens",
+    "zoom",
+    "spin",
+    "perspective",
+    "perspective-dir",
+    "surface",
+    "motion",
+    "median",
+    "sharpen",
+    "unsharp",
+    "highpass",
+    "noise",
+    "halftone",
+    "emboss",
+    "pixelate",
+    "oil",
+    "edges",
+    "glitch",
+    "bloom",
+    "clouds",
+    "chromatic",
+    "lens-distort",
+    "displace",
+    "vignette",
+    "posterize",
+    "threshold",
+    "invert",
+    "colour-alpha",
+    "remove-white",
+];
+/// How many smart filters a layer can have.
+const SMART_FILTERS: usize = 4;
+
+/// `readFilters`: known kinds, finite numbers, at most four.
+fn read_filters(v: Option<&Value>) -> Vec<Value> {
+    let Some(list) = v.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let fin = |o: &Map<String, Value>, k: &str| {
+        o.get(k)
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0)
+    };
+    list.iter()
+        .filter_map(Value::as_object)
+        .filter(|o| {
+            o.get("kind")
+                .and_then(Value::as_str)
+                .is_some_and(|k| FILTER_KINDS.contains(&k))
+        })
+        .take(SMART_FILTERS)
+        .map(|o| {
+            js::object(vec![
+                ("on", (o.get("on") != Some(&Value::Bool(false))).into()),
+                ("kind", o["kind"].clone()),
+                ("a", num(fin(o, "a"))),
+                ("b", num(fin(o, "b"))),
+                ("c", num(fin(o, "c"))),
+                ("d", num(fin(o, "d"))),
+                ("mono", (o.get("mono") == Some(&Value::Bool(true))).into()),
+                ("seed", num(fin(o, "seed").round().max(0.0))),
+            ])
+        })
+        .collect()
 }
 
 /// A field of an inner effect (`layer-style.ts`'s `Field`).
@@ -262,6 +335,65 @@ pub fn inner_numbers(style: &Value) -> Option<Vec<f32>> {
     Some(out)
 }
 
+/// What a style adds to the stroke's, shadow's and glow's numbers for the paint engine
+/// (`styleNumbers`): the inner effects ([`inner_numbers`]; as they start when only smart
+/// filters are there), then the smart filters (on, kind, a, b, c, d, grey, pattern for each
+/// of four places; kind −1 for none). Empty when there's neither.
+pub fn style_extra_numbers(style: &Value) -> Vec<f32> {
+    let filters = read_filters(style.get("filters"));
+    let inner = inner_numbers(style);
+    if inner.is_none() && filters.is_empty() {
+        return Vec::new();
+    }
+    let mut out = inner.unwrap_or_else(|| {
+        inner_numbers(&Value::Object(start_with_one_on())).map_or_else(Vec::new, |mut n| {
+            // (the effect switched on to read them is switched off again)
+            n[0] = 0.0;
+            n
+        })
+    });
+    for i in 0..SMART_FILTERS {
+        match filters.get(i) {
+            Some(f) => {
+                let n = |k: &str| f.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                let kind = f["kind"].as_str().unwrap_or("");
+                out.extend([
+                    if f["on"] == Value::Bool(true) {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                    FILTER_KINDS
+                        .iter()
+                        .position(|k| *k == kind)
+                        .map_or(-1.0, |k| k as f32),
+                    n("a"),
+                    n("b"),
+                    n("c"),
+                    n("d"),
+                    if f["mono"] == Value::Bool(true) {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                    n("seed"),
+                ]);
+            }
+            None => out.extend([0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        }
+    }
+    out
+}
+
+/// The inner effects as they start, the first (inner shadow) switched on (so they read).
+fn start_with_one_on() -> Map<String, Value> {
+    let mut m = read_inner_defaults();
+    if let Some(Value::Object(e)) = m.get_mut(INNER[0].0) {
+        e.insert("on".into(), true.into());
+    }
+    m
+}
+
 /// The same inner effects (`sameInner`): none on either way counts as the same.
 fn same_inner(a: Option<&Map<String, Value>>, b: Option<&Map<String, Value>>) -> bool {
     if a.is_none() && b.is_none() {
@@ -325,6 +457,7 @@ impl Default for LayerStyle {
                 opacity: 0.75,
             },
             inner: None,
+            filters: Vec::new(),
         }
     }
 }
@@ -390,6 +523,7 @@ impl LayerStyle {
                 opacity: clamp_or(g.get("opacity"), 0.0, 1.0, n.glow.opacity),
             },
             inner: read_inner(o),
+            filters: read_filters(o.get("filters")),
         };
         if same_style(Some(&s), None) {
             None
@@ -437,6 +571,9 @@ impl LayerStyle {
                 o.insert(k.clone(), e.clone());
             }
         }
+        if let (false, Some(o)) = (self.filters.is_empty(), v.as_object_mut()) {
+            o.insert("filters".into(), Value::Array(self.filters.clone()));
+        }
         v
     }
 }
@@ -463,6 +600,17 @@ pub fn same_style(a: Option<&LayerStyle>, b: Option<&LayerStyle>) -> bool {
         && close(x.glow.size, y.glow.size)
         && close(x.glow.opacity, y.glow.opacity)
         && same_inner(x.inner.as_ref(), y.inner.as_ref())
+        && x.filters.len() == y.filters.len()
+        && x.filters.iter().zip(&y.filters).all(|(a, b)| {
+            a.as_object().zip(b.as_object()).is_some_and(|(a, b)| {
+                a.iter().all(|(k, v)| match (v, b.get(k)) {
+                    (Value::Number(p), Some(Value::Number(q))) => {
+                        (p.as_f64().unwrap_or(0.0) - q.as_f64().unwrap_or(0.0)).abs() < 1e-3
+                    }
+                    (v, w) => Some(v) == w,
+                })
+            })
+        })
 }
 
 /// A layer's settings that everyone sees the same (its lock stays each app's own: it's

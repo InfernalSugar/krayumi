@@ -307,10 +307,10 @@ pub fn layer_style(v: Option<&Value>) -> LayerStyle {
         num(g, "size", 1.0, 100.0, 12.0) as f32,
         num(g, "opacity", 0.0, 1.0, 0.75) as f32,
     ];
-    // the effects inside the paint, while one of them is on
+    // the effects inside the paint and the smart filters, while there are any
     let mut n = n.to_vec();
-    if let Some(inner) = v.and_then(krayumi_together::inner_numbers) {
-        n.extend(inner);
+    if let Some(v) = v {
+        n.extend(krayumi_together::style_extra_numbers(v));
     }
     LayerStyle::from_numbers(&n).unwrap_or_default()
 }
@@ -404,5 +404,22 @@ mod tests {
         // none on: as a style always read
         let plain: Value = serde_json::from_str(r#"{"bevel":{"on":false,"size":9}}"#).unwrap();
         assert_eq!(layer_style(Some(&plain)), LayerStyle::default());
+    }
+
+    /// Smart filters from the file read into the engine and back out.
+    #[test]
+    fn smart_filters_round_trip_through_the_file() {
+        let v: Value = serde_json::from_str(
+            r#"{"filters":[{"on":true,"kind":"motion","a":30,"b":20,"c":0,"d":0,"mono":false,"seed":1}]}"#,
+        )
+        .unwrap();
+        let s = layer_style(Some(&v));
+        let f = s.filters[0].expect("a smart filter");
+        assert!(f.on && f.parts[0] == 30.0 && f.parts[1] == 20.0);
+        assert_eq!(brush::filters::KINDS[f.kind], "motion");
+        assert!(!s.inner.any() && s.filtered());
+        let back = style_json(&s).unwrap();
+        assert_eq!(back["filters"][0]["kind"], "motion");
+        assert_eq!(layer_style(Some(&back)), s);
     }
 }

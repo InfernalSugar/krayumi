@@ -397,6 +397,31 @@ impl Inner {
     }
 }
 
+/// A smart filter: a filter kept on the layer (Photoshop's smart filters, Krita's filter
+/// masks), redrawn from its paint whenever it changes; its settings as the apps pass a
+/// filter (`kind` of [`crate::filters::KINDS`], four numbers, grey, pattern).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SmartFilter {
+    pub on: bool,
+    pub kind: usize,
+    pub parts: [f32; 4],
+    pub mono: bool,
+    pub seed: u32,
+}
+
+impl SmartFilter {
+    /// The filter it is (None: an unknown kind).
+    pub fn filter(&self) -> Option<crate::filters::Filter> {
+        let kind = crate::filters::KINDS.get(self.kind)?;
+        crate::filters::Filter::from_parts(kind, self.parts, self.mono, self.seed)
+    }
+}
+
+/// How many smart filters a layer can have.
+pub const SMART_FILTERS: usize = 4;
+/// Numbers a smart filter takes: on, kind, four settings, grey, pattern.
+const SMART_NUMBERS: usize = 8;
+
 /// A layer's style. Each effect keeps its settings while it's off.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LayerStyle {
@@ -405,6 +430,8 @@ pub struct LayerStyle {
     pub glow: Glow,
     /// the effects inside the paint
     pub inner: Inner,
+    /// smart filters, applied to the paint in order before the effects
+    pub filters: [Option<SmartFilter>; SMART_FILTERS],
 }
 
 impl Default for LayerStyle {
@@ -432,6 +459,7 @@ impl Default for LayerStyle {
                 opacity: 0.75,
             },
             inner: Inner::default(),
+            filters: [None; SMART_FILTERS],
         }
     }
 }
@@ -439,6 +467,8 @@ impl Default for LayerStyle {
 /// How many numbers [`LayerStyle::from_numbers`] reads: the stroke, shadow and glow
 /// ([`NUMBERS_OUTER`]), then the effects inside the paint.
 pub const NUMBERS: usize = 69;
+/// [`NUMBERS`] and the smart filters' (an app that sends smart filters sends this many).
+pub const NUMBERS_FILTERS: usize = NUMBERS + SMART_FILTERS * SMART_NUMBERS;
 /// The stroke's, shadow's and glow's numbers (an app that knows no inner effects sends
 /// just these).
 pub const NUMBERS_OUTER: usize = 21;
@@ -448,7 +478,15 @@ const TS: i64 = TILE_SIZE as i64;
 impl LayerStyle {
     /// Any effect on.
     pub fn any(&self) -> bool {
-        self.stroke.on || self.shadow.on || self.glow.on || self.inner.any()
+        self.stroke.on || self.shadow.on || self.glow.on || self.inner.any() || self.filtered()
+    }
+
+    /// Any smart filter on.
+    pub fn filtered(&self) -> bool {
+        self.filters
+            .iter()
+            .flatten()
+            .any(|f| f.on && f.filter().is_some())
     }
 
     /// Read from numbers (how the app passes it): stroke on, size, r, g, b,
@@ -463,10 +501,29 @@ impl LayerStyle {
     /// (to), angle, opacity; pattern overlay on, kind (0 dots, 1 stripes, 2 checks, 3
     /// grid), scale, r, g, b, opacity.
     pub fn from_numbers(n: &[f32]) -> Option<Self> {
-        if (n.len() != NUMBERS && n.len() != NUMBERS_OUTER) || n.iter().any(|v| !v.is_finite()) {
+        if ![NUMBERS_OUTER, NUMBERS, NUMBERS_FILTERS].contains(&n.len())
+            || n.iter().any(|v| !v.is_finite())
+        {
             return None;
         }
-        let inner = if n.len() == NUMBERS {
+        let mut filters = [None; SMART_FILTERS];
+        if n.len() == NUMBERS_FILTERS {
+            for (i, f) in filters.iter_mut().enumerate() {
+                let m = &n[NUMBERS + i * SMART_NUMBERS..NUMBERS + (i + 1) * SMART_NUMBERS];
+                // (kind −1: no filter in this place)
+                if m[1] < 0.0 || m[1] as usize >= crate::filters::KINDS.len() {
+                    continue;
+                }
+                *f = Some(SmartFilter {
+                    on: m[0] != 0.0,
+                    kind: m[1] as usize,
+                    parts: [m[2], m[3], m[4], m[5]],
+                    mono: m[6] != 0.0,
+                    seed: m[7].max(0.0) as u32,
+                });
+            }
+        }
+        let inner = if n.len() >= NUMBERS {
             Inner::from_numbers(&n[NUMBERS_OUTER..])
         } else {
             Inner::default()
@@ -500,21 +557,46 @@ impl LayerStyle {
                 opacity: unit(n[20]),
             },
             inner,
+            filters,
         })
     }
 
     /// As JSON for the app (colours as #rrggbb). The inner effects go in only when one of
     /// them is on, so a style without them reads as it always has.
     pub fn json(&self) -> String {
-        let outer = self.json_outer();
-        if !self.inner.any() {
-            return outer;
+        let mut out = self.json_outer();
+        if self.inner.any() {
+            out = format!("{},{}}}", &out[..out.len() - 1], self.inner.json_fields());
         }
-        format!(
-            "{},{}}}",
-            &outer[..outer.len() - 1],
-            self.inner.json_fields()
-        )
+        // smart filters, while there are any
+        let list: Vec<String> = self
+            .filters
+            .iter()
+            .flatten()
+            .filter_map(|f| {
+                let kind = crate::filters::KINDS.get(f.kind)?;
+                let num = |v: f32| (v * 1000.0).round() / 1000.0;
+                Some(format!(
+                    r#"{{"on":{},"kind":"{}","a":{},"b":{},"c":{},"d":{},"mono":{},"seed":{}}}"#,
+                    f.on,
+                    kind,
+                    num(f.parts[0]),
+                    num(f.parts[1]),
+                    num(f.parts[2]),
+                    num(f.parts[3]),
+                    f.mono,
+                    f.seed
+                ))
+            })
+            .collect();
+        if !list.is_empty() {
+            out = format!(
+                "{},\"filters\":[{}]}}",
+                &out[..out.len() - 1],
+                list.join(",")
+            );
+        }
+        out
     }
 
     fn json_outer(&self) -> String {
@@ -585,8 +667,12 @@ impl LayerStyle {
         r.max(self.inner.reach())
     }
 
-    /// [`Self::reach`] in whole tiles.
+    /// How far a change can show, in whole tiles ([`Self::reach`]'s; a smart filter can
+    /// carry a change anywhere on the canvas).
     pub fn reach_tiles(&self) -> i32 {
+        if self.filtered() {
+            return i32::MAX / 4;
+        }
         (self.reach() + TS - 1).div_euclid(TS) as i32
     }
 }
@@ -734,6 +820,26 @@ pub fn render(
     if tx0 > tx1 || ty0 > ty1 {
         return TileMap::new();
     }
+    // the smart filters first, on the whole layer (a filter reads around each pixel)
+    let filtered;
+    let colour = if style.filtered() {
+        let area = crate::adjust::Area {
+            width: canvas.0,
+            height: canvas.1,
+            selection: None,
+            keep_alpha: false,
+        };
+        let mut t = colour.clone();
+        for f in style.filters.iter().flatten().filter(|f| f.on) {
+            if let Some(f) = f.filter() {
+                t = crate::filters::filter_tiles(&t, &f, &area);
+            }
+        }
+        filtered = t;
+        &filtered
+    } else {
+        colour
+    };
     // rows of tiles a few at a time: the padding stays small next to each band
     let pad = style.reach();
     // (a few rows, as around a stroke: a row a band, so they're styled side by side)
@@ -766,7 +872,9 @@ pub fn render_all(
     if colour.is_empty() {
         return TileMap::new();
     }
-    let r = style.reach_tiles();
+    let r = style
+        .reach_tiles()
+        .min(width.max(height).div_ceil(TILE_SIZE as u32) as i32);
     let (mut b0, mut b1) = ((i32::MAX, i32::MAX), (i32::MIN, i32::MIN));
     for &(x, y) in colour.keys() {
         b0 = (b0.0.min(x), b0.1.min(y));
@@ -1346,5 +1454,74 @@ mod tests {
         assert!(j.contains(r#""kind":"checks""#));
         assert!(j.ends_with("}}"));
         assert!(LayerStyle::from_numbers(&n[..30]).is_none());
+    }
+
+    fn smart(kind: &str, parts: [f32; 4]) -> Option<SmartFilter> {
+        Some(SmartFilter {
+            on: true,
+            kind: crate::filters::KINDS
+                .iter()
+                .position(|k| *k == kind)
+                .unwrap(),
+            parts,
+            mono: false,
+            seed: 1,
+        })
+    }
+
+    /// A smart filter shows on the layer without changing its paint; off, it's as if it
+    /// weren't there; several go in order.
+    #[test]
+    fn smart_filters_show_without_changing_the_paint() {
+        let paint = block(70, 70, 40, 40, RED);
+        let mut s = style();
+        s.filters[0] = smart("gaussian", [6.0, 0.0, 0.0, 0.0]);
+        assert!(s.any() && s.filtered());
+        let out = render_all(&paint, None, &s, 256, 256);
+        // the edge is soft now: some paint outside the block, less at its edge
+        assert!(at(&out, 66, 90).1 > 0.05);
+        assert!(at(&out, 70, 90).1 < 0.9);
+        assert_eq!(at(&paint, 66, 90).1, 0.0, "the paint itself unchanged");
+        // off: the paint as it is
+        s.filters[0].as_mut().unwrap().on = false;
+        assert!(!s.any());
+        // invert, then blur: blue-green (inverted red), softened
+        s.filters[0] = smart("invert", [1.0, 0.0, 0.0, 0.0]);
+        s.filters[1] = smart("gaussian", [4.0, 0.0, 0.0, 0.0]);
+        let out = render_all(&paint, None, &s, 256, 256);
+        let (c, a) = at(&out, 90, 90);
+        assert!(c[0] < 0.05 && c[1] > 0.95 && a > 0.99, "{c:?}");
+        assert!(at(&out, 67, 90).1 > 0.05);
+        // with an effect too: the stroke goes around the filtered paint
+        s.stroke.on = true;
+        let out = render_all(&paint, None, &s, 256, 256);
+        assert!(at(&out, 60, 90).1 > 0.0);
+    }
+
+    #[test]
+    fn smart_filters_in_numbers_and_json() {
+        let mut n = vec![0f32; NUMBERS_FILTERS];
+        for i in 0..SMART_FILTERS {
+            n[NUMBERS + i * 8 + 1] = -1.0; // (no filter there)
+        }
+        let at = NUMBERS + 8;
+        n[at] = 1.0;
+        n[at + 1] = 16.0; // pixelate
+        n[at + 2] = 12.0;
+        let s = LayerStyle::from_numbers(&n).unwrap();
+        assert!(s.filters[0].is_none() && s.filters[1].is_some());
+        assert!(s.filtered());
+        let j = s.json();
+        assert!(
+            j.ends_with(
+                r#""filters":[{"on":true,"kind":"pixelate","a":12,"b":0,"c":0,"d":0,"mono":false,"seed":0}]}"#
+            ),
+            "{j}"
+        );
+        // an unknown kind: no filter
+        n[at + 1] = 99.0;
+        assert!(LayerStyle::from_numbers(&n).unwrap().filters[1].is_none());
+        // without any: the JSON as before
+        assert!(!LayerStyle::default().json().contains("filters"));
     }
 }

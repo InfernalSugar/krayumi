@@ -1930,3 +1930,33 @@ fn layer_styles_carry_their_inner_effects_only_while_one_is_on() {
         Some(&LayerStyle::read(&off).unwrap())
     ));
 }
+
+#[test]
+fn layer_styles_carry_smart_filters_and_their_numbers() {
+    use krayumi_together::{LayerStyle, same_style, style_extra_numbers};
+    let v = json!({
+        "filters": [
+            {"on": true, "kind": "gaussian", "a": 8, "b": 0, "c": 0, "d": 0, "mono": false, "seed": 1},
+            {"kind": "nope", "a": 1},
+            {"on": false, "kind": "pixelate", "a": 12, "seed": -3},
+            {"kind": "invert", "a": 1}, {"kind": "invert", "a": 1}, {"kind": "invert", "a": 1}
+        ]
+    });
+    let s = LayerStyle::read(&v).unwrap();
+    // unknown kinds left out, four at most, fields cleaned
+    assert_eq!(s.filters.len(), 4);
+    assert_eq!(s.filters[1]["kind"], "pixelate");
+    assert_eq!(s.filters[1]["on"], false);
+    assert_eq!(s.filters[1]["seed"], 0);
+    let j = s.to_json();
+    assert_eq!(j["filters"].as_array().unwrap().len(), 4);
+    assert!(same_style(Some(&LayerStyle::read(&j).unwrap()), Some(&s)));
+    // numbers: 48 inner (as they start) + 4 × 8
+    let n = style_extra_numbers(&j);
+    assert_eq!(n.len(), 48 + 32);
+    assert_eq!(n[0], 0.0, "the inner shadow stays off");
+    assert_eq!(&n[48..56], &[1.0, 0.0, 8.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(n[57], 16.0, "pixelate's place in the menu");
+    // neither: nothing extra
+    assert!(style_extra_numbers(&json!({"stroke": {"on": true}})).is_empty());
+}
