@@ -321,6 +321,16 @@ pub fn remember_colour(s: &mut State, c: [f32; 4]) {
 }
 
 impl Engine {
+    /// The project's colour space (the opened file's; new projects are sRGB).
+    pub fn space(&self) -> krayumi_export::Space {
+        self.files
+            .doc
+            .base
+            .as_ref()
+            .map(|m| m.canvas.space)
+            .unwrap_or_default()
+    }
+
     pub fn new(width: u32, height: u32) -> Engine {
         Engine {
             painted_colour: None,

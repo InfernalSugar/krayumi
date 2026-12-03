@@ -6,8 +6,11 @@
 //! twos crosses over once. GIF and APNG keep a held frame as one frame shown longer;
 //! a PNG sequence and video write it out each time.
 //!
-//! The pixels are sRGB, and files say so (PNGs carry an sRGB chunk, videos sRGB / BT.709
-//! colour tags). Text about the work (software, author, credits) goes into PNGs as
+//! The pixels are in the project's colour space ([`Spec::space`]), and files say so: an
+//! sRGB project's PNGs carry an sRGB chunk and its videos sRGB / BT.709 colour tags; a
+//! Display P3 project's files carry a Display P3 ICC profile (PNG `iCCP` and `cICP`, JPEG,
+//! WebP, TIFF, PDF, PSD) and its videos P3 primaries (SMPTE 432). A GIF can't say, so a P3
+//! project's GIF is converted to sRGB. Text about the work (software, author, credits) goes into PNGs as
 //! `tEXt` chunks and into videos as metadata; GIFs get none.
 
 use std::fs::File;
@@ -16,6 +19,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 
 use serde::{Deserialize, Serialize};
+
+pub use colour::Space;
 
 pub mod descriptor;
 pub mod effects;
@@ -80,14 +85,16 @@ impl Quality {
     }
 }
 
-/// A picture (straight RGBA8, `w`×`h`) as `format`'s file bytes: JPEG (opaque), WebP
-/// (lossless) or TIFF. PNG and the others are written elsewhere.
+/// A picture (straight RGBA8, `w`×`h`, in `space`) as `format`'s file bytes: JPEG
+/// (opaque), WebP (lossless) or TIFF, with the space's profile where it isn't sRGB. PNG
+/// and the others are written elsewhere.
 pub fn encode_still(
     format: Format,
     rgba: &[u8],
     w: u32,
     h: u32,
     quality: Quality,
+    space: Space,
 ) -> Result<Vec<u8>, String> {
     if rgba.len() != (w * h * 4) as usize {
         return Err(format!("a picture of {} bytes for {w}×{h}", rgba.len()));
@@ -104,8 +111,14 @@ pub fn encode_still(
                 .flat_map(|p| [p[0], p[1], p[2]])
                 .collect();
             let mut out = Vec::new();
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.jpeg())
-                .encode(&rgb, w, h, image::ExtendedColorType::Rgb8)
+            let mut enc =
+                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.jpeg());
+            if !space.is_srgb() {
+                use image::ImageEncoder;
+                enc.set_icc_profile(space.icc().to_vec())
+                    .map_err(|e| e.to_string())?;
+            }
+            enc.encode(&rgb, w, h, image::ExtendedColorType::Rgb8)
                 .map_err(|e| e.to_string())?;
             Ok(out)
         }
@@ -114,24 +127,35 @@ pub fn encode_still(
                 return Err("too big for a WebP".into());
             }
             let mut out = Vec::new();
-            image_webp::WebPEncoder::new(&mut out)
-                .encode(rgba, w, h, image_webp::ColorType::Rgba8)
+            let mut enc = image_webp::WebPEncoder::new(&mut out);
+            if !space.is_srgb() {
+                enc.set_icc_profile(space.icc().to_vec());
+            }
+            enc.encode(rgba, w, h, image_webp::ColorType::Rgba8)
                 .map_err(|e| e.to_string())?;
             Ok(out)
         }
-        Format::Tiff => Ok(tiff_rgba(rgba, w, h)),
+        Format::Tiff => Ok(tiff_rgba(
+            rgba,
+            w,
+            h,
+            (!space.is_srgb()).then(|| space.icc()),
+        )),
         _ => Err(format!("{format:?} isn't written as a still")),
     }
 }
 
-/// A baseline TIFF: one strip of straight RGBA8, uncompressed, unassociated alpha.
-fn tiff_rgba(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
-    let entries: u16 = 13;
+/// A baseline TIFF: one strip of straight RGBA8, uncompressed, unassociated alpha, and an
+/// ICC profile if one is given.
+fn tiff_rgba(rgba: &[u8], w: u32, h: u32, icc: Option<&[u8]>) -> Vec<u8> {
+    let entries: u16 = 13 + icc.is_some() as u16;
     let ifd = 8u32;
     let after = ifd + 2 + entries as u32 * 12 + 4;
     let bits_at = after;
     let res_at = bits_at + 8;
-    let data_at = res_at + 8;
+    let icc_at = res_at + 8;
+    // (the strip starts on a word boundary)
+    let data_at = (icc_at + icc.map_or(0, |p| p.len() as u32) + 3) & !3;
     let mut out = Vec::with_capacity(data_at as usize + rgba.len());
     out.extend_from_slice(b"II*\0");
     out.extend_from_slice(&ifd.to_le_bytes());
@@ -158,12 +182,20 @@ fn tiff_rgba(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
     entry(283, RATIONAL, 1, res_at); // and down
     entry(296, SHORT, 1, 2); // (per inch)
     entry(338, SHORT, 1, 2); // extra sample: unassociated alpha
+    if let Some(p) = icc {
+        const UNDEFINED: u16 = 7;
+        entry(34675, UNDEFINED, p.len() as u32, icc_at); // the ICC profile
+    }
     out.extend_from_slice(&0u32.to_le_bytes()); // no next directory
     for _ in 0..4 {
         out.extend_from_slice(&8u16.to_le_bytes());
     }
     out.extend_from_slice(&72u32.to_le_bytes());
     out.extend_from_slice(&1u32.to_le_bytes());
+    if let Some(p) = icc {
+        out.extend_from_slice(p);
+    }
+    out.resize(data_at as usize, 0);
     out.extend_from_slice(rgba);
     out
 }
@@ -173,15 +205,18 @@ fn tiff_rgba(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
 pub struct PdfPages {
     w: u32,
     h: u32,
+    /// the pictures' colour space (not sRGB: an ICC-based colour space with its profile)
+    space: Space,
     /// each page's picture: deflated RGB, and deflated alpha if any of it is see-through
     pages: Vec<(Vec<u8>, Option<Vec<u8>>)>,
 }
 
 impl PdfPages {
-    pub fn new(w: u32, h: u32) -> PdfPages {
+    pub fn new(w: u32, h: u32, space: Space) -> PdfPages {
         PdfPages {
             w,
             h,
+            space,
             pages: Vec::new(),
         }
     }
@@ -258,6 +293,14 @@ impl PdfPages {
         }
         info.push_str(" >>");
         obj(&mut out, &mut offsets, 3, info.as_bytes());
+        // the colour space's profile, after the pages' objects (sRGB: plain device RGB, as
+        // before)
+        let profile_id = page_id(n);
+        let rgb_space = if self.space.is_srgb() {
+            "/DeviceRGB".to_string()
+        } else {
+            format!("[/ICCBased {profile_id} 0 R]")
+        };
         for (i, (rgb, alpha)) in self.pages.iter().enumerate() {
             let p = page_id(i);
             let (contents, image, mask) = (p + 1, p + 2, p + 3);
@@ -285,7 +328,7 @@ impl PdfPages {
                 String::new()
             };
             let mut body = format!(
-                "<< /Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length {}{smask} >>\nstream\n",
+                "<< /Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace {rgb_space} /BitsPerComponent 8 /Filter /FlateDecode /Length {}{smask} >>\nstream\n",
                 self.w,
                 self.h,
                 rgb.len()
@@ -311,6 +354,17 @@ impl PdfPages {
                 None => b"null".to_vec(),
             };
             obj(&mut out, &mut offsets, mask, &mbody);
+        }
+        if !self.space.is_srgb() {
+            let icc = miniz_oxide::deflate::compress_to_vec_zlib(self.space.icc(), 9);
+            let mut body = format!(
+                "<< /N 3 /Alternate /DeviceRGB /Filter /FlateDecode /Length {} >>\nstream\n",
+                icc.len()
+            )
+            .into_bytes();
+            body.extend_from_slice(&icc);
+            body.extend_from_slice(b"\nendstream");
+            obj(&mut out, &mut offsets, profile_id, &body);
         }
         let xref = out.len();
         let count = offsets.len() + 1;
@@ -377,6 +431,10 @@ pub struct Spec {
     /// encodes on every core)
     #[serde(default)]
     pub background: bool,
+    /// the colour space the frames are in (the project's): files are tagged with it; a GIF
+    /// (which can't say) gets sRGB
+    #[serde(default)]
+    pub space: Space,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
@@ -416,9 +474,12 @@ fn png_text(key: &str, text: &str) -> Option<(String, String)> {
     (!key.trim().is_empty()).then_some((key, text))
 }
 
-/// A PNG encoder's colour and text: sRGB, and the work's metadata.
-fn tag_png<W: Write>(enc: &mut png::Encoder<'_, W>, meta: &[(String, String)]) {
-    enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+/// A PNG encoder's colour and text: sRGB (other spaces are tagged by [`png_header`]),
+/// and the work's metadata.
+fn tag_png<W: Write>(enc: &mut png::Encoder<'_, W>, meta: &[(String, String)], space: Space) {
+    if space.is_srgb() {
+        enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+    }
     for (k, v) in meta {
         if let Some((k, v)) = png_text(k, v) {
             let _ = enc.add_text_chunk(k, v);
@@ -426,21 +487,49 @@ fn tag_png<W: Write>(enc: &mut png::Encoder<'_, W>, meta: &[(String, String)]) {
     }
 }
 
-/// One PNG picture (straight RGBA8, `w`×`h`) written to `path`, sRGB and with the work's
-/// text: for files written one by one (a layer's frames).
+/// The chunks a PNG in `space` carries to say so, other than sRGB's own: `cICP` (the
+/// space's code points, which newer readers prefer) and `iCCP` (its profile, which every
+/// colour-managed reader knows). Each is (type, data).
+pub fn png_space_chunks(space: Space) -> Vec<([u8; 4], Vec<u8>)> {
+    if space.is_srgb() {
+        return Vec::new();
+    }
+    let (p, t, m) = space.cicp();
+    // (full range)
+    let cicp = vec![p, t, m, 1];
+    // a profile's name (Latin-1, 1–79), a zero, the compression (0: zlib), the profile
+    let mut iccp = space.label().as_bytes().to_vec();
+    iccp.extend([0, 0]);
+    iccp.extend(miniz_oxide::deflate::compress_to_vec_zlib(space.icc(), 9));
+    vec![(*b"cICP", cicp), (*b"iCCP", iccp)]
+}
+
+/// `enc`'s header written, with `space`'s chunks after it.
+fn png_header<W: Write>(enc: png::Encoder<'_, W>, space: Space) -> Result<png::Writer<W>, String> {
+    let mut wr = enc.write_header().map_err(|e| e.to_string())?;
+    for (kind, data) in png_space_chunks(space) {
+        wr.write_chunk(png::chunk::ChunkType(kind), &data)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(wr)
+}
+
+/// One PNG picture (straight RGBA8, `w`×`h`, in `space`) written to `path`, tagged with
+/// its colour space and the work's text: for files written one by one (a layer's frames).
 pub fn write_png(
     path: &Path,
     rgba: &[u8],
     w: u32,
     h: u32,
     meta: &[(String, String)],
+    space: Space,
 ) -> Result<(), String> {
     let f = File::create(path).map_err(|e| e.to_string())?;
     let mut enc = png::Encoder::new(BufWriter::new(f), w, h);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
-    tag_png(&mut enc, meta);
-    let mut wr = enc.write_header().map_err(|e| e.to_string())?;
+    tag_png(&mut enc, meta, space);
+    let mut wr = png_header(enc, space)?;
     wr.write_image_data(rgba).map_err(|e| e.to_string())?;
     wr.finish().map_err(|e| e.to_string())
 }
@@ -578,7 +667,7 @@ fn ffmpeg_args(spec: &Spec, out: &Path) -> Vec<String> {
                 "-color_range",
                 "tv",
                 "-color_primaries",
-                "bt709",
+                spec.space.ffmpeg_primaries(),
                 "-color_trc",
                 "iec61966-2-1",
             ]
@@ -690,11 +779,12 @@ fn ffmpeg_args(spec: &Spec, out: &Path) -> Vec<String> {
         // (all of libvpx's threads weigh on an app drawing at the display's rate: four)
         a.extend(["-lag-in-frames", "0", "-threads", "4"].map(String::from));
     }
-    // the pixels are sRGB: say so (BT.709 primaries are sRGB's)
+    // the pixels' colour space: sRGB (BT.709 primaries are sRGB's) or P3 (SMPTE 432's,
+    // with sRGB's tone curve as Apple's P3 video has it); the matrix only carries YUV
     a.extend(
         [
             "-color_primaries",
-            "bt709",
+            spec.space.ffmpeg_primaries(),
             "-color_trc",
             "iec61966-2-1",
             "-colorspace",
@@ -775,7 +865,7 @@ impl Job {
                 }
             }
             Format::Pdf => Writer::Pdf {
-                pages: PdfPages::new(spec.width, spec.height),
+                pages: PdfPages::new(spec.width, spec.height, spec.space),
             },
             Format::Gif => {
                 let mut enc =
@@ -800,10 +890,10 @@ impl Job {
                 let mut enc = png::Encoder::new(file()?, spec.width, spec.height);
                 enc.set_color(png::ColorType::Rgba);
                 enc.set_depth(png::BitDepth::Eight);
-                tag_png(&mut enc, &spec.meta);
+                tag_png(&mut enc, &spec.meta, spec.space);
                 enc.set_animated(spec.frames, if spec.once { 1 } else { 0 })
                     .map_err(|e| e.to_string())?;
-                let w = enc.write_header().map_err(|e| e.to_string())?;
+                let w = png_header(enc, spec.space)?;
                 Writer::Apng {
                     enc: Box::new(w.into_stream_writer().map_err(|e| e.to_string())?),
                 }
@@ -885,8 +975,8 @@ impl Job {
                     enc.set_color(png::ColorType::Rgba);
                     enc.set_depth(png::BitDepth::Eight);
                     enc.set_compression(png::Compression::Fast);
-                    tag_png(&mut enc, &self.spec.meta);
-                    let mut wr = enc.write_header().map_err(|e| e.to_string())?;
+                    tag_png(&mut enc, &self.spec.meta, self.spec.space);
+                    let mut wr = png_header(enc, self.spec.space)?;
                     wr.write_image_data(rgba).map_err(|e| e.to_string())?;
                 }
                 for _ in 0..repeat {
@@ -909,6 +999,8 @@ impl Job {
                 let delay = (until - *cs).clamp(2, 65535);
                 *cs += delay;
                 let mut px = rgba.to_vec();
+                // (a GIF has no colour space: its colours are sRGB's)
+                colour::convert_rgba8(&mut px, self.spec.space, Space::Srgb);
                 let mut f = gif::Frame::from_rgba_speed(w as u16, h as u16, &mut px, 10);
                 f.delay = delay as u16;
                 f.dispose = gif::DisposalMethod::Background;
@@ -929,7 +1021,14 @@ impl Job {
                 n,
                 written,
             } => {
-                let bytes = encode_still(self.spec.format, rgba, w, h, self.spec.quality)?;
+                let bytes = encode_still(
+                    self.spec.format,
+                    rgba,
+                    w,
+                    h,
+                    self.spec.quality,
+                    self.spec.space,
+                )?;
                 let ext = self.spec.format.extension();
                 for _ in 0..repeat {
                     *n += 1;
@@ -1151,7 +1250,7 @@ fn over_white(rgba: &[u8]) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    fn spec(format: Format, dir: &Path, name: &str, frames: u32) -> Spec {
+    pub(super) fn spec(format: Format, dir: &Path, name: &str, frames: u32) -> Spec {
         Spec {
             format,
             path: dir.join(name).to_string_lossy().into_owned(),
@@ -1169,10 +1268,11 @@ mod tests {
             lean: false,
             yuv: false,
             background: false,
+            space: Space::Srgb,
         }
     }
 
-    fn frame(r: u8, a: u8) -> Vec<u8> {
+    pub(super) fn frame(r: u8, a: u8) -> Vec<u8> {
         [r, 0, 0, a].repeat(8 * 6)
     }
 
@@ -1539,25 +1639,25 @@ mod still_tests {
     #[test]
     fn jpeg_webp_and_tiff_read_back() {
         let px = picture();
-        let jpg = encode_still(Format::Jpeg, &px, 40, 30, Quality::Best).unwrap();
+        let jpg = encode_still(Format::Jpeg, &px, 40, 30, Quality::Best, Space::Srgb).unwrap();
         assert_eq!(&jpg[..2], &[0xFF, 0xD8]);
-        let webp = encode_still(Format::Webp, &px, 40, 30, Quality::Best).unwrap();
+        let webp = encode_still(Format::Webp, &px, 40, 30, Quality::Best, Space::Srgb).unwrap();
         assert_eq!(&webp[..4], b"RIFF");
         assert_eq!(&webp[8..12], b"WEBP");
-        let tif = encode_still(Format::Tiff, &px, 40, 30, Quality::Best).unwrap();
+        let tif = encode_still(Format::Tiff, &px, 40, 30, Quality::Best, Space::Srgb).unwrap();
         assert_eq!(&tif[..4], b"II*\0");
         // the pixels at the end, as given
         assert_eq!(&tif[tif.len() - px.len()..], &px[..]);
-        assert!(encode_still(Format::Png, &px, 40, 30, Quality::Best).is_err());
-        assert!(encode_still(Format::Jpeg, &px[..8], 40, 30, Quality::Best).is_err());
+        assert!(encode_still(Format::Png, &px, 40, 30, Quality::Best, Space::Srgb).is_err());
+        assert!(encode_still(Format::Jpeg, &px[..8], 40, 30, Quality::Best, Space::Srgb).is_err());
         // smaller files at lower quality
-        let small = encode_still(Format::Jpeg, &px, 40, 30, Quality::Small).unwrap();
+        let small = encode_still(Format::Jpeg, &px, 40, 30, Quality::Small, Space::Srgb).unwrap();
         assert!(small.len() <= jpg.len());
     }
 
     #[test]
     fn a_pdf_has_a_page_a_picture() {
-        let mut pdf = PdfPages::new(40, 30);
+        let mut pdf = PdfPages::new(40, 30, Space::Srgb);
         pdf.add(&picture());
         pdf.add(&vec![255; 40 * 30 * 4]);
         assert_eq!(pdf.len(), 2);
@@ -1592,6 +1692,111 @@ mod still_tests {
             );
         }
     }
+
+    /// Every file a P3 project writes carries the Display P3 profile, and sRGB ones don't
+    /// change.
+    #[test]
+    fn p3_pictures_carry_their_profile() {
+        let px = picture();
+        let p3 = Space::DisplayP3.icc();
+        let has = |bytes: &[u8], needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
+        // JPEG: an APP2 ICC_PROFILE segment, read back by the decoder
+        let jpg = encode_still(Format::Jpeg, &px, 40, 30, Quality::Best, Space::DisplayP3).unwrap();
+        let mut dec = image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(&jpg)).unwrap();
+        use image::ImageDecoder;
+        assert_eq!(dec.icc_profile().unwrap().as_deref(), Some(p3));
+        let plain = encode_still(Format::Jpeg, &px, 40, 30, Quality::Best, Space::Srgb).unwrap();
+        assert!(!has(&plain, b"ICC_PROFILE"));
+        // WebP: an ICCP chunk
+        let webp =
+            encode_still(Format::Webp, &px, 40, 30, Quality::Best, Space::DisplayP3).unwrap();
+        assert!(has(&webp, b"ICCP") && has(&webp, p3));
+        // TIFF: tag 34675, and the pixels still at the end
+        let tif = encode_still(Format::Tiff, &px, 40, 30, Quality::Best, Space::DisplayP3).unwrap();
+        assert!(has(&tif, &34675u16.to_le_bytes()) && has(&tif, p3));
+        assert_eq!(&tif[tif.len() - px.len()..], &px[..]);
+        let at = tif.len() - px.len();
+        assert_eq!(at % 4, 0);
+        // PDF: the pictures in an ICC-based space, its profile a stream of 3 components
+        let mut pdf = PdfPages::new(40, 30, Space::DisplayP3);
+        pdf.add(&px);
+        let bytes = pdf.finish(&[]);
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("/ColorSpace [/ICCBased 8 0 R]"), "{text}");
+        assert!(text.contains("8 0 obj\n<< /N 3 /Alternate /DeviceRGB"));
+        let mut plain = PdfPages::new(40, 30, Space::Srgb);
+        plain.add(&px);
+        assert!(!String::from_utf8_lossy(&plain.finish(&[])).contains("ICCBased"));
+    }
+
+    #[test]
+    fn p3_pngs_say_so_and_read_back() {
+        let dir = std::env::temp_dir().join(format!("krayumi-p3png-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("p3.png");
+        let px = super::tests::frame(250, 255);
+        write_png(&path, &px, 8, 6, &[], Space::DisplayP3).unwrap();
+        let dec = png::Decoder::new(std::io::BufReader::new(File::open(&path).unwrap()));
+        let r = dec.read_info().unwrap();
+        let info = r.info();
+        assert!(info.srgb.is_none());
+        assert_eq!(info.icc_profile.as_deref(), Some(Space::DisplayP3.icc()));
+        let c = info.coding_independent_code_points.unwrap();
+        assert_eq!((c.color_primaries, c.transfer_function), (12, 13));
+        // and an sRGB project's is as before: an sRGB chunk, no profile
+        write_png(&path, &px, 8, 6, &[], Space::Srgb).unwrap();
+        let dec = png::Decoder::new(std::io::BufReader::new(File::open(&path).unwrap()));
+        let r = dec.read_info().unwrap();
+        assert!(r.info().srgb.is_some() && r.info().icc_profile.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn p3_gifs_are_turned_into_srgb_and_videos_tagged_p3() {
+        let dir = std::env::temp_dir().join(format!("krayumi-p3gif-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = super::tests::spec(Format::Gif, &dir, "a.gif", 1);
+        s.space = Space::DisplayP3;
+        s.transparent = false;
+        let mut job = Job::begin(s).unwrap();
+        // P3's own red is outside sRGB: clipped to sRGB's red, not shown as P3 numbers
+        let red = [255, 0, 0, 255].repeat(8 * 6);
+        job.frame(&red, 1).unwrap();
+        let out = job.end().unwrap();
+        let mut opts = gif::DecodeOptions::new();
+        opts.set_color_output(gif::ColorOutput::RGBA);
+        let mut dec = opts.read_info(File::open(&out).unwrap()).unwrap();
+        let f = dec.read_next_frame().unwrap().unwrap();
+        assert_eq!(&f.buffer[..4], &[255, 0, 0, 255]);
+        // a P3 green isn't kept as its numbers
+        let mut s = super::tests::spec(Format::Gif, &dir, "b.gif", 1);
+        s.space = Space::DisplayP3;
+        let mut job = Job::begin(s).unwrap();
+        job.frame(&[128, 200, 64, 255].repeat(8 * 6), 1).unwrap();
+        let out = job.end().unwrap();
+        let mut opts = gif::DecodeOptions::new();
+        opts.set_color_output(gif::ColorOutput::RGBA);
+        let mut dec = opts.read_info(File::open(&out).unwrap()).unwrap();
+        let f = dec.read_next_frame().unwrap().unwrap();
+        let want = colour::Converter::new(Space::DisplayP3, Space::Srgb).rgb8([128, 200, 64]);
+        for i in 0..3 {
+            assert!(
+                (f.buffer[i] as i32 - want[i] as i32).abs() <= 4,
+                "{:?} {want:?}",
+                &f.buffer[..3]
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        // videos: P3 primaries, sRGB's curve
+        let mut s = super::tests::spec(Format::Mp4, &dir, "a.mp4", 1);
+        s.space = Space::DisplayP3;
+        let a = ffmpeg_args(&s, Path::new("/x/a.mp4")).join(" ");
+        assert!(
+            a.contains("-color_primaries smpte432 -color_trc iec61966-2-1"),
+            "{a}"
+        );
+        assert!(!a.contains("-color_primaries bt709"), "{a}");
+    }
 }
 
 #[cfg(test)]
@@ -1616,6 +1821,7 @@ mod job_still_tests {
             lean: false,
             yuv: false,
             background: false,
+            space: Space::Srgb,
         }
     }
 

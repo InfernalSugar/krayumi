@@ -292,7 +292,7 @@ fn write_all(
                 for (i, _, name) in &layer_files {
                     let (px, w, h) = doc.layer_pixels(*i, place);
                     let p = frame_file(stem, first, total, "png", name);
-                    if let Err(err) = krayumi_export::write_png(&p, &px, w, h, meta) {
+                    if let Err(err) = krayumi_export::write_png(&p, &px, w, h, meta, doc.space) {
                         let _ = std::fs::remove_file(&p);
                         return Err(err);
                     }

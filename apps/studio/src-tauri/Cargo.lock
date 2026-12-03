@@ -2578,12 +2578,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "krayumi-colour"
+version = "0.1.0"
+dependencies = [
+ "moxcms",
+ "serde",
+]
+
+[[package]]
 name = "krayumi-export"
 version = "0.1.0"
 dependencies = [
  "gif",
  "image",
  "image-webp",
+ "krayumi-colour",
  "libc",
  "miniz_oxide 0.8.9",
  "png",
@@ -2597,6 +2606,7 @@ name = "krayumi-ppstudio"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "krayumi-colour",
  "serde",
  "serde_json",
  "zip",
