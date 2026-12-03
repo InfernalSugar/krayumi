@@ -24,7 +24,8 @@ This crate (`krayumi-ppstudio`) reads and writes it.
   "app": "Krayumi 0.1.0",    // what wrote the file
   "created": "2026-11-21T09:30:00Z",
   "modified": "2026-11-21T10:05:12Z",
-  "canvas": { "width": 1920, "height": 1080 },   // 1–8192 a side
+  "canvas": { "width": 1920, "height": 1080,      // 1–8192 a side
+              "space": "display-p3" },            // optional: "srgb" (left out) or "display-p3"
   "layers": [                    // bottom → top
     {
       "id": 1, "name": "Sketch", "visible": true, "opacity": 0.6,
@@ -103,13 +104,23 @@ Blending formulas, worked out in sRGB as the rest of compositing is):
 The first seven (`normal` to `add`) are the only ones files before 2026-12 hold. A reader
 that doesn't know a name shows the layer as `normal`.
 
+## Colour space
+
+`canvas.space` says what the colour numbers mean: `srgb` (the default, and every file
+before 2026-12) or `display-p3` (Apple's Display P3: P3 primaries, D65 white, sRGB's tone
+curve). Only the meaning differs; tiles hold 8-bit numbers either way. An app shows a P3
+project's colours wider on a wide-gamut screen and converts them to sRGB elsewhere, and
+its exports carry a Display P3 profile. A reader that doesn't know the field treats the
+pixels as sRGB (the picture looks duller, nothing breaks).
+
 ## Tiles
 
 - A drawing covers the whole canvas, cut into **64×64 tiles** from the top-left corner.
   `x` and `y` count tiles, not pixels. Tiles on the right and bottom edges are padded to
   64×64.
 - **Colour tiles** are 16 384 bytes: RGBA, 8 bits a channel, **straight (not
-  premultiplied) alpha**, sRGB, row by row. Padding is transparent.
+  premultiplied) alpha**, in the canvas's colour space (below), row by row. Padding is
+  transparent.
 - **Mask tiles** are 4 096 bytes: one grey byte a pixel (255 shows the layer, 0 hides it).
   Padding is 255.
 - A tile that is fully transparent (colour) or fully 255 (mask) is **left out**. A

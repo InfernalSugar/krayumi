@@ -255,6 +255,8 @@ fn frame_strokes(e: &mut Engine, s: &State) -> Vec<Logged> {
 
 /// Make the film into `path`.
 pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
+    // (the pictures are in the project's colour space)
+    let space = e.space();
     let Some(ui) = s.film.clone() else { return };
     let format = FORMATS[ui.format.min(2)].1;
     let video = format != Format::Gif;
@@ -328,6 +330,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
                         lean: false,
                         yuv: false,
                         background: true,
+                        space,
                     })?;
                     let mut sent = 0;
                     for (i, repeat) in plan {
@@ -415,6 +418,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
                         lean: false,
                         yuv: false,
                         background: true,
+                        space,
                     })?;
                     // a painter of the frame's layers, the strokes drawn on it again
                     let mut p = brush::Painter::new(w, h);

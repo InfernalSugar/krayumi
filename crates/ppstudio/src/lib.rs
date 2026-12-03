@@ -30,6 +30,12 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+pub use colour::Space;
+
+fn is_srgb(s: &Space) -> bool {
+    s.is_srgb()
+}
+
 mod opened;
 pub use opened::{Opened, Tiles, tile_hash};
 
@@ -94,6 +100,10 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub struct Canvas {
     pub width: u32,
     pub height: u32,
+    /// the colour space the pixels are in (left out: sRGB, as every file before it).
+    /// An older app opening a P3 project shows its numbers as sRGB: duller, never broken.
+    #[serde(default, skip_serializing_if = "is_srgb")]
+    pub space: Space,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -564,7 +574,11 @@ impl Project {
                 app: app.into(),
                 created: now.into(),
                 modified: now.into(),
-                canvas: Canvas { width, height },
+                canvas: Canvas {
+                    width,
+                    height,
+                    space: Space::Srgb,
+                },
                 layers: Vec::new(),
                 groups: Vec::new(),
                 active_layer: 0,
@@ -692,7 +706,7 @@ impl Project {
     }
 
     fn cut(&mut self, px: &[u8], channels: usize, skip: impl Fn(&[u8]) -> bool) -> Vec<TileRef> {
-        let Canvas { width, height } = self.manifest.canvas;
+        let Canvas { width, height, .. } = self.manifest.canvas;
         let (w, h) = (width as usize, height as usize);
         let t = TILE as usize;
         let mut out = Vec::new();
@@ -731,7 +745,7 @@ impl Project {
     /// Store a drawing from whole-canvas pixels: straight-alpha RGBA8, and an optional
     /// grey mask (one byte per pixel, 255 = shown).
     pub fn put_drawing(&mut self, id: &str, rgba: &[u8], mask: Option<&[u8]>) -> Result<()> {
-        let Canvas { width, height } = self.manifest.canvas;
+        let Canvas { width, height, .. } = self.manifest.canvas;
         let n = (width * height) as usize;
         if rgba.len() != n * 4 {
             return Err(Error::Invalid(format!("drawing {id}: wrong pixel count")));
@@ -750,7 +764,7 @@ impl Project {
     /// Cut a layer mask (one grey byte a canvas pixel) into tiles, kept in the project;
     /// returns them for a [`Drawing`]'s `mask`.
     pub fn put_mask(&mut self, mask: &[u8]) -> Result<Vec<TileRef>> {
-        let Canvas { width, height } = self.manifest.canvas;
+        let Canvas { width, height, .. } = self.manifest.canvas;
         if mask.len() != (width * height) as usize {
             return Err(Error::Invalid("wrong mask size".into()));
         }
@@ -758,7 +772,7 @@ impl Project {
     }
 
     fn paste(&self, refs: &[TileRef], channels: usize, fill: u8) -> Result<Vec<u8>> {
-        let Canvas { width, height } = self.manifest.canvas;
+        let Canvas { width, height, .. } = self.manifest.canvas;
         let (w, h) = (width as usize, height as usize);
         let t = TILE as usize;
         let mut px = vec![fill; w * h * channels];
@@ -820,7 +834,7 @@ impl Project {
         if m.version > VERSION {
             return Err(Error::TooNew(m.version));
         }
-        let Canvas { width, height } = m.canvas;
+        let Canvas { width, height, .. } = m.canvas;
         if width == 0 || height == 0 || width > SIDE_MAX || height > SIDE_MAX {
             return Err(Error::Invalid(format!("canvas {width}×{height}")));
         }
@@ -1369,6 +1383,23 @@ mod tests {
         assert_eq!(back.strokes, p.strokes);
         assert_eq!(back.thumbnail, p.thumbnail);
         assert_eq!(back.drawing("d1").unwrap().0, rgba);
+    }
+
+    #[test]
+    fn colour_space_round_trips_and_srgb_is_left_out() {
+        let (mut p, _) = sample();
+        let json = serde_json::to_string(&p.manifest.canvas).unwrap();
+        assert_eq!(json, r#"{"width":150,"height":100}"#);
+        p.manifest.canvas.space = Space::DisplayP3;
+        let json = serde_json::to_string(&p.manifest.canvas).unwrap();
+        assert!(json.contains(r#""space":"display-p3""#), "{json}");
+        let mut buf = Cursor::new(Vec::new());
+        p.write(&mut buf).unwrap();
+        let back = Project::read(Cursor::new(buf.into_inner())).unwrap();
+        assert_eq!(back.manifest.canvas.space, Space::DisplayP3);
+        // files from before have no space: sRGB
+        let old: Canvas = serde_json::from_str(r#"{"width":5,"height":6}"#).unwrap();
+        assert_eq!(old.space, Space::Srgb);
     }
 
     #[test]

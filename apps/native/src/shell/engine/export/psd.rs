@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 
 use brush::{DrawingCopy, LayerProps, Painter};
-use krayumi_export::psd::{LayerPixels, PsdItem, PsdLayer, write_psd};
+use krayumi_export::psd::{LayerPixels, PsdItem, PsdLayer, write_psd_in};
 
 use super::super::Engine;
 
@@ -55,6 +55,8 @@ pub(super) struct Layers {
     h: u32,
     layers: Vec<Copied>,
     groups: Vec<brush::Group>,
+    /// the project's colour space (files are tagged with it)
+    space: krayumi_export::Space,
 }
 
 /// The layers copied off the window's painter; `hidden` ones (a stage left out) written
@@ -91,6 +93,7 @@ pub(super) fn copy_layers(e: &Engine, hidden: &[u32]) -> Layers {
         h: p.height(),
         layers,
         groups: p.groups().to_vec(),
+        space: e.space(),
     }
 }
 
@@ -152,6 +155,7 @@ pub(super) struct Doc {
     groups: Vec<brush::Group>,
     w: u32,
     h: u32,
+    pub space: krayumi_export::Space,
 }
 
 impl Doc {
@@ -204,6 +208,7 @@ impl Doc {
             groups: src.groups,
             w,
             h,
+            space: src.space,
         }
     }
 
@@ -345,7 +350,8 @@ impl Doc {
             }
             (self.placed(p.layer_rgba(id), place, true).0, mask(id))
         };
-        write_psd(out, fw, fh, &composite, &items, &mut pixels).map_err(|e| e.to_string())
+        write_psd_in(out, fw, fh, &composite, &items, &mut pixels, self.space)
+            .map_err(|e| e.to_string())
     }
 }
 

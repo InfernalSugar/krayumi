@@ -611,6 +611,7 @@ mod tests {
             canvas: Canvas {
                 width: w,
                 height: h,
+                space: Default::default(),
             },
             fps: 24,
             layers: vec![PacketLayer {
