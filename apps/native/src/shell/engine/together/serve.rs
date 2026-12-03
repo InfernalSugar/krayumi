@@ -67,6 +67,13 @@ pub fn sheet_sig(e: &Engine, s: &State) -> u64 {
     for (k, c) in &s.colorize {
         (k, c.lines, c.flats, c.gap.to_bits()).hash(&mut h);
     }
+    for (l, keys) in &s.motion {
+        l.hash(&mut h);
+        for k in keys {
+            (k.frame, k.opacity.to_bits(), k.x.to_bits(), k.y.to_bits()).hash(&mut h);
+            (k.scale.to_bits(), k.angle.to_bits(), &k.ease).hash(&mut h);
+        }
+    }
     for t in &s.sheet.tracks {
         if e.frames.previews.contains(&t.layer) {
             continue;
@@ -235,6 +242,19 @@ fn timeline_built(e: &Engine, s: &State) -> Timeline {
             }
         }
     }
+    // keyframes, as this app has them
+    tl.motion = s
+        .motion
+        .iter()
+        .map(|(l, keys)| {
+            (
+                *l,
+                keys.iter()
+                    .filter_map(|k| serde_json::to_value(k).ok())
+                    .collect(),
+            )
+        })
+        .collect();
     // colorize masks, as this app has them
     tl.colorize = s
         .colorize
@@ -333,6 +353,16 @@ fn from_file(e: &mut Engine, s: &State) -> Option<Timeline> {
     for (f, st) in &m.timeline.layer_stages {
         if let Some(p) = f.parse::<u32>().ok().and_then(|f| pl.get(&f)) {
             tl.stages.insert(*p, st.clone());
+        }
+    }
+    for (l, keys) in &m.timeline.motion {
+        if let Some(p) = l.parse::<u32>().ok().and_then(|f| pl.get(&f)) {
+            tl.motion.insert(
+                *p,
+                keys.iter()
+                    .filter_map(|k| serde_json::to_value(k).ok())
+                    .collect(),
+            );
         }
     }
     for (h, c) in &m.timeline.colorize {
@@ -559,6 +589,19 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
         .iter()
         .filter(|(_, st)| ppstudio::STAGES.contains(&st.as_str()))
         .map(|(l, st)| (*l, st.clone()))
+        .collect();
+    // and its keyframes
+    s.motion = tl
+        .motion
+        .iter()
+        .map(|(l, keys)| {
+            (
+                *l,
+                keys.iter()
+                    .filter_map(|k| serde_json::from_value(k.clone()).ok())
+                    .collect(),
+            )
+        })
         .collect();
     // and its colorize masks
     s.colorize = tl

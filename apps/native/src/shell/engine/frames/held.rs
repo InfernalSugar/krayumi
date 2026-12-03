@@ -23,7 +23,14 @@ enum Pixels {
 
 /// A frame to make: which, its pairs, its drawings' pixels (each drawing with the first
 /// frame showing it), its cut's camera.
-type HeldJob = (Source, Vec<u32>, Vec<(u32, Pixels)>, cuts::Camera);
+/// (and its keyframed layers' looks)
+type HeldJob = (
+    Source,
+    Vec<u32>,
+    Vec<(u32, Pixels)>,
+    cuts::Camera,
+    Vec<(u32, brush::style::Motion)>,
+);
 
 /// Held frames being made.
 pub struct Making {
@@ -57,7 +64,12 @@ pub fn start(e: &Engine, s: &State, want: Vec<Source>) -> Option<Making> {
     let layers: Vec<(u32, LayerProps, Option<DrawingCopy>)> = p
         .layers()
         .iter()
-        .map(|l| (l.id, l.props.clone(), p.mask_copy(l.id)))
+        .map(|l| {
+            // (each frame's own motion, not the one on show)
+            let mut props = l.props.clone();
+            props.style.motion = None;
+            (l.id, props, p.mask_copy(l.id))
+        })
         .collect();
     // each frame: its pairs and its drawings' pixels (each drawing once, with the first frame
     // that shows it)
@@ -80,7 +92,13 @@ pub fn start(e: &Engine, s: &State, want: Vec<Source>) -> Option<Making> {
             };
             px.push((d, pix));
         }
-        jobs.push((src, pairs, px, cuts::camera_of(s, src.0, src.1)));
+        jobs.push((
+            src,
+            pairs,
+            px,
+            cuts::camera_of(s, src.0, src.1),
+            crate::shell::engine::motion::motions_at(s, src.2),
+        ));
     }
     let (tx, rx) = mpsc::channel();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -139,7 +157,7 @@ fn make(
     let pairs_all: Vec<(Source, Vec<u32>, cuts::Camera)> =
         jobs.iter().map(|j| (j.0, j.1.clone(), j.3)).collect();
     let mut held: Vec<u32> = Vec::new();
-    for (i, (src, pairs, px, camera)) in jobs.into_iter().enumerate() {
+    for (i, (src, pairs, px, camera, motion)) in jobs.into_iter().enumerate() {
         if stop.load(Ordering::Relaxed) {
             return;
         }
@@ -160,12 +178,21 @@ fn make(
             .filter_map(|c| Some([*ids.get(&c[0])?, c[1]]))
             .flatten()
             .collect();
-        let rgba = p.render_frame(&local, k, &[]);
+        let moved: Vec<(u32, brush::style::Motion)> = motion
+            .iter()
+            .filter_map(|(l, m)| Some((*ids.get(l)?, *m)))
+            .collect();
+        let rgba = p.render_frame_moved(&local, k, &[], &moved);
         let (pw, ph) = p.frame_size(k);
         let key = {
             use std::hash::{Hash, Hasher};
             let mut hs = std::collections::hash_map::DefaultHasher::new();
             (src, edits).hash(&mut hs);
+            // (keys changed: another picture)
+            for (l, m) in &motion {
+                (l, m.opacity.to_bits(), m.dx.to_bits(), m.dy.to_bits()).hash(&mut hs);
+                (m.scale.to_bits(), m.angle.to_bits()).hash(&mut hs);
+            }
             hs.finish()
         };
         let pic = Arc::new(HeldPic {

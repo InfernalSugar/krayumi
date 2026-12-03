@@ -108,6 +108,54 @@ pub struct Timeline {
     pub palettes: Vec<Palette>,
     /// colorize masks: hints layer → (line layer, flats layer, gap px)
     pub colorize: BTreeMap<u32, (u32, u32, f32)>,
+    /// keyframed properties: layer → its keys (as `motion.ts` reads them)
+    pub motion: BTreeMap<u32, Vec<Value>>,
+}
+
+/// `readKeys`: a layer's keys from anywhere, checked, sorted, one a frame.
+pub fn read_keys(v: Option<&Value>) -> Vec<Value> {
+    let Some(list) = v.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let num = |o: &serde_json::Map<String, Value>, k: &str, lo: f64, hi: f64, d: f64| {
+        o.get(k)
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite())
+            .map_or(d, |v| v.clamp(lo, hi))
+    };
+    let mut out: Vec<(u64, Value)> = Vec::new();
+    for o in list.iter().filter_map(Value::as_object) {
+        let Some(frame) = o
+            .get("frame")
+            .and_then(Value::as_f64)
+            .filter(|f| f.is_finite() && *f >= 0.0)
+        else {
+            continue;
+        };
+        let frame = frame.min(1e6).round() as u64;
+        let ease = o
+            .get("ease")
+            .and_then(Value::as_str)
+            .filter(|e| ["linear", "in", "out", "inout", "hold"].contains(e))
+            .unwrap_or("linear");
+        out.push((
+            frame,
+            js::object(vec![
+                ("frame", frame.into()),
+                ("opacity", js::num(num(o, "opacity", 0.0, 1.0, 1.0))),
+                ("x", js::num(num(o, "x", -1e5, 1e5, 0.0))),
+                ("y", js::num(num(o, "y", -1e5, 1e5, 0.0))),
+                ("scale", js::num(num(o, "scale", 0.01, 100.0, 1.0))),
+                ("angle", js::num(num(o, "angle", -1e5, 1e5, 0.0))),
+                ("ease", ease.into()),
+            ]),
+        ));
+    }
+    // (sorted, the first key on a frame kept)
+    out.sort_by_key(|(f, _)| *f);
+    out.dedup_by_key(|(f, _)| *f);
+    out.truncate(500);
+    out.into_iter().map(|(_, v)| v).collect()
 }
 
 /// Colorize masks' gaps are kept to this (px).
@@ -344,6 +392,15 @@ pub fn to_shared(
         ("stages", Value::Object(stages)),
         ("palettes", palettes_json(&tl.palettes)),
         ("colorize", Value::Object(colorize)),
+        ("motion", {
+            let mut m = Map::new();
+            for (l, keys) in &tl.motion {
+                if let Some(lid) = lid_of(*l) {
+                    m.insert(lid, Value::Array(keys.clone()));
+                }
+            }
+            Value::Object(m)
+        }),
     ])
 }
 
@@ -591,6 +648,23 @@ pub fn from_shared(
             colorize.insert(*h, *c);
         }
     }
+    // keyframes: the session's, and this app's own unshared layers' (all of them, from an
+    // app that sends none)
+    let mut motion = BTreeMap::new();
+    let sent = s.get("motion").filter(|v| v.is_object());
+    for (lid, keys) in entries(sent) {
+        if let Some(l) = id_of(&lid) {
+            let keys = read_keys(Some(keys));
+            if !keys.is_empty() {
+                motion.insert(l, keys);
+            }
+        }
+    }
+    for (l, keys) in &local.motion {
+        if !is_shared(*l) || sent.is_none() {
+            motion.insert(*l, keys.clone());
+        }
+    }
     Timeline {
         scenes: if scenes.is_empty() {
             local.scenes.clone()
@@ -603,5 +677,6 @@ pub fn from_shared(
         stages,
         palettes,
         colorize,
+        motion,
     }
 }

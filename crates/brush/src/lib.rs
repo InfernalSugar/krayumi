@@ -885,7 +885,7 @@ impl Layer {
 }
 
 /// Colour tiles with a mask applied (premultiplied, so every channel scales).
-fn bake(colour: &TileMap, mask: Option<&TileMap>) -> TileMap {
+pub(crate) fn bake(colour: &TileMap, mask: Option<&TileMap>) -> TileMap {
     let Some(mask) = mask else {
         return colour.clone();
     };
@@ -6760,7 +6760,37 @@ impl Painter {
     /// `hidden`: layers left out (as if their eye were off; the view's aren't used, so
     /// a frame is the same whatever the canvas shows).
     pub fn render_frame(&self, pairs: &[u32], shrink: u32, hidden: &[u32]) -> Vec<u8> {
-        self.render_frame_on(pairs, shrink, [1.0; 3], hidden)
+        self.render_frame_on(pairs, shrink, [1.0; 3], hidden, &[])
+    }
+
+    /// [`Painter::render_frame`] with layers moved as `motions` say (layer, its keyframed
+    /// motion on this frame), whatever motion they show now.
+    pub fn render_frame_moved(
+        &self,
+        pairs: &[u32],
+        shrink: u32,
+        hidden: &[u32],
+        motions: &[(u32, style::Motion)],
+    ) -> Vec<u8> {
+        self.render_frame_on(pairs, shrink, [1.0; 3], hidden, motions)
+    }
+
+    /// Keyframed motion for a layer as it shows now (None: as it is). Not an undo step,
+    /// never saved: the apps set it from the layer's keys as each frame shows.
+    pub fn set_layer_motion(&mut self, id: u32, m: Option<style::Motion>) -> bool {
+        let Some(idx) = self.index_of(id) else {
+            return false;
+        };
+        let m = m.filter(|m| !m.is_none());
+        if self.layers[idx].props.style.motion == m {
+            return false;
+        }
+        // (where it was shows again, and where it goes)
+        self.mark_layer(idx);
+        self.layers[idx].props.style.motion = m;
+        self.unstyle(idx);
+        self.mark_layer(idx);
+        true
     }
 
     /// A frame as `render_frame` makes it, but on transparency (straight-alpha RGBA8):
@@ -6768,8 +6798,19 @@ impl Painter {
     /// and the difference gives each pixel's alpha (exact for normal layers; blend
     /// modes that need the paper show as they would over black).
     pub fn render_frame_alpha(&self, pairs: &[u32], shrink: u32, hidden: &[u32]) -> Vec<u8> {
-        let white = self.render_frame_on(pairs, shrink, [1.0; 3], hidden);
-        let mut out = self.render_frame_on(pairs, shrink, [0.0; 3], hidden);
+        self.render_frame_alpha_moved(pairs, shrink, hidden, &[])
+    }
+
+    /// [`Painter::render_frame_alpha`] with layers moved as `motions` say.
+    pub fn render_frame_alpha_moved(
+        &self,
+        pairs: &[u32],
+        shrink: u32,
+        hidden: &[u32],
+        motions: &[(u32, style::Motion)],
+    ) -> Vec<u8> {
+        let white = self.render_frame_on(pairs, shrink, [1.0; 3], hidden, motions);
+        let mut out = self.render_frame_on(pairs, shrink, [0.0; 3], hidden, motions);
         for (b, w) in out
             .as_chunks_mut::<4>()
             .0
@@ -6800,8 +6841,20 @@ impl Painter {
         shrink: u32,
         paper: [f32; 3],
         hidden: &[u32],
+        motions: &[(u32, style::Motion)],
     ) -> Vec<u8> {
         let k = shrink.max(1) as usize;
+        // each layer's style on this frame: its motion as given, none if not given (the
+        // motion on show is the frame on show's, not this one's)
+        let style_of = |l: &Layer| -> style::LayerStyle {
+            let mut st = l.props.style;
+            st.motion = motions
+                .iter()
+                .find(|(id, _)| *id == l.id)
+                .map(|(_, m)| *m)
+                .filter(|m| !m.is_none());
+            st
+        };
         let hidden: HashSet<u32> = hidden.iter().copied().collect();
         let over: HashMap<u32, Option<&TileMap>> = pairs
             .as_chunks::<2>()
@@ -6813,8 +6866,13 @@ impl Painter {
         let restyled: HashMap<u32, TileMap> = self
             .layers
             .iter()
-            .filter(|l| l.props.style.any() && l.props.adjust.is_none())
+            // (and a layer moved on show but still on this frame: drawn unmoved here)
+            .filter(|l| {
+                let st = style_of(l);
+                (st.any() || st != l.props.style) && l.props.adjust.is_none()
+            })
             .filter_map(|l| {
+                let st = style_of(l);
                 let shows = pairs
                     .as_chunks::<2>()
                     .0
@@ -6823,14 +6881,18 @@ impl Painter {
                     .map(|p| p[1]);
                 let tiles = match shows {
                     Some(d) if d == 0 || d != l.drawing => self.drawing_tiles(d),
-                    _ if self.style_fresh(l) => return None,
+                    _ if st == l.props.style && self.style_fresh(l) => return None,
                     _ => Some(&l.colour().tiles),
                 };
                 let mask = l.mask_surface().map(|m| &m.tiles);
                 Some((
                     l.id,
                     tiles.map_or_else(TileMap::new, |t| {
-                        style::render_all(t, mask, &l.props.style, self.width, self.height)
+                        if st.any() {
+                            style::render_all(t, mask, &st, self.width, self.height)
+                        } else {
+                            bake(t, mask)
+                        }
                     }),
                 ))
             })
@@ -10692,6 +10754,72 @@ mod tests {
         let c = px(&p, 100, 40);
         assert!(c[1] > 200 && c[0] < 60, "green line: {c:?}");
         assert!(p.layers_json().contains("colourOverlay"));
+    }
+
+    #[test]
+    fn keyframed_motion_moves_and_fades_a_layer_as_it_shows() {
+        use crate::style::Motion;
+        let mut p = Painter::new(256, 128);
+        let id = p.active_layer();
+        let mut b = pen();
+        b.get_mut(BrushSetting::Radius).base_value = 2.5;
+        line(&mut p, &b, 40.0);
+        p.flush();
+        let still = p.layer_rgba(id);
+        assert!(px(&p, 100, 40)[0] < 60, "the line at y 40");
+        // 30 px down, half faded
+        let m = Motion {
+            opacity: 0.5,
+            dy: 30.0,
+            ..Motion::NONE
+        };
+        assert!(p.set_layer_motion(id, Some(m)));
+        assert!(!p.set_layer_motion(id, Some(m)), "the same: no change");
+        p.flush();
+        assert!(px(&p, 100, 40)[0] > 200, "gone from y 40");
+        let c = px(&p, 100, 70)[0];
+        assert!(c > 90 && c < 170, "half faded at y 70: {c}");
+        assert_eq!(p.layer_rgba(id), still, "the paint itself the same");
+        assert_eq!(p.undo_depth(), 1, "not an undo step");
+        assert!(!p.layers_json().contains("motion"), "never saved");
+        // a frame rendered with another motion; none: as painted
+        let pairs = [id, p.layer_drawing(id)];
+        let f = p.render_frame_moved(
+            &pairs,
+            1,
+            &[],
+            &[(
+                id,
+                Motion {
+                    dx: 0.0,
+                    dy: -20.0,
+                    ..Motion::NONE
+                },
+            )],
+        );
+        let at = |f: &[u8], x: usize, y: usize| f[(y * 256 + x) * 4];
+        assert!(at(&f, 100, 20) < 60 && at(&f, 100, 40) > 200);
+        // a frame rendered while another motion shows: as its own (none: as drawn)
+        for f in [
+            p.render_frame(&pairs, 1, &[]),
+            p.render_frame_moved(&pairs, 1, &[], &[]),
+            p.render_frame_moved(&pairs, 1, &[], &[(id, Motion::NONE)]),
+        ] {
+            assert!(at(&f, 100, 40) < 60 && at(&f, 100, 70) > 200);
+        }
+        assert!(p.set_layer_motion(id, None));
+        p.flush();
+        assert!(px(&p, 100, 40)[0] < 60);
+        // turned a quarter about the middle (128, 64): the line stands upright
+        p.set_layer_motion(
+            id,
+            Some(Motion {
+                angle: 90.0,
+                ..Motion::NONE
+            }),
+        );
+        p.flush();
+        assert!(px(&p, 128 - 24, 64)[0] < 80 || px(&p, 128 + 24, 64)[0] < 80);
     }
 
     #[test]

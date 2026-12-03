@@ -906,6 +906,36 @@ describe('drawing together: apps', () => {
 		expect(back(undefined)).toEqual(local.colorize);
 	});
 
+	it('shares motion keys by shared layer, keeping unshared layers’ own', () => {
+		const local = newTimeline([1, 2].map((id) => ({ id, drawing: 0 })));
+		const k = (frame: number, x: number) => ({
+			frame,
+			opacity: 1,
+			x,
+			y: 0,
+			scale: 1,
+			angle: 0,
+			ease: 'linear' as const
+		});
+		local.motion = { 1: [k(0, 5)], 2: [k(3, 9)] };
+		const lid = (l: number) => (l === 1 ? 'm:1' : null);
+		const out = toShared(local, lid, () => '');
+		expect(out.motion).toEqual({ 'm:1': [k(0, 5)] });
+		const back = (m: unknown) =>
+			fromShared(
+				{ ...out, motion: m as never },
+				(l) => (l === 'm:1' ? 1 : undefined),
+				() => 0,
+				local,
+				(l) => l === 1
+			).motion;
+		expect(back({ 'm:1': [{ frame: 4, x: 1, ease: 'bounce' }] })).toEqual({
+			1: [{ ...k(4, 1) }],
+			2: [k(3, 9)]
+		});
+		expect(back(undefined)).toEqual(local.motion);
+	});
+
 	it('shares character palettes; an app that sends none leaves mine', () => {
 		const local = newTimeline([{ id: 1, drawing: 0 }]);
 		local.palettes = [{ name: 'Mina', colours: [{ name: 'Skin', hex: '#f2c9a8' }] }];

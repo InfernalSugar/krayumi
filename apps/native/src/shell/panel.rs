@@ -2610,6 +2610,12 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             if !l.adjust {
                 items.push(("Alpha lock".into(), tick(l.alpha_lock)));
                 items.push(("Layer style…".into(), tick(l.styled)));
+                let keyed = s
+                    .sheet
+                    .tracks
+                    .get(i)
+                    .is_some_and(|t| s.motion.contains_key(&t.layer));
+                items.push(("Motion keys…".into(), tick(keyed)));
             } else {
                 items.push(("Change the adjustment…".into(), String::new()));
             }
@@ -2764,6 +2770,9 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
                 let name = s.layers[i].name.clone();
                 s.dialogs.style.show(id, &name);
             }
+        }
+        "Motion keys…" => {
+            s.motion_ui = s.sheet.tracks.get(i).map(|t| t.layer);
         }
         "Change the adjustment…" => op(s, crate::shell::engine::adjust::CHANGE_LAYER),
         "Clip to below" => s.layers[i].clip = !s.layers[i].clip,

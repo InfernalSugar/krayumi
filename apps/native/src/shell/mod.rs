@@ -21,6 +21,7 @@ pub mod home;
 pub mod kit;
 pub mod layout;
 pub mod lipsync_ui;
+pub mod motion_ui;
 pub mod palettes;
 pub mod panel;
 pub mod pentest_ui;
@@ -185,6 +186,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     canvas::overlays(f, r.canvas, s);
     shift_ui::build(f, r.canvas, s);
     adjust_ui::build(f, r.canvas, s);
+    motion_ui::build(f, r.canvas, s);
     colorize_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
     if r.panel.w > 0.0 {

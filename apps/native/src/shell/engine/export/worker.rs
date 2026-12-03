@@ -71,6 +71,8 @@ pub enum Msg {
         /// its camera (an index into [`Job::cameras`]) and a transition's effect
         cam: usize,
         fx: super::Fx,
+        /// keyframed layers' looks on this frame (the window's layer ids)
+        motion: Vec<(u32, brush::style::Motion)>,
     },
     /// no more frames (or cancelled)
     End,
@@ -426,8 +428,15 @@ fn render(
                 forget,
                 cam,
                 fx,
+                motion,
             } => {
                 let t = Instant::now();
+                // (the motions by this painter's layer ids; a merged run's layers have none)
+                let moved: Vec<(u32, brush::style::Motion)> = motion
+                    .iter()
+                    .filter(|(l, _)| run_of(*l).is_none())
+                    .filter_map(|(l, m)| Some((*ids.get(l)?, *m)))
+                    .collect();
                 let local = |pairs: &[u32]| -> Vec<u32> {
                     pairs
                         .chunks(2)
@@ -448,9 +457,9 @@ fn render(
                     let pairs = local(pairs);
                     on(pool, || {
                         if transparent {
-                            painter.render_frame_alpha(&pairs, k, &[])
+                            painter.render_frame_alpha_moved(&pairs, k, &[], &moved)
                         } else {
-                            painter.render_frame(&pairs, k, &[])
+                            painter.render_frame_moved(&pairs, k, &[], &moved)
                         }
                     })
                 };

@@ -76,7 +76,9 @@
 		onstage,
 		onsortstages,
 		traceStagesOf,
-		ontrace
+		ontrace,
+		onmotion,
+		keyed
 	}: {
 		status: CanvasStatus;
 		controls: LayerControls | undefined;
@@ -99,6 +101,10 @@
 		traceStagesOf?: (id: number) => string[];
 		/** a new layer in `stage` above a layer, timed as it is, to trace it on */
 		ontrace?: (id: number, stage: string) => void;
+		/** open a layer's motion keys (keyframed opacity, position, size, turn) */
+		onmotion?: (id: number) => void;
+		/** whether a layer has motion keys */
+		keyed?: (id: number) => boolean;
 	} = $props();
 	let traceOpen = $state(false);
 	const stageInfo = (id: number) => {
@@ -597,6 +603,17 @@
 				{/if}
 			{/if}
 			<div class="toggles">
+				{#if onmotion && !active.adjust}
+					<button
+						type="button"
+						class="chip"
+						aria-pressed={!!keyed?.(active.id)}
+						title="Motion keys: fade, move, size or turn this layer across the cut on keys"
+						onclick={() => onmotion(active.id)}
+					>
+						Motion
+					</button>
+				{/if}
 				<button
 					type="button"
 					class="chip"

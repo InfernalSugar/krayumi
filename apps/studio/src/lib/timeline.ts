@@ -98,6 +98,8 @@ export function toggleMarker(scene: Scene, frame: number, label = ''): boolean {
 	return true;
 }
 
+import { readKeys, type Key } from './motion';
+
 export interface Timeline {
 	scenes: Scene[];
 	/** static layers' ids: one drawing all cut long */
@@ -112,6 +114,30 @@ export interface Timeline {
 	palettes?: Palette[];
 	/** colorize masks, by their hints layer (see colorize.ts) */
 	colorize?: Record<number, ColorizeMask>;
+	/** keyframed properties, by layer (motion.ts) */
+	motion?: Record<number, Key[]>;
+}
+
+/** The keyframes the file keeps, for layers that exist. */
+export function motionToFile(tl: Timeline, layers: number[]): Record<string, Key[]> {
+	const keep = new Set(layers);
+	return Object.fromEntries(
+		Object.entries(tl.motion ?? {}).filter(([l, keys]) => keep.has(+l) && keys.length)
+	);
+}
+
+/** A file's keyframes back; `layerIds` maps the file's layer ids to the canvas's. */
+export function motionFromFile(
+	raw: Record<string, unknown> | undefined,
+	layerIds: Map<number, number>
+): Record<number, Key[]> {
+	const out: Record<number, Key[]> = {};
+	for (const [l, keys] of Object.entries(raw ?? {})) {
+		const id = layerIds.get(+l);
+		const k = readKeys(keys);
+		if (id && k.length) out[id] = k;
+	}
+	return out;
 }
 
 /** A colorize mask: flats for a line layer from rough colour hints on a layer of their own. */

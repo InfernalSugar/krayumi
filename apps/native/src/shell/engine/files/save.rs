@@ -393,6 +393,15 @@ pub fn project(
             (f != 0 && here.contains(&f)).then(|| (f.to_string(), st.clone()))
         })
         .collect();
+    // keyframes, by the file's layer ids
+    m.timeline.motion = s
+        .motion
+        .iter()
+        .filter_map(|(l, keys)| {
+            let f = fid(*l);
+            (f != 0 && here.contains(&f) && !keys.is_empty()).then(|| (f.to_string(), keys.clone()))
+        })
+        .collect();
     // colorize masks, by the file's layer ids (ones with a layer gone are left out)
     m.timeline.colorize = s
         .colorize
@@ -489,6 +498,17 @@ pub fn project(
             .stages
             .iter()
             .filter_map(|(p, st)| Some((lay(*p)?.to_string(), st.clone())))
+            .collect();
+        m.timeline.motion = tl
+            .motion
+            .iter()
+            .filter_map(|(l, keys)| {
+                let keys: Vec<ppstudio::MotionKey> = keys
+                    .iter()
+                    .filter_map(|k| serde_json::from_value(k.clone()).ok())
+                    .collect();
+                (!keys.is_empty()).then_some((lay(*l)?.to_string(), keys))
+            })
             .collect();
         m.timeline.colorize = tl
             .colorize

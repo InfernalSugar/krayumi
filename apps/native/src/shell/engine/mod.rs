@@ -28,6 +28,7 @@ mod ink_tests;
 pub mod lines;
 pub mod lines_geom;
 pub mod lipsync;
+pub mod motion;
 pub mod quickshape;
 pub mod sound;
 #[cfg(test)]
@@ -709,6 +710,8 @@ impl Engine {
         let f = files::tick(self, s, now);
         let x = export::tick(self, s, now);
         let p = frames::tick(self, s, now);
+        // (each layer as its keys say on the frame on show)
+        motion::show(self, s);
         let a = adjust::tick(self, s)
             | lipsync::tick(self, s)
             | import::tick(self, s)

@@ -303,6 +303,12 @@ fn local() -> Timeline {
             }],
         }],
         colorize: [(9, (1, 9, 6.0))].into_iter().collect(),
+        motion: [(
+            9,
+            vec![serde_json::json!({"frame": 2, "opacity": 0.5, "x": 3, "y": 0, "scale": 1, "angle": 0, "ease": "in"})],
+        )]
+        .into_iter()
+        .collect(),
     }
 }
 

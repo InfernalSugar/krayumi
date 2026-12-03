@@ -29,6 +29,15 @@
 		| 'color'
 		| 'luminosity';
 
+	/** a layer's keyframed look on a frame (apps/studio motion.ts) */
+	export interface LayerMotion {
+		opacity: number;
+		x: number;
+		y: number;
+		scale: number;
+		angle: number;
+	}
+
 	export interface LayerInfo {
 		id: number;
 		name: string;
@@ -5301,21 +5310,40 @@
 	 * An animation frame as it would look, without changing the canvas: [layer, drawing]
 	 * pairs (layers not named show what they show), made `shrink` times smaller.
 	 */
+	/** Show a layer as keyframes say on this frame (null: as drawn). Not an undo step. */
+	export function setLayerMotion(id: number, m: LayerMotion | null) {
+		if (!paint) return;
+		const v = m ?? { opacity: 1, x: 0, y: 0, scale: 1, angle: 0 };
+		if (paint.setLayerMotion(id, v.opacity, v.x, v.y, v.scale, v.angle)) schedule();
+	}
+
 	export function renderFrame(
 		pairs: [number, number][],
 		shrink = 1,
 		/** on transparency (straight alpha), not on the paper: for exports with alpha */
 		transparent = false,
 		/** layers left out (as if hidden; the view's own aren't, unless named here) */
-		hidden: number[] = []
+		hidden: number[] = [],
+		/** keyframed layers' looks on this frame (layer id → its look) */
+		motions: [number, LayerMotion][] = []
 	): { rgba: Uint8ClampedArray<ArrayBuffer>; width: number; height: number } | null {
 		if (!paint) return null;
 		const k = Math.max(1, Math.round(shrink));
 		const flat = new Uint32Array(pairs.flat());
 		const out = new Uint32Array(hidden);
-		const rgba = transparent
-			? paint.renderFrameAlpha(flat, k, out)
-			: paint.renderFrame(flat, k, out);
+		const rgba = motions.length
+			? paint.renderFrameMoved(
+					flat,
+					k,
+					out,
+					new Float32Array(
+						motions.flatMap(([id, m]) => [id, m.opacity, m.x, m.y, m.scale, m.angle])
+					),
+					transparent
+				)
+			: transparent
+				? paint.renderFrameAlpha(flat, k, out)
+				: paint.renderFrame(flat, k, out);
 		return {
 			rgba: new Uint8ClampedArray(rgba.buffer as ArrayBuffer, rgba.byteOffset, rgba.length),
 			width: Math.ceil(width / k),

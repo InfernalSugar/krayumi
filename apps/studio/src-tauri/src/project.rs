@@ -94,6 +94,9 @@ pub struct Header {
     /// colorize masks: hints layer id → line layer, flats layer, gap
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub colorize: std::collections::BTreeMap<String, ppstudio::Colorize>,
+    /// keyframes: layer id → its keys
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub motion: std::collections::BTreeMap<String, Vec<ppstudio::MotionKey>>,
     /// the timelapse: JPEG pictures and when each was taken (ms since 1970)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub timelapse: Vec<PacketTimelapse>,
@@ -302,6 +305,16 @@ pub fn to_project(
                 && ppstudio::STAGES.contains(&st.as_str())
         })
         .collect();
+    // (keyframes only for layers there are; the format's reader checks the rest)
+    p.manifest.timeline.motion = h
+        .motion
+        .into_iter()
+        .filter(|(l, keys)| {
+            !keys.is_empty()
+                && l.parse::<u32>()
+                    .is_ok_and(|id| p.manifest.layers.iter().any(|x| x.id == id))
+        })
+        .collect();
     // (colorize masks only when all their layers are there)
     p.manifest.timeline.colorize = h
         .colorize
@@ -482,6 +495,7 @@ pub fn from_project(p: &Project, mut frames: Option<&mut FrameStore>) -> Result<
         layer_stages: m.timeline.layer_stages.clone(),
         palettes: m.timeline.palettes.clone(),
         colorize: m.timeline.colorize.clone(),
+        motion: m.timeline.motion.clone(),
         timelapse,
         fonts,
         references,
@@ -619,6 +633,7 @@ mod tests {
             layer_stages: Default::default(),
             palettes: vec![],
             colorize: Default::default(),
+            motion: Default::default(),
             timelapse: vec![],
             fonts: vec![],
             references: vec![],

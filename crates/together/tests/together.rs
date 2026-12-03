@@ -1960,3 +1960,47 @@ fn layer_styles_carry_smart_filters_and_their_numbers() {
     // neither: nothing extra
     assert!(style_extra_numbers(&json!({"stroke": {"on": true}})).is_empty());
 }
+
+#[test]
+fn shares_motion_keys_by_shared_layer_keeping_unshared_ones() {
+    let mut local = new_timeline(&[(1, 0), (2, 0)]);
+    local.motion.insert(1, vec![json!({"frame": 0, "opacity": 1, "x": 5, "y": 0, "scale": 1, "angle": 0, "ease": "linear"})]);
+    local.motion.insert(
+        2,
+        vec![
+            json!({"frame": 3, "opacity": 1, "x": 9, "y": 0, "scale": 1, "angle": 0, "ease": "in"}),
+        ],
+    );
+    let lid = |l: u32| (l == 1).then(|| "m:1".to_string());
+    let out = to_shared(&local, &lid, &mut |_| String::new());
+    assert_eq!(out["motion"]["m:1"][0]["x"], 5);
+    assert!(out["motion"].get("m:2").is_none());
+    let back = |m: Option<Value>| {
+        let mut o = out.clone();
+        match m {
+            Some(m) => o["motion"] = m,
+            None => {
+                o.as_object_mut().unwrap().remove("motion");
+            }
+        }
+        from_shared(
+            &o,
+            &|l| (l == "m:1").then_some(1),
+            &mut |_| 0,
+            &local,
+            &|l| l == 1,
+        )
+        .motion
+    };
+    let got = back(Some(
+        json!({"m:1": [{"frame": 4.4, "x": 1, "ease": "bounce", "opacity": 9}]}),
+    ));
+    assert_eq!(
+        got[&1],
+        vec![
+            json!({"frame": 4, "opacity": 1, "x": 1, "y": 0, "scale": 1, "angle": 0, "ease": "linear"})
+        ]
+    );
+    assert_eq!(got[&2], local.motion[&2]);
+    assert_eq!(back(None), local.motion);
+}

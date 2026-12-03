@@ -251,6 +251,12 @@ pub struct State {
     /// colorize masks: the hints layer (painter id) → the mask (see
     /// `engine::colorize`)
     pub colorize: std::collections::BTreeMap<u32, ColorizeMask>,
+    /// keyframed properties: layer (painter id) → its keys, by frame (`engine::motion`)
+    pub motion: std::collections::BTreeMap<u32, Vec<ppstudio::MotionKey>>,
+    /// the motion keys card, open on this layer (painter id)
+    pub motion_ui: Option<u32>,
+    /// the ease new keys get
+    pub motion_ease: String,
     /// what the canvas shows by stage (a view, never the document): "all", one of
     /// `frames::VIEW_PRESETS`' ids, or "custom" (`view_custom`'s stages)
     pub stage_view: String,
@@ -494,6 +500,9 @@ impl State {
             pins_in: (0, 0),
             stages: Default::default(),
             colorize: Default::default(),
+            motion: Default::default(),
+            motion_ui: None,
+            motion_ease: "inout".into(),
             stage_view: "all".into(),
             view_custom: Vec::new(),
             table_stage: None,

@@ -413,6 +413,8 @@ pub struct PlanFrame {
     pub repeat: u32,
     pub cam: usize,
     pub fx: Fx,
+    /// keyframed layers' looks on this frame (painter layer id)
+    pub motion: Vec<(u32, brush::style::Motion)>,
 }
 
 /// The frames an export writes (the same frames following each other made one held
@@ -459,11 +461,12 @@ impl Plan {
         };
         let mut frames: Vec<PlanFrame> = Vec::new();
         for o in out {
-            let (si, ci, _) = o.src;
+            let (si, ci, fr) = o.src;
             let f = PlanFrame {
                 pairs: pairs_of(o.src),
                 repeat: 1,
                 cam: cam_of(si, ci),
+                motion: super::motion::motions_at(s, fr),
                 fx: Fx {
                     dim: o.dim,
                     white: o.white,
@@ -473,7 +476,14 @@ impl Plan {
                 },
             };
             match frames.last_mut() {
-                Some(p) if p.pairs == f.pairs && p.cam == f.cam && p.fx == f.fx => p.repeat += 1,
+                Some(p)
+                    if p.pairs == f.pairs
+                        && p.cam == f.cam
+                        && p.fx == f.fx
+                        && p.motion == f.motion =>
+                {
+                    p.repeat += 1
+                }
                 _ => frames.push(f),
             }
         }
@@ -1037,6 +1047,7 @@ fn feed(e: &mut Engine) {
                     forget,
                     cam: f.cam,
                     fx: f.fx.clone(),
+                    motion: f.motion.clone(),
                 }
             }
         };

@@ -189,6 +189,8 @@
 		walls
 	} from '#lib/colour.js';
 	import { FrameCache } from '#lib/frames.js';
+	import { motionAt, motionsAt, type Ease, type Key } from '#lib/motion.js';
+	import MotionPanel from '#lib/MotionPanel.svelte';
 	import {
 		BACKGROUND_HINT,
 		COLORIZE_GAP,
@@ -239,6 +241,8 @@
 		stagesToFile,
 		colorizeFromFile,
 		colorizeToFile,
+		motionFromFile,
+		motionToFile,
 		COLORIZE_GAP_MAX,
 		type ColorizeMask,
 		isStage,
@@ -1457,11 +1461,12 @@
 			for (const f of todo) {
 				if (!playing || !canvas) return null;
 				const pairs = showing(cut, layerIds, f, timeline.statics);
-				const key = frameKey(pairs, shrink, hidden);
+				const moved = motionsAt(timeline.motion, f);
+				const key = frameKey(pairs, shrink, hidden) + JSON.stringify(moved);
 				keys.set(f, key);
 				if (!rendered.has(key)) {
 					await cache.ensure(pairs.map(([, d]) => d));
-					const r = canvas?.renderFrame(pairs, shrink, false, hidden);
+					const r = canvas?.renderFrame(pairs, shrink, false, hidden, moved);
 					if (!r) {
 						stopPlay();
 						return null;
@@ -1792,6 +1797,20 @@
 	});
 
 	/** Put a layer in a stage (null: in none), one undo step. */
+	// ---- keyframed properties (Timeline.motion) ----
+	/** the layer whose motion keys are open */
+	let motionLayer = $state(0);
+	let motionEase = $state<Ease>('inout');
+	function putKeys(layer: number, keys: Key[], preview: boolean) {
+		const next = { ...(timeline.motion ?? {}) };
+		if (keys.length) next[layer] = keys;
+		else delete next[layer];
+		timeline.motion = Object.keys(next).length ? next : undefined;
+		if (preview) return;
+		tlLabel = 'Motion key';
+		docVersion++;
+	}
+
 	function putStage(layer: number, stage: string | null) {
 		const st = isStage(stage) ? stage : null;
 		if ((timeline.stages?.[layer] ?? null) === st) return;
@@ -2185,6 +2204,17 @@
 	toolOpts.closeFill = readLocal('pp.app.closeFill', false);
 	toolOpts.animated = true;
 	toolOpts.setupColour = () => void setupColour();
+	// each layer as its keys say on the frame on show (and as drawn without keys)
+	$effect(() => {
+		const c = canvas;
+		const keyed = timeline.motion;
+		const f = frame;
+		if (!c || !status) return;
+		for (const l of status.layers) {
+			const keys = keyed?.[l.id];
+			c.setLayerMotion(l.id, keys?.length ? motionAt(keys, f) : null);
+		}
+	});
 	toolOpts.makeColorize = () => void makeColorize();
 	toolOpts.colorizeAction = (what, gap) => void colorizeAction(what, gap);
 
@@ -3132,6 +3162,10 @@
 				timeline,
 				snap.layers.map((l) => l.id)
 			),
+			motion: motionToFile(
+				timeline,
+				snap.layers.map((l) => l.id)
+			),
 			palettes: timeline.palettes ?? [],
 			audio: [
 				...new Set(timeline.scenes.flatMap((s) => (s.audio ?? []).map((a) => a.file)))
@@ -3699,7 +3733,13 @@
 				// (render smaller first when the output is much smaller: faster, and smoother)
 				const k = Math.max(1, Math.floor(1 / at.k));
 				await cache.ensure(run.pairs.map(([, d]) => d));
-				const r = canvas!.renderFrame(run.pairs, k, transparent, hidden);
+				const r = canvas!.renderFrame(
+					run.pairs,
+					k,
+					transparent,
+					hidden,
+					motionsAt(timeline.motion, run.source.frame)
+				);
 				if (!r) throw new Error('the canvas went away');
 				const src = await createImageBitmap(new ImageData(r.rgba, r.width, r.height));
 				const pic = new OffscreenCanvas(out.width, out.height);
@@ -3962,6 +4002,8 @@
 			if (Object.keys(stages).length) timeline.stages = stages;
 			const masks = colorizeFromFile(doc.colorize, ids);
 			if (Object.keys(masks).length) timeline.colorize = masks;
+			const keyed = motionFromFile(doc.motion, ids);
+			if (Object.keys(keyed).length) timeline.motion = keyed;
 			const palettes = readPalettes(doc.palettes);
 			if (palettes.length) timeline.palettes = palettes;
 			stageView = readView(doc.extra.view);
@@ -5171,6 +5213,20 @@
 						camera={cameraOverlay}
 					/>
 				{/key}
+				{#if motionLayer && status?.layers.some((l) => l.id === motionLayer)}
+					<MotionPanel
+						name={status.layers.find((l) => l.id === motionLayer)?.name ?? ''}
+						keys={timeline.motion?.[motionLayer] ?? []}
+						{frame}
+						bind:ease={motionEase}
+						onkeys={(keys, preview) => putKeys(motionLayer, keys, preview)}
+						ongo={(f) => {
+							frame = f;
+							void showFrame();
+						}}
+						onclose={() => (motionLayer = 0)}
+					/>
+				{/if}
 				{#if playing}
 					<canvas
 						class="player"
@@ -5284,6 +5340,8 @@
 					onsortstages={sortStages}
 					{traceStagesOf}
 					ontrace={(id, st) => void traceLayer(id, st)}
+					onmotion={(id) => (motionLayer = id)}
+					keyed={(id) => !!timeline.motion?.[id]?.length}
 					aspect={canvasSize.width / canvasSize.height}
 					onadjustment={(id) => toolOpts.adjustmentLayer(id)}
 					ontext={(id) => {
