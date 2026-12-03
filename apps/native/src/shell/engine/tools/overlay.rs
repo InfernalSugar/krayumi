@@ -1861,7 +1861,21 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 }
             });
             f.row(34.0, |f| {
-                for (k, (_, name)) in super::assistants::KINDS.iter().enumerate().skip(2) {
+                for (k, (_, name)) in super::assistants::KINDS.iter().enumerate().skip(2).take(3) {
+                    if tl.guides.assistants.len() < super::assistants::MAX
+                        && f.button(
+                            &format!("canvas/guides/add-{k}"),
+                            &format!("+ {name}"),
+                            Kind::Secondary,
+                        )
+                        .clicked
+                    {
+                        add = Some(k);
+                    }
+                }
+            });
+            f.row(34.0, |f| {
+                for (k, (_, name)) in super::assistants::KINDS.iter().enumerate().skip(5) {
                     if tl.guides.assistants.len() < super::assistants::MAX
                         && f.button(
                             &format!("canvas/guides/add-{k}"),
