@@ -175,6 +175,24 @@ pub fn redo(e: &mut Engine, s: &mut State) -> bool {
 }
 
 fn step(e: &mut Engine, s: &mut State, redo: bool) -> bool {
+    // (a Colours step undone or redone: the current colour's numbers follow the space; the
+    // palettes come back with the snapshot)
+    let space = e.space();
+    let done = step_inner(e, s, redo);
+    let now = e.space();
+    if now != space {
+        let [r, g, b] = colour::convert(
+            [s.colour[0], s.colour[1], s.colour[2]].map(|v| v as f64),
+            space,
+            now,
+        )
+        .map(|v| v as f32);
+        s.colour = [r, g, b, s.colour[3]];
+    }
+    done
+}
+
+fn step_inner(e: &mut Engine, s: &mut State, redo: bool) -> bool {
     // (a change not recorded yet is a step first, as in the current app)
     record(e, s, false);
     let notes = if redo {

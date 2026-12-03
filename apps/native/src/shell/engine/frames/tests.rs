@@ -1395,6 +1395,12 @@ fn colours_convert_every_frame_the_colour_and_undo_in_one_step() {
     assert!(e.apply(&mut s, &Action::Undo));
     e.tick(&mut s, Instant::now());
     assert_eq!(e.space(), Space::Srgb);
+    // the current colour is sRGB's red again
+    assert!(
+        (s.colour[0] - 1.0).abs() < 0.01 && s.colour[1].abs() < 0.01,
+        "{:?}",
+        s.colour
+    );
     let back0: [u8; 3] = own(&mut e, &s)[i0 * 4..i0 * 4 + 3].try_into().unwrap();
     assert!(near(back0, before0), "{back0:?}");
     // reading the numbers as P3 changes no pixel

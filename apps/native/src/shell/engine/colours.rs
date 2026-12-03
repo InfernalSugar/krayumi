@@ -158,6 +158,26 @@ pub fn convert(e: &mut Engine, s: &mut State, to: Space) -> Result<(), String> {
             e.painter.join_last_edits();
         }
     }
+    // adjustment layers' gradient maps (their stops are `#rrggbb`), joined to the step
+    let maps: Vec<(u32, String)> = e
+        .painter
+        .layers()
+        .iter()
+        .filter(|l| l.props.adjust.is_some() && !l.props.adjust_spec.is_empty())
+        .filter_map(|l| {
+            let mut v: Value = serde_json::from_str(&l.props.adjust_spec).ok()?;
+            let map = v.get_mut("map").filter(|m| m.is_array())?;
+            let before = map.clone();
+            recolour_json(map, from, to);
+            (*map != before).then(|| (l.id, v.to_string()))
+        })
+        .collect();
+    for (id, spec) in maps {
+        let adj = super::files::spec::colour_adjust(&spec);
+        if e.painter.adjustment_preview(id, adj, &spec) && e.painter.adjustment_commit() {
+            e.painter.join_last_edits();
+        }
+    }
     // the current colour and the palettes (the app's, not the drawing's)
     let rgba = |c: [f32; 4]| {
         let [r, g, b] = rgb([c[0], c[1], c[2]], from, to);
