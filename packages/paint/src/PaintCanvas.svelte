@@ -168,6 +168,7 @@
 </script>
 
 <script lang="ts">
+	import { swatch } from './display-space.svelte';
 	import { onMount, tick, untrack } from 'svelte';
 	import { loadBrush, loadEngine, PaintCanvas, type PaintBrush } from './brushes';
 	import { StrokeLog, type Stroke } from './strokes';
@@ -273,7 +274,14 @@
 	import { hasStyle, styleNumbers } from './layer-style';
 	import type { FilterSpec } from './filters';
 	import { dabStrength, worksHeldStill, type LiquifyMode } from './liquify';
-	import { context2d, convertRgba, pixelsIn, type ColourSpace } from './colour-space';
+	import {
+		context2d,
+		asSpace,
+		convertHex,
+		convertRgba,
+		pixelsIn,
+		type ColourSpace
+	} from './colour-space';
 	import {
 		corner,
 		dragPart,
@@ -361,6 +369,7 @@
 		cloneAllLayers = false,
 		cloneHeal = false,
 		oncanvassize,
+		oncolourspace,
 		onquickmenu,
 		onpenpath,
 		onfill,
@@ -567,6 +576,8 @@
 		onrasterize?: (layer: number) => void;
 		/** the canvas changed size (resized, or that undone): set `width` / `height` to this */
 		oncanvassize?: (s: { width: number; height: number }) => void;
+		/** the pixels' colour space changed (a "Colours" step, its undo or redo) */
+		oncolourspace?: (s: ColourSpace) => void;
 		/** right-click / long-press on the canvas (screen coordinates) */
 		onquickmenu?: (x: number, y: number) => void;
 		/** the pen tool's path changed: how many points, and whether it's closed */
@@ -914,6 +925,7 @@
 				if (dead) return;
 				memory = mem;
 				paint = new PaintCanvas(width, height);
+				paint.setColourSpace(space);
 				// (not willReadFrequently: that keeps the canvas on the CPU, and where the page is
 				// drawn on the GPU (Chromium, WebView2 on Windows) every frame then copies and
 				// uploads the whole canvas: 4x slower at 1080p, 9x at 4K, and input drops. Reads
@@ -1115,6 +1127,8 @@
 		}
 		if (paint.width !== width || paint.height !== height)
 			oncanvassize?.({ width: paint.width, height: paint.height });
+		const sp = asSpace(paint.colourSpace());
+		if (sp !== space) oncolourspace?.(sp);
 		const layers = layerList().map((l) => ({ ...l, assist: assistLayers.has(l.id) }));
 		onchange?.({
 			canUndo: paint.canUndo(),
@@ -3902,6 +3916,74 @@
 		);
 	}
 
+	/**
+	 * A change of colour space, keeping how the drawing looks: every drawing of every frame
+	 * (the engine, one undo step "Colours"), and the colours kept as numbers with it, its
+	 * editable strokes' and the replay's. `swaps` as for `resizeCanvas` (the frame store's
+	 * copies, made with `convertDrawingInto`); text layers get the descriptions in `texts`
+	 * (their colours converted) in the same step. The app converts its own (styles,
+	 * palettes, the brush colour).
+	 */
+	export function convertColours(
+		to: ColourSpace,
+		swaps: [number, number][] = [],
+		texts: [number, string][] = []
+	): boolean {
+		const from = asSpace(paint?.colourSpace());
+		if (!paint || from === to) return false;
+		if (xf) transformCancel();
+		const hex = (c: string) => convertHex(c, from, to);
+		const drawings = lines.store.drawings();
+		const ok = paint.convertColours(
+			to,
+			new Uint32Array(swaps.flat()),
+			new Uint32Array(texts.map(([id]) => id)),
+			texts.map(([, t]) => t).join('\u0001')
+		);
+		return changed(
+			ok,
+			() => {
+				log.layerChange();
+				if (drawings.length) log.attachLast(recolourLinesStep(drawings, hex));
+				log.attachLast(log.recolourStep(hex));
+			},
+			'Colours'
+		);
+	}
+
+	/**
+	 * Say the pixels are in colour space `to` without converting them (the same numbers, read
+	 * as the other space's colours). Not an undo step.
+	 */
+	export function assignColourSpace(to: ColourSpace) {
+		if (!paint) return;
+		paint.setColourSpace(to);
+		notify();
+	}
+
+	/** Kept drawing `to` becomes `from` with its colours converted (for the frame store). */
+	export function convertDrawingInto(
+		from: number,
+		to: number,
+		a: ColourSpace,
+		b: ColourSpace
+	): boolean {
+		return paint?.convertDrawingInto(from, to, a, b) ?? false;
+	}
+
+	function recolourLinesStep(drawings: number[], f: (hex: string) => string) {
+		const was = drawings.map((d) => [d, lines.store.get(d)] as const);
+		const now = was.map(
+			([d, list]) => [d, list.map((s) => ({ ...s, color: f(s.color) }))] as const
+		);
+		for (const [d, list] of now) lines.store.set(d, list);
+		lines.check();
+		return {
+			undo: () => was.forEach(([d, list]) => lines.store.set(d, list)),
+			redo: () => now.forEach(([d, list]) => lines.store.set(d, list))
+		};
+	}
+
 	/** Draw a text layer again from its description on a `w`×`h` canvas, joined to the last step. */
 	function redrawText(id: number, json: string, w: number, h: number) {
 		const spec = parseText(json);
@@ -5846,10 +5928,13 @@
 			}));
 
 	/** Change layer settings as one undo step. */
-	export function setLayer(id: number, patch: Partial<LayerSettings>) {
+	/** Change a layer's settings (an undo step); false if nothing changed. */
+	export function setLayer(id: number, patch: Partial<LayerSettings>): boolean {
 		const cur = paint && settings(id);
-		if (!cur) return;
-		changed(setRaw(id, { ...cur, ...patch }, true));
+		if (!cur) return false;
+		const recorded = setRaw(id, { ...cur, ...patch }, true);
+		changed(recorded);
+		return recorded;
 	}
 
 	let previewing: { id: number; before: LayerSettings } | null = null;
@@ -6962,7 +7047,7 @@
 	{/if}
 	{#if dropContinue}
 		<div class="canvas-note" role="status" data-testid="colordrop-continue">
-			<span class="swatch" style="background: {dropContinue}"></span>
+			<span class="swatch" style="background: {swatch(dropContinue)}"></span>
 			Tap to fill with this colour
 			<button type="button" onclick={() => (dropContinue = null)}>Done</button>
 		</div>

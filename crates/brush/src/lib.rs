@@ -1076,6 +1076,10 @@ enum Edit {
         /// drawing and the id its other size is kept under. Undo and redo swap the two
         /// (the app swaps them in the store; here, the copies the engine holds).
         swaps: Vec<(u32, u32)>,
+        /// a change of colour space (the same size, every colour converted), not of size:
+        /// the space it goes from and to (each way its own, so a space said in between with
+        /// [`Painter::set_space`] doesn't confuse undo)
+        colours: Option<(colour::Space, colour::Space)>,
     },
     /// Swap entries of a drawing's base (the pixels under its editable strokes; see
     /// [`lines`]): `None` = the entry wasn't there.
@@ -1143,6 +1147,9 @@ fn liquify_hash(a: u32, b: u32, seed: u32) -> f32 {
 /// The canvas: a stack of layers (bottom → top) over white paper, the
 /// in-flight stroke, history, and an RGBA8 (sRGB) output buffer.
 pub struct Painter {
+    /// the colour space the pixels' numbers are in (the project's; a "Colours" step
+    /// changes it, and undo changes it back)
+    space: colour::Space,
     layers: Vec<Layer>,
     active: u32,
     next_id: u32,
@@ -1272,6 +1279,7 @@ pub struct Painter {
 impl Painter {
     pub fn new(width: u32, height: u32) -> Self {
         Self {
+            space: colour::Space::Srgb,
             layers: vec![Layer::new(1, LayerProps::named("Layer 1"))],
             active: 1,
             next_id: 2,
@@ -2256,6 +2264,7 @@ impl Painter {
                 texts,
                 bases,
                 swaps,
+                colours,
             } => {
                 self.stop_mask_editing();
                 for &(d, other) in &swaps {
@@ -2306,6 +2315,10 @@ impl Painter {
                     l.styled = None;
                 }
                 self.mark_all();
+                let colours = colours.map(|(from, to)| {
+                    self.space = to;
+                    (to, from)
+                });
                 Edit::Canvas {
                     width: ow,
                     height: oh,
@@ -2314,6 +2327,7 @@ impl Painter {
                     texts: old_texts,
                     bases,
                     swaps,
+                    colours,
                 }
             }
             Edit::Base { drawing, snap } => Edit::Base {
@@ -3722,7 +3736,110 @@ impl Painter {
             texts,
             bases,
             swaps: swaps.to_vec(),
+            colours: None,
         });
+        true
+    }
+
+    /// Every colour of every drawing (on layers and kept: an animation's every frame) from
+    /// the pixels' colour space ([`Painter::space`]) into `to`, keeping how the picture looks
+    /// (`crates/colour`'s matrix, on linear light as tiles hold it). Colours the new space
+    /// can't hold are clipped. One undo step ("Colours"); masks and text are left as they are.
+    pub fn convert_colours(&mut self, to: colour::Space) -> bool {
+        self.convert_colours_swapping(to, &[], &[])
+    }
+
+    /// The colour space the pixels are in.
+    pub fn space(&self) -> colour::Space {
+        self.space
+    }
+
+    /// Say which colour space the pixels are in, as a project file says (not an undo step;
+    /// nothing is converted).
+    pub fn set_space(&mut self, space: colour::Space) {
+        self.space = space;
+    }
+
+    /// The matrix [`Painter::convert_colours`] takes from one colour space to another.
+    pub fn space_matrix(from: colour::Space, to: colour::Space) -> [[f32; 3]; 3] {
+        colour::matrix(from, to).map(|r| r.map(|v| v as f32))
+    }
+
+    /// [`Painter::convert_colours`] for an animation whose drawings live in the app's frame
+    /// store: each pair in `swaps` is a drawing and the id its converted copy was made under
+    /// ([`Painter::convert_drawing_into`]), swapped as [`Painter::resize_canvas_swapping`]
+    /// swaps them. Text layers `texts` get these descriptions (their colours converted by
+    /// the app) in the same step.
+    pub fn convert_colours_swapping(
+        &mut self,
+        to: colour::Space,
+        swaps: &[(u32, u32)],
+        texts: &[(u32, String)],
+    ) -> bool {
+        let swapped: HashSet<u32> = swaps.iter().flat_map(|&(a, b)| [a, b]).collect();
+        if swaps.iter().any(|&(a, b)| a == 0 || b == 0 || a == b)
+            || swapped.len() != swaps.len() * 2
+            || to == self.space
+        {
+            return false;
+        }
+        let m = Self::space_matrix(self.space, to);
+        if !self.idle() {
+            return false;
+        }
+        self.stop_mask_editing();
+        self.ensure_drawings();
+        let drawings = self
+            .layers
+            .iter()
+            .filter(|l| l.drawing != 0)
+            .map(|l| (l.drawing, &l.surface.tiles))
+            .chain(self.cels.iter().map(|(&d, t)| (d, t)))
+            .filter(|(d, _)| !swapped.contains(d))
+            .map(|(d, t)| (d, convert_tiles(t, &m)))
+            .collect();
+        let bases = self
+            .bases
+            .iter()
+            .map(|(&d, b)| {
+                (
+                    d,
+                    lines::transform_base(b, |t| convert_tiles(t, &m), |k| vec![k]),
+                )
+            })
+            .collect();
+        let known: HashSet<u32> = self.layers.iter().map(|l| l.id).collect();
+        let texts = texts
+            .iter()
+            .filter(|(id, _)| known.contains(id))
+            .cloned()
+            .collect();
+        self.perform(Edit::Canvas {
+            width: self.width,
+            height: self.height,
+            drawings,
+            masks: Vec::new(),
+            texts,
+            bases,
+            swaps: swaps.to_vec(),
+            colours: Some((self.space, to)),
+        });
+        true
+    }
+
+    /// Make kept drawing `to` a copy of drawing `from` with its colours through `m` (as
+    /// [`Painter::convert_colours`] converts them). Not an undo step: as
+    /// [`Painter::resize_drawing_into`], for the frame store.
+    pub fn convert_drawing_into(&mut self, from: u32, to: u32, m: [[f32; 3]; 3]) -> bool {
+        if to == 0 || to == from || self.layers.iter().any(|l| l.drawing == to) {
+            return false;
+        }
+        let Some(t) = self.drawing_tiles(from) else {
+            return false;
+        };
+        let out = convert_tiles(t, &m);
+        self.cels.insert(to, out);
+        self.next_drawing = self.next_drawing.max(to + 1);
         true
     }
 
@@ -7211,6 +7328,9 @@ fn edit_kind(e: &Edit) -> &'static str {
         Edit::Remove { .. } => "Delete layer",
         Edit::Move { .. } => "Move layer",
         Edit::Props { .. } => "Layer settings",
+        Edit::Canvas {
+            colours: Some(_), ..
+        } => "Colours",
         Edit::Canvas { .. } => "Canvas size",
         Edit::Base { .. } => "Editable strokes",
         Edit::Note(_) => "Timeline",
@@ -7287,6 +7407,28 @@ fn shift_tiles(t: &TileMap, dx: i32, dy: i32, w: u32, h: u32) -> TileMap {
 /// Each new tile reads the old pixels it needs into a flat window first (a canvas
 /// size change scales every frame of an animation: looking up tiles per sample was
 /// most of the time).
+/// Every pixel's colour through `m` (on linear light, as tiles hold it: premultiplied, so
+/// the matrix works on them as they are), kept between none and its alpha.
+fn convert_tiles(t: &TileMap, m: &[[f32; 3]; 3]) -> TileMap {
+    t.iter()
+        .map(|(k, px)| {
+            let mut o = px.clone();
+            for p in o.iter_mut().flatten() {
+                let a = p[3] as f32;
+                if a == 0.0 {
+                    continue;
+                }
+                let c = [p[0] as f32, p[1] as f32, p[2] as f32];
+                for (i, row) in m.iter().enumerate() {
+                    let v = row[0] * c[0] + row[1] * c[1] + row[2] * c[2];
+                    p[i] = v.round().clamp(0.0, a) as u16;
+                }
+            }
+            (*k, o)
+        })
+        .collect()
+}
+
 fn scale_tiles(t: &TileMap, ow: u32, oh: u32, w: u32, h: u32) -> TileMap {
     let ts = TILE_SIZE as i64;
     let (sx, sy) = (ow as f32 / w as f32, oh as f32 / h as f32);
@@ -8833,6 +8975,65 @@ mod tests {
             .map(|(y, _)| y as u32)
             .collect();
         Some((*rows.first()?, *rows.last()?))
+    }
+
+    #[test]
+    fn colours_convert_every_frame_keep_the_look_and_undo_in_one_step() {
+        use colour::{Converter, Space};
+        let mut p = Painter::new(128, 64);
+        // a picture layer of one saturated colour (sRGB numbers), and a second frame
+        let rgba = [200u8, 40, 30, 255].repeat(128 * 64);
+        let layer = p.add_image_layer("Red", &rgba);
+        assert_ne!(layer, 0);
+        let at = |p: &mut Painter| {
+            p.flush();
+            let i = (32 * 128 + 64) * 4;
+            [p.rgba()[i], p.rgba()[i + 1], p.rgba()[i + 2]]
+        };
+        let before = at(&mut p);
+        assert!(p.convert_colours(Space::DisplayP3));
+        assert_eq!(p.space(), Space::DisplayP3);
+        assert!(!p.convert_colours(Space::DisplayP3));
+        let now = at(&mut p);
+        let want = Converter::new(Space::Srgb, Space::DisplayP3).rgb8(before);
+        assert!(
+            now.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 1),
+            "{now:?} {want:?}"
+        );
+        assert_eq!(p.history_steps().0.last().unwrap().0, "Colours");
+        let first = p.layer_drawing(layer);
+        assert_ne!(first, 0);
+        // back: the same colour again (to within a level)
+        assert!(p.convert_colours(Space::Srgb));
+        let back = at(&mut p);
+        assert!(
+            back.iter().zip(before).all(|(a, b)| a.abs_diff(b) <= 1),
+            "{back:?}"
+        );
+        p.undo();
+        assert_eq!(p.space(), Space::DisplayP3);
+        p.undo();
+        assert_eq!(p.space(), Space::Srgb);
+        assert_eq!(at(&mut p), before);
+        p.redo();
+        assert_eq!(p.space(), Space::DisplayP3);
+        // a space said in between (not a step) doesn't confuse undo and redo
+        p.set_space(Space::Srgb);
+        p.undo();
+        assert_eq!(p.space(), Space::Srgb);
+        p.set_space(Space::DisplayP3);
+        p.redo();
+        assert_eq!(p.space(), Space::DisplayP3);
+        p.undo();
+        // a copy for a frame store, not an undo step
+        let steps = p.history_steps().0.len();
+        assert!(p.convert_drawing_into(
+            first,
+            999,
+            Painter::space_matrix(Space::Srgb, Space::DisplayP3)
+        ));
+        assert_eq!(p.history_steps().0.len(), steps);
+        assert!(!p.convert_drawing_into(first, first, [[1.0, 0.0, 0.0]; 3]));
     }
 
     #[test]

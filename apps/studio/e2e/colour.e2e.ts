@@ -152,3 +152,44 @@ test('a browser that only knows sRGB canvases shows a P3 project converted', asy
 	// converted back: red
 	await expect.poll(async () => near(await centre(page, 'srgb'), [255, 0, 0])).toBe(true);
 });
+
+test('Colours…: convert an sRGB drawing to P3 and back with undo, or keep its numbers', async ({
+	page
+}) => {
+	await stubTauri(page);
+	await page.setViewportSize({ width: 1440, height: 960 });
+	await page.goto('/studio?new=640x360');
+	await expect(canvas(page)).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
+	await expect(canvas(page)).toHaveAttribute('data-space', 'srgb');
+	// sRGB swatches are plain hex
+	const swatch = page.getByRole('radiogroup', { name: 'Colour' }).getByRole('radio').first();
+	expect(await swatch.getAttribute('style')).not.toContain('display-p3');
+	await importRed(page);
+	await expect.poll(() => centre(page, 'srgb')).toEqual([255, 0, 0]);
+
+	const open = async () => {
+		await page.getByRole('button', { name: 'File', exact: true }).click();
+		await page.getByRole('button', { name: /^Colours…/ }).click();
+		return page.getByRole('dialog', { name: 'Colours' });
+	};
+	// convert: the same red, as P3's numbers
+	let d = await open();
+	await d.getByRole('radio', { name: /Convert the colours/ }).check();
+	await d.getByRole('button', { name: 'Change to Display P3' }).click();
+	await expect(canvas(page)).toHaveAttribute('data-space', 'display-p3');
+	await expect.poll(() => centre(page, 'display-p3')).toEqual([234, 51, 35]);
+	expect(near(await centre(page, 'srgb'), [255, 0, 0])).toBe(true);
+	// swatches are drawn as P3 colours now
+	expect(await swatch.getAttribute('style')).toContain('color(display-p3');
+	await expect(page.getByLabel('not saved')).toBeVisible();
+	// undo: sRGB again, the same numbers as before
+	await page.keyboard.press('Control+z');
+	await expect(canvas(page)).toHaveAttribute('data-space', 'srgb');
+	await expect.poll(() => centre(page, 'srgb')).toEqual([255, 0, 0]);
+	// keep the numbers: (255, 0, 0) read as P3's red, outside sRGB
+	d = await open();
+	await d.getByRole('radio', { name: /Keep the numbers/ }).check();
+	await d.getByRole('button', { name: 'Change to Display P3' }).click();
+	await expect(canvas(page)).toHaveAttribute('data-space', 'display-p3');
+	await expect.poll(() => centre(page, 'display-p3')).toEqual([255, 0, 0]);
+});

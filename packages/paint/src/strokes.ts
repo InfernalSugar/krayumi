@@ -186,6 +186,18 @@ export class StrokeLog {
 			: effect;
 	}
 
+	/** Every stroke's colour through `f` (a change of colour space): a step to attach. */
+	recolourStep(f: (hex: string) => string) {
+		const was = this.#all;
+		const now = was.map((s): Stroke => (s.color ? { ...s, color: f(s.color) } : s));
+		const swap = (from: Stroke[], to: Stroke[]) => {
+			const map = new Map(from.map((s, i) => [s, to[i]]));
+			this.#all = this.#all.map((s) => map.get(s) ?? s);
+		};
+		this.#all = now;
+		return { undo: () => swap(now, was), redo: () => swap(was, now) };
+	}
+
 	/**
 	 * Every stroke kept moved (and scaled) by `m` ([a, b, c, d, e, f]: x' = a·x + c·y + e,
 	 * y' = b·x + d·y + f), as the canvas size moves the drawing: replays draw them where

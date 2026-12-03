@@ -1124,6 +1124,69 @@ impl PaintCanvas {
             .resize_drawing_into(from, to, width, height, dx, dy, scale)
     }
 
+    /// Every colour of every drawing from the pixels' colour space into `to` ("srgb",
+    /// "display-p3"), keeping how it looks: one undo step ("Colours"; undo changes the space
+    /// back). `swaps` as in `resizeCanvasSwapping`, the copies made with
+    /// `convertDrawingInto`; text layers `text_ids` get the descriptions in `texts` (joined by
+    /// U+0001, their colours converted). False if the space isn't known or is the one
+    /// already, or the engine is busy.
+    #[wasm_bindgen(js_name = convertColours)]
+    pub fn convert_colours(
+        &mut self,
+        to: &str,
+        swaps: &[u32],
+        text_ids: &[u32],
+        texts: &str,
+    ) -> bool {
+        let specs: Vec<(u32, String)> = if text_ids.is_empty() {
+            Vec::new()
+        } else {
+            text_ids
+                .iter()
+                .copied()
+                .zip(texts.split('\u{1}').map(str::to_string))
+                .collect()
+        };
+        let Some(to) = colour::Space::from_id(to) else {
+            return false;
+        };
+        if !swaps.len().is_multiple_of(2) {
+            return false;
+        }
+        let pairs: Vec<(u32, u32)> = swaps
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| (c[0], c[1]))
+            .collect();
+        self.inner.convert_colours_swapping(to, &pairs, &specs)
+    }
+
+    /// The colour space the pixels are in ("srgb", "display-p3").
+    #[wasm_bindgen(js_name = colourSpace)]
+    pub fn colour_space(&self) -> String {
+        self.inner.space().id().to_string()
+    }
+
+    /// Say which colour space the pixels are in (a project opened); nothing is converted.
+    #[wasm_bindgen(js_name = setColourSpace)]
+    pub fn set_colour_space(&mut self, space: &str) {
+        if let Some(s) = colour::Space::from_id(space) {
+            self.inner.set_space(s);
+        }
+    }
+
+    /// Kept drawing `to` becomes drawing `from` with its colours from space `a` into `b`
+    /// (not an undo step). False if `from` isn't here.
+    #[wasm_bindgen(js_name = convertDrawingInto)]
+    pub fn convert_drawing_into(&mut self, from: u32, to: u32, a: &str, b: &str) -> bool {
+        let (Some(a), Some(b)) = (colour::Space::from_id(a), colour::Space::from_id(b)) else {
+            return false;
+        };
+        self.inner
+            .convert_drawing_into(from, to, Painter::space_matrix(a, b))
+    }
+
     /// The pairs (flattened) the next undo (`redo` false) or redo of a canvas size swaps
     /// (none: it isn't one, or it keeps its drawings in the engine).
     #[wasm_bindgen(js_name = canvasStepSwaps)]

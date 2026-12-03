@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { asSpace, convertHex, convertRgba, cssColour, decode, encode } from './colour-space';
+import {
+	asSpace,
+	convertHex,
+	convertRgba,
+	cssColour,
+	decode,
+	encode,
+	recolourJson
+} from './colour-space';
 
 describe('colour spaces', () => {
 	it('turns sRGB red into the P3 numbers CSS gives it, and back', () => {
@@ -46,5 +54,18 @@ describe('colour spaces', () => {
 		expect(asSpace(undefined)).toBe('srgb');
 		expect(cssColour('#ff8000', 'display-p3')).toBe('color(display-p3 1 0.502 0)');
 		expect(cssColour('#ff8000', 'srgb')).toBe('#ff8000');
+	});
+});
+
+describe('recolouring settings', () => {
+	it('changes every #rrggbb, keeps an alpha and everything else', () => {
+		const f = (h: string) => (h === '#ff0000' ? '#ea3323' : h);
+		expect(
+			recolourJson(
+				{ stroke: { colour: '#FF0000', size: 4 }, list: ['#ff000080', 'red', 3], on: true },
+				f
+			)
+		).toEqual({ stroke: { colour: '#ea3323', size: 4 }, list: ['#ea332380', 'red', 3], on: true });
+		expect(recolourJson(null, f)).toBeNull();
 	});
 });
