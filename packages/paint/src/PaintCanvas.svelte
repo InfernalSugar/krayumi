@@ -275,12 +275,14 @@
 	import type { FilterSpec } from './filters';
 	import { dabStrength, worksHeldStill, type LiquifyMode } from './liquify';
 	import {
-		context2d,
+		applyProof,
 		asSpace,
+		context2d,
 		convertHex,
 		convertRgba,
 		pixelsIn,
-		type ColourSpace
+		type ColourSpace,
+		type Proof
 	} from './colour-space';
 	import {
 		corner,
@@ -385,7 +387,8 @@
 		onlines,
 		editableStrokes = 0,
 		holdToPick = false,
-		space = 'srgb'
+		space = 'srgb',
+		proof = null
 	}: {
 		width?: number;
 		height?: number;
@@ -611,6 +614,11 @@
 		 * and converted to sRGB elsewhere; the numbers painted and saved are the same.
 		 */
 		space?: ColourSpace;
+		/**
+		 * the print preview: the canvas shown as a press would print it (and, with `warn`, what
+		 * it can't print in grey). Only what's shown changes; null: off
+		 */
+		proof?: Proof | null;
 	} = $props();
 
 	const prefs = $derived<ViewPrefs>({ ...VIEW_DEFAULTS, ...view });
@@ -1388,7 +1396,7 @@
 		if (!ctx) return;
 		const [rx, ry, rw, rh] = r ? [r[0], r[1], r[2], r[3]] : [0, 0, w, h];
 		if (rw <= 0 || rh <= 0) return;
-		if (ctxSpace === space) {
+		if (ctxSpace === space && !proof) {
 			const img =
 				space === 'srgb'
 					? new ImageData(data, w, h)
@@ -1403,8 +1411,41 @@
 			const from = ((ry + y) * w + rx) * 4;
 			part.set(data.subarray(from, from + rw * 4), y * rw * 4);
 		}
+		if (proof) applyProof(part, proof);
 		convertRgba(part, space, ctxSpace);
-		ctx.putImageData(new ImageData(part, rw, rh), rx, ry);
+		ctx.putImageData(
+			ctxSpace === 'srgb'
+				? new ImageData(part, rw, rh)
+				: new ImageData(part, rw, rh, { colorSpace: ctxSpace }),
+			rx,
+			ry
+		);
+	}
+	// the print preview turned on, off or changed: everything shown again
+	$effect(() => {
+		void proof;
+		untrack(() => {
+			if (!paint || !memory || !ctx || !ready) return;
+			paint.flush();
+			show(
+				new Uint8ClampedArray(memory.buffer, paint.rgbaPtr(), width * height * 4),
+				width,
+				height
+			);
+		});
+	});
+	/**
+	 * The picture as the screen would show it without the print preview (sRGB), from the
+	 * engine's pixels: for thumbnails while the preview is on.
+	 */
+	function unproofed(): HTMLCanvasElement {
+		const c = document.createElement('canvas');
+		[c.width, c.height] = [width, height];
+		const px = pictureNow();
+		if (!px) return c;
+		convertRgba(px, space, 'srgb');
+		c.getContext('2d')?.putImageData(new ImageData(px, width, height), 0, 0);
+		return c;
 	}
 	/** A copy of the picture as the engine has it (the project's space): what files get. */
 	function pictureNow(): Uint8ClampedArray<ArrayBuffer> | null {
@@ -6046,7 +6087,7 @@
 		);
 		const g = c.getContext('2d');
 		if (!g) return null;
-		g.drawImage(el, 0, 0, c.width, c.height);
+		g.drawImage(proof ? unproofed() : el, 0, 0, c.width, c.height);
 		const blob = await c.convertToBlob({ type: 'image/png' });
 		return new Uint8Array(await blob.arrayBuffer());
 	}
@@ -6293,8 +6334,8 @@
 		const out = {
 			width,
 			height,
-			png: space === 'srgb' ? el.toDataURL('image/png') : rawPng(),
-			gray: toGray(ctx.getImageData(0, 0, width, height).data),
+			png: space === 'srgb' && !proof ? el.toDataURL('image/png') : rawPng(),
+			gray: toGray((proof && pictureNow()) || ctx.getImageData(0, 0, width, height).data),
 			strokes: structuredClone(log.on(ids)),
 			layers: shownLayers().filter((l) => ids.has(l.id))
 		};

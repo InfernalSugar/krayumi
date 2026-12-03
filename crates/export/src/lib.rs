@@ -148,6 +148,17 @@ pub fn encode_still(
 /// A baseline TIFF: one strip of straight RGBA8, uncompressed, unassociated alpha, and an
 /// ICC profile if one is given.
 fn tiff_rgba(rgba: &[u8], w: u32, h: u32, icc: Option<&[u8]>) -> Vec<u8> {
+    tiff4(rgba, w, h, icc, false)
+}
+
+/// A baseline TIFF of CMYK8 (four inks a pixel, no transparency: print), with the press's
+/// ICC profile: what printers take.
+pub fn tiff_cmyk(cmyk: &[u8], w: u32, h: u32, icc: &[u8]) -> Vec<u8> {
+    tiff4(cmyk, w, h, Some(icc), true)
+}
+
+/// Four 8-bit samples a pixel, one strip: RGBA (straight alpha) or CMYK (separated).
+fn tiff4(rgba: &[u8], w: u32, h: u32, icc: Option<&[u8]>, cmyk: bool) -> Vec<u8> {
     let entries: u16 = 13 + icc.is_some() as u16;
     let ifd = 8u32;
     let after = ifd + 2 + entries as u32 * 12 + 4;
@@ -173,7 +184,7 @@ fn tiff_rgba(rgba: &[u8], w: u32, h: u32, icc: Option<&[u8]>) -> Vec<u8> {
     entry(257, LONG, 1, h); // height
     entry(258, SHORT, 4, bits_at); // bits per sample: 8, 8, 8, 8
     entry(259, SHORT, 1, 1); // no compression
-    entry(262, SHORT, 1, 2); // RGB
+    entry(262, SHORT, 1, if cmyk { 5 } else { 2 }); // RGB, or separated (inks)
     entry(273, LONG, 1, data_at); // where the strip is
     entry(277, SHORT, 1, 4); // samples per pixel
     entry(278, LONG, 1, h); // rows per strip
@@ -181,7 +192,11 @@ fn tiff_rgba(rgba: &[u8], w: u32, h: u32, icc: Option<&[u8]>) -> Vec<u8> {
     entry(282, RATIONAL, 1, res_at); // 72 per inch across
     entry(283, RATIONAL, 1, res_at); // and down
     entry(296, SHORT, 1, 2); // (per inch)
-    entry(338, SHORT, 1, 2); // extra sample: unassociated alpha
+    if cmyk {
+        entry(332, SHORT, 1, 1); // the inks: CMYK
+    } else {
+        entry(338, SHORT, 1, 2); // extra sample: unassociated alpha
+    }
     if let Some(p) = icc {
         const UNDEFINED: u16 = 7;
         entry(34675, UNDEFINED, p.len() as u32, icc_at); // the ICC profile
@@ -207,8 +222,12 @@ pub struct PdfPages {
     h: u32,
     /// the pictures' colour space (not sRGB: an ICC-based colour space with its profile)
     space: Space,
-    /// each page's picture: deflated RGB, and deflated alpha if any of it is see-through
+    /// each page's picture: deflated RGB (CMYK for print), and deflated alpha if any of it
+    /// is see-through
     pages: Vec<(Vec<u8>, Option<Vec<u8>>)>,
+    /// for print: the press's ICC profile and its name (the pages are CMYK, and the file says
+    /// which press it's made for: an output intent, as PDF/X has)
+    cmyk: Option<(Vec<u8>, String)>,
 }
 
 impl PdfPages {
@@ -218,7 +237,26 @@ impl PdfPages {
             h,
             space,
             pages: Vec::new(),
+            cmyk: None,
         }
+    }
+
+    /// A PDF for print: its pages are CMYK for the press `icc` (named `name`), added with
+    /// [`PdfPages::add_cmyk`].
+    pub fn for_print(w: u32, h: u32, icc: &[u8], name: &str) -> PdfPages {
+        PdfPages {
+            w,
+            h,
+            space: Space::Srgb,
+            pages: Vec::new(),
+            cmyk: Some((icc.to_vec(), name.to_string())),
+        }
+    }
+
+    /// A page of CMYK8 (four inks a pixel, `w`×`h`; on paper, nothing see-through).
+    pub fn add_cmyk(&mut self, cmyk: &[u8]) {
+        self.pages
+            .push((miniz_oxide::deflate::compress_to_vec_zlib(cmyk, 6), None));
     }
 
     pub fn add(&mut self, rgba: &[u8]) {
@@ -260,19 +298,8 @@ impl PdfPages {
             out.extend_from_slice(body);
             out.extend_from_slice(b"\nendobj\n");
         };
-        obj(
-            &mut out,
-            &mut offsets,
-            1,
-            b"<< /Type /Catalog /Pages 2 0 R >>",
-        );
-        let kids: Vec<String> = (0..n).map(|i| format!("{} 0 R", page_id(i))).collect();
-        obj(
-            &mut out,
-            &mut offsets,
-            2,
-            format!("<< /Type /Pages /Kids [{}] /Count {n} >>", kids.join(" ")).as_bytes(),
-        );
+        // the colour space's profile, after the pages' objects
+        let profile_id = page_id(n);
         // (text as PDF strings: UTF-16 with its byte-order mark, so any letter keeps)
         let text = |s: &str| -> String {
             let hex: String = std::iter::once(0xFEFFu16)
@@ -281,6 +308,22 @@ impl PdfPages {
                 .collect();
             format!("<{hex}>")
         };
+        let catalog = match &self.cmyk {
+            // for print: which press it's made for (an output intent, with its profile)
+            Some((_, name)) => format!(
+                "<< /Type /Catalog /Pages 2 0 R /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier {0} /Info {0} /DestOutputProfile {profile_id} 0 R >>] >>",
+                text(name)
+            ),
+            None => "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        };
+        obj(&mut out, &mut offsets, 1, catalog.as_bytes());
+        let kids: Vec<String> = (0..n).map(|i| format!("{} 0 R", page_id(i))).collect();
+        obj(
+            &mut out,
+            &mut offsets,
+            2,
+            format!("<< /Type /Pages /Kids [{}] /Count {n} >>", kids.join(" ")).as_bytes(),
+        );
         let mut info = String::from("<< /Producer (Krayumi)");
         for (k, v) in meta {
             let key = match k.as_str() {
@@ -293,10 +336,8 @@ impl PdfPages {
         }
         info.push_str(" >>");
         obj(&mut out, &mut offsets, 3, info.as_bytes());
-        // the colour space's profile, after the pages' objects (sRGB: plain device RGB, as
-        // before)
-        let profile_id = page_id(n);
-        let rgb_space = if self.space.is_srgb() {
+        // (sRGB: plain device RGB, as before)
+        let rgb_space = if self.cmyk.is_none() && self.space.is_srgb() {
             "/DeviceRGB".to_string()
         } else {
             format!("[/ICCBased {profile_id} 0 R]")
@@ -314,8 +355,14 @@ impl PdfPages {
                 .as_bytes(),
             );
             // white paper, then the picture over it
+            // (in a print PDF, paper is no ink)
+            let paper = if self.cmyk.is_some() {
+                "0 0 0 0 k"
+            } else {
+                "1 1 1 rg"
+            };
             let draw =
-                format!("1 1 1 rg 0 0 {pw:.2} {ph:.2} re f q {pw:.2} 0 0 {ph:.2} 0 0 cm /Im Do Q");
+                format!("{paper} 0 0 {pw:.2} {ph:.2} re f q {pw:.2} 0 0 {ph:.2} 0 0 cm /Im Do Q");
             obj(
                 &mut out,
                 &mut offsets,
@@ -355,10 +402,14 @@ impl PdfPages {
             };
             obj(&mut out, &mut offsets, mask, &mbody);
         }
-        if !self.space.is_srgb() {
-            let icc = miniz_oxide::deflate::compress_to_vec_zlib(self.space.icc(), 9);
+        if self.cmyk.is_some() || !self.space.is_srgb() {
+            let (profile, n, alt) = match &self.cmyk {
+                Some((p, _)) => (&p[..], 4, "/DeviceCMYK"),
+                None => (self.space.icc(), 3, "/DeviceRGB"),
+            };
+            let icc = miniz_oxide::deflate::compress_to_vec_zlib(profile, 9);
             let mut body = format!(
-                "<< /N 3 /Alternate /DeviceRGB /Filter /FlateDecode /Length {} >>\nstream\n",
+                "<< /N {n} /Alternate {alt} /Filter /FlateDecode /Length {} >>\nstream\n",
                 icc.len()
             )
             .into_bytes();
@@ -435,6 +486,48 @@ pub struct Spec {
     /// (which can't say) gets sRGB
     #[serde(default)]
     pub space: Space,
+    /// for print (TIFF and PDF only): the pictures turned into a press's CMYK
+    #[serde(default)]
+    pub print: Option<PrintSpec>,
+}
+
+/// An export for print: which press (its CMYK profile) and how colours it can't print are
+/// brought inside what it can.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrintSpec {
+    /// a press that comes with the app ("fogra39", "gracol", "swop"; [`colour::print::Press`])
+    #[serde(default)]
+    pub press: String,
+    /// or the printer's own profile: an `.icc` / `.icm` file
+    #[serde(default)]
+    pub profile: Option<String>,
+    /// colours the press can print stay exactly (flat art); otherwise the whole picture is
+    /// squeezed in (paintings, photos)
+    #[serde(default)]
+    pub relative: bool,
+}
+
+impl PrintSpec {
+    /// The press, ready for pictures in `space`.
+    pub fn make(&self, space: Space) -> Result<colour::print::Print, String> {
+        use colour::print::{Intent, Press, Print};
+        let intent = if self.relative {
+            Intent::Relative
+        } else {
+            Intent::Perceptual
+        };
+        match &self.profile {
+            Some(path) => {
+                let bytes = std::fs::read(path).map_err(|e| format!("the profile: {e}"))?;
+                Print::new(&bytes, space, intent)
+            }
+            None => {
+                let press = Press::from_id(&self.press).ok_or("not a press the app knows")?;
+                Ok(Print::press(press, space, intent))
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
@@ -570,6 +663,8 @@ pub struct Job {
     writer: Writer,
     path: PathBuf,
     sent: u32,
+    /// for print: the press the pictures are turned into CMYK for
+    print: Option<colour::print::Print>,
 }
 
 /// How much lower a background export runs (Unix nice: 0 is normal, 19 the lowest).
@@ -842,6 +937,14 @@ impl Job {
                 File::create(&path).map_err(|e| e.to_string())?,
             ))
         };
+        // for print: TIFF and PDF only (the formats printers take)
+        let print = match &spec.print {
+            Some(ps) if matches!(spec.format, Format::Tiff | Format::Pdf) => {
+                Some(ps.make(spec.space)?)
+            }
+            Some(_) => return Err("only TIFF and PDF are made for print".into()),
+            None => None,
+        };
         let writer = match spec.format {
             Format::Psd => return Err("a PSD is one frame: psd::write_psd writes it".into()),
             Format::Png => {
@@ -865,7 +968,10 @@ impl Job {
                 }
             }
             Format::Pdf => Writer::Pdf {
-                pages: PdfPages::new(spec.width, spec.height, spec.space),
+                pages: match &print {
+                    Some(p) => PdfPages::for_print(spec.width, spec.height, p.icc(), &p.name),
+                    None => PdfPages::new(spec.width, spec.height, spec.space),
+                },
             },
             Format::Gif => {
                 let mut enc =
@@ -929,6 +1035,7 @@ impl Job {
             writer,
             path,
             sent: 0,
+            print,
         })
     }
 
@@ -1021,14 +1128,17 @@ impl Job {
                 n,
                 written,
             } => {
-                let bytes = encode_still(
-                    self.spec.format,
-                    rgba,
-                    w,
-                    h,
-                    self.spec.quality,
-                    self.spec.space,
-                )?;
+                let bytes = match &self.print {
+                    Some(p) => tiff_cmyk(&p.to_cmyk(rgba), w, h, p.icc()),
+                    None => encode_still(
+                        self.spec.format,
+                        rgba,
+                        w,
+                        h,
+                        self.spec.quality,
+                        self.spec.space,
+                    )?,
+                };
                 let ext = self.spec.format.extension();
                 for _ in 0..repeat {
                     *n += 1;
@@ -1044,7 +1154,10 @@ impl Job {
                 }
             }
             // (a page a drawing: a held frame is one page)
-            Writer::Pdf { pages } => pages.add(rgba),
+            Writer::Pdf { pages } => match &self.print {
+                Some(p) => pages.add_cmyk(&p.to_cmyk(rgba)),
+                None => pages.add(rgba),
+            },
             Writer::Video { child, stdin } => {
                 let pipe = stdin.as_mut().ok_or("ffmpeg stopped")?;
                 for _ in 0..repeat {
@@ -1269,6 +1382,7 @@ mod tests {
             yuv: false,
             background: false,
             space: Space::Srgb,
+            print: None,
         }
     }
 
@@ -1822,7 +1936,91 @@ mod job_still_tests {
             yuv: false,
             background: false,
             space: Space::Srgb,
+            print: None,
         }
+    }
+
+    /// a TIFF's tag values (little-endian, one directory): tag → (type, count, value)
+    fn tiff_tags(b: &[u8]) -> std::collections::HashMap<u16, (u16, u32, u32)> {
+        let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+        let u32_at = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+        let ifd = u32_at(4) as usize;
+        (0..u16_at(ifd) as usize)
+            .map(|k| {
+                let e = ifd + 2 + k * 12;
+                (u16_at(e), (u16_at(e + 2), u32_at(e + 4), u32_at(e + 8)))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn print_exports_are_cmyk_for_the_press() {
+        let dir = std::env::temp_dir().join(format!("krayumi-cmyk-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // red, and transparent (paper)
+        let px: Vec<u8> = (0..8 * 6)
+            .flat_map(|i| {
+                if i < 24 {
+                    [255, 0, 0, 255]
+                } else {
+                    [0, 0, 0, 0]
+                }
+            })
+            .collect();
+        let print = || PrintSpec {
+            press: "fogra39".into(),
+            profile: None,
+            relative: false,
+        };
+        // TIFF: separated, four inks, the press's profile, red as magenta and yellow
+        let mut s = spec(Format::Tiff, &dir.join("print.tif"), 1);
+        s.print = Some(print());
+        let mut job = Job::begin(s).unwrap();
+        job.frame(&px, 1).unwrap();
+        let out = job.end().unwrap();
+        let tif = std::fs::read(&out).unwrap();
+        let t = tiff_tags(&tif);
+        assert_eq!(t[&262].2, 5);
+        assert_eq!(t[&277].2, 4);
+        assert_eq!(t[&332].2, 1);
+        assert!(!t.contains_key(&338));
+        let icc = colour::print::Press::Fogra39.icc();
+        let (_, n, at) = t[&34675];
+        assert_eq!(&tif[at as usize..at as usize + n as usize], icc);
+        let data = &tif[t[&273].2 as usize..];
+        assert!(
+            data[1] > 180 && data[2] > 180 && data[0] < 40,
+            "{:?}",
+            &data[..4]
+        );
+        let paper = &data[(8 * 6 - 1) * 4..][..4];
+        assert!(paper.iter().all(|&v| v <= 3), "{paper:?}");
+        // PDF: CMYK pages with the press as its output intent
+        let mut s = spec(Format::Pdf, &dir.join("print.pdf"), 1);
+        s.print = Some(print());
+        let mut job = Job::begin(s).unwrap();
+        job.frame(&px, 1).unwrap();
+        let out = job.end().unwrap();
+        let pdf = std::fs::read(&out).unwrap();
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("/OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX"));
+        assert!(text.contains("/DestOutputProfile 8 0 R"));
+        assert!(text.contains("/ColorSpace [/ICCBased 8 0 R]"));
+        assert!(text.contains("8 0 obj\n<< /N 4 /Alternate /DeviceCMYK"));
+        assert!(text.contains("0 0 0 0 k"));
+        assert!(!text.contains("/SMask"));
+        // a press it doesn't know, and other formats, are refused
+        let mut s = spec(Format::Tiff, &dir.join("x.tif"), 1);
+        s.print = Some(PrintSpec {
+            press: "newsprint".into(),
+            profile: None,
+            relative: true,
+        });
+        assert!(Job::begin(s).is_err());
+        let mut s = spec(Format::Jpeg, &dir.join("x.jpg"), 1);
+        s.print = Some(print());
+        assert!(Job::begin(s).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

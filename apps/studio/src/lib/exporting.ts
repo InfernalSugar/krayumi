@@ -169,7 +169,33 @@ export interface ExportSettings {
 	once: boolean;
 	/** which layers, by stage (a project with no stages: every layer) */
 	show: ExportShow;
+	/** TIFF and PDF: made for print, in a press's CMYK */
+	print: boolean;
+	/** the press ("fogra39", "gracol", "swop"), or "file:" and the printer's own profile */
+	press: string;
+	/** for print: colours the press can print stay exactly (flat art) */
+	relative: boolean;
 }
+
+/** The presses that come with the app (`crates/colour/src/print.rs`). */
+export const PRESSES: { id: string; label: string }[] = [
+	{ id: 'fogra39', label: 'Coated paper, Europe (FOGRA39)' },
+	{ id: 'gracol', label: 'Coated paper, US (GRACoL 2006)' },
+	{ id: 'swop', label: 'Magazine paper, US (SWOP 2006)' }
+];
+
+/** What the app's `print` settings say for a press choice. */
+export function pressSpec(press: string, relative: boolean) {
+	return press.startsWith('file:')
+		? { press: '', profile: press.slice(5), relative }
+		: { press, profile: null, relative };
+}
+
+/** A press choice's name, for people. */
+export const pressName = (press: string) =>
+	press.startsWith('file:')
+		? (press.slice(5).split(/[\\/]/).pop() ?? 'your profile')
+		: (PRESSES.find((p) => p.id === press)?.label ?? press);
 
 export const EXPORT_DEFAULTS: ExportSettings = {
 	format: 'mp4',
@@ -178,7 +204,10 @@ export const EXPORT_DEFAULTS: ExportSettings = {
 	fps: 0,
 	transparent: false,
 	once: false,
-	show: 'all'
+	show: 'all',
+	print: false,
+	press: 'fogra39',
+	relative: false
 };
 
 /** One frame of a cut to render. */

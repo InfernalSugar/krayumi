@@ -98,6 +98,26 @@ fn colour_tags(space: String) -> Result<ColourTags, String> {
     })
 }
 
+/// The print preview's look-up table (see `colour::print::Print::proof_lut`, 33 steps a
+/// side, flags past 12 levels) for pictures in `space` printed on `press` (a press that
+/// comes with the app) or with the printer's own `profile` (a file).
+#[tauri::command]
+fn print_proof(
+    space: String,
+    press: String,
+    profile: Option<String>,
+    relative: bool,
+) -> Result<tauri::ipc::Response, String> {
+    let s = export::Space::from_id(&space).ok_or("not a colour space")?;
+    let spec = export::PrintSpec {
+        press,
+        profile,
+        relative,
+    };
+    let print = spec.make(s)?;
+    Ok(tauri::ipc::Response::new(print.proof_lut(33, 12)))
+}
+
 #[tauri::command]
 fn app_info() -> AppInfo {
     AppInfo {
@@ -750,6 +770,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             colour_tags,
+            print_proof,
             read_kra,
             read_psd,
             project_save,

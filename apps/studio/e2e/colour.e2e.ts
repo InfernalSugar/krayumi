@@ -193,3 +193,47 @@ test('Colours…: convert an sRGB drawing to P3 and back with undo, or keep its 
 	await expect(canvas(page)).toHaveAttribute('data-space', 'display-p3');
 	await expect.poll(() => centre(page, 'display-p3')).toEqual([255, 0, 0]);
 });
+
+test('print preview, gamut warning, and a TIFF for print', async ({ page }) => {
+	await stubTauri(page);
+	await page.setViewportSize({ width: 1440, height: 960 });
+	await page.goto('/studio?new=640x360');
+	await expect(canvas(page)).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
+	await importRed(page);
+	await expect.poll(() => centre(page, 'srgb')).toEqual([255, 0, 0]);
+	const file = page.getByRole('button', { name: 'File', exact: true });
+	const toggle = async (name: RegExp) => {
+		await file.click();
+		await page.getByRole('button', { name }).click();
+	};
+	// the stub's press prints everything at half brightness
+	await toggle(/^Print preview/);
+	await expect.poll(() => centre(page, 'srgb')).toEqual([128, 0, 0]);
+	// what it can't print (its pure red), in grey
+	await toggle(/^Gamut warning/);
+	await expect.poll(() => centre(page, 'srgb')).toEqual([128, 128, 128]);
+	// the warning alone: the rest as it is (here all of it is the red it can't print)
+	await toggle(/^Print preview/);
+	await expect.poll(() => centre(page, 'srgb')).toEqual([128, 128, 128]);
+	await toggle(/^Gamut warning/);
+	await expect.poll(() => centre(page, 'srgb')).toEqual([255, 0, 0]);
+	// only what's shown changed: the drawing's numbers are as they were
+	expect((await calls(page)).filter((c) => c.cmd === 'print_proof').length).toBeGreaterThan(0);
+
+	// a TIFF for print: the press goes with the export
+	await page.getByRole('button', { name: 'Export', exact: true }).click();
+	await page.getByRole('button', { name: /^Animation…/ }).click();
+	const dlg = page.getByRole('dialog', { name: 'Export the animation' });
+	await dlg.getByRole('radio', { name: /^TIFF/ }).click();
+	await dlg.getByLabel(/For print/).check();
+	await dlg.getByLabel('Printed on').selectOption('gracol');
+	await dlg.getByRole('button', { name: 'Export…' }).click();
+	await expect
+		.poll(async () => (await calls(page)).some((c) => c.cmd === 'export_begin'))
+		.toBe(true);
+	const begin = JSON.parse((await calls(page)).find((c) => c.cmd === 'export_begin')!.json!).spec;
+	expect(begin).toMatchObject({
+		format: 'tiff',
+		print: { press: 'gracol', profile: null, relative: false }
+	});
+});

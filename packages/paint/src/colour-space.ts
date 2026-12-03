@@ -174,3 +174,62 @@ export function recolourJson<T>(v: T, f: (hex: string) => string): T {
 		) as T;
 	return v;
 }
+
+/** The print preview: a look-up table from the app (`print_proof`) and how to use it. */
+export interface Proof {
+	/** n×n×n entries over the project's RGB (red fastest), four bytes each: the colour as
+	 * printed (RGB) and 255 where the press can't print it */
+	lut: Uint8Array;
+	n: number;
+	/** mark what the press can't print (in grey) */
+	warn: boolean;
+	/** show the colours as printed (false: only the warning, the rest as they are) */
+	show?: boolean;
+}
+
+/** What gamut-warned pixels are painted (a flat mid grey, as Photoshop does). */
+export const GAMUT_GREY = 128;
+
+/**
+ * Pixels (straight RGBA8, in place) as the press would print them: each colour looked up in
+ * the proof's table (trilinear). With `warn`, colours it can't print are painted grey.
+ */
+export function applyProof(px: Uint8Array | Uint8ClampedArray, p: Proof) {
+	const { lut, n, warn } = p;
+	const show = p.show ?? true;
+	const k = (n - 1) / 255;
+	const s1 = 4;
+	const s2 = n * 4;
+	const s3 = n * n * 4;
+	for (let i = 0; i < px.length; i += 4) {
+		const fr = px[i] * k;
+		const fg = px[i + 1] * k;
+		const fb = px[i + 2] * k;
+		const r0 = Math.min(n - 2, fr | 0);
+		const g0 = Math.min(n - 2, fg | 0);
+		const b0 = Math.min(n - 2, fb | 0);
+		const dr = fr - r0;
+		const dg = fg - g0;
+		const db = fb - b0;
+		const base = b0 * s3 + g0 * s2 + r0 * s1;
+		if (warn) {
+			// (the nearest grid point says)
+			const near = base + (dr > 0.5 ? s1 : 0) + (dg > 0.5 ? s2 : 0) + (db > 0.5 ? s3 : 0);
+			if (lut[near + 3]) {
+				px[i] = px[i + 1] = px[i + 2] = GAMUT_GREY;
+				continue;
+			}
+		}
+		if (!show) continue;
+		for (let c = 0; c < 3; c++) {
+			const o = base + c;
+			const c00 = lut[o] + (lut[o + s1] - lut[o]) * dr;
+			const c10 = lut[o + s2] + (lut[o + s2 + s1] - lut[o + s2]) * dr;
+			const c01 = lut[o + s3] + (lut[o + s3 + s1] - lut[o + s3]) * dr;
+			const c11 = lut[o + s3 + s2] + (lut[o + s3 + s2 + s1] - lut[o + s3 + s2]) * dr;
+			const c0 = c00 + (c10 - c00) * dg;
+			const c1 = c01 + (c11 - c01) * dg;
+			px[i + c] = c0 + (c1 - c0) * db + 0.5;
+		}
+	}
+}
