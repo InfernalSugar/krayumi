@@ -212,8 +212,10 @@ test('print preview, gamut warning, and a TIFF for print', async ({ page }) => {
 	// what it can't print (its pure red), in grey
 	await toggle(/^Gamut warning/);
 	await expect.poll(() => centre(page, 'srgb')).toEqual([128, 128, 128]);
-	await toggle(/^Gamut warning/);
+	// the warning alone: the rest as it is (here all of it is the red it can't print)
 	await toggle(/^Print preview/);
+	await expect.poll(() => centre(page, 'srgb')).toEqual([128, 128, 128]);
+	await toggle(/^Gamut warning/);
 	await expect.poll(() => centre(page, 'srgb')).toEqual([255, 0, 0]);
 	// only what's shown changed: the drawing's numbers are as they were
 	expect((await calls(page)).filter((c) => c.cmd === 'print_proof').length).toBeGreaterThan(0);

@@ -1434,6 +1434,19 @@
 			);
 		});
 	});
+	/**
+	 * The picture as the screen would show it without the print preview (sRGB), from the
+	 * engine's pixels: for thumbnails while the preview is on.
+	 */
+	function unproofed(): HTMLCanvasElement {
+		const c = document.createElement('canvas');
+		[c.width, c.height] = [width, height];
+		const px = pictureNow();
+		if (!px) return c;
+		convertRgba(px, space, 'srgb');
+		c.getContext('2d')?.putImageData(new ImageData(px, width, height), 0, 0);
+		return c;
+	}
 	/** A copy of the picture as the engine has it (the project's space): what files get. */
 	function pictureNow(): Uint8ClampedArray<ArrayBuffer> | null {
 		if (!paint || !memory) return null;
@@ -6074,7 +6087,7 @@
 		);
 		const g = c.getContext('2d');
 		if (!g) return null;
-		g.drawImage(el, 0, 0, c.width, c.height);
+		g.drawImage(proof ? unproofed() : el, 0, 0, c.width, c.height);
 		const blob = await c.convertToBlob({ type: 'image/png' });
 		return new Uint8Array(await blob.arrayBuffer());
 	}
@@ -6321,8 +6334,8 @@
 		const out = {
 			width,
 			height,
-			png: space === 'srgb' ? el.toDataURL('image/png') : rawPng(),
-			gray: toGray(ctx.getImageData(0, 0, width, height).data),
+			png: space === 'srgb' && !proof ? el.toDataURL('image/png') : rawPng(),
+			gray: toGray((proof && pictureNow()) || ctx.getImageData(0, 0, width, height).data),
 			strokes: structuredClone(log.on(ids)),
 			layers: shownLayers().filter((l) => ids.has(l.id))
 		};

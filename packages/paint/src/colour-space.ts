@@ -183,6 +183,8 @@ export interface Proof {
 	n: number;
 	/** mark what the press can't print (in grey) */
 	warn: boolean;
+	/** show the colours as printed (false: only the warning, the rest as they are) */
+	show?: boolean;
 }
 
 /** What gamut-warned pixels are painted (a flat mid grey, as Photoshop does). */
@@ -194,6 +196,7 @@ export const GAMUT_GREY = 128;
  */
 export function applyProof(px: Uint8Array | Uint8ClampedArray, p: Proof) {
 	const { lut, n, warn } = p;
+	const show = p.show ?? true;
 	const k = (n - 1) / 255;
 	const s1 = 4;
 	const s2 = n * 4;
@@ -217,6 +220,7 @@ export function applyProof(px: Uint8Array | Uint8ClampedArray, p: Proof) {
 				continue;
 			}
 		}
+		if (!show) continue;
 		for (let c = 0; c < 3; c++) {
 			const o = base + c;
 			const c00 = lut[o] + (lut[o + s1] - lut[o]) * dr;

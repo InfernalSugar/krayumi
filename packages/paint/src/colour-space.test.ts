@@ -93,5 +93,9 @@ describe('print preview', () => {
 		applyProof(px, { lut, n, warn: true });
 		expect([...px.subarray(0, 3)]).toEqual([GAMUT_GREY, GAMUT_GREY, GAMUT_GREY]);
 		expect(px[4]).toBe(128);
+		// the warning alone: the rest as it was
+		const only = Uint8Array.of(0, 0, 255, 255, 255, 0, 0, 255);
+		applyProof(only, { lut, n, warn: true, show: false });
+		expect([...only]).toEqual([GAMUT_GREY, GAMUT_GREY, GAMUT_GREY, 255, 255, 0, 0, 255]);
 	});
 });

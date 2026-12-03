@@ -2665,6 +2665,7 @@
 		const spec = pressSpec(exportSettings.press, exportSettings.relative);
 		const sp = space;
 		const warn = proofWarn;
+		const shown = proofOn;
 		if (!want) {
 			proof = null;
 			return;
@@ -2672,7 +2673,7 @@
 		let gone = false;
 		printProof(sp, spec)
 			.then((lut) => {
-				if (!gone) proof = { lut, n: 33, warn };
+				if (!gone) proof = { lut, n: 33, warn, show: shown };
 			})
 			.catch((e) => {
 				if (gone) return;
