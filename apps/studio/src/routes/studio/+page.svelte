@@ -22,7 +22,7 @@
 	import QuickMenu, { type QuickAction } from '@krayumi/paint/QuickMenu.svelte';
 	import TimelapsePlayer from '@krayumi/paint/TimelapsePlayer.svelte';
 	import { ToolOptions } from '@krayumi/paint/tool-options.svelte.js';
-	import { BLEND_GROUPS } from '@krayumi/paint/blend-modes';
+	import BlendMenu from '@krayumi/paint/BlendMenu.svelte';
 	import {
 		compositionOn,
 		drawingGuide,
@@ -5415,19 +5415,16 @@
 				</label>
 			{/if}
 			{#if tool === 'brush' && !eraser}
-				<label class="slider brush-mode">
+				<div class="slider brush-mode">
 					<span>Mode</span>
-					<select
-						bind:value={toolOpts.paintBlend}
+					<BlendMenu
+						label="Mode"
+						dark
+						value={toolOpts.paintBlend}
 						title="Paint in a blend mode: each stroke goes over what's on the layer as a layer in that mode would (Color recolours, Multiply darkens…). Not for watercolour brushes or a line layer's strokes."
-					>
-						{#each BLEND_GROUPS as g (g.name)}
-							<optgroup label={g.name}>
-								{#each g.modes as b (b.id)}<option value={b.id}>{b.label}</option>{/each}
-							</optgroup>
-						{/each}
-					</select>
-				</label>
+						onchange={(m) => (toolOpts.paintBlend = m)}
+					/>
+				</div>
 			{/if}
 			<button
 				type="button"

@@ -62,7 +62,8 @@
 		type StrokePosition
 	} from './layer-style';
 	import { FILTERS, FILTER_GROUPS, filterInfo, pickFilter, type FilterKind } from './filters';
-	import { BLEND_GROUPS, BLENDS } from './blend-modes';
+	import { BLENDS } from './blend-modes';
+	import BlendMenu from './BlendMenu.svelte';
 
 	let {
 		status,
@@ -232,7 +233,56 @@
 
 	function pickLayer(id: number) {
 		selectedGroup = null;
+		picked = [];
 		controls?.selectLayer(id);
+	}
+
+	/** more layers picked with the current one (Ctrl/⌘+click, Shift+click a range) */
+	let picked = $state<number[]>([]);
+	/** every picked layer, the current one first; none gone (a lone layer: just it) */
+	const many = $derived.by(() => {
+		const ids = new Set(status.layers.map((l) => l.id));
+		const out = [status.active, ...picked].filter((id, i, a) => ids.has(id) && a.indexOf(id) === i);
+		return out.length > 1 ? out : [];
+	});
+	/**
+	 * Ctrl/⌘+click a layer's name: add it to the picked layers, or take it out; Shift+click:
+	 * every layer from the current one to it. False for a plain click.
+	 */
+	function multiClick(e: MouseEvent, id: number): boolean {
+		if (e.shiftKey && !(e.ctrlKey || e.metaKey)) {
+			e.preventDefault();
+			const order = rows.map((l) => l.id);
+			const [a, b] = [order.indexOf(status.active), order.indexOf(id)];
+			if (a < 0 || b < 0) return false;
+			picked = order.slice(Math.min(a, b), Math.max(a, b) + 1);
+			return true;
+		}
+		if (!(e.ctrlKey || e.metaKey)) return false;
+		e.preventDefault();
+		selectedGroup = null;
+		const now = many.length ? many : [status.active];
+		if (now.includes(id)) {
+			// taken out: one of the others becomes the current layer
+			const rest = now.filter((x) => x !== id);
+			if (id === status.active) controls?.selectLayer(rest[0]);
+			picked = rest;
+		} else {
+			picked = now;
+			controls?.selectLayer(id);
+		}
+		return true;
+	}
+	/** each picked layer, set the same */
+	function setPicked(patch: { visible?: boolean; locked?: boolean }) {
+		for (const id of many) controls?.setLayer(id, patch);
+	}
+	function deletePicked() {
+		const ids = [...many];
+		picked = [];
+		// (never every layer: the bottom one stays)
+		const keep = ids.length >= status.layers.length ? ids.slice(0, -1) : ids;
+		for (const id of keep) controls?.deleteLayer(id);
 	}
 	let dragging = $state<number | null>(null);
 	let dropAt = $state<number | null>(null);
@@ -529,22 +579,37 @@
 				</button>
 			</div>
 		</div>
+	{:else if many.length}
+		{@const hidden = many.some((id) => !status.layers.find((l) => l.id === id)?.visible)}
+		{@const locked = many.every((id) => status.layers.find((l) => l.id === id)?.locked)}
+		<div class="settings" role="group" aria-label="Picked layers">
+			<p class="many">{many.length} layers picked</p>
+			<div class="toggles">
+				<button type="button" class="chip" onclick={() => setPicked({ visible: hidden })}>
+					{hidden ? 'Show all' : 'Hide all'}
+				</button>
+				<button type="button" class="chip" onclick={() => setPicked({ locked: !locked })}>
+					{locked ? 'Unlock all' : 'Lock all'}
+				</button>
+				<button type="button" class="chip" onclick={deletePicked}>Delete</button>
+				<button type="button" class="chip" onclick={() => (picked = [])}>Done</button>
+			</div>
+		</div>
 	{:else if active}
 		<div class="settings">
-			<label class="field">
+			<div class="field">
 				<span>Blend</span>
-				<select
+				<BlendMenu
+					label="Blend"
 					value={active.blend}
-					onchange={(e) =>
-						controls?.setLayer(active.id, { blend: e.currentTarget.value as BlendMode })}
-				>
-					{#each BLEND_GROUPS as g (g.name)}
-						<optgroup label={g.name}>
-							{#each g.modes as b (b.id)}<option value={b.id}>{b.label}</option>{/each}
-						</optgroup>
-					{/each}
-				</select>
-			</label>
+					onpreview={(m) => controls?.previewLayer(active.id, { blend: m })}
+					oncancel={() => controls?.commitLayer()}
+					onchange={(m) => {
+						controls?.previewLayer(active.id, { blend: m });
+						controls?.commitLayer();
+					}}
+				/>
+			</div>
 			<label class="field grow opacity">
 				<span>Opacity <b>{Math.round(active.opacity * 100)}%</b></span>
 				<input
@@ -1181,6 +1246,7 @@
 			{#if !(g && isCollapsed(g.id))}
 				<li
 					class:active={l.id === status.active && selectedGroup === null}
+					class:picked={many.includes(l.id) && l.id !== status.active}
 					class:member={!!g}
 					class:clipped={l.clip}
 					class:drop={dropAt === i && dragging !== l.id}
@@ -1295,9 +1361,9 @@
 							type="button"
 							class="name"
 							aria-current={l.id === status.active ? 'true' : undefined}
-							title="Select · double-click to rename"
+							title="Select · Ctrl+click: pick more layers · Shift+click: a range · double-click to rename"
 							onclick={(e) =>
-								contentsClick(e, l.id) ||
+								multiClick(e, l.id) ||
 								(l.editingMask ? controls?.editMask(l.id, false) : pickLayer(l.id))}
 							ondblclick={() => (renaming = l.id)}
 							onkeydown={(e) => {
@@ -1509,6 +1575,15 @@
 	li.active {
 		background: var(--pp-surface-sunk);
 		border-color: var(--pp-ink);
+	}
+	li.picked {
+		background: var(--pp-surface-sunk);
+		border-color: var(--pp-accent);
+	}
+	.many {
+		margin: 0 0 8px;
+		font: 600 13px var(--pp-font-body);
+		color: var(--pp-ink);
 	}
 	li.drop {
 		border-top-color: var(--pp-accent);
