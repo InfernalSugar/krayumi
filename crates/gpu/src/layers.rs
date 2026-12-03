@@ -877,15 +877,6 @@ impl Compositor {
         self.any_dirty = true;
     }
 
-    /// This frame's layers (bottom first) and onion skin (farthest first). Every source
-    /// must be here ([`Compositor::has`]); a missing one shows as nothing. `gpu` makes the
-    /// prefix's memory the first time it's wanted.
-    ///
-    /// The prefix: the bottom layers unchanged for a few frames (the background, still
-    /// layers under the animation) are kept composited, so a frame change composites only
-    /// the layers above them. It's exact: the shader goes on from what it kept.
-    /// The adjustment layers' changes the next frames' layers number ([`GpuLayer::adjust`]).
-    /// A change composites every tile again.
     /// The document's pixels are Display P3 (`true`) or sRGB: P3 ones are shown converted to
     /// sRGB, the screen's space (the layers and what's saved are untouched). A change
     /// composites every tile again.
@@ -896,6 +887,15 @@ impl Compositor {
         }
     }
 
+    /// This frame's layers (bottom first) and onion skin (farthest first). Every source
+    /// must be here ([`Compositor::has`]); a missing one shows as nothing. `gpu` makes the
+    /// prefix's memory the first time it's wanted.
+    ///
+    /// The prefix: the bottom layers unchanged for a few frames (the background, still
+    /// layers under the animation) are kept composited, so a frame change composites only
+    /// the layers above them. It's exact: the shader goes on from what it kept.
+    /// The adjustment layers' changes the next frames' layers number ([`GpuLayer::adjust`]).
+    /// A change composites every tile again.
     pub fn set_adjusts(&mut self, adjusts: &[GpuAdjust]) {
         if adjusts != self.adjusts.as_slice() {
             self.adjusts = adjusts.to_vec();

@@ -415,6 +415,7 @@ pub fn render_png(
     let frame = FrameImage::offscreen(&gpu, fw, fh)?;
     // the document, as the engine shows it
     let mut canvas = Canvas::new(&gpu, s.view.doc_w, s.view.doc_h)?;
+    canvas.set_p3(!e.space().is_srgb());
     match e.picture(s) {
         Some((rgba, _)) => canvas.upload_all(rgba),
         None => canvas.upload_all(e.painter.rgba()),
@@ -484,12 +485,14 @@ fn sync_moving(
 fn sync_held(
     gpu: &Gpu,
     s: &State,
+    p3: bool,
     tex: &mut Option<(Canvas, u64)>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     match s.cuts.fx.as_ref().and_then(|fx| fx.held.as_ref()) {
         Some((h, _)) if tex.as_ref().is_some_and(|(_, k)| *k == h.key) => {}
         Some((h, _)) => {
             let mut c = Canvas::new(gpu, h.w.max(1), h.h.max(1))?;
+            c.set_p3(p3);
             c.upload_all(&h.rgba);
             *tex = Some((c, h.key));
         }
@@ -613,7 +616,8 @@ fn upload_picture(
     if let Some(k) = comp.as_mut() {
         k.set_p3_display(p3);
     }
-    if c.set_p3(p3) && comp.is_none() {
+    // (also with a compositor: it may be composited on the CPU just now)
+    if c.set_p3(p3) {
         e.painter.flush();
         c.upload_all(e.painter.rgba());
     }
@@ -2069,7 +2073,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         let gpu_from = krayumi_window::clock::now_ns();
         let img = win.acquire(&gpu)?;
         let on_gpu = eng.as_ref().is_some_and(|e| e.frames.gpu.on);
-        sync_held(&gpu, &s, &mut held_tex)?;
+        let p3 = eng.as_ref().is_some_and(|e| !e.space().is_srgb());
+        sync_held(&gpu, &s, p3, &mut held_tex)?;
         let second = match float_tex.as_mut() {
             Some((c, _)) => Some(c),
             None => held_tex.as_mut().map(|(c, _)| c),
