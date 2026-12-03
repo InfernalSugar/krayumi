@@ -48,6 +48,7 @@
 	let failed = $state('');
 
 	const problem = $derived(notReady(title, what, steps));
+	const STEPS_HINT = '1. Draw a line\n2. Press Ctrl+Z twice';
 
 	$effect(() => {
 		if (el && !el.open) {
@@ -94,6 +95,8 @@
 			{#if outcome.kind === 'filed'}
 				Thank you! It’s filed{outcome.number ? ` as #${outcome.number}` : ''}.
 				{#if outcome.url}
+					<!-- (an outside page: no resolve()) -->
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 					<a href={outcome.url} target="_blank" rel="noreferrer">See it on GitHub</a>
 				{/if}
 			{:else}
@@ -123,11 +126,8 @@
 		</label>
 		<label>
 			<span>How can we make it happen again? <i>(if you know)</i></span>
-			<textarea
-				bind:value={steps}
-				rows="3"
-				maxlength={MAX_TEXT}
-				placeholder={'1. Draw a line\n2. Press Ctrl+Z twice'}></textarea>
+			<textarea bind:value={steps} rows="3" maxlength={MAX_TEXT} placeholder={STEPS_HINT}
+			></textarea>
 		</label>
 		<label class="check">
 			<input type="checkbox" bind:checked={withDetails} />
