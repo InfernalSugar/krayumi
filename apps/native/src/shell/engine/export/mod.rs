@@ -140,17 +140,30 @@ pub struct ExportUi {
     pub print: bool,
     pub press: usize,
     pub relative: bool,
+    /// the printer's own profile (an `.icc` file), when `press` is [`OWN_PROFILE`]
+    pub profile: Option<PathBuf>,
 }
+
+/// `ExportUi::press` for the printer's own profile (after the presses that come with the app).
+pub const OWN_PROFILE: usize = 3;
 
 impl ExportUi {
     /// What the export's settings say for print, if it's for print (TIFF and PDF).
     pub fn print_spec(&self) -> Option<krayumi_export::PrintSpec> {
-        (self.print && matches!(self.format, Format::Tiff | Format::Pdf)).then(|| {
-            krayumi_export::PrintSpec {
+        if !self.print || !matches!(self.format, Format::Tiff | Format::Pdf) {
+            return None;
+        }
+        Some(match (&self.profile, self.press) {
+            (Some(p), OWN_PROFILE) => krayumi_export::PrintSpec {
+                press: String::new(),
+                profile: Some(p.to_string_lossy().into_owned()),
+                relative: self.relative,
+            },
+            _ => krayumi_export::PrintSpec {
                 press: colour::print::Press::ALL[self.press.min(2)].id().into(),
                 profile: None,
                 relative: self.relative,
-            }
+            },
         })
     }
 }
@@ -280,6 +293,7 @@ impl Default for ExportUi {
             print: false,
             press: 0,
             relative: false,
+            profile: None,
         }
     }
 }

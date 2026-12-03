@@ -152,7 +152,8 @@ impl std::fmt::Debug for Doc {
 pub enum Then {
     New,
     /// width, height, frames a second
-    NewSized(u32, u32, u32),
+    /// width, height, frames a second, and its colours: Display P3, 16 bits a channel
+    NewSized(u32, u32, u32, bool, bool),
     Open,
     OpenPath(PathBuf),
     /// a recovery copy
@@ -571,10 +572,17 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         }
         x if x.starts_with(NEW_SIZED) => {
             s.project.note.clear();
-            let Some((w, h, fps)) = parse_size(&x[NEW_SIZED.len()..]) else {
+            // ("WxH@fps", then its colours if not the usual: " p3", " 16")
+            let mut parts = x[NEW_SIZED.len()..].split(' ');
+            let Some((w, h, fps)) = parts.next().and_then(parse_size) else {
                 return true;
             };
-            first(e, s, Then::NewSized(w, h, fps));
+            let flags: Vec<&str> = parts.collect();
+            first(
+                e,
+                s,
+                Then::NewSized(w, h, fps, flags.contains(&"p3"), flags.contains(&"16")),
+            );
         }
         x if x.starts_with(RECOVER_OPEN_PATH) => {
             s.project.note.clear();
@@ -1013,9 +1021,14 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
             new(e, s);
             s.home.hide();
         }
-        Then::NewSized(w, h, fps) => {
+        Then::NewSized(w, h, fps, p3, deep) => {
             new_sized(e, s, w, h);
             s.fps = fps;
+            if p3 {
+                e.painter.set_space(krayumi_export::Space::DisplayP3);
+            }
+            e.files.doc.deep = deep;
+            s.project.deep = deep;
             mark_saved(e, s);
             s.home.hide();
         }
