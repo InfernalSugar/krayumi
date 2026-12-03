@@ -388,7 +388,8 @@
 		editableStrokes = 0,
 		holdToPick = false,
 		space = 'srgb',
-		proof = null
+		proof = null,
+		deep = false
 	}: {
 		width?: number;
 		height?: number;
@@ -619,6 +620,11 @@
 		 * it can't print in grey). Only what's shown changes; null: off
 		 */
 		proof?: Proof | null;
+		/**
+		 * the project keeps 16 bits a channel: what's saved and put away (layers, frames) leaves
+		 * the engine at 16 bits (it paints with more than 8 anyway)
+		 */
+		deep?: boolean;
 	} = $props();
 
 	const prefs = $derived<ViewPrefs>({ ...VIEW_DEFAULTS, ...view });
@@ -5511,6 +5517,14 @@
 	/** A drawing as packed file tiles (u32 count; per tile i32 x, i32 y, 64×64 RGBA8). */
 	export const drawingTilesPacked = (drawing: number) =>
 		paint?.drawingTilesPacked(drawing) ?? new Uint8Array(4);
+	/** A drawing packed for the frame store, at the project's depth (16-bit tiles flagged). */
+	export const storeTilesPacked = (drawing: number) =>
+		(deep ? paint?.drawingTilesPacked16(drawing) : paint?.drawingTilesPacked(drawing)) ??
+		new Uint8Array(4);
+	/** A drawing's pixels for a project file, at its depth (RGBA8, or RGBA16 little-endian). */
+	export const saveRgba = (drawing: number) =>
+		(deep ? paint?.drawingRgba16(drawing) : paint?.drawingRgba(drawing)) ??
+		new Uint8Array(width * height * (deep ? 8 : 4));
 	/** Load a drawing from packed file tiles (from the frame store). */
 	export function putDrawingTiles(drawing: number, packed: Uint8Array): boolean {
 		const ok = paint?.putDrawingTiles(drawing, packed) ?? false;
@@ -6130,7 +6144,12 @@
 				clip: !!l.clip,
 				imported: !!l.imported,
 				group: l.group,
-				rgba: pixels || l.adjust ? paint!.layerRgba(l.id) : new Uint8Array(0),
+				rgba:
+					pixels || l.adjust
+						? deep
+							? paint!.layerRgba16(l.id)
+							: paint!.layerRgba(l.id)
+						: new Uint8Array(0),
 				mask,
 				adjust: l.adjust,
 				...(assistLayers.has(l.id) ? { assist: true } : {}),

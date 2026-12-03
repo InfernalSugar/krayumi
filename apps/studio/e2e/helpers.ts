@@ -228,7 +228,10 @@ export async function stubTauri(page: Page, stub: Stub = {}) {
 						let at = 4;
 						for (let i = 0, n = v.getUint32(0, true); i < n; i++) {
 							const id = v.getUint32(at, true);
-							const end = at + 8 + v.getUint32(at + 4, true) * (8 + TILE);
+							// (a 16-bit drawing: its count's top bit set, tiles twice the size)
+							const count = v.getUint32(at + 4, true);
+							const big = count >= 0x80000000;
+							const end = at + 8 + (count & 0x7fffffff) * (8 + TILE * (big ? 2 : 1));
 							frames.set(id, b.slice(at + 4, end));
 							await fetch(`/__frame/${id}`, { method: 'POST', body: b.slice(at + 4, end) });
 							at = end;

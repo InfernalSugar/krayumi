@@ -142,6 +142,8 @@ export interface Settings {
 	newFps: number;
 	/** the colour space new projects start in */
 	newSpace: ColourSpace;
+	/** new projects keep 16 bits a channel */
+	newDeep: boolean;
 	/** the brush a new canvas starts with ('' = the built-in default) */
 	defaultBrush: string;
 
@@ -256,6 +258,7 @@ export const DEFAULTS: Settings = {
 	newHeight: 1080,
 	newFps: 24,
 	newSpace: 'srgb',
+	newDeep: false,
 	defaultBrush: '',
 
 	undoSteps: 60,
@@ -372,6 +375,7 @@ export function cleanSettings(raw: unknown, legacy: { onion?: unknown } = {}): S
 		newHeight: int(o.newHeight, D.newHeight, 64, 8192),
 		newFps: int(o.newFps, D.newFps, 1, 60),
 		newSpace: asSpace(o.newSpace),
+		newDeep: bool(o.newDeep, D.newDeep),
 		defaultBrush:
 			typeof o.defaultBrush === 'string' && o.defaultBrush.length < 200 ? o.defaultBrush : '',
 

@@ -81,6 +81,11 @@
 			</select>
 		</label>
 		<label class="row">
+			<span>16 bits a channel</span>
+			<input type="checkbox" bind:checked={settings.newDeep} />
+			<small>smooth gradients, files about twice the size</small>
+		</label>
+		<label class="row">
 			<span>Brush</span>
 			<select bind:value={settings.defaultBrush}>
 				<option value="">

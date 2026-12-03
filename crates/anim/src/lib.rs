@@ -1,10 +1,11 @@
 //! The animation frame store: every drawing (animation cel) as 64×64 tiles, each tile
 //! kept once however many drawings use it (held frames, copies, unchanged corners).
 //!
-//! Tiles are the project file's colour tiles (straight-alpha sRGB RGBA8, 16 384 bytes,
-//! named by the first 128 bits of their BLAKE3 hash; see `crates/ppstudio/FORMAT.md`), so
-//! saving copies hashes, not pixels. Tiles stay in memory up to a budget; past it, the
-//! least recently used go to a folder on disk and come back when asked for. Room is
+//! Tiles are the project file's colour tiles (straight-alpha RGBA8, 16 384 bytes, or a
+//! 16-bit project's RGBA16, 32 768; named by the first 128 bits of their BLAKE3 hash; see
+//! `crates/ppstudio/FORMAT.md`), so saving copies hashes, not pixels. Tiles stay in
+//! memory up to a budget; past it, the least recently used go to a folder on disk and
+//! come back when asked for. Room is
 //! made before tiles come in, so the tiles held never pass the budget (only a single
 //! drawing bigger than the whole budget can, until it's put away).
 //!
@@ -13,7 +14,8 @@
 //! ```text
 //! u32 drawings, then per drawing: u32 id, u32 tiles, then per tile: i32 x, i32 y, 16 384 bytes
 //! ```
-//! (all little-endian; a drawing with no tiles is empty).
+//! (all little-endian; a drawing with no tiles is empty). A drawing whose tile count has
+//! its top bit set ([`DEEP`]) has 16-bit tiles: 32 768 bytes each.
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -26,6 +28,28 @@ use ppstudio::{Drawing, Project, TileRef};
 pub const TILE: usize = 64;
 /// Bytes in a colour tile.
 pub const TILE_BYTES: usize = TILE * TILE * 4;
+/// Bytes in a 16-bit colour tile.
+pub const TILE16_BYTES: usize = TILE * TILE * 8;
+/// In a packet's tile count: the drawing's tiles are 16-bit.
+pub const DEEP: u32 = 1 << 31;
+
+/// A tile's bytes are a colour tile's (8 or 16 bits a channel).
+fn tile_size_ok(n: usize) -> bool {
+    n == TILE_BYTES || n == TILE16_BYTES
+}
+
+/// Nothing in it: every pixel's alpha none (8 or 16 bits).
+fn clear(bytes: &[u8]) -> bool {
+    if bytes.len() == TILE16_BYTES {
+        bytes
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .all(|p| p[6] == 0 && p[7] == 0)
+    } else {
+        bytes.as_chunks::<4>().0.iter().all(|p| p[3] == 0)
+    }
+}
 
 /// A tile's name: the first 128 bits of its BLAKE3 hash.
 pub type Hash = [u8; 16];
@@ -69,6 +93,8 @@ struct Entry {
     on_disk: bool,
     /// when it was last used (for choosing what goes to disk)
     used: u64,
+    /// its bytes (8- or 16-bit)
+    size: usize,
 }
 
 /// How much the store holds.
@@ -214,13 +240,13 @@ impl FrameStore {
         let mut placed = Vec::new();
         let mut new_tiles = Vec::new();
         for (x, y, bytes) in tiles {
-            if bytes.len() != TILE_BYTES {
+            if !tile_size_ok(bytes.len()) {
                 return Err(Error::Invalid(format!(
                     "drawing {id}: a tile of {} bytes",
                     bytes.len()
                 )));
             }
-            if bytes.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
+            if clear(bytes) {
                 continue;
             }
             let h = hash(bytes);
@@ -228,12 +254,12 @@ impl FrameStore {
             new_tiles.push((h, bytes));
         }
         // room first, so the tiles held never pass the budget
-        let fresh: HashSet<Hash> = new_tiles
+        let fresh: HashMap<Hash, usize> = new_tiles
             .iter()
-            .map(|(h, _)| *h)
-            .filter(|h| !self.tiles.contains_key(h))
+            .map(|(h, b)| (*h, b.len()))
+            .filter(|(h, _)| !self.tiles.contains_key(h))
             .collect();
-        self.make_room(fresh.len() * TILE_BYTES)?;
+        self.make_room(fresh.values().sum())?;
         // count the new references before dropping the old ones (shared tiles stay)
         for (h, bytes) in new_tiles {
             self.add_ref(h, || Arc::from(bytes));
@@ -253,15 +279,18 @@ impl FrameStore {
                 e.used = clock;
             }
             None => {
-                self.in_memory += TILE_BYTES;
+                let data = data();
+                let size = data.len();
+                self.in_memory += size;
                 self.peak = self.peak.max(self.in_memory);
                 self.tiles.insert(
                     h,
                     Entry {
                         refs: 1,
-                        data: Some(data()),
+                        data: Some(data),
                         on_disk: false,
                         used: clock,
+                        size,
                     },
                 );
             }
@@ -277,10 +306,10 @@ impl FrameStore {
             if e.refs == 0 {
                 let e = self.tiles.remove(&p.hash).unwrap();
                 if e.data.is_some() {
-                    self.in_memory -= TILE_BYTES;
+                    self.in_memory -= e.size;
                 }
                 if e.on_disk {
-                    self.on_disk -= TILE_BYTES;
+                    self.on_disk -= e.size;
                     if let Some(path) = self.path(&p.hash) {
                         let _ = std::fs::remove_file(path);
                     }
@@ -330,10 +359,10 @@ impl FrameStore {
             if !e.on_disk {
                 std::fs::write(&path, e.data.as_deref().unwrap())?;
                 e.on_disk = true;
-                self.on_disk += TILE_BYTES;
+                self.on_disk += e.size;
             }
             e.data = None;
-            self.in_memory -= TILE_BYTES;
+            self.in_memory -= e.size;
         }
         Ok(())
     }
@@ -353,7 +382,7 @@ impl FrameStore {
         }
         let path = path.ok_or_else(|| Error::Invalid("a tile went missing".into()))?;
         let bytes = std::fs::read(path)?;
-        if bytes.len() != TILE_BYTES || hash(&bytes) != *h {
+        if bytes.len() != e.size || hash(&bytes) != *h {
             return Err(Error::Invalid(format!(
                 "tile {} is damaged on disk",
                 hex(h)
@@ -361,7 +390,7 @@ impl FrameStore {
         }
         let data: Arc<[u8]> = Arc::from(bytes);
         e.data = Some(data.clone());
-        self.in_memory += TILE_BYTES;
+        self.in_memory += e.size;
         self.peak = self.peak.max(self.in_memory);
         Ok(data)
     }
@@ -370,16 +399,16 @@ impl FrameStore {
     /// coming back from disk.
     fn wanted(&mut self, placed: &[Placed]) -> Result<()> {
         self.clock += 1;
-        let mut away = HashSet::new();
+        let mut away = HashMap::new();
         for p in placed {
             if let Some(e) = self.tiles.get_mut(&p.hash) {
                 e.used = self.clock;
                 if e.data.is_none() {
-                    away.insert(p.hash);
+                    away.insert(p.hash, e.size);
                 }
             }
         }
-        self.make_room(away.len() * TILE_BYTES)
+        self.make_room(away.values().sum())
     }
 
     /// A drawing's tiles (none: no such drawing). Tiles on disk come back to memory.
@@ -472,9 +501,21 @@ impl FrameStore {
             if t.x < 0 || t.y < 0 || t.x >= cols || t.y >= rows {
                 continue;
             }
-            let name = hex(&t.hash);
+            // (a tile at the other depth than the project's: made the project's)
+            let data = self.tile(&t.hash)?;
+            let deep = p.manifest.canvas.deep();
+            let bytes = match (data.len() == TILE16_BYTES, deep) {
+                (true, false) => ppstudio::rgba16_to_8(&data),
+                (false, true) => ppstudio::rgba8_to_16(&data),
+                _ => data.to_vec(),
+            };
+            let name = if bytes.len() == data.len() {
+                hex(&t.hash)
+            } else {
+                hex(&hash(&bytes))
+            };
             if !p.tiles.contains_key(&name) {
-                p.tiles.insert(name.clone(), self.tile(&t.hash)?.to_vec());
+                p.tiles.insert(name.clone(), bytes);
             }
             refs.push(TileRef {
                 x: t.x as u32,
@@ -538,13 +579,17 @@ impl Drop for FrameStore {
 pub fn pack(drawings: &[(u32, Vec<TileData>)]) -> Vec<u8> {
     let size: usize = drawings
         .iter()
-        .map(|(_, t)| 8 + t.len() * (8 + TILE_BYTES))
+        .map(|(_, t)| 8 + t.iter().map(|(_, _, px)| 8 + px.len()).sum::<usize>())
         .sum();
     let mut out = Vec::with_capacity(4 + size);
     out.extend_from_slice(&(drawings.len() as u32).to_le_bytes());
     for (id, tiles) in drawings {
         out.extend_from_slice(&id.to_le_bytes());
-        out.extend_from_slice(&(tiles.len() as u32).to_le_bytes());
+        // (16-bit tiles: the count says so)
+        let deep = tiles
+            .first()
+            .is_some_and(|(_, _, px)| px.len() == TILE16_BYTES);
+        out.extend_from_slice(&(tiles.len() as u32 | if deep { DEEP } else { 0 }).to_le_bytes());
         for (x, y, px) in tiles {
             out.extend_from_slice(&x.to_le_bytes());
             out.extend_from_slice(&y.to_le_bytes());
@@ -570,15 +615,21 @@ pub fn unpack(b: &[u8]) -> Result<Vec<Unpacked<'_>>> {
     let mut out = Vec::with_capacity(n.min(4096));
     for _ in 0..n {
         let id = u32_at(at)?;
-        let count = u32_at(at + 4)? as usize;
+        let raw = u32_at(at + 4)?;
+        let count = (raw & !DEEP) as usize;
+        let tb = if raw & DEEP != 0 {
+            TILE16_BYTES
+        } else {
+            TILE_BYTES
+        };
         at += 8;
         let mut tiles = Vec::with_capacity(count.min(65_536));
         for _ in 0..count {
             let x = u32_at(at)? as i32;
             let y = u32_at(at + 4)? as i32;
-            let px = b.get(at + 8..at + 8 + TILE_BYTES).ok_or_else(bad)?;
+            let px = b.get(at + 8..at + 8 + tb).ok_or_else(bad)?;
             tiles.push((x, y, px));
-            at += 8 + TILE_BYTES;
+            at += 8 + tb;
         }
         out.push((id, tiles));
     }
