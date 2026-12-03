@@ -1207,6 +1207,7 @@ pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Ve
             clip: false,
             mask: None,
             group: 0,
+            style: None,
         };
         vec![&blank]
     } else {
@@ -1231,7 +1232,8 @@ pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Ve
             imported: false,
             group: l.group as u32,
             adjust: None,
-            style: None,
+            // (Photoshop's or Krita's layer effects, as the app's style)
+            style: l.style.clone(),
             text: None,
             lines: false,
         });

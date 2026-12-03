@@ -470,6 +470,7 @@ fn layered_answer(r: &export::psd_read::ReadPsd) -> Vec<u8> {
             "clip": l.clip,
             "group": l.group,
             "mask": l.mask.is_some(),
+            "style": l.style,
         })).collect::<Vec<_>>(),
         "groups": r.groups.iter().map(|g| serde_json::json!({
             "name": g.name,

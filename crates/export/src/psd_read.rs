@@ -24,6 +24,8 @@ pub struct ReadLayer {
     pub mask: Option<Vec<u8>>,
     /// the group it's in: 1-based index into `groups` (0: none)
     pub group: usize,
+    /// its layer effects as the app's layer style (`LayerStyle`'s JSON), if any are on
+    pub style: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -144,7 +146,7 @@ impl Model {
 }
 
 /// Photoshop's Lab (L 0–255 for 0–100, a and b 128 for 0), D50 → sRGB.
-fn lab_to_srgb(l: u8, a: u8, b: u8) -> [u8; 3] {
+pub(crate) fn lab_to_srgb(l: u8, a: u8, b: u8) -> [u8; 3] {
     let l = l as f32 * 100.0 / 255.0;
     let (a, b) = (a as f32 - 128.0, b as f32 - 128.0);
     let fy = (l + 16.0) / 116.0;
@@ -268,6 +270,8 @@ struct Record {
     /// lsct / lsdk: 1 or 2 open / closed folder, 3 the end of a folder
     section: u32,
     keys: HashSet<String>,
+    /// its effects block (`lmfx` if there is one, else `lfx2`)
+    effects: Option<Vec<u8>>,
 }
 
 /// PackBits rows (Photoshop's RLE) into `out`, each row `row_bytes` long.
@@ -515,6 +519,7 @@ fn read_record(s: &mut In, big: bool) -> R<Record> {
     s.skip((4 - ((name_len + 1) % 4)) % 4)?;
     let mut section = 0;
     let mut keys = HashSet::new();
+    let mut effects: Option<Vec<u8>> = None;
     while s.p + 12 <= end {
         let bsig = s.str(4)?;
         if bsig != "8BIM" && bsig != "8B64" {
@@ -537,6 +542,8 @@ fn read_record(s: &mut In, big: bool) -> R<Record> {
             }
         } else if (key == "lsct" || key == "lsdk") && len >= 4 {
             section = s.u32()?;
+        } else if key == "lmfx" || (key == "lfx2" && effects.is_none()) {
+            effects = Some(s.bytes(len.min(end.saturating_sub(s.p)))?.to_vec());
         }
         keys.insert(key);
         s.p = end.min(at + len + (len % 2));
@@ -553,6 +560,7 @@ fn read_record(s: &mut In, big: bool) -> R<Record> {
         mask,
         section,
         keys,
+        effects,
     })
 }
 
@@ -719,6 +727,8 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
     let res_end = s.p + n;
     s.need(n)?;
     let mut profile_linear = false;
+    // the global light's angle (1037), for effects that follow it
+    let mut global_angle = 120.0;
     while s.p + 12 <= res_end {
         if s.str(4)? != "8BIM" {
             break;
@@ -730,6 +740,8 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
         let data = s.bytes(len.min(res_end.saturating_sub(s.p)))?;
         if id == 1039 {
             profile_linear = is_linear(data);
+        } else if id == 1037 && data.len() >= 4 {
+            global_angle = i32::from_be_bytes([data[0], data[1], data[2], data[3]]) as f64;
         }
         s.p = (s.p + len % 2).min(res_end);
     }
@@ -836,8 +848,21 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             note("Adjustment and fill layers were left out (their effect isn't in the pixels).");
             continue;
         }
-        if r.keys.contains("lfx2") || r.keys.contains("lrFX") || r.keys.contains("lmfx") {
-            note("Layer effects (shadows, strokes, glows…) were left out.");
+        let mut style = None;
+        match &r.effects {
+            Some(fx) => match crate::effects::from_lfx2(fx, global_angle) {
+                Ok((s, fx_notes)) => {
+                    style = s;
+                    for n in fx_notes {
+                        note(&n);
+                    }
+                }
+                Err(_) => note("Some layer effects couldn't be read and were left out."),
+            },
+            None if r.keys.contains("lrFX") => {
+                note("Layer effects from very old Photoshop versions were left out.")
+            }
+            None => {}
         }
         if r.keys.contains("TySh") || r.keys.contains("SoLd") || r.keys.contains("PlLd") {
             note("Text and smart objects came in as pictures.");
@@ -864,6 +889,7 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             clip: r.clip,
             mask: mask_of(r, w, h),
             group: open.first().map_or(0, |&f| folders[f].group),
+            style,
         });
         if open.len() > 1 {
             inner.push((layers.len() - 1, open[1..].to_vec()));
@@ -932,6 +958,7 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             clip: false,
             mask: None,
             group: 0,
+            style: None,
         });
     }
     Ok(ReadPsd {
