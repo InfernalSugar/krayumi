@@ -128,6 +128,8 @@ fn a_stroke_shows_on_its_drawings_frames_only() {
 #[test]
 fn a_new_drawing_goes_after_the_current_one_and_holds() {
     let (mut e, mut s) = plain();
+    // (Settings: a new drawing follows the hold)
+    s.settings.new_follows_hold = true;
     // frame 15: Clean's drawing 3 (frames 13–18)
     go(&mut e, &mut s, 14);
     assert!(apply(&mut e, &mut s, &Action::NewDrawing));
@@ -173,6 +175,7 @@ fn a_new_drawing_goes_after_the_current_one_and_holds() {
 #[test]
 fn a_new_drawing_inside_a_hold_follows_the_web_app() {
     let (mut e, mut s) = plain();
+    s.settings.new_follows_hold = true;
     go(&mut e, &mut s, 2); // frame 3, in drawing 1's six frames
     assert!(apply(&mut e, &mut s, &Action::NewDrawing));
     let t = &s.sheet.tracks[0];
@@ -1408,4 +1411,98 @@ fn colours_convert_every_frame_the_colour_and_undo_in_one_step() {
     assert_eq!(e.space(), Space::DisplayP3);
     let same: [u8; 3] = own(&mut e, &s)[i0 * 4..i0 * 4 + 3].try_into().unwrap();
     assert_eq!(same, back0);
+}
+
+/// F6 a keyframe (a copy of the drawing held there, its lines with it), F7 a blank one,
+/// Shift+F6 the key away again, F5 and Shift+F5 a frame more and less.
+#[test]
+fn keyframes_and_frames_by_the_function_keys() {
+    let (mut e, mut s) = plain();
+    // frame 3: Clean's drawing 1 (frames 1–6), with a line on it
+    go(&mut e, &mut s, 2);
+    stroke(&mut e, &mut s, 30.0);
+    let n = ink(&shown(&mut e, &s), 20, 40);
+    assert!(n > 100);
+    op(&mut e, &mut s, ops::INSERT_KEY);
+    assert_eq!(s.frame, 2, "the key starts here");
+    let t = &s.sheet.tracks[0];
+    assert_eq!((t.cels[0].hold, t.cels[1].hold), (2, 4));
+    let copy = t.cels[1].drawing;
+    assert_ne!(copy, t.cels[0].drawing, "its own drawing");
+    assert_eq!(ink(&shown(&mut e, &s), 20, 40), n, "a copy, with the line");
+    // F7 on that key: a blank key on the next frame
+    op(&mut e, &mut s, ops::INSERT_BLANK_KEY);
+    assert_eq!(s.frame, 3);
+    assert_eq!(ink(&shown(&mut e, &s), 20, 40), 0, "blank");
+    // Shift+F6: gone, the copy holds over it
+    op(&mut e, &mut s, ops::CLEAR_KEY);
+    let t = &s.sheet.tracks[0];
+    assert_eq!(t.drawing_at(3), copy);
+    assert_eq!(t.cels[1].hold, 4);
+    // F5, Shift+F5
+    let len = s.frames;
+    op(&mut e, &mut s, ops::EXTEND_FRAME);
+    assert_eq!(s.sheet.tracks[0].cels[1].hold, 5);
+    op(&mut e, &mut s, ops::REMOVE_FRAME);
+    assert_eq!(s.sheet.tracks[0].cels[1].hold, 4);
+    assert_eq!(s.frames, len);
+}
+
+/// N with Settings as they start: the new drawing is one frame long, after the whole
+/// exposure, whatever its hold.
+#[test]
+fn a_new_drawing_is_one_frame_unless_settings_say_follow() {
+    let (mut e, mut s) = plain();
+    assert!(!s.settings.new_follows_hold, "off to start with");
+    go(&mut e, &mut s, 2); // in drawing 1's six frames
+    assert!(apply(&mut e, &mut s, &Action::NewDrawing));
+    let t = &s.sheet.tracks[0];
+    assert_eq!(t.cels[0].hold, 6);
+    assert_eq!(t.cels[1].hold, 1, "one frame");
+    assert_eq!(s.frame, 6);
+}
+
+/// A layer made the reference (its menu): a Brush stroke on another layer stays inside the
+/// shape of its lines it started in; with none, it goes across.
+#[test]
+fn a_reference_layer_keeps_the_brush_inside_its_lines() {
+    let (mut e, mut s) = plain();
+    s.tool = Tool::Brush;
+    s.set_brush_px(8.0);
+    // a wall down the middle on layer 0 (the top layer)
+    s.active_layer = 0;
+    sync(&mut e, &mut s);
+    e.down(&s, 128.0, 0.0, 0.9, (0.0, 0.0), 0);
+    for i in 1..=40 {
+        e.moved(128.0, i as f32 * 4.0, 0.9, (0.0, 0.0), i * 4);
+    }
+    e.up();
+    tick(&mut e, &mut s, Instant::now());
+    let wall = s.sheet.tracks[0].layer;
+    s.tooling.paint_inside = wall;
+    // on layer 1: begun left of the wall, it stops there
+    s.active_layer = 1;
+    sync(&mut e, &mut s);
+    let colour = s.sheet.tracks[1].layer;
+    e.down(&s, 20.0, 64.0, 0.9, (0.0, 0.0), 200);
+    for i in 1..=50 {
+        e.moved(20.0 + i as f32 * 4.0, 64.0, 0.9, (0.0, 0.0), 200 + i * 4);
+    }
+    e.up();
+    tick(&mut e, &mut s, Instant::now());
+    let px = e.painter.layer_rgba(colour);
+    let a = |x: u32| px[((64 * W + x) * 4 + 3) as usize];
+    // (a pencil: its grain lets some through)
+    assert!(a(60) > 50, "painted inside");
+    assert_eq!(a(200), 0, "not past the line");
+    // no reference: across
+    s.tooling.paint_inside = 0;
+    e.down(&s, 20.0, 100.0, 0.9, (0.0, 0.0), 600);
+    for i in 1..=50 {
+        e.moved(20.0 + i as f32 * 4.0, 100.0, 0.9, (0.0, 0.0), 600 + i * 4);
+    }
+    e.up();
+    tick(&mut e, &mut s, Instant::now());
+    let px = e.painter.layer_rgba(colour);
+    assert!(px[((100 * W + 200) * 4 + 3) as usize] > 50);
 }

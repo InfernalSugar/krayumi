@@ -48,6 +48,8 @@ const NOTE_MENU: &str = "panel/note-menu";
 const LAYER_MENU: &str = "panel/layer-menu";
 const GROUP_MENU: &str = "panel/group-menu";
 const BLEND_MENU: &str = "panel/blend-menu";
+/// A layer's menu: make it the reference (its lines keep colouring inside them), or not.
+const REFERENCE_ITEM: &str = "Reference: colour inside its lines";
 /// the blend modes the brush paints in (the Brushes panel's Mode)
 const PAINT_BLEND_MENU: &str = "panel/paint-blend-menu";
 const STAGE_MENU: &str = "panel/stage-menu";
@@ -101,6 +103,8 @@ pub struct PanelState {
     pub note: Option<usize>,
     /// the note being typed
     pub draft: String,
+    /// layers picked together with Ctrl+click (their painter ids; the active one too)
+    pub layer_picks: Vec<u32>,
     /// Review's comment mode (its button on the drawing): a click on the drawing leaves a
     /// note right there
     pub commenting: bool,
@@ -158,6 +162,7 @@ impl Default for PanelState {
             fill_under: true,
             note: None,
             draft: String::new(),
+            layer_picks: Vec::new(),
             commenting: false,
             comment_at: None,
             comment_draft: String::new(),
@@ -1518,6 +1523,11 @@ fn layer_note(s: &State, i: usize) -> String {
     if l.alpha_lock {
         parts.push("Alpha lock".into());
     }
+    if s.tooling.paint_inside != 0
+        && s.sheet.tracks.get(i).map(|t| t.layer) == Some(s.tooling.paint_inside)
+    {
+        parts.push("Reference".into());
+    }
     if l.styled {
         parts.push("Style".into());
     }
@@ -1525,6 +1535,64 @@ fn layer_note(s: &State, i: usize) -> String {
         parts.push("Painting the mask".into());
     }
     parts.join(" · ")
+}
+
+/// The layers picked together (Ctrl+click), while there are two or more still there.
+pub fn picked_layers(s: &State) -> Vec<u32> {
+    let there: Vec<u32> = s
+        .panel
+        .layer_picks
+        .iter()
+        .copied()
+        .filter(|l| s.sheet.tracks.iter().any(|t| t.layer == *l))
+        .collect();
+    if there.len() > 1 { there } else { Vec::new() }
+}
+
+/// With layers picked together: show or hide, lock or unlock, delete them all, or Done.
+fn picked_bar(f: &mut Frame, s: &mut State, r: Rect) {
+    let picks = picked_layers(s);
+    let rows: Vec<usize> = s
+        .sheet
+        .tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| picks.contains(&t.layer))
+        .map(|(i, _)| i)
+        .collect();
+    let hidden = rows
+        .iter()
+        .any(|&i| s.layers.get(i).is_some_and(|l| !l.visible));
+    let locked = rows
+        .iter()
+        .all(|&i| s.layers.get(i).is_some_and(|l| l.locked));
+    let labels = [
+        if hidden { "Show all" } else { "Hide all" },
+        if locked { "Unlock all" } else { "Lock all" },
+        "Delete",
+        "Done",
+    ];
+    let w = (r.w - 3.0 * 6.0) / 4.0;
+    for (k, label) in labels.iter().enumerate() {
+        let br = Rect::new(r.x + k as f32 * (w + 6.0), r.y, w, r.h);
+        hit!(s, br, "picked/{k}");
+        if dark_button(f, &format!("panel/picked/{k}"), br, label) {
+            match k {
+                0 => rows.iter().for_each(|&i| s.layers[i].visible = hidden),
+                1 => rows.iter().for_each(|&i| s.layers[i].locked = !locked),
+                2 => {
+                    let ids: Vec<String> = picks.iter().map(|l| l.to_string()).collect();
+                    s.actions.push(Action::Other(format!(
+                        "{}{}",
+                        crate::shell::engine::frames::ops::DELETE_LAYERS,
+                        ids.join(" ")
+                    )));
+                    s.panel.layer_picks.clear();
+                }
+                _ => s.panel.layer_picks.clear(),
+            }
+        }
+    }
 }
 
 fn layers(f: &mut Frame, body: Rect, s: &mut State) {
@@ -1547,11 +1615,21 @@ fn layers(f: &mut Frame, body: Rect, s: &mut State) {
         start_rename(s, Renaming::Layer(id));
     }
     let mut y = body.y;
-    y += heading(f, body.x, y, body.w, "Layers", &count(n, "layer")) + GAP;
+    let picks = picked_layers(s).len();
+    let tally = if picks > 1 {
+        format!("{picks} picked")
+    } else {
+        count(n, "layer")
+    };
+    y += heading(f, body.x, y, body.w, "Layers", &tally) + GAP;
     let b = Rect::new(body.x, body.bottom() - 40.0, body.w, 40.0);
-    hit!(s, b, "new-layer");
-    if dark_button(f, "panel/new-layer", b, "New layer") {
-        s.actions.push(Action::NewLayer);
+    if picks > 1 {
+        picked_bar(f, s, b);
+    } else {
+        hit!(s, b, "new-layer");
+        if dark_button(f, "panel/new-layer", b, "New layer") {
+            s.actions.push(Action::NewLayer);
+        }
     }
     // the active layer: duplicate, delete, move up and down, merge down, its mask
     let active = s.active_layer;
@@ -1856,12 +1934,36 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
         d.moving = true;
     }
     let moved = s.panel.drag.is_some_and(|d| d.layer == lid && d.moving) || s.panel.drag_ended;
-    // Ctrl+click: what's on the layer selected (the current app's Ctrl+click on its picture),
-    // the active layer kept
-    if res.clicked && !moved && f.mods().ctrl {
+    // Ctrl+click on the picture: what's on the layer selected (as Photoshop's), the active
+    // layer kept; on the rest of the row: the layer picked with the others (or not)
+    let clip_w = if layer.clip { 16.0 } else { 0.0 };
+    let on_picture = f.pointer().x < lr.x + 8.0 + clip_w + 46.0;
+    if res.clicked && !moved && f.mods().ctrl && on_picture {
         s.actions
             .push(Action::Other(format!("Select layer contents: {i}")));
+    } else if res.clicked && !moved && f.mods().ctrl && lid != 0 {
+        let active = s.sheet.tracks.get(s.active_layer).map_or(0, |t| t.layer);
+        let mut picks = picked_layers(s);
+        if picks.is_empty() && active != 0 {
+            picks.push(active);
+        }
+        if let Some(k) = picks.iter().position(|&l| l == lid) {
+            picks.remove(k);
+            // (the current one taken out: another picked one is current)
+            if lid == active
+                && let Some(&next) = picks.first()
+                && let Some(j) = s.sheet.tracks.iter().position(|t| t.layer == next)
+            {
+                s.active_layer = j;
+            }
+        } else {
+            picks.push(lid);
+            s.active_layer = i;
+        }
+        s.panel.layer_picks = picks;
+        s.panel.group = None;
     } else if res.clicked && !moved {
+        s.panel.layer_picks.clear();
         let again = s
             .panel
             .last_click
@@ -1878,15 +1980,24 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
         }
     }
     let on = s.active_layer == i && s.panel.group.is_none();
+    let picked = picked_layers(s).contains(&lid);
     let fill = if on {
         paper()
-    } else if res.hovered {
+    } else if picked || res.hovered {
         alpha(paper(), 0.6)
     } else {
         [0.0; 4]
     };
     if fill[3] > 0.0 {
         f.put(Quad::rect(lr.x, lr.y, lr.w, lr.h, fill).radius(12.0));
+    }
+    // picked with others (Ctrl+click): a blue outline
+    if picked {
+        f.put(
+            Quad::rect(lr.x, lr.y, lr.w, lr.h, [0.0; 4])
+                .radius(12.0)
+                .border(2.0, hex(0x6F9BFF)),
+        );
     }
     if s.panel.drag.is_some_and(|d| d.layer == lid && d.moving) {
         f.put(
@@ -2618,6 +2729,11 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 items.push(("Clip to below".into(), tick(l.clip)));
             }
             if !l.adjust {
+                let lid = s.sheet.tracks.get(i).map_or(0, |t| t.layer);
+                items.push((
+                    REFERENCE_ITEM.into(),
+                    tick(lid != 0 && s.tooling.paint_inside == lid),
+                ));
                 items.push(("Alpha lock".into(), tick(l.alpha_lock)));
                 items.push(("Layer style…".into(), tick(l.styled)));
                 let keyed = s
@@ -2787,6 +2903,22 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
         "Change the adjustment…" => op(s, crate::shell::engine::adjust::CHANGE_LAYER),
         "Clip to below" => s.layers[i].clip = !s.layers[i].clip,
         "Alpha lock" => s.layers[i].alpha_lock = !s.layers[i].alpha_lock,
+        REFERENCE_ITEM => {
+            // the reference (or not): colouring on other layers stays inside its lines, and
+            // the fill takes them
+            let lid = s.sheet.tracks.get(i).map_or(0, |t| t.layer);
+            let t = &mut s.tooling;
+            if t.paint_inside == lid {
+                t.paint_inside = 0;
+                if t.fill_ref == lid {
+                    t.fill_ref = 0;
+                    t.fill_across = false;
+                }
+            } else {
+                t.paint_inside = lid;
+                t.fill_ref = lid;
+            }
+        }
         "Paint on the mask" => op(s, ops::EDIT_MASK),
         "Apply mask" => op(s, ops::APPLY_MASK),
         "Delete mask" => op(s, ops::DELETE_MASK),
@@ -3837,6 +3969,57 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_click_picks_layers_to_hide_lock_or_delete_together() {
+        use krayumi_ui::ui::Held;
+        let Some(mut h) = layers_harness() else {
+            return;
+        };
+        let pick = |h: &mut Harness, i: usize| {
+            let r = h.at(&format!("layer/{i}"));
+            // (on its name, not its picture: the picture selects what's on it)
+            h.ui.set_mods(Held {
+                ctrl: true,
+                ..Held::default()
+            });
+            h.click_at(r.x + 120.0, r.y + r.h / 2.0);
+            h.ui.set_mods(Held::default());
+        };
+        h.s.active_layer = 0;
+        h.pass();
+        pick(&mut h, 2);
+        let ids = |h: &Harness, i: usize| h.s.sheet.tracks[i].layer;
+        assert_eq!(picked_layers(&h.s), vec![ids(&h, 0), ids(&h, 2)]);
+        assert_eq!(h.s.active_layer, 2);
+        h.pass();
+        assert!(h.shown("picked/0"), "the bar for the picked layers");
+        h.save("panel-layers-picked");
+        assert!(!h.shown("new-layer"));
+        // Hide all: both hidden, the one between not
+        h.click("picked/0");
+        assert!(!h.s.layers[0].visible && !h.s.layers[2].visible);
+        assert!(h.s.layers[1].visible);
+        // Ctrl+click again takes one out: one left is no picking
+        pick(&mut h, 2);
+        assert!(picked_layers(&h.s).is_empty());
+        h.pass();
+        assert!(h.shown("new-layer"));
+        // picked again, Delete: one step for both
+        pick(&mut h, 1);
+        h.s.actions.clear();
+        h.pass();
+        h.click("picked/2");
+        assert_eq!(
+            h.s.actions,
+            vec![Action::Other(format!(
+                "{}{} {}",
+                crate::shell::engine::frames::ops::DELETE_LAYERS,
+                ids(&h, 0),
+                ids(&h, 1)
+            ))]
+        );
+    }
+
+    #[test]
     fn a_long_list_scrolls() {
         let Some(mut h) = harness(Workspace::Review) else {
             return;
@@ -4071,6 +4254,7 @@ mod tests {
             "Stage: none…",
             "New layer from this",
             "Clip to below",
+            REFERENCE_ITEM,
             "Alpha lock",
         ];
         h.right_click("layer/1");
@@ -4081,6 +4265,21 @@ mod tests {
         let m = h.s.panel.menu_at;
         h.click_at(m.x + 30.0, entry_y(m.y, &items, "Alpha lock"));
         assert!(h.s.layers[1].alpha_lock);
+        // the reference: colouring stays inside its lines, and the fill takes them
+        h.right_click("layer/1");
+        let m = h.s.panel.menu_at;
+        h.click_at(m.x + 30.0, entry_y(m.y, &items, REFERENCE_ITEM));
+        let lid = h.s.sheet.tracks[1].layer;
+        assert_eq!((h.s.tooling.paint_inside, h.s.tooling.fill_ref), (lid, lid));
+        assert!(layer_note(&h.s, 1).contains("Reference"));
+        h.right_click("layer/1");
+        let m = h.s.panel.menu_at;
+        h.click_at(m.x + 30.0, entry_y(m.y, &items, REFERENCE_ITEM));
+        assert_eq!(
+            (h.s.tooling.paint_inside, h.s.tooling.fill_ref),
+            (0, 0),
+            "off again"
+        );
         h.pass();
         h.save("panel-layer-flags");
         // the bottom layer has no Merge down nor Clip to below

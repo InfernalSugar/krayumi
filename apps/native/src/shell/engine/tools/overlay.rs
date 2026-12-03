@@ -9,7 +9,7 @@
 
 use krayumi_gpu::Quad;
 use krayumi_ui::text::Style;
-use krayumi_ui::theme::hex;
+use krayumi_ui::theme::{alpha, hex};
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use super::{ROTATE_ARM, shape_points, text};
@@ -887,6 +887,88 @@ fn keys(f: &mut Frame, s: &mut State) {
     }
 }
 
+/// The fill's gaps: don't close them, or close small, medium or large ones, or your own
+/// size (a percentage, with a circle as big as the gap shows at this zoom). Kept in
+/// Settings for next time.
+fn gap_choice(f: &mut Frame, s: &mut State, w: f32) {
+    use crate::settings::FILL_GAPS;
+    // (a click: the next choice)
+    let at = if s.panel.close_gaps {
+        s.settings.fill_gap.min(3) as usize + 1
+    } else {
+        0
+    };
+    let name = match at {
+        0 => "Don't close gaps".to_string(),
+        1..=3 => {
+            let (n, px) = FILL_GAPS[at - 1];
+            format!("Close {} gaps (about {px} px)", n.to_lowercase())
+        }
+        _ => format!("Custom ({} px)", s.settings.fill_gap_px()),
+    };
+    let t = f.theme();
+    let l = f.lay_out("Gaps", &Style::body(13.0, t.ink).weight(600), None);
+    let r = f.alloc(0.0, l.height);
+    f.put_text(&l, r.x, r.y);
+    if f.button(
+        "canvas/settings/gaps",
+        &format!("{name} ›"),
+        if at == 0 {
+            Kind::Secondary
+        } else {
+            Kind::Primary
+        },
+    )
+    .clicked
+    {
+        let next = (at + 1) % 5;
+        s.panel.close_gaps = next != 0;
+        if next != 0 {
+            s.settings.fill_gap = next as u8 - 1;
+        }
+    }
+    if at == 4 {
+        let px = s.settings.fill_gap_px();
+        let l = f.lay_out(
+            &format!("Gap {}% · {px} px", s.settings.fill_gap_custom),
+            &Style::body(13.0, subtle()).weight(600),
+            None,
+        );
+        let r = f.alloc(0.0, l.height);
+        f.put_text(&l, r.x, r.y);
+        // the slider, and beside it a circle the gap's width across, as on the canvas now
+        let box_w = 40.0;
+        let mut v = s.settings.fill_gap_custom as f32;
+        f.row(box_w_h(), |f| {
+            if f.slider(
+                "canvas/settings/gap-size",
+                &mut v,
+                1.0,
+                100.0,
+                w - box_w - 6.0,
+            )
+            .changed
+            {
+                s.settings.fill_gap_custom = v.round().clamp(1.0, 100.0) as u8;
+            }
+            let b = f.alloc(box_w, box_w);
+            f.put(Quad::rect(b.x, b.y, b.w, b.h, t.line).radius(10.0));
+            let d = (px as f32 * s.view.zoom).clamp(2.0, box_w - 4.0);
+            let (cx, cy) = (b.x + b.w / 2.0, b.y + b.h / 2.0);
+            f.put(
+                Quad::rect(cx - d / 2.0, cy - d / 2.0, d, d, alpha(t.coral, 0.35))
+                    .radius(d / 2.0)
+                    .border(1.5, t.coral),
+            );
+        });
+    }
+}
+
+/// The custom gap's row: as tall as its circle's box.
+const fn box_w_h() -> f32 {
+    40.0
+}
+
 /// The pill's "Brush settings" / "Fill settings" button (and a tool menu's "Tool
 /// settings…") open the settings pop-up under the pill.
 fn settings(f: &mut Frame, card: Rect, s: &mut State) {
@@ -1064,9 +1146,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             s.panel.opacity = op.round();
         }
         if fill {
-            let mut gaps = s.panel.close_gaps;
-            f.toggle("canvas/settings/gaps", "Close gaps 3 px", &mut gaps);
-            s.panel.close_gaps = gaps;
+            gap_choice(f, s, iw);
             let mut under = s.panel.fill_under;
             f.toggle("canvas/settings/under", "Fill under the lines", &mut under);
             s.panel.fill_under = under;

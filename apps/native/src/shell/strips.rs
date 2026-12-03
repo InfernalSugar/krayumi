@@ -38,6 +38,8 @@ const LEAF: [f32; 4] = hex(0x5FD08A);
 const SOUND: [f32; 4] = hex(0x4A3F7A);
 const ACTIVE_ROW: [f32; 4] = hex(0x2E2A26);
 const WHITE: [f32; 4] = hex(0xFFFFFF);
+/// cels picked together (Ctrl+click)
+const PICK: [f32; 4] = hex(0x8FB4FF);
 
 // ---- icons (24 × 24 paths, drawn as 2 px lines) ----
 
@@ -252,6 +254,79 @@ struct CelDrag {
     by: i64,
 }
 
+/// The cels picked together on layer `li` (Ctrl+click), while its drawings are in the order
+/// they were picked in (undo, a new drawing or a move elsewhere end them); none when fewer
+/// than two.
+pub fn picked_cels(s: &State, li: usize) -> Vec<usize> {
+    match (&s.strips.picks, s.sheet.tracks.get(li)) {
+        (Some((l, cels, order)), Some(t))
+            if *l == li
+                && cels.len() > 1
+                && t.cels.iter().map(|c| c.drawing).eq(order.iter().copied()) =>
+        {
+            cels.clone()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Ctrl+click on cel `n` of layer `li`: picked with the others, or not.
+fn toggle_pick(s: &mut State, li: usize, n: usize) {
+    let mut cels = match &s.strips.picks {
+        Some((l, c, order))
+            if *l == li
+                && s.sheet.tracks.get(li).is_some_and(|t| {
+                    t.cels.iter().map(|c| c.drawing).eq(order.iter().copied())
+                }) =>
+        {
+            c.clone()
+        }
+        _ => Vec::new(),
+    };
+    if let Some(k) = cels.iter().position(|&c| c == n) {
+        cels.remove(k);
+    } else {
+        cels.push(n);
+    }
+    let order = s
+        .sheet
+        .tracks
+        .get(li)
+        .map(|t| t.cels.iter().map(|c| c.drawing).collect())
+        .unwrap_or_default();
+    s.strips.picks = Some((li, cels, order));
+    s.active_layer = li;
+}
+
+/// The picked cels of the active layer each held `by` frames longer (shorter): one step.
+pub fn hold_picked(s: &mut State, by: i64) -> bool {
+    let li = s.active_layer;
+    let cels = picked_cels(s, li);
+    let Some(t) = s.sheet.tracks.get(li).filter(|_| !cels.is_empty()) else {
+        return false;
+    };
+    let pairs: Vec<String> = cels
+        .iter()
+        .filter_map(|&i| t.cels.get(i).map(|c| (i, c.hold)))
+        .map(|(i, h)| {
+            format!(
+                "{i}:{}",
+                (h as i64 + by).clamp(1, frames::Track::HOLD_MAX as i64)
+            )
+        })
+        .collect();
+    s.actions.push(Action::Other(format!(
+        "{}{}",
+        ops::SET_HOLDS,
+        pairs.join(" ")
+    )));
+    true
+}
+
+/// The in and out handles' flags (the ruler's top, logical px): with no loop range set,
+/// only they take a press.
+const HANDLE_FLAG: f32 = 11.0;
+
 /// How near a cel's right edge (logical px) a press drags its hold.
 const EDGE: f32 = 8.0;
 
@@ -280,6 +355,8 @@ pub struct StripsState {
     pub show: usize,
     pub play_range: usize,
     pub play_mode: usize,
+    /// the ruler's in (true) or out handle being dragged
+    range_drag: Option<bool>,
     /// the last frame the review player's scrub asked for (so a drag asks once per frame)
     scrub_last: Option<u32>,
     /// whether a dropdown's menu was open when its button was pressed (that press closes it)
@@ -305,6 +382,11 @@ pub struct StripsState {
     pub range: Option<(usize, frames::FrameRange)>,
     /// a cel being dragged: its hold (by its right edge) or its place
     cel_drag: Option<CelDrag>,
+    /// cels picked together with Ctrl+click (a layer's index, its cels' places, and its
+    /// drawings in order when they were picked: they hold while that order does)
+    pub picks: Option<(usize, Vec<usize>, Vec<u32>)>,
+    /// a picked block's holds when its drag began (a hold drag sets each from these)
+    group_hold0: Vec<(usize, u32)>,
     /// the ruler being dragged along (scrubbing)
     scrubbing: bool,
     /// where the widgets went in the last pass (for the tests)
@@ -324,6 +406,7 @@ impl Default for StripsState {
             scroll_x: 0.0,
             show: 0,
             play_range: 0,
+            range_drag: None,
             play_mode: 1,
             scrub_last: None,
             pressed_open: false,
@@ -338,6 +421,8 @@ impl Default for StripsState {
             delete_dont_ask: false,
             range: None,
             cel_drag: None,
+            picks: None,
+            group_hold0: Vec::new(),
             scrubbing: false,
             #[cfg(test)]
             hits: Default::default(),
@@ -380,6 +465,32 @@ fn keys(f: &mut Frame, s: &mut State) {
     }
     if f.take_plain_key("n") {
         s.actions.push(Action::NewDrawing);
+    }
+    // F5, F6, F7 and with Shift, as Animate's: extend a frame, a keyframe (a copy), a blank
+    // keyframe; take a frame away, take the keyframe away
+    for (shift, key, op) in [
+        (true, "F5", frames::ops::REMOVE_FRAME),
+        (true, "F6", frames::ops::CLEAR_KEY),
+        (false, "F5", frames::ops::EXTEND_FRAME),
+        (false, "F6", frames::ops::INSERT_KEY),
+        (false, "F7", frames::ops::INSERT_BLANK_KEY),
+    ] {
+        let hit = if shift {
+            f.take_shift_key(key)
+        } else {
+            f.take_plain_key(key)
+        };
+        if hit {
+            // (frames picked together: F5 and Shift+F5 hold each of them)
+            let by = match op {
+                frames::ops::EXTEND_FRAME => 1,
+                frames::ops::REMOVE_FRAME => -1,
+                _ => 0,
+            };
+            if by == 0 || !hold_picked(s, by) {
+                s.actions.push(Action::Other(op.into()));
+            }
+        }
     }
     // Shift+O: this frame pinned to the light table (or taken off it); Shift+Space plays
     // (before O: a plain key's check doesn't tell Shift)
@@ -1226,7 +1337,14 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     hit(s, "strips/ruler", ruler);
     let res = act(f, id("strips/ruler"), ruler);
     let under = ((p.x - left) / cw).floor().max(0.0) as u32;
-    if res.held && p.pressed {
+    // (a press on the in or out handle is theirs, not a scrub)
+    let on_handle = s.frames >= 2 && (s.sheet.loop_range.is_some() || p.y < g.y + HANDLE_FLAG) && {
+        let (a, b) = s.sheet.loop_range.unwrap_or((0, s.frames - 1));
+        [a, b + 1]
+            .iter()
+            .any(|&at| (p.x - (left + at as f32 * cw)).abs() <= 6.0)
+    };
+    if res.held && p.pressed && !on_handle && s.strips.range_drag.is_none() {
         s.strips.scrubbing = true;
     }
     if s.strips.scrubbing {
@@ -1238,7 +1356,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         if !p.down {
             s.strips.scrubbing = false;
         }
-    } else if res.clicked {
+    } else if res.clicked && !on_handle {
         go_to(s, under.min(s.frames.saturating_sub(1)));
     }
     if res.context {
@@ -1253,6 +1371,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             Quad::rect(x, g.y + RULER_H - 4.0, (b + 1 - a) as f32 * cw, 4.0, SUN).clip(clip),
         );
     }
+    in_out(f, s, g, left, cw, clip);
     // the frames pinned to the light table: blue, at the ruler's foot
     for &fr in frames::light_table(s) {
         let x = left + fr as f32 * cw;
@@ -1457,10 +1576,15 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                 (1.0, CEL_LINE)
             };
             // (the cel being moved: faint where it was, its lifted copy follows the pointer)
+            let in_block = |d: &CelDrag| {
+                d.cel == n
+                    || (!s.strips.group_hold0.is_empty()
+                        && s.strips.group_hold0.iter().any(|&(i, _)| i == n))
+            };
             let lifted = s
                 .strips
                 .cel_drag
-                .is_some_and(|d| !d.hold && d.by != 0 && d.layer == li && d.cel == n);
+                .is_some_and(|d| !d.hold && d.by != 0 && d.layer == li && in_block(&d));
             let a = if lifted {
                 0.3
             } else if shown {
@@ -1475,6 +1599,16 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                     .border(bw, alpha(bc, a))
                     .clip(clip),
             );
+            // picked with others (Ctrl+click): a blue outline
+            if picked_cels(s, li).contains(&n) {
+                put(
+                    f,
+                    Quad::rect(cr.x - 1.0, cr.y - 1.0, cr.w + 2.0, cr.h + 2.0, [0.0; 4])
+                        .radius(6.0)
+                        .border(2.0, PICK)
+                        .clip(clip),
+                );
+            }
             // the number stays in sight while the cel is scrolled half out
             let ll = text(f, &label, 11.0, 700, alpha(ON_DARK, a));
             let badge = match mark {
@@ -1496,8 +1630,33 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             }
             // a press on a cel (not a static layer's) starts a drag: by its right edge its
             // hold, elsewhere its place
-            if res.held && f.pointer().pressed && layer.kind == 'C' && !f.mods().shift {
+            if res.held
+                && f.pointer().pressed
+                && layer.kind == 'C'
+                && !f.mods().shift
+                && f.mods().ctrl
+                && !blank
+            {
+                // Ctrl+click: picked with the others (or not); once, in the input's pass
+                if !DRAW.get() {
+                    toggle_pick(s, li, n);
+                }
+            } else if res.held && f.pointer().pressed && layer.kind == 'C' && !f.mods().shift {
                 let hold_edge = f.pointer().x >= cr.right() - edge_of(cr.w);
+                // a picked one takes the others with it; another one: the picks end
+                let group = picked_cels(s, li);
+                if !group.contains(&n) {
+                    s.strips.picks = None;
+                }
+                let t = &s.sheet.tracks[li];
+                s.strips.group_hold0 = if group.contains(&n) {
+                    group
+                        .iter()
+                        .filter_map(|&i| t.cels.get(i).map(|c| (i, c.hold)))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
                 s.strips.cel_drag = Some(CelDrag {
                     layer: li,
                     cel: n,
@@ -1540,7 +1699,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             }
             // (a drag that moved isn't a click)
             let dragged = s.strips.cel_drag.is_some_and(|d| d.by != 0);
-            if res.clicked && !dragged {
+            if res.clicked && !dragged && !f.mods().ctrl {
                 // the frame under the pointer, in this cel
                 let at = start
                     + (((f.pointer().x - cr.x) / cw).floor().max(0.0) as u32)
@@ -1573,8 +1732,8 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                 open_above(f, "strips/frame", &items, p.x, p.y, strip);
             }
         }
-        // a cel being moved: where it'll land (a slot outlined, a bar at its start) and a
-        // lifted copy of it under the pointer, so the drag shows as it goes
+        // cels being moved (one, or a picked block): where they'll land (a slot outlined, a
+        // bar at its start) and lifted copies under the pointer, so the drag shows as it goes
         if let Some(d) = s.strips.cel_drag
             && !d.hold
             && d.by != 0
@@ -1582,23 +1741,36 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             && let Some(t) = s.sheet.tracks.get(li)
             && d.cel < t.cels.len()
         {
-            let hold = t.cels[d.cel].hold;
-            let from = t.start_of(d.cel);
-            let to = t.drop_place(d.cel, d.by);
-            // (where it starts once moved: the holds before its new place, itself left out)
-            let land = if to > d.cel {
-                t.start_of(to) + t.cels[to].hold - hold
-            } else {
-                t.start_of(to)
-            };
-            let w = hold as f32 * cw - 2.0;
+            let group: Vec<usize> = s.strips.group_hold0.iter().map(|&(i, _)| i).collect();
+            let block = if group.is_empty() { vec![d.cel] } else { group };
+            let to = t.drop_place_of(&block, d.by);
+            // (where the block starts once moved: the others' holds before its place)
+            let land: u32 = t
+                .cels
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| !block.contains(i))
+                .take(to)
+                .map(|(_, c)| c.hold)
+                .sum();
+            let total: u32 = block
+                .iter()
+                .filter_map(|&i| t.cels.get(i))
+                .map(|c| c.hold)
+                .sum();
             let lx = left + land as f32 * cw + 1.0;
             put(
                 f,
-                Quad::rect(lx, ny - 11.0, w, 22.0, alpha(SUN, 0.12))
-                    .radius(5.0)
-                    .border(1.5, alpha(SUN, 0.85))
-                    .clip(clip),
+                Quad::rect(
+                    lx,
+                    ny - 11.0,
+                    total as f32 * cw - 2.0,
+                    22.0,
+                    alpha(SUN, 0.12),
+                )
+                .radius(5.0)
+                .border(1.5, alpha(SUN, 0.85))
+                .clip(clip),
             );
             put(
                 f,
@@ -1606,25 +1778,30 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                     .radius(1.5)
                     .clip(clip),
             );
-            let gx = left + (from as i64 + d.by) as f32 * cw + 1.0;
-            let gy = ny - 13.0;
-            put(
-                f,
-                Quad::rect(gx + 1.0, gy + 4.0, w, 22.0, [0.0, 0.0, 0.0, 0.35])
-                    .radius(6.0)
-                    .clip(clip),
-            );
-            put(
-                f,
-                Quad::rect(gx, gy, w, 22.0, alpha(CEL_PICKED, 0.95))
-                    .radius(5.0)
-                    .border(2.0, ON_DARK)
-                    .clip(clip),
-            );
-            if let Some(n) = t.drawing_numbers().get(&t.cels[d.cel].drawing) {
-                let ll = text(f, &n.to_string(), 11.0, 700, ON_DARK);
-                if w >= ll.width + 8.0 {
-                    text_at(f, &ll, gx + 4.0, gy + 11.0);
+            let numbers = t.drawing_numbers();
+            for &i in &block {
+                let Some(c) = t.cels.get(i) else { continue };
+                let w = c.hold as f32 * cw - 2.0;
+                let gx = left + (t.start_of(i) as i64 + d.by) as f32 * cw + 1.0;
+                let gy = ny - 13.0;
+                put(
+                    f,
+                    Quad::rect(gx + 1.0, gy + 4.0, w, 22.0, [0.0, 0.0, 0.0, 0.35])
+                        .radius(6.0)
+                        .clip(clip),
+                );
+                put(
+                    f,
+                    Quad::rect(gx, gy, w, 22.0, alpha(CEL_PICKED, 0.95))
+                        .radius(5.0)
+                        .border(2.0, ON_DARK)
+                        .clip(clip),
+                );
+                if let Some(n) = numbers.get(&c.drawing) {
+                    let ll = text(f, &n.to_string(), 11.0, 700, ON_DARK);
+                    if w >= ll.width + 8.0 {
+                        text_at(f, &ll, gx + 4.0, gy + 11.0);
+                    }
                 }
             }
         }
@@ -1635,7 +1812,26 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         let by = ((p.x - d.x0) / cw).round() as i64;
         if by != d.by {
             d.by = by;
-            if d.hold {
+            if d.hold && !s.strips.group_hold0.is_empty() {
+                // every picked cel, by as much
+                let pairs: Vec<String> = s
+                    .strips
+                    .group_hold0
+                    .iter()
+                    .map(|&(i, h0)| {
+                        format!(
+                            "{i}:{}",
+                            (h0 as i64 + by).clamp(1, frames::Track::HOLD_MAX as i64)
+                        )
+                    })
+                    .collect();
+                s.active_layer = d.layer;
+                s.actions.push(Action::Other(format!(
+                    "{}{}",
+                    ops::SET_HOLDS,
+                    pairs.join(" ")
+                )));
+            } else if d.hold {
                 let h = (d.hold0 as i64 + by).clamp(1, frames::Track::HOLD_MAX as i64);
                 s.active_layer = d.layer;
                 s.actions
@@ -1645,7 +1841,26 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         }
         if !p.down {
             s.strips.cel_drag = None;
+            let group: Vec<usize> = s.strips.group_hold0.iter().map(|&(i, _)| i).collect();
             if !d.hold
+                && d.by != 0
+                && !group.is_empty()
+                && let Some(t) = s.sheet.tracks.get(d.layer)
+            {
+                // the picked block together; still picked where it lands
+                let to = t.drop_place_of(&group, d.by);
+                let list: Vec<String> = group.iter().map(|i| i.to_string()).collect();
+                s.active_layer = d.layer;
+                s.actions.push(Action::Other(format!(
+                    "{}{to} {}",
+                    ops::MOVE_CELS,
+                    list.join(" ")
+                )));
+                let mut after = t.clone();
+                let now = after.move_cels(&group, to);
+                s.strips.picks =
+                    Some((d.layer, now, after.cels.iter().map(|c| c.drawing).collect()));
+            } else if !d.hold
                 && d.by != 0
                 && let Some(t) = s.sheet.tracks.get(d.layer)
                 && d.cel < t.cels.len()
@@ -1657,6 +1872,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                         .push(Action::Other(format!("{}{} {to}", ops::MOVE_CEL, d.cel)));
                 }
             }
+            s.strips.group_hold0.clear();
         }
     }
 
@@ -1706,7 +1922,16 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             s.active_layer = s.strips.menu_layer;
             go_to(s, *a);
         }
-        s.actions.push(Action::Other(p));
+        // (on a picked cel: Hold longer and shorter hold every picked one)
+        let by = match p.as_str() {
+            ops::HOLD_LONGER => 1,
+            ops::HOLD_SHORTER => -1,
+            _ => 0,
+        };
+        let on_pick = picked_cels(s, s.strips.menu_layer).contains(&s.strips.menu_drawing);
+        if by == 0 || !on_pick || !hold_picked(s, by) {
+            s.actions.push(Action::Other(p));
+        }
     }
     let items = ruler_menu(s, s.strips.menu_frame);
     if let Some(p) = show_menu(f, "strips/ruler-menu", &items) {
@@ -2684,6 +2909,74 @@ fn frame_strip(f: &mut Frame, r: Rect, s: &mut State) {
     }
 }
 
+/// The ruler's in and out handles: where playback starts and ends (the loop range; faint
+/// at the cut's ends while there's none). Dragged along the frames, they set it.
+fn in_out(f: &mut Frame, s: &mut State, g: Rect, left: f32, cw: f32, clip: [f32; 4]) {
+    if s.frames < 2 {
+        return;
+    }
+    let last = s.frames - 1;
+    let (a, b) = s.sheet.loop_range.unwrap_or((0, last));
+    let set = s.sheet.loop_range.is_some();
+    let p = f.pointer();
+    for (is_in, at) in [(true, a), (false, b + 1)] {
+        let x = left + at as f32 * cw;
+        // (no range yet: only their flags take a press, the frames under them still click)
+        let r = Rect::new(x - 6.0, g.y, 12.0, if set { RULER_H } else { HANDLE_FLAG });
+        let name = if is_in {
+            "strips/loop-in"
+        } else {
+            "strips/loop-out"
+        };
+        hit(s, name, r);
+        let res = act(f, id(name), r);
+        if res.held && p.pressed {
+            s.strips.range_drag = Some(is_in);
+        }
+        let on = set || res.hovered || s.strips.range_drag == Some(is_in);
+        let c = alpha(SUN, if on { 1.0 } else { 0.45 });
+        put(
+            f,
+            Quad::rect(x - 1.0, g.y + 2.0, 2.0, RULER_H - 4.0, c).clip(clip),
+        );
+        let fx = if is_in { x } else { x - 6.0 };
+        put(
+            f,
+            Quad::rect(fx, g.y + 2.0, 6.0, 7.0, c)
+                .radius(2.0)
+                .clip(clip),
+        );
+        if res.hovered || s.strips.range_drag == Some(is_in) {
+            f.want_resize_cursor();
+            f.tooltip(
+                id(name),
+                if is_in {
+                    "In: playback starts here (drag it)"
+                } else {
+                    "Out: playback ends here (drag it)"
+                },
+                r,
+            );
+        }
+    }
+    if let Some(is_in) = s.strips.range_drag {
+        let x = (p.x - left) / cw;
+        let (na, nb) = if is_in {
+            ((x.floor().max(0.0) as u32).min(b), b)
+        } else {
+            (a, ((x.round() as i64 - 1).max(a as i64) as u32).min(last))
+        };
+        // (once a frame: the input pass, not the drawing one)
+        if (na, nb) != (a, b) && !drawing() {
+            s.actions
+                .push(Action::Other(format!("{}{na} {nb}", frames::ops::SET_LOOP)));
+        }
+        if !p.down {
+            s.strips.range_drag = None;
+        }
+    }
+}
+
 /// The drawings strip's right-click item.
 const DELETE_FRAME: &str = "Delete frame";
 
@@ -3630,6 +3923,108 @@ mod tests {
         h.take();
         h.pass();
         assert!(h.ui.shown().len() < still + 4);
+    }
+
+    #[test]
+    fn ctrl_click_picks_cels_to_hold_and_move_together() {
+        use krayumi_ui::ui::{Held, Key};
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        let click = |h: &mut H, name: &str| {
+            let r = h.at(name);
+            h.ui.pointer_moved(r.x + 3.0, r.y + r.h / 2.0);
+            h.pass();
+            h.ui.pointer_button(true);
+            h.pass();
+            h.ui.pointer_button(false);
+            h.pass();
+        };
+        // Ctrl+click layer 1's first and third cels
+        h.ui.set_mods(Held {
+            ctrl: true,
+            ..Held::default()
+        });
+        click(&mut h, "strips/cel/1/0");
+        click(&mut h, "strips/cel/1/2");
+        h.ui.set_mods(Held::default());
+        assert_eq!(picked_cels(&h.s, 1), vec![0, 2]);
+        h.take();
+        // F5: each picked one a frame longer, one step
+        let holds: Vec<u32> = h.s.sheet.tracks[1].cels.iter().map(|c| c.hold).collect();
+        h.ui.key(Key {
+            name: "F5".into(),
+            text: None,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        });
+        h.pass();
+        assert_eq!(
+            h.take(),
+            vec![Action::Other(format!(
+                "{}0:{} 2:{}",
+                ops::SET_HOLDS,
+                holds[0] + 1,
+                holds[2] + 1
+            ))]
+        );
+        // dragged by the first, to the end: the block moves together, still picked
+        let r = h.at("strips/cel/1/0");
+        let cw = h.s.frame_width.clamp(ZOOM_MIN, ZOOM_MAX);
+        let (x, y) = (r.x + 3.0, r.y + r.h / 2.0);
+        h.ui.pointer_moved(x, y);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        let total: u32 = h.s.sheet.tracks[1].cels.iter().map(|c| c.hold).sum();
+        h.ui.pointer_moved(x + total as f32 * cw, y);
+        h.pass();
+        h.ui.pointer_button(false);
+        h.pass();
+        let n = h.s.sheet.tracks[1].cels.len();
+        let acts = h.take();
+        assert_eq!(
+            acts.last(),
+            Some(&Action::Other(format!("{}{} 0 2", ops::MOVE_CELS, n - 2))),
+            "{acts:?}"
+        );
+        assert_eq!(
+            h.s.strips.picks.as_ref().map(|p| p.1.clone()),
+            Some(vec![n - 2, n - 1]),
+            "still picked, in their new places"
+        );
+    }
+
+    #[test]
+    fn the_rulers_in_and_out_handles_drag_the_loop_range() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        h.s.sheet.loop_range = None;
+        h.pass();
+        let cw = h.s.frame_width.clamp(ZOOM_MIN, ZOOM_MAX);
+        // the in handle at the cut's start, dragged four frames on
+        let r = h.at("strips/loop-in");
+        let (x, y) = (r.x + r.w / 2.0, r.y + 4.0);
+        h.ui.pointer_moved(x, y);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.take();
+        h.ui.pointer_moved(x + 4.0 * cw + cw / 2.0, y);
+        h.pass();
+        let acts = h.take();
+        let last = h.s.frames - 1;
+        assert_eq!(
+            acts,
+            vec![Action::Other(format!("{}4 {last}", ops::SET_LOOP))],
+            "once, from frame 5"
+        );
+        h.ui.pointer_button(false);
+        h.pass();
+        h.take();
+        assert!(h.s.strips.range_drag.is_none());
     }
 
     #[test]

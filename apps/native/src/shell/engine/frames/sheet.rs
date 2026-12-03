@@ -254,6 +254,79 @@ impl Track {
         }
     }
 
+    /// One more frame of what's held at `frame` (F5); past the end, the last drawing is held
+    /// up to it (as Animate's Insert Frame).
+    pub fn extend_frame(&mut self, frame: u32) {
+        let end = self.end();
+        match (self.at(frame), self.cels.last_mut()) {
+            (Some((i, _)), _) => {
+                self.cels[i].hold = (self.cels[i].hold + 1).min(Track::HOLD_MAX);
+            }
+            (None, Some(last)) => last.hold = (last.hold + frame + 1 - end).min(Track::HOLD_MAX),
+            (None, None) => self.pad_to(frame + 1),
+        }
+    }
+
+    /// A new key at `frame` (F6, F7): the exposure there split, its second part showing the
+    /// drawing `make` gives (made from the one held there; 0 for none). On a key already it
+    /// goes in on the next frame, as Animate's: a held key is split there, a one-frame key
+    /// gets a new frame after it. Past the end, the last drawing is held up to it. Returns
+    /// the frame the new key starts on.
+    pub fn insert_key(&mut self, frame: u32, mut make: impl FnMut(u32) -> u32) -> u32 {
+        let end = self.end();
+        if frame >= end {
+            let from = self.cels.last().map_or(0, |c| c.drawing);
+            match self.cels.last_mut() {
+                Some(last) if frame > end => {
+                    last.hold = (last.hold + frame - end).min(Track::HOLD_MAX)
+                }
+                None if frame > 0 => self.cels.push(Cel::new(0, frame, Mark::None)),
+                _ => {}
+            }
+            self.cels.push(Cel::new(make(from), 1, Mark::Key));
+            return self.end() - 1;
+        }
+        let (i, start) = self.at(frame).expect("inside");
+        let c = self.cels[i];
+        if start == frame {
+            // on a key: the next frame
+            let rest = c.hold - 1;
+            self.cels[i].hold = 1;
+            let hold = rest.max(1);
+            self.cels
+                .insert(i + 1, Cel::new(make(c.drawing), hold, Mark::Key));
+            return frame + 1;
+        }
+        let rest = c.hold - (frame - start);
+        self.cels[i].hold = frame - start;
+        self.cels
+            .insert(i + 1, Cel::new(make(c.drawing), rest, Mark::Key));
+        frame
+    }
+
+    /// The key at `frame` taken away (Shift+F6): the drawing before it holds on over its
+    /// frames (the first one: an empty cel). False when no drawing starts here, or the hold
+    /// would be longer than the longest.
+    pub fn clear_key(&mut self, frame: u32) -> bool {
+        let Some((i, start)) = self.at(frame) else {
+            return false;
+        };
+        if start != frame || self.cels[i].drawing == 0 {
+            return false;
+        }
+        if i == 0 {
+            self.cels[0].drawing = 0;
+            self.cels[0].mark = Mark::None;
+            return true;
+        }
+        if self.cels[i - 1].hold + self.cels[i].hold > Track::HOLD_MAX {
+            return false;
+        }
+        self.cels[i - 1].hold += self.cels[i].hold;
+        self.cels.remove(i);
+        true
+    }
+
     /// One frame less on `frame`: its exposure is held one shorter (gone at 0).
     pub fn remove_frame(&mut self, frame: u32) -> bool {
         let Some((i, _)) = self.at(frame) else {
@@ -462,6 +535,51 @@ impl Track {
 
     /// Where cel `i` dragged `by` frames lands in the order, as the current app drops it:
     /// before or after the exposure the frame it reached is in, by which half.
+    /// Several exposures (`picked`, any order) moved together, in their order, the first of
+    /// them to place `to` among the others (an index once they're taken out). Returns
+    /// their places after.
+    pub fn move_cels(&mut self, picked: &[usize], to: usize) -> Vec<usize> {
+        let mut idx: Vec<usize> = picked
+            .iter()
+            .copied()
+            .filter(|&i| i < self.cels.len())
+            .collect();
+        idx.sort_unstable();
+        idx.dedup();
+        if idx.is_empty() {
+            return Vec::new();
+        }
+        let moving: Vec<Cel> = idx.iter().map(|&i| self.cels[i]).collect();
+        for &i in idx.iter().rev() {
+            self.cels.remove(i);
+        }
+        let at = to.min(self.cels.len());
+        self.cels.splice(at..at, moving.iter().copied());
+        (at..at + moving.len()).collect()
+    }
+
+    /// Where a block of exposures (`picked`) dragged `by` frames lands: the place among the
+    /// others nearest its first one's new start (each other's middle decides).
+    pub fn drop_place_of(&self, picked: &[usize], by: i64) -> usize {
+        let Some(&first) = picked.iter().min() else {
+            return 0;
+        };
+        let target = self.start_of(first) as i64 + by;
+        let mut to = 0;
+        let mut f = 0i64;
+        for (i, c) in self.cels.iter().enumerate() {
+            if picked.contains(&i) {
+                continue;
+            }
+            if (target as f32) < f as f32 + c.hold as f32 / 2.0 {
+                break;
+            }
+            f += c.hold as i64;
+            to += 1;
+        }
+        to
+    }
+
     pub fn drop_place(&self, i: usize, by: i64) -> usize {
         let n = self.cels.len();
         if n == 0 {
@@ -641,6 +759,78 @@ pub fn derive(s: &mut State) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn picked_cels_move_together_in_order() {
+        let mut t = Track::new(1, 'C');
+        for d in 1..=5 {
+            t.cels.push(Cel::new(d, 1, Mark::None));
+        }
+        let order = |t: &Track| t.cels.iter().map(|c| c.drawing).collect::<Vec<_>>();
+        assert_eq!(t.move_cels(&[3, 1], 0), vec![0, 1]);
+        assert_eq!(order(&t), [2, 4, 1, 3, 5]);
+        assert_eq!(t.move_cels(&[0, 1], 3), vec![3, 4]);
+        assert_eq!(order(&t), [1, 3, 5, 2, 4]);
+        // dragged: past the others' middles
+        assert_eq!(t.drop_place_of(&[0, 1], 3), 3, "to the end");
+        assert_eq!(t.drop_place_of(&[3, 4], -3), 0, "to the start");
+        assert_eq!(t.drop_place_of(&[3, 4], 0), 3, "where they are");
+    }
+
+    #[test]
+    fn f5_f6_f7_and_shift_f6_as_animate_does() {
+        let mut t = Track::new(1, 'C');
+        t.cels.push(Cel::new(1, 4, Mark::Key));
+        let copy = |d: u32| if d == 0 { 0 } else { d + 100 };
+        // F6 inside the hold: split there
+        assert_eq!(t.insert_key(2, copy), 2);
+        assert_eq!(
+            t.cels
+                .iter()
+                .map(|c| (c.drawing, c.hold))
+                .collect::<Vec<_>>(),
+            [(1, 2), (101, 2)]
+        );
+        // on a key: the next frame
+        assert_eq!(t.insert_key(2, copy), 3);
+        assert_eq!(
+            t.cels
+                .iter()
+                .map(|c| (c.drawing, c.hold))
+                .collect::<Vec<_>>(),
+            [(1, 2), (101, 1), (201, 1)]
+        );
+        // Shift+F6: the key before holds over it
+        assert!(t.clear_key(3));
+        assert!(!t.clear_key(3), "no key starts there now");
+        assert_eq!(
+            t.cels
+                .iter()
+                .map(|c| (c.drawing, c.hold))
+                .collect::<Vec<_>>(),
+            [(1, 2), (101, 2)]
+        );
+        // F5 inside, and past the end (the last drawing reaches it)
+        t.extend_frame(0);
+        assert_eq!(t.cels[0].hold, 3);
+        t.extend_frame(8);
+        assert_eq!(t.end(), 9);
+        assert_eq!(t.cels[1].hold, 6);
+        // F7 past the end: the last drawing held up to it, then a blank key
+        assert_eq!(t.insert_key(11, |_| 7), 11);
+        assert_eq!(t.cels.last().map(|c| (c.drawing, c.hold)), Some((7, 1)));
+        assert_eq!(t.end(), 12);
+        // an empty track: an empty cel up to it
+        let mut e = Track::new(2, 'C');
+        assert_eq!(e.insert_key(3, |_| 9), 3);
+        assert_eq!(
+            e.cels
+                .iter()
+                .map(|c| (c.drawing, c.hold))
+                .collect::<Vec<_>>(),
+            [(0, 3), (9, 1)]
+        );
+    }
+
     use super::*;
 
     // ---- the frame tools, as the current app's frametools.test.ts ----
