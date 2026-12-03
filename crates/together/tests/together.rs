@@ -1961,6 +1961,7 @@ fn layer_styles_carry_smart_filters_and_their_numbers() {
     assert!(style_extra_numbers(&json!({"stroke": {"on": true}})).is_empty());
 }
 
+#[test]
 fn shares_motion_keys_by_shared_layer_keeping_unshared_ones() {
     let mut local = new_timeline(&[(1, 0), (2, 0)]);
     local.motion.insert(1, vec![json!({"frame": 0, "opacity": 1, "x": 5, "y": 0, "scale": 1, "angle": 0, "ease": "linear"})]);
