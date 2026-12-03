@@ -36,6 +36,11 @@ export interface PsdDoc {
 	composite: Uint8Array | Uint8ClampedArray;
 	/** bottom → top */
 	items: (PsdLayer | PsdGroup)[];
+	/**
+	 * the colour profile of the space its pixels are in, if not sRGB (written as image
+	 * resource 1039, as Photoshop does)
+	 */
+	icc?: Uint8Array;
 }
 
 const BLEND_KEYS: Record<string, string> = {
@@ -373,7 +378,17 @@ export function writePsd(doc: PsdDoc): Uint8Array {
 	o.u16(8);
 	o.u16(3); // RGB
 	o.u32(0); // colour mode data
-	o.u32(0); // image resources
+	// image resources: the colour profile (1039), if any
+	const icc = doc.icc;
+	if (icc?.length) {
+		o.u32(4 + 2 + 2 + 4 + icc.length + (icc.length % 2));
+		o.ascii('8BIM');
+		o.u16(1039);
+		o.u16(0); // no name (an empty Pascal string, padded to even)
+		o.u32(icc.length);
+		o.bytes(icc);
+		if (icc.length % 2) o.u8(0);
+	} else o.u32(0);
 	// layers
 	o.sized((lm) => {
 		lm.sized((li) => {

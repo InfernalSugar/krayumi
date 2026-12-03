@@ -10,6 +10,7 @@ import type { Stroke } from '@krayumi/paint/strokes';
 import { readStyle, type LayerStyle } from '@krayumi/paint/layer-style';
 import type { FileMouthChart, FileScene } from './timeline';
 import { readPalettes, type Palette } from './palettes';
+import { asSpace, type ColourSpace } from '@krayumi/paint/colour-space';
 
 export const EXTENSION = 'ppstudio';
 
@@ -17,6 +18,8 @@ export const EXTENSION = 'ppstudio';
 export interface ProjectDoc {
 	width: number;
 	height: number;
+	/** the colour space its pixels are in (none: sRGB) */
+	space?: ColourSpace;
 	fps: number;
 	layers: LayerSnapshot[];
 	groups: GroupInfo[];
@@ -93,7 +96,7 @@ interface PacketLayer {
 }
 
 interface Header {
-	canvas: { width: number; height: number };
+	canvas: { width: number; height: number; space?: ColourSpace };
 	fps: number;
 	layers: PacketLayer[];
 	groups: GroupInfo[];
@@ -136,7 +139,11 @@ export function pack(doc: ProjectDoc): Uint8Array {
 	};
 	const assisted = doc.layers.filter((l) => l.assist).map((l) => l.id);
 	const header: Header = {
-		canvas: { width: doc.width, height: doc.height },
+		canvas: {
+			width: doc.width,
+			height: doc.height,
+			...(doc.space && doc.space !== 'srgb' ? { space: doc.space } : {})
+		},
 		fps: doc.fps,
 		layers: doc.layers.map((l) => ({
 			id: l.id,
@@ -229,6 +236,7 @@ export function unpack(packet: ArrayBuffer | Uint8Array): ProjectDoc {
 	return {
 		width: h.canvas.width,
 		height: h.canvas.height,
+		...(asSpace(h.canvas.space) !== 'srgb' ? { space: asSpace(h.canvas.space) } : {}),
 		fps: h.fps,
 		layers: h.layers.map((l) => ({
 			id: l.id,
@@ -459,6 +467,22 @@ export async function writeExport(path: string, bytes: Uint8Array): Promise<stri
 	return invoke<string>('export_write', bytes, { headers: { path: encodeURIComponent(path) } });
 }
 
+/**
+ * What a picture in `space` carries to say so: its ICC profile (a PSD's) and the PNG chunks
+ * (type, data) that name it. sRGB: nothing, files are as before.
+ */
+export async function colourTags(
+	space: ColourSpace
+): Promise<{ icc: Uint8Array; png: [string, Uint8Array][] }> {
+	if (space === 'srgb') return { icc: new Uint8Array(0), png: [] };
+	const { invoke } = await import('@tauri-apps/api/core');
+	const t = await invoke<{ icc: number[]; png: [string, number[]][] }>('colour_tags', { space });
+	return {
+		icc: Uint8Array.from(t.icc),
+		png: t.png.map(([k, d]): [string, Uint8Array] => [k, Uint8Array.from(d)])
+	};
+}
+
 /** "just now", "5 min ago", "3 h ago", or the date. */
 export function ago(iso: string, now = Date.now()): string {
 	const t = Date.parse(iso);
@@ -541,7 +565,7 @@ export const SIDE_MAX = 8192;
 
 /** What the studio is asked to start with (in its address). */
 export type StudioStart =
-	| { kind: 'new'; width: number; height: number; fps: number }
+	| { kind: 'new'; width: number; height: number; fps: number; space?: ColourSpace }
 	| { kind: 'open'; path: string }
 	| { kind: 'recover'; id: string; path: string | null };
 
@@ -551,6 +575,7 @@ export function studioQuery(s: StudioStart): `?${string}` {
 	if (s.kind === 'new') {
 		q.set('new', `${s.width}x${s.height}`);
 		q.set('fps', String(s.fps));
+		if (s.space && s.space !== 'srgb') q.set('space', s.space);
 	} else if (s.kind === 'open') q.set('open', s.path);
 	else {
 		q.set('recover', s.id);
@@ -574,7 +599,8 @@ export function parseStart(q: Pick<URLSearchParams, 'get'>): StudioStart {
 				kind: 'new',
 				width: side(+m[1]),
 				height: side(+m[2]),
-				fps: fps >= 1 && fps <= 60 ? Math.round(fps) : 24
+				fps: fps >= 1 && fps <= 60 ? Math.round(fps) : 24,
+				...(asSpace(q.get('space')) !== 'srgb' ? { space: asSpace(q.get('space')) } : {})
 			}
 		: { kind: 'new', width: 1920, height: 1080, fps: 24 };
 }

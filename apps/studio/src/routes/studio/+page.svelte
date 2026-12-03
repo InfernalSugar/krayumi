@@ -6,6 +6,7 @@
 	 * Ctrl+S saves (.ppstudio), Ctrl+Shift+S saves as, Ctrl+O opens.
 	 */
 	import Studio from '@krayumi/paint/Studio.svelte';
+	import { convertRgba, type ColourSpace } from '@krayumi/paint/colour-space';
 	import ToolRail, { ALL_TOOLS, type ToolId } from '@krayumi/paint/ToolRail.svelte';
 	import ToolOptionsBar from '@krayumi/paint/ToolOptionsBar.svelte';
 	import QuickMenu, { type QuickAction } from '@krayumi/paint/QuickMenu.svelte';
@@ -61,6 +62,7 @@
 		projectName,
 		saveProject,
 		writeExport,
+		colourTags,
 		writeRecovery,
 		parseStart,
 		type ProjectDoc
@@ -304,6 +306,8 @@
 			: { width: 1920, height: 1080 }
 	);
 	let fps = $state(start.kind === 'new' ? start.fps : 24);
+	/** the project's colour space (a project brings its own; new ones as home or Settings say) */
+	let space = $state<ColourSpace>(start.kind === 'new' ? (start.space ?? 'srgb') : 'srgb');
 	/** bumps for a new, empty canvas (opening a project of another size remounts it) */
 	let canvasKey = $state(0);
 
@@ -644,6 +648,8 @@
 			c.moveLayer(layer, 0);
 			c.setLayer(layer, { opacity: 0.5 });
 			for (let rgba = await next(); rgba; rgba = await next()) {
+				// (pictures and videos come in sRGB: into the project's space)
+				if (space !== 'srgb') convertRgba(rgba, 'srgb', space);
 				const id = c.newDrawing();
 				if (!c.putDrawing(id, rgba)) throw new Error('the canvas is busy');
 				cache.touch([id]);
@@ -3178,6 +3184,7 @@
 		return {
 			width: canvasSize.width,
 			height: canvasSize.height,
+			space,
 			fps,
 			layers: snap.layers,
 			groups: snap.groups,
@@ -3332,6 +3339,7 @@
 		projectGuides = readGuides(x.guides);
 		status = null;
 		canvasSize = { width: doc.width, height: doc.height };
+		space = doc.space ?? 'srgb';
 		canvasKey++;
 		pending = { doc, unsaved: opts.unsaved };
 	}
@@ -3402,15 +3410,20 @@
 		fileNote = '';
 		try {
 			let bytes: Uint8Array;
+			const tags = await colourTags(space);
 			if (kind === 'png') {
 				const d = canvas.exportDrawing();
 				if (!d) throw new Error('nothing to export');
-				bytes = tagPng(new Uint8Array(await (await fetch(d.png)).arrayBuffer()), exportMeta());
+				bytes = tagPng(
+					new Uint8Array(await (await fetch(d.png)).arrayBuffer()),
+					exportMeta(),
+					tags.png
+				);
 			} else {
 				const doc = canvas.exportLayered();
 				if (!doc) throw new Error('nothing to export');
 				const { writePsd } = await import('@krayumi/paint/psd');
-				bytes = writePsd(doc);
+				bytes = writePsd({ ...doc, ...(tags.icc.length ? { icc: tags.icc } : {}) });
 			}
 			await writeExport(target, bytes);
 		} catch (e) {
@@ -3779,7 +3792,9 @@
 					total: runs.reduce((n, r) => n + r.repeat, 0),
 					once: s.once,
 					quality: settings.exportQuality,
-					meta: exportMeta()
+					meta: exportMeta(),
+					// (the frames are the project's numbers: the files say which space)
+					space
 				}
 			});
 			const off = new OffscreenCanvas(out.width, out.height);
@@ -3920,10 +3935,12 @@
 			return g.getImageData(0, 0, out.width, out.height).data;
 		};
 		const text = exportMeta();
+		const tags = await colourTags(space);
 		const png = async () =>
 			tagPng(
 				new Uint8Array(await (await off.convertToBlob({ type: 'image/png' })).arrayBuffer()),
-				text
+				text,
+				tags.png
 			);
 		const { writePsd } = await import('@krayumi/paint/psd');
 		let n = 0;
@@ -3958,7 +3975,13 @@
 					files.push({
 						part: '',
 						ext: 'psd',
-						bytes: writePsd({ width: out.width, height: out.height, composite, items })
+						bytes: writePsd({
+							width: out.width,
+							height: out.height,
+							composite,
+							items,
+							...(tags.icc.length ? { icc: tags.icc } : {})
+						})
 					});
 				} else {
 					for (const l of paintLayers) {
@@ -4163,6 +4186,7 @@
 				};
 			if (page.url.searchParams.get('new')) return;
 			fps = settings.newFps;
+			space = settings.newSpace;
 			const { newWidth: width, newHeight: height } = settings;
 			if (width !== canvasSize.width || height !== canvasSize.height) {
 				status = null;
@@ -5216,6 +5240,7 @@
 						undoLimit={settings.undoSteps}
 						editableStrokes={settings.editableStrokes}
 						holdToPick={settings.holdToPick}
+						{space}
 						brushTexture={texture}
 						allowImport
 						onpick={(c) => (color = c)}

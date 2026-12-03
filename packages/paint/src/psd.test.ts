@@ -212,6 +212,24 @@ describe('writePsd', () => {
 		expect(f.pixels[2].at(-1)!.every((v) => v === 255)).toBe(true);
 	});
 
+	it('carries a colour profile as image resource 1039, and none without one', () => {
+		const composite = new Uint8Array(W * H * 4).fill(255);
+		const icc = Uint8Array.from({ length: 7 }, (_, i) => i + 1);
+		const b = writePsd({ width: W, height: H, composite, items: [layer()], icc });
+		const v = new DataView(b.buffer, b.byteOffset);
+		// after the 26-byte header and the empty colour mode data: the resources' length
+		const at = 26 + 4;
+		expect(v.getUint32(at)).toBe(4 + 2 + 2 + 4 + 7 + 1);
+		expect(String.fromCharCode(...b.subarray(at + 4, at + 8))).toBe('8BIM');
+		expect(v.getUint16(at + 8)).toBe(1039);
+		expect(v.getUint32(at + 12)).toBe(7);
+		expect([...b.subarray(at + 16, at + 23)]).toEqual([...icc]);
+		// the rest of the file still reads
+		expect(read(b).layers.map((l) => l.name)).toEqual(['Ink']);
+		const plain = writePsd({ width: W, height: H, composite, items: [layer()] });
+		expect(new DataView(plain.buffer, plain.byteOffset).getUint32(at)).toBe(0);
+	});
+
 	it('handles an empty layer', () => {
 		const f = read(
 			writePsd({

@@ -47,13 +47,42 @@ export function chunkTypes(png: Uint8Array): string[] {
 	return out;
 }
 
-/** `png` with an sRGB chunk (unless it names its colours already) and these texts. */
-export function tagPng(png: Uint8Array, text: [string, string][] = []): Uint8Array {
+/** `png` without its chunks of these types. */
+function withoutChunks(png: Uint8Array, drop: string[]): Uint8Array {
+	const v = new DataView(png.buffer, png.byteOffset, png.byteLength);
+	const keep: Uint8Array[] = [png.subarray(0, 8)];
+	for (let at = 8; at + 8 <= png.length;) {
+		const end = at + 12 + v.getUint32(at);
+		if (!drop.includes(String.fromCharCode(...png.subarray(at + 4, at + 8))))
+			keep.push(png.subarray(at, end));
+		at = end;
+	}
+	const out = new Uint8Array(keep.reduce((n, c) => n + c.length, 0));
+	let at = 0;
+	for (const c of keep) {
+		out.set(c, at);
+		at += c.length;
+	}
+	return out;
+}
+
+/**
+ * `png` with an sRGB chunk (unless it names its colours already) and these texts. With
+ * `colour` (another space's chunks, `cICP` and `iCCP`: the app's `png_space_chunks`), those
+ * instead of any the picture had.
+ */
+export function tagPng(
+	png: Uint8Array,
+	text: [string, string][] = [],
+	colour: [string, Uint8Array][] = []
+): Uint8Array {
 	if (png.length < 33 || SIG.some((b, i) => png[i] !== b)) return png;
+	if (colour.length) png = withoutChunks(png, ['sRGB', 'iCCP', 'cICP', 'gAMA', 'cHRM']);
 	const types = chunkTypes(png);
-	const extra: Uint8Array[] = [];
+	const extra: Uint8Array[] = colour.map(([t, d]) => chunk(t, d));
 	// (0 = perceptual)
-	if (!types.some((t) => t === 'sRGB' || t === 'iCCP')) extra.push(chunk('sRGB', Uint8Array.of(0)));
+	if (!colour.length && !types.some((t) => t === 'sRGB' || t === 'iCCP'))
+		extra.push(chunk('sRGB', Uint8Array.of(0)));
 	for (const [k, v] of text) {
 		const key = latin1(k.replace(/[^\x20-\x7e]/g, '').slice(0, 79));
 		if (!key.length) continue;

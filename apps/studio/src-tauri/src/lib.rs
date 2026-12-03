@@ -73,6 +73,31 @@ struct AppInfo {
     arch: &'static str,
 }
 
+/// What files in a colour space carry (`space`: "srgb", "display-p3"): its ICC profile
+/// (none for sRGB) and the PNG chunks that say it (type, data), for the pictures the window
+/// writes itself (a PNG, a PSD).
+#[derive(serde::Serialize)]
+struct ColourTags {
+    icc: Vec<u8>,
+    png: Vec<(String, Vec<u8>)>,
+}
+
+#[tauri::command]
+fn colour_tags(space: String) -> Result<ColourTags, String> {
+    let s = export::Space::from_id(&space).ok_or("not a colour space")?;
+    Ok(ColourTags {
+        icc: if s.is_srgb() {
+            Vec::new()
+        } else {
+            s.icc().to_vec()
+        },
+        png: export::png_space_chunks(s)
+            .into_iter()
+            .map(|(t, d)| (String::from_utf8_lossy(&t).into_owned(), d))
+            .collect(),
+    })
+}
+
 #[tauri::command]
 fn app_info() -> AppInfo {
     AppInfo {
@@ -724,6 +749,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
+            colour_tags,
             read_kra,
             read_psd,
             project_save,

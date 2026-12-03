@@ -29,6 +29,7 @@
 	} from '#lib/project.js';
 	import { cleanInvite } from '#lib/share.js';
 	import { askTogether } from '#lib/together-start.js';
+	import { SPACES, type ColourSpace } from '@krayumi/paint/colour-space';
 
 	let recent = $state<RecentItem[] | null>(null);
 	/** projects drawn together get their own row; the others stay in Recent */
@@ -40,7 +41,12 @@
 	const inviteCode = $derived(cleanInvite(invite));
 	let recovery = $state<RecoveryItem[]>([]);
 	let customOpen = $state(false);
-	let custom = $state({ width: 1920, height: 1080, fps: 24 });
+	let custom = $state<{ width: number; height: number; fps: number; space: ColourSpace }>({
+		width: 1920,
+		height: 1080,
+		fps: 24,
+		space: 'srgb'
+	});
 	const customOk = $derived(
 		[custom.width, custom.height].every(
 			(v) => Number.isInteger(v) && v >= SIDE_MIN && v <= SIDE_MAX
@@ -63,7 +69,12 @@
 	onMount(() => {
 		// the size and frame rate Settings gives new projects
 		void loadSettings().then(() => {
-			custom = { width: settings.newWidth, height: settings.newHeight, fps: settings.newFps };
+			custom = {
+				width: settings.newWidth,
+				height: settings.newHeight,
+				fps: settings.newFps,
+				space: settings.newSpace
+			};
 		});
 		// the first time home shows after the app starts: the last project, if Settings says
 		let first = false;
@@ -185,7 +196,14 @@
 				<button
 					type="button"
 					class="template"
-					onclick={() => go({ kind: 'new', width: t.width, height: t.height, fps: t.fps })}
+					onclick={() =>
+						go({
+							kind: 'new',
+							width: t.width,
+							height: t.height,
+							fps: t.fps,
+							space: settings.newSpace
+						})}
 				>
 					<span class="frame"><span style={shape(t.width, t.height)}></span></span>
 					<b>{t.name}</b>
@@ -226,6 +244,14 @@
 				{/each}
 				<label>
 					Frames a second <input type="number" min="1" max="60" bind:value={custom.fps} />
+				</label>
+				<label title={SPACES.find((sp) => sp.id === custom.space)?.note}>
+					Colours
+					<select bind:value={custom.space} data-testid="custom-space">
+						{#each SPACES as sp (sp.id)}
+							<option value={sp.id}>{sp.name}</option>
+						{/each}
+					</select>
 				</label>
 				<button type="submit" class="primary" disabled={!customOk}>Create</button>
 				{#if settings.units !== 'px'}

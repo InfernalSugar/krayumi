@@ -8,6 +8,7 @@
  */
 import type { StudioLayout } from '@krayumi/paint/Studio.svelte';
 import type { CursorStyle, Unit } from '@krayumi/paint/view-prefs';
+import { asSpace, type ColourSpace } from '@krayumi/paint/colour-space';
 import type { ExportFormat } from './exporting';
 import { cleanOnion, ONION_DEFAULTS, type OnionSettings } from './onion';
 import { loadKeymap, type Keymap } from './shortcuts';
@@ -139,6 +140,8 @@ export interface Settings {
 	newWidth: number;
 	newHeight: number;
 	newFps: number;
+	/** the colour space new projects start in */
+	newSpace: ColourSpace;
 	/** the brush a new canvas starts with ('' = the built-in default) */
 	defaultBrush: string;
 
@@ -252,6 +255,7 @@ export const DEFAULTS: Settings = {
 	newWidth: 1920,
 	newHeight: 1080,
 	newFps: 24,
+	newSpace: 'srgb',
 	defaultBrush: '',
 
 	undoSteps: 60,
@@ -367,6 +371,7 @@ export function cleanSettings(raw: unknown, legacy: { onion?: unknown } = {}): S
 		newWidth: int(o.newWidth, D.newWidth, 64, 8192),
 		newHeight: int(o.newHeight, D.newHeight, 64, 8192),
 		newFps: int(o.newFps, D.newFps, 1, 60),
+		newSpace: asSpace(o.newSpace),
 		defaultBrush:
 			typeof o.defaultBrush === 'string' && o.defaultBrush.length < 200 ? o.defaultBrush : '',
 
