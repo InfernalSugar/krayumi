@@ -51,6 +51,31 @@ const IMPORT_TEXT: Record<ImportResult, string> = {
 	'too-big': 'That picture is too big (30 MB at most).'
 };
 
+/** How wide a gap in the lines the fill closes: none, three standard sizes, or your own. */
+export type GapMode = 'off' | 'small' | 'medium' | 'large' | 'custom';
+/** the standard gaps, in canvas px */
+export const GAP_PX: Record<Exclude<GapMode, 'custom'>, number> = {
+	off: 0,
+	small: 2,
+	medium: 5,
+	large: 10
+};
+/** the widest Custom gap, px (100%) */
+export const GAP_MAX_PX = 30;
+/** a Custom gap's percentage as px (1% = 1 px … 100% = 30 px) */
+export const gapPctPx = (pct: number) => Math.round(1 + ((pct - 1) / 99) * (GAP_MAX_PX - 1));
+const GAP_KEY = 'pp.fillGap';
+function savedGap(): { mode: GapMode; pct: number } {
+	try {
+		const v = JSON.parse(localStorage.getItem(GAP_KEY) ?? 'null');
+		if (v && ['off', 'small', 'medium', 'large', 'custom'].includes(v.mode))
+			return { mode: v.mode, pct: Math.min(100, Math.max(1, Number(v.pct) || 25)) };
+	} catch {
+		/* none kept */
+	}
+	return { mode: 'medium', pct: 25 };
+}
+
 export class ToolOptions {
 	gradientKind = $state<'linear' | 'radial'>('linear');
 	gradientEnd = $state<'transparent' | 'colour'>('transparent');
@@ -98,9 +123,16 @@ export class ToolOptions {
 	penInfo = $state({ points: 0, closed: false });
 	penTaper = $state(true);
 	fillTolerance = $state(0.12);
+	/** fill: how wide a gap in the lines it closes (kept for next time) */
+	fillGapMode = $state<GapMode>(savedGap().mode);
+	/** fill: the Custom gap, 1–100% of the widest (30 px) (kept for next time) */
+	fillGapPct = $state(savedGap().pct);
 	fillAllLayers = $state(true);
 	/** fill: find shapes on this layer (a line-art "reference" layer); 0 = per fillAllLayers */
 	fillRefLayer = $state(0);
+	/** the reference layer (a layer's menu): fills take its lines, and brush strokes on other
+	 * layers stay inside the shape they start in (0 = none) */
+	insideRefLayer = $state(0);
 	/** an animation (the app): fills can carry on through the next frames */
 	animated = $state(false);
 	/** fill: carry each fill on through the following frames (with a line layer) */
@@ -171,6 +203,39 @@ export class ToolOptions {
 	get fillReference() {
 		const id = this.fillRefLayer;
 		return this.host.status().layers.some((l) => l.id === id) ? id : 0;
+	}
+
+	/** the gap the fill closes, in canvas px (0: none) */
+	get fillGapPx() {
+		return this.fillGapMode === 'custom' ? gapPctPx(this.fillGapPct) : GAP_PX[this.fillGapMode];
+	}
+	/** that gap as the engine takes it: lines grow this far on each side, so twice it closes */
+	get fillGap() {
+		return Math.ceil(this.fillGapPx / 2);
+	}
+	/** set the gap kind or the Custom size; kept for next time */
+	setFillGap(mode: GapMode, pct = this.fillGapPct) {
+		this.fillGapMode = mode;
+		this.fillGapPct = Math.min(100, Math.max(1, Math.round(pct)));
+		try {
+			localStorage.setItem(GAP_KEY, JSON.stringify({ mode, pct: this.fillGapPct }));
+		} catch {
+			/* private mode: kept for this session */
+		}
+	}
+
+	/** the reference layer, while it's still there (0 = none) */
+	get insideReference() {
+		const id = this.insideRefLayer;
+		return this.host.status().layers.some((l) => l.id === id) ? id : 0;
+	}
+
+	/** make `id` the reference layer, or stop (a second time): the fill takes its lines too */
+	toggleReference(id: number) {
+		const on = this.insideReference !== id;
+		this.insideRefLayer = on ? id : 0;
+		if (on) this.fillRefLayer = id;
+		else if (this.fillRefLayer === id) this.fillRefLayer = 0;
 	}
 
 	/** the smoothing a stroke with this tool gets (0 for tools that don't paint strokes) */

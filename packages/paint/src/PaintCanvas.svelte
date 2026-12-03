@@ -324,6 +324,8 @@
 		fillTolerance = 0.12,
 		fillAllLayers = true,
 		fillReference = 0,
+		paintInside = 0,
+		fillGap = 3,
 		fillAlso = [],
 		grayView = $bindable(false),
 		distort = false,
@@ -496,6 +498,11 @@
 		fillAllLayers?: boolean;
 		/** fill: find the shape on this layer instead (a line-art "reference" layer; 0 = off) */
 		fillReference?: number;
+		/** the reference layer: brush strokes on other layers stay inside the shape of its
+		 * lines they start in (Procreate's reference layer, for painting; 0 = off) */
+		paintInside?: number;
+		/** fill: close gaps in the lines: they grow this far (px) on each side (0 = none) */
+		fillGap?: number;
 		/** fill: more layers whose lines stop it, with the reference (a shading fill's tone lines) */
 		fillAlso?: number[];
 		/** show the canvas in grey (values only); the drawing itself keeps its colours */
@@ -747,6 +754,8 @@
 				(l.lines || strokeLimit() > 0)
 			);
 		if (l.lines) return true;
+		// (held inside the reference's lines, it's clipped as a selection clips: pixels)
+		if (holdsInside()) return false;
 		// (a stroke in a blend mode is laid over what was there: pixels)
 		if (paintBlend !== 'normal') return false;
 		return strokeLimit() > 0 && !l.alphaLock && !paint.hasSelection();
@@ -870,6 +879,22 @@
 		stampShown = false;
 	}
 
+	/** a brush stroke now is held inside the reference layer's lines */
+	const holdsInside = () =>
+		!!paintInside && tool === 'brush' && !eraser && !!paint && paint.activeLayer !== paintInside;
+
+	/**
+	 * Begin a plain stroke: held inside the reference layer's lines (the shape under the
+	 * pen; a small gap in them closed) when there is one and this isn't it.
+	 */
+	function insideFrom(p: PaintCanvas, e: PointerEvent): boolean {
+		insideAt = holdsInside() ? toCanvas(e.clientX, e.clientY) : null;
+		if (!insideAt) return p.beginStroke();
+		return p.beginStrokeInside(...insideAt, Uint32Array.from([paintInside]), fillGap, 2);
+	}
+	/** where the stroke held inside the lines began (a restarted stroke is held there too) */
+	let insideAt: [number, number] | null = null;
+
 	/** start the stroke again (a QuickShape snapped): a line stroke keeps its seed */
 	function restartStroke(): boolean {
 		if (!paint) return false;
@@ -877,6 +902,8 @@
 			linePts = [];
 			return paint.beginLineStroke(lineSeed);
 		}
+		if (insideAt && holdsInside())
+			return paint.beginStrokeInside(...insideAt, Uint32Array.from([paintInside]), fillGap, 2);
 		return paint.beginStroke();
 	}
 
@@ -1896,7 +1923,7 @@
 			tolerance,
 			fillAllLayers,
 			2,
-			3,
+			fillGap,
 			Uint32Array.from([fillReference, ...(fillReference ? fillAlso : [])])
 		);
 		return changed(done, undefined, 'Fill');
@@ -1952,7 +1979,7 @@
 			tolerance,
 			false,
 			2,
-			3,
+			fillGap,
 			Uint32Array.of(line.id)
 		);
 		paint.setActiveLayer(line.id);
@@ -4168,6 +4195,19 @@
 	/** the end of the last brush stroke, canvas px */
 	let lastEnd = $state<{ x: number; y: number; p: number } | null>(null);
 	let shiftHeld = $state(false);
+	/** where the pointer is over the viewport (px) with a selection tool: its +/− badge */
+	let selPointer = $state<[number, number] | null>(null);
+	/** what a selection made now does to the one there: as `opOf`, from the keys held */
+	const heldOp = $derived(
+		shiftHeld && altHeld
+			? 3
+			: shiftHeld
+				? 1
+				: altHeld
+					? 2
+					: { replace: 0, add: 1, subtract: 2, intersect: 3 }[selectMode]
+	);
+
 	/** where the pointer is (canvas px) while Shift is held, for the line preview */
 	let lineHover = $state<[number, number] | null>(null);
 	/** a Shift + drag stroke with the grid on: its points go from grid crossing to grid crossing */
@@ -4680,7 +4720,7 @@
 				? p.beginCloneStroke(off[0], off[1], cloneAllLayers, cloneHeal)
 				: asLine
 					? p.beginLineStroke(lineSeed)
-					: p.beginStroke()
+					: insideFrom(p, e)
 		);
 		linePts = asLine && began ? [] : null;
 		if (!began) {
@@ -4912,6 +4952,12 @@
 		}
 		if (guideDrag) return guideMove(toCanvas(e.clientX, e.clientY), e.shiftKey);
 		if (tool === 'liquify') hoverAt = toCanvas(e.clientX, e.clientY);
+		if (tool.startsWith('select') && e.pointerType !== 'touch') {
+			const r = vp.getBoundingClientRect();
+			selPointer = [e.clientX - r.left, e.clientY - r.top];
+			shiftHeld = e.shiftKey;
+			altHeld = e.altKey;
+		} else selPointer = null;
 		lineHover =
 			e.shiftKey && !current && lastEnd && tool === 'brush' && e.pointerType !== 'touch'
 				? snapToGrid(guides, toCanvas(e.clientX, e.clientY))
@@ -6436,9 +6482,20 @@
 		hoverAt = null;
 		lineHover = null;
 		cursorAt = null;
+		selPointer = null;
 	}}
 	role="presentation"
 >
+	{#if selPointer && heldOp && tool.startsWith('select')}
+		<span
+			class="sel-op"
+			style="left: {selPointer[0] + 12}px; top: {selPointer[1] + 12}px"
+			data-testid="select-op"
+			aria-hidden="true"
+		>
+			{['', '+', '−', '∩'][heldOp]}
+		</span>
+	{/if}
 	<div class="sheet" style="width: {baseW}px; height: {baseH}px; transform: {sheetTransform}">
 		{#key spaceKey}
 			<canvas
@@ -7331,6 +7388,20 @@
 </div>
 
 <style>
+	.sel-op {
+		position: absolute;
+		z-index: 20;
+		display: grid;
+		place-items: center;
+		width: 16px;
+		height: 16px;
+		border-radius: 50%;
+		background: var(--pp-ink, #1b1b1f);
+		color: #fff;
+		font: 700 13px/1 var(--pp-font-body, system-ui);
+		box-shadow: 0 0 0 1.5px #fff;
+		pointer-events: none;
+	}
 	.viewport {
 		position: relative;
 		width: 100%;

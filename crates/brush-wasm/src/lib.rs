@@ -214,6 +214,21 @@ impl PaintCanvas {
         self.inner.begin_stroke()
     }
 
+    /// Start a stroke that stays inside the lines of the `reference` layers: the shape it
+    /// begins in at (x, y), gaps of `gap` px closed, `grow` px under the lines. See
+    /// `Painter::begin_stroke_inside`.
+    #[wasm_bindgen(js_name = beginStrokeInside)]
+    pub fn begin_stroke_inside(
+        &mut self,
+        x: f32,
+        y: f32,
+        reference: &[u32],
+        gap: u32,
+        grow: u32,
+    ) -> bool {
+        self.inner.begin_stroke_inside(x, y, reference, gap, grow)
+    }
+
     /// Start a clone stroke (the Clone tool): it copies from (dx, dy) away,
     /// from this layer or what you see; `heal` blends it into where it lands.
     #[wasm_bindgen(js_name = beginCloneStroke)]

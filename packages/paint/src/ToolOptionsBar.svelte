@@ -33,6 +33,7 @@
 	} from './custom-compositions';
 	import { MAP_PRESETS } from './tone';
 	import type { ToolOptions } from './tool-options.svelte';
+	import { GAP_MAX_PX, GAP_PX, gapPctPx, type GapMode } from './tool-options.svelte';
 
 	let {
 		opts,
@@ -1013,6 +1014,44 @@
 			<span>Tolerance <b>{Math.round(opts.fillTolerance * 100)}%</b></span>
 			<input type="range" min="0" max="0.6" step="0.02" bind:value={opts.fillTolerance} />
 		</label>
+		<label class="ref-layer">
+			<span>Gaps</span>
+			<select
+				value={opts.fillGapMode}
+				title="Close gaps in the lines, so a fill stays inside a shape that isn't quite closed"
+				onchange={(e) => opts.setFillGap(e.currentTarget.value as GapMode)}
+			>
+				<option value="off">Don't close gaps</option>
+				<option value="small">Close small gaps (about {GAP_PX.small} px)</option>
+				<option value="medium">Close medium gaps (about {GAP_PX.medium} px)</option>
+				<option value="large">Close large gaps (about {GAP_PX.large} px)</option>
+				<option value="custom">Custom ({gapPctPx(opts.fillGapPct)} px)</option>
+			</select>
+		</label>
+		{#if opts.fillGapMode === 'custom'}
+			<label class="slider">
+				<span>Gap <b>{opts.fillGapPct}% · {opts.fillGapPx} px</b></span>
+				<input
+					type="range"
+					min="1"
+					max="100"
+					step="1"
+					value={opts.fillGapPct}
+					aria-label="Custom gap size"
+					oninput={(e) => opts.setFillGap('custom', +e.currentTarget.value)}
+				/>
+			</label>
+			<span
+				class="gap-preview"
+				role="img"
+				aria-label="A gap of {opts.fillGapPx} px"
+				title="The widest gap the fill closes, as big as on the canvas at 100%"
+			>
+				<svg viewBox="0 0 {GAP_MAX_PX + 6} {GAP_MAX_PX + 6}" aria-hidden="true">
+					<circle cx={(GAP_MAX_PX + 6) / 2} cy={(GAP_MAX_PX + 6) / 2} r={opts.fillGapPx / 2} />
+				</svg>
+			</span>
+		{/if}
 		<button
 			type="button"
 			class="tool"
@@ -1390,6 +1429,24 @@
 	/* (as tall as a row of buttons: the canvas stays put when Move's box comes) */
 	.move-hint {
 		min-height: 38px;
+	}
+	.gap-preview {
+		display: grid;
+		place-items: center;
+		width: 38px;
+		height: 38px;
+		border-radius: 12px;
+		background: #2a2a30;
+	}
+	.gap-preview svg {
+		width: 36px;
+		height: 36px;
+	}
+	.gap-preview circle {
+		fill: color-mix(in srgb, var(--pp-yellow) 35%, transparent);
+		stroke: var(--pp-yellow);
+		stroke-width: 1;
+		transition: r 120ms ease;
 	}
 	.fill-opts .slider {
 		flex: none;

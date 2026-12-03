@@ -1274,6 +1274,10 @@ pub struct Painter {
     /// been looked at for that yet
     gpu_strokes: bool,
     gpu_decided: bool,
+    /// "Colour inside the lines": the shape the stroke started in, from the reference
+    /// layers' lines (255 inside, plus a ring grown under the lines); paint outside it is
+    /// taken back as a selection's is. Only for the stroke it was set for.
+    stroke_inside: Option<Vec<u8>>,
     /// the GPU smudges too
     gpu_smudge: bool,
 }
@@ -1345,6 +1349,7 @@ impl Painter {
             base_changed: HashMap::new(),
             gpu_strokes: false,
             gpu_decided: false,
+            stroke_inside: None,
             gpu_smudge: true,
         }
     }
@@ -2605,6 +2610,7 @@ impl Painter {
         if self.layers[idx].props.adjust.is_some() && !self.layers[idx].editing_mask {
             return false;
         }
+        self.stroke_inside = None;
         let l = &mut self.layers[idx];
         l.surface.recording = Some(Snapshot::new());
         l.surface.style = match self.tip_heading {
@@ -2629,6 +2635,65 @@ impl Painter {
         self.stamp_to = None;
         self.gpu_decided = false;
         true
+    }
+
+    /// Start a stroke that stays inside the lines (Procreate's reference layer, for the
+    /// brush): the shape under (x, y) on the `reference` layers, its small gaps closed
+    /// (`gap` px), with a ring of `grow` px under the lines so no halo shows between the
+    /// colour and the line's soft edge. Begun on a line itself, or with no reference layer
+    /// left, the stroke isn't held in. False as `begin_stroke` is.
+    pub fn begin_stroke_inside(
+        &mut self,
+        x: f32,
+        y: f32,
+        reference: &[u32],
+        gap: u32,
+        grow: u32,
+    ) -> bool {
+        if !self.begin_stroke() {
+            return false;
+        }
+        self.stroke_inside = self.inside_lines(x, y, reference, gap, grow);
+        true
+    }
+
+    /// The shape under (x, y) on the `reference` layers (see `begin_stroke_inside`), as
+    /// coverage (255 inside); None on a line, outside the canvas or with no reference.
+    fn inside_lines(
+        &mut self,
+        x: f32,
+        y: f32,
+        reference: &[u32],
+        gap: u32,
+        grow: u32,
+    ) -> Option<Vec<u8>> {
+        let (w, h) = (self.width as usize, self.height as usize);
+        if x < 0.0 || y < 0.0 || x as usize >= w || y as usize >= h {
+            return None;
+        }
+        let mut refs: Vec<usize> = reference
+            .iter()
+            .filter_map(|&id| self.index_of(id))
+            .collect();
+        refs.sort_unstable();
+        refs.dedup();
+        let (&first, rest) = refs.split_first()?;
+        let mut source = self.sample_source(first, false);
+        for &ri in rest {
+            let top = self.sample_source(ri, false);
+            for (o, t) in source.iter_mut().zip(&top) {
+                *o = over_rgba8(*t, *o);
+            }
+        }
+        let (cx, cy) = (x as usize, y as usize);
+        // begun on the line itself: nothing to stay inside
+        if source[cy * w + cx][3] >= 128 {
+            return None;
+        }
+        // (the fill's tolerance: a line's faint antialiased edge is still inside)
+        let flood = flood_closed(&source, w, h, cx, cy, 30, gap as usize);
+        let mask = grow_mask(&flood, w, h, grow as usize);
+        Some(mask.iter().map(|&m| if m { 255 } else { 0 }).collect())
     }
 
     /// Whether the stroke starting on layer `id` with `brush` paints in the blend mode set
@@ -2776,8 +2841,18 @@ impl Painter {
     /// Undo paint that landed outside the selection on the tiles just touched
     /// (restored from the stroke's own snapshot of how they were before).
     fn clip_to_selection(&mut self, layer: u32) {
-        let Some(sel) = self.selection.as_ref() else {
-            return;
+        let both;
+        let sel = match (self.selection.as_ref(), self.stroke_inside.as_ref()) {
+            (None, None) => return,
+            (Some(s), None) | (None, Some(s)) => s,
+            (Some(a), Some(b)) => {
+                both = a
+                    .iter()
+                    .zip(b)
+                    .map(|(&a, &b)| ((a as u16 * b as u16 + 127) / 255) as u8)
+                    .collect::<Vec<u8>>();
+                &both
+            }
         };
         let (w, h) = (self.width as usize, self.height as usize);
         let ts = TILE_SIZE;
@@ -2900,6 +2975,7 @@ impl Painter {
         if !line {
             self.clip_to_selection(id);
         }
+        self.stroke_inside = None;
         let snap = self.layers.iter_mut().find(|l| l.id == id).and_then(|l| {
             l.surface.style = None;
             l.surface.clone = None;
@@ -2937,6 +3013,7 @@ impl Painter {
     /// Abandon the stroke in progress (e.g. a second finger turned it into a
     /// pinch): its pixels are restored and nothing goes into the history.
     pub fn cancel_stroke(&mut self) {
+        self.stroke_inside = None;
         let Some(id) = self.stroking.take() else {
             return;
         };
@@ -2996,7 +3073,9 @@ impl Painter {
     /// from its own copy). (A line stroke can: it's painted as any stroke is; its redraws
     /// are the painter's.)
     fn gpu_can(&self, id: u32, brush: &Brush) -> bool {
-        if !self.gpu_strokes || (self.selection.is_some() && !self.line_stroke) {
+        if !self.gpu_strokes
+            || ((self.selection.is_some() || self.stroke_inside.is_some()) && !self.line_stroke)
+        {
             return false;
         }
         let Some(l) = self.layers.iter().find(|l| l.id == id) else {
@@ -3194,8 +3273,8 @@ impl Painter {
             }
         };
         let tol = (tolerance.clamp(0.0, 1.0) * 255.0) as i32;
-        let mask = flood_closed(&source, w, h, x as usize, y as usize, tol, gap as usize);
-        let mut mask = grow_mask(&mask, w, h, grow as usize);
+        let flood = flood_closed(&source, w, h, x as usize, y as usize, tol, gap as usize);
+        let mut mask = grow_mask(&flood, w, h, grow as usize);
         if let Some(sel) = &self.selection {
             for (m, &s) in mask.iter_mut().zip(sel) {
                 *m &= s > 0;
@@ -3239,11 +3318,15 @@ impl Painter {
                     if alpha_lock && d[3] == 0 {
                         continue;
                     }
-                    // "destination over": the existing pixel stays on top of the fill
+                    // the area clicked takes the fill (a filled area filled again changes
+                    // colour); the ring grown round it goes behind, so lines' soft edges
+                    // stay on top ("destination over")
                     let out = if alpha_lock {
                         let (_, a) = unpremul_srgb(d);
                         let c = unpremul_srgb(fill).0;
                         premul_fix15(c, a)
+                    } else if flood[cy * w + cx] {
+                        merge_pixel(d, fill, 1.0, Blend::Normal)
                     } else {
                         merge_pixel(fill, d, 1.0, Blend::Normal)
                     };
@@ -8063,23 +8146,32 @@ fn flood_closed(
     grow_mask(&flood(&open, w, h, x, y, 0), w, h, gap)
 }
 
-/// Grow a mask by `r` pixels (square neighbourhood, two separable passes).
+/// Grow a mask by `r` pixels (square neighbourhood, two separable passes; each a running
+/// count, so a wide `r` costs no more than a narrow one).
 fn grow_mask(m: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
     if r == 0 {
         return m.to_vec();
     }
+    // (how many set in [0, i) along a row or column: any set in [x0, x1] is a difference)
     let mut a = vec![false; w * h];
+    let mut run = vec![0u32; w.max(h) + 1];
     for y in 0..h {
         for x in 0..w {
+            run[x + 1] = run[x] + m[y * w + x] as u32;
+        }
+        for x in 0..w {
             let (x0, x1) = (x.saturating_sub(r), (x + r).min(w - 1));
-            a[y * w + x] = (x0..=x1).any(|i| m[y * w + i]);
+            a[y * w + x] = run[x1 + 1] > run[x0];
         }
     }
     let mut b = vec![false; w * h];
-    for y in 0..h {
-        let (y0, y1) = (y.saturating_sub(r), (y + r).min(h - 1));
-        for x in 0..w {
-            b[y * w + x] = (y0..=y1).any(|j| a[j * w + x]);
+    for x in 0..w {
+        for y in 0..h {
+            run[y + 1] = run[y] + a[y * w + x] as u32;
+        }
+        for y in 0..h {
+            let (y0, y1) = (y.saturating_sub(r), (y + r).min(h - 1));
+            b[y * w + x] = run[y1 + 1] > run[y0];
         }
     }
     b
@@ -9272,6 +9364,20 @@ mod tests {
         // a painter gives the same 16-bit pixels for a drawing as its tiles
         assert!(decode_tile16(&[0u8; 8]).is_none());
         assert!(decode_tile16(&vec![0u8; ts * ts * 8]).is_none());
+    }
+
+    #[test]
+    fn filling_a_filled_area_again_changes_its_colour() {
+        let mut p = Painter::new(64, 64);
+        let at = |p: &mut Painter| {
+            p.flush();
+            let i = (32 * 64 + 32) * 4;
+            [p.rgba()[i], p.rgba()[i + 1], p.rgba()[i + 2]]
+        };
+        assert!(p.fill(32, 32, [200, 30, 20], 1.0, 0.12, false, 2, 3));
+        assert_eq!(at(&mut p), [200, 30, 20]);
+        assert!(p.fill(32, 32, [20, 30, 200], 1.0, 0.12, false, 2, 3));
+        assert_eq!(at(&mut p), [20, 30, 200]);
     }
 
     #[test]
@@ -10596,6 +10702,47 @@ mod tests {
         line(&mut p, &b, 60.0);
         p.flush();
         assert!(px(&p, 160, 60)[0] < 100);
+    }
+
+    #[test]
+    fn a_stroke_begun_inside_the_lines_stays_inside_them() {
+        let mut p = Painter::new(256, 128);
+        let lines = p.active_layer();
+        let b = pen();
+        // a wall of line art down the middle
+        p.begin_stroke();
+        for i in 0..=40 {
+            p.stroke_to(&b, 128.0, i as f32 * 4.0, 1.0, 0.0, 0.0, 0.01);
+        }
+        p.end_stroke(&b);
+        let colour = p.add_layer("Colour");
+        assert!(p.set_active_layer(colour));
+        let mut red = pen();
+        set_brush_rgb(&mut red, 220, 0, 0);
+        assert!(p.begin_stroke_inside(20.0, 60.0, &[lines], 3, 2));
+        for i in 0..=40 {
+            p.stroke_to(&red, 20.0 + i as f32 * 4.0, 60.0, 1.0, 0.0, 0.0, 0.01);
+        }
+        p.end_stroke(&red);
+        p.flush();
+        assert!(px(&p, 60, 60)[1] < 60, "inside painted");
+        assert!(px(&p, 170, 60)[1] > 240, "past the line untouched");
+        // the next plain stroke isn't held in
+        p.begin_stroke();
+        for i in 0..=40 {
+            p.stroke_to(&red, 20.0 + i as f32 * 4.0, 90.0, 1.0, 0.0, 0.0, 0.01);
+        }
+        p.end_stroke(&red);
+        p.flush();
+        assert!(px(&p, 170, 90)[1] < 60);
+        // begun on the line: not held in
+        assert!(p.begin_stroke_inside(128.0, 30.0, &[lines], 3, 2));
+        for i in 0..=10 {
+            p.stroke_to(&red, 128.0 + i as f32 * 4.0, 30.0, 1.0, 0.0, 0.0, 0.01);
+        }
+        p.end_stroke(&red);
+        p.flush();
+        assert!(px(&p, 160, 30)[1] < 60);
     }
 
     #[test]
