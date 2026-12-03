@@ -2152,3 +2152,49 @@ fn project_settings_turn_16_bit_on_and_the_save_says_so() {
     assert!(!back.manifest.canvas.deep());
     assert!(back.drawing(&name).unwrap().0.chunks(4).any(|p| p[3] != 0));
 }
+
+#[test]
+fn a_project_made_16_bit_saves_twice_with_every_frame() {
+    // an 8-bit project of several frames (most never shown, so kept as the file has them)
+    let d = dir("deep-twice");
+    let path = d.join("chase.ppstudio");
+    web_project(&path);
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path), "{}", s.project.note);
+    let before = Project::open(&path).unwrap();
+    e.apply(&mut s, &Action::Other(format!("{}16", super::DEPTH)));
+    let out = d.join("deep.ppstudio");
+    for round in 0..2 {
+        assert!(
+            save_to(&mut e, &mut s, &out),
+            "save {round}: {}",
+            s.project.note
+        );
+        let back = Project::open(&out).unwrap();
+        assert_eq!(back.manifest.version, 2);
+        for (name, dr) in &back.manifest.drawings {
+            // every drawing reads, each tile 16-bit, as the 8-bit one was (widened)
+            for r in &dr.tiles {
+                assert_eq!(
+                    back.tiles[&r.hash].len(),
+                    64 * 64 * 8,
+                    "save {round}: {name}"
+                );
+            }
+            if let Some(old) = before.manifest.drawings.get(name)
+                && !old.tiles.is_empty()
+            {
+                let (a, b) = (
+                    before.drawing(name).unwrap().0,
+                    back.drawing(name).unwrap().0,
+                );
+                // (colour under faint alpha can't survive premultiplying, as for 8 bits)
+                let (colour, alpha) = drawing_diff(&a, &b);
+                assert!(
+                    colour <= 2 && alpha <= 1,
+                    "save {round}: {name} {colour} {alpha}"
+                );
+            }
+        }
+    }
+}

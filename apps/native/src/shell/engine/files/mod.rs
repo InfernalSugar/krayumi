@@ -111,6 +111,8 @@ pub struct Doc {
     pub tile_px: HashMap<(u32, (i32, i32)), Vec<u8>>,
     /// the project's pixels are saved at 16 bits a channel ([`ppstudio::Canvas::depth`])
     pub deep: bool,
+    /// the depth of the file tiles the frame store keeps (as the project was opened)
+    pub file_deep: bool,
 }
 
 /// The canvas size, and (drawing, tile) → (fingerprint, the tile's name in the file).
@@ -130,6 +132,7 @@ impl Default for Doc {
             tile_hashes: Default::default(),
             tile_px: HashMap::new(),
             deep: false,
+            file_deep: false,
         }
     }
 }

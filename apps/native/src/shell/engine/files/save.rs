@@ -587,7 +587,9 @@ pub fn project(
     // they are only when the file was written at this depth
     let deep = doc.deep;
     let bpp = if deep { 8 } else { 4 };
-    let same_depth = doc.base.as_ref().is_none_or(|b| b.canvas.deep() == deep);
+    // (the depth the store's file tiles were read at: saving doesn't change those, so a
+    // project whose depth changed re-encodes them at every save until it's opened again)
+    let same_depth = doc.file_deep == deep;
     // tiles past the canvas aren't written (as the current app's writer leaves them out); a
     // shared project's tiles at its edge are written as they are, as that writer writes them
     // (a solo project's are cut at the edge)

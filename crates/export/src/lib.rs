@@ -1098,7 +1098,6 @@ impl Job {
         })
     }
 
-    /// One frame (straight RGBA8, width × height), held for `repeat` output frames.
     /// Whether this job keeps 16-bit frames (PNG and TIFF pictures, not for print):
     /// give them to [`Job::frame16`]. Others take 8-bit frames (`frame16` rounds them).
     pub fn keeps_16_bits(&self) -> bool {
@@ -1165,6 +1164,7 @@ impl Job {
         Ok(())
     }
 
+    /// One frame (straight RGBA8, width × height), held for `repeat` output frames.
     pub fn frame(&mut self, rgba: &[u8], repeat: u32) -> Result<(), String> {
         let (w, h) = (self.spec.width, self.spec.height);
         let (iw, ih) = self.spec.input.unwrap_or((w, h));
