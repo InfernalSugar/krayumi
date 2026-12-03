@@ -888,10 +888,12 @@
 	 * pen; a small gap in them closed) when there is one and this isn't it.
 	 */
 	function insideFrom(p: PaintCanvas, e: PointerEvent): boolean {
-		if (!holdsInside()) return p.beginStroke();
-		const [x, y] = toCanvas(e.clientX, e.clientY);
-		return p.beginStrokeInside(x, y, Uint32Array.from([paintInside]), fillGap, 2);
+		insideAt = holdsInside() ? toCanvas(e.clientX, e.clientY) : null;
+		if (!insideAt) return p.beginStroke();
+		return p.beginStrokeInside(...insideAt, Uint32Array.from([paintInside]), fillGap, 2);
 	}
+	/** where the stroke held inside the lines began (a restarted stroke is held there too) */
+	let insideAt: [number, number] | null = null;
 
 	/** start the stroke again (a QuickShape snapped): a line stroke keeps its seed */
 	function restartStroke(): boolean {
@@ -900,6 +902,8 @@
 			linePts = [];
 			return paint.beginLineStroke(lineSeed);
 		}
+		if (insideAt && holdsInside())
+			return paint.beginStrokeInside(...insideAt, Uint32Array.from([paintInside]), fillGap, 2);
 		return paint.beginStroke();
 	}
 

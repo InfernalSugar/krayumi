@@ -3013,6 +3013,7 @@ impl Painter {
     /// Abandon the stroke in progress (e.g. a second finger turned it into a
     /// pinch): its pixels are restored and nothing goes into the history.
     pub fn cancel_stroke(&mut self) {
+        self.stroke_inside = None;
         let Some(id) = self.stroking.take() else {
             return;
         };
