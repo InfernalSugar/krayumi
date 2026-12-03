@@ -1195,6 +1195,8 @@ fn ext_of(path: &Path) -> String {
 pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Vec<u8>, String> {
     let app = format!("Krayumi {}", env!("CARGO_PKG_VERSION"));
     let mut p = ppstudio::Project::new(&app, &save::now_rfc3339(), r.width, r.height, fps.max(1));
+    // (a file with a Display P3 profile opens as a P3 project)
+    p.manifest.canvas.space = r.space;
     let mut frame = ppstudio::Frame {
         cels: Default::default(),
         hold: 1,

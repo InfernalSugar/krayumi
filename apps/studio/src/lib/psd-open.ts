@@ -7,11 +7,14 @@ import type { ReadPsd } from '@krayumi/paint/psd-read';
 import { AREA_MAX, SIDE_MAX } from '@krayumi/paint/canvas-size';
 import { readStyle } from '@krayumi/paint/layer-style';
 import type { ProjectDoc } from './project';
+import { asSpace } from '@krayumi/paint/colour-space';
 
 /** A file's layers as the app's Rust side reads them: a layer may bring its effects as a
  * layer style. */
 export type OpenedFile = Omit<ReadPsd, 'layers'> & {
 	layers: (ReadPsd['layers'][number] & { style?: unknown })[];
+	/** the colour space its profile says ("display-p3"; none or "srgb": sRGB) */
+	space?: string;
 };
 
 /** Why a picture this size can't be a canvas ('' when it can). */
@@ -55,6 +58,7 @@ export function psdToDoc(r: OpenedFile, fps: number): ProjectDoc {
 	return {
 		width: r.width,
 		height: r.height,
+		...(asSpace(r.space) !== 'srgb' ? { space: asSpace(r.space) } : {}),
 		fps,
 		layers,
 		groups: r.groups.map((g, i) => ({ id: i + 1, ...g })),

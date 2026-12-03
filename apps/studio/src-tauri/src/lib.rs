@@ -523,6 +523,7 @@ fn layered_answer(r: &export::psd_read::ReadPsd) -> Vec<u8> {
             "visible": g.visible,
         })).collect::<Vec<_>>(),
         "notes": r.notes,
+        "space": r.space.id(),
     })
     .to_string();
     let mut out = (head.len() as u32).to_le_bytes().to_vec();

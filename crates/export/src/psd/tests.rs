@@ -453,6 +453,8 @@ fn a_p3_document_carries_its_profile_and_still_reads_back() {
     let back = crate::psd_read::read_psd(&out).unwrap();
     assert_eq!(back.layers.len(), 1);
     assert_eq!(&back.layers[0].rgba[..4], &[200, 40, 30, 255]);
+    // opened again: a P3 document (its numbers as they are)
+    assert_eq!(back.space, crate::Space::DisplayP3);
     // sRGB documents have no resources, as before
     let mut plain = Vec::new();
     write_psd(
@@ -465,4 +467,49 @@ fn a_p3_document_carries_its_profile_and_still_reads_back() {
     )
     .unwrap();
     assert_eq!(&plain[res..res + 4], &[0, 0, 0, 0]);
+}
+
+#[test]
+fn a_document_in_another_profile_comes_in_as_srgb_with_a_note() {
+    let (w, h) = (8usize, 4usize);
+    let px = [128u8, 128, 128, 255].repeat(w * h);
+    let mut out = Vec::new();
+    write_psd_in(
+        &mut out,
+        w as u32,
+        h as u32,
+        &px,
+        &[PsdItem::Layer(layer("Grey", "normal", 1.0, true, false))],
+        &mut |_| (px.clone(), None),
+        crate::Space::Srgb,
+    )
+    .unwrap();
+    // its image resources swapped for a Rec. 2020 profile's (another curve, wider primaries)
+    let rec2020 = moxcms::ColorProfile::new_bt2020().encode().unwrap();
+    let at = 26 + 4;
+    assert_eq!(&out[at..at + 4], &[0, 0, 0, 0]);
+    let mut res = b"8BIM\x04\x0f\0\0".to_vec();
+    res.extend((rec2020.len() as u32).to_be_bytes());
+    res.extend(&rec2020);
+    if rec2020.len() % 2 == 1 {
+        res.push(0);
+    }
+    let mut file = out[..at].to_vec();
+    file.extend((res.len() as u32).to_be_bytes());
+    file.extend(res);
+    file.extend(&out[at + 4..]);
+    let back = crate::psd_read::read_psd(&file).unwrap();
+    assert_eq!(back.space, crate::Space::Srgb);
+    assert!(
+        back.notes.iter().any(|n| n.contains("turned into sRGB")),
+        "{:?}",
+        back.notes
+    );
+    // a grey: still a grey (other curve: another level of grey)
+    let p = &back.layers[0].rgba[..4];
+    assert!(
+        p[0].abs_diff(p[1]) <= 1 && p[1].abs_diff(p[2]) <= 1 && p[3] == 255,
+        "{p:?}"
+    );
+    assert_ne!(p[0], 128);
 }

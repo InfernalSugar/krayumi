@@ -642,13 +642,19 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
             style: None,
         });
     }
-    Ok(ReadPsd {
+    let mut r = ReadPsd {
         width: w,
         height: h,
         layers,
         groups,
         notes,
-    })
+        space: crate::Space::Srgb,
+    };
+    // the document's profile (a light-linear one's colours were turned into sRGB's already)
+    if !image_linear {
+        crate::profile::apply(&mut r, read(&format!("{doc}/annotations/icc")).as_deref());
+    }
+    Ok(r)
 }
 
 #[cfg(test)]

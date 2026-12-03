@@ -51,6 +51,13 @@ describe('opening a Photoshop file', () => {
 		expect(doc.layers[0].rgba).toHaveLength(12);
 	});
 
+	it('open a file with a Display P3 profile as a P3 project', () => {
+		const base = { width: 3, height: 1, groups: [], layers: [], notes: [] };
+		expect(psdToDoc({ ...base, space: 'display-p3' }, 12).space).toBe('display-p3');
+		expect(psdToDoc({ ...base, space: 'srgb' }, 12)).not.toHaveProperty('space');
+		expect(psdToDoc(base, 12)).not.toHaveProperty('space');
+	});
+
 	it('refuse pictures bigger than a canvas can be', () => {
 		expect(tooBig(4000, 3000)).toBe('');
 		expect(tooBig(9000, 100)).toMatch(/9000 × 100 px/);
