@@ -2018,3 +2018,35 @@ fn a_photoshop_files_effects_open_as_the_layers_style() {
     assert_eq!(st.stroke.size, 3.0);
     assert!((st.inner.colour.opacity - 0.4).abs() < 1e-6);
 }
+
+/// A Procreate document opens as a new project with its layers, shown as Procreate shows
+/// it (this one was turned a quarter on the iPad).
+#[test]
+fn a_procreate_file_opens_with_its_layers() {
+    let d = dir("procreate");
+    let path = d.join("Shapes.procreate");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/export/tests/procreate/parse-reference.procreate"
+        ),
+        &path,
+    )
+    .unwrap();
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path), "{}", s.project.note);
+    settled(&mut e, &mut s);
+    assert_eq!(s.project.name, "Shapes");
+    assert_eq!((e.painter.width(), e.painter.height()), (768, 512));
+    let l = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.props.name == "Blue top right")
+        .unwrap()
+        .clone();
+    let px = e.drawing_rgba(e.painter.layer_drawing(l.id));
+    let at = |x: usize, y: usize| &px[(y * 768 + x) * 4..(y * 768 + x) * 4 + 4];
+    assert!(at(700, 60)[2] > 240 && at(700, 60)[3] == 255);
+    assert_eq!(at(60, 450)[3], 0);
+}

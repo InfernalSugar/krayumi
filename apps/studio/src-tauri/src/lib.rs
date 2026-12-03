@@ -543,6 +543,14 @@ fn read_kra(request: Request<'_>) -> Result<tauri::ipc::Response, String> {
     Ok(tauri::ipc::Response::new(layered_answer(&r)))
 }
 
+/// A Procreate file's layers (the body: the .procreate's bytes), as [`layered_answer`]
+/// gives them.
+#[tauri::command]
+fn read_procreate(request: Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let r = export::procreate_read::read_procreate(raw_body(&request)?)?;
+    Ok(tauri::ipc::Response::new(layered_answer(&r)))
+}
+
 /// A Photoshop file's layers (the body: the .psd's or .psb's bytes), as [`layered_answer`]
 /// gives them.
 #[tauri::command]
@@ -773,6 +781,7 @@ pub fn run() {
             print_proof,
             read_kra,
             read_psd,
+            read_procreate,
             project_save,
             project_open,
             recovery_write,

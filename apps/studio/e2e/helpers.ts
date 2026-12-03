@@ -26,7 +26,7 @@ export async function stubTauri(page: Page, stub: Stub = {}) {
 	await page.route('**/__packet', (r) =>
 		kept ? r.fulfill({ body: kept }) : r.fulfill({ status: 404 })
 	);
-	// a Photoshop or Krita file's layers (read_psd / read_kra): the app's Rust side reads
+	// a Photoshop, Krita or Procreate file's layers (read_psd / read_kra / read_procreate): the app's Rust side reads
 	// them (and has its own tests); here a .psd is read by the TypeScript reader and sent
 	// back in the commands' answer shape, and anything else is refused
 	await page.route('**/__layered', async (r) => {
@@ -153,7 +153,8 @@ export async function stubTauri(page: Page, stub: Stub = {}) {
 						await fetch('/__keep', { method: 'POST', body: bytes as BlobPart });
 						return path;
 					case 'read_psd':
-					case 'read_kra': {
+					case 'read_kra':
+					case 'read_procreate': {
 						const res = await fetch('/__layered', { method: 'POST', body: bytes as BlobPart });
 						// (a refused file: Tauri rejects with the command's error text)
 						if (!res.ok) throw await res.text();
