@@ -113,8 +113,9 @@ struct Node {
 fn nodes(xml: &str) -> (Vec<Node>, Vec<String>) {
     let mut out = Vec::new();
     let mut groups: Vec<String> = Vec::new();
-    // open groups: (index into `groups`)
-    let mut stack: Vec<usize> = Vec::new();
+    // open <layer> tags: the group's index into `groups`, or None for a layer that isn't one
+    // (a layer with masks is closed by its own </layer>)
+    let mut open: Vec<Option<usize>> = Vec::new();
     let mut i = 0;
     while let Some(off) = xml[i..].find('<') {
         let at = i + off;
@@ -125,25 +126,25 @@ fn nodes(xml: &str) -> (Vec<Node>, Vec<String>) {
         i = at + end + 1;
         if tag.starts_with("<layer ") || tag.starts_with("<layer\n") {
             let self_closing = tag.ends_with("/>");
-            let group = stack.last().copied();
-            if attr(tag, "nodetype").as_deref() == Some("grouplayer") && !self_closing {
-                groups.push(tag.to_string());
-                out.push(Node {
-                    tag: tag.to_string(),
-                    depth: stack.len(),
-                    group,
-                });
-                stack.push(groups.len() - 1);
-            } else {
-                out.push(Node {
-                    tag: tag.to_string(),
-                    depth: stack.len(),
-                    group,
-                });
+            let groups_open: Vec<usize> = open.iter().flatten().copied().collect();
+            let group = groups_open.last().copied();
+            let depth = groups_open.len();
+            let is_group = attr(tag, "nodetype").as_deref() == Some("grouplayer");
+            out.push(Node {
+                tag: tag.to_string(),
+                depth,
+                group,
+            });
+            if !self_closing {
+                if is_group {
+                    groups.push(tag.to_string());
+                    open.push(Some(groups.len() - 1));
+                } else {
+                    open.push(None);
+                }
             }
         } else if tag == "</layer>" {
-            // (a group's closing tag; paint layers close themselves)
-            stack.pop();
+            open.pop();
         }
     }
     (out, groups)
@@ -151,8 +152,20 @@ fn nodes(xml: &str) -> (Vec<Node>, Vec<String>) {
 
 /// A paint layer's pixels (Krita's tiled data) onto a canvas-size RGBA picture, its tiles
 /// shifted by the layer's offset.
-fn paint_tiles(data: &[u8], (w, h): (u32, u32), (ox, oy): (i64, i64)) -> R<Vec<u8>> {
-    let mut rgba = vec![0u8; (w * h * 4) as usize];
+fn paint_tiles(
+    data: &[u8],
+    (w, h): (u32, u32),
+    (ox, oy): (i64, i64),
+    default: [u8; 4],
+) -> R<Vec<u8>> {
+    // (where no tile is stored the layer is its default pixel, B, G, R, A: most often
+    // clear, but a white Background is white everywhere)
+    let px0 = [default[2], default[1], default[0], default[3]];
+    let mut rgba: Vec<u8> = if px0 == [0; 4] {
+        vec![0u8; (w * h * 4) as usize]
+    } else {
+        px0.repeat((w * h) as usize)
+    };
     let mut pos = 0;
     let line = |pos: &mut usize| -> R<String> {
         let end = data[*pos..]
@@ -195,8 +208,9 @@ fn paint_tiles(data: &[u8], (w, h): (u32, u32), (ox, oy): (i64, i64)) -> R<Vec<u
         let tx: i64 = f[0].trim().parse().map_err(|_| "a tile's x")?;
         let ty: i64 = f[1].trim().parse().map_err(|_| "a tile's y")?;
         let n: usize = f[3].trim().parse().map_err(|_| "a tile's size")?;
-        let body = data.get(pos..pos + n).ok_or("a tile ends early")?;
-        pos += n;
+        let end = pos.checked_add(n).ok_or("a tile's size is past the file")?;
+        let body = data.get(pos..end).ok_or("a tile ends early")?;
+        pos = end;
         let (&flag, rest) = body.split_first().ok_or("an empty tile")?;
         let raw = if flag == 1 {
             lzf(rest, size)?
@@ -210,7 +224,12 @@ fn paint_tiles(data: &[u8], (w, h): (u32, u32), (ox, oy): (i64, i64)) -> R<Vec<u
         let plane = tw * th;
         for y in 0..th {
             for x in 0..tw {
-                let (cx, cy) = (tx + ox + x as i64, ty + oy + y as i64);
+                let (Some(cx), Some(cy)) = (
+                    tx.checked_add(ox).and_then(|v| v.checked_add(x as i64)),
+                    ty.checked_add(oy).and_then(|v| v.checked_add(y as i64)),
+                ) else {
+                    continue;
+                };
                 if cx < 0 || cy < 0 || cx >= w as i64 || cy >= h as i64 {
                     continue;
                 }
@@ -254,10 +273,12 @@ fn png_rgba(bytes: &[u8]) -> R<(u32, u32, Vec<u8>)> {
 /// A Krita document's layers.
 pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| "not a Krita file")?;
+    // (each entry read up to a limit: a file can't make it hold more than a canvas would)
+    let limit = (SIDE_MAX as u64 * SIDE_MAX as u64 * 4) + (1 << 20);
     let mut read = |name: &str| -> Option<Vec<u8>> {
-        let mut f = zip.by_name(name).ok()?;
+        let f = zip.by_name(name).ok()?;
         let mut v = Vec::new();
-        f.read_to_end(&mut v).ok()?;
+        f.take(limit).read_to_end(&mut v).ok()?;
         Some(v)
     };
     let xml = String::from_utf8(read("maindoc.xml").ok_or("not a Krita file (no maindoc.xml)")?)
@@ -316,7 +337,10 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
             attr(&n.tag, "x").and_then(|v| v.parse().ok()).unwrap_or(0),
             attr(&n.tag, "y").and_then(|v| v.parse().ok()).unwrap_or(0),
         );
-        let rgba = match paint_tiles(&data, (w, h), off) {
+        let default = read(&format!("{doc}/layers/{file}.defaultpixel"))
+            .and_then(|d| d.get(..4).map(|b| [b[0], b[1], b[2], b[3]]))
+            .unwrap_or([0; 4]);
+        let rgba = match paint_tiles(&data, (w, h), off, default) {
             Ok(p) => p,
             Err(e) => {
                 notes.push(format!("“{name}” couldn't be read ({e}): left out"));
@@ -524,5 +548,45 @@ mod tests {
         assert_eq!(r.layers[0].rgba, vec![9u8; 32]);
         assert!(r.notes.iter().any(|n| n.contains("RGBA16")));
         assert!(read_kra(b"not a zip").is_err());
+    }
+
+    #[test]
+    fn a_layer_with_masks_stays_in_its_group_and_default_pixels_fill() {
+        let xml = r#"<DOC><IMAGE name="D" width="64" height="64"><layers>
+<layer name="Top" filename="layer5" nodetype="paintlayer" colorspacename="RGBA"/>
+<layer name="G" filename="layer4" nodetype="grouplayer"><layers>
+<layer name="A" filename="layer3" nodetype="paintlayer" colorspacename="RGBA"><masks><mask name="m" nodetype="transparencymask"/></masks></layer>
+<layer name="B" filename="layer2" nodetype="paintlayer" colorspacename="RGBA"/>
+</layers></layer>
+<layer name="Background" filename="layer1" nodetype="paintlayer" colorspacename="RGBA"/>
+</layers></IMAGE></DOC>"#;
+        let none = b"VERSION 2\nTILEWIDTH 64\nTILEHEIGHT 64\nPIXELSIZE 4\nDATA 0\n".to_vec();
+        let file = kra(
+            xml,
+            &[
+                ("D/layers/layer5", none.clone()),
+                ("D/layers/layer3", none.clone()),
+                ("D/layers/layer2", none.clone()),
+                ("D/layers/layer1", none),
+                // white, B G R A
+                ("D/layers/layer1.defaultpixel", vec![255, 255, 255, 255]),
+            ],
+        );
+        let r = read_kra(&file).unwrap();
+        let g: Vec<(&str, usize)> = r
+            .layers
+            .iter()
+            .map(|l| (l.name.as_str(), l.group))
+            .collect();
+        assert_eq!(g, [("Background", 0), ("B", 1), ("A", 1), ("Top", 0)]);
+        assert_eq!(
+            &r.layers[0].rgba[..4],
+            &[255, 255, 255, 255],
+            "a white background"
+        );
+        assert_eq!(r.layers[1].rgba[3], 0);
+        // a tile whose size is past the file's end: refused, no panic
+        let bad = b"VERSION 2\nTILEWIDTH 64\nTILEHEIGHT 64\nPIXELSIZE 4\nDATA 1\n0,0,LZF,18446744073709551615\n".to_vec();
+        assert!(paint_tiles(&bad, (64, 64), (0, 0), [0; 4]).is_err());
     }
 }
