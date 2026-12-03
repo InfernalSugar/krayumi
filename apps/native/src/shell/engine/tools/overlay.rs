@@ -1332,7 +1332,7 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         Tool::Smudge => 130.0,
         Tool::Pen => 320.0,
         Tool::Gradient => 210.0,
-        Tool::Lasso => 250.0,
+        Tool::Lasso => 290.0,
         Tool::Lines => 300.0,
         Tool::Text => 600.0,
         _ => 300.0,
@@ -1466,6 +1466,16 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 .changed
             {
                 tl.lasso_hard = hard;
+            }
+            let mut magnet = tl.lasso_magnet;
+            if f.toggle(
+                "canvas/settings/lasso-magnet",
+                "Magnetic: snap to edges",
+                &mut magnet,
+            )
+            .changed
+            {
+                tl.lasso_magnet = magnet;
             }
             crate::shell::kit::text(
                 f,

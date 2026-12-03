@@ -869,3 +869,76 @@ mod lasso_tests {
         assert_eq!(c[5 * 10 + 1], 255);
     }
 }
+
+/// A picture's brightness, one value a pixel (0–1), for the magnetic lasso to find edges in.
+pub fn brightness(rgba: &[u8], w: usize, h: usize) -> Vec<f32> {
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
+        .take(w * h)
+        .map(|p| (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) / 255.0)
+        .collect()
+}
+
+/// How strong an edge is at pixel (x, y) of a brightness picture (Sobel), 0 at its border.
+fn edge_at(lum: &[f32], w: usize, h: usize, x: usize, y: usize) -> f32 {
+    if x == 0 || y == 0 || x + 1 >= w || y + 1 >= h {
+        return 0.0;
+    }
+    let v = |dx: isize, dy: isize| lum[(y as isize + dy) as usize * w + (x as isize + dx) as usize];
+    let gx = v(1, -1) + 2.0 * v(1, 0) + v(1, 1) - v(-1, -1) - 2.0 * v(-1, 0) - v(-1, 1);
+    let gy = v(-1, 1) + 2.0 * v(0, 1) + v(1, 1) - v(-1, -1) - 2.0 * v(0, -1) - v(1, -1);
+    (gx * gx + gy * gy).sqrt()
+}
+
+/// The magnetic lasso: `at` moved onto the strongest edge within `reach` px (nearer edges
+/// win a close call), or left where it is when there's no clear edge there.
+pub fn magnet(lum: &[f32], w: usize, h: usize, at: (f32, f32), reach: f32) -> (f32, f32) {
+    if lum.len() != w * h || w < 3 || h < 3 {
+        return at;
+    }
+    let r = reach.max(1.0);
+    let (cx, cy) = (at.0.floor() as isize, at.1.floor() as isize);
+    let ri = r.ceil() as isize;
+    let mut best = (0.0f32, at);
+    for y in (cy - ri).max(1)..=(cy + ri).min(h as isize - 2) {
+        for x in (cx - ri).max(1)..=(cx + ri).min(w as isize - 2) {
+            let d = ((x - cx) as f32).hypot((y - cy) as f32);
+            if d > r {
+                continue;
+            }
+            let g = edge_at(lum, w, h, x as usize, y as usize) * (1.0 - 0.4 * d / r);
+            if g > best.0 {
+                best = (g, (x as f32 + 0.5, y as f32 + 0.5));
+            }
+        }
+    }
+    // (a clear edge: a tenth of the strongest step there can be, black to white)
+    if best.0 >= 0.4 { best.1 } else { at }
+}
+
+#[cfg(test)]
+mod magnet_tests {
+    use super::*;
+
+    #[test]
+    fn the_lasso_snaps_to_an_edge_nearby_and_not_to_flat_paint() {
+        // dark left of x = 20, light right of it
+        let (w, h) = (40, 30);
+        let mut rgba = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let v = if x < 20 { 30 } else { 220 };
+                rgba[(y * w + x) * 4..][..4].copy_from_slice(&[v, v, v, 255]);
+            }
+        }
+        let lum = brightness(&rgba, w, h);
+        let (x, y) = magnet(&lum, w, h, (25.3, 12.0), 8.0);
+        assert!((19.0..=21.0).contains(&x), "{x}");
+        assert!((y - 12.5).abs() <= 1.0, "{y}");
+        // too far from it, or on flat paint: where it was
+        assert_eq!(magnet(&lum, w, h, (35.0, 12.0), 5.0), (35.0, 12.0));
+        let flat = vec![0.5; w * h];
+        assert_eq!(magnet(&flat, w, h, (10.0, 10.0), 8.0), (10.0, 10.0));
+    }
+}
