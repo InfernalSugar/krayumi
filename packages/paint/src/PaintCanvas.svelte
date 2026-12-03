@@ -3920,16 +3920,26 @@
 	 * A change of colour space, keeping how the drawing looks: every drawing of every frame
 	 * (the engine, one undo step "Colours"), and the colours kept as numbers with it, its
 	 * editable strokes' and the replay's. `swaps` as for `resizeCanvas` (the frame store's
-	 * copies, made with `convertDrawingInto`). The app converts its own (text, styles,
+	 * copies, made with `convertDrawingInto`); text layers get the descriptions in `texts`
+	 * (their colours converted) in the same step. The app converts its own (styles,
 	 * palettes, the brush colour).
 	 */
-	export function convertColours(to: ColourSpace, swaps: [number, number][] = []): boolean {
+	export function convertColours(
+		to: ColourSpace,
+		swaps: [number, number][] = [],
+		texts: [number, string][] = []
+	): boolean {
 		const from = asSpace(paint?.colourSpace());
 		if (!paint || from === to) return false;
 		if (xf) transformCancel();
 		const hex = (c: string) => convertHex(c, from, to);
 		const drawings = lines.store.drawings();
-		const ok = paint.convertColours(to, new Uint32Array(swaps.flat()));
+		const ok = paint.convertColours(
+			to,
+			new Uint32Array(swaps.flat()),
+			new Uint32Array(texts.map(([id]) => id)),
+			texts.map(([, t]) => t).join('\u0001')
+		);
 		return changed(
 			ok,
 			() => {
@@ -5918,10 +5928,13 @@
 			}));
 
 	/** Change layer settings as one undo step. */
-	export function setLayer(id: number, patch: Partial<LayerSettings>) {
+	/** Change a layer's settings (an undo step); false if nothing changed. */
+	export function setLayer(id: number, patch: Partial<LayerSettings>): boolean {
 		const cur = paint && settings(id);
-		if (!cur) return;
-		changed(setRaw(id, { ...cur, ...patch }, true));
+		if (!cur) return false;
+		const recorded = setRaw(id, { ...cur, ...patch }, true);
+		changed(recorded);
+		return recorded;
 	}
 
 	let previewing: { id: number; before: LayerSettings } | null = null;

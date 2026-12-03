@@ -1127,10 +1127,26 @@ impl PaintCanvas {
     /// Every colour of every drawing from the pixels' colour space into `to` ("srgb",
     /// "display-p3"), keeping how it looks: one undo step ("Colours"; undo changes the space
     /// back). `swaps` as in `resizeCanvasSwapping`, the copies made with
-    /// `convertDrawingInto`. False if the space isn't known or is the one already, or the
-    /// engine is busy.
+    /// `convertDrawingInto`; text layers `text_ids` get the descriptions in `texts` (joined by
+    /// U+0001, their colours converted). False if the space isn't known or is the one
+    /// already, or the engine is busy.
     #[wasm_bindgen(js_name = convertColours)]
-    pub fn convert_colours(&mut self, to: &str, swaps: &[u32]) -> bool {
+    pub fn convert_colours(
+        &mut self,
+        to: &str,
+        swaps: &[u32],
+        text_ids: &[u32],
+        texts: &str,
+    ) -> bool {
+        let specs: Vec<(u32, String)> = if text_ids.is_empty() {
+            Vec::new()
+        } else {
+            text_ids
+                .iter()
+                .copied()
+                .zip(texts.split('\u{1}').map(str::to_string))
+                .collect()
+        };
         let Some(to) = colour::Space::from_id(to) else {
             return false;
         };
@@ -1143,7 +1159,7 @@ impl PaintCanvas {
             .iter()
             .map(|c| (c[0], c[1]))
             .collect();
-        self.inner.convert_colours_swapping(to, &pairs)
+        self.inner.convert_colours_swapping(to, &pairs, &specs)
     }
 
     /// The colour space the pixels are in ("srgb", "display-p3").

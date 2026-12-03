@@ -2396,7 +2396,7 @@
 		const swaps = canvas?.canvasStepSwaps(redoing) ?? [];
 		if (!ids.length && !swaps.length) return go();
 		// (the others' canvases would stay the size they are)
-		if (sharing) return note('Canvas size can’t change while drawing together.', 3500);
+		if (sharing) return note('That can’t be undone while drawing together.', 3500);
 		if (swaps.length) return swapSizeStep(redoing, swaps, go);
 		switching = true;
 		try {
@@ -2404,7 +2404,7 @@
 		} catch (e) {
 			// (not all of them came: better not to undo than to lose frames)
 			await cache.release();
-			note(`Couldn’t ${redoing ? 'redo' : 'undo'} the canvas size: ${e}`, 4000);
+			note(`Couldn’t ${redoing ? 'redo' : 'undo'} that: ${e}`, 4000);
 			return;
 		} finally {
 			switching = false;
@@ -2433,12 +2433,9 @@
 				return key(c.canvasStepSwaps(!redoing)) === key(pairs);
 			});
 			if (!ok)
-				note(
-					`Couldn’t ${redoing ? 'redo' : 'undo'} the canvas size: finish what you’re doing first.`,
-					4000
-				);
+				note(`Couldn’t ${redoing ? 'redo' : 'undo'} that: finish what you’re doing first.`, 4000);
 		} catch (e) {
-			note(`Couldn’t ${redoing ? 'redo' : 'undo'} the canvas size: ${e}`, 4000);
+			note(`Couldn’t ${redoing ? 'redo' : 'undo'} that: ${e}`, 4000);
 		} finally {
 			switching = false;
 		}
@@ -2588,7 +2585,19 @@
 		try {
 			c.ensureDrawings();
 			recordTimeline();
-			const convert = (pairs: [number, number][] = []) => c.convertColours(to, pairs);
+			const hex = (h: string) => convertHex(h, from, to);
+			// text layers' descriptions go in the engine's step with the pixels
+			const texts = (status?.layers ?? []).flatMap((l) => {
+				if (!l.text) return [];
+				try {
+					return [
+						[l.id, JSON.stringify(recolourJson(JSON.parse(l.text), hex))] as [number, string]
+					];
+				} catch {
+					return [];
+				}
+			});
+			const convert = (pairs: [number, number][] = []) => c.convertColours(to, pairs, texts);
 			if (cache.native) {
 				const showing = showingNow();
 				const ids = [...drawingsIn(timeline), ...showing];
@@ -2616,21 +2625,12 @@
 				if (!convert()) throw new Error(busyCanvas);
 				changed = [...new Set([...held, ...c.canvasStepDrawings(false)])];
 			}
-			// the colours kept as numbers, in the same step
-			const hex = (h: string) => convertHex(h, from, to);
+			// layer styles' colours, joined to the step (only a style that really changed)
 			for (const l of status?.layers ?? []) {
-				const patch: { style?: typeof l.style; text?: string } = {};
-				if (l.style) patch.style = recolourJson($state.snapshot(l.style), hex);
-				if (l.text) {
-					try {
-						patch.text = JSON.stringify(recolourJson(JSON.parse(l.text), hex));
-					} catch {
-						/* not JSON: left */
-					}
-				}
-				if (!Object.keys(patch).length) continue;
-				c.setLayer(l.id, patch);
-				c.joinLastSteps();
+				if (!l.style) continue;
+				const style = recolourJson($state.snapshot(l.style), hex);
+				if (JSON.stringify(style) === JSON.stringify(l.style)) continue;
+				if (c.setLayer(l.id, { style })) c.joinLastSteps();
 			}
 			color = hex(color);
 			if (timeline.palettes?.length)
@@ -4295,7 +4295,11 @@
 				};
 			if (page.url.searchParams.get('new')) return;
 			fps = settings.newFps;
-			space = settings.newSpace;
+			if (settings.newSpace !== space) {
+				space = settings.newSpace;
+				// (the engine is told too: the same canvas, nothing drawn yet)
+				canvas?.assignColourSpace(space);
+			}
 			const { newWidth: width, newHeight: height } = settings;
 			if (width !== canvasSize.width || height !== canvasSize.height) {
 				status = null;

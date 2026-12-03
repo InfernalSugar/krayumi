@@ -1077,8 +1077,9 @@ enum Edit {
         /// (the app swaps them in the store; here, the copies the engine holds).
         swaps: Vec<(u32, u32)>,
         /// a change of colour space (the same size, every colour converted), not of size:
-        /// the space it goes to
-        colours: Option<colour::Space>,
+        /// the space it goes from and to (each way its own, so a space said in between with
+        /// [`Painter::set_space`] doesn't confuse undo)
+        colours: Option<(colour::Space, colour::Space)>,
     },
     /// Swap entries of a drawing's base (the pixels under its editable strokes; see
     /// [`lines`]): `None` = the entry wasn't there.
@@ -2314,7 +2315,10 @@ impl Painter {
                     l.styled = None;
                 }
                 self.mark_all();
-                let colours = colours.map(|to| std::mem::replace(&mut self.space, to));
+                let colours = colours.map(|(from, to)| {
+                    self.space = to;
+                    (to, from)
+                });
                 Edit::Canvas {
                     width: ow,
                     height: oh,
@@ -3742,7 +3746,7 @@ impl Painter {
     /// (`crates/colour`'s matrix, on linear light as tiles hold it). Colours the new space
     /// can't hold are clipped. One undo step ("Colours"); masks and text are left as they are.
     pub fn convert_colours(&mut self, to: colour::Space) -> bool {
-        self.convert_colours_swapping(to, &[])
+        self.convert_colours_swapping(to, &[], &[])
     }
 
     /// The colour space the pixels are in.
@@ -3764,8 +3768,14 @@ impl Painter {
     /// [`Painter::convert_colours`] for an animation whose drawings live in the app's frame
     /// store: each pair in `swaps` is a drawing and the id its converted copy was made under
     /// ([`Painter::convert_drawing_into`]), swapped as [`Painter::resize_canvas_swapping`]
-    /// swaps them.
-    pub fn convert_colours_swapping(&mut self, to: colour::Space, swaps: &[(u32, u32)]) -> bool {
+    /// swaps them. Text layers `texts` get these descriptions (their colours converted by
+    /// the app) in the same step.
+    pub fn convert_colours_swapping(
+        &mut self,
+        to: colour::Space,
+        swaps: &[(u32, u32)],
+        texts: &[(u32, String)],
+    ) -> bool {
         let swapped: HashSet<u32> = swaps.iter().flat_map(|&(a, b)| [a, b]).collect();
         if swaps.iter().any(|&(a, b)| a == 0 || b == 0 || a == b)
             || swapped.len() != swaps.len() * 2
@@ -3798,15 +3808,21 @@ impl Painter {
                 )
             })
             .collect();
+        let known: HashSet<u32> = self.layers.iter().map(|l| l.id).collect();
+        let texts = texts
+            .iter()
+            .filter(|(id, _)| known.contains(id))
+            .cloned()
+            .collect();
         self.perform(Edit::Canvas {
             width: self.width,
             height: self.height,
             drawings,
             masks: Vec::new(),
-            texts: Vec::new(),
+            texts,
             bases,
             swaps: swaps.to_vec(),
-            colours: Some(to),
+            colours: Some((self.space, to)),
         });
         true
     }
@@ -8999,6 +9015,13 @@ mod tests {
         p.undo();
         assert_eq!(p.space(), Space::Srgb);
         assert_eq!(at(&mut p), before);
+        p.redo();
+        assert_eq!(p.space(), Space::DisplayP3);
+        // a space said in between (not a step) doesn't confuse undo and redo
+        p.set_space(Space::Srgb);
+        p.undo();
+        assert_eq!(p.space(), Space::Srgb);
+        p.set_space(Space::DisplayP3);
         p.redo();
         assert_eq!(p.space(), Space::DisplayP3);
         p.undo();

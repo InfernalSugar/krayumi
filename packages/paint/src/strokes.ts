@@ -186,12 +186,6 @@ export class StrokeLog {
 			: effect;
 	}
 
-	/**
-	 * Every stroke kept moved (and scaled) by `m` ([a, b, c, d, e, f]: x' = a·x + c·y + e,
-	 * y' = b·x + d·y + f), as the canvas size moves the drawing: replays draw them where
-	 * the drawing is now. The strokes are replaced, not changed, so the steps before keep
-	 * theirs. Returns the undo / redo to attach to the step that moved the pixels.
-	 */
 	/** Every stroke's colour through `f` (a change of colour space): a step to attach. */
 	recolourStep(f: (hex: string) => string) {
 		const was = this.#all;
@@ -204,6 +198,12 @@ export class StrokeLog {
 		return { undo: () => swap(now, was), redo: () => swap(was, now) };
 	}
 
+	/**
+	 * Every stroke kept moved (and scaled) by `m` ([a, b, c, d, e, f]: x' = a·x + c·y + e,
+	 * y' = b·x + d·y + f), as the canvas size moves the drawing: replays draw them where
+	 * the drawing is now. The strokes are replaced, not changed, so the steps before keep
+	 * theirs. Returns the undo / redo to attach to the step that moved the pixels.
+	 */
 	transformStep(m: [number, number, number, number, number, number]) {
 		const [a, b, c, d, e, f] = m;
 		const k = Math.sqrt(Math.abs(a * d - b * c)) || 1;
