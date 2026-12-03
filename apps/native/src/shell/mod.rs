@@ -11,6 +11,7 @@ pub mod bug_ui;
 pub mod canvas;
 pub mod colorize_ui;
 pub mod compose_ui;
+pub mod comps_ui;
 pub mod creator;
 pub mod dialog;
 pub mod dialogs;
@@ -192,6 +193,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     adjust_ui::build(f, r.canvas, s);
     actions_ui::build(f, r.canvas, s);
     motion_ui::build(f, r.canvas, s);
+    comps_ui::build(f, r.canvas, s);
     colorize_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
     if r.panel.w > 0.0 {

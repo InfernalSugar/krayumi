@@ -2742,6 +2742,7 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                     .get(i)
                     .is_some_and(|t| s.motion.contains_key(&t.layer));
                 items.push(("Motion keys…".into(), tick(keyed)));
+                items.push((COMPS_ITEM.into(), String::new()));
             } else {
                 items.push(("Change the adjustment…".into(), String::new()));
             }
@@ -2845,6 +2846,9 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
 const FILL_NEW: &str = "New fill layer…";
 const FILL_CHANGE: &str = "Change the fill…";
 
+/// The Layers menu's layer comps item.
+const COMPS_ITEM: &str = "Layer comps…";
+
 /// What a layer's or group's menu item does.
 fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &str) {
     use crate::shell::engine::frames::ops;
@@ -2905,6 +2909,7 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
                 s.dialogs.style.show(id, &name);
             }
         }
+        COMPS_ITEM => s.comps_ui = true,
         "Motion keys…" => {
             s.motion_ui = s.sheet.tracks.get(i).map(|t| t.layer);
         }
@@ -3623,6 +3628,42 @@ mod tests {
         }
         h.save("layer-style");
         assert!(h.s.dialogs.style.open);
+    }
+
+    /// The fill layer window draws, each kind; the layer menu offers it and layer comps.
+    #[test]
+    fn the_fill_window_and_comps_card_draw() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let items = menu_items(&h.s, LAYER_MENU, 0).unwrap().1;
+        assert!(items.iter().any(|(n, _)| n == FILL_NEW));
+        assert!(items.iter().any(|(n, _)| n == COMPS_ITEM));
+        let win = Rect::new(0.0, 0.0, W, H);
+        h.s.dialogs.fill.show(1, "Sky");
+        for kind in 0..3 {
+            h.s.dialogs.fill.set.kind = kind;
+            h.s.dialogs.fill.set.back = Some([1.0; 3]);
+            for _ in 0..2 {
+                let s = &mut h.s;
+                h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+            }
+        }
+        h.save("fill-layer");
+        assert!(h.s.dialogs.fill.open);
+        h.s.comps_ui = true;
+        h.s.comps.push(crate::shell::engine::comps::Comp {
+            name: "Day".into(),
+            ..Default::default()
+        });
+        for _ in 0..2 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| {
+                crate::shell::comps_ui::build(f, Rect::new(0.0, 0.0, W, H), s)
+            });
+        }
+        h.save("layer-comps");
+        assert!(h.s.comps_ui);
     }
 
     /// Settings › Pen and canvas draws (with the touch screen's settings).

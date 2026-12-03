@@ -1244,6 +1244,9 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             s.tooling.line_sel = None;
             super::frames::sync(e, s);
         }
+        n if n.starts_with("Comps: ") => {
+            crate::shell::engine::comps::act(e, s, n);
+        }
         n if n.starts_with("Lines: ") => {
             lines_tool::apply(e, s, n);
         }

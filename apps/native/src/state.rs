@@ -263,6 +263,10 @@ pub struct State {
     pub actions_ui: bool,
     /// the motion keys card, open on this layer (painter id)
     pub motion_ui: Option<u32>,
+    /// layer comps (`engine::comps`), the one last shown or kept, and their card open
+    pub comps: Vec<crate::shell::engine::comps::Comp>,
+    pub comp_on: Option<usize>,
+    pub comps_ui: bool,
     /// the ease new keys get
     pub motion_ease: String,
     /// what the canvas shows by stage (a view, never the document): "all", one of
@@ -512,6 +516,9 @@ impl State {
             colorize: Default::default(),
             motion: Default::default(),
             motion_ui: None,
+            comps: Vec::new(),
+            comp_on: None,
+            comps_ui: false,
             actions_rec: None,
             actions_ui: false,
             motion_ease: "inout".into(),

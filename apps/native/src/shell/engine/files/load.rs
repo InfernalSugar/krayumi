@@ -417,6 +417,11 @@ pub fn open_bytes(
         .filter_map(|(f, st)| Some((*painter_of.get(&f.parse::<u32>().ok()?)?, st.clone())))
         .filter(|(_, st)| ppstudio::STAGES.contains(&st.as_str()))
         .collect();
+    // layer comps, by the painter's ids
+    s.comps = crate::shell::engine::comps::from_json(m.extra.get("layerComps"), |f| {
+        painter_of.get(&f).copied()
+    });
+    s.comp_on = None;
     // keyframes, by the painter's ids
     s.motion = m
         .timeline

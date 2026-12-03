@@ -2337,3 +2337,78 @@ fn cancelling_a_fill_puts_it_back() {
     let l = e.painter.layers().iter().find(|l| l.id == id).unwrap();
     assert!(l.props.fill.is_empty());
 }
+
+/// Layer comps: kept, shown as one undo step, saved and opened again by the file's ids.
+#[test]
+fn layer_comps_show_as_one_step_and_are_saved() {
+    use crate::shell::engine::comps;
+    let d = dir("layer-comps");
+    let (mut e, mut s) = engine();
+    assert!(s.layers.len() >= 2);
+    let ids: Vec<u32> = s.sheet.tracks.iter().map(|t| t.layer).collect();
+    e.apply(&mut s, &Action::Other(crate::shell::comps_ui::ADD.into()));
+    assert_eq!(s.comps.len(), 1);
+    assert_eq!(s.comps[0].name, "Comp 1");
+    // another look: the top layer hidden, the next at half and multiply
+    let mut p = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == ids[0])
+        .unwrap()
+        .props
+        .clone();
+    p.visible = false;
+    e.painter.set_layer_props(ids[0], p, true);
+    let mut p = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == ids[1])
+        .unwrap()
+        .props
+        .clone();
+    p.opacity = 0.5;
+    p.blend = brush::Blend::Multiply;
+    e.painter.set_layer_props(ids[1], p, true);
+    crate::shell::engine::frames::sync(&mut e, &mut s);
+    e.apply(&mut s, &Action::Other(crate::shell::comps_ui::ADD.into()));
+    s.comps[1].name = "Night".into();
+    // back to the first: both layers at once, one undo step
+    e.apply(
+        &mut s,
+        &Action::Other(format!("{}0", crate::shell::comps_ui::APPLY)),
+    );
+    let props = |e: &Engine, id: u32| {
+        e.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == id)
+            .unwrap()
+            .props
+            .clone()
+    };
+    assert!(props(&e, ids[0]).visible);
+    assert_eq!(props(&e, ids[1]).blend, brush::Blend::Normal);
+    assert!(s.layers[0].visible, "the panel follows");
+    assert!(e.painter.undo());
+    assert!(!props(&e, ids[0]).visible);
+    assert_eq!(props(&e, ids[1]).opacity, 0.5);
+    // saved and opened
+    let out = d.join("comps.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    assert_eq!(s2.comps.len(), 2);
+    assert_eq!(s2.comps[1].name, "Night");
+    comps::apply(&mut e2, &mut s2, 0);
+    assert!(e2.painter.layers().iter().all(|l| l.props.visible));
+    comps::apply(&mut e2, &mut s2, 1);
+    assert!(e2.painter.layers().iter().any(|l| !l.props.visible));
+    assert!(
+        e2.painter
+            .layers()
+            .iter()
+            .any(|l| l.props.blend == brush::Blend::Multiply && l.props.opacity == 0.5)
+    );
+}
