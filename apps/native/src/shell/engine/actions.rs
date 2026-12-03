@@ -150,10 +150,8 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         return true;
     }
     if let Some(i) = at(PLAY) {
-        if let Some(a) = s.settings.actions.get(i).cloned()
-            && play(e, &a.steps) > 0
-        {
-            e.frames.undo.join = true;
+        if let Some(a) = s.settings.actions.get(i).cloned() {
+            play(e, &a.steps);
         }
         return true;
     }
