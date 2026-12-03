@@ -65,7 +65,7 @@ describe('opening a Photoshop file', () => {
 
 describe('Krita files', () => {
 	it('read the app’s answer: the header, then each layer’s pixels', async () => {
-		const { readLayeredAnswer, isKra, psdStem } = await import('./psd-open');
+		const { readLayeredAnswer, readCommand, psdStem } = await import('./psd-open');
 		const head = JSON.stringify({
 			width: 2,
 			height: 1,
@@ -88,8 +88,11 @@ describe('Krita files', () => {
 		]);
 		expect(r.layers[1]).toMatchObject({ blend: 'multiply', visible: false, group: 1 });
 		expect(r.notes).toEqual(['n']);
-		expect(isKra('Sketch.KRA')).toBe(true);
+		expect(readCommand('Sketch.KRA')).toBe('read_kra');
+		expect(readCommand('Hero.procreate')).toBe('read_procreate');
+		expect(readCommand('Hero.psb')).toBe('read_psd');
 		expect(psdStem('Sketch.kra')).toBe('Sketch');
+		expect(psdStem('Hero.Procreate')).toBe('Hero');
 	});
 
 	it('read a layer’s mask after its pixels, and refuse an answer cut short', async () => {

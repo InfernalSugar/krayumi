@@ -4469,7 +4469,7 @@ test('open a Photoshop file: its layers, groups and masks become a new project',
 	await stubTauri(page);
 	await ready(page);
 	await page.getByRole('button', { name: 'File', exact: true }).click();
-	await page.getByRole('button', { name: /^Open a Photoshop or Krita file…/ }).click();
+	await page.getByRole('button', { name: /^Open a Photoshop, Krita or Procreate file…/ }).click();
 	await page.getByLabel('Photoshop file').setInputFiles({
 		name: 'Hero sheet.psd',
 		mimeType: 'image/vnd.adobe.photoshop',
@@ -4495,7 +4495,7 @@ test('open a Photoshop file: its layers, groups and masks become a new project',
 
 	// a file it can't read (multichannel): refused, saying why
 	await page.getByRole('button', { name: 'File', exact: true }).click();
-	await page.getByRole('button', { name: /^Open a Photoshop or Krita file…/ }).click();
+	await page.getByRole('button', { name: /^Open a Photoshop, Krita or Procreate file…/ }).click();
 	const multi = Buffer.from(psd);
 	multi[25] = 7; // colour mode: multichannel
 	await page.getByLabel('Photoshop file').setInputFiles({

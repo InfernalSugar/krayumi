@@ -82,7 +82,7 @@
 	import { page } from '$app/state';
 	import VersionsMenu from '#lib/VersionsMenu.svelte';
 	import XSheet from '#lib/XSheet.svelte';
-	import { isKra, psdStem, psdToDoc, readLayeredAnswer, tooBig } from '#lib/psd-open.js';
+	import { psdStem, psdToDoc, readCommand, readLayeredAnswer, tooBig } from '#lib/psd-open.js';
 	import ReferencePanel from '#lib/ReferencePanel.svelte';
 	import RefSplit from '#lib/RefSplit.svelte';
 	import {
@@ -3371,9 +3371,7 @@
 			const bytes = new Uint8Array(await file.arrayBuffer());
 			// (read by the app's Rust side, as the native app reads them)
 			const { invoke } = await import('@tauri-apps/api/core');
-			const r = readLayeredAnswer(
-				await invoke<ArrayBuffer>(isKra(file.name) ? 'read_kra' : 'read_psd', bytes)
-			);
+			const r = readLayeredAnswer(await invoke<ArrayBuffer>(readCommand(file.name), bytes));
 			const big = tooBig(r.width, r.height);
 			if (big) throw new Error(big);
 			load(psdToDoc(r, settings.newFps), { path: null, unsaved: true, name: psdStem(file.name) });
@@ -4768,8 +4766,8 @@
 								psdInput?.click();
 							}}
 						>
-							<b>Open a Photoshop or Krita file…</b><span>
-								Its layers, groups and masks (.psd, .psb, .kra)
+							<b>Open a Photoshop, Krita or Procreate file…</b><span>
+								Its layers, groups and masks (.psd, .psb, .kra, .procreate)
 							</span>
 						</button>
 						<button
@@ -4907,7 +4905,7 @@
 				<input
 					bind:this={psdInput}
 					type="file"
-					accept=".psd,.psb,.kra,image/vnd.adobe.photoshop"
+					accept=".psd,.psb,.kra,.procreate,image/vnd.adobe.photoshop"
 					hidden
 					aria-label="Photoshop file"
 					onchange={(e) => {

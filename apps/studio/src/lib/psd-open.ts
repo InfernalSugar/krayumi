@@ -1,5 +1,5 @@
 /**
- * A Photoshop or Krita file as a new project: its layers, groups and size (the app's Rust
+ * A Photoshop, Krita or Procreate file as a new project: its layers, groups and size (the app's Rust
  * side reads it: `readLayeredAnswer`).
  * The project starts unsaved, named after the file; saving makes a .ppstudio.
  */
@@ -66,11 +66,12 @@ export function psdToDoc(r: OpenedFile, fps: number): ProjectDoc {
 }
 
 /** The project's name from the file's ("Hero.psd" → "Hero"). */
-export const psdStem = (file: string) => file.replace(/\.(psd|psb|kra)$/i, '') || 'Untitled';
+export const psdStem = (file: string) =>
+	file.replace(/\.(psd|psb|kra|procreate)$/i, '') || 'Untitled';
 
 /**
- * A Photoshop or Krita file's layers, read by the app's Rust side (the `read_psd` and
- * `read_kra` commands' answer: a JSON header's length, the header, then each layer's
+ * A Photoshop, Krita or Procreate file's layers, read by the app's Rust side (the
+ * `read_psd`, `read_kra` and `read_procreate` commands' answer: a JSON header's length, the header, then each layer's
  * pixels, each followed by its mask when the header says it has one).
  */
 export function readLayeredAnswer(buf: ArrayBuffer): OpenedFile {
@@ -100,5 +101,6 @@ export function readLayeredAnswer(buf: ArrayBuffer): OpenedFile {
 	return { ...head, layers };
 }
 
-/** Whether a file is a Krita document. */
-export const isKra = (name: string) => /\.kra$/i.test(name);
+/** The app's command that reads a file (by its name): Krita, Procreate, else Photoshop. */
+export const readCommand = (name: string) =>
+	/\.kra$/i.test(name) ? 'read_kra' : /\.procreate$/i.test(name) ? 'read_procreate' : 'read_psd';

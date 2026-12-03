@@ -353,7 +353,7 @@ fn read_tiles(
 }
 
 /// A PNG (as `mergedimage.png`) as RGBA.
-fn png_rgba(bytes: &[u8]) -> R<(u32, u32, Vec<u8>)> {
+pub(crate) fn png_rgba(bytes: &[u8]) -> R<(u32, u32, Vec<u8>)> {
     let mut dec = png::Decoder::new(Cursor::new(bytes));
     dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut r = dec.read_info().map_err(|e| e.to_string())?;
