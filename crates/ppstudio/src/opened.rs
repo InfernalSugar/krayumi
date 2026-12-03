@@ -13,8 +13,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Seek, Write};
 
 use super::{
-    Error, MASK_TILE, Manifest, PALETTE_COLOURS_MAX, PALETTE_NAME_MAX, PALETTES_MAX, Project,
-    RGBA_TILE, Result, STAGES, TIMELAPSE_MAX, VERSION, audio_name_ok, is_hex_colour, lines_name_ok,
+    Error, Manifest, PALETTE_COLOURS_MAX, PALETTE_NAME_MAX, PALETTES_MAX, Project, RGBA_TILE,
+    RGBA16_TILE, Result, STAGES, TIMELAPSE_MAX, VERSION, audio_name_ok, is_hex_colour,
+    lines_name_ok,
 };
 
 /// The name a tile is stored under: its bytes' hash (as [`Project::put_drawing`] names
@@ -61,11 +62,11 @@ impl<R: Read + Seek> Tiles<R> {
             }
         };
         let mut v = Vec::new();
-        f.take(RGBA_TILE as u64 + 1024).read_to_end(&mut v)?;
+        f.take(RGBA16_TILE as u64 + 1024).read_to_end(&mut v)?;
         Ok((deflated, v))
     }
 
-    /// A tile's bytes: RGBA (16 384) or a mask's grey (4 096).
+    /// A tile's bytes: RGBA8 (16 384), RGBA16 (32 768) or a mask's grey (4 096).
     pub fn tile(&mut self, hash: &str) -> Result<Vec<u8>> {
         let i = *self
             .names
@@ -73,8 +74,8 @@ impl<R: Read + Seek> Tiles<R> {
             .ok_or_else(|| Error::Invalid(format!("missing tile {hash}")))?;
         let f = self.zip.by_index(i)?;
         let mut v = Vec::with_capacity(RGBA_TILE);
-        f.take(RGBA_TILE as u64 + 1).read_to_end(&mut v)?;
-        if v.len() != RGBA_TILE && v.len() != MASK_TILE {
+        f.take(RGBA16_TILE as u64 + 1).read_to_end(&mut v)?;
+        if !super::tile_size_ok(v.len()) {
             return Err(Error::Invalid(format!("tile {hash} has the wrong size")));
         }
         Ok(v)
@@ -263,10 +264,10 @@ impl<R: Read + Seek> Opened<R> {
         Ok(v)
     }
 
-    /// A tile's bytes: RGBA (16 384) or a mask's grey (4 096).
+    /// A tile's bytes: RGBA8 (16 384), RGBA16 (32 768) or a mask's grey (4 096).
     pub fn tile(&mut self, hash: &str) -> Result<Vec<u8>> {
-        let v = self.entry(&format!("tiles/{hash}"), RGBA_TILE)?;
-        if v.len() != RGBA_TILE && v.len() != MASK_TILE {
+        let v = self.entry(&format!("tiles/{hash}"), RGBA16_TILE)?;
+        if !super::tile_size_ok(v.len()) {
             return Err(Error::Invalid(format!("tile {hash} has the wrong size")));
         }
         Ok(v)
@@ -317,7 +318,7 @@ impl Project {
             }};
         }
         z.start_file("manifest.json", deflate)?;
-        z.write_all(&serde_json::to_vec_pretty(&self.manifest)?)?;
+        z.write_all(&serde_json::to_vec_pretty(&self.manifest.for_file())?)?;
         match from.as_deref_mut() {
             Some(f) if self.strokes.is_empty() && f.has("strokes.json") => {
                 f.copy("strokes.json", &mut z)?
