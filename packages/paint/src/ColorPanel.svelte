@@ -73,7 +73,44 @@
 	import { hueStrip, swatch } from './display-space.svelte';
 	import { harmony, HARMONIES, type Harmony } from './harmony';
 
-	let { color = $bindable(), onclose }: { color: string; onclose: () => void } = $props();
+	let {
+		color = $bindable(),
+		onclose,
+		inks,
+		inksFor = ''
+	}: {
+		color: string;
+		onclose: () => void;
+		/**
+		 * the printer's inks for a colour (cyan, magenta, yellow, black, 0–100 %) and the
+		 * paper's name; none: no print readout (the website)
+		 */
+		inks?: (hex: string) => Promise<{ cmyk: number[]; paper: string } | null>;
+		/** what the inks depend on besides the colour (the paper, the space): asked again when it changes */
+		inksFor?: string;
+	} = $props();
+
+	// the current colour as a printer would mix it (asked again as it changes)
+	let printed = $state<{ cmyk: number[]; paper: string } | null>(null);
+	$effect(() => {
+		const c = color;
+		void inksFor;
+		if (!inks) return;
+		let gone = false;
+		const t = setTimeout(() => {
+			inks(c)
+				.then((r) => {
+					if (!gone) printed = r;
+				})
+				.catch(() => {
+					if (!gone) printed = null;
+				});
+		}, 60);
+		return () => {
+			gone = true;
+			clearTimeout(t);
+		};
+	});
 
 	let hsv = $state(hexToHsv(color));
 	let harmonyKind = $state<Harmony>('complementary');
@@ -141,6 +178,14 @@
 		</label>
 		<button type="button" class="close" onclick={onclose}>Done</button>
 	</div>
+	{#if printed}
+		<p class="inks" data-testid="inks" title="Printed on {printed.paper}">
+			{#each ['C', 'M', 'Y', 'K'] as ink, i (ink)}
+				<span><b>{ink}</b> {printed.cmyk[i]}%</span>
+			{/each}
+			<small>{printed.paper}</small>
+		</p>
+	{/if}
 
 	<div
 		class="sv"
@@ -234,6 +279,19 @@
 {/snippet}
 
 <style>
+	.inks {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 10px;
+		align-items: baseline;
+		margin: 0 0 8px;
+		font-size: 12px;
+		font-variant-numeric: tabular-nums;
+	}
+	.inks small {
+		opacity: 0.6;
+		flex-basis: 100%;
+	}
 	.panel {
 		display: flex;
 		flex-direction: column;

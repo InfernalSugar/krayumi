@@ -237,3 +237,19 @@ test('print preview, gamut warning, and a TIFF for print', async ({ page }) => {
 		print: { press: 'gracol', profile: null, relative: false }
 	});
 });
+
+test('the colour panel shows the colour’s printer inks for the export’s paper', async ({
+	page
+}) => {
+	await stubTauri(page);
+	await page.setViewportSize({ width: 1440, height: 960 });
+	await page.goto('/studio?new=640x360');
+	await expect(canvas(page)).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
+	await page.getByRole('tab', { name: 'Colour', exact: true }).click();
+	const inks = page.getByTestId('inks');
+	await expect(inks).toContainText('M 92%');
+	await expect(inks).toContainText('Y 85%');
+	await expect(inks).toContainText('FOGRA39');
+	const asked = (await calls(page)).filter((c) => c.cmd === 'print_inks').at(-1)!;
+	expect(JSON.parse(asked.json!)).toMatchObject({ space: 'srgb', press: 'fogra39' });
+});

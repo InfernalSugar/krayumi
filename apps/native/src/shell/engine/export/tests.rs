@@ -1316,3 +1316,34 @@ fn jpeg_pictures_and_a_pdf_of_pages() {
         .unwrap();
     assert!((1..=4).contains(&pages), "{pages} pages");
 }
+
+/// For print: a PDF in a press's CMYK, saying which press it's for.
+#[test]
+fn a_pdf_for_print_is_cmyk_for_the_press() {
+    let (mut e, mut s) = demo();
+    let d = tmp("print-pdf");
+    s.sheet.loop_range = Some((4, 5));
+    s.export.loop_only = true;
+    s.export.size = 1;
+    s.export.format = Format::Pdf;
+    s.export.print = true;
+    s.export.press = 1;
+    start(&mut e, &mut s, d.join("walk.pdf"));
+    run_out(&mut e, &mut s, Duration::from_secs(60));
+    let Status::Done(pdf) = &s.export.status else {
+        panic!("{:?}", s.export.status)
+    };
+    let text = String::from_utf8_lossy(&std::fs::read(pdf).unwrap()).into_owned();
+    assert!(text.contains("/S /GTS_PDFX"), "an output intent");
+    assert!(text.contains("/N 4 /Alternate /DeviceCMYK"));
+    assert!(!text.contains("/DeviceRGB "));
+    // (not for print: RGB, as before)
+    s.export.print = false;
+    assert!(s.export.print_spec().is_none());
+    s.export.print = true;
+    s.export.format = Format::Jpeg;
+    assert!(
+        s.export.print_spec().is_none(),
+        "only TIFF and PDF are for print"
+    );
+}
