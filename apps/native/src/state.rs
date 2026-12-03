@@ -253,6 +253,9 @@ pub struct State {
     pub colorize: std::collections::BTreeMap<u32, ColorizeMask>,
     /// keyframed properties: layer (painter id) → its keys, by frame (`engine::motion`)
     pub motion: std::collections::BTreeMap<u32, Vec<ppstudio::MotionKey>>,
+    /// actions: the steps being recorded (None: not recording), and the card open
+    pub actions_rec: Option<Vec<crate::shell::engine::actions::Step>>,
+    pub actions_ui: bool,
     /// the motion keys card, open on this layer (painter id)
     pub motion_ui: Option<u32>,
     /// the ease new keys get
@@ -502,6 +505,8 @@ impl State {
             colorize: Default::default(),
             motion: Default::default(),
             motion_ui: None,
+            actions_rec: None,
+            actions_ui: false,
             motion_ease: "inout".into(),
             stage_view: "all".into(),
             view_custom: Vec::new(),

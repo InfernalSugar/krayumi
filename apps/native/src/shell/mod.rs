@@ -4,6 +4,7 @@
 //! Each piece lives in its own file and has one job: draw itself in its region from the
 //! [`State`], change the state, and push [`crate::state::Action`]s.
 
+pub mod actions_ui;
 pub mod adjust_ui;
 pub mod brushes_ui;
 pub mod canvas;
@@ -186,6 +187,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     canvas::overlays(f, r.canvas, s);
     shift_ui::build(f, r.canvas, s);
     adjust_ui::build(f, r.canvas, s);
+    actions_ui::build(f, r.canvas, s);
     motion_ui::build(f, r.canvas, s);
     colorize_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);

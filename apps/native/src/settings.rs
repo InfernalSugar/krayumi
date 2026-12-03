@@ -350,11 +350,14 @@ pub struct Settings {
     /// the quick ring's buttons (a right-click on the canvas), clockwise from the top
     /// ("colour", "brush-type", "undo", "redo", "more", "tool:Eraser", …)
     pub ring: Vec<String>,
+    /// recorded actions (filters and adjustments played back: `engine::actions`)
+    pub actions: Vec<crate::shell::engine::actions::SavedAction>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            actions: Vec::new(),
             theme: Theme::Light,
             ui_scale: 1.0,
             left_handed: false,

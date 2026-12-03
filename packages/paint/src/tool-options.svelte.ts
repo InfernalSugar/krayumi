@@ -17,6 +17,7 @@ import {
 import { smoothTool, type SmoothTool } from './stabilizer';
 import { NO_SPEC, parseSpec, specName, type AdjustSpec } from './tone';
 import { dragFilter, pickFilter, type FilterSpec } from './filters';
+import { MAX_STEPS, type ActionStep } from './actions';
 import type { LiquifyMode } from './liquify';
 import { TextTool } from './text-tool.svelte';
 
@@ -358,9 +359,28 @@ export class ToolOptions {
 		this.previewAdjust();
 	}
 
+	/** an action being recorded: the steps so far (null: not recording) */
+	recording = $state<ActionStep[] | null>(null);
+
 	closeAdjust(keep: boolean) {
 		const canvas = this.host.canvas();
 		this.adjustOpen = false;
+		// (recording an action: a filter or adjustment kept on the pixels goes in it)
+		if (keep && !this.adjustLayer && this.recording && this.recording.length < MAX_STEPS)
+			this.recording.push(
+				this.adjustKind === 'filters'
+					? { kind: 'filter', filter: { ...this.filter } }
+					: {
+							kind: 'adjust',
+							adjust: {
+								...this.adjust,
+								recolour: this.recolour ? this.host.color() : null,
+								curves: this.tone.curves,
+								levels: this.tone.levels,
+								map: this.tone.map
+							}
+						}
+			);
 		if (this.adjustLayer) {
 			const id = this.adjustLayer;
 			this.adjustLayer = 0;
