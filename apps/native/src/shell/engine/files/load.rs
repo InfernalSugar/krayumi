@@ -253,6 +253,8 @@ pub fn open_bytes(
     let t = std::time::Instant::now();
     let mut painter = Painter::new(w, h);
     painter.reserve_drawings(next);
+    // (its numbers are the file's colour space's)
+    painter.set_space(m.canvas.space);
     times.painter_ms = t.elapsed().as_secs_f64() * 1e3;
 
     // ---- the state: layers top first, their tracks, the rest ----

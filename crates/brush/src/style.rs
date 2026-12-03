@@ -575,6 +575,26 @@ pub const NUMBERS_OUTER: usize = 21;
 const TS: i64 = TILE_SIZE as i64;
 
 impl LayerStyle {
+    /// Every colour the style holds through `f` (sRGB-curve 0–1 numbers: a change of
+    /// colour space).
+    pub fn map_colours(&mut self, f: impl Fn([f32; 3]) -> [f32; 3]) {
+        let i = &mut self.inner;
+        for c in [
+            &mut self.stroke.colour,
+            &mut self.shadow.colour,
+            &mut self.glow.colour,
+            &mut i.shadow.colour,
+            &mut i.glow.colour,
+            &mut i.satin.colour,
+            &mut i.colour.colour,
+            &mut i.gradient.from,
+            &mut i.gradient.to,
+            &mut i.pattern.colour,
+        ] {
+            *c = f(*c);
+        }
+    }
+
     /// Any effect on.
     pub fn any(&self) -> bool {
         self.stroke.on

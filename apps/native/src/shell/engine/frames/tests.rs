@@ -1345,3 +1345,61 @@ fn shift_and_trace_moves_the_onion_skin_until_the_frame_changes() {
     tick(&mut e, &mut s, Instant::now());
     assert!(!s.shift.on());
 }
+
+#[test]
+fn colours_convert_every_frame_the_colour_and_undo_in_one_step() {
+    use crate::shell::engine::colours;
+    use krayumi_export::Space;
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    // red strokes on two frames (one put away in the store)
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    stroke(&mut e, &mut s, 30.0);
+    go(&mut e, &mut s, 6);
+    stroke(&mut e, &mut s, 90.0);
+    go(&mut e, &mut s, 0);
+    settle(&mut e, &mut s);
+    // the layer's own pixels (straight colour, no paper)
+    let layer = e.painter.active_layer();
+    let own = |e: &mut Engine, s: &State| {
+        picture(e, s);
+        e.painter.layer_rgba(layer)
+    };
+    // the most solid pixel of a frame (its index and colour)
+    let reddest = |px: &[u8]| {
+        px.chunks(4)
+            .enumerate()
+            .max_by_key(|(_, p)| p[3])
+            .map(|(i, p)| (i, [p[0], p[1], p[2]]))
+            .unwrap()
+    };
+    let (i0, before0) = reddest(&own(&mut e, &s));
+    assert!(before0[0] as i32 - before0[1] as i32 > 100, "{before0:?}");
+    go(&mut e, &mut s, 6);
+    let (i6, before6) = reddest(&own(&mut e, &s));
+    go(&mut e, &mut s, 0);
+
+    e.apply(&mut s, &Action::Other(colours::TO_P3.into()));
+    assert_eq!(e.space(), Space::DisplayP3, "{}", s.project.note);
+    let to_p3 = colour::Converter::new(Space::Srgb, Space::DisplayP3);
+    let near = |a: [u8; 3], b: [u8; 3]| (0..3).all(|k| a[k].abs_diff(b[k]) <= 2);
+    let now0 = own(&mut e, &s)[i0 * 4..i0 * 4 + 3].try_into().unwrap();
+    assert!(near(now0, to_p3.rgb8(before0)), "{now0:?}");
+    go(&mut e, &mut s, 6);
+    let now6 = own(&mut e, &s)[i6 * 4..i6 * 4 + 3].try_into().unwrap();
+    assert!(near(now6, to_p3.rgb8(before6)), "frame 7 too: {now6:?}");
+    // the current colour, as P3's numbers for the same red
+    assert!((s.colour[0] - 0.9175).abs() < 0.01 && (s.colour[1] - 0.2003).abs() < 0.01);
+    // one undo: sRGB and every frame as it was
+    go(&mut e, &mut s, 0);
+    assert!(e.apply(&mut s, &Action::Undo));
+    e.tick(&mut s, Instant::now());
+    assert_eq!(e.space(), Space::Srgb);
+    let back0: [u8; 3] = own(&mut e, &s)[i0 * 4..i0 * 4 + 3].try_into().unwrap();
+    assert!(near(back0, before0), "{back0:?}");
+    // reading the numbers as P3 changes no pixel
+    e.apply(&mut s, &Action::Other(colours::READ_AS_OTHER.into()));
+    assert_eq!(e.space(), Space::DisplayP3);
+    let same: [u8; 3] = own(&mut e, &s)[i0 * 4..i0 * 4 + 3].try_into().unwrap();
+    assert_eq!(same, back0);
+}

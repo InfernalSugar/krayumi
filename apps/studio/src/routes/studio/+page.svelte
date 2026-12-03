@@ -14,6 +14,7 @@
 		type ColourSpace
 	} from '@krayumi/paint/colour-space';
 	import ColourSpaceDialog from '#lib/ColourSpaceDialog.svelte';
+	import { parseSpec } from '@krayumi/paint/tone';
 	import { display } from '@krayumi/paint/display-space.svelte.js';
 	import ToolRail, { ALL_TOOLS, type ToolId } from '@krayumi/paint/ToolRail.svelte';
 	import ToolOptionsBar from '@krayumi/paint/ToolOptionsBar.svelte';
@@ -2624,6 +2625,15 @@
 				await cache.hold(held);
 				if (!convert()) throw new Error(busyCanvas);
 				changed = [...new Set([...held, ...c.canvasStepDrawings(false)])];
+			}
+			// adjustment layers' gradient maps, joined to the step (only ones that changed)
+			for (const l of status?.layers ?? []) {
+				if (!l.adjust) continue;
+				const spec = parseSpec(l.adjust);
+				if (!spec.map) continue;
+				const map = recolourJson(spec.map, hex);
+				if (JSON.stringify(map) === JSON.stringify(spec.map)) continue;
+				if (c.setAdjustment(l.id, { ...spec, map })) c.joinLastSteps();
 			}
 			// layer styles' colours, joined to the step (only a style that really changed)
 			for (const l of status?.layers ?? []) {

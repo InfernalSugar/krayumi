@@ -3865,6 +3865,15 @@
 		if (paint) changed(paint.adjustmentCommit(), undefined, 'Adjustment layer');
 	}
 
+	/** Set an adjustment layer's settings as one undo step; false if nothing changed. */
+	export function setAdjustment(id: number, spec: AdjustSpec): boolean {
+		if (!paint) return false;
+		adjustmentPreview(id, spec);
+		const recorded = paint.adjustmentCommit();
+		changed(recorded, undefined, 'Adjustment layer');
+		return recorded;
+	}
+
 	/**
 	 * A new canvas size, keeping the drawing (one undo step): moved by (dx, dy)
 	 * canvas px (a crop, or more room), or with `scale` resized to fit. The page
