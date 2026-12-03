@@ -181,6 +181,13 @@ fn height(f: &mut Frame, s: &State) -> f32 {
             if matches!(x.format, Format::Gif | Format::Apng) {
                 v.push(26.0);
             }
+            // for print: the switch, and when on the paper's tabs and the exact-colours switch
+            if matches!(x.format, Format::Tiff | Format::Pdf) {
+                v.push(26.0);
+                if x.print {
+                    v.extend([44.0, 26.0]);
+                }
+            }
             if note(x).is_some() {
                 v.push(sm);
             }
@@ -622,6 +629,10 @@ mod tests {
             }
             cases.push((name, s));
         }
+        let mut s = base();
+        s.export.format = Format::Tiff;
+        s.export.print = true;
+        cases.push(("tiff for print", s));
         let mut s = base();
         s.export.format = Format::Webm;
         s.export.transparent = true;
