@@ -1238,7 +1238,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         "Layer: to pixels" => {
             text_commit(e, s);
             let id = e.painter.active_layer();
-            if !e.painter.rasterize_text(id) {
+            if !e.painter.rasterize_text(id) && !e.painter.rasterize_fill(id) {
                 e.painter.rasterize_lines(id);
             }
             s.tooling.line_sel = None;

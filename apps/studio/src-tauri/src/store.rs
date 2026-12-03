@@ -476,6 +476,7 @@ mod tests {
                     style: None,
                     text: None,
                     lines: false,
+                    fill: None,
                 },
                 rgba: [0, rgba.len()],
                 mask: None,

@@ -1857,6 +1857,7 @@ fn layer_props(
         style: brush::style::LayerStyle::from_numbers(style).unwrap_or_default(),
         text: String::new(),
         lines: false,
+        fill: String::new(),
     }
 }
 

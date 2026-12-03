@@ -16,6 +16,7 @@ pub mod dialog;
 pub mod dialogs;
 pub mod engine;
 pub mod export_ui;
+pub mod fill_ui;
 pub mod film_ui;
 pub mod header;
 pub mod history_ui;

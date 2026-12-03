@@ -419,6 +419,9 @@ pub struct LayerProps {
     /// them (see [`crate::Painter::lines_begin`]). Painting on it any other way clears
     /// it (rasterizes the lines), as for text.
     pub lines: bool,
+    /// a fill layer: the app's description of its fill (see [`crate::fill`]), kept as
+    /// given; empty for other layers. Painting on its colour clears it, as for text.
+    pub fill: String,
 }
 
 impl LayerProps {
@@ -437,6 +440,7 @@ impl LayerProps {
             style: Default::default(),
             text: String::new(),
             lines: false,
+            fill: String::new(),
         }
     }
 }

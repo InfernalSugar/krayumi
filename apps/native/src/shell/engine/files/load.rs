@@ -774,6 +774,9 @@ fn restore_layers<R: Read + Seek + Clone>(
         if l.lines {
             e.painter.set_lines_silent(t.layer, true);
         }
+        if let Some(fill) = &l.fill {
+            e.painter.set_fill_silent(t.layer, fill);
+        }
     }
     // groups, bottom first
     let mut made: HashMap<u32, u32> = HashMap::new();
