@@ -11,6 +11,8 @@ serde = { version = "1", features = ["derive"] }
 png = "0.18"
 gif = "0.14"
 miniz_oxide = "0.8"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+image-webp = "0.2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

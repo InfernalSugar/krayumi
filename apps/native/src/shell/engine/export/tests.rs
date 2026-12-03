@@ -1279,3 +1279,40 @@ fn apng_gif_once_and_transparent_videos() {
     }
     let _ = std::fs::remove_dir_all(d);
 }
+
+/// JPEG pictures and a PDF of the demo: numbered JPEGs a frame; one PDF, a page a frame.
+#[test]
+fn jpeg_pictures_and_a_pdf_of_pages() {
+    let (mut e, mut s) = demo();
+    let d = tmp("jpeg-pdf");
+    s.sheet.loop_range = Some((4, 7));
+    s.export.loop_only = true;
+    s.export.size = 1;
+    s.export.format = Format::Jpeg;
+    start(&mut e, &mut s, d.join("walk.jpg"));
+    run_out(&mut e, &mut s, Duration::from_secs(60));
+    let Status::Done(first) = &s.export.status else {
+        panic!("{:?}", s.export.status)
+    };
+    assert!(first.ends_with("walk_0001.jpg"), "{first:?}");
+    let jpg = std::fs::read(first).unwrap();
+    assert_eq!(&jpg[..2], &[0xFF, 0xD8]);
+    assert!(d.join("walk_0004.jpg").exists());
+    e.apply(&mut s, &Action::Other(ops::CLOSE.into()));
+    s.export.format = Format::Pdf;
+    start(&mut e, &mut s, d.join("walk.pdf"));
+    run_out(&mut e, &mut s, Duration::from_secs(60));
+    let Status::Done(pdf) = &s.export.status else {
+        panic!("{:?}", s.export.status)
+    };
+    let bytes = std::fs::read(pdf).unwrap();
+    assert!(bytes.starts_with(b"%PDF-1.4"));
+    let text = String::from_utf8_lossy(&bytes);
+    let pages: usize = text
+        .split("/Count ")
+        .nth(1)
+        .and_then(|t| t.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap();
+    assert!((1..=4).contains(&pages), "{pages} pages");
+}

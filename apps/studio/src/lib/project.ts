@@ -413,7 +413,11 @@ const EXPORT_KINDS = {
 	apng: { name: 'Animated PNG', ext: 'png' },
 	'png-seq': { name: 'PNG sequence (numbered from this name)', ext: 'png' },
 	'psd-seq': { name: 'PSD per frame (numbered from this name)', ext: 'psd' },
-	layers: { name: 'PNG per layer (named from this name)', ext: 'png' }
+	layers: { name: 'PNG per layer (named from this name)', ext: 'png' },
+	jpeg: { name: 'JPEG sequence (numbered from this name)', ext: 'jpg' },
+	webp: { name: 'WebP sequence (numbered from this name)', ext: 'webp' },
+	tiff: { name: 'TIFF sequence (numbered from this name)', ext: 'tif' },
+	pdf: { name: 'PDF document (a page a drawing)', ext: 'pdf' }
 };
 
 export async function askExportPath(
