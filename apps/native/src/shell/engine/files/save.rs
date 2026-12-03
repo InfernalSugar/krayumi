@@ -222,7 +222,7 @@ pub fn project(
     m.canvas = ppstudio::Canvas {
         width: w,
         height: h,
-        space: base.canvas.space,
+        space: e.painter.space(),
     };
     m.timeline.fps = s.fps.clamp(1, 120);
 

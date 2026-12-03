@@ -18,6 +18,7 @@ krayumi-window = { path = "../../crates/window" }
 hokusai = { version = "0.3", default-features = false, features = ["myb-json"] }
 krayumi-ui = { path = "../../crates/ui" }
 krayumi-export = { path = "../../crates/export" }
+krayumi-colour = { path = "../../crates/colour" }
 # sound: decoding, playing in step with the picture, the export's mix
 krayumi-sound = { path = "../../crates/sound" }
 png = "0.18"

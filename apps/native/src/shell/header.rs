@@ -103,6 +103,9 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     ("Project settings…", ""),
     ("Canvas size…", ""),
     ("Crop to selection", ""),
+    ("Convert colours to Display P3", ""),
+    ("Convert colours to sRGB", ""),
+    ("Read the colours as the other space", ""),
     ("Settings…", "Ctrl+,"),
     ("About Krayumi", ""),
     ("", ""),
@@ -447,6 +450,9 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             "Crop to selection" => s.actions.push(Action::Other(
                 crate::shell::engine::canvas_size::CROP.into(),
             )),
+            crate::shell::engine::colours::TO_P3
+            | crate::shell::engine::colours::TO_SRGB
+            | crate::shell::engine::colours::READ_AS_OTHER => s.actions.push(Action::Other(item)),
             START_PAGE => s.home.show_from_studio(),
             "Actions…" => s.actions_ui = true,
             _ => s.actions.push(Action::File(item)),

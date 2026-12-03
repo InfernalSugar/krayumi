@@ -16,6 +16,7 @@ pub mod adjust;
 pub mod brushes;
 pub mod canvas_size;
 pub mod colorize;
+pub mod colours;
 pub mod export;
 pub mod files;
 pub mod film;
@@ -321,14 +322,10 @@ pub fn remember_colour(s: &mut State, c: [f32; 4]) {
 }
 
 impl Engine {
-    /// The project's colour space (the opened file's; new projects are sRGB).
+    /// The project's colour space (the painter's: the opened file's, or what Colours made
+    /// it; new projects are sRGB).
     pub fn space(&self) -> krayumi_export::Space {
-        self.files
-            .doc
-            .base
-            .as_ref()
-            .map(|m| m.canvas.space)
-            .unwrap_or_default()
+        self.painter.space()
     }
 
     pub fn new(width: u32, height: u32) -> Engine {
@@ -649,6 +646,7 @@ impl Engine {
                         || matches!(a, Action::Other(n) if crate::shell::palettes::apply(s, n))
                         || files::apply(self, s, a)
                         || matches!(a, Action::Other(n) if canvas_size::apply_action(self, s, n))
+                        || matches!(a, Action::Other(n) if colours::apply(self, s, n))
                         || export::apply(self, s, a)
                         || tools::apply(self, s, a)
                         || frames::apply(self, s, a)

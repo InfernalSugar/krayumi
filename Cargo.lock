@@ -2621,6 +2621,7 @@ dependencies = [
  "hokusai",
  "image",
  "krayumi-brush",
+ "krayumi-colour",
  "krayumi-export",
  "krayumi-gpu",
  "krayumi-packs",

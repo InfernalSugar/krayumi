@@ -15,6 +15,7 @@
 		type Proof
 	} from '@krayumi/paint/colour-space';
 	import ColourSpaceDialog from '#lib/ColourSpaceDialog.svelte';
+	import { parseSpec } from '@krayumi/paint/tone';
 	import { display } from '@krayumi/paint/display-space.svelte.js';
 	import ToolRail, { ALL_TOOLS, type ToolId } from '@krayumi/paint/ToolRail.svelte';
 	import ToolOptionsBar from '@krayumi/paint/ToolOptionsBar.svelte';
@@ -2562,6 +2563,17 @@
 
 	// ---- Image → Colours…: the project's colour space ----
 	let colourSpaceOpen = $state(false);
+	/** keeping the numbers: the brush colour's stay too */
+	let assigning = false;
+	/** The same numbers, read as `to`'s colours (the brush colour's kept too). */
+	function assignSpace(to: ColourSpace) {
+		assigning = true;
+		try {
+			canvas?.assignColourSpace(to);
+		} finally {
+			assigning = false;
+		}
+	}
 	/**
 	 * Change the colour space. Convert: every drawing of every frame (through the frame
 	 * store in the app, as a canvas size change goes), and the colours kept as numbers (the
@@ -2574,7 +2586,7 @@
 		const c = canvas;
 		const from = space;
 		if (how === 'assign') {
-			c.assignColourSpace(to);
+			assignSpace(to);
 			docVersion++;
 			note(`Colours: ${spaceName(to)} (the same numbers)`);
 			return;
@@ -2630,6 +2642,15 @@
 				if (!convert()) throw new Error(busyCanvas);
 				changed = [...new Set([...held, ...c.canvasStepDrawings(false)])];
 			}
+			// adjustment layers' gradient maps, joined to the step (only ones that changed)
+			for (const l of status?.layers ?? []) {
+				if (!l.adjust) continue;
+				const spec = parseSpec(l.adjust);
+				if (!spec.map) continue;
+				const map = recolourJson(spec.map, hex);
+				if (JSON.stringify(map) === JSON.stringify(spec.map)) continue;
+				if (c.setAdjustment(l.id, { ...spec, map })) c.joinLastSteps();
+			}
 			// layer styles' colours, joined to the step (only a style that really changed)
 			for (const l of status?.layers ?? []) {
 				if (!l.style) continue;
@@ -2637,7 +2658,6 @@
 				if (JSON.stringify(style) === JSON.stringify(l.style)) continue;
 				if (c.setLayer(l.id, { style })) c.joinLastSteps();
 			}
-			color = hex(color);
 			if (timeline.palettes?.length)
 				timeline.palettes = recolourJson($state.snapshot(timeline.palettes), hex);
 			[tlLabel, tlJoin] = ['Colours', true];
@@ -2834,7 +2854,7 @@
 			baseAll: (d) => c.baseAll(d),
 			colourSpace: () => space,
 			setColourSpace: (sp) => {
-				if (sp !== space) c.assignColourSpace(sp);
+				if (sp !== space) assignSpace(sp);
 			},
 			putBaseChanges: (d, bytes) => {
 				// (their change may be to the light table's drawings)
@@ -4334,7 +4354,7 @@
 			if (settings.newSpace !== space) {
 				space = settings.newSpace;
 				// (the engine is told too: the same canvas, nothing drawn yet)
-				canvas?.assignColourSpace(space);
+				assignSpace(space);
 			}
 			const { newWidth: width, newHeight: height } = settings;
 			if (width !== canvasSize.width || height !== canvasSize.height) {
@@ -5430,6 +5450,9 @@
 						holdToPick={settings.holdToPick}
 						{space}
 						oncolourspace={(sp) => {
+							// a Colours step, its undo or redo: the brush colour's numbers follow
+							// (keeping the numbers keeps them)
+							if (!assigning) color = convertHex(color, space, sp);
 							space = sp;
 							docVersion++;
 						}}
