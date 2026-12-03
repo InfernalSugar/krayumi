@@ -2049,4 +2049,12 @@ fn a_procreate_file_opens_with_its_layers() {
     let at = |x: usize, y: usize| &px[(y * 768 + x) * 4..(y * 768 + x) * 4 + 4];
     assert!(at(700, 60)[2] > 240 && at(700, 60)[3] == 255);
     assert_eq!(at(60, 450)[3], 0);
+    // a Display P3 canvas in Procreate: a P3 project here (shown converted, saved as P3)
+    assert_eq!(e.space(), krayumi_export::Space::DisplayP3);
+    let out = d.join("Shapes.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    assert_eq!(
+        Project::open(&out).unwrap().manifest.canvas.space,
+        krayumi_export::Space::DisplayP3
+    );
 }

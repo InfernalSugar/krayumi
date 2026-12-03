@@ -2565,6 +2565,7 @@ dependencies = [
  "krayumi-colour",
  "libc",
  "miniz_oxide 0.8.9",
+ "moxcms",
  "plist",
  "png",
  "serde",

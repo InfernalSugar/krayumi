@@ -44,6 +44,9 @@ pub struct ReadPsd {
     pub groups: Vec<ReadGroup>,
     /// what didn't come in as it was, in plain words
     pub notes: Vec<String>,
+    /// the colour space its pixels are in (a file with a Display P3 profile: P3; one in
+    /// another profile comes turned into sRGB: see [`crate::profile`])
+    pub space: crate::Space,
 }
 
 /// The largest side a file may have here (a canvas's).
@@ -727,6 +730,7 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
     let res_end = s.p + n;
     s.need(n)?;
     let mut profile_linear = false;
+    let mut profile: Option<Vec<u8>> = None;
     // the global light's angle (1037), for effects that follow it
     let mut global_angle = 120.0;
     while s.p + 12 <= res_end {
@@ -740,6 +744,7 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
         let data = s.bytes(len.min(res_end.saturating_sub(s.p)))?;
         if id == 1039 {
             profile_linear = is_linear(data);
+            profile = Some(data.to_vec());
         } else if id == 1037 && data.len() >= 4 {
             global_angle = i32::from_be_bytes([data[0], data[1], data[2], data[3]]) as f64;
         }
@@ -961,13 +966,19 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             style: None,
         });
     }
-    Ok(ReadPsd {
+    let mut r = ReadPsd {
         width,
         height,
         layers,
         groups,
         notes,
-    })
+        space: crate::Space::Srgb,
+    };
+    // (a light-linear profile's colours were turned into sRGB's as they were read)
+    if matches!(model, Model::Rgb) && !linear {
+        crate::profile::apply(&mut r, profile.as_deref());
+    }
+    Ok(r)
 }
 
 #[cfg(test)]

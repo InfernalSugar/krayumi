@@ -642,13 +642,20 @@ pub fn read_procreate(bytes: &[u8]) -> R<ReadPsd> {
     if layers.is_empty() {
         return Err("it has no layers this can read".into());
     }
-    Ok(ReadPsd {
+    let mut r = ReadPsd {
         width: w,
         height: h,
         layers,
         groups,
         notes,
-    })
+        space: crate::Space::Srgb,
+    };
+    // its colour profile (Procreate's canvases are sRGB or Display P3)
+    let icc = a
+        .get(&doc, "colorProfile")
+        .and_then(|p| a.data(a.deref(p), "SiColorProfileArchiveICCDataKey"));
+    crate::profile::apply(&mut r, icc);
+    Ok(r)
 }
 
 #[cfg(test)]
@@ -787,6 +794,23 @@ mod tests {
             .count();
         assert!(painted >= 2, "{painted}");
         assert!(r.notes.is_empty(), "{:?}", r.notes);
+    }
+
+    #[test]
+    fn a_display_p3_canvas_opens_as_p3() {
+        // (Procreate's own files: these two are Display P3 canvases, their profile in them)
+        assert_eq!(
+            fixture("mask-test.procreate").0.space,
+            crate::Space::DisplayP3
+        );
+        assert_eq!(
+            fixture("parse-reference.procreate").0.space,
+            crate::Space::DisplayP3
+        );
+        assert_eq!(
+            fixture("blend-reference.procreate").0.space,
+            crate::Space::DisplayP3
+        );
     }
 
     #[test]
