@@ -485,6 +485,11 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     // review: the Comment button (as Claude's artifacts: on, a click on the drawing leaves
     // a note right there), and pins for the notes on this frame where they were left
     if s.workspace == Workspace::Review {
+        // (comment mode's area first: the button and pins over it, interacted later, win)
+        let area = s
+            .panel
+            .commenting
+            .then(|| f.interact(id("canvas/comment-area"), card));
         comment_button(f, card, cx, s);
         let here: Vec<usize> = (0..s.notes.len())
             .filter(|&i| s.notes[i].frame == s.frame)
@@ -550,7 +555,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
                 );
             }
         }
-        comment_here(f, card, s);
+        comment_here(f, card, s, area);
     } else {
         s.panel.commenting = false;
         s.panel.comment_at = None;
@@ -918,10 +923,10 @@ fn comment_button(f: &mut Frame, card: Rect, chip_x: f32, s: &mut State) {
 
 /// Comment mode: a click on the drawing picks the note's place, and a small card there
 /// takes its text (Post or Enter leaves it on this frame; Cancel or Escape doesn't).
-fn comment_here(f: &mut Frame, card: Rect, s: &mut State) {
-    if !s.panel.commenting {
+fn comment_here(f: &mut Frame, card: Rect, s: &mut State, area: Option<krayumi_ui::ui::Response>) {
+    let Some(area) = area.filter(|_| s.panel.commenting) else {
         return;
-    }
+    };
     let t = f.theme();
     // the hint while no place is picked
     if s.panel.comment_at.is_none() {
@@ -935,10 +940,15 @@ fn comment_here(f: &mut Frame, card: Rect, s: &mut State) {
         f.put(Quad::rect(r.x, r.y, r.w, r.h, t.ink).radius(h / 2.0));
         f.put_text(&l, r.x + 14.0, r.y + 7.0);
     }
-    // a click on the drawing (not on a button, a pin or the card): the place
+    // a click on the drawing (not on a button, a pin or the open card): the place
     let p = f.pointer();
-    let free = card.contains(p.x, p.y) && !s.canvas_ui.iter().any(|r| r.contains(p.x, p.y));
-    let area = f.interact(id("canvas/comment-area"), card);
+    let open_card = s
+        .panel
+        .comment_at
+        .map(|at| note_card_rect(card, s.view.to_screen(card, at.0, at.1)));
+    let free = card.contains(p.x, p.y)
+        && !s.canvas_ui.iter().any(|r| r.contains(p.x, p.y))
+        && !open_card.is_some_and(|r| r.contains(p.x, p.y));
     if area.clicked && free {
         s.panel.comment_at = Some(s.view.to_doc(card, p.x, p.y));
         s.panel.comment_draft.clear();
@@ -954,10 +964,8 @@ fn comment_here(f: &mut Frame, card: Rect, s: &mut State) {
             .radius(6.0)
             .border(2.0, t.card),
     );
-    let (w, h) = (300.0, 92.0);
-    let x = (sx + 14.0).min(card.right() - w - 8.0).max(card.x + 8.0);
-    let y = (sy - 10.0).min(card.bottom() - h - 8.0).max(card.y + 8.0);
-    let r = Rect::new(x, y, w, h);
+    let r = note_card_rect(card, (sx, sy));
+    let (w, h) = (r.w, r.h);
     s.canvas_ui.push(r);
     f.put(
         Quad::rect(r.x, r.y + 4.0, w, h, [0.0, 0.0, 0.0, 0.2])
@@ -1007,6 +1015,14 @@ fn comment_here(f: &mut Frame, card: Rect, s: &mut State) {
         f.unfocus();
     }
     s.panel.comment_draft = draft;
+}
+
+/// Where the note card for a place on screen (`at`) goes: beside it, kept inside the card.
+fn note_card_rect(card: Rect, (sx, sy): (f32, f32)) -> Rect {
+    let (w, h) = (300.0, 92.0);
+    let x = (sx + 14.0).min(card.right() - w - 8.0).max(card.x + 8.0);
+    let y = (sy - 10.0).min(card.bottom() - h - 8.0).max(card.y + 8.0);
+    Rect::new(x, y, w, h)
 }
 
 /// A small rounded button: dark when it's the main one.
