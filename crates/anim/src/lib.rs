@@ -3,8 +3,9 @@
 //!
 //! Tiles are the project file's colour tiles (straight-alpha RGBA8, 16 384 bytes, or a
 //! 16-bit project's RGBA16, 32 768; named by the first 128 bits of their BLAKE3 hash; see
-//! `crates/ppstudio/FORMAT.md`), so saving copies hashes, not pixels. Tiles stay in memory up to a budget; past it, the
-//! least recently used go to a folder on disk and come back when asked for. Room is
+//! `crates/ppstudio/FORMAT.md`), so saving copies hashes, not pixels. Tiles stay in
+//! memory up to a budget; past it, the least recently used go to a folder on disk and
+//! come back when asked for. Room is
 //! made before tiles come in, so the tiles held never pass the budget (only a single
 //! drawing bigger than the whole budget can, until it's put away).
 //!
