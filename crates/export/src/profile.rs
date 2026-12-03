@@ -75,48 +75,71 @@ pub fn identify(icc: &[u8]) -> Incoming {
     })
 }
 
+/// A profile's pixels into sRGB, made once for every layer of a file.
+pub struct ToSrgb(std::sync::Arc<moxcms::Transform8BitExecutor>);
+
+impl ToSrgb {
+    /// From an RGB profile (None if it can't be used).
+    pub fn new(icc: &[u8]) -> Option<ToSrgb> {
+        let p = ColorProfile::new_from_slice(icc).ok()?;
+        p.create_transform_8bit(
+            Layout::Rgba,
+            &ColorProfile::new_srgb(),
+            Layout::Rgba,
+            TransformOptions::default(),
+        )
+        .ok()
+        .map(ToSrgb)
+    }
+
+    /// Straight-alpha RGBA8 pixels turned into sRGB in place (alpha kept).
+    pub fn apply(&self, rgba: &mut [u8]) -> bool {
+        let mut out = vec![0u8; rgba.len()];
+        if self.0.transform(rgba, &mut out).is_err() {
+            return false;
+        }
+        for (o, s) in out
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(rgba.as_chunks::<4>().0)
+        {
+            o[3] = s[3];
+        }
+        rgba.copy_from_slice(&out);
+        true
+    }
+}
+
 /// Straight-alpha RGBA8 pixels in the colours of profile `icc`, turned into sRGB in place
 /// (alpha kept). False if the profile can't be used (the pixels are left).
 pub fn to_srgb(rgba: &mut [u8], icc: &[u8]) -> bool {
-    let Ok(p) = ColorProfile::new_from_slice(icc) else {
-        return false;
-    };
-    let Ok(t) = p.create_transform_8bit(
-        Layout::Rgba,
-        &ColorProfile::new_srgb(),
-        Layout::Rgba,
-        TransformOptions::default(),
-    ) else {
-        return false;
-    };
-    let mut out = vec![0u8; rgba.len()];
-    if t.transform(rgba, &mut out).is_err() {
-        return false;
-    }
-    for (o, s) in out
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(rgba.as_chunks::<4>().0)
-    {
-        o[3] = s[3];
-    }
-    rgba.copy_from_slice(&out);
-    true
+    ToSrgb::new(icc).is_some_and(|t| t.apply(rgba))
 }
 
 /// A read file's layers in the colours its profile says: the space found (sRGB or P3,
-/// pixels as they are), or the pixels turned into sRGB (with a note). Returns the space.
+/// pixels as they are), or the pixels turned into sRGB (with a note).
 pub fn apply(r: &mut crate::psd_read::ReadPsd, icc: Option<&[u8]>) {
+    apply_but(r, icc, &[]);
+}
+
+/// [`apply`], leaving the layers `own` (by index) as they are: they had a profile of their
+/// own, already taken into account as they were read.
+pub fn apply_but(r: &mut crate::psd_read::ReadPsd, icc: Option<&[u8]>, own: &[usize]) {
     let Some(icc) = icc else {
         return;
     };
     match identify(icc) {
         Incoming::Space(s) => r.space = s,
         Incoming::Convert(name) => {
+            let Some(t) = ToSrgb::new(icc) else {
+                return;
+            };
             let mut ok = true;
-            for l in &mut r.layers {
-                ok &= to_srgb(&mut l.rgba, icc);
+            for (i, l) in r.layers.iter_mut().enumerate() {
+                if !own.contains(&i) {
+                    ok &= t.apply(&mut l.rgba);
+                }
             }
             if ok {
                 r.notes.push(format!(

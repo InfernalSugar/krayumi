@@ -454,6 +454,8 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
         .unwrap_or_default();
     let image_linear = attr(image, "profile").is_some_and(|p| is_linear(p.as_bytes()));
     let mut layers: Vec<ReadLayer> = Vec::new();
+    // (each layer: it had a profile of its own)
+    let mut own_profile: Vec<bool> = Vec::new();
     for n in &nodes {
         let kind = attr(&n.tag, "nodetype").unwrap_or_default();
         let name = attr(&n.tag, "name").unwrap_or_else(|| "Layer".into());
@@ -485,8 +487,9 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
             continue;
         };
         // (a layer's own profile if the file keeps one, else the document's)
-        let linear = match read(&format!("{doc}/layers/{file}.icc")) {
-            Some(icc) => is_linear(&icc),
+        let own_icc = read(&format!("{doc}/layers/{file}.icc"));
+        let linear = match &own_icc {
+            Some(icc) => is_linear(icc),
             None => image_linear || space.is_float(),
         };
         let off = (
@@ -606,6 +609,20 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
             opacity *= opacity_of(&group_tags[gi]);
             visible &= visible_of(&group_tags[gi]);
         }
+        // (its own profile, other than light-linear: its colours turned into sRGB's here,
+        // not by the document's below)
+        let mut rgba = rgba;
+        let own = match &own_icc {
+            Some(icc) if !linear => {
+                if let crate::profile::Incoming::Convert(_) = crate::profile::identify(icc) {
+                    crate::profile::to_srgb(&mut rgba, icc);
+                }
+                true
+            }
+            Some(_) => true,
+            None => false,
+        };
+        own_profile.push(own);
         layers.push(ReadLayer {
             name,
             rgba,
@@ -620,6 +637,7 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
     }
     // (maindoc lists the top layer first; a canvas keeps them bottom up)
     layers.reverse();
+    own_profile.reverse();
     if layers.is_empty() {
         // the merged picture, as one layer
         let png =
@@ -652,7 +670,14 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
     };
     // the document's profile (a light-linear one's colours were turned into sRGB's already)
     if !image_linear {
-        crate::profile::apply(&mut r, read(&format!("{doc}/annotations/icc")).as_deref());
+        let own: Vec<usize> = (0..r.layers.len())
+            .filter(|&i| own_profile.get(i).copied().unwrap_or(false))
+            .collect();
+        crate::profile::apply_but(
+            &mut r,
+            read(&format!("{doc}/annotations/icc")).as_deref(),
+            &own,
+        );
     }
     Ok(r)
 }
