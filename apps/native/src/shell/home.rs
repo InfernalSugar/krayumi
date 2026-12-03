@@ -223,7 +223,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     }
     let x0 = win.x + ((win.w - MAX_W) / 2.0).max(16.0);
     let w = (win.w - 32.0).min(MAX_W);
-    // ---- the top: the mark and the name; Back, Settings, Open… ----
+    // ---- the top: the mark and the name; About, Settings, Open…, the bug ----
     let top = Rect::new(x0, win.y + 16.0, w, 56.0);
     let cy = top.y + top.h / 2.0;
     f.put(Quad::rect(top.x, cy - 22.0, 44.0, 44.0, t.coral).radius(14.0));
@@ -236,7 +236,10 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     );
     let name = f.lay_out("Krayumi", &Style::display(24.0, t.ink).weight(800), None);
     f.put_text(&name, top.x + 56.0, cy - name.height / 2.0);
-    let mut x = top.right();
+    // the bug in the corner (Report a bug), as in the studio's header
+    let mut x = top.right() - 44.0;
+    crate::shell::bug_ui::button(f, Rect::new(x, cy - 22.0, 44.0, 44.0), s);
+    x -= 8.0;
     let open_w = kit::pill_width(f, "Open…");
     x -= open_w;
     if kit::pill(

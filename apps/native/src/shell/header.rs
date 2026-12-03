@@ -1,5 +1,6 @@
 //! The header: the mark and the project's title, the File and View menus, the workspace
-//! tabs, Undo and Redo, Draw together and Export (the design's FullApp header).
+//! tabs, Undo and Redo, Draw together and Export (the design's FullApp header), and the bug
+//! button in the top-right corner (Report a bug, `shell/bug_ui.rs`).
 
 use krayumi_gpu::Quad;
 use krayumi_ui::text::{Laid, Style};
@@ -171,6 +172,8 @@ pub struct HeaderLayout {
     pub redo: Rect,
     pub together: Rect,
     pub export: Rect,
+    /// Report a bug, in the corner
+    pub bug: Rect,
 }
 
 /// This piece's own state.
@@ -314,7 +317,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     menu_button(f, s, FILE_MENU, l.file, &file_text);
     menu_button(f, s, VIEW_MENU, l.view, &view_text);
 
-    // ---- right: Undo, Redo, Draw together, Export ----
+    // ---- right: Undo, Redo, Draw together, Export, and the bug in the corner ----
     let export_text = f.lay_out("Export", &label(t.on_coral), None);
     // (in a session: how many are here)
     let together = match &s.together.info {
@@ -322,8 +325,9 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         None => "Draw together".to_string(),
     };
     let together_text = f.lay_out(&together, &label(t.ink), None);
+    l.bug = Rect::new(r.right() - 44.0, cy - 22.0, 44.0, 44.0);
     let ew = export_text.width + 36.0;
-    l.export = Rect::new(r.right() - ew, cy - 22.0, ew, 44.0);
+    l.export = Rect::new(l.bug.x - 8.0 - ew, cy - 22.0, ew, 44.0);
     let tw = together_text.width + 32.0;
     l.together = Rect::new(l.export.x - 8.0 - tw, cy - 22.0, tw, 44.0);
     l.redo = Rect::new(l.together.x - 8.0 - 44.0, cy - 22.0, 44.0, 44.0);
@@ -341,6 +345,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     if text_button(f, "header/export", l.export, &export_text, t.coral) {
         s.actions.push(Action::File("Export…".into()));
     }
+    crate::shell::bug_ui::button(f, l.bug, s);
 
     // ---- the workspace tabs, midway between the two (the design's space-between) ----
     // (the workspaces in Settings: the four the app comes with, then the person's own)
@@ -734,7 +739,11 @@ mod tests {
         assert!(l.file.right() < l.view.x && l.view.right() < l.tablist.x);
         assert!(l.tablist.right() < l.undo.x && l.undo.right() < l.redo.x);
         assert!(l.redo.right() < l.together.x && l.together.right() < l.export.x);
-        assert!((l.export.right() - W_RIGHT).abs() < 0.01);
+        assert!(l.export.right() < l.bug.x && (l.bug.w, l.bug.h) == (44.0, 44.0));
+        assert!(
+            (l.bug.right() - W_RIGHT).abs() < 0.01,
+            "the bug is in the corner"
+        );
         assert!(h.idle(), "idle: nothing drawn");
     }
     const W_RIGHT: f32 = super::harness::W - 16.0;

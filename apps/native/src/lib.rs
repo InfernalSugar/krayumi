@@ -1,6 +1,7 @@
 //! Krayumi, native: the shell and its state, as a library (the binary, `krayumi`,
 //! and tests use it).
 
+pub mod bug_report;
 pub mod packs;
 pub mod paths;
 pub mod settings;

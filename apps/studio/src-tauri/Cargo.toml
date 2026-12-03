@@ -41,3 +41,5 @@ tokio = { version = "1", features = ["rt", "macros"] }
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-process = "2"
 tauri-plugin-updater = "2"
+# (the updater's: its TLS comes with it) bug reports to the website
+reqwest = { version = "0.13", default-features = false, features = ["json"] }

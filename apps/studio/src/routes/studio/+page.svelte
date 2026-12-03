@@ -116,6 +116,7 @@
 	import SaveChangesDialog from '#lib/SaveChangesDialog.svelte';
 	import { guardUpdate } from '#lib/updates.svelte.js';
 	import SettingsPanel from '#lib/SettingsPanel.svelte';
+	import BugReportDialog from '#lib/BugReportDialog.svelte';
 	import CanvasSizeDialog from '#lib/CanvasSizeDialog.svelte';
 	import {
 		checkResize,
@@ -2772,6 +2773,23 @@
 	let shareOpen = $state(false);
 	/** Settings, as a window over the canvas */
 	let settingsOpen = $state(false);
+	/** Report a bug: the app's details it would send (null: closed) */
+	let bugDetails = $state<Record<string, string> | null>(null);
+	async function reportBug() {
+		const d: Record<string, string> = { app: 'Krayumi Studio' };
+		try {
+			const { invoke } = await import('@tauri-apps/api/core');
+			const a = await invoke<{ version: string; os: string; arch: string }>('app_info');
+			d.version = `Krayumi ${a.version}`;
+			d.platform = `${a.os} ${a.arch}`;
+		} catch {
+			/* (not the app: the rest still says enough) */
+		}
+		d.screen = `${innerWidth} × ${innerHeight} (window)`;
+		if (workspace) d.workspace = workspace.name;
+		d.tool = tool;
+		bugDetails = d;
+	}
 	/** from home: join with this code once the canvas is ready */
 	let joinOnReady = $state<string | null>(null);
 	/** from home: offer this project's session again once it's open */
@@ -5308,6 +5326,20 @@
 			>
 				Settings
 			</button>
+			<button
+				type="button"
+				class="act bug-btn"
+				aria-haspopup="dialog"
+				aria-label="Report a bug"
+				title="Report a bug"
+				onclick={reportBug}
+			>
+				<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+					<path
+						d="M8 8a4 4 0 0 1 8 0M7 10h10v5a5 5 0 0 1-10 0ZM12 10v10M3 13h4M17 13h4M4 19l3-2M20 19l-3-2M4 7l3 2M20 7l-3 2"
+					/>
+				</svg>
+			</button>
 		{/snippet}
 		{#snippet rail()}
 			<ToolRail
@@ -5802,6 +5834,9 @@
 					onanswer={(c) => saveAsk?.answer(c)}
 				/>
 			{/if}
+			{#if bugDetails}
+				<BugReportDialog details={bugDetails} onclose={() => (bugDetails = null)} />
+			{/if}
 			{#if settingsOpen}
 				<SettingsPanel onclose={() => (settingsOpen = false)} />
 			{/if}
@@ -5972,6 +6007,16 @@
 		font: 600 14px var(--pp-font-body);
 		text-decoration: none;
 		cursor: pointer;
+	}
+	.bug-btn {
+		padding: 0 11px;
+	}
+	.bug-btn svg {
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.8;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 	.act:disabled {
 		opacity: 0.4;
