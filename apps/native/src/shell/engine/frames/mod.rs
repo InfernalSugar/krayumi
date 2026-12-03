@@ -548,7 +548,10 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
         let mut t = old
             .remove(&pl.id)
             .or_else(|| e.frames.graveyard.remove(&pl.id))
-            .unwrap_or_else(|| Track::new(pl.id, 'C'));
+            .unwrap_or_else(|| {
+                // (a fill layer is one drawing all cut long)
+                Track::new(pl.id, if pl.props.fill.is_empty() { 'C' } else { 'S' })
+            });
         t.opacity = pl.props.opacity;
         layers.push(Layer {
             name: pl.props.name.clone(),
@@ -565,6 +568,7 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
             styled: pl.props.style.any(),
             text: !pl.props.text.is_empty(),
             lines: pl.props.lines,
+            fill: !pl.props.fill.is_empty(),
         });
         tracks.push(t);
     }
@@ -629,6 +633,26 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
         .zip(s.sheet.tracks.iter().map(|t| t.opacity))
         .collect();
     e.frames.last_groups = s.groups.clone();
+}
+
+/// A layer the painter made with its drawing already in it (a fill layer): that drawing
+/// goes on its track (all cut long on a static track, else on this frame), so showing
+/// another frame doesn't put it away as a blank.
+pub(crate) fn adopt(e: &mut Engine, s: &mut State, layer: u32) {
+    let d = e.painter.layer_drawing(layer);
+    let Some(t) = s.sheet.tracks.iter_mut().find(|t| t.layer == layer) else {
+        return;
+    };
+    if d == 0 || t.drawing_at(s.frame) == d {
+        return;
+    }
+    if t.kind == 'S' {
+        t.set_static_drawing(d);
+    } else {
+        let hold = s.frames.saturating_sub(s.frame).max(1);
+        t.insert_after(s.frame, Cel::new(d, hold, Mark::None));
+    }
+    e.frames.mark(d);
 }
 
 /// Each layer shows its drawing exposed on the current frame. Whether the painter changed.

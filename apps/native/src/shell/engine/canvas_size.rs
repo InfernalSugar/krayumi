@@ -334,6 +334,18 @@ pub fn apply(e: &mut Engine, s: &mut State, p: &Plan) -> Result<(), String> {
             e.painter.join_last_edits();
         }
     }
+    // fill layers fill the new canvas (the same step)
+    let fills: Vec<(u32, super::fill::FillSet)> = e
+        .painter
+        .layers()
+        .iter()
+        .filter_map(|l| Some((l.id, super::fill::FillSet::parse(&l.props.fill)?)))
+        .collect();
+    for (id, set) in fills {
+        if e.painter.fill_redraw(id, &set.fill()) {
+            e.painter.join_last_edits();
+        }
+    }
     s.tooling.selection = None;
     // (the last stroke's end isn't where it was: no Shift+click line from it, as in the
     // current app)

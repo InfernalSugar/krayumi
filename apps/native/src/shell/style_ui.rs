@@ -49,7 +49,7 @@ const PATTERNS: [(PatternKind, &str); 4] = [
     (PatternKind::Checks, "Checks"),
     (PatternKind::Grid, "Grid"),
 ];
-const ROW: f32 = 44.0;
+pub(crate) const ROW: f32 = 44.0;
 
 pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     let mut open = s.dialogs.style.open;
@@ -325,7 +325,7 @@ fn colour_row(f: &mut Frame, y: &mut f32, top: Rect, name: &str, c: &mut [f32; 3
 
 /// [`colour_row`] with its own label.
 #[allow(clippy::too_many_arguments)]
-fn colour_row_named(
+pub(crate) fn colour_row_named(
     f: &mut Frame,
     y: &mut f32,
     top: Rect,
@@ -372,7 +372,7 @@ fn colour_row_named(
 
 /// A setting's slider with its value.
 #[allow(clippy::too_many_arguments)]
-fn slide(
+pub(crate) fn slide(
     f: &mut Frame,
     y: &mut f32,
     top: Rect,

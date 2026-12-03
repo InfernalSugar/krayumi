@@ -112,6 +112,8 @@ pub struct Layer {
     /// a text layer, a line layer (kept editable in the current app)
     pub text: bool,
     pub lines: bool,
+    /// a fill layer (a colour, gradient or pattern, kept editable)
+    pub fill: bool,
 }
 
 impl Default for Layer {
@@ -131,6 +133,7 @@ impl Default for Layer {
             styled: false,
             text: false,
             lines: false,
+            fill: false,
         }
     }
 }

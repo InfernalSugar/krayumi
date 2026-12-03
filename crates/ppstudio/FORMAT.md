@@ -40,7 +40,8 @@ This crate (`krayumi-ppstudio`) reads and writes it.
         "shadow": { "on": false, "colour": "#000000", "opacity": 0.5, "angle": 120, "distance": 10, "blur": 8 },
         "glow": { "on": false, "colour": "#ffed87", "size": 12, "opacity": 0.75 } },
       "text": null,              // optional: a text layer's text (the app's JSON string)
-      "lines": true              // optional (false when left out): a line (vector) layer
+      "lines": true,             // optional (false when left out): a line (vector) layer
+      "fill": null               // optional: a fill layer's fill (the app's JSON string)
     }
   ],
   "groups": [ { "id": 1, "name": "Character", "visible": true, "opacity": 1.0 } ],
@@ -211,6 +212,19 @@ project (copied from an older file) and widens them.
   shows them: `references/<file>` (named by the BLAKE3 hash of its bytes and its
   extension), with the `name` it was imported under. They are the user's own files,
   never part of the drawing or of any export; at most 200, each at most 64 MiB.
+
+## Fill layers
+
+- A layer with `fill` is a **fill layer**: a colour, gradient or pattern over the whole
+  canvas, kept editable. `fill` is the app's JSON string: `{"kind": "colour", "colour":
+  "#rrggbb"}`, `{"kind": "gradient", "from": "#rrggbb", "to": "#rrggbb", "angle": 0–360
+  (0 = left to right, 90 = bottom to top), "radial": false}` or `{"kind": "pattern",
+  "pattern": "dots" | "stripes" | "checks" | "grid", "scale": 2–400 (px), "colour":
+  "#rrggbb", "back": "#rrggbb" or null (see-through)}`. Colours are in the project's
+  colour space.
+- Its drawing holds the fill's pixels as usual (and its mask says where it shows), so a
+  reader that doesn't know fill layers shows it as a plain layer. A fill layer is static:
+  one drawing all cut long.
 
 ## Line layers
 

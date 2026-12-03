@@ -19,6 +19,7 @@ pub mod colorize;
 pub mod colours;
 pub mod export;
 pub mod files;
+pub mod fill;
 pub mod film;
 pub mod frames;
 #[cfg(test)]
@@ -740,6 +741,7 @@ impl Engine {
         timelapse::tick(self, s);
         tools::lines_tool::tick(self, s);
         layer_style_tick(self, s);
+        fill::tick(self, s);
         if let Some(c) = self.painted_colour.take() {
             remember_colour(s, c);
         }

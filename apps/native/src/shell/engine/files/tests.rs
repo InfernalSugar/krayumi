@@ -34,6 +34,7 @@ fn layer(id: u32, name: &str) -> Layer {
         style: None,
         text: None,
         lines: false,
+        fill: None,
     }
 }
 
@@ -2242,4 +2243,97 @@ fn a_notes_place_on_the_drawing_is_saved_and_opened() {
     assert_eq!(back[0].at, Some((120.5, 64.0)));
     assert_eq!(back[1].at, None);
     assert_eq!(back[1].text, "no place");
+}
+
+/// A fill layer made with its window, changed, kept, saved and opened again: its fill comes
+/// back editable, as one drawing all cut long.
+#[test]
+fn a_fill_layer_is_made_changed_saved_and_opened() {
+    use crate::shell::engine::fill::{FillSet, tick};
+    let d = dir("fill-layer");
+    let (mut e, mut s) = engine();
+    let layers = e.painter.layers().len();
+    s.dialogs.fill.show_new([1.0, 0.0, 0.0]);
+    tick(&mut e, &mut s);
+    let id = s.dialogs.fill.layer;
+    assert_ne!(id, 0);
+    assert_eq!(e.painter.layers().len(), layers + 1);
+    let i = s.sheet.tracks.iter().position(|t| t.layer == id).unwrap();
+    assert!(s.layers[i].fill);
+    assert_eq!(s.sheet.tracks[i].kind, 'S');
+    // a gradient, shown live, kept on Done as one step after the new layer's
+    s.dialogs.fill.set.kind = 1;
+    s.dialogs.fill.set.to = [0.0, 0.0, 1.0];
+    tick(&mut e, &mut s);
+    let spec = |e: &Engine| {
+        e.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == id)
+            .map(|l| l.props.fill.clone())
+    };
+    assert!(spec(&e).unwrap().contains("gradient"));
+    s.dialogs.fill.open = false;
+    tick(&mut e, &mut s);
+    assert_eq!(s.dialogs.fill.layer, 0);
+    let out = d.join("filled.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = ppstudio::Project::open(&out).unwrap();
+    let fl = p.manifest.layers.iter().find(|l| l.fill.is_some()).unwrap();
+    let set = FillSet::parse(fl.fill.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        (set.kind, set.colour, set.to),
+        (1, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+    );
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    let i = s2.layers.iter().position(|l| l.fill).expect("a fill layer");
+    let id2 = s2.sheet.tracks[i].layer;
+    assert_eq!(s2.sheet.tracks[i].kind, 'S');
+    let l = e2.painter.layers().iter().find(|l| l.id == id2).unwrap();
+    assert_eq!(FillSet::parse(&l.props.fill), Some(set));
+    assert!(!l.is_empty(), "its pixels came back");
+    // undo the gradient, then the layer
+    assert!(e.painter.undo());
+    assert!(spec(&e).unwrap().contains("colour"));
+    assert!(e.painter.undo());
+    assert!(spec(&e).is_none());
+}
+
+/// Cancel on a new fill layer takes the layer away again; on a kept one it puts the fill back.
+#[test]
+fn cancelling_a_fill_puts_it_back() {
+    use crate::shell::engine::fill::tick;
+    let (mut e, mut s) = engine();
+    let layers = e.painter.layers().len();
+    s.dialogs.fill.show_new([0.0, 1.0, 0.0]);
+    tick(&mut e, &mut s);
+    s.dialogs.fill.set.kind = 2;
+    tick(&mut e, &mut s);
+    s.dialogs.fill.open = false;
+    s.dialogs.fill.cancelled = true;
+    tick(&mut e, &mut s);
+    assert_eq!(e.painter.layers().len(), layers);
+    assert!(s.layers.iter().all(|l| !l.fill));
+    // a kept one, changed then cancelled
+    s.dialogs.fill.show_new([0.0, 1.0, 0.0]);
+    tick(&mut e, &mut s);
+    let id = s.dialogs.fill.layer;
+    s.dialogs.fill.open = false;
+    tick(&mut e, &mut s);
+    s.dialogs.fill.show(id, "Fill");
+    tick(&mut e, &mut s);
+    assert!(s.dialogs.fill.loaded);
+    assert_eq!(s.dialogs.fill.set.colour, [0.0, 1.0, 0.0]);
+    s.dialogs.fill.set.colour = [1.0, 1.0, 0.0];
+    tick(&mut e, &mut s);
+    s.dialogs.fill.open = false;
+    s.dialogs.fill.cancelled = true;
+    tick(&mut e, &mut s);
+    let l = e.painter.layers().iter().find(|l| l.id == id).unwrap();
+    assert!(l.props.fill.contains("#00ff00"), "{}", l.props.fill);
+    // Convert to pixels makes it plain
+    e.apply(&mut s, &Action::Other("Layer: to pixels".into()));
+    let l = e.painter.layers().iter().find(|l| l.id == id).unwrap();
+    assert!(l.props.fill.is_empty());
 }

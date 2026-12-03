@@ -120,6 +120,7 @@ fn new_layer(id: u32) -> Layer {
         style: None,
         text: None,
         lines: false,
+        fill: None,
     }
 }
 
@@ -270,6 +271,7 @@ pub fn project(
             }
             l.text = (!pl.props.text.is_empty()).then(|| pl.props.text.clone());
             l.lines = pl.props.lines;
+            l.fill = (!pl.props.fill.is_empty()).then(|| pl.props.fill.clone());
             l
         })
         .collect();

@@ -153,7 +153,7 @@ impl PatternKind {
     }
 
     /// How much of the pattern covers canvas pixel (x, y), 0–1, cells `scale` px.
-    fn cover(self, x: f32, y: f32, scale: f32) -> f32 {
+    pub(crate) fn cover(self, x: f32, y: f32, scale: f32) -> f32 {
         let (u, v) = ((x / scale).rem_euclid(1.0), (y / scale).rem_euclid(1.0));
         let soft = |d: f32| (d * scale + 0.5).clamp(0.0, 1.0);
         match self {

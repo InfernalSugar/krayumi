@@ -267,13 +267,16 @@ impl Painter {
         let mut back = Vec::new();
         for id in ids {
             if let Some(l) = self.layer_mut(id)
-                && (!l.props.text.is_empty() || (lines && l.props.lines))
+                && (!l.props.text.is_empty()
+                    || !l.props.fill.is_empty()
+                    || (lines && l.props.lines))
             {
                 back.push(Edit::Props {
                     layer: id,
                     props: l.props.clone(),
                 });
                 l.props.text.clear();
+                l.props.fill.clear();
                 if lines {
                     l.props.lines = false;
                 }

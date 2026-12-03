@@ -2745,6 +2745,9 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             } else {
                 items.push(("Change the adjustment…".into(), String::new()));
             }
+            if l.fill {
+                items.push((FILL_CHANGE.into(), String::new()));
+            }
             items.push(("-".into(), String::new()));
             if l.mask {
                 items.push(("Paint on the mask".into(), tick(l.editing_mask)));
@@ -2756,11 +2759,12 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             // Convert to pixels)
             if l.text {
                 items.push(("Rasterize".into(), String::new()));
-            } else if l.lines {
+            } else if l.lines || l.fill {
                 items.push(("Convert to pixels".into(), String::new()));
             }
             items.push(("-".into(), String::new()));
             items.push(("New line layer".into(), String::new()));
+            items.push((FILL_NEW.into(), String::new()));
             if l.group != 0 && s.groups.iter().any(|g| g.id == l.group) {
                 items.push(("Leave group".into(), String::new()));
             } else {
@@ -2836,6 +2840,10 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
         _ => None,
     }
 }
+
+/// The Layers menu's fill layer items.
+const FILL_NEW: &str = "New fill layer…";
+const FILL_CHANGE: &str = "Change the fill…";
 
 /// What a layer's or group's menu item does.
 fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &str) {
@@ -2925,6 +2933,16 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
         "Add mask" => op(s, ops::ADD_MASK),
         "New group" => op(s, ops::NEW_GROUP),
         "New line layer" => op(s, "Layer: new line layer"),
+        FILL_NEW => {
+            let c = [s.colour[0], s.colour[1], s.colour[2]];
+            s.dialogs.fill.show_new(c);
+        }
+        FILL_CHANGE => {
+            if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {
+                let name = s.layers[i].name.clone();
+                s.dialogs.fill.show(id, &name);
+            }
+        }
         "Rasterize" | "Convert to pixels" => op(s, "Layer: to pixels"),
         "Leave group" => op(s, ops::LEAVE_GROUP),
         "Delete layer" => op(s, ops::DELETE_LAYER),

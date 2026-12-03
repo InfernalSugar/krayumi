@@ -23,6 +23,7 @@ use hokusai::{Brush, BrushSetting, BrushState, TILE_SIZE, TilePixels, TiledSurfa
 pub mod adjust;
 mod clone;
 pub mod colorize;
+pub mod fill;
 pub mod filters;
 pub mod gpu_dabs;
 pub mod layers;
@@ -1253,6 +1254,8 @@ pub struct Painter {
     adjust_layer_before: Option<(u32, LayerProps)>,
     /// text being typed on a text layer (see `text_begin`)
     text_editing: Option<text::TextEdit>,
+    /// a fill layer's settings being changed live
+    fill_editing: Option<fill::FillEdit>,
     /// the current stroke is a line stroke (see `begin_line_stroke`)
     line_stroke: bool,
     /// line strokes being redrawn into a scratch surface (see `lines_begin`)
@@ -1339,6 +1342,7 @@ impl Painter {
             style: None,
             adjust_layer_before: None,
             text_editing: None,
+            fill_editing: None,
             line_stroke: false,
             line_redraw: None,
             line_pending: None,
@@ -2072,6 +2076,7 @@ impl Painter {
             && self.liquify.is_none()
             && self.adjusting.is_none()
             && self.text_editing.is_none()
+            && self.fill_editing.is_none()
             && self.line_redraw.is_none()
             && self.line_lift.is_none()
     }
@@ -2460,6 +2465,7 @@ impl Painter {
         }
         props.text = self.layers[idx].props.text.clone();
         props.lines = self.layers[idx].props.lines;
+        props.fill = self.layers[idx].props.fill.clone();
         props.opacity = props.opacity.clamp(0.0, 1.0);
         props.name = props.name.chars().take(60).collect();
         if props.name.trim().is_empty() {
@@ -2489,6 +2495,7 @@ impl Painter {
         }
         before.text = self.layers[idx].props.text.clone();
         before.lines = self.layers[idx].props.lines;
+        before.fill = self.layers[idx].props.fill.clone();
         if self.layers[idx].props == before {
             return false;
         }
@@ -6337,6 +6344,11 @@ impl Painter {
             self.text_cancel();
             return false;
         }
+        if self.fill_editing.is_some() {
+            // as undo while changing a fill
+            self.fill_cancel();
+            return false;
+        }
         if self.stroking.is_some() {
             return false;
         }
@@ -6358,7 +6370,10 @@ impl Painter {
     pub fn redo(&mut self) -> bool {
         self.dropped = None;
         self.adjust_cancel();
-        if self.text_editing.is_some() || self.line_redraw.is_some() || self.line_pending.is_some()
+        if self.text_editing.is_some()
+            || self.fill_editing.is_some()
+            || self.line_redraw.is_some()
+            || self.line_pending.is_some()
         {
             return false;
         }
