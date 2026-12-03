@@ -56,6 +56,8 @@ pub struct Job {
     pub once: bool,
     /// the project's colour space
     pub space: krayumi_export::Space,
+    /// for print (TIFF and PDF): the press's CMYK
+    pub print: Option<krayumi_export::PrintSpec>,
 }
 
 /// From the window to the renderer, in order.
@@ -265,7 +267,7 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
         yuv,
         background: true,
         space: job.space,
-        print: None,
+        print: job.print.clone(),
     };
 
     let sh = shared.clone();

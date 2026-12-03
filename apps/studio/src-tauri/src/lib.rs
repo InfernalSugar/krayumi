@@ -118,6 +118,27 @@ fn print_proof(
     Ok(tauri::ipc::Response::new(print.proof_lut(33, 12)))
 }
 
+/// A colour's inks on a press: `rgb` (the project's numbers, in `space`) as cyan, magenta,
+/// yellow and black, 0–100 % each (as print_proof's press and way).
+#[tauri::command]
+fn print_inks(
+    space: String,
+    press: String,
+    profile: Option<String>,
+    relative: bool,
+    rgb: [u8; 3],
+) -> Result<[u8; 4], String> {
+    let s = export::Space::from_id(&space).ok_or("not a colour space")?;
+    let print = export::PrintSpec {
+        press,
+        profile,
+        relative,
+    }
+    .make(s)?;
+    let c = print.to_cmyk(&[rgb[0], rgb[1], rgb[2], 255]);
+    Ok([0, 1, 2, 3].map(|i| ((c[i] as u32 * 100 + 127) / 255) as u8))
+}
+
 #[tauri::command]
 fn app_info() -> AppInfo {
     AppInfo {
@@ -771,6 +792,7 @@ pub fn run() {
             app_info,
             colour_tags,
             print_proof,
+            print_inks,
             read_kra,
             read_psd,
             project_save,

@@ -379,6 +379,21 @@ export async function askProfilePath(): Promise<string | null> {
 	return typeof p === 'string' ? p : null;
 }
 
+/** A colour's printer inks (C, M, Y, K, 0–100 %) on a press (see `print_inks`). */
+export async function printInks(
+	space: string,
+	print: { press: string; profile: string | null; relative: boolean },
+	hex: string
+): Promise<number[]> {
+	const n = parseInt(hex.slice(1), 16);
+	const { invoke } = await import('@tauri-apps/api/core');
+	return invoke<number[]>('print_inks', {
+		space,
+		...print,
+		rgb: [n >> 16, (n >> 8) & 255, n & 255]
+	});
+}
+
 /** The print preview's table for pictures in `space` on a press (see `print_proof`). */
 export async function printProof(
 	space: string,

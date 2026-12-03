@@ -187,6 +187,9 @@ export async function stubTauri(page: Page, stub: Stub = {}) {
 									]
 								};
 					}
+					case 'print_inks':
+						// (the app's Rust side works them out through the press's profile)
+						return [0, 92, 85, 0];
 					case 'print_proof': {
 						// (the app's Rust side makes the real table: crates/colour/src/print.rs)
 						// a made-up press: everything at half brightness; pure red it can't print

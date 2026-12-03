@@ -135,6 +135,24 @@ pub struct ExportUi {
     pub fps: u32,
     /// GIF and APNG: play once instead of looping
     pub once: bool,
+    /// TIFF and PDF: for print, in a press's CMYK ([`colour::print::Press::ALL`]`[press]`),
+    /// colours it can print kept exact with `relative`
+    pub print: bool,
+    pub press: usize,
+    pub relative: bool,
+}
+
+impl ExportUi {
+    /// What the export's settings say for print, if it's for print (TIFF and PDF).
+    pub fn print_spec(&self) -> Option<krayumi_export::PrintSpec> {
+        (self.print && matches!(self.format, Format::Tiff | Format::Pdf)).then(|| {
+            krayumi_export::PrintSpec {
+                press: colour::print::Press::ALL[self.press.min(2)].id().into(),
+                profile: None,
+                relative: self.relative,
+            }
+        })
+    }
 }
 
 /// PNG's and PSD's files: the usual (a PNG sequence; a PSD of the frame showing), a PNG
@@ -259,6 +277,9 @@ impl Default for ExportUi {
             files: Files::Usual,
             fps: 0,
             once: false,
+            print: false,
+            press: 0,
+            relative: false,
         }
     }
 }
@@ -852,6 +873,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         },
         once: x.once,
         space: e.space(),
+        print: x.print_spec(),
     };
     let total = job.total;
     let (tx, shared, done) = worker::spawn(job);

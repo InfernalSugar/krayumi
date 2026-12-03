@@ -394,6 +394,34 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             s.export.transparent = on;
         }
     }
+    if matches!(s.export.format, Format::Tiff | Format::Pdf) {
+        let mut on = s.export.print;
+        if f.toggle("export/print", "For print (CMYK, for a printer)", &mut on)
+            .changed
+        {
+            s.export.print = on;
+        }
+        if s.export.print {
+            debug_assert_eq!(colour::print::Press::ALL.len(), 3);
+            // (short: the paper and where its standard is used)
+            let names = ["Europe (FOGRA39)", "US (GRACoL)", "US magazine (SWOP)"];
+            let r = f.alloc(0.0, 44.0);
+            let mut picked = s.export.press.min(names.len() - 1);
+            if crate::shell::kit::choices(f, "export/press", r, &names, &mut picked) {
+                s.export.press = picked;
+            }
+            let mut exact = s.export.relative;
+            if f.toggle(
+                "export/relative",
+                "Keep the colours it can print exact (flat art)",
+                &mut exact,
+            )
+            .changed
+            {
+                s.export.relative = exact;
+            }
+        }
+    }
     if matches!(s.export.format, Format::Gif | Format::Apng) {
         let mut once = s.export.once;
         if f.toggle("export/once", "Play once (don't loop)", &mut once)

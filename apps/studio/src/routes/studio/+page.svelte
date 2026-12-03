@@ -75,6 +75,7 @@
 		colourTags,
 		askProfilePath,
 		printProof,
+		printInks,
 		writeRecovery,
 		parseStart,
 		type ProjectDoc
@@ -5720,7 +5721,18 @@
 					fromReference={referenceColours}
 					onmenu={newLayout ? openMenu : undefined}
 				/>
-				<ColorPanel bind:color onclose={() => (tab = 'layers')} />
+				<ColorPanel
+					bind:color
+					onclose={() => (tab = 'layers')}
+					inks={async (hex) => ({
+						cmyk: await printInks(
+							space,
+							pressSpec(exportSettings.press, exportSettings.relative),
+							hex
+						),
+						paper: pressName(exportSettings.press)
+					})}
+				/>
 			{/if}
 		{/snippet}
 		{#snippet after()}
