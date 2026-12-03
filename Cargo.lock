@@ -2582,6 +2582,7 @@ name = "krayumi-gpu"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "krayumi-colour",
  "naga",
  "wayland-client",
  "wayland-protocols",

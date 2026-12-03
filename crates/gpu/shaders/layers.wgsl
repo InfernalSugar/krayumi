@@ -30,6 +30,8 @@ const H_NT: u32 = 3u;
 const H_NL: u32 = 4u;
 const H_NO: u32 = 5u;
 const H_PK: u32 = 7u;
+// 1: the pixels are Display P3, shown converted to sRGB (the screen's)
+const H_DISPLAY: u32 = 8u;
 const REBUILD: u32 = 0x80000000u;
 const LAYERS: u32 = 16u;
 const ONIONS: u32 = 144u;
@@ -354,6 +356,37 @@ fn colour_op(at: u32, c0: vec3<f32>) -> vec3<f32> {
     return c;
 }
 
+// sRGB's tone curve, both ways
+fn decode_srgb(v: f32) -> f32 {
+    if v <= 0.04045 {
+        return v / 12.92;
+    }
+    return pow((v + 0.055) / 1.055, 2.4);
+}
+fn encode_srgb(v: f32) -> f32 {
+    if v <= 0.0031308 {
+        return v * 12.92;
+    }
+    return 1.055 * pow(v, 1.0 / 2.4) - 0.055;
+}
+
+// a Display P3 pixel (bytes) as sRGB's, clipped to its gamut (crates/colour's matrix)
+fn p3_to_srgb8(p: vec3<u32>) -> vec3<u32> {
+    let l = vec3<f32>(
+        decode_srgb(f32(p.x) / 255.0),
+        decode_srgb(f32(p.y) / 255.0),
+        decode_srgb(f32(p.z) / 255.0),
+    );
+    let r = 1.2249401762805598 * l.x - 0.22494017628055996 * l.y;
+    let g = -0.04205695470968816 * l.x + 1.0420569547096882 * l.y;
+    let b = -0.019637554590334432 * l.x - 0.07863604555063189 * l.y + 1.0982736001409663 * l.z;
+    return vec3<u32>(
+        to8(encode_srgb(clamp(r, 0.0, 1.0))),
+        to8(encode_srgb(clamp(g, 0.0, 1.0))),
+        to8(encode_srgb(clamp(b, 0.0, 1.0))),
+    );
+}
+
 // round(v * 255) for v in 0..=1, as Rust's `round` (half away from zero)
 fn to8(v: f32) -> u32 {
     return u32(floor(v * 255.0 + 0.5));
@@ -517,6 +550,9 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
                 p = (p * m + vec3<u32>(32512u)) / 65025u;
             }
         }
+    }
+    if w(H_DISPLAY) == 1u {
+        p = p3_to_srgb8(p);
     }
     out[y * width + x] = p.z | (p.y << 8u) | (p.x << 16u) | (255u << 24u);
 }
