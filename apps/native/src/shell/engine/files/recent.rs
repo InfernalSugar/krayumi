@@ -31,8 +31,13 @@ pub fn load() -> Vec<PathBuf> {
 }
 
 /// `path` first in the list (saved); the list (of those still there).
+/// Held while the list is read, changed and written again, so two at once (a save on its
+/// own thread and the interface) don't lose one another's change.
+static LIST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn add(path: &Path) -> Vec<PathBuf> {
     let p = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let _held = LIST.lock().unwrap_or_else(|e| e.into_inner());
     let mut v = load_all();
     v.retain(|x| *x != p);
     v.insert(0, p);
@@ -47,6 +52,7 @@ pub fn add(path: &Path) -> Vec<PathBuf> {
 
 /// `path` taken off the list (the file stays); the list.
 pub fn remove(path: &Path) -> Vec<PathBuf> {
+    let _held = LIST.lock().unwrap_or_else(|e| e.into_inner());
     let mut v = load_all();
     v.retain(|x| x != path);
     let text: String = v
