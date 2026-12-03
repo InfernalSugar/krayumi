@@ -76,7 +76,8 @@
 	let {
 		color = $bindable(),
 		onclose,
-		inks
+		inks,
+		inksFor = ''
 	}: {
 		color: string;
 		onclose: () => void;
@@ -85,12 +86,15 @@
 		 * paper's name; none: no print readout (the website)
 		 */
 		inks?: (hex: string) => Promise<{ cmyk: number[]; paper: string } | null>;
+		/** what the inks depend on besides the colour (the paper, the space): asked again when it changes */
+		inksFor?: string;
 	} = $props();
 
 	// the current colour as a printer would mix it (asked again as it changes)
 	let printed = $state<{ cmyk: number[]; paper: string } | null>(null);
 	$effect(() => {
 		const c = color;
+		void inksFor;
 		if (!inks) return;
 		let gone = false;
 		const t = setTimeout(() => {

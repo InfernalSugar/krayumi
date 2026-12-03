@@ -5724,6 +5724,7 @@
 				<ColorPanel
 					bind:color
 					onclose={() => (tab = 'layers')}
+					inksFor={`${space} ${exportSettings.press} ${exportSettings.relative}`}
 					inks={async (hex) => ({
 						cmyk: await printInks(
 							space,
