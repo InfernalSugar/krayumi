@@ -178,6 +178,8 @@ pub fn to_project(
 ) -> Result<Project, String> {
     let (h, blobs) = decode(packet)?;
     let mut p = Project::new(app, now, h.canvas.width, h.canvas.height, h.fps.max(1));
+    // (the window's colour space: its pixels are numbers in it)
+    p.manifest.canvas.space = h.canvas.space;
     if let Some(created) = h.created {
         p.manifest.created = created;
     }
@@ -640,6 +642,25 @@ mod tests {
             references: vec![],
         };
         (encode(&header, &blobs).unwrap(), rgba, mask)
+    }
+
+    /// A Display P3 document is saved as one, and opens as one.
+    #[test]
+    fn the_colour_space_is_saved_and_opened() {
+        let (pk, _, _) = packet();
+        let (mut h, blobs) = decode(&pk).unwrap();
+        let blobs = blobs.to_vec();
+        h.canvas.space = ppstudio::Space::DisplayP3;
+        let p = to_project(&encode(&h, &blobs).unwrap(), "test", "now", None).unwrap();
+        assert_eq!(p.manifest.canvas.space, ppstudio::Space::DisplayP3);
+        let mut file = std::io::Cursor::new(Vec::new());
+        p.write(&mut file).unwrap();
+        let p = Project::read(std::io::Cursor::new(file.into_inner())).unwrap();
+        let (h2, _) = decode(&from_project(&p, None).unwrap()).unwrap();
+        assert_eq!(h2.canvas.space, ppstudio::Space::DisplayP3);
+        // and an sRGB one as before
+        let p = to_project(&pk, "test", "now", None).unwrap();
+        assert_eq!(p.manifest.canvas.space, ppstudio::Space::Srgb);
     }
 
     /// An adjustment layer's mask in an animation (it has no drawings) is kept with the layer,

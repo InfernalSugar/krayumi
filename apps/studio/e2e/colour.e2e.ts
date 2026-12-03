@@ -45,13 +45,11 @@ async function newP3(page: Page) {
 }
 
 async function importRed(page: Page) {
-	await page
-		.locator('#panel-layers input[type=file][accept="image/*"]')
-		.setInputFiles({
-			name: 'red.png',
-			mimeType: 'image/png',
-			buffer: await solidPng(page, [255, 0, 0])
-		});
+	await page.locator('#panel-layers input[type=file][accept="image/*"]').setInputFiles({
+		name: 'red.png',
+		mimeType: 'image/png',
+		buffer: await solidPng(page, [255, 0, 0])
+	});
 	await expect(page.getByRole('tab', { name: /Layers/ })).toContainText('2 layers');
 }
 
