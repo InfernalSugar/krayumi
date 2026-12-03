@@ -267,6 +267,8 @@ pub struct State {
     pub comps: Vec<crate::shell::engine::comps::Comp>,
     pub comp_on: Option<usize>,
     pub comps_ui: bool,
+    /// selections kept with the project (`engine::saved_sel`)
+    pub selections: Vec<crate::shell::engine::saved_sel::SavedSel>,
     /// the ease new keys get
     pub motion_ease: String,
     /// what the canvas shows by stage (a view, never the document): "all", one of
@@ -519,6 +521,7 @@ impl State {
             comps: Vec::new(),
             comp_on: None,
             comps_ui: false,
+            selections: Vec::new(),
             actions_rec: None,
             actions_ui: false,
             motion_ease: "inout".into(),

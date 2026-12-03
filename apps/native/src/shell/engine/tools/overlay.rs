@@ -727,6 +727,7 @@ fn selection_menu(f: &mut Frame, card: Rect, s: &mut State) {
         f.open(SELECTION_MENU, p.x, p.y);
     }
     let clip = s.tooling.has_clip;
+    let kept: Vec<String> = s.selections.iter().map(|k| k.name.clone()).collect();
     let picked = f.menu(SELECTION_MENU, |m| {
         m.head("Selection");
         m.item("Cut", "Ctrl+X");
@@ -744,16 +745,41 @@ fn selection_menu(f: &mut Frame, card: Rect, s: &mut State) {
         m.item("Grow selection", "");
         m.item("Shrink selection", "");
         m.item("Select layer contents", "");
+        m.item(crate::shell::engine::saved_sel::SAVE, "");
+        load_menu(m, &kept);
         m.separator();
         m.item("Fill selection", "G");
         m.danger("Clear", "Del");
     });
     if let Some(item) = picked {
+        let item = loaded_item(item);
         if item == "Transform" {
             s.tool = Tool::Transform;
             s.tooling.memo.transform_asked = true;
         }
         s.actions.push(Action::Other(item));
+    }
+}
+
+/// Load selection › (each kept one, and Forget them all), when some are kept.
+pub fn load_menu(m: &mut krayumi_ui::ui::Menu, kept: &[String]) {
+    if kept.is_empty() {
+        return;
+    }
+    let mut choices: Vec<(&str, &str)> = kept.iter().map(|n| (n.as_str(), "")).collect();
+    choices.push((FORGET_ALL, ""));
+    m.sub("Load selection", "", &choices);
+}
+
+const FORGET_ALL: &str = "Forget them all";
+
+/// A Load selection › choice as its action; other items as they are.
+pub fn loaded_item(item: String) -> String {
+    use crate::shell::engine::saved_sel::{FORGET, LOAD};
+    match item.strip_prefix("Load selection › ") {
+        Some(FORGET_ALL) => FORGET.into(),
+        Some(n) => format!("{LOAD}{n}"),
+        None => item,
     }
 }
 

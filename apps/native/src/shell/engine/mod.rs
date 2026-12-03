@@ -34,6 +34,7 @@ pub mod lines_geom;
 pub mod lipsync;
 pub mod motion;
 pub mod quickshape;
+pub mod saved_sel;
 pub mod sound;
 #[cfg(test)]
 mod stroke_probe;

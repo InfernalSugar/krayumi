@@ -4072,6 +4072,17 @@ impl Painter {
         self.selection = None;
     }
 
+    /// Put back a selection exactly as [`Self::selection_mask`] gave it (soft edges
+    /// too): a byte per canvas pixel. All zero: no selection. False if it's for another
+    /// canvas size.
+    pub fn restore_selection(&mut self, mask: &[u8]) -> bool {
+        if mask.len() != (self.width * self.height) as usize {
+            return false;
+        }
+        self.selection = mask.iter().any(|&v| v > 0).then(|| mask.to_vec());
+        true
+    }
+
     pub fn invert_selection(&mut self) {
         self.selection = match self.selection.take() {
             None => Some(vec![255; (self.width * self.height) as usize]),

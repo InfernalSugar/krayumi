@@ -1156,6 +1156,21 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             e.painter.deselect();
             refresh_selection(e, s);
         }
+        // the selection kept with the project, or a kept one made the selection again
+        n if n == super::saved_sel::SAVE => {
+            xf_commit(e, s);
+            super::saved_sel::save(e, s);
+        }
+        n if n.starts_with(super::saved_sel::LOAD) => {
+            xf_commit(e, s);
+            if super::saved_sel::load(e, s, &n[super::saved_sel::LOAD.len()..]) {
+                refresh_selection(e, s);
+            }
+        }
+        n if n == super::saved_sel::FORGET => {
+            s.selections.clear();
+            s.project.unsaved = true;
+        }
         "Invert selection" => {
             xf_commit(e, s);
             e.painter.invert_selection();
