@@ -135,6 +135,7 @@ pub const ACTIONS: &[Shortcut] = &[
     ),
     a("select-all", "Select all", "Selection", "Ctrl+A", ctrl("a")),
     a("deselect", "Deselect", "Selection", "Ctrl+D", ctrl("d")),
+    a("quick-mask", "Quick mask", "Selection", "Q", k("q")),
     a(
         "invert-selection",
         "Invert the selection",
@@ -545,10 +546,10 @@ mod tests {
             translate(&map, "comma", false, false, false),
             Translated::Emit(k("Left"))
         );
-        // the Brush on Q: Q is B now, and B does nothing
-        map.insert("brush".into(), "Q".into());
+        // the Brush on Y: Y is B now, and B does nothing
+        map.insert("brush".into(), "Y".into());
         assert_eq!(
-            translate(&map, "q", false, false, false),
+            translate(&map, "y", false, false, false),
             Translated::Emit(k("b"))
         );
         assert_eq!(
@@ -581,14 +582,14 @@ mod tests {
     #[test]
     fn a_kept_keymap_is_filled_in() {
         let mut saved = Keymap::new();
-        saved.insert("brush".into(), "Q".into());
+        saved.insert("brush".into(), "Y".into());
         saved.insert("eraser".into(), String::new());
         saved.insert("set-in".into(), "Alt+I".into());
         let m = clean(&saved);
-        assert_eq!(m["brush"], "Q");
+        assert_eq!(m["brush"], "Y");
         assert_eq!(m["eraser"], "E", "a broken one: the usual key");
         assert_eq!(m["set-in"], "Alt+I", "the current app's own are kept");
         assert_eq!(m["undo"], "Ctrl+Z");
-        assert_eq!(clashes(&m, "eraser", "Q"), ["brush"]);
+        assert_eq!(clashes(&m, "eraser", "Y"), ["brush"]);
     }
 }

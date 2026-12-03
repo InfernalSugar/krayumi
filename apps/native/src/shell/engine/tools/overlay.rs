@@ -746,6 +746,7 @@ fn selection_menu(f: &mut Frame, card: Rect, s: &mut State) {
         m.item("Shrink selection", "");
         m.item("Select layer contents", "");
         m.item(crate::shell::engine::saved_sel::SAVE, "");
+        m.item(QUICK_MASK, "Q");
         load_menu(m, &kept);
         m.separator();
         m.item("Fill selection", "G");
@@ -782,6 +783,9 @@ pub fn loaded_item(item: String) -> String {
         None => item,
     }
 }
+
+/// Quick mask's action (Q, and the selection and canvas menus).
+pub const QUICK_MASK: &str = "Quick mask";
 
 /// The tools' keys (not while a text field has the keyboard); while text is typed on the
 /// canvas, every key types.
@@ -838,6 +842,7 @@ fn keys(f: &mut Frame, s: &mut State) {
         ("a", true, "Select all"),
         ("d", true, "Deselect"),
         ("j", true, "Copy to a new layer"),
+        ("q", false, QUICK_MASK),
     ] {
         if f.take_key(key, ctrl) {
             push(s, action);

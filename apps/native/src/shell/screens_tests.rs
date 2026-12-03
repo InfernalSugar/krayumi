@@ -415,7 +415,7 @@ fn shortcuts_change_in_settings_and_then_work() {
     assert_eq!(a.s.tool, Tool::Eraser);
     a.press("b", false, false, false);
     assert_eq!(a.s.tool, Tool::Brush);
-    // Settings › Keyboard shortcuts: the Brush on Q
+    // Settings › Keyboard shortcuts: the Brush on Y
     a.s.dialogs.settings.open = true;
     a.s.dialogs.settings.section = 3;
     a.pass();
@@ -427,12 +427,12 @@ fn shortcuts_change_in_settings_and_then_work() {
         Some("brush"),
         "a modifier alone: still waiting"
     );
-    a.press("q", false, false, false);
+    a.press("y", false, false, false);
     assert_eq!(a.s.dialogs.settings.capturing, None);
-    assert_eq!(a.s.settings.keys["brush"], "Q");
-    // the Eraser on Q too: it's the Brush's, so asked; taken, the Brush gets E
+    assert_eq!(a.s.settings.keys["brush"], "Y");
+    // the Eraser on Y too: it's the Brush's, so asked; taken, the Brush gets E
     a.s.dialogs.settings.capturing = Some("eraser");
-    a.press("q", false, false, false);
+    a.press("y", false, false, false);
     assert_eq!(a.s.settings.keys["eraser"], "E", "not yet: asked first");
     a.s.dialogs.settings.open = false;
     a.pass();
@@ -441,13 +441,13 @@ fn shortcuts_change_in_settings_and_then_work() {
         "closing stops the wait"
     );
     a.s.settings.keys.insert("eraser".into(), "B".into());
-    a.s.settings.keys.insert("brush".into(), "Q".into());
+    a.s.settings.keys.insert("brush".into(), "Y".into());
     a.pass();
-    // Q is the Brush now, B the Eraser, E nothing
+    // Y is the Brush now, B the Eraser, E nothing
     a.s.tool = Tool::Fill;
     a.pass();
     a.press("e", false, false, false);
-    a.press("q", false, false, false);
+    a.press("y", false, false, false);
     assert_eq!(a.s.tool, Tool::Brush);
     a.press("b", false, false, false);
     assert_eq!(a.s.tool, Tool::Eraser);

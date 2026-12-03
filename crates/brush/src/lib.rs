@@ -28,6 +28,7 @@ pub mod filters;
 pub mod gpu_dabs;
 pub mod layers;
 mod lines;
+mod quick_mask;
 mod select;
 pub mod smart;
 pub mod strands;
@@ -1255,6 +1256,8 @@ pub struct Painter {
     adjust_layer_before: Option<(u32, LayerProps)>,
     /// text being typed on a text layer (see `text_begin`)
     text_editing: Option<text::TextEdit>,
+    /// a quick mask under way (see [`quick_mask`])
+    quick_mask: Option<quick_mask::QuickMask>,
     /// a fill layer's settings being changed live
     fill_editing: Option<fill::FillEdit>,
     /// the current stroke is a line stroke (see `begin_line_stroke`)
@@ -1343,6 +1346,7 @@ impl Painter {
             style: None,
             adjust_layer_before: None,
             text_editing: None,
+            quick_mask: None,
             fill_editing: None,
             line_stroke: false,
             line_redraw: None,

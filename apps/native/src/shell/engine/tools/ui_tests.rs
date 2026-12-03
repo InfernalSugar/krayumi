@@ -294,8 +294,9 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
     sh.canvas_drag(&[(440.0, 300.0), (700.0, 500.0), (960.0, 700.0)]);
     assert!(sh.e.painter.has_selection());
     sh.save("tools-selection");
-    // inside: the selection's menu
-    let inside = sh.screen((700.0, 500.0));
+    // inside: the selection's menu (near its top: the menu is tall, and opens where it
+    // fits below)
+    let inside = sh.screen((700.0, 320.0));
     sh.right_click(inside);
     assert!(sh.ui.overlay_open());
     sh.save("tools-selection-menu");
@@ -312,6 +313,8 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
         "Grow selection",
         "Shrink selection",
         "Select layer contents",
+        "Save selection",
+        "Quick mask",
         "-",
         "Fill selection",
         "Clear",
@@ -332,6 +335,7 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
     let canvas_items = [
         "Paste",
         "Select all",
+        "Quick mask",
         "-",
         "Guides",
         "Symmetry",
@@ -398,6 +402,7 @@ fn the_canvas_menu_s_views_change_how_it_shows() {
     let items = [
         "Paste",
         "Select all",
+        "Quick mask",
         "-",
         "Guides",
         "Symmetry",
@@ -1219,6 +1224,7 @@ fn submenus_stay_in_the_window_switch_on_hover_and_close_with_escape() {
     let items = [
         "Paste",
         "Select all",
+        "Quick mask",
         "-",
         "Guides",
         "Symmetry",
