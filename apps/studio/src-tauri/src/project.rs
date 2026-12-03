@@ -616,6 +616,7 @@ mod tests {
             text: None,
             lines: false,
             fill: None,
+            smart: None,
         }
     }
 

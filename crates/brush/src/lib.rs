@@ -29,6 +29,7 @@ pub mod gpu_dabs;
 pub mod layers;
 mod lines;
 mod select;
+pub mod smart;
 pub mod strands;
 pub mod style;
 mod text;
@@ -2466,6 +2467,7 @@ impl Painter {
         props.text = self.layers[idx].props.text.clone();
         props.lines = self.layers[idx].props.lines;
         props.fill = self.layers[idx].props.fill.clone();
+        props.smart = self.layers[idx].props.smart.clone();
         props.opacity = props.opacity.clamp(0.0, 1.0);
         props.name = props.name.chars().take(60).collect();
         if props.name.trim().is_empty() {
@@ -2496,6 +2498,7 @@ impl Painter {
         before.text = self.layers[idx].props.text.clone();
         before.lines = self.layers[idx].props.lines;
         before.fill = self.layers[idx].props.fill.clone();
+        before.smart = self.layers[idx].props.smart.clone();
         if self.layers[idx].props == before {
             return false;
         }
@@ -4607,6 +4610,11 @@ impl Painter {
             return false;
         };
         let stash_sel = self.selection.clone();
+        // a smart layer moved whole: drawn again from its source
+        if !lines && stash_sel.is_none() && self.smart_commit(&t, true) {
+            self.xf_stash = None;
+            return true;
+        }
         let now = &self.layers[li].surface.tiles;
         let mut snap = Snapshot::new();
         for key in t.original.keys().chain(now.keys()) {

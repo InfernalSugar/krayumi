@@ -269,6 +269,7 @@ impl Painter {
             if let Some(l) = self.layer_mut(id)
                 && (!l.props.text.is_empty()
                     || !l.props.fill.is_empty()
+                    || l.props.smart.is_some()
                     || (lines && l.props.lines))
             {
                 back.push(Edit::Props {
@@ -277,6 +278,7 @@ impl Painter {
                 });
                 l.props.text.clear();
                 l.props.fill.clear();
+                l.props.smart = None;
                 if lines {
                     l.props.lines = false;
                 }
@@ -291,7 +293,14 @@ impl Painter {
 
     /// `rgba` (`w`×`h`, straight-alpha sRGB) placed at (`x0`, `y0`) as tiles, cut to
     /// the canvas.
-    fn placed_tiles(&self, x0: i32, y0: i32, w: usize, h: usize, rgba: &[u8]) -> TileMap {
+    pub(crate) fn placed_tiles(
+        &self,
+        x0: i32,
+        y0: i32,
+        w: usize,
+        h: usize,
+        rgba: &[u8],
+    ) -> TileMap {
         let ts = TILE_SIZE as i32;
         let (cw, ch) = (self.width as i32, self.height as i32);
         let mut tiles = TileMap::new();

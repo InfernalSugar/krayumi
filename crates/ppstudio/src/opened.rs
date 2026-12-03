@@ -346,6 +346,13 @@ impl Project {
             .values()
             .flat_map(|d| d.tiles.iter().chain(d.mask.iter().flatten()))
             .chain(self.manifest.layer_masks.values().flatten())
+            .chain(
+                self.manifest
+                    .layers
+                    .iter()
+                    .filter_map(|l| l.smart.as_ref())
+                    .flat_map(|s| &s.tiles),
+            )
             .map(|r| &r.hash)
             .collect();
         used.sort();
@@ -475,6 +482,7 @@ mod tests {
             text: None,
             lines: false,
             fill: None,
+            smart: None,
         });
         for (k, name) in ["D1", "D2"].iter().enumerate() {
             let mut rgba = vec![0u8; (w * h * 4) as usize];
