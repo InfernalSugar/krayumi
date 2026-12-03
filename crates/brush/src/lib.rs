@@ -6844,12 +6844,15 @@ impl Painter {
         motions: &[(u32, style::Motion)],
     ) -> Vec<u8> {
         let k = shrink.max(1) as usize;
-        // each layer's style on this frame (its motion as given)
+        // each layer's style on this frame: its motion as given, none if not given (the
+        // motion on show is the frame on show's, not this one's)
         let style_of = |l: &Layer| -> style::LayerStyle {
             let mut st = l.props.style;
-            if let Some((_, m)) = motions.iter().find(|(id, _)| *id == l.id) {
-                st.motion = Some(*m).filter(|m| !m.is_none());
-            }
+            st.motion = motions
+                .iter()
+                .find(|(id, _)| *id == l.id)
+                .map(|(_, m)| *m)
+                .filter(|m| !m.is_none());
             st
         };
         let hidden: HashSet<u32> = hidden.iter().copied().collect();
@@ -6863,7 +6866,11 @@ impl Painter {
         let restyled: HashMap<u32, TileMap> = self
             .layers
             .iter()
-            .filter(|l| style_of(l).any() && l.props.adjust.is_none())
+            // (and a layer moved on show but still on this frame: drawn unmoved here)
+            .filter(|l| {
+                let st = style_of(l);
+                (st.any() || st != l.props.style) && l.props.adjust.is_none()
+            })
             .filter_map(|l| {
                 let st = style_of(l);
                 let shows = pairs
@@ -6881,7 +6888,11 @@ impl Painter {
                 Some((
                     l.id,
                     tiles.map_or_else(TileMap::new, |t| {
-                        style::render_all(t, mask, &st, self.width, self.height)
+                        if st.any() {
+                            style::render_all(t, mask, &st, self.width, self.height)
+                        } else {
+                            bake(t, mask)
+                        }
                     }),
                 ))
             })
@@ -10788,6 +10799,14 @@ mod tests {
         );
         let at = |f: &[u8], x: usize, y: usize| f[(y * 256 + x) * 4];
         assert!(at(&f, 100, 20) < 60 && at(&f, 100, 40) > 200);
+        // a frame rendered while another motion shows: as its own (none: as drawn)
+        for f in [
+            p.render_frame(&pairs, 1, &[]),
+            p.render_frame_moved(&pairs, 1, &[], &[]),
+            p.render_frame_moved(&pairs, 1, &[], &[(id, Motion::NONE)]),
+        ] {
+            assert!(at(&f, 100, 40) < 60 && at(&f, 100, 70) > 200);
+        }
         assert!(p.set_layer_motion(id, None));
         p.flush();
         assert!(px(&p, 100, 40)[0] < 60);
