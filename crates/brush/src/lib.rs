@@ -5894,6 +5894,12 @@ impl Painter {
         pack_tiles(self.drawing_tiles(drawing))
     }
 
+    /// [`Painter::drawing_tiles_packed`] at 16 bits a channel (the count has
+    /// [`DEEP_TILES`] set): for a 16-bit project's frame store.
+    pub fn drawing_tiles_packed16(&self, drawing: u32) -> Vec<u8> {
+        pack_tiles16(self.drawing_tiles(drawing))
+    }
+
     /// A copy of a layer's mask as it is (a memory copy; None: it has none), for another
     /// painter ([`Painter::put_mask_copy`]).
     pub fn mask_copy(&self, id: u32) -> Option<DrawingCopy> {
@@ -6084,12 +6090,24 @@ impl Painter {
     /// A drawing's pixels at full size as straight-alpha sRGB RGBA16 (little-endian bytes,
     /// 8 a pixel); transparent if it's empty or unknown.
     pub fn drawing_rgba16(&self, drawing: u32) -> Vec<u8> {
+        match self.drawing_tiles(drawing) {
+            Some(t) => self.tiles_rgba16(t),
+            None => vec![0u8; (self.width * self.height * 8) as usize],
+        }
+    }
+
+    /// A layer's own pixels at 16 bits a channel (as [`Painter::layer_rgba`]).
+    pub fn layer_rgba16(&self, id: u32) -> Vec<u8> {
+        let Some(l) = self.layers.iter().find(|l| l.id == id) else {
+            return Vec::new();
+        };
+        self.tiles_rgba16(&l.colour().tiles)
+    }
+
+    fn tiles_rgba16(&self, tiles: &TileMap) -> Vec<u8> {
         let (w, h) = (self.width as usize, self.height as usize);
         let ts = TILE_SIZE;
         let mut out = vec![0u8; w * h * 8];
-        let Some(tiles) = self.drawing_tiles(drawing) else {
-            return out;
-        };
         let mut t = vec![0u8; ts * ts * 8];
         for (&(tx, ty), px) in tiles {
             if tx < 0 || ty < 0 {
@@ -8203,6 +8221,34 @@ fn rgb_to_hsv(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
 }
 
 /// Tiles as the file packs them: u32 count; per tile i32 x, i32 y, 64×64 straight RGBA8.
+/// In a packed drawing's tile count: its tiles are 16-bit (RGBA16, little-endian, 32 768
+/// bytes each) rather than 8-bit.
+pub const DEEP_TILES: u32 = 1 << 31;
+
+/// [`pack_tiles`] at 16 bits a channel: the count has [`DEEP_TILES`] set, each tile is
+/// RGBA16 (a 16-bit project's frames keep what 8 bits would round away).
+pub(crate) fn pack_tiles16(tiles: Option<&TileMap>) -> Vec<u8> {
+    let ts = TILE_SIZE;
+    let tb = ts * ts * 8;
+    let list: Vec<(&TileKey, &Box<TilePixels>)> = tiles
+        .map(|t| {
+            t.iter()
+                .filter(|(_, px)| px.iter().flatten().any(|p| p[3] > 0))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut out = Vec::with_capacity(4 + list.len() * (8 + tb));
+    out.extend_from_slice(&(list.len() as u32 | DEEP_TILES).to_le_bytes());
+    let mut t = vec![0u8; tb];
+    for (&(tx, ty), px) in list {
+        out.extend_from_slice(&tx.to_le_bytes());
+        out.extend_from_slice(&ty.to_le_bytes());
+        encode_tile16(&DecodedTile(px.clone()), &mut t);
+        out.extend_from_slice(&t);
+    }
+    out
+}
+
 pub(crate) fn pack_tiles(tiles: Option<&TileMap>) -> Vec<u8> {
     let ts = TILE_SIZE;
     let list: Vec<(&TileKey, &Box<TilePixels>)> = tiles
@@ -8412,11 +8458,14 @@ pub fn encode_tile(t: &DecodedTile, out: &mut [u8]) {
 /// Tiles packed as [`pack_tiles`] makes them, back (None if the bytes don't add up).
 pub(crate) fn unpack_tiles(packed: &[u8]) -> Option<TileMap> {
     let ts = TILE_SIZE;
-    let tile_bytes = ts * ts * 4;
     if packed.len() < 4 {
         return None;
     }
-    let n = u32::from_le_bytes(packed[..4].try_into().unwrap()) as usize;
+    let count = u32::from_le_bytes(packed[..4].try_into().unwrap());
+    // (16-bit tiles: their count says so, [`DEEP_TILES`])
+    let deep = count & DEEP_TILES != 0;
+    let n = (count & !DEEP_TILES) as usize;
+    let tile_bytes = ts * ts * if deep { 8 } else { 4 };
     if packed.len() != 4 + n * (8 + tile_bytes) {
         return None;
     }
@@ -8426,6 +8475,12 @@ pub(crate) fn unpack_tiles(packed: &[u8]) -> Option<TileMap> {
         let tx = i32::from_le_bytes(packed[at..at + 4].try_into().unwrap());
         let ty = i32::from_le_bytes(packed[at + 4..at + 8].try_into().unwrap());
         let src = &packed[at + 8..at + 8 + tile_bytes];
+        if deep {
+            if let Some(t) = decode_tile16(src) {
+                tiles.insert((tx, ty), t.0);
+            }
+            continue;
+        }
         // (the same numbers premul_fix15 makes: see decode_tile_matches_premul_fix15)
         tiles.insert((tx, ty), premul_tile(src).0);
     }
@@ -11574,7 +11629,37 @@ mod tests {
 
 /// A picture's pixels (straight-alpha sRGB RGBA8, `w`×`h`) as tiles (those with paint), a
 /// row of tiles on each core natively.
+/// A whole 16-bit picture (straight RGBA16, little-endian) cut into tiles at its depth.
+fn rgba16_tiles(w: usize, h: usize, rgba16: &[u8]) -> TileMap {
+    let ts = TILE_SIZE;
+    let mut out = TileMap::new();
+    let mut t = vec![0u8; ts * ts * 8];
+    for ty in 0..h.div_ceil(ts) {
+        for tx in 0..w.div_ceil(ts) {
+            t.fill(0);
+            for row in 0..ts {
+                let y = ty * ts + row;
+                if y >= h {
+                    break;
+                }
+                let x0 = tx * ts;
+                let n = ts.min(w - x0);
+                let src = (y * w + x0) * 8;
+                t[row * ts * 8..(row * ts + n) * 8].copy_from_slice(&rgba16[src..src + n * 8]);
+            }
+            if let Some(d) = decode_tile16(&t) {
+                out.insert((tx as i32, ty as i32), d.0);
+            }
+        }
+    }
+    out
+}
+
 fn rgba_tiles(w: usize, h: usize, rgba: &[u8]) -> Option<TileMap> {
+    // (a 16-bit picture: RGBA16, little-endian, 8 bytes a pixel)
+    if rgba.len() == w * h * 8 {
+        return Some(rgba16_tiles(w, h, rgba));
+    }
     if rgba.len() != w * h * 4 {
         return None;
     }

@@ -20,7 +20,7 @@ export interface ProjectDoc {
 	height: number;
 	/** the colour space its pixels are in (none: sRGB) */
 	space?: ColourSpace;
-	/** 16: the file keeps 16 bits a channel (the studio works at 8 for now) */
+	/** 16: the project keeps 16 bits a channel (its layers' pixels come 8 bytes each) */
 	depth?: number;
 	fps: number;
 	layers: LayerSnapshot[];
@@ -144,7 +144,8 @@ export function pack(doc: ProjectDoc): Uint8Array {
 		canvas: {
 			width: doc.width,
 			height: doc.height,
-			...(doc.space && doc.space !== 'srgb' ? { space: doc.space } : {})
+			...(doc.space && doc.space !== 'srgb' ? { space: doc.space } : {}),
+			...(doc.depth === 16 ? { depth: 16 } : {})
 		},
 		fps: doc.fps,
 		layers: doc.layers.map((l) => ({

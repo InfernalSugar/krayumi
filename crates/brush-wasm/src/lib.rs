@@ -735,6 +735,19 @@ impl PaintCanvas {
         self.inner.layer_rgba(id)
     }
 
+    /// A layer's own pixels at 16 bits a channel (straight RGBA16, little-endian, 8 bytes a
+    /// pixel): a 16-bit project's. `restoreLayer` and `putDrawing` take them back.
+    #[wasm_bindgen(js_name = layerRgba16)]
+    pub fn layer_rgba16(&self, id: u32) -> Vec<u8> {
+        self.inner.layer_rgba16(id)
+    }
+
+    /// A drawing's pixels at 16 bits a channel (as `layerRgba16`).
+    #[wasm_bindgen(js_name = drawingRgba16)]
+    pub fn drawing_rgba16(&self, drawing: u32) -> Vec<u8> {
+        self.inner.drawing_rgba16(drawing)
+    }
+
     /// A layer as it shows, full size (straight-alpha sRGB RGBA8): its mask and style
     /// baked in. With `drawing` (not 0), that drawing on the layer instead.
     #[wasm_bindgen(js_name = layerStyledRgba)]
@@ -1342,6 +1355,13 @@ impl PaintCanvas {
     #[wasm_bindgen(js_name = drawingTilesPacked)]
     pub fn drawing_tiles_packed(&self, drawing: u32) -> Vec<u8> {
         self.inner.drawing_tiles_packed(drawing)
+    }
+
+    /// `drawingTilesPacked` at 16 bits a channel (the tile count's top bit set): a 16-bit
+    /// project's frame store. `putDrawingTiles` takes either.
+    #[wasm_bindgen(js_name = drawingTilesPacked16)]
+    pub fn drawing_tiles_packed16(&self, drawing: u32) -> Vec<u8> {
+        self.inner.drawing_tiles_packed16(drawing)
     }
 
     /// Load a drawing from packed file tiles. Not an undo step.

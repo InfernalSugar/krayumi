@@ -254,38 +254,44 @@ test('the colour panel shows the colour’s printer inks for the export’s pape
 	expect(JSON.parse(asked.json!)).toMatchObject({ space: 'srgb', press: 'fogra39' });
 });
 
-test('a 16-bit project (from the native app) opens with a note that the studio keeps 8 bits', async ({
-	page
-}) => {
+test('16 bits a channel: saved and opened at 16 bits, frames kept at 16 bits', async ({ page }) => {
 	await stubTauri(page);
 	await page.setViewportSize({ width: 1440, height: 960 });
 	await page.goto('/studio?new=640x360');
 	await expect(canvas(page)).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
 	await importRed(page);
+	await page.getByRole('button', { name: 'File', exact: true }).click();
+	await page.getByRole('button', { name: /^16 bits a channel/ }).click();
 	await page.keyboard.press('Control+s');
 	await expect(page.getByTestId('project-name')).toHaveText('Walk cycle', { timeout: 20_000 });
-	// the saved project, as a 16-bit one
-	await page.evaluate(async () => {
+	// the file: 16-bit
+	const header = await page.evaluate(async () => {
 		const b = new Uint8Array(await (await fetch('/__packet')).arrayBuffer());
-		const v = new DataView(b.buffer);
-		const n = v.getUint32(4, true);
-		const h = JSON.parse(new TextDecoder().decode(b.subarray(8, 8 + n)));
-		h.canvas.depth = 16;
-		const head = new TextEncoder().encode(JSON.stringify(h));
-		const out = new Uint8Array(8 + head.length + b.length - 8 - n);
-		out.set(b.subarray(0, 4));
-		new DataView(out.buffer).setUint32(4, head.length, true);
-		out.set(head, 8);
-		out.set(b.subarray(8 + n), 8 + head.length);
-		await fetch('/__keep', { method: 'POST', body: out });
+		const n = new DataView(b.buffer).getUint32(4, true);
+		return JSON.parse(new TextDecoder().decode(b.subarray(8, 8 + n)));
 	});
+	expect(header.canvas.depth).toBe(16);
+	// the frames put away: 16-bit tiles (their count's top bit), and none at 8 bits
+	const counts = await page.evaluate(() =>
+		[...(window as unknown as { __frames: Map<number, Uint8Array> }).__frames.values()].map((b) =>
+			new DataView(b.buffer, b.byteOffset).getUint32(0, true)
+		)
+	);
+	const drawn = counts.filter((c) => (c & 0x7fffffff) > 0);
+	expect(drawn.length).toBeGreaterThan(0);
+	expect(drawn.every((c) => c >= 0x80000000)).toBe(true);
+	// opened again: 16-bit, and the picture as it was
 	await page.keyboard.press('Control+o');
-	// (asked whether to save first: no)
 	const ask = page.getByRole('dialog', { name: 'Save before opening another project?' });
 	await ask
 		.getByRole('button', { name: 'No' })
 		.click({ timeout: 3000 })
 		.catch(() => {});
-	await expect(page.getByText(/keeps 16 bits a channel/)).toBeVisible({ timeout: 15_000 });
 	await expect(page.getByRole('tab', { name: /Layers/ })).toContainText('2 layers');
+	await expect.poll(() => centre(page, 'srgb')).toEqual([255, 0, 0]);
+	await page.getByRole('button', { name: 'File', exact: true }).click();
+	await expect(page.getByRole('button', { name: /^16 bits a channel/ })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
 });

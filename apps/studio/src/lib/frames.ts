@@ -19,6 +19,8 @@ import type PaintCanvas from '@krayumi/paint/PaintCanvas.svelte';
 type Canvas = ReturnType<typeof PaintCanvas>;
 
 const TILE_BYTES = 64 * 64 * 4;
+/** In a drawing's tile count: its tiles are 16-bit (8 bytes a pixel; crates/anim's `DEEP`). */
+const DEEP = 0x80000000;
 
 /** Drawings kept in the engine besides the ones showing, as a developer set it (0: not set). */
 function keepByDeveloper(): number {
@@ -55,8 +57,11 @@ export function splitPacket(bytes: Uint8Array): { id: number; packed: Uint8Array
 	let at = 4;
 	for (let i = 0; i < n; i++) {
 		const id = v.getUint32(at, true);
-		const tiles = v.getUint32(at + 4, true);
-		const end = at + 8 + tiles * (8 + TILE_BYTES);
+		const count = v.getUint32(at + 4, true);
+		// (16-bit tiles: the count's top bit says so)
+		const deep = (count & DEEP) !== 0;
+		const tiles = count & ~DEEP & 0x7fffffff;
+		const end = at + 8 + tiles * (8 + TILE_BYTES * (deep ? 2 : 1));
 		if (end > bytes.length) throw new Error('the drawings packet is cut short');
 		out.push({ id, packed: bytes.subarray(at + 4, end) });
 		at = end;
@@ -171,7 +176,7 @@ export class FrameCache {
 		if (!this.native || !c) return;
 		const send = [...(ids ?? this.#dirty)].filter((id) => this.#dirty.has(id) && c.hasDrawing(id));
 		if (!send.length) return;
-		const packet = joinPacket(send.map((id) => ({ id, packed: c.drawingTilesPacked(id) })));
+		const packet = joinPacket(send.map((id) => ({ id, packed: c.storeTilesPacked(id) })));
 		for (const id of send) this.#dirty.delete(id);
 		try {
 			await this.#invoke('frames_put', packet);
@@ -262,7 +267,7 @@ export class FrameCache {
 			if (send.length) {
 				await this.#invoke(
 					'frames_put',
-					joinPacket(send.map((id) => ({ id, packed: c.drawingTilesPacked(id) })))
+					joinPacket(send.map((id) => ({ id, packed: c.storeTilesPacked(id) })))
 				);
 				for (const id of send) {
 					this.#dirty.delete(id);

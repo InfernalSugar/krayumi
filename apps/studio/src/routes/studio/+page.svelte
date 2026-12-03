@@ -325,6 +325,8 @@
 	$effect(() => {
 		display.space = space;
 	});
+	/** the project keeps 16 bits a channel (a project brings its own; new ones as Settings say) */
+	let deep = $state(false);
 	/** the project's colour space (a project brings its own; new ones as home or Settings say) */
 	let space = $state<ColourSpace>(start.kind === 'new' ? (start.space ?? 'srgb') : 'srgb');
 	/** bumps for a new, empty canvas (opening a project of another size remounts it) */
@@ -3338,7 +3340,7 @@
 			const withLines = lines ? { lines } : {};
 			if (cache.native) return [{ id, layer, ...withLines }];
 			// (no store: the pixels go in the packet; an empty drawing as no bytes)
-			const rgba = c.drawingEmpty(id) ? new Uint8Array(0) : c.drawingRgba(id);
+			const rgba = c.drawingEmpty(id) ? new Uint8Array(0) : c.saveRgba(id);
 			return [{ id, layer, rgba, ...withLines }];
 		});
 		// an animation's layer pixels are its drawings: not needed twice
@@ -3347,6 +3349,7 @@
 			width: canvasSize.width,
 			height: canvasSize.height,
 			space,
+			...(deep ? { depth: 16 } : {}),
 			fps,
 			layers: snap.layers,
 			groups: snap.groups,
@@ -3502,12 +3505,9 @@
 		status = null;
 		canvasSize = { width: doc.width, height: doc.height };
 		space = doc.space ?? 'srgb';
+		deep = doc.depth === 16;
 		canvasKey++;
 		pending = { doc, unsaved: opts.unsaved };
-		// (16-bit files open rounded to 8 bits: say so before anything is saved over one)
-		if (doc.depth === 16)
-			fileNote =
-				'This project keeps 16 bits a channel (made in the native app). The studio works at 8 bits for now: saving here stores 8 bits.';
 	}
 
 	async function run(what: 'opening', job: () => Promise<void>) {
@@ -4354,6 +4354,7 @@
 				};
 			if (page.url.searchParams.get('new')) return;
 			fps = settings.newFps;
+			deep = settings.newDeep;
 			if (settings.newSpace !== space) {
 				space = settings.newSpace;
 				// (the engine is told too: the same canvas, nothing drawn yet)
@@ -5045,6 +5046,29 @@
 								{proofWarn ? 'On: c' : 'C'}olours that printer can’t make, in grey
 							</span>
 						</button>
+						<button
+							type="button"
+							aria-pressed={deep}
+							disabled={!status || !!sharing}
+							onclick={() => {
+								fileOpen = false;
+								deep = !deep;
+								docVersion++;
+								note(
+									deep
+										? '16 bits a channel: smooth gradients, files about twice the size (older apps can’t open them)'
+										: '8 bits a channel'
+								);
+							}}
+						>
+							<b>16 bits a channel</b><span>
+								{sharing
+									? 'Not while drawing together'
+									: deep
+										? 'On: smooth gradients, bigger files'
+										: 'Off: smooth gradients, bigger files'}
+							</span>
+						</button>
 						<p class="menu-head">Export as</p>
 						<button
 							type="button"
@@ -5460,6 +5484,7 @@
 							docVersion++;
 						}}
 						{proof}
+						{deep}
 						brushTexture={texture}
 						allowImport
 						onpick={(c) => (color = c)}

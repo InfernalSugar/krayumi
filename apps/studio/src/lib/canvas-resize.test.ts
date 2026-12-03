@@ -252,6 +252,7 @@ function fakeEngine(showing: number[]) {
 			hasDrawing: has,
 			putDrawingTiles: (id: number) => void kept.add(id),
 			drawingTilesPacked: () => new Uint8Array(4),
+			storeTilesPacked: () => new Uint8Array(4),
 			keptDrawings: () => [...kept],
 			forgetDrawing: (id: number) => kept.delete(id)
 		}

@@ -180,6 +180,18 @@ pub fn to_project(
     let mut p = Project::new(app, now, h.canvas.width, h.canvas.height, h.fps.max(1));
     // (the window's colour space: its pixels are numbers in it)
     p.manifest.canvas.space = h.canvas.space;
+    // (and its depth: a 16-bit project's pixels come 8 bytes each)
+    p.manifest.canvas.depth = h.canvas.depth;
+    let n = (h.canvas.width * h.canvas.height) as usize;
+    // a drawing's whole-canvas pixels into the file, at the depth they came in
+    let put = |p: &mut Project, name: &str, rgba: &[u8], mask: Option<&[u8]>| {
+        if rgba.len() == n * 8 {
+            p.put_drawing16(name, rgba, mask)
+        } else {
+            p.put_drawing(name, rgba, mask)
+        }
+        .map_err(|e| e.to_string())
+    };
     if let Some(created) = h.created {
         p.manifest.created = created;
     }
@@ -189,8 +201,7 @@ pub fn to_project(
         for l in &h.layers {
             let id = format!("L{}", l.layer.id);
             let mask = l.mask.map(|m| slice(blobs, m)).transpose()?;
-            p.put_drawing(&id, slice(blobs, l.rgba)?, mask)
-                .map_err(|e| e.to_string())?;
+            put(&mut p, &id, slice(blobs, l.rgba)?, mask)?;
             frame.cels.insert(l.layer.id, id);
         }
         p.manifest.timeline.frames = vec![frame];
@@ -252,8 +263,7 @@ pub fn to_project(
                 }
                 px => px,
             };
-            p.put_drawing(&name, rgba, mask)
-                .map_err(|e| e.to_string())?;
+            put(&mut p, &name, rgba, mask)?;
         }
         // the sound files, named by their content
         let mut names = std::collections::HashMap::new();
@@ -369,6 +379,16 @@ pub fn from_project(p: &Project, mut frames: Option<&mut FrameStore>) -> Result<
         at
     };
     let n = (m.canvas.width * m.canvas.height) as usize;
+    // (a 16-bit project's pixels go to the window at 16 bits)
+    let deep = m.canvas.deep();
+    let drawing = |name: &str| {
+        if deep {
+            p.drawing16(name)
+        } else {
+            p.drawing(name)
+        }
+        .map_err(|e| e.to_string())
+    };
     let stored = frames.is_some() && !m.timeline.scenes.is_empty();
     if let Some(store) = frames.as_deref_mut()
         && stored
@@ -379,11 +399,11 @@ pub fn from_project(p: &Project, mut frames: Option<&mut FrameStore>) -> Result<
     for l in &m.layers {
         let (rgba, mask) = match frame.cels.get(&l.id) {
             // (an animation's layers come empty: their drawings come from the store)
-            Some(d) if stored => (Vec::new(), p.drawing(d).map_err(|e| e.to_string())?.1),
-            Some(d) => p.drawing(d).map_err(|e| e.to_string())?,
+            Some(d) if stored => (Vec::new(), drawing(d)?.1),
+            Some(d) => drawing(d)?,
             // (a layer with no drawing there: an adjustment layer's mask is kept with it)
             None => (
-                vec![0; n * 4],
+                vec![0; n * if deep { 8 } else { 4 }],
                 p.layer_mask(l.id).map_err(|e| e.to_string())?,
             ),
         };
@@ -422,7 +442,7 @@ pub fn from_project(p: &Project, mut frames: Option<&mut FrameStore>) -> Result<
                 store.read_from(p, name, id).map_err(|e| e.to_string())?;
                 None
             }
-            None => Some(put(&p.drawing(name).map_err(|e| e.to_string())?.0)),
+            None => Some(put(&drawing(name)?.0)),
         };
         let lines = p.lines.get(name).map(|data| put(data));
         drawings.push(PacketDrawing {
@@ -662,6 +682,37 @@ mod tests {
         // and an sRGB one as before
         let p = to_project(&pk, "test", "now", None).unwrap();
         assert_eq!(p.manifest.canvas.space, ppstudio::Space::Srgb);
+    }
+
+    /// A 16-bit document's pixels are saved at 16 bits and come back at 16 bits.
+    #[test]
+    fn a_16_bit_document_is_saved_and_opened_at_16_bits() {
+        let (pk, _, mask) = packet();
+        let (mut h, _) = decode(&pk).unwrap();
+        let n = (h.canvas.width * h.canvas.height) as usize;
+        h.canvas.depth = 16;
+        // a pixel 8 bits can't hold: 1001 of 65 535
+        let mut rgba16 = vec![0u8; n * 8];
+        for (c, v) in [1001u16, 2002, 3003, 65535].into_iter().enumerate() {
+            rgba16[c * 2..c * 2 + 2].copy_from_slice(&v.to_le_bytes());
+        }
+        let mut blobs = rgba16.clone();
+        blobs.extend_from_slice(&mask);
+        h.layers[0].rgba = [0, n * 8];
+        h.layers[0].mask = Some([n * 8, n]);
+        h.thumbnail = None;
+        let p = to_project(&encode(&h, &blobs).unwrap(), "test", "now", None).unwrap();
+        assert!(p.manifest.canvas.deep());
+        let mut file = std::io::Cursor::new(Vec::new());
+        p.write(&mut file).unwrap();
+        let p = Project::read(std::io::Cursor::new(file.into_inner())).unwrap();
+        assert_eq!(p.manifest.version, 2);
+        let opened = from_project(&p, None).unwrap();
+        let (h2, b2) = decode(&opened).unwrap();
+        assert_eq!(h2.canvas.depth, 16);
+        let back = slice(b2, h2.layers[0].rgba).unwrap();
+        assert_eq!(back.len(), n * 8);
+        assert_eq!(&back[..8], &rgba16[..8]);
     }
 
     /// An adjustment layer's mask in an animation (it has no drawings) is kept with the layer,

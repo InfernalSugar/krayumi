@@ -263,3 +263,49 @@ fn tiles_off_the_canvas_are_not_written() {
     assert_eq!(at, vec![(0, 0), (29, 16)]);
     assert!(p.drawing("D5").is_ok());
 }
+
+/// A 16-bit project's frames: tiles of 32 768 bytes kept, packed with their flag, budgeted
+/// at their size, and written into a 16-bit project as they are (an 8-bit one: rounded).
+#[test]
+fn sixteen_bit_tiles_are_kept_packed_and_written_at_their_depth() {
+    use anim::{DEEP, TILE16_BYTES};
+    let deep = |v: u16| -> Vec<u8> {
+        let mut t = vec![0u8; TILE16_BYTES];
+        for p in t.chunks_mut(8) {
+            for (c, x) in [v, v / 2, 1000, 65535].into_iter().enumerate() {
+                p[c * 2..c * 2 + 2].copy_from_slice(&x.to_le_bytes());
+            }
+        }
+        t
+    };
+    let mut s = FrameStore::new(64 << 20, None).unwrap();
+    let d = vec![(0, 0, deep(30001)), (1, 0, deep(30002))];
+    put(&mut s, 1, &d);
+    assert_eq!(s.stats().bytes_in_memory, 2 * TILE16_BYTES);
+    assert_eq!(got(&mut s, 1), sorted(d.clone()));
+    // packed: the count says 16-bit, and it unpacks as it was
+    let tiles = s.get(1).unwrap().unwrap();
+    let packet = pack(&[(1, tiles)]);
+    let count = u32::from_le_bytes(packet[8..12].try_into().unwrap());
+    assert_eq!(count, 2 | DEEP);
+    let back = unpack(&packet).unwrap();
+    assert_eq!(back[0].1.len(), 2);
+    assert_eq!(back[0].1[0].2.len(), TILE16_BYTES);
+    // a 16-bit project gets them as they are
+    let mut p = Project::new("test", "2026-12-03T00:00:00Z", 128, 64, 24);
+    p.manifest.canvas.depth = 16;
+    s.write_into(&mut p, 1, "D1", None).unwrap();
+    let px = p.drawing16("D1").unwrap().0;
+    assert_eq!(u16::from_le_bytes([px[0], px[1]]), 30001);
+    assert_eq!(u16::from_le_bytes([px[64 * 8], px[64 * 8 + 1]]), 30002);
+    // an 8-bit one, rounded (the same tile hash isn't reused for other bytes)
+    let mut p8 = Project::new("test", "2026-12-03T00:00:00Z", 128, 64, 24);
+    s.write_into(&mut p8, 1, "D1", None).unwrap();
+    for r in &p8.manifest.drawings["D1"].tiles {
+        assert_eq!(p8.tiles[&r.hash].len(), TILE_BYTES);
+    }
+    assert_eq!(p8.drawing("D1").unwrap().0[..4], [117, 58, 4, 255]);
+    // 8- and 16-bit drawings side by side
+    put(&mut s, 2, &drawing(128, 64, 0));
+    assert_eq!(got(&mut s, 2), sorted(drawing(128, 64, 0)));
+}
