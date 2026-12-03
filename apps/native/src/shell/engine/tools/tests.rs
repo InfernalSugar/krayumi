@@ -2701,3 +2701,44 @@ fn quick_mask_paints_the_selection() {
     assert_eq!(e.painter.quick_mask_layer(), 0);
     assert_eq!(e.painter.selection_mask(), before);
 }
+
+/// Refine edge: the outline follows the settings live; Done keeps them, Cancel puts the
+/// selection back.
+#[test]
+fn refine_edge_changes_the_selection_live_and_cancel_puts_it_back() {
+    let (mut e, mut s) = engine();
+    let n = |e: &Engine| {
+        e.painter
+            .selection_mask()
+            .iter()
+            .filter(|&&v| v > 127)
+            .count()
+    };
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (50.0, 50.0), (150.0, 150.0));
+    let first = n(&e);
+    let before = e.painter.selection_mask();
+    s.dialogs.refine.show();
+    super::refine_tick(&mut e, &mut s);
+    s.dialogs.refine.shift = 10.0;
+    super::refine_tick(&mut e, &mut s);
+    let grown = n(&e);
+    assert!(grown > first + 3000, "grown live: {first} → {grown}");
+    // a second change starts from the selection as it was, not the grown one
+    s.dialogs.refine.shift = 5.0;
+    super::refine_tick(&mut e, &mut s);
+    assert!(n(&e) < grown);
+    s.dialogs.refine.open = false;
+    s.dialogs.refine.cancelled = true;
+    super::refine_tick(&mut e, &mut s);
+    assert_eq!(e.painter.selection_mask(), before);
+    // kept
+    s.dialogs.refine.show();
+    super::refine_tick(&mut e, &mut s);
+    s.dialogs.refine.shift = -10.0;
+    super::refine_tick(&mut e, &mut s);
+    s.dialogs.refine.open = false;
+    super::refine_tick(&mut e, &mut s);
+    assert!(n(&e) < first);
+    assert!(s.tooling.selection.is_some());
+}

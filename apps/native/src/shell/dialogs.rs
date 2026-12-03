@@ -32,6 +32,8 @@ pub struct DialogsUi {
     pub style: crate::shell::style_ui::StyleWin,
     /// a fill layer's fill
     pub fill: crate::shell::fill_ui::FillWin,
+    /// the selection's edge refined
+    pub refine: crate::shell::refine_ui::RefineWin,
     /// a cut's or scene's window (`shell/scenes_ui.rs`)
     pub cut: crate::shell::scenes_ui::CutWin,
     /// File › Versions… showed at the last pass
@@ -204,6 +206,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     canvas_window(f, win, s);
     crate::shell::style_ui::window(f, win, s);
     crate::shell::fill_ui::window(f, win, s);
+    crate::shell::refine_ui::window(f, win, s);
     crate::shell::scenes_ui::window(f, win, s);
     crate::shell::creator::window(f, win, s);
     crate::shell::creator::texture_window(f, win, s);
