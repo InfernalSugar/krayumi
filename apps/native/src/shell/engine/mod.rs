@@ -11,6 +11,7 @@
 //!
 //! Positions here are the document's pixels (the shell maps the screen through the view).
 
+pub mod actions;
 pub mod adjust;
 pub mod brushes;
 pub mod canvas_size;
@@ -632,6 +633,7 @@ impl Engine {
                 } else {
                     sound::apply(self, s, a);
                     let adjusted = matches!(a, Action::Other(n) if adjust::apply(self, s, n))
+                        || matches!(a, Action::Other(n) if actions::apply(self, s, n))
                         || matches!(a, Action::Other(n) if colorize::apply(self, s, n));
                     adjusted
                         || matches!(a, Action::Other(n) if crate::shell::palettes::apply(s, n))

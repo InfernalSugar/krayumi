@@ -191,6 +191,14 @@
 	import { FrameCache } from '#lib/frames.js';
 	import { motionAt, motionsAt, type Ease, type Key } from '#lib/motion.js';
 	import MotionPanel from '#lib/MotionPanel.svelte';
+	import ActionsPanel from '#lib/ActionsPanel.svelte';
+	import {
+		MAX_ACTIONS,
+		playSteps,
+		readActions,
+		type ActionStep,
+		type SavedAction
+	} from '@krayumi/paint/actions';
 	import {
 		BACKGROUND_HINT,
 		COLORIZE_GAP,
@@ -1797,6 +1805,59 @@
 	});
 
 	/** Put a layer in a stage (null: in none), one undo step. */
+	// ---- actions: filters and adjustments recorded and played back ----
+	let actionsOpen = $state(false);
+	let savedActions = $state<SavedAction[]>(readActions(readLocal('pp.app.actions', [])));
+	function keepActions(next: SavedAction[]) {
+		savedActions = next.slice(0, MAX_ACTIONS);
+		keepLocal('pp.app.actions', $state.snapshot(savedActions));
+	}
+	function stopRecording() {
+		const steps = toolOpts.recording;
+		toolOpts.recording = null;
+		if (steps?.length)
+			keepActions([
+				...savedActions,
+				{ name: `Action ${savedActions.length + 1}`, steps: $state.snapshot(steps) as ActionStep[] }
+			]);
+	}
+	/** An action on the layer, or on each of its drawings through the cut. */
+	async function playAction(i: number, each: boolean) {
+		const a = savedActions[i];
+		const c = canvas;
+		if (!a || !c || !status) return;
+		if (!each || timelineFor !== canvasKey) {
+			playSteps(c, a.steps);
+			return;
+		}
+		const track = theCut().tracks[status.active];
+		if (!track) {
+			playSteps(c, a.steps);
+			return;
+		}
+		const back = frame;
+		// (each drawing once, where it first shows: one shown twice isn't changed twice)
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a local lookup, not state
+		const seen = new Set<number>();
+		const starts = lineStartsAfter(track, -1, cutLength(theCut(), timeline.statics) - 1).filter(
+			(f) => {
+				const d = drawingAt(track, f);
+				if (!d || seen.has(d)) return false;
+				seen.add(d);
+				return true;
+			}
+		);
+		let done = 0;
+		for (const f of starts) {
+			frame = f;
+			await showFrame();
+			if (playSteps(c, a.steps)) done++;
+		}
+		frame = back;
+		await showFrame();
+		note(`Played on ${done} drawing${done === 1 ? '' : 's'}.`, 3000);
+	}
+
 	// ---- keyframed properties (Timeline.motion) ----
 	/** the layer whose motion keys are open */
 	let motionLayer = $state(0);
@@ -5088,6 +5149,15 @@
 			>
 				Timelapse
 			</button>
+			<button
+				type="button"
+				class="opt"
+				aria-pressed={actionsOpen}
+				title="Actions: record the filters and adjustments you apply, and play them back (on every drawing too)"
+				onclick={() => (actionsOpen = !actionsOpen)}
+			>
+				Actions
+			</button>
 		{/snippet}
 		{#snippet context()}
 			{#if status}
@@ -5213,6 +5283,18 @@
 						camera={cameraOverlay}
 					/>
 				{/key}
+				{#if actionsOpen}
+					<ActionsPanel
+						actions={savedActions}
+						recording={toolOpts.recording}
+						onrecord={() => (toolOpts.recording = [])}
+						onstop={stopRecording}
+						onplay={(i) => void playAction(i, false)}
+						oneach={(i) => void playAction(i, true)}
+						ondelete={(i) => keepActions(savedActions.filter((_, j) => j !== i))}
+						onclose={() => (actionsOpen = false)}
+					/>
+				{/if}
 				{#if motionLayer && status?.layers.some((l) => l.id === motionLayer)}
 					<MotionPanel
 						name={status.layers.find((l) => l.id === motionLayer)?.name ?? ''}

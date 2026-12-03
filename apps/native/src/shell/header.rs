@@ -98,6 +98,7 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     ("Video frames…", ""),
     ("Film of the drawing…", ""),
     ("Export…", "Ctrl+E"),
+    ("Actions…", ""),
     ("", ""),
     ("Project settings…", ""),
     ("Canvas size…", ""),
@@ -447,6 +448,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
                 crate::shell::engine::canvas_size::CROP.into(),
             )),
             START_PAGE => s.home.show_from_studio(),
+            "Actions…" => s.actions_ui = true,
             _ => s.actions.push(Action::File(item)),
         }
     }

@@ -1,0 +1,242 @@
+//! Actions (Photoshop's, as the current app's `actions.ts`): the filters and adjustments
+//! applied while recording, kept as a named action, played back on the layer (one undo
+//! step), or on each of its drawings through the cut (one undo step a drawing).
+//!
+//! A step is kept as the apps share it: a filter (its kind, four numbers, grey, pattern)
+//! or an adjustment (the AdjustSpec JSON, its blur, its recolour).
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::Engine;
+use crate::state::{Action, State};
+
+/// Start recording (the steps go into a new action when it stops).
+pub const RECORD: &str = "Actions: record";
+/// Stop recording and keep the action.
+pub const STOP: &str = "Actions: stop";
+/// `Actions: play <n>` plays the n-th action on the layer.
+pub const PLAY: &str = "Actions: play ";
+/// `Actions: play each <n>` plays it on each of the layer's drawings through the cut.
+pub const PLAY_EACH: &str = "Actions: play each ";
+/// `Actions: delete <n>`
+pub const DELETE: &str = "Actions: delete ";
+
+/// How many steps an action keeps, and how many actions are kept.
+pub const MAX_STEPS: usize = 64;
+pub const MAX_ACTIONS: usize = 50;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Step {
+    /// "filter" or "adjust"
+    pub kind: String,
+    /// a filter's kind
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub filter: String,
+    #[serde(default)]
+    pub parts: [f32; 4],
+    #[serde(default)]
+    pub mono: bool,
+    #[serde(default)]
+    pub seed: u32,
+    /// an adjustment's AdjustSpec
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub spec: Value,
+    #[serde(default)]
+    pub blur: f32,
+    /// recolour to this colour (straight RGB 0–1)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recolour: Option<[f32; 3]>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SavedAction {
+    pub name: String,
+    pub steps: Vec<Step>,
+}
+
+/// The step an Apply of the Adjust panel makes (none for an adjustment layer's: it keeps
+/// its settings itself).
+pub fn step_of(ui: &super::adjust::AdjustUi, colour: [f32; 4]) -> Option<Step> {
+    if ui.layer.is_some() {
+        return None;
+    }
+    if ui.kind == 4 {
+        let kind = super::adjust::FILTERS[ui.filter.min(super::adjust::FILTERS.len() - 1)].0;
+        return Some(Step {
+            kind: "filter".into(),
+            filter: kind.into(),
+            parts: ui.fa,
+            mono: ui.mono,
+            seed: ui.seed,
+            spec: Value::Null,
+            blur: 0.0,
+            recolour: None,
+        });
+    }
+    Some(Step {
+        kind: "adjust".into(),
+        filter: String::new(),
+        parts: [0.0; 4],
+        mono: false,
+        seed: 0,
+        spec: ui.spec(),
+        blur: if ui.kind == 0 { ui.blur } else { 0.0 },
+        recolour: (ui.kind == 0 && ui.recolour).then_some([colour[0], colour[1], colour[2]]),
+    })
+}
+
+/// One step on the active layer: an undo step of its own (false: the layer can't be
+/// changed, or the step is odd).
+pub fn play_step(e: &mut Engine, step: &Step) -> bool {
+    if !e.painter.adjust_begin() {
+        return false;
+    }
+    match step.kind.as_str() {
+        "filter" => {
+            match brush::filters::Filter::from_parts(&step.filter, step.parts, step.mono, step.seed)
+            {
+                Some(f) => e.painter.filter_preview(f),
+                None => {
+                    e.painter.adjust_cancel();
+                    return false;
+                }
+            }
+        }
+        _ => {
+            let mut a = super::files::spec::colour_adjust(&step.spec.to_string());
+            a.blur = step.blur.clamp(0.0, 200.0);
+            a.recolour = step.recolour;
+            e.painter.adjust_preview(a);
+        }
+    }
+    e.painter.adjust_commit()
+}
+
+/// An action's steps on the active layer, as one undo step. How many steps changed it.
+fn play(e: &mut Engine, steps: &[Step]) -> usize {
+    let depth = e.painter.undo_depth();
+    let done = steps.iter().filter(|st| play_step(e, st)).count();
+    while e.painter.undo_depth() > depth + 1 && e.painter.join_last_edits() {}
+    done
+}
+
+/// The actions here; true if it was one.
+pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
+    if name == RECORD {
+        s.actions_rec = Some(Vec::new());
+        return true;
+    }
+    if name == STOP {
+        if let Some(steps) = s.actions_rec.take()
+            && !steps.is_empty()
+        {
+            let n = s.settings.actions.len() + 1;
+            s.settings.actions.push(SavedAction {
+                name: format!("Action {n}"),
+                steps,
+            });
+            s.settings.actions.truncate(MAX_ACTIONS);
+        }
+        return true;
+    }
+    let at = |p: &str| name.strip_prefix(p).and_then(|n| n.parse::<usize>().ok());
+    if let Some(i) = at(PLAY_EACH) {
+        let Some(a) = s.settings.actions.get(i).cloned() else {
+            return true;
+        };
+        play_each(e, s, &a.steps);
+        return true;
+    }
+    if let Some(i) = at(PLAY) {
+        if let Some(a) = s.settings.actions.get(i).cloned() {
+            play(e, &a.steps);
+        }
+        return true;
+    }
+    if let Some(i) = at(DELETE) {
+        if i < s.settings.actions.len() {
+            s.settings.actions.remove(i);
+        }
+        return true;
+    }
+    false
+}
+
+/// The action on each of the active layer's drawings through the cut (each where it
+/// starts), then back to the frame it began on.
+fn play_each(e: &mut Engine, s: &mut State, steps: &[Step]) {
+    let layer = e.painter.active_layer();
+    let Some(track) = s.sheet.tracks.iter().find(|t| t.layer == layer).cloned() else {
+        play(e, steps);
+        return;
+    };
+    let back = s.frame;
+    // (each drawing once, where it first shows: one shown twice isn't changed twice)
+    let mut seen = std::collections::HashSet::new();
+    let starts: Vec<u32> = track
+        .spans()
+        .into_iter()
+        .filter(|(_, c)| c.drawing != 0 && seen.insert(c.drawing))
+        .map(|(start, _)| start)
+        .collect();
+    let mut done = 0;
+    for f in starts {
+        super::frames::apply(e, s, &Action::GoToFrame(f));
+        super::frames::sync(e, s);
+        super::tools::colour::activate(e, s, layer);
+        done += usize::from(play(e, steps) > 0);
+        super::frames::sync(e, s);
+    }
+    super::frames::apply(e, s, &Action::GoToFrame(back));
+    super::frames::sync(e, s);
+    s.project.note = format!(
+        "Played on {done} drawing{}.",
+        if done == 1 { "" } else { "s" }
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::engine::adjust::{APPLY, FILTERS, OPEN};
+
+    #[test]
+    fn a_recorded_filter_plays_back_on_another_layer() {
+        let mut s = State::demo();
+        s.workspace = crate::state::Workspace::Draw;
+        let mut e = Engine::new(240, 160);
+        e.tick(&mut s, std::time::Instant::now());
+        let a = e.painter.active_layer();
+        let solid: Vec<u8> = (0..240 * 160).flat_map(|_| [200u8, 40, 40, 255]).collect();
+        assert!(e.painter.replace_layer_rgba(a, &solid, true));
+        // record an Invert
+        e.apply(&mut s, &Action::Other(RECORD.into()));
+        e.apply(&mut s, &Action::Other(OPEN.into()));
+        {
+            let ui = s.adjust.as_mut().unwrap();
+            ui.kind = 4;
+            ui.filter = FILTERS.iter().position(|(k, _)| *k == "invert").unwrap();
+            ui.fa = [1.0, 0.0, 0.0, 0.0];
+        }
+        e.apply(&mut s, &Action::Other(APPLY.into()));
+        e.apply(&mut s, &Action::Other(STOP.into()));
+        assert_eq!(s.settings.actions.len(), 1);
+        assert_eq!(s.settings.actions[0].steps[0].filter, "invert");
+        let inverted = e.painter.layer_rgba(a)[..4].to_vec();
+        assert!(inverted[0] < 80 && inverted[1] > 180, "{inverted:?}");
+        // played again: back as it was, one undo step
+        let depth = e.painter.undo_depth();
+        e.apply(&mut s, &Action::Other(format!("{PLAY}0")));
+        assert_eq!(&e.painter.layer_rgba(a)[..4], &[200, 40, 40, 255]);
+        assert_eq!(e.painter.undo_depth(), depth + 1);
+        // the action survives a trip through JSON (Settings keep it)
+        let j = serde_json::to_string(&s.settings.actions).unwrap();
+        let back: Vec<SavedAction> = serde_json::from_str(&j).unwrap();
+        assert_eq!(back, s.settings.actions);
+        // deleted
+        e.apply(&mut s, &Action::Other(format!("{DELETE}0")));
+        assert!(s.settings.actions.is_empty());
+    }
+}

@@ -672,6 +672,13 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             let Some(ui) = s.adjust.take() else {
                 return true;
             };
+            // (recording an action: this step goes in it)
+            if let Some(rec) = s.actions_rec.as_mut()
+                && rec.len() < super::actions::MAX_STEPS
+                && let Some(step) = super::actions::step_of(&ui, s.colour)
+            {
+                rec.push(step);
+            }
             // the newest settings shown before they're kept (worked out here if they aren't)
             let w = ui.work(s.colour);
             if e.adjusting.shown.as_ref() != Some(&w)
