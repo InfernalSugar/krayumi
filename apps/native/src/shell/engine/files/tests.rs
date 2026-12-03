@@ -1577,9 +1577,13 @@ fn the_timelapse_and_the_stroke_log_are_kept() {
             e.moved(30.0 + i as f32 * 8.0, y, 0.8, (0.0, 0.0), i * 8);
         }
         e.up();
-        // (a picture once the drawing has rested; made a JPEG off the thread)
+        // (a picture once the drawing has rested; made a JPEG off the thread: waited for, as
+        // a loaded machine can take a while)
+        let had = e.timelapse.taken.len();
         let t = Instant::now();
-        while t.elapsed() < crate::shell::engine::timelapse::REST + Duration::from_millis(300) {
+        while t.elapsed() < crate::shell::engine::timelapse::REST + Duration::from_millis(300)
+            || (e.timelapse.taken.len() == had && t.elapsed() < Duration::from_secs(10))
+        {
             e.tick(s, Instant::now());
             std::thread::sleep(Duration::from_millis(5));
         }
