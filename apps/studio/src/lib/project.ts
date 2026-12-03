@@ -20,6 +20,8 @@ export interface ProjectDoc {
 	height: number;
 	/** the colour space its pixels are in (none: sRGB) */
 	space?: ColourSpace;
+	/** 16: the file keeps 16 bits a channel (the studio works at 8 for now) */
+	depth?: number;
 	fps: number;
 	layers: LayerSnapshot[];
 	groups: GroupInfo[];
@@ -96,7 +98,7 @@ interface PacketLayer {
 }
 
 interface Header {
-	canvas: { width: number; height: number; space?: ColourSpace };
+	canvas: { width: number; height: number; space?: ColourSpace; depth?: number };
 	fps: number;
 	layers: PacketLayer[];
 	groups: GroupInfo[];
@@ -237,6 +239,7 @@ export function unpack(packet: ArrayBuffer | Uint8Array): ProjectDoc {
 		width: h.canvas.width,
 		height: h.canvas.height,
 		...(asSpace(h.canvas.space) !== 'srgb' ? { space: asSpace(h.canvas.space) } : {}),
+		...(h.canvas.depth === 16 ? { depth: 16 } : {}),
 		fps: h.fps,
 		layers: h.layers.map((l) => ({
 			id: l.id,

@@ -19,6 +19,8 @@ use brush::DecodedTile;
 use rayon::prelude::*;
 
 const RGBA_TILE: usize = 64 * 64 * 4;
+/// A 16-bit project's tile (RGBA16, little-endian).
+pub const RGBA16_TILE: usize = 64 * 64 * 8;
 
 /// A tile's column and row.
 pub type Key = (i32, i32);
@@ -204,14 +206,40 @@ fn inflate(b: &[u8], limit: usize) -> Option<Vec<u8>> {
     miniz_oxide::inflate::decompress_to_vec_with_limit(b, limit).ok()
 }
 
-/// A tile kept as the file (or the wire) has it, as RGBA8 (16 384 bytes).
-pub fn file_rgba(t: &FileTile) -> Option<Vec<u8>> {
+/// A tile kept as the file (or the wire) has it: RGBA8 (16 384 bytes) or a 16-bit
+/// project's RGBA16 (32 768).
+pub fn file_px(t: &FileTile) -> Option<Vec<u8>> {
     let px = if t.deflated {
-        inflate(&t.bytes, RGBA_TILE)?
+        inflate(&t.bytes, RGBA16_TILE)?
     } else {
         t.bytes.to_vec()
     };
-    (px.len() == RGBA_TILE).then_some(px)
+    (px.len() == RGBA_TILE || px.len() == RGBA16_TILE).then_some(px)
+}
+
+/// A tile kept as the file (or the wire) has it, as RGBA8 (16 384 bytes; a 16-bit one
+/// rounded).
+pub fn file_rgba(t: &FileTile) -> Option<Vec<u8>> {
+    let px = file_px(t)?;
+    Some(if px.len() == RGBA16_TILE {
+        ppstudio::rgba16_to_8(&px)
+    } else {
+        px
+    })
+}
+
+/// A tile as the file has it, ready for the painter at its full depth (None if empty).
+pub fn file_tile(t: &FileTile) -> Option<DecodedTile> {
+    decode_px(&file_px(t)?)
+}
+
+/// RGBA8 or RGBA16 tile bytes ready for the painter (None if empty or the wrong size).
+pub fn decode_px(px: &[u8]) -> Option<DecodedTile> {
+    if px.len() == RGBA16_TILE {
+        brush::decode_tile16(px)
+    } else {
+        brush::decode_tile(px)
+    }
 }
 
 /// A drawing to decode, with what it needs (for another thread).
@@ -232,12 +260,7 @@ impl Job {
         match &*self.kept {
             Kept::File(refs) => refs
                 .par_iter()
-                .filter_map(|(x, y, h)| {
-                    Some((
-                        (*x, *y),
-                        brush::decode_tile(&file_rgba(self.file.get(h)?)?)?,
-                    ))
-                })
+                .filter_map(|(x, y, h)| Some(((*x, *y), file_tile(self.file.get(h)?)?)))
                 .collect(),
             Kept::Raw(tiles) => tiles
                 .par_iter()
@@ -248,7 +271,7 @@ impl Job {
                 .collect(),
             Kept::Wire(tiles) => tiles
                 .par_iter()
-                .filter_map(|(k, t)| Some((*k, brush::decode_tile(&file_rgba(t)?)?)))
+                .filter_map(|(k, t)| Some((*k, file_tile(t)?)))
                 .collect(),
             Kept::Disk(dt) => dt
                 .read_all()
@@ -287,6 +310,11 @@ impl Store {
     /// A file tile's RGBA (16 384 bytes).
     pub fn file_rgba(&self, hash: &str) -> Option<Vec<u8>> {
         file_rgba(self.file.get(hash)?)
+    }
+
+    /// A file tile's bytes as the file has them (RGBA8 or RGBA16).
+    pub fn file_px(&self, hash: &str) -> Option<Vec<u8>> {
+        file_px(self.file.get(hash)?)
     }
 
     /// A kept drawing's tiles, ready for the painter (decoded on every core).

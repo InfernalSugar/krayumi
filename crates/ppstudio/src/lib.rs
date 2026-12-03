@@ -843,12 +843,42 @@ impl Project {
         Ok(())
     }
 
-    /// Whether a drawing's tiles are 16-bit (an empty drawing: as the project is).
-    fn drawing_deep(&self, d: &Drawing) -> bool {
-        d.tiles
-            .first()
-            .and_then(|r| self.tiles.get(&r.hash))
-            .map_or(self.manifest.canvas.deep(), |t| t.len() == RGBA16_TILE)
+    /// A drawing's colour tiles as whole-canvas pixels, 8 or 16 bits a channel (`deep`),
+    /// whichever depth each tile is (one at the other depth is widened or rounded).
+    fn paste_rgba(&self, refs: &[TileRef], deep: bool) -> Result<Vec<u8>> {
+        let Canvas { width, height, .. } = self.manifest.canvas;
+        let (w, h) = (width as usize, height as usize);
+        let t = TILE as usize;
+        let bpp = if deep { 8 } else { 4 };
+        let mut px = vec![0u8; w * h * bpp];
+        for r in refs {
+            let (x0, y0) = (r.x as usize * t, r.y as usize * t);
+            if x0 >= w || y0 >= h {
+                continue;
+            }
+            let raw = self
+                .tiles
+                .get(&r.hash)
+                .ok_or_else(|| Error::Invalid(format!("missing tile {}", r.hash)))?;
+            let tile = match (raw.len(), deep) {
+                (RGBA_TILE, false) | (RGBA16_TILE, true) => std::borrow::Cow::Borrowed(&raw[..]),
+                (RGBA_TILE, true) => std::borrow::Cow::Owned(rgba8_to_16(raw)),
+                (RGBA16_TILE, false) => std::borrow::Cow::Owned(rgba16_to_8(raw)),
+                _ => {
+                    return Err(Error::Invalid(format!(
+                        "tile {} has the wrong size",
+                        r.hash
+                    )));
+                }
+            };
+            let n = t.min(w - x0);
+            for row in 0..t.min(h - y0) {
+                let dst = ((y0 + row) * w + x0) * bpp;
+                let src = row * t * bpp;
+                px[dst..dst + n * bpp].copy_from_slice(&tile[src..src + n * bpp]);
+            }
+        }
+        Ok(px)
     }
 
     /// A drawing as whole-canvas 16-bit pixels (RGBA16, little-endian bytes; an 8-bit
@@ -859,11 +889,7 @@ impl Project {
             .drawings
             .get(id)
             .ok_or_else(|| Error::Invalid(format!("no drawing {id}")))?;
-        let rgba = if self.drawing_deep(d) {
-            self.paste(&d.tiles, 8, 0)?
-        } else {
-            rgba8_to_16(&self.paste(&d.tiles, 4, 0)?)
-        };
+        let rgba = self.paste_rgba(&d.tiles, true)?;
         let mask = d.mask.as_ref().map(|m| self.paste(m, 1, 255)).transpose()?;
         Ok((rgba, mask))
     }
@@ -928,11 +954,7 @@ impl Project {
             .drawings
             .get(id)
             .ok_or_else(|| Error::Invalid(format!("no drawing {id}")))?;
-        let rgba = if self.drawing_deep(d) {
-            rgba16_to_8(&self.paste(&d.tiles, 8, 0)?)
-        } else {
-            self.paste(&d.tiles, 4, 0)?
-        };
+        let rgba = self.paste_rgba(&d.tiles, false)?;
         let mask = d.mask.as_ref().map(|m| self.paste(m, 1, 255)).transpose()?;
         Ok((rgba, mask))
     }
@@ -1598,6 +1620,15 @@ mod tests {
         let wide = p8.drawing16("d1").unwrap().0;
         assert_eq!(wide.len(), rgba.len() * 2);
         assert_eq!(rgba16_to_8(&wide), rgba);
+        // a drawing mixing depths (an old file's tile kept in a 16-bit one): each widened
+        let mut mixed = back.clone();
+        let small = vec![255u8; RGBA_TILE];
+        let hsmall = hash(&small);
+        mixed.tiles.insert(hsmall.clone(), small);
+        mixed.manifest.drawings.get_mut("d1").unwrap().tiles[0].hash = hsmall;
+        let px16 = mixed.drawing16("d1").unwrap().0;
+        assert_eq!(&px16[..8], &[255; 8]);
+        assert_eq!(&mixed.drawing("d1").unwrap().0[..4], &[255; 4]);
         // 8-bit projects stay version 1, and say nothing of depth
         let mut buf = Cursor::new(Vec::new());
         p8.write(&mut buf).unwrap();

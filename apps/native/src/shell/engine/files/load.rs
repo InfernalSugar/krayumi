@@ -622,6 +622,7 @@ pub fn open_bytes(
             layer_ids,
             tile_hashes: Default::default(),
             tile_px: Default::default(),
+            deep: o.manifest.canvas.deep(),
         },
         times,
     ))

@@ -3504,6 +3504,10 @@
 		space = doc.space ?? 'srgb';
 		canvasKey++;
 		pending = { doc, unsaved: opts.unsaved };
+		// (16-bit files open rounded to 8 bits: say so before anything is saved over one)
+		if (doc.depth === 16)
+			fileNote =
+				'This project keeps 16 bits a channel (made in the native app). The studio works at 8 bits for now: saving here stores 8 bits.';
 	}
 
 	async function run(what: 'opening', job: () => Promise<void>) {

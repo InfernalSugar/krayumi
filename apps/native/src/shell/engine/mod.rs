@@ -647,6 +647,7 @@ impl Engine {
                         || files::apply(self, s, a)
                         || matches!(a, Action::Other(n) if canvas_size::apply_action(self, s, n))
                         || matches!(a, Action::Other(n) if colours::apply(self, s, n))
+                        || matches!(a, Action::Other(n) if files::depth_action(self, s, n))
                         || export::apply(self, s, a)
                         || tools::apply(self, s, a)
                         || frames::apply(self, s, a)
@@ -661,6 +662,8 @@ impl Engine {
     /// Once a loop, before drawing: playback and anything else that moves with time.
     /// Returns whether the picture changed.
     pub fn tick(&mut self, s: &mut State, now: std::time::Instant) -> bool {
+        // (the interface shows the project's colour depth: opened, new or changed)
+        s.project.deep = self.files.doc.deep;
         // the undo steps kept, as Settings says; the history as the History panel lists it
         let want = s.settings.undo_steps as usize;
         if self.painter.undo_limit() != want {
