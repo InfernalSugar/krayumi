@@ -108,6 +108,10 @@ export interface Settings {
 	/** each brush remembers its own size and opacity */
 	perBrushSize: boolean;
 
+	// ---- animation ----
+	/** a new drawing (N) is held as long as the drawing it follows (off: one frame) */
+	newFollowsHold: boolean;
+
 	// ---- canvas ----
 	/** zoom towards the pointer (off: towards the middle of the view) */
 	zoomToPointer: boolean;
@@ -239,6 +243,8 @@ export const DEFAULTS: Settings = {
 	maxBrushSize: BRUSH_SIZE_TOP,
 	perBrushSize: false,
 
+	newFollowsHold: false,
+
 	zoomToPointer: true,
 	wheel: 'scroll',
 	zoomSpeed: 1,
@@ -355,6 +361,8 @@ export function cleanSettings(raw: unknown, legacy: { onion?: unknown } = {}): S
 				? BRUSH_SIZE_TOP
 				: num(o.maxBrushSize, D.maxBrushSize, 0.5, BRUSH_SIZE_TOP),
 		perBrushSize: bool(o.perBrushSize, D.perBrushSize),
+
+		newFollowsHold: bool(o.newFollowsHold, D.newFollowsHold),
 
 		zoomToPointer: bool(o.zoomToPointer, D.zoomToPointer),
 		wheel: one(o.wheel, ['scroll', 'zoom'] as const, D.wheel),

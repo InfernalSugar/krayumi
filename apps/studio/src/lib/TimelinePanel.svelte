@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { popover } from '@krayumi/paint/popover';
+	import { untrack } from 'svelte';
 	/**
 	 * The timeline under the canvas: the scene and cut, a frame ruler, and a row per
 	 * layer (top layer first) with its exposures. Click a frame to go there; drag an
@@ -21,9 +22,13 @@
 		drawingAt,
 		drawingNumbers,
 		exposureAt,
+		clearKey,
+		deleteFrame as deleteTrackFrame,
+		extendFrame,
 		insertExposure,
 		insertFrameAll,
-		moveExposure,
+		insertKey,
+		moveExposures,
 		fitCamera,
 		removeExposure,
 		setStatic,
@@ -115,7 +120,8 @@
 		onkind,
 		onlayerset,
 		reference = 0,
-		onreference
+		onreference,
+		newFollowsHold = false
 	}: {
 		timeline: Timeline;
 		scene?: number;
@@ -195,6 +201,8 @@
 		reference?: number;
 		/** make a layer the reference, or stop */
 		onreference?: (id: number) => void;
+		/** a new drawing (N) is held as long as the one it follows (off: one frame) */
+		newFollowsHold?: boolean;
 	} = $props();
 
 	/** px per frame (the new layout's zoom slider changes it) */
@@ -269,7 +277,7 @@
 		if (!d) return;
 		if (here) {
 			const at = here.index + 1;
-			insertExposure(t, at, { drawing: d, length: t[here.index].length });
+			insertExposure(t, at, { drawing: d, length: newFollowsHold ? t[here.index].length : 1 });
 			frame = startOf(t, at);
 		} else {
 			const end = t.reduce((n, e) => n + e.length, 0);
@@ -279,6 +287,11 @@
 		edited();
 	}
 	function hold(by: number) {
+		const many = picks?.layer === active && picks.indices.length > 1 ? picks.indices : null;
+		if (many) {
+			for (const i of many) setLength(activeTrack, i, (activeTrack[i]?.length ?? 1) + by);
+			return edited();
+		}
 		if (!here) return;
 		setLength(activeTrack, here.index, activeTrack[here.index].length + by);
 		edited();
@@ -357,23 +370,85 @@
 		edited();
 	}
 
-	// ---- dragging an exposure (move) or its edge (hold) ----
+	// ---- picking several drawings: Ctrl/⌘+click, Shift+click a run (one layer) ----
+	/** drawings picked together on one layer (their exposures' indices), or none */
+	let picked0 = $state<{ layer: number; indices: number[]; order: string } | null>(null);
+	/** a track's drawings in order (picks hold while it stays the same: holds may change) */
+	const orderOf = (layer: number) =>
+		trackOf(layer)
+			.map((e) => e.drawing)
+			.join(',');
+	/** the picks, while they still fit their track (undo, N, a drawing removed… end them) */
+	const picks = $derived(
+		picked0 && picked0.layer === active && orderOf(picked0.layer) === picked0.order ? picked0 : null
+	);
+	function setPicks(layer: number, indices: number[] | null) {
+		picked0 = indices ? { layer, indices, order: orderOf(layer) } : null;
+	}
+	/** whether exposure `i` of `layer` is picked */
+	const picked = (layer: number, i: number) =>
+		!!picks && picks.layer === layer && picks.indices.includes(i);
+	/** the exposures a move or hold on exposure `i` of `layer` takes: its picks, or itself */
+	const takes = (layer: number, i: number) =>
+		picked(layer, i) && picks!.indices.length > 1 ? [...picks!.indices] : [i];
+	// (a picked layer's track that changed elsewhere, or another cut: picks end)
+	$effect(() => {
+		void cut;
+		void scene;
+		untrack(() => setPicks(0, null));
+	});
+
+	// ---- dragging exposures (move) or an edge (hold) ----
 	let drag = $state<{
 		layer: number;
 		index: number;
+		/** the exposures dragged (the one pressed, and those picked with it) */
+		indices: number[];
 		mode: 'move' | 'hold';
 		x0: number;
-		length0: number;
+		/** their lengths when the drag began */
+		lengths0: number[];
 		/** frames moved so far */
 		by: number;
+		/** a move: where the exposures would go (an index among the others), and its frame */
+		to: number;
+		toFrame: number;
 	} | null>(null);
 
 	function dragStart(e: PointerEvent, layer: number, index: number, mode: 'move' | 'hold') {
 		if (e.button !== 0) return;
 		e.stopPropagation();
-		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 		const t = trackOf(layer);
-		drag = { layer, index, mode, x0: e.clientX, length0: t[index].length, by: 0 };
+		// Ctrl/⌘+click: pick it with the others (or not); Shift+click: a run from the one here
+		if (mode === 'move' && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+			const same = picks?.layer === layer ? picks.indices : [];
+			if (e.shiftKey) {
+				const from = here && layer === active ? here.index : (same[0] ?? index);
+				const [a, b] = [Math.min(from, index), Math.max(from, index)];
+				setPicks(
+					layer,
+					Array.from({ length: b - a + 1 }, (_, k) => a + k).filter((i) => t[i]?.drawing)
+				);
+			} else {
+				setPicks(layer, same.includes(index) ? same.filter((i) => i !== index) : [...same, index]);
+			}
+			onlayer(layer);
+			return;
+		}
+		if (!picked(layer, index)) setPicks(0, null);
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		const indices = takes(layer, index);
+		drag = {
+			layer,
+			index,
+			indices,
+			mode,
+			x0: e.clientX,
+			lengths0: indices.map((i) => t[i].length),
+			by: 0,
+			to: Math.min(...indices),
+			toFrame: startOf(t, Math.min(...indices))
+		};
 		onlayer(layer);
 		frame = startOf(t, index);
 		onedit(false);
@@ -383,10 +458,24 @@
 		const by = Math.round((e.clientX - drag.x0) / cell);
 		if (by === drag.by) return;
 		drag.by = by;
+		const t = trackOf(drag.layer);
 		if (drag.mode === 'hold') {
-			setLength(trackOf(drag.layer), drag.index, drag.length0 + by);
+			drag.indices.forEach((i, k) => setLength(t, i, drag!.lengths0[k] + by));
 			edited();
+			return;
 		}
+		// where they'd land: the gap nearest the block's new start (its first one's), among the others
+		const target = startOf(t, Math.min(...drag.indices)) + by;
+		const others = t.map((_, i) => i).filter((i) => !drag!.indices.includes(i));
+		let to = 0;
+		let f = 0;
+		for (const i of others) {
+			if (target < f + t[i].length / 2) break;
+			f += t[i].length;
+			to++;
+		}
+		drag.to = to;
+		drag.toFrame = others.slice(0, drag.to).reduce((n, i) => n + t[i].length, 0);
 	}
 	function dragEnd() {
 		if (!drag) return;
@@ -394,16 +483,72 @@
 		drag = null;
 		if (d.mode !== 'move' || !d.by) return;
 		const t = trackOf(d.layer);
-		// drop it where the pointer landed, before or after the exposure there
-		const target = startOf(t, d.index) + d.by;
-		const at = exposureAt(t, Math.max(0, target));
-		let to = at ? at.index : t.length - 1;
-		if (to > d.index && at && target < at.start + t[at.index].length / 2) to--;
-		if (to < d.index && at && target >= at.start + t[at.index].length / 2) to++;
-		to = Math.max(0, Math.min(t.length - 1, to));
-		moveExposure(t, d.index, to);
-		frame = startOf(t, Math.min(to, t.length - 1));
+		// (picked before the move: picked after it, in their new places)
+		const kept = !!picks && picks.layer === d.layer;
+		const now = moveExposures(t, d.indices, d.to);
+		if (kept) setPicks(d.layer, now);
+		frame = startOf(t, Math.min(...now, t.length - 1));
 		edited();
+	}
+
+	// ---- the in and out points (the loop range) on the ruler ----
+	let rangeDrag = $state<{ end: 'from' | 'to'; left: number } | null>(null);
+	/** move one end of the range to frame `f` (the other stays; they don't cross) */
+	function setRangeEnd(end: 'from' | 'to', f: number) {
+		const r = playRange ?? { from: 0, to: length - 1 };
+		const last = Math.max(0, length - 1);
+		const next =
+			end === 'from'
+				? { from: Math.max(0, Math.min(f, r.to)), to: r.to }
+				: { from: r.from, to: Math.min(last, Math.max(f, r.from)) };
+		// (the whole cut again: no range)
+		playRange = next.from === 0 && next.to === last ? null : next;
+	}
+	function rangeDown(e: PointerEvent, end: 'from' | 'to') {
+		if (e.button !== 0) return;
+		e.stopPropagation();
+		e.preventDefault();
+		const ruler = (e.currentTarget as HTMLElement).parentElement!;
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		rangeDrag = { end, left: ruler.getBoundingClientRect().left };
+	}
+	function rangeMove(e: PointerEvent) {
+		if (!rangeDrag) return;
+		// (in: the frame the pointer is over; out: the frame before the edge it's nearest)
+		const x = (e.clientX - rangeDrag.left) / cell;
+		setRangeEnd(rangeDrag.end, rangeDrag.end === 'from' ? Math.floor(x) : Math.round(x) - 1);
+	}
+
+	// ---- keys and frames (F5, F6, F7, Shift+F5, Shift+F6) on the active layer ----
+	/** A key here (F6: a copy of the drawing held here; F7, `blank`: a new, empty drawing). */
+	export async function insertKeyHere(blank: boolean) {
+		if (activeStatic) return;
+		const t = trackOf(active);
+		const at = frame;
+		const held = exposureAt(t, at);
+		const from = held ? t[held.index].drawing : (t.at(-1)?.drawing ?? 0);
+		if (!blank && from) await drawings.ensure([from]);
+		frame = insertKey(t, at, (d) => (blank || !d ? newDrawing() : drawings.copy(d)));
+		edited();
+	}
+	/** One more frame of the drawing here (F5): of each picked drawing, when some are. */
+	export function extendHere() {
+		if (activeStatic) return;
+		if (picks?.layer === active && picks.indices.length > 1) return hold(1);
+		extendFrame(trackOf(active), frame);
+		edited();
+	}
+	/** One frame less here (Shift+F5): of each picked drawing, when some are. */
+	export function removeFrameHere() {
+		if (activeStatic) return;
+		if (picks?.layer === active && picks.indices.length > 1) return hold(-1);
+		deleteTrackFrame(trackOf(active), frame);
+		edited();
+	}
+	/** The key here taken away (Shift+F6): the drawing before holds on over it. */
+	export function removeKeyHere() {
+		if (activeStatic) return;
+		if (clearKey(trackOf(active), frame)) edited();
 	}
 
 	// ---- sound and markers: placed along the scene, shown for this cut ----
@@ -2087,6 +2232,35 @@
 					{f === 0 || (f + 1) % (cell < 14 ? 10 : 5) === 0 ? f + 1 : ''}
 				</button>
 			{/each}
+			{#if length > 1}
+				{@const r = playRange ?? { from: 0, to: length - 1 }}
+				{#each [['from', r.from], ['to', r.to + 1]] as const as [end, at] (end)}
+					<span
+						class="range-end {end}"
+						class:set={!!playRange}
+						style="left: {at * cell}px"
+						role="slider"
+						tabindex="0"
+						aria-label={end === 'from' ? 'Play from (in)' : 'Play to (out)'}
+						aria-valuemin={1}
+						aria-valuemax={length}
+						aria-valuenow={end === 'from' ? r.from + 1 : r.to + 1}
+						title={end === 'from'
+							? 'In: playback starts here. Drag it (or Alt+I on a frame).'
+							: 'Out: playback ends here. Drag it (or Alt+O on a frame).'}
+						onpointerdown={(e) => rangeDown(e, end)}
+						onpointermove={rangeMove}
+						onpointerup={() => (rangeDrag = null)}
+						onpointercancel={() => (rangeDrag = null)}
+						onkeydown={(e) => {
+							const by = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+							if (!by) return;
+							e.preventDefault();
+							setRangeEnd(end, (end === 'from' ? r.from : r.to) + by);
+						}}
+					></span>
+				{/each}
+			{/if}
 		</div>
 		{#each rows as l (l.id)}
 			{@const t = theCut.tracks[l.id] ?? []}
@@ -2157,6 +2331,14 @@
 					: undefined}
 			>
 				<div class="playhead" style="left: {frame * cell}px"></div>
+				{#if drag?.layer === l.id && drag.mode === 'move' && drag.by}
+					<div
+						class="drop-at"
+						style="left: {drag.toFrame * cell}px"
+						data-testid="drop-at"
+						aria-hidden="true"
+					></div>
+				{/if}
 				{#if sel && (scope === 'all' || l.id === active) && !still}
 					<div
 						class="band"
@@ -2182,9 +2364,11 @@
 								type="button"
 								class="cel"
 								class:here={l.id === active && here?.index === i}
-								class:dragging={drag?.layer === l.id && drag.index === i}
+								class:dragging={drag?.layer === l.id && drag.indices.includes(i)}
+								class:picked={picked(l.id, i)}
+								aria-pressed={picks?.layer === l.id ? picked(l.id, i) : undefined}
 								style="left: {start * cell}px; width: {e.length * cell}px; {drag?.layer === l.id &&
-								drag.index === i &&
+								drag.indices.includes(i) &&
 								drag.mode === 'move'
 									? `transform: translateX(${drag.by * cell}px)`
 									: ''}"
@@ -2736,6 +2920,48 @@
 	.tick.pinned {
 		box-shadow: inset 0 -3px 0 #3d6bff;
 	}
+	.range-end {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		z-index: 2;
+		width: 10px;
+		margin-left: -5px;
+		cursor: ew-resize;
+		touch-action: none;
+		opacity: 0.45;
+	}
+	.range-end::before {
+		content: '';
+		position: absolute;
+		top: 2px;
+		bottom: 2px;
+		left: 4px;
+		width: 2px;
+		border-radius: 1px;
+		background: #ffd650;
+	}
+	.range-end::after {
+		content: '';
+		position: absolute;
+		top: 2px;
+		width: 5px;
+		height: 6px;
+		background: #ffd650;
+	}
+	.range-end.from::after {
+		left: 4px;
+		border-radius: 0 0 3px 0;
+	}
+	.range-end.to::after {
+		left: 1px;
+		border-radius: 0 0 0 3px;
+	}
+	.range-end.set,
+	.range-end:hover,
+	.range-end:focus-visible {
+		opacity: 1;
+	}
 	.tick.ranged {
 		background: rgba(255, 214, 80, 0.22);
 		color: var(--pp-on-ink);
@@ -2988,6 +3214,21 @@
 	}
 	.cel.here {
 		background: var(--pp-yellow);
+	}
+	.cel.picked {
+		outline: 2px solid var(--pp-accent, #6b5cff);
+		outline-offset: -2px;
+	}
+	.drop-at {
+		position: absolute;
+		top: 2px;
+		bottom: 2px;
+		z-index: 3;
+		width: 3px;
+		margin-left: -1.5px;
+		border-radius: 2px;
+		background: var(--pp-accent, #6b5cff);
+		pointer-events: none;
 	}
 	.cel.dragging {
 		z-index: 2;
@@ -3262,6 +3503,12 @@
 		box-shadow:
 			inset 0 0 0 2px #ffd84d,
 			0 0 0 2px #f6f4ef;
+	}
+	.new .cel.picked {
+		outline-color: #8fb4ff;
+	}
+	.new .drop-at {
+		background: #8fb4ff;
 	}
 	.new .kind-mark {
 		background: none;

@@ -4851,6 +4851,11 @@
 		else if (action === 'prev-frame') timelinePanel?.step(-1);
 		else if (action === 'next-frame') timelinePanel?.step(1);
 		else if (action === 'new-drawing') timelinePanel?.addDrawing();
+		else if (action === 'insert-key') void timelinePanel?.insertKeyHere(false);
+		else if (action === 'insert-blank-key') void timelinePanel?.insertKeyHere(true);
+		else if (action === 'extend-frame') timelinePanel?.extendHere();
+		else if (action === 'remove-frame') timelinePanel?.removeFrameHere();
+		else if (action === 'remove-key') timelinePanel?.removeKeyHere();
 		else if (action === 'add-marker') markFrame();
 		else if (action === 'flip') void startFlip('roll');
 		else if (action === 'flip-keys') void startFlip('keys');
@@ -5711,6 +5716,7 @@
 			{#if status && timelineFor === canvasKey}
 				<TimelinePanel
 					bind:this={timelinePanel}
+					newFollowsHold={settings.newFollowsHold}
 					{timeline}
 					bind:scene
 					bind:cut={cutIndex}
