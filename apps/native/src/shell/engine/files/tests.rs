@@ -2215,3 +2215,31 @@ fn a_new_project_can_start_in_p3_at_16_bits() {
     assert_eq!(e.space(), krayumi_export::Space::Srgb);
     assert!(!e.files.doc.deep);
 }
+
+#[test]
+fn a_notes_place_on_the_drawing_is_saved_and_opened() {
+    use crate::state::Note;
+    let notes = vec![
+        Note {
+            author: "You".into(),
+            text: "here".into(),
+            frame: 3,
+            colour: [1.0, 0.0, 0.0, 1.0],
+            resolved: false,
+            at: Some((120.5, 64.0)),
+        },
+        Note {
+            author: "Sam".into(),
+            text: "no place".into(),
+            frame: 1,
+            colour: [1.0, 0.0, 0.0, 1.0],
+            resolved: true,
+            at: None,
+        },
+    ];
+    let extra = serde_json::json!({ "notes": super::notes_json(&notes) });
+    let back = super::notes_from(&extra);
+    assert_eq!(back[0].at, Some((120.5, 64.0)));
+    assert_eq!(back[1].at, None);
+    assert_eq!(back[1].text, "no place");
+}

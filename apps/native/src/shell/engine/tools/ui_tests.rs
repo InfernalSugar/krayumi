@@ -1755,3 +1755,40 @@ fn nothing_shows_outside_its_pop_up_or_window() {
     }
     assert!(out.is_empty(), "drawn outside:\n{}", out.join("\n"));
 }
+
+#[test]
+fn review_comment_mode_leaves_a_note_where_you_click() {
+    let Some(mut sh) = Shell::new(Workspace::Review) else {
+        return;
+    };
+    let before = sh.s.notes.len();
+    // C turns comment mode on; a click on the drawing picks the place
+    sh.key("c", Some("c"), false, false);
+    assert!(sh.s.panel.commenting, "comment mode on");
+    let at = sh.screen((300.0, 200.0));
+    sh.click(at);
+    let (dx, dy) = sh.s.panel.comment_at.expect("a place picked");
+    assert!(
+        (dx - 300.0).abs() < 2.0 && (dy - 200.0).abs() < 2.0,
+        "{dx},{dy}"
+    );
+    // typed and posted with Enter: a note on this frame, at that place
+    sh.typed("Fix the hand");
+    sh.key("Return", None, false, false);
+    assert_eq!(sh.s.notes.len(), before + 1);
+    let n = sh.s.notes.last().unwrap();
+    assert_eq!(n.text, "Fix the hand");
+    assert_eq!(n.frame, sh.s.frame);
+    let (nx, ny) = n.at.expect("its place kept");
+    assert!((nx - 300.0).abs() < 2.0 && (ny - 200.0).abs() < 2.0);
+    assert!(sh.s.panel.comment_at.is_none(), "the card closes");
+    assert!(sh.s.panel.commenting, "still commenting");
+    // Escape on a new place: nothing posted; C again: off
+    sh.click(sh.screen((100.0, 100.0)));
+    assert!(sh.s.panel.comment_at.is_some());
+    sh.key("Escape", None, false, false);
+    assert!(sh.s.panel.comment_at.is_none());
+    assert_eq!(sh.s.notes.len(), before + 1);
+    sh.key("c", Some("c"), false, false);
+    assert!(!sh.s.panel.commenting);
+}

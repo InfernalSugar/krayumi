@@ -101,6 +101,12 @@ pub struct PanelState {
     pub note: Option<usize>,
     /// the note being typed
     pub draft: String,
+    /// Review's comment mode (its button on the drawing): a click on the drawing leaves a
+    /// note right there
+    pub commenting: bool,
+    /// where a note is being written on the drawing (document pixels), and its text
+    pub comment_at: Option<(f32, f32)>,
+    pub comment_draft: String,
     /// the exposure sheet (Animate's Sheet tab)
     pub sheet: Sheet,
     /// what the open right-click menu is for (a brush, colour, note or layer index, a
@@ -152,6 +158,9 @@ impl Default for PanelState {
             fill_under: true,
             note: None,
             draft: String::new(),
+            commenting: false,
+            comment_at: None,
+            comment_draft: String::new(),
             sheet: Sheet::default(),
             menu_for: 0,
             group: None,
@@ -2453,6 +2462,7 @@ fn notes(f: &mut Frame, body: Rect, s: &mut State) {
             frame: s.frame,
             colour: t.coral,
             resolved: false,
+            at: None,
         });
         s.panel.note = Some(s.notes.len() - 1);
         s.actions.push(Action::Other("Post note".into()));
@@ -2891,6 +2901,10 @@ fn menus(f: &mut Frame, s: &mut State) {
             continue;
         };
         let Some(item) = f.menu(name, |m| {
+            // (the blend modes: 27 of them, so a short list that scrolls with the wheel)
+            if name == BLEND_MENU || name == PAINT_BLEND_MENU {
+                m.max_height(300.0);
+            }
             m.head(&head);
             for (text, hint) in &items {
                 if text == "-" {
@@ -3834,6 +3848,7 @@ mod tests {
                 frame: i,
                 colour: hex(0xE8492F),
                 resolved: false,
+                at: None,
             })
             .collect();
         h.pass();
@@ -3990,7 +4005,20 @@ mod tests {
             })
             .collect();
         let all: Vec<&str> = all.iter().map(|x| x.as_str()).collect();
-        h.click_at(m.x + 30.0, entry_y(m.y, &all, "Color"));
+        // (a short list: scrolled to its end with the wheel, the last group shows)
+        // (300 tall, kept inside the window: moved up from where it opened)
+        let top = m.y.clamp(8.0, H - 300.0 - 8.0);
+        h.ui.smooth_scroll = false;
+        h.ui.pointer_moved(m.x + 30.0, top + 60.0);
+        h.pass();
+        h.ui.scrolled(1e5);
+        h.pass();
+        let (color, last) = (
+            entry_y(top, &all, "Color"),
+            entry_y(top, &all, "Luminosity"),
+        );
+        let off = (last + 16.0 + 6.0) - (top + 300.0);
+        h.click_at(m.x + 30.0, color - off.max(0.0));
         assert_eq!(h.s.panel.paint_blend, brush::Blend::Color);
         // the eraser: no mode to pick
         h.s.tool = crate::state::Tool::Eraser;
