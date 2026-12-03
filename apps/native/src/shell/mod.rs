@@ -469,6 +469,7 @@ fn sync_moving(
         (Some(f), Some((_, lift))) if *lift == f.lift => {}
         (Some(f), _) => {
             let mut c = Canvas::new(gpu, f.w.max(1), f.h.max(1))?;
+            c.set_p3(!e.space().is_srgb());
             c.upload_all(&f.rgba);
             *tex = Some((c, f.lift));
         }
@@ -580,12 +581,18 @@ fn upload_picture(
     let Some(c) = canvas else {
         return Ok((false, false));
     };
+    // a Display P3 project is shown converted to sRGB (the screen's space)
+    let p3 = !e.space().is_srgb();
     let (pw, ph) = (e.painter.width(), e.painter.height());
     if (c.width, c.height) != (pw, ph) {
         (s.view.doc_w, s.view.doc_h) = (pw, ph);
         s.view.reset(card);
         let mut c = Canvas::new(gpu, pw, ph)?;
+        c.set_p3(p3);
         *comp = compositor(gpu, pw, ph);
+        if let Some(k) = comp.as_mut() {
+            k.set_p3_display(p3);
+        }
         let on_gpu = matches!(
             comp.as_mut().map(|k| e.picture_gpu(s, gpu, k)),
             Some(engine::frames::gpu::Pic::Gpu(_))
@@ -601,6 +608,14 @@ fn upload_picture(
         *canvas = Some(c);
         s.tooling.refs.picture_changes += 1;
         return Ok((true, true));
+    }
+    // (the same size, another space: everything shown again)
+    if let Some(k) = comp.as_mut() {
+        k.set_p3_display(p3);
+    }
+    if c.set_p3(p3) && comp.is_none() {
+        e.painter.flush();
+        c.upload_all(e.painter.rgba());
     }
     let pic = match comp.as_mut() {
         Some(k) => e.picture_gpu(s, gpu, k),
@@ -1961,9 +1976,13 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                 s.view.reset(canvas_rect);
             }
             let mut c = Canvas::new(&gpu, pw, ph)?;
+            c.set_p3(!e.space().is_srgb());
             c.upload_all(e.painter.rgba());
             canvas = Some(c);
             *comp_cell.borrow_mut() = compositor(&gpu, pw, ph);
+            if let Some(k) = comp_cell.borrow_mut().as_mut() {
+                k.set_p3_display(!e.space().is_srgb());
+            }
             e.gpu_link = Some(engine::GpuLink {
                 gpu: gpu.clone(),
                 comp: comp_cell.clone(),

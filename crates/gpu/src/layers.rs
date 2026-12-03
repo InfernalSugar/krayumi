@@ -197,6 +197,8 @@ pub struct Compositor {
     prefix: Buf,
     prefix_k: usize,
     prefix_ok: Vec<bool>,
+    /// the pixels are Display P3: shown converted to sRGB ([`Compositor::set_p3_display`])
+    p3_display: bool,
     changed_at: [u64; MAX_LAYERS],
     frames: u64,
     /// sources whose tiles changed since the last frame
@@ -515,6 +517,7 @@ impl Compositor {
                 prefix: Buf::new(gpu, 16, storage, false)?,
                 prefix_k: 0,
                 prefix_ok: vec![false; ntiles],
+                p3_display: false,
                 changed_at: [0; MAX_LAYERS],
                 frames: 0,
                 touched: Default::default(),
@@ -883,6 +886,16 @@ impl Compositor {
     /// the layers above them. It's exact: the shader goes on from what it kept.
     /// The adjustment layers' changes the next frames' layers number ([`GpuLayer::adjust`]).
     /// A change composites every tile again.
+    /// The document's pixels are Display P3 (`true`) or sRGB: P3 ones are shown converted to
+    /// sRGB, the screen's space (the layers and what's saved are untouched). A change
+    /// composites every tile again.
+    pub fn set_p3_display(&mut self, p3: bool) {
+        if self.p3_display != p3 {
+            self.p3_display = p3;
+            self.invalidate_all();
+        }
+    }
+
     pub fn set_adjusts(&mut self, adjusts: &[GpuAdjust]) {
         if adjusts != self.adjusts.as_slice() {
             self.adjusts = adjusts.to_vec();
@@ -1053,6 +1066,7 @@ impl Compositor {
         words[5] = self.onion.len() as u32;
         words[6] = nd as u32;
         words[7] = self.prefix_k as u32;
+        words[8] = self.p3_display as u32;
         for (l, x) in self.layers.iter().enumerate() {
             let at = LAYERS_AT + l * 4;
             words[at] = x.opacity.to_bits();
