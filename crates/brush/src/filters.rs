@@ -151,7 +151,43 @@ pub const KINDS: [&str; 31] = [
 impl Filter {
     /// A filter from its name and numbers (as the app passes them): `a`, `b`, `c`, `d`
     /// are its settings in the order above, `flag` is `mono`.
-    pub fn from_parts(kind: &str, [a, b, c, d]: [f32; 4], flag: bool, seed: u32) -> Option<Self> {
+    pub fn from_parts(kind: &str, parts: [f32; 4], flag: bool, seed: u32) -> Option<Self> {
+        // (kept to sensible sizes, whoever sent them: a huge radius from a file or a peer
+        // would hold the app up for ever; past the apps' sliders, twice over)
+        let fin = |v: f32| if v.is_finite() { v } else { 0.0 };
+        let [a, b, c, d] = parts.map(fin);
+        let (a, b, c, d) = match kind {
+            "motion" => (a.clamp(-360.0, 360.0), b.clamp(0.0, 200.0), c, d),
+            "spin" | "emboss" => (
+                a.clamp(-360.0, 360.0),
+                b.clamp(0.0, 200.0),
+                c.clamp(0.0, 10.0),
+                d,
+            ),
+            "perspective" | "perspective-dir" | "zoom" | "lens-distort" | "vignette" => (
+                a.clamp(-2.0, 2.0),
+                b.clamp(-2.0, 3.0),
+                c.clamp(-2.0, 3.0),
+                d.clamp(-360.0, 360.0),
+            ),
+            "displace" => (a.clamp(0.0, 400.0), b.clamp(1.0, 1000.0), c, d),
+            "clouds" => (a.clamp(1.0, 2000.0), b.clamp(1.0, 8.0), c, d),
+            "pixelate" | "halftone" => (a.clamp(0.0, 400.0), b, c, d),
+            "colour-alpha" | "remove-white" | "posterize" | "threshold" | "invert" | "noise"
+            | "glitch" => (
+                a.clamp(0.0, 255.0),
+                b.clamp(0.0, 200.0),
+                c.clamp(0.0, 1.0),
+                d.clamp(0.0, 1.0),
+            ),
+            // blurs and the rest: radii and sizes
+            _ => (
+                a.clamp(-200.0, 200.0),
+                b.clamp(-200.0, 200.0),
+                c.clamp(-200.0, 200.0),
+                d,
+            ),
+        };
         Some(match kind {
             "perspective" | "perspective-dir" => Filter::Perspective {
                 amount: a,
@@ -1992,5 +2028,20 @@ mod tests {
         // high pass: flat paint becomes mid grey
         let h = filter_tiles(&edge(), &Filter::HighPass { radius: 3.0 }, &AREA);
         assert!((at(&h, 20, 64).0[0] - 0.5).abs() < 0.02);
+    }
+
+    /// Settings from anywhere are kept to sensible sizes: every kind with huge numbers is
+    /// quick.
+    #[test]
+    fn huge_settings_stay_quick() {
+        let m = solid([0.4, 0.6, 0.2], 1.0, &[(0, 0), (1, 1)]);
+        for kind in KINDS {
+            for v in [1e9f32, -1e9, f32::NAN] {
+                let f = Filter::from_parts(kind, [v; 4], true, 3).unwrap();
+                let t = std::time::Instant::now();
+                let _ = filter_tiles(&m, &f, &AREA);
+                assert!(t.elapsed().as_secs_f32() < 5.0, "{kind} at {v}");
+            }
+        }
     }
 }
