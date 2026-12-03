@@ -342,6 +342,9 @@ fn decode(
     light: usize,
 ) -> R<Vec<u8>> {
     let bps = depth as usize / 8;
+    if !matches!(bps, 1 | 2 | 4) {
+        return Err(format!("{depth}-bit samples where they can't be"));
+    }
     let row_bytes = cols * bps;
     let total = row_bytes
         .checked_mul(rows)
@@ -449,7 +452,7 @@ fn decode(
                 })
                 .collect())
         }
-        _ => Err(format!("{depth}-bit samples")),
+        _ => unreachable!("checked above"),
     }
 }
 

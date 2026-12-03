@@ -562,7 +562,7 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
         // (shown only where the layers under it are), which is clipping here
         let flags = attr(&n.tag, "channelflags").unwrap_or_default();
         let clip = flags.ends_with('0');
-        if flags[..flags.len().saturating_sub(1)].contains('0') {
+        if flags.chars().rev().skip(1).any(|c| c == '0') {
             note(format!("“{name}”: its hidden colour channels are shown"));
         }
         let op = attr(&n.tag, "compositeop").unwrap_or_else(|| "normal".into());
