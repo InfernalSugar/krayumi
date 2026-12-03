@@ -1837,6 +1837,7 @@
 		}
 		const back = frame;
 		// (each drawing once, where it first shows: one shown twice isn't changed twice)
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a local lookup, not state
 		const seen = new Set<number>();
 		const starts = lineStartsAfter(track, -1, cutLength(theCut(), timeline.statics) - 1).filter(
 			(f) => {
