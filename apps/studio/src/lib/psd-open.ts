@@ -5,7 +5,14 @@
  */
 import type { ReadPsd } from '@krayumi/paint/psd-read';
 import { AREA_MAX, SIDE_MAX } from '@krayumi/paint/canvas-size';
+import { readStyle } from '@krayumi/paint/layer-style';
 import type { ProjectDoc } from './project';
+
+/** A file's layers as the app's Rust side reads them: a layer may bring its effects as a
+ * layer style. */
+export type OpenedFile = Omit<ReadPsd, 'layers'> & {
+	layers: (ReadPsd['layers'][number] & { style?: unknown })[];
+};
 
 /** Why a picture this size can't be a canvas ('' when it can). */
 export function tooBig(width: number, height: number): string {
@@ -13,7 +20,7 @@ export function tooBig(width: number, height: number): string {
 	return `it’s ${width} × ${height} px, and canvases go up to ${SIDE_MAX} px a side (8K)`;
 }
 
-export function psdToDoc(r: ReadPsd, fps: number): ProjectDoc {
+export function psdToDoc(r: OpenedFile, fps: number): ProjectDoc {
 	const layers = r.layers.map((l, i) => ({
 		id: i + 1,
 		name: l.name,
@@ -27,7 +34,8 @@ export function psdToDoc(r: ReadPsd, fps: number): ProjectDoc {
 		imported: false,
 		group: l.group,
 		rgba: l.rgba,
-		...(l.mask ? { mask: l.mask } : {})
+		...(l.mask ? { mask: l.mask } : {}),
+		...(readStyle(l.style) ? { style: readStyle(l.style) } : {})
 	}));
 	// nothing that could be kept (only adjustment layers, say): an empty layer to draw on
 	if (!layers.length)
@@ -65,13 +73,18 @@ export const psdStem = (file: string) => file.replace(/\.(psd|psb|kra)$/i, '') |
  * `read_kra` commands' answer: a JSON header's length, the header, then each layer's
  * pixels, each followed by its mask when the header says it has one).
  */
-export function readLayeredAnswer(buf: ArrayBuffer): ReadPsd {
+export function readLayeredAnswer(buf: ArrayBuffer): OpenedFile {
 	const bytes = new Uint8Array(buf);
 	const n = new DataView(buf).getUint32(0, true);
 	const head = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + n))) as Omit<
 		ReadPsd,
 		'layers'
-	> & { layers: (Omit<ReadPsd['layers'][number], 'rgba' | 'mask'> & { mask?: boolean })[] };
+	> & {
+		layers: (Omit<ReadPsd['layers'][number], 'rgba' | 'mask'> & {
+			mask?: boolean;
+			style?: unknown;
+		})[];
+	};
 	const area = head.width * head.height;
 	let at = 4 + n;
 	const take = (k: number) => {

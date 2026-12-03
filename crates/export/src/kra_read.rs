@@ -449,6 +449,9 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
         }
         g += 1;
     }
+    let styles = read(&format!("{doc}/annotations/layerstyles.asl"))
+        .and_then(|b| crate::effects::asl_styles(&b).ok())
+        .unwrap_or_default();
     let image_linear = attr(image, "profile").is_some_and(|p| is_linear(p.as_bytes()));
     let mut layers: Vec<ReadLayer> = Vec::new();
     for n in &nodes {
@@ -572,6 +575,30 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
             ));
             "normal"
         });
+        // layer styles: the document's .asl, the layer's by its id
+        let style = match attr(&n.tag, "layerstyle") {
+            Some(id) if !id.is_empty() => {
+                // (maindoc writes the id in braces, the .asl without)
+                let bare = |t: &str| t.trim_matches(|c| c == '{' || c == '}').to_string();
+                let found = styles.iter().find(|(sid, _)| bare(sid) == bare(&id));
+                match found {
+                    Some((_, d)) => {
+                        let (s, fx_notes) = crate::effects::from_descriptor(d, 120.0);
+                        for t in fx_notes {
+                            note(t);
+                        }
+                        s
+                    }
+                    None => {
+                        note(format!(
+                            "“{name}”: its layer style couldn't be read: left out"
+                        ));
+                        None
+                    }
+                }
+            }
+            _ => None,
+        };
         let mut opacity = opacity_of(&n.tag);
         let mut visible = visible_of(&n.tag);
         // groups inside the outermost: their settings go onto the layer
@@ -588,6 +615,7 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
             clip,
             mask,
             group: n.groups.first().map_or(0, |&gi| top[gi]),
+            style,
         });
     }
     // (maindoc lists the top layer first; a canvas keeps them bottom up)
@@ -611,6 +639,7 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
             clip: false,
             mask: None,
             group: 0,
+            style: None,
         });
     }
     Ok(ReadPsd {
@@ -880,5 +909,21 @@ mod tests {
         let r = fixture("krita-cmyk.kra");
         assert_eq!(r.layers.len(), 1);
         assert!(r.notes.iter().any(|n| n.contains("CMYK")));
+    }
+
+    #[test]
+    fn layer_styles_come_in_as_the_psd_krita_saved_has_them() {
+        // the same layer style (shadow, stroke, glow, colour overlay), from the .kra's
+        // layerstyles.asl and from the PSD's lfx2
+        let k = fixture("krita-fx.kra");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/psd/krita-fx.psd");
+        let p = crate::psd_read::read_psd(&std::fs::read(path).unwrap()).unwrap();
+        let ks = k.layers[1].style.as_ref().expect("the .kra's style");
+        assert_eq!(Some(ks), p.layers[1].style.as_ref());
+        assert_eq!(ks["shadow"]["colour"], "#ff0000");
+        assert_eq!(ks["shadow"]["angle"], 135.0);
+        assert_eq!(ks["stroke"]["size"], 3.0);
+        assert_eq!(ks["colourOverlay"]["colour"], "#008000");
+        assert!(k.layers[0].style.is_none());
     }
 }

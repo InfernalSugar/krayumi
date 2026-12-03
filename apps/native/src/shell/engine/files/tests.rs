@@ -1986,3 +1986,35 @@ fn a_krita_file_opens_with_its_layers() {
     let px = e.drawing_rgba(e.painter.layer_drawing(l.id));
     assert_eq!(&px[..4], &[200, 0, 0, 255]);
 }
+
+/// A Photoshop file's layer effects (Krita's export of a shadow, stroke, glow and colour
+/// overlay) open as the layer's style.
+#[test]
+fn a_photoshop_files_effects_open_as_the_layers_style() {
+    let d = dir("psd-fx");
+    let path = d.join("Effects.psd");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/export/tests/psd/krita-fx.psd"
+        ),
+        &path,
+    )
+    .unwrap();
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path), "{}", s.project.note);
+    settled(&mut e, &mut s);
+    let l = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.props.name == "Fx")
+        .unwrap()
+        .clone();
+    let st = &l.props.style;
+    assert!(st.shadow.on && st.stroke.on && st.glow.on && st.inner.colour.on);
+    assert_eq!(st.shadow.colour, [1.0, 0.0, 0.0]);
+    assert_eq!((st.shadow.angle, st.shadow.distance), (135.0, 10.0));
+    assert_eq!(st.stroke.size, 3.0);
+    assert!((st.inner.colour.opacity - 0.4).abs() < 1e-6);
+}

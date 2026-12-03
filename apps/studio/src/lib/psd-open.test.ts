@@ -135,4 +135,35 @@ describe('Krita files', () => {
 		expect('mask' in r.layers[1]).toBe(false);
 		expect(() => readLayeredAnswer(buf.slice(0, buf.length - 1).buffer)).toThrow(/cut short/);
 	});
+
+	it('bring a layer’s effects in as its style, checked', async () => {
+		const { psdToDoc } = await import('./psd-open');
+		const rgba = new Uint8Array(4);
+		const base = { opacity: 1, blend: 'normal', visible: true, clip: false, group: 0, rgba };
+		const doc = psdToDoc(
+			{
+				width: 1,
+				height: 1,
+				groups: [],
+				notes: [],
+				layers: [
+					{ ...base, name: 'Plain' },
+					{
+						...base,
+						name: 'Shadowed',
+						style: { shadow: { on: true, colour: '#ff0000', distance: 900 } }
+					},
+					{ ...base, name: 'Junk', style: 'not a style' }
+				]
+			},
+			24
+		);
+		expect(doc.layers[0].style).toBeUndefined();
+		expect(doc.layers[1].style?.shadow).toMatchObject({
+			on: true,
+			colour: '#ff0000',
+			distance: 200
+		});
+		expect(doc.layers[2].style).toBeUndefined();
+	});
 });
