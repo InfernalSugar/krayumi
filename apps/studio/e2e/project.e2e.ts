@@ -4469,7 +4469,7 @@ test('open a Photoshop file: its layers, groups and masks become a new project',
 	await stubTauri(page);
 	await ready(page);
 	await page.getByRole('button', { name: 'File', exact: true }).click();
-	await page.getByRole('button', { name: /^Open a Photoshop file…/ }).click();
+	await page.getByRole('button', { name: /^Open a Photoshop or Krita file…/ }).click();
 	await page.getByLabel('Photoshop file').setInputFiles({
 		name: 'Hero sheet.psd',
 		mimeType: 'image/vnd.adobe.photoshop',
@@ -4492,7 +4492,7 @@ test('open a Photoshop file: its layers, groups and masks become a new project',
 
 	// a CMYK file: refused, saying why
 	await page.getByRole('button', { name: 'File', exact: true }).click();
-	await page.getByRole('button', { name: /^Open a Photoshop file…/ }).click();
+	await page.getByRole('button', { name: /^Open a Photoshop or Krita file…/ }).click();
 	const cmyk = Buffer.from(psd);
 	cmyk[25] = 4; // colour mode: CMYK
 	await page.getByLabel('Photoshop file').setInputFiles({
