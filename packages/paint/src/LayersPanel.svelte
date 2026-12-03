@@ -64,6 +64,7 @@
 	import { FILTERS, FILTER_GROUPS, filterInfo, pickFilter, type FilterKind } from './filters';
 	import { BLENDS } from './blend-modes';
 	import BlendMenu from './BlendMenu.svelte';
+	import { untrack } from 'svelte';
 
 	let {
 		status,
@@ -246,6 +247,8 @@
 		return out.length > 1 ? out : [];
 	});
 	/**
+	 * (As in Photoshop: Ctrl/⌘+click on the name picks layers; on the thumbnail it selects
+	 * what's on the layer, `contentsClick`.)
 	 * Ctrl/⌘+click a layer's name: add it to the picked layers, or take it out; Shift+click:
 	 * every layer from the current one to it. False for a plain click.
 	 */
@@ -268,11 +271,18 @@
 			if (id === status.active) controls?.selectLayer(rest[0]);
 			picked = rest;
 		} else {
-			picked = now;
+			picked = [...now, id];
 			controls?.selectLayer(id);
 		}
 		return true;
 	}
+	// the current layer changed some other way (a new layer, undo, the canvas): one layer again
+	$effect(() => {
+		const a = status.active;
+		untrack(() => {
+			if (picked.length && !picked.includes(a)) picked = [];
+		});
+	});
 	/** each picked layer, set the same */
 	function setPicked(patch: { visible?: boolean; locked?: boolean }) {
 		for (const id of many) controls?.setLayer(id, patch);
@@ -281,8 +291,9 @@
 		const ids = [...many];
 		picked = [];
 		// (never every layer: the bottom one stays)
-		const keep = ids.length >= status.layers.length ? ids.slice(0, -1) : ids;
-		for (const id of keep) controls?.deleteLayer(id);
+		const bottom = status.layers[0]?.id;
+		const gone = ids.length >= status.layers.length ? ids.filter((id) => id !== bottom) : ids;
+		for (const id of gone) controls?.deleteLayer(id);
 	}
 	let dragging = $state<number | null>(null);
 	let dropAt = $state<number | null>(null);

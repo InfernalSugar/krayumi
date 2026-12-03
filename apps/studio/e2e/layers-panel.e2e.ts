@@ -59,4 +59,9 @@ test('Ctrl+click picks several layers; hide them together', async ({ page }) => 
 	await expect(page.getByRole('group', { name: 'Picked layers' })).toContainText('2 layers picked');
 	await name(0).click();
 	await expect(page.getByRole('group', { name: 'Picked layers' })).toBeHidden();
+	// a new layer is the current one by itself: the picks end
+	await name(1).click({ modifiers: ['ControlOrMeta'] });
+	await expect(page.getByRole('group', { name: 'Picked layers' })).toBeVisible();
+	await add.click();
+	await expect(page.getByRole('group', { name: 'Picked layers' })).toBeHidden();
 });
