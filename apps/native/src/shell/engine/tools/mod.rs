@@ -2654,6 +2654,13 @@ pub fn guide_handles(g: &guides::Guides, zoom: f32) -> Vec<(GuideHandle, guides:
     for (i, a) in g.assistants.iter().enumerate() {
         // (the size handles first: on a small ellipse they're near its centre; a line's turn
         // handle 60 screen px out)
+        // a curve: its four points
+        if let Some(k) = a.curve() {
+            for (j, q) in k.iter().enumerate() {
+                out.push((GuideHandle::Assistant(i, 10 + j as u8), *q));
+            }
+            continue;
+        }
         let (c, r, ry) = assistants::handles(a, 60.0 / zoom.max(1e-3));
         if let Some(r) = r {
             out.push((GuideHandle::Assistant(i, 1), r));
@@ -2716,10 +2723,16 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
                     if let Some(a) = g.assistants.get_mut(i) {
                         let (vx, vy) = (to[0] - a.x, to[1] - a.y);
                         match part {
+                            10..=13 => {
+                                let j = (part - 10) as usize * 2;
+                                if a.pts.len() == 8 {
+                                    (a.pts[j], a.pts[j + 1]) = (to[0], to[1]);
+                                }
+                            }
                             0 => (a.x, a.y) = (to[0], to[1]),
                             1 => {
                                 a.angle = (-vy).atan2(vx).to_degrees().rem_euclid(360.0);
-                                if a.kind == "ellipse" || a.kind == "concentric" {
+                                if matches!(a.kind.as_str(), "ellipse" | "concentric" | "fisheye") {
                                     a.rx = vx.hypot(vy).max(2.0);
                                 }
                             }

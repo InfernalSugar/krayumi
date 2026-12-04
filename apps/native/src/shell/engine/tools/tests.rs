@@ -2742,3 +2742,65 @@ fn refine_edge_changes_the_selection_live_and_cancel_puts_it_back() {
     assert!(n(&e) < first);
     assert!(s.tooling.selection.is_some());
 }
+
+/// A curve assistant: a stroke started on it follows it, though the pen wanders; its four
+/// points are handles that Move guides drags.
+#[test]
+fn strokes_follow_a_curve_assistant() {
+    use super::assistants::new_assistant;
+    // (the pen this far off the curve at its middle)
+    const OFF: f32 = 15.0;
+    let (mut e, mut s) = engine();
+    // (no steady-lines string: it cuts across a curve's bend)
+    s.settings.smoothing.brush = 0.0;
+    s.settings.quick_shape = false;
+    s.tooling.guides_for = (e.painter.width(), e.painter.height());
+    s.view.zoom = 1.0;
+    s.tooling.assist.push(e.painter.active_layer());
+    // a gentle arch from (60, 200) to (340, 200), topping out at y = 125
+    let mut c = new_assistant("spline", 400.0, 300.0);
+    c.pts = vec![60.0, 200.0, 160.0, 100.0, 240.0, 100.0, 340.0, 200.0];
+    s.tooling.guides.assistants = vec![c.clone()];
+    s.tool = Tool::Brush;
+    e.pointer(&mut s, Phase::Down, at(61.0, 199.0));
+    for i in 1..=300 {
+        // (the pen goes roughly along it, 15 px low: the stroke keeps to the arch)
+        let t = i as f32 / 300.0;
+        let u = 1.0 - t;
+        let x = 60.0 * u * u * u + 480.0 * u * u * t + 720.0 * u * t * t + 340.0 * t * t * t;
+        let y = 200.0 * u * u * u + 300.0 * u * u * t + 300.0 * u * t * t + 200.0 * t * t * t;
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            at(x, y + OFF * (1.0 - (2.0 * t - 1.0).abs())),
+        );
+    }
+    e.pointer(&mut s, Phase::Up, at(340.0, 200.0));
+    // the stroke as drawn (before the brush's own lag): on the arch, not where the pen went
+    let st = e.strokelog.strokes().last().expect("a stroke");
+    let top: Vec<f32> = st
+        .points
+        .iter()
+        .filter(|p| (p.0 - 200.0).abs() < 3.0)
+        .map(|p| p.1)
+        .collect();
+    assert!(!top.is_empty());
+    assert!(
+        top.iter().all(|y| (*y - 125.0).abs() < 2.0),
+        "on the arch's top: {top:?}"
+    );
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    assert!(l.chunks(4).any(|p| p[3] > 128), "and painted");
+    // its handles: the four points
+    let hs = super::guide_handles(&s.tooling.guides, 1.0);
+    assert_eq!(hs.len(), 4);
+    s.tooling.move_guides = true;
+    assert!(super::guide_pointer(
+        &mut e,
+        &mut s,
+        Phase::Down,
+        (340.0, 200.0)
+    ));
+    super::guide_pointer(&mut e, &mut s, Phase::Up, (350.0, 220.0));
+    assert_eq!(&s.tooling.guides.assistants[0].pts[6..], &[350.0, 220.0]);
+}
