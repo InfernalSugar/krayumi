@@ -7,7 +7,29 @@ title = "Timeline"
 area = "animation"
 summary = "Frames across, layers down: add, hold, move and play drawings."
 where = ["view:Timeline"]
-stub = true
+how = [
+  "Switch to the Animate workspace: the timeline runs along the bottom.",
+  "Each row is a layer; each cel is a drawing, as long as it's held. The playhead shows the frame you're on.",
+  "Click a frame to go to it; drag a cel's edge to hold it longer; drag cels to move them.",
+  "The playback bar plays, loops and sets onion skin.",
+]
+tips = [
+  "The Draw workspace has a simpler frame strip along the bottom.",
+]
+related = [
+  "anim.keys",
+  "anim.play",
+  "anim.onion",
+  "anim.sheet",
+]
+keywords = [
+  "timeline",
+  "frames",
+  "animation",
+  "cels",
+]
+demo = "frames"
+practice = "Make three drawings on three frames and play them."
 
 [[feature]]
 id = "anim.sheet"
@@ -15,7 +37,20 @@ title = "Exposure sheet"
 area = "animation"
 summary = "The traditional sheet: which drawing shows on each frame, with notes."
 where = ["panel:Sheet"]
-stub = true
+how = [
+  "In the Animate workspace, open the panel's Sheet tab: the exposure sheet, frame by frame down the page.",
+  "Click a layer's cell and type a drawing's number (Enter goes to the next frame); x leaves it empty.",
+  "The action and dialogue columns take notes for each frame.",
+]
+related = [
+  "anim.timeline",
+]
+keywords = [
+  "x-sheet",
+  "exposure sheet",
+  "dope sheet",
+  "timing",
+]
 
 [[feature]]
 id = "anim.frames"
@@ -23,7 +58,20 @@ title = "Moving between frames"
 area = "animation"
 summary = "Step to the previous or next frame."
 where = ["key:prev-frame", "key:next-frame"]
-stub = true
+how = [
+  "Press , for the previous frame and . for the next.",
+  "Or click a frame in the timeline or the frame strip.",
+]
+related = [
+  "anim.timeline",
+  "anim.flip",
+]
+keywords = [
+  "next frame",
+  "previous frame",
+  "step",
+]
+demo = "frames"
 
 [[feature]]
 id = "anim.play"
@@ -31,7 +79,22 @@ title = "Play"
 area = "animation"
 summary = "Plays the animation (in and out mark the part that loops)."
 where = ["key:play", "key:set-in", "key:set-out"]
-stub = true
+how = [
+  "Press Shift+Space (or the play button) to play; again to stop.",
+  "Alt+I and Alt+O mark where the loop starts and ends; drag the ruler's handles to change them.",
+]
+related = [
+  "anim.timeline",
+  "anim.onion",
+]
+keywords = [
+  "play",
+  "playback",
+  "loop",
+  "preview",
+]
+demo = "frames"
+practice = "Set a loop over part of your animation and play it."
 
 [[feature]]
 id = "anim.onion"
@@ -39,7 +102,20 @@ title = "Onion skin"
 area = "animation"
 summary = "Shows the drawings before and after this one, faint, to animate between them."
 where = ["view:Onion skin", "key:onion"]
-stub = true
+how = [
+  "Press O (or View › Onion skin) to see the drawings before and after this one, faint, in red and green.",
+  "The chip at the canvas's top right sets how many before and after, and how strong.",
+]
+related = [
+  "anim.light-table",
+  "anim.keys",
+]
+keywords = [
+  "onion skin",
+  "ghost",
+  "tracing",
+]
+practice = "Turn onion skin on and draw the next frame of a movement."
 
 [[feature]]
 id = "anim.keys"
@@ -47,7 +123,24 @@ title = "Keyframes and drawings"
 area = "animation"
 summary = "Insert a keyframe (a copy) or a blank one, a new drawing, or remove one."
 where = ["key:insert-key", "key:insert-blank-key", "key:new-drawing", "key:remove-key"]
-stub = true
+how = [
+  "F6 inserts a keyframe: a copy of this drawing on the next frame, to change.",
+  "F7 inserts a blank keyframe: an empty drawing to draw the next pose.",
+  "N adds a new drawing after this one; Shift+F6 removes the keyframe.",
+]
+related = [
+  "anim.holds",
+  "anim.marks",
+  "anim.onion",
+]
+keywords = [
+  "keyframe",
+  "new drawing",
+  "f6",
+  "f7",
+]
+demo = "frames"
+practice = "Draw a pose, press F7 and draw the next one."
 
 [[feature]]
 id = "anim.holds"
@@ -55,7 +148,20 @@ title = "Holding frames"
 area = "animation"
 summary = "Holds a drawing for longer, or takes a frame away."
 where = ["key:extend-frame", "key:remove-frame", "timeline:All on ones"]
-stub = true
+how = [
+  "F5 holds this drawing one frame longer; Shift+F5 takes a frame away.",
+  "Right-click a layer in the timeline › All on ones (or twos, threes) times every drawing at once.",
+]
+related = [
+  "anim.keys",
+  "anim.timeline",
+]
+keywords = [
+  "hold",
+  "timing",
+  "on twos",
+  "extend",
+]
 
 [[feature]]
 id = "anim.copy"
@@ -63,7 +169,18 @@ title = "Copy, paste and duplicate frames"
 area = "animation"
 summary = "Copy frames to paste elsewhere, or duplicate them as new drawings."
 where = ["key:copy-frames", "key:paste-frames", "key:duplicate-frames"]
-stub = true
+how = [
+  "Alt+C copies the frames picked in the timeline; Alt+V pastes them at the playhead.",
+  "Shift+D duplicates them as new drawings to change.",
+]
+related = [
+  "anim.timeline",
+]
+keywords = [
+  "copy frames",
+  "paste frames",
+  "duplicate",
+]
 
 [[feature]]
 id = "anim.marks"
@@ -71,7 +188,20 @@ title = "Keys, breakdowns and in-betweens"
 area = "animation"
 summary = "Marks each drawing's kind, as on a studio's sheet."
 where = ["key:mark-kind"]
-stub = true
+how = [
+  "Shift+K marks the drawing as a key, a breakdown or an in-between (press again for the next).",
+  "The marks show in the timeline, as on a studio's sheet.",
+]
+related = [
+  "anim.keys",
+  "anim.flip",
+]
+keywords = [
+  "key",
+  "breakdown",
+  "inbetween",
+  "marks",
+]
 
 [[feature]]
 id = "anim.flip"
@@ -79,7 +209,19 @@ title = "Flipping"
 area = "animation"
 summary = "Hold to flip through the drawings round this one, or the keys only."
 where = ["key:flip", "key:flip-keys"]
-stub = true
+how = [
+  "Hold R: the drawings around this one roll by, as when flipping paper.",
+  "Hold Shift+R to flip through only the keys and breakdowns. Let go to come back.",
+]
+related = [
+  "anim.frames",
+  "anim.marks",
+]
+keywords = [
+  "flipping",
+  "roll",
+  "flip book",
+]
 
 [[feature]]
 id = "anim.markers"
@@ -87,7 +229,18 @@ title = "Markers"
 area = "animation"
 summary = "Marks a frame (tap while playing to mark beats)."
 where = ["key:add-marker"]
-stub = true
+how = [
+  "Shift+M puts a marker on this frame; while playing, tap it on the beats of the sound.",
+  "Right-click the timeline's ruler for the markers' list, to go to one.",
+]
+related = [
+  "anim.play",
+]
+keywords = [
+  "markers",
+  "beats",
+  "sync",
+]
 
 [[feature]]
 id = "anim.light-table"
@@ -95,7 +248,18 @@ title = "Light table"
 area = "animation"
 summary = "Pins a frame to show under every drawing as you work."
 where = ["key:pin-frame"]
-stub = true
+how = [
+  "Shift+O pins this frame to the light table: its drawings show in blue under every frame you draw.",
+  "Unpin it (or all) from the timeline's ruler menu.",
+]
+related = [
+  "anim.onion",
+]
+keywords = [
+  "light table",
+  "reference frame",
+  "pin",
+]
 
 [[feature]]
 id = "anim.layer-kinds"
@@ -103,7 +267,19 @@ title = "Cel and static layers"
 area = "animation"
 summary = "A cel layer has a drawing per exposure; a static one is one drawing all cut long."
 where = ["timeline:Cel layer", "timeline:Static"]
-stub = true
+how = [
+  "Right-click a layer in the timeline.",
+  "Cel layer: a drawing for each exposure (characters). Static: one drawing all cut long (backgrounds).",
+]
+related = [
+  "anim.timeline",
+  "layers.basics",
+]
+keywords = [
+  "cel",
+  "static",
+  "background layer",
+]
 
 [[feature]]
 id = "anim.stages"
@@ -111,7 +287,21 @@ title = "Stages"
 area = "animation"
 summary = "Marks each layer's stage (storyboard, rough, clean-up, colour…) and shows one stage at a time."
 where = ["layer:Stage", "layer:New next-stage layer from this", "stage:A stage", "stage:No stage (every view)", "stage:Sort layers into stages"]
-stub = true
+how = [
+  "Right-click a layer › Stage: mark it Storyboard, Rough, Tie-down, Clean-up, Tone lines, Colour, Shading or Compositing.",
+  "New … layer from this makes the next stage's layer above it, timed the same, to trace on.",
+  "The timeline's stage menu shows one stage at a time on the canvas; Export can make a file for each.",
+]
+related = [
+  "anim.timeline",
+  "file.export",
+]
+keywords = [
+  "rough",
+  "clean-up",
+  "pipeline",
+  "stages",
+]
 
 [[feature]]
 id = "anim.lock"
@@ -119,7 +309,16 @@ title = "Locking a layer"
 area = "animation"
 summary = "A locked layer can't be painted or changed."
 where = ["timeline:Lock layer"]
-stub = true
+how = [
+  "Right-click a layer in the timeline › Lock layer; Unlock layer frees it again.",
+  "A locked layer can't be painted or changed by mistake.",
+]
+related = [
+  "anim.layer-kinds",
+]
+keywords = [
+  "lock",
+]
 
 [[feature]]
 id = "anim.motion"
@@ -127,4 +326,20 @@ title = "Motion keys"
 area = "animation"
 summary = "Animates a layer's position, size, turn and opacity between keys, with easing."
 where = ["window:Motion keys", "layer:Motion keys…"]
-stub = true
+how = [
+  "Right-click a layer › Motion keys….",
+  "Move its opacity, position, size or turn sliders: a key is set on this frame.",
+  "Go to another frame and move them again: the layer moves between the keys, eased as you choose.",
+]
+related = [
+  "anim.timeline",
+  "scenes.cuts",
+]
+keywords = [
+  "tween",
+  "keyframes",
+  "motion",
+  "ease",
+  "animate position",
+]
+practice = "Move a layer across the screen with two motion keys."

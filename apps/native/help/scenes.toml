@@ -7,5 +7,20 @@ title = "Scenes and cuts"
 area = "scenes"
 summary = "A film's scenes and their cuts, each with its own frames and camera."
 where = ["window:Scenes and cuts"]
+how = [
+  "In the Animate workspace, the timeline's Scene and Cut trays list them; right-click one for its menu.",
+  "Cut settings…: its name, length, the transition into the next cut and its camera (shape, zoom, safe areas).",
+  "Each cut has its own frames; the scene plays them in order.",
+]
+related = [
+  "anim.timeline",
+  "anim.motion",
+]
+keywords = [
+  "scene",
+  "cut",
+  "shot",
+  "camera",
+  "transition",
+]
 show = "region/strip"
-stub = true

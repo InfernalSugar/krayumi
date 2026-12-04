@@ -20,7 +20,7 @@
 //! `size <px>`; `say <caption>`; `stroke <ms> x,y …` (a smooth curve through the points,
 //! pressure rising and falling); `line <ms> x,y …` (straight, even pressure); `click x,y`,
 //! `altclick x,y`, `shiftclick x,y`; `act <action>` (as the app's menus name them);
-//! `undo`; `newlayer`; `linelayer`; `type <text>` (into the Text tool's box); `wait <ms>`;
+//! `undo`; `frame <n>` (the playhead, from 1); `newlayer`; `linelayer`; `type <text>` (into the Text tool's box); `wait <ms>`;
 //! `layer blend <mode>|clip|alphalock|hide|active <i>`; `adjust hue|
 //! saturation|brightness|contrast|blur <n>`, `adjust filter <id>`, `adjust a <n>` (the Adjust
 //! panel open: `act Adjust the layer`, then `act Adjust: apply`);
@@ -55,6 +55,8 @@ pub enum Step {
     },
     Act(String),
     Undo,
+    /// the playhead to frame n (from 1, as the timeline counts)
+    Frame(u32),
     NewLayer,
     LineLayer,
     Type(String),
@@ -189,6 +191,12 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
             },
             "act" => Step::Act(rest.to_string()),
             "undo" => Step::Undo,
+            "frame" => Step::Frame(
+                rest.parse::<u32>()
+                    .ok()
+                    .filter(|n| *n >= 1)
+                    .ok_or_else(|| at("frame <n> (from 1)".into()))?,
+            ),
             "newlayer" => Step::NewLayer,
             "linelayer" => Step::LineLayer,
             "type" => Step::Type(rest.to_string()),
@@ -470,6 +478,7 @@ impl Run {
             }
             Step::Act(a) => self.act(Action::Other(a.clone())),
             Step::Undo => self.act(Action::Undo),
+            Step::Frame(n) => self.act(Action::GoToFrame(n - 1)),
             Step::NewLayer => self.act(Action::NewLayer),
             Step::LineLayer => {
                 self.act(Action::NewLayer);
