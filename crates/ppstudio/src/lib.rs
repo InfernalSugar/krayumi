@@ -189,6 +189,10 @@ pub struct Layer {
     /// were saved, so a reader that doesn't know live copies shows that
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_of: Option<u32>,
+    /// a picture linked to its file (the app's JSON: the file's path, when it last changed,
+    /// the box it's placed in); its drawing holds the picture as last read
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 /// A smart layer's source ([`Layer::smart`]): the layer's pixels when it became smart,
@@ -1529,6 +1533,7 @@ mod tests {
             fill: None,
             smart: None,
             copy_of: None,
+            link: None,
         }
     }
 

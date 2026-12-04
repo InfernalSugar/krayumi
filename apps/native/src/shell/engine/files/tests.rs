@@ -37,6 +37,7 @@ fn layer(id: u32, name: &str) -> Layer {
         fill: None,
         smart: None,
         copy_of: None,
+        link: None,
     }
 }
 
@@ -2593,4 +2594,86 @@ fn a_live_copy_follows_its_layer_and_is_saved() {
             .copy_of,
         0
     );
+}
+
+/// A linked picture: placed from its file in the middle of the canvas, read again when the
+/// file changes on disk, saved and opened still linked.
+#[test]
+fn a_linked_picture_follows_its_file() {
+    use crate::shell::engine::link::{Link, place, tick};
+    let d = dir("linked-picture");
+    let file = d.join("sky.png");
+    let write = |rgb: [u8; 3], when: u64| {
+        let img = image::RgbaImage::from_pixel(40, 20, image::Rgba([rgb[0], rgb[1], rgb[2], 255]));
+        img.save(&file).unwrap();
+        let f = std::fs::File::options().write(true).open(&file).unwrap();
+        f.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(when))
+            .unwrap();
+    };
+    write([255, 0, 0], 1_000_000);
+    let (mut e, mut s) = engine();
+    place(&mut e, file.clone());
+    let wait = |e: &mut Engine, s: &mut State, until: &dyn Fn(&Engine) -> bool| {
+        let mut t = Instant::now();
+        for _ in 0..400 {
+            if until(e) {
+                return;
+            }
+            t += Duration::from_secs(3);
+            tick(e, s, t);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("waited too long");
+    };
+    wait(&mut e, &mut s, &|e| {
+        e.painter.layers().iter().any(|l| !l.props.link.is_empty())
+    });
+    let id = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| !l.props.link.is_empty())
+        .unwrap()
+        .id;
+    let link = Link::parse(
+        &e.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == id)
+            .unwrap()
+            .props
+            .link,
+    )
+    .unwrap();
+    let (cw, ch) = (e.painter.width() as i32, e.painter.height() as i32);
+    assert_eq!(
+        (link.x, link.y, link.w, link.h),
+        ((cw - 40) / 2, (ch - 20) / 2, 40, 20)
+    );
+    let i = s.sheet.tracks.iter().position(|t| t.layer == id).unwrap();
+    assert!(s.layers[i].linked);
+    assert_eq!(s.sheet.tracks[i].kind, 'S');
+    let px = |e: &Engine| {
+        let rgba = e.painter.layer_rgba(id);
+        let (x, y) = ((cw / 2) as usize, (ch / 2) as usize);
+        let k = (y * cw as usize + x) * 4;
+        [rgba[k], rgba[k + 1], rgba[k + 2]]
+    };
+    assert_eq!(px(&e), [255, 0, 0]);
+    // the file changed on disk: read again
+    write([0, 0, 255], 2_000_000);
+    wait(&mut e, &mut s, &|e| px(e) == [0, 0, 255]);
+    // saved and opened: still linked
+    let out = d.join("linked.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    let l = e2
+        .painter
+        .layers()
+        .iter()
+        .find(|l| !l.props.link.is_empty())
+        .expect("linked");
+    assert_eq!(Link::parse(&l.props.link).unwrap().path, file);
+    assert!(s2.layers.iter().any(|l| l.linked));
 }

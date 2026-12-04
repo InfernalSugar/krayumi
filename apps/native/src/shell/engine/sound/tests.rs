@@ -40,6 +40,7 @@ fn layer(id: u32, name: &str) -> Layer {
         fill: None,
         smart: None,
         copy_of: None,
+        link: None,
     }
 }
 

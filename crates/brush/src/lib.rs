@@ -28,6 +28,7 @@ pub mod filters;
 pub mod gpu_dabs;
 pub mod layers;
 mod lines;
+mod link;
 mod live_copy;
 mod quick_mask;
 mod select;
@@ -2478,6 +2479,7 @@ impl Painter {
         props.fill = self.layers[idx].props.fill.clone();
         props.smart = self.layers[idx].props.smart.clone();
         props.copy_of = self.layers[idx].props.copy_of;
+        props.link = self.layers[idx].props.link.clone();
         props.opacity = props.opacity.clamp(0.0, 1.0);
         props.name = props.name.chars().take(60).collect();
         if props.name.trim().is_empty() {
@@ -2510,6 +2512,7 @@ impl Painter {
         before.fill = self.layers[idx].props.fill.clone();
         before.smart = self.layers[idx].props.smart.clone();
         before.copy_of = self.layers[idx].props.copy_of;
+        before.link = self.layers[idx].props.link.clone();
         if self.layers[idx].props == before {
             return false;
         }

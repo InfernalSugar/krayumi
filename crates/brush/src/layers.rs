@@ -428,6 +428,9 @@ pub struct LayerProps {
     /// a live copy: the layer whose pixels it shows (0: none; see
     /// [`crate::live_copy`]); painting on its colour clears it, as for text
     pub copy_of: u32,
+    /// a linked picture: the app's description of its link (see [`crate::link`]), kept
+    /// as given; painting on its colour clears it, as for text
+    pub link: String,
 }
 
 impl LayerProps {
@@ -449,6 +452,7 @@ impl LayerProps {
             fill: String::new(),
             smart: None,
             copy_of: 0,
+            link: String::new(),
         }
     }
 }

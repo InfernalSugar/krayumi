@@ -95,6 +95,7 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     ("Versions…", ""),
     ("", ""),
     ("Import…", "Ctrl+I"),
+    ("Place linked picture…", ""),
     ("Image sequence…", ""),
     ("Video frames…", ""),
     ("Film of the drawing…", ""),

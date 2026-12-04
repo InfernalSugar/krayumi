@@ -618,6 +618,7 @@ mod tests {
             fill: None,
             smart: None,
             copy_of: None,
+            link: None,
         }
     }
 

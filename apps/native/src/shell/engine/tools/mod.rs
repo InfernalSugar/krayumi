@@ -1315,6 +1315,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 && !e.painter.rasterize_fill(id)
                 && !e.painter.rasterize_smart(id)
                 && !e.painter.unlink_copy(id)
+                && !e.painter.unlink_picture(id)
             {
                 e.painter.rasterize_lines(id);
             }

@@ -2760,7 +2760,7 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             // Convert to pixels)
             if l.text {
                 items.push(("Rasterize".into(), String::new()));
-            } else if l.lines || l.fill || l.smart || l.live_copy {
+            } else if l.lines || l.fill || l.smart || l.live_copy || l.linked {
                 items.push(("Convert to pixels".into(), String::new()));
             } else if !l.adjust {
                 items.push((SMART_ITEM.into(), String::new()));

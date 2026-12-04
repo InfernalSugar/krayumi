@@ -484,6 +484,7 @@ mod tests {
             fill: None,
             smart: None,
             copy_of: None,
+            link: None,
         });
         for (k, name) in ["D1", "D2"].iter().enumerate() {
             let mut rgba = vec![0u8; (w * h * 4) as usize];
