@@ -36,6 +36,7 @@ pub mod ring;
 pub mod scenes_ui;
 #[cfg(test)]
 mod screens_tests;
+pub mod shape_ui;
 pub mod shift_ui;
 pub mod shortcuts;
 pub mod strips;

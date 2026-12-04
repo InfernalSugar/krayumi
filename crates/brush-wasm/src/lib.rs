@@ -1861,6 +1861,7 @@ fn layer_props(
         smart: None,
         copy_of: 0,
         link: String::new(),
+        shape: String::new(),
     }
 }
 

@@ -38,6 +38,7 @@ fn layer(id: u32, name: &str) -> Layer {
         smart: None,
         copy_of: None,
         link: None,
+        shape: None,
     }
 }
 
@@ -2676,4 +2677,91 @@ fn a_linked_picture_follows_its_file() {
         .expect("linked");
     assert_eq!(Link::parse(&l.props.link).unwrap().path, file);
     assert!(s2.layers.iter().any(|l| l.linked));
+}
+
+/// A shape layer: dragged out with the Shape tool (Shape layer on), its fill changed in its
+/// window (one undo step), saved and opened still editable, exported as SVG, made plain.
+#[test]
+fn a_shape_layer_stays_editable() {
+    use crate::shell::engine::shapes::{ShapeSpec, svg, tick};
+    use crate::shell::engine::tools::ShapeKind;
+    let d = dir("shape-layer");
+    let (mut e, mut s) = engine();
+    s.tool = crate::state::Tool::Shape;
+    s.tooling.shape_kind = ShapeKind::Rectangle;
+    s.tooling.shape_layer = true;
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    let at = |x: f32, y: f32| crate::shell::engine::Sample {
+        x,
+        y,
+        pressure: 0.5,
+        tilt: (0.0, 0.0),
+        ms: 0,
+    };
+    use crate::shell::engine::Phase;
+    e.pointer(&mut s, Phase::Down, at(40.0, 40.0));
+    e.pointer(&mut s, Phase::Move, at(120.0, 90.0));
+    e.pointer(&mut s, Phase::Up, at(120.0, 90.0));
+    let l = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| !l.props.shape.is_empty())
+        .expect("a shape layer");
+    let id = l.id;
+    let sh = ShapeSpec::parse(&l.props.shape).unwrap();
+    assert_eq!((sh.kind, sh.a, sh.b), (0, (40.0, 40.0), (120.0, 90.0)));
+    let i = s.sheet.tracks.iter().position(|t| t.layer == id).unwrap();
+    assert!(s.layers[i].shape);
+    assert_eq!(s.sheet.tracks[i].kind, 'S');
+    let px = |e: &Engine| {
+        let w = e.painter.width() as usize;
+        let rgba = e.painter.layer_rgba(id);
+        let k = (60 * w + 80) * 4;
+        [rgba[k], rgba[k + 1], rgba[k + 2], rgba[k + 3]]
+    };
+    assert_eq!(px(&e), [255, 0, 0, 255]);
+    // its window: blue, kept as one step
+    s.dialogs.shape.show(id, "Rectangle");
+    tick(&mut e, &mut s);
+    s.dialogs.shape.set.fill = Some([0.0, 0.0, 1.0]);
+    tick(&mut e, &mut s);
+    assert_eq!(px(&e), [0, 0, 255, 255], "shown live");
+    s.dialogs.shape.open = false;
+    tick(&mut e, &mut s);
+    assert!(e.painter.undo());
+    assert_eq!(px(&e), [255, 0, 0, 255]);
+    assert!(e.painter.redo());
+    // saved and opened
+    let out = d.join("shape.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    let l2 = e2
+        .painter
+        .layers()
+        .iter()
+        .find(|l| !l.props.shape.is_empty())
+        .expect("still a shape");
+    assert_eq!(
+        ShapeSpec::parse(&l2.props.shape).unwrap().fill,
+        Some([0.0, 0.0, 1.0])
+    );
+    assert!(
+        svg(&e2)
+            .contains(r##"<rect x="40" y="40" width="80" height="50" rx="0" fill="#0000ff"/>"##)
+    );
+    let id2 = l2.id;
+    e2.painter.set_active_layer(id2);
+    e2.apply(&mut s2, &Action::Other("Layer: to pixels".into()));
+    assert!(
+        e2.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == id2)
+            .unwrap()
+            .props
+            .shape
+            .is_empty()
+    );
 }

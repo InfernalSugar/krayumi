@@ -431,6 +431,9 @@ pub struct LayerProps {
     /// a linked picture: the app's description of its link (see [`crate::link`]), kept
     /// as given; painting on its colour clears it, as for text
     pub link: String,
+    /// a shape layer: the app's description of its shape (see [`crate::shape`]), kept as
+    /// given; painting on its colour clears it, as for text
+    pub shape: String,
 }
 
 impl LayerProps {
@@ -453,6 +456,7 @@ impl LayerProps {
             smart: None,
             copy_of: 0,
             link: String::new(),
+            shape: String::new(),
         }
     }
 }

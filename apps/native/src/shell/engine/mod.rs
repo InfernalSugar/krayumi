@@ -37,6 +37,7 @@ pub mod lipsync;
 pub mod motion;
 pub mod quickshape;
 pub mod saved_sel;
+pub mod shapes;
 pub mod sound;
 #[cfg(test)]
 mod stroke_probe;
@@ -750,6 +751,7 @@ impl Engine {
         layer_style_tick(self, s);
         fill::tick(self, s);
         tools::refine_tick(self, s);
+        shapes::tick(self, s);
         let linked = link::tick(self, s, now);
         if let Some(c) = self.painted_colour.take() {
             remember_colour(s, c);

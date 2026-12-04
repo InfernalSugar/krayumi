@@ -51,6 +51,7 @@ fn layer(id: u32, name: &str) -> Layer {
         smart: None,
         copy_of: None,
         link: None,
+        shape: None,
     }
 }
 
@@ -537,8 +538,8 @@ fn line(id: &str, seed: u32, pts: Vec<f32>) -> LineStroke {
         radius: 3.0,
         seed,
         texture: None,
-        shape: None,
         link: None,
+        shape: None,
         reach: None,
         smudge: false,
         erase: false,

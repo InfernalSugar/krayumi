@@ -32,6 +32,7 @@ mod link;
 mod live_copy;
 mod quick_mask;
 mod select;
+mod shape;
 pub mod smart;
 pub mod strands;
 pub mod style;
@@ -1265,6 +1266,8 @@ pub struct Painter {
     quick_mask: Option<quick_mask::QuickMask>,
     /// a fill layer's settings being changed live
     fill_editing: Option<fill::FillEdit>,
+    /// a shape layer being changed live
+    shape_editing: Option<shape::ShapeEdit>,
     /// the current stroke is a line stroke (see `begin_line_stroke`)
     line_stroke: bool,
     /// line strokes being redrawn into a scratch surface (see `lines_begin`)
@@ -1354,6 +1357,7 @@ impl Painter {
             text_editing: None,
             quick_mask: None,
             fill_editing: None,
+            shape_editing: None,
             line_stroke: false,
             line_redraw: None,
             line_pending: None,
@@ -2084,6 +2088,7 @@ impl Painter {
             && self.adjusting.is_none()
             && self.text_editing.is_none()
             && self.fill_editing.is_none()
+            && self.shape_editing.is_none()
             && self.line_redraw.is_none()
             && self.line_lift.is_none()
     }
@@ -2480,6 +2485,7 @@ impl Painter {
         props.smart = self.layers[idx].props.smart.clone();
         props.copy_of = self.layers[idx].props.copy_of;
         props.link = self.layers[idx].props.link.clone();
+        props.shape = self.layers[idx].props.shape.clone();
         props.opacity = props.opacity.clamp(0.0, 1.0);
         props.name = props.name.chars().take(60).collect();
         if props.name.trim().is_empty() {
@@ -2513,6 +2519,7 @@ impl Painter {
         before.smart = self.layers[idx].props.smart.clone();
         before.copy_of = self.layers[idx].props.copy_of;
         before.link = self.layers[idx].props.link.clone();
+        before.shape = self.layers[idx].props.shape.clone();
         if self.layers[idx].props == before {
             return false;
         }
@@ -6469,6 +6476,10 @@ impl Painter {
             self.fill_cancel();
             return false;
         }
+        if self.shape_editing.is_some() {
+            self.shape_cancel();
+            return false;
+        }
         if self.stroking.is_some() {
             return false;
         }
@@ -6492,6 +6503,7 @@ impl Painter {
         self.adjust_cancel();
         if self.text_editing.is_some()
             || self.fill_editing.is_some()
+            || self.shape_editing.is_some()
             || self.line_redraw.is_some()
             || self.line_pending.is_some()
         {

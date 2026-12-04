@@ -120,6 +120,8 @@ pub struct Layer {
     pub live_copy: bool,
     /// a picture linked to its file (read again when the file changes)
     pub linked: bool,
+    /// a shape layer (a rectangle, ellipse or line kept editable)
+    pub shape: bool,
 }
 
 impl Default for Layer {
@@ -143,6 +145,7 @@ impl Default for Layer {
             smart: false,
             live_copy: false,
             linked: false,
+            shape: false,
         }
     }
 }

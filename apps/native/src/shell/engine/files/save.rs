@@ -124,6 +124,7 @@ fn new_layer(id: u32) -> Layer {
         smart: None,
         copy_of: None,
         link: None,
+        shape: None,
     }
 }
 
@@ -303,6 +304,7 @@ pub fn project(
             l.smart = pl.props.smart.as_ref().map(|sm| smart_refs(&sm.0, &mut p));
             l.copy_of = Some(fid(pl.props.copy_of)).filter(|f| pl.props.copy_of != 0 && *f != 0);
             l.link = (!pl.props.link.is_empty()).then(|| pl.props.link.clone());
+            l.shape = (!pl.props.shape.is_empty()).then(|| pl.props.shape.clone());
             l
         })
         .collect();

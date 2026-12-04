@@ -272,6 +272,7 @@ impl Painter {
                     || l.props.smart.is_some()
                     || l.props.copy_of != 0
                     || !l.props.link.is_empty()
+                    || !l.props.shape.is_empty()
                     || (lines && l.props.lines))
             {
                 back.push(Edit::Props {
@@ -283,6 +284,7 @@ impl Painter {
                 l.props.smart = None;
                 l.props.copy_of = 0;
                 l.props.link.clear();
+                l.props.shape.clear();
                 if lines {
                     l.props.lines = false;
                 }
