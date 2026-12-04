@@ -281,6 +281,8 @@ pub struct State {
     pub comps_ui: bool,
     /// the Help window (`shell::help_ui`)
     pub help: crate::shell::help_ui::HelpUi,
+    /// guide mode, "What's this?" (`shell::guide`)
+    pub guide: crate::shell::guide::GuideUi,
     /// Help's Show me under way (`shell::spotlight`)
     pub spotlight: Option<crate::shell::spotlight::Spot>,
     /// the 3D view: its model, how it's seen, the view drawn (`engine::paint3d`)
@@ -550,6 +552,7 @@ impl State {
             paint3d: Default::default(),
             help: Default::default(),
             spotlight: None,
+            guide: Default::default(),
             artboards_ui: false,
             actions_rec: None,
             actions_ui: false,

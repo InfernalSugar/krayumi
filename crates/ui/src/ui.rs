@@ -33,7 +33,37 @@ pub type Id = u64;
 pub fn id(name: &str) -> Id {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     name.hash(&mut h);
-    h.finish()
+    let k = h.finish();
+    NAMES.with(|n| {
+        if let Some(m) = n.borrow_mut().as_mut() {
+            m.entry(k).or_insert_with(|| name.to_string());
+        }
+    });
+    k
+}
+
+thread_local! {
+    /// While on ([`keep_names`]): each id's name, so the app can say what's under the
+    /// pointer (Help's guide mode).
+    static NAMES: std::cell::RefCell<Option<HashMap<Id, String>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Keeps (or stops keeping) widgets' names by their ids, from the next pass.
+pub fn keep_names(on: bool) {
+    NAMES.with(|n| {
+        let mut n = n.borrow_mut();
+        match (on, n.is_some()) {
+            (true, false) => *n = Some(HashMap::new()),
+            (false, true) => *n = None,
+            _ => {}
+        }
+    });
+}
+
+/// A widget's name, if names are kept.
+pub fn name_of(k: Id) -> Option<String> {
+    NAMES.with(|n| n.borrow().as_ref().and_then(|m| m.get(&k).cloned()))
 }
 
 /// How long the pointer rests on a widget before its tooltip shows.
@@ -223,6 +253,23 @@ impl Default for Ui {
 }
 
 impl Ui {
+    /// The named widgets (and areas) drawn last pass, with where: names are known only
+    /// while [`keep_names`] is on.
+    pub fn named_rects(&self) -> Vec<(String, Rect)> {
+        self.rects
+            .iter()
+            .filter_map(|(k, r)| Some((name_of(*k)?, *r)))
+            .collect()
+    }
+
+    /// The smallest named widget (or area) drawn last pass under (x, y).
+    pub fn named_at(&self, x: f32, y: f32) -> Option<(String, Rect)> {
+        self.named_rects()
+            .into_iter()
+            .filter(|(_, r)| r.contains(x, y) && r.w > 0.0 && r.h > 0.0)
+            .min_by(|a, b| (a.1.w * a.1.h).total_cmp(&(b.1.w * b.1.h)))
+    }
+
     /// Where the widget (or area, or menu item: `<menu>/text/<text>`) called `name` was drawn
     /// last pass.
     pub fn rect_of(&self, name: &str) -> Option<Rect> {
@@ -1778,6 +1825,17 @@ impl Frame<'_> {
             .get(&k)
             .or_else(|| self.ui.rects.get(&k))
             .copied()
+    }
+
+    /// The smallest named widget under (x, y), drawn this pass so far or last pass.
+    pub fn named_at(&self, x: f32, y: f32) -> Option<(String, Rect)> {
+        self.ui
+            .rects_now
+            .iter()
+            .chain(self.ui.rects.iter())
+            .filter(|(_, r)| r.contains(x, y) && r.w > 0.0 && r.h > 0.0)
+            .filter_map(|(k, r)| Some((name_of(*k)?, *r)))
+            .min_by(|a, b| (a.1.w * a.1.h).total_cmp(&(b.1.w * b.1.h)))
     }
 
     /// Names an area (a region of the window) so [`Frame::rect_of`] finds it.

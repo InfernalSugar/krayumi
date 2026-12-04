@@ -161,3 +161,20 @@ keywords = [
   "guide",
   "how to",
 ]
+
+[[feature]]
+id = "start.guide"
+title = "Guide mode"
+area = "start"
+summary = "What's this? Click any button, menu item or panel to see its Help card instead of using it."
+where = ["help:Guide mode"]
+how = [
+  "Help › Guide mode (or Shift+F1, or ?): a pill at the top says it's on.",
+  "Point at anything: it's outlined. Click it to open its Help card, with its preview.",
+  "Menus still open, so you can point at their items too.",
+  "Escape (or Leave on the pill) goes back to drawing.",
+]
+related = ["start.help"]
+keywords = ["what's this", "explain", "tooltip", "learn"]
+practice = "Turn on guide mode and find out what the bug button does."
+

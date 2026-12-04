@@ -117,8 +117,15 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
 
 /// The Help menu: (item, shortcut); an empty item is a separator. (Guide mode, tours,
 /// practice and What's new join it as they're built: docs/planning/HELP_AND_TOURS.md.)
-pub const HELP_ITEMS: &[(&str, &str)] = &[(HELP, "F1"), (SHORTCUTS, ""), ("", ""), (ABOUT, "")];
+pub const HELP_ITEMS: &[(&str, &str)] = &[
+    (HELP, "F1"),
+    (GUIDE, "Shift+F1"),
+    (SHORTCUTS, ""),
+    ("", ""),
+    (ABOUT, ""),
+];
 pub const HELP: &str = "Help…";
+pub const GUIDE: &str = "Guide mode";
 pub const SHORTCUTS: &str = "Keyboard shortcuts…";
 
 /// The File menu's items the shell carries out itself (its own windows), not the engine.
@@ -251,7 +258,10 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         if f.take_key("F11", false) {
             s.actions.push(Action::Other(FULL_SCREEN.into()));
         }
-        // F1: Help, on what's being used
+        // Shift+F1: guide mode; F1: Help, on what's being used
+        if f.take_shift_key("F1") {
+            crate::shell::guide::toggle(s);
+        }
         if f.take_key("F1", false) {
             crate::shell::help_ui::open_here(s);
         }
@@ -532,6 +542,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     });
     match picked.as_deref() {
         Some(HELP) => crate::shell::help_ui::open_here(s),
+        Some(GUIDE) => crate::shell::guide::toggle(s),
         Some(SHORTCUTS) => {
             s.dialogs.settings.open = true;
             s.dialogs.settings.section = 3;

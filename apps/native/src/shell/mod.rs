@@ -21,6 +21,7 @@ pub mod engine;
 pub mod export_ui;
 pub mod fill_ui;
 pub mod film_ui;
+pub mod guide;
 pub mod header;
 pub mod help;
 pub mod help_ui;
@@ -166,6 +167,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         s.settings.left_handed,
         &s.settings.layout,
     );
+    guide::keys(f, s);
     header::build(f, r.header, s);
     if let Some(tr) = r.tools {
         tools::build(f, tr, s);
@@ -226,7 +228,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     dialogs::build(f, win, s);
     bug_ui::window(f, win, s);
     update_ui::card(f, win, s);
-    // Help's Show me: over everything
+    // guide mode, then Help's Show me: over everything
+    guide::build(f, win, s);
     spotlight::build(f, win, s);
     (mark, canvas)
 }
@@ -1320,7 +1323,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             time_ms,
                         }) => {
                             let middle = button == 0x112;
-                            if pressed
+                            if !middle && guide::catches(&mut s, &ui, x as f32, y as f32, pressed) {
+                                // (guide mode: the press shows the control's card instead)
+                                dirty = true;
+                            } else if pressed
                                 && !middle
                                 && ctrl
                                 && alt
@@ -1481,6 +1487,15 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 ring_by_button = None;
                             }
                             let down = p.phase == PenPhase::Down && p.buttons == 0;
+                            let up = matches!(p.phase, PenPhase::Up | PenPhase::Leave);
+                            if (down || up)
+                                && drag == Drag::None
+                                && guide::catches(&mut s, &ui, x as f32, y as f32, down)
+                            {
+                                // (guide mode: the pen's press shows the control's card)
+                                dirty = true;
+                                continue;
+                            }
                             if down
                                 && ctrl
                                 && alt

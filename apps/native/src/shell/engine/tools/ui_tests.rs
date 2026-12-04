@@ -1950,3 +1950,125 @@ fn quick_mask_paints_the_selection_in_the_window() {
         "the layer unpainted"
     );
 }
+
+/// Every named control drawn in each workspace (a writing aid for guide mode's map).
+#[test]
+#[ignore = "prints the controls' names"]
+fn list_named_controls() {
+    krayumi_ui::ui::keep_names(true);
+    let mut all = std::collections::BTreeSet::new();
+    for ws in Workspace::ALL {
+        let Some(mut sh) = Shell::new(ws) else {
+            return;
+        };
+        sh.pass();
+        sh.pass();
+        for (n, _) in sh.ui.named_rects() {
+            let n: String = n
+                .chars()
+                .map(|c| if c.is_ascii_digit() { '#' } else { c })
+                .collect();
+            all.insert(n);
+        }
+    }
+    for n in all {
+        println!("{n}");
+    }
+}
+
+/// Guide mode: every control in every workspace (and the header's and canvas's menus'
+/// items) has a Help card to show.
+#[test]
+fn every_control_has_a_card_in_guide_mode() {
+    use crate::shell::guide::entry_for;
+    krayumi_ui::ui::keep_names(true);
+    let mut missing = std::collections::BTreeSet::new();
+    let mut seen = 0;
+    for ws in Workspace::ALL {
+        let Some(mut sh) = Shell::new(ws) else {
+            return;
+        };
+        let mut look = |sh: &mut Shell| {
+            sh.pass();
+            sh.pass();
+            for (n, _) in sh.ui.named_rects() {
+                // (what isn't a control of its own: scroll areas, a menu's rows by number,
+                // the regions)
+                if n.ends_with("/scroll")
+                    || n.contains("/item/")
+                    || n.ends_with("/menu")
+                    || n.ends_with("/button")
+                    || n.starts_with("region/")
+                    || n.starts_with("guide/")
+                {
+                    continue;
+                }
+                seen += 1;
+                if entry_for(&n, &sh.s).is_none() {
+                    missing.insert(n);
+                }
+            }
+        };
+        look(&mut sh);
+        if ws == Workspace::Draw {
+            for m in ["header/file", "header/view", "header/help"] {
+                let b = sh.ui.rect_of(&format!("{m}/button")).unwrap();
+                sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
+                look(&mut sh);
+                sh.key("Escape", None, false, false);
+            }
+            let c = sh.canvas;
+            sh.canvas_menu((c.x + c.w / 2.0, c.y + c.h / 2.0));
+            look(&mut sh);
+            sh.key("Escape", None, false, false);
+        }
+    }
+    krayumi_ui::ui::keep_names(false);
+    assert!(seen > 100, "controls looked at: {seen}");
+    assert!(missing.is_empty(), "no card for: {missing:?}");
+}
+
+/// Guide mode in use: a tool's press opens its card (the tool isn't picked); the canvas's
+/// opens the tool in use's; Escape leaves.
+#[test]
+fn guide_mode_shows_what_a_control_is() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    // a click as the window routes it: guide mode takes it first
+    let click = |sh: &mut Shell, p: (f32, f32)| {
+        sh.ui.pointer_moved(p.0, p.1);
+        sh.pass();
+        if crate::shell::guide::catches(&mut sh.s, &sh.ui, p.0, p.1, true) {
+            crate::shell::guide::catches(&mut sh.s, &sh.ui, p.0, p.1, false);
+            sh.pass();
+        } else {
+            sh.click(p);
+        }
+    };
+    crate::shell::guide::toggle(&mut sh.s);
+    sh.pass();
+    sh.pass();
+    let g = sh.ui.rect_of("tools/Gradient").unwrap();
+    let before = sh.s.tool;
+    click(&mut sh, (g.x + g.w / 2.0, g.y + g.h / 2.0));
+    sh.pass();
+    assert!(sh.s.help.open, "its card");
+    assert_eq!(sh.s.help.entry.as_deref(), Some("tool.gradient"));
+    assert_eq!(sh.s.tool, before, "the tool not picked");
+    sh.save("guide-mode-card");
+    // the canvas: the tool in use's card, nothing painted
+    sh.s.help.open = false;
+    sh.pass();
+    let changes = sh.e.painter.history_changes();
+    let c = sh.canvas;
+    click(&mut sh, (c.x + c.w / 2.0, c.y + c.h / 2.0));
+    sh.pass();
+    assert_eq!(sh.s.help.entry.as_deref(), Some("tool.brush"));
+    assert_eq!(sh.e.painter.history_changes(), changes, "nothing painted");
+    sh.s.help.open = false;
+    sh.pass();
+    sh.save("guide-mode");
+    sh.key("Escape", None, false, false);
+    assert!(!sh.s.guide.on, "Escape leaves");
+}
