@@ -7,5 +7,20 @@ title = "Lip-sync"
 area = "sound"
 summary = "Reads a voice recording and times mouth drawings to it."
 where = ["window:Lip-sync"]
+how = [
+  "Add a voice recording: right-click the timeline's ruler › Add sound here….",
+  "Draw a mouth for each shape (A–H, X) on a cel layer.",
+  "Click the mouth icon by the sound: pick the layer and its mouth chart, the language and timing, then Lip-sync. The mouths are timed to the voice for you.",
+]
+related = [
+  "anim.timeline",
+]
+keywords = [
+  "lip sync",
+  "mouth",
+  "dialogue",
+  "voice",
+  "rhubarb",
+]
+way = ["Timeline", "The sound's row", "The mouth icon", "Lip-sync"]
 show = "region/strip"
-stub = true

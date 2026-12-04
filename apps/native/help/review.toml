@@ -7,7 +7,23 @@ title = "Review"
 area = "review"
 summary = "Leave notes on frames, reply and resolve them."
 where = ["workspace:Review"]
-stub = true
+how = [
+  "Switch to the Review workspace (its tab at the top).",
+  "Press Comment (or C), then click where on the drawing the note goes, and write it.",
+  "Pins show where each note was left; the player at the bottom plays the cut with them.",
+]
+related = [
+  "review.notes",
+  "together",
+]
+keywords = [
+  "review",
+  "feedback",
+  "comments",
+  "notes",
+  "director",
+]
+practice = "Leave a note on a frame in the Review workspace."
 
 [[feature]]
 id = "review.notes"
@@ -15,4 +31,15 @@ title = "Notes"
 area = "review"
 summary = "A note on a frame: reply, resolve it, jump to its frame or copy a link to it."
 where = ["note:Reply", "note:Resolve", "note:Jump to frame", "note:Copy link", "note:Delete", "workspace:Review"]
-stub = true
+how = [
+  "Click a note's pin (or right-click it in the panel's list) to see it.",
+  "Reply, Resolve when it's dealt with (it stays, greyed), Jump to its frame, Copy a link to it, or Delete it.",
+]
+related = [
+  "review.workspace",
+]
+keywords = [
+  "notes",
+  "reply",
+  "resolve",
+]

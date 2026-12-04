@@ -33,6 +33,7 @@ pub mod motion_ui;
 pub mod paint3d_ui;
 pub mod palettes;
 pub mod panel;
+pub mod path_preview;
 pub mod pentest_ui;
 pub mod player_ui;
 pub mod refine_ui;

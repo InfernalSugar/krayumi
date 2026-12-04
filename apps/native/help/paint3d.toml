@@ -7,4 +7,25 @@ title = "3D painting"
 area = "paint3d"
 summary = "Open an OBJ, glTF, GLB or USDZ model and paint its texture through a 3D view."
 where = ["canvas:3D model…", "window:3D model"]
-stub = true
+how = [
+  "Right-click the canvas › More › 3D model…, then Open a model… (OBJ, glTF, GLB or USDZ with texture coordinates).",
+  "The canvas is the model's texture; a picture the model brings comes in as a layer.",
+  "Paint on the model in the 3D view with any brush: it paints the canvas where the model shows it, and the view follows as you paint.",
+  "Drag off the model (or with Turn on) to turn it, scroll to come closer, Light to move the light; Export the model… saves it with its texture.",
+]
+tips = [
+  "A stroke that crosses a seam in the texture starts again on the other side.",
+]
+related = [
+  "file.export",
+]
+keywords = [
+  "3d",
+  "model",
+  "texture",
+  "obj",
+  "gltf",
+  "usdz",
+  "paint on model",
+]
+practice = "Open a model and paint a stripe across it."

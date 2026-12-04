@@ -425,3 +425,70 @@ say Flip what's selected
 act Flip horizontally
 wait 900
 end
+
+# ---- guides ----
+
+demo symmetry
+say Symmetry: each stroke is mirrored as you paint
+act Symmetry: vertical
+tool Brush
+colour #16161A
+size 6
+stroke 1000 150,40 90,90 140,140 80,190
+wait 300
+colour #E8492F
+stroke 700 170,60 120,110 160,170
+wait 900
+end
+
+demo wrap
+say Wrap-around: paint off one edge, it comes in at the other
+act Wrap around (seamless tile)
+tool Brush
+colour #3D6BFF
+size 18
+stroke 1100 220,60 300,110 380,160
+wait 300
+colour #E8492F
+stroke 900 180,240 140,180 100,-20
+wait 900
+end
+
+# ---- animation ----
+
+demo frames
+say F7: a blank keyframe for the next drawing
+tool Brush
+colour #E8492F
+size 14
+stroke 400 60,40 80,60 60,80 40,60 60,40
+act Insert blank keyframe
+stroke 400 120,130 140,150 120,170 100,150 120,130
+act Insert blank keyframe
+stroke 400 180,170 200,190 180,210 160,190 180,170
+act Insert blank keyframe
+stroke 400 240,130 260,150 240,170 220,150 240,130
+act Insert blank keyframe
+stroke 400 300,40 320,60 300,80 280,60 300,40
+say Each frame its own drawing: played, the ball bounces
+frame 1
+wait 140
+frame 2
+wait 140
+frame 3
+wait 140
+frame 4
+wait 140
+frame 5
+wait 140
+frame 1
+wait 140
+frame 2
+wait 140
+frame 3
+wait 140
+frame 4
+wait 140
+frame 5
+wait 600
+end
