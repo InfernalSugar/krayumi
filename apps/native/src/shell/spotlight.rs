@@ -252,12 +252,40 @@ pub fn light(
     step: Option<&str>,
     buttons: &[(&str, &str, Kind)],
 ) -> Option<usize> {
+    light_clear(f, win, target, beside, &[], title, note, step, buttons)
+}
+
+/// [`light`], keeping the card off `clear` (what the step's control opens: its panel) and off
+/// every menu or pop-up open now, so what you're asked to use is never under the card. What
+/// of those touches the control isn't dimmed either.
+#[allow(clippy::too_many_arguments)]
+pub fn light_clear(
+    f: &mut Frame,
+    win: Rect,
+    target: Option<Rect>,
+    beside: Option<f32>,
+    clear: &[Rect],
+    title: &str,
+    note: &str,
+    step: Option<&str>,
+    buttons: &[(&str, &str, Kind)],
+) -> Option<usize> {
     let mut pressed = None;
+    let mut keep: Vec<Rect> = clear.to_vec();
+    keep.extend(f.overlays_now().iter().filter(|r| r.w > 0.0 && r.h > 0.0));
+    // (the lit hole: the control and what opened from it, touching it)
+    let hole = target.map(|t| {
+        let near = t.inset(-24.0);
+        keep.iter()
+            .filter(|k| k.overlaps(&near))
+            .fold(t, |h, k| h.union(k))
+    });
     f.overlay(|f| {
         let t = f.theme();
         let dim = alpha(t.ink, 0.42);
         // (whole pixels: no seams between the dimmed sides)
-        let r = target.map(|r| {
+        let ring = target.map(|r| r.inset(-6.0));
+        let r = hole.map(|r| {
             let r = r.inset(-6.0);
             let (x0, y0) = (r.x.floor(), r.y.floor());
             Rect::new(x0, y0, r.right().ceil() - x0, r.bottom().ceil() - y0)
@@ -280,28 +308,20 @@ pub fn light(
                         f.put(Quad::rect(q.x, q.y, q.w, q.h, dim));
                     }
                 }
-                f.put(
-                    Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
-                        .radius(12.0)
-                        .border(3.0, t.coral),
-                );
+                if let Some(g) = ring {
+                    f.put(
+                        Quad::rect(g.x, g.y, g.w, g.h, [0.0; 4])
+                            .radius(12.0)
+                            .border(3.0, t.coral),
+                    );
+                }
             }
             None => f.put(Quad::rect(win.x, win.y, win.w, win.h, dim)),
         }
         let nw = 340.0f32.min(win.w - 32.0);
         let body = f.lay_out(note, &Style::body(14.0, t.ink), Some(nw - 32.0));
         let nh = 16.0 + 24.0 + 6.0 + body.height + 12.0 + 40.0 + 16.0;
-        let (nx, ny) = match r {
-            Some(r) if beside.is_some() => (beside.unwrap_or(r.right()) + 16.0, r.y - 8.0),
-            Some(r) if r.bottom() + 12.0 + nh < win.bottom() => (r.x, r.bottom() + 12.0),
-            Some(r) if r.y - 12.0 - nh > win.y => (r.x, r.y - 12.0 - nh),
-            Some(r) if r.right() + 12.0 + nw < win.right() => (r.right() + 12.0, r.y),
-            Some(r) => ((r.x - 12.0 - nw).max(win.x + 16.0), r.y),
-            None => (win.x + (win.w - nw) / 2.0, win.y + (win.h - nh) / 2.0),
-        };
-        let nx = nx.clamp(win.x + 16.0, win.right() - nw - 16.0);
-        let ny = ny.clamp(win.y + 16.0, win.bottom() - nh - 16.0);
-        let card = Rect::new(nx, ny, nw, nh);
+        let card = place(win, r, beside, nw, nh, &keep);
         f.block(card);
         f.put(
             Quad::rect(
@@ -344,6 +364,66 @@ pub fn light(
         }
     });
     pressed
+}
+
+/// Where the note card (`nw` × `nh`) goes: beside `hole` (to the right of `beside` when
+/// given, else below, above, right or left), the first place in the window that covers
+/// neither the hole nor `keep`; failing that, wherever covers the least of them.
+fn place(
+    win: Rect,
+    hole: Option<Rect>,
+    beside: Option<f32>,
+    nw: f32,
+    nh: f32,
+    keep: &[Rect],
+) -> Rect {
+    let fit = |x: f32, y: f32| {
+        Rect::new(
+            x.clamp(win.x + 16.0, (win.right() - nw - 16.0).max(win.x + 16.0)),
+            y.clamp(win.y + 16.0, (win.bottom() - nh - 16.0).max(win.y + 16.0)),
+            nw,
+            nh,
+        )
+    };
+    let Some(r) = hole else {
+        return fit(win.x + (win.w - nw) / 2.0, win.y + (win.h - nh) / 2.0);
+    };
+    let mut tries = Vec::new();
+    if let Some(b) = beside {
+        tries.push((b + 16.0, r.y - 8.0));
+    }
+    tries.extend([
+        (r.x, r.bottom() + 12.0),
+        (r.x, r.y - 12.0 - nh),
+        (r.right() + 12.0, r.y),
+        (r.x - 12.0 - nw, r.y),
+        (r.right() + 12.0, r.bottom() - nh),
+        (r.x - 12.0 - nw, r.bottom() - nh),
+        // (the window's corners, last)
+        (win.x, win.bottom()),
+        (win.right(), win.bottom()),
+        (win.x, win.y),
+        (win.right(), win.y),
+    ]);
+    let covered = |c: &Rect| -> f32 {
+        let over = |k: &Rect| {
+            let w = (c.right().min(k.right()) - c.x.max(k.x)).max(0.0);
+            let h = (c.bottom().min(k.bottom()) - c.y.max(k.y)).max(0.0);
+            w * h
+        };
+        over(&r) + keep.iter().map(over).sum::<f32>()
+    };
+    let cards: Vec<Rect> = tries.into_iter().map(|(x, y)| fit(x, y)).collect();
+    cards
+        .iter()
+        .find(|c| covered(c) <= 0.0)
+        .copied()
+        .unwrap_or_else(|| {
+            *cards
+                .iter()
+                .min_by(|a, b| covered(a).total_cmp(&covered(b)))
+                .expect("tries")
+        })
 }
 
 /// Each pass, after everything else: opens what the control is in, then lights it up.
@@ -466,6 +546,26 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
 mod tests {
     use super::*;
     use crate::shell::help::catalogue;
+
+    #[test]
+    fn the_note_card_keeps_off_the_panel_and_an_open_menu() {
+        let win = Rect::new(0.0, 0.0, 1600.0, 900.0);
+        let (nw, nh) = (340.0, 150.0);
+        // a panel tab (top right): its panel below it, the card beside the panel
+        let tab = Rect::new(1330.0, 70.0, 80.0, 36.0);
+        let panel = Rect::new(1250.0, 60.0, 340.0, 820.0);
+        let hole = tab.union(&panel);
+        let c = place(win, Some(hole), None, nw, nh, &[panel]);
+        assert!(!c.overlaps(&panel) && !c.overlaps(&tab), "{c:?}");
+        // the File button (top left) and its menu open under it
+        let file = Rect::new(20.0, 12.0, 60.0, 36.0);
+        let menu = Rect::new(20.0, 54.0, 260.0, 520.0);
+        let c = place(win, Some(file.union(&menu)), None, nw, nh, &[menu]);
+        assert!(!c.overlaps(&menu) && !c.overlaps(&file), "{c:?}");
+        // nothing to keep off: under the control, as before
+        let c = place(win, Some(file), None, nw, nh, &[]);
+        assert!(c.y >= file.bottom() && (c.x - file.x).abs() < 20.0, "{c:?}");
+    }
 
     #[test]
     fn show_me_finds_the_way_to_each_kind_of_place() {

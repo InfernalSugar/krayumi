@@ -1651,3 +1651,72 @@ fn a_big_smudging_stroke_moves_without_freezing_on_the_gpu() {
     let Some(g) = gpu() else { return };
     smudge_hold_and_move(Some(&g));
 }
+
+/// A stroke the GPU can't take part of the way (here: the compositor busy) is the painter's
+/// from there: it shows as it's drawn, not only when the pen lifts, and ends as the painter
+/// paints it alone.
+#[test]
+fn a_stroke_the_gpu_cant_take_still_shows_as_it_is_drawn() {
+    let Some(g) = gpu() else { return };
+    let pt = |i: u32| {
+        (
+            100.0 + i as f32 * 12.0,
+            150.0 + (i as f32 * 0.3).sin() * 30.0,
+        )
+    };
+    let run = |gpu: Option<&Rc<Gpu>>| {
+        let (mut e, s) = engine(gpu);
+        let (x, y) = pt(0);
+        e.down(&s, x, y, 0.7, (0.0, 0.3), 0);
+        for i in 1..20 {
+            let (x, y) = pt(i);
+            e.moved(x, y, 0.7, (0.0, 0.3), i * 4);
+            if i % 4 == 0 {
+                frame(&mut e, &s);
+            }
+        }
+        if let Some(link) = e.gpu_link.clone() {
+            assert!(e.painter.stroke_on_gpu(), "the GPU paints the stroke");
+            // (busy: the GPU can't take these)
+            let _busy = link.comp.borrow_mut();
+            for i in 20..30 {
+                let (x, y) = pt(i);
+                e.moved(x, y, 0.7, (0.0, 0.3), i * 4);
+            }
+            assert!(
+                !e.painter.stroke_on_gpu(),
+                "the painter took the stroke over"
+            );
+        } else {
+            for i in 20..30 {
+                let (x, y) = pt(i);
+                e.moved(x, y, 0.7, (0.0, 0.3), i * 4);
+            }
+        }
+        for i in 30..60 {
+            let (x, y) = pt(i);
+            e.moved(x, y, 0.7, (0.0, 0.3), i * 4);
+            if i % 4 == 0 {
+                frame(&mut e, &s);
+            }
+        }
+        let before_up = tiles(&e);
+        e.up();
+        frame(&mut e, &s);
+        (before_up, tiles(&e))
+    };
+    let (live, gpu_end) = run(Some(&g));
+    let (_, cpu_end) = run(None);
+    assert!(
+        live.len() * 2 >= gpu_end.len() && !live.is_empty(),
+        "the stroke shows before the pen lifts ({} of {} tiles)",
+        live.len(),
+        gpu_end.len()
+    );
+    let (most, over, painted) = apart(&cpu_end, &gpu_end);
+    assert!(painted > 500, "the stroke painted");
+    assert!(
+        over * 1000 <= painted,
+        "{over} of {painted} pixels differ by more than a level (at most {most})"
+    );
+}
