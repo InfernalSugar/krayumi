@@ -14,5 +14,5 @@ id = "review.notes"
 title = "Notes"
 area = "review"
 summary = "A note on a frame: reply, resolve it, jump to its frame or copy a link to it."
-where = ["note:Reply", "note:Resolve", "note:Jump to frame", "note:Copy link", "note:Delete"]
+where = ["note:Reply", "note:Resolve", "note:Jump to frame", "note:Copy link", "note:Delete", "workspace:Review"]
 stub = true

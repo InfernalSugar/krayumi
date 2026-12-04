@@ -39,6 +39,7 @@ title = "Colorize mask"
 area = "colour"
 summary = "Drop colour hints on line art and the mask fills the areas between the lines."
 where = ["window:Colorize mask"]
+show = "canvas/pill"
 stub = true
 
 [[feature]]

@@ -7,4 +7,5 @@ title = "Scenes and cuts"
 area = "scenes"
 summary = "A film's scenes and their cuts, each with its own frames and camera."
 where = ["window:Scenes and cuts"]
+show = "region/strip"
 stub = true

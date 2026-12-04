@@ -43,6 +43,7 @@ mod screens_tests;
 pub mod shape_ui;
 pub mod shift_ui;
 pub mod shortcuts;
+pub mod spotlight;
 pub mod strips;
 pub mod style_ui;
 pub mod together_ui;
@@ -210,6 +211,10 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     if r.strip.h > 0.0 {
         strips::build(f, r.strip, s);
     }
+    // (the regions by name, for Help's Show me)
+    f.name_rect("region/canvas", r.canvas);
+    f.name_rect("region/panel", r.panel);
+    f.name_rect("region/strip", r.strip);
     edges(f, &r, s);
     refs::float_window(f, win, s);
     export_ui::build(f, s);
@@ -219,6 +224,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     dialogs::build(f, win, s);
     bug_ui::window(f, win, s);
     update_ui::card(f, win, s);
+    // Help's Show me: over everything
+    spotlight::build(f, win, s);
     (mark, canvas)
 }
 

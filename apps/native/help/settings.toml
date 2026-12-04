@@ -23,4 +23,5 @@ title = "Pen test"
 area = "settings"
 summary = "Checks the pen's pressure and tilt, and how it feels."
 where = ["window:Pen test"]
+show = "home/pen-test"
 stub = true

@@ -145,6 +145,14 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     let inner = kit::modal_content(win, size);
     let keys = s.settings.keys.clone();
     let mut pick: Option<String> = None;
+    // the card's Show me (where the feature is, lit up)
+    let show = s
+        .help
+        .entry
+        .as_deref()
+        .and_then(|id| catalogue().get(id))
+        .and_then(|x| crate::shell::spotlight::plan(x, s));
+    let mut show_me = false;
     let h = &mut s.help;
     if h.entry.is_none() {
         h.entry = catalogue().features.first().map(|f| f.id.clone());
@@ -253,6 +261,14 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 f.scroll_area("help/card", right.h, content, |f| {
                     card(f, x, cw, &keys, &mut pick);
                 });
+                // Show me, at the card's top right
+                if show.is_some() {
+                    let bw = kit::pill_width(f, "Show me");
+                    let b = Rect::new(right.right() - bw - 16.0, right.y, bw, 40.0);
+                    if kit::pill(f, "help/show-me", b, "Show me", Kind::Primary, true) {
+                        show_me = true;
+                    }
+                }
             });
         },
     );
@@ -262,6 +278,11 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     }
     h.open = open;
     h.was = was;
+    if show_me && let Some(spot) = show {
+        f.close();
+        s.help.was = false;
+        crate::shell::spotlight::start(s, spot);
+    }
 }
 
 /// Section headings in the card.
@@ -283,7 +304,11 @@ fn card_height(f: &mut Frame, x: &Feature, w: f32, keys: &crate::shell::shortcut
     let t = f.theme();
     let body = Style::body(15.0, t.ink);
     let mut hgt = f
-        .lay_out(&x.title, &Style::display(26.0, t.ink).weight(800), Some(w))
+        .lay_out(
+            &x.title,
+            &Style::display(26.0, t.ink).weight(800),
+            Some(w - 140.0),
+        )
         .height
         + 10.0;
     hgt += f.lay_out(&x.summary, &body, Some(w)).height + 10.0;
@@ -340,7 +365,7 @@ fn card(
     para(
         f,
         &x.title,
-        w,
+        w - 140.0,
         0.0,
         &Style::display(26.0, t.ink).weight(800),
     );

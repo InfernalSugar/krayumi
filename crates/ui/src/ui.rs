@@ -174,6 +174,10 @@ pub struct Ui {
     mods: Held,
     keys: Vec<Key>,
     held: Option<Id>,
+    /// where each widget (and each menu item, by its text) was drawn: last pass's, and this
+    /// pass's so far (for Help's Show me and tours)
+    rects: HashMap<Id, Rect>,
+    rects_now: HashMap<Id, Rect>,
     focus: Option<Id>,
     /// Escape took the focus away this pass (a field left without its change)
     escaped: bool,
@@ -219,6 +223,12 @@ impl Default for Ui {
 }
 
 impl Ui {
+    /// Where the widget (or area, or menu item: `<menu>/text/<text>`) called `name` was drawn
+    /// last pass.
+    pub fn rect_of(&self, name: &str) -> Option<Rect> {
+        self.rects.get(&id(name)).copied()
+    }
+
     pub fn new(scale: f32) -> Ui {
         Ui {
             text: Text::new(),
@@ -228,6 +238,8 @@ impl Ui {
             keys: Vec::new(),
             mods: Held::default(),
             held: None,
+            rects: HashMap::new(),
+            rects_now: HashMap::new(),
             focus: None,
             escaped: false,
             editing: Editing::default(),
@@ -412,6 +424,7 @@ impl Ui {
             hovered_any,
             ..
         } = f;
+        self.rects = std::mem::take(&mut self.rects_now);
         if self.spill_check {
             let sc = self.scale;
             for q in &overlay {
@@ -798,6 +811,7 @@ impl Frame<'_> {
 
     /// Hover, press, click and right-click on `rect` for the widget `id` (custom widgets).
     pub fn interact(&mut self, id: Id, rect: Rect) -> Response {
+        self.ui.rects_now.insert(id, rect);
         let p = self.ui.pointer;
         let over = p.inside && rect.contains(p.x, p.y) && self.pointer_free();
         if over && p.pressed {
@@ -1755,6 +1769,22 @@ impl Frame<'_> {
     }
 
     /// Is the menu or pop-up called `name` open?
+    /// Where the widget (or area) called `name` is: drawn this pass so far, else last pass.
+    /// A menu item is `<menu>/text/<its text>`.
+    pub fn rect_of(&self, name: &str) -> Option<Rect> {
+        let k = id(name);
+        self.ui
+            .rects_now
+            .get(&k)
+            .or_else(|| self.ui.rects.get(&k))
+            .copied()
+    }
+
+    /// Names an area (a region of the window) so [`Frame::rect_of`] finds it.
+    pub fn name_rect(&mut self, name: &str, rect: Rect) {
+        self.ui.rects_now.insert(id(name), rect);
+    }
+
     pub fn is_open(&self, name: &str) -> bool {
         self.ui.open.is_some_and(|o| o.id == id(name))
     }
@@ -1871,6 +1901,7 @@ impl Frame<'_> {
         let x = o.x.min(root.right() - w - 8.0).max(root.x + 8.0);
         let y = o.y.min(root.bottom() - h - 8.0).max(root.y + 8.0);
         let rect = Rect::new(x, y, w, h);
+        self.ui.rects_now.insert(id(&format!("{name}/menu")), rect);
         self.blocking.push(rect);
         self.put(
             Quad::rect(rect.x, rect.y + 8.0, w, h, alpha(t.ink, 0.18))
@@ -1920,7 +1951,10 @@ impl Frame<'_> {
                     1.0,
                     hex(0x34343C),
                 )),
-                Item::Entry { .. } => {
+                Item::Entry { text, .. } => {
+                    self.ui
+                        .rects_now
+                        .insert(id(&format!("{name}/text/{text}")), row);
                     let r = self.interact(id(&format!("{name}/item/{i}")), row);
                     if r.hovered {
                         self.put(Quad::rect(row.x, row.y, row.w, row.h, hex(0x2E2E36)).radius(9.0));
@@ -1940,7 +1974,10 @@ impl Frame<'_> {
                         sub_open = -1.0;
                     }
                 }
-                Item::Sub { .. } => {
+                Item::Sub { text, .. } => {
+                    self.ui
+                        .rects_now
+                        .insert(id(&format!("{name}/text/{text}")), row);
                     let r = self.interact(id(&format!("{name}/item/{i}")), row);
                     if r.hovered || r.clicked {
                         sub_open = i as f32;

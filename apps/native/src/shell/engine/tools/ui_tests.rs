@@ -1837,3 +1837,54 @@ fn review_comment_mode_leaves_a_note_where_you_click() {
     sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
     assert!(!sh.s.panel.commenting, "and off");
 }
+
+/// Help's Show me: the File menu opens and its Export… item is lit; the canvas menu opens
+/// for Artboards…; a tool on the rail is lit in place; pressing the control puts it out.
+#[test]
+fn show_me_opens_the_way_and_lights_the_control() {
+    use crate::shell::help::catalogue;
+    use crate::shell::spotlight::{plan, start};
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    // from the Help window's button
+    crate::shell::help_ui::open_here(&mut sh.s);
+    sh.s.help.entry = Some("file.export".into());
+    sh.pass();
+    sh.pass();
+    let b = sh.ui.rect_of("help/show-me").expect("Show me on the card");
+    sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
+    assert!(!sh.s.help.open, "Help steps aside");
+    for _ in 0..3 {
+        sh.pass();
+    }
+    let item = sh
+        .ui
+        .rect_of("header/file/text/Export…")
+        .expect("the File menu opened, Export… in it");
+    assert!(sh.s.spotlight.is_some());
+    sh.save("show-me-export");
+    // the canvas menu, for Artboards…
+    sh.s.spotlight = None;
+    sh.key("Escape", None, false, false);
+    let spot = plan(catalogue().get("artboards").unwrap(), &sh.s).unwrap();
+    start(&mut sh.s, spot);
+    for _ in 0..3 {
+        sh.pass();
+    }
+    assert!(sh.ui.rect_of("canvas/menu/text/Artboards…").is_some());
+    sh.save("show-me-artboards");
+    sh.s.spotlight = None;
+    sh.key("Escape", None, false, false);
+    // a tool: lit where it is; pressing it puts the light out (and picks it)
+    let spot = plan(catalogue().get("tool.gradient").unwrap(), &sh.s).unwrap();
+    start(&mut sh.s, spot);
+    sh.pass();
+    sh.pass();
+    let t = sh.ui.rect_of("tools/Gradient").unwrap();
+    sh.save("show-me-tool");
+    sh.click((t.x + t.w / 2.0, t.y + t.h / 2.0));
+    assert!(sh.s.spotlight.is_none(), "used: done");
+    assert_eq!(sh.s.tool, crate::state::Tool::Gradient);
+    let _ = item;
+}

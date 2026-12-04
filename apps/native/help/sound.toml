@@ -7,4 +7,5 @@ title = "Lip-sync"
 area = "sound"
 summary = "Reads a voice recording and times mouth drawings to it."
 where = ["window:Lip-sync"]
+show = "region/strip"
 stub = true
