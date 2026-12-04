@@ -5,6 +5,11 @@ to reach it and how to use it**, with a small live preview of each one repeating
 covers every tool and feature, from drawing to animation to 3D, and stays complete as
 the app grows.
 
+**The rule (user, 2026-12-04):** every new feature or tool ships, in the same PR, with
+its Help entry (not a stub), its live preview and its practice lesson. The coverage
+tests enforce the entry now, and the preview and practice once H3 and H8 land
+(`CONTRIBUTING.md`).
+
 Three parts, sharing one catalogue:
 
 | Part | What it is | Where |

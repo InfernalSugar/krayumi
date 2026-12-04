@@ -3761,6 +3761,22 @@ mod tests {
         }
         h.save("paint3d");
         assert!(h.s.paint3d.area.is_some());
+        h.s.paint3d.open = false;
+        // Help, on the Brush's card; then searching
+        crate::shell::help_ui::open_here(&mut h.s);
+        for _ in 0..2 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("help");
+        assert!(h.s.help.open);
+        h.s.help.search = "onion".into();
+        h.s.help.entry = Some("anim.onion".into());
+        for _ in 0..2 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("help-search");
     }
 
     /// Every item of the panel's menus (a layer's of each kind, a group's, a colour's, the

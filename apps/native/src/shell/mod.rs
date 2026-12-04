@@ -22,6 +22,7 @@ pub mod fill_ui;
 pub mod film_ui;
 pub mod header;
 pub mod help;
+pub mod help_ui;
 pub mod history_ui;
 pub mod home;
 pub mod kit;

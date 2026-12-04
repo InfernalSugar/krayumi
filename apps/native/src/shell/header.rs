@@ -82,6 +82,7 @@ pub(crate) const REDO: &str = "m15 14 5-5-5-5 M20 9H9a5 5 0 0 0 0 10h3";
 
 const FILE_MENU: &str = "header/file";
 const VIEW_MENU: &str = "header/view";
+const HELP_MENU: &str = "header/help";
 
 /// The File menu: (item, shortcut); an empty item is a separator. Each item is pushed as
 /// [`Action::File`] with its text. The recent files go after Open… (each pushed as
@@ -109,11 +110,16 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     ("Convert colours to sRGB", ""),
     ("Read the colours as the other space", ""),
     ("Settings…", "Ctrl+,"),
-    ("About Krayumi", ""),
     ("", ""),
     ("Start page", ""),
     ("Quit", "Ctrl+Q"),
 ];
+
+/// The Help menu: (item, shortcut); an empty item is a separator. (Guide mode, tours,
+/// practice and What's new join it as they're built: docs/planning/HELP_AND_TOURS.md.)
+pub const HELP_ITEMS: &[(&str, &str)] = &[(HELP, "F1"), (SHORTCUTS, ""), ("", ""), (ABOUT, "")];
+pub const HELP: &str = "Help…";
+pub const SHORTCUTS: &str = "Keyboard shortcuts…";
 
 /// The File menu's items the shell carries out itself (its own windows), not the engine.
 pub const NEW_DIALOG: &str = "New…";
@@ -166,6 +172,7 @@ pub struct HeaderLayout {
     pub mark: Rect,
     pub file: Rect,
     pub view: Rect,
+    pub help: Rect,
     pub tablist: Rect,
     /// in Settings' order (the four the app comes with first, in [`Workspace::ALL`] order)
     pub tabs: [Rect; crate::settings::MAX_WORKSPACES],
@@ -244,6 +251,10 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         if f.take_key("F11", false) {
             s.actions.push(Action::Other(FULL_SCREEN.into()));
         }
+        // F1: Help, on what's being used
+        if f.take_key("F1", false) {
+            crate::shell::help_ui::open_here(s);
+        }
     }
 
     // ---- left: the mark, the title, File and View ----
@@ -281,7 +292,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             None => "Draw together".to_string(),
         };
         let right = 2.0 * (44.0 + 8.0) + w(f, &together) + 32.0 + 8.0 + w(f, "Export") + 36.0;
-        let file_view = w(f, "File") + w(f, "View") + 2.0 * 28.0 + 4.0 + 24.0;
+        let file_view = w(f, "File") + w(f, "View") + w(f, "Help") + 3.0 * 28.0 + 8.0 + 24.0;
         56.0 + file_view + tabs + right + 2.0 * 24.0
     };
     let title_max = (r.w - taken).clamp(120.0, 360.0);
@@ -315,8 +326,16 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         view_text.width + 28.0,
         40.0,
     );
+    let help_text = f.lay_out("Help", &label(t.ink), None);
+    l.help = Rect::new(
+        l.view.right() + 4.0,
+        cy - 20.0,
+        help_text.width + 28.0,
+        40.0,
+    );
     menu_button(f, s, FILE_MENU, l.file, &file_text);
     menu_button(f, s, VIEW_MENU, l.view, &view_text);
+    menu_button(f, s, HELP_MENU, l.help, &help_text);
 
     // ---- right: Undo, Redo, Draw together, Export, and the bug in the corner ----
     let export_text = f.lay_out("Export", &label(t.on_coral), None);
@@ -501,6 +520,24 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         // (the canvas's own menu's items, carried out there: `canvas::view_item`)
         Some(item) => s.header.view_item = Some(item.to_string()),
         None => {}
+    }
+    let picked = f.menu(HELP_MENU, |m| {
+        for (text, hint) in HELP_ITEMS {
+            if text.is_empty() {
+                m.separator();
+            } else {
+                m.item(text, hint);
+            }
+        }
+    });
+    match picked.as_deref() {
+        Some(HELP) => crate::shell::help_ui::open_here(s),
+        Some(SHORTCUTS) => {
+            s.dialogs.settings.open = true;
+            s.dialogs.settings.section = 3;
+        }
+        Some(ABOUT) => s.dialogs.about.open = true,
+        _ => {}
     }
     s.header.layout = l;
     // "Save first?" (New or Open with unsaved changes), over the window

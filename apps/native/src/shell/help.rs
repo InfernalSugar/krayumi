@@ -60,6 +60,10 @@ pub struct Feature {
     /// the interface element Show me points at
     #[serde(default)]
     pub show: Option<String>,
+    /// its practice: a hands-on task the app checks (H8's lessons; required of every new
+    /// feature, CONTRIBUTING.md)
+    #[serde(default)]
+    pub practice: Option<String>,
     #[serde(default)]
     pub related: Vec<String>,
     #[serde(default)]
@@ -388,6 +392,9 @@ pub fn offered() -> BTreeSet<Offer> {
     for (item, _) in header::VIEW_ITEMS {
         offer(&mut set, "view", item, "view");
     }
+    for (item, _) in header::HELP_ITEMS {
+        offer(&mut set, "help", item, "start");
+    }
     for a in shortcuts::ACTIONS {
         offer(&mut set, "key", a.id, "settings");
     }
@@ -424,6 +431,54 @@ pub fn offered() -> BTreeSet<Offer> {
         }
     }
     set
+}
+
+/// Where an offer is, as the Help card's chips say it (the key as the user set it).
+pub fn where_chip(key: &str, keys: &crate::shell::shortcuts::Keymap) -> Option<String> {
+    let (kind, label) = key.split_once(':')?;
+    let label = label.trim();
+    Some(match kind {
+        "tool" => format!("Tool rail › {label}"),
+        "key" => {
+            let k = crate::shell::shortcuts::key_of(keys, label);
+            if k.is_empty() {
+                return None;
+            }
+            let what = crate::shell::shortcuts::action(label).map_or(label, |a| a.label);
+            format!("{k} · {what}")
+        }
+        "file" => format!("File › {label}"),
+        "view" => format!("View › {label}"),
+        "help" => format!("Help › {label}"),
+        "canvas" => format!("Right-click the canvas › More › {label}"),
+        "selection" => format!("Right-click the selection › {label}"),
+        "timeline" => format!("Timeline › right-click a layer › {label}"),
+        "layer" => format!("Layer panel › right-click a layer › {label}"),
+        "group" => format!("Layer panel › right-click a group › {label}"),
+        "colour" => format!("Colour panel › right-click a colour › {label}"),
+        "palette" => format!("Colour panel › palette menu › {label}"),
+        "note" => format!("Review › right-click a note › {label}"),
+        "stage" => format!("Layer panel › a layer's stage › {label}"),
+        "settings" => format!("File › Settings… › {label}"),
+        "panel" => format!("Panel › {label} tab"),
+        "workspace" => format!("Workspace tab › {label}"),
+        // (a window: the way to it is another chip)
+        "window" => return None,
+        _ => label.to_string(),
+    })
+}
+
+/// The chips for an entry's `where`, in its order, each once.
+pub fn where_chips(at: &[String], keys: &crate::shell::shortcuts::Keymap) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for k in at {
+        if let Some(c) = where_chip(k, keys)
+            && !out.contains(&c)
+        {
+            out.push(c);
+        }
+    }
+    out
 }
 
 #[cfg(test)]

@@ -14,7 +14,7 @@ id = "settings.shortcuts"
 title = "Keyboard shortcuts"
 area = "settings"
 summary = "Every key the app uses, and changing them."
-where = ["settings:Keyboard shortcuts"]
+where = ["settings:Keyboard shortcuts", "help:Keyboard shortcuts…"]
 stub = true
 
 [[feature]]
