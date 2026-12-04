@@ -1140,6 +1140,20 @@ pub fn project(
         p.references.insert(r.file.clone(), r.bytes.to_vec());
     }
 
+    // ---- the 3D model painted on (kept as OBJ), and how it's seen ----
+    m.models = s
+        .paint3d
+        .source
+        .iter()
+        .map(|r| ppstudio::ModelFile {
+            name: r.name.clone(),
+            file: r.file.clone(),
+        })
+        .collect();
+    if let Some(r) = &s.paint3d.source {
+        p.models.insert(r.file.clone(), r.bytes.to_vec());
+    }
+
     // ---- the palettes (the native app's default one alone, unchanged, isn't written) ----
     let mut all = s.palettes.clone();
     if all.is_empty() {
@@ -1203,6 +1217,15 @@ pub fn project(
         extra.insert(
             "layerComps".into(),
             crate::shell::engine::comps::to_json(&s.comps, fid),
+        );
+    }
+    // the 3D view
+    if s.paint3d.source.is_none() {
+        extra.remove("paint3d");
+    } else {
+        extra.insert(
+            "paint3d".into(),
+            crate::shell::engine::paint3d::to_json(&s.paint3d),
         );
     }
     // artboards

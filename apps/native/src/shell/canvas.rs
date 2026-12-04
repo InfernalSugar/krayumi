@@ -634,6 +634,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         m.separator();
         m.item("Guides", &hint("Guides", "Grid · Perspective · Rulers ›"));
         m.item(crate::shell::artboards_ui::ITEM, "");
+        m.item(crate::shell::paint3d_ui::ITEM, "");
         // (its choices beside the menu: the kind, and how many copies for radial)
         let tick = |on: bool| if on { "✓" } else { "" };
         let radial: Vec<String> = RADIAL_COPIES
@@ -794,6 +795,7 @@ pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
         }
         "Squint view" => s.look.squint = !s.look.squint,
         crate::shell::artboards_ui::ITEM => s.artboards_ui = true,
+        crate::shell::paint3d_ui::ITEM => s.paint3d.open = true,
         x if x.starts_with(crate::shell::engine::artboards::SHOW) => {
             let i = x[crate::shell::engine::artboards::SHOW.len()..].parse::<usize>();
             let Some(a) = i.ok().and_then(|i| s.artboards.get(i)) else {

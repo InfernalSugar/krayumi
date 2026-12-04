@@ -143,6 +143,11 @@ impl<R: Read + Seek> Opened<R> {
                     return Err(Error::Invalid(format!("reference picture {h}")));
                 }
                 shell.references.insert(h.into(), Vec::new());
+            } else if let Some(h) = name.strip_prefix("models/") {
+                if !audio_name_ok(h) {
+                    return Err(Error::Invalid(format!("3D model {h}")));
+                }
+                shell.models.insert(h.into(), Vec::new());
             } else if let Some(h) = name.strip_prefix("lines/") {
                 if !lines_name_ok(h) {
                     return Err(Error::Invalid(format!("line data {h}")));
@@ -387,6 +392,12 @@ impl Project {
                 self.references.get(name),
                 stored
             );
+        }
+        let mut models: Vec<&String> = self.manifest.models.iter().map(|r| &r.file).collect();
+        models.sort();
+        models.dedup();
+        for name in models {
+            put!(format!("models/{name}"), self.models.get(name), deflate);
         }
         // line data: what's in memory, and what the old file has for drawings still here
         let mut lines: Vec<&String> = self

@@ -2902,3 +2902,151 @@ fn shape_layers_follow_the_canvas_size() {
     let sh = ShapeSpec::parse(&l.props.shape).unwrap();
     assert_eq!(sh.a, (40.0, 40.0));
 }
+
+/// 3D painting: an OBJ with its material's picture opened (the picture a new layer), the
+/// view drawn, the pen on the model painting the canvas where the model shows it (a seam
+/// starting the stroke again), saved and opened with the model and its view, exported as
+/// OBJ + MTL + PNG; a GLB opened too.
+#[test]
+fn a_3d_model_is_painted_through_its_view_kept_and_exported() {
+    use crate::shell::engine::paint3d::{self, raster::Camera};
+    use crate::shell::engine::{Phase, Sample};
+    let d = dir("paint3d");
+    let (mut e, mut s) = engine();
+    // a square facing the view, its picture green
+    std::fs::write(
+        d.join("sq.obj"),
+        "mtllib sq.mtl\nv -1 -1 0\nv 1 -1 0\nv 1 1 0\nv -1 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3 4/4\n",
+    )
+    .unwrap();
+    std::fs::write(d.join("sq.mtl"), "newmtl a\nmap_Kd green.png\n").unwrap();
+    image::save_buffer(
+        d.join("green.png"),
+        &[0, 200, 0, 255].repeat(16),
+        4,
+        4,
+        image::ColorType::Rgba8,
+    )
+    .unwrap();
+    let layers = e.painter.layers().len();
+    paint3d::place(&mut e, &mut s, &d.join("sq.obj"));
+    assert!(s.paint3d.source.is_some(), "{}", s.project.note);
+    assert!(s.paint3d.open);
+    assert_eq!(
+        e.painter.layers().len(),
+        layers + 1,
+        "its picture is a layer"
+    );
+    let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
+    let tex = e.painter.layer_rgba(e.painter.active_layer());
+    assert_eq!(&tex[(h / 2 * w + w / 2) * 4..][..4], &[0, 200, 0, 255]);
+    // the view, square on
+    s.paint3d.cam = Camera {
+        yaw: 0.0,
+        pitch: 0.0,
+        dist: 2.0,
+        light: 0.0,
+    };
+    s.paint3d.size = (200, 200);
+    paint3d::tick(&mut e, &mut s);
+    let sh = s.paint3d.shown.clone().expect("drawn");
+    assert_eq!((sh.w, sh.h), (200, 200));
+    let mid = (sh.uv.len() / 2) + 100;
+    assert!(!sh.uv[mid][0].is_nan(), "the model in the middle");
+    let area = krayumi_ui::ui::Rect::new(1000.0, 100.0, 200.0, 200.0);
+    s.paint3d.area = Some(area);
+    let c = paint3d::canvas_point(&s, area, 1100.0, 200.0).unwrap();
+    assert!((c.0 - w as f32 / 2.0).abs() < w as f32 * 0.02, "{c:?}");
+    assert!(
+        paint3d::canvas_point(&s, area, 1002.0, 102.0).is_none(),
+        "the desk"
+    );
+    assert!(paint3d::press_on(&s, 1100.0, 200.0).is_some());
+    // the pen on the model: red on a new layer, where the model shows it
+    e.apply(&mut s, &Action::NewLayer);
+    let id = e.painter.active_layer();
+    s.tool = crate::state::Tool::Brush;
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    s.paint3d.pen_on = Some(area);
+    let smp = |s: &State, x: f32, y: f32| {
+        let (dx, dy) = crate::shell::refs::doc_point(s, area, x, y);
+        Sample {
+            x: dx,
+            y: dy,
+            pressure: 0.8,
+            tilt: (0.0, 0.0),
+            ms: 0,
+        }
+    };
+    s.paint3d.last = paint3d::canvas_point(&s, area, 1080.0, 200.0);
+    let p = smp(&s, 1080.0, 200.0);
+    paint3d::pointer(&mut e, &mut s, Phase::Down, p, (1080.0, 200.0));
+    for i in 0..=20 {
+        let x = 1080.0 + i as f32 * 2.0;
+        let p = smp(&s, x, 200.0);
+        paint3d::pointer(&mut e, &mut s, Phase::Move, p, (x, 200.0));
+    }
+    // off the model: nothing more
+    let p = smp(&s, 1002.0, 102.0);
+    paint3d::pointer(&mut e, &mut s, Phase::Move, p, (1002.0, 102.0));
+    let p = smp(&s, 1120.0, 200.0);
+    paint3d::pointer(&mut e, &mut s, Phase::Up, p, (1120.0, 200.0));
+    s.paint3d.pen_on = None;
+    e.tick(&mut s, Instant::now());
+    let px = e.painter.layer_rgba(id);
+    let at = |x: usize, y: usize| px[(y * w + x) * 4 + 3];
+    assert!(at(w / 2, h / 2) > 0, "painted in the middle of the canvas");
+    assert_eq!(at(10, 10), 0, "not where the pen went off the model");
+    // a far jump is a seam: the stroke ends and starts again (nothing drawn across it)
+    e.apply(&mut s, &Action::NewLayer);
+    let id = e.painter.active_layer();
+    s.paint3d.pen_on = Some(area);
+    s.paint3d.last = paint3d::canvas_point(&s, area, 1020.0, 120.0);
+    let p = smp(&s, 1020.0, 120.0);
+    paint3d::pointer(&mut e, &mut s, Phase::Down, p, (1020.0, 120.0));
+    let p = smp(&s, 1180.0, 280.0);
+    paint3d::pointer(&mut e, &mut s, Phase::Move, p, (1180.0, 280.0));
+    let p = smp(&s, 1180.0, 280.0);
+    paint3d::pointer(&mut e, &mut s, Phase::Up, p, (1180.0, 280.0));
+    s.paint3d.pen_on = None;
+    e.tick(&mut s, Instant::now());
+    let px = e.painter.layer_rgba(id);
+    let a = paint3d::canvas_point(&s, area, 1020.0, 120.0).unwrap();
+    let b = paint3d::canvas_point(&s, area, 1180.0, 280.0).unwrap();
+    let alpha = |p: (f32, f32)| px[(p.1 as usize * w + p.0 as usize) * 4 + 3];
+    assert!(alpha(a) > 0 && alpha(b) > 0, "both ends painted");
+    assert_eq!(
+        alpha(((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0)),
+        0,
+        "not across the seam"
+    );
+    // saved and opened: the model and how it's seen
+    let out = d.join("model.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    assert_eq!(s2.paint3d.source, s.paint3d.source);
+    assert_eq!(s2.paint3d.cam, s.paint3d.cam);
+    assert!(s2.paint3d.open);
+    // exported: the OBJ reads back, its texture the canvas
+    let obj = d.join("out.obj");
+    paint3d::export(&e2, &s2, &obj).unwrap();
+    let back = paint3d::mesh::parse_obj(&std::fs::read_to_string(&obj).unwrap()).unwrap();
+    assert_eq!(back.triangles(), 2);
+    assert!(
+        std::fs::read_to_string(d.join("out.mtl"))
+            .unwrap()
+            .contains("map_Kd out texture.png")
+    );
+    let png = image::open(d.join("out texture.png")).unwrap();
+    assert_eq!((png.width() as usize, png.height() as usize), (w, h));
+    // removed; a GLB instead
+    e2.apply(&mut s2, &Action::Other(paint3d::REMOVE.into()));
+    assert!(s2.paint3d.source.is_none());
+    std::fs::write(d.join("tri.glb"), paint3d::mesh::tests::triangle_glb()).unwrap();
+    paint3d::place(&mut e2, &mut s2, &d.join("tri.glb"));
+    assert_eq!(s2.paint3d.source.as_ref().unwrap().name, "tri");
+    // a new project has none
+    carry_out(&mut e2, &mut s2, Then::New);
+    assert!(s2.paint3d.source.is_none());
+}

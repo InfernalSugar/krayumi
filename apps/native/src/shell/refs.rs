@@ -123,6 +123,13 @@ pub fn press_on(s: &State, ui: &krayumi_ui::ui::Ui, x: f32, y: f32) -> Option<Pe
 /// picture while a press on it draws (where it is now; where it was at the press should
 /// the viewer have gone), else through the canvas's view of card `cr`.
 pub fn doc_point(s: &State, cr: Rect, x: f32, y: f32) -> (f32, f32) {
+    // (through the 3D view while a press on the model paints: off the model, where it
+    // last was)
+    if let Some(a) = s.paint3d.pen_on {
+        return crate::shell::engine::paint3d::canvas_point(s, a, x, y)
+            .or(s.paint3d.last)
+            .unwrap_or((-1e6, -1e6));
+    }
     let refs = &s.tooling.refs;
     match refs.pen_on.map(|a| refs.pen_area.unwrap_or(a)) {
         Some(a) => a.to_canvas(x, y),

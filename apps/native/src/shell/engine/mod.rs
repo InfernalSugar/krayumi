@@ -36,6 +36,7 @@ pub mod lines_geom;
 pub mod link;
 pub mod lipsync;
 pub mod motion;
+pub mod paint3d;
 pub mod quickshape;
 pub mod saved_sel;
 pub mod shapes;
@@ -220,6 +221,8 @@ pub struct Engine {
     tap: Option<Tap>,
     /// the other tools' state ([`tools`])
     pub tools: tools::Tools,
+    /// the 3D view's model and texture
+    pub paint3d: paint3d::Cache,
     /// layers, drawings, playback ([`frames`])
     pub frames: frames::Frames,
     /// pixels being moved, shown by the GPU ([`Engine::float_begin`])
@@ -357,6 +360,7 @@ impl Engine {
             last_ms: None,
             tap: None,
             tools: tools::Tools::default(),
+            paint3d: Default::default(),
             frames: frames::Frames::default(),
             float: None,
             lifts: 0,
@@ -698,6 +702,7 @@ impl Engine {
         // the reference's "Show drawing": the drawing over the picture, when it changed
         if !self.is_stroking() {
             crate::shell::refs::mirror_tick(self, s);
+            paint3d::tick(self, s);
         }
         // Edit Shape with a slow brush: the handle's latest place, drawn once it's time
         let reshaped = tools::lines_tool::reshape_catch_up(self);

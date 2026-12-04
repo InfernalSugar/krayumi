@@ -11,6 +11,7 @@
 //! | `audio/<hash>.<ext>` | a sound file a scene plays (as imported: WAV, MP3, OGG…) |
 //! | `fonts/<hash>.<ext>` | a font file text layers use (as imported: TTF, OTF, WOFF2) |
 //! | `references/<hash>.<ext>` | a reference picture the user imported to draw from (as imported) |
+//! | `models/<hash>.<ext>` | a 3D model painted on, its texture the canvas (as imported: OBJ, glTF, GLB) |
 //! | `lines/<drawing>` | a drawing's editable strokes (the app's own data, kept as given) |
 //! | `timelapse/<n>.jpg` | the timelapse: a small picture after each change (optional) |
 //!
@@ -549,6 +550,19 @@ pub struct Manifest {
     /// reference pictures the user imported to draw from, in order: `references/<file>`
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<RefFile>,
+    /// 3D models painted on (their texture is the canvas): `models/<file>`
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<ModelFile>,
+}
+
+/// A 3D model kept in the project (as imported: OBJ, glTF, GLB). Its texture coordinates
+/// map onto the canvas; the app's view of it is in `extra`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelFile {
+    /// the model's name as imported (shown to the user)
+    pub name: String,
+    /// the file in the archive: `models/<file>`
+    pub file: String,
 }
 
 /// A reference picture kept in the project (never part of the drawing or its exports).
@@ -590,6 +604,8 @@ pub struct Project {
     pub fonts: HashMap<String, Vec<u8>>,
     /// reference pictures: name (`<hash>.<ext>`) → bytes
     pub references: HashMap<String, Vec<u8>>,
+    /// 3D models: name (`<hash>.<ext>`) → bytes
+    pub models: HashMap<String, Vec<u8>>,
     /// line layers' strokes: drawing name (`D<n>`, a key of `manifest.drawings`) → the
     /// app's data for it (its own versioned binary, kept as given)
     pub lines: HashMap<String, Vec<u8>>,
@@ -605,6 +621,10 @@ pub const FONT_MAX: usize = 64 << 20;
 /// Reference pictures may be this big (each), and a project may keep this many.
 pub const REFERENCE_MAX: usize = 64 << 20;
 pub const REFERENCES_MAX: usize = 200;
+
+/// 3D models may be this big (each), and a project may keep this many.
+pub const MODEL_MAX: usize = 256 << 20;
+pub const MODELS_MAX: usize = 8;
 
 /// A tile's byte count is one a tile can have: RGBA8, RGBA16 or a mask's grey.
 fn tile_size_ok(n: usize) -> bool {
@@ -691,6 +711,7 @@ impl Project {
                 timelapse: Vec::new(),
                 fonts: Vec::new(),
                 references: Vec::new(),
+                models: Vec::new(),
             },
             tiles: HashMap::new(),
             strokes: b"[]".to_vec(),
@@ -699,6 +720,7 @@ impl Project {
             timelapse: Vec::new(),
             fonts: HashMap::new(),
             references: HashMap::new(),
+            models: HashMap::new(),
             lines: HashMap::new(),
             lines_left_out: Default::default(),
         }
@@ -753,6 +775,44 @@ impl Project {
         if !self.manifest.fonts.iter().any(|f| f.family == family) {
             self.manifest.fonts.push(FontFile { family, file });
         }
+        Ok(())
+    }
+
+    /// Keep a 3D model (stored once, by its content) after the others, under the name it
+    /// was imported with. The same model twice is kept once.
+    pub fn put_model(&mut self, name: &str, bytes: &[u8], ext: &str) -> Result<()> {
+        let ext: String = ext
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(5)
+            .collect::<String>()
+            .to_ascii_lowercase();
+        let file = format!(
+            "{}.{}",
+            hash(bytes),
+            if ext.is_empty() { "obj" } else { &ext }
+        );
+        if bytes.len() > MODEL_MAX {
+            return Err(Error::Invalid(format!("3D model {file} is too big")));
+        }
+        if self.manifest.models.iter().any(|r| r.file == file) {
+            return Ok(());
+        }
+        if self.manifest.models.len() >= MODELS_MAX {
+            return Err(Error::Invalid("too many 3D models".into()));
+        }
+        let name: String = name.trim().chars().take(200).collect();
+        self.models
+            .entry(file.clone())
+            .or_insert_with(|| bytes.to_vec());
+        self.manifest.models.push(ModelFile {
+            name: if name.is_empty() {
+                "Model".into()
+            } else {
+                name
+            },
+            file,
+        });
         Ok(())
     }
 
@@ -1039,6 +1099,17 @@ impl Project {
                 return Err(Error::Invalid(format!("reference picture {}", r.file)));
             }
         }
+        if m.models.len() > MODELS_MAX {
+            return Err(Error::Invalid("too many 3D models".into()));
+        }
+        for r in &m.models {
+            if !audio_name_ok(&r.file)
+                || !self.models.contains_key(&r.file)
+                || r.name.chars().count() > 200
+            {
+                return Err(Error::Invalid(format!("3D model {}", r.file)));
+            }
+        }
         for (name, data) in &self.lines {
             if !lines_name_ok(name) || !m.drawings.contains_key(name) || data.len() > LINES_MAX {
                 return Err(Error::Invalid(format!("line data {name}")));
@@ -1274,6 +1345,18 @@ impl Project {
             z.start_file(format!("references/{name}"), stored)?;
             z.write_all(bytes)?;
         }
+        // 3D models (text or binary meshes: compressed)
+        let mut models: Vec<&String> = self.manifest.models.iter().map(|r| &r.file).collect();
+        models.sort();
+        models.dedup();
+        for name in models {
+            let bytes = self
+                .models
+                .get(name)
+                .ok_or_else(|| Error::Invalid(format!("missing 3D model {name}")))?;
+            z.start_file(format!("models/{name}"), deflate)?;
+            z.write_all(bytes)?;
+        }
         // line layers' strokes, for the drawings that are there
         let mut lines: Vec<(&String, &Vec<u8>)> = self
             .lines
@@ -1323,6 +1406,7 @@ impl Project {
         let mut audio = HashMap::new();
         let mut fonts = HashMap::new();
         let mut references = HashMap::new();
+        let mut models = HashMap::new();
         let mut lines = HashMap::new();
         let mut timelapse: BTreeMap<usize, Vec<u8>> = BTreeMap::new();
         for i in 0..z.len() {
@@ -1369,6 +1453,15 @@ impl Project {
                     return Err(Error::Invalid(format!("reference picture {name}")));
                 }
                 references.insert(name, v);
+                continue;
+            }
+            if let Some(name) = f.name()?.strip_prefix("models/").map(str::to_owned) {
+                let mut v = Vec::new();
+                (&mut f).take(MODEL_MAX as u64 + 1).read_to_end(&mut v)?;
+                if v.len() > MODEL_MAX || !audio_name_ok(&name) {
+                    return Err(Error::Invalid(format!("3D model {name}")));
+                }
+                models.insert(name, v);
                 continue;
             }
             if let Some(name) = f.name()?.strip_prefix("lines/").map(str::to_owned) {
@@ -1459,6 +1552,7 @@ impl Project {
             timelapse: pictures,
             fonts,
             references,
+            models,
             lines,
             lines_left_out: Default::default(),
         };
@@ -1981,6 +2075,20 @@ mod tests {
         let file = &back.manifest.references[0].file;
         assert!(file.ends_with(".png"));
         assert_eq!(back.references.get(file).unwrap(), b"\x89PNG cat");
+        // a 3D model, kept once, compressed, back as it was
+        r.put_model("Robot.glb", b"glTF robot", "GLB").unwrap();
+        r.put_model("again", b"glTF robot", "glb").unwrap();
+        assert_eq!(r.manifest.models.len(), 1);
+        let mut buf = std::io::Cursor::new(Vec::new());
+        r.write(&mut buf).unwrap();
+        let back = Project::read(std::io::Cursor::new(buf.into_inner())).unwrap();
+        assert_eq!(back.manifest.models, r.manifest.models);
+        let mf = &back.manifest.models[0].file;
+        assert!(mf.ends_with(".glb"));
+        assert_eq!(back.models.get(mf).unwrap(), b"glTF robot");
+        let mut no_model = r.clone();
+        no_model.models.clear();
+        assert!(no_model.validate().is_err());
         // a picture the file names but doesn't hold
         r.references.clear();
         assert!(r.validate().is_err());

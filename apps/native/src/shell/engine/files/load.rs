@@ -605,6 +605,20 @@ pub fn open_bytes(
             s.tooling.refs.pics.push(p);
         }
     }
+    // the 3D model painted on, and how it's seen
+    s.paint3d = Default::default();
+    if let Some(r) = m.models.first()
+        && let Ok(bytes) = o.entry(&format!("models/{}", r.file), ppstudio::MODEL_MAX)
+    {
+        let (open, cam) = crate::shell::engine::paint3d::from_json(m.extra.get("paint3d"));
+        s.paint3d.source = Some(crate::shell::engine::paint3d::Source {
+            name: r.name.clone(),
+            file: r.file.clone(),
+            bytes: std::sync::Arc::new(bytes),
+        });
+        s.paint3d.open = open;
+        s.paint3d.cam = cam;
+    }
     e.painter.clear_history();
     times.setup_ms = t.elapsed().as_secs_f64() * 1e3;
 
