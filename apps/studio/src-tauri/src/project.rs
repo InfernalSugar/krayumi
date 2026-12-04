@@ -617,6 +617,7 @@ mod tests {
             lines: false,
             fill: None,
             smart: None,
+            copy_of: None,
         }
     }
 

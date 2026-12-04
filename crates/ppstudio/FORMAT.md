@@ -41,7 +41,9 @@ This crate (`krayumi-ppstudio`) reads and writes it.
         "glow": { "on": false, "colour": "#ffed87", "size": 12, "opacity": 0.75 } },
       "text": null,              // optional: a text layer's text (the app's JSON string)
       "lines": true,             // optional (false when left out): a line (vector) layer
-      "fill": null               // optional: a fill layer's fill (the app's JSON string)
+      "fill": null,              // optional: a fill layer's fill (the app's JSON string)
+      "smart": null,             // optional: a smart layer's source {tiles, matrix}
+      "copyOf": null             // optional: a live copy's source layer (its id)
     }
   ],
   "groups": [ { "id": 1, "name": "Character", "visible": true, "opacity": 1.0 } ],

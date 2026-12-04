@@ -1270,6 +1270,25 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         // the active layer keeps its pixels as they are now, so transforms of all of it are
         // drawn from them (not blurred again each time); a smart layer is static (one
         // drawing all cut long), so an animated layer can't be one
+        // a layer above the active one showing its pixels as they are now, following each
+        // change; static (one drawing all cut long), so its source must hold one drawing
+        "Layer: live copy" => {
+            text_commit(e, s);
+            xf_commit(e, s);
+            let i = s.active_layer;
+            let drawings = s.sheet.tracks.get(i).map_or(0, |t| t.drawings().len());
+            if drawings > 1 {
+                s.project.note = "A live copy follows one drawing: this layer has several.".into();
+            } else {
+                let id = e.painter.add_live_copy(e.painter.active_layer());
+                if id == 0 {
+                    s.project.note = "This layer can't have a live copy.".into();
+                } else {
+                    colour::activate(e, s, id);
+                    super::frames::adopt(e, s, id);
+                }
+            }
+        }
         "Layer: make smart" => {
             text_commit(e, s);
             xf_commit(e, s);
@@ -1295,6 +1314,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             if !e.painter.rasterize_text(id)
                 && !e.painter.rasterize_fill(id)
                 && !e.painter.rasterize_smart(id)
+                && !e.painter.unlink_copy(id)
             {
                 e.painter.rasterize_lines(id);
             }

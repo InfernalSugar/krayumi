@@ -35,6 +35,7 @@ fn layer(id: u32, name: &str) -> Layer {
         lines: false,
         fill: None,
         smart: None,
+        copy_of: None,
     }
 }
 

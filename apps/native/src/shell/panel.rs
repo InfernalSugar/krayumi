@@ -2760,10 +2760,13 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             // Convert to pixels)
             if l.text {
                 items.push(("Rasterize".into(), String::new()));
-            } else if l.lines || l.fill || l.smart {
+            } else if l.lines || l.fill || l.smart || l.live_copy {
                 items.push(("Convert to pixels".into(), String::new()));
             } else if !l.adjust {
                 items.push((SMART_ITEM.into(), String::new()));
+            }
+            if !l.adjust {
+                items.push((LIVE_COPY_ITEM.into(), String::new()));
             }
             items.push(("-".into(), String::new()));
             items.push(("New line layer".into(), String::new()));
@@ -2848,6 +2851,9 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
 const FILL_NEW: &str = "New fill layer…";
 const FILL_CHANGE: &str = "Change the fill…";
 
+/// The Layers menu's live copy item.
+const LIVE_COPY_ITEM: &str = "New live copy";
+
 /// The Layers menu's smart layer item.
 const SMART_ITEM: &str = "Make smart layer";
 
@@ -2916,6 +2922,7 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
         }
         COMPS_ITEM => s.comps_ui = true,
         SMART_ITEM => op(s, "Layer: make smart"),
+        LIVE_COPY_ITEM => op(s, "Layer: live copy"),
         "Motion keys…" => {
             s.motion_ui = s.sheet.tracks.get(i).map(|t| t.layer);
         }

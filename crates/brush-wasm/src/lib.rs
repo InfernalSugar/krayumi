@@ -1859,6 +1859,7 @@ fn layer_props(
         lines: false,
         fill: String::new(),
         smart: None,
+        copy_of: 0,
     }
 }
 

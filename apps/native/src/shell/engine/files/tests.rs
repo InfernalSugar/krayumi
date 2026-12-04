@@ -36,6 +36,7 @@ fn layer(id: u32, name: &str) -> Layer {
         lines: false,
         fill: None,
         smart: None,
+        copy_of: None,
     }
 }
 
@@ -2508,4 +2509,88 @@ fn a_smart_layer_stays_sharp_and_is_saved() {
     e2.painter.set_active_layer(id2);
     e2.apply(&mut s2, &Action::Other("Layer: to pixels".into()));
     assert!(e2.painter.smart_of(id2).is_none());
+}
+
+/// A live copy: made from a still layer, following a stroke on it, saved and opened
+/// again still following; Convert to pixels makes it plain.
+#[test]
+fn a_live_copy_follows_its_layer_and_is_saved() {
+    let d = dir("live-copy");
+    let (mut e, mut s) = engine();
+    let i = (0..s.layers.len())
+        .find(|&i| s.sheet.tracks[i].drawings().len() <= 1 && !s.layers[i].adjust)
+        .expect("a still layer");
+    s.active_layer = i;
+    let src = s.sheet.tracks[i].layer;
+    e.painter.set_active_layer(src);
+    e.apply(&mut s, &Action::Other("Layer: live copy".into()));
+    let j = s
+        .layers
+        .iter()
+        .position(|l| l.live_copy)
+        .expect("a live copy");
+    let copy = s.sheet.tracks[j].layer;
+    assert_eq!(s.sheet.tracks[j].kind, 'S');
+    let ink = |e: &Engine, id: u32| {
+        e.painter
+            .layer_rgba(id)
+            .chunks(4)
+            .filter(|p| p[3] > 0)
+            .count()
+    };
+    // a stroke on the source: the copy follows
+    e.painter.set_active_layer(src);
+    s.active_layer = s.sheet.tracks.iter().position(|t| t.layer == src).unwrap();
+    s.tool = crate::state::Tool::Brush;
+    // (the demo's still layer is locked)
+    let k = s.active_layer;
+    s.layers[k].locked = false;
+    crate::shell::engine::frames::sync(&mut e, &mut s);
+    let before = ink(&e, copy);
+    // (in the corner, where nothing is painted yet)
+    let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+    e.down(&s, w - 140.0, h - 20.0, 0.8, (0.0, 0.0), 0);
+    for k in 1..20 {
+        e.moved(w - 140.0 + k as f32 * 6.0, h - 20.0, 0.8, (0.0, 0.0), k * 8);
+    }
+    e.up();
+    e.painter.flush();
+    assert!(ink(&e, copy) > before, "it follows");
+    assert_eq!(ink(&e, copy), ink(&e, src));
+    let out = d.join("copy.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = ppstudio::Project::open(&out).unwrap();
+    assert!(p.manifest.layers.iter().any(|l| l.copy_of.is_some()));
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    let j2 = s2
+        .layers
+        .iter()
+        .position(|l| l.live_copy)
+        .expect("still a live copy");
+    let copy2 = s2.sheet.tracks[j2].layer;
+    let src2 = e2
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == copy2)
+        .unwrap()
+        .props
+        .copy_of;
+    assert_ne!(src2, 0);
+    assert_eq!(ink(&e2, copy2), ink(&e2, src2));
+    // Convert to pixels
+    e2.painter.set_active_layer(copy2);
+    s2.active_layer = j2;
+    e2.apply(&mut s2, &Action::Other("Layer: to pixels".into()));
+    assert_eq!(
+        e2.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == copy2)
+            .unwrap()
+            .props
+            .copy_of,
+        0
+    );
 }

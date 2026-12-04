@@ -549,8 +549,9 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
             .remove(&pl.id)
             .or_else(|| e.frames.graveyard.remove(&pl.id))
             .unwrap_or_else(|| {
-                // (a fill layer is one drawing all cut long)
-                Track::new(pl.id, if pl.props.fill.is_empty() { 'C' } else { 'S' })
+                // (a fill layer or a live copy is one drawing all cut long)
+                let still = !pl.props.fill.is_empty() || pl.props.copy_of != 0;
+                Track::new(pl.id, if still { 'S' } else { 'C' })
             });
         t.opacity = pl.props.opacity;
         layers.push(Layer {
@@ -570,6 +571,7 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
             lines: pl.props.lines,
             fill: !pl.props.fill.is_empty(),
             smart: pl.props.smart.is_some(),
+            live_copy: pl.props.copy_of != 0,
         });
         tracks.push(t);
     }
