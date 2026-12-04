@@ -740,11 +740,7 @@ pub fn effects(px: &mut [u8], dim: Option<f32>, white: Option<f32>) {
 /// This thread runs below the window's (an export takes every core it's given; the window
 /// must still get one at once whenever it has a frame to draw).
 fn lower_priority() {
-    #[cfg(target_os = "linux")]
-    // SAFETY: plain system call; on Linux it changes the calling thread only
-    unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, 0, krayumi_export::BACKGROUND_NICE);
-    }
+    crate::priority::lower_this_thread(krayumi_export::BACKGROUND_NICE);
 }
 
 /// A frame as YUV 4:2:0 for FFmpeg, its row pairs on many threads.

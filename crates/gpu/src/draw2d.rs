@@ -1049,7 +1049,7 @@ impl Renderer2d {
                     fam,
                 ),
                 (
-                    vk::ImageLayout::GENERAL,
+                    frame.rest,
                     vk::AccessFlags::empty(),
                     vk::PipelineStageFlags::BOTTOM_OF_PIPE,
                     frame.peer(fam),

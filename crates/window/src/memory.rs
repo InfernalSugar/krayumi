@@ -6,18 +6,18 @@
 //! stayed held in their arenas (about 70 MiB at 4K, measured). Two arenas hold what's freed
 //! for everyone.
 
-#[cfg(target_env = "gnu")]
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 unsafe extern "C" {
     fn mallopt(param: i32, value: i32) -> i32;
 }
 
 /// glibc's `M_ARENA_MAX`.
-#[cfg(target_env = "gnu")]
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 const M_ARENA_MAX: i32 = -8;
 
 /// Keep the allocator to a couple of arenas (call once, early, before threads start).
 pub fn share_freed_memory() {
-    #[cfg(target_env = "gnu")]
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: mallopt only changes the allocator's settings
     unsafe {
         mallopt(M_ARENA_MAX, 2);

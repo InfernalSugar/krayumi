@@ -57,6 +57,14 @@ pub fn prefers_dark() -> Option<bool> {
     if !system_windows_allowed() {
         return None;
     }
+    #[cfg(windows)]
+    return win::prefers_dark();
+    #[cfg(not(windows))]
+    portal_dark()
+}
+
+#[cfg(not(windows))]
+fn portal_dark() -> Option<bool> {
     let conn = zbus::blocking::Connection::session().ok()?;
     let settings = zbus::blocking::Proxy::new(
         &conn,
@@ -104,11 +112,15 @@ pub fn ask(a: Ask) -> Asked {
         return Asked { rx };
     }
     std::thread::spawn(move || {
+        #[cfg(windows)]
+        let _ = tx.send(win::file_dialog(&a));
+        #[cfg(not(windows))]
         let _ = tx.send(portal(&a));
     });
     Asked { rx }
 }
 
+#[cfg(not(windows))]
 /// The portal's FileChooser (org.freedesktop.portal.FileChooser): OpenFile or SaveFile, then
 /// its Request's Response signal carries the chosen file. None: cancelled, or no portal.
 fn portal(a: &Ask) -> Option<PathBuf> {
@@ -121,6 +133,7 @@ fn portal(a: &Ask) -> Option<PathBuf> {
     }
 }
 
+#[cfg(not(windows))]
 fn portal_call(a: &Ask) -> zbus::Result<Option<PathBuf>> {
     use std::collections::HashMap;
     use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
@@ -191,12 +204,14 @@ fn portal_call(a: &Ask) -> zbus::Result<Option<PathBuf>> {
     Ok(uris.first().and_then(|u| path_from_uri(u)))
 }
 
+#[cfg(not(windows))]
 /// Where the portal puts a Request it makes for `sender` (its unique name, ':' dropped and '.'
 /// as '_') with our `token`.
 fn request_path(sender: &str, token: &str) -> String {
     format!("/org/freedesktop/portal/desktop/request/{sender}/{token}")
 }
 
+#[cfg(not(windows))]
 /// A `file://` URI's path, percent-escapes decoded.
 fn path_from_uri(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
@@ -221,10 +236,107 @@ fn path_from_uri(uri: &str) -> Option<PathBuf> {
     Some(PathBuf::from(std::ffi::OsString::from_vec(out)))
 }
 
+/// Windows: the system's Open and Save dialogs (comdlg32), and its light or dark setting.
+#[cfg(windows)]
+mod win {
+    use super::{Ask, PathBuf};
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
+        OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+    };
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// The Open or Save dialog for `a`; None when cancelled.
+    pub fn file_dialog(a: &Ask) -> Option<PathBuf> {
+        // the filter: "label\0patterns\0" pairs, ended by another \0 ("*.png;*.jpg")
+        let mut filter = String::new();
+        for (label, pats) in &a.filters {
+            filter.push_str(label);
+            filter.push('\0');
+            filter.push_str(&pats.join(";"));
+            filter.push('\0');
+        }
+        if a.filters.is_empty() {
+            filter.push_str("All files\0*.*\0");
+        }
+        filter.push('\0');
+        let filter: Vec<u16> = filter.encode_utf16().collect();
+        let title = wide(&a.title);
+        let mut file = vec![0u16; 4096];
+        if let Some(n) = &a.name {
+            for (i, c) in n.encode_utf16().take(4000).enumerate() {
+                file[i] = c;
+            }
+        }
+        let dir = super::folder().map(|d| wide(&d.to_string_lossy()));
+        // (the default extension: the first pattern's, "*.ppstudio" → "ppstudio")
+        let ext = a
+            .filters
+            .first()
+            .and_then(|f| f.1.first())
+            .and_then(|p| p.strip_prefix("*."))
+            .map(wide);
+        let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+        ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+        ofn.lpstrFilter = filter.as_ptr();
+        ofn.lpstrFile = file.as_mut_ptr();
+        ofn.nMaxFile = file.len() as u32;
+        ofn.lpstrTitle = title.as_ptr();
+        if let Some(d) = &dir {
+            ofn.lpstrInitialDir = d.as_ptr();
+        }
+        if let Some(e) = &ext {
+            ofn.lpstrDefExt = e.as_ptr();
+        }
+        ofn.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
+        // SAFETY: every buffer the struct points at lives until the call returns
+        let ok = unsafe {
+            if a.save {
+                ofn.Flags |= OFN_OVERWRITEPROMPT;
+                GetSaveFileNameW(&mut ofn)
+            } else {
+                ofn.Flags |= OFN_FILEMUSTEXIST;
+                GetOpenFileNameW(&mut ofn)
+            }
+        };
+        if ok == 0 {
+            return None;
+        }
+        let end = file.iter().position(|&c| c == 0).unwrap_or(file.len());
+        Some(PathBuf::from(String::from_utf16_lossy(&file[..end])))
+    }
+
+    /// Whether apps should look dark (Settings › Personalisation › Colours).
+    pub fn prefers_dark() -> Option<bool> {
+        let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+        let name = wide("AppsUseLightTheme");
+        let mut v: u32 = 0;
+        let mut n = 4u32;
+        // SAFETY: reads one DWORD into `v`
+        let r = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&mut v as *mut u32).cast(),
+                &mut n,
+            )
+        };
+        (r == 0).then_some(v == 0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(not(windows))]
     #[test]
     fn uris_become_paths() {
         assert_eq!(
@@ -243,6 +355,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn the_request_path_follows_the_portal_rule() {
         assert_eq!(

@@ -614,10 +614,7 @@ async fn run(
                     && port.put_at.is_some_and(|t| t.elapsed() > Duration::from_millis(300))
                 {
                     port.untrimmed = 0;
-                    // SAFETY: glibc's own call, no arguments that matter
-                    unsafe {
-                        libc::malloc_trim(0);
-                    }
+                    crate::priority::give_back_memory();
                 }
                 if t.waiting() {
                     tokio::task::block_in_place(|| {
@@ -751,10 +748,7 @@ async fn run(
                     was_synced = true;
                     // (joining went through every drawing once: what it used for that goes
                     // back to the system)
-                    // SAFETY: glibc's own call, no arguments that matter
-                    unsafe {
-                        libc::malloc_trim(0);
-                    }
+                    crate::priority::give_back_memory();
                     out.send(In::Synced(snap_frame.take()));
                 }
             }

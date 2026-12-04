@@ -2647,6 +2647,7 @@ dependencies = [
  "toml 0.9.12+spec-1.1.0",
  "unicode-normalization",
  "ureq",
+ "windows-sys 0.61.2",
  "zbus",
  "zip",
 ]
@@ -2765,6 +2766,7 @@ dependencies = [
  "krayumi-gpu",
  "wayland-client",
  "wayland-protocols",
+ "windows-sys 0.61.2",
  "xkbcommon-dl",
 ]
 
