@@ -3801,6 +3801,28 @@ mod tests {
         }
         h.save("help-preview-still");
         assert!(h.ui.rect_of("help/demo-play").is_some(), "▶ to play it");
+        // "where it is" previews, part way through their play
+        h.s.settings.reduce_motion = false;
+        for id in [
+            "file.export",
+            "artboards",
+            "layers.blend",
+            "anim.flip",
+            "start.workspaces",
+            "settings.shortcuts",
+            "file.bug",
+        ] {
+            h.s.help.entry = Some(id.into());
+            h.s.help.way_since = Some((
+                id.into(),
+                std::time::Instant::now() - std::time::Duration::from_millis(2600),
+            ));
+            for _ in 0..2 {
+                let s = &mut h.s;
+                h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+            }
+            h.save(&format!("help-way-{id}"));
+        }
     }
 
     /// Every item of the panel's menus (a layer's of each kind, a group's, a colour's, the

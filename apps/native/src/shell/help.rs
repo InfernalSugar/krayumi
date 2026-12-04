@@ -60,6 +60,10 @@ pub struct Feature {
     /// the interface element Show me points at
     #[serde(default)]
     pub show: Option<String>,
+    /// the way there, step by step, when no menu or tab shows it (the "where it is"
+    /// preview plays it)
+    #[serde(default)]
+    pub way: Vec<String>,
     /// its practice: a hands-on task the app checks (H8's lessons; required of every new
     /// feature, CONTRIBUTING.md)
     #[serde(default)]

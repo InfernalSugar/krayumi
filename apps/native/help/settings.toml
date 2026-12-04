@@ -63,4 +63,5 @@ keywords = [
   "tilt",
   "calibrate",
 ]
+way = ["Start page", "Pen test"]
 show = "home/pen-test"

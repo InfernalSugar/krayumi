@@ -114,6 +114,7 @@ keywords = [
   "auto colour",
   "colorize",
 ]
+way = ["Your line layer", "Fill tool", "Its settings ⚙", "Colorize mask"]
 show = "canvas/pill"
 practice = "Colour three areas of a drawing with colorize hints."
 

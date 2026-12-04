@@ -22,6 +22,8 @@ pub struct HelpUi {
     pub search: String,
     /// the card's live preview
     pub player: crate::shell::demo::Player,
+    /// the card the "where it is" preview plays for, and since when
+    pub way_since: Option<(String, std::time::Instant)>,
 }
 
 impl HelpUi {
@@ -176,6 +178,24 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             })
         });
     let mut replay = false;
+    // no demo: the way there, played (from when the card opened)
+    let way = match (
+        &preview,
+        s.help.entry.as_deref().and_then(|id| catalogue().get(id)),
+    ) {
+        (None, Some(x)) => crate::shell::path_preview::way(x, s).map(|w| {
+            let now = std::time::Instant::now();
+            let since = match &s.help.way_since {
+                Some((id, at)) if *id == x.id => *at,
+                _ => {
+                    s.help.way_since = Some((x.id.clone(), now));
+                    now
+                }
+            };
+            (w, now.duration_since(since).as_secs_f32())
+        }),
+        _ => None,
+    };
     let h = &mut s.help;
     if h.entry.is_none() {
         h.entry = catalogue().features.first().map(|f| f.id.clone());
@@ -281,9 +301,19 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             let cw = right.w - 16.0;
             f.column_in(right, 10.0, |f| {
                 let content = card_height(f, x, cw, &keys)
-                    + preview.as_ref().map_or(0.0, |p| preview_height(f, p, cw));
+                    + preview.as_ref().map_or(0.0, |p| preview_height(f, p, cw))
+                    + way.as_ref().map_or(0.0, |_| WAY_H + 12.0);
                 f.scroll_area("help/card", right.h, content, |f| {
-                    card(f, x, cw, &keys, &mut pick, preview.as_ref(), &mut replay);
+                    card(
+                        f,
+                        x,
+                        cw,
+                        &keys,
+                        &mut pick,
+                        preview.as_ref(),
+                        &mut replay,
+                        way.as_ref().map(|(w, t)| (w, *t, still)),
+                    );
                 });
                 // Show me, at the card's top right
                 if show.is_some() {
@@ -306,7 +336,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         s.help.player.restart();
     }
     // (a preview playing: the next frame soon)
-    if s.help.open && preview.is_some() && !still {
+    if s.help.open && (preview.is_some() || way.is_some()) && !still {
         f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(33));
     }
     if show_me && let Some(spot) = show {
@@ -383,6 +413,9 @@ fn chip_rows(f: &mut Frame, chips: &[String], w: f32) -> f32 {
     }
     rows
 }
+
+/// The "where it is" preview's height in the card.
+const WAY_H: f32 = 210.0;
 
 /// A preview's frame, as the card shows it.
 pub struct Preview {
@@ -461,6 +494,7 @@ fn card(
     pick: &mut Option<String>,
     shown: Option<&Preview>,
     replay: &mut bool,
+    way: Option<(&crate::shell::path_preview::Way, f32, bool)>,
 ) {
     let t = f.theme();
     let body = Style::body(15.0, t.ink);
@@ -474,6 +508,11 @@ fn card(
     para(f, &x.summary, w, 0.0, &body);
     if let Some(p) = shown {
         preview(f, p, w, replay);
+    }
+    if let Some((way, t, still)) = way {
+        let r = f.alloc(w, WAY_H);
+        let pw = w.min(WAY_H * 360.0 / 220.0 * 1.15);
+        crate::shell::path_preview::draw(f, Rect::new(r.x, r.y, pw, WAY_H), way, t, still);
     }
     // where it is
     section(f, "WHERE");

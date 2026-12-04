@@ -23,4 +23,5 @@ keywords = [
   "camera",
   "transition",
 ]
+way = ["Animate workspace", "Timeline", "Scene or Cut tray", "Right-click", "Cut settings…"]
 show = "region/strip"

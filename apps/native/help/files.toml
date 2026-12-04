@@ -269,4 +269,5 @@ keywords = [
   "problem",
   "feedback",
 ]
+way = ["Top right", "The bug button", "Send report"]
 show = "bug/button"

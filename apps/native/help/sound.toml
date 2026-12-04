@@ -22,4 +22,5 @@ keywords = [
   "voice",
   "rhubarb",
 ]
+way = ["Timeline", "The sound's row", "The mouth icon", "Lip-sync"]
 show = "region/strip"

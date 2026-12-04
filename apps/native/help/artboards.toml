@@ -7,4 +7,19 @@ title = "Artboards"
 area = "artboards"
 summary = "Several pictures in one project, each exported as its own PNG."
 where = ["canvas:Artboards…", "window:Artboards"]
-stub = true
+how = [
+  "Right-click the canvas › More › Artboards….",
+  "New artboard: the first is the whole canvas; each next one goes beside the last and the canvas grows to hold it. From the selection makes one from what's selected.",
+  "Name them in place; Show fits the view to one.",
+  "Export each as PNG saves every artboard as its own file.",
+]
+related = [
+  "canvas.size",
+  "file.export",
+]
+keywords = [
+  "artboards",
+  "character sheet",
+  "multiple canvases",
+]
+practice = "Make two artboards and export them."
