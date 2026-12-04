@@ -3801,6 +3801,19 @@ mod tests {
         }
         h.save("help-preview-still");
         assert!(h.ui.rect_of("help/demo-play").is_some(), "▶ to play it");
+        // a card written in full: How it works, How to use it, Good for, Good to know, read
+        // down the card
+        h.s.help.entry = Some("layers.reference".into());
+        for (k, y) in [0.0f32, 700.0, 1400.0].into_iter().enumerate() {
+            for _ in 0..2 {
+                let s = &mut h.s;
+                h.ui.pass(&mut h.r, W, H, |f| {
+                    f.set_value("help/card/scroll", y);
+                    crate::shell::dialogs::build(f, win, s)
+                });
+            }
+            h.save(&format!("help-detail-{k}"));
+        }
         // "where it is" previews, part way through their play
         h.s.settings.reduce_motion = false;
         for id in [
