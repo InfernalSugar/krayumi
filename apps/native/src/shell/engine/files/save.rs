@@ -1205,6 +1205,15 @@ pub fn project(
             crate::shell::engine::comps::to_json(&s.comps, fid),
         );
     }
+    // artboards
+    if s.artboards.is_empty() {
+        extra.remove("artboards");
+    } else {
+        extra.insert(
+            "artboards".into(),
+            crate::shell::engine::artboards::to_json(&s.artboards),
+        );
+    }
     // guide sets kept with the project
     if s.guide_sets.is_empty() {
         extra.remove("guideSets");

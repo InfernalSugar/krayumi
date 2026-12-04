@@ -177,6 +177,7 @@ enum Asking {
     Link,
     /// where a 3 × 3 preview of the tile goes
     TilePreview,
+    Artboards,
     /// where the shape layers' SVG goes
     Svg,
     /// a model sheet whose flat colours make a palette
@@ -572,6 +573,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 || n == ADD_SOUND
                 || n == REF_ADD
                 || n == TILE_PREVIEW
+                || n == ARTBOARDS
                 || n == SVG
                 || n == "Film: make" =>
         {
@@ -812,6 +814,17 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 e.files.dialog = Some((Asking::TilePreview, a));
             }
         }
+        ARTBOARDS => {
+            if e.files.dialog.is_none() && !s.home.shown && !s.artboards.is_empty() {
+                let a = dialog::ask(Ask {
+                    title: "Export each artboard as a PNG (named after it)".into(),
+                    save: true,
+                    name: Some(format!("{}.png", s.project.name)),
+                    filters: vec![("PNG".into(), vec!["*.png".into()])],
+                });
+                e.files.dialog = Some((Asking::Artboards, a));
+            }
+        }
         SVG => {
             if e.files.dialog.is_none() && !s.home.shown {
                 let a = dialog::ask(Ask {
@@ -935,6 +948,9 @@ pub fn save_tile_preview(e: &Engine, path: &Path) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())
 }
+
+/// The artboards card's Export each as PNG…
+pub const ARTBOARDS: &str = "Export each artboard as PNG…";
 
 /// Layers menu (a shape layer's) › Export shapes as SVG…
 pub const SVG: &str = "Export shapes as SVG…";
@@ -1228,6 +1244,8 @@ pub(super) fn replace(e: &mut Engine, s: &mut State, painter: Painter) {
     s.moving = None;
     s.playing = false;
     s.tooling = fresh_tooling(&s.tooling);
+    // (an opened project brings its own)
+    s.artboards.clear();
     s.doc_id = s.doc_id.wrapping_add(1);
 }
 
@@ -1938,6 +1956,16 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 s.project.note = match std::fs::write(&p, super::shapes::svg(e)) {
                     Ok(()) => format!("Saved {}", p.display()),
                     Err(err) => format!("Couldn’t save the SVG: {err}"),
+                };
+            }
+            (Asking::Artboards, Some(p)) => {
+                s.project.note = match super::artboards::export(e, s, &p) {
+                    Ok(n) => format!(
+                        "Saved {n} artboard{} beside {}",
+                        if n == 1 { "" } else { "s" },
+                        p.display()
+                    ),
+                    Err(err) => format!("Couldn’t save the artboards: {err}"),
                 };
             }
             (Asking::TilePreview, Some(p)) => {

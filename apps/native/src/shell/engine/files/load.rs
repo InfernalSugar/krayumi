@@ -422,6 +422,8 @@ pub fn open_bytes(
         painter_of.get(&f).copied()
     });
     s.comp_on = None;
+    // artboards
+    s.artboards = crate::shell::engine::artboards::from_json(m.extra.get("artboards"));
     // guide sets kept with the project
     s.guide_sets = crate::shell::engine::guide_sets::from_json(m.extra.get("guideSets"));
     // selections kept with the project

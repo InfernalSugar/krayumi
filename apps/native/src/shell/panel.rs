@@ -3706,6 +3706,25 @@ mod tests {
         }
         h.save("refine-edge");
         assert!(h.s.dialogs.refine.open);
+        h.s.artboards_ui = true;
+        for (i, n) in ["Front", "Side", "Back"].iter().enumerate() {
+            h.s.artboards
+                .push(crate::shell::engine::artboards::Artboard {
+                    name: (*n).into(),
+                    x: i as i32 * 600,
+                    y: 0,
+                    w: 536,
+                    h: 800,
+                });
+        }
+        for _ in 0..2 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| {
+                crate::shell::artboards_ui::build(f, Rect::new(0.0, 0.0, W, H), s)
+            });
+        }
+        h.save("artboards");
+        assert!(h.s.artboards_ui);
     }
 
     /// Settings › Pen and canvas draws (with the touch screen's settings).

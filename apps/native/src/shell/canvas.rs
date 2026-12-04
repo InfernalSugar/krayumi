@@ -593,6 +593,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     }
     // the open cut's camera, then the tools' overlays, the selection's menu (instead of this
     // one inside it), their keys
+    crate::shell::artboards_ui::outlines(f, card, card.inset(12.0), s);
     crate::shell::scenes_ui::overlay(f, card, card.inset(12.0), s);
     crate::shell::engine::tools::overlay::draw(f, card, s);
     drop_card(f, card, s);
@@ -632,6 +633,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         crate::shell::engine::tools::overlay::load_menu(m, &kept);
         m.separator();
         m.item("Guides", &hint("Guides", "Grid · Perspective · Rulers ›"));
+        m.item(crate::shell::artboards_ui::ITEM, "");
         // (its choices beside the menu: the kind, and how many copies for radial)
         let tick = |on: bool| if on { "✓" } else { "" };
         let radial: Vec<String> = RADIAL_COPIES
@@ -791,6 +793,15 @@ pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
             }
         }
         "Squint view" => s.look.squint = !s.look.squint,
+        crate::shell::artboards_ui::ITEM => s.artboards_ui = true,
+        x if x.starts_with(crate::shell::engine::artboards::SHOW) => {
+            let i = x[crate::shell::engine::artboards::SHOW.len()..].parse::<usize>();
+            let Some(a) = i.ok().and_then(|i| s.artboards.get(i)) else {
+                return true;
+            };
+            let (x, y, w, h) = (a.x as f32, a.y as f32, a.w as f32, a.h as f32);
+            s.view.show_part(card, x, y, w, h);
+        }
         "Zoom in" | "Zoom out" => {
             let k = if item == "Zoom in" { 1.25 } else { 0.8 };
             if s.settings.smooth_zoom {

@@ -574,6 +574,34 @@ fn add(e: &mut Engine, s: &mut State, sh: &ShapeSpec) -> u32 {
     id
 }
 
+/// The shape after the canvas changed as `p` plans: it stays on the drawing (stretched
+/// with it when the drawing is).
+pub fn moved(sh: &ShapeSpec, p: &super::canvas_size::Plan) -> ShapeSpec {
+    let (kx, ky) = p.stretch();
+    let (kx, ky) = (kx as f32, ky as f32);
+    let at = |q: Pt| (q.0 * kx + p.dx as f32, q.1 * ky + p.dy as f32);
+    let mut out = sh.clone();
+    out.a = at(sh.a);
+    out.b = at(sh.b);
+    for an in &mut out.path {
+        an.p = at(an.p);
+        an.hin = at(an.hin);
+        an.hout = at(an.hout);
+    }
+    let k = (kx * ky).sqrt();
+    out.width = (sh.width * k).clamp(0.5, 400.0);
+    out.radius *= k;
+    out
+}
+
+/// Shape layer `id` drawn again as `sh` (one undo step). False if nothing changed.
+pub fn redraw(e: &mut Engine, id: u32, sh: &ShapeSpec) -> bool {
+    let (x, y, w, h, rgba) =
+        sh.pixels(e.painter.width(), e.painter.height())
+            .unwrap_or((0, 0, 0, 0, Vec::new()));
+    e.painter.shape_preview(id, &sh.spec(), x, y, w, h, &rgba) && e.painter.shape_commit()
+}
+
 /// The shape layers that show, bottom first, as one SVG the canvas's size.
 pub fn svg(e: &Engine) -> String {
     let (w, h) = (e.painter.width(), e.painter.height());

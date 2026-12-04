@@ -2829,3 +2829,76 @@ fn a_pen_path_becomes_a_shape_layer() {
     assert!(svg(&e2).contains(r#"<path d="M40 140 C"#));
     assert!(e2.painter.undo(), "one step");
 }
+
+/// Artboards: the first is the whole canvas, the next goes beside it (the canvas grows, one
+/// undo step), kept with the project, following the drawing when the canvas changes, each
+/// exported as its own PNG.
+#[test]
+fn artboards_grow_the_canvas_are_kept_and_exported() {
+    use crate::shell::engine::artboards::{ADD, Artboard, GAP, file_for};
+    let d = dir("artboards");
+    let (mut e, mut s) = engine();
+    let (w, h) = (e.painter.width(), e.painter.height());
+    e.apply(&mut s, &Action::Other(ADD.into()));
+    assert_eq!(
+        s.artboards,
+        vec![Artboard {
+            name: "Artboard 1".into(),
+            x: 0,
+            y: 0,
+            w,
+            h
+        }]
+    );
+    e.apply(&mut s, &Action::Other(ADD.into()));
+    assert_eq!(s.artboards.len(), 2);
+    assert_eq!(s.artboards[1].x, w as i32 + GAP);
+    assert_eq!(e.painter.width(), 2 * w + GAP as u32, "the canvas grew");
+    assert_eq!(e.painter.height(), h);
+    // saved and opened
+    let out = d.join("sheet.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    assert_eq!(s2.artboards, s.artboards);
+    // exported: one PNG each, its size
+    let png = d.join("Sheet.png");
+    e2.apply(&mut s2, &Action::Other(super::ARTBOARDS.into()));
+    let n = super::super::artboards::export(&e2, &s2, &png).unwrap();
+    assert_eq!(n, 2);
+    let one = image::open(file_for(&png, "Artboard 2")).unwrap();
+    assert_eq!((one.width(), one.height()), (w, h));
+    // a new project has none
+    carry_out(&mut e2, &mut s2, Then::New);
+    assert!(s2.artboards.is_empty());
+}
+
+/// Canvas size moves shape layers with the drawing (drawn again, still editable).
+#[test]
+fn shape_layers_follow_the_canvas_size() {
+    use crate::shell::engine::canvas_size::{Plan, apply};
+    use crate::shell::engine::shapes::{ShapeSpec, make};
+    let (mut e, mut s) = engine();
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    let id = make(&mut e, &mut s, 1, (40.0, 40.0), (120.0, 100.0));
+    assert_ne!(id, 0);
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let plan = Plan {
+        from: (w, h),
+        to: (w + 100, h + 50),
+        scale: false,
+        dx: 100,
+        dy: 50,
+    };
+    apply(&mut e, &mut s, &plan).unwrap();
+    let l = e.painter.layers().iter().find(|l| l.id == id).unwrap();
+    let sh = ShapeSpec::parse(&l.props.shape).unwrap();
+    assert_eq!((sh.a, sh.b), ((140.0, 90.0), (220.0, 150.0)));
+    let cw = e.painter.width() as usize;
+    let rgba = e.painter.layer_rgba(id);
+    assert_eq!(rgba[(120 * cw + 180) * 4 + 3], 255, "drawn where it went");
+    assert!(e.painter.undo(), "one step");
+    let l = e.painter.layers().iter().find(|l| l.id == id).unwrap();
+    let sh = ShapeSpec::parse(&l.props.shape).unwrap();
+    assert_eq!(sh.a, (40.0, 40.0));
+}

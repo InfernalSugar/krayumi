@@ -73,6 +73,24 @@ impl View {
         self.fitted = true;
     }
 
+    /// The part (`x`, `y`, `w`, `h`, document px) fitted to `card`, upright and unflipped.
+    pub fn show_part(&mut self, card: Rect, x: f32, y: f32, w: f32, h: f32) {
+        self.glide = None;
+        let fw = (card.w - 2.0 * FIT_MARGIN).max(1.0);
+        let fh = (card.h - 2.0 * FIT_MARGIN).max(1.0);
+        self.zoom = (fw / w.max(1.0))
+            .min(fh / h.max(1.0))
+            .clamp(ZOOM_MIN, ZOOM_MAX);
+        self.angle = 0.0;
+        self.flip = false;
+        let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+        self.pan = (
+            -(cx - self.doc_w as f32 / 2.0) * self.zoom,
+            -(cy - self.doc_h as f32 / 2.0) * self.zoom,
+        );
+        self.fitted = false;
+    }
+
     /// Keeps a fitted view fitted when the card changes size.
     pub fn follow(&mut self, card: Rect) {
         self.fit = self.fit_zoom(card);
@@ -379,6 +397,20 @@ mod tests {
         v.rotate_about(CARD, at, 1.1);
         assert!(near(v.to_doc(CARD, at.0, at.1), before));
         assert!(!v.fitted);
+    }
+
+    #[test]
+    fn a_part_shown_fills_the_card_centred() {
+        let card = Rect::new(0.0, 0.0, 1048.0, 548.0);
+        let mut v = View {
+            doc_w: 2000,
+            doc_h: 1000,
+            ..Default::default()
+        };
+        v.show_part(card, 1000.0, 0.0, 500.0, 250.0);
+        assert!((v.zoom - 2.0).abs() < 1e-4);
+        let (sx, sy) = v.to_screen(card, 1250.0, 125.0);
+        assert!((sx - 524.0).abs() < 0.01 && (sy - 274.0).abs() < 0.01);
     }
 
     #[test]
