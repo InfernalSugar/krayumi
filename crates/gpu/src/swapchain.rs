@@ -55,7 +55,9 @@ impl Swapchain {
         .ctx("vkGetPhysicalDeviceSurfaceSupportKHR")?;
         if !ok {
             unsafe { surface_fns.destroy_surface(surface, None) };
-            return Err(Error::Missing("presenting to the window from the GPU's queue"));
+            return Err(Error::Missing(
+                "presenting to the window from the GPU's queue",
+            ));
         }
         let swap_fns = khr::swapchain::Device::new(&gpu.instance, &gpu.device);
         let fence = unsafe {
@@ -111,8 +113,7 @@ impl Swapchain {
         } else {
             vk::Extent2D {
                 width: width.clamp(caps.min_image_extent.width, caps.max_image_extent.width),
-                height: height
-                    .clamp(caps.min_image_extent.height, caps.max_image_extent.height),
+                height: height.clamp(caps.min_image_extent.height, caps.max_image_extent.height),
             }
         };
         if extent.width == 0 || extent.height == 0 {
@@ -142,8 +143,8 @@ impl Swapchain {
             .present_mode(self.mode)
             .clipped(true)
             .old_swapchain(old);
-        let swapchain = unsafe { self.swap_fns.create_swapchain(&sci, None) }
-            .ctx("vkCreateSwapchainKHR")?;
+        let swapchain =
+            unsafe { self.swap_fns.create_swapchain(&sci, None) }.ctx("vkCreateSwapchainKHR")?;
         // (the old images go with the old swapchain: not freed by us)
         self.images.clear();
         if old != vk::SwapchainKHR::null() {
@@ -218,7 +219,6 @@ impl Swapchain {
             Err(e) => Err(Error::Vk("vkQueuePresentKHR", e)),
         }
     }
-
 }
 
 impl Drop for Swapchain {

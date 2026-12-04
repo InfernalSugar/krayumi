@@ -201,7 +201,13 @@ pub struct Window {
 }
 
 const CLASS: &[u16] = &[
-    b'K' as u16, b'r' as u16, b'a' as u16, b'y' as u16, b'u' as u16, b'm' as u16, b'i' as u16,
+    b'K' as u16,
+    b'r' as u16,
+    b'a' as u16,
+    b'y' as u16,
+    b'u' as u16,
+    b'm' as u16,
+    b'i' as u16,
     0,
 ];
 
@@ -297,16 +303,27 @@ impl Window {
                 SWP_NOMOVE | SWP_NOZORDER,
             );
             DragAcceptFiles(hwnd, 1);
-            ShowWindow(hwnd, if opts.maximized { SW_SHOWMAXIMIZED } else { SW_SHOW });
+            ShowWindow(
+                hwnd,
+                if opts.maximized {
+                    SW_SHOWMAXIMIZED
+                } else {
+                    SW_SHOW
+                },
+            );
             let mut cr = RECT::default();
             GetClientRect(hwnd, &mut cr);
-            st.size = ((cr.right - cr.left).max(1) as u32, (cr.bottom - cr.top).max(1) as u32);
+            st.size = (
+                (cr.right - cr.left).max(1) as u32,
+                (cr.bottom - cr.top).max(1) as u32,
+            );
             let ev = CreateEventW(std::ptr::null(), 0, 0, std::ptr::null());
             if ev.is_null() {
                 DestroyWindow(hwnd);
                 return Err(last_error("CreateEventW"));
             }
-            let swap = Swapchain::new(gpu, hinstance as isize, hwnd as isize, st.size.0, st.size.1)?;
+            let swap =
+                Swapchain::new(gpu, hinstance as isize, hwnd as isize, st.size.0, st.size.1)?;
             let swap_size = (swap.width, swap.height);
             let mut w = Window {
                 hwnd,
@@ -604,8 +621,7 @@ impl Window {
 
     pub fn take_presented(&mut self) -> Vec<Presented> {
         let now = clock::now_ns();
-        let (due, later): (Vec<_>, Vec<_>) =
-            self.presented.drain(..).partition(|p| p.at_ns <= now);
+        let (due, later): (Vec<_>, Vec<_>) = self.presented.drain(..).partition(|p| p.at_ns <= now);
         self.presented = later;
         due
     }
@@ -691,8 +707,9 @@ impl Window {
             swap.resize(gpu, size.0, size.1)?;
         }
         let swap = self.swap.as_mut().unwrap();
-        swap.acquire(gpu)?
-            .ok_or(Error::Missing("a swapchain image (the window keeps changing size)"))
+        swap.acquire(gpu)?.ok_or(Error::Missing(
+            "a swapchain image (the window keeps changing size)",
+        ))
     }
 
     /// The clock presentation times are on (Windows: the performance counter).
@@ -776,7 +793,10 @@ fn mods_now() -> Mods {
 }
 
 fn lparam_xy(l: LPARAM) -> (i32, i32) {
-    ((l & 0xffff) as i16 as i32, ((l >> 16) & 0xffff) as i16 as i32)
+    (
+        (l & 0xffff) as i16 as i32,
+        ((l >> 16) & 0xffff) as i16 as i32,
+    )
 }
 
 /// A key as xkb names it (the app's shortcuts and text fields know those names), and its
@@ -875,7 +895,14 @@ fn key_text(vk: u32, scan: u32) -> Option<String> {
         if keys[VK_CONTROL as usize] & 0x80 != 0 && keys[VK_MENU as usize] & 0x80 == 0 {
             return None;
         }
-        ToUnicode(vk, scan, keys.as_ptr(), buf.as_mut_ptr(), buf.len() as i32, 4)
+        ToUnicode(
+            vk,
+            scan,
+            keys.as_ptr(),
+            buf.as_mut_ptr(),
+            buf.len() as i32,
+            4,
+        )
     };
     if n <= 0 {
         return None;
@@ -958,7 +985,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
                         dwHoverTime: 0,
                     };
                     TrackMouseEvent(&mut t);
-                    st.input.push(InputEvent::Pointer(PointerEvent::Enter { x, y }));
+                    st.input
+                        .push(InputEvent::Pointer(PointerEvent::Enter { x, y }));
                 }
                 st.input.push(InputEvent::Pointer(PointerEvent::Move {
                     x,
@@ -983,7 +1011,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
                     WM_MBUTTONUP => (0x112, false),
                     // (XBUTTON1 back = BTN_SIDE, XBUTTON2 forward = BTN_EXTRA)
                     _ => (
-                        if (w >> 16) & 0xffff == 1 { 0x113 } else { 0x114 },
+                        if (w >> 16) & 0xffff == 1 {
+                            0x113
+                        } else {
+                            0x114
+                        },
                         msg == WM_XBUTTONDOWN,
                     ),
                 };
@@ -1034,8 +1066,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
                 }));
                 0
             }
-            WM_POINTERUPDATE | WM_POINTERDOWN | WM_POINTERUP | WM_POINTERENTER
-            | WM_POINTERLEAVE | WM_POINTERCAPTURECHANGED => {
+            WM_POINTERUPDATE
+            | WM_POINTERDOWN
+            | WM_POINTERUP
+            | WM_POINTERENTER
+            | WM_POINTERLEAVE
+            | WM_POINTERCAPTURECHANGED => {
                 if pointer(hwnd, st, msg, w, k) {
                     0
                 } else {
@@ -1133,7 +1169,11 @@ unsafe fn pointer(hwnd: HWND, st: &mut State, msg: u32, w: WPARAM, k: f64) -> bo
             let in_range = flags & POINTER_FLAG_INRANGE != 0 && msg != WM_POINTERLEAVE;
             let (was_touching, was_near) = st.pens.get(&id).copied().unwrap_or((false, false));
             let eraser = info.penFlags & (PEN_FLAG_ERASER | PEN_FLAG_INVERTED) != 0;
-            let tool = if eraser { PenTool::Eraser } else { PenTool::Pen };
+            let tool = if eraser {
+                PenTool::Eraser
+            } else {
+                PenTool::Pen
+            };
             let mut buttons = 0;
             if info.penFlags & PEN_FLAG_BARREL != 0 {
                 buttons |= 1;

@@ -71,6 +71,8 @@ windows-sys = { version = "0.61", features = [
 [build-dependencies]
 # (the brush library: its manifest, read at build time)
 serde_json = "1"
+# (Windows: the app's icon and version in the .exe)
+winresource = "0.1"
 
 [dev-dependencies]
 # (the export checks build an engine from the measuring fixtures)
