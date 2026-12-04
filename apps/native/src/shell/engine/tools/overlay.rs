@@ -1343,7 +1343,7 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let smudge = s.tool == Tool::Smudge;
     let h = match s.tool {
         Tool::Smudge => 130.0,
-        Tool::Pen => 320.0,
+        Tool::Pen => 362.0,
         Tool::Gradient => 210.0,
         Tool::Lasso => 290.0,
         Tool::Lines => 300.0,
@@ -1512,6 +1512,7 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             for (name, label, act) in [
                 ("pen-stroke", "Stroke with the brush", "Pen: stroke"),
                 ("pen-fill", "Fill", "Pen: fill"),
+                ("pen-select", "Make a selection", "Pen: select"),
                 ("pen-back", "Take back a point", "Pen: back"),
                 ("pen-clear", "Clear", "Pen: clear"),
             ] {
@@ -1925,6 +1926,32 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             }
             if let Some(i) = drop {
                 tl.guides.assistants.remove(i);
+            }
+            // guide sets: these guides kept under a name, put back with a click
+            let mut act: Option<String> = None;
+            f.row(34.0, |f| {
+                if f.button("canvas/guides/save-set", "Save as a set", Kind::Secondary)
+                    .clicked
+                {
+                    act = Some(crate::shell::engine::guide_sets::SAVE.into());
+                }
+            });
+            for (i, g) in s.guide_sets.iter().enumerate() {
+                f.row(34.0, |f| {
+                    if f.button(&format!("canvas/guides/set-{i}"), &g.name, Kind::Secondary)
+                        .clicked
+                    {
+                        act = Some(format!("{}{i}", crate::shell::engine::guide_sets::LOAD));
+                    }
+                    if f.button(&format!("canvas/guides/set-del-{i}"), "✕", Kind::Ghost)
+                        .clicked
+                    {
+                        act = Some(format!("{}{i}", crate::shell::engine::guide_sets::DELETE));
+                    }
+                });
+            }
+            if let Some(a) = act {
+                s.actions.push(Action::Other(a));
             }
             // moving them; drawing assist on this layer
             let mut mv = tl.move_guides;

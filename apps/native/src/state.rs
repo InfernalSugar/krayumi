@@ -270,6 +270,8 @@ pub struct State {
     pub comps: Vec<crate::shell::engine::comps::Comp>,
     pub comp_on: Option<usize>,
     pub comps_ui: bool,
+    /// guide sets kept with the project (`engine::guide_sets`)
+    pub guide_sets: Vec<crate::shell::engine::guide_sets::GuideSet>,
     /// selections kept with the project (`engine::saved_sel`)
     pub selections: Vec<crate::shell::engine::saved_sel::SavedSel>,
     /// the ease new keys get
@@ -525,6 +527,7 @@ impl State {
             comp_on: None,
             comps_ui: false,
             selections: Vec::new(),
+            guide_sets: Vec::new(),
             actions_rec: None,
             actions_ui: false,
             motion_ease: "inout".into(),

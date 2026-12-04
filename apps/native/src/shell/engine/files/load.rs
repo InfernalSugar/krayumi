@@ -422,6 +422,8 @@ pub fn open_bytes(
         painter_of.get(&f).copied()
     });
     s.comp_on = None;
+    // guide sets kept with the project
+    s.guide_sets = crate::shell::engine::guide_sets::from_json(m.extra.get("guideSets"));
     // selections kept with the project
     s.selections = crate::shell::engine::saved_sel::from_json(m.extra.get("selections"));
     // keyframes, by the painter's ids
