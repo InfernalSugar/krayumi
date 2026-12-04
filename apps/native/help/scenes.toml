@@ -5,12 +5,33 @@
 id = "scenes.cuts"
 title = "Scenes and cuts"
 area = "scenes"
-summary = "A film's scenes and their cuts, each with its own frames and camera."
-where = ["window:Scenes and cuts"]
+summary = "A film is made of scenes, and each scene of cuts (shots). Each cut has its own frames, length and camera, and the scene plays its cuts in order, with transitions between them."
+where = [
+  "window:Scenes and cuts",
+]
+about = [
+  "Longer animations are split into scenes, and each scene into cuts: one continuous shot each. In Krayumi each cut has its own frames, layers' timing and camera, so you work on one shot at a time, and the scene plays the cuts one after another.",
+  "Each cut's settings hold its name and length, its camera (the frame's shape, 16:9, 4:3, 1:1, 2.39:1 or 9:16, its zoom and safe areas) and the transition into the next cut: a plain cut, a dissolve (an eased half-second blend) or a white flash.",
+]
 how = [
-  "In the Animate workspace, the timeline's Scene and Cut trays list them; right-click one for its menu.",
-  "Cut settings…: its name, length, the transition into the next cut and its camera (shape, zoom, safe areas).",
-  "Each cut has its own frames; the scene plays them in order.",
+  "In the Animate workspace, use the Scene and Cut trays on the timeline to see and switch between them.",
+  "Right-click a scene or cut for its menu, including Cut settings….",
+  "In Cut settings…, set the name, length, transition and camera.",
+  "Play the scene to see the cuts in order.",
+]
+uses = [
+  "Short films and animated sequences with several shots.",
+  "Storyboards and animatics broken into shots.",
+]
+notes = []
+tips = []
+show = "region/strip"
+way = [
+  "Animate workspace",
+  "Timeline",
+  "Scene or Cut tray",
+  "Right-click",
+  "Cut settings…",
 ]
 related = [
   "anim.timeline",
@@ -23,5 +44,3 @@ keywords = [
   "camera",
   "transition",
 ]
-way = ["Animate workspace", "Timeline", "Scene or Cut tray", "Right-click", "Cut settings…"]
-show = "region/strip"

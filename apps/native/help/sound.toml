@@ -5,12 +5,38 @@
 id = "sound.lipsync"
 title = "Lip-sync"
 area = "sound"
-summary = "Reads a voice recording and times mouth drawings to it."
-where = ["window:Lip-sync"]
+summary = "Lip-sync listens to a voice recording and times mouth drawings to it for you."
+where = [
+  "window:Lip-sync",
+]
+about = [
+  "Timing mouths to dialogue by hand takes a long time. Lip-sync does it automatically. You draw a mouth chart, a drawing for each standard mouth shape (A to H, plus X for rest) on a cel layer, then add the voice recording. Krayumi analyses the speech (with Rhubarb lip-sync) and places the right mouth drawing on each frame.",
+  "In English it recognises the words, which gives better timing; Another language works from the sounds only. You can also type what's said to help it. The timing (on ones, twos or threes) and how far ahead of the sound the mouths change (animators lead the sound slightly) can be set. It can lengthen the cut to fit the whole line.",
+]
 how = [
-  "Add a voice recording: right-click the timeline's ruler › Add sound here….",
-  "Draw a mouth for each shape (A–H, X) on a cel layer.",
-  "Click the mouth icon by the sound: pick the layer and its mouth chart, the language and timing, then Lip-sync. The mouths are timed to the voice for you.",
+  "Add the voice recording: right-click the timeline's ruler › Add sound here….",
+  "On a cel layer, draw a mouth for each shape A to H and X, one drawing each (the chart).",
+  "Click the mouth icon by the sound to open Lip-sync.",
+  "Pick the mouth layer and its chart, English or another language, the timing, and type the line if you like.",
+  "Click Lip-sync. The mouths are placed on the timeline to match the voice.",
+  "Fix any frames by hand afterwards.",
+]
+uses = [
+  "Talking characters in shorts and explainers.",
+  "Fast first-pass timing to refine by hand.",
+]
+notes = [
+  "The mouth chart needs a drawing for each shape; Fill in order assigns them in sequence.",
+]
+tips = [
+  "Have the mouths change a frame or two before the sound: it looks more in sync to viewers.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "The sound's row",
+  "The mouth icon",
+  "Lip-sync",
 ]
 related = [
   "anim.timeline",
@@ -22,5 +48,3 @@ keywords = [
   "voice",
   "rhubarb",
 ]
-way = ["Timeline", "The sound's row", "The mouth icon", "Lip-sync"]
-show = "region/strip"
