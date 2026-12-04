@@ -102,8 +102,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Rhubarb for lip-sync (MIT; apps/studio/src-tauri/rhubarb/LICENSE.md)
+      # Rhubarb for lip-sync (MIT; apps/studio/src-tauri/rhubarb/LICENSE.md); in PowerShell,
+      # so its `tar` is Windows' own (Git Bash's reads "C:" as a remote host)
       - run: node apps/studio/scripts/fetch-rhubarb.mjs
+        shell: pwsh
       # NSIS for the installer (where the runner image doesn't have it)
       - run: command -v makensis || test -x "/c/Program Files (x86)/NSIS/makensis.exe" || choco install nsis -y --no-progress
       - name: Package
