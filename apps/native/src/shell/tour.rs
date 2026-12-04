@@ -1076,11 +1076,17 @@ fn tour_card(f: &mut Frame, win: Rect, s: &State, run: &Run, st: &Step) -> Optio
     let beside = matches!(st.target, Target::Element(e) if e.starts_with("tools/"))
         .then(|| target.map(|r| r.right() + 6.0))
         .flatten();
-    crate::shell::spotlight::light(
+    // (a panel tab's panel is what you use next: the card stays off it)
+    let clear: Vec<Rect> = match st.target {
+        Target::PanelTab(_) => f.rect_of("region/panel").into_iter().collect(),
+        _ => Vec::new(),
+    };
+    crate::shell::spotlight::light_clear(
         f,
         win,
         target,
         beside,
+        &clear,
         st.title,
         st.note,
         Some(&count),

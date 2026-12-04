@@ -1669,7 +1669,16 @@ impl Engine {
         {
             return;
         }
-        // (the painter paints the whole stroke when it ends; the picture shows it then)
+        // the GPU can't take it (busy, its tiles full, the drawing not on it): the painter
+        // paints the stroke from here, so it still shows as it's drawn; what the GPU was
+        // still to paint of it is dropped (the painter's tiles go up in its place)
+        if let Some(link) = &self.gpu_link
+            && let Ok(mut c) = link.comp.try_borrow_mut()
+            && let Some(c) = c.as_mut()
+        {
+            c.drop_dabs();
+        }
+        self.painter.gpu_stroke_to_cpu();
         self.gpu_stroke_failed = true;
     }
 

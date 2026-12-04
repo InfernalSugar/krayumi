@@ -149,6 +149,20 @@ impl Rect {
     pub fn right(&self) -> f32 {
         self.x + self.w
     }
+    /// Do the two share any area?
+    pub fn overlaps(&self, o: &Rect) -> bool {
+        self.x < o.right() && o.x < self.right() && self.y < o.bottom() && o.y < self.bottom()
+    }
+    /// The smallest rectangle holding both.
+    pub fn union(&self, o: &Rect) -> Rect {
+        let (x, y) = (self.x.min(o.x), self.y.min(o.y));
+        Rect::new(
+            x,
+            y,
+            self.right().max(o.right()) - x,
+            self.bottom().max(o.bottom()) - y,
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -689,6 +703,11 @@ impl Frame<'_> {
     /// The pointer over `rect` belongs to what's drawn there in the overlay.
     pub fn block(&mut self, rect: Rect) {
         self.blocking.push(rect);
+    }
+
+    /// What's open over everything so far this pass (menus, pop-ups, cards), logical.
+    pub fn overlays_now(&self) -> &[Rect] {
+        &self.blocking
     }
 
     fn s(&self) -> f32 {

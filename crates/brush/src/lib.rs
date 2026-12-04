@@ -3133,6 +3133,26 @@ impl Painter {
             && l.props.adjust.is_none()
     }
 
+    /// The stroke in progress painted here from now on, not by the GPU (which couldn't take
+    /// its dabs): what it had so far is painted now, so the stroke shows as it's drawn, not
+    /// only when it ends. False: no GPU stroke.
+    pub fn gpu_stroke_to_cpu(&mut self) -> bool {
+        let Some(id) = self.stroking else {
+            return false;
+        };
+        let Some(l) = self.layers.iter_mut().find(|l| l.id == id) else {
+            return false;
+        };
+        let Some(all) = l.surface.gpu.take() else {
+            return false;
+        };
+        l.surface.gpu_sent = 0;
+        lay_all(&mut l.surface, &all);
+        // (every tile the GPU painted goes up again: what's here now)
+        l.surface.dirty.extend(gpu_keys(&all));
+        true
+    }
+
     /// The GPU stroke's dabs worked out since the last call (None: no GPU stroke, or none).
     pub fn take_gpu_dabs(&mut self) -> Option<gpu_dabs::GpuDabs> {
         let id = self.stroking?;
