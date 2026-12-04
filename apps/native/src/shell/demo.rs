@@ -251,7 +251,13 @@ fn length(s: &Step) -> u32 {
         Step::Drag { ms, .. } => *ms,
         Step::Wait(ms) => *ms,
         Step::Click { .. } => BEAT + 150,
-        Step::Say(_) => 0,
+        // (setting up shows nothing: no wait, so the picture starts moving at once)
+        Step::Say(_)
+        | Step::Tool(_)
+        | Step::Colour(_)
+        | Step::Size(_)
+        | Step::Brush(_)
+        | Step::Workspace(_) => 0,
         _ => BEAT,
     }
 }
@@ -334,7 +340,8 @@ impl Run {
         s.brush_id = "deevad-liner".into();
         s.set_brush_px(6.0);
         s.colour = [0.09, 0.09, 0.1, 1.0];
-        let e = Engine::new(demo.w, demo.h);
+        let mut e = Engine::new(demo.w, demo.h);
+        e.tools.typesetter = Some(crate::shell::engine::tools::text::Typesetter::own_font_only());
         let mut r = Run {
             id: id.to_string(),
             demo: demo.clone(),
@@ -551,7 +558,9 @@ impl Run {
         self.changed = false;
         self.e.painter.flush();
         let (w, h) = (self.demo.w, self.demo.h);
-        let px = self.e.painter.render_frame(&[], 1, &[]);
+        // (the painter's own picture: a stroke shows as it's drawn, as on the canvas; a
+        // frame rendered would leave out the stroke in progress until it ends)
+        let px = self.e.painter.rgba().to_vec();
         let mut out = vec![255u8; (w * h * 4) as usize];
         if px.len() == out.len() {
             for (o, p) in out.chunks_mut(4).zip(px.chunks(4)) {

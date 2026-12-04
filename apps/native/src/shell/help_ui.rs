@@ -24,6 +24,10 @@ pub struct HelpUi {
     pub player: crate::shell::demo::Player,
     /// the card the "where it is" preview plays for, and since when
     pub way_since: Option<(String, std::time::Instant)>,
+    /// the list's areas unfolded (by id)
+    pub unfolded: Vec<String>,
+    /// the entry whose area was last unfolded for it (opening on an entry shows it)
+    revealed: Option<String>,
 }
 
 impl HelpUi {
@@ -228,77 +232,39 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             let left = Rect::new(inner.x, inner.y, LIST_W, inner.h);
             f.column_in(left, 8.0, |f| {
                 f.text_field("help/search", &mut h.search, "Search help", LIST_W);
-                let rows: Vec<(bool, String, String)> = if h.search.trim().is_empty() {
-                    let mut v = Vec::new();
-                    for (area, name) in AREAS {
-                        let list: Vec<&Feature> = catalogue()
-                            .features
-                            .iter()
-                            .filter(|x| x.area == *area)
-                            .collect();
-                        if list.is_empty() {
-                            continue;
-                        }
-                        v.push((true, String::new(), name.to_string()));
-                        v.extend(list.iter().map(|x| (false, x.id.clone(), x.title.clone())));
+                // the card's area unfolded when the card is another (opened on it)
+                if h.revealed != h.entry
+                    && let Some(x) = h.entry.as_deref().and_then(|id| catalogue().get(id))
+                {
+                    if !h.unfolded.contains(&x.area) {
+                        h.unfolded.push(x.area.clone());
                     }
-                    v
-                } else {
-                    search(&h.search)
-                        .iter()
-                        .map(|x| (false, x.id.clone(), x.title.clone()))
-                        .collect()
-                };
-                let row_h = |head: bool| if head { 30.0 } else { 34.0 };
-                let content: f32 = rows.iter().map(|r| row_h(r.0) + 2.0).sum::<f32>() + 8.0;
-                let list_h = inner.h - 52.0;
-                if rows.is_empty() {
-                    let l = f.lay_out(
-                        "Nothing found. Try another word.",
-                        &Style::body(13.0, kit::subtle()),
-                        Some(LIST_W),
-                    );
-                    let r = f.alloc(LIST_W, l.height);
-                    f.put_text(&l, r.x, r.y);
+                    h.revealed = h.entry.clone();
                 }
-                f.scroll_area("help/list", list_h, content, |f| {
-                    for (head, eid, title) in &rows {
-                        if *head {
-                            let r = f.alloc(LIST_W - 12.0, 28.0);
-                            let l = f.lay_out(
-                                &title.to_uppercase(),
-                                &Style::body(11.0, kit::subtle()).weight(700),
-                                None,
-                            );
-                            f.put_text(&l, r.x + 10.0, r.bottom() - l.height - 2.0);
-                            continue;
-                        }
-                        let r = f.alloc(LIST_W - 12.0, 32.0);
-                        let res = f.interact(krayumi_ui::ui::id(&format!("help/item/{eid}")), r);
-                        let on = h.entry.as_deref() == Some(eid.as_str());
-                        if on || res.hovered {
-                            f.put(
-                                Quad::rect(
-                                    r.x,
-                                    r.y,
-                                    r.w,
-                                    r.h,
-                                    if on { t.line } else { alpha(t.ink, 0.05) },
-                                )
-                                .radius(10.0),
-                            );
-                        }
+                let list_h = inner.h - 52.0;
+                if h.search.trim().is_empty() {
+                    area_list(f, h, list_h, &mut pick);
+                } else {
+                    let found = search(&h.search);
+                    if found.is_empty() {
                         let l = f.lay_out(
-                            title,
-                            &Style::body(14.0, t.ink).weight(if on { 700 } else { 500 }),
-                            None,
+                            "Nothing found. Try another word.",
+                            &Style::body(13.0, kit::subtle()),
+                            Some(LIST_W),
                         );
-                        f.put_text(&l, r.x + 10.0, r.y + (r.h - l.height) / 2.0);
-                        if res.clicked {
-                            pick = Some(eid.clone());
-                        }
+                        let r = f.alloc(LIST_W, l.height);
+                        f.put_text(&l, r.x, r.y);
                     }
-                });
+                    let content = found.len() as f32 * (ROW_H + 2.0) + 8.0;
+                    f.scroll_area("help/list", list_h, content, |f| {
+                        for x in &found {
+                            let r = f.alloc(LIST_W - 12.0, ROW_H);
+                            if entry_row(f, r, &x.id, &x.title, h.entry.as_deref(), 1.0) {
+                                pick = Some(x.id.clone());
+                            }
+                        }
+                    });
+                }
             });
             // ---- right: the card
             let right = Rect::new(
@@ -312,47 +278,42 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 return;
             };
             let cw = right.w - 16.0;
+            // the card's buttons, right to left at its top
+            let mut acts: Vec<(&'static str, &'static str, Kind)> = Vec::new();
+            if show.is_some() {
+                acts.push(("help/show-me", "Show me", Kind::Primary));
+                if try_spot.is_some() {
+                    acts.push(("help/try-it", "Try it", Kind::Secondary));
+                }
+                if practice.is_some() {
+                    acts.push(("help/practice", "Practice", Kind::Secondary));
+                }
+            }
+            let mut acted: Option<&'static str> = None;
             f.column_in(right, 10.0, |f| {
-                let content = card_height(f, x, cw, &keys)
+                let content = card_height(f, x, cw, &keys, &acts)
                     + preview.as_ref().map_or(0.0, |p| preview_height(f, p, cw))
                     + way.as_ref().map_or(0.0, |_| WAY_H + 12.0);
                 f.scroll_area("help/card", right.h, content, |f| {
-                    card(
+                    acted = card(
                         f,
                         x,
                         cw,
                         &keys,
+                        &acts,
                         &mut pick,
                         preview.as_ref(),
                         &mut replay,
                         way.as_ref().map(|(w, t)| (w, *t, still)),
                     );
                 });
-                // Show me, at the card's top right
-                if show.is_some() {
-                    let bw = kit::pill_width(f, "Show me");
-                    let b = Rect::new(right.right() - bw - 16.0, right.y, bw, 40.0);
-                    if kit::pill(f, "help/show-me", b, "Show me", Kind::Primary, true) {
-                        show_me = true;
-                    }
-                    let mut left = b.x;
-                    if try_spot.is_some() {
-                        let tw = kit::pill_width(f, "Try it");
-                        let tb = Rect::new(b.x - 8.0 - tw, b.y, tw, 40.0);
-                        left = tb.x;
-                        if kit::pill(f, "help/try-it", tb, "Try it", Kind::Secondary, true) {
-                            try_me = true;
-                        }
-                    }
-                    if practice.is_some() {
-                        let pw = kit::pill_width(f, "Practice");
-                        let pb = Rect::new(left - 8.0 - pw, b.y, pw, 40.0);
-                        if kit::pill(f, "help/practice", pb, "Practice", Kind::Secondary, true) {
-                            practise = true;
-                        }
-                    }
-                }
             });
+            match acted {
+                Some("help/show-me") => show_me = true,
+                Some("help/try-it") => try_me = true,
+                Some("help/practice") => practise = true,
+                _ => {}
+            }
         },
     );
     let h = &mut s.help;
@@ -387,6 +348,195 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     }
 }
 
+/// A row in the list.
+const ROW_H: f32 = 32.0;
+/// An area's heading in the list.
+const HEAD_H: f32 = 36.0;
+/// How long an area takes to fold or unfold (s).
+const FOLD_SECS: f32 = 0.22;
+
+/// The areas, each a heading that folds and unfolds (smoothly) the features in it: a
+/// feature added later shows under its area's heading. Sets `pick` to a feature clicked.
+fn area_list(f: &mut Frame, h: &mut HelpUi, list_h: f32, pick: &mut Option<String>) {
+    let t = f.theme();
+    let areas: Vec<(&str, &str, Vec<&Feature>)> = AREAS
+        .iter()
+        .map(|(id, name)| {
+            let list: Vec<&Feature> = catalogue()
+                .features
+                .iter()
+                .filter(|x| x.area == *id)
+                .collect();
+            (*id, *name, list)
+        })
+        .filter(|a| !a.2.is_empty())
+        .collect();
+    // how far each is open (0 to 1, eased)
+    let open: Vec<f32> = areas
+        .iter()
+        .map(|(id, _, _)| {
+            let to = if h.unfolded.iter().any(|u| u == id) {
+                1.0
+            } else {
+                0.0
+            };
+            let v = f.eased(&format!("help/fold/{id}"), to, FOLD_SECS);
+            v * v * (3.0 - 2.0 * v)
+        })
+        .collect();
+    let body = |n: usize| n as f32 * (ROW_H + 2.0) + 4.0;
+    let content: f32 = areas
+        .iter()
+        .zip(&open)
+        .map(|(a, k)| HEAD_H + 4.0 + body(a.2.len()) * k)
+        .sum::<f32>()
+        + 8.0;
+    let mut toggle: Option<&str> = None;
+    f.scroll_area("help/list", list_h, content, |f| {
+        for ((id, name, list), k) in areas.iter().zip(&open) {
+            // the heading: the area's name, how many it has, a chevron that turns
+            let r = f.alloc(LIST_W - 12.0, HEAD_H);
+            let res = f.interact(krayumi_ui::ui::id(&format!("help/area/{id}")), r);
+            if res.hovered {
+                f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.ink, 0.05)).radius(10.0));
+            }
+            let chev = Rect::new(r.x + 10.0, r.y + (r.h - 10.0) / 2.0, 10.0, 10.0);
+            chevron(f, chev, *k, kit::subtle());
+            let l = f.lay_out(name, &Style::body(14.0, t.ink).weight(700), None);
+            f.put_text(&l, r.x + 30.0, r.y + (r.h - l.height) / 2.0);
+            let n = f.lay_out(
+                &list.len().to_string(),
+                &Style::body(12.0, kit::subtle()).weight(600),
+                None,
+            );
+            f.put_text(&n, r.right() - 12.0 - n.width, r.y + (r.h - n.height) / 2.0);
+            if res.clicked {
+                toggle = Some(id);
+            }
+            // what's in it, revealed as it unfolds (sliding down, fading in)
+            let full = body(list.len());
+            let shown = (full * k).round();
+            if shown < 1.0 {
+                let _ = f.alloc(LIST_W - 12.0, 4.0);
+                continue;
+            }
+            let bx = f.alloc(LIST_W - 12.0, shown + 4.0);
+            let clip = Rect::new(bx.x - 2.0, bx.y, bx.w + 4.0, shown);
+            let mark = f.here();
+            let slide = (1.0 - k) * 14.0;
+            for (i, x) in list.iter().enumerate() {
+                let y = bx.y + 2.0 + i as f32 * (ROW_H + 2.0) - slide;
+                if y > clip.bottom() {
+                    break;
+                }
+                let row = Rect::new(bx.x + 12.0, y, bx.w - 12.0, ROW_H);
+                // (only what's shown takes the pointer)
+                if row.bottom() <= clip.bottom() + 0.5
+                    && entry_row(f, row, &x.id, &x.title, h.entry.as_deref(), *k)
+                {
+                    *pick = Some(x.id.clone());
+                } else if row.bottom() > clip.bottom() + 0.5 {
+                    entry_look(
+                        f,
+                        row,
+                        &x.title,
+                        h.entry.as_deref() == Some(&x.id),
+                        false,
+                        *k,
+                    );
+                }
+            }
+            f.clip_from(mark, clip);
+        }
+    });
+    if let Some(id) = toggle {
+        if let Some(i) = h.unfolded.iter().position(|u| u == id) {
+            h.unfolded.remove(i);
+        } else {
+            h.unfolded.push(id.to_string());
+        }
+    }
+}
+
+/// A chevron in `r`: pointing right when folded (`k` 0), down when open (1), turning between.
+fn chevron(f: &mut Frame, r: Rect, k: f32, colour: [f32; 4]) {
+    let a = k * std::f32::consts::FRAC_PI_2;
+    let (c, s) = (a.cos(), a.sin());
+    let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    // a ">" of two short strokes round the middle, turned by `a`
+    let turn = |x: f32, y: f32| (cx + x * c - y * s, cy + x * s + y * c);
+    let tip = turn(2.0, 0.0);
+    for end in [turn(-2.0, -4.0), turn(-2.0, 4.0)] {
+        f.put(Quad::segment(end, tip, 2.0, colour));
+    }
+}
+
+/// `c` with its alpha times `k`.
+fn fade(c: [f32; 4], k: f32) -> [f32; 4] {
+    [c[0], c[1], c[2], c[3] * k]
+}
+
+/// A feature's row: clickable, lit when it's the card shown or hovered. Whether clicked.
+fn entry_row(f: &mut Frame, r: Rect, eid: &str, title: &str, on: Option<&str>, k: f32) -> bool {
+    let res = f.interact(krayumi_ui::ui::id(&format!("help/item/{eid}")), r);
+    entry_look(f, r, title, on == Some(eid), res.hovered, k);
+    res.clicked
+}
+
+fn entry_look(f: &mut Frame, r: Rect, title: &str, on: bool, hovered: bool, k: f32) {
+    let t = f.theme();
+    if on || hovered {
+        f.put(
+            Quad::rect(
+                r.x,
+                r.y,
+                r.w,
+                r.h,
+                fade(if on { t.line } else { alpha(t.ink, 0.05) }, k),
+            )
+            .radius(10.0),
+        );
+    }
+    let l = f.lay_out(
+        title,
+        &Style::body(14.0, fade(t.ink, k)).weight(if on { 700 } else { 500 }),
+        None,
+    );
+    f.put_text(&l, r.x + 10.0, r.y + (r.h - l.height) / 2.0);
+}
+
+/// The card's buttons' height.
+const PILL_H: f32 = 40.0;
+/// Room under the heading, and under the summary (above what follows).
+const HEAD_GAP: f32 = 0.0;
+const SUMMARY_GAP: f32 = 6.0;
+
+fn title_style(f: &Frame) -> Style {
+    Style::display(26.0, f.theme().ink).weight(800)
+}
+
+fn summary_style(f: &Frame) -> Style {
+    Style::body(15.0, f.theme().ink)
+}
+
+/// How wide the title may be: what the buttons leave.
+fn title_width(f: &mut Frame, w: f32, acts: &[(&'static str, &'static str, Kind)]) -> f32 {
+    let bw: f32 = acts.iter().map(|a| kit::pill_width(f, a.1) + 8.0).sum();
+    (w - bw - 16.0).max(160.0)
+}
+
+/// The heading's height: the title's (wrapped beside the buttons), at least the buttons'.
+fn head_height(
+    f: &mut Frame,
+    x: &Feature,
+    w: f32,
+    acts: &[(&'static str, &'static str, Kind)],
+) -> f32 {
+    let tw = title_width(f, w, acts);
+    let st = title_style(f);
+    f.lay_out(&x.title, &st, Some(tw)).height.max(PILL_H)
+}
+
 /// Section headings in the card.
 fn section(f: &mut Frame, text: &str) {
     let l = f.lay_out(text, &Style::body(12.0, kit::subtle()).weight(700), None);
@@ -402,18 +552,17 @@ fn para(f: &mut Frame, text: &str, w: f32, x_off: f32, style: &Style) -> f32 {
 }
 
 /// The card's height (laid out as [`card`] lays it out).
-fn card_height(f: &mut Frame, x: &Feature, w: f32, keys: &crate::shell::shortcuts::Keymap) -> f32 {
+fn card_height(
+    f: &mut Frame,
+    x: &Feature,
+    w: f32,
+    keys: &crate::shell::shortcuts::Keymap,
+    acts: &[(&'static str, &'static str, Kind)],
+) -> f32 {
     let t = f.theme();
     let body = Style::body(15.0, t.ink);
-    let mut hgt = f
-        .lay_out(
-            &x.title,
-            &Style::display(26.0, t.ink).weight(800),
-            Some(w - 340.0),
-        )
-        .height
-        + 10.0;
-    hgt += f.lay_out(&x.summary, &body, Some(w)).height + 10.0;
+    let mut hgt = head_height(f, x, w, acts) + 10.0 + HEAD_GAP + 10.0;
+    hgt += f.lay_out(&x.summary, &summary_style(f), Some(w)).height + 10.0 + SUMMARY_GAP + 10.0;
     let chips = crate::shell::help::where_chips(&x.at, keys);
     hgt += 20.0 + chip_rows(f, &chips, w) * 40.0 + 10.0;
     if !x.how.is_empty() {
@@ -532,21 +681,34 @@ fn card(
     x: &Feature,
     w: f32,
     keys: &crate::shell::shortcuts::Keymap,
+    acts: &[(&'static str, &'static str, Kind)],
     pick: &mut Option<String>,
     shown: Option<&Preview>,
     replay: &mut bool,
     way: Option<(&crate::shell::path_preview::Way, f32, bool)>,
-) {
+) -> Option<&'static str> {
     let t = f.theme();
     let body = Style::body(15.0, t.ink);
-    para(
-        f,
-        &x.title,
-        w - 340.0,
-        0.0,
-        &Style::display(26.0, t.ink).weight(800),
-    );
-    para(f, &x.summary, w, 0.0, &body);
+    // the heading: the title, its buttons beside it (centred on it), room under them
+    let mut acted = None;
+    let (st, tw) = (title_style(f), title_width(f, w, acts));
+    let tl = f.lay_out(&x.title, &st, Some(tw));
+    let hh = head_height(f, x, w, acts);
+    let r = f.alloc(w, hh);
+    f.put_text(&tl, r.x, r.y + (hh - tl.height) / 2.0);
+    let mut bx = r.right();
+    for (name, label, kind) in acts {
+        let bw = kit::pill_width(f, label);
+        bx -= bw;
+        let b = Rect::new(bx, r.y + (hh - PILL_H) / 2.0, bw, PILL_H);
+        if kit::pill(f, name, b, label, *kind, true) {
+            acted = Some(*name);
+        }
+        bx -= 8.0;
+    }
+    let _ = f.alloc(w, HEAD_GAP);
+    para(f, &x.summary, w, 0.0, &summary_style(f));
+    let _ = f.alloc(w, SUMMARY_GAP);
     if let Some(p) = shown {
         preview(f, p, w, replay);
     }
@@ -624,6 +786,7 @@ fn card(
             }
         });
     }
+    acted
 }
 
 #[cfg(test)]
