@@ -562,11 +562,11 @@ fn carry_out_update(s: &mut State, u: &mut crate::update::Updater, ask: update_u
                 // (Windows: `start`, through cmd; elsewhere the desktop's opener)
                 let _ = if cfg!(windows) {
                     std::process::Command::new("cmd")
-                        .args(["/C", "start", "", "https://krayumi.com/download"])
+                        .args(["/C", "start", "", crate::update::DOWNLOAD_PAGE])
                         .spawn()
                 } else {
                     std::process::Command::new("xdg-open")
-                        .arg("https://krayumi.com/download")
+                        .arg(crate::update::DOWNLOAD_PAGE)
                         .spawn()
                 };
             }
