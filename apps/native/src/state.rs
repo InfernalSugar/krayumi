@@ -116,6 +116,8 @@ pub struct Layer {
     pub fill: bool,
     /// a smart layer (keeps the pixels it was made from: transforms don't blur it)
     pub smart: bool,
+    /// a live copy of another layer
+    pub live_copy: bool,
 }
 
 impl Default for Layer {
@@ -137,6 +139,7 @@ impl Default for Layer {
             lines: false,
             fill: false,
             smart: false,
+            live_copy: false,
         }
     }
 }

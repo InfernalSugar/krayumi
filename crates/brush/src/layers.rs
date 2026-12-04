@@ -425,6 +425,9 @@ pub struct LayerProps {
     /// a smart layer: the pixels it was made from and how they're placed (see
     /// [`crate::smart`]); painting on its colour clears it, as for text
     pub smart: Option<crate::smart::SmartRef>,
+    /// a live copy: the layer whose pixels it shows (0: none; see
+    /// [`crate::live_copy`]); painting on its colour clears it, as for text
+    pub copy_of: u32,
 }
 
 impl LayerProps {
@@ -445,6 +448,7 @@ impl LayerProps {
             lines: false,
             fill: String::new(),
             smart: None,
+            copy_of: 0,
         }
     }
 }

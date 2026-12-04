@@ -478,6 +478,7 @@ mod tests {
                     lines: false,
                     fill: None,
                     smart: None,
+                    copy_of: None,
                 },
                 rgba: [0, rgba.len()],
                 mask: None,

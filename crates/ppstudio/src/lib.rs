@@ -185,6 +185,10 @@ pub struct Layer {
     /// drawing holds them placed, so a reader that doesn't know smart layers shows that
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smart: Option<Smart>,
+    /// a live copy: the layer (id) whose pixels it shows; its drawing holds them as they
+    /// were saved, so a reader that doesn't know live copies shows that
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<u32>,
 }
 
 /// A smart layer's source ([`Layer::smart`]): the layer's pixels when it became smart,
@@ -1524,6 +1528,7 @@ mod tests {
             lines: false,
             fill: None,
             smart: None,
+            copy_of: None,
         }
     }
 

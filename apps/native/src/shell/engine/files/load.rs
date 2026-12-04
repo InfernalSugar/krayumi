@@ -805,6 +805,19 @@ fn restore_layers<R: Read + Seek + Clone>(
             }
         }
     }
+    // live copies (their sources are all here now): made again from them
+    let painter_of: HashMap<u32, u32> = layer_ids.iter().map(|(p, f)| (*f, *p)).collect();
+    for (pid, fid) in &layer_ids {
+        if let Some(src) = m
+            .layers
+            .iter()
+            .find(|l| l.id == *fid)
+            .and_then(|l| l.copy_of)
+            .and_then(|f| painter_of.get(&f))
+        {
+            e.painter.set_live_copy_silent(*pid, *src);
+        }
+    }
     // groups, bottom first
     let mut made: HashMap<u32, u32> = HashMap::new();
     for (i, fid) in file_ids.iter().enumerate().rev() {

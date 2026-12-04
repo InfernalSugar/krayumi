@@ -28,6 +28,7 @@ pub mod filters;
 pub mod gpu_dabs;
 pub mod layers;
 mod lines;
+mod live_copy;
 mod quick_mask;
 mod select;
 pub mod smart;
@@ -2270,6 +2271,10 @@ impl Painter {
                     return Edit::Batch(Vec::new());
                 };
                 let old = std::mem::replace(&mut self.layers[idx].props, props);
+                // (a live copy again, undone: made again from its source)
+                if self.layers[idx].props.copy_of != 0 && old.copy_of == 0 {
+                    self.resync_copy(idx);
+                }
                 self.mark_layer(idx);
                 Edit::Props { layer, props: old }
             }
@@ -2472,6 +2477,7 @@ impl Painter {
         props.lines = self.layers[idx].props.lines;
         props.fill = self.layers[idx].props.fill.clone();
         props.smart = self.layers[idx].props.smart.clone();
+        props.copy_of = self.layers[idx].props.copy_of;
         props.opacity = props.opacity.clamp(0.0, 1.0);
         props.name = props.name.chars().take(60).collect();
         if props.name.trim().is_empty() {
@@ -2503,6 +2509,7 @@ impl Painter {
         before.lines = self.layers[idx].props.lines;
         before.fill = self.layers[idx].props.fill.clone();
         before.smart = self.layers[idx].props.smart.clone();
+        before.copy_of = self.layers[idx].props.copy_of;
         if self.layers[idx].props == before {
             return false;
         }
@@ -6594,6 +6601,7 @@ impl Painter {
     }
 
     pub fn flush(&mut self) -> Option<Rect> {
+        self.sync_copies();
         self.finish_styles();
         self.restyle();
         self.styled_changes.clear();
@@ -6659,6 +6667,7 @@ impl Painter {
     /// layer's tiles), where any layer's pixels may have changed. This picture (`rgba`)
     /// is composited for all of them at the next `flush`.
     pub fn take_changes(&mut self) -> Changes {
+        self.sync_copies();
         self.restyle();
         self.note_since_save();
         let mut ch = Changes::default();

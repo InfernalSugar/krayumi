@@ -200,6 +200,7 @@ pub fn build(spec: &Spec, base: &Path, out: &Path) -> Result<serde_json::Value, 
             lines: false,
             fill: None,
             smart: None,
+            copy_of: None,
         })
         .collect();
     p.manifest.active_layer = spec.layers.len() as u32;

@@ -1302,6 +1302,7 @@ pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Ve
             lines: false,
             fill: None,
             smart: None,
+            copy_of: None,
         });
     }
     p.manifest.groups = r
