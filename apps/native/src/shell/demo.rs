@@ -1,0 +1,628 @@
+//! Help's live previews: a short script the real engine plays on a small canvas of its own,
+//! over and over, with a pointer showing where the hand is and a caption saying what it
+//! does. Being the app's own engine, a preview shows what the tool does today.
+//!
+//! The scripts are in `apps/native/help/demos.txt`:
+//!
+//! ```text
+//! demo brush-basic
+//! canvas 360 220
+//! tool Brush
+//! colour #16161A
+//! size 6
+//! say Drag to paint
+//! stroke 900 30,160 120,40 220,180 330,60
+//! wait 600
+//! end
+//! ```
+//!
+//! Steps: `canvas W H`; `workspace <name>`; `tool <name as on the rail>`; `brush <id>`; `colour #rrggbb`;
+//! `size <px>`; `say <caption>`; `stroke <ms> x,y …` (a smooth curve through the points,
+//! pressure rising and falling); `line <ms> x,y …` (straight, even pressure); `click x,y`,
+//! `altclick x,y`, `shiftclick x,y`; `act <action>` (as the app's menus name them);
+//! `undo`; `newlayer`; `linelayer`; `type <text>` (into the Text tool's box); `wait <ms>`;
+//! `still` (the demo changes no pixels: Hand, Measure).
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
+
+use crate::shell::engine::{Engine, Phase, Sample};
+use crate::state::{Action, State, Tool};
+
+/// One step of a demo.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    Tool(Tool),
+    Workspace(crate::state::Workspace),
+    Brush(String),
+    Colour([f32; 3]),
+    Size(f32),
+    Say(String),
+    /// a drag along the points over `ms` (smooth: a curve through them)
+    Drag {
+        ms: u32,
+        pts: Vec<(f32, f32)>,
+        smooth: bool,
+    },
+    Click {
+        at: (f32, f32),
+        alt: bool,
+        shift: bool,
+    },
+    Act(String),
+    Undo,
+    NewLayer,
+    LineLayer,
+    Type(String),
+    Wait(u32),
+}
+
+/// A demo: its canvas, its steps, and whether it changes pixels.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Demo {
+    pub w: u32,
+    pub h: u32,
+    pub steps: Vec<Step>,
+    pub still: bool,
+}
+
+/// A pause after each instant step, so the eye can follow.
+const BEAT: u32 = 250;
+/// The pause before it starts again.
+const AGAIN: u32 = 1400;
+
+fn point(s: &str) -> Result<(f32, f32), String> {
+    let (x, y) = s.split_once(',').ok_or(format!("{s}: not x,y"))?;
+    Ok((
+        x.trim().parse().map_err(|_| format!("{s}: not a number"))?,
+        y.trim().parse().map_err(|_| format!("{s}: not a number"))?,
+    ))
+}
+
+fn tool_named(name: &str) -> Option<Tool> {
+    crate::shell::tools::ALL_TOOLS.into_iter().find(|t| {
+        crate::shell::tools::tool_info(*t)
+            .0
+            .eq_ignore_ascii_case(name)
+    })
+}
+
+/// Reads the demos file.
+pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
+    let mut out = BTreeMap::new();
+    let mut cur: Option<(String, Demo)> = None;
+    for (n, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let at = |e: String| format!("demos.txt line {}: {e}", n + 1);
+        let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let rest = rest.trim();
+        if word == "demo" {
+            if cur.is_some() {
+                return Err(at("a demo inside a demo (no end)".into()));
+            }
+            cur = Some((
+                rest.to_string(),
+                Demo {
+                    w: 360,
+                    h: 220,
+                    steps: Vec::new(),
+                    still: false,
+                },
+            ));
+            continue;
+        }
+        let Some((id, d)) = cur.as_mut() else {
+            return Err(at(format!("{word} outside a demo")));
+        };
+        let nums = |s: &str| -> Result<Vec<(f32, f32)>, String> {
+            s.split_whitespace().map(point).collect()
+        };
+        let step = match word {
+            "end" => {
+                let (id, d) = cur.take().unwrap();
+                if out.insert(id.clone(), d).is_some() {
+                    return Err(at(format!("{id} twice")));
+                }
+                continue;
+            }
+            "canvas" => {
+                let v: Vec<u32> = rest
+                    .split_whitespace()
+                    .filter_map(|x| x.parse().ok())
+                    .collect();
+                let [w, h] = v[..] else {
+                    return Err(at("canvas W H".into()));
+                };
+                (d.w, d.h) = (w.clamp(64, 1024), h.clamp(64, 1024));
+                continue;
+            }
+            "still" => {
+                d.still = true;
+                continue;
+            }
+            "tool" => Step::Tool(tool_named(rest).ok_or_else(|| at(format!("no tool {rest}")))?),
+            "workspace" => Step::Workspace(
+                crate::state::Workspace::ALL
+                    .into_iter()
+                    .find(|w| w.name().eq_ignore_ascii_case(rest))
+                    .ok_or_else(|| at(format!("no workspace {rest}")))?,
+            ),
+            "brush" => Step::Brush(rest.to_string()),
+            "colour" => {
+                let c = crate::shell::engine::files::load::hex_colour(rest)
+                    .ok_or_else(|| at(format!("{rest}: not #rrggbb")))?;
+                Step::Colour([c[0], c[1], c[2]])
+            }
+            "size" => Step::Size(rest.parse().map_err(|_| at("size <px>".into()))?),
+            "say" => Step::Say(rest.to_string()),
+            "stroke" | "line" => {
+                let (ms, pts) = rest
+                    .split_once(' ')
+                    .ok_or_else(|| at("ms and points".into()))?;
+                let pts = nums(pts).map_err(at)?;
+                if pts.len() < 2 {
+                    return Err(at("two points at least".into()));
+                }
+                Step::Drag {
+                    ms: ms.parse().map_err(|_| at("ms".into()))?,
+                    pts,
+                    smooth: word == "stroke",
+                }
+            }
+            "click" | "altclick" | "shiftclick" => Step::Click {
+                at: point(rest).map_err(at)?,
+                alt: word == "altclick",
+                shift: word == "shiftclick",
+            },
+            "act" => Step::Act(rest.to_string()),
+            "undo" => Step::Undo,
+            "newlayer" => Step::NewLayer,
+            "linelayer" => Step::LineLayer,
+            "type" => Step::Type(rest.to_string()),
+            "wait" => Step::Wait(rest.parse().map_err(|_| at("wait <ms>".into()))?),
+            w => return Err(at(format!("unknown step {w}"))),
+        };
+        if id.is_empty() {
+            return Err(at("a demo needs a name".into()));
+        }
+        d.steps.push(step);
+    }
+    if let Some((id, _)) = cur {
+        return Err(format!("demos.txt: {id} has no end"));
+    }
+    Ok(out)
+}
+
+/// The built-in demos.
+pub fn demos() -> &'static BTreeMap<String, Demo> {
+    static D: OnceLock<BTreeMap<String, Demo>> = OnceLock::new();
+    D.get_or_init(|| parse(include_str!("../../help/demos.txt")).expect("the demos read"))
+}
+
+/// How long a step takes (ms).
+fn length(s: &Step) -> u32 {
+    match s {
+        Step::Drag { ms, .. } => *ms,
+        Step::Wait(ms) => *ms,
+        Step::Click { .. } => BEAT + 150,
+        Step::Say(_) => 0,
+        _ => BEAT,
+    }
+}
+
+/// Where a drag is at `t` (0–1) along its points, and the pen's pressure there.
+fn along(pts: &[(f32, f32)], smooth: bool, t: f32) -> (f32, f32, f32) {
+    let n = pts.len() - 1;
+    let f = (t.clamp(0.0, 1.0) * n as f32).min(n as f32 - 1e-4);
+    let i = f.floor() as usize;
+    let u = f - i as f32;
+    let p = |k: isize| pts[(k.clamp(0, n as isize)) as usize];
+    let (a, b, c, d) = (
+        p(i as isize - 1),
+        p(i as isize),
+        p(i as isize + 1),
+        p(i as isize + 2),
+    );
+    let (x, y) = if smooth {
+        // Catmull-Rom through the points
+        let cr = |a: f32, b: f32, c: f32, d: f32| {
+            0.5 * (2.0 * b
+                + (c - a) * u
+                + (2.0 * a - 5.0 * b + 4.0 * c - d) * u * u
+                + (3.0 * b - a - 3.0 * c + d) * u * u * u)
+        };
+        (cr(a.0, b.0, c.0, d.0), cr(a.1, b.1, c.1, d.1))
+    } else {
+        (b.0 + (c.0 - b.0) * u, b.1 + (c.1 - b.1) * u)
+    };
+    let pressure = if smooth {
+        0.35 + 0.6 * (t * std::f32::consts::PI).sin()
+    } else {
+        0.9
+    };
+    (x, y, pressure)
+}
+
+/// A demo playing: its own engine and state, where it is in its steps.
+pub struct Run {
+    pub id: String,
+    demo: Demo,
+    e: Engine,
+    s: State,
+    /// the step being played, and when it started (ms into the run)
+    at: usize,
+    step_t: u32,
+    /// how far into the current drag it's sent (samples)
+    sent: u32,
+    /// the current step's instant effect is done
+    fired: bool,
+    /// ms into the run
+    pub t: u32,
+    /// where the pointer is (canvas px) and whether it's pressed
+    pub pointer: Option<(f32, f32, bool)>,
+    pub caption: String,
+    /// the picture (straight RGBA8, over white) and a stamp that changes with it
+    pub picture: Arc<Vec<u8>>,
+    pub stamp: u64,
+    changed: bool,
+    /// the run's ended (a still frame: reduce motion)
+    pub ended: bool,
+}
+
+impl std::fmt::Debug for Run {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "demo::Run({}, {} ms)", self.id, self.t)
+    }
+}
+
+impl Run {
+    pub fn new(id: &str, demo: &Demo) -> Run {
+        let mut s = State::demo();
+        // (a blank project: none of the sample animation)
+        s.sheet.demo = false;
+        s.frame = 0;
+        s.onion = false;
+        s.view.doc_w = demo.w;
+        s.view.doc_h = demo.h;
+        s.brush_id = "deevad-liner".into();
+        s.set_brush_px(6.0);
+        s.colour = [0.09, 0.09, 0.1, 1.0];
+        let e = Engine::new(demo.w, demo.h);
+        let mut r = Run {
+            id: id.to_string(),
+            demo: demo.clone(),
+            e,
+            s,
+            at: 0,
+            step_t: 0,
+            sent: 0,
+            fired: false,
+            t: 0,
+            pointer: None,
+            caption: String::new(),
+            picture: Arc::new(Vec::new()),
+            stamp: 1,
+            changed: true,
+            ended: false,
+        };
+        r.draw();
+        r
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        (self.demo.w, self.demo.h)
+    }
+
+    fn sample(&self, x: f32, y: f32, pressure: f32) -> Sample {
+        Sample {
+            x,
+            y,
+            pressure,
+            tilt: (0.0, 0.0),
+            ms: self.t,
+        }
+    }
+
+    fn act(&mut self, a: Action) {
+        self.e.apply(&mut self.s, &a);
+        self.changed = true;
+    }
+
+    /// Plays on to `t` ms into the run. Starts again after its last step and a pause
+    /// (unless `once`: it stays at its end).
+    pub fn advance_to(&mut self, t: u32, once: bool) {
+        while self.t < t {
+            // (in steps of a frame or so, so drags send their samples along the way)
+            let next = (self.t + 16).min(t);
+            self.t = next;
+            self.play();
+            if self.at >= self.demo.steps.len() {
+                if once {
+                    self.ended = true;
+                    self.draw();
+                    return;
+                }
+                if self.t >= self.step_t + AGAIN {
+                    *self = Run::new(&self.id.clone(), &self.demo.clone());
+                    return;
+                }
+            }
+        }
+        self.draw();
+    }
+
+    /// Carries out what's due at `self.t`.
+    fn play(&mut self) {
+        while let Some(step) = self.demo.steps.get(self.at).cloned() {
+            let into = self.t.saturating_sub(self.step_t);
+            match &step {
+                Step::Drag { ms, pts, smooth } => {
+                    // the samples due: one per 8 ms
+                    let total = (*ms / 8).max(2);
+                    let due = ((into as f32 / (*ms).max(1) as f32) * total as f32).min(total as f32)
+                        as u32;
+                    while self.sent <= due.min(total) {
+                        let k = self.sent as f32 / total as f32;
+                        let (x, y, p) = along(pts, *smooth, k);
+                        let phase = match self.sent {
+                            0 => Phase::Down,
+                            n if n == total => Phase::Up,
+                            _ => Phase::Move,
+                        };
+                        let smp = self.sample(x, y, p);
+                        self.e.pointer(&mut self.s, phase, smp);
+                        self.pointer = Some((x, y, phase != Phase::Up));
+                        self.changed = true;
+                        self.sent += 1;
+                    }
+                    if self.sent <= total {
+                        return;
+                    }
+                    self.e.painter.flush();
+                }
+                _ if !self.fired => {
+                    self.step_once(&step);
+                    self.fired = true;
+                }
+                _ => {}
+            }
+            if into < length(&step) {
+                return;
+            }
+            self.at += 1;
+            self.step_t += length(&step);
+            self.sent = 0;
+            self.fired = false;
+        }
+    }
+
+    /// An instant step's effect (once, as it starts).
+    fn step_once(&mut self, step: &Step) {
+        match step {
+            Step::Tool(t) => self.s.tool = *t,
+            Step::Workspace(w) => self.s.workspace = *w,
+            Step::Brush(b) => self.s.brush_id = b.clone(),
+            Step::Colour(c) => self.s.colour = [c[0], c[1], c[2], 1.0],
+            Step::Size(px) => self.s.set_brush_px(*px),
+            Step::Say(c) => self.caption = c.clone(),
+            Step::Click { at, alt, shift } => {
+                (self.s.tooling.alt, self.s.tooling.shift) = (*alt, *shift);
+                let down = self.sample(at.0, at.1, 0.9);
+                self.e.pointer(&mut self.s, Phase::Down, down);
+                self.e.pointer(&mut self.s, Phase::Up, down);
+                (self.s.tooling.alt, self.s.tooling.shift) = (false, false);
+                self.e.painter.flush();
+                self.pointer = Some((at.0, at.1, true));
+                self.changed = true;
+            }
+            Step::Act(a) => self.act(Action::Other(a.clone())),
+            Step::Undo => self.act(Action::Undo),
+            Step::NewLayer => self.act(Action::NewLayer),
+            Step::LineLayer => {
+                self.act(Action::NewLayer);
+                let l = self.e.painter.active_layer();
+                self.e.painter.set_lines_silent(l, true);
+            }
+            Step::Type(text) => {
+                if let Some(t) = self.s.tooling.text.as_mut() {
+                    t.text = text.clone();
+                }
+                self.act(Action::Other("Text: changed".into()));
+            }
+            Step::Wait(_) | Step::Drag { .. } => {}
+        }
+    }
+
+    /// The picture made again if anything changed: the drawing over white.
+    fn draw(&mut self) {
+        if !self.changed {
+            return;
+        }
+        self.changed = false;
+        self.e.painter.flush();
+        let (w, h) = (self.demo.w, self.demo.h);
+        let px = self.e.painter.render_frame(&[], 1, &[]);
+        let mut out = vec![255u8; (w * h * 4) as usize];
+        if px.len() == out.len() {
+            for (o, p) in out.chunks_mut(4).zip(px.chunks(4)) {
+                let a = p[3] as u32;
+                for c in 0..3 {
+                    o[c] = ((p[c] as u32 * a + 255 * (255 - a)) / 255) as u8;
+                }
+            }
+        }
+        self.picture = Arc::new(out);
+        self.stamp += 1;
+    }
+}
+
+/// A demo playing in the Help card (shared, as the window's state is cloned).
+#[derive(Clone, Default)]
+pub struct Player(pub Option<std::rc::Rc<std::cell::RefCell<(Run, Instant)>>>);
+
+impl std::fmt::Debug for Player {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("demo::Player")
+    }
+}
+
+impl PartialEq for Player {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(a), Some(b)) => std::rc::Rc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+}
+
+impl Player {
+    /// Plays demo `id` (from the start if it's another), on to now; `still`: run to its end
+    /// once and stay there (reduce motion).
+    pub fn play(&mut self, id: &str, still: bool) -> Option<std::cell::RefMut<'_, (Run, Instant)>> {
+        let demo = demos().get(id)?;
+        let fresh = self.0.as_ref().is_none_or(|p| p.borrow().0.id != id);
+        if fresh {
+            self.0 = Some(std::rc::Rc::new(std::cell::RefCell::new((
+                Run::new(id, demo),
+                Instant::now(),
+            ))));
+        }
+        let mut g = self.0.as_ref()?.borrow_mut();
+        if still {
+            if !g.0.ended {
+                g.0.advance_to(u32::MAX / 2, true);
+            }
+        } else {
+            let t = g.1.elapsed().as_millis() as u32;
+            if g.0.t > t {
+                // (it started again: its clock too)
+                g.1 = Instant::now() - std::time::Duration::from_millis(g.0.t as u64);
+            }
+            let t = g.1.elapsed().as_millis() as u32;
+            g.0.advance_to(t, false);
+            if g.0.t < 16 {
+                g.1 = Instant::now();
+            }
+        }
+        Some(g)
+    }
+
+    /// Plays it once more from the start (reduce motion's ▶).
+    pub fn restart(&mut self) {
+        self.0 = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scripts_read_and_mistakes_are_found() {
+        let d = parse(
+            "demo a\ncanvas 200 100\ntool Brush\nstroke 300 10,10 50,50 90,10\nwait 100\nend\n",
+        )
+        .unwrap();
+        assert_eq!((d["a"].w, d["a"].h, d["a"].steps.len()), (200, 100, 3));
+        assert!(
+            parse("demo a\ntool Nope\nend")
+                .unwrap_err()
+                .contains("no tool")
+        );
+        assert!(
+            parse("demo a\nstroke 100 1,1\nend")
+                .unwrap_err()
+                .contains("two points")
+        );
+        assert!(
+            parse("demo a\nwiggle\nend")
+                .unwrap_err()
+                .contains("unknown")
+        );
+        assert!(parse("demo a\nwait 1").unwrap_err().contains("no end"));
+        assert!(parse("tool Brush").unwrap_err().contains("outside"));
+    }
+
+    #[test]
+    fn a_curve_goes_through_its_points() {
+        let pts = [(0.0, 0.0), (100.0, 50.0), (200.0, 0.0)];
+        let (x, y, _) = along(&pts, true, 0.5);
+        assert!((x - 100.0).abs() < 1e-3 && (y - 50.0).abs() < 1e-3);
+        let (x, _, p) = along(&pts, false, 1.0);
+        assert!((x - 200.0).abs() < 0.1 && p > 0.8);
+    }
+
+    /// Every built-in demo plays to its end and changes its picture (but those marked
+    /// still), and starts again.
+    #[test]
+    fn every_demo_plays_and_changes_the_picture() {
+        let mut bad = Vec::new();
+        for (id, d) in demos() {
+            let mut r = Run::new(id, d);
+            let blank = r.picture.clone();
+            r.advance_to(60_000, true);
+            if !r.ended {
+                bad.push(format!("{id}: doesn't end"));
+            }
+            if !d.still && *r.picture == *blank {
+                bad.push(format!("{id}: its picture doesn't change"));
+            }
+            let mut again = Run::new(id, d);
+            let total: u32 = d.steps.iter().map(length).sum();
+            again.advance_to(total + AGAIN + 100, false);
+            if again.t >= total {
+                bad.push(format!("{id}: doesn't start again"));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// Every demo's last frame in one picture (PP_SAVE=<folder>), to look over.
+    #[test]
+    #[ignore = "a picture to look at: PP_SAVE=<folder>"]
+    fn demo_sheet() {
+        let Ok(dir) = std::env::var("PP_SAVE") else {
+            return;
+        };
+        let list: Vec<(&String, &Demo)> = demos().iter().collect();
+        let (cw, ch) = (360u32, 220u32);
+        let cols = 4u32;
+        let rows = (list.len() as u32).div_ceil(cols);
+        let mut sheet = image::RgbaImage::from_pixel(
+            cols * (cw + 8),
+            rows * (ch + 8),
+            image::Rgba([120, 120, 120, 255]),
+        );
+        for (i, (id, d)) in list.iter().enumerate() {
+            let mut r = Run::new(id, d);
+            r.advance_to(60_000, true);
+            let img = image::RgbaImage::from_raw(d.w, d.h, r.picture.to_vec()).unwrap();
+            let img = image::imageops::resize(&img, cw, ch, image::imageops::FilterType::Triangle);
+            let (x, y) = ((i as u32 % cols) * (cw + 8), (i as u32 / cols) * (ch + 8));
+            image::imageops::overlay(&mut sheet, &img, x as i64, y as i64);
+        }
+        sheet.save(format!("{dir}/demo-sheet.png")).unwrap();
+    }
+
+    #[test]
+    #[ignore = "debug"]
+    fn demo_frames() {
+        let (Ok(dir), Ok(id)) = (std::env::var("PP_SAVE"), std::env::var("DEMO")) else {
+            return;
+        };
+        let d = &demos()[&id];
+        let mut r = Run::new(&id, d);
+        let mut t = 0;
+        for (i, st) in d.steps.iter().enumerate() {
+            t += length(st);
+            r.advance_to(t, true);
+            let img = image::RgbaImage::from_raw(d.w, d.h, r.picture.to_vec()).unwrap();
+            img.save(format!("{dir}/{id}-{i}.png")).unwrap();
+        }
+    }
+}

@@ -7,6 +7,7 @@ title = "Select"
 area = "selections"
 summary = "Drag a rectangle or ellipse to select; Shift adds, Alt takes away."
 where = ["tool:Select", "key:select-rect"]
+demo = "select"
 stub = true
 
 [[feature]]
@@ -23,6 +24,7 @@ title = "Magic wand"
 area = "selections"
 summary = "Click to select an area of a similar colour."
 where = ["tool:Magic wand", "key:select-wand"]
+demo = "wand"
 stub = true
 
 [[feature]]

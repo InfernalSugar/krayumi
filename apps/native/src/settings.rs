@@ -219,6 +219,8 @@ pub struct Settings {
     pub left_handed: bool,
     /// the little notes that show when the pointer rests on a button
     pub tooltips: bool,
+    /// Help's previews show a still picture (with ▶ to play one) instead of looping
+    pub reduce_motion: bool,
     /// rulers along the canvas, in `units` ("px", "in", "cm"; `ppi` pixels an inch)
     pub rulers: bool,
     pub units: String,
@@ -391,6 +393,7 @@ impl Default for Settings {
             ui_scale: 1.0,
             left_handed: false,
             tooltips: true,
+            reduce_motion: false,
             rulers: false,
             units: "px".into(),
             ppi: 300.0,

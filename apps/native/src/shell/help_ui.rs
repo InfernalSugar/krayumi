@@ -20,6 +20,8 @@ pub struct HelpUi {
     /// the card showing (an entry's id)
     pub entry: Option<String>,
     pub search: String,
+    /// the card's live preview
+    pub player: crate::shell::demo::Player,
 }
 
 impl HelpUi {
@@ -153,6 +155,27 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         .and_then(|id| catalogue().get(id))
         .and_then(|x| crate::shell::spotlight::plan(x, s));
     let mut show_me = false;
+    // the card's live preview, played on to now
+    let still = s.settings.reduce_motion;
+    let preview: Option<Preview> = s
+        .help
+        .entry
+        .as_deref()
+        .and_then(|id| catalogue().get(id))
+        .and_then(|x| x.demo.clone())
+        .and_then(|d| {
+            let g = s.help.player.play(&d, still)?;
+            let (w, h) = g.0.size();
+            Some(Preview {
+                w,
+                h,
+                rgba: g.0.picture.clone(),
+                pointer: g.0.pointer,
+                caption: g.0.caption.clone(),
+                ended: g.0.ended,
+            })
+        });
+    let mut replay = false;
     let h = &mut s.help;
     if h.entry.is_none() {
         h.entry = catalogue().features.first().map(|f| f.id.clone());
@@ -257,9 +280,10 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             };
             let cw = right.w - 16.0;
             f.column_in(right, 10.0, |f| {
-                let content = card_height(f, x, cw, &keys);
+                let content = card_height(f, x, cw, &keys)
+                    + preview.as_ref().map_or(0.0, |p| preview_height(f, p, cw));
                 f.scroll_area("help/card", right.h, content, |f| {
-                    card(f, x, cw, &keys, &mut pick);
+                    card(f, x, cw, &keys, &mut pick, preview.as_ref(), &mut replay);
                 });
                 // Show me, at the card's top right
                 if show.is_some() {
@@ -278,6 +302,13 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     }
     h.open = open;
     h.was = was;
+    if replay {
+        s.help.player.restart();
+    }
+    // (a preview playing: the next frame soon)
+    if s.help.open && preview.is_some() && !still {
+        f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(33));
+    }
     if show_me && let Some(spot) = show {
         f.close();
         s.help.was = false;
@@ -353,12 +384,83 @@ fn chip_rows(f: &mut Frame, chips: &[String], w: f32) -> f32 {
     rows
 }
 
+/// A preview's frame, as the card shows it.
+pub struct Preview {
+    w: u32,
+    h: u32,
+    rgba: std::sync::Arc<Vec<u8>>,
+    pointer: Option<(f32, f32, bool)>,
+    caption: String,
+    ended: bool,
+}
+
+/// The preview's size in a card `w` wide: (width, height of the picture).
+fn preview_box(p: &Preview, w: f32) -> (f32, f32) {
+    let k = (w / p.w as f32).min(240.0 / p.h as f32);
+    (p.w as f32 * k, p.h as f32 * k)
+}
+
+fn preview_height(f: &mut Frame, p: &Preview, w: f32) -> f32 {
+    let (_, h) = preview_box(p, w);
+    let cap = f
+        .lay_out(&p.caption, &Style::body(13.0, kit::subtle()), Some(w))
+        .height;
+    h + 8.0 + cap.max(16.0) + 16.0
+}
+
+/// The live preview: the demo's picture, the pointer where the hand is, its caption (with
+/// ▶ when reduce motion stopped it).
+fn preview(f: &mut Frame, p: &Preview, w: f32, replay: &mut bool) {
+    let t = f.theme();
+    let (pw, ph) = preview_box(p, w);
+    let r = f.alloc(w, ph);
+    let pic = Rect::new(r.x, r.y, pw, ph);
+    f.picture("help/demo", p.w, p.h, &p.rgba, pic);
+    f.put(Quad::rect(pic.x, pic.y, pic.w, pic.h, [0.0; 4]).border(1.0, t.line));
+    if let Some((x, y, down)) = p.pointer.filter(|_| !p.ended) {
+        let (sx, sy) = (pic.x + x / p.w as f32 * pw, pic.y + y / p.h as f32 * ph);
+        if down {
+            f.put(Quad::rect(sx - 14.0, sy - 14.0, 28.0, 28.0, alpha(t.coral, 0.25)).radius(14.0));
+        }
+        f.put(
+            Quad::rect(
+                sx - 7.0,
+                sy - 7.0,
+                14.0,
+                14.0,
+                if down { t.coral } else { t.card },
+            )
+            .radius(7.0)
+            .border(2.0, t.ink),
+        );
+    }
+    if p.ended {
+        let bw = kit::pill_width(f, "▶ Play");
+        if kit::pill(
+            f,
+            "help/demo-play",
+            Rect::new(pic.right() - bw - 10.0, pic.bottom() - 50.0, bw, 40.0),
+            "▶ Play",
+            Kind::Secondary,
+            true,
+        ) {
+            *replay = true;
+        }
+    }
+    let cap = f.lay_out(&p.caption, &Style::body(13.0, kit::subtle()), Some(w));
+    let r = f.alloc(w, cap.height.max(16.0));
+    f.put_text(&cap, r.x, r.y);
+}
+
+#[allow(clippy::too_many_arguments)]
 fn card(
     f: &mut Frame,
     x: &Feature,
     w: f32,
     keys: &crate::shell::shortcuts::Keymap,
     pick: &mut Option<String>,
+    shown: Option<&Preview>,
+    replay: &mut bool,
 ) {
     let t = f.theme();
     let body = Style::body(15.0, t.ink);
@@ -370,6 +472,9 @@ fn card(
         &Style::display(26.0, t.ink).weight(800),
     );
     para(f, &x.summary, w, 0.0, &body);
+    if let Some(p) = shown {
+        preview(f, p, w, replay);
+    }
     // where it is
     section(f, "WHERE");
     let chips = crate::shell::help::where_chips(&x.at, keys);
@@ -420,7 +525,7 @@ fn card(
     if x.how.is_empty() {
         para(
             f,
-            "The steps for this, and its preview, are being written.",
+            "The steps for this are being written.",
             w,
             0.0,
             &Style::body(13.0, kit::subtle()),

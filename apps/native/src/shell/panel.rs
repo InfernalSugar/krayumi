@@ -3777,6 +3777,30 @@ mod tests {
             h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
         }
         h.save("help-search");
+        // a card with its live preview, part way through; then reduce motion: its last
+        // picture, still, with ▶
+        h.s.help.search.clear();
+        h.s.help.entry = Some("tool.fill".into());
+        for _ in 0..2 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        if let Some(p) = h.s.help.player.0.as_ref() {
+            p.borrow_mut().1 -= std::time::Duration::from_millis(1500);
+        }
+        for _ in 0..2 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("help-preview");
+        h.s.settings.reduce_motion = true;
+        h.s.help.player.restart();
+        for _ in 0..2 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("help-preview-still");
+        assert!(h.ui.rect_of("help/demo-play").is_some(), "▶ to play it");
     }
 
     /// Every item of the panel's menus (a layer's of each kind, a group's, a colour's, the

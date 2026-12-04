@@ -681,12 +681,35 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
 
     // the Shape tool's kind, in a chip at the card's foot
     if s.tool == Tool::Shape {
-        let text = format!("Shape: {} · U changes it", s.tooling.shape_kind.name());
+        let text = format!("Shape: {} · click to change", s.tooling.shape_kind.name());
         let l = f.lay_out(&text, &Style::body(13.0, label()).weight(600), None);
         let (w, h) = (l.width + 28.0, l.height + 16.0);
         let (x, y) = (card.x + 16.0, card.bottom() - 14.0 - h);
-        f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
+        // (a click: the next kind)
+        // (the chip and its pills are the interface's, not the canvas's: s.canvas_ui)
+        s.canvas_ui.push(Rect::new(x, y, w, h));
+        let res = f.interact(
+            krayumi_ui::ui::id("canvas/shape-kind"),
+            Rect::new(x, y, w, h),
+        );
+        f.put(
+            Quad::rect(
+                x,
+                y,
+                w,
+                h,
+                if res.hovered {
+                    alpha(label(), 0.12)
+                } else {
+                    paper()
+                },
+            )
+            .radius(h / 2.0),
+        );
         f.put_text(&l, x + 14.0, y + 8.0);
+        if res.clicked {
+            s.actions.push(Action::Other("Shape: next".into()));
+        }
         // whether it makes shape layers (kept editable) or paints
         let text = if s.tooling.shape_layer {
             "Shape layer: on"
@@ -694,6 +717,8 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             "Shape layer: off"
         };
         let pw = crate::shell::kit::pill_width(f, text);
+        s.canvas_ui
+            .push(Rect::new(x + w + 8.0, y - 4.0, pw, h + 8.0));
         if crate::shell::kit::pill(
             f,
             "canvas/shape-layer",
@@ -728,6 +753,7 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
                     continue;
                 }
                 let bw = crate::shell::kit::pill_width(f, sym).max(rh);
+                s.canvas_ui.push(Rect::new(x, ry, bw, rh));
                 if crate::shell::kit::pill(
                     f,
                     id,

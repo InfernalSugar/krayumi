@@ -7,6 +7,7 @@ title = "Transform"
 area = "transform"
 summary = "Move, scale, turn, skew, distort or warp the layer or what's selected."
 where = ["tool:Transform", "key:transform", "selection:Transform"]
+demo = "transform"
 stub = true
 
 [[feature]]
@@ -15,6 +16,7 @@ title = "Liquify"
 area = "transform"
 summary = "Push, twirl, pinch and bloat the pixels with a brush."
 where = ["tool:Liquify", "key:liquify"]
+demo = "liquify"
 stub = true
 
 [[feature]]

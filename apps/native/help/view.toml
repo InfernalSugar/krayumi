@@ -7,6 +7,7 @@ title = "Hand"
 area = "view"
 summary = "Drag to move the view (or hold Space with any tool)."
 where = ["tool:Hand"]
+demo = "hand"
 stub = true
 
 [[feature]]

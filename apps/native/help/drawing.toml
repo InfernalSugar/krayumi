@@ -30,6 +30,7 @@ keywords = [
   "ink",
   "draw",
 ]
+demo = "brush"
 practice = "Pick the Brush and paint a wavy line across the canvas."
 
 [[feature]]
@@ -54,6 +55,7 @@ keywords = [
   "rubber",
   "delete paint",
 ]
+demo = "eraser"
 practice = "Paint a stroke, then erase the middle of it."
 
 [[feature]]
@@ -78,6 +80,7 @@ keywords = [
   "sample",
   "colour pick",
 ]
+demo = "eyedropper"
 practice = "Pick a colour from your drawing with the Eyedropper."
 
 [[feature]]
@@ -105,31 +108,37 @@ keywords = [
   "paint bucket",
   "flood",
 ]
+demo = "fill"
 practice = "Draw a closed shape and fill it."
 
 [[feature]]
 id = "tool.lasso-fill"
 title = "Lasso fill"
 area = "drawing"
-summary = "Draw round an area to fill it with the colour."
+summary = "Draw round an area: in the Colour workspace it fills it, elsewhere it selects it."
 where = ["tool:Lasso fill", "key:lasso-fill"]
 how = [
-  "Pick Lasso fill on the tool rail, or press F.",
-  "Draw round the area to fill; let go and it fills with your colour.",
-  "Its settings (the gear on the canvas's pill) switch it to Erase, to cut an area out instead.",
+  "Pick the lasso on the tool rail, or press F.",
+  "In the Colour workspace it fills: draw round an area and it fills with your colour when you let go. Its settings (the gear on the canvas's top-left pill) switch it to Erase, smooth its edge or make it hard.",
+  "In the other workspaces it selects: draw round what to select (Shift adds, Alt takes away).",
+  "Click instead of dragging to place corners one by one; click the first one or press Enter to close.",
 ]
 tips = [
-  "Great for quick flat colour under line art.",
+  "Great for quick flat colour under line art in the Colour workspace.",
 ]
 related = [
   "tool.fill",
   "tool.lasso-select",
+  "start.workspaces",
 ]
 keywords = [
   "shape fill",
   "polygon fill",
+  "flats",
+  "lasso",
 ]
-practice = "Fill an area by drawing round it with Lasso fill."
+demo = "lasso-fill"
+practice = "In the Colour workspace, fill an area by drawing round it."
 
 [[feature]]
 id = "tool.smudge"
@@ -151,6 +160,7 @@ keywords = [
   "blur",
   "finger",
 ]
+demo = "smudge"
 practice = "Smudge the edge of a stroke."
 
 [[feature]]
@@ -175,6 +185,7 @@ keywords = [
   "copy paint",
   "heal",
 ]
+demo = "clone"
 practice = "Copy part of your drawing to another place with Clone."
 
 [[feature]]
@@ -201,6 +212,7 @@ keywords = [
   "fade",
   "ramp",
 ]
+demo = "gradient"
 practice = "Lay a gradient from the top of the canvas to the bottom."
 
 [[feature]]
@@ -229,6 +241,7 @@ keywords = [
   "path",
   "curve",
 ]
+demo = "pen"
 practice = "Draw a closed path with the Pen and fill it."
 
 [[feature]]
@@ -251,6 +264,7 @@ keywords = [
   "edit strokes",
   "move lines",
 ]
+demo = "select-line"
 practice = "Make a line layer, draw two strokes, then move one of them."
 
 [[feature]]

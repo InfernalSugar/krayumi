@@ -567,6 +567,15 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     );
     kit::setting(
         f,
+        "Reduce motion",
+        "Help's previews show a still picture until you play them",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/reduce-motion", r, &mut st.reduce_motion);
+        },
+    );
+    kit::setting(
+        f,
         "Ask “Save first?”",
         "Off: unsaved work is kept in a recovery copy",
         ROW,

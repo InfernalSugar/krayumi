@@ -1,0 +1,245 @@
+# Help's live previews: played by the app's own engine on a small canvas, over and over.
+# The steps: src/shell/demo.rs. Each feature's entry names its demo (`demo = "..."`).
+
+demo brush
+say Drag to paint; the pen's pressure changes the line
+tool Brush
+colour #16161A
+size 7
+stroke 1100 30,160 100,50 180,150 260,60 330,120
+wait 300
+say Another colour: pick it in the Colour tab
+colour #E8492F
+stroke 700 40,195 180,185 320,198
+wait 600
+end
+
+demo eraser
+tool Brush
+colour #16161A
+size 22
+stroke 700 30,110 120,70 240,150 330,110
+wait 200
+say The Eraser rubs paint away
+tool Eraser
+size 18
+stroke 700 180,20 175,110 185,200
+wait 600
+end
+
+demo eyedropper
+tool Brush
+colour #E8492F
+size 40
+line 500 40,60 140,60
+colour #16161A
+wait 200
+say Click on the picture: its colour is yours
+tool Eyedropper
+click 90,60
+wait 300
+say Now the brush paints with it
+tool Brush
+size 8
+stroke 700 40,170 140,130 240,180 320,140
+wait 600
+end
+
+demo fill
+tool Brush
+colour #16161A
+size 5
+stroke 1000 180,30 270,70 280,160 180,195 90,160 85,70 180,30
+wait 200
+say Click inside the lines: it fills up to them
+tool Fill
+colour #FFD84D
+click 180,110
+wait 900
+end
+
+demo lasso-fill
+workspace Colour
+say In Colour, draw round an area: it fills when you let go
+tool Lasso fill
+colour #D9D2FF
+line 1200 60,40 300,50 280,180 120,190 60,40
+wait 300
+colour #E8492F
+line 900 160,90 230,100 200,150 160,90
+wait 800
+end
+
+demo smudge
+tool Brush
+size 26
+colour #E8492F
+line 400 40,80 320,80
+colour #16161A
+line 400 40,140 320,140
+wait 200
+say Smudge pushes the paint along, like a wet finger
+tool Smudge
+size 24
+stroke 900 60,40 140,120 220,180 300,110
+wait 700
+end
+
+demo clone
+tool Brush
+colour #E8492F
+size 14
+stroke 500 50,90 80,60 110,90 80,120 50,90
+colour #16161A
+line 300 80,120 80,180
+wait 200
+say Alt+click where to copy from, then paint
+tool Clone / heal
+size 60
+altclick 80,70
+line 1000 250,70 250,170
+wait 700
+end
+
+demo gradient
+say Drag across: your colour fades out along the drag
+tool Gradient
+colour #E8492F
+line 900 30,110 330,110
+wait 1000
+end
+
+demo pen
+say Click for corners; the path stays editable
+tool Pen path
+click 50,170
+click 130,40
+click 230,170
+click 320,50
+wait 300
+say Enter strokes it with the brush
+size 6
+act Pen: stroke
+wait 900
+end
+
+demo select-line
+say On a line layer every stroke is kept
+linelayer
+tool Brush
+colour #16161A
+size 6
+stroke 600 40,80 120,50 200,90 280,60
+stroke 600 40,160 120,130 200,170 280,140
+wait 200
+say Select line: drag a stroke to move it
+tool Select line
+line 800 120,50 200,20
+wait 800
+end
+
+demo select
+tool Brush
+colour #16161A
+size 10
+stroke 700 40,110 120,60 200,160 300,90
+wait 200
+say Drag a box to select; then fill, cut or move it
+tool Select
+line 600 90,40 250,180
+colour #FFD84D
+act Fill selection
+wait 900
+end
+
+demo wand
+tool Brush
+colour #16161A
+size 5
+stroke 900 180,30 270,80 250,180 110,180 90,80 180,30
+wait 200
+say The magic wand selects an area of one colour
+tool Magic wand
+click 180,110
+colour #D9D2FF
+act Fill selection
+wait 900
+end
+
+demo transform
+tool Brush
+colour #E8492F
+size 30
+line 400 60,90 120,90
+line 300 90,60 90,130
+wait 200
+tool Select
+line 400 40,40 140,150
+say Transform: drag what's selected to move it
+tool Transform
+line 900 90,95 250,125
+act Transform: commit
+wait 800
+end
+
+demo liquify
+tool Brush
+colour #16161A
+size 6
+line 300 20,60 340,60
+line 300 20,110 340,110
+line 300 20,160 340,160
+wait 200
+say Liquify pushes the pixels with the brush
+tool Liquify
+size 70
+stroke 1000 60,110 160,90 260,130 320,110
+wait 800
+end
+
+demo measure
+tool Brush
+colour #16161A
+size 5
+line 400 40,180 320,50
+say Drag to measure a length and an angle
+tool Measure
+line 1200 40,180 320,50
+wait 900
+end
+
+demo text
+say Click where the text goes, and type
+tool Text
+click 40,90
+type Hello!
+wait 600
+act Text: commit
+wait 800
+end
+
+demo shape
+say Drag out a line, a rectangle, an ellipse or a polygon
+tool Shape
+colour #16161A
+size 5
+line 500 30,40 150,100
+act Shape: next
+line 500 190,30 320,100
+act Shape: next
+line 500 40,130 160,200
+act Shape: next
+line 500 200,120 320,205
+wait 700
+end
+
+demo hand
+tool Brush
+colour #E8492F
+size 8
+stroke 700 60,150 140,60 220,150 300,60
+say The Hand (or Space with any tool) moves the view
+tool Hand
+line 1000 100,110 260,110
+wait 800
+end

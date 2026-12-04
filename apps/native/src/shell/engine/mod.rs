@@ -128,6 +128,9 @@ struct ShapeHold {
     last: Option<(f32, f32)>,
 }
 
+/// The Edit shape bar's choices (`Shape: <word>`).
+const SHAPE_BAR: [&str; 5] = ["line", "straight", "curved", "free", "perfect"];
+
 /// Edit Shape: the last snapped stroke (an editable one: its layer and id) and its shape;
 /// which handle is being dragged.
 #[derive(Debug, Clone)]
@@ -642,8 +645,11 @@ impl Engine {
             s.tooling.shape_now = None;
         }
         // the Edit shape bar: the last snapped shape in another of its forms (one step)
+        // (only the bar's own words: the Shape tool's "Shape: next", "Shape: layer"… go on
+        // to the tools)
         if let Action::Other(n) = a
             && let Some(what) = n.strip_prefix("Shape: ")
+            && SHAPE_BAR.contains(&what)
         {
             let changed = self.shape_bar(s, what);
             self.mirror_shape(s);

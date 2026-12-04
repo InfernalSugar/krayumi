@@ -31,6 +31,7 @@ title = "Measure"
 area = "guides"
 summary = "Drag to measure a length and angle."
 where = ["tool:Measure", "key:measure"]
+demo = "measure"
 stub = true
 
 [[feature]]
