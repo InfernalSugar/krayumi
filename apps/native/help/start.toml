@@ -194,3 +194,20 @@ related = ["start.help", "start.guide"]
 keywords = ["tour", "tutorial", "walkthrough", "onboarding", "learn"]
 practice = "Take the First steps tour."
 
+[[feature]]
+id = "start.practice"
+title = "Practice"
+area = "start"
+summary = "Hands-on tasks the app checks as you do them: drawing, layers, selections, animating a bounce, shapes and text, symmetry."
+where = ["help:Practice…"]
+how = [
+  "Help › Practice… lists the sets with how many tasks you've done. Press Start (or Continue).",
+  "A card in the corner gives you a task, like \"Clip a layer to the one below\". Do it on the canvas: it's ticked when it's done.",
+  "Show me opens the task's Help card with its preview; Hint says more; Skip and Stop are there too.",
+  "Help cards with a Practice button start the set at that task.",
+]
+tips = ["Practice opens a new project of its own, so nothing of yours changes."]
+related = ["start.tours", "start.help"]
+keywords = ["exercises", "lessons", "learn", "practice", "tasks"]
+practice = "Do the Layers practice set."
+

@@ -121,6 +121,7 @@ pub const HELP_ITEMS: &[(&str, &str)] = &[
     (HELP, "F1"),
     (GUIDE, "Shift+F1"),
     (TOURS, ""),
+    (PRACTICE, ""),
     (SHORTCUTS, ""),
     ("", ""),
     (ABOUT, ""),
@@ -128,6 +129,7 @@ pub const HELP_ITEMS: &[(&str, &str)] = &[
 pub const HELP: &str = "Help…";
 pub const GUIDE: &str = "Guide mode";
 pub const TOURS: &str = "Take a tour…";
+pub const PRACTICE: &str = "Practice…";
 pub const SHORTCUTS: &str = "Keyboard shortcuts…";
 
 /// The File menu's items the shell carries out itself (its own windows), not the engine.
@@ -546,6 +548,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         Some(HELP) => crate::shell::help_ui::open_here(s),
         Some(GUIDE) => crate::shell::guide::toggle(s),
         Some(TOURS) => s.tours_ui = true,
+        Some(PRACTICE) => s.practice_ui = true,
         Some(SHORTCUTS) => {
             s.dialogs.settings.open = true;
             s.dialogs.settings.section = 3;

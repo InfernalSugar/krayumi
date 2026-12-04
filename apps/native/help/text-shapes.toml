@@ -36,7 +36,7 @@ area = "text-shapes"
 summary = "Drag a line, rectangle, ellipse or polygon; painted, or kept editable as a shape layer."
 where = ["tool:Shape", "key:shape", "window:Shape", "layer:Change the shape…", "layer:Export shapes as SVG…"]
 how = [
-  "Pick Shape on the tool rail, or press U.",
+  "Press U, or pick Shape on the tool rail (in the Everything workspace).",
   "Click the chip at the canvas's foot to choose Line, Rectangle, Ellipse or Polygon (with − / + for its sides).",
   "Drag it out on the canvas; Shift makes it square, round or at 45°.",
   "Shape layer: on keeps it editable on a layer of its own: right-click › Change the shape… for its fill, outline, corners and size; Export shapes as SVG.",

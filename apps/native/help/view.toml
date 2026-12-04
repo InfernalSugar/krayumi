@@ -8,7 +8,7 @@ area = "view"
 summary = "Drag to move the view (or hold Space with any tool)."
 where = ["tool:Hand"]
 how = [
-  "Pick the Hand on the tool rail, or hold Space with any tool.",
+  "Hold Space with any tool, or pick the Hand on the tool rail (in the Everything workspace).",
   "Drag to move the view; the drawing doesn't change.",
   "The middle mouse button moves it too; Shift+drag turns it.",
 ]

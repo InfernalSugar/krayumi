@@ -212,6 +212,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     crate::shell::shape_ui::window(f, win, s);
     crate::shell::help_ui::window(f, win, s);
     crate::shell::tour::list(f, win, s);
+    crate::shell::tour::practice_list(f, win, s);
     crate::shell::scenes_ui::window(f, win, s);
     crate::shell::creator::window(f, win, s);
     crate::shell::creator::texture_window(f, win, s);
