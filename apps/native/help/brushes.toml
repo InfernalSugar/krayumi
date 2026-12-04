@@ -7,7 +7,25 @@ title = "Brush size"
 area = "brushes"
 summary = "[ and ] make the brush smaller or bigger; Ctrl+Alt+drag sizes it while watching its outline."
 where = ["key:smaller", "key:bigger"]
-stub = true
+how = [
+  "Press ] for a bigger brush and [ for a smaller one.",
+  "Or hold Ctrl+Alt and drag left or right on the canvas, watching the brush's outline.",
+  "The Brushes tab has a size slider too.",
+]
+tips = [
+  "Settings › Brushes sets the biggest size the keys go to.",
+]
+related = [
+  "tool.brush",
+  "brush.creator",
+]
+keywords = [
+  "bigger",
+  "smaller",
+  "diameter",
+  "radius",
+]
+practice = "Make the brush bigger with ], then smaller with [."
 
 [[feature]]
 id = "brush.creator"
@@ -15,4 +33,21 @@ title = "Brush creator"
 area = "brushes"
 summary = "Make or change a brush: its tip, texture, spacing, pressure and more."
 where = ["window:Brush creator"]
-stub = true
+how = [
+  "In the Brushes tab, press Edit… to change the brush you're using, or New to start one.",
+  "Change its tip, grain texture, spacing, and how pressure, tilt and speed change it; the preview stroke updates as you go.",
+  "Save it: it's kept with your brushes.",
+]
+tips = [
+  "Import… in the Brushes tab reads Procreate (.brush, .brushset), Photoshop (.abr) and MyPaint (.myb) brushes, and pictures as brush tips.",
+]
+related = [
+  "tool.brush",
+  "brush.size",
+]
+keywords = [
+  "custom brush",
+  "brush settings",
+  "edit brush",
+]
+practice = "Make a copy of a brush and change its spacing."

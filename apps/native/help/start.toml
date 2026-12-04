@@ -7,7 +7,25 @@ title = "Workspaces"
 area = "start"
 summary = "Draw, Animate, Colour, Everything and Review arrange the panels for what you're doing."
 where = ["workspace:Draw", "workspace:Animate", "workspace:Colour", "workspace:Everything", "workspace:Review"]
-stub = true
+how = [
+  "Pick a workspace with its tab in the middle of the top bar: Draw, Animate, Colour, Everything or Review.",
+  "Each one shows the panels and timeline for that kind of work; your drawing stays the same.",
+  "Right-click a tab › Customise workspaces… to rename, reorder or add your own.",
+]
+tips = [
+  "Everything shows every panel at once, for big screens.",
+]
+related = [
+  "start.panel",
+  "view.bars",
+  "review.workspace",
+]
+keywords = [
+  "layout",
+  "mode",
+  "tabs",
+]
+practice = "Switch to the Animate workspace, then back to Draw."
 
 [[feature]]
 id = "start.panel"
@@ -15,7 +33,22 @@ title = "The panel"
 area = "start"
 summary = "The side panel's tabs: Brushes, Colour, Layer, Sheet and History."
 where = ["panel:Brushes", "panel:Colour", "panel:Layer", "panel:Sheet", "panel:History", "view:Panel"]
-stub = true
+how = [
+  "The panel on the right has tabs: Brushes, Colour, Layer, Sheet (in Animate) and History.",
+  "Click a tab to show it; drag a tab to change their order.",
+  "View › Panel hides or shows the whole panel.",
+]
+related = [
+  "start.workspaces",
+  "layers.basics",
+  "colour.palettes",
+]
+keywords = [
+  "sidebar",
+  "dock",
+  "tabs",
+]
+practice = "Open the Layer tab, then the Brushes tab."
 
 [[feature]]
 id = "start.history"
@@ -23,7 +56,22 @@ title = "History"
 area = "start"
 summary = "Every step you've made, newest last: go back to any of them."
 where = ["panel:History"]
-stub = true
+how = [
+  "Open the History tab in the panel.",
+  "Each step you've made is listed, newest at the bottom.",
+  "Click a step to go back to just after it; click a later one to come forward again.",
+]
+tips = [
+  "Painting after going back starts a new history from there.",
+]
+related = [
+  "start.undo",
+]
+keywords = [
+  "steps",
+  "undo list",
+]
+practice = "Paint three strokes, then use History to go back to after the first."
 
 [[feature]]
 id = "start.undo"
@@ -31,7 +79,23 @@ title = "Undo and redo"
 area = "start"
 summary = "Takes back the last step (hold to keep undoing), or does it again."
 where = ["key:undo", "key:redo"]
-stub = true
+how = [
+  "Press Ctrl+Z (or the curved arrow in the top bar) to take back the last step.",
+  "Hold Ctrl+Z to keep undoing, step after step.",
+  "Ctrl+Shift+Z (or the other arrow) does it again.",
+]
+tips = [
+  "With a pen, a two-finger tap on a touch screen undoes too.",
+]
+related = [
+  "start.history",
+]
+keywords = [
+  "ctrl z",
+  "mistake",
+  "back",
+]
+practice = "Paint a stroke, undo it, then redo it."
 
 [[feature]]
 id = "start.start-page"
@@ -39,12 +103,61 @@ title = "Start page"
 area = "start"
 summary = "Your recent projects, new projects from sizes and templates, and the pen test."
 where = ["file:Start page"]
-stub = true
+how = [
+  "Click the coral pencil at the top left (or File › Start page).",
+  "Open a recent project, or start a new one from a size or template.",
+  "Pen test checks your pen's pressure and tilt.",
+]
+related = [
+  "file.new",
+  "file.open",
+  "settings.pen-test",
+]
+keywords = [
+  "home",
+  "recent",
+]
+practice = "Go to the start page and come back to your project."
 
 [[feature]]
 id = "start.about"
 title = "About Krayumi"
 area = "start"
 summary = "The version, and the licences of what's built in."
-where = ["file:About Krayumi", "window:About Krayumi"]
-stub = true
+where = ["help:About Krayumi", "window:About Krayumi"]
+how = [
+  "Help › About Krayumi shows the version you have.",
+  "Its Licences part lists everything built into the app and the licences it comes under.",
+]
+related = [
+  "start.help",
+]
+keywords = [
+  "version",
+  "licences",
+  "credits",
+]
+
+[[feature]]
+id = "start.help"
+title = "Help"
+area = "start"
+summary = "This window: every feature, where it is and how to use it. Press F1 for the tool you're using."
+where = ["help:Help…"]
+how = [
+  "Help › Help… (or F1) opens this window, on the card for the tool you're using.",
+  "Search at the top left: type what you want to do, like \"blur\" or \"onion\".",
+  "Or browse the areas in the list; See also jumps to related features.",
+]
+tips = [
+  "The Where chips show your own keys if you've changed them in Settings.",
+]
+related = [
+  "settings.shortcuts",
+]
+keywords = [
+  "f1",
+  "manual",
+  "guide",
+  "how to",
+]
