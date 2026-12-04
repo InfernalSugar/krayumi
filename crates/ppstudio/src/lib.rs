@@ -11,7 +11,7 @@
 //! | `audio/<hash>.<ext>` | a sound file a scene plays (as imported: WAV, MP3, OGG…) |
 //! | `fonts/<hash>.<ext>` | a font file text layers use (as imported: TTF, OTF, WOFF2) |
 //! | `references/<hash>.<ext>` | a reference picture the user imported to draw from (as imported) |
-//! | `models/<hash>.<ext>` | a 3D model painted on, its texture the canvas (as imported: OBJ, glTF, GLB) |
+//! | `models/<hash>.<ext>` | a 3D model painted on, its texture the canvas (the app keeps it as OBJ, whatever it was imported as) |
 //! | `lines/<drawing>` | a drawing's editable strokes (the app's own data, kept as given) |
 //! | `timelapse/<n>.jpg` | the timelapse: a small picture after each change (optional) |
 //!
@@ -555,7 +555,7 @@ pub struct Manifest {
     pub models: Vec<ModelFile>,
 }
 
-/// A 3D model kept in the project (as imported: OBJ, glTF, GLB). Its texture coordinates
+/// A 3D model kept in the project (the app keeps OBJ, read from OBJ, glTF, GLB or USDZ). Its texture coordinates
 /// map onto the canvas; the app's view of it is in `extra`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelFile {

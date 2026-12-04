@@ -1,7 +1,7 @@
 //! A 3D model to paint on: triangles with their texture coordinates (in the picture's
 //! orientation: 0, 0 the top-left corner) and normals. Read from OBJ or glTF / GLB (the
 //! first scene's meshes, their nodes' places baked in, and the base colour picture if
-//! there is one); kept in the project as OBJ ([`Mesh::to_obj`]), which reads back the same.
+//! there is one) or USD / USDZ ([`super::usd`]); kept in the project as OBJ ([`Mesh::to_obj`]), which reads back the same.
 
 use std::path::Path;
 
@@ -51,7 +51,7 @@ impl Mesh {
     }
 
     /// Normals for triangles that have none (zero length): their face's.
-    fn fill_normals(&mut self) {
+    pub(super) fn fill_normals(&mut self) {
         self.nrm.resize(self.pos.len(), [0.0; 3]);
         for t in 0..self.triangles() {
             let i = t * 3;
@@ -154,10 +154,8 @@ pub fn read_file(path: &Path) -> Result<Loaded, String> {
             Ok(Loaded { mesh, texture })
         }
         "gltf" | "glb" => parse_gltf(&bytes, dir.as_deref()),
-        "usdz" | "usd" | "usda" | "usdc" => {
-            Err("USDZ models can't be read yet: export it as glTF (GLB) or OBJ.".into())
-        }
-        _ => Err("pick an OBJ, glTF or GLB model".into()),
+        "usdz" | "usd" | "usda" | "usdc" => super::usd::read(path),
+        _ => Err("pick an OBJ, glTF, GLB or USD (USDZ) model".into()),
     }
 }
 
@@ -250,14 +248,14 @@ fn obj_texture(text: &str, dir: &Path) -> Option<(u32, u32, Vec<u8>)> {
 
 // ---- glTF ----
 
-type Mat4 = [f32; 16];
+pub(super) type Mat4 = [f32; 16];
 
-const IDENTITY: Mat4 = [
+pub(super) const IDENTITY: Mat4 = [
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
 ];
 
 /// a · b (column-major, as glTF's).
-fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
+pub(super) fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
     let mut o = [0.0; 16];
     for c in 0..4 {
         for r in 0..4 {
@@ -289,7 +287,18 @@ fn node_matrix(n: &serde_json::Value) -> Mat4 {
     let s = nums("scale")
         .filter(|v| v.len() == 3)
         .unwrap_or(vec![1.0; 3]);
-    let (x, y, z, w) = (q[0], q[1], q[2], q[3]);
+    let mut m = quat_matrix(q[0], q[1], q[2], q[3]);
+    for c in 0..3 {
+        for r in 0..3 {
+            m[c * 4 + r] *= s[c];
+        }
+    }
+    m[12..15].copy_from_slice(&t);
+    m
+}
+
+/// A turn as a quaternion (x, y, z, w), column-major.
+pub(super) fn quat_matrix(x: f32, y: f32, z: f32, w: f32) -> Mat4 {
     let r = [
         1.0 - 2.0 * (y * y + z * z),
         2.0 * (x * y + z * w),
@@ -302,26 +311,11 @@ fn node_matrix(n: &serde_json::Value) -> Mat4 {
         1.0 - 2.0 * (x * x + y * y),
     ];
     [
-        r[0] * s[0],
-        r[1] * s[0],
-        r[2] * s[0],
-        0.0,
-        r[3] * s[1],
-        r[4] * s[1],
-        r[5] * s[1],
-        0.0,
-        r[6] * s[2],
-        r[7] * s[2],
-        r[8] * s[2],
-        0.0,
-        t[0],
-        t[1],
-        t[2],
-        1.0,
+        r[0], r[1], r[2], 0.0, r[3], r[4], r[5], 0.0, r[6], r[7], r[8], 0.0, 0.0, 0.0, 0.0, 1.0,
     ]
 }
 
-fn apply(m: &Mat4, p: [f32; 3], w: f32) -> [f32; 3] {
+pub(super) fn apply(m: &Mat4, p: [f32; 3], w: f32) -> [f32; 3] {
     [0, 1, 2].map(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r] * w)
 }
 

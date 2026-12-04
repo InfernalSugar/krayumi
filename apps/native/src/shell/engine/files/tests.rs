@@ -3050,3 +3050,70 @@ fn a_3d_model_is_painted_through_its_view_kept_and_exported() {
     carry_out(&mut e2, &mut s2, Then::New);
     assert!(s2.paint3d.source.is_none());
 }
+
+/// The 3D view shows a stroke while it's painted (stamped on its texture), then the
+/// painter's own pixels once it ends.
+#[test]
+fn the_3d_view_shows_the_stroke_as_it_is_painted() {
+    use crate::shell::engine::paint3d::{self, raster::Camera};
+    use crate::shell::engine::{Phase, Sample};
+    let d = dir("paint3d-live");
+    let (mut e, mut s) = engine();
+    std::fs::write(
+        d.join("sq.obj"),
+        "v -1 -1 0\nv 1 -1 0\nv 1 1 0\nv -1 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3 4/4\n",
+    )
+    .unwrap();
+    paint3d::place(&mut e, &mut s, &d.join("sq.obj"));
+    s.paint3d.cam = Camera {
+        yaw: 0.0,
+        pitch: 0.0,
+        dist: 2.0,
+        light: 0.0,
+    };
+    s.paint3d.size = (200, 200);
+    paint3d::tick(&mut e, &mut s);
+    let red_at_middle = |s: &State| {
+        let sh = s.paint3d.shown.as_ref().unwrap();
+        let i = (100 * sh.w as usize + 100) * 4;
+        // (the desk-grey base is ~235 in each; red paint takes green and blue down)
+        sh.rgba[i] > 150 && sh.rgba[i + 1] < 140
+    };
+    assert!(!red_at_middle(&s));
+    e.apply(&mut s, &Action::NewLayer);
+    s.tool = crate::state::Tool::Brush;
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    s.set_brush_px(60.0);
+    let area = krayumi_ui::ui::Rect::new(0.0, 0.0, 200.0, 200.0);
+    s.paint3d.area = Some(area);
+    s.paint3d.pen_on = Some(area);
+    let smp = |s: &State, x: f32| {
+        let (dx, dy) = crate::shell::refs::doc_point(s, area, x, 100.0);
+        Sample {
+            x: dx,
+            y: dy,
+            pressure: 1.0,
+            tilt: (0.0, 0.0),
+            ms: 0,
+        }
+    };
+    s.paint3d.last = paint3d::canvas_point(&s, area, 90.0, 100.0);
+    let p = smp(&s, 90.0);
+    paint3d::pointer(&mut e, &mut s, Phase::Down, p, (90.0, 100.0));
+    for x in [94.0, 98.0, 102.0, 106.0, 110.0] {
+        let p = smp(&s, x);
+        paint3d::pointer(&mut e, &mut s, Phase::Move, p, (x, 100.0));
+    }
+    assert!(e.is_stroking());
+    paint3d::tick_live(&mut e, &mut s);
+    assert!(red_at_middle(&s), "shown while painted");
+    let p = smp(&s, 110.0);
+    paint3d::pointer(&mut e, &mut s, Phase::Up, p, (110.0, 100.0));
+    s.paint3d.pen_on = None;
+    e.tick(&mut s, Instant::now());
+    s.tooling.refs.picture_changes += 1;
+    std::thread::sleep(std::time::Duration::from_millis(130));
+    paint3d::tick(&mut e, &mut s);
+    assert!(s.paint3d.live.is_empty(), "the stamps went");
+    assert!(red_at_middle(&s), "the painter's pixels now");
+}

@@ -80,7 +80,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     let msg = if has {
                         "Drawing the model…"
                     } else {
-                        "Open an OBJ, glTF or GLB model with texture coordinates: its texture is this canvas, and the pen on the model paints it."
+                        "Open an OBJ, glTF, GLB or USDZ model with texture coordinates: its texture is this canvas, and the pen on the model paints it."
                     };
                     let l = f.lay_out(msg, &Style::body(14.0, kit::subtle()), Some(view.w - 48.0));
                     f.put_text(&l, view.x + 24.0, view.y + (view.h - l.height) / 2.0);
