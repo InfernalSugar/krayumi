@@ -641,11 +641,12 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
         }
         // a shape being dragged out: its line, as wide as the brush
         if let Some([a, b]) = s.tooling.shape {
-            let pts: Vec<(f32, f32)> = shape_points(s.tooling.shape_kind, a, b)
-                .iter()
-                .step_by(4)
-                .map(|p| to(*p))
-                .collect();
+            let pts: Vec<(f32, f32)> =
+                shape_points(s.tooling.shape_kind, a, b, s.tooling.shape_sides)
+                    .iter()
+                    .step_by(4)
+                    .map(|p| to(*p))
+                    .collect();
             let width = (s.brush_px() * z).clamp(1.5, 200.0);
             let mut col = s.colour;
             col[3] = 0.6;
@@ -706,6 +707,39 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             true,
         ) {
             s.actions.push(Action::Other("Shape: layer".into()));
+        }
+        // a polygon's sides: fewer, how many, more
+        if s.tooling.shape_kind == super::ShapeKind::Polygon {
+            let mut x = x + w + 8.0 + pw + 8.0;
+            let ry = y - 4.0;
+            let rh = h + 8.0;
+            for (id, sym, act) in [
+                ("canvas/shape-fewer", "−", "Shape: fewer sides"),
+                ("", "", ""),
+                ("canvas/shape-more", "+", "Shape: more sides"),
+            ] {
+                if id.is_empty() {
+                    let text = format!("{} sides", s.tooling.shape_sides);
+                    let l = f.lay_out(&text, &Style::body(13.0, label()).weight(600), None);
+                    let lw = l.width + 24.0;
+                    f.put(Quad::rect(x, y, lw, h, paper()).radius(h / 2.0));
+                    f.put_text(&l, x + 12.0, y + 8.0);
+                    x += lw + 8.0;
+                    continue;
+                }
+                let bw = crate::shell::kit::pill_width(f, sym).max(rh);
+                if crate::shell::kit::pill(
+                    f,
+                    id,
+                    Rect::new(x, ry, bw, rh),
+                    sym,
+                    Kind::Secondary,
+                    true,
+                ) {
+                    s.actions.push(Action::Other(act.into()));
+                }
+                x += bw + 8.0;
+            }
         }
     }
 
@@ -1534,6 +1568,7 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 ("pen-stroke", "Stroke with the brush", "Pen: stroke"),
                 ("pen-fill", "Fill", "Pen: fill"),
                 ("pen-select", "Make a selection", "Pen: select"),
+                ("pen-shape", "Make a shape layer", "Pen: shape"),
                 ("pen-back", "Take back a point", "Pen: back"),
                 ("pen-clear", "Clear", "Pen: clear"),
             ] {

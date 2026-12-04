@@ -2765,3 +2765,67 @@ fn a_shape_layer_stays_editable() {
             .is_empty()
     );
 }
+
+/// A pen path made a shape layer: filled when closed, saved and opened still a path,
+/// changed to open (outlined) in its window, exported as an SVG path.
+#[test]
+fn a_pen_path_becomes_a_shape_layer() {
+    use crate::shell::engine::shapes::{PATH, ShapeSpec, svg, tick};
+    use crate::shell::engine::tools::pen::{PenPath, corner};
+    let d = dir("path-shape");
+    let (mut e, mut s) = engine();
+    s.tool = crate::state::Tool::Pen;
+    s.colour = [0.0, 1.0, 0.0, 1.0];
+    s.tooling.pen = PenPath {
+        anchors: vec![
+            corner((40.0, 140.0)),
+            corner((100.0, 40.0)),
+            corner((160.0, 140.0)),
+        ],
+        closed: true,
+    };
+    e.apply(&mut s, &Action::Other("Pen: shape".into()));
+    assert!(s.tooling.pen.anchors.is_empty(), "the path is used up");
+    let l = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| !l.props.shape.is_empty())
+        .expect("a shape layer");
+    let id = l.id;
+    let sh = ShapeSpec::parse(&l.props.shape).unwrap();
+    assert_eq!((sh.kind, sh.closed, sh.path.len()), (PATH, true, 3));
+    let px = |e: &Engine, x: usize, y: usize| {
+        let w = e.painter.width() as usize;
+        let rgba = e.painter.layer_rgba(id);
+        rgba[(y * w + x) * 4 + 3]
+    };
+    assert_eq!(px(&e, 100, 110), 255, "filled");
+    // saved and opened: still a path
+    let out = d.join("path.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    let l2 = e2
+        .painter
+        .layers()
+        .iter()
+        .find(|l| !l.props.shape.is_empty())
+        .expect("still a shape");
+    let id2 = l2.id;
+    assert_eq!(ShapeSpec::parse(&l2.props.shape).unwrap(), sh);
+    // opened up in its window: outlined, no longer filled inside
+    s2.dialogs.shape.show(id2, "Path");
+    tick(&mut e2, &mut s2);
+    s2.dialogs.shape.set.closed = false;
+    s2.dialogs.shape.set.fill = None;
+    s2.dialogs.shape.set.stroke = Some([0.0, 0.0, 0.0]);
+    tick(&mut e2, &mut s2);
+    s2.dialogs.shape.open = false;
+    tick(&mut e2, &mut s2);
+    let w = e2.painter.width() as usize;
+    let rgba = e2.painter.layer_rgba(id2);
+    assert_eq!(rgba[(110 * w + 100) * 4 + 3], 0, "open: not filled");
+    assert!(svg(&e2).contains(r#"<path d="M40 140 C"#));
+    assert!(e2.painter.undo(), "one step");
+}

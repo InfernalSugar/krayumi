@@ -45,6 +45,8 @@ pub enum ShapeKind {
     Line,
     Rectangle,
     Ellipse,
+    /// a regular polygon in the box dragged out ([`Tooling::shape_sides`] sides)
+    Polygon,
 }
 
 impl ShapeKind {
@@ -53,13 +55,15 @@ impl ShapeKind {
             ShapeKind::Line => "Line",
             ShapeKind::Rectangle => "Rectangle",
             ShapeKind::Ellipse => "Ellipse",
+            ShapeKind::Polygon => "Polygon",
         }
     }
     pub fn next(self) -> ShapeKind {
         match self {
             ShapeKind::Line => ShapeKind::Rectangle,
             ShapeKind::Rectangle => ShapeKind::Ellipse,
-            ShapeKind::Ellipse => ShapeKind::Line,
+            ShapeKind::Ellipse => ShapeKind::Polygon,
+            ShapeKind::Polygon => ShapeKind::Line,
         }
     }
 }
@@ -197,6 +201,8 @@ pub struct ToolsUi {
     pub shape_kind: ShapeKind,
     /// the Shape tool makes shape layers (kept editable) instead of painting the shape
     pub shape_layer: bool,
+    /// a polygon's sides (3–64)
+    pub shape_sides: u32,
     pub text: Option<TextUi>,
     /// how the next text looks (the Text settings while none is typed)
     pub text_style: text::TextSpec,
@@ -351,6 +357,7 @@ impl Default for ToolsUi {
             shape: None,
             shape_kind: ShapeKind::default(),
             shape_layer: false,
+            shape_sides: 6,
             text: None,
             text_style: text::TextSpec::default(),
             fonts: text::GENERIC_FONTS.iter().map(|f| f.to_string()).collect(),
@@ -1127,6 +1134,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                         ShapeKind::Rectangle => 0,
                         ShapeKind::Ellipse => 1,
                         ShapeKind::Line => 2,
+                        ShapeKind::Polygon => super::shapes::POLYGON,
                     };
                     if (to.0 - from.0).hypot(to.1 - from.1) >= 1.0 {
                         super::shapes::make(e, s, kind, from, to);
@@ -1436,6 +1444,13 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             }
         }
         "Pen: clear" => s.tooling.pen = pen::PenPath::default(),
+        // the path kept editable as a shape layer (closed: filled; open: outlined)
+        "Pen: shape" => {
+            let path = std::mem::take(&mut s.tooling.pen);
+            if super::shapes::make_path(e, s, &path) == 0 {
+                s.tooling.pen = path;
+            }
+        }
         // strokes picked with Select line: copied (cut) as strokes
         "Copy" | "Cut" if s.tooling.line_sel.is_some() => {
             lines_tool::apply(
@@ -1609,6 +1624,11 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         }
         "Shape: next" => s.tooling.shape_kind = s.tooling.shape_kind.next(),
         "Shape: layer" => s.tooling.shape_layer = !s.tooling.shape_layer,
+        // a polygon's sides, one more or fewer
+        "Shape: more sides" => s.tooling.shape_sides = (s.tooling.shape_sides + 1).min(64),
+        "Shape: fewer sides" => {
+            s.tooling.shape_sides = s.tooling.shape_sides.saturating_sub(1).max(3)
+        }
         "Text: changed" => text_update(e, s),
         "Text: commit" => text_commit(e, s),
         "Text: cancel" => text_cancel(e, s),
@@ -2881,7 +2901,7 @@ fn shape_end(s: &State, from: (f32, f32), to: (f32, f32)) -> (f32, f32) {
 }
 
 /// The points a shape's stroke goes through, about every 2 px.
-pub fn shape_points(kind: ShapeKind, a: (f32, f32), b: (f32, f32)) -> Vec<(f32, f32)> {
+pub fn shape_points(kind: ShapeKind, a: (f32, f32), b: (f32, f32), sides: u32) -> Vec<(f32, f32)> {
     let seg = |p: (f32, f32), q: (f32, f32), out: &mut Vec<(f32, f32)>| {
         let n = ((q.0 - p.0).hypot(q.1 - p.1) / 2.0).ceil().max(1.0) as usize;
         for i in 0..n {
@@ -2896,6 +2916,12 @@ pub fn shape_points(kind: ShapeKind, a: (f32, f32), b: (f32, f32)) -> Vec<(f32, 
             let c = [a, (b.0, a.1), b, (a.0, b.1)];
             for i in 0..4 {
                 seg(c[i], c[(i + 1) % 4], &mut out);
+            }
+        }
+        ShapeKind::Polygon => {
+            let c = super::shapes::polygon_corners(a, b, sides);
+            for i in 0..c.len() {
+                seg(c[i], c[(i + 1) % c.len()], &mut out);
             }
         }
         ShapeKind::Ellipse => {
@@ -2939,7 +2965,7 @@ fn draw_shape(
     br.get_mut(BrushSetting::SlowTracking).base_value = 0.0;
     let pressure = pressure.clamp(0.05, 1.0);
     e.painter.begin_stroke();
-    for p in shape_points(kind, a, b) {
+    for p in shape_points(kind, a, b, s.tooling.shape_sides) {
         e.painter
             .stroke_to(&br, p.0, p.1, pressure, 0.0, 0.0, 0.004);
     }
