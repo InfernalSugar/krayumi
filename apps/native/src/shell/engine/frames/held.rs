@@ -228,9 +228,5 @@ pub fn give_back() {
 
 /// This thread runs below the window's.
 fn lower_priority() {
-    #[cfg(target_os = "linux")]
-    // SAFETY: plain system call; on Linux it changes the calling thread only
-    unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, 0, krayumi_export::BACKGROUND_NICE);
-    }
+    crate::priority::lower_this_thread(krayumi_export::BACKGROUND_NICE);
 }

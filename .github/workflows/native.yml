@@ -1,6 +1,6 @@
 name: Native app
 
-# The native app's Linux packages (the beta): an AppImage (it updates itself from
+# The native app's packages (the beta). Linux: an AppImage (it updates itself from
 # krayumi.com/updates/native-beta) and a .deb, built on the oldest supported Ubuntu,
 # opened to check they run, and kept as the run's files (Krayumi-native-Linux) for the
 # Native release workflow to publish. Signed for the updater when TAURI_SIGNING_PRIVATE_KEY is
@@ -81,3 +81,45 @@ jobs:
             out/*.AppImage
             out/*.AppImage.sig
             out/*.deb
+
+  # Windows: the .exe (with its packs and Rhubarb beside it), an installer for the person
+  # installing it (NSIS, no administrator) and a portable .zip, kept as the run's files
+  # (Krayumi-native-Windows). Unsigned for now: Windows says "Windows protected your PC"
+  # (More info › Run anyway).
+  windows:
+    name: Native app (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: native-release-windows
+      - run: cargo build --release --locked -p krayumi-native
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Rhubarb for lip-sync (MIT; apps/studio/src-tauri/rhubarb/LICENSE.md); in PowerShell,
+      # so its `tar` is Windows' own (Git Bash's reads "C:" as a remote host)
+      - run: node apps/studio/scripts/fetch-rhubarb.mjs
+        shell: pwsh
+      # NSIS for the installer (where the runner image doesn't have it)
+      - run: command -v makensis || test -x "/c/Program Files (x86)/NSIS/makensis.exe" || choco install nsis -y --no-progress
+      - name: Package
+        run: apps/native/packaging/windows/package.sh out
+      # the .exe says its version (no window: no GPU on the runners); the installer and
+      # the zip are there
+      - name: They run
+        run: |
+          version=$(target/release/krayumi.exe --version | awk '{print $NF}')
+          test -n "$version"
+          ls out/Krayumi-beta_${version}_x64-setup.exe out/Krayumi-beta_${version}_x64-portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Krayumi-native-Windows
+          path: |
+            out/*.exe
+            out/*.zip

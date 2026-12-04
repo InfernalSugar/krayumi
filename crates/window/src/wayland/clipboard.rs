@@ -24,7 +24,7 @@ use wayland_client::protocol::{
 };
 use wayland_client::{Connection, Dispatch, QueueHandle, event_created_child};
 
-use crate::State;
+use super::State;
 
 /// The text types offered and taken, best first.
 const TEXT: [&str; 5] = [

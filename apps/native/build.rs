@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 fn main() {
+    windows_resources();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/static/brushes");
     let manifest = dir.join("manifest.json");
     println!("cargo:rerun-if-changed={}", manifest.display());
@@ -156,5 +157,29 @@ fn add_packs(m: &mut serde_json::Value, extra: &serde_json::Value) {
     match m.get_mut("packs").and_then(|p| p.as_array_mut()) {
         Some(p) => p.extend(more),
         None => m["packs"] = Value::from(more),
+    }
+}
+
+/// Windows: the icon (resource 1: the window's and the taskbar's) and the version details
+/// Explorer shows, built into the .exe.
+fn windows_resources() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let icon = Path::new(env!("CARGO_MANIFEST_DIR")).join("../studio/src-tauri/icons/icon.ico");
+    println!("cargo:rerun-if-changed={}", icon.display());
+    let mut res = winresource::WindowsResource::new();
+    res.set_icon_with_id(&icon.to_string_lossy(), "1")
+        .set("ProductName", "Krayumi beta")
+        .set("FileDescription", "Krayumi beta")
+        .set("CompanyName", "Krayumi")
+        .set("LegalCopyright", "Krayumi");
+    // (cross-building from Linux: MinGW's windres)
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") && cfg!(not(windows)) {
+        res.set_windres_path("x86_64-w64-mingw32-windres");
+        res.set_ar_path("x86_64-w64-mingw32-ar");
+    }
+    if let Err(e) = res.compile() {
+        println!("cargo:warning=the .exe's icon and details: {e}");
     }
 }

@@ -31,12 +31,24 @@ pub const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 /// This build's own version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The updater's key for this computer (as Tauri names them).
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub const PLATFORM: &str = "windows-x86_64";
+#[cfg(all(not(windows), target_arch = "x86_64"))]
 pub const PLATFORM: &str = "linux-x86_64";
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(not(windows), target_arch = "aarch64"))]
 pub const PLATFORM: &str = "linux-aarch64";
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub const PLATFORM: &str = "linux-other";
+#[cfg(all(windows, target_arch = "aarch64"))]
+pub const PLATFORM: &str = "windows-aarch64";
+
+/// Where a new version is downloaded from by hand (an update this build can't install
+/// itself: a .deb, or Windows, where the installer comes from the releases page).
+pub const DOWNLOAD_PAGE: &str = if cfg!(windows) {
+    "https://github.com/InfernalSugar/krayumi/releases"
+} else {
+    "https://krayumi.com/download"
+};
 
 /// The manifest the website serves (Tauri's updater format).
 #[derive(Debug, Clone, PartialEq, Deserialize)]

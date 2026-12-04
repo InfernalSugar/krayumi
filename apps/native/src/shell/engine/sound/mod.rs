@@ -615,11 +615,7 @@ pub fn add_sound(e: &mut Engine, s: &mut State, name: &str, bytes: Vec<u8>) -> b
 
 /// The decoding threads run below the window's priority.
 fn lower_priority() {
-    #[cfg(unix)]
-    // SAFETY: this thread's own nice value
-    unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, 0, 5);
-    }
+    crate::priority::lower_this_thread(5);
 }
 
 /// A waveform at another rate (the cut's rate changed), off the window's thread.

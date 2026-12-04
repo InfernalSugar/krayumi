@@ -97,11 +97,7 @@ pub fn pending() -> bool {
 
 fn worker(jobs: Receiver<Job>, back: Sender<(String, Vec<u8>)>) {
     // (behind the window and the pen)
-    #[cfg(unix)]
-    // SAFETY: setpriority on this thread only (0: the calling thread), no pointers
-    unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
-    }
+    crate::priority::lower_this_thread(10);
     let dir = crate::paths::state_dir().join("brush-previews");
     while let Ok(j) = jobs.recv() {
         let hash = blake3::hash(

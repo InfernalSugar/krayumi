@@ -559,9 +559,16 @@ fn carry_out_update(s: &mut State, u: &mut crate::update::Updater, ask: update_u
         Download => {
             // the website's page, in the browser (never in a check)
             if std::env::var_os("KRAYUMI_NO_SYSTEM_WINDOWS").is_none() {
-                let _ = std::process::Command::new("xdg-open")
-                    .arg("https://krayumi.com/download")
-                    .spawn();
+                // (Windows: `start`, through cmd; elsewhere the desktop's opener)
+                let _ = if cfg!(windows) {
+                    std::process::Command::new("cmd")
+                        .args(["/C", "start", "", crate::update::DOWNLOAD_PAGE])
+                        .spawn()
+                } else {
+                    std::process::Command::new("xdg-open")
+                        .arg(crate::update::DOWNLOAD_PAGE)
+                        .spawn()
+                };
             }
             s.update.hidden = true;
         }
@@ -668,6 +675,47 @@ fn upload_picture(
         s.tooling.refs.picture_changes += 1;
     }
     Ok((up, false))
+}
+
+/// For checks: the frame `KRAYUMI_SHOT_FRAME` (90 by default; 0: every frame, the file
+/// always the latest) drawn into `img`, saved as the PNG `KRAYUMI_SHOT` names (BGRA read
+/// back, made RGBA).
+fn shot_frame(gpu: &Gpu, img: &krayumi_gpu::FrameImage, n: &mut u32) {
+    let Some(path) = std::env::var_os("KRAYUMI_SHOT") else {
+        return;
+    };
+    *n += 1;
+    let want = std::env::var("KRAYUMI_SHOT_FRAME")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(90u32);
+    // (0: every frame, the file always the latest)
+    if want != 0 && *n != want {
+        return;
+    }
+    let Ok(mut px) = gpu.read_back(img) else {
+        eprintln!("KRAYUMI_SHOT: the frame couldn't be read back");
+        return;
+    };
+    for p in px.chunks_mut(4) {
+        p.swap(0, 2);
+        p[3] = 255;
+    }
+    let file = match std::fs::File::create(&path) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("KRAYUMI_SHOT: {e}");
+            return;
+        }
+    };
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), img.width, img.height);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    match enc.write_header().and_then(|mut w| w.write_image_data(&px)) {
+        Ok(()) if want != 0 => eprintln!("KRAYUMI_SHOT: frame {want} saved"),
+        Ok(()) => {}
+        Err(e) => eprintln!("KRAYUMI_SHOT: {e}"),
+    }
 }
 
 /// Whether the interface is dark: Settings' theme, or as the system is (`system`: what it
@@ -943,6 +991,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         .then(crate::settings::WindowPlace::load)
         .flatten()
         .unwrap_or_default();
+    // (frames drawn, for KRAYUMI_SHOT)
+    let mut shots = 0u32;
     let mut win = Window::open(
         &gpu,
         krayumi_window::Options {
@@ -2190,6 +2240,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             second,
             comp_cell.borrow_mut().as_mut().filter(|_| on_gpu),
         )?;
+        // (checks: `KRAYUMI_SHOT=<file.png>` keeps the 90th frame as it was drawn, the window
+        // seen or not; `KRAYUMI_SHOT_FRAME` picks another)
+        shot_frame(&gpu, img, &mut shots);
         // playback: a new frame drawn at once is handed over when due (it was made ahead)
         // (the frame as playback's clock counts it: the scene's while the whole scene plays)
         let play_frame = eng

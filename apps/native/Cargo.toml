@@ -38,8 +38,6 @@ serde = { version = "1", features = ["derive"] }
 miniz_oxide = "0.8"
 # (the threads decoding drawings ahead run at a lower priority)
 libc = "0.2"
-# the desktop portal (the system file dialog), over D-Bus
-zbus = "5"
 # (an export runs at a lower priority than the window)
 # drawing together: the live session (peer to peer), on its own thread and runtime
 krayumi-share = { path = "../../crates/share" }
@@ -57,9 +55,24 @@ toml = { version = "0.9", default-features = false, features = ["parse", "serde"
 # 3D painting: USD / USDZ models (pure Rust)
 openusd = { version = "0.9", default-features = false }
 
+# the desktop portal (the system file dialog, the light or dark look), over D-Bus
+[target.'cfg(not(windows))'.dependencies]
+zbus = "5"
+
+# Windows: the Open and Save dialogs, the light or dark setting, threads' priorities
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_Registry",
+  "Win32_System_Threading",
+  "Win32_UI_Controls_Dialogs",
+] }
+
 [build-dependencies]
 # (the brush library: its manifest, read at build time)
 serde_json = "1"
+# (Windows: the app's icon and version in the .exe)
+winresource = "0.1"
 
 [dev-dependencies]
 # (the export checks build an engine from the measuring fixtures)

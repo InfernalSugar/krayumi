@@ -54,6 +54,8 @@ mod dabs;
 pub mod dmabuf;
 mod draw2d;
 mod layers;
+#[cfg(windows)]
+pub mod swapchain;
 pub use dabs::{DAB_WORDS, NO_PICTURE, SMUDGE_WORDS};
 #[cfg(target_os = "linux")]
 pub use dmabuf::{DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888, DmabufImage};
@@ -67,8 +69,16 @@ pub use layers::{
 /// compositor as dmabufs; elsewhere none yet: frames are plain images).
 #[cfg(target_os = "linux")]
 const DEVICE_EXTENSIONS: &[&CStr] = dmabuf::DEVICE_EXTENSIONS;
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+const DEVICE_EXTENSIONS: &[&CStr] = &[ash::khr::swapchain::NAME];
+#[cfg(not(any(target_os = "linux", windows)))]
 const DEVICE_EXTENSIONS: &[&CStr] = &[];
+
+/// The instance extensions presentation needs (Windows: a surface on a window).
+#[cfg(windows)]
+const INSTANCE_EXTENSIONS: &[&CStr] = &[ash::khr::surface::NAME, ash::khr::win32_surface::NAME];
+#[cfg(not(windows))]
+const INSTANCE_EXTENSIONS: &[&CStr] = &[];
 
 /// What the chosen GPU is.
 #[derive(Debug, Clone)]
@@ -109,9 +119,12 @@ impl Gpu {
             .application_name(c"Krayumi")
             .engine_name(c"Krayumi")
             .api_version(vk::make_api_version(0, 1, 3, 0));
+        let inst_exts: Vec<_> = INSTANCE_EXTENSIONS.iter().map(|e| e.as_ptr()).collect();
         let instance = match unsafe {
             entry.create_instance(
-                &vk::InstanceCreateInfo::default().application_info(&app),
+                &vk::InstanceCreateInfo::default()
+                    .application_info(&app)
+                    .enabled_extension_names(&inst_exts),
                 None,
             )
         } {
@@ -383,7 +396,7 @@ impl Gpu {
                     fam,
                 ),
                 (
-                    vk::ImageLayout::GENERAL,
+                    image.rest,
                     vk::AccessFlags::empty(),
                     vk::PipelineStageFlags::BOTTOM_OF_PIPE,
                     image.peer(fam),
@@ -430,7 +443,7 @@ impl Gpu {
                     cmd,
                     image.image,
                     (
-                        vk::ImageLayout::GENERAL,
+                        image.rest,
                         vk::AccessFlags::empty(),
                         vk::PipelineStageFlags::TOP_OF_PIPE,
                         image.peer(fam),
@@ -472,7 +485,7 @@ impl Gpu {
                         fam,
                     ),
                     (
-                        vk::ImageLayout::GENERAL,
+                        image.rest,
                         vk::AccessFlags::empty(),
                         vk::PipelineStageFlags::BOTTOM_OF_PIPE,
                         image.peer(fam),
@@ -524,6 +537,11 @@ pub struct FrameImage {
     /// handed to another queue family when drawn (the compositor's: a dmabuf), and taken
     /// back from it before drawing
     pub(crate) foreign: bool,
+    /// the layout it's left in when drawn (and found in before drawing again): GENERAL,
+    /// or PRESENT_SRC for a swapchain's image (Windows)
+    pub(crate) rest: vk::ImageLayout,
+    /// its image and memory are its own (a swapchain's images are the swapchain's)
+    pub(crate) owned: bool,
 }
 
 impl FrameImage {
@@ -578,6 +596,8 @@ impl FrameImage {
             width,
             height,
             foreign: false,
+            rest: vk::ImageLayout::GENERAL,
+            owned: true,
         };
         unsafe { d.bind_image_memory(image, memory, 0) }.ctx("vkBindImageMemory")?;
         Ok(img)
@@ -598,8 +618,10 @@ impl Drop for FrameImage {
     fn drop(&mut self) {
         // SAFETY: made by this device; the Gpu outlives its images
         unsafe {
-            self.device.destroy_image(self.image, None);
-            self.device.free_memory(self.memory, None);
+            if self.owned {
+                self.device.destroy_image(self.image, None);
+                self.device.free_memory(self.memory, None);
+            }
         }
     }
 }
@@ -949,7 +971,7 @@ impl Gpu {
                     fam,
                 ),
                 (
-                    vk::ImageLayout::GENERAL,
+                    frame.rest,
                     vk::AccessFlags::empty(),
                     vk::PipelineStageFlags::BOTTOM_OF_PIPE,
                     frame.peer(fam),

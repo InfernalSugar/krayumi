@@ -38,10 +38,7 @@ pub fn pool() -> &'static rayon::ThreadPool {
 
 /// This thread goes behind the window's for the processor (a little: nice 5).
 pub fn behind() {
-    // SAFETY: setpriority on the calling thread (who 0 is this thread on Linux)
-    unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, 0, 5);
-    }
+    crate::priority::lower_this_thread(5);
 }
 
 /// A tile as it came over the wire (raw deflate), and where.

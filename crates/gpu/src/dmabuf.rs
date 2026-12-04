@@ -150,6 +150,8 @@ impl DmabufImage {
                 width,
                 height,
                 foreign: true,
+                rest: vk::ImageLayout::GENERAL,
+                owned: true,
             },
             modifier: 0,
             offset: 0,

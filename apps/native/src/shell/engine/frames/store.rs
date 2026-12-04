@@ -191,11 +191,7 @@ pub fn ahead_pool() -> &'static rayon::ThreadPool {
             .num_threads(2)
             .thread_name(|i| format!("pp-ahead-{i}"))
             .start_handler(|_| {
-                // SAFETY: plain system calls on this thread's own id
-                unsafe {
-                    let tid = libc::gettid();
-                    libc::setpriority(libc::PRIO_PROCESS, tid as libc::id_t, 10);
-                }
+                crate::priority::lower_this_thread(10);
             })
             .build()
             .expect("the drawings' threads ahead")
