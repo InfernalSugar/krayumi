@@ -6,8 +6,11 @@
   2026-12-04):
   1. its Help entry in `apps/native/help/<area>.toml`: summary, where (keys of what the
      app offers), how (steps), tips, related; not `stub`;
-  2. its **live preview**: a demo script the Help card loops (H3's demo player);
-  3. its **practice**: a hands-on task with a check (H8's practice lessons).
+  2. its **live preview**: a demo script in `apps/native/help/demos.txt` (or, for a
+     menu item or window, its `where` / `way` so the "where it is" preview plays it);
+  3. its **practice**: a task in a practice set (`apps/native/src/shell/tour.rs`,
+     `SETS`) with a check the app makes from the project, and the entry's `practice`
+     line.
   The coverage tests in `apps/native/src/shell/help.rs` fail when something the app
   offers has no entry. Plan: `docs/planning/HELP_AND_TOURS.md`.
 - Commit messages and PRs: no tool or assistant attribution (the commit-msg hook and the

@@ -224,6 +224,8 @@ pub struct Settings {
     /// the tours done (their ids), and whether the first one's been offered
     pub tours_done: Vec<String>,
     pub tour_offered: bool,
+    /// the practice tasks done (`set/task`)
+    pub practice_done: Vec<String>,
     /// rulers along the canvas, in `units` ("px", "in", "cm"; `ppi` pixels an inch)
     pub rulers: bool,
     pub units: String,
@@ -399,6 +401,7 @@ impl Default for Settings {
             reduce_motion: false,
             tours_done: Vec::new(),
             tour_offered: false,
+            practice_done: Vec::new(),
             rulers: false,
             units: "px".into(),
             ppi: 300.0,

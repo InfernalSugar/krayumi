@@ -84,11 +84,19 @@ pub fn plan(f: &Feature, s: &State) -> Option<Spot> {
         // (in a sentence: no "…" before its full stop)
         let said = label.trim_end_matches('…');
         let found = match kind {
-            "tool" if s.settings.layout.rail => Some(spot(
-                Open::Nothing,
-                Some(format!("tools/{label}")),
-                format!("{said} is here, on the tool rail."),
-            )),
+            // (a tool on this workspace's rail: else its key says where)
+            "tool"
+                if s.settings.layout.rail
+                    && crate::shell::tools::rail_tools(s.workspace)
+                        .iter()
+                        .any(|t| crate::shell::tools::tool_info(*t).0 == label) =>
+            {
+                Some(spot(
+                    Open::Nothing,
+                    Some(format!("tools/{label}")),
+                    format!("{said} is here, on the tool rail."),
+                ))
+            }
             "file" | "view" | "help" => {
                 let menu = match kind {
                     "file" => "header/file",
@@ -199,7 +207,16 @@ pub fn plan(f: &Feature, s: &State) -> Option<Spot> {
             return found;
         }
     }
-    key_only
+    key_only.or_else(|| {
+        // (a tool on another workspace's rail only)
+        f.at.iter().find_map(|w| w.strip_prefix("tool:")).map(|t| {
+            spot(
+                Open::Nothing,
+                None,
+                format!("{} is on the Everything workspace's tool rail.", t.trim()),
+            )
+        })
+    })
 }
 
 /// Try it: Show me, waiting for the control to be used (the note says what to do: the

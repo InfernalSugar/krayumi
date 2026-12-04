@@ -285,6 +285,9 @@ pub struct State {
     pub tour: Option<crate::shell::tour::Run>,
     pub tours_ui: bool,
     pub tours_was: bool,
+    /// the practice sets' list open
+    pub practice_ui: bool,
+    pub practice_was: bool,
     /// guide mode, "What's this?" (`shell::guide`)
     pub guide: crate::shell::guide::GuideUi,
     /// Help's Show me under way (`shell::spotlight`)
@@ -560,6 +563,8 @@ impl State {
             tour: None,
             tours_ui: false,
             tours_was: false,
+            practice_ui: false,
+            practice_was: false,
             artboards_ui: false,
             actions_rec: None,
             actions_ui: false,

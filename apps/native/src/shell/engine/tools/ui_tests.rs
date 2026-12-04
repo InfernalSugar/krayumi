@@ -2194,3 +2194,279 @@ fn the_tours_list_starts_a_tour() {
     sh.pass();
     assert!(!sh.s.tours_ui && sh.s.tour.is_some());
 }
+
+/// Every tour from start to end: each step's control shows where it says (none lights up
+/// nothing), Next where it's Next, and each wait met as the person would meet it.
+#[test]
+fn every_tour_runs_and_lights_real_controls() {
+    use crate::shell::tour::{TOURS, Target, Wait, start};
+    let mut problems = Vec::new();
+    for tour in TOURS {
+        let Some(mut sh) = Shell::new(Workspace::Draw) else {
+            return;
+        };
+        sh.s.project.unsaved = false;
+        start(&mut sh.s, tour.id);
+        for _ in 0..4 {
+            sh.pass();
+        }
+        let n = (tour.steps)().len();
+        let mut guard = 0;
+        while let Some(run) = sh.s.tour.clone() {
+            guard += 1;
+            if guard > 40 {
+                problems.push(format!("{}: stuck at step {}", tour.id, run.at));
+                break;
+            }
+            let st = run.steps[run.at].clone();
+            sh.pass();
+            sh.pass();
+            // its control is on the screen
+            let rect = match &st.target {
+                Target::Nothing => None,
+                Target::Element(e) => Some(sh.ui.rect_of(e).ok_or(e.to_string())),
+                Target::PanelTab(l) => Some(
+                    crate::shell::panel::tabs_for(sh.s.workspace)
+                        .iter()
+                        .position(|t| t.0 == *l)
+                        .and_then(|i| sh.ui.rect_of(&format!("panel/tab/{i}")))
+                        .ok_or(format!("panel tab {l}")),
+                ),
+                Target::WorkspaceTab(w) => Some(
+                    sh.s.settings
+                        .workspaces
+                        .iter()
+                        .position(|d| d.name == *w)
+                        .and_then(|i| sh.ui.rect_of(&format!("header/tab/{i}")))
+                        .ok_or(format!("workspace tab {w}")),
+                ),
+            };
+            if let Some(Err(what)) = &rect {
+                problems.push(format!(
+                    "{} step {} ({}): {what} not shown",
+                    tour.id,
+                    run.at + 1,
+                    st.title
+                ));
+            }
+            meet(&mut sh, &st.wait);
+            sh.pass();
+            sh.pass();
+            // (what a step opened goes again, as the person would close it)
+            if sh.s.help.open {
+                sh.s.help.open = false;
+            }
+            if sh.s.guide.on {
+                crate::shell::guide::toggle(&mut sh.s);
+            }
+            sh.s.adjust = None;
+            sh.s.playing = false;
+            if sh.s.tour.as_ref().is_some_and(|r| r.at == run.at) && st.wait != Wait::Menu("") {
+                // (not moved on: say so once)
+                if guard > 2 * n {
+                    problems.push(format!("{} step {}: didn't move on", tour.id, run.at + 1));
+                    break;
+                }
+            }
+        }
+        if !sh.s.settings.tours_done.iter().any(|t| t == tour.id)
+            && !problems.iter().any(|p| p.starts_with(tour.id))
+        {
+            problems.push(format!("{}: not ticked as done", tour.id));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// A tour's or practice task's wait met, as the person would meet it.
+fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
+    use crate::shell::tour::Wait;
+    let s = &mut sh.s;
+    match *wait {
+        Wait::Next => {
+            let b = sh.ui.rect_of("tour/next").expect("Next");
+            sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
+        }
+        Wait::Tool(t) => {
+            // (the tool's own button, as the person would)
+            let (name, _, _) = crate::shell::tools::tool_info(t);
+            match sh.ui.rect_of(&format!("tools/{name}")) {
+                Some(b) => sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0)),
+                None => sh.s.tool = t,
+            }
+        }
+        Wait::Drew => s.tooling.history_done += 1,
+        Wait::Brush => s.brush_id = format!("{}-other", s.brush_id),
+        Wait::Colour => s.colour = [0.31, 0.62, 0.21, 1.0],
+        Wait::PanelTab(l) => {
+            let i = crate::shell::panel::tabs_for(s.workspace)
+                .iter()
+                .position(|t| t.0 == l)
+                .unwrap();
+            s.panel_tab[s.workspace.index()] = i;
+        }
+        Wait::MoreLayers => s.actions.push(crate::state::Action::NewLayer),
+        Wait::Undo => s.tooling.history_done = 0,
+        Wait::Menu(_) => {}
+        Wait::Workspace(w) => {
+            let id = format!("{w:?}").to_lowercase();
+            crate::shell::workspaces::switch(s, &id);
+        }
+        Wait::MoreCels(k) => {
+            for _ in 0..k {
+                s.sheet.tracks[0]
+                    .cels
+                    .push(crate::shell::engine::frames::sheet::Cel::new(
+                        9,
+                        1,
+                        Default::default(),
+                    ));
+            }
+        }
+        Wait::Onion => s.onion = true,
+        Wait::Playing => s.playing = true,
+        Wait::Blend => s.layers[0].blend = brush::Blend::Multiply,
+        Wait::Clipped => s.layers[0].clip = true,
+        Wait::Masked => s.layers[0].mask = true,
+        Wait::Selection => s.tooling.selection = Some([0.0, 0.0, 10.0, 10.0]),
+        Wait::TextLayer => s.layers[0].text = true,
+        Wait::ShapeLayer => s.layers[0].shape = true,
+        Wait::FillLayer => s.layers[0].fill = true,
+        Wait::LineLayer => s.layers[0].lines = true,
+        Wait::Artboards(k) => {
+            for _ in 0..k {
+                s.artboards.push(crate::shell::engine::artboards::Artboard {
+                    name: "A".into(),
+                    x: 0,
+                    y: 0,
+                    w: 10,
+                    h: 10,
+                });
+            }
+        }
+        Wait::Model(with) => {
+            s.paint3d.open = true;
+            if with {
+                let m = crate::shell::engine::paint3d::mesh::parse_obj(
+                    "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 2/2 3/3\n",
+                )
+                .unwrap();
+                s.paint3d.source = Some(crate::shell::engine::paint3d::Source::of_mesh("m", &m));
+            }
+        }
+        Wait::Symmetry => s.tooling.guides.symmetry.mode = "vertical".into(),
+        Wait::Note => s.notes.push(crate::state::Note {
+            author: "A".into(),
+            text: "t".into(),
+            frame: 0,
+            colour: [0.0; 4],
+            resolved: false,
+            at: None,
+        }),
+        Wait::Guide => crate::shell::guide::toggle(s),
+        Wait::HelpOpen => s.help.open = true,
+        Wait::Adjust => s.adjust = Some(Default::default()),
+    }
+}
+
+/// Every practice set from start to end: each task checked from the project as it's done,
+/// kept as done in Settings; the card's Show me opens the task's Help card, Hint says more.
+#[test]
+fn every_practice_set_is_checked_task_by_task() {
+    use crate::shell::tour::{SETS, practise, task_id};
+    let mut problems = Vec::new();
+    for set in SETS {
+        let Some(mut sh) = Shell::new(Workspace::Draw) else {
+            return;
+        };
+        sh.s.project.unsaved = false;
+        practise(&mut sh.s, set.id, 0);
+        for _ in 0..4 {
+            sh.pass();
+        }
+        let tasks = (set.tasks)();
+        let mut first = true;
+        let mut guard = 0;
+        while let Some(i) = sh.s.tour.as_ref().map(|r| r.at) {
+            guard += 1;
+            if guard > 3 * tasks.len() {
+                problems.push(format!("{} task {}: stuck", set.id, i + 1));
+                break;
+            }
+            let task = tasks[i].clone();
+            sh.pass();
+            if first {
+                first = false;
+                // the card: Hint, then Show me (the task's Help card)
+                if let Some(h) = sh.ui.rect_of("practice/hint") {
+                    sh.click((h.x + h.w / 2.0, h.y + h.h / 2.0));
+                    sh.pass();
+                    sh.save(&format!("practice-{}", set.id));
+                }
+                let b = sh.ui.rect_of("practice/show").expect("Show me on the card");
+                sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
+                sh.pass();
+                if sh.s.help.entry.as_deref() != task.feature {
+                    problems.push(format!("{}: Show me opened {:?}", set.id, sh.s.help.entry));
+                }
+                sh.s.help.open = false;
+                sh.pass();
+            }
+            meet(&mut sh, &task.wait);
+            sh.pass();
+            sh.pass();
+            sh.s.playing = false;
+            sh.s.adjust = None;
+        }
+        for (i, t) in tasks.iter().enumerate() {
+            if !sh.s.settings.practice_done.contains(&task_id(set.id, i)) {
+                problems.push(format!(
+                    "{} task {} ({}): not checked",
+                    set.id,
+                    i + 1,
+                    t.title
+                ));
+            }
+        }
+        sh.pass();
+        if sh.s.tour.is_some() {
+            problems.push(format!("{}: didn't end", set.id));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// Help › Practice… lists the sets with their progress; a Help card's Practice starts its
+/// set at its task.
+#[test]
+fn practice_starts_from_its_list_and_from_a_card() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.project.unsaved = false;
+    sh.s.settings.practice_done = vec!["layers/0".into()];
+    sh.s.practice_ui = true;
+    sh.pass();
+    sh.pass();
+    sh.save("practice-list");
+    let b = sh.ui.rect_of("practice/start/layers").unwrap();
+    sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
+    sh.pass();
+    let r = sh.s.tour.as_ref().expect("practising");
+    assert!(
+        r.practice && r.id == "layers" && r.at == 1,
+        "Continue: the first not done"
+    );
+    sh.s.tour = None;
+    sh.s.help.show(Some("layers.blend"));
+    sh.pass();
+    sh.pass();
+    let p = sh
+        .ui
+        .rect_of("help/practice")
+        .expect("Practice on the card");
+    sh.click((p.x + p.w / 2.0, p.y + p.h / 2.0));
+    sh.pass();
+    let r = sh.s.tour.as_ref().expect("practising");
+    assert_eq!((r.id, r.at), ("layers", 1));
+}
