@@ -1,0 +1,58 @@
+# Help: view (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "tool.hand"
+title = "Hand"
+area = "view"
+summary = "Drag to move the view (or hold Space with any tool)."
+where = ["tool:Hand"]
+stub = true
+
+[[feature]]
+id = "view.zoom"
+title = "Zoom"
+area = "view"
+summary = "Closer or farther; fit the canvas to the window or show it at actual size."
+where = ["view:Zoom in", "view:Zoom out", "view:Fit to window", "view:Actual size", "key:zoom-in", "key:zoom-out", "key:fit", "key:actual-size"]
+stub = true
+
+[[feature]]
+id = "view.rotate"
+title = "Rotate and flip the view"
+area = "view"
+summary = "Turn or mirror the view to draw at a better angle (the drawing doesn't change)."
+where = ["view:Rotate view", "view:Flip view", "view:Reset view", "canvas:Rotate view", "canvas:Flip view", "canvas:Reset view", "key:rotate-left", "key:rotate-right", "key:rotate-reset", "key:mirror"]
+stub = true
+
+[[feature]]
+id = "view.references"
+title = "Reference pictures"
+area = "view"
+summary = "Pictures to draw from beside the canvas (never part of the drawing)."
+where = ["view:Reference pictures", "key:reference"]
+stub = true
+
+[[feature]]
+id = "view.bars"
+title = "Showing the bars"
+area = "view"
+summary = "Shows or hides the panel, timeline and tools."
+where = ["view:Tools", "view:Timeline", "view:Panel"]
+stub = true
+
+[[feature]]
+id = "view.full-screen"
+title = "Full screen"
+area = "view"
+summary = "The window fills the screen."
+where = ["view:Full screen", "key:full-screen"]
+stub = true
+
+[[feature]]
+id = "view.workspaces-edit"
+title = "Workspaces"
+area = "view"
+summary = "Switch workspace with its tab; each keeps its own layout."
+where = ["workspace:Draw", "workspace:Animate", "workspace:Colour", "workspace:Everything"]
+stub = true

@@ -1,0 +1,106 @@
+# Help: selections (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "tool.select"
+title = "Select"
+area = "selections"
+summary = "Drag a rectangle or ellipse to select; Shift adds, Alt takes away."
+where = ["tool:Select", "key:select-rect"]
+stub = true
+
+[[feature]]
+id = "tool.lasso-select"
+title = "Lasso select"
+area = "selections"
+summary = "Draw round what to select (or click corners); the magnetic lasso follows edges."
+where = ["key:select-lasso"]
+stub = true
+
+[[feature]]
+id = "tool.wand"
+title = "Magic wand"
+area = "selections"
+summary = "Click to select an area of a similar colour."
+where = ["tool:Magic wand", "key:select-wand"]
+stub = true
+
+[[feature]]
+id = "sel.all"
+title = "Select all and deselect"
+area = "selections"
+summary = "Selects the whole layer, or lets the selection go."
+where = ["canvas:Select all", "key:select-all", "key:deselect"]
+stub = true
+
+[[feature]]
+id = "sel.clipboard"
+title = "Cut, copy and paste"
+area = "selections"
+summary = "Cut or copy what's selected, and paste it (in place too)."
+where = ["selection:Cut", "selection:Copy", "selection:Paste in place", "canvas:Paste", "key:cut", "key:copy"]
+stub = true
+
+[[feature]]
+id = "sel.invert"
+title = "Invert the selection"
+area = "selections"
+summary = "Selects everything that wasn't, and lets go of what was."
+where = ["selection:Invert selection", "key:invert-selection"]
+stub = true
+
+[[feature]]
+id = "sel.feather"
+title = "Feather, grow and shrink"
+area = "selections"
+summary = "Softens the selection's edge, or makes it bigger or smaller."
+where = ["selection:Feather selection", "selection:Grow selection", "selection:Shrink selection"]
+stub = true
+
+[[feature]]
+id = "sel.refine"
+title = "Refine edge"
+area = "selections"
+summary = "Smooths, sharpens and shifts the selection's edge, watching it live."
+where = ["selection:Refine edge…", "window:Refine edge"]
+stub = true
+
+[[feature]]
+id = "sel.quick-mask"
+title = "Quick mask"
+area = "selections"
+summary = "Paint the selection as red with any brush; Q again makes it a selection."
+where = ["selection:Quick mask", "canvas:Quick mask", "key:quick-mask"]
+stub = true
+
+[[feature]]
+id = "sel.saved"
+title = "Saved selections"
+area = "selections"
+summary = "Keep a selection with the project and load it back later."
+where = ["selection:Save selection", "canvas:Load selection", "selection:Forget them all"]
+stub = true
+
+[[feature]]
+id = "sel.layer-contents"
+title = "Select layer contents"
+area = "selections"
+summary = "Selects exactly what's painted on the layer."
+where = ["selection:Select layer contents"]
+stub = true
+
+[[feature]]
+id = "sel.fill"
+title = "Fill or clear the selection"
+area = "selections"
+summary = "Fills what's selected with the colour, or clears it."
+where = ["selection:Fill selection", "key:clear-selected"]
+stub = true
+
+[[feature]]
+id = "sel.flip"
+title = "Flip what's selected"
+area = "selections"
+summary = "Mirrors the selection's pixels left to right or upside down."
+where = ["selection:Flip horizontally", "selection:Flip vertically"]
+stub = true

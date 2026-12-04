@@ -1,0 +1,10 @@
+# Help: paint3d (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "paint3d"
+title = "3D painting"
+area = "paint3d"
+summary = "Open an OBJ, glTF, GLB or USDZ model and paint its texture through a 3D view."
+where = ["canvas:3D model…", "window:3D model"]
+stub = true

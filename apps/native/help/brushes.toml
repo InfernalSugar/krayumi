@@ -1,0 +1,18 @@
+# Help: brushes (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "brush.size"
+title = "Brush size"
+area = "brushes"
+summary = "[ and ] make the brush smaller or bigger; Ctrl+Alt+drag sizes it while watching its outline."
+where = ["key:smaller", "key:bigger"]
+stub = true
+
+[[feature]]
+id = "brush.creator"
+title = "Brush creator"
+area = "brushes"
+summary = "Make or change a brush: its tip, texture, spacing, pressure and more."
+where = ["window:Brush creator"]
+stub = true

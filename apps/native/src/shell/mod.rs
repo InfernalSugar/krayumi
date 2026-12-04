@@ -21,6 +21,7 @@ pub mod export_ui;
 pub mod fill_ui;
 pub mod film_ui;
 pub mod header;
+pub mod help;
 pub mod history_ui;
 pub mod home;
 pub mod kit;

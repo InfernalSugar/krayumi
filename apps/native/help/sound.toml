@@ -1,0 +1,10 @@
+# Help: sound (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "sound.lipsync"
+title = "Lip-sync"
+area = "sound"
+summary = "Reads a voice recording and times mouth drawings to it."
+where = ["window:Lip-sync"]
+stub = true

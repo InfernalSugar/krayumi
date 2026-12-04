@@ -1,0 +1,10 @@
+# Help: artboards (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "artboards"
+title = "Artboards"
+area = "artboards"
+summary = "Several pictures in one project, each exported as its own PNG."
+where = ["canvas:Artboards…", "window:Artboards"]
+stub = true

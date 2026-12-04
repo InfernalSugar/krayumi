@@ -1,0 +1,42 @@
+# Help: guides (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "guides"
+title = "Guides"
+area = "guides"
+summary = "Grids, perspective, rulers, composition guides and drawing assistants that strokes snap to."
+where = ["canvas:Guides", "canvas:Snap to guides"]
+stub = true
+
+[[feature]]
+id = "guides.symmetry"
+title = "Symmetry"
+area = "guides"
+summary = "Strokes mirror left–right, up–down, both, or round a middle (radial)."
+where = ["canvas:Symmetry"]
+stub = true
+
+[[feature]]
+id = "guides.wrap"
+title = "Wrap-around"
+area = "guides"
+summary = "The canvas tiles in every direction for seamless patterns; export a 3 × 3 preview."
+where = ["canvas:Wrap around (seamless tile)", "canvas:Export a 3 × 3 tile preview…"]
+stub = true
+
+[[feature]]
+id = "tool.measure"
+title = "Measure"
+area = "guides"
+summary = "Drag to measure a length and angle."
+where = ["tool:Measure", "key:measure"]
+stub = true
+
+[[feature]]
+id = "view.rulers"
+title = "Rulers"
+area = "guides"
+summary = "Rulers along the canvas's top and left, in your units."
+where = ["view:Rulers"]
+stub = true

@@ -3763,6 +3763,98 @@ mod tests {
         assert!(h.s.paint3d.area.is_some());
     }
 
+    /// Every item of the panel's menus (a layer's of each kind, a group's, a colour's, the
+    /// palette's, a note's, a stage's) has help (`layer:`, `group:`, `colour:`,
+    /// `palette:`, `note:`, `stage:` keys in apps/native/help).
+    #[test]
+    fn the_panel_menus_have_help() {
+        use crate::shell::help::catalogue;
+        use crate::state::Group;
+        let mut s = State::demo();
+        s.groups = vec![Group {
+            id: 7,
+            name: "G".into(),
+            visible: true,
+            opacity: 1.0,
+        }];
+        let mut keys = std::collections::BTreeSet::new();
+        let mut take = |s: &State, menu: &str, kind: &str, i: usize| {
+            if let Some((_, items)) = menu_items(s, menu, i) {
+                let stages: Vec<&str> = crate::shell::engine::frames::STAGE_NAMES
+                    .iter()
+                    .map(|(_, n)| *n)
+                    .collect();
+                for (t, _) in items {
+                    // (names that vary: a stage's, a pack's palette)
+                    let t = if kind == "stage" && stages.contains(&t.as_str()) {
+                        "A stage".to_string()
+                    } else if t.starts_with("New ") && t.ends_with(" layer from this") {
+                        "New next-stage layer from this".to_string()
+                    } else if t.starts_with("Add “") {
+                        "Add a pack’s palette".to_string()
+                    } else {
+                        t
+                    };
+                    if t != "-" {
+                        keys.insert(format!("{kind}:{t}"));
+                    }
+                }
+            }
+        };
+        // a layer of each kind, in a group and not, with a mask and without, top and bottom
+        let base = s.layers[0].clone();
+        let kinds: [fn(&mut crate::state::Layer); 13] = [
+            |_| {},
+            |l| l.mask = true,
+            |l| l.adjust = true,
+            |l| l.styled = true,
+            |l| l.text = true,
+            |l| l.lines = true,
+            |l| l.fill = true,
+            |l| l.smart = true,
+            |l| l.live_copy = true,
+            |l| l.linked = true,
+            |l| l.shape = true,
+            |l| l.group = 7,
+            |l| {
+                l.clip = true;
+                l.alpha_lock = true;
+            },
+        ];
+        for k in kinds {
+            let mut l = base.clone();
+            k(&mut l);
+            s.layers[0] = l;
+            for i in 0..s.layers.len() {
+                take(&s, LAYER_MENU, "layer", i);
+                take(&s, STAGE_MENU, "stage", i);
+            }
+        }
+        take(&s, GROUP_MENU, "group", 7);
+        take(&s, COLOUR_MENU, "colour", 0);
+        take(&s, PALETTE_MENU, "palette", 0);
+        s.notes.push(crate::state::Note {
+            author: "A".into(),
+            text: "t".into(),
+            frame: 0,
+            colour: [0.0; 4],
+            resolved: false,
+            at: None,
+        });
+        take(&s, NOTE_MENU, "note", 0);
+        let c = catalogue();
+        let missing: Vec<&String> = keys.iter().filter(|k| !c.covers(k)).collect();
+        assert!(
+            missing.is_empty(),
+            "no help for the panel's menu items:\n{}",
+            missing
+                .iter()
+                .map(|k| crate::shell::help::normalise(k))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+
     /// A cube, each face the whole picture.
     fn cube_obj() -> String {
         let mut o = String::from("vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n");

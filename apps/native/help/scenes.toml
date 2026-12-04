@@ -1,0 +1,10 @@
+# Help: scenes (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "scenes.cuts"
+title = "Scenes and cuts"
+area = "scenes"
+summary = "A film's scenes and their cuts, each with its own frames and camera."
+where = ["window:Scenes and cuts"]
+stub = true
