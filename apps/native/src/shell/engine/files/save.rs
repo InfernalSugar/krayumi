@@ -1199,6 +1199,15 @@ pub fn project(
             crate::shell::engine::comps::to_json(&s.comps, fid),
         );
     }
+    // guide sets kept with the project
+    if s.guide_sets.is_empty() {
+        extra.remove("guideSets");
+    } else {
+        extra.insert(
+            "guideSets".into(),
+            crate::shell::engine::guide_sets::to_json(&s.guide_sets),
+        );
+    }
     // selections kept with the project
     if s.selections.is_empty() {
         extra.remove("selections");

@@ -25,6 +25,7 @@ pub mod film;
 pub mod frames;
 #[cfg(test)]
 mod gpu_strokes_tests;
+pub mod guide_sets;
 pub mod import;
 pub mod ink;
 #[cfg(test)]

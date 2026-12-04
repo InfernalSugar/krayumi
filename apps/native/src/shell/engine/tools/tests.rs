@@ -2804,3 +2804,49 @@ fn strokes_follow_a_curve_assistant() {
     super::guide_pointer(&mut e, &mut s, Phase::Up, (350.0, 220.0));
     assert_eq!(&s.tooling.guides.assistants[0].pts[6..], &[350.0, 220.0]);
 }
+
+/// The Pen's path made a selection (Photoshop's path to selection): a square clicked
+/// corner by corner selects its inside; the path goes.
+#[test]
+fn a_pen_path_becomes_the_selection() {
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Pen;
+    for p in [(50.0, 50.0), (150.0, 50.0), (150.0, 150.0), (50.0, 150.0)] {
+        click(&mut e, &mut s, p);
+    }
+    assert!(s.tooling.pen.anchors.len() >= 4);
+    other(&mut e, &mut s, "Pen: select");
+    let n = e
+        .painter
+        .selection_mask()
+        .iter()
+        .filter(|&&v| v > 127)
+        .count();
+    assert!((9_500..=10_500).contains(&n), "the square's inside: {n}");
+    assert!(s.tooling.pen.anchors.is_empty());
+    assert!(s.tooling.selection.is_some());
+}
+
+/// Guide sets: the guides kept under a name, changed, and put back.
+#[test]
+fn guide_sets_put_the_guides_back() {
+    use crate::shell::engine::guide_sets::{LOAD, SAVE, from_json, to_json};
+    let (mut e, mut s) = engine();
+    s.tooling.guides.assistants = vec![super::assistants::new_assistant("vanishing", 400.0, 300.0)];
+    other(&mut e, &mut s, SAVE);
+    assert_eq!(s.guide_sets.len(), 1);
+    assert_eq!(s.guide_sets[0].name, "Guides 1");
+    s.tooling.guides.assistants.clear();
+    other(&mut e, &mut s, &format!("{LOAD}0"));
+    assert_eq!(s.tooling.guides.assistants.len(), 1);
+    // through the file's form
+    let back = from_json(Some(&to_json(&s.guide_sets)));
+    assert_eq!(back, s.guide_sets);
+    assert!(from_json(Some(&serde_json::json!([{"name": "x"}, 3]))).is_empty());
+    other(
+        &mut e,
+        &mut s,
+        &format!("{}0", crate::shell::engine::guide_sets::DELETE),
+    );
+    assert!(s.guide_sets.is_empty());
+}

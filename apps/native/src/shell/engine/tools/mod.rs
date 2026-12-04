@@ -1362,6 +1362,24 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             }
             s.tooling.pen = pen::PenPath::default();
         }
+        // the path (closed) made the selection, combined by the selection mode
+        "Pen: select" => {
+            let path = s.tooling.pen.clone();
+            if path.anchors.len() < 3 {
+                return true;
+            }
+            let pts = pen::sample_path(
+                &pen::PenPath {
+                    closed: true,
+                    ..path
+                },
+                1.0,
+            );
+            let op = s.tooling.select_mode;
+            select_polygon(e, s, &pts, op);
+            s.tooling.pen = pen::PenPath::default();
+        }
+        n if n.starts_with("Guides: ") && super::guide_sets::act(e, s, n) => {}
         "Pen: back" => {
             let path = &mut s.tooling.pen;
             if path.closed {
@@ -2754,7 +2772,7 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
 }
 
 /// The painter's symmetry as the guides have it (its mode, copies and centre).
-fn painter_symmetry(e: &mut Engine, s: &State) {
+pub(crate) fn painter_symmetry(e: &mut Engine, s: &State) {
     e.painter.set_symmetry(symmetry_of(s));
 }
 
