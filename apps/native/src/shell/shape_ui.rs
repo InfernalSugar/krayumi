@@ -1,11 +1,11 @@
 //! The shape window (Layers menu → Change the shape…): a shape layer's kind, fill, outline,
-//! outline width, corner radius and size, shown on the canvas as they change. Done keeps
+//! outline width, corner radius, a polygon's sides, a path's closing, and size, shown on the canvas as they change. Done keeps
 //! them as one undo step; Cancel puts them back. (The engine draws them:
 //! [`crate::shell::engine::shapes::tick`].)
 
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
-use super::engine::shapes::{KINDS, ShapeSpec};
+use super::engine::shapes::{KINDS, NAMES, PATH, POLYGON, ShapeSpec};
 use super::kit;
 use super::style_ui::{ROW, colour_row_named, slide};
 use crate::state::State;
@@ -62,24 +62,57 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             let top = Rect::new(inner.x, inner.y, inner.w, inner.h - 56.0);
             let sh = &mut w.set;
             let mut y = top.y;
-            let mut k = sh.kind.min(2);
-            if kit::choices(
-                f,
-                "shape/kind",
-                Rect::new(top.x, y, top.w - 12.0, ROW),
-                &KINDS,
-                &mut k,
-            ) {
-                sh.kind = k;
-                if k == 2 {
-                    sh.fill = None;
-                    sh.stroke.get_or_insert(colour);
+            if sh.kind == PATH {
+                // a pen path stays one: its points, and whether it's closed
+                let t = f.theme();
+                let n = sh.path.len();
+                kit::put_line(
+                    f,
+                    &format!("{} · {n} points", NAMES[PATH]),
+                    top.x,
+                    y + 12.0,
+                    13.0,
+                    t.ink,
+                    600,
+                    None,
+                );
+                let mut closed = sh.closed;
+                if n > 2
+                    && kit::switch(
+                        f,
+                        "shape/closed",
+                        Rect::new(top.x + top.w - 12.0 - 48.0, y, 48.0, ROW),
+                        &mut closed,
+                    )
+                {
+                    sh.closed = closed;
+                    if closed {
+                        sh.fill.get_or_insert(colour);
+                    } else {
+                        sh.fill = None;
+                        sh.stroke.get_or_insert(colour);
+                    }
+                }
+            } else {
+                let mut k = sh.kind.min(POLYGON);
+                if kit::choices(
+                    f,
+                    "shape/kind",
+                    Rect::new(top.x, y, top.w - 12.0, ROW),
+                    &KINDS,
+                    &mut k,
+                ) {
+                    sh.kind = k;
+                    if k == 2 {
+                        sh.fill = None;
+                        sh.stroke.get_or_insert(colour);
+                    }
                 }
             }
             y += ROW + 8.0;
             let t = f.theme();
-            // fill (not a line's)
-            if sh.kind != 2 {
+            // fill (not a line's or an open path's)
+            if sh.kind != 2 && (sh.kind != PATH || sh.closed) {
                 let r = Rect::new(top.x, y, top.w - 12.0, ROW);
                 kit::put_line(f, "Fill", r.x, r.y + 12.0, 13.0, t.ink, 600, None);
                 let mut on = sh.fill.is_some();
@@ -136,6 +169,21 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                     px,
                 );
             }
+            if sh.kind == POLYGON {
+                let mut n = sh.sides as f32;
+                slide(
+                    f,
+                    &mut y,
+                    top,
+                    "shape/sides",
+                    "Sides",
+                    &mut n,
+                    3.0,
+                    24.0,
+                    |v| format!("{}", v.round()),
+                );
+                sh.sides = n.round().clamp(3.0, 64.0) as u32;
+            }
             // its size (about its top-left corner)
             let (mut bw, mut bh) = ((sh.b.0 - sh.a.0).abs(), (sh.b.1 - sh.a.1).abs());
             let (ow, oh) = (bw, bh);
@@ -161,11 +209,17 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 ch.max(2.0),
                 px,
             );
+            let mut b = sh.b;
             if bw != ow {
-                sh.b.0 = sh.a.0 + bw.copysign(sh.b.0 - sh.a.0 + 1e-6);
+                b.0 = sh.a.0 + bw.copysign(sh.b.0 - sh.a.0 + 1e-6);
             }
             if bh != oh {
-                sh.b.1 = sh.a.1 + bh.copysign(sh.b.1 - sh.a.1 + 1e-6);
+                b.1 = sh.a.1 + bh.copysign(sh.b.1 - sh.a.1 + 1e-6);
+            }
+            if b != sh.b {
+                // (a path's points go with its box)
+                let a = sh.a;
+                sh.set_box(a, b);
             }
             let _ = y;
             let row = Rect::new(inner.x, inner.bottom() - 44.0, inner.w, 44.0);

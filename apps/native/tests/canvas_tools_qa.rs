@@ -548,13 +548,24 @@ fn eyedropper_picks_the_colour_under_it() {
 
 #[test]
 #[ignore = "QA suite: tools/native-qa/run.sh"]
-fn shapes_draw_a_line_a_rectangle_and_an_ellipse_and_undo() {
-    for kind in [ShapeKind::Line, ShapeKind::Rectangle, ShapeKind::Ellipse] {
+fn shapes_draw_a_line_a_rectangle_an_ellipse_and_a_polygon_and_undo() {
+    for kind in [
+        ShapeKind::Line,
+        ShapeKind::Rectangle,
+        ShapeKind::Ellipse,
+        ShapeKind::Polygon,
+    ] {
         let mut d = Doc::new();
         d.s.tooling.shape_kind = kind;
         d.tool(Tool::Shape).line((400.0, 300.0), (800.0, 600.0));
         let b = ink_box(&mut d).unwrap_or_else(|| panic!("{kind:?} drew nothing"));
-        for (got, want) in b.iter().zip([400u32, 300, 800, 600]) {
+        // (a hexagon, its first corner at the top, is narrower than its box)
+        let want = if kind == ShapeKind::Polygon {
+            [427u32, 300, 773, 600]
+        } else {
+            [400, 300, 800, 600]
+        };
+        for (got, want) in b.iter().zip(want) {
             assert!(
                 (*got as i64 - want as i64).abs() <= 8,
                 "{kind:?}: box {b:?}"
@@ -570,6 +581,10 @@ fn shapes_draw_a_line_a_rectangle_and_an_ellipse_and_undo() {
             ShapeKind::Ellipse => assert!(
                 mid == 0 && corner == 0 && d.inked([596, 296, 604, 306]) > 0,
                 "{kind:?}"
+            ),
+            ShapeKind::Polygon => assert!(
+                mid == 0 && corner == 0 && d.inked([596, 296, 604, 306]) > 0,
+                "{kind:?}: hollow, its top corner drawn"
             ),
         }
         assert!(d.act("Undo"));

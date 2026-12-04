@@ -228,6 +228,19 @@ project (copied from an older file) and widens them.
   reader that doesn't know fill layers shows it as a plain layer. A fill layer is static:
   one drawing all cut long.
 
+## Shape layers
+
+- A layer with `shape` is a **shape layer**: a rectangle, ellipse, line, regular polygon
+  or pen path kept editable. `shape` is the app's JSON string: `{"kind": "rectangle" |
+  "ellipse" | "line" | "polygon" | "path", "x0", "y0", "x1", "y1" (its box; a line's
+  ends), "fill": "#rrggbb" or null, "stroke": "#rrggbb" or null, "width" (the outline's,
+  px), "radius" (a rectangle's corners)}`. A polygon adds `"sides"` (3–64; its corners
+  on the ellipse in its box, the first at the top). A path adds `"points"` (each `[x, y,
+  in-x, in-y, out-x, out-y]`: the point and its two Bézier handles) and `"closed"`; an
+  open path (and a line) is never filled.
+- Its drawing holds the shape's pixels as usual, so a reader that doesn't know shape
+  layers shows it as a plain layer. A shape layer is static: one drawing all cut long.
+
 ## Line layers
 
 - A layer with `"lines": true` is a **line (vector) layer**: the app keeps every stroke
