@@ -32,7 +32,7 @@ id = "brush.creator"
 title = "Brush creator"
 area = "brushes"
 summary = "Make or change a brush: its tip, texture, spacing, pressure and more."
-where = ["window:Brush creator"]
+where = ["window:Brush creator", "panel:Brushes"]
 how = [
   "In the Brushes tab, press Edit… to change the brush you're using, or New to start one.",
   "Change its tip, grain texture, spacing, and how pressure, tilt and speed change it; the preview stroke updates as you go.",
@@ -50,4 +50,5 @@ keywords = [
   "brush settings",
   "edit brush",
 ]
+show = "panel/brush-edit"
 practice = "Make a copy of a brush and change its spacing."

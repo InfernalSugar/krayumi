@@ -103,4 +103,5 @@ title = "Report a bug"
 area = "files"
 summary = "Sends what went wrong, with what you choose to include."
 where = ["window:Bug report"]
+show = "bug/button"
 stub = true
