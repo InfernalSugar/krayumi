@@ -41,6 +41,7 @@ fn layer(id: u32, name: &str) -> Layer {
         smart: None,
         copy_of: None,
         link: None,
+        shape: None,
     }
 }
 

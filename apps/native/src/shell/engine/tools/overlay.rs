@@ -686,6 +686,27 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
         let (x, y) = (card.x + 16.0, card.bottom() - 14.0 - h);
         f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
         f.put_text(&l, x + 14.0, y + 8.0);
+        // whether it makes shape layers (kept editable) or paints
+        let text = if s.tooling.shape_layer {
+            "Shape layer: on"
+        } else {
+            "Shape layer: off"
+        };
+        let pw = crate::shell::kit::pill_width(f, text);
+        if crate::shell::kit::pill(
+            f,
+            "canvas/shape-layer",
+            Rect::new(x + w + 8.0, y - 4.0, pw, h + 8.0),
+            text,
+            if s.tooling.shape_layer {
+                Kind::Primary
+            } else {
+                Kind::Secondary
+            },
+            true,
+        ) {
+            s.actions.push(Action::Other("Shape: layer".into()));
+        }
     }
 
     shape_bar(f, card, s);

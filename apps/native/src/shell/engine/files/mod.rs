@@ -177,6 +177,8 @@ enum Asking {
     Link,
     /// where a 3 × 3 preview of the tile goes
     TilePreview,
+    /// where the shape layers' SVG goes
+    Svg,
     /// a model sheet whose flat colours make a palette
     PalettePicture,
     Reference,
@@ -569,6 +571,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 || n == ADD_SOUND
                 || n == REF_ADD
                 || n == TILE_PREVIEW
+                || n == SVG
                 || n == "Film: make" =>
         {
             n
@@ -808,6 +811,17 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 e.files.dialog = Some((Asking::TilePreview, a));
             }
         }
+        SVG => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "Export the shapes as SVG".into(),
+                    save: true,
+                    name: Some(format!("{} shapes.svg", s.project.name)),
+                    filters: vec![("SVG".into(), vec!["*.svg".into()])],
+                });
+                e.files.dialog = Some((Asking::Svg, a));
+            }
+        }
         IMPORT => {
             s.project.note.clear();
             if e.files.dialog.is_none() && !s.home.shown {
@@ -920,6 +934,9 @@ pub fn save_tile_preview(e: &Engine, path: &Path) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())
 }
+
+/// Layers menu (a shape layer's) › Export shapes as SVG…
+pub const SVG: &str = "Export shapes as SVG…";
 
 /// A picture read for File › Import…: its name and pixels (straight RGBA8), or why not.
 type Imported = Result<(String, u32, u32, Vec<u8>), String>;
@@ -1368,6 +1385,7 @@ pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Ve
             smart: None,
             copy_of: None,
             link: None,
+            shape: None,
         });
     }
     p.manifest.groups = r
@@ -1915,6 +1933,12 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 e.files.importing = Some(listing::Pending::start(move || read_picture(&p, w, h)));
             }
             (Asking::Link, Some(p)) => super::link::place(e, p),
+            (Asking::Svg, Some(p)) => {
+                s.project.note = match std::fs::write(&p, super::shapes::svg(e)) {
+                    Ok(()) => format!("Saved {}", p.display()),
+                    Err(err) => format!("Couldn’t save the SVG: {err}"),
+                };
+            }
             (Asking::TilePreview, Some(p)) => {
                 s.project.note = match save_tile_preview(e, &p) {
                     Ok(()) => format!("Saved {}", p.display()),

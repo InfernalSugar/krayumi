@@ -480,6 +480,7 @@ mod tests {
                     smart: None,
                     copy_of: None,
                     link: None,
+                    shape: None,
                 },
                 rgba: [0, rgba.len()],
                 mask: None,

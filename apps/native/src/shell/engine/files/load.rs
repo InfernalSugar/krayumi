@@ -789,6 +789,9 @@ fn restore_layers<R: Read + Seek + Clone>(
         if let Some(link) = &l.link {
             e.painter.set_link_silent(t.layer, link);
         }
+        if let Some(shape) = &l.shape {
+            e.painter.set_shape_silent(t.layer, shape);
+        }
         if let Some(sm) = &l.smart {
             // (a tile that can't be read: the layer stays plain, showing its pixels)
             let mut tiles = o.tiles();

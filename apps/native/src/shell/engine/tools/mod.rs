@@ -195,6 +195,8 @@ pub struct ToolsUi {
     /// a shape being dragged out (from, to), and the kind the Shape tool draws
     pub shape: Option<[(f32, f32); 2]>,
     pub shape_kind: ShapeKind,
+    /// the Shape tool makes shape layers (kept editable) instead of painting the shape
+    pub shape_layer: bool,
     pub text: Option<TextUi>,
     /// how the next text looks (the Text settings while none is typed)
     pub text_style: text::TextSpec,
@@ -348,6 +350,7 @@ impl Default for ToolsUi {
             transform: None,
             shape: None,
             shape_kind: ShapeKind::default(),
+            shape_layer: false,
             text: None,
             text_style: text::TextSpec::default(),
             fonts: text::GENERIC_FONTS.iter().map(|f| f.to_string()).collect(),
@@ -1119,7 +1122,18 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             if let Drag::Shape { from, pressure } = std::mem::take(&mut e.tools.drag) {
                 let to = shape_end(s, from, snap(s, at));
                 s.tooling.shape = None;
-                draw_shape(e, s, s.tooling.shape_kind, from, to, pressure);
+                if s.tooling.shape_layer {
+                    let kind = match s.tooling.shape_kind {
+                        ShapeKind::Rectangle => 0,
+                        ShapeKind::Ellipse => 1,
+                        ShapeKind::Line => 2,
+                    };
+                    if (to.0 - from.0).hypot(to.1 - from.1) >= 1.0 {
+                        super::shapes::make(e, s, kind, from, to);
+                    }
+                } else {
+                    draw_shape(e, s, s.tooling.shape_kind, from, to, pressure);
+                }
             }
         }
         (Tool::Text, Phase::Down) => {
@@ -1316,6 +1330,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 && !e.painter.rasterize_smart(id)
                 && !e.painter.unlink_copy(id)
                 && !e.painter.unlink_picture(id)
+                && !e.painter.rasterize_shape(id)
             {
                 e.painter.rasterize_lines(id);
             }
@@ -1593,6 +1608,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             }
         }
         "Shape: next" => s.tooling.shape_kind = s.tooling.shape_kind.next(),
+        "Shape: layer" => s.tooling.shape_layer = !s.tooling.shape_layer,
         "Text: changed" => text_update(e, s),
         "Text: commit" => text_commit(e, s),
         "Text: cancel" => text_cancel(e, s),

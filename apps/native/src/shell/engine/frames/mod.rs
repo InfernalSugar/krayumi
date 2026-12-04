@@ -555,8 +555,10 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
             .or_else(|| e.frames.graveyard.remove(&pl.id))
             .unwrap_or_else(|| {
                 // (a fill layer, a live copy or a linked picture is one drawing all cut long)
-                let still =
-                    !pl.props.fill.is_empty() || pl.props.copy_of != 0 || !pl.props.link.is_empty();
+                let still = !pl.props.fill.is_empty()
+                    || pl.props.copy_of != 0
+                    || !pl.props.link.is_empty()
+                    || !pl.props.shape.is_empty();
                 Track::new(pl.id, if still { 'S' } else { 'C' })
             });
         t.opacity = pl.props.opacity;
@@ -579,6 +581,7 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
             smart: pl.props.smart.is_some(),
             live_copy: pl.props.copy_of != 0,
             linked: !pl.props.link.is_empty(),
+            shape: !pl.props.shape.is_empty(),
         });
         tracks.push(t);
     }

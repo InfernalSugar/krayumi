@@ -193,6 +193,10 @@ pub struct Layer {
     /// the box it's placed in); its drawing holds the picture as last read
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// a shape layer's shape (the app's JSON: kind, box, fill, outline); its drawing holds
+    /// the shape's pixels too
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<String>,
 }
 
 /// A smart layer's source ([`Layer::smart`]): the layer's pixels when it became smart,
@@ -1534,6 +1538,7 @@ mod tests {
             smart: None,
             copy_of: None,
             link: None,
+            shape: None,
         }
     }
 

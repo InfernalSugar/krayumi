@@ -2749,6 +2749,10 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             if l.fill {
                 items.push((FILL_CHANGE.into(), String::new()));
             }
+            if l.shape {
+                items.push((SHAPE_CHANGE.into(), String::new()));
+                items.push((crate::shell::engine::files::SVG.into(), String::new()));
+            }
             items.push(("-".into(), String::new()));
             if l.mask {
                 items.push(("Paint on the mask".into(), tick(l.editing_mask)));
@@ -2760,7 +2764,7 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             // Convert to pixels)
             if l.text {
                 items.push(("Rasterize".into(), String::new()));
-            } else if l.lines || l.fill || l.smart || l.live_copy || l.linked {
+            } else if l.lines || l.fill || l.smart || l.live_copy || l.linked || l.shape {
                 items.push(("Convert to pixels".into(), String::new()));
             } else if !l.adjust {
                 items.push((SMART_ITEM.into(), String::new()));
@@ -2846,6 +2850,9 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
         _ => None,
     }
 }
+
+/// The Layers menu's shape layer item.
+const SHAPE_CHANGE: &str = "Change the shape…";
 
 /// The Layers menu's fill layer items.
 const FILL_NEW: &str = "New fill layer…";
@@ -2955,6 +2962,13 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
             let c = [s.colour[0], s.colour[1], s.colour[2]];
             s.dialogs.fill.show_new(c);
         }
+        SHAPE_CHANGE => {
+            if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {
+                let name = s.layers[i].name.clone();
+                s.dialogs.shape.show(id, &name);
+            }
+        }
+        x if x == crate::shell::engine::files::SVG => op(s, x),
         FILL_CHANGE => {
             if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {
                 let name = s.layers[i].name.clone();
@@ -3677,6 +3691,14 @@ mod tests {
         }
         h.save("layer-comps");
         assert!(h.s.comps_ui);
+        h.s.dialogs.shape.show(1, "Rectangle");
+        h.s.dialogs.shape.set.stroke = Some([0.0; 3]);
+        for _ in 0..2 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("shape-layer");
+        assert!(h.s.dialogs.shape.open);
         h.s.dialogs.refine.show();
         for _ in 0..2 {
             let s = &mut h.s;
