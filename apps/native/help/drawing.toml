@@ -1,0 +1,90 @@
+# Help: drawing (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "tool.brush"
+title = "Brush"
+area = "drawing"
+summary = "Paints with the brush picked in the Brushes panel; the pen's pressure and tilt shape it."
+where = ["tool:Brush", "key:brush"]
+stub = true
+
+[[feature]]
+id = "tool.eraser"
+title = "Eraser"
+area = "drawing"
+summary = "Takes paint away with the brush's shape."
+where = ["tool:Eraser", "key:eraser"]
+stub = true
+
+[[feature]]
+id = "tool.eyedropper"
+title = "Eyedropper"
+area = "drawing"
+summary = "Picks a colour from the picture to paint with."
+where = ["tool:Eyedropper", "key:picker"]
+stub = true
+
+[[feature]]
+id = "tool.fill"
+title = "Fill"
+area = "drawing"
+summary = "Fills an area of a similar colour, closing small gaps in the lines."
+where = ["tool:Fill", "key:fill"]
+stub = true
+
+[[feature]]
+id = "tool.lasso-fill"
+title = "Lasso fill"
+area = "drawing"
+summary = "Draw round an area to fill it with the colour."
+where = ["tool:Lasso fill", "key:lasso-fill"]
+stub = true
+
+[[feature]]
+id = "tool.smudge"
+title = "Smudge"
+area = "drawing"
+summary = "Pushes the paint around with the brush, like a wet finger."
+where = ["tool:Smudge", "key:smudge"]
+stub = true
+
+[[feature]]
+id = "tool.clone"
+title = "Clone / heal"
+area = "drawing"
+summary = "Paints a copy of another part of the picture (Alt+click sets where from)."
+where = ["tool:Clone / heal", "key:clone"]
+stub = true
+
+[[feature]]
+id = "tool.gradient"
+title = "Gradient"
+area = "drawing"
+summary = "Drag to lay a linear or radial gradient from the colour."
+where = ["tool:Gradient", "key:gradient"]
+stub = true
+
+[[feature]]
+id = "tool.pen"
+title = "Pen path"
+area = "drawing"
+summary = "Click for corners and drag for curves; then stroke it with the brush, fill it, select it or keep it as a shape."
+where = ["tool:Pen path", "key:pen"]
+stub = true
+
+[[feature]]
+id = "tool.select-line"
+title = "Select line"
+area = "drawing"
+summary = "Picks strokes on a line layer to move, scale, turn or delete them."
+where = ["tool:Select line", "key:lines"]
+stub = true
+
+[[feature]]
+id = "timelapse"
+title = "Timelapse"
+area = "drawing"
+summary = "Records the drawing as you make it, to watch it back or export as a film."
+where = ["canvas:Record timelapse", "canvas:Watch the timelapse…", "window:Timelapse player"]
+stub = true

@@ -1,0 +1,34 @@
+# Help: transform (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "tool.transform"
+title = "Transform"
+area = "transform"
+summary = "Move, scale, turn, skew, distort or warp the layer or what's selected."
+where = ["tool:Transform", "key:transform", "selection:Transform"]
+stub = true
+
+[[feature]]
+id = "tool.liquify"
+title = "Liquify"
+area = "transform"
+summary = "Push, twirl, pinch and bloat the pixels with a brush."
+where = ["tool:Liquify", "key:liquify"]
+stub = true
+
+[[feature]]
+id = "canvas.size"
+title = "Canvas size"
+area = "transform"
+summary = "Make the canvas bigger or smaller, or stretch the drawing with it."
+where = ["file:Canvas size…", "window:Canvas size"]
+stub = true
+
+[[feature]]
+id = "canvas.crop"
+title = "Crop to selection"
+area = "transform"
+summary = "Cuts the canvas down to the box round the selection."
+where = ["file:Crop to selection"]
+stub = true

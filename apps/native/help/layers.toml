@@ -1,0 +1,114 @@
+# Help: layers (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "layers.basics"
+title = "Layers"
+area = "layers"
+summary = "Paint on layers stacked over each other: rename, duplicate, merge down or delete them."
+where = ["panel:Layer", "layer:Rename…", "layer:Duplicate", "layer:Merge down", "layer:Delete layer"]
+stub = true
+
+[[feature]]
+id = "layers.blend"
+title = "Blend modes"
+area = "layers"
+summary = "How a layer mixes with those under it: multiply, screen, overlay and 23 more."
+where = ["layer:Blend mode"]
+stub = true
+
+[[feature]]
+id = "layers.clip"
+title = "Clipping and alpha lock"
+area = "layers"
+summary = "Paint only where the layer below has paint, or only where this one already has."
+where = ["layer:Clip to below", "layer:Alpha lock"]
+stub = true
+
+[[feature]]
+id = "layers.masks"
+title = "Layer masks"
+area = "layers"
+summary = "Hide parts of a layer without erasing them; paint on the mask to change what shows."
+where = ["layer:Add mask", "layer:Apply mask", "layer:Delete mask", "layer:Paint on the mask"]
+stub = true
+
+[[feature]]
+id = "layers.groups"
+title = "Groups"
+area = "layers"
+summary = "Layers kept together, folded, moved and shown or hidden as one."
+where = ["layer:New group", "layer:Leave group", "group:Rename…", "group:Move group up", "group:Move group down", "group:Ungroup", "group:Merge group", "group:Delete group"]
+stub = true
+
+[[feature]]
+id = "layers.line"
+title = "Line layers"
+area = "layers"
+summary = "Every stroke kept, to move, change or delete later."
+where = ["layer:New line layer"]
+stub = true
+
+[[feature]]
+id = "layers.smart"
+title = "Smart layers"
+area = "layers"
+summary = "Transform a layer as often as you like without it going blurry."
+where = ["layer:Make smart layer"]
+stub = true
+
+[[feature]]
+id = "layers.live-copy"
+title = "Live copies"
+area = "layers"
+summary = "A copy of a layer that changes when the layer does."
+where = ["layer:New live copy"]
+stub = true
+
+[[feature]]
+id = "layers.rasterize"
+title = "Convert to pixels"
+area = "layers"
+summary = "Makes a text, shape, fill, smart or other layer a plain painted one."
+where = ["layer:Convert to pixels", "layer:Rasterize"]
+stub = true
+
+[[feature]]
+id = "layers.reference"
+title = "Reference layer"
+area = "layers"
+summary = "Fill and paint on other layers inside this layer's lines."
+where = ["layer:Reference"]
+stub = true
+
+[[feature]]
+id = "layers.style"
+title = "Layer style"
+area = "layers"
+summary = "Shadows, glows, outlines, bevels and overlays on a layer, changeable any time."
+where = ["window:Layer style", "layer:Layer style…"]
+stub = true
+
+[[feature]]
+id = "layers.fill"
+title = "Fill layers"
+area = "layers"
+summary = "A colour, gradient or pattern over the whole canvas, kept editable."
+where = ["window:Fill layer", "layer:Change the fill…", "layer:New fill layer…"]
+stub = true
+
+[[feature]]
+id = "layers.comps"
+title = "Layer comps"
+area = "layers"
+summary = "Save which layers show (and their opacity and blend) to switch back with one click."
+where = ["window:Layer comps", "layer:Layer comps…"]
+stub = true
+
+[[feature]]
+id = "layers.copy-to-layer"
+title = "Copy to a new layer"
+area = "layers"
+summary = "Copies what's selected onto a layer of its own."
+where = ["key:copy-to-layer"]
+stub = true

@@ -1,0 +1,18 @@
+# Help: text-shapes (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "tool.text"
+title = "Text"
+area = "text-shapes"
+summary = "Click to type; the text stays editable on its own layer."
+where = ["tool:Text", "key:text"]
+stub = true
+
+[[feature]]
+id = "tool.shape"
+title = "Shape"
+area = "text-shapes"
+summary = "Drag a line, rectangle, ellipse or polygon; painted, or kept editable as a shape layer."
+where = ["tool:Shape", "key:shape", "window:Shape", "layer:Change the shape…", "layer:Export shapes as SVG…"]
+stub = true

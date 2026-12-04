@@ -1,0 +1,18 @@
+# Help: review (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "review.workspace"
+title = "Review"
+area = "review"
+summary = "Leave notes on frames, reply and resolve them."
+where = ["workspace:Review"]
+stub = true
+
+[[feature]]
+id = "review.notes"
+title = "Notes"
+area = "review"
+summary = "A note on a frame: reply, resolve it, jump to its frame or copy a link to it."
+where = ["note:Reply", "note:Resolve", "note:Jump to frame", "note:Copy link", "note:Delete"]
+stub = true

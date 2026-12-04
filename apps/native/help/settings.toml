@@ -1,0 +1,26 @@
+# Help: settings (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "settings"
+title = "Settings"
+area = "settings"
+summary = "General, pen and canvas, brushes, keyboard shortcuts, files and drawing together."
+where = ["file:Settings…", "key:settings", "window:Settings", "settings:General", "settings:Pen and canvas", "settings:Brushes", "settings:Files"]
+stub = true
+
+[[feature]]
+id = "settings.shortcuts"
+title = "Keyboard shortcuts"
+area = "settings"
+summary = "Every key the app uses, and changing them."
+where = ["settings:Keyboard shortcuts"]
+stub = true
+
+[[feature]]
+id = "settings.pen-test"
+title = "Pen test"
+area = "settings"
+summary = "Checks the pen's pressure and tilt, and how it feels."
+where = ["window:Pen test"]
+stub = true

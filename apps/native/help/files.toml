@@ -1,0 +1,106 @@
+# Help: files (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "file.new"
+title = "New project"
+area = "files"
+summary = "A new project: its size, frames a second and colours."
+where = ["file:New…", "key:new", "window:New project"]
+stub = true
+
+[[feature]]
+id = "file.open"
+title = "Open"
+area = "files"
+summary = "Opens a Krayumi project, or a Photoshop, Krita or Procreate file."
+where = ["file:Open…", "key:open"]
+stub = true
+
+[[feature]]
+id = "file.save"
+title = "Save and Save as"
+area = "files"
+summary = "Saves the project, or a copy under another name."
+where = ["file:Save", "file:Save as…", "key:save", "key:save-as"]
+stub = true
+
+[[feature]]
+id = "file.versions"
+title = "Versions"
+area = "files"
+summary = "Earlier saves of this project, to look at or go back to."
+where = ["file:Versions…", "window:Versions"]
+stub = true
+
+[[feature]]
+id = "file.import"
+title = "Import a picture"
+area = "files"
+summary = "A picture as a new layer, ready to move and scale."
+where = ["file:Import…", "key:import"]
+stub = true
+
+[[feature]]
+id = "file.linked"
+title = "Place linked picture"
+area = "files"
+summary = "A picture that's read again whenever its file changes."
+where = ["file:Place linked picture…"]
+stub = true
+
+[[feature]]
+id = "file.sequence"
+title = "Image sequence and video frames"
+area = "files"
+summary = "Brings in numbered pictures or a video's frames as frames."
+where = ["file:Image sequence…", "file:Video frames…"]
+stub = true
+
+[[feature]]
+id = "file.export"
+title = "Export"
+area = "files"
+summary = "PNG, JPEG, WebP, TIFF, PDF, PSD, GIF and video; for screen or print."
+where = ["file:Export…", "window:Export"]
+stub = true
+
+[[feature]]
+id = "file.film"
+title = "A film of the drawing"
+area = "files"
+summary = "A video of the drawing being made, from the timelapse."
+where = ["file:Film of the drawing…", "window:A film of the drawing"]
+stub = true
+
+[[feature]]
+id = "file.actions"
+title = "Actions"
+area = "files"
+summary = "Record steps once and play them again on any project."
+where = ["file:Actions…", "window:Actions"]
+stub = true
+
+[[feature]]
+id = "file.project-settings"
+title = "Project settings"
+area = "files"
+summary = "Frames a second, colour depth and the project's other settings."
+where = ["file:Project settings…", "window:Project settings"]
+stub = true
+
+[[feature]]
+id = "file.quit"
+title = "Quit"
+area = "files"
+summary = "Closes Krayumi (it asks to save first)."
+where = ["file:Quit", "key:quit"]
+stub = true
+
+[[feature]]
+id = "file.bug"
+title = "Report a bug"
+area = "files"
+summary = "Sends what went wrong, with what you choose to include."
+where = ["window:Bug report"]
+stub = true

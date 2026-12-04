@@ -1,0 +1,50 @@
+# Help: start (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "start.workspaces"
+title = "Workspaces"
+area = "start"
+summary = "Draw, Animate, Colour, Everything and Review arrange the panels for what you're doing."
+where = ["workspace:Draw", "workspace:Animate", "workspace:Colour", "workspace:Everything", "workspace:Review"]
+stub = true
+
+[[feature]]
+id = "start.panel"
+title = "The panel"
+area = "start"
+summary = "The side panel's tabs: Brushes, Colour, Layer, Sheet and History."
+where = ["panel:Brushes", "panel:Colour", "panel:Layer", "panel:Sheet", "panel:History", "view:Panel"]
+stub = true
+
+[[feature]]
+id = "start.history"
+title = "History"
+area = "start"
+summary = "Every step you've made, newest last: go back to any of them."
+where = ["panel:History"]
+stub = true
+
+[[feature]]
+id = "start.undo"
+title = "Undo and redo"
+area = "start"
+summary = "Takes back the last step (hold to keep undoing), or does it again."
+where = ["key:undo", "key:redo"]
+stub = true
+
+[[feature]]
+id = "start.start-page"
+title = "Start page"
+area = "start"
+summary = "Your recent projects, new projects from sizes and templates, and the pen test."
+where = ["file:Start page"]
+stub = true
+
+[[feature]]
+id = "start.about"
+title = "About Krayumi"
+area = "start"
+summary = "The version, and the licences of what's built in."
+where = ["file:About Krayumi", "window:About Krayumi"]
+stub = true

@@ -1,0 +1,50 @@
+# Help: colour (format: src/shell/help.rs; plan: docs/planning/HELP_AND_TOURS.md)
+# stub = true: the outline only; How, tips and the demo come area by area (H1, H4).
+
+[[feature]]
+id = "colour.convert"
+title = "Colour spaces (sRGB / Display P3)"
+area = "colour"
+summary = "Converts the project's colours to Display P3 or sRGB, or reads them as the other space."
+where = ["file:Convert colours to Display P", "file:Convert colours to sRGB", "file:Read the colours as the other space"]
+stub = true
+
+[[feature]]
+id = "colour.adjustments"
+title = "Adjustments"
+area = "colour"
+summary = "Brightness, curves, hue and more, on a layer or as an adjustment layer you can change later."
+where = ["window:Adjustments", "layer:Change the adjustment…"]
+stub = true
+
+[[feature]]
+id = "colour.palettes"
+title = "Palettes"
+area = "colour"
+summary = "Your colours kept together: add, name, make from a picture or from a pack."
+where = ["panel:Colour", "palette:Add the colour you’re painting with", "palette:New palette", "palette:Rename palette…", "palette:Palette from a picture…", "palette:Delete palette", "palette:Add a pack’s palette"]
+stub = true
+
+[[feature]]
+id = "colour.swatch"
+title = "A palette colour"
+area = "colour"
+summary = "Paint with it, rename it, copy its hex code or delete it."
+where = ["colour:Make it the colour you’re painting with", "colour:Rename…", "colour:Copy hex code", "colour:Delete"]
+stub = true
+
+[[feature]]
+id = "colour.colorize"
+title = "Colorize mask"
+area = "colour"
+summary = "Drop colour hints on line art and the mask fills the areas between the lines."
+where = ["window:Colorize mask"]
+stub = true
+
+[[feature]]
+id = "colour.views"
+title = "Checking values"
+area = "colour"
+summary = "Grayscale, notan and squint views show the picture's light and dark (on screen only)."
+where = ["canvas:Grayscale view", "canvas:Notan view", "canvas:Squint view"]
+stub = true
