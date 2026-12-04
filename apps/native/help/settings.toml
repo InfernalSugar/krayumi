@@ -5,13 +5,27 @@
 id = "settings"
 title = "Settings"
 area = "settings"
-summary = "General, pen and canvas, brushes, keyboard shortcuts, files and drawing together."
-where = ["file:Settings…", "key:settings", "window:Settings", "settings:General", "settings:Pen and canvas", "settings:Brushes", "settings:Files"]
-how = [
-  "File › Settings… (Ctrl+,).",
-  "General: theme, size of everything, left-handed, tooltips, reduce motion, saving.",
-  "Pen and canvas: pressure and tilt, pen feel, the touch screen, zoom. Brushes: the largest size and more. Files: versions and recovery. Drawing together: your name and who drew with you.",
+summary = "Settings: the app's look, your pen and canvas, brushes, keyboard shortcuts, files and drawing together."
+where = [
+  "file:Settings…",
+  "key:settings",
+  "window:Settings",
+  "settings:General",
+  "settings:Pen and canvas",
+  "settings:Brushes",
+  "settings:Files",
 ]
+about = [
+  "Settings are yours, not the project's: they apply to every project. General has the theme, the size of everything, left-handed mode, tooltips, reduce motion and saving. Pen and canvas has pressure and tilt, how the pen feels, the touch screen and zoom. Brushes has the largest brush size and related options. Keyboard shortcuts lists every key. Files has versions and recovery. Drawing together has your name.",
+]
+how = [
+  "Open File › Settings…, or press Ctrl+,.",
+  "Pick a section on the left.",
+  "Change what you like: it applies straight away.",
+]
+uses = []
+notes = []
+tips = []
 related = [
   "settings.shortcuts",
   "settings.pen-test",
@@ -26,13 +40,24 @@ keywords = [
 id = "settings.shortcuts"
 title = "Keyboard shortcuts"
 area = "settings"
-summary = "Every key the app uses, and changing them."
-where = ["settings:Keyboard shortcuts", "help:Keyboard shortcuts…"]
-how = [
-  "Help › Keyboard shortcuts… (or File › Settings… › Keyboard shortcuts).",
-  "Every key the app uses, by group; click one and press the new key.",
-  "A key another action uses is shown; Reset puts the usual key back.",
+summary = "See every keyboard shortcut the app uses, and change any of them."
+where = [
+  "settings:Keyboard shortcuts",
+  "help:Keyboard shortcuts…",
 ]
+about = [
+  "Keyboard shortcuts lists every key, grouped by what it does. Click one and press the new key to change it. If the key is already used by another action, that's shown so you can decide. Reset puts the usual key back. Help cards show your own keys.",
+]
+how = [
+  "Open Help › Keyboard shortcuts…, or File › Settings… › Keyboard shortcuts.",
+  "Click the shortcut to change and press the new key.",
+  "Press Reset to put the usual key back.",
+]
+uses = [
+  "Matching the keys of an app you're used to.",
+]
+notes = []
+tips = []
 related = [
   "settings",
   "start.help",
@@ -48,11 +73,28 @@ keywords = [
 id = "settings.pen-test"
 title = "Pen test"
 area = "settings"
-summary = "Checks the pen's pressure and tilt, and how it feels."
-where = ["window:Pen test"]
+summary = "The pen test checks your pen's pressure and tilt, and shows how strokes feel with your settings."
+where = [
+  "window:Pen test",
+]
+about = [
+  "If strokes don't respond to pressure, or feel too light or heavy, the pen test shows what the app receives from your pen: its pressure and tilt as you draw, and test strokes with your current settings.",
+]
 how = [
   "On the start page, press Pen test.",
-  "Draw: it shows your pen's pressure and tilt, and how strokes feel with your settings.",
+  "Draw: watch the pressure and tilt, and the strokes.",
+  "Adjust Settings › Pen and canvas if it feels wrong.",
+]
+uses = [
+  "Checking a new tablet works.",
+  "Tuning pressure firmness.",
+]
+notes = []
+tips = []
+show = "home/pen-test"
+way = [
+  "Start page",
+  "Pen test",
 ]
 related = [
   "settings",
@@ -63,5 +105,3 @@ keywords = [
   "tilt",
   "calibrate",
 ]
-way = ["Start page", "Pen test"]
-show = "home/pen-test"

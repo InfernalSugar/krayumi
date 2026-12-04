@@ -5,17 +5,33 @@
 id = "paint3d"
 title = "3D painting"
 area = "paint3d"
-summary = "Open an OBJ, glTF, GLB or USDZ model and paint its texture through a 3D view."
-where = ["canvas:3D model…", "window:3D model"]
+summary = "Open a 3D model and paint its texture by painting on the model in a 3D view."
+where = [
+  "canvas:3D model…",
+  "window:3D model",
+]
+about = [
+  "3D painting lets you paint on a model directly. Open an OBJ, glTF, GLB or USDZ model with texture coordinates, and the canvas becomes the model's texture. Painting on the model in the 3D view paints the canvas where the model shows it, with any brush, and the view updates as you paint. A picture the model brings comes in as a layer.",
+  "Drag off the model (or with Turn on) to turn it, scroll to come closer, and Light moves the light. Export the model… saves it with its new texture.",
+]
 how = [
-  "Right-click the canvas › More › 3D model…, then Open a model… (OBJ, glTF, GLB or USDZ with texture coordinates).",
-  "The canvas is the model's texture; a picture the model brings comes in as a layer.",
-  "Paint on the model in the 3D view with any brush: it paints the canvas where the model shows it, and the view follows as you paint.",
-  "Drag off the model (or with Turn on) to turn it, scroll to come closer, Light to move the light; Export the model… saves it with its texture.",
+  "Right-click the canvas › More › 3D model….",
+  "Open a model… (OBJ, glTF, GLB or USDZ with texture coordinates).",
+  "Paint on the model in the 3D view.",
+  "Drag off the model to turn it; scroll to zoom.",
+  "Export the model… to save it with its texture.",
+]
+uses = [
+  "Painting game props and characters.",
+  "Texturing 3D prints and models.",
+]
+notes = [
+  "The model needs texture coordinates (UVs).",
 ]
 tips = [
   "A stroke that crosses a seam in the texture starts again on the other side.",
 ]
+practice = "Open a model and paint a stripe across it."
 related = [
   "file.export",
 ]
@@ -28,4 +44,3 @@ keywords = [
   "usdz",
   "paint on model",
 ]
-practice = "Open a model and paint a stripe across it."

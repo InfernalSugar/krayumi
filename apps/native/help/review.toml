@@ -5,13 +5,24 @@
 id = "review.workspace"
 title = "Review"
 area = "review"
-summary = "Leave notes on frames, reply and resolve them."
-where = ["workspace:Review"]
-how = [
-  "Switch to the Review workspace (its tab at the top).",
-  "Press Comment (or C), then click where on the drawing the note goes, and write it.",
-  "Pins show where each note was left; the player at the bottom plays the cut with them.",
+summary = "The Review workspace is for feedback: leave notes on frames, pinned to the spot they're about, and play the cut with them."
+where = [
+  "workspace:Review",
 ]
+about = [
+  "Review is for directors, teachers and collaborators. Press Comment (or C), click where on the drawing the note is about, and write it. A pin marks the spot, and the note belongs to that frame. The player at the bottom plays the cut with the notes. Notes can be replied to, resolved and jumped to.",
+]
+how = [
+  "Switch to the Review workspace with its tab at the top.",
+  "Press Comment (or C), click the spot on the drawing, and write the note.",
+  "Play the cut with the player to see the notes as they come.",
+]
+uses = [
+  "Giving or getting feedback on animation and art.",
+]
+notes = []
+tips = []
+practice = "Leave a note on a frame in the Review workspace."
 related = [
   "review.notes",
   "together",
@@ -23,18 +34,30 @@ keywords = [
   "notes",
   "director",
 ]
-practice = "Leave a note on a frame in the Review workspace."
 
 [[feature]]
 id = "review.notes"
 title = "Notes"
 area = "review"
-summary = "A note on a frame: reply, resolve it, jump to its frame or copy a link to it."
-where = ["note:Reply", "note:Resolve", "note:Jump to frame", "note:Copy link", "note:Delete", "workspace:Review"]
-how = [
-  "Click a note's pin (or right-click it in the panel's list) to see it.",
-  "Reply, Resolve when it's dealt with (it stays, greyed), Jump to its frame, Copy a link to it, or Delete it.",
+summary = "Each note can be replied to, resolved, jumped to, linked or deleted."
+where = [
+  "note:Reply",
+  "note:Resolve",
+  "note:Jump to frame",
+  "note:Copy link",
+  "note:Delete",
+  "workspace:Review",
 ]
+about = [
+  "Notes are conversations about a spot on a frame. Click a note's pin, or right-click it in the panel's list, to see it. Reply adds to it. Resolve marks it done: it stays, greyed. Jump to frame goes to its frame. Copy link copies a link to it to share. Delete removes it.",
+]
+how = [
+  "Click a note's pin, or right-click it in the list.",
+  "Pick Reply, Resolve, Jump to frame, Copy link or Delete.",
+]
+uses = []
+notes = []
+tips = []
 related = [
   "review.workspace",
 ]

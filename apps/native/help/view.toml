@@ -5,15 +5,23 @@
 id = "tool.hand"
 title = "Hand"
 area = "view"
-summary = "Drag to move the view (or hold Space with any tool)."
+summary = "Move the view round the canvas by dragging: hold Space with any tool, or use the Hand tool."
 where = [
   "tool:Hand",
 ]
-how = [
-  "Hold Space with any tool, or pick the Hand on the tool rail (in the Everything workspace).",
-  "Drag to move the view; the drawing doesn't change.",
-  "The middle mouse button moves it too; Shift+drag turns it.",
+about = [
+  "The Hand moves the view, not the drawing: it's how you get to another part of a zoomed-in canvas. Holding Space turns any tool into the Hand for as long as you hold it, which is the quickest way. The middle mouse button drags the view too, and Shift+drag with the Hand turns the view.",
 ]
+how = [
+  "Hold Space and drag on the canvas, then let go of Space to carry on with your tool.",
+  "Or pick the Hand on the tool rail (in the Everything workspace) and drag.",
+  "Or drag with the middle mouse button.",
+]
+uses = []
+notes = [
+  "The drawing never moves: only your view of it.",
+]
+tips = []
 demo = "hand"
 practice = "Move the view with Space and drag."
 related = [
@@ -30,7 +38,7 @@ keywords = [
 id = "view.zoom"
 title = "Zoom"
 area = "view"
-summary = "Closer or farther; fit the canvas to the window or show it at actual size."
+summary = "Zoom in and out to work on detail or see the whole picture; fit the canvas to the window or show it at actual size."
 where = [
   "view:Zoom in",
   "view:Zoom out",
@@ -41,13 +49,21 @@ where = [
   "key:fit",
   "key:actual-size",
 ]
-how = [
-  "Press + or = to zoom in, − to zoom out, or scroll with Ctrl held (Settings can make the wheel zoom on its own).",
-  "0 fits the whole canvas in the window; 1 shows it at actual size.",
-  "Pinch with two fingers on a touch screen.",
+about = [
+  "Zooming changes how big the canvas looks on screen, never the drawing. + or = zooms in, − zooms out, and Ctrl with the mouse wheel zooms towards the pointer. 0 fits the whole canvas in the window and 1 shows it at actual size (one pixel of the drawing to one on screen). On a touch screen, pinch with two fingers.",
+  "Settings › Pen and canvas sets whether the wheel zooms on its own (without Ctrl), how fast, whether zoom goes towards the pointer, and smooth zoom.",
 ]
+how = [
+  "Press + or = to zoom in and − to zoom out, or hold Ctrl and scroll.",
+  "Press 0 to fit the whole canvas in the window.",
+  "Press 1 to see it at actual size.",
+]
+uses = [
+  "Zooming in for detail, out to judge the whole picture.",
+]
+notes = []
 tips = [
-  "Settings › Pen and canvas has smooth zoom.",
+  "Zoom out often while drawing: problems with the whole picture show at a small size.",
 ]
 practice = "Zoom in on a detail, then press 0 to fit."
 related = [
@@ -65,7 +81,7 @@ keywords = [
 id = "view.rotate"
 title = "Rotate and flip the view"
 area = "view"
-summary = "Turn or mirror the view to draw at a better angle (the drawing doesn't change)."
+summary = "Turn or mirror your view of the canvas to draw at a comfortable angle or check the drawing with fresh eyes. The drawing itself never changes."
 where = [
   "view:Rotate view",
   "view:Flip view",
@@ -78,11 +94,23 @@ where = [
   "key:rotate-reset",
   "key:mirror",
 ]
-how = [
-  "Press 4 or 6 to turn the view 15° left or right; 5 straightens it.",
-  "H mirrors the view to check your drawing with fresh eyes.",
-  "Right-click the canvas › More › Rotate view has 45°, 90°, 180°. The drawing never changes.",
+about = [
+  "Artists turn their paper to draw curves and lines at the angle their hand likes. Rotating the view does that: 4 and 6 turn it 15° left and right, 5 straightens it, and the canvas menu has 45°, 90° and 180°. Flipping the view (H) mirrors it left to right, which shows mistakes your eye has got used to, such as a face that leans or eyes at different heights.",
+  "Neither changes the drawing or its exports: they only change how it's shown.",
 ]
+how = [
+  "Press 4 or 6 to turn the view 15° left or right; press 5 to straighten it.",
+  "Press H to mirror the view; press H again to go back.",
+  "Right-click the canvas › More › Rotate view for 45°, 90° or 180°, or Reset view.",
+]
+uses = [
+  "Drawing long curves at a natural angle.",
+  "Checking proportions with a flipped view.",
+]
+notes = [
+  "Rulers hide while the view is turned.",
+]
+tips = []
 practice = "Turn the view, then straighten it."
 related = [
   "view.zoom",
@@ -99,16 +127,27 @@ keywords = [
 id = "view.references"
 title = "Reference pictures"
 area = "view"
-summary = "Pictures to draw from beside the canvas (never part of the drawing)."
+summary = "Reference pictures float beside the canvas for you to draw from. They're kept with the project but never become part of the drawing or its exports."
 where = [
   "view:Reference pictures",
   "key:reference",
 ]
-how = [
-  "View › Reference pictures (Alt+R) shows your reference pictures beside the canvas.",
-  "Import pictures to draw from; they're kept with the project but never in the drawing or its exports.",
-  "Each has its own zoom, flip, grey and grid; Draw on it lets your pen trace through it onto the canvas.",
+about = [
+  "Drawing from reference is how most artists work. Reference pictures shows your references beside the canvas, in a corner, at the side or in a window of their own, kept with the project. Each has its own zoom, flip, grey (to judge values) and grid (to compare proportions). Draw on it lets your pen trace through the reference onto the canvas.",
 ]
+how = [
+  "Open View › Reference pictures, or press Alt+R.",
+  "Import the pictures you want to draw from.",
+  "Use each picture's zoom, flip, grey and grid to study it.",
+  "Turn on Draw on it to trace through it onto the canvas.",
+]
+uses = [
+  "Life drawing from photos, studying poses, matching colours.",
+]
+notes = [
+  "References never appear in the drawing or its exports.",
+]
+tips = []
 practice = "Add a reference picture and show it beside the canvas."
 related = [
   "view.bars",
@@ -123,16 +162,21 @@ keywords = [
 id = "view.bars"
 title = "Showing the bars"
 area = "view"
-summary = "Shows or hides the panel, timeline and tools."
+summary = "Show or hide the tool rail, the timeline and the panel, for more room or more tools."
 where = [
   "view:Tools",
   "view:Timeline",
   "view:Panel",
 ]
-how = [
-  "View › Tools, Timeline and Panel show or hide each bar.",
-  "Each workspace remembers its own.",
+about = [
+  "The bars round the canvas can each be hidden: View › Tools for the tool rail, Timeline for the timeline or frame strip, Panel for the side panel. Each workspace remembers its own choice, so hiding the panel in Draw doesn't hide it in Animate.",
 ]
+how = [
+  "Open View and click Tools, Timeline or Panel to hide or show it.",
+]
+uses = []
+notes = []
+tips = []
 related = [
   "start.workspaces",
   "view.full-screen",
@@ -147,14 +191,21 @@ keywords = [
 id = "view.full-screen"
 title = "Full screen"
 area = "view"
-summary = "The window fills the screen."
+summary = "Full screen makes the window fill the screen, with no title bar or desktop showing."
 where = [
   "view:Full screen",
   "key:full-screen",
 ]
-how = [
-  "Press F11 (or View › Full screen) to fill the screen; again to go back.",
+about = [
+  "Full screen gives the canvas every pixel of the screen, for focus or for small screens.",
 ]
+how = [
+  "Press F11, or View › Full screen.",
+  "Press F11 again to go back.",
+]
+uses = []
+notes = []
+tips = []
 related = [
   "view.bars",
 ]
@@ -167,18 +218,26 @@ keywords = [
 id = "view.workspaces-edit"
 title = "Workspaces"
 area = "view"
-summary = "Switch workspace with its tab; each keeps its own layout."
+summary = "Customise the workspaces: rename them, choose which bars, panels and tools each opens with, or make your own."
 where = [
   "workspace:Draw",
   "workspace:Animate",
   "workspace:Colour",
   "workspace:Everything",
 ]
+about = [
+  "Each workspace is a layout you can change. Customise workspaces… lets you rename one, pick which bars and panels it shows and which tools are on its rail, reorder the tabs, or make a new workspace from one of the four built-in ones. Put back restores the app's own workspaces as they came.",
+]
 how = [
   "Right-click a workspace tab › Customise workspaces….",
-  "Rename one, choose the bars and panels it opens with and its tools, or make your own from one of the four.",
-  "Put back puts the app's own as they came.",
+  "Pick a workspace and change its name, bars, panels and tools.",
+  "Add your own from one of the four, or press Put back to start over.",
 ]
+uses = [
+  "A workspace per task: inking, colouring, timing.",
+]
+notes = []
+tips = []
 related = [
   "start.workspaces",
   "view.bars",
