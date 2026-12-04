@@ -21,6 +21,9 @@
 //! pressure rising and falling); `line <ms> x,y …` (straight, even pressure); `click x,y`,
 //! `altclick x,y`, `shiftclick x,y`; `act <action>` (as the app's menus name them);
 //! `undo`; `newlayer`; `linelayer`; `type <text>` (into the Text tool's box); `wait <ms>`;
+//! `layer blend <mode>|clip|alphalock|hide|active <i>`; `adjust hue|
+//! saturation|brightness|contrast|blur <n>`, `adjust filter <id>`, `adjust a <n>` (the Adjust
+//! panel open: `act Adjust the layer`, then `act Adjust: apply`);
 //! `still` (the demo changes no pixels: Hand, Measure).
 
 use std::collections::BTreeMap;
@@ -56,6 +59,12 @@ pub enum Step {
     LineLayer,
     Type(String),
     Wait(u32),
+    /// the active layer's blend mode (its name), clip, alpha lock or eye, as the
+    /// Layer tab sets them
+    Layer(String, String),
+    /// the Adjust panel's setting (hue, saturation, brightness, contrast, blur, filter
+    /// <id>, kind <n>, a <n>: the filter's first number), once it's open
+    Adjust(String, String),
 }
 
 /// A demo: its canvas, its steps, and whether it changes pixels.
@@ -184,6 +193,31 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
             "linelayer" => Step::LineLayer,
             "type" => Step::Type(rest.to_string()),
             "wait" => Step::Wait(rest.parse().map_err(|_| at("wait <ms>".into()))?),
+            "layer" | "adjust" => {
+                let (k, v) = rest.split_once(' ').unwrap_or((rest, ""));
+                let ok = match word {
+                    "layer" => ["blend", "clip", "alphalock", "hide", "active"].contains(&k),
+                    _ => [
+                        "hue",
+                        "saturation",
+                        "brightness",
+                        "contrast",
+                        "blur",
+                        "filter",
+                        "kind",
+                        "a",
+                    ]
+                    .contains(&k),
+                };
+                if !ok {
+                    return Err(at(format!("{word} {k}?")));
+                }
+                if word == "layer" {
+                    Step::Layer(k.into(), v.trim().into())
+                } else {
+                    Step::Adjust(k.into(), v.trim().into())
+                }
+            }
             w => return Err(at(format!("unknown step {w}"))),
         };
         if id.is_empty() {
@@ -284,6 +318,7 @@ impl Run {
         let mut s = State::demo();
         // (a blank project: none of the sample animation)
         s.sheet.demo = false;
+        s.workspace = crate::state::Workspace::Draw;
         s.frame = 0;
         s.onion = false;
         s.view.doc_w = demo.w;
@@ -309,8 +344,21 @@ impl Run {
             changed: true,
             ended: false,
         };
+        // (the engine and the timeline settle, as the window's first passes do)
+        for _ in 0..3 {
+            r.frame();
+        }
         r.draw();
         r
+    }
+
+    /// What the window does each pass: the actions asked for, the engine's tick.
+    fn frame(&mut self) {
+        for a in std::mem::take(&mut self.s.actions) {
+            self.e.apply(&mut self.s, &a);
+        }
+        self.e.tick(&mut self.s, Instant::now());
+        let _ = self.e.picture(&self.s);
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -340,6 +388,7 @@ impl Run {
             let next = (self.t + 16).min(t);
             self.t = next;
             self.play();
+            self.frame();
             if self.at >= self.demo.steps.len() {
                 if once {
                     self.ended = true;
@@ -432,6 +481,54 @@ impl Run {
                     t.text = text.clone();
                 }
                 self.act(Action::Other("Text: changed".into()));
+            }
+            Step::Layer(k, v) => {
+                let i = if k == "active" {
+                    v.parse::<usize>().unwrap_or(0)
+                } else {
+                    self.s.active_layer
+                };
+                if let Some(l) = self.s.layers.get_mut(i) {
+                    match k.as_str() {
+                        "blend" => {
+                            if let Some(b) = brush::Blend::ALL
+                                .into_iter()
+                                .find(|b| b.label().eq_ignore_ascii_case(v))
+                            {
+                                l.blend = b;
+                            }
+                        }
+                        "clip" => l.clip = !l.clip,
+                        "alphalock" => l.alpha_lock = !l.alpha_lock,
+                        "hide" => l.visible = !l.visible,
+                        _ => self.s.active_layer = i,
+                    }
+                }
+                self.e.tick(&mut self.s, Instant::now());
+                self.changed = true;
+            }
+            Step::Adjust(k, v) => {
+                use crate::shell::engine::adjust::FILTERS;
+                if let Some(a) = self.s.adjust.as_mut() {
+                    let n: f32 = v.parse().unwrap_or(0.0);
+                    match k.as_str() {
+                        "hue" => a.hue = n,
+                        "saturation" => a.saturation = n,
+                        "brightness" => a.brightness = n,
+                        "contrast" => a.contrast = n,
+                        "blur" => a.blur = n,
+                        "kind" => a.kind = n as usize,
+                        "a" => a.fa[0] = n,
+                        _ => {
+                            if let Some(i) = FILTERS.iter().position(|f| f.0 == v) {
+                                a.kind = 4;
+                                a.filter = i;
+                            }
+                        }
+                    }
+                }
+                self.e.tick(&mut self.s, Instant::now());
+                self.changed = true;
             }
             Step::Wait(_) | Step::Drag { .. } => {}
         }

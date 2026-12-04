@@ -7,8 +7,27 @@ title = "Select"
 area = "selections"
 summary = "Drag a rectangle or ellipse to select; Shift adds, Alt takes away."
 where = ["tool:Select", "key:select-rect"]
+how = [
+  "Pick Select on the tool rail, or press M.",
+  "Drag a rectangle (or an ellipse: Selection settings) round what to select.",
+  "Shift adds to the selection, Alt takes away, Shift+Alt keeps only where they overlap.",
+  "Right-click inside it for what you can do with it.",
+]
+tips = [
+  "With nothing selected yet, Shift makes the box a square (or a circle).",
+]
+related = [
+  "tool.lasso-select",
+  "tool.wand",
+  "sel.all",
+]
+keywords = [
+  "marquee",
+  "rectangle",
+  "ellipse",
+]
 demo = "select"
-stub = true
+practice = "Select a rectangle and fill it."
 
 [[feature]]
 id = "tool.lasso-select"
@@ -16,7 +35,22 @@ title = "Lasso select"
 area = "selections"
 summary = "Draw round what to select (or click corners); the magnetic lasso follows edges."
 where = ["key:select-lasso"]
-stub = true
+how = [
+  "Press L (or pick the lasso on the tool rail outside the Colour workspace).",
+  "Draw round what to select; let go to close it. Or click corner by corner, and press Enter.",
+  "The magnetic lasso (its settings) follows the edges in the picture.",
+]
+related = [
+  "tool.select",
+  "tool.lasso-fill",
+]
+keywords = [
+  "lasso",
+  "freehand selection",
+  "magnetic",
+]
+demo = "lasso-select"
+practice = "Select an odd shape with the lasso."
 
 [[feature]]
 id = "tool.wand"
@@ -24,8 +58,24 @@ title = "Magic wand"
 area = "selections"
 summary = "Click to select an area of a similar colour."
 where = ["tool:Magic wand", "key:select-wand"]
+how = [
+  "Pick Magic wand on the tool rail, or press W.",
+  "Click an area: everything joined to it in a similar colour is selected.",
+  "Shift+click adds another area; Alt+click takes one away.",
+]
+tips = [
+  "Its settings: how close a colour must be (Tolerance), Colour range (that colour everywhere, joined or not) and All layers.",
+]
+related = [
+  "tool.select",
+  "sel.layer-contents",
+]
+keywords = [
+  "magic wand",
+  "select colour",
+]
 demo = "wand"
-stub = true
+practice = "Select the inside of a shape with the wand."
 
 [[feature]]
 id = "sel.all"
@@ -33,7 +83,20 @@ title = "Select all and deselect"
 area = "selections"
 summary = "Selects the whole layer, or lets the selection go."
 where = ["canvas:Select all", "key:select-all", "key:deselect"]
-stub = true
+how = [
+  "Ctrl+A selects the whole layer; Ctrl+D lets the selection go.",
+  "Both are also in the canvas's right-click menu.",
+]
+related = [
+  "tool.select",
+  "sel.invert",
+]
+keywords = [
+  "select all",
+  "deselect",
+  "ctrl a",
+  "ctrl d",
+]
 
 [[feature]]
 id = "sel.clipboard"
@@ -41,7 +104,21 @@ title = "Cut, copy and paste"
 area = "selections"
 summary = "Cut or copy what's selected, and paste it (in place too)."
 where = ["selection:Cut", "selection:Copy", "selection:Paste in place", "canvas:Paste", "key:cut", "key:copy"]
-stub = true
+how = [
+  "Select something, then Ctrl+C to copy or Ctrl+X to cut.",
+  "Ctrl+V pastes it floating, ready to move with Transform; Ctrl+Shift+V pastes it in the same place.",
+]
+related = [
+  "layers.copy-to-layer",
+  "tool.transform",
+]
+keywords = [
+  "copy",
+  "paste",
+  "cut",
+]
+demo = "clipboard"
+practice = "Copy part of your drawing and paste it beside."
 
 [[feature]]
 id = "sel.invert"
@@ -49,7 +126,19 @@ title = "Invert the selection"
 area = "selections"
 summary = "Selects everything that wasn't, and lets go of what was."
 where = ["selection:Invert selection", "key:invert-selection"]
-stub = true
+how = [
+  "Right-click inside the selection › Invert selection (or Ctrl+Shift+I).",
+  "Everything that wasn't selected is, and what was isn't.",
+]
+related = [
+  "sel.all",
+]
+keywords = [
+  "inverse",
+  "invert",
+]
+demo = "invert"
+practice = "Select a shape, invert it, and fill around it."
 
 [[feature]]
 id = "sel.feather"
@@ -57,7 +146,23 @@ title = "Feather, grow and shrink"
 area = "selections"
 summary = "Softens the selection's edge, or makes it bigger or smaller."
 where = ["selection:Feather selection", "selection:Grow selection", "selection:Shrink selection"]
-stub = true
+how = [
+  "Right-click inside the selection › Feather selection, Grow selection or Shrink selection.",
+  "How much they do is in the Selection settings (the gear on the canvas's pill).",
+]
+related = [
+  "sel.refine",
+]
+keywords = [
+  "feather",
+  "soft edge",
+  "expand",
+  "contract",
+  "grow",
+  "shrink",
+]
+demo = "feather"
+practice = "Feather a selection and fill it."
 
 [[feature]]
 id = "sel.refine"
@@ -65,7 +170,19 @@ title = "Refine edge"
 area = "selections"
 summary = "Smooths, sharpens and shifts the selection's edge, watching it live."
 where = ["selection:Refine edge…", "window:Refine edge"]
-stub = true
+how = [
+  "Right-click inside the selection › Refine edge….",
+  "Smooth rounds the edge, Feather softens it, Contrast sharpens it, Shift edge moves it in or out; the outline follows as you go.",
+  "Done keeps it; Cancel puts the selection back.",
+]
+related = [
+  "sel.feather",
+]
+keywords = [
+  "refine edge",
+  "select and mask",
+  "edge",
+]
 
 [[feature]]
 id = "sel.quick-mask"
@@ -73,7 +190,20 @@ title = "Quick mask"
 area = "selections"
 summary = "Paint the selection as red with any brush; Q again makes it a selection."
 where = ["selection:Quick mask", "canvas:Quick mask", "key:quick-mask"]
-stub = true
+how = [
+  "Press Q: the selection shows as red, and the Brush paints it.",
+  "Paint to add to the selection, erase to take away, with any brush.",
+  "Q again makes it the selection; Escape drops what you painted.",
+]
+related = [
+  "layers.masks",
+  "tool.select",
+]
+keywords = [
+  "quick mask",
+  "paint selection",
+]
+practice = "Paint a selection in quick mask and fill it."
 
 [[feature]]
 id = "sel.saved"
@@ -81,7 +211,19 @@ title = "Saved selections"
 area = "selections"
 summary = "Keep a selection with the project and load it back later."
 where = ["selection:Save selection", "canvas:Load selection", "selection:Forget them all"]
-stub = true
+how = [
+  "Right-click inside the selection › Save selection: it's kept with the project.",
+  "Right-click the canvas › Load selection › pick one to select it again.",
+  "Forget them all clears the list.",
+]
+related = [
+  "tool.select",
+]
+keywords = [
+  "save selection",
+  "load selection",
+  "alpha channel",
+]
 
 [[feature]]
 id = "sel.layer-contents"
@@ -89,7 +231,19 @@ title = "Select layer contents"
 area = "selections"
 summary = "Selects exactly what's painted on the layer."
 where = ["selection:Select layer contents"]
-stub = true
+how = [
+  "Right-click inside a selection › Select layer contents (or Ctrl+click a layer in the Layer tab).",
+  "Exactly what's painted on the layer is selected, its soft edges too.",
+]
+related = [
+  "tool.wand",
+]
+keywords = [
+  "select layer",
+  "layer pixels",
+]
+demo = "layer-contents"
+practice = "Select what's on a layer and recolour it."
 
 [[feature]]
 id = "sel.fill"
@@ -97,7 +251,20 @@ title = "Fill or clear the selection"
 area = "selections"
 summary = "Fills what's selected with the colour, or clears it."
 where = ["selection:Fill selection", "key:clear-selected"]
-stub = true
+how = [
+  "Fill selection (G with a selection, or its right-click menu) fills it with your colour.",
+  "Delete clears what's selected on the layer.",
+]
+related = [
+  "tool.fill",
+]
+keywords = [
+  "fill selection",
+  "clear",
+  "delete",
+]
+demo = "fill-clear"
+practice = "Fill a selection, then clear a smaller part of it."
 
 [[feature]]
 id = "sel.flip"
@@ -105,4 +272,17 @@ title = "Flip what's selected"
 area = "selections"
 summary = "Mirrors the selection's pixels left to right or upside down."
 where = ["selection:Flip horizontally", "selection:Flip vertically"]
-stub = true
+how = [
+  "Select something, right-click inside it › Flip horizontally or Flip vertically.",
+  "The pixels mirror in place.",
+]
+related = [
+  "tool.transform",
+  "view.rotate",
+]
+keywords = [
+  "mirror",
+  "flip",
+]
+demo = "flip"
+practice = "Flip a selected part of your drawing."

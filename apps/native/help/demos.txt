@@ -243,3 +243,185 @@ tool Hand
 line 1000 100,110 260,110
 wait 800
 end
+
+# ---- layers ----
+
+demo layers
+tool Brush
+colour #E8492F
+size 40
+line 500 60,110 300,110
+wait 200
+say A new layer: paint over the first without touching it
+newlayer
+colour #16161A
+size 6
+stroke 700 40,60 140,170 220,40 320,170
+wait 300
+say The eye hides a layer; again shows it
+layer hide
+wait 700
+layer hide
+wait 700
+end
+
+demo blend
+tool Brush
+colour #FFD84D
+size 70
+line 500 40,110 200,110
+newlayer
+colour #3D6BFF
+line 500 160,110 320,110
+wait 300
+say Blend mode Multiply: the colours mix like ink
+layer blend Multiply
+wait 900
+end
+
+demo clip
+tool Brush
+colour #E8492F
+size 80
+stroke 600 120,110 180,90 240,120
+wait 200
+say A layer clipped to the one below paints only inside it
+newlayer
+layer clip
+colour #16161A
+size 8
+line 300 20,70 340,70
+line 300 20,110 340,110
+line 300 20,150 340,150
+wait 900
+end
+
+demo masks
+tool Brush
+colour #3D6BFF
+size 90
+line 600 40,110 320,110
+wait 200
+say A mask: black hides part of the layer, nothing erased
+act Add mask
+colour #000000
+size 30
+stroke 800 60,40 180,190 300,40
+wait 900
+end
+
+# ---- colour ----
+
+demo adjust
+tool Brush
+size 30
+colour #E8492F
+line 300 40,70 320,70
+colour #FFD84D
+line 300 40,120 320,120
+colour #3D6BFF
+line 300 40,170 320,170
+wait 300
+say Ctrl+U: turn the hue, brighten, blur; the layer changes as you go
+act Adjust the layer
+adjust hue 120
+wait 600
+adjust hue -90
+wait 600
+act Adjust: apply
+wait 700
+end
+
+# ---- selections ----
+
+demo lasso-select
+tool Brush
+colour #16161A
+size 10
+stroke 700 30,110 120,50 220,170 330,90
+wait 200
+say Draw round what to select
+tool Lasso fill
+line 900 100,30 260,40 250,190 90,180 100,30
+colour #D9D2FF
+act Fill selection
+wait 900
+end
+
+demo clipboard
+tool Brush
+colour #E8492F
+size 20
+stroke 500 50,140 90,70 130,140
+wait 200
+tool Select
+line 400 30,50 150,170
+say Copy and paste: the copy floats, ready to move
+act Copy
+act Paste
+tool Transform
+line 800 90,110 250,110
+act Transform: commit
+wait 800
+end
+
+demo invert
+tool Select
+line 400 110,60 250,160
+say Invert: everything else is selected
+act Invert selection
+colour #3D6BFF
+act Fill selection
+wait 900
+end
+
+demo feather
+tool Select
+line 400 90,50 270,170
+say Feather softens the selection's edge
+act Feather selection
+colour #E8492F
+act Fill selection
+wait 900
+end
+
+demo layer-contents
+tool Brush
+colour #16161A
+size 16
+stroke 500 40,60 120,170 200,60
+stroke 500 220,170 270,60 320,170
+wait 200
+say Select layer contents: exactly what's painted
+act Select layer contents
+colour #E8492F
+act Fill selection
+wait 900
+end
+
+demo fill-clear
+tool Select
+line 400 40,40 320,180
+colour #FFD84D
+act Fill selection
+wait 300
+tool Select
+line 400 120,80 240,140
+say Delete clears what's selected
+act Clear
+wait 900
+end
+
+demo flip
+tool Brush
+colour #16161A
+size 10
+stroke 600 60,170 100,50 160,170
+line 300 90,120 200,120
+wait 200
+tool Select
+line 400 40,30 220,190
+say Flip what's selected
+act Flip horizontally
+wait 900
+end
