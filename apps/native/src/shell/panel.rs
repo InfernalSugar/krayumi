@@ -3725,6 +3725,66 @@ mod tests {
         }
         h.save("artboards");
         assert!(h.s.artboards_ui);
+        h.s.artboards_ui = false;
+        // the 3D view: empty, then a cube with a checked picture on it
+        h.s.paint3d.open = true;
+        for _ in 0..2 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| {
+                crate::shell::paint3d_ui::build(f, Rect::new(0.0, 0.0, W, H), s)
+            });
+        }
+        h.save("paint3d-empty");
+        use crate::shell::engine::paint3d::{Shown, Source, mesh, raster::Camera};
+        let cube = mesh::parse_obj(&cube_obj()).unwrap();
+        h.s.paint3d.source = Some(Source::of_mesh("Cube", &cube));
+        let mut tex = Vec::new();
+        for y in 0..64 {
+            for x in 0..64 {
+                tex.extend(if (x / 8 + y / 8) % 2 == 0 {
+                    [232, 73, 47, 255]
+                } else {
+                    [255, 216, 77, 255]
+                });
+            }
+        }
+        for _ in 0..2 {
+            let size = h.s.paint3d.size;
+            if size.0 > 8 {
+                h.s.paint3d.shown =
+                    Some(Shown::drawn(&cube, 64, 64, &tex, &Camera::default(), size));
+            }
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| {
+                crate::shell::paint3d_ui::build(f, Rect::new(0.0, 0.0, W, H), s)
+            });
+        }
+        h.save("paint3d");
+        assert!(h.s.paint3d.area.is_some());
+    }
+
+    /// A cube, each face the whole picture.
+    fn cube_obj() -> String {
+        let mut o = String::from("vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n");
+        for z in [-1, 1] {
+            for y in [-1, 1] {
+                for x in [-1, 1] {
+                    o.push_str(&format!("v {x} {y} {z}\n"));
+                }
+            }
+        }
+        // (corners: 1 + x + 2y + 4z, from -1 → 0)
+        for f in [
+            [1, 2, 4, 3],
+            [5, 7, 8, 6],
+            [1, 5, 6, 2],
+            [3, 4, 8, 7],
+            [1, 3, 7, 5],
+            [2, 6, 8, 4],
+        ] {
+            o.push_str(&format!("f {}/1 {}/2 {}/3 {}/4\n", f[0], f[1], f[2], f[3]));
+        }
+        o
     }
 
     /// Settings › Pen and canvas draws (with the touch screen's settings).

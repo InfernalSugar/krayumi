@@ -177,6 +177,8 @@ enum Asking {
     Link,
     /// where a 3 × 3 preview of the tile goes
     TilePreview,
+    Model,
+    ModelExport,
     Artboards,
     /// where the shape layers' SVG goes
     Svg,
@@ -574,6 +576,8 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 || n == REF_ADD
                 || n == TILE_PREVIEW
                 || n == ARTBOARDS
+                || n == super::paint3d::OPEN
+                || n == super::paint3d::EXPORT
                 || n == SVG
                 || n == "Film: make" =>
         {
@@ -812,6 +816,37 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                     filters: vec![("PNG".into(), vec!["*.png".into()])],
                 });
                 e.files.dialog = Some((Asking::TilePreview, a));
+            }
+        }
+        super::paint3d::OPEN => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "Open a 3D model to paint on".into(),
+                    save: false,
+                    name: None,
+                    filters: vec![(
+                        "3D models".into(),
+                        ["*.obj", "*.glb", "*.gltf"].map(String::from).to_vec(),
+                    )],
+                });
+                e.files.dialog = Some((Asking::Model, a));
+            }
+        }
+        super::paint3d::EXPORT => {
+            if e.files.dialog.is_none() && !s.home.shown && s.paint3d.source.is_some() {
+                let a = dialog::ask(Ask {
+                    title: "Export the model with its texture".into(),
+                    save: true,
+                    name: Some(format!(
+                        "{}.obj",
+                        s.paint3d
+                            .source
+                            .as_ref()
+                            .map_or("Model", |m| m.name.as_str())
+                    )),
+                    filters: vec![("OBJ".into(), vec!["*.obj".into()])],
+                });
+                e.files.dialog = Some((Asking::ModelExport, a));
             }
         }
         ARTBOARDS => {
@@ -1246,6 +1281,8 @@ pub(super) fn replace(e: &mut Engine, s: &mut State, painter: Painter) {
     s.tooling = fresh_tooling(&s.tooling);
     // (an opened project brings its own)
     s.artboards.clear();
+    s.paint3d = Default::default();
+    e.paint3d = Default::default();
     s.doc_id = s.doc_id.wrapping_add(1);
 }
 
@@ -1956,6 +1993,13 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 s.project.note = match std::fs::write(&p, super::shapes::svg(e)) {
                     Ok(()) => format!("Saved {}", p.display()),
                     Err(err) => format!("Couldn’t save the SVG: {err}"),
+                };
+            }
+            (Asking::Model, Some(p)) => super::paint3d::place(e, s, &p),
+            (Asking::ModelExport, Some(p)) => {
+                s.project.note = match super::paint3d::export(e, s, &p) {
+                    Ok(()) => format!("Saved {} with its material and texture", p.display()),
+                    Err(err) => format!("Couldn’t export the model: {err}"),
                 };
             }
             (Asking::Artboards, Some(p)) => {

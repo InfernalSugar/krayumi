@@ -27,6 +27,7 @@ pub mod kit;
 pub mod layout;
 pub mod lipsync_ui;
 pub mod motion_ui;
+pub mod paint3d_ui;
 pub mod palettes;
 pub mod panel;
 pub mod pentest_ui;
@@ -198,6 +199,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     motion_ui::build(f, r.canvas, s);
     comps_ui::build(f, r.canvas, s);
     artboards_ui::build(f, r.canvas, s);
+    paint3d_ui::build(f, r.canvas, s);
     colorize_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
     if r.panel.w > 0.0 {
@@ -1201,12 +1203,20 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                     let ref_area = |x: f64, y: f64, s: &State, ui: &Ui| {
                         refs::press_on(s, ui, x as f32, y as f32)
                     };
+                    // a press on the 3D view's model paints through it
+                    let model_here = |x: f64, y: f64, s: &State, ui: &Ui| {
+                        if ui.overlay_open() {
+                            return None;
+                        }
+                        engine::paint3d::press_on(s, x as f32, y as f32)
+                    };
                     let engine_here = |x: f64, y: f64, s: &State, ui: &Ui| {
-                        (engine::Engine::takes_canvas_input(s)
-                            && !ui.overlay_open()
-                            && !ui.over_overlay(x as f32, y as f32)
-                            && !s.canvas_ui.iter().any(|r| r.contains(x as f32, y as f32))
-                            && cr.contains(x as f32, y as f32))
+                        model_here(x, y, s, ui).is_some()
+                            || (engine::Engine::takes_canvas_input(s)
+                                && !ui.overlay_open()
+                                && !ui.over_overlay(x as f32, y as f32)
+                                && !s.canvas_ui.iter().any(|r| r.contains(x as f32, y as f32))
+                                && cr.contains(x as f32, y as f32))
                             || ref_here(x, y, s, ui)
                     };
                     // a press here moves the view (the Hand, Space held, the middle button, Review)
@@ -1253,7 +1263,15 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                         let p = sample(&s, x, y, 0.5, (0.0, 0.0), time_ms);
                                         // (Shift pressed during a stroke straightens it too)
                                         s.tooling.shift = shift;
-                                        e.pointer(&mut s, engine::Phase::Move, p);
+                                        // (through the 3D view: off the model it waits; over
+                                        // a seam the stroke starts again across it)
+                                        engine::paint3d::pointer(
+                                            e,
+                                            &mut s,
+                                            engine::Phase::Move,
+                                            p,
+                                            (x as f32, y as f32),
+                                        );
                                         drew = true;
                                     }
                                 }
@@ -1311,7 +1329,15 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                     Drag::Pan(x as f32, y as f32)
                                 };
                             } else if pressed && !middle && engine_here(x, y, &s, &ui) {
-                                s.tooling.refs.pen_on = ref_area(x, y, &s, &ui);
+                                s.paint3d.pen_on = model_here(x, y, &s, &ui);
+                                s.paint3d.last = s.paint3d.pen_on.and_then(|a| {
+                                    engine::paint3d::canvas_point(&s, a, x as f32, y as f32)
+                                });
+                                s.tooling.refs.pen_on = if s.paint3d.pen_on.is_some() {
+                                    None
+                                } else {
+                                    ref_area(x, y, &s, &ui)
+                                };
                                 if let Some(e) = &mut eng {
                                     let p = sample(&s, x, y, 0.5, (0.0, 0.0), time_ms);
                                     (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
@@ -1454,7 +1480,15 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             } else if down && view_here(x, y, &ui) && moves_view(&s, space) {
                                 drag = Drag::Pan(x as f32, y as f32);
                             } else if down && engine_here(x, y, &s, &ui) {
-                                s.tooling.refs.pen_on = ref_area(x, y, &s, &ui);
+                                s.paint3d.pen_on = model_here(x, y, &s, &ui);
+                                s.paint3d.last = s.paint3d.pen_on.and_then(|a| {
+                                    engine::paint3d::canvas_point(&s, a, x as f32, y as f32)
+                                });
+                                s.tooling.refs.pen_on = if s.paint3d.pen_on.is_some() {
+                                    None
+                                } else {
+                                    ref_area(x, y, &s, &ui)
+                                };
                                 drag = Drag::Engine;
                             }
                             match (drag, p.phase) {
@@ -1479,7 +1513,13 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                             // (Shift pressed during a stroke straightens it)
                                             s.tooling.shift = shift;
                                         }
-                                        e.pointer(&mut s, phase, smp);
+                                        engine::paint3d::pointer(
+                                            e,
+                                            &mut s,
+                                            phase,
+                                            smp,
+                                            (x as f32, y as f32),
+                                        );
                                         drew = true;
                                     }
                                     if matches!(p.phase, PenPhase::Up | PenPhase::Leave) {

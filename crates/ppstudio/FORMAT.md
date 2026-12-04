@@ -248,6 +248,17 @@ project (copied from an older file) and widens them.
   notes over the one canvas: the drawing is the same for every reader, and a reader
   that doesn't know them ignores them.
 
+## 3D models
+
+- `models` (optional): 3D models painted on, `[{ "name", "file" }]`, at most 8; each is
+  `models/<file>` (named by the BLAKE3 hash of its bytes and its extension; at most
+  256 MiB). The app keeps them as OBJ (one corner each, with texture coordinates and
+  normals) whatever they were imported as. A model's texture coordinates map onto the
+  whole canvas: painting the model is painting the canvas, so a reader that doesn't know
+  models still has the whole drawing.
+- `extra.paint3d` (optional): how the app's 3D view shows the model: `{ "open", "yaw",
+  "pitch", "dist", "light" }`.
+
 ## Line layers
 
 - A layer with `"lines": true` is a **line (vector) layer**: the app keeps every stroke

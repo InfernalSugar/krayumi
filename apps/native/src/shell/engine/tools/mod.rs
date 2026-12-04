@@ -1436,6 +1436,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         }
         n if n.starts_with("Guides: ") && super::guide_sets::act(e, s, n) => {}
         n if n.starts_with("Artboards: ") && super::artboards::act(e, s, n) => {}
+        n if n.starts_with("3D: ") && super::paint3d::act(e, s, n) => {}
         "Pen: back" => {
             let path = &mut s.tooling.pen;
             if path.closed {

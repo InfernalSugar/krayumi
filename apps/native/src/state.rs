@@ -279,6 +279,8 @@ pub struct State {
     pub comps: Vec<crate::shell::engine::comps::Comp>,
     pub comp_on: Option<usize>,
     pub comps_ui: bool,
+    /// the 3D view: its model, how it's seen, the view drawn (`engine::paint3d`)
+    pub paint3d: crate::shell::engine::paint3d::Paint3d,
     /// artboards (`engine::artboards`), and their card open
     pub artboards: Vec<crate::shell::engine::artboards::Artboard>,
     pub artboards_ui: bool,
@@ -541,6 +543,7 @@ impl State {
             selections: Vec::new(),
             guide_sets: Vec::new(),
             artboards: Vec::new(),
+            paint3d: Default::default(),
             artboards_ui: false,
             actions_rec: None,
             actions_ui: false,
