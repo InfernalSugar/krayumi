@@ -316,7 +316,7 @@ about = [
 ]
 how = [
   "Right-click a layer › Make smart layer.",
-  "Pick Transform (or press Ctrl+T) and scale, turn, flip or distort the whole layer. Confirm as usual.",
+  "Pick Transform (press V) and scale, turn, flip or distort the whole layer. Press Enter to keep it.",
   "Transform it again as many times as you like: each time it's redrawn from the original.",
   "When you want to paint on it, right-click › Convert to pixels (or just paint: it becomes plain on its own).",
 ]

@@ -5,19 +5,41 @@
 id = "tool.brush"
 title = "Brush"
 area = "drawing"
-summary = "Paints with the brush picked in the Brushes panel; the pen's pressure and tilt shape it."
-where = ["tool:Brush", "key:brush"]
+summary = "The Brush paints with the brush picked in the Brushes tab, in the colour picked in the Colour tab. Pen pressure and tilt shape each stroke the way the brush is set up to."
+where = [
+  "tool:Brush",
+  "key:brush",
+]
+about = [
+  "The Brush is the main painting tool. What it paints like depends on the brush you pick: a pencil, an ink pen, a marker, an airbrush, watercolour, textured and stamp brushes, over 1,800 in all, grouped in packs in the Brushes tab. Each brush decides how it reacts to your pen. On most, pressing harder makes the line thicker, darker or both, and tilting the pen changes the angle or the shape of the mark.",
+  "Every stroke paints on the layer you're on. If that layer keeps strokes editable (a line layer, or the newest strokes on any layer with Settings › Editable strokes), the stroke is kept as a stroke you can pick up, move and reshape later. Otherwise it becomes pixels as soon as you lift the pen.",
+  "The Brush also has helpers that act on a stroke as you draw it. Steady lines smooths out wobbles by trailing the line a little behind the pen. QuickShape turns a stroke into a clean line, circle, ellipse or rectangle if you hold the pen still at its end. Snap to ink starts and ends a stroke on a line close by so lines meet with no gap. Close & fill fills a stroke that ends where it began with its colour. A Reference layer keeps the Brush inside the lines of your line art.",
+]
 how = [
-  "Pick Brush on the tool rail, or press B.",
-  "Choose a brush in the Brushes tab of the panel (search, or browse its packs).",
-  "Paint on the canvas. Pen pressure and tilt change the size, opacity and angle as the brush is set up to.",
-  "[ and ] make it smaller or bigger; the colour is the one picked in the Colour tab.",
+  "Pick the Brush on the tool rail, or press B.",
+  "Open the Brushes tab in the panel and pick a brush: browse the packs, or type in the search (pencil, ink, marker, watercolour…).",
+  "Pick a colour in the Colour tab, or Alt+click on the picture to take a colour from it.",
+  "Set the size: press [ to make it smaller and ] to make it bigger, or use the Size slider in the brush settings (the gear on the pill at the canvas's top left).",
+  "Paint on the canvas. Press harder for a thicker or darker line, as the brush is set up to.",
+  "Change Opacity, Steady lines and the pressure switches in the brush settings to suit how you draw.",
+]
+uses = [
+  "Sketching, line art, colouring and painting: almost everything you draw.",
+  "Clean shapes without a ruler: draw roughly and hold still at the end to snap to a line, circle or rectangle.",
+]
+notes = [
+  "The brush's Mode (Brushes tab) changes how each stroke mixes into the layer, such as Multiply for shading. It's separate from the layer's blend mode.",
+  "Pressure needs a pen tablet. With a mouse every stroke is drawn at a steady medium pressure.",
+  "A stroke only changes the layer you're on. If nothing appears, check that the layer is shown, not locked, and that you're not painting on its mask.",
 ]
 tips = [
-  "Shift+click draws a straight line from where the last stroke ended.",
-  "Alt+click picks a colour from the picture without changing tools.",
-  "Hold the pen still at the end of a stroke to snap it to a line, circle or rectangle (QuickShape).",
+  "Shift+click draws a straight line from where your last stroke ended.",
+  "Alt+click picks a colour from the picture without leaving the Brush.",
+  "Hold the pen still at the end of a stroke to snap it to a line, circle or rectangle (QuickShape), then drag its handles to adjust it.",
+  "Raise Steady lines for smooth inking, lower it for quick sketching where you want the line to follow the pen exactly.",
 ]
+demo = "brush"
+practice = "Pick the Brush and paint a wavy line across the canvas."
 related = [
   "tool.eraser",
   "brush.size",
@@ -30,23 +52,44 @@ keywords = [
   "ink",
   "draw",
 ]
-demo = "brush"
-practice = "Pick the Brush and paint a wavy line across the canvas."
 
 [[feature]]
 id = "tool.eraser"
 title = "Eraser"
 area = "drawing"
-summary = "Takes paint away with the brush's shape."
-where = ["tool:Eraser", "key:eraser"]
+summary = "The Eraser takes paint away from the layer you're on, in the shape of its own brush, which can be soft, hard or textured."
+where = [
+  "tool:Eraser",
+  "key:eraser",
+]
+about = [
+  "The Eraser works like the Brush in reverse: wherever it passes, the paint on the layer you're on becomes see-through. It has a brush of its own, separate from the Brush's. While the Eraser is picked, the brush you choose in the Brushes tab is the Eraser's, so you can erase with a hard round, a soft airbrush or a textured pencil and switch back to the Brush without losing your painting brush. Pen pressure works the same way as for painting.",
+  "On a line layer, or on strokes kept editable, the Eraser keeps the strokes editable: what it rubs out is kept as an erase mark on them. With Erase whole lines on in its settings, it takes away every stroke it touches, whole, which is often quicker for cleaning up line art.",
+  "Erasing can't be taken back except with Undo. When you might want something back later, hide it with a layer mask instead.",
+]
 how = [
-  "Pick Eraser on the tool rail, or press E.",
-  "It has a brush of its own: choose it in the Brushes tab while the Eraser is on.",
-  "Rub over paint to take it away on the active layer.",
+  "Pick the Eraser on the tool rail, or press E.",
+  "Open the Brushes tab and pick the brush to erase with. It's remembered for the Eraser.",
+  "Set its size with [ and ], or in its settings (the gear on the pill at the canvas's top left).",
+  "Rub over the paint you want to remove on the layer you're on.",
+  "On a line layer, switch Erase whole lines on in its settings to remove whole strokes with a touch.",
+]
+uses = [
+  "Cleaning up line art and sketches.",
+  "Carving shapes out of a painted area, such as highlights cut into a shape.",
+  "Softening an edge with a soft eraser at low opacity.",
+]
+notes = [
+  "It only erases on the layer you're on. Paint on other layers stays.",
+  "Alpha lock stops the Eraser from working on that layer, since it can't make painted parts empty.",
+  "With a Reference layer on, the Eraser isn't held inside the lines: only the Brush is.",
 ]
 tips = [
-  "On a line layer the Eraser can take whole strokes away.",
+  "Pick a different brush for the Eraser than for the Brush: a hard round for clean edges is a good start.",
+  "To hide rather than delete, add a mask and paint black on it.",
 ]
+demo = "eraser"
+practice = "Paint a stroke, then erase the middle of it."
 related = [
   "tool.brush",
   "layers.masks",
@@ -55,22 +98,39 @@ keywords = [
   "rubber",
   "delete paint",
 ]
-demo = "eraser"
-practice = "Paint a stroke, then erase the middle of it."
 
 [[feature]]
 id = "tool.eyedropper"
 title = "Eyedropper"
 area = "drawing"
-summary = "Picks a colour from the picture to paint with."
-where = ["tool:Eyedropper", "key:picker"]
+summary = "The Eyedropper picks a colour from the picture and makes it the colour you paint with."
+where = [
+  "tool:Eyedropper",
+  "key:picker",
+]
+about = [
+  "The Eyedropper reads the colour under the pointer and sets it as your current colour, the same one the Brush, the Fill and the other painting tools use. It reads the picture as you see it, with all layers together.",
+  "Press and drag to see the colour change as you move, and let go on the one you want. The colour also joins your recent colours in the Colour tab.",
+  "You rarely need to switch to it: while the Brush, Fill or another painting tool is picked, Alt+click does the same and you stay on your tool.",
+]
 how = [
-  "Pick Eyedropper on the tool rail, or press I.",
-  "Click (or press and drag) on the picture: the colour under it becomes your colour.",
+  "Pick the Eyedropper on the tool rail, or press I.",
+  "Click on the picture where the colour you want is, or press and drag and let go on it.",
+  "Switch back to your painting tool and paint with that colour.",
+  "Faster: with the Brush or another painting tool, hold Alt and click on the picture.",
+]
+uses = [
+  "Painting with colours already in your picture, so they stay in harmony.",
+  "Matching a colour you mixed earlier, or one in a reference photo you imported.",
+]
+notes = [
+  "It picks the colour as it looks on screen, after blend modes and opacity, not the raw colour on one layer.",
 ]
 tips = [
-  "With the Brush, Fill or another painting tool, Alt+click does the same without switching.",
+  "Pick from places that blend two colours to get an in-between colour for soft transitions.",
 ]
+demo = "eyedropper"
+practice = "Pick a colour from your drawing with the Eyedropper."
 related = [
   "tool.brush",
   "colour.palettes",
@@ -80,24 +140,47 @@ keywords = [
   "sample",
   "colour pick",
 ]
-demo = "eyedropper"
-practice = "Pick a colour from your drawing with the Eyedropper."
 
 [[feature]]
 id = "tool.fill"
 title = "Fill"
 area = "drawing"
-summary = "Fills an area of a similar colour, closing small gaps in the lines."
-where = ["tool:Fill", "key:fill"]
+summary = "The Fill fills an area with your colour up to the lines or colour changes around it, closing small gaps in the lines so the colour doesn't leak."
+where = [
+  "tool:Fill",
+  "key:fill",
+]
+about = [
+  "Click inside an area and the Fill spreads your colour out from that point through every pixel of a similar colour, stopping where the colour changes, usually at a line. It's the quickest way to lay down flat colour.",
+  "How similar counts as the same is the Tolerance: low only fills exactly the same colour, higher also fills shades close to it (useful on soft or textured backgrounds). Where it looks for lines is set by Sample all layers: with it on, it sees the picture as you see it, so you can draw lines on one layer and fill on another; off, it only looks at the layer you're on.",
+  "Hand-drawn lines often have small gaps, and a fill would leak through them into the next area. The Fill closes gaps for you: the Gaps setting picks how big (Small about 2 px, Medium about 5 px, Large about 10 px, or your own size), or Don't close gaps. Fill under the lines tucks the colour about 2 px under the lines so no pale halo shows along their soft edges.",
+  "Lines from can take the lines from one particular layer (a Reference), ignoring everything else, which is how you fill flats on a colour layer under your line art. On a line layer, the Fill puts the colour on the plain layer right under it, making a Colour layer if there's none, so the lines stay lines. Click a filled area again with another colour to refill it.",
+]
 how = [
-  "Pick Fill on the tool rail, or press G.",
-  "Click inside an area: it fills with your colour up to the lines around it.",
-  "Click a filled area again with another colour to refill it.",
+  "Pick the Fill on the tool rail, or press G.",
+  "Pick a colour in the Colour tab.",
+  "Pick the layer the colour should go on (often a colour layer under the line art).",
+  "Click inside the area to fill.",
+  "If it leaked into the next area, Undo, then open the Fill's settings (the gear on the pill at the canvas's top left) and pick a bigger Gaps size, or close the gap in the lines.",
+  "If it left white specks in a textured area, raise the Tolerance.",
+]
+uses = [
+  "Flat colours (flats) for comics, cartoons and animation.",
+  "Backgrounds and large areas of one colour.",
+  "Recolouring a filled area: click it again with another colour.",
+]
+notes = [
+  "The Fill only fills what's enclosed. A very open shape needs its lines closed or a larger gap setting.",
+  "A gap size that's too big can block narrow areas between lines from being filled. Use the smallest that works.",
+  "In an animation with a reference set, the colour drawing is held as long as the line drawing, and Carry to next frames fills the same shape on the following frames too.",
 ]
 tips = [
-  "Small gaps in the lines are closed for you; its settings (the gear on the canvas's top-left pill) set how big a gap it closes.",
-  "A Reference layer (layer menu) lets you fill on another layer inside its lines.",
+  "Fill on a separate layer under the lines: it keeps the lines clean and the colours easy to change.",
+  "Use a Reference layer to fill from your line art while painting on another layer.",
+  "The Lasso fill fills a shape you draw round, which is quicker where there are no lines.",
 ]
+demo = "fill"
+practice = "Draw a closed shape and fill it."
 related = [
   "tool.lasso-fill",
   "layers.reference",
@@ -108,24 +191,43 @@ keywords = [
   "paint bucket",
   "flood",
 ]
-demo = "fill"
-practice = "Draw a closed shape and fill it."
 
 [[feature]]
 id = "tool.lasso-fill"
 title = "Lasso fill"
 area = "drawing"
-summary = "Draw round an area: in the Colour workspace it fills it, elsewhere it selects it."
-where = ["tool:Lasso fill", "key:lasso-fill"]
+summary = "Draw round an area to fill it with your colour (in the Colour workspace) or to select it (in the other workspaces)."
+where = [
+  "tool:Lasso fill",
+  "key:lasso-fill",
+]
+about = [
+  "The lasso lets you mark an area by drawing round it, freehand or with straight edges. What happens next depends on the workspace. In the Colour workspace it's the Lasso fill: the area you drew round fills with your colour the moment you let go, which is the fastest way to block in colour where there are no lines to fill up to. In the other workspaces it's the Lasso select: the area becomes a selection.",
+  "As a fill it has its own settings: Fill or Erase (Erase cuts the shape out of the paint instead; holding Alt does it for one stroke), Smoothing (how much the freehand parts are smoothed), and Hard edges (crisp edges with no soft anti-aliasing, for pixel art or exact flats).",
+  "As a selection, Shift adds to what's selected, Alt takes away, and Magnetic: snap to edges makes the outline cling to the edges in the picture as you draw near them.",
+]
 how = [
   "Pick the lasso on the tool rail, or press F.",
-  "In the Colour workspace it fills: draw round an area and it fills with your colour when you let go. Its settings (the gear on the canvas's top-left pill) switch it to Erase, smooth its edge or make it hard.",
-  "In the other workspaces it selects: draw round what to select (Shift adds, Alt takes away).",
-  "Click instead of dragging to place corners one by one; click the first one or press Enter to close.",
+  "Draw round the area, pressing and dragging. Let go to close the shape.",
+  "For straight edges, click instead of dragging to place corners one by one; click the first point, double-click or press Enter to close.",
+  "In the Colour workspace the shape fills with your colour. Elsewhere it becomes a selection.",
+  "Open its settings (the gear on the pill at the canvas's top left) to switch to Erase, change the Smoothing or turn on Hard edges.",
+]
+uses = [
+  "Blocking in flat colour quickly, such as base colours under line art or shapes in a background.",
+  "Cutting crisp shapes out of paint (Erase), like highlights or windows.",
+  "Selecting an irregular area to move, transform or protect.",
+]
+notes = [
+  "Which it does, fill or select, depends on the workspace. The Colour workspace makes it the Lasso fill.",
+  "A lasso fill paints on the layer you're on, like the Brush.",
 ]
 tips = [
-  "Great for quick flat colour under line art in the Colour workspace.",
+  "Mix freehand and straight edges in one shape: drag for curves, click for corners.",
+  "Hold Alt while drawing a fill to cut out instead, just for that shape.",
 ]
+demo = "lasso-fill"
+practice = "In the Colour workspace, fill an area by drawing round it."
 related = [
   "tool.fill",
   "tool.lasso-select",
@@ -137,20 +239,41 @@ keywords = [
   "flats",
   "lasso",
 ]
-demo = "lasso-fill"
-practice = "In the Colour workspace, fill an area by drawing round it."
 
 [[feature]]
 id = "tool.smudge"
 title = "Smudge"
 area = "drawing"
-summary = "Pushes the paint around with the brush, like a wet finger."
-where = ["tool:Smudge", "key:smudge"]
-how = [
-  "Pick Smudge on the tool rail, or press S.",
-  "Drag over paint to push it along, like a wet finger.",
-  "Its settings set the strength: how far the paint is carried.",
+summary = "The Smudge pushes and blends the paint around, like dragging a wet finger through it."
+where = [
+  "tool:Smudge",
+  "key:smudge",
 ]
+about = [
+  "The Smudge doesn't add colour of its own: it picks up the paint under it and carries it along the stroke, mixing it with the paint it passes over. Short strokes blend two colours softly into each other; long strokes drag paint into streaks and wisps.",
+  "Strength sets how far the paint is carried. Low makes a short, soft blend that stays close to where it started; high drags the paint a long way. The brush you pick in the Brushes tab shapes the smudge, so a textured brush smudges with texture.",
+  "It works on the layer you're on, mixing only the paint on that layer.",
+]
+how = [
+  "Pick the Smudge on the tool rail, or press S.",
+  "Pick a brush for it in the Brushes tab. A soft round is a good start; textured brushes give painterly blends.",
+  "Drag over the paint where two colours meet to blend them, or from a colour outward to pull it out.",
+  "Set the Strength in its settings (the gear on the pill at the canvas's top left).",
+]
+uses = [
+  "Blending colours and soft shading, such as skin, skies and clouds.",
+  "Pulling out wisps of hair, fur, smoke or grass.",
+  "Softening hard edges between colours.",
+]
+notes = [
+  "It only mixes paint that's on the layer you're on. Colours on other layers aren't picked up.",
+]
+tips = [
+  "Lay the colours down first with the Brush, then smudge where they meet.",
+  "Low strength with many short strokes gives the smoothest blends.",
+]
+demo = "smudge"
+practice = "Smudge the edge of a stroke."
 related = [
   "tool.brush",
   "tool.liquify",
@@ -160,23 +283,42 @@ keywords = [
   "blur",
   "finger",
 ]
-demo = "smudge"
-practice = "Smudge the edge of a stroke."
 
 [[feature]]
 id = "tool.clone"
 title = "Clone / heal"
 area = "drawing"
-summary = "Paints a copy of another part of the picture (Alt+click sets where from)."
-where = ["tool:Clone / heal", "key:clone"]
+summary = "Clone paints a copy of another part of the picture where you paint. Heal blends that copy into its new place so it fits in."
+where = [
+  "tool:Clone / heal",
+  "key:clone",
+]
+about = [
+  "The Clone tool copies as it paints: you first set a source point, then wherever you paint, the brush paints what's at the source, offset the same way. It's like painting with a piece of the picture.",
+  "Aligned keeps the same offset for every stroke, so stopping and starting continues copying from where you'd be. With it off, each new stroke starts copying from the source point again. All layers copies the picture as you see it; off, it copies only from the layer you're on. Heal blends the copied texture into the colour and light of the place you paint, so a patch copied from a bright area doesn't show as a bright spot in a dark one.",
+]
 how = [
   "Pick Clone / heal on the tool rail, or press J.",
-  "Alt+click where to copy from (or Set source in its settings, then click).",
-  "Paint where you want the copy: it follows your brush.",
+  "Alt+click on the place to copy from (or click Set source in its settings, then click the place).",
+  "Paint where you want the copy: what's at the source is painted, offset the same way.",
+  "Switch on Heal in its settings to blend the copy into its surroundings.",
+  "Turn Aligned on or off, and All layers, to suit what you're copying.",
+]
+uses = [
+  "Removing spots, dust and small mistakes from scans and photos (with Heal).",
+  "Repeating textures: bricks, leaves, grass, fabric.",
+  "Duplicating a detail somewhere else without selecting and pasting.",
+]
+notes = [
+  "Nothing is copied until a source is set: the pill at the canvas's top left says Alt+click to set the source until you do.",
+  "It paints on the layer you're on. With All layers on, it copies from what you see but still paints only on this layer.",
 ]
 tips = [
-  "Aligned (its settings) keeps the same offset for every stroke.",
+  "Use a soft brush so the copied patch doesn't show hard edges.",
+  "For removing marks, set the source close by, where the texture and light match.",
 ]
+demo = "clone"
+practice = "Copy part of your drawing to another place with Clone."
 related = [
   "tool.brush",
 ]
@@ -185,24 +327,43 @@ keywords = [
   "copy paint",
   "heal",
 ]
-demo = "clone"
-practice = "Copy part of your drawing to another place with Clone."
 
 [[feature]]
 id = "tool.gradient"
 title = "Gradient"
 area = "drawing"
-summary = "Drag to lay a linear or radial gradient from the colour."
-where = ["tool:Gradient", "key:gradient"]
+summary = "Drag across the canvas to lay a smooth gradient: from your colour to see-through, or into a second colour, straight (linear) or round (radial)."
+where = [
+  "tool:Gradient",
+  "key:gradient",
+]
+about = [
+  "The Gradient fills the layer you're on with a smooth blend. Where you press is where the gradient starts at your colour; where you let go is where it ends. The direction and length of your drag set the direction and how quickly it changes.",
+  "Linear makes a straight blend across the canvas, like a sky going from blue to pale. Radial makes a round blend from the start point outward, like a glow or a spotlight. It can end in see-through, which fades your colour out over what's under it, or in a second colour.",
+  "With a selection, the gradient only fills inside it.",
+]
 how = [
-  "Pick Gradient on the tool rail, or press Shift+G.",
-  "Drag across the canvas: it goes from your colour at the start to see-through (or to a second colour) at the end.",
-  "Its settings choose Linear or Radial and what it ends in.",
+  "Pick the Gradient on the tool rail, or press Shift+G.",
+  "Pick your colour in the Colour tab.",
+  "Open its settings (the gear on the pill at the canvas's top left) and choose Linear or Radial, and To see-through or To a colour.",
+  "Press where the gradient should start and drag to where it should end. A line shows the direction as you drag.",
+  "Let go to lay it. Undo and drag again to try another direction.",
+]
+uses = [
+  "Skies, backgrounds and lighting washes.",
+  "Glows and spotlights (radial, to see-through).",
+  "Shading a shape smoothly inside a selection or on a clipped layer.",
+]
+notes = [
+  "It fills the whole layer (or the selection), covering what's on that layer. Put gradients on a layer of their own.",
 ]
 tips = [
-  "Hold Shift to keep the drag at 45° steps.",
+  "Hold Shift while dragging to keep the direction to 45° steps.",
   "Select an area first to keep the gradient inside it.",
+  "A gradient on a layer set to Multiply or Soft Light shades the picture under it.",
 ]
+demo = "gradient"
+practice = "Lay a gradient from the top of the canvas to the bottom."
 related = [
   "layers.fill",
   "tool.fill",
@@ -212,24 +373,42 @@ keywords = [
   "fade",
   "ramp",
 ]
-demo = "gradient"
-practice = "Lay a gradient from the top of the canvas to the bottom."
 
 [[feature]]
 id = "tool.pen"
 title = "Pen path"
 area = "drawing"
-summary = "Click for corners and drag for curves; then stroke it with the brush, fill it, select it or keep it as a shape."
-where = ["tool:Pen path", "key:pen"]
+summary = "Build a precise path point by point: click for corners, drag for curves. Then stroke it with your brush, fill it, make it a selection or keep it as a shape layer."
+where = [
+  "tool:Pen path",
+  "key:pen",
+]
+about = [
+  "The Pen path tool draws Bézier paths, the kind used in design apps, for smooth exact curves you couldn't draw steadily by hand. Each click places a point. Clicking makes a sharp corner; pressing and dragging makes a smooth point and pulls out handles that set how the curve bends through it. The path shows as a thin line you can keep adding to.",
+  "A path is a guide, not paint. When it's right, you choose what to do with it. Stroke with the brush paints along it with your current brush, colour and size, like a perfectly steady hand. Fill fills inside it. Make a selection turns its inside into a selection. Make a shape layer keeps it as an editable shape layer.",
+  "Taper the ends makes the stroked line thin out at both ends, like a pen line.",
+]
 how = [
   "Pick Pen path on the tool rail, or press P.",
-  "Click for corners; press and drag for smooth curves. Click the first point to close the path.",
-  "Enter strokes it with the brush. Its settings also fill it, make a selection or a shape layer from it.",
-  "Backspace takes back the last point; Escape lets the path go.",
+  "Click to place a corner point. Press and drag to place a smooth point, dragging out its handles to shape the curve.",
+  "Keep placing points along the shape. Click the first point to close the path, or leave it open.",
+  "Press Enter to stroke it with your brush, or open its settings (the gear on the pill at the canvas's top left) for Stroke with the brush, Fill, Make a selection or Make a shape layer.",
+  "Backspace (or Take back a point) removes the last point. Escape (or Clear) lets the path go.",
+]
+uses = [
+  "Smooth, exact curves for lettering, logos, vehicles and machines.",
+  "Clean inked outlines with tapered ends.",
+  "Exact selections round curved shapes.",
+]
+notes = [
+  "The path itself isn't saved as paint until you stroke or fill it.",
 ]
 tips = [
-  "Taper the ends (its settings) makes the stroke thin at both ends, like a pen line.",
+  "Use as few points as you can: smooth curves need fewer points than you'd think.",
+  "Combine with Taper the ends for comic-style inking.",
 ]
+demo = "pen"
+practice = "Draw a closed path with the Pen and fill it."
 related = [
   "tool.shape",
   "tool.select",
@@ -241,20 +420,43 @@ keywords = [
   "path",
   "curve",
 ]
-demo = "pen"
-practice = "Draw a closed path with the Pen and fill it."
 
 [[feature]]
 id = "tool.select-line"
 title = "Select line"
 area = "drawing"
-summary = "Picks strokes on a line layer to move, scale, turn or delete them."
-where = ["tool:Select line", "key:lines"]
+summary = "Select line picks editable strokes so you can move, scale, turn, recolour, copy or delete them, or drag their points to reshape them."
+where = [
+  "tool:Select line",
+  "key:lines",
+]
+about = [
+  "Strokes on a line layer, and the newest strokes on any layer when Settings › Editable strokes is on, are kept as strokes rather than pixels. Select line is the tool for working with them. Tap a stroke to pick it, or drag a box round several. The picked strokes show a box with handles: drag inside to move them, drag the corners to scale, drag the round handle above to turn them.",
+  "A single picked stroke also shows its own points: drag one to reshape the stroke. A stroke that snapped to a shape (a line, a circle, a rectangle) shows its shape handles instead, and a bar to change it (Ellipse to Circle, Rectangle to Square). Whatever you change, Krayumi draws the strokes again with their own brush, so they keep their texture.",
+  "With strokes picked, picking a colour, size, opacity or brush applies it to them. Arrow keys nudge them, and Delete takes them away. Its settings have Delete, Copy, Paste and Deselect buttons too.",
+]
 how = [
   "Pick Select line on the tool rail, or press Shift+V.",
-  "On a line layer, tap a stroke (or drag a box round several; Shift adds).",
-  "Drag to move them; drag the corners to scale or turn them; Delete removes them.",
+  "Tap a stroke to pick it, or drag a box round several. Shift adds to what's picked.",
+  "Drag inside the box to move them, drag a corner to scale, drag the round handle to turn.",
+  "Drag one of a stroke's points to reshape it.",
+  "Pick a colour, size or brush to change the picked strokes. Press Delete to remove them.",
+  "Tap an empty spot to let them go.",
 ]
+uses = [
+  "Fixing line art without redrawing: move an eye, fix a curve, change a line's weight.",
+  "Adjusting shapes snapped with QuickShape: resize a circle, turn an ellipse into a circle.",
+  "Recolouring lines after the fact.",
+]
+notes = [
+  "It only picks editable strokes. Pixels painted on a plain layer without Editable strokes can't be picked; use a selection tool for those.",
+  "Paint that isn't a stroke (a fill, a filter) over editable strokes turns them into plain pixels.",
+]
+tips = [
+  "Without changing tool: hold the pen still on a stroke with the Brush to pick it up and drag it (Settings › Hold to move).",
+]
+demo = "select-line"
+practice = "Make a line layer, draw two strokes, then move one of them."
 related = [
   "layers.line",
   "tool.transform",
@@ -264,19 +466,38 @@ keywords = [
   "edit strokes",
   "move lines",
 ]
-demo = "select-line"
-practice = "Make a line layer, draw two strokes, then move one of them."
 
 [[feature]]
 id = "timelapse"
 title = "Timelapse"
 area = "drawing"
-summary = "Records the drawing as you make it, to watch it back or export as a film."
-where = ["canvas:Record timelapse", "canvas:Watch the timelapse…", "window:Timelapse player"]
+summary = "The timelapse records your drawing as you make it, step by step, to watch it back or save as a video."
+where = [
+  "canvas:Record timelapse",
+  "canvas:Watch the timelapse…",
+  "window:Timelapse player",
+]
+about = [
+  "While recording is on, Krayumi keeps a small picture of the drawing after every change you make, once the change has settled (not in the middle of a stroke). The pictures are kept with the project, so a timelapse can build up over many sessions.",
+  "Watch the timelapse… plays the pictures back as a film of the drawing being made: you can play, pause, scrub and change the speed. Save video opens the Film of the drawing, which exports it as a video file to share.",
+]
 how = [
-  "Right-click the canvas › More › Record timelapse to start or stop recording.",
-  "Watch the timelapse… plays it back.",
-  "File › Film of the drawing… makes a video of it.",
+  "Right-click the canvas › More › Record timelapse to start recording.",
+  "Draw as usual. Every change is recorded.",
+  "Right-click the canvas › More › Watch the timelapse… to play it back.",
+  "In the player, use Save video (or File › Film of the drawing…) to export it as a video.",
+  "Pick Record timelapse again to stop recording.",
+]
+uses = [
+  "Sharing your process on social media.",
+  "Looking back at how a drawing came together, to learn from it.",
+]
+notes = [
+  "It records changes, not time: pausing to think doesn't add frames, and every change adds one.",
+  "The pictures are saved with the project, which makes the file a little bigger.",
+]
+tips = [
+  "Start recording before the first stroke for the full story.",
 ]
 related = [
   "file.film",
