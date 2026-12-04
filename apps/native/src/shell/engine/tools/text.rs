@@ -314,6 +314,14 @@ impl Typesetter {
         }
     }
 
+    /// With the app's own font only, the system's never loaded (Help's previews: loading
+    /// them takes long, every time a preview starts again).
+    pub fn own_font_only() -> Typesetter {
+        let mut t = Typesetter::new();
+        t.system = true;
+        t
+    }
+
     fn system_fonts(&mut self) {
         if !self.system {
             self.system = true;

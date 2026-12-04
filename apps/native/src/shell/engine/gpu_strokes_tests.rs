@@ -550,6 +550,13 @@ fn hold_and_move(gpu: Option<&Rc<Gpu>>) {
         );
         e.tick(&mut s, Instant::now());
         frame(&mut e, &s);
+        if gpu.is_some() && i % 4 == 0 {
+            let (_, off) = screen_vs_painter(&mut e, &s);
+            assert!(
+                off < 50,
+                "while dragged, the screen is the painter's picture ({off} px off)"
+            );
+        }
     }
     e.pointer(
         &mut s,
@@ -564,6 +571,13 @@ fn hold_and_move(gpu: Option<&Rc<Gpu>>) {
     );
     e.tick(&mut s, Instant::now());
     frame(&mut e, &s);
+    if gpu.is_some() {
+        let (_, off) = screen_vs_painter(&mut e, &s);
+        assert!(
+            off < 50,
+            "put down, the screen is the painter's picture ({off} px off)"
+        );
+    }
     let (old, new) = (ink_rows(&e, 90, 110), ink_rows(&e, 210, 230));
     assert!(
         old < before / 20,
@@ -1718,5 +1732,170 @@ fn a_stroke_the_gpu_cant_take_still_shows_as_it_is_drawn() {
     assert!(
         over * 1000 <= painted,
         "{over} of {painted} pixels differ by more than a level (at most {most})"
+    );
+}
+
+/// The picture the GPU shows against the painter's own (most a channel differs, pixels off
+/// by more than 40).
+fn screen_vs_painter(e: &mut Engine, s: &State) -> (u8, usize) {
+    let link = e.gpu_link.clone().unwrap();
+    frame(e, s);
+    let gp = link
+        .comp
+        .borrow_mut()
+        .as_mut()
+        .unwrap()
+        .read_back(&link.gpu)
+        .unwrap();
+    super::frames::catch_up(e, s);
+    e.frames.full = true;
+    frames::picture(e, s);
+    let cp = e.painter.rgba().to_vec();
+    let mut most = 0u8;
+    let mut off = 0usize;
+    for (a, b) in gp.chunks(4).zip(cp.chunks(4)) {
+        let d = (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap();
+        most = most.max(d);
+        off += (d > 40) as usize;
+    }
+    (most, off)
+}
+
+/// A snapped circle moved by its middle handle: the screen shows it only where it's been
+/// moved to, while it's dragged and after (no copy left where it was).
+#[test]
+fn a_snapped_circle_moved_by_its_middle_leaves_no_copy_on_screen() {
+    let Some(g) = gpu() else { return };
+    let (mut e, mut s) = engine(Some(&g));
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.brush_scale = 4.0;
+    let (cx, cy, r) = (300.0f32, 300.0f32, 100.0f32);
+    let at = |i: u32| {
+        let t = i as f32 / 72.0 * std::f32::consts::TAU;
+        let rr = r + (t * 7.0).sin() * 5.0;
+        (cx + rr * t.cos(), cy + rr * t.sin())
+    };
+    let pt = |x: f32, y: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.7,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    let (x, y) = at(0);
+    e.pointer(&mut s, Phase::Down, pt(x, y, 0));
+    for i in 1..=72u32 {
+        let (x, y) = at(i);
+        e.pointer(&mut s, Phase::Move, pt(x, y, i * 8));
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    let (x, y) = at(72);
+    e.pointer(&mut s, Phase::Up, pt(x, y, 1300));
+    e.tick(&mut s, Instant::now());
+    frame(&mut e, &s);
+    assert!(
+        !s.tooling.shape_handles.is_empty(),
+        "snapped, its handles shown"
+    );
+    let (_, off) = screen_vs_painter(&mut e, &s);
+    assert!(off < 50, "snapped: the screen is the painter's picture");
+    // drag from the middle 300 px right
+    let mut ms = 2000;
+    e.pointer(&mut s, Phase::Down, pt(cx, cy, ms));
+    e.tick(&mut s, Instant::now());
+    for k in 1..=30u32 {
+        ms += 8;
+        e.pointer(&mut s, Phase::Move, pt(cx + 10.0 * k as f32, cy, ms));
+        e.tick(&mut s, Instant::now());
+        frame(&mut e, &s);
+    }
+    let (_, off) = screen_vs_painter(&mut e, &s);
+    e.pointer(&mut s, Phase::Up, pt(cx + 300.0, cy, ms + 8));
+    e.tick(&mut s, Instant::now());
+    frame(&mut e, &s);
+    let (_, off2) = screen_vs_painter(&mut e, &s);
+    // left where it was?
+    let w = e.painter.width() as usize;
+    let rgba = e.painter.rgba();
+    let ink_old = (0..W as usize)
+        .filter(|&x| x < 420)
+        .filter(|&x| rgba[(300 * w + x) * 4] < 200)
+        .count();
+    assert!(off < 50 && off2 < 50, "the screen is the painter's picture");
+    assert!(ink_old < 5, "nothing left where it was");
+}
+
+/// As the window keeps the picture without a compositor: only the rectangle the engine says
+/// changed goes up. Moving a stroke (held, dragged, put down, clicked away) leaves the
+/// screen as the painter's picture.
+#[test]
+fn moving_a_stroke_on_the_cpu_sends_up_every_pixel_it_changed() {
+    let (mut e, mut s) = engine(None);
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.brush_scale = 4.0;
+    let (w, h) = (W as usize, H as usize);
+    let mut screen = vec![0u8; w * h * 4];
+    let up = |e: &mut Engine, s: &State, screen: &mut Vec<u8>| {
+        if let Some((rgba, [x, y, rw, rh])) = e.picture(s) {
+            // (as `Canvas::upload`: the whole picture, the rectangle of it sent up)
+            assert_eq!(rgba.len(), w * h * 4);
+            let (x, y) = (x as usize, y as usize);
+            let (x1, y1) = ((x + rw as usize).min(w), (y + rh as usize).min(h));
+            for row in y..y1 {
+                let (a, b) = ((row * w + x) * 4, (row * w + x1) * 4);
+                screen[a..b].copy_from_slice(&rgba[a..b]);
+            }
+        }
+    };
+    up(&mut e, &s, &mut screen);
+    line(&mut e, &s, 60.0, 400.0, 100.0);
+    up(&mut e, &s, &mut screen);
+    let smp = |x: f32, y: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(&mut s, Phase::Down, smp(200.0, 100.0, 1000));
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(600),
+    );
+    up(&mut e, &s, &mut screen);
+    for i in 1..=12u32 {
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            smp(200.0, 100.0 + i as f32 * 10.0, 1000 + i * 8),
+        );
+        e.tick(&mut s, Instant::now());
+        up(&mut e, &s, &mut screen);
+    }
+    e.pointer(&mut s, Phase::Up, smp(200.0, 220.0, 1200));
+    e.tick(&mut s, Instant::now());
+    up(&mut e, &s, &mut screen);
+    e.pointer(&mut s, Phase::Down, smp(900.0, 550.0, 3000));
+    e.pointer(&mut s, Phase::Up, smp(900.0, 550.0, 3010));
+    e.tick(&mut s, Instant::now());
+    up(&mut e, &s, &mut screen);
+    e.painter.flush();
+    let truth = e.painter.rgba().to_vec();
+    let off = screen
+        .chunks(4)
+        .zip(truth.chunks(4))
+        .filter(|(a, b)| (0..3).any(|c| a[c].abs_diff(b[c]) > 40))
+        .count();
+    assert!(
+        off < 50,
+        "{off} px of the screen aren't the painter's picture"
     );
 }
