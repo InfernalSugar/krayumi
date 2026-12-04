@@ -1383,6 +1383,17 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             }
             s.tooling.pen = pen::PenPath::default();
         }
+        // wrap-around on or off: a seamless tile (the canvas shows 3 × 3)
+        WRAP => {
+            s.tooling.guides.wrap = !s.tooling.guides.wrap;
+            painter_symmetry(e, s);
+            s.project.unsaved = true;
+            s.project.note = if s.tooling.guides.wrap {
+                "Wrap-around: paint off one edge comes in at the other.".into()
+            } else {
+                String::new()
+            };
+        }
         // the path (closed) made the selection, combined by the selection mode
         "Pen: select" => {
             let path = s.tooling.pen.clone();
@@ -2795,6 +2806,7 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
 /// The painter's symmetry as the guides have it (its mode, copies and centre).
 pub(crate) fn painter_symmetry(e: &mut Engine, s: &State) {
     e.painter.set_symmetry(symmetry_of(s));
+    e.painter.set_wrap(s.tooling.guides.wrap);
 }
 
 /// A closed shape and, with symmetry on, its mirrored or turned copies.
@@ -2809,6 +2821,9 @@ pub(crate) fn with_symmetry(s: &State, pts: Vec<(f32, f32)>) -> Vec<Vec<(f32, f3
     }
     shapes
 }
+
+/// The canvas menu's wrap-around item.
+pub const WRAP: &str = "Wrap around (seamless tile)";
 
 /// The symmetry the guides set, as the painter takes it.
 fn symmetry_of(s: &State) -> Option<Symmetry> {

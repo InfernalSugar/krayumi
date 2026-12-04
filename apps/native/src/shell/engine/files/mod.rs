@@ -175,6 +175,8 @@ enum Asking {
     Import,
     /// a picture to place linked to its file
     Link,
+    /// where a 3 × 3 preview of the tile goes
+    TilePreview,
     /// a model sheet whose flat colours make a palette
     PalettePicture,
     Reference,
@@ -566,6 +568,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 || n == IMPORT_FONT
                 || n == ADD_SOUND
                 || n == REF_ADD
+                || n == TILE_PREVIEW
                 || n == "Film: make" =>
         {
             n
@@ -794,6 +797,17 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 e.files.dialog = Some((Asking::Link, a));
             }
         }
+        TILE_PREVIEW => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "Save a 3 × 3 preview of the tile".into(),
+                    save: true,
+                    name: Some(format!("{} tiled.png", s.project.name)),
+                    filters: vec![("PNG".into(), vec!["*.png".into()])],
+                });
+                e.files.dialog = Some((Asking::TilePreview, a));
+            }
+        }
         IMPORT => {
             s.project.note.clear();
             if e.files.dialog.is_none() && !s.home.shown {
@@ -875,6 +889,37 @@ pub fn parse_size(t: &str) -> Option<(u32, u32, u32)> {
 
 /// File › Import… (Ctrl+I): a picture (PNG, JPEG, WebP) as a new layer, ready to move.
 pub const IMPORT: &str = "Import…";
+
+/// File › Export a 3 × 3 tile preview…
+pub const TILE_PREVIEW: &str = "Export a 3 × 3 tile preview…";
+
+/// The picture as it shows, three across and three down, as a PNG at `path` (for
+/// checking a seamless tile's seams).
+pub fn save_tile_preview(e: &Engine, path: &Path) -> Result<(), String> {
+    let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
+    let one = e.painter.render_frame(&[], 1, &[]);
+    if one.len() != w * h * 4 {
+        return Err("the picture couldn’t be made".into());
+    }
+    let mut out = vec![0u8; w * 3 * h * 3 * 4];
+    for ty in 0..3 {
+        for y in 0..h {
+            let src = &one[y * w * 4..(y + 1) * w * 4];
+            let row = (ty * h + y) * w * 3 * 4;
+            for tx in 0..3 {
+                out[row + tx * w * 4..row + (tx + 1) * w * 4].copy_from_slice(src);
+            }
+        }
+    }
+    image::save_buffer(
+        path,
+        &out,
+        (w * 3) as u32,
+        (h * 3) as u32,
+        image::ColorType::Rgba8,
+    )
+    .map_err(|e| e.to_string())
+}
 
 /// A picture read for File › Import…: its name and pixels (straight RGBA8), or why not.
 type Imported = Result<(String, u32, u32, Vec<u8>), String>;
@@ -1870,6 +1915,12 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 e.files.importing = Some(listing::Pending::start(move || read_picture(&p, w, h)));
             }
             (Asking::Link, Some(p)) => super::link::place(e, p),
+            (Asking::TilePreview, Some(p)) => {
+                s.project.note = match save_tile_preview(e, &p) {
+                    Ok(()) => format!("Saved {}", p.display()),
+                    Err(err) => format!("Couldn’t save the preview: {err}"),
+                };
+            }
             (Asking::Sound, Some(p)) => add_sound_file(e, s, &p),
             (Asking::Sequence, Some(p)) => super::import::import_sequence(e, s, &p),
             (Asking::Film, Some(p)) => super::film::start(e, s, p),

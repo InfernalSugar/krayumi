@@ -341,6 +341,7 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
         "Guides",
         "Symmetry",
         "Snap to guides",
+        "Wrap around (seamless tile)",
     ];
     // (its choices: Off, Vertical, Horizontal, Both, then Radial ×3, ×4, ×5, ×6…)
     sh.sub_choice(outside, &canvas_items, "Symmetry", 1);
@@ -408,6 +409,7 @@ fn the_canvas_menu_s_views_change_how_it_shows() {
         "Guides",
         "Symmetry",
         "Snap to guides",
+        "Wrap around (seamless tile)",
         "-",
         "Rotate view",
         "Flip view",
@@ -1230,6 +1232,7 @@ fn submenus_stay_in_the_window_switch_on_hover_and_close_with_escape() {
         "Guides",
         "Symmetry",
         "Snap to guides",
+        "Wrap around (seamless tile)",
         "-",
         "Rotate view",
         "Flip view",

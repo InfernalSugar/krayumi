@@ -1227,6 +1227,9 @@ pub struct Painter {
     liquify_last: Option<[f32; 6]>,
     /// symmetry: every stroke is also drawn mirrored / rotated (see `set_symmetry`)
     symmetry: Option<Symmetry>,
+    /// wrap-around (Krita's W): paint that goes off one edge comes in at the other, so the
+    /// canvas tiles seamlessly (see `set_wrap`)
+    wrap: bool,
     /// brush states for the mirrored copies of the current stroke
     sym_states: Vec<BrushState>,
     /// how the next strokes are split into strands (see `set_strands`; None: they aren't)
@@ -1333,6 +1336,7 @@ impl Painter {
             liquify_base: None,
             liquify_last: None,
             symmetry: None,
+            wrap: false,
             sym_states: Vec::new(),
             strands: None,
             strand_pens: Vec::new(),
@@ -1490,14 +1494,10 @@ impl Painter {
     }
 
     fn stamp_copies(&self, from: (f32, f32), to: (f32, f32)) -> Vec<StampDrag> {
-        self.symmetry
-            .map(|s| {
-                s.copies(from.0, from.1)
-                    .into_iter()
-                    .zip(s.copies(to.0, to.1))
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.copy_points(from.0, from.1)
+            .into_iter()
+            .zip(self.copy_points(to.0, to.1))
+            .collect()
     }
 
     /// Turn the next strokes' tip pictures with the pen's heading, all the way round
@@ -2649,7 +2649,7 @@ impl Painter {
         self.pen_last.clear();
         let (id, alpha_lock) = (l.id, l.props.alpha_lock);
         self.state.reset();
-        let copies = self.symmetry.map_or(0, |sym| sym.copies(0.0, 0.0).len());
+        let copies = self.copy_points(0.0, 0.0).len();
         self.sym_states = (0..copies).map(|_| BrushState::default()).collect();
         self.begin_strands(0);
         self.stroking = Some(id);
@@ -2715,7 +2715,7 @@ impl Painter {
             return None;
         }
         // (the fill's tolerance: a line's faint antialiased edge is still inside)
-        let flood = flood_closed(&source, w, h, cx, cy, 30, gap as usize);
+        let flood = flood_closed(&source, w, h, cx, cy, 30, gap as usize, self.wrap);
         let mask = grow_mask(&flood, w, h, grow as usize);
         Some(mask.iter().map(|&m| if m { 255 } else { 0 }).collect())
     }
@@ -2807,6 +2807,12 @@ impl Painter {
             }
             return;
         }
+        // (symmetry's and wrap-around's copies of this point)
+        let copies_here = if self.copying() {
+            self.copy_points(x, y)
+        } else {
+            Vec::new()
+        };
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
             l.surface.blend_paint_begin();
@@ -2815,7 +2821,7 @@ impl Painter {
                 l.surface.heading = pen_heading(&mut self.pen_last, 0, x, y);
             }
             if !self.strand_pens.is_empty() {
-                let copies = self.symmetry.map(|s| s.copies(x, y)).unwrap_or_default();
+                let copies = copies_here.clone();
                 let mut pens = self.strand_pens.iter_mut();
                 if let Some(pen) = pens.next() {
                     let p = [x, y, pressure, xtilt, ytilt, dtime as f32];
@@ -2843,10 +2849,8 @@ impl Painter {
                     dtime,
                 );
             }
-            if let Some(sym) = self.symmetry.filter(|_| self.strand_pens.is_empty()) {
-                for (k, (st, (mx, my))) in
-                    self.sym_states.iter_mut().zip(sym.copies(x, y)).enumerate()
-                {
+            if !copies_here.is_empty() && self.strand_pens.is_empty() {
+                for (k, (st, (mx, my))) in self.sym_states.iter_mut().zip(copies_here).enumerate() {
                     if turns {
                         l.surface.heading = pen_heading(&mut self.pen_last, k + 1, mx, my);
                     }
@@ -2856,6 +2860,7 @@ impl Painter {
             }
             l.surface.blend_paint_end();
         }
+        self.drop_off_canvas(id);
         // (the selection doesn't clip line strokes: their redraws couldn't follow it)
         if !self.line_stroke {
             self.clip_to_selection(id);
@@ -3097,7 +3102,9 @@ impl Painter {
     /// from its own copy). (A line stroke can: it's painted as any stroke is; its redraws
     /// are the painter's.)
     fn gpu_can(&self, id: u32, brush: &Brush) -> bool {
+        // (wrapping drops what goes off the canvas as it's painted, here)
         if !self.gpu_strokes
+            || self.wrap
             || ((self.selection.is_some() || self.stroke_inside.is_some()) && !self.line_stroke)
         {
             return false;
@@ -3297,7 +3304,16 @@ impl Painter {
             }
         };
         let tol = (tolerance.clamp(0.0, 1.0) * 255.0) as i32;
-        let flood = flood_closed(&source, w, h, x as usize, y as usize, tol, gap as usize);
+        let flood = flood_closed(
+            &source,
+            w,
+            h,
+            x as usize,
+            y as usize,
+            tol,
+            gap as usize,
+            self.wrap,
+        );
         let mut mask = grow_mask(&flood, w, h, grow as usize);
         if let Some(sel) = &self.selection {
             for (m, &s) in mask.iter_mut().zip(sel) {
@@ -3709,7 +3725,7 @@ impl Painter {
         let src = self.sample_source(li, all_layers);
         let tol = (tolerance.clamp(0.0, 1.0) * 255.0) as i32;
         // the same gap closing as fill, so grainy pencil outlines hold the selection in
-        let m = flood_closed(&src, w, h, x as usize, y as usize, tol, 3);
+        let m = flood_closed(&src, w, h, x as usize, y as usize, tol, 3, self.wrap);
         self.combine_selection(m, op)
     }
 
@@ -4720,6 +4736,77 @@ impl Painter {
     // ---- symmetry ----
 
     /// Draw every stroke mirrored / rotated about (cx, cy) (`None` = off).
+    /// Wrap-around on or off (Krita's W): every stroke is also drawn a canvas across and
+    /// down in each direction, so paint off one edge comes in at the other, and what goes
+    /// off the canvas is dropped. With symmetry, its copies wrap too.
+    pub fn set_wrap(&mut self, on: bool) {
+        if self.stroking.is_none() {
+            self.wrap = on;
+        }
+    }
+
+    pub fn wrap(&self) -> bool {
+        self.wrap
+    }
+
+    /// Where a stroke's copies go for a point at (x, y): symmetry's, then (wrapping) each
+    /// of the point and those shifted a canvas each way. Always as many for a stroke.
+    fn copy_points(&self, x: f32, y: f32) -> Vec<(f32, f32)> {
+        let mut out = self.symmetry.map(|s| s.copies(x, y)).unwrap_or_default();
+        if self.wrap {
+            let (w, h) = (self.width as f32, self.height as f32);
+            let base: Vec<(f32, f32)> =
+                std::iter::once((x, y)).chain(out.iter().copied()).collect();
+            for (bx, by) in base {
+                for (dx, dy) in [
+                    (-w, -h),
+                    (0.0, -h),
+                    (w, -h),
+                    (-w, 0.0),
+                    (w, 0.0),
+                    (-w, h),
+                    (0.0, h),
+                    (w, h),
+                ] {
+                    out.push((bx + dx, by + dy));
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether strokes have copies (symmetry or wrap-around).
+    fn copying(&self) -> bool {
+        self.symmetry.is_some() || self.wrap
+    }
+
+    /// Wrapping: paint the point just laid off the canvas dropped (the tiles it touched
+    /// that lie wholly outside it; their copies landed inside).
+    fn drop_off_canvas(&mut self, layer: u32) {
+        if !self.wrap {
+            return;
+        }
+        let ts = TILE_SIZE as i32;
+        let (cols, rows) = (
+            (self.width as i32 + ts - 1) / ts,
+            (self.height as i32 + ts - 1) / ts,
+        );
+        let Some(l) = self.layers.iter_mut().find(|l| l.id == layer) else {
+            return;
+        };
+        let out: Vec<TileKey> = l
+            .surface
+            .touched
+            .iter()
+            .copied()
+            .filter(|&(x, y)| x < 0 || y < 0 || x >= cols || y >= rows)
+            .collect();
+        for k in out {
+            l.surface.tiles.remove(&k);
+            l.surface.touched.remove(&k);
+        }
+    }
+
     pub fn set_symmetry(&mut self, sym: Option<Symmetry>) {
         if self.stroking.is_none() {
             self.symmetry = sym;
@@ -8169,6 +8256,31 @@ pub(crate) fn h_invert(m: [f32; 9]) -> Option<[f32; 9]> {
     Some(inv)
 }
 
+/// [`flood`] on a canvas that wraps round (each edge's pixels touch the other edge's).
+fn flood_wrap(src: &[[u8; 4]], w: usize, h: usize, x: usize, y: usize, tol: i32) -> Vec<bool> {
+    let seed = src[y * w + x];
+    let near = |p: [u8; 4]| (0..4).all(|k| (p[k] as i32 - seed[k] as i32).abs() <= tol);
+    let mut mask = vec![false; w * h];
+    let mut stack = vec![y * w + x];
+    mask[y * w + x] = true;
+    while let Some(i) = stack.pop() {
+        let (px, py) = (i % w, i / w);
+        for j in [
+            py * w + (px + w - 1) % w,
+            py * w + (px + 1) % w,
+            ((py + h - 1) % h) * w + px,
+            ((py + 1) % h) * w + px,
+        ] {
+            if !mask[j] && near(src[j]) {
+                mask[j] = true;
+                stack.push(j);
+            }
+        }
+    }
+    mask
+}
+
+#[allow(clippy::too_many_arguments)]
 fn flood_closed(
     src: &[[u8; 4]],
     w: usize,
@@ -8177,9 +8289,17 @@ fn flood_closed(
     y: usize,
     tol: i32,
     gap: usize,
+    wrap: bool,
 ) -> Vec<bool> {
+    let flood = |src: &[[u8; 4]], x, y, tol| {
+        if wrap {
+            flood_wrap(src, w, h, x, y, tol)
+        } else {
+            flood(src, w, h, x, y, tol)
+        }
+    };
     if gap == 0 {
-        return flood(src, w, h, x, y, tol);
+        return flood(src, x, y, tol);
     }
     let seed = src[y * w + x];
     let near = |p: [u8; 4]| (0..4).all(|k| (p[k] as i32 - seed[k] as i32).abs() <= tol);
@@ -8187,13 +8307,13 @@ fn flood_closed(
     let wall = grow_mask(&wall, w, h, gap);
     if wall[y * w + x] {
         // clicked right by a line
-        return flood(src, w, h, x, y, tol);
+        return flood(src, x, y, tol);
     }
     let open: Vec<[u8; 4]> = wall
         .iter()
         .map(|&b| if b { [0, 0, 0, 0] } else { [255; 4] })
         .collect();
-    grow_mask(&flood(&open, w, h, x, y, 0), w, h, gap)
+    grow_mask(&flood(&open, x, y, 0), w, h, gap)
 }
 
 /// Grow a mask by `r` pixels (square neighbourhood, two separable passes; each a running
@@ -11087,6 +11207,72 @@ mod tests {
         };
         assert_eq!(run(0.0), 0);
         assert!(run(1.0) > 0);
+    }
+
+    #[test]
+    fn wrap_around_brings_paint_off_one_edge_in_at_the_other() {
+        let mut p = Painter::new(256, 128);
+        let b = pen();
+        p.set_wrap(true);
+        assert!(p.wrap());
+        p.begin_stroke();
+        // from x 230 off the right edge to 290 (= 34 across, wrapped)
+        for i in 0..=30 {
+            p.stroke_to(&b, 230.0 + i as f32 * 2.0, 60.0, 1.0, 0.0, 0.0, 0.01);
+        }
+        p.end_stroke(&b);
+        p.flush();
+        assert!(px(&p, 240, 60)[0] < 100, "where it was drawn");
+        assert!(
+            px(&p, 20, 60)[0] < 100,
+            "came in at the left: {:?}",
+            px(&p, 20, 60)
+        );
+        assert!(px(&p, 128, 60)[0] > 240, "nothing in the middle");
+        let l = &p.layers[p.index_of(p.active).unwrap()];
+        let (cols, rows) = (4, 2);
+        assert!(
+            l.surface
+                .tiles
+                .keys()
+                .all(|&(x, y)| x >= 0 && y >= 0 && x < cols && y < rows),
+            "nothing kept off the canvas"
+        );
+        assert!(p.undo());
+        p.flush();
+        assert_eq!(dark_pixels(&p), 0, "one step");
+        // with symmetry: its copy wraps too (a mirror about x = 128 of a stroke off the top)
+        p.set_symmetry(Some(Symmetry {
+            mode: SymmetryMode::Vertical,
+            cx: 128.0,
+            cy: 64.0,
+        }));
+        p.begin_stroke();
+        for i in 0..=20 {
+            p.stroke_to(&b, 40.0, 10.0 - i as f32 * 2.0, 1.0, 0.0, 0.0, 0.01);
+        }
+        p.end_stroke(&b);
+        p.flush();
+        assert!(px(&p, 40, 120)[0] < 100, "wrapped to the bottom");
+        assert!(px(&p, 216, 120)[0] < 100, "its mirror wrapped too");
+        p.set_symmetry(None);
+        p.set_wrap(false);
+    }
+
+    #[test]
+    fn a_flood_wraps_round_the_edges_when_wrapping() {
+        // a band of black down the middle; the white either side is one area wrapping round
+        let (w, h) = (20, 10);
+        let mut src = vec![[255u8; 4]; w * h];
+        for y in 0..h {
+            src[y * w + 10] = [0, 0, 0, 255];
+        }
+        let plain = flood(&src, w, h, 2, 2, 10);
+        assert!(!plain[2 * w + 15], "the far side not reached");
+        let wrapped = flood_wrap(&src, w, h, 2, 2, 10);
+        assert!(wrapped[2 * w + 15], "reached round the edge");
+        assert!(!wrapped[2 * w + 10], "the band stays out");
+        assert_eq!(wrapped.iter().filter(|&&m| m).count(), (w - 1) * h);
     }
 
     #[test]
