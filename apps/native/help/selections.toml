@@ -5,17 +5,39 @@
 id = "tool.select"
 title = "Select"
 area = "selections"
-summary = "Drag a rectangle or ellipse to select; Shift adds, Alt takes away."
-where = ["tool:Select", "key:select-rect"]
+summary = "Drag a rectangle or an ellipse to select part of the picture. Painting, filling, filters and transforms then only change what's inside it."
+where = [
+  "tool:Select",
+  "key:select-rect",
+]
+about = [
+  "A selection marks part of the canvas as the only part you're working on. Its edge shows as a moving dashed line (the marching ants). While something is selected, the Brush, the Eraser, the Fill, the Gradient, filters and adjustments only change pixels inside it, and Transform, Cut, Copy and Flip work on what's inside it. That makes a selection both a stencil (paint freely, nothing goes outside) and a way to pick up a piece of the picture.",
+  "The Select tool makes rectangles and ellipses (pick which in its settings). How a new selection combines with the one you already have is the mode: New replaces it, Add joins the new area to it, Subtract cuts the new area out of it, Intersect keeps only where both overlap. You don't need to change the mode for one selection: hold Shift while you start to add, Alt to subtract, Shift+Alt to intersect.",
+  "The settings also hold Feather (how soft the edge is, in pixels) and Grow / shrink (how far Grow and Shrink move the edge), Select colour (every pixel of your current colour), Layer contents, and Colour fill, which fills each new selection with your colour as you make it, a quick way to block in shapes.",
+]
 how = [
   "Pick Select on the tool rail, or press M.",
-  "Drag a rectangle (or an ellipse: Selection settings) round what to select.",
-  "Shift adds to the selection, Alt takes away, Shift+Alt keeps only where they overlap.",
-  "Right-click inside it for what you can do with it.",
+  "In its settings (the gear on the pill at the canvas's top left), choose Rectangle or Ellipse.",
+  "Drag from one corner to the opposite one round what you want to select.",
+  "To add another area, hold Shift and drag; to cut an area out, hold Alt and drag.",
+  "Paint, fill or transform: only the inside changes. Right-click inside the selection for everything you can do with it.",
+  "Press Ctrl+D to let the selection go.",
+]
+uses = [
+  "Keeping paint inside an area, such as a window or a panel border, while painting freely.",
+  "Picking up part of a drawing to move, scale, flip or copy it.",
+  "Limiting a filter or adjustment to part of the picture.",
+]
+notes = [
+  "A selection belongs to the canvas, not to a layer: switching layers keeps it, and it applies to the layer you're on.",
+  "With nothing selected, tools work on the whole layer.",
 ]
 tips = [
-  "With nothing selected yet, Shift makes the box a square (or a circle).",
+  "With nothing selected yet, holding Shift while dragging makes the box a square (or a circle).",
+  "Turn on Colour fill in the settings to block in flat rectangles and ellipses of colour.",
 ]
+demo = "select"
+practice = "Select a rectangle and fill it."
 related = [
   "tool.lasso-select",
   "tool.wand",
@@ -26,20 +48,40 @@ keywords = [
   "rectangle",
   "ellipse",
 ]
-demo = "select"
-practice = "Select a rectangle and fill it."
 
 [[feature]]
 id = "tool.lasso-select"
 title = "Lasso select"
 area = "selections"
-summary = "Draw round what to select (or click corners); the magnetic lasso follows edges."
-where = ["key:select-lasso"]
-how = [
-  "Press L (or pick the lasso on the tool rail outside the Colour workspace).",
-  "Draw round what to select; let go to close it. Or click corner by corner, and press Enter.",
-  "The magnetic lasso (its settings) follows the edges in the picture.",
+summary = "Draw round what you want to select, freehand or corner by corner. The magnetic lasso clings to the edges in the picture as you go."
+where = [
+  "key:select-lasso",
 ]
+about = [
+  "The Lasso select makes a selection of any shape: draw round it and let go, and the outline closes back to where you started. Press and drag for freehand edges; click instead to place straight-edged corners one at a time. You can mix both in one outline.",
+  "Magnetic: snap to edges (in its settings) makes the outline find and follow the edges in the picture near where you draw, such as the outline of a character against a background, so you don't have to trace exactly.",
+  "As with every selection tool, Shift adds to the current selection and Alt takes away from it.",
+]
+how = [
+  "Press L (or pick the lasso on the tool rail in any workspace but Colour, where the lasso fills instead).",
+  "Drag round what to select. Let go to close the outline.",
+  "For straight edges, click corner by corner; click the first point, double-click or press Enter to close.",
+  "Hold Shift to add another area, Alt to cut one out.",
+  "Turn on Magnetic: snap to edges in its settings to have the outline follow edges.",
+]
+uses = [
+  "Selecting irregular shapes: a character, a cloud, a hand.",
+  "Cutting out a subject from a photo or a scan (magnetic).",
+]
+notes = [
+  "In the Colour workspace the lasso fills instead of selecting. Press L for the selecting lasso there.",
+  "The magnetic lasso works best where the edge has strong contrast.",
+]
+tips = [
+  "Feather the selection afterwards for soft edges, or Refine edge to smooth it.",
+]
+demo = "lasso-select"
+practice = "Select an odd shape with the lasso."
 related = [
   "tool.select",
   "tool.lasso-fill",
@@ -49,23 +91,39 @@ keywords = [
   "freehand selection",
   "magnetic",
 ]
-demo = "lasso-select"
-practice = "Select an odd shape with the lasso."
 
 [[feature]]
 id = "tool.wand"
 title = "Magic wand"
 area = "selections"
-summary = "Click to select an area of a similar colour."
-where = ["tool:Magic wand", "key:select-wand"]
+summary = "Click an area to select everything joined to it in a similar colour, like a fill that makes a selection."
+where = [
+  "tool:Magic wand",
+  "key:select-wand",
+]
+about = [
+  "The Magic wand selects by colour. Click a pixel and it selects that pixel and every pixel around it of a similar colour, spreading outward until the colour changes, the same way the Fill spreads. It's the quickest way to select a flat-coloured area like a filled shape, the sky or the background.",
+  "Tolerance sets how similar counts: low selects only that exact colour, higher also takes shades close to it. Colour range selects that colour everywhere on the canvas, joined or not, for example every blue patch at once. All layers looks at the picture as you see it; off, it looks only at the layer you're on.",
+]
 how = [
   "Pick Magic wand on the tool rail, or press W.",
-  "Click an area: everything joined to it in a similar colour is selected.",
-  "Shift+click adds another area; Alt+click takes one away.",
+  "Click inside the area to select.",
+  "Shift+click to add another area; Alt+click to take one away.",
+  "If it selected too little (speckles left out), raise the Tolerance in its settings and click again; too much, lower it.",
+  "Turn on Colour range to take that colour from everywhere, not just the joined area.",
+]
+uses = [
+  "Selecting flat colours to recolour or shade them.",
+  "Selecting a plain background to delete it or swap it.",
+]
+notes = [
+  "Soft, anti-aliased edges are partly a different colour, so a low tolerance may leave a thin fringe. Grow the selection by a pixel or two to include it.",
 ]
 tips = [
-  "Its settings: how close a colour must be (Tolerance), Colour range (that colour everywhere, joined or not) and All layers.",
+  "Select the background, then Invert the selection to select the subject.",
 ]
+demo = "wand"
+practice = "Select the inside of a shape with the wand."
 related = [
   "tool.select",
   "sel.layer-contents",
@@ -74,19 +132,33 @@ keywords = [
   "magic wand",
   "select colour",
 ]
-demo = "wand"
-practice = "Select the inside of a shape with the wand."
 
 [[feature]]
 id = "sel.all"
 title = "Select all and deselect"
 area = "selections"
-summary = "Selects the whole layer, or lets the selection go."
-where = ["canvas:Select all", "key:select-all", "key:deselect"]
-how = [
-  "Ctrl+A selects the whole layer; Ctrl+D lets the selection go.",
-  "Both are also in the canvas's right-click menu.",
+summary = "Ctrl+A selects the whole canvas; Ctrl+D lets the selection go."
+where = [
+  "canvas:Select all",
+  "key:select-all",
+  "key:deselect",
 ]
+about = [
+  "Select all makes the whole canvas the selection, a quick start for a transform of the whole layer or for an invert. Deselect removes the selection, so tools work on the whole layer again.",
+  "Leaving a selection on by accident is a common reason a tool seems not to work (painting outside it does nothing), so Ctrl+D is worth remembering.",
+]
+how = [
+  "Press Ctrl+A to select everything, or right-click the canvas › Select all.",
+  "Press Ctrl+D to let the selection go, or right-click the canvas › Deselect.",
+]
+uses = [
+  "Copying a whole layer (Ctrl+A, Ctrl+C).",
+  "Clearing a selection you no longer need.",
+]
+notes = [
+  "If painting does nothing, check for a forgotten selection somewhere else on the canvas: Ctrl+D.",
+]
+tips = []
 related = [
   "tool.select",
   "sel.invert",
@@ -102,12 +174,38 @@ keywords = [
 id = "sel.clipboard"
 title = "Cut, copy and paste"
 area = "selections"
-summary = "Cut or copy what's selected, and paste it (in place too)."
-where = ["selection:Cut", "selection:Copy", "selection:Paste in place", "canvas:Paste", "key:cut", "key:copy"]
-how = [
-  "Select something, then Ctrl+C to copy or Ctrl+X to cut.",
-  "Ctrl+V pastes it floating, ready to move with Transform; Ctrl+Shift+V pastes it in the same place.",
+summary = "Cut or copy what's selected on the layer, and paste it back floating (to move) or in exactly the same place."
+where = [
+  "selection:Cut",
+  "selection:Copy",
+  "selection:Paste in place",
+  "canvas:Paste",
+  "key:cut",
+  "key:copy",
 ]
+about = [
+  "Copy (Ctrl+C) puts what's selected on the layer you're on in the clipboard. Cut (Ctrl+X) does the same and clears it from the layer. Paste (Ctrl+V) puts the clipboard back as a floating piece with the Transform tool on, so you can move, scale or turn it before it lands. Paste in place (Ctrl+Shift+V) puts it back at exactly the position it was copied from.",
+  "Pasted pixels go onto the layer you're on. To keep them separate, add a new layer first, or use Ctrl+J, which copies the selection straight onto a new layer.",
+]
+how = [
+  "Select what to copy (Select, Lasso, Magic wand…).",
+  "Press Ctrl+C to copy, or Ctrl+X to cut.",
+  "Pick the layer to paste on (a new one keeps it separate).",
+  "Press Ctrl+V: the copy floats with Transform on. Drag it into place, then press Enter.",
+  "Or press Ctrl+Shift+V to paste it exactly where it was.",
+]
+uses = [
+  "Repeating parts of a drawing.",
+  "Moving something between layers: cut on one, paste in place on another.",
+]
+notes = [
+  "Copy takes only the layer you're on, not the picture as you see it.",
+]
+tips = [
+  "Ctrl+J is copy, new layer and paste in one key.",
+]
+demo = "clipboard"
+practice = "Copy part of your drawing and paste it beside."
 related = [
   "layers.copy-to-layer",
   "tool.transform",
@@ -117,19 +215,32 @@ keywords = [
   "paste",
   "cut",
 ]
-demo = "clipboard"
-practice = "Copy part of your drawing and paste it beside."
 
 [[feature]]
 id = "sel.invert"
 title = "Invert the selection"
 area = "selections"
-summary = "Selects everything that wasn't, and lets go of what was."
-where = ["selection:Invert selection", "key:invert-selection"]
-how = [
-  "Right-click inside the selection › Invert selection (or Ctrl+Shift+I).",
-  "Everything that wasn't selected is, and what was isn't.",
+summary = "Invert the selection selects everything that wasn't selected and lets go of what was."
+where = [
+  "selection:Invert selection",
+  "key:invert-selection",
 ]
+about = [
+  "Inverting swaps inside and outside: what was selected isn't any more, and everything else is. Soft (feathered) edges stay soft, inverted.",
+  "It's often easier to select what you don't want and invert: select a plain background with the Magic wand, invert, and you have the subject.",
+]
+how = [
+  "Make a selection.",
+  "Right-click inside it › Invert selection, or press Ctrl+Shift+I.",
+]
+uses = [
+  "Selecting a subject by selecting its background.",
+  "Painting round something while protecting it: select it, invert, paint.",
+]
+notes = []
+tips = []
+demo = "invert"
+practice = "Select a shape, invert it, and fill around it."
 related = [
   "sel.all",
 ]
@@ -137,19 +248,39 @@ keywords = [
   "inverse",
   "invert",
 ]
-demo = "invert"
-practice = "Select a shape, invert it, and fill around it."
 
 [[feature]]
 id = "sel.feather"
 title = "Feather, grow and shrink"
 area = "selections"
-summary = "Softens the selection's edge, or makes it bigger or smaller."
-where = ["selection:Feather selection", "selection:Grow selection", "selection:Shrink selection"]
-how = [
-  "Right-click inside the selection › Feather selection, Grow selection or Shrink selection.",
-  "How much they do is in the Selection settings (the gear on the canvas's pill).",
+summary = "Feather softens the selection's edge; Grow and Shrink move its edge outward or inward by a set number of pixels."
+where = [
+  "selection:Feather selection",
+  "selection:Grow selection",
+  "selection:Shrink selection",
 ]
+about = [
+  "A selection's edge can be hard (pixels are fully in or fully out) or soft (a gradual change over a few pixels). Feather makes it soft: anything you do afterwards fades out across the edge, so painting, filling or deleting leaves no hard cut line.",
+  "Grow makes the selection bigger by moving its edge outward, and Shrink makes it smaller by moving it inward. Grow is handy for including the anti-aliased fringe a Magic wand selection leaves out.",
+  "How much each does is set in the Selection settings (Feather and Grow / shrink, in pixels), so you can set it once and repeat it.",
+]
+how = [
+  "Make a selection.",
+  "Open the Selection settings (the gear on the pill at the canvas's top left) and set Feather or Grow / shrink in pixels.",
+  "Right-click inside the selection › Feather selection, Grow selection or Shrink selection.",
+]
+uses = [
+  "Soft vignettes and glows: feather a selection, then fill it.",
+  "Clean colour fills under line art: grow a wand selection by a pixel or two, then fill.",
+]
+notes = [
+  "Feathering is applied once: feather again to soften more.",
+]
+tips = [
+  "Refine edge shows the result live while you adjust, if you'd rather watch it.",
+]
+demo = "feather"
+practice = "Feather a selection and fill it."
 related = [
   "sel.refine",
 ]
@@ -161,19 +292,33 @@ keywords = [
   "grow",
   "shrink",
 ]
-demo = "feather"
-practice = "Feather a selection and fill it."
 
 [[feature]]
 id = "sel.refine"
 title = "Refine edge"
 area = "selections"
-summary = "Smooths, sharpens and shifts the selection's edge, watching it live."
-where = ["selection:Refine edge…", "window:Refine edge"]
+summary = "Refine edge smooths, softens, sharpens and moves the selection's edge with sliders, showing the result as you change them."
+where = [
+  "selection:Refine edge…",
+  "window:Refine edge",
+]
+about = [
+  "Selections made by hand or by colour often have rough or jagged edges. Refine edge cleans them up in one window with live sliders. Smooth rounds off jaggies and small bumps. Feather softens the edge. Contrast does the opposite of feather and makes a soft edge crisper. Shift edge moves the whole edge inward or outward.",
+  "The outline on the canvas follows the sliders as you move them, so you can judge it before keeping it.",
+]
 how = [
-  "Right-click inside the selection › Refine edge….",
-  "Smooth rounds the edge, Feather softens it, Contrast sharpens it, Shift edge moves it in or out; the outline follows as you go.",
-  "Done keeps it; Cancel puts the selection back.",
+  "Make a selection.",
+  "Right-click inside it › Refine edge…. The Refine edge window opens.",
+  "Move Smooth, Feather, Contrast and Shift edge until the outline looks right.",
+  "Click Done to keep it, or Cancel to put the selection back as it was.",
+]
+uses = [
+  "Cleaning up a lasso or wand selection before cutting something out.",
+  "Tightening a selection slightly inward so no background fringe comes with it.",
+]
+notes = []
+tips = [
+  "A small negative Shift edge plus a little Feather gives clean cut-outs from photos.",
 ]
 related = [
   "sel.feather",
@@ -188,13 +333,33 @@ keywords = [
 id = "sel.quick-mask"
 title = "Quick mask"
 area = "selections"
-summary = "Paint the selection as red with any brush; Q again makes it a selection."
-where = ["selection:Quick mask", "canvas:Quick mask", "key:quick-mask"]
-how = [
-  "Press Q: the selection shows as red, and the Brush paints it.",
-  "Paint to add to the selection, erase to take away, with any brush.",
-  "Q again makes it the selection; Escape drops what you painted.",
+summary = "Quick mask shows the selection as a red overlay that you paint with any brush, then turns it back into a selection."
+where = [
+  "selection:Quick mask",
+  "canvas:Quick mask",
+  "key:quick-mask",
 ]
+about = [
+  "Some selections are easier to paint than to draw round: soft gradients, hair, brush-textured edges. Quick mask turns the selection into paint for a moment. The part that isn't selected is covered in see-through red. With any brush, painting removes the red (adds to the selection) and erasing puts the red back (takes away). Soft brushes make soft selection edges.",
+  "Press Q again and what you painted becomes the selection. Escape leaves quick mask without changing the selection. Nothing painted while in quick mask goes onto your layers or into the undo history.",
+]
+how = [
+  "Press Q (or right-click the canvas › Quick mask). The unselected part turns red.",
+  "Pick the Brush and paint where you want to add to the selection.",
+  "Use the Eraser to take parts away.",
+  "Press Q again: what you painted is now the selection.",
+]
+uses = [
+  "Soft or textured selections: a misty glow area, a brushy edge.",
+  "Fixing a selection's edge by hand, painting in what was missed.",
+]
+notes = [
+  "Escape leaves quick mask without keeping what you painted.",
+]
+tips = [
+  "A big soft brush gives a feathered selection with no extra step.",
+]
+practice = "Paint a selection in quick mask and fill it."
 related = [
   "layers.masks",
   "tool.select",
@@ -203,19 +368,33 @@ keywords = [
   "quick mask",
   "paint selection",
 ]
-practice = "Paint a selection in quick mask and fill it."
 
 [[feature]]
 id = "sel.saved"
 title = "Saved selections"
 area = "selections"
-summary = "Keep a selection with the project and load it back later."
-where = ["selection:Save selection", "canvas:Load selection", "selection:Forget them all"]
-how = [
-  "Right-click inside the selection › Save selection: it's kept with the project.",
-  "Right-click the canvas › Load selection › pick one to select it again.",
-  "Forget them all clears the list.",
+summary = "Save a selection with the project and load it back any time, instead of drawing it again."
+where = [
+  "selection:Save selection",
+  "canvas:Load selection",
+  "selection:Forget them all",
 ]
+about = [
+  "Complicated selections take time to make. Save selection keeps the current selection, with its soft edges, in the project file under a name. Load selection brings it back later, even after closing and reopening the project. Forget them all clears the saved list.",
+]
+how = [
+  "Make the selection.",
+  "Right-click inside it › Save selection. It's kept with the project.",
+  "Later, right-click the canvas › Load selection and pick it from the list.",
+  "To clear the list, right-click › Forget them all.",
+]
+uses = [
+  "Areas you come back to often: a character's silhouette, a window, the sky.",
+]
+notes = [
+  "Saved selections belong to the project: they're kept when you save and gone in other projects.",
+]
+tips = []
 related = [
   "tool.select",
 ]
@@ -229,12 +408,26 @@ keywords = [
 id = "sel.layer-contents"
 title = "Select layer contents"
 area = "selections"
-summary = "Selects exactly what's painted on the layer."
-where = ["selection:Select layer contents"]
-how = [
-  "Right-click inside a selection › Select layer contents (or Ctrl+click a layer in the Layer tab).",
-  "Exactly what's painted on the layer is selected, its soft edges too.",
+summary = "Selects exactly what's painted on a layer, soft edges included, so its outline becomes the selection."
+where = [
+  "selection:Select layer contents",
 ]
+about = [
+  "Select layer contents makes a selection from a layer's paint: fully painted pixels are fully selected, see-through ones partly. The selection matches the drawing's shape exactly, which is hard to do by hand.",
+  "Once you have it, paint inside it on another layer (shading that matches the shape), fill it to make a solid silhouette, or grow it to make an outline.",
+]
+how = [
+  "Ctrl+click the layer's thumbnail in the Layer tab, or right-click inside a selection › Select layer contents, or use Layer contents in the Selection settings.",
+  "The outline of what's painted becomes the selection.",
+]
+uses = [
+  "Making a silhouette or an outline of a character: select its contents, grow, fill on a layer below.",
+  "Painting effects that exactly follow a shape on another layer.",
+]
+notes = []
+tips = []
+demo = "layer-contents"
+practice = "Select what's on a layer and recolour it."
 related = [
   "tool.wand",
 ]
@@ -242,19 +435,34 @@ keywords = [
   "select layer",
   "layer pixels",
 ]
-demo = "layer-contents"
-practice = "Select what's on a layer and recolour it."
 
 [[feature]]
 id = "sel.fill"
 title = "Fill or clear the selection"
 area = "selections"
-summary = "Fills what's selected with the colour, or clears it."
-where = ["selection:Fill selection", "key:clear-selected"]
-how = [
-  "Fill selection (G with a selection, or its right-click menu) fills it with your colour.",
-  "Delete clears what's selected on the layer.",
+summary = "Fill selection fills what's selected with your colour; Delete clears what's selected on the layer."
+where = [
+  "selection:Fill selection",
+  "key:clear-selected",
 ]
+about = [
+  "Fill selection paints the whole selected area on the layer you're on with your current colour and opacity, respecting soft edges. It's the quickest way to turn a selection into a solid shape. Delete (or Backspace) does the opposite and makes the selected area of the layer empty.",
+]
+how = [
+  "Make a selection and pick the layer.",
+  "Press G (with something selected), or right-click inside › Fill selection, to fill it with your colour.",
+  "Press Delete to clear what's selected on the layer instead.",
+]
+uses = [
+  "Flat shapes from selections: panels, windows, blocks of colour.",
+  "Deleting a background after selecting it.",
+]
+notes = [
+  "Only the layer you're on changes.",
+]
+tips = []
+demo = "fill-clear"
+practice = "Fill a selection, then clear a smaller part of it."
 related = [
   "tool.fill",
 ]
@@ -263,19 +471,33 @@ keywords = [
   "clear",
   "delete",
 ]
-demo = "fill-clear"
-practice = "Fill a selection, then clear a smaller part of it."
 
 [[feature]]
 id = "sel.flip"
 title = "Flip what's selected"
 area = "selections"
-summary = "Mirrors the selection's pixels left to right or upside down."
-where = ["selection:Flip horizontally", "selection:Flip vertically"]
-how = [
-  "Select something, right-click inside it › Flip horizontally or Flip vertically.",
-  "The pixels mirror in place.",
+summary = "Mirrors what's selected, left to right or upside down, in place."
+where = [
+  "selection:Flip horizontally",
+  "selection:Flip vertically",
 ]
+about = [
+  "Flip horizontally mirrors the selected pixels left to right about the middle of the selection; Flip vertically turns them upside down. They stay where they were, mirrored. To flip a whole layer, select all first, or use Transform's flip buttons.",
+]
+how = [
+  "Select what to flip.",
+  "Right-click inside the selection › Flip horizontally or Flip vertically.",
+]
+uses = [
+  "Fixing a pose or face facing the wrong way.",
+  "Making symmetrical shapes from one half.",
+]
+notes = []
+tips = [
+  "Flipping the whole picture now and then shows drawing mistakes your eye stopped seeing. The view flip (canvas menu) does it without changing the drawing.",
+]
+demo = "flip"
+practice = "Flip a selected part of your drawing."
 related = [
   "tool.transform",
   "view.rotate",
@@ -284,5 +506,3 @@ keywords = [
   "mirror",
   "flip",
 ]
-demo = "flip"
-practice = "Flip a selected part of your drawing."

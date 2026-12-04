@@ -5,16 +5,26 @@
 id = "together"
 title = "Draw together"
 area = "together"
-summary = "Invite others to draw in the same project live."
-where = ["window:Draw together", "settings:Drawing together"]
+summary = "Draw together lets others join your project and draw in it with you, live."
+where = [
+  "window:Draw together",
+  "settings:Drawing together",
+]
+about = [
+  "Draw together shares a project in real time. The host starts a session and shares its code or QR code; others join with it. Everyone sees each other's cursors and strokes as they're drawn. To draw on a shared layer you ask for it, and there's a chat beside the canvas. Leaving ends it for you; the drawing stays.",
+]
 how = [
   "Press Draw together at the top.",
-  "Start a session to host: share its code (or QR) with others. Or Join a session with someone's code.",
-  "Everyone sees the others' cursors and strokes as they draw; ask to draw on a shared layer, and chat beside the canvas.",
-  "Leave ends it for you; the drawing stays.",
+  "To host, start a session and share its code or QR. To join, enter someone's code.",
+  "Draw: everyone sees each other's work as it happens.",
+  "Press Leave when you're done.",
 ]
+uses = [
+  "Drawing with friends, teaching, and working with others on a project.",
+]
+notes = []
 tips = [
-  "Settings › Drawing together sets your name.",
+  "Set your name in Settings › Drawing together.",
 ]
 related = [
   "review.workspace",

@@ -5,16 +5,31 @@
 id = "start.workspaces"
 title = "Workspaces"
 area = "start"
-summary = "Draw, Animate, Colour, Everything and Review arrange the panels for what you're doing."
-where = ["workspace:Draw", "workspace:Animate", "workspace:Colour", "workspace:Everything", "workspace:Review"]
+summary = "Workspaces arrange the screen for the kind of work you're doing: Draw, Animate, Colour, Everything and Review. Your drawing stays the same; only the tools and panels round it change."
+where = [
+  "workspace:Draw",
+  "workspace:Animate",
+  "workspace:Colour",
+  "workspace:Everything",
+  "workspace:Review",
+]
+about = [
+  "A workspace is a layout: which panels, bars and tools are shown, and how. Draw keeps the screen simple for drawing, with a frame strip along the bottom. Animate adds the full timeline and the exposure sheet. Colour puts the colouring tools first and makes the lasso fill. Everything shows every tool and panel at once, for big screens. Review is for leaving and reading notes on frames.",
+  "Switching workspace never changes your project: it's the same drawing with different tools at hand. Each workspace remembers its own layout, and you can rename them, change what they show, or make your own from one of the four.",
+]
 how = [
-  "Pick a workspace with its tab in the middle of the top bar: Draw, Animate, Colour, Everything or Review.",
-  "Each one shows the panels and timeline for that kind of work; your drawing stays the same.",
-  "Right-click a tab › Customise workspaces… to rename, reorder or add your own.",
+  "Click a workspace's tab in the middle of the top bar: Draw, Animate, Colour, Everything or Review.",
+  "The panels and bars change; your drawing stays as it is.",
+  "To change them, right-click a tab › Customise workspaces…: rename, reorder, choose what each opens with, or add your own.",
 ]
+uses = [
+  "Draw for sketching and painting; Animate for timing; Colour for flats; Review for feedback.",
+]
+notes = []
 tips = [
-  "Everything shows every panel at once, for big screens.",
+  "Some tools only show on the Everything workspace's tool rail (Shape, Hand); their keys work everywhere.",
 ]
+practice = "Switch to the Animate workspace, then back to Draw."
 related = [
   "start.panel",
   "view.bars",
@@ -25,19 +40,35 @@ keywords = [
   "mode",
   "tabs",
 ]
-practice = "Switch to the Animate workspace, then back to Draw."
 
 [[feature]]
 id = "start.panel"
 title = "The panel"
 area = "start"
-summary = "The side panel's tabs: Brushes, Colour, Layer, Sheet and History."
-where = ["panel:Brushes", "panel:Colour", "panel:Layer", "panel:Sheet", "panel:History", "view:Panel"]
-how = [
-  "The panel on the right has tabs: Brushes, Colour, Layer, Sheet (in Animate) and History.",
-  "Click a tab to show it; drag a tab to change their order.",
-  "View › Panel hides or shows the whole panel.",
+summary = "The panel on the right has tabs for Brushes, Colour, Layer, Sheet (in Animate) and History."
+where = [
+  "panel:Brushes",
+  "panel:Colour",
+  "panel:Layer",
+  "panel:Sheet",
+  "panel:History",
+  "view:Panel",
 ]
+about = [
+  "The panel holds what you need beside the canvas. Brushes is where you pick and edit brushes and set the brush's mode. Colour has the colour field, sliders and your palettes. Layer lists the layers with their options. Sheet (in the Animate workspace) is the exposure sheet. History lists every step you've made.",
+  "Click a tab to show it. Drag a tab to change their order. View › Panel hides the whole panel for more room.",
+]
+how = [
+  "Click a tab at the top of the panel to show it.",
+  "Drag a tab sideways to reorder the tabs.",
+  "Open View › Panel to hide or show the panel.",
+]
+uses = []
+notes = []
+tips = [
+  "Hide the panel (View › Panel) when you need the whole screen for drawing.",
+]
+practice = "Open the Layer tab, then the Brushes tab."
 related = [
   "start.workspaces",
   "layers.basics",
@@ -48,22 +79,34 @@ keywords = [
   "dock",
   "tabs",
 ]
-practice = "Open the Layer tab, then the Brushes tab."
 
 [[feature]]
 id = "start.history"
 title = "History"
 area = "start"
-summary = "Every step you've made, newest last: go back to any of them."
-where = ["panel:History"]
+summary = "The History tab lists every step you've made, newest at the bottom. Click any step to go back to just after it."
+where = [
+  "panel:History",
+]
+about = [
+  "Every change you make, each stroke, fill, transform or layer change, is a step in the history. The History tab lists them with a name for each, so you can see exactly what you did. Clicking a step takes the project back to just after it, the same as undoing several times at once; clicking a later step comes forward again.",
+  "If you go back and then paint something, the steps after that point are dropped and a new history continues from there. How many steps are kept is set in Settings (Undo steps).",
+]
 how = [
   "Open the History tab in the panel.",
-  "Each step you've made is listed, newest at the bottom.",
-  "Click a step to go back to just after it; click a later one to come forward again.",
+  "Find the step you want to go back to: the newest is at the bottom.",
+  "Click it: the project goes back to just after that step.",
+  "Click a later step to come forward again.",
 ]
-tips = [
-  "Painting after going back starts a new history from there.",
+uses = [
+  "Going back several steps at once.",
+  "Seeing what changed and when.",
 ]
+notes = [
+  "Painting after going back removes the later steps for good.",
+]
+tips = []
+practice = "Paint three strokes, then use History to go back to after the first."
 related = [
   "start.undo",
 ]
@@ -71,22 +114,33 @@ keywords = [
   "steps",
   "undo list",
 ]
-practice = "Paint three strokes, then use History to go back to after the first."
 
 [[feature]]
 id = "start.undo"
 title = "Undo and redo"
 area = "start"
-summary = "Takes back the last step (hold to keep undoing), or does it again."
-where = ["key:undo", "key:redo"]
+summary = "Ctrl+Z takes back the last step (hold it to keep undoing); Ctrl+Shift+Z does it again."
+where = [
+  "key:undo",
+  "key:redo",
+]
+about = [
+  "Undo reverses your last step, whatever it was: a stroke, a fill, a filter, a layer change. Redo brings back a step you undid. You can undo many steps in a row; how many are kept is set in Settings. Holding Ctrl+Z keeps undoing, step after step, so you can go back quickly.",
+  "On a touch screen, a two-finger tap undoes too.",
+]
 how = [
-  "Press Ctrl+Z (or the curved arrow in the top bar) to take back the last step.",
-  "Hold Ctrl+Z to keep undoing, step after step.",
-  "Ctrl+Shift+Z (or the other arrow) does it again.",
+  "Press Ctrl+Z, or click the curved arrow in the top bar, to take back the last step.",
+  "Hold Ctrl+Z to keep undoing.",
+  "Press Ctrl+Shift+Z, or the other arrow, to redo.",
+]
+uses = []
+notes = [
+  "Doing something new after undoing removes the steps you could have redone.",
 ]
 tips = [
-  "With a pen, a two-finger tap on a touch screen undoes too.",
+  "The History tab shows every step if you want to jump back further at once.",
 ]
+practice = "Paint a stroke, undo it, then redo it."
 related = [
   "start.history",
 ]
@@ -95,19 +149,27 @@ keywords = [
   "mistake",
   "back",
 ]
-practice = "Paint a stroke, undo it, then redo it."
 
 [[feature]]
 id = "start.start-page"
 title = "Start page"
 area = "start"
-summary = "Your recent projects, new projects from sizes and templates, and the pen test."
-where = ["file:Start page"]
-how = [
-  "Click the coral pencil at the top left (or File › Start page).",
-  "Open a recent project, or start a new one from a size or template.",
-  "Pen test checks your pen's pressure and tilt.",
+summary = "The start page lists your recent projects, starts new ones from sizes and templates, and has the pen test."
+where = [
+  "file:Start page",
 ]
+about = [
+  "The start page is where Krayumi opens. It shows your recent projects, so you can pick up where you left off, and ways to start a new project: common sizes and templates, or Custom for any size, frame rate, colour space (sRGB or Display P3) and colour depth (8 or 16 bits a channel). Pen test checks your pen's pressure and tilt.",
+]
+how = [
+  "Click the coral pencil at the top left, or File › Start page.",
+  "Open a recent project by clicking it.",
+  "Or start a new project from a size, a template, or Custom.",
+]
+uses = []
+notes = []
+tips = []
+practice = "Go to the start page and come back to your project."
 related = [
   "file.new",
   "file.open",
@@ -117,18 +179,26 @@ keywords = [
   "home",
   "recent",
 ]
-practice = "Go to the start page and come back to your project."
 
 [[feature]]
 id = "start.about"
 title = "About Krayumi"
 area = "start"
-summary = "The version, and the licences of what's built in."
-where = ["help:About Krayumi", "window:About Krayumi"]
-how = [
-  "Help › About Krayumi shows the version you have.",
-  "Its Licences part lists everything built into the app and the licences it comes under.",
+summary = "About Krayumi shows the version you have and the licences of everything built into the app."
+where = [
+  "help:About Krayumi",
+  "window:About Krayumi",
 ]
+about = [
+  "Help › About Krayumi shows the app's version, useful when reporting a bug or checking for updates. Its Licences part lists the open-source software built into Krayumi and the licence each comes under.",
+]
+how = [
+  "Open Help › About Krayumi.",
+  "Look at the version, or open Licences for the list.",
+]
+uses = []
+notes = []
+tips = []
 related = [
   "start.help",
 ]
@@ -142,13 +212,22 @@ keywords = [
 id = "start.help"
 title = "Help"
 area = "start"
-summary = "This window: every feature, where it is and how to use it. Press F1 for the tool you're using."
-where = ["help:Help…"]
-how = [
-  "Help › Help… (or F1) opens this window, on the card for the tool you're using.",
-  "Search at the top left: type what you want to do, like \"blur\" or \"onion\".",
-  "Or browse the areas in the list; See also jumps to related features.",
+summary = "This window: every feature in the app, with what it does, how it works, where it is and how to use it. F1 opens it on the tool you're using."
+where = [
+  "help:Help…",
 ]
+about = [
+  "Help has a card for every feature. A card says what it does and how it works, where to find it (shown with the keys you've set), step-by-step instructions, what it's good for, what to know, and tips. Many cards play a live preview made by the app itself, and buttons on the card can show you the control on screen (Show me), let you try it with guidance (Try it) or start a practice task.",
+  "The list on the left groups the cards by area; each area folds open. The search box finds cards by what you want to do, not just their names: type blur, onion or outline.",
+]
+how = [
+  "Open Help › Help…, or press F1 for the card of the tool you're using.",
+  "Search at the top left by typing what you want to do.",
+  "Or open an area in the list and pick a feature.",
+  "Use Show me to see where it is, Try it to try it, and See also for related features.",
+]
+uses = []
+notes = []
 tips = [
   "The Where chips show your own keys if you've changed them in Settings.",
 ]
@@ -166,48 +245,102 @@ keywords = [
 id = "start.guide"
 title = "Guide mode"
 area = "start"
-summary = "What's this? Click any button, menu item or panel to see its Help card instead of using it."
-where = ["help:Guide mode"]
-how = [
-  "Help › Guide mode (or Shift+F1, or ?): a pill at the top says it's on.",
-  "Point at anything: it's outlined. Click it to open its Help card, with its preview.",
-  "Menus still open, so you can point at their items too.",
-  "Escape (or Leave on the pill) goes back to drawing.",
+summary = "Guide mode is What's this?: click any button, menu item or panel to open its Help card instead of using it."
+where = [
+  "help:Guide mode",
 ]
-related = ["start.help"]
-keywords = ["what's this", "explain", "tooltip", "learn"]
+about = [
+  "When you're not sure what something does, Guide mode answers it. While it's on, pointing at any control outlines it, and clicking opens its Help card rather than doing what the control does. Menus still open, so you can point at their items too. A pill at the top shows it's on.",
+]
+how = [
+  "Open Help › Guide mode, or press Shift+F1 (or ?).",
+  "Point at anything: it's outlined.",
+  "Click it to open its Help card.",
+  "Press Escape, or Leave on the pill, to go back to drawing.",
+]
+uses = [
+  "Learning the app by exploring it.",
+]
+notes = []
+tips = []
 practice = "Turn on guide mode and find out what the bug button does."
+related = [
+  "start.help",
+]
+keywords = [
+  "what's this",
+  "explain",
+  "tooltip",
+  "learn",
+]
 
 [[feature]]
 id = "start.tours"
 title = "Tours"
 area = "start"
-summary = "Step-by-step walks through the app that point at the real controls and wait for you to try each one."
-where = ["help:Take a tour…"]
-how = [
-  "Help › Take a tour… lists the tours; ticked ones you've done. Press Start.",
-  "The tour opens a new project of its own (asking to save yours first), so nothing of yours changes.",
-  "Each step lights up a control with a note: do what it asks and it moves on, or press Next. Back and Skip tour are on the note too.",
+summary = "Tours walk you through the app step by step, pointing at the real controls and waiting for you to try each one."
+where = [
+  "help:Take a tour…",
 ]
-tips = ["First steps is offered the first time Krayumi opens."]
-related = ["start.help", "start.guide"]
-keywords = ["tour", "tutorial", "walkthrough", "onboarding", "learn"]
+about = [
+  "A tour is a short guided walk through a part of the app. Each step lights up a real control with a note saying what it does and what to do. When you do it, the tour moves on; you can also press Next, go Back, or Skip tour. Tours run in a new project of their own (asking to save yours first), so nothing of yours changes.",
+  "First steps is offered the first time Krayumi opens. The others cover drawing, colour, animation, scenes, review, 3D painting and shapes and text.",
+]
+how = [
+  "Open Help › Take a tour…: ticked tours are ones you've done.",
+  "Press Start on a tour.",
+  "Follow the note: do what it asks and it moves on, or press Next.",
+]
+uses = [
+  "Learning a part of the app quickly with hands-on steps.",
+]
+notes = []
+tips = []
 practice = "Take the First steps tour."
+related = [
+  "start.help",
+  "start.guide",
+]
+keywords = [
+  "tour",
+  "tutorial",
+  "walkthrough",
+  "onboarding",
+  "learn",
+]
 
 [[feature]]
 id = "start.practice"
 title = "Practice"
 area = "start"
-summary = "Hands-on tasks the app checks as you do them: drawing, layers, selections, animating a bounce, shapes and text, symmetry."
-where = ["help:Practice…"]
-how = [
-  "Help › Practice… lists the sets with how many tasks you've done. Press Start (or Continue).",
-  "A card in the corner gives you a task, like \"Clip a layer to the one below\". Do it on the canvas: it's ticked when it's done.",
-  "Show me opens the task's Help card with its preview; Hint says more; Skip and Stop are there too.",
-  "Help cards with a Practice button start the set at that task.",
+summary = "Practice gives you hands-on tasks the app checks as you do them: drawing, layers, selections, animating a bounce, shapes and text, symmetry and more."
+where = [
+  "help:Practice…",
 ]
-tips = ["Practice opens a new project of its own, so nothing of yours changes."]
-related = ["start.tours", "start.help"]
-keywords = ["exercises", "lessons", "learn", "practice", "tasks"]
+about = [
+  "Practice sets are short lists of tasks, like Clip a layer to the one below. A card in the corner gives you one task at a time; when you do it on the canvas, the app notices and ticks it off. Show me opens the task's Help card with its preview, Hint says more, and Skip and Stop are there too. Your progress is kept, so you can continue later.",
+  "Practice runs in a new project of its own, so nothing of yours changes. Help cards with a Practice button start the set at their task.",
+]
+how = [
+  "Open Help › Practice… to see the sets and how many tasks you've done.",
+  "Press Start (or Continue).",
+  "Do the task on the canvas: it's ticked when done.",
+  "Use Show me or Hint if you're stuck.",
+]
+uses = [
+  "Learning features by doing them, with the app checking.",
+]
+notes = []
+tips = []
 practice = "Do the Layers practice set."
-
+related = [
+  "start.tours",
+  "start.help",
+]
+keywords = [
+  "exercises",
+  "lessons",
+  "learn",
+  "practice",
+  "tasks",
+]

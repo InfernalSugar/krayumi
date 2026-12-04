@@ -5,16 +5,30 @@
 id = "brush.size"
 title = "Brush size"
 area = "brushes"
-summary = "[ and ] make the brush smaller or bigger; Ctrl+Alt+drag sizes it while watching its outline."
-where = ["key:smaller", "key:bigger"]
+summary = "Press [ for a smaller brush and ] for a bigger one, or hold Ctrl+Alt and drag on the canvas to size it while watching its outline."
+where = [
+  "key:smaller",
+  "key:bigger",
+]
+about = [
+  "Every painting tool has a size. The quickest ways to change it keep your hand on the canvas: [ and ] step it down and up, and Ctrl+Alt+drag sizes it smoothly, with the brush's outline growing and shrinking under the pointer so you can match it to what you're painting. The Size slider in the brush settings (the gear on the pill at the canvas's top left) and in the Brushes tab does the same.",
+  "The biggest size the keys and slider reach is set in Settings › Brushes. Brush size follows zoom (Settings) makes the size stay the same on screen as you zoom, instead of the same on the canvas.",
+]
 how = [
-  "Press ] for a bigger brush and [ for a smaller one.",
-  "Or hold Ctrl+Alt and drag left or right on the canvas, watching the brush's outline.",
-  "The Brushes tab has a size slider too.",
+  "Press ] to make the brush bigger and [ to make it smaller.",
+  "Or hold Ctrl+Alt and drag left or right on the canvas: the outline shows the size as you drag.",
+  "Or use the Size slider in the brush settings or the Brushes tab.",
+]
+uses = [
+  "Switching between big strokes for blocking in and small ones for detail without leaving the canvas.",
+]
+notes = [
+  "Pressure still changes the size within a stroke on brushes set up for it; this sets the largest size.",
 ]
 tips = [
-  "Settings › Brushes sets the biggest size the keys go to.",
+  "Per brush size (Settings) remembers a size for each brush.",
 ]
+practice = "Make the brush bigger with ], then smaller with [."
 related = [
   "tool.brush",
   "brush.creator",
@@ -25,22 +39,40 @@ keywords = [
   "diameter",
   "radius",
 ]
-practice = "Make the brush bigger with ], then smaller with [."
 
 [[feature]]
 id = "brush.creator"
 title = "Brush creator"
 area = "brushes"
-summary = "Make or change a brush: its tip, texture, spacing, pressure and more."
-where = ["window:Brush creator", "panel:Brushes"]
+summary = "The Brush creator makes a new brush or changes one: its tip and shape, its grain texture, how the stroke flows, and how pressure, tilt and speed change it, with a live preview to try it on."
+where = [
+  "window:Brush creator",
+  "panel:Brushes",
+]
+about = [
+  "Every brush is a set of settings. The Brush creator shows them in groups: Shape (size, size wobble, the tip from round to flat, tip angle, soft or hard edge), Stroke (smoothing, scatter, spacing and more), Pressure and speed (what pressing harder and drawing faster change), Colour, and the brush's textures: a grain that shows through the stroke, and a picture tip.",
+  "A sample stroke is drawn again every time you change a setting, and a small test canvas lets you try the brush by hand before saving. Nothing changes in your brushes until you click Save: then it's kept in My brushes.",
+  "You can also bring brushes in from other apps: Import… in the Brushes tab reads Procreate brushes (.brush, .brushset), Photoshop brushes (.abr) and MyPaint brushes (.myb), and pictures to use as brush tips.",
+]
 how = [
-  "In the Brushes tab, press Edit… to change the brush you're using, or New to start one.",
-  "Change its tip, grain texture, spacing, and how pressure, tilt and speed change it; the preview stroke updates as you go.",
-  "Save it: it's kept with your brushes.",
+  "In the Brushes tab, pick a brush and click Edit… to change it, or click New to start one.",
+  "Go through the groups on the left (Shape, Stroke, Pressure and speed, Colour, textures) and move the sliders.",
+  "Watch the sample stroke update, and try the brush on the little test canvas.",
+  "Click Save. The brush is kept in My brushes.",
+]
+uses = [
+  "Making your own pencil, ink or texture brush.",
+  "Adjusting a brush you like: less pressure size, more texture, a sharper edge.",
+  "Bringing in brushes you bought for Procreate or Photoshop.",
+]
+notes = [
+  "Changing a built-in brush saves your version as a new brush; the original stays.",
 ]
 tips = [
-  "Import… in the Brushes tab reads Procreate (.brush, .brushset), Photoshop (.abr) and MyPaint (.myb) brushes, and pictures as brush tips.",
+  "Texture & shape in the Brushes tab changes the texture of the brush in use straight away, without the full creator.",
 ]
+show = "panel/brush-edit"
+practice = "Make a copy of a brush and change its spacing."
 related = [
   "tool.brush",
   "brush.size",
@@ -50,5 +82,3 @@ keywords = [
   "brush settings",
   "edit brush",
 ]
-show = "panel/brush-edit"
-practice = "Make a copy of a brush and change its spacing."

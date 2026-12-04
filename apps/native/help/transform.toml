@@ -5,14 +5,39 @@
 id = "tool.transform"
 title = "Transform"
 area = "transform"
-summary = "Move, scale, turn, skew, distort or warp the layer or what's selected."
-where = ["tool:Transform", "key:transform", "selection:Transform"]
-how = [
-  "Pick Transform on the tool rail, or press V: what's selected (or the whole layer) gets a box.",
-  "Drag inside to move, a corner to scale, outside to turn. Ctrl+drag a corner distorts it.",
-  "Its settings: Turn 90°, flip, Distort, Warp (a 4×4 grid), Reset.",
-  "Enter (or Done) keeps it; Escape puts it back.",
+summary = "Move, scale, turn, flip, skew, distort or warp the layer, or just what's selected, then press Enter to keep it."
+where = [
+  "tool:Transform",
+  "key:transform",
+  "selection:Transform",
 ]
+about = [
+  "Transform puts a box with handles round what's selected, or round the whole layer if nothing is. Drag inside the box to move it, a corner or side handle to scale it, and outside the box to turn it. While you're transforming, the picture moves on the screen without being redrawn, so it stays smooth even for big layers; the pixels are worked out once, when you keep it.",
+  "Its settings add more: Turn 90°, Flip horizontally and Flip vertically; Distort, where each corner moves on its own for perspective; Warp, a 4×4 grid you can bend like cloth; Reset to start over. Enter or Done keeps the transform; Escape or Cancel puts it back.",
+  "Every transform reworks the pixels, so many transforms in a row slowly soften a layer. To transform as often as you like without losing sharpness, make the layer a smart layer first.",
+]
+how = [
+  "Select what to transform (or nothing, for the whole layer).",
+  "Pick Transform on the tool rail, or press V.",
+  "Drag inside the box to move, drag a corner to scale, drag outside the box to turn.",
+  "Ctrl+drag a corner to distort, or open its settings for Distort, Warp, Turn 90°, flips and Reset.",
+  "Press Enter (or Done) to keep it. Press Escape (or Cancel) to undo it.",
+]
+uses = [
+  "Fixing proportions and placement: a head too big, an arm in the wrong place.",
+  "Fitting textures, photos and decals onto surfaces (Distort, Warp).",
+  "Resizing pasted references.",
+]
+notes = [
+  "Only the layer you're on is transformed.",
+  "Repeated transforms soften pixels. Use a smart layer for things you'll resize many times.",
+]
+tips = [
+  "Hold Shift while scaling to keep the proportions; hold Shift while turning for 15° steps.",
+  "Use Warp to bend a straight pattern round a curved surface, like stripes on a sleeve.",
+]
+demo = "transform"
+practice = "Select part of your drawing and turn it."
 related = [
   "layers.smart",
   "sel.clipboard",
@@ -27,20 +52,40 @@ keywords = [
   "warp",
   "free transform",
 ]
-demo = "transform"
-practice = "Select part of your drawing and turn it."
 
 [[feature]]
 id = "tool.liquify"
 title = "Liquify"
 area = "transform"
-summary = "Push, twirl, pinch and bloat the pixels with a brush."
-where = ["tool:Liquify", "key:liquify"]
+summary = "Liquify pushes, twirls, pinches and swells the picture with a brush, as if it were wet paint, and can bring parts back to how they were."
+where = [
+  "tool:Liquify",
+  "key:liquify",
+]
+about = [
+  "Liquify moves pixels around instead of painting new ones. Push drags the picture along with the brush, for nudging a curve or a chin. Twirl left and Twirl right swirl it round the brush. Pinch pulls it inward toward the brush's middle (makes things smaller); Expand pushes it outward (makes things bigger). Crystals breaks it into jagged shards and Edge pulls it toward edges. Reconstruct brings the original back under the brush, gradually, to undo part of what you liquified.",
+  "Size and Strength set the brush. Distortion adds jaggedness to Crystals and sets how hard Twirl, Pinch, Expand and Edge pull. Momentum lets a stroke carry on a little after you lift the pen. Pressure lets pen pressure set the strength. Holding the pen still keeps Twirl, Pinch and Expand working in place.",
+]
 how = [
   "Pick Liquify on the tool rail, or press K.",
-  "Drag over the picture to push it like wet paint.",
-  "Its settings choose Push, Twirl left or right, Pinch, Expand, Crystals, Edge or Reconstruct (brings back the original), with the size and strength.",
+  "Open its settings (the gear on the pill at the canvas's top left) and pick a mode: Push, Twirl left, Twirl right, Pinch, Expand, Crystals, Edge or Reconstruct.",
+  "Set the Size bigger than the thing you're changing, and a low Strength to start.",
+  "Drag over the picture (Push), or hold the pen still over a spot (Twirl, Pinch, Expand).",
+  "Switch to Reconstruct and paint over any part to bring it back toward the original.",
 ]
+uses = [
+  "Fixing proportions after drawing: slimming, widening, nudging features.",
+  "Effects: swirls in water and smoke, bulging, shattering.",
+]
+notes = [
+  "It changes the layer you're on only.",
+  "Big sizes at high strength move a lot at once. Gentle, repeated strokes give more control.",
+]
+tips = [
+  "Push with a big brush and low strength is the closest to adjusting a drawing by hand.",
+]
+demo = "liquify"
+practice = "Push part of a line with Liquify."
 related = [
   "tool.transform",
   "tool.smudge",
@@ -52,20 +97,37 @@ keywords = [
   "pinch",
   "twirl",
 ]
-demo = "liquify"
-practice = "Push part of a line with Liquify."
 
 [[feature]]
 id = "canvas.size"
 title = "Canvas size"
 area = "transform"
-summary = "Make the canvas bigger or smaller, or stretch the drawing with it."
-where = ["file:Canvas size…", "window:Canvas size"]
+summary = "Change the canvas's size: add or remove room round the drawing, or stretch the drawing with the canvas."
+where = [
+  "file:Canvas size…",
+  "window:Canvas size",
+]
+about = [
+  "Canvas size changes how big the picture is in pixels. There are two ways, picked by one switch. With it off, the drawing keeps its size and the canvas grows or shrinks round it: more empty room, or the edges cut off. The anchor (a 3×3 grid) says where the drawing sits, such as in the middle or the top-left corner. With it on, the drawing is stretched to fill the new size, like resizing an image.",
+  "Width and height can be typed in pixels, inches or centimetres. Every layer, mask, frame and the camera change together, in one step that Undo can take back. Fill, text and shape layers are redrawn at the new size.",
+]
 how = [
-  "File › Canvas size….",
-  "Type the width and height in pixels, inches or centimetres.",
-  "Off: the drawing keeps its size and the anchor says where it sits. On: the drawing is stretched to the new size.",
-  "Every frame, layer, mask and camera changes with it, in one undo step.",
+  "Open File › Canvas size….",
+  "Type the new width and height, choosing pixels, inches or centimetres.",
+  "Pick whether the drawing stretches with the canvas.",
+  "If it doesn't stretch, click a square of the anchor grid to say where the drawing sits.",
+  "Click to apply.",
+]
+uses = [
+  "Adding room to a drawing that touches the edge.",
+  "Making a picture smaller for posting, or bigger for printing (stretch).",
+]
+notes = [
+  "Stretching to a bigger size can't add detail: the drawing gets softer.",
+  "Shrinking without stretching cuts off what falls outside the new canvas.",
+]
+tips = [
+  "Crop to selection is quicker when you just want to cut away the empty edges.",
 ]
 related = [
   "canvas.crop",
@@ -81,12 +143,25 @@ keywords = [
 id = "canvas.crop"
 title = "Crop to selection"
 area = "transform"
-summary = "Cuts the canvas down to the box round the selection."
-where = ["file:Crop to selection"]
-how = [
-  "Select what to keep, then File › Crop to selection.",
-  "The canvas becomes the box round the selection.",
+summary = "Crop to selection cuts the canvas down to the box round what's selected."
+where = [
+  "file:Crop to selection",
 ]
+about = [
+  "Crop to selection makes the canvas exactly as big as the rectangle round the current selection, and everything outside it is cut away on every layer and frame. It's the quickest way to trim empty space or to reframe a picture.",
+]
+how = [
+  "Select what to keep (a rectangle with Select is simplest).",
+  "Open File › Crop to selection.",
+]
+uses = [
+  "Trimming empty canvas round a finished drawing.",
+  "Reframing a composition tighter.",
+]
+notes = [
+  "What's outside is removed on every layer. Undo brings it back.",
+]
+tips = []
 related = [
   "canvas.size",
   "tool.select",

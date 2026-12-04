@@ -5,17 +5,45 @@
 id = "layers.basics"
 title = "Layers"
 area = "layers"
-summary = "Paint on layers stacked over each other: rename, duplicate, merge down or delete them."
-where = ["panel:Layer", "layer:Rename…", "layer:Duplicate", "layer:Merge down", "layer:Delete layer"]
+summary = "Layers are see-through sheets stacked over each other. Each holds its own paint, so you can change one part of a picture without touching the rest."
+where = [
+  "panel:Layer",
+  "layer:Rename…",
+  "layer:Duplicate",
+  "layer:Merge down",
+  "layer:Delete layer",
+]
+about = [
+  "Every picture in Krayumi is made of layers. Think of them as clear sheets laid on top of each other: what's painted on a higher layer covers what's under it, and where a layer is empty you see through to the layers below. The Layer tab lists them in the order they stack, the top of the list being the top of the picture.",
+  "You always paint on one layer at a time, the one picked in the list (it's highlighted). Painting, erasing, filling and most tools only change that layer, which is what makes layers useful: keep the line art on one, the colours on another and the background on a third, and you can redo the colours without the lines, or hide the background to check the drawing.",
+  "Each layer has its own opacity, blend mode, eye (shown or hidden) and lock, and can have a mask, a style or a clip to the layer under it. A project holds up to 32 layers. In an animation, a layer has a drawing on each frame (its cels on the timeline); the Layer tab shows the layers of the frame you're on.",
+]
 how = [
-  "Open the Layer tab in the panel: the layers are listed top to bottom, as they stack.",
-  "New layer adds one above the one you're on; click a layer to paint on it.",
-  "The buttons under the list duplicate, delete, move up or down, merge down, add a mask or an adjustment layer.",
-  "Right-click a layer for more: rename (F2), duplicate, merge down, delete, and the rest.",
+  "Open the Layer tab in the panel on the right. The layers are listed top to bottom in the order they stack.",
+  "Click New to add a layer just above the one you're on. It starts empty and becomes the one you paint on.",
+  "Click a layer's row to paint on it. Ctrl+click picks several at once (for moving, merging or deleting together).",
+  "Click the eye on a row to hide or show the layer. Hidden layers aren't drawn or exported, but nothing is lost.",
+  "Drag a row up or down to move the layer in the stack, or use the arrows under the list.",
+  "Use the buttons under the list to duplicate, delete, merge down, add a mask or add an adjustment layer.",
+  "Right-click a layer for everything else: Rename (F2), Duplicate, Merge down, Delete layer, blend mode, clipping, alpha lock, styles, masks, groups and the special kinds of layer.",
+]
+uses = [
+  "Keeping line art, colour, shading and background apart so each can be changed on its own.",
+  "Trying an idea on a new layer: if it doesn't work, delete the layer and nothing else is touched.",
+  "Sketching rough on one layer, then drawing the clean lines on a layer above it and hiding the sketch.",
+]
+notes = [
+  "Merge down joins a layer into the one under it for good (undo brings it back). Do it only when you won't need them apart.",
+  "A layer's opacity changes how it shows, not its pixels: at 50% it looks half see-through, but the paint on it is unchanged.",
+  "A project holds 32 layers at most. Groups don't count, the layers in them do.",
 ]
 tips = [
-  "The eye on each row hides or shows it; drag a row to move it in the stack.",
+  "F2 renames the layer you're on. Good names (Lines, Skin, Shadows) save time once there are many layers.",
+  "Painting on the wrong layer? Undo, click the right one in the list, and paint again.",
+  "Alt+click on the canvas picks a colour from what you see, whichever layer it's on.",
 ]
+demo = "layers"
+practice = "Add a new layer, paint on it, then hide it with its eye."
 related = [
   "layers.blend",
   "layers.groups",
@@ -28,23 +56,45 @@ keywords = [
   "merge",
   "duplicate",
 ]
-demo = "layers"
-practice = "Add a new layer, paint on it, then hide it with its eye."
 
 [[feature]]
 id = "layers.blend"
 title = "Blend modes"
 area = "layers"
-summary = "How a layer mixes with those under it: multiply, screen, overlay and 23 more."
-where = ["layer:Blend mode"]
+summary = "A blend mode decides how a layer's colours mix with everything under it. Multiply darkens like ink, Screen lightens like light, Overlay adds contrast, and there are 26 modes in all."
+where = [
+  "layer:Blend mode",
+]
+about = [
+  "Normally a layer simply covers what's under it (the Normal mode). A blend mode changes that: the layer's colours are mixed with the colours below using a rule, and the result is what you see. The pixels on the layer itself don't change. Switch the mode back to Normal and it looks as it did.",
+  "The modes come in families. Darkening modes (Multiply, Darken, Color Burn, Linear Burn, Darker Color) only ever make the picture darker: white on such a layer disappears. Lightening modes (Screen, Lighten, Color Dodge, Lighter Color) only make it lighter: black disappears. Contrast modes (Overlay, Soft Light, Hard Light, Vivid Light, Linear Light, Pin Light, Hard Mix) darken the dark parts and lighten the light ones. Comparing modes (Difference, Exclusion, Subtract, Divide) work out the difference between the layer and what's under it. Colour modes (Hue, Saturation, Color, Luminosity) take one quality of the layer's colour, such as its hue, and keep the rest from below.",
+  "The mode applies to the whole layer and to everything under it in the stack (or, for a layer clipped to the one below, to that one). The Brushes tab has a Mode too: that one mixes each stroke into the layer as you paint it, and the mixed result is what stays on the layer.",
+]
 how = [
-  "In the Layer tab, right-click a layer › Blend mode… (or use the mode under the list).",
-  "Pick one of 26 modes: Multiply darkens like ink, Screen lightens, Overlay adds contrast, and more.",
-  "The layer mixes with everything under it; the pixels themselves don't change.",
+  "In the Layer tab, click the layer whose mode you want to change.",
+  "Open its blend menu (the Normal menu beside the opacity, or right-click the layer › Blend mode…).",
+  "Pick a mode. The canvas changes at once, so you can try several and compare.",
+  "Lower the layer's opacity to make the effect gentler.",
+  "Pick Normal to go back to how it was.",
+]
+uses = [
+  "Shadows: paint a cool grey or purple on a Multiply layer over your colours. It darkens them without hiding the colour underneath.",
+  "Light and glows: paint on a Screen or Add-style lightening layer for sunlight, magic, screens and lamps.",
+  "Colour grading: a Soft Light or Overlay layer with a warm or cool colour changes the mood of the whole picture.",
+  "Line art: set a scanned or photographed drawing to Multiply and the white paper disappears, leaving the lines.",
+  "Changing the colour of something without repainting it: Color or Hue mode on a layer above it.",
+]
+notes = [
+  "Blend modes are kept when you export to PSD and open in Photoshop or Krita; flat exports (PNG, JPEG) show the result.",
+  "A mode compares the layer with everything under it, so moving the layer in the stack can change how it looks.",
+  "Difference and Exclusion are mostly for checking: two copies of a drawing set to Difference show black where they match.",
 ]
 tips = [
-  "The Brushes tab's Mode does the same for each stroke as it's painted.",
+  "Multiply for shadows and Screen for light cover most needs. Try the others when you want a particular look.",
+  "The brush's own Mode (Brushes tab) is the same idea for single strokes, for example a Multiply brush for darkening as you paint.",
 ]
+demo = "blend"
+practice = "Paint over a colour on a new layer and set it to Multiply."
 related = [
   "layers.basics",
   "layers.clip",
@@ -56,22 +106,47 @@ keywords = [
   "mode",
   "mix",
 ]
-demo = "blend"
-practice = "Paint over a colour on a new layer and set it to Multiply."
 
 [[feature]]
 id = "layers.clip"
 title = "Clipping and alpha lock"
 area = "layers"
-summary = "Paint only where the layer below has paint, or only where this one already has."
-where = ["layer:Clip to below", "layer:Alpha lock"]
+summary = "Clip to below shows a layer only where the layer under it has paint. Alpha lock lets you paint only where a layer already has paint. Both keep shading and colour changes inside a shape."
+where = [
+  "layer:Clip to below",
+  "layer:Alpha lock",
+]
+about = [
+  "Both features stop paint from going outside a shape that's already painted. They do it in different ways.",
+  "Clip to below works between two layers. A layer clipped to the one under it (its base) only shows where the base has paint; everywhere else it's invisible. You paint on the clipped layer as normal, even right across the edge, but only the part over the base's paint shows. Nothing on the clipped layer is cut off: move it or unclip it and all of its paint is still there. Several layers in a row can clip to the same base (shadows, then light, then texture), and the clipped layers are drawn with a small indent in the list to show what they clip to.",
+  "Alpha lock works on one layer. With it on, painting on the layer changes the colour of what's already painted but can't add paint to empty places: the transparency (the alpha) is locked. Erasing doesn't work while it's on. Unlike clipping, this really changes the layer's pixels.",
+]
 how = [
-  "Clip to below (right-click a layer): it shows only where the layer under it has paint. Shade a character without going over its edges.",
-  "Alpha lock: painting on the layer only changes what's already painted; empty parts stay empty.",
+  "For clipping: paint a shape (say a character's flat colour) on a layer.",
+  "Add a new layer just above it for the shading.",
+  "Right-click the new layer › Clip to below. It's indented in the list and only shows over the shape.",
+  "Paint shadows on it as loosely as you like: only what's over the shape shows.",
+  "For alpha lock: right-click the layer with the shape › Alpha lock.",
+  "Paint over the shape: only its painted parts change colour. Pick Alpha lock again to turn it off.",
+]
+uses = [
+  "Shading and highlights on their own layers, kept inside a character's flats, easy to change or delete later (clipping).",
+  "Textures and patterns kept inside a shape, such as a pattern on a shirt (clipping).",
+  "Recolouring line art or a shape quickly: alpha lock it and paint over it with a big brush in the new colour.",
+  "Adding a gradient or colour change inside a shape without touching its edges (alpha lock).",
+]
+notes = [
+  "Clipping depends on the layer right under the clipped ones. Moving the base or putting another layer between them changes what they clip to.",
+  "Hiding the base also hides what's clipped to it.",
+  "Alpha lock changes the layer itself; clipping only changes how the clipped layer shows. Prefer clipping when you might change your mind.",
+  "These keep paint inside what's already painted. To keep paint inside drawn lines (an outline that isn't filled yet), use a Reference layer instead.",
 ]
 tips = [
-  "Several layers can clip to the same one in a row.",
+  "Flats on one layer, then several clipped layers above for shadow, light and texture: each can be changed or hidden on its own.",
+  "Set a clipped shading layer to Multiply and its colour mixes with the flats under it.",
 ]
+demo = "clip"
+practice = "Clip a new layer to a shape and paint stripes across it."
 related = [
   "layers.masks",
   "layers.reference",
@@ -81,23 +156,46 @@ keywords = [
   "alpha lock",
   "preserve transparency",
 ]
-demo = "clip"
-practice = "Clip a new layer to a shape and paint stripes across it."
 
 [[feature]]
 id = "layers.masks"
 title = "Layer masks"
 area = "layers"
-summary = "Hide parts of a layer without erasing them; paint on the mask to change what shows."
-where = ["layer:Add mask", "layer:Apply mask", "layer:Delete mask", "layer:Paint on the mask"]
+summary = "A mask hides parts of a layer without erasing them. Paint black on the mask to hide, white to show again, and grey for partly see-through."
+where = [
+  "layer:Add mask",
+  "layer:Apply mask",
+  "layer:Delete mask",
+  "layer:Paint on the mask",
+]
+about = [
+  "A layer mask is a grey picture attached to a layer that decides how much of the layer shows at each point. Where the mask is white the layer shows fully; where it's black the layer is hidden; greys in between make it partly see-through. The layer's own paint is never touched, so anything you hide can be brought back by painting white.",
+  "That makes masks the safe alternative to the Eraser. Erasing destroys paint; masking only hides it. Use a mask when you might want the hidden part back later: softening an edge, fading a layer out, or trying a cut you're not sure about.",
+  "The mask has its own thumbnail beside the layer in the list. While the mask is picked, the Brush and the Eraser change the mask, not the layer. Apply mask makes the hiding permanent by erasing what's hidden and removing the mask; Delete mask removes the mask and everything shows again.",
+]
 how = [
-  "Add a mask with the mask button under the Layer tab's list (or right-click › Add mask).",
-  "Click the mask's thumbnail to paint on it: black hides the layer, white shows it again.",
-  "Right-click › Apply mask makes it permanent; Delete mask takes it away.",
+  "In the Layer tab, click the layer, then the mask button under the list (or right-click › Add mask). A white mask is added: everything still shows.",
+  "Click the mask's thumbnail beside the layer (or right-click › Paint on the mask). The layer row shows Painting the mask.",
+  "Paint with black to hide parts of the layer. Use a soft brush for a soft fade.",
+  "Paint with white to bring back what you hid, or grey to make it partly see-through.",
+  "Click the layer's own thumbnail to go back to painting the layer itself.",
+  "When you're sure, right-click › Apply mask to make it permanent, or Delete mask to throw it away.",
+]
+uses = [
+  "Fading a layer out gradually, such as fog, light rays or the edge of a background.",
+  "Hiding part of a photo or texture to fit it into a shape, keeping the rest in case you need it.",
+  "Cutting out a character without losing the edges you might want back.",
+  "Limiting a fill layer or an adjustment layer to part of the picture.",
+]
+notes = [
+  "While you're painting the mask, the brush only changes the mask. If nothing seems to happen on the layer, check which thumbnail is picked.",
+  "Apply mask can't be undone except with Undo straight after: it erases what was hidden.",
 ]
 tips = [
-  "Nothing is erased: paint white to bring back what you hid.",
+  "A big soft brush in black at low opacity, painted over the mask several times, makes a gentle fade.",
 ]
+demo = "masks"
+practice = "Add a mask to a layer and hide part of it with black."
 related = [
   "layers.clip",
   "sel.quick-mask",
@@ -107,21 +205,47 @@ keywords = [
   "hide",
   "non-destructive",
 ]
-demo = "masks"
-practice = "Add a mask to a layer and hide part of it with black."
 
 [[feature]]
 id = "layers.groups"
 title = "Groups"
 area = "layers"
-summary = "Layers kept together, folded, moved and shown or hidden as one."
-where = ["layer:New group", "layer:Leave group", "group:Rename…", "group:Move group up", "group:Move group down", "group:Ungroup", "group:Merge group", "group:Delete group"]
-how = [
-  "Right-click a layer › New group puts it in a new group.",
-  "Drag layers into or out of the group; the arrow folds it.",
-  "Click the group to set its opacity; its eye hides everything in it.",
-  "Right-click the group to rename, move, ungroup, merge or delete it.",
+summary = "A group holds several layers together, so they can be folded away, moved, hidden and faded as one."
+where = [
+  "layer:New group",
+  "layer:Leave group",
+  "group:Rename…",
+  "group:Move group up",
+  "group:Move group down",
+  "group:Ungroup",
+  "group:Merge group",
+  "group:Delete group",
 ]
+about = [
+  "As a picture grows the layer list gets long. A group is a folder for layers: put the layers that belong together (a character's lines, flats and shading; a background's sky, hills and trees) in a group and the list stays tidy.",
+  "A group can be folded with its arrow so only its name shows. Its eye hides or shows every layer in it at once, and its opacity fades them all together. Moving the group in the stack moves all its layers. The layers inside still work as layers: click one to paint on it.",
+  "Merge group flattens all the group's layers into one layer; Ungroup takes the layers out of the group and removes the group, keeping the layers as they are.",
+]
+how = [
+  "Right-click a layer › New group. A group is made and the layer goes in it.",
+  "Drag other layers onto the group to put them in, or drag them out to take them out (or right-click › Leave group).",
+  "Click the group's arrow to fold or unfold it.",
+  "Click the group's eye to hide or show everything in it. Click the group to set its opacity.",
+  "Right-click the group to rename it, move it up or down, ungroup it, merge it into one layer or delete it with its layers.",
+]
+uses = [
+  "Keeping each character, prop or part of the background in its own group.",
+  "Hiding a whole part of the picture at once to check the rest.",
+  "Fading a whole set of layers together, such as a background behind a character.",
+]
+notes = [
+  "Delete group deletes the layers in it too. Use Ungroup to keep them.",
+  "Groups don't count towards the 32-layer limit, but the layers in them do.",
+]
+tips = [
+  "Name groups by what they hold (Hero, Sky, Foreground): the list stays readable when folded.",
+]
+practice = "Put two layers in a group and hide the group."
 related = [
   "layers.basics",
 ]
@@ -129,19 +253,44 @@ keywords = [
   "folder",
   "group layers",
 ]
-practice = "Put two layers in a group and hide the group."
 
 [[feature]]
 id = "layers.line"
 title = "Line layers"
 area = "layers"
-summary = "Every stroke kept, to move, change or delete later."
-where = ["layer:New line layer"]
-how = [
-  "Right-click a layer › New line layer.",
-  "Every stroke you paint on it is kept on its own.",
-  "With Select line (Shift+V), tap or box strokes to move, scale, turn or delete them later.",
+summary = "On a line layer every stroke is kept as a stroke, not just as paint: you can pick any stroke later and move, scale, turn, reshape, recolour or delete it."
+where = [
+  "layer:New line layer",
 ]
+about = [
+  "Normally a stroke becomes pixels the moment you lift the pen: you can paint over it or erase it, but not pick it up again. A line layer keeps each stroke as a stroke, with its path, brush, size and colour. Any stroke can be picked later with the Select line tool and changed, and Krayumi draws it again with the same brush.",
+  "That works like a vector drawing app, but the strokes still look painted, with your brush's texture. The Eraser on a line layer keeps the strokes editable too: what it rubs out is kept as an erase mark on the strokes rather than as lost pixels, and with Erase whole lines on (in the Eraser's settings) it takes away every stroke it touches, whole.",
+  "Plain layers can keep strokes editable too, without being line layers: Settings › Editable strokes keeps the newest strokes on every layer editable (up to the number set). The difference is that a line layer keeps all its strokes, always, and anything other than strokes (a fill, a pasted picture) doesn't belong on it.",
+]
+how = [
+  "Right-click a layer › New line layer. A line layer is added above it.",
+  "Draw on it with the Brush as usual: each stroke is kept on its own.",
+  "Pick Select line (Shift+V) and tap a stroke, or drag a box round several, to pick them.",
+  "Drag the picked strokes to move them; drag the box's corners to scale, the round handle to turn. Drag a stroke's own points to reshape it.",
+  "Press Delete to remove the picked strokes, or pick a colour to recolour them.",
+  "Hold the pen still on a stroke (with Hold to move on in Settings) to pick it up and drag it straight away, without changing tool.",
+]
+uses = [
+  "Clean line art you'll keep adjusting: move an eye, fix a curve, thicken a line.",
+  "Animation line work, where each drawing's lines can be nudged rather than redrawn.",
+  "Diagrams and lettering where each stroke should stay movable.",
+]
+notes = [
+  "Strokes that snapped to a shape (a line, a circle, a rectangle) keep their shape handles: drag them to change the shape, or pick Ellipse / Circle in the bar to change its kind.",
+  "Paint that isn't a stroke (a fill, a filter, a paste) makes the strokes it touches plain pixels on a plain layer.",
+  "Very many strokes make moving them slower, as each is drawn again.",
+]
+tips = [
+  "Keep the sketch on a plain layer and the clean lines on a line layer above it.",
+  "Undo and redo work on stroke edits too: a move or a recolour is one step.",
+]
+demo = "select-line"
+practice = "Make a line layer, draw two strokes, then move one with Select line."
 related = [
   "tool.select-line",
   "layers.basics",
@@ -151,20 +300,39 @@ keywords = [
   "strokes",
   "editable lines",
 ]
-demo = "select-line"
-practice = "Make a line layer, draw two strokes, then move one with Select line."
 
 [[feature]]
 id = "layers.smart"
 title = "Smart layers"
 area = "layers"
-summary = "Transform a layer as often as you like without it going blurry."
-where = ["layer:Make smart layer"]
+summary = "A smart layer remembers its original pixels, so you can scale, turn and distort it as often as you like without it going blurry."
+where = [
+  "layer:Make smart layer",
+]
+about = [
+  "Every time pixels are scaled or turned they are worked out again from the ones before, and detail is lost: shrink a drawing and grow it back and it comes out soft. A smart layer avoids that. It keeps the pixels it started from and only remembers how they've been transformed. Each time you transform the whole layer, Krayumi works out the combined transform and draws the layer again from the original, once.",
+  "So you can shrink a smart layer to a tenth, turn it, grow it back and it is as sharp as it was. This is the same idea as Photoshop's smart objects.",
+  "The layer stays smart as long as it's only transformed as a whole. Painting on it, erasing, filtering or transforming only part of it turns it into a plain layer (undo brings the smart layer back).",
+]
 how = [
   "Right-click a layer › Make smart layer.",
-  "Scale, turn or distort it with Transform as often as you like: it's always redrawn from the original, so it never goes blurry.",
-  "Convert to pixels makes it a plain layer again.",
+  "Pick Transform (press V) and scale, turn, flip or distort the whole layer. Press Enter to keep it.",
+  "Transform it again as many times as you like: each time it's redrawn from the original.",
+  "When you want to paint on it, right-click › Convert to pixels (or just paint: it becomes plain on its own).",
 ]
+uses = [
+  "Placing and sizing a pasted photo or reference while you work out the composition.",
+  "Props and characters you'll resize several times while arranging a scene.",
+  "Logos and lettering you'll scale up and down without blurring.",
+]
+notes = [
+  "Growing a smart layer bigger than it originally was still has to invent pixels, so very large sizes look soft. It never gets worse than one transform from the original.",
+  "Painting, erasing, filters and partial transforms make it a plain layer.",
+]
+tips = [
+  "Make a layer smart before the first transform, not after: what was lost before can't be brought back.",
+]
+practice = "Make a layer smart, shrink it, then grow it back."
 related = [
   "tool.transform",
   "layers.rasterize",
@@ -173,19 +341,39 @@ keywords = [
   "smart object",
   "non-destructive transform",
 ]
-practice = "Make a layer smart, shrink it, then grow it back."
 
 [[feature]]
 id = "layers.live-copy"
 title = "Live copies"
 area = "layers"
-summary = "A copy of a layer that changes when the layer does."
-where = ["layer:New live copy"]
-how = [
-  "Right-click a layer › New live copy.",
-  "The copy changes whenever the layer it copies does: paint the original and both change.",
-  "Move or transform the copy on its own (a reflection, a repeat).",
+summary = "A live copy is a layer that shows another layer's paint and keeps following it: paint the original and the copy changes too. Give it its own blend mode, opacity, style or mask."
+where = [
+  "layer:New live copy",
 ]
+about = [
+  "A live copy is a second layer that always shows what the original layer shows, updated as you work on the original. It has its own opacity, blend mode, layer style, mask and place in the stack, so the same drawing can appear twice with different looks.",
+  "That's what makes it useful for effects that must follow a drawing: give a live copy of a character a black colour overlay and a blur-like glow style and put it under the character, and you have a shadow or glow that keeps matching as you redraw the character. Krita calls these clone layers.",
+  "The copy sits in the same place as the original. Painting on the copy itself, or moving or transforming its pixels, turns it into a plain, independent copy (undo brings the live copy back).",
+]
+how = [
+  "Right-click the layer you want to copy › New live copy. The copy is added just above it, named after it with (live copy).",
+  "Give the copy its look: a blend mode, a lower opacity, a layer style (a colour overlay, a glow, a shadow), or a mask.",
+  "Move it in the stack, under the original for a shadow or glow, above it for an overlay.",
+  "Paint on the original as usual: the copy follows every change.",
+]
+uses = [
+  "A shadow or glow that follows a character: a live copy below it, with a colour overlay and a soft glow style.",
+  "An outline effect: a live copy with a stroke style.",
+  "Trying different blend modes or colourings of the same drawing side by side.",
+]
+notes = [
+  "The copy stays where the original is. Moving its pixels, painting on it, erasing or filtering it makes it a plain copy.",
+  "An adjustment layer can't be live copied, and a live copy can't be live copied again.",
+]
+tips = [
+  "Use the style's drop shadow distance on the copy when you want it offset from the original.",
+]
+practice = "Make a live copy, move it, then paint on the original."
 related = [
   "layers.smart",
   "layers.basics",
@@ -195,20 +383,36 @@ keywords = [
   "linked copy",
   "instance",
 ]
-practice = "Make a live copy, move it, then paint on the original."
 
 [[feature]]
 id = "layers.rasterize"
 title = "Convert to pixels"
 area = "layers"
-summary = "Makes a text, shape, fill, smart or other layer a plain painted one."
-where = ["layer:Convert to pixels", "layer:Rasterize"]
+summary = "Convert to pixels turns a special layer (text, shape, fill, smart, live copy) into a plain painted layer, so you can paint, erase and filter it like any other."
+where = [
+  "layer:Convert to pixels",
+  "layer:Rasterize",
+]
+about = [
+  "Several kinds of layer are kept as a description rather than as paint: a text layer keeps its words and font, a shape layer its shape, a fill layer its colour or gradient, a smart layer its original pixels, a live copy the layer it follows. That keeps them editable, but some tools need plain pixels.",
+  "Convert to pixels draws the layer as it looks now and makes it a plain layer with that paint. From then on it's like any layer you painted yourself: paint, erase, smudge, filter. What it was (the text, the shape, the link) is gone, except through Undo.",
+  "Many tools do this for you when you use them on a special layer (painting on a text layer, for example). Converting yourself makes it a deliberate step.",
+]
 how = [
-  "Right-click a text, shape, fill, smart or live-copy layer › Convert to pixels.",
-  "It becomes a plain painted layer; you can no longer change it as text or a shape.",
+  "In the Layer tab, right-click a text, shape, fill, smart or live-copy layer.",
+  "Pick Convert to pixels.",
+  "Paint, erase or filter it as a normal layer.",
+]
+uses = [
+  "Hand-touching lettering after setting it as text: distress it, add brush texture.",
+  "Painting on a gradient fill layer to add variation.",
+  "Freezing a live copy once you're happy with it.",
+]
+notes = [
+  "It can't be turned back afterwards: Undo is the only way back to the editable layer.",
 ]
 tips = [
-  "Undo brings back what it was.",
+  "Duplicate the layer first and hide the original: you keep an editable version just in case.",
 ]
 related = [
   "layers.smart",
@@ -225,13 +429,47 @@ keywords = [
 id = "layers.reference"
 title = "Reference layer"
 area = "layers"
-summary = "Fill and paint on other layers inside this layer's lines."
-where = ["layer:Reference"]
-how = [
-  "Right-click your line-art layer › Reference: colour inside its lines.",
-  "On any other layer, the brush and the Fill now stay inside those lines.",
-  "Pick it again to switch it off.",
+summary = "Pick your line art as the reference, and colouring on any other layer stays inside its lines: the Brush can't spill past them, and the Fill fills up to them."
+where = [
+  "layer:Reference",
 ]
+about = [
+  "Colouring usually goes on its own layer under or over the line art, so the lines stay clean and the colour can be changed without touching them. The trouble is that a brush on that colour layer knows nothing about the lines, so every stroke near an edge either stops short or spills over. A reference layer fixes that: you tell Krayumi which layer holds the lines, and from then on the Brush and the Fill on every other layer use those lines as walls.",
+  "When you press the pen down, Krayumi looks at the reference layer at that spot and finds the closed shape you started in, the area the lines go all the way round. The whole stroke is then held inside that shape: you can scribble fast and go right over the edge, and the colour stops at the line. The shape is worked out again for every stroke, so starting a stroke in another area colours that area instead.",
+  "The colour also tucks about 2 pixels under the lines. Line art has soft, anti-aliased edges, and colour that stopped exactly at the line would leave a thin pale halo between the two. Tucking under hides it, as long as the colour layer is under the lines.",
+  "Small gaps in the lines are closed for you, the same way the Fill closes them: a shape that isn't quite closed still holds the colour in. How big a gap counts as small is the Gaps choice in the Fill tool's settings (Small about 2 px, Medium about 5 px, Large about 10 px, or your own size). If the Fill is set to Don't close gaps, the Brush doesn't close them either.",
+  "The Fill tool takes its lines from the reference too: picking a reference sets the Fill's Lines from to it. A fill on the colour layer then fills up to the reference's lines, ignoring what's on other layers, even a layer of colour already painted over everything. In an animation, the fill's colour drawing is held for as long as the line drawing is, and with Carry to next frames (in the Fill's settings) the same shape gets the colour in the following frames too.",
+]
+how = [
+  "Draw your line art on a layer of its own, with closed shapes for the areas you'll colour (the face, the shirt, each sleeve).",
+  "Add a new layer for the colour (Layer tab › New) and drag it under the line-art layer, so the lines stay on top.",
+  "Right-click the line-art layer in the Layer tab and pick Reference: colour inside its lines. The layer shows Reference under its name, so you can see which one it is.",
+  "Click the colour layer so it's the one you paint on, pick the Brush and a colour.",
+  "Start a stroke inside one shape and paint freely. Go over the edges as much as you like: the colour stops at the line. Lift the pen and start in another shape to colour that one.",
+  "To fill a whole area at once, pick the Fill tool and click inside a shape on the colour layer: it fills up to the reference's lines.",
+  "When you're done, right-click the line-art layer and pick Reference: colour inside its lines again to switch it off. Only one layer is the reference at a time: picking another moves it there.",
+]
+uses = [
+  "Flatting: laying down the base colours of a character quickly and cleanly, one shape at a time, before shading.",
+  "Shading and highlights on a layer of their own that never spill outside the area they shade.",
+  "Colouring animation frames, where the Fill carries each colour through the following line drawings.",
+  "Colouring someone else's line art, or a scanned drawing, without touching the lines.",
+]
+notes = [
+  "It works with the Brush only. The Eraser, the Smudge tool and the other tools aren't held inside the lines.",
+  "It does nothing on the reference layer itself: paint on another layer. Painting on the line-art layer works as usual.",
+  "Start the stroke inside a shape. A stroke that starts right on a line isn't held in at all.",
+  "A shape with a gap bigger than the gap setting isn't closed, so the colour runs out into the next area. Close the line, or pick a bigger gap in the Fill's settings.",
+  "Strokes painted inside the lines are plain pixels: they can't be picked up, moved or reshaped as editable strokes can.",
+  "The reference is remembered for the session, not saved with the project.",
+]
+tips = [
+  "Put the colour layer under the lines: the colour tucks under them, so on top it would cover their soft edges.",
+  "A big soft brush is fine here: the edge stays crisp because the lines cut it, not the brush.",
+  "Use a layer per kind of colour (flats, shadows, highlights), all with the same reference.",
+  "Alpha lock and Clip to below keep paint inside what's already painted; the reference keeps it inside the lines. They work well together: flats with the reference, then shading clipped to the flats.",
+]
+practice = "Make your lines the reference and fill an area on another layer."
 related = [
   "tool.fill",
   "colour.colorize",
@@ -240,21 +478,48 @@ related = [
 keywords = [
   "reference layer",
   "colour inside lines",
+  "color inside lines",
   "flats",
+  "flatting",
+  "stay inside",
+  "don't go over",
 ]
-practice = "Make your lines the reference and fill an area on another layer."
 
 [[feature]]
 id = "layers.style"
 title = "Layer style"
 area = "layers"
-summary = "Shadows, glows, outlines, bevels and overlays on a layer, changeable any time."
-where = ["window:Layer style", "layer:Layer style…"]
-how = [
-  "Right-click a layer › Layer style….",
-  "Switch on drop shadow, inner shadow, outer or inner glow, stroke, bevel and emboss, satin, or a colour, gradient or pattern overlay.",
-  "Each has its settings; the canvas shows them live. Done keeps them, and you can change them any time.",
+summary = "Layer styles add effects to a whole layer, such as shadows, glows, outlines, bevels and overlays. They follow the paint as it changes and can be edited any time."
+where = [
+  "window:Layer style",
+  "layer:Layer style…",
 ]
+about = [
+  "A layer style is a set of effects worked out from the shape of what's on a layer: a drop shadow falls where the paint is, an outline goes round its edge, a glow spreads out from it. Because they're worked out from the paint rather than painted in, they follow every change: draw more on the layer and the shadow and outline grow with it.",
+  "The effects are: Drop shadow, Inner shadow, Outer glow, Inner glow, Stroke (an outline), Bevel and emboss, Satin, and Colour, Gradient or Pattern overlay. Each has its own settings (colour, size, distance, angle, softness, opacity, blend mode) and can be switched on and off on its own. They're the same as Photoshop's layer styles and are kept when you save as PSD.",
+  "Styles don't change the layer's pixels. Switch an effect off and it's gone; open the style again to change it.",
+]
+how = [
+  "Right-click a layer › Layer style…. The Layer style window opens beside the canvas.",
+  "Switch on an effect, such as Drop shadow. The canvas shows it at once.",
+  "Change its settings: colour, size, distance and angle, softness, opacity.",
+  "Switch on more effects as you like. Each is listed with its own switch.",
+  "Click Done to keep them. Right-click › Layer style… again any time to change them; the layer shows Style under its name.",
+]
+uses = [
+  "Lettering and logos with outlines, shadows and bevels that stay editable.",
+  "Stickers and cut-outs: a white Stroke round a character.",
+  "Game and UI art: glows, inner shadows, gradient overlays.",
+  "A soft drop shadow to lift a character off the background.",
+]
+notes = [
+  "Effects are worked out from the whole layer, so they treat everything on it as one shape. Put things that need different effects on different layers.",
+  "Converting the layer to pixels bakes the style into the paint.",
+]
+tips = [
+  "Combine with a live copy for effects placed apart from the original layer.",
+]
+practice = "Give a layer a drop shadow."
 related = [
   "layers.basics",
   "layers.fill",
@@ -266,19 +531,42 @@ keywords = [
   "outline",
   "stroke",
 ]
-practice = "Give a layer a drop shadow."
 
 [[feature]]
 id = "layers.fill"
 title = "Fill layers"
 area = "layers"
-summary = "A colour, gradient or pattern over the whole canvas, kept editable."
-where = ["window:Fill layer", "layer:Change the fill…", "layer:New fill layer…"]
-how = [
-  "Right-click a layer › New fill layer….",
-  "Pick a colour, a gradient (its colours, angle, radial or not) or a pattern (dots, stripes, checks, grid).",
-  "It fills the whole canvas and stays editable: right-click › Change the fill…; add a mask to limit it.",
+summary = "A fill layer covers the whole canvas with a colour, a gradient or a pattern, and stays editable: change the colours or the kind of fill any time."
+where = [
+  "window:Fill layer",
+  "layer:Change the fill…",
+  "layer:New fill layer…",
 ]
+about = [
+  "A fill layer is a layer whose content is described rather than painted: a solid colour, a gradient (its colours, its angle, straight or radial) or a pattern (dots, stripes, checks or a grid). It covers the whole canvas and is redrawn whenever you change it, or when the canvas changes size.",
+  "Because it's editable, it's the easy way to make backgrounds and tints you might change later: open it again, pick another colour, and the whole layer updates. Combine it with a mask to limit it to part of the picture, or with a blend mode to tint what's under it.",
+]
+how = [
+  "Right-click a layer › New fill layer…. The Fill layer window opens.",
+  "Pick the kind: Colour, Gradient or Pattern.",
+  "Set it up: pick the colour; or the gradient's colours, angle and whether it's radial; or the pattern and its colours and size.",
+  "Click Done. The fill layer is added and covers the canvas.",
+  "To change it later, right-click it › Change the fill….",
+  "To limit it to part of the picture, add a mask and paint black where it shouldn't show.",
+]
+uses = [
+  "Backgrounds you can recolour in a second: a sky gradient, a flat colour.",
+  "Tinting the whole picture: a colour fill set to Multiply or Soft Light at low opacity.",
+  "Patterns for clothes or props, masked to the area.",
+]
+notes = [
+  "Painting directly on a fill layer turns it into a plain layer. Paint on a mask or another layer instead.",
+  "On an animation it's the same on every frame (a static layer).",
+]
+tips = [
+  "A radial gradient fill set to Multiply makes a quick vignette that darkens the corners.",
+]
+practice = "Add a gradient fill layer under your drawing."
 related = [
   "layers.masks",
   "tool.gradient",
@@ -289,22 +577,40 @@ keywords = [
   "pattern",
   "gradient layer",
 ]
-practice = "Add a gradient fill layer under your drawing."
 
 [[feature]]
 id = "layers.comps"
 title = "Layer comps"
 area = "layers"
-summary = "Save which layers show (and their opacity and blend) to switch back with one click."
-where = ["window:Layer comps", "layer:Layer comps…"]
+summary = "A layer comp remembers which layers show, with their opacity and blend mode, so you can switch the whole picture between versions with one click."
+where = [
+  "window:Layer comps",
+  "layer:Layer comps…",
+]
+about = [
+  "When you're trying versions of a picture (day and night, with or without a background, two colour schemes) you end up switching many layers on and off. A layer comp saves that set-up under a name: for each layer, whether it shows, its opacity and its blend mode. Showing the comp later puts every layer back the way it was saved, in one step that Undo can take back.",
+  "Comps are saved with the project. They only remember how the layers show, not the pixels, positions or group settings: paint you add afterwards shows in every comp.",
+]
 how = [
-  "Right-click a layer › Layer comps….",
-  "New comp remembers which layers show, with their opacity and blend modes.",
-  "Show puts them back like that; Update takes how they are now.",
+  "Set the layers up the way you want the first version: which show, their opacity and blend modes.",
+  "Right-click any layer › Layer comps…. The Layer comps card opens.",
+  "Click New comp and give it a name (for example Day).",
+  "Change the layers for the next version and make another comp (Night).",
+  "Click a comp's Show to switch the picture to it. If you change the layers and want to keep that, click Update on the comp.",
+]
+uses = [
+  "Showing a client or a friend alternative versions without saving copies of the file.",
+  "Lighting versions: the same scene with day, sunset and night layers.",
+  "Exporting several versions: show a comp, export, show the next.",
+]
+notes = [
+  "Layers added after a comp was made aren't in it, so showing the comp doesn't change them.",
+  "A group's own eye and opacity aren't remembered, only the layers'.",
 ]
 tips = [
-  "Good for trying versions: day and night, with and without the background.",
+  "Make a comp called All with every layer showing, as a way back.",
 ]
+practice = "Make two comps with different layers showing, then switch between them."
 related = [
   "layers.basics",
 ]
@@ -313,17 +619,35 @@ keywords = [
   "visibility sets",
   "states",
 ]
-practice = "Make two comps with different layers showing, then switch between them."
 
 [[feature]]
 id = "layers.copy-to-layer"
 title = "Copy to a new layer"
 area = "layers"
-summary = "Copies what's selected onto a layer of its own."
-where = ["key:copy-to-layer"]
+summary = "Ctrl+J copies what's selected (or the whole layer, with nothing selected) onto a new layer of its own, in the same place, ready to move."
+where = [
+  "key:copy-to-layer",
+]
+about = [
+  "Copy to a new layer is a quick way to duplicate part of a picture. It copies what's selected on the layer you're on, puts it on a new layer called Pasted just above, in exactly the same place, and switches to the Transform tool so you can move, scale or turn the copy straight away.",
+  "With nothing selected it copies the whole layer. The original isn't changed.",
+]
 how = [
-  "Select something, then press Ctrl+J.",
-  "What's selected is copied onto a new layer of its own, in the same place.",
+  "Pick the layer with what you want to copy.",
+  "Select the part to copy with a selection tool (or select nothing to copy the whole layer).",
+  "Press Ctrl+J. A new layer called Pasted appears with the copy, and Transform is on.",
+  "Drag the copy where you want it, or scale and turn it, then confirm.",
+]
+uses = [
+  "Repeating something in a picture: a window, a tree, a row of fence posts.",
+  "Trying a change on a copy of part of a drawing while keeping the original underneath.",
+  "Pulling a part of a drawing onto its own layer to move it separately.",
+]
+notes = [
+  "It uses the clipboard: what you had copied before is replaced.",
+]
+tips = [
+  "Ctrl+J then flip the copy horizontally for symmetrical shapes like wings or ears.",
 ]
 related = [
   "sel.clipboard",

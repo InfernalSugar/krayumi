@@ -69,7 +69,16 @@ pub fn score(f: &Feature, q: &str) -> u32 {
     }
     let title = f.title.to_lowercase();
     let keys = f.keywords.join(" ").to_lowercase();
-    let body = format!("{} {} {}", f.summary, f.how.join(" "), f.tips.join(" ")).to_lowercase();
+    let body = format!(
+        "{} {} {} {} {} {}",
+        f.summary,
+        f.about.join(" "),
+        f.how.join(" "),
+        f.uses.join(" "),
+        f.notes.join(" "),
+        f.tips.join(" ")
+    )
+    .to_lowercase();
     let mut total = 0;
     for w in &words {
         let s = if title.starts_with(w.as_str()) {
@@ -565,16 +574,24 @@ fn card_height(
     hgt += f.lay_out(&x.summary, &summary_style(f), Some(w)).height + 10.0 + SUMMARY_GAP + 10.0;
     let chips = crate::shell::help::where_chips(&x.at, keys);
     hgt += 20.0 + chip_rows(f, &chips, w) * 40.0 + 10.0;
+    if !x.about.is_empty() {
+        hgt += 20.0;
+        for p in &x.about {
+            hgt += f.lay_out(p, &body, Some(w)).height + 10.0;
+        }
+    }
     if !x.how.is_empty() {
         hgt += 20.0;
         for step in &x.how {
             hgt += f.lay_out(step, &body, Some(w - 34.0)).height + 10.0;
         }
     }
-    if !x.tips.is_empty() {
-        hgt += 20.0;
-        for tip in &x.tips {
-            hgt += f.lay_out(tip, &body, Some(w - 22.0)).height + 10.0;
+    for list in [&x.uses, &x.notes, &x.tips] {
+        if !list.is_empty() {
+            hgt += 20.0;
+            for b in list {
+                hgt += f.lay_out(b, &body, Some(w - 22.0)).height + 10.0;
+            }
         }
     }
     if x.how.is_empty() {
@@ -734,8 +751,14 @@ fn card(
         f.put_text(&l, cx + 12.0, cy + (32.0 - l.height) / 2.0);
         cx += cw + 8.0;
     }
+    if !x.about.is_empty() {
+        section(f, "HOW IT WORKS");
+        for p in &x.about {
+            para(f, p, w, 0.0, &body);
+        }
+    }
     if !x.how.is_empty() {
-        section(f, "HOW");
+        section(f, "HOW TO USE IT");
         for (i, step) in x.how.iter().enumerate() {
             let hgt = f.lay_out(step, &body, Some(w - 34.0)).height;
             let r = f.alloc(w, hgt);
@@ -754,13 +777,20 @@ fn card(
             f.put_text(&l, r.x + 34.0, r.y);
         }
     }
-    if !x.tips.is_empty() {
-        section(f, "TIPS");
-        for tip in &x.tips {
-            let hgt = f.lay_out(tip, &body, Some(w - 22.0)).height;
+    for (head, list) in [
+        ("GOOD FOR", &x.uses),
+        ("GOOD TO KNOW", &x.notes),
+        ("TIPS", &x.tips),
+    ] {
+        if list.is_empty() {
+            continue;
+        }
+        section(f, head);
+        for b in list {
+            let hgt = f.lay_out(b, &body, Some(w - 22.0)).height;
             let r = f.alloc(w, hgt);
             f.put(Quad::rect(r.x + 4.0, r.y + 8.0, 6.0, 6.0, t.ink).radius(3.0));
-            let l = f.lay_out(tip, &body, Some(w - 22.0));
+            let l = f.lay_out(b, &body, Some(w - 22.0));
             f.put_text(&l, r.x + 22.0, r.y);
         }
     }

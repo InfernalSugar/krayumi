@@ -5,12 +5,27 @@
 id = "file.new"
 title = "New project"
 area = "files"
-summary = "A new project: its size, frames a second and colours."
-where = ["file:New…", "key:new", "window:New project"]
+summary = "Start a new project: pick its size, frames a second, colour space and colour depth."
+where = [
+  "file:New…",
+  "key:new",
+  "window:New project",
+]
+about = [
+  "A project is one file holding your drawing or animation with its layers, frames, palettes and settings. New… asks how big the canvas is (pick a size, or Custom for any width and height), its frame rate for animation, its colour space (sRGB, or Display P3 for wider colours) and its colour depth (8 bits a channel, or 16 for the smoothest gradients).",
+]
 how = [
-  "File › New… (Ctrl+N).",
-  "Pick a size, or Custom for any width, height and frame rate.",
-  "Choose Display P3 for wider colours and 16 bits a channel for the smoothest gradients.",
+  "Open File › New…, or press Ctrl+N.",
+  "Pick a size, or Custom to type the width, height and frame rate.",
+  "Choose Display P3 and 16 bits a channel if you need them.",
+  "Create the project.",
+]
+uses = []
+notes = [
+  "16 bits a channel uses twice the memory: keep 8 unless gradients show bands.",
+]
+tips = [
+  "Most work is fine in sRGB at 8 bits.",
 ]
 related = [
   "file.open",
@@ -26,12 +41,26 @@ keywords = [
 id = "file.open"
 title = "Open"
 area = "files"
-summary = "Opens a Krayumi project, or a Photoshop, Krita or Procreate file."
-where = ["file:Open…", "key:open"]
-how = [
-  "File › Open… (Ctrl+O), or a recent project under it.",
-  "Opens Krayumi projects (.ppstudio), Photoshop (.psd), Krita (.kra) and Procreate (.procreate) files, layers kept.",
+summary = "Open a Krayumi project, or a Photoshop, Krita or Procreate file with its layers."
+where = [
+  "file:Open…",
+  "key:open",
 ]
+about = [
+  "Open… reads Krayumi projects (.ppstudio) and other apps' files: Photoshop (.psd), Krita (.kra) and Procreate (.procreate), keeping their layers, blend modes, masks and as much else as Krayumi has an equivalent for. Recent projects are listed under Open and on the start page.",
+]
+how = [
+  "Open File › Open…, or press Ctrl+O.",
+  "Pick the file.",
+  "Or open File › Open › a recent project.",
+]
+uses = [
+  "Continuing work started in Photoshop, Krita or Procreate.",
+]
+notes = [
+  "A project holds 32 layers at most; files with more are opened with the first 32, and you're told.",
+]
+tips = []
 related = [
   "file.save",
   "file.import",
@@ -47,14 +76,24 @@ keywords = [
 id = "file.save"
 title = "Save and Save as"
 area = "files"
-summary = "Saves the project, or a copy under another name."
-where = ["file:Save", "file:Save as…", "key:save", "key:save-as"]
-how = [
-  "File › Save (Ctrl+S) keeps the project; the first time it asks where.",
-  "Save as… (Ctrl+Shift+S) keeps a copy under another name.",
+summary = "Save keeps the project; Save as keeps a copy under another name."
+where = [
+  "file:Save",
+  "file:Save as…",
+  "key:save",
+  "key:save-as",
 ]
+about = [
+  "Ctrl+S saves the project to its file; the first time, it asks where. Save as… saves a copy under another name and works on that from then on. Unsaved work is also kept in a recovery copy every so often (Settings › Files sets how often), so a crash loses little, and each save keeps an earlier version (see Versions).",
+]
+how = [
+  "Press Ctrl+S, or File › Save. The first time, pick where.",
+  "To keep a copy under another name, press Ctrl+Shift+S, or File › Save as….",
+]
+uses = []
+notes = []
 tips = [
-  "Unsaved work is kept in a recovery copy, so a crash loses nothing.",
+  "Save often: Ctrl+S after each session or big change.",
 ]
 related = [
   "file.versions",
@@ -69,13 +108,24 @@ keywords = [
 id = "file.versions"
 title = "Versions"
 area = "files"
-summary = "Earlier saves of this project, to look at or go back to."
-where = ["file:Versions…", "window:Versions"]
-how = [
-  "File › Versions… lists the earlier saves of this project, newest first.",
-  "Open one to look at it or go back to it (as unsaved changes).",
-  "Settings › Files sets how many are kept (20 unless you change it).",
+summary = "Versions lists earlier saves of the project, to look at or go back to."
+where = [
+  "file:Versions…",
+  "window:Versions",
 ]
+about = [
+  "Each time you save, Krayumi keeps the version before, so you can go back to how the project was. Versions… lists them, newest first, with their time. Opening one shows it as unsaved changes to your project, so you can keep it by saving or close it to leave your current version as it was. Settings › Files sets how many are kept (20 unless you change it).",
+]
+how = [
+  "Open File › Versions….",
+  "Pick a version to look at or go back to.",
+  "Save to keep it, or close it to leave the project as it was.",
+]
+uses = [
+  "Recovering from a change you regret after saving.",
+]
+notes = []
+tips = []
 related = [
   "file.save",
 ]
@@ -90,11 +140,24 @@ keywords = [
 id = "file.import"
 title = "Import a picture"
 area = "files"
-summary = "A picture as a new layer, ready to move and scale."
-where = ["file:Import…", "key:import"]
+summary = "Bring a picture into the project on a new layer of its own, ready to move and scale."
+where = [
+  "file:Import…",
+  "key:import",
+]
+about = [
+  "Import… takes a PNG, JPEG or WebP and puts it on a new layer, with Transform on so you can place and size it at once. You can also drop a picture file on the canvas. Pictures in Display P3 are converted to the project's space.",
+]
 how = [
-  "File › Import… (Ctrl+I), or drop a picture on the canvas.",
-  "A PNG, JPEG or WebP comes in on a new layer, ready to move and scale with Transform.",
+  "Open File › Import…, or press Ctrl+I, and pick a picture. Or drop a picture on the canvas.",
+  "Drag, scale and turn it into place, then press Enter.",
+]
+uses = [
+  "Bringing in sketches, photos and textures to work over.",
+]
+notes = []
+tips = [
+  "Make it a smart layer before resizing it many times.",
 ]
 related = [
   "file.linked",
@@ -110,12 +173,22 @@ keywords = [
 id = "file.linked"
 title = "Place linked picture"
 area = "files"
-summary = "A picture that's read again whenever its file changes."
-where = ["file:Place linked picture…"]
-how = [
-  "File › Place linked picture….",
-  "The picture comes in on a layer that's read again whenever its file changes: a background you're still painting elsewhere.",
+summary = "Place a picture that's read again whenever its file changes: for a background you're still painting in another app."
+where = [
+  "file:Place linked picture…",
 ]
+about = [
+  "A linked picture stays connected to its file. If the file changes (you save a new version in another app), Krayumi reads it again within a couple of seconds and the layer updates. The project keeps a link to the file rather than a copy.",
+]
+how = [
+  "Open File › Place linked picture… and pick the file.",
+  "Edit the file in another app and save: the layer updates by itself.",
+]
+uses = [
+  "Backgrounds or textures painted in another app while you animate in Krayumi.",
+]
+notes = []
+tips = []
 related = [
   "file.import",
 ]
@@ -129,12 +202,26 @@ keywords = [
 id = "file.sequence"
 title = "Image sequence and video frames"
 area = "files"
-summary = "Brings in numbered pictures or a video's frames as frames."
-where = ["file:Image sequence…", "file:Video frames…"]
-how = [
-  "File › Image sequence… brings in numbered pictures as frames.",
-  "File › Video frames… brings in a video's frames (it needs FFmpeg) to trace over (rotoscope).",
+summary = "Bring in numbered pictures, or a video's frames, as frames of the animation."
+where = [
+  "file:Image sequence…",
+  "file:Video frames…",
 ]
+about = [
+  "Image sequence… brings in a set of numbered pictures (frame001.png, frame002.png…) as one frame each on a new layer. Video frames… reads a video's frames the same way, for tracing over live action (rotoscoping) or using a reference video. Videos need FFmpeg installed.",
+]
+how = [
+  "Open File › Image sequence… and pick the pictures, or File › Video frames… and pick a video.",
+  "The frames come in on a new layer, one per frame.",
+]
+uses = [
+  "Rotoscoping: tracing over filmed movement.",
+  "Bringing in animation made in another app.",
+]
+notes = [
+  "Video frames needs FFmpeg on your computer.",
+]
+tips = []
 related = [
   "anim.timeline",
 ]
@@ -149,14 +236,33 @@ keywords = [
 id = "file.export"
 title = "Export"
 area = "files"
-summary = "PNG, JPEG, WebP, TIFF, PDF, PSD, GIF and video; for screen or print."
-where = ["file:Export…", "window:Export"]
-how = [
-  "Press Export at the top right (or Ctrl+E).",
-  "Pick a format: PNG, JPEG, WebP, TIFF, PDF or PSD for pictures; GIF, APNG, MP4, WebM or ProRes for animation (the videos need FFmpeg).",
-  "Choose what: this frame, the cut, the loop, the scene or everything; which layers or stages show; the size and frame rate.",
-  "For print gives CMYK TIFF or PDF for a printer.",
+summary = "Export pictures and videos: PNG, JPEG, WebP, TIFF, PDF and PSD for pictures, GIF, APNG, MP4, WebM and ProRes for animation, for screen or for print."
+where = [
+  "file:Export…",
+  "window:Export",
 ]
+about = [
+  "Export makes files to share or print, without changing the project. For pictures: PNG (lossless, with transparency), JPEG and WebP (smaller files), TIFF, PDF, and PSD (with layers, for Photoshop and other apps). For animation: GIF, APNG, MP4, WebM and ProRes; the video formats need FFmpeg.",
+  "You choose what to export: this frame, the cut, the loop, the scene or everything; which layers or stages show; the size and the frame rate. For print makes a CMYK TIFF or PDF for printing. Every export is labelled with the project's colour space so it shows correctly elsewhere.",
+]
+how = [
+  "Press Export at the top right, or Ctrl+E.",
+  "Pick the format.",
+  "Choose what to export: this frame, the cut, the loop, the scene or everything.",
+  "Pick the layers or stages, the size and the frame rate.",
+  "Export and choose where to save.",
+]
+uses = [
+  "PNG for sharing art online with sharp detail.",
+  "MP4 for animation on social media.",
+  "PSD for handing files to others.",
+  "For print for printing shops.",
+]
+notes = [
+  "MP4, WebM and ProRes need FFmpeg on your computer.",
+]
+tips = []
+practice = "Export this frame as a PNG."
 related = [
   "file.film",
   "file.save",
@@ -169,18 +275,31 @@ keywords = [
   "video",
   "print",
 ]
-practice = "Export this frame as a PNG."
 
 [[feature]]
 id = "file.film"
 title = "A film of the drawing"
 area = "files"
-summary = "A video of the drawing being made, from the timelapse."
-where = ["file:Film of the drawing…", "window:A film of the drawing"]
-how = [
-  "File › Film of the drawing…: a video of the drawing being made, from the timelapse.",
-  "Choose As drawn or Drawn live, and full or half size; it's made in the background.",
+summary = "Make a video of the drawing being made, from its timelapse."
+where = [
+  "file:Film of the drawing…",
+  "window:A film of the drawing",
 ]
+about = [
+  "A film of the drawing turns the timelapse into a video file. Choose As drawn or Drawn live for how the drawing appears, and full or half size for the video's size. It's made in the background, so you can keep working.",
+]
+how = [
+  "Open File › Film of the drawing….",
+  "Choose As drawn or Drawn live, and full or half size.",
+  "Make it, and pick where to save.",
+]
+uses = [
+  "Process videos for sharing.",
+]
+notes = [
+  "It needs a recorded timelapse.",
+]
+tips = []
 related = [
   "timelapse",
   "file.export",
@@ -195,13 +314,25 @@ keywords = [
 id = "file.actions"
 title = "Actions"
 area = "files"
-summary = "Record steps once and play them again on any project."
-where = ["file:Actions…", "window:Actions"]
-how = [
-  "File › Actions…: Record, then apply filters and adjustments as usual.",
-  "Stop keeps them as a named action.",
-  "Play it on any layer (one undo step), or on every drawing through the cut.",
+summary = "Record a series of filters and adjustments once, then play them again on any layer or project."
+where = [
+  "file:Actions…",
+  "window:Actions",
 ]
+about = [
+  "An action is a recorded list of steps. Record, apply the filters and adjustments you want as usual, then Stop and name it. Playing the action applies the same steps to the layer you're on as one undo step, or to every drawing through the cut for animation.",
+]
+how = [
+  "Open File › Actions… and press Record.",
+  "Apply filters and adjustments as usual.",
+  "Press Stop and name the action.",
+  "Later, pick it and Play it on a layer, or on every drawing through the cut.",
+]
+uses = [
+  "A colour grade or finishing pass applied the same way to many pictures or frames.",
+]
+notes = []
+tips = []
 related = [
   "colour.adjustments",
 ]
@@ -216,12 +347,22 @@ keywords = [
 id = "file.project-settings"
 title = "Project settings"
 area = "files"
-summary = "Frames a second, colour depth and the project's other settings."
-where = ["file:Project settings…", "window:Project settings"]
-how = [
-  "File › Project settings…: the frame rate and the project's other settings.",
-  "Colour depth (8 or 16 bits a channel) is set here too.",
+summary = "Project settings: frames a second, colour depth and the project's other settings."
+where = [
+  "file:Project settings…",
+  "window:Project settings",
 ]
+about = [
+  "Project settings holds what belongs to this project: the frame rate (frames a second) for animation, the colour depth (8 or 16 bits a channel), and its other settings.",
+]
+how = [
+  "Open File › Project settings….",
+  "Change the frame rate or colour depth.",
+  "Close to keep the changes.",
+]
+uses = []
+notes = []
+tips = []
 related = [
   "file.new",
   "canvas.size",
@@ -236,11 +377,21 @@ keywords = [
 id = "file.quit"
 title = "Quit"
 area = "files"
-summary = "Closes Krayumi (it asks to save first)."
-where = ["file:Quit", "key:quit"]
-how = [
-  "File › Quit (Ctrl+Q). If anything's unsaved it asks first (or keeps a recovery copy, as Settings says).",
+summary = "Quit closes Krayumi, asking to save unsaved work first."
+where = [
+  "file:Quit",
+  "key:quit",
 ]
+about = [
+  "Quit closes the app. If anything is unsaved, it asks whether to save first, or keeps a recovery copy, as Settings says.",
+]
+how = [
+  "Open File › Quit, or press Ctrl+Q.",
+  "Save if it asks.",
+]
+uses = []
+notes = []
+tips = []
 related = [
   "file.save",
 ]
@@ -253,12 +404,29 @@ keywords = [
 id = "file.bug"
 title = "Report a bug"
 area = "files"
-summary = "Sends what went wrong, with what you choose to include."
-where = ["window:Bug report"]
+summary = "Report a bug: describe what went wrong, and it's sent to the team as an issue they follow up."
+where = [
+  "window:Bug report",
+]
+about = [
+  "The bug button sends a short report: what went wrong, how to make it happen again if you know, and, if you choose, the app's details (version and system). It becomes an issue the team tracks, and you get a link to follow it.",
+]
 how = [
   "Press the bug at the top right.",
-  "Say in a few words what went wrong, and how to make it happen again if you know.",
-  "Include the app's details if you like (the version, the system), then Send report: it becomes an issue the team follows, with a link for you.",
+  "Say in a few words what went wrong and how to make it happen.",
+  "Choose whether to include the app's details.",
+  "Press Send report.",
+]
+uses = []
+notes = []
+tips = [
+  "Steps to make it happen again help the most.",
+]
+show = "bug/button"
+way = [
+  "Top right",
+  "The bug button",
+  "Send report",
 ]
 related = [
   "start.about",
@@ -269,5 +437,3 @@ keywords = [
   "problem",
   "feedback",
 ]
-way = ["Top right", "The bug button", "Send report"]
-show = "bug/button"

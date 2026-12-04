@@ -49,9 +49,18 @@ pub struct Feature {
     /// where it is: keys of what the app offers ([`offered`]), resolved for the card
     #[serde(default, rename = "where")]
     pub at: Vec<String>,
+    /// how it works: what it does under the hood, in paragraphs (the card's "How it works")
+    #[serde(default)]
+    pub about: Vec<String>,
     /// how to use it, step by step
     #[serde(default)]
     pub how: Vec<String>,
+    /// what it's good for: uses, as bullets ("Good for")
+    #[serde(default)]
+    pub uses: Vec<String>,
+    /// limits and things that surprise: as bullets ("Good to know")
+    #[serde(default)]
+    pub notes: Vec<String>,
     #[serde(default)]
     pub tips: Vec<String>,
     /// its live preview's script
