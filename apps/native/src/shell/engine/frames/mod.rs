@@ -343,6 +343,11 @@ impl Frames {
         }
     }
 
+    /// [`Self::mark`], for the engine's other parts (a linked picture read again).
+    pub(crate) fn mark_changed(&mut self, drawing: u32) {
+        self.mark(drawing);
+    }
+
     /// A drawing changed: its thumbnail and onion skin are made again.
     fn mark(&mut self, drawing: u32) {
         self.stale.insert(drawing);
@@ -549,8 +554,9 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
             .remove(&pl.id)
             .or_else(|| e.frames.graveyard.remove(&pl.id))
             .unwrap_or_else(|| {
-                // (a fill layer or a live copy is one drawing all cut long)
-                let still = !pl.props.fill.is_empty() || pl.props.copy_of != 0;
+                // (a fill layer, a live copy or a linked picture is one drawing all cut long)
+                let still =
+                    !pl.props.fill.is_empty() || pl.props.copy_of != 0 || !pl.props.link.is_empty();
                 Track::new(pl.id, if still { 'S' } else { 'C' })
             });
         t.opacity = pl.props.opacity;
@@ -572,6 +578,7 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
             fill: !pl.props.fill.is_empty(),
             smart: pl.props.smart.is_some(),
             live_copy: pl.props.copy_of != 0,
+            linked: !pl.props.link.is_empty(),
         });
         tracks.push(t);
     }

@@ -118,6 +118,8 @@ pub struct Layer {
     pub smart: bool,
     /// a live copy of another layer
     pub live_copy: bool,
+    /// a picture linked to its file (read again when the file changes)
+    pub linked: bool,
 }
 
 impl Default for Layer {
@@ -140,6 +142,7 @@ impl Default for Layer {
             fill: false,
             smart: false,
             live_copy: false,
+            linked: false,
         }
     }
 }

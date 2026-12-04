@@ -32,6 +32,7 @@ pub mod ink;
 mod ink_tests;
 pub mod lines;
 pub mod lines_geom;
+pub mod link;
 pub mod lipsync;
 pub mod motion;
 pub mod quickshape;
@@ -231,6 +232,8 @@ pub struct Engine {
     pub sound: sound::Sounds,
     /// drawing together ([`together`]): nothing runs until Host or Join
     pub together: together::Together,
+    /// linked pictures being read, and when their files were last looked at
+    pub links: link::Links,
     lifts: u64,
     /// Clone, aligned: the first stroke's offset (source − brush), kept for later strokes
     pub clone_kept: Option<(f32, f32)>,
@@ -371,6 +374,7 @@ impl Engine {
             exporter: export::Exporter::default(),
             sound: sound::Sounds::default(),
             together: together::Together::default(),
+            links: Default::default(),
             stab: Default::default(),
             painted_ms: None,
             tex_ids: Default::default(),
@@ -746,6 +750,7 @@ impl Engine {
         layer_style_tick(self, s);
         fill::tick(self, s);
         tools::refine_tick(self, s);
+        let linked = link::tick(self, s, now);
         if let Some(c) = self.painted_colour.take() {
             remember_colour(s, c);
         }
@@ -758,7 +763,7 @@ impl Engine {
         let n = sound::tick(self, s, now);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         frames::history::record(self, s, false);
-        p | f | x | n | t | a | carrying | grabbed | held | coloured
+        p | f | x | n | t | a | carrying | grabbed | held | coloured | linked
     }
 
     /// When [`Engine::tick`] next has something to do (the shell sleeps until then).
@@ -770,6 +775,8 @@ impl Engine {
             import::next_tick_at(self),
             film::next_tick_at(self),
             timelapse::next_tick_at(self),
+            // (a linked picture being read; the files looked at every couple of seconds)
+            Some(std::time::Instant::now() + std::time::Duration::from_secs(2)),
             crate::shell::player_ui::next_tick_at(s),
             self.tools.carry.as_ref().map(|_| std::time::Instant::now()),
             s.tooling.dropped.map(|d| d.until),

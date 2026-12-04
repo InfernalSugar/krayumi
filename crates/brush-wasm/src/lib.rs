@@ -1860,6 +1860,7 @@ fn layer_props(
         fill: String::new(),
         smart: None,
         copy_of: 0,
+        link: String::new(),
     }
 }
 

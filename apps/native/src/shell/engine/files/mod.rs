@@ -173,6 +173,8 @@ enum Asking {
     Open,
     SaveAs(Option<Then>),
     Import,
+    /// a picture to place linked to its file
+    Link,
     /// a model sheet whose flat colours make a palette
     PalettePicture,
     Reference,
@@ -775,6 +777,23 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 e.files.dialog = Some((Asking::PalettePicture, a));
             }
         }
+        super::link::PLACE => {
+            s.project.note.clear();
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "Place a picture linked to its file".into(),
+                    save: false,
+                    name: None,
+                    filters: vec![(
+                        "Pictures".into(),
+                        ["*.png", "*.jpg", "*.jpeg", "*.webp"]
+                            .map(String::from)
+                            .to_vec(),
+                    )],
+                });
+                e.files.dialog = Some((Asking::Link, a));
+            }
+        }
         IMPORT => {
             s.project.note.clear();
             if e.files.dialog.is_none() && !s.home.shown {
@@ -1303,6 +1322,7 @@ pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Ve
             fill: None,
             smart: None,
             copy_of: None,
+            link: None,
         });
     }
     p.manifest.groups = r
@@ -1849,6 +1869,7 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 let (w, h) = (e.painter.width(), e.painter.height());
                 e.files.importing = Some(listing::Pending::start(move || read_picture(&p, w, h)));
             }
+            (Asking::Link, Some(p)) => super::link::place(e, p),
             (Asking::Sound, Some(p)) => add_sound_file(e, s, &p),
             (Asking::Sequence, Some(p)) => super::import::import_sequence(e, s, &p),
             (Asking::Film, Some(p)) => super::film::start(e, s, p),

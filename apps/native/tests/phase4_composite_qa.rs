@@ -299,6 +299,7 @@ fn write_project(path: &Path, ls: &[L]) {
             fill: None,
             smart: None,
             copy_of: None,
+            link: None,
         });
         let mut track = Vec::new();
         for (f, px) in l.frames.iter().enumerate() {
