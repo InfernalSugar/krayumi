@@ -241,6 +241,13 @@ project (copied from an older file) and widens them.
 - Its drawing holds the shape's pixels as usual, so a reader that doesn't know shape
   layers shows it as a plain layer. A shape layer is static: one drawing all cut long.
 
+## Artboards
+
+- `extra.artboards` (optional): several pictures in one project, each a named part of the
+  canvas: `[{ "name", "x", "y", "w", "h" }]` (px; at most 32). They're the app's own
+  notes over the one canvas: the drawing is the same for every reader, and a reader
+  that doesn't know them ignores them.
+
 ## Line layers
 
 - A layer with `"lines": true` is a **line (vector) layer**: the app keeps every stroke

@@ -13,6 +13,7 @@
 
 pub mod actions;
 pub mod adjust;
+pub mod artboards;
 pub mod brushes;
 pub mod canvas_size;
 pub mod colorize;

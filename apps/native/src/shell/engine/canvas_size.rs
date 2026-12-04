@@ -346,6 +346,21 @@ pub fn apply(e: &mut Engine, s: &mut State, p: &Plan) -> Result<(), String> {
             e.painter.join_last_edits();
         }
     }
+    // shape layers are drawn again where their pixels went (the same step)
+    let shapes: Vec<(u32, super::shapes::ShapeSpec)> = e
+        .painter
+        .layers()
+        .iter()
+        .filter_map(|l| Some((l.id, super::shapes::ShapeSpec::parse(&l.props.shape)?)))
+        .collect();
+    for (id, sh) in shapes {
+        let moved = super::shapes::moved(&sh, p);
+        if super::shapes::redraw(e, id, &moved) {
+            e.painter.join_last_edits();
+        }
+    }
+    // the artboards stay on the drawing
+    s.artboards = super::artboards::moved(&s.artboards, p);
     s.tooling.selection = None;
     // (the last stroke's end isn't where it was: no Shift+click line from it, as in the
     // current app)

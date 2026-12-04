@@ -6,6 +6,7 @@
 
 pub mod actions_ui;
 pub mod adjust_ui;
+pub mod artboards_ui;
 pub mod brushes_ui;
 pub mod bug_ui;
 pub mod canvas;
@@ -196,6 +197,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     actions_ui::build(f, r.canvas, s);
     motion_ui::build(f, r.canvas, s);
     comps_ui::build(f, r.canvas, s);
+    artboards_ui::build(f, r.canvas, s);
     colorize_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
     if r.panel.w > 0.0 {

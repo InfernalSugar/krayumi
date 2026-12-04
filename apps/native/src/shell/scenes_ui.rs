@@ -499,7 +499,7 @@ pub fn overlay(f: &mut Frame, card: Rect, inner: Rect, s: &State) {
 }
 
 /// A line in screen space (dashed: 6 on, 5 off), as small squares where it's slanted.
-fn line(
+pub(crate) fn line(
     f: &mut Frame,
     a: (f32, f32),
     b: (f32, f32),

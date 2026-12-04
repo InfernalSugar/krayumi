@@ -279,6 +279,9 @@ pub struct State {
     pub comps: Vec<crate::shell::engine::comps::Comp>,
     pub comp_on: Option<usize>,
     pub comps_ui: bool,
+    /// artboards (`engine::artboards`), and their card open
+    pub artboards: Vec<crate::shell::engine::artboards::Artboard>,
+    pub artboards_ui: bool,
     /// guide sets kept with the project (`engine::guide_sets`)
     pub guide_sets: Vec<crate::shell::engine::guide_sets::GuideSet>,
     /// selections kept with the project (`engine::saved_sel`)
@@ -537,6 +540,8 @@ impl State {
             comps_ui: false,
             selections: Vec::new(),
             guide_sets: Vec::new(),
+            artboards: Vec::new(),
+            artboards_ui: false,
             actions_rec: None,
             actions_ui: false,
             motion_ease: "inout".into(),
