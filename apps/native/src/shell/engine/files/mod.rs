@@ -826,7 +826,11 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                     name: None,
                     filters: vec![(
                         "3D models".into(),
-                        ["*.obj", "*.glb", "*.gltf"].map(String::from).to_vec(),
+                        [
+                            "*.obj", "*.glb", "*.gltf", "*.usdz", "*.usda", "*.usdc", "*.usd",
+                        ]
+                        .map(String::from)
+                        .to_vec(),
                     )],
                 });
                 e.files.dialog = Some((Asking::Model, a));

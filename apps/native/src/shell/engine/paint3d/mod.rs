@@ -1,4 +1,4 @@
-//! 3D painting (Procreate's): a model (OBJ, glTF, GLB) whose texture is the canvas. The 3D
+//! 3D painting (Procreate's): a model (OBJ, glTF, GLB, USDZ) whose texture is the canvas. The 3D
 //! view (canvas menu → 3D model…) shows it with the drawing on it, turned and lit as
 //! asked; the pen on the model paints the canvas where the model shows it, with the
 //! brush and tools as usual (so layers, undo and exports are the drawing's). The model is
@@ -7,6 +7,7 @@
 
 pub mod mesh;
 pub mod raster;
+pub mod usd;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -116,6 +117,13 @@ pub struct Paint3d {
     pub last: Option<(f32, f32)>,
     /// a drag turning it: where the pointer was
     pub drag: Option<(f32, f32)>,
+    /// the stroke being painted, for the view to show before the painter has it: canvas
+    /// points and pressure (NaN pressure: the stroke starts again there, over a seam)
+    pub live: Vec<(f32, f32, f32)>,
+    /// it erases
+    pub live_erase: bool,
+    /// counts the strokes painted with the view open (each starts its stamps afresh)
+    pub live_stroke: u64,
 }
 
 /// The engine's side: the model read, and the canvas made small for the texture.
@@ -125,6 +133,11 @@ pub struct Cache {
     texture: Option<(u64, u32, u32, Vec<u8>)>,
     texture_from: Option<(u64, u32, (u32, u32))>,
     texture_at: Option<Instant>,
+    /// the texture with the stroke being painted stamped on, and how many of its points are
+    live: Option<(u32, u32, Vec<u8>)>,
+    live_done: usize,
+    live_stroke: u64,
+    live_at: Option<Instant>,
 }
 
 impl std::fmt::Debug for Cache {
@@ -174,6 +187,10 @@ pub fn tick(e: &mut Engine, s: &mut State) {
             let stamp = e.paint3d.texture.as_ref().map_or(1, |t| t.0 + 1);
             e.paint3d.texture = Some((stamp, tw, th, px));
         }
+        // (the painter has the stroke now: its quick stamps go)
+        e.paint3d.live = None;
+        e.paint3d.live_done = 0;
+        s.paint3d.live.clear();
         e.paint3d.texture_from = Some(from);
         e.paint3d.texture_at = Some(Instant::now());
     }
@@ -199,6 +216,151 @@ pub fn tick(e: &mut Engine, s: &mut State) {
         uv: Arc::new(d.uv),
         from: want,
     });
+}
+
+/// How often the view shows the stroke being painted.
+const LIVE_EVERY: Duration = Duration::from_millis(33);
+
+/// While a stroke is painted: its points so far stamped on a copy of the texture (round
+/// dabs of the brush's size and colour, near enough), and the view drawn with it. The
+/// painter's own pixels take over when the stroke ends ([`tick`]).
+pub fn tick_live(e: &mut Engine, s: &mut State) {
+    let p = &s.paint3d;
+    if !p.open || p.source.is_none() || p.live.len() <= e.paint3d.live_done || p.size.0 < 8 {
+        return;
+    }
+    if e.paint3d.live_at.is_some_and(|t| t.elapsed() < LIVE_EVERY) {
+        return;
+    }
+    let (Some((_, m)), Some((_, tw, th, base))) = (&e.paint3d.mesh, &e.paint3d.texture) else {
+        return;
+    };
+    let (tw, th) = (*tw, *th);
+    // (a new stroke: stamped afresh on the texture)
+    if e.paint3d.live_stroke != s.paint3d.live_stroke {
+        e.paint3d.live = None;
+        e.paint3d.live_done = 0;
+        e.paint3d.live_stroke = s.paint3d.live_stroke;
+    }
+    let live = e.paint3d.live.get_or_insert_with(|| (tw, th, base.clone()));
+    if (live.0, live.1) != (tw, th) {
+        *live = (tw, th, base.clone());
+        e.paint3d.live_done = 0;
+    }
+    let (kx, ky) = (
+        tw as f32 / s.view.doc_w.max(1) as f32,
+        th as f32 / s.view.doc_h.max(1) as f32,
+    );
+    let radius = (s.brush_px() / 2.0 * kx).max(0.75);
+    let colour = [s.colour[0], s.colour[1], s.colour[2]];
+    let from = e.paint3d.live_done.saturating_sub(1);
+    for w in s.paint3d.live[from..].windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if b.2.is_nan() {
+            continue;
+        }
+        let a = if a.2.is_nan() { b } else { a };
+        let (ax, ay, bx, by) = (a.0 * kx, a.1 * ky, b.0 * kx, b.1 * ky);
+        let r = radius * (0.35 + 0.65 * b.2.clamp(0.0, 1.0));
+        let n = ((bx - ax).hypot(by - ay) / (r * 0.4).max(0.5))
+            .ceil()
+            .max(1.0) as usize;
+        for i in 0..=n {
+            let t = i as f32 / n as f32;
+            stamp(
+                live,
+                (ax + (bx - ax) * t, ay + (by - ay) * t),
+                r,
+                colour,
+                s.paint3d.live_erase,
+            );
+        }
+    }
+    if s.paint3d.live.len() == 1 {
+        let a = s.paint3d.live[0];
+        stamp(
+            live,
+            (a.0 * kx, a.1 * ky),
+            radius,
+            colour,
+            s.paint3d.live_erase,
+        );
+    }
+    e.paint3d.live_done = s.paint3d.live.len();
+    e.paint3d.live_at = Some(Instant::now());
+    let tex = raster::Texture {
+        w: tw,
+        h: th,
+        rgba: &live.2,
+    };
+    let p = &mut s.paint3d;
+    let d = raster::draw(m, &tex, &p.cam, p.size.0, p.size.1);
+    let stamp_no = p.shown.as_ref().map_or(1, |sh| sh.stamp + 1);
+    p.shown = Some(Shown {
+        stamp: stamp_no,
+        w: d.w,
+        h: d.h,
+        rgba: Arc::new(d.rgba),
+        uv: Arc::new(d.uv),
+        // (never what a finished texture is drawn from: drawn again when the stroke ends)
+        from: (u64::MAX, cam_key(&p.cam), p.size),
+    });
+}
+
+/// A round dab (soft at its edge) of `colour` at `c` (texture px), repeating over the
+/// edges as the texture does; erasing takes the paint away.
+fn stamp(t: &mut (u32, u32, Vec<u8>), c: (f32, f32), r: f32, colour: [f32; 3], erase: bool) {
+    let (w, h) = (t.0 as i64, t.1 as i64);
+    let (x0, x1) = (
+        (c.0 - r - 1.0).floor() as i64,
+        (c.0 + r + 1.0).ceil() as i64,
+    );
+    let (y0, y1) = (
+        (c.1 - r - 1.0).floor() as i64,
+        (c.1 + r + 1.0).ceil() as i64,
+    );
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let d = (x as f32 + 0.5 - c.0).hypot(y as f32 + 0.5 - c.1);
+            let k = (r + 0.5 - d).clamp(0.0, 1.0);
+            if k <= 0.0 {
+                continue;
+            }
+            let i = ((y.rem_euclid(h) * w + x.rem_euclid(w)) * 4) as usize;
+            let px = &mut t.2[i..i + 4];
+            let a = px[3] as f32 / 255.0;
+            if erase {
+                px[3] = (a * (1.0 - k) * 255.0).round() as u8;
+                continue;
+            }
+            let na = k + a * (1.0 - k);
+            for q in 0..3 {
+                let v = (colour[q] * k + px[q] as f32 / 255.0 * a * (1.0 - k)) / na.max(1e-6);
+                px[q] = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+            px[3] = (na * 255.0).round() as u8;
+        }
+    }
+}
+
+/// The stroke being painted, for the view: a sample the engine was given.
+fn note_live(s: &mut State, phase: super::Phase, p: &super::Sample, restart: bool) {
+    let paints = matches!(
+        s.tool,
+        crate::state::Tool::Brush | crate::state::Tool::Eraser
+    );
+    if !s.paint3d.open || s.paint3d.source.is_none() || !paints {
+        return;
+    }
+    if phase == super::Phase::Down && !restart {
+        s.paint3d.live.clear();
+        s.paint3d.live_erase = s.tool == crate::state::Tool::Eraser;
+        s.paint3d.live_stroke += 1;
+    }
+    if restart {
+        s.paint3d.live.push((p.x, p.y, f32::NAN));
+    }
+    s.paint3d.live.push((p.x, p.y, p.pressure));
 }
 
 /// The canvas point the view shows at screen point (x, y) (logical), the view being at
@@ -250,10 +412,12 @@ pub fn pointer(
 ) {
     let Some(a) = s.paint3d.pen_on else {
         e.pointer(s, phase, p);
+        note_live(s, phase, &p, false);
         return;
     };
     if phase != super::Phase::Move {
         e.pointer(s, phase, p);
+        note_live(s, phase, &p, false);
         return;
     }
     match (canvas_point(s, a, at.0, at.1), s.paint3d.last) {
@@ -263,10 +427,12 @@ pub fn pointer(
             (end.x, end.y) = from;
             e.pointer(s, super::Phase::Up, end);
             e.pointer(s, super::Phase::Down, p);
+            note_live(s, super::Phase::Down, &p, true);
             s.paint3d.last = Some(to);
         }
         (Some(to), _) => {
             e.pointer(s, super::Phase::Move, p);
+            note_live(s, super::Phase::Move, &p, false);
             s.paint3d.last = Some(to);
         }
     }

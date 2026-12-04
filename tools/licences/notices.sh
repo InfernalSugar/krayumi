@@ -34,6 +34,15 @@ for name, f in [("Bricolage Grotesque", "BricolageGrotesque-OFL.txt"), ("Inter",
     for line in (pathlib.Path(fonts) / f).read_text(encoding="utf-8").splitlines():
         line = line.rstrip()
         lines.extend(textwrap.wrap(line, 96) or [""])
+# OpenUSD's schema definitions, built into the openusd crate (TOST-1.0: Apache-2.0 but for
+# its trademark section), with Pixar's notice
+import glob, os
+usd = sorted(glob.glob(os.path.expanduser(os.environ.get("CARGO_HOME", "~/.cargo")) + "/registry/src/*/openusd-*/third-party"))
+if usd:
+    lines += ["", "## OpenUSD schema definitions, in the crate openusd (TOST-1.0)", ""]
+    for f in ["NOTICE.txt", "LICENSE"]:
+        for line in (pathlib.Path(usd[-1]) / f).read_text(encoding="utf-8").splitlines():
+            lines.extend(textwrap.wrap(line.rstrip(), 96) or [""])
 # programs the packages carry beside the app
 lines += ["", "## Programs carried with it", "",
     "Rhubarb Lip Sync 1.14 (MIT; https://github.com/DanielSWolf/rhubarb-lip-sync), for",
