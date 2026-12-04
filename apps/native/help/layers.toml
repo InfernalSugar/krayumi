@@ -7,7 +7,29 @@ title = "Layers"
 area = "layers"
 summary = "Paint on layers stacked over each other: rename, duplicate, merge down or delete them."
 where = ["panel:Layer", "layer:Rename…", "layer:Duplicate", "layer:Merge down", "layer:Delete layer"]
-stub = true
+how = [
+  "Open the Layer tab in the panel: the layers are listed top to bottom, as they stack.",
+  "New layer adds one above the one you're on; click a layer to paint on it.",
+  "The buttons under the list duplicate, delete, move up or down, merge down, add a mask or an adjustment layer.",
+  "Right-click a layer for more: rename (F2), duplicate, merge down, delete, and the rest.",
+]
+tips = [
+  "The eye on each row hides or shows it; drag a row to move it in the stack.",
+]
+related = [
+  "layers.blend",
+  "layers.groups",
+  "layers.masks",
+]
+keywords = [
+  "layer",
+  "stack",
+  "new layer",
+  "merge",
+  "duplicate",
+]
+demo = "layers"
+practice = "Add a new layer, paint on it, then hide it with its eye."
 
 [[feature]]
 id = "layers.blend"
@@ -15,7 +37,27 @@ title = "Blend modes"
 area = "layers"
 summary = "How a layer mixes with those under it: multiply, screen, overlay and 23 more."
 where = ["layer:Blend mode"]
-stub = true
+how = [
+  "In the Layer tab, right-click a layer › Blend mode… (or use the mode under the list).",
+  "Pick one of 26 modes: Multiply darkens like ink, Screen lightens, Overlay adds contrast, and more.",
+  "The layer mixes with everything under it; the pixels themselves don't change.",
+]
+tips = [
+  "The Brushes tab's Mode does the same for each stroke as it's painted.",
+]
+related = [
+  "layers.basics",
+  "layers.clip",
+]
+keywords = [
+  "multiply",
+  "screen",
+  "overlay",
+  "mode",
+  "mix",
+]
+demo = "blend"
+practice = "Paint over a colour on a new layer and set it to Multiply."
 
 [[feature]]
 id = "layers.clip"
@@ -23,7 +65,24 @@ title = "Clipping and alpha lock"
 area = "layers"
 summary = "Paint only where the layer below has paint, or only where this one already has."
 where = ["layer:Clip to below", "layer:Alpha lock"]
-stub = true
+how = [
+  "Clip to below (right-click a layer): it shows only where the layer under it has paint. Shade a character without going over its edges.",
+  "Alpha lock: painting on the layer only changes what's already painted; empty parts stay empty.",
+]
+tips = [
+  "Several layers can clip to the same one in a row.",
+]
+related = [
+  "layers.masks",
+  "layers.reference",
+]
+keywords = [
+  "clipping mask",
+  "alpha lock",
+  "preserve transparency",
+]
+demo = "clip"
+practice = "Clip a new layer to a shape and paint stripes across it."
 
 [[feature]]
 id = "layers.masks"
@@ -31,7 +90,25 @@ title = "Layer masks"
 area = "layers"
 summary = "Hide parts of a layer without erasing them; paint on the mask to change what shows."
 where = ["layer:Add mask", "layer:Apply mask", "layer:Delete mask", "layer:Paint on the mask"]
-stub = true
+how = [
+  "Add a mask with the mask button under the Layer tab's list (or right-click › Add mask).",
+  "Click the mask's thumbnail to paint on it: black hides the layer, white shows it again.",
+  "Right-click › Apply mask makes it permanent; Delete mask takes it away.",
+]
+tips = [
+  "Nothing is erased: paint white to bring back what you hid.",
+]
+related = [
+  "layers.clip",
+  "sel.quick-mask",
+]
+keywords = [
+  "mask",
+  "hide",
+  "non-destructive",
+]
+demo = "masks"
+practice = "Add a mask to a layer and hide part of it with black."
 
 [[feature]]
 id = "layers.groups"
@@ -39,7 +116,20 @@ title = "Groups"
 area = "layers"
 summary = "Layers kept together, folded, moved and shown or hidden as one."
 where = ["layer:New group", "layer:Leave group", "group:Rename…", "group:Move group up", "group:Move group down", "group:Ungroup", "group:Merge group", "group:Delete group"]
-stub = true
+how = [
+  "Right-click a layer › New group puts it in a new group.",
+  "Drag layers into or out of the group; the arrow folds it.",
+  "Click the group to set its opacity; its eye hides everything in it.",
+  "Right-click the group to rename, move, ungroup, merge or delete it.",
+]
+related = [
+  "layers.basics",
+]
+keywords = [
+  "folder",
+  "group layers",
+]
+practice = "Put two layers in a group and hide the group."
 
 [[feature]]
 id = "layers.line"
@@ -47,7 +137,22 @@ title = "Line layers"
 area = "layers"
 summary = "Every stroke kept, to move, change or delete later."
 where = ["layer:New line layer"]
-stub = true
+how = [
+  "Right-click a layer › New line layer.",
+  "Every stroke you paint on it is kept on its own.",
+  "With Select line (Shift+V), tap or box strokes to move, scale, turn or delete them later.",
+]
+related = [
+  "tool.select-line",
+  "layers.basics",
+]
+keywords = [
+  "vector",
+  "strokes",
+  "editable lines",
+]
+demo = "select-line"
+practice = "Make a line layer, draw two strokes, then move one with Select line."
 
 [[feature]]
 id = "layers.smart"
@@ -55,7 +160,20 @@ title = "Smart layers"
 area = "layers"
 summary = "Transform a layer as often as you like without it going blurry."
 where = ["layer:Make smart layer"]
-stub = true
+how = [
+  "Right-click a layer › Make smart layer.",
+  "Scale, turn or distort it with Transform as often as you like: it's always redrawn from the original, so it never goes blurry.",
+  "Convert to pixels makes it a plain layer again.",
+]
+related = [
+  "tool.transform",
+  "layers.rasterize",
+]
+keywords = [
+  "smart object",
+  "non-destructive transform",
+]
+practice = "Make a layer smart, shrink it, then grow it back."
 
 [[feature]]
 id = "layers.live-copy"
@@ -63,7 +181,21 @@ title = "Live copies"
 area = "layers"
 summary = "A copy of a layer that changes when the layer does."
 where = ["layer:New live copy"]
-stub = true
+how = [
+  "Right-click a layer › New live copy.",
+  "The copy changes whenever the layer it copies does: paint the original and both change.",
+  "Move or transform the copy on its own (a reflection, a repeat).",
+]
+related = [
+  "layers.smart",
+  "layers.basics",
+]
+keywords = [
+  "clone layer",
+  "linked copy",
+  "instance",
+]
+practice = "Make a live copy, move it, then paint on the original."
 
 [[feature]]
 id = "layers.rasterize"
@@ -71,7 +203,23 @@ title = "Convert to pixels"
 area = "layers"
 summary = "Makes a text, shape, fill, smart or other layer a plain painted one."
 where = ["layer:Convert to pixels", "layer:Rasterize"]
-stub = true
+how = [
+  "Right-click a text, shape, fill, smart or live-copy layer › Convert to pixels.",
+  "It becomes a plain painted layer; you can no longer change it as text or a shape.",
+]
+tips = [
+  "Undo brings back what it was.",
+]
+related = [
+  "layers.smart",
+  "tool.text",
+  "tool.shape",
+]
+keywords = [
+  "rasterize",
+  "flatten",
+  "pixels",
+]
 
 [[feature]]
 id = "layers.reference"
@@ -79,7 +227,22 @@ title = "Reference layer"
 area = "layers"
 summary = "Fill and paint on other layers inside this layer's lines."
 where = ["layer:Reference"]
-stub = true
+how = [
+  "Right-click your line-art layer › Reference: colour inside its lines.",
+  "On any other layer, the brush and the Fill now stay inside those lines.",
+  "Pick it again to switch it off.",
+]
+related = [
+  "tool.fill",
+  "colour.colorize",
+  "layers.clip",
+]
+keywords = [
+  "reference layer",
+  "colour inside lines",
+  "flats",
+]
+practice = "Make your lines the reference and fill an area on another layer."
 
 [[feature]]
 id = "layers.style"
@@ -87,7 +250,23 @@ title = "Layer style"
 area = "layers"
 summary = "Shadows, glows, outlines, bevels and overlays on a layer, changeable any time."
 where = ["window:Layer style", "layer:Layer style…"]
-stub = true
+how = [
+  "Right-click a layer › Layer style….",
+  "Switch on drop shadow, inner shadow, outer or inner glow, stroke, bevel and emboss, satin, or a colour, gradient or pattern overlay.",
+  "Each has its settings; the canvas shows them live. Done keeps them, and you can change them any time.",
+]
+related = [
+  "layers.basics",
+  "layers.fill",
+]
+keywords = [
+  "effects",
+  "shadow",
+  "glow",
+  "outline",
+  "stroke",
+]
+practice = "Give a layer a drop shadow."
 
 [[feature]]
 id = "layers.fill"
@@ -95,7 +274,22 @@ title = "Fill layers"
 area = "layers"
 summary = "A colour, gradient or pattern over the whole canvas, kept editable."
 where = ["window:Fill layer", "layer:Change the fill…", "layer:New fill layer…"]
-stub = true
+how = [
+  "Right-click a layer › New fill layer….",
+  "Pick a colour, a gradient (its colours, angle, radial or not) or a pattern (dots, stripes, checks, grid).",
+  "It fills the whole canvas and stays editable: right-click › Change the fill…; add a mask to limit it.",
+]
+related = [
+  "layers.masks",
+  "tool.gradient",
+]
+keywords = [
+  "solid colour",
+  "background",
+  "pattern",
+  "gradient layer",
+]
+practice = "Add a gradient fill layer under your drawing."
 
 [[feature]]
 id = "layers.comps"
@@ -103,7 +297,23 @@ title = "Layer comps"
 area = "layers"
 summary = "Save which layers show (and their opacity and blend) to switch back with one click."
 where = ["window:Layer comps", "layer:Layer comps…"]
-stub = true
+how = [
+  "Right-click a layer › Layer comps….",
+  "New comp remembers which layers show, with their opacity and blend modes.",
+  "Show puts them back like that; Update takes how they are now.",
+]
+tips = [
+  "Good for trying versions: day and night, with and without the background.",
+]
+related = [
+  "layers.basics",
+]
+keywords = [
+  "versions",
+  "visibility sets",
+  "states",
+]
+practice = "Make two comps with different layers showing, then switch between them."
 
 [[feature]]
 id = "layers.copy-to-layer"
@@ -111,4 +321,15 @@ title = "Copy to a new layer"
 area = "layers"
 summary = "Copies what's selected onto a layer of its own."
 where = ["key:copy-to-layer"]
-stub = true
+how = [
+  "Select something, then press Ctrl+J.",
+  "What's selected is copied onto a new layer of its own, in the same place.",
+]
+related = [
+  "sel.clipboard",
+  "tool.select",
+]
+keywords = [
+  "ctrl j",
+  "copy to new layer",
+]

@@ -7,7 +7,22 @@ title = "Colour spaces (sRGB / Display P3)"
 area = "colour"
 summary = "Converts the project's colours to Display P3 or sRGB, or reads them as the other space."
 where = ["file:Convert colours to Display P", "file:Convert colours to sRGB", "file:Read the colours as the other space"]
-stub = true
+how = [
+  "File › Convert colours to Display P3 (wider, brighter colours) or to sRGB (the usual web colours).",
+  "The picture is converted so it looks the same; Read the colours as the other space keeps the numbers and changes how they look.",
+]
+tips = [
+  "Exports are labelled with the project's colour space.",
+]
+related = [
+  "file.export",
+]
+keywords = [
+  "p3",
+  "srgb",
+  "colour space",
+  "wide gamut",
+]
 
 [[feature]]
 id = "colour.adjustments"
@@ -15,7 +30,27 @@ title = "Adjustments"
 area = "colour"
 summary = "Brightness, curves, hue and more, on a layer or as an adjustment layer you can change later."
 where = ["window:Adjustments", "layer:Change the adjustment…"]
-stub = true
+how = [
+  "Press Ctrl+U (Adjust the layer): a card opens beside the canvas.",
+  "Pick Colour (hue, saturation, brightness, contrast), Curves, Levels, Gradient map or Filters (31: blurs, sharpen, stylise, distort, colour).",
+  "The canvas changes as you move the sliders. Apply keeps it; Cancel puts it back.",
+  "For a change you can edit later, use the adjustment-layer button under the Layer tab's list instead.",
+]
+related = [
+  "layers.basics",
+  "colour.views",
+]
+keywords = [
+  "hue",
+  "saturation",
+  "curves",
+  "levels",
+  "blur",
+  "filter",
+  "sharpen",
+]
+demo = "adjust"
+practice = "Turn the hue of a layer with Ctrl+U."
 
 [[feature]]
 id = "colour.palettes"
@@ -23,7 +58,21 @@ title = "Palettes"
 area = "colour"
 summary = "Your colours kept together: add, name, make from a picture or from a pack."
 where = ["panel:Colour", "palette:Add the colour you’re painting with", "palette:New palette", "palette:Rename palette…", "palette:Palette from a picture…", "palette:Delete palette", "palette:Add a pack’s palette"]
-stub = true
+how = [
+  "Open the Colour tab: your palette's colours are under the colour field.",
+  "Click a colour to paint with it.",
+  "The palette's name opens its menu: add the colour you're painting with, make a new palette, rename it, make one from a picture, or add one from a pack.",
+]
+related = [
+  "colour.swatch",
+  "tool.eyedropper",
+]
+keywords = [
+  "swatches",
+  "colours",
+  "palette",
+]
+practice = "Add the colour you're painting with to your palette."
 
 [[feature]]
 id = "colour.swatch"
@@ -31,7 +80,17 @@ title = "A palette colour"
 area = "colour"
 summary = "Paint with it, rename it, copy its hex code or delete it."
 where = ["colour:Make it the colour you’re painting with", "colour:Rename…", "colour:Copy hex code", "colour:Delete"]
-stub = true
+how = [
+  "Right-click a colour in the palette.",
+  "Paint with it, rename it, copy its hex code, or delete it.",
+]
+related = [
+  "colour.palettes",
+]
+keywords = [
+  "swatch",
+  "hex",
+]
 
 [[feature]]
 id = "colour.colorize"
@@ -39,8 +98,24 @@ title = "Colorize mask"
 area = "colour"
 summary = "Drop colour hints on line art and the mask fills the areas between the lines."
 where = ["window:Colorize mask"]
+how = [
+  "Pick your line-art layer, then the Fill tool.",
+  "In the Fill's settings (the gear on the canvas's pill) choose Colorize mask (flats from hints).",
+  "Scribble rough colour hints between the lines: each closed area floods with flat colour, on a flats layer under the lines.",
+  "Its card sets a background hint, carries the hints to the next drawing, or finishes.",
+]
+related = [
+  "tool.fill",
+  "layers.reference",
+]
+keywords = [
+  "flats",
+  "flatting",
+  "auto colour",
+  "colorize",
+]
 show = "canvas/pill"
-stub = true
+practice = "Colour three areas of a drawing with colorize hints."
 
 [[feature]]
 id = "colour.views"
@@ -48,4 +123,19 @@ title = "Checking values"
 area = "colour"
 summary = "Grayscale, notan and squint views show the picture's light and dark (on screen only)."
 where = ["canvas:Grayscale view", "canvas:Notan view", "canvas:Squint view"]
-stub = true
+how = [
+  "Right-click the canvas › More › Grayscale view, Notan view (2 or 3 tones) or Squint view.",
+  "They only change how the canvas shows, to check values and shapes: the drawing stays as it is.",
+  "Pick it again to switch it off.",
+]
+related = [
+  "colour.adjustments",
+]
+keywords = [
+  "values",
+  "grey",
+  "greyscale",
+  "notan",
+  "squint",
+  "check",
+]

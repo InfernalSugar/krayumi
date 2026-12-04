@@ -1916,3 +1916,37 @@ fn the_shape_chip_and_its_pills_work() {
     sh.click((m.x + m.w / 2.0, m.y + m.h / 2.0));
     assert_eq!(sh.s.tooling.shape_sides, 7);
 }
+
+/// Quick mask in the window (each pass ticking the engine): Q, a stroke, Q: the stroke is
+/// the selection, the layer unpainted.
+#[test]
+fn quick_mask_paints_the_selection_in_the_window() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    // (a project of one's own, not the sample)
+    sh.s.sheet.demo = false;
+    sh.pass();
+    sh.pass();
+    let layer = sh.e.painter.active_layer();
+    let before = sh.e.painter.layer_rgba(layer);
+    let tick = |sh: &mut Shell| {
+        sh.e.tick(&mut sh.s, std::time::Instant::now());
+        sh.pass();
+    };
+    sh.key("q", Some("q"), false, false);
+    tick(&mut sh);
+    tick(&mut sh);
+    assert_ne!(sh.e.painter.quick_mask_layer(), 0, "quick mask on");
+    sh.canvas_drag(&[(300.0, 300.0), (500.0, 320.0), (700.0, 300.0)]);
+    sh.pass();
+    sh.key("q", Some("q"), false, false);
+    sh.pass();
+    assert_eq!(sh.e.painter.quick_mask_layer(), 0);
+    assert!(sh.s.tooling.selection.is_some(), "the stroke selected");
+    assert_eq!(
+        sh.e.painter.layer_rgba(layer),
+        before,
+        "the layer unpainted"
+    );
+}

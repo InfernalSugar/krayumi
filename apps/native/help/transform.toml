@@ -7,8 +7,28 @@ title = "Transform"
 area = "transform"
 summary = "Move, scale, turn, skew, distort or warp the layer or what's selected."
 where = ["tool:Transform", "key:transform", "selection:Transform"]
+how = [
+  "Pick Transform on the tool rail, or press V: what's selected (or the whole layer) gets a box.",
+  "Drag inside to move, a corner to scale, outside to turn. Ctrl+drag a corner distorts it.",
+  "Its settings: Turn 90°, flip, Distort, Warp (a 4×4 grid), Reset.",
+  "Enter (or Done) keeps it; Escape puts it back.",
+]
+related = [
+  "layers.smart",
+  "sel.clipboard",
+  "tool.liquify",
+]
+keywords = [
+  "move",
+  "scale",
+  "rotate",
+  "resize",
+  "distort",
+  "warp",
+  "free transform",
+]
 demo = "transform"
-stub = true
+practice = "Select part of your drawing and turn it."
 
 [[feature]]
 id = "tool.liquify"
@@ -16,8 +36,24 @@ title = "Liquify"
 area = "transform"
 summary = "Push, twirl, pinch and bloat the pixels with a brush."
 where = ["tool:Liquify", "key:liquify"]
+how = [
+  "Pick Liquify on the tool rail, or press K.",
+  "Drag over the picture to push it like wet paint.",
+  "Its settings choose Push, Twirl left or right, Pinch, Expand, Crystals, Edge or Reconstruct (brings back the original), with the size and strength.",
+]
+related = [
+  "tool.transform",
+  "tool.smudge",
+]
+keywords = [
+  "warp",
+  "push",
+  "bloat",
+  "pinch",
+  "twirl",
+]
 demo = "liquify"
-stub = true
+practice = "Push part of a line with Liquify."
 
 [[feature]]
 id = "canvas.size"
@@ -25,7 +61,21 @@ title = "Canvas size"
 area = "transform"
 summary = "Make the canvas bigger or smaller, or stretch the drawing with it."
 where = ["file:Canvas size…", "window:Canvas size"]
-stub = true
+how = [
+  "File › Canvas size….",
+  "Type the width and height in pixels, inches or centimetres.",
+  "Off: the drawing keeps its size and the anchor says where it sits. On: the drawing is stretched to the new size.",
+  "Every frame, layer, mask and camera changes with it, in one undo step.",
+]
+related = [
+  "canvas.crop",
+  "artboards",
+]
+keywords = [
+  "resize canvas",
+  "image size",
+  "document size",
+]
 
 [[feature]]
 id = "canvas.crop"
@@ -33,4 +83,15 @@ title = "Crop to selection"
 area = "transform"
 summary = "Cuts the canvas down to the box round the selection."
 where = ["file:Crop to selection"]
-stub = true
+how = [
+  "Select what to keep, then File › Crop to selection.",
+  "The canvas becomes the box round the selection.",
+]
+related = [
+  "canvas.size",
+  "tool.select",
+]
+keywords = [
+  "crop",
+  "trim",
+]
