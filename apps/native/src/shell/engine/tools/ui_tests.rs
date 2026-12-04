@@ -1950,3 +1950,247 @@ fn quick_mask_paints_the_selection_in_the_window() {
         "the layer unpainted"
     );
 }
+
+/// Every named control drawn in each workspace (a writing aid for guide mode's map).
+#[test]
+#[ignore = "prints the controls' names"]
+fn list_named_controls() {
+    krayumi_ui::ui::keep_names(true);
+    let mut all = std::collections::BTreeSet::new();
+    for ws in Workspace::ALL {
+        let Some(mut sh) = Shell::new(ws) else {
+            return;
+        };
+        sh.pass();
+        sh.pass();
+        for (n, _) in sh.ui.named_rects() {
+            let n: String = n
+                .chars()
+                .map(|c| if c.is_ascii_digit() { '#' } else { c })
+                .collect();
+            all.insert(n);
+        }
+    }
+    for n in all {
+        println!("{n}");
+    }
+}
+
+/// Guide mode: every control in every workspace (and the header's and canvas's menus'
+/// items) has a Help card to show.
+#[test]
+fn every_control_has_a_card_in_guide_mode() {
+    use crate::shell::guide::entry_for;
+    krayumi_ui::ui::keep_names(true);
+    let mut missing = std::collections::BTreeSet::new();
+    let mut seen = 0;
+    for ws in Workspace::ALL {
+        let Some(mut sh) = Shell::new(ws) else {
+            return;
+        };
+        let mut look = |sh: &mut Shell| {
+            sh.pass();
+            sh.pass();
+            for (n, _) in sh.ui.named_rects() {
+                // (what isn't a control of its own: scroll areas, a menu's rows by number,
+                // the regions)
+                if n.ends_with("/scroll")
+                    || n.contains("/item/")
+                    || n.ends_with("/menu")
+                    || n.ends_with("/button")
+                    || n.starts_with("region/")
+                    || n.starts_with("guide/")
+                {
+                    continue;
+                }
+                seen += 1;
+                if entry_for(&n, &sh.s).is_none() {
+                    missing.insert(n);
+                }
+            }
+        };
+        look(&mut sh);
+        if ws == Workspace::Draw {
+            for m in ["header/file", "header/view", "header/help"] {
+                let b = sh.ui.rect_of(&format!("{m}/button")).unwrap();
+                sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
+                look(&mut sh);
+                sh.key("Escape", None, false, false);
+            }
+            let c = sh.canvas;
+            sh.canvas_menu((c.x + c.w / 2.0, c.y + c.h / 2.0));
+            look(&mut sh);
+            sh.key("Escape", None, false, false);
+        }
+    }
+    krayumi_ui::ui::keep_names(false);
+    assert!(seen > 100, "controls looked at: {seen}");
+    assert!(missing.is_empty(), "no card for: {missing:?}");
+}
+
+/// Guide mode in use: a tool's press opens its card (the tool isn't picked); the canvas's
+/// opens the tool in use's; Escape leaves.
+#[test]
+fn guide_mode_shows_what_a_control_is() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    // a click as the window routes it: guide mode takes it first
+    let click = |sh: &mut Shell, p: (f32, f32)| {
+        sh.ui.pointer_moved(p.0, p.1);
+        sh.pass();
+        if crate::shell::guide::catches(&mut sh.s, &sh.ui, p.0, p.1, true) {
+            crate::shell::guide::catches(&mut sh.s, &sh.ui, p.0, p.1, false);
+            sh.pass();
+        } else {
+            sh.click(p);
+        }
+    };
+    crate::shell::guide::toggle(&mut sh.s);
+    sh.pass();
+    sh.pass();
+    let g = sh.ui.rect_of("tools/Gradient").unwrap();
+    let before = sh.s.tool;
+    click(&mut sh, (g.x + g.w / 2.0, g.y + g.h / 2.0));
+    sh.pass();
+    assert!(sh.s.help.open, "its card");
+    assert_eq!(sh.s.help.entry.as_deref(), Some("tool.gradient"));
+    assert_eq!(sh.s.tool, before, "the tool not picked");
+    sh.save("guide-mode-card");
+    // the canvas: the tool in use's card, nothing painted
+    sh.s.help.open = false;
+    sh.pass();
+    let changes = sh.e.painter.history_changes();
+    let c = sh.canvas;
+    click(&mut sh, (c.x + c.w / 2.0, c.y + c.h / 2.0));
+    sh.pass();
+    assert_eq!(sh.s.help.entry.as_deref(), Some("tool.brush"));
+    assert_eq!(sh.e.painter.history_changes(), changes, "nothing painted");
+    sh.s.help.open = false;
+    sh.pass();
+    sh.save("guide-mode");
+    sh.key("Escape", None, false, false);
+    assert!(!sh.s.guide.on, "Escape leaves");
+}
+
+/// The First steps tour, start to end: each step lit, moving on when it's done (a tool
+/// picked, a stroke, another brush and colour, the Layer tab, a new layer, an undo) or on
+/// Next; ticked as done at the end.
+#[test]
+fn the_first_steps_tour_runs_start_to_end() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.project.unsaved = false;
+    crate::shell::tour::start(&mut sh.s, "first-steps");
+    for _ in 0..4 {
+        sh.pass();
+    }
+    let at = |sh: &Shell| sh.s.tour.as_ref().map_or(usize::MAX, |r| r.at);
+    let press = |sh: &mut Shell, name: &str| {
+        let r = sh
+            .ui
+            .rect_of(name)
+            .unwrap_or_else(|| panic!("{name} shows"));
+        sh.click((r.x + r.w / 2.0, r.y + r.h / 2.0));
+        sh.pass();
+        sh.pass();
+    };
+    assert_eq!(at(&sh), 0);
+    sh.save("tour-welcome");
+    press(&mut sh, "tour/next");
+    assert_eq!(at(&sh), 1, "on to the tool rail");
+    sh.s.tool = Tool::Eraser;
+    sh.pass();
+    sh.pass();
+    sh.save("tour-tool-rail");
+    press(&mut sh, "tools/Brush");
+    assert_eq!(at(&sh), 2, "the Brush picked");
+    let c = sh.canvas;
+    let (a, b) = (
+        sh.s.view.to_doc(c, c.x + 200.0, c.y + 200.0),
+        sh.s.view.to_doc(c, c.x + 400.0, c.y + 260.0),
+    );
+    sh.canvas_drag(&[a, b]);
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.pass();
+    assert_eq!(at(&sh), 3, "drawn");
+    sh.s.brush_id = "deevad-liner".into();
+    sh.pass();
+    sh.pass();
+    assert_eq!(at(&sh), 4, "another brush");
+    sh.s.colour = [0.2, 0.4, 0.9, 1.0];
+    sh.pass();
+    sh.pass();
+    assert_eq!(at(&sh), 5, "another colour");
+    sh.save("tour-layer-tab");
+    let i = crate::shell::panel::tabs_for(Workspace::Draw)
+        .iter()
+        .position(|t| t.0 == "Layer")
+        .unwrap();
+    press(&mut sh, &format!("panel/tab/{i}"));
+    assert_eq!(at(&sh), 6, "the Layer tab");
+    press(&mut sh, "panel/new-layer");
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.pass();
+    assert_eq!(at(&sh), 7, "a layer added");
+    // (the window says whether there's anything to undo)
+    sh.s.can_undo = sh.e.painter.can_undo();
+    press(&mut sh, "header/undo");
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.pass();
+    assert_eq!(at(&sh), 8, "undone");
+    press(&mut sh, "tour/next");
+    sh.save("tour-help");
+    press(&mut sh, "tour/next");
+    assert!(sh.s.tour.is_none(), "finished");
+    assert!(sh.s.settings.tours_done.iter().any(|t| t == "first-steps"));
+}
+
+/// Try it from a Help card: the control lit with "Your turn"; using it says so.
+#[test]
+fn try_it_waits_for_the_control_to_be_used() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.help.show(Some("tool.gradient"));
+    sh.pass();
+    sh.pass();
+    let b = sh.ui.rect_of("help/try-it").expect("Try it on the card");
+    sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
+    sh.pass();
+    sh.pass();
+    assert!(!sh.s.help.open);
+    assert!(sh.s.spotlight.as_ref().is_some_and(|s| s.try_it));
+    sh.save("try-it");
+    let g = sh.ui.rect_of("tools/Gradient").unwrap();
+    sh.click((g.x + g.w / 2.0, g.y + g.h / 2.0));
+    sh.pass();
+    assert_eq!(sh.s.tool, Tool::Gradient, "it worked as usual");
+    assert!(sh.s.spotlight.is_some(), "That's it! shows");
+    sh.save("try-it-done");
+    let d = sh.ui.rect_of("spotlight/done").unwrap();
+    sh.click((d.x + d.w / 2.0, d.y + d.h / 2.0));
+    sh.pass();
+    assert!(sh.s.spotlight.is_none());
+}
+
+/// Help › Take a tour… lists the tours; Start begins one.
+#[test]
+fn the_tours_list_starts_a_tour() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.project.unsaved = false;
+    sh.s.tours_ui = true;
+    sh.pass();
+    sh.pass();
+    sh.save("tours-list");
+    let b = sh.ui.rect_of("tours/start/first-steps").unwrap();
+    sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
+    sh.pass();
+    assert!(!sh.s.tours_ui && sh.s.tour.is_some());
+}

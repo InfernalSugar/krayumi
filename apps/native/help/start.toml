@@ -161,3 +161,36 @@ keywords = [
   "guide",
   "how to",
 ]
+
+[[feature]]
+id = "start.guide"
+title = "Guide mode"
+area = "start"
+summary = "What's this? Click any button, menu item or panel to see its Help card instead of using it."
+where = ["help:Guide mode"]
+how = [
+  "Help › Guide mode (or Shift+F1, or ?): a pill at the top says it's on.",
+  "Point at anything: it's outlined. Click it to open its Help card, with its preview.",
+  "Menus still open, so you can point at their items too.",
+  "Escape (or Leave on the pill) goes back to drawing.",
+]
+related = ["start.help"]
+keywords = ["what's this", "explain", "tooltip", "learn"]
+practice = "Turn on guide mode and find out what the bug button does."
+
+[[feature]]
+id = "start.tours"
+title = "Tours"
+area = "start"
+summary = "Step-by-step walks through the app that point at the real controls and wait for you to try each one."
+where = ["help:Take a tour…"]
+how = [
+  "Help › Take a tour… lists the tours; ticked ones you've done. Press Start.",
+  "The tour opens a new project of its own (asking to save yours first), so nothing of yours changes.",
+  "Each step lights up a control with a note: do what it asks and it moves on, or press Next. Back and Skip tour are on the note too.",
+]
+tips = ["First steps is offered the first time Krayumi opens."]
+related = ["start.help", "start.guide"]
+keywords = ["tour", "tutorial", "walkthrough", "onboarding", "learn"]
+practice = "Take the First steps tour."
+

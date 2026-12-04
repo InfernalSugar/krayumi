@@ -38,6 +38,9 @@ pub struct Spot {
     /// passes since it started (the menu or page needs one to open)
     passes: u32,
     started: Option<Instant>,
+    /// Try it: it waits for the control to be used (no time limit), then says so
+    pub try_it: bool,
+    done_at: Option<Instant>,
 }
 
 /// How long the light stays without being used.
@@ -53,6 +56,8 @@ pub fn plan(f: &Feature, s: &State) -> Option<Spot> {
         note,
         passes: 0,
         started: None,
+        try_it: false,
+        done_at: None,
     };
     // the control it names itself (opening its panel tab first)
     if let Some(el) = &f.show {
@@ -197,10 +202,131 @@ pub fn plan(f: &Feature, s: &State) -> Option<Spot> {
     key_only
 }
 
+/// Try it: Show me, waiting for the control to be used (the note says what to do: the
+/// feature's first step).
+pub fn try_it(f: &Feature, s: &State) -> Option<Spot> {
+    let mut spot = plan(f, s)?;
+    spot.element.as_ref()?;
+    spot.try_it = true;
+    let first = f.how.first().map_or(f.summary.as_str(), String::as_str);
+    spot.note = format!("Your turn: {first}");
+    Some(spot)
+}
+
 /// Starts a Show me (Help goes away so the control can be seen).
 pub fn start(s: &mut State, spot: Spot) {
     s.help.open = false;
     s.spotlight = Some(spot);
+}
+
+/// The light: everything dimmed but `target` (ringed), and a note card beside it (to the
+/// right of `beside` when given, else below, above or beside it where there's room; in the
+/// middle with no target): its title, `step` (a tour's "2 of 9"), its text and `buttons`
+/// (name, label, kind), right to left. The dim doesn't take the pointer: the target still
+/// works. Returns the button pressed.
+#[allow(clippy::too_many_arguments)]
+pub fn light(
+    f: &mut Frame,
+    win: Rect,
+    target: Option<Rect>,
+    beside: Option<f32>,
+    title: &str,
+    note: &str,
+    step: Option<&str>,
+    buttons: &[(&str, &str, Kind)],
+) -> Option<usize> {
+    let mut pressed = None;
+    f.overlay(|f| {
+        let t = f.theme();
+        let dim = alpha(t.ink, 0.42);
+        // (whole pixels: no seams between the dimmed sides)
+        let r = target.map(|r| {
+            let r = r.inset(-6.0);
+            let (x0, y0) = (r.x.floor(), r.y.floor());
+            Rect::new(x0, y0, r.right().ceil() - x0, r.bottom().ceil() - y0)
+        });
+        match r {
+            Some(r) => {
+                // round the control: four dimmed sides
+                for q in [
+                    Rect::new(win.x, win.y, win.w, (r.y - win.y).max(0.0)),
+                    Rect::new(
+                        win.x,
+                        r.bottom(),
+                        win.w,
+                        (win.bottom() - r.bottom()).max(0.0),
+                    ),
+                    Rect::new(win.x, r.y, (r.x - win.x).max(0.0), r.h),
+                    Rect::new(r.right(), r.y, (win.right() - r.right()).max(0.0), r.h),
+                ] {
+                    if q.w > 0.0 && q.h > 0.0 {
+                        f.put(Quad::rect(q.x, q.y, q.w, q.h, dim));
+                    }
+                }
+                f.put(
+                    Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
+                        .radius(12.0)
+                        .border(3.0, t.coral),
+                );
+            }
+            None => f.put(Quad::rect(win.x, win.y, win.w, win.h, dim)),
+        }
+        let nw = 340.0f32.min(win.w - 32.0);
+        let body = f.lay_out(note, &Style::body(14.0, t.ink), Some(nw - 32.0));
+        let nh = 16.0 + 24.0 + 6.0 + body.height + 12.0 + 40.0 + 16.0;
+        let (nx, ny) = match r {
+            Some(r) if beside.is_some() => (beside.unwrap_or(r.right()) + 16.0, r.y - 8.0),
+            Some(r) if r.bottom() + 12.0 + nh < win.bottom() => (r.x, r.bottom() + 12.0),
+            Some(r) if r.y - 12.0 - nh > win.y => (r.x, r.y - 12.0 - nh),
+            Some(r) if r.right() + 12.0 + nw < win.right() => (r.right() + 12.0, r.y),
+            Some(r) => ((r.x - 12.0 - nw).max(win.x + 16.0), r.y),
+            None => (win.x + (win.w - nw) / 2.0, win.y + (win.h - nh) / 2.0),
+        };
+        let nx = nx.clamp(win.x + 16.0, win.right() - nw - 16.0);
+        let ny = ny.clamp(win.y + 16.0, win.bottom() - nh - 16.0);
+        let card = Rect::new(nx, ny, nw, nh);
+        f.block(card);
+        f.put(
+            Quad::rect(
+                card.x + 2.0,
+                card.y + 6.0,
+                card.w,
+                card.h,
+                alpha(t.ink, 0.2),
+            )
+            .radius(18.0)
+            .shadow(14.0),
+        );
+        f.put(Quad::rect(card.x, card.y, card.w, card.h, t.card).radius(18.0));
+        let tl = f.lay_out(title, &Style::display(17.0, t.ink).weight(800), None);
+        f.put_text(&tl, card.x + 16.0, card.y + 16.0);
+        if let Some(step) = step {
+            let sl = f.lay_out(
+                step,
+                &Style::body(12.0, crate::shell::kit::subtle()).weight(600),
+                None,
+            );
+            f.put_text(&sl, card.right() - 16.0 - sl.width, card.y + 20.0);
+        }
+        f.put_text(&body, card.x + 16.0, card.y + 16.0 + 24.0 + 6.0);
+        let mut x = card.right() - 16.0;
+        for (i, (name, label, kind)) in buttons.iter().enumerate() {
+            let bw = crate::shell::kit::pill_width(f, label);
+            x -= bw;
+            if crate::shell::kit::pill(
+                f,
+                name,
+                Rect::new(x, card.bottom() - 16.0 - 40.0, bw, 40.0),
+                label,
+                *kind,
+                true,
+            ) {
+                pressed = Some(i);
+            }
+            x -= 8.0;
+        }
+    });
+    pressed
 }
 
 /// Each pass, after everything else: opens what the control is in, then lights it up.
@@ -244,117 +370,77 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     };
     let p = f.pointer();
     let used = target.is_some_and(|r| p.pressed && r.contains(p.x, p.y));
-    if menu_gone || used || now.duration_since(started) >= STAYS {
+    // Try it: used, it says so for a moment
+    if spot.try_it {
+        if used && spot.done_at.is_none() {
+            spot.done_at = Some(now);
+        }
+        if let Some(at) = spot.done_at {
+            let pressed = light(
+                f,
+                win,
+                None,
+                None,
+                "That's it!",
+                &format!(
+                    "You've used {}. Help (F1) has the rest of what it does.",
+                    spot.title
+                ),
+                None,
+                &[("spotlight/done", "Done", Kind::Primary)],
+            );
+            if pressed.is_none() && now.duration_since(at) < Duration::from_secs(4) {
+                f.again_at(now + Duration::from_millis(250));
+                s.spotlight = Some(spot);
+            }
+            return;
+        }
+        if menu_gone {
+            return;
+        }
+    } else if menu_gone || used || now.duration_since(started) >= STAYS {
         return;
     }
-    let mut done = false;
-    f.overlay(|f| {
-        let t = f.theme();
-        let dim = alpha(t.ink, 0.42);
-        // (whole pixels: no seams between the dimmed sides)
-        let r = target.map(|r| {
-            let r = r.inset(-6.0);
-            let (x0, y0) = (r.x.floor(), r.y.floor());
-            Rect::new(x0, y0, r.right().ceil() - x0, r.bottom().ceil() - y0)
-        });
-        let in_menu = matches!(spot.open, Open::Menu(_) | Open::CanvasMenu);
-        match r {
-            Some(r) => {
-                // round the control: four dimmed sides
-                for q in [
-                    Rect::new(win.x, win.y, win.w, (r.y - win.y).max(0.0)),
-                    Rect::new(
-                        win.x,
-                        r.bottom(),
-                        win.w,
-                        (win.bottom() - r.bottom()).max(0.0),
-                    ),
-                    Rect::new(win.x, r.y, (r.x - win.x).max(0.0), r.h),
-                    Rect::new(r.right(), r.y, (win.right() - r.right()).max(0.0), r.h),
-                ] {
-                    if q.w > 0.0 && q.h > 0.0 {
-                        f.put(Quad::rect(q.x, q.y, q.w, q.h, dim));
-                    }
-                }
-                f.put(
-                    Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
-                        .radius(12.0)
-                        .border(3.0, t.coral),
-                );
-            }
-            None => f.put(Quad::rect(win.x, win.y, win.w, win.h, dim)),
-        }
-        // the note: beside the control where there's room (below, else above, else in the
-        // middle)
-        let nw = 320.0f32.min(win.w - 32.0);
-        let body = f.lay_out(&spot.note, &Style::body(14.0, t.ink), Some(nw - 32.0));
-        let nh = 16.0 + 24.0 + 6.0 + body.height + 12.0 + 40.0 + 16.0;
-        // (a menu's item: beside the menu, so the note covers none of it)
-        let menu_right = match spot.open {
+    let in_menu = matches!(spot.open, Open::Menu(_) | Open::CanvasMenu);
+    // (a tool on the rail, or a menu's item: the note beside it, covering none of it)
+    let beside = if spot
+        .element
+        .as_deref()
+        .is_some_and(|e| e.starts_with("tools/"))
+    {
+        target.map(|r| r.right() + 6.0)
+    } else if in_menu {
+        let menu = match spot.open {
             Open::Menu(m) => f.rect_of(&format!("{m}/menu")),
-            Open::CanvasMenu => f.rect_of("canvas/menu/menu"),
-            _ => None,
+            _ => f.rect_of("canvas/menu/menu"),
         };
-        let (nx, ny) = match r {
-            Some(r)
-                if spot
-                    .element
-                    .as_deref()
-                    .is_some_and(|e| e.starts_with("tools/")) =>
-            {
-                (r.right() + 16.0, r.y - 8.0)
-            }
-            Some(r) if in_menu => (
-                menu_right.map_or(r.right(), |m| m.right()) + 16.0,
-                r.y - 8.0,
-            ),
-            Some(r) if r.bottom() + 12.0 + nh < win.bottom() => (r.x, r.bottom() + 12.0),
-            Some(r) if r.y - 12.0 - nh > win.y => (r.x, r.y - 12.0 - nh),
-            Some(r) if r.right() + 12.0 + nw < win.right() => (r.right() + 12.0, r.y),
-            Some(r) => ((r.x - 12.0 - nw).max(win.x + 16.0), r.y),
-            None => (win.x + (win.w - nw) / 2.0, win.y + (win.h - nh) / 2.0),
-        };
-        let nx = nx.clamp(win.x + 16.0, win.right() - nw - 16.0);
-        let ny = ny.clamp(win.y + 16.0, win.bottom() - nh - 16.0);
-        let card = Rect::new(nx, ny, nw, nh);
-        f.block(card);
-        f.put(
-            Quad::rect(
-                card.x + 2.0,
-                card.y + 6.0,
-                card.w,
-                card.h,
-                alpha(t.ink, 0.2),
-            )
-            .radius(18.0)
-            .shadow(14.0),
-        );
-        f.put(Quad::rect(card.x, card.y, card.w, card.h, t.card).radius(18.0));
-        let title = f.lay_out(&spot.title, &Style::display(17.0, t.ink).weight(800), None);
-        f.put_text(&title, card.x + 16.0, card.y + 16.0);
-        f.put_text(&body, card.x + 16.0, card.y + 16.0 + 24.0 + 6.0);
-        let bw = crate::shell::kit::pill_width(f, "Got it");
-        if crate::shell::kit::pill(
-            f,
-            "spotlight/done",
-            Rect::new(
-                card.right() - 16.0 - bw,
-                card.bottom() - 16.0 - 40.0,
-                bw,
-                40.0,
-            ),
-            "Got it",
-            Kind::Primary,
-            true,
-        ) {
-            done = true;
-        }
-    });
+        menu.or(target).map(|m| m.right())
+    } else {
+        None
+    };
+    let mut done = light(
+        f,
+        win,
+        target,
+        beside,
+        &spot.title,
+        &spot.note,
+        None,
+        &[if spot.try_it {
+            ("spotlight/done", "Skip", Kind::Ghost)
+        } else {
+            ("spotlight/done", "Got it", Kind::Primary)
+        }],
+    ) == Some(0);
     if f.take_key("Escape", false) {
         done = true;
     }
     if !done {
-        f.again_at(started + STAYS);
+        f.again_at(if spot.try_it {
+            now + Duration::from_millis(250)
+        } else {
+            started + STAYS
+        });
         s.spotlight = Some(spot);
     }
 }
