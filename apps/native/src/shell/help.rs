@@ -509,6 +509,25 @@ mod tests {
         }
     }
 
+    /// Each entry's demo is one the demos file has; every tool's entry has one.
+    #[test]
+    fn demos_are_there_for_every_tool() {
+        let demos = crate::shell::demo::demos();
+        for f in &catalogue().features {
+            if let Some(d) = &f.demo {
+                assert!(demos.contains_key(d), "{}: no demo {d}", f.id);
+            }
+        }
+        for t in crate::shell::tools::ALL_TOOLS {
+            let (name, _, _) = crate::shell::tools::tool_info(t);
+            let f = catalogue()
+                .covering(&format!("tool:{name}"))
+                .next()
+                .unwrap();
+            assert!(f.demo.is_some(), "{}: the tool's entry has no demo", f.id);
+        }
+    }
+
     #[test]
     fn mistakes_in_the_help_are_found() {
         let bad = |t: &str| parse(&[("drawing", t)]).err().unwrap_or_default();

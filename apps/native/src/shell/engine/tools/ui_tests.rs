@@ -1888,3 +1888,31 @@ fn show_me_opens_the_way_and_lights_the_control() {
     assert_eq!(sh.s.tool, crate::state::Tool::Gradient);
     let _ = item;
 }
+
+/// The Shape tool's chip: a click changes the kind; Shape layer and a
+/// polygon's sides work from their pills (the engine leaves the Shape tool's actions to it).
+#[test]
+fn the_shape_chip_and_its_pills_work() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.tool = crate::state::Tool::Shape;
+    sh.pass();
+    sh.pass();
+    let c = sh.ui.rect_of("canvas/shape-kind").expect("the kind's chip");
+    sh.click((c.x + 10.0, c.y + c.h / 2.0));
+    assert_eq!(sh.s.tooling.shape_kind, ShapeKind::Rectangle);
+    sh.click((c.x + 10.0, c.y + c.h / 2.0));
+    assert_eq!(sh.s.tooling.shape_kind, ShapeKind::Ellipse);
+    let p = sh.ui.rect_of("canvas/shape-layer").unwrap();
+    sh.click((p.x + p.w / 2.0, p.y + p.h / 2.0));
+    assert!(sh.s.tooling.shape_layer, "Shape layer: on");
+    sh.pass();
+    let c = sh.ui.rect_of("canvas/shape-kind").unwrap();
+    sh.click((c.x + 10.0, c.y + c.h / 2.0));
+    assert_eq!(sh.s.tooling.shape_kind, ShapeKind::Polygon);
+    sh.pass();
+    let m = sh.ui.rect_of("canvas/shape-more").unwrap();
+    sh.click((m.x + m.w / 2.0, m.y + m.h / 2.0));
+    assert_eq!(sh.s.tooling.shape_sides, 7);
+}

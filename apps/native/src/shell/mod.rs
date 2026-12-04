@@ -14,6 +14,7 @@ pub mod colorize_ui;
 pub mod compose_ui;
 pub mod comps_ui;
 pub mod creator;
+pub mod demo;
 pub mod dialog;
 pub mod dialogs;
 pub mod engine;

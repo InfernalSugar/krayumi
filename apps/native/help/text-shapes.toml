@@ -7,6 +7,7 @@ title = "Text"
 area = "text-shapes"
 summary = "Click to type; the text stays editable on its own layer."
 where = ["tool:Text", "key:text"]
+demo = "text"
 stub = true
 
 [[feature]]
@@ -15,4 +16,5 @@ title = "Shape"
 area = "text-shapes"
 summary = "Drag a line, rectangle, ellipse or polygon; painted, or kept editable as a shape layer."
 where = ["tool:Shape", "key:shape", "window:Shape", "layer:Change the shape…", "layer:Export shapes as SVG…"]
+demo = "shape"
 stub = true
