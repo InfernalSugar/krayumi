@@ -7,7 +7,30 @@ title = "Guides"
 area = "guides"
 summary = "Grids, perspective, rulers, composition guides and drawing assistants that strokes snap to."
 where = ["canvas:Guides", "canvas:Snap to guides"]
-stub = true
+how = [
+  "Right-click the canvas › More › Guides opens the Guides settings.",
+  "Switch on a grid (square or isometric, its size), perspective (1, 2 or 3 point), a ruler, symmetry, or a composition guide (thirds, golden ratio, golden spiral, diagonals, triangles, cross, armature, safe areas).",
+  "Add drawing assistants: ellipse, concentric ellipses, parallel lines, infinite ruler, vanishing point, curve, fisheye; each pulls strokes with its own strength.",
+  "Move guides lets you drag their points; Guide snap on this layer makes strokes follow them.",
+]
+tips = [
+  "Snap to guides (the canvas menu) turns snapping on and off quickly. Guide sets keep a scene's guides to use again.",
+]
+related = [
+  "guides.symmetry",
+  "tool.measure",
+  "view.rulers",
+]
+keywords = [
+  "grid",
+  "perspective",
+  "vanishing point",
+  "ruler",
+  "assistant",
+  "composition",
+  "rule of thirds",
+]
+practice = "Turn on a 2-point perspective and draw a box along it."
 
 [[feature]]
 id = "guides.symmetry"
@@ -15,7 +38,23 @@ title = "Symmetry"
 area = "guides"
 summary = "Strokes mirror left–right, up–down, both, or round a middle (radial)."
 where = ["canvas:Symmetry"]
-stub = true
+how = [
+  "Right-click the canvas › More › Symmetry and pick Vertical, Horizontal, Both or Radial (with how many copies).",
+  "Paint: every stroke is mirrored as you go.",
+  "The Guides settings move its axes; Off stops it.",
+]
+related = [
+  "guides",
+  "guides.wrap",
+]
+keywords = [
+  "mirror",
+  "symmetry",
+  "kaleidoscope",
+  "radial",
+]
+demo = "symmetry"
+practice = "Draw half a face with vertical symmetry on."
 
 [[feature]]
 id = "guides.wrap"
@@ -23,7 +62,24 @@ title = "Wrap-around"
 area = "guides"
 summary = "The canvas tiles in every direction for seamless patterns; export a 3 × 3 preview."
 where = ["canvas:Wrap around (seamless tile)", "canvas:Export a 3 × 3 tile preview…"]
-stub = true
+how = [
+  "Right-click the canvas › More › Wrap around (seamless tile).",
+  "The canvas shows 3 × 3; paint off one edge and it comes in at the other, fills and strokes too.",
+  "Export a 3 × 3 tile preview… (same menu) saves how the tile repeats.",
+]
+related = [
+  "guides.symmetry",
+  "file.export",
+]
+keywords = [
+  "seamless",
+  "tile",
+  "pattern",
+  "texture",
+  "repeat",
+]
+demo = "wrap"
+practice = "Paint a stroke across the edge and see it come in on the other side."
 
 [[feature]]
 id = "tool.measure"
@@ -31,8 +87,22 @@ title = "Measure"
 area = "guides"
 summary = "Drag to measure a length and angle."
 where = ["tool:Measure", "key:measure"]
+how = [
+  "Pick Measure on the tool rail, or press Shift+U.",
+  "Drag between two points: the length and angle show beside it.",
+  "Hold Shift for 15° steps.",
+]
+related = [
+  "guides",
+  "view.rulers",
+]
+keywords = [
+  "ruler",
+  "distance",
+  "angle",
+]
 demo = "measure"
-stub = true
+practice = "Measure the width of something you drew."
 
 [[feature]]
 id = "view.rulers"
@@ -40,4 +110,15 @@ title = "Rulers"
 area = "guides"
 summary = "Rulers along the canvas's top and left, in your units."
 where = ["view:Rulers"]
-stub = true
+how = [
+  "View › Rulers shows rulers along the canvas's top and left.",
+  "They measure in pixels, and hide while the view is turned.",
+]
+related = [
+  "guides",
+  "tool.measure",
+]
+keywords = [
+  "rulers",
+  "units",
+]

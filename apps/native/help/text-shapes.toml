@@ -7,8 +7,27 @@ title = "Text"
 area = "text-shapes"
 summary = "Click to type; the text stays editable on its own layer."
 where = ["tool:Text", "key:text"]
+how = [
+  "Pick Text on the tool rail, or press T.",
+  "Click where the text goes and type; Shift+Enter makes a new line.",
+  "Its settings (the gear on the canvas's pill): font, size, bold, italic, left/centre/right, line height, letter spacing, wrap width and turn.",
+  "Enter (or a click elsewhere) keeps it; Escape cancels. Click the text again later to change it.",
+]
+tips = [
+  "Drag the box to move it while typing. Import a font of your own from the font list.",
+]
+related = [
+  "layers.rasterize",
+  "tool.shape",
+]
+keywords = [
+  "type",
+  "font",
+  "words",
+  "lettering",
+]
 demo = "text"
-stub = true
+practice = "Write a word on the canvas, then make it bold."
 
 [[feature]]
 id = "tool.shape"
@@ -16,5 +35,27 @@ title = "Shape"
 area = "text-shapes"
 summary = "Drag a line, rectangle, ellipse or polygon; painted, or kept editable as a shape layer."
 where = ["tool:Shape", "key:shape", "window:Shape", "layer:Change the shape…", "layer:Export shapes as SVG…"]
+how = [
+  "Pick Shape on the tool rail, or press U.",
+  "Click the chip at the canvas's foot to choose Line, Rectangle, Ellipse or Polygon (with − / + for its sides).",
+  "Drag it out on the canvas; Shift makes it square, round or at 45°.",
+  "Shape layer: on keeps it editable on a layer of its own: right-click › Change the shape… for its fill, outline, corners and size; Export shapes as SVG.",
+]
+tips = [
+  "The Pen path's settings make a shape layer from a path too.",
+]
+related = [
+  "tool.pen",
+  "layers.rasterize",
+]
+keywords = [
+  "rectangle",
+  "ellipse",
+  "circle",
+  "polygon",
+  "line",
+  "vector shape",
+  "svg",
+]
 demo = "shape"
-stub = true
+practice = "Draw a hexagon as a shape layer and change its colour."

@@ -7,7 +7,20 @@ title = "New project"
 area = "files"
 summary = "A new project: its size, frames a second and colours."
 where = ["file:New…", "key:new", "window:New project"]
-stub = true
+how = [
+  "File › New… (Ctrl+N).",
+  "Pick a size, or Custom for any width, height and frame rate.",
+  "Choose Display P3 for wider colours and 16 bits a channel for the smoothest gradients.",
+]
+related = [
+  "file.open",
+  "file.project-settings",
+]
+keywords = [
+  "new file",
+  "new canvas",
+  "document",
+]
 
 [[feature]]
 id = "file.open"
@@ -15,7 +28,20 @@ title = "Open"
 area = "files"
 summary = "Opens a Krayumi project, or a Photoshop, Krita or Procreate file."
 where = ["file:Open…", "key:open"]
-stub = true
+how = [
+  "File › Open… (Ctrl+O), or a recent project under it.",
+  "Opens Krayumi projects (.ppstudio), Photoshop (.psd), Krita (.kra) and Procreate (.procreate) files, layers kept.",
+]
+related = [
+  "file.save",
+  "file.import",
+]
+keywords = [
+  "open file",
+  "psd",
+  "kra",
+  "procreate",
+]
 
 [[feature]]
 id = "file.save"
@@ -23,7 +49,21 @@ title = "Save and Save as"
 area = "files"
 summary = "Saves the project, or a copy under another name."
 where = ["file:Save", "file:Save as…", "key:save", "key:save-as"]
-stub = true
+how = [
+  "File › Save (Ctrl+S) keeps the project; the first time it asks where.",
+  "Save as… (Ctrl+Shift+S) keeps a copy under another name.",
+]
+tips = [
+  "Unsaved work is kept in a recovery copy, so a crash loses nothing.",
+]
+related = [
+  "file.versions",
+  "file.export",
+]
+keywords = [
+  "save",
+  "ctrl s",
+]
 
 [[feature]]
 id = "file.versions"
@@ -31,7 +71,20 @@ title = "Versions"
 area = "files"
 summary = "Earlier saves of this project, to look at or go back to."
 where = ["file:Versions…", "window:Versions"]
-stub = true
+how = [
+  "File › Versions… lists the earlier saves of this project, newest first.",
+  "Open one to look at it or go back to it (as unsaved changes).",
+  "Settings › Files sets how many are kept (20 unless you change it).",
+]
+related = [
+  "file.save",
+]
+keywords = [
+  "history",
+  "backup",
+  "revert",
+  "earlier version",
+]
 
 [[feature]]
 id = "file.import"
@@ -39,7 +92,19 @@ title = "Import a picture"
 area = "files"
 summary = "A picture as a new layer, ready to move and scale."
 where = ["file:Import…", "key:import"]
-stub = true
+how = [
+  "File › Import… (Ctrl+I), or drop a picture on the canvas.",
+  "A PNG, JPEG or WebP comes in on a new layer, ready to move and scale with Transform.",
+]
+related = [
+  "file.linked",
+  "tool.transform",
+]
+keywords = [
+  "import picture",
+  "place image",
+  "add photo",
+]
 
 [[feature]]
 id = "file.linked"
@@ -47,7 +112,18 @@ title = "Place linked picture"
 area = "files"
 summary = "A picture that's read again whenever its file changes."
 where = ["file:Place linked picture…"]
-stub = true
+how = [
+  "File › Place linked picture….",
+  "The picture comes in on a layer that's read again whenever its file changes: a background you're still painting elsewhere.",
+]
+related = [
+  "file.import",
+]
+keywords = [
+  "linked",
+  "smart object",
+  "file layer",
+]
 
 [[feature]]
 id = "file.sequence"
@@ -55,7 +131,19 @@ title = "Image sequence and video frames"
 area = "files"
 summary = "Brings in numbered pictures or a video's frames as frames."
 where = ["file:Image sequence…", "file:Video frames…"]
-stub = true
+how = [
+  "File › Image sequence… brings in numbered pictures as frames.",
+  "File › Video frames… brings in a video's frames (it needs FFmpeg) to trace over (rotoscope).",
+]
+related = [
+  "anim.timeline",
+]
+keywords = [
+  "rotoscope",
+  "video",
+  "frames",
+  "sequence",
+]
 
 [[feature]]
 id = "file.export"
@@ -63,7 +151,25 @@ title = "Export"
 area = "files"
 summary = "PNG, JPEG, WebP, TIFF, PDF, PSD, GIF and video; for screen or print."
 where = ["file:Export…", "window:Export"]
-stub = true
+how = [
+  "Press Export at the top right (or Ctrl+E).",
+  "Pick a format: PNG, JPEG, WebP, TIFF, PDF or PSD for pictures; GIF, APNG, MP4, WebM or ProRes for animation (the videos need FFmpeg).",
+  "Choose what: this frame, the cut, the loop, the scene or everything; which layers or stages show; the size and frame rate.",
+  "For print gives CMYK TIFF or PDF for a printer.",
+]
+related = [
+  "file.film",
+  "file.save",
+]
+keywords = [
+  "export",
+  "png",
+  "gif",
+  "mp4",
+  "video",
+  "print",
+]
+practice = "Export this frame as a PNG."
 
 [[feature]]
 id = "file.film"
@@ -71,7 +177,19 @@ title = "A film of the drawing"
 area = "files"
 summary = "A video of the drawing being made, from the timelapse."
 where = ["file:Film of the drawing…", "window:A film of the drawing"]
-stub = true
+how = [
+  "File › Film of the drawing…: a video of the drawing being made, from the timelapse.",
+  "Choose As drawn or Drawn live, and full or half size; it's made in the background.",
+]
+related = [
+  "timelapse",
+  "file.export",
+]
+keywords = [
+  "timelapse video",
+  "process video",
+  "speedpaint",
+]
 
 [[feature]]
 id = "file.actions"
@@ -79,7 +197,20 @@ title = "Actions"
 area = "files"
 summary = "Record steps once and play them again on any project."
 where = ["file:Actions…", "window:Actions"]
-stub = true
+how = [
+  "File › Actions…: Record, then apply filters and adjustments as usual.",
+  "Stop keeps them as a named action.",
+  "Play it on any layer (one undo step), or on every drawing through the cut.",
+]
+related = [
+  "colour.adjustments",
+]
+keywords = [
+  "macro",
+  "batch",
+  "record",
+  "automation",
+]
 
 [[feature]]
 id = "file.project-settings"
@@ -87,7 +218,19 @@ title = "Project settings"
 area = "files"
 summary = "Frames a second, colour depth and the project's other settings."
 where = ["file:Project settings…", "window:Project settings"]
-stub = true
+how = [
+  "File › Project settings…: the frame rate and the project's other settings.",
+  "Colour depth (8 or 16 bits a channel) is set here too.",
+]
+related = [
+  "file.new",
+  "canvas.size",
+]
+keywords = [
+  "fps",
+  "frame rate",
+  "project",
+]
 
 [[feature]]
 id = "file.quit"
@@ -95,7 +238,16 @@ title = "Quit"
 area = "files"
 summary = "Closes Krayumi (it asks to save first)."
 where = ["file:Quit", "key:quit"]
-stub = true
+how = [
+  "File › Quit (Ctrl+Q). If anything's unsaved it asks first (or keeps a recovery copy, as Settings says).",
+]
+related = [
+  "file.save",
+]
+keywords = [
+  "exit",
+  "close",
+]
 
 [[feature]]
 id = "file.bug"
@@ -103,5 +255,18 @@ title = "Report a bug"
 area = "files"
 summary = "Sends what went wrong, with what you choose to include."
 where = ["window:Bug report"]
+how = [
+  "Press the bug at the top right.",
+  "Say in a few words what went wrong, and how to make it happen again if you know.",
+  "Include the app's details if you like (the version, the system), then Send report: it becomes an issue the team follows, with a link for you.",
+]
+related = [
+  "start.about",
+]
+keywords = [
+  "bug",
+  "report",
+  "problem",
+  "feedback",
+]
 show = "bug/button"
-stub = true

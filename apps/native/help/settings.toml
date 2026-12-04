@@ -7,7 +7,20 @@ title = "Settings"
 area = "settings"
 summary = "General, pen and canvas, brushes, keyboard shortcuts, files and drawing together."
 where = ["file:Settings…", "key:settings", "window:Settings", "settings:General", "settings:Pen and canvas", "settings:Brushes", "settings:Files"]
-stub = true
+how = [
+  "File › Settings… (Ctrl+,).",
+  "General: theme, size of everything, left-handed, tooltips, reduce motion, saving.",
+  "Pen and canvas: pressure and tilt, pen feel, the touch screen, zoom. Brushes: the largest size and more. Files: versions and recovery. Drawing together: your name and who drew with you.",
+]
+related = [
+  "settings.shortcuts",
+  "settings.pen-test",
+]
+keywords = [
+  "preferences",
+  "options",
+  "settings",
+]
 
 [[feature]]
 id = "settings.shortcuts"
@@ -15,7 +28,21 @@ title = "Keyboard shortcuts"
 area = "settings"
 summary = "Every key the app uses, and changing them."
 where = ["settings:Keyboard shortcuts", "help:Keyboard shortcuts…"]
-stub = true
+how = [
+  "Help › Keyboard shortcuts… (or File › Settings… › Keyboard shortcuts).",
+  "Every key the app uses, by group; click one and press the new key.",
+  "A key another action uses is shown; Reset puts the usual key back.",
+]
+related = [
+  "settings",
+  "start.help",
+]
+keywords = [
+  "keys",
+  "hotkeys",
+  "keyboard",
+  "remap",
+]
 
 [[feature]]
 id = "settings.pen-test"
@@ -23,5 +50,17 @@ title = "Pen test"
 area = "settings"
 summary = "Checks the pen's pressure and tilt, and how it feels."
 where = ["window:Pen test"]
+how = [
+  "On the start page, press Pen test.",
+  "Draw: it shows your pen's pressure and tilt, and how strokes feel with your settings.",
+]
+related = [
+  "settings",
+]
+keywords = [
+  "tablet",
+  "pressure",
+  "tilt",
+  "calibrate",
+]
 show = "home/pen-test"
-stub = true
