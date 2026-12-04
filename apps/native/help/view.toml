@@ -6,12 +6,16 @@ id = "tool.hand"
 title = "Hand"
 area = "view"
 summary = "Drag to move the view (or hold Space with any tool)."
-where = ["tool:Hand"]
+where = [
+  "tool:Hand",
+]
 how = [
   "Hold Space with any tool, or pick the Hand on the tool rail (in the Everything workspace).",
   "Drag to move the view; the drawing doesn't change.",
   "The middle mouse button moves it too; Shift+drag turns it.",
 ]
+demo = "hand"
+practice = "Move the view with Space and drag."
 related = [
   "view.zoom",
   "view.rotate",
@@ -21,15 +25,22 @@ keywords = [
   "scroll",
   "move view",
 ]
-demo = "hand"
-practice = "Move the view with Space and drag."
 
 [[feature]]
 id = "view.zoom"
 title = "Zoom"
 area = "view"
 summary = "Closer or farther; fit the canvas to the window or show it at actual size."
-where = ["view:Zoom in", "view:Zoom out", "view:Fit to window", "view:Actual size", "key:zoom-in", "key:zoom-out", "key:fit", "key:actual-size"]
+where = [
+  "view:Zoom in",
+  "view:Zoom out",
+  "view:Fit to window",
+  "view:Actual size",
+  "key:zoom-in",
+  "key:zoom-out",
+  "key:fit",
+  "key:actual-size",
+]
 how = [
   "Press + or = to zoom in, − to zoom out, or scroll with Ctrl held (Settings can make the wheel zoom on its own).",
   "0 fits the whole canvas in the window; 1 shows it at actual size.",
@@ -38,6 +49,7 @@ how = [
 tips = [
   "Settings › Pen and canvas has smooth zoom.",
 ]
+practice = "Zoom in on a detail, then press 0 to fit."
 related = [
   "tool.hand",
   "view.rotate",
@@ -48,19 +60,30 @@ keywords = [
   "fit",
   "100%",
 ]
-practice = "Zoom in on a detail, then press 0 to fit."
 
 [[feature]]
 id = "view.rotate"
 title = "Rotate and flip the view"
 area = "view"
 summary = "Turn or mirror the view to draw at a better angle (the drawing doesn't change)."
-where = ["view:Rotate view", "view:Flip view", "view:Reset view", "canvas:Rotate view", "canvas:Flip view", "canvas:Reset view", "key:rotate-left", "key:rotate-right", "key:rotate-reset", "key:mirror"]
+where = [
+  "view:Rotate view",
+  "view:Flip view",
+  "view:Reset view",
+  "canvas:Rotate view",
+  "canvas:Flip view",
+  "canvas:Reset view",
+  "key:rotate-left",
+  "key:rotate-right",
+  "key:rotate-reset",
+  "key:mirror",
+]
 how = [
   "Press 4 or 6 to turn the view 15° left or right; 5 straightens it.",
   "H mirrors the view to check your drawing with fresh eyes.",
   "Right-click the canvas › More › Rotate view has 45°, 90°, 180°. The drawing never changes.",
 ]
+practice = "Turn the view, then straighten it."
 related = [
   "view.zoom",
   "tool.hand",
@@ -71,19 +94,22 @@ keywords = [
   "flip view",
   "mirror view",
 ]
-practice = "Turn the view, then straighten it."
 
 [[feature]]
 id = "view.references"
 title = "Reference pictures"
 area = "view"
 summary = "Pictures to draw from beside the canvas (never part of the drawing)."
-where = ["view:Reference pictures", "key:reference"]
+where = [
+  "view:Reference pictures",
+  "key:reference",
+]
 how = [
   "View › Reference pictures (Alt+R) shows your reference pictures beside the canvas.",
   "Import pictures to draw from; they're kept with the project but never in the drawing or its exports.",
   "Each has its own zoom, flip, grey and grid; Draw on it lets your pen trace through it onto the canvas.",
 ]
+practice = "Add a reference picture and show it beside the canvas."
 related = [
   "view.bars",
 ]
@@ -92,14 +118,17 @@ keywords = [
   "photo",
   "model sheet",
 ]
-practice = "Add a reference picture and show it beside the canvas."
 
 [[feature]]
 id = "view.bars"
 title = "Showing the bars"
 area = "view"
 summary = "Shows or hides the panel, timeline and tools."
-where = ["view:Tools", "view:Timeline", "view:Panel"]
+where = [
+  "view:Tools",
+  "view:Timeline",
+  "view:Panel",
+]
 how = [
   "View › Tools, Timeline and Panel show or hide each bar.",
   "Each workspace remembers its own.",
@@ -119,7 +148,10 @@ id = "view.full-screen"
 title = "Full screen"
 area = "view"
 summary = "The window fills the screen."
-where = ["view:Full screen", "key:full-screen"]
+where = [
+  "view:Full screen",
+  "key:full-screen",
+]
 how = [
   "Press F11 (or View › Full screen) to fill the screen; again to go back.",
 ]
@@ -136,7 +168,12 @@ id = "view.workspaces-edit"
 title = "Workspaces"
 area = "view"
 summary = "Switch workspace with its tab; each keeps its own layout."
-where = ["workspace:Draw", "workspace:Animate", "workspace:Colour", "workspace:Everything"]
+where = [
+  "workspace:Draw",
+  "workspace:Animate",
+  "workspace:Colour",
+  "workspace:Everything",
+]
 how = [
   "Right-click a workspace tab › Customise workspaces….",
   "Rename one, choose the bars and panels it opens with and its tools, or make your own from one of the four.",

@@ -5,14 +5,32 @@
 id = "colour.convert"
 title = "Colour spaces (sRGB / Display P3)"
 area = "colour"
-summary = "Converts the project's colours to Display P3 or sRGB, or reads them as the other space."
-where = ["file:Convert colours to Display P", "file:Convert colours to sRGB", "file:Read the colours as the other space"]
+summary = "Changes the project's colour space between sRGB (the usual colours of the web and most screens) and Display P3 (a wider range of brighter, more saturated colours)."
+where = [
+  "file:Convert colours to Display P",
+  "file:Convert colours to sRGB",
+  "file:Read the colours as the other space",
+]
+about = [
+  "A colour space is the range of colours a picture can hold and how its colour numbers are read. sRGB is the standard for the web, phones and most monitors; every app and site understands it. Display P3 holds noticeably more vivid reds, greens and oranges, which wide-gamut screens (recent Macs, iPhones, many newer monitors) can show.",
+  "Convert colours to Display P3 or Convert colours to sRGB changes the project's space and converts every pixel so the picture looks the same on screen as before. Converting from P3 to sRGB pulls colours that sRGB can't hold back to the nearest it can. Read the colours as the other space does something different: it keeps the numbers and only changes the label, so the picture looks different. Use it when a file was opened with the wrong space.",
+  "Exports are labelled with the project's space so other apps show the colours correctly. On a screen that can't show P3, Krayumi shows the nearest sRGB colours.",
+]
 how = [
-  "File › Convert colours to Display P3 (wider, brighter colours) or to sRGB (the usual web colours).",
-  "The picture is converted so it looks the same; Read the colours as the other space keeps the numbers and changes how they look.",
+  "Open File › Convert colours to Display P3 (or to sRGB, when the project is P3).",
+  "The project changes space, and the picture should look the same.",
+  "If the colours looked wrong after opening a file, try File › Read the colours as the other space instead.",
+]
+uses = [
+  "Display P3 for art viewed on modern phones, tablets and Macs, where vivid colours show.",
+  "sRGB for the web, social media and anywhere you're not sure how it will be shown.",
+]
+notes = [
+  "P3 colours outside sRGB can't come back once converted to sRGB: they're pulled to the nearest sRGB colour.",
+  "A new project's space is chosen on the start page (Custom).",
 ]
 tips = [
-  "Exports are labelled with the project's colour space.",
+  "When in doubt, stay in sRGB: it looks the same everywhere.",
 ]
 related = [
   "file.export",
@@ -28,14 +46,38 @@ keywords = [
 id = "colour.adjustments"
 title = "Adjustments"
 area = "colour"
-summary = "Brightness, curves, hue and more, on a layer or as an adjustment layer you can change later."
-where = ["window:Adjustments", "layer:Change the adjustment…"]
-how = [
-  "Press Ctrl+U (Adjust the layer): a card opens beside the canvas.",
-  "Pick Colour (hue, saturation, brightness, contrast), Curves, Levels, Gradient map or Filters (31: blurs, sharpen, stylise, distort, colour).",
-  "The canvas changes as you move the sliders. Apply keeps it; Cancel puts it back.",
-  "For a change you can edit later, use the adjustment-layer button under the Layer tab's list instead.",
+summary = "Change the colours and tones of a layer with live sliders: hue, saturation, brightness, contrast, curves, levels, gradient maps and 31 filters. Apply them for good, or keep them editable as an adjustment layer."
+where = [
+  "window:Adjustments",
+  "layer:Change the adjustment…",
 ]
+about = [
+  "Adjustments change the colours of what's already painted instead of repainting it. Colour changes hue (shifts every colour round the colour wheel), saturation (how strong the colours are), brightness and contrast. Curves and Levels reshape the tones from shadows to highlights. Gradient map recolours the picture by mapping its darks to lights onto a gradient. Filters (31 of them) blur, sharpen, stylise, distort and recolour.",
+  "There are two ways to use them. Adjust the layer (Ctrl+U) opens a card beside the canvas and changes the layer you're on; the canvas updates as you move the sliders, Apply makes it permanent and Cancel puts it back. An adjustment layer, from the button under the Layer tab's list, applies the adjustment to everything under it in the stack without changing any pixels. You can open it later to change the settings, hide it, mask it to part of the picture, or delete it.",
+]
+how = [
+  "Pick the layer to change and press Ctrl+U. The adjustment card opens beside the canvas.",
+  "Pick the kind: Colour, Curves, Levels, Gradient map or Filters.",
+  "Move the sliders while watching the canvas.",
+  "Click Apply to keep the change, or Cancel to undo it.",
+  "For a change you can edit later, click the adjustment-layer button under the Layer tab's list instead, then set it up the same way. Right-click it › Change the adjustment… to change it later.",
+]
+uses = [
+  "Fixing colours after painting: warmer, cooler, more contrast.",
+  "Trying colour schemes with Hue without repainting.",
+  "Mood and lighting with Curves and Gradient maps.",
+  "Blur, sharpen and stylised effects with Filters.",
+]
+notes = [
+  "Adjust the layer changes only the layer you're on. An adjustment layer changes everything under it.",
+  "Applied adjustments change the pixels: Undo is the only way back. Adjustment layers can always be changed.",
+]
+tips = [
+  "Check values with the Grayscale view before and after: good colours need good values.",
+  "Mask an adjustment layer to limit it to part of the picture.",
+]
+demo = "adjust"
+practice = "Turn the hue of a layer with Ctrl+U."
 related = [
   "layers.basics",
   "colour.views",
@@ -49,20 +91,44 @@ keywords = [
   "filter",
   "sharpen",
 ]
-demo = "adjust"
-practice = "Turn the hue of a layer with Ctrl+U."
 
 [[feature]]
 id = "colour.palettes"
 title = "Palettes"
 area = "colour"
-summary = "Your colours kept together: add, name, make from a picture or from a pack."
-where = ["panel:Colour", "palette:Add the colour you’re painting with", "palette:New palette", "palette:Rename palette…", "palette:Palette from a picture…", "palette:Delete palette", "palette:Add a pack’s palette"]
-how = [
-  "Open the Colour tab: your palette's colours are under the colour field.",
-  "Click a colour to paint with it.",
-  "The palette's name opens its menu: add the colour you're painting with, make a new palette, rename it, make one from a picture, or add one from a pack.",
+summary = "Palettes keep your colours together in the Colour tab: add the colour you're painting with, make palettes from pictures, and add palettes from packs."
+where = [
+  "panel:Colour",
+  "palette:Add the colour you’re painting with",
+  "palette:New palette",
+  "palette:Rename palette…",
+  "palette:Palette from a picture…",
+  "palette:Delete palette",
+  "palette:Add a pack’s palette",
 ]
+about = [
+  "A palette is a named set of colours shown under the colour field in the Colour tab. Click a colour in it to paint with it. Keeping a limited palette per picture or per character keeps colours consistent and saves picking them again.",
+  "The palette's name is also its menu. From it you can add the colour you're painting with, make a new empty palette, rename the palette, delete it, make one from a picture (Krayumi picks the main colours of an image you choose), or add a palette that comes with a brush or colour pack. Palettes are kept with the project, and each change to them can be undone.",
+]
+how = [
+  "Open the Colour tab. The palette's colours are under the colour field.",
+  "Click a colour to paint with it.",
+  "To add a colour, pick it in the colour field, then open the palette's name › Add the colour you're painting with.",
+  "To start a new palette, open the palette's name › New palette, then rename it.",
+  "To make a palette from an image, open the palette's name › Palette from a picture… and pick the image.",
+  "To use a pack's palette, open the palette's name › Add a pack's palette.",
+]
+uses = [
+  "A palette per character or per project, so colours match across drawings.",
+  "Taking colour schemes from photos, film stills or paintings you like.",
+]
+notes = [
+  "Palettes belong to the project: they're saved with it, so a new project starts with its own.",
+]
+tips = [
+  "Right-click a colour in the palette to rename it, copy its hex code or delete it.",
+]
+practice = "Add the colour you're painting with to your palette."
 related = [
   "colour.swatch",
   "tool.eyedropper",
@@ -72,17 +138,32 @@ keywords = [
   "colours",
   "palette",
 ]
-practice = "Add the colour you're painting with to your palette."
 
 [[feature]]
 id = "colour.swatch"
 title = "A palette colour"
 area = "colour"
-summary = "Paint with it, rename it, copy its hex code or delete it."
-where = ["colour:Make it the colour you’re painting with", "colour:Rename…", "colour:Copy hex code", "colour:Delete"]
+summary = "Right-click a colour in a palette to paint with it, give it a name, copy its hex code or delete it."
+where = [
+  "colour:Make it the colour you’re painting with",
+  "colour:Rename…",
+  "colour:Copy hex code",
+  "colour:Delete",
+]
+about = [
+  "Each colour in a palette (a swatch) has its own menu. Naming colours (Skin shadow, Sky top) makes a palette easier to use. Copy hex code copies its code (like #E8492F) to paste into other apps or share.",
+]
 how = [
-  "Right-click a colour in the palette.",
-  "Paint with it, rename it, copy its hex code, or delete it.",
+  "Right-click a colour in the palette in the Colour tab.",
+  "Pick Make it the colour you're painting with, Rename…, Copy hex code or Delete.",
+]
+uses = [
+  "Labelling colours in a character's palette.",
+  "Sharing exact colours with others or using them in other apps.",
+]
+notes = []
+tips = [
+  "Drag swatches to reorder them.",
 ]
 related = [
   "colour.palettes",
@@ -96,14 +177,42 @@ keywords = [
 id = "colour.colorize"
 title = "Colorize mask"
 area = "colour"
-summary = "Drop colour hints on line art and the mask fills the areas between the lines."
-where = ["window:Colorize mask"]
+summary = "Scribble rough colour hints between your lines and the colorize mask floods each closed area with flat colour, on a flats layer under the lines."
+where = [
+  "window:Colorize mask",
+]
+about = [
+  "Colorize mask (Krita has the same idea) makes flat colours from rough hints. You don't fill each area: you scribble a little of each colour inside the areas, and every region the lines enclose fills with the colour of the hint in it. The flats go on a layer of their own under the lines, which aren't touched.",
+  "It stays live. Change a hint, add one or redraw a line, and the flats are made again a moment later. A background hint keeps a part clear (no colour), such as the space round a character. Gaps in the lines are closed by the gap width set in its card. In an animation, Carry to next drawing copies the hints to the next drawing of the cut, so it colours with a few fixes.",
+  "While the mask's hints, lines or flats layer is picked, a small card over the canvas offers what it can do: paint hints or stop, background hint, the gap width, make the flats now, carry to the next drawing, and take the mask away.",
+]
 how = [
   "Pick your line-art layer, then the Fill tool.",
-  "In the Fill's settings (the gear on the canvas's pill) choose Colorize mask (flats from hints).",
-  "Scribble rough colour hints between the lines: each closed area floods with flat colour, on a flats layer under the lines.",
-  "Its card sets a background hint, carries the hints to the next drawing, or finishes.",
+  "In the Fill's settings (the gear on the pill at the canvas's top left), click Colorize mask (flats from hints).",
+  "Pick a colour and scribble a rough hint inside each area that should have it. You don't need to fill the area, a stroke is enough.",
+  "Watch the areas flood with colour on the flats layer under the lines.",
+  "Use Background hint in the card on parts that should stay empty.",
+  "When the flats are right, stop painting hints in the card. In an animation, Carry to next drawing moves on to the next drawing.",
 ]
+uses = [
+  "Fast flats for comics and character art.",
+  "Colouring animation drawing after drawing with the same hints.",
+]
+notes = [
+  "It needs closed areas. A gap wider than the gap width lets colour flow into the next area.",
+  "Undoing a hint stroke makes the flats again without it.",
+]
+tips = [
+  "Put one hint stroke per area and fix leaks by closing lines rather than adding hints.",
+]
+show = "canvas/pill"
+way = [
+  "Your line layer",
+  "Fill tool",
+  "Its settings ⚙",
+  "Colorize mask",
+]
+practice = "Colour three areas of a drawing with colorize hints."
 related = [
   "tool.fill",
   "layers.reference",
@@ -114,20 +223,35 @@ keywords = [
   "auto colour",
   "colorize",
 ]
-way = ["Your line layer", "Fill tool", "Its settings ⚙", "Colorize mask"]
-show = "canvas/pill"
-practice = "Colour three areas of a drawing with colorize hints."
 
 [[feature]]
 id = "colour.views"
 title = "Checking values"
 area = "colour"
-summary = "Grayscale, notan and squint views show the picture's light and dark (on screen only)."
-where = ["canvas:Grayscale view", "canvas:Notan view", "canvas:Squint view"]
+summary = "Grayscale, Notan and Squint views show the picture's light and dark values, to check your drawing reads well. They only change the screen, never the drawing."
+where = [
+  "canvas:Grayscale view",
+  "canvas:Notan view",
+  "canvas:Squint view",
+]
+about = [
+  "A picture reads well when its values (how light or dark each part is) are clear, whatever the colours. These views make the values easy to judge. Grayscale shows the picture without colour. Notan reduces it to just 2 or 3 flat tones (black, white and sometimes a grey), which shows the big shapes of light and shadow. Squint blurs it, the way squinting at a painting does, so details fall away and only the main masses remain.",
+  "They change only how the canvas looks on screen. You can keep painting in colour while a view is on, and exports aren't affected.",
+]
 how = [
-  "Right-click the canvas › More › Grayscale view, Notan view (2 or 3 tones) or Squint view.",
-  "They only change how the canvas shows, to check values and shapes: the drawing stays as it is.",
-  "Pick it again to switch it off.",
+  "Right-click the canvas › More › Grayscale view, Notan view or Squint view.",
+  "Look at the big shapes: is the subject clear, are lights and darks grouped?",
+  "Pick the same view again to switch it off.",
+]
+uses = [
+  "Checking that a colour picture has a clear focal point and readable shapes.",
+  "Planning lighting: block in values with Notan before colouring.",
+]
+notes = [
+  "Only the screen changes. The drawing and exports stay in colour.",
+]
+tips = [
+  "Flip the canvas view as well: fresh eyes catch more.",
 ]
 related = [
   "colour.adjustments",

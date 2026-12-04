@@ -5,17 +5,35 @@
 id = "tool.text"
 title = "Text"
 area = "text-shapes"
-summary = "Click to type; the text stays editable on its own layer."
-where = ["tool:Text", "key:text"]
+summary = "Click on the canvas and type. The text stays editable on a text layer of its own, with its font, size, style, alignment and spacing."
+where = [
+  "tool:Text",
+  "key:text",
+]
+about = [
+  "The Text tool puts lettering on a text layer, which keeps the words as text rather than pixels, so you can change the wording, font or size at any time. The text's settings (the gear on the pill at the canvas's top left) hold its font, size, Bold, Italic, Left, Centre or Right alignment, line height, letter spacing, a wrap width (0 for none, or a width at which lines break), and a turn angle.",
+  "You can use the fonts on your computer, or import a font file of your own from the font list. To paint on lettering or distort it with liquify, convert the layer to pixels first.",
+]
 how = [
   "Pick Text on the tool rail, or press T.",
-  "Click where the text goes and type; Shift+Enter makes a new line.",
-  "Its settings (the gear on the canvas's pill): font, size, bold, italic, left/centre/right, line height, letter spacing, wrap width and turn.",
-  "Enter (or a click elsewhere) keeps it; Escape cancels. Click the text again later to change it.",
+  "Click on the canvas where the text should start, and type. Shift+Enter makes a new line.",
+  "Open the text settings to change the font, size, bold, italic, alignment, line height, letter spacing, wrap width or turn.",
+  "Drag the text's box to move it while you type.",
+  "Press Enter, or click elsewhere, to keep it. Escape cancels.",
+  "Later, click the text with the Text tool to change it again.",
+]
+uses = [
+  "Titles, captions and speech for comics.",
+  "Labels on diagrams and designs.",
+]
+notes = [
+  "Painting on a text layer turns it into pixels. Undo brings the text back.",
 ]
 tips = [
-  "Drag the box to move it while typing. Import a font of your own from the font list.",
+  "Import a font from the font list to use lettering fonts you've bought or downloaded.",
 ]
+demo = "text"
+practice = "Write a word on the canvas, then make it bold."
 related = [
   "layers.rasterize",
   "tool.shape",
@@ -26,24 +44,44 @@ keywords = [
   "words",
   "lettering",
 ]
-demo = "text"
-practice = "Write a word on the canvas, then make it bold."
 
 [[feature]]
 id = "tool.shape"
 title = "Shape"
 area = "text-shapes"
-summary = "Drag a line, rectangle, ellipse or polygon; painted, or kept editable as a shape layer."
-where = ["tool:Shape", "key:shape", "window:Shape", "layer:Change the shape…", "layer:Export shapes as SVG…"]
+summary = "Drag out a line, rectangle, ellipse or polygon. It's painted with your brush, or kept as an editable shape layer with its own fill and outline."
+where = [
+  "tool:Shape",
+  "key:shape",
+  "window:Shape",
+  "layer:Change the shape…",
+  "layer:Export shapes as SVG…",
+]
+about = [
+  "The Shape tool draws clean geometric shapes. Pick the kind on the chip at the canvas's foot: Line, Rectangle, Ellipse or Polygon (with − and + to set its number of sides). Drag on the canvas to set its size; holding Shift makes a square, a circle, or a line at 45° steps.",
+  "By default a shape is painted with your current brush and colour, like a perfectly steady stroke. With Shape layer: on (on the same chip), it becomes a shape layer instead, kept as a shape: right-click it › Change the shape… to change its fill, outline, corner rounding and size later, and Export shapes as SVG… saves shape layers as a vector file. Shape layers stay perfectly sharp at any size.",
+]
 how = [
-  "Press U, or pick Shape on the tool rail (in the Everything workspace).",
-  "Click the chip at the canvas's foot to choose Line, Rectangle, Ellipse or Polygon (with − / + for its sides).",
-  "Drag it out on the canvas; Shift makes it square, round or at 45°.",
-  "Shape layer: on keeps it editable on a layer of its own: right-click › Change the shape… for its fill, outline, corners and size; Export shapes as SVG.",
+  "Press U, or pick Shape on the tool rail (it's on the Everything workspace's rail).",
+  "Click the chip at the canvas's foot and choose Line, Rectangle, Ellipse or Polygon (− / + for the sides).",
+  "Turn Shape layer on or off on the chip.",
+  "Drag on the canvas to draw the shape. Hold Shift for a square, circle or 45° line.",
+  "For a shape layer, right-click it › Change the shape… to adjust its fill, outline, corners and size later.",
+]
+uses = [
+  "Panel borders, frames and UI elements.",
+  "Clean geometric parts of drawings: wheels, windows, buildings.",
+  "Logos and icons you'll export as SVG.",
+]
+notes = [
+  "Painting directly on a shape layer turns it into pixels.",
 ]
 tips = [
-  "The Pen path's settings make a shape layer from a path too.",
+  "The Pen path's settings make a shape layer from any path you draw, for custom shapes.",
+  "Hold the pen still at the end of a Brush stroke for a hand-drawn shape that snaps clean (QuickShape).",
 ]
+demo = "shape"
+practice = "Draw a hexagon as a shape layer and change its colour."
 related = [
   "tool.pen",
   "layers.rasterize",
@@ -57,5 +95,3 @@ keywords = [
   "vector shape",
   "svg",
 ]
-demo = "shape"
-practice = "Draw a hexagon as a shape layer and change its colour."

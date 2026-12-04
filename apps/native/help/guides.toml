@@ -5,17 +5,37 @@
 id = "guides"
 title = "Guides"
 area = "guides"
-summary = "Grids, perspective, rulers, composition guides and drawing assistants that strokes snap to."
-where = ["canvas:Guides", "canvas:Snap to guides"]
+summary = "Guides draw helper lines over the canvas: grids, perspective, rulers, composition guides and drawing assistants that your strokes can follow."
+where = [
+  "canvas:Guides",
+  "canvas:Snap to guides",
+]
+about = [
+  "Guides are drawn over the canvas but never become part of the drawing, and they aren't exported. The Guides settings hold them all. A grid can be square or isometric, at a size you set. Perspective sets up 1, 2 or 3 vanishing points. The ruler is a straight edge that strokes started on it run along. Symmetry mirrors strokes. Composition guides divide the frame into thirds, the golden ratio, a golden spiral, diagonals, triangles, a cross, an armature, or safe areas for video.",
+  "Drawing assistants are guides that pull your strokes: an ellipse, concentric ellipses, parallel lines, an infinite ruler, a vanishing point, a curve or a fisheye. Each has a strength, from a gentle pull to snapping exactly. With Guide snap on this layer, strokes follow them. Snap to guides in the canvas menu turns snapping on and off quickly. Move guides lets you drag their points to place them.",
+  "Guide sets save a scene's guides under a name, to use again in another drawing.",
+]
 how = [
-  "Right-click the canvas › More › Guides opens the Guides settings.",
-  "Switch on a grid (square or isometric, its size), perspective (1, 2 or 3 point), a ruler, symmetry, or a composition guide (thirds, golden ratio, golden spiral, diagonals, triangles, cross, armature, safe areas).",
-  "Add drawing assistants: ellipse, concentric ellipses, parallel lines, infinite ruler, vanishing point, curve, fisheye; each pulls strokes with its own strength.",
-  "Move guides lets you drag their points; Guide snap on this layer makes strokes follow them.",
+  "Right-click the canvas › More › Guides to open the Guides settings.",
+  "Switch on what you need: a grid, perspective (1, 2 or 3 point), a ruler, symmetry or a composition guide.",
+  "To draw along guides, add a drawing assistant and set its strength, then turn on Guide snap on this layer.",
+  "Turn on Move guides and drag their points to place them, then turn it off to draw.",
+  "Use Snap to guides in the canvas menu to switch snapping on and off as you work.",
+]
+uses = [
+  "Perspective drawing of rooms, streets and buildings.",
+  "Even ellipses for wheels, cups and eyes; straight parallel lines for hatching.",
+  "Planning compositions with thirds or the golden ratio.",
+  "Isometric game art on an isometric grid.",
+]
+notes = [
+  "Guides are only on screen: they're never painted or exported.",
+  "Strokes only follow guides with snapping on.",
 ]
 tips = [
-  "Snap to guides (the canvas menu) turns snapping on and off quickly. Guide sets keep a scene's guides to use again.",
+  "Save a scene's perspective as a guide set and load it for every drawing of that scene.",
 ]
+practice = "Turn on a 2-point perspective and draw a box along it."
 related = [
   "guides.symmetry",
   "tool.measure",
@@ -30,19 +50,39 @@ keywords = [
   "composition",
   "rule of thirds",
 ]
-practice = "Turn on a 2-point perspective and draw a box along it."
 
 [[feature]]
 id = "guides.symmetry"
 title = "Symmetry"
 area = "guides"
-summary = "Strokes mirror left–right, up–down, both, or round a middle (radial)."
-where = ["canvas:Symmetry"]
-how = [
-  "Right-click the canvas › More › Symmetry and pick Vertical, Horizontal, Both or Radial (with how many copies).",
-  "Paint: every stroke is mirrored as you go.",
-  "The Guides settings move its axes; Off stops it.",
+summary = "Every stroke is mirrored as you paint: left to right, top to bottom, both, or round the middle like a kaleidoscope (radial)."
+where = [
+  "canvas:Symmetry",
 ]
+about = [
+  "With symmetry on, each stroke you paint is copied across one or more mirror lines as you draw it. Vertical mirrors left to right across an upright line; Horizontal mirrors top to bottom; Both does both at once (four copies); Radial repeats the stroke round a centre point, as many copies as you set, for mandalas and wheels.",
+  "The mirror lines show on the canvas while it's on. Their position can be moved in the Guides settings.",
+]
+how = [
+  "Right-click the canvas › More › Symmetry.",
+  "Pick Vertical, Horizontal, Both, or Radial with how many copies.",
+  "Paint: every stroke is mirrored as you go.",
+  "Move the axes in the Guides settings if the middle isn't where you need it.",
+  "Pick Off to stop.",
+]
+uses = [
+  "Faces, masks, robots and characters seen from the front.",
+  "Mandalas, patterns and ornaments (radial).",
+  "Symmetrical objects: vases, bottles, buildings.",
+]
+notes = [
+  "Strokes on a line layer with symmetry on are painted as plain strokes, not kept as editable strokes.",
+]
+tips = [
+  "Draw the overall shape with symmetry, then turn it off to add natural asymmetry.",
+]
+demo = "symmetry"
+practice = "Draw half a face with vertical symmetry on."
 related = [
   "guides",
   "guides.wrap",
@@ -53,20 +93,38 @@ keywords = [
   "kaleidoscope",
   "radial",
 ]
-demo = "symmetry"
-practice = "Draw half a face with vertical symmetry on."
 
 [[feature]]
 id = "guides.wrap"
 title = "Wrap-around"
 area = "guides"
-summary = "The canvas tiles in every direction for seamless patterns; export a 3 × 3 preview."
-where = ["canvas:Wrap around (seamless tile)", "canvas:Export a 3 × 3 tile preview…"]
+summary = "Wrap-around makes the canvas repeat in every direction, so whatever goes off one edge comes back in at the other: the way to make seamless tiling patterns."
+where = [
+  "canvas:Wrap around (seamless tile)",
+  "canvas:Export a 3 × 3 tile preview…",
+]
+about = [
+  "Patterns and textures that repeat need edges that match exactly. With Wrap around on, the canvas shows 3 × 3 copies of itself, and painting across any edge continues on the opposite edge, for strokes and fills alike. The seams are always invisible because there are none.",
+  "Export a 3 × 3 tile preview… saves a picture of the tile repeated, to check how the pattern looks over a larger area.",
+]
 how = [
   "Right-click the canvas › More › Wrap around (seamless tile).",
-  "The canvas shows 3 × 3; paint off one edge and it comes in at the other, fills and strokes too.",
-  "Export a 3 × 3 tile preview… (same menu) saves how the tile repeats.",
+  "Paint freely, including across the edges: they continue on the other side.",
+  "Right-click the canvas › More › Export a 3 × 3 tile preview… to save how it repeats.",
+  "Pick Wrap around again to switch it off.",
 ]
+uses = [
+  "Fabric, wallpaper and surface patterns.",
+  "Game textures and backgrounds that tile.",
+]
+notes = [
+  "Strokes are painted on the processor rather than the graphics card while it's on, so very large brushes can be a little slower.",
+]
+tips = [
+  "Check the preview at a smaller zoom: repeating patterns show unwanted lines and clumps more clearly from a distance.",
+]
+demo = "wrap"
+practice = "Paint a stroke across the edge and see it come in on the other side."
 related = [
   "guides.symmetry",
   "file.export",
@@ -78,20 +136,34 @@ keywords = [
   "texture",
   "repeat",
 ]
-demo = "wrap"
-practice = "Paint a stroke across the edge and see it come in on the other side."
 
 [[feature]]
 id = "tool.measure"
 title = "Measure"
 area = "guides"
-summary = "Drag to measure a length and angle."
-where = ["tool:Measure", "key:measure"]
+summary = "Drag between two points to measure the distance and angle, shown beside the line."
+where = [
+  "tool:Measure",
+  "key:measure",
+]
+about = [
+  "The Measure tool shows how long a line is and what angle it makes, without drawing anything. The length is shown in your units (Settings › Units: pixels, inches or centimetres), and the measurement stays until you measure again. Holding Shift keeps the angle to 15° steps.",
+]
 how = [
   "Pick Measure on the tool rail, or press Shift+U.",
-  "Drag between two points: the length and angle show beside it.",
+  "Press at one point and drag to the other. The length and angle show beside the line.",
   "Hold Shift for 15° steps.",
 ]
+uses = [
+  "Checking proportions: is the arm as long as it should be?",
+  "Measuring for print in inches or centimetres.",
+]
+notes = [
+  "It doesn't draw anything on the layer.",
+]
+tips = []
+demo = "measure"
+practice = "Measure the width of something you drew."
 related = [
   "guides",
   "view.rulers",
@@ -101,19 +173,30 @@ keywords = [
   "distance",
   "angle",
 ]
-demo = "measure"
-practice = "Measure the width of something you drew."
 
 [[feature]]
 id = "view.rulers"
 title = "Rulers"
 area = "guides"
-summary = "Rulers along the canvas's top and left, in your units."
-where = ["view:Rulers"]
-how = [
-  "View › Rulers shows rulers along the canvas's top and left.",
-  "They measure in pixels, and hide while the view is turned.",
+summary = "Rulers along the top and left of the canvas show positions in your units."
+where = [
+  "view:Rulers",
 ]
+about = [
+  "Rulers help with placement and sizing: they show distances along the canvas's top and left edges, in the units set in Settings. They hide while the view is turned, as they can't line up with a rotated canvas.",
+]
+how = [
+  "Open View › Rulers to show them, and again to hide them.",
+  "Change the units in Settings (pixels, inches or centimetres).",
+]
+uses = [
+  "Placing elements precisely.",
+  "Working to print sizes.",
+]
+notes = [
+  "They hide while the canvas view is turned.",
+]
+tips = []
 related = [
   "guides",
   "tool.measure",
