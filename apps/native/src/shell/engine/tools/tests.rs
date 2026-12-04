@@ -2850,3 +2850,32 @@ fn guide_sets_put_the_guides_back() {
     );
     assert!(s.guide_sets.is_empty());
 }
+
+/// Wrap-around: the canvas menu turns it on (kept with the guides); a stroke off the right
+/// edge comes in at the left; the 3 × 3 preview repeats the picture.
+#[test]
+fn wrap_around_paints_a_seamless_tile() {
+    let (mut e, mut s) = engine();
+    s.settings.smoothing.brush = 0.0;
+    other(&mut e, &mut s, super::WRAP);
+    assert!(s.tooling.guides.wrap && e.painter.wrap());
+    let (w, _) = (e.painter.width() as f32, e.painter.height() as f32);
+    s.tool = Tool::Brush;
+    stroke_along(&mut e, &mut s, &[(w - 30.0, 100.0), (w + 30.0, 100.0)]);
+    let id = e.painter.active_layer();
+    let l = e.painter.layer_rgba(id);
+    let a = |x: usize, y: usize| l[(y * w as usize + x) * 4 + 3];
+    assert!((95..106).any(|y| a(20, y) > 100), "came in at the left");
+    // kept with the guides, read back
+    let v = serde_json::to_value(&s.tooling.guides).unwrap();
+    assert!(super::guides::read_guides(&v).unwrap().wrap);
+    let d = std::env::temp_dir().join(format!("krayumi-tile-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let out = d.join("tiled.png");
+    crate::shell::engine::files::save_tile_preview(&e, &out).unwrap();
+    let img = image::open(&out).unwrap();
+    assert_eq!(img.width(), e.painter.width() * 3);
+    let _ = std::fs::remove_dir_all(&d);
+    other(&mut e, &mut s, super::WRAP);
+    assert!(!e.painter.wrap());
+}

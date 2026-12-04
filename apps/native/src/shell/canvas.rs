@@ -61,6 +61,30 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
         .radius(24.0)
         .look(look, squint),
     );
+    // wrap-around: the picture again on every side, so the tile's seams show joined
+    if s.tooling.guides.wrap {
+        let m = v.inverse_affine(inner, 1.0);
+        let (w, h) = (v.doc_w as f32, v.doc_h as f32);
+        for (dx, dy) in [
+            (-1.0, -1.0),
+            (0.0, -1.0),
+            (1.0, -1.0),
+            (-1.0, 0.0),
+            (1.0, 0.0),
+            (-1.0, 1.0),
+            (0.0, 1.0),
+            (1.0, 1.0),
+        ] {
+            let mut n = m;
+            n[4] -= dx * w;
+            n[5] -= dy * h;
+            f.put(
+                Quad::canvas([r.x, r.y, r.w, r.h], n, [w, h], [0.0; 4], v.zoom >= 2.0)
+                    .radius(24.0)
+                    .look(look, squint),
+            );
+        }
+    }
     // pixels being moved, over the document (the GPU moves them; nothing is redrawn):
     // distorted or warped, in projective pieces
     if let Some(mv) = s.moving
@@ -583,6 +607,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     };
     let frame = s.frame + 1;
     let look = s.look;
+    let wrap = s.tooling.guides.wrap;
     let (sym, copies) = (
         s.tooling.symmetry(),
         s.tooling.guides.symmetry.n.round() as u32,
@@ -634,6 +659,13 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         };
         m.sub("Symmetry", &now, &choices);
         m.item("Snap to guides", &hint("Snap to guides", "✓"));
+        m.item(
+            crate::shell::engine::tools::WRAP,
+            if wrap { "✓" } else { "" },
+        );
+        if wrap {
+            m.item(crate::shell::engine::files::TILE_PREVIEW, "");
+        }
         m.separator();
         m.sub(
             "Rotate view",

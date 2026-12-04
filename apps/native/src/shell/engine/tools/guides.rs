@@ -66,6 +66,10 @@ pub struct Guides {
     /// drawing assistants (ellipses, parallel lines…: [`super::assistants`])
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assistants: Vec<super::assistants::Assistant>,
+    /// wrap-around: paint off one edge comes in at the other (a seamless tile), and the
+    /// canvas shows 3 × 3
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wrap: bool,
 }
 
 pub const COMPOSITIONS: [&str; 9] = [
@@ -121,6 +125,7 @@ pub fn default_guides(w: f32, h: f32) -> Guides {
         },
         composition: no_composition(),
         assistants: Vec::new(),
+        wrap: false,
     }
 }
 
@@ -185,6 +190,7 @@ pub fn centred(g: &Guides, w: f32, h: f32) -> Guides {
         composition: g.composition.clone(),
         // (assistants stay where they were put)
         assistants: g.assistants.clone(),
+        wrap: g.wrap,
     }
 }
 
@@ -246,6 +252,10 @@ pub fn read_guides(v: &serde_json::Value) -> Option<Guides> {
     }
     g.composition = read_composition(v.get("composition"));
     g.assistants = super::assistants::read_assistants(v.get("assistants"));
+    g.wrap = v
+        .get("wrap")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
     Some(g)
 }
 
