@@ -1698,9 +1698,10 @@ impl Engine {
         // (a line layer; or a plain layer's drawing whose strokes are editable, as the
         // current app keeps them there: Settings' "Keep strokes editable", or the file kept
         // them; not alpha-locked, no selection)
+        // (an empty cel too: the stroke starts its drawing, which keeps it editable; see
+        // `up`)
         let drawing = self.painter.layer_drawing(layer);
-        let plain = drawing != 0
-            && pl.props.adjust.is_none()
+        let plain = pl.props.adjust.is_none()
             && (s.settings.editable_strokes > 0 || self.lines.plain.contains(&drawing));
         let editable = pl.props.lines
             || (plain
@@ -1740,7 +1741,7 @@ impl Engine {
         if !self.painter.begin_line_stroke(seed) {
             return None;
         }
-        if !pl_lines {
+        if !pl_lines && drawing != 0 {
             self.lines.plain.insert(drawing);
         }
         let mut stroke = lines::new_stroke(
@@ -1836,7 +1837,19 @@ impl Engine {
             {
                 tools::lines_tool::erased(self, r.layer, r.stroke, r.eraser == Some(true));
             } else if let Some(layer) = self.lines.recording.as_ref().map(|r| r.layer) {
-                let note = self.lines.finish(self.painter.layer_drawing(layer));
+                // (a stroke on an empty cel started its drawing just now: its strokes are
+                // kept editable as any plain drawing's)
+                let d = self.painter.layer_drawing(layer);
+                if d != 0
+                    && !self
+                        .painter
+                        .layers()
+                        .iter()
+                        .any(|l| l.id == layer && l.props.lines)
+                {
+                    self.lines.plain.insert(d);
+                }
+                let note = self.lines.finish(d);
                 if note != 0 && self.painter.push_note(note) {
                     self.painter.join_last_edits();
                 }

@@ -717,6 +717,11 @@ fn finish(e: &mut Engine) {
         return;
     };
     if live.shown == live.before {
+        // (picked up and let go where it was: the layer as it was, and what floated for
+        // the drag goes, or it stays on the screen as a copy of the strokes)
+        if live.lifted {
+            e.float = None;
+        }
         e.painter.lines_cancel();
         return;
     }
