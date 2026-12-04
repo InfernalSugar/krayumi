@@ -1899,3 +1899,166 @@ fn moving_a_stroke_on_the_cpu_sends_up_every_pixel_it_changed() {
         "{off} px of the screen aren't the painter's picture"
     );
 }
+
+/// As in the window, in real time: an ellipse and a snapped circle drawn, the circle held
+/// on (picked), dragged and let go, the engine ticked and a frame made every 16 ms. The
+/// screen (the GPU's picture) is the painter's all along: no copy where it was.
+#[test]
+fn a_picked_circle_dragged_in_real_time_leaves_no_copy_on_screen() {
+    picked_circle_dragged(false);
+}
+
+/// As the person did: held on (picked up), let go where it was, then pressed again and
+/// dragged. What floated for the first pick-up mustn't stay on the screen as a copy.
+#[test]
+fn a_circle_picked_let_go_then_dragged_leaves_no_copy_on_screen() {
+    picked_circle_dragged(true);
+}
+
+fn picked_circle_dragged(let_go_first: bool) {
+    let Some(g) = gpu() else { return };
+    let (mut e, mut s) = engine(Some(&g));
+    s.settings.editable_strokes = 200;
+    s.settings.quick_shape = true;
+    s.settings.hold_to_move = true;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    let t0 = Instant::now();
+    let ms = |t0: Instant| t0.elapsed().as_millis() as u32;
+    let smp = |x: f32, y: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.6,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    let step = |e: &mut Engine, s: &mut State, ph: Option<(Phase, f32, f32)>| {
+        if let Some((p, x, y)) = ph {
+            e.pointer(s, p, smp(x, y, ms(t0)));
+        }
+        e.tick(s, Instant::now());
+        frame(e, s);
+        std::thread::sleep(std::time::Duration::from_millis(16));
+    };
+    let ring = |cx: f32, cy: f32, r: f32, i: u32, n: u32| {
+        let t = i as f32 / n as f32 * std::f32::consts::TAU;
+        (cx + r * t.cos(), cy + r * t.sin() * 1.02)
+    };
+    // the circle, held still at its end to snap
+    for (cx, cy, r) in [(300.0f32, 330.0f32, 110.0f32), (520.0, 150.0, 50.0)] {
+        let (x, y) = ring(cx, cy, r, 0, 60);
+        step(&mut e, &mut s, Some((Phase::Down, x, y)));
+        for i in 1..=60 {
+            let (x, y) = ring(cx, cy, r, i, 60);
+            step(&mut e, &mut s, Some((Phase::Move, x, y)));
+        }
+        for _ in 0..40 {
+            step(&mut e, &mut s, None);
+        }
+        let (x, y) = ring(cx, cy, r, 60, 60);
+        step(&mut e, &mut s, Some((Phase::Up, x, y)));
+        for _ in 0..30 {
+            step(&mut e, &mut s, None);
+        }
+    }
+    // hold on the small circle's edge, then drag it left
+    let (hx, hy) = (570.0, 150.0);
+    step(&mut e, &mut s, Some((Phase::Down, hx, hy)));
+    for _ in 0..45 {
+        step(&mut e, &mut s, Some((Phase::Move, hx, hy)));
+    }
+    assert!(s.tooling.line_sel.is_some(), "the circle was picked up");
+    if let_go_first {
+        e.pointer(&mut s, Phase::Up, smp(hx, hy, ms(t0)));
+        assert!(e.float.is_none(), "let go where it was: nothing floats");
+        for _ in 0..10 {
+            step(&mut e, &mut s, None);
+        }
+        assert!(e.float.is_none(), "let go where it was: nothing floats");
+        let (_, off) = screen_vs_painter(&mut e, &s);
+        assert!(
+            off < 50,
+            "let go where it was: the screen is the painter's ({off} px off)"
+        );
+        let w = e.painter.width() as usize;
+        let rgba = e.painter.rgba();
+        let ink = (500..640)
+            .filter(|&x| rgba[(150 * w + x) * 4] < 200)
+            .count();
+        assert!(ink > 0, "the circle is still where it was");
+        step(&mut e, &mut s, Some((Phase::Down, hx, hy)));
+    }
+    let mut worst = 0;
+    for k in 1..=40 {
+        step(&mut e, &mut s, Some((Phase::Move, hx - 6.0 * k as f32, hy)));
+        if k % 5 == 0 {
+            let (_, off) = screen_vs_painter(&mut e, &s);
+            worst = worst.max(off);
+        }
+    }
+    step(&mut e, &mut s, Some((Phase::Up, hx - 240.0, hy)));
+    let mut after = Vec::new();
+    for _ in 0..6 {
+        step(&mut e, &mut s, None);
+        after.push(screen_vs_painter(&mut e, &s).1);
+    }
+    assert!(e.float.is_none(), "nothing floats once it's put down");
+    assert!(
+        worst < 50 && after.iter().all(|&o| o < 50),
+        "a copy shows where it was"
+    );
+}
+
+/// The first stroke on an empty cel (a new layer, a new project) starts its drawing and is
+/// kept editable as the ones after it: it can be picked up and moved.
+#[test]
+fn the_first_stroke_on_an_empty_cel_is_editable() {
+    let (mut e, mut s) = engine(None);
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    // a new project, as Home's New makes one
+    e.apply(
+        &mut s,
+        &crate::state::Action::File(format!("{}1000x600@24", files::NEW_SIZED)),
+    );
+    for a in std::mem::take(&mut s.actions) {
+        e.apply(&mut s, &a);
+    }
+    e.tick(&mut s, Instant::now());
+    let layer = e.painter.active_layer();
+    assert_eq!(
+        e.painter.layer_drawing(layer),
+        0,
+        "a new project shows an empty cel"
+    );
+    ticked_line(&mut e, &mut s, 100.0);
+    assert_ne!(
+        e.painter.layer_drawing(layer),
+        0,
+        "the stroke started a drawing"
+    );
+    let list = tools::lines_tool::strokes_of(&mut e, layer);
+    assert_eq!(list.len(), 1, "the first stroke is kept editable");
+    // and a second one joins it
+    ticked_line(&mut e, &mut s, 300.0);
+    assert_eq!(tools::lines_tool::strokes_of(&mut e, layer).len(), 2);
+}
+
+/// A straight stroke across at `y`, the engine ticked before each frame, as the window does.
+fn ticked_line(e: &mut Engine, s: &mut State, y: f32) {
+    let smp = |x: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(s, Phase::Down, smp(60.0, 0));
+    for i in 1..60u32 {
+        e.pointer(s, Phase::Move, smp(60.0 + 340.0 * i as f32 / 59.0, i * 5));
+        e.tick(s, Instant::now());
+        frame(e, s);
+    }
+    e.pointer(s, Phase::Up, smp(400.0, 300));
+    e.tick(s, Instant::now());
+    frame(e, s);
+}
