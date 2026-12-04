@@ -2072,3 +2072,125 @@ fn guide_mode_shows_what_a_control_is() {
     sh.key("Escape", None, false, false);
     assert!(!sh.s.guide.on, "Escape leaves");
 }
+
+/// The First steps tour, start to end: each step lit, moving on when it's done (a tool
+/// picked, a stroke, another brush and colour, the Layer tab, a new layer, an undo) or on
+/// Next; ticked as done at the end.
+#[test]
+fn the_first_steps_tour_runs_start_to_end() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.project.unsaved = false;
+    crate::shell::tour::start(&mut sh.s, "first-steps");
+    for _ in 0..4 {
+        sh.pass();
+    }
+    let at = |sh: &Shell| sh.s.tour.as_ref().map_or(usize::MAX, |r| r.at);
+    let press = |sh: &mut Shell, name: &str| {
+        let r = sh
+            .ui
+            .rect_of(name)
+            .unwrap_or_else(|| panic!("{name} shows"));
+        sh.click((r.x + r.w / 2.0, r.y + r.h / 2.0));
+        sh.pass();
+        sh.pass();
+    };
+    assert_eq!(at(&sh), 0);
+    sh.save("tour-welcome");
+    press(&mut sh, "tour/next");
+    assert_eq!(at(&sh), 1, "on to the tool rail");
+    sh.s.tool = Tool::Eraser;
+    sh.pass();
+    sh.pass();
+    sh.save("tour-tool-rail");
+    press(&mut sh, "tools/Brush");
+    assert_eq!(at(&sh), 2, "the Brush picked");
+    let c = sh.canvas;
+    let (a, b) = (
+        sh.s.view.to_doc(c, c.x + 200.0, c.y + 200.0),
+        sh.s.view.to_doc(c, c.x + 400.0, c.y + 260.0),
+    );
+    sh.canvas_drag(&[a, b]);
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.pass();
+    assert_eq!(at(&sh), 3, "drawn");
+    sh.s.brush_id = "deevad-liner".into();
+    sh.pass();
+    sh.pass();
+    assert_eq!(at(&sh), 4, "another brush");
+    sh.s.colour = [0.2, 0.4, 0.9, 1.0];
+    sh.pass();
+    sh.pass();
+    assert_eq!(at(&sh), 5, "another colour");
+    sh.save("tour-layer-tab");
+    let i = crate::shell::panel::tabs_for(Workspace::Draw)
+        .iter()
+        .position(|t| t.0 == "Layer")
+        .unwrap();
+    press(&mut sh, &format!("panel/tab/{i}"));
+    assert_eq!(at(&sh), 6, "the Layer tab");
+    press(&mut sh, "panel/new-layer");
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.pass();
+    assert_eq!(at(&sh), 7, "a layer added");
+    // (the window says whether there's anything to undo)
+    sh.s.can_undo = sh.e.painter.can_undo();
+    press(&mut sh, "header/undo");
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.pass();
+    assert_eq!(at(&sh), 8, "undone");
+    press(&mut sh, "tour/next");
+    sh.save("tour-help");
+    press(&mut sh, "tour/next");
+    assert!(sh.s.tour.is_none(), "finished");
+    assert!(sh.s.settings.tours_done.iter().any(|t| t == "first-steps"));
+}
+
+/// Try it from a Help card: the control lit with "Your turn"; using it says so.
+#[test]
+fn try_it_waits_for_the_control_to_be_used() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.help.show(Some("tool.gradient"));
+    sh.pass();
+    sh.pass();
+    let b = sh.ui.rect_of("help/try-it").expect("Try it on the card");
+    sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
+    sh.pass();
+    sh.pass();
+    assert!(!sh.s.help.open);
+    assert!(sh.s.spotlight.as_ref().is_some_and(|s| s.try_it));
+    sh.save("try-it");
+    let g = sh.ui.rect_of("tools/Gradient").unwrap();
+    sh.click((g.x + g.w / 2.0, g.y + g.h / 2.0));
+    sh.pass();
+    assert_eq!(sh.s.tool, Tool::Gradient, "it worked as usual");
+    assert!(sh.s.spotlight.is_some(), "That's it! shows");
+    sh.save("try-it-done");
+    let d = sh.ui.rect_of("spotlight/done").unwrap();
+    sh.click((d.x + d.w / 2.0, d.y + d.h / 2.0));
+    sh.pass();
+    assert!(sh.s.spotlight.is_none());
+}
+
+/// Help › Take a tour… lists the tours; Start begins one.
+#[test]
+fn the_tours_list_starts_a_tour() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.project.unsaved = false;
+    sh.s.tours_ui = true;
+    sh.pass();
+    sh.pass();
+    sh.save("tours-list");
+    let b = sh.ui.rect_of("tours/start/first-steps").unwrap();
+    sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
+    sh.pass();
+    assert!(!sh.s.tours_ui && sh.s.tour.is_some());
+}

@@ -281,6 +281,10 @@ pub struct State {
     pub comps_ui: bool,
     /// the Help window (`shell::help_ui`)
     pub help: crate::shell::help_ui::HelpUi,
+    /// a tour under way, and the tours' list open (`shell::tour`)
+    pub tour: Option<crate::shell::tour::Run>,
+    pub tours_ui: bool,
+    pub tours_was: bool,
     /// guide mode, "What's this?" (`shell::guide`)
     pub guide: crate::shell::guide::GuideUi,
     /// Help's Show me under way (`shell::spotlight`)
@@ -553,6 +557,9 @@ impl State {
             help: Default::default(),
             spotlight: None,
             guide: Default::default(),
+            tour: None,
+            tours_ui: false,
+            tours_was: false,
             artboards_ui: false,
             actions_rec: None,
             actions_ui: false,

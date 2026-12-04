@@ -221,6 +221,9 @@ pub struct Settings {
     pub tooltips: bool,
     /// Help's previews show a still picture (with ▶ to play one) instead of looping
     pub reduce_motion: bool,
+    /// the tours done (their ids), and whether the first one's been offered
+    pub tours_done: Vec<String>,
+    pub tour_offered: bool,
     /// rulers along the canvas, in `units` ("px", "in", "cm"; `ppi` pixels an inch)
     pub rulers: bool,
     pub units: String,
@@ -394,6 +397,8 @@ impl Default for Settings {
             left_handed: false,
             tooltips: true,
             reduce_motion: false,
+            tours_done: Vec::new(),
+            tour_offered: false,
             rulers: false,
             units: "px".into(),
             ppi: 300.0,

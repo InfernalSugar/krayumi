@@ -157,6 +157,13 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         .and_then(|id| catalogue().get(id))
         .and_then(|x| crate::shell::spotlight::plan(x, s));
     let mut show_me = false;
+    let try_spot = s
+        .help
+        .entry
+        .as_deref()
+        .and_then(|id| catalogue().get(id))
+        .and_then(|x| crate::shell::spotlight::try_it(x, s));
+    let mut try_me = false;
     // the card's live preview, played on to now
     let still = s.settings.reduce_motion;
     let preview: Option<Preview> = s
@@ -322,6 +329,13 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                     if kit::pill(f, "help/show-me", b, "Show me", Kind::Primary, true) {
                         show_me = true;
                     }
+                    if try_spot.is_some() {
+                        let tw = kit::pill_width(f, "Try it");
+                        let tb = Rect::new(b.x - 8.0 - tw, b.y, tw, 40.0);
+                        if kit::pill(f, "help/try-it", tb, "Try it", Kind::Secondary, true) {
+                            try_me = true;
+                        }
+                    }
                 }
             });
         },
@@ -338,6 +352,12 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     // (a preview playing: the next frame soon)
     if s.help.open && (preview.is_some() || way.is_some()) && !still {
         f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(33));
+    }
+    if try_me && let Some(spot) = try_spot {
+        f.close();
+        s.help.was = false;
+        crate::shell::spotlight::start(s, spot);
+        return;
     }
     if show_me && let Some(spot) = show {
         f.close();
@@ -368,7 +388,7 @@ fn card_height(f: &mut Frame, x: &Feature, w: f32, keys: &crate::shell::shortcut
         .lay_out(
             &x.title,
             &Style::display(26.0, t.ink).weight(800),
-            Some(w - 140.0),
+            Some(w - 240.0),
         )
         .height
         + 10.0;
@@ -501,7 +521,7 @@ fn card(
     para(
         f,
         &x.title,
-        w - 140.0,
+        w - 240.0,
         0.0,
         &Style::display(26.0, t.ink).weight(800),
     );

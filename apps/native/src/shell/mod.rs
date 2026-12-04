@@ -52,6 +52,7 @@ pub mod style_ui;
 pub mod together_ui;
 pub mod tools;
 pub mod touch;
+pub mod tour;
 pub mod update_ui;
 pub mod view;
 pub mod workspaces;
@@ -153,6 +154,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         // the start page instead of the studio (the project stays open behind it)
         home::build(f, win, s);
         dialogs::build(f, win, s);
+        // (the first time: the tour offered over the start page)
+        tour::build(f, win, s);
         bug_ui::window(f, win, s);
         files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
         update_ui::card(f, win, s);
@@ -231,6 +234,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // guide mode, then Help's Show me: over everything
     guide::build(f, win, s);
     spotlight::build(f, win, s);
+    tour::build(f, win, s);
     (mark, canvas)
 }
 
