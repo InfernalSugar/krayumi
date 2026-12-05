@@ -1306,6 +1306,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             if id != 0 {
                 colour::activate(e, s, id);
                 s.dialogs.style.show_tone(id, &name);
+                s.dialogs.style.made = true;
             }
         }
         // the active layer's screentone set (its settings' text, `brush::tone::Tone::spec`)

@@ -916,7 +916,8 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         print: x.print_spec(),
         one_bit: x.one_bit_on().then(|| krayumi_export::one_bit::OneBit {
             dpi: x.one_bit_dpi,
-            scale: x.one_bit_dpi as f32 / canvas_dpi(e) as f32,
+            // (frames come at the size chosen: back to canvas pixels, then to the printer's)
+            scale: x.one_bit_dpi as f32 / canvas_dpi(e) as f32 * bw as f32 / out.0.max(1) as f32,
         }),
         cycle: super::pixel_art::export_cycle(s),
         deep: e.files.doc.deep,

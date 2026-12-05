@@ -3712,4 +3712,13 @@ fn a_new_screentone_layer_shows_grey_paint_as_dots_and_cancel_puts_it_back() {
     // undo: the tone back
     e.apply(&mut s, &crate::state::Action::Undo);
     assert!(props(&e).style.tone.is_some());
+    // a new screentone layer cancelled: no layer left
+    let n = e.painter.layers().len();
+    other(&mut e, &mut s, crate::shell::tone_ui::NEW_OP);
+    assert_eq!(e.painter.layers().len(), n + 1);
+    crate::shell::engine::layer_style_tick(&mut e, &mut s);
+    s.dialogs.style.open = false;
+    s.dialogs.style.cancelled = true;
+    crate::shell::engine::layer_style_tick(&mut e, &mut s);
+    assert_eq!(e.painter.layers().len(), n);
 }

@@ -32,6 +32,8 @@ pub struct StyleWin {
     pub tone_mode: bool,
     /// the tone's settings while it's switched off (so switching it on again keeps them)
     pub kept_tone: brush::tone::Tone,
+    /// the layer was made for it (New screentone layer): Cancel takes the layer away too
+    pub made: bool,
 }
 
 impl StyleWin {

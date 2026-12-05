@@ -338,6 +338,10 @@ pub fn layer_style_tick(e: &mut Engine, s: &mut State) {
     if let Some((id, before)) = e.style_before.take() {
         if std::mem::take(&mut w.cancelled) {
             e.painter.set_layer_props(id, before, false);
+            // a layer made for the window: gone again (its making is the last step)
+            if std::mem::take(&mut w.made) {
+                frames::history::undo(e, s);
+            }
         } else {
             e.painter.commit_layer_props(id, before);
         }

@@ -47,6 +47,31 @@ pub fn bits(rgba: &[u8], w: u32, h: u32, scale: f32) -> (Vec<u8>, u32, u32) {
     };
     let stride = ow.div_ceil(8) as usize;
     let mut out = vec![0u8; stride * oh as usize];
+    if scale < 1.0 {
+        // smaller: each output pixel the average of the canvas pixels it covers (fine dots
+        // don't vanish between samples)
+        let span = |o: u32, n: u32| {
+            let a = ((o as f32 / scale).floor() as u32).min(n - 1);
+            let b = (((o + 1) as f32 / scale).ceil() as u32).clamp(a + 1, n);
+            (a, b)
+        };
+        for (oy, r) in out.chunks_exact_mut(stride).enumerate() {
+            let (y0, y1) = span(oy as u32, h);
+            for ox in 0..ow {
+                let (x0, x1) = span(ox, w);
+                let mut sum = 0.0;
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        sum += dark[(y * w + x) as usize];
+                    }
+                }
+                if sum / ((y1 - y0) * (x1 - x0)) as f32 > 0.5 {
+                    r[ox as usize / 8] |= 0x80 >> (ox % 8);
+                }
+            }
+        }
+        return (out, ow, oh);
+    }
     for (oy, r) in out.chunks_exact_mut(stride).enumerate() {
         let sy = (oy as f32 + 0.5) / scale - 0.5;
         let (iy, fy) = (sy.floor() as i64, sy - sy.floor());
@@ -92,9 +117,14 @@ pub fn tiff(bits: &[u8], w: u32, h: u32, dpi: u32) -> Vec<u8> {
     for row in bits.chunks(stride) {
         packbits(row, &mut data);
     }
+    let packed = data.len();
     // header, the data, then the directory
     let mut out = Vec::new();
     out.extend_from_slice(b"II*\0");
+    // (offsets must be even: a pad byte after odd data)
+    if data.len() % 2 == 1 {
+        data.push(0);
+    }
     let data_at = 8u32;
     let res_at = data_at + data.len() as u32;
     let ifd_at = res_at + 8;
@@ -113,7 +143,7 @@ pub fn tiff(bits: &[u8], w: u32, h: u32, dpi: u32) -> Vec<u8> {
         (273, 4, 1, data_at),
         (277, 3, 1, 1),
         (278, 4, 1, h),
-        (279, 4, 1, data.len() as u32),
+        (279, 4, 1, packed as u32),
         (282, 5, 1, res_at),
         (283, 5, 1, res_at),
         (296, 3, 1, 2),
@@ -194,6 +224,44 @@ mod tests {
         let (b, w, h) = bits(&px, 4, 4, 2.0);
         assert_eq!((w, h), (8, 8));
         assert!(b.iter().all(|&v| v == 0b1111_0000), "{b:?}");
+    }
+
+    #[test]
+    fn halving_averages_fine_dots_instead_of_skipping_them() {
+        // a 1-px checker: every other pixel black; halved it's 50% everywhere, so the
+        // result follows the average (not all ink or all paper by where samples fell)
+        let (w, h) = (8u32, 8u32);
+        let mut px = vec![255u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                if (x + y) % 2 == 0 {
+                    let i = ((y * w + x) * 4) as usize;
+                    px[i..i + 3].copy_from_slice(&[0, 0, 0]);
+                }
+            }
+        }
+        // three in four black: inked everywhere at half size
+        for y in 0..h {
+            for x in 0..w {
+                if x % 2 == 1 && y % 2 == 0 {
+                    let i = ((y * w + x) * 4) as usize;
+                    px[i..i + 3].copy_from_slice(&[0, 0, 0]);
+                }
+            }
+        }
+        let (b, bw, bh) = bits(&px, w, h, 0.5);
+        assert_eq!((bw, bh), (4, 4));
+        assert!(b.iter().all(|&v| v == 0b1111_0000), "{b:?}");
+    }
+
+    #[test]
+    fn tiff_offsets_are_even() {
+        for n in 1..6u32 {
+            let b = vec![0b1010_1010u8; n as usize];
+            let t = tiff(&b, n * 8, 1, 600);
+            let ifd = u32::from_le_bytes(t[4..8].try_into().unwrap());
+            assert_eq!(ifd % 2, 0, "{n}");
+        }
     }
 
     #[test]
