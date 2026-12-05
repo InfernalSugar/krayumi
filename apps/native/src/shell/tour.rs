@@ -87,6 +87,8 @@ pub enum Wait {
     Hosed,
     /// oil painted on a thick-paint layer
     Oiled,
+    /// a layer with a screentone, painted on
+    Toned,
     /// pixel art on, and something drawn with it
     PixelArt,
     /// Settings › Input devices open
@@ -678,6 +680,13 @@ fn practice_layers() -> Vec<Step> {
             "Right-click the layer in the Layer tab › Thick paint (oils).",
         ),
         task(
+            "Manga tones",
+            "Add a screentone layer and shade it with greys: light grey for small dots, dark for big ones.",
+            Wait::Toned,
+            "layers.screentone",
+            "Right-click a layer in the Layer tab › New screentone layer.",
+        ),
+        task(
             "A mask",
             "Add a mask to a layer and hide part of it with black.",
             Wait::Masked,
@@ -1112,6 +1121,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::GamutPicked => s.gamut.is_some() && s.gamut_picks > was.gamut_picks,
         Wait::Hosed => s.hose.is_some() && s.tooling.history_done > was.drawn,
         Wait::Oiled => !s.thick.is_empty() && s.tooling.history_done > was.drawn,
+        Wait::Toned => s.layers.iter().any(|l| l.toned) && s.tooling.history_done > was.drawn,
         Wait::PixelArt => s.pixel.on && s.tooling.history_done > was.drawn,
         Wait::InputDevices => s.dialogs.settings.open && s.dialogs.settings.section == 6,
     }

@@ -3621,3 +3621,104 @@ fn a_numbered_palette_recolours_every_frame_and_colours_cycle() {
     other(&mut e, &mut s, pa::CYCLE_OFF);
     assert!(pa::cycle_now(&s).is_none());
 }
+
+#[test]
+fn a_new_screentone_layer_shows_grey_paint_as_dots_and_cancel_puts_it_back() {
+    let (mut e, mut s) = engine();
+    other(&mut e, &mut s, crate::shell::tone_ui::NEW_OP);
+    let id = e.painter.active_layer();
+    assert!(s.dialogs.style.open && s.dialogs.style.tone_mode);
+    assert_eq!(s.dialogs.style.layer, id);
+    // the window opens with the tone on: 60 lpi dots at 45°, a 600 dpi page
+    crate::shell::engine::layer_style_tick(&mut e, &mut s);
+    let t = s.dialogs.style.style.tone.expect("on as it opens");
+    assert_eq!((t.lpi, t.angle, t.dpi), (60.0, 45.0, 600.0));
+    s.dialogs.style.open = false;
+    crate::shell::engine::layer_style_tick(&mut e, &mut s);
+    crate::shell::engine::frames::sync(&mut e, &mut s);
+    let i = s.sheet.tracks.iter().position(|t| t.layer == id).unwrap();
+    assert!(s.layers[i].toned);
+    // grey paint: ink or paper, hardly any grey between
+    s.colour = [0.5, 0.5, 0.5, 1.0];
+    block(&mut e, &mut s, [40.0, 40.0, 200.0, 160.0]);
+    let (mut ink, mut paper, mut mid) = (0, 0, 0);
+    for y in 60..140 {
+        for x in 60..180 {
+            let p = px(&mut e, x, y);
+            let v = p[0] as u32;
+            if v < 64 {
+                ink += 1;
+            } else if v > 192 {
+                paper += 1;
+            } else {
+                mid += 1;
+            }
+        }
+    }
+    // a picture to look at (PP_SAVE=<folder>)
+    if let Ok(dir) = std::env::var("PP_SAVE") {
+        e.painter.flush();
+        let (w, h) = (e.painter.width(), e.painter.height());
+        let _ = krayumi_export::write_png(
+            &std::path::Path::new(&dir).join("screentone-canvas.png"),
+            e.painter.rgba(),
+            w,
+            h,
+            &[],
+            Default::default(),
+        );
+    }
+    let all = (ink + paper + mid) as f32;
+    assert!(
+        (0.35..0.65).contains(&(ink as f32 / all)) && (mid as f32 / all) < 0.3,
+        "{ink} ink, {paper} paper, {mid} between"
+    );
+    // the paint itself stays grey
+    let l = e.painter.layer_rgba(id);
+    let w = e.painter.width();
+    let k = ((100 * w + 100) * 4) as usize;
+    assert!(
+        (100..160).contains(&l[k]),
+        "the layer's own paint: {:?}",
+        &l[k..k + 4]
+    );
+    // opened again and cancelled: the tone stays as it was; switched off and Done: gone
+    s.dialogs.style.show_tone(id, "Screentone");
+    crate::shell::engine::layer_style_tick(&mut e, &mut s);
+    s.dialogs.style.style.tone = None;
+    crate::shell::engine::layer_style_tick(&mut e, &mut s);
+    s.dialogs.style.open = false;
+    s.dialogs.style.cancelled = true;
+    crate::shell::engine::layer_style_tick(&mut e, &mut s);
+    let props = |e: &Engine| {
+        e.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == id)
+            .unwrap()
+            .props
+            .clone()
+    };
+    assert!(props(&e).style.tone.is_some(), "Cancel puts it back");
+    s.dialogs.style.show_tone(id, "Screentone");
+    crate::shell::engine::layer_style_tick(&mut e, &mut s);
+    s.dialogs.style.style.tone = None;
+    crate::shell::engine::layer_style_tick(&mut e, &mut s);
+    s.dialogs.style.open = false;
+    crate::shell::engine::layer_style_tick(&mut e, &mut s);
+    assert!(props(&e).style.tone.is_none());
+    let p = px(&mut e, 100, 100);
+    assert!((100..160).contains(&p[0]), "grey again: {p:?}");
+    // undo: the tone back
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert!(props(&e).style.tone.is_some());
+    // a new screentone layer cancelled: no layer left
+    let n = e.painter.layers().len();
+    other(&mut e, &mut s, crate::shell::tone_ui::NEW_OP);
+    assert_eq!(e.painter.layers().len(), n + 1);
+    crate::shell::engine::layer_style_tick(&mut e, &mut s);
+    s.dialogs.style.open = false;
+    s.dialogs.style.cancelled = true;
+    crate::shell::engine::layer_style_tick(&mut e, &mut s);
+    assert_eq!(e.painter.layers().len(), n);
+}

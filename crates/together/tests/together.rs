@@ -1962,6 +1962,26 @@ fn layer_styles_carry_smart_filters_and_their_numbers() {
 }
 
 #[test]
+fn layer_styles_carry_a_screentone_checked() {
+    use krayumi_together::{LayerStyle, same_style};
+    let s = LayerStyle::read(&json!({"tone": "  dots 60   45 600 #000000 smooth"})).unwrap();
+    assert_eq!(s.tone.as_deref(), Some("dots 60 45 600 #000000 smooth"));
+    let j = s.to_json();
+    assert_eq!(j["tone"], "dots 60 45 600 #000000 smooth");
+    assert!(same_style(Some(&LayerStyle::read(&j).unwrap()), Some(&s)));
+    // a tone alone is a style; anything odd in it: no tone
+    for bad in [
+        "stars 60",
+        "dots 60 45 600 red",
+        "dots 60 x",
+        "dots 1 2 3 #000000 smooth extra",
+    ] {
+        assert!(LayerStyle::read(&json!({ "tone": bad })).is_none(), "{bad}");
+    }
+    assert!(!same_style(Some(&s), None));
+}
+
+#[test]
 fn shares_motion_keys_by_shared_layer_keeping_unshared_ones() {
     let mut local = new_timeline(&[(1, 0), (2, 0)]);
     local.motion.insert(1, vec![json!({"frame": 0, "opacity": 1, "x": 5, "y": 0, "scale": 1, "angle": 0, "ease": "linear"})]);

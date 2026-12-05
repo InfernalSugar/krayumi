@@ -260,6 +260,7 @@ uses = [
 ]
 notes = [
   "MP4, WebM and ProRes need FFmpeg on your computer.",
+  "PNG and TIFF can also go out as Black and white, 1 bit (manga print) at 600 or 1200 dpi: screentones come out as crisp dots, the size the printer wants.",
 ]
 tips = []
 practice = "Export this frame as a PNG."

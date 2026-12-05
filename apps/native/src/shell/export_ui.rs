@@ -207,6 +207,15 @@ fn height(f: &mut Frame, s: &State) -> f32 {
                     }
                 }
             }
+            // black and white for print: the switch, and when on the resolutions and a note
+            if x.format == Format::Png && x.files == Files::Usual
+                || x.format == Format::Tiff && !x.print
+            {
+                v.push(26.0);
+                if x.one_bit {
+                    v.extend([44.0, sm]);
+                }
+            }
             if note(x).is_some() {
                 v.push(sm);
             }
@@ -510,6 +519,41 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             }
         }
     }
+    // black and white for print (manga pages: screentones come out as crisp dots)
+    if s.export.format == Format::Png && s.export.files == Files::Usual
+        || s.export.format == Format::Tiff && !s.export.print
+    {
+        let mut on = s.export.one_bit;
+        if f.toggle(
+            "export/one-bit",
+            "Black and white, 1 bit (manga print)",
+            &mut on,
+        )
+        .changed
+        {
+            s.export.one_bit = on;
+        }
+        if s.export.one_bit {
+            use crate::shell::engine::export::ONE_BIT_DPIS;
+            let names: Vec<String> = ONE_BIT_DPIS.iter().map(|d| format!("{d} dpi")).collect();
+            let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+            let r = f.alloc(0.0, 44.0);
+            let mut picked = ONE_BIT_DPIS
+                .iter()
+                .position(|d| *d == s.export.one_bit_dpi)
+                .unwrap_or(0);
+            if crate::shell::kit::choices(f, "export/one-bit-dpi", r, &refs, &mut picked) {
+                s.export.one_bit_dpi = ONE_BIT_DPIS[picked];
+            }
+            let (canvas, out) = (s.export.canvas_dpi, s.export.one_bit_dpi);
+            let note = if canvas == out {
+                format!("The canvas is {canvas} dpi.")
+            } else {
+                format!("The canvas is {canvas} dpi: scaled to {out} dpi.")
+            };
+            small(f, &note, subtle(), 16.0);
+        }
+    }
     if matches!(s.export.format, Format::Gif | Format::Apng) {
         let mut once = s.export.once;
         if f.toggle("export/once", "Play once (don't loop)", &mut once)
@@ -715,6 +759,15 @@ mod tests {
         s.export.print = true;
         cases.push(("tiff for print", s));
         let mut s = base();
+        s.export.format = Format::Png;
+        s.export.one_bit = true;
+        s.export.canvas_dpi = 350;
+        cases.push(("png, 1 bit", s));
+        let mut s = base();
+        s.export.format = Format::Tiff;
+        s.export.one_bit = true;
+        cases.push(("tiff, 1 bit", s));
+        let mut s = base();
         s.export.format = Format::Pdf;
         s.export.print = true;
         s.export.press = crate::shell::engine::export::OWN_PROFILE;
@@ -748,6 +801,11 @@ mod tests {
         };
         let mut shots: Vec<(&str, State)> = Vec::new();
         shots.push(("settings-mp4", base()));
+        let mut s = base();
+        s.export.format = Format::Png;
+        s.export.one_bit = true;
+        s.export.canvas_dpi = 350;
+        shots.push(("settings-png-1bit", s));
         let mut s = base();
         s.export.format = Format::Png;
         s.export.transparent = true;

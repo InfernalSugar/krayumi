@@ -109,6 +109,8 @@ pub struct Layer {
     pub adjust: bool,
     /// a layer style is on (stroke, shadow or glow)
     pub styled: bool,
+    /// a screentone shows its paint (see `brush::tone`)
+    pub toned: bool,
     /// a text layer, a line layer (kept editable in the current app)
     pub text: bool,
     pub lines: bool,
@@ -139,6 +141,7 @@ impl Default for Layer {
             group: 0,
             adjust: false,
             styled: false,
+            toned: false,
             text: false,
             lines: false,
             fill: false,

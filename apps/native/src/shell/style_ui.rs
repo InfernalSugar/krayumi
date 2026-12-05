@@ -18,7 +18,7 @@ use crate::state::State;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StyleWin {
     pub open: bool,
-    was: bool,
+    pub(crate) was: bool,
     /// the painter's layer it's for, and its name
     pub layer: u32,
     pub name: String,
@@ -28,6 +28,12 @@ pub struct StyleWin {
     pub loaded: bool,
     /// closed with Cancel: the style goes back
     pub cancelled: bool,
+    /// the Screentone window: the same layer style, only its tone shown
+    pub tone_mode: bool,
+    /// the tone's settings while it's switched off (so switching it on again keeps them)
+    pub kept_tone: brush::tone::Tone,
+    /// the layer was made for it (New screentone layer): Cancel takes the layer away too
+    pub made: bool,
 }
 
 impl StyleWin {
@@ -38,6 +44,12 @@ impl StyleWin {
             name: name.to_string(),
             ..Default::default()
         };
+    }
+
+    /// The Screentone window for a layer.
+    pub fn show_tone(&mut self, layer: u32, name: &str) {
+        self.show(layer, name);
+        self.tone_mode = true;
     }
 }
 
@@ -52,6 +64,9 @@ const PATTERNS: [(PatternKind, &str); 4] = [
 pub(crate) const ROW: f32 = 44.0;
 
 pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
+    if s.dialogs.style.tone_mode {
+        return super::tone_ui::window(f, win, s);
+    }
     let mut open = s.dialogs.style.open;
     let mut was = s.dialogs.style.was;
     let colour = [s.colour[0], s.colour[1], s.colour[2]];

@@ -317,8 +317,17 @@ pub fn layer_style_tick(e: &mut Engine, s: &mut State) {
         };
         if !w.loaded {
             w.style = props.style;
+            // the Screentone window: the tone on as it opens (Cancel takes it off again)
+            let before = props.clone();
+            if w.tone_mode && props.style.tone.is_none() {
+                w.style.tone = Some(w.kept_tone);
+                let mut p = props;
+                p.style = w.style;
+                e.painter.set_layer_props(w.layer, p, false);
+            }
+            w.kept_tone = w.style.tone.unwrap_or(w.kept_tone);
             w.loaded = true;
-            e.style_before = Some((w.layer, props));
+            e.style_before = Some((w.layer, before));
         } else if props.style != w.style {
             let mut p = props;
             p.style = w.style;
@@ -329,6 +338,10 @@ pub fn layer_style_tick(e: &mut Engine, s: &mut State) {
     if let Some((id, before)) = e.style_before.take() {
         if std::mem::take(&mut w.cancelled) {
             e.painter.set_layer_props(id, before, false);
+            // a layer made for the window: gone again (its making is the last step)
+            if std::mem::take(&mut w.made) {
+                frames::history::undo(e, s);
+            }
         } else {
             e.painter.commit_layer_props(id, before);
         }

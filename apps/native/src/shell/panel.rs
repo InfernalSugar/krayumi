@@ -2814,6 +2814,7 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 ));
                 items.push(("Alpha lock".into(), tick(l.alpha_lock)));
                 items.push(("Layer style…".into(), tick(l.styled)));
+                items.push((TONE_ITEM.into(), tick(l.toned)));
                 let keyed = s
                     .sheet
                     .tracks
@@ -2862,6 +2863,7 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             items.push(("-".into(), String::new()));
             items.push(("New line layer".into(), String::new()));
             items.push((FILL_NEW.into(), String::new()));
+            items.push((TONE_NEW.into(), String::new()));
             if l.group != 0 && s.groups.iter().any(|g| g.id == l.group) {
                 items.push(("Leave group".into(), String::new()));
             } else {
@@ -2940,6 +2942,10 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
 
 /// The Layers menu's shape layer item.
 const SHAPE_CHANGE: &str = "Change the shape…";
+
+/// The Layers menu's screentone items.
+pub(crate) const TONE_ITEM: &str = "Screentone…";
+pub(crate) const TONE_NEW: &str = "New screentone layer";
 
 /// The Layers menu's fill layer items.
 const FILL_NEW: &str = "New fill layer…";
@@ -3060,6 +3066,13 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
         "Add mask" => op(s, ops::ADD_MASK),
         "New group" => op(s, ops::NEW_GROUP),
         "New line layer" => op(s, "Layer: new line layer"),
+        TONE_NEW => op(s, crate::shell::tone_ui::NEW_OP),
+        TONE_ITEM => {
+            if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {
+                let name = s.layers[i].name.clone();
+                s.dialogs.style.show_tone(id, &name);
+            }
+        }
         FILL_NEW => {
             let c = [s.colour[0], s.colour[1], s.colour[2]];
             s.dialogs.fill.show_new(c);
@@ -3976,6 +3989,34 @@ mod tests {
         }
         h.save("image-hose-window");
         assert!(h.ui.rect_of("hose/save").is_some());
+    }
+
+    /// The Screentone window draws with the tone on; the layer menu offers it and a new
+    /// screentone layer.
+    #[test]
+    fn the_screentone_window_draws() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let items = menu_items(&h.s, LAYER_MENU, 0).unwrap().1;
+        assert!(items.iter().any(|(n, _)| n == TONE_ITEM));
+        assert!(items.iter().any(|(n, _)| n == TONE_NEW));
+        let win = Rect::new(0.0, 0.0, W, H);
+        h.s.dialogs.style.show_tone(1, "Shading");
+        h.s.dialogs.style.loaded = true;
+        h.s.dialogs.style.style.tone = Some(brush::tone::Tone::default());
+        for _ in 0..2 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("screentone");
+        assert!(h.s.dialogs.style.open);
+        // every row inside the window, above Done
+        let done = h.ui.rect_of("tone/done").expect("Done");
+        let smooth = h.ui.rect_of("tone/smooth").expect("Smooth edges");
+        assert!(smooth.bottom() <= done.y, "{smooth:?} {done:?}");
+        let last = h.ui.rect_of("tone/preset-3").expect("Very fine");
+        assert!(last.right() <= done.right(), "{last:?} {done:?}");
     }
 
     /// The fill layer window draws, each kind; the layer menu offers it and layer comps.
