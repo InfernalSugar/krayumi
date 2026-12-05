@@ -30,6 +30,8 @@ pub mod layers;
 mod lines;
 mod link;
 mod live_copy;
+/// Pixel art: whole pixels, pixel-perfect lines, dithering (S14-T10).
+pub mod pixel;
 mod quick_mask;
 mod sel_stroke;
 mod select;
@@ -1234,6 +1236,8 @@ pub struct Painter {
     /// wrap-around (Krita's W): paint that goes off one edge comes in at the other, so the
     /// canvas tiles seamlessly (see `set_wrap`)
     wrap: bool,
+    /// transforms take the nearest pixel (pixel art: `pixel::set_nearest`)
+    nearest: bool,
     /// brush states for the mirrored copies of the current stroke
     sym_states: Vec<BrushState>,
     /// how the next strokes are split into strands (see `set_strands`; None: they aren't)
@@ -1343,6 +1347,7 @@ impl Painter {
             liquify_last: None,
             symmetry: None,
             wrap: false,
+            nearest: false,
             sym_states: Vec::new(),
             strands: None,
             strand_pens: Vec::new(),
@@ -4539,7 +4544,16 @@ impl Painter {
         let (fx0, fy0) = (t.fx0 as f32, t.fy0 as f32);
         let float = &t.float;
         let (fw, fh) = (t.fw, t.fh);
+        let nearest = self.nearest;
         let sample = |sx: f32, sy: f32| -> [u16; 4] {
+            // pixel art: the nearest pixel, no blend
+            if nearest {
+                let (xi, yi) = ((sx - fx0).floor() as i64, (sy - fy0).floor() as i64);
+                if xi < 0 || yi < 0 || xi >= fw as i64 || yi >= fh as i64 {
+                    return [0; 4];
+                }
+                return float[yi as usize * fw + xi as usize];
+            }
             // bilinear, premultiplied; outside the float is transparent
             let (x, y) = (sx - fx0 - 0.5, sy - fy0 - 0.5);
             let (x0, y0) = (x.floor(), y.floor());

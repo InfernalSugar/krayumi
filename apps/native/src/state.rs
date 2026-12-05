@@ -338,6 +338,8 @@ pub struct State {
     pub mixer: crate::shell::mixer_ui::Mixer,
     /// game controllers and tablet pads seen, and what's waited for (`shell::devices_ui`)
     pub devices: crate::shell::devices_ui::Devices,
+    /// pixel-art mode and its settings, kept with the project (`engine::pixel_art`)
+    pub pixel: crate::shell::engine::pixel_art::PixelArt,
     /// guide sets kept with the project (`engine::guide_sets`)
     pub guide_sets: Vec<crate::shell::engine::guide_sets::GuideSet>,
     /// the gamut mask on the colour wheel, kept with the project (`shell::gamut`)
@@ -601,6 +603,7 @@ impl State {
             selections: Vec::new(),
             mixer: Default::default(),
             devices: Default::default(),
+            pixel: Default::default(),
             guide_sets: Vec::new(),
             gamut: None,
             gamut_picks: 0,

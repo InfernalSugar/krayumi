@@ -17,7 +17,7 @@
 
 mod each;
 mod psd;
-mod resize;
+pub mod resize;
 #[cfg(test)]
 mod tests;
 pub mod worker;
@@ -63,13 +63,19 @@ pub const FORMATS: [Format; 11] = [
 
 /// The sizes offered: the document's, half of it, or a height (the width follows the
 /// document's shape).
-pub const SIZES: [(&str, u32); 5] = [
+pub const SIZES: [(&str, u32); 8] = [
     ("Document", 0),
     ("Half", 1),
     ("720p", 720),
     ("1080p", 1080),
     ("4K", 2160),
+    // pixel art: whole multiples, each pixel a square of them (offered in pixel art)
+    ("×2", 2),
+    ("×4", 4),
+    ("×8", 8),
 ];
+/// How many of [`SIZES`] are offered outside pixel art.
+pub const SIZES_USUAL: usize = 5;
 
 /// Plan frames the window copies drawings for ahead of the renderer.
 const AHEAD: usize = 3;
@@ -348,6 +354,7 @@ pub fn out_size(choice: usize, w: u32, h: u32, video: bool) -> (u32, u32) {
     let (ow, oh) = match SIZES.get(choice).map_or(0, |s| s.1) {
         0 => (w, h),
         1 => (w.div_ceil(2), h.div_ceil(2)),
+        k @ 2..=8 => (w * k, h * k),
         tall => {
             let ow = (w as f64 * tall as f64 / h.max(1) as f64).round() as u32;
             (ow, tall)

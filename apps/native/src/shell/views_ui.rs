@@ -222,7 +222,7 @@ fn picture(f: &mut Frame, r: Rect, s: &State, v: View) {
             map,
             [v.doc_w as f32, v.doc_h as f32],
             desk,
-            v.zoom >= 2.0,
+            crate::shell::canvas::sharp(s, v.zoom),
         ),
     };
     f.put(q.radius(24.0).look(look, squint).vision(vision));

@@ -83,6 +83,8 @@ pub enum Wait {
     ColourBlind,
     /// colours picked on the wheel through a gamut mask
     GamutPicked,
+    /// pixel art on, and something drawn with it
+    PixelArt,
     /// Settings › Input devices open
     InputDevices,
 }
@@ -616,6 +618,13 @@ fn practice_drawing() -> Vec<Step> {
             "colour.palettes",
             "Click the colour circle at the bottom of the tool rail, or a colour in the Colour tab.",
         ),
+        task(
+            "Pixel by pixel",
+            "Turn on Pixel art (File › Project settings…) and draw a small sprite.",
+            Wait::PixelArt,
+            "drawing.pixel-art",
+            "Zoom in a lot: the pixel grid shows, and each click is one pixel.",
+        ),
     ]
 }
 
@@ -1083,6 +1092,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Mixed => s.mixer.picks > was.mixer_picks,
         Wait::ColourBlind => s.look.vision != colour::vision::Vision::Normal,
         Wait::GamutPicked => s.gamut.is_some() && s.gamut_picks > was.gamut_picks,
+        Wait::PixelArt => s.pixel.on && s.tooling.history_done > was.drawn,
         Wait::InputDevices => s.dialogs.settings.open && s.dialogs.settings.section == 6,
     }
 }

@@ -2437,6 +2437,10 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         Wait::Aligned => s.aligns += 1,
         Wait::SelStroked => s.sel_strokes += 1,
         Wait::ScreenPicked => s.screen_picks += 1,
+        Wait::PixelArt => {
+            s.pixel.on = true;
+            s.tooling.history_done += 1;
+        }
         Wait::Mixed => s.mixer.picks += 1,
         Wait::InputDevices => {
             s.dialogs.settings.open = true;
@@ -2575,4 +2579,31 @@ fn the_comment_button_takes_a_click() {
     let b = sh.ui.rect_of("canvas/comment").expect("the Comment button");
     sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
     assert!(!sh.s.panel.commenting, "and off");
+}
+
+/// Pixel art on screen: its bar under the brush's pill (a click on Dither steps it to
+/// 25 %), the pixel grid once zoomed in far enough.
+#[test]
+fn pixel_art_shows_its_bar_and_grid() {
+    use crate::shell::engine::pixel_art as pa;
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.e.apply(&mut sh.s, &Action::Other(pa::ON.into()));
+    sh.s.tool = Tool::Brush;
+    sh.s.colour = [0.9, 0.2, 0.1, 1.0];
+    let card = sh.canvas;
+    sh.s.view.set_zoom(card.inset(12.0), 12.0);
+    sh.scribble(500.0, 300.0, 20.0);
+    sh.pass();
+    sh.pass();
+    sh.save("pixel-art-grid");
+    let d = sh
+        .ui
+        .rect_of("canvas/pixel/dither")
+        .expect("the bar's Dither");
+    sh.click((d.x + d.w / 2.0, d.y + d.h / 2.0));
+    sh.pass();
+    assert_eq!(sh.s.pixel.dither, 4, "25 %");
+    assert!(sh.ui.rect_of("canvas/pixel/perfect").is_some());
 }

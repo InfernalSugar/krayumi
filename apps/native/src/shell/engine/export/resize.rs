@@ -35,6 +35,10 @@ pub fn resize(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> Vec<u8> {
     if (sw, sh) == (dw, dh) || sw == 0 || sh == 0 {
         return src.to_vec();
     }
+    // grown by a whole number (pixel art's ×2, ×4, ×8): each pixel a square, no blend
+    if dw.is_multiple_of(sw) && dh.is_multiple_of(sh) && dw / sw == dh / sh && dw > sw {
+        return grow(src, sw, sh, dw / sw);
+    }
     let (sw_, dw_) = (sw as usize, dw as usize);
     let wx = weights(sw, dw);
     let wy = weights(sh, dh);
@@ -77,6 +81,22 @@ pub fn resize(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> Vec<u8> {
                 }
             }
         });
+    out
+}
+
+/// Straight RGBA8 `sw` × `sh` made `k` times bigger, each pixel a `k` × `k` square.
+pub fn grow(src: &[u8], sw: u32, sh: u32, k: u32) -> Vec<u8> {
+    let (sw, sh, k) = (sw as usize, sh as usize, k as usize);
+    let dw = sw * k;
+    let mut out = vec![0u8; dw * sh * k * 4];
+    for y in 0..sh * k {
+        let sy = y / k;
+        for x in 0..dw {
+            let s = (sy * sw + x / k) * 4;
+            let d = (y * dw + x) * 4;
+            out[d..d + 4].copy_from_slice(&src[s..s + 4]);
+        }
+    }
     out
 }
 
