@@ -202,7 +202,8 @@ pub fn random_spec(figure: Figure, heads: f32, build: usize, seed: &mut u64) -> 
             *v += (next(seed) - 0.5) * 24.0;
         }
     }
-    let lens = render::LENSES[(next(seed) * 5.0) as usize % render::LENSES.len()];
+    let lens = render::LENSES
+        [((next(seed) * render::LENSES.len() as f32) as usize).min(render::LENSES.len() - 1)];
     Spec {
         figure,
         heads,
@@ -272,7 +273,7 @@ fn to_reference(e: &Engine, s: &mut State, spec: &Spec, name: &str) -> bool {
 fn place_guide(e: &mut Engine, s: &mut State) -> Option<u32> {
     let spec = s.mannequin.spec.clone();
     let (w, h) = (e.painter.width(), e.painter.height());
-    let d = spec.draw(w, h, false);
+    let rgba = guide_pixels(&spec, w, h);
     let old = s
         .mannequin
         .guide
@@ -289,16 +290,35 @@ fn place_guide(e: &mut Engine, s: &mut State) -> Option<u32> {
         s.project.note = "No more layers can be added.".into();
         return None;
     }
-    e.painter.paint_image(0, 0, w, h, &d.rgba, 1.0);
+    // (the whole canvas, whatever's selected: the selection is put back after)
+    let sel = e
+        .painter
+        .has_selection()
+        .then(|| e.painter.selection_mask());
+    e.painter.deselect();
+    let painted = e.painter.paint_image(0, 0, w, h, &rgba, 1.0);
+    if let Some(m) = &sel {
+        e.painter.restore_selection(m);
+    }
+    if !painted {
+        // (nothing drawn: the new layer goes, the old guide stays)
+        e.painter.delete_layer(id);
+        if let Some(old) = old {
+            e.painter.set_active_layer(old);
+        }
+        s.project.note = "The guide couldn't be drawn just now: try again.".into();
+        super::frames::sync(e, s);
+        return None;
+    }
     if let Some(l) = e.painter.layers().iter().find(|l| l.id == id) {
         let mut p = l.props.clone();
         p.opacity = GUIDE_OPACITY;
         p.locked = true;
         e.painter.set_layer_props(id, p, true);
     }
+    // (the old guide's pose stays listed: Undo brings that layer back, posable again)
     if let Some(old) = old {
         e.painter.delete_layer(old);
-        s.mannequin.guides.retain(|(g, _)| *g != old);
     }
     s.mannequin.guides.push((id, spec));
     s.mannequin.guide = Some(id);
@@ -306,6 +326,27 @@ fn place_guide(e: &mut Engine, s: &mut State) -> Option<u32> {
     super::frames::sync(e, s);
     super::frames::adopt(e, s, id);
     Some(id)
+}
+
+/// The guide's pixels at canvas size. A very large canvas gets the figure drawn smaller and
+/// scaled up (a faint guide needn't be sharper; drawing it full size would take gigabytes).
+fn guide_pixels(spec: &Spec, w: u32, h: u32) -> Vec<u8> {
+    const MAX_SIDE: u32 = 2048;
+    if w.max(h) <= MAX_SIDE {
+        return spec.draw(w, h, false).rgba;
+    }
+    let k = MAX_SIDE as f32 / w.max(h) as f32;
+    let (sw, sh) = (
+        ((w as f32 * k).round() as u32).max(1),
+        ((h as f32 * k).round() as u32).max(1),
+    );
+    let small = spec.draw(sw, sh, false).rgba;
+    match image::RgbaImage::from_raw(sw, sh, small) {
+        Some(img) => {
+            image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle).into_raw()
+        }
+        None => vec![0; (w * h * 4) as usize],
+    }
 }
 
 /// Where your poses are kept.
@@ -316,24 +357,42 @@ fn mine_path() -> std::path::PathBuf {
 /// Your poses, read once.
 pub fn mine(m: &mut Mannequin) -> &mut Vec<(String, Spec)> {
     m.mine.get_or_insert_with(|| {
+        // (each pose on its own: one this version can't read doesn't lose the others)
         std::fs::read(mine_path())
             .ok()
-            .and_then(|b| serde_json::from_slice::<Vec<(String, Spec)>>(&b).ok())
-            .map(|v| v.into_iter().map(|(n, s)| (n, s.fixed())).collect())
+            .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok())
+            .map(|v| {
+                v.into_iter()
+                    .filter_map(|p| serde_json::from_value::<(String, Spec)>(p).ok())
+                    .map(|(n, s)| (n, s.fixed()))
+                    .collect()
+            })
             .unwrap_or_default()
     })
 }
 
-fn write_mine(m: &Mannequin) {
-    if let Some(list) = &m.mine
-        && let Ok(b) = serde_json::to_vec_pretty(list)
-    {
-        let p = mine_path();
-        if let Some(d) = p.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        let _ = std::fs::write(p, b);
+/// Your poses written (to a new file first, then put in place). Whether it worked.
+fn write_mine(m: &Mannequin) -> bool {
+    let Some(list) = &m.mine else {
+        return false;
+    };
+    let Ok(b) = serde_json::to_vec_pretty(list) else {
+        return false;
+    };
+    let p = mine_path();
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
     }
+    let tmp = p.with_extension("json.new");
+    std::fs::write(&tmp, b).is_ok() && std::fs::rename(&tmp, &p).is_ok()
+}
+
+/// The first "My pose N" not taken.
+pub fn free_name(list: &[(String, Spec)]) -> String {
+    (1..)
+        .map(|n| format!("My pose {n}"))
+        .find(|n| !list.iter().any(|(m, _)| m == n))
+        .unwrap_or_default()
 }
 
 /// The mannequin's actions. Whether `name` was one.
@@ -377,8 +436,11 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
             list.retain(|(n, _)| *n != name);
             list.insert(0, (name.clone(), spec));
             list.truncate(MINE_MAX);
-            write_mine(&s.mannequin);
-            s.project.note = format!("Pose saved as {name}.");
+            s.project.note = if write_mine(&s.mannequin) {
+                format!("Pose saved as {name}.")
+            } else {
+                format!("{name} is kept for now, but couldn't be saved to the config folder.")
+            };
         }
         n if n.starts_with(LOAD_OP) => {
             if let Ok(i) = n[LOAD_OP.len()..].trim().parse::<usize>()
@@ -427,6 +489,9 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     let ok = to_reference(e, s, &spec, &format!("Gesture pose {n}"));
     if ok {
         s.mannequin.gesture_poses += 1;
+    } else {
+        // (the Reference panel is full: no use trying again each time)
+        s.mannequin.gesture = None;
     }
     ok
 }
@@ -557,8 +622,34 @@ mod tests {
         s.mannequin.spec.pose = rig::ready(Figure::Man, 3);
         act(&mut e, &mut s, GUIDE_OP);
         assert_eq!(e.painter.layers().len(), n + 1, "in place of the old one");
-        assert_eq!(s.mannequin.guides.len(), 1);
         assert_ne!(s.mannequin.guide, Some(id));
+        // (the old pose stays listed: Undo brings that layer back, posable again)
+        assert_eq!(s.mannequin.guides.len(), 2);
+        // a selection doesn't clip the guide, and stays as it was
+        e.painter.select_all();
+        let mut mask = e.painter.selection_mask();
+        for v in mask.iter_mut().skip(300 * 200) {
+            *v = 0;
+        }
+        e.painter.restore_selection(&mask);
+        act(&mut e, &mut s, GUIDE_OP);
+        let id = s.mannequin.guide.unwrap();
+        let px = e.painter.layer_rgba(id);
+        let low = px[300 * 200 * 4..].chunks(4).filter(|p| p[3] > 0).count();
+        assert!(low > 1000, "the figure's lower half is there: {low}");
+        assert_eq!(e.painter.selection_mask(), mask);
+    }
+
+    #[test]
+    fn saved_poses_take_a_free_name() {
+        let list = vec![
+            ("My pose 2".to_string(), Spec::default()),
+            ("My pose 3".to_string(), Spec::default()),
+        ];
+        assert_eq!(free_name(&list), "My pose 1");
+        assert_eq!(free_name(&list[..0]), "My pose 1");
+        let list = vec![("My pose 1".to_string(), Spec::default())];
+        assert_eq!(free_name(&list), "My pose 2");
     }
 
     #[test]

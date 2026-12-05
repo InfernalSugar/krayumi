@@ -930,7 +930,8 @@ impl Engine {
             crate::shell::refs::mirror_due(s, self.is_stroking()),
             tools::liquify_hold_at(self, s),
             colorize::next_tick_at(self, s),
-            mannequin::due(s),
+            // (it ticks only between strokes)
+            mannequin::due(s).filter(|_| !self.is_stroking()),
         ]
         .into_iter()
         .flatten()

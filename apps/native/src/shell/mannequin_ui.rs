@@ -71,6 +71,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         .map(|g| (g.every, g.left(std::time::Instant::now())));
     let guide = m.guide;
     let mine_list: Vec<String> = mine(m).iter().map(|(n, _)| n.clone()).collect();
+    let free_name = crate::shell::engine::mannequin::free_name(mine(m));
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
@@ -138,7 +139,16 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         y += 48.0;
         let rows = Rect::new(inner.x, y, inner.w, TAB_H);
         match tab {
-            0 => pose_tab(f, rows, &rig, &mut spec, &mut picked, &mine_list, &mut acts),
+            0 => pose_tab(
+                f,
+                rows,
+                &rig,
+                &mut spec,
+                &mut picked,
+                &mine_list,
+                &free_name,
+                &mut acts,
+            ),
             1 => figure_tab(f, rows, &mut spec, &mut picked),
             _ => camera_tab(f, rows, &mut spec),
         }
@@ -436,6 +446,7 @@ fn pills(
     (hit, y + ROW - r.y)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn pose_tab(
     f: &mut Frame,
     r: Rect,
@@ -443,6 +454,7 @@ fn pose_tab(
     spec: &mut Spec,
     picked: &mut Option<usize>,
     mine_list: &[String],
+    free_name: &str,
     acts: &mut Vec<String>,
 ) {
     let mut names: Vec<String> = rig::ready_names(spec.figure)
@@ -521,7 +533,7 @@ fn pose_tab(
             Kind::Secondary,
             true,
         ) {
-            acts.push(format!("{SAVE_OP}My pose {}", mine_list.len() + 1));
+            acts.push(format!("{SAVE_OP}{free_name}"));
         }
         x += sw + 8.0;
         for (i, n) in mine_list.iter().enumerate().take(4) {
