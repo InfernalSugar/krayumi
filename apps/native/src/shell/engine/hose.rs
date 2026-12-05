@@ -892,11 +892,13 @@ use crate::state::{State, Tool};
 pub const PICK: &str = "Hose: ";
 pub const OFF: &str = "Hose: off";
 
-/// A hose stroke in progress: its points, the painter's step showing it, the hose.
+/// A hose stroke in progress: its points, how many of its steps are painted, how many
+/// painter steps it took (joined into one when the pen lifts), the hose.
 #[derive(Debug, Clone)]
 pub struct Stroke {
     pts: Vec<Pt>,
-    shown: Option<u64>,
+    painted: usize,
+    steps: usize,
     hose: Hose,
 }
 
@@ -921,7 +923,8 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
         };
         e.hose_stroke = Some(Stroke {
             pts: vec![pt],
-            shown: None,
+            painted: 0,
+            steps: 0,
             hose: h,
         });
     } else if let Some(st) = e.hose_stroke.as_mut() {
@@ -933,23 +936,27 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
     let Some(mut st) = e.hose_stroke.take() else {
         return;
     };
-    if let Some(edits) = st.shown.take() {
-        e.painter.take_back(edits);
-    }
+    // (a stroke's steps never change as it goes on: only the new ones are painted, so a
+    // long stroke costs no more a move than a short one)
     let size = s.brush_px().max(2.0);
     let d = dabs(&st.hose.set, st.hose.tips.len(), size, &st.pts);
+    let new = &d[st.painted.min(d.len())..];
     let (w, h) = (e.painter.width(), e.painter.height());
-    if let Some(b) = bounds(&d, w, h) {
+    if let Some(b) = bounds(new, w, h) {
         let c = s.colour;
-        let px = render(&st.hose, &d, [c[0], c[1], c[2]], b);
+        let px = render(&st.hose, new, [c[0], c[1], c[2]], b);
         if e.painter
             .paint_image(b.0, b.1, b.2, b.3, &px, super::tools::stroke_opacity(s))
         {
-            st.shown = Some(e.painter.edits());
+            st.steps += 1;
         }
     }
+    st.painted = d.len();
     if phase == Phase::Up {
-        if st.shown.is_some() {
+        for _ in 1..st.steps {
+            e.painter.join_last_edits();
+        }
+        if st.steps > 0 {
             s.tooling.history_done += 1;
             s.project.unsaved = true;
         }
