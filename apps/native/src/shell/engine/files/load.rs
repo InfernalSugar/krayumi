@@ -431,6 +431,8 @@ pub fn open_bytes(
     let open = s.board.open;
     s.board = crate::shell::moodboard_ui::from_json(m.extra.get("moodboard"));
     s.board.open = open;
+    // the gamut mask on the colour wheel
+    s.gamut = crate::shell::gamut::from_json(m.extra.get("gamutMask"));
     // guide sets kept with the project
     s.guide_sets = crate::shell::engine::guide_sets::from_json(m.extra.get("guideSets"));
     // selections kept with the project

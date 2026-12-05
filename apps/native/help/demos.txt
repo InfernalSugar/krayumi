@@ -571,3 +571,24 @@ say Off: your colours again. It never changes the drawing.
 look normal
 wait 1200
 end
+
+demo gamut-mask
+tool Brush
+size 46
+say Triad mask: only three hues and their mixes can be picked
+colour #C7432F
+stroke 500 30,60 150,40 300,70
+colour #2F6FC7
+stroke 500 40,120 170,100 320,130
+colour #8A9A3A
+stroke 500 50,180 180,160 320,185
+wait 900
+say Turn the mask: the whole set moves round the wheel at once
+colour #C78A2F
+stroke 500 30,60 150,40 300,70
+colour #7A2FC7
+stroke 500 40,120 170,100 320,130
+colour #3A9A8A
+stroke 500 50,180 180,160 320,185
+wait 1400
+end

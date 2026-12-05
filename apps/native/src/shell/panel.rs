@@ -605,7 +605,16 @@ fn dark_button(f: &mut Frame, name: &str, r: Rect, text: &str) -> bool {
 /// The colour field (saturation across, value up) and the palette as round swatches.
 fn colour_field(f: &mut Frame, body: Rect, s: &mut State) {
     let t = f.theme();
-    let field = Rect::new(body.x, body.y, body.w, 120.0);
+    // Square / Wheel, and the wheel's gamut mask
+    let top = body.y + crate::shell::gamut_ui::mode_row(f, body.x, body.y, body.w, s) + GAP;
+    if s.settings.colour_wheel {
+        // (room left for the hex code, the harmony and a row of the palette under it)
+        let room = body.bottom() - top - 200.0;
+        let h = crate::shell::gamut_ui::wheel(f, body.x, top, body.w, room, s);
+        colour_rest(f, body, top + h + GAP, s);
+        return;
+    }
+    let field = Rect::new(body.x, top, body.w, 120.0);
     hit!(s, field, "field");
     let res = f.interact(id("panel/field"), field);
     let [h0, sat0, val0] = rgb_to_hsv(s.colour);
@@ -648,7 +657,13 @@ fn colour_field(f: &mut Frame, body: Rect, s: &mut State) {
         .border(1.0, alpha(t.ink, 0.3)),
     );
 
-    let mut y = field.bottom() + GAP;
+    colour_rest(f, body, field.bottom() + GAP, s);
+}
+
+/// The Colour tab under its field or wheel: the hex code, the harmony, the palettes.
+fn colour_rest(f: &mut Frame, body: Rect, y: f32, s: &mut State) {
+    let t = f.theme();
+    let mut y = y;
     y += hex_row(f, body.x, y, body.w, s) + GAP;
     y += harmony_row(f, body.x, y, body.w, s) + GAP;
     let n = s.palette.len();
@@ -3743,6 +3758,50 @@ mod tests {
         );
     }
 
+    /// The Gamut mask window draws; clicks on its wheel add a shape's points, Finish shape
+    /// closes it, and Save and use puts it on the wheel and in your masks.
+    #[test]
+    fn the_gamut_mask_window_makes_a_mask() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let win = Rect::new(0.0, 0.0, W, H);
+        let pass = |h: &mut Harness| {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        };
+        let click = |h: &mut Harness, x: f32, y: f32| {
+            h.ui.pointer_moved(x, y);
+            pass(h);
+            h.ui.pointer_button(true);
+            pass(h);
+            h.ui.pointer_button(false);
+            pass(h);
+        };
+        assert!(crate::shell::gamut_ui::picked(
+            &mut h.s,
+            crate::shell::gamut_ui::MAKE
+        ));
+        pass(&mut h);
+        pass(&mut h);
+        let wr = h.ui.rect_of("gamut/wheel").expect("its wheel");
+        let (cx, cy, rad) = (wr.x + wr.w / 2.0, wr.y + wr.h / 2.0, wr.w.min(wr.h) / 2.0);
+        for (dx, dy) in [(0.0, -0.9), (0.6, 0.3), (-0.6, 0.3)] {
+            click(&mut h, cx + dx * rad, cy + dy * rad);
+        }
+        assert_eq!(h.s.dialogs.gamut.points.len(), 3);
+        let b = h.ui.rect_of("gamut/finish").expect("Finish shape");
+        click(&mut h, b.x + b.w / 2.0, b.y + b.h / 2.0);
+        assert_eq!(h.s.dialogs.gamut.shapes.len(), 1);
+        h.save("gamut-window");
+        let b = h.ui.rect_of("gamut/save").expect("Save and use");
+        click(&mut h, b.x + b.w / 2.0, b.y + b.h / 2.0);
+        assert!(!h.s.dialogs.gamut.open, "saved and closed");
+        assert_eq!(h.s.settings.gamut_masks.len(), 1);
+        let m = h.s.gamut.clone().expect("on the wheel");
+        assert!(m.contains([0.0, -0.5]) && !m.contains([0.0, 0.8]));
+    }
+
     /// The fill layer window draws, each kind; the layer menu offers it and layer comps.
     #[test]
     fn the_fill_window_and_comps_card_draw() {
@@ -4301,6 +4360,58 @@ mod tests {
         assert!(h.s.panel.close_gaps);
         h.click("close-gaps");
         assert!(!h.s.panel.close_gaps, "the option flipped");
+    }
+
+    /// The wheel (S14-T06): a click picks by hue round it and saturation out; with the
+    /// Triad mask, a click outside lands on the nearest colour inside; turning the mask
+    /// moves which hues are let through.
+    #[test]
+    fn the_wheel_picks_and_a_gamut_mask_keeps_picks_inside() {
+        use crate::shell::gamut::{hue_sat, polar};
+        let Some(mut h) = harness(Workspace::Animate) else {
+            return;
+        };
+        h.s.settings.colour_wheel = true;
+        h.pass();
+        assert!(h.shown("wheel") && !h.shown("field"));
+        let r = h.at("wheel");
+        let at = |r: Rect, hue: f32, sat: f32| {
+            let p = polar(hue, sat);
+            let rad = r.w.min(r.h) / 2.0;
+            (r.x + r.w / 2.0 + p[0] * rad, r.y + r.h / 2.0 + p[1] * rad)
+        };
+        // no mask: a click 120° round, 70% out, is that colour
+        let (x, y) = at(r, 120.0, 0.7);
+        h.click_at(x, y);
+        let [hue, sat, _] = rgb_to_hsv(h.s.colour);
+        assert!(
+            (hue - 120.0).abs() < 3.0 && (sat - 0.7).abs() < 0.03,
+            "{hue} {sat}"
+        );
+        // the Triad mask: 60° round (between two corners) at the rim lands inside
+        assert!(crate::shell::gamut_ui::picked(&mut h.s, "Triad"));
+        h.pass();
+        h.save("panel-wheel-triad");
+        // (the Turn slider shows: the wheel may be smaller now)
+        let r = h.at("wheel");
+        let (x, y) = at(r, 60.0, 0.98);
+        h.click_at(x, y);
+        let [hue, sat, _] = rgb_to_hsv(h.s.colour);
+        let m = h.s.gamut.clone().unwrap();
+        assert!(
+            m.contains(polar(hue, sat * 0.99)),
+            "{hue} {sat}: inside the mask"
+        );
+        assert!(sat < 0.6, "pulled in: {sat}");
+        assert_eq!(h.s.gamut_picks, 1, "a pick through the mask counted");
+        // turned 60°: that hue at the rim is now let through as clicked
+        crate::shell::gamut_ui::turn(&mut h.s, 60.0);
+        h.pass();
+        h.click_at(x, y);
+        let [hue, sat, _] = rgb_to_hsv(h.s.colour);
+        assert!((hue - 60.0).abs() < 4.0 && sat > 0.9, "{hue} {sat}");
+        let _ = hue_sat;
+        h.save("panel-wheel-triad-turned");
     }
 
     #[test]

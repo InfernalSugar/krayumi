@@ -36,6 +36,8 @@ pub struct DialogsUi {
     pub refine: crate::shell::refine_ui::RefineWin,
     /// the selection's edge stroked
     pub stroke: crate::shell::stroke_ui::StrokeWin,
+    /// your own gamut mask being made
+    pub gamut: crate::shell::gamut_ui::GamutWin,
     /// layers lined up or spread out
     pub align: crate::shell::align_ui::AlignWin,
     /// a shape layer's shape
@@ -214,6 +216,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     crate::shell::fill_ui::window(f, win, s);
     crate::shell::refine_ui::window(f, win, s);
     crate::shell::stroke_ui::window(f, win, s);
+    crate::shell::gamut_ui::window(f, win, s);
     crate::shell::align_ui::window(f, win, s);
     crate::shell::shape_ui::window(f, win, s);
     crate::shell::help_ui::window(f, win, s);

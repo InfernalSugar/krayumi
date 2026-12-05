@@ -22,6 +22,8 @@ pub mod engine;
 pub mod export_ui;
 pub mod fill_ui;
 pub mod film_ui;
+pub mod gamut;
+pub mod gamut_ui;
 pub mod guide;
 pub mod header;
 pub mod help;

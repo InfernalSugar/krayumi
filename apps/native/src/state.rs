@@ -336,6 +336,10 @@ pub struct State {
     pub notes_ui: crate::shell::notes_ui::NotesUi,
     /// guide sets kept with the project (`engine::guide_sets`)
     pub guide_sets: Vec<crate::shell::engine::guide_sets::GuideSet>,
+    /// the gamut mask on the colour wheel, kept with the project (`shell::gamut`)
+    pub gamut: Option<crate::shell::gamut::Mask>,
+    /// picks made on the wheel through a mask (practice counts them)
+    pub gamut_picks: u32,
     /// selections kept with the project (`engine::saved_sel`)
     pub selections: Vec<crate::shell::engine::saved_sel::SavedSel>,
     /// the ease new keys get
@@ -592,6 +596,8 @@ impl State {
             comps_ui: false,
             selections: Vec::new(),
             guide_sets: Vec::new(),
+            gamut: None,
+            gamut_picks: 0,
             artboards: Vec::new(),
             paint3d: Default::default(),
             help: Default::default(),
