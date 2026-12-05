@@ -39,7 +39,7 @@ keywords = [
 id = "review.notes"
 title = "Notes"
 area = "review"
-summary = "Each note can be replied to, resolved, jumped to, linked or deleted."
+summary = "Each note can be replied to, marked done (or opened again), jumped to, copied as text or deleted."
 where = [
   "note:Reply",
   "note:Resolve",
@@ -49,20 +49,75 @@ where = [
   "workspace:Review",
 ]
 about = [
-  "Notes are conversations about a spot on a frame. Click a note's pin, or right-click it in the panel's list, to see it. Reply adds to it. Resolve marks it done: it stays, greyed. Jump to frame goes to its frame. Copy link copies a link to it to share. Delete removes it.",
+  "Notes are conversations about a spot on a frame, or about the whole project. Click a note's pin, or right-click it in Review's list, to see it. Reply opens the Notes window with a box to write your reply under it; replies show under the note with who wrote them. Resolve marks it done: it stays, its pin faded, and Open again brings it back. Jump to frame goes to its frame. Copy link copies the note as text (the project, its number and frame, who wrote it, the replies) to paste anywhere. Delete removes it.",
+  "Drawing together, notes go to everyone: a note, a reply, done or deleted shows for all, and someone joining gets them all.",
 ]
 how = [
-  "Click a note's pin, or right-click it in the list.",
-  "Pick Reply, Resolve, Jump to frame, Copy link or Delete.",
+  "Click a note's pin, or right-click it in Review's list.",
+  "Pick Reply, Resolve (or Open again), Jump to frame, Copy link or Delete.",
 ]
-uses = []
-notes = []
+uses = [
+  "Directors' and teachers' feedback, answered in place.",
+]
+notes = [
+  "Notes are kept in the project, never in the drawing or its exports.",
+]
 tips = []
+practice = "Leave a note and reply to it."
 related = [
   "review.workspace",
+  "review.pins",
 ]
 keywords = [
   "notes",
   "reply",
   "resolve",
+  "comments",
+]
+
+[[feature]]
+id = "review.pins"
+title = "Note pins in every workspace"
+area = "review"
+summary = "Leave notes pinned to the drawing from any workspace, on one frame or every frame, and see them all in the Notes window."
+where = [
+  "view:Add a note",
+  "view:Notes…",
+  "view:Note pins",
+  "window:Notes",
+]
+about = [
+  "Notes aren't only for Review. View › Add a note, then click where the note goes on the canvas and write it: a pin marks the spot, with the note's number. Every frame makes it a note for the whole project (it shows on every frame), not just this one.",
+  "View › Note pins shows or hides the pins outside Review. View › Notes… opens the Notes window: every note with who wrote it, when, and where (its frame or the whole project), its replies, and Show (goes to its frame and the spot), Reply, Done / Open again and Delete. Done notes are hidden from the list until you press Done too. Clicking a pin opens the window on that note.",
+  "Notes are kept in the project and go to everyone when drawing together; they never appear in the drawing or its exports.",
+]
+how = [
+  "Open View › Add a note.",
+  "Click where the note goes, write it (press Every frame for a note about the whole project) and Post.",
+  "Open View › Notes… to see them all; Reply, Done or Show from there.",
+  "Turn the pins off and on with View › Note pins.",
+]
+uses = [
+  "Reminders to yourself: \"fix the hand\", \"check the colour here\".",
+  "Feedback on a frame of an animation, or on the whole piece.",
+  "Talking over the drawing while drawing together.",
+]
+notes = [
+  "A project keeps up to 500 notes, each up to 100 replies.",
+]
+tips = [
+  "A note for every frame is right for style notes: \"keep the line weight even\".",
+]
+practice = "Leave a note and reply to it."
+related = [
+  "review.notes",
+  "review.workspace",
+  "together",
+]
+keywords = [
+  "comment pins",
+  "notes",
+  "sticky notes",
+  "annotations",
+  "feedback",
 ]

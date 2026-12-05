@@ -2236,6 +2236,7 @@ fn a_notes_place_on_the_drawing_is_saved_and_opened() {
             colour: [1.0, 0.0, 0.0, 1.0],
             resolved: false,
             at: Some((120.5, 64.0)),
+            ..Default::default()
         },
         Note {
             author: "Sam".into(),
@@ -2244,6 +2245,7 @@ fn a_notes_place_on_the_drawing_is_saved_and_opened() {
             colour: [1.0, 0.0, 0.0, 1.0],
             resolved: true,
             at: None,
+            ..Default::default()
         },
     ];
     let extra = serde_json::json!({ "notes": super::notes_json(&notes) });

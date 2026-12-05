@@ -490,14 +490,20 @@ pub fn notes_json(notes: &[Note]) -> serde_json::Value {
         notes
             .iter()
             .map(|n| {
-                serde_json::json!({
+                let mut v = serde_json::json!({
                     "author": n.author,
                     "text": n.text,
                     "frame": n.frame,
                     "colour": load::colour_hex(n.colour),
                     "resolved": n.resolved,
                     "at": n.at.map(|(x, y)| [x, y]),
-                })
+                });
+                if let Some(o) = v.as_object_mut() {
+                    for (k, x) in crate::shell::notes_ui::more_json(n) {
+                        o.insert(k.into(), x);
+                    }
+                }
+                v
             })
             .collect(),
     )
@@ -509,7 +515,7 @@ pub fn notes_from(extra: &serde_json::Value) -> Vec<Note> {
     };
     a.iter()
         .filter_map(|n| {
-            Some(Note {
+            let mut note = Note {
                 author: n.get("author")?.as_str()?.into(),
                 text: n.get("text")?.as_str()?.into(),
                 frame: n.get("frame")?.as_u64()? as u32,
@@ -523,7 +529,10 @@ pub fn notes_from(extra: &serde_json::Value) -> Vec<Note> {
                     .get("at")
                     .and_then(|v| v.as_array())
                     .and_then(|a| Some((a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32))),
-            })
+                ..Default::default()
+            };
+            crate::shell::notes_ui::more_from(n, &mut note);
+            Some(note)
         })
         .collect()
 }

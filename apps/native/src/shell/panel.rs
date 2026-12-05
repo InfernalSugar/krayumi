@@ -2567,14 +2567,8 @@ fn notes(f: &mut Frame, body: Rect, s: &mut State) {
     let pr = Rect::new(body.right() - pw, row_y, pw, row_h);
     hit!(s, pr, "post");
     if dark_button(f, "panel/post", pr, "Post") && !draft.trim().is_empty() {
-        s.notes.push(Note {
-            author: "You".into(),
-            text: draft.trim().to_string(),
-            frame: s.frame,
-            colour: t.coral,
-            resolved: false,
-            at: None,
-        });
+        let n = crate::shell::notes_ui::new_note(s, &draft, s.frame, None, false);
+        crate::shell::notes_ui::add(s, n);
         s.panel.note = Some(s.notes.len() - 1);
         s.actions.push(Action::Other("Post note".into()));
         draft.clear();
@@ -2690,7 +2684,10 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
         }
         NOTE_MENU => {
             let n = s.notes.get(i)?;
-            let mut items = it(&[("Reply", ""), ("Resolve", "✓")]);
+            let mut items = it(&[
+                ("Reply", ""),
+                (if n.resolved { "Open again" } else { "Resolve" }, "✓"),
+            ]);
             items.push((format!("Jump to frame {}", n.frame + 1), String::new()));
             items.extend(it(&[("-", ""), ("Copy link", ""), ("Delete", "")]));
             Some((format!("Note {} · {}", i + 1, n.author), items))
@@ -3142,6 +3139,7 @@ fn menus(f: &mut Frame, s: &mut State) {
         } else if name == NOTE_MENU && item.starts_with("Jump to frame") {
             s.panel.note = Some(i);
             s.actions.push(Action::GoToFrame(s.notes[i].frame));
+        } else if name == NOTE_MENU && crate::shell::notes_ui::menu(s, &item, i) {
         } else {
             let what = match name {
                 COLOUR_MENU => s.palette[i].0.clone(),
@@ -3915,6 +3913,7 @@ mod tests {
             colour: [0.0; 4],
             resolved: false,
             at: None,
+            ..Default::default()
         });
         take(&s, NOTE_MENU, "note", 0);
         let c = catalogue();
@@ -4379,6 +4378,7 @@ mod tests {
                 colour: hex(0xE8492F),
                 resolved: false,
                 at: None,
+                ..Default::default()
             })
             .collect();
         h.pass();

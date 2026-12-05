@@ -716,3 +716,34 @@ fn stages_are_shared() {
         |a| !a[0].s.stages.contains_key(&hid),
     );
 }
+
+/// Notes go both ways: one left here shows there (and someone joining gets them), a reply
+/// there comes back, one deleted goes for both.
+#[test]
+fn notes_go_round_while_drawing_together() {
+    let _one = one_at_a_time();
+    use crate::shell::notes_ui;
+    let (mut host, mut guest) = host_and_guest();
+    let base = guest.s.notes.len();
+    let n = notes_ui::new_note(&host.s, "Arm too long here", 2, Some((100.0, 80.0)), false);
+    let id = n.id;
+    notes_ui::add(&mut host.s, n);
+    until(&mut [&mut host, &mut guest], 20, "the note there", |a| {
+        a[1].s.notes.iter().any(|n| n.id == id)
+    });
+    assert_eq!(guest.s.notes.len(), base + 1);
+    let i = guest.s.notes.iter().position(|n| n.id == id).unwrap();
+    std::thread::sleep(Duration::from_millis(2));
+    notes_ui::reply(&mut guest.s, i, "Shortened it");
+    until(&mut [&mut host, &mut guest], 20, "the reply back", |a| {
+        a[0].s
+            .notes
+            .iter()
+            .any(|n| n.id == id && n.replies.len() == 1)
+    });
+    let i = host.s.notes.iter().position(|n| n.id == id).unwrap();
+    notes_ui::delete(&mut host.s, i);
+    until(&mut [&mut host, &mut guest], 20, "deleted for both", |a| {
+        !a[1].s.notes.iter().any(|n| n.id == id)
+    });
+}

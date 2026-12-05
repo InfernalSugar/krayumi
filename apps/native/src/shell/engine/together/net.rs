@@ -78,6 +78,8 @@ pub enum In {
         from: String,
         text: String,
     },
+    /// another member's notes (`notes_ui::from_wire`)
+    Notes(Value),
     Joined(Member),
     Left(String),
     HostChanged {
@@ -98,6 +100,8 @@ pub enum In {
 pub enum Cmd {
     Presence(Value),
     Chat(String),
+    /// the notes, to each other member (`notes_ui::wire`)
+    Notes(Value),
     /// the canvas changed here: the timeline (first), drawings that may have changed (an
     /// undo elsewhere), when the stroke ended (checks)
     Changed {
@@ -633,6 +637,14 @@ async fn run(
                     Cmd::RawEdit(body) => {
                         let _ = s.edit(body);
                     }
+                    Cmd::Notes(body) => {
+                        for m in s.members() {
+                            if m.id != s.me().id {
+                                bytes.sent.fetch_add(size(&body), Ordering::Relaxed);
+                                let _ = s.direct(&m.id, body.clone());
+                            }
+                        }
+                    }
                     Cmd::Chat(text) => {
                         for m in s.members() {
                             if m.id != s.me().id {
@@ -696,6 +708,8 @@ async fn run(
                         bytes.received.fetch_add(size(&body), Ordering::Relaxed);
                         if let Some(text) = krayumi_together::chat::chat_text(&body) {
                             out.send(In::Chat { from, text });
+                        } else if body.get("k").and_then(Value::as_str) == Some("notes") {
+                            out.send(In::Notes(body));
                         } else {
                             let k = body.get("k").and_then(Value::as_str).unwrap_or("");
                             if k == "snap.begin" && !t.synced() {

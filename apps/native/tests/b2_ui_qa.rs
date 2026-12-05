@@ -211,6 +211,12 @@ impl Harness {
         if before.fps != after.fps {
             e.insert(format!("fps:{}", after.fps));
         }
+        if before.panel.commenting != after.panel.commenting {
+            e.insert(format!("commenting:{}", after.panel.commenting));
+        }
+        if before.notes_ui.open != after.notes_ui.open {
+            e.insert(format!("notes:{}", after.notes_ui.open));
+        }
         if before.board.open != after.board.open {
             e.insert(format!("board:{}", after.board.open));
         }
@@ -652,6 +658,9 @@ fn menus_have_no_dead_items() {
                 "Navigator" => all_effects.iter().any(|e| e.contains("navigator")),
                 "New view" => all_effects.iter().any(|e| e.starts_with("split:")),
                 "Moodboard" => all_effects.iter().any(|e| e.starts_with("board:")),
+                "Notes…" => all_effects.iter().any(|e| e.starts_with("notes:")),
+                "Note pins" => all_effects.iter().any(|e| e.contains("notePins")),
+                "Add a note" => all_effects.iter().any(|e| e.starts_with("commenting:")),
                 _ => false,
             };
         if !hit {

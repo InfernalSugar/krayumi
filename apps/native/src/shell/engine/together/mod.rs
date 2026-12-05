@@ -250,6 +250,8 @@ pub struct Stats {
 /// The engine's share of drawing together.
 #[derive(Default)]
 pub struct Together {
+    /// the notes as last sent to the others (none: send them at the next tick)
+    notes_sent: Option<String>,
     net: Option<net::Net>,
     /// wakes the window when the session has something (set by the shell)
     pub waker: Option<krayumi_window::Waker>,
@@ -621,7 +623,20 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         start(e, s, how);
     }
     if !e.together.live() {
+        e.together.notes_sent = None;
         return false;
+    }
+    // the notes, to the others when they've changed here (or someone came)
+    if s.together.info.is_some() && !e.is_stroking() {
+        let v = crate::shell::notes_ui::wire(s);
+        let text = v.to_string();
+        let nothing = s.notes.is_empty() && s.notes_ui.gone.is_empty();
+        if e.together.notes_sent.as_deref() != Some(text.as_str())
+            && !(nothing && e.together.notes_sent.is_none())
+        {
+            e.together.send(net::Cmd::Notes(v));
+        }
+        e.together.notes_sent = Some(text);
     }
     // (the pen down: the canvas's answers take at most a millisecond of each tick)
     let until = Instant::now()
@@ -869,6 +884,10 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             true
         }
         In::TilesCame(from) => e.together.live_in.tiles_came(&mut e.painter, &from),
+        In::Notes(v) => match crate::shell::notes_ui::from_wire(&v) {
+            Some((notes, gone)) => crate::shell::notes_ui::merge(s, notes, gone),
+            None => false,
+        },
         In::Chat { from, text } => {
             let name = s.together.member_name(&from);
             s.together.line(ChatLine {
@@ -882,6 +901,8 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
         }
         In::Presence { from, body, at_ns } => presence(e, s, from, body, at_ns),
         In::Joined(m) => {
+            // (the newcomer gets everyone's notes)
+            e.together.notes_sent = None;
             if let Some(info) = &mut s.together.info
                 && !info.members.iter().any(|x| x.id == m.id)
             {

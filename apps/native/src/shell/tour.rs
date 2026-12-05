@@ -69,6 +69,8 @@ pub enum Wait {
     Tabs,
     /// a moodboard with a picture and a colour picked from it
     Moodboard,
+    /// a note with a reply
+    Replied,
 }
 
 /// What a step lights up.
@@ -795,6 +797,13 @@ fn practice_review() -> Vec<Step> {
             "review.workspace",
             "Press Comment (C), click where it goes, write it and post it.",
         ),
+        task(
+            "A reply",
+            "Reply to a note: in any workspace, View › Notes… lists them all.",
+            Wait::Replied,
+            "review.pins",
+            "View › Notes…, Reply under the note, write it and Post.",
+        ),
     ]
 }
 
@@ -993,6 +1002,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Navigator => s.settings.navigator && s.nav_moves != was.nav,
         Wait::TwoViews => s.split.is_some(),
         Wait::Tabs => s.tabs.names.len() >= 2,
+        Wait::Replied => s.notes.iter().any(|n| !n.replies.is_empty()),
         Wait::Moodboard => s.board.items.iter().any(|i| i.kind == "picture") && s.board.picks > 0,
     }
 }

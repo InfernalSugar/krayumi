@@ -230,6 +230,8 @@ pub struct Settings {
     pub rulers: bool,
     /// View › Navigator: the overview card over the canvas's corner
     pub navigator: bool,
+    /// View › Note pins: notes' pins on the canvas in every workspace (Review always)
+    pub note_pins: bool,
     pub units: String,
     pub ppi: f32,
     /// look for new versions on the website (the current app's `checkUpdates`)
@@ -406,6 +408,7 @@ impl Default for Settings {
             practice_done: Vec::new(),
             rulers: false,
             navigator: false,
+            note_pins: true,
             units: "px".into(),
             ppi: 300.0,
             check_updates: true,

@@ -33,6 +33,7 @@ pub mod lipsync_ui;
 pub mod moodboard_ui;
 pub mod motion_ui;
 pub mod navigator_ui;
+pub mod notes_ui;
 pub mod paint3d_ui;
 pub mod palettes;
 pub mod panel;
@@ -240,6 +241,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     artboards_ui::build(f, r.canvas, s);
     navigator_ui::build(f, r.canvas, s);
     moodboard_ui::build(f, r.canvas, s);
+    notes_ui::window(f, r.canvas, s);
     paint3d_ui::build(f, r.canvas, s);
     colorize_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);

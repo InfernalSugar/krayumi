@@ -613,7 +613,10 @@ impl Engine {
     /// Whether a press on the canvas at this document point goes to the engine with the
     /// current tool (the Hand, and Review, move the view instead).
     pub fn takes_canvas_input(s: &State) -> bool {
-        s.workspace != crate::state::Workspace::Review && s.tool != Tool::Hand
+        // (not while a note's place is being picked: that click is the note's)
+        s.workspace != crate::state::Workspace::Review
+            && s.tool != Tool::Hand
+            && !s.panel.commenting
     }
 
     /// Carries out what the interface asked for. Returns whether the picture may have
