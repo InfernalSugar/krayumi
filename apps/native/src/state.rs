@@ -314,6 +314,8 @@ pub struct State {
     pub spotlight: Option<crate::shell::spotlight::Spot>,
     /// the 3D view: its model, how it's seen, the view drawn (`engine::paint3d`)
     pub paint3d: crate::shell::engine::paint3d::Paint3d,
+    /// the pose mannequin (`engine::mannequin`): its card, guide layers, gesture practice
+    pub mannequin: crate::shell::engine::mannequin::Mannequin,
     /// artboards (`engine::artboards`), and their card open
     pub artboards: Vec<crate::shell::engine::artboards::Artboard>,
     pub artboards_ui: bool,
@@ -629,6 +631,7 @@ impl State {
             gamut_picks: 0,
             artboards: Vec::new(),
             paint3d: Default::default(),
+            mannequin: Default::default(),
             help: Default::default(),
             spotlight: None,
             guide: Default::default(),

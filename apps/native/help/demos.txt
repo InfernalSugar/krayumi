@@ -709,3 +709,21 @@ say Or as sand
 act Screentone: noise 30 45 600 #000000 smooth
 wait 1400
 end
+
+demo mannequin
+canvas 300 260
+say A pose guide: a 3D figure to draw over
+act Mannequin: guide
+wait 900
+newlayer
+tool Brush
+size 6
+colour #16161A
+say Draw over it on a new layer
+stroke 900 152,44 152,80 150,128
+stroke 700 128,62 120,100 110,142
+stroke 700 178,62 185,100 190,144
+stroke 700 142,135 141,185 140,238
+stroke 700 162,135 162,185 161,238
+wait 1400
+end

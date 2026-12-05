@@ -343,6 +343,7 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
         "Guides",
         "Artboards…",
         "3D model…",
+        "Pose mannequin…",
         "Symmetry",
         "Snap to guides",
         "Wrap around (seamless tile)",
@@ -428,6 +429,7 @@ fn the_canvas_menu_s_views_change_how_it_shows() {
         "Guides",
         "Artboards…",
         "3D model…",
+        "Pose mannequin…",
         "Symmetry",
         "Snap to guides",
         "Wrap around (seamless tile)",
@@ -1287,6 +1289,7 @@ fn submenus_stay_in_the_window_switch_on_hover_and_close_with_escape() {
         "Guides",
         "Artboards…",
         "3D model…",
+        "Pose mannequin…",
         "Symmetry",
         "Snap to guides",
         "Wrap around (seamless tile)",
@@ -2437,6 +2440,12 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         Wait::Aligned => s.aligns += 1,
         Wait::SelStroked => s.sel_strokes += 1,
         Wait::ScreenPicked => s.screen_picks += 1,
+        Wait::Posed => {
+            s.mannequin
+                .guides
+                .push((1, crate::shell::engine::mannequin::Spec::default()));
+            s.tooling.history_done += 2;
+        }
         Wait::Oiled => {
             s.thick.push(crate::shell::engine::impasto::Thick {
                 colour: 1,

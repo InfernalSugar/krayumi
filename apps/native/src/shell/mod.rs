@@ -35,6 +35,7 @@ pub mod hose_ui;
 pub mod kit;
 pub mod layout;
 pub mod lipsync_ui;
+pub mod mannequin_ui;
 pub mod mixer_ui;
 pub mod moodboard_ui;
 pub mod motion_ui;
@@ -255,6 +256,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     moodboard_ui::build(f, r.canvas, s);
     notes_ui::window(f, r.canvas, s);
     paint3d_ui::build(f, r.canvas, s);
+    mannequin_ui::build(f, r.canvas, s);
     colorize_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
     if r.panel.w > 0.0 {
