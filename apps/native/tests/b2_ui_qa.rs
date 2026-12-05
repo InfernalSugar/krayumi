@@ -211,6 +211,9 @@ impl Harness {
         if before.fps != after.fps {
             e.insert(format!("fps:{}", after.fps));
         }
+        if before.board.open != after.board.open {
+            e.insert(format!("board:{}", after.board.open));
+        }
         if before.split.is_some() != after.split.is_some() {
             e.insert(format!("split:{}", after.split.is_some()));
         }
@@ -648,6 +651,7 @@ fn menus_have_no_dead_items() {
                 "Onion skin" => all_effects.iter().any(|e| e.starts_with("onion:")),
                 "Navigator" => all_effects.iter().any(|e| e.contains("navigator")),
                 "New view" => all_effects.iter().any(|e| e.starts_with("split:")),
+                "Moodboard" => all_effects.iter().any(|e| e.starts_with("board:")),
                 _ => false,
             };
         if !hit {

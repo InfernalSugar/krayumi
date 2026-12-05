@@ -306,6 +306,8 @@ pub struct State {
     pub split: Option<crate::shell::views_ui::Split>,
     /// the projects open in tabs (`tabs_ui`; the window's loop keeps the others)
     pub tabs: crate::shell::tabs_ui::TabsUi,
+    /// the moodboard (`moodboard_ui`; kept in the project)
+    pub board: crate::shell::moodboard_ui::Board,
     /// guide sets kept with the project (`engine::guide_sets`)
     pub guide_sets: Vec<crate::shell::engine::guide_sets::GuideSet>,
     /// selections kept with the project (`engine::saved_sel`)
@@ -579,6 +581,7 @@ impl State {
             nav_moves: 0,
             split: None,
             tabs: Default::default(),
+            board: Default::default(),
             actions_rec: None,
             actions_ui: false,
             motion_ease: "inout".into(),

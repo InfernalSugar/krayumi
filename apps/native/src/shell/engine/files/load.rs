@@ -424,6 +424,10 @@ pub fn open_bytes(
     s.comp_on = None;
     // artboards
     s.artboards = crate::shell::engine::artboards::from_json(m.extra.get("artboards"));
+    // the moodboard (open as it was, if it was)
+    let open = s.board.open;
+    s.board = crate::shell::moodboard_ui::from_json(m.extra.get("moodboard"));
+    s.board.open = open;
     // guide sets kept with the project
     s.guide_sets = crate::shell::engine::guide_sets::from_json(m.extra.get("guideSets"));
     // selections kept with the project

@@ -2367,6 +2367,11 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         Wait::HelpOpen => s.help.open = true,
         Wait::Adjust => s.adjust = Some(Default::default()),
         Wait::TwoViews => crate::shell::views_ui::toggle(s),
+        Wait::Moodboard => {
+            s.board.open = true;
+            crate::shell::moodboard_ui::add_picture(&mut s.board, "x.png", 10, 10);
+            s.board.picks += 1;
+        }
         Wait::Tabs => {
             s.tabs.names = vec![Default::default(), Default::default()];
         }
