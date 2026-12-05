@@ -13,6 +13,7 @@
 //! project's GIF is converted to sRGB. Text about the work (software, author, credits) goes into PNGs as
 //! `tEXt` chunks and into videos as metadata; GIFs get none.
 
+pub mod one_bit;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -505,6 +506,10 @@ pub struct Spec {
     /// for print (TIFF and PDF only): the pictures turned into a press's CMYK
     #[serde(default)]
     pub print: Option<PrintSpec>,
+    /// black and white for print (PNG and TIFF only): 1 bit a pixel at a printer's
+    /// resolution ([`one_bit`])
+    #[serde(default)]
+    pub one_bit: Option<one_bit::OneBit>,
 }
 
 /// An export for print: which press (its CMYK profile) and how colours it can't print are
@@ -1202,7 +1207,10 @@ impl Job {
                 written,
             } => {
                 let mut bytes = Vec::new();
-                {
+                if let Some(o) = self.spec.one_bit {
+                    let (b, bw, bh) = one_bit::bits(rgba, w, h, o.scale);
+                    bytes = one_bit::png(&b, bw, bh, o.dpi)?;
+                } else {
                     let mut enc = png::Encoder::new(&mut bytes, w, h);
                     enc.set_color(png::ColorType::Rgba);
                     enc.set_depth(png::BitDepth::Eight);
@@ -1253,9 +1261,13 @@ impl Job {
                 n,
                 written,
             } => {
-                let bytes = match &self.print {
-                    Some(p) => tiff_cmyk(&p.to_cmyk(rgba), w, h, p.icc()),
-                    None => encode_still(
+                let bytes = match (&self.print, self.spec.one_bit) {
+                    (None, Some(o)) if self.spec.format == Format::Tiff => {
+                        let (b, bw, bh) = one_bit::bits(rgba, w, h, o.scale);
+                        one_bit::tiff(&b, bw, bh, o.dpi)
+                    }
+                    (Some(p), _) => tiff_cmyk(&p.to_cmyk(rgba), w, h, p.icc()),
+                    (None, _) => encode_still(
                         self.spec.format,
                         rgba,
                         w,
@@ -1508,6 +1520,7 @@ mod tests {
             background: false,
             space: Space::Srgb,
             print: None,
+            one_bit: None,
         }
     }
 
@@ -2062,6 +2075,7 @@ mod job_still_tests {
             background: false,
             space: Space::Srgb,
             print: None,
+            one_bit: None,
         }
     }
 

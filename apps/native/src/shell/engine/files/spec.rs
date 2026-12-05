@@ -312,7 +312,13 @@ pub fn layer_style(v: Option<&Value>) -> LayerStyle {
     if let Some(v) = v {
         n.extend(krayumi_together::style_extra_numbers(v));
     }
-    LayerStyle::from_numbers(&n).unwrap_or_default()
+    let mut s = LayerStyle::from_numbers(&n).unwrap_or_default();
+    // a screentone (its settings' text)
+    s.tone = o
+        .get("tone")
+        .and_then(Value::as_str)
+        .and_then(brush::tone::Tone::parse);
+    s
 }
 
 /// A style as the file keeps it: none when nothing is on and nothing changed (as the
@@ -364,6 +370,25 @@ mod tests {
         let a = colour_adjust(r#"{"hue":30,"saturation":-0.5,"brightness":0.1,"contrast":0.2}"#);
         assert_eq!((a.hue, a.saturation), (30.0, -0.5));
         assert!(!colour_adjust("not json").recolours());
+    }
+
+    #[test]
+    fn a_screentone_reads_and_writes_back() {
+        let v: Value =
+            serde_json::from_str(r##"{"tone":"lines 85 30 350 #3366ff crisp"}"##).unwrap();
+        let s = layer_style(Some(&v));
+        let t = s.tone.unwrap();
+        assert_eq!(t.kind, brush::tone::ToneKind::Lines);
+        assert_eq!(
+            (t.lpi, t.angle, t.dpi, t.smooth),
+            (85.0, 30.0, 350.0, false)
+        );
+        let back = style_json(&s).unwrap();
+        assert_eq!(back["tone"], "lines 85 30 350 #3366ff crisp");
+        assert_eq!(layer_style(Some(&back)), s);
+        // nonsense: no tone
+        let v: Value = serde_json::from_str(r#"{"tone":"stars"}"#).unwrap();
+        assert_eq!(layer_style(Some(&v)).tone, None);
     }
 
     #[test]

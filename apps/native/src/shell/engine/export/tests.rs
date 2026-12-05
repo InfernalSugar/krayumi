@@ -1432,3 +1432,54 @@ fn colour_cycling_goes_into_a_gif() {
     assert_eq!(corners[2], 0, "then black: {corners:?}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+/// Black and white for print: a 300 dpi page with a screentone goes out at 600 dpi, twice
+/// the size, 1 bit a pixel, saying its resolution; the tone's dots are there, crisp.
+#[test]
+fn a_one_bit_png_is_twice_the_size_at_600_dpi() {
+    let (mut e, mut s) = demo();
+    let d = tmp("one-bit");
+    // the bottom layer shown as a 300 dpi page's 60 lpi tone
+    let id = e.painter.layers()[0].id;
+    let mut p = e.painter.layers()[0].props.clone();
+    p.style.tone = Some(brush::tone::Tone {
+        dpi: 300.0,
+        ..Default::default()
+    });
+    e.painter.set_layer_props(id, p, false);
+    assert_eq!(canvas_dpi(&e), 300);
+    s.sheet.loop_range = Some((1, 1));
+    s.export.loop_only = true;
+    s.export.format = Format::Png;
+    s.export.one_bit = true;
+    s.export.one_bit_dpi = 600;
+    assert!(s.export.one_bit_on());
+    start(&mut e, &mut s, d.join("page.png"));
+    run_out(&mut e, &mut s, Duration::from_secs(60));
+    let Status::Done(first) = &s.export.status else {
+        panic!("{:?}", s.export.status)
+    };
+    let dec = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(first).unwrap()));
+    let mut r = dec.read_info().unwrap();
+    let info = r.info().clone();
+    assert_eq!(info.bit_depth, png::BitDepth::One);
+    assert_eq!(info.color_type, png::ColorType::Grayscale);
+    assert_eq!(
+        (info.width, info.height),
+        (s.view.doc_w * 2, s.view.doc_h * 2)
+    );
+    assert_eq!(info.pixel_dims.unwrap().xppu, 23622, "600 dpi");
+    let mut buf = vec![0; r.output_buffer_size().unwrap()];
+    r.next_frame(&mut buf).unwrap();
+    let ink: u32 = buf.iter().map(|b| (!b).count_ones()).sum();
+    assert!(ink > 1000, "some ink: {ink}");
+    // not for a sequence a layer, nor TIFF for CMYK print
+    s.export.files = Files::PerLayer;
+    assert!(!s.export.one_bit_on());
+    s.export.files = Files::Usual;
+    s.export.format = Format::Tiff;
+    s.export.print = true;
+    assert!(!s.export.one_bit_on());
+    s.export.print = false;
+    assert!(s.export.one_bit_on());
+}

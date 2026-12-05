@@ -58,6 +58,8 @@ pub struct Job {
     pub space: krayumi_export::Space,
     /// for print (TIFF and PDF): the press's CMYK
     pub print: Option<krayumi_export::PrintSpec>,
+    /// black and white for print (PNG and TIFF), at a printer's resolution
+    pub one_bit: Option<krayumi_export::one_bit::OneBit>,
     /// pixel art's colour cycling: the colours that go round, and how many steps a second
     pub cycle: Option<(Vec<[u8; 3]>, f32)>,
     /// the project is 16-bit: PNG and TIFF pictures are written at 16 bits where they can be
@@ -280,11 +282,13 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
         background: true,
         space: job.space,
         print: job.print.clone(),
+        one_bit: job.one_bit,
     };
 
     let sh = shared.clone();
     let transparent = job.transparent;
     let deep16 = job.deep
+        && job.one_bit.is_none()
         && matches!(job.format, Format::Png | Format::Tiff)
         && !transparent
         && job.cameras.is_empty()

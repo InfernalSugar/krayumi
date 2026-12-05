@@ -579,6 +579,59 @@ keywords = [
 ]
 
 [[feature]]
+id = "layers.screentone"
+title = "Screentones"
+area = "layers"
+summary = "A screentone shows a layer's greys as manga tone: dots, lines, a cross-hatch or sand, at the lines per inch and angle you choose. Paint lighter or darker to change it, erase to scrape it away."
+where = [
+  "window:Screentone",
+  "layer:Screentone…",
+  "layer:New screentone layer",
+]
+about = [
+  "Manga is shaded with screentones: printed patterns of dots or lines, stuck on and scraped away. Here a screentone is a setting on a layer. You paint the shading in greys as usual, and the layer shows it as a tone: how dark the grey is decides how much of each cell is inked, so light grey makes small dots and dark grey makes big ones that join up.",
+  "The paint stays grey underneath, so you can change the tone at any time: another pattern (Dots, Lines, Cross or Sand), more or fewer lines per inch (Manga is 60), another angle (45° is usual for dots) or another ink colour. Switch it off and the greys are back.",
+  "Page sets how many canvas pixels make an inch when the page is printed, so a tone's size is right on paper: at 600 dpi a 60 lpi cell is 10 pixels. Smooth edges makes the dots look clean on screen; switch it off to see every pixel inked or not, as the printer will.",
+  "For the printer, export as PNG or TIFF with Black and white, 1 bit (manga print) on: the page is scaled to 600 or 1200 dpi and inked where it's darker than half, so the dots come out crisp instead of grey. Exports to PSD carry the tone drawn into the layer.",
+]
+how = [
+  "Right-click a layer in the Layer tab › New screentone layer. A layer is added and the Screentone window opens with 60 lpi dots at 45°.",
+  "Pick a pattern and a tone size (the Usual buttons, or Lines per inch and Angle), and the Page resolution you'll print at. Click Done.",
+  "Paint the shading on that layer in greys: the lighter the grey, the smaller the dots.",
+  "To scrape the tone away, use the Eraser, or paint white.",
+  "To change it later, right-click the layer › Screentone…. To put a tone on a layer you already shaded, use Screentone… on it.",
+]
+uses = [
+  "Manga and comic shading: skin, clothes, skies and shadows in tone.",
+  "Retro print looks: halftone dots or line screens over a painting.",
+  "Gradient tones: shade with a soft brush, or give a gradient fill layer a screentone.",
+]
+notes = [
+  "A screentone shows the whole layer as one tone. Put tones of different sizes or angles on different layers (overlapping tones at the same angle can make moiré patterns).",
+  "Colours on the layer count only by how light they are.",
+]
+tips = [
+  "Keep line art on its own layer above the tone layers, so scraping never touches the lines.",
+  "Sand (noise) is good for rough textures like ground, stone or night skies.",
+]
+practice = "Shade a sphere with a screentone layer."
+demo = "screentone"
+related = [
+  "layers.style",
+  "layers.fill",
+  "file.export",
+]
+keywords = [
+  "tone",
+  "manga",
+  "halftone",
+  "dots",
+  "comic",
+  "screen tone",
+  "1-bit",
+]
+
+[[feature]]
 id = "layers.comps"
 title = "Layer comps"
 area = "layers"

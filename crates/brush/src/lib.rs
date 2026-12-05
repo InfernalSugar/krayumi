@@ -43,6 +43,7 @@ pub mod strands;
 pub mod style;
 mod text;
 pub mod texture;
+pub mod tone;
 pub mod vectorise;
 pub mod wash;
 

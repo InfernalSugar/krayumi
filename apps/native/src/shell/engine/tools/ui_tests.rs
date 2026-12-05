@@ -2445,6 +2445,12 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
             });
             s.tooling.history_done += 1;
         }
+        Wait::Toned => {
+            if let Some(l) = s.layers.first_mut() {
+                l.toned = true;
+            }
+            s.tooling.history_done += 1;
+        }
         Wait::Hosed => {
             s.hose = Some("Leaves".into());
             s.tooling.history_done += 1;

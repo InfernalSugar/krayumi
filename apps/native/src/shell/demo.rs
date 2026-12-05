@@ -738,6 +738,17 @@ mod tests {
         let Ok(dir) = std::env::var("PP_SAVE") else {
             return;
         };
+        // (PP_DEMO=<id>: that one only, at several moments, full size)
+        if let Ok(only) = std::env::var("PP_DEMO") {
+            let d = &demos()[&only];
+            for ms in [1500u32, 3000, 4200, 60_000] {
+                let mut r = Run::new(&only, d);
+                r.advance_to(ms, true);
+                let img = image::RgbaImage::from_raw(d.w, d.h, r.picture.to_vec()).unwrap();
+                img.save(format!("{dir}/demo-{only}-{ms}.png")).unwrap();
+            }
+            return;
+        }
         let list: Vec<(&String, &Demo)> = demos().iter().collect();
         let (cw, ch) = (360u32, 220u32);
         let cols = 4u32;

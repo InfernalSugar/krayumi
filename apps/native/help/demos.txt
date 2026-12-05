@@ -688,3 +688,24 @@ colour #E8492F
 stroke 600 80,40 90,180
 wait 1400
 end
+
+demo screentone
+newlayer
+act Screentone: dots 30 45 600 #000000 smooth
+tool Brush
+size 70
+colour #BFBFBF
+say On a screentone layer, greys show as dots
+stroke 800 30,60 330,60
+wait 300
+colour #5A5A5A
+say Darker grey, bigger dots
+stroke 800 30,150 330,150
+wait 400
+say The same greys as lines
+act Screentone: lines 30 45 600 #000000 smooth
+wait 900
+say Or as sand
+act Screentone: noise 30 45 600 #000000 smooth
+wait 1400
+end

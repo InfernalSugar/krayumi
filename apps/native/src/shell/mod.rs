@@ -61,6 +61,7 @@ pub mod stroke_ui;
 pub mod style_ui;
 pub mod tabs_ui;
 pub mod together_ui;
+pub mod tone_ui;
 pub mod tools;
 pub mod touch;
 pub mod tour;

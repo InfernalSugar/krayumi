@@ -148,12 +148,27 @@ pub struct ExportUi {
     pub relative: bool,
     /// the printer's own profile (an `.icc` file), when `press` is [`OWN_PROFILE`]
     pub profile: Option<PathBuf>,
+    /// PNG and TIFF: black and white, 1 bit a pixel, at `one_bit_dpi` (manga pages for print)
+    pub one_bit: bool,
+    pub one_bit_dpi: u32,
+    /// (shown: the canvas's resolution, from its screentones; [`canvas_dpi`])
+    pub canvas_dpi: u32,
 }
 
 /// `ExportUi::press` for the printer's own profile (after the presses that come with the app).
 pub const OWN_PROFILE: usize = 3;
 
+/// The printer resolutions a 1-bit export offers.
+pub const ONE_BIT_DPIS: [u32; 2] = [600, 1200];
+
 impl ExportUi {
+    /// A 1-bit export, if this is one (PNG, one sequence, or TIFF; not for CMYK print).
+    pub fn one_bit_on(&self) -> bool {
+        self.one_bit
+            && (self.format == Format::Png && self.files == Files::Usual
+                || self.format == Format::Tiff && !self.print)
+    }
+
     /// What the export's settings say for print, if it's for print (TIFF and PDF).
     pub fn print_spec(&self) -> Option<krayumi_export::PrintSpec> {
         if !self.print || !matches!(self.format, Format::Tiff | Format::Pdf) {
@@ -300,6 +315,9 @@ impl Default for ExportUi {
             press: 0,
             relative: false,
             profile: None,
+            one_bit: false,
+            one_bit_dpi: 600,
+            canvas_dpi: 600,
         }
     }
 }
@@ -660,6 +678,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     match a {
         Action::File(n) if n == "Export…" => {
             s.export.open = true;
+            s.export.canvas_dpi = canvas_dpi(e);
             if !s.export.busy() {
                 s.export.status = Status::Idle;
                 // it starts on the format Settings names
@@ -895,6 +914,10 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         once: x.once,
         space: e.space(),
         print: x.print_spec(),
+        one_bit: x.one_bit_on().then(|| krayumi_export::one_bit::OneBit {
+            dpi: x.one_bit_dpi,
+            scale: x.one_bit_dpi as f32 / canvas_dpi(e) as f32,
+        }),
         cycle: super::pixel_art::export_cycle(s),
         deep: e.files.doc.deep,
     };
@@ -1317,4 +1340,15 @@ pub fn next_tick_at(e: &Engine, _s: &State) -> Option<Instant> {
         || x.psd.is_some()
         || x.each.is_some())
     .then(|| Instant::now() + POLL)
+}
+
+/// How many canvas pixels make an inch: the page resolution a screentone says (the first
+/// layer with one), else 600 (a 1-bit export then keeps the canvas's pixels at 600 dpi).
+pub fn canvas_dpi(e: &Engine) -> u32 {
+    e.painter
+        .layers()
+        .iter()
+        .find_map(|l| l.props.style.tone)
+        .map_or(600, |t| t.dpi.round() as u32)
+        .max(1)
 }

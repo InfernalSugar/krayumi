@@ -435,6 +435,9 @@ pub struct LayerStyle {
     /// keyframed motion on this frame (the apps set it from the layer's keys as frames
     /// show; never saved or shared with the style)
     pub motion: Option<Motion>,
+    /// a screentone: the paint shown as a manga tone, before the other effects (see
+    /// [`crate::tone`]; saved in the style's JSON as `"tone"`, not in its numbers)
+    pub tone: Option<crate::tone::Tone>,
 }
 
 /// A layer moved, turned, sized and faded as it shows (keyframed properties): about the
@@ -559,6 +562,7 @@ impl Default for LayerStyle {
             inner: Inner::default(),
             filters: [None; SMART_FILTERS],
             motion: None,
+            tone: None,
         }
     }
 }
@@ -593,6 +597,9 @@ impl LayerStyle {
         ] {
             *c = f(*c);
         }
+        if let Some(t) = &mut self.tone {
+            t.colour = f(t.colour);
+        }
     }
 
     /// Any effect on.
@@ -603,6 +610,7 @@ impl LayerStyle {
             || self.inner.any()
             || self.filtered()
             || self.motion.is_some_and(|m| !m.is_none())
+            || self.tone.is_some()
     }
 
     /// Any smart filter on.
@@ -683,6 +691,7 @@ impl LayerStyle {
             inner,
             filters,
             motion: None,
+            tone: None,
         })
     }
 
@@ -720,6 +729,10 @@ impl LayerStyle {
                 &out[..out.len() - 1],
                 list.join(",")
             );
+        }
+        // a screentone, while there is one
+        if let Some(t) = &self.tone {
+            out = format!("{},\"tone\":\"{}\"}}", &out[..out.len() - 1], t.spec());
         }
         out
     }
@@ -986,8 +999,18 @@ pub fn render(
     } else {
         colour
     };
-    // rows of tiles a few at a time: the padding stays small next to each band
+    // a screentone: the paint as the tone shows it (each pixel from its own: only the
+    // tiles the effects read)
     let pad = style.reach();
+    let toned;
+    let colour = if let Some(t) = &style.tone {
+        let p = (pad + TS - 1).div_euclid(TS) as i32;
+        toned = crate::tone::tone_tiles(t, colour, (tx0 - p, ty0 - p, tx1 + p, ty1 + p));
+        &toned
+    } else {
+        colour
+    };
+    // rows of tiles a few at a time: the padding stays small next to each band
     // (a few rows, as around a stroke: a row a band, so they're styled side by side)
     let rows = (ty1 - ty0 + 1) as i64;
     let band = ((2 * pad + TS - 1) / TS).max(if rows <= 8 { 1 } else { 4 }) as i32;
@@ -1669,5 +1692,39 @@ mod tests {
         assert!(LayerStyle::from_numbers(&n).unwrap().filters[1].is_none());
         // without any: the JSON as before
         assert!(!LayerStyle::default().json().contains("filters"));
+    }
+
+    #[test]
+    fn a_grey_layer_with_a_tone_shows_as_dots_not_grey() {
+        let grey = block(0, 0, 128, 128, [0.5; 3]);
+        let style = LayerStyle {
+            tone: Some(crate::tone::Tone::default()),
+            ..LayerStyle::default()
+        };
+        assert!(style.any());
+        let out = render_all(&grey, None, &style, 256, 256);
+        // every pixel is ink (black) or paper (see-through): no grey paint left
+        let (mut ink, mut paper) = (0, 0);
+        for y in 0..128 {
+            for x in 0..128 {
+                let (c, a) = at(&out, x, y);
+                if a > 0.99 {
+                    assert!(c.iter().all(|v| *v < 0.01));
+                    ink += 1;
+                } else if a < 0.01 {
+                    paper += 1;
+                }
+            }
+        }
+        assert!(
+            ink > 128 * 128 / 3 && paper > 128 * 128 / 4,
+            "{ink} ink, {paper} paper"
+        );
+        // and it reads back from the style's JSON
+        let json = style.json();
+        assert!(
+            json.contains("\"tone\":\"dots 60 45 600 #000000 smooth\""),
+            "{json}"
+        );
     }
 }

@@ -1297,6 +1297,45 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 colour::activate(e, s, id);
             }
         }
+        // a new layer above the active one with a screentone on, the Screentone window open
+        crate::shell::tone_ui::NEW_OP => {
+            text_commit(e, s);
+            let n = e.painter.layers().len() + 1;
+            let name = format!("Screentone {n}");
+            let id = e.painter.add_layer(&name);
+            if id != 0 {
+                colour::activate(e, s, id);
+                s.dialogs.style.show_tone(id, &name);
+            }
+        }
+        // the active layer's screentone set (its settings' text, `brush::tone::Tone::spec`)
+        // or taken off ("off"), one undo step
+        n if n.starts_with(crate::shell::tone_ui::SET) => {
+            let spec = &n[crate::shell::tone_ui::SET.len()..];
+            let id = e.painter.active_layer();
+            if let Some(before) = e
+                .painter
+                .layers()
+                .iter()
+                .find(|l| l.id == id)
+                .map(|l| l.props.clone())
+            {
+                let tone = if spec.trim() == "off" {
+                    None
+                } else {
+                    brush::tone::Tone::parse(spec)
+                };
+                if tone.is_some() || spec.trim() == "off" {
+                    let mut p = before.clone();
+                    p.style.tone = tone;
+                    if p != before {
+                        e.painter.set_layer_props(id, p, false);
+                        e.painter.commit_layer_props(id, before);
+                        super::frames::sync(e, s);
+                    }
+                }
+            }
+        }
         "Rasterize: no" => s.tooling.rasterize_ask = None,
         "Rasterize: yes" => {
             if let Some(id) = s.tooling.rasterize_ask.take() {

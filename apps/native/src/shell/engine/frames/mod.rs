@@ -578,6 +578,7 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
             group: pl.group(),
             adjust: pl.props.adjust.is_some(),
             styled: pl.props.style.any(),
+            toned: pl.props.style.tone.is_some(),
             text: !pl.props.text.is_empty(),
             lines: pl.props.lines,
             fill: !pl.props.fill.is_empty(),

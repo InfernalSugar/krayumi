@@ -114,6 +114,9 @@ pub struct LayerStyle {
     pub inner: Option<Map<String, Value>>,
     /// smart filters (`readFilters`), while there are any
     pub filters: Vec<Value>,
+    /// a screentone, as its settings' text (`dots 60 45 600 #000000 smooth`), while
+    /// there is one
+    pub tone: Option<String>,
 }
 
 /// The filters' names in the apps' menu order (the engine's `filters::KINDS`).
@@ -458,6 +461,7 @@ impl Default for LayerStyle {
             },
             inner: None,
             filters: Vec::new(),
+            tone: None,
         }
     }
 }
@@ -524,6 +528,7 @@ impl LayerStyle {
             },
             inner: read_inner(o),
             filters: read_filters(o.get("filters")),
+            tone: read_tone(o.get("tone")),
         };
         if same_style(Some(&s), None) {
             None
@@ -574,8 +579,29 @@ impl LayerStyle {
         if let (false, Some(o)) = (self.filters.is_empty(), v.as_object_mut()) {
             o.insert("filters".into(), Value::Array(self.filters.clone()));
         }
+        if let (Some(t), Some(o)) = (&self.tone, v.as_object_mut()) {
+            o.insert("tone".into(), t.clone().into());
+        }
         v
     }
+}
+
+/// A screentone's settings' text, checked: a known pattern then up to five short parts
+/// (numbers, a `#rrggbb` ink, `smooth` or `crisp`; the paint engine keeps them in range).
+fn read_tone(v: Option<&Value>) -> Option<String> {
+    let t = v?.as_str()?.trim();
+    let mut parts = t.split_whitespace();
+    let kind = parts.next()?;
+    if !["dots", "lines", "cross", "noise"].contains(&kind) || t.len() > 64 {
+        return None;
+    }
+    let ok = parts.enumerate().all(|(i, p)| match i {
+        0..=2 => p.parse::<f64>().is_ok_and(f64::is_finite),
+        3 => is_hex_colour(p),
+        4 => p == "smooth" || p == "crisp",
+        _ => false,
+    });
+    ok.then(|| t.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// `sameStyle`: the same look (None = no style).
@@ -600,6 +626,7 @@ pub fn same_style(a: Option<&LayerStyle>, b: Option<&LayerStyle>) -> bool {
         && close(x.glow.size, y.glow.size)
         && close(x.glow.opacity, y.glow.opacity)
         && same_inner(x.inner.as_ref(), y.inner.as_ref())
+        && x.tone == y.tone
         && x.filters.len() == y.filters.len()
         && x.filters.iter().zip(&y.filters).all(|(a, b)| {
             a.as_object().zip(b.as_object()).is_some_and(|(a, b)| {
