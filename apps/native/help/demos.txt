@@ -727,3 +727,24 @@ stroke 700 142,135 141,185 140,238
 stroke 700 162,135 162,185 161,238
 wait 1400
 end
+
+demo change-the-past
+say Three strokes, one after another
+tool Brush
+colour #16161A
+size 10
+stroke 800 30,110 330,110
+stroke 500 120,30 120,190
+stroke 500 240,30 240,190
+wait 300
+say Pick the first one in History › Strokes
+act Past: pick #1
+wait 500
+colour #E8492F
+say Colour gives it the colour you paint with
+act Past: colour
+wait 700
+say Make it bigger: the later strokes stay on top
+act Past: size 2.5
+wait 900
+end

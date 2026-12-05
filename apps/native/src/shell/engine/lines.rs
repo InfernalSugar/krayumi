@@ -47,6 +47,9 @@ pub struct Lines {
     pub plain: std::collections::HashSet<u32>,
     /// of those, drawings other paint landed on (their strokes become plain pixels)
     pub tainted: std::collections::HashSet<u32>,
+    /// strokes other paint made plain pixels, by the note of that step: (drawing, how
+    /// many), for the History panel's Strokes tab
+    pub baked: HashMap<u32, (u32, usize)>,
     /// drawings whose strokes were edited here (moved, deleted, restyled, erased): their
     /// whole list, as the current app's store keeps it (the others: the file's and those
     /// painted here after it)

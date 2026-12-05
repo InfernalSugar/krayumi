@@ -332,6 +332,11 @@ pub struct ToolsUi {
     /// undone, redo brings them back)
     pub history: Vec<String>,
     pub history_done: usize,
+    /// the History panel's tab: 0 the steps, 1 the strokes (change the past)
+    pub history_tab: usize,
+    pub past: super::past::PastView,
+    /// strokes changed there (for practice)
+    pub past_changes: u32,
     /// a text (or line) layer something was about to paint on: asked whether to make it
     /// plain pixels first (its id)
     pub rasterize_ask: Option<u32>,
@@ -350,6 +355,9 @@ impl Default for ToolsUi {
             refs: Default::default(),
             history: Vec::new(),
             history_done: 0,
+            history_tab: 0,
+            past: Default::default(),
+            past_changes: 0,
             selection: None,
             marquee: None,
             lasso: Vec::new(),

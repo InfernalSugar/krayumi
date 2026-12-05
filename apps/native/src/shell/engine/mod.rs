@@ -41,6 +41,9 @@ pub mod lipsync;
 pub mod mannequin;
 pub mod motion;
 pub mod paint3d;
+pub mod past;
+#[cfg(test)]
+mod past_tests;
 pub mod pixel_art;
 pub mod quickshape;
 pub mod saved_sel;
@@ -270,6 +273,8 @@ pub struct Engine {
     pub importing: import::Importing,
     /// every stroke painted here (the stroke log)
     pub strokelog: strokelog::StrokeLog,
+    /// the History panel's Strokes tab (change the past)
+    pub past: past::Past,
     /// the timelapse: a picture after every change
     pub timelapse: timelapse::Timelapse,
     /// the project's file opened for the timelapse player's pictures (read once, not per
@@ -435,6 +440,7 @@ impl Engine {
             lipsync: Default::default(),
             importing: Default::default(),
             strokelog: Default::default(),
+            past: Default::default(),
             timelapse: Default::default(),
             timelapse_file: None,
             film: Default::default(),
@@ -762,6 +768,14 @@ impl Engine {
         {
             return impasto::apply(self, s, n);
         }
+        if let Action::Other(n) = a
+            && n.starts_with("Past: ")
+        {
+            let edits = self.painter.edits();
+            past::apply(self, s, n);
+            frames::history::record(self, s, self.painter.edits() != edits);
+            return self.painter.edits() != edits;
+        }
         let done = match a {
             Action::Undo => return frames::history::undo(self, s),
             Action::Redo => return frames::history::redo(self, s),
@@ -864,6 +878,8 @@ impl Engine {
         // (a numbered palette's colour changed: every pixel of it)
         pixel_art::tick(self, s);
         frames::history::record(self, s, false);
+        // the History panel's Strokes tab
+        past::publish(self, s);
         // (first: layers and drawings from the session join before the frames part syncs)
         let t = together::tick(self, s, now);
         let f = files::tick(self, s, now);

@@ -85,6 +85,8 @@ pub enum Wait {
     GamutPicked,
     /// a stroke with an image hose
     Hosed,
+    /// a stroke changed in History › Strokes
+    PastChanged,
     /// oil painted on a thick-paint layer
     Oiled,
     /// high contrast on, and the keyboard used (Tab)
@@ -615,6 +617,13 @@ fn practice_drawing() -> Vec<Step> {
             "The Eraser is just under the Brush (E).",
         ),
         task(
+            "Change an old stroke",
+            "Draw three crossing strokes. Then open History › Strokes, pick the first one and give it another colour or size: the later strokes stay on top, as drawn.",
+            Wait::PastChanged,
+            "start.change-the-past",
+            "History is the last tab of the panel; Strokes is beside Steps at its top.",
+        ),
+        task(
             "Fill a shape",
             "Draw a closed shape and fill it with the Fill.",
             Wait::Tool(Tool::Fill),
@@ -1012,6 +1021,7 @@ struct Snap {
     screen_picks: u32,
     gamut_picks: u32,
     mixer_picks: u32,
+    past_changes: u32,
 }
 
 fn cels(s: &State) -> usize {
@@ -1035,6 +1045,7 @@ impl Snap {
             screen_picks: s.screen_picks,
             gamut_picks: s.gamut_picks,
             mixer_picks: s.mixer.picks,
+            past_changes: s.tooling.past_changes,
         }
     }
 }
@@ -1139,6 +1150,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::ColourBlind => s.look.vision != colour::vision::Vision::Normal,
         Wait::GamutPicked => s.gamut.is_some() && s.gamut_picks > was.gamut_picks,
         Wait::Hosed => s.hose.is_some() && s.tooling.history_done > was.drawn,
+        Wait::PastChanged => s.tooling.past_changes > was.past_changes,
         Wait::Oiled => !s.thick.is_empty() && s.tooling.history_done > was.drawn,
         Wait::Contrast => s.settings.high_contrast && s.keyboard_used,
         Wait::Toned => s.layers.iter().any(|l| l.toned) && s.tooling.history_done > was.drawn,

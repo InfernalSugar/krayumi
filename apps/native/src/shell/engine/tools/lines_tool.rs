@@ -400,9 +400,11 @@ pub fn bake_tainted(e: &mut Engine, runs: &[i32]) {
         if !drop.is_empty() {
             e.painter.base_drop(d, &drop);
         }
+        let count = baked.len();
         let note = e.lines.edited(d, Some(before), keep);
         if note != 0 && e.painter.push_note(note) {
             e.painter.join_last_edits();
+            e.lines.baked.insert(note, (d, count));
         }
     }
 }
@@ -1317,17 +1319,7 @@ pub fn tick(e: &mut Engine, s: &mut State) {
                 n.opacity = now.2 as f64;
             }
             if now.3 != was.3 {
-                n.brush = now.3.clone();
-                n.texture = None;
-                n.reach = None;
-                n.smudge = false;
-                if let Some(b) = &brush {
-                    let r = (brush::paint_reach(b) * 100.0).round() / 100.0;
-                    if r > 2.5 {
-                        n.reach = Some(r as f64);
-                    }
-                    n.smudge = brush::smudge_reach(b) > 0.0;
-                }
+                restyle_brush_with(&mut n, &now.3, brush.as_ref());
             }
             if now.1 != was.1 || now.3 != was.3 {
                 n.radius = (super::super::brushes::diameter(&n.brush, n.size as f32) / 2.0) as f64;
@@ -1349,6 +1341,27 @@ pub fn tick(e: &mut Engine, s: &mut State) {
             e.painter.join_last_edits();
         }
         e.tools.lines.restyled = Some(Instant::now());
+    }
+}
+
+/// A stroke given the brush `id` (its reach, smudge and texture with it; its size kept).
+pub fn restyle_brush(n: &mut LineStroke, id: &str) {
+    let b = super::super::brush_by_id(id);
+    restyle_brush_with(n, id, b.as_ref());
+    n.radius = (super::super::brushes::diameter(&n.brush, n.size as f32) / 2.0) as f64;
+}
+
+fn restyle_brush_with(n: &mut LineStroke, id: &str, brush: Option<&hokusai::Brush>) {
+    n.brush = id.to_string();
+    n.texture = super::super::brushes::texture(id).for_line();
+    n.reach = None;
+    n.smudge = false;
+    if let Some(b) = brush {
+        let r = (brush::paint_reach(b) * 100.0).round() / 100.0;
+        if r > 2.5 {
+            n.reach = Some(r as f64);
+        }
+        n.smudge = brush::smudge_reach(b) > 0.0;
     }
 }
 
