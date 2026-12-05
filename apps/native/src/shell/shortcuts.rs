@@ -295,6 +295,8 @@ pub const ACTIONS: &[Shortcut] = &[
     a("import", "Import…", "File", "Ctrl+I", ctrl("i")),
     a("settings", "Settings", "File", "Ctrl+,", ctrl("comma")),
     a("quit", "Quit", "File", "Ctrl+Q", ctrl("q")),
+    a("new-tab", "New tab", "File", "Ctrl+T", ctrl("t")),
+    a("close-tab", "Close tab", "File", "Ctrl+W", ctrl("w")),
 ];
 
 pub type Keymap = BTreeMap<String, String>;

@@ -553,6 +553,24 @@ enum Grab {
     Whole,
 }
 
+/// What's copied, as another project's tools take it over (tabs).
+#[derive(Debug, Clone, Default)]
+pub struct Copied(Option<Clip>);
+
+impl Tools {
+    /// What's copied (for another tab: copying goes with you).
+    pub fn clip_copy(&self) -> Copied {
+        Copied(self.clip.clone())
+    }
+
+    /// Takes over what another tab copied (nothing copied there: what's here stays).
+    pub fn set_clip(&mut self, c: Copied) {
+        if c.0.is_some() {
+            self.clip = c.0;
+        }
+    }
+}
+
 /// What these tools keep between events (a lasso's points, a transform in progress…).
 #[derive(Default)]
 pub struct Tools {

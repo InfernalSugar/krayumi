@@ -339,3 +339,54 @@ keywords = [
   "two views",
   "side by side",
 ]
+
+[[feature]]
+id = "view.tabs"
+title = "Several projects in tabs"
+area = "view"
+summary = "Keep several projects open at once, each in its own tab with its own undo and autosave; switch with a click or Ctrl+Tab."
+where = [
+  "key:new-tab",
+  "key:close-tab",
+]
+way = [
+  "Press Ctrl+T",
+  "Pick New project, Open… or a recent file on the start page",
+  "Click a tab over the canvas, or press Ctrl+Tab",
+]
+about = [
+  "Ctrl+T opens a new tab on the start page, where you start a new project or open one. Once two projects are open, a strip of tabs shows over the canvas: each project's name, with a dot while it has unsaved changes, and × to close it. + opens another (up to twelve).",
+  "Each tab is a whole project as the app holds it: its layers, frames, timeline, its own undo history, its file and its autosave. Switching never saves or loses anything; the project you leave waits exactly as it was, undo included.",
+  "What belongs to you rather than a project goes with you from tab to tab: Settings, the tool, brush and colour you're using, the workspace, and what you copied. So you can copy a layer or a selection in one project (Ctrl+A, Ctrl+C) and paste it into another (Ctrl+V).",
+  "Closing a tab with unsaved changes asks first: Show it (to save it), Close without saving, or Cancel. Quitting with another tab unsaved shows that tab first, so nothing is lost by accident.",
+]
+how = [
+  "Press Ctrl+T (or + on the tab strip) and start or open a project.",
+  "Click a tab to switch, or press Ctrl+Tab for the next and Ctrl+Shift+Tab for the one before.",
+  "To move a picture between projects: select it (Ctrl+A for the whole layer), Ctrl+C, switch tab, Ctrl+V.",
+  "Close a tab with its × or Ctrl+W.",
+]
+uses = [
+  "A reference project open beside the one you're drawing.",
+  "Moving characters or props from one project to another.",
+  "Working on two scenes or pages of a comic at once.",
+]
+notes = [
+  "Tabs don't switch while drawing together, during a stroke, or while something is being moved.",
+  "Only the tab showing plays sound or runs its autosave; a tab waiting doesn't change, so it has nothing new to save.",
+]
+tips = [
+  "A dot after a tab's name means it has unsaved changes.",
+]
+practice = "Open a second project in a new tab, then switch back to the first."
+related = [
+  "view.two-views",
+  "file.save",
+]
+keywords = [
+  "tabs",
+  "several projects",
+  "multiple documents",
+  "new tab",
+  "switch project",
+]

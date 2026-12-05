@@ -65,6 +65,8 @@ pub enum Wait {
     Navigator,
     /// the canvas split in two (View › New view)
     TwoViews,
+    /// two or more projects open in tabs
+    Tabs,
 }
 
 /// What a step lights up.
@@ -832,6 +834,13 @@ fn practice_around() -> Vec<Step> {
             "View › New view. Point at a side and press + to zoom just that one.",
         )
         .in_ws(Workspace::Draw),
+        task(
+            "A second project",
+            "Open a second project in a new tab, then go back to the first.",
+            Wait::Tabs,
+            "view.tabs",
+            "Press Ctrl+T, start a new project, then Ctrl+Tab (or click its tab over the canvas).",
+        ),
     ]
 }
 
@@ -974,6 +983,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Adjust => s.adjust.is_some(),
         Wait::Navigator => s.settings.navigator && s.nav_moves != was.nav,
         Wait::TwoViews => s.split.is_some(),
+        Wait::Tabs => s.tabs.names.len() >= 2,
     }
 }
 
