@@ -302,6 +302,8 @@ pub struct State {
     pub nav_grab: Option<(f32, f32)>,
     /// how many times the navigator moved the view (practice checks it)
     pub nav_moves: u32,
+    /// View › New view: the canvas split in two, the other side's view (`views_ui`)
+    pub split: Option<crate::shell::views_ui::Split>,
     /// guide sets kept with the project (`engine::guide_sets`)
     pub guide_sets: Vec<crate::shell::engine::guide_sets::GuideSet>,
     /// selections kept with the project (`engine::saved_sel`)
@@ -573,6 +575,7 @@ impl State {
             artboards_ui: false,
             nav_grab: None,
             nav_moves: 0,
+            split: None,
             actions_rec: None,
             actions_ui: false,
             motion_ease: "inout".into(),

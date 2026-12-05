@@ -2366,6 +2366,7 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         Wait::Guide => crate::shell::guide::toggle(s),
         Wait::HelpOpen => s.help.open = true,
         Wait::Adjust => s.adjust = Some(Default::default()),
+        Wait::TwoViews => crate::shell::views_ui::toggle(s),
         Wait::Navigator => {
             s.settings.navigator = true;
             let card = krayumi_ui::ui::Rect::new(0.0, 0.0, 1200.0, 800.0);

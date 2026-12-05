@@ -63,6 +63,8 @@ pub enum Wait {
     Adjust,
     /// the navigator open and the view moved with it
     Navigator,
+    /// the canvas split in two (View › New view)
+    TwoViews,
 }
 
 /// What a step lights up.
@@ -822,6 +824,14 @@ fn practice_around() -> Vec<Step> {
             "View › Navigator. Zoom in with +, then drag the orange box in the card.",
         )
         .in_ws(Workspace::Draw),
+        task(
+            "Two views",
+            "Split the canvas into two views, and zoom in on one of them.",
+            Wait::TwoViews,
+            "view.two-views",
+            "View › New view. Point at a side and press + to zoom just that one.",
+        )
+        .in_ws(Workspace::Draw),
     ]
 }
 
@@ -963,6 +973,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::HelpOpen => s.help.open,
         Wait::Adjust => s.adjust.is_some(),
         Wait::Navigator => s.settings.navigator && s.nav_moves != was.nav,
+        Wait::TwoViews => s.split.is_some(),
     }
 }
 
