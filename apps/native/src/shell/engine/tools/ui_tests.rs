@@ -2426,6 +2426,10 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
             let card = krayumi_ui::ui::Rect::new(0.0, 0.0, 1200.0, 800.0);
             crate::shell::canvas::view_item(s, card, "Colour-blind view › Deuteranopia (no green)");
         }
+        Wait::GamutPicked => {
+            crate::shell::gamut_ui::picked(s, "Triad");
+            s.gamut_picks += 1;
+        }
         Wait::Navigator => {
             s.settings.navigator = true;
             let card = krayumi_ui::ui::Rect::new(0.0, 0.0, 1200.0, 800.0);

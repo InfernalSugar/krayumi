@@ -3152,3 +3152,39 @@ fn the_moodboard_is_kept_in_the_project() {
     assert_eq!(s2.tooling.refs.pics.len(), 1);
     assert_eq!(s2.board.items[0].file, s2.tooling.refs.pics[0].file);
 }
+
+/// The gamut mask on the wheel is kept with the project (turned as it was); a mask file
+/// exported imports again into your masks.
+#[test]
+fn the_gamut_mask_is_kept_with_the_project_and_its_file_imports() {
+    let d = dir("gamut");
+    let (mut e, mut s) = engine();
+    assert!(crate::shell::gamut_ui::picked(&mut s, "Triad"));
+    crate::shell::gamut_ui::turn(&mut s, 75.0);
+    let out = d.join("mask.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    assert_eq!(s2.gamut, s.gamut);
+    assert_eq!(s2.gamut.as_ref().unwrap().turn, 75.0);
+    // no mask: none comes back
+    crate::shell::gamut_ui::set(&mut s2, None);
+    let out2 = d.join("nomask.ppstudio");
+    assert!(save_to(&mut e2, &mut s2, &out2));
+    let (mut e3, mut s3) = engine();
+    assert!(open_path(&mut e3, &mut s3, &out2));
+    assert!(s3.gamut.is_none());
+    // a mask file: written, read into your masks and onto the wheel
+    let file = d.join("triad.krayumi-mask");
+    std::fs::write(
+        &file,
+        crate::shell::gamut::to_file(s.gamut.as_ref().unwrap()),
+    )
+    .unwrap();
+    let name = import_gamut(&mut s3, &file).unwrap();
+    assert_eq!(name, "Triad (mine)", "a ready-made name isn't taken over");
+    assert_eq!(s3.settings.gamut_masks.len(), 1);
+    assert_eq!(s3.gamut.as_ref().unwrap().turn, 75.0);
+    std::fs::write(&file, "nonsense").unwrap();
+    assert!(import_gamut(&mut s3, &file).is_err());
+}

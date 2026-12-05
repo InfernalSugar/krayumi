@@ -230,6 +230,10 @@ pub struct Settings {
     pub rulers: bool,
     /// View › Navigator: the overview card over the canvas's corner
     pub navigator: bool,
+    /// the Colour tab shows the colour wheel (not the square)
+    pub colour_wheel: bool,
+    /// your own gamut masks (`shell::gamut`)
+    pub gamut_masks: Vec<crate::shell::gamut::Mask>,
     /// View › Note pins: notes' pins on the canvas in every workspace (Review always)
     pub note_pins: bool,
     pub units: String,
@@ -408,6 +412,8 @@ impl Default for Settings {
             practice_done: Vec::new(),
             rulers: false,
             navigator: false,
+            colour_wheel: false,
+            gamut_masks: Vec::new(),
             note_pins: true,
             units: "px".into(),
             ppi: 300.0,

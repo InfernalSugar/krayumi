@@ -1246,6 +1246,11 @@ pub fn project(
             crate::shell::engine::artboards::to_json(&s.artboards),
         );
     }
+    // the gamut mask on the colour wheel
+    match &s.gamut {
+        Some(m) => extra.insert("gamutMask".into(), crate::shell::gamut::to_json(m)),
+        None => extra.remove("gamutMask"),
+    };
     // guide sets kept with the project
     if s.guide_sets.is_empty() {
         extra.remove("guideSets");

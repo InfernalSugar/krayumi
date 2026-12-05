@@ -358,3 +358,56 @@ keywords = [
   "proof colors",
   "simulate",
 ]
+
+[[feature]]
+id = "colour.gamut-mask"
+title = "Gamut masks"
+area = "colour"
+summary = "A gamut mask lays a shape over the colour wheel so you can only pick the colours inside it. Every colour you pick then belongs together, and turning the mask changes the whole set at once."
+where = [
+  "panel:Colour",
+  "window:Gamut mask",
+]
+about = [
+  "Painters often limit their palette on purpose: a picture made from a few related colours looks unified and has a clear mood. A gamut mask does this on the colour wheel. The wheel shows every hue around it and how strong the colour is from the grey middle out to the rim. The mask's shapes mark the colours you allow; everything outside is faded and can't be picked.",
+  "Ready-made masks follow the classic colour schemes: Complementary (two opposite hues), Triad (three evenly spaced), Split complementary, Analogous (neighbours), Tetrad, and Warm or Cool mood. Turn the mask to move its colours round the wheel without changing the scheme.",
+  "The mask is kept with your project. Your own masks are kept in the app, and you can export one as a file to share.",
+]
+how = [
+  "Open the Colour tab and pick Wheel at the top.",
+  "Click Mask ▾ and choose a mask, or 'Mask from the harmony' to match the harmony shown under the hex code at your colour's hue.",
+  "Drag Turn to move the mask round the wheel until its colours suit your picture.",
+  "Click or drag on the wheel to pick. A click outside the mask lands on the nearest colour inside it. Light sets how light or dark the colours are.",
+  "To make your own, pick Make your own mask…, click points round the colours you want (Finish shape closes a shape) or drag circles, name it and Save and use.",
+]
+uses = [
+  "Keeping a whole illustration or comic page in one colour scheme.",
+  "Setting a mood: warm and golden, cold and blue, or sickly and green.",
+  "Learning colour: see why some colours go together.",
+]
+notes = [
+  "The mask only limits the wheel. The hex code, palettes and eyedropper still give any colour.",
+  "Masks with shapes through the middle let greys through, which helps mix calm, believable colours.",
+]
+tips = [
+  "Try a picture's colours with the mask turned a little: the same scheme in a new key often fixes a muddy palette.",
+  "A small mask near the middle gives soft, muted colours; one reaching the rim gives strong ones.",
+]
+demo = "gamut-mask"
+practice = "Turn on the Triad mask on the wheel and paint a small picture with colours picked inside it."
+related = [
+  "colour.palettes",
+  "colour.views",
+]
+keywords = [
+  "gamut",
+  "mask",
+  "colour wheel",
+  "color wheel",
+  "limited palette",
+  "colour scheme",
+  "triad",
+  "complementary",
+  "harmony",
+  "mood",
+]

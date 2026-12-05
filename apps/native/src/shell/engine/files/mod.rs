@@ -177,6 +177,9 @@ enum Asking {
     Link,
     /// where a 3 × 3 preview of the tile goes
     TilePreview,
+    /// a gamut mask file to read; where the mask in use goes
+    GamutImport,
+    GamutExport,
     Model,
     ModelExport,
     Artboards,
@@ -194,6 +197,25 @@ enum Asking {
     Video,
     /// where a film goes
     Film,
+}
+
+/// A gamut mask file read: it goes in your masks (a mask of that name replaced) and on
+/// the wheel. Returns its name.
+pub fn import_gamut(s: &mut State, p: &Path) -> Result<String, String> {
+    let meta = std::fs::metadata(p).map_err(|e| e.to_string())?;
+    if meta.len() > 1 << 20 {
+        return Err("the file is too big for a mask".into());
+    }
+    let text = std::fs::read_to_string(p).map_err(|e| e.to_string())?;
+    let mut m = crate::shell::gamut::from_file(&text).ok_or("it isn't a gamut mask")?;
+    if crate::shell::gamut::PRESETS.iter().any(|x| x.1 == m.name) {
+        m.name = format!("{} (mine)", m.name);
+    }
+    let name = m.name.clone();
+    s.settings.gamut_masks.retain(|x| x.name != name);
+    s.settings.gamut_masks.push(m.clone());
+    crate::shell::gamut_ui::set(s, Some(m));
+    Ok(name)
 }
 
 /// File › Film of the drawing… (a timelapse, or this frame drawn live).
@@ -588,6 +610,8 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 || n == super::paint3d::OPEN
                 || n == super::paint3d::EXPORT
                 || n == SVG
+                || n == crate::shell::gamut_ui::IMPORT
+                || n == crate::shell::gamut_ui::EXPORT
                 || n == "Film: make" =>
         {
             n
@@ -814,6 +838,37 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                     )],
                 });
                 e.files.dialog = Some((Asking::Link, a));
+            }
+        }
+        crate::shell::gamut_ui::IMPORT | crate::shell::gamut_ui::EXPORT => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let import = item == crate::shell::gamut_ui::IMPORT;
+                let name = s.gamut.as_ref().map(|m| format!("{}.krayumi-mask", m.name));
+                if !import && name.is_none() {
+                    return true;
+                }
+                let a = dialog::ask(Ask {
+                    title: if import {
+                        "Import a gamut mask"
+                    } else {
+                        "Export the gamut mask"
+                    }
+                    .into(),
+                    save: !import,
+                    name,
+                    filters: vec![(
+                        "Gamut masks".into(),
+                        ["*.krayumi-mask", "*.json"].map(String::from).to_vec(),
+                    )],
+                });
+                e.files.dialog = Some((
+                    if import {
+                        Asking::GamutImport
+                    } else {
+                        Asking::GamutExport
+                    },
+                    a,
+                ));
             }
         }
         TILE_PREVIEW => {
@@ -2024,6 +2079,23 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                         p.display()
                     ),
                     Err(err) => format!("Couldn’t save the artboards: {err}"),
+                };
+            }
+            (Asking::GamutImport, Some(p)) => {
+                s.project.note = match import_gamut(s, &p) {
+                    Ok(name) => {
+                        format!("Imported the mask “{name}”: it's on the wheel, and in your masks")
+                    }
+                    Err(err) => format!("Couldn’t import the mask: {err}"),
+                };
+            }
+            (Asking::GamutExport, Some(p)) => {
+                s.project.note = match &s.gamut {
+                    Some(m) => match std::fs::write(&p, crate::shell::gamut::to_file(m)) {
+                        Ok(()) => format!("Saved {}", p.display()),
+                        Err(err) => format!("Couldn’t save the mask: {err}"),
+                    },
+                    None => "There's no mask on the wheel to export.".into(),
                 };
             }
             (Asking::TilePreview, Some(p)) => {
