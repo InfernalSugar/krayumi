@@ -1381,3 +1381,54 @@ fn a_pdf_for_print_can_use_the_printers_own_profile() {
         "the printer's own profile"
     );
 }
+
+/// Pixel art's colour cycling goes into a GIF: with white and black cycling at 12 steps a
+/// second, the paper is white for the first two frames (24 fps), black for the next two.
+#[test]
+fn colour_cycling_goes_into_a_gif() {
+    use crate::shell::engine::pixel_art as pa;
+    let (mut e, mut s) = demo();
+    let d = tmp("gif-cycle");
+    e.apply(&mut s, &crate::state::Action::Other(pa::ON.into()));
+    s.palette = vec![
+        ("Paper".into(), [1.0, 1.0, 1.0, 1.0]),
+        ("Ink".into(), [0.0, 0.0, 0.0, 1.0]),
+    ];
+    e.apply(
+        &mut s,
+        &crate::state::Action::Other(format!("{}0 1 12", pa::CYCLE)),
+    );
+    s.export.format = Format::Gif;
+    s.export.size = 1;
+    s.sheet.loop_range = Some((0, 5));
+    s.export.loop_only = true;
+    start(&mut e, &mut s, d.join("cycle.gif"));
+    run_out(&mut e, &mut s, Duration::from_secs(120));
+    let Status::Done(p) = &s.export.status else {
+        panic!("{:?}", s.export.status)
+    };
+    let mut opts = gif::DecodeOptions::new();
+    opts.set_color_output(gif::ColorOutput::RGBA);
+    let mut dec = opts.read_info(std::fs::File::open(p).unwrap()).unwrap();
+    let w = dec.width() as usize;
+    let mut screen = vec![0u8; w * dec.height() as usize * 4];
+    let mut corners = Vec::new();
+    while let Some(f) = dec.read_next_frame().unwrap() {
+        // (frames paint over the screen at their place)
+        let (fw, fl, ft) = (f.width as usize, f.left as usize, f.top as usize);
+        for (i, px) in f.buffer.chunks(4).enumerate() {
+            if px[3] == 0 {
+                continue;
+            }
+            let (x, y) = (fl + i % fw, ft + i / fw);
+            screen[(y * w + x) * 4..(y * w + x) * 4 + 4].copy_from_slice(px);
+        }
+        for _ in 0..(f.delay.max(1) as u32 * 24).div_ceil(100) {
+            corners.push(screen[0]);
+        }
+    }
+    assert!(corners.len() >= 4, "{corners:?}");
+    assert_eq!(corners[0], 255, "white first: {corners:?}");
+    assert_eq!(corners[2], 0, "then black: {corners:?}");
+    let _ = std::fs::remove_dir_all(d);
+}

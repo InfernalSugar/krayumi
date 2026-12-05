@@ -2646,3 +2646,41 @@ fn thick_paint_shows_its_oils_bar() {
     assert_eq!(sh.s.thick_light.azimuth, (light + 45.0) % 360.0, "turned");
     assert!(sh.ui.rect_of("canvas/thick/dry").is_some());
 }
+
+/// Colour cycling on the canvas (the shader): a pixel of the cycle's first colour shows
+/// as the second one step round, the drawing itself unchanged.
+#[test]
+fn colour_cycling_shows_on_the_canvas() {
+    use crate::shell::engine::pixel_art as pa;
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.e.apply(&mut sh.s, &Action::Other(pa::ON.into()));
+    sh.s.palette = vec![
+        ("A".into(), [1.0, 0.0, 0.0, 1.0]),
+        ("B".into(), [0.0, 0.0, 1.0, 1.0]),
+    ];
+    sh.s.tool = Tool::Brush;
+    sh.s.colour = [1.0, 0.0, 0.0, 1.0];
+    sh.s.pixel.size = 12;
+    let (dx, dy) = (300.0, 200.0);
+    sh.canvas_drag(&[(dx + 0.5, dy + 0.5), (dx + 1.5, dy + 0.5)]);
+    let at = sh.screen((dx + 0.5, dy + 0.5));
+    sh.e.painter.flush();
+    let shown = |sh: &mut Shell| {
+        let px = sh.drawn();
+        let i = (at.1 as usize * W as usize + at.0 as usize) * 4;
+        [px[i], px[i + 1], px[i + 2]]
+    };
+    assert_eq!(shown(&mut sh), [255, 0, 0], "red before cycling");
+    pa::FIXED_STEP.set(Some(1));
+    sh.e.apply(&mut sh.s, &Action::Other(format!("{}0 1 4", pa::CYCLE)));
+    let c = shown(&mut sh);
+    assert!(c[2] > 240 && c[0] < 15, "shown one step round, blue: {c:?}");
+    sh.save("pixel-art-cycling");
+    let w = sh.e.painter.width() as usize;
+    let l = sh.e.painter.layer_rgba(sh.e.painter.active_layer());
+    let i = (200 * w + 300) * 4;
+    assert_eq!(&l[i..i + 3], &[255, 0, 0], "the drawing stays red");
+    pa::FIXED_STEP.set(None);
+}

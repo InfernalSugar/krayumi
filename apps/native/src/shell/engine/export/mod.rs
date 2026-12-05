@@ -895,6 +895,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         once: x.once,
         space: e.space(),
         print: x.print_spec(),
+        cycle: super::pixel_art::export_cycle(s),
         deep: e.files.doc.deep,
     };
     let total = job.total;

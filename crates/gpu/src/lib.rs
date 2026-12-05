@@ -59,7 +59,7 @@ pub mod swapchain;
 pub use dabs::{DAB_WORDS, NO_PICTURE, SMUDGE_WORDS};
 #[cfg(target_os = "linux")]
 pub use dmabuf::{DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888, DmabufImage};
-pub use draw2d::{ATLAS_SIZE, Quad, Renderer2d};
+pub use draw2d::{ATLAS_SIZE, Quad, Renderer2d, set_cycle};
 pub use layers::{
     Compositor, GpuAdjust, GpuLayer, MAX_LAYERS as MAX_GPU_LAYERS, OnionLayer, TILE_BYTES, TilePx,
     TilesBack, tile_hash,

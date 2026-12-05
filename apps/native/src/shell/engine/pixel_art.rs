@@ -36,6 +36,34 @@ pub struct PixelArt {
     pub limit_palette: bool,
     /// the pixel pencil's and eraser's size, whole pixels ([ and ] change it)
     pub size: u32,
+    /// a numbered (indexed) palette: pixels belong to the palette's colours, so a palette
+    /// colour changed changes every pixel of it, in every drawing (the colours as numbered
+    /// are `State::pixel_slots`)
+    pub indexed: bool,
+    /// colour cycling
+    pub cycle: Cycle,
+}
+
+/// Colour cycling: palette colours `from` to `to` (their places in the palette) go round,
+/// `speed` steps a second, on the canvas while `on`, and in exports.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Cycle {
+    pub on: bool,
+    pub from: u32,
+    pub to: u32,
+    pub speed: f32,
+}
+
+impl Default for Cycle {
+    fn default() -> Self {
+        Cycle {
+            on: false,
+            from: 0,
+            to: 3,
+            speed: 6.0,
+        }
+    }
 }
 
 impl Default for PixelArt {
@@ -47,6 +75,8 @@ impl Default for PixelArt {
             grid_from: 8.0,
             limit_palette: false,
             size: 1,
+            indexed: false,
+            cycle: Cycle::default(),
         }
     }
 }
@@ -60,6 +90,214 @@ pub const LIMIT: &str = "Pixel art: limit to the palette";
 pub const DITHER: &str = "Pixel art: dither ";
 /// `Pixel art: swap #rrggbb #rrggbb`
 pub const SWAP: &str = "Pixel art: swap ";
+/// A numbered palette on (the drawing snapped to the palette first) or off.
+pub const INDEXED_ON: &str = "Pixel art: numbered palette on";
+pub const INDEXED_OFF: &str = "Pixel art: numbered palette off";
+/// `Pixel art: cycle <from> <to> <speed>` (palette places, steps a second); off.
+pub const CYCLE: &str = "Pixel art: cycle ";
+pub const CYCLE_OFF: &str = "Pixel art: cycle off";
+
+fn byte(c: [f32; 4]) -> [u8; 3] {
+    let b = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    [b[0], b[1], b[2]]
+}
+
+/// The palette as numbered colours (RGB8, in its order).
+pub fn palette_bytes(s: &State) -> Vec<[u8; 3]> {
+    s.palette.iter().map(|(_, c)| byte(*c)).collect()
+}
+
+/// The palette's colour nearest `c`.
+fn nearest(pal: &[[u8; 3]], c: [u8; 3]) -> [u8; 3] {
+    *pal.iter()
+        .min_by_key(|p| {
+            (0..3)
+                .map(|k| (p[k] as i32 - c[k] as i32).pow(2))
+                .sum::<i32>()
+        })
+        .unwrap_or(&c)
+}
+
+/// The colours that go round (the palette's, from `from` to `to`), if cycling is set up.
+pub fn cycle_colours(s: &State) -> Vec<[u8; 3]> {
+    let pal = palette_bytes(s);
+    let c = s.pixel.cycle;
+    let (a, b) = (c.from.min(c.to) as usize, c.from.max(c.to) as usize);
+    if pal.is_empty() || a >= pal.len() {
+        return Vec::new();
+    }
+    pal[a..=b.min(pal.len() - 1)].to_vec()
+}
+
+/// What the canvas shows now: the cycle's colours and how far round (by the clock), and
+/// when the next step comes. None: not cycling.
+pub fn cycle_now(s: &State) -> Option<(Vec<[u8; 3]>, u32, std::time::Instant)> {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    if !s.pixel.on || !s.pixel.cycle.on {
+        return None;
+    }
+    let cols = cycle_colours(s);
+    if cols.len() < 2 {
+        return None;
+    }
+    let start = *START.get_or_init(std::time::Instant::now);
+    let speed = s.pixel.cycle.speed.clamp(0.1, 60.0);
+    #[cfg(test)]
+    if let Some(k) = FIXED_STEP.get() {
+        return Some((
+            cols,
+            k,
+            std::time::Instant::now() + std::time::Duration::from_secs(60),
+        ));
+    }
+    let t = start.elapsed().as_secs_f32() * speed;
+    let next = start + std::time::Duration::from_secs_f32((t.floor() + 1.0) / speed);
+    Some((cols, t.floor() as u32, next))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: the cycle's step, not the clock's.
+    pub static FIXED_STEP: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
+
+/// Pixels (straight RGBA8) with each of `cols` shown as the one `shift` further round.
+pub fn cycle_pixels(px: &mut [u8], cols: &[[u8; 3]], shift: u32) {
+    let n = cols.len();
+    if n < 2 {
+        return;
+    }
+    for p in px.as_chunks_mut::<4>().0 {
+        if p[3] == 0 {
+            continue;
+        }
+        if let Some(k) = cols
+            .iter()
+            .position(|c| (0..3).all(|i| c[i].abs_diff(p[i]) <= 1))
+        {
+            let to = cols[(k + shift as usize) % n];
+            p[..3].copy_from_slice(&to);
+        }
+    }
+}
+
+/// What an export cycles: the colours and steps a second (None: not cycling).
+pub fn export_cycle(s: &State) -> Option<(Vec<[u8; 3]>, f32)> {
+    (s.pixel.on && s.pixel.cycle.on)
+        .then(|| (cycle_colours(s), s.pixel.cycle.speed.clamp(0.1, 60.0)))
+        .filter(|(c, _)| c.len() > 1)
+}
+
+/// A numbered palette: a palette colour changed (the same palette, a colour of it
+/// different) changes every pixel of the old colour to the new one, in every drawing, as
+/// one step. A palette made longer, shorter or put in another order is taken as it is.
+pub fn tick(e: &mut Engine, s: &mut State) {
+    if !s.pixel.on || !s.pixel.indexed {
+        return;
+    }
+    // a recolouring undone (or redone): the palette colour goes back (or on) with it
+    let done = e.painter.undo_count();
+    let mut moved = false;
+    for r in s.pixel_recolours.iter_mut().rev() {
+        if !r.undone && done < r.at {
+            set_palette(&mut s.palette, &r.old);
+            r.undone = true;
+            moved = true;
+        }
+    }
+    for r in s.pixel_recolours.iter_mut() {
+        if r.undone && done >= r.at {
+            set_palette(&mut s.palette, &r.new);
+            r.undone = false;
+            moved = true;
+        }
+    }
+    if moved {
+        s.pixel_slots = palette_bytes(s);
+        return;
+    }
+    let now = palette_bytes(s);
+    if now == s.pixel_slots {
+        return;
+    }
+    if now.len() == s.pixel_slots.len() && !e.is_stroking() {
+        let pairs: Vec<([u8; 3], [u8; 3])> = s
+            .pixel_slots
+            .iter()
+            .zip(&now)
+            .filter(|(a, b)| a != b)
+            .map(|(a, b)| (*a, *b))
+            .collect();
+        let kept: Vec<u32> = e.frames.store.drawings.keys().copied().collect();
+        super::frames::load_drawings(e, &kept);
+        if e.painter.recolour_all(&pairs) > 0 {
+            super::frames::history::record(e, s, true);
+            s.tooling.history_done += 1;
+            s.project.unsaved = true;
+            // (kept for undo and redo: steps undone before this can't come back)
+            s.pixel_recolours.retain(|r| !r.undone);
+            s.pixel_recolours.push(Recolour {
+                at: e.painter.undo_count(),
+                old: s.pixel_slots.clone(),
+                new: now.clone(),
+                undone: false,
+            });
+            if s.pixel_recolours.len() > 64 {
+                s.pixel_recolours.remove(0);
+            }
+        }
+    }
+    s.pixel_slots = now;
+}
+
+/// A numbered palette's colour changed, as undo and redo know it: the undo steps there
+/// were after it, the palette before and after.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Recolour {
+    pub at: usize,
+    pub old: Vec<[u8; 3]>,
+    pub new: Vec<[u8; 3]>,
+    pub undone: bool,
+}
+
+/// The palette's colours set to `cols` (the same palette: as many colours).
+fn set_palette(pal: &mut [(String, [f32; 4])], cols: &[[u8; 3]]) {
+    if pal.len() != cols.len() {
+        return;
+    }
+    for ((_, c), n) in pal.iter_mut().zip(cols) {
+        let a = c[3];
+        *c = [
+            n[0] as f32 / 255.0,
+            n[1] as f32 / 255.0,
+            n[2] as f32 / 255.0,
+            a,
+        ];
+    }
+}
+
+/// Turns the numbered palette on: every colour in the project snapped to the palette's
+/// nearest (one step), the palette numbered as it is now.
+fn index(e: &mut Engine, s: &mut State) -> Result<usize, String> {
+    let pal = palette_bytes(s);
+    if pal.is_empty() {
+        return Err("the palette is empty".into());
+    }
+    let kept: Vec<u32> = e.frames.store.drawings.keys().copied().collect();
+    super::frames::load_drawings(e, &kept);
+    let used = e
+        .painter
+        .colours_used(65_536)
+        .ok_or("the drawing has too many colours")?;
+    let pairs: Vec<([u8; 3], [u8; 3])> = used.into_iter().map(|c| (c, nearest(&pal, c))).collect();
+    let n = e.painter.recolour_all(&pairs);
+    if n > 0 {
+        super::frames::history::record(e, s, true);
+        s.tooling.history_done += 1;
+    }
+    s.pixel_slots = pal;
+    Ok(n)
+}
 
 /// A pixel stroke in progress: its pixels so far, and the painter's step showing it.
 #[derive(Debug, Clone, Default)]
@@ -245,6 +483,52 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &str) -> bool {
             s.pixel.dither = k.min(16);
             s.project.unsaved = true;
         }
+        INDEXED_ON => {
+            if !s.pixel.indexed {
+                match index(e, s) {
+                    Ok(n) => {
+                        s.pixel.indexed = true;
+                        s.pixel.limit_palette = true;
+                        s.project.unsaved = true;
+                        s.project.note = match n {
+                            0 => "Numbered palette: every colour is the palette's already.".into(),
+                            n => format!(
+                                "Numbered palette: {n} pixels snapped to the palette's colours."
+                            ),
+                        };
+                    }
+                    Err(why) => s.project.note = format!("Couldn't number the palette: {why}"),
+                }
+            }
+        }
+        INDEXED_OFF => {
+            s.pixel.indexed = false;
+            s.project.unsaved = true;
+        }
+        CYCLE_OFF => {
+            s.pixel.cycle.on = false;
+            s.project.unsaved = true;
+        }
+        x if x.starts_with(CYCLE) => {
+            let v: Vec<f32> = x[CYCLE.len()..]
+                .split_whitespace()
+                .filter_map(|v| v.parse().ok())
+                .collect();
+            if let [from, to, speed] = v[..] {
+                let n = s.palette.len().max(1) as u32;
+                s.pixel.cycle = Cycle {
+                    on: true,
+                    from: (from.max(0.0) as u32).min(n - 1),
+                    to: (to.max(0.0) as u32).min(n - 1),
+                    speed: if speed.is_finite() {
+                        speed.clamp(0.1, 60.0)
+                    } else {
+                        6.0
+                    },
+                };
+                s.project.unsaved = true;
+            }
+        }
         x if x.starts_with(SWAP) => {
             let mut it = x[SWAP.len()..].split_whitespace();
             let (Some(a), Some(b)) = (
@@ -305,7 +589,14 @@ pub fn sprite_sheet(
     scale: u32,
 ) -> Result<usize, String> {
     use crate::shell::engine::{export, frames};
-    let n = s.frames.max(1);
+    // (colour cycling: a still becomes a frame a step round; frames cycle by their time)
+    let cycle = export_cycle(s);
+    let still_cycle = s.frames <= 1 && cycle.is_some();
+    let n = if still_cycle {
+        cycle.as_ref().map_or(1, |c| c.0.len() as u32)
+    } else {
+        s.frames.max(1)
+    };
     let (w, h) = (e.painter.width(), e.painter.height());
     let k = scale.clamp(1, 8);
     let cols = (n as f64).sqrt().ceil().max(1.0) as u32;
@@ -317,19 +608,31 @@ pub fn sprite_sheet(
     }
     let hidden = export::hidden_for(s, 0, None);
     let mut sheet = vec![0u8; (sw * sh * 4) as usize];
-    let ms = (1000.0 / s.fps.max(1) as f64).round() as u32;
+    let ms = match &cycle {
+        Some((_, speed)) if still_cycle => (1000.0 / *speed as f64).round() as u32,
+        _ => (1000.0 / s.fps.max(1) as f64).round() as u32,
+    };
     let stem = png
         .file_stem()
         .map(|x| x.to_string_lossy().to_string())
         .unwrap_or_else(|| "sprite".into());
     let mut frames_json = serde_json::Map::new();
     for f in 0..n {
-        let pairs = frames::cuts::pairs_at(s, (s.cuts.scene, s.cuts.cut, f));
+        let at = if still_cycle { 0 } else { f };
+        let pairs = frames::cuts::pairs_at(s, (s.cuts.scene, s.cuts.cut, at));
         let ds: Vec<u32> = pairs.chunks(2).filter_map(|c| c.get(1).copied()).collect();
         frames::load_drawings(e, &ds);
         let mut px = e.painter.render_frame_alpha(&pairs, 1, &hidden);
         if px.len() != (w * h * 4) as usize {
             return Err("a frame couldn't be made".into());
+        }
+        if let Some((cols, speed)) = &cycle {
+            let shift = if still_cycle {
+                f
+            } else {
+                (f as f32 / s.fps.max(1) as f32 * speed).floor() as u32
+            };
+            cycle_pixels(&mut px, cols, shift);
         }
         if k > 1 {
             px = export::resize::grow(&px, w, h, k);
@@ -352,7 +655,14 @@ pub fn sprite_sheet(
             }),
         );
     }
-    image::save_buffer(png, &sheet, sw, sh, image::ColorType::Rgba8).map_err(|e| e.to_string())?;
+    // a numbered palette: an indexed PNG (its palette, each pixel a number), as game
+    // engines and pixel tools take
+    if s.pixel.indexed && !s.palette.is_empty() {
+        save_indexed(png, &sheet, sw, sh, &palette_bytes(s))?;
+    } else {
+        image::save_buffer(png, &sheet, sw, sh, image::ColorType::Rgba8)
+            .map_err(|e| e.to_string())?;
+    }
     let file = png
         .file_name()
         .map(|x| x.to_string_lossy().to_string())
@@ -374,4 +684,48 @@ pub fn sprite_sheet(
     )
     .map_err(|e| e.to_string())?;
     Ok(n as usize)
+}
+
+/// Straight RGBA8 written as an indexed PNG: `pal` (at most 255 colours) as its palette,
+/// number 0 see-through, each other pixel the palette's nearest colour.
+pub fn save_indexed(
+    path: &std::path::Path,
+    px: &[u8],
+    w: u32,
+    h: u32,
+    pal: &[[u8; 3]],
+) -> Result<(), String> {
+    let pal: Vec<[u8; 3]> = pal.iter().take(255).copied().collect();
+    let mut plte = vec![0u8, 0, 0];
+    let mut trns = vec![0u8];
+    for c in &pal {
+        plte.extend_from_slice(c);
+        trns.push(255);
+    }
+    let mut cache: std::collections::HashMap<[u8; 3], u8> = std::collections::HashMap::new();
+    let idx: Vec<u8> = px
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| {
+            if p[3] < 128 {
+                return 0;
+            }
+            let c = [p[0], p[1], p[2]];
+            *cache.entry(c).or_insert_with(|| {
+                let near = nearest(&pal, c);
+                pal.iter()
+                    .position(|x| *x == near)
+                    .map_or(0, |i| i as u8 + 1)
+            })
+        })
+        .collect();
+    let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    enc.set_color(png::ColorType::Indexed);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.set_palette(plte);
+    enc.set_trns(trns);
+    let mut wr = enc.write_header().map_err(|e| e.to_string())?;
+    wr.write_image_data(&idx).map_err(|e| e.to_string())
 }
