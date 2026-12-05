@@ -57,6 +57,43 @@ pub struct Item {
     pub flip: bool,
     #[serde(default)]
     pub grey: bool,
+    /// the part of a picture shown (left, top, right, bottom; 0 to 1 of it as it shows)
+    #[serde(default = "whole", skip_serializing_if = "is_whole")]
+    pub crop: [f32; 4],
+    /// things grouped together move and go together (0: in no group)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub group: u32,
+}
+
+fn whole() -> [f32; 4] {
+    [0.0, 0.0, 1.0, 1.0]
+}
+
+fn is_whole(c: &[f32; 4]) -> bool {
+    *c == whole()
+}
+
+fn is_zero(g: &u32) -> bool {
+    *g == 0
+}
+
+impl Default for Item {
+    fn default() -> Item {
+        Item {
+            kind: "note".into(),
+            x: 0.0,
+            y: 0.0,
+            w: 1.0,
+            h: 1.0,
+            file: String::new(),
+            text: String::new(),
+            colour: [0.0; 3],
+            flip: false,
+            grey: false,
+            crop: whole(),
+            group: 0,
+        }
+    }
 }
 
 /// What's dragged on the board.
@@ -68,6 +105,8 @@ enum Drag {
     Move(usize, f32, f32),
     /// an item's corner
     Size(usize),
+    /// a cropped picture's edge (0 left, 1 top, 2 right, 3 bottom)
+    Crop(usize, u8),
 }
 
 /// The board: what's on it and its view (kept), and what's going on (not kept).
@@ -87,6 +126,10 @@ pub struct Board {
     pub next_at: Option<(f32, f32)>,
     /// colours picked from it so far (practice checks it)
     pub picks: u32,
+    /// more things chosen with it (Shift+click)
+    pub also: Vec<usize>,
+    /// the chosen picture's edges trim it (Crop)
+    pub cropping: bool,
     /// the row new things go in: where it starts, and its tallest so far
     row: Option<f32>,
     row_h: f32,
@@ -230,8 +273,7 @@ pub fn add_picture(b: &mut Board, file: &str, w: u32, h: u32) {
         file: file.into(),
         text: String::new(),
         colour: [0.0; 3],
-        flip: false,
-        grey: false,
+        ..Default::default()
     });
     b.sel = Some(b.items.len() - 1);
 }
@@ -250,8 +292,7 @@ pub fn add_note(b: &mut Board) {
         file: String::new(),
         text: String::new(),
         colour: [0.0; 3],
-        flip: false,
-        grey: false,
+        ..Default::default()
     });
     b.sel = Some(b.items.len() - 1);
 }
@@ -270,8 +311,7 @@ pub fn add_chip(b: &mut Board, c: [f32; 3]) {
         file: String::new(),
         text: String::new(),
         colour: c,
-        flip: false,
-        grey: false,
+        ..Default::default()
     });
     b.sel = Some(b.items.len() - 1);
 }
@@ -329,10 +369,16 @@ pub fn dropped(s: &mut State, paths: &[std::path::PathBuf]) -> bool {
 }
 
 /// A picture as the board shows it (small, maybe grey and mirrored), made once.
-fn shown(pic: &crate::shell::refs::RefPic, grey: bool, flip: bool) -> (u32, u32, Arc<Vec<u8>>) {
-    type Cache = Mutex<HashMap<(String, bool, bool), (u32, u32, Arc<Vec<u8>>)>>;
+fn shown(
+    pic: &crate::shell::refs::RefPic,
+    grey: bool,
+    flip: bool,
+    crop: [f32; 4],
+) -> (u32, u32, Arc<Vec<u8>>) {
+    type Cache = Mutex<HashMap<(String, bool, bool, [u16; 4]), (u32, u32, Arc<Vec<u8>>)>>;
     static CACHE: OnceLock<Cache> = OnceLock::new();
-    let key = (pic.file.clone(), grey, flip);
+    let q = crop.map(|v| (v.clamp(0.0, 1.0) * 1000.0).round() as u16);
+    let key = (pic.file.clone(), grey, flip, q);
     let cache = CACHE.get_or_init(Default::default);
     if let Some(v) = cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
         return v;
@@ -343,7 +389,28 @@ fn shown(pic: &crate::shell::refs::RefPic, grey: bool, flip: bool) -> (u32, u32,
         (false, true) => &pic.rgba_flip,
         (true, true) => &pic.grey_flip,
     };
-    let (w, h) = (pic.w, pic.h);
+    let (w0, h0) = (pic.w, pic.h);
+    // (the part shown: cropped first)
+    let (cx, cy) = (
+        (q[0] as u32 * w0 / 1000).min(w0 - 1),
+        (q[1] as u32 * h0 / 1000).min(h0 - 1),
+    );
+    let (cx1, cy1) = (
+        (q[2] as u32 * w0).div_ceil(1000).clamp(cx + 1, w0),
+        (q[3] as u32 * h0).div_ceil(1000).clamp(cy + 1, h0),
+    );
+    let src: Arc<Vec<u8>> = if (cx, cy, cx1, cy1) == (0, 0, w0, h0) {
+        src.clone()
+    } else {
+        let mut out = Vec::with_capacity(((cx1 - cx) * (cy1 - cy) * 4) as usize);
+        for y in cy..cy1 {
+            let i = ((y * w0 + cx) * 4) as usize;
+            out.extend_from_slice(&src[i..i + ((cx1 - cx) * 4) as usize]);
+        }
+        Arc::new(out)
+    };
+    let src = &src;
+    let (w, h) = (cx1 - cx, cy1 - cy);
     let v = if w.max(h) <= SHOWN {
         (w, h, src.clone())
     } else {
@@ -370,7 +437,16 @@ fn shown(pic: &crate::shell::refs::RefPic, grey: bool, flip: bool) -> (u32, u32,
 }
 
 /// The colour of a picture at (u, v) (0 to 1 across it, as it shows: mirrored too).
-fn colour_at(pic: &crate::shell::refs::RefPic, u: f32, v: f32, flip: bool, grey: bool) -> [f32; 3] {
+fn colour_at(
+    pic: &crate::shell::refs::RefPic,
+    u: f32,
+    v: f32,
+    flip: bool,
+    grey: bool,
+    crop: [f32; 4],
+) -> [f32; 3] {
+    let u = crop[0] + u * (crop[2] - crop[0]);
+    let v = crop[1] + v * (crop[3] - crop[1]);
     let u = if flip { 1.0 - u } else { u };
     let x = ((u * pic.w as f32) as u32).min(pic.w - 1);
     let y = ((v * pic.h as f32) as u32).min(pic.h - 1);
@@ -386,6 +462,91 @@ fn colour_at(pic: &crate::shell::refs::RefPic, u: f32, v: f32, flip: bool, grey:
 fn hex_of(c: [f32; 3]) -> String {
     let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     format!("#{:02X}{:02X}{:02X}", b(c[0]), b(c[1]), b(c[2]))
+}
+
+/// Everything chosen: the chosen thing, those Shift+clicked with it, and the rest of any
+/// group they're in (in board order).
+pub fn chosen(b: &Board) -> Vec<usize> {
+    let mut picked: Vec<usize> = b.sel.into_iter().chain(b.also.iter().copied()).collect();
+    let groups: Vec<u32> = picked
+        .iter()
+        .filter_map(|&i| b.items.get(i).map(|it| it.group))
+        .filter(|&g| g != 0)
+        .collect();
+    for (i, it) in b.items.iter().enumerate() {
+        if it.group != 0 && groups.contains(&it.group) {
+            picked.push(i);
+        }
+    }
+    picked.retain(|&i| i < b.items.len());
+    picked.sort_unstable();
+    picked.dedup();
+    picked
+}
+
+/// Groups what's chosen (two or more), or ungroups it when it's all one group already.
+pub fn group_chosen(b: &mut Board) {
+    let c = chosen(b);
+    if c.len() < 2 {
+        return;
+    }
+    let first = b.items[c[0]].group;
+    if first != 0 && c.iter().all(|&i| b.items[i].group == first) {
+        for &i in &c {
+            b.items[i].group = 0;
+        }
+        return;
+    }
+    let g = b.items.iter().map(|i| i.group).max().unwrap_or(0) + 1;
+    for &i in &c {
+        b.items[i].group = g;
+    }
+}
+
+/// Moves item `i`'s edge `edge` (0 left, 1 top, 2 right, 3 bottom) to board point `at`,
+/// trimming the picture there (or giving back what was trimmed), never past the picture.
+pub fn crop_to(it: &mut Item, edge: u8, at: (f32, f32)) {
+    let c = it.crop;
+    let fw = it.w / (c[2] - c[0]).max(1e-3);
+    let fh = it.h / (c[3] - c[1]).max(1e-3);
+    let (fx, fy) = (it.x - c[0] * fw, it.y - c[1] * fh);
+    let min = 0.05;
+    let mut n = c;
+    match edge {
+        0 => n[0] = ((at.0 - fx) / fw).clamp(0.0, c[2] - min),
+        1 => n[1] = ((at.1 - fy) / fh).clamp(0.0, c[3] - min),
+        2 => n[2] = ((at.0 - fx) / fw).clamp(c[0] + min, 1.0),
+        _ => n[3] = ((at.1 - fy) / fh).clamp(c[1] + min, 1.0),
+    }
+    it.crop = n;
+    it.x = fx + n[0] * fw;
+    it.y = fy + n[1] * fh;
+    it.w = (n[2] - n[0]) * fw;
+    it.h = (n[3] - n[1]) * fh;
+}
+
+/// The picture whole again (its size on the board kept in proportion).
+pub fn uncrop(it: &mut Item) {
+    let c = it.crop;
+    let fw = it.w / (c[2] - c[0]).max(1e-3);
+    let fh = it.h / (c[3] - c[1]).max(1e-3);
+    it.x -= c[0] * fw;
+    it.y -= c[1] * fh;
+    it.w = fw;
+    it.h = fh;
+    it.crop = whole();
+}
+
+/// A cropped picture's four edge handles on screen (left, top, right, bottom).
+fn edge_bars(r: Rect) -> [Rect; 4] {
+    let t = 6.0;
+    let (lw, lh) = ((r.w * 0.3).clamp(16.0, 60.0), (r.h * 0.3).clamp(16.0, 60.0));
+    [
+        Rect::new(r.x - t / 2.0, r.y + (r.h - lh) / 2.0, t, lh),
+        Rect::new(r.x + (r.w - lw) / 2.0, r.y - t / 2.0, lw, t),
+        Rect::new(r.right() - t / 2.0, r.y + (r.h - lh) / 2.0, t, lh),
+        Rect::new(r.x + (r.w - lw) / 2.0, r.bottom() - t / 2.0, lw, t),
+    ]
 }
 
 /// Toggles the board.
@@ -429,6 +590,10 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let mut note = false;
     let mut chip = false;
     let mut fit = false;
+    let mut regroup = false;
+    let mut front_all = false;
+    let mut remove_all = false;
+    let mut toggle_crop = false;
     let mut picked: Option<[f32; 3]> = None;
     let mut remove: Option<usize> = None;
     let mut front: Option<usize> = None;
@@ -487,6 +652,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         );
         let clip = [area.x + 8.0, area.y, area.right() - 8.0, area.bottom() - 8.0];
         let mark = f.here();
+        let picked_now = chosen(b);
         // what's on it, back to front
         for (i, it) in b.items.iter().enumerate() {
             let r = item_rect(b, area, it);
@@ -496,8 +662,12 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             match it.kind.as_str() {
                 "picture" => match pics.get(&it.file) {
                     Some(p) => {
-                        let (w, h, px) = shown(p, it.grey, it.flip);
-                        let key = format!("board/{}/{}/{}", it.file, it.grey as u8, it.flip as u8);
+                        let (w, h, px) = shown(p, it.grey, it.flip, it.crop);
+                        let q = it.crop.map(|v| (v * 1000.0).round() as u16);
+                        let key = format!(
+                            "board/{}/{}/{}/{}-{}-{}-{}",
+                            it.file, it.grey as u8, it.flip as u8, q[0], q[1], q[2], q[3]
+                        );
                         f.put(Quad::rect(r.x + 2.0, r.y + 4.0, r.w, r.h, alpha(t.ink, 0.16)).radius(4.0).shadow(8.0));
                         f.picture_kept(&key, w, h, &px, r);
                     }
@@ -528,9 +698,24 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     }
                 }
             }
-            if b.sel == Some(i) {
+            if picked_now.contains(&i) {
                 f.put(Quad::rect(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, [0.0; 4]).radius(8.0).border(2.0, ACCENT));
-                f.put(Quad::rect(r.right() - HANDLE / 2.0, r.bottom() - HANDLE / 2.0, HANDLE, HANDLE, ACCENT).radius(HANDLE / 2.0));
+                if b.sel == Some(i) && picked_now.len() == 1 && !b.cropping {
+                    f.put(Quad::rect(r.right() - HANDLE / 2.0, r.bottom() - HANDLE / 2.0, HANDLE, HANDLE, ACCENT).radius(HANDLE / 2.0));
+                }
+                // cropping: the picture's whole outline (dashed) and a bar on each edge
+                if b.sel == Some(i) && b.cropping && it.kind == "picture" {
+                    let c = it.crop;
+                    let (fw, fh) = (r.w / (c[2] - c[0]).max(1e-3), r.h / (c[3] - c[1]).max(1e-3));
+                    let (fx, fy) = (r.x - c[0] * fw, r.y - c[1] * fh);
+                    let pts = [(fx, fy), (fx + fw, fy), (fx + fw, fy + fh), (fx, fy + fh)];
+                    for k in 0..4 {
+                        crate::shell::scenes_ui::line(f, pts[k], pts[(k + 1) % 4], 1.0, alpha(t.ink, 0.5), true, clip);
+                    }
+                    for e in edge_bars(r) {
+                        f.put(Quad::rect(e.x, e.y, e.w, e.h, ACCENT).radius(3.0));
+                    }
+                }
             }
         }
         f.clip_from(mark, Rect::new(clip[0], clip[1], clip[2] - clip[0], clip[3] - clip[1]));
@@ -556,7 +741,21 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             b.pan.1 += p.y - now.1;
             changed = true;
         }
-        if p.pressed && res.held && !over_bar {
+        let shift = f.mods().shift;
+        // cropping: a press on the chosen picture's edge trims it
+        let crop_hit = (b.cropping && p.pressed && res.held)
+            .then(|| b.sel.filter(|&i| i < b.items.len()))
+            .flatten()
+            .and_then(|i| {
+                let r = item_rect(b, area, &b.items[i]);
+                edge_bars(r)
+                    .iter()
+                    .position(|e| e.inset(-8.0).contains(p.x, p.y))
+                    .map(|e| (i, e as u8))
+            });
+        if let Some((i, e)) = crop_hit {
+            b.drag = Some(Drag::Crop(i, e));
+        } else if p.pressed && res.held && !over_bar {
             let hit = b.items.iter().enumerate().rev().find_map(|(i, it)| {
                 let r = item_rect(b, area, it);
                 let corner = Rect::new(r.right() - HANDLE, r.bottom() - HANDLE, HANDLE * 1.5, HANDLE * 1.5);
@@ -572,7 +771,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     let r = item_rect(b, area, it);
                     picked = match it.kind.as_str() {
                         "picture" => pics.get(&it.file).map(|pic| {
-                            colour_at(pic, (p.x - r.x) / r.w, (p.y - r.y) / r.h, it.flip, it.grey)
+                            colour_at(pic, (p.x - r.x) / r.w, (p.y - r.y) / r.h, it.flip, it.grey, it.crop)
                         }),
                         "chip" => Some(it.colour),
                         _ => None,
@@ -581,12 +780,25 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 }
                 Some((i, true)) => Some(Drag::Size(i)),
                 Some((i, false)) => {
-                    b.sel = Some(i);
+                    if shift && b.sel.is_some() && b.sel != Some(i) {
+                        // Shift+click: one more chosen (or one less)
+                        if let Some(k) = b.also.iter().position(|&a| a == i) {
+                            b.also.remove(k);
+                        } else {
+                            b.also.push(i);
+                        }
+                    } else if !picked_now.contains(&i) {
+                        b.sel = Some(i);
+                        b.also.clear();
+                        b.cropping = false;
+                    }
                     let at = to_board(b, area, p.x, p.y);
                     Some(Drag::Move(i, at.0 - b.items[i].x, at.1 - b.items[i].y))
                 }
                 None => {
                     b.sel = None;
+                    b.also.clear();
+                    b.cropping = false;
                     Some(Drag::Pan(p.x, p.y))
                 }
             };
@@ -599,9 +811,22 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     changed = true;
                 }
                 Some(Drag::Move(i, gx, gy)) if i < b.items.len() => {
+                    // (everything chosen goes with it)
                     let at = to_board(b, area, p.x, p.y);
-                    b.items[i].x = at.0 - gx;
-                    b.items[i].y = at.1 - gy;
+                    let (dx, dy) = (at.0 - gx - b.items[i].x, at.1 - gy - b.items[i].y);
+                    let mut all = chosen(b);
+                    if !all.contains(&i) {
+                        all = vec![i];
+                    }
+                    for k in all {
+                        b.items[k].x += dx;
+                        b.items[k].y += dy;
+                    }
+                    changed = true;
+                }
+                Some(Drag::Crop(i, e)) if i < b.items.len() => {
+                    let at = to_board(b, area, p.x, p.y);
+                    crop_to(&mut b.items[i], e, at);
                     changed = true;
                 }
                 Some(Drag::Size(i)) if i < b.items.len() => {
@@ -624,14 +849,48 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         } else if !p.down {
             b.drag = None;
         }
-        // the selected thing's bar
-        if let Some(i) = b.sel.filter(|&i| i < b.items.len()) {
+        // several chosen: their bar
+        if picked_now.len() > 1 {
             f.block(bar);
             f.put(Quad::rect(bar.x, bar.y, bar.w, bar.h, t.card).radius(24.0).shadow(12.0));
+            f.row_in(bar.inset(6.0), 6.0, |f| {
+                let l = f.lay_out(
+                    &format!("{} chosen", picked_now.len()),
+                    &Style::body(13.0, t.ink).weight(700),
+                    None,
+                );
+                let r = f.alloc(l.width + 12.0, 36.0);
+                f.put_text(&l, r.x + 6.0, r.y + (36.0 - l.height) / 2.0);
+                let g = picked_now[0];
+                let one_group = b.items[g].group != 0
+                    && picked_now.iter().all(|&i| b.items[i].group == b.items[g].group);
+                let label = if one_group { "Ungroup" } else { "Group" };
+                if f.button("board/group", label, Kind::Secondary).clicked {
+                    regroup = true;
+                }
+                if f.button("board/front", "To the front", Kind::Ghost).clicked {
+                    front_all = true;
+                }
+                if f.button("board/remove", "Remove", Kind::Ghost).clicked {
+                    remove_all = true;
+                }
+            });
+        } else if let Some(i) = b.sel.filter(|&i| i < b.items.len()) {
+            f.block(bar);
+            f.put(Quad::rect(bar.x, bar.y, bar.w, bar.h, t.card).radius(24.0).shadow(12.0));
+            let cropping = b.cropping;
             f.row_in(bar.inset(6.0), 6.0, |f| {
                 let it = &mut b.items[i];
                 match it.kind.as_str() {
                     "picture" => {
+                        let ck = if cropping { Kind::Primary } else { Kind::Ghost };
+                        if f.button("board/crop", if cropping { "Done cropping" } else { "Crop" }, ck).clicked {
+                            toggle_crop = true;
+                        }
+                        if !is_whole(&it.crop) && f.button("board/uncrop", "Uncrop", Kind::Ghost).clicked {
+                            uncrop(it);
+                            changed = true;
+                        }
                         if f.button("board/flip", "Flip", Kind::Ghost).clicked {
                             it.flip = !it.flip;
                             changed = true;
@@ -663,15 +922,47 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         }
     });
     let b = &mut s.board;
-    // Delete takes the selected thing off (not while typing its note)
-    if let Some(i) = b.sel
+    // Delete takes what's chosen off (not while typing a note)
+    if b.sel.is_some()
         && !f.typing()
         && (f.take_key("Delete", false) || f.take_key("BackSpace", false))
     {
-        remove = Some(i);
+        remove_all = true;
+    }
+    // Ctrl+G groups what's chosen (or ungroups it)
+    if !f.typing() && f.take_key("g", true) {
+        regroup = true;
+    }
+    if toggle_crop {
+        b.cropping = !b.cropping;
+    }
+    if regroup {
+        group_chosen(b);
+        changed = true;
+    }
+    if front_all || remove_all {
+        let all = chosen(b);
+        let mut moved = Vec::new();
+        for &i in all.iter().rev() {
+            moved.push(b.items.remove(i));
+        }
+        if front_all {
+            moved.reverse();
+            let n = moved.len();
+            b.items.extend(moved);
+            b.sel = Some(b.items.len() - 1);
+            b.also = (b.items.len() - n..b.items.len() - 1).collect();
+        } else {
+            b.sel = None;
+            b.also.clear();
+            b.cropping = false;
+        }
+        changed = true;
     }
     if f.take_key("Escape", false) {
-        if b.pick {
+        if b.cropping {
+            b.cropping = false;
+        } else if b.pick {
             b.pick = false;
         } else {
             close = true;
@@ -683,6 +974,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let it = b.items.remove(i);
         b.items.push(it);
         b.sel = Some(b.items.len() - 1);
+        b.also.clear();
         changed = true;
     }
     if let Some(i) = remove
@@ -690,6 +982,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     {
         b.items.remove(i);
         b.sel = None;
+        b.also.clear();
+        b.cropping = false;
         changed = true;
     }
     if note {
@@ -797,10 +1091,82 @@ mod tests {
         img.write_to(&mut out, image::ImageFormat::Png).unwrap();
         take_picture(&mut s, "half.png", out.into_inner()).unwrap();
         let pic = &s.tooling.refs.pics[0];
-        assert_eq!(colour_at(pic, 0.2, 0.5, false, false), [1.0, 0.0, 0.0]);
-        assert_eq!(colour_at(pic, 0.8, 0.5, false, false), [0.0, 0.0, 1.0]);
+        assert_eq!(
+            colour_at(pic, 0.2, 0.5, false, false, whole()),
+            [1.0, 0.0, 0.0]
+        );
+        assert_eq!(
+            colour_at(pic, 0.8, 0.5, false, false, whole()),
+            [0.0, 0.0, 1.0]
+        );
         // mirrored: the other side
-        assert_eq!(colour_at(pic, 0.2, 0.5, true, false), [0.0, 0.0, 1.0]);
+        assert_eq!(
+            colour_at(pic, 0.2, 0.5, true, false, whole()),
+            [0.0, 0.0, 1.0]
+        );
+    }
+
+    #[test]
+    fn crop_trims_a_picture_and_uncrop_gives_it_back() {
+        let mut b = Board::default();
+        add_picture(&mut b, "a.png", 200, 100);
+        let before = b.items[0].clone();
+        let it = &mut b.items[0];
+        // the left edge a quarter in
+        crop_to(it, 0, (before.x + before.w / 4.0, 0.0));
+        assert!((it.crop[0] - 0.25).abs() < 1e-3);
+        assert!((it.x - (before.x + before.w / 4.0)).abs() < 1e-2);
+        assert!((it.w - before.w * 0.75).abs() < 1e-2);
+        // the bottom edge half way up
+        crop_to(it, 3, (0.0, before.y + before.h / 2.0));
+        assert!((it.crop[3] - 0.5).abs() < 1e-3);
+        // never past the picture, nor inside out
+        crop_to(it, 2, (before.x - 1000.0, 0.0));
+        assert!(it.crop[2] > it.crop[0]);
+        uncrop(it);
+        assert_eq!(it.crop, whole());
+        assert!((it.x - before.x).abs() < 1e-2 && (it.w - before.w).abs() < 1e-2);
+        assert!((it.h - before.h).abs() < 1e-2);
+    }
+
+    #[test]
+    fn grouped_things_are_chosen_and_moved_together() {
+        let mut b = Board::default();
+        add_note(&mut b);
+        add_chip(&mut b, [1.0, 0.0, 0.0]);
+        add_note(&mut b);
+        b.sel = Some(0);
+        b.also = vec![1];
+        group_chosen(&mut b);
+        assert!(b.items[0].group != 0 && b.items[0].group == b.items[1].group);
+        assert_eq!(b.items[2].group, 0);
+        // choosing one chooses the group
+        b.sel = Some(1);
+        b.also.clear();
+        assert_eq!(chosen(&b), [0, 1]);
+        // and again: ungrouped
+        group_chosen(&mut b);
+        assert_eq!(b.items[0].group, 0);
+        assert_eq!(chosen(&b), [1]);
+    }
+
+    #[test]
+    fn a_crop_and_a_group_go_round_through_the_file() {
+        let mut b = Board::default();
+        add_picture(&mut b, "a.png", 100, 100);
+        add_note(&mut b);
+        let x = b.items[0].x + 10.0;
+        crop_to(&mut b.items[0], 0, (x, 0.0));
+        b.sel = Some(0);
+        b.also = vec![1];
+        group_chosen(&mut b);
+        let back = from_json(Some(&to_json(&b)));
+        assert_eq!(back.items, b.items);
+        // an older board (no crop, no group) reads as whole and ungrouped
+        let old = serde_json::json!({"items": [{"kind": "note", "x": 0, "y": 0, "w": 10, "h": 10}], "zoom": 1, "pan": [0, 0]});
+        let back = from_json(Some(&old));
+        assert_eq!(back.items[0].crop, whole());
+        assert_eq!(back.items[0].group, 0);
     }
 
     #[test]

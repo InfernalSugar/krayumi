@@ -305,6 +305,8 @@ where = [
 about = [
   "View › New view splits the canvas card into two views of the same project. Each has its own zoom, turn and flip, so you can work zoomed in on one side while the other shows the whole picture, the way painters step back from the easel. Both show the very same picture, so every stroke appears in both while you draw it.",
   "Whichever side the pointer is over is the one you work in: its tools, keys, the wheel, the right-click menu and the Navigator all belong to it. Move the pointer across and the other side takes over. The side you're not in shows its zoom in the corner (\"Other view\").",
+  "The other view has its own buttons in its corner. Keep this frame makes it hold on to the frame you're on while you move the playhead elsewhere: an animator's key in one view, the in-between in the other. Moving the pointer into it takes the playhead to its frame, and the frame you left stays in the view you left, so you can draw in either. Frame n · Follow lets it follow the playhead again. The kept frame's picture is made in the background and made again when the drawing changes.",
+  "Pop out puts the other view in a window of its own over the app: drag its title bar to move it, − and + to size it, Back in place to return it beside the canvas.",
   "View › New view again (it has a tick) goes back to one view, keeping the one you were working in.",
 ]
 how = [
@@ -312,6 +314,7 @@ how = [
   "Point at one side and zoom in (+ or Ctrl+wheel) to work on detail.",
   "Leave the other side zoomed out to judge the whole picture while you paint.",
   "Draw in either side: the other updates as you go.",
+  "Press Keep this frame in the other view to hold a frame there (Frame n · Follow to let go), or Pop out to give it a window of its own.",
   "View › New view again to go back to one view.",
 ]
 uses = [
@@ -320,7 +323,7 @@ uses = [
   "Animators: a close-up of the face in one side, the whole pose in the other.",
 ]
 notes = [
-  "Both sides show the same frame.",
+  "A kept frame's picture takes a moment to make (\"making the frame…\"), and is a little softer than the canvas: it's made smaller.",
   "The canvas card needs to be wide enough for two (at least about 500 px); otherwise only the side you're working in shows.",
 ]
 tips = [
@@ -338,6 +341,9 @@ keywords = [
   "second view",
   "two views",
   "side by side",
+  "pop out",
+  "second window",
+  "keep frame",
 ]
 
 [[feature]]
@@ -357,13 +363,15 @@ way = [
 about = [
   "Ctrl+T opens a new tab on the start page, where you start a new project or open one. Once two projects are open, a strip of tabs shows over the canvas: each project's name, with a dot while it has unsaved changes, and × to close it. + opens another (up to twelve).",
   "Each tab is a whole project as the app holds it: its layers, frames, timeline, its own undo history, its file and its autosave. Switching never saves or loses anything; the project you leave waits exactly as it was, undo included.",
-  "What belongs to you rather than a project goes with you from tab to tab: Settings, the tool, brush and colour you're using, the workspace, and what you copied. So you can copy a layer or a selection in one project (Ctrl+A, Ctrl+C) and paste it into another (Ctrl+V).",
+  "What belongs to you rather than a project goes with you from tab to tab: Settings, the tool, brush and colour you're using, the workspace, and what you copied. So you can copy a selection in one project (Ctrl+C) and paste it into another (Ctrl+V).",
+  "To move a whole layer, drag it from the Layers list onto another project's tab: the tab lights up, and when you let go a copy of the layer (what it shows on this frame) goes into that project as a new layer, kept where it was on the canvas. The project you're in doesn't change.",
   "Closing a tab with unsaved changes asks first: Show it (to save it), Close without saving, or Cancel. Quitting with another tab unsaved shows that tab first, so nothing is lost by accident.",
 ]
 how = [
   "Press Ctrl+T (or + on the tab strip) and start or open a project.",
   "Click a tab to switch, or press Ctrl+Tab for the next and Ctrl+Shift+Tab for the one before.",
-  "To move a picture between projects: select it (Ctrl+A for the whole layer), Ctrl+C, switch tab, Ctrl+V.",
+  "To copy a layer to another project, drag it from the Layers list onto that project's tab.",
+  "Or select part of it, Ctrl+C, switch tab, Ctrl+V.",
   "Close a tab with its × or Ctrl+W.",
 ]
 uses = [
@@ -402,7 +410,7 @@ where = [
 ]
 about = [
   "View › Moodboard opens a board over the canvas, the way artists pin up references before they start. Drop picture files on it, paste a picture you copied (Ctrl+V, from a browser too), or press Add pictures…. Note adds a sticky note to write on; Colour chip adds a chip of the colour you're painting with.",
-  "Drag anything to move it, drag its orange corner to size it (pictures keep their shape), drag empty board to move round it, and use the wheel to zoom. Click a picture to choose it: its bar has Flip, Grey (to judge values), To the front and Remove. Pick colours, then a click on any picture or chip, makes that the colour you paint with.",
+  "Drag anything to move it, drag its orange corner to size it (pictures keep their shape), drag empty board to move round it, and use the wheel to zoom. Click a picture to choose it: its bar has Crop, Flip, Grey (to judge values), To the front and Remove. Crop puts a handle on each edge: drag them in to trim the picture (the whole picture shows as a dashed outline); Uncrop gives it back. Shift+click chooses several things at once; Group (or Ctrl+G) keeps them together, so choosing one chooses the group and dragging moves them all; Ungroup lets them go. Pick colours, then a click on any picture or chip, makes that the colour you paint with.",
   "The board is kept in the project. Each picture is stored once, as one of the project's reference pictures (so the Reference panel has it too, and the same picture twice costs nothing more); where everything sits on the board is saved with it. Nothing on the board is ever part of the drawing or its exports.",
 ]
 how = [
@@ -410,6 +418,7 @@ how = [
   "Drop pictures on it, paste one, or press Add pictures….",
   "Arrange them: drag to move, the corner to size, empty space to pan, the wheel to zoom.",
   "Add notes and colour chips where they help.",
+  "Crop a picture to the part that matters; Shift+click several things and Group them to move them together.",
   "Press Pick colours and click a picture to paint with its colour.",
   "Press Done (or Escape) to go back to the canvas.",
 ]

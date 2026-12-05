@@ -712,6 +712,7 @@ impl Engine {
         if !self.is_stroking() {
             crate::shell::refs::mirror_tick(self, s);
             paint3d::tick(self, s);
+            frames::split_frame_tick(self, s);
         } else {
             // (the 3D view shows the stroke as it's painted)
             paint3d::tick_live(self, s);

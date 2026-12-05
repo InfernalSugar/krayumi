@@ -212,7 +212,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         canvas: tabbed,
         ..r
     };
-    // View › New view: the side worked in is the canvas card from here on
+    // View › New view: the view worked in is the canvas card from here on
+    let whole_card = r.canvas;
     let (worked, second) = views_ui::cards(f, r.canvas, s);
     let r = layout::Regions {
         canvas: worked,
@@ -240,6 +241,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     comps_ui::build(f, r.canvas, s);
     artboards_ui::build(f, r.canvas, s);
     navigator_ui::build(f, r.canvas, s);
+    views_ui::window(f, whole_card, s);
     moodboard_ui::build(f, r.canvas, s);
     notes_ui::window(f, r.canvas, s);
     paint3d_ui::build(f, r.canvas, s);
@@ -552,9 +554,17 @@ fn sync_held(
     p3: bool,
     tex: &mut Option<(Canvas, u64)>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    match s.cuts.fx.as_ref().and_then(|fx| fx.held.as_ref()) {
-        Some((h, _)) if tex.as_ref().is_some_and(|(_, k)| *k == h.key) => {}
-        Some((h, _)) => {
+    // (a dissolve's held frame; else the second view's own frame)
+    let own = views_ui::own_picture(s);
+    let held = s
+        .cuts
+        .fx
+        .as_ref()
+        .and_then(|fx| fx.held.as_ref().map(|(h, _)| h))
+        .or(own.as_ref());
+    match held {
+        Some(h) if tex.as_ref().is_some_and(|(_, k)| *k == h.key) => {}
+        Some(h) => {
             let mut c = Canvas::new(gpu, h.w.max(1), h.h.max(1))?;
             c.set_p3(p3);
             c.upload_all(&h.rgba);
@@ -682,6 +692,39 @@ fn switch_tab(
     s.tabs.note = None;
     ne.tools.set_clip(clip);
     ne
+}
+
+/// A copy of layer `lid` (what it shows now) goes to the project in tab `t`, as a new layer
+/// there (made that canvas's size: kept where it is, the rest cut off or clear).
+fn send_layer(
+    e: &mut engine::Engine,
+    s: &mut State,
+    others: &mut [Option<(State, engine::Engine)>],
+    lid: u32,
+    t: usize,
+) -> bool {
+    let Some(Some((ts, te))) = others.get_mut(t) else {
+        return false;
+    };
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let rgba = e.painter.layer_rgba(lid);
+    let name = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == lid)
+        .map(|l| l.props.name.clone())
+        .unwrap_or_default();
+    let (tw, th) = (te.painter.width(), te.painter.height());
+    let to = tab_title(ts);
+    let ok = rgba.len() == (w * h * 4) as usize
+        && engine::frames::take_layer(te, ts, &name, &tabs_ui::fit_to(&rgba, w, h, tw, th)) != 0;
+    s.tabs.note = Some(if ok {
+        format!("A copy of \u{201c}{name}\u{201d} went to {to}")
+    } else {
+        format!("Couldn’t copy that layer to {to}")
+    });
+    ok
 }
 
 /// The tabs' names for the strip: each project's name and whether it's saved.
@@ -2166,6 +2209,13 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                 s.quit_now = true;
             }
         }
+        // a layer let go on another tab: a copy of what it shows goes to that project
+        if let Some((lid, t)) = s.tabs.send.take()
+            && let Some(e) = &mut eng
+        {
+            send_layer(e, &mut s, &mut others, lid, t);
+            dirty = true;
+        }
         // a tab asked for (between strokes and moves only)
         if let Some(ask) = s.tabs.ask.take()
             && let Some(e) = eng.take()
@@ -2776,6 +2826,58 @@ mod tab_tests {
         assert_eq!(others.len(), 1);
         assert_eq!(s.tabs.at, 0);
         drop(e);
+    }
+
+    #[test]
+    fn a_layer_dropped_on_another_tab_is_copied_there() {
+        let mut s = State::blank(Default::default());
+        s.workspace = crate::state::Workspace::Draw;
+        let mut e = engine::Engine::new(400, 300);
+        e.tick(&mut s, std::time::Instant::now());
+        let mut others = vec![None];
+        let mut serial = 0;
+        // a second project (300 × 200), then back to the first and draw there
+        let mut e = switch_tab(TabAsk::New, &mut s, e, &mut others, &mut serial, || {
+            engine::Engine::new(300, 200)
+        });
+        e.tick(&mut s, std::time::Instant::now());
+        let mut e = switch_tab(
+            TabAsk::Show(0),
+            &mut s,
+            e,
+            &mut others,
+            &mut serial,
+            || unreachable!(),
+        );
+        engine::frames::shown_again(&mut e);
+        e.tick(&mut s, std::time::Instant::now());
+        stroke(&mut e, &mut s, 100.0);
+        let lid = e.painter.active_layer();
+        let theirs = |o: &mut Vec<Option<(State, engine::Engine)>>| {
+            let (_, te) = o[1].as_mut().unwrap();
+            te.painter.layers().len()
+        };
+        let before = theirs(&mut others);
+        assert!(send_layer(&mut e, &mut s, &mut others, lid, 1));
+        assert_eq!(theirs(&mut others), before + 1, "a new layer there");
+        assert!(others[1].as_ref().unwrap().0.project.unsaved);
+        assert!(s.tabs.note.as_deref().unwrap().contains("went to"));
+        // its pixels came (cut to the smaller canvas: the stroke at y 100 is inside it)
+        let (_, te) = others[1].as_mut().unwrap();
+        te.painter.flush();
+        let id = te.painter.active_layer();
+        assert!(te.painter.layer_rgba(id).chunks(4).any(|p| p[3] > 0));
+        // here: nothing changed
+        assert_eq!(e.painter.active_layer(), lid);
+    }
+
+    #[test]
+    fn a_layer_is_fitted_to_another_canvas() {
+        let rgba: Vec<u8> = (0..4 * 3 * 4).map(|i| i as u8).collect();
+        let out = tabs_ui::fit_to(&rgba, 4, 3, 2, 5);
+        assert_eq!(out.len(), 2 * 5 * 4);
+        assert_eq!(&out[..8], &rgba[..8], "the top-left kept");
+        assert!(out[3 * 2 * 4..].iter().all(|&b| b == 0), "below it: clear");
     }
 
     #[test]
