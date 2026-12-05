@@ -265,6 +265,18 @@ fn pill(s: &State) -> (String, String, &'static str) {
     // the selection tools: which, and how they select
     let t = &s.tooling;
     let mode = ["New", "Add", "Subtract", "Intersect"][t.select_mode.min(3) as usize];
+    // an image hose: its name and size
+    if crate::shell::engine::hose::takes(s) {
+        let name = s.hose.clone().unwrap_or_default();
+        return (
+            name,
+            format!(
+                "image hose · {}",
+                crate::shell::engine::brushes::size_text(s.brush_px())
+            ),
+            "",
+        );
+    }
     // pixel art: the pixel pencil or eraser and its size
     if crate::shell::engine::pixel_art::takes(s) {
         let n = crate::shell::engine::pixel_art::size(s);

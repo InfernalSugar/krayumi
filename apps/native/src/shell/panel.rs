@@ -1245,7 +1245,15 @@ fn brushes_in(f: &mut Frame, body: Rect, s: &mut State) {
     // the brush's blend mode, above the sliders
     let mode_h = 32.0;
     let mode_y = sliders_y - GAP - mode_h;
-    crate::shell::brushes_ui::library(f, body, mode_y - GAP, s);
+    // the image hoses over the library
+    let hh = crate::shell::hose_ui::row(f, body.x, body.y, body.w, s);
+    let lib = Rect::new(
+        body.x,
+        body.y + hh + GAP,
+        body.w,
+        (body.h - hh - GAP).max(0.0),
+    );
+    crate::shell::brushes_ui::library(f, lib, mode_y - GAP, s);
     paint_blend_row(f, s, Rect::new(body.x, mode_y, body.w, mode_h));
     hit!(s, at(0.0), "size");
     // the size: log2 of a multiple of the brush's own, shown in pixels (the current app's)
@@ -3913,6 +3921,45 @@ mod tests {
         }
         assert!(h.ui.rect_of("devices/card").is_some(), "the card shows");
         h.save("devices-card");
+    }
+
+    /// Image hoses (S14-T11): the Brushes tab's row picks Leaves; + opens the Image hose
+    /// window on a copy of it, which draws its pictures and a stroke.
+    #[test]
+    fn the_image_hose_row_and_window() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        h.pass();
+        h.click("tab/0");
+        h.pass();
+        let r =
+            h.ui.rect_of("panel/hose/Leaves")
+                .expect("Leaves in the row");
+        h.ui.pointer_moved(r.x + 4.0, r.y + 4.0);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.ui.pointer_button(false);
+        h.pass();
+        assert!(
+            h.s.actions.contains(&Action::Other("Hose: Leaves".into())),
+            "{:?}",
+            h.s.actions
+        );
+        h.s.hose = Some("Leaves".into());
+        h.save("brushes-hose-row");
+        let leaves = crate::shell::engine::hose::find("Leaves");
+        h.s.dialogs.hose.show(leaves.as_ref());
+        assert_eq!(h.s.dialogs.hose.name, "Leaves copy");
+        assert_eq!(h.s.dialogs.hose.tips.len(), 5);
+        let win = Rect::new(0.0, 0.0, W, H);
+        for _ in 0..2 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("image-hose-window");
+        assert!(h.ui.rect_of("hose/save").is_some());
     }
 
     /// The fill layer window draws, each kind; the layer menu offers it and layer comps.

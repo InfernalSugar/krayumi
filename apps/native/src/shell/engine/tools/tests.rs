@@ -3252,3 +3252,54 @@ fn a_sprite_sheet_and_its_json_are_written() {
         assert_eq!(row[2 * k], row[2 * k + 1]);
     }
 }
+
+/// An image hose (S14-T11): Leaves paints varied leaves along a stroke in one step, and
+/// the same stroke again puts down the very same leaves; a brush picked goes back to
+/// brushing.
+#[test]
+fn an_image_hose_paints_varied_leaves_and_replays_them() {
+    use crate::shell::engine::hose;
+    let (mut e, mut s) = engine();
+    e.apply(&mut s, &Action::Other(format!("{}Leaves", hose::PICK)));
+    assert_eq!(s.hose.as_deref(), Some("Leaves"));
+    assert!(hose::takes(&s));
+    s.set_brush_px(40.0);
+    let base = s.tooling.history_done;
+    drag(&mut e, &mut s, (40.0, 150.0), (360.0, 150.0));
+    assert_eq!(s.tooling.history_done, base + 1, "one step");
+    let first = e.painter.layer_rgba(e.painter.active_layer());
+    let w = e.painter.width() as usize;
+    let green = |l: &[u8]| {
+        (0..l.len() / 4)
+            .filter(|&i| {
+                l[i * 4 + 3] > 150 && l[i * 4 + 1] > l[i * 4] && l[i * 4 + 1] > l[i * 4 + 2]
+            })
+            .count()
+    };
+    assert!(green(&first) > 2000, "leaves painted: {}", green(&first));
+    if let Ok(dir) = std::env::var("PP_SAVE") {
+        let h = e.painter.height();
+        image::save_buffer(
+            format!("{dir}/hose-leaves.png"),
+            &first,
+            w as u32,
+            h,
+            image::ColorType::Rgba8,
+        )
+        .unwrap();
+    }
+    // along the stroke, not far off it
+    let far = (0..w).filter(|&x| first[(20 * w + x) * 4 + 3] > 0).count();
+    assert_eq!(far, 0, "nothing 130 px away");
+    // undo, the same stroke again: the same leaves
+    e.apply(&mut s, &Action::Undo);
+    assert_eq!(green(&e.painter.layer_rgba(e.painter.active_layer())), 0);
+    drag(&mut e, &mut s, (40.0, 150.0), (360.0, 150.0));
+    assert!(
+        e.painter.layer_rgba(e.painter.active_layer()) == first,
+        "replayed exactly"
+    );
+    // a brush picked: the hose is off
+    crate::shell::engine::brushes::pick(&mut s, "deevad-liner");
+    assert!(s.hose.is_none());
+}

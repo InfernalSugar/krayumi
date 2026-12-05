@@ -338,6 +338,8 @@ pub struct State {
     pub mixer: crate::shell::mixer_ui::Mixer,
     /// game controllers and tablet pads seen, and what's waited for (`shell::devices_ui`)
     pub devices: crate::shell::devices_ui::Devices,
+    /// the image hose the Brush paints with (its name; `engine::hose`), if one is picked
+    pub hose: Option<String>,
     /// pixel-art mode and its settings, kept with the project (`engine::pixel_art`)
     pub pixel: crate::shell::engine::pixel_art::PixelArt,
     /// guide sets kept with the project (`engine::guide_sets`)
@@ -603,6 +605,7 @@ impl State {
             selections: Vec::new(),
             mixer: Default::default(),
             devices: Default::default(),
+            hose: None,
             pixel: Default::default(),
             guide_sets: Vec::new(),
             gamut: None,

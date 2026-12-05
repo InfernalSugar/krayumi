@@ -655,3 +655,17 @@ colour #FFD84D
 click 18,50
 wait 1400
 end
+
+demo image-hose
+act Hose: Leaves
+size 40
+say Leaves: a hose of leaf pictures, one at each step
+stroke 900 30,160 120,110 220,130 330,70
+wait 400
+say Sparkles: in your colour
+act Hose: Sparkles
+colour #E8492F
+size 26
+stroke 800 40,60 180,40 320,170
+wait 1400
+end

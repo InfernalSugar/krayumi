@@ -83,6 +83,8 @@ pub enum Wait {
     ColourBlind,
     /// colours picked on the wheel through a gamut mask
     GamutPicked,
+    /// a stroke with an image hose
+    Hosed,
     /// pixel art on, and something drawn with it
     PixelArt,
     /// Settings › Input devices open
@@ -619,6 +621,13 @@ fn practice_drawing() -> Vec<Step> {
             "Click the colour circle at the bottom of the tool rail, or a colour in the Colour tab.",
         ),
         task(
+            "Leaves in one stroke",
+            "Pick the Leaves image hose in the Brushes tab and paint a branch of leaves.",
+            Wait::Hosed,
+            "brushes.image-hose",
+            "The Image hose row is at the top of the Brushes tab.",
+        ),
+        task(
             "Pixel by pixel",
             "Turn on Pixel art (File › Project settings…) and draw a small sprite.",
             Wait::PixelArt,
@@ -1092,6 +1101,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Mixed => s.mixer.picks > was.mixer_picks,
         Wait::ColourBlind => s.look.vision != colour::vision::Vision::Normal,
         Wait::GamutPicked => s.gamut.is_some() && s.gamut_picks > was.gamut_picks,
+        Wait::Hosed => s.hose.is_some() && s.tooling.history_done > was.drawn,
         Wait::PixelArt => s.pixel.on && s.tooling.history_done > was.drawn,
         Wait::InputDevices => s.dialogs.settings.open && s.dialogs.settings.section == 6,
     }

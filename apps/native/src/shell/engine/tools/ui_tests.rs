@@ -2437,6 +2437,10 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         Wait::Aligned => s.aligns += 1,
         Wait::SelStroked => s.sel_strokes += 1,
         Wait::ScreenPicked => s.screen_picks += 1,
+        Wait::Hosed => {
+            s.hose = Some("Leaves".into());
+            s.tooling.history_done += 1;
+        }
         Wait::PixelArt => {
             s.pixel.on = true;
             s.tooling.history_done += 1;
