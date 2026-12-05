@@ -80,8 +80,18 @@ impl Quad {
     /// [`Quad::second_projective`]) as it looks for checking light and dark, only on
     /// screen: `look` 1 grey, 2 or 3 notan's flat tones (0: as it is); `squint` blurred.
     pub fn look(mut self, look: u8, squint: bool) -> Quad {
-        let sharp = (self.params[1] as u32) & 1;
-        let flags = sharp | (u32::from(look.min(3)) << 1) | (u32::from(squint) << 3);
+        // (sharp and the colour-blindness preview kept)
+        let keep = (self.params[1] as u32) & (1 | 7 << 4);
+        let flags = keep | (u32::from(look.min(3)) << 1) | (u32::from(squint) << 3);
+        self.params[1] = flags as f32;
+        self
+    }
+
+    /// A canvas quad (as [`Quad::look`]) as colour-blind eyes see it, only on screen:
+    /// `vision` 1–6 ([`colour::vision::Vision::index`]: protanopia, deuteranopia,
+    /// tritanopia, then their "-anomaly" forms); 0 as it is. Shown before `look`'s grey.
+    pub fn vision(mut self, vision: u8) -> Quad {
+        let flags = (self.params[1] as u32) & !(7 << 4) | (u32::from(vision.min(6)) << 4);
         self.params[1] = flags as f32;
         self
     }

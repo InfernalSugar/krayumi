@@ -236,6 +236,7 @@ pub const CANVAS_ITEMS: &[&str] = &[
     "Grayscale view",
     "Notan view",
     "Squint view",
+    "Colour-blind view",
     "Record timelapse",
     "Watch the timelapse…",
 ];

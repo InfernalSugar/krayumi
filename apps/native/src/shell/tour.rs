@@ -77,6 +77,8 @@ pub enum Wait {
     SelStroked,
     /// a colour picked from the screen
     ScreenPicked,
+    /// the canvas shown through a colour-blindness preview
+    ColourBlind,
 }
 
 /// What a step lights up.
@@ -792,6 +794,13 @@ fn practice_colour() -> Vec<Step> {
             "The eyedropper button beside the hex code in the Colour tab does it too.",
         ),
         task(
+            "For every eye",
+            "Paint a red shape on a green one, then look at them in Colour-blind view › Deuteranopia.",
+            Wait::ColourBlind,
+            "colour.colour-blind",
+            "Right-click the canvas › More › Colour-blind view. Pick Off afterwards.",
+        ),
+        task(
             "Adjust",
             "Open Adjust (Ctrl+U) and turn the hue of your layer.",
             Wait::Adjust,
@@ -1040,6 +1049,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Aligned => s.aligns > was.aligns,
         Wait::SelStroked => s.sel_strokes > was.sel_strokes,
         Wait::ScreenPicked => s.screen_picks > was.screen_picks,
+        Wait::ColourBlind => s.look.vision != colour::vision::Vision::Normal,
     }
 }
 

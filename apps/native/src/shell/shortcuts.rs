@@ -166,6 +166,13 @@ pub const ACTIONS: &[Shortcut] = &[
     a("rotate-reset", "Straighten the view", "View", "5", k("5")),
     a("mirror", "Mirror the view", "View", "H", k("h")),
     a(
+        "grey-view",
+        "Grayscale view (on / off)",
+        "View",
+        "Ctrl+Y",
+        ctrl("y"),
+    ),
+    a(
         "reference",
         "Reference pictures (show / hide)",
         "View",
