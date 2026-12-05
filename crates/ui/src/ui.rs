@@ -274,6 +274,11 @@ pub struct Ui {
     activate: Option<Id>,
     nudge: Option<(Id, f32)>,
     set_to: Option<(Id, f32)>,
+    /// the last key that pressed a widget, and when (a held key's repeats press once)
+    last_press: Option<(String, Instant)>,
+    /// the tree's names are wanted (assistive technology listening, or a check): naming
+    /// widgets from the text drawn costs a little every pass, so only then
+    pub a11y_wanted: bool,
 }
 
 impl Default for Ui {
@@ -348,6 +353,8 @@ impl Ui {
             activate: None,
             nudge: None,
             set_to: None,
+            last_press: None,
+            a11y_wanted: false,
         }
     }
 
@@ -375,6 +382,15 @@ impl Ui {
             Request::Focus => {
                 self.kb = Some(node);
                 self.kb_shown = true;
+                // (a text field focused takes the typing)
+                if self
+                    .nodes
+                    .iter()
+                    .any(|n| n.id == node && n.role == Role::TextInput)
+                {
+                    self.focus = Some(node);
+                    self.editing.caret = usize::MAX;
+                }
             }
             Request::Increment | Request::Decrement => {
                 let d = if r == Request::Increment { 1.0 } else { -1.0 };
@@ -387,7 +403,9 @@ impl Ui {
 
     /// Tab, Shift+Tab, Enter, Space and the arrows on the keyboard's node, before a pass.
     fn keyboard(&mut self) {
-        let order = crate::a11y::tab_order(&self.nodes);
+        if self.keys.is_empty() {
+            return;
+        }
         let typing = self.focus.is_some();
         let role = |ui: &Ui, n: Option<Id>| {
             n.and_then(|n| ui.nodes.iter().find(|x| x.id == n))
@@ -399,6 +417,7 @@ impl Ui {
             let tab = !k.ctrl && !k.alt && (k.name == "Tab" || k.name == "ISO_Left_Tab");
             if tab {
                 let back = k.shift || k.name == "ISO_Left_Tab";
+                let order = crate::a11y::tab_order(&self.nodes);
                 self.kb = crate::a11y::step(&order, self.kb, back);
                 self.kb_shown = true;
                 // a text field reached takes the typing; leaving one gives it up
@@ -413,7 +432,15 @@ impl Ui {
             let on = self.kb.filter(|_| self.kb_shown && !typing);
             match (on, k.name.as_str()) {
                 (Some(n), "Return" | "KP_Enter" | "space") if !k.ctrl && !k.alt => {
-                    self.activate = Some(n);
+                    // (a key held down repeats: it presses once)
+                    let now = Instant::now();
+                    let repeat = self.last_press.as_ref().is_some_and(|(name, at)| {
+                        *name == k.name && now.duration_since(*at) < Duration::from_millis(450)
+                    });
+                    self.last_press = Some((k.name.clone(), now));
+                    if !repeat {
+                        self.activate = Some(n);
+                    }
                     continue;
                 }
                 (Some(n), "Left" | "Right" | "Up" | "Down") if !k.ctrl && !k.alt => {
@@ -449,6 +476,16 @@ impl Ui {
                     }
                 }
                 _ => {}
+            }
+            // any other key (a shortcut, Space to pan…): the keyboard's back with the
+            // drawing, the ring goes until Tab again
+            let modifier = k.name.starts_with("Shift")
+                || k.name.starts_with("Control")
+                || k.name.starts_with("Alt")
+                || k.name.starts_with("Super")
+                || k.name == "Escape";
+            if !modifier && !typing {
+                self.kb_shown = false;
             }
             kept.push(k);
         }
@@ -621,7 +658,9 @@ impl Ui {
             ..
         } = f;
         self.rects = std::mem::take(&mut self.rects_now);
-        crate::a11y::name_from_texts(&mut self.nodes_now, &self.texts_now);
+        if self.a11y_wanted {
+            crate::a11y::name_from_texts(&mut self.nodes_now, &self.texts_now);
+        }
         self.nodes = std::mem::take(&mut self.nodes_now);
         // (what was asked of a node is done, or its node is gone)
         self.activate = None;
@@ -891,7 +930,7 @@ impl Frame<'_> {
 
     /// Draw laid-out text with its top-left at (x, y), logical pixels.
     pub fn put_text(&mut self, laid: &Laid, x: f32, y: f32) {
-        if !laid.text.is_empty() {
+        if self.ui.a11y_wanted && !laid.text.is_empty() {
             self.ui
                 .texts_now
                 .push((Rect::new(x, y, laid.width, laid.height), laid.text.clone()));
@@ -1031,9 +1070,15 @@ impl Frame<'_> {
     /// Hover, press, click and right-click on `rect` for the widget `id` (custom widgets).
     pub fn interact(&mut self, id: Id, rect: Rect) -> Response {
         self.ui.rects_now.insert(id, rect);
-        self.ui.nodes_now.push(Node::new(id, Role::Generic, rect));
+        // under a window or menu drawn over it: out of the keyboard's reach
+        let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+        let blocked = !self.in_overlay && self.ui.blocking.iter().any(|b| b.contains(cx, cy));
+        let mut node = Node::new(id, Role::Generic, rect);
+        node.blocked = blocked;
+        node.focusable = !blocked;
+        self.ui.nodes_now.push(node);
         // pressed from the keyboard or by a screen reader
-        if self.ui.activate == Some(id) {
+        if self.ui.activate == Some(id) && !blocked {
             self.ui.activate = None;
             return Response {
                 clicked: true,
@@ -1071,7 +1116,7 @@ impl Frame<'_> {
                 n.name = name;
                 if n.role == Role::Generic {
                     n.role = role;
-                    n.focusable = role.interactive();
+                    n.focusable = role.interactive() && !n.blocked;
                 }
             }
         }
@@ -1087,7 +1132,7 @@ impl Frame<'_> {
     pub fn describe(&mut self, name: &str, role: Role, label: &str) {
         if let Some(n) = self.node(id(name)) {
             n.role = role;
-            n.focusable = role.interactive();
+            n.focusable = role.interactive() && !n.blocked;
             if !label.is_empty() {
                 n.name = label.to_string();
             }
@@ -1665,6 +1710,8 @@ impl Frame<'_> {
                 self.ui.editing.caret = value.len();
             }
             self.ui.focus = Some(me);
+            // (Tab from here goes on from this field)
+            self.ui.kb = Some(me);
         } else if p.pressed
             && self.pointer_free()
             && !rect.contains(p.x, p.y)

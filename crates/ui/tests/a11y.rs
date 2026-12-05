@@ -51,6 +51,7 @@ fn key(name: &str, shift: bool) -> Key {
 #[test]
 fn widgets_say_what_they_are_and_the_keyboard_works_them() {
     let mut ui = Ui::new(1.0);
+    ui.a11y_wanted = true;
     ui.text.wait_for_fonts();
     let mut atlas = NoAtlas;
     let mut app = App::default();
@@ -137,6 +138,26 @@ fn widgets_say_what_they_are_and_the_keyboard_works_them() {
     pass(&mut ui, &mut app);
     assert!(!ui.typing());
     assert_eq!(ui.keyboard_focus(), Some(id("zoom")));
+    // any other key (a shortcut) hands the keyboard back to the drawing: Enter is the app's
+    ui.key(key("Tab", true));
+    pass(&mut ui, &mut app);
+    assert!(ui.keyboard_shown());
+    let clicks = app.clicks;
+    ui.key(key("b", false));
+    ui.key(key("Return", false));
+    pass(&mut ui, &mut app);
+    assert!(!ui.keyboard_shown());
+    assert_eq!(app.clicks, clicks);
+    // a held Enter repeats: it presses once
+    while ui.keyboard_focus() != Some(id("new")) {
+        ui.key(key("Tab", false));
+        pass(&mut ui, &mut app);
+    }
+    for _ in 0..5 {
+        ui.key(key("Return", false));
+        pass(&mut ui, &mut app);
+    }
+    assert_eq!(app.clicks, clicks + 1);
     // a click hides the ring
     ui.pointer_moved(500.0, 450.0);
     ui.pointer_button(true);
@@ -145,9 +166,10 @@ fn widgets_say_what_they_are_and_the_keyboard_works_them() {
     assert!(!ui.keyboard_shown());
 
     // a screen reader's requests
+    let before = app.clicks;
     ui.request(id("new"), Request::Click);
     pass(&mut ui, &mut app);
-    assert_eq!(app.clicks, 2);
+    assert_eq!(app.clicks, before + 1);
     ui.request(id("zoom"), Request::SetValue(55.0));
     pass(&mut ui, &mut app);
     assert_eq!(app.zoom, 55.0);

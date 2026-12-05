@@ -59,6 +59,8 @@ pub struct Node {
     pub disabled: bool,
     /// the keyboard can reach it (Tab)
     pub focusable: bool,
+    /// under something drawn over it (a window, a menu): the keyboard can't reach or press it
+    pub blocked: bool,
 }
 
 impl Node {
@@ -74,6 +76,7 @@ impl Node {
             range: None,
             disabled: false,
             focusable: role.interactive(),
+            blocked: false,
         }
     }
 }

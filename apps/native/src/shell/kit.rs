@@ -37,6 +37,9 @@ pub fn pill(f: &mut Frame, name: &str, rect: Rect, text: &str, kind: Kind, enabl
         (rect.w - 12.0).max(8.0),
     );
     let res = f.interact(id(name), rect);
+    if !enabled && let Some(n) = f.node(id(name)) {
+        n.disabled = true;
+    }
     let base = match kind {
         Kind::Primary if enabled => t.coral,
         Kind::Primary | Kind::Secondary => t.line,

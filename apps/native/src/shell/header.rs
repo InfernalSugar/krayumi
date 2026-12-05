@@ -634,6 +634,9 @@ fn icon_button(
 ) -> bool {
     let t = f.theme();
     let res = f.interact(id(name), rect);
+    if !enabled && let Some(n) = f.node(id(name)) {
+        n.disabled = true;
+    }
     let bg = match (enabled, res.held, res.hovered) {
         (true, true, _) => pressed(),
         (true, false, true) => tablist(),

@@ -1207,6 +1207,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     )?;
     // the close button asks (unsaved changes): the app closes when it's ready
     win.ask_before_closing();
+    a11y.set_waker(win.waker());
     // updates from the website (not a development build, not a check; KRAYUMI_UPDATES_URL
     // points it at another site)
     let mut updater = {
@@ -2327,7 +2328,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         }
         // (the modifier keys held, for clicks: Shift+click picks a range of frames…)
         ui.set_mods(krayumi_ui::ui::Held { shift, ctrl, alt });
-        // what assistive technology asked (press, focus, a slider's value)
+        // what assistive technology asked (press, focus, a slider's value); the names it
+        // reads are worked out only while it listens (they cost a little each pass)
+        ui.a11y_wanted = a11y.listening();
         for (node, q) in a11y.requests() {
             ui.request(node, q);
         }
@@ -2497,7 +2500,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             dirty |= !s.actions.is_empty();
         }
         // the interface as it now is, to assistive technology (only while it listens)
-        if changed.is_some() && a11y.listening() {
+        let fresh = a11y.take_fresh();
+        if (changed.is_some() || fresh) && a11y.listening() {
             let title = if s.project.name.is_empty() {
                 "Krayumi".to_string()
             } else {

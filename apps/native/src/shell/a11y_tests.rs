@@ -21,6 +21,7 @@ impl Shot {
     fn new(s: State) -> Shot {
         keep_names(true);
         let mut ui = Ui::new(1.0);
+        ui.a11y_wanted = true;
         ui.text.wait_for_fonts();
         ui.tooltips = false;
         let mut sh = Shot { ui, s };
@@ -176,6 +177,41 @@ fn every_widget_says_what_it_is() {
         out.len(),
         out.join("\n")
     );
+}
+
+#[test]
+fn behind_a_window_nothing_is_reached_and_greyed_buttons_say_so() {
+    let mut s = demo(Workspace::Draw);
+    s.dialogs.about.open = true;
+    let mut sh = Shot::new(s);
+    sh.pass();
+    let export = sh
+        .ui
+        .nodes()
+        .iter()
+        .find(|n| n.name == "Export" && n.rect.y < 60.0)
+        .cloned()
+        .expect("the header's Export");
+    assert!(export.blocked && !export.focusable, "{export:?}");
+    // Enter on it does nothing while the window's up
+    sh.ui.request(export.id, krayumi_ui::a11y::Request::Click);
+    sh.pass();
+    assert!(
+        !sh.s
+            .actions
+            .iter()
+            .any(|a| matches!(a, Action::File(n) if n == "Export…"))
+    );
+    // Redo with nothing to redo: greyed, and said to be
+    let sh = Shot::new(demo(Workspace::Draw));
+    let redo = sh
+        .ui
+        .nodes()
+        .iter()
+        .find(|n| n.name == "Redo")
+        .cloned()
+        .expect("Redo");
+    assert!(redo.disabled, "{redo:?}");
 }
 
 #[test]

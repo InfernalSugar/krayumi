@@ -128,6 +128,18 @@ pub fn request_of(r: &ActionRequest) -> Option<(u64, Request)> {
 struct Shared {
     requests: Vec<(u64, Request)>,
     active: bool,
+    /// the whole tree is to go out (assistive technology just started listening)
+    fresh: bool,
+    /// wakes the window (it may be waiting for input: what's asked must come now)
+    waker: Option<krayumi_window::Waker>,
+}
+
+impl Shared {
+    fn wake(&self) {
+        if let Some(w) = &self.waker {
+            w.wake();
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -138,6 +150,8 @@ impl ActivationHandler for Handlers {
         // (the next update sends the whole tree)
         if let Ok(mut s) = self.0.lock() {
             s.active = true;
+            s.fresh = true;
+            s.wake();
         }
         None
     }
@@ -147,6 +161,7 @@ impl ActionHandler for Handlers {
     fn do_action(&mut self, request: ActionRequest) {
         if let (Some(r), Ok(mut s)) = (request_of(&request), self.0.lock()) {
             s.requests.push(r);
+            s.wake();
         }
     }
 }
@@ -201,9 +216,25 @@ impl A11y {
         }
     }
 
+    /// The window's waker: what assistive technology asks wakes it.
+    pub fn set_waker(&mut self, w: krayumi_window::Waker) {
+        if let Ok(mut s) = self.shared.lock() {
+            s.waker = Some(w);
+        }
+    }
+
     /// Whether assistive technology is listening.
     pub fn listening(&self) -> bool {
         self.shared.lock().is_ok_and(|s| s.active)
+    }
+
+    /// Whether the whole tree must go out now, changed or not (it just started listening).
+    /// Asking clears it.
+    pub fn take_fresh(&self) -> bool {
+        self.shared
+            .lock()
+            .map(|mut s| std::mem::take(&mut s.fresh))
+            .unwrap_or(false)
     }
 
     /// The tree as the interface was last drawn, to whatever's listening.
