@@ -525,7 +525,20 @@ fn title_style(f: &Frame) -> Style {
 }
 
 fn summary_style(f: &Frame) -> Style {
-    Style::body(15.0, f.theme().ink)
+    reading(f.theme().ink)
+}
+
+/// Line height of the card's reading text (a multiple of the size): room between the lines.
+const LEADING: f32 = 1.6;
+/// Extra room under each paragraph, step and bullet.
+const ITEM_GAP: f32 = 6.0;
+
+/// The card's reading text: body 15 with roomy lines.
+fn reading(colour: [f32; 4]) -> Style {
+    Style {
+        line_height: LEADING,
+        ..Style::body(15.0, colour)
+    }
 }
 
 /// How wide the title may be: what the buttons leave.
@@ -555,7 +568,7 @@ fn section(f: &mut Frame, text: &str) {
 
 fn para(f: &mut Frame, text: &str, w: f32, x_off: f32, style: &Style) -> f32 {
     let l = f.lay_out(text, style, Some(w - x_off));
-    let r = f.alloc(w, l.height);
+    let r = f.alloc(w, l.height + ITEM_GAP);
     f.put_text(&l, r.x + x_off, r.y);
     l.height
 }
@@ -569,33 +582,37 @@ fn card_height(
     acts: &[(&'static str, &'static str, Kind)],
 ) -> f32 {
     let t = f.theme();
-    let body = Style::body(15.0, t.ink);
+    let body = reading(t.ink);
     let mut hgt = head_height(f, x, w, acts) + 10.0 + HEAD_GAP + 10.0;
-    hgt += f.lay_out(&x.summary, &summary_style(f), Some(w)).height + 10.0 + SUMMARY_GAP + 10.0;
+    hgt += f.lay_out(&x.summary, &summary_style(f), Some(w)).height
+        + ITEM_GAP
+        + 10.0
+        + SUMMARY_GAP
+        + 10.0;
     let chips = crate::shell::help::where_chips(&x.at, keys);
     hgt += 20.0 + chip_rows(f, &chips, w) * 40.0 + 10.0;
     if !x.about.is_empty() {
         hgt += 20.0;
         for p in &x.about {
-            hgt += f.lay_out(p, &body, Some(w)).height + 10.0;
+            hgt += f.lay_out(p, &body, Some(w)).height + ITEM_GAP + 10.0;
         }
     }
     if !x.how.is_empty() {
         hgt += 20.0;
         for step in &x.how {
-            hgt += f.lay_out(step, &body, Some(w - 34.0)).height + 10.0;
+            hgt += f.lay_out(step, &body, Some(w - 34.0)).height + ITEM_GAP + 10.0;
         }
     }
     for list in [&x.uses, &x.notes, &x.tips] {
         if !list.is_empty() {
             hgt += 20.0;
             for b in list {
-                hgt += f.lay_out(b, &body, Some(w - 22.0)).height + 10.0;
+                hgt += f.lay_out(b, &body, Some(w - 22.0)).height + ITEM_GAP + 10.0;
             }
         }
     }
     if x.how.is_empty() {
-        hgt += 40.0;
+        hgt += 40.0 + ITEM_GAP;
     }
     if !x.related.is_empty() {
         hgt += 20.0 + 54.0;
@@ -705,7 +722,7 @@ fn card(
     way: Option<(&crate::shell::path_preview::Way, f32, bool)>,
 ) -> Option<&'static str> {
     let t = f.theme();
-    let body = Style::body(15.0, t.ink);
+    let body = reading(t.ink);
     // the heading: the title, its buttons beside it (centred on it), room under them
     let mut acted = None;
     let (st, tw) = (title_style(f), title_width(f, w, acts));
@@ -761,7 +778,7 @@ fn card(
         section(f, "HOW TO USE IT");
         for (i, step) in x.how.iter().enumerate() {
             let hgt = f.lay_out(step, &body, Some(w - 34.0)).height;
-            let r = f.alloc(w, hgt);
+            let r = f.alloc(w, hgt + ITEM_GAP);
             f.put(Quad::rect(r.x, r.y + 1.0, 22.0, 22.0, t.coral).radius(11.0));
             let n = f.lay_out(
                 &(i + 1).to_string(),
@@ -788,8 +805,8 @@ fn card(
         section(f, head);
         for b in list {
             let hgt = f.lay_out(b, &body, Some(w - 22.0)).height;
-            let r = f.alloc(w, hgt);
-            f.put(Quad::rect(r.x + 4.0, r.y + 8.0, 6.0, 6.0, t.ink).radius(3.0));
+            let r = f.alloc(w, hgt + ITEM_GAP);
+            f.put(Quad::rect(r.x + 4.0, r.y + 9.0, 6.0, 6.0, t.ink).radius(3.0));
             let l = f.lay_out(b, &body, Some(w - 22.0));
             f.put_text(&l, r.x + 22.0, r.y);
         }
