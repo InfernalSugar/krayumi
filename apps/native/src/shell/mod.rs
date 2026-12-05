@@ -50,6 +50,7 @@ pub mod shortcuts;
 pub mod spotlight;
 pub mod strips;
 pub mod style_ui;
+pub mod tabs_ui;
 pub mod together_ui;
 pub mod tools;
 pub mod touch;
@@ -153,8 +154,17 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     let win = Rect::new(0.0, 0.0, width, height);
     s.canvas_ui.clear();
     if s.home.shown {
-        // the start page instead of the studio (the project stays open behind it)
-        home::build(f, win, s);
+        // the start page instead of the studio (the project stays open behind it); the
+        // tabs over it once two are open
+        tabs_ui::keys(f, s);
+        let page = tabs_ui::strip(f, win.inset(8.0), s);
+        let page = if page == win.inset(8.0) {
+            win
+        } else {
+            Rect::new(0.0, page.y - 8.0, width, height - page.y + 8.0)
+        };
+        home::build(f, page, s);
+        tabs_ui::confirm(f, win, s);
         dialogs::build(f, win, s);
         // (the first time: the tour offered over the start page)
         tour::build(f, win, s);
@@ -193,6 +203,13 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     if let Some(sr) = side {
         refs::side(f, sr, whole_canvas, s);
     }
+    // the projects open in tabs: their strip over the canvas, once two are open
+    tabs_ui::keys(f, s);
+    let tabbed = tabs_ui::strip(f, r.canvas, s);
+    let r = layout::Regions {
+        canvas: tabbed,
+        ..r
+    };
     // View › New view: the side worked in is the canvas card from here on
     let (worked, second) = views_ui::cards(f, r.canvas, s);
     let r = layout::Regions {
@@ -240,6 +257,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     lipsync_ui::build(f, win, s);
     film_ui::build(f, win, s);
     together_ui::build(f, s);
+    tabs_ui::confirm(f, win, s);
     dialogs::build(f, win, s);
     bug_ui::window(f, win, s);
     update_ui::card(f, win, s);
@@ -598,6 +616,97 @@ fn carry_out_update(s: &mut State, u: &mut crate::update::Updater, ask: update_u
             s.actions
                 .push(crate::state::Action::File(engine::files::RESTART.into()));
         }
+    }
+}
+
+/// Carries out what the tabs asked for: a new tab (on the start page, with an engine
+/// `fresh` makes), another tab shown, or one closed. The project leaving is kept in
+/// `others` at its place; the one showing comes out of it. Returns the engine to use.
+fn switch_tab(
+    ask: tabs_ui::TabAsk,
+    s: &mut State,
+    e: engine::Engine,
+    others: &mut Vec<Option<(State, engine::Engine)>>,
+    serial: &mut u32,
+    fresh: impl FnOnce() -> engine::Engine,
+) -> engine::Engine {
+    use tabs_ui::TabAsk;
+    let at = s.tabs.at.min(others.len().saturating_sub(1));
+    let shown = |i: usize, others: &Vec<Option<(State, engine::Engine)>>| {
+        others.get(i).is_some_and(Option::is_some)
+    };
+    // (what's copied goes with you)
+    let clip = e.tools.clip_copy();
+    let (mut ne, place) = match ask {
+        TabAsk::New if others.len() < tabs_ui::MAX_TABS => {
+            *serial += 1;
+            let mut ns = State::start(s.settings.clone());
+            // (a range of its own: recovery files and history never mix two tabs')
+            ns.doc_id = *serial << 16;
+            tabs_ui::carry(s, &mut ns);
+            let old = std::mem::replace(s, ns);
+            others[at] = Some((old, e));
+            others.insert(at + 1, None);
+            (fresh(), at + 1)
+        }
+        TabAsk::Show(i) if i != at && shown(i, others) => {
+            let (mut ts, te) = others[i].take().unwrap();
+            tabs_ui::carry(s, &mut ts);
+            let old = std::mem::replace(s, ts);
+            others[at] = Some((old, e));
+            (te, i)
+        }
+        TabAsk::Close(i) if others.len() > 1 && i != at && shown(i, others) => {
+            // another tab closed: this one stays
+            others.remove(i);
+            s.tabs.at = if i < at { at - 1 } else { at };
+            return e;
+        }
+        TabAsk::Close(i) if others.len() > 1 && i == at => {
+            // this one closed: the one before it (or the first) shows
+            others.remove(at);
+            let next = at.saturating_sub(1).min(others.len() - 1);
+            let (mut ts, te) = others[next].take().unwrap();
+            tabs_ui::carry(s, &mut ts);
+            *s = ts;
+            drop(e);
+            (te, next)
+        }
+        _ => return e,
+    };
+    s.tabs.at = place;
+    s.tabs.note = None;
+    ne.tools.set_clip(clip);
+    ne
+}
+
+/// The tabs' names for the strip: each project's name and whether it's saved.
+fn tab_names(s: &mut State, others: &[Option<(State, engine::Engine)>]) {
+    let names: Vec<tabs_ui::TabName> = others
+        .iter()
+        .enumerate()
+        .map(|(i, o)| match o {
+            Some((t, _)) => tabs_ui::TabName {
+                name: tab_title(t),
+                unsaved: t.project.unsaved,
+            },
+            None if i == s.tabs.at || others.len() == 1 => tabs_ui::TabName {
+                name: tab_title(s),
+                unsaved: s.project.unsaved,
+            },
+            None => tabs_ui::TabName::default(),
+        })
+        .collect();
+    if s.tabs.names != names {
+        s.tabs.names = names;
+    }
+}
+
+fn tab_title(s: &State) -> String {
+    if s.home.shown && s.project.path.is_none() && !s.project.unsaved {
+        "Start page".into()
+    } else {
+        s.project.name.clone()
     }
 }
 
@@ -1065,6 +1174,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let mut held_tex: Option<(Canvas, u64)> = None;
     let (mut oldest_input, mut events): (Option<(u32, u64)>, u32) = (None, 0);
     let mut eng: Option<engine::Engine> = None;
+    // the projects open in other tabs (this one's place left empty: `s.tabs.at`)
+    let mut others: Vec<Option<(State, engine::Engine)>> = vec![None];
+    let mut tab_serial: u32 = 0;
     let mut mark = 0;
     let mut canvas_rect = Rect::default();
     // the interface may look different (input came) / the drawing changed
@@ -2011,6 +2123,16 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         if win.take_close_request() {
             s.actions.push(Action::File("Quit".into()));
         }
+        // Quit with another tab's project unsaved: that tab first (each asks in turn)
+        if s.actions.iter().any(|a| *a == Action::File("Quit".into()))
+            && let Some(i) = others
+                .iter()
+                .position(|o| o.as_ref().is_some_and(|(t, _)| t.project.unsaved))
+        {
+            s.actions.retain(|a| *a != Action::File("Quit".into()));
+            s.tabs.ask = Some(tabs_ui::TabAsk::Show(i));
+            s.tabs.note = Some("This project has unsaved changes: save or close it first".into());
+        }
         let acted = !s.actions.is_empty();
         for a in std::mem::take(&mut s.actions) {
             if a == Action::Other(header::FULL_SCREEN.into()) {
@@ -2031,6 +2153,47 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                 s.quit_now = true;
             }
         }
+        // a tab asked for (between strokes and moves only)
+        if let Some(ask) = s.tabs.ask.take()
+            && let Some(e) = eng.take()
+        {
+            let busy = drag != Drag::None || s.moving.is_some() || s.together.info.is_some();
+            let e = if busy {
+                if s.together.info.is_some() {
+                    s.tabs.note = Some("Tabs wait while drawing together".into());
+                }
+                e
+            } else {
+                let made = switch_tab(ask, &mut s, e, &mut others, &mut tab_serial, || {
+                    let mut n = engine::Engine::new(view::DOC_W, view::DOC_H);
+                    n.together.waker = Some(win.waker());
+                    n.together.offline = quit_after.is_some() || stats.is_some();
+                    n.together.stats_on = stats.is_some();
+                    n.gpu_link = Some(engine::GpuLink {
+                        gpu: gpu.clone(),
+                        comp: comp_cell.clone(),
+                    });
+                    n
+                });
+                if let Some(k) = comp_cell.borrow_mut().as_mut() {
+                    k.forget_all();
+                }
+                let mut e = made;
+                engine::frames::shown_again(&mut e);
+                e.tick(&mut s, std::time::Instant::now());
+                if let Some(c) = canvas.as_mut()
+                    && (c.width, c.height) == (e.painter.width(), e.painter.height())
+                {
+                    c.upload_all(e.painter.rgba());
+                }
+                (s.view.doc_w, s.view.doc_h) = (e.painter.width(), e.painter.height());
+                canvas_dirty = true;
+                dirty = true;
+                e
+            };
+            eng = Some(e);
+        }
+        tab_names(&mut s, &others);
         if let Some(text) = s.together.copy_out.take() {
             win.set_clipboard(&text);
         }
@@ -2495,5 +2658,129 @@ mod held_keys_tests {
         // Shift held while a key is pressed: Shift held
         held = held_after_key(held, "z", true, mods(true, false, false));
         assert_eq!(held, (true, false, false));
+    }
+}
+
+#[cfg(test)]
+mod tab_tests {
+    use super::*;
+    use crate::shell::engine::{Phase, Sample};
+    use tabs_ui::TabAsk;
+
+    fn stroke(e: &mut engine::Engine, s: &mut State, y: f32) {
+        let at = |e: &mut engine::Engine, s: &mut State, phase, x: f32, ms| {
+            e.pointer(
+                s,
+                phase,
+                Sample {
+                    x,
+                    y,
+                    pressure: 0.8,
+                    tilt: (0.0, 0.0),
+                    ms,
+                },
+            )
+        };
+        at(e, s, Phase::Down, 40.0, 0);
+        for i in 1..30 {
+            at(e, s, Phase::Move, 40.0 + i as f32 * 8.0, i * 8);
+        }
+        at(e, s, Phase::Up, 280.0, 240);
+        e.tick(s, std::time::Instant::now());
+    }
+
+    fn painted(e: &mut engine::Engine) -> usize {
+        e.painter.flush();
+        e.painter.rgba().chunks(4).filter(|p| p[0] < 200).count()
+    }
+
+    #[test]
+    fn two_projects_keep_their_own_drawing_and_undo() {
+        let mut s = State::blank(Default::default());
+        s.workspace = crate::state::Workspace::Draw;
+        let mut e = engine::Engine::new(400, 300);
+        e.tick(&mut s, std::time::Instant::now());
+        stroke(&mut e, &mut s, 100.0);
+        let first = painted(&mut e);
+        assert!(first > 0);
+        let mut others = vec![None];
+        let mut serial = 0;
+        // a new tab: the start page, an empty engine; the first project kept aside
+        let mut e = switch_tab(TabAsk::New, &mut s, e, &mut others, &mut serial, || {
+            engine::Engine::new(400, 300)
+        });
+        e.tick(&mut s, std::time::Instant::now());
+        assert_eq!(s.tabs.at, 1);
+        assert_eq!(others.len(), 2);
+        assert!(others[0].is_some() && others[1].is_none());
+        assert!(s.home.shown, "a new tab starts on the start page");
+        assert_ne!(s.doc_id, others[0].as_ref().unwrap().0.doc_id);
+        assert_eq!(painted(&mut e), 0, "nothing of the first project");
+        // draw in the second, then back to the first: its own picture
+        s.home.shown = false;
+        s.workspace = crate::state::Workspace::Draw;
+        stroke(&mut e, &mut s, 200.0);
+        stroke(&mut e, &mut s, 220.0);
+        let second = painted(&mut e);
+        assert!(second > first);
+        let mut e = switch_tab(
+            TabAsk::Show(0),
+            &mut s,
+            e,
+            &mut others,
+            &mut serial,
+            || unreachable!(),
+        );
+        engine::frames::shown_again(&mut e);
+        e.tick(&mut s, std::time::Instant::now());
+        assert_eq!(s.tabs.at, 0);
+        assert_eq!(painted(&mut e), first, "the first project as it was");
+        // its own undo: one stroke to take back, and then none left
+        e.apply(&mut s, &crate::state::Action::Undo);
+        e.tick(&mut s, std::time::Instant::now());
+        assert_eq!(painted(&mut e), 0);
+        // the second still has both its strokes
+        let mut e = switch_tab(
+            TabAsk::Show(1),
+            &mut s,
+            e,
+            &mut others,
+            &mut serial,
+            || unreachable!(),
+        );
+        engine::frames::shown_again(&mut e);
+        e.tick(&mut s, std::time::Instant::now());
+        assert_eq!(painted(&mut e), second);
+        // closing it: the first shows again
+        let e = switch_tab(
+            TabAsk::Close(1),
+            &mut s,
+            e,
+            &mut others,
+            &mut serial,
+            || unreachable!(),
+        );
+        assert_eq!(others.len(), 1);
+        assert_eq!(s.tabs.at, 0);
+        drop(e);
+    }
+
+    #[test]
+    fn the_names_follow_each_project() {
+        let mut s = State::blank(Default::default());
+        s.project.name = "River".into();
+        let mut b = State::blank(Default::default());
+        b.project.name = "Forest".into();
+        b.project.unsaved = true;
+        let others = vec![Some((b, engine::Engine::new(64, 64))), None];
+        s.tabs.at = 1;
+        tab_names(&mut s, &others);
+        let n: Vec<_> = s
+            .tabs
+            .names
+            .iter()
+            .map(|t| (t.name.as_str(), t.unsaved))
+            .collect();
+        assert_eq!(n, [("Forest", true), ("River", false)]);
     }
 }

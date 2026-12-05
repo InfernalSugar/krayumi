@@ -2854,3 +2854,11 @@ mod tests;
 
 #[cfg(test)]
 mod layer_tests;
+
+/// This engine's project shows again after another's did (tabs): the GPU's copies and the
+/// picture are made again from scratch at the next frame.
+pub fn shown_again(e: &mut Engine) {
+    e.frames.gpu = Default::default();
+    e.frames.full = true;
+    e.painter.flush();
+}

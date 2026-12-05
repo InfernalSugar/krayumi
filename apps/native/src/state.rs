@@ -304,6 +304,8 @@ pub struct State {
     pub nav_moves: u32,
     /// View › New view: the canvas split in two, the other side's view (`views_ui`)
     pub split: Option<crate::shell::views_ui::Split>,
+    /// the projects open in tabs (`tabs_ui`; the window's loop keeps the others)
+    pub tabs: crate::shell::tabs_ui::TabsUi,
     /// guide sets kept with the project (`engine::guide_sets`)
     pub guide_sets: Vec<crate::shell::engine::guide_sets::GuideSet>,
     /// selections kept with the project (`engine::saved_sel`)
@@ -576,6 +578,7 @@ impl State {
             nav_grab: None,
             nav_moves: 0,
             split: None,
+            tabs: Default::default(),
             actions_rec: None,
             actions_ui: false,
             motion_ease: "inout".into(),
