@@ -203,6 +203,14 @@ impl View {
         self.pin(card, d, c);
     }
 
+    /// Moves the view so document point `d` shows at the card's centre (the zoom, turn and
+    /// flip kept): the navigator's click and drag.
+    pub fn centre_on(&mut self, card: Rect, d: (f32, f32)) {
+        self.glide = None;
+        self.pin(card, d, centre(card));
+        self.fitted = false;
+    }
+
     /// Moves the view by (dx, dy) logical pixels.
     pub fn pan_by(&mut self, dx: f32, dy: f32) {
         self.pan.0 += dx;

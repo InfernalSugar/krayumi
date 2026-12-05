@@ -297,6 +297,11 @@ pub struct State {
     /// artboards (`engine::artboards`), and their card open
     pub artboards: Vec<crate::shell::engine::artboards::Artboard>,
     pub artboards_ui: bool,
+    /// the navigator's picture held: the grab's offset from the view's centre (document
+    /// pixels; zero when it was pressed outside the view's box: the view jumps there)
+    pub nav_grab: Option<(f32, f32)>,
+    /// how many times the navigator moved the view (practice checks it)
+    pub nav_moves: u32,
     /// guide sets kept with the project (`engine::guide_sets`)
     pub guide_sets: Vec<crate::shell::engine::guide_sets::GuideSet>,
     /// selections kept with the project (`engine::saved_sel`)
@@ -566,6 +571,8 @@ impl State {
             practice_ui: false,
             practice_was: false,
             artboards_ui: false,
+            nav_grab: None,
+            nav_moves: 0,
             actions_rec: None,
             actions_ui: false,
             motion_ease: "inout".into(),

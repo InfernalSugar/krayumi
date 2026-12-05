@@ -228,6 +228,8 @@ pub struct Settings {
     pub practice_done: Vec<String>,
     /// rulers along the canvas, in `units` ("px", "in", "cm"; `ppi` pixels an inch)
     pub rulers: bool,
+    /// View › Navigator: the overview card over the canvas's corner
+    pub navigator: bool,
     pub units: String,
     pub ppi: f32,
     /// look for new versions on the website (the current app's `checkUpdates`)
@@ -403,6 +405,7 @@ impl Default for Settings {
             tour_offered: false,
             practice_done: Vec::new(),
             rulers: false,
+            navigator: false,
             units: "px".into(),
             ppi: 300.0,
             check_updates: true,

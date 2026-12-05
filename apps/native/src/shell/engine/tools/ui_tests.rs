@@ -2366,6 +2366,14 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         Wait::Guide => crate::shell::guide::toggle(s),
         Wait::HelpOpen => s.help.open = true,
         Wait::Adjust => s.adjust = Some(Default::default()),
+        Wait::Navigator => {
+            s.settings.navigator = true;
+            let card = krayumi_ui::ui::Rect::new(0.0, 0.0, 1200.0, 800.0);
+            let inner = card.inset(12.0);
+            s.view.set_zoom(inner, 4.0);
+            let (_, pic) = crate::shell::navigator_ui::place(card, s);
+            crate::shell::navigator_ui::drag_to(s, inner, pic, (pic.x + 4.0, pic.y + 4.0), true);
+        }
     }
 }
 
