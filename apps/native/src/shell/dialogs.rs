@@ -590,10 +590,19 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     kit::setting(
         f,
         "Reduce motion",
-        "Help's previews show a still picture until you play them",
+        "No sliding or easing; Help's previews stay still until played",
         ROW,
         |f, r| {
             kit::switch(f, "settings/reduce-motion", r, &mut st.reduce_motion);
+        },
+    );
+    kit::setting(
+        f,
+        "High contrast",
+        "Stronger text and lines, pure white or black cards",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/high-contrast", r, &mut st.high_contrast);
         },
     );
     kit::setting(
@@ -2402,6 +2411,25 @@ fn canvas_window(f: &mut Frame, win: Rect, s: &mut State) {
                     );
                     let res = f.interact(id(&format!("canvas/anchor/{i}")), b);
                     let on = c.anchor == i;
+                    const PLACES: [&str; 9] = [
+                        "top left",
+                        "top",
+                        "top right",
+                        "left",
+                        "middle",
+                        "right",
+                        "bottom left",
+                        "bottom",
+                        "bottom right",
+                    ];
+                    f.describe(
+                        &format!("canvas/anchor/{i}"),
+                        krayumi_ui::a11y::Role::Tab,
+                        &format!("Keep the drawing at the {}", PLACES[i.min(8)]),
+                    );
+                    if let Some(n) = f.node(id(&format!("canvas/anchor/{i}"))) {
+                        n.selected = Some(on);
+                    }
                     f.put(
                         Quad::rect(
                             b.x,

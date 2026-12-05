@@ -194,7 +194,16 @@ pub fn colour_chips(
                     if on { t.ink } else { alpha(t.ink, 0.25) },
                 ),
         );
-        if f.interact(id(&format!("{name}/{i}")), b).clicked && !on {
+        let clicked = f.interact(id(&format!("{name}/{i}")), b).clicked;
+        f.describe(
+            &format!("{name}/{i}"),
+            krayumi_ui::a11y::Role::Tab,
+            &format!("Colour {c}"),
+        );
+        if let Some(n) = f.node(id(&format!("{name}/{i}"))) {
+            n.selected = Some(on);
+        }
+        if clicked && !on {
             *value = c.to_lowercase();
             changed = true;
         }
@@ -288,6 +297,11 @@ pub fn modal(
         f.put_text(&l, row.x, row.y + (row.h - l.height) / 2.0);
         let x = Rect::new(row.right() - 36.0, row.y, 36.0, 36.0);
         let res = f.interact(id(&format!("{name}/close")), x);
+        f.describe(
+            &format!("{name}/close"),
+            krayumi_ui::a11y::Role::Button,
+            "Close",
+        );
         if res.hovered {
             f.put(Quad::rect(x.x, x.y, x.w, x.h, t.line).radius(18.0));
         }

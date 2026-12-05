@@ -1058,6 +1058,22 @@ fn swatch_round(f: &mut Frame, r: Rect, i: usize, s: &mut State) {
     let t = f.theme();
     hit!(s, r, "swatch/{i}");
     let res = f.interact(id(&format!("panel/swatch/{i}")), r);
+    let hex = s
+        .palette
+        .get(i)
+        .map(|(n, c)| {
+            if n.is_empty() {
+                hex_name(*c)
+            } else {
+                n.clone()
+            }
+        })
+        .unwrap_or_default();
+    f.describe(
+        &format!("panel/swatch/{i}"),
+        krayumi_ui::a11y::Role::ListItem,
+        &format!("Palette colour {} {hex}", i + 1),
+    );
     context_menu(f, s, COLOUR_MENU, r, i, res.context);
     if res.clicked {
         pick_colour(s, i);

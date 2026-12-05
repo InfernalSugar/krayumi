@@ -367,6 +367,10 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         let (name, key, path) = tool_info(tool);
         let wid = id(&format!("tools/{name}"));
         let res = f.interact(wid, b);
+        f.describe(&format!("tools/{name}"), krayumi_ui::a11y::Role::Tab, name);
+        if let Some(n) = f.node(wid) {
+            n.selected = Some(s.tool == tool);
+        }
         if res.clicked {
             s.tool = tool;
         }
@@ -410,6 +414,11 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         f.context_area(RAIL_MENU, Rect::new(r.x, y, r.w, (sw.y - y).max(0.0)));
     }
     let res = f.interact(id("tools/swatch"), sw);
+    f.describe(
+        "tools/swatch",
+        krayumi_ui::a11y::Role::Button,
+        &format!("Colour {}: pick another", s.colour_name),
+    );
     if res.hovered && f.pointer().pressed {
         s.tools.open_at_press = f.is_open(POPUP);
     }

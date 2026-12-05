@@ -87,6 +87,8 @@ pub enum Wait {
     Hosed,
     /// oil painted on a thick-paint layer
     Oiled,
+    /// high contrast on, and the keyboard used (Tab)
+    Contrast,
     /// a layer with a screentone, painted on
     Toned,
     /// a pose guide placed, and drawn on
@@ -931,6 +933,14 @@ fn practice_boards() -> Vec<Step> {
 fn practice_around() -> Vec<Step> {
     vec![
         task(
+            "Keyboard and contrast",
+            "Turn on High contrast (File › Settings… › General), then press Tab a few times to move round the window.",
+            Wait::Contrast,
+            "settings.accessibility",
+            "File › Settings… › General › High contrast. Then Tab, and Enter to press.",
+        )
+        .in_ws(Workspace::Draw),
+        task(
             "The navigator",
             "Open the Navigator and move the view by dragging its box (zoom in first).",
             Wait::Navigator,
@@ -1130,6 +1140,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::GamutPicked => s.gamut.is_some() && s.gamut_picks > was.gamut_picks,
         Wait::Hosed => s.hose.is_some() && s.tooling.history_done > was.drawn,
         Wait::Oiled => !s.thick.is_empty() && s.tooling.history_done > was.drawn,
+        Wait::Contrast => s.settings.high_contrast && s.keyboard_used,
         Wait::Toned => s.layers.iter().any(|l| l.toned) && s.tooling.history_done > was.drawn,
         Wait::Posed => !s.mannequin.guides.is_empty() && s.tooling.history_done > was.drawn + 1,
         Wait::PixelArt => s.pixel.on && s.tooling.history_done > was.drawn,

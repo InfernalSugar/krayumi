@@ -4,6 +4,7 @@
 //!   krayumi --help | --version               this text, or the version (no window)
 //!   krayumi path.ppstudio                    …with that project open
 //!   krayumi --render animate --out a.png     a workspace drawn off-screen, as PNG
+//!                                              (--high-contrast: in high contrast)
 //!               [--size 1440x900] [--scale 1]    (no window anywhere: for checks); or the
 //!                                                app's own windows: home (the start page),
 //!                                                new, settings, about, licences
@@ -36,7 +37,7 @@ const WITH_VALUE: &[&str] = &[
     "--join",
     "--name",
 ];
-const ON_THEIR_OWN: &[&str] = &["--host", "--start-page"];
+const ON_THEIR_OWN: &[&str] = &["--host", "--start-page", "--high-contrast"];
 
 /// What's wrong with the command line, if anything: an option the app doesn't know, one
 /// missing its value, or an argument that isn't a project. (Anything unknown stops here,
@@ -153,6 +154,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .unwrap_or((1440, 900));
         let scale = val("--scale").and_then(|v| v.parse().ok()).unwrap_or(1.0);
         let out = val("--out").unwrap_or_else(|| format!("{ws}.png"));
+        if a.iter().any(|x| x == "--high-contrast") {
+            s.settings.high_contrast = true;
+        }
         return shell::render_png(&mut s, w, h, scale, &out);
     }
     let workspace = match val("--workspace") {

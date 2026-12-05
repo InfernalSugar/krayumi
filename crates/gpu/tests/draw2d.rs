@@ -1,6 +1,7 @@
 //! The interface renderer on the GPU: shapes, borders, shadows and atlas pictures land where
 //! and how they should. Skips without Vulkan. `PP_SAVE` = a folder to save the picture in.
 
+use krayumi_gpu::Atlas as _;
 use krayumi_gpu::{Error, FrameImage, Gpu, Quad, Renderer2d};
 
 const PAPER: [f32; 4] = [246.0 / 255.0, 244.0 / 255.0, 239.0 / 255.0, 1.0];

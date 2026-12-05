@@ -15,8 +15,9 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::time::{Duration, Instant};
 
-use krayumi_gpu::{Quad, Renderer2d};
+use krayumi_gpu::{Atlas, Quad};
 
+use crate::a11y::{Node, Request, Role};
 use crate::text::{Laid, Style, Text};
 use crate::theme::{Theme, alpha, hex};
 
@@ -238,6 +239,8 @@ pub struct Ui {
     glides: HashMap<Id, Instant>,
     /// scrolls glide (off: they jump at once, as checks want)
     pub smooth_scroll: bool,
+    /// reduce motion (Settings): eased values jump to where they're going
+    pub reduce_motion: bool,
     open: Option<Open>,
     /// where overlays were in the last pass: the pointer is theirs there
     blocking: Vec<Rect>,
@@ -258,6 +261,19 @@ pub struct Ui {
     /// `spills`)
     pub spill_check: bool,
     pub spills: Vec<String>,
+    /// the accessibility tree: last pass's nodes, and this pass's so far; the text drawn
+    /// this pass, where (to name widgets that have no name of their own)
+    nodes: Vec<Node>,
+    nodes_now: Vec<Node>,
+    texts_now: Vec<(Rect, String)>,
+    /// the keyboard's focus (Tab), and whether its ring shows (it hides on a click)
+    kb: Option<Id>,
+    kb_shown: bool,
+    /// asked of a node for this pass: pressed (Enter, Space, a screen reader's click), a
+    /// slider stepped or set
+    activate: Option<Id>,
+    nudge: Option<(Id, f32)>,
+    set_to: Option<(Id, f32)>,
 }
 
 impl Default for Ui {
@@ -310,6 +326,7 @@ impl Ui {
             eased: HashMap::new(),
             glides: HashMap::new(),
             smooth_scroll: true,
+            reduce_motion: false,
             open: None,
             blocking: Vec::new(),
             hover: None,
@@ -323,7 +340,119 @@ impl Ui {
             tooltips: true,
             spill_check: false,
             spills: Vec::new(),
+            nodes: Vec::new(),
+            nodes_now: Vec::new(),
+            texts_now: Vec::new(),
+            kb: None,
+            kb_shown: false,
+            activate: None,
+            nudge: None,
+            set_to: None,
         }
+    }
+
+    /// The accessibility tree as the last pass drew it, in order.
+    pub fn nodes(&self) -> &[Node] {
+        &self.nodes
+    }
+
+    /// The node the keyboard is on, if any.
+    pub fn keyboard_focus(&self) -> Option<Id> {
+        self.kb
+    }
+
+    /// Whether the keyboard's ring shows (it's being used: Tab was pressed).
+    pub fn keyboard_shown(&self) -> bool {
+        self.kb_shown
+    }
+
+    /// Something asked of a node (by a screen reader, or the keyboard): done in the next
+    /// pass.
+    pub fn request(&mut self, node: Id, r: Request) {
+        self.last_input = Instant::now();
+        match r {
+            Request::Click => self.activate = Some(node),
+            Request::Focus => {
+                self.kb = Some(node);
+                self.kb_shown = true;
+            }
+            Request::Increment | Request::Decrement => {
+                let d = if r == Request::Increment { 1.0 } else { -1.0 };
+                let was = self.nudge.filter(|x| x.0 == node).map_or(0.0, |x| x.1);
+                self.nudge = Some((node, was + d));
+            }
+            Request::SetValue(v) => self.set_to = Some((node, v)),
+        }
+    }
+
+    /// Tab, Shift+Tab, Enter, Space and the arrows on the keyboard's node, before a pass.
+    fn keyboard(&mut self) {
+        let order = crate::a11y::tab_order(&self.nodes);
+        let typing = self.focus.is_some();
+        let role = |ui: &Ui, n: Option<Id>| {
+            n.and_then(|n| ui.nodes.iter().find(|x| x.id == n))
+                .map(|x| x.role)
+        };
+        let keys = std::mem::take(&mut self.keys);
+        let mut kept = Vec::with_capacity(keys.len());
+        for k in keys {
+            let tab = !k.ctrl && !k.alt && (k.name == "Tab" || k.name == "ISO_Left_Tab");
+            if tab {
+                let back = k.shift || k.name == "ISO_Left_Tab";
+                self.kb = crate::a11y::step(&order, self.kb, back);
+                self.kb_shown = true;
+                // a text field reached takes the typing; leaving one gives it up
+                if role(self, self.kb) == Some(Role::TextInput) {
+                    self.focus = self.kb;
+                    self.editing.caret = usize::MAX;
+                } else if typing {
+                    self.focus = None;
+                }
+                continue;
+            }
+            let on = self.kb.filter(|_| self.kb_shown && !typing);
+            match (on, k.name.as_str()) {
+                (Some(n), "Return" | "KP_Enter" | "space") if !k.ctrl && !k.alt => {
+                    self.activate = Some(n);
+                    continue;
+                }
+                (Some(n), "Left" | "Right" | "Up" | "Down") if !k.ctrl && !k.alt => {
+                    let up = matches!(k.name.as_str(), "Right" | "Up");
+                    match role(self, Some(n)) {
+                        Some(Role::Slider) => {
+                            let d = if up { 1.0 } else { -1.0 };
+                            self.nudge =
+                                Some((n, d + self.nudge.filter(|x| x.0 == n).map_or(0.0, |x| x.1)));
+                            continue;
+                        }
+                        // the next tab of the same set: the nodes beside it that are tabs
+                        Some(Role::Tab) => {
+                            let i = self.nodes.iter().position(|x| x.id == n);
+                            let next = i.and_then(|i| {
+                                let j = if up {
+                                    i.checked_add(1)
+                                } else {
+                                    i.checked_sub(1)
+                                }?;
+                                self.nodes
+                                    .get(j)
+                                    .filter(|x| x.role == Role::Tab)
+                                    .map(|x| x.id)
+                            });
+                            if let Some(m) = next {
+                                self.kb = Some(m);
+                                self.activate = Some(m);
+                            }
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+            kept.push(k);
+        }
+        self.keys = kept;
     }
 
     /// Input that went elsewhere (a stroke on the canvas): the person is busy, so slow work
@@ -346,6 +475,8 @@ impl Ui {
         self.last_input = Instant::now();
         if down && !self.pointer.down {
             self.pointer.pressed = true;
+            // (the mouse is used: the keyboard's ring goes)
+            self.kb_shown = false;
         }
         if !down && self.pointer.down {
             self.pointer.released = true;
@@ -401,7 +532,7 @@ impl Ui {
     /// frame, whoever drives the passes.
     pub fn pass(
         &mut self,
-        r: &mut Renderer2d,
+        r: &mut dyn Atlas,
         w: f32,
         h: f32,
         mut build: impl FnMut(&mut Frame),
@@ -418,7 +549,7 @@ impl Ui {
 
     fn pass_once(
         &mut self,
-        r: &mut Renderer2d,
+        r: &mut dyn Atlas,
         w: f32,
         h: f32,
         build: &mut impl FnMut(&mut Frame),
@@ -444,6 +575,9 @@ impl Ui {
             self.shown.clear();
         }
         self.text.new_pass();
+        self.keyboard();
+        self.nodes_now.clear();
+        self.texts_now.clear();
         self.now = Instant::now();
         self.next_at = None;
         // (a submenu shows only while its menu draws it, this pass)
@@ -478,6 +612,7 @@ impl Ui {
             hovered_any: None,
         };
         build(&mut f);
+        f.focus_ring();
         let Frame {
             mut quads,
             overlay,
@@ -486,6 +621,18 @@ impl Ui {
             ..
         } = f;
         self.rects = std::mem::take(&mut self.rects_now);
+        crate::a11y::name_from_texts(&mut self.nodes_now, &self.texts_now);
+        self.nodes = std::mem::take(&mut self.nodes_now);
+        // (what was asked of a node is done, or its node is gone)
+        self.activate = None;
+        self.nudge = None;
+        self.set_to = None;
+        if self
+            .kb
+            .is_some_and(|k| !self.nodes.iter().any(|n| n.id == k))
+        {
+            self.kb = None;
+        }
         if self.spill_check {
             let sc = self.scale;
             for q in &overlay {
@@ -564,7 +711,7 @@ type Picture = (u64, u32, u32, Option<[f32; 4]>);
 /// One pass: widgets are placed and drawn into it.
 pub struct Frame<'a> {
     ui: &'a mut Ui,
-    r: &'a mut Renderer2d,
+    r: &'a mut dyn Atlas,
     quads: Vec<Quad>,
     overlay: Vec<Quad>,
     blocking: Vec<Rect>,
@@ -738,11 +885,17 @@ impl Frame<'_> {
             width: laid.width / s,
             height: laid.height / s,
             quads: laid.quads,
+            text: text.to_string(),
         }
     }
 
     /// Draw laid-out text with its top-left at (x, y), logical pixels.
     pub fn put_text(&mut self, laid: &Laid, x: f32, y: f32) {
+        if !laid.text.is_empty() {
+            self.ui
+                .texts_now
+                .push((Rect::new(x, y, laid.width, laid.height), laid.text.clone()));
+        }
         let s = self.s();
         let (dx, dy) = ((x * s).round(), (y * s).round());
         let qs = laid.quads.iter().map(|q| q.moved(dx, dy));
@@ -878,6 +1031,15 @@ impl Frame<'_> {
     /// Hover, press, click and right-click on `rect` for the widget `id` (custom widgets).
     pub fn interact(&mut self, id: Id, rect: Rect) -> Response {
         self.ui.rects_now.insert(id, rect);
+        self.ui.nodes_now.push(Node::new(id, Role::Generic, rect));
+        // pressed from the keyboard or by a screen reader
+        if self.ui.activate == Some(id) {
+            self.ui.activate = None;
+            return Response {
+                clicked: true,
+                ..Response::default()
+            };
+        }
         let p = self.ui.pointer;
         let over = p.inside && rect.contains(p.x, p.y) && self.pointer_free();
         if over && p.pressed {
@@ -896,6 +1058,82 @@ impl Frame<'_> {
         }
     }
 
+    /// This pass's node for `id` (the last made), to say what it is.
+    pub fn node(&mut self, id: Id) -> Option<&mut Node> {
+        self.ui.nodes_now.iter_mut().rev().find(|n| n.id == id)
+    }
+
+    /// Names the widgets drawn so far this pass that have no name yet, from `named` (by
+    /// id): a table of the app's icon-only widgets.
+    pub fn name_nodes(&mut self, named: impl Fn(Id) -> Option<(Role, String)>) {
+        for n in self.ui.nodes_now.iter_mut().filter(|n| n.name.is_empty()) {
+            if let Some((role, name)) = named(n.id) {
+                n.name = name;
+                if n.role == Role::Generic {
+                    n.role = role;
+                    n.focusable = role.interactive();
+                }
+            }
+        }
+    }
+
+    /// Whether the keyboard's ring shows (Tab is being used to move round).
+    pub fn keyboard_shown(&self) -> bool {
+        self.ui.kb_shown
+    }
+
+    /// Says what the widget `name` drawn this pass is, for assistive technology: its role
+    /// and name (a name shown nowhere, as an icon's).
+    pub fn describe(&mut self, name: &str, role: Role, label: &str) {
+        if let Some(n) = self.node(id(name)) {
+            n.role = role;
+            n.focusable = role.interactive();
+            if !label.is_empty() {
+                n.name = label.to_string();
+            }
+        }
+    }
+
+    /// A node for something drawn that isn't clicked (a heading, a picture), for
+    /// assistive technology.
+    pub fn describe_area(&mut self, name: &str, role: Role, label: &str, rect: Rect) {
+        let mut n = Node::new(id(name), role, rect);
+        n.name = label.to_string();
+        self.ui.nodes_now.push(n);
+    }
+
+    /// The keyboard's ring round its node, while the keyboard is used.
+    fn focus_ring(&mut self) {
+        let Some(k) = self.ui.kb.filter(|_| self.ui.kb_shown) else {
+            return;
+        };
+        let Some(r) = self
+            .ui
+            .nodes_now
+            .iter()
+            .rev()
+            .find(|n| n.id == k)
+            .map(|n| n.rect)
+        else {
+            return;
+        };
+        let t = self.ui.theme;
+        let was = self.in_overlay;
+        self.in_overlay = true;
+        self.put(
+            Quad::rect(
+                r.x - 3.0,
+                r.y - 3.0,
+                r.w + 6.0,
+                r.h + 6.0,
+                alpha(t.coral, 0.0),
+            )
+            .radius(10.0)
+            .border(2.5, t.focus),
+        );
+        self.in_overlay = was;
+    }
+
     // ---- widgets ----
 
     pub fn label(&mut self, text: &str) {
@@ -910,6 +1148,7 @@ impl Frame<'_> {
         let laid = self.lay_out(text, &Style::display(t.heading, t.ink), None);
         let r = self.alloc(laid.width, laid.height);
         self.put_text(&laid, r.x, r.y);
+        self.describe_area(&format!("heading/{text}"), Role::Heading, text, r);
     }
 
     pub fn button(&mut self, name: &str, text: &str, kind: Kind) -> Response {
@@ -922,6 +1161,7 @@ impl Frame<'_> {
         let laid = self.lay_out(text, &Style::body(t.text, fg).weight(600), None);
         let rect = self.alloc(laid.width + 2.0 * 18.0, t.control_height);
         let res = self.interact(id(name), rect);
+        self.describe(name, Role::Button, text);
         let base = match kind {
             Kind::Primary => t.coral,
             Kind::Secondary => t.line,
@@ -1075,7 +1315,7 @@ impl Frame<'_> {
         // (at rest until now: it starts moving now, not from the last pass, which may have
         // been long ago, and it would have jumped to the end at once)
         let t = if v == was { now } else { t };
-        let step = if secs <= 0.0 {
+        let step = if secs <= 0.0 || self.ui.reduce_motion {
             1.0
         } else {
             now.saturating_duration_since(t).as_secs_f32() / secs
@@ -1153,6 +1393,10 @@ impl Frame<'_> {
         let size = 34.0;
         let rect = self.alloc(size, size);
         let res = self.interact(id(name), rect);
+        self.describe(name, Role::Button, label);
+        if let Some(n) = self.node(id(name)) {
+            n.selected = Some(on);
+        }
         let (bg, fg) = match (dark, on) {
             (true, true) => (t.on_dark, t.ink),
             (true, false) => (
@@ -1233,6 +1477,10 @@ impl Frame<'_> {
             *on = !*on;
             res.changed = true;
         }
+        self.describe(name, Role::Switch, text);
+        if let Some(n) = self.node(id(name)) {
+            n.toggled = Some(*on);
+        }
         let track = if *on { t.coral } else { t.line };
         let ty = rect.y + (rect.h - th) / 2.0;
         self.put(Quad::rect(rect.x, ty, tw, th, track).radius(th / 2.0));
@@ -1255,7 +1503,25 @@ impl Frame<'_> {
     pub fn slider(&mut self, name: &str, value: &mut f32, min: f32, max: f32, w: f32) -> Response {
         let t = self.ui.theme;
         let rect = self.alloc(w, 28.0);
-        let mut res = self.interact(id(name), rect);
+        let me = id(name);
+        let mut res = self.interact(me, rect);
+        // a step from the keyboard or a screen reader (a twentieth), or a value it set
+        let stepped = match (self.ui.nudge, self.ui.set_to) {
+            (Some((n, d)), _) if n == me => Some(*value + d * (max - min) / 20.0),
+            (_, Some((n, v))) if n == me => Some(v),
+            _ => None,
+        };
+        if let Some(v) = stepped {
+            let v = v.clamp(min.min(max), max.max(min));
+            if v != *value {
+                *value = v;
+                res.changed = true;
+            }
+        }
+        self.describe(name, Role::Slider, "");
+        if let Some(n) = self.node(me) {
+            n.range = Some([*value, min, max]);
+        }
         if res.held {
             let u = ((self.ui.pointer.x - rect.x) / rect.w).clamp(0.0, 1.0);
             let v = min + u * (max - min);
@@ -1322,7 +1588,12 @@ impl Frame<'_> {
         let mut x = rect.x + 4.0;
         for (i, (l, w)) in laid.iter().zip(&widths).enumerate() {
             let tab = Rect::new(x, rect.y + 4.0, *w, rect.h - 8.0);
-            let r = self.interact(id(&format!("{name}/{i}")), tab);
+            let tab_name = format!("{name}/{i}");
+            let r = self.interact(id(&tab_name), tab);
+            self.describe(&tab_name, Role::Tab, items[i]);
+            if let Some(n) = self.node(id(&tab_name)) {
+                n.selected = Some(*picked == i || (r.clicked && *picked != i));
+            }
             res.hovered |= r.hovered;
             if r.clicked && *picked != i {
                 *picked = i;
@@ -1383,6 +1654,11 @@ impl Frame<'_> {
         let me = id(name);
         let rect = self.alloc(w, t.control_height);
         let mut res = self.interact(me, rect);
+        if let Some(n) = self.node(me) {
+            n.role = Role::TextInput;
+            n.name = placeholder.to_string();
+            n.value = Some(value.clone());
+        }
         let p = self.ui.pointer;
         if res.clicked || (res.hovered && p.pressed) {
             if self.ui.focus != Some(me) {
@@ -1536,6 +1812,15 @@ impl Frame<'_> {
         let me = id(name);
         let rect = self.alloc(w, h);
         let mut res = self.interact(me, rect);
+        if let Some(n) = self.node(me) {
+            n.role = Role::TextInput;
+            n.value = Some(value.clone());
+        }
+        if let Some(n) = self.node(me) {
+            n.role = Role::TextInput;
+            n.name = placeholder.to_string();
+            n.value = Some(value.clone());
+        }
         let p = self.ui.pointer;
         if res.clicked || (res.hovered && p.pressed) {
             if self.ui.focus != Some(me) {
@@ -2033,6 +2318,7 @@ impl Frame<'_> {
                         .rects_now
                         .insert(id(&format!("{name}/text/{text}")), row);
                     let r = self.interact(id(&format!("{name}/item/{i}")), row);
+                    self.describe(&format!("{name}/item/{i}"), Role::MenuItem, text);
                     if r.hovered {
                         self.put(Quad::rect(row.x, row.y, row.w, row.h, hex(0x2E2E36)).radius(9.0));
                     }
@@ -2056,6 +2342,7 @@ impl Frame<'_> {
                         .rects_now
                         .insert(id(&format!("{name}/text/{text}")), row);
                     let r = self.interact(id(&format!("{name}/item/{i}")), row);
+                    self.describe(&format!("{name}/item/{i}"), Role::MenuItem, text);
                     if r.hovered || r.clicked {
                         sub_open = i as f32;
                     }
@@ -2144,6 +2431,9 @@ impl Frame<'_> {
                     32.0,
                 );
                 let res = self.interact(id(&format!("{name}/sub/{i}/{k}")), r);
+                if let Some(n) = self.node(id(&format!("{name}/sub/{i}/{k}"))) {
+                    n.role = Role::MenuItem;
+                }
                 if res.hovered {
                     self.put(Quad::rect(r.x, r.y, r.w, r.h, hex(0x2E2E36)).radius(9.0));
                 }

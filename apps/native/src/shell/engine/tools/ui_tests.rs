@@ -2446,6 +2446,10 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
                 .push((1, crate::shell::engine::mannequin::Spec::default()));
             s.tooling.history_done += 2;
         }
+        Wait::Contrast => {
+            s.settings.high_contrast = true;
+            s.keyboard_used = true;
+        }
         Wait::Oiled => {
             s.thick.push(crate::shell::engine::impasto::Thick {
                 colour: 1,

@@ -1296,6 +1296,11 @@ fn pics(
                 }
                 let res = f.interact(id(&format!("{name}/{k}")), cr);
                 let item = if k == 0 { None } else { list.get(k - 1) };
+                f.describe(
+                    &format!("{name}/{k}"),
+                    krayumi_ui::a11y::Role::ListItem,
+                    item.map_or(none, |(_, n)| n.as_str()),
+                );
                 let on = match item {
                     Some((pid, _)) => chosen == Some(pid.as_str()),
                     None => k == 0 && chosen.is_none(),
