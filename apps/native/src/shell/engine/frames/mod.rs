@@ -308,6 +308,9 @@ pub struct Frames {
     /// those being made
     pub held: HashMap<cuts::Source, Arc<cuts::HeldPic>>,
     held_making: Option<held::Making>,
+    /// the second view's own frame being made, and what it was made from
+    split_making: Option<held::Making>,
+    split_key: Option<(usize, usize, u32, u64)>,
 }
 
 /// Drawings decoded ahead (on another thread).
@@ -2854,6 +2857,48 @@ mod tests;
 
 #[cfg(test)]
 mod layer_tests;
+
+/// The second view's own frame (View › New view, Keep this frame): made off the window's
+/// thread once the pen rests, and again when the drawing changed.
+pub fn split_frame_tick(e: &mut Engine, s: &mut State) {
+    let Some(fr) = s.split.as_ref().and_then(|sp| sp.other_frame) else {
+        e.frames.split_making = None;
+        e.frames.split_key = None;
+        return;
+    };
+    if let Some(m) = &e.frames.split_making {
+        match m.rx.try_recv() {
+            Ok((src, pic)) => {
+                if let Some(sp) = s.split.as_mut() {
+                    sp.pic = Some((src.2, pic));
+                }
+                e.frames.split_making = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(_) => e.frames.split_making = None,
+        }
+    }
+    if fr == s.frame || s.playing || !gpu::pen_quiet(e) {
+        return;
+    }
+    let key = (s.cuts.scene, s.cuts.cut, fr, e.painter.edits());
+    if e.frames.split_key != Some(key) {
+        e.frames.split_key = Some(key);
+        e.frames.split_making = held::start(e, s, vec![(s.cuts.scene, s.cuts.cut, fr)]);
+    }
+}
+
+/// A layer holding `rgba` (this canvas's size) put in this project, above the active one:
+/// a layer from another tab. Returns its id (0: it couldn't).
+pub fn take_layer(e: &mut Engine, s: &mut State, name: &str, rgba: &[u8]) -> u32 {
+    let id = e.painter.add_image_layer(name, rgba);
+    if id != 0 {
+        crate::shell::engine::tools::colour::activate(e, s, id);
+        adopt(e, s, id);
+        s.project.unsaved = true;
+    }
+    id
+}
 
 /// This engine's project shows again after another's did (tabs): the GPU's copies and the
 /// picture are made again from scratch at the next frame.

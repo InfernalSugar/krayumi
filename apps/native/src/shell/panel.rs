@@ -1349,6 +1349,11 @@ pub struct LayerDrag {
     moving: bool,
 }
 
+/// Whether a layer is being dragged in the list now.
+pub fn dragging_layer(s: &State) -> bool {
+    s.panel.drag.is_some_and(|d| d.moving)
+}
+
 /// A blend mode's name as menus show it (Photoshop's names).
 fn blend_name(b: brush::Blend) -> &'static str {
     b.label()
@@ -1738,13 +1743,18 @@ fn layers(f: &mut Frame, body: Rect, s: &mut State) {
         .sum::<f32>()
         - gap;
     let p = f.pointer();
-    // a drag that ended: the layer goes where it was let go
+    // a drag that ended: the layer goes where it was let go (on another tab: a copy goes
+    // to that project instead)
     if let Some(d) = s.panel.drag
         && !p.down
     {
         s.panel.drag = None;
         s.panel.drag_ended = d.moving;
-        if d.moving
+        let to_tab = crate::shell::tabs_ui::drop_target(s, p.x, p.y).filter(|_| d.moving);
+        if let Some(t) = to_tab {
+            s.tabs.send = Some((d.layer, t));
+            s.panel.drop_slot = None;
+        } else if d.moving
             && let Some(slot) = s.panel.drop_slot.take()
             && let Some(from) = s.sheet.tracks.iter().position(|t| t.layer == d.layer)
         {

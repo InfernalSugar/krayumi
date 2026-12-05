@@ -50,6 +50,38 @@ pub struct TabsUi {
     pub confirm: Option<usize>,
     /// a line the strip shows for a while (Quit with other tabs unsaved…)
     pub note: Option<String>,
+    /// where each tab was drawn (a layer dragged there goes to its project)
+    pub rects: Vec<Rect>,
+    /// a layer (its painter id) let go on another tab: a copy goes to that project
+    pub send: Option<(u32, usize)>,
+}
+
+/// The tab under (x, y), other than this one (where a dragged layer would go).
+pub fn drop_target(s: &State, x: f32, y: f32) -> Option<usize> {
+    if s.tabs.names.len() < 2 {
+        return None;
+    }
+    s.tabs
+        .rects
+        .iter()
+        .position(|r| r.contains(x, y))
+        .filter(|&i| i != s.tabs.at)
+}
+
+/// A layer's picture (`w` × `h`, straight RGBA8) made the size of another canvas (`tw` ×
+/// `th`): kept where it is, what's past the edge cut off, the rest clear.
+pub fn fit_to(rgba: &[u8], w: u32, h: u32, tw: u32, th: u32) -> Vec<u8> {
+    if (w, h) == (tw, th) {
+        return rgba.to_vec();
+    }
+    let mut out = vec![0u8; (tw * th * 4) as usize];
+    let (cw, ch) = (w.min(tw) as usize, h.min(th) as usize);
+    for y in 0..ch {
+        let s = y * w as usize * 4;
+        let d = y * tw as usize * 4;
+        out[d..d + cw * 4].copy_from_slice(&rgba[s..s + cw * 4]);
+    }
+    out
 }
 
 impl TabsUi {
@@ -102,6 +134,10 @@ pub fn strip(f: &mut Frame, area: Rect, s: &mut State) -> Rect {
     f.name_rect("tabs/strip", bar);
     let mut x = bar.x;
     let n = s.tabs.names.len();
+    s.tabs.rects.clear();
+    // a layer dragged from the panel: the tab it's over lights up (let go: copied there)
+    let dragging = crate::shell::panel::dragging_layer(s);
+    let p = f.pointer();
     // (each tab as wide as its name, shrinking evenly when they don't fit)
     let plus_w = 36.0;
     let room = (bar.w - plus_w - 4.0 * n as f32).max(60.0);
@@ -121,6 +157,7 @@ pub fn strip(f: &mut Frame, area: Rect, s: &mut State) -> Rect {
         let w = (natural[i] * k).max(64.0);
         let r = Rect::new(x, bar.y, w, bar.h);
         x += w + 4.0;
+        s.tabs.rects.push(r);
         let current = i == s.tabs.at;
         let res = f.interact(id(&format!("tabs/tab/{i}")), r);
         let bg = if current {
@@ -131,6 +168,18 @@ pub fn strip(f: &mut Frame, area: Rect, s: &mut State) -> Rect {
             alpha(t.card, 0.0)
         };
         f.put(Quad::rect(r.x, r.y, r.w, r.h, bg).radius(14.0));
+        if dragging && !current && r.contains(p.x, p.y) {
+            f.put(
+                Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
+                    .radius(14.0)
+                    .border(2.0, t.coral),
+            );
+            f.tooltip(
+                id(&format!("tabs/tab/{i}")),
+                "Let go: a copy of the layer goes to this project",
+                r,
+            );
+        }
         let tn = s.tabs.names[i].clone();
         let text = if tn.unsaved {
             format!("{} •", tn.name)
