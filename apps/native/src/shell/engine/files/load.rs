@@ -433,6 +433,9 @@ pub fn open_bytes(
     s.board.open = open;
     // the gamut mask on the colour wheel
     s.gamut = crate::shell::gamut::from_json(m.extra.get("gamutMask"));
+    // the colour mixer pad (open as it was)
+    let open = s.mixer.open;
+    s.mixer = crate::shell::mixer_ui::from_json(m.extra.get("mixer"), open);
     // guide sets kept with the project
     s.guide_sets = crate::shell::engine::guide_sets::from_json(m.extra.get("guideSets"));
     // selections kept with the project

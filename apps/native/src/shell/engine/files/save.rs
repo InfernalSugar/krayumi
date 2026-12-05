@@ -1251,6 +1251,11 @@ pub fn project(
         Some(m) => extra.insert("gamutMask".into(), crate::shell::gamut::to_json(m)),
         None => extra.remove("gamutMask"),
     };
+    // the colour mixer pad, if it's kept with the project
+    match crate::shell::mixer_ui::to_json(&s.mixer) {
+        Some(m) => extra.insert("mixer".into(), m),
+        None => extra.remove("mixer"),
+    };
     // guide sets kept with the project
     if s.guide_sets.is_empty() {
         extra.remove("guideSets");
