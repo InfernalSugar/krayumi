@@ -737,6 +737,7 @@ impl Engine {
         let edits = self.painter.edits();
         // (undo or redo: the shape being edited isn't the last any more)
         if matches!(a, Action::Undo | Action::Redo) {
+            past::undone(self, s);
             self.shape_edit = None;
             s.tooling.shape_handles.clear();
             s.tooling.shape_now = None;

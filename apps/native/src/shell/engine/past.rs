@@ -48,8 +48,8 @@ pub struct PastView {
     pub layer: u32,
     /// why its strokes can't be changed (None: they can)
     pub why_not: Option<String>,
-    /// oldest first
-    pub rows: Vec<PastRow>,
+    /// oldest first (shared: the panel reads them every pass)
+    pub rows: std::sync::Arc<Vec<PastRow>>,
     /// strokes of this layer that became plain pixels (their steps still done)
     pub baked: usize,
     /// the stroke picked, and its pressure curve's power now (1: as drawn)
@@ -57,12 +57,13 @@ pub struct PastView {
     pub pressure: f32,
 }
 
-/// The engine's side: what the list was made for, and the stroke picked as it was before
-/// this round of changes (sliders change it from there, not from their last move).
+/// The engine's side: what the list was made for, and the stroke picked: its id and its
+/// pressures as they were when picked (the pressure curve works from those, so it can go
+/// back to as drawn; everything else is taken from the stroke as it is now).
 #[derive(Debug, Default)]
 pub struct Past {
-    key: Option<(u64, u32, u32, u32, usize)>,
-    origin: Option<LineStroke>,
+    key: Option<(u64, u32, u32, u32, usize, bool)>,
+    origin: Option<(String, Vec<f32>)>,
     /// the last change: what it was and when (the next one of the same kind joins it)
     last: Option<(String, Instant)>,
 }
@@ -75,12 +76,19 @@ pub fn publish(e: &mut Engine, s: &mut State) {
     }
     let layer = e.painter.active_layer();
     let drawing = e.painter.layer_drawing(layer);
+    let locked = e
+        .painter
+        .layers()
+        .iter()
+        .any(|l| l.id == layer && l.props.locked);
+    let baked_done = e.lines.baked.values().filter(|b| b.2).count();
     let key = (
         e.painter.edits(),
         layer,
         drawing,
         s.settings.editable_strokes,
-        e.lines.baked.len(),
+        baked_done,
+        locked,
     );
     // (a stroke picked on the canvas with Select line shows its card too)
     let canvas_pick = s
@@ -104,7 +112,7 @@ pub fn publish(e: &mut Engine, s: &mut State) {
     };
     v.why_not = why_not(e, s, layer, drawing);
     if v.why_not.is_none() {
-        v.rows = lines_tool::strokes_of(e, layer).iter().map(row).collect();
+        v.rows = std::sync::Arc::new(lines_tool::strokes_of(e, layer).iter().map(row).collect());
     }
     v.baked = baked(e, drawing);
     if v.picked
@@ -148,12 +156,11 @@ fn why_not(e: &Engine, s: &State, layer: u32, drawing: u32) -> Option<String> {
 
 /// How many strokes of `drawing` became plain pixels (their steps still done).
 fn baked(e: &Engine, drawing: u32) -> usize {
-    let done: std::collections::HashSet<u32> = e.painter.undo_notes().into_iter().collect();
     e.lines
         .baked
-        .iter()
-        .filter(|(note, (d, _))| *d == drawing && done.contains(note))
-        .map(|(_, (_, n))| n)
+        .values()
+        .filter(|(d, _, done)| *d == drawing && *done)
+        .map(|(_, n, _)| n)
         .sum()
 }
 
@@ -210,6 +217,14 @@ pub fn unit_path(pts: &[f32]) -> Vec<(f32, f32)> {
         .collect()
 }
 
+/// The pressures of a stroke's points.
+fn pressures(x: &LineStroke) -> Vec<f32> {
+    x.pts
+        .chunks(STRIDE)
+        .map(|p| p.get(2).copied().unwrap_or(1.0))
+        .collect()
+}
+
 /// Picks a stroke (None: none): its card shows, and the canvas marks it.
 fn pick(e: &mut Engine, s: &mut State, id: Option<String>) {
     e.past.last = None;
@@ -219,15 +234,31 @@ fn pick(e: &mut Engine, s: &mut State, id: Option<String>) {
         lines_tool::strokes_of(e, layer)
             .into_iter()
             .find(|x| &x.id == id)
+            .map(|x| (x.id.clone(), pressures(&x)))
     });
     s.tooling.past.pressure = 1.0;
-    s.tooling.past.picked = e.past.origin.as_ref().map(|x| x.id.clone());
+    s.tooling.past.picked = e.past.origin.as_ref().map(|x| x.0.clone());
     s.tooling.line_sel = s.tooling.past.picked.clone().map(|id| lines_tool::LineSel {
         layer,
         drawing,
         ids: vec![id],
     });
     e.past.key = None;
+}
+
+/// Undo or redo: the next slider move is a step of its own, and the pressure curve starts
+/// again from the stroke as it is now.
+pub fn undone(e: &mut Engine, s: &mut State) {
+    e.past.last = None;
+    if let Some((id, _)) = e.past.origin.clone() {
+        let layer = e.painter.active_layer();
+        e.past.origin = lines_tool::strokes_of(e, layer)
+            .into_iter()
+            .find(|x| x.id == id)
+            .map(|x| (x.id.clone(), pressures(&x)));
+        s.tooling.past.pressure = 1.0;
+        e.past.key = None;
+    }
 }
 
 /// The Strokes tab's actions (`Past: …`). Whether `name` was one.
@@ -259,15 +290,20 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
 /// A change to the picked stroke: one undo step (slider moves of one kind close together
 /// join theirs).
 fn change(e: &mut Engine, s: &mut State, what: &str, arg: &str) -> bool {
-    let Some(origin) = e.past.origin.clone() else {
+    let Some((id, mut origin)) = e.past.origin.clone() else {
         return false;
     };
     let layer = e.painter.active_layer();
-    if !lines_tool::editable(e, layer) {
+    let locked = e
+        .painter
+        .layers()
+        .iter()
+        .any(|l| l.id == layer && l.props.locked);
+    if locked || !lines_tool::editable(e, layer) {
         return false;
     }
     let list = lines_tool::strokes_of(e, layer);
-    let Some(at) = list.iter().position(|x| x.id == origin.id) else {
+    let Some(at) = list.iter().position(|x| x.id == id) else {
         return false;
     };
     let mut next = list.clone();
@@ -289,7 +325,12 @@ fn change(e: &mut Engine, s: &mut State, what: &str, arg: &str) -> bool {
             ("opacity", Some(v)) => x.opacity = v.clamp(0.01, 1.0) as f64,
             ("pressure", Some(v)) => {
                 let g = v.clamp(0.25, 4.0);
-                x.pts = with_pressure(&origin.pts, g);
+                // (its points changed shape since it was picked: from them as they are)
+                if origin.len() != x.pts.len() / STRIDE {
+                    origin = pressures(x);
+                    e.past.origin = Some((id.clone(), origin.clone()));
+                }
+                x.pts = with_pressure(&x.pts, &origin, g);
                 s.tooling.past.pressure = g;
             }
             _ => return false,
@@ -315,12 +356,13 @@ fn change(e: &mut Engine, s: &mut State, what: &str, arg: &str) -> bool {
     true
 }
 
-/// The points with each pressure raised to the power `g` (above 1: lighter, below: firmer).
-pub fn with_pressure(pts: &[f32], g: f32) -> Vec<f32> {
+/// The points with each pressure set to its `origin` raised to the power `g` (above 1:
+/// lighter, below: firmer); everything else as it is.
+pub fn with_pressure(pts: &[f32], origin: &[f32], g: f32) -> Vec<f32> {
     let mut out = pts.to_vec();
-    for p in out.chunks_mut(STRIDE) {
+    for (p, o) in out.chunks_mut(STRIDE).zip(origin) {
         if p.len() > 2 {
-            p[2] = p[2].clamp(0.0, 1.0).powf(g);
+            p[2] = o.clamp(0.0, 1.0).powf(g);
         }
     }
     out
@@ -346,10 +388,11 @@ mod tests {
     #[test]
     fn pressure_curves_keep_the_ends_and_bend_the_middle() {
         let pts = vec![0.0, 0.0, 0.25, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0];
-        let lighter = with_pressure(&pts, 2.0);
+        let o = [0.25, 1.0];
+        let lighter = with_pressure(&pts, &o, 2.0);
         assert!((lighter[2] - 0.0625).abs() < 1e-6);
         assert_eq!(lighter[8], 1.0);
-        let firmer = with_pressure(&pts, 0.5);
+        let firmer = with_pressure(&lighter, &o, 0.5);
         assert!((firmer[2] - 0.5).abs() < 1e-6);
         // (x, y and the rest untouched)
         assert_eq!(&lighter[6..8], &pts[6..8]);

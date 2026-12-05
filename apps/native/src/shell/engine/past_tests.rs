@@ -279,3 +279,85 @@ fn recolouring_a_stroke_200_strokes_back_on_a_4k_layer_is_quick() {
     e.painter.flush();
     assert!(rgba(&e) == before, "the later strokes exactly as drawn");
 }
+
+#[test]
+fn the_plain_pixels_note_stays_after_later_steps() {
+    let (mut e, mut s) = three();
+    s.tool = Tool::Fill;
+    s.colour = [0.0, 0.8, 0.0, 1.0];
+    at(&mut e, &mut s, Phase::Down, (200.0, 60.0), 0);
+    at(&mut e, &mut s, Phase::Up, (200.0, 60.0), 10);
+    e.tick(&mut s, Instant::now());
+    let n = s.tooling.past.baked;
+    assert!(n >= 1);
+    s.tool = Tool::Brush;
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    stroke(&mut e, &mut s, (20.0, 280.0), (380.0, 280.0));
+    assert_eq!(
+        s.tooling.past.baked, n,
+        "still counted after another stroke"
+    );
+}
+
+#[test]
+fn pressure_keeps_a_move_made_since_the_pick() {
+    let (mut e, mut s) = three();
+    let first = s.tooling.past.rows[0].id.clone();
+    act(&mut e, &mut s, &format!("Past: pick {first}"));
+    // moved with Select line's arrow-key nudge after it was picked
+    act(&mut e, &mut s, "Lines: nudge 0 20");
+    let l = e.painter.active_layer();
+    let y0 = lines_tool::strokes_of(&mut e, l)
+        .into_iter()
+        .find(|x| x.id == first)
+        .unwrap()
+        .pts[1];
+    act(&mut e, &mut s, "Past: pressure 2");
+    let x = lines_tool::strokes_of(&mut e, l)
+        .into_iter()
+        .find(|x| x.id == first)
+        .unwrap();
+    assert_eq!(x.pts[1], y0, "still where it was moved to");
+    assert!((x.pts[2] - 0.8f32.powf(2.0)).abs() < 0.05, "{}", x.pts[2]);
+}
+
+#[test]
+fn after_undo_a_slider_move_is_a_step_of_its_own() {
+    let (mut e, mut s) = three();
+    let first = s.tooling.past.rows[0].id.clone();
+    act(&mut e, &mut s, &format!("Past: pick {first}"));
+    let n = steps(&e);
+    act(&mut e, &mut s, "Past: size 2");
+    e.apply(&mut s, &Action::Undo);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(steps(&e), n);
+    act(&mut e, &mut s, "Past: size 3");
+    assert_eq!(steps(&e), n + 1, "not joined into the step before");
+    e.apply(&mut s, &Action::Undo);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(steps(&e), n, "the third stroke is still there");
+    assert_eq!(s.tooling.past.rows.len(), 3);
+}
+
+#[test]
+fn a_locked_layers_strokes_arent_changed() {
+    let (mut e, mut s) = three();
+    let first = s.tooling.past.rows[0].id.clone();
+    act(&mut e, &mut s, &format!("Past: pick {first}"));
+    let l = e.painter.active_layer();
+    let mut props = e
+        .painter
+        .layers()
+        .iter()
+        .find(|x| x.id == l)
+        .unwrap()
+        .props
+        .clone();
+    props.locked = true;
+    e.painter.set_layer_props(l, props, false);
+    e.tick(&mut s, Instant::now());
+    let n = steps(&e);
+    act(&mut e, &mut s, "Past: delete");
+    assert_eq!(steps(&e), n, "nothing changed");
+    assert!(s.tooling.past.why_not.is_some());
+}

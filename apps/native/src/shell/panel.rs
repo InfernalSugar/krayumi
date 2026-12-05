@@ -4492,7 +4492,7 @@ mod tests {
         h.s.tooling.past = PastView {
             layer: 1,
             why_not: None,
-            rows,
+            rows: std::sync::Arc::new(rows),
             baked: 2,
             picked: Some("s7".into()),
             pressure: 1.0,

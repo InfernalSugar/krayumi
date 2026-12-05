@@ -404,7 +404,7 @@ pub fn bake_tainted(e: &mut Engine, runs: &[i32]) {
         let note = e.lines.edited(d, Some(before), keep);
         if note != 0 && e.painter.push_note(note) {
             e.painter.join_last_edits();
-            e.lines.baked.insert(note, (d, count));
+            e.lines.baked.insert(note, (d, count, true));
         }
     }
 }

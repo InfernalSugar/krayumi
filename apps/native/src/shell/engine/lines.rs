@@ -48,8 +48,8 @@ pub struct Lines {
     /// of those, drawings other paint landed on (their strokes become plain pixels)
     pub tainted: std::collections::HashSet<u32>,
     /// strokes other paint made plain pixels, by the note of that step: (drawing, how
-    /// many), for the History panel's Strokes tab
-    pub baked: HashMap<u32, (u32, usize)>,
+    /// many, whether that step is done), for the History panel's Strokes tab
+    pub baked: HashMap<u32, (u32, usize, bool)>,
     /// drawings whose strokes were edited here (moved, deleted, restyled, erased): their
     /// whole list, as the current app's store keeps it (the others: the file's and those
     /// painted here after it)
@@ -113,6 +113,9 @@ impl Lines {
 
     /// Undo (`done` false) or redo of the step with `note`.
     pub fn set_done(&mut self, note: u32, done: bool) {
+        if let Some(b) = self.baked.get_mut(&note) {
+            b.2 = done;
+        }
         if let Some((d, before, after)) = self.edits.get(&note) {
             match if done { after } else { before } {
                 Some(l) => {

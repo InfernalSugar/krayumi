@@ -214,8 +214,14 @@ fn strokes(f: &mut Frame, body: Rect, s: &mut State) {
                 }
                 let tr = Rect::new(r.x + 6.0, r.y + 4.0, 44.0, 44.0);
                 f.put(Quad::rect(tr.x, tr.y, tr.w, tr.h, t.card).radius(6.0));
-                let px = thumbnail(row);
-                f.picture_kept(&thumb_key(row), THUMB, THUMB, &px, tr);
+                let key = thumb_key(row);
+                // (made only when it isn't kept yet)
+                let px = if f.picture_is_kept(&key, THUMB, THUMB) {
+                    Vec::new()
+                } else {
+                    thumbnail(row)
+                };
+                f.picture_kept(&key, THUMB, THUMB, &px, tr);
                 let title = if row.erase {
                     format!("{} · erase mark", k + 1)
                 } else {

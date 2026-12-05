@@ -1329,6 +1329,12 @@ impl Frame<'_> {
         }
     }
 
+    /// Whether a picture is kept under `key` at this size (so [`Frame::picture_kept`] won't
+    /// read its pixels: they needn't be made).
+    pub fn picture_is_kept(&self, key: &str, w: u32, h: u32) -> bool {
+        matches!(self.ui.pictures.get(key), Some(&(_, w0, h0, Some(_))) if (w0, h0) == (w, h))
+    }
+
     /// A picture that never changes under its `key` (a new picture gets a new key): its
     /// pixels are only read the first time (or after the atlas starts over), so many can
     /// show every pass at no cost.
