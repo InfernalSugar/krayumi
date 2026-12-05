@@ -511,12 +511,11 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
                 acts.push((i, "jump"));
             }
             f.row_in(Rect::new(tx - 6.0, ty, r.right() - tx, 30.0), 2.0, |f| {
-                if !here || n.at.is_some() {
-                    if f.button(&format!("notes/go/{i}"), "Show", Kind::Ghost)
+                if (!here || n.at.is_some())
+                    && f.button(&format!("notes/go/{i}"), "Show", Kind::Ghost)
                         .clicked
-                    {
-                        acts.push((i, "jump"));
-                    }
+                {
+                    acts.push((i, "jump"));
                 }
                 if f.button(&format!("notes/reply/{i}"), "Reply", Kind::Ghost)
                     .clicked
