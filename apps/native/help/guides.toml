@@ -205,3 +205,58 @@ keywords = [
   "rulers",
   "units",
 ]
+
+[[feature]]
+id = "guides.mannequin"
+title = "Pose mannequin"
+area = "guides"
+summary = "A 3D figure to pose and draw over: a man, a woman, a child or a hand. Drag its joints, turn the camera, pick a lens for foreshortening, and place it as a faint guide layer or use it as a reference."
+where = [
+  "canvas:Pose mannequin…",
+  "window:Pose mannequin",
+  "layer:Pose the mannequin…",
+]
+about = [
+  "Figures are hard to draw from imagination, especially from unusual angles. The pose mannequin is a wooden-artist's-mannequin you can pose in 3D: drag a joint and its bone swings towards the pointer, within limits a real body has (knees don't bend forwards). Drag anywhere else on the picture to turn round the figure; scroll to come closer.",
+  "Pose has ready-made poses (Stand, Walk, Run, Sit, Crouch, Reach, Jump, Fight, Point, Kneel, Lie down) and Random. Click a joint to set its bend, twist and side exactly. Save pose keeps it as one of yours, in every project.",
+  "Figure picks a man, a woman, a child or a hand (with its own poses: Open, Relaxed, Fist, Point, Peace, Grip, Pinch), how many heads tall the figure is, and its build.",
+  "Camera sets where you look from (round, and up or down) and the lens. A wide lens (18 or 24 mm) close to the figure gives strong foreshortening: from below, the feet loom and the head shrinks. A long lens (85 or 135 mm) flattens it. Light moves the light round it, so you can study its shading.",
+  "Place as guide adds a faint, locked layer of the figure to draw over; the pose stays with that layer, so its menu's Pose the mannequin… changes it later. Use as reference puts it in the Reference panel instead. Gesture practice shows a new random pose from a random angle in the Reference panel every 30 seconds, 1 or 2 minutes, for quick gesture drawing.",
+]
+how = [
+  "Right-click the canvas › More › Pose mannequin…. The card opens beside the canvas.",
+  "Pick a pose on the Pose tab, or Random.",
+  "Drag a joint to change it: drag a wrist to move the forearm, an elbow to move the upper arm, the head's top to turn the head. Drag elsewhere on the picture to look from another side.",
+  "On the Camera tab, try Low or Worm's eye, or pick a lens.",
+  "Click Place as guide. Add a new layer and draw over the figure.",
+]
+uses = [
+  "Figures in difficult poses and angles, with believable foreshortening.",
+  "Checking proportions: set heads tall and build to your character's.",
+  "Hands, the hardest part to draw from imagination.",
+  "Gesture drawing practice with endless new poses.",
+]
+notes = [
+  "The guide is a picture on its own layer: hide it or turn its opacity down when you're done.",
+  "The figure is made of simple shapes, like a wooden mannequin: it shows the pose, not anatomy.",
+]
+tips = [
+  "Light it from one side and use it as a reference to practise shading simple forms.",
+  "Save the poses you use often for your characters.",
+]
+demo = "mannequin"
+practice = "Draw over a pose."
+related = [
+  "guides",
+  "view.references",
+]
+keywords = [
+  "pose",
+  "figure",
+  "mannequin",
+  "anatomy",
+  "foreshortening",
+  "gesture",
+  "hand",
+  "3d model",
+]

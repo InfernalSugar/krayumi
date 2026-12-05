@@ -2815,6 +2815,14 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 items.push(("Alpha lock".into(), tick(l.alpha_lock)));
                 items.push(("Layer style…".into(), tick(l.styled)));
                 items.push((TONE_ITEM.into(), tick(l.toned)));
+                // a pose guide layer: its pose again
+                let lid = s.sheet.tracks.get(i).map_or(0, |t| t.layer);
+                if s.mannequin.guides.iter().any(|(g, _)| *g == lid) {
+                    items.push((
+                        crate::shell::engine::mannequin::LAYER_ITEM.into(),
+                        String::new(),
+                    ));
+                }
                 let keyed = s
                     .sheet
                     .tracks
@@ -3025,6 +3033,11 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
             }
         }
         "Merge down" => op(s, ops::MERGE_DOWN),
+        x if x == crate::shell::engine::mannequin::LAYER_ITEM => {
+            if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {
+                crate::shell::engine::mannequin::open_on(s, id);
+            }
+        }
         "Layer style…" => {
             if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {
                 let name = s.layers[i].name.clone();
@@ -4102,6 +4115,61 @@ mod tests {
         h.save("artboards");
         assert!(h.s.artboards_ui);
         h.s.artboards_ui = false;
+        // the pose mannequin: each tab, then a wrist pulled bends the elbow
+        {
+            use crate::shell::engine::mannequin::rig::body;
+            h.s.mannequin.open = true;
+            for (tab, name) in ["pose", "figure", "camera"].iter().enumerate() {
+                h.s.mannequin.tab = tab;
+                h.s.mannequin.picked = Some(body::L_SHOULDER);
+                for _ in 0..2 {
+                    let s = &mut h.s;
+                    h.ui.pass(&mut h.r, W, H, |f| {
+                        crate::shell::mannequin_ui::build(f, Rect::new(0.0, 0.0, W, H), s)
+                    });
+                }
+                h.save(&format!("mannequin-{name}"));
+            }
+            for id in [
+                "mannequin/guide",
+                "mannequin/reference",
+                "mannequin/done",
+                "mannequin/gesture-30",
+            ] {
+                let r = h.ui.rect_of(id).unwrap_or_else(|| panic!("{id}"));
+                let card_bottom = H - 16.0;
+                assert!(r.bottom() <= card_bottom, "{id} {r:?}");
+            }
+            h.s.mannequin.tab = 0;
+            let [vx, vy, ..] = h.s.mannequin.area;
+            let d = h.s.mannequin.shown.as_ref().unwrap().3.clone();
+            let &(_, wx, wy) = d.joints.iter().find(|(j, ..)| *j == body::L_WRIST).unwrap();
+            let before = h.s.mannequin.spec.pose[body::L_ELBOW];
+            let steps = [
+                (0.0, 0.0, 1),
+                (-30.0, -40.0, 0),
+                (-60.0, -70.0, 0),
+                (-60.0, -70.0, 2),
+            ];
+            for (dx, dy, button) in steps {
+                h.ui.pointer_moved(vx + wx + dx, vy + wy + dy);
+                if button > 0 {
+                    h.ui.pointer_button(button == 1);
+                }
+                let s = &mut h.s;
+                h.ui.pass(&mut h.r, W, H, |f| {
+                    crate::shell::mannequin_ui::build(f, Rect::new(0.0, 0.0, W, H), s)
+                });
+            }
+            let after = h.s.mannequin.spec.pose[body::L_ELBOW];
+            assert!(
+                after[0] > before[0] + 10.0,
+                "the elbow bent: {before:?} → {after:?}"
+            );
+            assert_eq!(h.s.mannequin.picked, Some(body::L_ELBOW));
+            h.save("mannequin-pulled");
+            h.s.mannequin.open = false;
+        }
         // the 3D view: empty, then a cube with a checked picture on it
         h.s.paint3d.open = true;
         for _ in 0..2 {

@@ -89,6 +89,8 @@ pub enum Wait {
     Oiled,
     /// a layer with a screentone, painted on
     Toned,
+    /// a pose guide placed, and drawn on
+    Posed,
     /// pixel art on, and something drawn with it
     PixelArt,
     /// Settings › Input devices open
@@ -632,6 +634,13 @@ fn practice_drawing() -> Vec<Step> {
             "The Image hose row is at the top of the Brushes tab.",
         ),
         task(
+            "Draw over a pose",
+            "Open Pose mannequin, pick a pose, drag a joint, Place as guide, then draw a figure over it on a new layer.",
+            Wait::Posed,
+            "guides.mannequin",
+            "Right-click the canvas › More › Pose mannequin….",
+        ),
+        task(
             "Pixel by pixel",
             "Turn on Pixel art (File › Project settings…) and draw a small sprite.",
             Wait::PixelArt,
@@ -1122,6 +1131,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Hosed => s.hose.is_some() && s.tooling.history_done > was.drawn,
         Wait::Oiled => !s.thick.is_empty() && s.tooling.history_done > was.drawn,
         Wait::Toned => s.layers.iter().any(|l| l.toned) && s.tooling.history_done > was.drawn,
+        Wait::Posed => !s.mannequin.guides.is_empty() && s.tooling.history_done > was.drawn + 1,
         Wait::PixelArt => s.pixel.on && s.tooling.history_done > was.drawn,
         Wait::InputDevices => s.dialogs.settings.open && s.dialogs.settings.section == 6,
     }

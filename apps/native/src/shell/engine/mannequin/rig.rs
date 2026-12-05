@@ -1,0 +1,1063 @@
+//! The mannequin's figures (our own, made here from simple shapes: licence-clean): a body
+//! (man, woman or child) and a hand, each a tree of joints with sensible limits, posed by
+//! three angles a joint: **bend** (forward and back), **twist** (round the bone) and
+//! **side** (out to the side). The right side's twist and side are mirrored, so the same
+//! numbers on both sides make a symmetric pose.
+//!
+//! Units: the head's height is 1. Y is up, the figure faces +Z, its left is +X.
+
+use serde::{Deserialize, Serialize};
+
+pub type V3 = [f32; 3];
+/// Rows.
+pub type M3 = [[f32; 3]; 3];
+
+pub fn add(a: V3, b: V3) -> V3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+pub fn sub(a: V3, b: V3) -> V3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+pub fn mul(a: V3, k: f32) -> V3 {
+    [a[0] * k, a[1] * k, a[2] * k]
+}
+pub fn dot(a: V3, b: V3) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+pub fn cross(a: V3, b: V3) -> V3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+pub fn len(a: V3) -> f32 {
+    dot(a, a).sqrt()
+}
+pub fn unit(a: V3) -> V3 {
+    let l = len(a);
+    if l < 1e-9 {
+        [0.0, 1.0, 0.0]
+    } else {
+        mul(a, 1.0 / l)
+    }
+}
+pub const ID: M3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+pub fn mm(a: &M3, b: &M3) -> M3 {
+    let mut o = [[0.0; 3]; 3];
+    for (i, row) in o.iter_mut().enumerate() {
+        for (j, v) in row.iter_mut().enumerate() {
+            *v = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
+        }
+    }
+    o
+}
+pub fn mv(m: &M3, v: V3) -> V3 {
+    [dot(m[0], v), dot(m[1], v), dot(m[2], v)]
+}
+pub fn transpose(m: &M3) -> M3 {
+    [
+        [m[0][0], m[1][0], m[2][0]],
+        [m[0][1], m[1][1], m[2][1]],
+        [m[0][2], m[1][2], m[2][2]],
+    ]
+}
+fn rx(d: f32) -> M3 {
+    let (s, c) = d.to_radians().sin_cos();
+    [[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]]
+}
+fn ry(d: f32) -> M3 {
+    let (s, c) = d.to_radians().sin_cos();
+    [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]]
+}
+fn rz(d: f32) -> M3 {
+    let (s, c) = d.to_radians().sin_cos();
+    [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]
+}
+/// A turn of `deg` about `axis` (unit).
+pub fn axis_angle(axis: V3, deg: f32) -> M3 {
+    let (s, c) = deg.to_radians().sin_cos();
+    let [x, y, z] = axis;
+    let t = 1.0 - c;
+    [
+        [t * x * x + c, t * x * y - s * z, t * x * z + s * y],
+        [t * x * y + s * z, t * y * y + c, t * y * z - s * x],
+        [t * x * z - s * y, t * y * z + s * x, t * z * z + c],
+    ]
+}
+/// Ry(a) Rx(b) Rz(c), degrees.
+fn euler(a: f32, b: f32, c: f32) -> M3 {
+    mm(&ry(a), &mm(&rx(b), &rz(c)))
+}
+/// [`euler`]'s angles back from a turn.
+fn euler_of(m: &M3) -> (f32, f32, f32) {
+    let b = (-m[1][2]).clamp(-1.0, 1.0).asin();
+    let a = m[0][2].atan2(m[2][2]);
+    let c = m[1][0].atan2(m[1][1]);
+    (a.to_degrees(), b.to_degrees(), c.to_degrees())
+}
+
+/// The figures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Figure {
+    #[default]
+    Man,
+    Woman,
+    Child,
+    Hand,
+}
+
+impl Figure {
+    pub const ALL: [Figure; 4] = [Figure::Man, Figure::Woman, Figure::Child, Figure::Hand];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Figure::Man => "Man",
+            Figure::Woman => "Woman",
+            Figure::Child => "Child",
+            Figure::Hand => "Hand",
+        }
+    }
+
+    /// Heads tall as it starts.
+    pub fn heads(self) -> f32 {
+        match self {
+            Figure::Man => 7.5,
+            Figure::Woman => 7.25,
+            Figure::Child => 5.0,
+            Figure::Hand => 7.5,
+        }
+    }
+
+    pub fn is_hand(self) -> bool {
+        self == Figure::Hand
+    }
+}
+
+/// How heavily built: slim, average, heavy.
+pub const BUILDS: [(&str, f32); 3] = [("Slim", 0.82), ("Average", 1.0), ("Heavy", 1.3)];
+
+/// One joint: the bone it turns (its name as the window shows it), its parent, where it
+/// sits in the rest pose, and each angle's limits (degrees: bend, twist, side) with the
+/// signs that put them on its axes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Joint {
+    pub name: &'static str,
+    pub parent: Option<usize>,
+    pub at: V3,
+    pub limits: [[f32; 2]; 3],
+    signs: [f32; 3],
+    /// a handle shows on it (an end point turns its parent: a hand's tip turns the wrist)
+    pub handle: bool,
+}
+
+/// One shape of the figure: an ellipsoid that moves with a joint, at `centre` in the rest
+/// pose, its three half-axes as vectors.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shape {
+    pub joint: usize,
+    pub centre: V3,
+    pub axes: [V3; 3],
+}
+
+/// A figure ready to pose: its joints (parents first) and shapes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rig {
+    pub joints: Vec<Joint>,
+    pub shapes: Vec<Shape>,
+}
+
+const FREE: [f32; 2] = [-180.0, 180.0];
+const LOCK: [f32; 2] = [0.0, 0.0];
+
+/// Body joint numbers.
+pub mod body {
+    pub const PELVIS: usize = 0;
+    pub const WAIST: usize = 1;
+    pub const CHEST: usize = 2;
+    pub const NECK: usize = 3;
+    pub const HEAD: usize = 4;
+    pub const HEAD_TOP: usize = 5;
+    pub const L_SHOULDER: usize = 6;
+    pub const L_ELBOW: usize = 7;
+    pub const L_WRIST: usize = 8;
+    pub const L_HAND: usize = 9;
+    pub const R_SHOULDER: usize = 10;
+    pub const R_ELBOW: usize = 11;
+    pub const R_WRIST: usize = 12;
+    pub const R_HAND: usize = 13;
+    pub const L_HIP: usize = 14;
+    pub const L_KNEE: usize = 15;
+    pub const L_ANKLE: usize = 16;
+    pub const L_TOE: usize = 17;
+    pub const R_HIP: usize = 18;
+    pub const R_KNEE: usize = 19;
+    pub const R_ANKLE: usize = 20;
+    pub const R_TOE: usize = 21;
+    pub const COUNT: usize = 22;
+}
+
+/// Hand joint numbers: the wrist, then each finger's three (thumb, index … little), then
+/// the tips.
+pub mod hand {
+    pub const WRIST: usize = 0;
+    pub const COUNT: usize = 1 + 5 * 4;
+    /// finger `f` (0 thumb … 4 little), its `k`th joint (0 base, 1, 2, 3 tip)
+    pub fn joint(f: usize, k: usize) -> usize {
+        1 + f * 4 + k
+    }
+}
+
+fn j(
+    name: &'static str,
+    parent: Option<usize>,
+    at: V3,
+    limits: [[f32; 2]; 3],
+    signs: [f32; 3],
+) -> Joint {
+    Joint {
+        name,
+        parent,
+        at,
+        limits,
+        signs,
+        handle: true,
+    }
+}
+
+/// An ellipsoid along a bone from `a` to `b`, `r` thick (a little past each end).
+fn seg(joint: usize, a: V3, b: V3, r: f32, depth: f32) -> Shape {
+    let d = sub(b, a);
+    let l = len(d) / 2.0 + r * 0.35;
+    let ax = unit(d);
+    let side = unit(cross(
+        ax,
+        if ax[2].abs() > 0.9 {
+            [1.0, 0.0, 0.0]
+        } else {
+            [0.0, 0.0, 1.0]
+        },
+    ));
+    let fwd = unit(cross(side, ax));
+    Shape {
+        joint,
+        centre: mul(add(a, b), 0.5),
+        axes: [mul(ax, l), mul(side, r), mul(fwd, r * depth)],
+    }
+}
+
+fn blob(joint: usize, centre: V3, r: V3) -> Shape {
+    Shape {
+        joint,
+        centre,
+        axes: [[r[0], 0.0, 0.0], [0.0, r[1], 0.0], [0.0, 0.0, r[2]]],
+    }
+}
+
+/// The body: `heads` tall, `build` (1 average) heavy.
+pub fn body_rig(figure: Figure, heads: f32, build: f32) -> Rig {
+    use body::*;
+    let heads = heads.clamp(4.0, 9.0);
+    // the 8-head figure's places below the chin, stretched to this many heads
+    let k = (heads - 1.0) / 7.0;
+    let y = |v: f32| v * k;
+    let (shoulder, hip, chest_w) = match figure {
+        Figure::Woman => (0.82, 0.55, 0.68),
+        Figure::Child => (0.72, 0.42, 0.62),
+        _ => (0.98, 0.46, 0.8),
+    };
+    let wide = |v: f32| v * k.sqrt();
+    let chin = 7.0 * k;
+    let at = [
+        [0.0, y(4.15), 0.0],                          // pelvis
+        [0.0, y(4.85), -0.02],                        // waist
+        [0.0, y(5.55), 0.0],                          // chest
+        [0.0, chin - 0.3, -0.04],                     // neck
+        [0.0, chin + 0.02, 0.0],                      // head (the skull's base)
+        [0.0, chin + 1.0, 0.0],                       // the top of the head
+        [wide(shoulder), y(6.5), -0.05],              // left shoulder
+        [wide(shoulder) + 0.06, y(5.05), -0.08],      // elbow
+        [wide(shoulder) + 0.1, y(3.9), 0.0],          // wrist
+        [wide(shoulder) + 0.12, y(3.9) - 0.75, 0.04], // the hand's tip
+        [-wide(shoulder), y(6.5), -0.05],
+        [-wide(shoulder) - 0.06, y(5.05), -0.08],
+        [-wide(shoulder) - 0.1, y(3.9), 0.0],
+        [-wide(shoulder) - 0.12, y(3.9) - 0.75, 0.04],
+        [wide(hip), y(4.1), 0.0],           // left hip
+        [wide(hip) - 0.03, y(2.15), 0.02],  // knee
+        [wide(hip) - 0.05, y(0.28), -0.05], // ankle
+        [wide(hip) - 0.05, 0.05, 0.78],     // toe
+        [-wide(hip), y(4.1), 0.0],
+        [-wide(hip) + 0.03, y(2.15), 0.02],
+        [-wide(hip) + 0.05, y(0.28), -0.05],
+        [-wide(hip) + 0.05, 0.05, 0.78],
+    ];
+    // (bend, twist, side) limits; signs put bend forward and side outward
+    let up = [1.0, 1.0, 1.0];
+    let (dl, dr) = ([-1.0, 1.0, 1.0], [-1.0, -1.0, -1.0]);
+    let mut joints = vec![
+        j("Body", None, at[PELVIS], [FREE, FREE, FREE], up),
+        j(
+            "Waist",
+            Some(PELVIS),
+            at[WAIST],
+            [[-30.0, 50.0], [-40.0, 40.0], [-35.0, 35.0]],
+            up,
+        ),
+        j(
+            "Chest",
+            Some(WAIST),
+            at[CHEST],
+            [[-25.0, 35.0], [-30.0, 30.0], [-25.0, 25.0]],
+            up,
+        ),
+        j(
+            "Neck",
+            Some(CHEST),
+            at[NECK],
+            [[-40.0, 50.0], [-50.0, 50.0], [-30.0, 30.0]],
+            up,
+        ),
+        j(
+            "Head",
+            Some(NECK),
+            at[HEAD],
+            [[-35.0, 35.0], [-40.0, 40.0], [-25.0, 25.0]],
+            up,
+        ),
+        j("Head top", Some(HEAD), at[HEAD_TOP], [LOCK, LOCK, LOCK], up),
+        j(
+            "Left upper arm",
+            Some(CHEST),
+            at[L_SHOULDER],
+            [[-60.0, 180.0], [-90.0, 90.0], [-15.0, 170.0]],
+            dl,
+        ),
+        j(
+            "Left forearm",
+            Some(L_SHOULDER),
+            at[L_ELBOW],
+            [[0.0, 150.0], [-90.0, 90.0], LOCK],
+            dl,
+        ),
+        j(
+            "Left hand",
+            Some(L_ELBOW),
+            at[L_WRIST],
+            [[-70.0, 80.0], LOCK, [-25.0, 35.0]],
+            dl,
+        ),
+        j(
+            "Left hand tip",
+            Some(L_WRIST),
+            at[L_HAND],
+            [LOCK, LOCK, LOCK],
+            dl,
+        ),
+        j(
+            "Right upper arm",
+            Some(CHEST),
+            at[R_SHOULDER],
+            [[-60.0, 180.0], [-90.0, 90.0], [-15.0, 170.0]],
+            dr,
+        ),
+        j(
+            "Right forearm",
+            Some(R_SHOULDER),
+            at[R_ELBOW],
+            [[0.0, 150.0], [-90.0, 90.0], LOCK],
+            dr,
+        ),
+        j(
+            "Right hand",
+            Some(R_ELBOW),
+            at[R_WRIST],
+            [[-70.0, 80.0], LOCK, [-25.0, 35.0]],
+            dr,
+        ),
+        j(
+            "Right hand tip",
+            Some(R_WRIST),
+            at[R_HAND],
+            [LOCK, LOCK, LOCK],
+            dr,
+        ),
+        j(
+            "Left thigh",
+            Some(PELVIS),
+            at[L_HIP],
+            [[-30.0, 125.0], [-45.0, 45.0], [-20.0, 70.0]],
+            dl,
+        ),
+        j(
+            "Left shin",
+            Some(L_HIP),
+            at[L_KNEE],
+            [[-150.0, 0.0], LOCK, LOCK],
+            dl,
+        ),
+        j(
+            "Left foot",
+            Some(L_KNEE),
+            at[L_ANKLE],
+            [[-45.0, 30.0], LOCK, [-20.0, 20.0]],
+            dl,
+        ),
+        j("Left toe", Some(L_ANKLE), at[L_TOE], [LOCK, LOCK, LOCK], dl),
+        j(
+            "Right thigh",
+            Some(PELVIS),
+            at[R_HIP],
+            [[-30.0, 125.0], [-45.0, 45.0], [-20.0, 70.0]],
+            dr,
+        ),
+        j(
+            "Right shin",
+            Some(R_HIP),
+            at[R_KNEE],
+            [[-150.0, 0.0], LOCK, LOCK],
+            dr,
+        ),
+        j(
+            "Right foot",
+            Some(R_KNEE),
+            at[R_ANKLE],
+            [[-45.0, 30.0], LOCK, [-20.0, 20.0]],
+            dr,
+        ),
+        j(
+            "Right toe",
+            Some(R_ANKLE),
+            at[R_TOE],
+            [LOCK, LOCK, LOCK],
+            dr,
+        ),
+    ];
+    // (the pelvis is moved by dragging the chest's or a thigh's handle; its own handle
+    // turns the view)
+    joints[PELVIS].handle = false;
+    let b = build;
+    let female = figure == Figure::Woman;
+    let mut shapes = vec![
+        // the hips, belly and ribcage
+        blob(
+            PELVIS,
+            add(at[PELVIS], [0.0, 0.02, 0.0]),
+            [wide(hip + 0.32) * b, 0.42 * k.sqrt(), 0.42 * b],
+        ),
+        blob(
+            WAIST,
+            add(at[WAIST], [0.0, 0.05, 0.02]),
+            [wide(0.55) * b, 0.5 * k.sqrt(), 0.38 * b],
+        ),
+        blob(
+            CHEST,
+            add(at[CHEST], [0.0, 0.42 * k.sqrt(), 0.0]),
+            [wide(chest_w) * b, 0.7 * k.sqrt(), 0.47 * b],
+        ),
+        seg(NECK, at[NECK], at[HEAD], 0.2 * b.sqrt(), 1.0),
+        // the head, egg-shaped, and a nose: which way it faces
+        blob(HEAD, add(at[HEAD], [0.0, 0.48, 0.04]), [0.36, 0.52, 0.44]),
+        blob(HEAD, add(at[HEAD], [0.0, 0.36, 0.47]), [0.07, 0.11, 0.08]),
+    ];
+    if female {
+        shapes.push(blob(
+            CHEST,
+            add(at[CHEST], [0.22, 0.25 * k.sqrt(), 0.36 * b]),
+            [0.18 * b, 0.17 * b, 0.15 * b],
+        ));
+        shapes.push(blob(
+            CHEST,
+            add(at[CHEST], [-0.22, 0.25 * k.sqrt(), 0.36 * b]),
+            [0.18 * b, 0.17 * b, 0.15 * b],
+        ));
+    }
+    for (sh, el, wr, tip, side) in [
+        (L_SHOULDER, L_ELBOW, L_WRIST, L_HAND, 1.0),
+        (R_SHOULDER, R_ELBOW, R_WRIST, R_HAND, -1.0),
+    ] {
+        shapes.push(blob(sh, at[sh], [0.23 * b; 3]));
+        shapes.push(seg(sh, at[sh], at[el], 0.19 * b, 1.0));
+        shapes.push(blob(el, at[el], [0.15 * b; 3]));
+        shapes.push(seg(el, at[el], at[wr], 0.15 * b, 0.85));
+        // a mitten (flat, palm inward) and a thumb, forward
+        let mid = mul(add(at[wr], at[tip]), 0.5);
+        shapes.push(Shape {
+            joint: wr,
+            centre: mid,
+            axes: [[0.07 * side, 0.0, 0.0], [0.0, 0.42, 0.0], [0.0, 0.0, 0.2]],
+        });
+        shapes.push(seg(
+            wr,
+            add(at[wr], [0.0, -0.12, 0.12]),
+            add(at[wr], [0.02 * side, -0.4, 0.26]),
+            0.06,
+            1.0,
+        ));
+    }
+    for (hp, kn, an, toe) in [
+        (L_HIP, L_KNEE, L_ANKLE, L_TOE),
+        (R_HIP, R_KNEE, R_ANKLE, R_TOE),
+    ] {
+        shapes.push(seg(hp, at[hp], at[kn], 0.29 * b, 1.0));
+        shapes.push(blob(kn, at[kn], [0.19 * b; 3]));
+        shapes.push(seg(kn, at[kn], at[an], 0.2 * b, 1.0));
+        shapes.push(seg(
+            an,
+            add(at[an], [0.0, -0.12, -0.12]),
+            at[toe],
+            0.15,
+            0.75,
+        ));
+    }
+    Rig { joints, shapes }
+}
+
+/// The hand: a right hand, fingers up, the palm facing the viewer.
+pub fn hand_rig(build: f32) -> Rig {
+    let mut joints = vec![j(
+        "Wrist",
+        None,
+        [0.0, 0.0, 0.0],
+        [FREE, FREE, FREE],
+        [1.0, 1.0, 1.0],
+    )];
+    joints[0].handle = false;
+    let mut shapes = vec![
+        Shape {
+            joint: 0,
+            centre: [0.0, 0.55, 0.0],
+            axes: [
+                [0.46 * build, 0.0, 0.0],
+                [0.0, 0.58, 0.0],
+                [0.0, 0.0, 0.16 * build],
+            ],
+        },
+        blob(0, [0.0, -0.05, 0.0], [0.33 * build, 0.2, 0.16 * build]),
+    ];
+    // (name, base, segment lengths, thickness, base angles: bend, side)
+    let fingers: [(&str, V3, [f32; 3], f32); 5] = [
+        ("Thumb", [0.38, 0.28, 0.08], [0.42, 0.33, 0.3], 0.12),
+        ("Index", [0.3, 1.1, 0.0], [0.45, 0.27, 0.22], 0.095),
+        ("Middle", [0.1, 1.15, 0.0], [0.5, 0.3, 0.23], 0.1),
+        ("Ring", [-0.11, 1.12, 0.0], [0.46, 0.28, 0.22], 0.095),
+        ("Little", [-0.31, 1.02, 0.0], [0.36, 0.22, 0.2], 0.085),
+    ];
+    let names = [
+        ["Thumb base", "Thumb middle", "Thumb tip", "Thumb end"],
+        ["Index base", "Index middle", "Index tip", "Index end"],
+        ["Middle base", "Middle middle", "Middle tip", "Middle end"],
+        ["Ring base", "Ring middle", "Ring tip", "Ring end"],
+        ["Little base", "Little middle", "Little tip", "Little end"],
+    ];
+    for (f, (_, base, lens, r)) in fingers.iter().enumerate() {
+        // the thumb points out and up; the fingers up, spread a little
+        let dir = if f == 0 {
+            unit([0.75, 0.6, 0.25])
+        } else {
+            unit([(base[0]) * 0.18, 1.0, 0.0])
+        };
+        let mut p = *base;
+        let mut prev = 0usize;
+        for k in 0..4 {
+            let idx = hand::joint(f, k);
+            let limits = match (f, k) {
+                (_, 3) => [LOCK, LOCK, LOCK],
+                (0, 0) => [[-20.0, 70.0], [-70.0, 30.0], [-30.0, 50.0]],
+                (0, _) => [[-10.0, 90.0], LOCK, LOCK],
+                (_, 0) => [[-25.0, 95.0], LOCK, [-20.0, 20.0]],
+                (_, 1) => [[0.0, 110.0], LOCK, LOCK],
+                _ => [[-5.0, 85.0], LOCK, LOCK],
+            };
+            joints.push(j(
+                names[f][k],
+                Some(if k == 0 { 0 } else { prev }),
+                p,
+                limits,
+                [1.0, 1.0, if f == 0 { 1.0 } else { -1.0 }],
+            ));
+            if k < 3 {
+                let q = add(p, mul(dir, lens[k] * build.sqrt()));
+                shapes.push(seg(idx, p, q, r * build * (1.0 - 0.1 * k as f32), 0.9));
+                shapes.push(blob(idx, p, [r * build * 1.05; 3]));
+                p = q;
+            }
+            prev = idx;
+        }
+    }
+    Rig { joints, shapes }
+}
+
+impl Rig {
+    pub fn of(figure: Figure, heads: f32, build: f32) -> Rig {
+        if figure.is_hand() {
+            hand_rig(build)
+        } else {
+            body_rig(figure, heads, build)
+        }
+    }
+
+    /// Each joint's world turn and place for `pose` (bend, twist, side a joint, degrees).
+    pub fn pose(&self, pose: &[V3]) -> Vec<(M3, V3)> {
+        let mut out: Vec<(M3, V3)> = Vec::with_capacity(self.joints.len());
+        for (i, jt) in self.joints.iter().enumerate() {
+            let a = pose.get(i).copied().unwrap_or_default();
+            let local = self.local(i, a);
+            let w = match jt.parent {
+                None => (local, jt.at),
+                Some(p) => {
+                    let (pw, pp) = out[p];
+                    (
+                        mm(&pw, &local),
+                        add(pp, mv(&pw, sub(jt.at, self.joints[p].at))),
+                    )
+                }
+            };
+            out.push(w);
+        }
+        out
+    }
+
+    /// A joint's own turn for its angles (kept in its limits).
+    fn local(&self, i: usize, a: V3) -> M3 {
+        let jt = &self.joints[i];
+        let a = self.clamp(i, a);
+        let s = jt.signs;
+        euler(a[1] * s[1], a[0] * s[0], a[2] * s[2])
+    }
+
+    /// Angles kept in the joint's limits.
+    pub fn clamp(&self, i: usize, a: V3) -> V3 {
+        let l = self.joints[i].limits;
+        [0, 1, 2].map(|k| {
+            let v = if a[k].is_finite() { a[k] } else { 0.0 };
+            if l[k] == FREE {
+                (v + 180.0).rem_euclid(360.0) - 180.0
+            } else {
+                v.clamp(l[k][0], l[k][1])
+            }
+        })
+    }
+
+    /// The angles that give joint `i` the world turn `w` (its parent's as posed), kept in
+    /// its limits.
+    pub fn angles_for(&self, i: usize, parent_world: &M3, w: &M3) -> V3 {
+        let local = mm(&transpose(parent_world), w);
+        let (a, b, c) = euler_of(&local);
+        let s = self.joints[i].signs;
+        self.clamp(i, [b / s[0], a / s[1], c / s[2]])
+    }
+
+    /// Whether the joint can turn at all (an end point can't).
+    pub fn movable(&self, i: usize) -> bool {
+        self.joints[i].limits.iter().any(|l| l[0] != l[1])
+    }
+}
+
+/// A ready-made pose: a name and each changed joint's angles.
+pub struct Ready {
+    pub name: &'static str,
+    pub set: &'static [(usize, V3)],
+}
+
+/// The body's ready-made poses.
+pub const BODY_POSES: &[Ready] = {
+    use body::*;
+    &[
+        Ready {
+            name: "Stand",
+            set: &[
+                (L_SHOULDER, [0.0, 0.0, 8.0]),
+                (R_SHOULDER, [0.0, 0.0, 8.0]),
+                (L_ELBOW, [12.0, 0.0, 0.0]),
+                (R_ELBOW, [12.0, 0.0, 0.0]),
+            ],
+        },
+        Ready {
+            name: "Relaxed",
+            set: &[
+                (PELVIS, [0.0, 0.0, 5.0]),
+                (CHEST, [0.0, 0.0, -6.0]),
+                (NECK, [0.0, 0.0, 6.0]),
+                (L_HIP, [8.0, 0.0, 4.0]),
+                (L_KNEE, [-18.0, 0.0, 0.0]),
+                (R_HIP, [0.0, 0.0, 6.0]),
+                (L_SHOULDER, [5.0, 0.0, 10.0]),
+                (R_SHOULDER, [-5.0, 0.0, 6.0]),
+                (L_ELBOW, [25.0, 0.0, 0.0]),
+                (R_ELBOW, [10.0, 0.0, 0.0]),
+            ],
+        },
+        Ready {
+            name: "Walk",
+            set: &[
+                (WAIST, [0.0, 6.0, 0.0]),
+                (L_HIP, [28.0, 0.0, 0.0]),
+                (L_KNEE, [-12.0, 0.0, 0.0]),
+                (L_ANKLE, [-8.0, 0.0, 0.0]),
+                (R_HIP, [-15.0, 0.0, 0.0]),
+                (R_KNEE, [-30.0, 0.0, 0.0]),
+                (R_ANKLE, [12.0, 0.0, 0.0]),
+                (L_SHOULDER, [-22.0, 0.0, 6.0]),
+                (R_SHOULDER, [25.0, 0.0, 6.0]),
+                (L_ELBOW, [15.0, 0.0, 0.0]),
+                (R_ELBOW, [30.0, 0.0, 0.0]),
+            ],
+        },
+        Ready {
+            name: "Run",
+            set: &[
+                (PELVIS, [12.0, 0.0, 0.0]),
+                (CHEST, [10.0, -10.0, 0.0]),
+                (L_HIP, [70.0, 0.0, 0.0]),
+                (L_KNEE, [-85.0, 0.0, 0.0]),
+                (R_HIP, [-25.0, 0.0, 0.0]),
+                (R_KNEE, [-70.0, 0.0, 0.0]),
+                (R_ANKLE, [20.0, 0.0, 0.0]),
+                (L_SHOULDER, [-45.0, 0.0, 10.0]),
+                (R_SHOULDER, [55.0, 0.0, 10.0]),
+                (L_ELBOW, [90.0, 0.0, 0.0]),
+                (R_ELBOW, [95.0, 0.0, 0.0]),
+            ],
+        },
+        Ready {
+            name: "Sit",
+            set: &[
+                (L_HIP, [90.0, 0.0, 6.0]),
+                (R_HIP, [90.0, 0.0, 6.0]),
+                (L_KNEE, [-90.0, 0.0, 0.0]),
+                (R_KNEE, [-90.0, 0.0, 0.0]),
+                (WAIST, [5.0, 0.0, 0.0]),
+                (L_SHOULDER, [30.0, 0.0, 8.0]),
+                (R_SHOULDER, [30.0, 0.0, 8.0]),
+                (L_ELBOW, [45.0, 0.0, 0.0]),
+                (R_ELBOW, [45.0, 0.0, 0.0]),
+            ],
+        },
+        Ready {
+            name: "Crouch",
+            set: &[
+                (PELVIS, [25.0, 0.0, 0.0]),
+                (WAIST, [20.0, 0.0, 0.0]),
+                (NECK, [-20.0, 0.0, 0.0]),
+                (L_HIP, [100.0, 0.0, 12.0]),
+                (R_HIP, [100.0, 0.0, 12.0]),
+                (L_KNEE, [-140.0, 0.0, 0.0]),
+                (R_KNEE, [-140.0, 0.0, 0.0]),
+                (L_ANKLE, [25.0, 0.0, 0.0]),
+                (R_ANKLE, [25.0, 0.0, 0.0]),
+                (L_SHOULDER, [50.0, 0.0, 10.0]),
+                (R_SHOULDER, [50.0, 0.0, 10.0]),
+                (L_ELBOW, [60.0, 0.0, 0.0]),
+                (R_ELBOW, [60.0, 0.0, 0.0]),
+            ],
+        },
+        Ready {
+            name: "Reach",
+            set: &[
+                (WAIST, [0.0, 0.0, -10.0]),
+                (CHEST, [-8.0, 0.0, -8.0]),
+                (NECK, [-25.0, 0.0, 0.0]),
+                (R_SHOULDER, [165.0, 0.0, 10.0]),
+                (R_ELBOW, [10.0, 0.0, 0.0]),
+                (L_SHOULDER, [0.0, 0.0, 15.0]),
+                (L_ELBOW, [20.0, 0.0, 0.0]),
+                (L_HIP, [0.0, 0.0, 5.0]),
+                (R_HIP, [-5.0, 0.0, 0.0]),
+                (R_ANKLE, [-25.0, 0.0, 0.0]),
+            ],
+        },
+        Ready {
+            name: "Jump",
+            set: &[
+                (WAIST, [-10.0, 0.0, 0.0]),
+                (NECK, [-15.0, 0.0, 0.0]),
+                (L_HIP, [45.0, 0.0, 8.0]),
+                (R_HIP, [20.0, 0.0, 8.0]),
+                (L_KNEE, [-80.0, 0.0, 0.0]),
+                (R_KNEE, [-60.0, 0.0, 0.0]),
+                (L_ANKLE, [-30.0, 0.0, 0.0]),
+                (R_ANKLE, [-30.0, 0.0, 0.0]),
+                (L_SHOULDER, [150.0, 0.0, 25.0]),
+                (R_SHOULDER, [150.0, 0.0, 25.0]),
+                (L_ELBOW, [15.0, 0.0, 0.0]),
+                (R_ELBOW, [15.0, 0.0, 0.0]),
+            ],
+        },
+        Ready {
+            name: "Fight",
+            set: &[
+                (PELVIS, [0.0, -25.0, 0.0]),
+                (CHEST, [8.0, 15.0, 0.0]),
+                (NECK, [0.0, 10.0, 0.0]),
+                (L_HIP, [25.0, 0.0, 15.0]),
+                (R_HIP, [-10.0, 0.0, 15.0]),
+                (L_KNEE, [-30.0, 0.0, 0.0]),
+                (R_KNEE, [-25.0, 0.0, 0.0]),
+                (L_SHOULDER, [70.0, 0.0, 20.0]),
+                (R_SHOULDER, [55.0, 0.0, 25.0]),
+                (L_ELBOW, [120.0, 0.0, 0.0]),
+                (R_ELBOW, [135.0, 0.0, 0.0]),
+            ],
+        },
+        Ready {
+            name: "Point",
+            set: &[
+                (CHEST, [0.0, -10.0, 0.0]),
+                (NECK, [0.0, -15.0, 0.0]),
+                (R_SHOULDER, [90.0, 0.0, 15.0]),
+                (R_ELBOW, [5.0, 0.0, 0.0]),
+                (L_SHOULDER, [0.0, 0.0, 10.0]),
+                (L_ELBOW, [15.0, 0.0, 0.0]),
+                (L_HIP, [5.0, 0.0, 6.0]),
+                (R_HIP, [0.0, 0.0, 6.0]),
+            ],
+        },
+        Ready {
+            name: "Kneel",
+            set: &[
+                (L_HIP, [90.0, 0.0, 5.0]),
+                (L_KNEE, [-90.0, 0.0, 0.0]),
+                (R_HIP, [-10.0, 0.0, 5.0]),
+                (R_KNEE, [-110.0, 0.0, 0.0]),
+                (R_ANKLE, [-30.0, 0.0, 0.0]),
+                (L_SHOULDER, [20.0, 0.0, 8.0]),
+                (L_ELBOW, [70.0, 0.0, 0.0]),
+                (R_SHOULDER, [5.0, 0.0, 8.0]),
+                (R_ELBOW, [20.0, 0.0, 0.0]),
+            ],
+        },
+        Ready {
+            name: "Lie down",
+            set: &[
+                (PELVIS, [-90.0, 0.0, 0.0]),
+                (NECK, [20.0, 0.0, 0.0]),
+                (L_SHOULDER, [20.0, 0.0, 20.0]),
+                (R_SHOULDER, [150.0, 0.0, 20.0]),
+                (L_ELBOW, [30.0, 0.0, 0.0]),
+                (R_ELBOW, [100.0, 0.0, 0.0]),
+                (L_HIP, [10.0, 0.0, 5.0]),
+                (L_KNEE, [-40.0, 0.0, 0.0]),
+            ],
+        },
+    ]
+};
+
+/// The hand's ready-made poses: each finger's three joints (bend), as fractions of a fist,
+/// and the thumb's own.
+pub struct HandReady {
+    pub name: &'static str,
+    /// thumb base (bend, twist, side), thumb middle and tip bends
+    pub thumb: [f32; 5],
+    /// each finger (index … little): base, middle, tip bends; base side
+    pub fingers: [[f32; 4]; 4],
+}
+
+pub const HAND_POSES: &[HandReady] = &[
+    HandReady {
+        name: "Open",
+        thumb: [0.0, 0.0, 10.0, 5.0, 5.0],
+        fingers: [
+            [0.0, 0.0, 0.0, 8.0],
+            [0.0, 0.0, 0.0, 2.0],
+            [0.0, 0.0, 0.0, -4.0],
+            [0.0, 0.0, 0.0, -10.0],
+        ],
+    },
+    HandReady {
+        name: "Relaxed",
+        thumb: [20.0, -10.0, 5.0, 15.0, 10.0],
+        fingers: [
+            [15.0, 20.0, 10.0, 3.0],
+            [20.0, 28.0, 12.0, 0.0],
+            [25.0, 35.0, 15.0, -3.0],
+            [30.0, 40.0, 20.0, -6.0],
+        ],
+    },
+    HandReady {
+        name: "Fist",
+        thumb: [45.0, -60.0, 50.0, 60.0, 40.0],
+        fingers: [
+            [88.0, 100.0, 60.0, 0.0],
+            [90.0, 100.0, 60.0, 0.0],
+            [90.0, 100.0, 60.0, 0.0],
+            [90.0, 100.0, 60.0, 0.0],
+        ],
+    },
+    HandReady {
+        name: "Point",
+        thumb: [45.0, -60.0, 50.0, 50.0, 30.0],
+        fingers: [
+            [0.0, 0.0, 0.0, 0.0],
+            [90.0, 100.0, 60.0, 0.0],
+            [90.0, 100.0, 60.0, 0.0],
+            [90.0, 100.0, 60.0, 0.0],
+        ],
+    },
+    HandReady {
+        name: "Peace",
+        thumb: [45.0, -60.0, 50.0, 50.0, 30.0],
+        fingers: [
+            [0.0, 0.0, 0.0, 12.0],
+            [0.0, 0.0, 0.0, -10.0],
+            [90.0, 100.0, 60.0, 0.0],
+            [90.0, 100.0, 60.0, 0.0],
+        ],
+    },
+    HandReady {
+        name: "Grip",
+        thumb: [40.0, -20.0, 20.0, 30.0, 20.0],
+        fingers: [
+            [45.0, 60.0, 30.0, 0.0],
+            [48.0, 62.0, 30.0, 0.0],
+            [50.0, 65.0, 32.0, 0.0],
+            [52.0, 68.0, 34.0, 0.0],
+        ],
+    },
+    HandReady {
+        name: "Pinch",
+        thumb: [30.0, -40.0, 30.0, 30.0, 20.0],
+        fingers: [
+            [50.0, 45.0, 20.0, 0.0],
+            [15.0, 20.0, 10.0, 0.0],
+            [20.0, 28.0, 12.0, -3.0],
+            [25.0, 32.0, 15.0, -6.0],
+        ],
+    },
+];
+
+/// A ready-made pose's angles for every joint of the figure.
+pub fn ready(figure: Figure, i: usize) -> Vec<V3> {
+    if figure.is_hand() {
+        let mut p = vec![[0.0; 3]; hand::COUNT];
+        let Some(h) = HAND_POSES.get(i) else {
+            return p;
+        };
+        p[hand::joint(0, 0)] = [h.thumb[0], h.thumb[1], h.thumb[2]];
+        p[hand::joint(0, 1)] = [h.thumb[3], 0.0, 0.0];
+        p[hand::joint(0, 2)] = [h.thumb[4], 0.0, 0.0];
+        for (f, v) in h.fingers.iter().enumerate() {
+            p[hand::joint(f + 1, 0)] = [v[0], 0.0, v[3]];
+            p[hand::joint(f + 1, 1)] = [v[1], 0.0, 0.0];
+            p[hand::joint(f + 1, 2)] = [v[2], 0.0, 0.0];
+        }
+        p
+    } else {
+        let mut p = vec![[0.0; 3]; body::COUNT];
+        if let Some(r) = BODY_POSES.get(i) {
+            for &(jt, a) in r.set {
+                p[jt] = a;
+            }
+        }
+        p
+    }
+}
+
+/// The ready-made poses' names for a figure.
+pub fn ready_names(figure: Figure) -> Vec<&'static str> {
+    if figure.is_hand() {
+        HAND_POSES.iter().map(|h| h.name).collect()
+    } else {
+        BODY_POSES.iter().map(|r| r.name).collect()
+    }
+}
+
+/// Two poses mixed (`t` 0: `a`, 1: `b`).
+pub fn mix(a: &[V3], b: &[V3], t: f32) -> Vec<V3> {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| [0, 1, 2].map(|k| x[k] + (y[k] - x[k]) * t))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_rest_pose_stands_where_it_was_made() {
+        let r = Rig::of(Figure::Man, 7.5, 1.0);
+        let w = r.pose(&vec![[0.0; 3]; body::COUNT]);
+        for (i, jt) in r.joints.iter().enumerate() {
+            assert!(len(sub(w[i].1, jt.at)) < 1e-4, "{}", jt.name);
+        }
+        // 7.5 heads tall: the head's top 7.5 above the ground (the feet at about 0)
+        assert!((w[body::HEAD_TOP].1[1] - 7.5).abs() < 0.05);
+    }
+
+    #[test]
+    fn bending_a_hip_brings_the_knee_forward_and_a_knee_takes_the_foot_back() {
+        use body::*;
+        let r = Rig::of(Figure::Woman, 7.0, 1.0);
+        let mut p = vec![[0.0; 3]; COUNT];
+        p[L_HIP] = [90.0, 0.0, 0.0];
+        let w = r.pose(&p);
+        assert!(w[L_KNEE].1[2] > 1.5, "knee forward: {:?}", w[L_KNEE].1);
+        let mut p = vec![[0.0; 3]; COUNT];
+        p[R_KNEE] = [-90.0, 0.0, 0.0];
+        let w = r.pose(&p);
+        assert!(w[R_ANKLE].1[2] < -1.0, "foot back: {:?}", w[R_ANKLE].1);
+        // raising both arms out to the side: mirrored, the hands at the same height
+        let mut p = vec![[0.0; 3]; COUNT];
+        p[L_SHOULDER] = [0.0, 0.0, 90.0];
+        p[R_SHOULDER] = [0.0, 0.0, 90.0];
+        let w = r.pose(&p);
+        assert!(w[L_HAND].1[0] > 2.0 && w[R_HAND].1[0] < -2.0);
+        assert!((w[L_HAND].1[1] - w[R_HAND].1[1]).abs() < 1e-3);
+        // and an elbow bends forward
+        let mut p = vec![[0.0; 3]; COUNT];
+        p[L_ELBOW] = [90.0, 0.0, 0.0];
+        let w = r.pose(&p);
+        assert!(w[L_WRIST].1[2] > 0.8, "{:?}", w[L_WRIST].1);
+    }
+
+    #[test]
+    fn limits_hold_and_angles_come_back_from_turns() {
+        use body::*;
+        let r = Rig::of(Figure::Man, 7.5, 1.0);
+        // a knee can't bend forward
+        assert_eq!(r.clamp(L_KNEE, [40.0, 30.0, 10.0]), [0.0, 0.0, 0.0]);
+        let mut p = vec![[0.0; 3]; COUNT];
+        p[R_SHOULDER] = [40.0, 20.0, 30.0];
+        let w = r.pose(&p);
+        let back = r.angles_for(R_SHOULDER, &w[CHEST].0, &w[R_SHOULDER].0);
+        for k in 0..3 {
+            assert!((back[k] - p[R_SHOULDER][k]).abs() < 0.01, "{back:?}");
+        }
+    }
+
+    #[test]
+    fn every_ready_pose_is_inside_its_limits() {
+        for fig in Figure::ALL {
+            let r = Rig::of(fig, fig.heads(), 1.0);
+            for i in 0..ready_names(fig).len() {
+                let p = ready(fig, i);
+                assert_eq!(p.len(), r.joints.len());
+                for (k, a) in p.iter().enumerate() {
+                    assert_eq!(
+                        r.clamp(k, *a),
+                        *a,
+                        "{fig:?} {} {}",
+                        ready_names(fig)[i],
+                        r.joints[k].name
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_fist_curls_the_fingers_to_the_palm() {
+        let r = Rig::of(Figure::Hand, 0.0, 1.0);
+        let open = r.pose(&ready(Figure::Hand, 0));
+        let fist = r.pose(&ready(Figure::Hand, 2));
+        let tip = hand::joint(2, 3);
+        assert!(fist[tip].1[1] < open[tip].1[1] - 0.5, "tip comes down");
+        assert!(
+            fist[tip].1[2] > 0.2,
+            "towards the palm side: {:?}",
+            fist[tip].1
+        );
+    }
+}

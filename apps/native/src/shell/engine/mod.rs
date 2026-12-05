@@ -38,6 +38,7 @@ pub mod lines;
 pub mod lines_geom;
 pub mod link;
 pub mod lipsync;
+pub mod mannequin;
 pub mod motion;
 pub mod paint3d;
 pub mod pixel_art;
@@ -818,6 +819,7 @@ impl Engine {
             crate::shell::refs::mirror_tick(self, s);
             paint3d::tick(self, s);
             frames::split_frame_tick(self, s);
+            mannequin::tick(self, s, now);
         } else {
             // (the 3D view shows the stroke as it's painted)
             paint3d::tick_live(self, s);
@@ -928,6 +930,7 @@ impl Engine {
             crate::shell::refs::mirror_due(s, self.is_stroking()),
             tools::liquify_hold_at(self, s),
             colorize::next_tick_at(self, s),
+            mannequin::due(s),
         ]
         .into_iter()
         .flatten()

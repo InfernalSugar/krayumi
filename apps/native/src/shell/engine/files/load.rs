@@ -436,6 +436,12 @@ pub fn open_bytes(
     // the colour mixer pad (open as it was)
     let open = s.mixer.open;
     s.mixer = crate::shell::mixer_ui::from_json(m.extra.get("mixer"), open);
+    // pose guide layers (by the painter's ids)
+    s.mannequin.guides =
+        crate::shell::engine::mannequin::from_json(m.extra.get("mannequins"), |f| {
+            painter_of.get(&f).copied()
+        });
+    s.mannequin.guide = None;
     // thick-paint layers (by the painter's ids); their paint is dry when opened
     (s.thick, s.thick_light) =
         crate::shell::engine::impasto::from_json(m.extra.get("thickPaint"), |f| {

@@ -1,0 +1,685 @@
+//! The pose mannequin's card (canvas menu › More › Pose mannequin…; a guide layer's menu ›
+//! Pose the mannequin…): the figure, posed by dragging its joints (a drag elsewhere turns
+//! the view, scrolling comes closer), and three tabs:
+//!
+//! - **Pose:** ready-made poses, Random, the picked joint's bend, twist and side, your
+//!   poses (Save pose).
+//! - **Figure:** man, woman, child or hand; heads tall; build.
+//! - **Camera:** angles to start from, round and up/down, the lens, zoom, the light.
+//!
+//! Then Place as guide (Update the guide), Use as reference, gesture practice, Done. The
+//! engine side is [`crate::shell::engine::mannequin`].
+
+use std::sync::Arc;
+
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Kind, Rect};
+
+use crate::shell::engine::mannequin::render::LENSES;
+use crate::shell::engine::mannequin::rig::{self, Figure, V3};
+use crate::shell::engine::mannequin::{
+    ANGLES, FORGET_OP, GESTURE_OP, GESTURE_STOP, GESTURE_TIMES, GUIDE_OP, LOAD_OP, REFERENCE_OP,
+    SAVE_OP, Spec, mine, random_spec,
+};
+use crate::shell::kit;
+use crate::state::{Action, State};
+
+/// The canvas menu's item.
+pub const ITEM: &str = "Pose mannequin…";
+const PAD: f32 = 16.0;
+const TABS: [&str; 3] = ["Pose", "Figure", "Camera"];
+/// A tab's height, and its rows'.
+const TAB_H: f32 = 270.0;
+const ROW: f32 = 36.0;
+/// How near a joint's handle a press picks it (px).
+const NEAR: f32 = 14.0;
+
+pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
+    if !s.mannequin.open || s.home.shown {
+        return;
+    }
+    let w = (card.w * 0.42).clamp(360.0, 520.0);
+    let h = (card.h - 32.0).clamp(520.0, 860.0);
+    let rect = Rect::new(card.right() - w - 16.0, card.y + 16.0, w, h);
+    // below the picture: the tabs (40), a tab's rows, the buttons (2 × 44)
+    let below = 40.0 + TAB_H + 2.0 * 44.0 + 4.0 * 8.0;
+    let view_h = (h - PAD * 2.0 - 44.0 - below).clamp(160.0, 520.0);
+    let inner = rect.inset(PAD);
+    let view = Rect::new(inner.x, inner.y + 44.0, inner.w, view_h);
+    let (vw, vh) = (view.w.max(1.0) as u32, view.h.max(1.0) as u32);
+    s.mannequin.area = [view.x, view.y, view.w, view.h];
+    // the picture, drawn again when the figure or its size changed
+    let m = &mut s.mannequin;
+    let stale =
+        !matches!(&m.shown, Some((sp, ww, hh, _)) if *sp == m.spec && (*ww, *hh) == (vw, vh));
+    if stale {
+        let d = m.spec.draw(vw, vh, false);
+        m.shown = Some((m.spec.clone(), vw, vh, Arc::new(d)));
+    }
+    let drawn = m.shown.as_ref().map(|(.., d)| d.clone());
+    let rig = m.spec.rig();
+    let mut acts: Vec<String> = Vec::new();
+    let mut close = false;
+    let mut spec = m.spec.clone();
+    let mut tab = m.tab;
+    let mut picked = m.picked;
+    let gesture = m
+        .gesture
+        .as_ref()
+        .map(|g| (g.every, g.left(std::time::Instant::now())));
+    let guide = m.guide;
+    let mine_list: Vec<String> = mine(m).iter().map(|(n, _)| n.clone()).collect();
+    f.overlay(|f| {
+        let t = f.theme();
+        f.block(rect);
+        f.put(
+            Quad::rect(
+                rect.x + 2.0,
+                rect.y + 8.0,
+                rect.w,
+                rect.h,
+                alpha(t.ink, 0.14),
+            )
+            .radius(22.0)
+            .shadow(18.0),
+        );
+        f.put(
+            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
+                .radius(22.0)
+                .border(1.0, t.line),
+        );
+        // the title
+        let l = f.lay_out(
+            "Pose mannequin",
+            &Style::display(18.0, t.ink).weight(800),
+            None,
+        );
+        f.put_text(&l, inner.x, inner.y + (36.0 - l.height) / 2.0);
+        let note = "Drag a joint to pose · drag elsewhere to turn";
+        let n = f.lay_out(note, &Style::body(12.0, kit::subtle()), None);
+        f.put_text(
+            &n,
+            inner.right() - n.width,
+            inner.y + (36.0 - n.height) / 2.0,
+        );
+        // the figure and its joints
+        f.put(Quad::rect(view.x, view.y, view.w, view.h, alpha(t.ink, 0.05)).radius(14.0));
+        if let Some(d) = &drawn {
+            f.picture(
+                "mannequin/view",
+                d.w,
+                d.h,
+                &d.rgba,
+                Rect::new(view.x, view.y, d.w as f32, d.h as f32),
+            );
+            for &(j, x, y) in &d.joints {
+                let p = rig.joints[j].parent;
+                let lit = p.is_some() && p == picked;
+                let r = if lit { 7.0 } else { 5.0 };
+                let c = if lit { t.coral } else { [1.0, 1.0, 1.0, 1.0] };
+                f.put(
+                    Quad::rect(view.x + x - r, view.y + y - r, r * 2.0, r * 2.0, c)
+                        .radius(r)
+                        .border(1.5, alpha(t.ink, 0.7)),
+                );
+            }
+        }
+        let mut y = view.bottom() + 8.0;
+        // the tabs
+        kit::choices(
+            f,
+            "mannequin/tab",
+            Rect::new(inner.x, y, inner.w, 40.0),
+            &TABS,
+            &mut tab,
+        );
+        y += 48.0;
+        let rows = Rect::new(inner.x, y, inner.w, TAB_H);
+        match tab {
+            0 => pose_tab(f, rows, &rig, &mut spec, &mut picked, &mine_list, &mut acts),
+            1 => figure_tab(f, rows, &mut spec, &mut picked),
+            _ => camera_tab(f, rows, &mut spec),
+        }
+        y = rows.bottom() + 8.0;
+        // what to do with it
+        let mut x = inner.x;
+        let button =
+            |f: &mut Frame, id: &str, text: &str, kind: Kind, y: f32, x: &mut f32| -> bool {
+                let bw = kit::pill_width(f, text);
+                let hit = kit::pill(f, id, Rect::new(*x, y, bw, 40.0), text, kind, true);
+                *x += bw + 8.0;
+                hit
+            };
+        let place = if guide.is_some() {
+            "Update the guide"
+        } else {
+            "Place as guide"
+        };
+        if button(f, "mannequin/guide", place, Kind::Primary, y, &mut x) {
+            acts.push(GUIDE_OP.into());
+        }
+        if button(
+            f,
+            "mannequin/reference",
+            "Use as reference",
+            Kind::Secondary,
+            y,
+            &mut x,
+        ) {
+            acts.push(REFERENCE_OP.into());
+        }
+        let dw = kit::pill_width(f, "Done");
+        if kit::pill(
+            f,
+            "mannequin/done",
+            Rect::new(inner.right() - dw, y, dw, 40.0),
+            "Done",
+            Kind::Ghost,
+            true,
+        ) {
+            close = true;
+        }
+        y += 48.0;
+        let mut x = inner.x;
+        match gesture {
+            Some((every, left)) => {
+                let text = format!(
+                    "Gesture practice: a pose every {} · next in {} s",
+                    time_name(every.as_secs()),
+                    left.as_secs() + 1
+                );
+                let l = f.lay_out(
+                    &text,
+                    &Style::body(13.0, t.ink).weight(600),
+                    Some(inner.w - 90.0),
+                );
+                f.put_text(&l, x, y + (40.0 - l.height) / 2.0);
+                let sw = kit::pill_width(f, "Stop");
+                if kit::pill(
+                    f,
+                    "mannequin/gesture-stop",
+                    Rect::new(inner.right() - sw, y, sw, 40.0),
+                    "Stop",
+                    Kind::Secondary,
+                    true,
+                ) {
+                    acts.push(GESTURE_STOP.into());
+                }
+            }
+            None => {
+                let l = f.lay_out(
+                    "Gesture practice",
+                    &Style::body(13.0, t.ink).weight(600),
+                    None,
+                );
+                f.put_text(&l, x, y + (40.0 - l.height) / 2.0);
+                x += l.width + 12.0;
+                for secs in GESTURE_TIMES {
+                    if button(
+                        f,
+                        &format!("mannequin/gesture-{secs}"),
+                        &time_name(secs),
+                        Kind::Ghost,
+                        y,
+                        &mut x,
+                    ) {
+                        acts.push(format!("{GESTURE_OP}{secs}"));
+                    }
+                }
+            }
+        }
+    });
+    // posing and turning: a drag on the picture
+    let p = f.pointer();
+    let m = &mut s.mannequin;
+    if let Some(d) = &drawn {
+        if p.pressed && view.contains(p.x, p.y) {
+            let (lx, ly) = (p.x - view.x, p.y - view.y);
+            let near = d
+                .joints
+                .iter()
+                .filter(|(j, ..)| rig.joints[*j].parent.is_some_and(|q| rig.movable(q)))
+                .map(|&(j, x, y)| (j, (x - lx).hypot(y - ly)))
+                .filter(|(_, dist)| *dist <= NEAR)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(j, _)| j);
+            if let Some(j) = near {
+                picked = rig.joints[j].parent;
+                tab = 0;
+            }
+            m.drag = Some((near, p.x, p.y));
+        }
+        if let Some((pulled, lx, ly)) = m.drag {
+            if p.down {
+                match pulled {
+                    Some(j) => pull(
+                        &rig,
+                        &mut spec,
+                        d,
+                        j,
+                        (lx - view.x, ly - view.y),
+                        (p.x - view.x, p.y - view.y),
+                    ),
+                    None => {
+                        spec.view.yaw -= (p.x - lx) * 0.5;
+                        spec.view.pitch = (spec.view.pitch + (p.y - ly) * 0.4).clamp(-85.0, 85.0);
+                    }
+                }
+                m.drag = Some((pulled, p.x, p.y));
+            } else {
+                m.drag = None;
+            }
+        }
+        if p.scroll != 0.0 && view.contains(p.x, p.y) {
+            spec.view.zoom = (spec.view.zoom * (-p.scroll * 0.002).exp()).clamp(0.3, 4.0);
+        }
+    }
+    let spec = spec.fixed();
+    if spec != m.spec {
+        m.spec = spec;
+    }
+    m.tab = tab;
+    m.picked = picked;
+    s.actions.extend(acts.into_iter().map(Action::Other));
+    if close {
+        s.mannequin.open = false;
+        s.mannequin.drag = None;
+    }
+}
+
+/// "30 s", "1 min", "2 min".
+fn time_name(secs: u64) -> String {
+    if secs < 60 {
+        format!("{secs} s")
+    } else {
+        format!("{} min", secs / 60)
+    }
+}
+
+/// Pulls joint `j`'s handle from `from` to `to` (picture px): its parent bone turns about
+/// the line of sight towards the pointer, within its limits.
+fn pull(
+    rig: &rig::Rig,
+    spec: &mut Spec,
+    d: &crate::shell::engine::mannequin::render::Drawn,
+    j: usize,
+    from: (f32, f32),
+    to: (f32, f32),
+) {
+    let Some(p) = rig.joints[j].parent else {
+        return;
+    };
+    if !rig.movable(p) {
+        return;
+    }
+    let posed = rig.pose(&spec.pose);
+    let cam = d.camera;
+    let (px, py, _) = cam.project(posed[p].1);
+    let a0 = (from.1 - py).atan2(from.0 - px);
+    let a1 = (to.1 - py).atan2(to.0 - px);
+    let mut delta = (a1 - a0).to_degrees();
+    if delta > 180.0 {
+        delta -= 360.0;
+    } else if delta < -180.0 {
+        delta += 360.0;
+    }
+    if delta.abs() < 0.01 {
+        return;
+    }
+    let parent_world = rig.joints[p].parent.map_or(rig::ID, |q| posed[q].0);
+    // (which way round the line of sight a screen turn is: try both, keep the nearer)
+    let mut best: Option<(f32, V3)> = None;
+    for sign in [1.0, -1.0] {
+        let turn = rig::axis_angle(cam.fwd, sign * delta);
+        let w = rig::mm(&turn, &posed[p].0);
+        let a = rig.angles_for(p, &parent_world, &w);
+        let mut pose = spec.pose.clone();
+        pose[p] = a;
+        let moved = rig.pose(&pose);
+        let (x, y, _) = cam.project(moved[j].1);
+        let dist = (x - to.0).hypot(y - to.1);
+        if best.is_none_or(|(b, _)| dist < b) {
+            best = Some((dist, a));
+        }
+    }
+    if let Some((_, a)) = best {
+        spec.pose[p] = a;
+    }
+}
+
+/// An angle as the sliders show it.
+fn deg(v: f32) -> String {
+    format!("{}°", v.round())
+}
+
+/// A row's label at the left.
+fn label(f: &mut Frame, text: &str, r: Rect) {
+    kit::put_line(
+        f,
+        text,
+        r.x,
+        r.y + (r.h - 16.0) / 2.0,
+        13.0,
+        f.theme().ink,
+        600,
+        None,
+    );
+}
+
+/// A slider row: label, slider, value.
+#[allow(clippy::too_many_arguments)]
+fn slide(
+    f: &mut Frame,
+    id: &str,
+    text: &str,
+    r: Rect,
+    v: &mut f32,
+    lo: f32,
+    hi: f32,
+    show: &dyn Fn(f32) -> String,
+) {
+    label(f, text, r);
+    let l = f.lay_out(
+        &show(*v),
+        &Style::body(13.0, kit::subtle()).weight(600),
+        None,
+    );
+    f.put_text(&l, r.right() - l.width, r.y + (r.h - l.height) / 2.0);
+    let sw = r.w - 110.0 - 70.0;
+    let mut x = *v;
+    f.row_in(
+        Rect::new(r.x + 110.0, r.y + (r.h - 28.0) / 2.0, sw, 28.0),
+        0.0,
+        |f| {
+            if f.slider(id, &mut x, lo, hi, sw).changed {
+                *v = x.round();
+            }
+        },
+    );
+}
+
+/// Pills in rows from `r`'s top-left, wrapping; the one clicked.
+fn pills(
+    f: &mut Frame,
+    id: &str,
+    r: Rect,
+    names: &[String],
+    lit: Option<usize>,
+) -> (Option<usize>, f32) {
+    let (mut x, mut y) = (r.x, r.y);
+    let mut hit = None;
+    for (i, n) in names.iter().enumerate() {
+        let w = kit::pill_width(f, n) - 8.0;
+        if x + w > r.right() && x > r.x {
+            x = r.x;
+            y += ROW;
+        }
+        let kind = if lit == Some(i) {
+            Kind::Primary
+        } else {
+            Kind::Ghost
+        };
+        if kit::pill(
+            f,
+            &format!("{id}-{i}"),
+            Rect::new(x, y, w, ROW - 4.0),
+            n,
+            kind,
+            true,
+        ) {
+            hit = Some(i);
+        }
+        x += w + 2.0;
+    }
+    (hit, y + ROW - r.y)
+}
+
+fn pose_tab(
+    f: &mut Frame,
+    r: Rect,
+    rig: &rig::Rig,
+    spec: &mut Spec,
+    picked: &mut Option<usize>,
+    mine_list: &[String],
+    acts: &mut Vec<String>,
+) {
+    let mut names: Vec<String> = rig::ready_names(spec.figure)
+        .iter()
+        .map(|n| n.to_string())
+        .collect();
+    names.push("Random".into());
+    let (hit, used) = pills(f, "mannequin/pose", r, &names, None);
+    if let Some(i) = hit {
+        if i + 1 == names.len() {
+            let mut seed = (spec
+                .pose
+                .iter()
+                .flatten()
+                .map(|v| v.to_bits() as u64)
+                .sum::<u64>()
+                ^ std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(7, |d| d.as_nanos() as u64))
+                | 1;
+            // (a random pose, seen as it was)
+            let keep = spec.view;
+            *spec = random_spec(spec.figure, spec.heads, spec.build, &mut seed);
+            spec.view = keep;
+        } else {
+            spec.pose = rig::ready(spec.figure, i);
+        }
+    }
+    let mut y = r.y + used;
+    // the picked joint's angles
+    match picked.filter(|p| *p < rig.joints.len() && rig.movable(*p)) {
+        Some(p) => {
+            let jt = &rig.joints[p];
+            let l = f.lay_out(jt.name, &Style::body(14.0, f.theme().ink).weight(800), None);
+            f.put_text(&l, r.x, y + 4.0);
+            y += 24.0;
+            for (k, axis) in ["Bend", "Twist", "Side"].iter().enumerate() {
+                let lim = jt.limits[k];
+                if lim[0] == lim[1] || y + ROW > r.bottom() + 1.0 {
+                    continue;
+                }
+                let mut v = spec.pose[p][k];
+                slide(
+                    f,
+                    &format!("mannequin/angle-{k}"),
+                    axis,
+                    Rect::new(r.x, y, r.w, ROW),
+                    &mut v,
+                    lim[0],
+                    lim[1],
+                    &deg,
+                );
+                spec.pose[p][k] = v;
+                y += ROW;
+            }
+        }
+        None => {
+            let l = f.lay_out(
+                "Click a joint to set its angles here.",
+                &Style::body(13.0, kit::subtle()),
+                Some(r.w),
+            );
+            f.put_text(&l, r.x, y + 8.0);
+            y += 36.0;
+        }
+    }
+    // your poses
+    if y + ROW <= r.bottom() + 1.0 {
+        let mut x = r.x;
+        let sw = kit::pill_width(f, "Save pose") - 8.0;
+        if kit::pill(
+            f,
+            "mannequin/save",
+            Rect::new(x, y, sw, ROW - 4.0),
+            "Save pose",
+            Kind::Secondary,
+            true,
+        ) {
+            acts.push(format!("{SAVE_OP}My pose {}", mine_list.len() + 1));
+        }
+        x += sw + 8.0;
+        for (i, n) in mine_list.iter().enumerate().take(4) {
+            let w = kit::pill_width(f, n) - 8.0;
+            if x + w + 30.0 > r.right() {
+                break;
+            }
+            if kit::pill(
+                f,
+                &format!("mannequin/mine-{i}"),
+                Rect::new(x, y, w, ROW - 4.0),
+                n,
+                Kind::Ghost,
+                true,
+            ) {
+                acts.push(format!("{LOAD_OP}{i}"));
+            }
+            x += w;
+            if kit::pill(
+                f,
+                &format!("mannequin/forget-{i}"),
+                Rect::new(x, y, 26.0, ROW - 4.0),
+                "×",
+                Kind::Ghost,
+                true,
+            ) {
+                acts.push(format!("{FORGET_OP}{i}"));
+            }
+            x += 32.0;
+        }
+    }
+}
+
+fn figure_tab(f: &mut Frame, r: Rect, spec: &mut Spec, picked: &mut Option<usize>) {
+    let mut y = r.y;
+    label(f, "Figure", Rect::new(r.x, y, r.w, ROW));
+    let names: Vec<&str> = Figure::ALL.iter().map(|g| g.name()).collect();
+    let mut i = Figure::ALL
+        .iter()
+        .position(|g| *g == spec.figure)
+        .unwrap_or(0);
+    if kit::choices(
+        f,
+        "mannequin/figure",
+        Rect::new(r.x + 110.0, y, r.w - 110.0, ROW),
+        &names,
+        &mut i,
+    ) && Figure::ALL[i] != spec.figure
+    {
+        let view = spec.view;
+        let build = spec.build;
+        *spec = Spec::of(Figure::ALL[i]);
+        spec.view = view;
+        spec.build = build;
+        *picked = None;
+    }
+    y += ROW;
+    if !spec.figure.is_hand() {
+        let mut heads = spec.heads;
+        let show = |v: f32| format!("{} heads", (v * 4.0).round() / 4.0);
+        slide(
+            f,
+            "mannequin/heads",
+            "Heads tall",
+            Rect::new(r.x, y, r.w, ROW),
+            &mut heads,
+            4.0,
+            9.0,
+            &show,
+        );
+        // (quarter heads)
+        spec.heads = (heads * 4.0).round() / 4.0;
+        y += ROW;
+    }
+    label(f, "Build", Rect::new(r.x, y, r.w, ROW));
+    let names: Vec<&str> = rig::BUILDS.iter().map(|b| b.0).collect();
+    let mut b = spec.build.min(names.len() - 1);
+    if kit::choices(
+        f,
+        "mannequin/build",
+        Rect::new(r.x + 110.0, y, r.w - 110.0, ROW),
+        &names,
+        &mut b,
+    ) {
+        spec.build = b;
+    }
+}
+
+fn camera_tab(f: &mut Frame, r: Rect, spec: &mut Spec) {
+    let names: Vec<String> = ANGLES.iter().map(|a| a.0.to_string()).collect();
+    let (hit, used) = pills(f, "mannequin/angle", r, &names, None);
+    if let Some(i) = hit {
+        let (_, yaw, pitch, lens) = ANGLES[i];
+        spec.view.yaw = yaw;
+        spec.view.pitch = pitch;
+        spec.view.lens = lens;
+        spec.view.zoom = 1.0;
+    }
+    let mut y = r.y + used;
+    let v = &mut spec.view;
+    let mut yaw = (v.yaw + 180.0).rem_euclid(360.0) - 180.0;
+    slide(
+        f,
+        "mannequin/yaw",
+        "Round",
+        Rect::new(r.x, y, r.w, ROW),
+        &mut yaw,
+        -180.0,
+        180.0,
+        &deg,
+    );
+    v.yaw = yaw;
+    y += ROW;
+    let mut pitch = v.pitch;
+    slide(
+        f,
+        "mannequin/pitch",
+        "Up or down",
+        Rect::new(r.x, y, r.w, ROW),
+        &mut pitch,
+        -85.0,
+        85.0,
+        &deg,
+    );
+    v.pitch = pitch;
+    y += ROW;
+    label(f, "Lens", Rect::new(r.x, y, r.w, ROW));
+    let names: Vec<String> = LENSES.iter().map(|l| format!("{l} mm")).collect();
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut i = (0..LENSES.len())
+        .min_by(|&a, &b| {
+            (LENSES[a] - v.lens)
+                .abs()
+                .total_cmp(&(LENSES[b] - v.lens).abs())
+        })
+        .unwrap_or(3);
+    if kit::choices(
+        f,
+        "mannequin/lens",
+        Rect::new(r.x + 110.0, y, r.w - 110.0, ROW),
+        &refs,
+        &mut i,
+    ) {
+        v.lens = LENSES[i];
+    }
+    y += ROW;
+    if y + ROW <= r.bottom() + 1.0 {
+        let mut light = (v.light + 180.0).rem_euclid(360.0) - 180.0;
+        slide(
+            f,
+            "mannequin/light",
+            "Light",
+            Rect::new(r.x, y, r.w, ROW),
+            &mut light,
+            -180.0,
+            180.0,
+            &deg,
+        );
+        v.light = light;
+    }
+}

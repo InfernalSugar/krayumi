@@ -1256,6 +1256,11 @@ pub fn project(
         Some(m) => extra.insert("mixer".into(), m),
         None => extra.remove("mixer"),
     };
+    // pose guide layers (by the file's layer ids)
+    match crate::shell::engine::mannequin::to_json(s, |id| Some(fid(id)).filter(|f| *f != 0)) {
+        Some(v) => extra.insert("mannequins".into(), v),
+        None => extra.remove("mannequins"),
+    };
     // thick-paint layers (by the file's layer ids)
     match crate::shell::engine::impasto::to_json(s, |id| Some(fid(id)).filter(|f| *f != 0)) {
         Some(v) => extra.insert("thickPaint".into(), v),
