@@ -246,3 +246,31 @@ fn deleting_and_renaming() {
     assert!(act(&mut e, &mut s, &format!("Branches: delete {id}")));
     assert!(s.branches.others.is_empty());
 }
+
+#[test]
+fn compare_after_the_other_branch_changed_shows_it_as_it_is_now() {
+    let (mut e, mut s) = two_layers();
+    assert!(act(&mut e, &mut s, "Branches: new Alt"));
+    let main_id = s.branches.others[0].0.clone();
+    assert!(act(&mut e, &mut s, &format!("Branches: switch {main_id}")));
+    let alt_id = s.branches.others[0].0.clone();
+    assert!(act(&mut e, &mut s, &format!("Branches: compare {alt_id}")));
+    assert!(
+        s.branches.compare.as_ref().unwrap().differs < 0.01,
+        "the same at first"
+    );
+    // to Alt, change it, back to Main, compare again
+    assert!(act(&mut e, &mut s, &format!("Branches: switch {alt_id}")));
+    let hero = named(&e, "Hero");
+    paint(&mut e, &mut s, hero, 404);
+    let alt_hero = e.painter.layer_rgba(hero);
+    let main_id = s.branches.others[0].0.clone();
+    assert!(act(&mut e, &mut s, &format!("Branches: switch {main_id}")));
+    assert!(act(&mut e, &mut s, &format!("Branches: compare {alt_id}")));
+    assert!(
+        s.branches.compare.as_ref().unwrap().differs > 0.5,
+        "Alt as it is now"
+    );
+    assert!(act(&mut e, &mut s, "Branches: take Hero"));
+    assert_eq!(e.painter.layer_rgba(named(&e, "Hero")), alt_hero);
+}

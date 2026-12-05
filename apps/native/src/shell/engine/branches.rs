@@ -161,18 +161,46 @@ fn main_info() -> Info {
 }
 
 /// The branch state for the document open (a new document starts with only Main).
-fn ensure(e: &mut Engine, s: &State) {
+fn ensure(e: &mut Engine, s: &mut State) {
     if e.branches.doc != Some(s.doc_id) {
-        forget(e);
+        forget(e, s);
         e.branches = fresh(s.doc_id);
     }
 }
 
-/// The branches put aside go (another document opened).
-fn forget(e: &mut Engine) {
+/// The branches put aside go (another document opened). A save still being written may
+/// be reading them: it's waited for first.
+fn forget(e: &mut Engine, s: &mut State) {
+    sweep_once();
     if e.branches.doc.is_some() && !e.branches.folder.as_os_str().is_empty() {
+        super::files::wait_for_save(e, s);
         let _ = std::fs::remove_dir_all(&e.branches.folder);
     }
+}
+
+/// Once a run: folders left by runs that ended without tidying up (closed tabs, a crash),
+/// those not this run's and untouched for a day, go.
+fn sweep_once() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let root = crate::paths::state_dir().join("branches");
+        let mine = format!("{}-", std::process::id());
+        let Ok(rd) = std::fs::read_dir(&root) else {
+            return;
+        };
+        for d in rd.flatten() {
+            let name = d.file_name().to_string_lossy().into_owned();
+            let old = d
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|a| a.as_secs() > 24 * 3600);
+            if !name.starts_with(&mine) && old {
+                let _ = std::fs::remove_dir_all(d.path());
+            }
+        }
+    });
 }
 
 /// Once a loop: what the Branches tab lists.
@@ -193,18 +221,30 @@ pub fn publish(e: &mut Engine, s: &mut State) {
     }
 }
 
-/// Every layer's content now: its name (`name #2`… for a second of the same name) and a
-/// fingerprint of the drawing it shows (its tiles').
-pub fn content(e: &Engine) -> Content {
-    let mut out = Content::new();
+/// Every layer's name made unique (`name #2`… for another of the same name), bottom to
+/// top, with its id. [`content`] and [`layer_named`] both name layers this way.
+fn unique_names(e: &Engine) -> Vec<(String, u32)> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
     for l in e.painter.layers() {
         let mut name = l.props.name.clone();
         let mut k = 2;
-        while out.contains_key(&name) {
+        while seen.contains(&name) {
             name = format!("{} #{k}", l.props.name);
             k += 1;
         }
-        let d = e.painter.layer_drawing(l.id);
+        seen.insert(name.clone());
+        out.push((name, l.id));
+    }
+    out
+}
+
+/// Every layer's content now: its unique name and a fingerprint of the drawing it shows
+/// (its tiles').
+pub fn content(e: &Engine) -> Content {
+    let mut out = Content::new();
+    for (name, id) in unique_names(e) {
+        let d = e.painter.layer_drawing(id);
         let mut keys = e.painter.drawing_tile_keys(d);
         keys.sort_unstable();
         let mut h = blake3::Hasher::new();
@@ -220,22 +260,12 @@ pub fn content(e: &Engine) -> Content {
     out
 }
 
-/// The layer named `name` (as [`content`] names them) and its id.
+/// The layer named `name` (as [`content`] names them): its id.
 fn layer_named(e: &Engine, name: &str) -> Option<u32> {
-    let mut seen: HashMap<String, u32> = HashMap::new();
-    for l in e.painter.layers() {
-        let n = seen.entry(l.props.name.clone()).or_insert(0);
-        *n += 1;
-        let full = if *n == 1 {
-            l.props.name.clone()
-        } else {
-            format!("{} #{n}", l.props.name)
-        };
-        if full == name {
-            return Some(l.id);
-        }
-    }
-    None
+    unique_names(e)
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, id)| id)
 }
 
 /// What saving the project's own file needs: the index, and each branch put aside (id,
@@ -264,7 +294,7 @@ pub fn for_saving(e: &Engine) -> Option<ForSaving> {
 
 /// A project just opened: its branches taken out of its file to files of their own.
 pub fn opened(e: &mut Engine, s: &mut State) {
-    forget(e);
+    forget(e, s);
     e.branches = fresh(s.doc_id);
     let Some(src) = e.files.doc.source.as_mut() else {
         return;
@@ -383,6 +413,9 @@ fn new_branch(e: &mut Engine, s: &mut State, name: &str) -> bool {
         base: now,
     };
     e.branches.parked.push((was, path));
+    // (a branch compared before may be this one's file now)
+    e.branches.other = None;
+    s.branches.compare = None;
     s.project.note = format!("You're on {} now.", info.name);
     e.branches.current = Some(info);
     s.project.unsaved = true;
@@ -427,6 +460,8 @@ fn switch(e: &mut Engine, s: &mut State, id: &str) -> bool {
     kept.current = Some(info);
     // (the new document's id: the branches go with it, their files where they are)
     kept.doc = Some(s.doc_id);
+    // (the branch compared before may have changed since: opened afresh next time)
+    kept.other = None;
     e.branches = kept;
     s.branches.compare = None;
     s.project.unsaved = true;
@@ -438,6 +473,8 @@ fn switch(e: &mut Engine, s: &mut State, id: &str) -> bool {
 }
 
 fn delete(e: &mut Engine, s: &mut State, id: &str) -> bool {
+    // (a save being written may still read its file)
+    super::files::wait_for_save(e, s);
     let Some(at) = e.branches.parked.iter().position(|(i, _)| i.id == id) else {
         return false;
     };
@@ -445,8 +482,8 @@ fn delete(e: &mut Engine, s: &mut State, id: &str) -> bool {
     let _ = std::fs::remove_file(path);
     if s.branches.compare.as_ref().is_some_and(|c| c.id == id) {
         s.branches.compare = None;
-        e.branches.other = None;
     }
+    e.branches.other = None;
     s.project.note = format!("Branch {} deleted.", info.name);
     s.project.unsaved = true;
     true
