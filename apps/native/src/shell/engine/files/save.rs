@@ -1228,6 +1228,15 @@ pub fn project(
             crate::shell::engine::paint3d::to_json(&s.paint3d),
         );
     }
+    // the moodboard
+    if s.board.items.is_empty() {
+        extra.remove("moodboard");
+    } else {
+        extra.insert(
+            "moodboard".into(),
+            crate::shell::moodboard_ui::to_json(&s.board),
+        );
+    }
     // artboards
     if s.artboards.is_empty() {
         extra.remove("artboards");

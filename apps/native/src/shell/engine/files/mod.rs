@@ -1285,6 +1285,7 @@ pub(super) fn replace(e: &mut Engine, s: &mut State, painter: Painter) {
     s.tooling = fresh_tooling(&s.tooling);
     // (an opened project brings its own)
     s.artboards.clear();
+    s.board = crate::shell::moodboard_ui::Board::empty(s.board.open);
     s.paint3d = Default::default();
     e.paint3d = Default::default();
     s.doc_id = s.doc_id.wrapping_add(1);

@@ -3117,3 +3117,36 @@ fn the_3d_view_shows_the_stroke_as_it_is_painted() {
     assert!(s.paint3d.live.is_empty(), "the stamps went");
     assert!(red_at_middle(&s), "the painter's pixels now");
 }
+
+/// The moodboard is kept in the project: its pictures as reference pictures (once each),
+/// where everything is in `extra.moodboard`; a new project starts with an empty board.
+#[test]
+fn the_moodboard_is_kept_in_the_project() {
+    let d = dir("moodboard");
+    let path = d.join("chase.ppstudio");
+    web_project(&path);
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path));
+    let (w, h) = (48u32, 24u32);
+    let mut png = Vec::new();
+    image::RgbaImage::from_raw(w, h, picture(w, h, 7))
+        .unwrap()
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    s.board.open = true;
+    crate::shell::moodboard_ui::take_picture(&mut s, "sky.png", png.clone()).unwrap();
+    crate::shell::moodboard_ui::add_note(&mut s.board);
+    s.board.items[1].text = "Dusk, warm rim light".into();
+    crate::shell::moodboard_ui::add_chip(&mut s.board, [0.9, 0.5, 0.2]);
+    s.board.items[0].grey = true;
+    let out = d.join("with board.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let back = Project::open(&out).unwrap();
+    assert_eq!(back.manifest.references.len(), 1);
+    assert!(back.manifest.extra.get("moodboard").is_some());
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out));
+    assert_eq!(s2.board.items, s.board.items);
+    assert_eq!(s2.tooling.refs.pics.len(), 1);
+    assert_eq!(s2.board.items[0].file, s2.tooling.refs.pics[0].file);
+}

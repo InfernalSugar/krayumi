@@ -390,3 +390,50 @@ keywords = [
   "new tab",
   "switch project",
 ]
+
+[[feature]]
+id = "view.moodboard"
+title = "Moodboard"
+area = "view"
+summary = "A board of its own for gathering reference pictures, notes and colour chips before you draw, kept in the project."
+where = [
+  "view:Moodboard",
+  "window:Moodboard",
+]
+about = [
+  "View › Moodboard opens a board over the canvas, the way artists pin up references before they start. Drop picture files on it, paste a picture you copied (Ctrl+V, from a browser too), or press Add pictures…. Note adds a sticky note to write on; Colour chip adds a chip of the colour you're painting with.",
+  "Drag anything to move it, drag its orange corner to size it (pictures keep their shape), drag empty board to move round it, and use the wheel to zoom. Click a picture to choose it: its bar has Flip, Grey (to judge values), To the front and Remove. Pick colours, then a click on any picture or chip, makes that the colour you paint with.",
+  "The board is kept in the project. Each picture is stored once, as one of the project's reference pictures (so the Reference panel has it too, and the same picture twice costs nothing more); where everything sits on the board is saved with it. Nothing on the board is ever part of the drawing or its exports.",
+]
+how = [
+  "Open View › Moodboard.",
+  "Drop pictures on it, paste one, or press Add pictures….",
+  "Arrange them: drag to move, the corner to size, empty space to pan, the wheel to zoom.",
+  "Add notes and colour chips where they help.",
+  "Press Pick colours and click a picture to paint with its colour.",
+  "Press Done (or Escape) to go back to the canvas.",
+]
+uses = [
+  "Gathering the look of a scene before drawing it: light, costume, setting.",
+  "A character's colour chips beside their references.",
+  "Checking reference values in grey.",
+]
+notes = [
+  "The reference pictures (button) puts any of the project's reference pictures that aren't on the board yet onto it.",
+  "Removing a picture from the board keeps it in the Reference panel.",
+  "A board holds up to 300 things.",
+]
+tips = [
+  "Delete takes the chosen thing off the board.",
+]
+practice = "Put a picture on the moodboard and pick a colour from it."
+related = [
+  "view.navigator",
+]
+keywords = [
+  "moodboard",
+  "mood board",
+  "reference board",
+  "pureref",
+  "inspiration",
+]

@@ -67,6 +67,8 @@ pub enum Wait {
     TwoViews,
     /// two or more projects open in tabs
     Tabs,
+    /// a moodboard with a picture and a colour picked from it
+    Moodboard,
 }
 
 /// What a step lights up.
@@ -841,6 +843,13 @@ fn practice_around() -> Vec<Step> {
             "view.tabs",
             "Press Ctrl+T, start a new project, then Ctrl+Tab (or click its tab over the canvas).",
         ),
+        task(
+            "A moodboard",
+            "Put a picture on the moodboard and pick a colour from it.",
+            Wait::Moodboard,
+            "view.moodboard",
+            "View › Moodboard. Drop a picture on it (or Add pictures…), press Pick colours, click the picture.",
+        ),
     ]
 }
 
@@ -984,6 +993,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Navigator => s.settings.navigator && s.nav_moves != was.nav,
         Wait::TwoViews => s.split.is_some(),
         Wait::Tabs => s.tabs.names.len() >= 2,
+        Wait::Moodboard => s.board.items.iter().any(|i| i.kind == "picture") && s.board.picks > 0,
     }
 }
 
