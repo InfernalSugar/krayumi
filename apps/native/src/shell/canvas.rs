@@ -508,15 +508,20 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     f.put_text(&cl, cx + 14.0, card.y + 22.0);
     // review: the Comment button (as a review tool's: on, a click on the drawing leaves
     // a note right there), and pins for the notes on this frame where they were left
-    if s.workspace == Workspace::Review {
+    // (every workspace: the pins while View › Note pins is on, and a note being left)
+    let in_review = s.workspace == Workspace::Review;
+    if in_review || s.settings.note_pins || s.panel.commenting {
         // (comment mode's area first: the button and pins over it, interacted later, win)
         let area = s
             .panel
             .commenting
             .then(|| f.interact(id("canvas/comment-area"), card));
-        comment_button(f, card, cx, s);
+        if in_review {
+            comment_button(f, card, cx, s);
+        }
+        let shown = in_review || s.settings.note_pins;
         let here: Vec<usize> = (0..s.notes.len())
-            .filter(|&i| s.notes[i].frame == s.frame)
+            .filter(|&i| shown && crate::shell::notes_ui::shows_on(&s.notes[i], s.frame))
             .collect();
         let mut spread = 0;
         for &i in &here {
@@ -550,8 +555,14 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             // a speech-bubble pin: round, with its bottom-left corner square
             f.put(Quad::rect(r.x, r.y, 32.0, 32.0, t.card).radius(16.0));
             f.put(Quad::rect(r.x, r.y + 16.0, 16.0, 16.0, t.card).radius(4.0));
-            f.put(Quad::rect(r.x + 3.0, r.y + 3.0, 26.0, 26.0, s.notes[i].colour).radius(13.0));
-            f.put(Quad::rect(r.x + 3.0, r.y + 16.0, 13.0, 13.0, s.notes[i].colour).radius(2.0));
+            // (a note dealt with: faded)
+            let pc = if s.notes[i].resolved {
+                krayumi_ui::theme::alpha(s.notes[i].colour, 0.35)
+            } else {
+                s.notes[i].colour
+            };
+            f.put(Quad::rect(r.x + 3.0, r.y + 3.0, 26.0, 26.0, pc).radius(13.0));
+            f.put(Quad::rect(r.x + 3.0, r.y + 16.0, 13.0, 13.0, pc).radius(2.0));
             let n = f.lay_out(
                 &(i + 1).to_string(),
                 &Style::body(13.0, t.card).weight(700),
@@ -564,7 +575,13 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             );
             if res.clicked {
                 s.panel.note = Some(i);
-                s.actions.push(Action::GoToFrame(s.notes[i].frame));
+                if !s.notes[i].whole {
+                    s.actions.push(Action::GoToFrame(s.notes[i].frame));
+                }
+                // (outside Review, where no panel lists them: the Notes window)
+                if !in_review {
+                    s.notes_ui.open = true;
+                }
             }
             if res.hovered {
                 f.tooltip(
@@ -600,6 +617,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     rasterize_card(f, card, s);
     import_card(f, card, s);
     let review = s.workspace == Workspace::Review;
+    let pins = s.settings.note_pins;
     let hints = s.tooling.clone();
     let hint = |item: &str, fallback: &str| {
         hints
@@ -622,7 +640,14 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             m.item("Add a note here", "N");
             m.item("Copy a link to this frame", "");
             m.separator();
-            m.item("Hide note pins", "");
+            m.item(
+                if pins {
+                    "Hide note pins"
+                } else {
+                    "Show note pins"
+                },
+                "",
+            );
             m.item("Reset view", "0");
             return;
         }
@@ -699,6 +724,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     });
     if let Some(item) = picked
         && !view_item(s, card, &item)
+        && !crate::shell::notes_ui::canvas_item(s, &item)
     {
         // (Guides: their settings, under the pill; Symmetry's choice: the engine's)
         let item = if item == "Guides" {
@@ -1043,15 +1069,26 @@ fn comment_here(f: &mut Frame, card: Rect, s: &mut State, area: Option<krayumi_u
     let cancel = small_button(f, "canvas/comment-cancel", cancel_r, "Cancel", false)
         || f.escaped()
         || (!f.typing() && f.take_key("Escape", false));
+    // this frame's, or the whole project's
+    let whole_r = Rect::new(r.x + 10.0, by, 128.0, 30.0);
+    let whole = s.notes_ui.whole;
+    if small_button(
+        f,
+        "canvas/comment-whole",
+        whole_r,
+        if whole {
+            "✓ Every frame"
+        } else {
+            "Every frame"
+        },
+        false,
+    ) {
+        s.notes_ui.whole = !whole;
+    }
     if post && !draft.trim().is_empty() {
-        s.notes.push(crate::state::Note {
-            author: "You".into(),
-            text: draft.trim().to_string(),
-            frame: s.frame,
-            colour: t.coral,
-            resolved: false,
-            at: Some((dx, dy)),
-        });
+        let n = crate::shell::notes_ui::new_note(s, &draft, s.frame, Some((dx, dy)), whole);
+        crate::shell::notes_ui::add(s, n);
+        s.notes_ui.whole = false;
         s.panel.note = Some(s.notes.len() - 1);
         s.actions.push(Action::Other("Post note".into()));
         s.panel.comment_at = None;

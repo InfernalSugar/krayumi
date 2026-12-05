@@ -172,8 +172,8 @@ pub struct Group {
     pub opacity: f32,
 }
 
-/// A review note pinned to a frame.
-#[derive(Debug, Clone, PartialEq)]
+/// A note pinned to a frame (or the whole project), with its replies (`notes_ui`).
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Note {
     pub author: String,
     pub text: String,
@@ -184,6 +184,23 @@ pub struct Note {
     pub resolved: bool,
     /// where on the drawing it was left (document pixels; None: just the frame)
     pub at: Option<(f32, f32)>,
+    /// for the whole project: it shows on every frame
+    pub whole: bool,
+    /// the same note in every app drawing together (made when it's left)
+    pub id: u64,
+    /// when it was left and last changed (ms since 1970; 0: not known)
+    pub time: u64,
+    pub edited: u64,
+    pub replies: Vec<Reply>,
+}
+
+/// A reply to a note.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Reply {
+    pub author: String,
+    pub text: String,
+    /// ms since 1970
+    pub time: u64,
 }
 
 /// A drawing's state in the Colour workspace.
@@ -308,6 +325,8 @@ pub struct State {
     pub tabs: crate::shell::tabs_ui::TabsUi,
     /// the moodboard (`moodboard_ui`; kept in the project)
     pub board: crate::shell::moodboard_ui::Board,
+    /// the Notes window, a reply being written, deleted notes' ids (`notes_ui`)
+    pub notes_ui: crate::shell::notes_ui::NotesUi,
     /// guide sets kept with the project (`engine::guide_sets`)
     pub guide_sets: Vec<crate::shell::engine::guide_sets::GuideSet>,
     /// selections kept with the project (`engine::saved_sel`)
@@ -582,6 +601,7 @@ impl State {
             split: None,
             tabs: Default::default(),
             board: Default::default(),
+            notes_ui: Default::default(),
             actions_rec: None,
             actions_ui: false,
             motion_ease: "inout".into(),
@@ -617,6 +637,7 @@ impl State {
                     colour: hex(0xE8492F),
                     resolved: false,
                     at: None,
+                    ..Default::default()
                 },
                 Note {
                     author: "Rin".into(),
@@ -625,6 +646,7 @@ impl State {
                     colour: hex(0x7C6CF0),
                     resolved: false,
                     at: None,
+                    ..Default::default()
                 },
             ],
             can_undo: false,

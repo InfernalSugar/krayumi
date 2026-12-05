@@ -2362,11 +2362,18 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
             colour: [0.0; 4],
             resolved: false,
             at: None,
+            ..Default::default()
         }),
         Wait::Guide => crate::shell::guide::toggle(s),
         Wait::HelpOpen => s.help.open = true,
         Wait::Adjust => s.adjust = Some(Default::default()),
         Wait::TwoViews => crate::shell::views_ui::toggle(s),
+        Wait::Replied => {
+            let n = crate::shell::notes_ui::new_note(s, "Hi", 0, None, false);
+            crate::shell::notes_ui::add(s, n);
+            let i = s.notes.len() - 1;
+            crate::shell::notes_ui::reply(s, i, "Hello");
+        }
         Wait::Moodboard => {
             s.board.open = true;
             crate::shell::moodboard_ui::add_picture(&mut s.board, "x.png", 10, 10);

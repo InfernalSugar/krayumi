@@ -383,6 +383,9 @@ pub fn open_bytes(
             ((v as f32).clamp(super::super::brushes::OPACITY_MIN, 1.0) * 100.0).round();
     }
     s.notes = super::notes_from(extra);
+    s.notes.truncate(crate::shell::notes_ui::MAX_NOTES);
+    crate::shell::notes_ui::give_ids(s);
+    s.notes_ui = Default::default();
     if std::env::var_os("KRAYUMI_BRUSH").is_some() {
         super::super::brushes::check_override(s);
     }
