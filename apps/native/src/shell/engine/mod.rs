@@ -13,6 +13,7 @@
 
 pub mod actions;
 pub mod adjust;
+pub mod align;
 pub mod artboards;
 pub mod brushes;
 pub mod canvas_size;
@@ -39,6 +40,7 @@ pub mod motion;
 pub mod paint3d;
 pub mod quickshape;
 pub mod saved_sel;
+pub mod sel_stroke;
 pub mod shapes;
 pub mod sound;
 #[cfg(test)]
@@ -328,6 +330,37 @@ pub const RECENT_COLOURS: usize = 12;
 
 /// A colour painted with, first among the recent ones (`#rrggbb`, as the current app keeps
 /// them).
+/// The colour picked from the screen, once it's come: the one painted with now, and one of
+/// the recent colours.
+pub fn screen_picked(s: &mut State) {
+    let Some(answer) = s.screen_pick.as_ref().and_then(|p| p.answer()) else {
+        return;
+    };
+    s.screen_pick = None;
+    match answer {
+        Ok([r, g, b]) => {
+            let c = [r, g, b, 1.0];
+            s.colour = c;
+            s.colour_name = crate::shell::panel::hex_name(c);
+            remember_colour(s, c);
+            s.screen_picks += 1;
+            s.project.note = format!("Picked {} from the screen.", s.colour_name);
+        }
+        Err(why) => {
+            if !why.is_empty() {
+                s.project.note = why;
+            }
+        }
+    }
+}
+
+/// Starts picking a colour from the screen (not while one is being picked already).
+pub fn pick_from_screen(s: &mut State) {
+    if s.screen_pick.is_none() {
+        s.screen_pick = Some(crate::screen_pick::pick());
+    }
+}
+
 pub fn remember_colour(s: &mut State, c: [f32; 4]) {
     let h = crate::shell::panel::hex_name(c).to_lowercase();
     let r = &mut s.settings.recent_colours;
@@ -673,6 +706,8 @@ impl Engine {
                         || matches!(a, Action::Other(n) if crate::shell::palettes::apply(s, n))
                         || files::apply(self, s, a)
                         || matches!(a, Action::Other(n) if canvas_size::apply_action(self, s, n))
+                        || matches!(a, Action::Other(n) if align::apply(self, s, n))
+                        || matches!(a, Action::Other(n) if sel_stroke::apply(self, s, n))
                         || matches!(a, Action::Other(n) if colours::apply(self, s, n))
                         || matches!(a, Action::Other(n) if files::depth_action(self, s, n))
                         || export::apply(self, s, a)
@@ -770,11 +805,13 @@ impl Engine {
         layer_style_tick(self, s);
         fill::tick(self, s);
         tools::refine_tick(self, s);
+        sel_stroke::tick(self, s);
         shapes::tick(self, s);
         let linked = link::tick(self, s, now);
         if let Some(c) = self.painted_colour.take() {
             remember_colour(s, c);
         }
+        screen_picked(s);
         let carrying = tools::colour::carry_tick(self, s);
         // a colour drop's Spread slider goes after a while
         if s.tooling.dropped.is_some_and(|d| now >= d.until) {

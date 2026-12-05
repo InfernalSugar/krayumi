@@ -71,6 +71,12 @@ pub enum Wait {
     Moodboard,
     /// a note with a reply
     Replied,
+    /// layers lined up or spread out (Align and distribute)
+    Aligned,
+    /// the selection stroked
+    SelStroked,
+    /// a colour picked from the screen
+    ScreenPicked,
 }
 
 /// What a step lights up.
@@ -630,6 +636,13 @@ fn practice_layers() -> Vec<Step> {
             "Right-click the layer › Clip to below.",
         ),
         task(
+            "Line them up",
+            "Paint on three layers, Ctrl+click all three, then Align › Gaps across.",
+            Wait::Aligned,
+            "layers.align",
+            "Ctrl+click layers in the Layer tab; the Align button is in the bar under the list.",
+        ),
+        task(
             "A mask",
             "Add a mask to a layer and hide part of it with black.",
             Wait::Masked,
@@ -662,6 +675,13 @@ fn practice_selections() -> Vec<Step> {
             Wait::Tool(Tool::Wand),
             "tool.wand",
             "Click inside a filled area with the wand.",
+        ),
+        task(
+            "Outline it",
+            "Select a shape and give it a 6 px outside outline with Stroke….",
+            Wait::SelStroked,
+            "sel.stroke",
+            "Right-click inside the selection › Stroke…, then Done.",
         ),
     ]
 }
@@ -763,6 +783,13 @@ fn practice_colour() -> Vec<Step> {
             Wait::Tool(Tool::Gradient),
             "tool.gradient",
             "Shift+G picks it; drag across the canvas.",
+        ),
+        task(
+            "From anywhere",
+            "Pick a colour from another window on your screen (Shift+I) and paint with it.",
+            Wait::ScreenPicked,
+            "colour.pick-screen",
+            "The eyedropper button beside the hex code in the Colour tab does it too.",
         ),
         task(
             "Adjust",
@@ -889,6 +916,9 @@ struct Snap {
     cels: usize,
     notes: usize,
     nav: u32,
+    aligns: u32,
+    sel_strokes: u32,
+    screen_picks: u32,
 }
 
 fn cels(s: &State) -> usize {
@@ -907,6 +937,9 @@ impl Snap {
             cels: cels(s),
             notes: s.notes.len(),
             nav: s.nav_moves,
+            aligns: s.aligns,
+            sel_strokes: s.sel_strokes,
+            screen_picks: s.screen_picks,
         }
     }
 }
@@ -1004,6 +1037,9 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Tabs => s.tabs.names.len() >= 2,
         Wait::Replied => s.notes.iter().any(|n| !n.replies.is_empty()),
         Wait::Moodboard => s.board.items.iter().any(|i| i.kind == "picture") && s.board.picks > 0,
+        Wait::Aligned => s.aligns > was.aligns,
+        Wait::SelStroked => s.sel_strokes > was.sel_strokes,
+        Wait::ScreenPicked => s.screen_picks > was.screen_picks,
     }
 }
 

@@ -2879,3 +2879,195 @@ fn wrap_around_paints_a_seamless_tile() {
     other(&mut e, &mut s, super::WRAP);
     assert!(!e.painter.wrap());
 }
+
+/// The box of layer `id`'s paint.
+fn bx(e: &Engine, id: u32) -> [i64; 4] {
+    e.painter.layer_box(id).expect("painted")
+}
+
+/// Align and distribute: the layers picked together line up, spread out with equal gaps,
+/// each change one undo step.
+#[test]
+fn align_and_distribute_move_picked_layers_in_one_step() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    block(&mut e, &mut s, [20.0, 20.0, 60.0, 60.0]);
+    let a = e.painter.active_layer();
+    e.apply(&mut s, &Action::NewLayer);
+    block(&mut e, &mut s, [150.0, 100.0, 210.0, 140.0]);
+    let b = e.painter.active_layer();
+    e.apply(&mut s, &Action::NewLayer);
+    block(&mut e, &mut s, [300.0, 40.0, 330.0, 80.0]);
+    let c = e.painter.active_layer();
+    e.tick(&mut s, std::time::Instant::now());
+    s.panel.layer_picks = vec![a, b, c];
+    assert_eq!(crate::shell::engine::align::targets(&s).len(), 3);
+    let tops = |e: &Engine| [bx(e, a)[1], bx(e, b)[1], bx(e, c)[1]];
+    let before = tops(&e);
+    let top = *before.iter().min().unwrap();
+    other(&mut e, &mut s, "Align: top each");
+    assert_eq!(tops(&e), [top; 3], "all on the top line");
+    assert_eq!(s.aligns, 1);
+    // equal gaps across the canvas
+    other(&mut e, &mut s, "Align: gaps-x canvas");
+    let (ba, bb, bc) = (bx(&e, a), bx(&e, b), bx(&e, c));
+    assert_eq!(ba[0], 0, "the first at the canvas's left");
+    assert_eq!(bc[2], 400, "the last at its right");
+    let (g1, g2) = (bb[0] - ba[2], bc[0] - bb[2]);
+    assert!((g1 - g2).abs() <= 1, "equal gaps: {g1} {g2}");
+    // one undo: back to lined up only
+    e.apply(&mut s, &Action::Undo);
+    assert_eq!(tops(&e), [top; 3]);
+    assert_ne!(bx(&e, a)[0], 0);
+    e.apply(&mut s, &Action::Undo);
+    assert_eq!(tops(&e), before);
+    // two picked can't spread out; one layer lines up with the canvas
+    s.panel.layer_picks = vec![a, b];
+    other(&mut e, &mut s, "Align: gaps-x each");
+    assert!(
+        s.project.note.contains("three or more"),
+        "{}",
+        s.project.note
+    );
+    s.panel.layer_picks.clear();
+    other(&mut e, &mut s, "Align: right canvas");
+    assert_eq!(bx(&e, c)[2], 400);
+}
+
+/// A text layer lined up stays text, its box moved with it; a line layer's strokes move
+/// with its pixels and stay editable.
+#[test]
+fn aligned_text_and_line_layers_keep_what_they_are() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Text;
+    click(&mut e, &mut s, (140.0, 160.0));
+    // (the app ticks while the person types)
+    e.tick(&mut s, std::time::Instant::now());
+    let t = s.tooling.text.as_ref().unwrap().layer;
+    s.tooling.text.as_mut().unwrap().text = "Hello".into();
+    other(&mut e, &mut s, "Text: changed");
+    e.tick(&mut s, std::time::Instant::now());
+    other(&mut e, &mut s, "Text: commit");
+    e.tick(&mut s, std::time::Instant::now());
+    let spec_x = |e: &Engine| {
+        let l = e.painter.layers().iter().find(|l| l.id == t).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&l.props.text).unwrap();
+        v["x"].as_f64().unwrap()
+    };
+    let (x0, sx) = (bx(&e, t)[0], spec_x(&e));
+    s.tool = Tool::Brush;
+    other(&mut e, &mut s, "Align: left canvas");
+    assert_eq!(bx(&e, t)[0], 0);
+    assert!(
+        (spec_x(&e) - (sx - x0 as f64)).abs() < 0.01,
+        "the text's box moved as far"
+    );
+    assert!(
+        e.painter
+            .layers()
+            .iter()
+            .any(|l| l.id == t && !l.props.text.is_empty()),
+        "still text"
+    );
+    // a line layer
+    other(&mut e, &mut s, "Layer: new line layer");
+    let l = e.painter.active_layer();
+    e.tick(&mut s, std::time::Instant::now());
+    block(&mut e, &mut s, [200.0, 100.0, 240.0, 130.0]);
+    let d = e.painter.layer_drawing(l);
+    let xs = |e: &mut Engine| {
+        lines_tool::strokes_of_drawing(e, d)
+            .iter()
+            .flat_map(|st| {
+                st.pts
+                    .chunks(krayumi_together::lines::STRIDE)
+                    .map(|q| q[0])
+                    .collect::<Vec<_>>()
+            })
+            .fold(f32::MAX, f32::min)
+    };
+    let (lx, sx) = (bx(&e, l)[0], xs(&mut e));
+    assert!(sx < 1e6, "strokes kept");
+    other(&mut e, &mut s, "Align: left canvas");
+    let dx = -lx as f32;
+    assert_eq!(bx(&e, l)[0], 0);
+    assert!(
+        (xs(&mut e) - (sx + dx)).abs() < 0.01,
+        "the strokes moved along"
+    );
+    assert!(l_lines(&e, l), "still a line layer");
+}
+
+/// Stroke…: the line shows live, a change replaces it, Cancel takes it back (nothing to
+/// redo), Done keeps it as one step.
+#[test]
+fn stroke_selection_shows_live_and_keeps_or_cancels() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (100.0, 100.0), (200.0, 180.0));
+    assert!(s.tooling.selection.is_some());
+    s.colour = krayumi_ui::theme::hex(0x16161A);
+    let before = e.painter.history_steps().0.len();
+    s.dialogs.stroke.show();
+    s.dialogs.stroke.width = 6.0;
+    crate::shell::engine::sel_stroke::tick(&mut e, &mut s);
+    // outside: 6 px left of the edge
+    assert!(px(&mut e, 96, 140)[0] < 60, "the line outside");
+    assert!(px(&mut e, 92, 140)[0] > 200, "6 px wide");
+    assert!(px(&mut e, 110, 140)[0] > 200, "inside untouched");
+    // wider: the last one taken back, not added to
+    s.dialogs.stroke.width = 12.0;
+    crate::shell::engine::sel_stroke::tick(&mut e, &mut s);
+    assert!(px(&mut e, 90, 140)[0] < 60);
+    assert_eq!(e.painter.history_steps().0.len(), before + 1);
+    // Cancel
+    s.dialogs.stroke.open = false;
+    s.dialogs.stroke.cancelled = true;
+    crate::shell::engine::sel_stroke::tick(&mut e, &mut s);
+    assert!(px(&mut e, 96, 140)[0] > 200, "gone");
+    assert_eq!(e.painter.history_steps().0.len(), before);
+    assert!(e.painter.history_steps().1.is_empty(), "nothing to redo");
+    assert_eq!(s.sel_strokes, 0);
+    // Done, inside with the brush
+    s.dialogs.stroke.show();
+    s.dialogs.stroke.at = 0;
+    s.dialogs.stroke.kind = 1;
+    crate::shell::engine::sel_stroke::tick(&mut e, &mut s);
+    s.dialogs.stroke.open = false;
+    crate::shell::engine::sel_stroke::tick(&mut e, &mut s);
+    assert!(
+        px(&mut e, 103, 140)[0] < 200,
+        "the brush ran inside the edge"
+    );
+    assert!(px(&mut e, 92, 140)[0] > 200, "nothing outside");
+    assert_eq!(e.painter.history_steps().0.len(), before + 1);
+    assert_eq!(s.sel_strokes, 1);
+    assert!(s.tooling.selection.is_some(), "still selected");
+    // the action, for demos
+    assert!(other(&mut e, &mut s, "Stroke selection: 4 outside line"));
+    assert_eq!(s.sel_strokes, 2);
+}
+
+/// A colour picked from the screen (answered at once here) is the colour now and a recent
+/// one.
+#[test]
+fn a_colour_picked_from_the_screen_is_the_colour_now() {
+    let (mut e, mut s) = engine();
+    // SAFETY: (tests in this binary don't read this variable elsewhere)
+    unsafe { std::env::set_var("KRAYUMI_PICK_ANSWER", "#3366cc") };
+    crate::shell::engine::pick_from_screen(&mut s);
+    unsafe { std::env::remove_var("KRAYUMI_PICK_ANSWER") };
+    e.tick(&mut s, std::time::Instant::now());
+    assert!(s.screen_pick.is_none());
+    assert_eq!(
+        crate::shell::panel::hex_name(s.colour).to_lowercase(),
+        "#3366cc"
+    );
+    assert_eq!(
+        s.settings.recent_colours.first().map(String::as_str),
+        Some("#3366cc")
+    );
+    assert_eq!(s.screen_picks, 1);
+}

@@ -657,3 +657,53 @@ keywords = [
   "ctrl j",
   "copy to new layer",
 ]
+
+[[feature]]
+id = "layers.align"
+title = "Align and distribute"
+area = "layers"
+summary = "Line layers up by their edges or middles, against each other, the selection, the canvas or the camera, or spread them out evenly, in one step."
+where = [
+  "layer:Align and distribute…",
+  "window:Align and distribute",
+]
+about = [
+  "Lining things up by eye is slow and never quite exact. Align moves layers so that their left edges, right edges, top or bottom edges, or middles all sit on the same line. Spread out places three or more layers evenly: either with their middles the same distance apart, or with the same gap between each one, which suits things of different sizes.",
+  "It works on what's painted on each layer on the frame you're looking at, measured from its painted pixels. Text and shape layers stay editable and line layers keep their editable strokes. A smart layer stays smart. Fill layers, live copies and linked pictures can't be moved this way, and locked layers stay where they are.",
+  "Against decides what they line up with. Each other uses the box around all the picked layers. Selection uses the box around what's selected. Canvas uses the whole canvas, and Camera uses the cut's camera frame. With only one layer, Align lines it up with the selection, the canvas or the camera.",
+]
+how = [
+  "In the Layer tab, Ctrl+click the layers to line up. A bar appears under the list.",
+  "Click Align in that bar (or right-click a layer › Align and distribute…). The Align and distribute window opens.",
+  "Choose what to line them up against: Each other, Selection, Canvas or Camera.",
+  "Click a button: Left, Centre, Right, Top, Middle or Bottom lines them up; Middles across or down, or Gaps across or down, spreads them out.",
+  "Each click is one step that Undo takes back. Click Done when finished.",
+]
+uses = [
+  "Lining up buttons, panels or labels in a layout or comic page.",
+  "Centring a character or a logo on the canvas.",
+  "Spacing a row of drawings evenly for a turnaround or a sheet of expressions.",
+]
+notes = [
+  "Spreading out needs three or more layers. Lining up with each other needs two or more.",
+  "Paint pushed past the canvas edge is cut off, as it is when the canvas is made smaller.",
+  "In an animation only the frame showing moves. Other frames stay where they are.",
+]
+tips = [
+  "Gaps across keeps equal spaces between things of different widths. Middles across is better for things of the same size.",
+]
+demo = "align"
+practice = "Pick three layers and spread them out with equal gaps."
+related = [
+  "layers.basics",
+  "tool.transform",
+]
+keywords = [
+  "align",
+  "distribute",
+  "centre",
+  "center",
+  "line up",
+  "spacing",
+  "even",
+]

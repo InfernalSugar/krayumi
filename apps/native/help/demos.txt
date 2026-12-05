@@ -492,3 +492,59 @@ wait 140
 frame 5
 wait 600
 end
+
+demo align
+tool Brush
+colour #E8492F
+size 30
+line 300 40,40 60,50
+newlayer
+colour #16161A
+line 300 150,150 190,170
+newlayer
+colour #FFD84D
+line 300 230,70 330,80
+wait 400
+say Line them up: their middles on one line
+act Align: middle each all
+wait 900
+say Spread out: equal gaps between them
+act Align: gaps-x canvas all
+wait 900
+say Centred on the canvas, all at once
+act Align: centre canvas all
+wait 1200
+end
+
+demo stroke-selection
+tool Brush
+colour #D9D2FF
+size 60
+stroke 600 120,90 240,120
+wait 200
+say Select, then Stroke… draws along the edge
+tool Select
+line 500 80,50 280,170
+colour #16161A
+act Stroke selection: 5 outside line 1
+wait 900
+say Or run your brush along it, tapered
+colour #E8492F
+act Stroke selection: 10 inside brush 1 taper
+wait 1200
+end
+
+demo pick-screen
+tool Brush
+colour #16161A
+size 8
+stroke 600 40,150 140,110 240,160 320,120
+wait 300
+say Shift+I, or the eyedropper by the hex code: click any colour on your screen
+wait 900
+colour #4DA3FF
+say It's your colour now, and in Recent
+size 30
+line 600 60,70 300,70
+wait 1200
+end

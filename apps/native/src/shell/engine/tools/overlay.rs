@@ -826,6 +826,7 @@ fn selection_menu(f: &mut Frame, card: Rect, s: &mut State) {
         m.item("Grow selection", "");
         m.item("Shrink selection", "");
         m.item(REFINE, "");
+        m.item(STROKE, "");
         m.item("Select layer contents", "");
         m.item(crate::shell::engine::saved_sel::SAVE, "");
         m.item(QUICK_MASK, "Q");
@@ -838,6 +839,10 @@ fn selection_menu(f: &mut Frame, card: Rect, s: &mut State) {
         let item = loaded_item(item);
         if item == REFINE {
             s.dialogs.refine.show();
+            return;
+        }
+        if item == STROKE {
+            s.dialogs.stroke.show();
             return;
         }
         if item == "Transform" {
@@ -875,6 +880,9 @@ pub const QUICK_MASK: &str = "Quick mask";
 
 /// The selection menu's Refine edge… item (opens its window).
 pub const REFINE: &str = "Refine edge…";
+
+/// The selection menu's Stroke… item (opens its window).
+pub const STROKE: &str = "Stroke…";
 
 /// The tools' keys (not while a text field has the keyboard); while text is typed on the
 /// canvas, every key types.
@@ -940,6 +948,10 @@ fn keys(f: &mut Frame, s: &mut State) {
     // Ctrl+Shift+I: the selection inverted (as the current app's)
     if f.take_ctrl_shift_key("i") {
         push(s, "Invert selection");
+    }
+    // Shift+I: a colour picked from anywhere on the screen
+    if f.take_shift_key("i") {
+        crate::shell::engine::pick_from_screen(s);
     }
     // the Pen: Backspace takes back a point (as the current app's), Enter strokes the path,
     // Escape lets it go

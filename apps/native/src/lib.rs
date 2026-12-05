@@ -5,6 +5,7 @@ pub mod bug_report;
 pub mod packs;
 pub mod paths;
 pub mod priority;
+pub mod screen_pick;
 pub mod settings;
 pub mod shell;
 pub mod state;

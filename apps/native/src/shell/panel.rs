@@ -862,7 +862,7 @@ fn hex_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
         s.panel.hex = hex_name(s.colour);
     }
     let mut v = std::mem::take(&mut s.panel.hex);
-    let fw = 112.0;
+    let fw = 100.0;
     let fr = Rect::new(chip.right() + 8.0, y, fw, h);
     hit!(s, fr, "hex");
     let mut changed = false;
@@ -883,13 +883,34 @@ fn hex_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
         f.unfocus();
     }
     s.panel.hex = v;
+    // Pick from screen: a colour from anywhere, other apps' windows too
+    let pr = Rect::new(fr.right() + 8.0, y + (h - 34.0) / 2.0, 34.0, 34.0);
+    hit!(s, pr, "pick-screen");
+    let picking = s.screen_pick.is_some();
+    let mut pressed = false;
+    f.row_in(pr, 0.0, |f| {
+        pressed = f
+            .icon_button(
+                "panel/pick-screen",
+                crate::shell::tools::EYEDROPPER,
+                "Pick from screen (Shift+I): a colour from anywhere, other apps too",
+                picking,
+                false,
+            )
+            .clicked;
+    });
+    if pressed {
+        crate::shell::engine::pick_from_screen(s);
+    }
     // the recent colours, after it
     let recent = s.settings.recent_colours.clone();
-    let mut sx = fr.right() + 12.0;
+    let mut sx = pr.right() + 10.0;
     let d = 24.0;
     if !recent.is_empty() {
         let l = f.lay_out("Recent", &Style::body(11.0, subtle()).weight(600), None);
-        if sx + l.width + 8.0 + d <= x + w {
+        // (the label only where it leaves room for the colours: they come first)
+        let dots = recent.len().min(3) as f32 * (d + 6.0);
+        if sx + l.width + 8.0 + dots <= x + w {
             f.put_text(&l, sx, y + (h - l.height) / 2.0);
             sx += l.width + 8.0;
         }
@@ -1574,10 +1595,11 @@ fn picked_bar(f: &mut Frame, s: &mut State, r: Rect) {
     let labels = [
         if hidden { "Show all" } else { "Hide all" },
         if locked { "Unlock all" } else { "Lock all" },
+        "Align",
         "Delete",
         "Done",
     ];
-    let w = (r.w - 3.0 * 6.0) / 4.0;
+    let w = (r.w - 4.0 * 6.0) / 5.0;
     for (k, label) in labels.iter().enumerate() {
         let br = Rect::new(r.x + k as f32 * (w + 6.0), r.y, w, r.h);
         hit!(s, br, "picked/{k}");
@@ -1585,7 +1607,8 @@ fn picked_bar(f: &mut Frame, s: &mut State, r: Rect) {
             match k {
                 0 => rows.iter().for_each(|&i| s.layers[i].visible = hidden),
                 1 => rows.iter().for_each(|&i| s.layers[i].locked = !locked),
-                2 => {
+                2 => s.dialogs.align.show(true),
+                3 => {
                     let ids: Vec<String> = picks.iter().map(|l| l.to_string()).collect();
                     s.actions.push(Action::Other(format!(
                         "{}{}",
@@ -2750,6 +2773,7 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                     .is_some_and(|t| s.motion.contains_key(&t.layer));
                 items.push(("Motion keys…".into(), tick(keyed)));
                 items.push((COMPS_ITEM.into(), String::new()));
+                items.push((ALIGN_ITEM.into(), String::new()));
             } else {
                 items.push(("Change the adjustment…".into(), String::new()));
             }
@@ -2874,6 +2898,9 @@ const SMART_ITEM: &str = "Make smart layer";
 /// The Layers menu's layer comps item.
 const COMPS_ITEM: &str = "Layer comps…";
 
+/// The Layers menu's Align and distribute item.
+const ALIGN_ITEM: &str = "Align and distribute…";
+
 /// What a layer's or group's menu item does.
 fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &str) {
     use crate::shell::engine::frames::ops;
@@ -2935,6 +2962,10 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
             }
         }
         COMPS_ITEM => s.comps_ui = true,
+        ALIGN_ITEM => {
+            let picked = !picked_layers(s).is_empty();
+            s.dialogs.align.show(picked);
+        }
         SMART_ITEM => op(s, "Layer: make smart"),
         LIVE_COPY_ITEM => op(s, "Layer: live copy"),
         "Motion keys…" => {
@@ -3665,6 +3696,53 @@ mod tests {
         assert!(h.s.dialogs.style.open);
     }
 
+    /// The Align and Stroke windows draw; Align's buttons ask for the align actions, and
+    /// the layer menu offers Align and distribute.
+    #[test]
+    fn the_align_and_stroke_windows_draw() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let items = menu_items(&h.s, LAYER_MENU, 0).unwrap().1;
+        assert!(items.iter().any(|(n, _)| n == ALIGN_ITEM));
+        let win = Rect::new(0.0, 0.0, W, H);
+        let pass = |h: &mut Harness| {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        };
+        h.s.dialogs.align.show(false);
+        pass(&mut h);
+        pass(&mut h);
+        h.save("align-window");
+        assert!(h.s.dialogs.align.open);
+        // its Centre button: centred on the canvas (Canvas, with no layers picked)
+        let b = h.ui.rect_of("align/line/1").expect("the Centre button");
+        h.s.actions.clear();
+        h.ui.pointer_moved(b.x + b.w / 2.0, b.y + b.h / 2.0);
+        pass(&mut h);
+        h.ui.pointer_button(true);
+        pass(&mut h);
+        h.ui.pointer_button(false);
+        pass(&mut h);
+        assert!(
+            h.s.actions
+                .contains(&Action::Other("Align: centre canvas".into())),
+            "{:?}",
+            h.s.actions
+        );
+        h.s.dialogs.align = Default::default();
+        h.s.dialogs.stroke.show();
+        h.s.dialogs.stroke.kind = 1;
+        pass(&mut h);
+        pass(&mut h);
+        h.save("stroke-window");
+        assert!(h.s.dialogs.stroke.open);
+        assert!(
+            h.ui.rect_of("stroke/taper").is_some(),
+            "the brush's settings show"
+        );
+    }
+
     /// The fill layer window draws, each kind; the layer menu offers it and layer comps.
     #[test]
     fn the_fill_window_and_comps_card_draw() {
@@ -4363,7 +4441,13 @@ mod tests {
         pick(&mut h, 1);
         h.s.actions.clear();
         h.pass();
+        // Align opens its window, against each other
         h.click("picked/2");
+        assert!(h.s.dialogs.align.open);
+        assert_eq!(h.s.dialogs.align.against, 0);
+        h.s.dialogs.align = Default::default();
+        h.pass();
+        h.click("picked/3");
         assert_eq!(
             h.s.actions,
             vec![Action::Other(format!(

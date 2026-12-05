@@ -264,3 +264,47 @@ keywords = [
   "squint",
   "check",
 ]
+
+[[feature]]
+id = "colour.pick-screen"
+title = "Pick a colour from the screen"
+area = "colour"
+summary = "Pick from screen takes a colour from anywhere on your screen, including other apps' windows, such as a reference open in your browser."
+where = [
+  "panel:Colour",
+  "key:pick-screen",
+]
+about = [
+  "The Eyedropper tool picks colours from your drawing. Pick from screen works on everything else you can see: a photo in a browser, a painting in an image viewer, another app's palette. The colour becomes the one you paint with and goes into your recent colours.",
+  "On Linux your desktop's own colour picker shows, with its magnifier, whether you use Wayland or X11. On Windows the screen freezes for a moment, with a magnifier at the pointer.",
+]
+how = [
+  "Open the Colour tab and click the eyedropper button beside the hex code, or press Shift+I.",
+  "Move the pointer over the colour you want, anywhere on the screen. The magnifier shows the exact pixel.",
+  "Click to take it. Press Escape (or right-click on Windows) to stop without picking.",
+]
+uses = [
+  "Taking colours straight from reference photos in your browser.",
+  "Matching a colour from another app or a website.",
+]
+notes = [
+  "On Linux this needs a desktop portal that offers colour picking (GNOME, KDE and Hyprland do). If yours doesn't, a note says so.",
+  "Colours are picked as the screen shows them, so a display set to a different colour profile may give slightly different values.",
+]
+tips = [
+  "Picked colours land in Recent beside the button, so you can pick several and choose between them.",
+]
+demo = "pick-screen"
+practice = "Pick a colour from another window on your screen and paint with it."
+related = [
+  "tool.eyedropper",
+  "colour.palettes",
+]
+keywords = [
+  "eyedropper",
+  "pick colour",
+  "screen",
+  "browser",
+  "outside",
+  "color picker",
+]
