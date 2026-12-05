@@ -957,10 +957,7 @@ fn thick_bar(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let k = ((l.azimuth / 45.0).round() as usize) % 8;
     let chips: [(&str, String); 3] = [
         ("canvas/thick/dry", "Dry the paint".into()),
-        (
-            "canvas/thick/light",
-            format!("Light from {}", arrows[k]),
-        ),
+        ("canvas/thick/light", format!("Light from {}", arrows[k])),
         (
             "canvas/thick/strength",
             format!("Light {} %", (l.strength * 100.0).round()),

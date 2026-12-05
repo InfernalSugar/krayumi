@@ -3411,3 +3411,46 @@ fn thick_paint_ridges_lit_wet_mixing_and_dry() {
     assert!(other(&mut e, &mut s, &format!("{}45 40 0.8", im::LIGHT)));
     assert_ne!(get(&e, t.light, 180, 89), before, "lit from the other side");
 }
+
+/// Thick paint's cost a move on a 4K canvas (run with --release --ignored): the slowest
+/// move of a long stroke at 60 px, against the budget of a display frame and 4 ms.
+#[test]
+#[ignore = "a timing: cargo test --release -- --ignored thick_paint_speed"]
+fn thick_paint_speed() {
+    use crate::shell::engine::impasto as im;
+    let mut s = State::demo();
+    s.workspace = crate::state::Workspace::Draw;
+    s.view.doc_w = 3840;
+    s.view.doc_h = 2160;
+    let mut e = Engine::new(3840, 2160);
+    e.tick(&mut s, std::time::Instant::now());
+    other(&mut e, &mut s, im::ON);
+    s.tool = Tool::Brush;
+    s.set_brush_px(60.0);
+    s.colour = [0.2, 0.4, 0.8, 1.0];
+    e.pointer(&mut s, Phase::Down, at(200.0, 1000.0));
+    let mut worst = std::time::Duration::ZERO;
+    let mut total = std::time::Duration::ZERO;
+    let n = 400;
+    for i in 1..=n {
+        // a pen at 240 Hz moving 8 px a sample
+        let t = std::time::Instant::now();
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            at(
+                200.0 + i as f32 * 8.0,
+                1000.0 + (i as f32 * 0.05).sin() * 300.0,
+            ),
+        );
+        let d = t.elapsed();
+        worst = worst.max(d);
+        total += d;
+    }
+    e.pointer(&mut s, Phase::Up, at(200.0 + n as f32 * 8.0, 1000.0));
+    eprintln!(
+        "thick paint: {:?} a move on average, {:?} at worst",
+        total / n,
+        worst
+    );
+}

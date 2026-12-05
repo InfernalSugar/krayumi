@@ -85,9 +85,10 @@ pub struct Oil {
     carry: [f32; 3],
     load: f32,
     last: Option<(f32, f32)>,
-    /// the box changed so far (x0, y0, x1, y1, inclusive)
+    /// the box this move changed (x0, y0, x1, y1, inclusive)
     dirty: Option<(i32, i32, i32, i32)>,
-    shown: Option<u64>,
+    /// steps written so far this stroke (joined into one when the pen lifts)
+    steps: usize,
     paints: HashMap<[u8; 3], Paint>,
     /// how far along the stroke (px), for the bristles' streaks
     run: f32,
@@ -289,7 +290,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             load: 1.0,
             last: None,
             dirty: None,
-            shown: None,
+            steps: 0,
             paints: HashMap::new(),
             run: 0.0,
         });
@@ -335,7 +336,11 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
     }
     show(e, s, &mut oil);
     if phase == Phase::Up {
-        if oil.shown.is_some() {
+        // (the stroke's steps: one)
+        for _ in 1..oil.steps {
+            e.painter.join_last_edits();
+        }
+        if oil.steps > 0 {
             s.tooling.history_done += 1;
             s.project.unsaved = true;
         }
@@ -344,14 +349,12 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
     }
 }
 
-/// The stroke so far written to the three layers (the last showing taken back): one step.
+/// What this move changed written to the three layers (only its box: a long stroke costs
+/// no more a move than a short one).
 fn show(e: &mut Engine, s: &State, oil: &mut Oil) {
-    let Some(b) = oil.dirty else {
+    let Some(b) = oil.dirty.take() else {
         return;
     };
-    if let Some(edits) = oil.shown.take() {
-        e.painter.take_back(edits);
-    }
     let (x0, y0, x1, y1) = b;
     let (bw, bh) = ((x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize);
     let mut col = vec![0u8; bw * bh * 4];
@@ -388,12 +391,7 @@ fn show(e: &mut Engine, s: &State, oil: &mut Oil) {
         (lb.3 - lb.1 + 1) as u32,
         &light,
     ) as usize;
-    for _ in 1..n {
-        e.painter.join_last_edits();
-    }
-    if n > 0 {
-        oil.shown = Some(e.painter.edits());
-    }
+    oil.steps += n;
 }
 
 /// The light of a whole thick-paint layer worked out again (a new light direction): one
