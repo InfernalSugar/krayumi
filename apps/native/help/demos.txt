@@ -548,3 +548,26 @@ size 30
 line 600 60,70 300,70
 wait 1200
 end
+
+demo colour-blind
+tool Brush
+colour #3E9C4A
+size 70
+stroke 600 40,150 160,110 320,150
+colour #D8443A
+size 40
+stroke 500 80,60 200,90 300,60
+wait 500
+say Colour-blind view › Deuteranopia: the red and the green come close
+look deuteranopia
+wait 1600
+say Protanopia: the red goes dark
+look protanopia
+wait 1400
+say Tritanopia: blues and greens come close instead
+look tritanopia
+wait 1400
+say Off: your colours again. It never changes the drawing.
+look normal
+wait 1200
+end

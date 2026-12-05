@@ -332,7 +332,8 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
     sh.e.apply(&mut sh.s, &Action::Undo);
     assert_eq!(painted(&sh.e), before);
     // outside: the canvas's menu, whose Symmetry turns it on
-    let outside = sh.screen((150.0, 150.0));
+    // (high up: the menu is tall, and opens where it fits below)
+    let outside = sh.screen((150.0, 60.0));
     sh.canvas_menu(outside);
     let canvas_items = [
         "Paste",
@@ -423,6 +424,7 @@ fn the_canvas_menu_s_views_change_how_it_shows() {
         "Grayscale view",
         "Notan view",
         "Squint view",
+        "Colour-blind view",
     ];
     let menu_at = sh.screen((60.0, 60.0));
     let pick = |sh: &mut Shell, item: &str| {
@@ -483,6 +485,39 @@ fn the_canvas_menu_s_views_change_how_it_shows() {
     assert!(!sh.s.look.squint);
     let plain = sh.drawn();
     assert_ne!(sharp, plain, "squint changes what shows");
+    // colour-blind views: deuteranopia shows the red as a dull yellow-brown (red and green
+    // close), the same numbers as `colour::vision`; Off is as it was
+    sh.canvas_menu(menu_at);
+    sh.sub_choice(menu_at, &items, "Colour-blind view", 2);
+    assert!(!sh.ui.overlay_open(), "a choice closes the menu");
+    assert_eq!(sh.s.look.vision, ::colour::vision::Vision::Deuteranopia);
+    let seen = at(&sh.drawn());
+    let want = ::colour::vision::Vision::Deuteranopia
+        .converter()
+        .rgb8(colour);
+    assert!(
+        (0..3).all(|i| seen[i].abs_diff(want[i]) <= 3),
+        "deuteranopia: {seen:?} vs {want:?}"
+    );
+    assert!(
+        (seen[0] as i32 - seen[1] as i32).abs() < (colour[0] as i32 - colour[1] as i32) / 3,
+        "red and green come close: {seen:?}"
+    );
+    sh.save("tools-look-deuteranopia");
+    // over grey: still grey
+    sh.key("y", Some("y"), true, false);
+    assert!(sh.s.look.grey, "Ctrl+Y: grey on");
+    let g = at(&sh.drawn());
+    assert!(
+        g[0].abs_diff(g[1]) <= 1 && g[1].abs_diff(g[2]) <= 1,
+        "{g:?}"
+    );
+    sh.key("y", Some("y"), true, false);
+    assert!(!sh.s.look.grey, "Ctrl+Y: grey off");
+    sh.canvas_menu(menu_at);
+    sh.sub_choice(menu_at, &items, "Colour-blind view", 0);
+    assert_eq!(sh.s.look.vision, ::colour::vision::Vision::Normal);
+    assert_eq!(at(&sh.drawn()), colour, "back as it was");
     // only on screen: the drawing is as it was
     assert!(
         sh.e.painter.rgba() == doc.as_slice(),
@@ -1248,6 +1283,7 @@ fn submenus_stay_in_the_window_switch_on_hover_and_close_with_escape() {
         "Grayscale view",
         "Notan view",
         "Squint view",
+        "Colour-blind view",
     ];
     let c = sh.canvas;
     for at in [
@@ -2386,6 +2422,10 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         Wait::Aligned => s.aligns += 1,
         Wait::SelStroked => s.sel_strokes += 1,
         Wait::ScreenPicked => s.screen_picks += 1,
+        Wait::ColourBlind => {
+            let card = krayumi_ui::ui::Rect::new(0.0, 0.0, 1200.0, 800.0);
+            crate::shell::canvas::view_item(s, card, "Colour-blind view › Deuteranopia (no green)");
+        }
         Wait::Navigator => {
             s.settings.navigator = true;
             let card = krayumi_ui::ui::Rect::new(0.0, 0.0, 1200.0, 800.0);

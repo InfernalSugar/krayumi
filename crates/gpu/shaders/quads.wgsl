@@ -9,7 +9,9 @@
 //           shows canvas pixels as squares; params.z = 1 shows the second picture (2 + a:
 //           it at opacity a). The pictures are straight RGBA. params.y's other bits are
 //           how it looks (only how it shows): bits 1–2 grey (1), notan in 2 tones (2) or
-//           3 (3); bit 3 squint (blurred); for the canvas or the second picture (the
+//           3 (3); bit 3 squint (blurred); bits 4–6 a colour-blindness preview (1–6:
+//           protanopia, deuteranopia, tritanopia, then their weaker "-anomaly" forms;
+//           `colour::vision`'s matrices); for the canvas or the second picture (the
 //           pixels being moved, so they look as the canvas does)
 //   kind 5: as kind 4 through a projective map (a distorted or warped piece of the second
 //           picture): canvas = (a·x + b·y + tx, c·x + d·y + ty) / (g·x + h·y + i), with
@@ -96,11 +98,48 @@ fn looked(rgb: vec3<f32>, look: u32) -> vec3<f32> {
     return vec3<f32>(v);
 }
 
+// sRGB's tone curve, both ways (the canvas's pictures are encoded numbers)
+fn to_light(c: vec3<f32>) -> vec3<f32> {
+    return select(pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+fn to_encoded(l: vec3<f32>) -> vec3<f32> {
+    let c = clamp(l, vec3<f32>(0.0), vec3<f32>(1.0));
+    return select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055), c * 12.92, c <= vec3<f32>(0.0031308));
+}
+
+// How colour-blind eyes see `rgb` (Machado et al. 2009, in light; `colour::vision`):
+// 1–3 protanopia, deuteranopia, tritanopia; 4–6 protanomaly, deuteranomaly, tritanomaly
+// (severity 0.6). WGSL's mat3x3 takes columns: each matrix below is the rows' transpose.
+fn seen_by(rgb: vec3<f32>, kind: u32) -> vec3<f32> {
+    var m: mat3x3<f32>;
+    switch kind {
+        case 1u: { m = mat3x3<f32>(0.152286, 0.114503, -0.003882, 1.052583, 0.786281, -0.048116, -0.204868, 0.099216, 1.051998); }
+        case 2u: { m = mat3x3<f32>(0.367322, 0.280085, -0.011820, 0.860646, 0.672501, 0.042940, -0.227968, 0.047413, 0.968881); }
+        case 3u: { m = mat3x3<f32>(1.255528, -0.078411, 0.004733, -0.076749, 0.930809, 0.691367, -0.178779, 0.147602, 0.303900); }
+        case 4u: { m = mat3x3<f32>(0.385450, 0.100526, -0.007442, 0.769005, 0.829802, -0.022190, -0.154455, 0.069673, 1.029632); }
+        case 5u: { m = mat3x3<f32>(0.547494, 0.181692, -0.010410, 0.607765, 0.781742, 0.027275, -0.155259, 0.036566, 0.983136); }
+        case 6u: { m = mat3x3<f32>(1.104996, -0.032137, 0.001336, -0.046633, 0.971635, 0.317922, -0.058363, 0.060503, 0.680742); }
+        default: { return rgb; }
+    }
+    return to_encoded(m * to_light(rgb));
+}
+
+// The canvas as it's asked to look: a colour-blindness preview (`flags` bits 4–6), then
+// grey or notan (bits 1–2).
+fn shown(t: vec4<f32>, flags: u32) -> vec4<f32> {
+    var rgb = seen_by(t.rgb, (flags >> 4u) & 7u);
+    let look = (flags >> 1u) & 3u;
+    if (look != 0u) {
+        rgb = looked(rgb, look);
+    }
+    return vec4<f32>(rgb, t.a);
+}
+
 // The picture `tex` at `c` (its pixels) blurred over about `r` of its pixels: a middle tap
 // and two rings, weighted as a Gaussian, mixed premultiplied (see-through parts don't
 // darken). Each tap is `looked` first (look 0: as it is), as the current app's CSS filter
-// list makes it grey or notan, then blurs it.
-fn squinted(tex: texture_2d<f32>, c: vec2<f32>, size: vec2<f32>, r: f32, look: u32) -> vec4<f32> {
+// list makes it grey or notan, then blurs it (`flags`: as [`shown`]'s).
+fn squinted(tex: texture_2d<f32>, c: vec2<f32>, size: vec2<f32>, r: f32, flags: u32) -> vec4<f32> {
     var sum = vec4<f32>(0.0);
     var weight = 0.0;
     for (var ring = 0; ring < 3; ring = ring + 1) {
@@ -111,9 +150,7 @@ fn squinted(tex: texture_2d<f32>, c: vec2<f32>, size: vec2<f32>, r: f32, look: u
             let a = f32(k) / f32(n) * 6.2831853 + f32(ring) * 0.39;
             let p = c + vec2<f32>(cos(a), sin(a)) * rr;
             var t = textureSampleLevel(tex, samp, clamp(p, vec2<f32>(0.0), size) / size, 0.0);
-            if (look != 0u) {
-                t = vec4<f32>(looked(t.rgb, look), t.a);
-            }
+            t = shown(t, flags);
             sum = sum + vec4<f32>(t.rgb * t.a, t.a) * w;
             weight = weight + w;
         }
@@ -144,21 +181,18 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         let size = i.map_t.zw;
         // params.y: the flags as kind 4's
         let flags = u32(i.params.y + 0.5);
-        let look = (flags >> 1u) & 3u;
         var t: vec4<f32>;
         if ((flags & 8u) != 0u) {
             // squint: about 6 frame pixels, in its pixels where this one is
             let dx = vec2<f32>(i.map.x - c.x * i.clip.x, i.map.z - c.y * i.clip.x) / q;
-            t = squinted(second, c, size, 6.0 * length(dx), look);
+            t = squinted(second, c, size, 6.0 * length(dx), flags);
         } else {
             if ((flags & 1u) == 1u) {
                 t = textureLoad(second, vec2<i32>(floor(c)), 0);
             } else {
                 t = textureSampleLevel(second, samp, c / size, 0.0);
             }
-            if (look != 0u) {
-                t = vec4<f32>(looked(t.rgb, look), t.a);
-            }
+            t = shown(t, flags);
         }
         return vec4<f32>(t.rgb * t.a, t.a);
     }
@@ -188,14 +222,13 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         let fade = select(1.0, clamp(i.params.z - 2.0, 0.0, 1.0), i.params.z >= 2.0);
         let flags = u32(i.params.y + 0.5);
         let sharp = (flags & 1u) == 1u;
-        let look = (flags >> 1u) & 3u;
         if ((flags & 8u) != 0u) {
             // squint: blurred (about 6 frame pixels), so only the big shapes show
             let r = 6.0 * length(vec2<f32>(i.map.x, i.map.z));
             if (i.params.z >= 1.0) {
-                t = squinted(second, c, size, r, look);
+                t = squinted(second, c, size, r, flags);
             } else {
-                t = squinted(canvas, c, size, r, look);
+                t = squinted(canvas, c, size, r, flags);
             }
         } else {
             if (i.params.z >= 1.0) {
@@ -209,9 +242,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
             } else {
                 t = textureSampleLevel(canvas, samp, c / size, 0.0);
             }
-            if (look != 0u) {
-                t = vec4<f32>(looked(t.rgb, look), t.a);
-            }
+            t = shown(t, flags);
         }
         return vec4<f32>(t.rgb * t.a, t.a) * cover * fade;
     }

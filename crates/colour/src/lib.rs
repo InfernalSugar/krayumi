@@ -20,6 +20,9 @@ use std::sync::OnceLock;
 #[cfg(feature = "icc")]
 pub mod print;
 
+/// Colour-blindness previews (S14-T05).
+pub mod vision;
+
 use serde::{Deserialize, Serialize};
 
 /// A project's colour space.
@@ -265,6 +268,15 @@ impl Converter {
         Converter {
             m,
             same: from == to,
+        }
+    }
+
+    /// A converter applying `m` to the colour as light (linear RGB); `identity`: it's
+    /// the identity, nothing to do.
+    pub fn from_matrix(m: Mat3, identity: bool) -> Converter {
+        Converter {
+            m: m.map(|r| r.map(|v| v as f32)),
+            same: identity,
         }
     }
 

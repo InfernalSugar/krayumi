@@ -146,7 +146,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let mut step: Option<f32> = None;
     let mut press: Option<((f32, f32), bool)> = None;
     let mut released = false;
-    let (look, squint) = (s.look.shader(), s.look.squint);
+    let (look, squint, vision) = (s.look.shader(), s.look.squint, s.look.vision.index());
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
@@ -209,7 +209,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 [0.0; 4],
                 false,
             )
-            .look(look, squint),
+            .look(look, squint)
+            .vision(vision),
         );
         let clip = [well.x, well.y, well.right(), well.bottom()];
         // the open cut's camera, faint

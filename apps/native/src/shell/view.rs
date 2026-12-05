@@ -533,14 +533,16 @@ mod tests {
 }
 
 /// How the canvas looks for checking light and dark, as the current app's view buttons:
-/// grey, notan (just 2 or 3 flat tones) and squint (blurred). Only on screen: never the
-/// drawing, never an export.
+/// grey, notan (just 2 or 3 flat tones) and squint (blurred); and how colour-blind eyes see
+/// it (S14-T05). Only on screen: never the drawing, never an export, never an undo step.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Look {
     pub grey: bool,
     /// 0 off, or 2 or 3 tones
     pub notan: u8,
     pub squint: bool,
+    /// a colour-blindness preview (Normal: off)
+    pub vision: colour::vision::Vision,
 }
 
 impl Look {

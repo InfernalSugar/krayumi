@@ -233,6 +233,7 @@ where = [
   "canvas:Grayscale view",
   "canvas:Notan view",
   "canvas:Squint view",
+  "key:grey-view",
 ]
 about = [
   "A picture reads well when its values (how light or dark each part is) are clear, whatever the colours. These views make the values easy to judge. Grayscale shows the picture without colour. Notan reduces it to just 2 or 3 flat tones (black, white and sometimes a grey), which shows the big shapes of light and shadow. Squint blurs it, the way squinting at a painting does, so details fall away and only the main masses remain.",
@@ -242,6 +243,7 @@ how = [
   "Right-click the canvas › More › Grayscale view, Notan view or Squint view.",
   "Look at the big shapes: is the subject clear, are lights and darks grouped?",
   "Pick the same view again to switch it off.",
+  "While painting, press Ctrl+Y to flick Grayscale on and off.",
 ]
 uses = [
   "Checking that a colour picture has a clear focal point and readable shapes.",
@@ -307,4 +309,52 @@ keywords = [
   "browser",
   "outside",
   "color picker",
+]
+
+[[feature]]
+id = "colour.colour-blind"
+title = "Colour-blind views"
+area = "colour"
+summary = "Colour-blind view shows your picture as people with colour-blindness see it, so you can check it still reads for them. It only changes the screen, never the drawing."
+where = [
+  "canvas:Colour-blind view",
+]
+about = [
+  "About 1 in 12 men and 1 in 200 women see colour differently. Most often red and green look alike, because the eye's red or green cones are missing (protanopia, deuteranopia) or weak (protanomaly, deuteranomaly). Rarely, blue and green look alike (tritanopia, tritanomaly).",
+  "Each view shows the canvas through the standard simulation of that kind of vision, so you can see whether a red warning sign, a green background or a character's colours still stand apart. Playback shows through it too.",
+  "It changes only the screen: you can keep painting while it's on, and the drawing, its undo history and exports stay in full colour.",
+]
+how = [
+  "Right-click the canvas › More › Colour-blind view, and pick a kind. Deuteranopia (no green) is a good first check.",
+  "Look at the parts that should stand apart: do they still, when the colours come close?",
+  "If two things blend together, make them differ in lightness too, not only in colour. Check with Grayscale view (Ctrl+Y).",
+  "Pick Off to see your colours again.",
+]
+uses = [
+  "Game art and comics where colour carries meaning: teams, health bars, warnings.",
+  "Maps, charts and signs that must read for everyone.",
+]
+notes = [
+  "It's a simulation: real colour vision differs from person to person.",
+  "Only the canvas changes. The interface and the colour picker stay in full colour.",
+]
+tips = [
+  "Contrast in lightness works for every kind of vision. If a picture reads in Grayscale, it reads for colour-blind viewers too.",
+]
+demo = "colour-blind"
+practice = "Paint a red shape on a green one, then look at them in the Deuteranopia view."
+related = [
+  "colour.views",
+  "colour.palettes",
+]
+keywords = [
+  "colour blind",
+  "color blind",
+  "colour-blindness",
+  "protanopia",
+  "deuteranopia",
+  "tritanopia",
+  "accessibility",
+  "proof colors",
+  "simulate",
 ]

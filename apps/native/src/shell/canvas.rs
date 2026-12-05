@@ -48,7 +48,7 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
     }
     let v = s.view;
     // (how it looks, the pixels being moved too: they're part of the picture)
-    let (look, squint) = (s.look.shader(), s.look.squint);
+    let (look, squint, vision) = (s.look.shader(), s.look.squint, s.look.vision.index());
     // the whole card shows the view (the desk round the document), its corners rounded
     f.put(
         Quad::canvas(
@@ -59,7 +59,8 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
             v.zoom >= 2.0,
         )
         .radius(24.0)
-        .look(look, squint),
+        .look(look, squint)
+        .vision(vision),
     );
     // wrap-around: the picture again on every side, so the tile's seams show joined
     if s.tooling.guides.wrap {
@@ -81,7 +82,8 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
             f.put(
                 Quad::canvas([r.x, r.y, r.w, r.h], n, [w, h], [0.0; 4], v.zoom >= 2.0)
                     .radius(24.0)
-                    .look(look, squint),
+                    .look(look, squint)
+                    .vision(vision),
             );
         }
     }
@@ -93,7 +95,8 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
         for (rect, h, src) in v.moving_pieces(inner, r, &mv) {
             f.put(
                 Quad::second_projective(rect, h, src, [mv.w as f32, mv.h as f32], v.zoom >= 2.0)
-                    .look(look, squint),
+                    .look(look, squint)
+                    .vision(vision),
             );
         }
     } else if let Some(mv) = s.moving
@@ -109,7 +112,8 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
             )
             .radius(24.0)
             .second()
-            .look(look, squint),
+            .look(look, squint)
+            .vision(vision),
         );
     }
     inner
@@ -153,13 +157,18 @@ fn played(f: &mut Frame, r: Rect, inner: Rect, s: &State, v: View, cam: Camera) 
     let a = v.to_screen(inner, cam.x as f32, cam.y as f32);
     let b = v.to_screen(inner, (cam.x + cam.w) as f32, (cam.y + cam.h) as f32);
     let rr = [a.0, a.1, b.0 - a.0, b.1 - a.1];
-    f.put(Quad::canvas(
-        rr,
-        v.inverse_affine(inner, 1.0),
-        [v.doc_w as f32, v.doc_h as f32],
-        desk(),
-        v.zoom >= 2.0,
-    ));
+    // (as it looks: grey, notan, a colour-blindness preview; playback too)
+    f.put(
+        Quad::canvas(
+            rr,
+            v.inverse_affine(inner, 1.0),
+            [v.doc_w as f32, v.doc_h as f32],
+            desk(),
+            v.zoom >= 2.0,
+        )
+        .look(s.look.shader(), s.look.squint)
+        .vision(s.look.vision.index()),
+    );
     let Some(fx) = &s.cuts.fx else {
         return;
     };
@@ -718,6 +727,18 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             ],
         );
         m.item("Squint view", if look.squint { "✓" } else { "" });
+        {
+            use colour::vision::Vision;
+            let choices: Vec<(&str, &str)> = Vision::ALL
+                .iter()
+                .map(|v| (v.label(), tick(*v == look.vision)))
+                .collect();
+            let now = match look.vision {
+                Vision::Normal => "Off",
+                v => v.id(),
+            };
+            m.sub(COLOUR_BLIND, now, &choices);
+        }
         m.separator();
         m.item("Record timelapse", &hint("Record timelapse", "●"));
         m.item("Watch the timelapse…", "");
@@ -769,8 +790,16 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
                 view_item(s, card, item);
             }
         }
+        // Ctrl+Y: grey on and off while painting (values at a glance)
+        if f.take_key("y", true) {
+            view_item(s, card, "Grayscale view");
+        }
     }
 }
+
+/// The canvas menu's colour-blindness preview (its choices: `colour::vision::Vision`'s
+/// labels).
+pub const COLOUR_BLIND: &str = "Colour-blind view";
 
 /// Radial symmetry's copies offered in the canvas menu.
 const RADIAL_COPIES: [u32; 8] = [3, 4, 5, 6, 8, 12, 16, 24];
@@ -820,6 +849,22 @@ pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
             }
         }
         "Squint view" => s.look.squint = !s.look.squint,
+        x if x.starts_with(COLOUR_BLIND) && x[COLOUR_BLIND.len()..].starts_with(" › ") => {
+            let t = &x[COLOUR_BLIND.len() + " › ".len()..];
+            match colour::vision::Vision::ALL.iter().find(|v| v.label() == t) {
+                Some(v) => s.look.vision = *v,
+                None => return false,
+            }
+        }
+        COLOUR_BLIND => {
+            // (the item itself: off, or back to the most common kind)
+            use colour::vision::Vision;
+            s.look.vision = if s.look.vision == Vision::Normal {
+                Vision::Deuteranopia
+            } else {
+                Vision::Normal
+            };
+        }
         crate::shell::artboards_ui::ITEM => s.artboards_ui = true,
         crate::shell::paint3d_ui::ITEM => s.paint3d.open = true,
         x if x.starts_with(crate::shell::engine::artboards::SHOW) => {

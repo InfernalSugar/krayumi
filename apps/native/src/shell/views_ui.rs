@@ -194,7 +194,7 @@ pub fn own_picture(s: &State) -> Option<Arc<HeldPic>> {
 fn picture(f: &mut Frame, r: Rect, s: &State, v: View) {
     let inner = r.inset(12.0);
     let desk = krayumi_ui::theme::current().desk;
-    let (look, squint) = (s.look.shader(), s.look.squint);
+    let (look, squint, vision) = (s.look.shader(), s.look.squint, s.look.vision.index());
     let map = v.inverse_affine(inner, 1.0);
     let q = match own_picture(s) {
         Some(pic) => {
@@ -225,7 +225,7 @@ fn picture(f: &mut Frame, r: Rect, s: &State, v: View) {
             v.zoom >= 2.0,
         ),
     };
-    f.put(q.radius(24.0).look(look, squint));
+    f.put(q.radius(24.0).look(look, squint).vision(vision));
 }
 
 /// A small pill button (its rect kept with the controls); whether it was clicked.

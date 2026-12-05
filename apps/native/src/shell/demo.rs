@@ -24,6 +24,7 @@
 //! `layer blend <mode>|clip|alphalock|hide|active <i>`; `adjust hue|
 //! saturation|brightness|contrast|blur <n>`, `adjust filter <id>`, `adjust a <n>` (the Adjust
 //! panel open: `act Adjust the layer`, then `act Adjust: apply`);
+//! `look grey|colour|<vision id>` (how the picture shows, as the canvas menu's views);
 //! `still` (the demo changes no pixels: Hand, Measure).
 
 use std::collections::BTreeMap;
@@ -67,6 +68,9 @@ pub enum Step {
     /// the Adjust panel's setting (hue, saturation, brightness, contrast, blur, filter
     /// <id>, kind <n>, a <n>: the filter's first number), once it's open
     Adjust(String, String),
+    /// how the picture shows, as the canvas menu's views: `grey`, `colour` (grey off), or a
+    /// colour-blindness preview by its id (`normal`, `deuteranopia`, …)
+    Look(String),
 }
 
 /// A demo: its canvas, its steps, and whether it changes pixels.
@@ -200,6 +204,15 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
             "newlayer" => Step::NewLayer,
             "linelayer" => Step::LineLayer,
             "type" => Step::Type(rest.to_string()),
+            "look" => {
+                if !(rest == "grey"
+                    || rest == "colour"
+                    || colour::vision::Vision::from_id(rest).is_some())
+                {
+                    return Err(at(format!("look grey|colour|<vision>: {rest}")));
+                }
+                Step::Look(rest.to_string())
+            }
             "wait" => Step::Wait(rest.parse().map_err(|_| at("wait <ms>".into()))?),
             "layer" | "adjust" => {
                 let (k, v) = rest.split_once(' ').unwrap_or((rest, ""));
@@ -473,6 +486,18 @@ impl Run {
             Step::Colour(c) => self.s.colour = [c[0], c[1], c[2], 1.0],
             Step::Size(px) => self.s.set_brush_px(*px),
             Step::Say(c) => self.caption = c.clone(),
+            Step::Look(l) => {
+                match l.as_str() {
+                    "grey" => self.s.look.grey = true,
+                    "colour" => self.s.look.grey = false,
+                    v => {
+                        if let Some(v) = colour::vision::Vision::from_id(v) {
+                            self.s.look.vision = v;
+                        }
+                    }
+                }
+                self.changed = true;
+            }
             Step::Click { at, alt, shift } => {
                 (self.s.tooling.alt, self.s.tooling.shift) = (*alt, *shift);
                 let down = self.sample(at.0, at.1, 0.9);
@@ -568,6 +593,15 @@ impl Run {
                 for c in 0..3 {
                     o[c] = ((p[c] as u32 * a + 255 * (255 - a)) / 255) as u8;
                 }
+            }
+        }
+        // (how it shows, as the canvas's shader does: a colour-blindness preview, then grey)
+        self.s.look.vision.simulate_rgba8(&mut out);
+        if self.s.look.grey {
+            for o in out.chunks_mut(4) {
+                let v = (0.2126 * o[0] as f32 + 0.7152 * o[1] as f32 + 0.0722 * o[2] as f32).round()
+                    as u8;
+                o[..3].fill(v);
             }
         }
         self.picture = Arc::new(out);
