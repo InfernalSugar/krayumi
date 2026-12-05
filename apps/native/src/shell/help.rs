@@ -368,6 +368,7 @@ pub const WINDOWS: &[&str] = &[
     "Stroke selection",
     "Align and distribute",
     "Gamut mask",
+    "Image hose",
     "Shape",
     "Scenes and cuts",
     "Brush creator",

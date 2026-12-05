@@ -31,6 +31,7 @@ pub mod help;
 pub mod help_ui;
 pub mod history_ui;
 pub mod home;
+pub mod hose_ui;
 pub mod kit;
 pub mod layout;
 pub mod lipsync_ui;

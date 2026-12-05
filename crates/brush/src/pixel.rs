@@ -202,6 +202,99 @@ impl Painter {
         true
     }
 
+    /// A picture (straight RGBA8, `w` × `h`) laid over the active layer with its top-left at
+    /// (`x0`, `y0`), at `opacity`: an image hose's leaves, say. The selection, alpha lock
+    /// and a locked layer apply. One undo step; false if nothing changed.
+    pub fn paint_image(
+        &mut self,
+        x0: i32,
+        y0: i32,
+        w: u32,
+        h: u32,
+        rgba: &[u8],
+        opacity: f32,
+    ) -> bool {
+        let (cw, ch) = (self.width as i32, self.height as i32);
+        if self.stroking.is_some() || !self.idle() || rgba.len() != (w * h * 4) as usize {
+            return false;
+        }
+        let active = self.active;
+        let Some(li) = self.index_of(active) else {
+            return false;
+        };
+        if self.layers[li].props.locked || !self.shown(li) {
+            return false;
+        }
+        let alpha_lock = self.layers[li].props.alpha_lock;
+        let opacity = opacity.clamp(0.0, 1.0);
+        let sel = self.selection.as_ref();
+        let ts = TILE_SIZE as i32;
+        let mut by_tile: HashMap<TileKey, Vec<(i32, i32, usize)>> = HashMap::new();
+        for y in 0..h as i32 {
+            for x in 0..w as i32 {
+                let i = ((y as u32 * w + x as u32) * 4) as usize;
+                if rgba[i + 3] == 0 {
+                    continue;
+                }
+                let (cx, cy) = (x0 + x, y0 + y);
+                if cx < 0 || cy < 0 || cx >= cw || cy >= ch {
+                    continue;
+                }
+                by_tile
+                    .entry((cx / ts, cy / ts))
+                    .or_default()
+                    .push((cx, cy, i));
+            }
+        }
+        let mut snap = Snapshot::new();
+        let l = &self.layers[li];
+        for (key, list) in by_tile {
+            let mut tile = l
+                .surface
+                .tiles
+                .get(&key)
+                .cloned()
+                .unwrap_or_else(empty_tile);
+            let mut changed = false;
+            for (cx, cy, i) in list {
+                let s = sel.map_or(1.0, |m| m[(cy * cw + cx) as usize] as f32 / 255.0);
+                let a = rgba[i + 3] as f32 / 255.0 * opacity * s;
+                if a <= 0.0 {
+                    continue;
+                }
+                let (tx, ty) = ((cx - key.0 * ts) as usize, (cy - key.1 * ts) as usize);
+                let d = tile[ty][tx];
+                if alpha_lock && d[3] == 0 {
+                    continue;
+                }
+                let c = [rgba[i], rgba[i + 1], rgba[i + 2]].map(|v| v as f32 / 255.0);
+                let src = premul_fix15(c, a);
+                let mut out = crate::layers::merge_pixel(d, src, 1.0, crate::Blend::Normal);
+                if alpha_lock {
+                    let (c, _) = crate::layers::unpremul_srgb(out);
+                    out = premul_fix15(c, crate::layers::unpremul_srgb(d).1);
+                }
+                if out != d {
+                    tile[ty][tx] = out;
+                    changed = true;
+                }
+            }
+            if changed {
+                snap.insert(key, Some(tile));
+            }
+        }
+        if snap.is_empty() {
+            return false;
+        }
+        self.perform(Edit::Tiles {
+            drawing: 0,
+            layer: active,
+            mask: self.editing_mask(active),
+            snap,
+        });
+        true
+    }
+
     /// Every pixel of colour `from` on the drawings shown (all layers that can change) made
     /// `to`: a palette colour swapped everywhere. One undo step; how many pixels changed.
     pub fn swap_colour(&mut self, from: [u8; 3], to: [u8; 3]) -> usize {

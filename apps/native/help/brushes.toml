@@ -82,3 +82,53 @@ keywords = [
   "brush settings",
   "edit brush",
 ]
+
+[[feature]]
+id = "brushes.image-hose"
+title = "Image-hose brushes"
+area = "brushes"
+summary = "An image hose paints with pictures: each step along your stroke puts down one of its pictures (leaves, grass, sparkles), varied in size, turn and place, so a single stroke fills a branch with leaves."
+where = [
+  "panel:Brushes",
+  "window:Image hose",
+]
+about = [
+  "Krayumi comes with three hoses: Leaves, Grass and Sparkles. Each holds several pictures; at every step of a stroke one is chosen (at random, in order, by your pen's pressure, by the stroke's direction or by its speed), scattered a little to the side, made a little smaller or bigger, and turned. The Brush's size sets how big they are.",
+  "The choices come from the stroke itself, so the same stroke always gives the same leaves: undo, redo and replays agree.",
+  "Make your own from pictures with see-through backgrounds: one at a time, a sheet cut into cells, or a Krita or GIMP image pipe (.gih). A hose can paint in your colour (its pictures' lightness as shading) or as drawn.",
+]
+how = [
+  "Open the Brushes tab and click a hose in the Image hose row at the top. The Brush now paints with it.",
+  "Paint along where the leaves should go. Change the size with the Size slider or [ and ].",
+  "Click the hose again, or pick any brush, to go back to brushing.",
+  "To make your own, click + (with a hose picked, it starts from a copy of it): add pictures, set how they're chosen and how varied they are, watch the stroke at the bottom, then Save and paint.",
+]
+uses = [
+  "Foliage, grass, flowers and stones on backgrounds.",
+  "Sparkles, snow, stars and confetti in your colour.",
+]
+notes = [
+  "Each stroke is one step: undo takes the whole stroke back.",
+  "Your hoses are kept in the app's settings folder, not in a project.",
+]
+tips = [
+  "Use By direction with pictures drawn facing different ways for rope, chains or footprints.",
+  "Keep the pictures' backgrounds see-through: a white box shows as a white box.",
+]
+demo = "image-hose"
+practice = "Pick the Leaves image hose and paint a branch of leaves."
+related = [
+  "tool.brush",
+]
+keywords = [
+  "image hose",
+  "hose",
+  "stamp",
+  "leaves",
+  "grass",
+  "foliage",
+  "scatter",
+  "gih",
+  "pipe",
+  "sparkles",
+]

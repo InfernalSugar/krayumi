@@ -549,6 +549,8 @@ pub fn pick(s: &mut State, id: &str) {
     if !exists(id) {
         return;
     }
+    // (a brush picked: no image hose any more)
+    s.hose = None;
     let was = s.paint_brush().to_string();
     if was != id && s.settings.per_brush_size {
         let kept = crate::settings::BrushSize {

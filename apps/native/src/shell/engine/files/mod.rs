@@ -182,6 +182,10 @@ enum Asking {
     GamutExport,
     /// where a pixel-art sprite sheet goes (its JSON beside it)
     Sprites,
+    /// an image hose's pictures: one, a sheet, a Krita image pipe
+    HosePicture,
+    HoseSheet,
+    HoseGih,
     Model,
     ModelExport,
     Artboards,
@@ -615,6 +619,9 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 || n == crate::shell::gamut_ui::IMPORT
                 || n == crate::shell::gamut_ui::EXPORT
                 || n == super::pixel_art::SHEET
+                || n == crate::shell::hose_ui::ADD_PICTURE
+                || n == crate::shell::hose_ui::ADD_SHEET
+                || n == crate::shell::hose_ui::ADD_GIH
                 || n == "Film: make" =>
         {
             n
@@ -872,6 +879,36 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                     },
                     a,
                 ));
+            }
+        }
+        crate::shell::hose_ui::ADD_PICTURE
+        | crate::shell::hose_ui::ADD_SHEET
+        | crate::shell::hose_ui::ADD_GIH => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                use crate::shell::hose_ui as hu;
+                let (title, filters, asking) = match item.as_str() {
+                    hu::ADD_PICTURE => (
+                        "A picture for the image hose (a see-through background works best)",
+                        vec!["*.png", "*.webp", "*.jpg", "*.jpeg"],
+                        Asking::HosePicture,
+                    ),
+                    hu::ADD_SHEET => (
+                        "A sheet of pictures, cut into the cells set beside the button",
+                        vec!["*.png", "*.webp"],
+                        Asking::HoseSheet,
+                    ),
+                    _ => ("A Krita or GIMP image pipe", vec!["*.gih"], Asking::HoseGih),
+                };
+                let a = dialog::ask(Ask {
+                    title: title.into(),
+                    save: false,
+                    name: None,
+                    filters: vec![(
+                        "Pictures".into(),
+                        filters.into_iter().map(String::from).collect(),
+                    )],
+                });
+                e.files.dialog = Some((asking, a));
             }
         }
         super::pixel_art::SHEET => {
@@ -2111,6 +2148,31 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                     },
                     None => "There's no mask on the wheel to export.".into(),
                 };
+            }
+            (asking @ (Asking::HosePicture | Asking::HoseSheet | Asking::HoseGih), Some(p)) => {
+                use crate::shell::engine::hose;
+                let w = &mut s.dialogs.hose;
+                let got = match asking {
+                    Asking::HosePicture => hose::tip_from_picture(&p).map(|t| vec![t]),
+                    Asking::HoseSheet => hose::tips_from_sheet(&p, w.rows, w.cols),
+                    _ => std::fs::read(&p)
+                        .map_err(|e| e.to_string())
+                        .and_then(|b| hose::tips_from_gih(&b))
+                        .map(|(name, tips)| {
+                            if w.tips.is_empty() && w.name == "My hose" {
+                                w.name = name;
+                            }
+                            tips
+                        }),
+                };
+                match got {
+                    Ok(tips) => {
+                        w.tips.extend(tips);
+                        w.tips.truncate(hose::MAX_TIPS);
+                        w.note.clear();
+                    }
+                    Err(err) => w.note = format!("Couldn’t add it: {err}"),
+                }
             }
             (Asking::Sprites, Some(p)) => {
                 // (the Export window's ×2, ×4 or ×8, if picked)
