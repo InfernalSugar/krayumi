@@ -1,14 +1,17 @@
-//! Updates from the website, as the current app has them (its `updates.svelte.ts`), for the
-//! native app's beta: its own channel (`krayumi.com/updates/native-beta/latest.json`, the
-//! same manifest as the current app's updater reads), signed with the same release key, never
-//! installed without asking.
+//! Updates for the native app's beta, from GitHub Releases: the Native release workflow puts
+//! each version's packages on its release, signed with the release key, and the channel's
+//! manifest (`latest.json`, Tauri's updater format) on the `native-beta-channel` release,
+//! which this reads. Never installed without asking.
 //!
 //! - **Looking:** 20 s after the app starts and every 6 hours, unless Settings says not to
 //!   (`checkUpdates`); never in a development build. A version the person skipped
 //!   (`skipVersion`) isn't offered again unless they press Check now.
 //! - **Installing:** an AppImage replaces itself: the new one is downloaded beside it, its
-//!   signature checked against the release key, then put in its place and started. Installed
-//!   another way (a .deb), the update is offered as a download from the website instead.
+//!   signature checked against the release key, then put in its place and started. On
+//!   Windows, an installed copy (the setup's, with its uninstaller beside it) downloads the
+//!   new setup, checks its signature, and on Restart runs it quietly once this one has
+//!   closed, then starts the new version. Installed another way (a .deb, the portable .zip),
+//!   the update is offered as a download from the releases page instead.
 //!
 //! Everything that waits on the network runs on a thread of its own ([`Updater`]); the
 //! window only reads what it found.
@@ -21,7 +24,8 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 
 /// Where the native beta's releases are offered.
-pub const CHANNEL_URL: &str = "https://krayumi.com/updates/native-beta/latest.json";
+pub const CHANNEL_URL: &str =
+    "https://github.com/InfernalSugar/krayumi/releases/download/native-beta-channel/latest.json";
 /// The release key's public half (the current app's, in its `tauri.conf.json`): minisign's
 /// public key file, base64.
 pub const PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZFQThDQzI5N0M1NzM4QjMKUldTek9GZDhLY3lvYnZXWjB6Y2hpSFcxajhXV3JxbmQxVklpalNlNWxLU1BNY3NBd0U4M0hHVWkK";
@@ -44,11 +48,7 @@ pub const PLATFORM: &str = "windows-aarch64";
 
 /// Where a new version is downloaded from by hand (an update this build can't install
 /// itself: a .deb, or Windows, where the installer comes from the releases page).
-pub const DOWNLOAD_PAGE: &str = if cfg!(windows) {
-    "https://github.com/InfernalSugar/krayumi/releases"
-} else {
-    "https://krayumi.com/download"
-};
+pub const DOWNLOAD_PAGE: &str = "https://github.com/InfernalSugar/krayumi/releases";
 
 /// The manifest the website serves (Tauri's updater format).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -174,6 +174,46 @@ pub fn appimage() -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
+/// What this copy can update: its AppImage (Linux), or its program when the setup installed
+/// it (Windows: its uninstaller is beside it; a portable copy has none). None: it can't
+/// update itself.
+pub fn updatable() -> Option<PathBuf> {
+    if cfg!(windows) {
+        let exe = std::env::current_exe().ok()?;
+        exe.parent()?.join("uninstall.exe").is_file().then_some(exe)
+    } else {
+        appimage()
+    }
+}
+
+/// Windows: the new setup, checked and waiting for Restart.
+static WAITING_SETUP: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Windows: the new version's setup (`bytes`, checked against the release key) kept in the
+/// temporary folder until Restart runs it.
+pub fn keep_setup(bytes: &[u8], signature: &str, public_key: &str) -> Result<PathBuf, String> {
+    verify(bytes, signature, public_key)?;
+    let dir = std::env::temp_dir().join("krayumi-update");
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("couldn't make a folder for the update: {e}"))?;
+    let p = dir.join("Krayumi-beta-setup.exe");
+    std::fs::write(&p, bytes).map_err(|e| format!("couldn't write the update: {e}"))?;
+    if let Ok(mut w) = WAITING_SETUP.lock() {
+        *w = Some(p.clone());
+    }
+    Ok(p)
+}
+
+/// The command that, once this app has closed, runs the setup quietly and starts the new
+/// version (Windows' `cmd`: a short wait, the setup with /S, then the program).
+pub fn setup_command(setup: &Path, program: &Path) -> String {
+    format!(
+        "ping -n 3 127.0.0.1 >nul & \"{}\" /S & start \"\" \"{}\"",
+        setup.display(),
+        program.display()
+    )
+}
+
 /// The update put in place of the AppImage at `target`: `bytes` checked against the release
 /// key, written beside it, made runnable, then renamed over it (the running app keeps its
 /// old file open until it restarts).
@@ -220,12 +260,12 @@ pub fn fetch_manifest(url: &str) -> Result<Manifest, String> {
     let mut r = agent()
         .get(url)
         .call()
-        .map_err(|e| format!("couldn't reach the website: {e}"))?;
+        .map_err(|e| format!("couldn't reach GitHub to look for updates: {e}"))?;
     r.body_mut()
         .with_config()
         .limit(1 << 20)
         .read_json::<Manifest>()
-        .map_err(|e| format!("the website's answer: {e}"))
+        .map_err(|e| format!("the update channel's answer: {e}"))
 }
 
 /// A package's bytes, `progress(got, total)` as they come.
@@ -314,7 +354,7 @@ pub struct Updater {
 impl Updater {
     /// The thread, looking at `url` (`KRAYUMI_UPDATES_URL` can point it elsewhere).
     pub fn start(url: String) -> Updater {
-        Updater::start_with(url, PUBLIC_KEY.to_string(), appimage)
+        Updater::start_with(url, PUBLIC_KEY.to_string(), updatable)
     }
 
     /// The thread, with the key the packages are checked against and where this app runs
@@ -435,14 +475,35 @@ fn install_offer(
         Ok(b) => b,
         Err(e) => return Heard::Failed(e),
     };
-    match install(&target, &bytes, &p.signature, key) {
+    let done = if cfg!(windows) {
+        keep_setup(&bytes, &p.signature, key).map(|_| ())
+    } else {
+        install(&target, &bytes, &p.signature, key)
+    };
+    match done {
         Ok(()) => Heard::Installed,
         Err(e) => Heard::Failed(e),
     }
 }
 
-/// Start the AppImage (the new version, put in place), as this one leaves.
+/// Start the new version as this one leaves: the AppImage put in place; on Windows, the
+/// setup waiting (run quietly once this has closed, then the program).
 pub fn start_new() {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let setup = WAITING_SETUP.lock().ok().and_then(|w| w.clone());
+        if let (Some(setup), Ok(exe)) = (setup, std::env::current_exe()) {
+            // (no console window)
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let _ = std::process::Command::new("cmd")
+                .arg("/C")
+                .raw_arg(setup_command(&setup, &exe))
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn();
+        }
+    }
+    #[cfg(not(windows))]
     if let Some(p) = appimage() {
         let _ = std::process::Command::new(p).spawn();
     }

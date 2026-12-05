@@ -1180,7 +1180,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             crate::update::Updater::start(url.unwrap_or(crate::update::CHANNEL_URL.into()))
         })
     };
-    s.update.can_install = crate::update::appimage().is_some();
+    s.update.can_install = crate::update::updatable().is_some();
     // bug reports that couldn't go last time: sent again in a little while
     if !check {
         crate::bug_report::send_kept_later();

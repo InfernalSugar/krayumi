@@ -105,3 +105,39 @@ keywords = [
   "tilt",
   "calibrate",
 ]
+
+[[feature]]
+id = "settings.updates"
+title = "Updates"
+area = "settings"
+summary = "When a new version of Krayumi is out, a pop-up says so: Update installs it (your work is saved first), Later asks again next time, Skip this version doesn't."
+where = [
+  "help:About Krayumi",
+]
+about = [
+  "Krayumi looks for a new version a little after it starts and every six hours (Help › About Krayumi can turn that off, or look now with Check now). New versions come from Krayumi's releases on GitHub, and each is signed: the app checks the signature before installing anything, and never installs without asking.",
+  "When one is out, a pop-up in the middle of the window says which, with What's new. Update downloads it (the progress shows in the corner), then Restart now saves your work and starts the new version. On Linux the AppImage replaces itself; on Windows the installer runs quietly once Krayumi has closed, then Krayumi starts again. Later puts it away until the next look; Skip this version stops offering that one.",
+  "A copy that can't replace itself (the .deb on Linux, the portable .zip on Windows) offers Download instead, which opens the releases page.",
+]
+how = [
+  "When the pop-up shows, press Update (or Later).",
+  "When the download is done, press Restart now.",
+  "To look yourself: Help › About Krayumi › Check now.",
+]
+uses = [
+  "Staying on the newest beta without visiting the website.",
+]
+notes = [
+  "Windows may warn that the installer is from an unknown publisher the first time: Krayumi isn't code-signed for Windows yet. The update itself is checked against Krayumi's own release key.",
+]
+tips = []
+practice = "Open Help › About Krayumi and press Check now."
+related = [
+  "settings",
+]
+keywords = [
+  "update",
+  "new version",
+  "upgrade",
+  "check for updates",
+]
