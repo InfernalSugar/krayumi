@@ -2227,7 +2227,7 @@ pub fn import_picture(e: &mut Engine, s: &mut State, name: &str, w: u32, h: u32,
 }
 
 /// A new layer above the active one, named `name`, made the active one.
-pub(super) fn new_named_layer(e: &mut Engine, s: &mut State, name: &str) {
+pub(crate) fn new_named_layer(e: &mut Engine, s: &mut State, name: &str) {
     super::frames::apply(e, s, &Action::NewLayer);
     let id = e.painter.active_layer();
     if let Some(l) = e.painter.layers().iter().find(|l| l.id == id) {

@@ -436,6 +436,12 @@ pub fn open_bytes(
     // the colour mixer pad (open as it was)
     let open = s.mixer.open;
     s.mixer = crate::shell::mixer_ui::from_json(m.extra.get("mixer"), open);
+    // thick-paint layers (by the painter's ids); their paint is dry when opened
+    (s.thick, s.thick_light) =
+        crate::shell::engine::impasto::from_json(m.extra.get("thickPaint"), |f| {
+            painter_of.get(&f).copied()
+        });
+    e.wet.clear();
     // pixel-art mode (transforms then keep pixels whole)
     s.pixel = crate::shell::engine::pixel_art::from_json(m.extra.get("pixelArt"));
     e.painter.set_nearest(s.pixel.on);

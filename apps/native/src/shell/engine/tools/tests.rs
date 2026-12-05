@@ -3303,3 +3303,111 @@ fn an_image_hose_paints_varied_leaves_and_replays_them() {
     crate::shell::engine::brushes::pick(&mut s, "deevad-liner");
     assert!(s.hose.is_none());
 }
+
+/// Thick paint (S14-T12): the layer gets its height (hidden) and its light (Overlay,
+/// clipped); oil strokes pile paint at their edges, which the light shows; yellow dragged
+/// through wet blue mixes green, after Dry it lies over; one step a stroke on all three.
+#[test]
+fn thick_paint_ridges_lit_wet_mixing_and_dry() {
+    use crate::shell::engine::impasto as im;
+    let (mut e, mut s) = engine();
+    let base_layers = e.painter.layers().len();
+    assert!(other(&mut e, &mut s, im::ON));
+    let names: Vec<String> = e
+        .painter
+        .layers()
+        .iter()
+        .map(|l| l.props.name.clone())
+        .collect();
+    assert!(
+        names.iter().any(|n| n.ends_with("· paint height")),
+        "{names:?}"
+    );
+    assert!(
+        names.iter().any(|n| n.ends_with("· paint light")),
+        "{names:?}"
+    );
+    assert!(e.painter.layers().len() >= base_layers + 2);
+    let t = s.thick[0];
+    assert_eq!(e.painter.active_layer(), t.colour, "still painting on it");
+    let props = |e: &Engine, id: u32| {
+        e.painter
+            .layers()
+            .iter()
+            .find(|l| l.id == id)
+            .unwrap()
+            .props
+            .clone()
+    };
+    assert!(!props(&e, t.height).visible && props(&e, t.height).locked);
+    assert_eq!(props(&e, t.light).blend, brush::Blend::Overlay);
+    assert!(props(&e, t.light).clip);
+    assert!(im::takes(&e, &s));
+    s.tool = Tool::Brush;
+    s.set_brush_px(30.0);
+    let w = e.painter.width() as usize;
+    let get = |e: &Engine, id: u32, x: usize, y: usize| -> [u8; 4] {
+        let l = e.painter.layer_rgba(id);
+        l[(y * w + x) * 4..(y * w + x) * 4 + 4].try_into().unwrap()
+    };
+    // a blue stroke, left to right
+    s.colour = [0.1, 0.25, 0.85, 1.0];
+    let done = s.tooling.history_done;
+    drag(&mut e, &mut s, (60.0, 100.0), (300.0, 100.0));
+    assert_eq!(s.tooling.history_done, done + 1);
+    let mid = get(&e, t.colour, 180, 100);
+    assert!(mid[2] > mid[0] && mid[3] >= 245, "blue, covering: {mid:?}");
+    // ridges: thicker near the stroke's edges than in its middle
+    let hgt = |e: &Engine, y: usize| get(e, t.height, 180, y)[0];
+    let (centre, edge) = (
+        hgt(&e, 100),
+        (hgt(&e, 89)
+            .max(hgt(&e, 90))
+            .max(hgt(&e, 111))
+            .max(hgt(&e, 110))),
+    );
+    assert!(edge > centre, "ridges: centre {centre}, edge {edge}");
+    // lit: the light isn't flat grey everywhere on the paint
+    let lights: Vec<u8> = (84..117).map(|y| get(&e, t.light, 180, y)[0]).collect();
+    assert!(
+        lights.iter().any(|v| *v > 140) && lights.iter().any(|v| *v < 116),
+        "{lights:?}"
+    );
+    // yellow dragged down through the wet blue: green where they meet
+    s.colour = [1.0, 0.88, 0.2, 1.0];
+    drag(&mut e, &mut s, (180.0, 60.0), (180.0, 140.0));
+    let c = get(&e, t.colour, 180, 100);
+    assert!(c[1] > c[0] && c[1] > c[2], "green where wet: {c:?}");
+    // dry, then red over the blue lies over it
+    assert!(other(&mut e, &mut s, im::DRY));
+    s.colour = [0.9, 0.1, 0.1, 1.0];
+    drag(&mut e, &mut s, (100.0, 60.0), (100.0, 140.0));
+    let r = get(&e, t.colour, 100, 100);
+    assert!(r[0] > 180 && r[2] < 90, "laid over, not mixed: {r:?}");
+    if let Ok(dir) = std::env::var("PP_SAVE") {
+        e.painter.flush();
+        let (pw, ph) = (e.painter.width(), e.painter.height());
+        image::save_buffer(
+            format!("{dir}/thick-paint.png"),
+            e.painter.rgba(),
+            pw,
+            ph,
+            image::ColorType::Rgba8,
+        )
+        .unwrap();
+    }
+    // undo: the red stroke gone from colour, height and light together
+    let h_before = get(&e, t.height, 100, 100);
+    e.apply(&mut s, &Action::Undo);
+    let back = get(&e, t.colour, 100, 100);
+    assert!(back[2] > back[0], "blue again: {back:?}");
+    assert_ne!(
+        get(&e, t.height, 100, 100),
+        h_before,
+        "its thickness undone too"
+    );
+    // a new light direction lights it again
+    let before = get(&e, t.light, 180, 89);
+    assert!(other(&mut e, &mut s, &format!("{}45 40 0.8", im::LIGHT)));
+    assert_ne!(get(&e, t.light, 180, 89), before, "lit from the other side");
+}

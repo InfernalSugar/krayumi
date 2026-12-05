@@ -2822,6 +2822,14 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 items.push(("Motion keys…".into(), tick(keyed)));
                 items.push((COMPS_ITEM.into(), String::new()));
                 items.push((ALIGN_ITEM.into(), String::new()));
+                // thick paint: the layer's own (its companions, made by the app, haven't it)
+                let lid = s.sheet.tracks.get(i).map_or(0, |t| t.layer);
+                if !s.thick.iter().any(|t| t.height == lid || t.light == lid) {
+                    items.push((
+                        THICK_ITEM.into(),
+                        tick(s.thick.iter().any(|t| t.colour == lid)),
+                    ));
+                }
             } else {
                 items.push(("Change the adjustment…".into(), String::new()));
             }
@@ -2942,6 +2950,8 @@ const LIVE_COPY_ITEM: &str = "New live copy";
 
 /// The Layers menu's smart layer item.
 const SMART_ITEM: &str = "Make smart layer";
+/// A layer's Thick paint (oils) switch.
+const THICK_ITEM: &str = "Thick paint (oils)";
 
 /// The Layers menu's layer comps item.
 const COMPS_ITEM: &str = "Layer comps…";
@@ -2996,6 +3006,12 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
             }
         }
         "Duplicate" => op(s, ops::DUPLICATE_LAYER),
+        THICK_ITEM => {
+            use crate::shell::engine::impasto as im;
+            let lid = s.sheet.tracks.get(i).map_or(0, |t| t.layer);
+            let on = s.thick.iter().any(|t| t.colour == lid);
+            op(s, if on { im::OFF } else { im::ON });
+        }
         t if t.starts_with("New ") && t.ends_with(" layer from this") => {
             use crate::shell::engine::frames::{STAGE_NAMES, trace_item};
             if let Some((k, _)) = STAGE_NAMES.iter().find(|(k, _)| trace_item(k) == t) {

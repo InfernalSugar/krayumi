@@ -1256,6 +1256,11 @@ pub fn project(
         Some(m) => extra.insert("mixer".into(), m),
         None => extra.remove("mixer"),
     };
+    // thick-paint layers (by the file's layer ids)
+    match crate::shell::engine::impasto::to_json(s, |id| Some(fid(id)).filter(|f| *f != 0)) {
+        Some(v) => extra.insert("thickPaint".into(), v),
+        None => extra.remove("thickPaint"),
+    };
     // pixel-art mode
     match crate::shell::engine::pixel_art::to_json(&s.pixel) {
         Some(v) => extra.insert("pixelArt".into(), v),

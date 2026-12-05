@@ -338,6 +338,9 @@ pub struct State {
     pub mixer: crate::shell::mixer_ui::Mixer,
     /// game controllers and tablet pads seen, and what's waited for (`shell::devices_ui`)
     pub devices: crate::shell::devices_ui::Devices,
+    /// thick-paint layers and their companions, and the light on them (`engine::impasto`)
+    pub thick: Vec<crate::shell::engine::impasto::Thick>,
+    pub thick_light: crate::shell::engine::impasto::Light,
     /// the image hose the Brush paints with (its name; `engine::hose`), if one is picked
     pub hose: Option<String>,
     /// pixel-art mode and its settings, kept with the project (`engine::pixel_art`)
@@ -606,6 +609,8 @@ impl State {
             mixer: Default::default(),
             devices: Default::default(),
             hose: None,
+            thick: Vec::new(),
+            thick_light: Default::default(),
             pixel: Default::default(),
             guide_sets: Vec::new(),
             gamut: None,

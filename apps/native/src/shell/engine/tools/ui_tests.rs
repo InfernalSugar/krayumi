@@ -2437,6 +2437,14 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         Wait::Aligned => s.aligns += 1,
         Wait::SelStroked => s.sel_strokes += 1,
         Wait::ScreenPicked => s.screen_picks += 1,
+        Wait::Oiled => {
+            s.thick.push(crate::shell::engine::impasto::Thick {
+                colour: 1,
+                height: 2,
+                light: 3,
+            });
+            s.tooling.history_done += 1;
+        }
         Wait::Hosed => {
             s.hose = Some("Leaves".into());
             s.tooling.history_done += 1;
@@ -2610,4 +2618,31 @@ fn pixel_art_shows_its_bar_and_grid() {
     sh.pass();
     assert_eq!(sh.s.pixel.dither, 4, "25 %");
     assert!(sh.ui.rect_of("canvas/pixel/perfect").is_some());
+}
+
+/// Thick paint on screen: the Oils bar under the pill; Dry the paint and the light's
+/// direction ask for their actions.
+#[test]
+fn thick_paint_shows_its_oils_bar() {
+    use crate::shell::engine::impasto as im;
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.tool = Tool::Brush;
+    sh.e.apply(&mut sh.s, &Action::Other(im::ON.into()));
+    assert_eq!(sh.s.thick.len(), 1);
+    sh.s.colour = [0.1, 0.25, 0.85, 1.0];
+    sh.scribble(500.0, 350.0, 120.0);
+    sh.pass();
+    sh.pass();
+    sh.save("thick-paint-bar");
+    let light = sh.s.thick_light.azimuth;
+    let b = sh
+        .ui
+        .rect_of("canvas/thick/light")
+        .expect("the bar's light");
+    sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
+    sh.pass();
+    assert_eq!(sh.s.thick_light.azimuth, (light + 45.0) % 360.0, "turned");
+    assert!(sh.ui.rect_of("canvas/thick/dry").is_some());
 }
