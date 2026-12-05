@@ -3071,3 +3071,184 @@ fn a_colour_picked_from_the_screen_is_the_colour_now() {
     );
     assert_eq!(s.screen_picks, 1);
 }
+
+/// Pixel art (S14-T10): the Brush sets whole pixels in exactly the colour (no soft
+/// edges), its diagonal lines pixel-perfect; the Eraser clears whole pixels; Fill fills
+/// exactly one colour's touching pixels, dithered when asked; only the palette's colours
+/// when limited; a colour swapped everywhere; each one undo step.
+#[test]
+fn pixel_art_sets_whole_pixels_fills_exactly_and_swaps() {
+    use crate::shell::engine::pixel_art as pa;
+    let (mut e, mut s) = engine();
+    assert!(other(&mut e, &mut s, pa::ON));
+    assert!(s.pixel.on && e.painter.nearest());
+    assert_eq!(pa::size(&s), 1, "a pixel pencil starts 1 px");
+    s.tool = Tool::Brush;
+    s.colour = [0.8, 0.1, 0.2, 1.0];
+    let base = s.tooling.history_done;
+    // a diagonal: one pixel a row
+    drag(&mut e, &mut s, (10.5, 10.5), (30.5, 30.5));
+    assert_eq!(s.tooling.history_done, base + 1, "one step");
+    let lay = e.painter.layer_rgba(e.painter.active_layer());
+    let w = e.painter.width() as usize;
+    let mut on = 0;
+    for y in 8..34 {
+        let row: Vec<usize> = (8..34).filter(|&x| lay[(y * w + x) * 4 + 3] > 0).collect();
+        for &x in &row {
+            let p = &lay[(y * w + x) * 4..(y * w + x) * 4 + 4];
+            assert_eq!(
+                p,
+                &[204, 26, 51, 255],
+                "exact colour, no soft edge at {x},{y}"
+            );
+        }
+        if (10..=30).contains(&y) {
+            assert_eq!(row.len(), 1, "row {y}: one pixel, {row:?}");
+        }
+        on += row.len();
+    }
+    assert_eq!(on, 21);
+    // a hand-drawn staircase with doubled corners (right, down, right, down…): pixel-perfect
+    // keeps only the diagonal
+    let steps = [
+        (40.5, 10.5),
+        (41.5, 10.5),
+        (41.5, 11.5),
+        (42.5, 11.5),
+        (42.5, 12.5),
+        (43.5, 12.5),
+        (43.5, 13.5),
+    ];
+    e.pointer(&mut s, Phase::Down, at(steps[0].0, steps[0].1));
+    for p in &steps[1..] {
+        e.pointer(&mut s, Phase::Move, at(p.0, p.1));
+    }
+    e.pointer(&mut s, Phase::Up, at(43.5, 13.5));
+    let lay = e.painter.layer_rgba(e.painter.active_layer());
+    let lit: Vec<(usize, usize)> = (9..15)
+        .flat_map(|y| (39..45).map(move |x| (x, y)))
+        .filter(|&(x, y)| lay[(y * w + x) * 4 + 3] > 0)
+        .collect();
+    assert_eq!(
+        lit,
+        vec![(40, 10), (41, 11), (42, 12), (43, 13)],
+        "no doubled corners"
+    );
+    // the eraser takes whole pixels
+    s.tool = Tool::Eraser;
+    s.pixel.size = 3;
+    click(&mut e, &mut s, (20.5, 20.5));
+    let lay = e.painter.layer_rgba(e.painter.active_layer());
+    assert_eq!(lay[(20 * w + 20) * 4 + 3], 0, "erased");
+    e.apply(&mut s, &Action::Undo);
+    let lay = e.painter.layer_rgba(e.painter.active_layer());
+    assert_eq!(lay[(20 * w + 20) * 4 + 3], 255, "undone in one step");
+    // fill: a closed 6×6 box filled inside only
+    s.tool = Tool::Brush;
+    s.pixel.size = 1;
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    for (a, b) in [
+        ((50.5, 50.5), (56.5, 50.5)),
+        ((56.5, 50.5), (56.5, 56.5)),
+        ((56.5, 56.5), (50.5, 56.5)),
+        ((50.5, 56.5), (50.5, 50.5)),
+    ] {
+        drag(&mut e, &mut s, a, b);
+    }
+    s.tool = Tool::Fill;
+    s.colour = [0.0, 0.0, 1.0, 1.0];
+    click(&mut e, &mut s, (53.5, 53.5));
+    let lay = e.painter.layer_rgba(e.painter.active_layer());
+    let at = |x: usize, y: usize| lay[(y * w + x) * 4..(y * w + x) * 4 + 4].to_vec();
+    assert_eq!(at(53, 53), vec![0, 0, 255, 255]);
+    assert_eq!(at(51, 55), vec![0, 0, 255, 255], "the whole inside");
+    assert_eq!(at(50, 53), vec![0, 0, 0, 255], "the box stays");
+    assert_eq!(at(58, 53)[3], 0, "outside untouched");
+    // dither fill: half the pixels of another box
+    s.tool = Tool::Brush;
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    for (a, b) in [
+        ((70.5, 50.5), (79.5, 50.5)),
+        ((79.5, 50.5), (79.5, 59.5)),
+        ((79.5, 59.5), (70.5, 59.5)),
+        ((70.5, 59.5), (70.5, 50.5)),
+    ] {
+        drag(&mut e, &mut s, a, b);
+    }
+    assert!(other(&mut e, &mut s, &format!("{}8", pa::DITHER)));
+    s.tool = Tool::Fill;
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    click(&mut e, &mut s, (74.5, 54.5));
+    let lay = e.painter.layer_rgba(e.painter.active_layer());
+    let mut red = 0;
+    for y in 51..59usize {
+        for x in 71..79usize {
+            let i = (y * w + x) * 4;
+            if lay[i] == 255 && lay[i + 3] == 255 {
+                red += 1;
+            }
+        }
+    }
+    assert_eq!(red, 32, "8 × 8 inside, half dithered");
+    assert!(other(&mut e, &mut s, &format!("{}0", pa::DITHER)));
+    // only the palette's colours
+    assert!(other(&mut e, &mut s, pa::LIMIT));
+    s.colour = [0.95, 0.05, 0.02, 1.0];
+    let want = s
+        .palette
+        .iter()
+        .min_by_key(|(_, c)| {
+            let d = |k: usize| ((c[k] - s.colour[k]) * 255.0) as i32;
+            d(0) * d(0) + d(1) * d(1) + d(2) * d(2)
+        })
+        .map(|(_, c)| c.map(|v| (v * 255.0).round() as u8))
+        .unwrap();
+    assert_eq!(pa::colour(&s), [want[0], want[1], want[2]]);
+    assert!(other(&mut e, &mut s, pa::LIMIT));
+    // swap black for green everywhere
+    assert!(other(
+        &mut e,
+        &mut s,
+        &format!("{}#000000 #00FF00", pa::SWAP)
+    ));
+    let lay = e.painter.layer_rgba(e.painter.active_layer());
+    assert_eq!(
+        lay[(50 * w + 50) * 4..(50 * w + 50) * 4 + 4],
+        [0, 255, 0, 255]
+    );
+    assert!(s.project.note.starts_with("Swapped"));
+    assert!(other(&mut e, &mut s, pa::OFF));
+    assert!(!e.painter.nearest());
+}
+
+/// Pixel art's sprite sheet: the cut's frames in a grid with a JSON of where each is; ×2
+/// makes each pixel a 2 × 2 square.
+#[test]
+fn a_sprite_sheet_and_its_json_are_written() {
+    use crate::shell::engine::pixel_art as pa;
+    let (mut e, mut s) = engine();
+    other(&mut e, &mut s, pa::ON);
+    s.frames = 3;
+    let dir = crate::paths::test_root().join("sprites");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let png = dir.join("walk.png");
+    assert_eq!(pa::sprite_sheet(&mut e, &s, &png, 2).unwrap(), 3);
+    let img = image::open(&png).unwrap().to_rgba8();
+    let (w, h) = (e.painter.width() * 2, e.painter.height() * 2);
+    assert_eq!(img.dimensions(), (w * 2, h * 2), "2 × 2 grid of ×2 frames");
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("walk.json")).unwrap()).unwrap();
+    let f2 = &json["frames"]["walk 2"]["frame"];
+    assert_eq!(
+        (f2["x"].as_u64(), f2["y"].as_u64()),
+        (Some(0), Some(h as u64))
+    );
+    assert_eq!(json["meta"]["image"], "walk.png");
+    assert_eq!(json["meta"]["frameTags"][0]["to"], 2);
+    // each pixel a square: the sheet's pixels come in identical pairs
+    let row: Vec<_> = (0..20).map(|x| *img.get_pixel(x, 10)).collect();
+    for k in 0..10 {
+        assert_eq!(row[2 * k], row[2 * k + 1]);
+    }
+}

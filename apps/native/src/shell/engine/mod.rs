@@ -38,6 +38,7 @@ pub mod link;
 pub mod lipsync;
 pub mod motion;
 pub mod paint3d;
+pub mod pixel_art;
 pub mod quickshape;
 pub mod saved_sel;
 pub mod sel_stroke;
@@ -247,6 +248,8 @@ pub struct Engine {
     lifts: u64,
     /// Clone, aligned: the first stroke's offset (source − brush), kept for later strokes
     pub clone_kept: Option<(f32, f32)>,
+    /// a pixel-art stroke in progress (`pixel_art`)
+    pub pixel_stroke: Option<pixel_art::PixelStroke>,
     /// a path stroked (the Pen's): no steady lines, it's already the line
     no_steady: bool,
     /// Adjust the layer: its preview being worked out
@@ -401,6 +404,7 @@ impl Engine {
             float: None,
             lifts: 0,
             clone_kept: None,
+            pixel_stroke: None,
             no_steady: false,
             adjusting: Default::default(),
             colorizing: Default::default(),
@@ -598,6 +602,19 @@ impl Engine {
         if phase == Phase::Up && s.tool == Tool::Clone && !s.tooling.clone_aligned {
             self.clone_kept = None;
         }
+        // pixel art: the Brush and Eraser set whole pixels, Fill fills exactly
+        if (self.pixel_stroke.is_some() || (pixel_art::takes(s) && phase == Phase::Down))
+            && !self.is_stroking()
+        {
+            pixel_art::pointer(self, s, phase, p);
+            return;
+        }
+        if s.pixel.on && s.tool == Tool::Fill && !self.is_stroking() {
+            if phase == Phase::Down {
+                pixel_art::fill(self, s, (p.x, p.y));
+            }
+            return;
+        }
         if Engine::paints(s) || self.is_stroking() {
             // pixels still being moved are put down first (the painter takes no stroke while
             // they float), as picking the brush would have
@@ -690,6 +707,12 @@ impl Engine {
             let changed = self.shape_bar(s, what);
             self.mirror_shape(s);
             return changed;
+        }
+        // pixel art's switches and its colour swap
+        if let Action::Other(n) = a
+            && n.starts_with("Pixel art: ")
+        {
+            return pixel_art::apply(self, s, n);
         }
         let done = match a {
             Action::Undo => return frames::history::undo(self, s),

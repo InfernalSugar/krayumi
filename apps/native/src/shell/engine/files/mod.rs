@@ -180,6 +180,8 @@ enum Asking {
     /// a gamut mask file to read; where the mask in use goes
     GamutImport,
     GamutExport,
+    /// where a pixel-art sprite sheet goes (its JSON beside it)
+    Sprites,
     Model,
     ModelExport,
     Artboards,
@@ -612,6 +614,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 || n == SVG
                 || n == crate::shell::gamut_ui::IMPORT
                 || n == crate::shell::gamut_ui::EXPORT
+                || n == super::pixel_art::SHEET
                 || n == "Film: make" =>
         {
             n
@@ -869,6 +872,17 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                     },
                     a,
                 ));
+            }
+        }
+        super::pixel_art::SHEET => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "Save a sprite sheet (a JSON of its frames goes beside it)".into(),
+                    save: true,
+                    name: Some(format!("{} sheet.png", s.project.name)),
+                    filters: vec![("PNG".into(), vec!["*.png".into()])],
+                });
+                e.files.dialog = Some((Asking::Sprites, a));
             }
         }
         TILE_PREVIEW => {
@@ -2096,6 +2110,24 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                         Err(err) => format!("Couldn’t save the mask: {err}"),
                     },
                     None => "There's no mask on the wheel to export.".into(),
+                };
+            }
+            (Asking::Sprites, Some(p)) => {
+                // (the Export window's ×2, ×4 or ×8, if picked)
+                let k = super::export::SIZES
+                    .get(s.export.size)
+                    .map_or(1, |z| if (2..=8).contains(&z.1) { z.1 } else { 1 });
+                let p = if p.extension().is_none() {
+                    p.with_extension("png")
+                } else {
+                    p
+                };
+                s.project.note = match super::pixel_art::sprite_sheet(e, s, &p, k) {
+                    Ok(n) => format!(
+                        "Saved a sheet of {n} frames, and its JSON, at {}",
+                        p.display()
+                    ),
+                    Err(err) => format!("Couldn’t save the sprite sheet: {err}"),
                 };
             }
             (Asking::TilePreview, Some(p)) => {

@@ -52,6 +52,8 @@ const BLEND_MENU: &str = "panel/blend-menu";
 const REFERENCE_ITEM: &str = "Reference: colour inside its lines";
 /// the blend modes the brush paints in (the Brushes panel's Mode)
 const PAINT_BLEND_MENU: &str = "panel/paint-blend-menu";
+/// Pixel art: a palette colour swapped for the one painted with, everywhere.
+const SWAP_ITEM: &str = "Swap it everywhere for the colour you’re painting with";
 /// The colour mixer's button (a palette).
 const MIXER_ICON: &str = "M12 3a9 9 0 1 0 0 18c1 0 1.5-.7 1.5-1.5 0-.9-.8-1.4-.8-2.2 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.3-4-7.8-9-7.8Z M7.5 11a1 1 0 1 0 .01 0Z M10.5 7.5a1 1 0 1 0 .01 0Z M15 7.5a1 1 0 1 0 .01 0Z";
 const STAGE_MENU: &str = "panel/stage-menu";
@@ -2721,17 +2723,19 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
         COLOUR_MENU => {
             let (name, c) = s.palette.get(i)?;
             let hx = hex_name(*c);
-            Some((
-                format!("{name} · {hx}"),
-                it(&[
-                    ("Make it the colour you’re painting with", ""),
-                    ("Rename…", ""),
-                    ("-", ""),
-                    ("Copy hex code", hx.as_str()),
-                    ("-", ""),
-                    ("Delete", ""),
-                ]),
-            ))
+            let mut items = it(&[
+                ("Make it the colour you’re painting with", ""),
+                ("Rename…", ""),
+                ("-", ""),
+                ("Copy hex code", hx.as_str()),
+            ]);
+            // pixel art: the colour changed everywhere it's painted, and in the palette
+            if s.pixel.on && hex_name(s.colour) != hx {
+                items.push((SWAP_ITEM.into(), String::new()));
+            }
+            items.push(("-".into(), String::new()));
+            items.push(("Delete".into(), String::new()));
+            Some((format!("{name} · {hx}"), items))
         }
         PALETTE_MENU => {
             let mut items = it(&[
@@ -3188,6 +3192,13 @@ fn menus(f: &mut Frame, s: &mut State) {
                     continue;
                 }
                 "Delete" => format!("Palette: remove {i}"),
+                SWAP_ITEM => {
+                    let from = hex_name(s.palette[i].1);
+                    let to = hex_name(s.colour);
+                    s.palette[i].1 = s.colour;
+                    s.project.unsaved = true;
+                    format!("{}{from} {to}", crate::shell::engine::pixel_art::SWAP)
+                }
                 "Copy hex code" => {
                     s.copy_text = s.palette.get(i).map(|(_, c)| hex_name(*c));
                     continue;

@@ -633,3 +633,25 @@ stroke 500 40,60 320,60
 undo
 wait 1200
 end
+
+demo pixel-art
+canvas 72 44
+act Pixel art: on
+tool Brush
+size 1
+colour #16161A
+say Pixel art: whole pixels, crisp and exact
+line 600 8,34 20,10 32,34
+wait 300
+say Pixel-perfect: a hand-drawn curve without doubled corners
+colour #E8492F
+stroke 700 40,34 48,14 58,10 66,30
+wait 300
+say Fill: exactly the pixels inside, no soft edge
+colour #16161A
+line 500 8,42 28,42 28,58 8,58 8,42
+tool Fill
+colour #FFD84D
+click 18,50
+wait 1400
+end

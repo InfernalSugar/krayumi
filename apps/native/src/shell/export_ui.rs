@@ -347,10 +347,29 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     }
     // the size (the first cut's camera's: the document's when it has none)
     small(f, "Size", subtle(), 16.0);
-    let names: Vec<&str> = SIZES.iter().map(|z| z.0).collect();
-    let mut size = s.export.size.min(SIZES.len() - 1);
+    // (pixel art: the whole multiples too)
+    let offered = if s.pixel.on {
+        SIZES.len()
+    } else {
+        crate::shell::engine::export::SIZES_USUAL
+    };
+    let names: Vec<&str> = SIZES.iter().take(offered).map(|z| z.0).collect();
+    let mut size = s.export.size.min(offered - 1);
     if f.tabs("export/size", &names, &mut size).changed {
         s.export.size = size;
+    }
+    // pixel art: every frame in one picture for a game engine, with its JSON
+    if s.pixel.on
+        && f.button(
+            "export/sprites",
+            "Sprite sheet + JSON…",
+            krayumi_ui::ui::Kind::Secondary,
+        )
+        .clicked
+    {
+        s.actions.push(crate::state::Action::Other(
+            crate::shell::engine::pixel_art::SHEET.into(),
+        ));
     }
     let video = is_video(s.export.format);
     let first_cut = match s.export.scope {
