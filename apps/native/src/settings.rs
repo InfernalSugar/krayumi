@@ -230,6 +230,10 @@ pub struct Settings {
     pub rulers: bool,
     /// View › Navigator: the overview card over the canvas's corner
     pub navigator: bool,
+    /// what game controllers' and tablet pads' controls do, per device (`devices::map`)
+    pub device_maps: crate::devices::map::Maps,
+    /// a card of what a device's buttons do shows for a moment when it's used
+    pub device_card: bool,
     /// the Colour tab shows the colour wheel (not the square)
     pub colour_wheel: bool,
     /// your own gamut masks (`shell::gamut`)
@@ -412,6 +416,8 @@ impl Default for Settings {
             practice_done: Vec::new(),
             rulers: false,
             navigator: false,
+            device_maps: Default::default(),
+            device_card: true,
             colour_wheel: false,
             gamut_masks: Vec::new(),
             note_pins: true,

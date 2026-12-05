@@ -83,6 +83,8 @@ pub enum Wait {
     ColourBlind,
     /// colours picked on the wheel through a gamut mask
     GamutPicked,
+    /// Settings › Input devices open
+    InputDevices,
 }
 
 /// What a step lights up.
@@ -907,6 +909,13 @@ fn practice_around() -> Vec<Step> {
             "Press Ctrl+T, start a new project, then Ctrl+Tab (or click its tab over the canvas).",
         ),
         task(
+            "Buttons of your own",
+            "Open Settings › Input devices and see what your controller's or tablet's buttons do.",
+            Wait::InputDevices,
+            "settings.input-devices",
+            "Ctrl+, opens Settings; Input devices is the last section. Press a button on the device so it's listed.",
+        ),
+        task(
             "A moodboard",
             "Put a picture on the moodboard and pick a colour from it.",
             Wait::Moodboard,
@@ -1074,6 +1083,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Mixed => s.mixer.picks > was.mixer_picks,
         Wait::ColourBlind => s.look.vision != colour::vision::Vision::Normal,
         Wait::GamutPicked => s.gamut.is_some() && s.gamut_picks > was.gamut_picks,
+        Wait::InputDevices => s.dialogs.settings.open && s.dialogs.settings.section == 6,
     }
 }
 

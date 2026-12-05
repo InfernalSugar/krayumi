@@ -150,6 +150,12 @@ pub(crate) struct State {
     modifiers: Vec<u64>,
     // input
     input: Vec<InputEvent>,
+    /// tablet pads' rings, strips and dials (their numbers) and where each last was
+    pad_rings: Vec<ObjectId>,
+    pad_strips: Vec<ObjectId>,
+    pad_dials: Vec<ObjectId>,
+    pad_ring_at: HashMap<u32, f64>,
+    pad_strip_at: HashMap<u32, f64>,
     pointer: Option<wl_pointer::WlPointer>,
     pointer_gatherer: PointerGatherer,
     keyboard: Option<wl_keyboard::WlKeyboard>,
@@ -1313,9 +1319,97 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
 
 delegate_noop!(State: ignore zwp_tablet_manager_v2::ZwpTabletManagerV2);
 delegate_noop!(State: ignore zwp_tablet_v2::ZwpTabletV2);
-delegate_noop!(State: ignore zwp_tablet_pad_ring_v2::ZwpTabletPadRingV2);
-delegate_noop!(State: ignore zwp_tablet_pad_strip_v2::ZwpTabletPadStripV2);
-delegate_noop!(State: ignore zwp_tablet_pad_dial_v2::ZwpTabletPadDialV2);
+
+/// A pad control's number among those of its kind (in the order they arrived).
+fn pad_index(list: &mut Vec<ObjectId>, id: ObjectId) -> u32 {
+    match list.iter().position(|x| *x == id) {
+        Some(i) => i as u32,
+        None => {
+            list.push(id);
+            (list.len() - 1) as u32
+        }
+    }
+}
+
+impl Dispatch<zwp_tablet_pad_ring_v2::ZwpTabletPadRingV2, ()> for State {
+    fn event(
+        s: &mut Self,
+        ring: &zwp_tablet_pad_ring_v2::ZwpTabletPadRingV2,
+        e: zwp_tablet_pad_ring_v2::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use zwp_tablet_pad_ring_v2::Event as E;
+        let i = pad_index(&mut s.pad_rings, ring.id());
+        match e {
+            E::Angle { degrees } => {
+                // (the change since the last angle, the short way round)
+                if let Some(was) = s.pad_ring_at.insert(i, degrees) {
+                    let d = (degrees - was + 540.0).rem_euclid(360.0) - 180.0;
+                    if d != 0.0 {
+                        s.input
+                            .push(InputEvent::Pad(PadEvent::Ring { ring: i, delta: d }));
+                    }
+                }
+            }
+            E::Stop => {
+                s.pad_ring_at.remove(&i);
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<zwp_tablet_pad_strip_v2::ZwpTabletPadStripV2, ()> for State {
+    fn event(
+        s: &mut Self,
+        strip: &zwp_tablet_pad_strip_v2::ZwpTabletPadStripV2,
+        e: zwp_tablet_pad_strip_v2::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use zwp_tablet_pad_strip_v2::Event as E;
+        let i = pad_index(&mut s.pad_strips, strip.id());
+        match e {
+            E::Position { position } => {
+                let at = position as f64 / 65535.0;
+                if let Some(was) = s.pad_strip_at.insert(i, at) {
+                    let d = at - was;
+                    if d != 0.0 {
+                        s.input
+                            .push(InputEvent::Pad(PadEvent::Strip { strip: i, delta: d }));
+                    }
+                }
+            }
+            E::Stop => {
+                s.pad_strip_at.remove(&i);
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<zwp_tablet_pad_dial_v2::ZwpTabletPadDialV2, ()> for State {
+    fn event(
+        s: &mut Self,
+        dial: &zwp_tablet_pad_dial_v2::ZwpTabletPadDialV2,
+        e: zwp_tablet_pad_dial_v2::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use zwp_tablet_pad_dial_v2::Event as E;
+        let i = pad_index(&mut s.pad_dials, dial.id());
+        if let E::Delta { value120 } = e {
+            s.input.push(InputEvent::Pad(PadEvent::Dial {
+                dial: i,
+                delta: value120 as f64 / 120.0,
+            }));
+        }
+    }
+}
 
 impl Dispatch<zwp_tablet_seat_v2::ZwpTabletSeatV2, ()> for State {
     fn event(
@@ -1337,14 +1431,20 @@ impl Dispatch<zwp_tablet_seat_v2::ZwpTabletSeatV2, ()> for State {
 
 impl Dispatch<zwp_tablet_pad_v2::ZwpTabletPadV2, ()> for State {
     fn event(
-        _: &mut Self,
+        s: &mut Self,
         _: &zwp_tablet_pad_v2::ZwpTabletPadV2,
-        _: zwp_tablet_pad_v2::Event,
+        e: zwp_tablet_pad_v2::Event,
         _: &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        // the tablet's own buttons and rings: later (shortcuts)
+        // the tablet's own buttons (its rings, strips and dials: their own objects)
+        if let zwp_tablet_pad_v2::Event::Button { button, state, .. } = e {
+            s.input.push(InputEvent::Pad(PadEvent::Button {
+                button,
+                pressed: matches!(state, WEnum::Value(zwp_tablet_pad_v2::ButtonState::Pressed)),
+            }));
+        }
     }
     event_created_child!(State, zwp_tablet_pad_v2::ZwpTabletPadV2, [
         zwp_tablet_pad_v2::EVT_GROUP_OPCODE => (zwp_tablet_pad_group_v2::ZwpTabletPadGroupV2, ()),

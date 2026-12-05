@@ -612,3 +612,24 @@ colour #63A161
 stroke 700 40,180 180,160 320,185
 wait 1400
 end
+
+demo input-devices
+tool Brush
+colour #16161A
+size 8
+say A on the controller: the brush
+stroke 600 40,150 140,110 240,150 320,120
+wait 300
+say B: the eraser
+tool Eraser
+size 26
+stroke 500 120,100 200,170
+wait 300
+say The D-pad: a bigger brush; X: undo
+tool Brush
+size 24
+colour #E8492F
+stroke 500 40,60 320,60
+undo
+wait 1200
+end

@@ -141,3 +141,53 @@ keywords = [
   "upgrade",
   "check for updates",
 ]
+
+[[feature]]
+id = "settings.input-devices"
+title = "Buttons on tablets and controllers"
+area = "settings"
+summary = "Your tablet's own buttons, rings and dials, and game controllers, can do anything a key can: switch tools, undo, change the brush size, zoom, step through frames or play. Each device starts with the usual layout, and you can change any control."
+where = [
+  "settings:Input devices",
+]
+about = [
+  "Many artists keep one hand on a shortcut pad: a tablet's express keys and touch ring, a game controller, or a keypad. In Krayumi each control is given one of the actions in Keyboard shortcuts, and using it is exactly like pressing that key: holding a button holds the key (Undo keeps undoing), and a stick pushed over keeps pressing, faster the further it's pushed.",
+  "A game controller starts with: A brush, B eraser, X undo, Y redo, the bumpers a frame back and on, Start to play, the D-pad for brush size and turning the view, the left stick to scrub the timeline, the right stick to zoom, and Back to show this card. A tablet pad starts with undo, redo, eraser and brush on its first four buttons and brush size on its ring or dial.",
+  "Keypads whose own app sends keys (TourBox Console, Xencelabs Quick Keys, a Wacom driver set to keystrokes) need nothing here: give those keys actions in Keyboard shortcuts.",
+]
+how = [
+  "Plug the device in and press any button on it, so Krayumi sees it.",
+  "Open Settings › Input devices and pick the device.",
+  "Click what a control does to choose another action, or ✕ to take it off.",
+  "Add a control…, then press the button, push the stick or turn the ring on the device, and choose what it does.",
+  "Usual layout puts the starting layout back.",
+]
+uses = [
+  "Animating with a controller in one hand: scrub, flip and play without the keyboard.",
+  "Using your tablet's ring for brush size and its buttons for undo and the eraser.",
+]
+notes = [
+  "Controls work while Krayumi's window has the keyboard.",
+  "On Linux, controllers are read through the joystick driver; on Windows, through XInput (Xbox controllers and the many that act as one).",
+  "A tablet's own buttons reach Krayumi on Linux when your desktop passes them on; if your desktop or tablet driver gives them its own job, set that there.",
+]
+tips = [
+  "Turn on Show what the buttons do: a card with each control's action appears for a moment whenever you use the device.",
+]
+demo = "input-devices"
+practice = "Open Settings › Input devices and look at what your device's buttons do."
+related = [
+  "settings.shortcuts",
+]
+keywords = [
+  "controller",
+  "gamepad",
+  "xbox",
+  "express keys",
+  "touch ring",
+  "dial",
+  "tourbox",
+  "keypad",
+  "macro keys",
+  "tablet buttons",
+]

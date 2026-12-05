@@ -2,6 +2,7 @@
 //! and tests use it).
 
 pub mod bug_report;
+pub mod devices;
 pub mod packs;
 pub mod paths;
 pub mod priority;

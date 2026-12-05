@@ -336,6 +336,8 @@ pub struct State {
     pub notes_ui: crate::shell::notes_ui::NotesUi,
     /// the colour mixer pad (`shell::mixer_ui`)
     pub mixer: crate::shell::mixer_ui::Mixer,
+    /// game controllers and tablet pads seen, and what's waited for (`shell::devices_ui`)
+    pub devices: crate::shell::devices_ui::Devices,
     /// guide sets kept with the project (`engine::guide_sets`)
     pub guide_sets: Vec<crate::shell::engine::guide_sets::GuideSet>,
     /// the gamut mask on the colour wheel, kept with the project (`shell::gamut`)
@@ -598,6 +600,7 @@ impl State {
             comps_ui: false,
             selections: Vec::new(),
             mixer: Default::default(),
+            devices: Default::default(),
             guide_sets: Vec::new(),
             gamut: None,
             gamut_picks: 0,

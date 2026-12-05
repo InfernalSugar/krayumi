@@ -3823,6 +3823,87 @@ mod tests {
         assert!(m.contains([0.0, -0.5]) && !m.contains([0.0, 0.8]));
     }
 
+    /// Settings › Input devices (S14-T09): a controller seen shows its usual layout; a
+    /// control's action changed through its menu makes the layout its own; Add a control…
+    /// then a press on the device adds it and asks what it does. The card draws.
+    #[test]
+    fn input_devices_settings_change_what_a_control_does() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let win = Rect::new(0.0, 0.0, W, H);
+        let pass = |h: &mut Harness| {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        };
+        let click = |h: &mut Harness, r: Rect| {
+            h.ui.pointer_moved(r.x + r.w / 2.0, r.y + r.h / 2.0);
+            pass(h);
+            h.ui.pointer_button(true);
+            pass(h);
+            h.ui.pointer_button(false);
+            pass(h);
+            pass(h);
+        };
+        let now = std::time::Instant::now();
+        h.s.devices.used("Xbox controller 1", true, true, now);
+        h.s.dialogs.settings.open = true;
+        h.s.dialogs.settings.section = 6;
+        pass(&mut h);
+        pass(&mut h);
+        h.save("settings-input-devices");
+        assert!(
+            h.s.settings.device_maps.is_empty(),
+            "the usual layout, not saved"
+        );
+        // A (the first row) → Eyedropper
+        let b =
+            h.ui.rect_of("dialog/settings/device-map/0")
+                .expect("A's action");
+        click(&mut h, b);
+        let item =
+            h.ui.rect_of("dialog/settings/device-action/picker")
+                .expect("the actions under it");
+        click(&mut h, item);
+        let l = &h.s.settings.device_maps["Xbox controller 1"];
+        assert_eq!(l[0].control, "button:0");
+        assert_eq!(l[0].action, "picker");
+        // Add a control…, then the device's right stick press
+        let b =
+            h.ui.rect_of("dialog/settings/device-add")
+                .expect("Add a control");
+        click(&mut h, b);
+        assert!(h.s.devices.waiting);
+        assert!(crate::shell::devices_ui::seen(
+            &mut h.s,
+            "Xbox controller 1",
+            true,
+            &"button:10".to_string()
+        ));
+        pass(&mut h);
+        pass(&mut h);
+        h.save("settings-input-devices-choose");
+        let item =
+            h.ui.rect_of("dialog/settings/device-action/fill")
+                .expect("what it does: asked at once");
+        click(&mut h, item);
+        let l = &h.s.settings.device_maps["Xbox controller 1"];
+        assert_eq!(l[0].control, "button:10");
+        assert_eq!(l[0].action, "fill");
+        h.save("settings-input-devices-own");
+        // the card
+        h.s.dialogs.settings.open = false;
+        let card = Rect::new(0.0, 80.0, 1080.0, 700.0);
+        for _ in 0..2 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| {
+                crate::shell::devices_ui::card(f, card, s)
+            });
+        }
+        assert!(h.ui.rect_of("devices/card").is_some(), "the card shows");
+        h.save("devices-card");
+    }
+
     /// The fill layer window draws, each kind; the layer menu offers it and layer comps.
     #[test]
     fn the_fill_window_and_comps_card_draw() {
