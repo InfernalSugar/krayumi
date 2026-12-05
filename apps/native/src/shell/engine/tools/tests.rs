@@ -3520,3 +3520,104 @@ fn thick_paint_helpers_follow_the_timeline() {
         track(&s, t.colour).cels[0].hold
     );
 }
+
+/// Pixel art's numbered palette: turned on, the drawing snaps to the palette; a palette
+/// colour changed then changes every pixel of it on every frame (one step, undone in one);
+/// colour cycling turns its colours round, and a still's sprite sheet gets a frame a step,
+/// as an indexed PNG with the palette.
+#[test]
+fn a_numbered_palette_recolours_every_frame_and_colours_cycle() {
+    use crate::shell::engine::pixel_art as pa;
+    let (mut e, mut s) = engine();
+    other(&mut e, &mut s, pa::ON);
+    s.palette = vec![
+        ("A".into(), [1.0, 0.0, 0.0, 1.0]),
+        ("B".into(), [0.0, 1.0, 0.0, 1.0]),
+        ("C".into(), [0.0, 0.0, 1.0, 1.0]),
+    ];
+    s.tool = Tool::Brush;
+    // frame 1: a nearly-red line (snapped by numbering)
+    s.colour = [0.95, 0.05, 0.0, 1.0];
+    drag(&mut e, &mut s, (10.5, 10.5), (30.5, 10.5));
+    // a later frame with its own drawing, red too
+    let end = s.sheet.tracks[s.active_layer].end();
+    s.frame = end;
+    e.apply(&mut s, &Action::NewDrawing);
+    e.tick(&mut s, std::time::Instant::now());
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    drag(&mut e, &mut s, (10.5, 20.5), (30.5, 20.5));
+    let lay = |e: &Engine, x: usize, y: usize| {
+        let w = e.painter.width() as usize;
+        let l = e.painter.layer_rgba(e.painter.active_layer());
+        [
+            l[(y * w + x) * 4],
+            l[(y * w + x) * 4 + 1],
+            l[(y * w + x) * 4 + 2],
+        ]
+    };
+    // numbered: the first frame's near-red is now the palette's red
+    other(&mut e, &mut s, pa::INDEXED_ON);
+    assert!(s.pixel.indexed && s.pixel.limit_palette);
+    s.frame = 0;
+    e.apply(&mut s, &Action::GoToFrame(0));
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(lay(&e, 20, 10), [255, 0, 0], "snapped to the palette");
+    // the palette's red made orange: both frames' red pixels follow, in one step
+    let done = s.tooling.history_done;
+    s.palette[0].1 = [1.0, 0.5, 0.0, 1.0];
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(s.tooling.history_done, done + 1, "one step");
+    assert_eq!(lay(&e, 20, 10), [255, 128, 0], "this frame");
+    e.apply(&mut s, &Action::GoToFrame(end));
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(lay(&e, 20, 20), [255, 128, 0], "the other frame too");
+    // undone: the pixels and the palette's colour back together; redone: on again
+    e.apply(&mut s, &Action::Undo);
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(lay(&e, 20, 20), [255, 0, 0]);
+    assert_eq!(s.palette[0].1, [1.0, 0.0, 0.0, 1.0], "the palette too");
+    e.apply(&mut s, &Action::Redo);
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(lay(&e, 20, 20), [255, 128, 0]);
+    assert_eq!(pa::palette_bytes(&s)[0], [255, 128, 0]);
+    // cycling: the colours go round
+    let mut px = vec![255, 128, 0, 255, 0, 255, 0, 255, 9, 9, 9, 255];
+    let cols = vec![[255, 128, 0], [0, 255, 0], [0, 0, 255]];
+    pa::cycle_pixels(&mut px, &cols, 1);
+    assert_eq!(px, vec![0, 255, 0, 255, 0, 0, 255, 255, 9, 9, 9, 255]);
+    other(&mut e, &mut s, &format!("{}0 2 4", pa::CYCLE));
+    assert_eq!(pa::cycle_colours(&s), cols);
+    assert!(pa::cycle_now(&s).is_some());
+    // a still's sprite sheet: a frame a step round, indexed with the palette
+    s.frame = 0;
+    e.apply(&mut s, &Action::GoToFrame(0));
+    e.tick(&mut s, std::time::Instant::now());
+    let dir = crate::paths::test_root().join("cycle-sheet");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let png_path = dir.join("cycle.png");
+    s.frames = 1;
+    assert_eq!(pa::sprite_sheet(&mut e, &s, &png_path, 1).unwrap(), 3);
+    let dec = png::Decoder::new(std::io::BufReader::new(
+        std::fs::File::open(&png_path).unwrap(),
+    ));
+    let reader = dec.read_info().unwrap();
+    assert_eq!(reader.info().color_type, png::ColorType::Indexed);
+    assert_eq!(
+        reader.info().palette.as_ref().unwrap().len(),
+        4 * 3,
+        "see-through and 3"
+    );
+    let img = image::open(&png_path).unwrap().to_rgba8();
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let p = |x: u32, y: u32| {
+        let c = img.get_pixel(x, y);
+        [c[0], c[1], c[2]]
+    };
+    assert_eq!(p(20, 10), [255, 128, 0], "step 0");
+    assert_eq!(p(w + 20, 10), [0, 255, 0], "step 1");
+    assert_eq!(p(20, h + 10), [0, 0, 255], "step 2");
+    // off again
+    other(&mut e, &mut s, pa::CYCLE_OFF);
+    assert!(pa::cycle_now(&s).is_none());
+}

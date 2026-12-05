@@ -80,8 +80,8 @@ impl Quad {
     /// [`Quad::second_projective`]) as it looks for checking light and dark, only on
     /// screen: `look` 1 grey, 2 or 3 notan's flat tones (0: as it is); `squint` blurred.
     pub fn look(mut self, look: u8, squint: bool) -> Quad {
-        // (sharp and the colour-blindness preview kept)
-        let keep = (self.params[1] as u32) & (1 | 7 << 4);
+        // (sharp, the colour-blindness preview and colour cycling kept)
+        let keep = (self.params[1] as u32) & (1 | 7 << 4 | 128);
         let flags = keep | (u32::from(look.min(3)) << 1) | (u32::from(squint) << 3);
         self.params[1] = flags as f32;
         self
@@ -93,6 +93,14 @@ impl Quad {
     pub fn vision(mut self, vision: u8) -> Quad {
         let flags = (self.params[1] as u32) & !(7 << 4) | (u32::from(vision.min(6)) << 4);
         self.params[1] = flags as f32;
+        self
+    }
+
+    /// A canvas quad (as [`Quad::look`]) with pixel art's colour cycling shown (the
+    /// colours [`set_cycle`] gives).
+    pub fn cycling(mut self, on: bool) -> Quad {
+        let f = self.params[1] as u32 & !128 | if on { 128 } else { 0 };
+        self.params[1] = f as f32;
         self
     }
 
@@ -386,9 +394,9 @@ impl Renderer2d {
                 )
                 .ctx("vkCreateDescriptorSetLayout")?;
             let push = [vk::PushConstantRange::default()
-                .stage_flags(vk::ShaderStageFlags::VERTEX)
+                .stage_flags(vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT)
                 .offset(0)
-                .size(8)];
+                .size(128)];
             let set_layouts = [set_layout];
             let layout = d
                 .create_pipeline_layout(
@@ -953,9 +961,19 @@ impl Renderer2d {
                     &[set],
                     &[],
                 );
-                let screen = [fw as f32, fh as f32];
-                let bytes = std::slice::from_raw_parts(screen.as_ptr() as *const u8, 8);
-                d.cmd_push_constants(cmd, layout, vk::ShaderStageFlags::VERTEX, 0, bytes);
+                // the screen's size, then colour cycling's (see `set_cycle`)
+                let mut push = [0u32; 32];
+                push[0] = (fw as f32).to_bits();
+                push[1] = (fh as f32).to_bits();
+                CYCLE.with(|c| push[2..].copy_from_slice(&c.get()));
+                let bytes = std::slice::from_raw_parts(push.as_ptr() as *const u8, 128);
+                d.cmd_push_constants(
+                    cmd,
+                    layout,
+                    vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
+                    0,
+                    bytes,
+                );
                 d.cmd_bind_vertex_buffers(cmd, 0, &[instances], &[0]);
                 if to > from {
                     d.cmd_draw(cmd, 4, (to - from) as u32, 0, from as u32);
@@ -1128,4 +1146,24 @@ fn host_buffer(
             .ctx("vkMapMemory")?;
         Ok((b, m, p))
     }
+}
+
+thread_local! {
+    /// Colour cycling as the next frames draw it: how many colours, how far round, the
+    /// colours (RGB8 packed).
+    static CYCLE: std::cell::Cell<[u32; 30]> = const { std::cell::Cell::new([0; 30]) };
+}
+
+/// Pixel art's colour cycling for the frames drawn from now on (this thread's renderer):
+/// canvas quads marked [`Quad::cycling`] show each of `colours` (at most 28) as the one
+/// `shift` further round. No colours: none.
+pub fn set_cycle(colours: &[[u8; 3]], shift: u32) {
+    let mut c = [0u32; 30];
+    let n = colours.len().min(28);
+    c[0] = n as u32;
+    c[1] = if n > 0 { shift % n as u32 } else { 0 };
+    for (i, rgb) in colours.iter().take(n).enumerate() {
+        c[2 + i] = rgb[0] as u32 | (rgb[1] as u32) << 8 | (rgb[2] as u32) << 16;
+    }
+    CYCLE.with(|x| x.set(c));
 }

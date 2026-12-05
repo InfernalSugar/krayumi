@@ -345,6 +345,10 @@ pub struct State {
     pub thick_drawings: crate::shell::engine::impasto::Drawings,
     /// the image hose the Brush paints with (its name; `engine::hose`), if one is picked
     pub hose: Option<String>,
+    /// a numbered palette's colours as numbered (`engine::pixel_art::tick`)
+    pub pixel_slots: Vec<[u8; 3]>,
+    /// its colour changes, for undo and redo to take the palette with them
+    pub pixel_recolours: Vec<crate::shell::engine::pixel_art::Recolour>,
     /// pixel-art mode and its settings, kept with the project (`engine::pixel_art`)
     pub pixel: crate::shell::engine::pixel_art::PixelArt,
     /// guide sets kept with the project (`engine::guide_sets`)
@@ -614,6 +618,8 @@ impl State {
             thick: Vec::new(),
             thick_light: Default::default(),
             thick_drawings: Default::default(),
+            pixel_slots: Vec::new(),
+            pixel_recolours: Vec::new(),
             pixel: Default::default(),
             guide_sets: Vec::new(),
             gamut: None,

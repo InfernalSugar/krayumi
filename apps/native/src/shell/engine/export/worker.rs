@@ -58,6 +58,8 @@ pub struct Job {
     pub space: krayumi_export::Space,
     /// for print (TIFF and PDF): the press's CMYK
     pub print: Option<krayumi_export::PrintSpec>,
+    /// pixel art's colour cycling: the colours that go round, and how many steps a second
+    pub cycle: Option<(Vec<[u8; 3]>, f32)>,
     /// the project is 16-bit: PNG and TIFF pictures are written at 16 bits where they can be
     /// (full size, no camera, opaque)
     pub deep: bool,
@@ -262,7 +264,12 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
         input: (video && rendered_size != job.out && !framed).then_some(rendered_size),
         fps: job.fps,
         transparent: job.transparent,
-        frames: job.frames,
+        // (colour cycling sends every output frame on its own: a held frame cycles on)
+        frames: if job.cycle.is_some() {
+            job.total
+        } else {
+            job.frames
+        },
         total: job.total,
         once: job.once,
         audio: None,
@@ -286,6 +293,10 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
     let (layers, runs) = (job.layers, job.runs);
     let cameras = job.cameras;
     let out_size = job.out;
+    let cycle = job
+        .cycle
+        .clone()
+        .map(|(c, speed)| (c, speed, job.fps.max(1)));
     std::thread::Builder::new()
         .name("export-render".into())
         .spawn(move || {
@@ -311,7 +322,7 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
                 yuv,
                 layers,
                 runs,
-                (&cameras, out_size, deep16),
+                (&cameras, out_size, deep16, cycle.as_ref()),
             );
             sh.rendered_all.store(true, Ordering::Relaxed);
             let _ = out_tx.send(Out::Done(stats, err));
@@ -344,6 +355,11 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
     (tx, shared, done_rx)
 }
 
+/// A cycle's colours, steps a second and the file's frames a second.
+type CycleOut = (Vec<[u8; 3]>, f32, u32);
+/// The cameras, the file's size, whether 16-bit, and colour cycling.
+type Framing<'a> = (&'a [[f64; 4]], (u32, u32), bool, Option<&'a CycleOut>);
+
 /// The renderer: a painter like the window's, its drawings as they come.
 #[allow(clippy::too_many_arguments)]
 fn render(
@@ -358,9 +374,11 @@ fn render(
     yuv: bool,
     layers: Vec<LayerSetup>,
     runs: Vec<Vec<u32>>,
-    (cameras, out_size, deep16): (&[[f64; 4]], (u32, u32), bool),
+    (cameras, out_size, deep16, cycle): Framing,
 ) -> (Stats, Option<String>) {
     let mut st = Stats::default();
+    // (output frames so far: colour cycling goes round by time)
+    let mut out_n: u32 = 0;
     let mut p = Painter::new(dw, dh);
     p.set_undo_limit(brush::UNDO_LIMIT_RANGE.start().to_owned());
     let mut ids: HashMap<u32, u32> = HashMap::new();
@@ -516,6 +534,35 @@ fn render(
                 } else {
                     out_size
                 };
+                // colour cycling: each output frame its own step round (a held frame
+                // becomes as many frames, each cycled on)
+                if let Some((cols, speed, fps)) = cycle
+                    && px16.is_none()
+                    && cols.len() > 1
+                {
+                    for r in 0..repeat {
+                        let shift = ((out_n + r) as f32 / *fps as f32 * speed).floor() as u32;
+                        let mut q = px.clone();
+                        crate::shell::engine::pixel_art::cycle_pixels(&mut q, cols, shift);
+                        if yuv {
+                            q = on(pool, || to_yuv(&q, rw, rh));
+                        }
+                        if out.send(Out::Frame(q, 1)).is_err() {
+                            return (st, None);
+                        }
+                    }
+                    out_n += repeat;
+                    for d in forget {
+                        if let Some(c) = p.take_drawing_copy(d) {
+                            sh.offer(c.into_buffers());
+                        }
+                        held.remove(&d);
+                    }
+                    st.rendered += 1;
+                    sh.rendered.store(st.rendered, Ordering::Relaxed);
+                    continue;
+                }
+                out_n += repeat;
                 if yuv {
                     // (a third of the bytes through the pipe and in FFmpeg's queues)
                     px = on(pool, || to_yuv(&px, rw, rh));

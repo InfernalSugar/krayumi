@@ -11,7 +11,8 @@
 //           how it looks (only how it shows): bits 1–2 grey (1), notan in 2 tones (2) or
 //           3 (3); bit 3 squint (blurred); bits 4–6 a colour-blindness preview (1–6:
 //           protanopia, deuteranopia, tritanopia, then their weaker "-anomaly" forms;
-//           `colour::vision`'s matrices); for the canvas or the second picture (the
+//           `colour::vision`'s matrices); bit 7 colour cycling (pixel art: a colour of the
+//           cycle shows as the one `cycle_shift` further on); for the canvas or the second picture (the
 //           pixels being moved, so they look as the canvas does)
 //   kind 5: as kind 4 through a projective map (a distorted or warped piece of the second
 //           picture): canvas = (a·x + b·y + tx, c·x + d·y + ty) / (g·x + h·y + i), with
@@ -24,6 +25,11 @@
 
 struct Push {
     screen: vec2<f32>,
+    // pixel art's colour cycling: how many colours (0: none), how far round they've gone,
+    // and the colours themselves (RGB8 packed in a u32 each, 4 to a vec4)
+    cycle_n: u32,
+    cycle_shift: u32,
+    cycle: array<vec4<u32>, 7>,
 }
 var<immediate> pc: Push; // (Vulkan push constants)
 
@@ -124,10 +130,32 @@ fn seen_by(rgb: vec3<f32>, kind: u32) -> vec3<f32> {
     return to_encoded(m * to_light(rgb));
 }
 
-// The canvas as it's asked to look: a colour-blindness preview (`flags` bits 4–6), then
-// grey or notan (bits 1–2).
+fn cycle_colour(k: u32) -> vec3<f32> {
+    let v = pc.cycle[k / 4u][k % 4u];
+    return vec3<f32>(f32(v & 255u), f32((v >> 8u) & 255u), f32((v >> 16u) & 255u)) / 255.0;
+}
+
+// Colour cycling: a colour of the cycle (to within a level) shows as the one `cycle_shift`
+// further round; any other as it is.
+fn cycled(rgb: vec3<f32>) -> vec3<f32> {
+    let n = min(pc.cycle_n, 28u);
+    for (var k = 0u; k < n; k = k + 1u) {
+        let d = abs(cycle_colour(k) - rgb);
+        if (max(d.r, max(d.g, d.b)) < 1.5 / 255.0) {
+            return cycle_colour((k + pc.cycle_shift) % n);
+        }
+    }
+    return rgb;
+}
+
+// The canvas as it's asked to look: colour cycling (`flags` bit 7), a colour-blindness
+// preview (bits 4–6), then grey or notan (bits 1–2).
 fn shown(t: vec4<f32>, flags: u32) -> vec4<f32> {
-    var rgb = seen_by(t.rgb, (flags >> 4u) & 7u);
+    var c = t.rgb;
+    if ((flags & 128u) != 0u && pc.cycle_n > 1u) {
+        c = cycled(c);
+    }
+    var rgb = seen_by(c, (flags >> 4u) & 7u);
     let look = (flags >> 1u) & 3u;
     if (look != 0u) {
         rgb = looked(rgb, look);

@@ -846,6 +846,8 @@ impl Engine {
         if followed {
             frames::show(self, s);
         }
+        // (a numbered palette's colour changed: every pixel of it)
+        pixel_art::tick(self, s);
         frames::history::record(self, s, false);
         // (first: layers and drawings from the session join before the frames part syncs)
         let t = together::tick(self, s, now);

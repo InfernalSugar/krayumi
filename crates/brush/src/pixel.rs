@@ -364,6 +364,101 @@ impl Painter {
         true
     }
 
+    /// The colours used in every drawing of the project (at most `max`; more: None).
+    pub fn colours_used(&mut self, max: usize) -> Option<std::collections::BTreeSet<[u8; 3]>> {
+        self.ensure_drawings();
+        let mut out = std::collections::BTreeSet::new();
+        let tiles = self
+            .layers
+            .iter()
+            .filter(|l| l.drawing != 0)
+            .map(|l| &l.surface.tiles)
+            .chain(self.cels.values());
+        for t in tiles {
+            for px in t.values() {
+                for p in px.iter().flatten() {
+                    if p[3] == 0 {
+                        continue;
+                    }
+                    let (c, _) = crate::layers::unpremul_srgb(*p);
+                    out.insert(c.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8));
+                    if out.len() > max {
+                        return None;
+                    }
+                }
+            }
+        }
+        Some(out)
+    }
+
+    /// Every pixel in every drawing of the project (all layers, every frame, kept or
+    /// showing) whose colour is one of `pairs`' first made its second, at once (so a swap of
+    /// two colours doesn't run one into the other). An indexed palette's colour changed:
+    /// one undo step. Returns how many pixels changed.
+    pub fn recolour_all(&mut self, pairs: &[([u8; 3], [u8; 3])]) -> usize {
+        if pairs.is_empty() || !self.idle() {
+            return 0;
+        }
+        self.stop_mask_editing();
+        self.ensure_drawings();
+        let map: HashMap<[u8; 3], [u8; 3]> =
+            pairs.iter().copied().filter(|(a, b)| a != b).collect();
+        if map.is_empty() {
+            return 0;
+        }
+        let mut n = 0usize;
+        let mut recolour = |t: &crate::TileMap| -> Option<crate::TileMap> {
+            let mut changed = false;
+            let out: crate::TileMap = t
+                .iter()
+                .map(|(k, px)| {
+                    let mut o = px.clone();
+                    for p in o.iter_mut().flatten() {
+                        if p[3] == 0 {
+                            continue;
+                        }
+                        let (c, a) = crate::layers::unpremul_srgb(*p);
+                        let key = c.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8);
+                        if let Some(to) = map.get(&key) {
+                            *p = premul_fix15(to.map(|v| v as f32 / 255.0), a);
+                            changed = true;
+                            n += 1;
+                        }
+                    }
+                    (*k, o)
+                })
+                .collect();
+            changed.then_some(out)
+        };
+        let drawings: Vec<(u32, crate::TileMap)> = self
+            .layers
+            .iter()
+            .filter(|l| l.drawing != 0)
+            .map(|l| (l.drawing, &l.surface.tiles))
+            .chain(self.cels.iter().map(|(&d, t)| (d, t)))
+            .filter_map(|(d, t)| recolour(t).map(|t| (d, t)))
+            .collect();
+        if drawings.is_empty() {
+            return 0;
+        }
+        self.perform(Edit::Canvas {
+            width: self.width,
+            height: self.height,
+            drawings,
+            masks: Vec::new(),
+            texts: Vec::new(),
+            bases: Vec::new(),
+            swaps: Vec::new(),
+            colours: None,
+        });
+        n
+    }
+
+    /// How many steps there are to undo now.
+    pub fn undo_count(&self) -> usize {
+        self.undo.len()
+    }
+
     /// Every pixel of colour `from` on the drawings shown (all layers that can change) made
     /// `to`: a palette colour swapped everywhere. One undo step; how many pixels changed.
     pub fn swap_colour(&mut self, from: [u8; 3], to: [u8; 3]) -> usize {

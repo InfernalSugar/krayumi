@@ -520,7 +520,8 @@ where = [
 about = [
   "Game sprites and icons are drawn pixel by pixel. Turn on Pixel art in File › Project settings and the Brush puts down whole square pixels in exactly your colour, with no soft edges; the Eraser takes whole pixels away; Fill fills exactly the touching pixels of one colour. Scaling or turning a selection keeps pixels sharp, and the canvas shows its pixels as crisp squares, with a pixel grid when you zoom in.",
   "Pixel-perfect lines take out the doubled corners that appear when you draw a curve by hand, the way pixel artists clean their lines. Dither paints and fills with an ordered pattern (25, 50 or 75 %) for shading with few colours. Palette only paints the palette's nearest colour, so a sprite keeps to its palette.",
-  "To change a colour everywhere, right-click it in the palette › Swap it everywhere for the colour you're painting with.",
+  "To change a colour everywhere, right-click it in the palette › Swap it everywhere for the colour you're painting with. Or turn on Numbered palette (Project settings): then pixels belong to the palette's colours, and changing a palette colour changes every pixel of it in every frame at once (undo takes the palette back too). Turning it on snaps the drawing to the palette's nearest colours.",
+  "Colour cycling (Project settings) makes a run of palette colours go round, as old games animated water, fire and lights without new frames: pick the first and last palette colour and how many steps a second, and turn it on (or click Cycle colours in the bar). It shows on the canvas and in GIF, video and sprite-sheet exports; a still becomes a frame a step.",
   "For games, Export › Sprite sheet + JSON… saves every frame of the cut in one picture and a JSON of where each frame is (the layout Aseprite uses, which Godot and Unity importers read). The Export window's ×2, ×4 and ×8 sizes make each pixel a bigger square for sharing, as PNG or GIF.",
 ]
 how = [
@@ -558,4 +559,8 @@ keywords = [
   "retro",
   "game art",
   "nearest neighbour",
+  "colour cycling",
+  "palette cycling",
+  "indexed",
+  "numbered palette",
 ]

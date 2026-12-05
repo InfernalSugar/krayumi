@@ -1982,7 +1982,7 @@ fn versions(f: &mut Frame, win: Rect, s: &mut State) {
 
 // ---- Project settings ----
 
-const PROJECT_SIZE: (f32, f32) = (560.0, 600.0);
+const PROJECT_SIZE: (f32, f32) = (620.0, 720.0);
 
 /// File › Project settings…'s frame rates offered as buttons.
 const RATES: [u32; 6] = [8, 12, 15, 24, 25, 30];
@@ -1998,6 +1998,7 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
     let deep = s.project.deep;
     let mut depth_to = None;
     let mut pixel = s.pixel;
+    let palette_n = s.palette.len().max(1) as i32;
     let p = &mut s.dialogs.project;
     kit::modal(
         f,
@@ -2070,6 +2071,90 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
                         kit::switch(f, "project/pixel-palette", r, &mut pixel.limit_palette);
                     },
                 );
+                kit::setting(
+                    f,
+                    "Numbered palette",
+                    "Pixels belong to the palette: change a palette colour and it changes everywhere",
+                    ROW,
+                    |f, r| {
+                        kit::switch(f, "project/pixel-indexed", r, &mut pixel.indexed);
+                    },
+                );
+                kit::setting(
+                    f,
+                    "Colour cycling",
+                    &format!(
+                        "Palette colours {} to {} go round, {} steps a second",
+                        pixel.cycle.from + 1,
+                        pixel.cycle.to + 1,
+                        pixel.cycle.speed
+                    ),
+                    ROW,
+                    |f, r| {
+                        // its first and last palette colour, its speed (− and +), on
+                        let mut x = r.x;
+                        let y = r.y + (r.h - 36.0) / 2.0;
+                        for (name, which) in [("from", 0usize), ("to", 1), ("speed", 2)] {
+                            let v = match which {
+                                0 => (pixel.cycle.from + 1) as f32,
+                                1 => (pixel.cycle.to + 1) as f32,
+                                _ => pixel.cycle.speed,
+                            };
+                            let minus = kit::pill(
+                                f,
+                                &format!("project/cycle-{name}-"),
+                                Rect::new(x, y, 30.0, 36.0),
+                                "−",
+                                Kind::Ghost,
+                                true,
+                            );
+                            kit::put_line(
+                                f,
+                                &format!("{v}"),
+                                x + 34.0,
+                                y + 9.0,
+                                13.0,
+                                f.theme().ink,
+                                600,
+                                None,
+                            );
+                            let plus = kit::pill(
+                                f,
+                                &format!("project/cycle-{name}+"),
+                                Rect::new(x + 58.0, y, 30.0, 36.0),
+                                "+",
+                                Kind::Ghost,
+                                true,
+                            );
+                            let d = i32::from(plus) - i32::from(minus);
+                            if d != 0 {
+                                match which {
+                                    0 => {
+                                        pixel.cycle.from = (pixel.cycle.from as i32 + d)
+                                            .clamp(0, palette_n - 1)
+                                            as u32
+                                    }
+                                    1 => {
+                                        pixel.cycle.to = (pixel.cycle.to as i32 + d)
+                                            .clamp(0, palette_n - 1)
+                                            as u32
+                                    }
+                                    _ => {
+                                        pixel.cycle.speed =
+                                            (pixel.cycle.speed + d as f32).clamp(1.0, 30.0)
+                                    }
+                                }
+                            }
+                            x += 96.0;
+                        }
+                        kit::switch(
+                            f,
+                            "project/cycle-on",
+                            Rect::new(x, r.y, 50.0, r.h),
+                            &mut pixel.cycle.on,
+                        );
+                    },
+                );
             }
             kit::setting(f, "Frames a second", "", ROW, |f, r| {
                 let names: Vec<String> = RATES.iter().map(|r| r.to_string()).collect();
@@ -2123,6 +2208,28 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
         }
         if pixel.limit_palette != s.pixel.limit_palette {
             a.push(crate::state::Action::Other(pa::LIMIT.into()));
+        }
+        if pixel.indexed != s.pixel.indexed {
+            a.push(crate::state::Action::Other(
+                if pixel.indexed {
+                    pa::INDEXED_ON
+                } else {
+                    pa::INDEXED_OFF
+                }
+                .into(),
+            ));
+        }
+        if pixel.cycle != s.pixel.cycle {
+            let c = pixel.cycle;
+            a.push(crate::state::Action::Other(if c.on {
+                format!("{}{} {} {}", pa::CYCLE, c.from, c.to, c.speed)
+            } else {
+                pa::CYCLE_OFF.into()
+            }));
+            // (the range kept while it's off)
+            s.pixel.cycle.from = c.from;
+            s.pixel.cycle.to = c.to;
+            s.pixel.cycle.speed = c.speed;
         }
     }
     if fps != s.fps {

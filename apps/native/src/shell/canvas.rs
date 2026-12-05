@@ -46,9 +46,18 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
         played(f, r, inner, s, v, cam);
         return inner;
     }
+    // pixel art's colour cycling: the colours and how far round, for the frames drawn now
+    match crate::shell::engine::pixel_art::cycle_now(s) {
+        Some((cols, shift, next)) => {
+            krayumi_gpu::set_cycle(&cols, shift);
+            f.again_at(next);
+        }
+        None => krayumi_gpu::set_cycle(&[], 0),
+    }
     let v = s.view;
     // (how it looks, the pixels being moved too: they're part of the picture)
     let (look, squint, vision) = (s.look.shader(), s.look.squint, s.look.vision.index());
+    let cycling = s.pixel.on && s.pixel.cycle.on;
     // the whole card shows the view (the desk round the document), its corners rounded
     f.put(
         Quad::canvas(
@@ -60,7 +69,8 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
         )
         .radius(24.0)
         .look(look, squint)
-        .vision(vision),
+        .vision(vision)
+        .cycling(cycling),
     );
     // wrap-around: the picture again on every side, so the tile's seams show joined
     if s.tooling.guides.wrap {
@@ -83,7 +93,8 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
                 Quad::canvas([r.x, r.y, r.w, r.h], n, [w, h], [0.0; 4], sharp(s, v.zoom))
                     .radius(24.0)
                     .look(look, squint)
-                    .vision(vision),
+                    .vision(vision)
+                    .cycling(cycling),
             );
         }
     }
@@ -96,7 +107,8 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
             f.put(
                 Quad::second_projective(rect, h, src, [mv.w as f32, mv.h as f32], sharp(s, v.zoom))
                     .look(look, squint)
-                    .vision(vision),
+                    .vision(vision)
+                    .cycling(cycling),
             );
         }
     } else if let Some(mv) = s.moving
@@ -113,7 +125,8 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
             .radius(24.0)
             .second()
             .look(look, squint)
-            .vision(vision),
+            .vision(vision)
+            .cycling(cycling),
         );
     }
     inner
@@ -167,7 +180,8 @@ fn played(f: &mut Frame, r: Rect, inner: Rect, s: &State, v: View, cam: Camera) 
             sharp(s, v.zoom),
         )
         .look(s.look.shader(), s.look.squint)
-        .vision(s.look.vision.index()),
+        .vision(s.look.vision.index())
+        .cycling(s.pixel.on && s.pixel.cycle.on),
     );
     let Some(fx) = &s.cuts.fx else {
         return;
@@ -859,7 +873,7 @@ fn pixel_bar(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         0 | 16 => "Dither: off".to_string(),
         k => format!("Dither: {} %", k as u32 * 100 / 16),
     };
-    let chips: [(&str, String, bool); 3] = [
+    let chips: [(&str, String, bool); 4] = [
         (
             "canvas/pixel/perfect",
             "Pixel-perfect".into(),
@@ -874,6 +888,11 @@ fn pixel_bar(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             "canvas/pixel/palette",
             "Palette only".into(),
             s.pixel.limit_palette,
+        ),
+        (
+            "canvas/pixel/cycle",
+            "Cycle colours".into(),
+            s.pixel.cycle.on,
         ),
     ];
     let h = 34.0;
@@ -914,6 +933,14 @@ fn pixel_bar(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             let act = match *name {
                 "canvas/pixel/perfect" => pa::PERFECT.to_string(),
                 "canvas/pixel/palette" => pa::LIMIT.to_string(),
+                "canvas/pixel/cycle" => {
+                    let c = s.pixel.cycle;
+                    if c.on {
+                        pa::CYCLE_OFF.to_string()
+                    } else {
+                        format!("{}{} {} {}", pa::CYCLE, c.from, c.to, c.speed)
+                    }
+                }
                 _ => {
                     let next = match s.pixel.dither {
                         0 | 16 => 4,
@@ -930,6 +957,9 @@ fn pixel_bar(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             let tip = match *name {
                 "canvas/pixel/perfect" => "Lines without doubled corners (a 1 px brush)",
                 "canvas/pixel/palette" => "Paint only the palette's nearest colour",
+                "canvas/pixel/cycle" => {
+                    "Palette colours going round (which ones and how fast: Project settings)"
+                }
                 _ => "An ordered dither pattern: click for 25, 50, 75 % or off",
             };
             f.tooltip(id(name), tip, r);
