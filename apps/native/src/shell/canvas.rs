@@ -533,6 +533,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         f.tooltip(id("canvas/pill"), button, b);
     }
     pixel_bar(f, x, y + h + 8.0, s);
+    thick_bar(f, x, y + h + 8.0, s);
     // the corner chip
     let cl = f.lay_out(&corner(s), &Style::body(13.0, label()).weight(600), None);
     let (cw, ch) = (cl.width + 28.0, cl.height + 16.0);
@@ -930,6 +931,94 @@ fn pixel_bar(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 "canvas/pixel/perfect" => "Lines without doubled corners (a 1 px brush)",
                 "canvas/pixel/palette" => "Paint only the palette's nearest colour",
                 _ => "An ordered dither pattern: click for 25, 50, 75 % or off",
+            };
+            f.tooltip(id(name), tip, r);
+        }
+        cx += r.w + 4.0;
+    }
+}
+
+/// Thick paint's bar under the brush's pill, while the Brush paints oil on a thick-paint
+/// layer: Dry, where the light comes from (a click: the next of eight), how strong.
+fn thick_bar(f: &mut Frame, x: f32, y: f32, s: &mut State) {
+    use crate::shell::engine::impasto as im;
+    let lid = s.sheet.tracks.get(s.active_layer).map_or(0, |t| t.layer);
+    if s.tool != Tool::Brush
+        || s.hose.is_some()
+        || s.pixel.on
+        || !s.thick.iter().any(|t| t.colour == lid)
+    {
+        return;
+    }
+    let t = f.theme();
+    let l = s.thick_light;
+    let arrows = ["→", "↘", "↓", "↙", "←", "↖", "↑", "↗"];
+    // (the arrow points to where the light is)
+    let k = ((l.azimuth / 45.0).round() as usize) % 8;
+    let chips: [(&str, String); 3] = [
+        ("canvas/thick/dry", "Dry the paint".into()),
+        ("canvas/thick/light", format!("Light from {}", arrows[k])),
+        (
+            "canvas/thick/strength",
+            format!("Light {} %", (l.strength * 100.0).round()),
+        ),
+    ];
+    let h = 34.0;
+    let lead = f.lay_out("Oils", &Style::body(12.0, subtle()).weight(700), None);
+    let laid: Vec<_> = chips
+        .iter()
+        .map(|(_, text)| f.lay_out(text, &Style::body(12.0, t.ink).weight(600), None))
+        .collect();
+    let w = 12.0 + lead.width + 8.0 + laid.iter().map(|l| l.width + 24.0).sum::<f32>() + 4.0;
+    let bar = Rect::new(x, y, w, h);
+    f.put(Quad::rect(bar.x, bar.y, bar.w, bar.h, paper()).radius(h / 2.0));
+    s.canvas_ui.push(bar);
+    f.put_text(&lead, x + 12.0, y + (h - lead.height) / 2.0);
+    let mut cx = x + 12.0 + lead.width + 8.0;
+    for ((name, _), lt) in chips.iter().zip(&laid) {
+        let r = Rect::new(cx, y + 4.0, lt.width + 20.0, h - 8.0);
+        let res = f.interact(id(name), r);
+        f.put(
+            Quad::rect(
+                r.x,
+                r.y,
+                r.w,
+                r.h,
+                if res.hovered { tablist() } else { t.card },
+            )
+            .radius(r.h / 2.0),
+        );
+        f.put_text(lt, r.x + 10.0, r.y + (r.h - lt.height) / 2.0);
+        if res.clicked {
+            let act = match *name {
+                "canvas/thick/dry" => im::DRY.to_string(),
+                "canvas/thick/light" => {
+                    format!(
+                        "{}{} {} {}",
+                        im::LIGHT,
+                        (l.azimuth + 45.0) % 360.0,
+                        l.elevation,
+                        l.strength
+                    )
+                }
+                _ => {
+                    let next = match (l.strength * 10.0).round() as i32 {
+                        8 => 1.0,
+                        10 => 0.5,
+                        _ => 0.8,
+                    };
+                    format!("{}{} {} {next}", im::LIGHT, l.azimuth, l.elevation)
+                }
+            };
+            s.actions.push(Action::Other(act));
+        }
+        if res.hovered {
+            let tip = match *name {
+                "canvas/thick/dry" => {
+                    "The paint dries: new strokes lie over it instead of mixing in"
+                }
+                "canvas/thick/light" => "Where the light comes from (click: turn it)",
+                _ => "How strongly the light shows the paint's ridges (click: 50, 80, 100 %)",
             };
             f.tooltip(id(name), tip, r);
         }

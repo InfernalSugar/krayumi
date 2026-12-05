@@ -669,3 +669,22 @@ size 26
 stroke 800 40,60 180,40 320,170
 wait 1400
 end
+
+demo thick-paint
+act Thick paint: on
+tool Brush
+size 40
+colour #1A4FD9
+say Thick paint: oils that catch the light
+stroke 800 30,110 180,100 330,115
+wait 300
+say Yellow through wet blue: it mixes green
+colour #FFE135
+stroke 700 180,30 175,110 185,190
+wait 300
+say Dry the paint, and new strokes lie over it
+act Thick paint: dry
+colour #E8492F
+stroke 600 80,40 90,180
+wait 1400
+end

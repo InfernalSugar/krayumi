@@ -707,3 +707,53 @@ keywords = [
   "spacing",
   "even",
 ]
+
+[[feature]]
+id = "layers.thick-paint"
+title = "Thick paint and wet oils"
+area = "layers"
+summary = "Thick paint turns a layer into oil paint: strokes lie thick with ridges that catch the light, and colours dragged through wet paint mix like real oils. Dry the paint to lay new strokes over it."
+where = [
+  "layer:Thick paint (oils)",
+]
+about = [
+  "On a thick-paint layer the Brush paints oil. Each stroke lays its colour with some thickness, pushes the paint under it to its edges as a ridge, and leaves the brush's streaks. A light shows the paint's surface: ridges catch it on one side and cast a soft shadow on the other.",
+  "Wet paint mixes. Drag yellow through wet blue and it turns green, and the brush carries some of the colour it picks up along the stroke, as real oils do. Press Dry the paint and what's there stops mixing: new strokes lie over it, covering it.",
+  "The layer gets two helpers the app makes and keeps: its paint height (hidden) and its paint light (shown over it). Don't paint on them; they follow your strokes, go with undo, and the light shows in every export.",
+]
+how = [
+  "Right-click a layer in the Layer tab › Thick paint (oils).",
+  "Paint with the Brush. The size sets the stroke's width; press harder for thicker paint.",
+  "Use the Oils bar under the brush's name: Dry the paint, Light from (click to turn where it comes from), and how strong the light is.",
+  "Right-click the layer › Thick paint (oils) again to stop painting oil on it (the paint stays as it is).",
+]
+uses = [
+  "Oil-painting studies and still lifes with visible brushwork.",
+  "Impasto highlights on a digital painting: thick light on the brightest spots.",
+]
+notes = [
+  "Mixing is worked out as pigments mix, so complementary colours make rich darks rather than greys.",
+  "Paint dries when you press Dry, and whenever the project is opened again.",
+  "The height and light helpers follow the layer's cels frame by frame. Keep their holds the same as the layer's when animating.",
+]
+tips = [
+  "Lay a colour, then pull a second through it while it's wet for natural blends; dry before adding crisp details.",
+  "Turn the light to match the light in your painting.",
+]
+demo = "thick-paint"
+practice = "Turn on Thick paint for a layer, paint blue, then drag yellow through it while it's wet."
+related = [
+  "colour.mixer",
+  "tool.brush",
+]
+keywords = [
+  "thick paint",
+  "impasto",
+  "oil",
+  "oils",
+  "wet paint",
+  "mixing",
+  "texture",
+  "relief",
+  "light",
+]

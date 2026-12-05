@@ -299,6 +299,7 @@ pub const PANEL_MENU_ITEMS: &[(&str, &[&str])] = &[
             "Align and distribute…",
             "Layer style…",
             "Make smart layer",
+            "Thick paint (oils)",
             "New live copy",
             "Motion keys…",
             "New line layer",

@@ -85,6 +85,8 @@ pub enum Wait {
     GamutPicked,
     /// a stroke with an image hose
     Hosed,
+    /// oil painted on a thick-paint layer
+    Oiled,
     /// pixel art on, and something drawn with it
     PixelArt,
     /// Settings › Input devices open
@@ -669,6 +671,13 @@ fn practice_layers() -> Vec<Step> {
             "Ctrl+click layers in the Layer tab; the Align button is in the bar under the list.",
         ),
         task(
+            "Thick oils",
+            "Turn on Thick paint for a layer, paint blue, then drag yellow through it while it's wet.",
+            Wait::Oiled,
+            "layers.thick-paint",
+            "Right-click the layer in the Layer tab › Thick paint (oils).",
+        ),
+        task(
             "A mask",
             "Add a mask to a layer and hide part of it with black.",
             Wait::Masked,
@@ -1102,6 +1111,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::ColourBlind => s.look.vision != colour::vision::Vision::Normal,
         Wait::GamutPicked => s.gamut.is_some() && s.gamut_picks > was.gamut_picks,
         Wait::Hosed => s.hose.is_some() && s.tooling.history_done > was.drawn,
+        Wait::Oiled => !s.thick.is_empty() && s.tooling.history_done > was.drawn,
         Wait::PixelArt => s.pixel.on && s.tooling.history_done > was.drawn,
         Wait::InputDevices => s.dialogs.settings.open && s.dialogs.settings.section == 6,
     }

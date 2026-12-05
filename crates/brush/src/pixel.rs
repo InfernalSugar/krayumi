@@ -295,6 +295,75 @@ impl Painter {
         true
     }
 
+    /// A region of layer `layer` set to `rgba` (straight RGBA8, `w` × `h`, top-left at
+    /// `x0`, `y0`), pixel for pixel (no blending): thick paint's colour, height and light
+    /// written back. One undo step; false if nothing changed.
+    pub fn replace_region(
+        &mut self,
+        layer: u32,
+        x0: i32,
+        y0: i32,
+        w: u32,
+        h: u32,
+        rgba: &[u8],
+    ) -> bool {
+        let (cw, ch) = (self.width as i32, self.height as i32);
+        if self.stroking.is_some() || !self.idle() || rgba.len() != (w * h * 4) as usize {
+            return false;
+        }
+        let Some(li) = self.index_of(layer) else {
+            return false;
+        };
+        let ts = TILE_SIZE as i32;
+        let mut by_tile: HashMap<TileKey, Vec<(i32, i32, usize)>> = HashMap::new();
+        for y in 0..h as i32 {
+            for x in 0..w as i32 {
+                let (cx, cy) = (x0 + x, y0 + y);
+                if cx < 0 || cy < 0 || cx >= cw || cy >= ch {
+                    continue;
+                }
+                by_tile.entry((cx / ts, cy / ts)).or_default().push((
+                    cx,
+                    cy,
+                    ((y as u32 * w + x as u32) * 4) as usize,
+                ));
+            }
+        }
+        let mut snap = Snapshot::new();
+        let l = &self.layers[li];
+        for (key, list) in by_tile {
+            let had = l.surface.tiles.get(&key).cloned();
+            let mut tile = had.clone().unwrap_or_else(empty_tile);
+            let mut changed = false;
+            for (cx, cy, i) in list {
+                let (tx, ty) = ((cx - key.0 * ts) as usize, (cy - key.1 * ts) as usize);
+                let c = [rgba[i], rgba[i + 1], rgba[i + 2]].map(|v| v as f32 / 255.0);
+                let out = if rgba[i + 3] == 0 {
+                    [0; 4]
+                } else {
+                    premul_fix15(c, rgba[i + 3] as f32 / 255.0)
+                };
+                if out != tile[ty][tx] {
+                    tile[ty][tx] = out;
+                    changed = true;
+                }
+            }
+            if changed {
+                snap.insert(key, Some(tile));
+            }
+        }
+        if snap.is_empty() {
+            return false;
+        }
+        self.perform(Edit::Tiles {
+            drawing: 0,
+            layer,
+            mask: false,
+            snap,
+        });
+        true
+    }
+
     /// Every pixel of colour `from` on the drawings shown (all layers that can change) made
     /// `to`: a palette colour swapped everywhere. One undo step; how many pixels changed.
     pub fn swap_colour(&mut self, from: [u8; 3], to: [u8; 3]) -> usize {

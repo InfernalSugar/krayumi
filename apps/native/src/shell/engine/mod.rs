@@ -29,6 +29,7 @@ pub mod frames;
 mod gpu_strokes_tests;
 pub mod guide_sets;
 pub mod hose;
+pub mod impasto;
 pub mod import;
 pub mod ink;
 #[cfg(test)]
@@ -253,6 +254,9 @@ pub struct Engine {
     pub pixel_stroke: Option<pixel_art::PixelStroke>,
     /// an image hose's stroke in progress (`hose`)
     pub hose_stroke: Option<hose::Stroke>,
+    /// a thick-paint (oil) stroke in progress, and how wet each thick layer's paint is
+    pub oil: Option<impasto::Oil>,
+    pub wet: std::collections::HashMap<u32, Vec<u8>>,
     /// a path stroked (the Pen's): no steady lines, it's already the line
     no_steady: bool,
     /// Adjust the layer: its preview being worked out
@@ -409,6 +413,8 @@ impl Engine {
             clone_kept: None,
             pixel_stroke: None,
             hose_stroke: None,
+            oil: None,
+            wet: std::collections::HashMap::new(),
             no_steady: false,
             adjusting: Default::default(),
             colorizing: Default::default(),
@@ -613,6 +619,13 @@ impl Engine {
             hose::pointer(self, s, phase, p);
             return;
         }
+        // thick paint: the Brush paints oil on a thick-paint layer
+        if (self.oil.is_some() || (impasto::takes(self, s) && phase == Phase::Down))
+            && !self.is_stroking()
+        {
+            impasto::pointer(self, s, phase, p);
+            return;
+        }
         // pixel art: the Brush and Eraser set whole pixels, Fill fills exactly
         if (self.pixel_stroke.is_some() || (pixel_art::takes(s) && phase == Phase::Down))
             && !self.is_stroking()
@@ -729,6 +742,11 @@ impl Engine {
             && hose::apply(s, n)
         {
             return false;
+        }
+        if let Action::Other(n) = a
+            && n.starts_with("Thick paint: ")
+        {
+            return impasto::apply(self, s, n);
         }
         let done = match a {
             Action::Undo => return frames::history::undo(self, s),
