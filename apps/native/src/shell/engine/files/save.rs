@@ -1256,6 +1256,11 @@ pub fn project(
         Some(m) => extra.insert("mixer".into(), m),
         None => extra.remove("mixer"),
     };
+    // pixel-art mode
+    match crate::shell::engine::pixel_art::to_json(&s.pixel) {
+        Some(v) => extra.insert("pixelArt".into(), v),
+        None => extra.remove("pixelArt"),
+    };
     // guide sets kept with the project
     if s.guide_sets.is_empty() {
         extra.remove("guideSets");

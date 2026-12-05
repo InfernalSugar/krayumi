@@ -56,7 +56,7 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
             v.inverse_affine(inner, 1.0),
             [v.doc_w as f32, v.doc_h as f32],
             desk(),
-            v.zoom >= 2.0,
+            sharp(s, v.zoom),
         )
         .radius(24.0)
         .look(look, squint)
@@ -80,7 +80,7 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
             n[4] -= dx * w;
             n[5] -= dy * h;
             f.put(
-                Quad::canvas([r.x, r.y, r.w, r.h], n, [w, h], [0.0; 4], v.zoom >= 2.0)
+                Quad::canvas([r.x, r.y, r.w, r.h], n, [w, h], [0.0; 4], sharp(s, v.zoom))
                     .radius(24.0)
                     .look(look, squint)
                     .vision(vision),
@@ -94,7 +94,7 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
     {
         for (rect, h, src) in v.moving_pieces(inner, r, &mv) {
             f.put(
-                Quad::second_projective(rect, h, src, [mv.w as f32, mv.h as f32], v.zoom >= 2.0)
+                Quad::second_projective(rect, h, src, [mv.w as f32, mv.h as f32], sharp(s, v.zoom))
                     .look(look, squint)
                     .vision(vision),
             );
@@ -108,7 +108,7 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
                 map,
                 [mv.w as f32, mv.h as f32],
                 [0.0; 4],
-                v.zoom >= 2.0,
+                sharp(s, v.zoom),
             )
             .radius(24.0)
             .second()
@@ -164,7 +164,7 @@ fn played(f: &mut Frame, r: Rect, inner: Rect, s: &State, v: View, cam: Camera) 
             v.inverse_affine(inner, 1.0),
             [v.doc_w as f32, v.doc_h as f32],
             desk(),
-            v.zoom >= 2.0,
+            sharp(s, v.zoom),
         )
         .look(s.look.shader(), s.look.squint)
         .vision(s.look.vision.index()),
@@ -265,6 +265,16 @@ fn pill(s: &State) -> (String, String, &'static str) {
     // the selection tools: which, and how they select
     let t = &s.tooling;
     let mode = ["New", "Add", "Subtract", "Intersect"][t.select_mode.min(3) as usize];
+    // pixel art: the pixel pencil or eraser and its size
+    if crate::shell::engine::pixel_art::takes(s) {
+        let n = crate::shell::engine::pixel_art::size(s);
+        let what = if s.tool == Tool::Eraser {
+            "Pixel eraser"
+        } else {
+            "Pixel pencil"
+        };
+        return (what.into(), format!("{n} px · [ ] size"), "");
+    }
     match s.tool {
         Tool::Select => {
             let shape = if t.ellipse {
@@ -471,6 +481,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     if s.settings.rulers && s.view.angle.abs() < 1e-4 {
         rulers(f, card, s);
     }
+    pixel_grid(f, card, s);
     // the pill
     let (title, line, button) = pill(s);
     let tl = f.lay_out(&title, &Style::display(15.0, t.ink).weight(600), None);
@@ -509,6 +520,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     if res.hovered {
         f.tooltip(id("canvas/pill"), button, b);
     }
+    pixel_bar(f, x, y + h + 8.0, s);
     // the corner chip
     let cl = f.lay_out(&corner(s), &Style::body(13.0, label()).weight(600), None);
     let (cw, ch) = (cl.width + 28.0, cl.height + 16.0);
@@ -780,7 +792,12 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         use crate::shell::engine::brushes as br;
         for (key, bigger) in [("bracketright", true), ("bracketleft", false)] {
             if f.take_key(key, false) {
-                s.brush_scale = br::size_step(s.brush_scale, bigger, s.settings.max_brush_size);
+                // (pixel art: the pixel pencil's own size, a pixel a press)
+                if crate::shell::engine::pixel_art::takes(s) {
+                    crate::shell::engine::pixel_art::step_size(s, bigger);
+                } else {
+                    s.brush_scale = br::size_step(s.brush_scale, bigger, s.settings.max_brush_size);
+                }
             }
         }
     }
@@ -809,6 +826,172 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             view_item(s, card, "Grayscale view");
         }
     }
+}
+
+/// Canvas pixels shown as squares (no smoothing between them): from 200 %, or from 100 %
+/// in pixel art.
+pub fn sharp(s: &State, zoom: f32) -> bool {
+    zoom >= 2.0 || (s.pixel.on && zoom >= 1.0)
+}
+
+/// Pixel art's quick settings under the brush's pill, while a tool it changes is in hand:
+/// pixel-perfect lines, the dither (off, 25, 50, 75 %), only the palette's colours.
+fn pixel_bar(f: &mut Frame, x: f32, y: f32, s: &mut State) {
+    use crate::shell::engine::pixel_art as pa;
+    if !s.pixel.on || !matches!(s.tool, Tool::Brush | Tool::Eraser | Tool::Fill) {
+        return;
+    }
+    let t = f.theme();
+    let dither = match s.pixel.dither {
+        0 | 16 => "Dither: off".to_string(),
+        k => format!("Dither: {} %", k as u32 * 100 / 16),
+    };
+    let chips: [(&str, String, bool); 3] = [
+        (
+            "canvas/pixel/perfect",
+            "Pixel-perfect".into(),
+            s.pixel.perfect,
+        ),
+        (
+            "canvas/pixel/dither",
+            dither,
+            !matches!(s.pixel.dither, 0 | 16),
+        ),
+        (
+            "canvas/pixel/palette",
+            "Palette only".into(),
+            s.pixel.limit_palette,
+        ),
+    ];
+    let h = 34.0;
+    let lead = f.lay_out("Pixel art", &Style::body(12.0, subtle()).weight(700), None);
+    let mut w = 12.0 + lead.width + 8.0;
+    let laid: Vec<_> = chips
+        .iter()
+        .map(|(_, text, on)| {
+            f.lay_out(
+                text,
+                &Style::body(12.0, if *on { t.on_ink } else { t.ink }).weight(600),
+                None,
+            )
+        })
+        .collect();
+    for l in &laid {
+        w += l.width + 20.0 + 4.0;
+    }
+    w += 4.0;
+    let bar = Rect::new(x, y, w, h);
+    f.put(Quad::rect(bar.x, bar.y, bar.w, bar.h, paper()).radius(h / 2.0));
+    s.canvas_ui.push(bar);
+    f.put_text(&lead, x + 12.0, y + (h - lead.height) / 2.0);
+    let mut cx = x + 12.0 + lead.width + 8.0;
+    for ((name, _, on), l) in chips.iter().zip(&laid) {
+        let r = Rect::new(cx, y + 4.0, l.width + 20.0, h - 8.0);
+        let res = f.interact(id(name), r);
+        let bg = if *on {
+            t.ink
+        } else if res.hovered {
+            tablist()
+        } else {
+            t.card
+        };
+        f.put(Quad::rect(r.x, r.y, r.w, r.h, bg).radius(r.h / 2.0));
+        f.put_text(l, r.x + 10.0, r.y + (r.h - l.height) / 2.0);
+        if res.clicked {
+            let act = match *name {
+                "canvas/pixel/perfect" => pa::PERFECT.to_string(),
+                "canvas/pixel/palette" => pa::LIMIT.to_string(),
+                _ => {
+                    let next = match s.pixel.dither {
+                        0 | 16 => 4,
+                        4 => 8,
+                        8 => 12,
+                        _ => 0,
+                    };
+                    format!("{}{next}", pa::DITHER)
+                }
+            };
+            s.actions.push(Action::Other(act));
+        }
+        if res.hovered {
+            let tip = match *name {
+                "canvas/pixel/perfect" => "Lines without doubled corners (a 1 px brush)",
+                "canvas/pixel/palette" => "Paint only the palette's nearest colour",
+                _ => "An ordered dither pattern: click for 25, 50, 75 % or off",
+            };
+            f.tooltip(id(name), tip, r);
+        }
+        cx += r.w + 4.0;
+    }
+}
+
+/// The pixel grid (pixel art, zoomed in to its setting or more): a line between every two
+/// canvas pixels in view.
+fn pixel_grid(f: &mut Frame, card: Rect, s: &State) {
+    let v = s.view;
+    let p = &s.pixel;
+    if !p.on || p.grid_from <= 0.0 || v.zoom < p.grid_from {
+        return;
+    }
+    let inner = card.inset(12.0);
+    // the canvas pixels in view
+    let corners = [
+        v.to_doc(inner, inner.x, inner.y),
+        v.to_doc(inner, inner.right(), inner.y),
+        v.to_doc(inner, inner.x, inner.bottom()),
+        v.to_doc(inner, inner.right(), inner.bottom()),
+    ];
+    let (dw, dh) = (v.doc_w as f32, v.doc_h as f32);
+    let x0 = corners
+        .iter()
+        .map(|c| c.0)
+        .fold(f32::MAX, f32::min)
+        .floor()
+        .max(0.0);
+    let x1 = corners
+        .iter()
+        .map(|c| c.0)
+        .fold(f32::MIN, f32::max)
+        .ceil()
+        .min(dw);
+    let y0 = corners
+        .iter()
+        .map(|c| c.1)
+        .fold(f32::MAX, f32::min)
+        .floor()
+        .max(0.0);
+    let y1 = corners
+        .iter()
+        .map(|c| c.1)
+        .fold(f32::MIN, f32::max)
+        .ceil()
+        .min(dh);
+    if x1 - x0 > 600.0 || y1 - y0 > 600.0 {
+        return;
+    }
+    let ink = [0.0, 0.0, 0.0, 0.16];
+    let mark = f.here();
+    let mut x = x0;
+    while x <= x1 {
+        f.put(Quad::segment(
+            v.to_screen(inner, x, y0),
+            v.to_screen(inner, x, y1),
+            1.0,
+            ink,
+        ));
+        x += 1.0;
+    }
+    let mut y = y0;
+    while y <= y1 {
+        f.put(Quad::segment(
+            v.to_screen(inner, x0, y),
+            v.to_screen(inner, x1, y),
+            1.0,
+            ink,
+        ));
+        y += 1.0;
+    }
+    f.clip_from(mark, inner);
 }
 
 /// The canvas menu's colour-blindness preview (its choices: `colour::vision::Vision`'s

@@ -507,3 +507,55 @@ keywords = [
   "recording",
   "speed paint",
 ]
+
+[[feature]]
+id = "drawing.pixel-art"
+title = "Pixel art"
+area = "drawing"
+summary = "Pixel-art mode makes the Brush, Eraser and Fill work in whole pixels, with clean pixel-perfect lines, dithering, a pixel grid, and sprite sheets for game engines."
+where = [
+  "window:Project settings",
+  "panel:Colour",
+]
+about = [
+  "Game sprites and icons are drawn pixel by pixel. Turn on Pixel art in File › Project settings and the Brush puts down whole square pixels in exactly your colour, with no soft edges; the Eraser takes whole pixels away; Fill fills exactly the touching pixels of one colour. Scaling or turning a selection keeps pixels sharp, and the canvas shows its pixels as crisp squares, with a pixel grid when you zoom in.",
+  "Pixel-perfect lines take out the doubled corners that appear when you draw a curve by hand, the way pixel artists clean their lines. Dither paints and fills with an ordered pattern (25, 50 or 75 %) for shading with few colours. Palette only paints the palette's nearest colour, so a sprite keeps to its palette.",
+  "To change a colour everywhere, right-click it in the palette › Swap it everywhere for the colour you're painting with.",
+  "For games, Export › Sprite sheet + JSON… saves every frame of the cut in one picture and a JSON of where each frame is (the layout Aseprite uses, which Godot and Unity importers read). The Export window's ×2, ×4 and ×8 sizes make each pixel a bigger square for sharing, as PNG or GIF.",
+]
+how = [
+  "File › Project settings… › Pixel art on. The Brush becomes a 1-pixel pencil.",
+  "Draw with the Brush; press ] and [ for a pencil 2, 3 or more pixels wide (the pill over the canvas says its size).",
+  "Use the bar under the brush's name: Pixel-perfect, Dither (click to step through 25, 50, 75 % and off), Palette only.",
+  "Animate as usual with the timeline and onion skin, then Export › Sprite sheet + JSON….",
+]
+uses = [
+  "Sprites and walk cycles for games.",
+  "Icons, emoji and tiles (turn on wrap-around for seamless tiles).",
+]
+notes = [
+  "Pixel art is kept with the project. Other projects keep their soft brushes.",
+  "Pressure, smoothing and brush textures don't apply to the pixel pencil: every pixel is the same.",
+]
+tips = [
+  "Draw at a small canvas size (such as 64 × 64) and zoom in: the pixel grid shows from 800 %.",
+  "Dither at 50 % between two shades makes a third one, as classic consoles did.",
+]
+demo = "pixel-art"
+practice = "Turn on Pixel art and draw a small sprite with a pixel-perfect outline."
+related = [
+  "tool.brush",
+  "tool.fill",
+]
+keywords = [
+  "pixel art",
+  "sprite",
+  "sprite sheet",
+  "dither",
+  "pixel perfect",
+  "aliased",
+  "8-bit",
+  "retro",
+  "game art",
+  "nearest neighbour",
+]

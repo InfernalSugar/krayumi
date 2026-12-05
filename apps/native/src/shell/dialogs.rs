@@ -1979,7 +1979,7 @@ fn versions(f: &mut Frame, win: Rect, s: &mut State) {
 
 // ---- Project settings ----
 
-const PROJECT_SIZE: (f32, f32) = (560.0, 440.0);
+const PROJECT_SIZE: (f32, f32) = (560.0, 600.0);
 
 /// File › Project settings…'s frame rates offered as buttons.
 const RATES: [u32; 6] = [8, 12, 15, 24, 25, 30];
@@ -1994,6 +1994,7 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
     let mut change_canvas = false;
     let deep = s.project.deep;
     let mut depth_to = None;
+    let mut pixel = s.pixel;
     let p = &mut s.dialogs.project;
     kit::modal(
         f,
@@ -2038,6 +2039,35 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
                     }
                 },
             );
+            kit::setting(
+                f,
+                "Pixel art",
+                "Whole pixels: no smoothing, a pixel grid, crisp scaling",
+                ROW,
+                |f, r| {
+                    kit::switch(f, "project/pixel-art", r, &mut pixel.on);
+                },
+            );
+            if pixel.on {
+                kit::setting(
+                    f,
+                    "Pixel-perfect lines",
+                    "No doubled corners",
+                    ROW,
+                    |f, r| {
+                        kit::switch(f, "project/pixel-perfect", r, &mut pixel.perfect);
+                    },
+                );
+                kit::setting(
+                    f,
+                    "Only the palette's colours",
+                    "What you paint is the palette's nearest colour",
+                    ROW,
+                    |f, r| {
+                        kit::switch(f, "project/pixel-palette", r, &mut pixel.limit_palette);
+                    },
+                );
+            }
             kit::setting(f, "Frames a second", "", ROW, |f, r| {
                 let names: Vec<String> = RATES.iter().map(|r| r.to_string()).collect();
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -2077,6 +2107,21 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
     );
     s.dialogs.project.open = open;
     s.dialogs.project.was = was;
+    {
+        use crate::shell::engine::pixel_art as pa;
+        let a = &mut s.actions;
+        if pixel.on != s.pixel.on {
+            a.push(crate::state::Action::Other(
+                if pixel.on { pa::ON } else { pa::OFF }.into(),
+            ));
+        }
+        if pixel.perfect != s.pixel.perfect {
+            a.push(crate::state::Action::Other(pa::PERFECT.into()));
+        }
+        if pixel.limit_palette != s.pixel.limit_palette {
+            a.push(crate::state::Action::Other(pa::LIMIT.into()));
+        }
+    }
     if fps != s.fps {
         s.fps = fps;
     }
