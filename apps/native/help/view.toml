@@ -246,3 +246,50 @@ keywords = [
   "custom workspace",
   "layout",
 ]
+
+[[feature]]
+id = "view.navigator"
+title = "Navigator"
+area = "view"
+summary = "A small map of the whole canvas in the corner: the part you're looking at is an orange box you can drag, with a zoom slider underneath."
+where = [
+  "view:Navigator",
+  "window:Navigator",
+]
+about = [
+  "When you're zoomed in on a big canvas it's easy to lose your place. The Navigator shows the whole canvas small, in a card at the bottom right of the canvas, and draws the part the view shows as an orange box. Drag the box to move the view; click anywhere else on the little picture to jump there. The box turns when the view is turned.",
+  "The little picture is the canvas itself drawn a second time, smaller, so it changes the moment you paint, shows the frame you're on, and costs nothing while you draw. The open cut's camera shows as a faint dashed frame. Grayscale and Notan views show in it too.",
+  "Underneath, − and + zoom out and in, the slider zooms smoothly from the smallest to the largest zoom, and Fit shows the whole canvas again. The heading says the zoom in per cent. The Navigator stays on (or off) the next time you open the app.",
+]
+how = [
+  "Open View › Navigator (it gets a tick).",
+  "Zoom in on the canvas, then drag the orange box in the Navigator to move round.",
+  "Click anywhere on the little picture to jump there.",
+  "Use − / + or the slider to zoom, and Fit to see everything.",
+  "Close it with ✕ in its corner, or View › Navigator again.",
+]
+uses = [
+  "Big canvases, comics pages and backgrounds where you work zoomed in.",
+  "Judging the whole picture while painting a detail.",
+  "Animators: seeing where the cut's camera is while drawing outside it.",
+]
+notes = [
+  "It hides when the canvas card is too small to hold it.",
+  "It only moves the view: nothing in the drawing changes.",
+]
+tips = [
+  "Hold Space and drag on the canvas for small moves; use the Navigator for big jumps.",
+]
+practice = "Open the Navigator, zoom in and drag its box to another part of the canvas."
+related = [
+  "view.zoom",
+  "tool.hand",
+  "view.rotate",
+]
+keywords = [
+  "navigator",
+  "overview",
+  "minimap",
+  "map",
+  "where am I",
+]

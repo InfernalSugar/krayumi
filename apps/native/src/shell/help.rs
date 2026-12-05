@@ -370,6 +370,7 @@ pub const WINDOWS: &[&str] = &[
     "Actions",
     "Layer comps",
     "Artboards",
+    "Navigator",
     "3D model",
     "Colorize mask",
     "Motion keys",

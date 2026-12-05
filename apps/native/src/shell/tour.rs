@@ -61,6 +61,8 @@ pub enum Wait {
     HelpOpen,
     /// the Adjust panel open
     Adjust,
+    /// the navigator open and the view moved with it
+    Navigator,
 }
 
 /// What a step lights up.
@@ -542,6 +544,11 @@ pub const SETS: &[Set] = &[
         title: "Artboards and 3D",
         tasks: practice_boards,
     },
+    Set {
+        id: "getting-around",
+        title: "Getting around",
+        tasks: practice_around,
+    },
 ];
 
 fn task(
@@ -805,6 +812,19 @@ fn practice_boards() -> Vec<Step> {
     ]
 }
 
+fn practice_around() -> Vec<Step> {
+    vec![
+        task(
+            "The navigator",
+            "Open the Navigator and move the view by dragging its box (zoom in first).",
+            Wait::Navigator,
+            "view.navigator",
+            "View › Navigator. Zoom in with +, then drag the orange box in the card.",
+        )
+        .in_ws(Workspace::Draw),
+    ]
+}
+
 /// The tasks' ids as Settings keeps them done.
 pub fn task_id(set: &str, i: usize) -> String {
     format!("{set}/{i}")
@@ -831,6 +851,7 @@ struct Snap {
     layers: usize,
     cels: usize,
     notes: usize,
+    nav: u32,
 }
 
 fn cels(s: &State) -> usize {
@@ -848,6 +869,7 @@ impl Snap {
             layers: s.layers.len(),
             cels: cels(s),
             notes: s.notes.len(),
+            nav: s.nav_moves,
         }
     }
 }
@@ -940,6 +962,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Guide => s.guide.on,
         Wait::HelpOpen => s.help.open,
         Wait::Adjust => s.adjust.is_some(),
+        Wait::Navigator => s.settings.navigator && s.nav_moves != was.nav,
     }
 }
 

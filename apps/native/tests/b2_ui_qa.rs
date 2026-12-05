@@ -643,6 +643,7 @@ fn menus_have_no_dead_items() {
                 header::PROJECT_SETTINGS => all_effects.contains("project:true"),
                 header::START_PAGE => all_effects.contains("home:true"),
                 "Onion skin" => all_effects.iter().any(|e| e.starts_with("onion:")),
+                "Navigator" => all_effects.iter().any(|e| e.contains("navigator")),
                 _ => false,
             };
         if !hit {
