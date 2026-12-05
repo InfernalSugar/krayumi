@@ -511,6 +511,58 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &str) -> bool {
     true
 }
 
+/// The helpers' timeline follows the layer's: each helper track's cels are the layer's
+/// cels (the same holds, marks and order), each with the helper's own drawing for the
+/// layer's drawing there (made the first time it's needed, kept in `s.thick_drawings`).
+/// Done every tick, before the history records: a hold changed, a drawing added, moved or
+/// deleted on the layer, and its helpers change with it in the same step. Returns whether
+/// anything changed.
+pub fn follow(e: &mut Engine, s: &mut State) -> bool {
+    let mut changed = false;
+    let list = s.thick.clone();
+    for t in list {
+        let Some(ci) = s.sheet.tracks.iter().position(|x| x.layer == t.colour) else {
+            continue;
+        };
+        let colour = s.sheet.tracks[ci].clone();
+        for helper in [t.height, t.light] {
+            let Some(hi) = s.sheet.tracks.iter().position(|x| x.layer == helper) else {
+                continue;
+            };
+            // (a project from before: its helper's drawings matched by place, once)
+            if !s.thick_drawings.keys().any(|(l, _)| *l == helper) {
+                let had: Vec<u32> = s.sheet.tracks[hi].cels.iter().map(|c| c.drawing).collect();
+                for (c, h) in colour.cels.iter().zip(had) {
+                    if c.drawing != 0 && h != 0 {
+                        s.thick_drawings.insert((helper, c.drawing), h);
+                    }
+                }
+            }
+            let mut cels = colour.cels.clone();
+            for c in &mut cels {
+                if c.drawing == 0 {
+                    continue;
+                }
+                c.drawing = match s.thick_drawings.get(&(helper, c.drawing)) {
+                    Some(&d) => d,
+                    None => {
+                        let d = e.painter.new_drawing();
+                        s.thick_drawings.insert((helper, c.drawing), d);
+                        d
+                    }
+                };
+            }
+            let h = &mut s.sheet.tracks[hi];
+            if h.cels != cels || h.kind != colour.kind {
+                h.cels = cels;
+                h.kind = colour.kind;
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
 /// As the project keeps them (`extra.thickPaint`, by the file's layer ids via `fid`).
 pub fn to_json(s: &State, fid: impl Fn(u32) -> Option<u32>) -> Option<Value> {
     if s.thick.is_empty() {
@@ -525,7 +577,35 @@ pub fn to_json(s: &State, fid: impl Fn(u32) -> Option<u32>) -> Option<Value> {
             )
         })
         .collect();
-    Some(json!({ "layers": list, "light": s.thick_light }))
+    // (which helper drawing goes with which of the layer's: by the file's layer ids)
+    let drawings: Vec<Value> = s
+        .thick_drawings
+        .iter()
+        .filter_map(|((l, c), h)| Some(json!([fid(*l)?, c, h])))
+        .collect();
+    Some(json!({ "layers": list, "light": s.thick_light, "drawings": drawings }))
+}
+
+/// The helper drawings that go with the layer's drawings ((helper layer, layer's drawing)
+/// → helper's drawing; painter layer ids via `pid`).
+pub type Drawings = std::collections::BTreeMap<(u32, u32), u32>;
+
+pub fn drawings_from_json(v: Option<&Value>, pid: impl Fn(u32) -> Option<u32>) -> Drawings {
+    let mut out = Drawings::new();
+    let Some(list) = v.and_then(|v| v.get("drawings")).and_then(Value::as_array) else {
+        return out;
+    };
+    for x in list {
+        let n = |i: usize| {
+            x.get(i)
+                .and_then(Value::as_u64)
+                .and_then(|v| u32::try_from(v).ok())
+        };
+        if let (Some(l), Some(c), Some(h)) = (n(0).and_then(&pid), n(1), n(2)) {
+            out.insert((l, c), h);
+        }
+    }
+    out
 }
 
 /// Read back (the painter's ids via `pid`); layers no longer there are left out.

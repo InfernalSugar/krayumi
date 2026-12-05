@@ -841,6 +841,11 @@ impl Engine {
         }
         // (changes the interface made in its last pass are steps before anything from the
         // session comes in)
+        // (thick paint's helpers follow their layer's timeline, in the same step)
+        let followed = impasto::follow(self, s);
+        if followed {
+            frames::show(self, s);
+        }
         frames::history::record(self, s, false);
         // (first: layers and drawings from the session join before the frames part syncs)
         let t = together::tick(self, s, now);
@@ -878,7 +883,7 @@ impl Engine {
         let n = sound::tick(self, s, now);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         frames::history::record(self, s, false);
-        p | f | x | n | t | a | carrying | grabbed | held | coloured | linked
+        p | f | x | n | t | a | carrying | grabbed | held | coloured | linked | followed
     }
 
     /// When [`Engine::tick`] next has something to do (the shell sleeps until then).

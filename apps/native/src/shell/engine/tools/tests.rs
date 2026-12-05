@@ -3454,3 +3454,69 @@ fn thick_paint_speed() {
         worst
     );
 }
+
+/// Thick paint in animation: the height and light helpers follow the layer's timeline by
+/// themselves (a new drawing, a hold changed), each of the layer's drawings with its own
+/// helper drawings, so each frame keeps its own relief.
+#[test]
+fn thick_paint_helpers_follow_the_timeline() {
+    use crate::shell::engine::impasto as im;
+    let (mut e, mut s) = engine();
+    other(&mut e, &mut s, im::ON);
+    let t = s.thick[0];
+    let tick = |e: &mut Engine, s: &mut State| {
+        e.tick(s, std::time::Instant::now());
+    };
+    tick(&mut e, &mut s);
+    let track = |s: &State, l: u32| {
+        s.sheet
+            .tracks
+            .iter()
+            .find(|x| x.layer == l)
+            .unwrap()
+            .clone()
+    };
+    let same = |s: &State| {
+        let c = track(s, t.colour);
+        for helper in [t.height, t.light] {
+            let h = track(s, helper);
+            assert_eq!(h.cels.len(), c.cels.len(), "as many cels");
+            for (a, b) in c.cels.iter().zip(&h.cels) {
+                assert_eq!((a.hold, a.mark), (b.hold, b.mark), "same holds");
+                assert_eq!(a.drawing == 0, b.drawing == 0, "empty where it's empty");
+            }
+        }
+    };
+    same(&s);
+    // a stroke on the first frame
+    s.tool = Tool::Brush;
+    s.set_brush_px(30.0);
+    s.frame = 0;
+    drag(&mut e, &mut s, (60.0, 100.0), (260.0, 100.0));
+    // a new drawing later on, and painted
+    s.frame = track(&s, t.colour).end();
+    e.apply(&mut s, &Action::NewDrawing);
+    tick(&mut e, &mut s);
+    same(&s);
+    let c = track(&s, t.colour);
+    assert!(c.cels.len() >= 2);
+    let (h0, h1) = (
+        track(&s, t.height).cels[0].drawing,
+        track(&s, t.height).cels.last().unwrap().drawing,
+    );
+    assert_ne!(h0, h1, "each drawing its own helper drawing");
+    // a hold changed on the layer: the helpers hold as long
+    let ci = s
+        .sheet
+        .tracks
+        .iter()
+        .position(|x| x.layer == t.colour)
+        .unwrap();
+    s.sheet.tracks[ci].cels[0].hold += 3;
+    tick(&mut e, &mut s);
+    same(&s);
+    assert_eq!(
+        track(&s, t.light).cels[0].hold,
+        track(&s, t.colour).cels[0].hold
+    );
+}

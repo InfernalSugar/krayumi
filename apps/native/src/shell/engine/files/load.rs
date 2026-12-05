@@ -441,6 +441,10 @@ pub fn open_bytes(
         crate::shell::engine::impasto::from_json(m.extra.get("thickPaint"), |f| {
             painter_of.get(&f).copied()
         });
+    s.thick_drawings =
+        crate::shell::engine::impasto::drawings_from_json(m.extra.get("thickPaint"), |f| {
+            painter_of.get(&f).copied()
+        });
     e.wet.clear();
     // pixel-art mode (transforms then keep pixels whole)
     s.pixel = crate::shell::engine::pixel_art::from_json(m.extra.get("pixelArt"));
