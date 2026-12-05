@@ -87,6 +87,8 @@ pub enum Wait {
     Hosed,
     /// a stroke changed in History › Strokes
     PastChanged,
+    /// a branch made, and compared with the one it split from
+    Branched,
     /// oil painted on a thick-paint layer
     Oiled,
     /// high contrast on, and the keyboard used (Tab)
@@ -966,6 +968,14 @@ fn practice_around() -> Vec<Step> {
         )
         .in_ws(Workspace::Draw),
         task(
+            "Try another direction",
+            "Make a branch (File › Versions… › Branches › New branch from here), change a colour or a layer, then Compare it with Main.",
+            Wait::Branched,
+            "file.branches",
+            "Main is listed under Other branches once you've made one: press its Compare.",
+        )
+        .in_ws(Workspace::Draw),
+        task(
             "A second project",
             "Open a second project in a new tab, then go back to the first.",
             Wait::Tabs,
@@ -1151,6 +1161,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::GamutPicked => s.gamut.is_some() && s.gamut_picks > was.gamut_picks,
         Wait::Hosed => s.hose.is_some() && s.tooling.history_done > was.drawn,
         Wait::PastChanged => s.tooling.past_changes > was.past_changes,
+        Wait::Branched => !s.branches.others.is_empty() && s.branches.compare.is_some(),
         Wait::Oiled => !s.thick.is_empty() && s.tooling.history_done > was.drawn,
         Wait::Contrast => s.settings.high_contrast && s.keyboard_used,
         Wait::Toned => s.layers.iter().any(|l| l.toned) && s.tooling.history_done > was.drawn,

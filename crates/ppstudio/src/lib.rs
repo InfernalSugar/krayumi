@@ -37,7 +37,9 @@ fn is_srgb(s: &Space) -> bool {
     s.is_srgb()
 }
 
+mod branches;
 mod opened;
+pub use branches::{Branch, id_ok as branch_id_ok};
 pub use opened::{Opened, Tiles, tile_hash};
 
 /// The `format` field of every manifest.
@@ -613,6 +615,10 @@ pub struct Project {
     /// the other has it: drawings whose pixels changed under their strokes (by drawing
     /// name)
     pub lines_left_out: std::collections::BTreeSet<String>,
+    /// the other branches the file keeps (`branches/<id>/…`; their tiles and assets are in
+    /// the maps above, or in the file it's written from), and the app's index of them
+    pub branches: Vec<Branch>,
+    pub branch_index: Option<Vec<u8>>,
 }
 
 /// Font files may be this big (each).
@@ -723,6 +729,8 @@ impl Project {
             models: HashMap::new(),
             lines: HashMap::new(),
             lines_left_out: Default::default(),
+            branches: Vec::new(),
+            branch_index: None,
         }
     }
 
@@ -1262,6 +1270,10 @@ impl Project {
 
     /// Write the project as a zip.
     pub fn write<W: Write + Seek>(&self, w: W) -> Result<()> {
+        // (branches: written as a file written from nothing, everything in memory)
+        if !self.branches.is_empty() || self.branch_index.is_some() {
+            return self.write_from::<W, std::io::Cursor<Vec<u8>>>(w, None);
+        }
         use zip::write::SimpleFileOptions;
         let mut z = zip::ZipWriter::new(w);
         let deflate =
@@ -1555,6 +1567,9 @@ impl Project {
             models,
             lines,
             lines_left_out: Default::default(),
+            // (branches are read with `Opened`: written back from here, they're left out)
+            branches: Vec::new(),
+            branch_index: None,
         };
         p.validate()?;
         Ok(p)

@@ -11,6 +11,7 @@ pub mod actions_ui;
 pub mod adjust_ui;
 pub mod align_ui;
 pub mod artboards_ui;
+pub mod branches_ui;
 pub mod brushes_ui;
 pub mod bug_ui;
 pub mod canvas;

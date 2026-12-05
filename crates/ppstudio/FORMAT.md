@@ -277,6 +277,24 @@ project (copied from an older file) and widens them.
   that part has no editable strokes.
 - Added within version 1: older apps open these files and see plain layers.
 
+## Branches
+
+A project can keep other versions of itself, split off from one point (the app's
+File › Versions… › Branches). The top-level `manifest.json`, `strokes.json` and `lines/` are
+the branch that was open. Each other branch has:
+
+| Entry | What |
+|---|---|
+| `branches/<id>/manifest.json` | its manifest (as the top-level one) |
+| `branches/<id>/strokes.json` | its stroke log |
+| `branches/<id>/lines/<drawing>` | its drawings' editable strokes |
+
+`<id>` is 1–16 characters `a-z0-9`. A branch's tiles, sounds, fonts, reference pictures and
+models are the file's own (`tiles/<hash>`…), so a tile two branches share is stored once.
+`branches/index.json` is the app's own list (names, which is open, each branch's layers when
+it split, for merging), kept as given. Readers that don't know branches open the top-level
+project and ignore `branches/`; a file they write has no branches.
+
 ## Rules for readers
 - Check `format` and `version` first. A newer version means "update the app".
 - Every frame's layers and drawings must exist, and every tile a drawing names must be in

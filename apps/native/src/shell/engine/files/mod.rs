@@ -343,6 +343,8 @@ struct Saving {
     path: PathBuf,
     /// a recovery copy (not the project's file)
     recovery: bool,
+    /// a branch put aside (its own file, not the project's: see `branches`)
+    branch: bool,
     then: Option<Then>,
     /// the history count and the sheet it saved (changes made since stay unsaved)
     edits: u64,
@@ -1656,6 +1658,8 @@ fn open_file(e: &mut Engine, s: &mut State, path: &Path, listed: bool) -> bool {
             // blend, masks, groups, styles… come back from it on its first tick)
             super::frames::tick(e, s, Instant::now());
             mark_saved(e, s);
+            // (its branches taken out of its file)
+            super::branches::opened(e, s);
             if listed {
                 s.project.recent = recent::add(path);
             }
@@ -1693,6 +1697,28 @@ fn write_in_background(
     path: &Path,
     then: Option<Then>,
     recovery: bool,
+) {
+    write_as(e, s, path, then, recovery, false);
+}
+
+/// A branch put aside: the document written to `path` (a file of the branch's own), which
+/// it copies from from now on; the project's file, name and unsaved state stay as they are.
+/// Waits for it. False (and why, under the title) if it couldn't.
+pub fn write_branch(e: &mut Engine, s: &mut State, path: &Path) -> bool {
+    while e.files.saving.is_some() {
+        take_written(e, s, Some(Duration::from_secs(60)));
+    }
+    write_as(e, s, path, None, false, true);
+    take_written(e, s, Some(Duration::from_secs(600))).unwrap_or(false)
+}
+
+fn write_as(
+    e: &mut Engine,
+    s: &mut State,
+    path: &Path,
+    then: Option<Then>,
+    recovery: bool,
+    branch: bool,
 ) {
     let started = Instant::now();
     settle(e, s);
@@ -1771,6 +1797,13 @@ fn write_in_background(
     let original = s.project.path.clone();
     let kept = s.settings.versions_kept as usize;
     let vdir = versions::dir(&to);
+    // (the project's own file and its copies carry the branches put aside; a branch's file
+    // doesn't)
+    let branches = if branch {
+        None
+    } else {
+        super::branches::for_saving(e)
+    };
     std::thread::spawn(move || {
         if let Some(t) = &thumb {
             p.thumbnail = save::png(t);
@@ -1786,7 +1819,22 @@ fn write_in_background(
             p.strokes = super::strokelog::appended(&old, &more);
         }
         // (the file this save replaces is kept as a version first)
-        if !recovery && let Err(err) = versions::keep_in(&vdir, &to, kept) {
+        if let Some((index, parked)) = branches {
+            for (id, file) in parked {
+                let added = std::fs::File::open(&file)
+                    .map_err(ppstudio::Error::Io)
+                    .and_then(|f| ppstudio::Opened::read(std::io::BufReader::new(f)))
+                    .and_then(|mut o| p.add_branch(&id, &mut o, source.as_ref()));
+                if let Err(err) = added {
+                    eprintln!("krayumi: branch {id} not saved ({err})");
+                }
+            }
+            p.branch_index = Some(index);
+        }
+        if !recovery
+            && !branch
+            && let Err(err) = versions::keep_in(&vdir, &to, kept)
+        {
             eprintln!("krayumi: no version kept of {} ({err})", to.display());
         }
         let result = p.save_from(&to, source.as_mut()).map_err(|e| e.to_string());
@@ -1817,6 +1865,7 @@ fn write_in_background(
         rx,
         path: path.to_path_buf(),
         recovery,
+        branch,
         then,
         edits: e.painter.history_changes(),
         wrote_strokes,
@@ -1830,7 +1879,7 @@ fn write_in_background(
         },
         started,
     });
-    s.project.saving = !recovery;
+    s.project.saving = !recovery && !branch;
 }
 
 /// A save written: the project's file from now on (or why not, under the title).
@@ -1855,6 +1904,21 @@ fn finish_save(e: &mut Engine, s: &mut State, sv: Saving, w: Written) -> bool {
     let mut times = sv.times;
     times.write_ms = sv.started.elapsed().as_secs_f64() * 1e3 - times.window_ms;
     e.files.last_save = Some(times);
+    // (a branch put aside: the document copies from its file now; the project is as it was)
+    if sv.branch {
+        return match w.result {
+            Ok(()) => {
+                if w.manifest.is_some() {
+                    e.files.doc.base = w.manifest;
+                }
+                true
+            }
+            Err(err) => {
+                s.project.note = format!("Couldn’t keep the branch: {err}");
+                false
+            }
+        };
+    }
     match w.result {
         Ok(()) if sv.recovery => {
             s.project.recovery = Some(sv.path);
@@ -2011,6 +2075,12 @@ fn recover(e: &mut Engine, s: &mut State, rec: &Path, of: Option<PathBuf>) -> bo
     s.project.unsaved = true;
     e.files.unsaved_since = Some(Instant::now());
     true
+}
+
+/// Opens a branch's own file (put aside: [`super::branches`]) in place of the document.
+/// The caller puts the project's name and file back.
+pub fn open_branch(e: &mut Engine, s: &mut State, path: &Path) -> bool {
+    open_file(e, s, path, false)
 }
 
 /// Opens a version of `project` as that project, its changes unsaved (Save writes it over

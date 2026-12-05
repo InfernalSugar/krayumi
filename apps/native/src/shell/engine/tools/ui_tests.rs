@@ -2474,6 +2474,10 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         }
         Wait::Mixed => s.mixer.picks += 1,
         Wait::PastChanged => s.tooling.past_changes += 1,
+        Wait::Branched => {
+            s.branches.others = vec![("main".into(), "Main".into(), 0)];
+            s.branches.compare = Some(Default::default());
+        }
         Wait::InputDevices => {
             s.dialogs.settings.open = true;
             s.dialogs.settings.section = 6;

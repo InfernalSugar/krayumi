@@ -15,6 +15,9 @@ pub mod actions;
 pub mod adjust;
 pub mod align;
 pub mod artboards;
+pub mod branches;
+#[cfg(test)]
+mod branches_tests;
 pub mod brushes;
 pub mod canvas_size;
 pub mod colorize;
@@ -275,6 +278,8 @@ pub struct Engine {
     pub strokelog: strokelog::StrokeLog,
     /// the History panel's Strokes tab (change the past)
     pub past: past::Past,
+    /// the project's branches (File › Versions… › Branches)
+    pub branches: branches::Branches,
     /// the timelapse: a picture after every change
     pub timelapse: timelapse::Timelapse,
     /// the project's file opened for the timelapse player's pictures (read once, not per
@@ -441,6 +446,7 @@ impl Engine {
             importing: Default::default(),
             strokelog: Default::default(),
             past: Default::default(),
+            branches: Default::default(),
             timelapse: Default::default(),
             timelapse_file: None,
             film: Default::default(),
@@ -777,6 +783,14 @@ impl Engine {
             frames::history::record(self, s, self.painter.edits() != edits);
             return self.painter.edits() != edits;
         }
+        if let Action::Other(n) = a
+            && n.starts_with("Branches: ")
+        {
+            let edits = self.painter.edits();
+            branches::apply(self, s, n);
+            frames::history::record(self, s, self.painter.edits() != edits);
+            return true;
+        }
         let done = match a {
             Action::Undo => return frames::history::undo(self, s),
             Action::Redo => return frames::history::redo(self, s),
@@ -881,6 +895,8 @@ impl Engine {
         frames::history::record(self, s, false);
         // the History panel's Strokes tab
         past::publish(self, s);
+        // the project's branches, as File › Versions… lists them
+        branches::publish(self, s);
         // (first: layers and drawings from the session join before the frames part syncs)
         let t = together::tick(self, s, now);
         let f = files::tick(self, s, now);
