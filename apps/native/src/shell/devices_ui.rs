@@ -1,0 +1,433 @@
+//! Game controllers and tablet pads on screen (S14-T09; the reading and mapping are
+//! [`crate::devices`]):
+//!
+//! - **Settings › Input devices**: the devices seen, and for the one picked what each of
+//!   its controls does. Add a control: press it on the device, then choose what it does
+//!   (any action Keyboard shortcuts has, listed under its row). Reset puts the usual layout back.
+//! - **The card**: what the device's buttons do, for a moment after it's used (Settings
+//!   can turn that off), or until shown again by its own button (Back on a controller).
+
+use std::time::{Duration, Instant};
+
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Kind, Rect, id};
+
+use crate::devices::map::{self, Mapping, SHOW_MAP};
+use crate::devices::{Control, label};
+use crate::settings::Settings;
+use crate::shell::kit;
+use crate::state::State;
+
+/// Settings' section.
+pub const SECTION: &str = "Input devices";
+
+/// What's known of devices while the app runs.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Devices {
+    /// the devices seen (name, a game controller), the first time each was
+    pub seen: Vec<(String, bool)>,
+    /// the device picked in Settings
+    pub pick: usize,
+    /// Settings waits for a control on the picked device
+    pub waiting: bool,
+    /// a control just added, its action being chosen (its index in the list)
+    pub choosing: Option<usize>,
+    /// the device used last, and until when its card shows (None: hidden)
+    pub last: Option<(String, bool)>,
+    pub card_until: Option<Instant>,
+    /// the card shown by its button: stays until that's pressed again
+    pub card_pinned: bool,
+}
+
+impl Devices {
+    /// A device used: kept in the list; its card shows a moment.
+    pub fn used(&mut self, device: &str, gamepad: bool, card: bool, now: Instant) {
+        if !self.seen.iter().any(|(n, _)| n == device) {
+            self.seen.push((device.to_string(), gamepad));
+        }
+        self.last = Some((device.to_string(), gamepad));
+        if card {
+            self.card_until = Some(now + Duration::from_secs(4));
+        }
+    }
+}
+
+/// A control seen: while Settings waits for one on the picked device, it's added there
+/// (the usual layout copied first, if the device had none of its own) and its action is
+/// chosen next. Returns whether it was taken.
+pub fn seen(s: &mut State, device: &str, gamepad: bool, control: &Control) -> bool {
+    let d = &mut s.devices;
+    if !d.waiting {
+        return false;
+    }
+    let Some((name, _)) = d.seen.get(d.pick).cloned() else {
+        return false;
+    };
+    if name != device {
+        return false;
+    }
+    d.waiting = false;
+    let list = s
+        .settings
+        .device_maps
+        .entry(name)
+        .or_insert_with(|| map::usual(gamepad));
+    let i = match list.iter().position(|m| m.control == *control) {
+        Some(i) => i,
+        None => {
+            if list.len() >= map::MAX {
+                return true;
+            }
+            // (at the top, where it's seen at once)
+            list.insert(
+                0,
+                Mapping {
+                    control: control.clone(),
+                    action: String::new(),
+                },
+            );
+            0
+        }
+    };
+    s.devices.choosing = Some(i);
+    true
+}
+
+/// Every action a control can be given: (id, its words), by Keyboard shortcuts' groups.
+pub fn actions() -> Vec<(&'static str, String)> {
+    use crate::shell::shortcuts::{ACTIONS, GROUPS};
+    let mut out = vec![(SHOW_MAP, map::action_label(SHOW_MAP))];
+    for g in GROUPS {
+        for a in ACTIONS.iter().filter(|a| a.group == g) {
+            out.push((a.id, a.label.to_string()));
+        }
+    }
+    out
+}
+
+/// Settings › Input devices.
+pub fn section(f: &mut Frame, st: &mut Settings, d: &mut Devices) {
+    let t = f.theme();
+    let w = f.remaining().w.max(300.0);
+    kit::text(
+        f,
+        "Game controllers and your tablet's own buttons, rings and dials can do anything a key can. A device starts with the usual layout; change any control here.",
+        13.0,
+        kit::subtle(),
+        400,
+    );
+    kit::setting(
+        f,
+        "Show what the buttons do",
+        "A card over the canvas for a moment when a device is used",
+        44.0,
+        |f, r| {
+            kit::switch(f, "dialog/settings/device-card", r, &mut st.device_card);
+        },
+    );
+    if d.seen.is_empty() {
+        let _ = f.alloc(0.0, 8.0);
+        kit::text(
+            f,
+            "No controller or tablet pad seen yet. Plug one in and press any button on it. (Keypads whose own app sends keys, such as TourBox Console, need nothing here: set those keys in Keyboard shortcuts.)",
+            13.0,
+            t.ink,
+            600,
+        );
+        return;
+    }
+    // the devices, as choices
+    let names: Vec<String> = d.seen.iter().map(|(n, _)| n.clone()).collect();
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut pick = d.pick.min(refs.len() - 1);
+    let r = f.alloc(w, 44.0);
+    if kit::choices(f, "dialog/settings/device", r, &refs, &mut pick) {
+        d.waiting = false;
+        d.choosing = None;
+    }
+    d.pick = pick;
+    let (dev, gamepad) = d.seen[pick].clone();
+    let own = st.device_maps.contains_key(&dev);
+    let list: Vec<Mapping> = st
+        .device_maps
+        .get(&dev)
+        .cloned()
+        .unwrap_or_else(|| map::usual(gamepad));
+    kit::text(
+        f,
+        if own {
+            "Your own layout for this device."
+        } else {
+            "The usual layout (changing anything makes it this device's own)."
+        },
+        12.0,
+        kit::subtle(),
+        600,
+    );
+    let _ = f.alloc(0.0, 4.0);
+    let r = f.alloc(w, 44.0);
+    let aw = kit::pill_width(f, "Add a control…");
+    let waiting = d.waiting;
+    let add_text = if waiting {
+        "Press it on the device…"
+    } else {
+        "Add a control…"
+    };
+    let aw = aw.max(kit::pill_width(f, add_text));
+    if kit::pill(
+        f,
+        "dialog/settings/device-add",
+        Rect::new(r.x, r.y, aw, 44.0),
+        add_text,
+        Kind::Secondary,
+        true,
+    ) {
+        d.waiting = !waiting;
+        d.choosing = None;
+    }
+    let rw = kit::pill_width(f, "Usual layout");
+    if own
+        && kit::pill(
+            f,
+            "dialog/settings/device-reset",
+            Rect::new(r.x + aw + 8.0, r.y, rw, 44.0),
+            "Usual layout",
+            Kind::Ghost,
+            true,
+        )
+    {
+        st.device_maps.remove(&dev);
+        d.choosing = None;
+    }
+    if waiting {
+        kit::text(
+            f,
+            "Press a button, push a stick, or turn a ring or dial on the device. Already listed? You'll change what it does.",
+            12.0,
+            kit::subtle(),
+            400,
+        );
+    }
+    let _ = f.alloc(0.0, 8.0);
+    // its controls: what each is, what it does, ✕; the one being changed has every action
+    // under it to pick from
+    let mut remove: Option<usize> = None;
+    let mut set: Option<(usize, &'static str)> = None;
+    let all = actions();
+    for (i, m) in list.iter().enumerate() {
+        let row = f.alloc(w, 40.0);
+        let open = d.choosing == Some(i);
+        if open {
+            f.put(
+                Quad::rect(
+                    row.x - 6.0,
+                    row.y,
+                    row.w + 12.0,
+                    row.h,
+                    alpha(t.coral, 0.12),
+                )
+                .radius(10.0),
+            );
+        }
+        kit::put_line(
+            f,
+            &label(&m.control, gamepad),
+            row.x,
+            row.y + 11.0,
+            13.0,
+            t.ink,
+            600,
+            None,
+        );
+        let what = if m.action.is_empty() {
+            "Choose…".to_string()
+        } else {
+            map::action_label(&m.action)
+        };
+        let br = Rect::new(
+            row.x + 200.0,
+            row.y + 2.0,
+            (w - 200.0 - 48.0).max(120.0),
+            36.0,
+        );
+        if kit::pill(
+            f,
+            &format!("dialog/settings/device-map/{i}"),
+            br,
+            &format!("{what} {}", if open { "▴" } else { "▾" }),
+            Kind::Secondary,
+            true,
+        ) {
+            d.choosing = if open { None } else { Some(i) };
+        }
+        let xr = Rect::new(br.right() + 8.0, row.y + 2.0, 36.0, 36.0);
+        if kit::pill(
+            f,
+            &format!("dialog/settings/device-x/{i}"),
+            xr,
+            "✕",
+            Kind::Ghost,
+            true,
+        ) {
+            remove = Some(i);
+        }
+        if !open {
+            continue;
+        }
+        // every action, as small pills flowing across
+        let (gap, ph) = (6.0, 36.0);
+        let mut x = row.x + 12.0;
+        let mut y = row.bottom() + 6.0;
+        let right = row.x + w;
+        let mut place: Vec<(Rect, &'static str, String)> = Vec::new();
+        for (aid, words) in &all {
+            let pw = kit::pill_width(f, words);
+            if x + pw > right {
+                x = row.x + 12.0;
+                y += ph + gap;
+            }
+            place.push((Rect::new(x, y, pw, ph), aid, words.clone()));
+            x += pw + gap;
+        }
+        let _ = f.alloc(w, y + ph + 10.0 - row.bottom());
+        for (r, aid, words) in place {
+            let on = m.action == aid;
+            if kit::pill(
+                f,
+                &format!("dialog/settings/device-action/{aid}"),
+                r,
+                &words,
+                if on { Kind::Primary } else { Kind::Ghost },
+                true,
+            ) {
+                set = Some((i, aid));
+            }
+        }
+    }
+    if let Some((i, aid)) = set {
+        let l = st
+            .device_maps
+            .entry(dev.clone())
+            .or_insert_with(|| list.clone());
+        if let Some(m) = l.get_mut(i) {
+            m.action = aid.to_string();
+        }
+        d.choosing = None;
+    }
+    if let Some(i) = remove {
+        let l = st
+            .device_maps
+            .entry(dev.clone())
+            .or_insert_with(|| list.clone());
+        if i < l.len() {
+            l.remove(i);
+        }
+        d.choosing = None;
+    }
+}
+
+/// The card: what the last device's controls do, over the canvas's bottom middle.
+pub fn card(f: &mut Frame, canvas: Rect, s: &mut State) {
+    let now = Instant::now();
+    let shown = s.devices.card_pinned || s.devices.card_until.is_some_and(|u| u > now);
+    if !shown {
+        s.devices.card_until = None;
+        return;
+    }
+    if let Some(u) = s.devices.card_until
+        && !s.devices.card_pinned
+    {
+        f.again_at(u);
+    }
+    let Some((dev, gamepad)) = s.devices.last.clone() else {
+        return;
+    };
+    let list: Vec<Mapping> = s
+        .settings
+        .device_maps
+        .get(&dev)
+        .cloned()
+        .unwrap_or_else(|| map::usual(gamepad));
+    let rows: Vec<(String, String)> = list
+        .iter()
+        .filter(|m| !m.action.is_empty())
+        .map(|m| (label(&m.control, gamepad), map::action_label(&m.action)))
+        .collect();
+    let cols = 2usize;
+    let per = rows.len().div_ceil(cols).max(1);
+    let (cw, rh) = (250.0, 22.0);
+    let w = cw * cols as f32 + 32.0;
+    let h = 16.0 + 26.0 + per as f32 * rh + 16.0;
+    let r = Rect::new(
+        canvas.x + (canvas.w - w) / 2.0,
+        canvas.bottom() - h - 20.0,
+        w,
+        h,
+    );
+    f.overlay(|f| {
+        let t = f.theme();
+        f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.ink, 0.92)).radius(18.0));
+        f.name_rect("devices/card", r);
+        let head = f.lay_out(&dev, &Style::body(14.0, t.on_ink).weight(700), None);
+        f.put_text(&head, r.x + 16.0, r.y + 14.0);
+        for (k, (c, a)) in rows.iter().enumerate() {
+            let (col, row) = (k / per, k % per);
+            let x = r.x + 16.0 + col as f32 * cw;
+            let y = r.y + 16.0 + 26.0 + row as f32 * rh;
+            let cl = f.lay_out(
+                c,
+                &Style::body(12.0, alpha(t.on_ink, 0.7)).weight(600),
+                None,
+            );
+            f.put_text(&cl, x, y);
+            let al = f.lay_out(
+                a,
+                &Style::body(12.0, t.on_ink).weight(600),
+                Some(cw - 120.0),
+            );
+            f.put_text(&al, x + 118.0, y);
+        }
+    });
+    let _ = id("devices/card");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_control_pressed_while_waiting_is_added_and_its_action_chosen() {
+        let mut s = State::demo();
+        let now = Instant::now();
+        s.devices.used("Pad X", true, true, now);
+        assert_eq!(s.devices.seen.len(), 1);
+        assert!(s.devices.card_until.is_some());
+        // not waiting: nothing taken
+        assert!(!seen(&mut s, "Pad X", true, &"button:9".to_string()));
+        s.devices.waiting = true;
+        assert!(seen(&mut s, "Pad X", true, &"button:9".to_string()));
+        let l = &s.settings.device_maps["Pad X"];
+        assert_eq!(
+            l.len(),
+            map::usual(true).len() + 1,
+            "the usual layout copied, then it"
+        );
+        assert_eq!(l[0].control, "button:9");
+        assert_eq!(l[0].action, "");
+        assert_eq!(s.devices.choosing, Some(0));
+        // one already there: its row is chosen again, not added twice
+        s.devices.waiting = true;
+        assert!(seen(&mut s, "Pad X", true, &"button:0".to_string()));
+        assert_eq!(
+            s.settings.device_maps["Pad X"].len(),
+            map::usual(true).len() + 1
+        );
+        assert_eq!(s.devices.choosing, Some(1));
+        // another device's control isn't taken
+        s.devices.waiting = true;
+        assert!(!seen(&mut s, "Other", true, &"button:0".to_string()));
+        assert!(actions().iter().any(|(a, _)| *a == "undo"));
+    }
+}

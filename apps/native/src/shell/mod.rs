@@ -16,6 +16,7 @@ pub mod compose_ui;
 pub mod comps_ui;
 pub mod creator;
 pub mod demo;
+pub mod devices_ui;
 pub mod dialog;
 pub mod dialogs;
 pub mod engine;
@@ -247,6 +248,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     artboards_ui::build(f, r.canvas, s);
     navigator_ui::build(f, r.canvas, s);
     mixer_ui::build(f, r.canvas, s);
+    devices_ui::card(f, r.canvas, s);
     views_ui::window(f, whole_card, s);
     moodboard_ui::build(f, r.canvas, s);
     notes_ui::window(f, r.canvas, s);
@@ -1245,6 +1247,13 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
     // Ctrl+Z held: when it went down and the last undo (after a moment it keeps undoing)
     let mut undo_hold: Option<(std::time::Instant, std::time::Instant)> = None;
+    // game controllers (their own thread, waking the window) and what their controls do
+    let devices = {
+        let w = win.waker();
+        crate::devices::start(move || w.wake())
+    };
+    let mut mapper = crate::devices::map::Mapper::default();
+    let mut has_focus = true;
     // the brush's outline was in the last frame (the pointer leaving the canvas clears it)
     let mut outline_shown = false;
     // ] or [ held: bigger or smaller, when it went down and the last step (as Ctrl+Z)
@@ -1346,6 +1355,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                 updates,
                 undo_next,
                 size_next,
+                // (a controller's stick held over: its next press)
+                mapper.next_at(),
             ]
             .into_iter()
             .flatten()
@@ -1384,6 +1395,98 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 touches.pen_seen = true;
                             }
                             items.push(Ok(ev));
+                        }
+                    }
+                }
+                // game controllers and tablet pads: their controls pressed as the keys of
+                // what they're given (`devices::map`), only while the window has the
+                // keyboard; Settings waiting for a control takes it instead
+                {
+                    let now = std::time::Instant::now();
+                    let mut devs: Vec<crate::devices::DeviceEvent> =
+                        devices.rx.try_iter().collect();
+                    items.retain(|it| match it {
+                        Ok(InputEvent::Pad(p)) => {
+                            devs.push(crate::devices::from_pad(*p));
+                            false
+                        }
+                        _ => true,
+                    });
+                    let mut outs = Vec::new();
+                    if has_focus {
+                        for d in &devs {
+                            s.devices
+                                .used(&d.device, d.gamepad, s.settings.device_card, now);
+                            outs.extend(mapper.feed(d, &s.settings.device_maps, now));
+                        }
+                        outs.extend(mapper.tick(now));
+                    }
+                    if !devs.is_empty() || !outs.is_empty() {
+                        dirty = true;
+                        ui.active();
+                    }
+                    let waiting = s.devices.waiting;
+                    let held_now = (shift, alt, ctrl);
+                    let key = |items: &mut Vec<Result<InputEvent, touch::Out>>,
+                               s: &mut State,
+                               action: &str,
+                               pressed: bool| {
+                        if action == crate::devices::map::SHOW_MAP {
+                            if pressed {
+                                s.devices.card_pinned = !s.devices.card_pinned;
+                            }
+                            return;
+                        }
+                        let Some((name, c, sh, al)) =
+                            crate::devices::map::key_for(&s.settings.keys, action)
+                        else {
+                            return;
+                        };
+                        let mods = krayumi_window::Mods {
+                            shift: sh,
+                            ctrl: c,
+                            alt: al,
+                            logo: false,
+                            caps_lock: false,
+                        };
+                        items.push(Ok(InputEvent::Key(krayumi_window::KeyEvent {
+                            keysym: 0,
+                            name,
+                            text: None,
+                            pressed,
+                            mods,
+                            code: 0,
+                            time_ms: (krayumi_window::clock::now_ns() / 1_000_000) as u32,
+                        })));
+                        // (let go: the modifiers as they really are again)
+                        if !pressed {
+                            items.push(Ok(InputEvent::Mods(krayumi_window::Mods {
+                                shift: held_now.0,
+                                alt: held_now.1,
+                                ctrl: held_now.2,
+                                logo: false,
+                                caps_lock: false,
+                            })));
+                        }
+                    };
+                    for o in outs {
+                        use crate::devices::map::Out;
+                        match o {
+                            Out::Seen {
+                                device,
+                                gamepad,
+                                control,
+                            } => {
+                                crate::shell::devices_ui::seen(&mut s, &device, gamepad, &control);
+                            }
+                            _ if waiting => {}
+                            Out::Key { action, pressed } => {
+                                key(&mut items, &mut s, &action, pressed)
+                            }
+                            Out::Tap { action } => {
+                                key(&mut items, &mut s, &action, true);
+                                key(&mut items, &mut s, &action, false);
+                            }
                         }
                     }
                 }
@@ -2017,12 +2120,15 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                         // come here, so none counts as held any more (a stuck Alt made every
                         // eraser press pick the paper's white instead of erasing)
                         InputEvent::Focus(false) => {
+                            has_focus = false;
+                            mapper.release();
                             (shift, alt, ctrl, space) = (false, false, false, false);
                             undo_hold = None;
                             size_hold = None;
                             (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
                                 (false, false, false);
                         }
+                        InputEvent::Focus(true) => has_focus = true,
                         InputEvent::Paste(text) => {
                             // (one line: a code or a name)
                             let line = text.lines().map(str::trim).find(|l| !l.is_empty());

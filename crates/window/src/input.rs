@@ -395,6 +395,21 @@ pub enum InputEvent {
         x: f64,
         y: f64,
     },
+    /// a drawing tablet's own controls: its express keys, touch ring, strip or dial
+    Pad(PadEvent),
+}
+
+/// A tablet pad's control used (while the window has the tablet's focus).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PadEvent {
+    /// an express key, numbered as the tablet numbers them (from 0)
+    Button { button: u32, pressed: bool },
+    /// a touch ring turned: how far (degrees, clockwise positive)
+    Ring { ring: u32, delta: f64 },
+    /// a touch strip slid: how far (0–1 of its length, down positive)
+    Strip { strip: u32, delta: f64 },
+    /// a dial turned: how many detents (clockwise positive)
+    Dial { dial: u32, delta: f64 },
 }
 
 /// What a finger did.

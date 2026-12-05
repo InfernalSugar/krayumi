@@ -195,13 +195,14 @@ pub struct ProjectSettings {
     pub fps: String,
 }
 
-pub const SECTIONS: [&str; 6] = [
+pub const SECTIONS: [&str; 7] = [
     "General",
     "Pen and canvas",
     "Brushes",
     "Keyboard shortcuts",
     "Files",
     "Drawing together",
+    crate::shell::devices_ui::SECTION,
 ];
 
 /// The windows that are up (drawn last, over everything), filling `win`.
@@ -409,6 +410,7 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
     let now_brush = s.brush_id.clone();
     let st = &mut s.settings;
     let sw = &mut s.dialogs.settings;
+    let devs = &mut s.devices;
     kit::modal(
         f,
         "dialog/settings",
@@ -476,6 +478,7 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                             1 => pen(f, st, &now),
                             2 => brushes_section(f, st, &now_brush),
                             4 => files_section(f, st, sw),
+                            6 => crate::shell::devices_ui::section(f, st, devs),
                             _ => together(f, st),
                         }
                         measured = f.alloc(0.0, 0.0).y - top + 12.0;
@@ -493,6 +496,11 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
     }
     if !open {
         s.dialogs.settings.fields = None;
+    }
+    // (a device's control is only waited for while its section shows)
+    if !open || s.dialogs.settings.section != 6 {
+        s.devices.waiting = false;
+        s.devices.choosing = None;
     }
     // (a shortcut is only waited for while its section shows)
     if !open || s.dialogs.settings.section != 3 {
