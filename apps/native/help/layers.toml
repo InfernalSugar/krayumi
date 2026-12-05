@@ -734,7 +734,7 @@ uses = [
 notes = [
   "Mixing is worked out as pigments mix, so complementary colours make rich darks rather than greys.",
   "Paint dries when you press Dry, and whenever the project is opened again.",
-  "The height and light helpers follow the layer's cels frame by frame. Keep their holds the same as the layer's when animating.",
+  "When you animate, the height and light helpers follow the layer's timeline by themselves: new drawings, holds, moved or deleted cels. Each drawing keeps its own paint relief.",
 ]
 tips = [
   "Lay a colour, then pull a second through it while it's wet for natural blends; dry before adding crisp details.",
