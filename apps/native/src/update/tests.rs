@@ -282,3 +282,39 @@ fn a_download_not_signed_by_the_key_is_turned_down() {
     );
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// Windows: the new setup is kept only when the release key signed it, and the command
+/// Restart leaves behind waits for this app to close, runs it quietly, then starts the app.
+#[test]
+fn a_windows_setup_is_kept_only_when_signed_and_run_quietly_after() {
+    assert!(keep_setup(b"not the package", TEST_SIG, PUBLIC_KEY).is_err());
+    let cmd = setup_command(
+        std::path::Path::new(r"C:\Temp\krayumi-update\Krayumi-beta-setup.exe"),
+        std::path::Path::new(r"C:\Users\Ana\AppData\Local\Programs\Krayumi beta\krayumi-beta.exe"),
+    );
+    assert!(cmd.starts_with("ping -n 3 127.0.0.1 >nul & "), "{cmd}");
+    assert!(
+        cmd.contains(r#""C:\Temp\krayumi-update\Krayumi-beta-setup.exe" /S"#),
+        "{cmd}"
+    );
+    assert!(
+        cmd.ends_with(
+            r#"start "" "C:\Users\Ana\AppData\Local\Programs\Krayumi beta\krayumi-beta.exe""#
+        ),
+        "{cmd}"
+    );
+}
+
+/// The channel is the native-beta-channel release on GitHub; downloads by hand go to the
+/// releases page.
+#[test]
+fn updates_come_from_github_releases() {
+    assert!(CHANNEL_URL.starts_with(
+        "https://github.com/InfernalSugar/krayumi/releases/download/native-beta-channel/"
+    ));
+    assert!(CHANNEL_URL.ends_with("/latest.json"));
+    assert_eq!(
+        DOWNLOAD_PAGE,
+        "https://github.com/InfernalSugar/krayumi/releases"
+    );
+}

@@ -1,5 +1,6 @@
-//! The update's corner card, as the current app's (`UpdatePrompt.svelte`): a new version
-//! offered (Update, Later, Skip this version, What's new), its download, then Restart.
+//! The update's pop-up and corner card, as the current app's (`UpdatePrompt.svelte`): a new
+//! version offered is a pop-up in the middle of the window (Update, Later, Skip this version,
+//! What's new); its download, then Restart, are a card in the corner.
 //! What the buttons ask is in [`UpdateUi::asks`]; the window's loop carries it out.
 
 use krayumi_gpu::Quad;
@@ -65,7 +66,7 @@ pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
             if u.can_install && o.package.is_some() {
                 "Update now, or later: your work is saved first.".to_string()
             } else {
-                "Download it from the website.".to_string()
+                "Download it from the releases page.".to_string()
             },
         ),
         Stage::Downloading { offer, got, total } => (
@@ -89,7 +90,20 @@ pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
     if let Some(n) = &notes {
         h += kit::text_height(f, n, 13.0, 500, inner) + 10.0;
     }
-    let r = Rect::new(win.right() - W - 20.0, win.bottom() - h - 20.0, W, h);
+    // a new version offered: a pop-up in the middle, the app dimmed behind it until it's
+    // answered (Update, Later, Skip); its download and Restart: the corner card
+    let popup = matches!(s.update.now, Stage::Offered(_));
+    let r = if popup {
+        Rect::new(win.x + (win.w - W) / 2.0, win.y + (win.h - h) / 2.0, W, h)
+    } else {
+        Rect::new(win.right() - W - 20.0, win.bottom() - h - 20.0, W, h)
+    };
+    if popup {
+        let _ = f.interact(krayumi_ui::ui::id("update/backdrop"), win);
+        // (no stroke starts on the canvas under it)
+        s.canvas_ui.push(win);
+        f.put(Quad::rect(win.x, win.y, win.w, win.h, alpha(t.ink, 0.35)));
+    }
     // (the card takes the pointer: a click on it is the card's, not the canvas's)
     let _ = f.interact(krayumi_ui::ui::id("update/card"), r);
     f.put(
