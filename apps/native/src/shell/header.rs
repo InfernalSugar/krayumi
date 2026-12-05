@@ -156,6 +156,7 @@ pub const VIEW_ITEMS: &[(&str, &str)] = &[
     ("Rulers", ""),
     (REFERENCE_SHOWN, "Alt+R"),
     (crate::shell::navigator_ui::ITEM, ""),
+    (crate::shell::views_ui::ITEM, ""),
     ("", ""),
     (PANEL_SHOWN, ""),
     (TIMELINE_SHOWN, ""),
@@ -501,6 +502,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     let onion = s.onion;
     let rulers = s.settings.rulers;
     let navigator = s.settings.navigator;
+    let split = s.split.is_some();
     let reference = s.settings.reference.shown;
     let lay = s.settings.layout;
     let picked = f.menu(VIEW_MENU, |m| {
@@ -513,6 +515,8 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
                 m.item(text, if rulers { "✓" } else { "" });
             } else if *text == crate::shell::navigator_ui::ITEM {
                 m.item(text, if navigator { "✓" } else { "" });
+            } else if *text == crate::shell::views_ui::ITEM {
+                m.item(text, if split { "✓" } else { "" });
             } else if *text == REFERENCE_SHOWN {
                 m.item(text, if reference { "✓ Alt+R" } else { "Alt+R" });
             } else if [PANEL_SHOWN, TIMELINE_SHOWN, TOOLS_SHOWN].contains(text) {
@@ -531,6 +535,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         Some("Onion skin") => s.onion = !s.onion,
         Some("Rulers") => s.settings.rulers = !s.settings.rulers,
         Some(crate::shell::navigator_ui::ITEM) => s.settings.navigator = !s.settings.navigator,
+        Some(crate::shell::views_ui::ITEM) => crate::shell::views_ui::toggle(s),
         Some(REFERENCE_SHOWN) => crate::shell::refs::toggle(s),
         Some(PANEL_SHOWN) => s.settings.layout.dock = !s.settings.layout.dock,
         Some(TIMELINE_SHOWN) => s.settings.layout.bottom = !s.settings.layout.bottom,

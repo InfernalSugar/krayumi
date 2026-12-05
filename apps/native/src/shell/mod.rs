@@ -56,6 +56,7 @@ pub mod touch;
 pub mod tour;
 pub mod update_ui;
 pub mod view;
+pub mod views_ui;
 pub mod workspaces;
 
 use krayumi_gpu::{Canvas, Compositor, FrameImage, Gpu, Renderer2d};
@@ -191,6 +192,15 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     };
     if let Some(sr) = side {
         refs::side(f, sr, whole_canvas, s);
+    }
+    // View › New view: the side worked in is the canvas card from here on
+    let (worked, second) = views_ui::cards(f, r.canvas, s);
+    let r = layout::Regions {
+        canvas: worked,
+        ..r
+    };
+    if let Some(r2) = second {
+        views_ui::other(f, r2, s);
     }
     // the canvas's card; the drawing goes in front of it, the rest in front of the drawing
     let canvas = canvas::card(f, r.canvas, s);

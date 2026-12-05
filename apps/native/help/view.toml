@@ -293,3 +293,49 @@ keywords = [
   "map",
   "where am I",
 ]
+
+[[feature]]
+id = "view.two-views"
+title = "Two views"
+area = "view"
+summary = "Split the canvas in two, side by side: the same drawing in each, each with its own zoom, turn and flip."
+where = [
+  "view:New view",
+]
+about = [
+  "View › New view splits the canvas card into two views of the same project. Each has its own zoom, turn and flip, so you can work zoomed in on one side while the other shows the whole picture, the way painters step back from the easel. Both show the very same picture, so every stroke appears in both while you draw it.",
+  "Whichever side the pointer is over is the one you work in: its tools, keys, the wheel, the right-click menu and the Navigator all belong to it. Move the pointer across and the other side takes over. The side you're not in shows its zoom in the corner (\"Other view\").",
+  "View › New view again (it has a tick) goes back to one view, keeping the one you were working in.",
+]
+how = [
+  "Open View › New view.",
+  "Point at one side and zoom in (+ or Ctrl+wheel) to work on detail.",
+  "Leave the other side zoomed out to judge the whole picture while you paint.",
+  "Draw in either side: the other updates as you go.",
+  "View › New view again to go back to one view.",
+]
+uses = [
+  "Detail work while seeing the whole picture.",
+  "Checking a drawing flipped (H) in one side while drawing it the right way round in the other.",
+  "Animators: a close-up of the face in one side, the whole pose in the other.",
+]
+notes = [
+  "Both sides show the same frame.",
+  "The canvas card needs to be wide enough for two (at least about 500 px); otherwise only the side you're working in shows.",
+]
+tips = [
+  "Flip one side with H: lopsided drawings stand out at once.",
+]
+practice = "Split the canvas into two views and zoom in on one of them."
+related = [
+  "view.navigator",
+  "view.zoom",
+  "view.rotate",
+]
+keywords = [
+  "new view",
+  "split view",
+  "second view",
+  "two views",
+  "side by side",
+]

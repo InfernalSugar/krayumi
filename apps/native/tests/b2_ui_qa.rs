@@ -211,6 +211,9 @@ impl Harness {
         if before.fps != after.fps {
             e.insert(format!("fps:{}", after.fps));
         }
+        if before.split.is_some() != after.split.is_some() {
+            e.insert(format!("split:{}", after.split.is_some()));
+        }
         if before.onion != after.onion {
             e.insert(format!("onion:{}", after.onion));
         }
@@ -644,6 +647,7 @@ fn menus_have_no_dead_items() {
                 header::START_PAGE => all_effects.contains("home:true"),
                 "Onion skin" => all_effects.iter().any(|e| e.starts_with("onion:")),
                 "Navigator" => all_effects.iter().any(|e| e.contains("navigator")),
+                "New view" => all_effects.iter().any(|e| e.starts_with("split:")),
                 _ => false,
             };
         if !hit {
