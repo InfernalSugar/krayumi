@@ -506,3 +506,52 @@ keywords = [
   "mirror",
   "flip",
 ]
+
+[[feature]]
+id = "sel.stroke"
+title = "Stroke a selection"
+area = "selections"
+summary = "Stroke… draws a line along the selection's edge in the colour you're painting with: inside, centred on or outside the edge, as a hard line or with your brush."
+where = [
+  "selection:Stroke…",
+  "window:Stroke selection",
+]
+about = [
+  "Stroke turns a selection into an outline. Any selection works: a rectangle, an ellipse, a lasso shape, a wand selection of a whole character. The line follows its edge exactly, so it's a quick way to outline shapes, make borders and frames, or put a sticker-style outline around a cut-out drawing.",
+  "Width sets how thick the line is. Where puts it inside the selection, centred on its edge, or outside it. A Hard line is clean and smooth, with rounded outside corners. Your brush runs the brush you're painting with along the edge instead, so the line has its texture. Pressure sets how hard it presses, and Taper the ends thins each line to nothing where it starts and stops.",
+  "The window shows the line on the canvas as you change it. The selection doesn't cut the line off, and it stays selected afterwards. Alpha lock and the layer's mask work as they do for painting.",
+]
+how = [
+  "Make a selection and pick the layer to draw on (a new layer keeps the outline separate).",
+  "Pick the colour for the line.",
+  "Right-click inside the selection › Stroke…. The Stroke selection window opens.",
+  "Set the Width and choose Inside, Centre or Outside.",
+  "Choose Hard line or Your brush. For the brush, set Pressure and, if you like, Taper the ends.",
+  "Click Done to keep it, or Cancel to take it away.",
+]
+uses = [
+  "A white outline around a character for a sticker or a thumbnail.",
+  "Frames and borders around panels.",
+  "Outlining a shape made with the wand or lasso.",
+]
+notes = [
+  "It's one step: Undo takes the whole line back.",
+  "Selections with soft edges are stroked along the middle of their softness.",
+]
+tips = [
+  "Stroke on a new layer under your drawing with Outside for an outline that never covers your lines.",
+]
+demo = "stroke-selection"
+practice = "Select a shape and give it a 6 px outside outline."
+related = [
+  "tool.select",
+  "sel.feather",
+  "sel.refine",
+]
+keywords = [
+  "stroke",
+  "outline",
+  "border",
+  "edge",
+  "sticker",
+]

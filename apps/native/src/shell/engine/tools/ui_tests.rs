@@ -291,12 +291,12 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
     };
     sh.scribble(700.0, 500.0, 220.0);
     sh.s.tool = Tool::Select;
-    sh.canvas_drag(&[(440.0, 300.0), (700.0, 500.0), (960.0, 700.0)]);
+    sh.canvas_drag(&[(440.0, 240.0), (700.0, 500.0), (960.0, 700.0)]);
     assert!(sh.e.painter.has_selection());
     sh.save("tools-selection");
     // inside: the selection's menu (near its top: the menu is tall, and opens where it
     // fits below)
-    let inside = sh.screen((700.0, 320.0));
+    let inside = sh.screen((700.0, 250.0));
     sh.right_click(inside);
     assert!(sh.ui.overlay_open());
     sh.save("tools-selection-menu");
@@ -313,6 +313,7 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
         "Grow selection",
         "Shrink selection",
         "Refine edge…",
+        "Stroke…",
         "Select layer contents",
         "Save selection",
         "Quick mask",
@@ -2382,6 +2383,9 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         Wait::Tabs => {
             s.tabs.names = vec![Default::default(), Default::default()];
         }
+        Wait::Aligned => s.aligns += 1,
+        Wait::SelStroked => s.sel_strokes += 1,
+        Wait::ScreenPicked => s.screen_picks += 1,
         Wait::Navigator => {
             s.settings.navigator = true;
             let card = krayumi_ui::ui::Rect::new(0.0, 0.0, 1200.0, 800.0);

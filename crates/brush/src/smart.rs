@@ -28,6 +28,20 @@ impl Smart {
         self.tiles.iter().map(|(k, t)| (*k, DecodedTile(t.clone())))
     }
 
+    /// The same source placed `dx`, `dy` pixels further along.
+    pub(crate) fn translated(&self, dx: f32, dy: f32) -> Smart {
+        let mut m = self.m;
+        // (a translation after the placement: row 0 and 1 take dx, dy of row 2)
+        for c in 0..3 {
+            m[c] += dx * m[6 + c];
+            m[3 + c] += dy * m[6 + c];
+        }
+        Smart {
+            tiles: self.tiles.clone(),
+            m,
+        }
+    }
+
     /// Whether it's placed as it was made (not moved, scaled or turned).
     pub fn placed_as_made(&self) -> bool {
         self.m
@@ -74,7 +88,7 @@ fn h_mul(a: [f32; 9], b: [f32; 9]) -> [f32; 9] {
 }
 
 /// The box (inclusive) of the painted pixels in `tiles`.
-fn tiles_box(tiles: &TileMap) -> Option<(i64, i64, i64, i64)> {
+pub(crate) fn tiles_box(tiles: &TileMap) -> Option<(i64, i64, i64, i64)> {
     let ts = TILE_SIZE as i64;
     let mut b = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
     for (&(tx, ty), t) in tiles {

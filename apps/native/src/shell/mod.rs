@@ -6,6 +6,7 @@
 
 pub mod actions_ui;
 pub mod adjust_ui;
+pub mod align_ui;
 pub mod artboards_ui;
 pub mod brushes_ui;
 pub mod bug_ui;
@@ -51,6 +52,7 @@ pub mod shift_ui;
 pub mod shortcuts;
 pub mod spotlight;
 pub mod strips;
+pub mod stroke_ui;
 pub mod style_ui;
 pub mod tabs_ui;
 pub mod together_ui;

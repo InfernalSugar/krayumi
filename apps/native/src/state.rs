@@ -319,6 +319,13 @@ pub struct State {
     pub nav_grab: Option<(f32, f32)>,
     /// how many times the navigator moved the view (practice checks it)
     pub nav_moves: u32,
+    /// how many times layers were aligned or spread out, a selection stroked, a colour
+    /// picked from the screen (practice checks them)
+    pub aligns: u32,
+    pub sel_strokes: u32,
+    pub screen_picks: u32,
+    /// a colour being picked from the screen (the Colour tab's Pick from screen)
+    pub screen_pick: Option<crate::screen_pick::Picking>,
     /// View › New view: the canvas split in two, the other side's view (`views_ui`)
     pub split: Option<crate::shell::views_ui::Split>,
     /// the projects open in tabs (`tabs_ui`; the window's loop keeps the others)
@@ -598,6 +605,10 @@ impl State {
             artboards_ui: false,
             nav_grab: None,
             nav_moves: 0,
+            aligns: 0,
+            sel_strokes: 0,
+            screen_picks: 0,
+            screen_pick: None,
             split: None,
             tabs: Default::default(),
             board: Default::default(),

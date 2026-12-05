@@ -34,6 +34,10 @@ pub struct DialogsUi {
     pub fill: crate::shell::fill_ui::FillWin,
     /// the selection's edge refined
     pub refine: crate::shell::refine_ui::RefineWin,
+    /// the selection's edge stroked
+    pub stroke: crate::shell::stroke_ui::StrokeWin,
+    /// layers lined up or spread out
+    pub align: crate::shell::align_ui::AlignWin,
     /// a shape layer's shape
     pub shape: crate::shell::shape_ui::ShapeWin,
     /// a cut's or scene's window (`shell/scenes_ui.rs`)
@@ -209,6 +213,8 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     crate::shell::style_ui::window(f, win, s);
     crate::shell::fill_ui::window(f, win, s);
     crate::shell::refine_ui::window(f, win, s);
+    crate::shell::stroke_ui::window(f, win, s);
+    crate::shell::align_ui::window(f, win, s);
     crate::shell::shape_ui::window(f, win, s);
     crate::shell::help_ui::window(f, win, s);
     crate::shell::tour::list(f, win, s);

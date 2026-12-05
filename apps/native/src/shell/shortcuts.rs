@@ -99,6 +99,13 @@ pub const ACTIONS: &[Shortcut] = &[
     a("brush", "Brush", "Tools", "B", k("b")),
     a("eraser", "Eraser", "Tools", "E", k("e")),
     a("picker", "Eyedropper", "Tools", "I", k("i")),
+    a(
+        "pick-screen",
+        "Pick a colour from the screen",
+        "Tools",
+        "Shift+I",
+        shift("i"),
+    ),
     a("fill", "Fill", "Tools", "G", k("g")),
     a("lasso-fill", "Lasso fill", "Tools", "F", k("f")),
     a("smudge", "Smudge", "Tools", "S", k("s")),
