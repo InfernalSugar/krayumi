@@ -16,7 +16,7 @@ where = [
   "settings:Files",
 ]
 about = [
-  "Settings are yours, not the project's: they apply to every project. General has the theme, the size of everything, left-handed mode, tooltips, reduce motion and saving. Pen and canvas has pressure and tilt, how the pen feels, the touch screen and zoom. Brushes has the largest brush size and related options. Keyboard shortcuts lists every key. Files has versions and recovery. Drawing together has your name.",
+  "Settings are yours, not the project's: they apply to every project. General has the theme, the size of everything, left-handed mode, tooltips, reduce motion, high contrast and saving. Pen and canvas has pressure and tilt, how the pen feels, the touch screen and zoom. Brushes has the largest brush size and related options. Keyboard shortcuts lists every key. Files has versions and recovery. Drawing together has your name.",
 ]
 how = [
   "Open File › Settings…, or press Ctrl+,.",
@@ -190,4 +190,52 @@ keywords = [
   "keypad",
   "macro keys",
   "tablet buttons",
+]
+
+[[feature]]
+id = "settings.accessibility"
+title = "Accessibility"
+area = "settings"
+summary = "Use Krayumi with a screen reader, the keyboard alone, high contrast, larger sizes and less motion."
+where = [
+  "settings:General",
+]
+about = [
+  "Screen readers and other assistive technology can see every button, switch, slider, tab and field in Krayumi, with its name, what it is and its state: Orca on Linux, NVDA and Narrator on Windows. They can press buttons, flip switches and set sliders too. Icon-only buttons have names as well (Undo, Play or pause, Show layer 2…).",
+  "The keyboard reaches everything: Tab moves to the next control and Shift+Tab back, with a ring round the one you're on. Enter or Space presses it; the arrow keys step a slider or move along a row of tabs. Tab into a text field to type in it. A click with the mouse hides the ring until you press Tab again.",
+  "In Settings › General: Size makes the whole interface larger (up to 200%); High contrast makes quiet text and lines as strong as the rest and the cards pure white (or pure black in the dark theme); Reduce motion stops sliding and easing, and keeps Help's previews still until you play them.",
+]
+how = [
+  "Press Tab to start moving through the window with the keyboard. Enter or Space presses what the ring is on.",
+  "For a larger interface, open File › Settings… › General and pick a bigger Size.",
+  "For high contrast, turn on High contrast in the same section.",
+  "To stop movement, turn on Reduce motion.",
+  "With a screen reader running, Krayumi's window shows up in it like any other app's.",
+]
+uses = [
+  "Working without a mouse, or with a switch or voice control.",
+  "Low vision: larger sizes and stronger contrast.",
+  "Motion sensitivity: no sliding or easing.",
+]
+notes = [
+  "The canvas itself is a picture: a screen reader names it, but can't describe your drawing.",
+]
+tips = [
+  "Shift+Tab from the first control goes round to the last.",
+]
+practice = "Turn on high contrast and press Tab to move around the window."
+related = [
+  "settings",
+  "settings.shortcuts",
+]
+keywords = [
+  "accessibility",
+  "screen reader",
+  "keyboard",
+  "high contrast",
+  "contrast",
+  "larger text",
+  "reduce motion",
+  "orca",
+  "nvda",
 ]

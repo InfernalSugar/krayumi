@@ -4,6 +4,9 @@
 //! Each piece lives in its own file and has one job: draw itself in its region from the
 //! [`State`], change the state, and push [`crate::state::Action`]s.
 
+pub mod a11y_names;
+#[cfg(test)]
+mod a11y_tests;
 pub mod actions_ui;
 pub mod adjust_ui;
 pub mod align_ui;
@@ -103,6 +106,19 @@ fn edges(f: &mut Frame, r: &layout::Regions, s: &mut State) {
     }
     for (what, z) in zones {
         let res = f.interact(id(&format!("shell/edge/{what}")), z);
+        // (dragged with the pointer; the keyboard has Settings › Layout instead)
+        f.describe(
+            &format!("shell/edge/{what}"),
+            krayumi_ui::a11y::Role::Generic,
+            if what == 0 {
+                "Panel width"
+            } else {
+                "Timeline height"
+            },
+        );
+        if let Some(n) = f.node(id(&format!("shell/edge/{what}"))) {
+            n.focusable = false;
+        }
         let l = &mut s.settings.layout;
         if res.held && p.down {
             let (from, size) = *s.panel.edge.get_or_insert(if what == 0 {
@@ -162,6 +178,7 @@ fn edges(f: &mut Frame, r: &layout::Regions, s: &mut State) {
 /// One pass of the whole shell. Returns the quad index the canvas goes in front of, and the
 /// canvas's rectangle (logical pixels) inside its card.
 pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, Rect) {
+    s.keyboard_used |= f.keyboard_shown();
     let win = Rect::new(0.0, 0.0, width, height);
     s.canvas_ui.clear();
     if s.home.shown {
@@ -182,6 +199,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         bug_ui::window(f, win, s);
         files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
         update_ui::card(f, win, s);
+        a11y_names::apply(f);
         return (f.mark(), Rect::default());
     }
     // the workspace in use: its layout, tab and tools
@@ -283,6 +301,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     guide::build(f, win, s);
     spotlight::build(f, win, s);
     tour::build(f, win, s);
+    // the icon-only widgets' names, for assistive technology
+    a11y_names::apply(f);
     (mark, canvas)
 }
 
@@ -458,6 +478,7 @@ pub fn render_png(
     let mut ui = Ui::new(scale);
     let dark = dark_theme(&s.settings, None);
     krayumi_ui::theme::set_dark(dark);
+    krayumi_ui::theme::set_high_contrast(s.settings.high_contrast);
     ui.theme = krayumi_ui::theme::Theme::of(dark);
     ui.text.wait_for_fonts();
     let (w, h) = (width as f32, height as f32);
@@ -1173,6 +1194,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_default();
     // (frames drawn, for KRAYUMI_SHOT)
     let mut shots = 0u32;
+    // assistive technology (made before the window: on Windows it attaches as it opens)
+    let mut a11y = crate::a11y::A11y::new();
     let mut win = Window::open(
         &gpu,
         krayumi_window::Options {
@@ -1184,6 +1207,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     )?;
     // the close button asks (unsaved changes): the app closes when it's ready
     win.ask_before_closing();
+    a11y.set_waker(win.waker());
     // updates from the website (not a development build, not a check; KRAYUMI_UPDATES_URL
     // points it at another site)
     let mut updater = {
@@ -2125,6 +2149,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                         // eraser press pick the paper's white instead of erasing)
                         InputEvent::Focus(false) => {
                             has_focus = false;
+                            a11y.focused(false);
                             mapper.release();
                             (shift, alt, ctrl, space) = (false, false, false, false);
                             undo_hold = None;
@@ -2132,7 +2157,10 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
                                 (false, false, false);
                         }
-                        InputEvent::Focus(true) => has_focus = true,
+                        InputEvent::Focus(true) => {
+                            has_focus = true;
+                            a11y.focused(true);
+                        }
                         InputEvent::Paste(text) => {
                             // (one line: a code or a name)
                             let line = text.lines().map(str::trim).find(|l| !l.is_empty());
@@ -2278,8 +2306,15 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         }
         // Settings' accent and surround, over the theme
         let own = |c: &str| (!c.is_empty()).then(|| crate::settings::Onion::rgb(c, 0));
-        let recoloured =
+        let mut recoloured =
             krayumi_ui::theme::set_colours(own(&s.settings.accent), own(&s.settings.surround));
+        if ui.theme.high_contrast != s.settings.high_contrast {
+            krayumi_ui::theme::set_high_contrast(s.settings.high_contrast);
+            recoloured = true;
+        }
+        // reduce motion: nothing slides or eases
+        ui.reduce_motion = s.settings.reduce_motion;
+        ui.smooth_scroll = !s.settings.reduce_motion;
         if dark_theme(&s.settings, system) != dark || recoloured {
             dark = dark_theme(&s.settings, system);
             krayumi_ui::theme::set_dark(dark);
@@ -2293,6 +2328,12 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         }
         // (the modifier keys held, for clicks: Shift+click picks a range of frames…)
         ui.set_mods(krayumi_ui::ui::Held { shift, ctrl, alt });
+        // what assistive technology asked (press, focus, a slider's value); the names it
+        // reads are worked out only while it listens (they cost a little each pass)
+        ui.a11y_wanted = a11y.listening();
+        for (node, q) in a11y.requests() {
+            ui.request(node, q);
+        }
         let pass_from = krayumi_window::clock::now_ns();
         let first = ui.pass(&mut r, w, h, |f| {
             (mark, canvas_rect) = build(f, &mut s, w, h);
@@ -2457,6 +2498,17 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             changed = again.or(changed);
             // (the actions this pass asked for wait for the next frame)
             dirty |= !s.actions.is_empty();
+        }
+        // the interface as it now is, to assistive technology (only while it listens)
+        let fresh = a11y.take_fresh();
+        if (changed.is_some() || fresh) && a11y.listening() {
+            let title = if s.project.name.is_empty() {
+                "Krayumi".to_string()
+            } else {
+                format!("{} — Krayumi", s.project.name)
+            };
+            a11y.resized(lw as f64, lh as f64);
+            a11y.update(&ui, &title, k);
         }
         let (cw, ch) = (s.view.doc_w, s.view.doc_h);
         // the document, made once the card's size is known (the view fits it there)

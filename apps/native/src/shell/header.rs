@@ -430,6 +430,14 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             crate::shell::workspaces::switch(s, wid);
         }
         let current = s.settings.workspace == *wid;
+        f.describe(
+            &format!("header/tab/{i}"),
+            krayumi_ui::a11y::Role::Tab,
+            &format!("{name} workspace"),
+        );
+        if let Some(n) = f.node(id(&format!("header/tab/{i}"))) {
+            n.selected = Some(current);
+        }
         let (bg, fg) = if current {
             (t.ink, t.on_ink)
         } else if res.held {
@@ -626,6 +634,9 @@ fn icon_button(
 ) -> bool {
     let t = f.theme();
     let res = f.interact(id(name), rect);
+    if !enabled && let Some(n) = f.node(id(name)) {
+        n.disabled = true;
+    }
     let bg = match (enabled, res.held, res.hovered) {
         (true, true, _) => pressed(),
         (true, false, true) => tablist(),

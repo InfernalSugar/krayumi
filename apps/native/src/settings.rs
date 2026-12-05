@@ -221,6 +221,8 @@ pub struct Settings {
     pub tooltips: bool,
     /// Help's previews show a still picture (with ▶ to play one) instead of looping
     pub reduce_motion: bool,
+    /// high contrast: quiet text, lines and wells drawn strong, pure white (or black) cards
+    pub high_contrast: bool,
     /// the tours done (their ids), and whether the first one's been offered
     pub tours_done: Vec<String>,
     pub tour_offered: bool,
@@ -411,6 +413,7 @@ impl Default for Settings {
             left_handed: false,
             tooltips: true,
             reduce_motion: false,
+            high_contrast: false,
             tours_done: Vec::new(),
             tour_offered: false,
             practice_done: Vec::new(),

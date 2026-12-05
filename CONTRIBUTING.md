@@ -13,5 +13,11 @@
      line.
   The coverage tests in `apps/native/src/shell/help.rs` fail when something the app
   offers has no entry. Plan: `docs/planning/HELP_AND_TOURS.md`.
+- **Every widget says what it is** (S14-T16): the toolkit gives buttons, switches,
+  sliders, tabs and fields a role and a name from their own text; anything clicked that
+  shows no words (an icon, a swatch, a drag area) needs a name: `Frame::describe` where
+  it's drawn, or a line in `apps/native/src/shell/a11y_names.rs`. `shell::a11y_tests`
+  (no GPU, so it runs on CI) fails on any widget left unnamed. Check with the keyboard:
+  Tab reaches it and Enter or Space presses it.
 - Commit messages and PRs: no tool or assistant attribution (the commit-msg hook and the
   generic-patching check refuse it).

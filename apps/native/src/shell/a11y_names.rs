@@ -1,0 +1,117 @@
+//! Names for the interface's icon-only widgets (they show no words, so assistive technology
+//! would have nothing to say for them): applied at the end of each pass to those still
+//! unnamed. `a11y_tests` fails on any widget left without a name.
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use krayumi_ui::a11y::Role;
+use krayumi_ui::ui::{Frame, Id, id};
+
+/// (widget, role, name). `{n}` in a widget is a number 0–199; in the name it's that plus 1.
+const NAMES: &[(&str, Role, &str)] = &[
+    ("bug/button", Role::Button, "Report a bug"),
+    ("header/undo", Role::Button, "Undo"),
+    ("header/redo", Role::Button, "Redo"),
+    ("header/mark", Role::Button, "Start page"),
+    ("canvas/pill", Role::Button, "Brush settings"),
+    ("panel/steady", Role::Slider, "Steady lines"),
+    ("panel/size", Role::Slider, "Brush size"),
+    ("panel/opacity", Role::Slider, "Brush opacity"),
+    (
+        "panel/field",
+        Role::Slider,
+        "Colour field: saturation and brightness",
+    ),
+    ("panel/hose-new", Role::Button, "New image hose"),
+    ("panel/hose/Leaves", Role::ListItem, "Image hose: Leaves"),
+    ("panel/hose/Grass", Role::ListItem, "Image hose: Grass"),
+    (
+        "panel/hose/Sparkles",
+        Role::ListItem,
+        "Image hose: Sparkles",
+    ),
+    ("panel/palette-menu-button", Role::Button, "Palette menu"),
+    ("panel/harmony/{n}", Role::ListItem, "Harmony colour {n}"),
+    ("strips/onion", Role::Switch, "Onion skin"),
+    ("strips/eye/{n}", Role::Switch, "Show layer {n}"),
+    ("strips/previous-drawing", Role::Button, "Previous drawing"),
+    ("strips/next-drawing", Role::Button, "Next drawing"),
+    ("strips/previous-frame", Role::Button, "Previous frame"),
+    ("strips/next-frame", Role::Button, "Next frame"),
+    ("strips/previous-note", Role::Button, "Previous note"),
+    ("strips/next-note", Role::Button, "Next note"),
+    ("strips/play", Role::Button, "Play or pause"),
+    ("strips/play-options", Role::Button, "Playback options"),
+    ("strips/zoom-in", Role::Button, "Timeline zoom in"),
+    ("strips/zoom-out", Role::Button, "Timeline zoom out"),
+    ("strips/zoom", Role::Slider, "Timeline zoom"),
+    ("strips/tray/New", Role::Button, "New"),
+    ("strips/tray/Frames", Role::Button, "Frames"),
+    ("strips/new-layer", Role::Button, "New layer"),
+    ("strips/loop-in", Role::Button, "Loop start"),
+    ("strips/loop-out", Role::Button, "Loop end"),
+    ("strips/camera", Role::Button, "Camera"),
+    ("strips/sound/{n}", Role::ListItem, "Sound {n}"),
+    ("strips/sound-mute/{n}", Role::Switch, "Mute sound {n}"),
+    ("strips/sound-remove/{n}", Role::Button, "Remove sound {n}"),
+    (
+        "strips/sound-lipsync/{n}",
+        Role::Button,
+        "Lip-sync sound {n}",
+    ),
+    (
+        "settings/ring/{n}/up",
+        Role::Button,
+        "Quick ring slot {n}: move up",
+    ),
+    (
+        "settings/ring/{n}/down",
+        Role::Button,
+        "Quick ring slot {n}: move down",
+    ),
+    (
+        "settings/ring/{n}/out",
+        Role::Button,
+        "Quick ring slot {n}: remove",
+    ),
+    ("creator/colour/{n}", Role::ListItem, "Colour {n}"),
+    ("navigator/zoom", Role::Slider, "Navigator zoom"),
+    (
+        "navigator/picture",
+        Role::Slider,
+        "Navigator: drag to move the view",
+    ),
+    ("navigator/in", Role::Button, "Zoom in"),
+    ("navigator/out", Role::Button, "Zoom out"),
+    ("navigator/close", Role::Button, "Close the navigator"),
+    ("mixer/size", Role::Slider, "Mixer brush size"),
+    ("mixer/pad", Role::Canvas, "Mixer pad"),
+    ("mixer/close", Role::Button, "Close the mixer"),
+];
+
+fn table() -> &'static HashMap<Id, (Role, String)> {
+    static T: OnceLock<HashMap<Id, (Role, String)>> = OnceLock::new();
+    T.get_or_init(|| {
+        let mut m = HashMap::new();
+        for &(w, role, name) in NAMES {
+            if w.contains("{n}") {
+                for n in 0..200 {
+                    m.insert(
+                        id(&w.replace("{n}", &n.to_string())),
+                        (role, name.replace("{n}", &(n + 1).to_string())),
+                    );
+                }
+            } else {
+                m.insert(id(w), (role, name.to_string()));
+            }
+        }
+        m
+    })
+}
+
+/// Names the pass's unnamed icon widgets.
+pub fn apply(f: &mut Frame) {
+    let t = table();
+    f.name_nodes(|i| t.get(&i).cloned());
+}

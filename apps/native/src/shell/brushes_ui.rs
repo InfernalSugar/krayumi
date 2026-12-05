@@ -443,6 +443,14 @@ fn grid_of(f: &mut Frame, area: Rect, s: &mut State) {
             let fav = br::is_favourite(s, bid);
             let star = Rect::new(pr.right() - 20.0, pr.y + 2.0, 18.0, 18.0);
             let sres = f.interact(id(&format!("panel/brush-star/{bid}")), star);
+            f.describe(
+                &format!("panel/brush-star/{bid}"),
+                krayumi_ui::a11y::Role::Switch,
+                &format!("Favourite: {}", br::name(bid)),
+            );
+            if let Some(n) = f.node(id(&format!("panel/brush-star/{bid}"))) {
+                n.toggled = Some(fav);
+            }
             if fav || res.hovered || sres.hovered {
                 let c = if fav { t.coral } else { alpha(t.ink, 0.45) };
                 f.icon_stroked(STAR, star.x + 2.0, star.y + 2.0, 14.0, c, 2.0);

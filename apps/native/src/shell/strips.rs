@@ -3311,6 +3311,11 @@ fn review_player(f: &mut Frame, r: Rect, s: &mut State) {
     let track = Rect::new(x0, top, x1 - x0, 28.0);
     hit(s, "strips/scrub", track);
     let res = act(f, id("strips/scrub"), track);
+    f.describe("strips/scrub", krayumi_ui::a11y::Role::Slider, "Frame");
+    if let Some(n) = f.node(id("strips/scrub")) {
+        n.range = Some([s.frame as f32 + 1.0, 1.0, frames as f32]);
+        n.focusable = false;
+    }
     if res.held {
         let u = ((f.pointer().x - x0) / (x1 - x0)).clamp(0.0, 1.0);
         let fr = ((u * frames as f32).round() as u32).saturating_sub(1);

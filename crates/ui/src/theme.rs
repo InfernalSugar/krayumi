@@ -53,6 +53,10 @@ pub struct Theme {
     pub desk: [f32; 4],
     /// a picked note
     pub note: [f32; 4],
+    /// the keyboard's focus ring
+    pub focus: [f32; 4],
+    /// high contrast: quiet text and lines drawn strong
+    pub high_contrast: bool,
     pub card_radius: f32,
     pub control_radius: f32,
     pub control_height: f32,
@@ -76,6 +80,8 @@ impl Default for Theme {
             lilac: hex(0xD9D2FF),
             desk: hex(0xECE9E2),
             note: hex(0xFFF4D1),
+            focus: hex(0x1A56DB),
+            high_contrast: false,
             paper: hex(0xF6F4EF),
             ink: hex(0x16161A),
             card: hex(0xFFFFFF),
@@ -122,6 +128,7 @@ impl Theme {
             desk: hex(0x17171B),
             note: hex(0x3A3420),
             dark: hex(0x0E0E11),
+            focus: hex(0x8AB4F8),
             ..Theme::default()
         }
     }
@@ -140,8 +147,52 @@ impl Theme {
         if let Some(c) = rgb_of(DESK.load(std::sync::atomic::Ordering::Relaxed)) {
             t.desk = c;
         }
+        if CONTRAST.load(std::sync::atomic::Ordering::Relaxed) {
+            t = t.contrasted();
+        }
         t
     }
+
+    /// High contrast: the paper and cards pure white (or black), quiet text as strong as
+    /// the ink, lines and wells darker (or lighter), the ring thicker in colour.
+    pub fn contrasted(mut self) -> Theme {
+        self.high_contrast = true;
+        if self.dark_mode {
+            self.paper = hex(0x000000);
+            self.card = hex(0x000000);
+            self.ink = hex(0xFFFFFF);
+            self.line = hex(0x8A8A94);
+            self.tablist = hex(0x26262C);
+            self.pressed = hex(0x4A4A55);
+            self.subtle = hex(0xE6E6EA);
+            self.label = hex(0xFFFFFF);
+            self.muted = hex(0xE6E6EA);
+            self.disabled = hex(0x9A9AA2);
+            self.desk = hex(0x0A0A0C);
+            self.focus = hex(0xFFD400);
+        } else {
+            self.paper = hex(0xFFFFFF);
+            self.card = hex(0xFFFFFF);
+            self.ink = hex(0x000000);
+            self.line = hex(0x6A6A72);
+            self.tablist = hex(0xDEDCD6);
+            self.pressed = hex(0xC4C1B8);
+            self.subtle = hex(0x1E1E22);
+            self.label = hex(0x000000);
+            self.muted = hex(0x2E2E33);
+            self.disabled = hex(0x6A6A72);
+            self.desk = hex(0xD8D6CF);
+            self.focus = hex(0x0038C8);
+        }
+        self
+    }
+}
+
+static CONTRAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The interface in high contrast from now on (or not).
+pub fn set_high_contrast(on: bool) {
+    CONTRAST.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
 static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

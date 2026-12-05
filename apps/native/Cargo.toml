@@ -50,17 +50,25 @@ blake3 = "1"
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
 minisign-verify = "0.2"
 unicode-normalization = "0.1.25"
+# screen readers and other assistive technology: the interface's accessibility tree
+accesskit = "0.25"
 # the help catalogue (help/*.toml, built in)
 toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
 # 3D painting: USD / USDZ models (pure Rust)
 openusd = { version = "0.9", default-features = false }
 
 # the desktop portal (the system file dialog, the light or dark look), over D-Bus
+[target.'cfg(target_os = "linux")'.dependencies]
+# assistive technology on Linux (AT-SPI over D-Bus; its own thread, no runtime of ours)
+accesskit_unix = "0.24"
+
 [target.'cfg(not(windows))'.dependencies]
 zbus = "5"
 
 # Windows: the Open and Save dialogs, the light or dark setting, threads' priorities
 [target.'cfg(windows)'.dependencies]
+# assistive technology on Windows (UI Automation)
+accesskit_windows = "0.35"
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_System_Registry",

@@ -619,7 +619,7 @@ impl Renderer2d {
 
     /// Put pixels (premultiplied RGBA8, rows packed) into the atlas at (x, y); they go up
     /// with the next draw.
-    pub fn atlas_put(&mut self, x: u32, y: u32, w: u32, h: u32, rgba: &[u8]) {
+    pub fn atlas_put_now(&mut self, x: u32, y: u32, w: u32, h: u32, rgba: &[u8]) {
         assert!(x + w <= ATLAS_SIZE && y + h <= ATLAS_SIZE && rgba.len() == (w * h * 4) as usize);
         for row in 0..h {
             let dst = ((y + row) * ATLAS_SIZE + x) as usize * 4;

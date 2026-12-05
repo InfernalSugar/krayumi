@@ -316,6 +316,9 @@ pub struct State {
     pub paint3d: crate::shell::engine::paint3d::Paint3d,
     /// the pose mannequin (`engine::mannequin`): its card, guide layers, gesture practice
     pub mannequin: crate::shell::engine::mannequin::Mannequin,
+    /// the keyboard's been used to move round the window (Tab) since the app opened (practice
+    /// checks it)
+    pub keyboard_used: bool,
     /// artboards (`engine::artboards`), and their card open
     pub artboards: Vec<crate::shell::engine::artboards::Artboard>,
     pub artboards_ui: bool,
@@ -632,6 +635,7 @@ impl State {
             artboards: Vec::new(),
             paint3d: Default::default(),
             mannequin: Default::default(),
+            keyboard_used: false,
             help: Default::default(),
             spotlight: None,
             guide: Default::default(),

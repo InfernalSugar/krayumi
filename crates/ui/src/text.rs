@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use cosmic_text::{
     Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent, Weight,
 };
-use krayumi_gpu::{ATLAS_SIZE, Quad, Renderer2d};
+use krayumi_gpu::{ATLAS_SIZE, Atlas, Quad};
 
 const INTER: &[u8] = include_bytes!("../fonts/Inter.ttf");
 const BRICOLAGE: &[u8] = include_bytes!("../fonts/BricolageGrotesque.ttf");
@@ -67,6 +67,8 @@ pub struct Laid {
     pub quads: Vec<Quad>,
     pub width: f32,
     pub height: f32,
+    /// the text laid out (for the accessibility tree: what's drawn where)
+    pub text: String,
 }
 
 impl Laid {
@@ -235,7 +237,7 @@ impl Text {
     /// paragraph). New glyphs go into the renderer's atlas.
     pub fn lay_out(
         &mut self,
-        r: &mut Renderer2d,
+        r: &mut dyn Atlas,
         text: &str,
         style: &Style,
         max_width: Option<f32>,
@@ -268,7 +270,7 @@ impl Text {
 
     fn shape(
         &mut self,
-        r: &mut Renderer2d,
+        r: &mut dyn Atlas,
         text: &str,
         style: &Style,
         max_width: Option<f32>,
@@ -325,7 +327,7 @@ impl Text {
     /// Put a picture (premultiplied RGBA8, `w` × `h`) into the atlas; its texture
     /// coordinates. (The atlas starts over when the system's fonts join: pictures put
     /// before then are put again.)
-    pub fn place(&mut self, r: &mut Renderer2d, w: u32, h: u32, rgba: &[u8]) -> Option<[f32; 4]> {
+    pub fn place(&mut self, r: &mut dyn Atlas, w: u32, h: u32, rgba: &[u8]) -> Option<[f32; 4]> {
         let Some((x, y)) = self.shelves.place(w, h) else {
             self.full = true;
             return None;
@@ -341,7 +343,7 @@ impl Text {
     }
 
     /// A glyph's place in the atlas, drawing it there the first time.
-    fn glyph(&mut self, r: &mut Renderer2d, key: CacheKey) -> Option<Slot> {
+    fn glyph(&mut self, r: &mut dyn Atlas, key: CacheKey) -> Option<Slot> {
         if let Some(s) = self.glyphs.get(&key) {
             return *s;
         }

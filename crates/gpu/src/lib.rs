@@ -60,6 +60,27 @@ pub use dabs::{DAB_WORDS, NO_PICTURE, SMUDGE_WORDS};
 #[cfg(target_os = "linux")]
 pub use dmabuf::{DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888, DmabufImage};
 pub use draw2d::{ATLAS_SIZE, Quad, Renderer2d, set_cycle};
+
+/// Where the interface's pictures and glyphs go: the renderer's atlas, or nowhere (an
+/// interface built with no GPU, for checks of what it shows: its accessibility tree).
+pub trait Atlas {
+    /// Pixels (premultiplied RGBA8, rows packed) into the atlas at (x, y).
+    fn atlas_put(&mut self, x: u32, y: u32, w: u32, h: u32, rgba: &[u8]);
+}
+
+impl Atlas for Renderer2d {
+    fn atlas_put(&mut self, x: u32, y: u32, w: u32, h: u32, rgba: &[u8]) {
+        self.atlas_put_now(x, y, w, h, rgba);
+    }
+}
+
+/// An atlas that keeps nothing: the interface built without a GPU.
+#[derive(Debug, Default)]
+pub struct NoAtlas;
+
+impl Atlas for NoAtlas {
+    fn atlas_put(&mut self, _: u32, _: u32, _: u32, _: u32, _: &[u8]) {}
+}
 pub use layers::{
     Compositor, GpuAdjust, GpuLayer, MAX_LAYERS as MAX_GPU_LAYERS, OnionLayer, TILE_BYTES, TilePx,
     TilesBack, tile_hash,

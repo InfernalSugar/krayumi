@@ -109,6 +109,18 @@ pub struct Output {
 /// A monitor to go full screen on (Windows: always the one the window is on).
 pub struct Monitor;
 
+/// Called with the next window's handle just before it first shows (assistive technology's
+/// adapter attaches there: it must before the window is visible).
+static BEFORE_SHOW: std::sync::Mutex<Option<Box<dyn FnOnce(isize) + Send>>> =
+    std::sync::Mutex::new(None);
+
+/// `f` runs with the next window's handle (HWND) just before it shows.
+pub fn before_show(f: Box<dyn FnOnce(isize) + Send>) {
+    if let Ok(mut g) = BEFORE_SHOW.lock() {
+        *g = Some(f);
+    }
+}
+
 /// How a window opens.
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -303,6 +315,9 @@ impl Window {
                 SWP_NOMOVE | SWP_NOZORDER,
             );
             DragAcceptFiles(hwnd, 1);
+            if let Some(f) = BEFORE_SHOW.lock().ok().and_then(|mut g| g.take()) {
+                f(hwnd as isize);
+            }
             ShowWindow(
                 hwnd,
                 if opts.maximized {
