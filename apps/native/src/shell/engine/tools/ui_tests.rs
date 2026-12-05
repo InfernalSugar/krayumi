@@ -2473,6 +2473,7 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
             s.tooling.history_done += 1;
         }
         Wait::Mixed => s.mixer.picks += 1,
+        Wait::PastChanged => s.tooling.past_changes += 1,
         Wait::InputDevices => {
             s.dialogs.settings.open = true;
             s.dialogs.settings.section = 6;

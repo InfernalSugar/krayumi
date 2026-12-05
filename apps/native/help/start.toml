@@ -84,7 +84,7 @@ keywords = [
 id = "start.history"
 title = "History"
 area = "start"
-summary = "The History tab lists every step you've made, newest at the bottom. Click any step to go back to just after it."
+summary = "The History tab lists every step you've made, newest at the bottom. Click any step to go back to just after it. Its Strokes side lets you change any old stroke."
 where = [
   "panel:History",
 ]
@@ -109,10 +109,59 @@ tips = []
 practice = "Paint three strokes, then use History to go back to after the first."
 related = [
   "start.undo",
+  "start.change-the-past",
 ]
 keywords = [
   "steps",
   "undo list",
+]
+
+[[feature]]
+id = "start.change-the-past"
+title = "Change an old stroke"
+area = "start"
+summary = "History › Strokes lists every stroke on the layer. Pick one, even from an hour ago, and change its colour, size, opacity, pressure or brush, or delete it, without undoing anything you did after it."
+where = [
+  "panel:History",
+]
+demo = "change-the-past"
+about = [
+  "In most apps, changing a stroke you drew a while ago means undoing everything since. Here every stroke is kept with its points and brush, so the layer can be drawn again with one stroke changed and every later stroke exactly as you drew it.",
+  "The Strokes side of the History tab lists the active layer's strokes, newest at the top, each with a small picture, its brush, size and opacity. Click one to pick it: the canvas marks it, and its card opens. A stroke picked on the canvas with Select line (Shift+V) opens the same card.",
+  "Each change is one undo step; dragging a slider is one step too. Pressure makes the whole stroke lighter or firmer, always from the pressure it was drawn with, so you can go back to As drawn.",
+  "When other paint goes over strokes (a fill, a filter, a transform, liquify…), those strokes become plain pixels: they can't be drawn again exactly any more. The tab says how many. The rest stay editable, and undoing that paint makes them editable again.",
+]
+how = [
+  "Open the History tab in the panel and click Strokes at its top.",
+  "Click the stroke you want to change: the newest is at the top.",
+  "Drag Size, Opacity or Pressure in its card.",
+  "To change its colour or brush, pick the colour or brush you want to paint with, then click Colour or Brush in the card.",
+  "Click Delete to take it out; everything drawn after it stays.",
+]
+uses = [
+  "Recolouring a line from early in a drawing without redrawing what's on top of it.",
+  "Thinning or thickening one line of an inked drawing.",
+  "Taking out a stray stroke that's under later work.",
+]
+notes = [
+  "Strokes are kept editable as set in Settings › Editable strokes per layer (200 by default). With it off, strokes are plain pixels and can't be changed later.",
+  "Strokes painted over by a fill, filter or transform become plain pixels.",
+  "Washes, stamps and strokes in a blend mode are always plain pixels.",
+]
+tips = [
+  "Keep line art on its own layer and fill colours on another: fills on the colour layer never make your lines plain pixels.",
+]
+practice = "Draw three crossing strokes, then make the first one red from History › Strokes."
+related = [
+  "start.history",
+  "start.undo",
+]
+keywords = [
+  "edit stroke",
+  "old stroke",
+  "recolour",
+  "change the past",
+  "stroke list",
 ]
 
 [[feature]]

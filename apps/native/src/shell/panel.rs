@@ -4455,6 +4455,75 @@ mod tests {
         assert_eq!(content(&s), Content::History);
     }
 
+    /// History › Strokes lists strokes with their pictures; a row picks one and its card's
+    /// buttons ask the engine for the change.
+    #[test]
+    fn the_strokes_tab_lists_strokes_and_its_card_asks_for_changes() {
+        use crate::shell::engine::past::{PastRow, PastView};
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        h.s.panel_tab[Workspace::Draw.index()] = 3;
+        h.s.tooling.history_tab = 1;
+        let wave = |k: f32| {
+            (0..24)
+                .map(|i| {
+                    let x = i as f32 / 23.0;
+                    (x, 0.5 + 0.35 * (x * k).sin())
+                })
+                .collect::<Vec<_>>()
+        };
+        let rows: Vec<PastRow> = (0..9)
+            .map(|i| PastRow {
+                id: format!("s{i}"),
+                brush: ["Inking pen", "Soft pencil", "Marker"][i % 3].into(),
+                erase: i == 4,
+                colour: [
+                    [0.1, 0.1, 0.12, 1.0],
+                    [0.91, 0.29, 0.18, 1.0],
+                    [0.2, 0.45, 0.9, 1.0],
+                ][i % 3],
+                size: 1.0 + i as f32 * 0.3,
+                px: 4.0 + i as f32 * 4.0,
+                opacity: 1.0 - i as f32 * 0.05,
+                path: wave(2.0 + i as f32),
+            })
+            .collect();
+        h.s.tooling.past = PastView {
+            layer: 1,
+            why_not: None,
+            rows: std::sync::Arc::new(rows),
+            baked: 2,
+            picked: Some("s7".into()),
+            pressure: 1.0,
+        };
+        for _ in 0..3 {
+            h.pass();
+        }
+        h.save("history-strokes");
+        h.s.actions.clear();
+        h.click("panel/history/stroke/6");
+        assert!(
+            h.s.actions
+                .iter()
+                .any(|a| matches!(a, Action::Other(n) if n == "Past: pick s6")),
+            "{:?}",
+            h.s.actions
+        );
+        h.s.actions.clear();
+        h.click("panel/history/past/delete");
+        assert!(
+            h.s.actions
+                .iter()
+                .any(|a| matches!(a, Action::Other(n) if n == "Past: delete"))
+        );
+        h.s.actions.clear();
+        let r = h.at("panel/history/tabs");
+        h.click_at(r.x + 30.0, r.y + r.h / 2.0);
+        h.pass();
+        assert_eq!(h.s.tooling.history_tab, 0);
+    }
+
     #[test]
     fn a_tab_dragged_along_the_bar_stays_where_it_is_let_go() {
         let Some(mut h) = harness(Workspace::Draw) else {
