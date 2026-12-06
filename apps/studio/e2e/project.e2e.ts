@@ -3992,7 +3992,7 @@ test('a smudging brush’s stroke moved and moved back: the pixels are as they w
 	await expect.poll(pixels).toBe(before);
 });
 
-test('editable strokes: a fill bakes them, the limit in Preferences, saved and opened again', async ({
+test('editable strokes: a fill goes under them, the limit in Preferences, saved and opened again', async ({
 	page
 }) => {
 	await stubTauri(page);
@@ -4049,7 +4049,7 @@ test('editable strokes: a fill bakes them, the limit in Preferences, saved and o
 	await page.keyboard.press('Control+z');
 	await expect.poll(() => inkIn(page, 0.2, 0.45, 0.8, 0.55)).toBeGreaterThan(100);
 
-	// a fill over the strokes: they become plain pixels (undo: editable again)
+	// a fill between the strokes goes under them: they stay editable (and after undo too)
 	await page.keyboard.press('g');
 	await k.fresh();
 	await page.mouse.click(...k.at(0.5, 0.65));
@@ -4057,7 +4057,8 @@ test('editable strokes: a fill bakes them, the limit in Preferences, saved and o
 	await page.keyboard.press('Shift+V');
 	await k.fresh();
 	await page.mouse.click(...k.at(0.3, 0.8));
-	await expect(sel).toHaveCount(0);
+	await expect(sel).toHaveAttribute('data-count', '1');
+	await page.keyboard.press('Escape');
 	await page.keyboard.press('Control+z');
 	await page.waitForTimeout(200);
 	await page.mouse.click(...k.at(0.3, 0.8));

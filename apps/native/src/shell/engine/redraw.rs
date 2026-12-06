@@ -6,7 +6,7 @@
 //! pixels stretched, the editable strokes scaled with their brush sizes, cameras, guides and
 //! texts moved: [`super::canvas_size`]), then every drawing whose strokes are all kept is
 //! drawn again from them at the new size, over its base (what was under the strokes,
-//! stretched). Drawings whose strokes became plain pixels (a fill, a filter, a transform
+//! stretched; a fill went in there too, under the strokes). Drawings whose strokes became plain pixels (a filter, a transform
 //! landed on them), imported pictures and drawings with no strokes kept stay stretched: the
 //! window says which layers those are. One undo step.
 
@@ -203,7 +203,7 @@ pub fn survey(e: &mut Engine, s: &State) -> Vec<(String, Fate)> {
 /// Why none of these drawings can be drawn again.
 fn why_not(e: &Engine, ds: &[u32]) -> &'static str {
     if ds.iter().any(|d| e.lines.tainted.contains(d)) {
-        "a fill, filter or transform made its strokes plain pixels"
+        "a filter or transform made its strokes plain pixels"
     } else {
         "no strokes kept (imported, or painted before strokes were kept)"
     }
@@ -489,5 +489,75 @@ mod tests {
             soft(&after),
             soft(&before)
         );
+    }
+
+    #[test]
+    fn a_fill_inside_lines_keeps_them_redrawable() {
+        let (mut e, mut s) = sheet(200, 160);
+        s.set_brush_px(4.0);
+        // a ring
+        let n = 60;
+        for i in 0..=n {
+            let a = std::f32::consts::TAU * i as f32 / n as f32;
+            let phase = match i {
+                0 => Phase::Down,
+                _ if i == n => Phase::Up,
+                _ => Phase::Move,
+            };
+            e.pointer(
+                &mut s,
+                phase,
+                Sample {
+                    x: 100.0 + 50.0 * a.cos(),
+                    y: 80.0 + 50.0 * a.sin(),
+                    pressure: 0.8,
+                    tilt: (0.0, 0.0),
+                    ms: i * 8,
+                },
+            );
+        }
+        e.tick(&mut s, Instant::now());
+        e.painter.flush();
+        let layer = e.painter.active_layer();
+        let d = e.painter.layer_drawing(layer);
+        assert!(redrawable(&mut e, layer, d), "strokes kept");
+        // filled inside
+        assert!(
+            e.painter
+                .fill(100, 80, [40, 160, 220], 1.0, 0.1, false, 0, 0)
+        );
+        e.tick(&mut s, Instant::now());
+        e.painter.flush();
+        assert!(
+            !e.lines.tainted.contains(&d),
+            "the fill didn't make the ring plain pixels"
+        );
+        assert!(redrawable(&mut e, layer, d), "still redrawable");
+        assert_eq!(lines_tool::strokes_of_drawing(&mut e, d).len(), 1);
+        let px = |e: &Engine, x: u32, y: u32| {
+            let w = e.painter.width();
+            let v = e
+                .painter
+                .drawing_rgba(e.painter.layer_drawing(e.painter.active_layer()));
+            let i = ((y * w + x) * 4) as usize;
+            [v[i], v[i + 1], v[i + 2], v[i + 3]]
+        };
+        assert_eq!(px(&e, 100, 80)[3], 255, "filled");
+        // redrawn ×2: the fill (in the base, stretched) inside, the ring drawn again on it
+        apply(&mut e, &mut s, 2).unwrap();
+        e.painter.flush();
+        let inside = px(&e, 200, 160);
+        assert!(inside[3] == 255 && inside[2] > 180, "the fill, {inside:?}");
+        let ring = px(&e, 200 + 100, 160);
+        assert!(ring[3] > 200 && ring[2] < 120, "the ring on top, {ring:?}");
+        // one undo of the redraw, one of the fill: as it was
+        e.apply(&mut s, &Action::Undo);
+        e.tick(&mut s, Instant::now());
+        e.apply(&mut s, &Action::Undo);
+        e.tick(&mut s, Instant::now());
+        e.painter.flush();
+        assert_eq!(px(&e, 100, 80)[3], 0, "the fill undone");
+        let d = e.painter.layer_drawing(layer);
+        assert!(redrawable(&mut e, layer, d));
     }
 }

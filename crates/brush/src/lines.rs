@@ -203,6 +203,9 @@ pub(crate) type Base = HashMap<TileKey, BaseTile>;
 /// Base entries as they were before an edit (`None`: not there).
 pub(crate) type BaseSnap = HashMap<TileKey, Option<BaseTile>>;
 
+/// An edit's tiles as they were before it, by layer.
+type Befores = HashMap<(u32, TileKey), Option<Box<TilePixels>>>;
+
 /// A base moved like the canvas: its pixels by `redo`, its tiles by `keys` (the tiles a
 /// tile's area lands on), so clear entries move too.
 pub(crate) fn transform_base(
@@ -1619,6 +1622,28 @@ impl Painter {
         }
         let mut found = Vec::new();
         walk(e, &mut found);
+        // a fill: what it painted goes into the base, under the strokes (they stay editable)
+        let fold: Option<Befores> = self.fold_into_base.then(|| {
+            fn befores(e: &Edit, out: &mut Befores) {
+                match e {
+                    Edit::Tiles {
+                        layer,
+                        snap,
+                        mask: false,
+                        ..
+                    } => {
+                        for (k, t) in snap {
+                            out.insert((*layer, *k), t.clone());
+                        }
+                    }
+                    Edit::Batch(list) => list.iter().for_each(|e| befores(e, out)),
+                    _ => {}
+                }
+            }
+            let mut m = HashMap::new();
+            befores(e, &mut m);
+            m
+        });
         let mut undo = Vec::new();
         for (layer, drawing, keys) in found {
             let d = if drawing != 0 {
@@ -1631,6 +1656,39 @@ impl Painter {
             };
             let hit: Vec<TileKey> = keys.into_iter().filter(|k| base.contains_key(k)).collect();
             if hit.is_empty() {
+                continue;
+            }
+            if let Some(before) = &fold {
+                // each pixel the fill changed: as it is now, in the base; the rest of the
+                // base as it was
+                let mut snap = BaseSnap::new();
+                for k in &hit {
+                    let now = self
+                        .layers
+                        .iter()
+                        .find(|l| l.id == layer)
+                        .and_then(|l| l.surface.tiles.get(k).cloned());
+                    let was = before.get(&(layer, *k)).cloned().flatten();
+                    let mut t = base
+                        .get(k)
+                        .and_then(BaseTile::pixels)
+                        .unwrap_or_else(empty_tile);
+                    for y in 0..TILE_SIZE {
+                        for x in 0..TILE_SIZE {
+                            let a = was.as_ref().map_or([0; 4], |w| w[y][x]);
+                            let b = now.as_ref().map_or([0; 4], |n| n[y][x]);
+                            if a != b {
+                                t[y][x] = b;
+                            }
+                        }
+                    }
+                    snap.insert(*k, Some(BaseTile::of(Some(&t))));
+                }
+                let old = self.base_swap(d, snap);
+                undo.push(Edit::Base {
+                    drawing: d,
+                    snap: old,
+                });
                 continue;
             }
             let snap = hit.iter().map(|k| (*k, None)).collect();

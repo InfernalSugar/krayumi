@@ -5,7 +5,7 @@
 //! later stroke stays exactly as it was drawn (the line layers' redraw: `lines_tool::edit`).
 //! Each change is one undo step; a slider dragged is one step too.
 //!
-//! Strokes that other paint landed on (a fill, a filter, a transform…) became plain pixels
+//! Strokes that other paint landed on (a filter, a transform…) became plain pixels
 //! when it did (`lines_tool::bake_tainted`): the tab says how many and why, and keeps the
 //! rest editable.
 
