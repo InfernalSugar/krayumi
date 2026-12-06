@@ -152,6 +152,7 @@ about = [
   "Compare shows the branch you're on and another one side by side, or over each other with a slider, the pixels that differ marked in red. It lists every layer as the same, changed, only here or only there. Take brings one layer from the other branch into this one (in place of the layer of the same name, or as a new layer); Take every layer that differs brings them all. Each is one undo step.",
   "Merge brings every layer that only the other branch changed since they split; layers both branches changed stay as yours, and Compare tells you which, so you can Take the one you want.",
   "Branches are saved inside the project's file and share its pixels: a branch costs only what's different in it.",
+  "Sketchbooks have branches too. Compare shows both branches fitted to everything either has drawn, and Take or Merge brings a layer's whole drawing, however far it reaches.",
 ]
 how = [
   "Open File › Versions… and pick the Branches tab.",
@@ -225,6 +226,7 @@ notes = [
 ]
 tips = [
   "Keep each idea on the same layer and use layers for passes (rough, clean, colour): Send to a new project keeps them.",
+  "Try a different direction with branches (File › Versions… › Branches): they're kept inside the sketchbook file.",
 ]
 practice = "Start a sketchbook, draw two small sketches far apart, then press Fit all."
 related = [
