@@ -2312,6 +2312,8 @@ fn frame_menu(s: &State, layer: usize, drawing: usize) -> Vec<M> {
         item(ops::CYCLE[2], ""),
         item(ops::CYCLE_BACK, ""),
         item(ops::BOIL, ""),
+        M::Sep,
+        item(crate::shell::engine::library::OPEN, ""),
     ]
 }
 

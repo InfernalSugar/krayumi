@@ -42,6 +42,7 @@ pub mod import;
 pub mod ink;
 #[cfg(test)]
 mod ink_tests;
+pub mod library;
 pub mod line_weight;
 pub mod lines;
 pub mod lines_geom;
@@ -830,6 +831,11 @@ impl Engine {
             && (n == line_weight::OPEN || n.starts_with("Line weight: "))
         {
             return line_weight::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
+            && (n == library::OPEN || n.starts_with("Library: "))
+        {
+            return library::apply(self, s, n);
         }
         if let Action::Other(n) = a
             && n.starts_with("Check: ")

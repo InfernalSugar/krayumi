@@ -255,6 +255,10 @@ pub struct Timeline {
     /// mouth charts for lip-sync: which drawing of a layer is each mouth shape
     #[serde(default, rename = "mouthCharts", skip_serializing_if = "Vec::is_empty")]
     pub mouth_charts: Vec<MouthChart>,
+    /// the drawing library: sets of drawings to reuse (hands, eyes, blinks), each a
+    /// layer's; a cel showing one shows the drawing itself, so fixing it fixes every use
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub library: Vec<LibrarySet>,
     /// what drawings are in the animation: drawing id → "key", "breakdown" or "inbetween"
     #[serde(
         default,
@@ -373,6 +377,26 @@ pub struct MouthChart {
     /// shape ("A"…"H", "X") → drawing id
     pub shapes: BTreeMap<String, String>,
 }
+
+/// A set in the drawing library: its name, its layer, its drawings (each with a label).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct LibrarySet {
+    pub name: String,
+    pub layer: u32,
+    pub items: Vec<LibraryItem>,
+}
+
+/// A drawing in a library set.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct LibraryItem {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    pub drawing: String,
+}
+
+/// The most sets, and drawings a set, a library can have.
+pub const LIBRARY_SETS_MAX: usize = 256;
+pub const LIBRARY_ITEMS_MAX: usize = 512;
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Scene {
@@ -708,6 +732,7 @@ impl Project {
                     scenes: Vec::new(),
                     static_layers: Vec::new(),
                     mouth_charts: Vec::new(),
+                    library: Vec::new(),
                     drawing_kinds: BTreeMap::new(),
                     layer_stages: BTreeMap::new(),
                     palettes: Vec::new(),
@@ -1180,6 +1205,25 @@ impl Project {
         for (d, kind) in &m.timeline.drawing_kinds {
             if !m.drawings.contains_key(d) || !DRAWING_KINDS.contains(&kind.as_str()) {
                 return Err(Error::Invalid(format!("drawing mark {d}: {kind}")));
+            }
+        }
+        if m.timeline.library.len() > LIBRARY_SETS_MAX {
+            return Err(Error::Invalid("the drawing library".into()));
+        }
+        for set in &m.timeline.library {
+            if !m.layers.iter().any(|l| l.id == set.layer)
+                || set.items.len() > LIBRARY_ITEMS_MAX
+                || set.name.chars().count() > 200
+            {
+                return Err(Error::Invalid(format!("library set {}", set.name)));
+            }
+            for it in &set.items {
+                if !m.drawings.contains_key(&it.drawing) || it.label.chars().count() > 200 {
+                    return Err(Error::Invalid(format!(
+                        "library set {} names drawing {}",
+                        set.name, it.drawing
+                    )));
+                }
             }
         }
         for chart in &m.timeline.mouth_charts {

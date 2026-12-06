@@ -203,6 +203,35 @@ pub fn open_bytes(
             }
         }
     }
+    // the drawing library's and the mouth charts' drawings, shown on a frame or not
+    let kept = m
+        .timeline
+        .library
+        .iter()
+        .flat_map(|set| set.items.iter().map(move |it| (set.layer, &it.drawing)))
+        .chain(
+            m.timeline
+                .mouth_charts
+                .iter()
+                .flat_map(|c| c.shapes.values().map(move |d| (c.layer, d))),
+        );
+    for (layer, name) in kept {
+        if ids.contains_key(&(layer, name.clone()))
+            || !m.layers.iter().any(|l| l.id == layer)
+            || !m.drawings.contains_key(name)
+        {
+            continue;
+        }
+        // (a drawing also on another layer's frames: that one's)
+        if let Some(id) = id_of(name).filter(|id| used.contains_key(id)) {
+            ids.insert((layer, name.clone()), id);
+            continue;
+        }
+        let Some(id) = id_of(name) else { continue };
+        used.insert(id, layer);
+        ids.insert((layer, name.clone()), id);
+        loads.push((id, name.clone()));
+    }
 
     // ---- the drawings, kept compressed as the file has them (the painter gets the ones
     // showing, decoded when shown: a 4K cut's drawings all in it are hundreds of MB) ----
@@ -410,6 +439,23 @@ pub fn open_bytes(
                 .filter_map(|(k, d)| Some((k.clone(), id_of(d)?)))
                 .collect();
             Some((layer, shapes))
+        })
+        .collect();
+    // the drawing library's sets, by the painter's ids
+    s.library = m
+        .timeline
+        .library
+        .iter()
+        .filter_map(|set| {
+            Some(crate::shell::engine::library::LibSet {
+                name: set.name.clone(),
+                layer: *painter_of.get(&set.layer)?,
+                items: set
+                    .items
+                    .iter()
+                    .filter_map(|it| Some((it.label.clone(), id_of(&it.drawing)?)))
+                    .collect(),
+            })
         })
         .collect();
     // each layer's production stage, by the painter's ids
