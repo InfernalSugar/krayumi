@@ -62,6 +62,7 @@ pub mod shape_ui;
 pub mod shift_ui;
 pub mod shortcuts;
 pub mod sketch_ui;
+pub mod splash;
 pub mod spotlight;
 pub mod strips;
 pub mod stroke_ui;
@@ -202,6 +203,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         bug_ui::window(f, win, s);
         files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
         update_ui::card(f, win, s);
+        splash::build(f, win, s);
         a11y_names::apply(f);
         return (f.mark(), Rect::default());
     }
@@ -306,6 +308,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     guide::build(f, win, s);
     spotlight::build(f, win, s);
     tour::build(f, win, s);
+    // the start-up logo, over it all while the app loads
+    splash::build(f, win, s);
     // the icon-only widgets' names, for assistive technology
     a11y_names::apply(f);
     (mark, canvas)
@@ -318,7 +322,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
 pub fn screen_state(name: &str) -> Option<State> {
     let settings = crate::settings::load();
     let mut s = match name {
-        "home" => State::start(settings),
+        "home" | "splash" => State::start(settings),
         // a sketchbook with sketches far apart (made on the engine in `render_png`)
         "sketchbook" | "sketchbook-frame" => {
             let mut s = State::demo();
@@ -455,6 +459,10 @@ pub fn screen_state(name: &str) -> Option<State> {
                 ],
                 ..Default::default()
             });
+        }
+        // the start-up logo, its animation done
+        "splash" => {
+            s.splash = splash::Splash::shown_for(1.0);
         }
         // the update's window, a new version offered (this release's own notes)
         "update" => {
@@ -1334,6 +1342,18 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         })
     };
     s.update.can_install = crate::update::updatable().is_some();
+    // the start-up logo while the app loads (the update check above has started already);
+    // none on the first start after an update, which goes straight in
+    s.splash = splash::Splash::begin(
+        started,
+        s.settings.reduce_motion,
+        check,
+        &s.settings.last_version,
+    );
+    if !check && s.settings.last_version != crate::update::VERSION {
+        s.settings.last_version = crate::update::VERSION.into();
+        crate::settings::save(&s.settings);
+    }
     // bug reports that couldn't go last time: sent again in a little while
     if !check {
         crate::bug_report::send_kept_later();
@@ -1542,6 +1562,25 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             items.push(Ok(ev));
                         }
                     }
+                }
+                // the start-up logo: a click, a key or the pen skips it, and goes no further
+                if s.splash.on {
+                    let now = std::time::Instant::now();
+                    items.retain(|it| {
+                        let press = matches!(
+                            it,
+                            Ok(InputEvent::Pointer(PointerEvent::Button { pressed: true, .. })
+                                | InputEvent::Key(krayumi_window::KeyEvent {
+                                    pressed: true,
+                                    ..
+                                }))
+                        ) || matches!(it, Ok(InputEvent::Pen(p)) if p.phase == PenPhase::Down)
+                            || it.is_err();
+                        if press {
+                            s.splash.skip(now);
+                        }
+                        !press
+                    });
                 }
                 // game controllers and tablet pads: their controls pressed as the keys of
                 // what they're given (`devices::map`), only while the window has the
@@ -2552,6 +2591,14 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         }
         if let Some(text) = s.copy_text.take() {
             win.set_clipboard(&text);
+        }
+        // the start-up logo: loaded once the engine is made (a project to reopen opened)
+        // and the start page's lists are read
+        if s.splash.tick(
+            eng.is_some() && !s.home.loading(),
+            std::time::Instant::now(),
+        ) {
+            dirty = true;
         }
         // updates: the timer's look, what the updater's thread found, what the card asked
         if let Some(u) = &mut updater {

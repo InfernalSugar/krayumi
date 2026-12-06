@@ -115,7 +115,7 @@ where = [
   "help:About Krayumi",
 ]
 about = [
-  "Krayumi looks for a new version a little after it starts and every six hours (Help › About Krayumi can turn that off, or look now with Check now). New versions come from Krayumi's releases on GitHub, and each is signed: the app checks the signature before installing anything, and never installs without asking.",
+  "Krayumi looks for a new version as it starts (while its logo shows) and every six hours (Help › About Krayumi can turn that off, or look now with Check now). New versions come from Krayumi's releases on GitHub, and each is signed: the app checks the signature before installing anything, and never installs without asking.",
   "When one is out, a pop-up in the middle of the window says which, with What's new. Update downloads it (the progress shows in the corner), then Restart now saves your work and starts the new version. On Linux the AppImage replaces itself; on Windows the installer runs quietly once Krayumi has closed, then Krayumi starts again. Later puts it away until the next look; Skip this version stops offering that one.",
   "A copy that can't replace itself (the .deb on Linux, the portable .zip on Windows) offers Download instead, which opens the releases page.",
 ]
@@ -282,3 +282,47 @@ keywords = [
   "critique",
 ]
 
+[[feature]]
+id = "settings.startup"
+title = "Starting Krayumi"
+area = "settings"
+summary = "While Krayumi loads, its logo shows for a moment: the mark pops in and the pencil draws a line under the name. It's gone as soon as the app is ready."
+where = [
+  "settings:General",
+]
+about = [
+  "The logo shows only as long as loading really takes, and never more than about a second and a half. Click, press a key or touch the pen down to skip it.",
+  "Krayumi looks for a new version at the same moment, on its own: the logo never waits for the internet. If a new version is out, its pop-up opens right after the logo; offline, the app starts as fast as ever.",
+  "Right after an update, Krayumi goes straight in, with no logo.",
+]
+how = [
+  "Start Krayumi: the logo shows while it loads.",
+  "Click anywhere (or press a key) to skip it.",
+  "For a still logo: Settings › General › Reduce motion.",
+]
+uses = [
+  "Seeing straight away that Krayumi is starting.",
+  "Getting the news of a new version as soon as the app opens.",
+]
+notes = []
+tips = [
+  "Reduce motion also keeps Help's previews still and stops sliding and easing.",
+]
+show = "settings/reduce-motion"
+way = [
+  "Settings",
+  "General",
+  "Reduce motion",
+]
+practice = "Open Settings › General and turn Reduce motion on, then off again."
+related = [
+  "settings.updates",
+  "settings",
+]
+keywords = [
+  "logo",
+  "splash",
+  "start-up",
+  "loading",
+  "launch",
+]
