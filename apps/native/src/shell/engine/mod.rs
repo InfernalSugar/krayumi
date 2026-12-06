@@ -159,6 +159,9 @@ struct ShapeEdit {
     dragging: Option<usize>,
     /// made a straight line from a curve (the bar's Straight): the curve, to go back to
     kept: Option<quickshape::EditShape>,
+    /// made perfect (the bar's Circle, Square, Even triangle…): the shape as it was, so the
+    /// loose choice brings it back
+    loose: Option<quickshape::EditShape>,
 }
 
 /// The pen pressed on a stroke that can be picked up: if it stays put, it picks it up.
@@ -1383,20 +1386,22 @@ impl Engine {
                 }
                 k
             }
-            // an ellipse made a circle: the ellipse it was kept, to go back to
-            "perfect" if matches!(ed.shape, quickshape::EditShape::Ellipse { .. }) => {
+            // made perfect: the shape as it was kept, to go back to
+            "perfect" => {
                 let Some(n) = quickshape::bar_apply(&ed.shape, what) else {
                     return false;
                 };
-                ed.kept = Some(ed.shape.clone());
+                if !quickshape::is_perfect(&ed.shape) {
+                    ed.loose = Some(ed.shape.clone());
+                }
                 n
             }
-            // and back: an ellipse again (one drawn as a circle: stretched)
-            "free" if matches!(ed.shape, quickshape::EditShape::Ellipse { .. }) => {
-                let Some(n) = quickshape::loosen(&ed.shape, ed.kept.as_ref()) else {
+            // and back: as it was (where it is now), or loosened (drawn perfect)
+            "free" => {
+                let Some(n) = quickshape::loosen(&ed.shape, ed.loose.as_ref()) else {
                     return false;
                 };
-                ed.kept = None;
+                ed.loose = None;
                 n
             }
             _ => match quickshape::bar_apply(&ed.shape, what) {
@@ -2001,6 +2006,7 @@ impl Engine {
                 shape,
                 dragging: None,
                 kept: None,
+                loose: None,
             }),
             _ => None,
         };
