@@ -122,6 +122,7 @@ pub const HELP_ITEMS: &[(&str, &str)] = &[
     (GUIDE, "Shift+F1"),
     (TOURS, ""),
     (PRACTICE, ""),
+    (crate::shell::check_ui::ITEM, "Ctrl+Shift+K"),
     (SHORTCUTS, ""),
     ("", ""),
     (ABOUT, ""),
@@ -589,6 +590,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         Some(GUIDE) => crate::shell::guide::toggle(s),
         Some(TOURS) => s.tours_ui = true,
         Some(PRACTICE) => s.practice_ui = true,
+        Some(crate::shell::check_ui::ITEM) => s.actions.push(Action::Other("Check: run".into())),
         Some(SHORTCUTS) => {
             s.dialogs.settings.open = true;
             s.dialogs.settings.section = 3;

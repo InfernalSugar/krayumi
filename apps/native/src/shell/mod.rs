@@ -15,6 +15,7 @@ pub mod branches_ui;
 pub mod brushes_ui;
 pub mod bug_ui;
 pub mod canvas;
+pub mod check_ui;
 pub mod colorize_ui;
 pub mod compose_ui;
 pub mod comps_ui;
@@ -276,6 +277,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     notes_ui::window(f, r.canvas, s);
     paint3d_ui::build(f, r.canvas, s);
     mannequin_ui::build(f, r.canvas, s);
+    check_ui::build(f, r.canvas, s);
     colorize_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
     if r.panel.w > 0.0 {

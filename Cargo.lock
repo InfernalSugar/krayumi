@@ -2659,6 +2659,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "krayumi-critique"
+version = "0.1.0"
+
+[[package]]
 name = "krayumi-export"
 version = "0.1.0"
 dependencies = [
@@ -2730,6 +2734,7 @@ dependencies = [
  "image",
  "krayumi-brush",
  "krayumi-colour",
+ "krayumi-critique",
  "krayumi-export",
  "krayumi-gpu",
  "krayumi-packs",

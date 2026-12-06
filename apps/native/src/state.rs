@@ -318,6 +318,8 @@ pub struct State {
     pub mannequin: crate::shell::engine::mannequin::Mannequin,
     /// the project's branches (`engine::branches`): the Branches tab, Compare
     pub branches: crate::shell::engine::branches::BranchesUi,
+    /// Check my drawing (`engine::check`): its card, results, Settings › Drawing checks
+    pub check: crate::shell::engine::check::CheckUi,
     /// the keyboard's been used to move round the window (Tab) since the app opened (practice
     /// checks it)
     pub keyboard_used: bool,
@@ -638,6 +640,7 @@ impl State {
             paint3d: Default::default(),
             mannequin: Default::default(),
             branches: Default::default(),
+            check: Default::default(),
             keyboard_used: false,
             help: Default::default(),
             spotlight: None,

@@ -20,6 +20,9 @@ pub mod branches;
 mod branches_tests;
 pub mod brushes;
 pub mod canvas_size;
+pub mod check;
+#[cfg(test)]
+mod check_tests;
 pub mod colorize;
 pub mod colours;
 pub mod comps;
@@ -276,6 +279,8 @@ pub struct Engine {
     pub importing: import::Importing,
     /// every stroke painted here (the stroke log)
     pub strokelog: strokelog::StrokeLog,
+    /// Check my drawing: the AI being asked
+    pub check: check::Check,
     /// the History panel's Strokes tab (change the past)
     pub past: past::Past,
     /// the project's branches (File › Versions… › Branches)
@@ -445,6 +450,7 @@ impl Engine {
             lipsync: Default::default(),
             importing: Default::default(),
             strokelog: Default::default(),
+            check: Default::default(),
             past: Default::default(),
             branches: Default::default(),
             timelapse: Default::default(),
@@ -776,6 +782,11 @@ impl Engine {
             return impasto::apply(self, s, n);
         }
         if let Action::Other(n) = a
+            && n.starts_with("Check: ")
+        {
+            return check::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
             && n.starts_with("Past: ")
         {
             let edits = self.painter.edits();
@@ -897,6 +908,8 @@ impl Engine {
         past::publish(self, s);
         // the project's branches, as File › Versions… lists them
         branches::publish(self, s);
+        // Check my drawing: the AI's answer
+        let checked = check::tick(self, s);
         // (first: layers and drawings from the session join before the frames part syncs)
         let t = together::tick(self, s, now);
         let f = files::tick(self, s, now);
@@ -933,7 +946,7 @@ impl Engine {
         let n = sound::tick(self, s, now);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         frames::history::record(self, s, false);
-        p | f | x | n | t | a | carrying | grabbed | held | coloured | linked | followed
+        p | f | x | n | t | a | carrying | grabbed | held | coloured | linked | followed | checked
     }
 
     /// When [`Engine::tick`] next has something to do (the shell sleeps until then).
@@ -945,6 +958,9 @@ impl Engine {
             import::next_tick_at(self),
             film::next_tick_at(self),
             timelapse::next_tick_at(self),
+            // (the AI being asked: looked at every 200 ms)
+            check::waiting(self)
+                .then(|| std::time::Instant::now() + std::time::Duration::from_millis(200)),
             // (a linked picture being read; the files looked at every couple of seconds)
             Some(std::time::Instant::now() + std::time::Duration::from_secs(2)),
             crate::shell::player_ui::next_tick_at(s),

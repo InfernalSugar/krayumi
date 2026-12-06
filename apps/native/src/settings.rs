@@ -223,6 +223,12 @@ pub struct Settings {
     pub reduce_motion: bool,
     /// high contrast: quiet text, lines and wells drawn strong, pure white (or black) cards
     pub high_contrast: bool,
+    /// Check my drawing (Settings › Drawing checks): with maths (the app's own rules), with
+    /// AI (the person's own ChatGPT or API key: `ai.json`); both off unless turned on
+    pub check_maths: bool,
+    pub check_ai: bool,
+    /// maths checks switched off, by id (`critique::CHECKS`)
+    pub check_off: Vec<String>,
     /// the tours done (their ids), and whether the first one's been offered
     pub tours_done: Vec<String>,
     pub tour_offered: bool,
@@ -414,6 +420,9 @@ impl Default for Settings {
             tooltips: true,
             reduce_motion: false,
             high_contrast: false,
+            check_maths: false,
+            check_ai: false,
+            check_off: Vec::new(),
             tours_done: Vec::new(),
             tour_offered: false,
             practice_done: Vec::new(),

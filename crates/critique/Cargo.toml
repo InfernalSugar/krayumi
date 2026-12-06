@@ -1,0 +1,12 @@
+[package]
+name = "krayumi-critique"
+description = "Check my drawing: maths-only checks on an original drawing (no reference), each a rule with a tip"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+version.workspace = true
+
+[lib]
+name = "critique"
+
+[dependencies]

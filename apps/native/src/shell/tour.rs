@@ -85,6 +85,8 @@ pub enum Wait {
     GamutPicked,
     /// a stroke with an image hose
     Hosed,
+    /// Check my drawing run
+    Checked,
     /// a stroke changed in History › Strokes
     PastChanged,
     /// a branch made, and compared with the one it split from
@@ -626,6 +628,13 @@ fn practice_drawing() -> Vec<Step> {
             "History is the last tab of the panel; Strokes is beside Steps at its top.",
         ),
         task(
+            "Check your drawing",
+            "Turn on Check with maths (Settings › Drawing checks), draw two circles that just touch, then press Ctrl+Shift+K.",
+            Wait::Checked,
+            "drawing.check",
+            "The card beside the canvas lists what to fix; the numbered rings show where.",
+        ),
+        task(
             "Fill a shape",
             "Draw a closed shape and fill it with the Fill.",
             Wait::Tool(Tool::Fill),
@@ -1031,6 +1040,7 @@ struct Snap {
     screen_picks: u32,
     gamut_picks: u32,
     mixer_picks: u32,
+    check_runs: u32,
     past_changes: u32,
 }
 
@@ -1055,6 +1065,7 @@ impl Snap {
             screen_picks: s.screen_picks,
             gamut_picks: s.gamut_picks,
             mixer_picks: s.mixer.picks,
+            check_runs: s.check.runs,
             past_changes: s.tooling.past_changes,
         }
     }
@@ -1160,6 +1171,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::ColourBlind => s.look.vision != colour::vision::Vision::Normal,
         Wait::GamutPicked => s.gamut.is_some() && s.gamut_picks > was.gamut_picks,
         Wait::Hosed => s.hose.is_some() && s.tooling.history_done > was.drawn,
+        Wait::Checked => s.check.runs > was.check_runs,
         Wait::PastChanged => s.tooling.past_changes > was.past_changes,
         Wait::Branched => !s.branches.others.is_empty() && s.branches.compare.is_some(),
         Wait::Oiled => !s.thick.is_empty() && s.tooling.history_done > was.drawn,

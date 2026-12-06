@@ -1203,6 +1203,7 @@ pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
             s.mannequin.open = true;
             s.mannequin.guide = None;
         }
+
         x if x.starts_with(crate::shell::engine::artboards::SHOW) => {
             let i = x[crate::shell::engine::artboards::SHOW.len()..].parse::<usize>();
             let Some(a) = i.ok().and_then(|i| s.artboards.get(i)) else {

@@ -1,6 +1,6 @@
 # ADR-0002 — Grading and critique from maths and rules only
 
-**Status:** Accepted (2026-11-18)
+**Status:** Accepted (2026-11-18); amended by ADR-0016 (2026-12-06): Check my drawing may also use an AI critique, off by default, with the person's own account. Reference grading stays maths-only.
 
 ## Decision
 Scores and feedback are produced **only** by maths measurements and hand-written rules. No generative or vision-language models, and no learned scoring models. Optional learned pose detection is also out of scope unless this ADR is revisited.
