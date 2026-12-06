@@ -137,6 +137,58 @@ keywords = [
 ]
 
 [[feature]]
+id = "file.branches"
+title = "Branches"
+area = "files"
+summary = "Branches are whole versions of the project that split off from one point: try another direction, switch between them, compare them side by side and take the best parts of each."
+where = [
+  "file:Versions…",
+  "window:Versions",
+]
+demo = "branches"
+about = [
+  "Instead of saving copies like scene_v2_final, make a branch. New branch from here keeps the project as it is now under the branch you were on (Main at first), and you carry on in the new one from the same picture. Each branch has its own layers, frames and strokes.",
+  "Switch opens another branch in place of the one you're on; the one you leave is kept exactly as it was. Undo starts afresh after a switch.",
+  "Compare shows the branch you're on and another one side by side, or over each other with a slider, the pixels that differ marked in red. It lists every layer as the same, changed, only here or only there. Take brings one layer from the other branch into this one (in place of the layer of the same name, or as a new layer); Take every layer that differs brings them all. Each is one undo step.",
+  "Merge brings every layer that only the other branch changed since they split; layers both branches changed stay as yours, and Compare tells you which, so you can Take the one you want.",
+  "Branches are saved inside the project's file and share its pixels: a branch costs only what's different in it.",
+]
+how = [
+  "Open File › Versions… and pick the Branches tab.",
+  "Type a name if you like, then press New branch from here.",
+  "Change what you want to try. To go back, press Switch beside the other branch.",
+  "Press Compare beside a branch to see the two together; use Slider to wipe between them.",
+  "In Compare, press Take beside a layer, or Merge into this branch.",
+]
+uses = [
+  "Trying a night version of a day scene without losing the day one.",
+  "Showing a client two colour schemes and keeping the parts they liked from each.",
+  "Experimenting boldly, knowing the version you liked is one switch away.",
+]
+notes = [
+  "Take and Merge work on the frame showing, layer by layer, matched by name.",
+  "Branches with different canvas sizes can be compared as pictures, but layers can't move between them.",
+  "Older Krayumi versions open the branch you were on and don't keep the others if they save.",
+  "A project keeps 16 branches at most.",
+]
+tips = [
+  "Give layers clear names: Take and Merge match layers by name.",
+]
+practice = "Make a branch, recolour one layer, then compare it with Main and take the layer back."
+related = [
+  "file.versions",
+  "file.save",
+]
+keywords = [
+  "branch",
+  "variation",
+  "alternative",
+  "compare",
+  "merge",
+  "version",
+]
+
+[[feature]]
 id = "file.import"
 title = "Import a picture"
 area = "files"

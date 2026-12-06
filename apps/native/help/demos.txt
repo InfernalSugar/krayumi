@@ -748,3 +748,25 @@ say Make it bigger: the later strokes stay on top
 act Past: size 2.5
 wait 900
 end
+
+demo branches
+say A day scene
+tool Brush
+colour #F2B33D
+size 60
+line 600 40,60 320,60
+colour #16161A
+size 8
+stroke 700 60,200 150,120 240,200
+wait 300
+say New branch from here: try a night version
+act Branches: new Night
+colour #2B3A67
+size 60
+line 600 40,60 320,60
+wait 500
+say Switch back: the day scene is just as it was
+act Branches: switch main
+wait 900
+end
+

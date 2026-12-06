@@ -3688,6 +3688,80 @@ mod tests {
         assert_eq!(h.s.dialogs.settings.capturing, Some("picker"));
     }
 
+    /// File › Versions… › Branches lists the branches; Compare shows two pictures, marks
+    /// and the layers; their buttons ask the engine.
+    #[test]
+    fn the_branches_tab_and_compare_window_draw_and_ask() {
+        use crate::shell::engine::branches::{CompareUi, Stands};
+        use crate::shell::engine::frames::sheet::Thumb;
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let win = Rect::new(0.0, 0.0, W, H);
+        h.s.project.versions_open = true;
+        h.s.project.versions = Some(Vec::new());
+        h.s.branches.tab = 1;
+        h.s.branches.current = "Warmer light".into();
+        h.s.branches.others = vec![
+            ("main".into(), "Main".into(), 0),
+            ("b2".into(), "Night version".into(), 1_765_000_000_000),
+        ];
+        for _ in 0..3 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("versions-branches");
+        let pic = |c: [u8; 3], stripe: bool| {
+            let (w, hh) = (320u32, 220u32);
+            let mut px = vec![0u8; (w * hh * 4) as usize];
+            for y in 0..hh {
+                for x in 0..w {
+                    let i = ((y * w + x) * 4) as usize;
+                    let on = stripe && (140..200).contains(&x) && (60..170).contains(&y);
+                    let k = if on { [30, 30, 40] } else { c };
+                    px[i..i + 4].copy_from_slice(&[k[0], k[1], k[2], 255]);
+                }
+            }
+            Thumb { w, h: hh, px }
+        };
+        let here = pic([250, 200, 150], false);
+        let there = pic([250, 200, 150], true);
+        let (diff, differs) = crate::shell::engine::branches::diff(&here, &there);
+        h.s.project.versions_open = false;
+        h.s.branches.compare = Some(CompareUi {
+            id: "b2".into(),
+            name: "Night version".into(),
+            mode: 0,
+            split: 0.5,
+            marks: true,
+            here: Some(here),
+            there: Some(there),
+            diff: Some(diff),
+            differs,
+            layers: vec![
+                ("Ink".into(), Stands::Same),
+                ("Hero".into(), Stands::Changed),
+                ("Sky".into(), Stands::Same),
+                ("Moon".into(), Stands::OnlyThere),
+            ],
+            merge: vec!["Hero".into(), "Moon".into()],
+            clash: vec![],
+            round: 1,
+        });
+        for _ in 0..3 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("branches-compare");
+        h.s.branches.compare.as_mut().unwrap().mode = 1;
+        for _ in 0..3 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("branches-compare-slider");
+        assert!(h.s.branches.compare.is_some());
+    }
+
     /// Canvas size… draws, and plans what it says.
     #[test]
     fn the_canvas_size_window_plans_the_change() {

@@ -48,6 +48,8 @@ pub struct DialogsUi {
     pub cut: crate::shell::scenes_ui::CutWin,
     /// File › Versions… showed at the last pass
     pub versions_was: bool,
+    /// Compare (branches) showed at the last pass
+    pub compare_was: bool,
 }
 
 /// The New project window.
@@ -213,6 +215,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     settings(f, win, s);
     about(f, win, s);
     versions(f, win, s);
+    crate::shell::branches_ui::window(f, win, s);
     project_settings(f, win, s);
     canvas_window(f, win, s);
     crate::shell::style_ui::window(f, win, s);
@@ -1876,6 +1879,8 @@ fn versions(f: &mut Frame, win: Rect, s: &mut State) {
     let list = s.project.versions.clone();
     let name = s.project.name.clone();
     let kept = s.settings.versions_kept;
+    let mut br = s.branches.clone();
+    let mut ask: Option<String> = None;
     kit::modal(
         f,
         "dialog/versions",
@@ -1886,6 +1891,19 @@ fn versions(f: &mut Frame, win: Rect, s: &mut State) {
         "Versions",
         |f| {
             let t = f.theme();
+            // saves kept, or the project's branches
+            let tr = f.alloc(0.0, t.control_height);
+            kit::choices(
+                f,
+                "dialog/versions/tab",
+                tr,
+                &["Saves", "Branches"],
+                &mut br.tab,
+            );
+            if br.tab == 1 {
+                ask = crate::shell::branches_ui::tab(f, &mut br);
+                return;
+            }
             kit::text(
                 f,
                 &format!(
@@ -1980,6 +1998,15 @@ fn versions(f: &mut Frame, win: Rect, s: &mut State) {
     }
     s.project.versions_open = open;
     s.dialogs.versions_was = was;
+    s.branches.tab = br.tab;
+    s.branches.new_name = br.new_name;
+    if let Some(a) = ask {
+        // (switching opens another branch in place: the window goes so it shows)
+        if a.starts_with("Branches: switch ") {
+            s.project.versions_open = false;
+        }
+        s.actions.push(Action::Other(a));
+    }
     if let Some(p) = picked {
         s.actions.push(Action::File(format!(
             "{}{}",

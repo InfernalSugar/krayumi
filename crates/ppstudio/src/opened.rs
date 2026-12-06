@@ -223,6 +223,11 @@ impl<R: Read + Seek> Opened<R> {
         }
     }
 
+    /// Every entry's name.
+    pub(crate) fn entry_names(&self) -> impl Iterator<Item = &String> {
+        self.names.keys()
+    }
+
     /// Whether the file has this entry ("tiles/<hash>", "audio/<file>"…).
     pub fn has(&self, name: &str) -> bool {
         self.names.contains_key(name)
@@ -345,20 +350,12 @@ impl Project {
             (None, Some(f)) if f.has("thumbnail.png") => f.copy("thumbnail.png", &mut z)?,
             _ => {}
         }
-        let mut used: Vec<&String> = self
-            .manifest
-            .drawings
-            .values()
-            .flat_map(|d| d.tiles.iter().chain(d.mask.iter().flatten()))
-            .chain(self.manifest.layer_masks.values().flatten())
+        let mut used: Vec<&String> = crate::branches::tiles_of(&self.manifest)
             .chain(
-                self.manifest
-                    .layers
+                self.branches
                     .iter()
-                    .filter_map(|l| l.smart.as_ref())
-                    .flat_map(|s| &s.tiles),
+                    .flat_map(|b| crate::branches::tiles_of(&b.manifest)),
             )
-            .map(|r| &r.hash)
             .collect();
         used.sort();
         used.dedup();
@@ -399,6 +396,29 @@ impl Project {
         for name in models {
             put!(format!("models/{name}"), self.models.get(name), deflate);
         }
+        // assets only other branches use
+        {
+            let mut mine: std::collections::HashSet<String> =
+                crate::branches::assets_of(&self.manifest)
+                    .into_iter()
+                    .collect();
+            for b in &self.branches {
+                for name in crate::branches::assets_of(&b.manifest) {
+                    if !mine.insert(name.clone()) {
+                        continue;
+                    }
+                    let (dir, file) = name.split_once('/').unwrap_or(("", &name));
+                    let mem = match dir {
+                        "audio" => self.audio.get(file),
+                        "fonts" => self.fonts.get(file),
+                        "references" => self.references.get(file),
+                        _ => self.models.get(file),
+                    };
+                    let opts = if dir == "models" { deflate } else { stored };
+                    put!(name.clone(), mem, opts);
+                }
+            }
+        }
         // line data: what's in memory, and what the old file has for drawings still here
         let mut lines: Vec<&String> = self
             .manifest
@@ -437,6 +457,26 @@ impl Project {
                         f.zip.by_index_raw(at)?,
                         format!("timelapse/{i:06}.jpg"),
                     )?;
+                }
+            }
+        }
+        // the other branches
+        if let Some(index) = &self.branch_index {
+            z.start_file(crate::branches::INDEX, deflate)?;
+            z.write_all(index)?;
+        }
+        for b in &self.branches {
+            let dir = format!("branches/{}", b.id);
+            z.start_file(format!("{dir}/manifest.json"), deflate)?;
+            z.write_all(&serde_json::to_vec(&b.manifest.for_file())?)?;
+            z.start_file(format!("{dir}/strokes.json"), deflate)?;
+            z.write_all(&b.strokes)?;
+            let mut names: Vec<&String> = b.lines.keys().collect();
+            names.sort();
+            for n in names {
+                if lines_name_ok(n) {
+                    z.start_file(format!("{dir}/lines/{n}"), deflate)?;
+                    z.write_all(&b.lines[n])?;
                 }
             }
         }
