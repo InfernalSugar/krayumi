@@ -750,6 +750,7 @@ impl Engine {
     /// Carries out what the interface asked for. Returns whether the picture may have
     /// changed (the shell then shows it).
     pub fn apply(&mut self, s: &mut State, a: &Action) -> bool {
+        crate::shell::tour::note_action(s, a);
         // going from frame to frame needs nothing of the painter; anything else is done on
         // the drawings it shows (the GPU may have shown the frame alone)
         if !matches!(

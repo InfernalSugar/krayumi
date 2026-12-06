@@ -26,6 +26,7 @@ how = [
 uses = []
 notes = []
 tips = []
+practice = "Open Settings (Ctrl+,)."
 related = [
   "settings.shortcuts",
   "settings.pen-test",
@@ -58,6 +59,7 @@ uses = [
 ]
 notes = []
 tips = []
+practice = "Look at the keyboard shortcuts in Settings."
 related = [
   "settings",
   "start.help",
@@ -96,6 +98,7 @@ way = [
   "Start page",
   "Pen test",
 ]
+practice = "Open the Pen test and draw in it."
 related = [
   "settings",
 ]
@@ -131,7 +134,7 @@ notes = [
   "Windows may warn that the installer is from an unknown publisher the first time: Krayumi isn't code-signed for Windows yet. The update itself is checked against Krayumi's own release key.",
 ]
 tips = []
-practice = "Open Help › About Krayumi and press Check now."
+practice = "In About Krayumi, press Check now."
 related = [
   "settings",
 ]
@@ -268,7 +271,7 @@ notes = [
   "API keys cost a little per check on your own account.",
 ]
 tips = []
-practice = "Turn on Check with maths, then check a drawing."
+practice = "Open Settings › Drawing checks."
 related = [
   "drawing.check",
 ]
@@ -314,7 +317,7 @@ way = [
   "General",
   "Reduce motion",
 ]
-practice = "Open Settings › General and turn Reduce motion on, then off again."
+practice = "In Settings › General, turn Reduce motion on (and off again if you like)."
 related = [
   "settings.updates",
   "settings",

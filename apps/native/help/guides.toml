@@ -35,7 +35,7 @@ notes = [
 tips = [
   "Save a scene's perspective as a guide set and load it for every drawing of that scene.",
 ]
-practice = "Turn on a 2-point perspective and draw a box along it."
+practice = "Turn on a 2-point perspective guide and draw a box along it."
 related = [
   "guides.symmetry",
   "tool.measure",
@@ -124,7 +124,7 @@ tips = [
   "Check the preview at a smaller zoom: repeating patterns show unwanted lines and clumps more clearly from a distance.",
 ]
 demo = "wrap"
-practice = "Paint a stroke across the edge and see it come in on the other side."
+practice = "Turn on Wrap around and paint across an edge: it comes in on the other side."
 related = [
   "guides.symmetry",
   "file.export",
@@ -197,6 +197,7 @@ notes = [
   "They hide while the canvas view is turned.",
 ]
 tips = []
+practice = "Show the rulers along the canvas."
 related = [
   "guides",
   "tool.measure",

@@ -38,6 +38,7 @@ way = [
   "The mouth icon",
   "Lip-sync",
 ]
+practice = "Open Lip-sync on a sound."
 related = [
   "anim.timeline",
 ]

@@ -2336,6 +2336,11 @@ fn every_tour_runs_and_lights_real_controls() {
 /// A tour's or practice task's wait met, as the person would meet it.
 fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
     use crate::shell::tour::Wait;
+    // (an undo needs something drawn first, seen by the step)
+    if *wait == Wait::Undo && sh.s.tooling.history_done == 0 {
+        sh.s.tooling.history_done = 3;
+        sh.pass();
+    }
     let s = &mut sh.s;
     match *wait {
         Wait::Next => {
@@ -2496,6 +2501,57 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
             crate::shell::gamut_ui::picked(s, "Triad");
             s.gamut_picks += 1;
         }
+        Wait::Did(keys) => {
+            // (the first way, as the person would do it)
+            let k = keys[0];
+            let k = match k.strip_suffix('*') {
+                Some(start) => format!("{start}1"),
+                None => k.to_string(),
+            };
+            crate::shell::tour::did(s, k);
+        }
+        Wait::Zoomed => {
+            s.view.fitted = false;
+            s.view.zoom *= 2.0;
+        }
+        Wait::Turned => {
+            s.view.fitted = false;
+            s.view.angle += 0.3;
+        }
+        Wait::Panned => {
+            s.view.fitted = false;
+            s.view.pan.0 += 40.0;
+        }
+        Wait::FrameMoved => {
+            s.frames = s.frames.max(2);
+            s.frame = (s.frame + 1) % s.frames;
+        }
+        Wait::OpenedTab(l) => {
+            let i = crate::shell::panel::tabs_for(s.workspace)
+                .iter()
+                .position(|t| t.0 == l)
+                .unwrap();
+            s.panel_tab[s.workspace.index()] = i;
+        }
+        Wait::Styled => s.layers[0].styled = true,
+        Wait::Locked => s.layers[0].locked = true,
+        Wait::Colorized => {
+            s.colorize.insert(
+                1,
+                crate::state::ColorizeMask {
+                    lines: 1,
+                    flats: 2,
+                    gap: 4.0,
+                },
+            );
+        }
+        Wait::Together => s.together.open = true,
+        Wait::SettingsAt(n) => {
+            s.dialogs.settings.open = true;
+            s.dialogs.settings.section = n;
+        }
+        Wait::ReduceMotion => s.settings.reduce_motion = !s.settings.reduce_motion,
+        Wait::UpdateChecked => s.update.checks += 1,
         Wait::Navigator => {
             s.settings.navigator = true;
             let card = krayumi_ui::ui::Rect::new(0.0, 0.0, 1200.0, 800.0);
@@ -2713,4 +2769,61 @@ fn colour_cycling_shows_on_the_canvas() {
     let i = (200 * w + 300) * 4;
     assert_eq!(&l[i..i + 3], &[255, 0, 0], "the drawing stays red");
     pa::FIXED_STEP.set(None);
+}
+
+/// What practice checks is noted from the real interface: a menu opened, an item picked
+/// from it (and the window it opens), a shortcut pressed.
+#[test]
+fn practice_notes_menus_items_windows_and_keys() {
+    use crate::shell::tour::did_since;
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.project.unsaved = false;
+    sh.pass();
+    let since = sh.s.did.n;
+    let b = sh
+        .ui
+        .rect_of("header/file/button")
+        .expect("the File button");
+    sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
+    for _ in 0..2 {
+        sh.pass();
+    }
+    assert!(
+        did_since(&sh.s, since, &["open:header/file"]),
+        "{:?}",
+        sh.s.did
+    );
+    let it = sh
+        .ui
+        .rect_of("header/file/text/Canvas size…")
+        .expect("Canvas size… in the File menu");
+    sh.click((it.x + it.w / 2.0, it.y + it.h / 2.0));
+    for _ in 0..3 {
+        sh.pass();
+    }
+    assert!(
+        did_since(&sh.s, since, &["file:Canvas size…"]),
+        "{:?}",
+        sh.s.did
+    );
+    assert!(
+        did_since(&sh.s, since, &["open:dialog/canvas"]),
+        "{:?}",
+        sh.s.did
+    );
+    // (a shortcut, as the window's keys go through the keymap)
+    crate::shell::shortcuts::route(
+        &mut sh.s,
+        false,
+        "bracketright",
+        true,
+        (false, false, false),
+    );
+    assert!(did_since(&sh.s, since, &["key:bigger"]));
+    // (typing in a field isn't a shortcut)
+    let n = sh.s.did.n;
+    crate::shell::shortcuts::route(&mut sh.s, true, "bracketleft", true, (false, false, false));
+    assert!(!did_since(&sh.s, n, &["key:smaller"]));
 }

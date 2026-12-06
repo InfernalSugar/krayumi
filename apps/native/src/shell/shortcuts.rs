@@ -487,6 +487,15 @@ pub fn route(
     if typing || s.tooling.text.is_some() {
         return Routed::Same;
     }
+    // (a shortcut pressed: practice checks it)
+    if pressed
+        && let Some(combo) = combo_of(name, ctrl, shift, alt)
+        && let Some(a) = ACTIONS
+            .iter()
+            .find(|a| key_of(&s.settings.keys, a.id) == combo)
+    {
+        crate::shell::tour::did(s, format!("key:{}", a.id));
+    }
     match translate(&s.settings.keys, name, ctrl, shift, alt) {
         Translated::Pass => Routed::Same,
         Translated::Swallow => Routed::Gone,

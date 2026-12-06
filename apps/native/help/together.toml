@@ -26,6 +26,7 @@ notes = []
 tips = [
   "Set your name in Settings › Drawing together.",
 ]
+practice = "Open Draw together to see how to invite someone."
 related = [
   "review.workspace",
 ]

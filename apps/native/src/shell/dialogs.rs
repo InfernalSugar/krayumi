@@ -1808,6 +1808,7 @@ fn about(f: &mut Frame, win: Rect, s: &mut State) {
                 true,
             ) {
                 update.asks.push(crate::shell::update_ui::UpdateAsk::Check);
+                update.checks += 1;
             }
             let w2 = kit::pill_width(f, "Licences");
             let b2 = Rect::new(b1.right() + 10.0, row.y, w2, 44.0);

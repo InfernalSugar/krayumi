@@ -27,6 +27,7 @@ notes = [
 tips = [
   "Most work is fine in sRGB at 8 bits.",
 ]
+practice = "Open New project and see the sizes on offer."
 related = [
   "file.open",
   "file.project-settings",
@@ -61,6 +62,7 @@ notes = [
   "A project holds 32 layers at most; files with more are opened with the first 32, and you're told.",
 ]
 tips = []
+practice = "Open the Open window (Ctrl+O); cancel it if you like."
 related = [
   "file.save",
   "file.import",
@@ -95,6 +97,7 @@ notes = []
 tips = [
   "Save often: Ctrl+S after each session or big change.",
 ]
+practice = "Save the project (Ctrl+S)."
 related = [
   "file.versions",
   "file.export",
@@ -126,6 +129,7 @@ uses = [
 ]
 notes = []
 tips = []
+practice = "Look at the project's versions."
 related = [
   "file.save",
 ]
@@ -265,6 +269,7 @@ notes = []
 tips = [
   "Make it a smart layer before resizing it many times.",
 ]
+practice = "Import a picture."
 related = [
   "file.linked",
   "tool.transform",
@@ -295,6 +300,7 @@ uses = [
 ]
 notes = []
 tips = []
+practice = "Place a linked picture: it's read again when the file changes."
 related = [
   "file.import",
 ]
@@ -328,6 +334,7 @@ notes = [
   "Video frames needs FFmpeg on your computer.",
 ]
 tips = []
+practice = "Bring in an image sequence or a video's frames."
 related = [
   "anim.timeline",
 ]
@@ -407,6 +414,7 @@ notes = [
   "It needs a recorded timelapse.",
 ]
 tips = []
+practice = "Open Film of the drawing."
 related = [
   "timelapse",
   "file.export",
@@ -440,6 +448,7 @@ uses = [
 ]
 notes = []
 tips = []
+practice = "Open Actions."
 related = [
   "colour.adjustments",
 ]
@@ -470,6 +479,7 @@ how = [
 uses = []
 notes = []
 tips = []
+practice = "Open the project's settings."
 related = [
   "file.new",
   "canvas.size",
@@ -499,6 +509,7 @@ how = [
 uses = []
 notes = []
 tips = []
+practice = "Open the File menu: Quit is at its foot (Ctrl+Q). Close the menu again."
 related = [
   "file.save",
 ]
@@ -535,6 +546,7 @@ way = [
   "The bug button",
   "Send report",
 ]
+practice = "Open the bug report (you don't have to send it)."
 related = [
   "start.about",
 ]

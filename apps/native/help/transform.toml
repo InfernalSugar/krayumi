@@ -85,7 +85,7 @@ tips = [
   "Push with a big brush and low strength is the closest to adjusting a drawing by hand.",
 ]
 demo = "liquify"
-practice = "Push part of a line with Liquify."
+practice = "Pick Liquify and push part of a line sideways."
 related = [
   "tool.transform",
   "tool.smudge",
@@ -129,6 +129,7 @@ notes = [
 tips = [
   "Crop to selection is quicker when you just want to cut away the empty edges.",
 ]
+practice = "Open Canvas size and look at the anchor."
 related = [
   "canvas.crop",
   "artboards",
@@ -162,6 +163,7 @@ notes = [
   "What's outside is removed on every layer. Undo brings it back.",
 ]
 tips = []
+practice = "Select part of the canvas and crop to it."
 related = [
   "canvas.size",
   "tool.select",

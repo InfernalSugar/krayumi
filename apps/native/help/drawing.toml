@@ -130,7 +130,7 @@ tips = [
   "Pick from places that blend two colours to get an in-between colour for soft transitions.",
 ]
 demo = "eyedropper"
-practice = "Pick a colour from your drawing with the Eyedropper."
+practice = "Pick a colour from your drawing with the Eyedropper, then paint with it."
 related = [
   "tool.brush",
   "colour.palettes",
@@ -227,7 +227,7 @@ tips = [
   "Hold Alt while drawing a fill to cut out instead, just for that shape.",
 ]
 demo = "lasso-fill"
-practice = "In the Colour workspace, fill an area by drawing round it."
+practice = "Pick Lasso fill and draw round an area to fill it."
 related = [
   "tool.fill",
   "tool.lasso-select",
@@ -273,7 +273,7 @@ tips = [
   "Low strength with many short strokes gives the smoothest blends.",
 ]
 demo = "smudge"
-practice = "Smudge the edge of a stroke."
+practice = "Pick Smudge and push the edge of a stroke."
 related = [
   "tool.brush",
   "tool.liquify",
@@ -318,7 +318,7 @@ tips = [
   "For removing marks, set the source close by, where the texture and light match.",
 ]
 demo = "clone"
-practice = "Copy part of your drawing to another place with Clone."
+practice = "Pick Clone / heal, Alt+click a part of your drawing, then paint somewhere else to copy it there."
 related = [
   "tool.brush",
 ]
@@ -408,7 +408,7 @@ tips = [
   "Combine with Taper the ends for comic-style inking.",
 ]
 demo = "pen"
-practice = "Draw a closed path with the Pen and fill it."
+practice = "Pick the Pen, click a few corners, close the path on its first point, and fill it."
 related = [
   "tool.shape",
   "tool.select",
@@ -456,7 +456,7 @@ tips = [
   "Without changing tool: hold the pen still on a stroke with the Brush to pick it up and drag it (Settings › Hold to move).",
 ]
 demo = "select-line"
-practice = "Make a line layer, draw two strokes, then move one of them."
+practice = "Pick Select line and drag one of the two strokes somewhere else."
 related = [
   "layers.line",
   "tool.transform",
@@ -499,6 +499,7 @@ notes = [
 tips = [
   "Start recording before the first stroke for the full story.",
 ]
+practice = "Start recording a timelapse, then draw a few strokes."
 related = [
   "file.film",
 ]

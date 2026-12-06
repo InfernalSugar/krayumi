@@ -105,6 +105,32 @@ pub enum Wait {
     PixelArt,
     /// Settings › Input devices open
     InputDevices,
+    /// any of these done since the step started, by the keys Help's cards use for where
+    /// things are (`layer:New group`, `file:Save`, `key:bigger`…; see [`did`]); a key
+    /// ending in `*` matches any that start with it
+    Did(&'static [&'static str]),
+    /// the view zoomed, turned or flipped, moved (panned)
+    Zoomed,
+    Turned,
+    Panned,
+    /// another frame shown
+    FrameMoved,
+    /// the panel's tab with this label opened (from another one)
+    OpenedTab(&'static str),
+    /// a layer with a style (shadow, glow, outline…)
+    Styled,
+    /// a layer locked
+    Locked,
+    /// a colorize mask made
+    Colorized,
+    /// Draw together open
+    Together,
+    /// Settings open at this section (`dialogs::SECTIONS`)
+    SettingsAt(usize),
+    /// Settings › General › Reduce motion changed
+    ReduceMotion,
+    /// About's Check now pressed
+    UpdateChecked,
 }
 
 /// What a step lights up.
@@ -220,7 +246,7 @@ pub const TOURS: &[Tour] = &[
     Tour {
         id: "whats-new",
         title: "What's new",
-        about: "The latest additions: Help with live previews, guide mode, tours, practice, 3D painting, artboards.",
+        about: "The latest additions: sketchbooks, branches, project tabs, changing the past, the colour mixer, thick paint, Check my drawing, and practice for everything.",
         steps: whats_new,
     },
 ];
@@ -518,19 +544,140 @@ fn shapes_text() -> Vec<Step> {
 fn whats_new() -> Vec<Step> {
     use Target::*;
     vec![
-        step(Element("header/help/button"), "Help, with live previews", "Help (F1) explains every feature: where it is, how to use it, and a preview playing it.", Wait::HelpOpen)
-            .in_ws(Workspace::Draw)
-            .about("start.help"),
-        step(Element("header/help/button"), "Guide mode", "Shift+F1 (or ?): click any control to see what it is. Try it, then Escape.", Wait::Guide)
-            .about("start.guide"),
-        step(Element("header/help/button"), "Tours and practice", "Help › Take a tour… walks you through areas of the app; Help › Practice… gives hands-on tasks.", Wait::Next)
-            .about("start.tours"),
-        step(Element("region/canvas"), "3D painting and artboards", "The canvas menu (right-click › More) has 3D model… and Artboards….", Wait::Next)
-            .about("paint3d"),
+        step(Nothing, "What's new", "The latest additions, one stop each. Next moves on; every one has its own Help card (F1) and a practice task (Help › Practice…).", Wait::Next)
+            .in_ws(Workspace::Draw),
+        step(Element("header/file/button"), "Sketchbooks and branches", "An endless page for ideas: start page › New › Sketchbook. And File › Versions… › Branches: try another version, compare the two, take the best layers back.", Wait::Next)
+            .about("file.sketchbook"),
+        step(Element("header/file/button"), "Projects in tabs", "Ctrl+T opens another project in a tab of its own, with its own undo; Ctrl+Tab goes between them.", Wait::Next)
+            .about("view.tabs"),
+        step(PanelTab("History"), "Change the past", "History › Strokes: pick any old stroke and give it another colour or size. The strokes after it stay on top, as drawn.", Wait::Next)
+            .about("start.change-the-past"),
+        step(PanelTab("Colour"), "Colour", "A wheel with gamut masks, a mixer pad that mixes like paint, and a colour picked from anywhere on the screen. Right-click the canvas › More › Colour-blind view shows your picture as others see it.", Wait::Next)
+            .about("colour.mixer"),
+        step(PanelTab("Layer"), "Layers", "Right-click a layer: thick paint (wet oils), screentones for manga, and Align and distribute for several layers at once.", Wait::Next)
+            .about("layers.thick-paint"),
+        step(Element("region/canvas"), "On the canvas", "Right-click › More › Pose mannequin… gives a figure to draw over. The View menu has the Navigator, a second view and the moodboard; File › Project settings… turns on pixel art.", Wait::Next)
+            .about("guides.mannequin"),
+        step(Element("header/help/button"), "Check my drawing", "Ctrl+Shift+K checks your drawing with maths: off until you turn it on in Settings › Drawing checks. An AI critique is there too, only with your own account or key.", Wait::Next)
+            .about("drawing.check"),
+        step(Element("header/help/button"), "Help for everything", "Every feature now has a practice task: Help › Practice… has twelve sets. Updates come by themselves (Help › About Krayumi › Check now).", Wait::Next)
+            .about("start.practice"),
     ]
 }
 
 // ---- practice ----
+
+/// What was done lately, numbered (practice checks it): menu items picked, shortcut keys
+/// pressed and actions the engine was asked for, by the keys Help's cards use (`file:Save`,
+/// `layer:New group`, `key:bigger`, `act:<action>`).
+#[derive(Debug, Clone, Default)]
+pub struct Did {
+    pub n: u64,
+    pub log: std::collections::VecDeque<(u64, String)>,
+    /// the windows (of [`WATCHED`]) open at the last look
+    open: Vec<&'static str>,
+}
+
+/// The windows (and the File menu) whose opening is noted (as `open:<name>`).
+pub const WATCHED: &[&str] = &[
+    "header/file",
+    "dialog/about",
+    "dialog/brush-creator",
+    "dialog/bug",
+    "dialog/canvas",
+    "dialog/cut",
+    "dialog/new",
+    "dialog/pen-test",
+    "dialog/project",
+    "dialog/refine",
+    "dialog/settings",
+    "dialog/style",
+    "dialog/timelapse",
+    "dialog/tours",
+    "dialog/practice",
+    "dialog/versions",
+    "dialog/workspaces",
+];
+
+/// How many [`Did`] keeps.
+const DID_KEPT: usize = 128;
+
+/// `what` done (a key as Help's cards write where things are).
+pub fn did(s: &mut State, what: impl Into<String>) {
+    s.did.n += 1;
+    let n = s.did.n;
+    s.did.log.push_back((n, what.into()));
+    while s.did.log.len() > DID_KEPT {
+        s.did.log.pop_front();
+    }
+}
+
+/// Whether one of `keys` was done after number `since`.
+pub fn did_since(s: &State, since: u64, keys: &[&str]) -> bool {
+    s.did.log.iter().any(|(n, k)| {
+        *n > since
+            && keys.iter().any(|w| match w.strip_suffix('*') {
+                Some(start) => k.starts_with(start),
+                None => k == w,
+            })
+    })
+}
+
+/// The kind of place a menu is, as Help's cards write it (`canvas`, `layer`…; another menu:
+/// its own name).
+fn menu_kind(menu: &str) -> &str {
+    match menu {
+        "header/file" => "file",
+        "header/view" => "view",
+        "header/help" => "help",
+        "header/workspaces" => "workspace",
+        "canvas/menu" => "canvas",
+        "canvas/selection" => "selection",
+        "panel/layer-menu" => "layer",
+        "panel/group-menu" => "group",
+        "panel/colour-menu" => "colour",
+        "panel/palette-menu" => "palette",
+        "panel/note-menu" => "note",
+        "panel/stage-menu" => "stage",
+        "strips/layer-options" => "timeline",
+        other => other,
+    }
+}
+
+/// The menus' picks since the last pass, into what was done (each pass, before the run).
+pub fn note_picks(f: &mut Frame, s: &mut State) {
+    for (menu, item) in f.take_picks() {
+        let kind = menu_kind(&menu).to_string();
+        did(s, format!("{kind}:{item}"));
+    }
+    let open: Vec<&'static str> = WATCHED.iter().copied().filter(|w| f.is_open(w)).collect();
+    for w in &open {
+        if !s.did.open.contains(w) {
+            did(s, format!("open:{w}"));
+        }
+    }
+    s.did.open = open;
+}
+
+/// An action as what was done: `act:` and its words (a File item also as `file:`).
+pub fn note_action(s: &mut State, a: &Action) {
+    let what = match a {
+        Action::Undo => "Undo".to_string(),
+        Action::Redo => "Redo".to_string(),
+        Action::File(x) => format!("File: {x}"),
+        Action::NewDrawing => "New drawing".to_string(),
+        Action::Play => "Play".to_string(),
+        Action::Stop => "Stop".to_string(),
+        Action::PreviousFrame => "Previous frame".to_string(),
+        Action::NextFrame => "Next frame".to_string(),
+        Action::GoToFrame(n) => format!("Go to frame {n}"),
+        Action::PreviousDrawing => "Previous drawing".to_string(),
+        Action::NextDrawing => "Next drawing".to_string(),
+        Action::NewLayer => "New layer".to_string(),
+        Action::Other(x) => x.clone(),
+    };
+    did(s, format!("act:{what}"));
+}
 
 /// A practice set: its id, title, and tasks (steps that check the project).
 pub struct Set {
@@ -562,6 +709,11 @@ pub const SETS: &[Set] = &[
         tasks: practice_bounce,
     },
     Set {
+        id: "timing",
+        title: "Timing and the timeline",
+        tasks: practice_timing,
+    },
+    Set {
         id: "shapes-text",
         title: "Shapes and text",
         tasks: practice_shapes,
@@ -591,6 +743,11 @@ pub const SETS: &[Set] = &[
         title: "Getting around",
         tasks: practice_around,
     },
+    Set {
+        id: "files",
+        title: "Files, settings and help",
+        tasks: practice_files,
+    },
 ];
 
 fn task(
@@ -603,6 +760,318 @@ fn task(
     step(Target::Nothing, title, note, wait)
         .about(feature)
         .hint(hint)
+}
+
+fn practice_timing() -> Vec<Step> {
+    vec![
+        task(
+            "Three drawings",
+            "Draw something on frame 1, then make two more drawings on the next frames (F7).",
+            Wait::MoreCels(2),
+            "anim.timeline",
+            "F7 makes a blank keyframe on the next frame.",
+        )
+        .in_ws(Workspace::Animate),
+        task(
+            "The sheet",
+            "Open the Sheet tab: the exposure sheet of the cut.",
+            Wait::OpenedTab("Sheet"),
+            "anim.sheet",
+            "The Sheet tab is in the panel on the right.",
+        ),
+        task(
+            "Step through",
+            "Go to the next frame and back (the arrow keys, or , and .).",
+            Wait::FrameMoved,
+            "anim.frames",
+            "Click a frame number on the timeline too.",
+        ),
+        task(
+            "Hold it",
+            "Hold a drawing one frame longer (F5), or put the layer on twos.",
+            Wait::Did(&[
+                "key:extend-frame",
+                "key:remove-frame",
+                "act:Extend frame",
+                "act:Extend hold",
+                "act:Remove frame",
+                "act:Set hold: *",
+                "act:Set holds: *",
+                "timeline:All on ones",
+                "timeline:All on twos",
+                "timeline:All on threes",
+            ]),
+            "anim.holds",
+            "Right-click the layer's name on the timeline › All on twos.",
+        ),
+        task(
+            "Copy frames",
+            "Copy some frames and paste them further on.",
+            Wait::Did(&[
+                "key:copy-frames",
+                "key:paste-frames",
+                "key:duplicate-frames",
+                "act:Copy frames",
+                "act:Paste frames",
+                "act:Duplicate frames",
+            ]),
+            "anim.copy",
+            "Alt+C copies the frame, Alt+V pastes.",
+        ),
+        task(
+            "Keys and breakdowns",
+            "Mark a drawing as a key (Shift+K).",
+            Wait::Did(&["key:mark-kind", "act:Mark*"]),
+            "anim.marks",
+            "Press Shift+K again to change it to a breakdown.",
+        ),
+        task(
+            "Flip",
+            "Flip between this drawing and the one before (hold the flip key).",
+            Wait::Did(&["key:flip", "key:flip-keys", "act:Flip", "act:Flip keys"]),
+            "anim.flip",
+            "Look up the flip keys in Settings › Keyboard shortcuts.",
+        ),
+        task(
+            "A marker",
+            "Add a marker on the timeline.",
+            Wait::Did(&["key:add-marker", "act:Add a marker", "act:Add a marker now"]),
+            "anim.markers",
+            "Right-click the frame ruler › Add a marker.",
+        ),
+        task(
+            "The light table",
+            "Pin this frame to the light table, then go to another one.",
+            Wait::Did(&["key:pin-frame", "act:Pin this frame"]),
+            "anim.light-table",
+            "The pin key is in Settings › Keyboard shortcuts.",
+        ),
+        task(
+            "A static layer",
+            "Make a layer static: one drawing the whole cut long.",
+            Wait::Did(&[
+                "timeline:Static: one drawing all cut long",
+                "timeline:Cel layer: a drawing per exposure",
+            ]),
+            "anim.layer-kinds",
+            "Right-click the layer's name on the timeline › Static.",
+        ),
+        task(
+            "Stages",
+            "Give a layer a stage (rough, clean, colour…).",
+            Wait::Did(&["stage:*", "layer:Stage*", "act:Stage: *"]),
+            "anim.stages",
+            "Right-click a layer › Stage.",
+        ),
+        task(
+            "Lock it",
+            "Lock a layer so it can't be painted on.",
+            Wait::Locked,
+            "anim.lock",
+            "Right-click the layer's name on the timeline › Lock layer, or its lock in the Layer tab.",
+        ),
+        task(
+            "Motion keys",
+            "Move a layer across the screen with two motion keys.",
+            Wait::Did(&["layer:Motion keys…"]),
+            "anim.motion",
+            "Right-click a layer › Motion keys….",
+        ),
+        task(
+            "Lip-sync",
+            "Open Lip-sync on a sound.",
+            Wait::Did(&["act:Lip-sync: open *"]),
+            "sound.lipsync",
+            "Import a sound, then press the mouth icon on its row of the timeline.",
+        ),
+        task(
+            "Cuts",
+            "Open a cut's settings.",
+            Wait::Did(&["open:dialog/cut"]),
+            "scenes.cuts",
+            "Right-click the Scene or Cut tray on the timeline › Cut settings….",
+        ),
+    ]
+}
+
+fn practice_files() -> Vec<Step> {
+    vec![
+        task(
+            "A new project",
+            "Open New project and see the sizes on offer.",
+            Wait::Did(&["file:New…", "key:new", "open:dialog/new"]),
+            "file.new",
+            "File › New… (Ctrl+N).",
+        ),
+        task(
+            "Open",
+            "Open the Open window (Ctrl+O); cancel it if you like.",
+            Wait::Did(&["file:Open…", "key:open"]),
+            "file.open",
+            "File › Open….",
+        ),
+        task(
+            "Save",
+            "Save the project (Ctrl+S).",
+            Wait::Did(&["file:Save", "file:Save as…", "key:save", "key:save-as"]),
+            "file.save",
+            "File › Save.",
+        ),
+        task(
+            "Versions",
+            "Look at the project's versions.",
+            Wait::Did(&["open:dialog/versions"]),
+            "file.versions",
+            "File › Versions… shows once the project is saved (the task before).",
+        ),
+        task(
+            "Import",
+            "Import a picture.",
+            Wait::Did(&["file:Import…", "key:import"]),
+            "file.import",
+            "File › Import… (Ctrl+I), or drop a picture on the canvas.",
+        ),
+        task(
+            "A linked picture",
+            "Place a linked picture: it's read again when the file changes.",
+            Wait::Did(&["file:Place linked picture…"]),
+            "file.linked",
+            "File › Place linked picture….",
+        ),
+        task(
+            "Frames from files",
+            "Bring in an image sequence or a video's frames.",
+            Wait::Did(&["file:Image sequence…", "file:Video frames…"]),
+            "file.sequence",
+            "File › Image sequence….",
+        ),
+        task(
+            "Export",
+            "Export this frame as a PNG.",
+            Wait::Did(&["file:Export…", "act:File: Export…"]),
+            "file.export",
+            "File › Export… (Ctrl+E).",
+        ),
+        task(
+            "A film of the drawing",
+            "Open Film of the drawing.",
+            Wait::Did(&["file:Film of the drawing…"]),
+            "file.film",
+            "File › Film of the drawing….",
+        ),
+        task(
+            "Actions",
+            "Open Actions.",
+            Wait::Did(&["file:Actions…"]),
+            "file.actions",
+            "File › Actions….",
+        ),
+        task(
+            "Project settings",
+            "Open the project's settings.",
+            Wait::Did(&["open:dialog/project"]),
+            "file.project-settings",
+            "File › Project settings….",
+        ),
+        task(
+            "Canvas size",
+            "Open Canvas size and look at the anchor.",
+            Wait::Did(&["open:dialog/canvas"]),
+            "canvas.size",
+            "File › Canvas size….",
+        ),
+        task(
+            "Report a bug",
+            "Open the bug report (you don't have to send it).",
+            Wait::Did(&["open:dialog/bug"]),
+            "file.bug",
+            "The bug button is at the top right of the window.",
+        ),
+        task(
+            "Where Quit is",
+            "Open the File menu: Quit is at its foot (Ctrl+Q). Close the menu again.",
+            Wait::Did(&["open:header/file"]),
+            "file.quit",
+            "File is at the top left of the window.",
+        ),
+        task(
+            "Settings",
+            "Open Settings (Ctrl+,).",
+            Wait::Did(&["open:dialog/settings"]),
+            "settings",
+            "File › Settings….",
+        ),
+        task(
+            "Shortcuts",
+            "Look at the keyboard shortcuts in Settings.",
+            Wait::SettingsAt(3),
+            "settings.shortcuts",
+            "Help › Keyboard shortcuts….",
+        ),
+        task(
+            "Reduce motion",
+            "In Settings › General, turn Reduce motion on (and off again if you like).",
+            Wait::ReduceMotion,
+            "settings.startup",
+            "File › Settings… › General.",
+        ),
+        task(
+            "Drawing checks",
+            "Open Settings › Drawing checks.",
+            Wait::SettingsAt(7),
+            "settings.drawing-checks",
+            "File › Settings… › Drawing checks, the last section.",
+        ),
+        task(
+            "Pen test",
+            "Open the Pen test and draw in it.",
+            Wait::Did(&["open:dialog/pen-test"]),
+            "settings.pen-test",
+            "The start page has Pen test (File › Start page).",
+        ),
+        task(
+            "About",
+            "Open About Krayumi.",
+            Wait::Did(&["open:dialog/about"]),
+            "start.about",
+            "Help › About Krayumi.",
+        ),
+        task(
+            "Updates",
+            "In About Krayumi, press Check now.",
+            Wait::UpdateChecked,
+            "settings.updates",
+            "Help › About Krayumi › Check now.",
+        ),
+        task(
+            "Help",
+            "Open Help from the Help menu and search for a tool.",
+            Wait::Did(&["help:Help…"]),
+            "start.help",
+            "Help › Help… (F1).",
+        ),
+        task(
+            "Guide mode",
+            "Turn on guide mode and point at the bug button.",
+            Wait::Guide,
+            "start.guide",
+            "Help › Guide mode (Shift+F1).",
+        ),
+        task(
+            "Tours",
+            "Open the list of tours (you can take one later).",
+            Wait::Did(&["open:dialog/tours"]),
+            "start.tours",
+            "Help › Take a tour….",
+        ),
+        task(
+            "Practice",
+            "Open the list of practice sets.",
+            Wait::Did(&["open:dialog/practice"]),
+            "start.practice",
+            "Help › Practice….",
+        ),
+    ]
 }
 
 fn practice_drawing() -> Vec<Step> {
@@ -671,6 +1140,62 @@ fn practice_drawing() -> Vec<Step> {
             "drawing.pixel-art",
             "Zoom in a lot: the pixel grid shows, and each click is one pixel.",
         ),
+        task(
+            "Pick a colour",
+            "Pick a colour from your drawing with the Eyedropper, then paint with it.",
+            Wait::Tool(Tool::Eyedropper),
+            "tool.eyedropper",
+            "Eyedropper is on the tool rail (I); click on a colour you painted.",
+        ),
+        task(
+            "Smudge it",
+            "Pick Smudge and push the edge of a stroke.",
+            Wait::Tool(Tool::Smudge),
+            "tool.smudge",
+            "Smudge is on the tool rail (S).",
+        ),
+        task(
+            "Clone a part",
+            "Pick Clone / heal, Alt+click a part of your drawing, then paint somewhere else to copy it there.",
+            Wait::Tool(Tool::Clone),
+            "tool.clone",
+            "Clone / heal is on the tool rail (J).",
+        ),
+        task(
+            "A pen path",
+            "Pick the Pen, click a few corners, close the path on its first point, and fill it.",
+            Wait::Tool(Tool::Pen),
+            "tool.pen",
+            "Pen path is on the tool rail (P).",
+        ),
+        task(
+            "Push a line",
+            "Pick Liquify and push part of a line sideways.",
+            Wait::Tool(Tool::Liquify),
+            "tool.liquify",
+            "Liquify is on the tool rail (K).",
+        ),
+        task(
+            "Brush size",
+            "Make the brush bigger with ], then smaller with [.",
+            Wait::Did(&["key:bigger", "key:smaller"]),
+            "brush.size",
+            "] and [ are beside P on the keyboard.",
+        ),
+        task(
+            "Your own brush",
+            "Open the Brush creator from the Brushes tab.",
+            Wait::Did(&["open:dialog/brush-creator"]),
+            "brush.creator",
+            "Right-click a brush in the Brushes tab › Make a copy…, or the + at the top of the tab.",
+        ),
+        task(
+            "Record it",
+            "Start recording a timelapse, then draw a few strokes.",
+            Wait::Did(&["canvas:Record timelapse", "canvas:Watch the timelapse…"]),
+            "timelapse",
+            "Right-click the canvas › More › Record timelapse.",
+        ),
     ]
 }
 
@@ -726,6 +1251,76 @@ fn practice_layers() -> Vec<Step> {
             "layers.masks",
             "The mask button under the Layer tab's list.",
         ),
+        task(
+            "A group",
+            "Put two layers in a group, then hide the group with its eye.",
+            Wait::Did(&["layer:New group"]),
+            "layers.groups",
+            "Right-click a layer in the Layer tab › New group.",
+        ),
+        task(
+            "A line layer",
+            "Make a line layer and draw two strokes on it.",
+            Wait::LineLayer,
+            "layers.line",
+            "Right-click a layer › New line layer.",
+        ),
+        task(
+            "Move one line",
+            "Pick Select line and drag one of the two strokes somewhere else.",
+            Wait::Tool(Tool::Lines),
+            "tool.select-line",
+            "Select line is on the tool rail (Shift+V).",
+        ),
+        task(
+            "A smart layer",
+            "Make a layer smart, shrink it with Transform, then grow it back: it stays sharp.",
+            Wait::Did(&["layer:Make smart layer"]),
+            "layers.smart",
+            "Right-click a layer › Make smart layer.",
+        ),
+        task(
+            "A live copy",
+            "Make a live copy of a layer, move it, then paint on the original: the copy follows.",
+            Wait::Did(&["layer:New live copy"]),
+            "layers.live-copy",
+            "Right-click a layer › New live copy.",
+        ),
+        task(
+            "To pixels",
+            "Write a word with the Text tool, then turn its layer into pixels.",
+            Wait::Did(&["layer:Convert to pixels", "layer:Rasterize"]),
+            "layers.rasterize",
+            "Right-click the text layer › Convert to pixels.",
+        ),
+        task(
+            "Your lines as the reference",
+            "Make your line layer the reference, then fill an area on another layer.",
+            Wait::Did(&["layer:Reference*"]),
+            "layers.reference",
+            "Right-click the line layer › Reference.",
+        ),
+        task(
+            "A drop shadow",
+            "Give a layer a drop shadow.",
+            Wait::Styled,
+            "layers.style",
+            "Right-click a layer › Layer style…, then turn on Drop shadow.",
+        ),
+        task(
+            "Layer comps",
+            "Open Layer comps and keep two comps with different layers showing.",
+            Wait::Did(&["layer:Layer comps…"]),
+            "layers.comps",
+            "Right-click a layer › Layer comps….",
+        ),
+        task(
+            "Copy to a layer",
+            "Select part of a drawing and copy it to a new layer.",
+            Wait::Did(&["key:copy-to-layer", "act:Copy to a new layer"]),
+            "layers.copy-to-layer",
+            "Ctrl+J copies what's selected to a new layer.",
+        ),
     ]
 }
 
@@ -759,6 +1354,99 @@ fn practice_selections() -> Vec<Step> {
             Wait::SelStroked,
             "sel.stroke",
             "Right-click inside the selection › Stroke…, then Done.",
+        ),
+        task(
+            "A lasso",
+            "Pick Lasso select and draw round an odd shape.",
+            Wait::Tool(Tool::Lasso),
+            "tool.lasso-select",
+            "Press L, or pick Lasso select on the tool rail.",
+        )
+        .in_ws(Workspace::Draw),
+        task(
+            "All and nothing",
+            "Select everything, then deselect.",
+            Wait::Did(&["canvas:Select all", "key:select-all"]),
+            "sel.all",
+            "Ctrl+A selects all, Ctrl+D deselects.",
+        ),
+        task(
+            "Copy and paste",
+            "Copy part of your drawing and paste it beside.",
+            Wait::Did(&["selection:Copy", "selection:Cut", "key:copy", "key:cut"]),
+            "sel.clipboard",
+            "Select, then Ctrl+C and Ctrl+V.",
+        ),
+        task(
+            "Turn it inside out",
+            "Select a shape, invert the selection, and fill around it.",
+            Wait::Did(&["selection:Invert selection", "key:invert-selection"]),
+            "sel.invert",
+            "Right-click inside the selection › Invert selection (Ctrl+Shift+I).",
+        ),
+        task(
+            "A soft edge",
+            "Feather a selection and fill it.",
+            Wait::Did(&[
+                "selection:Feather selection",
+                "selection:Grow selection",
+                "selection:Shrink selection",
+            ]),
+            "sel.feather",
+            "Right-click inside the selection › Feather selection.",
+        ),
+        task(
+            "Refine the edge",
+            "Open Refine edge on a selection and smooth it.",
+            Wait::Did(&["open:dialog/refine"]),
+            "sel.refine",
+            "Right-click inside the selection › Refine edge….",
+        ),
+        task(
+            "Paint a selection",
+            "Turn on quick mask, paint where you want to select, turn it off and fill.",
+            Wait::Did(&[
+                "selection:Quick mask",
+                "canvas:Quick mask",
+                "key:quick-mask",
+            ]),
+            "sel.quick-mask",
+            "Press Q, paint, then Q again.",
+        ),
+        task(
+            "Keep it",
+            "Save a selection so you can load it again later.",
+            Wait::Did(&["selection:Save selection"]),
+            "sel.saved",
+            "Right-click inside the selection › Save selection.",
+        ),
+        task(
+            "What's on a layer",
+            "Select what's on a layer and recolour it.",
+            Wait::Did(&["selection:Select layer contents"]),
+            "sel.layer-contents",
+            "Right-click inside a selection › Select layer contents.",
+        ),
+        task(
+            "Fill and clear",
+            "Fill a selection, then clear a smaller part of it.",
+            Wait::Did(&["selection:Fill selection", "key:clear-selected"]),
+            "sel.fill",
+            "Right-click inside the selection › Fill selection; Delete clears.",
+        ),
+        task(
+            "Flip it",
+            "Flip a selected part of your drawing.",
+            Wait::Did(&["selection:Flip horizontally", "selection:Flip vertically"]),
+            "sel.flip",
+            "Right-click inside the selection › Flip horizontally.",
+        ),
+        task(
+            "Crop",
+            "Select part of the canvas and crop to it.",
+            Wait::Did(&["file:Crop to selection", "act:Crop to selection"]),
+            "canvas.crop",
+            "File › Crop to selection.",
         ),
     ]
 }
@@ -841,6 +1529,34 @@ fn practice_symmetry() -> Vec<Step> {
             "guides.symmetry",
             "Paint anywhere on the canvas.",
         ),
+        task(
+            "Perspective",
+            "Turn on a 2-point perspective guide and draw a box along it.",
+            Wait::Did(&["canvas:Guides"]),
+            "guides",
+            "Right-click the canvas › More › Guides.",
+        ),
+        task(
+            "A seamless tile",
+            "Turn on Wrap around and paint across an edge: it comes in on the other side.",
+            Wait::Did(&["canvas:Wrap around (seamless tile)"]),
+            "guides.wrap",
+            "Right-click the canvas › More › Wrap around (seamless tile).",
+        ),
+        task(
+            "Measure",
+            "Measure the width of something you drew.",
+            Wait::Tool(Tool::Measure),
+            "tool.measure",
+            "Measure is on the tool rail (Shift+U); drag across.",
+        ),
+        task(
+            "Rulers",
+            "Show the rulers along the canvas.",
+            Wait::Did(&["view:Rulers"]),
+            "view.rulers",
+            "View › Rulers.",
+        ),
     ]
 }
 
@@ -903,6 +1619,51 @@ fn practice_colour() -> Vec<Step> {
             "layers.fill",
             "Right-click a layer › New fill layer….",
         ),
+        task(
+            "Fill by drawing round",
+            "Pick Lasso fill and draw round an area to fill it.",
+            Wait::Tool(Tool::Lasso),
+            "tool.lasso-fill",
+            "In the Colour workspace, Lasso fill is on the tool rail (F).",
+        )
+        .in_ws(Workspace::Colour),
+        task(
+            "A palette colour",
+            "Right-click a colour in the palette and make it the colour you're painting with.",
+            Wait::Did(&["colour:*"]),
+            "colour.swatch",
+            "The palette is in the Colour tab; right-click one of its colours.",
+        ),
+        task(
+            "Check the values",
+            "Look at your picture in greys, then in Notan.",
+            Wait::Did(&[
+                "canvas:Grayscale view",
+                "canvas:Notan view",
+                "canvas:Squint view",
+                "key:grey-view",
+            ]),
+            "colour.views",
+            "Right-click the canvas › More › Grayscale view (Ctrl+Y).",
+        ),
+        task(
+            "Colour spaces",
+            "Convert the project's colours to Display P3 (and back if you like).",
+            Wait::Did(&[
+                "file:Convert colours to Display P3",
+                "file:Convert colours to sRGB",
+                "file:Read the colours as the other space",
+            ]),
+            "colour.convert",
+            "File › Convert colours to Display P3.",
+        ),
+        task(
+            "Colorize",
+            "Draw a closed line drawing, then colour three areas of it with colorize hints.",
+            Wait::Colorized,
+            "colour.colorize",
+            "Pick the Fill tool, open its settings ⚙ and choose Colorize mask.",
+        ),
     ]
 }
 
@@ -928,6 +1689,20 @@ fn practice_review() -> Vec<Step> {
             Wait::Replied,
             "review.pins",
             "View › Notes…, Reply under the note, write it and Post.",
+        ),
+        task(
+            "Note menu",
+            "Right-click a note and resolve it (or reply).",
+            Wait::Did(&["note:*"]),
+            "review.notes",
+            "Right-click a note in the Review panel.",
+        ),
+        task(
+            "Draw together",
+            "Open Draw together to see how to invite someone.",
+            Wait::Together,
+            "together",
+            "The Draw together button is at the top right of the window.",
         ),
     ]
 }
@@ -1015,6 +1790,91 @@ fn practice_around() -> Vec<Step> {
             "view.moodboard",
             "View › Moodboard. Drop a picture on it (or Add pictures…), press Pick colours, click the picture.",
         ),
+        task(
+            "Workspaces",
+            "Switch to the Animate workspace.",
+            Wait::Workspace(Workspace::Animate),
+            "start.workspaces",
+            "The workspace tabs are at the top of the window.",
+        ),
+        task(
+            "Your own workspace",
+            "Open Edit workspaces and look at what each one shows.",
+            Wait::Did(&["open:dialog/workspaces"]),
+            "view.workspaces-edit",
+            "Right-click a workspace tab › Edit workspaces….",
+        ),
+        task(
+            "The panel",
+            "Open the Layer tab of the panel.",
+            Wait::OpenedTab("Layer"),
+            "start.panel",
+            "The panel's tabs are along its top, on the right.",
+        )
+        .in_ws(Workspace::Draw),
+        task(
+            "Back in time",
+            "Paint three strokes, then use History to go back to after the first.",
+            Wait::Undo,
+            "start.history",
+            "History is the last tab of the panel; click a step to go back to it.",
+        ),
+        task(
+            "Undo and redo",
+            "Paint a stroke, undo it (Ctrl+Z), then redo it (Ctrl+Shift+Z).",
+            Wait::Did(&["act:Redo", "key:redo"]),
+            "start.undo",
+            "The arrows at the top of the window undo and redo too.",
+        ),
+        task(
+            "Move round",
+            "Move the view: hold Space and drag the canvas.",
+            Wait::Panned,
+            "tool.hand",
+            "Or pick the Hand on the tool rail.",
+        ),
+        task(
+            "Zoom",
+            "Zoom in on a detail (= or the mouse wheel).",
+            Wait::Zoomed,
+            "view.zoom",
+            "Press 0 afterwards to fit the canvas again.",
+        ),
+        task(
+            "Turn the view",
+            "Turn the view (4 or 6), then straighten it (5).",
+            Wait::Turned,
+            "view.rotate",
+            "View › Rotate view, or press H to flip it.",
+        ),
+        task(
+            "A reference picture",
+            "Show the reference pictures beside the canvas, and add one.",
+            Wait::Did(&["view:Reference pictures", "key:reference"]),
+            "view.references",
+            "View › Reference pictures (Alt+R).",
+        ),
+        task(
+            "Hide the bars",
+            "Hide the timeline (or the tools or the panel), then show it again.",
+            Wait::Did(&["view:Panel", "view:Timeline", "view:Tools"]),
+            "view.bars",
+            "View › Timeline.",
+        ),
+        task(
+            "Full screen",
+            "Go full screen, then come back (F11 both ways).",
+            Wait::Did(&["view:Full screen", "key:full-screen", "act:Full screen"]),
+            "view.full-screen",
+            "View › Full screen.",
+        ),
+        task(
+            "The start page",
+            "Go to the start page, then come back to your project.",
+            Wait::Did(&["file:Start page"]),
+            "start.start-page",
+            "File › Start page; your project is the first tile.",
+        ),
     ]
 }
 
@@ -1052,6 +1912,12 @@ struct Snap {
     mixer_picks: u32,
     check_runs: u32,
     past_changes: u32,
+    did: u64,
+    /// the view: zoom, angle, flip, pan (bits)
+    view: (u32, u32, bool, (u32, u32)),
+    frame: u32,
+    reduce_motion: bool,
+    update_checks: u32,
 }
 
 fn cels(s: &State) -> usize {
@@ -1077,6 +1943,16 @@ impl Snap {
             mixer_picks: s.mixer.picks,
             check_runs: s.check.runs,
             past_changes: s.tooling.past_changes,
+            did: s.did.n,
+            view: (
+                s.view.zoom.to_bits(),
+                s.view.angle.to_bits(),
+                s.view.flip,
+                (s.view.pan.0.to_bits(), s.view.pan.1.to_bits()),
+            ),
+            frame: s.frame,
+            reduce_motion: s.settings.reduce_motion,
+            update_checks: s.update.checks,
         }
     }
 }
@@ -1191,6 +2067,25 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Posed => !s.mannequin.guides.is_empty() && s.tooling.history_done > was.drawn + 1,
         Wait::PixelArt => s.pixel.on && s.tooling.history_done > was.drawn,
         Wait::InputDevices => s.dialogs.settings.open && s.dialogs.settings.section == 6,
+        Wait::Did(keys) => did_since(s, was.did, keys),
+        Wait::Zoomed => s.view.zoom.to_bits() != was.view.0,
+        Wait::Turned => s.view.angle.to_bits() != was.view.1 || s.view.flip != was.view.2,
+        Wait::Panned => (s.view.pan.0.to_bits(), s.view.pan.1.to_bits()) != was.view.3,
+        Wait::FrameMoved => s.frame != was.frame,
+        Wait::OpenedTab(l) => {
+            let at = s.panel_tab[s.workspace.index()];
+            at != was.tab
+                && crate::shell::panel::tabs_for(s.workspace)
+                    .get(at)
+                    .is_some_and(|t| t.0 == *l)
+        }
+        Wait::Styled => any(|l| l.styled),
+        Wait::Locked => any(|l| l.locked),
+        Wait::Colorized => !s.colorize.is_empty(),
+        Wait::Together => s.together.open,
+        Wait::SettingsAt(n) => s.dialogs.settings.open && s.dialogs.settings.section == *n,
+        Wait::ReduceMotion => s.settings.reduce_motion != was.reduce_motion,
+        Wait::UpdateChecked => s.update.checks > was.update_checks,
     }
 }
 
@@ -1216,6 +2111,7 @@ fn target_rect(f: &Frame, st: &Step, s: &State) -> Option<Rect> {
 /// Each pass, after everything: the first-time offer, the step shown, moving on when it's
 /// done.
 pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
+    note_picks(f, s);
     // the first time the app opens: the tour offered once (never in tests)
     if !cfg!(test) && !s.settings.tour_offered && s.tour.is_none() {
         offer(f, win, s);
@@ -1573,9 +2469,11 @@ pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
     if !s.practice_ui {
         return;
     }
+    // (a row each: twelve sets fit the smallest window)
+    const ROW: f32 = 56.0;
     let mut open = s.practice_ui;
     let mut was = s.practice_was;
-    let size = (520.0, 150.0 + SETS.len() as f32 * 64.0);
+    let size = (520.0, 150.0 + SETS.len() as f32 * ROW);
     let inner = crate::shell::kit::modal_content(win, size);
     let done = s.settings.practice_done.clone();
     let mut go: Option<(&str, usize)> = None;
@@ -1626,7 +2524,7 @@ pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
                 ) {
                     go = Some((set.id, first_left.unwrap_or(0)));
                 }
-                y += 64.0;
+                y += ROW;
             }
         },
     );
@@ -1636,5 +2534,130 @@ pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
         f.close();
         s.practice_was = false;
         practise(s, id, at);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every string in the app's own source, but this file's (the menu items, actions and
+    /// constants a check can name).
+    fn source_strings() -> std::collections::HashSet<String> {
+        fn walk(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        let mut set = std::collections::HashSet::new();
+        for p in files {
+            let name = p.file_name().unwrap().to_string_lossy().to_string();
+            if name == "tour.rs" || name.ends_with("tests.rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&p).unwrap();
+            let mut rest = text.as_str();
+            while let Some(a) = rest.find('"') {
+                let after = &rest[a + 1..];
+                let Some(b) = after.find('"') else {
+                    break;
+                };
+                set.insert(after[..b].to_string());
+                rest = &after[b + 1..];
+            }
+        }
+        set
+    }
+
+    /// Each practice check names something the app does: a shortcut it has, a window it
+    /// watches, or a menu item or action its source spells that way.
+    #[test]
+    fn every_check_names_something_the_app_does() {
+        let strings = source_strings();
+        let named = |x: &str| {
+            let x = x.trim_end_matches('*');
+            x.is_empty() || strings.iter().any(|s| s.starts_with(x))
+        };
+        let kinds = [
+            "file",
+            "view",
+            "help",
+            "workspace",
+            "canvas",
+            "selection",
+            "layer",
+            "group",
+            "colour",
+            "palette",
+            "note",
+            "stage",
+            "timeline",
+        ];
+        let mut bad = Vec::new();
+        for set in SETS {
+            for t in (set.tasks)() {
+                let Wait::Did(keys) = t.wait else {
+                    continue;
+                };
+                for k in keys {
+                    let (kind, what) = k.split_once(':').expect("kind:what");
+                    let ok = match kind {
+                        "key" => crate::shell::shortcuts::ACTIONS
+                            .iter()
+                            .any(|a| a.id == what),
+                        "open" => WATCHED.contains(&what),
+                        "act" => named(what.strip_prefix("File: ").unwrap_or(what)),
+                        k if kinds.contains(&k) => named(what),
+                        _ => false,
+                    };
+                    if !ok {
+                        bad.push(format!("{} › {}: {k}", set.id, t.title));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// Every Help entry has its practice: a task in a set, and the entry's practice line.
+    #[test]
+    fn every_help_entry_has_a_practice_task() {
+        let mut missing = Vec::new();
+        for e in &crate::shell::help::catalogue().features {
+            if practice_for(&e.id).is_none() {
+                missing.push(format!("{}: no task", e.id));
+            }
+            if e.practice.as_deref().is_none_or(str::is_empty) {
+                missing.push(format!("{}: no practice line", e.id));
+            }
+        }
+        assert!(missing.is_empty(), "{}", missing.join("\n"));
+    }
+
+    /// A key done before a task started doesn't count for it; one done after does.
+    #[test]
+    fn did_counts_only_what_came_after() {
+        let mut s = State::demo();
+        did(&mut s, "file:Save");
+        let since = s.did.n;
+        assert!(!did_since(&s, since, &["file:Save"]));
+        did(&mut s, "layer:New group");
+        assert!(did_since(&s, since, &["file:Save", "layer:New group"]));
+        assert!(did_since(&s, since, &["layer:*"]));
+        assert!(!did_since(&s, since, &["layer:New line layer"]));
+        for i in 0..400 {
+            did(&mut s, format!("act:{i}"));
+        }
+        assert_eq!(s.did.log.len(), DID_KEPT, "only the latest kept");
     }
 }
