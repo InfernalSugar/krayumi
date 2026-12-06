@@ -1,0 +1,781 @@
+//! The sketchbook (S15-T14): an endless page. A project of its own kind, made from the
+//! start page, with no edges: draw anywhere, pan forever, zoom from 1 % to 6400 %.
+//!
+//! It's an ordinary project underneath (the painter, its layers, brushes, undo, the History
+//! panel all work as they do), with three differences:
+//!
+//! - its painter is **unbounded** ([`brush::Painter::set_unbounded`]): it paints anywhere,
+//!   and tells which tiles changed;
+//! - what shows is the sketchbook's own picture ([`viewport::Pyramid`]): the changed tiles
+//!   go into it, and a view the size of the canvas card is put together from it each time
+//!   the drawing or the view changes. The card shows that picture 1:1, so the canvas's own
+//!   pan and zoom (wheel, pinch, keys) are taken into the sketchbook's view every frame
+//!   ([`absorb`]) and the canvas's view is put back to 1:1;
+//! - it's saved as a sketchbook file (`.krsketch`: only the drawn tiles, [`save_to`]).
+//!
+//! Frames: drag out an area to export it as a picture or to send it, its layers kept, to a
+//! new project in a tab of its own, where every tool works.
+//!
+//! Tools that need edges (selections, fills, transforms, filters…) aren't in a sketchbook
+//! yet: picking one says so.
+
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use viewport::{Pyramid, View};
+
+use super::Engine;
+use crate::state::{Action, State, Tool};
+
+/// The sketchbook file's extension and its format's name.
+pub const EXT: &str = "krsketch";
+pub const FORMAT: &str = "krayumi-sketchbook";
+pub const VERSION: u32 = 1;
+/// The painter's own small canvas (its picture is never shown).
+const PAINTER_SIDE: u32 = 256;
+/// The biggest frame exported or sent (each side, px).
+pub const FRAME_MAX: u32 = 8192;
+/// Paper.
+const PAPER: [u8; 3] = [255, 255, 255];
+/// The start page's and New menu's action.
+pub const NEW: &str = "New sketchbook";
+
+/// What the interface shows of the sketchbook (in [`State::sketch`]).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SketchUi {
+    pub on: bool,
+    /// the view (middle, zoom) as it is now, and what's drawn's box (document px)
+    pub cx: f64,
+    pub cy: f64,
+    pub zoom: f32,
+    pub bounds: Option<(f64, f64, f64, f64)>,
+    /// framing: drags draw a frame instead of paint
+    pub framing: bool,
+    /// the frame (document px: x0, y0, x1, y1)
+    pub frame: Option<(f64, f64, f64, f64)>,
+    /// tiles drawn, and their bytes (shown in the bar)
+    pub tiles: usize,
+}
+
+/// The engine's side.
+pub struct Sketch {
+    pub view: View,
+    pub pyramid: Pyramid,
+    /// what was put together last (the view and the picture's change count) and its pixels
+    shown: Option<(View, u64)>,
+    changes: u64,
+    buf: Vec<u8>,
+    /// the layers' look last seen (a change to one shows everywhere it has paint)
+    looks: String,
+    /// a frame being dragged out: where it started
+    framing_from: Option<(f64, f64)>,
+}
+
+impl std::fmt::Debug for Sketch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Sketch")
+            .field("view", &self.view)
+            .field("pyramid", &self.pyramid)
+            .finish()
+    }
+}
+
+impl Sketch {
+    fn new() -> Sketch {
+        Sketch {
+            view: View {
+                cx: 0.0,
+                cy: 0.0,
+                zoom: 1.0,
+                w: 1,
+                h: 1,
+            },
+            pyramid: Pyramid::new(),
+            shown: None,
+            changes: 0,
+            buf: Vec::new(),
+            looks: String::new(),
+            framing_from: None,
+        }
+    }
+}
+
+/// Makes the document open a sketchbook (an empty one: the project was just made new).
+pub fn enable(e: &mut Engine, s: &mut State) {
+    e.painter.set_unbounded(true);
+    e.painter.set_gpu_strokes(false);
+    e.frames.gpu = Default::default();
+    e.sketch = Some(Box::new(Sketch::new()));
+    s.sketch = SketchUi {
+        on: true,
+        zoom: 1.0,
+        ..SketchUi::default()
+    };
+    s.project.name = "Untitled sketchbook".into();
+    s.tool = Tool::Brush;
+    // (no animation on an endless page: no onion skin over it)
+    s.onion = false;
+}
+
+/// A new, empty sketchbook in place of the document (after "Save first?").
+pub fn start_new(e: &mut Engine, s: &mut State) {
+    super::files::new_sized(e, s, PAINTER_SIDE, PAINTER_SIDE);
+    enable(e, s);
+    super::files::mark_saved(e, s);
+    s.home.hide();
+}
+
+/// Whether `tool` works in a sketchbook.
+pub fn tool_ok(tool: Tool) -> bool {
+    matches!(tool, Tool::Brush | Tool::Eraser | Tool::Smudge | Tool::Hand)
+}
+
+/// The layers' look (each one's visibility, opacity, blend, place): when it changes, every
+/// painted tile is put together again.
+fn looks(e: &Engine) -> String {
+    let mut out = String::new();
+    for l in e.painter.layers() {
+        out.push_str(&format!(
+            "{}:{}:{:.3}:{}:{};",
+            l.id,
+            l.props.visible,
+            l.props.opacity,
+            l.props.blend.as_str(),
+            l.group()
+        ));
+    }
+    out
+}
+
+/// The canvas's own view (wheel, pinch, keys, the hand) taken into the sketchbook's, and
+/// put back to showing the card's picture 1:1. (`w`, `h`: the card's inner size.)
+pub fn absorb(sk: &mut Sketch, s: &mut State, w: u32, h: u32) {
+    let v = &mut s.view;
+    let moved = (v.zoom - 1.0).abs() > 1e-6
+        || v.pan != (0.0, 0.0)
+        || v.angle != 0.0
+        || v.flip
+        || (v.doc_w, v.doc_h) != (w, h);
+    if (v.doc_w, v.doc_h) == (w, h) && moved {
+        // a texture pixel d shows at card centre + pan + (d − size/2)·zoom; the sketchbook
+        // put world point p at d = (p − c)·z + size/2: so now z' = z·zoom, c' = c − pan/z'
+        let z2 = (sk.view.zoom * v.zoom).clamp(viewport::ZOOM_MIN, viewport::ZOOM_MAX);
+        sk.view.cx -= v.pan.0 as f64 / z2 as f64;
+        sk.view.cy -= v.pan.1 as f64 / z2 as f64;
+        sk.view.zoom = z2;
+        // (a smooth zoom still under way: what's left of it, from 1:1)
+        if let Some((goal, at)) = v.glide {
+            v.glide = Some((goal / v.zoom.max(1e-6), at));
+        }
+    }
+    v.doc_w = w.max(1);
+    v.doc_h = h.max(1);
+    v.zoom = 1.0;
+    v.pan = (0.0, 0.0);
+    v.angle = 0.0;
+    v.flip = false;
+    v.fitted = false;
+    sk.view.w = w.max(1);
+    sk.view.h = h.max(1);
+}
+
+/// The changes of the drawing go into the sketchbook's picture.
+fn take_changes(e: &mut Engine) {
+    e.painter.flush();
+    let mut keys = e.painter.take_changed_keys();
+    let now = looks(e);
+    let Some(sk) = e.sketch.as_mut() else { return };
+    if now != sk.looks {
+        sk.looks = now;
+        // (every place with paint, and every place that had some)
+        keys.extend(e.painter.painted_keys());
+        keys.extend(sk.pyramid.keys().collect::<Vec<_>>());
+        keys.sort_unstable();
+        keys.dedup();
+    }
+    if keys.is_empty() {
+        return;
+    }
+    for k in keys {
+        let t = e.painter.tile_picture(k);
+        sk.pyramid.set_tile(k, t.as_deref());
+    }
+    sk.pyramid.update();
+    sk.changes += 1;
+}
+
+/// The picture to show in a card of `w` × `h` (None: nothing changed since it was last
+/// asked for). Also publishes what the interface shows.
+pub fn picture<'a>(e: &'a mut Engine, s: &mut State, w: u32, h: u32) -> Option<&'a [u8]> {
+    take_changes(e);
+    let sk = e.sketch.as_mut()?;
+    absorb(sk, s, w, h);
+    s.sketch.cx = sk.view.cx;
+    s.sketch.cy = sk.view.cy;
+    s.sketch.zoom = sk.view.zoom;
+    s.sketch.tiles = sk.pyramid.drawn();
+    s.sketch.bounds = sk.pyramid.bounds();
+    if sk.shown == Some((sk.view, sk.changes)) {
+        return None;
+    }
+    let n = (sk.view.w * sk.view.h * 4) as usize;
+    sk.buf.resize(n, 0);
+    sk.pyramid.render(&sk.view, PAPER, &mut sk.buf);
+    sk.shown = Some((sk.view, sk.changes));
+    Some(&sk.buf)
+}
+
+/// The next [`picture`] is put together even if nothing changed (Help's previews).
+pub fn redraw_next(e: &mut Engine) {
+    if let Some(sk) = e.sketch.as_mut() {
+        sk.shown = None;
+    }
+}
+
+/// A point on the card's picture (its pixels) as a sketchbook point.
+pub fn to_world(e: &Engine, x: f32, y: f32) -> (f32, f32) {
+    match &e.sketch {
+        Some(sk) => {
+            let (wx, wy) = sk.view.to_doc(x, y);
+            (wx as f32, wy as f32)
+        }
+        None => (x, y),
+    }
+}
+
+/// A press, drag or lift while framing (card picture pixels): the frame drawn out.
+pub fn frame_pointer(e: &mut Engine, s: &mut State, phase: super::Phase, x: f32, y: f32) {
+    let Some(sk) = e.sketch.as_mut() else { return };
+    let (wx, wy) = sk.view.to_doc(x, y);
+    match phase {
+        super::Phase::Down => {
+            sk.framing_from = Some((wx, wy));
+            s.sketch.frame = None;
+        }
+        super::Phase::Move | super::Phase::Up => {
+            if let Some((ax, ay)) = sk.framing_from {
+                let f = (ax.min(wx), ay.min(wy), ax.max(wx), ay.max(wy));
+                s.sketch.frame = ((f.2 - f.0) >= 4.0 && (f.3 - f.1) >= 4.0).then_some(f);
+            }
+            if phase == super::Phase::Up {
+                sk.framing_from = None;
+            }
+        }
+    }
+}
+
+/// The sketchbook's actions (`Sketch: …`). Whether `name` was one.
+pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
+    if name == NEW {
+        super::files::apply(e, s, &Action::File(NEW.into()));
+        return true;
+    }
+    let Some(rest) = name.strip_prefix("Sketch: ") else {
+        return false;
+    };
+    // (what's just been painted counts: Fit all fits it too)
+    if e.sketch.is_some() {
+        take_changes(e);
+    }
+    let Some(sk) = e.sketch.as_mut() else {
+        return true;
+    };
+    match rest {
+        "fit" => {
+            sk.view = match sk.pyramid.bounds() {
+                Some(b) => View::fitting(b, sk.view.w, sk.view.h),
+                None => View {
+                    cx: 0.0,
+                    cy: 0.0,
+                    zoom: 1.0,
+                    ..sk.view
+                },
+            };
+        }
+        "100" => {
+            let (w, h) = (sk.view.w as f32, sk.view.h as f32);
+            sk.view = sk.view.zoomed_at(1.0 / sk.view.zoom, w / 2.0, h / 2.0);
+        }
+        "in" | "out" => {
+            let (w, h) = (sk.view.w as f32, sk.view.h as f32);
+            let k = if rest == "in" { 1.5 } else { 1.0 / 1.5 };
+            sk.view = sk.view.zoomed_at(k, w / 2.0, h / 2.0);
+        }
+        "frame" => {
+            s.sketch.framing = !s.sketch.framing;
+        }
+        "frame clear" => {
+            s.sketch.frame = None;
+            s.sketch.framing = false;
+        }
+        "frame show" => {
+            if let Some(f) = s.sketch.frame {
+                sk.view = View::fitting(f, sk.view.w, sk.view.h);
+            }
+        }
+        "export" => {
+            if let Some(f) = s.sketch.frame {
+                super::files::ask_frame_png(e, s, f);
+            }
+        }
+        "send" => {
+            if let Some(f) = s.sketch.frame {
+                match send_to_project(e, s, f) {
+                    Ok(p) => {
+                        s.tabs.open_after = Some(p.to_string_lossy().into_owned());
+                        s.tabs.ask = Some(crate::shell::tabs_ui::TabAsk::New);
+                        s.project.note = "The frame opens as a new project in a tab.".into();
+                    }
+                    Err(err) => s.project.note = format!("Couldn’t send the frame: {err}"),
+                }
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// A frame's size in whole pixels, checked.
+fn frame_px(f: (f64, f64, f64, f64)) -> Result<(i64, i64, u32, u32), String> {
+    let (x0, y0) = (f.0.floor() as i64, f.1.floor() as i64);
+    let (w, h) = (
+        (f.2.ceil() as i64 - x0).max(1),
+        (f.3.ceil() as i64 - y0).max(1),
+    );
+    if w > FRAME_MAX as i64 || h > FRAME_MAX as i64 {
+        return Err(format!(
+            "the frame is {w} × {h} px; {FRAME_MAX} px a side at most"
+        ));
+    }
+    Ok((x0, y0, w as u32, h as u32))
+}
+
+/// The area `f` as one picture (straight RGBA8 on white paper, as it shows).
+pub fn compose_area(e: &Engine, f: (f64, f64, f64, f64)) -> Result<(u32, u32, Vec<u8>), String> {
+    let (x0, y0, w, h) = frame_px(f)?;
+    let mut out = vec![255u8; (w * h * 4) as usize];
+    let ts = viewport::TILE as i64;
+    let (tx0, ty0) = (x0.div_euclid(ts), y0.div_euclid(ts));
+    let (tx1, ty1) = (
+        (x0 + w as i64 - 1).div_euclid(ts),
+        (y0 + h as i64 - 1).div_euclid(ts),
+    );
+    for ty in ty0..=ty1 {
+        for tx in tx0..=tx1 {
+            let Some(t) = e.painter.tile_picture((tx as i32, ty as i32)) else {
+                continue;
+            };
+            blit(&t, tx * ts, ty * ts, &mut out, x0, y0, w, h);
+        }
+    }
+    Ok((w, h, out))
+}
+
+/// A tile (RGBA8, at document place `tx`, `ty`) copied into `out` (`w` × `h` from `x0`,
+/// `y0`), where they meet.
+#[allow(clippy::too_many_arguments)]
+fn blit(t: &[u8], tx: i64, ty: i64, out: &mut [u8], x0: i64, y0: i64, w: u32, h: u32) {
+    let ts = viewport::TILE as i64;
+    for row in 0..ts {
+        let y = ty + row - y0;
+        if y < 0 || y >= h as i64 {
+            continue;
+        }
+        for col in 0..ts {
+            let x = tx + col - x0;
+            if x < 0 || x >= w as i64 {
+                continue;
+            }
+            let s = ((row * ts + col) * 4) as usize;
+            let d = ((y * w as i64 + x) * 4) as usize;
+            out[d..d + 4].copy_from_slice(&t[s..s + 4]);
+        }
+    }
+}
+
+/// One layer's pixels in the area (straight RGBA8, see-through where nothing's painted).
+fn layer_area(e: &Engine, drawing: u32, x0: i64, y0: i64, w: u32, h: u32) -> Vec<u8> {
+    let mut out = vec![0u8; (w * h * 4) as usize];
+    let ts = viewport::TILE as i64;
+    let mut t = vec![0u8; (ts * ts * 4) as usize];
+    for (tx, ty) in e.painter.drawing_tile_keys(drawing) {
+        let (px, py) = (tx as i64 * ts, ty as i64 * ts);
+        if px + ts <= x0 || py + ts <= y0 || px >= x0 + w as i64 || py >= y0 + h as i64 {
+            continue;
+        }
+        if e.painter.drawing_tile_rgba(drawing, (tx, ty), &mut t) {
+            blit(&t, px, py, &mut out, x0, y0, w, h);
+        }
+    }
+    out
+}
+
+/// The frame as a new project file (its layers kept), in the state folder: its path.
+pub fn send_to_project(e: &Engine, s: &State, f: (f64, f64, f64, f64)) -> Result<PathBuf, String> {
+    let (x0, y0, w, h) = frame_px(f)?;
+    let now = super::files::save::now_rfc3339();
+    let mut p = ppstudio::Project::new(
+        concat!("Krayumi ", env!("CARGO_PKG_VERSION")),
+        &now,
+        w,
+        h,
+        s.fps.max(1),
+    );
+    let mut cels = BTreeMap::new();
+    for (i, l) in e.painter.layers().iter().enumerate() {
+        let id = i as u32 + 1;
+        let drawing = format!("D{id}");
+        let rgba = layer_area(e, e.painter.layer_drawing(l.id), x0, y0, w, h);
+        p.put_drawing(&drawing, &rgba, None)
+            .map_err(|e| e.to_string())?;
+        cels.insert(id, drawing);
+        p.manifest.layers.push(ppstudio::Layer {
+            id,
+            name: l.props.name.clone(),
+            visible: l.props.visible,
+            opacity: l.props.opacity,
+            blend: l.props.blend.as_str().to_string(),
+            locked: false,
+            alpha_lock: false,
+            clip: false,
+            imported: false,
+            group: 0,
+            adjust: None,
+            style: None,
+            text: None,
+            lines: false,
+            fill: None,
+            smart: None,
+            copy_of: None,
+            link: None,
+            shape: None,
+        });
+    }
+    p.manifest.timeline.frames = vec![ppstudio::Frame { cels, hold: 1 }];
+    let dir = crate::paths::state_dir().join("sketch-frames");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stem = s.project.name.replace(['/', '\\'], "-");
+    let path = dir.join(format!(
+        "{stem} frame {}.ppstudio",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+    ));
+    p.save(&path).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// The frame as a PNG at `path`.
+pub fn export_png(e: &Engine, f: (f64, f64, f64, f64), path: &Path) -> Result<(), String> {
+    let (w, h, rgba) = compose_area(e, f)?;
+    let img = image::RgbaImage::from_raw(w, h, rgba).ok_or("the picture's size")?;
+    img.save_with_format(path, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())
+}
+
+/// Sketches far apart on a sketchbook just made (for `--render sketchbook`): a card of `w`
+/// × `h`, then everything fitted; `frame`: one of them framed.
+pub fn demo_page(e: &mut Engine, s: &mut State, w: u32, h: u32, frame: bool) {
+    let _ = picture(e, s, w, h);
+    s.tool = Tool::Brush;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(6.0);
+    s.settings.quick_shape = false;
+    s.settings.editable_strokes = 0;
+    let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
+    // a few small faces, far apart (the view moved between them)
+    for (k, (ox, oy)) in [
+        (0.0, 0.0),
+        (2600.0, -900.0),
+        (-1800.0, 1400.0),
+        (900.0, 2200.0),
+        (4200.0, 1500.0),
+    ]
+    .iter()
+    .enumerate()
+    {
+        if let Some(sk) = e.sketch.as_mut() {
+            sk.view.cx = *ox;
+            sk.view.cy = *oy;
+            sk.view.zoom = 1.0;
+        }
+        s.colour = [
+            [0.09, 0.09, 0.1, 1.0],
+            [0.91, 0.29, 0.18, 1.0],
+            [0.2, 0.45, 0.9, 1.0],
+        ][k % 3];
+        let ring: Vec<(f32, f32)> = (0..=48)
+            .map(|i| {
+                let a = i as f32 / 48.0 * std::f32::consts::TAU;
+                (cx + 120.0 * a.cos(), cy + 120.0 * a.sin())
+            })
+            .collect();
+        for path in [
+            ring,
+            vec![(cx - 50.0, cy - 30.0), (cx - 40.0, cy - 30.0)],
+            vec![(cx + 40.0, cy - 30.0), (cx + 50.0, cy - 30.0)],
+            vec![
+                (cx - 60.0, cy + 40.0),
+                (cx, cy + 70.0),
+                (cx + 60.0, cy + 40.0),
+            ],
+        ] {
+            for (i, p) in path.iter().enumerate() {
+                let ph = if i == 0 {
+                    super::Phase::Down
+                } else {
+                    super::Phase::Move
+                };
+                e.pointer(
+                    s,
+                    ph,
+                    super::Sample {
+                        x: p.0,
+                        y: p.1,
+                        pressure: 0.8,
+                        tilt: (0.0, 0.0),
+                        ms: i as u32 * 10,
+                    },
+                );
+            }
+            let last = *path.last().unwrap_or(&(cx, cy));
+            e.pointer(
+                s,
+                super::Phase::Up,
+                super::Sample {
+                    x: last.0,
+                    y: last.1,
+                    pressure: 0.8,
+                    tilt: (0.0, 0.0),
+                    ms: 999,
+                },
+            );
+            e.tick(s, std::time::Instant::now());
+        }
+    }
+    let _ = apply(e, s, "Sketch: fit");
+    if frame {
+        s.sketch.frame = Some((-150.0, -150.0, 150.0, 150.0));
+    }
+    let _ = picture(e, s, w, h);
+}
+
+// ---- the sketchbook file ----
+
+/// A layer as the sketchbook file keeps it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct FileLayer {
+    name: String,
+    visible: bool,
+    opacity: f32,
+    blend: String,
+    /// its tiles: column, row and the tile's name (`tiles/<name>`)
+    tiles: Vec<(i32, i32, String)>,
+}
+
+/// `manifest.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Manifest {
+    format: String,
+    version: u32,
+    app: String,
+    modified: String,
+    /// bottom → top
+    layers: Vec<FileLayer>,
+    /// the view: its middle and zoom
+    view: (f64, f64, f32),
+    /// the layer being painted on (its place in `layers`)
+    active: usize,
+}
+
+/// Saves the sketchbook to `path`: only the drawn tiles, each kept once (as the painter
+/// holds them: nothing's lost to rounding).
+pub fn save_to(e: &mut Engine, s: &State, path: &Path) -> Result<(), String> {
+    let mut tiles: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut layers = Vec::new();
+    let active_id = e.painter.active_layer();
+    let mut active = 0;
+    for (i, l) in e.painter.layers().iter().enumerate() {
+        if l.id == active_id {
+            active = i;
+        }
+        let d = e.painter.layer_drawing(l.id);
+        let mut list = Vec::new();
+        if let Some(copy) = e.painter.drawing_copy(d) {
+            for (k, t) in copy.into_decoded() {
+                let bytes = t.to_bytes();
+                let name = blake3::hash(&bytes).to_hex()[..32].to_string();
+                list.push((k.0, k.1, name.clone()));
+                tiles.entry(name).or_insert(bytes);
+            }
+        }
+        list.sort();
+        layers.push(FileLayer {
+            name: l.props.name.clone(),
+            visible: l.props.visible,
+            opacity: l.props.opacity,
+            blend: l.props.blend.as_str().to_string(),
+            tiles: list,
+        });
+    }
+    let view = e
+        .sketch
+        .as_ref()
+        .map_or((0.0, 0.0, 1.0), |sk| (sk.view.cx, sk.view.cy, sk.view.zoom));
+    let m = Manifest {
+        format: FORMAT.into(),
+        version: VERSION,
+        app: concat!("Krayumi ", env!("CARGO_PKG_VERSION")).into(),
+        modified: super::files::save::now_rfc3339(),
+        layers,
+        view,
+        active,
+    };
+    let _ = s;
+    let tmp = path.with_extension("krsketch.saving");
+    let res = (|| -> Result<(), String> {
+        let f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+        let mut z = zip::ZipWriter::new(std::io::BufWriter::new(f));
+        let deflate = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        z.start_file("manifest.json", deflate)
+            .map_err(|e| e.to_string())?;
+        z.write_all(&serde_json::to_vec_pretty(&m).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        for (name, bytes) in &tiles {
+            z.start_file(format!("tiles/{name}"), deflate)
+                .map_err(|e| e.to_string())?;
+            z.write_all(bytes).map_err(|e| e.to_string())?;
+        }
+        z.finish().map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    match res {
+        Ok(()) => std::fs::rename(&tmp, path).map_err(|e| e.to_string()),
+        Err(err) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(err)
+        }
+    }
+}
+
+/// Whether `path` is a sketchbook file (by its name).
+pub fn is_sketchbook(path: &Path) -> bool {
+    path.extension()
+        .and_then(|x| x.to_str())
+        .is_some_and(|x| x.eq_ignore_ascii_case(EXT))
+}
+
+/// Opens a sketchbook file in place of the document.
+pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(), String> {
+    let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut z = zip::ZipArchive::new(std::io::BufReader::new(f))
+        .map_err(|e| format!("not a sketchbook ({e})"))?;
+    let m: Manifest = {
+        let mut b = Vec::new();
+        z.by_name("manifest.json")
+            .map_err(|_| "not a sketchbook (no manifest.json)".to_string())?
+            .take(64 << 20)
+            .read_to_end(&mut b)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&b).map_err(|e| format!("a damaged sketchbook ({e})"))?
+    };
+    if m.format != FORMAT {
+        return Err("not a sketchbook".into());
+    }
+    if m.version > VERSION {
+        return Err("made by a newer Krayumi: update the app to open it".into());
+    }
+    if m.layers.len() > brush::MAX_LAYERS {
+        return Err("too many layers".into());
+    }
+    // the tiles, read before anything changes (a bad file leaves the document as it was)
+    let mut read: Vec<Vec<((i32, i32), brush::DecodedTile)>> = Vec::new();
+    let mut cache: std::collections::HashMap<String, Vec<u8>> = Default::default();
+    for l in &m.layers {
+        let mut v = Vec::new();
+        for (x, y, name) in &l.tiles {
+            if !cache.contains_key(name) {
+                let mut b = Vec::new();
+                z.by_name(&format!("tiles/{name}"))
+                    .map_err(|_| format!("a damaged sketchbook (tile {name} missing)"))?
+                    .take(brush::DecodedTile::BYTES as u64 + 1)
+                    .read_to_end(&mut b)
+                    .map_err(|e| e.to_string())?;
+                cache.insert(name.clone(), b);
+            }
+            let t = brush::DecodedTile::from_bytes(&cache[name])
+                .ok_or_else(|| format!("a damaged sketchbook (tile {name})"))?;
+            v.push(((*x, *y), t));
+        }
+        read.push(v);
+    }
+    start_new(e, s);
+    for (i, (l, tiles)) in m.layers.iter().zip(read).enumerate() {
+        if i > 0 {
+            e.apply(s, &Action::NewLayer);
+        }
+        let id = e.painter.active_layer();
+        // (a new layer has no drawing yet: one is made, shown and put on its track)
+        let mut d = e.painter.layer_drawing(id);
+        if d == 0 {
+            d = e.painter.new_drawing();
+            e.painter.show_drawings(&[id, d]);
+        }
+        e.painter.put_drawing_decoded(d, tiles);
+        super::frames::adopt(e, s, id);
+        if let Some(pl) = e.painter.layers().iter().find(|x| x.id == id) {
+            let mut props = pl.props.clone();
+            props.name = l.name.clone();
+            props.visible = l.visible;
+            props.opacity = l.opacity.clamp(0.0, 1.0);
+            props.blend = brush::Blend::parse(&l.blend).unwrap_or_default();
+            e.painter.set_layer_props(id, props, false);
+        }
+    }
+    if let Some(l) = e.painter.layers().get(m.active).map(|l| l.id) {
+        e.painter.set_active_layer(l);
+    }
+    super::frames::sync(e, s);
+    // (settled: the interface's layers as the painter has them, before it's noted as saved)
+    for _ in 0..2 {
+        e.tick(s, std::time::Instant::now());
+    }
+    e.painter.clear_history();
+    if let Some(sk) = e.sketch.as_mut() {
+        sk.view.cx = m.view.0;
+        sk.view.cy = m.view.1;
+        sk.view.zoom = m.view.2.clamp(viewport::ZOOM_MIN, viewport::ZOOM_MAX);
+        sk.looks.clear();
+    }
+    s.project.name = path
+        .file_stem()
+        .map_or_else(|| "Sketchbook".into(), |n| n.to_string_lossy().into_owned());
+    s.project.path = Some(path.to_path_buf());
+    super::files::mark_saved(e, s);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frames_are_checked_and_cut_to_whole_pixels() {
+        assert_eq!(frame_px((-10.5, 3.2, 20.1, 9.0)).unwrap(), (-11, 3, 32, 6));
+        assert!(frame_px((0.0, 0.0, 10_000.0, 10.0)).is_err());
+    }
+
+    #[test]
+    fn tiles_land_where_they_meet_the_area() {
+        let t = vec![9u8; viewport::TILE * viewport::TILE * 4];
+        let mut out = vec![0u8; 10 * 10 * 4];
+        // the tile from (-60, -60) covers the area's top-left 4 × 4
+        blit(&t, -60, -60, &mut out, 0, 0, 10, 10);
+        assert_eq!(out[0], 9);
+        assert_eq!(out[(3 * 10 + 3) * 4], 9);
+        assert_eq!(out[(4 * 10 + 4) * 4], 0);
+    }
+}

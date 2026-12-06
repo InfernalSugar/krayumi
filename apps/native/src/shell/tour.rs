@@ -85,6 +85,8 @@ pub enum Wait {
     GamutPicked,
     /// a stroke with an image hose
     Hosed,
+    /// a sketchbook with drawings far apart, fitted
+    Sketched,
     /// Check my drawing run
     Checked,
     /// a stroke changed in History › Strokes
@@ -977,6 +979,14 @@ fn practice_around() -> Vec<Step> {
         )
         .in_ws(Workspace::Draw),
         task(
+            "An endless page",
+            "Start a sketchbook (start page › New › Sketchbook), draw two small sketches far apart, then press Fit all.",
+            Wait::Sketched,
+            "file.sketchbook",
+            "Zoom out with the mouse wheel to find room, and Fit all in the bar shows both.",
+        )
+        .in_ws(Workspace::Draw),
+        task(
             "Try another direction",
             "Make a branch (File › Versions… › Branches › New branch from here), change a colour or a layer, then Compare it with Main.",
             Wait::Branched,
@@ -1171,6 +1181,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::ColourBlind => s.look.vision != colour::vision::Vision::Normal,
         Wait::GamutPicked => s.gamut.is_some() && s.gamut_picks > was.gamut_picks,
         Wait::Hosed => s.hose.is_some() && s.tooling.history_done > was.drawn,
+        Wait::Sketched => s.sketch.on && s.sketch.tiles > 0 && s.sketch.zoom < 0.5,
         Wait::Checked => s.check.runs > was.check_runs,
         Wait::PastChanged => s.tooling.past_changes > was.past_changes,
         Wait::Branched => !s.branches.others.is_empty() && s.branches.compare.is_some(),

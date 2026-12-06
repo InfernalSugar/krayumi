@@ -61,6 +61,7 @@ mod screens_tests;
 pub mod shape_ui;
 pub mod shift_ui;
 pub mod shortcuts;
+pub mod sketch_ui;
 pub mod spotlight;
 pub mod strips;
 pub mod stroke_ui;
@@ -278,6 +279,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     paint3d_ui::build(f, r.canvas, s);
     mannequin_ui::build(f, r.canvas, s);
     check_ui::build(f, r.canvas, s);
+    sketch_ui::build(f, canvas, s);
     colorize_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
     if r.panel.w > 0.0 {
@@ -317,6 +319,15 @@ pub fn screen_state(name: &str) -> Option<State> {
     let settings = crate::settings::load();
     let mut s = match name {
         "home" => State::start(settings),
+        // a sketchbook with sketches far apart (made on the engine in `render_png`)
+        "sketchbook" | "sketchbook-frame" => {
+            let mut s = State::demo();
+            s.settings = settings;
+            s.workspace = crate::state::Workspace::Draw;
+            s.sketch.on = true;
+            s.sketch.framing = name == "sketchbook-frame";
+            s
+        }
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
         | "update" | "adjust" | "palettes" | "colour-flow" | "guides" | "text" | "film"
         | "lipsync" => {
@@ -488,8 +499,15 @@ pub fn render_png(
     let mut mark = 0;
     let mut canvas_rect = Rect::default();
     let mut e = engine::Engine::new(s.view.doc_w, s.view.doc_h);
+    // (a sketchbook asked for: made new on the engine, its sketches drawn once the card's
+    // size is known)
+    let sketch = std::mem::take(&mut s.sketch);
     // the engine sets up the layers, drawings and thumbnails on its first tick
     e.tick(s, std::time::Instant::now());
+    if sketch.on {
+        engine::sketch::start_new(&mut e, s);
+        e.tick(s, std::time::Instant::now());
+    }
     // (a picture of a screen asks nothing: no recovery offered over it)
     if !s.home.shown {
         s.project.asking = None;
@@ -512,15 +530,37 @@ pub fn render_png(
     ui.pass(&mut r, w, h, |f| {
         (mark, canvas_rect) = build(f, s, w, h);
     });
+    let sketch_px = if sketch.on {
+        let (cw, ch) = (
+            canvas_rect.w.round().max(1.0) as u32,
+            canvas_rect.h.round().max(1.0) as u32,
+        );
+        engine::sketch::demo_page(&mut e, s, cw, ch, sketch.framing);
+        engine::sketch::redraw_next(&mut e);
+        let px = engine::sketch::picture(&mut e, s, cw, ch).map(<[u8]>::to_vec);
+        // (the bar and the frame as they are now)
+        for _ in 0..2 {
+            ui.pass(&mut r, w, h, |f| {
+                (mark, canvas_rect) = build(f, s, w, h);
+            });
+        }
+        px.map(|p| (cw, ch, p))
+    } else {
+        None
+    };
     let quads = ui.shown().to_vec();
     let (fw, fh) = ((w * scale).round() as u32, (h * scale).round() as u32);
     let frame = FrameImage::offscreen(&gpu, fw, fh)?;
     // the document, as the engine shows it
-    let mut canvas = Canvas::new(&gpu, s.view.doc_w, s.view.doc_h)?;
+    let mut canvas = match &sketch_px {
+        Some((cw, ch, _)) => Canvas::new(&gpu, *cw, *ch)?,
+        None => Canvas::new(&gpu, s.view.doc_w, s.view.doc_h)?,
+    };
     canvas.set_p3(!e.space().is_srgb());
-    match e.picture(s) {
-        Some((rgba, _)) => canvas.upload_all(rgba),
-        None => canvas.upload_all(e.painter.rgba()),
+    match (&sketch_px, e.picture(s)) {
+        (Some((_, _, px)), _) => canvas.upload_all(px),
+        (None, Some((rgba, _))) => canvas.upload_all(rgba),
+        (None, None) => canvas.upload_all(e.painter.rgba()),
     }
     let _ = (mark, canvas_rect);
     r.draw_layered(&gpu, &frame, ui.theme.paper, &quads, Some(&mut canvas))?;
@@ -694,7 +734,9 @@ fn switch_tab(
             // (a range of its own: recovery files and history never mix two tabs')
             ns.doc_id = *serial << 16;
             tabs_ui::carry(s, &mut ns);
-            let old = std::mem::replace(s, ns);
+            let mut old = std::mem::replace(s, ns);
+            // (the file to open is the new tab's, not this one's)
+            old.tabs.open_after = None;
             others[at] = Some((old, e));
             others.insert(at + 1, None);
             (fresh(), at + 1)
@@ -822,6 +864,29 @@ fn upload_picture(
     comp: &mut Option<Compositor>,
     card: Rect,
 ) -> Result<(bool, bool), Box<dyn std::error::Error>> {
+    // a sketchbook: its own picture, the card's size, shown 1:1
+    if e.sketch.is_some() {
+        let (w, h) = (
+            card.w.round().max(1.0) as u32,
+            card.h.round().max(1.0) as u32,
+        );
+        let remade = canvas
+            .as_ref()
+            .is_none_or(|c| (c.width, c.height) != (w, h));
+        if remade {
+            *canvas = Some(Canvas::new(gpu, w, h)?);
+            *comp = None;
+        }
+        let pic = engine::sketch::picture(e, s, w, h);
+        let up = match (pic, canvas.as_mut()) {
+            (Some(px), Some(c)) if px.len() == (w * h * 4) as usize => {
+                c.upload_all(px);
+                true
+            }
+            _ => false,
+        };
+        return Ok((up || remade, remade));
+    }
     let Some(c) = canvas else {
         return Ok((false, false));
     };

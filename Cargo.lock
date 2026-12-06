@@ -2743,6 +2743,7 @@ dependencies = [
  "krayumi-sound",
  "krayumi-together",
  "krayumi-ui",
+ "krayumi-viewport",
  "krayumi-window",
  "libc",
  "minisign-verify",

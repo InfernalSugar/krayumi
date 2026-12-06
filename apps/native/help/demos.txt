@@ -783,3 +783,25 @@ say Check my drawing: where two lines only just touch, it's a tangent
 wait 1500
 end
 
+demo sketchbook
+canvas 320 240
+act New sketchbook
+say An endless page: draw anywhere
+tool Brush
+colour #16161A
+size 6
+stroke 900 60,120 100,80 150,120 110,160 60,120
+stroke 700 180,100 260,100
+wait 300
+act Sketch: out
+act Sketch: out
+act Sketch: out
+say Zoom out: there's always more room
+stroke 800 40,40 80,60 60,90
+stroke 800 250,190 290,170 280,210
+wait 400
+act Sketch: fit
+say Fit all shows everything you drew
+wait 1200
+end
+

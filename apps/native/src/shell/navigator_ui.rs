@@ -119,7 +119,8 @@ pub fn drag_to(s: &mut State, inner: Rect, pic: Rect, p: (f32, f32), pressed: bo
 }
 
 pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
-    if !s.settings.navigator || s.home.shown {
+    // (a sketchbook has its own Fit all: the navigator maps a canvas with edges)
+    if !s.settings.navigator || s.home.shown || s.sketch.on {
         s.nav_grab = None;
         return;
     }

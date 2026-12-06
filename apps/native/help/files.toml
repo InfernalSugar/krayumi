@@ -189,6 +189,55 @@ keywords = [
 ]
 
 [[feature]]
+id = "file.sketchbook"
+title = "Sketchbook (endless page)"
+area = "files"
+summary = "A sketchbook is a project with no edges: draw anywhere, pan as far as you like and zoom from 1 % to 6400 %. Frame any part of it to export it or to send it to a normal project."
+where = [
+  "file:New…",
+]
+demo = "sketchbook"
+about = [
+  "Start one from the start page: New › Sketchbook. The page has no edges and no size: keep drawing in any direction, and zoom out to see hundreds of ideas at once or in close to work on one. Pan and zoom as on any canvas (the hand, Space and drag, the mouse wheel, pinching); the bar at the top of the page shows the zoom and has −, +, 100 % and Fit all, which shows everything you drew.",
+  "It keeps only what you draw: a sketchbook with drawings far apart is as small, and as quick to move around, as one with them close together. It saves as a sketchbook file (.krsketch), which you open like any project.",
+  "Brushes, the eraser and smudge, layers, undo and the History panel work as they do on a canvas. Tools that need edges (selections, fills, transforms, filters, animation) aren't in a sketchbook yet: frame the part you want and send it to a project to use them.",
+  "Frame: press Frame in the bar and drag over the page. The frame's bar says its size and has Show (zoom to it), Export PNG… (saves that part as a picture) and Send to a new project (opens that part, its layers kept, as a normal project in a new tab, where every tool works).",
+]
+how = [
+  "On the start page, pick Sketchbook under New.",
+  "Draw anywhere; pan and zoom as you would on a canvas.",
+  "Press Fit all in the bar to see everything you've drawn.",
+  "Press Frame, then drag over the part you want.",
+  "Press Export PNG… or Send to a new project.",
+  "Save with Ctrl+S: it's kept as a .krsketch file.",
+]
+uses = [
+  "Thumbnails and ideas for a piece, all on one page.",
+  "A character's many poses and expressions, spread out.",
+  "Picking the best thumbnail and sending it to a project to finish.",
+]
+notes = [
+  "A frame is 8192 px a side at most.",
+  "Zoomed out to 1 %, drawings show as small as they are: Fit all may stop at 1 % when drawings are very far apart.",
+]
+tips = [
+  "Keep each idea on the same layer and use layers for passes (rough, clean, colour): Send to a new project keeps them.",
+]
+practice = "Start a sketchbook, draw two small sketches far apart, then press Fit all."
+related = [
+  "file.new",
+  "file.export",
+]
+keywords = [
+  "infinite canvas",
+  "endless",
+  "sketchbook",
+  "thumbnails",
+  "ideas",
+  "frame",
+]
+
+[[feature]]
 id = "file.import"
 title = "Import a picture"
 area = "files"
