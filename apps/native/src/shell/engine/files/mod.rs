@@ -1192,20 +1192,16 @@ pub fn ask_game_export(e: &mut Engine, s: &mut State) {
     if e.files.dialog.is_some() || s.home.shown {
         return;
     }
-    let lottie = s.game_export.target == 3;
+    let (ext, kind) = match s.game_export.target {
+        3 => ("json", "Lottie"),
+        4 => ("riv", "Rive"),
+        _ => ("png", "Atlas"),
+    };
     let a = dialog::ask(Ask {
         title: "Export for games and the web: name the files".into(),
         save: true,
-        name: Some(format!(
-            "{}.{}",
-            s.project.name,
-            if lottie { "json" } else { "png" }
-        )),
-        filters: if lottie {
-            vec![("Lottie".into(), vec!["*.json".into()])]
-        } else {
-            vec![("Atlas".into(), vec!["*.png".into()])]
-        },
+        name: Some(format!("{}.{ext}", s.project.name)),
+        filters: vec![(kind.into(), vec![format!("*.{ext}")])],
     });
     s.game_export.note.clear();
     e.files.dialog = Some((Asking::Game, a));

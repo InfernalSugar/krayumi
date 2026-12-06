@@ -36,7 +36,7 @@ pub const DO: &str = "Game export: ";
 pub const CLOSE: &str = "Game export: close";
 
 /// What it can make: (name, what it writes).
-pub const TARGETS: [(&str, &str); 4] = [
+pub const TARGETS: [(&str, &str); 5] = [
     ("TexturePacker / Phaser", "an atlas PNG and its JSON"),
     ("Godot 4", "an atlas PNG and a SpriteFrames .tres"),
     (
@@ -46,6 +46,10 @@ pub const TARGETS: [(&str, &str); 4] = [
     (
         "Lottie",
         "a .json for web pages and apps (line layers as vectors)",
+    ),
+    (
+        "Rive",
+        "a .riv for the Rive runtimes (line layers as vectors)",
     ),
 ];
 
@@ -439,6 +443,9 @@ pub fn write(
     let stem = safe_name(stem);
     if target == 3 {
         return super::lottie::write(e, s, dir, &stem);
+    }
+    if target == 4 {
+        return super::rive::write(e, s, dir, &stem);
     }
     let k = s.game_export.scale.clamp(1, 4);
     let sheet = render(e, s, k)?;

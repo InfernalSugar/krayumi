@@ -350,7 +350,8 @@ pub fn screen_state(name: &str) -> Option<State> {
         }
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
         | "update" | "adjust" | "palettes" | "colour-flow" | "guides" | "text" | "film"
-        | "lipsync" | "beats" | "coach" | "redraw" | "line-weight" | "library" | "replay" => {
+        | "lipsync" | "beats" | "coach" | "redraw" | "line-weight" | "library" | "replay"
+        | "games" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -537,6 +538,11 @@ pub fn screen_state(name: &str) -> Option<State> {
                 }),
                 ..Default::default()
             });
+        }
+        "games" => {
+            s.game_export.open = true;
+            s.game_export.scale = 2;
+            s.game_export.target = 4;
         }
         "coach" => {
             s.workspace = crate::state::Workspace::Animate;

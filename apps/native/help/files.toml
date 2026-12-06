@@ -617,11 +617,12 @@ where = [
 about = [
   "Game makers and web designers often fight to get animations into their engine. This export does the setting up for you. Every frame of every cut in the scene becomes an animation named after its cut, at its frame rate. Frames are trimmed to their paint, each different picture is kept once, and they're all packed into one texture atlas.",
   "TexturePacker / Phaser writes the atlas PNG and the JSON most engines' importers read. Godot 4 writes a SpriteFrames resource: give it to an AnimatedSprite2D. Unity writes the atlas with its import settings (every sprite cut out and lined up) and an animation clip for each cut: drop the files into Assets and drag a clip onto a sprite. Pixel art stays sharp.",
+  "Rive writes a .riv file for the Rive runtimes (web, iOS, Android, games): line layers as vector shapes, each drawing on its frames, motion keys as movement, in one looping animation. Layers that aren't line layers are left out, and the export lists them.",
   "Lottie is for web pages and apps: line layers become real vector shapes, and motion keys become movement. Anything that can't be a vector (paint, fills, pictures, erased marks) goes in as a picture, and the export tells you which layers those were.",
 ]
 how = [
   "Open Export (Ctrl+E) and click For games and the web….",
-  "Pick TexturePacker / Phaser, Godot 4, Unity or Lottie, and a size.",
+  "Pick TexturePacker / Phaser, Godot 4, Unity, Lottie or Rive, and a size.",
   "Click Export… and name the files: they're saved together in the folder you pick.",
   "Add them to your game or web project.",
 ]

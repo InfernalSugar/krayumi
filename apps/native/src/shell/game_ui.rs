@@ -13,7 +13,17 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     if !s.game_export.open {
         return;
     }
-    let (w, h) = (560.0, 360.0);
+    let w = 560.0;
+    // (the size tabs only for the atlas targets; a line for the last export's note)
+    let h = if s.game_export.target < 3 {
+        300.0
+    } else {
+        250.0
+    } + if s.game_export.note.is_empty() {
+        0.0
+    } else {
+        40.0
+    };
     let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
     let mut g = s.game_export.clone();
     let mut act: Option<String> = None;
@@ -38,7 +48,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 g.target = at;
             }
             kit::text(f, &format!("Writes {}.", TARGETS[at].1), 13.0, t.ink, 600);
-            if at != 3 {
+            if at < 3 {
                 let mut k = (g.scale.clamp(1, 4) - 1) as usize;
                 if f.tabs("game/scale", &["×1", "×2", "×3", "×4"], &mut k).changed {
                     g.scale = k as u32 + 1;
