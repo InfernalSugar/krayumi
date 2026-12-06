@@ -387,3 +387,72 @@ fn no_branches_and_the_eyedropper_picks_from_the_page() {
     stroke(&mut e, &mut s, (120.0, 150.0), (121.0, 150.0));
     assert!(s.colour[0] > 0.6 && s.colour[2] < 0.4, "{:?}", s.colour);
 }
+
+#[test]
+fn put_back_follows_where_each_layer_came_from() {
+    let (mut e, mut s) = sketchbook();
+    stroke(&mut e, &mut s, (100.0, 150.0), (300.0, 150.0));
+    e.apply(&mut s, &Action::NewLayer);
+    let ids: Vec<u32> = e.painter.layers().iter().map(|l| l.id).collect();
+    let (bottom, top) = (ids[0], ids[1]);
+    let red: Vec<u8> = [230u8, 20, 20, 255].repeat(64 * 64);
+    let blue: Vec<u8> = [20u8, 20, 230, 255].repeat(64 * 64);
+    // renamed in the frame's project, and both called the same: still each to its own
+    let layers = vec![
+        ("Same".to_string(), red.clone(), Some(bottom)),
+        ("Same".to_string(), blue.clone(), Some(top)),
+    ];
+    let n = sketch::put_back(&mut e, &mut s, 0, 0, 64, 64, &layers);
+    assert_eq!(n, 2);
+    let px = |e: &Engine, id: u32| {
+        let d = e.painter.layer_drawing(id);
+        let mut t = vec![0u8; 64 * 64 * 4];
+        assert!(e.painter.drawing_tile_rgba(d, (0, 0), &mut t));
+        [t[0], t[1], t[2]]
+    };
+    assert!(
+        px(&e, bottom)[0] > 200,
+        "red went to the layer it came from"
+    );
+    assert!(px(&e, top)[2] > 200, "blue to the other");
+    // a layer that came from nowhere (made in the project) is a new one
+    let before = e.painter.layers().len();
+    sketch::put_back(&mut e, &mut s, 0, 0, 64, 64, &[("Glow".into(), red, None)]);
+    assert_eq!(e.painter.layers().len(), before + 1);
+    // and clearing an area takes its tiles away (not kept empty)
+    let clear = vec![0u8; 64 * 64 * 4];
+    sketch::put_back(
+        &mut e,
+        &mut s,
+        0,
+        0,
+        64,
+        64,
+        &[("x".into(), clear, Some(top))],
+    );
+    let d = e.painter.layer_drawing(top);
+    assert!(!e.painter.drawing_tile_keys(d).contains(&(0, 0)));
+}
+
+#[test]
+fn a_copy_that_cant_be_written_keeps_the_question() {
+    let home = crate::paths::test_root().join("sketch-nowrite");
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.clone()));
+    // (where the recovery folder would go is a file: nothing can be written there)
+    let rec = files::recovery::dir();
+    if let Some(p) = rec.parent() {
+        std::fs::create_dir_all(p).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&rec);
+    std::fs::write(&rec, b"not a folder").unwrap();
+    let (mut e, mut s) = sketchbook();
+    stroke(&mut e, &mut s, (100.0, 150.0), (300.0, 150.0));
+    e.tick(&mut s, Instant::now());
+    s.settings.ask_to_save = false;
+    e.apply(&mut s, &crate::shell::home::new_action(800, 600, 24));
+    assert!(e.sketch.is_some(), "the sketchbook stays");
+    assert!(s.project.asking.is_some(), "Save first? is asked instead");
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
+}

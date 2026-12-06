@@ -1028,6 +1028,8 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         CONFIRM_DISCARD => {
             s.project.asking = None;
             if let Some(t) = e.files.then.take() {
+                // (a copy still being written would come back after it's dropped)
+                let _ = finish_sketch_autosave(e);
                 drop_recovery(s);
                 carry_out(e, s, t);
             }
@@ -1242,8 +1244,8 @@ fn first(e: &mut Engine, s: &mut State, then: Then) {
     if e.files.dialog.is_some() || s.project.asking.is_some() {
         return;
     }
-    if s.project.unsaved && !s.settings.ask_to_save {
-        keep_unsaved(e, s);
+    // (kept as a recovery copy; a sketchbook's copy that couldn't be written is asked about)
+    if s.project.unsaved && !s.settings.ask_to_save && keep_unsaved(e, s) {
         carry_out(e, s, then);
         return;
     }
@@ -1273,19 +1275,40 @@ fn first(e: &mut Engine, s: &mut State, then: Then) {
 
 /// Unsaved changes left without asking (Settings): kept in a recovery copy, written before
 /// anything else replaces the document (a quit waits for it).
-fn keep_unsaved(e: &mut Engine, s: &mut State) {
+/// The unsaved work kept as a recovery copy (left for the next start). False: a
+/// sketchbook's copy couldn't be written (nothing is dropped then: it's asked about).
+fn keep_unsaved(e: &mut Engine, s: &mut State) -> bool {
     if e.files.saving.is_some() {
         // (one being written finishes first)
         wait_for_save(e, s);
     }
+    // (a sketchbook's earlier copy first: this one is written after it, never alongside)
+    let _ = finish_sketch_autosave(e);
     autosave(e, s);
     // (a sketchbook's copy is written on its own thread: waited for, as it's all there is)
-    if let Some(t) = e.files.sketch_autosave.take() {
-        let _ = t.join();
+    if e.sketch.is_some() {
+        match finish_sketch_autosave(e) {
+            Some(Ok(())) => {}
+            Some(Err(err)) => {
+                s.project.note = format!("Couldn’t keep a copy of the sketchbook: {err}");
+                return false;
+            }
+            None => return false,
+        }
     }
     // (written: the copy is left for the next start, not dropped with the document)
     take_written(e, s, Some(Duration::from_secs(60)));
     s.project.recovery = None;
+    true
+}
+
+/// A sketchbook's recovery copy being written, waited for: how it went (None: none was).
+fn finish_sketch_autosave(e: &mut Engine) -> Option<Result<(), String>> {
+    let t = e.files.sketch_autosave.take()?;
+    Some(
+        t.join()
+            .unwrap_or_else(|_| Err("the copy's writing stopped".into())),
+    )
 }
 
 fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
@@ -1733,7 +1756,9 @@ pub fn start_save(e: &mut Engine, s: &mut State, path: &Path, then: Option<Then>
     if e.sketch.is_some() {
         match super::sketch::save_to(e, s, path) {
             Ok(()) => {
-                // (saved: its recovery copy goes, as a project's does)
+                // (saved: its recovery copy goes, as a project's does; one still being
+                // written finishes first, or it would come back)
+                let _ = finish_sketch_autosave(e);
                 drop_recovery(s);
                 s.project.name = stem(path);
                 s.project.path = Some(path.to_path_buf());
@@ -2104,6 +2129,16 @@ fn autosave(e: &mut Engine, s: &mut State) {
     // a sketchbook: its recovery copy is a sketchbook file, prepared here and written on a
     // thread of its own (the window never waits for it)
     if e.sketch.is_some() {
+        // (one copy written at a time: one still being written, this one waits for the next)
+        if e.files
+            .sketch_autosave
+            .as_ref()
+            .is_some_and(|t| !t.is_finished())
+        {
+            e.files.autosaved = Some(Instant::now());
+            return;
+        }
+        let _ = finish_sketch_autosave(e);
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }

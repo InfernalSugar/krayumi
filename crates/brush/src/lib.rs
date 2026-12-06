@@ -1472,7 +1472,9 @@ impl Painter {
                     }
                 }
                 if changed {
-                    snap.insert(key, Some(tile));
+                    // (cleared whole: no tile kept there at all)
+                    let empty = tile.iter().all(|row| row.iter().all(|p| p[3] == 0));
+                    snap.insert(key, (!empty).then_some(tile));
                 }
             }
         }

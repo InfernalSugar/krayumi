@@ -71,6 +71,9 @@ pub struct FromSketch {
     pub x0: i64,
     pub y0: i64,
     pub name: String,
+    /// the sketchbook's layer each of the frame's came from (by the frame file's layer
+    /// order: its layer id − 1)
+    pub layers: Vec<u32>,
 }
 
 fn new_uid() -> u64 {
@@ -387,12 +390,22 @@ pub fn from_extra(extra: &serde_json::Value) -> Option<FromSketch> {
             .and_then(|n| n.as_str())
             .unwrap_or("the sketchbook")
             .to_string(),
+        layers: v
+            .get("layers")
+            .and_then(|l| l.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_u64().map(|x| x as u32))
+                    .collect()
+            })
+            .unwrap_or_default(),
     })
 }
 
-/// A frame's layers (name, straight RGBA8 `w` × `h`) put back into this sketchbook at
-/// (`x0`, `y0`): each over the layer of its name (or, failing that, its place), new ones
-/// added; one undo step. How many layers went back.
+/// A frame's layers (name, straight RGBA8 `w` × `h`, the sketchbook layer it came from)
+/// put back into this sketchbook at (`x0`, `y0`): each over the layer it came from (if it's
+/// still there), else one of its name, else a new layer; no sketchbook layer takes two. One
+/// undo step. How many layers went back.
 #[allow(clippy::too_many_arguments)]
 pub fn put_back(
     e: &mut Engine,
@@ -401,22 +414,25 @@ pub fn put_back(
     y0: i64,
     w: u32,
     h: u32,
-    layers: &[(String, Vec<u8>)],
+    layers: &[(String, Vec<u8>, Option<u32>)],
 ) -> usize {
     let before = e.painter.history_steps().0.len();
     let mut n = 0;
-    for (i, (name, rgba)) in layers.iter().enumerate() {
+    let mut used: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    for (name, rgba, came_from) in layers {
         let ids: Vec<(u32, String)> = e
             .painter
             .layers()
             .iter()
             .map(|l| (l.id, l.props.name.clone()))
             .collect();
-        let id = ids
-            .iter()
-            .find(|(_, n)| n == name)
-            .or_else(|| ids.get(i))
-            .map(|(id, _)| *id);
+        let id = came_from
+            .filter(|c| !used.contains(c) && ids.iter().any(|(id, _)| id == c))
+            .or_else(|| {
+                ids.iter()
+                    .find(|(id, n)| n == name && !used.contains(id))
+                    .map(|(id, _)| *id)
+            });
         let id = match id {
             Some(id) => id,
             None => {
@@ -436,6 +452,7 @@ pub fn put_back(
                 id
             }
         };
+        used.insert(id);
         if e.painter.put_area(id, x0, y0, w, h, rgba) {
             n += 1;
         }
@@ -576,6 +593,7 @@ pub fn send_to_project(e: &Engine, s: &State, f: (f64, f64, f64, f64)) -> Result
             "x": x0,
             "y": y0,
             "name": s.project.name,
+            "layers": e.painter.layers().iter().map(|l| l.id).collect::<Vec<u32>>(),
         }
     });
     let dir = crate::paths::state_dir().join("sketch-frames");
@@ -816,7 +834,10 @@ impl Prepared {
             active: self.active,
             id: self.id,
         };
-        let tmp = path.with_extension("krsketch.saving");
+        // (a name of its own: two writes of the same file never share one)
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = path.with_extension(format!("krsketch.saving{}-{n}", std::process::id()));
         let res = (|| -> Result<(), String> {
             let f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
             let mut z = zip::ZipWriter::new(std::io::BufWriter::new(f));

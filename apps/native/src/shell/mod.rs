@@ -793,11 +793,20 @@ fn put_back_frame(
         return false;
     };
     let (w, h) = (e.painter.width(), e.painter.height());
-    let layers: Vec<(String, Vec<u8>)> = e
+    // (each layer with the sketchbook layer it came from: its place in the frame's file)
+    let layers: Vec<(String, Vec<u8>, Option<u32>)> = e
         .painter
         .layers()
         .iter()
-        .map(|l| (l.props.name.clone(), e.painter.layer_rgba(l.id)))
+        .map(|l| {
+            let came_from = e
+                .files
+                .doc
+                .layer_ids
+                .get(&l.id)
+                .and_then(|f| from.layers.get((*f as usize).checked_sub(1)?).copied());
+            (l.props.name.clone(), e.painter.layer_rgba(l.id), came_from)
+        })
         .collect();
     let Some(Some((ts, te))) = others.get_mut(t) else {
         return false;
@@ -3189,6 +3198,7 @@ mod tab_tests {
             x0: 0,
             y0: 0,
             name: "Ideas".into(),
+            layers: Vec::new(),
         });
         let mut others: Vec<Option<(State, engine::Engine)>> = vec![None];
         assert!(!put_back_frame(&mut e, &mut s, &mut others));
