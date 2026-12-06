@@ -498,6 +498,50 @@ pub fn project(
             })
         })
         .collect();
+    // the bones' rigs (their rest drawings written, on a frame or not)
+    m.timeline.rigs = s
+        .rigs
+        .iter()
+        .filter_map(|(p, r)| {
+            let f = fid(*p);
+            (f != 0 && here.contains(&f) && r.rest != 0).then(|| ppstudio::Rig {
+                layer: f,
+                rest: name_of(r.rest),
+                bones: r
+                    .bones
+                    .iter()
+                    .map(|b| ppstudio::RigBone {
+                        head: [b.head.0, b.head.1],
+                        tail: [b.tail.0, b.tail.1],
+                        parent: b.parent.map(|x| x as u32),
+                    })
+                    .collect(),
+                keys: r
+                    .keys
+                    .iter()
+                    .map(|k| ppstudio::PoseKey {
+                        frame: k.frame,
+                        turns: k.turns.clone(),
+                        ease: k.ease.clone(),
+                    })
+                    .collect(),
+                step: r.step.clamp(1, 3),
+                pins: r
+                    .pins
+                    .iter()
+                    .filter_map(|(l, b)| {
+                        let lf = fid(*l);
+                        (lf != 0 && here.contains(&lf)).then_some((lf, *b as u32))
+                    })
+                    .collect(),
+            })
+        })
+        .collect();
+    for (p, r) in &s.rigs {
+        if here.contains(&fid(*p)) && r.rest != 0 && seen.insert(r.rest) {
+            drawings.push((r.rest, *p));
+        }
+    }
     for set in &s.library {
         if !here.contains(&fid(set.layer)) {
             continue;
@@ -617,6 +661,9 @@ pub fn project(
     }
     for set in &m.timeline.library {
         keep.extend(set.items.iter().map(|it| it.drawing.clone()));
+    }
+    for r in &m.timeline.rigs {
+        keep.insert(r.rest.clone());
     }
     let ours: HashSet<String> = drawings.iter().map(|(d, _)| name_of(*d)).collect();
     m.drawings = base
@@ -976,6 +1023,9 @@ pub fn project(
             .or_default()
             .extend(set.items.iter().map(|it| it.drawing.clone()));
     }
+    for r in &m.timeline.rigs {
+        on_layer.entry(r.layer).or_default().insert(r.rest.clone());
+    }
     // drawings kept as the file had them get their layer's mask as it is now
     for (l, names) in &on_layer {
         let Some(mask) = masks.get(l) else {
@@ -1135,6 +1185,7 @@ pub fn project(
     for set in &mut m.timeline.library {
         set.items.retain(|it| m.drawings.contains_key(&it.drawing));
     }
+    m.timeline.rigs.retain(|r| m.drawings.contains_key(&r.rest));
     m.timeline.frames = ppstudio::Timeline::flatten(&scenes, &m.timeline.static_layers);
     if m.timeline.frames.is_empty() {
         m.timeline.frames = vec![Default::default()];

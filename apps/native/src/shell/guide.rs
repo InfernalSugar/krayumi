@@ -190,6 +190,7 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("strips/sound-beats", "sound.beats"),
         ("coach/", "anim.coach"),
         ("library/", "anim.library"),
+        ("bones/", "anim.bones"),
         ("weight/", "layers.line-weight"),
         ("strips/sound", "sound.lipsync"),
         ("strips/", "anim.timeline"),

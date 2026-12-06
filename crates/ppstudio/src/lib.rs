@@ -259,6 +259,9 @@ pub struct Timeline {
     /// layer's; a cel showing one shows the drawing itself, so fixing it fixes every use
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub library: Vec<LibrarySet>,
+    /// bones: rigs that bend a layer's drawing into poses
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rigs: Vec<Rig>,
     /// what drawings are in the animation: drawing id → "key", "breakdown" or "inbetween"
     #[serde(
         default,
@@ -393,6 +396,47 @@ pub struct LibraryItem {
     pub label: String,
     pub drawing: String,
 }
+
+/// A rig: bones over a layer's drawing (`rest`), its pose keys, how often it makes a
+/// drawing, and the layers pinned to its bones.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Rig {
+    pub layer: u32,
+    pub rest: String,
+    pub bones: Vec<RigBone>,
+    #[serde(default)]
+    pub keys: Vec<PoseKey>,
+    #[serde(default = "two")]
+    pub step: u32,
+    /// (layer, bone)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<(u32, u32)>,
+}
+
+fn two() -> u32 {
+    2
+}
+
+/// A bone of a rig: head and tail (canvas pixels), its parent bone.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct RigBone {
+    pub head: [f32; 2],
+    pub tail: [f32; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<u32>,
+}
+
+/// A rig's pose on a frame: each bone's own turn (radians), eased to the next.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct PoseKey {
+    pub frame: u32,
+    pub turns: Vec<f32>,
+    pub ease: String,
+}
+
+/// The most bones and keys a rig, and rigs a project, can have.
+pub const RIG_BONES_MAX: usize = 64;
+pub const RIG_KEYS_MAX: usize = 2000;
 
 /// The most sets, and drawings a set, a library can have.
 pub const LIBRARY_SETS_MAX: usize = 256;
@@ -733,6 +777,7 @@ impl Project {
                     static_layers: Vec::new(),
                     mouth_charts: Vec::new(),
                     library: Vec::new(),
+                    rigs: Vec::new(),
                     drawing_kinds: BTreeMap::new(),
                     layer_stages: BTreeMap::new(),
                     palettes: Vec::new(),
@@ -1205,6 +1250,30 @@ impl Project {
         for (d, kind) in &m.timeline.drawing_kinds {
             if !m.drawings.contains_key(d) || !DRAWING_KINDS.contains(&kind.as_str()) {
                 return Err(Error::Invalid(format!("drawing mark {d}: {kind}")));
+            }
+        }
+        for rig in &m.timeline.rigs {
+            let n = rig.bones.len();
+            let bad = !m.layers.iter().any(|l| l.id == rig.layer)
+                || !m.drawings.contains_key(&rig.rest)
+                || n > RIG_BONES_MAX
+                || rig.keys.len() > RIG_KEYS_MAX
+                || !(1..=3).contains(&rig.step)
+                || rig
+                    .bones
+                    .iter()
+                    .enumerate()
+                    .any(|(i, b)| b.parent.is_some_and(|p| p as usize >= i))
+                || rig
+                    .keys
+                    .iter()
+                    .any(|k| k.turns.len() > n || !EASES.contains(&k.ease.as_str()))
+                || rig
+                    .pins
+                    .iter()
+                    .any(|(l, b)| *b as usize >= n || !m.layers.iter().any(|x| x.id == *l));
+            if bad {
+                return Err(Error::Invalid(format!("the rig on layer {}", rig.layer)));
             }
         }
         if m.timeline.library.len() > LIBRARY_SETS_MAX {

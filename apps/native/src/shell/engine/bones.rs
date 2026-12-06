@@ -1,0 +1,749 @@
+//! Bones for drawings (S15-T09): bend a drawn arm with a skeleton instead of redrawing it
+//! for every small move, as Toon Boom's deformers, Spine and Live2D do.
+//!
+//! - **A rig** belongs to a cel layer: bones drawn over one of its drawings (the rest
+//!   drawing), each from its head to its tail, a bone starting at another's tail its child.
+//! - **Poses** are keys at frames: each bone's turn from its rest, the children turning
+//!   with their parents; between keys the turns are eased as motion keys are.
+//! - **Make the frames** draws every frame from the first key to the last (on ones, twos
+//!   or threes) as a real drawing: the rest drawing bent by the bones. Each point of it
+//!   follows the bones near it (automatic weights: the nearer a bone, the more), through a
+//!   mesh of small triangles, so a joint bends smoothly. Being drawings, they play and
+//!   export exactly the same, and can be touched up by hand.
+//! - **Pins (cut-out):** another layer pinned to a bone turns and moves with it (its motion
+//!   keys are written from the bone's), so pieces on their own layers rotate at the
+//!   joints; with the drawing library's part swaps, a cut-out character walks.
+
+/// A bone: its head and tail on the rest drawing (canvas pixels), its parent (a bone it
+/// starts from, turning with it).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bone {
+    pub head: (f32, f32),
+    pub tail: (f32, f32),
+    pub parent: Option<usize>,
+}
+
+/// Each bone's place in a pose: where its head is, how far it's turned in all (radians,
+/// screen y down: positive turns clockwise on screen), and the head at rest.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placed {
+    pub head: (f32, f32),
+    pub turn: f32,
+    pub rest_head: (f32, f32),
+}
+
+impl Placed {
+    /// Where a point of the rest drawing goes with this bone.
+    pub fn apply(&self, p: (f32, f32)) -> (f32, f32) {
+        let (s, c) = self.turn.sin_cos();
+        let (dx, dy) = (p.0 - self.rest_head.0, p.1 - self.rest_head.1);
+        (self.head.0 + dx * c - dy * s, self.head.1 + dx * s + dy * c)
+    }
+}
+
+/// The bones posed: `turns` is each bone's own turn from its rest (radians), parents
+/// before children (a bone's parent always comes earlier).
+pub fn pose(bones: &[Bone], turns: &[f32]) -> Vec<Placed> {
+    let mut out: Vec<Placed> = Vec::with_capacity(bones.len());
+    for (i, b) in bones.iter().enumerate() {
+        let own = turns.get(i).copied().unwrap_or(0.0);
+        let placed = match b.parent.and_then(|p| out.get(p).copied()) {
+            Some(p) => Placed {
+                head: p.apply(b.head),
+                turn: p.turn + own,
+                rest_head: b.head,
+            },
+            None => Placed {
+                head: b.head,
+                turn: own,
+                rest_head: b.head,
+            },
+        };
+        out.push(placed);
+    }
+    out
+}
+
+/// A posed bone's tail.
+pub fn tail(b: &Bone, p: &Placed) -> (f32, f32) {
+    p.apply(b.tail)
+}
+
+/// How much each bone moves point `p` (summing to 1): the nearer the bone, the more,
+/// falling off steeply so a limb stays stiff and only the joint bends.
+pub fn weights(bones: &[Bone], p: (f32, f32)) -> Vec<f32> {
+    let d: Vec<f32> = bones
+        .iter()
+        .map(|b| segment_distance(p, b.head, b.tail))
+        .collect();
+    let scale = bones
+        .iter()
+        .map(|b| (b.tail.0 - b.head.0).hypot(b.tail.1 - b.head.1))
+        .fold(0.0f32, f32::max)
+        .max(1.0);
+    let soft = scale * 0.08;
+    let mut w: Vec<f32> = d.iter().map(|d| 1.0 / (d + soft).powi(4)).collect();
+    let sum: f32 = w.iter().sum();
+    if sum > 0.0 {
+        for v in &mut w {
+            *v /= sum;
+        }
+    }
+    w
+}
+
+/// Where point `p` of the rest drawing goes in a pose.
+pub fn bend(bones: &[Bone], placed: &[Placed], p: (f32, f32)) -> (f32, f32) {
+    if bones.is_empty() {
+        return p;
+    }
+    let w = weights(bones, p);
+    let mut out = (0.0, 0.0);
+    for (wi, pl) in w.iter().zip(placed) {
+        let q = pl.apply(p);
+        out.0 += wi * q.0;
+        out.1 += wi * q.1;
+    }
+    out
+}
+
+fn segment_distance(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let l2 = (dx * dx + dy * dy).max(1e-9);
+    let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / l2).clamp(0.0, 1.0);
+    (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dy)
+}
+
+/// The rest drawing (straight RGBA8, `w` × `h`) bent into a pose: a mesh of small
+/// triangles over its paint, each corner moved as the bones say, each triangle's pixels
+/// drawn where it lands (read back through the triangle, between pixels).
+pub fn bend_picture(rgba: &[u8], (w, h): (u32, u32), bones: &[Bone], placed: &[Placed]) -> Vec<u8> {
+    let (w, h) = (w as usize, h as usize);
+    let mut out = vec![0u8; w * h * 4];
+    // the paint's box, a little wider
+    let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0usize, 0usize);
+    for y in 0..h {
+        for x in 0..w {
+            if rgba[(y * w + x) * 4 + 3] > 0 {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x);
+                y1 = y1.max(y);
+            }
+        }
+    }
+    if x0 == usize::MAX {
+        return out;
+    }
+    let cell = 8usize;
+    let gx0 = x0.saturating_sub(cell) as f32;
+    let gy0 = y0.saturating_sub(cell) as f32;
+    let cols = ((x1 + cell - x0.saturating_sub(cell)) / cell + 2).max(2);
+    let rows = ((y1 + cell - y0.saturating_sub(cell)) / cell + 2).max(2);
+    let src = |i: usize, j: usize| (gx0 + (i * cell) as f32, gy0 + (j * cell) as f32);
+    let moved: Vec<(f32, f32)> = (0..=rows)
+        .flat_map(|j| (0..=cols).map(move |i| (i, j)))
+        .map(|(i, j)| bend(bones, placed, src(i, j)))
+        .collect();
+    let at = |i: usize, j: usize| moved[j * (cols + 1) + i];
+    let sample = |x: f32, y: f32| -> [f32; 4] {
+        let (fx, fy) = (x - 0.5, y - 0.5);
+        let (ix, iy) = (fx.floor(), fy.floor());
+        let (ax, ay) = (fx - ix, fy - iy);
+        let get = |x: f32, y: f32| -> [f32; 4] {
+            if x < 0.0 || y < 0.0 || x >= w as f32 || y >= h as f32 {
+                return [0.0; 4];
+            }
+            let i = (y as usize * w + x as usize) * 4;
+            let a = rgba[i + 3] as f32;
+            // (premultiplied, so see-through edges don't darken)
+            [
+                rgba[i] as f32 * a,
+                rgba[i + 1] as f32 * a,
+                rgba[i + 2] as f32 * a,
+                a,
+            ]
+        };
+        let (a, b, c, d) = (
+            get(ix, iy),
+            get(ix + 1.0, iy),
+            get(ix, iy + 1.0),
+            get(ix + 1.0, iy + 1.0),
+        );
+        let mut v = [0.0; 4];
+        for k in 0..4 {
+            let top = a[k] + (b[k] - a[k]) * ax;
+            let bot = c[k] + (d[k] - c[k]) * ax;
+            v[k] = top + (bot - top) * ay;
+        }
+        v
+    };
+    let mut tri = |s: [(f32, f32); 3], d: [(f32, f32); 3]| {
+        let bx0 = d
+            .iter()
+            .map(|p| p.0)
+            .fold(f32::MAX, f32::min)
+            .floor()
+            .max(0.0) as usize;
+        let by0 = d
+            .iter()
+            .map(|p| p.1)
+            .fold(f32::MAX, f32::min)
+            .floor()
+            .max(0.0) as usize;
+        let bx1 = (d.iter().map(|p| p.0).fold(f32::MIN, f32::max).ceil() as usize).min(w);
+        let by1 = (d.iter().map(|p| p.1).fold(f32::MIN, f32::max).ceil() as usize).min(h);
+        let den = (d[1].1 - d[2].1) * (d[0].0 - d[2].0) + (d[2].0 - d[1].0) * (d[0].1 - d[2].1);
+        if den.abs() < 1e-6 {
+            return;
+        }
+        for y in by0..by1 {
+            for x in bx0..bx1 {
+                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                let l0 =
+                    ((d[1].1 - d[2].1) * (px - d[2].0) + (d[2].0 - d[1].0) * (py - d[2].1)) / den;
+                let l1 =
+                    ((d[2].1 - d[0].1) * (px - d[2].0) + (d[0].0 - d[2].0) * (py - d[2].1)) / den;
+                let l2 = 1.0 - l0 - l1;
+                let e = -1e-4;
+                if l0 < e || l1 < e || l2 < e {
+                    continue;
+                }
+                let sx = l0 * s[0].0 + l1 * s[1].0 + l2 * s[2].0;
+                let sy = l0 * s[0].1 + l1 * s[1].1 + l2 * s[2].1;
+                let v = sample(sx, sy);
+                let o = (y * w + x) * 4;
+                // where triangles overlap (a bend folding in), the more opaque stays
+                if v[3] > out[o + 3] as f32 {
+                    let a = v[3].max(1e-6);
+                    out[o] = (v[0] / a).round().clamp(0.0, 255.0) as u8;
+                    out[o + 1] = (v[1] / a).round().clamp(0.0, 255.0) as u8;
+                    out[o + 2] = (v[2] / a).round().clamp(0.0, 255.0) as u8;
+                    out[o + 3] = v[3].round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+    };
+    for j in 0..rows {
+        for i in 0..cols {
+            let (a, b, c, d) = (src(i, j), src(i + 1, j), src(i, j + 1), src(i + 1, j + 1));
+            let (ma, mb, mc, md) = (at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1));
+            tri([a, b, c], [ma, mb, mc]);
+            tri([b, d, c], [mb, md, mc]);
+        }
+    }
+    out
+}
+
+/// A pose key: on `frame`, each bone's own turn (radians), eased to the next key.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PoseKey {
+    pub frame: u32,
+    pub turns: Vec<f32>,
+    pub ease: String,
+}
+
+/// The turns at `frame` from the keys (sorted by frame), eased as motion keys are.
+pub fn turns_at(keys: &[PoseKey], frame: u32, n: usize) -> Vec<f32> {
+    let get = |k: &PoseKey| -> Vec<f32> {
+        (0..n)
+            .map(|i| k.turns.get(i).copied().unwrap_or(0.0))
+            .collect()
+    };
+    let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
+        return vec![0.0; n];
+    };
+    if frame <= first.frame {
+        return get(first);
+    }
+    if frame >= last.frame {
+        return get(last);
+    }
+    let i = keys.iter().rposition(|k| k.frame <= frame).unwrap_or(0);
+    let (a, b) = (&keys[i], &keys[i + 1]);
+    let t = (frame - a.frame) as f32 / (b.frame - a.frame).max(1) as f32;
+    let t = match a.ease.as_str() {
+        "in" => t * t,
+        "out" => 1.0 - (1.0 - t) * (1.0 - t),
+        "inout" => t * t * (3.0 - 2.0 * t),
+        "hold" => 0.0,
+        _ => t,
+    };
+    let (ta, tb) = (get(a), get(b));
+    ta.iter().zip(&tb).map(|(p, q)| p + (q - p) * t).collect()
+}
+
+/// A layer pinned to a bone, as a motion key at a pose (canvas `w` × `h`): the layer turned
+/// with the bone about its head and moved with it. (A motion turns about the canvas's
+/// middle, anticlockwise in degrees.)
+pub fn pin_key(p: &Placed, frame: u32, ease: &str, (w, h): (u32, u32)) -> ppstudio::MotionKey {
+    let c = (w as f32 / 2.0, h as f32 / 2.0);
+    // the motion: q → c + d + M (q − c), M the bone's turn; the head at rest lands on the
+    // head posed
+    let m = |v: (f32, f32)| {
+        let (s, co) = p.turn.sin_cos();
+        (v.0 * co - v.1 * s, v.0 * s + v.1 * co)
+    };
+    let r = m((p.rest_head.0 - c.0, p.rest_head.1 - c.1));
+    ppstudio::MotionKey {
+        frame,
+        opacity: 1.0,
+        x: p.head.0 - c.0 - r.0,
+        y: p.head.1 - c.1 - r.1,
+        scale: 1.0,
+        // (a clockwise turn on screen is an anticlockwise one of minus as much)
+        angle: -p.turn.to_degrees(),
+        ease: ease.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f32::consts::FRAC_PI_2;
+
+    /// An arm: the upper arm from the shoulder (100, 100) to the elbow (200, 100), the
+    /// forearm on to the wrist (300, 100).
+    fn arm() -> Vec<Bone> {
+        vec![
+            Bone {
+                head: (100.0, 100.0),
+                tail: (200.0, 100.0),
+                parent: None,
+            },
+            Bone {
+                head: (200.0, 100.0),
+                tail: (300.0, 100.0),
+                parent: Some(0),
+            },
+        ]
+    }
+
+    fn near(a: (f32, f32), b: (f32, f32)) -> bool {
+        (a.0 - b.0).hypot(a.1 - b.1) < 0.5
+    }
+
+    #[test]
+    fn children_turn_with_their_parents() {
+        let bones = arm();
+        // the elbow bent a quarter turn (clockwise on screen: the forearm points down)
+        let p = pose(&bones, &[0.0, FRAC_PI_2]);
+        assert!(near(tail(&bones[1], &p[1]), (200.0, 200.0)));
+        // the shoulder turned a quarter too: the elbow goes down, the forearm points left
+        let p = pose(&bones, &[FRAC_PI_2, FRAC_PI_2]);
+        assert!(near(p[1].head, (100.0, 200.0)));
+        assert!(near(tail(&bones[1], &p[1]), (0.0, 200.0)));
+    }
+
+    #[test]
+    fn a_limb_stays_stiff_and_the_joint_bends() {
+        let bones = arm();
+        let p = pose(&bones, &[0.0, FRAC_PI_2]);
+        // the middle of the upper arm doesn't move; the middle of the forearm turns
+        assert!(near(bend(&bones, &p, (150.0, 100.0)), (150.0, 100.0)));
+        let q = bend(&bones, &p, (250.0, 100.0));
+        assert!(
+            (q.0 - 200.0).abs() < 3.0 && (q.1 - 150.0).abs() < 3.0,
+            "{q:?}"
+        );
+        // weights sum to one
+        let w = weights(&bones, (210.0, 120.0));
+        assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_drawn_arm_bends_at_the_elbow_without_tearing() {
+        let (w, h) = (400u32, 320u32);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        // the arm: a bar 16 px thick from x 100 to 300 at y 100
+        for y in 92..108 {
+            for x in 100..300 {
+                let i = ((y * w + x) * 4) as usize;
+                rgba[i..i + 4].copy_from_slice(&[30, 30, 30, 255]);
+            }
+        }
+        let bones = arm();
+        let p = pose(&bones, &[0.0, FRAC_PI_2]);
+        let out = bend_picture(&rgba, (w, h), &bones, &p);
+        let ink = |x: u32, y: u32| out[((y * w + x) * 4 + 3) as usize] > 128;
+        // the upper arm where it was, the forearm hanging down from the elbow
+        assert!(ink(150, 100));
+        assert!(ink(200, 170), "the forearm points down");
+        assert!(!ink(280, 100), "nothing left where the forearm was");
+        // no gap at the elbow: a path of ink from the upper arm down the forearm
+        let column_has_ink = |y: u32| (180..225).any(|x| ink(x, y));
+        assert!((100..195).all(column_has_ink), "torn at the elbow");
+        // as much paint (about): the bend doesn't lose or double the arm
+        let count = |v: &[u8]| v.chunks(4).filter(|p| p[3] > 128).count() as f32;
+        let (a, b) = (count(&rgba), count(&out));
+        assert!((b / a - 1.0).abs() < 0.15, "{a} → {b}");
+    }
+
+    #[test]
+    fn keys_ease_between_poses() {
+        let keys = vec![
+            PoseKey {
+                frame: 0,
+                turns: vec![0.0, 0.0],
+                ease: "linear".into(),
+            },
+            PoseKey {
+                frame: 24,
+                turns: vec![0.0, FRAC_PI_2],
+                ease: "linear".into(),
+            },
+        ];
+        assert_eq!(turns_at(&keys, 12, 2)[1], FRAC_PI_2 / 2.0);
+        assert_eq!(turns_at(&keys, 30, 2)[1], FRAC_PI_2);
+        assert_eq!(turns_at(&[], 3, 2), vec![0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_pinned_layer_turns_at_the_joint() {
+        // a forearm piece on its own layer, pinned to the forearm bone
+        let bones = arm();
+        let p = pose(&bones, &[0.0, FRAC_PI_2]);
+        let k = pin_key(&p[1], 24, "linear", (400, 320));
+        // the motion as the painter applies it: q → c + d + M(q − c), M anticlockwise by
+        // the key's angle
+        let c = (200.0f32, 160.0f32);
+        let (s, co) = k.angle.to_radians().sin_cos();
+        let moved = |q: (f32, f32)| {
+            let (ux, uy) = (q.0 - c.0, q.1 - c.1);
+            (c.0 + k.x + ux * co + uy * s, c.1 + k.y - ux * s + uy * co)
+        };
+        assert!(
+            near(moved((200.0, 100.0)), (200.0, 100.0)),
+            "the elbow stays"
+        );
+        assert!(
+            near(moved((300.0, 100.0)), (200.0, 200.0)),
+            "the wrist swings down"
+        );
+    }
+}
+
+// ---- in the app ----
+
+use super::Engine;
+use super::frames::{self, Mark};
+use crate::state::State;
+
+pub const OPEN: &str = "Bones…";
+pub const CLOSE: &str = "Bones: close";
+/// a bone from (x0, y0) to (x1, y1): this, then "x0 y0 x1 y1"
+pub const ADD: &str = "Bones: add ";
+pub const UNDO_BONE: &str = "Bones: remove last";
+/// the pose on the frame shown: this, then each bone's turn (radians)
+pub const KEY: &str = "Bones: key ";
+pub const UNKEY: &str = "Bones: unkey";
+/// on ones, twos or threes: this, then 1–3
+pub const STEP: &str = "Bones: step ";
+/// a layer pinned to a bone (or not): this, then "layer bone" or "layer none"
+pub const PIN: &str = "Bones: pin ";
+pub const MAKE: &str = "Bones: make";
+
+/// A layer's rig (in [`State::rigs`], by the painter's layer id).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Rig {
+    pub bones: Vec<Bone>,
+    /// the drawing the bones bend
+    pub rest: u32,
+    pub keys: Vec<PoseKey>,
+    /// frames each made drawing holds
+    pub step: u32,
+    /// layers pinned to a bone: layer (painter id) → bone
+    pub pins: std::collections::BTreeMap<u32, usize>,
+}
+
+/// A drag on the canvas: drawing a bone from a point, or turning bone i.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BoneDrag {
+    Draw((f32, f32)),
+    Turn(usize),
+}
+
+/// The Bones card (in [`State::bones_ui`]).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BonesUi {
+    pub open: bool,
+    /// the rigged layer (painter id)
+    pub layer: u32,
+    /// 0: drawing bones; 1: posing them
+    pub mode: usize,
+    /// a drag going on, and the pose it's making
+    pub drag: Option<BoneDrag>,
+    pub turns: Vec<f32>,
+}
+
+/// The actions. Whether `name` was one.
+pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
+    if name == OPEN {
+        open(s);
+        return true;
+    }
+    if name == CLOSE {
+        s.bones_ui.open = false;
+        return true;
+    }
+    let layer = s.bones_ui.layer;
+    let nums =
+        |rest: &str| -> Vec<f32> { rest.split(' ').filter_map(|x| x.parse().ok()).collect() };
+    if let Some(rest) = name.strip_prefix(ADD) {
+        let v = nums(rest);
+        if let (Some(r), &[x0, y0, x1, y1]) = (s.rigs.get_mut(&layer), &v[..]) {
+            // starting at a bone's tail: that bone's child
+            let parent = r
+                .bones
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| (b.tail.0 - x0).hypot(b.tail.1 - y0) < 14.0)
+                .min_by(|a, b| {
+                    let da = (a.1.tail.0 - x0).hypot(a.1.tail.1 - y0);
+                    let db = (b.1.tail.0 - x0).hypot(b.1.tail.1 - y0);
+                    da.total_cmp(&db)
+                })
+                .map(|(i, _)| i);
+            let head = parent.map_or((x0, y0), |p| r.bones[p].tail);
+            if (x1 - head.0).hypot(y1 - head.1) >= 4.0 && r.bones.len() < 64 {
+                r.bones.push(Bone {
+                    head,
+                    tail: (x1, y1),
+                    parent,
+                });
+                for k in &mut r.keys {
+                    k.turns.push(0.0);
+                }
+            }
+        }
+    } else if name == UNDO_BONE {
+        if let Some(r) = s.rigs.get_mut(&layer)
+            && r.bones.pop().is_some()
+        {
+            let n = r.bones.len();
+            for k in &mut r.keys {
+                k.turns.truncate(n);
+            }
+            r.pins.retain(|_, b| *b < n);
+        }
+    } else if let Some(rest) = name.strip_prefix(KEY) {
+        let turns = nums(rest);
+        let f = s.frame;
+        if let Some(r) = s.rigs.get_mut(&layer) {
+            let turns: Vec<f32> = (0..r.bones.len())
+                .map(|i| turns.get(i).copied().unwrap_or(0.0))
+                .collect();
+            match r.keys.iter_mut().find(|k| k.frame == f) {
+                Some(k) => k.turns = turns,
+                None => {
+                    r.keys.push(PoseKey {
+                        frame: f,
+                        turns,
+                        ease: "inout".into(),
+                    });
+                    r.keys.sort_by_key(|k| k.frame);
+                }
+            }
+        }
+    } else if name == UNKEY {
+        let f = s.frame;
+        if let Some(r) = s.rigs.get_mut(&layer) {
+            r.keys.retain(|k| k.frame != f);
+        }
+    } else if let Some(rest) = name.strip_prefix(STEP) {
+        if let (Some(r), Ok(n)) = (s.rigs.get_mut(&layer), rest.parse::<u32>()) {
+            r.step = n.clamp(1, 3);
+        }
+    } else if let Some(rest) = name.strip_prefix(PIN) {
+        let w: Vec<&str> = rest.split(' ').collect();
+        if let (Some(r), [l, b]) = (s.rigs.get_mut(&layer), &w[..])
+            && let Ok(l) = l.parse::<u32>()
+        {
+            match b.parse::<usize>() {
+                Ok(b) if b < r.bones.len() && l != layer => {
+                    r.pins.insert(l, b);
+                }
+                _ => {
+                    r.pins.remove(&l);
+                }
+            }
+        }
+    } else if name == MAKE {
+        make(e, s);
+    } else {
+        return false;
+    }
+    true
+}
+
+/// Opens the card on the active layer (a new rig on the drawing shown, if it has none).
+pub fn open(s: &mut State) {
+    let Some(t) = s.sheet.tracks.get(s.active_layer).filter(|t| t.kind == 'C') else {
+        s.project.note = "Bones go on a cel layer's drawing: pick one on the timeline.".into();
+        return;
+    };
+    let layer = t.layer;
+    let d = t.drawing_at(s.frame);
+    if d == 0 && !s.rigs.contains_key(&layer) {
+        s.project.note = "Draw something on this frame first: the bones bend that drawing.".into();
+        return;
+    }
+    s.rigs.entry(layer).or_insert_with(|| Rig {
+        rest: d,
+        step: 2,
+        ..Rig::default()
+    });
+    s.bones_ui = BonesUi {
+        open: true,
+        layer,
+        ..BonesUi::default()
+    };
+}
+
+/// Draws every frame from the first key to the last as the rest drawing bent, on the
+/// rigged layer, and the pinned layers' motion keys: one undo step.
+pub fn make(e: &mut Engine, s: &mut State) {
+    let layer = s.bones_ui.layer;
+    let Some(r) = s.rigs.get(&layer).cloned() else {
+        return;
+    };
+    let (Some(first), Some(last)) = (r.keys.first(), r.keys.last()) else {
+        s.project.note = "Pose the bones on two frames or more first (a key on each).".into();
+        return;
+    };
+    let Some(li) = s.sheet.tracks.iter().position(|t| t.layer == layer) else {
+        return;
+    };
+    frames::catch_up(e, s);
+    frames::load_drawings(e, &[r.rest]);
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let rest = e.painter.drawing_rgba(r.rest);
+    let (a, b) = (first.frame, last.frame);
+    let step = r.step.max(1);
+    let n = r.bones.len();
+    let mut made: Vec<(u32, u32)> = Vec::new();
+    let mut f = a;
+    while f <= b {
+        let placed = pose(&r.bones, &turns_at(&r.keys, f, n));
+        let px = bend_picture(&rest, (w, h), &r.bones, &placed);
+        let d = e.painter.new_drawing();
+        e.painter.put_drawing(d, &px);
+        e.frames.mark_changed(d);
+        made.push((f, d));
+        f += step;
+    }
+    let t = &mut s.sheet.tracks[li];
+    let mut spelt = t.spell(b + 1);
+    for (i, &(f, d)) in made.iter().enumerate() {
+        let end = made.get(i + 1).map_or(b + 1, |x| x.0);
+        for k in f..end {
+            spelt[k as usize] = (d, Mark::None);
+        }
+    }
+    t.unspell(&spelt);
+    // pinned layers follow their bones: a motion key on each made frame
+    for (pl, bone) in &r.pins {
+        let keys: Vec<ppstudio::MotionKey> = made
+            .iter()
+            .map(|(f, _)| {
+                let placed = pose(&r.bones, &turns_at(&r.keys, *f, n));
+                pin_key(&placed[*bone], *f, "linear", (w, h))
+            })
+            .collect();
+        s.motion.insert(*pl, keys);
+    }
+    frames::sync(e, s);
+    s.project.note = format!(
+        "Made {} drawing{} from frame {} to {}.",
+        made.len(),
+        if made.len() == 1 { "" } else { "s" },
+        a + 1,
+        b + 1
+    );
+}
+
+#[cfg(test)]
+mod app_tests {
+    use super::*;
+    use crate::state::Action;
+    use std::f32::consts::FRAC_PI_2;
+    use std::time::Instant;
+
+    #[test]
+    fn an_arm_bends_over_24_frames_and_a_pinned_piece_follows() {
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        s.frame = 0;
+        s.onion = false;
+        let mut e = Engine::new(400, 320);
+        e.tick(&mut s, Instant::now());
+        let li = s.sheet.tracks.iter().position(|t| t.kind == 'C').unwrap();
+        s.active_layer = li;
+        let layer = s.sheet.tracks[li].layer;
+        // the arm drawn on the layer's first drawing
+        let d = s.sheet.tracks[li].drawing_at(0);
+        let mut px = vec![0u8; 400 * 320 * 4];
+        for y in 92..108 {
+            for x in 100..300 {
+                let i = (y * 400 + x) * 4;
+                px[i..i + 4].copy_from_slice(&[30, 30, 30, 255]);
+            }
+        }
+        crate::shell::engine::frames::load_drawings(&mut e, &[d]);
+        e.painter.put_drawing(d, &px);
+        let act = |e: &mut Engine, s: &mut State, n: String| {
+            e.apply(s, &Action::Other(n));
+            e.tick(s, Instant::now());
+        };
+        act(&mut e, &mut s, OPEN.into());
+        assert!(s.bones_ui.open);
+        act(&mut e, &mut s, format!("{ADD}100 100 200 100"));
+        // starting at the first bone's end: its child
+        act(&mut e, &mut s, format!("{ADD}202 101 300 100"));
+        let r = &s.rigs[&layer];
+        assert_eq!(r.bones.len(), 2);
+        assert_eq!(r.bones[1].parent, Some(0));
+        assert_eq!(r.bones[1].head, (200.0, 100.0));
+        // keys: at rest on frame 1, the elbow bent on frame 24
+        s.frame = 0;
+        act(&mut e, &mut s, format!("{KEY}0 0"));
+        s.frame = 23;
+        act(&mut e, &mut s, format!("{KEY}0 {FRAC_PI_2}"));
+        act(&mut e, &mut s, format!("{STEP}1"));
+        // another layer, pinned to the forearm
+        let other = s
+            .sheet
+            .tracks
+            .iter()
+            .enumerate()
+            .find(|(i, t)| *i != li && t.kind == 'C')
+            .map(|(_, t)| t.layer)
+            .unwrap();
+        act(&mut e, &mut s, format!("{PIN}{other} 1"));
+        let before = s.sheet.tracks[li].drawing_at(23);
+        act(&mut e, &mut s, MAKE.into());
+        // 24 drawings, one a frame, the last one the arm bent
+        let t = &s.sheet.tracks[li];
+        let ds: Vec<u32> = (0..24).map(|f| t.drawing_at(f)).collect();
+        let mut uniq = ds.clone();
+        uniq.dedup();
+        assert_eq!(uniq.len(), 24, "{ds:?}");
+        crate::shell::engine::frames::load_drawings(&mut e, &[ds[23]]);
+        let last = e.painter.drawing_rgba(ds[23]);
+        let ink = |x: usize, y: usize| last[(y * 400 + x) * 4 + 3] > 128;
+        assert!(ink(150, 100) && ink(200, 170) && !ink(280, 100));
+        // halfway, the forearm halfway down
+        crate::shell::engine::frames::load_drawings(&mut e, &[ds[12]]);
+        let mid = e.painter.drawing_rgba(ds[12]);
+        let mink = |x: usize, y: usize| mid[(y * 400 + x) * 4 + 3] > 128;
+        assert!(!mink(290, 100), "not at rest halfway");
+        // the pinned layer: a motion key on every frame, the last turning a quarter
+        let keys = &s.motion[&other];
+        assert_eq!(keys.len(), 24);
+        assert!((keys[23].angle + 90.0).abs() < 0.01, "{}", keys[23].angle);
+        // one undo takes the frames back
+        e.apply(&mut s, &Action::Undo);
+        e.tick(&mut s, Instant::now());
+        assert_eq!(s.sheet.tracks[li].drawing_at(23), before);
+    }
+}

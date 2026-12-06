@@ -214,7 +214,8 @@ pub fn open_bytes(
                 .mouth_charts
                 .iter()
                 .flat_map(|c| c.shapes.values().map(move |d| (c.layer, d))),
-        );
+        )
+        .chain(m.timeline.rigs.iter().map(|r| (r.layer, &r.rest)));
     for (layer, name) in kept {
         if ids.contains_key(&(layer, name.clone()))
             || !m.layers.iter().any(|l| l.id == layer)
@@ -456,6 +457,45 @@ pub fn open_bytes(
                     .filter_map(|it| Some((it.label.clone(), id_of(&it.drawing)?)))
                     .collect(),
             })
+        })
+        .collect();
+    // the bones' rigs, by the painter's ids
+    s.rigs = m
+        .timeline
+        .rigs
+        .iter()
+        .filter_map(|r| {
+            let layer = *painter_of.get(&r.layer)?;
+            Some((
+                layer,
+                crate::shell::engine::bones::Rig {
+                    bones: r
+                        .bones
+                        .iter()
+                        .map(|b| crate::shell::engine::bones::Bone {
+                            head: (b.head[0], b.head[1]),
+                            tail: (b.tail[0], b.tail[1]),
+                            parent: b.parent.map(|p| p as usize),
+                        })
+                        .collect(),
+                    rest: id_of(&r.rest)?,
+                    keys: r
+                        .keys
+                        .iter()
+                        .map(|k| crate::shell::engine::bones::PoseKey {
+                            frame: k.frame,
+                            turns: k.turns.clone(),
+                            ease: k.ease.clone(),
+                        })
+                        .collect(),
+                    step: r.step,
+                    pins: r
+                        .pins
+                        .iter()
+                        .filter_map(|(l, b)| Some((*painter_of.get(l)?, *b as usize)))
+                        .collect(),
+                },
+            ))
         })
         .collect();
     // each layer's production stage, by the painter's ids

@@ -892,6 +892,13 @@ fn practice_timing() -> Vec<Step> {
             "Right-click a frame on the timeline › Drawing library….",
         ),
         task(
+            "Bones",
+            "Open Bones on a cel layer with a drawing.",
+            Wait::Did(&["act:Bones…"]),
+            "anim.bones",
+            "Right-click a layer's name on the timeline › Bones….",
+        ),
+        task(
             "Animation coach",
             "Run the animation coach on a layer you animated.",
             Wait::Did(&["act:Animation coach…"]),
