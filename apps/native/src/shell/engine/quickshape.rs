@@ -335,8 +335,8 @@ fn bulge(raw: &[Pt], path: &[Pt]) -> f32 {
 }
 
 /// A closed loop's corners `lp` as a polygon (5 to 8 sides) or a star (5 to 8 points: twice
-/// as many corners, going in and out), when straight sides fit the stroke clearly better
-/// than the ellipse `round` does (a wobbly circle stays a circle). Its path, closed.
+/// as many corners, going in and out), unless the stroke bows out past every straight side
+/// as a circle or an ellipse (`round`) does: those stay round. Its path, closed.
 fn polygon(raw: &[Pt], lp: &[Pt], diag: f32, round: Option<&Shape>) -> Option<Vec<Pt>> {
     let n = lp.len();
     let mut path = lp.to_vec();
@@ -376,14 +376,9 @@ fn polygon(raw: &[Pt], lp: &[Pt], diag: f32, round: Option<&Shape>) -> Option<Ve
         return None;
     }
     // (straight sides: they fit much better than the ellipse)
-    // (straight sides: a circle bows out past them all round, scoring about 1, a polygon's
-    // stroke wanders either side of them, about 0.5 or less; or they simply fit much better
-    // than the ellipse)
-    let bowed = bulge(raw, &path);
-    if let Some(e) = round
-        && bowed > 0.85
-        && err > 0.6 * mean_dist(raw, &e.points)
-    {
+    // (straight sides: a circle or an ellipse bows out past them all round, scoring about
+    // 1; a polygon's stroke wanders either side of them, about 0.65 or less)
+    if round.is_some() && bulge(raw, &path) > 0.85 {
         return None;
     }
     Some(path)
@@ -858,6 +853,7 @@ pub fn follow(pivot: Pt, from: Pt, to: Pt, steps: bool) -> (f32, f32) {
 pub fn bar_choices(
     s: &EditShape,
     kept: Option<&EditShape>,
+    solid: bool,
 ) -> Vec<(&'static str, &'static str, bool)> {
     let mut v = Vec::new();
     let is_perfect = is_perfect(s);
@@ -904,6 +900,13 @@ pub fn bar_choices(
                 v.push((b, "Shape: perfect", is_perfect));
             }
         }
+    }
+    // its 3D form (Box, Pyramid, Cylinder, Prism), and Flat to go back
+    if let Some(name) = solid_name(s) {
+        if solid {
+            v.push(("Flat", "Shape: flat", false));
+        }
+        v.push((name, "Shape: solid", solid));
     }
     v
 }
@@ -1061,6 +1064,149 @@ pub fn pressure(s: &EditShape) -> f32 {
     }
 }
 
+// ---- 3D forms from a flat shape: its front face, and one more stroke for what shows of the
+// rest (the back edges and the sides), drawn from `depth`, the back's offset ----
+
+/// What a flat shape becomes in 3D on the bar (a box, a prism, a pyramid, a cylinder); None
+/// for one with no 3D form.
+pub fn solid_name(s: &EditShape) -> Option<&'static str> {
+    match s {
+        EditShape::Ellipse { .. } => Some("Cylinder"),
+        EditShape::Poly {
+            pts,
+            closed: true,
+            smooth: false,
+            ..
+        } => match pts.len() {
+            3 => Some("Pyramid"),
+            4 => Some("Box"),
+            5..=8 if star_of(pts).is_none() => Some("Prism"),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Where its 3D form's depth starts: the front's middle (the depth handle sits `depth` from
+/// it).
+pub fn solid_origin(s: &EditShape) -> Pt {
+    match s {
+        EditShape::Ellipse { c, .. } => pt(*c),
+        EditShape::Poly { pts, .. } => pt(centre(pts)),
+    }
+}
+
+/// A first depth that reads as 3D: up and to the right, about a third of its size (a
+/// cylinder: along its short axis, down, one and a half times as long as it's wide).
+pub fn solid_depth(s: &EditShape) -> (f64, f64) {
+    match s {
+        EditShape::Ellipse { a, b, theta, .. } => {
+            // (the short axis; a circle: straight down)
+            let (dx, dy) = if (a - b).abs() <= 0.05 * a.max(*b) {
+                (0.0, 1.0)
+            } else if a > b {
+                (-theta.sin(), theta.cos())
+            } else {
+                (theta.cos(), theta.sin())
+            };
+            let (dx, dy) = if dy < 0.0 { (-dx, -dy) } else { (dx, dy) };
+            let len = 1.5 * a.max(*b);
+            (dx * len, dy * len)
+        }
+        EditShape::Poly { pts, .. } => {
+            let c = centre(pts);
+            let r = pts
+                .iter()
+                .map(|p| (p[0] - c[0]).hypot(p[1] - c[1]))
+                .fold(0.0, f64::max);
+            (0.55 * r, -0.4 * r)
+        }
+    }
+}
+
+/// The 3D form's second stroke: what shows of it besides the front (one line, the pen never
+/// lifting), for the back offset by `depth`. Empty when nothing more shows.
+pub fn solid_back(s: &EditShape, depth: (f64, f64)) -> Vec<Pt> {
+    let (dx, dy) = depth;
+    if dx.hypot(dy) < 1.0 {
+        return Vec::new();
+    }
+    let off = |p: [f64; 2]| (p[0] + dx) as f32;
+    let back = |p: [f64; 2]| (off(p), (p[1] + dy) as f32);
+    match s {
+        EditShape::Poly { pts, .. } if pts.len() == 3 => {
+            // a pyramid: the triangle its front face, its top the apex; a base corner goes
+            // back, joined to the apex: the base's back edge and the side face's
+            let apex = (0..3)
+                .min_by(|&i, &j| pts[i][1].total_cmp(&pts[j][1]))
+                .unwrap_or(0);
+            let (b1, b2) = (pts[(apex + 1) % 3], pts[(apex + 2) % 3]);
+            let mid = [(b1[0] + b2[0]) / 2.0, (b1[1] + b2[1]) / 2.0];
+            let toward = |b: [f64; 2]| (b[0] - mid[0]) * dx + (b[1] - mid[1]) * dy;
+            let corner = if toward(b1) >= toward(b2) { b1 } else { b2 };
+            vec![pt(corner), back(corner), pt(pts[apex])]
+        }
+        EditShape::Poly { pts, .. } => {
+            // a box or a prism: the sides facing the depth's way show; their back edges and
+            // the edges going back, round from the first showing side to the last
+            let n = pts.len();
+            let c = centre(pts);
+            let shows = |i: usize| {
+                let (a, b) = (pts[i], pts[(i + 1) % n]);
+                // (the side's outward normal, from the middle)
+                let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
+                let (mut nx, mut ny) = (ey, -ex);
+                let m = [(a[0] + b[0]) / 2.0 - c[0], (a[1] + b[1]) / 2.0 - c[1]];
+                if nx * m[0] + ny * m[1] < 0.0 {
+                    (nx, ny) = (-nx, -ny);
+                }
+                nx * dx + ny * dy > 1e-9
+            };
+            let on: Vec<bool> = (0..n).map(shows).collect();
+            let Some(first) = (0..n).find(|&i| on[i] && !on[(i + n - 1) % n]) else {
+                return Vec::new();
+            };
+            let mut path = vec![pt(pts[first]), back(pts[first])];
+            let mut i = first;
+            while on[i] {
+                let j = (i + 1) % n;
+                path.push(back(pts[j]));
+                i = j;
+                if i == first {
+                    break;
+                }
+            }
+            path.push(pt(pts[i]));
+            path
+        }
+        EditShape::Ellipse { c, a, b, theta, .. } => {
+            // a cylinder: the front cap is the ellipse; the sides run back from where the
+            // ellipse turns along the depth, and the back cap's far half joins them
+            let (cs, sn) = (theta.cos(), theta.sin());
+            let (lx, ly) = (dx * cs + dy * sn, -dx * sn + dy * cs);
+            let at = |t: f64| {
+                let (u, v) = (a * t.cos(), b * t.sin());
+                [c[0] + u * cs - v * sn, c[1] + u * sn + v * cs]
+            };
+            let t1 = (-b * lx).atan2(a * ly);
+            // (the far half: the way round whose middle lies along the depth)
+            let mid = t1 + std::f64::consts::FRAC_PI_2;
+            let way = if a * mid.cos() * lx + b * mid.sin() * ly >= 0.0 {
+                1.0
+            } else {
+                -1.0
+            };
+            let mut path = vec![pt(at(t1))];
+            for k in 0..=36 {
+                let t = t1 + way * std::f64::consts::PI * k as f64 / 36.0;
+                path.push(back(at(t)));
+            }
+            path.push(pt(at(t1 + way * std::f64::consts::PI)));
+            path
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1126,6 +1272,18 @@ mod tests {
             "{:?}",
             c.kind
         );
+        // flat and long ellipses too, smooth or shaky
+        for (a, b, shake) in [(90.0, 35.0, 0.0), (150.0, 40.0, 0.0), (120.0, 60.0, 1.5)] {
+            let ring: Vec<Pt> = (0..=48)
+                .map(|i| {
+                    let t = i as f32 / 48.0 * std::f32::consts::TAU;
+                    let w = (i as f32 * 2.3).sin() * shake;
+                    (160.0 + a * t.cos() + w, 160.0 + b * t.sin() - w)
+                })
+                .collect();
+            let c = recognise(&ring).expect("a shape");
+            assert_eq!(c.kind, Kind::Ellipse, "{a}×{b}");
+        }
     }
 
     #[test]
@@ -1161,7 +1319,7 @@ mod tests {
         for (name, loose) in shapes {
             // (the pair's choice: not Straight / Curved for its sides)
             let pick = |s: &EditShape| {
-                bar_choices(s, None)
+                bar_choices(s, None, false)
                     .into_iter()
                     .find(|c| c.2 && c.1 != "Shape: straight" && c.1 != "Shape: curved")
                     .map(|c| c.0)
@@ -1207,6 +1365,80 @@ mod tests {
             assert!(is_perfect(&moved));
             assert_ne!(moved, s);
         }
+    }
+
+    #[test]
+    fn flat_shapes_have_their_3d_forms() {
+        let poly = |p: &[(f64, f64)]| EditShape::Poly {
+            pts: p.iter().map(|q| [q.0, q.1]).collect(),
+            closed: true,
+            smooth: false,
+            pressure: 0.5,
+        };
+        let rect = poly(&[(0.0, 0.0), (200.0, 0.0), (200.0, 100.0), (0.0, 100.0)]);
+        assert_eq!(solid_name(&rect), Some("Box"));
+        // up and right: the top and the right side show; their back edges and the edges
+        // going back from the top-left, round to the bottom-right
+        let d = (60.0, -40.0);
+        let b = solid_back(&rect, d);
+        let near = |p: Pt, q: (f32, f32)| dist(p, q) < 1e-3;
+        assert!(near(b[0], (0.0, 0.0)), "{b:?}");
+        assert!(near(b[1], (60.0, -40.0)));
+        assert!(near(b[2], (260.0, -40.0)));
+        assert!(near(b[3], (260.0, 60.0)));
+        assert!(near(b[4], (200.0, 100.0)));
+        assert_eq!(b.len(), 5, "one line, the pen never lifting");
+        // flat: nothing more
+        assert!(solid_back(&rect, (0.0, 0.0)).is_empty());
+        // a pyramid: a base corner back, then up to the apex
+        let tri = poly(&[(100.0, 0.0), (200.0, 150.0), (0.0, 150.0)]);
+        assert_eq!(solid_name(&tri), Some("Pyramid"));
+        let p = solid_back(&tri, (70.0, -30.0));
+        assert_eq!(p.len(), 3);
+        assert!(near(p[0], (200.0, 150.0)), "the right base corner: {p:?}");
+        assert!(near(p[1], (270.0, 120.0)));
+        assert!(near(p[2], (100.0, 0.0)), "the apex");
+        // a cylinder: from one side of the cap back, round the far half, and forward again
+        let e = EditShape::Ellipse {
+            c: [0.0, 0.0],
+            a: 100.0,
+            b: 40.0,
+            theta: 0.0,
+            circle: false,
+            pressure: 0.5,
+        };
+        assert_eq!(solid_name(&e), Some("Cylinder"));
+        let d = solid_depth(&e);
+        assert!(d.0.abs() < 1e-9 && d.1 > 0.0, "down its short axis: {d:?}");
+        let c = solid_back(&e, d);
+        assert!(
+            near(c[0], (-100.0, 0.0)) || near(c[0], (100.0, 0.0)),
+            "{:?}",
+            c[0]
+        );
+        let last = c[c.len() - 1];
+        assert!((last.0 + c[0].0).abs() < 1e-3, "the other side: {last:?}");
+        // the far half: below the back cap's middle
+        let mid = c[c.len() / 2];
+        assert!(mid.1 > d.1 as f32, "{mid:?}");
+        // stars and lines: no 3D form; polygons are prisms
+        assert_eq!(
+            solid_name(&EditShape::Poly {
+                pts: vec![[0.0, 0.0], [10.0, 0.0]],
+                closed: false,
+                smooth: false,
+                pressure: 0.5,
+            }),
+            None
+        );
+        let hex: Vec<(f64, f64)> = (0..6)
+            .map(|i| {
+                let a = i as f64 * std::f64::consts::TAU / 6.0;
+                (100.0 * a.cos(), 100.0 * a.sin())
+            })
+            .collect();
+        assert_eq!(solid_name(&poly(&hex)), Some("Prism"));
+        assert!(!solid_back(&poly(&hex), (40.0, -30.0)).is_empty());
     }
 
     #[test]

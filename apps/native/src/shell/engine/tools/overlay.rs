@@ -2333,7 +2333,8 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
     let Some(sh) = s.tooling.shape_now.clone() else {
         return;
     };
-    let choices = quickshape::bar_choices(&sh, s.tooling.shape_kept.as_ref());
+    let choices =
+        quickshape::bar_choices(&sh, s.tooling.shape_kept.as_ref(), s.tooling.shape_solid);
     if choices.is_empty() {
         return;
     }
@@ -2350,6 +2351,11 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
         .position(|c| c.1 == "Shape: free")
         .filter(|&i| i > 0);
     let pairs = split.is_some();
+    // (and one before the 3D form, Flat first when there is one)
+    let split3d = choices
+        .iter()
+        .position(|c| c.1 == "Shape: flat" || c.1 == "Shape: solid")
+        .filter(|&i| i > 0);
     let h = 44.0;
     let w = 16.0
         + title.width
@@ -2357,6 +2363,7 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
         + pw.iter().sum::<f32>()
         + 4.0 * (choices.len() as f32 - 1.0)
         + if pairs { 13.0 } else { 0.0 }
+        + if split3d.is_some() { 13.0 } else { 0.0 }
         + 6.0;
     let x = card.x + (card.w - w) / 2.0;
     let y = card.y + 14.0;
@@ -2371,7 +2378,7 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
     f.put_text(&title, r.x + 16.0, r.y + (h - title.height) / 2.0);
     let mut bx = r.x + 16.0 + title.width + 12.0;
     for (i, ((name, action, on), bw)) in choices.iter().zip(&pw).enumerate() {
-        if split == Some(i) {
+        if split == Some(i) || split3d == Some(i) {
             f.put(Quad::rect(bx + 2.0, r.y + 12.0, 1.0, 20.0, t.line));
             bx += 9.0;
         }

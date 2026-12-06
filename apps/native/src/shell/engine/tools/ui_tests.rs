@@ -1625,26 +1625,36 @@ fn the_edit_shape_bar_makes_a_snapped_rectangle_a_square() {
             .shape_now
             .clone()
             .expect("a snapped shape to edit");
-    let choices = quickshape::bar_choices(&now, None);
+    let choices = quickshape::bar_choices(&now, None, false);
     let names: Vec<&str> = choices.iter().map(|c| c.0).collect();
-    assert_eq!(names, ["Straight", "Curved", "Rectangle", "Square"]);
+    assert_eq!(names, ["Straight", "Curved", "Rectangle", "Square", "Box"]);
     sh.save("tools-edit-shape-bar");
-    // the bar is over the canvas, so a press there isn't a stroke
-    let bar = *sh.s.canvas_ui.last().unwrap();
-    // Square: the last pill; find it along the bar's right end
-    let mut done = false;
-    for dx in (8..140).step_by(6) {
-        sh.click((bar.right() - dx as f32, bar.y + bar.h / 2.0));
-        if let Some(q) = &sh.s.tooling.shape_now
-            && quickshape::bar_choices(q, None)
-                .iter()
-                .any(|c| c.0 == "Square" && c.2)
-        {
-            done = true;
-            break;
-        }
-    }
-    assert!(done, "Square picked");
+    // the bar's pill for `name`, pressed (the bar is over the canvas: a press there isn't a
+    // stroke)
+    let press = |sh: &mut Shell, name: &str| {
+        let q = sh.s.tooling.shape_now.clone().unwrap();
+        let i = quickshape::bar_choices(&q, None, sh.s.tooling.shape_solid)
+            .iter()
+            .position(|c| c.0 == name)
+            .unwrap_or_else(|| panic!("{name} on the bar"));
+        let r = sh
+            .ui
+            .rect_of(&format!("canvas/shape-bar/{i}"))
+            .unwrap_or_else(|| panic!("{name}'s pill"));
+        sh.click((r.x + r.w / 2.0, r.y + r.h / 2.0));
+        sh.pass();
+    };
+    press(&mut sh, "Square");
+    let picked = |sh: &Shell, name: &str| {
+        quickshape::bar_choices(
+            sh.s.tooling.shape_now.as_ref().unwrap(),
+            None,
+            sh.s.tooling.shape_solid,
+        )
+        .iter()
+        .any(|c| c.0 == name && c.2)
+    };
+    assert!(picked(&sh, "Square"), "Square picked");
     let h = sh.s.tooling.shape_handles.clone();
     let side = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
     assert!(
@@ -1652,6 +1662,20 @@ fn the_edit_shape_bar_makes_a_snapped_rectangle_a_square() {
         "a square"
     );
     sh.save("tools-edit-shape-bar-square");
+    // and back: the rectangle as drawn
+    press(&mut sh, "Rectangle");
+    let h = sh.s.tooling.shape_handles.clone();
+    assert!(
+        (side(h[0], h[1]) - 400.0).abs() < 2.0 && (side(h[1], h[2]) - 220.0).abs() < 2.0,
+        "the rectangle as drawn: {h:?}"
+    );
+    // a box: Flat beside it, a depth handle more
+    press(&mut sh, "Box");
+    assert!(picked(&sh, "Box") && sh.s.tooling.shape_solid);
+    assert_eq!(sh.s.tooling.shape_handles.len(), 5);
+    sh.save("tools-edit-shape-bar-box");
+    press(&mut sh, "Flat");
+    assert!(!sh.s.tooling.shape_solid);
 }
 
 /// The quick ring (design E): dragging round the hue halo sets the colour's hue, dragging

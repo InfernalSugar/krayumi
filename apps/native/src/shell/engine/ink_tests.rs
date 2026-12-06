@@ -779,6 +779,7 @@ fn the_edit_shape_bars_straight_makes_a_curve_a_line_and_curved_brings_it_back()
         quickshape::bar_choices(
             s.tooling.shape_now.as_ref().unwrap(),
             s.tooling.shape_kept.as_ref(),
+            s.tooling.shape_solid,
         )
         .into_iter()
         .map(|c| (c.0, c.2))
@@ -844,6 +845,7 @@ fn ellipse_on_a_circle(lines: bool) {
         quickshape::bar_choices(
             s.tooling.shape_now.as_ref().expect("a snapped shape"),
             s.tooling.shape_kept.as_ref(),
+            s.tooling.shape_solid,
         )
         .into_iter()
         .find(|c| c.2)
@@ -867,4 +869,91 @@ fn ellipse_on_a_circle(lines: bool) {
         panic!()
     };
     assert!(((a2 / b2) - (a / b)).abs() < 1e-3, "{a2}/{b2} vs {a}/{b}");
+}
+
+/// A rectangle drawn and held: Box makes it 3D (a second stroke, `<id>.3d`, for what shows
+/// of the rest), the depth handle sets how deep, Square keeps it a box, Flat takes the
+/// back away again.
+#[test]
+fn a_snapped_rectangle_becomes_a_box_and_flat_again() {
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    let corners = [
+        (100.0, 120.0),
+        (300.0, 120.0),
+        (300.0, 220.0),
+        (100.0, 220.0),
+    ];
+    let mut path = Vec::new();
+    for i in 0..=4 {
+        let (a, b) = (corners[i % 4], corners[(i + 1) % 4]);
+        for k in 0..10 {
+            if i == 4 && k > 0 {
+                break;
+            }
+            let t = k as f32 / 10.0;
+            path.push((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t));
+        }
+    }
+    at(&mut e, &mut s, Phase::Down, path[0], 0);
+    for (i, p) in path.iter().enumerate().skip(1) {
+        at(&mut e, &mut s, Phase::Move, *p, i as u32 * 8);
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    at(&mut e, &mut s, Phase::Up, *path.last().unwrap(), 700);
+    e.tick(&mut s, Instant::now());
+    let names = |s: &State| {
+        quickshape::bar_choices(
+            s.tooling.shape_now.as_ref().expect("a snapped shape"),
+            s.tooling.shape_kept.as_ref(),
+            s.tooling.shape_solid,
+        )
+        .into_iter()
+        .map(|c| (c.0, c.2))
+        .collect::<Vec<_>>()
+    };
+    assert!(names(&s).contains(&("Box", false)), "{:?}", names(&s));
+    let handles = s.tooling.shape_handles.len();
+    e.apply(&mut s, &crate::state::Action::Other("Shape: solid".into()));
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert_eq!(st.len(), 2, "the front and its back");
+    let id = st[0].id.clone();
+    assert_eq!(st[1].id, lines_tool::back_id(&id));
+    assert!(st[1].shape.is_none(), "the back isn't a shape of its own");
+    assert!(names(&s).contains(&("Box", true)) && names(&s).contains(&("Flat", false)));
+    assert_eq!(s.tooling.shape_handles.len(), handles + 1, "a depth handle");
+    // the depth handle dragged deeper
+    let h = *s.tooling.shape_handles.last().unwrap();
+    let before = lines_tool::back_depth(&mut e, l, &id).unwrap();
+    at(&mut e, &mut s, Phase::Down, h, 2000);
+    at(&mut e, &mut s, Phase::Move, (h.0 + 40.0, h.1 - 20.0), 2010);
+    at(&mut e, &mut s, Phase::Up, (h.0 + 40.0, h.1 - 20.0), 2020);
+    e.tick(&mut s, Instant::now());
+    let after = lines_tool::back_depth(&mut e, l, &id).unwrap();
+    assert!(
+        (after.0 - before.0 - 40.0).abs() < 4.0 && (after.1 - before.1 + 20.0).abs() < 4.0,
+        "{before:?} → {after:?}"
+    );
+    // Square: still a box
+    e.apply(
+        &mut s,
+        &crate::state::Action::Other("Shape: perfect".into()),
+    );
+    assert_eq!(lines_tool::strokes_of(&mut e, l).len(), 2);
+    assert!(names(&s).contains(&("Square", true)));
+    // Flat: the back goes
+    e.apply(&mut s, &crate::state::Action::Other("Shape: flat".into()));
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert_eq!(st.len(), 1, "flat again");
+    assert!(names(&s).contains(&("Box", false)));
+    // undo: a box again
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(
+        lines_tool::strokes_of(&mut e, l).len(),
+        2,
+        "undone: the box"
+    );
 }

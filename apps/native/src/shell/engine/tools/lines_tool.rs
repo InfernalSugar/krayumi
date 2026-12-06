@@ -115,6 +115,8 @@ pub enum LineDrag {
         id: String,
         h: usize,
         shape: g_shape::EditShape,
+        /// a 3D form's depth (its back follows), measured as the drag began
+        depth: Option<(f64, f64)>,
     },
 }
 
@@ -135,7 +137,7 @@ pub struct LineTool {
     /// Edit Shape with a slow brush: the shape the handle is at, not drawn yet (drawn when
     /// the last drawing's cost has passed, and always when the pen lifts), and when the
     /// last was drawn and how long it took
-    reshape_wait: Option<(u32, String, g_shape::EditShape)>,
+    reshape_wait: Option<(u32, String, g_shape::EditShape, Back)>,
     reshape_last: Option<(Instant, std::time::Duration)>,
     /// the strokes copied (Ctrl+C with strokes picked)
     pub copied: Vec<LineStroke>,
@@ -277,7 +279,57 @@ fn replay_into(
 
 /// Edit Shape: stroke `id` on `layer` drawn along `shape` (a handle dragged), shown live; one
 /// step when [`reshape_end`] keeps it.
-pub fn reshape_live(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditShape) {
+/// A 3D form's second stroke (`<id>.3d`: what shows of it besides the front), as a shape is
+/// drawn again: left as it is, taken away (flat again), or along these points.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Back {
+    Keep,
+    Remove,
+    Set(Vec<(f32, f32)>),
+}
+
+/// The id of stroke `id`'s 3D back.
+pub fn back_id(id: &str) -> String {
+    format!("{id}.3d")
+}
+
+/// Stroke `id`'s 3D depth on `layer`, when it has a back: the back's first straight run (it
+/// starts at a front corner and goes straight back by the depth, then turns).
+pub fn back_depth(e: &mut Engine, layer: u32, id: &str) -> Option<(f64, f64)> {
+    let list = match &e.tools.lines.live {
+        Some(l) => l.shown.clone(),
+        None => strokes_of(e, layer),
+    };
+    let bid = back_id(id);
+    let b = list.iter().find(|x| x.id == bid)?;
+    let p: Vec<(f32, f32)> = b.pts.chunks(6).map(|q| (q[0], q[1])).collect();
+    run_depth(&p)
+}
+
+/// How far a path runs straight from its start before it turns (more than 10° off its first
+/// step's way): the 3D depth its first run went back by.
+pub fn run_depth(p: &[(f32, f32)]) -> Option<(f64, f64)> {
+    if p.len() < 2 {
+        return None;
+    }
+    let (x0, y0) = p[0];
+    let way = (p[1].1 - y0).atan2(p[1].0 - x0);
+    let mut end = p[1];
+    for w in p.windows(2).skip(1) {
+        let a = (w[1].1 - w[0].1).atan2(w[1].0 - w[0].0);
+        let mut d = (a - way).abs();
+        if d > std::f32::consts::PI {
+            d = std::f32::consts::TAU - d;
+        }
+        if d > 10f32.to_radians() {
+            break;
+        }
+        end = w[1];
+    }
+    Some(((end.0 - x0) as f64, (end.1 - y0) as f64))
+}
+
+pub fn reshape_live(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditShape, back: Back) {
     // (a drawing that took long, a smudging brush's: the next waits as long again, so the
     // pen's moves never pile up behind it; the latest shape is the one drawn)
     let now = Instant::now();
@@ -286,11 +338,11 @@ pub fn reshape_live(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditS
     if let Some((at, cost)) = e.tools.lines.reshape_last
         && now.duration_since(at) < reshape_gap(cost)
     {
-        e.tools.lines.reshape_wait = Some((layer, id.to_string(), shape.clone()));
+        e.tools.lines.reshape_wait = Some((layer, id.to_string(), shape.clone(), back));
         return;
     }
     e.tools.lines.reshape_wait = None;
-    reshape_now(e, layer, id, shape);
+    reshape_now(e, layer, id, shape, &back);
     e.tools.lines.reshape_last = Some((Instant::now(), now.elapsed()));
 }
 
@@ -304,11 +356,11 @@ pub fn reshape_catch_up(e: &mut Engine) -> bool {
     {
         return false;
     }
-    let Some((layer, id, shape)) = e.tools.lines.reshape_wait.take() else {
+    let Some((layer, id, shape, back)) = e.tools.lines.reshape_wait.take() else {
         return false;
     };
     let t = Instant::now();
-    reshape_now(e, layer, &id, &shape);
+    reshape_now(e, layer, &id, &shape, &back);
     e.tools.lines.reshape_last = Some((Instant::now(), t.elapsed()));
     true
 }
@@ -329,27 +381,76 @@ fn reshape_gap(cost: std::time::Duration) -> std::time::Duration {
     cost.max(std::time::Duration::from_millis(8))
 }
 
-fn reshape_now(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditShape) {
+fn reshape_now(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditShape, back: &Back) {
     let list = match &e.tools.lines.live {
         Some(l) => l.shown.clone(),
         None => strokes_of(e, layer),
     };
     let pressure = g_shape::pressure(shape);
-    let next: Vec<LineStroke> = list
-        .into_iter()
-        .map(|x| {
-            if x.id != id {
-                return x;
+    let along = |path: &[(f32, f32)]| -> Vec<f32> {
+        g_shape::resample(path, 3.0)
+            .into_iter()
+            .flat_map(|(px, py)| [px, py, pressure, 0.0, 0.0, 0.008])
+            .collect()
+    };
+    let bid = back_id(id);
+    let mut next: Vec<LineStroke> = Vec::with_capacity(list.len() + 1);
+    let mut placed = false;
+    for x in list {
+        if x.id == bid {
+            match back {
+                Back::Keep => next.push(x),
+                Back::Remove => {}
+                Back::Set(path) if path.len() >= 2 => {
+                    let mut b = x.clone();
+                    b.pts = along(path);
+                    next.push(b);
+                    placed = true;
+                }
+                Back::Set(_) => {}
             }
-            let mut n = x.clone();
-            n.pts = g_shape::resample(&g_shape::shape_path(shape), 3.0)
-                .into_iter()
-                .flat_map(|(px, py)| [px, py, pressure, 0.0, 0.0, 0.008])
-                .collect();
-            n.shape = Some(shape.clone());
-            n
-        })
-        .collect();
+            continue;
+        }
+        if x.id != id {
+            next.push(x);
+            continue;
+        }
+        let mut n = x.clone();
+        n.pts = along(&g_shape::shape_path(shape));
+        n.shape = Some(shape.clone());
+        // (a 3D form's back, made new: the front's brush and colour, right after it)
+        let fresh = match back {
+            Back::Set(path) if path.len() >= 2 && !placed => {
+                let mut b = n.clone();
+                b.id = bid.clone();
+                b.pts = along(path);
+                b.shape = None;
+                b.link = None;
+                b.clip = Vec::new();
+                b.dabs = None;
+                b.span = None;
+                Some(b)
+            }
+            _ => None,
+        };
+        next.push(n);
+        if let Some(b) = fresh {
+            next.push(b);
+            placed = true;
+        }
+    }
+    // (made new before the back came round in the list: the old one went)
+    if placed {
+        let mut seen = false;
+        next.retain(|x| {
+            if x.id != bid {
+                return true;
+            }
+            let keep = !seen;
+            seen = true;
+            keep
+        });
+    }
     preview(e, layer, next, None);
 }
 
@@ -711,8 +812,8 @@ fn lift_from_layer(e: &mut Engine, layer: u32, ids: &HashSet<String>, m: g::Affi
 /// The live change becomes one undo step (none if nothing changed).
 fn finish(e: &mut Engine) {
     // (Edit Shape with a slow brush: where the handle let go, drawn if it was waiting)
-    if let Some((layer, id, shape)) = e.tools.lines.reshape_wait.take() {
-        reshape_now(e, layer, &id, &shape);
+    if let Some((layer, id, shape, back)) = e.tools.lines.reshape_wait.take() {
+        reshape_now(e, layer, &id, &shape, &back);
     }
     e.tools.lines.reshape_last = None;
     let Some(live) = e.tools.lines.live.take() else {
@@ -879,7 +980,13 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, at: g::Pt) {
                         .find(|x| x.id == id)
                         .and_then(|x| x.shape.clone())
                     {
-                        e.tools.lines.drag = Some(LineDrag::Shape { id, h, shape });
+                        let depth = back_depth(e, layer, &id);
+                        e.tools.lines.drag = Some(LineDrag::Shape {
+                            id,
+                            h,
+                            shape,
+                            depth,
+                        });
                         return;
                     }
                     let before = g::detach(&list, &ids, false);
@@ -924,7 +1031,13 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, at: g::Pt) {
                         .find(|x| x.id == id)
                         .and_then(|x| x.shape.clone())
                     {
-                        e.tools.lines.drag = Some(LineDrag::Shape { id, h, shape });
+                        let depth = back_depth(e, layer, &id);
+                        e.tools.lines.drag = Some(LineDrag::Shape {
+                            id,
+                            h,
+                            shape,
+                            depth,
+                        });
                         return;
                     }
                     let before = g::detach(&list, &ids, false);
@@ -1151,10 +1264,25 @@ fn moved(e: &mut Engine, s: &mut State, layer: u32, at: g::Pt, shift: bool) {
                 .collect();
             preview(e, layer, next, None);
         }
-        LineDrag::Shape { id, h, shape } => {
+        LineDrag::Shape {
+            id,
+            h,
+            shape,
+            depth,
+        } => {
             let next = g_shape::move_handle(&shape, h, at, shift);
-            reshape_live(e, layer, &id, &next);
-            e.tools.lines.drag = Some(LineDrag::Shape { id, h, shape: next });
+            // (a 3D form's back follows its front, as deep as it was)
+            let back = match depth {
+                Some(d) => Back::Set(g_shape::solid_back(&next, d)),
+                None => Back::Keep,
+            };
+            reshape_live(e, layer, &id, &next, back);
+            e.tools.lines.drag = Some(LineDrag::Shape {
+                id,
+                h,
+                shape: next,
+                depth,
+            });
         }
     }
 }

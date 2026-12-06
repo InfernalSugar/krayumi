@@ -123,6 +123,24 @@ act Pen: stroke
 wait 900
 end
 
+demo quickshape
+say Hold still at the end of a stroke: it snaps to a shape
+linelayer
+tool Brush
+colour #16161A
+size 5
+snap 900 70,70 230,70 230,150 70,150 70,73
+wait 400
+say Square, then Rectangle: back as you drew it
+act Shape: perfect
+wait 700
+act Shape: free
+wait 700
+say Box: the same shape in 3D
+act Shape: solid
+wait 1200
+end
+
 demo select-line
 say On a line layer every stroke is kept
 linelayer
