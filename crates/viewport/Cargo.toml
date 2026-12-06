@@ -1,0 +1,13 @@
+[package]
+name = "krayumi-viewport"
+description = "An endless picture drawn a screen at a time: drawn tiles anywhere, a pyramid of smaller copies, and the view put together from the level that fits its zoom"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+version.workspace = true
+
+[lib]
+name = "viewport"
+
+[dependencies]
+rayon = "1"
