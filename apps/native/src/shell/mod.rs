@@ -60,6 +60,7 @@ pub mod player_ui;
 pub mod redraw_ui;
 pub mod refine_ui;
 pub mod refs;
+pub mod replay_ui;
 pub mod ring;
 pub mod scenes_ui;
 #[cfg(test)]
@@ -291,6 +292,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     library_ui::build(f, r.canvas, s);
     bones_ui::build(f, r.canvas, s);
     line_weight_ui::build(f, r.canvas, s);
+    replay_ui::build(f, win, r.canvas, s);
     sketch_ui::build(f, canvas, s);
     colorize_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
@@ -346,7 +348,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         }
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
         | "update" | "adjust" | "palettes" | "colour-flow" | "guides" | "text" | "film"
-        | "lipsync" | "beats" | "coach" | "redraw" | "line-weight" | "library" => {
+        | "lipsync" | "beats" | "coach" | "redraw" | "line-weight" | "library" | "replay" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -507,6 +509,29 @@ pub fn screen_state(name: &str) -> Option<State> {
                     shadow: true,
                     ..Default::default()
                 },
+                ..Default::default()
+            });
+        }
+        "replay" => {
+            s.workspace = crate::state::Workspace::Draw;
+            s.replay = Some(crate::shell::engine::replay::ReplayUi {
+                title: "Fox in the snow".into(),
+                creator: "Ana".into(),
+                total: 342,
+                at: 128,
+                target: 128,
+                layers: vec!["Sketch".into(), "Lines".into(), "Colour".into()],
+                info: Some(crate::shell::engine::replay::StrokeInfo {
+                    n: 128,
+                    brush: "Inking pen".into(),
+                    px: 6.5,
+                    opacity: 1.0,
+                    colour: "#24323f".into(),
+                    layer: "Lines".into(),
+                    speed: 412.0,
+                    secs: 0.6,
+                    eraser: false,
+                }),
                 ..Default::default()
             });
         }

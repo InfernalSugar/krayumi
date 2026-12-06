@@ -406,6 +406,8 @@ pub struct State {
     pub film: Option<crate::shell::engine::film::FilmUi>,
     /// the Lip-sync dialog, while it's open
     pub lipsync: Option<crate::shell::engine::lipsync::LipSyncUi>,
+    /// the Replay window, while a replay is open
+    pub replay: Option<crate::shell::engine::replay::ReplayUi>,
     /// Redraw at a higher resolution: the window, while it's open
     pub redraw: Option<crate::shell::engine::redraw::RedrawUi>,
     /// Line weight: the window, while it's open
@@ -705,6 +707,7 @@ impl State {
             rigs: Default::default(),
             bones_ui: Default::default(),
             lipsync: None,
+            replay: None,
             redraw: None,
             line_weight: None,
             beats: None,

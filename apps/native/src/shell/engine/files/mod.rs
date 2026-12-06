@@ -198,6 +198,9 @@ enum Asking {
     /// where a drawing library set's pack goes; a pack to read in
     LibExport(super::library::LibSet),
     LibImport,
+    /// where a replay goes; a replay to open
+    ReplayShare,
+    ReplayOpen,
     /// a model sheet whose flat colours make a palette
     PalettePicture,
     Reference,
@@ -1149,6 +1152,37 @@ pub fn ask_library_import(e: &mut Engine, s: &State) {
         filters: vec![("Krayumi library pack".into(), vec!["*.krlib".into()])],
     });
     e.files.dialog = Some((Asking::LibImport, a));
+}
+
+/// Help › Replays… › Share this frame… (where it goes) and Open a replay… (which).
+pub fn ask_replay(e: &mut Engine, s: &mut State, share: bool) {
+    if e.files.dialog.is_some() || s.home.shown {
+        return;
+    }
+    // (checked before asking where: nothing to share says so straight away)
+    if share && let Err(m) = super::replay::make(e, s) {
+        s.project.note = format!("Couldn’t share a replay: {m}");
+        return;
+    }
+    let filters = vec![("Krayumi replay".into(), vec!["*.krreplay".into()])];
+    let a = dialog::ask(Ask {
+        title: if share {
+            "Share a replay of this frame's strokes".into()
+        } else {
+            "Open a replay".into()
+        },
+        save: share,
+        name: share.then(|| format!("{}.krreplay", s.project.name)),
+        filters,
+    });
+    e.files.dialog = Some((
+        if share {
+            Asking::ReplayShare
+        } else {
+            Asking::ReplayOpen
+        },
+        a,
+    ));
 }
 
 /// Layers menu (a shape layer's) › Export shapes as SVG…
@@ -2373,6 +2407,18 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                     Err(err) => format!("Couldn’t read the pack: {err}"),
                 };
             }
+            (Asking::ReplayShare, Some(p)) => {
+                s.project.note = match super::replay::make(e, s)
+                    .and_then(|r| super::replay::write(&p, &r).map(|_| r.strokes.len()))
+                {
+                    Ok(n) => format!("Saved a replay of {n} strokes to {}", p.display()),
+                    Err(err) => format!("Couldn’t share a replay: {err}"),
+                };
+            }
+            (Asking::ReplayOpen, Some(p)) => match super::replay::read(&p) {
+                Ok(r) => super::replay::open_file(e, s, r),
+                Err(err) => s.project.note = format!("Couldn’t open the replay: {err}"),
+            },
             (Asking::Svg, Some(p)) => {
                 s.project.note = match std::fs::write(&p, super::shapes::svg(e)) {
                     Ok(()) => format!("Saved {}", p.display()),

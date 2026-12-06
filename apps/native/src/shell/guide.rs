@@ -192,6 +192,7 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("library/", "anim.library"),
         ("bones/", "anim.bones"),
         ("weight/", "layers.line-weight"),
+        ("replay/", "file.replay"),
         ("strips/sound", "sound.lipsync"),
         ("strips/", "anim.timeline"),
         ("export/", "file.export"),

@@ -932,6 +932,13 @@ fn practice_files() -> Vec<Step> {
             "File › New… (Ctrl+N).",
         ),
         task(
+            "A replay",
+            "Open Replays from the Help menu.",
+            Wait::Did(&["act:Replays…"]),
+            "file.replay",
+            "Help › Replays….",
+        ),
+        task(
             "Open",
             "Open the Open window (Ctrl+O); cancel it if you like.",
             Wait::Did(&["file:Open…", "key:open"]),
