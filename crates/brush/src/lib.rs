@@ -1303,6 +1303,11 @@ pub struct Painter {
     stroke_inside: Option<Vec<u8>>,
     /// the GPU smudges too
     gpu_smudge: bool,
+    /// a sketchbook (no edges): tiles anywhere are composited on asking
+    /// ([`Painter::tile_picture`]), and every tile changed is noted for the app
+    /// ([`Painter::take_changed_keys`]); the painter's own picture only covers its canvas
+    unbounded: bool,
+    changed_keys: HashSet<TileKey>,
 }
 
 impl Painter {
@@ -1379,7 +1384,64 @@ impl Painter {
             gpu_decided: false,
             stroke_inside: None,
             gpu_smudge: true,
+            unbounded: false,
+            changed_keys: HashSet::new(),
         }
+    }
+
+    // ---- a sketchbook: no edges --------------------------------------------------
+
+    /// A sketchbook's painter: it paints anywhere (its canvas is only where its own picture
+    /// is kept) and notes every tile that changes, for the app's own picture of the whole.
+    pub fn set_unbounded(&mut self, on: bool) {
+        self.unbounded = on;
+        self.changed_keys.clear();
+    }
+
+    pub fn unbounded(&self) -> bool {
+        self.unbounded
+    }
+
+    /// The tiles changed (any layer, any place) since last asked; [`Painter::flush`] finds
+    /// them, so call it first.
+    pub fn take_changed_keys(&mut self) -> Vec<(i32, i32)> {
+        self.changed_keys.drain().collect()
+    }
+
+    /// Every place where some layer has paint (a sketchbook's whole picture).
+    pub fn painted_keys(&self) -> Vec<(i32, i32)> {
+        let mut all: HashSet<TileKey> = HashSet::new();
+        for l in &self.layers {
+            all.extend(l.colour().tiles.keys().copied());
+        }
+        all.into_iter().collect()
+    }
+
+    /// The tile at `key` as every layer composes it (blend modes, masks, groups, styles as
+    /// the canvas shows them) over white paper, straight RGBA8, wherever it is; None: no
+    /// layer has paint there.
+    pub fn tile_picture(&self, key: (i32, i32)) -> Option<Vec<u8>> {
+        if !self
+            .layers
+            .iter()
+            .any(|l| l.colour().tiles.contains_key(&key))
+        {
+            return None;
+        }
+        let t = self.composite_tile_on(key, None, None, [1.0; 3], &self.view_hidden, false)?;
+        let mut out = vec![255u8; TILE_SIZE * TILE_SIZE * 4];
+        let tw = (t.x1 - t.x0) as usize;
+        for (row, y) in (t.y0..t.y1).enumerate() {
+            for (i, px) in t.px[row * tw..(row + 1) * tw].iter().enumerate() {
+                let (lx, ly) = (
+                    (t.x0 - key.0 * TILE_SIZE as i32) as usize + i,
+                    (y - key.1 * TILE_SIZE as i32) as usize,
+                );
+                let o = (ly * TILE_SIZE + lx) * 4;
+                out[o..o + 3].copy_from_slice(px);
+            }
+        }
+        Some(out)
     }
 
     // ---- brush textures -------------------------------------------------
@@ -6600,8 +6662,12 @@ impl Painter {
         let ts = TILE_SIZE as i32;
         let (w, h) = (self.width as i32, self.height as i32);
         let (px0, py0) = (tx * ts, ty * ts);
-        let (px1, py1) = ((px0 + ts).min(w), (py0 + ts).min(h));
-        let (cx0, cy0) = (px0.max(0), py0.max(0));
+        // (a sketchbook has no edges: the whole tile, wherever it is)
+        let (px1, py1, cx0, cy0) = if self.unbounded {
+            (px0 + ts, py0 + ts, px0, py0)
+        } else {
+            ((px0 + ts).min(w), (py0 + ts).min(h), px0.max(0), py0.max(0))
+        };
         if cx0 >= px1 || cy0 >= py1 {
             return None; // tile entirely off-canvas
         }
@@ -6758,6 +6824,41 @@ impl Painter {
         }
         let w = self.width as i32;
         let dirty: Vec<TileKey> = self.dirty.drain().collect();
+        if self.unbounded {
+            self.changed_keys.extend(dirty.iter().copied());
+            // (its own picture: only the tiles on its small canvas)
+            let (tw, th) = (
+                self.width.div_ceil(TILE_SIZE as u32) as i32,
+                self.height.div_ceil(TILE_SIZE as u32) as i32,
+            );
+            let inside: Vec<TileKey> = dirty
+                .iter()
+                .copied()
+                .filter(|k| (0..tw).contains(&k.0) && (0..th).contains(&k.1))
+                .collect();
+            let unbounded = std::mem::replace(&mut self.unbounded, false);
+            let done: Vec<ComposedTile> = inside
+                .iter()
+                .filter_map(|&k| self.composite_tile(k))
+                .collect();
+            self.unbounded = unbounded;
+            for t in done {
+                let tw = (t.x1 - t.x0) as usize;
+                for (row, y) in (t.y0..t.y1).enumerate() {
+                    let dst = ((y * w + t.x0) * 4) as usize;
+                    for (i, px) in t.px[row * tw..(row + 1) * tw].iter().enumerate() {
+                        self.rgba[dst + i * 4..dst + i * 4 + 3].copy_from_slice(px);
+                        self.rgba[dst + i * 4 + 3] = 255;
+                    }
+                }
+            }
+            return (!dirty.is_empty()).then_some(Rect {
+                x: 0,
+                y: 0,
+                w: self.width,
+                h: self.height,
+            });
+        }
         // each tile on its own (on every core natively), then copied into the picture
         #[cfg(not(target_arch = "wasm32"))]
         let done: Vec<ComposedTile> = {
@@ -8876,6 +8977,52 @@ mod tests {
             p.stroke_to(b, 20.0 + i as f32 * 4.0, y, 1.0, 0.0, 0.0, 0.01);
         }
         p.end_stroke(b);
+    }
+
+    /// A sketchbook's painter paints anywhere, far off its canvas and at negative places:
+    /// the tiles are noted, composed on asking, and its own small picture is untouched.
+    #[test]
+    fn an_unbounded_painter_paints_anywhere() {
+        let mut p = Painter::new(64, 64);
+        p.set_unbounded(true);
+        let mut b = pen();
+        set_brush_rgb(&mut b, 200, 30, 30);
+        p.begin_stroke();
+        for i in 0..=40 {
+            p.stroke_to(
+                &b,
+                -50_000.0 + i as f32 * 3.0,
+                -20_000.0,
+                1.0,
+                0.0,
+                0.0,
+                0.01,
+            );
+        }
+        p.end_stroke(&b);
+        p.flush();
+        let keys = p.take_changed_keys();
+        assert!(!keys.is_empty());
+        assert!(keys.iter().all(|k| k.0 < -700 && k.1 < -300), "{keys:?}");
+        let k = keys[0];
+        let pic = p.tile_picture(k).expect("paint there");
+        assert!(pic.chunks(4).any(|q| q[0] > 150 && q[1] < 100), "red paint");
+        assert!(p.tile_picture((5, 5)).is_none(), "nothing there");
+        assert!(p.painted_keys().contains(&k));
+        assert!(p.take_changed_keys().is_empty(), "taken once");
+        // undo takes it away, and says where
+        assert!(p.undo());
+        p.flush();
+        assert!(!p.take_changed_keys().is_empty());
+        assert!(
+            p.painted_keys().is_empty()
+                || p.tile_picture(k)
+                    .is_none_or(|t| t.chunks(4).all(|q| q[..3] == [255, 255, 255]))
+        );
+        assert!(
+            p.rgba().chunks(4).all(|q| q[..3] == [255, 255, 255]),
+            "its own picture untouched"
+        );
     }
 
     /// A wide red band across the layer, under the strokes of the brush-blend tests.

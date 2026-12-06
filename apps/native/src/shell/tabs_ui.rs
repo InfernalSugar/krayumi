@@ -54,6 +54,8 @@ pub struct TabsUi {
     pub rects: Vec<Rect>,
     /// a layer (its painter id) let go on another tab: a copy goes to that project
     pub send: Option<(u32, usize)>,
+    /// a file to open in the new tab (a sketchbook's frame sent to a project)
+    pub open_after: Option<String>,
 }
 
 /// The tab under (x, y), other than this one (where a dragged layer would go).

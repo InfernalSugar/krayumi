@@ -620,6 +620,32 @@ fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
             crate::shell::engine::together::ops::OPEN.into(),
         ));
     }
+    if tile(
+        f,
+        "home/new/sketchbook",
+        at(n + 2),
+        "Sketchbook",
+        "An endless page for ideas",
+        |f, well| {
+            // (small drawings scattered far apart)
+            let (cx, cy) = (well.x + well.w / 2.0, well.y + well.h / 2.0);
+            for (dx, dy, r) in [
+                (-26.0, -10.0, 7.0),
+                (4.0, 12.0, 5.0),
+                (28.0, -14.0, 9.0),
+                (-6.0, -22.0, 3.0),
+            ] {
+                f.put(
+                    Quad::rect(cx + dx - r, cy + dy - r, r * 2.0, r * 2.0, [0.0; 4])
+                        .radius(r)
+                        .border(2.0, t.ink),
+                );
+            }
+        },
+    ) {
+        s.actions
+            .push(Action::File(crate::shell::sketch_ui::NEW.into()));
+    }
 }
 
 /// A starter project from a content pack: its file, name, note and pack.

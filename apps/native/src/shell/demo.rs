@@ -585,7 +585,15 @@ impl Run {
         let (w, h) = (self.demo.w, self.demo.h);
         // (the painter's own picture: a stroke shows as it's drawn, as on the canvas; a
         // frame rendered would leave out the stroke in progress until it ends)
-        let px = self.e.painter.rgba().to_vec();
+        // (a sketchbook: its own view, the demo's size)
+        let px = if self.e.sketch.is_some() {
+            crate::shell::engine::sketch::redraw_next(&mut self.e);
+            crate::shell::engine::sketch::picture(&mut self.e, &mut self.s, w, h)
+                .map(<[u8]>::to_vec)
+                .unwrap_or_default()
+        } else {
+            self.e.painter.rgba().to_vec()
+        };
         let mut out = vec![255u8; (w * h * 4) as usize];
         if px.len() == out.len() {
             for (o, p) in out.chunks_mut(4).zip(px.chunks(4)) {

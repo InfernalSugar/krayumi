@@ -316,6 +316,8 @@ pub struct State {
     pub paint3d: crate::shell::engine::paint3d::Paint3d,
     /// the pose mannequin (`engine::mannequin`): its card, guide layers, gesture practice
     pub mannequin: crate::shell::engine::mannequin::Mannequin,
+    /// the sketchbook (`engine::sketch`): whether this project is one, its view, frames
+    pub sketch: crate::shell::engine::sketch::SketchUi,
     /// the project's branches (`engine::branches`): the Branches tab, Compare
     pub branches: crate::shell::engine::branches::BranchesUi,
     /// Check my drawing (`engine::check`): its card, results, Settings › Drawing checks
@@ -639,6 +641,7 @@ impl State {
             artboards: Vec::new(),
             paint3d: Default::default(),
             mannequin: Default::default(),
+            sketch: Default::default(),
             branches: Default::default(),
             check: Default::default(),
             keyboard_used: false,

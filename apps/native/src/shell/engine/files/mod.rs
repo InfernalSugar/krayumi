@@ -162,6 +162,8 @@ pub enum Then {
     OpenVersion(PathBuf),
     /// a content pack's starter project, as an untitled copy (its name)
     OpenStarter(PathBuf, String),
+    /// a new sketchbook (an endless page)
+    NewSketch,
     Quit,
     /// quitting for an update (the new version starts as this one leaves)
     Restart,
@@ -189,6 +191,8 @@ enum Asking {
     Model,
     ModelExport,
     Artboards,
+    /// where a sketchbook's frame goes, as a PNG
+    FramePng((f64, f64, f64, f64)),
     /// where the shape layers' SVG goes
     Svg,
     /// a model sheet whose flat colours make a palette
@@ -634,6 +638,10 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         NEW => {
             s.project.note.clear();
             first(e, s, Then::New);
+        }
+        super::sketch::NEW => {
+            s.project.note.clear();
+            first(e, s, Then::NewSketch);
         }
         x if x.starts_with(NEW_SIZED) => {
             s.project.note.clear();
@@ -1232,7 +1240,8 @@ fn first(e: &mut Engine, s: &mut State, then: Then) {
     if e.files.dialog.is_some() || s.project.asking.is_some() {
         return;
     }
-    if s.project.unsaved && !s.settings.ask_to_save {
+    // (a sketchbook keeps no recovery copy: it's always asked about, whatever Settings say)
+    if s.project.unsaved && !s.settings.ask_to_save && e.sketch.is_none() {
         keep_unsaved(e, s);
         carry_out(e, s, then);
         return;
@@ -1291,6 +1300,7 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
             mark_saved(e, s);
             s.home.hide();
         }
+        Then::NewSketch => super::sketch::start_new(e, s),
         Then::Recover(rec) => {
             let of = recovery::of(&rec);
             if recover(e, s, &rec, of) {
@@ -1322,6 +1332,7 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
                             "Krayumi projects, Photoshop, Krita and Procreate files".into(),
                             vec![
                                 "*.ppstudio".into(),
+                                "*.krsketch".into(),
                                 "*.psd".into(),
                                 "*.psb".into(),
                                 "*.kra".into(),
@@ -1329,6 +1340,7 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
                             ],
                         ),
                         (FILTER.into(), vec!["*.ppstudio".into()]),
+                        ("Krayumi sketchbooks".into(), vec!["*.krsketch".into()]),
                         ("Photoshop".into(), vec!["*.psd".into(), "*.psb".into()]),
                         ("Krita".into(), vec!["*.kra".into()]),
                         ("Procreate".into(), vec!["*.procreate".into()]),
@@ -1374,6 +1386,19 @@ fn ask_save_as(e: &mut Engine, s: &State, then: Option<Then>) {
     if e.files.dialog.is_some() {
         return;
     }
+    if e.sketch.is_some() {
+        let a = dialog::ask(Ask {
+            title: "Save the sketchbook".into(),
+            save: true,
+            name: Some(format!("{}.{}", s.project.name, super::sketch::EXT)),
+            filters: vec![(
+                "Krayumi sketchbook".into(),
+                vec![format!("*.{}", super::sketch::EXT)],
+            )],
+        });
+        e.files.dialog = Some((Asking::SaveAs(then), a));
+        return;
+    }
     let a = dialog::ask(Ask {
         title: "Save the project".into(),
         save: true,
@@ -1385,6 +1410,9 @@ fn ask_save_as(e: &mut Engine, s: &State, then: Option<Then>) {
 
 /// The document replaced: a new painter, and the frames and tools set up afresh for it.
 pub(super) fn replace(e: &mut Engine, s: &mut State, painter: Painter) {
+    // (a sketchbook is made one again by its own code: a new document is an ordinary one)
+    e.sketch = None;
+    s.sketch = Default::default();
     s.view.doc_w = painter.width();
     s.view.doc_h = painter.height();
     e.painter = painter;
@@ -1426,7 +1454,7 @@ pub fn mark_clean(e: &mut Engine, s: &State) {
 }
 
 /// What's open now is what's saved.
-fn mark_saved(e: &mut Engine, s: &mut State) {
+pub(crate) fn mark_saved(e: &mut Engine, s: &mut State) {
     // (a document just opened or made: its sound's clips first, as they're saved)
     super::sound::load_doc(e, s, Instant::now());
     e.files.saved_edits = e.painter.history_changes();
@@ -1633,6 +1661,20 @@ fn open_psd(e: &mut Engine, s: &mut State, path: &Path) -> bool {
 }
 
 fn open_file(e: &mut Engine, s: &mut State, path: &Path, listed: bool) -> bool {
+    if super::sketch::is_sketchbook(path) {
+        return match super::sketch::open(e, s, path) {
+            Ok(()) => {
+                if listed {
+                    s.project.recent = recent::add(path);
+                }
+                true
+            }
+            Err(err) => {
+                s.project.note = format!("Couldn’t open {}: {err}", stem(path));
+                false
+            }
+        };
+    }
     if is_psd(path) {
         return open_psd(e, s, path);
     }
@@ -1682,6 +1724,26 @@ fn stem(path: &Path) -> String {
 /// another thread ([`tick`] takes the answer). A save asked for while one is written
 /// waits for it (the last one asked for).
 pub fn start_save(e: &mut Engine, s: &mut State, path: &Path, then: Option<Then>) {
+    // a sketchbook: its own file, written now (only the drawn tiles: quick)
+    if e.sketch.is_some() {
+        match super::sketch::save_to(e, s, path) {
+            Ok(()) => {
+                s.project.name = stem(path);
+                s.project.path = Some(path.to_path_buf());
+                s.project.recent = recent::add(path);
+                e.files.saved_edits = e.painter.history_changes();
+                e.files.saved = Some(Snapshot::of(s));
+                e.files.unsaved_since = None;
+                e.files.autosaved = None;
+                s.project.unsaved = false;
+                if let Some(t) = then {
+                    carry_out(e, s, t);
+                }
+            }
+            Err(err) => s.project.note = format!("Couldn’t save: {err}"),
+        }
+        return;
+    }
     if e.files.saving.is_some() {
         e.files.queued = Some((path.to_path_buf(), then));
         return;
@@ -2026,6 +2088,11 @@ fn offers_recovery() -> bool {
 
 /// The recovery copy, written on another thread (never over the project's own file).
 fn autosave(e: &mut Engine, s: &mut State) {
+    // (a sketchbook keeps no project-file recovery copy: it's saved as itself)
+    if e.sketch.is_some() {
+        e.files.autosaved = Some(Instant::now());
+        return;
+    }
     let path = recovery_path(s);
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -2099,6 +2166,8 @@ fn open_version(e: &mut Engine, s: &mut State, version: &Path, project: &Path) {
 /// the interface changed.
 pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     let mut changed = false;
+    // (a new tab made for a sketchbook's frame: it opens here)
+    changed |= open_sent(e, s);
     if !e.files.started {
         e.files.started = true;
         s.project.recent = recent::load();
@@ -2173,6 +2242,15 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 if open_path(e, s, &p) {
                     s.home.hide();
                 }
+            }
+            (Asking::FramePng(f), Some(mut p)) => {
+                if p.extension().is_none_or(|x| !x.eq_ignore_ascii_case("png")) {
+                    p.as_mut_os_string().push(".png");
+                }
+                s.project.note = match super::sketch::export_png(e, f, &p) {
+                    Ok(()) => format!("Saved {}", p.display()),
+                    Err(err) => format!("Couldn’t save the frame: {err}"),
+                };
             }
             (Asking::Import, Some(p)) => {
                 let (w, h) = (e.painter.width(), e.painter.height());
@@ -2309,8 +2387,14 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 }));
             }
             (Asking::SaveAs(then), Some(mut p)) => {
-                if p.extension().is_none_or(|x| x != "ppstudio") {
-                    p.as_mut_os_string().push(".ppstudio");
+                let ext = if e.sketch.is_some() {
+                    super::sketch::EXT
+                } else {
+                    "ppstudio"
+                };
+                if p.extension().is_none_or(|x| x != ext) {
+                    p.as_mut_os_string().push(".");
+                    p.as_mut_os_string().push(ext);
                 }
                 start_save(e, s, &p, then);
             }
@@ -2475,4 +2559,41 @@ pub fn file_strokes(e: &mut Engine, drawing: u32) -> Vec<krayumi_together::lines
         .ok()
         .and_then(|b| super::lines::split(&b).map(|(v, _)| v))
         .unwrap_or_default()
+}
+
+/// Asks where a sketchbook's frame (`f`, document px) goes as a PNG.
+pub fn ask_frame_png(e: &mut Engine, s: &State, f: (f64, f64, f64, f64)) {
+    if e.files.dialog.is_some() {
+        return;
+    }
+    let a = dialog::ask(Ask {
+        title: "Export the frame".into(),
+        save: true,
+        name: Some(format!("{} frame.png", s.project.name)),
+        filters: vec![("PNG".into(), vec!["*.png".into()])],
+    });
+    e.files.dialog = Some((Asking::FramePng(f), a));
+}
+
+/// A file a sketchbook's frame was sent to, opened in this new tab.
+pub fn open_sent(e: &mut Engine, s: &mut State) -> bool {
+    let Some(p) = s.tabs.open_after.take() else {
+        return false;
+    };
+    // (only into a new, untouched tab: never in place of the sketchbook it came from, or
+    // of anything with work in it)
+    if e.sketch.is_some() || s.project.unsaved || s.project.path.is_some() {
+        let _ = std::fs::remove_file(&p);
+        return false;
+    }
+    let path = PathBuf::from(&p);
+    if open_path(e, s, &path) {
+        s.home.hide();
+        // (an untitled project: Save asks where, the copy in the state folder goes)
+        s.project.name = stem(&path);
+        s.project.path = None;
+        s.project.unsaved = true;
+        let _ = std::fs::remove_file(&path);
+    }
+    true
 }

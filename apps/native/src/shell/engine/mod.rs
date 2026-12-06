@@ -55,6 +55,9 @@ pub mod quickshape;
 pub mod saved_sel;
 pub mod sel_stroke;
 pub mod shapes;
+pub mod sketch;
+#[cfg(test)]
+mod sketch_tests;
 pub mod sound;
 #[cfg(test)]
 mod stroke_probe;
@@ -279,6 +282,8 @@ pub struct Engine {
     pub importing: import::Importing,
     /// every stroke painted here (the stroke log)
     pub strokelog: strokelog::StrokeLog,
+    /// a sketchbook's own picture and view (None: an ordinary project)
+    pub sketch: Option<Box<sketch::Sketch>>,
     /// Check my drawing: the AI being asked
     pub check: check::Check,
     /// the History panel's Strokes tab (change the past)
@@ -450,6 +455,7 @@ impl Engine {
             lipsync: Default::default(),
             importing: Default::default(),
             strokelog: Default::default(),
+            sketch: None,
             check: Default::default(),
             past: Default::default(),
             branches: Default::default(),
@@ -554,6 +560,22 @@ impl Engine {
     /// the other tools are [`tools`]'.
     pub fn pointer(&mut self, s: &mut State, phase: Phase, p: Sample) {
         self.frames.gpu.input_at = Some(std::time::Instant::now());
+        // a sketchbook: the card's picture is its view; framing drags a frame; tools that
+        // need edges aren't there yet
+        let mut p = p;
+        if self.sketch.is_some() {
+            if s.sketch.framing {
+                sketch::frame_pointer(self, s, phase, p.x, p.y);
+                return;
+            }
+            if !sketch::tool_ok(s.tool) {
+                if phase == Phase::Down {
+                    s.project.note = "This tool isn't in a sketchbook yet: frame the part you want and send it to a project to use it.".into();
+                }
+                return;
+            }
+            (p.x, p.y) = sketch::to_world(self, p.x, p.y);
+        }
         // a filter open: a drag sets it (drag to adjust), no paint
         if adjust::drag(self, s, phase, p.x) {
             return;
@@ -780,6 +802,11 @@ impl Engine {
             && n.starts_with("Thick paint: ")
         {
             return impasto::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
+            && (n.starts_with("Sketch: ") || n == sketch::NEW)
+        {
+            return sketch::apply(self, s, n);
         }
         if let Action::Other(n) = a
             && n.starts_with("Check: ")

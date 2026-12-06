@@ -1855,7 +1855,32 @@ pub(super) fn fill_at(e: &mut Engine, s: &State, at: (f32, f32)) -> bool {
     )
 }
 
+/// The colour under `at` (document px) picked (Alt+click), for checks.
+#[cfg(test)]
+pub(crate) fn pick_at(e: &mut Engine, s: &mut State, at: (f32, f32)) {
+    pick(e, s, at);
+}
+
 fn pick(e: &mut Engine, s: &mut State, at: (f32, f32)) {
+    // a sketchbook: the colour as its page shows it there, wherever that is
+    if e.sketch.is_some() {
+        e.painter.flush();
+        let ts = viewport::TILE as i64;
+        let (x, y) = (at.0.floor() as i64, at.1.floor() as i64);
+        let key = (x.div_euclid(ts) as i32, y.div_euclid(ts) as i32);
+        let px = e.painter.tile_picture(key).map_or([255, 255, 255], |t| {
+            let i = ((y.rem_euclid(ts) * ts + x.rem_euclid(ts)) * 4) as usize;
+            [t[i], t[i + 1], t[i + 2]]
+        });
+        s.colour = [
+            px[0] as f32 / 255.0,
+            px[1] as f32 / 255.0,
+            px[2] as f32 / 255.0,
+            1.0,
+        ];
+        s.colour_name = "Picked".into();
+        return;
+    }
     let (w, h) = (e.painter.width() as i64, e.painter.height() as i64);
     let (x, y) = (at.0.floor() as i64, at.1.floor() as i64);
     if x < 0 || y < 0 || x >= w || y >= h {

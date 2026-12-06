@@ -356,6 +356,11 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         return false;
     };
     ensure(e, s);
+    // (a sketchbook has no branches yet: they're kept as project files of a canvas's size)
+    if e.sketch.is_some() {
+        s.project.note = "Branches aren't in sketchbooks yet.".into();
+        return false;
+    }
     let (what, arg) = rest.split_once(' ').unwrap_or((rest, ""));
     let ok = match what {
         "new" => new_branch(e, s, arg),

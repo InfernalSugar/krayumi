@@ -2473,6 +2473,11 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
             s.tooling.history_done += 1;
         }
         Wait::Mixed => s.mixer.picks += 1,
+        Wait::Sketched => {
+            s.sketch.on = true;
+            s.sketch.tiles = 4;
+            s.sketch.zoom = 0.1;
+        }
         Wait::Checked => s.check.runs += 1,
         Wait::PastChanged => s.tooling.past_changes += 1,
         Wait::Branched => {
