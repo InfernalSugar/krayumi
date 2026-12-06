@@ -770,3 +770,16 @@ act Branches: switch main
 wait 900
 end
 
+demo check
+say Draw something of your own
+tool Brush
+colour #16161A
+size 4
+stroke 900 60,130 70,95 95,70 130,60 165,70 190,95 200,130 190,165 165,190 130,200 95,190 70,165 60,130
+stroke 900 204,130 214,95 239,70 274,60 309,70 334,95 344,130 334,165 309,190 274,200 239,190 214,165 204,130
+wait 300
+act Check: run maths
+say Check my drawing: where two lines only just touch, it's a tangent
+wait 1500
+end
+

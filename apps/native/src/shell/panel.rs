@@ -3762,6 +3762,95 @@ mod tests {
         assert!(h.s.branches.compare.is_some());
     }
 
+    /// Check my drawing's card with both kinds of results, and Settings › Drawing checks.
+    #[test]
+    fn the_check_card_and_its_settings_draw() {
+        use crate::ai::{AiFix, AiReport, AiSettings, Provider};
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let win = Rect::new(0.0, 0.0, W, H);
+        h.s.check.open = true;
+        h.s.check.marks = true;
+        h.s.check.maths = Some(critique::Report {
+            fixes: vec![
+                critique::Finding {
+                    check: "tangents",
+                    weight: 0.6,
+                    title: "A tangent: two lines just touch".into(),
+                    tip: "Where two lines only kiss, the shapes flatten and the eye snags there. Overlap them clearly or leave a clear gap.".into(),
+                    marks: vec![critique::Mark { x: 0.45, y: 0.5, r: 0.03 }],
+                },
+                critique::Finding {
+                    check: "values",
+                    weight: 0.4,
+                    title: "The values are too close together".into(),
+                    tip: "Squinted, your lights and darks span only 30 % of the range.".into(),
+                    marks: vec![],
+                },
+            ],
+            praise: vec!["Confident lines: your long strokes are smooth.".into()],
+            ms: 12.0,
+        });
+        h.s.check.ai_name = "ChatGPT".into();
+        h.s.check.ai = Some(Ok(AiReport {
+            summary: "A lively figure with a clear gesture; the hands and the ground need work."
+                .into(),
+            praise: vec!["The line of action reads at once.".into()],
+            fixes: vec![AiFix {
+                title: "Ground the feet".into(),
+                tip: "Add a cast shadow under the feet so the figure stands on something.".into(),
+                x: 0.5,
+                y: 0.85,
+                r: 0.08,
+            }],
+        }));
+        for _ in 0..3 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::check_ui::build(f, win, s));
+        }
+        h.save("check-card");
+        // nothing on: where to turn it on
+        h.s.check.maths = None;
+        h.s.check.ai = None;
+        for _ in 0..3 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::check_ui::build(f, win, s));
+        }
+        h.save("check-card-off");
+        h.s.check.open = false;
+        h.s.settings.check_maths = true;
+        h.s.settings.check_ai = true;
+        h.s.check.ai_settings = Some(AiSettings {
+            provider: Provider::Claude,
+            claude_key: "sk-ant-test-1234".into(),
+            ..AiSettings::default()
+        });
+        crate::paths::TEST_HOME
+            .with(|t| *t.borrow_mut() = Some(crate::paths::test_root().join("check-card")));
+        h.s.dialogs.settings.open = true;
+        h.s.dialogs.settings.section = crate::shell::check_ui::section_index();
+        for _ in 0..4 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("settings-drawing-checks");
+        h.s.settings.check_maths = false;
+        for _ in 0..4 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("settings-drawing-checks-ai");
+        h.s.check.ai_settings.as_mut().unwrap().provider = Provider::Codex;
+        h.s.check.codex = Some((true, "Codex app found: Logged in using ChatGPT.".into()));
+        for _ in 0..4 {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
+        }
+        h.save("settings-drawing-checks-codex");
+        assert_eq!(crate::shell::check_ui::section_index(), 7);
+    }
+
     /// Canvas size… draws, and plans what it says.
     #[test]
     fn the_canvas_size_window_plans_the_change() {

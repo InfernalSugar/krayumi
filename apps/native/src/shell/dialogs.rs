@@ -199,7 +199,7 @@ pub struct ProjectSettings {
     pub fps: String,
 }
 
-pub const SECTIONS: [&str; 7] = [
+pub const SECTIONS: [&str; 8] = [
     "General",
     "Pen and canvas",
     "Brushes",
@@ -207,6 +207,7 @@ pub const SECTIONS: [&str; 7] = [
     "Files",
     "Drawing together",
     crate::shell::devices_ui::SECTION,
+    crate::shell::check_ui::SECTION,
 ];
 
 /// The windows that are up (drawn last, over everything), filling `win`.
@@ -417,6 +418,8 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
     let st = &mut s.settings;
     let sw = &mut s.dialogs.settings;
     let devs = &mut s.devices;
+    let chk = &mut s.check;
+    let mut chk_acts: Vec<Action> = Vec::new();
     kit::modal(
         f,
         "dialog/settings",
@@ -485,6 +488,7 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                             2 => brushes_section(f, st, &now_brush),
                             4 => files_section(f, st, sw),
                             6 => crate::shell::devices_ui::section(f, st, devs),
+                            7 => crate::shell::check_ui::section(f, st, chk, &mut chk_acts),
                             _ => together(f, st),
                         }
                         measured = f.alloc(0.0, 0.0).y - top + 12.0;
@@ -494,6 +498,7 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
             }
         },
     );
+    s.actions.extend(chk_acts);
     if about {
         open = false;
         was = false;

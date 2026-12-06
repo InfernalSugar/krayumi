@@ -1,0 +1,303 @@
+//! Check my drawing (S15-T01): a button (Help › Check my drawing, Ctrl+Shift+K) that critiques the
+//! drawing you made, with no reference to compare against. Two ways, each switched on in
+//! Settings › Drawing checks (both off at first):
+//!
+//! - **With maths:** the app's own rules ([`critique`]): tangents, wobbly and feathered
+//!   lines, values, the eye pulled to the edge, perspective against the guides, colours
+//!   outside the gamut mask. Free, offline, the same answer every time.
+//! - **With AI:** the person's own ChatGPT (through the Codex app) or API key
+//!   ([`crate::ai`]), asked on another thread.
+//!
+//! Results show in a card beside the canvas, ranked, with praise; their marks are drawn
+//! over the canvas, never on the picture.
+
+use std::sync::mpsc;
+
+use super::Engine;
+use super::tools::lines_tool;
+use crate::ai::{self, AiReport, AiSettings};
+use crate::state::State;
+
+/// The Check card and what it shows (in [`State::check`]).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CheckUi {
+    pub open: bool,
+    pub maths: Option<critique::Report>,
+    /// the AI's answer, or why there's none
+    pub ai: Option<Result<AiReport, String>>,
+    pub ai_busy: bool,
+    /// the maths checks running (on another thread)
+    pub maths_busy: bool,
+    /// who's asked (for the card's heading)
+    pub ai_name: String,
+    /// marks shown over the canvas
+    pub marks: bool,
+    /// checks run (for practice)
+    pub runs: u32,
+    /// Settings › Drawing checks: the AI settings as being edited (loaded once), the key
+    /// typed (not shown back), the Codex app's state
+    pub ai_settings: Option<AiSettings>,
+    pub key_typed: String,
+    pub codex: Option<(bool, String)>,
+    pub codex_asked: bool,
+}
+
+/// The engine's side: the AI being asked.
+#[derive(Default)]
+pub struct Check {
+    job: Option<mpsc::Receiver<Result<AiReport, String>>>,
+    maths: Option<mpsc::Receiver<critique::Report>>,
+    codex: Option<mpsc::Receiver<(bool, String)>>,
+}
+
+impl std::fmt::Debug for Check {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Check")
+            .field("asking", &self.job.is_some())
+            .finish()
+    }
+}
+
+/// The maths checks' input: the picture as it shows, every stroke the app knows (editable
+/// ones, and those logged), the perspective guide's points and the gamut mask.
+pub fn input(e: &mut Engine, s: &mut State) -> critique::Input {
+    super::frames::catch_up(e, s);
+    e.painter.flush();
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let mut strokes = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let ids: Vec<(u32, bool)> = e
+        .painter
+        .layers()
+        .iter()
+        .map(|l| (l.id, l.props.visible))
+        .collect();
+    for (id, visible) in ids {
+        if !visible {
+            continue;
+        }
+        let d = e.painter.layer_drawing(id);
+        if d == 0 {
+            continue;
+        }
+        let list = lines_tool::strokes_of_drawing(e, d);
+        if !list.is_empty() {
+            seen.insert(d);
+        }
+        for x in list.iter().filter(|x| !x.erase) {
+            strokes.push(critique::Stroke {
+                pts: x.pts.chunks(6).map(|p| (p[0], p[1], p[2])).collect(),
+                width: (x.radius * 2.0) as f32,
+            });
+        }
+    }
+    let showing: std::collections::HashSet<u32> = e
+        .painter
+        .layers()
+        .iter()
+        .filter(|l| l.props.visible)
+        .map(|l| e.painter.layer_drawing(l.id))
+        .collect();
+    for st in e.strokelog.strokes() {
+        let Some(d) = st.drawing else { continue };
+        if st.eraser || seen.contains(&d) || !showing.contains(&d) {
+            continue;
+        }
+        strokes.push(critique::Stroke {
+            pts: st.points.iter().map(|p| (p.0, p.1, p.2)).collect(),
+            width: super::brushes::diameter(&st.brush, st.size),
+        });
+    }
+    let g = &s.tooling.guides;
+    let vanishing = g
+        .perspective
+        .vps
+        .iter()
+        .take(g.perspective.points as usize)
+        .map(|p| (p[0], p[1]))
+        .collect();
+    let gamut = s.gamut.clone().map(|m| {
+        let f: std::sync::Arc<dyn Fn(f32, f32) -> bool + Send + Sync> =
+            std::sync::Arc::new(move |hue: f32, sat: f32| {
+                // (the wheel: red at the top, clockwise; saturation out from the middle)
+                let a = hue.to_radians();
+                m.contains([sat * a.sin(), -sat * a.cos()])
+            });
+        f
+    });
+    critique::Input {
+        doc_w: w as f32,
+        doc_h: h as f32,
+        w,
+        h,
+        rgba: e.painter.rgba().to_vec(),
+        strokes,
+        vanishing,
+        gamut,
+        off: s.settings.check_off.clone(),
+    }
+}
+
+/// What the AI is told about the drawing besides the picture: numbers only (names from a
+/// project, possibly someone else's, could carry instructions).
+fn context(e: &Engine) -> String {
+    let layers = e
+        .painter
+        .layers()
+        .iter()
+        .filter(|l| l.props.visible)
+        .count();
+    format!(
+        "{} × {} px, {layers} visible layer(s).",
+        e.painter.width(),
+        e.painter.height()
+    )
+}
+
+/// The Check actions (`Check: …`). Whether `name` was one.
+pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
+    match name {
+        "Check: run" => run(e, s, s.settings.check_maths, s.settings.check_ai),
+        // (Help's preview: the maths checks whatever Settings say)
+        "Check: run maths" => run(e, s, true, false),
+        "Check: close" => {
+            s.check.open = false;
+            e.check.job = None;
+            e.check.maths = None;
+            s.check.ai_busy = false;
+            s.check.maths_busy = false;
+        }
+        "Check: marks" => s.check.marks = !s.check.marks,
+        "Check: codex status" => {
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(ai::codex_status());
+            });
+            e.check.codex = Some(rx);
+            s.check.codex = None;
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn run(e: &mut Engine, s: &mut State, maths: bool, with_ai: bool) {
+    // (one check at a time: a second press while one is asked would pay twice)
+    if s.check.ai_busy || s.check.maths_busy {
+        s.check.open = true;
+        return;
+    }
+    s.check.open = true;
+    s.check.marks = true;
+    s.check.maths = None;
+    s.check.ai = None;
+    s.check.ai_busy = false;
+    e.check.job = None;
+    e.check.maths = None;
+    if !maths && !with_ai {
+        return;
+    }
+    s.check.runs += 1;
+    let need_pic = maths || with_ai;
+    let inp = if need_pic { Some(input(e, s)) } else { None };
+    // (the maths on another thread: a drawing of thousands of strokes never holds the
+    // window up)
+    if maths && let Some(i) = &inp {
+        let i = i.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(critique::check(&i));
+        });
+        e.check.maths = Some(rx);
+        s.check.maths_busy = true;
+    }
+    if with_ai {
+        let a = s.check.ai_settings.clone().unwrap_or_else(ai::load);
+        s.check.ai_name = match a.provider {
+            ai::Provider::Codex => "ChatGPT".into(),
+            ai::Provider::OpenAi => "OpenAI".into(),
+            ai::Provider::Claude => "Claude".into(),
+        };
+        if !a.ready() {
+            s.check.ai = Some(Err(
+                "Add your API key in Settings › Drawing checks to ask the AI.".into(),
+            ));
+            return;
+        }
+        let Some(i) = inp else { return };
+        let ctx = context(e);
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let r = ai::png_of(i.w, i.h, &i.rgba).and_then(|png| ai::critique(&a, &png, &ctx));
+            let _ = tx.send(r);
+        });
+        e.check.job = Some(rx);
+        s.check.ai_busy = true;
+    }
+}
+
+/// Once a loop: the AI's answer, when it comes; the Codex app's state. Whether the
+/// interface changed.
+pub fn tick(e: &mut Engine, s: &mut State) -> bool {
+    let mut changed = false;
+    if s.check.ai_settings.is_none() && s.dialogs.settings.open {
+        s.check.ai_settings = Some(ai::load());
+        changed = true;
+    }
+    if let Some(rx) = &e.check.job {
+        match rx.try_recv() {
+            Ok(r) => {
+                s.check.ai = Some(r);
+                s.check.ai_busy = false;
+                e.check.job = None;
+                changed = true;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                s.check.ai = Some(Err("the AI's answer was lost".into()));
+                s.check.ai_busy = false;
+                e.check.job = None;
+                changed = true;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+    }
+    if let Some(rx) = &e.check.maths {
+        match rx.try_recv() {
+            Ok(r) => {
+                s.check.maths = Some(r);
+                s.check.maths_busy = false;
+                e.check.maths = None;
+                changed = true;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                s.check.maths_busy = false;
+                e.check.maths = None;
+                changed = true;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+    }
+    if let Some(rx) = &e.check.codex
+        && let Ok(st) = rx.try_recv()
+    {
+        s.check.codex = Some(st);
+        e.check.codex = None;
+        changed = true;
+    }
+    changed
+}
+
+/// Waits for the maths checks running (for checks and the help preview).
+pub fn wait_for_maths(e: &mut Engine, s: &mut State) {
+    if let Some(rx) = e.check.maths.take() {
+        if let Ok(r) = rx.recv_timeout(std::time::Duration::from_secs(60)) {
+            s.check.maths = Some(r);
+        }
+        s.check.maths_busy = false;
+    }
+}
+
+/// Whether the AI is being waited for (the window wakes to look).
+pub fn waiting(e: &Engine) -> bool {
+    e.check.job.is_some() || e.check.codex.is_some() || e.check.maths.is_some()
+}

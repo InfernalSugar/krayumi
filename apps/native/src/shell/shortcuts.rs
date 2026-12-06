@@ -180,6 +180,13 @@ pub const ACTIONS: &[Shortcut] = &[
         alt("r"),
     ),
     a("full-screen", "Full screen", "View", "F11", k("F11")),
+    a(
+        "check",
+        "Check my drawing",
+        "View",
+        "Ctrl+Shift+K",
+        ctrl_shift("k"),
+    ),
     a("prev-frame", "Previous frame", "Animation", ",", k("Left")),
     a("next-frame", "Next frame", "Animation", ".", k("Right")),
     a(

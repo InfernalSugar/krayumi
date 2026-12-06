@@ -564,3 +564,58 @@ keywords = [
   "indexed",
   "numbered palette",
 ]
+
+[[feature]]
+id = "drawing.check"
+title = "Check my drawing"
+area = "drawing"
+summary = "Check my drawing looks at a drawing you made yourself, with no reference, and tells you what to fix next and what you did well. It checks with maths, with AI, or both; each is switched on in Settings › Drawing checks."
+where = [
+  "help:Check my drawing",
+  "key:check",
+]
+demo = "check"
+about = [
+  "Most drawing feedback needs a reference to compare with. Check my drawing works on your own drawings: a sketch, a character, a scene. Pick Help › Check my drawing in the top bar (or press Ctrl+Shift+K) and a card opens beside the canvas with the fixes, most important first, each with a tip, and praise for what's working. Numbered rings over the canvas show where each fix is; they're never part of your picture.",
+  "With maths, Krayumi uses its own rules: tangents (two lines that only just touch), wobbly lines, feathered lines (many short strokes where one would do), values (the squint test: too many mid-greys), the strongest contrast pulling the eye to the edge, lines that miss your perspective guide's vanishing points, and colours outside the gamut mask you use. It's free, works offline and gives the same answer every time. Each check can be switched off.",
+  "With AI, a picture of your drawing goes to the AI you chose: your own ChatGPT subscription (through OpenAI's Codex app), or your own OpenAI or Claude API key. It looks at the whole drawing like a teacher would: construction, proportion, composition, colour. Its advice is an opinion: trust your own eye too.",
+  "Both are off until you turn them on. With both on you get both sets of advice in one card: coral rings for the maths checks, blue for the AI.",
+]
+how = [
+  "Open File › Settings… › Drawing checks and turn on Check with maths, Check with AI, or both.",
+  "For AI: pick ChatGPT (Codex app) and sign in to the Codex app, or pick an API key and paste your key.",
+  "Press Ctrl+Shift+K, or pick Help › Check my drawing in the top bar.",
+  "Read the fixes in the card; the numbered rings on the canvas show where each one is.",
+  "Fix something, then press Check again.",
+]
+uses = [
+  "Finding why a drawing feels flat (tangents, values too close together).",
+  "Checking a perspective scene against its vanishing points.",
+  "A second opinion on a finished piece before you share it.",
+]
+notes = [
+  "The maths checks only judge lines they know were drawn here or kept editable; pictures imported as pixels are judged by their values and colours only.",
+  "The AI needs the internet and your own account; each check uses a little of it.",
+  "Only the picture (made smaller) and its size are sent, and only when you press Check my drawing.",
+]
+tips = [
+  "Turn off a maths check you don't need for a piece (a loose sketch doesn't need the perspective check).",
+]
+practice = "Draw two circles that just touch, then press Ctrl+Shift+K and find the tangent."
+related = [
+  "settings.drawing-checks",
+  "guides",
+  "colour.gamut-mask",
+]
+keywords = [
+  "critique",
+  "feedback",
+  "check",
+  "tips",
+  "AI",
+  "ChatGPT",
+  "Claude",
+  "tangent",
+  "values",
+]
+
