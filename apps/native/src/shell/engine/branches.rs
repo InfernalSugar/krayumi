@@ -48,9 +48,49 @@ pub struct Info {
 
 /// `branches/index.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Index {
-    current: Info,
-    others: Vec<Info>,
+pub struct Index {
+    pub current: Info,
+    pub others: Vec<Info>,
+}
+
+/// A sketchbook just opened that keeps branches: a fresh folder for them (where their
+/// files go), the old one gone.
+pub fn sketch_folder(e: &mut Engine, s: &mut State) -> PathBuf {
+    forget(e, s);
+    e.branches = fresh(s.doc_id);
+    let d = e.branches.folder.clone();
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+/// A sketchbook's branches as its file had them (their files in [`sketch_folder`]'s).
+pub fn restore(e: &mut Engine, current: Info, parked: Vec<(Info, PathBuf)>) {
+    e.branches.current = Some(current);
+    e.branches.parked = parked;
+}
+
+/// The file kind a branch is kept as: a sketchbook's own, or a project file.
+fn ext(e: &Engine) -> &'static str {
+    if e.sketch.is_some() {
+        super::sketch::EXT
+    } else {
+        "ppstudio"
+    }
+}
+
+/// The document put aside as a branch's file at `path`.
+fn park(e: &mut Engine, s: &mut State, path: &Path) -> bool {
+    if e.sketch.is_some() {
+        match super::sketch::save_branch(e, s, path) {
+            Ok(()) => true,
+            Err(err) => {
+                s.project.note = format!("Couldn’t keep the branch: {err}");
+                false
+            }
+        }
+    } else {
+        super::files::write_branch(e, s, path)
+    }
 }
 
 /// The engine's side.
@@ -356,11 +396,6 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         return false;
     };
     ensure(e, s);
-    // (a sketchbook has no branches yet: they're kept as project files of a canvas's size)
-    if e.sketch.is_some() {
-        s.project.note = "Branches aren't in sketchbooks yet.".into();
-        return false;
-    }
     let (what, arg) = rest.split_once(' ').unwrap_or((rest, ""));
     let ok = match what {
         "new" => new_branch(e, s, arg),
@@ -402,9 +437,9 @@ fn new_branch(e: &mut Engine, s: &mut State, name: &str) -> bool {
     if std::fs::create_dir_all(&d).is_err() {
         return false;
     }
-    let path = d.join(format!("{}.ppstudio", was.id));
+    let path = d.join(format!("{}.{}", was.id, ext(e)));
     let now = content(e);
-    if !super::files::write_branch(e, s, &path) {
+    if !park(e, s, &path) {
         return false;
     }
     if was.base.is_empty() {
@@ -437,8 +472,8 @@ fn switch(e: &mut Engine, s: &mut State, id: &str) -> bool {
     };
     let d = e.branches.folder.clone();
     let _ = std::fs::create_dir_all(&d);
-    let mine = d.join(format!("{}.ppstudio", cur.id));
-    if !super::files::write_branch(e, s, &mine) {
+    let mine = d.join(format!("{}.{}", cur.id, ext(e)));
+    if !park(e, s, &mine) {
         return false;
     }
     let (info, file) = e.branches.parked[at].clone();
@@ -503,7 +538,13 @@ fn other<'a>(e: &'a mut Engine, s: &State, id: &str) -> Option<&'a mut (String, 
         os.sheet.demo = false;
         os.settings = s.settings.clone();
         let mut oe = Engine::new(e.painter.width(), e.painter.height());
-        if !open_into(&mut oe, &mut os, &path) {
+        // (a sketchbook's branch is a sketchbook)
+        let opened = if super::sketch::is_sketchbook(&path) {
+            super::sketch::open(&mut oe, &mut os, &path).is_ok()
+        } else {
+            open_into(&mut oe, &mut os, &path)
+        };
+        if !opened {
             return None;
         }
         e.branches.other = Some(Box::new((id.to_string(), oe, os)));
@@ -676,9 +717,35 @@ fn compare(e: &mut Engine, s: &mut State, id: &str) -> bool {
     };
     let (ow, oh) = (o.1.painter.width(), o.1.painter.height());
     let there_c = content(&o.1);
-    let there_px = o.1.painter.rgba().to_vec();
-    let here = shrink(&here_px, w, h, COMPARE_SIDE);
-    let there = shrink(&there_px, ow, oh, COMPARE_SIDE);
+    // (sketchbooks: both through their own pictures, fitted to all both have drawn)
+    let sketched = if o.1.sketch.is_some() {
+        let mut other_e = std::mem::take(&mut e.branches.other);
+        let pics = other_e
+            .as_deref_mut()
+            .and_then(|o| super::sketch::compare_pictures(e, &mut o.1, COMPARE_SIDE));
+        e.branches.other = other_e;
+        pics
+    } else {
+        None
+    };
+    let (here, there) = match sketched {
+        Some(p) => p,
+        None => {
+            let Some(o) = e.branches.other.as_deref() else {
+                return false;
+            };
+            let there_px = o.1.painter.rgba().to_vec();
+            (
+                shrink(&here_px, w, h, COMPARE_SIDE),
+                shrink(&there_px, ow, oh, COMPARE_SIDE),
+            )
+        }
+    };
+    let (w, h, ow, oh) = if e.sketch.is_some() {
+        (1, 1, 1, 1)
+    } else {
+        (w, h, ow, oh)
+    };
     let (dm, differs) = if (w, h) == (ow, oh) {
         let (d, k) = diff(&here, &there);
         (Some(d), k)
@@ -776,6 +843,9 @@ fn merge(e: &mut Engine, s: &mut State) -> bool {
 /// Layers by name from the other branch into this one; joined into one undo step. How many
 /// came.
 fn take_layers(e: &mut Engine, s: &mut State, id: &str, names: &[String]) -> usize {
+    if e.sketch.is_some() {
+        return take_sketch_layers(e, s, id, names);
+    }
     let (w, h) = (e.painter.width(), e.painter.height());
     let pics: Vec<(String, String, Vec<u8>)> = {
         let Some(o) = other(e, s, id) else {
@@ -810,6 +880,66 @@ fn take_layers(e: &mut Engine, s: &mut State, id: &str, names: &[String]) -> usi
             None => super::frames::take_layer(e, s, &plain, &rgba) != 0,
         };
         if done {
+            n += 1;
+        }
+    }
+    // (one step for all of them)
+    let after = e.painter.history_steps().0.len();
+    for _ in before + 1..after {
+        e.painter.join_last_edits();
+    }
+    if n > 0 {
+        super::frames::sync(e, s);
+        s.project.unsaved = true;
+    }
+    n
+}
+
+/// A sketchbook's layers by name from the other branch into this one: all their tiles,
+/// wherever they are (no canvas size to fit); one undo step. How many came.
+fn take_sketch_layers(e: &mut Engine, s: &mut State, id: &str, names: &[String]) -> usize {
+    type Tiles = Vec<((i32, i32), brush::DecodedTile)>;
+    let got: Vec<(String, String, Tiles)> = {
+        let Some(o) = other(e, s, id) else {
+            return 0;
+        };
+        names
+            .iter()
+            .filter_map(|n| {
+                let lid = layer_named(&o.1, n)?;
+                let l = o.1.painter.layers().iter().find(|l| l.id == lid)?;
+                let d = o.1.painter.layer_drawing(lid);
+                let tiles =
+                    o.1.painter
+                        .drawing_copy(d)
+                        .map(|c| c.into_decoded())
+                        .unwrap_or_default();
+                Some((n.clone(), l.props.name.clone(), tiles))
+            })
+            .collect()
+    };
+    let before = e.painter.history_steps().0.len();
+    let mut n = 0;
+    for (full, plain, tiles) in got {
+        let lid = match layer_named(e, &full) {
+            Some(lid) => lid,
+            None => {
+                e.apply(s, &crate::state::Action::NewLayer);
+                let lid = e.painter.active_layer();
+                if let Some(pl) = e.painter.layers().iter().find(|l| l.id == lid) {
+                    let mut props = pl.props.clone();
+                    props.name = plain.clone();
+                    e.painter.set_layer_props(lid, props, false);
+                }
+                if e.painter.layer_drawing(lid) == 0 {
+                    let d = e.painter.new_drawing();
+                    e.painter.show_drawings(&[lid, d]);
+                    super::frames::adopt(e, s, lid);
+                }
+                lid
+            }
+        };
+        if e.painter.replace_layer_tiles(lid, tiles) {
             n += 1;
         }
     }

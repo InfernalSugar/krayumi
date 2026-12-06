@@ -369,10 +369,8 @@ fn autosave_writes_the_copy_off_the_window_thread() {
 }
 
 #[test]
-fn no_branches_and_the_eyedropper_picks_from_the_page() {
+fn the_eyedropper_picks_from_the_page() {
     let (mut e, mut s) = sketchbook();
-    e.apply(&mut s, &Action::Other("Branches: new Try".into()));
-    assert!(e.sketch.is_some() && s.branches.others.is_empty());
     s.colour = [1.0, 0.0, 0.0, 1.0];
     stroke(&mut e, &mut s, (100.0, 150.0), (300.0, 150.0));
     s.colour = [0.0, 0.0, 1.0, 1.0];
@@ -455,4 +453,150 @@ fn a_copy_that_cant_be_written_keeps_the_question() {
     assert!(e.sketch.is_some(), "the sketchbook stays");
     assert!(s.project.asking.is_some(), "Save first? is asked instead");
     crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
+}
+
+/// The keys of a layer's tiles (by name), sorted.
+fn tiles_of(e: &Engine, name: &str) -> Vec<(i32, i32)> {
+    let l = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.props.name == name)
+        .unwrap_or_else(|| panic!("no layer {name}"));
+    let mut k = e.painter.drawing_tile_keys(e.painter.layer_drawing(l.id));
+    k.sort();
+    k
+}
+
+fn name_layer(e: &mut Engine, name: &str) {
+    let id = e.painter.active_layer();
+    let mut p = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == id)
+        .unwrap()
+        .props
+        .clone();
+    p.name = name.into();
+    e.painter.set_layer_props(id, p, false);
+}
+
+#[test]
+fn branches_in_a_sketchbook_switch_compare_take_and_merge() {
+    let (mut e, mut s) = sketchbook();
+    name_layer(&mut e, "Ink");
+    stroke(&mut e, &mut s, (100.0, 150.0), (300.0, 150.0));
+    let main_ink = tiles_of(&e, "Ink");
+    assert!(act_ok(&mut e, &mut s, "Branches: new Far"));
+    assert_eq!(s.branches.current, "Far");
+    // on the branch: paint far away (a new place no other branch has)
+    if let Some(sk) = e.sketch.as_mut() {
+        sk.view.cx = 20_000.0;
+        sk.view.cy = -9_000.0;
+    }
+    stroke(&mut e, &mut s, (100.0, 150.0), (300.0, 150.0));
+    let far_ink = tiles_of(&e, "Ink");
+    assert!(far_ink.len() > main_ink.len());
+    // back to Main: its Ink as it was, still a sketchbook
+    let main_id = s.branches.others[0].0.clone();
+    assert!(act_ok(
+        &mut e,
+        &mut s,
+        &format!("Branches: switch {main_id}")
+    ));
+    assert!(e.sketch.is_some() && s.sketch.on, "still a sketchbook");
+    assert_eq!(tiles_of(&e, "Ink"), main_ink);
+    // compare: pictures of both, Ink changed only over there
+    let far_id = s.branches.others[0].0.clone();
+    assert!(act_ok(
+        &mut e,
+        &mut s,
+        &format!("Branches: compare {far_id}")
+    ));
+    let c = s.branches.compare.clone().expect("compared");
+    assert!(c.here.is_some() && c.there.is_some());
+    assert!(c.layers.contains(&(
+        "Ink".into(),
+        crate::shell::engine::branches::Stands::Changed
+    )));
+    assert_eq!(c.merge, vec!["Ink".to_string()]);
+    // take it: all its tiles, far ones too, in one undo step
+    let n = e.painter.history_steps().0.len();
+    assert!(act_ok(&mut e, &mut s, "Branches: take Ink"));
+    assert_eq!(e.painter.history_steps().0.len(), n + 1);
+    assert_eq!(tiles_of(&e, "Ink"), far_ink);
+    e.apply(&mut s, &Action::Undo);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(tiles_of(&e, "Ink"), main_ink, "undone");
+    // merge brings the same
+    assert!(act_ok(
+        &mut e,
+        &mut s,
+        &format!("Branches: compare {far_id}")
+    ));
+    assert!(act_ok(&mut e, &mut s, "Branches: merge"));
+    assert_eq!(tiles_of(&e, "Ink"), far_ink);
+}
+
+fn act_ok(e: &mut Engine, s: &mut State, n: &str) -> bool {
+    let ok = e.apply(s, &Action::Other(n.into()));
+    e.tick(s, Instant::now());
+    ok
+}
+
+#[test]
+fn a_sketchbooks_branches_are_saved_in_its_file_and_open_again() {
+    let d = crate::paths::test_root().join("sketch-branches-save");
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let (one, two) = (d.join("one.krsketch"), d.join("two.krsketch"));
+    let (mut e, mut s) = sketchbook();
+    name_layer(&mut e, "Ink");
+    for i in 0..6 {
+        let y = 40.0 + i as f32 * 40.0;
+        stroke(&mut e, &mut s, (40.0, y), (360.0, y + 10.0));
+    }
+    files::start_save(&mut e, &mut s, &one, None);
+    assert!(!s.project.unsaved, "{}", s.project.note);
+    assert!(act_ok(&mut e, &mut s, "Branches: new Alt"));
+    stroke(&mut e, &mut s, (200.0, 20.0), (200.0, 60.0));
+    let alt = tiles_of(&e, "Ink");
+    files::start_save(&mut e, &mut s, &two, None);
+    assert!(!s.project.unsaved, "{}", s.project.note);
+    let (a, b) = (
+        std::fs::metadata(&one).unwrap().len(),
+        std::fs::metadata(&two).unwrap().len(),
+    );
+    // (the branch shares its tiles with the page: a little more, not twice)
+    assert!(b < a + a / 2, "{b} vs {a}");
+    // opened in another engine: on Alt, Main kept as a branch, both whole
+    let mut s2 = State::demo();
+    s2.sheet.demo = false;
+    let mut e2 = Engine::new(1920, 1080);
+    e2.tick(&mut s2, Instant::now());
+    assert!(
+        files::open_path(&mut e2, &mut s2, &two),
+        "{}",
+        s2.project.note
+    );
+    e2.tick(&mut s2, Instant::now());
+    assert!(e2.sketch.is_some());
+    assert_eq!(s2.branches.current, "Alt");
+    assert_eq!(s2.branches.others.len(), 1);
+    assert_eq!(tiles_of(&e2, "Ink"), alt);
+    assert!(!s2.project.unsaved);
+    let main_id = s2.branches.others[0].0.clone();
+    assert!(act_ok(
+        &mut e2,
+        &mut s2,
+        &format!("Branches: switch {main_id}")
+    ));
+    assert!(e2.sketch.is_some());
+    assert!(tiles_of(&e2, "Ink").len() < alt.len() + 1);
+    assert_eq!(
+        s2.project.path.as_deref(),
+        Some(two.as_path()),
+        "still the same file"
+    );
 }

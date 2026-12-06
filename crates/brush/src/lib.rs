@@ -1408,6 +1408,45 @@ impl Painter {
         self.changed_keys.drain().collect()
     }
 
+    /// Layer `id`'s pixels replaced by `tiles` wherever they are (a sketchbook's layer taken
+    /// from another branch): every tile it had that isn't among them goes. One undo step.
+    /// False if nothing changed, or the layer isn't there or is locked.
+    pub fn replace_layer_tiles(&mut self, id: u32, tiles: Vec<((i32, i32), DecodedTile)>) -> bool {
+        if !self.idle() {
+            return false;
+        }
+        let Some(li) = self.index_of(id) else {
+            return false;
+        };
+        if self.layers[li].props.locked {
+            return false;
+        }
+        let now = &self.layers[li].surface.tiles;
+        let mut snap = Snapshot::new();
+        let new: HashMap<TileKey, Box<TilePixels>> =
+            tiles.into_iter().map(|(k, t)| (k, t.0)).collect();
+        for (k, t) in &new {
+            if now.get(k) != Some(t) {
+                snap.insert(*k, Some(t.clone()));
+            }
+        }
+        for k in now.keys() {
+            if !new.contains_key(k) {
+                snap.insert(*k, None);
+            }
+        }
+        if snap.is_empty() {
+            return false;
+        }
+        self.perform(Edit::Tiles {
+            drawing: 0,
+            layer: id,
+            mask: false,
+            snap,
+        });
+        true
+    }
+
     /// Pixels laid on layer `id` anywhere (a sketchbook's area put back): straight sRGB RGBA8,
     /// `w` × `h`, with its top left at document place (`x0`, `y0`), in place of what's there
     /// (see-through pixels clear it); everything outside the area stays. One undo step.
