@@ -451,6 +451,7 @@ pub fn screen_state(name: &str) -> Option<State> {
                     ),
                     ("Title".into(), Fate::Itself),
                 ],
+                preview: None,
             });
         }
         "beats" => {
