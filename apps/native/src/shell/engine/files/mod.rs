@@ -1240,7 +1240,8 @@ fn first(e: &mut Engine, s: &mut State, then: Then) {
     if e.files.dialog.is_some() || s.project.asking.is_some() {
         return;
     }
-    if s.project.unsaved && !s.settings.ask_to_save {
+    // (a sketchbook keeps no recovery copy: it's always asked about, whatever Settings say)
+    if s.project.unsaved && !s.settings.ask_to_save && e.sketch.is_none() {
         keep_unsaved(e, s);
         carry_out(e, s, then);
         return;
@@ -2579,6 +2580,12 @@ pub fn open_sent(e: &mut Engine, s: &mut State) -> bool {
     let Some(p) = s.tabs.open_after.take() else {
         return false;
     };
+    // (only into a new, untouched tab: never in place of the sketchbook it came from, or
+    // of anything with work in it)
+    if e.sketch.is_some() || s.project.unsaved || s.project.path.is_some() {
+        let _ = std::fs::remove_file(&p);
+        return false;
+    }
     let path = PathBuf::from(&p);
     if open_path(e, s, &path) {
         s.home.hide();

@@ -285,3 +285,48 @@ fn a_new_ordinary_project_is_no_sketchbook() {
     e.tick(&mut s, Instant::now());
     assert!(e.sketch.is_none() && !s.sketch.on);
 }
+
+#[test]
+fn a_full_tab_bar_never_replaces_the_sketchbook() {
+    let (mut e, mut s) = sketchbook();
+    stroke(&mut e, &mut s, (100.0, 150.0), (300.0, 150.0));
+    s.tabs.names = vec![Default::default(); crate::shell::tabs_ui::MAX_TABS];
+    s.sketch.frame = Some((-50.0, -50.0, 50.0, 50.0));
+    e.apply(&mut s, &Action::Other("Sketch: send".into()));
+    assert!(
+        s.tabs.open_after.is_none() && s.tabs.ask.is_none(),
+        "refused"
+    );
+    assert!(s.project.note.contains("tabs"), "{}", s.project.note);
+    // and a file to open, left over here, is never opened over it
+    s.tabs.open_after = Some("/nowhere.ppstudio".into());
+    e.tick(&mut s, Instant::now());
+    assert!(e.sketch.is_some() && !e.painter.painted_keys().is_empty());
+}
+
+#[test]
+fn unsaved_sketchbooks_are_always_asked_about() {
+    let (mut e, mut s) = sketchbook();
+    stroke(&mut e, &mut s, (100.0, 150.0), (300.0, 150.0));
+    e.tick(&mut s, Instant::now());
+    assert!(s.project.unsaved);
+    s.settings.ask_to_save = false;
+    e.apply(&mut s, &crate::shell::home::new_action(800, 600, 24));
+    assert!(s.project.asking.is_some(), "Save first? is asked");
+    assert!(e.sketch.is_some(), "still the sketchbook");
+}
+
+#[test]
+fn no_branches_and_the_eyedropper_picks_from_the_page() {
+    let (mut e, mut s) = sketchbook();
+    e.apply(&mut s, &Action::Other("Branches: new Try".into()));
+    assert!(e.sketch.is_some() && s.branches.others.is_empty());
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    stroke(&mut e, &mut s, (100.0, 150.0), (300.0, 150.0));
+    s.colour = [0.0, 0.0, 1.0, 1.0];
+    // (an Alt+click on the red line, well outside the painter's own small canvas)
+    let (wx, wy) = sketch::to_world(&e, 120.0, 150.0);
+    assert!(wx < 0.0);
+    tools::pick_at(&mut e, &mut s, (wx, wy));
+    assert!(s.colour[0] > 0.6 && s.colour[2] < 0.4, "{:?}", s.colour);
+}

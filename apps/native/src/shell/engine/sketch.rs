@@ -321,6 +321,13 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             }
         }
         "send" => {
+            if s.tabs.names.len() >= crate::shell::tabs_ui::MAX_TABS {
+                s.project.note = format!(
+                    "{} tabs are open: close one to send the frame to a new project.",
+                    crate::shell::tabs_ui::MAX_TABS
+                );
+                return true;
+            }
             if let Some(f) = s.sketch.frame {
                 match send_to_project(e, s, f) {
                     Ok(p) => {
