@@ -768,6 +768,7 @@ wait 500
 say Switch back: the day scene is just as it was
 act Branches: switch main
 wait 900
+end
 
 demo check
 say Draw something of your own
