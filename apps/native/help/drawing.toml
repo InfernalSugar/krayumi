@@ -422,6 +422,62 @@ keywords = [
 ]
 
 [[feature]]
+id = "drawing.quickshape"
+title = "Snap shapes (QuickShape)"
+area = "drawing"
+summary = "Hold the pen still at the end of a Brush stroke and it snaps to the clean shape it was trying to be. The bar over the canvas switches it with its partner (Ellipse and Circle, Rectangle and Square…) and makes it 3D."
+where = [
+  "tool:Brush",
+  "settings:Brushes",
+]
+about = [
+  "Draw a line, a rectangle, a triangle, a circle, a polygon (five to eight sides) or a star, and keep the pen still on the canvas at the end for a moment: the stroke is drawn again as that shape, with your brush. A wobbly circle stays a circle; a shape with straight sides snaps to its corners.",
+  "The Edit shape bar at the top of the canvas then changes it. Each shape has a partner, and you can switch both ways as often as you like: Ellipse and Circle, Rectangle and Square, Triangle and Even triangle, Pentagon and Even pentagon (to Octagon), Star and Even star, Line and Line at 15°. Going back gives the shape as you drew it, wherever you've moved it since; a shape drawn even from the start is stretched so you can see the change.",
+  "Box, Pyramid, Cylinder and Prism make the shape 3D: what shows of the rest is drawn as a second stroke beside it, hidden edges left out. Drag the extra handle on the back to set how deep it goes and which way. Flat takes the 3D away again.",
+  "Drag the shape's handles to change it; a circle, square or even shape stays even as you drag. Each change is one undo step.",
+]
+how = [
+  "Pick the Brush and draw a shape; keep the pen still at the end until it snaps.",
+  "Pick the partner on the Edit shape bar (Square, Circle, Even triangle…), and the first one to go back.",
+  "Pick Box (or Pyramid, Cylinder, Prism) for 3D, and drag its back handle to set the depth.",
+  "Drag the handles to change the shape. Draw on, or press elsewhere, when it's done.",
+]
+uses = [
+  "Clean boxes, buildings and props for backgrounds without a ruler.",
+  "Quick perspective blocks for drawing objects in 3D.",
+  "Even circles, stars and polygons for icons and designs.",
+]
+notes = [
+  "It's on in Settings › Brushes › Snap shapes.",
+  "The 3D part is a stroke of its own on the same layer; Select line can still pick the front and change it, and the back follows.",
+  "Stars and lines have no 3D form.",
+]
+tips = [
+  "Hold Shift as it snaps for the even form straight away.",
+]
+demo = "quickshape"
+practice = "Draw a rectangle and hold still until it snaps, make it a Square and back, then a Box."
+related = [
+  "tool.brush",
+  "tool.select-line",
+  "tool.shape",
+]
+keywords = [
+  "quickshape",
+  "snap",
+  "shape",
+  "circle",
+  "square",
+  "star",
+  "polygon",
+  "3d",
+  "box",
+  "cube",
+  "pyramid",
+  "cylinder",
+]
+
+[[feature]]
 id = "tool.select-line"
 title = "Select line"
 area = "drawing"

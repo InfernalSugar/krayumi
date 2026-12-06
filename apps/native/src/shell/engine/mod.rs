@@ -147,7 +147,9 @@ struct ShapeHold {
 }
 
 /// The Edit shape bar's choices (`Shape: <word>`).
-const SHAPE_BAR: [&str; 5] = ["line", "straight", "curved", "free", "perfect"];
+const SHAPE_BAR: [&str; 7] = [
+    "line", "straight", "curved", "free", "perfect", "solid", "flat",
+];
 
 /// Edit Shape: the last snapped stroke (an editable one: its layer and id) and its shape;
 /// which handle is being dragged.
@@ -159,6 +161,11 @@ struct ShapeEdit {
     dragging: Option<usize>,
     /// made a straight line from a curve (the bar's Straight): the curve, to go back to
     kept: Option<quickshape::EditShape>,
+    /// made perfect (the bar's Circle, Square, Even triangle…): the shape as it was, so the
+    /// loose choice brings it back
+    loose: Option<quickshape::EditShape>,
+    /// made 3D (the bar's Box, Pyramid, Cylinder, Prism): the back's offset from the front
+    solid: Option<(f64, f64)>,
 }
 
 /// The pen pressed on a stroke that can be picked up: if it stays put, it picks it up.
@@ -1267,7 +1274,7 @@ impl Engine {
         match phase {
             Phase::Down => {
                 let r = 14.0 / s.view.zoom.max(1e-3);
-                let hit = quickshape::handles(&ed.shape)
+                let hit = edit_handles(ed)
                     .iter()
                     .position(|q| (q.0 - at.0).hypot(q.1 - at.1) <= r);
                 match hit {
@@ -1283,10 +1290,22 @@ impl Engine {
             }
             Phase::Move => {
                 let Some(i) = ed.dragging else { return false };
-                let next = quickshape::move_handle(&ed.shape, i, at, s.tooling.shift);
-                ed.shape = next.clone();
-                let (layer, id) = (ed.layer, ed.id.clone());
-                tools::lines_tool::reshape_live(self, layer, &id, &next);
+                // (past the shape's own handles: the 3D form's depth)
+                if let Some(d) = ed.solid
+                    && i == quickshape::handles(&ed.shape).len()
+                {
+                    // (the handle is the back corner of the front corner its line starts at)
+                    let o = quickshape::solid_back(&ed.shape, d)
+                        .first()
+                        .copied()
+                        .unwrap_or_else(|| quickshape::solid_origin(&ed.shape));
+                    ed.solid = Some(((at.0 - o.0) as f64, (at.1 - o.1) as f64));
+                } else {
+                    ed.shape = quickshape::move_handle(&ed.shape, i, at, s.tooling.shift);
+                }
+                let (layer, id, next) = (ed.layer, ed.id.clone(), ed.shape.clone());
+                let back = back_of(ed);
+                tools::lines_tool::reshape_live(self, layer, &id, &next, back);
                 true
             }
             Phase::Up => {
@@ -1344,8 +1363,9 @@ impl Engine {
         s.tooling.shape_handles = self
             .shape_edit
             .as_ref()
-            .map(|e| quickshape::handles(&e.shape))
+            .map(edit_handles)
             .unwrap_or_default();
+        s.tooling.shape_solid = self.shape_edit.as_ref().is_some_and(|e| e.solid.is_some());
         s.tooling.shape_now = self.shape_edit.as_ref().map(|e| e.shape.clone());
         s.tooling.shape_kept = self.shape_edit.as_ref().and_then(|e| e.kept.clone());
     }
@@ -1383,6 +1403,38 @@ impl Engine {
                 }
                 k
             }
+            // made perfect: the shape as it was kept, to go back to
+            "perfect" => {
+                let Some(n) = quickshape::bar_apply(&ed.shape, what) else {
+                    return false;
+                };
+                if !quickshape::is_perfect(&ed.shape) {
+                    ed.loose = Some(ed.shape.clone());
+                }
+                n
+            }
+            // and back: as it was (where it is now), or loosened (drawn perfect)
+            "free" => {
+                let Some(n) = quickshape::loosen(&ed.shape, ed.loose.as_ref()) else {
+                    return false;
+                };
+                ed.loose = None;
+                n
+            }
+            // made 3D: the back, as deep as reads well; and flat again
+            "solid" => {
+                if ed.solid.is_some() || quickshape::solid_name(&ed.shape).is_none() {
+                    return false;
+                }
+                ed.solid = Some(quickshape::solid_depth(&ed.shape));
+                ed.shape.clone()
+            }
+            "flat" => {
+                if ed.solid.take().is_none() {
+                    return false;
+                }
+                ed.shape.clone()
+            }
             _ => match quickshape::bar_apply(&ed.shape, what) {
                 Some(n) => n,
                 None => return false,
@@ -1390,8 +1442,13 @@ impl Engine {
         };
         // (a line's handles dragged: no curve to go back to any more)
         ed.shape = next.clone();
+        // (a shape with no 3D form, now: flat)
+        if quickshape::solid_name(&next).is_none() {
+            ed.solid = None;
+        }
         let (layer, id) = (ed.layer, ed.id.clone());
-        tools::lines_tool::reshape_live(self, layer, &id, &next);
+        let back = back_of(ed);
+        tools::lines_tool::reshape_live(self, layer, &id, &next, back);
         tools::lines_tool::reshape_end(self);
         true
     }
@@ -1985,6 +2042,8 @@ impl Engine {
                 shape,
                 dragging: None,
                 kept: None,
+                loose: None,
+                solid: None,
             }),
             _ => None,
         };
@@ -2463,5 +2522,28 @@ mod lift_with_selection {
             e.float_end(false);
             e.painter.flush();
         }
+    }
+}
+
+/// The shape's handles, and a 3D form's depth handle last (on the back: where the first
+/// front corner went back to).
+fn edit_handles(ed: &ShapeEdit) -> Vec<(f32, f32)> {
+    let mut h = quickshape::handles(&ed.shape);
+    if let Some((dx, dy)) = ed.solid {
+        let back = quickshape::solid_back(&ed.shape, (dx, dy));
+        let o = back
+            .first()
+            .copied()
+            .unwrap_or_else(|| quickshape::solid_origin(&ed.shape));
+        h.push((o.0 + dx as f32, o.1 + dy as f32));
+    }
+    h
+}
+
+/// The 3D back to draw with the shape: along its depth, or none (flat).
+fn back_of(ed: &ShapeEdit) -> tools::lines_tool::Back {
+    match ed.solid {
+        Some(d) => tools::lines_tool::Back::Set(quickshape::solid_back(&ed.shape, d)),
+        None => tools::lines_tool::Back::Remove,
     }
 }

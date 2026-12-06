@@ -1148,6 +1148,13 @@ fn practice_drawing() -> Vec<Step> {
             "Eyedropper is on the tool rail (I); click on a colour you painted.",
         ),
         task(
+            "Snap a box",
+            "Draw a rectangle and hold still until it snaps, make it a Square and back, then a Box.",
+            Wait::Did(&["act:Shape: solid"]),
+            "drawing.quickshape",
+            "Keep the pen on the canvas at the end of the stroke; the Edit shape bar shows at the top.",
+        ),
+        task(
             "Smudge it",
             "Pick Smudge and push the edge of a stroke.",
             Wait::Tool(Tool::Smudge),

@@ -43,11 +43,13 @@ pub enum Step {
     Colour([f32; 3]),
     Size(f32),
     Say(String),
-    /// a drag along the points over `ms` (smooth: a curve through them)
+    /// a drag along the points over `ms` (smooth: a curve through them; snap: the pen held
+    /// still at its end, so QuickShape snaps it, before it lifts)
     Drag {
         ms: u32,
         pts: Vec<(f32, f32)>,
         smooth: bool,
+        snap: bool,
     },
     Click {
         at: (f32, f32),
@@ -174,7 +176,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
             }
             "size" => Step::Size(rest.parse().map_err(|_| at("size <px>".into()))?),
             "say" => Step::Say(rest.to_string()),
-            "stroke" | "line" => {
+            "stroke" | "line" | "snap" => {
                 let (ms, pts) = rest
                     .split_once(' ')
                     .ok_or_else(|| at("ms and points".into()))?;
@@ -186,6 +188,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
                     ms: ms.parse().map_err(|_| at("ms".into()))?,
                     pts,
                     smooth: word == "stroke",
+                    snap: word == "snap",
                 }
             }
             "click" | "altclick" | "shiftclick" => Step::Click {
@@ -437,7 +440,12 @@ impl Run {
         while let Some(step) = self.demo.steps.get(self.at).cloned() {
             let into = self.t.saturating_sub(self.step_t);
             match &step {
-                Step::Drag { ms, pts, smooth } => {
+                Step::Drag {
+                    ms,
+                    pts,
+                    smooth,
+                    snap,
+                } => {
                     // the samples due: one per 8 ms
                     let total = (*ms / 8).max(2);
                     let due = ((into as f32 / (*ms).max(1) as f32) * total as f32).min(total as f32)
@@ -450,6 +458,13 @@ impl Run {
                             n if n == total => Phase::Up,
                             _ => Phase::Move,
                         };
+                        // (held still at the end: as long as QuickShape waits, then lifted)
+                        if phase == Phase::Up && *snap {
+                            self.e.tick(
+                                &mut self.s,
+                                Instant::now() + std::time::Duration::from_millis(700),
+                            );
+                        }
                         let smp = self.sample(x, y, p);
                         self.e.pointer(&mut self.s, phase, smp);
                         self.pointer = Some((x, y, phase != Phase::Up));
