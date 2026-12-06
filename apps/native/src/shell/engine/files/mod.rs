@@ -195,6 +195,8 @@ enum Asking {
     FramePng((f64, f64, f64, f64)),
     /// where the shape layers' SVG goes
     Svg,
+    /// where a game export goes (its name: the files are named after it)
+    Game,
     /// where a drawing library set's pack goes; a pack to read in
     LibExport(super::library::LibSet),
     LibImport,
@@ -1183,6 +1185,30 @@ pub fn ask_replay(e: &mut Engine, s: &mut State, share: bool) {
         },
         a,
     ));
+}
+
+/// Export › For games and the web: what to name the files (they go beside it).
+pub fn ask_game_export(e: &mut Engine, s: &mut State) {
+    if e.files.dialog.is_some() || s.home.shown {
+        return;
+    }
+    let lottie = s.game_export.target == 3;
+    let a = dialog::ask(Ask {
+        title: "Export for games and the web: name the files".into(),
+        save: true,
+        name: Some(format!(
+            "{}.{}",
+            s.project.name,
+            if lottie { "json" } else { "png" }
+        )),
+        filters: if lottie {
+            vec![("Lottie".into(), vec!["*.json".into()])]
+        } else {
+            vec![("Atlas".into(), vec!["*.png".into()])]
+        },
+    });
+    s.game_export.note.clear();
+    e.files.dialog = Some((Asking::Game, a));
 }
 
 /// Layers menu (a shape layer's) › Export shapes as SVG…
@@ -2419,6 +2445,27 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 Ok(r) => super::replay::open_file(e, s, r),
                 Err(err) => s.project.note = format!("Couldn’t open the replay: {err}"),
             },
+            (Asking::Game, Some(p)) => {
+                let dir = p.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+                let stem = p
+                    .file_stem()
+                    .map(|x| x.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "sprites".into());
+                let target = s.game_export.target;
+                let r = super::game_export::write(e, s, target, &dir, &stem);
+                let note = match r {
+                    Ok(files) => format!(
+                        "Saved {} file{} in {}. {}",
+                        files.len(),
+                        if files.len() == 1 { "" } else { "s" },
+                        dir.display(),
+                        s.game_export.note
+                    ),
+                    Err(err) => format!("Couldn’t export: {err}"),
+                };
+                s.game_export.note = note.clone();
+                s.project.note = note;
+            }
             (Asking::Svg, Some(p)) => {
                 s.project.note = match std::fs::write(&p, super::shapes::svg(e)) {
                     Ok(()) => format!("Saved {}", p.display()),

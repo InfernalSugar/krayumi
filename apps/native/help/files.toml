@@ -605,3 +605,54 @@ keywords = [
   "stroke by stroke",
   "share",
 ]
+
+[[feature]]
+id = "file.games"
+title = "Export for games and the web"
+area = "files"
+summary = "Export your animation straight into Godot, Unity, Phaser or a web page (Lottie), set up and ready to play."
+where = [
+  "window:For games and the web",
+]
+about = [
+  "Game makers and web designers often fight to get animations into their engine. This export does the setting up for you. Every frame of every cut in the scene becomes an animation named after its cut, at its frame rate. Frames are trimmed to their paint, each different picture is kept once, and they're all packed into one texture atlas.",
+  "TexturePacker / Phaser writes the atlas PNG and the JSON most engines' importers read. Godot 4 writes a SpriteFrames resource: give it to an AnimatedSprite2D. Unity writes the atlas with its import settings (every sprite cut out and lined up) and an animation clip for each cut: drop the files into Assets and drag a clip onto a sprite. Pixel art stays sharp.",
+  "Lottie is for web pages and apps: line layers become real vector shapes, and motion keys become movement. Anything that can't be a vector (paint, fills, pictures, erased marks) goes in as a picture, and the export tells you which layers those were.",
+]
+how = [
+  "Open Export (Ctrl+E) and click For games and the web….",
+  "Pick TexturePacker / Phaser, Godot 4, Unity or Lottie, and a size.",
+  "Click Export… and name the files: they're saved together in the folder you pick.",
+  "Add them to your game or web project.",
+]
+uses = [
+  "Characters and effects for 2D games.",
+  "Animated icons and illustrations for websites and apps.",
+]
+notes = [
+  "Each cut of the open scene is one animation; rename cuts to name the animations.",
+  "Lottie keeps one width per stroke: a stroke whose width changes along it gets its average.",
+]
+tips = [
+  "Draw with line layers if you want a small, sharp Lottie file.",
+]
+show = "header/export"
+way = [
+  "Export",
+  "For games and the web…",
+]
+practice = "Open For games and the web from the Export window."
+related = [
+  "file.export",
+]
+keywords = [
+  "game",
+  "sprite sheet",
+  "atlas",
+  "godot",
+  "unity",
+  "phaser",
+  "lottie",
+  "web",
+  "texturepacker",
+]

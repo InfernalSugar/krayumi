@@ -31,6 +31,7 @@ pub mod engine;
 pub mod export_ui;
 pub mod fill_ui;
 pub mod film_ui;
+pub mod game_ui;
 pub mod gamut;
 pub mod gamut_ui;
 pub mod guide;
@@ -310,6 +311,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     refs::float_window(f, win, s);
     export_ui::build(f, s);
     lipsync_ui::build(f, win, s);
+    game_ui::build(f, win, s);
     redraw_ui::build(f, win, s);
     beats_ui::build(f, win, s);
     film_ui::build(f, win, s);

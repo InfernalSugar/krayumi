@@ -939,6 +939,13 @@ fn practice_files() -> Vec<Step> {
             "Help › Replays….",
         ),
         task(
+            "Games and the web",
+            "Open For games and the web from the Export window.",
+            Wait::Did(&["act:Game export…"]),
+            "file.games",
+            "Export (Ctrl+E) › For games and the web….",
+        ),
+        task(
             "Open",
             "Open the Open window (Ctrl+O); cancel it if you like.",
             Wait::Did(&["file:Open…", "key:open"]),
