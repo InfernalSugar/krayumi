@@ -279,6 +279,7 @@ fn local() -> Timeline {
             }],
         }],
         statics: vec![2, 9],
+        library: Vec::new(),
         mouths: vec![MouthChart {
             layer: 1,
             shapes: [("A".to_string(), 11), ("X".to_string(), 0)]
@@ -458,4 +459,61 @@ fn chats_as_the_studio_does() {
             i["code"]
         );
     }
+}
+
+#[test]
+fn the_drawing_library_goes_through_a_session_and_is_left_out_when_empty() {
+    use krayumi_together::timeline::LibrarySet;
+    let lid_of = |l: u32| match l {
+        1 => Some("aaaaaaaaaaaa:1".to_string()),
+        2 => Some("aaaaaaaaaaaa:2".to_string()),
+        _ => None,
+    };
+    // none: nothing new on the wire (older apps see what they always saw)
+    let plain = to_shared(&local(), &lid_of, &mut |d| format!("aaaaaaaaaaaa:{d}"));
+    assert!(plain.get("library").is_none());
+    let mut tl = local();
+    tl.library = vec![
+        LibrarySet {
+            name: "Hands".into(),
+            layer: 1,
+            items: vec![("open".into(), 11), ("fist".into(), 12)],
+        },
+        // a layer not shared: not sent
+        LibrarySet {
+            name: "Mine".into(),
+            layer: 9,
+            items: vec![("x".into(), 91)],
+        },
+    ];
+    let out = to_shared(&tl, &lid_of, &mut |d| format!("aaaaaaaaaaaa:{d}"));
+    let lib = out["library"].as_array().unwrap();
+    assert_eq!(lib.len(), 1);
+    assert_eq!(lib[0]["name"], "Hands");
+    assert_eq!(lib[0]["items"][1]["label"], "fist");
+    // back again on the other side
+    let back = from_shared(
+        &out,
+        &|l| match l {
+            "aaaaaaaaaaaa:1" => Some(1),
+            "aaaaaaaaaaaa:2" => Some(2),
+            _ => None,
+        },
+        &mut |d| {
+            d.rsplit(':')
+                .next()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0)
+        },
+        &local(),
+        &|l| l == 1 || l == 2,
+    );
+    assert_eq!(
+        back.library,
+        vec![LibrarySet {
+            name: "Hands".into(),
+            layer: 1,
+            items: vec![("open".into(), 11), ("fist".into(), 12)],
+        }]
+    );
 }

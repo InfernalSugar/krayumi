@@ -255,6 +255,16 @@ fn timeline_built(e: &Engine, s: &State) -> Timeline {
             )
         })
         .collect();
+    // the drawing library's sets, as this app has them
+    tl.library = s
+        .library
+        .iter()
+        .map(|set| krayumi_together::timeline::LibrarySet {
+            name: set.name.clone(),
+            layer: set.layer,
+            items: set.items.clone(),
+        })
+        .collect();
     // colorize masks, as this app has them
     tl.colorize = s
         .colorize
@@ -330,6 +340,25 @@ fn from_file(e: &mut Engine, s: &State) -> Option<Timeline> {
         statics,
         ..Default::default()
     };
+    tl.library = m
+        .timeline
+        .library
+        .iter()
+        .filter_map(|set| {
+            let p = *pl.get(&set.layer)?;
+            let items = set
+                .items
+                .iter()
+                .map(|it| (it.label.clone(), id_for(e, set.layer, &it.drawing)))
+                .filter(|(_, d)| *d != 0)
+                .collect();
+            Some(krayumi_together::timeline::LibrarySet {
+                name: set.name.clone(),
+                layer: p,
+                items,
+            })
+        })
+        .collect();
     tl.mouths = m
         .timeline
         .mouth_charts
@@ -594,6 +623,16 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
             l.kind = t.kind;
         }
     }
+    // the drawing library, as the session has it
+    s.library = tl
+        .library
+        .iter()
+        .map(|set| crate::shell::engine::library::LibSet {
+            name: set.name.clone(),
+            layer: set.layer,
+            items: set.items.clone(),
+        })
+        .collect();
     // the layers' stages, as the session has them
     s.stages = tl
         .stages
@@ -917,6 +956,9 @@ pub fn serve(e: &mut Engine, s: &mut State, r: Req) -> Resp {
                 for m in tl.mouths.iter().filter(|m| m.layer == id) {
                     v.extend(m.shapes.values().copied().filter(|d| *d != 0));
                 }
+                for set in tl.library.iter().filter(|x| x.layer == id) {
+                    v.extend(set.items.iter().map(|x| x.1).filter(|d| *d != 0));
+                }
             }
             v.sort_unstable();
             v.dedup();
@@ -1037,6 +1079,12 @@ fn layer_of_drawing(e: &Engine, s: &State, d: u32) -> Option<u32> {
                 .iter()
                 .find(|m| m.shapes.values().any(|x| *x == d))
                 .map(|m| m.layer)
+                .or_else(|| {
+                    tl.library
+                        .iter()
+                        .find(|set| set.items.iter().any(|x| x.1 == d))
+                        .map(|set| set.layer)
+                })
         })
 }
 
