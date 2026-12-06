@@ -58,6 +58,7 @@ mod past_tests;
 pub mod pixel_art;
 pub mod quickshape;
 pub mod redraw;
+pub mod replay;
 pub mod saved_sel;
 pub mod sel_stroke;
 pub mod shapes;
@@ -293,6 +294,8 @@ pub struct Engine {
     pub lipsync: lipsync::LipSyncJob,
     /// Line weight: the lines as they were while its window is open
     pub line_weight: Option<line_weight::WeightJob>,
+    /// a replay open in the Replay window
+    pub replay: Option<replay::Viewer>,
     /// Find beats listening to a sound
     pub beats: beats::BeatsJob,
     /// frames coming in (an image sequence, a video's)
@@ -471,6 +474,7 @@ impl Engine {
             colorizing: Default::default(),
             lipsync: Default::default(),
             line_weight: None,
+            replay: None,
             beats: Default::default(),
             importing: Default::default(),
             strokelog: Default::default(),
@@ -844,6 +848,14 @@ impl Engine {
             return bones::apply(self, s, n);
         }
         if let Action::Other(n) = a
+            && (n == replay::ITEM
+                || n == replay::SHARE
+                || n == replay::OPEN
+                || n.starts_with("Replay: "))
+        {
+            return replay::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
             && n.starts_with("Check: ")
         {
             return check::apply(self, s, n);
@@ -987,6 +999,7 @@ impl Engine {
         motion::show(self, s);
         let a = adjust::tick(self, s)
             | lipsync::tick(self, s)
+            | replay::tick(self, s)
             | beats::tick(self, s)
             | import::tick(self, s)
             | film::tick(self, s)
@@ -1024,6 +1037,7 @@ impl Engine {
             frames::next_tick_at(self, s),
             adjust::next_tick_at(self, s),
             lipsync::next_tick_at(self),
+            replay::next_tick_at(self, s),
             beats::next_tick_at(self),
             import::next_tick_at(self),
             film::next_tick_at(self),

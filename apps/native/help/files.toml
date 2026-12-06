@@ -556,3 +556,52 @@ keywords = [
   "problem",
   "feedback",
 ]
+
+[[feature]]
+id = "file.replay"
+title = "Interactive replays"
+area = "files"
+summary = "Share how you drew a picture, stroke by stroke, and explore other artists' replays: every stroke's brush, size and colour, and draw along to learn their moves."
+where = [
+  "help:Replays…",
+  "window:Replay",
+]
+about = [
+  "A timelapse video only shows the picture changing. Krayumi remembers every stroke you paint, so a replay can be explored: step through a painting stroke by stroke, scrub back and forth, and see each stroke's brush, size, opacity, colour, how fast it was drawn and which layer it went on. Show one layer alone to follow just the line art or just the colour.",
+  "Draw along puts the next stroke over your own canvas as a blue ghost. Draw it on your own layer, starting from the dot: the replay scores how close you came out of 10 and moves on to the next stroke. It's a way to learn another artist's moves with your own hand.",
+  "Sharing saves the strokes of the frame you're on as a .krreplay file, with your name on it (Settings › your name for drawing together). Hidden layers are never included, and nothing can be shared while drawing together, since those strokes aren't only yours.",
+]
+how = [
+  "To share: Help › Replays… › Share this frame…, and choose where to save it.",
+  "To watch: Help › Replays… › Open a replay… and pick a .krreplay file.",
+  "Drag the bar under the picture, or use ◀ Stroke and Stroke ▶; Play runs it.",
+  "Click Layer to show one layer at a time.",
+  "Click Draw along, make a layer of your own, and draw each blue stroke.",
+]
+uses = [
+  "Learning how a painting was built, stroke by stroke.",
+  "Teachers sharing a demo students can follow and try.",
+]
+notes = [
+  "A stroke made with a brush you don't have is skipped in the picture, but still listed.",
+  "Only strokes are replayed: fills and filters aren't recorded as strokes.",
+]
+tips = [
+  "Show the line art layer alone and draw along with it before trying the colour.",
+]
+way = [
+  "Help",
+  "Replays…",
+]
+practice = "Open Replays from the Help menu."
+related = [
+  "file.film",
+]
+keywords = [
+  "replay",
+  "timelapse",
+  "learn",
+  "draw along",
+  "stroke by stroke",
+  "share",
+]

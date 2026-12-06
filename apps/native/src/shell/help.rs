@@ -396,6 +396,7 @@ pub const WINDOWS: &[&str] = &[
     "Adjustments",
     "Lip-sync",
     "Bones",
+    "Replay",
     "Redraw at a higher resolution",
     "Drawing library",
     "Line weight",

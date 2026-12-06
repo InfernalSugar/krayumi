@@ -211,7 +211,7 @@ pub fn open(e: &mut Engine, s: &mut State) {
 
 /// The strokes of the frame showing: the file's log (by its ids, made the painter's) and
 /// those painted here.
-fn frame_strokes(e: &mut Engine, s: &State) -> Vec<Logged> {
+pub(crate) fn frame_strokes(e: &mut Engine, s: &State) -> Vec<Logged> {
     let painter_of: std::collections::HashMap<u32, u32> = e
         .files
         .doc
