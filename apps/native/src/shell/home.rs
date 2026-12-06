@@ -188,13 +188,18 @@ const PAD: f32 = 28.0;
 /// a template's tile, a recent project's tile
 const TILE_H: f32 = 148.0;
 
-/// New's tiles a row, and how wide each is, in `inner` (all eight in a row when they fit,
-/// else four, two, one: rows of the same count).
+/// New's tiles: the templates, Custom, Draw together and Sketchbook.
+fn new_count() -> usize {
+    TEMPLATES.len() + 3
+}
+
+/// New's tiles a row, and how wide each is, in `inner` (all in a row when they fit, else
+/// half a row, three, two, one).
 fn new_grid(inner: f32) -> (usize, f32) {
-    let n = TEMPLATES.len() + 2;
-    for cols in [n, n / 2, 2, 1] {
+    let n = new_count();
+    for cols in [n, n.div_ceil(2), 3, 2, 1] {
         let w = (inner - (cols - 1) as f32 * 12.0) / cols as f32;
-        if w >= 120.0 || cols == 1 {
+        if w >= 128.0 || cols == 1 {
             return (cols, w);
         }
     }
@@ -326,7 +331,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     } else {
         0.0
     };
-    let tiles_new = TEMPLATES.len() + 2;
+    let tiles_new = new_count();
     let (new_cols, _) = new_grid(w - 2.0 * PAD);
     let new_h =
         PAD * 2.0 + 36.0 + 16.0 + tiles_new.div_ceil(new_cols) as f32 * (TILE_H + 12.0) - 12.0;

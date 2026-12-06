@@ -1,6 +1,6 @@
-//! The update's pop-up and corner card, as the current app's (`UpdatePrompt.svelte`): a new
-//! version offered is a pop-up in the middle of the window (Update, Later, Skip this version,
-//! What's new); its download, then Restart, are a card in the corner.
+//! The update's window, in the middle of the screen over everything: a new version offered,
+//! with its notes (What's new) in full (Update now, Later, Skip this version); its download,
+//! with a progress bar (Keep working puts it away until it's ready); then Restart.
 //! What the buttons ask is in [`UpdateUi::asks`]; the window's loop carries it out.
 
 use krayumi_gpu::Quad;
@@ -47,10 +47,57 @@ pub struct UpdateUi {
     pub hits: Vec<(String, Rect)>,
 }
 
-const W: f32 = 360.0;
-const PAD: f32 = 18.0;
+/// The window's largest size, and its padding.
+const W_MAX: f32 = 820.0;
+const H_MAX: f32 = 660.0;
+const PAD: f32 = 28.0;
 
-/// The card, at the window's bottom right corner, over everything.
+/// A release's notes as the window shows them: `## ` starts a heading, `- ` (or `• `) a
+/// bullet, a blank line a gap, anything else a paragraph. Its height (laid out in `w`).
+fn notes(f: &mut Frame, x: f32, y0: f32, w: f32, text: &str) -> f32 {
+    let t = f.theme();
+    let mut y = y0;
+    for line in text.lines() {
+        let l = line.trim_end();
+        if l.trim().is_empty() {
+            y += 8.0;
+        } else if let Some(h) = l.strip_prefix("## ").or_else(|| l.strip_prefix("# ")) {
+            y += 6.0;
+            let lay = f.lay_out(
+                h.trim(),
+                &krayumi_ui::text::Style::display(17.0, t.ink).weight(800),
+                Some(w),
+            );
+            f.put_text(&lay, x, y);
+            y += lay.height + 8.0;
+        } else if let Some(b) = l
+            .trim_start()
+            .strip_prefix("- ")
+            .or_else(|| l.trim_start().strip_prefix("• "))
+        {
+            f.put(Quad::rect(x + 6.0, y + 8.0, 6.0, 6.0, t.coral).radius(3.0));
+            let lay = f.lay_out(
+                b.trim(),
+                &krayumi_ui::text::Style::body(14.0, t.ink).weight(500),
+                Some(w - 24.0),
+            );
+            f.put_text(&lay, x + 24.0, y);
+            y += lay.height + 6.0;
+        } else {
+            let lay = f.lay_out(
+                l.trim(),
+                &krayumi_ui::text::Style::body(14.0, t.ink).weight(500),
+                Some(w),
+            );
+            f.put_text(&lay, x, y);
+            y += lay.height + 6.0;
+        }
+    }
+    y - y0
+}
+
+/// The update's window, in the middle of `win` over everything (the app dimmed behind it):
+/// a new version offered (its notes in full), its download, then Restart.
 pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
     #[cfg(test)]
     s.update.hits.clear();
@@ -64,115 +111,167 @@ pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
         Stage::Offered(o) => (
             format!("Krayumi {} is out", o.version),
             if u.can_install && o.package.is_some() {
-                "Update now, or later: your work is saved first.".to_string()
+                format!(
+                    "You have {}. Update now, or later: your work is saved first.",
+                    crate::update::VERSION
+                )
             } else {
-                "Download it from the releases page.".to_string()
+                format!(
+                    "You have {}. Download the new version from the releases page.",
+                    crate::update::VERSION
+                )
             },
         ),
         Stage::Downloading { offer, got, total } => (
-            format!("Downloading {}…", offer.version),
+            format!("Downloading Krayumi {}…", offer.version),
             progress_text(*got, *total),
         ),
         Stage::Ready(o) => (
             format!("Krayumi {} is ready", o.version),
-            "Restart to use it.".to_string(),
+            "Restart to use it: your work is saved first.".to_string(),
         ),
         Stage::Failed { message, .. } => ("The update didn't work".to_string(), message.clone()),
     };
-    let notes = match &u.now {
-        Stage::Offered(o) | Stage::Ready(o) if u.notes && !o.notes.is_empty() => {
-            Some(o.notes.clone())
-        }
+    let release_notes = match &u.now {
+        Stage::Offered(o) | Stage::Ready(o) => o.notes.clone(),
+        Stage::Downloading { offer, .. } => offer.notes.clone(),
+        _ => String::new(),
+    };
+    let progress = match &u.now {
+        Stage::Downloading {
+            got,
+            total: Some(t),
+            ..
+        } if *t > 0 => Some((*got as f32 / *t as f32).clamp(0.0, 1.0)),
+        Stage::Downloading { .. } => Some(0.0),
         _ => None,
     };
-    let inner = W - 2.0 * PAD;
-    let mut h = PAD + 24.0 + 6.0 + kit::text_height(f, &line, 13.0, 500, inner) + 14.0 + 40.0 + PAD;
-    if let Some(n) = &notes {
-        h += kit::text_height(f, n, 13.0, 500, inner) + 10.0;
-    }
-    // a new version offered: a pop-up in the middle, the app dimmed behind it until it's
-    // answered (Update, Later, Skip); its download and Restart: the corner card
-    let popup = matches!(s.update.now, Stage::Offered(_));
-    let r = if popup {
-        Rect::new(win.x + (win.w - W) / 2.0, win.y + (win.h - h) / 2.0, W, h)
+    let w = W_MAX.min(win.w - 48.0).max(320.0);
+    let h = if release_notes.is_empty() {
+        280.0f32.min(win.h - 48.0)
     } else {
-        Rect::new(win.right() - W - 20.0, win.bottom() - h - 20.0, W, h)
+        H_MAX.min(win.h - 48.0).max(300.0)
     };
-    if popup {
-        let _ = f.interact(krayumi_ui::ui::id("update/backdrop"), win);
-        // (no stroke starts on the canvas under it)
-        s.canvas_ui.push(win);
-        f.put(Quad::rect(win.x, win.y, win.w, win.h, alpha(t.ink, 0.35)));
-    }
-    // (the card takes the pointer: a click on it is the card's, not the canvas's)
+    let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
+    // the app dimmed behind it; nothing under it takes a press
+    let _ = f.interact(krayumi_ui::ui::id("update/backdrop"), win);
+    s.canvas_ui.push(win);
+    f.put(Quad::rect(win.x, win.y, win.w, win.h, alpha(t.ink, 0.40)));
     let _ = f.interact(krayumi_ui::ui::id("update/card"), r);
     f.put(
-        Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
-            .radius(22.0)
-            .shadow(18.0),
+        Quad::rect(r.x + 2.0, r.y + 10.0, r.w, r.h, alpha(t.ink, 0.18))
+            .radius(28.0)
+            .shadow(24.0),
     );
     f.put(
         Quad::rect(r.x, r.y, r.w, r.h, t.card)
-            .radius(22.0)
+            .radius(28.0)
             .border(1.0, t.line),
     );
-    let (x, mut y) = (r.x + PAD, r.y + PAD);
-    kit::put_line(f, &title, x, y, 16.0, t.ink, 800, Some(inner));
-    y += 30.0;
+    let inner = r.inset(PAD);
+    let (x, mut y) = (inner.x, inner.y);
+    let tl = f.lay_out(
+        &title,
+        &krayumi_ui::text::Style::display(26.0, t.ink).weight(800),
+        Some(inner.w),
+    );
+    f.put_text(&tl, x, y);
+    y += tl.height + 8.0;
     let l = f.lay_out(
         &line,
-        &krayumi_ui::text::Style::body(13.0, kit::subtle()).weight(500),
-        Some(inner),
+        &krayumi_ui::text::Style::body(14.0, kit::subtle()).weight(500),
+        Some(inner.w),
     );
     f.put_text(&l, x, y);
-    y += l.height + 10.0;
-    if let Some(n) = &notes {
-        let l = f.lay_out(
-            n,
-            &krayumi_ui::text::Style::body(13.0, t.ink).weight(500),
-            Some(inner),
-        );
-        f.put_text(&l, x, y);
-        y += l.height + 10.0;
+    y += l.height + 14.0;
+    if let Some(k) = progress {
+        f.put(Quad::rect(x, y, inner.w, 10.0, alpha(t.ink, 0.10)).radius(5.0));
+        f.put(Quad::rect(x, y, (inner.w * k).max(10.0), 10.0, t.coral).radius(5.0));
+        y += 26.0;
     }
-    y += 4.0;
-    // the buttons, left to right
-    let buttons: Vec<(&str, &str, Kind, UpdateAsk)> = match &s.update.now {
+    // the buttons, along the bottom
+    let bar_h = 44.0;
+    let by = inner.bottom() - bar_h;
+    // What's new, in full, scrolling in what's between
+    if !release_notes.is_empty() {
+        let head = f.lay_out(
+            "What's new",
+            &krayumi_ui::text::Style::body(13.0, kit::subtle()).weight(700),
+            None,
+        );
+        f.put_text(&head, x, y);
+        y += head.height + 8.0;
+        let area = Rect::new(x, y + 4.0, inner.w, (by - 30.0 - y).max(40.0));
+        f.put(
+            Quad::rect(
+                area.x - 12.0,
+                area.y - 8.0,
+                area.w + 24.0,
+                area.h + 16.0,
+                kit::well(),
+            )
+            .radius(16.0),
+        );
+        let key = "update/notes/height";
+        let content = f.value(key, area.h).max(area.h);
+        let mut measured = content;
+        f.column_in(area, 0.0, |f| {
+            f.scroll_area("update/notes", area.h, content, |f| {
+                let top = f.alloc(0.0, 0.0).y;
+                let hgt = notes(f, area.x, top, area.w - 14.0, &release_notes);
+                let _ = f.alloc(0.0, hgt);
+                measured = hgt + 8.0;
+            });
+        });
+        f.set_value(key, measured);
+    }
+    let buttons: Vec<(&str, &str, Kind, Option<UpdateAsk>)> = match &s.update.now {
         Stage::Offered(o) => {
             let mut b = Vec::new();
             if s.update.can_install && o.package.is_some() {
                 b.push((
                     "update/install",
-                    "Update",
+                    "Update now",
                     Kind::Primary,
-                    UpdateAsk::Install,
+                    Some(UpdateAsk::Install),
                 ));
             } else {
                 b.push((
                     "update/download",
                     "Download",
                     Kind::Primary,
-                    UpdateAsk::Download,
+                    Some(UpdateAsk::Download),
                 ));
             }
-            b.push(("update/later", "Later", Kind::Secondary, UpdateAsk::Later));
+            b.push((
+                "update/later",
+                "Later",
+                Kind::Secondary,
+                Some(UpdateAsk::Later),
+            ));
             b.push((
                 "update/skip",
                 "Skip this version",
                 Kind::Ghost,
-                UpdateAsk::Skip,
+                Some(UpdateAsk::Skip),
             ));
             b
         }
-        Stage::Downloading { .. } => Vec::new(),
+        // (the download goes on behind: the window comes back when it's ready)
+        Stage::Downloading { .. } => vec![("update/hide", "Keep working", Kind::Secondary, None)],
         Stage::Ready(_) => vec![
             (
                 "update/restart",
                 "Restart now",
                 Kind::Primary,
-                UpdateAsk::Restart,
+                Some(UpdateAsk::Restart),
             ),
-            ("update/later", "Later", Kind::Secondary, UpdateAsk::Later),
+            (
+                "update/later",
+                "Later",
+                Kind::Secondary,
+                Some(UpdateAsk::Later),
+            ),
         ],
         Stage::Failed { offer, .. } => {
             let mut b = Vec::new();
@@ -181,35 +280,32 @@ pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
                     "update/retry",
                     "Try again",
                     Kind::Primary,
-                    UpdateAsk::Install,
+                    Some(UpdateAsk::Install),
                 ));
             }
-            b.push(("update/later", "Close", Kind::Secondary, UpdateAsk::Later));
+            b.push((
+                "update/later",
+                "Close",
+                Kind::Secondary,
+                Some(UpdateAsk::Later),
+            ));
             b
         }
         Stage::None => Vec::new(),
     };
     let mut bx = x;
     for (name, text, kind, ask) in buttons {
-        let w = kit::pill_width(f, text);
-        let b = Rect::new(bx, y, w, 40.0);
+        let bw = kit::pill_width(f, text).max(110.0);
+        let b = Rect::new(bx, by, bw, bar_h);
         #[cfg(test)]
         s.update.hits.push((name.to_string(), b));
         if kit::pill(f, name, b, text, kind, !s.update.restarting) {
-            s.update.asks.push(ask);
+            match ask {
+                Some(a) => s.update.asks.push(a),
+                None => s.update.hidden = true,
+            }
         }
-        bx += w + 8.0;
-    }
-    // What's new (a release's notes)
-    if let Stage::Offered(o) | Stage::Ready(o) = &s.update.now
-        && !o.notes.is_empty()
-    {
-        let text = if s.update.notes { "Hide" } else { "What's new" };
-        let w = kit::pill_width(f, text);
-        let b = Rect::new(r.right() - PAD - w, r.y + PAD - 8.0, w, 34.0);
-        if kit::pill(f, "update/notes", b, text, Kind::Ghost, true) {
-            s.update.notes = !s.update.notes;
-        }
+        bx += bw + 10.0;
     }
 }
 

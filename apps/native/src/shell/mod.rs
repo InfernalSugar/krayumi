@@ -456,13 +456,13 @@ pub fn screen_state(name: &str) -> Option<State> {
                 ..Default::default()
             });
         }
-        // the update's corner card, a new version offered
+        // the update's window, a new version offered (this release's own notes)
         "update" => {
             s.update.can_install = true;
             s.update.notes = true;
             s.update.now = crate::update::Stage::Offered(crate::update::Offer {
-                version: "0.9.0-beta.2".into(),
-                notes: "Faster heavy brushes. The timeline's frame tools.".into(),
+                version: "0.1.0-beta.6".into(),
+                notes: include_str!("../../../../docs/releases/native-0.1.0-beta.6.md").into(),
                 package: Some(crate::update::Package {
                     signature: String::new(),
                     url: String::new(),
