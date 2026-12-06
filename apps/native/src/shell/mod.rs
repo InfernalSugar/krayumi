@@ -12,6 +12,7 @@ pub mod adjust_ui;
 pub mod align_ui;
 pub mod artboards_ui;
 pub mod beats_ui;
+pub mod bones_ui;
 pub mod branches_ui;
 pub mod brushes_ui;
 pub mod bug_ui;
@@ -288,6 +289,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     check_ui::build(f, r.canvas, s);
     coach_ui::build(f, r.canvas, s);
     library_ui::build(f, r.canvas, s);
+    bones_ui::build(f, r.canvas, s);
     line_weight_ui::build(f, r.canvas, s);
     sketch_ui::build(f, canvas, s);
     colorize_ui::build(f, r.canvas, s);

@@ -3260,3 +3260,72 @@ fn the_drawing_library_is_saved_with_drawings_no_frame_shows() {
     let got = e2.painter.drawing_rgba(fist);
     assert!(got == px, "the spare drawing, kept");
 }
+
+#[test]
+fn a_rig_is_saved_with_its_rest_drawing() {
+    let d = dir("rig");
+    let path = d.join("chase.ppstudio");
+    web_project(&path);
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path));
+    let li = s.sheet.tracks.iter().position(|t| t.kind == 'C').unwrap();
+    let layer = s.sheet.tracks[li].layer;
+    let other = s
+        .sheet
+        .tracks
+        .iter()
+        .find(|t| t.layer != layer)
+        .unwrap()
+        .layer;
+    // a rest drawing no frame shows
+    let rest = e.painter.new_drawing();
+    let (w, h) = (e.painter.width(), e.painter.height());
+    e.painter.put_drawing(rest, &picture(w, h, 3));
+    let px = e.painter.drawing_rgba(rest);
+    use crate::shell::engine::bones::{Bone, PoseKey, Rig};
+    let rig = Rig {
+        bones: vec![
+            Bone {
+                head: (10.0, 10.0),
+                tail: (50.0, 10.0),
+                parent: None,
+            },
+            Bone {
+                head: (50.0, 10.0),
+                tail: (90.0, 10.0),
+                parent: Some(0),
+            },
+        ],
+        rest,
+        keys: vec![
+            PoseKey {
+                frame: 0,
+                turns: vec![0.0, 0.0],
+                ease: "inout".into(),
+            },
+            PoseKey {
+                frame: 11,
+                turns: vec![0.1, 1.2],
+                ease: "linear".into(),
+            },
+        ],
+        step: 2,
+        pins: [(other, 1usize)].into(),
+    };
+    s.rigs.insert(layer, rig.clone());
+    let out = d.join("again.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    let (l2, r2) = s2.rigs.iter().next().expect("the rig");
+    assert_eq!(r2.bones, rig.bones);
+    assert_eq!(r2.keys, rig.keys);
+    assert_eq!(r2.step, 2);
+    assert_eq!(r2.pins.len(), 1);
+    assert!(s2.sheet.tracks.iter().any(|t| t.layer == *l2));
+    crate::shell::engine::frames::load_drawings(&mut e2, &[r2.rest]);
+    assert!(
+        e2.painter.drawing_rgba(r2.rest) == px,
+        "the rest drawing, kept"
+    );
+}

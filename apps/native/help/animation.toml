@@ -727,3 +727,57 @@ keywords = [
   "hands",
   "pack",
 ]
+
+[[feature]]
+id = "anim.bones"
+title = "Bones"
+area = "animation"
+summary = "Draw bones over a drawing, pose them on a few frames, and Krayumi bends the drawing into every frame in between."
+where = [
+  "timeline:Bones…",
+  "window:Bones",
+]
+about = [
+  "Redrawing an arm for every small move takes time. With bones you draw a simple skeleton over the drawing (shoulder to elbow, elbow to wrist), pose it on a few frames, and Krayumi bends the drawing to follow: the parts near a bone move with it, and joints bend smoothly.",
+  "A bone drawn from the end of another joins it, and turns with it, like a forearm with the upper arm. Posing sets a key on the frame you're on; between keys the pose eases in and out.",
+  "Make the frames draws every frame from the first key to the last (on ones, twos or threes) as real drawings on the layer, so they play and export exactly the same, and you can still touch any of them up by hand.",
+  "For cut-out animation, pin other layers to a bone: a head, a hand or a forearm drawn on its own layer turns at the joint with that bone. Swap their drawings from the drawing library to change a hand's pose or a mouth.",
+]
+how = [
+  "On a cel layer, draw the part to bend (an arm, a tail).",
+  "Right-click the layer's name on the timeline › Bones….",
+  "Drag along the drawing to draw the first bone; start the next one at its end.",
+  "Switch to Pose. Go to the first frame and drag a bone's end a little (a key), then go to a later frame and pose it again.",
+  "Pick on ones, twos or threes, pin any other layers to their bones, and click Make the frames.",
+]
+uses = [
+  "Small moves without redrawing: a waving arm, a swaying tail, a nodding head.",
+  "Cut-out characters with parts on their own layers.",
+]
+notes = [
+  "While the Bones card is open the canvas draws and poses bones, not paint; close it to paint again.",
+  "Making the frames again replaces the frames it made before on that layer, from the first key to the last.",
+]
+tips = [
+  "Keep bones inside the shape and end them at the joints: weights follow the nearest bone.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a layer's name",
+  "Bones…",
+]
+practice = "Open Bones on a cel layer with a drawing."
+related = [
+  "anim.motion",
+  "anim.library",
+]
+keywords = [
+  "bones",
+  "rig",
+  "skeleton",
+  "deform",
+  "cut-out",
+  "puppet",
+  "pose",
+]

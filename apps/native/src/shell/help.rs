@@ -270,6 +270,7 @@ pub const TIMELINE_ITEMS: &[&str] = &[
     "Static: one drawing all cut long",
     "Lock layer",
     "Animation coach…",
+    "Bones…",
 ];
 
 /// The panel's menus' items (a layer's, a group's, a colour's, the palette's, a note's, a
@@ -394,6 +395,7 @@ pub const WINDOWS: &[&str] = &[
     "Motion keys",
     "Adjustments",
     "Lip-sync",
+    "Bones",
     "Redraw at a higher resolution",
     "Drawing library",
     "Line weight",

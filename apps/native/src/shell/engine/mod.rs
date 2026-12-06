@@ -16,6 +16,7 @@ pub mod adjust;
 pub mod align;
 pub mod artboards;
 pub mod beats;
+pub mod bones;
 pub mod branches;
 #[cfg(test)]
 mod branches_tests;
@@ -836,6 +837,11 @@ impl Engine {
             && (n == library::OPEN || n.starts_with("Library: "))
         {
             return library::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
+            && (n == bones::OPEN || n.starts_with("Bones: "))
+        {
+            return bones::apply(self, s, n);
         }
         if let Action::Other(n) = a
             && n.starts_with("Check: ")

@@ -396,6 +396,10 @@ pub struct State {
     pub library: Vec<crate::shell::engine::library::LibSet>,
     /// the Drawing library window
     pub library_ui: crate::shell::engine::library::LibraryUi,
+    /// bones: each rigged layer's rig (kept in the timeline, as the mouth charts are)
+    pub rigs: std::collections::BTreeMap<u32, crate::shell::engine::bones::Rig>,
+    /// the Bones card
+    pub bones_ui: crate::shell::engine::bones::BonesUi,
     /// frames coming in (an image sequence, a video's): how many so far
     pub frames_in: Option<usize>,
     /// the Film dialog, while it's open
@@ -698,6 +702,8 @@ impl State {
             mouths: Default::default(),
             library: Vec::new(),
             library_ui: Default::default(),
+            rigs: Default::default(),
+            bones_ui: Default::default(),
             lipsync: None,
             redraw: None,
             line_weight: None,
