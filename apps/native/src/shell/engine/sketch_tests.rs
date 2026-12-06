@@ -600,3 +600,54 @@ fn a_sketchbooks_branches_are_saved_in_its_file_and_open_again() {
         "still the same file"
     );
 }
+
+#[test]
+fn a_damaged_branch_doesnt_stop_the_sketchbook_saving() {
+    let d = crate::paths::test_root().join("sketch-branches-damaged");
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let one = d.join("one.krsketch");
+    let (mut e, mut s) = sketchbook();
+    name_layer(&mut e, "Ink");
+    stroke(&mut e, &mut s, (40.0, 40.0), (360.0, 50.0));
+    assert!(act_ok(&mut e, &mut s, "Branches: new Alt"));
+    stroke(&mut e, &mut s, (200.0, 20.0), (200.0, 60.0));
+    // (Main's parked file lost)
+    let (_, p) = e.branches.parked[0].clone();
+    std::fs::write(&p, b"not a zip").unwrap();
+    files::start_save(&mut e, &mut s, &one, None);
+    assert!(!s.project.unsaved, "{}", s.project.note);
+    let mut s2 = State::demo();
+    s2.sheet.demo = false;
+    let mut e2 = Engine::new(1920, 1080);
+    e2.tick(&mut s2, Instant::now());
+    assert!(
+        files::open_path(&mut e2, &mut s2, &one),
+        "{}",
+        s2.project.note
+    );
+    e2.tick(&mut s2, Instant::now());
+    assert_eq!(s2.branches.current, "Alt");
+    assert!(s2.branches.others.is_empty(), "the damaged one left out");
+}
+
+#[test]
+fn branch_ids_from_a_file_are_made_safe() {
+    use super::branches::{Index, Info, sanitize};
+    let info = |id: &str| Info {
+        id: id.into(),
+        name: id.into(),
+        made: 0,
+        base: Default::default(),
+    };
+    let mut ix = Index {
+        current: info("../../evil"),
+        others: vec![info("b1"), info("b1"), info("../x"), info("b2")],
+    };
+    let dropped = sanitize(&mut ix);
+    assert!(ppstudio::branch_id_ok(&ix.current.id));
+    let ids: Vec<&str> = ix.others.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ix.current.id, "b3");
+    assert_eq!(ids, ["b1", "b2"]);
+    assert_eq!(dropped, 2);
+}

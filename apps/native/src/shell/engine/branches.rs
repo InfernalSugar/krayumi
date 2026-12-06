@@ -69,6 +69,27 @@ pub fn restore(e: &mut Engine, current: Info, parked: Vec<(Info, PathBuf)>) {
     e.branches.parked = parked;
 }
 
+/// A branch index read from a file, made safe to use: the current branch's id a good one,
+/// the others' ids good, each once and not the current's, and no more than a project keeps.
+/// Gives how many it dropped.
+pub fn sanitize(index: &mut Index) -> usize {
+    if !ppstudio::branch_id_ok(&index.current.id) {
+        let mut n = 1;
+        while index.others.iter().any(|i| i.id == format!("b{n}")) {
+            n += 1;
+        }
+        index.current.id = format!("b{n}");
+    }
+    let before = index.others.len();
+    let mut seen = std::collections::HashSet::new();
+    seen.insert(index.current.id.clone());
+    index
+        .others
+        .retain(|i| ppstudio::branch_id_ok(&i.id) && seen.insert(i.id.clone()));
+    index.others.truncate(BRANCHES_MAX - 1);
+    before - index.others.len()
+}
+
 /// The file kind a branch is kept as: a sketchbook's own, or a project file.
 fn ext(e: &Engine) -> &'static str {
     if e.sketch.is_some() {
@@ -339,17 +360,17 @@ pub fn opened(e: &mut Engine, s: &mut State) {
     let Some(src) = e.files.doc.source.as_mut() else {
         return;
     };
-    let Some(index) = src
+    let Some(mut index) = src
         .branch_index()
         .and_then(|b| serde_json::from_slice::<Index>(&b).ok())
     else {
         return;
     };
+    let mut lost = sanitize(&mut index);
     let have = src.branch_ids();
     let d = e.branches.folder.clone();
     let _ = std::fs::create_dir_all(&d);
     let mut parked = Vec::new();
-    let mut lost = 0;
     for info in index.others {
         if !have.contains(&info.id) || !ppstudio::branch_id_ok(&info.id) {
             lost += 1;
@@ -921,6 +942,7 @@ fn take_sketch_layers(e: &mut Engine, s: &mut State, id: &str, names: &[String])
     let before = e.painter.history_steps().0.len();
     let mut n = 0;
     for (full, plain, tiles) in got {
+        let made = layer_named(e, &full).is_none();
         let lid = match layer_named(e, &full) {
             Some(lid) => lid,
             None => {
@@ -939,7 +961,8 @@ fn take_sketch_layers(e: &mut Engine, s: &mut State, id: &str, names: &[String])
                 lid
             }
         };
-        if e.painter.replace_layer_tiles(lid, tiles) {
+        // (a new layer is taken, even an empty one)
+        if e.painter.replace_layer_tiles(lid, tiles) || made {
             n += 1;
         }
     }
