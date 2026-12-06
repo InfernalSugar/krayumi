@@ -802,3 +802,69 @@ fn the_edit_shape_bars_straight_makes_a_curve_a_line_and_curved_brings_it_back()
         "the curve again"
     );
 }
+
+/// A circle drawn and held: the bar's Ellipse makes it an ellipse (it did nothing: a circle
+/// is an ellipse with both radii equal), and Circle then Ellipse brings the ellipse back.
+#[test]
+fn the_edit_shape_bars_ellipse_works_on_a_circle() {
+    // (on a painting layer, and on a line layer)
+    for lines in [false, true] {
+        ellipse_on_a_circle(lines);
+    }
+}
+
+fn ellipse_on_a_circle(lines: bool) {
+    use crate::shell::engine::quickshape::EditShape;
+    let (mut e, mut s) = if lines {
+        let (e, s, _) = line_layer();
+        (e, s)
+    } else {
+        sheet()
+    };
+    s.settings.quick_shape = true;
+    // (as the app has it: strokes editable, so the bar shows on a painting layer too)
+    s.settings.editable_strokes = 200;
+    let ring: Vec<(f32, f32)> = (0..=72)
+        .map(|i| {
+            let t = std::f32::consts::TAU * i as f32 / 72.0;
+            (300.0 + 100.0 * t.cos(), 260.0 + 100.0 * t.sin())
+        })
+        .collect();
+    at(&mut e, &mut s, Phase::Down, ring[0], 0);
+    for (i, p) in ring.iter().enumerate().skip(1) {
+        at(&mut e, &mut s, Phase::Move, *p, i as u32 * 8);
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    at(&mut e, &mut s, Phase::Up, ring[72], 700);
+    e.tick(&mut s, Instant::now());
+    let picked = |s: &State| {
+        quickshape::bar_choices(
+            s.tooling.shape_now.as_ref().expect("a snapped shape"),
+            s.tooling.shape_kept.as_ref(),
+        )
+        .into_iter()
+        .find(|c| c.2)
+        .map(|c| c.0)
+    };
+    assert_eq!(picked(&s), Some("Circle"), "{:?}", s.tooling.shape_now);
+    e.apply(&mut s, &crate::state::Action::Other("Shape: free".into()));
+    let Some(EditShape::Ellipse { a, b, circle, .. }) = s.tooling.shape_now.clone() else {
+        panic!("an ellipse: {:?}", s.tooling.shape_now)
+    };
+    assert!(!circle && (a - b).abs() > 10.0, "an ellipse: {a} {b}");
+    assert_eq!(picked(&s), Some("Ellipse"));
+    // Circle, then Ellipse: the same ellipse back
+    e.apply(
+        &mut s,
+        &crate::state::Action::Other("Shape: perfect".into()),
+    );
+    assert_eq!(picked(&s), Some("Circle"));
+    e.apply(&mut s, &crate::state::Action::Other("Shape: free".into()));
+    let Some(EditShape::Ellipse { a: a2, b: b2, .. }) = s.tooling.shape_now.clone() else {
+        panic!()
+    };
+    assert!(((a2 / b2) - (a / b)).abs() < 1e-3, "{a2}/{b2} vs {a}/{b}");
+}

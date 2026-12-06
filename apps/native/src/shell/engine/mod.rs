@@ -1383,6 +1383,22 @@ impl Engine {
                 }
                 k
             }
+            // an ellipse made a circle: the ellipse it was kept, to go back to
+            "perfect" if matches!(ed.shape, quickshape::EditShape::Ellipse { .. }) => {
+                let Some(n) = quickshape::bar_apply(&ed.shape, what) else {
+                    return false;
+                };
+                ed.kept = Some(ed.shape.clone());
+                n
+            }
+            // and back: an ellipse again (one drawn as a circle: stretched)
+            "free" if matches!(ed.shape, quickshape::EditShape::Ellipse { .. }) => {
+                let Some(n) = quickshape::loosen(&ed.shape, ed.kept.as_ref()) else {
+                    return false;
+                };
+                ed.kept = None;
+                n
+            }
             _ => match quickshape::bar_apply(&ed.shape, what) {
                 Some(n) => n,
                 None => return false,

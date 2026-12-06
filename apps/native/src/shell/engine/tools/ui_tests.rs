@@ -369,6 +369,18 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
         sh.ui.rect_of("canvas/guides/copies").is_some(),
         "the Copies slider shows"
     );
+    // every assistant's + button inside the card (as wide as the Copies slider at most)
+    let full = sh.ui.rect_of("canvas/guides/copies").unwrap();
+    for k in 0..crate::shell::engine::tools::assistants::KINDS.len() {
+        let b = sh
+            .ui
+            .rect_of(&format!("canvas/guides/add-{k}"))
+            .unwrap_or_else(|| panic!("+ button {k} shows"));
+        assert!(
+            b.x >= full.x - 0.5 && b.right() <= full.right() + 0.5,
+            "+ button {k} inside the card: {b:?} in {full:?}"
+        );
+    }
     sh.key("Escape", None, false, false);
     sh.canvas_menu(outside);
     sh.sub_choice(outside, &canvas_items, "Symmetry", 0);

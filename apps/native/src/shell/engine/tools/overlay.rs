@@ -1938,51 +1938,37 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 (size.0 as f32, size.1 as f32)
             };
             let mut add: Option<usize> = None;
-            f.row(34.0, |f| {
+            if tl.guides.assistants.len() < super::assistants::MAX {
+                // (as many to a row as fit the card: the names are of different lengths)
+                let gap = f.theme().gap;
+                let mut rows: Vec<Vec<usize>> = Vec::new();
+                let mut used = f32::INFINITY;
                 for (k, (_, name)) in super::assistants::KINDS.iter().enumerate() {
-                    if tl.guides.assistants.len() < super::assistants::MAX
-                        && f.button(
-                            &format!("canvas/guides/add-{k}"),
-                            &format!("+ {name}"),
-                            Kind::Secondary,
-                        )
-                        .clicked
-                    {
-                        add = Some(k);
+                    let bw = crate::shell::kit::pill_width(f, &format!("+ {name}"));
+                    if used + gap + bw > iw {
+                        rows.push(Vec::new());
+                        used = -gap;
                     }
-                    if k == 1 {
-                        break;
-                    }
+                    used += gap + bw;
+                    rows.last_mut().unwrap().push(k);
                 }
-            });
-            f.row(34.0, |f| {
-                for (k, (_, name)) in super::assistants::KINDS.iter().enumerate().skip(2).take(3) {
-                    if tl.guides.assistants.len() < super::assistants::MAX
-                        && f.button(
-                            &format!("canvas/guides/add-{k}"),
-                            &format!("+ {name}"),
-                            Kind::Secondary,
-                        )
-                        .clicked
-                    {
-                        add = Some(k);
-                    }
+                for row in rows {
+                    f.row(34.0, |f| {
+                        for k in row {
+                            let name = super::assistants::KINDS[k].1;
+                            if f.button(
+                                &format!("canvas/guides/add-{k}"),
+                                &format!("+ {name}"),
+                                Kind::Secondary,
+                            )
+                            .clicked
+                            {
+                                add = Some(k);
+                            }
+                        }
+                    });
                 }
-            });
-            f.row(34.0, |f| {
-                for (k, (_, name)) in super::assistants::KINDS.iter().enumerate().skip(5) {
-                    if tl.guides.assistants.len() < super::assistants::MAX
-                        && f.button(
-                            &format!("canvas/guides/add-{k}"),
-                            &format!("+ {name}"),
-                            Kind::Secondary,
-                        )
-                        .clicked
-                    {
-                        add = Some(k);
-                    }
-                }
-            });
+            }
             if let Some(k) = add {
                 let kind = super::assistants::KINDS[k].0;
                 tl.guides.assistants.push(super::assistants::new_assistant(

@@ -805,6 +805,47 @@ pub fn bar_apply(s: &EditShape, what: &str) -> Option<EditShape> {
     (out != *s).then_some(out)
 }
 
+/// "Ellipse" on a circle: an ellipse again, as wide as the circle is round. With `kept` (the
+/// ellipse it was before Circle) its proportions and turn come back about the circle's middle
+/// and size (a move or resize since kept); without, it's stretched a quarter one way and
+/// squeezed the other, so the change shows. None when it's an ellipse already.
+pub fn loosen(s: &EditShape, kept: Option<&EditShape>) -> Option<EditShape> {
+    let EditShape::Ellipse {
+        c,
+        a,
+        b,
+        theta,
+        pressure,
+        ..
+    } = *s
+    else {
+        return None;
+    };
+    // (an ellipse already: only its circle mark goes)
+    if (a - b).abs() > 0.01 * a.max(b) {
+        return bar_apply(s, "free");
+    }
+    let r = (a + b) / 2.0;
+    let (ratio, theta) = match kept {
+        Some(EditShape::Ellipse {
+            a: ka,
+            b: kb,
+            theta: kt,
+            ..
+        }) if *ka > 0.0 && *kb > 0.0 && (ka - kb).abs() > 0.01 * ka.max(*kb) => (ka / kb, *kt),
+        _ => (1.25f64 * 1.25, theta),
+    };
+    let k = ratio.sqrt();
+    Some(EditShape::Ellipse {
+        c,
+        a: r * k,
+        b: r / k,
+        theta,
+        circle: false,
+        pressure,
+    })
+}
+
 /// Its pressure.
 pub fn pressure(s: &EditShape) -> f32 {
     match s {
@@ -815,6 +856,64 @@ pub fn pressure(s: &EditShape) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ellipse_on_a_circle_makes_an_ellipse_again() {
+        let drawn = EditShape::Ellipse {
+            c: [100.0, 100.0],
+            a: 80.0,
+            b: 40.0,
+            theta: 0.3,
+            circle: false,
+            pressure: 0.5,
+        };
+        // Circle, then the circle moved; Ellipse: the drawn proportions and turn, where it is
+        let EditShape::Ellipse { a, b, .. } = perfect(&drawn) else {
+            panic!()
+        };
+        let moved = EditShape::Ellipse {
+            c: [300.0, 200.0],
+            a,
+            b,
+            theta: 0.3,
+            circle: true,
+            pressure: 0.5,
+        };
+        let Some(EditShape::Ellipse {
+            c,
+            a,
+            b,
+            theta,
+            circle,
+            ..
+        }) = loosen(&moved, Some(&drawn))
+        else {
+            panic!("an ellipse")
+        };
+        assert!(!circle);
+        assert_eq!(c, [300.0, 200.0]);
+        assert!((a / b - 2.0).abs() < 1e-9, "the drawn 2 : 1, {a} {b}");
+        assert!((theta - 0.3).abs() < 1e-9);
+        // a circle drawn as one (nothing kept): stretched, so the change shows
+        let round = EditShape::Ellipse {
+            c: [0.0, 0.0],
+            a: 50.0,
+            b: 50.0,
+            theta: 0.0,
+            circle: true,
+            pressure: 0.5,
+        };
+        let Some(EditShape::Ellipse { a, b, circle, .. }) = loosen(&round, None) else {
+            panic!("an ellipse")
+        };
+        assert!(!circle && a > 55.0 && b < 45.0, "{a} {b}");
+        // an ellipse already: unchanged
+        let mut free = drawn.clone();
+        if let EditShape::Ellipse { circle, .. } = &mut free {
+            *circle = false;
+        }
+        assert_eq!(loosen(&free, None), None);
+    }
 
     #[test]
     fn dragged_corners_keep_a_rectangle_a_rectangle_and_a_square_square() {
