@@ -392,6 +392,10 @@ pub struct State {
     pub table_tint: Option<u32>,
     /// each layer's mouth chart (by the painter's layer id): shape → drawing
     pub mouths: std::collections::BTreeMap<u32, crate::shell::engine::lipsync::Chart>,
+    /// the drawing library's sets (kept in the timeline, as the mouth charts are)
+    pub library: Vec<crate::shell::engine::library::LibSet>,
+    /// the Drawing library window
+    pub library_ui: crate::shell::engine::library::LibraryUi,
     /// frames coming in (an image sequence, a video's): how many so far
     pub frames_in: Option<usize>,
     /// the Film dialog, while it's open
@@ -692,6 +696,8 @@ impl State {
             bug: Default::default(),
             adjust: None,
             mouths: Default::default(),
+            library: Vec::new(),
+            library_ui: Default::default(),
             lipsync: None,
             redraw: None,
             line_weight: None,

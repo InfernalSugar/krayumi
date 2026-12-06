@@ -195,6 +195,9 @@ enum Asking {
     FramePng((f64, f64, f64, f64)),
     /// where the shape layers' SVG goes
     Svg,
+    /// where a drawing library set's pack goes; a pack to read in
+    LibExport(super::library::LibSet),
+    LibImport,
     /// a model sheet whose flat colours make a palette
     PalettePicture,
     Reference,
@@ -1119,6 +1122,34 @@ pub fn save_tile_preview(e: &Engine, path: &Path) -> Result<(), String> {
 
 /// The artboards card's Export each as PNG…
 pub const ARTBOARDS: &str = "Export each artboard as PNG…";
+
+/// The drawing library: where a set's pack goes.
+pub fn ask_library_export(e: &mut Engine, s: &State, set: super::library::LibSet) {
+    if e.files.dialog.is_some() || s.home.shown {
+        return;
+    }
+    let a = dialog::ask(Ask {
+        title: "Save the set as a library pack".into(),
+        save: true,
+        name: Some(format!("{}.krlib", set.name)),
+        filters: vec![("Krayumi library pack".into(), vec!["*.krlib".into()])],
+    });
+    e.files.dialog = Some((Asking::LibExport(set), a));
+}
+
+/// The drawing library: a pack to read in.
+pub fn ask_library_import(e: &mut Engine, s: &State) {
+    if e.files.dialog.is_some() || s.home.shown {
+        return;
+    }
+    let a = dialog::ask(Ask {
+        title: "Add a library pack".into(),
+        save: false,
+        name: None,
+        filters: vec![("Krayumi library pack".into(), vec!["*.krlib".into()])],
+    });
+    e.files.dialog = Some((Asking::LibImport, a));
+}
 
 /// Layers menu (a shape layer's) › Export shapes as SVG…
 pub const SVG: &str = "Export shapes as SVG…";
@@ -2323,6 +2354,25 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 e.files.importing = Some(listing::Pending::start(move || read_picture(&p, w, h)));
             }
             (Asking::Link, Some(p)) => super::link::place(e, p),
+            (Asking::LibExport(set), Some(p)) => {
+                s.project.note = match super::library::write_pack(e, &set, &p) {
+                    Ok(n) => format!(
+                        "Saved {n} drawing{} to {}",
+                        if n == 1 { "" } else { "s" },
+                        p.display()
+                    ),
+                    Err(err) => format!("Couldn’t save the pack: {err}"),
+                };
+            }
+            (Asking::LibImport, Some(p)) => {
+                s.project.note = match super::library::import_pack(e, s, &p) {
+                    Ok(n) => format!(
+                        "Added a set of {n} drawing{}",
+                        if n == 1 { "" } else { "s" }
+                    ),
+                    Err(err) => format!("Couldn’t read the pack: {err}"),
+                };
+            }
             (Asking::Svg, Some(p)) => {
                 s.project.note = match std::fs::write(&p, super::shapes::svg(e)) {
                     Ok(()) => format!("Saved {}", p.display()),

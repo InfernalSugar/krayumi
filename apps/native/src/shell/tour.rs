@@ -885,6 +885,13 @@ fn practice_timing() -> Vec<Step> {
             "Import a sound, then press the mouth icon on its row of the timeline.",
         ),
         task(
+            "Drawing library",
+            "Open the drawing library from a frame on the timeline.",
+            Wait::Did(&["act:Drawing library…"]),
+            "anim.library",
+            "Right-click a frame on the timeline › Drawing library….",
+        ),
+        task(
             "Animation coach",
             "Run the animation coach on a layer you animated.",
             Wait::Did(&["act:Animation coach…"]),

@@ -3210,3 +3210,53 @@ fn the_mixer_pad_is_kept_with_the_project_when_asked() {
     assert!(open_path(&mut e3, &mut s3, &out2));
     assert!(s3.mixer.is_empty() && s3.mixer.slots.is_empty());
 }
+
+#[test]
+fn the_drawing_library_is_saved_with_drawings_no_frame_shows() {
+    let d = dir("library");
+    let path = d.join("chase.ppstudio");
+    web_project(&path);
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path));
+    let li = s
+        .sheet
+        .tracks
+        .iter()
+        .position(|t| t.kind == 'C')
+        .expect("a cel layer");
+    let layer = s.sheet.tracks[li].layer;
+    let on_frame = s.sheet.tracks[li].cels[0].drawing;
+    // a drawing no frame shows, only the library
+    let spare = e.painter.new_drawing();
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let px = picture(w, h, 7);
+    e.painter.put_drawing(spare, &px);
+    // (as the painter keeps it: linear light, so see-through edges round)
+    let px = e.painter.drawing_rgba(spare);
+    s.library = vec![crate::shell::engine::library::LibSet {
+        name: "Hands".into(),
+        layer,
+        items: vec![("open".into(), on_frame), ("fist".into(), spare)],
+    }];
+    let out = d.join("again.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let back = Project::open(&out).unwrap();
+    let lib = &back.manifest.timeline.library;
+    assert_eq!(lib.len(), 1);
+    assert_eq!(lib[0].name, "Hands");
+    assert_eq!(
+        lib[0]
+            .items
+            .iter()
+            .map(|i| i.label.as_str())
+            .collect::<Vec<_>>(),
+        ["open", "fist"]
+    );
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    assert_eq!(s2.library.len(), 1);
+    let fist = s2.library[0].items[1].1;
+    crate::shell::engine::frames::load_drawings(&mut e2, &[fist]);
+    let got = e2.painter.drawing_rgba(fist);
+    assert!(got == px, "the spare drawing, kept");
+}

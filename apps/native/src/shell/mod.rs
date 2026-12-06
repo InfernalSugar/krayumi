@@ -41,6 +41,7 @@ pub mod home;
 pub mod hose_ui;
 pub mod kit;
 pub mod layout;
+pub mod library_ui;
 pub mod line_weight_ui;
 pub mod lipsync_ui;
 pub mod mannequin_ui;
@@ -286,6 +287,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     mannequin_ui::build(f, r.canvas, s);
     check_ui::build(f, r.canvas, s);
     coach_ui::build(f, r.canvas, s);
+    library_ui::build(f, r.canvas, s);
     line_weight_ui::build(f, r.canvas, s);
     sketch_ui::build(f, canvas, s);
     colorize_ui::build(f, r.canvas, s);
@@ -342,7 +344,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         }
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
         | "update" | "adjust" | "palettes" | "colour-flow" | "guides" | "text" | "film"
-        | "lipsync" | "beats" | "coach" | "redraw" | "line-weight" => {
+        | "lipsync" | "beats" | "coach" | "redraw" | "line-weight" | "library" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -451,6 +453,48 @@ pub fn screen_state(name: &str) -> Option<State> {
         }
         "beats" => {
             s.beats = Some(crate::shell::engine::beats::BeatsUi::demo());
+        }
+        "library" => {
+            s.workspace = crate::state::Workspace::Animate;
+            let li = s
+                .sheet
+                .tracks
+                .iter()
+                .position(|t| t.kind == 'C')
+                .unwrap_or(0);
+            let layer = s.sheet.tracks.get(li).map_or(0, |t| t.layer);
+            let ds: Vec<u32> = s
+                .sheet
+                .tracks
+                .iter()
+                .flat_map(|t| t.cels.iter().map(|c| c.drawing))
+                .filter(|d| *d != 0)
+                .collect();
+            s.library = vec![
+                crate::shell::engine::library::LibSet {
+                    name: "Hands".into(),
+                    layer,
+                    items: ds
+                        .iter()
+                        .take(4)
+                        .enumerate()
+                        .map(|(i, d)| ((i + 1).to_string(), *d))
+                        .collect(),
+                },
+                crate::shell::engine::library::LibSet {
+                    name: "Blink".into(),
+                    layer,
+                    items: ds
+                        .iter()
+                        .skip(4)
+                        .take(3)
+                        .enumerate()
+                        .map(|(i, d)| ((i + 1).to_string(), *d))
+                        .collect(),
+                },
+            ];
+            s.library_ui.open = true;
+            s.library_ui.set = Some(0);
         }
         "line-weight" => {
             s.workspace = crate::state::Workspace::Draw;

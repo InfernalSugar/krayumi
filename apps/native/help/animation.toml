@@ -671,3 +671,59 @@ keywords = [
   "timing",
   "principles of animation",
 ]
+
+[[feature]]
+id = "anim.library"
+title = "Drawing library"
+area = "animation"
+summary = "Draw a hand, a mouth or a blink once and reuse it everywhere: fix the original and every frame that uses it changes."
+where = [
+  "window:Drawing library",
+]
+about = [
+  "Animators reuse drawings all the time: the same hands, the same mouth shapes, the same eye blink in scene after scene. The drawing library keeps them in named sets with small pictures. Putting one on a frame doesn't copy it: the frame shows the drawing itself, so it's linked. Fix the original once and every frame that uses it, in every cut and scene, changes with it.",
+  "Shift+click puts a copy instead, a new drawing of its own that you can change without touching the others. To swap a frame's drawing for another from the same set (a hand pose, a mouth shape), just click the one you want while that frame is showing.",
+  "A set belongs to the layer its drawings were added from, because a drawing shows on one layer at a time. Used on another layer, its drawings come as copies. Lip-sync's mouth charts appear in the library as sets too.",
+  "Export saves a set as a pack (.krlib) to use in another project; Import a pack adds one as a new set of the layer you're on. The library is saved in the project, with its drawings, even ones no frame shows yet.",
+]
+how = [
+  "Draw a hand on a cel layer.",
+  "Right-click its frame on the timeline › Drawing library….",
+  "Type a name (Hands) and click Add this drawing to a new set.",
+  "Go to another frame, draw the next pose and add it too (the set stays picked).",
+  "On any frame, click a drawing in the set to use it there; Shift+click for a copy.",
+  "Change the original drawing: every frame using it changes.",
+]
+uses = [
+  "Mouth charts, hand poses and eye blinks reused across a whole film.",
+  "Swapping parts quickly while timing a scene.",
+  "Sharing a set of drawings between projects.",
+]
+notes = [
+  "Delete takes a set out of the library; its drawings stay wherever they're used.",
+  "Right-click a drawing in the set to take it out of the set.",
+]
+tips = [
+  "Name sets after the part (Hands, Eyes, Blink), and label the drawings by pose: the numbers they get can be renamed in the pack.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a frame",
+  "Drawing library…",
+]
+practice = "Open the drawing library from a frame on the timeline."
+related = [
+  "sound.lipsync",
+  "anim.timeline",
+]
+keywords = [
+  "library",
+  "reuse",
+  "linked",
+  "symbol",
+  "substitution",
+  "mouth chart",
+  "hands",
+  "pack",
+]

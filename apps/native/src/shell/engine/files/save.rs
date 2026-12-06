@@ -477,6 +477,37 @@ pub fn project(
             })
             .collect();
     }
+    // the drawing library's sets (their drawings written, on a frame or not)
+    m.timeline.library = s
+        .library
+        .iter()
+        .filter_map(|set| {
+            let f = fid(set.layer);
+            (f != 0 && here.contains(&f)).then(|| ppstudio::LibrarySet {
+                name: set.name.clone(),
+                layer: f,
+                items: set
+                    .items
+                    .iter()
+                    .filter(|(_, d)| *d != 0)
+                    .map(|(label, d)| ppstudio::LibraryItem {
+                        label: label.clone(),
+                        drawing: name_of(*d),
+                    })
+                    .collect(),
+            })
+        })
+        .collect();
+    for set in &s.library {
+        if !here.contains(&fid(set.layer)) {
+            continue;
+        }
+        for (_, d) in &set.items {
+            if *d != 0 && seen.insert(*d) {
+                drawings.push((*d, set.layer));
+            }
+        }
+    }
     // (every chart drawing is written, on a frame or not: the current app's `drawingsIn`)
     for (p, c) in &s.mouths {
         if !here.contains(&fid(*p)) {
@@ -583,6 +614,9 @@ pub fn project(
     let mut keep: HashSet<String> = HashSet::new();
     for c in &m.timeline.mouth_charts {
         keep.extend(c.shapes.values().cloned());
+    }
+    for set in &m.timeline.library {
+        keep.extend(set.items.iter().map(|it| it.drawing.clone()));
     }
     let ours: HashSet<String> = drawings.iter().map(|(d, _)| name_of(*d)).collect();
     m.drawings = base
@@ -936,6 +970,12 @@ pub fn project(
             .or_default()
             .extend(c.shapes.values().cloned());
     }
+    for set in &m.timeline.library {
+        on_layer
+            .entry(set.layer)
+            .or_default()
+            .extend(set.items.iter().map(|it| it.drawing.clone()));
+    }
     // drawings kept as the file had them get their layer's mask as it is now
     for (l, names) in &on_layer {
         let Some(mask) = masks.get(l) else {
@@ -1091,6 +1131,9 @@ pub fn project(
         .retain(|d, _| m.drawings.contains_key(d));
     for c in &mut m.timeline.mouth_charts {
         c.shapes.retain(|_, d| m.drawings.contains_key(d));
+    }
+    for set in &mut m.timeline.library {
+        set.items.retain(|it| m.drawings.contains_key(&it.drawing));
     }
     m.timeline.frames = ppstudio::Timeline::flatten(&scenes, &m.timeline.static_layers);
     if m.timeline.frames.is_empty() {
