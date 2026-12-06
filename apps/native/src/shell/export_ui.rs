@@ -188,6 +188,11 @@ fn height(f: &mut Frame, s: &State) -> f32 {
             }
             // the frames, the size, the frame rate (a label and tabs each), the summary
             v.extend([sm, 44.0, sm, 44.0, sm, 44.0, sm]);
+            // the sprite sheet (pixel art), and For games and the web
+            if s.pixel.on {
+                v.push(f.theme().control_height);
+            }
+            v.push(f.theme().control_height);
             if !s.stages.is_empty() {
                 v.extend([sm, 44.0]);
             }
@@ -378,6 +383,18 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     {
         s.actions.push(crate::state::Action::Other(
             crate::shell::engine::pixel_art::SHEET.into(),
+        ));
+    }
+    // for game engines and web pages: atlases, Godot, Unity, Lottie
+    if f.button(
+        "export/games",
+        "For games and the web…",
+        krayumi_ui::ui::Kind::Secondary,
+    )
+    .clicked
+    {
+        s.actions.push(crate::state::Action::Other(
+            crate::shell::engine::game_export::OPEN.into(),
         ));
     }
     let video = is_video(s.export.format);

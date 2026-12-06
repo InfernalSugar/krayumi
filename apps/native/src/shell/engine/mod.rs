@@ -34,6 +34,7 @@ pub mod files;
 pub mod fill;
 pub mod film;
 pub mod frames;
+pub mod game_export;
 #[cfg(test)]
 mod gpu_strokes_tests;
 pub mod guide_sets;
@@ -49,6 +50,7 @@ pub mod lines;
 pub mod lines_geom;
 pub mod link;
 pub mod lipsync;
+pub mod lottie;
 pub mod mannequin;
 pub mod motion;
 pub mod paint3d;
@@ -854,6 +856,11 @@ impl Engine {
                 || n.starts_with("Replay: "))
         {
             return replay::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
+            && (n == game_export::OPEN || n.starts_with("Game export: "))
+        {
+            return game_export::apply(self, s, n);
         }
         if let Action::Other(n) = a
             && n.starts_with("Check: ")
