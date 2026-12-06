@@ -254,6 +254,9 @@ pub struct Settings {
     pub check_updates: bool,
     /// a version the person chose to skip ("": none)
     pub skip_version: String,
+    /// the version that ran last ("": none yet): another one means this start is the first
+    /// after an update, which goes straight in (no start-up logo)
+    pub last_version: String,
     /// use the pen's pressure and tilt (off: every stroke at a steady medium pressure)
     pub pen_pressure: bool,
     pub wheel: Wheel,
@@ -437,6 +440,7 @@ impl Default for Settings {
             ppi: 300.0,
             check_updates: true,
             skip_version: String::new(),
+            last_version: String::new(),
             pen_pressure: true,
             wheel: Wheel::Scroll,
             zoom_to_pointer: true,
@@ -793,6 +797,7 @@ impl Settings {
         }
         // (as the current app: at most 64 characters)
         self.skip_version = self.skip_version.chars().take(64).collect();
+        self.last_version = self.last_version.chars().take(64).collect();
         let finite = |v: f32, f: f32| if v.is_finite() { v } else { f };
         self.ui_scale = nearest(finite(self.ui_scale, d.ui_scale), &UI_SCALES);
         self.zoom_speed = nearest(finite(self.zoom_speed, d.zoom_speed), &ZOOM_SPEEDS);
