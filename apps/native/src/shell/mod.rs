@@ -41,6 +41,7 @@ pub mod home;
 pub mod hose_ui;
 pub mod kit;
 pub mod layout;
+pub mod line_weight_ui;
 pub mod lipsync_ui;
 pub mod mannequin_ui;
 pub mod mixer_ui;
@@ -285,6 +286,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     mannequin_ui::build(f, r.canvas, s);
     check_ui::build(f, r.canvas, s);
     coach_ui::build(f, r.canvas, s);
+    line_weight_ui::build(f, r.canvas, s);
     sketch_ui::build(f, canvas, s);
     colorize_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
@@ -340,7 +342,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         }
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
         | "update" | "adjust" | "palettes" | "colour-flow" | "guides" | "text" | "film"
-        | "lipsync" | "beats" | "coach" | "redraw" => {
+        | "lipsync" | "beats" | "coach" | "redraw" | "line-weight" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -449,6 +451,18 @@ pub fn screen_state(name: &str) -> Option<State> {
         }
         "beats" => {
             s.beats = Some(crate::shell::engine::beats::BeatsUi::demo());
+        }
+        "line-weight" => {
+            s.workspace = crate::state::Workspace::Draw;
+            s.line_weight = Some(crate::shell::engine::line_weight::WeightUi {
+                layer: "Inks".into(),
+                lines: 42,
+                opts: crate::shell::engine::line_weight::Opts {
+                    shadow: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
         }
         "coach" => {
             s.workspace = crate::state::Workspace::Animate;

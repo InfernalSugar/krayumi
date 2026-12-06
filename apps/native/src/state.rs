@@ -400,6 +400,8 @@ pub struct State {
     pub lipsync: Option<crate::shell::engine::lipsync::LipSyncUi>,
     /// Redraw at a higher resolution: the window, while it's open
     pub redraw: Option<crate::shell::engine::redraw::RedrawUi>,
+    /// Line weight: the window, while it's open
+    pub line_weight: Option<crate::shell::engine::line_weight::WeightUi>,
     /// the Find beats dialog, while it's open
     pub beats: Option<crate::shell::engine::beats::BeatsUi>,
     /// Adjust the layer (Ctrl+U): the panel's settings while it's open
@@ -692,6 +694,7 @@ impl State {
             mouths: Default::default(),
             lipsync: None,
             redraw: None,
+            line_weight: None,
             beats: None,
             frames_in: None,
             film: None,

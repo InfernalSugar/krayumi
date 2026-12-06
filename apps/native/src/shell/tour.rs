@@ -1297,6 +1297,13 @@ fn practice_layers() -> Vec<Step> {
             "Right-click a layer › New line layer.",
         ),
         task(
+            "Line weight",
+            "Open Line weight on a layer with lines.",
+            Wait::Did(&["act:Line weight…"]),
+            "layers.line-weight",
+            "Right-click the line layer in the Layer tab › Line weight….",
+        ),
+        task(
             "Move one line",
             "Pick Select line and drag one of the two strokes somewhere else.",
             Wait::Tool(Tool::Lines),

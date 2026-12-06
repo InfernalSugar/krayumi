@@ -42,6 +42,7 @@ pub mod import;
 pub mod ink;
 #[cfg(test)]
 mod ink_tests;
+pub mod line_weight;
 pub mod lines;
 pub mod lines_geom;
 pub mod link;
@@ -288,6 +289,8 @@ pub struct Engine {
     pub colorizing: colorize::Colorizing,
     /// a lip-sync being worked out (Rhubarb running)
     pub lipsync: lipsync::LipSyncJob,
+    /// Line weight: the lines as they were while its window is open
+    pub line_weight: Option<line_weight::WeightJob>,
     /// Find beats listening to a sound
     pub beats: beats::BeatsJob,
     /// frames coming in (an image sequence, a video's)
@@ -465,6 +468,7 @@ impl Engine {
             adjusting: Default::default(),
             colorizing: Default::default(),
             lipsync: Default::default(),
+            line_weight: None,
             beats: Default::default(),
             importing: Default::default(),
             strokelog: Default::default(),
@@ -821,6 +825,11 @@ impl Engine {
             && (n.starts_with("Sketch: ") || n == sketch::NEW)
         {
             return sketch::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
+            && (n == line_weight::OPEN || n.starts_with("Line weight: "))
+        {
+            return line_weight::apply(self, s, n);
         }
         if let Action::Other(n) = a
             && n.starts_with("Check: ")
