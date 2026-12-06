@@ -269,6 +269,7 @@ pub const TIMELINE_ITEMS: &[&str] = &[
     "Cel layer: a drawing per exposure",
     "Static: one drawing all cut long",
     "Lock layer",
+    "Animation coach…",
 ];
 
 /// The panel's menus' items (a layer's, a group's, a colour's, the palette's, a note's, a
@@ -393,6 +394,7 @@ pub const WINDOWS: &[&str] = &[
     "Adjustments",
     "Lip-sync",
     "Find beats",
+    "Animation coach",
     "Draw together",
     "Pen test",
     "Timelapse player",

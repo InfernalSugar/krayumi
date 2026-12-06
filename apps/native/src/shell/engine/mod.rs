@@ -24,6 +24,7 @@ pub mod canvas_size;
 pub mod check;
 #[cfg(test)]
 mod check_tests;
+pub mod coach;
 pub mod colorize;
 pub mod colours;
 pub mod comps;
@@ -824,6 +825,11 @@ impl Engine {
             && n.starts_with("Check: ")
         {
             return check::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
+            && (n == coach::RUN || n.starts_with("Coach: "))
+        {
+            return coach::apply(self, s, n);
         }
         if let Action::Other(n) = a
             && n.starts_with("Past: ")

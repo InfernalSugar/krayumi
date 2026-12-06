@@ -17,6 +17,7 @@ pub mod brushes_ui;
 pub mod bug_ui;
 pub mod canvas;
 pub mod check_ui;
+pub mod coach_ui;
 pub mod colorize_ui;
 pub mod compose_ui;
 pub mod comps_ui;
@@ -282,6 +283,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     paint3d_ui::build(f, r.canvas, s);
     mannequin_ui::build(f, r.canvas, s);
     check_ui::build(f, r.canvas, s);
+    coach_ui::build(f, r.canvas, s);
     sketch_ui::build(f, canvas, s);
     colorize_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
@@ -336,7 +338,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         }
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
         | "update" | "adjust" | "palettes" | "colour-flow" | "guides" | "text" | "film"
-        | "lipsync" | "beats" => {
+        | "lipsync" | "beats" | "coach" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -418,6 +420,13 @@ pub fn screen_state(name: &str) -> Option<State> {
         }
         "beats" => {
             s.beats = Some(crate::shell::engine::beats::BeatsUi::demo());
+        }
+        "coach" => {
+            s.workspace = crate::state::Workspace::Animate;
+            s.coach = crate::shell::engine::coach::CoachUi::demo(
+                s.view.doc_w as f32,
+                s.view.doc_h as f32,
+            );
         }
         "lipsync" => {
             let layer = s.sheet.tracks.first().map_or(1, |t| t.layer);

@@ -825,5 +825,7 @@ fn perspective(input: &Input, r: &mut Report) {
     }
 }
 
+pub mod motion;
+
 #[cfg(test)]
 mod tests;

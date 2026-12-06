@@ -835,6 +835,8 @@ fn layer_options(s: &State, layer: usize) -> Vec<M> {
         item("All on ones", ""),
         item("All on twos", ""),
         item("All on threes", ""),
+        M::Sep,
+        item(crate::shell::engine::coach::RUN, ""),
     ]
 }
 
