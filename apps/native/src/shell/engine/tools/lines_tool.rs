@@ -829,6 +829,17 @@ fn lift_from_layer(e: &mut Engine, layer: u32, ids: &HashSet<String>, m: g::Affi
     }
 }
 
+/// `next` shown live on `layer` (Line weight's choices as they change); [`keep_live`]
+/// makes it one undo step, [`cancel`] drops it.
+pub fn show_live(e: &mut Engine, layer: u32, next: Vec<LineStroke>) {
+    preview(e, layer, next, None);
+}
+
+/// The change shown live becomes one undo step.
+pub fn keep_live(e: &mut Engine) {
+    finish(e);
+}
+
 /// The live change becomes one undo step (none if nothing changed).
 fn finish(e: &mut Engine) {
     // (Edit Shape with a slow brush: where the handle let go, drawn if it was waiting)

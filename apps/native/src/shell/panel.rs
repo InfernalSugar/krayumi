@@ -2884,6 +2884,13 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             if !l.adjust {
                 items.push((LIVE_COPY_ITEM.into(), String::new()));
             }
+            // thicker outsides, tapered ends: on a layer whose lines are kept
+            if !(l.adjust || l.text || l.fill || l.shape) {
+                items.push((
+                    crate::shell::engine::line_weight::OPEN.into(),
+                    String::new(),
+                ));
+            }
             items.push(("-".into(), String::new()));
             items.push(("New line layer".into(), String::new()));
             items.push((FILL_NEW.into(), String::new()));
@@ -3120,6 +3127,7 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
             }
         }
         "Rasterize" | "Convert to pixels" => op(s, "Layer: to pixels"),
+        x if x == crate::shell::engine::line_weight::OPEN => op(s, x),
         "Leave group" => op(s, ops::LEAVE_GROUP),
         "Delete layer" => op(s, ops::DELETE_LAYER),
         st if st.starts_with("Stage:") => {

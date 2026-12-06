@@ -812,3 +812,56 @@ keywords = [
   "relief",
   "light",
 ]
+
+[[feature]]
+id = "layers.line-weight"
+title = "Line weight"
+area = "layers"
+summary = "Give line art its weight in one go: thicker outer contours, thicker on the shadow side and where lines pass in front, tapered ends."
+where = [
+  "layer:Line weight…",
+  "window:Line weight",
+]
+about = [
+  "Inkers vary the thickness of their lines: thicker round the outside of a shape so it reads clearly, thicker on the side away from the light, thicker where one line passes in front of another, and thin at the ends. Doing that by hand line by line is slow. Line weight does it to a whole layer, or to the lines you picked with Select line.",
+  "It only changes how wide each line is, never its pixels: every line stays a line you can still move, reshape or change, and you can run it again. With a brush that gets wider with pressure, the width changes along each line; with one that doesn't, each line gets one new width.",
+  "The changes show on the canvas as you pick them. Compare with before shows the lines as they were; Apply keeps the change as one undo step, Cancel puts everything back.",
+]
+how = [
+  "Draw your line art on a line layer (or with editable strokes kept on).",
+  "Optionally pick some lines with Select line to change only those.",
+  "Right-click the layer in the Layer panel › Line weight….",
+  "Turn on what you want: outer contour, shadow side (and where the light comes from), overlaps, tapered ends.",
+  "Drag Weight for how strong it is; click Compare with before to check.",
+  "Click Apply.",
+]
+uses = [
+  "Clean line art for comics and character sheets.",
+  "Giving even-width traced lines some life.",
+]
+notes = [
+  "The outside is found from the whole layer's silhouette: everything inked, with the holes filled.",
+  "A line ending on another one (a T) counts as passing behind it.",
+]
+tips = [
+  "A weight of about 100% on the outer contour plus tapered ends is a good start for most drawings.",
+]
+way = [
+  "Layer panel",
+  "Right-click a layer",
+  "Line weight…",
+]
+practice = "Open Line weight on a layer with lines."
+related = [
+  "layers.line",
+]
+keywords = [
+  "line weight",
+  "line art",
+  "inking",
+  "thick",
+  "thin",
+  "taper",
+  "contour",
+  "outline",
+]
