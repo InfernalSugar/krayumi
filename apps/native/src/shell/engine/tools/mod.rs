@@ -1855,7 +1855,8 @@ pub(super) fn fill_at(e: &mut Engine, s: &State, at: (f32, f32)) -> bool {
     )
 }
 
-/// The colour under `at` (document px) picked (Alt+click).
+/// The colour under `at` (document px) picked (Alt+click), for checks.
+#[cfg(test)]
 pub(crate) fn pick_at(e: &mut Engine, s: &mut State, at: (f32, f32)) {
     pick(e, s, at);
 }
