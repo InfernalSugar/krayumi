@@ -73,6 +73,14 @@ pub struct Scene {
 }
 
 /// A lip-sync mouth chart: the drawing of a layer for each mouth shape.
+/// A drawing library set: its name, its layer, its drawings (label, drawing).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LibrarySet {
+    pub name: String,
+    pub layer: u32,
+    pub items: Vec<(String, u32)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MouthChart {
     pub layer: u32,
@@ -101,6 +109,8 @@ pub struct Timeline {
     /// static layers: one drawing all cut long
     pub statics: Vec<u32>,
     pub mouths: Vec<MouthChart>,
+    /// the drawing library's sets (sent only when there are some: older apps don't know it)
+    pub library: Vec<LibrarySet>,
     /// drawing → "key", "breakdown" or "inbetween"
     pub kinds: BTreeMap<u32, String>,
     /// layer → its production stage
@@ -359,6 +369,29 @@ pub fn to_shared(
             ]))
         })
         .collect();
+    let library: Vec<Value> = tl
+        .library
+        .iter()
+        .filter_map(|set| {
+            let lid = lid_of(set.layer)?;
+            let items: Vec<Value> = set
+                .items
+                .iter()
+                .filter(|(_, d)| *d != 0)
+                .map(|(label, d)| {
+                    js::object(vec![
+                        ("label", label.clone().into()),
+                        ("did", did(*d).into()),
+                    ])
+                })
+                .collect();
+            Some(js::object(vec![
+                ("name", set.name.clone().into()),
+                ("lid", lid.into()),
+                ("items", items.into()),
+            ]))
+        })
+        .collect();
     let mut kinds = Map::new();
     for (d, k) in &tl.kinds {
         if *d != 0 {
@@ -384,7 +417,7 @@ pub fn to_shared(
             );
         }
     }
-    js::object(vec![
+    let mut out = js::object(vec![
         ("scenes", scenes.into()),
         ("statics", statics.into()),
         ("mouths", mouths.into()),
@@ -401,7 +434,13 @@ pub fn to_shared(
             }
             Value::Object(m)
         }),
-    ])
+    ]);
+    if !library.is_empty()
+        && let Value::Object(o) = &mut out
+    {
+        o.insert("library".into(), library.into());
+    }
+    out
 }
 
 /// `Object.entries(v)` of a JSON value (an array's indices too, as JavaScript gives them).
@@ -595,6 +634,47 @@ pub fn from_shared(
         }
         mouths.push(MouthChart { layer, shapes });
     }
+    let mut library = Vec::new();
+    for set in s
+        .get("library")
+        .and_then(Value::as_array)
+        .unwrap_or(&empty)
+        .iter()
+        .take(256)
+    {
+        let Some(layer) = set.get("lid").and_then(Value::as_str).and_then(id_of) else {
+            continue;
+        };
+        let name: String = set
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .chars()
+            .take(200)
+            .collect();
+        let items: Vec<(String, u32)> = set
+            .get("items")
+            .and_then(Value::as_array)
+            .unwrap_or(&empty)
+            .iter()
+            .take(512)
+            .filter_map(|it| {
+                let d = drawing(it.get("did"));
+                (d != 0).then(|| {
+                    (
+                        it.get("label")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .chars()
+                            .take(200)
+                            .collect(),
+                        d,
+                    )
+                })
+            })
+            .collect();
+        library.push(LibrarySet { name, layer, items });
+    }
     let mut kinds = BTreeMap::new();
     for (d, k) in entries(or(s.get("kinds"))) {
         if let Some(k) = k.as_str().filter(|k| DRAWING_KINDS.contains(k)) {
@@ -673,6 +753,7 @@ pub fn from_shared(
         },
         statics,
         mouths,
+        library,
         kinds,
         stages,
         palettes,
