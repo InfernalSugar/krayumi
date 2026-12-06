@@ -249,6 +249,23 @@ fn replay(e: &mut Engine, list: &[LineStroke], tiles: &[i32]) {
     replay_into(&mut e.painter, list, tiles, &mut e.tex_ids);
 }
 
+/// Strokes drawn on their own, `w` × `h`, as a picture (straight RGBA8): Redraw's preview.
+pub fn render_strokes(list: &[LineStroke], w: u32, h: u32) -> Vec<u8> {
+    let mut p = brush::Painter::new(w, h);
+    let layer = p.layers()[0].id;
+    let tiles: Vec<i32> = (0..h.div_ceil(64) as i32)
+        .flat_map(|ty| (0..w.div_ceil(64) as i32).flat_map(move |tx| [tx, ty]))
+        .collect();
+    if !p.lines_begin(layer, &tiles) {
+        return vec![0; (w * h * 4) as usize];
+    }
+    let mut ids = std::collections::HashMap::new();
+    replay_into(&mut p, list, &tiles, &mut ids);
+    p.lines_commit();
+    p.flush();
+    p.drawing_rgba(p.layer_drawing(layer))
+}
+
 /// `ids`: the pictures `p` has (picture id → the painter's), as [`super::super::brushes::style`]
 /// keeps them.
 fn replay_into(

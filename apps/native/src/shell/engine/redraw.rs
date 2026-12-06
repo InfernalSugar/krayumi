@@ -23,12 +23,104 @@ pub const ITEM: &str = "Redraw at a higher resolution…";
 pub const REDRAW: &str = "Redraw at: ";
 
 /// The window (in [`State::redraw`]): the factor picked, each factor's size (none: too
-/// big), and what happens to each layer.
+/// big), what happens to each layer, and a close-up: the same part stretched and
+/// redrawn (side, stretched RGBA, redrawn RGBA), for the factor it was made at.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RedrawUi {
     pub factor: u32,
     pub sizes: Vec<(u32, Option<(u32, u32)>)>,
     pub layers: Vec<(String, Fate)>,
+    pub preview: Option<(u32, CloseUp)>,
+}
+
+/// A close-up: its side (pixels), stretched, redrawn (straight RGBA8).
+pub type CloseUp = (u32, std::sync::Arc<Vec<u8>>, std::sync::Arc<Vec<u8>>);
+
+/// The close-up's side on the canvas as it is (pixels): ×k of it is shown.
+const PREVIEW_SIDE: u32 = 96;
+
+/// A close-up of the active layer's drawing where its strokes are thickest: stretched ×`k`
+/// and drawn again ×`k` (side, stretched, redrawn). None when it has no strokes kept.
+pub fn preview(e: &mut Engine, s: &State, k: u32) -> Option<CloseUp> {
+    let layer = s.sheet.tracks.get(s.active_layer)?.layer;
+    let d = e.painter.layer_drawing(layer);
+    if !redrawable(e, layer, d) {
+        return None;
+    }
+    let strokes = lines_tool::strokes_of_drawing(e, d);
+    let (w, h) = (e.painter.width(), e.painter.height());
+    // the middle of the strokes' points
+    let (mut sx, mut sy, mut n) = (0f64, 0f64, 0f64);
+    for st in &strokes {
+        for p in st.pts.chunks(krayumi_together::lines::STRIDE) {
+            sx += p[0] as f64;
+            sy += p[1] as f64;
+            n += 1.0;
+        }
+    }
+    if n == 0.0 {
+        return None;
+    }
+    let side = PREVIEW_SIDE.min(w).min(h);
+    let x0 = ((sx / n) as i64 - side as i64 / 2).clamp(0, (w - side) as i64) as u32;
+    let y0 = ((sy / n) as i64 - side as i64 / 2).clamp(0, (h - side) as i64) as u32;
+    let k = k.clamp(2, 4);
+    // stretched: the drawing's pixels there, made bigger between pixels
+    let rgba = e.painter.drawing_rgba(d);
+    let big = side * k;
+    let mut stretched = vec![0u8; (big * big * 4) as usize];
+    for y in 0..big {
+        for x in 0..big {
+            let fx = (x as f32 + 0.5) / k as f32 - 0.5;
+            let fy = (y as f32 + 0.5) / k as f32 - 0.5;
+            let (ix, iy) = (fx.floor(), fy.floor());
+            let (ax, ay) = (fx - ix, fy - iy);
+            let get = |dx: f32, dy: f32| -> [f32; 4] {
+                let px = (ix + dx).clamp(0.0, side as f32 - 1.0) as u32 + x0;
+                let py = (iy + dy).clamp(0.0, side as f32 - 1.0) as u32 + y0;
+                let i = ((py * w + px) * 4) as usize;
+                let a = rgba[i + 3] as f32;
+                [
+                    rgba[i] as f32 * a,
+                    rgba[i + 1] as f32 * a,
+                    rgba[i + 2] as f32 * a,
+                    a,
+                ]
+            };
+            let (a, b, c, dd) = (get(0.0, 0.0), get(1.0, 0.0), get(0.0, 1.0), get(1.0, 1.0));
+            let o = ((y * big + x) * 4) as usize;
+            let mut v = [0f32; 4];
+            for q in 0..4 {
+                let top = a[q] + (b[q] - a[q]) * ax;
+                let bot = c[q] + (dd[q] - c[q]) * ax;
+                v[q] = top + (bot - top) * ay;
+            }
+            let al = v[3].max(1e-6);
+            for q in 0..3 {
+                stretched[o + q] = (v[q] / al).round().clamp(0.0, 255.0) as u8;
+            }
+            stretched[o + 3] = v[3].round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    // redrawn: the strokes ×k, moved so the close-up's corner is at 0, 0
+    let plan = canvas_size::plan_resize((w, h), (w * k, h * k), true, (0.5, 0.5));
+    let moved: Vec<_> = strokes
+        .iter()
+        .map(|st| {
+            let mut m = canvas_size::move_stroke(st, &plan);
+            for p in m.pts.chunks_mut(krayumi_together::lines::STRIDE) {
+                p[0] -= (x0 * k) as f32;
+                p[1] -= (y0 * k) as f32;
+            }
+            m
+        })
+        .collect();
+    let redrawn = lines_tool::render_strokes(&moved, big, big);
+    Some((
+        big,
+        std::sync::Arc::new(stretched),
+        std::sync::Arc::new(redrawn),
+    ))
 }
 
 /// Opens the window (the engine looks at the layers first).
@@ -40,12 +132,17 @@ pub fn open(e: &mut Engine, s: &mut State) {
         .iter()
         .find(|(_, z)| z.is_some())
         .map_or(2, |(k, _)| *k);
+    let preview = preview(e, s, factor).map(|c| (factor, c));
     s.redraw = Some(RedrawUi {
         factor,
         sizes,
         layers: survey(e, s),
+        preview,
     });
 }
+
+/// The close-up again, for the factor now picked.
+pub const PREVIEW: &str = "Redraw: preview";
 /// The factors offered.
 pub const FACTORS: [u32; 3] = [2, 3, 4];
 
@@ -211,6 +308,15 @@ pub fn apply_action(e: &mut Engine, s: &mut State, name: &str) -> bool {
         open(e, s);
         return true;
     }
+    if name == PREVIEW {
+        if let Some(k) = s.redraw.as_ref().map(|r| r.factor) {
+            let p = preview(e, s, k).map(|c| (k, c));
+            if let Some(r) = s.redraw.as_mut() {
+                r.preview = p;
+            }
+        }
+        return true;
+    }
     let Some(k) = name
         .strip_prefix(REDRAW)
         .and_then(|x| x.parse::<u32>().ok())
@@ -360,5 +466,28 @@ mod tests {
         assert!(size_at(&e, 3).is_none());
         assert!(apply(&mut e, &mut s, 3).is_err());
         assert_eq!(e.painter.width(), 3000);
+    }
+
+    #[test]
+    fn the_close_up_shows_redrawn_edges_sharper_than_stretched_ones() {
+        let (mut e, mut s) = drawn_at(1.0);
+        s.active_layer = s
+            .sheet
+            .tracks
+            .iter()
+            .position(|t| t.layer == e.painter.active_layer())
+            .unwrap();
+        let (side, before, after) = preview(&mut e, &s, 4).expect("a close-up");
+        assert_eq!(side, 96 * 4);
+        let soft = |v: &[u8]| v.chunks(4).filter(|p| p[3] > 20 && p[3] < 235).count();
+        let ink = |v: &[u8]| v.chunks(4).filter(|p| p[3] >= 128).count();
+        assert!(ink(&after) > 0 && ink(&before) > 0);
+        // (the stretched edge is a soft ramp k pixels wide; redrawn, about one pixel)
+        assert!(
+            soft(&after) * 2 < soft(&before),
+            "soft pixels: redrawn {} vs stretched {}",
+            soft(&after),
+            soft(&before)
+        );
     }
 }

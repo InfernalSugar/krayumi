@@ -17,7 +17,8 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         return;
     };
     let rows = ui.layers.len().min(8) as f32;
-    let h = 230.0 + rows * 30.0;
+    let shows = ui.preview.is_some();
+    let h = 230.0 + rows * 30.0 + if shows { 230.0 } else { 0.0 };
     let r = Rect::new(
         win.x + (win.w - W) / 2.0,
         win.y + (win.h - h).max(0.0) / 2.0,
@@ -53,6 +54,21 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             let mut at = ui.sizes.iter().position(|(k, _)| *k == ui.factor).unwrap_or(0);
             if f.tabs("redraw/factor", &refs, &mut at).changed && ui.sizes[at].1.is_some() {
                 ui.factor = ui.sizes[at].0;
+                act = Some(crate::shell::engine::redraw::PREVIEW.into());
+            }
+            // the close-up: the same part stretched, and redrawn
+            if let Some((k, (side, before, after))) = &ui.preview {
+                let row = f.alloc(W - 40.0, 220.0);
+                let box_w = (W - 40.0 - 16.0) / 2.0;
+                for (i, (label, px)) in [("Stretched", before), ("Redrawn", after)].iter().enumerate() {
+                    let bx = row.x + i as f32 * (box_w + 16.0);
+                    let r = Rect::new(bx, row.y, box_w, 196.0);
+                    f.put(Quad::rect(r.x, r.y, r.w, r.h, [1.0, 1.0, 1.0, 1.0]).radius(10.0).border(1.0, t.line));
+                    let d = (r.w - 8.0).min(r.h - 8.0);
+                    f.picture(&format!("redraw/preview/{i}/{k}/{}", px.len()), *side, *side, px, Rect::new(r.x + (r.w - d) / 2.0, r.y + 4.0, d, d));
+                    let l = f.lay_out(&format!("{label} ×{k}"), &krayumi_ui::text::Style::body(12.0, t.ink).weight(700), None);
+                    f.put_text(&l, r.x, r.bottom() + 4.0);
+                }
             }
             for (name, fate) in ui.layers.iter().take(8) {
                 let (mark, what, c) = match fate {
