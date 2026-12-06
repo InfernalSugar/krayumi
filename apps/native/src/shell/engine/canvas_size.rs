@@ -181,7 +181,7 @@ pub fn move_stroke(
     if p.scale {
         let k = (kx * ky).sqrt();
         out.radius = (out.radius * k).clamp(0.0, 5000.0);
-        out.size *= k;
+        out.size = super::lines::scaled_size(out.size, k);
     }
     if let Some(l) = &mut out.link {
         let (x, y) = p.point(l.cx, l.cy);

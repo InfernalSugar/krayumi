@@ -172,3 +172,53 @@ keywords = [
   "crop",
   "trim",
 ]
+
+[[feature]]
+id = "file.redraw"
+title = "Redraw at a higher resolution"
+area = "transform"
+summary = "Draw the whole picture again at two, three or four times the size, with crisp lines instead of stretched pixels."
+where = [
+  "file:Redraw at a higher resolution…",
+  "window:Redraw at a higher resolution",
+]
+about = [
+  "Making a picture bigger in most apps stretches its pixels, so lines go soft. Krayumi remembers every stroke you paint, so it can paint them all again at the new size instead, with each brush scaled up: a drawing made at 1080p can become 4K or 8K and stay sharp, like vector art but with real brushes.",
+  "Anything that wasn't painted as strokes is stretched like a picture: imported images, and strokes that a fill, a filter or a transform turned into plain pixels. The window lists every layer and says which will be drawn again and which will be stretched, and why. Text, fill and shape layers are drawn again by themselves.",
+  "Every frame of every layer changes, the guides and cameras move with the drawing, and the whole thing is one undo step.",
+]
+how = [
+  "Open File › Redraw at a higher resolution….",
+  "Pick ×2, ×3 or ×4; each shows the new size (one too big for the largest canvas is off).",
+  "Read the list of layers: a ✓ is drawn again from its strokes, ↔ is stretched.",
+  "Click Redraw. Undo (Ctrl+Z) puts it back.",
+]
+uses = [
+  "A sketch at screen size made sharp enough to print.",
+  "An animation drawn at 1080p delivered at 4K.",
+]
+notes = [
+  "Brushes with randomness (grain, scatter) won't land on exactly the same dabs, but the strokes are the same.",
+  "The largest canvas is 8192 pixels a side.",
+]
+tips = [
+  "Draw quickly at a small size, where the brush is fast, then redraw at the size you need.",
+]
+way = [
+  "File",
+  "Redraw at a higher resolution…",
+]
+practice = "Open Redraw at a higher resolution and see which layers redraw."
+related = [
+  "canvas.size",
+]
+keywords = [
+  "redraw",
+  "upscale",
+  "resolution",
+  "4k",
+  "8k",
+  "print",
+  "bigger",
+  "sharp",
+]

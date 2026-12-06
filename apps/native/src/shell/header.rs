@@ -105,6 +105,7 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     ("", ""),
     ("Project settings…", ""),
     ("Canvas size…", ""),
+    (crate::shell::engine::redraw::ITEM, ""),
     ("Crop to selection", ""),
     ("Convert colours to Display P3", ""),
     ("Convert colours to sRGB", ""),
@@ -503,6 +504,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             ABOUT => s.dialogs.about.open = true,
             PROJECT_SETTINGS => crate::shell::dialogs::open_project_settings(s),
             CANVAS_SIZE => s.dialogs.canvas.show(s.view.doc_w, s.view.doc_h),
+            crate::shell::engine::redraw::ITEM => s.actions.push(Action::Other(item)),
             "Crop to selection" => s.actions.push(Action::Other(
                 crate::shell::engine::canvas_size::CROP.into(),
             )),

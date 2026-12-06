@@ -54,6 +54,7 @@ pub mod panel;
 pub mod path_preview;
 pub mod pentest_ui;
 pub mod player_ui;
+pub mod redraw_ui;
 pub mod refine_ui;
 pub mod refs;
 pub mod ring;
@@ -301,6 +302,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     refs::float_window(f, win, s);
     export_ui::build(f, s);
     lipsync_ui::build(f, win, s);
+    redraw_ui::build(f, win, s);
     beats_ui::build(f, win, s);
     film_ui::build(f, win, s);
     together_ui::build(f, s);
@@ -338,7 +340,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         }
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
         | "update" | "adjust" | "palettes" | "colour-flow" | "guides" | "text" | "film"
-        | "lipsync" | "beats" | "coach" => {
+        | "lipsync" | "beats" | "coach" | "redraw" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -416,6 +418,33 @@ pub fn screen_state(name: &str) -> Option<State> {
                 drawn_seconds: 95.0,
                 progress: Some((40, 120)),
                 note: String::new(),
+            });
+        }
+        "redraw" => {
+            use crate::shell::engine::redraw::{Fate, RedrawUi};
+            let (w, h) = (s.view.doc_w, s.view.doc_h);
+            s.redraw = Some(RedrawUi {
+                factor: 2,
+                sizes: [2u32, 3, 4]
+                    .iter()
+                    .map(|k| {
+                        (
+                            *k,
+                            (w * k <= 8192 && h * k <= 8192).then_some((w * k, h * k)),
+                        )
+                    })
+                    .collect(),
+                layers: vec![
+                    ("Clean".into(), Fate::Redrawn),
+                    ("Colour".into(), Fate::Partly(2)),
+                    (
+                        "Photo".into(),
+                        Fate::Stretched(
+                            "no strokes kept (imported, or painted before strokes were kept)",
+                        ),
+                    ),
+                    ("Title".into(), Fate::Itself),
+                ],
             });
         }
         "beats" => {

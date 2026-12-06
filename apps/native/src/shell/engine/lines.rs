@@ -168,6 +168,16 @@ fn base36(mut v: u64) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
+/// A line stroke's `size` for its brush drawn `k` times as wide. The brush's radius is kept
+/// as a natural log, and `size` adds its base-2 log to it ([`replay_brush`]): ×k wide is
+/// ×2^ln(k) in `size` (×4 wide: ×2.6), not ×k.
+pub fn scaled_size(size: f64, k: f64) -> f64 {
+    if k <= 0.0 {
+        return size;
+    }
+    size * 2f64.powf(k.ln())
+}
+
 /// The brush a line stroke is painted (and replayed) with, as the current app sets one up to
 /// replay it (`setSizeScale`, `setOpacity`, `setColor`): `src` the brush file, `size` its
 /// size against the file's own, `opacity` 0–1, `rgb` its colour.

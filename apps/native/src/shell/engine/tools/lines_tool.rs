@@ -520,6 +520,26 @@ pub(crate) fn strokes_of_drawing(e: &mut Engine, d: u32) -> Vec<LineStroke> {
     v
 }
 
+/// Every tile of the drawing `layer` shows drawn again from its strokes, over its base
+/// (Redraw at a higher resolution: the strokes are already at the new size). One undo step
+/// of its own; false (nothing changed) if the layer can't be redrawn (locked, busy).
+pub fn redraw_whole(e: &mut Engine, layer: u32) -> bool {
+    let d = e.painter.layer_drawing(layer);
+    if d == 0 {
+        return false;
+    }
+    let list = strokes_of_drawing(e, d);
+    if list.is_empty() {
+        return false;
+    }
+    let boxes: Vec<g::Box4> = list.iter().map(g::bounds).collect();
+    if !redraw(e, layer, &list, &boxes) {
+        e.painter.lines_cancel();
+        return false;
+    }
+    e.painter.lines_push()
+}
+
 /// The tiles under `boxes` drawn again from `list` (not a step until `record`).
 fn redraw(e: &mut Engine, layer: u32, list: &[LineStroke], boxes: &[g::Box4]) -> bool {
     let (w, h) = (e.painter.width(), e.painter.height());

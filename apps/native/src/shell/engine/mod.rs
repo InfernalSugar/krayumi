@@ -54,6 +54,7 @@ pub mod past;
 mod past_tests;
 pub mod pixel_art;
 pub mod quickshape;
+pub mod redraw;
 pub mod saved_sel;
 pub mod sel_stroke;
 pub mod shapes;
@@ -862,6 +863,7 @@ impl Engine {
                         || matches!(a, Action::Other(n) if crate::shell::palettes::apply(s, n))
                         || files::apply(self, s, a)
                         || matches!(a, Action::Other(n) if canvas_size::apply_action(self, s, n))
+                        || matches!(a, Action::Other(n) if redraw::apply_action(self, s, n))
                         || matches!(a, Action::Other(n) if align::apply(self, s, n))
                         || matches!(a, Action::Other(n) if sel_stroke::apply(self, s, n))
                         || matches!(a, Action::Other(n) if colours::apply(self, s, n))

@@ -988,6 +988,16 @@ fn practice_files() -> Vec<Step> {
             "File › Project settings….",
         ),
         task(
+            "Redraw",
+            "Open Redraw at a higher resolution and see which layers redraw.",
+            Wait::Did(&[
+                "act:Redraw at a higher resolution…",
+                "file:Redraw at a higher resolution…",
+            ]),
+            "file.redraw",
+            "File › Redraw at a higher resolution….",
+        ),
+        task(
             "Canvas size",
             "Open Canvas size and look at the anchor.",
             Wait::Did(&["open:dialog/canvas"]),
