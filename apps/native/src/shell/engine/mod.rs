@@ -577,7 +577,18 @@ impl Engine {
         };
         if commit {
             self.painter.transform_preview(f.m);
-            self.painter.transform_commit()
+            // a move, scale, turn or flip takes editable strokes along: they stay editable
+            let layer = self.painter.active_layer();
+            let Some(follow) = tools::lines_tool::strokes_following(self, layer) else {
+                return self.painter.transform_commit();
+            };
+            let ok = self.painter.transform_commit_keeping(false);
+            if ok {
+                tools::lines_tool::follow_transform(self, layer, f.m, &follow);
+            } else {
+                self.painter.xf_forget();
+            }
+            ok
         } else {
             self.painter.transform_cancel();
             true
