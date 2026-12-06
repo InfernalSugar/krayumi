@@ -73,6 +73,7 @@ fn the_maths_checks_find_a_tangent_drawn_with_the_pen() {
     circle(&mut e, &mut s, (250.0, 300.0), 100.0);
     circle(&mut e, &mut s, (455.0, 300.0), 100.0);
     act(&mut e, &mut s, "Check: run");
+    check::wait_for_maths(&mut e, &mut s);
     let m = s.check.maths.clone().expect("checked");
     assert!(
         m.fixes.iter().any(|f| f.check == "tangents"),
@@ -84,6 +85,7 @@ fn the_maths_checks_find_a_tangent_drawn_with_the_pen() {
     // a check switched off stays quiet
     s.settings.check_off = vec!["tangents".into()];
     act(&mut e, &mut s, "Check: run");
+    check::wait_for_maths(&mut e, &mut s);
     assert!(
         !s.check
             .maths

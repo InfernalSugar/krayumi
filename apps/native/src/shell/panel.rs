@@ -3823,7 +3823,7 @@ mod tests {
         h.s.settings.check_ai = true;
         h.s.check.ai_settings = Some(AiSettings {
             provider: Provider::Claude,
-            key: "sk-ant-test-1234".into(),
+            claude_key: "sk-ant-test-1234".into(),
             ..AiSettings::default()
         });
         crate::paths::TEST_HOME

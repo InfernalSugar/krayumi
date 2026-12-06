@@ -26,6 +26,8 @@ pub struct CheckUi {
     /// the AI's answer, or why there's none
     pub ai: Option<Result<AiReport, String>>,
     pub ai_busy: bool,
+    /// the maths checks running (on another thread)
+    pub maths_busy: bool,
     /// who's asked (for the card's heading)
     pub ai_name: String,
     /// marks shown over the canvas
@@ -44,6 +46,7 @@ pub struct CheckUi {
 #[derive(Default)]
 pub struct Check {
     job: Option<mpsc::Receiver<Result<AiReport, String>>>,
+    maths: Option<mpsc::Receiver<critique::Report>>,
     codex: Option<mpsc::Receiver<(bool, String)>>,
 }
 
@@ -135,23 +138,19 @@ pub fn input(e: &mut Engine, s: &mut State) -> critique::Input {
     }
 }
 
-/// What the AI is told about the drawing besides the picture.
-fn context(e: &Engine, s: &State) -> String {
-    let names: Vec<String> = e
+/// What the AI is told about the drawing besides the picture: numbers only (names from a
+/// project, possibly someone else's, could carry instructions).
+fn context(e: &Engine) -> String {
+    let layers = e
         .painter
         .layers()
         .iter()
-        .rev()
         .filter(|l| l.props.visible)
-        .map(|l| l.props.name.clone())
-        .take(20)
-        .collect();
+        .count();
     format!(
-        "{} × {} px, project \"{}\", layers (top first): {}.",
+        "{} × {} px, {layers} visible layer(s).",
         e.painter.width(),
-        e.painter.height(),
-        s.project.name,
-        names.join(", ")
+        e.painter.height()
     )
 }
 
@@ -164,7 +163,9 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         "Check: close" => {
             s.check.open = false;
             e.check.job = None;
+            e.check.maths = None;
             s.check.ai_busy = false;
+            s.check.maths_busy = false;
         }
         "Check: marks" => s.check.marks = !s.check.marks,
         "Check: codex status" => {
@@ -181,20 +182,34 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
 }
 
 fn run(e: &mut Engine, s: &mut State, maths: bool, with_ai: bool) {
+    // (one check at a time: a second press while one is asked would pay twice)
+    if s.check.ai_busy || s.check.maths_busy {
+        s.check.open = true;
+        return;
+    }
     s.check.open = true;
     s.check.marks = true;
     s.check.maths = None;
     s.check.ai = None;
     s.check.ai_busy = false;
     e.check.job = None;
+    e.check.maths = None;
     if !maths && !with_ai {
         return;
     }
     s.check.runs += 1;
     let need_pic = maths || with_ai;
     let inp = if need_pic { Some(input(e, s)) } else { None };
+    // (the maths on another thread: a drawing of thousands of strokes never holds the
+    // window up)
     if maths && let Some(i) = &inp {
-        s.check.maths = Some(critique::check(i));
+        let i = i.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(critique::check(&i));
+        });
+        e.check.maths = Some(rx);
+        s.check.maths_busy = true;
     }
     if with_ai {
         let a = s.check.ai_settings.clone().unwrap_or_else(ai::load);
@@ -210,7 +225,7 @@ fn run(e: &mut Engine, s: &mut State, maths: bool, with_ai: bool) {
             return;
         }
         let Some(i) = inp else { return };
-        let ctx = context(e, s);
+        let ctx = context(e);
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let r = ai::png_of(i.w, i.h, &i.rgba).and_then(|png| ai::critique(&a, &png, &ctx));
@@ -246,6 +261,22 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
             Err(mpsc::TryRecvError::Empty) => {}
         }
     }
+    if let Some(rx) = &e.check.maths {
+        match rx.try_recv() {
+            Ok(r) => {
+                s.check.maths = Some(r);
+                s.check.maths_busy = false;
+                e.check.maths = None;
+                changed = true;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                s.check.maths_busy = false;
+                e.check.maths = None;
+                changed = true;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+    }
     if let Some(rx) = &e.check.codex
         && let Ok(st) = rx.try_recv()
     {
@@ -256,7 +287,17 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
     changed
 }
 
+/// Waits for the maths checks running (for checks and the help preview).
+pub fn wait_for_maths(e: &mut Engine, s: &mut State) {
+    if let Some(rx) = e.check.maths.take() {
+        if let Ok(r) = rx.recv_timeout(std::time::Duration::from_secs(60)) {
+            s.check.maths = Some(r);
+        }
+        s.check.maths_busy = false;
+    }
+}
+
 /// Whether the AI is being waited for (the window wakes to look).
 pub fn waiting(e: &Engine) -> bool {
-    e.check.job.is_some() || e.check.codex.is_some()
+    e.check.job.is_some() || e.check.codex.is_some() || e.check.maths.is_some()
 }

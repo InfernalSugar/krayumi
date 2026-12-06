@@ -97,7 +97,8 @@ fn para(
 fn panel(f: &mut Frame, card: Rect, s: &mut State) {
     let w = (card.w * 0.34).clamp(340.0, 440.0);
     // (short while there's nothing to show but where to turn checks on)
-    let nothing = s.check.maths.is_none() && s.check.ai.is_none() && !s.check.ai_busy;
+    let nothing =
+        s.check.maths.is_none() && s.check.ai.is_none() && !s.check.ai_busy && !s.check.maths_busy;
     let h = if nothing {
         300.0f32.min(card.h - 32.0)
     } else {
@@ -131,7 +132,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
         f.describe("check/close", krayumi_ui::a11y::Role::Button, "Close the check");
         let mut y = inner.y + 44.0;
         // nothing switched on: where to turn it on
-        if c.maths.is_none() && c.ai.is_none() && !c.ai_busy {
+        if c.maths.is_none() && c.ai.is_none() && !c.ai_busy && !c.maths_busy {
             y += para(
                 f,
                 inner.x,
@@ -157,7 +158,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
         }
         // the buttons: again, marks
         let again_w = kit::pill_width(f, "Check again");
-        if kit::pill(f, "check/again", Rect::new(inner.x, y, again_w, 36.0), "Check again", Kind::Secondary, !c.ai_busy) {
+        if kit::pill(f, "check/again", Rect::new(inner.x, y, again_w, 36.0), "Check again", Kind::Secondary, !c.ai_busy && !c.maths_busy) {
             acts.push(Action::Other("Check: run".into()));
         }
         let mw = kit::pill_width(f, "Hide marks");
@@ -189,6 +190,9 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
                         y += para(f, x, y, w, &format!("✓ {p}"), 13.0, t.ink, 600) + 6.0;
                     }
                     y += 12.0;
+                }
+                if c.maths_busy {
+                    y += para(f, x, y, w, "Checking…", 14.0, kit::subtle(), 600) + 8.0;
                 }
                 if c.ai_busy {
                     y += para(f, x, y, w, &format!("Asking {}… (it can take a minute)", c.ai_name), 14.0, kit::subtle(), 600) + 8.0;
@@ -327,7 +331,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, c: &mut CheckUi, acts: &mut Vec
         Provider::Codex => {
             kit::text(
                 f,
-                "Uses your ChatGPT subscription through OpenAI's Codex app, which you install and sign in to yourself (codex login). Krayumi runs it read-only on a folder holding only the picture.",
+                "Uses your ChatGPT subscription through OpenAI's Codex app, which you install and sign in to yourself (codex login). Krayumi runs it in its read-only sandbox, so it can't change any file, in a private folder holding only the picture, and asks it to look only at that.",
                 13.0,
                 kit::subtle(),
                 400,
@@ -364,13 +368,18 @@ pub fn section(f: &mut Frame, st: &mut Settings, c: &mut CheckUi, acts: &mut Vec
             kit::text(
                 f,
                 &format!(
-                    "Your own {who} API key ({url}). It's kept on this computer only, in a file only you can read, and sent only to {who}. Each check costs a little on your account."
+                    "Your own {who} API key ({url}). It's kept on this computer only, in a file only you can read, and sent only to {who}{}. Each check costs a little on your account.",
+                    if a.provider == Provider::OpenAi {
+                        " (or to the address below, if you give one)"
+                    } else {
+                        ""
+                    }
                 ),
                 13.0,
                 kit::subtle(),
                 400,
             );
-            let have = ai::masked(&a.key);
+            let have = ai::masked(a.key());
             kit::setting(
                 f,
                 "API key",
@@ -394,13 +403,13 @@ pub fn section(f: &mut Frame, st: &mut Settings, c: &mut CheckUi, acts: &mut Vec
                             .clicked
                             && ok
                         {
-                            a.key = c.key_typed.trim().to_string();
+                            a.set_key(&c.key_typed);
                             c.key_typed.clear();
                         }
                     });
                 },
             );
-            if !a.key.is_empty()
+            if !a.key().is_empty()
                 && kit::button(
                     f,
                     "dialog/settings/ai-key-forget",
@@ -409,7 +418,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, c: &mut CheckUi, acts: &mut Vec
                     true,
                 )
             {
-                a.key.clear();
+                a.set_key("");
             }
             if a.provider == Provider::OpenAi {
                 kit::setting(
@@ -428,6 +437,15 @@ pub fn section(f: &mut Frame, st: &mut Settings, c: &mut CheckUi, acts: &mut Vec
                         });
                     },
                 );
+                if !ai::address_ok(&a.base_url) {
+                    kit::text(
+                        f,
+                        "The address must start with https:// (or be http:// to this computer): your key isn't sent anywhere else.",
+                        12.0,
+                        t.coral,
+                        600,
+                    );
+                }
             }
         }
     }
@@ -454,7 +472,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, c: &mut CheckUi, acts: &mut Vec
     );
     kit::text(
         f,
-        "The picture of your drawing (shrunk) and its layer names go to the service you chose, and only when you press Check my drawing.",
+        "Only the picture of your drawing (shrunk) and its size go to the service you chose, and only when you press Check my drawing.",
         12.0,
         kit::subtle(),
         400,

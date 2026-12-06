@@ -459,32 +459,59 @@ fn mark(input: &Input, p: P, r_px: f32) -> Mark {
     }
 }
 
-/// The strokes long enough to judge, resampled every 2 px (with their widths).
+/// The most strokes the pairwise checks look at (the longest ones), so a drawing of many
+/// thousands of strokes still checks in moments.
+pub const PAIR_STROKES: usize = 1200;
+
+/// The strokes long enough to judge, resampled every 2 px (with their widths); the
+/// longest [`PAIR_STROKES`] when there are more.
 fn paths(input: &Input, min_len: f32) -> Vec<(Vec<P>, f32)> {
-    input
+    let mut v: Vec<(f32, &Stroke)> = input
         .strokes
         .iter()
-        .filter(|s| s.pts.len() >= 2 && len(s) >= min_len)
-        .take(4000)
-        .map(|s| (resample(s, 2.0), s.width.max(1.0)))
+        .filter(|s| s.pts.len() >= 2)
+        .map(|s| (len(s), s))
+        .filter(|(l, _)| *l >= min_len)
+        .collect();
+    if v.len() > PAIR_STROKES {
+        v.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        v.truncate(PAIR_STROKES);
+    }
+    v.into_iter()
+        .map(|(_, s)| (resample(s, 2.0), s.width.max(1.0)))
         .collect()
+}
+
+type Box4 = (f32, f32, f32, f32);
+
+fn bbox(v: &[P]) -> Box4 {
+    v.iter()
+        .fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |m, p| {
+            (m.0.min(p.0), m.1.min(p.1), m.2.max(p.0), m.3.max(p.1))
+        })
 }
 
 fn tangents(input: &Input, r: &mut Report) {
     let ps = paths(input, 24.0);
+    let boxes: Vec<Box4> = ps.iter().map(|p| bbox(&p.0)).collect();
+    // (swept left to right by their boxes: only strokes whose boxes meet are compared)
+    let mut order: Vec<usize> = (0..ps.len()).collect();
+    order.sort_by(|a, b| {
+        boxes[*a]
+            .0
+            .partial_cmp(&boxes[*b].0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let max_w = ps.iter().map(|p| p.1).fold(1.0, f32::max);
     let mut found: Vec<P> = Vec::new();
-    for i in 0..ps.len() {
-        for j in i + 1..ps.len() {
+    for (oi, &i) in order.iter().enumerate() {
+        for &j in &order[oi + 1..] {
+            if boxes[j].0 > boxes[i].2 + max_w + 4.0 {
+                break;
+            }
             let (a, wa) = (&ps[i].0, ps[i].1);
             let (b, wb) = (&ps[j].0, ps[j].1);
-            // (boxes far apart: no need to look)
-            let bb = |v: &[P]| {
-                v.iter()
-                    .fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |m, p| {
-                        (m.0.min(p.0), m.1.min(p.1), m.2.max(p.0), m.3.max(p.1))
-                    })
-            };
-            let (ba, bbx) = (bb(a), bb(b));
+            let (ba, bbx) = (boxes[i], boxes[j]);
             let tol = (wa + wb) / 2.0 + 4.0;
             if ba.0 > bbx.2 + tol || bbx.0 > ba.2 + tol || ba.1 > bbx.3 + tol || bbx.1 > ba.3 + tol
             {
@@ -520,7 +547,19 @@ fn tangents(input: &Input, r: &mut Report) {
                     }
                 }
             }
-            if best.0 <= tol {
+            // (lines running alongside each other for a while are a double line or
+            // hatching, not two shapes kissing at a point)
+            let near_run = {
+                let mut run = 0usize;
+                let mut longest = 0usize;
+                for p in a.iter() {
+                    let close = b.windows(2).any(|s| seg_dist(*p, s[0], s[1]).0 <= tol);
+                    run = if close { run + 1 } else { 0 };
+                    longest = longest.max(run);
+                }
+                longest as f32 * 2.0
+            };
+            if best.0 <= tol && near_run <= 3.0 * wa.max(wb) + 10.0 {
                 let at = ((best.1.0 + best.2.0) / 2.0, (best.1.1 + best.2.1) / 2.0);
                 if !found.iter().any(|f| (f.0 - at.0).hypot(f.1 - at.1) < 20.0) {
                     found.push(at);
@@ -664,10 +703,20 @@ fn feathering(input: &Input, r: &mut Report) {
     // short strokes lying along each other, close together: one line drawn as many
     let mut clumps: Vec<P> = Vec::new();
     let mut in_clumps = 0;
+    // (in a grid of 48 px cells: each short stroke is only compared with its neighbours')
+    let cell = 48.0f32;
+    let key = |p: P| ((p.0 / cell).floor() as i32, (p.1 / cell).floor() as i32);
+    let mut grid: std::collections::HashMap<(i32, i32), Vec<usize>> = Default::default();
     for (i, a) in shorts.iter().enumerate() {
-        let near = shorts
-            .iter()
-            .enumerate()
+        grid.entry(key(a.0)).or_default().push(i);
+    }
+    for (i, a) in shorts.iter().enumerate() {
+        let (kx, ky) = key(a.0);
+        let near = (-1..=1)
+            .flat_map(|dx| (-1..=1).map(move |dy| (kx + dx, ky + dy)))
+            .filter_map(|k| grid.get(&k))
+            .flatten()
+            .map(|&j| (j, &shorts[j]))
             .filter(|(j, b)| {
                 // (along each other: close along the line, hardly apart across it; hatching
                 // lies side by side instead)

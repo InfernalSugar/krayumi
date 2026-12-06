@@ -2,15 +2,18 @@
 //! turns it on in Settings › Drawing checks, and then it uses *their* account:
 //!
 //! - **ChatGPT (Codex app):** their ChatGPT subscription through OpenAI's own Codex app
-//!   (`codex`), installed and signed in by them (`codex login`). We run it read-only on a
-//!   temporary folder holding only the picture.
+//!   (`codex`), installed and signed in by them (`codex login`). We run it in its read-only
+//!   sandbox (it can't change a file) in a private temporary folder holding only the
+//!   picture, and ask it to look only at that.
 //! - **OpenAI API key** (or any service that speaks OpenAI's chat API, at an address they
 //!   give).
 //! - **Claude API key** (Anthropic's Messages API).
 //!
-//! The picture (shrunk to [`SIDE`]) goes to that service and nowhere else; the answer comes
-//! back as JSON in the shape of [`SCHEMA`]. The key is kept in its own file in the config
-//! folder (`ai.json`, readable by the person only), never in the settings or a project.
+//! The picture (shrunk to [`SIDE`]) and the canvas size go to that service and nowhere else
+//! (no project or layer names: text from someone else's file never reaches the AI); the
+//! answer comes back as JSON in the shape of [`SCHEMA`]. Each service's key is kept in its
+//! own field of a file in the config folder (`ai.json`, readable by the person only), never
+//! in the settings or a project, and only ever sent to that service.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -54,18 +57,52 @@ impl Provider {
 }
 
 /// The AI settings, `ai.json` in the config folder.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AiSettings {
     pub provider: Provider,
     /// empty: the provider's default
     pub model: String,
-    pub key: String,
-    /// OpenAI-compatible services: their address (empty: OpenAI's)
+    /// each service's own key (one is never sent to another)
+    pub openai_key: String,
+    pub claude_key: String,
+    /// OpenAI-compatible services: their address (empty: OpenAI's); `https://` only, or
+    /// `http://` to this computer
     pub base_url: String,
 }
 
+/// (keys never printed)
+impl std::fmt::Debug for AiSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AiSettings")
+            .field("provider", &self.provider)
+            .field("model", &self.model)
+            .field("openai_key", &masked(&self.openai_key))
+            .field("claude_key", &masked(&self.claude_key))
+            .field("base_url", &self.base_url)
+            .finish()
+    }
+}
+
 impl AiSettings {
+    /// The key of the service chosen ("" for Codex).
+    pub fn key(&self) -> &str {
+        match self.provider {
+            Provider::Codex => "",
+            Provider::OpenAi => self.openai_key.trim(),
+            Provider::Claude => self.claude_key.trim(),
+        }
+    }
+
+    /// The chosen service's key set to `k`.
+    pub fn set_key(&mut self, k: &str) {
+        match self.provider {
+            Provider::Codex => {}
+            Provider::OpenAi => self.openai_key = k.trim().to_string(),
+            Provider::Claude => self.claude_key = k.trim().to_string(),
+        }
+    }
+
     pub fn model(&self) -> String {
         let m = self.model.trim();
         if m.is_empty() {
@@ -79,9 +116,24 @@ impl AiSettings {
     pub fn ready(&self) -> bool {
         match self.provider {
             Provider::Codex => true,
-            _ => !self.key.trim().is_empty(),
+            Provider::OpenAi => !self.key().is_empty() && address_ok(&self.base_url),
+            Provider::Claude => !self.key().is_empty(),
         }
     }
+}
+
+/// Whether an OpenAI-compatible address is safe to send a key to: empty (OpenAI's own),
+/// `https://…`, or `http://` to this computer.
+pub fn address_ok(url: &str) -> bool {
+    let u = url.trim().to_lowercase();
+    if u.is_empty() || u.starts_with("https://") {
+        return true;
+    }
+    let Some(rest) = u.strip_prefix("http://") else {
+        return false;
+    };
+    let host = rest.split(['/', ':']).next().unwrap_or("");
+    matches!(host, "localhost" | "127.0.0.1" | "[::1]")
 }
 
 fn file() -> PathBuf {
@@ -195,15 +247,17 @@ drawing (there is no reference to copy). Judge it as art: construction, proporti
 perspective, line quality, values, colour, composition, readability. Be specific to this \
 picture, never generic, and kind: the student should want to keep drawing.";
 
-/// What's asked, with what the app knows of the drawing.
+/// What's asked, with what the app knows of the drawing (only numbers: no text from the
+/// project).
 pub fn prompt(context: &str) -> String {
     format!(
         "Critique this drawing. Give: a one or two sentence summary; up to three things done \
          well (praise); and up to five fixes, most important first, each with a short title, \
          a concrete tip the student can act on in their next attempt, and where it is as x \
          and y from 0 to 1 across and down the picture with r the size of the area (0 to 1). \
-         Use x = y = r = -1 for a fix about the whole picture. Answer only with JSON in the \
-         schema given.{}",
+         Use x = y = r = -1 for a fix about the whole picture. Look only at the attached \
+         picture: don't open or read any other file. Answer only with JSON in the schema \
+         given.{}",
         if context.trim().is_empty() {
             String::new()
         } else {
@@ -334,6 +388,9 @@ pub fn openai_body(a: &AiSettings, png: &[u8], context: &str) -> serde_json::Val
 }
 
 fn ask_openai(a: &AiSettings, png: &[u8], context: &str) -> Result<String, String> {
+    if !address_ok(&a.base_url) {
+        return Err("the address must start with https:// (or be http:// to this computer)".into());
+    }
     let base = a.base_url.trim().trim_end_matches('/');
     let base = if base.is_empty() {
         "https://api.openai.com/v1"
@@ -344,7 +401,7 @@ fn ask_openai(a: &AiSettings, png: &[u8], context: &str) -> Result<String, Strin
     let v = send(
         agent()
             .post(&url)
-            .header("Authorization", &format!("Bearer {}", a.key.trim())),
+            .header("Authorization", &format!("Bearer {}", a.key())),
         &openai_body(a, png, context),
     )?;
     if let Some(r) = v["choices"][0]["message"]["refusal"].as_str() {
@@ -379,7 +436,7 @@ fn ask_claude(a: &AiSettings, png: &[u8], context: &str) -> Result<String, Strin
     let v = send(
         agent()
             .post("https://api.anthropic.com/v1/messages")
-            .header("x-api-key", a.key.trim())
+            .header("x-api-key", a.key())
             .header("anthropic-version", "2026-10-21")
             .header("anthropic-beta", "server-side-fallback-2026-07-01"),
         &claude_body(a, png, context),
@@ -498,16 +555,32 @@ pub fn codex_args(
     v
 }
 
+/// A new temporary folder only this user can open (a name nobody could have made first).
+fn private_dir() -> Result<PathBuf, String> {
+    let base = std::env::temp_dir();
+    for k in 0..16u32 {
+        let n = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let tag = blake3::hash(format!("{}-{n}-{k}", std::process::id()).as_bytes()).to_hex();
+        let dir = base.join(format!("krayumi-check-{}", &tag[..20]));
+        let mut b = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            b.mode(0o700);
+        }
+        // (`create`, not `create_all`: it fails if the name's taken, and then another is tried)
+        if b.create(&dir).is_ok() {
+            return Ok(dir);
+        }
+    }
+    Err("no temporary folder could be made".into())
+}
+
 fn ask_codex(a: &AiSettings, png: &[u8], context: &str) -> Result<String, String> {
     let exe = codex_path().ok_or("the Codex app isn't installed (Settings › Drawing checks)")?;
-    let dir = std::env::temp_dir().join(format!(
-        "krayumi-check-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis())
-    ));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dir = private_dir()?;
     let result = (|| {
         let (pic, sch, out) = (
             dir.join("drawing.png"),
@@ -516,12 +589,15 @@ fn ask_codex(a: &AiSettings, png: &[u8], context: &str) -> Result<String, String
         );
         std::fs::write(&pic, png).map_err(|e| e.to_string())?;
         std::fs::write(&sch, SCHEMA).map_err(|e| e.to_string())?;
+        // (what it says while working goes to a file: a pipe nobody reads could fill and
+        // stop it)
+        let log = std::fs::File::create(dir.join("codex.log")).map_err(|e| e.to_string())?;
         let mut child = std::process::Command::new(exe)
             .args(codex_args(a, &dir, &pic, &sch, &out))
             .current_dir(&dir)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
+            .stderr(log)
             .spawn()
             .map_err(|e| format!("the Codex app couldn't be started ({e})"))?;
         if let Some(mut i) = child.stdin.take() {
@@ -536,16 +612,13 @@ fn ask_codex(a: &AiSettings, png: &[u8], context: &str) -> Result<String, String
             }
             if started.elapsed() > TIMEOUT {
                 let _ = child.kill();
+                let _ = child.wait();
                 return Err("the Codex app took too long".to_string());
             }
             std::thread::sleep(Duration::from_millis(200));
         };
         if !status.success() {
-            let mut err = String::new();
-            if let Some(mut e) = child.stderr.take() {
-                use std::io::Read;
-                let _ = e.read_to_string(&mut err);
-            }
+            let err = std::fs::read_to_string(dir.join("codex.log")).unwrap_or_default();
             let last = err
                 .lines()
                 .rev()
@@ -581,7 +654,7 @@ mod tests {
         let png = png_of(4, 2, &[255u8; 32]).unwrap();
         let a = AiSettings {
             provider: Provider::Claude,
-            key: "k".into(),
+            claude_key: "k".into(),
             ..AiSettings::default()
         };
         let c = claude_body(&a, &png, "a cat");
@@ -642,8 +715,33 @@ mod tests {
             ..AiSettings::default()
         };
         assert!(!a.ready());
-        a.key = "x".into();
+        a.set_key("x");
         assert!(a.ready());
+        // (each service its own key: switching never sends one to another)
+        a.provider = Provider::Claude;
+        assert_eq!(a.key(), "");
+        assert!(!a.ready());
+        // (a key only goes over https, or to this computer)
+        a.provider = Provider::OpenAi;
+        a.base_url = "http://example.com/v1".into();
+        assert!(!a.ready());
+        a.base_url = "http://localhost:11434/v1".into();
+        assert!(a.ready());
+        assert!(!format!("{a:?}").contains("\"x\""), "keys aren't printed");
+    }
+
+    #[test]
+    fn the_temporary_folder_is_private() {
+        let d = private_dir().unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&d).unwrap().permissions().mode() & 0o077,
+                0
+            );
+        }
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
@@ -657,7 +755,7 @@ mod tests {
     fn settings_are_kept_privately() {
         let a = AiSettings {
             provider: Provider::Claude,
-            key: "secret".into(),
+            claude_key: "secret".into(),
             ..AiSettings::default()
         };
         save(&a).unwrap();

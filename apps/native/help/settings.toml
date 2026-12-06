@@ -250,7 +250,7 @@ where = [
 ]
 about = [
   "Check with maths turns on Krayumi's own rules, and lists them so you can switch any one off: tangents, wobbly lines, feathered lines, values, the eye pulled to the edge, perspective, and colours outside the gamut mask.",
-  "Check with AI asks an AI for a teacher's critique, using your own account. ChatGPT (Codex app) uses your ChatGPT subscription through OpenAI's Codex app, which you install and sign in to yourself; Krayumi finds it and says whether it's signed in. OpenAI API key and Claude API key use a key you paste; it's kept on this computer only, in a file only you can read, never in your projects or settings. For OpenAI you can give the address of another service that speaks the same API.",
+  "Check with AI asks an AI for a teacher's critique, using your own account. ChatGPT (Codex app) uses your ChatGPT subscription through OpenAI's Codex app, which you install and sign in to yourself; Krayumi finds it and says whether it's signed in. OpenAI API key and Claude API key each keep their own key that you paste; it's kept on this computer only, in a file only you can read, never in your projects or settings, and only sent to that service. For OpenAI you can give the address of another service that speaks the same API (https:// only, or http:// to this computer).",
   "Model is optional: leave it empty for the usual one.",
 ]
 how = [
@@ -264,7 +264,7 @@ uses = [
   "Keeping checks offline and free by using maths only.",
 ]
 notes = [
-  "Only the picture (made smaller) and the layer names go to the AI, and only when you press Check my drawing.",
+  "Only the picture (made smaller) and its size go to the AI, and only when you press Check my drawing.",
   "API keys cost a little per check on your own account.",
 ]
 tips = []

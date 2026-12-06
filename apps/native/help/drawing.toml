@@ -596,7 +596,7 @@ uses = [
 notes = [
   "The maths checks only judge lines they know were drawn here or kept editable; pictures imported as pixels are judged by their values and colours only.",
   "The AI needs the internet and your own account; each check uses a little of it.",
-  "Only the picture (made smaller) and the layer names are sent, and only when you press Check my drawing.",
+  "Only the picture (made smaller) and its size are sent, and only when you press Check my drawing.",
 ]
 tips = [
   "Turn off a maths check you don't need for a piece (a loose sketch doesn't need the perspective check).",

@@ -15,16 +15,17 @@ and the person's account.
     offline, explainable, the same answer each time. Each rule can be switched off.
   - **With AI:** a vision model's critique, through the person's own account only:
     - their **ChatGPT subscription**, through OpenAI's own Codex app (`codex exec`), which
-      they install and sign in to themselves; Krayumi runs it read-only on a temporary
-      folder holding only the picture;
+      they install and sign in to themselves; Krayumi runs it in its read-only sandbox in a
+      private temporary folder holding only the picture, and asks it to look only at that;
     - their own **OpenAI API key** (or another service speaking OpenAI's chat API, at an
       address they give);
     - their own **Claude API key** (Anthropic's Messages API).
 - **What's sent:** only when the person presses Check my drawing, and only the picture
-  (shrunk to 1568 px) and the layer names, to the service they chose. Nothing goes to
-  Krayumi's own servers.
+  (shrunk to 1568 px) and its size, to the service they chose; no text from the project
+  (names could carry instructions to the AI). Nothing goes to Krayumi's own servers.
 - **Keys** stay on the computer, in `ai.json` in the config folder (readable by the person
-  only), never in settings, projects or bug reports.
+  only), one per service and only ever sent to it (a custom OpenAI-compatible address must
+  be `https://`, or `http://` to this computer); never in settings, projects or bug reports.
 - **The reference-based grade stays maths-only** (the score out of 10, drills, daily and
   lobby scores): ADR-0002 still holds there. AI answers are shown as advice, never as a
   score, and labelled as the AI's opinion.

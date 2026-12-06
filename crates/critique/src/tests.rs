@@ -382,3 +382,46 @@ fn a_4k_picture_checks_in_under_two_seconds() {
     assert!(r.ms < bar, "{} ms", r.ms);
     eprintln!("4K check: {:.0} ms", r.ms);
 }
+
+#[test]
+fn close_parallel_lines_are_not_tangents() {
+    let strokes = (0..20)
+        .map(|k| {
+            line(
+                (100.0, 100.0 + k as f32 * 5.0),
+                (700.0, 100.0 + k as f32 * 5.0),
+                2.0,
+            )
+        })
+        .collect();
+    let r = check(&input(strokes));
+    assert!(!ids(&r).contains(&"tangents"), "{:?}", r.fixes);
+}
+
+/// Thousands of strokes (a busy drawing) and tens of thousands of dabs stay quick.
+#[test]
+fn many_strokes_check_quickly() {
+    let mut strokes: Vec<Stroke> = (0..3000)
+        .map(|k| {
+            let x = (k as f32 * 37.0) % 1900.0;
+            let y = (k as f32 * 53.0) % 1900.0;
+            line((x, y), (x + 60.0, y + 25.0), 3.0)
+        })
+        .collect();
+    strokes.extend((0..30_000).map(|k| {
+        let x = (k as f32 * 7.3) % 1990.0;
+        let y = (k as f32 * 11.7) % 1990.0;
+        line((x, y), (x + 6.0, y + 2.0), 2.0)
+    }));
+    let mut i = input(strokes);
+    i.doc_w = 2000.0;
+    i.doc_h = 2000.0;
+    let r = check(&i);
+    let bar = if cfg!(debug_assertions) {
+        60_000.0
+    } else {
+        3_000.0
+    };
+    assert!(r.ms < bar, "{} ms", r.ms);
+    eprintln!("many strokes: {:.0} ms", r.ms);
+}
