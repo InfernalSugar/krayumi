@@ -56,6 +56,8 @@ pub struct TabsUi {
     pub send: Option<(u32, usize)>,
     /// a file to open in the new tab (a sketchbook's frame sent to a project)
     pub open_after: Option<String>,
+    /// a project made from a sketchbook's frame asked to be put back into it
+    pub put_back: bool,
 }
 
 /// The tab under (x, y), other than this one (where a dragged layer would go).

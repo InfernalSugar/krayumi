@@ -1408,6 +1408,88 @@ impl Painter {
         self.changed_keys.drain().collect()
     }
 
+    /// Pixels laid on layer `id` anywhere (a sketchbook's area put back): straight sRGB RGBA8,
+    /// `w` × `h`, with its top left at document place (`x0`, `y0`), in place of what's there
+    /// (see-through pixels clear it); everything outside the area stays. One undo step.
+    /// False if nothing changed, the layer isn't there or is locked, or the size is wrong.
+    pub fn put_area(&mut self, id: u32, x0: i64, y0: i64, w: u32, h: u32, rgba: &[u8]) -> bool {
+        if rgba.len() != (w as usize) * (h as usize) * 4 || w == 0 || h == 0 || !self.idle() {
+            return false;
+        }
+        let Some(li) = self.index_of(id) else {
+            return false;
+        };
+        if self.layers[li].props.locked {
+            return false;
+        }
+        let ts = TILE_SIZE as i64;
+        let (tx0, ty0) = (x0.div_euclid(ts), y0.div_euclid(ts));
+        let (tx1, ty1) = (
+            (x0 + w as i64 - 1).div_euclid(ts),
+            (y0 + h as i64 - 1).div_euclid(ts),
+        );
+        let mut snap = Snapshot::new();
+        let l = &self.layers[li];
+        for ty in ty0..=ty1 {
+            for tx in tx0..=tx1 {
+                let key = (tx as i32, ty as i32);
+                let mut tile = l
+                    .surface
+                    .tiles
+                    .get(&key)
+                    .cloned()
+                    .unwrap_or_else(empty_tile);
+                let mut changed = false;
+                for py in 0..ts {
+                    let y = ty * ts + py - y0;
+                    if y < 0 || y >= h as i64 {
+                        continue;
+                    }
+                    for px in 0..ts {
+                        let x = tx * ts + px - x0;
+                        if x < 0 || x >= w as i64 {
+                            continue;
+                        }
+                        let i = ((y * w as i64 + x) * 4) as usize;
+                        let a = rgba[i + 3] as f32 / 255.0;
+                        let out = if rgba[i + 3] == 0 {
+                            [0; 4]
+                        } else {
+                            premul_fix15(
+                                [
+                                    rgba[i] as f32 / 255.0,
+                                    rgba[i + 1] as f32 / 255.0,
+                                    rgba[i + 2] as f32 / 255.0,
+                                ],
+                                a,
+                            )
+                        };
+                        let d = &mut tile[py as usize][px as usize];
+                        if *d != out {
+                            *d = out;
+                            changed = true;
+                        }
+                    }
+                }
+                if changed {
+                    // (cleared whole: no tile kept there at all)
+                    let empty = tile.iter().all(|row| row.iter().all(|p| p[3] == 0));
+                    snap.insert(key, (!empty).then_some(tile));
+                }
+            }
+        }
+        if snap.is_empty() {
+            return false;
+        }
+        self.perform(Edit::Tiles {
+            drawing: 0,
+            layer: id,
+            mask: false,
+            snap,
+        });
+        true
+    }
+
     /// Every place where some layer has paint (a sketchbook's whole picture).
     pub fn painted_keys(&self) -> Vec<(i32, i32)> {
         let mut all: HashSet<TileKey> = HashSet::new();

@@ -104,6 +104,14 @@ pub fn peek(path: &Path, name: String) -> Listed {
         found: meta.is_some(),
         stale: false,
     };
+    // (a sketchbook: its own file; its picture, no size)
+    if super::super::sketch::is_sketchbook(path) {
+        if let Some((layers, thumb)) = super::super::sketch::peek(path) {
+            item.layers = layers;
+            item.thumb = thumb.as_deref().and_then(decode_thumb);
+        }
+        return item;
+    }
     if let Ok((m, thumb)) = ppstudio::Project::peek(path) {
         item.size = Some((m.canvas.width, m.canvas.height));
         item.layers = m.layers.len();

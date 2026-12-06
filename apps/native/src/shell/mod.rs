@@ -774,6 +774,55 @@ fn switch_tab(
 
 /// A copy of layer `lid` (what it shows now) goes to the project in tab `t`, as a new layer
 /// there (made that canvas's size: kept where it is, the rest cut off or clear).
+/// This project (a sketchbook's frame) put back into the sketchbook it came from, open in
+/// another tab: its layers laid over the same place there, one undo step; that tab shown.
+fn put_back_frame(
+    e: &mut engine::Engine,
+    s: &mut State,
+    others: &mut [Option<(State, engine::Engine)>],
+) -> bool {
+    let Some(from) = s.sketch.from.clone() else {
+        return false;
+    };
+    let target = others.iter().position(|o| {
+        o.as_ref()
+            .is_some_and(|(ts, te)| te.sketch.is_some() && ts.sketch.uid == from.uid)
+    });
+    let Some(t) = target else {
+        s.project.note = format!("Open {} in a tab to put the frame back into it.", from.name);
+        return false;
+    };
+    let (w, h) = (e.painter.width(), e.painter.height());
+    // (each layer with the sketchbook layer it came from: its place in the frame's file)
+    let layers: Vec<(String, Vec<u8>, Option<u32>)> = e
+        .painter
+        .layers()
+        .iter()
+        .map(|l| {
+            let came_from = e
+                .files
+                .doc
+                .layer_ids
+                .get(&l.id)
+                .and_then(|f| from.layers.get((*f as usize).checked_sub(1)?).copied());
+            (l.props.name.clone(), e.painter.layer_rgba(l.id), came_from)
+        })
+        .collect();
+    let Some(Some((ts, te))) = others.get_mut(t) else {
+        return false;
+    };
+    let n = engine::sketch::put_back(te, ts, from.x0, from.y0, w, h, &layers);
+    s.tabs.note = Some(if n > 0 {
+        format!("Put back into {} ({n} layer(s))", from.name)
+    } else {
+        "Nothing changed: the sketchbook already shows it".into()
+    });
+    if n > 0 {
+        s.tabs.ask = Some(tabs_ui::TabAsk::Show(t));
+    }
+    n > 0
+}
+
 fn send_layer(
     e: &mut engine::Engine,
     s: &mut State,
@@ -2443,6 +2492,13 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                 s.quit_now = true;
             }
         }
+        // a frame from a sketchbook put back into it (its tab, then shown)
+        if std::mem::take(&mut s.tabs.put_back)
+            && let Some(e) = &mut eng
+        {
+            put_back_frame(e, &mut s, &mut others);
+            dirty = true;
+        }
         // a layer let go on another tab: a copy of what it shows goes to that project
         if let Some((lid, t)) = s.tabs.send.take()
             && let Some(e) = &mut eng
@@ -3071,6 +3127,82 @@ mod tab_tests {
         assert_eq!(others.len(), 1);
         assert_eq!(s.tabs.at, 0);
         drop(e);
+    }
+
+    /// A sketchbook's frame sent to a project in a new tab, filled there (a tool a sketchbook
+    /// hasn't), and put back: the sketchbook's tab gets it in place, in one undo step, and
+    /// shows.
+    #[test]
+    fn a_frame_goes_to_a_tab_and_back_into_its_sketchbook() {
+        let mut s = State::blank(Default::default());
+        s.workspace = crate::state::Workspace::Draw;
+        let mut e = engine::Engine::new(400, 300);
+        e.tick(&mut s, std::time::Instant::now());
+        e.apply(
+            &mut s,
+            &crate::state::Action::File(engine::sketch::NEW.into()),
+        );
+        e.tick(&mut s, std::time::Instant::now());
+        assert!(s.sketch.on);
+        let uid = s.sketch.uid;
+        // a frame far from the middle, sent (its file made here, as Send does)
+        let f = (-1000.0, -700.0, -900.0, -640.0);
+        let path = engine::sketch::send_to_project(&e, &s, f).unwrap();
+        let mut others = vec![None];
+        let mut serial = 0;
+        s.tabs.open_after = Some(path.to_string_lossy().into_owned());
+        let mut e = switch_tab(TabAsk::New, &mut s, e, &mut others, &mut serial, || {
+            engine::Engine::new(64, 64)
+        });
+        e.tick(&mut s, std::time::Instant::now());
+        assert!(!s.sketch.on, "an ordinary project");
+        let from = s.sketch.from.clone().expect("it knows where it came from");
+        assert_eq!((from.uid, from.x0, from.y0), (uid, -1000, -700));
+        assert_eq!((e.painter.width(), e.painter.height()), (100, 60));
+        // painted solid red there (as a fill would)
+        let lid = e.painter.active_layer();
+        let red: Vec<u8> = [230u8, 20, 20, 255].repeat(100 * 60);
+        assert!(e.painter.replace_layer_rgba(lid, &red, true));
+        // put back: into the sketchbook's tab, which shows
+        assert!(put_back_frame(&mut e, &mut s, &mut others));
+        assert_eq!(s.tabs.ask, Some(TabAsk::Show(0)));
+        let (ts, te) = others[0].as_mut().unwrap();
+        assert!(te.sketch.is_some());
+        // (x −1000 is in tile −16, 24 px in; y −700 in tile −11, 4 px in)
+        let t = te.painter.tile_picture((-16, -11)).unwrap();
+        let i = ((4 * 64 + 24) * 4) as usize;
+        assert!(
+            t[i] > 200 && t[i + 1] < 60,
+            "red in the sketchbook: {:?}",
+            &t[i..i + 4]
+        );
+        assert!(ts.project.unsaved);
+        // one undo step takes it all away again
+        te.apply(ts, &crate::state::Action::Undo);
+        te.tick(ts, std::time::Instant::now());
+        assert!(
+            te.painter
+                .tile_picture((-16, -11))
+                .is_none_or(|t| t[i] > 240 && t[i + 1] > 240)
+        );
+    }
+
+    /// A frame's project with its sketchbook closed says so, and changes nothing.
+    #[test]
+    fn put_back_needs_the_sketchbook_open() {
+        let mut s = State::blank(Default::default());
+        let mut e = engine::Engine::new(100, 60);
+        e.tick(&mut s, std::time::Instant::now());
+        s.sketch.from = Some(engine::sketch::FromSketch {
+            uid: 42,
+            x0: 0,
+            y0: 0,
+            name: "Ideas".into(),
+            layers: Vec::new(),
+        });
+        let mut others: Vec<Option<(State, engine::Engine)>> = vec![None];
+        assert!(!put_back_frame(&mut e, &mut s, &mut others));
+        assert!(s.project.note.contains("Ideas"), "{}", s.project.note);
     }
 
     #[test]

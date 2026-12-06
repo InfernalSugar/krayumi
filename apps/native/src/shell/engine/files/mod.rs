@@ -325,6 +325,8 @@ pub struct Files {
     settle_n: usize,
     settle_stamp: Option<(u64, usize)>,
     queued: Option<(PathBuf, Option<Then>)>,
+    /// a sketchbook's recovery copy being written on its own thread
+    pub sketch_autosave: Option<std::thread::JoinHandle<Result<(), String>>>,
     /// a recovery copy offered, and the file it's a copy of (none: never saved)
     offer: Option<(PathBuf, Option<PathBuf>)>,
     /// a picture being read for Import (off the thread)
@@ -1026,6 +1028,8 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         CONFIRM_DISCARD => {
             s.project.asking = None;
             if let Some(t) = e.files.then.take() {
+                // (a copy still being written would come back after it's dropped)
+                let _ = finish_sketch_autosave(e);
                 drop_recovery(s);
                 carry_out(e, s, t);
             }
@@ -1240,9 +1244,8 @@ fn first(e: &mut Engine, s: &mut State, then: Then) {
     if e.files.dialog.is_some() || s.project.asking.is_some() {
         return;
     }
-    // (a sketchbook keeps no recovery copy: it's always asked about, whatever Settings say)
-    if s.project.unsaved && !s.settings.ask_to_save && e.sketch.is_none() {
-        keep_unsaved(e, s);
+    // (kept as a recovery copy; a sketchbook's copy that couldn't be written is asked about)
+    if s.project.unsaved && !s.settings.ask_to_save && keep_unsaved(e, s) {
         carry_out(e, s, then);
         return;
     }
@@ -1272,15 +1275,40 @@ fn first(e: &mut Engine, s: &mut State, then: Then) {
 
 /// Unsaved changes left without asking (Settings): kept in a recovery copy, written before
 /// anything else replaces the document (a quit waits for it).
-fn keep_unsaved(e: &mut Engine, s: &mut State) {
+/// The unsaved work kept as a recovery copy (left for the next start). False: a
+/// sketchbook's copy couldn't be written (nothing is dropped then: it's asked about).
+fn keep_unsaved(e: &mut Engine, s: &mut State) -> bool {
     if e.files.saving.is_some() {
         // (one being written finishes first)
         wait_for_save(e, s);
     }
+    // (a sketchbook's earlier copy first: this one is written after it, never alongside)
+    let _ = finish_sketch_autosave(e);
     autosave(e, s);
+    // (a sketchbook's copy is written on its own thread: waited for, as it's all there is)
+    if e.sketch.is_some() {
+        match finish_sketch_autosave(e) {
+            Some(Ok(())) => {}
+            Some(Err(err)) => {
+                s.project.note = format!("Couldn’t keep a copy of the sketchbook: {err}");
+                return false;
+            }
+            None => return false,
+        }
+    }
     // (written: the copy is left for the next start, not dropped with the document)
     take_written(e, s, Some(Duration::from_secs(60)));
     s.project.recovery = None;
+    true
+}
+
+/// A sketchbook's recovery copy being written, waited for: how it went (None: none was).
+fn finish_sketch_autosave(e: &mut Engine) -> Option<Result<(), String>> {
+    let t = e.files.sketch_autosave.take()?;
+    Some(
+        t.join()
+            .unwrap_or_else(|_| Err("the copy's writing stopped".into())),
+    )
 }
 
 fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
@@ -1728,6 +1756,10 @@ pub fn start_save(e: &mut Engine, s: &mut State, path: &Path, then: Option<Then>
     if e.sketch.is_some() {
         match super::sketch::save_to(e, s, path) {
             Ok(()) => {
+                // (saved: its recovery copy goes, as a project's does; one still being
+                // written finishes first, or it would come back)
+                let _ = finish_sketch_autosave(e);
+                drop_recovery(s);
                 s.project.name = stem(path);
                 s.project.path = Some(path.to_path_buf());
                 s.project.recent = recent::add(path);
@@ -2061,10 +2093,15 @@ pub fn save_to(e: &mut Engine, s: &mut State, path: &Path) -> bool {
 
 /// Where the open project's recovery copy goes (the one it has, if any).
 pub fn recovery_path(s: &State) -> PathBuf {
-    s.project
-        .recovery
-        .clone()
-        .unwrap_or_else(|| recovery::path_for(&s.project.name, s.project.path.as_deref(), s.doc_id))
+    let p = s.project.recovery.clone().unwrap_or_else(|| {
+        recovery::path_for(&s.project.name, s.project.path.as_deref(), s.doc_id)
+    });
+    // (a sketchbook's copy is a sketchbook file)
+    if s.sketch.on {
+        p.with_extension(super::sketch::EXT)
+    } else {
+        p
+    }
 }
 
 fn drop_recovery(s: &mut State) {
@@ -2088,12 +2125,38 @@ fn offers_recovery() -> bool {
 
 /// The recovery copy, written on another thread (never over the project's own file).
 fn autosave(e: &mut Engine, s: &mut State) {
-    // (a sketchbook keeps no project-file recovery copy: it's saved as itself)
+    let path = recovery_path(s);
+    // a sketchbook: its recovery copy is a sketchbook file, prepared here and written on a
+    // thread of its own (the window never waits for it)
     if e.sketch.is_some() {
+        // (one copy written at a time: one still being written, this one waits for the next)
+        if e.files
+            .sketch_autosave
+            .as_ref()
+            .is_some_and(|t| !t.is_finished())
+        {
+            e.files.autosaved = Some(Instant::now());
+            return;
+        }
+        let _ = finish_sketch_autosave(e);
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let prepared = super::sketch::prepare(e, s.sketch.uid);
+        let original = s.project.path.clone();
+        let to = path.clone();
+        let done = std::thread::spawn(move || {
+            let r = prepared.write(&to);
+            if r.is_ok() {
+                recovery::note(&to, original.as_deref());
+            }
+            r
+        });
+        e.files.sketch_autosave = Some(done);
+        s.project.recovery = Some(path);
         e.files.autosaved = Some(Instant::now());
         return;
     }
-    let path = recovery_path(s);
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -2109,7 +2172,10 @@ fn find_recovery() -> Vec<(PathBuf, Option<PathBuf>)> {
     let mut found: Vec<(std::time::SystemTime, PathBuf, Option<PathBuf>)> = Vec::new();
     for entry in rd.flatten() {
         let rec = entry.path();
-        if rec.extension().is_none_or(|x| x != "ppstudio") {
+        if rec
+            .extension()
+            .is_none_or(|x| x != "ppstudio" && x != "krsketch")
+        {
             continue;
         }
         let Ok(when) = entry.metadata().and_then(|m| m.modified()) else {
@@ -2589,6 +2655,13 @@ pub fn open_sent(e: &mut Engine, s: &mut State) -> bool {
     let path = PathBuf::from(&p);
     if open_path(e, s, &path) {
         s.home.hide();
+        // (it knows the sketchbook it came from: it can be put back)
+        s.sketch.from = e
+            .files
+            .doc
+            .base
+            .as_ref()
+            .and_then(|m| super::sketch::from_extra(&m.extra));
         // (an untitled project: Save asks where, the copy in the state folder goes)
         s.project.name = stem(&path);
         s.project.path = None;

@@ -25,7 +25,14 @@ fn screen(s: &State, card: Rect, x: f64, y: f64) -> (f32, f32) {
 
 /// The bar and the frame, over a sketchbook's canvas card (`card`: its inner rect).
 pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
-    if !s.sketch.on || s.home.shown {
+    if s.home.shown {
+        return;
+    }
+    // a project made from a sketchbook's frame: it can go back
+    if !s.sketch.on {
+        if let Some(from) = s.sketch.from.clone() {
+            put_back_bar(f, card, s, &from.name);
+        }
         return;
     }
     let t = f.theme();
@@ -186,5 +193,60 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     }
     for a in acts {
         s.actions.push(Action::Other(a.to_string()));
+    }
+}
+
+/// A frame's project: "From <sketchbook>" and Put back, at the top of the canvas.
+fn put_back_bar(f: &mut Frame, card: Rect, s: &mut State, name: &str) {
+    let t = f.theme();
+    let label = format!("A frame from {name}");
+    let button = "Put back into the sketchbook";
+    let lw = f
+        .lay_out(&label, &Style::body(13.0, t.ink).weight(700), None)
+        .width;
+    let bw = kit::pill_width(f, button);
+    let bar = Rect::new(
+        card.x + 12.0,
+        card.y + 12.0,
+        16.0 + lw + 12.0 + bw + 8.0,
+        48.0,
+    );
+    let mut go = false;
+    f.overlay(|f| {
+        f.block(bar);
+        f.put(
+            Quad::rect(bar.x + 1.0, bar.y + 4.0, bar.w, bar.h, alpha(t.ink, 0.10))
+                .radius(16.0)
+                .shadow(12.0),
+        );
+        f.put(
+            Quad::rect(bar.x, bar.y, bar.w, bar.h, t.card)
+                .radius(16.0)
+                .border(1.0, alpha(t.ink, 0.14)),
+        );
+        kit::put_line(
+            f,
+            &label,
+            bar.x + 16.0,
+            bar.y + 15.0,
+            13.0,
+            t.ink,
+            700,
+            None,
+        );
+        if kit::pill(
+            f,
+            "sketch/put-back",
+            Rect::new(bar.x + 16.0 + lw + 12.0, bar.y + 4.0, bw, 40.0),
+            button,
+            Kind::Primary,
+            true,
+        ) {
+            go = true;
+        }
+    });
+    s.canvas_ui.push(bar);
+    if go {
+        s.actions.push(Action::Other("Sketch: put back".into()));
     }
 }
