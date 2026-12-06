@@ -282,7 +282,7 @@ uses = [
 ]
 notes = [
   "Strokes that snapped to a shape (a line, a circle, a rectangle) keep their shape handles: drag them to change the shape, or pick Ellipse / Circle in the bar to change its kind.",
-  "Paint that isn't a stroke (a fill, a filter, a paste) makes the strokes it touches plain pixels on a plain layer.",
+  "Paint that isn't a stroke (a filter, a paste, a transform) makes the strokes it touches plain pixels on a plain layer. A fill goes under them instead, and they stay editable.",
   "Very many strokes make moving them slower, as each is drawn again.",
 ]
 tips = [

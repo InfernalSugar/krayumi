@@ -1291,6 +1291,9 @@ pub struct Painter {
     /// base tiles other paint changed (their strokes must become plain pixels): the app
     /// takes them with `take_tainted`
     tainted: Vec<(u32, Vec<TileKey>)>,
+    /// a fill going on: paint landing on editable strokes' bases goes into the base (the
+    /// strokes stay editable) instead of making them plain pixels
+    fold_into_base: bool,
     /// base tiles changed since the app last asked (drawing together sends them)
     base_changed: HashMap<u32, HashSet<TileKey>>,
     /// strokes the GPU can paint are left to it (see [`gpu_dabs`]); whether this stroke's
@@ -1379,6 +1382,7 @@ impl Painter {
             line_lift: None,
             bases: HashMap::new(),
             tainted: Vec::new(),
+            fold_into_base: false,
             base_changed: HashMap::new(),
             gpu_strokes: false,
             gpu_decided: false,
@@ -3473,12 +3477,43 @@ impl Painter {
         self.fill_from(x, y, rgb, opacity, tolerance, all_layers, grow, gap, &[])
     }
 
+    /// While on, paint landing on a drawing's editable strokes goes into its base, under
+    /// them, and they stay editable (a fill: Redraw at a higher resolution can still draw
+    /// them again); off (as for filters and transforms, which change the strokes' own
+    /// pixels), they become plain pixels.
+    pub fn set_fold_into_base(&mut self, on: bool) {
+        self.fold_into_base = on;
+    }
+
     /// `fill`, but the region comes from the `reference` layers' own pixels (a
     /// line-art layer, as a reference layer; with its tone lines, several, seen
     /// together as stacked) while the paint still goes on the active layer. None,
     /// or only missing layers, falls back to `fill`.
     #[allow(clippy::too_many_arguments, clippy::needless_range_loop)]
     pub fn fill_from(
+        &mut self,
+        x: u32,
+        y: u32,
+        rgb: [u8; 3],
+        opacity: f32,
+        tolerance: f32,
+        all_layers: bool,
+        grow: u32,
+        gap: u32,
+        reference: &[u32],
+    ) -> bool {
+        // (what it paints over editable strokes goes under them: see `set_fold_into_base`)
+        let was = self.fold_into_base;
+        self.fold_into_base = true;
+        let r = self.fill_from_inner(
+            x, y, rgb, opacity, tolerance, all_layers, grow, gap, reference,
+        );
+        self.fold_into_base = was;
+        r
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::needless_range_loop)]
+    fn fill_from_inner(
         &mut self,
         x: u32,
         y: u32,

@@ -213,14 +213,10 @@ fn deleting_an_old_stroke_leaves_the_others() {
 }
 
 #[test]
-fn a_fill_over_strokes_makes_them_plain_pixels_and_says_so() {
+fn a_flip_over_strokes_makes_them_plain_pixels_and_says_so() {
     let (mut e, mut s) = three();
-    s.tool = Tool::Fill;
-    s.colour = [0.0, 0.8, 0.0, 1.0];
-    at(&mut e, &mut s, Phase::Down, (200.0, 60.0), 0);
-    at(&mut e, &mut s, Phase::Up, (200.0, 60.0), 10);
-    e.tick(&mut s, Instant::now());
-    e.painter.flush();
+    // (a transform changes the strokes' own pixels: they can't stay editable)
+    act(&mut e, &mut s, "Flip horizontally");
     let v = &s.tooling.past;
     let n = v.baked;
     assert!(n >= 1, "said: {n}");
@@ -283,11 +279,7 @@ fn recolouring_a_stroke_200_strokes_back_on_a_4k_layer_is_quick() {
 #[test]
 fn the_plain_pixels_note_stays_after_later_steps() {
     let (mut e, mut s) = three();
-    s.tool = Tool::Fill;
-    s.colour = [0.0, 0.8, 0.0, 1.0];
-    at(&mut e, &mut s, Phase::Down, (200.0, 60.0), 0);
-    at(&mut e, &mut s, Phase::Up, (200.0, 60.0), 10);
-    e.tick(&mut s, Instant::now());
+    act(&mut e, &mut s, "Flip horizontally");
     let n = s.tooling.past.baked;
     assert!(n >= 1);
     s.tool = Tool::Brush;
@@ -360,4 +352,24 @@ fn a_locked_layers_strokes_arent_changed() {
     act(&mut e, &mut s, "Past: delete");
     assert_eq!(steps(&e), n, "nothing changed");
     assert!(s.tooling.past.why_not.is_some());
+}
+
+#[test]
+fn a_fill_goes_under_the_strokes_and_they_stay_editable() {
+    let (mut e, mut s) = three();
+    s.tool = Tool::Fill;
+    s.colour = [0.0, 0.8, 0.0, 1.0];
+    at(&mut e, &mut s, Phase::Down, (200.0, 60.0), 0);
+    at(&mut e, &mut s, Phase::Up, (200.0, 60.0), 10);
+    e.tick(&mut s, Instant::now());
+    e.painter.flush();
+    assert_eq!(s.tooling.past.baked, 0, "none made plain pixels");
+    assert_eq!(s.tooling.past.rows.len(), 3, "all still editable");
+    assert!(px(&e, 200, 60)[1] > 150, "filled");
+    // a stroke recoloured afterwards: the fill stays, under it
+    let first = s.tooling.past.rows[0].id.clone();
+    act(&mut e, &mut s, &format!("Past: pick {first}"));
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    act(&mut e, &mut s, "Past: colour");
+    assert!(px(&e, 200, 60)[1] > 150, "the fill kept");
 }
