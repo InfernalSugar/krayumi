@@ -609,3 +609,65 @@ keywords = [
   "ease",
   "animate position",
 ]
+
+[[feature]]
+id = "anim.coach"
+title = "Animation coach"
+area = "animation"
+summary = "The animation coach looks at the motion you drew and gives notes, as a mentor would, on arcs, spacing, volume, jitter and timing."
+where = [
+  "timeline:Animation coach…",
+  "window:Animation coach",
+]
+about = [
+  "The coach follows one shape through a layer's drawings (the biggest one, or the one inside a selection you made on the first drawing) and checks it against the principles animators learn first. Its path, the smooth arcs fitted to it and numbered notes are drawn over the canvas; the card beside it explains each note. Click a note to go to its frame.",
+  "Arcs: living things and thrown objects move on smooth curves (the path of action). The coach splits the path where it turns sharply, a bounce or a change of direction, fits a smooth arc to each part, and flags a drawing that sits off its arc.",
+  "Spacing: how far the shape moves from one drawing to the next decides how fast it feels. Gaps that grow mean speeding up (easing out of a pose), gaps that shrink mean slowing down (easing into one). The coach reads the ease of each part, draws its spacing as a timing chart, and flags a step that breaks the pattern.",
+  "Volume: a shape keeps its volume as it moves. Squash and stretch change its shape, not its size. The coach measures each drawing's area (holes filled) and flags one that grows or shrinks against its neighbours.",
+  "Jitter: a part meant to hold still that shifts a pixel or two between drawings looks like it's shaking. If every drawing shifts a little, it's a boil, and that's left alone.",
+  "Timing: drawings a second, ones, twos or threes, the longest hold, and a long hold in the middle of a move, which reads as a stop.",
+]
+how = [
+  "Animate something on a cel layer: three drawings or more.",
+  "To follow one part (a hand, a head), select around it on the first drawing first; otherwise the biggest shape is followed.",
+  "Set a loop range to check only part of the cut, if you like.",
+  "Right-click the layer's name on the timeline › Animation coach….",
+  "Read the notes; click one to go to its frame, fix the drawing, then click Check again.",
+]
+uses = [
+  "A second pair of eyes on a bouncing ball, a pendulum or a walk before cleanup.",
+  "Learning the principles of animation with your own drawings as the examples.",
+]
+notes = [
+  "The coach measures the shape it follows, not what it means: trust your eye when a note doesn't fit what you intended (a deliberate jump, a cartoony change of size).",
+  "Show marks and Hide marks only change what's drawn over the canvas, never your drawings.",
+]
+tips = [
+  "Draw the path of action and a spacing chart before the in-betweens: the coach's marks show them for you afterwards.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a layer's name",
+  "Animation coach…",
+]
+practice = "Run the animation coach on a layer you animated."
+related = [
+  "anim.timeline",
+  "anim.markers",
+]
+keywords = [
+  "animation coach",
+  "arcs",
+  "path of action",
+  "spacing",
+  "ease in",
+  "ease out",
+  "slow in",
+  "volume",
+  "squash and stretch",
+  "jitter",
+  "boil",
+  "timing",
+  "principles of animation",
+]

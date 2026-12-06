@@ -322,6 +322,8 @@ pub struct State {
     pub branches: crate::shell::engine::branches::BranchesUi,
     /// Check my drawing (`engine::check`): its card, results, Settings › Drawing checks
     pub check: crate::shell::engine::check::CheckUi,
+    /// the animation coach (`engine::coach`): its card and notes
+    pub coach: crate::shell::engine::coach::CoachUi,
     /// the keyboard's been used to move round the window (Tab) since the app opened (practice
     /// checks it)
     pub keyboard_used: bool,
@@ -651,6 +653,7 @@ impl State {
             sketch: Default::default(),
             branches: Default::default(),
             check: Default::default(),
+            coach: Default::default(),
             keyboard_used: false,
             did: Default::default(),
             help: Default::default(),

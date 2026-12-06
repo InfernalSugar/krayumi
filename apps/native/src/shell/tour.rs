@@ -885,6 +885,13 @@ fn practice_timing() -> Vec<Step> {
             "Import a sound, then press the mouth icon on its row of the timeline.",
         ),
         task(
+            "Animation coach",
+            "Run the animation coach on a layer you animated.",
+            Wait::Did(&["act:Animation coach…"]),
+            "anim.coach",
+            "Right-click a layer's name on the timeline › Animation coach….",
+        ),
+        task(
             "Find beats",
             "Open Find beats on a sound.",
             Wait::Did(&["act:Beats: open *"]),
