@@ -10,7 +10,7 @@ use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::bones::{
-    self, ADD, BoneDrag as Drag, CLOSE, KEY, MAKE, PIN, STEP, UNDO_BONE, UNKEY,
+    self, ADD, BoneDrag as Drag, CLOSE, KEY, MAKE, PAINT, PIN, STEP, UNDO_BONE, UNKEY, UNPAINT,
 };
 use crate::shell::kit;
 use crate::state::{Action, State};
@@ -27,6 +27,14 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         return;
     };
     let posing = s.bones_ui.mode == 1;
+    let weighting = s.bones_ui.mode == 2;
+    let radius = if s.bones_ui.radius > 0.0 {
+        s.bones_ui.radius
+    } else {
+        24.0
+    };
+    let mut dabs = s.bones_ui.dabs.clone();
+    let mut picked = s.bones_ui.bone.min(rig.bones.len().saturating_sub(1));
     let n = rig.bones.len();
     // the pose shown: the drag's, else the keys' on this frame
     let dragging: Option<Drag> = s.bones_ui.drag;
@@ -64,10 +72,49 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let p = f.pointer();
         let doc = s.view.to_doc(canvas, p.x, p.y);
         let screen = |q: (f32, f32)| s.view.to_screen(canvas, q.0, q.1);
+        // posing: the drawing bent as the bones are, a ghost over it
+        if posing && let Some((gw, gh, px, key)) = &s.bones_ui.ghost {
+            let a = screen((0.0, 0.0));
+            let b = screen((s.view.doc_w as f32, s.view.doc_h as f32));
+            f.picture(
+                &format!("bones/ghost/{key}"),
+                *gw,
+                *gh,
+                px,
+                Rect::new(a.0, a.1, b.0 - a.0, b.1 - a.1),
+            );
+        }
+        // painting weights: what's painted (the bone picked's stronger), the stroke going on
+        if weighting {
+            let k = s.view.zoom.max(0.01);
+            for &(bi, x, y, r) in rig.paint.iter() {
+                let c = screen((x, y));
+                let rr = r * k;
+                let a = if bi == picked { 0.22 } else { 0.07 };
+                f.put(
+                    Quad::rect(c.0 - rr, c.1 - rr, rr * 2.0, rr * 2.0, alpha(BONE, a)).radius(rr),
+                );
+            }
+            for &(x, y) in &dabs {
+                let c = screen((x, y));
+                let rr = radius * k;
+                f.put(
+                    Quad::rect(c.0 - rr, c.1 - rr, rr * 2.0, rr * 2.0, alpha(BONE, 0.25))
+                        .radius(rr),
+                );
+            }
+            let rr = radius * k;
+            f.put(
+                Quad::rect(p.x - rr, p.y - rr, rr * 2.0, rr * 2.0, [0.0; 4])
+                    .radius(rr)
+                    .border(1.5, BONE),
+            );
+        }
         // the bones
         for (i, b) in rig.bones.iter().enumerate() {
             let (h, tl) = (screen(placed[i].head), screen(bones::tail(b, &placed[i])));
-            f.put(Quad::segment(h, tl, 6.0, alpha(BONE, 0.85)));
+            let width = if weighting && i == picked { 10.0 } else { 6.0 };
+            f.put(Quad::segment(h, tl, width, alpha(BONE, 0.85)));
             f.put(
                 Quad::rect(h.0 - 6.0, h.1 - 6.0, 12.0, 12.0, t.card)
                     .radius(6.0)
@@ -80,7 +127,27 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             f.put(Quad::segment(screen(a), (p.x, p.y), 4.0, alpha(BONE, 0.5)));
         }
         if res.held && p.pressed && dragging.is_none() && !card.contains(p.x, p.y) {
-            let grab = if posing {
+            // (weights: a press on a bone picks it; elsewhere it paints)
+            let on_bone = rig.bones.iter().enumerate().find(|(i, b)| {
+                let (a, c) = (screen(placed[*i].head), screen(bones::tail(b, &placed[*i])));
+                let (dx, dy) = (c.0 - a.0, c.1 - a.1);
+                let l2 = (dx * dx + dy * dy).max(1e-6);
+                let t = (((p.x - a.0) * dx + (p.y - a.1) * dy) / l2).clamp(0.0, 1.0);
+                (p.x - a.0 - t * dx).hypot(p.y - a.1 - t * dy) < 10.0
+            });
+            let grab = if weighting {
+                match on_bone {
+                    Some((i, _)) => {
+                        picked = i;
+                        None
+                    }
+                    None if n > 0 => {
+                        dabs = vec![doc];
+                        Some(Drag::Paint)
+                    }
+                    None => None,
+                }
+            } else if posing {
                 // the nearest posed tail, within reach on screen
                 rig.bones
                     .iter()
@@ -98,6 +165,14 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             if grab.is_some() {
                 drag_now = grab;
             }
+        }
+        if dragging == Some(Drag::Paint)
+            && p.down
+            && dabs
+                .last()
+                .is_none_or(|l| (l.0 - doc.0).hypot(l.1 - doc.1) > radius * 0.4)
+        {
+            dabs.push(doc);
         }
         if let Some(Drag::Turn(i)) = dragging {
             // the bone's own turn so its tail points at the pointer
@@ -117,6 +192,14 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                     let v: Vec<String> = turns.iter().map(|x| format!("{x:.5}")).collect();
                     acts.push(format!("{KEY}{}", v.join(" ")));
                 }
+                Some(Drag::Paint) => {
+                    let v: Vec<String> = dabs
+                        .iter()
+                        .map(|d| format!("{:.1} {:.1} {radius:.1}", d.0, d.1))
+                        .collect();
+                    acts.push(format!("{PAINT}{picked} {}", v.join(" ")));
+                    dabs.clear();
+                }
                 None => {}
             }
             drag_now = None;
@@ -131,16 +214,26 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         f.put(Quad::rect(card.x, card.y, card.w, card.h, t.card).radius(20.0).border(1.0, t.line).shadow(16.0));
         f.column_in(card.inset(16.0), 8.0, |f| {
             f.heading("Bones");
-            f.tabs("bones/mode", &["Draw bones", "Pose"], &mut mode);
-            let help = if mode == 0 {
-                "Drag on the drawing to draw a bone. Start on a bone's end to join it (it turns with that bone)."
-            } else {
-                "Go to a frame and drag a bone's end to pose it: a key is set there. Pose at least two frames."
+            f.tabs("bones/mode", &["Draw bones", "Pose", "Weights"], &mut mode);
+            let help = match mode {
+                0 => "Drag on the drawing to draw a bone. Start on a bone's end to join it (it turns with that bone).",
+                1 => "Go to a frame and drag a bone's end to pose it: a key is set there. Pose at least two frames. The orange ghost shows the drawing bent.",
+                _ => "Click a bone to pick it, then paint over the parts that should follow it. Painted areas follow their bone; the rest stays automatic.",
             };
             kit::text(f, help, 12.0, kit::subtle(), 500);
             kit::text(f, &format!("{n} bone{}", if n == 1 { "" } else { "s" }), 13.0, t.ink, 700);
             if n > 0 && f.button("bones/undo", "Remove the last bone", Kind::Ghost).clicked {
                 acts.push(UNDO_BONE.into());
+            }
+            if mode == 2 && n > 0 {
+                kit::text(f, &format!("Painting for bone {} · brush {:.0} px", picked + 1, radius), 13.0, t.ink, 700);
+                let mut r = radius;
+                if f.slider("bones/radius", &mut r, 4.0, 120.0, W - 32.0).changed {
+                    s.bones_ui.radius = r;
+                }
+                if !rig.paint.is_empty() && f.button("bones/unpaint", "Clear painted weights", Kind::Ghost).clicked {
+                    acts.push(UNPAINT.into());
+                }
             }
             let keys: Vec<String> = rig.keys.iter().map(|k| (k.frame + 1).to_string()).collect();
             kit::text(
@@ -192,6 +285,11 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     });
     s.bones_ui.mode = mode;
     s.bones_ui.drag = drag_now;
+    s.bones_ui.dabs = dabs;
+    s.bones_ui.bone = picked;
+    if s.bones_ui.radius <= 0.0 {
+        s.bones_ui.radius = radius;
+    }
     s.bones_ui.turns = turns;
     s.actions.extend(acts.into_iter().map(Action::Other));
 }

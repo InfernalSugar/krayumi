@@ -411,7 +411,13 @@ pub struct Rig {
     /// (layer, bone)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pins: Vec<(u32, u32)>,
+    /// weights painted by hand: [bone, x, y, radius]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paint: Vec<[f32; 4]>,
 }
+
+/// The most painted dabs a rig keeps.
+pub const RIG_PAINT_MAX: usize = 20_000;
 
 fn two() -> u32 {
     2
@@ -1271,7 +1277,12 @@ impl Project {
                 || rig
                     .pins
                     .iter()
-                    .any(|(l, b)| *b as usize >= n || !m.layers.iter().any(|x| x.id == *l));
+                    .any(|(l, b)| *b as usize >= n || !m.layers.iter().any(|x| x.id == *l))
+                || rig.paint.len() > RIG_PAINT_MAX
+                || rig
+                    .paint
+                    .iter()
+                    .any(|d| d[0] < 0.0 || d[0] as usize >= n || !(d[3] > 0.0 && d[3] < 10_000.0));
             if bad {
                 return Err(Error::Invalid(format!("the rig on layer {}", rig.layer)));
             }

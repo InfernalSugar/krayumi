@@ -741,6 +741,7 @@ about = [
   "Redrawing an arm for every small move takes time. With bones you draw a simple skeleton over the drawing (shoulder to elbow, elbow to wrist), pose it on a few frames, and Krayumi bends the drawing to follow: the parts near a bone move with it, and joints bend smoothly.",
   "A bone drawn from the end of another joins it, and turns with it, like a forearm with the upper arm. Posing sets a key on the frame you're on; between keys the pose eases in and out.",
   "Make the frames draws every frame from the first key to the last (on ones, twos or threes) as real drawings on the layer, so they play and export exactly the same, and you can still touch any of them up by hand.",
+  "While you pose, an orange ghost shows the drawing bent as the bones are now. If a part follows the wrong bone (a sleeve bending with the forearm), switch to Weights, click the bone it should follow and paint over that part: painted areas follow their bone, the rest stays automatic. Clear painted weights starts over.",
   "For cut-out animation, pin other layers to a bone: a head, a hand or a forearm drawn on its own layer turns at the joint with that bone. Swap their drawings from the drawing library to change a hand's pose or a mouth.",
 ]
 how = [
