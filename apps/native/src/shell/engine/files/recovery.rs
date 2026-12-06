@@ -108,7 +108,10 @@ pub fn list_in(dir: &Path) -> Vec<Listed> {
         .flatten()
         .map(|e| e.path())
         // (not a save of one still being written: `….ppstudio.saving`)
-        .filter(|p| p.extension().is_some_and(|x| x == "ppstudio"))
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|x| x == "ppstudio" || x == "krsketch")
+        })
         .map(|p| {
             let of = of(&p);
             let name = of

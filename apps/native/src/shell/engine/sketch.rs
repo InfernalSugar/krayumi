@@ -57,6 +57,28 @@ pub struct SketchUi {
     pub frame: Option<(f64, f64, f64, f64)>,
     /// tiles drawn, and their bytes (shown in the bar)
     pub tiles: usize,
+    /// this sketchbook's own number (kept in its file): a frame sent from it knows where to
+    /// go back
+    pub uid: u64,
+    /// this project is a frame sent from a sketchbook: which, where, and its name
+    pub from: Option<FromSketch>,
+}
+
+/// Where a project made from a sketchbook's frame came from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FromSketch {
+    pub uid: u64,
+    pub x0: i64,
+    pub y0: i64,
+    pub name: String,
+}
+
+fn new_uid() -> u64 {
+    let n = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
+    let h = blake3::hash(format!("{}-{n}", std::process::id()).as_bytes());
+    u64::from_le_bytes(h.as_bytes()[..8].try_into().unwrap_or([1; 8])).max(1)
 }
 
 /// The engine's side.
@@ -111,6 +133,7 @@ pub fn enable(e: &mut Engine, s: &mut State) {
     s.sketch = SketchUi {
         on: true,
         zoom: 1.0,
+        uid: new_uid(),
         ..SketchUi::default()
     };
     s.project.name = "Untitled sketchbook".into();
@@ -129,7 +152,10 @@ pub fn start_new(e: &mut Engine, s: &mut State) {
 
 /// Whether `tool` works in a sketchbook.
 pub fn tool_ok(tool: Tool) -> bool {
-    matches!(tool, Tool::Brush | Tool::Eraser | Tool::Smudge | Tool::Hand)
+    matches!(
+        tool,
+        Tool::Brush | Tool::Eraser | Tool::Smudge | Tool::Hand | Tool::Eyedropper | Tool::Measure
+    )
 }
 
 /// The layers' look (each one's visibility, opacity, blend, place): when it changes, every
@@ -279,6 +305,11 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
     if e.sketch.is_some() {
         take_changes(e);
     }
+    // (a project made from a frame asks to go back: not a sketchbook itself)
+    if rest == "put back" {
+        s.tabs.put_back = s.sketch.from.is_some();
+        return true;
+    }
     let Some(sk) = e.sketch.as_mut() else {
         return true;
     };
@@ -342,6 +373,79 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+/// What a project made from a frame says about where it came from (its file's `extra`).
+pub fn from_extra(extra: &serde_json::Value) -> Option<FromSketch> {
+    let v = extra.get("sketchbook")?;
+    Some(FromSketch {
+        uid: v.get("id")?.as_str()?.parse().ok()?,
+        x0: v.get("x")?.as_i64()?,
+        y0: v.get("y")?.as_i64()?,
+        name: v.get("name").and_then(|n| n.as_str()).unwrap_or("the sketchbook").to_string(),
+    })
+}
+
+/// A frame's layers (name, straight RGBA8 `w` × `h`) put back into this sketchbook at
+/// (`x0`, `y0`): each over the layer of its name (or, failing that, its place), new ones
+/// added; one undo step. How many layers went back.
+#[allow(clippy::too_many_arguments)]
+pub fn put_back(
+    e: &mut Engine,
+    s: &mut State,
+    x0: i64,
+    y0: i64,
+    w: u32,
+    h: u32,
+    layers: &[(String, Vec<u8>)],
+) -> usize {
+    let before = e.painter.history_steps().0.len();
+    let mut n = 0;
+    for (i, (name, rgba)) in layers.iter().enumerate() {
+        let ids: Vec<(u32, String)> = e
+            .painter
+            .layers()
+            .iter()
+            .map(|l| (l.id, l.props.name.clone()))
+            .collect();
+        let id = ids
+            .iter()
+            .find(|(_, n)| n == name)
+            .or_else(|| ids.get(i))
+            .map(|(id, _)| *id);
+        let id = match id {
+            Some(id) => id,
+            None => {
+                e.apply(s, &Action::NewLayer);
+                let id = e.painter.active_layer();
+                if let Some(pl) = e.painter.layers().iter().find(|l| l.id == id) {
+                    let mut props = pl.props.clone();
+                    props.name = name.clone();
+                    e.painter.set_layer_props(id, props, false);
+                }
+                // (a new layer has no drawing yet: one is made and shown)
+                if e.painter.layer_drawing(id) == 0 {
+                    let d = e.painter.new_drawing();
+                    e.painter.show_drawings(&[id, d]);
+                    super::frames::adopt(e, s, id);
+                }
+                id
+            }
+        };
+        if e.painter.put_area(id, x0, y0, w, h, rgba) {
+            n += 1;
+        }
+    }
+    // (one step for all of it)
+    let after = e.painter.history_steps().0.len();
+    for _ in before + 1..after {
+        e.painter.join_last_edits();
+    }
+    if n > 0 {
+        super::frames::sync(e, s);
+        s.project.unsaved = true;
+    }
+    n
 }
 
 /// A frame's size in whole pixels, checked.
@@ -461,6 +565,15 @@ pub fn send_to_project(e: &Engine, s: &State, f: (f64, f64, f64, f64)) -> Result
         });
     }
     p.manifest.timeline.frames = vec![ppstudio::Frame { cels, hold: 1 }];
+    // (where it came from: its project can put it back)
+    p.manifest.extra = serde_json::json!({
+        "sketchbook": {
+            "id": s.sketch.uid.to_string(),
+            "x": x0,
+            "y": y0,
+            "name": s.project.name,
+        }
+    });
     let dir = crate::paths::state_dir().join("sketch-frames");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let stem = s.project.name.replace(['/', '\\'], "-");
@@ -595,77 +708,170 @@ struct Manifest {
     view: (f64, f64, f32),
     /// the layer being painted on (its place in `layers`)
     active: usize,
+    /// the sketchbook's own number (frames sent from it find their way back)
+    #[serde(default)]
+    id: u64,
 }
 
-/// Saves the sketchbook to `path`: only the drawn tiles, each kept once (as the painter
-/// holds them: nothing's lost to rounding).
-pub fn save_to(e: &mut Engine, s: &State, path: &Path) -> Result<(), String> {
-    let mut tiles: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    let mut layers = Vec::new();
+/// A sketchbook ready to be written ([`prepare`] on the window's thread: the tiles copied;
+/// [`Prepared::write`] anywhere, a thread of its own for autosave).
+pub struct Prepared {
+    /// each layer's look, and its tiles (place, the painter's own bytes)
+    layers: Vec<(FileLayer, Vec<((i32, i32), Vec<u8>)>)>,
+    view: (f64, f64, f32),
+    active: usize,
+    id: u64,
+    /// a small picture of all of it (PNG)
+    thumb: Option<Vec<u8>>,
+}
+
+/// Copies what saving needs out of the engine (quick: the tiles' bytes, no hashing or
+/// compressing).
+pub fn prepare(e: &mut Engine, id: u64) -> Prepared {
+    take_changes(e);
     let active_id = e.painter.active_layer();
     let mut active = 0;
+    let mut layers = Vec::new();
     for (i, l) in e.painter.layers().iter().enumerate() {
         if l.id == active_id {
             active = i;
         }
         let d = e.painter.layer_drawing(l.id);
-        let mut list = Vec::new();
-        if let Some(copy) = e.painter.drawing_copy(d) {
-            for (k, t) in copy.into_decoded() {
-                let bytes = t.to_bytes();
-                let name = blake3::hash(&bytes).to_hex()[..32].to_string();
-                list.push((k.0, k.1, name.clone()));
-                tiles.entry(name).or_insert(bytes);
-            }
-        }
-        list.sort();
-        layers.push(FileLayer {
-            name: l.props.name.clone(),
-            visible: l.props.visible,
-            opacity: l.props.opacity,
-            blend: l.props.blend.as_str().to_string(),
-            tiles: list,
-        });
+        let tiles: Vec<((i32, i32), Vec<u8>)> = e
+            .painter
+            .drawing_copy(d)
+            .map(|c| {
+                c.into_decoded()
+                    .into_iter()
+                    .map(|(k, t)| (k, t.to_bytes()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        layers.push((
+            FileLayer {
+                name: l.props.name.clone(),
+                visible: l.props.visible,
+                opacity: l.props.opacity,
+                blend: l.props.blend.as_str().to_string(),
+                tiles: Vec::new(),
+            },
+            tiles,
+        ));
     }
-    let view = e
-        .sketch
-        .as_ref()
-        .map_or((0.0, 0.0, 1.0), |sk| (sk.view.cx, sk.view.cy, sk.view.zoom));
-    let m = Manifest {
-        format: FORMAT.into(),
-        version: VERSION,
-        app: concat!("Krayumi ", env!("CARGO_PKG_VERSION")).into(),
-        modified: super::files::save::now_rfc3339(),
+    let (view, thumb) = match e.sketch.as_mut() {
+        Some(sk) => {
+            let view = (sk.view.cx, sk.view.cy, sk.view.zoom);
+            // (all of it, on paper: the start page's picture)
+            let thumb = sk.pyramid.bounds().and_then(|b| {
+                let v = View::fitting(b, 320, 200);
+                let mut px = vec![0u8; 320 * 200 * 4];
+                sk.pyramid.render(&v, PAPER, &mut px);
+                let img = image::RgbaImage::from_raw(320, 200, px)?;
+                let mut out = std::io::Cursor::new(Vec::new());
+                img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+                Some(out.into_inner())
+            });
+            (view, thumb)
+        }
+        None => ((0.0, 0.0, 1.0), None),
+    };
+    Prepared {
         layers,
         view,
         active,
-    };
-    let _ = s;
-    let tmp = path.with_extension("krsketch.saving");
-    let res = (|| -> Result<(), String> {
-        let f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-        let mut z = zip::ZipWriter::new(std::io::BufWriter::new(f));
-        let deflate = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
-        z.start_file("manifest.json", deflate)
-            .map_err(|e| e.to_string())?;
-        z.write_all(&serde_json::to_vec_pretty(&m).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
-        for (name, bytes) in &tiles {
-            z.start_file(format!("tiles/{name}"), deflate)
-                .map_err(|e| e.to_string())?;
-            z.write_all(bytes).map_err(|e| e.to_string())?;
+        id,
+        thumb,
+    }
+}
+
+impl Prepared {
+    /// Writes the sketchbook to `path`: only the drawn tiles, each kept once (as the painter
+    /// holds them: nothing's lost to rounding), safely (beside it, then moved into place).
+    pub fn write(self, path: &Path) -> Result<(), String> {
+        let mut tiles: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+        let mut layers = Vec::new();
+        for (mut l, list) in self.layers {
+            for (k, bytes) in list {
+                let name = blake3::hash(&bytes).to_hex()[..32].to_string();
+                l.tiles.push((k.0, k.1, name.clone()));
+                tiles.entry(name).or_insert(bytes);
+            }
+            l.tiles.sort();
+            layers.push(l);
         }
-        z.finish().map_err(|e| e.to_string())?;
-        Ok(())
-    })();
-    match res {
-        Ok(()) => std::fs::rename(&tmp, path).map_err(|e| e.to_string()),
-        Err(err) => {
-            let _ = std::fs::remove_file(&tmp);
-            Err(err)
+        let m = Manifest {
+            format: FORMAT.into(),
+            version: VERSION,
+            app: concat!("Krayumi ", env!("CARGO_PKG_VERSION")).into(),
+            modified: super::files::save::now_rfc3339(),
+            layers,
+            view: self.view,
+            active: self.active,
+            id: self.id,
+        };
+        let tmp = path.with_extension("krsketch.saving");
+        let res = (|| -> Result<(), String> {
+            let f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+            let mut z = zip::ZipWriter::new(std::io::BufWriter::new(f));
+            let deflate = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            let stored = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            z.start_file("manifest.json", deflate)
+                .map_err(|e| e.to_string())?;
+            z.write_all(&serde_json::to_vec_pretty(&m).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+            if let Some(t) = &self.thumb {
+                z.start_file("thumbnail.png", stored)
+                    .map_err(|e| e.to_string())?;
+                z.write_all(t).map_err(|e| e.to_string())?;
+            }
+            for (name, bytes) in &tiles {
+                z.start_file(format!("tiles/{name}"), deflate)
+                    .map_err(|e| e.to_string())?;
+                z.write_all(bytes).map_err(|e| e.to_string())?;
+            }
+            z.finish().map_err(|e| e.to_string())?;
+            Ok(())
+        })();
+        match res {
+            Ok(()) => std::fs::rename(&tmp, path).map_err(|e| e.to_string()),
+            Err(err) => {
+                let _ = std::fs::remove_file(&tmp);
+                Err(err)
+            }
         }
     }
+}
+
+/// Saves the sketchbook to `path` now.
+pub fn save_to(e: &mut Engine, s: &State, path: &Path) -> Result<(), String> {
+    prepare(e, s.sketch.uid).write(path)
+}
+
+/// A sketchbook file's layer count and small picture (PNG), for the start page's lists,
+/// reading only its manifest and picture.
+pub fn peek(path: &Path) -> Option<(usize, Option<Vec<u8>>)> {
+    let f = std::fs::File::open(path).ok()?;
+    let mut z = zip::ZipArchive::new(std::io::BufReader::new(f)).ok()?;
+    let m: Manifest = {
+        let mut b = Vec::new();
+        z.by_name("manifest.json")
+            .ok()?
+            .take(64 << 20)
+            .read_to_end(&mut b)
+            .ok()?;
+        serde_json::from_slice(&b).ok()?
+    };
+    if m.format != FORMAT {
+        return None;
+    }
+    let thumb = z.by_name("thumbnail.png").ok().and_then(|f| {
+        let mut b = Vec::new();
+        f.take(8 << 20).read_to_end(&mut b).ok()?;
+        Some(b)
+    });
+    Some((m.layers.len(), thumb))
 }
 
 /// Whether `path` is a sketchbook file (by its name).
@@ -756,6 +962,9 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(), String> {
         sk.view.cy = m.view.1;
         sk.view.zoom = m.view.2.clamp(viewport::ZOOM_MIN, viewport::ZOOM_MAX);
         sk.looks.clear();
+    }
+    if m.id != 0 {
+        s.sketch.uid = m.id;
     }
     s.project.name = path
         .file_stem()

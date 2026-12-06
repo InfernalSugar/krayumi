@@ -305,15 +305,67 @@ fn a_full_tab_bar_never_replaces_the_sketchbook() {
 }
 
 #[test]
-fn unsaved_sketchbooks_are_always_asked_about() {
+fn an_unsaved_sketchbook_is_kept_as_a_recovery_copy_and_comes_back() {
+    let home = crate::paths::test_root().join("sketch-recovery");
+    let _ = std::fs::remove_dir_all(&home);
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.clone()));
     let (mut e, mut s) = sketchbook();
     stroke(&mut e, &mut s, (100.0, 150.0), (300.0, 150.0));
     e.tick(&mut s, Instant::now());
     assert!(s.project.unsaved);
+    let painted = {
+        let mut k = e.painter.painted_keys();
+        k.sort();
+        k
+    };
+    // "ask to save" off: New keeps the sketchbook as a recovery copy (a sketchbook file)
     s.settings.ask_to_save = false;
     e.apply(&mut s, &crate::shell::home::new_action(800, 600, 24));
-    assert!(s.project.asking.is_some(), "Save first? is asked");
-    assert!(e.sketch.is_some(), "still the sketchbook");
+    e.tick(&mut s, Instant::now());
+    assert!(e.sketch.is_none(), "the new project");
+    let copies = files::recovery::list_in(&files::recovery::dir());
+    let copy = copies
+        .iter()
+        .find(|c| sketch::is_sketchbook(&c.path))
+        .expect("a sketchbook recovery copy");
+    assert!(copy.thumb.is_some(), "with its picture for the start page");
+    // recovered: the sketchbook again, its paint, unsaved
+    let path = copy.path.clone();
+    e.apply(
+        &mut s,
+        &Action::File(format!(
+            "{}{}",
+            files::RECOVER_OPEN_PATH,
+            path.to_string_lossy()
+        )),
+    );
+    e.tick(&mut s, Instant::now());
+    assert!(e.sketch.is_some() && s.sketch.on, "{}", s.project.note);
+    let mut k = e.painter.painted_keys();
+    k.sort();
+    assert_eq!(k, painted);
+    assert!(s.project.unsaved);
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
+}
+
+#[test]
+fn autosave_writes_the_copy_off_the_window_thread() {
+    let home = crate::paths::test_root().join("sketch-autosave");
+    let _ = std::fs::remove_dir_all(&home);
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.clone()));
+    let (mut e, mut s) = sketchbook();
+    stroke(&mut e, &mut s, (100.0, 150.0), (300.0, 150.0));
+    let p = sketch::prepare(&mut e, 7);
+    std::fs::create_dir_all(&home).unwrap();
+    let path = home.join("a.krsketch");
+    std::thread::spawn(move || p.write(&path))
+        .join()
+        .unwrap()
+        .unwrap();
+    let (layers, thumb) = sketch::peek(&home.join("a.krsketch")).unwrap();
+    assert_eq!(layers, 1);
+    assert!(thumb.is_some());
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
 }
 
 #[test]
@@ -328,5 +380,10 @@ fn no_branches_and_the_eyedropper_picks_from_the_page() {
     let (wx, wy) = sketch::to_world(&e, 120.0, 150.0);
     assert!(wx < 0.0);
     tools::pick_at(&mut e, &mut s, (wx, wy));
+    assert!(s.colour[0] > 0.6 && s.colour[2] < 0.4, "{:?}", s.colour);
+    // and the Eyedropper tool itself works on the page
+    s.colour = [0.0, 0.0, 1.0, 1.0];
+    s.tool = Tool::Eyedropper;
+    stroke(&mut e, &mut s, (120.0, 150.0), (121.0, 150.0));
     assert!(s.colour[0] > 0.6 && s.colour[2] < 0.4, "{:?}", s.colour);
 }
