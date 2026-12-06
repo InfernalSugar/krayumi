@@ -294,6 +294,8 @@ pub struct Engine {
     pub colorizing: colorize::Colorizing,
     /// a lip-sync being worked out (Rhubarb running)
     pub lipsync: lipsync::LipSyncJob,
+    /// bones: the rest drawing made small for the live ghost
+    pub bones: bones::BonesCache,
     /// Line weight: the lines as they were while its window is open
     pub line_weight: Option<line_weight::WeightJob>,
     /// a replay open in the Replay window
@@ -475,6 +477,7 @@ impl Engine {
             adjusting: Default::default(),
             colorizing: Default::default(),
             lipsync: Default::default(),
+            bones: Default::default(),
             line_weight: None,
             replay: None,
             beats: Default::default(),
@@ -1007,6 +1010,7 @@ impl Engine {
         let a = adjust::tick(self, s)
             | lipsync::tick(self, s)
             | replay::tick(self, s)
+            | bones::tick(self, s)
             | beats::tick(self, s)
             | import::tick(self, s)
             | film::tick(self, s)

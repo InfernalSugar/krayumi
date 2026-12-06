@@ -3311,6 +3311,7 @@ fn a_rig_is_saved_with_its_rest_drawing() {
         ],
         step: 2,
         pins: [(other, 1usize)].into(),
+        paint: vec![(1, 40.0, 12.0, 9.0)],
     };
     s.rigs.insert(layer, rig.clone());
     let out = d.join("again.ppstudio");
@@ -3322,6 +3323,7 @@ fn a_rig_is_saved_with_its_rest_drawing() {
     assert_eq!(r2.keys, rig.keys);
     assert_eq!(r2.step, 2);
     assert_eq!(r2.pins.len(), 1);
+    assert_eq!(r2.paint, rig.paint);
     assert!(s2.sheet.tracks.iter().any(|t| t.layer == *l2));
     crate::shell::engine::frames::load_drawings(&mut e2, &[r2.rest]);
     assert!(

@@ -534,6 +534,11 @@ pub fn project(
                         (lf != 0 && here.contains(&lf)).then_some((lf, *b as u32))
                     })
                     .collect(),
+                paint: r
+                    .paint
+                    .iter()
+                    .map(|d| [d.0 as f32, d.1, d.2, d.3])
+                    .collect(),
             })
         })
         .collect();

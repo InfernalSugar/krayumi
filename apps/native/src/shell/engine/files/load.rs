@@ -494,6 +494,11 @@ pub fn open_bytes(
                         .iter()
                         .filter_map(|(l, b)| Some((*painter_of.get(l)?, *b as usize)))
                         .collect(),
+                    paint: r
+                        .paint
+                        .iter()
+                        .map(|d| (d[0] as usize, d[1], d[2], d[3]))
+                        .collect(),
                 },
             ))
         })

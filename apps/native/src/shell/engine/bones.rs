@@ -69,9 +69,37 @@ pub fn tail(b: &Bone, p: &Placed) -> (f32, f32) {
     p.apply(b.tail)
 }
 
+/// A painted weight: an area (centre, radius, canvas pixels) that follows one bone, fully
+/// in the middle, fading to its edge.
+pub type Dab = (usize, f32, f32, f32);
+
 /// How much each bone moves point `p` (summing to 1): the nearer the bone, the more,
-/// falling off steeply so a limb stays stiff and only the joint bends.
-pub fn weights(bones: &[Bone], p: (f32, f32)) -> Vec<f32> {
+/// falling off steeply so a limb stays stiff and only the joint bends; where weights were
+/// painted, the painted bone takes over as strongly as the paint is there.
+pub fn weights(bones: &[Bone], paint: &[Dab], p: (f32, f32)) -> Vec<f32> {
+    let mut w = auto_weights(bones, p);
+    // the strongest paint here, and its bone
+    let mut best: Option<(usize, f32)> = None;
+    for &(b, x, y, r) in paint {
+        if b >= bones.len() || r <= 0.0 {
+            continue;
+        }
+        let t = (1.0 - (p.0 - x).hypot(p.1 - y) / r).clamp(0.0, 1.0);
+        let k = t * t * (3.0 - 2.0 * t);
+        if k > 0.0 && best.is_none_or(|(_, v)| k > v) {
+            best = Some((b, k));
+        }
+    }
+    if let Some((b, k)) = best {
+        for (i, v) in w.iter_mut().enumerate() {
+            *v = *v * (1.0 - k) + if i == b { k } else { 0.0 };
+        }
+    }
+    w
+}
+
+/// The automatic weights alone.
+fn auto_weights(bones: &[Bone], p: (f32, f32)) -> Vec<f32> {
     let d: Vec<f32> = bones
         .iter()
         .map(|b| segment_distance(p, b.head, b.tail))
@@ -93,11 +121,11 @@ pub fn weights(bones: &[Bone], p: (f32, f32)) -> Vec<f32> {
 }
 
 /// Where point `p` of the rest drawing goes in a pose.
-pub fn bend(bones: &[Bone], placed: &[Placed], p: (f32, f32)) -> (f32, f32) {
+pub fn bend(bones: &[Bone], paint: &[Dab], placed: &[Placed], p: (f32, f32)) -> (f32, f32) {
     if bones.is_empty() {
         return p;
     }
-    let w = weights(bones, p);
+    let w = weights(bones, paint, p);
     let mut out = (0.0, 0.0);
     for (wi, pl) in w.iter().zip(placed) {
         let q = pl.apply(p);
@@ -117,9 +145,18 @@ fn segment_distance(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
 /// The rest drawing (straight RGBA8, `w` × `h`) bent into a pose: a mesh of small
 /// triangles over its paint, each corner moved as the bones say, each triangle's pixels
 /// drawn where it lands (read back through the triangle, between pixels).
-pub fn bend_picture(rgba: &[u8], (w, h): (u32, u32), bones: &[Bone], placed: &[Placed]) -> Vec<u8> {
+pub fn bend_picture(
+    rgba: &[u8],
+    (w, h): (u32, u32),
+    bones: &[Bone],
+    paint: &[Dab],
+    placed: &[Placed],
+) -> Vec<u8> {
     let (w, h) = (w as usize, h as usize);
     let mut out = vec![0u8; w * h * 4];
+    if rgba.len() < w * h * 4 {
+        return out;
+    }
     // the paint's box, a little wider
     let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0usize, 0usize);
     for y in 0..h {
@@ -143,7 +180,7 @@ pub fn bend_picture(rgba: &[u8], (w, h): (u32, u32), bones: &[Bone], placed: &[P
     let src = |i: usize, j: usize| (gx0 + (i * cell) as f32, gy0 + (j * cell) as f32);
     let moved: Vec<(f32, f32)> = (0..=rows)
         .flat_map(|j| (0..=cols).map(move |i| (i, j)))
-        .map(|(i, j)| bend(bones, placed, src(i, j)))
+        .map(|(i, j)| bend(bones, paint, placed, src(i, j)))
         .collect();
     let at = |i: usize, j: usize| moved[j * (cols + 1) + i];
     let sample = |x: f32, y: f32| -> [f32; 4] {
@@ -302,6 +339,10 @@ mod tests {
     use super::*;
     use std::f32::consts::FRAC_PI_2;
 
+    pub(super) fn arm_pub() -> Vec<Bone> {
+        arm()
+    }
+
     /// An arm: the upper arm from the shoulder (100, 100) to the elbow (200, 100), the
     /// forearm on to the wrist (300, 100).
     fn arm() -> Vec<Bone> {
@@ -340,14 +381,14 @@ mod tests {
         let bones = arm();
         let p = pose(&bones, &[0.0, FRAC_PI_2]);
         // the middle of the upper arm doesn't move; the middle of the forearm turns
-        assert!(near(bend(&bones, &p, (150.0, 100.0)), (150.0, 100.0)));
-        let q = bend(&bones, &p, (250.0, 100.0));
+        assert!(near(bend(&bones, &[], &p, (150.0, 100.0)), (150.0, 100.0)));
+        let q = bend(&bones, &[], &p, (250.0, 100.0));
         assert!(
             (q.0 - 200.0).abs() < 3.0 && (q.1 - 150.0).abs() < 3.0,
             "{q:?}"
         );
         // weights sum to one
-        let w = weights(&bones, (210.0, 120.0));
+        let w = weights(&bones, &[], (210.0, 120.0));
         assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-5);
     }
 
@@ -364,7 +405,7 @@ mod tests {
         }
         let bones = arm();
         let p = pose(&bones, &[0.0, FRAC_PI_2]);
-        let out = bend_picture(&rgba, (w, h), &bones, &p);
+        let out = bend_picture(&rgba, (w, h), &bones, &[], &p);
         let ink = |x: u32, y: u32| out[((y * w + x) * 4 + 3) as usize] > 128;
         // the upper arm where it was, the forearm hanging down from the elbow
         assert!(ink(150, 100));
@@ -442,6 +483,12 @@ pub const STEP: &str = "Bones: step ";
 /// a layer pinned to a bone (or not): this, then "layer bone" or "layer none"
 pub const PIN: &str = "Bones: pin ";
 pub const MAKE: &str = "Bones: make";
+/// weights painted for a bone: this, then "bone x y r x y r …"
+pub const PAINT: &str = "Bones: paint ";
+pub const UNPAINT: &str = "Bones: unpaint";
+
+/// The live ghost's longer side at most (pixels): small, so it follows a drag.
+const GHOST_MAX: u32 = 512;
 
 /// A layer's rig (in [`State::rigs`], by the painter's layer id).
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -454,6 +501,8 @@ pub struct Rig {
     pub step: u32,
     /// layers pinned to a bone: layer (painter id) → bone
     pub pins: std::collections::BTreeMap<u32, usize>,
+    /// weights painted by hand (which bone an area follows)
+    pub paint: Vec<Dab>,
 }
 
 /// A drag on the canvas: drawing a bone from a point, or turning bone i.
@@ -461,6 +510,8 @@ pub struct Rig {
 pub enum BoneDrag {
     Draw((f32, f32)),
     Turn(usize),
+    /// painting weights for the bone picked
+    Paint,
 }
 
 /// The Bones card (in [`State::bones_ui`]).
@@ -474,6 +525,144 @@ pub struct BonesUi {
     /// a drag going on, and the pose it's making
     pub drag: Option<BoneDrag>,
     pub turns: Vec<f32>,
+    /// painting weights: the bone, the brush's radius (canvas pixels), the dabs of the
+    /// stroke going on
+    pub bone: usize,
+    pub radius: f32,
+    pub dabs: Vec<(f32, f32)>,
+    /// posing: the drawing bent as the bones are now, small (w, h, RGBA, what it's of)
+    pub ghost: Option<(u32, u32, std::sync::Arc<Vec<u8>>, u64)>,
+}
+
+/// The engine's side: the rest drawing made small for the ghost (rest, painter edits, w,
+/// h, RGBA, scale).
+#[derive(Default)]
+pub struct BonesCache {
+    small: Option<(u32, u64, u32, u32, Vec<u8>, f32)>,
+}
+
+/// A picture (straight RGBA8) made at most `max` on its longer side: each pixel the average
+/// of the ones it covers (premultiplied, so see-through edges don't darken).
+pub fn shrink_rgba(px: &[u8], w: u32, h: u32, max: u32) -> (Vec<u8>, u32, u32) {
+    let k = w.max(h).div_ceil(max).max(1);
+    if k == 1 {
+        return (px.to_vec(), w, h);
+    }
+    let (sw, sh) = (w.div_ceil(k), h.div_ceil(k));
+    let mut out = vec![0u8; (sw * sh * 4) as usize];
+    for y in 0..sh {
+        for x in 0..sw {
+            let mut acc = [0f32; 4];
+            let mut n = 0f32;
+            for yy in y * k..((y + 1) * k).min(h) {
+                for xx in x * k..((x + 1) * k).min(w) {
+                    let i = ((yy * w + xx) * 4) as usize;
+                    let a = px[i + 3] as f32;
+                    acc[0] += px[i] as f32 * a;
+                    acc[1] += px[i + 1] as f32 * a;
+                    acc[2] += px[i + 2] as f32 * a;
+                    acc[3] += a;
+                    n += 1.0;
+                }
+            }
+            let o = ((y * sw + x) * 4) as usize;
+            if acc[3] > 0.0 {
+                for c in 0..3 {
+                    out[o + c] = (acc[c] / acc[3]).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+            out[o + 3] = (acc[3] / n.max(1.0)).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    (out, sw, sh)
+}
+
+/// Each frame, posing: the ghost made again when the pose changed. Whether it did.
+pub fn tick(e: &mut Engine, s: &mut State) -> bool {
+    if !s.bones_ui.open || s.bones_ui.mode != 1 {
+        if s.bones_ui.ghost.is_some() {
+            s.bones_ui.ghost = None;
+            return true;
+        }
+        return false;
+    }
+    let Some(r) = s.rigs.get(&s.bones_ui.layer).cloned() else {
+        return false;
+    };
+    let n = r.bones.len();
+    if n == 0 || r.rest == 0 {
+        return false;
+    }
+    let turns = match s.bones_ui.drag {
+        Some(BoneDrag::Turn(_)) if s.bones_ui.turns.len() == n => s.bones_ui.turns.clone(),
+        _ => turns_at(&r.keys, s.frame, n),
+    };
+    let edits = e.painter.edits();
+    // what the ghost is of: the pose, the bones, the paint, the drawing
+    let key = {
+        let mut h = blake3::Hasher::new();
+        for t in &turns {
+            h.update(&t.to_le_bytes());
+        }
+        for b in &r.bones {
+            for v in [b.head.0, b.head.1, b.tail.0, b.tail.1] {
+                h.update(&v.to_le_bytes());
+            }
+        }
+        h.update(&(r.paint.len() as u64).to_le_bytes());
+        h.update(&r.rest.to_le_bytes());
+        h.update(&edits.to_le_bytes());
+        u64::from_le_bytes(h.finalize().as_bytes()[..8].try_into().unwrap_or([0; 8]))
+    };
+    if s.bones_ui.ghost.as_ref().is_some_and(|g| g.3 == key) {
+        return false;
+    }
+    // the rest drawing, small (made again when it changed)
+    let fresh = e
+        .bones
+        .small
+        .as_ref()
+        .is_some_and(|c| c.0 == r.rest && c.1 == edits);
+    if !fresh {
+        frames::load_drawings(e, &[r.rest]);
+        let (w, h) = (e.painter.width(), e.painter.height());
+        let rgba = e.painter.drawing_rgba(r.rest);
+        let (px, sw, sh) = shrink_rgba(&rgba, w, h, GHOST_MAX);
+        let k = sw as f32 / w as f32;
+        e.bones.small = Some((r.rest, edits, sw, sh, px, k));
+    }
+    let Some((_, _, sw, sh, small, k)) = e.bones.small.as_ref() else {
+        return false;
+    };
+    // the bones and paint at the small size
+    let scale = |p: (f32, f32)| (p.0 * k, p.1 * k);
+    let bones: Vec<Bone> = r
+        .bones
+        .iter()
+        .map(|b| Bone {
+            head: scale(b.head),
+            tail: scale(b.tail),
+            parent: b.parent,
+        })
+        .collect();
+    let paint: Vec<Dab> = r
+        .paint
+        .iter()
+        .map(|d| (d.0, d.1 * k, d.2 * k, d.3 * k))
+        .collect();
+    let placed = pose(&bones, &turns);
+    let mut px = bend_picture(small, (*sw, *sh), &bones, &paint, &placed);
+    // tinted the bones' orange, a little see-through: a ghost over the drawing
+    for p in px.chunks_mut(4) {
+        if p[3] > 0 {
+            p[0] = 242;
+            p[1] = 140;
+            p[2] = 31;
+            p[3] = (p[3] as f32 * 0.8) as u8;
+        }
+    }
+    s.bones_ui.ghost = Some((*sw, *sh, std::sync::Arc::new(px), key));
+    true
 }
 
 /// The actions. Whether `name` was one.
@@ -525,6 +714,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 k.turns.truncate(n);
             }
             r.pins.retain(|_, b| *b < n);
+            r.paint.retain(|d| d.0 < n);
         }
     } else if let Some(rest) = name.strip_prefix(KEY) {
         let turns = nums(rest);
@@ -544,6 +734,22 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                     r.keys.sort_by_key(|k| k.frame);
                 }
             }
+        }
+    } else if let Some(rest) = name.strip_prefix(PAINT) {
+        let v = nums(rest);
+        if let Some(r) = s.rigs.get_mut(&layer)
+            && let Some((&b, dabs)) = v.split_first()
+            && (b as usize) < r.bones.len()
+        {
+            for d in dabs.as_chunks::<3>().0 {
+                if r.paint.len() < ppstudio::RIG_PAINT_MAX && d[2] > 0.0 {
+                    r.paint.push((b as usize, d[0], d[1], d[2]));
+                }
+            }
+        }
+    } else if name == UNPAINT {
+        if let Some(r) = s.rigs.get_mut(&layer) {
+            r.paint.clear();
         }
     } else if name == UNKEY {
         let f = s.frame;
@@ -625,7 +831,7 @@ pub fn make(e: &mut Engine, s: &mut State) {
     let mut f = a;
     while f <= b {
         let placed = pose(&r.bones, &turns_at(&r.keys, f, n));
-        let px = bend_picture(&rest, (w, h), &r.bones, &placed);
+        let px = bend_picture(&rest, (w, h), &r.bones, &r.paint, &placed);
         let d = e.painter.new_drawing();
         e.painter.put_drawing(d, &px);
         e.frames.mark_changed(d);
@@ -745,5 +951,72 @@ mod app_tests {
         e.apply(&mut s, &Action::Undo);
         e.tick(&mut s, Instant::now());
         assert_eq!(s.sheet.tracks[li].drawing_at(23), before);
+    }
+
+    #[test]
+    fn painted_weights_hold_a_spot_to_the_bone_painted() {
+        let bones = super::tests::arm_pub();
+        let p = pose(&bones, &[0.0, FRAC_PI_2]);
+        // a point on the forearm near the elbow bends with it…
+        let q = (215.0, 100.0);
+        let moved = bend(&bones, &[], &p, q);
+        assert!((moved.0 - q.0).hypot(moved.1 - q.1) > 5.0);
+        // …painted to the upper arm, it stays
+        let paint = vec![(0usize, 215.0, 100.0, 20.0)];
+        assert!((bend(&bones, &paint, &p, q).0 - q.0).abs() < 0.01);
+        let w = weights(&bones, &paint, q);
+        assert!((w[0] - 1.0).abs() < 1e-5 && w.iter().sum::<f32>() > 0.999);
+        // and the paint fades out at its edge
+        let edge = weights(&bones, &paint, (234.0, 100.0));
+        assert!(edge[1] > 0.5, "{edge:?}");
+    }
+
+    #[test]
+    fn posing_shows_a_ghost_that_follows_the_pose() {
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        s.frame = 0;
+        let mut e = Engine::new(400, 320);
+        e.tick(&mut s, Instant::now());
+        let li = s.sheet.tracks.iter().position(|t| t.kind == 'C').unwrap();
+        s.active_layer = li;
+        let d = s.sheet.tracks[li].drawing_at(0);
+        let mut px = vec![0u8; 400 * 320 * 4];
+        for y in 92..108 {
+            for x in 100..300 {
+                let i = (y * 400 + x) * 4;
+                px[i..i + 4].copy_from_slice(&[30, 30, 30, 255]);
+            }
+        }
+        crate::shell::engine::frames::load_drawings(&mut e, &[d]);
+        e.painter.put_drawing(d, &px);
+        let act = |e: &mut Engine, s: &mut State, n: String| {
+            e.apply(s, &Action::Other(n));
+            e.tick(s, Instant::now());
+        };
+        act(&mut e, &mut s, OPEN.into());
+        act(&mut e, &mut s, format!("{ADD}100 100 200 100"));
+        act(&mut e, &mut s, format!("{ADD}200 100 300 100"));
+        // drawing bones: no ghost
+        assert!(s.bones_ui.ghost.is_none());
+        s.bones_ui.mode = 1;
+        act(&mut e, &mut s, format!("{KEY}0 0"));
+        let rest = s.bones_ui.ghost.clone().expect("a ghost when posing");
+        assert!(rest.0 <= GHOST_MAX && rest.1 <= GHOST_MAX);
+        act(&mut e, &mut s, format!("{KEY}0 {FRAC_PI_2}"));
+        let bent = s.bones_ui.ghost.clone().unwrap();
+        assert_ne!(rest.3, bent.3);
+        // the ghost's forearm hangs down: ink below the elbow (scaled to the ghost's size)
+        let k = bent.0 as f32 / 400.0;
+        let at = |x: f32, y: f32| {
+            bent.2[(((y * k) as u32 * bent.0 + (x * k) as u32) * 4 + 3) as usize] > 0
+        };
+        assert!(at(200.0, 170.0) && !at(280.0, 100.0));
+        // painted weights: the paint action adds them, and Remove the last bone keeps them in range
+        act(&mut e, &mut s, format!("{PAINT}1 250 100 20 260 100 20"));
+        let layer = s.bones_ui.layer;
+        assert_eq!(s.rigs[&layer].paint.len(), 2);
+        act(&mut e, &mut s, UNDO_BONE.into());
+        assert!(s.rigs[&layer].paint.is_empty());
     }
 }
