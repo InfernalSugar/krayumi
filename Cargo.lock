@@ -2871,6 +2871,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "krayumi-viewport"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+]
+
+[[package]]
 name = "krayumi-window"
 version = "0.1.0"
 dependencies = [
