@@ -230,6 +230,9 @@ pub struct Ui {
     values: HashMap<Id, f32>,
     /// where the open menu's submenu was drawn (logical), for checks
     sub_shown: Option<Rect>,
+    /// the items picked from menus since they were last taken (menu name, item text): the
+    /// app's practice tasks check them
+    picks: Vec<(String, String)>,
     /// whether the last pass asked for the left-right arrows as the pointer
     resize_cursor: bool,
     /// eased values (`Frame::eased`): where each is, when it was last moved, and where it
@@ -327,6 +330,7 @@ impl Ui {
             editing: Editing::default(),
             values: HashMap::new(),
             sub_shown: None,
+            picks: Vec::new(),
             resize_cursor: false,
             eased: HashMap::new(),
             glides: HashMap::new(),
@@ -2504,6 +2508,7 @@ impl Frame<'_> {
         if let Some(picked) = sub_chosen {
             self.set_value(&sub_key, -1.0);
             self.close();
+            self.ui.picks.push((name.to_string(), picked.clone()));
             return Some(picked);
         }
         let i = chosen?;
@@ -2511,10 +2516,17 @@ impl Frame<'_> {
         match &m.items[i] {
             Item::Entry { text, picked, .. } => {
                 picked.set(true);
+                self.ui.picks.push((name.to_string(), text.clone()));
                 Some(text.clone())
             }
             _ => None,
         }
+    }
+
+    /// The items picked from menus since the last call (menu name, item text; a submenu's
+    /// as "item › choice"), oldest first.
+    pub fn take_picks(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.ui.picks)
     }
 
     /// A pop-up card at `rect` (logical) if `name` is open, with the corners, padding and

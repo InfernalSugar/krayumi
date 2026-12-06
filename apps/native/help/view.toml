@@ -23,7 +23,7 @@ notes = [
 ]
 tips = []
 demo = "hand"
-practice = "Move the view with Space and drag."
+practice = "Move the view: hold Space and drag the canvas."
 related = [
   "view.zoom",
   "view.rotate",
@@ -65,7 +65,7 @@ notes = []
 tips = [
   "Zoom out often while drawing: problems with the whole picture show at a small size.",
 ]
-practice = "Zoom in on a detail, then press 0 to fit."
+practice = "Zoom in on a detail (= or the mouse wheel)."
 related = [
   "tool.hand",
   "view.rotate",
@@ -111,7 +111,7 @@ notes = [
   "Rulers hide while the view is turned.",
 ]
 tips = []
-practice = "Turn the view, then straighten it."
+practice = "Turn the view (4 or 6), then straighten it (5)."
 related = [
   "view.zoom",
   "tool.hand",
@@ -148,7 +148,7 @@ notes = [
   "References never appear in the drawing or its exports.",
 ]
 tips = []
-practice = "Add a reference picture and show it beside the canvas."
+practice = "Show the reference pictures beside the canvas, and add one."
 related = [
   "view.bars",
 ]
@@ -177,6 +177,7 @@ how = [
 uses = []
 notes = []
 tips = []
+practice = "Hide the timeline (or the tools or the panel), then show it again."
 related = [
   "start.workspaces",
   "view.full-screen",
@@ -206,6 +207,7 @@ how = [
 uses = []
 notes = []
 tips = []
+practice = "Go full screen, then come back (F11 both ways)."
 related = [
   "view.bars",
 ]
@@ -238,6 +240,7 @@ uses = [
 ]
 notes = []
 tips = []
+practice = "Open Edit workspaces and look at what each one shows."
 related = [
   "start.workspaces",
   "view.bars",

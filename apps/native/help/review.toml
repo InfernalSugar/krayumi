@@ -63,7 +63,7 @@ notes = [
   "Notes are kept in the project, never in the drawing or its exports.",
 ]
 tips = []
-practice = "Leave a note and reply to it."
+practice = "Right-click a note and resolve it (or reply)."
 related = [
   "review.workspace",
   "review.pins",

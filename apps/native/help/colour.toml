@@ -32,6 +32,7 @@ notes = [
 tips = [
   "When in doubt, stay in sRGB: it looks the same everywhere.",
 ]
+practice = "Convert the project's colours to Display P3 (and back if you like)."
 related = [
   "file.export",
 ]
@@ -165,6 +166,7 @@ notes = []
 tips = [
   "Drag swatches to reorder them.",
 ]
+practice = "Right-click a colour in the palette and make it the colour you're painting with."
 related = [
   "colour.palettes",
 ]
@@ -212,7 +214,7 @@ way = [
   "Its settings ⚙",
   "Colorize mask",
 ]
-practice = "Colour three areas of a drawing with colorize hints."
+practice = "Draw a closed line drawing, then colour three areas of it with colorize hints."
 related = [
   "tool.fill",
   "layers.reference",
@@ -255,6 +257,7 @@ notes = [
 tips = [
   "Flip the canvas view as well: fresh eyes catch more.",
 ]
+practice = "Look at your picture in greys, then in Notan."
 related = [
   "colour.adjustments",
 ]

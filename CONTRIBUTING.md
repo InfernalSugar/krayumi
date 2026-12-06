@@ -12,7 +12,12 @@
      `SETS`) with a check the app makes from the project, and the entry's `practice`
      line.
   The coverage tests in `apps/native/src/shell/help.rs` fail when something the app
-  offers has no entry. Plan: `docs/planning/HELP_AND_TOURS.md`.
+  offers has no entry; `shell::tour`'s tests fail when an entry has no practice task, or
+  when a task's check names a menu item, shortcut or window the app doesn't have. Most
+  checks are `Wait::Did(&["layer:New group", "key:copy-to-layer", "open:dialog/style"…])`:
+  what was done since the task started, by the keys the cards' `where` uses (menus are
+  noted as their items are picked, shortcuts as they're pressed, windows as they open).
+  Plan: `docs/planning/HELP_AND_TOURS.md`.
 - **Every widget says what it is** (S14-T16): the toolkit gives buttons, switches,
   sliders, tabs and fields a role and a name from their own text; anything clicked that
   shows no words (an icon, a swatch, a drag area) needs a name: `Frame::describe` where

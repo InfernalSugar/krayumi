@@ -72,7 +72,7 @@ tips = [
   "Texture & shape in the Brushes tab changes the texture of the brush in use straight away, without the full creator.",
 ]
 show = "panel/brush-edit"
-practice = "Make a copy of a brush and change its spacing."
+practice = "Open the Brush creator from the Brushes tab."
 related = [
   "tool.brush",
   "brush.size",

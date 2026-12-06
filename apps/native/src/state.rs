@@ -325,6 +325,9 @@ pub struct State {
     /// the keyboard's been used to move round the window (Tab) since the app opened (practice
     /// checks it)
     pub keyboard_used: bool,
+    /// what was done lately: menu items, shortcut keys, actions (practice checks it;
+    /// `tour::did`)
+    pub did: crate::shell::tour::Did,
     /// artboards (`engine::artboards`), and their card open
     pub artboards: Vec<crate::shell::engine::artboards::Artboard>,
     pub artboards_ui: bool,
@@ -647,6 +650,7 @@ impl State {
             branches: Default::default(),
             check: Default::default(),
             keyboard_used: false,
+            did: Default::default(),
             help: Default::default(),
             spotlight: None,
             guide: Default::default(),

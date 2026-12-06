@@ -2514,6 +2514,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         let acted = !s.actions.is_empty();
         for a in std::mem::take(&mut s.actions) {
             if a == Action::Other(header::FULL_SCREEN.into()) {
+                tour::did(&mut s, "act:Full screen");
                 full_screen = !(full_screen || win.fullscreen());
                 win.set_fullscreen(full_screen.then_some(None));
                 continue;

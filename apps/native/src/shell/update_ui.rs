@@ -38,6 +38,8 @@ pub struct UpdateUi {
     /// About's line after Check now ("Krayumi is up to date", an error)
     pub checked: Option<String>,
     pub asks: Vec<UpdateAsk>,
+    /// how many times Check now was pressed (practice checks it)
+    pub checks: u32,
     /// this copy replaces itself (an AppImage); otherwise the update is a download
     pub can_install: bool,
     /// the app is closing to start the new version

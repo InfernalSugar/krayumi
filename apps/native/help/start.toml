@@ -29,7 +29,7 @@ notes = []
 tips = [
   "Some tools only show on the Everything workspace's tool rail (Shape, Hand); their keys work everywhere.",
 ]
-practice = "Switch to the Animate workspace, then back to Draw."
+practice = "Switch to the Animate workspace."
 related = [
   "start.panel",
   "view.bars",
@@ -68,7 +68,7 @@ notes = []
 tips = [
   "Hide the panel (View › Panel) when you need the whole screen for drawing.",
 ]
-practice = "Open the Layer tab, then the Brushes tab."
+practice = "Open the Layer tab of the panel."
 related = [
   "start.workspaces",
   "layers.basics",
@@ -189,7 +189,7 @@ notes = [
 tips = [
   "The History tab shows every step if you want to jump back further at once.",
 ]
-practice = "Paint a stroke, undo it, then redo it."
+practice = "Paint a stroke, undo it (Ctrl+Z), then redo it (Ctrl+Shift+Z)."
 related = [
   "start.history",
 ]
@@ -218,7 +218,7 @@ how = [
 uses = []
 notes = []
 tips = []
-practice = "Go to the start page and come back to your project."
+practice = "Go to the start page, then come back to your project."
 related = [
   "file.new",
   "file.open",
@@ -248,6 +248,7 @@ how = [
 uses = []
 notes = []
 tips = []
+practice = "Open About Krayumi."
 related = [
   "start.help",
 ]
@@ -280,6 +281,7 @@ notes = []
 tips = [
   "The Where chips show your own keys if you've changed them in Settings.",
 ]
+practice = "Open Help from the Help menu and search for a tool."
 related = [
   "settings.shortcuts",
 ]
@@ -312,7 +314,7 @@ uses = [
 ]
 notes = []
 tips = []
-practice = "Turn on guide mode and find out what the bug button does."
+practice = "Turn on guide mode and point at the bug button."
 related = [
   "start.help",
 ]
@@ -345,7 +347,7 @@ uses = [
 ]
 notes = []
 tips = []
-practice = "Take the First steps tour."
+practice = "Open the list of tours (you can take one later)."
 related = [
   "start.help",
   "start.guide",
@@ -381,7 +383,7 @@ uses = [
 ]
 notes = []
 tips = []
-practice = "Do the Layers practice set."
+practice = "Open the list of practice sets."
 related = [
   "start.tours",
   "start.help",

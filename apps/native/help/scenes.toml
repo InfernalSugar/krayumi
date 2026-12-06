@@ -33,6 +33,7 @@ way = [
   "Right-click",
   "Cut settings…",
 ]
+practice = "Open a cut's settings."
 related = [
   "anim.timeline",
   "anim.motion",

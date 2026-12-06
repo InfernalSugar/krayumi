@@ -81,7 +81,7 @@ tips = [
   "Feather the selection afterwards for soft edges, or Refine edge to smooth it.",
 ]
 demo = "lasso-select"
-practice = "Select an odd shape with the lasso."
+practice = "Pick Lasso select and draw round an odd shape."
 related = [
   "tool.select",
   "tool.lasso-fill",
@@ -159,6 +159,7 @@ notes = [
   "If painting does nothing, check for a forgotten selection somewhere else on the canvas: Ctrl+D.",
 ]
 tips = []
+practice = "Select everything, then deselect."
 related = [
   "tool.select",
   "sel.invert",
@@ -240,7 +241,7 @@ uses = [
 notes = []
 tips = []
 demo = "invert"
-practice = "Select a shape, invert it, and fill around it."
+practice = "Select a shape, invert the selection, and fill around it."
 related = [
   "sel.all",
 ]
@@ -320,6 +321,7 @@ notes = []
 tips = [
   "A small negative Shift edge plus a little Feather gives clean cut-outs from photos.",
 ]
+practice = "Open Refine edge on a selection and smooth it."
 related = [
   "sel.feather",
 ]
@@ -359,7 +361,7 @@ notes = [
 tips = [
   "A big soft brush gives a feathered selection with no extra step.",
 ]
-practice = "Paint a selection in quick mask and fill it."
+practice = "Turn on quick mask, paint where you want to select, turn it off and fill."
 related = [
   "layers.masks",
   "tool.select",
@@ -395,6 +397,7 @@ notes = [
   "Saved selections belong to the project: they're kept when you save and gone in other projects.",
 ]
 tips = []
+practice = "Save a selection so you can load it again later."
 related = [
   "tool.select",
 ]

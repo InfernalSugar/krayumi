@@ -35,7 +35,7 @@ tips = [
   "Use the exposure sheet (Sheet tab) to type timing as numbers if you prefer.",
 ]
 demo = "frames"
-practice = "Make three drawings on three frames and play them."
+practice = "Draw something on frame 1, then make two more drawings on the next frames (F7)."
 related = [
   "anim.keys",
   "anim.play",
@@ -77,6 +77,7 @@ notes = [
 tips = [
   "Write the dialogue's syllables frame by frame first: it makes lip-sync timing easy to see.",
 ]
+practice = "Open the Sheet tab: the exposure sheet of the cut."
 related = [
   "anim.timeline",
 ]
@@ -112,6 +113,7 @@ tips = [
   "With the onion skin on, stepping shows the neighbouring drawings faintly for reference.",
 ]
 demo = "frames"
+practice = "Go to the next frame and back (the arrow keys, or , and .)."
 related = [
   "anim.timeline",
   "anim.flip",
@@ -279,6 +281,7 @@ notes = [
 tips = [
   "Animate on twos, and switch fast actions to ones for smoothness.",
 ]
+practice = "Hold a drawing one frame longer (F5), or put the layer on twos."
 related = [
   "anim.keys",
   "anim.timeline",
@@ -316,6 +319,7 @@ notes = [
   "Pasted frames share their drawings with the originals; duplicated ones don't.",
 ]
 tips = []
+practice = "Copy some frames and paste them further on."
 related = [
   "anim.timeline",
 ]
@@ -347,6 +351,7 @@ notes = []
 tips = [
   "Hold Shift+R to flip through only the keys and breakdowns.",
 ]
+practice = "Mark a drawing as a key (Shift+K)."
 related = [
   "anim.keys",
   "anim.flip",
@@ -380,6 +385,7 @@ uses = [
 ]
 notes = []
 tips = []
+practice = "Flip between this drawing and the one before (hold the flip key)."
 related = [
   "anim.frames",
   "anim.marks",
@@ -413,6 +419,7 @@ uses = [
 ]
 notes = []
 tips = []
+practice = "Add a marker on the timeline."
 related = [
   "anim.play",
 ]
@@ -446,6 +453,7 @@ notes = [
   "Only on screen: pinned frames never appear in exports.",
 ]
 tips = []
+practice = "Pin this frame to the light table, then go to another one."
 related = [
   "anim.onion",
 ]
@@ -477,6 +485,7 @@ uses = [
 ]
 notes = []
 tips = []
+practice = "Make a layer static: one drawing the whole cut long."
 related = [
   "anim.timeline",
   "layers.basics",
@@ -515,6 +524,7 @@ uses = [
 ]
 notes = []
 tips = []
+practice = "Give a layer a stage (rough, clean, colour…)."
 related = [
   "anim.timeline",
   "file.export",
@@ -548,6 +558,7 @@ notes = [
   "If a tool seems to do nothing, check that the layer isn't locked.",
 ]
 tips = []
+practice = "Lock a layer so it can't be painted on."
 related = [
   "anim.layer-kinds",
 ]

@@ -245,7 +245,7 @@ notes = [
 tips = [
   "Name groups by what they hold (Hero, Sky, Foreground): the list stays readable when folded.",
 ]
-practice = "Put two layers in a group and hide the group."
+practice = "Put two layers in a group, then hide the group with its eye."
 related = [
   "layers.basics",
 ]
@@ -290,7 +290,7 @@ tips = [
   "Undo and redo work on stroke edits too: a move or a recolour is one step.",
 ]
 demo = "select-line"
-practice = "Make a line layer, draw two strokes, then move one with Select line."
+practice = "Make a line layer and draw two strokes on it."
 related = [
   "tool.select-line",
   "layers.basics",
@@ -332,7 +332,7 @@ notes = [
 tips = [
   "Make a layer smart before the first transform, not after: what was lost before can't be brought back.",
 ]
-practice = "Make a layer smart, shrink it, then grow it back."
+practice = "Make a layer smart, shrink it with Transform, then grow it back: it stays sharp."
 related = [
   "tool.transform",
   "layers.rasterize",
@@ -373,7 +373,7 @@ notes = [
 tips = [
   "Use the style's drop shadow distance on the copy when you want it offset from the original.",
 ]
-practice = "Make a live copy, move it, then paint on the original."
+practice = "Make a live copy of a layer, move it, then paint on the original: the copy follows."
 related = [
   "layers.smart",
   "layers.basics",
@@ -414,6 +414,7 @@ notes = [
 tips = [
   "Duplicate the layer first and hide the original: you keep an editable version just in case.",
 ]
+practice = "Write a word with the Text tool, then turn its layer into pixels."
 related = [
   "layers.smart",
   "tool.text",
@@ -469,7 +470,7 @@ tips = [
   "Use a layer per kind of colour (flats, shadows, highlights), all with the same reference.",
   "Alpha lock and Clip to below keep paint inside what's already painted; the reference keeps it inside the lines. They work well together: flats with the reference, then shading clipped to the flats.",
 ]
-practice = "Make your lines the reference and fill an area on another layer."
+practice = "Make your line layer the reference, then fill an area on another layer."
 related = [
   "tool.fill",
   "colour.colorize",
@@ -663,7 +664,7 @@ notes = [
 tips = [
   "Make a comp called All with every layer showing, as a way back.",
 ]
-practice = "Make two comps with different layers showing, then switch between them."
+practice = "Open Layer comps and keep two comps with different layers showing."
 related = [
   "layers.basics",
 ]
@@ -702,6 +703,7 @@ notes = [
 tips = [
   "Ctrl+J then flip the copy horizontally for symmetrical shapes like wings or ears.",
 ]
+practice = "Select part of a drawing and copy it to a new layer."
 related = [
   "sel.clipboard",
   "tool.select",
