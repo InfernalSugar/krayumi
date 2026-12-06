@@ -197,3 +197,25 @@ fn hundreds_of_drawings_far_apart_stay_quick() {
     assert!(worst.as_millis() < bar, "the slowest view took {worst:?}");
     eprintln!("{n} tiles: pyramid made in {built:?}; slowest 2560×1440 view {worst:?}");
 }
+
+#[test]
+fn edge_cases_hold() {
+    // a default pyramid works as a new one
+    let mut d = Pyramid::default();
+    d.update();
+    d.set_tile((i32::MAX, i32::MAX), Some(&solid([1, 2, 3, 255])));
+    d.update();
+    let b = d.bounds().unwrap();
+    assert!(b.2 > b.0 && b.3 > b.1, "no overflow at the far corner");
+    d.set_tile((i32::MIN, i32::MIN), Some(&solid([1, 2, 3, 255])));
+    d.update();
+    // the deepest level used at 1 % is there
+    let v = View {
+        cx: 0.0,
+        cy: 0.0,
+        zoom: ZOOM_MIN,
+        w: 10,
+        h: 10,
+    };
+    assert!(v.level() <= LEVELS);
+}

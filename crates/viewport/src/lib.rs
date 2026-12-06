@@ -24,9 +24,9 @@ use rayon::prelude::*;
 /// A tile's side (px), as the paint engine's.
 pub const TILE: usize = 64;
 const TILE_BYTES: usize = TILE * TILE * 4;
-/// Levels above the drawn tiles: the top one's pixel stands for 2¹² = 4096 drawn pixels,
-/// far enough out for 1 % zoom on the biggest screens.
-pub const LEVELS: usize = 12;
+/// Levels above the drawn tiles: the top one's pixel stands for 2⁷ = 128 drawn pixels;
+/// 1 % zoom (100 drawn pixels a screen pixel) uses level 6, so one more is headroom.
+pub const LEVELS: usize = 7;
 /// The zoom's range (0.01 = 1 %, 64 = 6400 %).
 pub const ZOOM_MIN: f32 = 0.01;
 pub const ZOOM_MAX: f32 = 64.0;
@@ -71,7 +71,7 @@ impl View {
     pub fn zoomed_at(&self, k: f32, x: f32, y: f32) -> View {
         let before = self.to_doc(x, y);
         let mut v = *self;
-        v.zoom = (self.zoom * k).clamp(ZOOM_MIN, ZOOM_MAX);
+        v.zoom = (self.zoom.clamp(ZOOM_MIN, ZOOM_MAX) * k).clamp(ZOOM_MIN, ZOOM_MAX);
         let after = v.to_doc(x, y);
         v.cx += before.0 - after.0;
         v.cy += before.1 - after.1;
@@ -111,7 +111,6 @@ impl View {
 }
 
 /// The drawn tiles and their smaller copies.
-#[derive(Default)]
 pub struct Pyramid {
     /// level 0: the drawn tiles; level n: the copies at 1/2ⁿ
     levels: Vec<HashMap<Key, Px>>,
@@ -138,6 +137,12 @@ fn empty() -> Px {
 /// The tile above `k` (one level up).
 fn parent(k: Key) -> Key {
     (k.0.div_euclid(2), k.1.div_euclid(2))
+}
+
+impl Default for Pyramid {
+    fn default() -> Pyramid {
+        Pyramid::new()
+    }
 }
 
 impl Pyramid {
@@ -168,7 +173,9 @@ impl Pyramid {
             .flat_map(|l| l.keys().copied())
     }
 
-    /// A drawn tile's pixels, as straight RGBA8 (None: nothing drawn there).
+    /// A drawn tile's pixels, as straight RGBA8 (None: nothing drawn there). They're kept
+    /// premultiplied, so nearly see-through pixels come back close, not exact: the app
+    /// keeps its own pixels for saving.
     pub fn tile(&self, k: Key) -> Option<Vec<u8>> {
         self.levels.first()?.get(&k).map(|p| unpremultiply(&p[..]))
     }
@@ -177,10 +184,12 @@ impl Pyramid {
     /// (None, or every pixel see-through: then it takes no room at all). The levels above
     /// it are made again at the next [`Pyramid::update`].
     pub fn set_tile(&mut self, k: Key, rgba: Option<&[u8]>) {
-        if self.levels.is_empty() {
-            *self = Pyramid::new();
+        // (a buffer of the wrong size is refused, never taken as "nothing")
+        if rgba.is_some_and(|p| p.len() < TILE_BYTES) {
+            debug_assert!(false, "a tile is {TILE_BYTES} bytes");
+            return;
         }
-        let px = rgba.filter(|p| p.len() >= TILE_BYTES && p.chunks(4).any(|q| q[3] > 0));
+        let px = rgba.filter(|p| p.chunks(4).any(|q| q[3] > 0));
         match px {
             Some(p) => {
                 let mut t = empty();
@@ -255,8 +264,8 @@ impl Pyramid {
             (
                 e.0 as f64 * t,
                 e.1 as f64 * t,
-                (e.2 + 1) as f64 * t,
-                (e.3 + 1) as f64 * t,
+                (e.2 as f64 + 1.0) * t,
+                (e.3 as f64 + 1.0) * t,
             )
         })
     }
