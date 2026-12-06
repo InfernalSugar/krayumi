@@ -818,18 +818,29 @@ impl Prepared {
     /// holds them: nothing's lost to rounding), safely (beside it, then moved into place).
     pub fn write(self, path: &Path) -> Result<(), String> {
         let mut tiles: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-        // the other branches: their manifests as they are, their tiles into the shared ones
-        let mut branch_files: Vec<(String, Vec<u8>)> = Vec::new();
+        // the other branches: their manifests as they are, their tiles copied over as they're
+        // kept (a damaged one left out, not the whole save lost to it)
+        let mut branch_files: Vec<(String, Vec<u8>, ParkedZip, Vec<String>)> = Vec::new();
         let index = match &self.branches {
             Some((index, parked)) => {
+                let mut dropped = Vec::new();
                 for (id, file) in parked {
-                    let (m, t) = read_raw(file)?;
-                    for (name, bytes) in t {
-                        tiles.entry(name).or_insert(bytes);
+                    match open_parked(file) {
+                        Ok((m, z, names)) => branch_files.push((id.clone(), m, z, names)),
+                        Err(err) => {
+                            eprintln!("krayumi: branch {id} not kept in the sketchbook ({err})");
+                            dropped.push(id.clone());
+                        }
                     }
-                    branch_files.push((id.clone(), m));
                 }
-                Some(index.clone())
+                if dropped.is_empty() {
+                    Some(index.clone())
+                } else {
+                    let mut ix: super::branches::Index =
+                        serde_json::from_slice(index).map_err(|e| e.to_string())?;
+                    ix.others.retain(|i| !dropped.contains(&i.id));
+                    Some(serde_json::to_vec(&ix).map_err(|e| e.to_string())?)
+                }
             }
             None => None,
         };
@@ -883,10 +894,19 @@ impl Prepared {
                     .map_err(|e| e.to_string())?;
                 z.write_all(index).map_err(|e| e.to_string())?;
             }
-            for (id, m) in &branch_files {
+            let mut written: std::collections::HashSet<String> = tiles.keys().cloned().collect();
+            for (id, m, from, names) in &mut branch_files {
                 z.start_file(format!("branches/{id}/manifest.json"), deflate)
                     .map_err(|e| e.to_string())?;
                 z.write_all(m).map_err(|e| e.to_string())?;
+                for name in names.iter() {
+                    if written.insert(name.clone()) {
+                        let f = from
+                            .by_name(&format!("tiles/{name}"))
+                            .map_err(|e| e.to_string())?;
+                        z.raw_copy_file(f).map_err(|e| e.to_string())?;
+                    }
+                }
             }
             z.finish().map_err(|e| e.to_string())?;
             Ok(())
@@ -919,11 +939,24 @@ const BRANCH_INDEX: &str = "branches/index.json";
 /// Tiles a sketchbook may have (each in a sketchbook file), and a manifest's biggest size.
 const MANIFEST_MAX: u64 = 64 << 20;
 
-/// Tiles by their names (`tiles/<name>`) and bytes.
-type NamedTiles = Vec<(String, Vec<u8>)>;
+/// A parked branch's file, open to copy its tiles from.
+type ParkedZip = zip::ZipArchive<std::io::BufReader<std::fs::File>>;
 
-/// A sketchbook file's manifest (as it is) and the tiles it uses (name → bytes).
-fn read_raw(path: &Path) -> Result<(Vec<u8>, NamedTiles), String> {
+/// The tile names a manifest uses, each once.
+fn tile_names(m: &Manifest) -> Vec<String> {
+    let mut names: Vec<String> = m
+        .layers
+        .iter()
+        .flat_map(|l| l.tiles.iter().map(|t| t.2.clone()))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// A parked branch's file: its manifest (as it is), the file open, and the tiles it uses
+/// (each checked to be there).
+fn open_parked(path: &Path) -> Result<(Vec<u8>, ParkedZip, Vec<String>), String> {
     let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut z = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| e.to_string())?;
     let mut mb = Vec::new();
@@ -933,52 +966,45 @@ fn read_raw(path: &Path) -> Result<(Vec<u8>, NamedTiles), String> {
         .read_to_end(&mut mb)
         .map_err(|e| e.to_string())?;
     let m: Manifest = serde_json::from_slice(&mb).map_err(|e| e.to_string())?;
-    let tiles = tiles_of(&mut z, &m, "")?;
-    Ok((mb, tiles))
-}
-
-/// The tiles a manifest uses, read from a sketchbook file's zip.
-fn tiles_of<R: Read + std::io::Seek>(
-    z: &mut zip::ZipArchive<R>,
-    m: &Manifest,
-    _dir: &str,
-) -> Result<Vec<(String, Vec<u8>)>, String> {
-    let mut names: Vec<&String> = m
-        .layers
+    let names = tile_names(&m);
+    if let Some(n) = names
         .iter()
-        .flat_map(|l| l.tiles.iter().map(|t| &t.2))
-        .collect();
-    names.sort();
-    names.dedup();
-    let mut out = Vec::new();
-    for name in names {
-        let mut b = Vec::new();
-        z.by_name(&format!("tiles/{name}"))
-            .map_err(|_| format!("a damaged sketchbook (tile {name} missing)"))?
-            .take(brush::DecodedTile::BYTES as u64 + 1)
-            .read_to_end(&mut b)
-            .map_err(|e| e.to_string())?;
-        out.push((name.clone(), b));
+        .find(|n| z.index_for_name(&format!("tiles/{n}")).is_none())
+    {
+        return Err(format!("tile {n} missing"));
     }
-    Ok(out)
+    Ok((mb, z, names))
 }
 
-/// A branch's own file (its manifest and its tiles) written to `path`.
-fn write_raw(path: &Path, manifest: &[u8], tiles: &[(String, Vec<u8>)]) -> Result<(), String> {
-    let f = std::fs::File::create(path).map_err(|e| e.to_string())?;
-    let mut z = zip::ZipWriter::new(std::io::BufWriter::new(f));
-    let deflate = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
-    z.start_file("manifest.json", deflate)
-        .map_err(|e| e.to_string())?;
-    z.write_all(manifest).map_err(|e| e.to_string())?;
-    for (name, bytes) in tiles {
-        z.start_file(format!("tiles/{name}"), deflate)
+/// A branch's own file at `path`: its manifest, and its tiles copied as they're kept in `z`
+/// (a sketchbook file's zip).
+fn copy_branch<R: Read + std::io::Seek>(
+    z: &mut zip::ZipArchive<R>,
+    manifest: &[u8],
+    m: &Manifest,
+    path: &Path,
+) -> Result<(), String> {
+    let res = (|| -> Result<(), String> {
+        let f = std::fs::File::create(path).map_err(|e| e.to_string())?;
+        let mut out = zip::ZipWriter::new(std::io::BufWriter::new(f));
+        let deflate = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        out.start_file("manifest.json", deflate)
             .map_err(|e| e.to_string())?;
-        z.write_all(bytes).map_err(|e| e.to_string())?;
+        out.write_all(manifest).map_err(|e| e.to_string())?;
+        for name in tile_names(m) {
+            let t = z
+                .by_name(&format!("tiles/{name}"))
+                .map_err(|_| format!("a damaged sketchbook (tile {name} missing)"))?;
+            out.raw_copy_file(t).map_err(|e| e.to_string())?;
+        }
+        out.finish().map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(path);
     }
-    z.finish().map_err(|e| e.to_string())?;
-    Ok(())
+    res
 }
 
 /// Two branches' pictures for Compare: each sketchbook's own, the same view fitted to all
@@ -1141,10 +1167,10 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(), String> {
         f.take(4 << 20).read_to_end(&mut b).ok()?;
         serde_json::from_slice(&b).ok()
     });
-    if let Some(index) = index {
+    if let Some(mut index) = index {
         let folder = super::branches::sketch_folder(e, s);
         let mut parked = Vec::new();
-        let mut lost = 0;
+        let mut lost = super::branches::sanitize(&mut index);
         for info in index.others {
             let one = (|| -> Result<PathBuf, String> {
                 if !ppstudio::branch_id_ok(&info.id) {
@@ -1157,9 +1183,8 @@ pub fn open(e: &mut Engine, s: &mut State, path: &Path) -> Result<(), String> {
                     .read_to_end(&mut mb)
                     .map_err(|e| e.to_string())?;
                 let bm: Manifest = serde_json::from_slice(&mb).map_err(|e| e.to_string())?;
-                let tiles = tiles_of(&mut z, &bm, "")?;
                 let p = folder.join(format!("{}.{EXT}", info.id));
-                write_raw(&p, &mb, &tiles)?;
+                copy_branch(&mut z, &mb, &bm, &p)?;
                 Ok(p)
             })();
             match one {
