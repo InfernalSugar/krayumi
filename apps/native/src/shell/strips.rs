@@ -54,6 +54,8 @@ const DIAMOND: &str = "M12 4l8 8-8 8-8-8Z";
 const DOT: &str = "M12 8a4 4 0 1 0 0.01 0Z";
 const CLEAR: &str = "M6 6l12 12 M18 6 6 18";
 const MOUTH: &str = "M3 12c3-4 15-4 18 0c-3 5-15 5-18 0Z M3 12h18";
+/// A metronome (Find beats).
+const METRONOME: &str = "M9 3h6l4 18H5Z M5 16h14 M12 16l5-10";
 const FRAMES: &str = "M3 6h5v12H3Z M9.5 6h5v12h-5Z M16 6h5v12h-5Z";
 const EXTEND: &str = "M4 12h16 M16 8l4 4-4 4 M4 7v10";
 const REVERSE: &str = "M4 9h13l-3-3 M20 15H7l3 3";
@@ -382,6 +384,8 @@ pub struct StripsState {
     pub range: Option<(usize, frames::FrameRange)>,
     /// a cel being dragged: its hold (by its right edge) or its place
     cel_drag: Option<CelDrag>,
+    /// a hold dragged on the timeline ends on a marker within two frames of the pointer
+    pub snap_markers: bool,
     /// cels picked together with Ctrl+click (a layer's index, its cels' places, and its
     /// drawings in order when they were picked: they hold while that order does)
     pub picks: Option<(usize, Vec<usize>, Vec<u32>)>,
@@ -421,6 +425,7 @@ impl Default for StripsState {
             delete_dont_ask: false,
             range: None,
             cel_drag: None,
+            snap_markers: true,
             picks: None,
             group_hold0: Vec::new(),
             scrubbing: false,
@@ -1409,11 +1414,21 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         );
     }
     // the sync markers on this cut's frames (and their labels)
-    for (fr, label) in frames::cut_markers(s) {
+    // (a found beat: as tall as it's strong, from the ruler's foot)
+    let strengths = frames::cut_marker_strengths(s);
+    for (k, (fr, label)) in frames::cut_markers(s).into_iter().enumerate() {
         let x = left + fr as f32 * cw;
+        let full = RULER_H - 4.0;
+        let (mh, a) = match strengths.get(k).copied().flatten() {
+            Some(v) => (
+                full * (0.35 + 0.65 * v.clamp(0.0, 1.0)),
+                0.55 + 0.45 * v.clamp(0.0, 1.0),
+            ),
+            None => (full, 1.0),
+        };
         put(
             f,
-            Quad::rect(x, g.y + 2.0, 2.0, RULER_H - 4.0, CORAL)
+            Quad::rect(x, g.y + 2.0 + full - mh, 2.0, mh, alpha(CORAL, a))
                 .radius(1.0)
                 .clip(clip),
         );
@@ -1852,7 +1867,15 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                     pairs.join(" ")
                 )));
             } else if d.hold {
-                let h = (d.hold0 as i64 + by).clamp(1, frames::Track::HOLD_MAX as i64);
+                let mut h = (d.hold0 as i64 + by).clamp(1, frames::Track::HOLD_MAX as i64);
+                // the hold ends on a marker near the pointer (the next drawing starts on it)
+                if s.strips.snap_markers
+                    && let Some((a, ..)) = spans(s, d.layer).get(d.cel).copied()
+                    && let Some(m) = crate::shell::engine::beats::snap(s, a as i64 + h, 2)
+                    && m > a as i64
+                {
+                    h = (m - a as i64).clamp(1, frames::Track::HOLD_MAX as i64);
+                }
                 s.active_layer = d.layer;
                 s.actions
                     .push(Action::Other(format!("{}{} {h}", ops::SET_HOLD, d.cel)));
@@ -1955,7 +1978,9 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     }
     let items = ruler_menu(s, s.strips.menu_frame);
     if let Some(p) = show_menu(f, "strips/ruler-menu", &items) {
-        if p == ops::MARKERS {
+        if p == SNAP_MARKERS {
+            s.strips.snap_markers = !s.strips.snap_markers;
+        } else if p == ops::MARKERS {
             let at = f.pointer();
             open_above(
                 f,
@@ -2070,9 +2095,30 @@ fn sound_rows(
         if res.clicked && c.failed.is_none() {
             s.actions.push(Action::Other(format!("Lip-sync: open {i}")));
         }
+        // find its beats
+        let br = Rect::new(lr.x - 4.0 - 20.0, sy - 10.0, 20.0, 20.0);
+        let bname = format!("strips/sound-beats/{i}");
+        hit(s, &bname, br);
+        let res = act(f, id(&bname), br);
+        if res.hovered {
+            put(f, Quad::rect(br.x, br.y, br.w, br.h, RAISED).radius(6.0));
+            tooltip(
+                f,
+                id(&bname),
+                "Find beats: markers on the music's beats",
+                br,
+            );
+        }
+        f.icon(METRONOME, br.x + 3.0, br.y + 3.0, 14.0, RULER);
+        if res.clicked && c.failed.is_none() {
+            s.actions.push(Action::Other(format!(
+                "{}{i}",
+                crate::shell::engine::beats::OPEN
+            )));
+        }
         // the name
         let nx = mr.right() + 6.0;
-        let room = lr.x - 6.0 - nx;
+        let room = br.x - 6.0 - nx;
         let label = match &c.failed {
             Some(_) => format!("{} (can't play)", c.name),
             None => c.name.clone(),
@@ -2172,6 +2218,9 @@ fn sound_rows(
     y
 }
 
+/// The ruler menu's switch: holds dragged on the timeline end on markers.
+pub const SNAP_MARKERS: &str = "Snap to markers";
+
 fn ruler_menu(s: &State, frame: u32) -> Vec<M> {
     let range = match s.sheet.loop_range {
         Some((a, b)) => format!("Frames {}–{} ×", a + 1, b + 1),
@@ -2191,6 +2240,7 @@ fn ruler_menu(s: &State, frame: u32) -> Vec<M> {
     ];
     if !frames::cut_markers(s).is_empty() {
         v.push(item(ops::MARKERS, ""));
+        v.push(item(SNAP_MARKERS, check(s.strips.snap_markers)));
     }
     // sound from a file, starting here
     v.push(M::Sep);

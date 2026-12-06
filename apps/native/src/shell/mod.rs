@@ -11,6 +11,7 @@ pub mod actions_ui;
 pub mod adjust_ui;
 pub mod align_ui;
 pub mod artboards_ui;
+pub mod beats_ui;
 pub mod branches_ui;
 pub mod brushes_ui;
 pub mod bug_ui;
@@ -298,6 +299,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     refs::float_window(f, win, s);
     export_ui::build(f, s);
     lipsync_ui::build(f, win, s);
+    beats_ui::build(f, win, s);
     film_ui::build(f, win, s);
     together_ui::build(f, s);
     tabs_ui::confirm(f, win, s);
@@ -334,7 +336,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         }
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
         | "update" | "adjust" | "palettes" | "colour-flow" | "guides" | "text" | "film"
-        | "lipsync" => {
+        | "lipsync" | "beats" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -413,6 +415,9 @@ pub fn screen_state(name: &str) -> Option<State> {
                 progress: Some((40, 120)),
                 note: String::new(),
             });
+        }
+        "beats" => {
+            s.beats = Some(crate::shell::engine::beats::BeatsUi::demo());
         }
         "lipsync" => {
             let layer = s.sheet.tracks.first().map_or(1, |t| t.layer);

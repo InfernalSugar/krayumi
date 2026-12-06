@@ -187,6 +187,7 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("strips/stage", "anim.stages"),
         ("strips/show", "anim.stages"),
         ("strips/sound-lipsync", "sound.lipsync"),
+        ("strips/sound-beats", "sound.beats"),
         ("strips/sound", "sound.lipsync"),
         ("strips/", "anim.timeline"),
         ("export/", "file.export"),

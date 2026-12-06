@@ -49,3 +49,59 @@ keywords = [
   "voice",
   "rhubarb",
 ]
+
+[[feature]]
+id = "sound.beats"
+title = "Find beats"
+area = "sound"
+summary = "Find beats listens to a piece of music and puts a marker on each beat, so you can time drawings to it."
+where = [
+  "window:Find beats",
+]
+about = [
+  "Timing animation to music means knowing where every beat falls. Find beats listens to a sound on the timeline, works out its tempo (beats a minute) and finds each beat, then places markers on those frames of the scene. Everything happens on your computer.",
+  "The window shows the beats as bars, taller for stronger beats; the first beat of each bar is in coral. You choose which beats get a marker (every beat, every 2nd, every 4th or just the bars), how many beats a bar has, and where the bar line falls if it guessed wrong. Bars can be labelled Bar 1, Bar 2 and so on.",
+  "On the timeline's ruler, a found beat's marker is as tall as the beat is strong. Dragging the end of a drawing's hold snaps it to a marker, so the next drawing lands on the beat.",
+]
+how = [
+  "Add the music: right-click the timeline's ruler › Add sound here….",
+  "Click the metronome icon on the sound's row.",
+  "Wait a moment while it listens; the tempo and the beats appear.",
+  "Pick Every beat, Every 2nd, Every 4th or Bars only, and the beats in a bar.",
+  "Click Place markers.",
+  "Drag the end of a drawing's hold on the timeline: it snaps to the nearest marker.",
+]
+uses = [
+  "Music videos and dance: hits and steps on the beat.",
+  "Title sequences and loops timed to a track.",
+]
+notes = [
+  "Markers you placed by hand are never removed or replaced, only beat markers.",
+  "Snapping can be turned off: right-click the ruler › Snap to markers.",
+  "Music with no steady beat (speech, ambient sound) may find none.",
+]
+tips = [
+  "Bars only gives a light grid for planning; every beat is for the hits themselves.",
+  "If the coral bar lines are off by a beat, click Move the bar line until they sit on the strong beats.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "The sound's row",
+  "The metronome icon",
+  "Find beats",
+]
+practice = "Open Find beats on a sound."
+related = [
+  "anim.markers",
+  "sound.lipsync",
+]
+keywords = [
+  "beats",
+  "bpm",
+  "tempo",
+  "music",
+  "rhythm",
+  "metronome",
+  "sync",
+]

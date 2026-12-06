@@ -15,6 +15,7 @@ pub mod actions;
 pub mod adjust;
 pub mod align;
 pub mod artboards;
+pub mod beats;
 pub mod branches;
 #[cfg(test)]
 mod branches_tests;
@@ -285,6 +286,8 @@ pub struct Engine {
     pub colorizing: colorize::Colorizing,
     /// a lip-sync being worked out (Rhubarb running)
     pub lipsync: lipsync::LipSyncJob,
+    /// Find beats listening to a sound
+    pub beats: beats::BeatsJob,
     /// frames coming in (an image sequence, a video's)
     pub importing: import::Importing,
     /// every stroke painted here (the stroke log)
@@ -460,6 +463,7 @@ impl Engine {
             adjusting: Default::default(),
             colorizing: Default::default(),
             lipsync: Default::default(),
+            beats: Default::default(),
             importing: Default::default(),
             strokelog: Default::default(),
             sketch: None,
@@ -954,6 +958,7 @@ impl Engine {
         motion::show(self, s);
         let a = adjust::tick(self, s)
             | lipsync::tick(self, s)
+            | beats::tick(self, s)
             | import::tick(self, s)
             | film::tick(self, s)
             | crate::shell::player_ui::tick(self, s);
@@ -990,6 +995,7 @@ impl Engine {
             frames::next_tick_at(self, s),
             adjust::next_tick_at(self, s),
             lipsync::next_tick_at(self),
+            beats::next_tick_at(self),
             import::next_tick_at(self),
             film::next_tick_at(self),
             timelapse::next_tick_at(self),

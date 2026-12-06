@@ -11,3 +11,4 @@ symphonia = { version = "0.6", default-features = false, features = ["adpcm", "f
 cpal = "0.18"
 rtrb = "0.4"
 rayon = "1"
+rustfft = "6"

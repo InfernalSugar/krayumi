@@ -396,6 +396,8 @@ pub struct State {
     pub film: Option<crate::shell::engine::film::FilmUi>,
     /// the Lip-sync dialog, while it's open
     pub lipsync: Option<crate::shell::engine::lipsync::LipSyncUi>,
+    /// the Find beats dialog, while it's open
+    pub beats: Option<crate::shell::engine::beats::BeatsUi>,
     /// Adjust the layer (Ctrl+U): the panel's settings while it's open
     pub adjust: Option<crate::shell::engine::adjust::AdjustUi>,
     /// the update offered, its download (the corner card)
@@ -684,6 +686,7 @@ impl State {
             adjust: None,
             mouths: Default::default(),
             lipsync: None,
+            beats: None,
             frames_in: None,
             film: None,
             frame_width: 22.0,
