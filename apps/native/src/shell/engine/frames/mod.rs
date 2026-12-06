@@ -1682,10 +1682,27 @@ pub fn toggle_marker(s: &mut State, frame: u32, add_only: bool) -> bool {
         sc.markers.push(ppstudio::Marker {
             frame: at,
             label: String::new(),
+            strength: None,
         });
         sc.markers.sort_by_key(|m| m.frame);
         true
     }
+}
+
+/// This cut's markers' strengths (a found beat's; none: placed by hand), in the order of
+/// [`cut_markers`].
+pub fn cut_marker_strengths(s: &State) -> Vec<Option<f32>> {
+    let start = cuts::cut_start(s, s.cuts.scene, s.cuts.cut);
+    s.cuts
+        .open_scene()
+        .markers
+        .iter()
+        .filter(|m| {
+            let f = m.frame as i64 - start;
+            f >= 0 && f < s.frames as i64
+        })
+        .map(|m| m.strength)
+        .collect()
 }
 
 /// This cut's markers: (frame in the cut, label), in order.

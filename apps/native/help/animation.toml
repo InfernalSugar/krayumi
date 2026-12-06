@@ -406,7 +406,8 @@ where = [
 ]
 about = [
   "A marker is a flag on a frame of the timeline's ruler, for anything you want to find again: a beat in the music, a line of dialogue, a camera change. Shift+M adds one on the frame you're on. While playing, tapping Shift+M in time marks beats as they go by, which is the easy way to time animation to sound.",
-  "Right-clicking the ruler lists the markers, to jump to one.",
+  "Right-clicking the ruler lists the markers, to jump to one. Find beats (the metronome icon on a sound's row) places markers on a song's beats for you.",
+  "Dragging the end of a drawing's hold snaps it to a marker within two frames; right-click the ruler › Snap to markers turns that off.",
 ]
 how = [
   "Go to a frame and press Shift+M to add a marker.",

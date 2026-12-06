@@ -1,6 +1,7 @@
 //! A project's sounds: each file decoded once (off the window's thread) to 48 kHz, its
 //! waveform for the timeline, played in step with the picture, and mixed for a video export.
 //!
+//! - [`beats`]: where the beats fall, the tempo and the bars (for timing to music);
 //! - [`decode`]: a sound file's bytes to [`Pcm`] (Symphonia; FFmpeg for what it can't read);
 //! - [`mix`]: clips placed on a scene's frames, mixed sample-exactly (exports), and WAV;
 //! - [`peaks`]: the waveform the timeline draws (the loudest point of each frame);
@@ -11,6 +12,7 @@
 //! scene); a scene's cuts play one after another, so music runs under several cuts. This is
 //! the current app's behaviour (`apps/studio/src/lib/audio.ts`).
 
+pub mod beats;
 pub mod decode;
 pub mod mix;
 pub mod peaks;

@@ -1294,6 +1294,17 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             super::lipsync::cancel(e, s);
             s.lipsync = None;
         }
+        super::beats::PLACE => super::beats::place(e, s),
+        super::beats::REMOVE => super::beats::remove(s),
+        super::beats::CLOSE => {
+            super::beats::cancel(e);
+            s.beats = None;
+        }
+        n if n.starts_with(super::beats::OPEN) => {
+            if let Ok(i) = n[super::beats::OPEN.len()..].parse::<usize>() {
+                super::beats::open(e, s, i);
+            }
+        }
         n if n.starts_with("Lip-sync: open ") => {
             if let Ok(i) = n["Lip-sync: open ".len()..].parse::<usize>() {
                 super::lipsync::open(e, s, i);

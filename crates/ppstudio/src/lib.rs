@@ -412,6 +412,9 @@ pub struct Marker {
     pub frame: u32,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
+    /// a beat found in the music (Find beats): how strong it is (0–1); none: placed by hand
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strength: Option<f32>,
 }
 
 /// A cut (shot): each layer's exposures, from its first frame.
@@ -2024,6 +2027,7 @@ mod tests {
         p.manifest.timeline.scenes[0].markers.push(Marker {
             frame: 2,
             label: "beat".into(),
+            strength: None,
         });
         // a mouth chart, with a drawing ("X") no frame shows
         p.manifest.timeline.mouth_charts.push(MouthChart {

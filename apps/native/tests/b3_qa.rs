@@ -191,6 +191,7 @@ pub fn make(path: &Path, w: u32, h: u32, extra: usize) {
             markers: vec![Marker {
                 frame: 3,
                 label: "hit".into(),
+                strength: None,
             }],
         },
         Scene {
@@ -204,6 +205,7 @@ pub fn make(path: &Path, w: u32, h: u32, extra: usize) {
             markers: vec![Marker {
                 frame: 1,
                 label: String::new(),
+                strength: None,
             }],
             ..Default::default()
         },

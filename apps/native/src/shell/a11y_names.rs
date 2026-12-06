@@ -61,6 +61,11 @@ const NAMES: &[(&str, Role, &str)] = &[
         "Lip-sync sound {n}",
     ),
     (
+        "strips/sound-beats/{n}",
+        Role::Button,
+        "Find beats in sound {n}",
+    ),
+    (
         "settings/ring/{n}/up",
         Role::Button,
         "Quick ring slot {n}: move up",

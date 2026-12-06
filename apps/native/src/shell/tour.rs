@@ -885,6 +885,13 @@ fn practice_timing() -> Vec<Step> {
             "Import a sound, then press the mouth icon on its row of the timeline.",
         ),
         task(
+            "Find beats",
+            "Open Find beats on a sound.",
+            Wait::Did(&["act:Beats: open *"]),
+            "sound.beats",
+            "Import some music, then press the metronome icon on its row of the timeline.",
+        ),
+        task(
             "Cuts",
             "Open a cut's settings.",
             Wait::Did(&["open:dialog/cut"]),

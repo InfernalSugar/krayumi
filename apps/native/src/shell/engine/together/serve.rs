@@ -512,6 +512,17 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
                 .map(|m| ppstudio::Marker {
                     frame: m.frame,
                     label: m.label.clone(),
+                    // (a session keeps a marker's frame and label: a found beat's strength
+                    // stays where this app had the same marker)
+                    strength: old
+                        .iter()
+                        .find(|o| o.id == sc.id)
+                        .and_then(|o| {
+                            o.markers
+                                .iter()
+                                .find(|x| x.frame == m.frame && x.label == m.label)
+                        })
+                        .and_then(|x| x.strength),
                 })
                 .collect(),
         });
