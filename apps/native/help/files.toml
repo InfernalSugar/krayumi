@@ -200,7 +200,8 @@ demo = "sketchbook"
 about = [
   "Start one from the start page: New › Sketchbook. The page has no edges and no size: keep drawing in any direction, and zoom out to see hundreds of ideas at once or in close to work on one. Pan and zoom as on any canvas (the hand, Space and drag, the mouse wheel, pinching); the bar at the top of the page shows the zoom and has −, +, 100 % and Fit all, which shows everything you drew.",
   "It keeps only what you draw: a sketchbook with drawings far apart is as small, and as quick to move around, as one with them close together. It saves as a sketchbook file (.krsketch), which you open like any project.",
-  "Brushes, the eraser and smudge, layers, undo and the History panel work as they do on a canvas. Tools that need edges (selections, fills, transforms, filters, animation) aren't in a sketchbook yet: frame the part you want and send it to a project to use them.",
+  "Brushes, the eraser and smudge, the Eyedropper, Measure, layers, undo and the History panel work as they do on a canvas. Tools that need edges (selections, fills, transforms, filters, animation) work on a framed part of the page: send the frame to a project, change it there with any tool, then press Put back into the sketchbook in that project. It goes back exactly where it came from, layer by layer, as one step you can undo.",
+  "Your work is kept safe like any project's: while you draw, a copy is saved every few minutes, so after a crash the start page offers your sketchbook back.",
   "Frame: press Frame in the bar and drag over the page. The frame's bar says its size and has Show (zoom to it), Export PNG… (saves that part as a picture) and Send to a new project (opens that part, its layers kept, as a normal project in a new tab, where every tool works).",
 ]
 how = [
@@ -210,6 +211,7 @@ how = [
   "Press Frame, then drag over the part you want.",
   "Press Export PNG… or Send to a new project.",
   "Save with Ctrl+S: it's kept as a .krsketch file.",
+  "To use any tool on part of it: Frame, Send to a new project, change it there, then Put back into the sketchbook.",
 ]
 uses = [
   "Thumbnails and ideas for a piece, all on one page.",
@@ -218,6 +220,7 @@ uses = [
 ]
 notes = [
   "A frame is 8192 px a side at most.",
+  "Put back needs the sketchbook open in a tab: the project says so if it isn't.",
   "Zoomed out to 1 %, drawings show as small as they are: Fit all may stop at 1 % when drawings are very far apart.",
 ]
 tips = [

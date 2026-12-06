@@ -789,10 +789,7 @@ fn put_back_frame(
             .is_some_and(|(ts, te)| te.sketch.is_some() && ts.sketch.uid == from.uid)
     });
     let Some(t) = target else {
-        s.project.note = format!(
-            "Open {} in a tab to put the frame back into it.",
-            from.name
-        );
+        s.project.note = format!("Open {} in a tab to put the frame back into it.", from.name);
         return false;
     };
     let (w, h) = (e.painter.width(), e.painter.height());
@@ -3132,7 +3129,10 @@ mod tab_tests {
         s.workspace = crate::state::Workspace::Draw;
         let mut e = engine::Engine::new(400, 300);
         e.tick(&mut s, std::time::Instant::now());
-        e.apply(&mut s, &crate::state::Action::File(engine::sketch::NEW.into()));
+        e.apply(
+            &mut s,
+            &crate::state::Action::File(engine::sketch::NEW.into()),
+        );
         e.tick(&mut s, std::time::Instant::now());
         assert!(s.sketch.on);
         let uid = s.sketch.uid;
@@ -3159,15 +3159,23 @@ mod tab_tests {
         assert_eq!(s.tabs.ask, Some(TabAsk::Show(0)));
         let (ts, te) = others[0].as_mut().unwrap();
         assert!(te.sketch.is_some());
-        let t = te.painter.tile_picture((-1000i32.div_euclid(64), -700i32.div_euclid(64))).unwrap();
-        // (x −1000 is 40 px into its tile, y −700 is 4 px into its)
-        let i = ((4 * 64 + 40) * 4) as usize;
-        assert!(t[i] > 200 && t[i + 1] < 60, "red in the sketchbook: {:?}", &t[i..i + 4]);
+        // (x −1000 is in tile −16, 24 px in; y −700 in tile −11, 4 px in)
+        let t = te.painter.tile_picture((-16, -11)).unwrap();
+        let i = ((4 * 64 + 24) * 4) as usize;
+        assert!(
+            t[i] > 200 && t[i + 1] < 60,
+            "red in the sketchbook: {:?}",
+            &t[i..i + 4]
+        );
         assert!(ts.project.unsaved);
         // one undo step takes it all away again
         te.apply(ts, &crate::state::Action::Undo);
         te.tick(ts, std::time::Instant::now());
-        assert!(te.painter.tile_picture((-16, -11)).is_none_or(|t| t[i] > 240 && t[i + 1] > 240));
+        assert!(
+            te.painter
+                .tile_picture((-16, -11))
+                .is_none_or(|t| t[i] > 240 && t[i + 1] > 240)
+        );
     }
 
     /// A frame's project with its sketchbook closed says so, and changes nothing.

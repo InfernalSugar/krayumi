@@ -205,7 +205,12 @@ fn put_back_bar(f: &mut Frame, card: Rect, s: &mut State, name: &str) {
         .lay_out(&label, &Style::body(13.0, t.ink).weight(700), None)
         .width;
     let bw = kit::pill_width(f, button);
-    let bar = Rect::new(card.x + 12.0, card.y + 12.0, 16.0 + lw + 12.0 + bw + 8.0, 48.0);
+    let bar = Rect::new(
+        card.x + 12.0,
+        card.y + 12.0,
+        16.0 + lw + 12.0 + bw + 8.0,
+        48.0,
+    );
     let mut go = false;
     f.overlay(|f| {
         f.block(bar);
@@ -219,7 +224,16 @@ fn put_back_bar(f: &mut Frame, card: Rect, s: &mut State, name: &str) {
                 .radius(16.0)
                 .border(1.0, alpha(t.ink, 0.14)),
         );
-        kit::put_line(f, &label, bar.x + 16.0, bar.y + 15.0, 13.0, t.ink, 700, None);
+        kit::put_line(
+            f,
+            &label,
+            bar.x + 16.0,
+            bar.y + 15.0,
+            13.0,
+            t.ink,
+            700,
+            None,
+        );
         if kit::pill(
             f,
             "sketch/put-back",
@@ -236,4 +250,3 @@ fn put_back_bar(f: &mut Frame, card: Rect, s: &mut State, name: &str) {
         s.actions.push(Action::Other("Sketch: put back".into()));
     }
 }
-

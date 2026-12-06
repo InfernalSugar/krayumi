@@ -1433,7 +1433,12 @@ impl Painter {
         for ty in ty0..=ty1 {
             for tx in tx0..=tx1 {
                 let key = (tx as i32, ty as i32);
-                let mut tile = l.surface.tiles.get(&key).cloned().unwrap_or_else(empty_tile);
+                let mut tile = l
+                    .surface
+                    .tiles
+                    .get(&key)
+                    .cloned()
+                    .unwrap_or_else(empty_tile);
                 let mut changed = false;
                 for py in 0..ts {
                     let y = ty * ts + py - y0;

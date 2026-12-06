@@ -382,7 +382,11 @@ pub fn from_extra(extra: &serde_json::Value) -> Option<FromSketch> {
         uid: v.get("id")?.as_str()?.parse().ok()?,
         x0: v.get("x")?.as_i64()?,
         y0: v.get("y")?.as_i64()?,
-        name: v.get("name").and_then(|n| n.as_str()).unwrap_or("the sketchbook").to_string(),
+        name: v
+            .get("name")
+            .and_then(|n| n.as_str())
+            .unwrap_or("the sketchbook")
+            .to_string(),
     })
 }
 
@@ -713,11 +717,14 @@ struct Manifest {
     id: u64,
 }
 
+/// A tile's place and the painter's own bytes for it.
+type TileBytes = ((i32, i32), Vec<u8>);
+
 /// A sketchbook ready to be written ([`prepare`] on the window's thread: the tiles copied;
 /// [`Prepared::write`] anywhere, a thread of its own for autosave).
 pub struct Prepared {
     /// each layer's look, and its tiles (place, the painter's own bytes)
-    layers: Vec<(FileLayer, Vec<((i32, i32), Vec<u8>)>)>,
+    layers: Vec<(FileLayer, Vec<TileBytes>)>,
     view: (f64, f64, f32),
     active: usize,
     id: u64,
