@@ -398,6 +398,8 @@ pub struct State {
     pub film: Option<crate::shell::engine::film::FilmUi>,
     /// the Lip-sync dialog, while it's open
     pub lipsync: Option<crate::shell::engine::lipsync::LipSyncUi>,
+    /// Redraw at a higher resolution: the window, while it's open
+    pub redraw: Option<crate::shell::engine::redraw::RedrawUi>,
     /// the Find beats dialog, while it's open
     pub beats: Option<crate::shell::engine::beats::BeatsUi>,
     /// Adjust the layer (Ctrl+U): the panel's settings while it's open
@@ -689,6 +691,7 @@ impl State {
             adjust: None,
             mouths: Default::default(),
             lipsync: None,
+            redraw: None,
             beats: None,
             frames_in: None,
             film: None,

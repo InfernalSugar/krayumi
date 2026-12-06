@@ -393,6 +393,7 @@ pub const WINDOWS: &[&str] = &[
     "Motion keys",
     "Adjustments",
     "Lip-sync",
+    "Redraw at a higher resolution",
     "Find beats",
     "Animation coach",
     "Draw together",

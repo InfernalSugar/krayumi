@@ -449,7 +449,7 @@ pub fn transform(s: &LineStroke, m: Affine) -> LineStroke {
     }
     let k = (a * d - b * c).abs().sqrt();
     let k = if k == 0.0 { 1.0 } else { k as f64 };
-    out.size = s.size * k;
+    out.size = super::lines::scaled_size(s.size, k);
     out.radius = s.radius * k;
     out.shape = s.shape.as_ref().map(|sh| transform_shape(sh, m));
     out.clip = s.clip.iter().map(|x| transform(x, m)).collect();
@@ -859,7 +859,13 @@ pub mod tests {
             })
         ));
         let big = transform(&a, [2.0, 0.0, 0.0, 2.0, 0.0, 0.0]);
-        assert_eq!((big.size, big.radius), (2.0, 6.0));
+        // twice as wide: the brush's size ×2^ln 2 (its radius is kept as a log)
+        assert!(
+            (big.size - 2f64.powf(2f64.ln())).abs() < 1e-9,
+            "{}",
+            big.size
+        );
+        assert_eq!(big.radius, 6.0);
         let turned = transform(&a, rotate_about(std::f32::consts::FRAC_PI_2, 30.0, 10.0));
         assert!((turned.pts[0] - 30.0).abs() < 1e-3 && (turned.pts[1] + 10.0).abs() < 1e-3);
         assert!((turned.size - 1.0).abs() < 1e-5);
