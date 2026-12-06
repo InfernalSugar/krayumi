@@ -127,13 +127,15 @@ impl App {
 
 /// Where the start page's New tile `i` is (as `home::build` lays them out at W).
 fn new_tile(i: usize) -> (f32, f32) {
-    // (one row of eight at 1440: the page is 1160 wide, 28 padding, 12 apart)
+    // (nine tiles at 1440: the page is 1160 wide, 28 padding, 12 apart; too narrow for
+    // one row, so five a row, the rest below)
     let w = 1160.0 - 56.0;
-    let tw = (w - 7.0 * 12.0) / 8.0;
+    let cols = 5;
+    let tw = (w - (cols - 1) as f32 * 12.0) / cols as f32;
     let x0 = (W - 1160.0) / 2.0 + 28.0;
     (
-        x0 + i as f32 * (tw + 12.0) + tw / 2.0,
-        88.0 + 28.0 + 52.0 + 40.0,
+        x0 + (i % cols) as f32 * (tw + 12.0) + tw / 2.0,
+        88.0 + 28.0 + 52.0 + 40.0 + (i / cols) as f32 * (148.0 + 12.0),
     )
 }
 
