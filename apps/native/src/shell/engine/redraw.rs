@@ -6,7 +6,7 @@
 //! pixels stretched, the editable strokes scaled with their brush sizes, cameras, guides and
 //! texts moved: [`super::canvas_size`]), then every drawing whose strokes are all kept is
 //! drawn again from them at the new size, over its base (what was under the strokes,
-//! stretched; a fill went in there too, under the strokes). Drawings whose strokes became plain pixels (a filter, a transform
+//! stretched; a fill went in there too, under the strokes). Drawings whose strokes became plain pixels (a filter, a distort or warp
 //! landed on them), imported pictures and drawings with no strokes kept stay stretched: the
 //! window says which layers those are. One undo step.
 
@@ -203,7 +203,7 @@ pub fn survey(e: &mut Engine, s: &State) -> Vec<(String, Fate)> {
 /// Why none of these drawings can be drawn again.
 fn why_not(e: &Engine, ds: &[u32]) -> &'static str {
     if ds.iter().any(|d| e.lines.tainted.contains(d)) {
-        "a filter or transform made its strokes plain pixels"
+        "a filter, distort or warp made its strokes plain pixels"
     } else {
         "no strokes kept (imported, or painted before strokes were kept)"
     }

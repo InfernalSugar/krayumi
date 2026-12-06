@@ -538,8 +538,7 @@ fn bake_some(
     let layer = layer_showing(e, d);
     // (a stroke that smudged paint now gone can't be replayed as it was)
     let (keep, baked, replay, drop) = g::bake_plan(before, start, |s| {
-        brush_for(s).is_some()
-            && !(s.smudge && g::stroke_tiles(s).iter().any(|t| keys.contains(t)))
+        brush_for(s).is_some() && !(s.smudge && g::stroke_tiles(s).iter().any(|t| keys.contains(t)))
     });
     if baked.is_empty() {
         return None;
@@ -587,7 +586,11 @@ pub fn strokes_following(e: &mut Engine, layer: u32) -> Option<HashSet<String>> 
             x >= 0 && y >= 0 && x < w && y < h && m[(y * w + x) as usize] > 0
         })
     };
-    let ids: HashSet<String> = list.iter().filter(|s| inside(s)).map(|s| s.id.clone()).collect();
+    let ids: HashSet<String> = list
+        .iter()
+        .filter(|s| inside(s))
+        .map(|s| s.id.clone())
+        .collect();
     (!ids.is_empty()).then_some(ids)
 }
 
@@ -650,7 +653,13 @@ pub fn follow_transform(e: &mut Engine, layer: u32, m: g::Affine, follow: &HashS
         // …moved as the transform moved it: under the strokes where they land
         let after: Vec<LineStroke> = keep
             .iter()
-            .map(|s| if follow.contains(&s.id) { g::transform(s, m) } else { s.clone() })
+            .map(|s| {
+                if follow.contains(&s.id) {
+                    g::transform(s, m)
+                } else {
+                    s.clone()
+                }
+            })
             .collect();
         let moved: Vec<g::Box4> = after
             .iter()

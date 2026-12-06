@@ -306,7 +306,8 @@ fn transform_moves_scales_and_turns_the_selection() {
     );
     // the selection went with it
     assert_eq!(s.tooling.selection, Some([130.0, 80.0, 230.0, 160.0]));
-    assert!(e.painter.undo());
+    // (the app's undo: the editable strokes that moved along go back too)
+    assert!(crate::shell::engine::frames::history::undo(&mut e, &mut s));
     assert_eq!(ink_box(&e).unwrap(), b0, "undo puts it back");
 
     // a corner handle scales it, from the opposite corner
@@ -334,7 +335,7 @@ fn transform_moves_scales_and_turns_the_selection() {
         (b2[0] as i32 - b0[0] as i32).abs() <= 1,
         "the far corner stayed"
     );
-    e.painter.undo();
+    crate::shell::engine::frames::history::undo(&mut e, &mut s);
 
     // the turning handle: a quarter turn (Shift: 15° steps)
     assert!(other(&mut e, &mut s, "Transform"));

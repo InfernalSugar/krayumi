@@ -578,6 +578,12 @@ impl Engine {
         if commit {
             self.painter.transform_preview(f.m);
             // a move, scale, turn or flip takes editable strokes along: they stay editable
+            // (paint since the last tick that made strokes plain pixels is seen to first, so
+            // only strokes still editable follow)
+            let pending = self.painter.take_tainted();
+            if !pending.is_empty() {
+                tools::lines_tool::bake_tainted(self, &pending);
+            }
             let layer = self.painter.active_layer();
             let Some(follow) = tools::lines_tool::strokes_following(self, layer) else {
                 return self.painter.transform_commit();
