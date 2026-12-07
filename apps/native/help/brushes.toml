@@ -275,3 +275,132 @@ keywords = [
   "art pen",
   "hover",
 ]
+
+[[feature]]
+id = "brush.grain"
+title = "Moving grain"
+area = "brushes"
+summary = "A brush's grain can stay on the paper or move with each dab, turned, varied at random, harder, and filled in as you press harder."
+where = [
+  "window:Brush creator",
+  "panel:Brushes",
+]
+about = [
+  "A grain is a paper texture: paint skips its low spots. By default it stays put on the canvas, like paper under a pencil. Moves with the brush makes it go with each dab instead (Procreate's moving grain), turned the way the dab is.",
+  "Turn rotates the grain. Depth wobble varies how deep it bites dab by dab, and Place wobble shifts each dab's grain at random, so the grain doesn't repeat in an obvious pattern. Harder grain breaks the paint up more sharply. Press → fills in lets pressing harder fill the grain in, as a pencil does on paper.",
+]
+how = [
+  "Open the brush creator and pick a grain under Grain and tip picture.",
+  "Go to Grain movement and switch on Moves with the brush.",
+  "Raise Depth wobble and Place wobble, then draw on the try-out pad.",
+]
+uses = [
+  "Pencils and chalk that feel like paper.",
+  "Textured fills and dry brushes that don't show tiled repeats.",
+]
+notes = [
+  "Each stroke keeps its grain settings, so it looks the same when you open the drawing again.",
+]
+tips = [
+  "Use Press → fills in for pencils: light strokes show the paper, hard ones go solid.",
+]
+demo = "brush"
+practice = "In the brush creator, give a brush a grain, switch on Moves with the brush, and draw."
+related = [
+  "brush.creator",
+  "brush.dual",
+]
+keywords = [
+  "grain",
+  "texture",
+  "moving",
+  "paper",
+  "pencil",
+  "jitter",
+]
+
+[[feature]]
+id = "brush.dual"
+title = "Dual brush"
+area = "brushes"
+summary = "A dual brush runs a whole second brush along the same stroke, with its own size and spacing, and paints only where the two combine."
+where = [
+  "window:Brush creator",
+  "panel:Brushes",
+]
+about = [
+  "On the creator's Second brush page, pick a second brush. Both paint along your stroke: Both paint lands paint only where the second brush paints too, Cuts away removes the paint where the second brush goes, and Hard edge keeps a crisp texture.",
+  "The second brush keeps its own spacing and dynamics, so a spatter or stipple brush breaks a round brush into a textured, broken stroke. Its size is a share of the first brush's.",
+]
+how = [
+  "Open the brush creator and go to Second brush.",
+  "Pick one (Paint spatter, say).",
+  "Pick how they combine and its size, then draw.",
+]
+uses = [
+  "Dry, broken brushes from a round one.",
+  "Textured inking and sponge-like strokes.",
+]
+notes = [
+  "A dual brush's strokes are kept as pixels, not editable line strokes.",
+  "Any brush can be a second brush: use Combine in the brush library.",
+]
+tips = [
+  "A small second brush with wide spacing gives the most texture.",
+]
+demo = "brush"
+practice = "In the brush creator, give a brush a second brush and draw a stroke."
+related = [
+  "brush.creator",
+  "brush.grain",
+]
+keywords = [
+  "dual brush",
+  "second brush",
+  "combine",
+  "texture",
+  "spatter",
+]
+
+[[feature]]
+id = "brush.wet"
+title = "Wet mix"
+area = "brushes"
+summary = "A brush can carry a load of paint that runs out along the stroke, and dilution thins it like water."
+where = [
+  "window:Brush creator",
+  "panel:Brushes",
+]
+about = [
+  "Paint runs out gives the brush a load of paint: each stroke starts strong and fades as the paint runs dry along it. The further right, the sooner it runs out. Lift the pen to load the brush again.",
+  "Dilution thins the paint: more water, paler and more see-through, even where dabs overlap. To pull the paint underneath along with the brush, use Blend with the paint underneath and Carry blended paint under Colour.",
+]
+how = [
+  "Open the brush creator and go to Wet mix.",
+  "Drag Paint runs out to the right, then draw a long stroke.",
+  "Raise Dilution for a thinner, watery paint.",
+]
+uses = [
+  "Dry-brush strokes that run out naturally.",
+  "Washes and glazes of thin paint.",
+]
+notes = [
+  "The paint load is for each stroke: every new stroke starts full.",
+]
+tips = [
+  "Pair a little dilution with blending for wet-in-wet painting.",
+]
+demo = "brush"
+practice = "In the brush creator, set Paint runs out, then draw a long stroke until it runs dry."
+related = [
+  "brush.creator",
+  "brush.dynamics",
+]
+keywords = [
+  "wet mix",
+  "paint load",
+  "charge",
+  "dilution",
+  "water",
+  "runs out",
+]

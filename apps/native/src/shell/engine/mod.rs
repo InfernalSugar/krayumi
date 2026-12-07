@@ -1550,6 +1550,18 @@ impl Engine {
         // a glazing brush: painted whole at full strength, laid over at its opacity
         self.painter
             .set_glaze(brushes::glazes_now(s).then(|| tools::stroke_opacity(s)));
+        // a dual brush: its second brush along the same stroke, combined as it says
+        let dual = (s.tool == Tool::Brush)
+            .then(|| brushes::texture(s.paint_brush()).dual_brush)
+            .flatten()
+            .and_then(|d| {
+                let src = brushes::parsed(&d.id)?;
+                let [r, g, bl, _] = s.colour.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+                let b2 =
+                    brushes::setup(&src, tools::paint_scale(s) * d.size, 1.0, [r, g, bl], false);
+                Some((b2, d.engine_mode()))
+            });
+        self.painter.set_dual_brush(dual);
         // (the GPU paints the stroke where it can; not a stroke drawn again to end on ink:
         // the dropped one's paint is still on the GPU until the next frame puts its tiles
         // back, and this one is read back before then, so the painter paints it)

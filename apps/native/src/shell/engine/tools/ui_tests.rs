@@ -1483,6 +1483,25 @@ fn texture_and_shape_fits_the_window() {
         sh.pass();
         sh.pass();
         sh.save(&format!("creator-texture-{w}x{h}"));
+        // the Grain movement page, moving
+        if let Some(c) = sh.s.panel.picker.creator.as_mut() {
+            c.group = crate::shell::creator::texture_group() + 1;
+            c.tex.grain_motion.moving = true;
+        }
+        sh.pass();
+        sh.pass();
+        sh.save(&format!("creator-grain-{w}x{h}"));
+        // the Second brush page, one picked
+        if let Some(c) = sh.s.panel.picker.creator.as_mut() {
+            c.group = crate::shell::creator::texture_group() + 2;
+            c.tex.dual_brush = Some(br::DualBrush {
+                id: "studio-spatter".into(),
+                ..br::DualBrush::default()
+            });
+        }
+        sh.pass();
+        sh.pass();
+        sh.save(&format!("creator-second-{w}x{h}"));
     }
     sh.s.panel.picker.creator = None;
 }

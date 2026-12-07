@@ -98,6 +98,8 @@ enum Row {
     Strands,
     Wash,
     Stamp,
+    Second,
+    GrainMotion,
 }
 
 /// The groups, as the current app's.
@@ -387,6 +389,8 @@ fn groups() -> &'static [(&'static str, Vec<Row>)] {
                 ],
             ),
             ("Grain and tip picture", vec![Row::Textures]),
+            ("Grain movement", vec![Row::GrainMotion]),
+            ("Second brush", vec![Row::Second]),
             ("Strands", vec![Row::Strands]),
             ("Watercolour", vec![Row::Wash]),
             ("Stamp", vec![Row::Stamp]),
@@ -696,8 +700,10 @@ fn body(f: &mut Frame, r: Rect, c: &mut Creator, s: &mut State) -> Option<Option
     let gr = Rect::new(mid.x, mid.y, gw, mid.h);
     let sr = Rect::new(gr.right() + 16.0, mid.y, mid.w - gw - tw - 40.0, mid.h);
     let tr = Rect::new(sr.right() + 24.0, mid.y, tw, mid.h);
+    // (closer together in a short window: Back to… keeps its place under them)
+    let step = ((gr.h - 60.0) / groups().len() as f32).clamp(28.0, 42.0);
     for (i, (name, _)) in groups().iter().enumerate() {
-        let b = Rect::new(gr.x, gr.y + i as f32 * 42.0, gr.w, 38.0);
+        let b = Rect::new(gr.x, gr.y + i as f32 * step, gr.w, step - 4.0);
         c.hits.push((format!("creator/group/{i}"), b));
         let res = f.interact(id(&format!("creator/group/{i}")), b);
         let on = c.group == i;
@@ -1015,6 +1021,41 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                 }
             }
             Row::Textures => {}
+            Row::GrainMotion => {
+                if c.tex.grain.is_none() {
+                    intro(
+                        f,
+                        &mut y,
+                        area,
+                        "Pick a grain under \"Grain and tip picture\" first: these change how it moves and varies.",
+                    );
+                } else {
+                    intro(
+                        f,
+                        &mut y,
+                        area,
+                        "The grain can go with each dab instead of staying on the paper, turned, varied at random, and filled in as you press harder.",
+                    );
+                    y += 8.0;
+                    let mut tex = c.tex.clone();
+                    if grain_motion(f, &mut y, area, &mut tex) {
+                        c.tex = tex;
+                    }
+                }
+            }
+            Row::Second => {
+                intro(
+                    f,
+                    &mut y,
+                    area,
+                    "A whole second brush runs along the same stroke, with its own size and spacing; the paint lands where the two combine (a dual brush). Its strokes stay plain pixels.",
+                );
+                y += 8.0;
+                let mut tex = c.tex.clone();
+                if second_brush(f, &mut y, area, &mut tex) {
+                    c.tex = tex;
+                }
+            }
         }
     }
     let _ = (start, y);
@@ -1252,6 +1293,15 @@ fn pad(f: &mut Frame, r: Rect, c: &mut Creator, myb: &str, clear: bool) {
             let now = Instant::now();
             if !p.stroking {
                 br::style(&mut p.painter, &c.tex, &mut HashMap::new());
+                // (its second brush along the stroke too)
+                let dual = c.tex.dual_brush.as_ref().and_then(|d| {
+                    let src = br::parsed(&d.id)?;
+                    Some((
+                        br::setup(&src, d.size, 1.0, c.colour, false),
+                        d.engine_mode(),
+                    ))
+                });
+                p.painter.set_dual_brush(dual);
                 p.painter.begin_stroke();
                 p.stroking = true;
                 p.last = now;
@@ -1515,8 +1565,8 @@ pub fn texture_picker(
     };
     // (the three grids share what the headings and the sliders leave, rather than a fixed
     // little each: the sliders show for a grain or a dual brush picked)
-    // (a grain's: its strength and scale, its switches, its turn and wobbles)
-    let grain_rows = 2.0 + 1.0 + 3.0 + if tex.grain_motion.moving { 1.0 } else { 0.0 };
+    // (a grain's: its strength and scale)
+    let grain_rows = 2.0;
     let sliders = if tex.grain.is_some() {
         34.0 * grain_rows
     } else {
@@ -1586,80 +1636,6 @@ pub fn texture_picker(
             format!("{:.1}×", tex.grain_scale),
         ) {
             tex.grain_scale = (v * 10.0).round() / 10.0;
-            changed = true;
-        }
-        // moving with the brush, or fixed to the paper; soft or hard (S18-T18)
-        let gm = &mut tex.grain_motion;
-        let half = area.w / 2.0;
-        for (k, (label, on)) in [
-            ("Moves with the brush", &mut gm.moving),
-            ("Harder grain", &mut gm.subtract),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let x = area.x + k as f32 * half;
-            if crate::shell::kit::switch(
-                f,
-                &format!("{name}/grain-{k}"),
-                Rect::new(x, y, 44.0, 28.0),
-                on,
-            ) {
-                changed = true;
-            }
-            let l = f.lay_out(label, &Style::body(13.0, t.ink).weight(600), None);
-            f.put_text(&l, x + 52.0, y + (28.0 - l.height) / 2.0);
-        }
-        y += 34.0;
-        let deg = |v: f32| format!("{}°", v.round());
-        if let Some(v) = small(
-            f,
-            &mut y,
-            "Turn",
-            gm.rotation,
-            -180.0,
-            180.0,
-            deg(gm.rotation),
-        ) {
-            gm.rotation = (v / 5.0).round() * 5.0;
-            changed = true;
-        }
-        if let Some(v) = small(
-            f,
-            &mut y,
-            "Depth wobble",
-            gm.depth_jitter,
-            0.0,
-            1.0,
-            pct(gm.depth_jitter),
-        ) {
-            gm.depth_jitter = (v * 20.0).round() / 20.0;
-            changed = true;
-        }
-        if gm.moving
-            && let Some(v) = small(
-                f,
-                &mut y,
-                "Place wobble",
-                gm.offset_jitter,
-                0.0,
-                1.0,
-                pct(gm.offset_jitter),
-            )
-        {
-            gm.offset_jitter = (v * 20.0).round() / 20.0;
-            changed = true;
-        }
-        if let Some(v) = small(
-            f,
-            &mut y,
-            "Press → fills in",
-            gm.pressure,
-            0.0,
-            1.0,
-            pct(gm.pressure),
-        ) {
-            gm.pressure = (v * 20.0).round() / 20.0;
             changed = true;
         }
     }
@@ -1837,6 +1813,170 @@ impl Creator {
         p.px.as_ref()
             .map(|px| px.chunks(4).filter(|q| q[0] < 200).count())
     }
+}
+
+/// The Second brush page (S18-T24): which brush runs along the stroke too, how the two
+/// combine, and its size. True when `tex` changed.
+fn second_brush(f: &mut Frame, y: &mut f32, area: Rect, tex: &mut Texture) -> bool {
+    let mut changed = false;
+    {
+        let mut ids: Vec<String> = br::SECOND_BRUSHES.iter().map(|x| x.to_string()).collect();
+        if let Some(d) = &tex.dual_brush
+            && !ids.contains(&d.id)
+        {
+            ids.push(d.id.clone());
+        }
+        let names: Vec<String> = std::iter::once("None".to_string())
+            .chain(ids.iter().map(|i| br::name(i)))
+            .collect();
+        let items: Vec<&str> = names.iter().map(|x| x.as_str()).collect();
+        let mut at = tex
+            .dual_brush
+            .as_ref()
+            .and_then(|d| ids.iter().position(|i| *i == d.id))
+            .map_or(0, |i| i + 1);
+        if crate::shell::kit::choices(
+            f,
+            "creator/second",
+            Rect::new(area.x, *y, area.w, 28.0),
+            &items,
+            &mut at,
+        ) {
+            tex.dual_brush = (at > 0).then(|| br::DualBrush {
+                id: ids[at - 1].clone(),
+                ..tex.dual_brush.clone().unwrap_or_default()
+            });
+            changed = true;
+        }
+        *y += 34.0;
+        if let Some(d) = tex.dual_brush.as_mut() {
+            let mut m = br::DualBrush::MODES
+                .iter()
+                .position(|x| *x == d.mode)
+                .unwrap_or(0);
+            if crate::shell::kit::choices(
+                f,
+                "creator/second-mode",
+                Rect::new(area.x, *y, area.w, 28.0),
+                &["Both paint", "Cuts away", "Hard edge"],
+                &mut m,
+            ) {
+                d.mode = br::DualBrush::MODES[m].into();
+                changed = true;
+            }
+            *y += 34.0;
+            let t = f.theme();
+            let l = f.lay_out(
+                &format!("Its size  {}", pct(d.size)),
+                &Style::body(13.0, t.ink).weight(600),
+                None,
+            );
+            f.put_text(&l, area.x, *y + (28.0 - l.height) / 2.0);
+            let w = (area.w - 150.0).max(80.0);
+            let mut u = d.size;
+            f.row_in(Rect::new(area.x + 150.0, *y, w, 28.0), 0.0, |f| {
+                if f.slider("creator/second-size", &mut u, 0.2, 3.0, w).changed {
+                    d.size = (u * 20.0).round() / 20.0;
+                    changed = true;
+                }
+            });
+            *y += 34.0;
+        }
+    }
+    changed
+}
+
+/// The Grain movement page (S18-T18): the grain moving with the dabs, turned, varied and
+/// filled in by pressure. True when `tex` changed.
+fn grain_motion(f: &mut Frame, y: &mut f32, area: Rect, tex: &mut Texture) -> bool {
+    let t = f.theme();
+    let mut changed = false;
+    let small =
+        |f: &mut Frame, y: &mut f32, label: &str, v: f32, min: f32, max: f32, show: String| {
+            let l = f.lay_out(
+                &format!("{label}  {show}"),
+                &Style::body(13.0, t.ink).weight(600),
+                None,
+            );
+            f.put_text(&l, area.x, *y + (28.0 - l.height) / 2.0);
+            let w = (area.w - 150.0).max(80.0);
+            let mut u = v;
+            let mut out = None;
+            f.row_in(Rect::new(area.x + 150.0, *y, w, 28.0), 0.0, |f| {
+                if f.slider(&format!("creator/grain/{label}"), &mut u, min, max, w)
+                    .changed
+                {
+                    out = Some(u);
+                }
+            });
+            *y += 34.0;
+            out
+        };
+    // moving with the brush, or fixed to the paper; soft or hard (S18-T18)
+    let gm = &mut tex.grain_motion;
+    for (k, (label, on)) in [
+        ("Moves with the brush", &mut gm.moving),
+        ("Harder grain", &mut gm.subtract),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if crate::shell::kit::switch(
+            f,
+            &format!("creator/grain-{k}"),
+            Rect::new(area.x, *y, 44.0, 28.0),
+            on,
+        ) {
+            changed = true;
+        }
+        let l = f.lay_out(label, &Style::body(13.0, t.ink).weight(600), None);
+        f.put_text(&l, area.x + 52.0, *y + (28.0 - l.height) / 2.0);
+        *y += 32.0;
+    }
+    let deg = |v: f32| format!("{}°", v.round());
+    if let Some(v) = small(f, y, "Turn", gm.rotation, -180.0, 180.0, deg(gm.rotation)) {
+        gm.rotation = (v / 5.0).round() * 5.0;
+        changed = true;
+    }
+    if let Some(v) = small(
+        f,
+        y,
+        "Depth wobble",
+        gm.depth_jitter,
+        0.0,
+        1.0,
+        pct(gm.depth_jitter),
+    ) {
+        gm.depth_jitter = (v * 20.0).round() / 20.0;
+        changed = true;
+    }
+    if gm.moving
+        && let Some(v) = small(
+            f,
+            y,
+            "Place wobble",
+            gm.offset_jitter,
+            0.0,
+            1.0,
+            pct(gm.offset_jitter),
+        )
+    {
+        gm.offset_jitter = (v * 20.0).round() / 20.0;
+        changed = true;
+    }
+    if let Some(v) = small(
+        f,
+        y,
+        "Press → fills in",
+        gm.pressure,
+        0.0,
+        1.0,
+        pct(gm.pressure),
+    ) {
+        gm.pressure = (v * 20.0).round() / 20.0;
+        changed = true;
+    }
+    changed
 }
 
 #[cfg(test)]

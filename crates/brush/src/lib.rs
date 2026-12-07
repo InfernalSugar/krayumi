@@ -318,6 +318,41 @@ struct BlendStroke {
     /// the buffer's tiles as last laid over the layer: only pixels that changed since are
     /// worked out again (a big brush reaches many tiles, but changes few pixels a sample)
     laid: TileMap,
+    /// a dual brush's second stroke: the buffer is laid where it combines with it
+    dual: Option<Box<DualStroke>>,
+}
+
+/// How a dual brush's second brush combines with the first (S18-T24).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DualMode {
+    /// paint only where both paint (the second's strength scales the first)
+    #[default]
+    Multiply,
+    /// the second brush cuts the first away
+    Subtract,
+    /// paint where the second is above a threshold: hard-edged texture
+    Hard,
+}
+
+impl DualMode {
+    /// How much of the first brush's paint the second brush's coverage `m` (0–1) lets
+    /// through.
+    fn through(self, m: f32) -> f32 {
+        match self {
+            DualMode::Multiply => m,
+            DualMode::Subtract => 1.0 - m,
+            DualMode::Hard => ((m - 0.2) / 0.2).clamp(0.0, 1.0),
+        }
+    }
+}
+
+/// A dual brush's second stroke: a whole brush with its own spacing and dynamics, painted
+/// along the same points onto a mask of its own.
+struct DualStroke {
+    brush: Brush,
+    state: BrushState,
+    mode: DualMode,
+    mask: UndoSurface,
 }
 
 /// What may have changed since a save last asked ([`Painter::take_since_save`]): tiles of
@@ -392,6 +427,8 @@ impl UndoSurface {
         std::mem::swap(&mut self.tiles, &mut b.held);
         b.out = false;
         let (mode, keep_alpha, cap) = (b.mode, b.keep_alpha, b.cap);
+        // (the second brush's mask: what it painted, by tile)
+        let dual = b.dual.as_ref().map(|d| (d.mode, &d.mask.tiles));
         // each tile the dabs reached, taken out of its map to be worked on (side by side
         // natively), then put back
         let mut work: Vec<(TileKey, Box<TilePixels>, Box<TilePixels>)> = self
@@ -413,7 +450,12 @@ impl UndoSurface {
                 .and_then(|t| t.as_deref());
             for y in 0..TILE_SIZE {
                 for x in 0..TILE_SIZE {
-                    let s = buf[y][x];
+                    let mut s = buf[y][x];
+                    if let Some((dm, mask)) = dual {
+                        let m = mask.get(key).map_or(0.0, |t| t[y][x][3] as f32 / 32768.0);
+                        let k = dm.through(m.min(1.0));
+                        s = s.map(|c| (c as f32 * k).round() as u16);
+                    }
                     if s == laid[y][x] {
                         continue;
                     }
@@ -1268,6 +1310,8 @@ pub struct Painter {
     /// the layer at this opacity (so a stroke doesn't build up where it crosses itself);
     /// for the next stroke only: it's back to None when a stroke ends or is cancelled
     glaze: Option<f32>,
+    /// the next stroke's dual brush: a second brush and how it combines (next stroke only)
+    dual_next: Option<(Brush, DualMode)>,
     /// how the pen meets the brush beyond its points (zoom, twist, a second colour)
     feel: Feel,
     /// the current stroke paints in a blend mode (decided at its first sample)
@@ -1385,6 +1429,7 @@ impl Painter {
             wash: None,
             paint_blend: Blend::Normal,
             glaze: None,
+            dual_next: None,
             feel: Feel::default(),
             blend_stroke: false,
             stamp: false,
@@ -1685,6 +1730,13 @@ impl Painter {
     /// one even opacity where it crosses itself.
     pub fn set_glaze(&mut self, cap: Option<f32>) {
         self.glaze = cap.map(|c| c.clamp(0.0, 1.0));
+    }
+
+    /// The next stroke is a dual brush: `second` (a whole brush, with its own spacing and
+    /// dynamics) is painted along the same points, and the stroke lands only as `mode`
+    /// combines them. For the next stroke only (None: a plain stroke).
+    pub fn set_dual_brush(&mut self, second: Option<(Brush, DualMode)>) {
+        self.dual_next = second;
     }
 
     /// The opacity the next strokes glaze at (None: they build up).
@@ -2974,7 +3026,7 @@ impl Painter {
     /// (`set_paint_blend`): not Normal, and not the eraser, watercolour, a clone, a stamp,
     /// an editable line stroke, a brush that locks alpha itself, or a mask.
     fn blend_applies(&self, id: u32, brush: &Brush) -> bool {
-        if (self.paint_blend == Blend::Normal && self.glaze.is_none())
+        if (self.paint_blend == Blend::Normal && self.glaze.is_none() && self.dual_next.is_none())
             || self.line_stroke
             || self.wash.is_some()
             || brush.get(BrushSetting::Eraser).base_value >= 0.5
@@ -3028,6 +3080,14 @@ impl Painter {
                     held: TileMap::new(),
                     out: false,
                     laid: TileMap::new(),
+                    dual: self.dual_next.take().map(|(brush, mode)| {
+                        Box::new(DualStroke {
+                            brush,
+                            state: BrushState::default(),
+                            mode,
+                            mask: UndoSurface::default(),
+                        })
+                    }),
                 }));
             }
         }
@@ -3117,6 +3177,24 @@ impl Painter {
                     l.surface.pen = (k + 1) as u32 * STRAND_PENS;
                     b.stroke_to(st, &mut l.surface, mx, my, pressure, 0.0, 0.0, dtime);
                 }
+            }
+            // a dual brush: its second brush along the same point, onto its mask
+            if let Some(d) = l.surface.blend.as_mut().and_then(|b| b.dual.as_mut()) {
+                let d = &mut **d;
+                d.mask.touched.clear();
+                feel.put(&mut d.state);
+                d.brush.stroke_to(
+                    &mut d.state,
+                    &mut d.mask,
+                    x,
+                    y,
+                    pressure,
+                    xtilt,
+                    ytilt,
+                    dtime,
+                );
+                let reached: Vec<TileKey> = d.mask.touched.iter().copied().collect();
+                l.surface.touched.extend(reached);
             }
             l.surface.blend_paint_end();
         }
@@ -3231,6 +3309,14 @@ impl Painter {
                 pen.finish(b, &mut l.surface);
             }
             l.surface.pen = 0;
+            // a dual brush's second brush finished too
+            if let Some(d) = l.surface.blend.as_mut().and_then(|b| b.dual.as_mut()) {
+                let d = &mut **d;
+                d.mask.touched.clear();
+                d.brush.finish_stroke(&mut d.state, &mut d.mask);
+                let reached: Vec<TileKey> = d.mask.touched.iter().copied().collect();
+                l.surface.touched.extend(reached);
+            }
             l.surface.blend_paint_end();
             l.surface.blend = None;
             if let Some(all) = l.surface.gpu.take() {
@@ -3274,6 +3360,7 @@ impl Painter {
         self.alpha_lock_stroke = false;
         self.blend_stroke = false;
         self.glaze = None;
+        self.dual_next = None;
         self.feel = Feel::default();
         let mask = self.editing_mask(id);
         // an editable stroke on a plain layer: the pixels it went over join the base
@@ -3329,6 +3416,7 @@ impl Painter {
         self.alpha_lock_stroke = false;
         self.blend_stroke = false;
         self.glaze = None;
+        self.dual_next = None;
         self.feel = Feel::default();
         self.line_stroke = false;
         for l in &mut self.layers {
@@ -9491,6 +9579,49 @@ mod tests {
         let (light, hard) = (px(40), px(260));
         assert!(light[0] > light[2], "light: the colour: {light:?}");
         assert!(hard[2] > hard[0] + 100, "hard: the second colour: {hard:?}");
+    }
+
+    /// S18-T24: a dual brush paints a whole second brush (its own spacing and size) along
+    /// the same points and lands only where they combine: multiplied, the stroke shows the
+    /// second brush's gaps; subtracted, the second brush cuts it away.
+    #[test]
+    fn a_dual_brush_combines_a_second_brush_along_the_stroke() {
+        let main = {
+            let mut b = pen();
+            b.get_mut(BrushSetting::Radius).base_value = 2.5; // 12 px
+            b
+        };
+        // the second: small dabs, far apart (its own spacing)
+        let second = {
+            let mut b = pen();
+            b.get_mut(BrushSetting::Radius).base_value = 1.0;
+            b.get_mut(BrushSetting::DabsPerActualRadius).base_value = 0.15;
+            b.get_mut(BrushSetting::DabsPerBasicRadius).base_value = 0.0;
+            b
+        };
+        let run = |dual: Option<DualMode>| {
+            let mut p = Painter::new(300, 60);
+            let id = p.layers[0].id;
+            p.set_dual_brush(dual.map(|m| (second.clone(), m)));
+            p.begin_stroke();
+            for i in 0..=100 {
+                p.stroke_to(&main, 30.0 + i as f32 * 2.4, 30.0, 1.0, 0.0, 0.0, 0.01);
+            }
+            p.end_stroke(&main);
+            let v = p.layer_rgba(id);
+            (40..260)
+                .filter(|&x| v[(30 * 300 + x) * 4 + 3] > 128)
+                .count()
+        };
+        let whole = run(None);
+        let multiplied = run(Some(DualMode::Multiply));
+        let cut = run(Some(DualMode::Subtract));
+        assert!(whole > 200, "a plain stroke: {whole}");
+        assert!(
+            multiplied > 10 && multiplied < whole / 2,
+            "the second's gaps: {multiplied}"
+        );
+        assert!(cut > whole / 2 && cut < whole, "cut away: {cut}");
     }
 
     /// Alpha lock: the mode recolours the band and paints nothing off it.

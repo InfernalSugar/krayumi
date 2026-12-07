@@ -391,7 +391,50 @@ pub struct Texture {
     pub heading: Option<f32>,
     /// how the grain moves and varies (S18-T18)
     pub grain_motion: GrainMotion,
+    /// a whole second brush along the same stroke (S18-T24)
+    pub dual_brush: Option<DualBrush>,
 }
+
+/// A dual brush's second brush: which, how it combines ("multiply", "subtract" or
+/// "hard") and its size as a multiple of the first's.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DualBrush {
+    pub id: String,
+    pub mode: String,
+    pub size: f32,
+}
+
+impl Default for DualBrush {
+    fn default() -> Self {
+        DualBrush {
+            id: String::new(),
+            mode: "multiply".into(),
+            size: 1.0,
+        }
+    }
+}
+
+impl DualBrush {
+    pub const MODES: [&'static str; 3] = ["multiply", "subtract", "hard"];
+
+    pub fn engine_mode(&self) -> brush::DualMode {
+        match self.mode.as_str() {
+            "subtract" => brush::DualMode::Subtract,
+            "hard" => brush::DualMode::Hard,
+            _ => brush::DualMode::Multiply,
+        }
+    }
+}
+
+/// Good second brushes for a dual brush, offered in the creator (any brush can be one:
+/// the library's Combine).
+pub const SECOND_BRUSHES: [&str; 4] = [
+    "studio-spatter",
+    "studio-stipple",
+    "classic-charcoal",
+    "studio-hatching-shader",
+];
 
 /// A grain that moves with the dabs (instead of staying on the paper), turned, varied
 /// at random dab by dab, harder, filled in by pressure: each 0 is off.
@@ -453,6 +496,7 @@ impl Default for Texture {
             stamp: false,
             heading: None,
             grain_motion: GrainMotion::default(),
+            dual_brush: None,
         }
     }
 }
@@ -467,7 +511,8 @@ impl Texture {
     /// tiles of a stroke couldn't repeat.
     pub fn pixels_only(&self) -> bool {
         // (and a tip that turns with the pen: a line stroke's record has no place for it)
-        self.wash.is_some() || self.stamp || self.heading.is_some()
+        // (and a dual brush's second brush: a line stroke keeps one brush)
+        self.wash.is_some() || self.stamp || self.heading.is_some() || self.dual_brush.is_some()
     }
 
     /// As a line stroke keeps it (None: plain dabs).
@@ -623,6 +668,21 @@ fn manifest_texture(id: &str) -> Option<Texture> {
                         subtract: t.get("grainMode").and_then(|v| v.as_str()) == Some("subtract"),
                         pressure: num("grainPressure", 0.0, 1.0).unwrap_or(0.0),
                     },
+                    dual_brush: t.get("dualBrush").and_then(|d| {
+                        let id = d["id"].as_str().filter(|v| v.len() <= 120)?.to_string();
+                        let mode = d["mode"].as_str().unwrap_or("multiply");
+                        Some(DualBrush {
+                            id,
+                            mode: if DualBrush::MODES.contains(&mode) {
+                                mode.into()
+                            } else {
+                                "multiply".into()
+                            },
+                            size: d["size"]
+                                .as_f64()
+                                .map_or(1.0, |v| (v as f32).clamp(0.1, 4.0)),
+                        })
+                    }),
                 },
             );
         }
