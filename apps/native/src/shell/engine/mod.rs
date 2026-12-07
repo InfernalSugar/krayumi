@@ -61,6 +61,7 @@ pub mod pixel_art;
 pub mod quickshape;
 pub mod redraw;
 pub mod replay;
+pub mod rive;
 pub mod saved_sel;
 pub mod sel_stroke;
 pub mod shapes;
