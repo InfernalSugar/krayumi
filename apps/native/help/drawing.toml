@@ -431,7 +431,7 @@ where = [
   "settings:Brushes",
 ]
 about = [
-  "Draw a line, a curve, a rectangle, a triangle, a circle, a polygon (five to eight sides) or a star, and keep the pen still on the canvas at the end for a moment: the stroke is drawn again as that shape, with your brush. A little flick as you lift the pen is left off.",
+  "Draw a line, a curve, a rectangle, a triangle, a circle, a polygon (five to eight sides) or a star, and keep the pen still on the canvas at the end for a moment: the stroke is drawn again as that shape, with your brush, pressed as hard, leaning and as quick as you drew it along the way (a tapering brush keeps its taper; holding still to snap adds nothing). A little flick as you lift the pen is left off.",
   "A stroke with one even bend becomes an arc of the circle or ellipse it follows, as round at its ends as in its middle. One that goes half way round or more becomes that ellipse, left open where you stopped; a loop drawn on past its start goes over it. A stroke that bends more than once becomes a smooth curve, and one with corners straight pieces between them.",
   "A box drawn by hand snaps to a true rectangle, turned the way you drew it; any other four-cornered loop to its four corners (a quad). A round loop stays the ellipse it was: pick Circle on the bar (or hold Shift) for a perfect one.",
   "The bar starts with the other shapes your stroke could be, such as Quad, Rectangle or Ellipse for a box, or Line for an arc. Each one is fitted again to the stroke as you drew it.",

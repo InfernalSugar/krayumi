@@ -1043,6 +1043,158 @@ pub fn as_kind(kind: Kind, stroke: &[Pt]) -> Option<Shape> {
     }
 }
 
+// ---- the pen along a stroke, for the shape it's redrawn as (ProCraft's `StrokeAlong`) ----
+
+/// A stroke's input point: where, how hard, the pen's lean (x, y), when (ms).
+pub type PenSample = (f32, f32, f32, (f32, f32), u32);
+/// A point the shape is drawn through: where, how hard, the lean, and the time since the point
+/// before it (seconds).
+pub type PenPoint = (f32, f32, f32, (f32, f32), f64);
+
+/// The outline is redrawn with points this far apart (document px).
+const SAMPLE_STEP: f32 = 2.0;
+/// How fast a stroke goes when that isn't known (px a ms).
+const SAMPLE_PACE: f32 = 1.0;
+/// A stroke counts as moving between two points this far apart (px), and a step takes no
+/// longer than this (ms): a pause, or the hold that snaps it, is no part of how fast it went.
+const PACE_MOVED: f32 = 0.5;
+const PACE_MOST_MS: f32 = 50.0;
+/// A step goes no slower or faster than this many times the stroke's usual pace.
+const PACE_MOST_OFF: f32 = 8.0;
+
+/// The pen at a point of a stroke.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PenThere {
+    /// how far through the stroke, 0..1
+    way: f32,
+    pressure: f32,
+    tilt: (f32, f32),
+    /// how fast it was going (px a ms)
+    pace: f32,
+}
+
+impl PenThere {
+    fn towards(self, next: PenThere, part: f32) -> PenThere {
+        let mix = |a: f32, b: f32| a + (b - a) * part;
+        PenThere {
+            way: mix(self.way, next.way),
+            pressure: mix(self.pressure, next.pressure),
+            tilt: (mix(self.tilt.0, next.tilt.0), mix(self.tilt.1, next.tilt.1)),
+            pace: mix(self.pace, next.pace),
+        }
+    }
+}
+
+/// What the pen did along a stroke, for the shape it's redrawn as to do the same: the shape
+/// keeps the stroke's pressure and lean where it had them, and the pace its tapers go by.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Along {
+    points: Vec<PenThere>,
+}
+
+impl Along {
+    /// From the stroke's input (in order).
+    pub fn of(samples: &[PenSample]) -> Along {
+        // its usual pace: the way it went over the time it spent moving
+        let (mut way, mut took) = (0.0f32, 0.0f32);
+        for w in samples.windows(2) {
+            let step = dist((w[0].0, w[0].1), (w[1].0, w[1].1));
+            let t = (w[1].4.wrapping_sub(w[0].4) as f32).min(PACE_MOST_MS);
+            if step >= PACE_MOVED && t > 0.0 {
+                (way, took) = (way + step, took + t);
+            }
+        }
+        let usual = if took > 0.0 && way / took > 1e-3 {
+            way / took
+        } else {
+            SAMPLE_PACE
+        };
+        let mut points: Vec<PenThere> = Vec::with_capacity(samples.len());
+        let (mut gone, mut pace) = (0.0f32, usual);
+        let mut last: Option<PenSample> = None;
+        for s in samples.iter().filter(|s| finite((s.0, s.1))) {
+            if let Some(b) = last {
+                let step = dist((b.0, b.1), (s.0, s.1));
+                gone += step;
+                let t = (s.4.wrapping_sub(b.4) as f32).min(PACE_MOST_MS);
+                if step >= PACE_MOVED && t > 0.0 {
+                    pace = (step / t).clamp(usual / PACE_MOST_OFF, usual * PACE_MOST_OFF);
+                }
+            }
+            points.push(PenThere {
+                way: gone,
+                pressure: s.2.clamp(0.0, 1.0),
+                tilt: s.3,
+                pace,
+            });
+            last = Some(*s);
+        }
+        if gone > 0.0 {
+            for p in &mut points {
+                p.way /= gone;
+            }
+        }
+        Along { points }
+    }
+
+    /// The pen `way` through the stroke (0..1), looking on from point `from` (the way only
+    /// grows).
+    fn at(&self, way: f32, from: &mut usize) -> Option<PenThere> {
+        while self.points.get(*from + 1).is_some_and(|n| n.way < way) {
+            *from += 1;
+        }
+        let here = *self.points.get(*from)?;
+        let Some(&next) = self.points.get(*from + 1) else {
+            return Some(here);
+        };
+        let span = next.way - here.way;
+        Some(here.towards(
+            next,
+            if span > 0.0 {
+                ((way - here.way) / span).clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+        ))
+    }
+}
+
+/// Points 2 px apart along `outline`, each with the pen as it was at that share of the way
+/// along its stroke (`pressure` throughout when there's none): where, how hard, the lean, and
+/// the time since the point before (seconds), taking as long as the stroke did there.
+pub fn along_outline(outline: &[Pt], along: &Along, pressure: f32) -> Vec<PenPoint> {
+    let Some(&first) = outline.first() else {
+        return Vec::new();
+    };
+    let whole = path_length(outline).max(1e-6);
+    let plain = PenThere {
+        way: 0.0,
+        pressure,
+        tilt: (0.0, 0.0),
+        pace: SAMPLE_PACE,
+    };
+    let mut from = 0;
+    let p0 = along.at(0.0, &mut from).unwrap_or(plain);
+    let mut out = vec![(first.0, first.1, p0.pressure, p0.tilt, 0.0)];
+    let mut gone = 0.0f32;
+    for w in outline.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let step = dist(a, b);
+        let n = (step / SAMPLE_STEP).ceil().max(1.0) as usize;
+        for k in 1..=n {
+            let part = k as f32 / n as f32;
+            let pen = along
+                .at((gone + step * part) / whole, &mut from)
+                .unwrap_or(plain);
+            let dt = f64::from(step / n as f32 / pen.pace.max(1e-3)) / 1000.0;
+            let q = lerp(a, b, part);
+            out.push((q.0, q.1, pen.pressure, pen.tilt, dt));
+        }
+        gone += step;
+    }
+    out
+}
+
 // ---- Edit Shape: a snapped shape's corners or axes, dragged ----
 
 pub use krayumi_together::lines::EditShape;
@@ -3244,5 +3396,77 @@ mod tests {
         assert_eq!(quad.kind, Kind::Quad);
         let ell = as_kind(Kind::Ellipse, &boxy).unwrap();
         assert_eq!(kind_of(&ell.edit), Kind::Ellipse);
+    }
+
+    // ---- the pen along a stroke (ProCraft's StrokeAlong tests) ----
+
+    /// A line of ten steps of 100 px, each sample as `pen` makes it from its number.
+    fn straight(pen: impl Fn(usize, PenSample) -> PenSample) -> Vec<PenSample> {
+        (0..=10)
+            .map(|i| pen(i, (100.0 * i as f32, 0.0, 1.0, (0.0, 0.0), i as u32 * 20)))
+            .collect()
+    }
+
+    #[test]
+    fn a_shape_carries_the_pressure_and_the_lean_its_stroke_had_along_it() {
+        // pressed harder and harder, and leaning more and more
+        let stroke = straight(|i, s| {
+            (
+                s.0,
+                s.1,
+                0.2 + 0.08 * i as f32,
+                (0.05 * i as f32, -0.03 * i as f32),
+                s.4,
+            )
+        });
+        let shape: Vec<Pt> = (0..=20).map(|i| (i as f32 * 5.0, 50.0)).collect();
+        let pts = along_outline(&shape, &Along::of(&stroke), 0.5);
+        let (first, last) = (pts[0], pts[pts.len() - 1]);
+        assert!(
+            (first.2 - 0.2).abs() < 0.01 && (last.2 - 1.0).abs() < 0.01,
+            "{first:?} {last:?}"
+        );
+        assert!(
+            dist(first.3, (0.0, 0.0)) < 0.01 && dist(last.3, (0.5, -0.3)) < 0.01,
+            "{first:?} {last:?}"
+        );
+        // in between, as far through the stroke as through the shape
+        let mid = pts[pts.len() / 2];
+        assert!((mid.2 - 0.6).abs() < 0.03, "{mid:?}");
+        // 2 px apart
+        assert!(
+            pts.windows(2)
+                .all(|w| dist((w[0].0, w[0].1), (w[1].0, w[1].1)) <= 2.01)
+        );
+    }
+
+    #[test]
+    fn a_shape_keeps_the_pace_of_its_stroke_but_no_pause_in_it() {
+        // slowly at first, quickly at the end
+        let times = |i: usize| {
+            if i <= 5 {
+                i as u32 * 40
+            } else {
+                200 + (i as u32 - 5) * 10
+            }
+        };
+        let stroke = straight(|i, s| (s.0, s.1, s.2, s.3, times(i)));
+        let shape: Vec<Pt> = (0..=500).map(|i| (i as f32 * 2.0, 0.0)).collect();
+        let pts = along_outline(&shape, &Along::of(&stroke), 1.0);
+        let at = |k: usize| pts[..=k].iter().map(|p| p.4).sum::<f64>();
+        let (half, end) = (at(pts.len() / 2), at(pts.len() - 1));
+        assert!(half > 3.0 * (end - half), "{half} of {end}");
+        assert!(
+            (end - 0.25).abs() < 0.02,
+            "as long as the stroke took: {end} s"
+        );
+        // a long pause and a crawl on from it: no step of the shape stops there
+        let stroke = straight(|i, s| {
+            let x = if i == 6 { 500.6 } else { s.0 };
+            (x, s.1, s.2, s.3, if i >= 6 { s.4 + 900 } else { s.4 })
+        });
+        let pts = along_outline(&shape, &Along::of(&stroke), 1.0);
+        let longest = pts.iter().map(|p| p.4).fold(0.0f64, f64::max);
+        assert!(longest < 0.01, "a step of {longest} s");
     }
 }

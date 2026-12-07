@@ -163,6 +163,10 @@ struct ShapeHold {
     /// bar's choices)
     fitted: Vec<(f32, f32)>,
     alts: Vec<quickshape::Kind>,
+    /// the stroke's input (where, how hard, the lean, when), and the pen along it as fitted
+    /// (the hold left off): the shape is drawn with them
+    pen: Vec<quickshape::PenSample>,
+    along: Option<quickshape::Along>,
 }
 
 /// The Edit shape bar's choices (`Shape: <word>`).
@@ -1338,6 +1342,8 @@ impl Engine {
             hook: quickshape::END_HOOK_PX / s.view.zoom.max(1e-3),
             fitted: Vec::new(),
             alts: Vec::new(),
+            pen: vec![(x, y, pressure, tilt, ms)],
+            along: None,
         };
         // pressed on a stroke that can be picked up: held there, it is ([`Engine::tick`])
         self.hold = None;
@@ -1419,7 +1425,7 @@ impl Engine {
     /// `curved`: shapes with corners come out as a smooth curve through them (the current
     /// app's "Curved").
     fn snap_shape(&mut self, perfect: bool, curved: bool) -> bool {
-        self.shape.rest = None;
+        let rest = self.shape.rest.take();
         // (the stroke as steadied, to where the pen rests: Steady lines' string still slack)
         let mut pts = self.shape.steady.clone();
         if let (Some(&end), Some(&(x, y, _))) = (pts.last(), self.shape.pts.last())
@@ -1434,6 +1440,22 @@ impl Engine {
         let shape = found.remove(0);
         self.shape.alts = found.iter().map(|c| c.kind).collect();
         self.shape.fitted = pts;
+        // the pen along the stroke, the hold that snapped it left off (its pressure isn't the
+        // stroke's, and it took no way)
+        let mut pen = self.shape.pen.clone();
+        if let Some(at) = rest
+            .map(|r| r.1)
+            .or(self.shape.pts.last().map(|p| (p.0, p.1)))
+        {
+            let tol = self.shape.tol;
+            while pen.len() > 2 && {
+                let q = pen[pen.len() - 2];
+                (q.0 - at.0).hypot(q.1 - at.1) < tol
+            } {
+                pen.pop();
+            }
+        }
+        self.shape.along = Some(quickshape::Along::of(&pen));
         let n = self.shape.pts.len().max(1) as f32;
         let pressure = self.shape.pts.iter().map(|p| p.2).sum::<f32>() / n;
         let mut edit = quickshape::editable(&shape, pressure);
@@ -1639,7 +1661,9 @@ impl Engine {
     /// snapped to before, dropped; the others in a session told so), at its pressure.
     fn paint_shape(&mut self, edit: quickshape::EditShape) -> bool {
         let pressure = quickshape::pressure(&edit);
-        let path = quickshape::resample(&quickshape::shape_path(&edit), 3.0);
+        // (along the shape with the pen as the stroke went: its pressure, lean and pace)
+        let along = self.shape.along.clone().unwrap_or_default();
+        let path = quickshape::along_outline(&quickshape::shape_path(&edit), &along, pressure);
         self.shape.edit = Some(edit.clone());
         if let Some(r) = &mut self.lines.recording {
             r.stroke.shape = Some(edit);
@@ -1682,9 +1706,12 @@ impl Engine {
         }
         self.stab.reset(None);
         self.tap = None;
-        for (x, y) in path {
-            self.stroke_point(&b, x, y, pressure, (0.0, 0.0), 0.008);
-            self.together.live_out.point(x, y, pressure, 8.0);
+        // (exactly along it: the brush's slow tracking off)
+        let mut exact = b.clone();
+        lines::shaped(&mut exact);
+        for (x, y, p, tilt, dt) in path {
+            self.stroke_point(&exact, x, y, p, tilt, dt);
+            self.together.live_out.point(x, y, p, dt * 1000.0);
         }
         self.stroking = Some(b);
         self.shape.snapped = true;
@@ -1972,6 +1999,7 @@ impl Engine {
         // Snap shapes: the point kept; the pen resting starts the wait again from here
         if self.shape.on {
             self.shape.pts.push((x, y, pressure));
+            self.shape.pen.push((x, y, pressure, tilt, ms));
             let still = self
                 .shape
                 .rest
@@ -2190,6 +2218,8 @@ impl Engine {
             }),
             _ => None,
         };
+        // (its handles dragged: drawn again with the pen as its stroke went)
+        self.tools.lines.shape_pen = self.shape_edit.as_ref().and(self.shape.along.take());
         // (a short stroke that never chose a direction: drawn as it went)
         if self.stroking.is_some() {
             self.release_held();

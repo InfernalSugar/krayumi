@@ -139,6 +139,9 @@ pub struct LineTool {
     /// last was drawn and how long it took
     reshape_wait: Option<(u32, String, g_shape::EditShape, Back)>,
     reshape_last: Option<(Instant, std::time::Duration)>,
+    /// the shape being edited: the pen as its stroke went, so it's drawn again with the
+    /// stroke's own pressure, lean and pace
+    pub shape_pen: Option<g_shape::Along>,
     /// the strokes copied (Ctrl+C with strokes picked)
     pub copied: Vec<LineStroke>,
     /// the colour, size, opacity and brush last seen (a change restyles the picked
@@ -240,6 +243,9 @@ fn brush_for(s: &LineStroke) -> Option<hokusai::Brush> {
     let mut b = super::super::lines::replay_brush(&src, s.size as f32, s.opacity as f32, rgb);
     if s.erase {
         b.get_mut(BrushSetting::Eraser).base_value = 1.0;
+    }
+    if s.shape.is_some() {
+        super::super::lines::shaped(&mut b);
     }
     Some(b)
 }
@@ -410,6 +416,17 @@ fn reshape_now(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditShape,
             .flat_map(|(px, py)| [px, py, pressure, 0.0, 0.0, 0.008])
             .collect()
     };
+    // (the shape itself: with the pen as its stroke went, where that's known)
+    let pen = e.tools.lines.shape_pen.clone();
+    let front = |path: &[(f32, f32)]| -> Vec<f32> {
+        match &pen {
+            Some(al) => g_shape::along_outline(path, al, pressure)
+                .into_iter()
+                .flat_map(|(x, y, p, t, dt)| [x, y, p, t.0, t.1, dt as f32])
+                .collect(),
+            None => along(path),
+        }
+    };
     let bid = back_id(id);
     let mut next: Vec<LineStroke> = Vec::with_capacity(list.len() + 1);
     let mut placed = false;
@@ -433,7 +450,7 @@ fn reshape_now(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditShape,
             continue;
         }
         let mut n = x.clone();
-        n.pts = along(&g_shape::shape_path(shape));
+        n.pts = front(&g_shape::shape_path(shape));
         n.shape = Some(shape.clone());
         // (a 3D form's back, made new: the front's brush and colour, right after it)
         let fresh = match back {

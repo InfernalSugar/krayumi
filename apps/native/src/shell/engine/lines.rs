@@ -190,6 +190,12 @@ pub fn replay_brush(src: &hokusai::Brush, size: f32, opacity: f32, rgb: [u8; 3])
     b
 }
 
+/// A QuickShape's stroke goes exactly along its shape: the brush's slow tracking (the line
+/// trailing the pen) is off for it, live and redrawn alike.
+pub fn shaped(b: &mut hokusai::Brush) {
+    b.get_mut(BrushSetting::SlowTracking).base_value = 0.0;
+}
+
 /// `#rrggbb`.
 pub fn hex(rgb: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
@@ -242,6 +248,9 @@ pub fn replays(strokes: &[&LineStroke], rgba: &[u8], w: u32, h: u32) -> Option<b
         let mut b = replay_brush(&src, s.size as f32, s.opacity as f32, rgb);
         if s.erase {
             b.get_mut(BrushSetting::Eraser).base_value = 1.0;
+        }
+        if s.shape.is_some() {
+            shaped(&mut b);
         }
         brushes.push(b);
     }
