@@ -120,11 +120,57 @@ pub fn ask(a: Ask) -> Asked {
     Asked { rx }
 }
 
+/// Asks for a folder (the gallery's projects folder), as [`ask`] asks for a file.
+pub fn ask_folder(title: &str) -> Asked {
+    let (tx, rx) = mpsc::channel();
+    if let Some(v) = std::env::var_os("KRAYUMI_DIALOG_ANSWER") {
+        let _ = tx.send((!v.is_empty()).then(|| PathBuf::from(v)));
+        return Asked { rx };
+    }
+    if !system_windows_allowed() {
+        let _ = tx.send(None);
+        return Asked { rx };
+    }
+    let title = title.to_string();
+    std::thread::spawn(move || {
+        // (Windows' plain dialog has no folder mode: a name saved in the folder chosen)
+        #[cfg(windows)]
+        let _ = tx.send(
+            win::file_dialog(&Ask {
+                title,
+                save: true,
+                name: Some("Use this folder".into()),
+                filters: Vec::new(),
+            })
+            .and_then(|p| p.parent().map(|d| d.to_path_buf())),
+        );
+        #[cfg(not(windows))]
+        let _ = tx.send(
+            match portal_call(
+                &Ask {
+                    title,
+                    save: false,
+                    name: None,
+                    filters: Vec::new(),
+                },
+                true,
+            ) {
+                Ok(p) => p,
+                Err(e) => {
+                    eprintln!("the folder dialog couldn't open: {e}");
+                    None
+                }
+            },
+        );
+    });
+    Asked { rx }
+}
+
 #[cfg(not(windows))]
 /// The portal's FileChooser (org.freedesktop.portal.FileChooser): OpenFile or SaveFile, then
 /// its Request's Response signal carries the chosen file. None: cancelled, or no portal.
 fn portal(a: &Ask) -> Option<PathBuf> {
-    match portal_call(a) {
+    match portal_call(a, false) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("the file dialog couldn't open: {e}");
@@ -134,7 +180,7 @@ fn portal(a: &Ask) -> Option<PathBuf> {
 }
 
 #[cfg(not(windows))]
-fn portal_call(a: &Ask) -> zbus::Result<Option<PathBuf>> {
+fn portal_call(a: &Ask, directory: bool) -> zbus::Result<Option<PathBuf>> {
     use std::collections::HashMap;
     use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
@@ -165,6 +211,9 @@ fn portal_call(a: &Ask) -> zbus::Result<Option<PathBuf>> {
     let mut options: HashMap<&str, Value> = HashMap::new();
     options.insert("handle_token", Value::from(token.as_str()));
     options.insert("modal", Value::from(true));
+    if directory {
+        options.insert("directory", Value::from(true));
+    }
     // (it starts in Settings' projects folder: the portal takes its path's bytes, ending 0)
     if let Some(dir) = folder() {
         use std::os::unix::ffi::OsStrExt;

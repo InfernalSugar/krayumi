@@ -230,6 +230,63 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.gallery"
+title = "Your projects (the gallery)"
+area = "start"
+summary = "The start page shows every project in your projects folder as a picture, with its folders. Open, sort and arrange them, and duplicate, move, export or delete several at once."
+where = [
+  "file:Start page",
+  "settings:Files",
+]
+way = [
+  "Start page",
+  "Your projects",
+]
+about = [
+  "Your projects lists the projects folder you chose (Settings › Files › Projects folder, or Choose a folder… on the start page) and every folder in it. A folder shows how many projects it holds and its newest one's picture; click it to go in, and click a name in the path above it to go back.",
+  "Sort them by date (newest first), by name, or in your own order: with Sort set to Your order, drag a project to where you want it and it stays there.",
+  "Drag a project onto a folder to move it there. Drag it out of the Krayumi window to put the file in another app, such as your file manager or the desktop.",
+  "Select lets you pick several projects. Duplicate makes copies beside them, Move to… puts them in another folder, Export… saves each one's picture as a PNG in a folder you choose, and Delete moves them to the system's bin, where your file manager can put them back.",
+]
+how = [
+  "On the start page, find Your projects (choose your projects folder the first time).",
+  "Click a project to open it, or a folder to look inside.",
+  "Press Sort to switch between Date, Name and Your order.",
+  "Press New folder, type a name and press Make it.",
+  "Drag a project onto a folder to move it there.",
+  "Press Select, click the projects you want, then Duplicate, Move to…, Export… or Delete.",
+]
+uses = [
+  "Keeping a big collection in order: a folder per character, client or month.",
+  "Sharing work: export the pictures of several projects at once, or drag a file out to send it.",
+]
+notes = [
+  "Only projects (.ppstudio and sketchbooks) are listed; other files in the folder are left alone.",
+  "Delete never removes a file outright: it goes to the system's bin.",
+  "Dragging a project out of the window isn't on Windows yet.",
+]
+tips = [
+  "Recent, above, still lists what you opened last from anywhere.",
+]
+demo = "gallery"
+practice = "Make a folder in Your projects, then drag a project onto it."
+related = [
+  "start.start-page",
+  "file.save",
+  "file.export",
+]
+keywords = [
+  "gallery",
+  "projects",
+  "folders",
+  "organise",
+  "duplicate",
+  "move",
+  "delete",
+  "batch",
+]
+
+[[feature]]
 id = "start.about"
 title = "About Krayumi"
 area = "start"

@@ -210,6 +210,7 @@ const RECENT: (f32, f32) = (206.0, 180.0);
 /// The start page, filling `win` (when it shows).
 pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     s.home.poll();
+    crate::shell::gallery::poll(s);
     let t = f.theme();
     // its keys: New, Open, Quit, Settings
     if !f.typing() {
@@ -358,13 +359,15 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     } else {
         PAD * 2.0 + 36.0 + 16.0 + starters.len().div_ceil(new_cols) as f32 * (TILE_H + 12.0) - 12.0
     };
-    let gaps = [recovery_h, new_h, starters_h, recent_h]
+    // the gallery: every project in the projects folder
+    let gallery_h = crate::shell::gallery::height(f, s, w, PAD);
+    let gaps = [recovery_h, new_h, starters_h, recent_h, gallery_h]
         .iter()
         .filter(|h| **h > 0.0)
         .count()
         .saturating_sub(1) as f32
         * 16.0;
-    let content_h = recovery_h + new_h + starters_h + recent_h + gaps + 16.0;
+    let content_h = recovery_h + new_h + starters_h + recent_h + gallery_h + gaps + 16.0;
     let view = Rect::new(x0, y, w, (win.bottom() - y).max(0.0));
     let key = "home/scroll";
     let max = (content_h - view.h).max(0.0);
@@ -396,7 +399,10 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             (per_row(RECENT.0), recent_w(per_row(RECENT.0))),
             view,
         );
+        cy += recent_h + 16.0;
     }
+    card(f, Rect::new(x0, cy, w, gallery_h));
+    crate::shell::gallery::card(f, Rect::new(x0, cy, w, gallery_h).inset(PAD), s, view);
     f.clip_from(start, Rect::new(win.x, view.y, win.w, view.h));
     if max > 0.0 {
         let bar_h = (view.h * view.h / content_h).max(24.0);

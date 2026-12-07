@@ -33,6 +33,8 @@ pub mod engine;
 pub mod export_ui;
 pub mod fill_ui;
 pub mod film_ui;
+pub mod gallery;
+pub mod gallery_files;
 pub mod game_ui;
 pub mod gamut;
 pub mod gamut_ui;
@@ -718,6 +720,8 @@ pub fn render_png(
     ui.pass(&mut r, w, h, |f| {
         (mark, canvas_rect) = build(f, s, w, h);
     });
+    // (the gallery's folder read: a screenshot shows it)
+    gallery::wait(s);
     // settled: what every piece shows after the first pass's changes (and the brushes'
     // pictures, drawn off the thread, once they're in)
     let t0 = std::time::Instant::now();
@@ -1966,6 +1970,10 @@ fn run_window_once(
                                 key(&mut items, &mut s, &action, false);
                             }
                         }
+                    }
+                    // the gallery's files dragged out of the window: the system's drag
+                    if let Some(paths) = s.gallery.drag_out.take() {
+                        win.start_file_drag(&paths);
                     }
                     // the quick ring's actions: pressed as their keys
                     for action in std::mem::take(&mut s.key_taps) {

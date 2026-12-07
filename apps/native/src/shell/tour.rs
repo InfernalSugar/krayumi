@@ -929,6 +929,13 @@ fn practice_timing() -> Vec<Step> {
 fn practice_files() -> Vec<Step> {
     vec![
         task(
+            "Your projects in folders",
+            "On the start page, make a folder in Your projects, then drag a project onto it.",
+            Wait::Did(&["gallery:moved"]),
+            "start.gallery",
+            "The start page is under File › Start page. New folder is beside Sort; then drag a project's picture onto the folder.",
+        ),
+        task(
             "A new project",
             "Open New project and see the sizes on offer.",
             Wait::Did(&["file:New…", "key:new", "open:dialog/new"]),
@@ -2807,6 +2814,16 @@ mod tests {
                             .iter()
                             .any(|a| a.id == what),
                         "open" => WATCHED.contains(&what),
+                        // (the start page's gallery)
+                        "gallery" => [
+                            "moved",
+                            "new-folder",
+                            "duplicated",
+                            "binned",
+                            "reordered",
+                            "drag-out",
+                        ]
+                        .contains(&what),
                         // (the quick ring: a colour chip, or any action on it)
                         "ring" => {
                             what == "colour"
