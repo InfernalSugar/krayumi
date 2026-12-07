@@ -10,6 +10,9 @@
 //!   app's copied picture); it arrives as [`crate::InputEvent::PastePicture`].
 //! - **Dropping files:** a drag from a file manager is accepted as a list of files
 //!   (`text/uri-list`); when it's dropped they arrive as [`crate::InputEvent::Dropped`].
+//! - **Dragging files out:** [`crate::Window::start_file_drag`] drags this app's files to
+//!   another app (a file manager, the desktop) as a `text/uri-list`; the window doesn't take
+//!   its own drag as a drop.
 //! - **Waking:** [`Waker::wake`] ends the window's wait from any thread (a pipe the wait
 //!   watches as well as the compositor's socket), so work that arrives from elsewhere (the
 //!   network) is handled at once without the window polling.
@@ -121,6 +124,8 @@ pub(crate) struct Clip {
     pub(crate) dropping: Vec<wl_data_offer::WlDataOffer>,
     /// wakes the window when a drop's files have been read
     pub(crate) waker: Option<Waker>,
+    /// this app's files being dragged out: the drag's source and the list it gives
+    pub(crate) drag_out: Option<(wl_data_source::WlDataSource, String)>,
 }
 
 impl Clip {
@@ -148,6 +153,48 @@ pub(crate) fn set(
         old.destroy();
     }
     true
+}
+
+/// Starts dragging `paths` out of the window (the press that began it: the last input's
+/// serial). False when the compositor offers no drag and drop.
+pub(crate) fn start_drag(
+    st: &mut State,
+    manager: Option<&wl_data_device_manager::WlDataDeviceManager>,
+    qh: &QueueHandle<State>,
+    surface: &wayland_client::protocol::wl_surface::WlSurface,
+    paths: &[std::path::PathBuf],
+) -> bool {
+    let (Some(m), Some(dev)) = (manager, st.clip.device.as_ref()) else {
+        return false;
+    };
+    if paths.is_empty() {
+        return false;
+    }
+    let src = m.create_data_source(qh, ());
+    src.offer(URI_LIST.into());
+    if wayland_client::Proxy::version(&src) >= 3 {
+        src.set_actions(wl_data_device_manager::DndAction::Copy);
+    }
+    let list: String = paths.iter().map(|p| file_uri(p) + "\r\n").collect();
+    dev.start_drag(Some(&src), surface, None, st.clip.serial);
+    if let Some((old, _)) = st.clip.drag_out.replace((src, list)) {
+        old.destroy();
+    }
+    true
+}
+
+/// A local file's `file://` URL (bytes outside the plain ones percent-escaped).
+pub fn file_uri(p: &std::path::Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    let mut s = String::from("file://");
+    for &b in p.as_os_str().as_bytes() {
+        if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {
+            s.push(b as char);
+        } else {
+            s.push_str(&format!("%{b:02X}"));
+        }
+    }
+    s
 }
 
 /// Whether the selection is another app's picture (Ctrl+V pastes it rather than this app's
@@ -281,6 +328,11 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
                 serial, x, y, id, ..
             } => {
                 let Some(id) = id else { return };
+                // (this app's own files dragged out: not a drop on it)
+                if s.clip.drag_out.is_some() {
+                    id.accept(serial, None);
+                    return;
+                }
                 let files = s
                     .clip
                     .offers
@@ -396,12 +448,26 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for State {
                     && mine == src
                 {
                     write_out(fd, text.clone());
+                } else if let Some((out, list)) = &s.clip.drag_out
+                    && out == src
+                {
+                    write_out(fd, list.clone());
                 }
             }
             wl_data_source::Event::Cancelled => {
                 if s.clip.mine.as_ref().is_some_and(|(m, _)| m == src) {
                     s.clip.mine = None;
                 }
+                if s.clip.drag_out.as_ref().is_some_and(|(m, _)| m == src) {
+                    s.clip.drag_out = None;
+                }
+                src.destroy();
+            }
+            // a drag out ended (dropped and taken)
+            wl_data_source::Event::DndFinished
+                if s.clip.drag_out.as_ref().is_some_and(|(m, _)| m == src) =>
+            {
+                s.clip.drag_out = None;
                 src.destroy();
             }
             _ => {}
@@ -420,6 +486,17 @@ fn write_out(fd: OwnedFd, text: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dragged_files_url_escapes_what_isnt_plain() {
+        assert_eq!(
+            file_uri(std::path::Path::new("/home/a/My drawings/fox #2.ppstudio")),
+            "file:///home/a/My%20drawings/fox%20%232.ppstudio"
+        );
+        // and reads back as the same file
+        let p = std::path::PathBuf::from("/tmp/é ü/x.ppstudio");
+        assert_eq!(uri_list_paths(&(file_uri(&p) + "\r\n")), [p]);
+    }
 
     #[test]
     fn a_dropped_file_list_names_its_files() {

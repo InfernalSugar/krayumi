@@ -440,6 +440,12 @@ impl Window {
     }
 
     /// Puts `text` on the system's clipboard.
+    /// Dragging files out of the window: not on Windows yet (false: the caller offers
+    /// another way, such as showing the file in its folder).
+    pub fn start_file_drag(&mut self, _paths: &[std::path::PathBuf]) -> bool {
+        false
+    }
+
     pub fn set_clipboard(&mut self, text: &str) -> bool {
         let w = wide(text);
         // SAFETY: the clipboard opened, filled with a moveable global copy, closed

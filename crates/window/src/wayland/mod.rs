@@ -435,6 +435,21 @@ impl Window {
         ok
     }
 
+    /// Drags `paths` out of the window to another app (a file manager, the desktop), as
+    /// files: call while the pointer's button that began it is held. False when the
+    /// compositor has no drag and drop.
+    pub fn start_file_drag(&mut self, paths: &[std::path::PathBuf]) -> bool {
+        let ok = clipboard::start_drag(
+            &mut self.st,
+            self.data.as_ref(),
+            &self.qh,
+            &self.surface,
+            paths,
+        );
+        let _ = self.conn.flush();
+        ok
+    }
+
     /// Whether the system's clipboard holds another app's picture (a paste takes it).
     pub fn clipboard_has_picture(&self) -> bool {
         clipboard::has_picture(&self.st)

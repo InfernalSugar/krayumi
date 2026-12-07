@@ -1637,6 +1637,13 @@ pub fn open_path(e: &mut Engine, s: &mut State, path: &Path) -> bool {
     open_file(e, s, path, true)
 }
 
+/// Opens `path` in an engine of its own, off the window (the gallery's export): not added
+/// to the recent projects, and nothing of the start (recovery copies) looked at.
+pub fn open_aside(e: &mut Engine, s: &mut State, path: &Path) -> bool {
+    e.files.started = true;
+    open_file(e, s, path, false)
+}
+
 /// Whether a file is a Photoshop, Krita or Procreate document (opened as a new project).
 pub fn is_psd(path: &Path) -> bool {
     path.extension().and_then(|x| x.to_str()).is_some_and(|x| {

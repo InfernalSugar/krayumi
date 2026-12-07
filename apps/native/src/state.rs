@@ -435,6 +435,8 @@ pub struct State {
     pub bug: crate::shell::bug_ui::BugUi,
     /// "Krayumi closed unexpectedly" (the last run crashed, or the device was lost)
     pub crash: crate::shell::crash_ui::CrashUi,
+    /// the start page's gallery: the projects folder's projects and folders
+    pub gallery: crate::shell::gallery::GalleryUi,
     /// the timeline's frame width (its zoom), logical pixels
     pub frame_width: f32,
     /// drawings in this cut on the active layer (for the Draw workspace's strip)
@@ -764,6 +766,7 @@ impl State {
             splash: Default::default(),
             bug: Default::default(),
             crash: Default::default(),
+            gallery: Default::default(),
             adjust: None,
             mouths: Default::default(),
             library: Vec::new(),

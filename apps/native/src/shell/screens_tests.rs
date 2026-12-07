@@ -555,3 +555,150 @@ fn the_panel_and_the_timeline_resize_by_their_edges_and_fold_away() {
         a.canvas
     );
 }
+
+/// The gallery (S18-T29): the projects folder's projects and folders on the start page;
+/// several picked and duplicated; one dragged onto a folder moves there, one dragged among
+/// the others (your order) goes there, and one dragged out of the window is handed to the
+/// system's drag.
+#[test]
+fn the_gallery_shows_the_projects_folder_and_works_on_several() {
+    let d = home_dir("gallery");
+    let projects = d.join("Drawings");
+    std::fs::create_dir_all(projects.join("Characters")).unwrap();
+    for (name, w) in [("Fox", 64), ("Owl", 48), ("Bear", 32)] {
+        ppstudio::Project::new("test", "2026-12-07T00:00:00Z", w, 40, 12)
+            .save(&projects.join(format!("{name}.ppstudio")))
+            .unwrap();
+    }
+    let mut s = State::start(Default::default());
+    s.settings.project_folder = projects.to_string_lossy().into_owned();
+    s.settings.recent_count = 0;
+    s.settings.gallery_sort = "name".into();
+    let Some(mut a) = App::new(s) else {
+        return;
+    };
+    crate::shell::gallery::wait(&mut a.s);
+    a.pass();
+    a.pass();
+    let tile = |a: &App, name: &str| {
+        a.s.gallery
+            .tiles
+            .iter()
+            .find(|(p, _)| p.file_stem().is_some_and(|s| s == name))
+            .map(|(_, r)| (r.x + r.w / 2.0, r.y + r.h / 2.0))
+            .unwrap_or_else(|| panic!("no {name} tile: {:?}", a.s.gallery.tiles))
+    };
+    let names: Vec<String> =
+        a.s.gallery
+            .data
+            .as_ref()
+            .unwrap()
+            .projects
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
+    assert_eq!(names, ["Bear", "Fox", "Owl"], "by name");
+    assert_eq!(a.s.gallery.data.as_ref().unwrap().folders.len(), 1);
+    a.ui.pointer_moved(10.0, 10.0);
+    a.pass();
+    // Select: two picked, duplicated
+    a.s.gallery.selecting = true;
+    a.pass();
+    let (x, y) = tile(&a, "Fox");
+    a.click(x, y);
+    let (x, y) = tile(&a, "Owl");
+    a.click(x, y);
+    assert_eq!(a.s.gallery.picked.len(), 2, "picked, not opened");
+    assert!(a.s.home.shown);
+    let r = a.ui.rect_of("home/gallery/duplicate").expect("Duplicate");
+    a.click(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    crate::shell::gallery::wait(&mut a.s);
+    a.pass();
+    assert!(projects.join("Fox copy.ppstudio").exists());
+    assert!(projects.join("Owl copy.ppstudio").exists());
+    assert_eq!(a.s.gallery.note, "Duplicated 2 projects.");
+    a.s.gallery.selecting = false;
+    a.s.gallery.picked.clear();
+    a.pass();
+    // Bear dragged onto Characters: moved there
+    let drag = |a: &mut App, from: (f32, f32), to: (f32, f32)| {
+        a.ui.pointer_moved(from.0, from.1);
+        a.pass();
+        a.ui.pointer_button(true);
+        a.pass();
+        for k in 1..=6 {
+            let u = k as f32 / 6.0;
+            a.ui.pointer_moved(from.0 + (to.0 - from.0) * u, from.1 + (to.1 - from.1) * u);
+            a.pass();
+        }
+    };
+    let bear = tile(&a, "Bear");
+    let chars = tile(&a, "Characters");
+    drag(&mut a, bear, chars);
+    assert_eq!(
+        a.s.gallery.dragging.as_deref(),
+        Some(projects.join("Bear.ppstudio").as_path())
+    );
+    a.ui.pointer_button(false);
+    a.pass();
+    crate::shell::gallery::wait(&mut a.s);
+    a.pass();
+    assert!(
+        projects.join("Characters/Bear.ppstudio").exists(),
+        "{}",
+        a.s.gallery.note
+    );
+    assert!(!projects.join("Bear.ppstudio").exists());
+    a.ui.pointer_moved(10.0, 10.0);
+    a.pass();
+    // your order: Owl dragged before Fox
+    a.s.settings.gallery_sort = "own".into();
+    a.pass();
+    a.pass();
+    let (owl, fox) = (tile(&a, "Owl"), tile(&a, "Fox"));
+    drag(&mut a, owl, (fox.0 - 40.0, fox.1));
+    a.ui.pointer_button(false);
+    a.pass();
+    a.pass();
+    let names: Vec<String> =
+        a.s.gallery
+            .data
+            .as_ref()
+            .unwrap()
+            .projects
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
+    let (o, f) = (
+        names.iter().position(|n| n == "Owl").unwrap(),
+        names.iter().position(|n| n == "Fox").unwrap(),
+    );
+    assert!(o < f, "Owl before Fox now: {names:?}");
+    a.ui.pointer_moved(10.0, 10.0);
+    a.pass();
+    // out of the window: the system's drag
+    let fox = tile(&a, "Fox");
+    drag(&mut a, fox, (W - 1.0, fox.1));
+    assert_eq!(
+        a.s.gallery.drag_out.as_deref(),
+        Some([projects.join("Fox.ppstudio")].as_slice())
+    );
+    a.ui.pointer_button(false);
+    a.pass();
+    // into the folder, and back by the path above
+    a.s.gallery.drag_out = None;
+    let chars = tile(&a, "Characters");
+    a.click(chars.0, chars.1);
+    crate::shell::gallery::wait(&mut a.s);
+    a.pass();
+    assert_eq!(
+        a.s.gallery.data.as_ref().unwrap().projects.len(),
+        1,
+        "Bear's in there"
+    );
+    let r = a.ui.rect_of("home/gallery/crumb/0").expect("the path back");
+    a.click(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    crate::shell::gallery::wait(&mut a.s);
+    a.pass();
+    assert_eq!(a.s.gallery.data.as_ref().unwrap().dir, projects);
+}
