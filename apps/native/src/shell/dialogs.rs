@@ -909,7 +909,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str) {
             st.smooth_zoom = i == 0;
         }
     });
-    use crate::shell::engine::brushes::{FIRMNESS, PEN_FEELS};
+    use crate::shell::engine::brushes::PEN_FEELS;
     kit::setting(
         f,
         "Pen feel",
@@ -917,23 +917,26 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str) {
         ROW,
         |f, r| {
             let names: Vec<&str> = PEN_FEELS.iter().map(|p| p.0).collect();
-            let near = PEN_FEELS
-                .iter()
-                .position(|p| (p.1 - st.pressure_firmness).abs() < 0.05);
+            // (a preset picked: its curve, to bend from; a bent one picks none)
+            let near = PEN_FEELS.iter().position(|p| {
+                (p.1 - st.pressure_firmness).abs() < 0.05
+                    && (st.pressure_points.is_empty()
+                        || st.pressure_points
+                            == crate::shell::engine::brushes::firmness_points(p.1))
+            });
             let mut i = near.unwrap_or(usize::MAX);
             if kit::choices(f, "settings/pen-feel", r, &names, &mut i) && i < PEN_FEELS.len() {
                 st.pressure_firmness = PEN_FEELS[i].1;
+                st.pressure_points = crate::shell::engine::brushes::firmness_points(PEN_FEELS[i].1);
             }
         },
     );
-    slider_row(
+    kit::setting(
         f,
-        "How hard you press",
-        "Light to firm",
-        "settings/firmness",
-        &mut st.pressure_firmness,
-        FIRMNESS,
-        |v| format!("{v:.2}"),
+        "Pressure curve",
+        "Drag a point; click to add one, drag one off to take it away. The dot is your pen now.",
+        196.0,
+        |f, r| pressure_editor(f, st, r),
     );
     slider_row(
         f,
@@ -953,7 +956,150 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str) {
         (0.0, 1.0),
         |v| format!("{}%", (v * 100.0).round()),
     );
+    slider_row(
+        f,
+        "Motion filtering",
+        "Takes out the hand's tremor; the line doesn't trail behind",
+        "settings/motion-filter",
+        &mut st.motion_filter,
+        (0.0, 1.0),
+        |v| format!("{}%", (v * 100.0).round()),
+    );
+    slider_row(
+        f,
+        "Pressure smoothing",
+        "Evens out a pen's shaky pressure",
+        "settings/pressure-smoothing",
+        &mut st.pressure_smoothing,
+        (0.0, 1.0),
+        |v| format!("{}%", (v * 100.0).round()),
+    );
     ring_setting(f, st);
+}
+
+thread_local! {
+    /// The pressure curve's point being dragged.
+    static CURVE_DRAG: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Pen feel's curve (S18-T15): the pen's pressure across, the brush's up; its points dragged
+/// (the ends only up and down), added with a click, taken away by dragging them off; the
+/// pen's pressure now a dot on it.
+fn pressure_editor(f: &mut Frame, st: &mut Settings, r: Rect) {
+    use crate::shell::engine::brushes as br;
+    let t = f.theme();
+    let side = (r.h - 16.0).min(r.w).min(180.0);
+    let b = Rect::new(r.x, r.y + (r.h - side) / 2.0, side, side);
+    if st.pressure_points.len() < 2 {
+        st.pressure_points = br::firmness_points(st.pressure_firmness);
+    }
+    let to = |p: [f32; 2]| (b.x + p[0] * b.w, b.bottom() - p[1] * b.h);
+    let from = |x: f32, y: f32| {
+        [
+            ((x - b.x) / b.w).clamp(0.0, 1.0),
+            ((b.bottom() - y) / b.h).clamp(0.0, 1.0),
+        ]
+    };
+    // the box, its quarters, the straight line for reference
+    f.put(Quad::rect(b.x, b.y, b.w, b.h, kit::well()).radius(8.0));
+    for k in 1..4 {
+        let u = k as f32 / 4.0;
+        f.put(Quad::rect(b.x + u * b.w, b.y, 1.0, b.h, t.line));
+        f.put(Quad::rect(b.x, b.y + u * b.h, b.w, 1.0, t.line));
+    }
+    let res = f.interact(id("settings/pressure-curve"), b.inset(-10.0));
+    let p = f.pointer();
+    let pts = st.pressure_points.clone();
+    let near = |x: f32, y: f32| {
+        pts.iter()
+            .enumerate()
+            .map(|(i, q)| {
+                (i, {
+                    let s = to(*q);
+                    (s.0 - x).hypot(s.1 - y)
+                })
+            })
+            .filter(|(_, d)| *d <= 12.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
+    };
+    if p.pressed && res.hovered {
+        match near(p.x, p.y) {
+            Some(i) => CURVE_DRAG.with(|c| c.set(Some(i))),
+            None if b.contains(p.x, p.y) => {
+                let mut v = pts.clone();
+                v.push(from(p.x, p.y));
+                st.pressure_points = br::clean_points(&v);
+                let q = from(p.x, p.y);
+                let i = st
+                    .pressure_points
+                    .iter()
+                    .position(|x| (x[0] - q[0]).abs() < 1e-6);
+                CURVE_DRAG.with(|c| c.set(i));
+            }
+            None => {}
+        }
+    }
+    if let Some(i) = CURVE_DRAG.with(|c| c.get()) {
+        if p.down && i < st.pressure_points.len() {
+            let n = st.pressure_points.len();
+            let mut q = from(p.x, p.y);
+            // (the ends stay at the ends; one between stays between its neighbours)
+            if i == 0 {
+                q[0] = 0.0;
+            } else if i == n - 1 {
+                q[0] = 1.0;
+            } else {
+                let lo = st.pressure_points[i - 1][0] + 0.03;
+                let hi = st.pressure_points[i + 1][0] - 0.03;
+                q[0] = q[0].clamp(lo, hi.max(lo));
+            }
+            st.pressure_points[i] = q;
+        } else if !p.down {
+            // let go off the box (not an end): taken away
+            let off = !b.inset(-24.0).contains(p.x, p.y);
+            if off && i > 0 && i + 1 < st.pressure_points.len() {
+                st.pressure_points.remove(i);
+            }
+            st.pressure_points = br::clean_points(&st.pressure_points);
+            CURVE_DRAG.with(|c| c.set(None));
+        }
+    }
+    // the curve
+    let line: Vec<(f32, f32)> = (0..=48)
+        .map(|k| {
+            let x = k as f32 / 48.0;
+            to([x, br::through(&st.pressure_points, x)])
+        })
+        .collect();
+    for w in line.windows(2) {
+        let (a, c) = (w[0], w[1]);
+        let (dx, dy) = (c.0 - a.0, c.1 - a.1);
+        let l = dx.hypot(dy).max(1e-3);
+        let steps = (l / 1.5).ceil() as usize;
+        for k in 0..=steps {
+            let u = k as f32 / steps.max(1) as f32;
+            let (x, y) = (a.0 + dx * u, a.1 + dy * u);
+            f.put(Quad::rect(x - 1.25, y - 1.25, 2.5, 2.5, t.ink).radius(1.25));
+        }
+    }
+    for q in &st.pressure_points {
+        let (x, y) = to(*q);
+        f.put(
+            Quad::rect(x - 6.0, y - 6.0, 12.0, 12.0, t.card)
+                .radius(6.0)
+                .border(2.0, t.coral),
+        );
+    }
+    // the pen now
+    let raw = f32::from_bits(br::LAST_PEN_PRESSURE.load(std::sync::atomic::Ordering::Relaxed));
+    if raw.is_finite() {
+        let (x, y) = to([raw, br::through(&st.pressure_points, raw)]);
+        f.put(Quad::rect(x - 5.0, y - 5.0, 10.0, 10.0, t.coral).radius(5.0));
+    }
+    // (while the pen's near, the curve keeps up with it)
+    f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(50));
+    let _ = res;
 }
 
 /// A setting with a slider and its value shown beside.
@@ -1028,6 +1174,23 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
                 !st.default_brush.is_empty(),
             ) {
                 st.default_brush.clear();
+            }
+        },
+    );
+    // a mouse's strokes taper (it has no pressure to make points with) with a brush that
+    // has no taper of its own
+    slider_row(
+        f,
+        "Mouse strokes taper",
+        "For brushes with no taper of their own",
+        "settings/mouse-taper",
+        &mut st.mouse_taper,
+        (0.0, 100.0),
+        |v| {
+            if v < 1.0 {
+                "Off".into()
+            } else {
+                format!("{} px", v.round())
             }
         },
     );

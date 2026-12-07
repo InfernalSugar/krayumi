@@ -251,6 +251,110 @@ pub fn pressure_curve(raw: f32, firmness: f32) -> f32 {
     (raw.clamp(0.0, 1.0) as f64).powf(f) as f32
 }
 
+/// The pressure the brush gets for the pen's (0–1) through Pen feel's curve: its points
+/// when it has them (a smooth curve through them that never turns back down: monotone cubic,
+/// Fritsch–Carlson), else the firmness.
+pub fn pressure_of(raw: f32, s: &crate::settings::Settings) -> f32 {
+    if s.pressure_points.len() >= 2 {
+        through(&s.pressure_points, raw)
+    } else {
+        pressure_curve(raw, s.pressure_firmness)
+    }
+}
+
+/// A monotone cubic through `pts` (sorted across, 0 to 1) at `x`.
+pub fn through(pts: &[[f32; 2]], x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    let n = pts.len();
+    if n == 0 {
+        return x;
+    }
+    if n == 1 {
+        return pts[0][1];
+    }
+    // the slopes: between the points, then at them (Fritsch–Carlson keeps it from
+    // overshooting, so a curve that only rises never dips)
+    let d: Vec<f32> = (0..n - 1)
+        .map(|i| (pts[i + 1][1] - pts[i][1]) / (pts[i + 1][0] - pts[i][0]).max(1e-6))
+        .collect();
+    let mut m = vec![0.0f32; n];
+    m[0] = d[0];
+    m[n - 1] = d[n - 2];
+    for i in 1..n - 1 {
+        m[i] = if d[i - 1] * d[i] <= 0.0 {
+            0.0
+        } else {
+            (d[i - 1] + d[i]) / 2.0
+        };
+    }
+    for i in 0..n - 1 {
+        if d[i] == 0.0 {
+            m[i] = 0.0;
+            m[i + 1] = 0.0;
+        } else {
+            let (a, b) = (m[i] / d[i], m[i + 1] / d[i]);
+            let s = a * a + b * b;
+            if s > 9.0 {
+                let t = 3.0 / s.sqrt();
+                m[i] = t * a * d[i];
+                m[i + 1] = t * b * d[i];
+            }
+        }
+    }
+    let k = (0..n - 1).find(|&i| x <= pts[i + 1][0]).unwrap_or(n - 2);
+    let (x0, x1) = (pts[k][0], pts[k + 1][0]);
+    let h = (x1 - x0).max(1e-6);
+    let t = ((x - x0) / h).clamp(0.0, 1.0);
+    let (t2, t3) = (t * t, t * t * t);
+    let y = (2.0 * t3 - 3.0 * t2 + 1.0) * pts[k][1]
+        + (t3 - 2.0 * t2 + t) * h * m[k]
+        + (-2.0 * t3 + 3.0 * t2) * pts[k + 1][1]
+        + (t3 - t2) * h * m[k + 1];
+    y.clamp(0.0, 1.0)
+}
+
+/// A curve's points made sound: within 0–1, sorted across, one at 0 and one at 1 across, at
+/// most 8, none on top of another. (Fewer than two: none, the firmness's curve.)
+pub fn clean_points(pts: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    let mut p: Vec<[f32; 2]> = pts
+        .iter()
+        .filter(|q| q[0].is_finite() && q[1].is_finite())
+        .map(|q| [q[0].clamp(0.0, 1.0), q[1].clamp(0.0, 1.0)])
+        .collect();
+    if p.len() < 2 {
+        return Vec::new();
+    }
+    p.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    p.dedup_by(|a, b| (a[0] - b[0]).abs() < 0.02);
+    let n = p.len();
+    p[0][0] = 0.0;
+    if n >= 2 {
+        p[n - 1][0] = 1.0;
+    }
+    p.truncate(8);
+    if p.len() < 2 {
+        return Vec::new();
+    }
+    let n = p.len();
+    p[n - 1][0] = 1.0;
+    p
+}
+
+/// The firmness's curve as points (a preset to start bending from).
+pub fn firmness_points(firmness: f32) -> Vec<[f32; 2]> {
+    (0..=4)
+        .map(|i| {
+            let x = i as f32 / 4.0;
+            [x, pressure_curve(x, firmness)]
+        })
+        .collect()
+}
+
+/// The pen's last pressure as it came (0–1; NaN: none yet): Pen feel's curve shows where
+/// the pen is on it.
+pub static LAST_PEN_PRESSURE: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0x7fc0_0000);
+
 /// Pen feel's presets (the current app's `PRESSURE_PRESETS`) and its slider's range.
 pub const PEN_FEELS: [(&str, f32); 3] =
     [("Light touch", 0.55), ("Normal", 1.0), ("Heavy hand", 1.8)];
@@ -623,6 +727,35 @@ pub fn set_smoothing(s: &mut State, v: f32) {
     }
 }
 
+/// How long the picked brush's tapers are (screen px): its own, else a mouse's when the
+/// stroke is drawn with one.
+pub fn taper_of(s: &State) -> f32 {
+    match s.settings.brush_tapers.get(s.paint_brush()) {
+        Some(t) => *t,
+        None if !s.tooling.pen_input => s.settings.mouse_taper,
+        None => 0.0,
+    }
+}
+
+/// The picked brush's own taper (screen px; 0: none, so a mouse's).
+pub fn own_taper(s: &State) -> f32 {
+    s.settings
+        .brush_tapers
+        .get(s.paint_brush())
+        .copied()
+        .unwrap_or(0.0)
+}
+
+pub fn set_taper(s: &mut State, px: f32) {
+    let px = px.round().clamp(0.0, 200.0);
+    let id = s.paint_brush().to_string();
+    if px <= 0.0 {
+        s.settings.brush_tapers.remove(&id);
+    } else {
+        s.settings.brush_tapers.insert(id, px);
+    }
+}
+
 /// Checks only: `KRAYUMI_BRUSH` (a brush's id) is the brush to paint with, at the size
 /// `KRAYUMI_BRUSH_SIZE` (a multiple of its own) when given, whatever the project says.
 pub fn check_override(s: &mut State) {
@@ -727,5 +860,181 @@ mod tests {
         // the hair brush paints strands until changed; others don't
         assert!(texture(HAIR).strands_on());
         assert!(!texture(DEFAULT_BRUSH).on());
+    }
+}
+
+#[cfg(test)]
+mod curve_tests {
+    use super::*;
+
+    /// S18-T15: the curve goes through its points, never turns back down, and a flat zone for
+    /// light touches stays flat.
+    #[test]
+    fn a_pressure_curve_goes_through_its_points_and_never_dips() {
+        let pts = vec![[0.0, 0.0], [0.3, 0.05], [0.6, 0.7], [1.0, 1.0]];
+        for q in &pts {
+            assert!((through(&pts, q[0]) - q[1]).abs() < 1e-4, "{q:?}");
+        }
+        let mut was = 0.0;
+        for k in 0..=100 {
+            let y = through(&pts, k as f32 / 100.0);
+            assert!(y >= was - 1e-5, "dips at {k}: {was} → {y}");
+            was = y;
+        }
+        // a flat zone: light touches barely draw
+        let flat = vec![[0.0, 0.0], [0.25, 0.0], [1.0, 1.0]];
+        assert!(through(&flat, 0.15) < 0.01);
+        // the presets as points give the firmness's curve back
+        let p = firmness_points(1.8);
+        assert!((through(&p, 0.5) - pressure_curve(0.5, 1.8)).abs() < 0.02);
+        // cleaning: sorted, ends at 0 and 1, junk out
+        let c = clean_points(&[[0.7, 0.5], [0.1, 0.2], [f32::NAN, 0.1], [0.9, 1.4]]);
+        assert_eq!(c.first().unwrap()[0], 0.0);
+        assert_eq!(c.last().unwrap(), &[1.0, 1.0]);
+    }
+}
+
+// ---- the brush cursor's shape (S18-T17) ----
+
+/// How the brush's tip looks for the cursor: round, an ellipse (its long to short ratio and
+/// its turn, degrees, as MyPaint's elliptical dab has them), or a picture tip's outline
+/// (points round it, within a unit circle).
+#[derive(Debug, Clone, PartialEq)]
+pub enum TipShape {
+    Round,
+    Ellipse { ratio: f32, angle: f32 },
+    Outline(std::sync::Arc<Vec<(f32, f32)>>),
+}
+
+/// The tip's shape for brush `id` (remembered: a picture's outline is traced once).
+pub fn tip_shape(id: &str) -> TipShape {
+    static KEPT: OnceLock<std::sync::Mutex<HashMap<String, TipShape>>> = OnceLock::new();
+    let kept = KEPT.get_or_init(Default::default);
+    if let Some(t) = kept.lock().ok().and_then(|k| k.get(id).cloned()) {
+        return t;
+    }
+    let shape = texture(id)
+        .tip
+        .as_deref()
+        .and_then(picture)
+        .and_then(|p| tip_outline(&p.px, p.w, p.h))
+        .map(|o| TipShape::Outline(std::sync::Arc::new(o)))
+        .or_else(|| {
+            let b = parsed(id)?;
+            let ratio = b.get(BrushSetting::EllipticalDabRatio).base_value;
+            let angle = b.get(BrushSetting::EllipticalDabAngle).base_value;
+            (ratio > 1.05).then_some(TipShape::Ellipse { ratio, angle })
+        })
+        .unwrap_or(TipShape::Round);
+    if let Ok(mut k) = kept.lock() {
+        k.insert(id.to_string(), shape.clone());
+    }
+    shape
+}
+
+/// A picture tip's outline: where its ink (more than a quarter) meets the paper, traced as
+/// the longest closed line round it (marching squares, on the picture made at most 64 px
+/// across), simplified, centred and fitted in a unit circle. None for a blank picture.
+pub fn tip_outline(px: &[u8], w: u32, h: u32) -> Option<Vec<(f32, f32)>> {
+    if w == 0 || h == 0 || px.len() < (w * h) as usize {
+        return None;
+    }
+    let step = (w.max(h) as f32 / 64.0).max(1.0);
+    let (gw, gh) = (
+        (w as f32 / step).ceil() as usize,
+        (h as f32 / step).ceil() as usize,
+    );
+    // (a cell of the grid is inked when the picture under its middle is)
+    let ink = |gx: isize, gy: isize| -> bool {
+        if gx < 0 || gy < 0 || gx as usize >= gw || gy as usize >= gh {
+            return false;
+        }
+        let x = ((gx as f32 + 0.5) * step) as u32;
+        let y = ((gy as f32 + 0.5) * step) as u32;
+        px[(y.min(h - 1) * w + x.min(w - 1)) as usize] > 64
+    };
+    // the boundary's edges between inked and blank cells, as directed pieces (ink on the
+    // left), joined into closed lines
+    let mut next: HashMap<(isize, isize), Vec<(isize, isize)>> = HashMap::new();
+    for gy in -1..=gh as isize {
+        for gx in -1..=gw as isize {
+            if !ink(gx, gy) {
+                continue;
+            }
+            for (dx, dy, a, b) in [
+                (0, -1, (gx, gy), (gx + 1, gy)),
+                (1, 0, (gx + 1, gy), (gx + 1, gy + 1)),
+                (0, 1, (gx + 1, gy + 1), (gx, gy + 1)),
+                (-1, 0, (gx, gy + 1), (gx, gy)),
+            ] {
+                if !ink(gx + dx, gy + dy) {
+                    next.entry(a).or_default().push(b);
+                }
+            }
+        }
+    }
+    let mut best: Vec<(isize, isize)> = Vec::new();
+    while let Some((&start, _)) = next.iter().find(|(_, v)| !v.is_empty()) {
+        let mut line = vec![start];
+        let mut at = start;
+        while let Some(n) = next.get_mut(&at).and_then(|v| v.pop()) {
+            at = n;
+            if at == start {
+                break;
+            }
+            line.push(at);
+        }
+        if line.len() > best.len() {
+            best = line;
+        }
+    }
+    if best.len() < 3 {
+        return None;
+    }
+    let pts: Vec<(f32, f32)> = best.iter().map(|&(x, y)| (x as f32, y as f32)).collect();
+    // centred on the picture's middle, fitted in a unit circle
+    let (cx, cy) = (gw as f32 / 2.0, gh as f32 / 2.0);
+    let far = pts
+        .iter()
+        .map(|p| (p.0 - cx).hypot(p.1 - cy))
+        .fold(0.0f32, f32::max)
+        .max(1e-3);
+    let mut ring: Vec<(f32, f32)> = pts
+        .iter()
+        .map(|p| ((p.0 - cx) / far, (p.1 - cy) / far))
+        .collect();
+    ring.push(ring[0]);
+    let mut out = super::quickshape::simplify(&ring, 0.02);
+    out.pop();
+    (out.len() >= 3).then_some(out)
+}
+
+#[cfg(test)]
+mod tip_tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_tips_outline_is_traced_round_its_ink() {
+        // a 40 × 20 bar of ink in a 64 × 64 picture: an outline about twice as wide as tall
+        let (w, h) = (64u32, 64u32);
+        let px: Vec<u8> = (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                if (12..52).contains(&x) && (22..42).contains(&y) {
+                    255
+                } else {
+                    0
+                }
+            })
+            .collect();
+        let o = tip_outline(&px, w, h).expect("an outline");
+        let (xs, ys): (Vec<f32>, Vec<f32>) = o.iter().copied().unzip();
+        let wide = xs.iter().cloned().fold(f32::MIN, f32::max)
+            - xs.iter().cloned().fold(f32::MAX, f32::min);
+        let tall = ys.iter().cloned().fold(f32::MIN, f32::max)
+            - ys.iter().cloned().fold(f32::MAX, f32::min);
+        assert!((wide / tall - 2.0).abs() < 0.2, "{wide} × {tall}");
+        assert!(o.len() <= 8, "a bar is a few corners: {}", o.len());
+        assert!(tip_outline(&vec![0; 64 * 64], 64, 64).is_none());
     }
 }

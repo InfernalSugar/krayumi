@@ -1297,8 +1297,56 @@ pub fn cursor_quads(
         Cursor::Outline => {
             // (a ring at most as big as the card can show)
             let r = r.min(card.w.max(card.h) * 2.0);
-            out.push(ring(r + 1.0, 2.0, dark));
-            out.push(ring(r, 1.0, light));
+            // the tip's real shape (S18-T17): a flat tip's ellipse, a picture tip's outline,
+            // turned as it paints (its own angle, the view's turn); a round one a ring
+            use crate::shell::engine::brushes::{TipShape, tip_shape};
+            let turn = s.view.angle * if s.view.flip { -1.0 } else { 1.0 };
+            let shape: Option<Vec<(f32, f32)>> = match tip_shape(s.paint_brush()) {
+                TipShape::Round => None,
+                TipShape::Ellipse { ratio, angle } => {
+                    let a = angle.to_radians() + turn;
+                    let (c, sn) = (a.cos(), a.sin());
+                    Some(
+                        (0..=48)
+                            .map(|k| {
+                                let t = k as f32 / 48.0 * std::f32::consts::TAU;
+                                let (u, v) = (r * t.cos(), r / ratio * t.sin());
+                                (cx + u * c - v * sn, cy + u * sn + v * c)
+                            })
+                            .collect(),
+                    )
+                }
+                TipShape::Outline(o) => {
+                    let (c, sn) = (turn.cos(), turn.sin());
+                    let mut v: Vec<(f32, f32)> = o
+                        .iter()
+                        .map(|p| (cx + r * (p.0 * c - p.1 * sn), cy + r * (p.0 * sn + p.1 * c)))
+                        .collect();
+                    v.extend(v.first().copied());
+                    Some(v)
+                }
+            };
+            match shape {
+                Some(line) => {
+                    // (as small squares along it: dark under, light over)
+                    for (w, col) in [(3.0f32, dark), (1.4, light)] {
+                        for seg in line.windows(2) {
+                            let (a, b) = (seg[0], seg[1]);
+                            let l = (b.0 - a.0).hypot(b.1 - a.1);
+                            let n = (l / 1.2).ceil().max(1.0) as usize;
+                            for k in 0..n {
+                                let u = k as f32 / n as f32;
+                                let (x, y) = (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u);
+                                out.push(Quad::rect(x - w / 2.0, y - w / 2.0, w, w, col));
+                            }
+                        }
+                    }
+                }
+                None => {
+                    out.push(ring(r + 1.0, 2.0, dark));
+                    out.push(ring(r, 1.0, light));
+                }
+            }
             out.push(ring(1.5, 1.5, dark));
         }
         Cursor::Crosshair => {
