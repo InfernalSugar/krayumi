@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 # the native beta's own version (its releases are tagged native-v<this>)
-version = "0.1.0-beta.7"
+version = "0.1.0-beta.8"
 
 [[bin]]
 name = "krayumi"
