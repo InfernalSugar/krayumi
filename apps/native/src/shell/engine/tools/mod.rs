@@ -321,6 +321,8 @@ pub struct ToolsUi {
     pub shape_now: Option<super::quickshape::EditShape>,
     /// the curve a snapped stroke was before the bar's Straight made it a line
     pub shape_kept: Option<super::quickshape::EditShape>,
+    /// the other kinds it could be (the bar offers them, fitted again to the stroke)
+    pub shape_alts: Vec<super::quickshape::Kind>,
     /// the last snapped shape made 3D (the bar shows Flat and its 3D form picked)
     pub shape_solid: bool,
     /// Snap to ink: where a stroke would join ink now (a small ring shows there)
@@ -353,6 +355,7 @@ impl Default for ToolsUi {
             shape_solid: false,
             shape_now: None,
             shape_kept: None,
+            shape_alts: Vec::new(),
             ink_mark: None,
             line_hover: None,
             refs: Default::default(),

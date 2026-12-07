@@ -425,19 +425,23 @@ keywords = [
 id = "drawing.quickshape"
 title = "Snap shapes (QuickShape)"
 area = "drawing"
-summary = "Hold the pen still at the end of a Brush stroke and it snaps to the clean shape it was trying to be. The bar over the canvas switches it with its partner (Ellipse and Circle, Rectangle and Square…) and makes it 3D."
+summary = "Hold the pen still at the end of a Brush stroke and it snaps to the clean shape it was trying to be: a line, an arc, an ellipse, a rectangle, a polygon… The bar over the canvas offers the other shapes it could be, switches it with its partner (Ellipse and Circle, Rectangle and Square…) and makes it 3D."
 where = [
   "tool:Brush",
   "settings:Brushes",
 ]
 about = [
-  "Draw a line, a rectangle, a triangle, a circle, a polygon (five to eight sides) or a star, and keep the pen still on the canvas at the end for a moment: the stroke is drawn again as that shape, with your brush. A wobbly circle stays a circle; a shape with straight sides snaps to its corners.",
+  "Draw a line, a curve, a rectangle, a triangle, a circle, a polygon (five to eight sides) or a star, and keep the pen still on the canvas at the end for a moment: the stroke is drawn again as that shape, with your brush. A little flick as you lift the pen is left off.",
+  "A stroke with one even bend becomes an arc of the circle or ellipse it follows, as round at its ends as in its middle. One that goes half way round or more becomes that ellipse, left open where you stopped; a loop drawn on past its start goes over it. A stroke that bends more than once becomes a smooth curve, and one with corners straight pieces between them.",
+  "A box drawn by hand snaps to a true rectangle, turned the way you drew it; any other four-cornered loop to its four corners (a quad). A round loop stays the ellipse it was: pick Circle on the bar (or hold Shift) for a perfect one.",
+  "The bar starts with the other shapes your stroke could be, such as Quad, Rectangle or Ellipse for a box, or Line for an arc. Each one is fitted again to the stroke as you drew it.",
   "The Edit shape bar at the top of the canvas then changes it. Each shape has a partner, and you can switch both ways as often as you like: Ellipse and Circle, Rectangle and Square, Triangle and Even triangle, Pentagon and Even pentagon (to Octagon), Star and Even star, Line and Line at 15°. Going back gives the shape as you drew it, wherever you've moved it since; a shape drawn even from the start is stretched so you can see the change.",
   "Box, Pyramid, Cylinder and Prism make the shape 3D: what shows of the rest is drawn as a second stroke beside it, hidden edges left out. Drag the extra handle on the back to set how deep it goes and which way. Flat takes the 3D away again.",
-  "Drag the shape's handles to change it; a circle, square or even shape stays even as you drag. Each change is one undo step.",
+  "Drag the shape's handles to change it. An ellipse has one at each end of its axes: drag one and the opposite end stays put. An arc has three: its ends turn and size it, its middle bends it. A square or even shape stays even as you drag. Each change is one undo step.",
 ]
 how = [
   "Pick the Brush and draw a shape; keep the pen still at the end until it snaps.",
+  "Pick another shape at the start of the Edit shape bar (Quad, Rectangle, Ellipse, Line, Arc…) if it snapped to the wrong one.",
   "Pick the partner on the Edit shape bar (Square, Circle, Even triangle…), and the first one to go back.",
   "Pick Box (or Pyramid, Cylinder, Prism) for 3D, and drag its back handle to set the depth.",
   "Drag the handles to change the shape. Draw on, or press elsewhere, when it's done.",
@@ -446,6 +450,7 @@ uses = [
   "Clean boxes, buildings and props for backgrounds without a ruler.",
   "Quick perspective blocks for drawing objects in 3D.",
   "Even circles, stars and polygons for icons and designs.",
+  "Smooth arcs and curves for hair, cloth and motion lines.",
 ]
 notes = [
   "It's on in Settings › Brushes › Snap shapes.",
@@ -454,9 +459,10 @@ notes = [
 ]
 tips = [
   "Hold Shift as it snaps for the even form straight away.",
+  "To close a circle, finish where you started: one you stop short of stays open, as you drew it.",
 ]
 demo = "quickshape"
-practice = "Draw a rectangle and hold still until it snaps, make it a Square and back, then a Box."
+practice = "Draw a rectangle and hold still until it snaps, make it a Square and back, then a Box. Then draw one even curve and hold still: it snaps to an arc."
 related = [
   "tool.brush",
   "tool.select-line",
@@ -466,6 +472,10 @@ keywords = [
   "quickshape",
   "snap",
   "shape",
+  "arc",
+  "ellipse",
+  "rectangle",
+  "quad",
   "circle",
   "square",
   "star",

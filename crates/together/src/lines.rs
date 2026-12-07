@@ -45,6 +45,12 @@ pub struct BrushTexture {
 }
 
 /// A QuickShape a stroke was made as (its corners or axes come back to edit).
+///
+/// Saved as the stroke's `shape`: `kind` "poly", "ellipse" (a whole one), "arc" (an ellipse
+/// left open: the stretch from `start` through `sweep`) or "curve". Fields an older reader
+/// doesn't know it leaves out, and a kind it doesn't know leaves the stroke without its shape
+/// (still drawn, no longer reshaped), so files and Draw-together peers from before still work
+/// both ways.
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditShape {
     Poly {
@@ -52,7 +58,14 @@ pub enum EditShape {
         closed: bool,
         pressure: f64,
         smooth: bool,
+        /// a rectangle (4 corners at right angles): its corners keep it one as they're
+        /// dragged; a quadrilateral without it moves its corners freely
+        rect: bool,
     },
+    /// An ellipse about `c`, half-axes `a` along `theta` and `b` across it, drawn from the
+    /// angle `start` (in its own turn: `c + a cos t + b sin t`, axes turned by `theta`) round
+    /// by `sweep` (a whole turn, `TAU`, for a closed one; less, either way, for an arc or an
+    /// ellipse the stroke didn't go all the way round)
     Ellipse {
         c: [f64; 2],
         a: f64,
@@ -60,7 +73,36 @@ pub enum EditShape {
         theta: f64,
         circle: bool,
         pressure: f64,
+        start: f64,
+        sweep: f64,
     },
+    /// A chain of cubic Béziers: anchors, each but the last followed by the two controls of
+    /// the span it starts (a closed one's last anchor is its first again); each anchor's way
+    /// (`anchors`, one per anchor: 0 smooth, its controls mirrored; 1 broken, free; 2 a corner)
+    Curve {
+        nodes: Vec<[f64; 2]>,
+        anchors: Vec<u8>,
+        closed: bool,
+        pressure: f64,
+    },
+}
+
+impl EditShape {
+    /// Whether it's an ellipse drawn all the way round.
+    pub fn is_whole(&self) -> bool {
+        match self {
+            EditShape::Ellipse { sweep, .. } => sweep.abs() >= std::f64::consts::TAU - 1e-6,
+            EditShape::Poly { closed, .. } | EditShape::Curve { closed, .. } => *closed,
+        }
+    }
+
+    pub fn pressure(&self) -> f64 {
+        match self {
+            EditShape::Poly { pressure, .. }
+            | EditShape::Ellipse { pressure, .. }
+            | EditShape::Curve { pressure, .. } => *pressure,
+        }
+    }
 }
 
 /// Strokes made with symmetry on are linked: `g` names the group, `k` the copy.
@@ -161,6 +203,79 @@ fn opt_s(s: &Option<String>) -> J {
     s.as_ref().map_or(J::Null, |s| J::S(s.clone()))
 }
 
+/// A QuickShape as saved (see [`EditShape`]).
+fn write_shape(sh: &EditShape) -> J {
+    let pt = |p: &[f64; 2]| J::A(vec![J::N(p[0]), J::N(p[1])]);
+    match sh {
+        EditShape::Poly {
+            pts,
+            closed,
+            pressure,
+            smooth,
+            rect,
+        } => {
+            let mut v = vec![
+                ("kind", J::S("poly".into())),
+                ("pts", J::A(pts.iter().map(pt).collect())),
+                ("closed", J::B(*closed)),
+                ("pressure", J::N(*pressure)),
+            ];
+            if *smooth {
+                v.push(("smooth", J::B(true)));
+            }
+            // (said either way for four corners: before, any closed four were taken
+            // for a rectangle)
+            if *closed && pts.len() == 4 {
+                v.push(("rect", J::B(*rect)));
+            }
+            J::O(v)
+        }
+        EditShape::Ellipse {
+            c,
+            a,
+            b,
+            theta,
+            circle,
+            pressure,
+            start,
+            sweep,
+        } => {
+            let whole = sh.is_whole();
+            let mut v = vec![
+                ("kind", J::S(if whole { "ellipse" } else { "arc" }.into())),
+                ("c", pt(c)),
+                ("a", J::N(*a)),
+                ("b", J::N(*b)),
+                ("theta", J::N(*theta)),
+                ("circle", J::B(*circle)),
+                ("pressure", J::N(*pressure)),
+            ];
+            if *start != 0.0 {
+                v.push(("start", J::N(*start)));
+            }
+            if *sweep != std::f64::consts::TAU {
+                v.push(("sweep", J::N(*sweep)));
+            }
+            J::O(v)
+        }
+        EditShape::Curve {
+            nodes,
+            anchors,
+            closed,
+            pressure,
+        } => J::O(vec![
+            ("kind", J::S("curve".into())),
+            ("nodes", J::A(nodes.iter().map(pt).collect())),
+            (
+                "anchors",
+                J::A(anchors.iter().map(|a| J::N(*a as f64)).collect()),
+            ),
+            ("closed", J::B(*closed)),
+            ("pressure", J::N(*pressure)),
+        ]),
+    }
+}
+
 fn meta_of(s: &LineStroke) -> J {
     let mut o = vec![
         ("id", J::S(s.id.clone())),
@@ -197,45 +312,7 @@ fn meta_of(s: &LineStroke) -> J {
         o.push(("texture", J::O(to)));
     }
     if let Some(sh) = &s.shape {
-        let pt = |p: &[f64; 2]| J::A(vec![J::N(p[0]), J::N(p[1])]);
-        o.push((
-            "shape",
-            match sh {
-                EditShape::Poly {
-                    pts,
-                    closed,
-                    pressure,
-                    smooth,
-                } => {
-                    let mut v = vec![
-                        ("kind", J::S("poly".into())),
-                        ("pts", J::A(pts.iter().map(pt).collect())),
-                        ("closed", J::B(*closed)),
-                        ("pressure", J::N(*pressure)),
-                    ];
-                    if *smooth {
-                        v.push(("smooth", J::B(true)));
-                    }
-                    J::O(v)
-                }
-                EditShape::Ellipse {
-                    c,
-                    a,
-                    b,
-                    theta,
-                    circle,
-                    pressure,
-                } => J::O(vec![
-                    ("kind", J::S("ellipse".into())),
-                    ("c", pt(c)),
-                    ("a", J::N(*a)),
-                    ("b", J::N(*b)),
-                    ("theta", J::N(*theta)),
-                    ("circle", J::B(*circle)),
-                    ("pressure", J::N(*pressure)),
-                ]),
-            },
-        ));
+        o.push(("shape", write_shape(sh)));
     }
     if let Some(l) = &s.link {
         o.push((
@@ -371,30 +448,93 @@ fn read_pt(p: &Value) -> Option<[f64; 2]> {
     Some([num_in(a.first(), -1e6, 1e6)?, num_in(a.get(1), -1e6, 1e6)?])
 }
 
+/// Whether four corners (in order round) all turn near a right angle (within 25°).
+fn square_cornered(p: &[[f64; 2]]) -> bool {
+    (0..4).all(|i| {
+        let (a, b, c) = (p[(i + 3) % 4], p[i], p[(i + 1) % 4]);
+        let (u, v) = ([a[0] - b[0], a[1] - b[1]], [c[0] - b[0], c[1] - b[1]]);
+        let n = u[0].hypot(u[1]) * v[0].hypot(v[1]);
+        n > 1e-9 && ((u[0] * v[0] + u[1] * v[1]) / n).abs() < 25f64.to_radians().sin()
+    })
+}
+
 fn read_shape(v: Option<&Value>) -> Option<EditShape> {
     let s = v?.as_object()?;
     let pressure = num_in(s.get("pressure"), 0.0, 1.0)?;
     match s.get("kind").and_then(Value::as_str) {
         Some("poly") => {
             let pts = s.get("pts")?.as_array()?;
-            if !(2..=64).contains(&pts.len()) {
+            if !(2..=256).contains(&pts.len()) {
                 return None;
             }
+            let pts: Vec<[f64; 2]> = pts.iter().map(read_pt).collect::<Option<_>>()?;
+            let closed = s.get("closed") == Some(&Value::Bool(true));
+            // (before "rect" was written, any closed four corners were a rectangle: those
+            // whose corners are near right angles still are)
+            let rect = closed
+                && pts.len() == 4
+                && match s.get("rect") {
+                    Some(v) => js::truthy(Some(v)),
+                    None => square_cornered(&pts),
+                };
             Some(EditShape::Poly {
-                pts: pts.iter().map(read_pt).collect::<Option<_>>()?,
-                closed: s.get("closed") == Some(&Value::Bool(true)),
+                pts,
+                closed,
                 pressure,
                 smooth: js::truthy(s.get("smooth")),
+                rect,
             })
         }
-        Some("ellipse") => Some(EditShape::Ellipse {
-            c: read_pt(s.get("c")?)?,
-            a: num_in(s.get("a"), 0.0, 1e6)?,
-            b: num_in(s.get("b"), 0.0, 1e6)?,
-            theta: num_in(s.get("theta"), -10.0, 10.0)?,
-            circle: s.get("circle") == Some(&Value::Bool(true)),
-            pressure,
-        }),
+        Some(kind @ ("ellipse" | "arc")) => {
+            let tau = std::f64::consts::TAU;
+            let start = match s.get("start") {
+                None => 0.0,
+                v => num_in(v, -100.0, 100.0)?,
+            };
+            let sweep = match s.get("sweep") {
+                None if kind == "ellipse" => tau,
+                v => num_in(v, -2.0 * tau, 2.0 * tau)?,
+            };
+            if kind == "arc" && sweep.abs() < 1e-6 {
+                return None;
+            }
+            Some(EditShape::Ellipse {
+                c: read_pt(s.get("c")?)?,
+                a: num_in(s.get("a"), 0.0, 1e6)?,
+                b: num_in(s.get("b"), 0.0, 1e6)?,
+                theta: num_in(s.get("theta"), -10.0, 10.0)?,
+                circle: s.get("circle") == Some(&Value::Bool(true)),
+                pressure,
+                start,
+                sweep,
+            })
+        }
+        Some("curve") => {
+            let nodes: Vec<[f64; 2]> = s
+                .get("nodes")?
+                .as_array()?
+                .iter()
+                .map(read_pt)
+                .collect::<Option<_>>()?;
+            // anchors and two controls a span: 3k + 1 nodes, 1 to 64 spans
+            if nodes.len() < 4 || !(nodes.len() - 1).is_multiple_of(3) || nodes.len() > 3 * 64 + 1 {
+                return None;
+            }
+            let count = (nodes.len() - 1) / 3 + 1;
+            let anchors: Vec<u8> = match s.get("anchors").and_then(Value::as_array) {
+                Some(a) if a.len() == count => a
+                    .iter()
+                    .map(|v| v.as_u64().filter(|n| *n <= 2).map(|n| n as u8))
+                    .collect::<Option<_>>()?,
+                _ => vec![0; count],
+            };
+            Some(EditShape::Curve {
+                nodes,
+                anchors,
+                closed: s.get("closed") == Some(&Value::Bool(true)),
+                pressure,
+            })
+        }
         _ => None,
     }
 }
@@ -902,4 +1042,120 @@ pub fn with_base(mut edits: Vec<Edit>, lid: &str, did: &str, bytes: Option<&[u8]
         });
     }
     edits
+}
+
+#[cfg(test)]
+mod shape_tests {
+    use super::*;
+
+    fn round_trip(sh: &EditShape) -> Option<EditShape> {
+        let mut text = String::new();
+        write_shape(sh).write(&mut text);
+        let v: Value = serde_json::from_str(&text).unwrap();
+        read_shape(Some(&v))
+    }
+
+    #[test]
+    fn shapes_keep_through_saving_and_reading() {
+        let tau = std::f64::consts::TAU;
+        let shapes = [
+            EditShape::Poly {
+                pts: vec![[0.0, 0.0], [200.0, 10.0], [190.0, 120.0], [-5.0, 110.0]],
+                closed: true,
+                pressure: 0.5,
+                smooth: false,
+                rect: false,
+            },
+            EditShape::Poly {
+                pts: vec![[0.0, 0.0], [200.0, 0.0], [200.0, 100.0], [0.0, 100.0]],
+                closed: true,
+                pressure: 0.5,
+                smooth: false,
+                rect: true,
+            },
+            EditShape::Ellipse {
+                c: [100.0, 80.0],
+                a: 60.0,
+                b: 30.0,
+                theta: 0.3,
+                circle: false,
+                pressure: 0.7,
+                start: 1.2,
+                sweep: tau,
+            },
+            EditShape::Ellipse {
+                c: [100.0, 80.0],
+                a: 60.0,
+                b: 30.0,
+                theta: 0.3,
+                circle: false,
+                pressure: 0.7,
+                start: -0.4,
+                sweep: -2.1,
+            },
+            EditShape::Ellipse {
+                c: [100.0, 80.0],
+                a: 50.0,
+                b: 50.0,
+                theta: 0.0,
+                circle: true,
+                pressure: 0.7,
+                start: 0.0,
+                sweep: 1.3 * tau,
+            },
+            EditShape::Curve {
+                nodes: vec![
+                    [0.0, 0.0],
+                    [30.0, -20.0],
+                    [70.0, -20.0],
+                    [100.0, 0.0],
+                    [130.0, 20.0],
+                    [170.0, 20.0],
+                    [200.0, 0.0],
+                ],
+                anchors: vec![0, 1, 2],
+                closed: false,
+                pressure: 0.6,
+            },
+        ];
+        for sh in &shapes {
+            assert_eq!(round_trip(sh).as_ref(), Some(sh));
+        }
+    }
+
+    /// Files from before: a whole ellipse has no start or sweep, and four closed corners
+    /// with no "rect" were a rectangle when they were square-cornered.
+    #[test]
+    fn shapes_from_before_still_read() {
+        let old = |t: &str| read_shape(Some(&serde_json::from_str::<Value>(t).unwrap()));
+        let e = old(
+            r#"{"kind":"ellipse","c":[1,2],"a":30,"b":20,"theta":0,"circle":false,"pressure":0.5}"#,
+        );
+        assert!(
+            matches!(e, Some(EditShape::Ellipse { start, sweep, .. }) if start == 0.0 && sweep == std::f64::consts::TAU)
+        );
+        let r = old(
+            r#"{"kind":"poly","pts":[[0,0],[100,0],[100,50],[0,50]],"closed":true,"pressure":0.5}"#,
+        );
+        assert!(matches!(r, Some(EditShape::Poly { rect: true, .. })));
+        let q = old(
+            r#"{"kind":"poly","pts":[[0,0],[100,20],[80,90],[10,50]],"closed":true,"pressure":0.5}"#,
+        );
+        assert!(matches!(q, Some(EditShape::Poly { rect: false, .. })));
+        // an older reader's view of the new kinds: an arc and a curve are unknown kinds to it
+        // (the stroke stays, unshaped); a whole ellipse is still "ellipse"
+        let mut text = String::new();
+        write_shape(&EditShape::Ellipse {
+            c: [0.0, 0.0],
+            a: 10.0,
+            b: 5.0,
+            theta: 0.0,
+            circle: false,
+            pressure: 0.5,
+            start: 0.5,
+            sweep: 2.0,
+        })
+        .write(&mut text);
+        assert!(text.contains(r#""kind":"arc""#), "{text}");
+    }
 }

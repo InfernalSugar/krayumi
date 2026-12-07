@@ -139,6 +139,9 @@ wait 700
 say Box: the same shape in 3D
 act Shape: solid
 wait 1200
+say One even bend: an arc, as round at the ends as in the middle
+snap 900 60,204 110,182 160,174 210,182 260,204
+wait 1200
 end
 
 demo select-line

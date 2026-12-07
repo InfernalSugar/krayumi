@@ -1633,10 +1633,16 @@ fn the_edit_shape_bar_makes_a_snapped_rectangle_a_square() {
     // stroke)
     let press = |sh: &mut Shell, name: &str| {
         let q = sh.s.tooling.shape_now.clone().unwrap();
-        let i = quickshape::bar_choices(&q, None, sh.s.tooling.shape_solid)
-            .iter()
-            .position(|c| c.0 == name)
-            .unwrap_or_else(|| panic!("{name} on the bar"));
+        let i = quickshape::all_bar_choices(
+            &q,
+            None,
+            sh.s.tooling.shape_solid,
+            &sh.s.tooling.shape_alts,
+        )
+        .0
+        .iter()
+        .position(|c| c.0 == name)
+        .unwrap_or_else(|| panic!("{name} on the bar"));
         let r = sh
             .ui
             .rect_of(&format!("canvas/shape-bar/{i}"))
