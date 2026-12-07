@@ -889,3 +889,18 @@ say …shows on the start page, ready to sort into folders
 stroke 700 60,190 320,180
 wait 1600
 end
+
+demo colour-values
+tool Brush
+size 18
+colour #2F6FE8
+say Set the colour by number: hue, saturation, brightness
+stroke 700 30,60 320,60
+colour #2F9AE8
+stroke 700 30,110 320,110
+wait 300
+say X swaps back to the colour before
+colour #2F6FE8
+stroke 700 30,160 320,160
+wait 1400
+end

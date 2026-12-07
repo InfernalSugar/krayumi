@@ -20,6 +20,7 @@ pub mod canvas;
 pub mod check_ui;
 pub mod coach_ui;
 pub mod colorize_ui;
+pub mod colour_values;
 pub mod compose_ui;
 pub mod comps_ui;
 pub mod crash_ui;
@@ -195,6 +196,8 @@ fn edges(f: &mut Frame, r: &layout::Regions, s: &mut State) {
 /// canvas's rectangle (logical pixels) inside its card.
 pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, Rect) {
     s.keyboard_used |= f.keyboard_shown();
+    // the colour before this one, for X (a drag settles when it's let go)
+    colour_values::track_previous(s, f.pointer().down);
     let win = Rect::new(0.0, 0.0, width, height);
     s.canvas_ui.clear();
     if s.home.shown {

@@ -90,6 +90,8 @@ pub struct PanelState {
     pub picker: crate::shell::brushes_ui::Picker,
     /// the hex field's text (the colour's own while it isn't being typed in)
     pub hex: String,
+    /// the Values view's three number fields (as typed)
+    pub values: [String; 3],
     /// a drag on the panel's or the timeline's edge: where it began, and the size then
     pub edge: Option<(f32, f32)>,
     /// the colour field's hue, degrees (kept while the colour is a grey, which has none)
@@ -156,6 +158,7 @@ impl Default for PanelState {
             ring_kinds_open: false,
             picker: Default::default(),
             hex: String::new(),
+            values: Default::default(),
             edge: None,
             // the coral of the design's field
             hue: rgb_to_hsv(hex(0xE8492F))[0],
@@ -611,6 +614,11 @@ fn colour_field(f: &mut Frame, body: Rect, s: &mut State) {
     let t = f.theme();
     // Square / Wheel, and the wheel's gamut mask
     let top = body.y + crate::shell::gamut_ui::mode_row(f, body.x, body.y, body.w, s) + GAP;
+    if s.settings.colour_values {
+        let h = crate::shell::colour_values::view(f, body.x, top, body.w, s);
+        colour_rest(f, body, top + h + GAP, s);
+        return;
+    }
     if s.settings.colour_wheel {
         // (room left for the hex code, the harmony and a row of the palette under it)
         let room = body.bottom() - top - 200.0;
@@ -4978,6 +4986,38 @@ mod tests {
         assert!(h.s.panel.close_gaps);
         h.click("close-gaps");
         assert!(!h.s.panel.close_gaps, "the option flipped");
+    }
+
+    /// Values (S18-T32): a click along the hue slider sets the hue; RGB shows red, green
+    /// and blue; X goes back to the colour before.
+    #[test]
+    fn values_set_the_colour_by_number_and_x_goes_back() {
+        let Some(mut h) = harness(Workspace::Animate) else {
+            return;
+        };
+        let before = h.s.colour;
+        h.s.settings.colour_values = true;
+        h.pass();
+        h.save("colour-values-hsb");
+        let r = h.ui.rect_of("panel/slider/hue").expect("the hue slider");
+        h.click_at(r.x + r.w * 0.5, r.y + r.h / 2.0);
+        let [hue, _, _] = rgb_to_hsv(h.s.colour);
+        assert!((hue - 180.0).abs() < 8.0, "half way: cyan, {hue}");
+        h.pass();
+        h.s.settings.colour_values_rgb = true;
+        h.pass();
+        h.save("colour-values-rgb");
+        let r = h.ui.rect_of("panel/slider/red").expect("the red slider");
+        h.click_at(r.right() - 1.0, r.y + r.h / 2.0);
+        assert!(h.s.colour[0] > 0.98, "all red: {:?}", h.s.colour);
+        h.pass();
+        // X: back, step by step
+        let now = h.s.colour;
+        crate::shell::colour_values::swap_previous(&mut h.s);
+        assert_ne!(h.s.colour, now);
+        crate::shell::colour_values::swap_previous(&mut h.s);
+        assert_eq!(h.s.colour, now);
+        let _ = before;
     }
 
     /// The wheel (S14-T06): a click picks by hue round it and saturation out; with the

@@ -244,6 +244,10 @@ pub struct Settings {
     pub device_card: bool,
     /// the Colour tab shows the colour wheel (not the square)
     pub colour_wheel: bool,
+    /// the Colour tab shows number sliders (Values) instead of the square or wheel, in RGB
+    /// rather than HSB
+    pub colour_values: bool,
+    pub colour_values_rgb: bool,
     /// your own gamut masks (`shell::gamut`)
     pub gamut_masks: Vec<crate::shell::gamut::Mask>,
     /// View › Note pins: notes' pins on the canvas in every workspace (Review always)
@@ -466,6 +470,8 @@ impl Default for Settings {
             device_maps: Default::default(),
             device_card: true,
             colour_wheel: false,
+            colour_values: false,
+            colour_values_rgb: false,
             gamut_masks: Vec::new(),
             note_pins: true,
             units: "px".into(),
