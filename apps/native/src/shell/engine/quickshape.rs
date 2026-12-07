@@ -1999,6 +1999,34 @@ pub fn transform(s: &EditShape, pivot: Pt, scale: f32, rot: f32) -> EditShape {
     out
 }
 
+/// The shape moved by (`dx`, `dy`).
+pub fn translated(s: &EditShape, dx: f32, dy: f32) -> EditShape {
+    let (dx, dy) = (dx as f64, dy as f64);
+    let mut out = s.clone();
+    match &mut out {
+        EditShape::Ellipse { c, .. } => *c = [c[0] + dx, c[1] + dy],
+        EditShape::Poly { pts, .. } | EditShape::Curve { nodes: pts, .. } => {
+            for p in pts.iter_mut() {
+                *p = [p[0] + dx, p[1] + dy];
+            }
+        }
+    }
+    out
+}
+
+/// Whether `p` is within `r` of the shape's outline.
+pub fn on_outline(s: &EditShape, p: Pt, r: f32) -> bool {
+    shape_path(s)
+        .windows(2)
+        .any(|w| seg_dist(p, w[0], w[1]) <= r)
+}
+
+/// Whether a drag on its outline turns and sizes it (Edit's way); a line and straight pieces
+/// only move.
+pub fn turns_from_outline(s: &EditShape) -> bool {
+    !matches!(kind_of(s), Kind::Line | Kind::Polyline)
+}
+
 /// How a held snapped shape follows the pen: from where the pen was at the snap to where it
 /// is now, the scale and turn about `pivot` (`steps`: the turn in 15° steps).
 pub fn follow(pivot: Pt, from: Pt, to: Pt, steps: bool) -> (f32, f32) {

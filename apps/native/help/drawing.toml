@@ -438,6 +438,7 @@ about = [
   "The bar starts with the other shapes your stroke could be, such as Quad, Rectangle or Ellipse for a box, or Line for an arc. Each one is fitted again to the stroke as you drew it.",
   "The Edit shape bar at the top of the canvas then changes it. Each shape has a partner, and you can switch both ways as often as you like: Ellipse and Circle, Rectangle and Square, Triangle and Even triangle, Pentagon and Even pentagon (to Octagon), Star and Even star, Line and Line at 15°. Going back gives the shape as you drew it, wherever you've moved it since; a shape drawn even from the start is stretched so you can see the change.",
   "Box, Pyramid, Cylinder and Prism make the shape 3D: what shows of the rest is drawn as a second stroke beside it, hidden edges left out. Drag the extra handle on the back to set how deep it goes and which way. Flat takes the 3D away again.",
+  "Edit, at the end of the bar, moves the whole shape: while it's on, drag anywhere to move it, or drag its outline to turn it and make it bigger or smaller (Shift: in 15° steps). Tap Edit again, or press Escape, to draw again.",
   "Drag the shape's handles to change it. An ellipse has one at each end of its axes: drag one and the opposite end stays put. An arc has three: its ends turn and size it, its middle bends it. A curve has an anchor at each bend and two controls beside it: drag a control and the one across from it follows, tap the anchor to break them apart, tap again for a sharp corner, and again for smooth. A rectangle or polygon also has a handle in the middle of each side: drag it to move that side. A square or even shape stays even as you drag. While you're still changing it, each change is one undo step; once you draw on, undo takes the shape and all its changes back at once, and undo again gives you the stroke as you drew it.",
 ]
 how = [
@@ -445,7 +446,7 @@ how = [
   "Pick another shape at the start of the Edit shape bar (Quad, Rectangle, Ellipse, Line, Arc…) if it snapped to the wrong one.",
   "Pick the partner on the Edit shape bar (Square, Circle, Even triangle…), and the first one to go back.",
   "Pick Box (or Pyramid, Cylinder, Prism) for 3D, and drag its back handle to set the depth.",
-  "Drag the handles to change the shape. Draw on, or press elsewhere, when it's done.",
+  "Drag the handles to change the shape, or tap Edit and drag it to move or turn it. Draw on, or press elsewhere, when it's done.",
 ]
 uses = [
   "Clean boxes, buildings and props for backgrounds without a ruler.",

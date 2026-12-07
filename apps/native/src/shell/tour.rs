@@ -1207,6 +1207,13 @@ fn practice_drawing() -> Vec<Step> {
             "Keep the pen on the canvas at the end of the stroke; the Edit shape bar shows at the top.",
         ),
         task(
+            "Move a snapped shape",
+            "Snap a circle, tap Edit on the bar, then drag it somewhere else and turn it by its outline.",
+            Wait::Did(&["act:Shape: edit"]),
+            "drawing.quickshape",
+            "Edit is the last button on the Edit shape bar; Escape goes back to drawing.",
+        ),
+        task(
             "Snap it afterwards",
             "Draw a rough circle and lift without holding still, then press Shift+Q: it snaps all the same.",
             Wait::Did(&["act:Snap the last stroke to a shape"]),

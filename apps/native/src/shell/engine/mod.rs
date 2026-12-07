@@ -191,9 +191,17 @@ struct ShapeHold {
 }
 
 /// The Edit shape bar's choices (`Shape: <word>`).
-const SHAPE_BAR: [&str; 7] = [
-    "line", "straight", "curved", "free", "perfect", "solid", "flat",
+const SHAPE_BAR: [&str; 8] = [
+    "line", "straight", "curved", "free", "perfect", "solid", "flat", "edit",
 ];
+
+/// A drag of the shape in its Edit: on the outline it turns and sizes it about its pivot,
+/// anywhere else it moves it; the shape as it was and where the drag began.
+#[derive(Debug, Clone)]
+enum ShapeGrab {
+    Turn(quickshape::EditShape, (f32, f32)),
+    Move(quickshape::EditShape, (f32, f32)),
+}
 
 /// Edit Shape: the last snapped stroke (an editable one: its layer and id) and its shape;
 /// which handle is being dragged.
@@ -219,6 +227,10 @@ struct ShapeEdit {
     /// gives the stroke as drawn)
     step: Option<usize>,
     steps: u32,
+    /// the bar's Edit is on: drags move and turn the shape instead of drawing; and the drag
+    /// under way
+    moving: bool,
+    grab: Option<ShapeGrab>,
     /// the stroke as drawn (fitted), which the bar's other kinds are fitted to again, and
     /// those kinds
     stroke: Vec<(f32, f32)>,
@@ -1452,11 +1464,46 @@ impl Engine {
                         ed.tapped = Some(i);
                         true
                     }
+                    // Edit on: the outline turns and sizes it, anywhere else moves it
+                    None if ed.moving => {
+                        let turn = quickshape::turns_from_outline(&ed.shape)
+                            && quickshape::on_outline(&ed.shape, at, r);
+                        ed.grab = Some(if turn {
+                            ShapeGrab::Turn(ed.shape.clone(), at)
+                        } else {
+                            ShapeGrab::Move(ed.shape.clone(), at)
+                        });
+                        true
+                    }
                     None => {
                         self.put_shape_down();
                         false
                     }
                 }
+            }
+            Phase::Move if ed.grab.is_some() => {
+                let next = match ed.grab.as_ref().unwrap() {
+                    ShapeGrab::Turn(base, from) => {
+                        let pv = quickshape::pivot(base);
+                        let (k, rot) = quickshape::follow(pv, *from, at, s.tooling.shift);
+                        quickshape::transform(base, pv, k, rot)
+                    }
+                    ShapeGrab::Move(base, from) => {
+                        quickshape::translated(base, at.0 - from.0, at.1 - from.1)
+                    }
+                };
+                ed.shape = next.clone();
+                let (layer, id) = (ed.layer, ed.id.clone());
+                let back = back_of(ed);
+                tools::lines_tool::reshape_live(self, layer, &id, &next, back);
+                true
+            }
+            Phase::Up if ed.grab.is_some() => {
+                ed.grab = None;
+                let before = self.undo_depth();
+                tools::lines_tool::reshape_end(self);
+                self.join_shape_step(before);
+                true
             }
             Phase::Move => {
                 let Some(i) = ed.dragging else { return false };
@@ -1609,6 +1656,7 @@ impl Engine {
         s.tooling.shape_solid = self.shape_edit.as_ref().is_some_and(|e| e.solid.is_some());
         s.tooling.shape_now = self.shape_edit.as_ref().map(|e| e.shape.clone());
         s.tooling.shape_kept = self.shape_edit.as_ref().and_then(|e| e.kept.clone());
+        s.tooling.shape_moving = self.shape_edit.as_ref().is_some_and(|e| e.moving);
         s.tooling.shape_alts = self
             .shape_edit
             .as_ref()
@@ -1633,6 +1681,11 @@ impl Engine {
             "straight" if open => s.settings.shape_curve = false,
             "curved" if open => s.settings.shape_curve = true,
             _ => {}
+        }
+        if what == "edit" {
+            ed.moving = !ed.moving;
+            ed.grab = None;
+            return true;
         }
         let next = match what {
             // another kind it could be: fitted again to the stroke as drawn
@@ -2369,6 +2422,8 @@ impl Engine {
                 tapped: None,
                 step: None,
                 steps: 0,
+                moving: false,
+                grab: None,
                 stroke: std::mem::take(&mut self.shape.fitted),
                 alts: std::mem::take(&mut self.shape.alts),
             }),
@@ -2513,6 +2568,8 @@ impl Engine {
             tapped: None,
             step: Some(depth),
             steps: 0,
+            moving: false,
+            grab: None,
             stroke: pts,
             alts: found.iter().map(|c| c.kind).collect(),
         });

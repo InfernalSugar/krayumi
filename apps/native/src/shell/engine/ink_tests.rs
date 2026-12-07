@@ -1329,3 +1329,78 @@ fn jitter_neither_cancels_a_hold_nor_a_dab_snaps() {
     let st = lines_tool::strokes_of(&mut e, l);
     assert!(st.iter().all(|x| x.shape.is_none()), "a dab stays a dab");
 }
+
+/// S18-T06 (the owner's choice): the bar's Edit makes drags move and turn the snapped shape
+/// instead of drawing: anywhere off the outline moves it, on the outline turns and sizes it
+/// about its middle; Edit again (or Escape) and a press draws as before.
+#[test]
+fn the_bars_edit_moves_and_turns_the_shape() {
+    use crate::shell::engine::quickshape::{self, EditShape};
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    let corners = [
+        (100.0, 60.0),
+        (300.0, 60.0),
+        (300.0, 180.0),
+        (100.0, 180.0),
+        (100.0, 62.0),
+    ];
+    at(&mut e, &mut s, Phase::Down, corners[0], 0);
+    let mut ms = 0;
+    for w in corners.windows(2) {
+        for p in run(w[0], w[1]).into_iter().skip(1) {
+            ms += 8;
+            at(&mut e, &mut s, Phase::Move, p, ms);
+        }
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    at(&mut e, &mut s, Phase::Up, (100.0, 62.0), ms + 8);
+    e.tick(&mut s, Instant::now());
+    e.apply(&mut s, &crate::state::Action::Other("Shape: edit".into()));
+    assert!(s.tooling.shape_moving, "Edit on");
+    let corner = |e: &mut Engine| {
+        let st = lines_tool::strokes_of(e, l);
+        let Some(EditShape::Poly { pts, .. }) = &st[0].shape else {
+            panic!()
+        };
+        (pts.clone(), st.len())
+    };
+    let (was, _) = corner(&mut e);
+    // a drag inside (off the outline): it moves
+    at(&mut e, &mut s, Phase::Down, (200.0, 120.0), 3000);
+    at(&mut e, &mut s, Phase::Move, (240.0, 150.0), 3010);
+    at(&mut e, &mut s, Phase::Up, (240.0, 150.0), 3020);
+    let (now, n) = corner(&mut e);
+    assert_eq!(n, 1, "moved, nothing drawn");
+    for (a, b) in was.iter().zip(&now) {
+        assert!((b[0] - a[0] - 40.0).abs() < 0.5 && (b[1] - a[1] - 30.0).abs() < 0.5);
+    }
+    // a drag on its top side, a quarter along (no handle there): it turns about its middle
+    let (a, b) = (now[0], now[1]);
+    let on = (
+        (a[0] * 0.75 + b[0] * 0.25) as f32,
+        (a[1] * 0.75 + b[1] * 0.25) as f32,
+    );
+    let mid = quickshape::pivot(&lines_tool::strokes_of(&mut e, l)[0].shape.clone().unwrap());
+    let turned = {
+        let (dx, dy) = (on.0 - mid.0, on.1 - mid.1);
+        let (c, sn) = (30f32.to_radians().cos(), 30f32.to_radians().sin());
+        (mid.0 + dx * c - dy * sn, mid.1 + dx * sn + dy * c)
+    };
+    at(&mut e, &mut s, Phase::Down, on, 4000);
+    at(&mut e, &mut s, Phase::Move, turned, 4010);
+    at(&mut e, &mut s, Phase::Up, turned, 4020);
+    let (t, _) = corner(&mut e);
+    let side = ((t[1][1] - t[0][1]) as f32)
+        .atan2((t[1][0] - t[0][0]) as f32)
+        .to_degrees();
+    assert!((side - 30.0).abs() < 1.0, "turned 30°: {side}");
+    // Edit off: a press draws again
+    e.apply(&mut s, &crate::state::Action::Other("Shape: edit".into()));
+    assert!(!s.tooling.shape_moving);
+    stroke(&mut e, &mut s, &run((40.0, 300.0), (200.0, 300.0)));
+    assert_eq!(lines_tool::strokes_of(&mut e, l).len(), 2, "a new stroke");
+}
