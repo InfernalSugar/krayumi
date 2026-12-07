@@ -922,3 +922,22 @@ size 8
 stroke 900 40,170 120,100 200,170 300,100
 wait 1400
 end
+
+demo gestures
+tool Brush
+colour #16161A
+size 8
+say A pen button can be the eraser while you hold it
+stroke 900 40,110 140,50 240,150 330,80
+wait 300
+tool Eraser
+size 16
+stroke 600 180,20 185,200
+wait 300
+say Let go: back to the brush
+tool Brush
+colour #E8492F
+size 10
+stroke 700 40,190 320,180
+wait 1400
+end

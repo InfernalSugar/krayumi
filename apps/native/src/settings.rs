@@ -320,6 +320,16 @@ pub struct Settings {
     pub fingers: String,
     /// a two-finger tap undoes, a three-finger tap redoes (`tapGestures`)
     pub tap_gestures: bool,
+    /// finger gestures (S18-T27), by `touch::Gesture::key`: on or off, and their action
+    /// (`shell::gestures`: one of its own or a shortcut id)
+    pub gesture_on: std::collections::BTreeMap<String, bool>,
+    pub gesture_do: std::collections::BTreeMap<String, String>,
+    /// how long a finger is held still for its gesture, ms
+    pub hold_ms: u32,
+    /// two fingers held still keep undoing
+    pub held_undo: bool,
+    /// the pen's side buttons' actions (first, second)
+    pub pen_buttons: Vec<String>,
     /// the keyboard shortcuts, by action (the current app's `keys`: `shell/shortcuts.rs`)
     pub keys: std::collections::BTreeMap<String, String>,
     pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
@@ -508,6 +518,11 @@ impl Default for Settings {
             layout: Layout::default(),
             fingers: "auto".into(),
             tap_gestures: true,
+            gesture_on: Default::default(),
+            gesture_do: Default::default(),
+            hold_ms: 500,
+            held_undo: true,
+            pen_buttons: vec!["ring".into(), "ring".into()],
             keys: crate::shell::shortcuts::defaults(),
             brush_sizes: Default::default(),
             brush_tapers: Default::default(),

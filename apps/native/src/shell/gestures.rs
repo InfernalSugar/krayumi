@@ -1,0 +1,150 @@
+//! What gestures and the pen's buttons do (S18-T27): each finger gesture (`touch::Gesture`)
+//! and each of the pen's two side buttons is given an action, in Settings › Pen and canvas
+//! › Gestures and pen buttons. An action is one of the app's own (the quick ring, the
+//! eyedropper at that place, the eraser while the button's held, clearing the layer) or any
+//! keyboard-shortcut action, by the ids `shortcuts` and `devices::map` use.
+
+use crate::settings::Settings;
+use crate::shell::touch::{Gesture, GestureSet};
+
+/// The app's own actions: (id, name). The rest are shortcut ids.
+pub const SPECIALS: [(&str, &str); 5] = [
+    (NONE, "Nothing"),
+    (RING, "Open the quick ring"),
+    (EYEDROPPER, "Eyedropper (pick the colour there)"),
+    (ERASER, "Eraser while held"),
+    (CLEAR_LAYER, "Clear the layer"),
+];
+pub const NONE: &str = "none";
+pub const RING: &str = "ring";
+pub const EYEDROPPER: &str = "eyedropper";
+pub const ERASER: &str = "eraser-held";
+pub const CLEAR_LAYER: &str = "clear-layer";
+
+/// What a gesture or a pen button does, as the shell carries it out.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Run {
+    Nothing,
+    /// the quick ring opens there
+    Ring,
+    /// the colour there picked
+    Pick,
+    /// the eraser while it's held (the tool before, back after)
+    EraserHeld,
+    /// the layer cleared
+    ClearLayer,
+    /// a shortcut action, pressed as its key
+    Key(&'static str),
+}
+
+/// What action `id` runs.
+pub fn run(id: &str) -> Run {
+    match id {
+        RING => Run::Ring,
+        EYEDROPPER => Run::Pick,
+        ERASER => Run::EraserHeld,
+        CLEAR_LAYER => Run::ClearLayer,
+        other => crate::shell::shortcuts::action(other).map_or(Run::Nothing, |a| Run::Key(a.id)),
+    }
+}
+
+/// An action's name, as Settings shows it.
+pub fn label(id: &str) -> String {
+    SPECIALS
+        .iter()
+        .find(|(k, _)| *k == id)
+        .map(|(_, n)| n.to_string())
+        .or_else(|| crate::shell::shortcuts::action(id).map(|a| a.label.to_string()))
+        .unwrap_or_else(|| "Nothing".into())
+}
+
+/// Every action that can be given, for `pen` (the eraser while held is the pen's only), in
+/// the order Settings lists them.
+pub fn choices(pen: bool) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = SPECIALS
+        .iter()
+        .filter(|(k, _)| pen || *k != ERASER)
+        .map(|(k, n)| (k.to_string(), n.to_string()))
+        .collect();
+    v.extend(
+        crate::shell::shortcuts::ACTIONS
+            .iter()
+            .filter(|a| !["undo", "flip", "flip-keys"].contains(&a.id))
+            .map(|a| (a.id.to_string(), a.label.to_string())),
+    );
+    v
+}
+
+/// The usual action of each gesture, and whether it starts on.
+pub fn usual(g: Gesture) -> (&'static str, bool) {
+    match g {
+        Gesture::Hold => (EYEDROPPER, true),
+        Gesture::FourTap => ("full-screen", true),
+        Gesture::Scrub => (CLEAR_LAYER, false),
+        Gesture::QuickPinch => ("fit", true),
+    }
+}
+
+/// Gesture `g`'s action, if it's on.
+pub fn action_of(st: &Settings, g: Gesture) -> Option<String> {
+    let (act, on) = usual(g);
+    let on = st.gesture_on.get(g.key()).copied().unwrap_or(on);
+    on.then(|| {
+        st.gesture_do
+            .get(g.key())
+            .cloned()
+            .unwrap_or_else(|| act.to_string())
+    })
+}
+
+/// Pen button `k`'s action (0: the first, 1: the second).
+pub fn pen_action(st: &Settings, k: usize) -> String {
+    st.pen_buttons
+        .get(k)
+        .cloned()
+        .filter(|a| !a.is_empty())
+        .unwrap_or_else(|| RING.into())
+}
+
+/// The gestures that are on, for the touches.
+pub fn set_of(st: &Settings) -> GestureSet {
+    let on = |g| action_of(st, g).is_some_and(|a| a != NONE);
+    GestureSet {
+        hold: on(Gesture::Hold),
+        hold_ms: st.hold_ms.clamp(200, 2000),
+        four_tap: on(Gesture::FourTap),
+        scrub: on(Gesture::Scrub),
+        quick_pinch: on(Gesture::QuickPinch),
+        held_undo: st.held_undo,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_usual_gestures_and_buttons_and_any_shortcut() {
+        let mut st = Settings::default();
+        assert_eq!(action_of(&st, Gesture::Hold).as_deref(), Some(EYEDROPPER));
+        assert_eq!(action_of(&st, Gesture::Scrub), None, "scrub starts off");
+        assert_eq!(pen_action(&st, 0), RING);
+        let g = set_of(&st);
+        assert!(g.hold && g.four_tap && g.quick_pinch && g.held_undo && !g.scrub);
+        st.gesture_on.insert("scrub".into(), true);
+        st.gesture_do.insert("four-tap".into(), "onion".into());
+        assert_eq!(action_of(&st, Gesture::Scrub).as_deref(), Some(CLEAR_LAYER));
+        assert_eq!(
+            run(&action_of(&st, Gesture::FourTap).unwrap()),
+            Run::Key("onion")
+        );
+        assert_eq!(run("eraser-held"), Run::EraserHeld);
+        assert_eq!(run("nonsense"), Run::Nothing);
+        assert!(choices(true).iter().any(|c| c.0 == ERASER));
+        assert!(
+            !choices(false).iter().any(|c| c.0 == ERASER),
+            "fingers: no eraser held"
+        );
+        assert_eq!(label("fit"), "Fit the canvas");
+    }
+}

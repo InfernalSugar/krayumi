@@ -39,6 +39,7 @@ pub mod gallery_files;
 pub mod game_ui;
 pub mod gamut;
 pub mod gamut_ui;
+pub mod gestures;
 pub mod guide;
 pub mod header;
 pub mod help;
@@ -726,6 +727,19 @@ pub fn render_png(
     });
     // (the gallery's folder read: a screenshot shows it)
     gallery::wait(s);
+    // (a screenshot further down a scrolling window: `KRAYUMI_SHOT_SCROLL`, px)
+    if let Some(dy) = std::env::var("KRAYUMI_SHOT_SCROLL")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        ui.pointer_moved(w as f32 / 2.0, h as f32 / 2.0);
+        ui.scrolled(dy);
+        for _ in 0..30 {
+            ui.pass(&mut r, w, h, |f| {
+                (mark, canvas_rect) = build(f, s, w, h);
+            });
+        }
+    }
     // settled: what every piece shows after the first pass's changes (and the brushes'
     // pictures, drawn off the thread, once they're in)
     let t0 = std::time::Instant::now();
@@ -1699,6 +1713,8 @@ fn run_window_once(
     // the pen's side buttons as last read (a press while hovering opens the quick ring; let
     // go away from its middle, it picks what's there)
     let mut pen_buttons = 0u32;
+    // a pen button given "eraser while held": the tool before, back when it's let go
+    let mut held_tool: Option<crate::state::Tool> = None;
     // the pen turned over, its eraser end near: the tool it had, back when it's turned again
     let mut flipped_from: Option<crate::state::Tool> = None;
     let mut ring_by_button: Option<(f32, f32)> = None;
@@ -1815,6 +1831,12 @@ fn run_window_once(
                 .map(|(since, last)| (since + CTRL_Z_HOLD_DELAY).max(last + UNDO_HOLD_EVERY));
             let size_next = size_hold
                 .map(|(_, since, last)| (since + UNDO_HOLD_DELAY).max(last + UNDO_HOLD_EVERY));
+            // (a finger held still, two fingers undoing: when that's due)
+            let touch_next = touches.next_at().map(|due| {
+                let now_ms = (krayumi_window::clock::now_ns() / 1_000_000) as u32;
+                std::time::Instant::now()
+                    + std::time::Duration::from_millis(due.wrapping_sub(now_ms).min(5_000) as u64)
+            });
             let next = [
                 ui.next_pass_at(),
                 deadline,
@@ -1822,6 +1844,7 @@ fn run_window_once(
                 updates,
                 undo_next,
                 size_next,
+                touch_next,
                 // (a controller's stick held over: its next press)
                 mapper.next_at(),
             ]
@@ -1846,6 +1869,9 @@ fn run_window_once(
             () => {
                 // (a touch screen's fingers: one is the pointer, two the view, taps undo)
                 let mut items: Vec<Result<InputEvent, touch::Out>> = Vec::new();
+                // (the gestures that are on; a held finger counts on the canvas only)
+                touches.gestures = gestures::set_of(&s.settings);
+                touches.canvas = Some((cr.x, cr.y, cr.w, cr.h));
                 for ev in win.take_input() {
                     match to_shell(ev, s.settings.ui_scale as f64) {
                         InputEvent::Touch(t) => {
@@ -1864,6 +1890,13 @@ fn run_window_once(
                             items.push(Ok(ev));
                         }
                     }
+                }
+                // what the fingers held still have come to (a hold, two fingers undoing)
+                for o in touches.tick((krayumi_window::clock::now_ns() / 1_000_000) as u32) {
+                    items.push(match o {
+                        touch::Out::Pointer(p) => Ok(InputEvent::Pointer(p)),
+                        other => Err(other),
+                    });
                 }
                 // the start-up logo: a click, a key or the pen skips it, and goes no further
                 if s.splash.on {
@@ -2016,6 +2049,28 @@ fn run_window_once(
                                 }
                                 touch::Out::Undo => s.actions.push(Action::Undo),
                                 touch::Out::Redo => s.actions.push(Action::Redo),
+                                touch::Out::Gesture(g, at) => {
+                                    if let Some(act) = gestures::action_of(&s.settings, g) {
+                                        tour::did(&mut s, format!("gesture:{}", g.key()));
+                                        match gestures::run(&act) {
+                                            gestures::Run::Ring => {
+                                                ui.pointer_moved(at.0, at.1);
+                                                ui.pointer_context();
+                                            }
+                                            gestures::Run::Pick => {
+                                                if let Some(e) = &mut eng {
+                                                    let d = s.view.to_doc(cr, at.0, at.1);
+                                                    engine::tools::pick_at(e, &mut s, d);
+                                                }
+                                            }
+                                            gestures::Run::ClearLayer => {
+                                                s.actions.push(Action::Other("Clear".into()))
+                                            }
+                                            gestures::Run::Key(k) => s.key_taps.push(k),
+                                            gestures::Run::EraserHeld | gestures::Run::Nothing => {}
+                                        }
+                                    }
+                                }
                                 touch::Out::Pointer(_) => {}
                             }
                             continue;
@@ -2328,14 +2383,60 @@ fn run_window_once(
                             let newly = p.buttons & !pen_buttons;
                             let let_go = pen_buttons & !p.buttons;
                             pen_buttons = p.buttons;
+                            // each button's action (Settings): the ring's buttons open it
+                            // while hovering; the eraser and eyedropper are held; any other
+                            // runs once when pressed
+                            let runs = [
+                                gestures::run(&gestures::pen_action(&s.settings, 0)),
+                                gestures::run(&gestures::pen_action(&s.settings, 1)),
+                            ];
+                            let mask_of = |want: &dyn Fn(&gestures::Run) -> bool| {
+                                (0..2).filter(|k| want(&runs[*k])).fold(0u32, |m, k| m | (1 << k))
+                            };
+                            let ring_bits = mask_of(&|r| matches!(r, gestures::Run::Ring));
+                            let held_bits =
+                                mask_of(&|r| matches!(r, gestures::Run::EraserHeld | gestures::Run::Pick));
+                            // held: the eraser or the eyedropper while it's down
+                            if newly & held_bits != 0 && held_tool.is_none() {
+                                let k = (newly & held_bits).trailing_zeros() as usize;
+                                held_tool = Some(s.tool);
+                                s.tool = if runs[k] == gestures::Run::EraserHeld {
+                                    crate::state::Tool::Eraser
+                                } else {
+                                    crate::state::Tool::Eyedropper
+                                };
+                                let what = format!("pen:{}", gestures::pen_action(&s.settings, k));
+                                tour::did(&mut s, what);
+                                dirty = true;
+                            }
+                            if let_go & held_bits != 0
+                                && p.buttons & held_bits == 0
+                                && let Some(t) = held_tool.take()
+                            {
+                                s.tool = t;
+                                dirty = true;
+                            }
                             if matches!(p.phase, PenPhase::Hover | PenPhase::Enter) {
                                 let (fx, fy) = (x as f32, y as f32);
-                                if newly & 3 != 0 && cr.contains(fx, fy) && !ui.overlay_open() {
+                                // any other action: once, when pressed
+                                for k in 0..2 {
+                                    if newly & (1 << k) != 0
+                                        && let gestures::Run::Key(id) = runs[k]
+                                    {
+                                        s.key_taps.push(id);
+                                        tour::did(&mut s, format!("pen:{id}"));
+                                    } else if newly & (1 << k) != 0
+                                        && runs[k] == gestures::Run::ClearLayer
+                                    {
+                                        s.actions.push(Action::Other("Clear".into()));
+                                    }
+                                }
+                                if newly & ring_bits != 0 && cr.contains(fx, fy) && !ui.overlay_open() {
                                     ui.pointer_moved(fx, fy);
                                     ui.pointer_context();
                                     ring_by_button = Some((fx, fy));
                                     dirty = true;
-                                } else if let_go & 3 != 0
+                                } else if let_go & ring_bits != 0
                                     && let Some(o) = ring_by_button.take()
                                     && (fx - o.0).hypot(fy - o.1) > 40.0
                                 {
@@ -2346,7 +2447,8 @@ fn run_window_once(
                             if p.phase == PenPhase::Leave {
                                 ring_by_button = None;
                             }
-                            let down = p.phase == PenPhase::Down && p.buttons == 0;
+                            // (a button held for the eraser or eyedropper still draws)
+                            let down = p.phase == PenPhase::Down && p.buttons & !held_bits == 0;
                             let up = matches!(p.phase, PenPhase::Up | PenPhase::Leave);
                             if (down || up)
                                 && drag == Drag::None
