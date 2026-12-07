@@ -433,6 +433,9 @@ pub struct Settings {
     /// palettes the Colour panel shows at once (1–10): the one picked, then those picked
     /// before it (the oldest goes when another is picked)
     pub palettes_shown: u32,
+    /// palettes every project has (Colour tab › App palettes): name, then each colour's
+    /// name and `#rrggbb`
+    pub app_palettes: Vec<(String, Vec<(String, String)>)>,
     /// the side panel's tabs in the order they were dragged to, by workspace ("Draw":
     /// ["Layer", "Brushes", …]); a workspace not here has its usual order
     pub panel_tabs: std::collections::BTreeMap<String, Vec<String>>,
@@ -560,6 +563,7 @@ impl Default for Settings {
             ring_colours: 5,
             gallery_sort: "date".into(),
             gallery_order: Default::default(),
+            app_palettes: Vec::new(),
         }
     }
 }

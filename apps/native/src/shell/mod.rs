@@ -58,6 +58,7 @@ pub mod motion_ui;
 pub mod navigator_ui;
 pub mod notes_ui;
 pub mod paint3d_ui;
+pub mod palette_files;
 pub mod palettes;
 pub mod panel;
 pub mod path_preview;

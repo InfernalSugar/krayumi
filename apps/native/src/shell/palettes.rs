@@ -112,6 +112,41 @@ pub fn apply(s: &mut State, name: &str) -> bool {
                 return true;
             }
         }
+        // the palette shown, kept with the app's (every project has it)
+        "to-app" => {
+            let (n, c) = s.palettes[i].clone();
+            if !add_app(
+                s,
+                &n,
+                c.iter().map(|(cn, col)| (cn.clone(), rgb8(*col))).collect(),
+            ) {
+                return true;
+            }
+        }
+        // an app palette copied into this project ("app-use k")
+        "app-use" => {
+            let Some((n, cols)) = s.settings.app_palettes.get(j).cloned() else {
+                return true;
+            };
+            if s.palettes.len() >= MAX_PALETTES {
+                return true;
+            }
+            let cs = cols
+                .iter()
+                .filter_map(|(cn, h)| {
+                    crate::settings::parse_hex(h)
+                        .map(|c| (clean(cn, "Colour"), [c[0], c[1], c[2], 1.0]))
+                })
+                .collect();
+            s.palettes.push((clean(&n, "Palette"), cs));
+            s.palette_at = s.palettes.len() - 1;
+        }
+        "app-remove" => {
+            if j < s.settings.app_palettes.len() {
+                s.settings.app_palettes.remove(j);
+            }
+            return true;
+        }
         // another palette picked straight away (the Colour panel's earlier ones)
         "pick" => {
             if j < s.palettes.len() {
@@ -194,6 +229,92 @@ fn add_pack(s: &mut State, arg: &str) -> bool {
     s.palettes.push((clean(&pal.name, "Palette"), cs));
     s.palette_at = s.palettes.len() - 1;
     true
+}
+
+/// What keeping and importing are called (practice checks them).
+pub const KEPT: &str = "Palette saved to the app";
+pub const IMPORTED: &str = "Palette imported";
+
+/// How many palettes the app keeps for every project.
+pub const MAX_APP_PALETTES: usize = 32;
+
+fn rgb8(c: [f32; 4]) -> [u8; 3] {
+    let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    [b(c[0]), b(c[1]), b(c[2])]
+}
+
+/// A palette kept with the app (every project shows it); one of the same name is replaced.
+/// False when there are too many.
+pub fn add_app(s: &mut State, name: &str, colours: Vec<(String, [u8; 3])>) -> bool {
+    let name = clean(name, "Palette");
+    let cols: Vec<(String, String)> = colours
+        .into_iter()
+        .take(MAX_COLOURS)
+        .map(|(n, c)| {
+            (
+                clean(&n, "Colour"),
+                format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]),
+            )
+        })
+        .collect();
+    let app = &mut s.settings.app_palettes;
+    if let Some(p) = app.iter_mut().find(|p| p.0 == name) {
+        p.1 = cols;
+        return true;
+    }
+    if app.len() >= MAX_APP_PALETTES {
+        return false;
+    }
+    app.push((name, cols));
+    true
+}
+
+/// The palette shown, as a file palette (for export).
+pub fn shown_as_file(s: &State) -> crate::shell::palette_files::FilePalette {
+    crate::shell::palette_files::FilePalette {
+        name: s.palette_name.clone(),
+        colours: s
+            .palette
+            .iter()
+            .map(|(n, c)| (n.clone(), rgb8(*c)))
+            .collect(),
+    }
+}
+
+/// Palette files read into the app palettes: what to say.
+pub fn import_files(s: &mut State, paths: &[std::path::PathBuf]) -> String {
+    let mut names = Vec::new();
+    let mut why = String::new();
+    for p in paths {
+        match crate::shell::palette_files::read(p) {
+            Ok(list) => {
+                for fp in list {
+                    if add_app(s, &fp.name, fp.colours) {
+                        names.push(clean(&fp.name, "Palette"));
+                    } else {
+                        why = format!("there are already {MAX_APP_PALETTES} app palettes");
+                    }
+                }
+            }
+            Err(e) => {
+                why = format!(
+                    "{}: {e}",
+                    p.file_name().unwrap_or_default().to_string_lossy()
+                )
+            }
+        }
+    }
+    match (names.len(), why.is_empty()) {
+        (0, _) => format!("Couldn’t import the palette: {why}"),
+        (1, true) => format!(
+            "Imported “{}” into your app palettes: every project has it.",
+            names[0]
+        ),
+        (n, true) => {
+            format!("Imported {n} palettes into your app palettes: every project has them.")
+        }
+        (n, false) => format!("Imported {n} palettes; one couldn’t be: {why}"),
+    }
 }
 
 /// A new palette of these colours (from a model sheet).
@@ -506,5 +627,53 @@ mod tests {
         let c = flat_colours(&px, w, h, 12, 0.004);
         assert_eq!(c.len(), 2, "{c:?}");
         assert!(c.contains(&[200, 40, 40]) && c.contains(&[40, 60, 200]));
+    }
+}
+
+#[cfg(test)]
+mod app_tests {
+    use super::*;
+
+    /// Palette files go into the app palettes (one of the same name replaced); the shown
+    /// palette can be kept there, an app palette copied into the project, and taken out.
+    #[test]
+    fn app_palettes_from_files_and_from_the_project() {
+        let d = std::env::temp_dir().join(format!("krayumi-app-palettes-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let gpl = d.join("Sunset.gpl");
+        std::fs::write(
+            &gpl,
+            "GIMP Palette\nName: Sunset\n255 100 0 Orange\n40 0 90 Night\n",
+        )
+        .unwrap();
+        let bad = d.join("notes.gpl");
+        std::fs::write(&bad, "hello").unwrap();
+        let mut s = State::demo();
+        s.settings.app_palettes.clear();
+        let said = import_files(&mut s, std::slice::from_ref(&gpl));
+        assert!(said.contains("“Sunset”"), "{said}");
+        assert_eq!(s.settings.app_palettes.len(), 1);
+        assert_eq!(
+            s.settings.app_palettes[0].1[0],
+            ("Orange".to_string(), "#ff6400".to_string())
+        );
+        // again: replaced, not doubled
+        import_files(&mut s, std::slice::from_ref(&gpl));
+        assert_eq!(s.settings.app_palettes.len(), 1);
+        assert!(import_files(&mut s, &[bad]).starts_with("Couldn’t import"));
+        // the shown palette kept for every project
+        let shown = s.palette_name.clone();
+        assert!(apply(&mut s, "Palette: to-app"));
+        assert_eq!(s.settings.app_palettes.len(), 2);
+        assert_eq!(s.settings.app_palettes[1].0, shown);
+        // Sunset copied into the project
+        let n = s.palettes.len();
+        assert!(apply(&mut s, "Palette: app-use 0"));
+        assert_eq!(s.palettes.len(), n + 1);
+        assert_eq!(s.palette_name, "Sunset");
+        assert_eq!(s.palette[1].0, "Night");
+        assert!(apply(&mut s, "Palette: app-remove 0"));
+        assert_eq!(s.settings.app_palettes.len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

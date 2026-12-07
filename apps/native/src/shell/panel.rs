@@ -607,6 +607,11 @@ fn dark_button(f: &mut Frame, name: &str, r: Rect, text: &str) -> bool {
     res.clicked
 }
 
+/// The palette menu's file items, and keeping a palette for every project.
+pub const PAL_IMPORT: &str = "Import a palette file…";
+pub const PAL_EXPORT: &str = "Export this palette…";
+pub const PAL_TO_APP: &str = "Keep in app palettes";
+
 // ---- Colour ----
 
 /// The colour field (saturation across, value up) and the palette as round swatches.
@@ -690,14 +695,34 @@ fn colour_rest(f: &mut Frame, body: Rect, y: f32, s: &mut State) {
     let counts: Vec<usize> = others.iter().map(|&i| s.palettes[i].1.len()).collect();
     let (small_d, small_gap, head_h) = (24.0f32, 6.0f32, 24.0f32);
     let per_row = move |w: f32| (((w + small_gap) / (small_d + small_gap)).floor() as usize).max(1);
+    // and the app's palettes (every project has them)
+    let app: Vec<crate::shell::palettes::NamedPalette> = s
+        .settings
+        .app_palettes
+        .iter()
+        .map(|(n, cols)| {
+            (
+                n.clone(),
+                cols.iter()
+                    .filter_map(|(cn, h)| {
+                        crate::settings::parse_hex(h).map(|c| (cn.clone(), [c[0], c[1], c[2], 1.0]))
+                    })
+                    .collect(),
+            )
+        })
+        .collect();
+    let app_counts: Vec<usize> = app.iter().map(|p| p.1.len()).collect();
+    let app_title = 28.0f32;
     let others_h = move |w: f32| -> f32 {
-        counts
-            .iter()
-            .map(|&c| {
-                let r = c.div_ceil(per_row(w)).max(1) as f32;
-                GAP + head_h + 4.0 + r * (small_d + small_gap) - small_gap
-            })
-            .sum()
+        let one = |c: usize| {
+            let r = c.div_ceil(per_row(w)).max(1) as f32;
+            GAP + head_h + 4.0 + r * (small_d + small_gap) - small_gap
+        };
+        let mut h: f32 = counts.iter().map(|&c| one(c)).sum();
+        if !app_counts.is_empty() {
+            h += GAP + app_title + app_counts.iter().map(|&c| one(c)).sum::<f32>();
+        }
+        h
     };
     list(
         f,
@@ -744,8 +769,89 @@ fn colour_rest(f: &mut Frame, body: Rect, y: f32, s: &mut State) {
                 let rws = cols.len().div_ceil(k).max(1) as f32;
                 y += rws * (small_d + small_gap) - small_gap;
             }
+            if !app.is_empty() {
+                y += GAP;
+                let l = f.lay_out("App palettes", &Style::display(15.0, t.ink), None);
+                f.put_text(&l, r.x, y + (app_title - l.height) / 2.0);
+                y += app_title;
+            }
+            for (ai, (pname, cols)) in app.iter().enumerate() {
+                y += GAP;
+                app_palette_head(f, Rect::new(r.x, y, r.w, head_h), ai, pname, cols.len(), s);
+                y += head_h + 4.0;
+                let k = per_row(r.w);
+                for (ci, (cname, col)) in cols.iter().enumerate() {
+                    let (cx, cy) = ((ci % k) as f32, (ci / k) as f32);
+                    let sr = Rect::new(
+                        r.x + cx * (small_d + small_gap),
+                        y + cy * (small_d + small_gap),
+                        small_d,
+                        small_d,
+                    );
+                    let wid = id(&format!("panel/app/{ai}/{ci}"));
+                    let res = f.interact(wid, sr);
+                    f.put(
+                        Quad::rect(sr.x, sr.y, sr.w, sr.h, *col)
+                            .radius(small_d / 2.0)
+                            .border(if res.hovered { 2.0 } else { 1.0 }, alpha(t.ink, 0.25)),
+                    );
+                    if res.hovered {
+                        f.tooltip(wid, cname, sr);
+                    }
+                    if res.clicked {
+                        s.colour = *col;
+                        s.colour_name = cname.clone();
+                    }
+                }
+                let rws = cols.len().div_ceil(k).max(1) as f32;
+                y += rws * (small_d + small_gap) - small_gap;
+            }
         },
     );
+}
+
+/// An app palette's heading: its name and how many colours, + copies it into the project
+/// (to change its colours there), × takes it out of the app palettes.
+fn app_palette_head(f: &mut Frame, r: Rect, ai: usize, name: &str, n: usize, s: &mut State) {
+    let t = f.theme();
+    let (_, l) =
+        crate::shell::header::fit_text(f, name, &Style::body(13.0, t.ink).weight(700), r.w - 130.0);
+    f.put_text(&l, r.x, r.y + (r.h - l.height) / 2.0);
+    let c = f.lay_out(
+        &count(n, "colour"),
+        &Style::body(12.0, subtle()).weight(600),
+        None,
+    );
+    f.put_text(&c, r.x + l.width + 8.0, r.y + (r.h - c.height) / 2.0);
+    for (k, (icon, tip, act)) in [
+        (
+            "M12 5v14 M5 12h14",
+            "Copy into this project (to change its colours)",
+            "app-use",
+        ),
+        (
+            "M7 7l10 10M17 7 7 17",
+            "Take it out of the app palettes",
+            "app-remove",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        // (+ first, then ×, at the right)
+        let b = Rect::new(r.right() - 24.0 - (1 - k) as f32 * 28.0, r.y, 24.0, r.h);
+        let wid = id(&format!("panel/app/{ai}/{act}"));
+        let res = f.interact(wid, b);
+        if res.hovered {
+            f.put(Quad::rect(b.x, b.y, b.w, b.h, alpha(t.ink, 0.08)).radius(8.0));
+            f.tooltip(wid, tip, b);
+        }
+        f.icon(icon, b.x + 3.0, b.y + (b.h - 18.0) / 2.0, 18.0, t.ink);
+        if res.clicked {
+            s.actions
+                .push(Action::Other(format!("Palette: {act} {ai}")));
+        }
+    }
 }
 
 /// The palettes the Colour panel shows under the one picked: those picked before it, the
@@ -2833,6 +2939,10 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 ("New palette", ""),
                 ("Rename palette…", ""),
                 ("Palette from a picture…", ""),
+                ("-", ""),
+                (PAL_IMPORT, ""),
+                (PAL_EXPORT, ""),
+                (PAL_TO_APP, ""),
             ]);
             // the content packs' palettes, each named with its pack
             let from = crate::shell::palettes::from_packs();
@@ -3355,6 +3465,12 @@ fn menus(f: &mut Frame, s: &mut State) {
                     continue;
                 }
                 "Palette from a picture…" => crate::shell::engine::files::PALETTE_PICTURE.into(),
+                PAL_IMPORT => crate::shell::engine::files::PALETTE_IMPORT.into(),
+                PAL_EXPORT => crate::shell::engine::files::PALETTE_EXPORT.into(),
+                PAL_TO_APP => {
+                    crate::shell::tour::did(s, format!("act:{}", crate::shell::palettes::KEPT));
+                    "Palette: to-app".into()
+                }
                 "Delete palette" => "Palette: delete".into(),
                 x if x.starts_with("Add “") => {
                     // (a content pack's palette, by its label: unique in the menu)

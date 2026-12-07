@@ -205,6 +205,8 @@ enum Asking {
     ReplayOpen,
     /// a model sheet whose flat colours make a palette
     PalettePicture,
+    PaletteImport,
+    PaletteExport,
     Reference,
     /// a font file for texts
     Font,
@@ -256,6 +258,9 @@ type FlatColours = Result<(String, Vec<[u8; 3]>), String>;
 
 /// The panel's "Palette from a picture…": a model sheet's flat colours as a new palette.
 pub const PALETTE_PICTURE: &str = "Palette: from picture";
+/// The panel's "Import a palette file…" and "Export this palette…".
+pub const PALETTE_IMPORT: &str = "Palette: import a file";
+pub const PALETTE_EXPORT: &str = "Palette: export to a file";
 /// The Reference tab's Add…: a picture to draw from, kept in the project.
 pub const REF_ADD: &str = "Reference: add";
 
@@ -628,6 +633,8 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         Action::File(item) => item,
         Action::Other(n)
             if n == PALETTE_PICTURE
+                || n == PALETTE_IMPORT
+                || n == PALETTE_EXPORT
                 || n == IMPORT_FONT
                 || n == ADD_SOUND
                 || n == REF_ADD
@@ -839,6 +846,42 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                     )],
                 });
                 e.files.dialog = Some((Asking::Reference, a));
+            }
+        }
+        PALETTE_IMPORT | PALETTE_EXPORT => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let import = item == PALETTE_IMPORT;
+                let a = dialog::ask(Ask {
+                    title: if import {
+                        "Import a palette: it goes in your app palettes"
+                    } else {
+                        "Export this palette (.ase for Adobe apps, .gpl for GIMP and Krita)"
+                    }
+                    .into(),
+                    save: !import,
+                    name: (!import).then(|| format!("{}.ase", s.palette_name)),
+                    filters: if import {
+                        vec![(
+                            "Palettes".into(),
+                            ["*.ase", "*.aco", "*.swatches", "*.gpl"]
+                                .map(String::from)
+                                .to_vec(),
+                        )]
+                    } else {
+                        vec![
+                            ("Adobe swatch exchange".into(), vec!["*.ase".into()]),
+                            ("GIMP palette".into(), vec!["*.gpl".into()]),
+                        ]
+                    },
+                });
+                e.files.dialog = Some((
+                    if import {
+                        Asking::PaletteImport
+                    } else {
+                        Asking::PaletteExport
+                    },
+                    a,
+                ));
             }
         }
         PALETTE_PICTURE => {
@@ -1296,6 +1339,17 @@ pub fn dropped(e: &mut Engine, s: &mut State, paths: Vec<PathBuf>) -> bool {
         add_sound_file(e, s, p);
         any = true;
     }
+    // palette files: into the app palettes
+    let palettes: Vec<PathBuf> = paths
+        .iter()
+        .filter(|p| crate::shell::palette_files::is_palette(p))
+        .cloned()
+        .collect();
+    if !palettes.is_empty() {
+        s.project.note = crate::shell::palettes::import_files(s, &palettes);
+        crate::shell::tour::did(s, format!("act:{}", crate::shell::palettes::IMPORTED));
+        any = true;
+    }
     let brushes: Vec<PathBuf> = paths
         .iter()
         .filter(|p| ["myb", "abr", "brush", "brushset"].contains(&ext(p).as_str()))
@@ -1306,6 +1360,22 @@ pub fn dropped(e: &mut Engine, s: &mut State, paths: Vec<PathBuf>) -> bool {
         any = true;
     }
     any
+}
+
+/// The palette shown written to `p`: GIMP's format for a `.gpl` name, else Adobe's
+/// (`.ase` added when the name has neither).
+fn export_palette(s: &State, p: &mut PathBuf) -> Result<(), String> {
+    let fp = crate::shell::palettes::shown_as_file(s);
+    let gpl = p.extension().is_some_and(|x| x.eq_ignore_ascii_case("gpl"));
+    if !gpl && !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ase")) {
+        p.as_mut_os_string().push(".ase");
+    }
+    let bytes = if gpl {
+        crate::shell::palette_files::write_gpl(&fp).into_bytes()
+    } else {
+        crate::shell::palette_files::write_ase(&fp)
+    };
+    std::fs::write(&*p, bytes).map_err(|e| e.to_string())
 }
 
 /// A sound file read and added on the frame shown.
@@ -2600,6 +2670,16 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                     },
                     Err(err) => s.project.note = format!("Couldn’t read {name}: {err}"),
                 }
+            }
+            (Asking::PaletteImport, Some(p)) => {
+                s.project.note = crate::shell::palettes::import_files(s, &[p]);
+                crate::shell::tour::did(s, format!("act:{}", crate::shell::palettes::IMPORTED));
+            }
+            (Asking::PaletteExport, Some(mut p)) => {
+                s.project.note = match export_palette(s, &mut p) {
+                    Ok(()) => format!("Saved {}", p.display()),
+                    Err(err) => format!("Couldn’t save the palette: {err}"),
+                };
             }
             (Asking::PalettePicture, Some(p)) => {
                 e.files.palette_reading = Some(listing::Pending::start(move || {
