@@ -1,8 +1,21 @@
-//! QuickShape (as in Procreate; the current app's `quickshape.ts`): hold still at the end of
-//! a stroke and it becomes the clean shape it was trying to be: a line, polyline, curve,
-//! triangle, rectangle, polygon, star, circle or ellipse. Plain geometry: path simplification and an
-//! ellipse fit. (An open stroke that bends smoothly is a curve through its simplified
-//! points, not a polyline of straight pieces; a loop drawn on past its start is a loop.)
+//! QuickShape (as in Procreate): hold still at the end of a stroke and it becomes the clean
+//! shape it was trying to be: a line, polyline, arc, curve, triangle, quadrilateral,
+//! rectangle, polygon, star or ellipse (the circle and the square are their perfect forms,
+//! picked with Shift or on the bar).
+//!
+//! An open stroke is a line when it's straight, an arc of the ellipse nearest its points when
+//! it bends evenly (or that ellipse, left open where the stroke stopped, when it went half way
+//! round or more), and straight pieces or a smooth curve when it has corners or bends more
+//! than once. A closed one is the ellipse nearest it, unless a polygon through its corners
+//! fits clearly better. A flick as the pen lifts is left off first.
+//!
+//! The fitting (the direct ellipse fit, the arc a stroke swept, closed strokes' corners, the
+//! rectangle along them, the hook at a stroke's end, the open-stroke decision) is ported from
+//! ProCraft (github.com/bearcraft-studios/procraft, `crates/engine/src/quickshape.rs`),
+//! Copyright (c) 2026 ArtCraft Team and the ProCraft contributors, MIT OR Apache-2.0; see
+//! `apps/native/licences/third-party.txt`.
+
+use std::f32::consts::{PI, TAU};
 
 pub type Pt = (f32, f32);
 
@@ -11,9 +24,13 @@ pub type Pt = (f32, f32);
 pub enum Kind {
     Line,
     Polyline,
-    /// an open stroke bending smoothly: a smooth curve through `points`
+    /// an open stroke bending more than once, smoothly: a smooth curve through its bends
     Curve,
+    /// a stretch of an ellipse (less than a whole turn), bending evenly end to end
+    Arc,
     Triangle,
+    /// four corners, not at right angles
+    Quad,
     Rectangle,
     /// five or more straight sides (a pentagon, hexagon…), or a star (points in and out)
     Polygon,
@@ -21,15 +38,148 @@ pub enum Kind {
     Ellipse,
 }
 
-/// The clean shape: its kind and its path (closed shapes end where they start).
+impl Kind {
+    /// Its name on the Edit shape bar.
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Line => "Line",
+            Kind::Polyline => "Corners",
+            Kind::Curve => "Curve",
+            Kind::Arc => "Arc",
+            Kind::Triangle => "Triangle",
+            Kind::Quad => "Quad",
+            Kind::Rectangle => "Rectangle",
+            Kind::Polygon => "Polygon",
+            Kind::Circle => "Circle",
+            Kind::Ellipse => "Ellipse",
+        }
+    }
+    /// The bar's action for it ("Shape: as quad"…).
+    pub fn action(self) -> &'static str {
+        match self {
+            Kind::Line => "Shape: as line",
+            Kind::Polyline => "Shape: as corners",
+            Kind::Curve => "Shape: as curve",
+            Kind::Arc => "Shape: as arc",
+            Kind::Triangle => "Shape: as triangle",
+            Kind::Quad => "Shape: as quad",
+            Kind::Rectangle => "Shape: as rectangle",
+            Kind::Polygon => "Shape: as polygon",
+            Kind::Circle => "Shape: as circle",
+            Kind::Ellipse => "Shape: as ellipse",
+        }
+    }
+    pub fn from_word(w: &str) -> Option<Kind> {
+        [
+            Kind::Line,
+            Kind::Polyline,
+            Kind::Curve,
+            Kind::Arc,
+            Kind::Triangle,
+            Kind::Quad,
+            Kind::Rectangle,
+            Kind::Polygon,
+            Kind::Circle,
+            Kind::Ellipse,
+        ]
+        .into_iter()
+        .find(|k| k.action()[10..] == *w)
+    }
+}
+
+/// What kind an editable shape is.
+pub fn kind_of(s: &EditShape) -> Kind {
+    match s {
+        EditShape::Ellipse { circle: true, .. } if s.is_whole() => Kind::Circle,
+        EditShape::Ellipse { .. } if s.is_whole() => Kind::Ellipse,
+        EditShape::Ellipse { .. } => Kind::Arc,
+        EditShape::Curve { .. } => Kind::Curve,
+        EditShape::Poly {
+            pts,
+            closed,
+            smooth,
+            rect,
+            ..
+        } => match (*closed, pts.len()) {
+            (false, 2) => Kind::Line,
+            (false, _) if *smooth => Kind::Curve,
+            (false, _) => Kind::Polyline,
+            (true, 3) => Kind::Triangle,
+            (true, 4) if *rect => Kind::Rectangle,
+            (true, 4) => Kind::Quad,
+            _ => Kind::Polygon,
+        },
+    }
+}
+
+/// The clean shape: its kind, the path it's drawn along (from where the stroke began; closed
+/// shapes end where they start) and its editable form.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shape {
     pub kind: Kind,
     pub points: Vec<Pt>,
+    pub edit: EditShape,
 }
+
+impl Shape {
+    fn of(kind: Kind, edit: EditShape) -> Shape {
+        Shape {
+            kind,
+            points: shape_path(&edit),
+            edit,
+        }
+    }
+}
+
+/// How straight a stroke must be (its widest gap from the chord, as a share of the chord) to
+/// be a line.
+const STRAIGHT: f32 = 0.06;
+/// A stroke whose ends are this close (a share of its length) is closed.
+const CLOSED: f32 = 0.18;
+/// An open stroke that goes at least this far round the ellipse it fits (a share of a whole
+/// turn) is that ellipse, left open where it stopped; less far, an arc of it.
+const ROUND_COVERS: f32 = 0.5;
+/// Simplifying a stroke into corners keeps points this far off (a share of its size).
+const CORNER_TOLERANCE: f32 = 0.08;
+/// How far a hook at a stroke's end is looked for, at most: screen pixels.
+pub const END_HOOK_PX: f32 = 30.0;
+
+// ---- small geometry on (x, y) ----
 
 fn dist(a: Pt, b: Pt) -> f32 {
     (a.0 - b.0).hypot(a.1 - b.1)
+}
+fn sub(a: Pt, b: Pt) -> Pt {
+    (a.0 - b.0, a.1 - b.1)
+}
+fn add(a: Pt, b: Pt) -> Pt {
+    (a.0 + b.0, a.1 + b.1)
+}
+fn mul(a: Pt, k: f32) -> Pt {
+    (a.0 * k, a.1 * k)
+}
+fn dot(a: Pt, b: Pt) -> f32 {
+    a.0 * b.0 + a.1 * b.1
+}
+fn cross(a: Pt, b: Pt) -> f32 {
+    a.0 * b.1 - a.1 * b.0
+}
+fn len(a: Pt) -> f32 {
+    a.0.hypot(a.1)
+}
+fn lerp(a: Pt, b: Pt, t: f32) -> Pt {
+    (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+}
+fn unit(a: Pt) -> Pt {
+    let l = len(a);
+    if l > 1e-9 {
+        (a.0 / l, a.1 / l)
+    } else {
+        (0.0, 0.0)
+    }
+}
+fn finite(a: Pt) -> bool {
+    a.0.is_finite() && a.1.is_finite()
 }
 
 /// Distance from `p` to the segment `a`–`b`.
@@ -44,7 +194,7 @@ fn seg_dist(p: Pt, a: Pt, b: Pt) -> f32 {
     (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dy)
 }
 
-/// Ramer–Douglas–Peucker.
+/// Ramer–Douglas–Peucker: the corners that keep the path within `eps`, ends included.
 pub fn simplify(pts: &[Pt], eps: f32) -> Vec<Pt> {
     if pts.len() < 3 {
         return pts.to_vec();
@@ -95,64 +245,28 @@ fn path_length(pts: &[Pt]) -> f32 {
     pts.windows(2).map(|w| dist(w[0], w[1])).sum()
 }
 
-fn angle_at(a: Pt, b: Pt, c: Pt) -> f32 {
-    let v1 = (a.0 - b.0, a.1 - b.1);
-    let v2 = (c.0 - b.0, c.1 - b.1);
-    let n = v1.0.hypot(v1.1) * v2.0.hypot(v2.1);
-    let cos = (v1.0 * v2.0 + v1.1 * v2.1) / if n > 0.0 { n } else { 1.0 };
-    cos.clamp(-1.0, 1.0).acos().to_degrees()
+fn bounds(pts: &[Pt]) -> (Pt, Pt) {
+    pts.iter().fold(
+        ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN)),
+        |(lo, hi), p| {
+            (
+                (lo.0.min(p.0), lo.1.min(p.1)),
+                (hi.0.max(p.0), hi.1.max(p.1)),
+            )
+        },
+    )
 }
 
-fn ellipse(pts: &[Pt]) -> Option<Shape> {
-    let even = resample(pts, (path_length(pts) / 120.0).max(1.0));
-    let n = even.len() as f32;
-    let cx = even.iter().map(|p| p.0).sum::<f32>() / n;
-    let cy = even.iter().map(|p| p.1).sum::<f32>() / n;
-    let (mut sxx, mut syy, mut sxy) = (0.0, 0.0, 0.0);
-    for &(x, y) in &even {
-        sxx += (x - cx).powi(2);
-        syy += (y - cy).powi(2);
-        sxy += (x - cx) * (y - cy);
-    }
-    (sxx, syy, sxy) = (sxx / n, syy / n, sxy / n);
-    let tr = sxx + syy;
-    let det = sxx * syy - sxy * sxy;
-    let root = (tr * tr / 4.0 - det).max(0.0).sqrt();
-    let (l1, l2) = (tr / 2.0 + root, tr / 2.0 - root);
-    let theta = 0.5 * (2.0 * sxy).atan2(sxx - syy);
-    // (points spread evenly on an ellipse have variance a²/2 along the major axis)
-    let mut a = (2.0 * l1).sqrt();
-    let mut b = (2.0 * l2.max(1e-6)).sqrt();
-    if b < 3.0 {
-        return None;
-    }
-    let (c, s) = (theta.cos(), theta.sin());
-    let err: f32 = even
-        .iter()
-        .map(|&(x, y)| {
-            let (u, v) = ((x - cx) * c + (y - cy) * s, -(x - cx) * s + (y - cy) * c);
-            ((u / a).hypot(v / b) - 1.0).abs()
-        })
-        .sum();
-    if err / n > 0.16 {
-        return None;
-    }
-    let round = a / b < 1.15;
-    if round {
-        a = (a + b) / 2.0;
-        b = a;
-    }
-    let points = (0..=72)
-        .map(|i| {
-            let t = i as f32 / 72.0 * std::f32::consts::TAU;
-            let (u, v) = (a * t.cos(), b * t.sin());
-            (cx + u * c - v * s, cy + u * s + v * c)
-        })
-        .collect();
-    Some(Shape {
-        kind: if round { Kind::Circle } else { Kind::Ellipse },
-        points,
-    })
+/// The stroke's box, across.
+fn size(pts: &[Pt]) -> f32 {
+    let (lo, hi) = bounds(pts);
+    dist(lo, hi).max(1.0)
+}
+
+fn centroid(pts: &[Pt]) -> Pt {
+    let n = pts.len().max(1) as f32;
+    let s = pts.iter().fold((0.0, 0.0), |a, p| add(a, *p));
+    (s.0 / n, s.1 / n)
 }
 
 /// How far the points of `raw` are from the path `path`, on average.
@@ -164,11 +278,586 @@ fn mean_dist(raw: &[Pt], path: &[Pt]) -> f32 {
                 .fold(f32::MAX, f32::min)
         })
         .sum::<f32>()
-        / raw.len() as f32
+        / raw.len().max(1) as f32
 }
 
-/// Points for a smooth curve along a stroke: `pieces` + 1 of them, evenly along it, the
-/// hand's wobble smoothed out (its ends where it ends).
+/// How far the stroke strays from an outline, on average, as a share of the stroke's size.
+fn outline_error(outline: &[Pt], pts: &[Pt]) -> f32 {
+    mean_dist(pts, outline) / size(pts)
+}
+
+// ---- the hook at a stroke's end ----
+
+/// `stroke` as a shape is fitted to, without a hook at its end: over its last stretch, from
+/// the last point farther than `reach` from its end, the line should only come closer to that
+/// end; where it first turns away again (a flick as the pen lifts), the rest is left off.
+pub fn without_end_hook(stroke: &[Pt], reach: f32) -> &[Pt] {
+    let n = stroke.len();
+    let Some(&end) = stroke.last() else {
+        return stroke;
+    };
+    if n < 4 || !reach.is_finite() {
+        return stroke;
+    }
+    let away = |i: usize| stroke.get(i).map_or(0.0, |p| dist(*p, end));
+    // the last point out of reach (at least the third)
+    let from = (3..n).rev().find(|&i| away(i) > reach).unwrap_or(2);
+    let mut before = away(from);
+    for (i, p) in stroke.iter().enumerate().skip(from + 1) {
+        let now = dist(*p, end);
+        if now > before {
+            return stroke.get(..i).unwrap_or(stroke);
+        }
+        before = now;
+    }
+    stroke
+}
+
+/// How near its end a stroke's hook is looked for: a quarter of the stroke's box across, and
+/// no more than `most` (document pixels).
+pub fn end_hook_reach(stroke: &[Pt], most: f32) -> f32 {
+    let (lo, hi) = bounds(stroke);
+    (dist(lo, hi) / 4.0).min(most)
+}
+
+// ---- the ellipse nearest a stroke ----
+
+/// An ellipse: its centre and two conjugate half-axes, which trace it as `a cos t + b sin t`.
+#[derive(Debug, Clone, Copy)]
+struct Oval {
+    centre: Pt,
+    a: Pt,
+    b: Pt,
+}
+
+impl Oval {
+    /// How far `d` goes along each half-axis.
+    fn parts(self, d: Pt) -> (f32, f32) {
+        let whole = cross(self.a, self.b);
+        (cross(d, self.b) / whole, cross(self.a, d) / whole)
+    }
+    /// The turn (in its own frame) of the point `p`.
+    fn turn(self, p: Pt) -> f32 {
+        let (s, t) = self.parts(sub(p, self.centre));
+        t.atan2(s)
+    }
+}
+
+type Rows = [[f64; 3]; 3];
+
+fn dot3([a, b, c]: [f64; 3], [x, y, z]: [f64; 3]) -> f64 {
+    a * x + b * y + c * z
+}
+fn cross3([a, b, c]: [f64; 3], [x, y, z]: [f64; 3]) -> [f64; 3] {
+    [b * z - c * y, c * x - a * z, a * y - b * x]
+}
+fn transposed([[a, b, c], [d, e, f], [g, h, i]]: Rows) -> Rows {
+    [[a, d, g], [b, e, h], [c, f, i]]
+}
+fn product(m: Rows, n: Rows) -> Rows {
+    let columns = transposed(n);
+    m.map(|row| columns.map(|column| dot3(row, column)))
+}
+fn inverse([r, s, t]: Rows) -> Option<Rows> {
+    let det = dot3(r, cross3(s, t));
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    Some(transposed(
+        [cross3(s, t), cross3(t, r), cross3(r, s)].map(|row| row.map(|x| x / det)),
+    ))
+}
+/// The eigenvalues of `m`, whose are all real.
+fn eigenvalues(m: Rows) -> [f64; 3] {
+    let [[a, b, c], [d, e, f], [g, h, i]] = m;
+    let trace = a + e + i;
+    let minors = a * e - b * d + a * i - c * g + e * i - f * h;
+    let det = dot3([a, b, c], cross3([d, e, f], [g, h, i]));
+    // the characteristic cubic as t^3 + p t + q, at t = the eigenvalue less a third of the trace
+    let p = minors - trace * trace / 3.0;
+    let q = -2.0 * trace.powi(3) / 27.0 + trace * minors / 3.0 - det;
+    if p >= 0.0 {
+        return [trace / 3.0; 3];
+    }
+    let r = 2.0 * (-p / 3.0).sqrt();
+    let turn = (3.0 * q / (p * r)).clamp(-1.0, 1.0).acos() / 3.0;
+    [0.0, 1.0, 2.0].map(|k: f64| trace / 3.0 + r * (turn - k * std::f64::consts::TAU / 3.0).cos())
+}
+/// The direction `m` only scales by `value`.
+fn eigenvector(m: Rows, value: f64) -> [f64; 3] {
+    let [[a, b, c], [d, e, f], [g, h, i]] = m;
+    let (r, s, t) = ([a - value, b, c], [d, e - value, f], [g, h, i - value]);
+    [cross3(r, s), cross3(s, t), cross3(t, r)]
+        .into_iter()
+        .fold([0.0; 3], |best, v| {
+            if dot3(v, v) > dot3(best, best) {
+                v
+            } else {
+                best
+            }
+        })
+}
+
+/// The ellipse nearest `pts`: the least squares of a conic, held to being an ellipse (the
+/// direct fit of Fitzgibbon, Pilu and Fisher, in Halir and Flusser's steadier form). It works
+/// in the stroke's box, so a thin stroke fits as well as a round one, and holds for part of an
+/// ellipse.
+fn fit_oval(pts: &[Pt]) -> Option<Oval> {
+    let (lo, hi) = bounds(pts);
+    let (hx, hy) = (f64::from(hi.0 - lo.0) / 2.0, f64::from(hi.1 - lo.1) / 2.0);
+    if pts.len() < 5 || hx.min(hy) < 0.001 {
+        return None;
+    }
+    let count = pts.len() as f64;
+    let mx = pts.iter().map(|p| f64::from(p.0)).sum::<f64>() / count;
+    let my = pts.iter().map(|p| f64::from(p.1)).sum::<f64>() / count;
+    let add3 = |sum: &mut Rows, u: [f64; 3], v: [f64; 3]| {
+        for (row, a) in sum.iter_mut().zip(u) {
+            for (cell, b) in row.iter_mut().zip(v) {
+                *cell += a * b;
+            }
+        }
+    };
+    let (mut high, mut both, mut low) = ([[0.0; 3]; 3], [[0.0; 3]; 3], [[0.0; 3]; 3]);
+    for p in pts {
+        let (x, y) = ((f64::from(p.0) - mx) / hx, (f64::from(p.1) - my) / hy);
+        let (second, first) = ([x * x, x * y, y * y], [x, y, 1.0]);
+        add3(&mut high, second, second);
+        add3(&mut both, second, first);
+        add3(&mut low, first, first);
+    }
+    // the conic's first-order part follows from its second-order part: three terms are left
+    let to_low = product(inverse(low)?, transposed(both)).map(|row| row.map(|x| -x));
+    let mut left = high;
+    for (row, taken) in left.iter_mut().zip(product(both, to_low)) {
+        for (cell, x) in row.iter_mut().zip(taken) {
+            *cell += x;
+        }
+    }
+    let [r, s, t] = left;
+    let m = [t.map(|x| x / 2.0), s.map(|x| -x), r.map(|x| x / 2.0)];
+    // of its three solutions, the one ellipse
+    let roundness = |[a, b, c]: [f64; 3]| (4.0 * a * c - b * b) / (a * a + b * b + c * c);
+    let conic = eigenvalues(m)
+        .map(|value| eigenvector(m, value))
+        .into_iter()
+        .filter(|&v| roundness(v).is_finite())
+        .max_by(|&u, &v| roundness(u).total_cmp(&roundness(v)))
+        .filter(|&v| roundness(v) > 0.0)?;
+    let [a, b, c] = conic;
+    let [d, e, f] = to_low.map(|row| dot3(row, conic));
+    // its centre and axes in the box; stretched back out of that, the axes stay conjugate
+    let det = 4.0 * a * c - b * b;
+    let (cx, cy) = ((b * e - 2.0 * c * d) / det, (b * d - 2.0 * a * e) / det);
+    let level = -(f + (d * cx + e * cy) / 2.0);
+    let (sin, cos) = (0.5 * b.atan2(a - c)).sin_cos();
+    let along = a * cos * cos + b * sin * cos + c * sin * sin;
+    let across = a * sin * sin - b * sin * cos + c * cos * cos;
+    let (ra, rb) = ((level / along).sqrt(), (level / across).sqrt());
+    let out = |x: f64, y: f64| ((hx * x) as f32, (hy * y) as f32);
+    let oval = Oval {
+        centre: ((mx + hx * cx) as f32, (my + hy * cy) as f32),
+        a: out(cos * ra, sin * ra),
+        b: out(-sin * rb, cos * rb),
+    };
+    (finite(oval.centre) && finite(oval.a) && finite(oval.b) && cross(oval.a, oval.b).abs() > 1e-3)
+        .then_some(oval)
+}
+
+/// The circle nearest `pts` (least squares of the distance to it): an algebraic fit (Kåsa's),
+/// then Gauss–Newton on the distances. None for points in a line.
+fn fit_circle(pts: &[Pt]) -> Option<Oval> {
+    if pts.len() < 3 {
+        return None;
+    }
+    let m = centroid(pts);
+    // Kåsa: x² + y² + D x + E y + F = 0, in least squares (about the middle, for steadiness)
+    let (mut sxx, mut sxy, mut syy, mut sxz, mut syz, mut sz) =
+        (0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
+    for p in pts {
+        let (x, y) = ((p.0 - m.0) as f64, (p.1 - m.1) as f64);
+        let z = x * x + y * y;
+        (sxx, sxy, syy) = (sxx + x * x, sxy + x * y, syy + y * y);
+        (sxz, syz, sz) = (sxz + x * z, syz + y * z, sz + z);
+    }
+    let det = sxx * syy - sxy * sxy;
+    if det.abs() < 1e-9 {
+        return None;
+    }
+    let d = -(sxz * syy - syz * sxy) / det;
+    let e = -(syz * sxx - sxz * sxy) / det;
+    let n = pts.len() as f64;
+    let f = -sz / n;
+    let (mut cx, mut cy) = (-d / 2.0, -e / 2.0);
+    let mut r = (cx * cx + cy * cy - f).max(1e-6).sqrt();
+    // Gauss–Newton on the distances
+    for _ in 0..12 {
+        let (mut jtj, mut jtr) = ([[0f64; 3]; 3], [0f64; 3]);
+        for p in pts {
+            let (x, y) = ((p.0 - m.0) as f64, (p.1 - m.1) as f64);
+            let dd = (x - cx).hypot(y - cy).max(1e-9);
+            let res = dd - r;
+            let j = [-(x - cx) / dd, -(y - cy) / dd, -1.0];
+            for a in 0..3 {
+                jtr[a] += j[a] * res;
+                for b in 0..3 {
+                    jtj[a][b] += j[a] * j[b];
+                }
+            }
+        }
+        let Some(inv) = inverse(jtj) else { break };
+        let step = inv.map(|row| dot3(row, jtr));
+        (cx, cy, r) = (cx - step[0], cy - step[1], r - step[2]);
+        if step.iter().map(|v| v.abs()).fold(0.0, f64::max) < 1e-4 {
+            break;
+        }
+    }
+    let r = r.abs() as f32;
+    let centre = (m.0 + cx as f32, m.1 + cy as f32);
+    (finite(centre) && r.is_finite() && r > 0.5).then_some(Oval {
+        centre,
+        a: (r, 0.0),
+        b: (0.0, r),
+    })
+}
+
+/// The ellipse with the stroke's centre and spread (points evenly round an ellipse spread half
+/// its axis squared along it): for when no ellipse fits.
+fn spread_oval(pts: &[Pt]) -> Oval {
+    let (c, weight) = pts.windows(2).fold(((0.0, 0.0), 0.0f32), |(sum, w), p| {
+        let l = dist(p[0], p[1]);
+        (add(sum, mul(lerp(p[0], p[1], 0.5), l)), w + l)
+    });
+    let c = if weight > 0.0 {
+        mul(c, 1.0 / weight)
+    } else {
+        pts.first().copied().unwrap_or((0.0, 0.0))
+    };
+    let (mut xx, mut xy, mut yy) = (0.0f32, 0.0f32, 0.0f32);
+    for p in pts.windows(2) {
+        let l = dist(p[0], p[1]);
+        let d = sub(lerp(p[0], p[1], 0.5), c);
+        xx += d.0 * d.0 * l;
+        xy += d.0 * d.1 * l;
+        yy += d.1 * d.1 * l;
+    }
+    let w = weight.max(1e-6);
+    let (xx, xy, yy) = (xx / w, xy / w, yy / w);
+    let mean = (xx + yy) * 0.5;
+    let gap = (((xx - yy) * 0.5).powi(2) + xy * xy).sqrt();
+    let (l1, l2) = (mean + gap, (mean - gap).max(0.0));
+    let angle = 0.5 * (2.0 * xy).atan2(xx - yy);
+    let u = (angle.cos(), angle.sin());
+    let v = (-u.1, u.0);
+    Oval {
+        centre: c,
+        a: mul(u, (2.0 * l1).sqrt()),
+        b: mul(v, (2.0 * l2).sqrt().max(0.5)),
+    }
+}
+
+/// How far round `oval` the stroke went about its centre, the way it went: the turn it began
+/// at, and the signed turn from there to where it ended; and the least and most it got to.
+fn swept(oval: Oval, pts: &[Pt]) -> Option<(f32, f32, f32, f32)> {
+    let first = oval.turn(*pts.first()?);
+    let (mut was, mut gone, mut least, mut most) = (first, 0.0f32, 0.0f32, 0.0f32);
+    for &p in pts {
+        let now = oval.turn(p);
+        gone += (now - was + PI).rem_euclid(TAU) - PI;
+        least = least.min(gone);
+        most = most.max(gone);
+        was = now;
+    }
+    (most - least > 1e-4).then_some((first, gone, least, most))
+}
+
+/// `oval` as an editable ellipse drawn from the turn `from` round by `sweep` (both in the
+/// oval's own conjugate frame; turned into its axes' frame here).
+fn oval_shape(oval: Oval, from: f32, sweep: f32) -> EditShape {
+    let (a, b, theta, start, sweep) = principal(oval.a, oval.b, from, sweep);
+    EditShape::Ellipse {
+        c: [oval.centre.0 as f64, oval.centre.1 as f64],
+        a: a as f64,
+        b: b as f64,
+        theta: theta as f64,
+        circle: false,
+        pressure: 1.0,
+        start: start as f64,
+        sweep: sweep as f64,
+    }
+}
+
+/// An ellipse given by two conjugate half-axes `u` and `v` (`c + u cos t + v sin t`) in its
+/// axes' frame: its half-axes `a` ≥ `b`, the long one's turn, and the stretch from `start` by
+/// `sweep` in the conjugate frame as the same stretch in that one.
+pub fn principal(u: Pt, v: Pt, start: f32, sweep: f32) -> (f32, f32, f32, f32, f32) {
+    let (xx, xy, yy) = (
+        u.0 * u.0 + v.0 * v.0,
+        u.0 * u.1 + v.0 * v.1,
+        u.1 * u.1 + v.1 * v.1,
+    );
+    let mean = (xx + yy) * 0.5;
+    let gap = (((xx - yy) * 0.5).powi(2) + xy * xy).sqrt();
+    let theta = 0.5 * (2.0 * xy).atan2(xx - yy);
+    let (a, b) = ((mean + gap).sqrt(), (mean - gap).max(0.0).sqrt().max(1e-3));
+    let (ua, va) = ((theta.cos(), theta.sin()), (-theta.sin(), theta.cos()));
+    // the turn in the axes' frame of the conjugate frame's turn t
+    let at = |t: f32| {
+        let d = add(mul(u, t.cos()), mul(v, t.sin()));
+        (dot(d, va) / b).atan2(dot(d, ua) / a)
+    };
+    let way = if cross(u, v) >= 0.0 { 1.0 } else { -1.0 };
+    (a, b, theta, at(start), sweep * way)
+}
+
+// ---- closed strokes' corners, rectangles ----
+
+/// A closed stroke's corners: simplified from the point farthest from its start (so the start
+/// isn't taken for a corner when it isn't one), nearly straight ones dropped, in drawing order
+/// from the corner nearest the start.
+fn closed_corners(pts: &[Pt]) -> Vec<Pt> {
+    let tolerance = CORNER_TOLERANCE * size(pts);
+    let Some(&start) = pts.first() else {
+        return Vec::new();
+    };
+    let far = pts.iter().enumerate().fold((0, 0.0f32), |best, (i, p)| {
+        let d = dist(*p, start);
+        if d > best.1 { (i, d) } else { best }
+    });
+    let mut ring: Vec<Pt> = pts[far.0..].to_vec();
+    ring.extend(&pts[..=far.0]);
+    let mut corners = simplify(&ring, tolerance);
+    corners.dedup();
+    // the far point opens and closes the ring
+    corners.pop();
+    let n = corners.len();
+    let kept: Vec<Pt> = (0..n)
+        .filter_map(|i| {
+            let (prev, p, next) = (corners[(i + n - 1) % n], corners[i], corners[(i + 1) % n]);
+            let turn = dot(unit(sub(p, prev)), unit(sub(next, p)));
+            (turn < 0.9).then_some(p)
+        })
+        .collect();
+    from_nearest(kept, start)
+}
+
+/// `nodes` taken round from the one nearest `start`.
+fn from_nearest(nodes: Vec<Pt>, start: Pt) -> Vec<Pt> {
+    let Some(first) =
+        (0..nodes.len()).min_by(|&i, &j| dist(nodes[i], start).total_cmp(&dist(nodes[j], start)))
+    else {
+        return nodes;
+    };
+    let mut out = nodes[first..].to_vec();
+    out.extend(&nodes[..first]);
+    out
+}
+
+/// The rectangle along a closed stroke's corners (or its spread), turned with its sides.
+fn fit_rect(pts: &[Pt]) -> Vec<Pt> {
+    let corners = closed_corners(pts);
+    // the sides' mean direction (folded into a quarter turn) sets the rectangle's turn
+    let angle = if corners.len() >= 3 {
+        let n = corners.len();
+        let (s, c) = (0..n).fold((0.0f32, 0.0f32), |(s, c), i| {
+            let d = sub(corners[(i + 1) % n], corners[i]);
+            let t = d.1.atan2(d.0) * 4.0;
+            let w = len(d);
+            (s + t.sin() * w, c + t.cos() * w)
+        });
+        s.atan2(c) / 4.0
+    } else {
+        0.0
+    };
+    let u = (angle.cos(), angle.sin());
+    let v = (-u.1, u.0);
+    let source = if corners.len() >= 3 {
+        corners
+    } else {
+        pts.to_vec()
+    };
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for p in &source {
+        let (x, y) = (dot(*p, u), dot(*p, v));
+        (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
+    }
+    let at = |x: f32, y: f32| add(mul(u, x), mul(v, y));
+    let nodes = vec![at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+    from_nearest(nodes, pts.first().copied().unwrap_or((0.0, 0.0)))
+}
+
+/// Whether the stroke turns sharply at any of the corners it simplifies to: its direction just
+/// before a corner and just after differ by more than about forty degrees.
+fn sharp_corner(pts: &[Pt], corners: &[Pt]) -> bool {
+    let reach = path_length(pts) * 0.05;
+    corners
+        .iter()
+        .skip(1)
+        .take(corners.len().saturating_sub(2))
+        .any(|&c| {
+            let Some(at) = pts.iter().position(|&p| p == c) else {
+                return false;
+            };
+            let walk = |forward: bool| {
+                let mut gone = 0.0;
+                let mut i = at;
+                loop {
+                    let next = if forward { i + 1 } else { i.wrapping_sub(1) };
+                    let (Some(&a), Some(&b)) = (pts.get(i), pts.get(next)) else {
+                        return pts.get(i).copied();
+                    };
+                    gone += dist(a, b);
+                    i = next;
+                    if gone >= reach {
+                        return Some(b);
+                    }
+                }
+            };
+            let (Some(before), Some(after)) = (walk(false), walk(true)) else {
+                return false;
+            };
+            dot(unit(sub(c, before)), unit(sub(after, c))) < 0.77
+        })
+}
+
+// ---- recognising ----
+
+fn poly(pts: Vec<Pt>, closed: bool, smooth: bool, rect: bool) -> EditShape {
+    EditShape::Poly {
+        pts: pts.iter().map(|q| [q.0 as f64, q.1 as f64]).collect(),
+        closed,
+        pressure: 1.0,
+        smooth,
+        rect,
+    }
+}
+
+fn line_of(pts: &[Pt]) -> Shape {
+    let first = pts[0];
+    let last = *pts.last().unwrap();
+    Shape::of(Kind::Line, poly(vec![first, last], false, false, false))
+}
+
+/// The clean shape a stroke was trying to be (the best of [`candidates`]), or None if it
+/// isn't clear. `hook`: how far from its end a flick as the pen lifts is looked for
+/// (document pixels; see [`END_HOOK_PX`]).
+pub fn recognise(raw: &[Pt], hook: f32) -> Option<Shape> {
+    candidates(raw, hook).into_iter().next()
+}
+
+/// The shapes a held stroke could be, best first (the bar offers the others as choices);
+/// empty if it's too small or unclear.
+pub fn candidates(raw: &[Pt], hook: f32) -> Vec<Shape> {
+    let all: Vec<Pt> = raw.iter().copied().filter(|p| finite(*p)).collect();
+    let found = fitted(raw, hook);
+    // (a scribble is nothing: the best fit still strays far from it)
+    match found.first() {
+        Some(best) if outline_error(&best.points, &all) <= 0.06 => found,
+        _ => Vec::new(),
+    }
+}
+
+fn fitted(raw: &[Pt], hook: f32) -> Vec<Shape> {
+    let all: Vec<Pt> = raw.iter().copied().filter(|p| finite(*p)).collect();
+    if all.len() < 4 {
+        return Vec::new();
+    }
+    let pts = without_end_hook(&all, end_hook_reach(&all, hook)).to_vec();
+    let length = path_length(&pts);
+    let diag = size(&pts);
+    if length < 20.0 || diag < 12.0 {
+        return Vec::new();
+    }
+    let (first, last) = (pts[0], pts[pts.len() - 1]);
+    let chord = dist(first, last);
+    let widest = pts
+        .iter()
+        .map(|&p| seg_dist(p, first, last))
+        .fold(0.0f32, f32::max);
+    if widest <= STRAIGHT * chord.max(1.0) {
+        return vec![line_of(&pts)];
+    }
+    if chord > CLOSED * length {
+        open_shapes(&pts)
+    } else {
+        closed_shapes(&pts)
+    }
+}
+
+/// An open stroke: an even bend an arc (or the ellipse it's a stretch of, open where the
+/// stroke stopped, when it went half way round that or more); corners straight pieces; more
+/// than one smooth bend a curve.
+fn open_shapes(pts: &[Pt]) -> Vec<Shape> {
+    let diag = size(pts);
+    let corners = simplify(pts, CORNER_TOLERANCE * diag);
+    let polyline = Shape::of(Kind::Polyline, poly(corners.clone(), false, false, false));
+    // (an even bend: the circle's arc when it fits about as well as the ellipse's, which a
+    // hand's wobble along a shallow bend can lean every which way)
+    let ellipse = fit_oval(pts);
+    let circle = fit_circle(pts);
+    let err_of = |o: Oval| {
+        let (from, gone, ..) = swept(o, pts)?;
+        let path = shape_path(&oval_shape(o, from, gone));
+        Some(outline_error(&path, pts))
+    };
+    let oval = match (ellipse, circle) {
+        (Some(e), Some(c)) => match (err_of(e), err_of(c)) {
+            (Some(ee), Some(ce)) if ce <= ee * 1.25 + 0.0005 => Some(c),
+            (None, Some(_)) => Some(c),
+            _ => Some(e),
+        },
+        (e, c) => e.or(c),
+    };
+    let arc = oval.and_then(|oval| {
+        let (first, gone, least, most) = swept(oval, pts)?;
+        // an arc: from the least to the most of the way round it got, the way it went (a
+        // stroke that wandered back over itself a little still ends at its farthest); its
+        // ellipse open, when half way round or more: from where it began, as far as it went
+        let covers = (most - least) / TAU;
+        let (from, sweep) = if covers >= ROUND_COVERS {
+            (first, gone)
+        } else if gone < 0.0 {
+            (first + most, least - most)
+        } else {
+            (first + least, most - least)
+        };
+        let edit = oval_shape(oval, from, sweep.clamp(-2.0 * TAU, 2.0 * TAU));
+        let s = Shape::of(kind_of(&edit), edit);
+        Some((outline_error(&s.points, pts), s))
+    });
+    let arc_error = arc.as_ref().map_or(f32::MAX, |(e, _)| *e);
+    // a sharp corner counts only where the corners fit clearly better than an even bend: a
+    // hand's wobble along an arc can turn as sharply between a few points, but is no corner
+    let cornered =
+        sharp_corner(pts, &corners) && arc_error > 2.0 * outline_error(&polyline.points, pts);
+    if corners.len() >= 3 && (arc_error > 0.04 || cornered) {
+        // bending smoothly more than once: a smooth curve through the bends, when it fits
+        // clearly better than straight pieces (real corners it rounds off, and doesn't)
+        if let Some(c) = smooth_curve(pts, &corners) {
+            return vec![c, polyline, line_of(pts)];
+        }
+        return vec![polyline, line_of(pts)];
+    }
+    match arc {
+        Some((_, a)) => vec![a, line_of(pts)],
+        None => vec![polyline, line_of(pts)],
+    }
+}
+
+/// A smooth curve through an open stroke's bends, when it fits clearly better than straight
+/// pieces between them (Catmull–Rom through evenly spaced, smoothed points: a stand-in until
+/// fitted Béziers).
+fn smooth_curve(pts: &[Pt], corners: &[Pt]) -> Option<Shape> {
+    let diag = size(pts);
+    let points = curve_points(pts, ((corners.len() - 1) * 2).clamp(3, 8));
+    let c = mean_dist(pts, &curve_through(&points, false, 16));
+    let p = mean_dist(pts, corners);
+    (c < 0.035 * diag && c < 0.7 * p)
+        .then(|| Shape::of(Kind::Curve, poly(points, false, true, false)))
+}
+
+/// Points for a smooth curve along a stroke: `pieces` + 1 of them, evenly along it, the hand's
+/// wobble smoothed out (its ends where it ends).
 fn curve_points(raw: &[Pt], pieces: usize) -> Vec<Pt> {
     let fine = resample(raw, (path_length(raw) / 200.0).max(0.5));
     let m = fine.len();
@@ -177,178 +866,119 @@ fn curve_points(raw: &[Pt], pieces: usize) -> Vec<Pt> {
         if i == 0 || i == m - 1 {
             return fine[i];
         }
-        // (as far each way, so the ends aren't pulled in)
         let w = w.min(i).min(m - 1 - i);
         let s = &fine[i - w..=i + w];
-        let n = s.len() as f32;
-        (
-            s.iter().map(|p| p.0).sum::<f32>() / n,
-            s.iter().map(|p| p.1).sum::<f32>() / n,
-        )
+        centroid(s)
     };
     (0..=pieces)
         .map(|k| at(((k * (m - 1)) as f32 / pieces as f32).round() as usize))
         .collect()
 }
 
-/// Where a stroke that goes round and on past its start ends as a loop: the point after it
-/// has gone round (2 × `diag` along its way) that comes back nearest its start, if within
-/// `near` and the stroke doesn't already end closer; otherwise its end (an index past it).
-fn loop_end(raw: &[Pt], near: f32, diag: f32) -> usize {
-    let first = raw[0];
-    let mut way = 0.0;
-    let mut best: Option<(usize, f32)> = None;
-    for i in 1..raw.len() {
-        way += dist(raw[i - 1], raw[i]);
-        if way <= 2.0 * diag {
-            continue;
+/// A closed stroke: the ellipse nearest it, against the polygon its corners make (a polygon
+/// wins only when it fits clearly better). Drawn as far round as the stroke went (a closed
+/// one at least once round).
+fn closed_shapes(pts: &[Pt]) -> Vec<Shape> {
+    let ellipse = closed_ellipse(pts);
+    let ellipse_error = outline_error(&ellipse.points, pts);
+    let corners = closed_corners(pts);
+    let closed = |c: &[Pt]| {
+        let mut v = c.to_vec();
+        v.push(c[0]);
+        v
+    };
+    let mut out = Vec::new();
+    match corners.len() {
+        3 | 4 => {
+            let n = corners.len();
+            let shape = if n == 3 {
+                Shape::of(Kind::Triangle, poly(corners.clone(), true, false, false))
+            } else {
+                Shape::of(Kind::Quad, poly(corners.clone(), true, false, false))
+            };
+            let rect = (n == 4)
+                .then(|| Shape::of(Kind::Rectangle, poly(fit_rect(pts), true, false, true)));
+            let fits = outline_error(&closed(&corners), pts) < ellipse_error * 0.8;
+            if fits {
+                // a box drawn by hand: its rectangle when that fits about as well as its
+                // corners do (within 1% of its size)
+                match rect {
+                    Some(r)
+                        if outline_error(&r.points, pts)
+                            <= outline_error(&closed(&corners), pts) + 0.01 =>
+                    {
+                        out.push(r);
+                        out.push(shape);
+                    }
+                    Some(r) => {
+                        out.push(shape);
+                        out.push(r);
+                    }
+                    None => out.push(shape),
+                }
+                out.push(ellipse);
+            } else {
+                out.push(ellipse);
+                out.push(shape);
+                out.extend(rect);
+            }
         }
-        let d = dist(first, raw[i]);
-        if d < near && best.is_none_or(|(_, b)| d < b) {
-            best = Some((i, d));
-        }
-    }
-    match best {
-        Some((i, d)) if d < dist(first, raw[raw.len() - 1]) && i + 1 >= 4 => i + 1,
-        _ => raw.len(),
-    }
-}
-
-/// The clean shape a stroke was trying to be, or None if it isn't clear.
-pub fn recognise(raw: &[Pt]) -> Option<Shape> {
-    if raw.len() < 4 {
-        return None;
-    }
-    let len = path_length(raw);
-    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for &(x, y) in raw {
-        (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
-    }
-    let diag = (x1 - x0).hypot(y1 - y0);
-    if len < 20.0 || diag < 12.0 {
-        return None;
-    }
-    let near = (0.18 * diag).max(12.0);
-    // a loop drawn on past where it began: the loop, up to where it came back nearest
-    let raw = &raw[..loop_end(raw, near, diag)];
-    let len = path_length(raw);
-    let (first, last) = (raw[0], raw[raw.len() - 1]);
-    // (going round: an ellipse's way round is from 2 (a flat one) to 2.2 (a circle) times
-    // its box's diagonal; out and back along the same line is a line)
-    let closed = dist(first, last) < near && len > 2.0 * diag;
-    let simple = simplify(raw, (0.06 * diag).max(3.0));
-    if !closed {
-        let dev = raw
-            .iter()
-            .map(|p| seg_dist(*p, first, last))
-            .fold(0.0, f32::max);
-        if dev <= 0.07 * dist(first, last) {
-            return Some(Shape {
-                kind: Kind::Line,
-                points: vec![first, last],
-            });
-        }
-        // (a curve may bend more often than a polyline turns)
-        if simple.len() <= 9 {
-            let poly = mean_dist(raw, &simple);
-            // (bending smoothly: a curve through the corners fits it better than straight
-            // pieces between them; with real corners it bulges off them)
-            if simple.len() >= 3 {
-                let points = curve_points(raw, ((simple.len() - 1) * 2).clamp(3, 8));
-                let c = mean_dist(raw, &curve_through(&points, false, 16));
-                if c < 0.035 * diag && c < 0.7 * poly {
-                    return Some(Shape {
-                        kind: Kind::Curve,
-                        points,
-                    });
+        n => {
+            // five or more corners: a polygon or a star where straight sides fit clearly
+            // better than the ellipse
+            let path = closed(&corners);
+            if (5..=16).contains(&n)
+                && let Some(p) = polygon(pts, &corners, size(pts))
+                && outline_error(&p, pts) < ellipse_error * 0.8
+            {
+                out.push(Shape::of(
+                    Kind::Polygon,
+                    poly(corners.clone(), true, false, false),
+                ));
+                out.push(ellipse);
+            } else {
+                out.push(ellipse);
+                if (5..=16).contains(&n) && outline_error(&path, pts) < 0.035 {
+                    out.push(Shape::of(Kind::Polygon, poly(corners, true, false, false)));
                 }
             }
-            if simple.len() <= 6 && poly < 0.035 * diag {
-                return Some(Shape {
-                    kind: Kind::Polyline,
-                    points: simple,
-                });
-            }
         }
-        return None;
     }
-    // closed: the corners of the simplified loop (the closing duplicate dropped)
-    let mut lp = simple.clone();
-    if lp.len() > 1 && dist(lp[0], lp[lp.len() - 1]) < (0.18 * diag).max(12.0) {
-        lp.pop();
-    }
-    let n = lp.len();
-    let corner = |i: usize| angle_at(lp[(i + n - 1) % n], lp[i], lp[(i + 1) % n]);
-    if n == 3 {
-        let mut points = lp.clone();
-        points.push(lp[0]);
-        return Some(Shape {
-            kind: Kind::Triangle,
-            points,
-        });
-    }
-    if n == 4 && (0..4).all(|i| (corner(i) - 90.0).abs() < 25.0) {
-        let mut points = lp.clone();
-        points.push(lp[0]);
-        return Some(Shape {
-            kind: Kind::Rectangle,
-            points,
-        });
-    }
-    let round = ellipse(raw);
-    if let Some(points) = polygon(raw, &lp, diag, round.as_ref()) {
-        return Some(Shape {
-            kind: Kind::Polygon,
-            points,
-        });
-    }
-    round
+    out
 }
 
-/// How much a loop bulges out past the straight sides `path` (closed) between its corners:
-/// how far its points are outside the sides less how far inside, over how far off they
-/// are at all. Near 1 for a circle (every side an arc bowing out), near 0 for a polygon
-/// (a shaky hand wanders both ways about a straight side).
-fn bulge(raw: &[Pt], path: &[Pt]) -> f32 {
-    let n = (path.len() - 1).max(1) as f32;
-    let c = (
-        path[..path.len() - 1].iter().map(|p| p.0).sum::<f32>() / n,
-        path[..path.len() - 1].iter().map(|p| p.1).sum::<f32>() / n,
-    );
-    let (mut signed, mut all) = (0.0, 0.0);
-    for p in raw {
-        let Some((a, b)) = path
-            .windows(2)
-            .map(|w| (w[0], w[1]))
-            .min_by(|x, y| seg_dist(*p, x.0, x.1).total_cmp(&seg_dist(*p, y.0, y.1)))
-        else {
-            continue;
-        };
-        let d = seg_dist(*p, a, b);
-        // (outside: on the far side of the side from the middle)
-        let side = |q: Pt| (b.0 - a.0) * (q.1 - a.1) - (b.1 - a.1) * (q.0 - a.0);
-        let out = side(*p).signum() != side(c).signum();
-        signed += if out { d } else { -d };
-        all += d;
-    }
-    if all < 1e-6 { 0.0 } else { signed / all }
+/// The ellipse a closed stroke is taken onto (the one nearest its points; the one with its
+/// spread where none fits), drawn from where the stroke began, at least once round and on over
+/// its start as far as the stroke went on.
+fn closed_ellipse(pts: &[Pt]) -> Shape {
+    let oval = fit_oval(pts).unwrap_or_else(|| spread_oval(pts));
+    let (from, gone) = match swept(oval, pts) {
+        Some((first, gone, _, _)) => (first, gone),
+        None => (0.0, TAU),
+    };
+    // (as far round as it went: a loop that stopped short stays open, one run on past its
+    // start lies over it, up to twice round)
+    // (a hair short of once round, as a hand closing a loop leaves it: closed)
+    let gone = if gone.abs() >= 0.97 * TAU && gone.abs() < TAU {
+        gone.signum() * TAU
+    } else {
+        gone
+    };
+    let sweep = gone.clamp(-2.0 * TAU, 2.0 * TAU);
+    let edit = oval_shape(oval, from, sweep);
+    Shape::of(kind_of(&edit), edit)
 }
 
-/// A closed loop's corners `lp` as a polygon (5 to 8 sides) or a star (5 to 8 points: twice
-/// as many corners, going in and out), unless the stroke bows out past every straight side
-/// as a circle or an ellipse (`round`) does: those stay round. Its path, closed.
-fn polygon(raw: &[Pt], lp: &[Pt], diag: f32, round: Option<&Shape>) -> Option<Vec<Pt>> {
+/// A closed stroke's corners `lp` (5 or more) as a convex polygon or a star (in and out by
+/// turns), its path closed; None when they aren't one.
+fn polygon(raw: &[Pt], lp: &[Pt], diag: f32) -> Option<Vec<Pt>> {
     let n = lp.len();
     let mut path = lp.to_vec();
     path.push(lp[0]);
-    let err = mean_dist(raw, &path);
-    if err > 0.035 * diag {
+    if mean_dist(raw, &path) > 0.035 * diag {
         return None;
     }
-    let c = (
-        lp.iter().map(|p| p.0).sum::<f32>() / n as f32,
-        lp.iter().map(|p| p.1).sum::<f32>() / n as f32,
-    );
+    let c = centroid(lp);
     let r: Vec<f32> = lp.iter().map(|p| dist(*p, c)).collect();
     // a star: in and out by turns, each inner corner well inside the outer ones beside it
     let star = n.is_multiple_of(2)
@@ -356,8 +986,7 @@ fn polygon(raw: &[Pt], lp: &[Pt], diag: f32, round: Option<&Shape>) -> Option<Ve
         && [0, 1].into_iter().any(|o| {
             (0..n / 2).all(|k| {
                 let i = 2 * k + o;
-                let (a, b) = (r[(i + n - 1) % n], r[(i + 1) % n]);
-                r[i] < 0.8 * a.min(b)
+                r[i] < 0.8 * r[(i + n - 1) % n].min(r[(i + 1) % n])
             })
         });
     if star {
@@ -367,67 +996,66 @@ fn polygon(raw: &[Pt], lp: &[Pt], diag: f32, round: Option<&Shape>) -> Option<Ve
         return None;
     }
     // (every corner turning the same way: convex)
-    let turn = |i: usize| {
-        let (a, b, q) = (lp[(i + n - 1) % n], lp[i], lp[(i + 1) % n]);
-        (b.0 - a.0) * (q.1 - b.1) - (b.1 - a.1) * (q.0 - b.0)
-    };
+    let turn = |i: usize| cross(sub(lp[i], lp[(i + n - 1) % n]), sub(lp[(i + 1) % n], lp[i]));
     let sign = turn(0).signum();
-    if !(0..n).all(|i| turn(i).signum() == sign) {
-        return None;
-    }
-    // (straight sides: they fit much better than the ellipse)
-    // (straight sides: a circle or an ellipse bows out past them all round, scoring about
-    // 1; a polygon's stroke wanders either side of them, about 0.65 or less)
-    if round.is_some() && bulge(raw, &path) > 0.85 {
-        return None;
-    }
-    Some(path)
+    (0..n).all(|i| turn(i).signum() == sign).then_some(path)
 }
 
-// ---- Edit Shape: a snapped shape's corners or axes, dragged (the current app's
-// `shape-edit.ts`) ----
+/// The shape as the bar's kind `kind`, fitted again to the stroke as drawn (`stroke`): an
+/// ellipse, an arc, a rectangle, a quadrilateral, a triangle, a line or straight pieces. None
+/// when the stroke doesn't make one.
+pub fn as_kind(kind: Kind, stroke: &[Pt]) -> Option<Shape> {
+    let pts: Vec<Pt> = stroke.iter().copied().filter(|p| finite(*p)).collect();
+    if pts.len() < 2 {
+        return None;
+    }
+    match kind {
+        Kind::Line => Some(line_of(&pts)),
+        Kind::Polyline => Some(Shape::of(
+            Kind::Polyline,
+            poly(
+                simplify(&pts, CORNER_TOLERANCE * size(&pts)),
+                false,
+                false,
+                false,
+            ),
+        )),
+        Kind::Ellipse | Kind::Circle => Some(closed_ellipse(&pts)),
+        Kind::Rectangle => Some(Shape::of(
+            Kind::Rectangle,
+            poly(fit_rect(&pts), true, false, true),
+        )),
+        Kind::Quad | Kind::Triangle => {
+            let c = closed_corners(&pts);
+            let n = if kind == Kind::Quad { 4 } else { 3 };
+            (c.len() == n).then(|| Shape::of(kind, poly(c, true, false, false)))
+        }
+        Kind::Arc => open_shapes(&pts)
+            .into_iter()
+            .find(|s| matches!(s.edit, EditShape::Ellipse { .. })),
+        Kind::Curve => {
+            let corners = simplify(&pts, CORNER_TOLERANCE * size(&pts));
+            (corners.len() >= 3)
+                .then(|| smooth_curve(&pts, &corners))
+                .flatten()
+        }
+        Kind::Polygon => None,
+    }
+}
+
+// ---- Edit Shape: a snapped shape's corners or axes, dragged ----
 
 pub use krayumi_together::lines::EditShape;
 
-/// The editable form of a snapped shape.
+/// The editable form of a snapped shape, at the stroke's pressure.
 pub fn editable(s: &Shape, pressure: f32) -> EditShape {
-    let p = |q: Pt| [q.0 as f64, q.1 as f64];
-    match s.kind {
-        Kind::Circle | Kind::Ellipse => {
-            // (73 points from t = 0, the end of the first axis, round to 2π)
-            let ring = &s.points[..s.points.len() - 1];
-            let n = ring.len() as f32;
-            let c = (
-                ring.iter().map(|q| q.0).sum::<f32>() / n,
-                ring.iter().map(|q| q.1).sum::<f32>() / n,
-            );
-            let p0 = s.points[0];
-            let q = s.points[(s.points.len() as f32 / 4.0).round() as usize];
-            EditShape::Ellipse {
-                c: p(c),
-                a: dist(c, p0) as f64,
-                b: dist(c, q) as f64,
-                theta: ((p0.1 - c.1).atan2(p0.0 - c.0)) as f64,
-                circle: s.kind == Kind::Circle,
-                pressure: pressure as f64,
-            }
-        }
-        _ => {
-            let closed = matches!(s.kind, Kind::Triangle | Kind::Rectangle | Kind::Polygon);
-            let smooth = s.kind == Kind::Curve;
-            let pts = if closed {
-                &s.points[..s.points.len() - 1]
-            } else {
-                &s.points[..]
-            };
-            EditShape::Poly {
-                pts: pts.iter().map(|q| p(*q)).collect(),
-                closed,
-                pressure: pressure as f64,
-                smooth,
-            }
-        }
+    let mut e = s.edit.clone();
+    match &mut e {
+        EditShape::Poly { pressure: p, .. }
+        | EditShape::Ellipse { pressure: p, .. }
+        | EditShape::Curve { pressure: p, .. } => *p = pressure as f64,
     }
+    e
 }
 
 fn pt(q: [f64; 2]) -> Pt {
@@ -502,31 +1130,130 @@ pub fn shape_path(s: &EditShape) -> Vec<Pt> {
             }
             v
         }
-        EditShape::Ellipse { c, a, b, theta, .. } => {
-            let (cs, sn) = (theta.cos() as f32, theta.sin() as f32);
-            (0..=72)
-                .map(|i| {
-                    let t = i as f32 / 72.0 * std::f32::consts::TAU;
-                    let (u, v) = (*a as f32 * t.cos(), *b as f32 * t.sin());
-                    (c[0] as f32 + u * cs - v * sn, c[1] as f32 + u * sn + v * cs)
-                })
+        EditShape::Ellipse {
+            a, b, start, sweep, ..
+        } => {
+            // (128 a turn, and no piece longer than about 4 px)
+            let turns = sweep.abs() / std::f64::consts::TAU;
+            let along = std::f64::consts::PI * (a + b) * turns;
+            let steps = (turns * 128.0).max(along / 4.0).ceil().clamp(8.0, 4096.0) as usize;
+            (0..=steps)
+                .map(|i| ellipse_at(s, start + sweep * i as f64 / steps as f64))
                 .collect()
         }
+        EditShape::Curve { nodes, .. } => curve_path(nodes),
     }
+}
+
+/// The point at the turn `t` of an ellipse (in its axes' frame).
+fn ellipse_at(s: &EditShape, t: f64) -> Pt {
+    let EditShape::Ellipse { c, a, b, theta, .. } = s else {
+        return (0.0, 0.0);
+    };
+    let (cs, sn) = (theta.cos(), theta.sin());
+    let (u, v) = (a * t.cos(), b * t.sin());
+    (
+        (c[0] + u * cs - v * sn) as f32,
+        (c[1] + u * sn + v * cs) as f32,
+    )
+}
+
+/// A chain of cubics as points: each span halved until its pieces lie within about half a
+/// pixel of it and none is longer than 24 px (ProCraft's `curve_points`).
+fn curve_path(nodes: &[[f64; 2]]) -> Vec<Pt> {
+    fn cubic(a: Pt, b: Pt, c: Pt, d: Pt, depth: usize, out: &mut Vec<Pt>) {
+        let flat = seg_dist(b, a, d).max(seg_dist(c, a, d)) <= 0.55;
+        if depth >= 10 || (flat && dist(a, d) <= 24.0) {
+            out.push(d);
+            return;
+        }
+        let (ab, bc, cd) = (lerp(a, b, 0.5), lerp(b, c, 0.5), lerp(c, d, 0.5));
+        let (abc, bcd) = (lerp(ab, bc, 0.5), lerp(bc, cd, 0.5));
+        let mid = lerp(abc, bcd, 0.5);
+        cubic(a, ab, abc, mid, depth + 1, out);
+        cubic(mid, bcd, cd, d, depth + 1, out);
+    }
+    let n: Vec<Pt> = nodes.iter().map(|q| pt(*q)).collect();
+    let mut out = Vec::new();
+    for k in 0..n.len().saturating_sub(1) / 3 {
+        let i = 3 * k;
+        if out.is_empty() {
+            out.push(n[i]);
+        }
+        cubic(n[i], n[i + 1], n[i + 2], n[i + 3], 0, &mut out);
+    }
+    if out.is_empty() {
+        out.extend(n.first());
+    }
+    out
 }
 
 /// Where its drag handles sit.
 pub fn handles(s: &EditShape) -> Vec<Pt> {
     match s {
         EditShape::Poly { pts, .. } => pts.iter().map(|q| pt(*q)).collect(),
-        EditShape::Ellipse { c, a, b, theta, .. } => {
+        EditShape::Ellipse {
+            c,
+            a,
+            b,
+            theta,
+            start,
+            sweep,
+            ..
+        } => {
+            if !s.is_whole() {
+                // an arc: its start, its middle (bends it) and its end (turns and sizes it)
+                return vec![
+                    ellipse_at(s, *start),
+                    ellipse_at(s, start + sweep / 2.0),
+                    ellipse_at(s, start + sweep),
+                ];
+            }
+            // its centre (moves it), then the ends of its axes, round from the first's
             let (cs, sn) = (theta.cos(), theta.sin());
             vec![
                 pt(*c),
                 pt([c[0] + a * cs, c[1] + a * sn]),
                 pt([c[0] - b * sn, c[1] + b * cs]),
+                pt([c[0] - a * cs, c[1] - a * sn]),
+                pt([c[0] + b * sn, c[1] - b * cs]),
             ]
         }
+        EditShape::Curve { nodes, .. } => nodes.iter().map(|q| pt(*q)).collect(),
+    }
+}
+
+/// The ellipse `s` taken through the affine map `f` (its centre, its axes, and the stretch it's
+/// drawn along going with them); anything else as it is.
+pub fn ellipse_mapped(s: &EditShape, f: impl Fn(Pt) -> Pt) -> EditShape {
+    let EditShape::Ellipse {
+        c,
+        a,
+        b,
+        theta,
+        circle,
+        pressure,
+        start,
+        sweep,
+    } = s
+    else {
+        return s.clone();
+    };
+    let (cs, sn) = (theta.cos() as f32, theta.sin() as f32);
+    let c0 = pt(*c);
+    let c1 = f(c0);
+    let u = sub(f(add(c0, mul((cs, sn), *a as f32))), c1);
+    let v = sub(f(add(c0, mul((-sn, cs), *b as f32))), c1);
+    let (na, nb, nt, ns, nw) = principal(u, v, *start as f32, *sweep as f32);
+    EditShape::Ellipse {
+        c: [c1.0 as f64, c1.1 as f64],
+        a: na as f64,
+        b: nb as f64,
+        theta: nt as f64,
+        circle: *circle && (na - nb).abs() < 0.01 * na.max(nb).max(1.0),
+        pressure: *pressure,
+        start: ns as f64,
+        sweep: nw as f64,
     }
 }
 
@@ -544,9 +1271,14 @@ fn snap_angle(from: Pt, p: Pt) -> Pt {
 /// keeps its proportions and turns in 15° steps.
 pub fn move_handle(s: &EditShape, i: usize, p: Pt, shift: bool) -> EditShape {
     let q = [p.0 as f64, p.1 as f64];
+    if !s.is_whole() && matches!(s, EditShape::Ellipse { .. }) {
+        return move_arc_handle(s, i, p);
+    }
     let mut out = s.clone();
     match &mut out {
-        EditShape::Poly { pts, closed, .. } => {
+        EditShape::Poly {
+            pts, closed, rect, ..
+        } => {
             let n = pts.len();
             if i >= n {
                 return out;
@@ -569,7 +1301,7 @@ pub fn move_handle(s: &EditShape, i: usize, p: Pt, shift: bool) -> EditShape {
                 return out;
             }
             let d = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
-            if *closed && n == 4 {
+            if *closed && n == 4 && *rect {
                 // a rectangle stays one: the opposite corner stays put, the corners either
                 // side slide along their sides; a square stays square (grows along its
                 // diagonal)
@@ -647,29 +1379,116 @@ pub fn move_handle(s: &EditShape, i: usize, p: Pt, shift: bool) -> EditShape {
                 *c = q;
                 return out;
             }
-            let r = (q[0] - c[0]).hypot(q[1] - c[1]).max(2.0);
-            if i == 1 {
-                let p2 = if shift { snap_angle(pt(*c), p) } else { p };
-                *theta = ((p2.1 as f64 - c[1]).atan2(p2.0 as f64 - c[0])) as f64;
+            if i > 4 {
+                return out;
+            }
+            // an axis's end (ProCraft's): the opposite end stays, the centre half way between
+            // them, the other axis keeping its length at a right angle (a circle so dragged is
+            // an ellipse; with Shift it keeps its proportions, and turns in 15° steps)
+            let h = handles(s);
+            let fixed = h[1 + (i + 1) % 4];
+            let to = if shift { snap_angle(fixed, p) } else { p };
+            let axis = mul(sub(to, fixed), 0.5);
+            let r = len(axis) as f64;
+            if r < 0.5 {
+                return out;
+            }
+            let centre = add(fixed, axis);
+            *c = [centre.0 as f64, centre.1 as f64];
+            let dir = unit(axis);
+            if i % 2 == 1 {
+                // (the first axis: its ends are 1 and 3, 3 pointing back)
+                let d = if i == 1 { dir } else { mul(dir, -1.0) };
+                *theta = (d.1 as f64).atan2(d.0 as f64);
                 let old = *a;
                 *a = r;
-                if *circle {
-                    *b = r;
-                } else if shift {
+                if shift {
                     *b *= r / old.max(1e-6);
                 }
             } else {
+                // (the second: 2 and 4; it lies a quarter turn on from the first)
+                let d = if i == 2 { dir } else { mul(dir, -1.0) };
+                *theta = (-(d.0 as f64)).atan2(d.1 as f64);
                 let old = *b;
                 *b = r;
-                if *circle {
-                    *a = r;
-                } else if shift {
+                if shift {
                     *a *= r / old.max(1e-6);
                 }
+            }
+            *circle = *circle && shift;
+        }
+        EditShape::Curve {
+            nodes,
+            anchors,
+            closed,
+            ..
+        } => {
+            let n = nodes.len();
+            if i >= n {
+                return out;
+            }
+            let old = nodes[i];
+            let last = n - 1;
+            if i.is_multiple_of(3) {
+                // an anchor takes its controls along (a closed curve's first is its last too)
+                let by = [q[0] - old[0], q[1] - old[1]];
+                let mut moved: Vec<usize> = vec![i];
+                if i > 0 {
+                    moved.push(i - 1);
+                }
+                if i < last {
+                    moved.push(i + 1);
+                }
+                if *closed && (i == 0 || i == last) {
+                    moved = vec![0, 1, last - 1, last];
+                }
+                for k in moved {
+                    nodes[k] = [nodes[k][0] + by[0], nodes[k][1] + by[1]];
+                }
+                return out;
+            }
+            nodes[i] = q;
+            // a control of a smooth anchor takes the one the other side with it, mirrored
+            let anchor = if i % 3 == 1 { i - 1 } else { i + 1 };
+            let pair = if i % 3 == 1 {
+                i.checked_sub(2).or((*closed).then(|| last - 1))
+            } else {
+                Some(i + 2)
+                    .filter(|&k| k <= last)
+                    .or((*closed).then_some(1))
+            };
+            let smooth = anchors.get(anchor / 3).is_none_or(|a| *a == 0);
+            if smooth && let Some(k) = pair {
+                let c = nodes[anchor];
+                nodes[k] = [2.0 * c[0] - q[0], 2.0 * c[1] - q[1]];
             }
         }
     }
     out
+}
+
+/// An arc's handle dragged (ProCraft's): its start or end takes the whole arc with it, turned
+/// and sized about the other end; its middle bends it, its ends staying put.
+fn move_arc_handle(s: &EditShape, i: usize, p: Pt) -> EditShape {
+    let h = handles(s);
+    let (start, middle, end) = (h[0], h[1], h[2]);
+    if i != 1 {
+        let (moving, other) = if i == 0 { (start, end) } else { (end, start) };
+        if dist(p, other) < 1.0 {
+            return s.clone();
+        }
+        let (k, r) = follow(other, moving, p, false);
+        return transform(s, other, k, r);
+    }
+    // every point goes by as much as it stands off the line between the ends, which leaves an
+    // ellipse an ellipse; a middle on that line would flatten it for good
+    let across = unit((start.1 - end.1, end.0 - start.0));
+    let (was, now) = (dot(sub(middle, start), across), dot(sub(p, start), across));
+    if was.abs() < 1e-3 || now.abs() < 1.0 {
+        return s.clone();
+    }
+    let by = sub(p, middle);
+    ellipse_mapped(s, |q| add(q, mul(by, dot(sub(q, start), across) / was)))
 }
 
 /// The middle of a closed shape's corners.
@@ -721,12 +1540,16 @@ pub fn perfect(s: &EditShape) -> EditShape {
             let r = (*a + *b) / 2.0;
             (*a, *b, *circle) = (r, r, true);
         }
-        EditShape::Poly { pts, closed, .. } => {
+        EditShape::Curve { .. } => {}
+        EditShape::Poly {
+            pts, closed, rect, ..
+        } => {
             let n = pts.len();
             if !*closed && n == 2 {
                 let r = snap_angle(pt(pts[0]), pt(pts[1]));
                 pts[1] = [r.0 as f64, r.1 as f64];
             } else if *closed && n == 4 {
+                *rect = true;
                 // a square the rectangle's way round: its first side's direction, the
                 // sides' mean length, about the same middle
                 let c = [
@@ -786,7 +1609,9 @@ pub fn perfect(s: &EditShape) -> EditShape {
 /// snap and drag): a line's or curve's start, a closed shape's middle.
 pub fn pivot(s: &EditShape) -> Pt {
     match s {
+        EditShape::Ellipse { start, .. } if !s.is_whole() => ellipse_at(s, *start),
         EditShape::Ellipse { c, .. } => (c[0] as f32, c[1] as f32),
+        EditShape::Curve { nodes, .. } => nodes.first().map_or((0.0, 0.0), |p| pt(*p)),
         EditShape::Poly { pts, closed, .. } => {
             if *closed {
                 let n = pts.len().max(1) as f64;
@@ -820,7 +1645,7 @@ pub fn transform(s: &EditShape, pivot: Pt, scale: f32, rot: f32) -> EditShape {
             *b *= k;
             *theta += rot as f64;
         }
-        EditShape::Poly { pts, .. } => {
+        EditShape::Poly { pts, .. } | EditShape::Curve { nodes: pts, .. } => {
             for p in pts.iter_mut() {
                 *p = map(*p);
             }
@@ -850,6 +1675,34 @@ pub fn follow(pivot: Pt, from: Pt, to: Pt, steps: bool) -> (f32, f32) {
 /// with corners, and its loose and perfect forms (Ellipse / Circle, Rectangle / Square,
 /// Triangle / Even triangle, Line / Line at 15°). Each: its name, the action it asks for,
 /// whether it's the one now.
+/// The bar's other kinds for a shape (`alts`, as it snapped: a quadrilateral's rectangle and
+/// ellipse, an arc's line…), each fitted again to the stroke when picked. An open stroke's
+/// line, corners and curve are on the bar already (Straight / Corners / Curved).
+pub fn kind_choices(s: &EditShape, alts: &[Kind]) -> Vec<(&'static str, &'static str, bool)> {
+    let open_poly = matches!(s, EditShape::Poly { closed: false, .. });
+    let now = kind_of(s);
+    alts.iter()
+        .filter(|k| {
+            **k != now && !(open_poly && matches!(k, Kind::Line | Kind::Polyline | Kind::Curve))
+        })
+        .map(|k| (k.label(), k.action(), false))
+        .collect()
+}
+
+/// Everything on the Edit shape bar, in order: the other kinds ([`kind_choices`]), then
+/// [`bar_choices`]; and how many of the first are kinds.
+pub fn all_bar_choices(
+    s: &EditShape,
+    kept: Option<&EditShape>,
+    solid: bool,
+    alts: &[Kind],
+) -> (Vec<(&'static str, &'static str, bool)>, usize) {
+    let mut v = kind_choices(s, alts);
+    let n = v.len();
+    v.extend(bar_choices(s, kept, solid));
+    (v, n)
+}
+
 pub fn bar_choices(
     s: &EditShape,
     kept: Option<&EditShape>,
@@ -859,13 +1712,20 @@ pub fn bar_choices(
     let is_perfect = is_perfect(s);
     match s {
         EditShape::Ellipse { circle, .. } => {
-            v.push(("Ellipse", "Shape: free", !*circle && !is_perfect));
-            v.push(("Circle", "Shape: perfect", *circle || is_perfect));
+            let (loose, round) = if s.is_whole() {
+                ("Ellipse", "Circle")
+            } else {
+                ("Arc", "Round arc")
+            };
+            v.push((loose, "Shape: free", !*circle && !is_perfect));
+            v.push((round, "Shape: perfect", *circle || is_perfect));
         }
+        EditShape::Curve { .. } => {}
         EditShape::Poly {
             pts,
             closed,
             smooth,
+            rect,
             ..
         } => {
             let n = pts.len();
@@ -887,7 +1747,8 @@ pub fn bar_choices(
             let pair = match (*closed, n) {
                 (false, 2) => Some(("Line", "Line at 15°")),
                 (true, 3) => Some(("Triangle", "Even triangle")),
-                (true, 4) => Some(("Rectangle", "Square")),
+                (true, 4) if *rect => Some(("Rectangle", "Square")),
+                (true, 4) => Some(("Quad", "Square")),
                 (true, _) if star_of(pts).is_some() => Some(("Star", "Even star")),
                 (true, 5) => Some(("Pentagon", "Even pentagon")),
                 (true, 6) => Some(("Hexagon", "Even hexagon")),
@@ -924,6 +1785,7 @@ pub fn as_line(s: &EditShape) -> Option<EditShape> {
             closed: false,
             smooth: false,
             pressure: *pressure,
+            rect: false,
         }),
         _ => None,
     }
@@ -957,6 +1819,8 @@ pub fn loosen(s: &EditShape, kept: Option<&EditShape>) -> Option<EditShape> {
         theta,
         pressure,
         circle,
+        start,
+        sweep,
     } = *s
     {
         // (an ellipse already: only its circle mark goes)
@@ -964,23 +1828,24 @@ pub fn loosen(s: &EditShape, kept: Option<&EditShape>) -> Option<EditShape> {
             return circle.then(|| bar_apply(s, "free")).flatten();
         }
         let r = (a + b) / 2.0;
-        let (ratio, theta) = match kept {
-            Some(EditShape::Ellipse {
-                a: ka,
-                b: kb,
-                theta: kt,
-                ..
-            }) if *ka > 0.0 && *kb > 0.0 && (ka - kb).abs() > 0.01 * ka.max(*kb) => (ka / kb, *kt),
-            _ => (1.25f64 * 1.25, theta),
+        // (the kept ellipse's axes, as much bigger or smaller as the circle is now than the
+        // one it made: exactly it again when the circle hasn't changed size)
+        let (na, nb) = match kept {
+            Some(EditShape::Ellipse { a: ka, b: kb, .. }) if *ka > 0.0 && *kb > 0.0 => {
+                let k = r / ((ka + kb) / 2.0);
+                (ka * k, kb * k)
+            }
+            _ => (r * 1.25, r / 1.25),
         };
-        let k = ratio.sqrt();
         return Some(EditShape::Ellipse {
             c,
-            a: r * k,
-            b: r / k,
+            a: na,
+            b: nb,
             theta,
             circle: false,
             pressure,
+            start,
+            sweep,
         });
     }
     let EditShape::Poly { pts, closed, .. } = s else {
@@ -1059,9 +1924,7 @@ pub fn loosen(s: &EditShape, kept: Option<&EditShape>) -> Option<EditShape> {
 
 /// Its pressure.
 pub fn pressure(s: &EditShape) -> f32 {
-    match s {
-        EditShape::Poly { pressure, .. } | EditShape::Ellipse { pressure, .. } => *pressure as f32,
-    }
+    s.pressure() as f32
 }
 
 // ---- 3D forms from a flat shape: its front face, and one more stroke for what shows of the
@@ -1071,7 +1934,7 @@ pub fn pressure(s: &EditShape) -> f32 {
 /// for one with no 3D form.
 pub fn solid_name(s: &EditShape) -> Option<&'static str> {
     match s {
-        EditShape::Ellipse { .. } => Some("Cylinder"),
+        EditShape::Ellipse { .. } if s.is_whole() => Some("Cylinder"),
         EditShape::Poly {
             pts,
             closed: true,
@@ -1092,7 +1955,7 @@ pub fn solid_name(s: &EditShape) -> Option<&'static str> {
 pub fn solid_origin(s: &EditShape) -> Pt {
     match s {
         EditShape::Ellipse { c, .. } => pt(*c),
-        EditShape::Poly { pts, .. } => pt(centre(pts)),
+        EditShape::Poly { pts, .. } | EditShape::Curve { nodes: pts, .. } => pt(centre(pts)),
     }
 }
 
@@ -1113,7 +1976,7 @@ pub fn solid_depth(s: &EditShape) -> (f64, f64) {
             let len = 1.5 * a.max(*b);
             (dx * len, dy * len)
         }
-        EditShape::Poly { pts, .. } => {
+        EditShape::Poly { pts, .. } | EditShape::Curve { nodes: pts, .. } => {
             let c = centre(pts);
             let r = pts
                 .iter()
@@ -1134,6 +1997,7 @@ pub fn solid_back(s: &EditShape, depth: (f64, f64)) -> Vec<Pt> {
     let off = |p: [f64; 2]| (p[0] + dx) as f32;
     let back = |p: [f64; 2]| (off(p), (p[1] + dy) as f32);
     match s {
+        EditShape::Curve { .. } => Vec::new(),
         EditShape::Poly { pts, .. } if pts.len() == 3 => {
             // a pyramid: the triangle its front face, its top the apex; a base corner goes
             // back, joined to the apex: the base's back edge and the side face's
@@ -1210,6 +2074,11 @@ pub fn solid_back(s: &EditShape, depth: (f64, f64)) -> Vec<Pt> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The shape a stroke snaps to, at the usual zoom.
+    fn recognise(p: &[Pt]) -> Option<Shape> {
+        super::recognise(p, END_HOOK_PX)
+    }
 
     /// A stroke going round `corners` (closed), a few points per side, with a little wobble.
     fn drawn(corners: &[Pt]) -> Vec<Pt> {
@@ -1293,6 +2162,7 @@ mod tests {
             closed,
             smooth: false,
             pressure: 0.5,
+            rect: closed && p.len() == 4,
         };
         // a stretched hexagon, a lopsided star, a rectangle, a triangle, a line
         let mut hex = regular(6, 100.0, None);
@@ -1359,6 +2229,7 @@ mod tests {
                 closed: true,
                 smooth: false,
                 pressure: 0.5,
+                rect: false,
             });
             let h = handles(&s)[0];
             let moved = move_handle(&s, 0, (h.0 + 40.0, h.1 - 30.0), false);
@@ -1374,6 +2245,7 @@ mod tests {
             closed: true,
             smooth: false,
             pressure: 0.5,
+            rect: false,
         };
         let rect = poly(&[(0.0, 0.0), (200.0, 0.0), (200.0, 100.0), (0.0, 100.0)]);
         assert_eq!(solid_name(&rect), Some("Box"));
@@ -1406,6 +2278,8 @@ mod tests {
             theta: 0.0,
             circle: false,
             pressure: 0.5,
+            start: 0.0,
+            sweep: std::f64::consts::TAU,
         };
         assert_eq!(solid_name(&e), Some("Cylinder"));
         let d = solid_depth(&e);
@@ -1428,6 +2302,7 @@ mod tests {
                 closed: false,
                 smooth: false,
                 pressure: 0.5,
+                rect: false,
             }),
             None
         );
@@ -1450,6 +2325,8 @@ mod tests {
             theta: 0.3,
             circle: false,
             pressure: 0.5,
+            start: 0.0,
+            sweep: std::f64::consts::TAU,
         };
         // Circle, then the circle moved; Ellipse: the drawn proportions and turn, where it is
         let EditShape::Ellipse { a, b, .. } = perfect(&drawn) else {
@@ -1462,6 +2339,8 @@ mod tests {
             theta: 0.3,
             circle: true,
             pressure: 0.5,
+            start: 0.0,
+            sweep: std::f64::consts::TAU,
         };
         let Some(EditShape::Ellipse {
             c,
@@ -1486,6 +2365,8 @@ mod tests {
             theta: 0.0,
             circle: true,
             pressure: 0.5,
+            start: 0.0,
+            sweep: std::f64::consts::TAU,
         };
         let Some(EditShape::Ellipse { a, b, circle, .. }) = loosen(&round, None) else {
             panic!("an ellipse")
@@ -1506,6 +2387,7 @@ mod tests {
             closed: true,
             smooth: false,
             pressure: 0.5,
+            rect: true,
         };
         // corner 2 dragged out: the opposite corner (0) stays, still a rectangle
         let EditShape::Poly { pts, .. } = move_handle(&rect, 2, (260.0, 150.0), false) else {
@@ -1531,6 +2413,7 @@ mod tests {
             closed: true,
             smooth: false,
             pressure: 0.5,
+            rect: false,
         });
         let EditShape::Poly { pts, .. } = move_handle(&tri, 0, (-80.0, -60.0), false) else {
             panic!()
@@ -1553,6 +2436,7 @@ mod tests {
             closed: false,
             smooth: false,
             pressure: 0.5,
+            rect: false,
         };
         let pv = pivot(&line);
         assert_eq!(pv, (0.0, 0.0));
@@ -1578,6 +2462,8 @@ mod tests {
             theta: 0.0,
             circle: false,
             pressure: 0.5,
+            start: 0.0,
+            sweep: std::f64::consts::TAU,
         };
         let t = transform(&e, pivot(&e), 2.0, 0.5);
         let EditShape::Ellipse { c, a, b, theta, .. } = t else {
@@ -1600,7 +2486,13 @@ mod tests {
                 (200.0 + r * t.cos(), 200.0 + r * t.sin())
             })
             .collect();
-        assert_eq!(recognise(&circle).unwrap().kind, Kind::Circle);
+        // (a round loop is the ellipse it was: Circle is its perfect form, picked)
+        let round = recognise(&circle).unwrap();
+        assert_eq!(round.kind, Kind::Ellipse);
+        let EditShape::Ellipse { a, b, .. } = round.edit else {
+            panic!()
+        };
+        assert!((a / b) < 1.1 && (a - 80.0).abs() < 4.0, "{a} × {b}");
         let mut boxy = Vec::new();
         for (a, b) in [
             ((0.0, 0.0), (200.0, 0.0)),
@@ -1713,14 +2605,18 @@ mod tests {
                 for (name, meant) in curves {
                     let s = recognise(&wobble(meant.clone(), amt, seed))
                         .unwrap_or_else(|| panic!("{name} ({amt} px, {seed}): nothing"));
-                    assert_eq!(s.kind, Kind::Curve, "{name} ({amt} px, {seed})");
+                    // one even bend: an arc of an ellipse (its curvature even end to end);
+                    // more than one: a smooth curve through them
+                    let s_bend = name == "an S";
+                    let want = if s_bend { Kind::Curve } else { Kind::Arc };
+                    assert_eq!(s.kind, want, "{name} ({amt} px, {seed})");
                     let off = strays(&s, &meant);
-                    assert!(off < 12.0, "{name} ({amt} px, {seed}): {off:.1} px off");
-                    // (its editable form is smooth: drawn and kept as a curve)
-                    assert!(matches!(
-                        editable(&s, 1.0),
-                        EditShape::Poly { smooth: true, .. }
-                    ));
+                    let most = if s_bend { 12.0 } else { 4.0 + amt };
+                    assert!(off < most, "{name} ({amt} px, {seed}): {off:.1} px off");
+                    if !s_bend {
+                        assert!(matches!(editable(&s, 1.0), EditShape::Ellipse { .. }));
+                        assert!(!s.edit.is_whole(), "{name}: left open");
+                    }
                 }
                 let zig = wobble(
                     path(&[(10.0, 10.0), (150.0, 120.0), (300.0, 10.0)], 30),
@@ -1777,15 +2673,576 @@ mod tests {
                     seed,
                 ))
                 .unwrap_or_else(|| panic!("{name}: nothing"));
-                assert_eq!(s.kind, Kind::Circle, "{name}");
-                let c = s
-                    .points
-                    .iter()
-                    .fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
-                let n = s.points.len() as f32;
-                let r = dist((c.0 / n, c.1 / n), s.points[0]);
-                assert!((r - 80.0).abs() < 8.0, "{name}: radius {r}");
+                let EditShape::Ellipse { a, b, c, .. } = s.edit else {
+                    panic!()
+                };
+                assert!(
+                    (a - 80.0).abs() < 6.0 && (b - 80.0).abs() < 6.0,
+                    "{name}: {a} × {b}"
+                );
+                assert!(dist(pt(c), (200.0, 200.0)) < 5.0, "{name}: centre {c:?}");
+                // (as far round as it went: past its start closed, short of it open)
+                assert_eq!(s.edit.is_whole(), turns > 2.0, "{name}");
+                let began = (200.0 + 80.0 * 0.3f32.cos(), 200.0 + 80.0 * 0.3f32.sin());
+                assert!(
+                    dist(s.points[0], began) < 8.0,
+                    "{name}: starts where the pen did"
+                );
             }
         }
+    }
+
+    // ---- ported from ProCraft's QuickShape tests (MIT OR Apache-2.0) ----
+
+    /// The farthest the stroke strays from the shape's outline.
+    fn stray(s: &Shape, pts: &[Pt]) -> f32 {
+        pts.iter()
+            .map(|q| {
+                s.points
+                    .windows(2)
+                    .map(|w| seg_dist(*q, w[0], w[1]))
+                    .fold(f32::MAX, f32::min)
+            })
+            .fold(0.0, f32::max)
+    }
+
+    fn wobbly_circle(r: f32, squash: f32, n: usize) -> Vec<Pt> {
+        (0..=n)
+            .map(|i| {
+                let t = i as f32 / n as f32 * TAU;
+                (
+                    200.0 + r * t.cos() + 3.0 * (5.0 * t).sin(),
+                    200.0 + r * squash * t.sin(),
+                )
+            })
+            .collect()
+    }
+
+    fn polygon_path(corners: &[Pt], per_side: usize) -> Vec<Pt> {
+        let mut out = Vec::new();
+        for i in 0..corners.len() {
+            let (a, b) = (corners[i], corners[(i + 1) % corners.len()]);
+            for k in 0..per_side {
+                let q = lerp(a, b, k as f32 / per_side as f32);
+                out.push((q.0, q.1 + if k % 2 == 0 { 1.0 } else { -1.0 }));
+            }
+        }
+        out.push(corners[0]);
+        out
+    }
+
+    /// A bow far flatter than a circle.
+    fn flat_bow() -> Vec<Pt> {
+        (0..=60)
+            .map(|i| {
+                let t = 0.4 + i as f32 / 60.0 * 2.3;
+                (500.0 + 400.0 * t.cos(), 300.0 + 90.0 * t.sin())
+            })
+            .collect()
+    }
+
+    /// A hand's go round an ellipse about (400, 300) with half-axes 160 and 100, turned a
+    /// little: `turns` of the way round from its upper left, a little lumpy and trembling.
+    fn hand_round(turns: f32) -> Vec<Pt> {
+        let n = (turns * 200.0) as usize;
+        let (sin, cos) = 0.3f32.sin_cos();
+        (0..=n)
+            .map(|i| {
+                let a = -2.0 + i as f32 / 200.0 * TAU;
+                let lumps = 1.0 + 0.04 * (2.0 * a + 1.3).sin();
+                let tremor = 0.4 * (((i * 37 % 11) as f32 / 5.0) - 1.0);
+                let (x, y) = (160.0 * lumps * a.cos() + tremor, 100.0 * lumps * a.sin());
+                (400.0 + x * cos - y * sin, 300.0 + x * sin + y * cos)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_nearly_straight_stroke_is_a_line() {
+        let pts: Vec<Pt> = (0..40)
+            .map(|i| (i as f32 * 8.0, 100.0 + if i % 2 == 0 { 2.0 } else { -2.0 }))
+            .collect();
+        let found = recognise(&pts).unwrap();
+        assert_eq!(found.kind, Kind::Line);
+        assert_eq!(found.points, vec![pts[0], pts[39]]);
+    }
+
+    /// #577: a nearly round loop stays the ellipse it was (Circle is its perfect form), and
+    /// Circle and Ellipse go back and forth exactly; the outline starts where the pen did.
+    #[test]
+    fn closed_round_strokes_are_ellipses_and_circles() {
+        let found = recognise(&wobbly_circle(100.0, 0.6, 80)).unwrap();
+        assert_eq!(found.kind, Kind::Ellipse);
+        let EditShape::Ellipse { c, a, b, .. } = found.edit else {
+            panic!()
+        };
+        assert!(dist(pt(c), (200.0, 200.0)) < 5.0, "{c:?}");
+        assert!(
+            (a.max(b) - 100.0).abs() < 8.0 && (a.min(b) - 60.0).abs() < 8.0,
+            "{a} {b}"
+        );
+        // the outline starts where the stroke did
+        assert!(
+            dist(found.points[0], (303.0, 200.0)) < 12.0,
+            "{:?}",
+            found.points[0]
+        );
+        // round: still the ellipse it fits, its Circle one choice away and back
+        let round = recognise(&wobbly_circle(100.0, 1.0, 80)).unwrap();
+        assert_eq!(round.kind, Kind::Ellipse);
+        let e = editable(&round, 0.5);
+        assert!(bar_choices(&e, None, false).iter().any(|c| c.0 == "Circle"));
+        let circle = bar_apply(&e, "perfect").unwrap();
+        assert_eq!(kind_of(&circle), Kind::Circle);
+        let back = loosen(&circle, Some(&e)).unwrap();
+        let (EditShape::Ellipse { a: a1, b: b1, .. }, EditShape::Ellipse { a: a0, b: b0, .. }) =
+            (&back, &e)
+        else {
+            panic!()
+        };
+        assert!(
+            (a1 - a0).abs() < 1e-6 && (b1 - b0).abs() < 1e-6,
+            "back to {a0} × {b0}"
+        );
+        // (the outline still starts where the pen did, as a circle too: its taper there)
+        assert!(dist(shape_path(&circle)[0], shape_path(&e)[0]) < 12.0);
+    }
+
+    /// #578: a roughly drawn box snaps to a true rectangle at its own angle; any four-cornered
+    /// loop to a quadrilateral (the rectangle and ellipse its other choices); a triangle to
+    /// a triangle.
+    #[test]
+    fn closed_cornered_strokes_are_polygons() {
+        let boxy = [
+            (100.0, 100.0),
+            (400.0, 105.0),
+            (395.0, 300.0),
+            (105.0, 295.0),
+        ];
+        let found = candidates(&polygon_path(&boxy, 20), END_HOOK_PX);
+        let kinds: Vec<Kind> = found.iter().map(|s| s.kind).collect();
+        assert_eq!(kinds[0], Kind::Rectangle, "{kinds:?}");
+        assert!(
+            kinds.contains(&Kind::Quad) && kinds.contains(&Kind::Ellipse),
+            "{kinds:?}"
+        );
+        // the rectangle at the box's own angle (about 1°), its corners square
+        let EditShape::Poly { pts, rect, .. } = &found[0].edit else {
+            panic!()
+        };
+        assert!(*rect);
+        let side = sub(pt(pts[1]), pt(pts[0]));
+        let turn = side.1.atan2(side.0).to_degrees().rem_euclid(90.0);
+        assert!(turn.min(90.0 - turn) < 3.0, "turned {turn}°");
+        let corner = dot(
+            unit(sub(pt(pts[1]), pt(pts[0]))),
+            unit(sub(pt(pts[2]), pt(pts[1]))),
+        );
+        assert!(corner.abs() < 1e-4, "square corners");
+        // a lopsided four-cornered loop: a quadrilateral, its corners as drawn
+        let kite = [
+            (100.0, 100.0),
+            (420.0, 160.0),
+            (300.0, 330.0),
+            (130.0, 260.0),
+        ];
+        let found = candidates(&polygon_path(&kite, 20), END_HOOK_PX);
+        assert_eq!(found[0].kind, Kind::Quad, "{:?}", found[0].kind);
+        let EditShape::Poly { rect, .. } = found[0].edit else {
+            panic!()
+        };
+        assert!(!rect);
+        let tri = [(200.0, 50.0), (350.0, 300.0), (50.0, 300.0)];
+        let found = recognise(&polygon_path(&tri, 25)).unwrap();
+        assert_eq!(found.kind, Kind::Triangle);
+        // its even form is a choice on the bar
+        let e = editable(&found, 0.5);
+        assert!(
+            bar_choices(&e, None, false)
+                .iter()
+                .any(|c| c.0 == "Even triangle")
+        );
+    }
+
+    /// #578: a rounded triangle that is really a circle is the circle (an ellipse round
+    /// enough), not a triangle.
+    #[test]
+    fn a_round_loop_with_three_soft_corners_is_round() {
+        let soft: Vec<Pt> = (0..=90)
+            .map(|i| {
+                let t = i as f32 / 90.0 * TAU;
+                let r = 120.0 + 6.0 * (3.0 * t).cos();
+                (300.0 + r * t.cos(), 300.0 + r * t.sin())
+            })
+            .collect();
+        assert_eq!(recognise(&soft).unwrap().kind, Kind::Ellipse);
+    }
+
+    #[test]
+    fn an_arc_is_the_stretch_of_an_ellipse_the_stroke_swept() {
+        let bow = flat_bow();
+        let arc = recognise(&bow).unwrap();
+        assert_eq!(arc.kind, Kind::Arc);
+        let st = stray(&arc, &bow);
+        assert!(st < 1.0, "strays {st}");
+        let h = handles(&arc.edit);
+        assert_eq!(h.len(), 3);
+        assert!(
+            dist(h[0], bow[0]) < 1.0 && dist(h[2], bow[60]) < 1.0,
+            "{h:?}"
+        );
+        // drawn the other way, it starts from the other end
+        let back: Vec<Pt> = bow.iter().rev().copied().collect();
+        let h = handles(&recognise(&back).unwrap().edit);
+        assert!(
+            dist(h[0], bow[60]) < 1.0 && dist(h[2], bow[0]) < 1.0,
+            "{h:?}"
+        );
+        // turned, and with a hand's wobble, it still follows
+        let turned: Vec<Pt> = bow
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let w = 2.0 * (((i * 37 % 11) as f32 / 5.0) - 1.0);
+                (0.6 * p.0 - 0.8 * p.1, 0.8 * p.0 + 0.6 * p.1 + w)
+            })
+            .collect();
+        let arc = recognise(&turned).unwrap();
+        assert_eq!(arc.kind, Kind::Arc);
+        let st = stray(&arc, &turned);
+        assert!(st < 6.0, "strays {st}");
+    }
+
+    /// #574: a quarter circle's arc bends evenly end to end: no elbows, and it leaves its
+    /// start the way the stroke did (the Catmull-Rom curve was 10.7° off).
+    #[test]
+    fn a_quarter_circle_bends_evenly_from_end_to_end() {
+        let quarter: Vec<Pt> = (0..=60)
+            .map(|i| {
+                let t = PI + i as f32 / 60.0 * 0.5 * PI;
+                (200.0 + 150.0 * t.cos(), 200.0 + 150.0 * t.sin())
+            })
+            .collect();
+        let arc = recognise(&quarter).unwrap();
+        assert_eq!(arc.kind, Kind::Arc);
+        // every point of it as far from the centre: the curvature even
+        for p in &arc.points {
+            assert!((dist(*p, (200.0, 200.0)) - 150.0).abs() < 0.5, "{p:?}");
+        }
+        let p = &arc.points;
+        let way = sub(p[1], p[0]);
+        let meant = sub(quarter[1], quarter[0]);
+        let off = (cross(way, meant).atan2(dot(way, meant)))
+            .to_degrees()
+            .abs();
+        assert!(off < 2.0, "leaves {off}° off");
+    }
+
+    #[test]
+    fn a_hook_drawn_by_hand_is_a_curve_not_a_polyline() {
+        // a hand's hook: over the top, down the right side and away
+        let knots = [
+            (270.0, 595.0),
+            (285.0, 550.0),
+            (330.0, 535.0),
+            (380.0, 545.0),
+            (400.0, 610.0),
+            (385.0, 700.0),
+            (340.0, 770.0),
+            (275.0, 820.0),
+        ];
+        let at = |i: usize| knots[i.min(knots.len() - 1)];
+        let hook: Vec<Pt> = (0..knots.len() - 1)
+            .flat_map(|i| {
+                let (a, b, c, d) = (at(i.saturating_sub(1)), at(i), at(i + 1), at(i + 2));
+                (0..12).map(move |k| {
+                    let t = k as f32 / 12.0;
+                    let (t2, t3) = (t * t, t * t * t);
+                    let spline = |p: f32, q: f32, r: f32, s: f32| {
+                        0.5 * (2.0 * q
+                            + (r - p) * t
+                            + (2.0 * p - 5.0 * q + 4.0 * r - s) * t2
+                            + (3.0 * q - p - 3.0 * r + s) * t3)
+                    };
+                    (spline(a.0, b.0, c.0, d.0), spline(a.1, b.1, c.1, d.1))
+                })
+            })
+            .collect();
+        // more than half way round the ellipse it lies on: that ellipse, open where the hook
+        // didn't go; never corners
+        let shape = recognise(&hook).unwrap();
+        assert_eq!(shape.kind, Kind::Arc);
+        let EditShape::Ellipse { sweep, .. } = shape.edit else {
+            panic!()
+        };
+        assert!(sweep.abs() >= std::f64::consts::PI, "{sweep}");
+        let st = stray(&shape, &hook);
+        assert!(st < 12.0, "strays {st}");
+    }
+
+    #[test]
+    fn an_arc_goes_with_its_ends_and_bends_by_its_middle() {
+        let arc = recognise(&flat_bow()).unwrap().edit;
+        let h = handles(&arc);
+        let (start, middle, end) = (h[0], h[1], h[2]);
+        let to = add(start, (0.0, 500.0));
+        let moved = move_handle(&arc, 2, to, false);
+        let m = handles(&moved);
+        assert!(dist(m[0], start) < 1e-1 && dist(m[2], to) < 1e-1, "{m:?}");
+        // turned and sized about its start, its shape the same
+        let (k, r) = follow(start, end, to, false);
+        let want = shape_path(&transform(&arc, start, k, r));
+        for q in shape_path(&moved) {
+            let off = want
+                .windows(2)
+                .map(|w| seg_dist(q, w[0], w[1]))
+                .fold(f32::MAX, f32::min);
+            assert!(off < 0.5, "{q:?} {off} off");
+        }
+        let bent = move_handle(
+            &arc,
+            1,
+            add(middle, mul(sub(middle, lerp(start, end, 0.5)), 0.5)),
+            false,
+        );
+        let b = handles(&bent);
+        assert!(dist(b[0], start) < 0.1 && dist(b[2], end) < 0.1, "{b:?}");
+        let near = shape_path(&bent)
+            .windows(2)
+            .map(|w| seg_dist(b[1], w[0], w[1]))
+            .fold(f32::MAX, f32::min);
+        assert!(near < 1.0, "the curve passes {near} from its middle");
+        // not flattened for good
+        assert_eq!(move_handle(&bent, 1, lerp(start, end, 0.5), false), bent);
+    }
+
+    #[test]
+    fn a_hook_at_the_end_is_left_off_and_a_clean_end_kept() {
+        // a straight line that runs on past where it ends, then comes back as the pen lifts
+        let mut line: Vec<Pt> = (0..=50).map(|i| (4.0 * i as f32, 100.0)).collect();
+        let clean = line.len();
+        line.extend([(204.0, 98.0), (200.0, 95.0), (194.0, 94.0)]);
+        let reach = end_hook_reach(&line, 30.0);
+        assert_eq!(reach, 30.0);
+        let kept = without_end_hook(&line, reach);
+        assert!(
+            kept.len() <= clean + 1 && kept.len() > clean - 10,
+            "{} of {}",
+            kept.len(),
+            line.len()
+        );
+        assert_eq!(recognise(&line).unwrap().kind, Kind::Line);
+        // a line that comes straight in to its end keeps all of it
+        let straight: Vec<Pt> = (0..=50).map(|i| (4.0 * i as f32, 100.0)).collect();
+        assert_eq!(without_end_hook(&straight, 30.0).len(), straight.len());
+        // a small stroke looks for a hook only near its end
+        assert_eq!(end_hook_reach(&straight[..6], 30.0), 5.0);
+    }
+
+    #[test]
+    fn open_strokes_are_arcs_or_polylines() {
+        let arc: Vec<Pt> = (0..=40)
+            .map(|i| {
+                let t = i as f32 / 40.0 * 2.0;
+                (200.0 + 150.0 * t.cos(), 200.0 + 150.0 * t.sin())
+            })
+            .collect();
+        assert_eq!(recognise(&arc).unwrap().kind, Kind::Arc);
+        // drawn by an unsteady hand (each point up to 9 off the bend): still an arc
+        let wobbly: Vec<Pt> = (0..=60)
+            .map(|i| {
+                let t = i as f32 / 60.0 * 2.1;
+                let r = 300.0 + 9.0 * (((i * 37 % 11) as f32 / 5.0) - 1.0);
+                (500.0 + r * t.cos(), 400.0 + r * t.sin())
+            })
+            .collect();
+        assert_eq!(recognise(&wobbly).unwrap().kind, Kind::Arc);
+        // a corner of 50 degrees, wobbling the same: straight pieces
+        let bent = [
+            (0.0, 0.0),
+            (200.0, 0.0),
+            (200.0 + 200.0 * 0.643, 200.0 * 0.766),
+        ];
+        let mut path = Vec::new();
+        for w in bent.windows(2) {
+            for k in 0..30 {
+                let p = lerp(w[0], w[1], k as f32 / 30.0);
+                path.push((p.0, p.1 + 4.0 * (((k * 37 % 11) as f32 / 5.0) - 1.0)));
+            }
+        }
+        path.push(bent[2]);
+        assert_eq!(recognise(&path).unwrap().kind, Kind::Polyline);
+        let zig = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (200.0, 100.0)];
+        let mut path = Vec::new();
+        for w in zig.windows(2) {
+            for k in 0..15 {
+                path.push(lerp(w[0], w[1], k as f32 / 15.0));
+            }
+        }
+        path.push(zig[3]);
+        let found = recognise(&path).unwrap();
+        assert_eq!(found.kind, Kind::Polyline);
+        assert_eq!(found.points.len(), 4);
+    }
+
+    /// #582: no cap on a polyline's corners: a ten-corner zigzag snaps.
+    #[test]
+    fn a_ten_corner_zigzag_snaps() {
+        let corners: Vec<Pt> = (0..=10)
+            .map(|i| (i as f32 * 60.0, if i % 2 == 0 { 0.0 } else { 90.0 }))
+            .collect();
+        let mut path = Vec::new();
+        for w in corners.windows(2) {
+            for k in 0..12 {
+                path.push(lerp(w[0], w[1], k as f32 / 12.0));
+            }
+        }
+        path.push(corners[10]);
+        let found = recognise(&path).unwrap();
+        assert_eq!(found.kind, Kind::Polyline);
+        assert_eq!(found.points.len(), 11);
+    }
+
+    /// An open stroke half way round the ellipse it fits or more is that ellipse, left open
+    /// where it didn't reach; less far, an arc. Its points cover part of it only.
+    #[test]
+    fn an_open_stroke_half_way_round_or_more_is_its_ellipse() {
+        for turns in [0.55, 0.7, 0.8, 0.88] {
+            let stroke = hand_round(turns);
+            let found = recognise(&stroke).unwrap();
+            assert_eq!(found.kind, Kind::Arc, "{turns} round");
+            assert!(!found.edit.is_whole(), "{turns} round: left open");
+            let EditShape::Ellipse { c, a, b, sweep, .. } = found.edit else {
+                panic!()
+            };
+            assert!(
+                dist(pt(c), (400.0, 300.0)) < 8.0,
+                "{turns} round: centre {c:?}"
+            );
+            assert!(
+                (a.max(b) - 160.0).abs() < 10.0 && (a.min(b) - 100.0).abs() < 8.0,
+                "{turns}: {a} by {b}"
+            );
+            // #574: as far round as the stroke went
+            let went = sweep.abs() / std::f64::consts::TAU;
+            assert!(
+                (went - turns as f64).abs() < 0.05,
+                "{turns} round: drawn {went} round"
+            );
+            // it starts where the stroke began
+            assert!(
+                dist(found.points[0], stroke[0]) < 8.0,
+                "{turns}: starts {:?}",
+                found.points[0]
+            );
+        }
+        for turns in [0.3, 0.42] {
+            let found = recognise(&hand_round(turns)).unwrap();
+            assert_eq!(found.kind, Kind::Arc, "{turns} round");
+            let EditShape::Ellipse { sweep, .. } = found.edit else {
+                panic!()
+            };
+            assert!(
+                sweep.abs() < std::f64::consts::PI,
+                "{turns}: an arc, under half round"
+            );
+        }
+    }
+
+    #[test]
+    fn an_ellipse_that_runs_past_its_start_is_still_an_ellipse() {
+        for turns in [1.03, 1.25, 1.5, 1.8, 2.5] {
+            let mut stroke = hand_round(turns);
+            for _ in 0..2 {
+                let found = recognise(&stroke).unwrap();
+                assert_eq!(found.kind, Kind::Ellipse, "{turns} turns");
+                assert!(found.edit.is_whole(), "{turns} turns: closed");
+                stroke.reverse();
+            }
+        }
+    }
+
+    /// An ellipse goes as far round as its stroke did: one left a little open stays open, one
+    /// run on past its start lies over it (up to twice round).
+    #[test]
+    fn an_ellipse_goes_as_far_round_as_its_stroke_did() {
+        for (turns, want) in [(0.95, 0.95), (1.2, 1.2), (2.0, 2.0)] {
+            let found = recognise(&hand_round(turns)).unwrap();
+            let EditShape::Ellipse { sweep, .. } = found.edit else {
+                panic!()
+            };
+            let went = sweep.abs() / std::f64::consts::TAU;
+            assert!(
+                (went - want).abs() < 0.05,
+                "{turns} turns: drawn {went} round"
+            );
+        }
+    }
+
+    /// A handle of an ellipse or a circle dragged: its opposite stays, the centre half way
+    /// between them, the other axis keeping its length at a right angle (a circle becomes an
+    /// ellipse).
+    #[test]
+    fn dragging_an_ellipse_or_circle_handle_keeps_its_opposite_fixed() {
+        for circle in [false, true] {
+            let shape = EditShape::Ellipse {
+                c: [90.0, 70.0],
+                a: 40.0,
+                b: if circle { 40.0 } else { 20.0 },
+                theta: 0.0,
+                circle,
+                pressure: 0.5,
+                start: 0.0,
+                sweep: std::f64::consts::TAU,
+            };
+            let before = handles(&shape);
+            for index in 1..=4 {
+                let to = add(before[index], (19.0, 8.0));
+                let edited = move_handle(&shape, index, to, false);
+                assert_eq!(
+                    kind_of(&edited),
+                    Kind::Ellipse,
+                    "circle {circle}, handle {index}"
+                );
+                let after = handles(&edited);
+                let opposite = 1 + (index + 1) % 4;
+                assert!(dist(after[index], to) < 1e-3, "{:?} {to:?}", after[index]);
+                assert!(dist(after[opposite], before[opposite]) < 1e-3);
+                assert!(dist(after[0], lerp(to, after[opposite], 0.5)) < 1e-3);
+                let next = 1 + index % 4;
+                let across = dist(before[next], before[0]);
+                assert!((dist(after[next], after[0]) - across).abs() < 1e-3);
+            }
+        }
+    }
+
+    #[test]
+    fn the_bar_refits_another_kind_to_the_stroke() {
+        let boxy = polygon_path(
+            &[
+                (100.0, 100.0),
+                (400.0, 105.0),
+                (395.0, 300.0),
+                (105.0, 295.0),
+            ],
+            20,
+        );
+        let found = candidates(&boxy, END_HOOK_PX);
+        let alts: Vec<Kind> = found[1..].iter().map(|s| s.kind).collect();
+        let now = editable(&found[0], 0.5);
+        let offered = kind_choices(&now, &alts);
+        assert!(
+            offered.iter().any(|c| c.1 == "Shape: as quad"),
+            "{offered:?}"
+        );
+        assert!(
+            offered.iter().any(|c| c.1 == "Shape: as ellipse"),
+            "{offered:?}"
+        );
+        assert_eq!(Kind::from_word("quad"), Some(Kind::Quad));
+        let quad = as_kind(Kind::Quad, &boxy).unwrap();
+        assert_eq!(quad.kind, Kind::Quad);
+        let ell = as_kind(Kind::Ellipse, &boxy).unwrap();
+        assert_eq!(kind_of(&ell.edit), Kind::Ellipse);
     }
 }

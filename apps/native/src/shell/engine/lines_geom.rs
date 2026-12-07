@@ -401,12 +401,37 @@ fn transform_shape(sh: &EditShape, m: Affine) -> EditShape {
             closed,
             pressure,
             smooth,
+            rect,
         } => EditShape::Poly {
             pts: pts.iter().map(|p| map_pt(m, *p)).collect(),
             closed: *closed,
             pressure: *pressure,
             smooth: *smooth,
+            // (a rectangle sheared is no rectangle)
+            rect: *rect && {
+                let mm = m.map(|v| v as f64);
+                (mm[0] * mm[2] + mm[1] * mm[3]).abs()
+                    < 1e-6 * (mm[0].hypot(mm[1]) * mm[2].hypot(mm[3])).max(1e-12)
+            },
         },
+        EditShape::Curve {
+            nodes,
+            anchors,
+            closed,
+            pressure,
+        } => EditShape::Curve {
+            nodes: nodes.iter().map(|p| map_pt(m, *p)).collect(),
+            anchors: anchors.clone(),
+            closed: *closed,
+            pressure: *pressure,
+        },
+        // (an arc: the stretch it's drawn along goes with its axes)
+        EditShape::Ellipse { .. } if !sh.is_whole() => {
+            crate::shell::engine::quickshape::ellipse_mapped(sh, |p| {
+                let q = map_pt(m, [p.0 as f64, p.1 as f64]);
+                (q[0] as f32, q[1] as f32)
+            })
+        }
         EditShape::Ellipse {
             c,
             a,
@@ -414,6 +439,8 @@ fn transform_shape(sh: &EditShape, m: Affine) -> EditShape {
             theta,
             circle,
             pressure,
+            start,
+            sweep,
         } => {
             let mm = m.map(|v| v as f64);
             let (cs, sn) = (theta.cos(), theta.sin());
@@ -435,6 +462,8 @@ fn transform_shape(sh: &EditShape, m: Affine) -> EditShape {
                 theta: nt,
                 circle: *circle && (na - nb).abs() < 0.01 * na.max(nb).max(1.0),
                 pressure: *pressure,
+                start: *start,
+                sweep: *sweep,
             }
         }
     }
@@ -886,6 +915,8 @@ pub mod tests {
             theta: std::f64::consts::FRAC_PI_4,
             circle: false,
             pressure: 0.5,
+            start: 0.0,
+            sweep: std::f64::consts::TAU,
         };
         let maps: [Affine; 5] = [
             [2.0, 0.0, 0.0, 1.0, 3.0, -4.0],   // off-axis non-uniform scale
@@ -947,6 +978,8 @@ pub mod tests {
             theta: 0.0,
             circle: false,
             pressure: 0.5,
+            start: 0.0,
+            sweep: std::f64::consts::TAU,
         });
         let moved = transform(&a, [1.0, 0.0, 0.0, 1.0, 5.0, 7.0]);
         assert_eq!((moved.pts[0], moved.pts[1]), (15.0, 17.0));

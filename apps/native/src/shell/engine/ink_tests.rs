@@ -639,8 +639,8 @@ fn shift_pressed_while_holding_a_snapped_shape_makes_it_perfect() {
     assert_eq!(steps(&e), before + 1, "one step");
 }
 
-/// The user's report: a curve held still at its end came out as straight pieces. On a line
-/// layer it's kept as a curve (its shape smooth), drawn along the arc.
+/// The user's report: a curve held still at its end came out as straight pieces. One even
+/// bend is an arc now, its curvature even end to end (S18-T01).
 #[test]
 fn an_arc_held_still_snaps_to_a_curve() {
     let (mut e, mut s, l) = line_layer();
@@ -663,20 +663,22 @@ fn an_arc_held_still_snaps_to_a_curve() {
     at(&mut e, &mut s, Phase::Up, arc[60], 600);
     e.tick(&mut s, Instant::now());
     let st = lines_tool::strokes_of(&mut e, l);
+    // one even bend: an arc of the circle it was drawn round, kept with the stroke (its
+    // start, middle and end drag it), half way round as drawn
+    let Some(quickshape::EditShape::Ellipse { c, a, b, sweep, .. }) = st[0].shape.clone() else {
+        panic!("an arc: {:?}", st[0].shape)
+    };
+    assert!(!st[0].shape.as_ref().unwrap().is_whole(), "left open");
     assert!(
-        matches!(
-            st[0].shape,
-            Some(quickshape::EditShape::Poly { smooth: true, .. })
-        ),
-        "a curve: {:?}",
-        st[0].shape
+        (c[0] - 200.0).abs() < 4.0 && (c[1] - 220.0).abs() < 4.0,
+        "{c:?}"
     );
-    let off = st[0]
-        .pts
-        .chunks(6)
-        .map(|p| ((p[0] - 200.0).hypot(p[1] - 220.0) - 110.0).abs())
-        .fold(0.0f32, f32::max);
-    assert!(off < 8.0, "along the arc: {off:.1} px off at most");
+    assert!(
+        (a - 110.0).abs() < 4.0 && (b - 110.0).abs() < 4.0,
+        "{a} × {b}"
+    );
+    assert!((sweep.abs() - std::f64::consts::PI).abs() < 0.15, "{sweep}");
+    assert_eq!(s.tooling.shape_handles.len(), 3, "start, middle, end");
 }
 
 /// Settings' Curved shapes: a zig-zag (corners) comes out as a curve through its corners too.
@@ -759,10 +761,14 @@ fn the_edit_shape_bars_straight_makes_a_curve_a_line_and_curved_brings_it_back()
     use crate::shell::engine::quickshape::EditShape;
     let (mut e, mut s, l) = line_layer();
     s.settings.quick_shape = true;
+    // (an S: a curve through its bends; one even bend is an arc, see below)
     let arc: Vec<(f32, f32)> = (0..=60)
         .map(|i| {
-            let t = std::f32::consts::PI * (1.0 + i as f32 / 60.0);
-            (200.0 + 110.0 * t.cos(), 220.0 + 110.0 * t.sin())
+            let u = i as f32 / 60.0;
+            (
+                60.0 + 300.0 * u,
+                220.0 + 60.0 * (u * std::f32::consts::TAU).sin(),
+            )
         })
         .collect();
     at(&mut e, &mut s, Phase::Down, arc[0], 0);

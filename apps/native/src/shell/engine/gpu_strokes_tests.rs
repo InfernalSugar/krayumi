@@ -1960,8 +1960,9 @@ fn picked_circle_dragged(let_go_first: bool) {
             step(&mut e, &mut s, None);
         }
     }
-    // hold on the small circle's edge, then drag it left
-    let (hx, hy) = (570.0, 150.0);
+    // hold on the small circle's edge (between its handles), then drag it left
+    let k = std::f32::consts::FRAC_1_SQRT_2;
+    let (hx, hy) = (520.0 + 50.0 * k, 150.0 + 51.0 * k);
     step(&mut e, &mut s, Some((Phase::Down, hx, hy)));
     for _ in 0..45 {
         step(&mut e, &mut s, Some((Phase::Move, hx, hy)));

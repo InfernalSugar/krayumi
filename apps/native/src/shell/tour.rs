@@ -1207,6 +1207,13 @@ fn practice_drawing() -> Vec<Step> {
             "Keep the pen on the canvas at the end of the stroke; the Edit shape bar shows at the top.",
         ),
         task(
+            "Snap an arc",
+            "Draw one even curve and hold still until it snaps to an arc; pick Line on the bar, then Arc to have it back.",
+            Wait::Did(&["act:Shape: as line", "act:Shape: as arc"]),
+            "drawing.quickshape",
+            "A stroke with one bend, like a smile; Line and Arc are at the start of the Edit shape bar.",
+        ),
+        task(
             "Smudge it",
             "Pick Smudge and push the edge of a stroke.",
             Wait::Tool(Tool::Smudge),

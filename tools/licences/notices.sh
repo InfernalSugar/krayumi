@@ -43,6 +43,24 @@ if usd:
     for f in ["NOTICE.txt", "LICENSE"]:
         for line in (pathlib.Path(usd[-1]) / f).read_text(encoding="utf-8").splitlines():
             lines.extend(textwrap.wrap(line.rstrip(), 96) or [""])
+# source code ported into the app's own files (its notice kept there too)
+lines += ["", "## Code ported from ProCraft (MIT OR Apache-2.0)", "",
+    "QuickShape's fitting (apps/native/src/shell/engine/quickshape.rs) is ported from ProCraft,",
+    "https://github.com/bearcraft-studios/procraft, used here under the MIT licence:", "",
+    "Copyright (c) 2026 ArtCraft Team and the ProCraft contributors.", "",
+    "Permission is hereby granted, free of charge, to any person obtaining a copy of this software",
+    "and associated documentation files (the \"Software\"), to deal in the Software without",
+    "restriction, including without limitation the rights to use, copy, modify, merge, publish,",
+    "distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the",
+    "Software is furnished to do so, subject to the following conditions:", "",
+    "The above copyright notice and this permission notice shall be included in all copies or",
+    "substantial portions of the Software.", "",
+    "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,",
+    "INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR",
+    "PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR",
+    "ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,",
+    "ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE",
+    "SOFTWARE."]
 # programs the packages carry beside the app
 lines += ["", "## Programs carried with it", "",
     "Rhubarb Lip Sync 1.14 (MIT; https://github.com/DanielSWolf/rhubarb-lip-sync), for",

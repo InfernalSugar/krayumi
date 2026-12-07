@@ -154,6 +154,15 @@ struct ShapeHold {
     steps: bool,
     /// where the pen was last while held (a lift paints the shape there, past the 30 ms)
     last: Option<(f32, f32)>,
+    /// the stroke as steadied (what's painted: Steady lines' string pulled along), which a
+    /// shape is fitted to
+    steady: Vec<(f32, f32)>,
+    /// how far from its end a flick as the pen lifts is looked for (document px)
+    hook: f32,
+    /// what it snapped from: the stroke as fitted, and the other shapes it could be (the
+    /// bar's choices)
+    fitted: Vec<(f32, f32)>,
+    alts: Vec<quickshape::Kind>,
 }
 
 /// The Edit shape bar's choices (`Shape: <word>`).
@@ -176,6 +185,10 @@ struct ShapeEdit {
     loose: Option<quickshape::EditShape>,
     /// made 3D (the bar's Box, Pyramid, Cylinder, Prism): the back's offset from the front
     solid: Option<(f64, f64)>,
+    /// the stroke as drawn (fitted), which the bar's other kinds are fitted to again, and
+    /// those kinds
+    stroke: Vec<(f32, f32)>,
+    alts: Vec<quickshape::Kind>,
 }
 
 /// The pen pressed on a stroke that can be picked up: if it stays put, it picks it up.
@@ -828,7 +841,7 @@ impl Engine {
         // to the tools)
         if let Action::Other(n) = a
             && let Some(what) = n.strip_prefix("Shape: ")
-            && SHAPE_BAR.contains(&what)
+            && (SHAPE_BAR.contains(&what) || what.starts_with("as "))
         {
             let changed = self.shape_bar(s, what);
             self.mirror_shape(s);
@@ -1321,6 +1334,10 @@ impl Engine {
             held_painted: None,
             steps: false,
             last: None,
+            steady: vec![(x, y)],
+            hook: quickshape::END_HOOK_PX / s.view.zoom.max(1e-3),
+            fitted: Vec::new(),
+            alts: Vec::new(),
         };
         // pressed on a stroke that can be picked up: held there, it is ([`Engine::tick`])
         self.hold = None;
@@ -1403,10 +1420,20 @@ impl Engine {
     /// app's "Curved").
     fn snap_shape(&mut self, perfect: bool, curved: bool) -> bool {
         self.shape.rest = None;
-        let pts: Vec<(f32, f32)> = self.shape.pts.iter().map(|p| (p.0, p.1)).collect();
-        let Some(shape) = quickshape::recognise(&pts) else {
+        // (the stroke as steadied, to where the pen rests: Steady lines' string still slack)
+        let mut pts = self.shape.steady.clone();
+        if let (Some(&end), Some(&(x, y, _))) = (pts.last(), self.shape.pts.last())
+            && (end.0 - x).hypot(end.1 - y) > 0.5
+        {
+            pts.push((x, y));
+        }
+        let mut found = quickshape::candidates(&pts, self.shape.hook);
+        if found.is_empty() {
             return false;
-        };
+        }
+        let shape = found.remove(0);
+        self.shape.alts = found.iter().map(|c| c.kind).collect();
+        self.shape.fitted = pts;
         let n = self.shape.pts.len().max(1) as f32;
         let pressure = self.shape.pts.iter().map(|p| p.2).sum::<f32>() / n;
         let mut edit = quickshape::editable(&shape, pressure);
@@ -1446,6 +1473,11 @@ impl Engine {
         s.tooling.shape_solid = self.shape_edit.as_ref().is_some_and(|e| e.solid.is_some());
         s.tooling.shape_now = self.shape_edit.as_ref().map(|e| e.shape.clone());
         s.tooling.shape_kept = self.shape_edit.as_ref().and_then(|e| e.kept.clone());
+        s.tooling.shape_alts = self
+            .shape_edit
+            .as_ref()
+            .map(|e| e.alts.clone())
+            .unwrap_or_default();
     }
 
     /// The Edit shape bar's choice (see [`quickshape::bar_apply`]): the stroke drawn again
@@ -1463,6 +1495,25 @@ impl Engine {
             _ => {}
         }
         let next = match what {
+            // another kind it could be: fitted again to the stroke as drawn
+            w if w.starts_with("as ") => {
+                let Some(kind) = quickshape::Kind::from_word(&w[3..]) else {
+                    return false;
+                };
+                let Some(shape) = quickshape::as_kind(kind, &ed.stroke) else {
+                    return false;
+                };
+                let now = quickshape::kind_of(&ed.shape);
+                if now == kind {
+                    return false;
+                }
+                // (the kind it was is one of the choices now)
+                ed.alts.retain(|k| *k != kind);
+                ed.alts.insert(0, now);
+                ed.kept = None;
+                ed.loose = None;
+                quickshape::editable(&shape, quickshape::pressure(&ed.shape))
+            }
             // one straight line, the curve kept to go back to
             "line" => {
                 let Some(l) = quickshape::as_line(&ed.shape) else {
@@ -1570,6 +1621,9 @@ impl Engine {
         let Some(edit) = self.shape.edit.clone() else {
             return false;
         };
+        if quickshape::is_perfect(&edit) {
+            return false;
+        }
         let perfect = quickshape::perfect(&edit);
         // (the held drag goes on from the perfect form)
         if let Some((b, _)) = &mut self.shape.held {
@@ -1942,6 +1996,9 @@ impl Engine {
             self.together
                 .live_out
                 .point(tip.x, tip.y, tip.p, dt * 1000.0);
+            if self.shape.on {
+                self.shape.steady.push((tip.x, tip.y));
+            }
         }
         self.stroking = Some(b);
     }
@@ -2128,6 +2185,8 @@ impl Engine {
                 kept: None,
                 loose: None,
                 solid: None,
+                stroke: std::mem::take(&mut self.shape.fitted),
+                alts: std::mem::take(&mut self.shape.alts),
             }),
             _ => None,
         };
