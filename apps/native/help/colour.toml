@@ -594,3 +594,56 @@ keywords = [
   "swap",
   "last colour",
 ]
+
+[[feature]]
+id = "colour.palette-files"
+title = "Palette files and app palettes"
+area = "colour"
+summary = "Bring in palettes from other apps (.ase, .aco, .swatches, .gpl), export yours as .ase or .gpl, and keep palettes in your app palettes so every project has them."
+where = [
+  "panel:Colour",
+  "palette:Import a palette file…",
+  "palette:Export this palette…",
+  "palette:Keep in app palettes",
+]
+about = [
+  "A project's palettes are kept in the project. App palettes are kept with Krayumi instead, so every project shows them, under App palettes at the bottom of the Colour tab. Click one of their colours to paint with it.",
+  "Import a palette file… reads Adobe swatch exchange (.ase, from Illustrator, Photoshop and InDesign), Photoshop swatches (.aco), Procreate swatches (.swatches) and GIMP palettes (.gpl, also Krita and Inkscape). The palette goes into your app palettes. Dropping a palette file on the window does the same. Colours in CMYK, Lab or grey come in as their nearest RGB.",
+  "Export this palette… saves the palette shown as .ase (for Adobe apps) or .gpl (for GIMP, Krita and Inkscape): the file's name decides which. Keep in app palettes copies the palette shown into your app palettes.",
+]
+how = [
+  "In the Colour tab, open the palette's menu (⋯ beside its name).",
+  "Pick Import a palette file… and choose the file, or drop the file on the window.",
+  "Find it under App palettes, and click a colour to paint with it.",
+  "To change an app palette's colours, press + on it to copy it into the project.",
+  "To share a palette, pick Export this palette… and name the file .ase or .gpl.",
+]
+uses = [
+  "Bringing a brand's or a client's colours from Illustrator or Photoshop.",
+  "Keeping your favourite palette in every project.",
+  "Moving palettes between Krayumi, Procreate, GIMP and Krita.",
+]
+notes = [
+  "App palettes are read-only in the panel: copy one into the project (+) to change it, then Keep in app palettes to save the change back.",
+  "× takes a palette out of the app palettes; the file you imported stays where it was.",
+]
+tips = [
+  "A palette kept again under the same name replaces the old one.",
+]
+demo = "palette-files"
+practice = "Keep a palette in your app palettes (or import a palette file)."
+related = [
+  "colour.palettes",
+  "colour.swatch",
+]
+keywords = [
+  "ase",
+  "aco",
+  "swatches",
+  "gpl",
+  "import palette",
+  "export palette",
+  "adobe",
+  "procreate",
+  "gimp",
+]

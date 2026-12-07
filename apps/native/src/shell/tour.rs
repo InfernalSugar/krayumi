@@ -1683,6 +1683,14 @@ fn practice_colour() -> Vec<Step> {
         )
         .in_ws(Workspace::Draw),
         task(
+            "Palettes in every project",
+            "Keep a palette in your app palettes: open the palette's menu (⋯) and pick Keep in app palettes, or import a palette file.",
+            Wait::Did(&["act:Palette saved to the app", "act:Palette imported"]),
+            "colour.palette-files",
+            "The ⋯ is beside the palette's name in the Colour tab. App palettes show at the bottom of the tab.",
+        )
+        .in_ws(Workspace::Draw),
+        task(
             "Colours at hand",
             "Paint with two colours, then right-click the canvas and pick the first one again from the chips under the ring.",
             Wait::Did(&["ring:colour"]),

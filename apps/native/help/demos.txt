@@ -904,3 +904,21 @@ colour #2F6FE8
 stroke 700 30,160 320,160
 wait 1400
 end
+
+demo palette-files
+tool Brush
+size 22
+say Palettes from Illustrator, Photoshop, Procreate or GIMP…
+colour #E8492F
+stroke 500 30,60 110,60
+colour #FFD84D
+stroke 500 130,60 210,60
+colour #2F6FE8
+stroke 500 230,60 320,60
+wait 300
+say …in every project, under App palettes
+colour #16161A
+size 8
+stroke 900 40,170 120,100 200,170 300,100
+wait 1400
+end

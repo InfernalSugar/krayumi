@@ -3331,3 +3331,33 @@ fn a_rig_is_saved_with_its_rest_drawing() {
         "the rest drawing, kept"
     );
 }
+
+/// Export this palette…: Adobe's .ase unless the name says .gpl, and it reads back.
+#[test]
+fn a_palette_exports_as_ase_or_gpl_and_reads_back() {
+    let d = dir("palette-export");
+    let s = State::demo();
+    let mut p = d.join("Mine");
+    export_palette(&s, &mut p).unwrap();
+    assert_eq!(p, d.join("Mine.ase"), ".ase added");
+    let back = crate::shell::palette_files::read(&p).unwrap();
+    assert_eq!(back[0].colours.len(), s.palette.len());
+    let mut g = d.join("Mine.gpl");
+    export_palette(&s, &mut g).unwrap();
+    let back = crate::shell::palette_files::read(&g).unwrap();
+    assert_eq!(back[0].name, s.palette_name);
+    assert_eq!(back[0].colours[0].0, s.palette[0].0);
+}
+
+/// A palette file dropped on the window goes into the app palettes.
+#[test]
+fn a_dropped_palette_file_is_imported() {
+    let d = dir("palette-drop");
+    let f = d.join("Leaves.gpl");
+    std::fs::write(&f, "GIMP Palette\n0 200 0 Leaf\n").unwrap();
+    let (mut e, mut s) = engine();
+    s.settings.app_palettes.clear();
+    assert!(dropped(&mut e, &mut s, vec![f]));
+    assert_eq!(s.settings.app_palettes.len(), 1);
+    assert!(s.project.note.contains("Leaves"), "{}", s.project.note);
+}
