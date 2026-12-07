@@ -2063,3 +2063,72 @@ fn ticked_line(e: &mut Engine, s: &mut State, y: f32) {
     e.tick(s, Instant::now());
     frame(e, s);
 }
+
+/// (timing, by hand: `cargo test --release … shape_drag_costs -- --ignored --nocapture`)
+#[test]
+#[ignore]
+fn shape_drag_costs() {
+    let g = gpu();
+    let (mut e, mut s) = engine(g.as_ref());
+    s.settings.editable_strokes = 200;
+    s.settings.quick_shape = true;
+    let smp = |x: f32, y: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.6,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    let ring = |i: u32| {
+        let t = i as f32 / 90.0 * std::f32::consts::TAU;
+        (500.0 + 180.0 * t.cos(), 300.0 + 170.0 * t.sin())
+    };
+    let (x, y) = ring(0);
+    e.pointer(&mut s, Phase::Down, smp(x, y, 0));
+    for i in 1..=90 {
+        let (x, y) = ring(i);
+        e.pointer(&mut s, Phase::Move, smp(x, y, i * 8));
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    // held: the pen drags the snapped shape (turn and grow)
+    let mut held = Vec::new();
+    for k in 0..30 {
+        let (x, y) = ring(90);
+        let t = Instant::now();
+        e.shape.held_painted = None;
+        e.follow_held(x + k as f32 * 2.0, y + k as f32);
+        held.push(t.elapsed().as_secs_f64() * 1000.0);
+        frame(&mut e, &s);
+    }
+    e.pointer(&mut s, Phase::Up, smp(560.0, 330.0, 2000));
+    e.tick(&mut s, Instant::now());
+    // Move: the shape dragged by its middle
+    e.apply(&mut s, &crate::state::Action::Other("Shape: edit".into()));
+    e.pointer(&mut s, Phase::Down, smp(500.0, 300.0, 3000));
+    let mut moved = Vec::new();
+    for k in 1..=30u32 {
+        let t = Instant::now();
+        e.tools.lines.reshape_last = None;
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            smp(500.0 + k as f32 * 3.0, 300.0, 3000 + k * 8),
+        );
+        moved.push(t.elapsed().as_secs_f64() * 1000.0);
+        frame(&mut e, &s);
+    }
+    let avg = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+    eprintln!(
+        "held repaint: avg {:.2} ms, max {:.2}",
+        avg(&held),
+        held.iter().cloned().fold(0.0, f64::max)
+    );
+    eprintln!(
+        "move reshape: avg {:.2} ms, max {:.2}",
+        avg(&moved),
+        moved.iter().cloned().fold(0.0, f64::max)
+    );
+}

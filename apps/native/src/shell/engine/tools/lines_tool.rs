@@ -138,7 +138,7 @@ pub struct LineTool {
     /// the last drawing's cost has passed, and always when the pen lifts), and when the
     /// last was drawn and how long it took
     reshape_wait: Option<(u32, String, g_shape::EditShape, Back)>,
-    reshape_last: Option<(Instant, std::time::Duration)>,
+    pub(crate) reshape_last: Option<(Instant, std::time::Duration)>,
     /// the shape being edited: the pen as its stroke went, so it's drawn again with the
     /// stroke's own pressure, lean and pace
     pub shape_pen: Option<g_shape::Along>,
@@ -401,7 +401,7 @@ pub fn reshape_due(e: &Engine) -> Option<Instant> {
 /// How long after a drawing of the shape that took `cost` the next may be: as long again
 /// (so half the time is the pen's and the screen's), at least a frame.
 fn reshape_gap(cost: std::time::Duration) -> std::time::Duration {
-    cost.max(std::time::Duration::from_millis(8))
+    cost.max(std::time::Duration::from_millis(4))
 }
 
 /// The stroke `id` made `shape` at once (no waiting on the last drawing's cost).

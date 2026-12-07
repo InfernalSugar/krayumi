@@ -1404,3 +1404,53 @@ fn the_bars_edit_moves_and_turns_the_shape() {
     stroke(&mut e, &mut s, &run((40.0, 300.0), (200.0, 300.0)));
     assert_eq!(lines_tool::strokes_of(&mut e, l).len(), 2, "a new stroke");
 }
+
+/// The owner's report: a held snapped shape followed the pen at about 30 frames a second
+/// (painted at most every 30 ms). Now it's painted again as soon as the last one's cost has
+/// gone by (at most every 4 ms), and the tick paints where the pen stopped.
+#[test]
+fn a_held_shape_follows_the_pen_every_few_milliseconds() {
+    let (mut e, mut s, _l) = line_layer();
+    s.settings.quick_shape = true;
+    let pts = run((60.0, 100.0), (300.0, 100.0));
+    at(&mut e, &mut s, Phase::Down, pts[0], 0);
+    let mut ms = 0;
+    for p in pts.iter().skip(1) {
+        ms += 8;
+        at(&mut e, &mut s, Phase::Move, *p, ms);
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    assert!(e.shape.snapped);
+    let mut painted = 0;
+    let mut was = e.shape.edit.clone();
+    for k in 1..=10 {
+        std::thread::sleep(std::time::Duration::from_millis(6));
+        ms += 6;
+        at(
+            &mut e,
+            &mut s,
+            Phase::Move,
+            (300.0 + 3.0 * k as f32, 100.0 + 2.0 * k as f32),
+            ms,
+        );
+        if e.shape.edit != was {
+            painted += 1;
+            was = e.shape.edit.clone();
+        }
+    }
+    assert!(painted >= 9, "painted on {painted} of 10 moves 6 ms apart");
+    // moves faster than that: the last one painted by the tick, once due
+    at(&mut e, &mut s, Phase::Move, (340.0, 130.0), ms + 1);
+    at(&mut e, &mut s, Phase::Move, (345.0, 133.0), ms + 2);
+    std::thread::sleep(std::time::Duration::from_millis(8));
+    e.tick(&mut s, Instant::now());
+    let end = crate::shell::engine::quickshape::handles(e.shape.edit.as_ref().unwrap());
+    let last = end[end.len() - 1];
+    assert!(
+        (last.0 - 345.0).hypot(last.1 - 133.0) < 1.0,
+        "it ends under the pen: {last:?}"
+    );
+}
