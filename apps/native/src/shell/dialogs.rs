@@ -864,6 +864,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
             kit::switch(f, "settings/taps", r, &mut st.tap_gestures);
         },
     );
+    gesture_rows(f, st);
     kit::setting(
         f,
         "Pen pressure and tilt",
@@ -2954,6 +2955,128 @@ fn ring_setting(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
         },
     );
     st.ring_colours = (colours.round() as u32).min(ring::COLOURS_MAX);
+}
+
+/// Gestures and pen buttons (S18-T27): each finger gesture on or off with its action, how
+/// long a finger is held, two fingers held to keep undoing, and the pen's two buttons.
+fn gesture_rows(f: &mut Frame, st: &mut Settings) {
+    use crate::shell::gestures;
+    use crate::shell::touch::Gesture;
+    let t = f.theme();
+    f.alloc(0.0, 8.0);
+    kit::text(f, "Gestures and pen buttons", 15.0, t.ink, 700);
+    kit::text(
+        f,
+        "Give each one any action: the quick ring, the eyedropper, or anything with a keyboard shortcut.",
+        12.0,
+        alpha(t.ink, 0.6),
+        500,
+    );
+    // an action's pill: its menu lists every action (the menu scrolls)
+    let pick = |f: &mut Frame, key: &str, r: Rect, now: &str, pen: bool| -> Option<String> {
+        let menu = format!("settings/gesture-menu/{key}");
+        let label = gestures::label(now);
+        let w = (r.w - 64.0).clamp(120.0, 300.0);
+        let pr = Rect::new(r.right() - w, r.y + (r.h - 36.0) / 2.0, w, 36.0);
+        let (_, l) = crate::shell::header::fit_text(
+            f,
+            &format!("{label} ▾"),
+            &Style::body(13.0, t.ink).weight(600),
+            w - 20.0,
+        );
+        let res = f.interact(id(&format!("settings/gesture/{key}")), pr);
+        f.put(
+            Quad::rect(
+                pr.x,
+                pr.y,
+                pr.w,
+                pr.h,
+                if res.hovered {
+                    alpha(t.ink, 0.1)
+                } else {
+                    alpha(t.ink, 0.05)
+                },
+            )
+            .radius(18.0),
+        );
+        f.put_text(&l, pr.x + 12.0, pr.y + (pr.h - l.height) / 2.0);
+        if res.clicked {
+            f.open(&menu, pr.x, pr.bottom() + 4.0);
+        }
+        let choices = gestures::choices(pen);
+        f.menu(&menu, |m| {
+            m.max_height(360.0);
+            for (_, name) in &choices {
+                m.item(name, "");
+            }
+        })
+        .and_then(|picked| choices.into_iter().find(|c| c.1 == picked).map(|c| c.0))
+    };
+    for g in Gesture::ALL {
+        let (usual, on0) = gestures::usual(g);
+        let mut on = st.gesture_on.get(g.key()).copied().unwrap_or(on0);
+        let now = st
+            .gesture_do
+            .get(g.key())
+            .cloned()
+            .unwrap_or_else(|| usual.to_string());
+        let mut chosen = None;
+        let mut flipped = false;
+        kit::setting(f, g.name(), "", ROW, |f, r| {
+            flipped = kit::switch(f, &format!("settings/gesture-on/{}", g.key()), r, &mut on);
+            chosen = pick(f, g.key(), r, &now, false);
+        });
+        if flipped {
+            st.gesture_on.insert(g.key().into(), on);
+        }
+        if let Some(c) = chosen {
+            st.gesture_do.insert(g.key().into(), c);
+            st.gesture_on.insert(g.key().into(), true);
+        }
+    }
+    let mut hold = st.hold_ms as f32;
+    slider_row(
+        f,
+        "Hold for",
+        "How long a finger is held still for its gesture",
+        "settings/hold-ms",
+        &mut hold,
+        (200.0, 1500.0),
+        |v| format!("{:.1} s", v / 1000.0),
+    );
+    st.hold_ms = (hold / 50.0).round() as u32 * 50;
+    kit::setting(
+        f,
+        "Hold two fingers to keep undoing",
+        "Two fingers held still undo again and again until lifted",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/held-undo", r, &mut st.held_undo);
+        },
+    );
+    for (k, name) in ["Pen button 1", "Pen button 2"].into_iter().enumerate() {
+        let now = gestures::pen_action(st, k);
+        let mut chosen = None;
+        kit::setting(
+            f,
+            name,
+            if k == 0 {
+                "The side button nearest the tip"
+            } else {
+                ""
+            },
+            ROW,
+            |f, r| {
+                chosen = pick(f, &format!("pen-{k}"), r, &now, true);
+            },
+        );
+        if let Some(c) = chosen {
+            while st.pen_buttons.len() < 2 {
+                st.pen_buttons.push(gestures::RING.into());
+            }
+            st.pen_buttons[k] = c;
+        }
+    }
 }
 
 #[cfg(test)]

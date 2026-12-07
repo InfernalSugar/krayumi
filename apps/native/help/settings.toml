@@ -373,3 +373,57 @@ keywords = [
   "jitter",
   "tremor",
 ]
+
+[[feature]]
+id = "settings.gestures"
+title = "Gestures and pen buttons"
+area = "settings"
+summary = "Give finger gestures and the pen's two side buttons any action: the quick ring, the eyedropper, the eraser while held, or anything with a keyboard shortcut. Two fingers held still keep undoing."
+where = [
+  "settings:Pen and canvas",
+]
+way = [
+  "File › Settings…",
+  "Pen and canvas",
+  "Gestures and pen buttons",
+]
+about = [
+  "On a touch screen, these gestures can each be switched on and given an action: holding one finger still on the canvas (the eyedropper to start with, picking the colour under it), tapping with four fingers (full screen), scrubbing with three fingers, rubbing back and forth (clear the layer; off to start with) and pinching in quickly (fit the canvas). Hold for sets how long a finger is held.",
+  "Two fingers tapped undo and three redo, as before. Hold two fingers still instead and Krayumi keeps undoing, a step at a time, until you lift them.",
+  "Each of the pen's side buttons can open the quick ring (as they do to start with), work as the eraser or the eyedropper while you hold it, or run any action that has a keyboard shortcut, such as Undo, Fit, Mirror or New drawing.",
+]
+how = [
+  "Open File › Settings… › Pen and canvas and scroll to Gestures and pen buttons.",
+  "Switch a gesture on or off, and press its action to pick another from the list.",
+  "For Pen button 1 or 2, pick Eraser while held, the eyedropper, the quick ring or any action.",
+  "With Eraser while held: hold the button and draw to erase; let go and you're back to your brush.",
+]
+uses = [
+  "Working with the pen alone: the eraser and the eyedropper on its buttons.",
+  "Going back through many steps quickly with two fingers held down.",
+]
+notes = [
+  "A finger held on the panels or buttons is a normal press: only a hold on the canvas is the gesture.",
+  "Clear the layer can be undone like any change.",
+]
+tips = [
+  "If a gesture fires by accident, switch it off here.",
+]
+demo = "gestures"
+practice = "Give a gesture or a pen button an action, then use it."
+related = [
+  "view.quick-ring",
+  "settings.shortcuts",
+  "settings.input-devices",
+]
+keywords = [
+  "gestures",
+  "touch",
+  "fingers",
+  "pen button",
+  "stylus button",
+  "barrel button",
+  "hold to undo",
+  "four finger",
+  "scrub",
+]

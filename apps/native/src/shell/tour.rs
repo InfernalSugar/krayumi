@@ -1913,6 +1913,14 @@ fn practice_around() -> Vec<Step> {
             "Press Ctrl+T, start a new project, then Ctrl+Tab (or click its tab over the canvas).",
         ),
         task(
+            "Gestures and pen buttons",
+            "In Settings › Pen and canvas › Gestures and pen buttons, give a gesture or a pen button an action, then use it.",
+            Wait::Did(&["gesture:*", "pen:*"]),
+            "settings.gestures",
+            "With a pen: set Pen button 2 to Eraser while held, then hold it and draw. With fingers: hold one still on the canvas.",
+        )
+        .in_ws(Workspace::Draw),
+        task(
             "Your quick ring",
             "Put an action such as Fit on the quick ring (Settings › Pen and canvas › Quick ring), then right-click the canvas and run it from there.",
             Wait::Did(&["ring:action:*"]),
@@ -2840,6 +2848,8 @@ mod tests {
                             "drag-out",
                         ]
                         .contains(&what),
+                        // (gestures and the pen's buttons)
+                        "gesture" | "pen" => what == "*",
                         // (the quick ring: a colour chip, or any action on it)
                         "ring" => {
                             what == "colour"
