@@ -1208,10 +1208,10 @@ fn practice_drawing() -> Vec<Step> {
         ),
         task(
             "Move a snapped shape",
-            "Snap a circle, tap Edit on the bar, then drag it somewhere else and turn it by its outline.",
+            "Snap a circle, tap Move on the bar, then drag it somewhere else and turn it by its outline.",
             Wait::Did(&["act:Shape: edit"]),
             "drawing.quickshape",
-            "Edit is the last button on the Edit shape bar; Escape goes back to drawing.",
+            "Move is the last button on the Edit shape bar; Escape goes back to drawing.",
         ),
         task(
             "Snap it afterwards",

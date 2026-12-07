@@ -643,6 +643,127 @@ fn closed_corners(pts: &[Pt]) -> Vec<Pt> {
     from_nearest(kept, start)
 }
 
+/// A closed stroke once round: up to where it comes back nearest its start over the second
+/// half of its way (what runs on past there lies over the start).
+fn once_round(pts: &[Pt]) -> Vec<Pt> {
+    let Some(&start) = pts.first() else {
+        return Vec::new();
+    };
+    let whole = path_length(pts);
+    let (mut gone, mut best) = (0.0, (pts.len() - 1, f32::MAX));
+    for (i, w) in pts.windows(2).enumerate() {
+        gone += dist(w[0], w[1]);
+        let d = dist(w[1], start);
+        if gone >= whole / 2.0 && d < best.1 {
+            best = (i + 1, d);
+        }
+    }
+    // (only where it really comes back over its start: one stopped short is whole)
+    let cut = if best.1 <= 0.05 * size(pts) {
+        best.0.max(3).min(pts.len() - 1)
+    } else {
+        pts.len() - 1
+    };
+    let mut ring = pts[..=cut].to_vec();
+    // (a loop stopped short of its start: closed across the gap, which runs on along its side
+    // rather than making corners of its two ends)
+    if let Some(&end) = ring.last()
+        && dist(end, start) > 0.5
+    {
+        ring.push(start);
+    }
+    ring
+}
+
+/// A closed stroke's corners with those that are no real corner taken out: one whose
+/// leaving out keeps the straight sides about as near the stroke (a kink where the ends of
+/// a loop meet, or a side drawn in two goes), down to three.
+fn fewest_corners(pts: &[Pt], mut corners: Vec<Pt>) -> Vec<Pt> {
+    let closed = |c: &[Pt]| {
+        let mut v = c.to_vec();
+        v.push(c[0]);
+        v
+    };
+    while corners.len() > 3 {
+        let now = outline_error(&closed(&corners), pts);
+        let best = (0..corners.len())
+            .map(|i| {
+                let mut c = corners.clone();
+                c.remove(i);
+                let c = refined(pts, &c);
+                let e = outline_error(&closed(&c), pts);
+                (c, e)
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        match best {
+            Some((c, e)) if e <= (now * 1.35).max(now + 0.004) && e < 0.03 => corners = c,
+            _ => break,
+        }
+    }
+    corners
+}
+
+/// A closed polygon's corners put where its sides' lines meet: each side the straight line
+/// nearest the stroke's points along it (their spread's long axis), so a corner a hand
+/// rounded or a tremor split is where the sides say it is. As they were when a side has too
+/// few points, or two sides are nearly in line.
+fn refined(pts: &[Pt], corners: &[Pt]) -> Vec<Pt> {
+    let n = corners.len();
+    if n < 3 {
+        return corners.to_vec();
+    }
+    // the stroke's points by nearest side, the corners' ends left out (a fifth of the side
+    // each end), so the rounding at a corner doesn't lean the side
+    let mut sides: Vec<Vec<Pt>> = vec![Vec::new(); n];
+    for &p in pts {
+        let (k, _) = (0..n)
+            .map(|k| (k, seg_dist(p, corners[k], corners[(k + 1) % n])))
+            .fold((0, f32::MAX), |b, x| if x.1 < b.1 { x } else { b });
+        let (a, b) = (corners[k], corners[(k + 1) % n]);
+        let l2 = dot(sub(b, a), sub(b, a)).max(1e-9);
+        let t = dot(sub(p, a), sub(b, a)) / l2;
+        if (0.2..=0.8).contains(&t) {
+            sides[k].push(p);
+        }
+    }
+    let lines: Vec<Option<(Pt, Pt)>> = sides
+        .iter()
+        .map(|s| {
+            if s.len() < 4 {
+                return None;
+            }
+            let c = centroid(s);
+            let (mut xx, mut xy, mut yy) = (0.0f32, 0.0f32, 0.0f32);
+            for p in s {
+                let d = sub(*p, c);
+                (xx, xy, yy) = (xx + d.0 * d.0, xy + d.0 * d.1, yy + d.1 * d.1);
+            }
+            let a = 0.5 * (2.0 * xy).atan2(xx - yy);
+            Some((c, (a.cos(), a.sin())))
+        })
+        .collect();
+    (0..n)
+        .map(|i| {
+            // corner i: where side i-1 and side i meet
+            let (Some((p, u)), Some((q, v))) = (lines[(i + n - 1) % n], lines[i]) else {
+                return corners[i];
+            };
+            let den = cross(u, v);
+            if den.abs() < 0.2 {
+                return corners[i];
+            }
+            let t = cross(sub(q, p), v) / den;
+            let x = add(p, mul(u, t));
+            // (not far from where it was found: a wild meeting is no corner)
+            if dist(x, corners[i]) > 0.25 * size(pts) {
+                corners[i]
+            } else {
+                x
+            }
+        })
+        .collect()
+}
+
 /// `nodes` taken round from the one nearest `start`.
 fn from_nearest(nodes: Vec<Pt>, start: Pt) -> Vec<Pt> {
     let Some(first) =
@@ -943,8 +1064,11 @@ fn open_shapes(pts: &[Pt]) -> Vec<Shape> {
 /// one at least once round).
 fn closed_shapes(pts: &[Pt]) -> Vec<Shape> {
     let ellipse = closed_ellipse(pts);
+    // (corners and the fit of straight sides: over once round, what ran on past the start
+    // left off, so the overrun is no side of its own)
+    let pts = &once_round(pts)[..];
     let ellipse_error = outline_error(&ellipse.points, pts);
-    let corners = closed_corners(pts);
+    let corners = fewest_corners(pts, closed_corners(pts));
     let closed = |c: &[Pt]| {
         let mut v = c.to_vec();
         v.push(c[0]);
@@ -3743,5 +3867,95 @@ mod tests {
             panic!()
         };
         assert_eq!(pts, vec![[0.0, -20.0], [200.0, -20.0], [100.0, 150.0]]);
+    }
+
+    /// A hand's triangle: corners `c`, started part way along a side or at a corner, a
+    /// tremor, and its end short of or past where it began.
+    fn hand_triangle(c: &[Pt; 3], start: f32, end: f32, shake: f32, seed: u32) -> Vec<Pt> {
+        let mut seed = seed.wrapping_mul(2_654_435_761).wrapping_add(7);
+        let mut rnd = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+        };
+        let at = |u: f32| {
+            let u = u.rem_euclid(3.0);
+            let i = u.floor() as usize % 3;
+            lerp(c[i], c[(i + 1) % 3], u - u.floor())
+        };
+        let n = 150;
+        (0..=n)
+            .map(|k| {
+                let u = start + (3.0 + end) * k as f32 / n as f32;
+                let p = at(u);
+                (p.0 + rnd() * shake, p.1 + rnd() * shake)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn hand_drawn_triangles_snap_to_triangles() {
+        let shapes: [[Pt; 3]; 4] = [
+            [(200.0, 50.0), (350.0, 300.0), (50.0, 300.0)],
+            [(100.0, 100.0), (400.0, 120.0), (180.0, 330.0)],
+            [(60.0, 60.0), (300.0, 60.0), (60.0, 260.0)],
+            [(200.0, 40.0), (260.0, 320.0), (120.0, 300.0)],
+        ];
+        let mut wrong = Vec::new();
+        let mut total = 0;
+        for (t, c) in shapes.iter().enumerate() {
+            for start in [0.0, 0.03, 0.5, 1.2, 2.9] {
+                for end in [-0.12, -0.05, 0.0, 0.06, 0.15] {
+                    for shake in [0.0, 2.0, 4.0] {
+                        for seed in 0..3 {
+                            total += 1;
+                            let s = recognise(&hand_triangle(c, start, end, shake, seed));
+                            let k = s.as_ref().map(|s| s.kind);
+                            if k != Some(Kind::Triangle) {
+                                wrong.push(format!(
+                                    "t{t} start {start} end {end} shake {shake}: {k:?}"
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // and with its corners rounded off, as a quick hand or Steady lines draws them
+        let round = |p: Vec<Pt>, k: usize| {
+            let mut p = p;
+            for _ in 0..k {
+                let w: Vec<Pt> = (0..p.len())
+                    .map(|i| {
+                        let lo = i.saturating_sub(4);
+                        let hi = (i + 4).min(p.len() - 1);
+                        centroid(&p[lo..=hi])
+                    })
+                    .collect();
+                p = w;
+            }
+            p
+        };
+        for (t, c) in shapes.iter().enumerate() {
+            for start in [0.0, 0.5, 1.2] {
+                for end in [-0.05, 0.0, 0.06] {
+                    for k in [1, 3, 6] {
+                        total += 1;
+                        let s = recognise(&round(hand_triangle(c, start, end, 2.0, 1), k));
+                        let kind = s.as_ref().map(|s| s.kind);
+                        if kind != Some(Kind::Triangle) {
+                            wrong.push(format!(
+                                "t{t} rounded {k} start {start} end {end}: {kind:?}"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} of {total}: {:#?}",
+            wrong.len(),
+            &wrong[..wrong.len().min(25)]
+        );
     }
 }
