@@ -190,6 +190,51 @@ fn the_eyedropper_picks_the_painted_colour() {
     assert!(s.colour[0] > 0.95 && s.colour[2] > 0.9, "{:?}", s.colour);
 }
 
+/// S18-T28: while a colour is picked (the Eyedropper, or Alt with the Brush) the loupe
+/// shows the colour under the pen and the one painted with; the colour is set on release,
+/// and Escape lets the pick go.
+#[test]
+fn the_loupe_shows_while_picking_and_the_colour_is_set_on_release() {
+    use super::LOUPE_CELLS;
+    let (mut e, mut s) = engine();
+    s.colour = krayumi_ui::theme::hex(0xE8492F);
+    block(&mut e, &mut s, [50.0, 50.0, 150.0, 150.0]);
+    let black = [0.0, 0.0, 0.0, 1.0];
+    for alt in [false, true] {
+        s.colour = black;
+        if alt {
+            s.tool = Tool::Brush;
+            s.tooling.alt = true;
+        } else {
+            s.tool = Tool::Eyedropper;
+        }
+        e.pointer(&mut s, Phase::Down, at(300.0, 250.0));
+        e.pointer(&mut s, Phase::Move, at(100.0, 100.0));
+        let l = s.tooling.loupe.clone().expect("the loupe shows");
+        assert_eq!(l.old, black, "the colour painted with");
+        assert!(
+            l.new[0] > 0.85 && l.new[2] < 0.3,
+            "the colour under the pen: {:?}",
+            l.new
+        );
+        assert_eq!(l.cells.len(), LOUPE_CELLS * LOUPE_CELLS);
+        assert_eq!(s.colour, black, "not set until the pen lifts");
+        e.pointer(&mut s, Phase::Up, at(100.0, 100.0));
+        assert!(s.tooling.loupe.is_none());
+        assert!(s.colour[0] > 0.85, "set on release: {:?}", s.colour);
+    }
+    // Escape: the pick let go, the colour as it was
+    s.tooling.alt = false;
+    s.tool = Tool::Eyedropper;
+    s.colour = black;
+    e.pointer(&mut s, Phase::Down, at(100.0, 100.0));
+    assert!(s.tooling.loupe.is_some());
+    other(&mut e, &mut s, "Escape");
+    e.pointer(&mut s, Phase::Up, at(100.0, 100.0));
+    assert!(s.tooling.loupe.is_none());
+    assert_eq!(s.colour, black, "Escape keeps the colour");
+}
+
 #[test]
 fn select_and_lasso_make_selections_shift_adds_alt_takes_away() {
     let (mut e, mut s) = engine();
@@ -2419,6 +2464,49 @@ fn the_brush_can_follow_the_zoom() {
     );
     s.view.zoom = 0.25;
     assert_eq!(paint_scale(&s), 4.0);
+}
+
+/// S18-T23: the Brush, the Eraser and Smudge each keep their own brush and size, and the
+/// Eraser's and Smudge's come back after a restart; Smudge starts on the Brush's brush.
+#[test]
+fn brush_eraser_and_smudge_each_keep_their_own_brush_and_size() {
+    use crate::shell::engine::brushes as br;
+    let mut s = State::blank(crate::settings::Settings::default());
+    assert_eq!(
+        s.smudge_id, s.brush_id,
+        "Smudge starts on the Brush's brush"
+    );
+    s.tool = Tool::Brush;
+    s.sync_tool_brush();
+    s.brush_scale = 2.0;
+    s.tool = Tool::Smudge;
+    s.sync_tool_brush();
+    br::pick(&mut s, "deevad-2b-pencil");
+    s.brush_scale = 0.5;
+    s.tool = Tool::Eraser;
+    s.sync_tool_brush();
+    s.brush_scale = 4.0;
+    s.tool = Tool::Brush;
+    s.sync_tool_brush();
+    assert_eq!(
+        s.paint_brush(),
+        br::STARTING_BRUSH,
+        "the Brush's brush kept"
+    );
+    assert_eq!(s.brush_scale, 2.0, "the Brush's size back");
+    s.tool = Tool::Smudge;
+    s.sync_tool_brush();
+    assert_eq!(s.paint_brush(), "deevad-2b-pencil");
+    assert_eq!(s.brush_scale, 0.5, "Smudge's size back");
+    s.tool = Tool::Eraser;
+    s.sync_tool_brush();
+    assert_eq!(s.brush_scale, 4.0, "the Eraser's size back");
+    // a restart: the brushes and sizes come back from Settings
+    let mut again = State::blank(s.settings.clone());
+    assert_eq!(again.smudge_id, "deevad-2b-pencil");
+    again.tool = Tool::Smudge;
+    again.sync_tool_brush();
+    assert_eq!(again.brush_scale, 0.5);
 }
 
 #[test]

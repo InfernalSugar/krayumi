@@ -671,10 +671,10 @@ pub fn pick(s: &mut State, id: &str) {
             s.panel.opacity = (mine.opacity * 100.0).round();
         }
     }
-    if s.tool == Tool::Eraser {
-        s.eraser_id = id.to_string();
-    } else {
-        s.brush_id = id.to_string();
+    match s.tool {
+        Tool::Eraser => s.eraser_id = id.to_string(),
+        Tool::Smudge => s.smudge_id = id.to_string(),
+        _ => s.brush_id = id.to_string(),
     }
     let r = &mut s.settings.recent_brushes;
     r.retain(|x| x != id);
@@ -753,6 +753,27 @@ pub fn set_taper(s: &mut State, px: f32) {
         s.settings.brush_tapers.remove(&id);
     } else {
         s.settings.brush_tapers.insert(id, px);
+    }
+}
+
+/// Whether the picked brush glazes (a stroke stays one even opacity where it crosses
+/// itself) rather than building up.
+pub fn glazes(s: &State) -> bool {
+    s.settings.brush_glazes.contains(s.paint_brush())
+}
+
+/// Whether the next stroke glazes: the Brush (not the eraser, smudge or clone) with a
+/// glazing brush.
+pub fn glazes_now(s: &State) -> bool {
+    s.tool == crate::state::Tool::Brush && glazes(s)
+}
+
+pub fn set_glaze(s: &mut State, on: bool) {
+    let id = s.paint_brush().to_string();
+    if on {
+        s.settings.brush_glazes.insert(id);
+    } else {
+        s.settings.brush_glazes.remove(&id);
     }
 }
 

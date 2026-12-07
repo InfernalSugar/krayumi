@@ -1350,6 +1350,10 @@ fn brushes_in(f: &mut Frame, body: Rect, s: &mut State) {
 
 /// The brush's Mode: "Mode" and a button with the blend mode it paints in, which opens
 /// the modes (grouped as the layers' are). Not for the eraser (it erases).
+/// The Mode menu's two ways a brush's stroke lays its paint (the brush keeps its choice).
+const BUILD_UP: &str = "Build up: darker where it crosses";
+const GLAZE: &str = "Glaze: one even opacity";
+
 fn paint_blend_row(f: &mut Frame, s: &mut State, r: Rect) {
     let t = f.theme();
     let eraser = s.tool == crate::state::Tool::Eraser;
@@ -1361,7 +1365,12 @@ fn paint_blend_row(f: &mut Frame, s: &mut State, r: Rect) {
     let shown = if eraser {
         "Erases (no mode)".to_string()
     } else {
-        format!("{} ▾", s.panel.paint_blend.label())
+        let glaze = if crate::shell::engine::brushes::glazes(s) {
+            " · Glaze"
+        } else {
+            ""
+        };
+        format!("{}{glaze} ▾", s.panel.paint_blend.label())
     };
     if crate::shell::kit::pill(
         f,
@@ -1372,7 +1381,8 @@ fn paint_blend_row(f: &mut Frame, s: &mut State, r: Rect) {
         !eraser,
     ) {
         let sc = s.panel.screen;
-        let full = 12.0 + 26.0 + 32.0 * brush::Blend::ALL.len() as f32 + 9.0 * 5.0;
+        // (the strokes' two ways, a line, then the modes in their groups)
+        let full = 12.0 + 26.0 + 32.0 * (brush::Blend::ALL.len() + 2) as f32 + 9.0 * 6.0;
         let (w, h) = (220.0, full.min(sc.h - 16.0));
         let x = b.x.min(sc.right() - 8.0 - w).max(sc.x);
         let y = (b.bottom() - h).min(sc.bottom() - 8.0 - h).max(sc.y);
@@ -2961,11 +2971,14 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             Some((format!("Stage · {}", l.name), items))
         }
         PAINT_BLEND_MENU => {
-            let mut items = Vec::new();
-            for (gi, group) in brush::Blend::GROUPS.iter().enumerate() {
-                if gi > 0 {
-                    items.push(("-".into(), String::new()));
-                }
+            let glaze = crate::shell::engine::brushes::glazes(s);
+            let tick = |on: bool| if on { "✓" } else { "" }.to_string();
+            let mut items = vec![
+                (BUILD_UP.to_string(), tick(!glaze)),
+                (GLAZE.to_string(), tick(glaze)),
+            ];
+            for group in brush::Blend::GROUPS.iter() {
+                items.push(("-".into(), String::new()));
                 for b in group.iter() {
                     items.push((
                         b.label().to_string(),
@@ -3278,7 +3291,9 @@ fn menus(f: &mut Frame, s: &mut State) {
             continue;
         };
         if name == PAINT_BLEND_MENU {
-            if let Some(b) = brush::Blend::ALL.into_iter().find(|b| b.label() == item) {
+            if item == BUILD_UP || item == GLAZE {
+                crate::shell::engine::brushes::set_glaze(s, item == GLAZE);
+            } else if let Some(b) = brush::Blend::ALL.into_iter().find(|b| b.label() == item) {
                 s.panel.paint_blend = b;
             }
         } else if [LAYER_MENU, GROUP_MENU, BLEND_MENU, STAGE_MENU].contains(&name) {
@@ -5357,7 +5372,7 @@ mod tests {
         assert!(h.ui.overlay_open(), "the modes opened");
         h.save("panel-paint-blend-menu");
         let m = h.s.panel.menu_at;
-        let modes = ["Normal", "-", "Darken", "Multiply"];
+        let modes = [BUILD_UP, GLAZE, "-", "Normal", "-", "Darken", "Multiply"];
         h.click_at(m.x + 30.0, entry_y(m.y, &modes, "Multiply"));
         assert!(!h.ui.overlay_open());
         assert_eq!(h.s.panel.paint_blend, brush::Blend::Multiply);
@@ -5366,12 +5381,13 @@ mod tests {
         let m = h.s.panel.menu_at;
         let all: Vec<String> = brush::Blend::GROUPS
             .iter()
-            .enumerate()
-            .flat_map(|(i, g)| {
-                let sep = (i > 0).then(|| "-".to_string());
-                sep.into_iter()
-                    .chain(g.iter().map(|b| b.label().to_string()))
+            .flat_map(|g| {
+                std::iter::once("-".to_string()).chain(g.iter().map(|b| b.label().to_string()))
             })
+            .collect();
+        let all: Vec<String> = [BUILD_UP.to_string(), GLAZE.to_string()]
+            .into_iter()
+            .chain(all)
             .collect();
         let all: Vec<&str> = all.iter().map(|x| x.as_str()).collect();
         // (a short list: scrolled to its end with the wheel, the last group shows)
@@ -5389,6 +5405,12 @@ mod tests {
         let off = (last + 16.0 + 6.0) - (top + 300.0);
         h.click_at(m.x + 30.0, color - off.max(0.0));
         assert_eq!(h.s.panel.paint_blend, brush::Blend::Color);
+        // Glaze: the brush keeps it, and the button says so
+        h.click("paint-blend");
+        let m = h.s.panel.menu_at;
+        let top = m.y.clamp(8.0, H - 300.0 - 8.0);
+        h.click_at(m.x + 30.0, entry_y(top, &all, GLAZE));
+        assert!(crate::shell::engine::brushes::glazes(&h.s), "glazes");
         // the eraser: no mode to pick
         h.s.tool = crate::state::Tool::Eraser;
         h.pass();

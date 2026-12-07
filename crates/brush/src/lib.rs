@@ -304,6 +304,8 @@ pub struct UndoSurface {
 /// paints the buffer without knowing.
 struct BlendStroke {
     mode: Blend,
+    /// the buffer is laid at this opacity (a glaze's; 1 for a blend mode's)
+    cap: f32,
     /// the layer keeps its alpha (alpha lock): the mode recolours, adds no paint
     keep_alpha: bool,
     /// the buffer between dabs; the layer's tiles while dabs are drawn
@@ -383,7 +385,7 @@ impl UndoSurface {
         }
         std::mem::swap(&mut self.tiles, &mut b.held);
         b.out = false;
-        let (mode, keep_alpha) = (b.mode, b.keep_alpha);
+        let (mode, keep_alpha, cap) = (b.mode, b.keep_alpha, b.cap);
         // each tile the dabs reached, taken out of its map to be worked on (side by side
         // natively), then put back
         let mut work: Vec<(TileKey, Box<TilePixels>, Box<TilePixels>)> = self
@@ -414,7 +416,7 @@ impl UndoSurface {
                     out[y][x] = if s[3] == 0 {
                         o
                     } else {
-                        let m = merge_pixel(o, s, 1.0, mode);
+                        let m = merge_pixel(o, s, cap, mode);
                         if keep_alpha { with_alpha(m, o[3]) } else { m }
                     };
                 }
@@ -1249,6 +1251,10 @@ pub struct Painter {
     wash: Option<wash::Wash>,
     /// the blend mode the next strokes paint in (see `set_paint_blend`)
     paint_blend: Blend,
+    /// the next strokes glaze: painted whole into a buffer of their own, then laid over
+    /// the layer at this opacity (so a stroke doesn't build up where it crosses itself);
+    /// for the next stroke only: it's back to None when a stroke ends or is cancelled
+    glaze: Option<f32>,
     /// the current stroke paints in a blend mode (decided at its first sample)
     blend_stroke: bool,
     /// the next strokes are stamps (see `set_stamp`)
@@ -1362,6 +1368,7 @@ impl Painter {
             strand_pens: Vec::new(),
             wash: None,
             paint_blend: Blend::Normal,
+            glaze: None,
             blend_stroke: false,
             stamp: false,
             stamp_from: None,
@@ -1648,6 +1655,18 @@ impl Painter {
     /// as Normal), and such a stroke is painted on the CPU.
     pub fn set_paint_blend(&mut self, blend: Blend) {
         self.paint_blend = blend;
+    }
+
+    /// The next strokes glaze at `cap` opacity (0–1), or build up (None): a glaze is
+    /// painted whole into a buffer of its own and laid over the layer at `cap`, so it stays
+    /// one even opacity where it crosses itself.
+    pub fn set_glaze(&mut self, cap: Option<f32>) {
+        self.glaze = cap.map(|c| c.clamp(0.0, 1.0));
+    }
+
+    /// The opacity the next strokes glaze at (None: they build up).
+    pub fn glaze(&self) -> Option<f32> {
+        self.glaze
     }
 
     /// The blend mode the next strokes paint in.
@@ -2927,7 +2946,7 @@ impl Painter {
     /// (`set_paint_blend`): not Normal, and not the eraser, watercolour, a clone, a stamp,
     /// an editable line stroke, a brush that locks alpha itself, or a mask.
     fn blend_applies(&self, id: u32, brush: &Brush) -> bool {
-        if self.paint_blend == Blend::Normal
+        if (self.paint_blend == Blend::Normal && self.glaze.is_none())
             || self.line_stroke
             || self.wash.is_some()
             || brush.get(BrushSetting::Eraser).base_value >= 0.5
@@ -2976,6 +2995,7 @@ impl Painter {
             {
                 l.surface.blend = Some(Box::new(BlendStroke {
                     mode: self.paint_blend,
+                    cap: self.glaze.unwrap_or(1.0),
                     keep_alpha: self.alpha_lock_stroke,
                     held: TileMap::new(),
                     out: false,
@@ -3216,6 +3236,7 @@ impl Painter {
         self.state.reset();
         self.alpha_lock_stroke = false;
         self.blend_stroke = false;
+        self.glaze = None;
         let mask = self.editing_mask(id);
         // an editable stroke on a plain layer: the pixels it went over join the base
         let under = if line && !mask {
@@ -3269,6 +3290,7 @@ impl Painter {
         self.stroke_brush = None;
         self.alpha_lock_stroke = false;
         self.blend_stroke = false;
+        self.glaze = None;
         self.line_stroke = false;
         for l in &mut self.layers {
             l.surface.fixed_sampling = false;
@@ -9273,6 +9295,52 @@ mod tests {
         );
         assert!(p.undo());
         assert_eq!(p.layer_rgba(id), before, "one undo step");
+    }
+
+    /// S18-T13: a glaze at 50% stays an even 50% where the stroke crosses itself (it's
+    /// painted whole, then laid over at its opacity); a build-up stroke darkens there.
+    #[test]
+    fn a_glaze_stays_even_where_it_crosses_itself() {
+        let cross = |glaze: Option<f32>| {
+            let mut p = Painter::new(120, 120);
+            let id = p.layers[0].id;
+            p.set_glaze(glaze);
+            let mut b = pen();
+            if glaze.is_none() {
+                b.get_mut(BrushSetting::Opaque).base_value = 0.5;
+            }
+            p.begin_stroke();
+            // across, back down, then across again over the first pass
+            for i in 0..=40 {
+                p.stroke_to(&b, 20.0 + i as f32 * 2.0, 60.0, 1.0, 0.0, 0.0, 0.01);
+            }
+            for i in 0..=20 {
+                p.stroke_to(
+                    &b,
+                    100.0 - i as f32 * 2.0,
+                    60.0 + i as f32 * 2.0,
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.01,
+                );
+            }
+            for i in 0..=40 {
+                p.stroke_to(&b, 60.0, 100.0 - i as f32 * 2.0, 1.0, 0.0, 0.0, 0.01);
+            }
+            p.end_stroke(&b);
+            let v = p.layer_rgba(id);
+            let a = |x: usize, y: usize| v[(y * 120 + x) * 4 + 3];
+            (a(30, 60), a(60, 60))
+        };
+        let (once, crossed) = cross(Some(0.5));
+        assert!((120..=135).contains(&once), "half: {once}");
+        assert_eq!(once, crossed, "no darker where it crosses");
+        let (b_once, b_crossed) = cross(None);
+        assert!(
+            b_crossed > crossed + 30 && b_crossed >= b_once,
+            "build-up darkens: {b_once} → {b_crossed}"
+        );
     }
 
     /// Alpha lock: the mode recolours the band and paints nothing off it.

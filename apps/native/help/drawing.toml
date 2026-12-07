@@ -111,7 +111,7 @@ where = [
 ]
 about = [
   "The Eyedropper reads the colour under the pointer and sets it as your current colour, the same one the Brush, the Fill and the other painting tools use. It reads the picture as you see it, with all layers together.",
-  "Press and drag to see the colour change as you move, and let go on the one you want. The colour also joins your recent colours in the Colour tab.",
+  "While you pick, a loupe follows the pen: a magnified view of the pixels under it, with the colour you're picking in its top half and the colour you had in its bottom half. The colour is set when you let go; press Esc before you let go to keep the colour you had. The colour also joins your recent colours in the Colour tab.",
   "You rarely need to switch to it: while the Brush, Fill or another painting tool is picked, Alt+click does the same and you stay on your tool.",
 ]
 how = [
@@ -253,6 +253,7 @@ where = [
 about = [
   "The Smudge doesn't add colour of its own: it picks up the paint under it and carries it along the stroke, mixing it with the paint it passes over. Short strokes blend two colours softly into each other; long strokes drag paint into streaks and wisps.",
   "Strength sets how far the paint is carried. Low makes a short, soft blend that stays close to where it started; high drags the paint a long way. The brush you pick in the Brushes tab shapes the smudge, so a textured brush smudges with texture.",
+  "The Smudge has its own brush and size, as the Eraser does: picking a brush for it doesn't change the one you paint with, and each comes back when you switch tools, even after a restart.",
   "It works on the layer you're on, mixing only the paint on that layer.",
 ]
 how = [

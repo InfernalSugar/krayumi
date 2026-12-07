@@ -1165,6 +1165,8 @@ impl Engine {
     /// Once a loop, before drawing: playback and anything else that moves with time.
     /// Returns whether the picture changed.
     pub fn tick(&mut self, s: &mut State, now: std::time::Instant) -> bool {
+        // the Brush, the Eraser and Smudge each with its own brush and size
+        s.sync_tool_brush();
         // (the interface shows the project's colour depth: opened, new or changed)
         s.project.deep = self.files.doc.deep;
         // the undo steps kept, as Settings says; the history as the History panel lists it
@@ -1514,6 +1516,9 @@ impl Engine {
         } else {
             brush::Blend::Normal
         });
+        // a glazing brush: painted whole at full strength, laid over at its opacity
+        self.painter
+            .set_glaze(brushes::glazes_now(s).then(|| tools::stroke_opacity(s)));
         // (the GPU paints the stroke where it can; not a stroke drawn again to end on ink:
         // the dropped one's paint is still on the GPU until the next frame puts its tiles
         // back, and this one is read back before then, so the painter paints it)
@@ -1538,7 +1543,15 @@ impl Engine {
                 b
             }
             None => {
-                let Some(b) = Engine::brush(s) else { return };
+                let Some(mut b) = Engine::brush(s) else {
+                    return;
+                };
+                if brushes::glazes_now(s) {
+                    // (the stroke's opacity is the glaze's cap, laid over when it's done)
+                    if let Some(src) = brushes::parsed(s.paint_brush()) {
+                        brush::set_opacity(&mut b, src.get(BrushSetting::Opaque), 1.0);
+                    }
+                }
                 // (x, y, the reference, the gap: its gaps closed as the fill's are)
                 let gap = if s.panel.close_gaps {
                     s.settings.fill_gap_engine()
@@ -2553,6 +2566,7 @@ impl Engine {
         // a blend mode on a plain layer, laid over what was there)
         if brushes::texture(id).pixels_only()
             || (!pl_lines && !eraser && s.panel.paint_blend != brush::Blend::Normal)
+            || (!pl_lines && brushes::glazes_now(s))
         {
             return None;
         }

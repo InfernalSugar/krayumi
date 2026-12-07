@@ -177,3 +177,49 @@ keywords = [
   "ends",
   "mouse",
 ]
+
+[[feature]]
+id = "brush.glaze"
+title = "Glazes"
+area = "brushes"
+summary = "A glazing brush keeps each stroke one even opacity, even where the stroke crosses itself. A brush that builds up gets darker wherever it overlaps."
+where = [
+  "panel:Brushes",
+]
+about = [
+  "Most brushes build up: at 50% opacity, a stroke that crosses itself is darker where it crosses, as ink is. A glaze is painted whole first, then laid over the picture at the brush's opacity, so a 50% glaze stays 50% wherever it goes, crossings and scribbles included.",
+  "Each brush keeps its own choice. Open the Mode menu in the Brushes tab (above Size) and pick Glaze or Build up. The button says Glaze when it's on.",
+  "A new stroke still covers an earlier one: a glaze only stays even within one stroke, as a layer of glaze over paint does.",
+]
+how = [
+  "Pick a brush in the Brushes tab and set its Opacity below 100%.",
+  "Open Mode (above Size) and pick Glaze: one even opacity.",
+  "Scribble back and forth in one stroke: it stays one even tone.",
+]
+uses = [
+  "Shading in one even tone without blotchy overlaps.",
+  "Flat colour washes and tints over line art.",
+  "Markers and highlighters that shouldn't double up within a stroke.",
+]
+notes = [
+  "A glaze stroke is kept as pixels (it isn't an editable line stroke), as a stroke in a blend mode is.",
+  "The Eraser, Smudge and Clone don't glaze.",
+]
+tips = [
+  "Glaze with a soft brush at 20–40% for smooth, even shadows; lift the pen and go over again to deepen them.",
+]
+demo = "brush"
+practice = "Set the brush to Glaze, lower its opacity, and scribble over one spot in one stroke: it stays even."
+related = [
+  "tool.brush",
+  "brush.taper",
+]
+keywords = [
+  "glaze",
+  "build up",
+  "build-up",
+  "opacity",
+  "overlap",
+  "even",
+  "wash",
+]

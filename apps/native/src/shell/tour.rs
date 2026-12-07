@@ -1977,6 +1977,13 @@ fn practice_around() -> Vec<Step> {
             "Taper is under Steady lines in the Brushes tab; 0 is off.",
         ),
         task(
+            "An even glaze",
+            "Set the brush to Glaze in its Mode menu, lower its opacity, then scribble over one spot in one stroke.",
+            Wait::Drew,
+            "brush.glaze",
+            "Mode is above Size in the Brushes tab: Glaze: one even opacity.",
+        ),
+        task(
             "Your pen's feel",
             "In Settings › Pen and canvas, bend the pressure curve, then draw and watch the red dot follow your pen.",
             Wait::Drew,

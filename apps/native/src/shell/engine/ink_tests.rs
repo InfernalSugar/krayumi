@@ -1581,3 +1581,30 @@ fn motion_filtering_smooths_without_leaving_the_pen_behind() {
         "drawn to where the pen lifted: {end:?}"
     );
 }
+
+/// S18-T13: a glazing brush at 50% paints one even opacity where its stroke crosses itself;
+/// the same brush building up is darker there.
+#[test]
+fn a_glazing_brush_stays_even_where_its_stroke_crosses() {
+    let cross = |glaze: bool| {
+        let (mut e, mut s) = sheet();
+        e.apply(&mut s, &Action::NewLayer);
+        let l = e.painter.active_layer();
+        e.tick(&mut s, Instant::now());
+        s.set_brush_px(16.0);
+        s.panel.opacity = 50.0;
+        crate::shell::engine::brushes::set_glaze(&mut s, glaze);
+        let mut pts = run((60.0, 150.0), (300.0, 150.0));
+        pts.extend(run((300.0, 150.0), (180.0, 250.0)));
+        pts.extend(run((180.0, 250.0), (180.0, 50.0)));
+        stroke(&mut e, &mut s, &pts);
+        let v = e.painter.layer_rgba(l);
+        let a = |x: usize, y: usize| v[(y * 400 + x) * 4 + 3];
+        (a(100, 150), a(180, 150))
+    };
+    let (once, crossed) = cross(true);
+    assert!((110..=145).contains(&once), "half: {once}");
+    assert!(crossed.abs_diff(once) <= 3, "even: {once} / {crossed}");
+    let (_, built) = cross(false);
+    assert!(built > crossed + 20, "build-up darker: {built} / {crossed}");
+}
