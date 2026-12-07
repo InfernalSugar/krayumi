@@ -1977,6 +1977,13 @@ fn practice_around() -> Vec<Step> {
             "Taper is under Steady lines in the Brushes tab; 0 is off.",
         ),
         task(
+            "Shape a curve",
+            "In the brush creator's Advanced page, give a setting a pressure curve, then draw on the try-out pad.",
+            Wait::Drew,
+            "brush.advanced",
+            "Advanced is the last page of the brush creator; click a setting to see its curves.",
+        ),
+        task(
             "Moving grain",
             "In the brush creator, give a brush a grain, switch on Moves with the brush, and draw.",
             Wait::Drew,

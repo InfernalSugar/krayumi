@@ -100,6 +100,7 @@ enum Row {
     Stamp,
     Second,
     GrainMotion,
+    Advanced,
 }
 
 /// The groups, as the current app's.
@@ -394,6 +395,7 @@ fn groups() -> &'static [(&'static str, Vec<Row>)] {
             ("Strands", vec![Row::Strands]),
             ("Watercolour", vec![Row::Wash]),
             ("Stamp", vec![Row::Stamp]),
+            ("Advanced", vec![Row::Advanced]),
         ]
     })
 }
@@ -458,6 +460,8 @@ pub struct Creator {
     was: bool,
     /// where its buttons and canvas were drawn at the last pass
     pub hits: Vec<(String, Rect)>,
+    /// the Advanced page's picks
+    pub adv: crate::shell::creator_advanced::AdvancedUi,
 }
 
 impl std::fmt::Debug for Creator {
@@ -546,6 +550,7 @@ impl Creator {
             pad: Default::default(),
             was: false,
             hits: Vec::new(),
+            adv: Default::default(),
         }
     }
 
@@ -576,6 +581,10 @@ impl Creator {
             }
         }
         out.extend(changed);
+        // (the Advanced page's settings all reset: none kept from before either)
+        if !self.t.contains_key("advanced") {
+            out.remove("advanced");
+        }
         out
     }
 
@@ -806,6 +815,14 @@ fn body(f: &mut Frame, r: Rect, c: &mut Creator, s: &mut State) -> Option<Option
 
 /// Which group is the textures' (checks).
 #[cfg(test)]
+/// The Advanced page's place among the groups.
+pub fn advanced_group() -> usize {
+    groups()
+        .iter()
+        .position(|(_, rows)| matches!(rows.first(), Some(Row::Advanced)))
+        .unwrap()
+}
+
 pub fn texture_group() -> usize {
     groups()
         .iter()
@@ -1021,6 +1038,21 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                 }
             }
             Row::Textures => {}
+            Row::Advanced => {
+                intro(
+                    f,
+                    &mut y,
+                    area,
+                    "Every setting the brush engine has. Click one to shape how pressure, speed, tilt and more change it. A setting changed here (•) wins over the simple sliders; Reset gives it back to them.",
+                );
+                if let Ok(b) = hokusai::myb::from_str(&c.myb()) {
+                    let mut t = c.t.clone();
+                    if crate::shell::creator_advanced::page(f, area, &mut y, &mut c.adv, &b, &mut t)
+                    {
+                        c.t = t;
+                    }
+                }
+            }
             Row::GrainMotion => {
                 if c.tex.grain.is_none() {
                     intro(
@@ -2033,6 +2065,64 @@ mod tests {
         e.start_over();
         assert!(e.tweaks().is_empty());
         assert!((num(&e.t, "size") - num(&e.original, "size")).abs() < 1e-6);
+    }
+
+    /// S18-T11: a setting changed on the Advanced page (its base and a curve) reaches the
+    /// brush, wins over the simple sliders, is saved, and comes back when the brush is
+    /// opened again; Reset gives it back.
+    #[test]
+    fn advanced_settings_reach_the_brush_and_keep() {
+        use hokusai::{BrushInput, BrushSetting};
+        fresh();
+        let mut c = Creator::new(Some("deevad-liner"));
+        c.t.insert(
+            "advanced".into(),
+            json!({"hardness": {"base_value": 0.33, "inputs": {"speed1": [[0, 0], [4, -0.2]]}},
+                   "not_a_setting": {"base_value": 1}}),
+        );
+        c.set("hardness", 0.9);
+        let b = hokusai::myb::from_str(&c.myb()).unwrap();
+        let h = b.get(BrushSetting::Hardness);
+        assert!(
+            (h.base_value - 0.33).abs() < 1e-4,
+            "Advanced wins: {}",
+            h.base_value
+        );
+        let speed = h
+            .inputs
+            .iter()
+            .find(|m| m.input == BrushInput::Speed1)
+            .unwrap();
+        assert_eq!(speed.points.len(), 2);
+        let id = c.save(false);
+        let again = Creator::new(Some(&id));
+        let adv = again.t["advanced"].as_object().unwrap();
+        assert!(adv.contains_key("hardness") && !adv.contains_key("not_a_setting"));
+        let b = hokusai::myb::from_str(&again.myb()).unwrap();
+        assert!((b.get(BrushSetting::Hardness).base_value - 0.33).abs() < 1e-4);
+        // Reset: back to the sliders
+        let mut c = again;
+        c.t.remove("advanced");
+        c.set("hardness", 0.9);
+        let b = hokusai::myb::from_str(&c.myb()).unwrap();
+        assert!((b.get(BrushSetting::Hardness).base_value - 0.9).abs() < 1e-3);
+    }
+
+    /// Every setting the brush engine has is on the Advanced page, and every input.
+    #[test]
+    fn the_advanced_page_has_every_setting_and_input() {
+        use crate::shell::creator_advanced::{INPUTS, SETTINGS};
+        for s in hokusai::BrushSetting::ALL {
+            assert!(
+                SETTINGS.iter().any(|i| i.cname == s.cname()),
+                "{}",
+                s.cname()
+            );
+        }
+        for i in hokusai::BrushInput::ALL {
+            assert!(INPUTS.iter().any(|x| x.input == *i), "{}", i.cname());
+        }
+        assert!(SETTINGS.iter().all(|s| s.min < s.max));
     }
 
     #[test]

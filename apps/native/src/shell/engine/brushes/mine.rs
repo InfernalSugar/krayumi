@@ -531,9 +531,50 @@ pub fn tweaks_of(myb: &str) -> Map<String, Value> {
         "shadeJitter": clamp(span(input("change_color_v", "random")) / 2.0, 0.0, 0.5),
     });
     match v {
-        Value::Object(m) => m,
+        Value::Object(mut m) => {
+            if let Some(adv) = doc["krayumi"]["advanced"]
+                .as_object()
+                .filter(|a| !a.is_empty())
+            {
+                m.insert("advanced".into(), Value::Object(adv.clone()));
+            }
+            m
+        }
         _ => Map::new(),
     }
+}
+
+/// A setting as the Advanced page keeps it, checked: `{"base_value": n, "inputs": {input:
+/// [[x, y], …]}}` with known inputs, finite numbers and x rising (None: not one).
+pub fn clean_setting(v: &Value) -> Option<Value> {
+    let base = v.get("base_value")?.as_f64().filter(|x| x.is_finite())?;
+    let mut inputs = Map::new();
+    if let Some(ins) = v.get("inputs").and_then(Value::as_object) {
+        for (name, pts) in ins {
+            if hokusai::BrushInput::from_cname(name).is_none() {
+                continue;
+            }
+            let mut ps: Vec<(f64, f64)> = pts
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| {
+                    let a = p.as_array()?;
+                    let (x, y) = (a.first()?.as_f64()?, a.get(1)?.as_f64()?);
+                    (x.is_finite() && y.is_finite()).then_some((x, y))
+                })
+                .collect();
+            ps.sort_by(|a, b| a.0.total_cmp(&b.0));
+            ps.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-9);
+            if ps.len() >= 2 && ps.len() <= 64 {
+                inputs.insert(
+                    name.clone(),
+                    json!(ps.iter().map(|p| [p.0, p.1]).collect::<Vec<_>>()),
+                );
+            }
+        }
+    }
+    Some(json!({"base_value": base, "inputs": inputs}))
 }
 
 /// A brush file with changes put in (the current app's `applyTweaks`: only those given).
@@ -725,6 +766,31 @@ pub fn apply_tweaks(myb: &str, t: &Map<String, Value>) -> String {
                 "random",
                 (v > 0.0).then(|| json!([[0, -v], [1, v]])),
             );
+        }
+    }
+    // the Advanced page's settings, each as a whole (its base and every curve), over all
+    // of the above; kept in the file too, so the creator reads them back (S18-T11)
+    let advanced = t.get("advanced").and_then(Value::as_object).map(|adv| {
+        let mut kept = Map::new();
+        for (k, v) in adv {
+            if hokusai::BrushSetting::from_cname(k).is_some()
+                && let Some(clean) = clean_setting(v)
+            {
+                s.insert(k.clone(), clean.clone());
+                kept.insert(k.clone(), clean);
+            }
+        }
+        kept
+    });
+    if let Some(kept) = advanced {
+        if !root.get("krayumi").is_some_and(Value::is_object) {
+            root.insert("krayumi".into(), json!({}));
+        }
+        let k = root["krayumi"].as_object_mut().expect("an object");
+        if kept.is_empty() {
+            k.remove("advanced");
+        } else {
+            k.insert("advanced".into(), Value::Object(kept));
         }
     }
     // (the brush's own evening of overlaps, kept while dilution changes it)

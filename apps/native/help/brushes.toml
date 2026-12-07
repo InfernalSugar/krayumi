@@ -404,3 +404,48 @@ keywords = [
   "water",
   "runs out",
 ]
+
+[[feature]]
+id = "brush.advanced"
+title = "Advanced brush settings"
+area = "brushes"
+summary = "The brush creator's Advanced page has every setting the brush engine has, and lets you shape how pressure, speed, tilt, pen twist and more change each one."
+where = [
+  "window:Brush creator",
+  "panel:Brushes",
+]
+about = [
+  "The simple pages cover what most brushes need. Advanced lists every setting, in groups (Shape, Stroke path, Stabilisation, Rendering, Colour, Wet mix, Inputs), each with a slider for its base value. ⤳ shows how many inputs already change it.",
+  "Click a setting to open its curves. Pick an input (Pressure, Fine speed, Random, Lean, Pen twist… More… shows them all), then shape its curve: drag a point, click to add one, drag one off the graph to take it away. Across is the input, up is how much it changes the setting.",
+  "A setting changed here is marked • and wins over the simple sliders. Reset gives it back to them; No curve takes away the input's curve. Try it out on the pad, then save to My brushes.",
+]
+how = [
+  "Open the brush creator (Edit… or New in the Brushes tab) and go to Advanced.",
+  "Click a setting (Size, say), then pick an input (Pressure).",
+  "Drag the curve's points, draw on the try-out pad, and save the brush.",
+]
+uses = [
+  "Fine-tuning an imported or bundled brush exactly.",
+  "Brushes whose spacing, scatter or colour follow speed, tilt or twist.",
+]
+notes = [
+  "Back to the brush's own name (at the foot of the creator) puts every setting back as the brush came.",
+]
+tips = [
+  "Most brushes only need Pressure and Fine speed curves; start there.",
+]
+demo = "brush"
+practice = "In the brush creator's Advanced page, give a setting a pressure curve, then draw on the try-out pad."
+related = [
+  "brush.creator",
+  "brush.dynamics",
+]
+keywords = [
+  "advanced",
+  "settings",
+  "curve",
+  "dynamics",
+  "mypaint",
+  "input",
+]
+

@@ -487,7 +487,7 @@ fn footer(f: &mut Frame, body: Rect, text: &str) -> f32 {
 
 /// A list in `area`, `content_h(width)` tall: drawn as is when it fits, in a scroll area
 /// when not. `draw` gets the list's rectangle (moved by the scroll).
-fn list(
+pub(crate) fn list(
     f: &mut Frame,
     name: &str,
     area: Rect,
