@@ -13,9 +13,14 @@
 //! Nothing is read or parsed at start: a brush file is parsed the first time it paints or is
 //! drawn as a picture (then kept parsed).
 
+mod abr_desc;
+pub mod gimp_krita;
 pub mod import;
+mod keyed;
 pub mod mine;
+mod plist;
 pub mod preview;
+pub mod procreate;
 pub mod stabilizer;
 
 use std::collections::HashMap;

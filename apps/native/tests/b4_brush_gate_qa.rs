@@ -881,7 +881,10 @@ fn imports_read_and_draw_as_in_the_current_app() {
                     ));
                 }
                 // kept as My brushes, then drawn
-                let kept = brushes::import::keep(list.clone());
+                let kept: Vec<_> = brushes::import::keep(list.clone())
+                    .into_iter()
+                    .map(|(c, _)| c)
+                    .collect();
                 for (i, ((b, k), w)) in list.iter().zip(&kept).zip(want).enumerate() {
                     if k.name != w["name"].as_str().unwrap() {
                         problems.push(format!(

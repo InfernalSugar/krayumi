@@ -53,7 +53,7 @@ where = [
 about = [
   "Every brush is a set of settings. The Brush creator shows them in groups: Shape (size, size wobble, the tip from round to flat, tip angle, soft or hard edge), Stroke (smoothing, scatter, spacing and more), Pressure and speed (what pressing harder and drawing faster change), Colour, and the brush's textures: a grain that shows through the stroke, and a picture tip.",
   "A sample stroke is drawn again every time you change a setting, and a small test canvas lets you try the brush by hand before saving. Nothing changes in your brushes until you click Save: then it's kept in My brushes.",
-  "You can also bring brushes in from other apps: Import… in the Brushes tab reads Procreate brushes (.brush, .brushset), Photoshop brushes (.abr) and MyPaint brushes (.myb), and pictures to use as brush tips.",
+  "You can also bring brushes in from other apps: Import… in the Brushes tab reads Procreate brushes (.brush, .brushset), Photoshop brushes (.abr), MyPaint brushes (.myb), GIMP brushes (.gbr, .vbr), Krita presets and bundles (.kpp, .bundle), and pictures to use as brush tips. Brushes keep their settings where Krayumi has a match: size, spacing, StreamLine, pressure and speed, taper, glaze, grain, wet mix, scattering and jitter.",
 ]
 how = [
   "In the Brushes tab, pick a brush and click Edit… to change it, or click New to start one.",

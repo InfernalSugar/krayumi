@@ -39,7 +39,7 @@ const PIC: f32 = 56.0;
 const TILE_GAP: f32 = 6.0;
 
 /// An import running off the window's thread: its answer once done.
-type Importing = Arc<Mutex<Option<(Vec<mine::Custom>, Vec<String>)>>>;
+type Importing = Arc<Mutex<Option<(Vec<(mine::Custom, br::import::Extras)>, Vec<String>)>>>;
 
 /// The picker's own state.
 #[derive(Debug, Clone, Default)]
@@ -743,7 +743,9 @@ fn poll_import(s: &mut State) {
     if let Some((added, errors)) = done {
         s.panel.picker.importing = None;
         s.panel.picker.note = br::import::note(added.len(), &errors);
-        if let Some(first) = added.first() {
+        // (each one's taper and glaze, kept in Settings)
+        br::import::keep_extras(&mut s.settings, &added);
+        if let Some((first, _)) = added.first() {
             // (imported brushes paint with the Brush)
             if s.tool == Tool::Eraser {
                 s.tool = Tool::Brush;

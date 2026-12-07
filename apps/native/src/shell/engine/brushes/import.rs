@@ -5,8 +5,9 @@
 //! - `.abr` (versions 1, 2 and 6–10): their sampled tips become picture tips on a plain round
 //!   brush (the format's other settings have no match here and are left out);
 //! - `.brush` / `.brushset` (zip files): each brush's Shape and Grain pictures become a
-//!   picture tip and a grain (its settings archive isn't read: sizes and dynamics start
-//!   from the defaults);
+//!   picture tip and a grain, and its settings (`Brush.archive`: size, spacing, StreamLine,
+//!   pressure and speed, taper, glaze, grain, wet mix, colour dynamics) come with it
+//!   ([`super::procreate`]);
 //! - a PNG, JPEG or WebP: a picture tip (dark, opaque pixels paint).
 //!
 //! Run off the window's thread: a file can be big.
@@ -30,11 +31,22 @@ pub struct Imported {
     pub myb: Option<String>,
     pub tip: Option<Grey>,
     pub grain: Option<Grey>,
+    /// settings the file had (a `.brush`'s), as the brush creator keeps them, and those
+    /// kept beside it: its grain's, its taper and glaze
+    pub settings: Option<super::procreate::Settings>,
+}
+
+/// What an imported brush keeps beside its file: its taper (screen px) and whether it
+/// glazes, Settings' own (`brush_tapers`, `brush_glazes`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Extras {
+    pub taper: f32,
+    pub glaze: bool,
 }
 
 /// The files Import brushes… offers.
-pub const EXTENSIONS: [&str; 8] = [
-    "myb", "abr", "brush", "brushset", "png", "jpg", "jpeg", "webp",
+pub const EXTENSIONS: [&str; 12] = [
+    "myb", "abr", "brush", "brushset", "gbr", "vbr", "kpp", "bundle", "png", "jpg", "jpeg", "webp",
 ];
 
 const MAX_TIP: u32 = 256;
@@ -267,6 +279,9 @@ pub fn parse_abr(bytes: &[u8], name: &str) -> R<Vec<Imported>> {
         return Err(format!("brush file version {version} isn't supported"));
     }
     let sub = r.u16()?;
+    // each sample by its id, and the presets naming them (their settings)
+    let mut samples: Vec<(String, Grey)> = Vec::new();
+    let mut presets: Vec<super::abr_desc::Preset> = Vec::new();
     while r.left() >= 12 {
         let sig = r.bytes(4)?.to_vec();
         let key = r.bytes(4)?.to_vec();
@@ -282,19 +297,60 @@ pub fn parse_abr(bytes: &[u8], name: &str) -> R<Vec<Imported>> {
                     len += 1;
                 }
                 let item_end = r.pos + len;
+                // (its id: a short string first)
+                let id = r.b.get(r.pos).and_then(|&n| {
+                    r.b.get(r.pos + 1..r.pos + 1 + n as usize)
+                        .map(|b| String::from_utf8_lossy(b).into_owned())
+                });
                 let one = (|| -> R<Option<Grey>> {
                     r.bytes(if sub == 1 { 47 } else { 301 })?;
                     let (t, l, b, rt) = (r.i32()?, r.i32()?, r.i32()?, r.i32()?);
                     read_sample(&mut r, t, l, b, rt)
                 })();
                 // (a damaged tip: skipped)
-                if let Ok(g) = one {
-                    add(g, &mut out);
+                if let Ok(Some(g)) = one {
+                    samples.push((id.unwrap_or_default(), g));
                 }
                 r.pos = item_end;
             }
+        } else if key == b"desc" {
+            presets = super::abr_desc::presets(r.b.get(r.pos..end).unwrap_or_default());
         }
         r.pos = end + size % 2;
+    }
+    // each preset as a brush: its tip and its settings; then samples no preset names
+    let mut used = vec![false; samples.len()];
+    for p in presets {
+        let tip = match &p.sample {
+            Some(id) => match samples.iter().position(|(sid, _)| sid == id) {
+                Some(i) => {
+                    used[i] = true;
+                    Some(shrink(samples[i].1.clone(), MAX_TIP))
+                }
+                // (a tip the file hasn't: left out)
+                None => continue,
+            },
+            None => None,
+        };
+        let n = out.len() + 1;
+        out.push(Imported {
+            name: if p.name.is_empty() {
+                format!("{name} {n}")
+            } else {
+                p.name.clone()
+            },
+            tip,
+            settings: Some(super::procreate::Settings {
+                tweaks: p.tweaks,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+    }
+    for ((_, g), u) in samples.into_iter().zip(used) {
+        if !u {
+            add(Some(g), &mut out);
+        }
     }
     Ok(out)
 }
@@ -375,6 +431,16 @@ pub fn parse_zip_brushes(bytes: &[u8], name: &str) -> R<Vec<Imported>> {
         .collect();
     // each brush is a folder (a set) or the zip's root (one brush)
     let mut folders: Vec<(String, Option<usize>, Option<usize>)> = Vec::new();
+    // (and its settings: each folder's Brush.archive)
+    let mut archives: Vec<(String, usize)> = Vec::new();
+    for (i, e) in entries.iter().enumerate() {
+        if let Some(folder) = e.name.strip_suffix("Brush.archive") {
+            archives.push((folder.to_string(), i));
+            if !folders.iter().any(|f| f.0 == folder) {
+                folders.push((folder.to_string(), None, None));
+            }
+        }
+    }
     for (i, e) in entries.iter().enumerate() {
         let lower = e.name.to_lowercase();
         let Some(dot) = lower.rfind('.') else {
@@ -391,7 +457,8 @@ pub fn parse_zip_brushes(bytes: &[u8], name: &str) -> R<Vec<Imported>> {
         } else {
             continue;
         };
-        if folder.contains("QuickLook") {
+        // (a dual brush's second, in Sub01: brought in with its first)
+        if folder.contains("QuickLook") || folder.ends_with("Sub01/") {
             continue;
         }
         let at = match folders.iter().position(|f| f.0 == folder) {
@@ -407,34 +474,46 @@ pub fn parse_zip_brushes(bytes: &[u8], name: &str) -> R<Vec<Imported>> {
             folders[at].2 = Some(i);
         }
     }
+    folders.retain(|f| !f.0.ends_with("Sub01/") && !f.0.contains("QuickLook"));
     let many = folders.len() > 1;
     let mut out = Vec::new();
-    for (_, shape, grain) in &folders {
+    for (folder, shape, grain) in &folders {
         let n = out.len() + 1;
+        let settings = archives
+            .iter()
+            .find(|(f, _)| f == folder)
+            .and_then(|(_, i)| unzip(bytes, &entries[*i]).ok())
+            .and_then(|a| super::procreate::read(&a));
+        let own = settings.as_ref().and_then(|s| s.name.clone());
         let mut b = Imported {
-            name: if many {
-                format!("{name} {n}")
-            } else {
-                name.into()
+            name: match own {
+                Some(n) => n,
+                None if many => format!("{name} {n}"),
+                None => name.into(),
             },
             ..Default::default()
         };
-        let pic = |i: usize| -> R<Grey> {
+        // (dark paints, as Procreate's own pictures; an inverted one's white)
+        let (shape_white, grain_white) = settings
+            .as_ref()
+            .map_or((true, true), |s| (!s.shape_inverted, !s.grain_inverted));
+        let pic = |i: usize, white: bool| -> R<Grey> {
             let (rgba, w, h) = decode(&unzip(bytes, &entries[i])?)?;
-            Ok(shrink(grey_of(&rgba, w, h, true), MAX_TIP))
+            Ok(shrink(grey_of(&rgba, w, h, white), MAX_TIP))
         };
         if let Some(i) = shape {
-            b.tip = Some(pic(*i)?);
+            b.tip = Some(pic(*i, shape_white)?);
         }
         if let Some(i) = grain {
-            b.grain = Some(pic(*i)?);
+            b.grain = Some(pic(*i, grain_white)?);
         }
-        if b.tip.is_some() || b.grain.is_some() {
+        b.settings = settings;
+        if b.tip.is_some() || b.grain.is_some() || b.settings.is_some() {
             out.push(b);
         }
     }
     if out.is_empty() {
-        return Err("no brush pictures inside".into());
+        return Err("no brushes inside".into());
     }
     Ok(out)
 }
@@ -467,6 +546,48 @@ pub fn read_file(file_name: &str, bytes: &[u8]) -> R<Vec<Imported>> {
             list.truncate(MAX_PER_FILE);
             Ok(list)
         }
+        // GIMP's brushes and Krita's presets (S18-T26)
+        "gbr" => {
+            let (n, g, spacing) = super::gimp_krita::gbr(bytes).ok_or("not a GIMP brush (.gbr)")?;
+            let mut t = serde_json::Map::new();
+            t.insert(
+                "spacing".into(),
+                serde_json::json!((0.5 / spacing.max(0.01) as f64).clamp(0.5, 10.0)),
+            );
+            t.insert("size".into(), serde_json::json!(g.w.max(g.h).clamp(1, 120)));
+            Ok(vec![Imported {
+                name: if n.is_empty() {
+                    base
+                } else {
+                    n.chars().take(40).collect()
+                },
+                tip: Some(shrink(g, MAX_TIP)),
+                settings: Some(super::procreate::Settings {
+                    tweaks: t,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }])
+        }
+        "vbr" => Ok(vec![
+            super::gimp_krita::vbr(&String::from_utf8_lossy(bytes), &base)
+                .ok_or("not a GIMP generated brush (.vbr)")?,
+        ]),
+        "kpp" => Ok(vec![
+            super::gimp_krita::kpp(bytes, &base, &|_| None).ok_or("not a Krita preset (.kpp)")?,
+        ]),
+        "bundle" => {
+            let entries: Vec<(String, Vec<u8>)> = zip_entries(bytes)?
+                .iter()
+                .filter_map(|e| Some((e.name.clone(), unzip(bytes, e).ok()?)))
+                .collect();
+            let mut list = super::gimp_krita::bundle(&entries);
+            if list.is_empty() {
+                return Err("no brush presets inside".into());
+            }
+            list.truncate(MAX_PER_FILE);
+            Ok(list)
+        }
         "png" | "jpg" | "jpeg" | "webp" => {
             let (rgba, w, h) = decode(bytes)?;
             Ok(vec![Imported {
@@ -475,15 +596,18 @@ pub fn read_file(file_name: &str, bytes: &[u8]) -> R<Vec<Imported>> {
                 ..Default::default()
             }])
         }
-        _ => Err("use a .myb, .abr, .brush, .brushset or a picture".into()),
+        _ => Err(
+            "use a .myb, .abr, .brush, .brushset, .gbr, .vbr, .kpp, .bundle or a picture".into(),
+        ),
     }
 }
 
 /// Keeps imported brushes as My brushes, with their pictures (the current app's
 /// `keepImported`). Returns them.
-pub fn keep(list: Vec<Imported>) -> Vec<Custom> {
+pub fn keep(list: Vec<Imported>) -> Vec<(Custom, Extras)> {
     list.into_iter()
         .map(|b| {
+            let file = b.settings.clone().unwrap_or_default();
             let tip = b
                 .tip
                 .and_then(|g| mine::save_picture(&b.name, "tip", g.w, g.h, g.px));
@@ -495,6 +619,8 @@ pub fn keep(list: Vec<Imported>) -> Vec<Custom> {
             if b.myb.is_none() {
                 tweaks.insert("hardness".into(), 1.into());
             }
+            // the file's own settings (a .brush's)
+            tweaks.extend(file.tweaks.clone());
             let kept = mine::save(Custom {
                 id: String::new(),
                 name: b.name,
@@ -507,10 +633,16 @@ pub fn keep(list: Vec<Imported>) -> Vec<Custom> {
                 mine::set_texture_of(
                     &kept.id,
                     Some(Texture {
-                        grain_strength: if grain.is_some() {
-                            0.8
+                        grain_strength: match (&grain, file.grain_strength) {
+                            (Some(_), Some(k)) => k,
+                            (Some(_), None) => 0.8,
+                            _ => d.grain_strength,
+                        },
+                        grain_scale: file.grain_scale.unwrap_or(d.grain_scale),
+                        grain_motion: if grain.is_some() {
+                            file.grain_motion
                         } else {
-                            d.grain_strength
+                            d.grain_motion
                         },
                         tip,
                         grain,
@@ -518,14 +650,32 @@ pub fn keep(list: Vec<Imported>) -> Vec<Custom> {
                     }),
                 );
             }
-            kept
+            (
+                kept,
+                Extras {
+                    taper: file.taper,
+                    glaze: file.glaze,
+                },
+            )
         })
         .collect()
 }
 
+/// An import's brushes kept beside their files in Settings: their tapers and glazes.
+pub fn keep_extras(s: &mut crate::settings::Settings, added: &[(Custom, Extras)]) {
+    for (c, x) in added {
+        if x.taper > 0.0 {
+            s.brush_tapers.insert(c.id.clone(), x.taper);
+        }
+        if x.glaze {
+            s.brush_glazes.insert(c.id.clone());
+        }
+    }
+}
+
 /// Reads brush files into My brushes: the brushes added, and a line for each file that
 /// failed (the current app's `importBrushFiles`).
-pub fn import_files(paths: &[std::path::PathBuf]) -> (Vec<Custom>, Vec<String>) {
+pub fn import_files(paths: &[std::path::PathBuf]) -> (Vec<(Custom, Extras)>, Vec<String>) {
     let mut added = Vec::new();
     let mut errors = Vec::new();
     for p in paths {
@@ -698,18 +848,105 @@ mod tests {
         assert!(read_file("x.txt", b"").is_err());
     }
 
+    /// S18-T12: a version 6 ABR's preset keeps its tip, name, size, spacing, scattering
+    /// and size jitter.
+    #[test]
+    fn an_abr_preset_comes_in_with_its_dynamics() {
+        let id = "a".repeat(36);
+        let mut item = vec![36u8];
+        item.extend(id.as_bytes());
+        item.extend([0u8; 10]);
+        for v in [0i32, 0, 2, 3] {
+            item.extend(v.to_be_bytes());
+        }
+        item.extend(8u16.to_be_bytes());
+        item.push(0);
+        item.extend([255u8, 0, 255, 0, 255, 0]);
+        while item.len() % 4 != 0 {
+            item.push(0);
+        }
+        let mut samp = (item.len() as u32).to_be_bytes().to_vec();
+        samp.extend(&item);
+        let desc = super::super::abr_desc::tests::one_preset(&id);
+        let mut f = 6u16.to_be_bytes().to_vec();
+        f.extend(1u16.to_be_bytes());
+        for (k, data) in [(b"samp", &samp), (b"desc", &desc)] {
+            f.extend(b"8BIM");
+            f.extend(k);
+            f.extend((data.len() as u32).to_be_bytes());
+            f.extend(data.iter());
+            if data.len() % 2 == 1 {
+                f.push(0);
+            }
+        }
+        let list = read_file("Chalk.abr", &f).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "Chalky");
+        assert_eq!(list[0].tip.as_ref().map(|t| (t.w, t.h)), Some((3, 2)));
+        let t = &list[0].settings.as_ref().unwrap().tweaks;
+        assert_eq!(t["size"].as_f64(), Some(30.0));
+        assert!((t["jitter"].as_f64().unwrap() - 1.2).abs() < 1e-4);
+        assert!((t["sizeRandom"].as_f64().unwrap() - 0.3).abs() < 1e-4);
+    }
+
+    /// S18-T12: a Procreate brush keeps its settings (its name, size, spacing, pressure
+    /// size, taper, glaze, grain) as it's kept in My brushes; a brush without pictures (a
+    /// round tip) comes in too.
+    #[test]
+    fn a_procreate_brush_keeps_its_settings() {
+        use serde_json::json;
+        let home =
+            crate::paths::test_root().join(format!("pimport-{:?}", std::thread::current().id()));
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(home));
+        let archive = super::super::procreate::tests::archive(&[
+            ("name", json!("Dry Ink")),
+            ("maxSize", json!(0.2)),
+            ("plotSpacing", json!(0.1)),
+            ("dynamicsPressureSize", json!(0.6)),
+            ("taperEndLength", json!(0.25)),
+            ("textureApplication", json!(0.0)),
+            ("grainDepth", json!(0.5)),
+        ]);
+        let shape = png_grey(8, 8, 255);
+        let grain = png_grey(16, 16, 128);
+        let z = zip_of(&[
+            ("Brush.archive", &archive),
+            ("Shape.png", &shape),
+            ("Grain.png", &grain),
+        ]);
+        let list = read_file("x.brush", &z).unwrap();
+        assert_eq!(list[0].name, "Dry Ink");
+        let kept = keep(list);
+        let (c, x) = &kept[0];
+        assert!((c.tweaks["size"].as_f64().unwrap() - 51.2).abs() < 0.01);
+        assert!((c.tweaks["pressureSize"].as_f64().unwrap() - 0.6).abs() < 1e-6);
+        assert_eq!(x.taper, 30.0);
+        assert!(x.glaze);
+        let t = super::super::texture(&c.id);
+        assert!(t.grain.is_some() && t.grain_motion.moving);
+        assert!((t.grain_strength - 0.5).abs() < 1e-6);
+        let mut st = crate::settings::Settings::default();
+        keep_extras(&mut st, &kept);
+        assert_eq!(st.brush_tapers.get(&c.id), Some(&30.0));
+        assert!(st.brush_glazes.contains(&c.id));
+        // a round brush: its settings alone
+        let round = zip_of(&[("Brush.archive", &archive)]);
+        assert_eq!(read_file("y.brush", &round).unwrap().len(), 1);
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
+    }
+
     #[test]
     fn imported_brushes_are_kept_as_mine_and_paint() {
         crate::paths::TEST_HOME
             .with(|h| *h.borrow_mut() = Some(crate::paths::test_root().join("import")));
         let kept = keep(read_file("Dot.png", &png_grey(16, 16, 0)).unwrap());
         assert_eq!(kept.len(), 1);
-        let t = super::super::texture(&kept[0].id);
+        let t = super::super::texture(&kept[0].0.id);
         let tip = t.tip.clone().expect("a picture tip");
         assert_eq!(super::super::mine::picture(&tip).unwrap().w, 16);
         // it paints with its picture tip
         let px =
-            super::super::preview::draw(&super::super::source(&kept[0].id).unwrap(), &t, 64, 64);
+            super::super::preview::draw(&super::super::source(&kept[0].0.id).unwrap(), &t, 64, 64);
         assert!(px.chunks(4).any(|p| p[0] < 128));
         assert_eq!(note(1, &[]), "Added 1 brush to My brushes.");
         assert_eq!(
