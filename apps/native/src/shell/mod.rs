@@ -732,7 +732,7 @@ pub fn render_png(
         .ok()
         .and_then(|v| v.parse::<f32>().ok())
     {
-        ui.pointer_moved(w as f32 / 2.0, h as f32 / 2.0);
+        ui.pointer_moved(w / 2.0, h / 2.0);
         ui.scrolled(dy);
         for _ in 0..30 {
             ui.pass(&mut r, w, h, |f| {
