@@ -2088,6 +2088,12 @@ impl Engine {
             seed,
         );
         stroke.smudge = src.get(BrushSetting::Smudge).base_value > 0.0;
+        // (how far past the path it paints or smudges, as a stroke given a brush keeps it:
+        // its redraws take in every tile that far)
+        let reach = (brush::paint_reach(&src) * 100.0).round() / 100.0;
+        if reach > 2.5 {
+            stroke.reach = Some(reach as f64);
+        }
         // (its texture with it: drawn again, it's textured as it was painted)
         stroke.texture = brushes::texture(id).for_line();
         stroke.erase = eraser;

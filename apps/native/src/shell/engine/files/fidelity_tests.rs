@@ -1017,3 +1017,110 @@ fn make_fx_4k() {
     p.save(Path::new(&to)).unwrap();
     eprintln!("wrote {to}");
 }
+
+/// A new line layer drawn with any bundled brush, textured or not, is still a line layer
+/// with its strokes editable after saving and opening again (#666: a textured stroke
+/// couldn't be checked against its pixels, nor a wide smudging one whose paint went past
+/// the canvas's edge, so the layer was saved as plain pixels).
+#[test]
+fn a_line_layer_drawn_with_any_bundled_brush_stays_one_through_save_and_reopen() {
+    use super::super::brushes;
+    use super::super::tools::lines_tool;
+    // (a wash or a stamp paints plain pixels on purpose, as the current app does: those
+    // aside)
+    let ids: Vec<&str> = brushes::search("")
+        .iter()
+        .map(|b| b.id)
+        .filter(|id| !brushes::texture(id).pixels_only())
+        .collect();
+    assert!(ids.len() > 40, "the bundled brushes: {}", ids.len());
+    assert!(
+        ids.iter()
+            .any(|id| brushes::texture(id).for_line().is_some()),
+        "some are textured"
+    );
+    let d = dir("lines-every-brush");
+    // (a few brushes to a project: a project with a layer for each is slow to save)
+    let mut bad = Vec::new();
+    for chunk in ids.chunks(12) {
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        s.frame = 0;
+        s.onion = false;
+        s.workspace = crate::state::Workspace::Draw;
+        let mut e = Engine::new(s.view.doc_w, s.view.doc_h);
+        e.tick(&mut s, Instant::now());
+        let mut drawn = Vec::new();
+        for id in chunk {
+            e.apply(
+                &mut s,
+                &crate::state::Action::Other("Layer: new line layer".into()),
+            );
+            let layer = e.painter.active_layer();
+            assert!(lines_tool::is_line_layer(&e, layer), "{id}: a line layer");
+            e.tick(&mut s, Instant::now());
+            s.tool = crate::state::Tool::Brush;
+            // (a plain line first: what an eraser, a blender or water works on)
+            for (brush, y) in [(brushes::DEFAULT_BRUSH, 84.0), (*id, 80.0)] {
+                s.brush_id = brush.into();
+                s.set_brush_px(12.0);
+                s.colour = [0.1, 0.2, 0.6, 1.0];
+                e.tick(&mut s, Instant::now());
+                e.down(&s, 60.0, y, 0.8, (0.0, 0.0), 0);
+                for k in 1..40 {
+                    let x = 60.0 + k as f32 * 5.0;
+                    e.moved(x, y + (x / 20.0).sin() * 15.0, 0.8, (0.0, 0.0), k * 8);
+                }
+                e.up();
+                e.tick(&mut s, Instant::now());
+            }
+            let n = lines_tool::strokes_of(&mut e, layer).len();
+            if n != 2 {
+                bad.push(format!("{id}: {n} strokes drawn"));
+                continue;
+            }
+            let name = e
+                .painter
+                .layers()
+                .iter()
+                .find(|l| l.id == layer)
+                .unwrap()
+                .props
+                .name
+                .clone();
+            drawn.push((id.to_string(), name));
+        }
+        let out = d.join(format!("{}.ppstudio", chunk[0]));
+        assert!(super::save_to(&mut e, &mut s, &out), "{}", s.project.note);
+        let back = Project::open(&out).unwrap();
+        let (mut e, _s) = opened(&out);
+        for (id, name) in drawn {
+            let lines = back
+                .manifest
+                .layers
+                .iter()
+                .find(|l| l.name == name)
+                .is_some_and(|l| l.lines);
+            let layer = e
+                .painter
+                .layers()
+                .iter()
+                .find(|l| l.props.name == name)
+                .map(|l| l.id);
+            let editable = layer.map_or(0, |l| {
+                if lines_tool::is_line_layer(&e, l) {
+                    lines_tool::strokes_of(&mut e, l).len()
+                } else {
+                    0
+                }
+            });
+            if !lines || editable != 2 {
+                let textured = brushes::texture(&id).for_line().is_some();
+                bad.push(format!(
+                    "{id} (textured: {textured}): line layer {lines}, {editable} editable strokes"
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} brushes:\n{}", bad.len(), bad.join("\n"));
+}
